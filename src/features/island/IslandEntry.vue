@@ -1679,6 +1679,9 @@ function collapseNow(clearPin = true, preserveDismissOffset = false): void {
 }
 
 function handleWindowBlur(): void {
+  // 无论是否钉住，窗口失焦时一律立即关闭自绘右键菜单并中止进行中的拖拽，杜绝残留浮标卡死。
+  closeContextMenu()
+  cancelAppDrag(true)
   closeAnyOpenThemedSelect(element.value)
   if (quickMenuOpen.value) quickMenuOpen.value = false
   const allowed = shouldAutoCollapseOnWindowBlur({
@@ -1904,7 +1907,7 @@ function onMouseLeave(): void {
 }
 
 function editing(): boolean {
-  if (approval.value || keepTaskOpen.value || pinned.value || appDrag.value.active) return true
+  if (approval.value || keepTaskOpen.value || pinned.value || appDrag.value.active || contextMenu.value.open) return true
   if (hasOpenThemedSelect(element.value)) return true
   if (!isDesktop && props.previewKeepOpen) return true
   const active = document.activeElement
@@ -2135,6 +2138,7 @@ const contextMenuEl = ref<HTMLElement | null>(null)
 const contextMenu = ref<{
   open: boolean
   mode: 'general' | 'app'
+  host: 'panel' | 'card' | 'top'
   appId: string | null
   anchorX: number
   anchorY: number
@@ -2145,6 +2149,7 @@ const contextMenu = ref<{
 }>({
   open: false,
   mode: 'general',
+  host: 'panel',
   appId: null,
   anchorX: 0,
   anchorY: 0,
@@ -2172,13 +2177,37 @@ function closeContextMenu(): void {
   if (!contextMenu.value.open) return
   contextMenu.value.open = false
   contextMenu.value.appId = null
+  // 与 handleThemedSelectClosed 对齐：关闭菜单后若指针此前已离开展开面板，按需补触发收起。
+  void nextTick(() => {
+    if (disposed || !expanded.value) return
+    if (element.value?.matches(':hover')) {
+      hovering.value = true
+      clearTimeout(leaveTimer)
+    } else if (leftAfterExpand && !editing()) {
+      leave()
+    }
+  })
 }
 
-function contextMenuSafePadding() {
-  const earL = isNotch.value ? Math.ceil(topEarMetrics.value.earLeft) : 0
-  const earR = isNotch.value ? Math.ceil(topEarMetrics.value.earRight) : 0
+function contextMenuHostEl(host: 'panel' | 'card' | 'top'): HTMLElement | null {
+  if (host === 'top') return topShellEl.value
+  if (host === 'card') return cardShellEl.value
+  return panel.value
+}
+
+function contextMenuSafePadding(host: 'panel' | 'card' | 'top') {
+  const earL = (isNotch.value || (isSplit.value && host === 'top')) ? Math.ceil(topEarMetrics.value.earLeft) : 0
+  const earR = (isNotch.value || (isSplit.value && host === 'top')) ? Math.ceil(topEarMetrics.value.earRight) : 0
+  if (host === 'top') {
+    return {
+      top: 4,
+      right: earR + 8,
+      bottom: 4,
+      left: earL + 8
+    }
+  }
   return {
-    top: 8,
+    top: host === 'panel' ? 6 : 8,
     right: earR + 8,
     bottom: 22,
     left: earL + 8
@@ -2187,23 +2216,26 @@ function contextMenuSafePadding() {
 
 function repositionContextMenu(): void {
   if (!contextMenu.value.open) return
-  const container = cardShellEl.value
-  if (!container) return
-  const rect = container.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return
-  const measuredW = contextMenuEl.value?.offsetWidth || (contextMenu.value.mode === 'app' ? 204 : 124)
-  const measuredH = contextMenuEl.value?.offsetHeight || (contextMenu.value.mode === 'app' ? 216 : 42)
+  const panelEl = panel.value
+  const hostEl = contextMenuHostEl(contextMenu.value.host)
+  if (!panelEl || !hostEl) return
+  const panelRect = panelEl.getBoundingClientRect()
+  const hostRect = hostEl.getBoundingClientRect()
+  if (hostRect.width <= 0 || hostRect.height <= 0) return
+  const isTopCompact = contextMenu.value.host === 'top'
+  const measuredW = contextMenuEl.value?.offsetWidth || (contextMenu.value.mode === 'app' ? 204 : isTopCompact ? 96 : 124)
+  const measuredH = contextMenuEl.value?.offsetHeight || (contextMenu.value.mode === 'app' ? 216 : isTopCompact ? 32 : 42)
   const pos = computeContextMenuPosition({
     anchorX: contextMenu.value.anchorX,
     anchorY: contextMenu.value.anchorY,
-    containerWidth: rect.width,
-    containerHeight: rect.height,
+    containerWidth: hostRect.width,
+    containerHeight: hostRect.height,
     menuWidth: measuredW,
     menuHeight: measuredH,
-    padding: contextMenuSafePadding()
+    padding: contextMenuSafePadding(contextMenu.value.host)
   })
-  contextMenu.value.left = pos.left
-  contextMenu.value.top = pos.top
+  contextMenu.value.left = Math.round((hostRect.left - panelRect.left) + pos.left)
+  contextMenu.value.top = Math.round((hostRect.top - panelRect.top) + pos.top)
   contextMenu.value.maxWidth = pos.maxWidth
   contextMenu.value.maxHeight = pos.maxHeight
 }
@@ -2211,6 +2243,13 @@ function repositionContextMenu(): void {
 function onIslandContextMenu(event: MouseEvent): void {
   // 仅在灵动岛展开态接管右键菜单；收起态胶囊沿用原快捷操作条。
   if (!expanded.value) return
+  // 拖拽进行中点右键：立即取消拖拽并拦截原生菜单，绝不误提交排序或弹出干扰菜单。
+  if (appDrag.value.active || appDrag.value.tracking) {
+    event.preventDefault()
+    event.stopPropagation()
+    cancelAppDrag(true)
+    return
+  }
   // 输入框豁免：可编辑控件放行原生右键菜单（复制/粘贴/剪切）。
   if (isEditableContextTarget(event.target)) {
     closeContextMenu()
@@ -2219,13 +2258,34 @@ function onIslandContextMenu(event: MouseEvent): void {
   event.preventDefault()
   event.stopPropagation()
 
-  const container = cardShellEl.value
-  if (!container) return
-  const rect = container.getBoundingClientRect()
-  const anchorX = event.clientX - rect.left
-  const anchorY = event.clientY - rect.top
+  const panelEl = panel.value
+  if (!panelEl) return
 
-  const onAppsPage = page.value === 'applications' && !viewingMail.value && !ocrPanelOpen.value && !approval.value
+  // 按三形态 HRGN 精确选择挂载与定位容器：
+  // - floating / notch 一体形态：整块 panel 同属一块连续 HRGN，顶栏与正文均就地弹出；
+  // - split 贴顶分层形态：顶栏锚定在 topShellEl 内弹紧凑刷新菜单，下方卡片锚定在 cardShellEl 内，绝不跨 8px 缝隙跳变。
+  let host: 'panel' | 'card' | 'top' = 'panel'
+  const targetNode = event.target instanceof Node ? event.target : null
+  if (isSplit.value) {
+    if (targetNode && topShellEl.value?.contains(targetNode)) {
+      host = 'top'
+    } else if (targetNode && cardShellEl.value?.contains(targetNode)) {
+      host = 'card'
+    } else {
+      // 透明桥接缝隙仅屏蔽原生菜单，不跨区弹窗。
+      closeContextMenu()
+      return
+    }
+  }
+
+  const hostEl = contextMenuHostEl(host)
+  if (!hostEl) return
+  const panelRect = panelEl.getBoundingClientRect()
+  const hostRect = hostEl.getBoundingClientRect()
+  const anchorX = event.clientX - hostRect.left
+  const anchorY = event.clientY - hostRect.top
+
+  const onAppsPage = host !== 'top' && page.value === 'applications' && !viewingMail.value && !ocrPanelOpen.value && !approval.value
   const tileEl = onAppsPage && event.target instanceof Element
     ? event.target.closest<HTMLElement>('.app-tile[data-app-id]')
     : null
@@ -2236,20 +2296,21 @@ function onIslandContextMenu(event: MouseEvent): void {
   const pos = computeContextMenuPosition({
     anchorX,
     anchorY,
-    containerWidth: rect.width,
-    containerHeight: rect.height,
-    menuWidth: mode === 'app' ? 204 : 124,
-    menuHeight: mode === 'app' ? 216 : 42,
-    padding: contextMenuSafePadding()
+    containerWidth: hostRect.width,
+    containerHeight: hostRect.height,
+    menuWidth: mode === 'app' ? 204 : host === 'top' ? 96 : 124,
+    menuHeight: mode === 'app' ? 216 : host === 'top' ? 32 : 42,
+    padding: contextMenuSafePadding(host)
   })
   contextMenu.value = {
     open: true,
     mode,
+    host,
     appId: targetApp?.id ?? null,
     anchorX,
     anchorY,
-    left: pos.left,
-    top: pos.top,
+    left: Math.round((hostRect.left - panelRect.left) + pos.left),
+    top: Math.round((hostRect.top - panelRect.top) + pos.top),
     maxWidth: pos.maxWidth,
     maxHeight: pos.maxHeight
   }
@@ -2264,10 +2325,29 @@ function handleContextOutsidePointerDown(event: PointerEvent): void {
 }
 
 function handleContextEscapeKey(event: KeyboardEvent): void {
-  if (!contextMenu.value.open || event.key !== 'Escape') return
+  if (event.key !== 'Escape') return
+  if (appDrag.value.active) {
+    event.preventDefault()
+    event.stopPropagation()
+    cancelAppDrag(true)
+    return
+  }
+  if (!contextMenu.value.open) return
   event.preventDefault()
   event.stopPropagation()
   closeContextMenu()
+}
+
+function handleGlobalScrollCloseMenu(event: Event): void {
+  if (!contextMenu.value.open) return
+  const target = event.target instanceof Node ? event.target : null
+  if (target && contextMenuEl.value?.contains(target)) return
+  closeContextMenu()
+}
+
+function handleNativeWindowBlur(): void {
+  closeContextMenu()
+  cancelAppDrag(true)
 }
 
 async function handleContextRefresh(): Promise<void> {
@@ -2335,6 +2415,10 @@ watch(appSearch, () => {
   closeContextMenu()
   cancelAppDrag(true)
 })
+watch([islandShape, () => state.ui.islandAnchor, approval, viewingMail, ocrPanelOpen], () => {
+  closeContextMenu()
+  cancelAppDrag(true)
+})
 
 /* ==================== 启动台应用 Pointer 拖拽排序（6px 防误触 + 稳态防模糊） ==================== */
 const canDragApps = computed(() =>
@@ -2380,6 +2464,8 @@ const appDrag = ref<{
 let suppressAppClickUntil = 0
 let appReorderSaving = false
 let appDragSettleTimer: ReturnType<typeof setTimeout> | undefined
+let appDragCaptureEl: HTMLElement | null = null
+let appDragCapturePointerId = -1
 
 function clearAllAppTileRestingLayers(): void {
   const grid = appGridEl.value
@@ -2390,10 +2476,25 @@ function clearAllAppTileRestingLayers(): void {
   gsap.set(tiles, { clearProps: CLEAR_RESTING_LAYER_PROPS })
 }
 
+function releaseAppDragCapture(): void {
+  const el = appDragCaptureEl
+  const pid = appDragCapturePointerId
+  appDragCaptureEl = null
+  appDragCapturePointerId = -1
+  if (el && pid >= 0) {
+    try {
+      if (el.hasPointerCapture(pid)) el.releasePointerCapture(pid)
+    } catch {
+      // 元素卸载或指针已释放时静默忽略
+    }
+  }
+}
+
 function detachAppDragListeners(): void {
   window.removeEventListener('pointermove', onAppDragPointerMove)
   window.removeEventListener('pointerup', onAppDragPointerUp)
   window.removeEventListener('pointercancel', onAppDragPointerCancel)
+  releaseAppDragCapture()
 }
 
 function resetAppDragState(): void {
@@ -2458,6 +2559,17 @@ function onAppTilePointerDown(event: PointerEvent, app: HubApp): void {
   if (!canDragApps.value || appReorderSaving) return
   closeContextMenu()
   detachAppDragListeners()
+  const tileEl = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  if (tileEl) {
+    try {
+      tileEl.setPointerCapture(event.pointerId)
+      appDragCaptureEl = tileEl
+      appDragCapturePointerId = event.pointerId
+    } catch {
+      appDragCaptureEl = null
+      appDragCapturePointerId = -1
+    }
+  }
   appDrag.value = {
     tracking: true,
     active: false,
@@ -2479,11 +2591,18 @@ function onAppTilePointerDown(event: PointerEvent, app: HubApp): void {
   window.addEventListener('pointercancel', onAppDragPointerCancel)
 }
 
+function onAppTileLostPointerCapture(event: PointerEvent): void {
+  if (!appDrag.value.tracking || event.pointerId !== appDrag.value.pointerId) return
+  // 丢失指针捕获（如系统切窗/弹窗抢焦）时按取消处理，绝不误提交排序。
+  finishAppDrag(true)
+}
+
 function onAppDragPointerMove(event: PointerEvent): void {
   const drag = appDrag.value
   if (!drag.tracking || event.pointerId !== drag.pointerId) return
   if (!(event.buttons & 1)) {
-    finishAppDrag(false)
+    // 拖出窗口外松开左键后再移回时 buttons 不含左键：必须按取消处理，绝不误提交残留 overId。
+    finishAppDrag(true)
     return
   }
   if (!drag.active) {
@@ -2519,6 +2638,11 @@ function onAppDragPointerMove(event: PointerEvent): void {
 
 function onAppDragPointerUp(event: PointerEvent): void {
   if (!appDrag.value.tracking || event.pointerId !== appDrag.value.pointerId) return
+  // 严格仅响应左键释放；中键/右键释放按取消处理，杜绝左键拖拽中途点右键误提交重排。
+  if (event.button !== 0) {
+    finishAppDrag(true)
+    return
+  }
   finishAppDrag(false)
 }
 
@@ -2549,16 +2673,22 @@ async function commitAppDragReorder(fromId: string, toId: string): Promise<void>
   if (appReorderSaving) return
   appReorderSaving = true
   const visibleIds = filteredApps.value.map(item => item.id)
+  let ok = false
   try {
-    await reorderAppsByAnchor(visibleIds, fromId, toId)
+    ok = await reorderAppsByAnchor(visibleIds, fromId, toId)
   } finally {
     appReorderSaving = false
-    await nextTick()
-    clearAllAppTileRestingLayers()
     clearTimeout(appDragSettleTimer)
-    appDragSettleTimer = setTimeout(() => {
-      if (!disposed) clearAllAppTileRestingLayers()
-    }, 340)
+    // 若重排成功且未减弱动态，放行 watch(filteredApps) 的平滑 Flip 重排动画，
+    // 由 playFlipSnapshot.onComplete 与下方兜底定时器负责清空 transform/filter/willChange，避免同帧掐断动效。
+    if (!ok || motionReduced.value) {
+      await nextTick()
+      clearAllAppTileRestingLayers()
+    } else {
+      appDragSettleTimer = setTimeout(() => {
+        if (!disposed) clearAllAppTileRestingLayers()
+      }, 420)
+    }
   }
 }
 
@@ -2579,6 +2709,7 @@ function keydown(event: KeyboardEvent): void {
   const onApplicationsPage = page.value === 'applications' && !viewingMail.value && !ocrPanelOpen.value
   if (event.key === 'Escape') {
     event.stopPropagation()
+    if (appDrag.value.active) { event.preventDefault(); cancelAppDrag(true); return }
     if (contextMenu.value.open) { closeContextMenu(); return }
     if (quickMenuOpen.value) { quickMenuOpen.value = false; return }
     if (onApplicationsPage && appSearch.value) { appSearch.value = ''; return }
@@ -3536,6 +3667,9 @@ onMounted(() => {
   window.addEventListener('hub:themed-select-closed', handleThemedSelectClosed)
   document.addEventListener('pointerdown', handleContextOutsidePointerDown, true)
   window.addEventListener('keydown', handleContextEscapeKey, true)
+  window.addEventListener('scroll', handleGlobalScrollCloseMenu, true)
+  window.addEventListener('resize', closeContextMenu)
+  window.addEventListener('blur', handleNativeWindowBlur)
   window.addEventListener('pointerup', handlePointerUp)
   window.addEventListener('pointercancel', handlePointerUp)
   systemDark.addEventListener('change', updateTheme)
@@ -3586,6 +3720,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('hub:themed-select-closed', handleThemedSelectClosed)
   document.removeEventListener('pointerdown', handleContextOutsidePointerDown, true)
   window.removeEventListener('keydown', handleContextEscapeKey, true)
+  window.removeEventListener('scroll', handleGlobalScrollCloseMenu, true)
+  window.removeEventListener('resize', closeContextMenu)
+  window.removeEventListener('blur', handleNativeWindowBlur)
   window.removeEventListener('pointerup', handlePointerUp)
   window.removeEventListener('pointercancel', handlePointerUp)
   systemDark.removeEventListener('change', updateTheme)
@@ -4030,6 +4167,7 @@ onBeforeUnmount(() => {
                   :title="app.broken ? `${app.name}（目标已失效，可在设置中修复或移除）` : app.name"
                   :aria-label="app.broken ? `${app.name}（目标已失效）` : app.name"
                   @pointerdown="onAppTilePointerDown($event, app)"
+                  @lostpointercapture="onAppTileLostPointerCapture"
                   @dragstart.prevent
                   @click="onAppTileClick(app.id, $event)"
                 >
@@ -4065,57 +4203,6 @@ onBeforeUnmount(() => {
           <span v-else class="fallback" :style="{ background: appDrag.appColor }">{{ appDrag.appInitials }}</span>
           <span class="app-drag-ghost-name">{{ appDrag.appName }}</span>
         </div>
-        <div
-          v-if="expanded && contextMenu.open"
-          ref="contextMenuEl"
-          class="island-ctx-menu"
-          :class="{ 'is-app-menu': contextMenu.mode === 'app' && !!contextMenuApp }"
-          role="menu"
-          :aria-label="contextMenu.mode === 'app' && contextMenuApp ? `${contextMenuApp.name} 操作菜单` : '灵动岛快捷菜单'"
-          :style="{
-            left: `${contextMenu.left}px`,
-            top: `${contextMenu.top}px`,
-            maxWidth: `${contextMenu.maxWidth}px`,
-            maxHeight: `${contextMenu.maxHeight}px`
-          }"
-          @pointerdown.stop
-          @contextmenu.prevent.stop
-        >
-          <template v-if="contextMenu.mode === 'app' && contextMenuApp">
-            <div class="island-ctx-head" :title="contextMenuApp.name">{{ contextMenuApp.name }}</div>
-            <div class="island-ctx-section-label">切换分类</div>
-            <div class="island-ctx-cats scroll-y" role="group" aria-label="切换应用分类">
-              <button
-                v-for="cat in contextMenuCategories"
-                :key="cat.id"
-                type="button"
-                role="menuitemradio"
-                class="island-ctx-cat-btn"
-                :class="{ 'is-current': normalizedAppCategoryId(contextMenuApp) === cat.id }"
-                :aria-checked="normalizedAppCategoryId(contextMenuApp) === cat.id"
-                @click="handleContextSetCategory(cat.id)"
-              >
-                <span class="island-ctx-cat-name">{{ cat.name }}</span>
-                <Icon v-if="normalizedAppCategoryId(contextMenuApp) === cat.id" name="check" :size="12" />
-              </button>
-            </div>
-            <div class="island-ctx-sep" aria-hidden="true" />
-            <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextHideApp">
-              <Icon name="eye-off" :size="13" />
-              <span>隐藏应用</span>
-            </button>
-            <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextRefresh">
-              <Icon name="refresh" :size="13" />
-              <span>刷新</span>
-            </button>
-          </template>
-          <template v-else>
-            <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextRefresh">
-              <Icon name="refresh" :size="13" />
-              <span>刷新</span>
-            </button>
-          </template>
-        </div>
         <InlineToastBar v-if="expanded && !state.ui.settingsOpen" compact :items="state.toasts" />
         <button
           v-if="expanded && !approval"
@@ -4133,6 +4220,61 @@ onBeforeUnmount(() => {
         >
           <span class="dismiss-pill" aria-hidden="true" />
         </button>
+      </div>
+      <!-- 展开态自绘右键菜单：挂载于 panel 顶层，floating/notch 直接复用一体 HRGN，split 按触发区精准夹紧在 topShellEl 或 cardShellEl 各自 HRGN 内，绝不跨 8px 缝隙跳变 -->
+      <div
+        v-if="expanded && contextMenu.open"
+        ref="contextMenuEl"
+        class="island-ctx-menu"
+        :class="{
+          'is-app-menu': contextMenu.mode === 'app' && !!contextMenuApp,
+          'is-compact-top': contextMenu.host === 'top'
+        }"
+        role="menu"
+        :aria-label="contextMenu.mode === 'app' && contextMenuApp ? `${contextMenuApp.name} 操作菜单` : '灵动岛快捷菜单'"
+        :style="{
+          left: `${contextMenu.left}px`,
+          top: `${contextMenu.top}px`,
+          maxWidth: `${contextMenu.maxWidth}px`,
+          maxHeight: `${contextMenu.maxHeight}px`
+        }"
+        @pointerdown.stop
+        @contextmenu.prevent.stop
+      >
+        <template v-if="contextMenu.mode === 'app' && contextMenuApp">
+          <div class="island-ctx-head" :title="contextMenuApp.name">{{ contextMenuApp.name }}</div>
+          <div class="island-ctx-section-label">切换分类</div>
+          <div class="island-ctx-cats scroll-y" role="group" aria-label="切换应用分类">
+            <button
+              v-for="cat in contextMenuCategories"
+              :key="cat.id"
+              type="button"
+              role="menuitemradio"
+              class="island-ctx-cat-btn"
+              :class="{ 'is-current': normalizedAppCategoryId(contextMenuApp) === cat.id }"
+              :aria-checked="normalizedAppCategoryId(contextMenuApp) === cat.id"
+              @click="handleContextSetCategory(cat.id)"
+            >
+              <span class="island-ctx-cat-name">{{ cat.name }}</span>
+              <Icon v-if="normalizedAppCategoryId(contextMenuApp) === cat.id" name="check" :size="12" />
+            </button>
+          </div>
+          <div class="island-ctx-sep" aria-hidden="true" />
+          <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextHideApp">
+            <Icon name="eye-off" :size="13" />
+            <span>隐藏应用</span>
+          </button>
+          <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextRefresh">
+            <Icon name="refresh" :size="13" />
+            <span>刷新</span>
+          </button>
+        </template>
+        <template v-else>
+          <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextRefresh">
+            <Icon name="refresh" :size="13" />
+            <span>刷新</span>
+          </button>
+        </template>
       </div>
     </div>
   </section>
@@ -4782,7 +4924,7 @@ onBeforeUnmount(() => {
 /* ==================== 展开态自绘右键菜单（严守 HRGN 内边界，无 filter: blur()） ==================== */
 .island .island-ctx-menu {
   position: absolute;
-  z-index: 52;
+  z-index: 60;
   min-width: 116px;
   width: max-content;
   padding: 5px;
@@ -4801,7 +4943,18 @@ onBeforeUnmount(() => {
   min-width: 184px;
   width: 196px;
 }
+.island .island-ctx-menu.is-compact-top {
+  min-width: 90px;
+  padding: 3px 4px;
+  gap: 0;
+}
+.island .island-ctx-menu.is-compact-top .island-ctx-item {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
 .island .island-ctx-head {
+  flex: none;
   padding: 4px 8px 3px;
   font-size: 11.5px;
   font-weight: 650;
@@ -4811,12 +4964,14 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 .island .island-ctx-section-label {
+  flex: none;
   padding: 2px 8px 3px;
   font-size: 10.5px;
   font-weight: 600;
   color: var(--text-3);
 }
 .island .island-ctx-cats {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4834,6 +4989,7 @@ onBeforeUnmount(() => {
 }
 .island .island-ctx-menu .island-ctx-item,
 .island .island-ctx-menu .island-ctx-cat-btn {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -5256,6 +5412,15 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   border-color: var(--accent);
   font-weight: 700;
 }
+.variant-mecha .island-ctx-menu .island-ctx-item:focus-visible,
+.variant-mecha .island-ctx-menu .island-ctx-cat-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 10px rgba(245, 158, 11, .32);
+}
+.variant-mecha .island-ctx-menu .island-ctx-cat-btn.is-current:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #fff7ed;
+}
 .variant-mecha .app-drag-ghost {
   border-radius: 2px;
   border-color: var(--accent);
@@ -5448,6 +5613,48 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation:none !important; filter: none !important; } }
 @media (prefers-contrast: more) {
   .mode-selection, .categories .selected { box-shadow: inset 0 0 0 2px var(--accent); }
+}
+
+/* 高权重拖拽占位与插入竖线收口：置于全部主题规则之后，确保四大主力主题下拖拽反馈绝不被覆写 */
+.island .app-grid .app-tile.is-drag-source,
+.island .app-grid .app-tile.is-drag-source:hover {
+  opacity: .34;
+  border-style: dashed;
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.island .app-grid .app-tile.is-drag-over-before,
+.island .app-grid .app-tile.is-drag-over-before:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.island .app-grid .app-tile.is-drag-over-after,
+.island .app-grid .app-tile.is-drag-over-after:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+.island.variant-pixel .app-grid .app-tile.is-drag-source,
+.island.variant-pixel .app-grid .app-tile.is-drag-source:hover {
+  opacity: .42;
+  background: #1c221e;
+  border: 2px dashed #facc15;
+  box-shadow: none;
+}
+.island.variant-pixel .app-grid .app-tile.is-drag-over-before,
+.island.variant-pixel .app-grid .app-tile.is-drag-over-before:hover {
+  border: 2px solid #0f0d1a;
+  background: #36443a;
+  box-shadow: 0 3px 0 #0f0d1a, inset 4px 0 0 #a3e635;
+}
+.island.variant-pixel .app-grid .app-tile.is-drag-over-after,
+.island.variant-pixel .app-grid .app-tile.is-drag-over-after:hover {
+  border: 2px solid #0f0d1a;
+  background: #36443a;
+  box-shadow: 0 3px 0 #0f0d1a, inset -4px 0 0 #a3e635;
 }
 </style>
 

@@ -442,3 +442,46 @@
   background: #140a24;
   color: #00f0ff;
 }
+
+/* 蓝晒图纸与霓虹夜行高权重拖拽占位与插入竖线收口（本样式表在 IslandEntry.vue 末尾加载） */
+.island.variant-blueprint .app-grid .app-tile.is-drag-source,
+.island.variant-blueprint .app-grid .app-tile.is-drag-source:hover {
+  opacity: .38;
+  border-style: dashed;
+  border-color: #fde047;
+  background: rgba(8, 33, 63, .55);
+  box-shadow: none;
+}
+.island.variant-blueprint .app-grid .app-tile.is-drag-over-before,
+.island.variant-blueprint .app-grid .app-tile.is-drag-over-before:hover {
+  border-style: solid;
+  border-color: #fde047;
+  background: rgba(253, 224, 71, .16);
+  box-shadow: inset 3px 0 0 #fde047;
+}
+.island.variant-blueprint .app-grid .app-tile.is-drag-over-after,
+.island.variant-blueprint .app-grid .app-tile.is-drag-over-after:hover {
+  border-style: solid;
+  border-color: #fde047;
+  background: rgba(253, 224, 71, .16);
+  box-shadow: inset -3px 0 0 #fde047;
+}
+.island.variant-neon .app-grid .app-tile.is-drag-source,
+.island.variant-neon .app-grid .app-tile.is-drag-source:hover {
+  opacity: .36;
+  border-style: dashed;
+  border-color: #00f0ff;
+  box-shadow: none;
+}
+.island.variant-neon .app-grid .app-tile.is-drag-over-before,
+.island.variant-neon .app-grid .app-tile.is-drag-over-before:hover {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, .14);
+  box-shadow: inset 3px 0 0 #00f0ff;
+}
+.island.variant-neon .app-grid .app-tile.is-drag-over-after,
+.island.variant-neon .app-grid .app-tile.is-drag-over-after:hover {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, .14);
+  box-shadow: inset -3px 0 0 #00f0ff;
+}

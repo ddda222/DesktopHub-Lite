@@ -67,8 +67,9 @@ export function computeContextMenuPosition(input: ContextMenuPositionInput): Con
   const minY = Math.max(0, pad.top)
   const maxY = Math.max(minY, input.containerHeight - Math.max(0, pad.bottom))
 
-  const maxWidth = Math.max(120, Math.floor(maxX - minX))
-  const maxHeight = Math.max(72, Math.floor(maxY - minY))
+  // 严格不超过实际可用盒宽高，防止极矮容器下 maxHeight 突破下边界侵占底部拉条热区。
+  const maxWidth = Math.max(0, Math.floor(maxX - minX))
+  const maxHeight = Math.max(0, Math.floor(maxY - minY))
   const effW = Math.min(Math.max(0, input.menuWidth), maxWidth)
   const effH = Math.min(Math.max(0, input.menuHeight), maxHeight)
 

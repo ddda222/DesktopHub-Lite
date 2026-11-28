@@ -178,17 +178,65 @@ pub fn is_noise_app(name: &str) -> bool {
     NOISE_KEYWORDS.iter().any(|kw| lower.contains(kw))
 }
 
+/// 剥离 MSIX PackageFamilyName 末尾的 `_<PublisherId>` 后缀（下划线后跟 10~16 位 ASCII 字母数字）。
+fn strip_msix_publisher_suffix(core: &str) -> &str {
+    if let Some((prefix, suffix)) = core.rsplit_once('_') {
+        if !prefix.is_empty()
+            && (10..=16).contains(&suffix.len())
+            && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return prefix;
+        }
+    }
+    core
+}
+
+/// 剥离末尾不区分大小写的 `.exe` / `.lnk` 扩展名。
+fn strip_trailing_app_ext(value: &str) -> &str {
+    let len = value.len();
+    if len >= 4 {
+        if let Some(tail) = value.get(len - 4..) {
+            if tail.eq_ignore_ascii_case(".exe") || tail.eq_ignore_ascii_case(".lnk") {
+                return &value[..len - 4];
+            }
+        }
+    }
+    value
+}
+
+/// 从本地目标命令中提取可执行文件或快捷方式路径（剥离首尾双引号及可能的启动参数）。
+fn extract_local_target_path(trimmed: &str) -> &str {
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        return rest.split('"').next().unwrap_or(trimmed).trim();
+    }
+    let bytes = trimmed.as_bytes();
+    for (idx, window) in bytes.windows(4).enumerate() {
+        if window.eq_ignore_ascii_case(b".exe") || window.eq_ignore_ascii_case(b".lnk") {
+            let end = idx + 4;
+            if trimmed.is_char_boundary(idx)
+                && trimmed[end..].chars().next().map_or(true, char::is_whitespace)
+            {
+                return trimmed[..end].trim();
+            }
+        }
+    }
+    trimmed
+}
+
 fn target_stem_key(target: &str) -> Option<String> {
     let trimmed = target.trim();
     if trimmed.to_ascii_lowercase().starts_with("shell:appsfolder\\") {
-        // 例如 Microsoft.VisualStudioCode 或 AppId!App -> 取最后一段可读词
+        // 例如 Microsoft.WindowsCalculator_8wekyb3d8bbwe!App 或 Custom\Foo.exe -> 剥离入口/发布者/扩展名后取最后一段可读词
         let tail = trimmed.split('\\').last()?;
         let core = tail.split('!').next().unwrap_or(tail);
-        let segment = core.split('.').last().unwrap_or(core);
+        let without_pub = strip_msix_publisher_suffix(core);
+        let without_ext = strip_trailing_app_ext(without_pub);
+        let segment = without_ext.split('.').last().unwrap_or(without_ext);
         let key = normalize_app_name(segment);
         return (!key.is_empty() && key.len() >= 3).then_some(key);
     }
-    let stem = Path::new(trimmed).file_stem()?.to_str()?;
+    let local_path = extract_local_target_path(trimmed);
+    let stem = Path::new(local_path).file_stem()?.to_str()?;
     let key = normalize_app_name(stem);
     (!key.is_empty() && key.len() >= 3).then_some(key)
 }
@@ -1161,5 +1209,50 @@ mod tests {
         assert_eq!(app.color, "#3C8DFF");
         assert_eq!(app.initials, "记");
         assert_eq!(app.broken, None);
+    }
+
+    #[test]
+    fn target_stem_key_handles_appsfolder_exe_msix_and_quoted_paths() {
+        // 1. shell:AppsFolder\Custom\Foo.exe 不再误取 "exe"，且能与隐藏/已收录的 Foo 正确去重
+        assert_eq!(
+            target_stem_key(r"shell:AppsFolder\Custom\Foo.exe"),
+            Some("foo".to_string())
+        );
+        let mut hidden_foo = sample_hub_app("f1", "Foo", r"C:\Apps\Foo.exe");
+        hidden_foo.hidden = true;
+        assert!(matches_existing_app(
+            &[hidden_foo],
+            "Foo Desktop",
+            r"shell:AppsFolder\Custom\Foo.exe"
+        ));
+        let hidden_exe_named = sample_hub_app("e1", "Exe Helper", r"C:\Apps\helper.exe");
+        assert!(!matches_existing_app(
+            &[hidden_exe_named],
+            "Foo Launcher",
+            r"shell:AppsFolder\Custom\Foo.exe"
+        ));
+
+        // 2. MSIX 剥离 _<PublisherId> 后主干提取准确
+        assert_eq!(
+            target_stem_key(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            Some("windowscalculator".to_string())
+        );
+
+        // 3. 带引号和参数的本地路径能与 shell:AppsFolder\Anysphere.Cursor 正确去重（即使已隐藏）
+        assert_eq!(
+            target_stem_key(r#""C:\Program Files\My App\Cursor.exe" --new-window"#),
+            Some("cursor".to_string())
+        );
+        let mut hidden_cursor = sample_hub_app(
+            "c1",
+            "My Cursor Editor",
+            r#""C:\Program Files\My App\Cursor.exe" --new-window"#,
+        );
+        hidden_cursor.hidden = true;
+        assert!(matches_existing_app(
+            &[hidden_cursor],
+            "Cursor IDE",
+            r"shell:AppsFolder\Anysphere.Cursor"
+        ));
     }
 }

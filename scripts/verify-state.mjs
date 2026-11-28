@@ -945,6 +945,22 @@ await test('展开态自绘右键菜单在 HRGN 面板内正确翻转、夹紧�
   assert.equal(shortNotch.top, 8)
   assert.equal(shortNotch.maxHeight, 120)
   assert.ok(shortNotch.top + shortNotch.maxHeight <= 150 - 22)
+
+  // 极矮容器（如 80px 矮卡片或 46px split 顶栏）：maxHeight 严禁突破可用盒高去侵占底部拉条或顶栏边界
+  const ultraShortCard = ctxMenuApi.computeContextMenuPosition({
+    anchorX: 60, anchorY: 40, containerWidth: 480, containerHeight: 80, menuWidth: 196, menuHeight: 200,
+    padding: { top: 8, right: 8, bottom: 22, left: 8 }
+  })
+  assert.equal(ultraShortCard.maxHeight, 50)
+  assert.ok(ultraShortCard.top + ultraShortCard.maxHeight <= 80 - 22, '极矮容器下菜单不得侵占底部 22px 拉条区')
+
+  const splitTopBar = ctxMenuApi.computeContextMenuPosition({
+    anchorX: 420, anchorY: 22, containerWidth: 500, containerHeight: 46, menuWidth: 96, menuHeight: 32,
+    padding: { top: 4, right: 24, bottom: 4, left: 24 }
+  })
+  assert.equal(splitTopBar.maxHeight, 38)
+  assert.ok(splitTopBar.top >= 4 && splitTopBar.top + 32 <= 46 - 4, 'split 顶栏紧凑刷新菜单必须完全留在 topShellEl HRGN 内')
+  assert.ok(splitTopBar.left >= 24 && splitTopBar.left + 96 <= 500 - 24)
 })
 
 await test('展开态右键菜单正确豁免输入控件并拦截普通非输入区', () => {

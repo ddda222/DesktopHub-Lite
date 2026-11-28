@@ -331,7 +331,42 @@ pub struct StartupStatus {
     pub system_disabled: bool,
 }
 
-/// 解析注册表启动命令中的可执行文件路径（支持带引号与不带引号格式）。
+/// 剥离 Windows `\\?\UNC\` 与 `\\?\` 扩展路径前缀（优先处理 UNC 前缀，不区分大小写）。
+fn strip_win_extended_prefix(raw: &str) -> std::borrow::Cow<'_, str> {
+    if raw
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(r"\\?\UNC\"))
+    {
+        let rest = &raw[8..];
+        if rest.trim().is_empty() {
+            std::borrow::Cow::Borrowed("")
+        } else {
+            std::borrow::Cow::Owned(format!(r"\\{rest}"))
+        }
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        std::borrow::Cow::Borrowed(rest)
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    }
+}
+
+/// 在无引号命令行中按 `.exe` 词尾边界（不区分大小写，后接末尾或空白）提取可执行文件路径；找不到时回退到首个空白分段。
+fn extract_unquoted_exe_path(trimmed: &str) -> Option<&str> {
+    let bytes = trimmed.as_bytes();
+    for (idx, window) in bytes.windows(4).enumerate() {
+        if window.eq_ignore_ascii_case(b".exe") {
+            let end = idx + 4;
+            if trimmed.is_char_boundary(idx)
+                && trimmed[end..].chars().next().map_or(true, char::is_whitespace)
+            {
+                return Some(&trimmed[..end]);
+            }
+        }
+    }
+    trimmed.split_whitespace().next()
+}
+
+/// 解析注册表启动命令中的可执行文件路径（支持带引号、无引号含空格及参数格式）。
 pub fn parse_startup_exe_path(raw: &str) -> Option<std::path::PathBuf> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -340,7 +375,7 @@ pub fn parse_startup_exe_path(raw: &str) -> Option<std::path::PathBuf> {
     let exe_path = if let Some(rest) = trimmed.strip_prefix('"') {
         rest.split('"').next()?
     } else {
-        trimmed.split_whitespace().next()?
+        extract_unquoted_exe_path(trimmed)?
     };
     let clean = exe_path.trim();
     if clean.is_empty() {
@@ -352,7 +387,7 @@ pub fn parse_startup_exe_path(raw: &str) -> Option<std::path::PathBuf> {
 
 fn normalize_win_path_key(path: &std::path::Path) -> String {
     let raw = path.to_string_lossy();
-    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let stripped = strip_win_extended_prefix(&raw);
     stripped
         .chars()
         .map(|ch| if ch == '/' { '\\' } else { ch.to_ascii_lowercase() })
@@ -417,11 +452,12 @@ pub fn evaluate_startup_status(
     }
 }
 
-/// 格式化 Windows Run 自启命令行：剥离 `\\?\` 扩展前缀并统一 `/` 为 `\`，返回带双引号的路径。
+/// 格式化 Windows Run 自启命令行：剥离 `\\?\UNC\` / `\\?\` 扩展前缀并统一 `/` 为 `\`，返回带双引号的路径。
 pub fn format_startup_command(exe_path: &std::path::Path) -> Result<String, String> {
     let raw = exe_path.to_str().ok_or("程序路径不是有效 Unicode")?;
     let trimmed = raw.trim();
-    let stripped = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed).trim();
+    let stripped_cow = strip_win_extended_prefix(trimmed);
+    let stripped = stripped_cow.trim();
     if stripped.is_empty() {
         return Err("程序路径为空".into());
     }
@@ -437,6 +473,8 @@ pub fn is_unsafe_test_exe_path(path: &std::path::Path) -> bool {
     let key = normalize_win_path_key(path);
     key.contains(r"\target\debug\deps\")
         || key.contains(r"\target\release\deps\")
+        || key.contains(r"\debug\deps\")
+        || key.contains(r"\release\deps\")
         || key.contains(r"\target\deps\")
         || key.ends_with("_test.exe")
 }
@@ -477,10 +515,13 @@ pub fn decide_startup_heal(
     let needs_rewrite = !status.enabled
         || format_startup_command(current_exe).ok().as_deref() != actual_command.map(str::trim);
     match saved_preference {
-        Some(true) => StartupHealPlan {
-            persist_preference: None,
-            repair_registry: needs_rewrite,
-        },
+        Some(true) => {
+            // 用户明确拍板要求的自启自愈策略：开启自启后每次启动自动同步当前 exe 路径并恢复被系统标记禁用的启动审批位（0x03 -> 0x02）。
+            StartupHealPlan {
+                persist_preference: None,
+                repair_registry: needs_rewrite,
+            }
+        }
         None => {
             if actual_command.is_some() {
                 StartupHealPlan {
@@ -603,6 +644,59 @@ mod startup_tests {
         );
         assert!(format_startup_command(Path::new("")).is_err());
         assert!(format_startup_command(Path::new(r"\\?\")).is_err());
+        assert!(format_startup_command(Path::new(r"\\?\UNC\")).is_err());
+    }
+
+    #[test]
+    fn unc_extended_prefix_normalizes_and_matches() {
+        assert_eq!(
+            format_startup_command(Path::new(r"\\?\UNC\server\share\DesktopHub-Lite.exe")),
+            Ok(r#""\\server\share\DesktopHub-Lite.exe""#.to_string())
+        );
+        assert_eq!(
+            format_startup_command(Path::new(r"\\?\unc\server\share/DesktopHub-Lite.exe")),
+            Ok(r#""\\server\share\DesktopHub-Lite.exe""#.to_string())
+        );
+        assert!(paths_match_win(
+            Path::new(r"\\?\UNC\Server\Share\DesktopHub-Lite.exe"),
+            Path::new(r"\\server\share\DesktopHub-Lite.exe")
+        ));
+    }
+
+    #[test]
+    fn parse_startup_exe_path_handles_unquoted_spaces_and_args() {
+        assert_eq!(
+            parse_startup_exe_path(r"C:\Program Files\DesktopHub Lite\DesktopHub-Lite.exe"),
+            Some(std::path::PathBuf::from(
+                r"C:\Program Files\DesktopHub Lite\DesktopHub-Lite.exe"
+            ))
+        );
+        assert_eq!(
+            parse_startup_exe_path(
+                r"C:\Program Files\DesktopHub Lite\DesktopHub-Lite.exe --minimized"
+            ),
+            Some(std::path::PathBuf::from(
+                r"C:\Program Files\DesktopHub Lite\DesktopHub-Lite.exe"
+            ))
+        );
+        assert_eq!(
+            parse_startup_exe_path(
+                r"  C:\Program Files\DesktopHub Lite\DesktopHub-Lite.EXE   --minimized --tray "
+            ),
+            Some(std::path::PathBuf::from(
+                r"C:\Program Files\DesktopHub Lite\DesktopHub-Lite.EXE"
+            ))
+        );
+        assert_eq!(
+            parse_startup_exe_path(r"C:\Tools\my.exe.dir\DesktopHub-Lite.exe --minimized"),
+            Some(std::path::PathBuf::from(
+                r"C:\Tools\my.exe.dir\DesktopHub-Lite.exe"
+            ))
+        );
+        assert_eq!(
+            parse_startup_exe_path(r"C:\Tools\launcher.lnk --arg"),
+            Some(std::path::PathBuf::from(r"C:\Tools\launcher.lnk"))
+        );
     }
 
     #[test]
@@ -712,6 +806,12 @@ mod startup_tests {
         )));
         assert!(is_unsafe_test_exe_path(Path::new(
             r"D:/repo/target/release/deps/runner.exe"
+        )));
+        assert!(is_unsafe_test_exe_path(Path::new(
+            r"D:\repo\target\x86_64-pc-windows-msvc\debug\deps\desktophub_lite-1234.exe"
+        )));
+        assert!(is_unsafe_test_exe_path(Path::new(
+            r"D:/repo/target/x86_64-pc-windows-gnu/release/deps/runner.exe"
         )));
         assert!(is_unsafe_test_exe_path(Path::new(
             r"\\?\C:\work\target\deps\check.exe"
