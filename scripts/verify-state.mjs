@@ -844,4 +844,70 @@ await test('翻译切换方向保留已有译文上下文，OCR 收起保留结�
   assert.equal(state.ocr.status, 'idle')
   assert.equal(state.ocr.text, '')
 })
+
+await test('split 悬浮卡片展开稳态彻底退出离屏合成层且保持全整数像素坐标对齐', () => {
+  const islandVue = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const islandScript = islandVue.split('<script setup lang="ts">')[1].split('</script>')[0]
+
+  // 1) CSS：.island-body-shell.is-split-card 不得声明常驻 will-change（仅在 .moving / .dismiss-dragging 期间短暂启用）
+  const splitCardCss = islandVue.match(/\.island-body-shell\.is-split-card\s*\{[^}]*\}/)?.[0] ?? ''
+  assert.ok(splitCardCss.length > 0, '应存在 .island-body-shell.is-split-card 样式规则')
+  assert.ok(!/will-change\s*:/i.test(splitCardCss), 'split 悬浮卡片稳态不得常驻 will-change')
+  assert.match(islandVue, /\.moving\s+\.island-body-shell\.is-split-card[\s\S]*?will-change:\s*transform,\s*opacity/)
+
+  // 2) 祖先居中容器不得使用 transform: translateX(-50%) 制造半像素偏移
+  const hitAreaCss = islandVue.match(/\.island-viewport\s*>\s*\.island-hit-area\s*\{[^}]*\}/)?.[0] ?? ''
+  assert.ok(!/translateX\(-50%\)/.test(hitAreaCss), '.island-hit-area 居中不得使用 translateX(-50%)')
+
+  // 3) 垂直间距与顶栏高度在 100%/125%/150%/175%/200% DPI 下保持全整数物理像素（卡片顶边为 4 的倍数）
+  const gapMatch = islandScript.match(/const\s+SPLIT_GAP\s*=\s*(\d+)/)
+  assert.ok(gapMatch, '应声明 SPLIT_GAP 常量')
+  const splitGap = Number(gapMatch[1])
+  assert.equal(splitGap % 2, 0, `SPLIT_GAP 应为偶数像素，当前为 ${splitGap}`)
+  const heightsMatch = islandScript.match(/const\s+splitTopExpandedHeights[^=]*=\s*\{([^}]+)\}/)
+  assert.ok(heightsMatch, '应声明 splitTopExpandedHeights')
+  for (const [, name, valStr] of heightsMatch[1].matchAll(/(\w+)\s*:\s*(\d+)/g)) {
+    const cardTopY = Number(valStr) + splitGap
+    assert.equal(cardTopY % 4, 0, `${name} 主题卡片顶部坐标 ${cardTopY}px 应为 4 的倍数以适配 125%/150%/175% DPI`)
+  }
+
+  // 4) applyShellImmediate 与 syncDismissTransform 在展开稳态必须清掉 transform/filter/willChange，不残留 blur(0px)
+  const setCalls = []
+  const fakeCard = { id: 'card' }
+  const fakeTop = { id: 'top' }
+  const fakePanel = { id: 'panel' }
+  const api = subject(
+    ['clearRestingLayerProps', 'applyShellImmediate', 'dismissSurfaceEl', 'syncDismissTransform'],
+    {
+      gsap: { set: (el, vars) => setCalls.push({ el, vars }) },
+      panel: { value: fakePanel },
+      topShellEl: { value: fakeTop },
+      cardShellEl: { value: fakeCard },
+      isSplit: { value: true },
+      isNotch: { value: false },
+      expanded: { value: true },
+      splitCardVisible: { value: false },
+      topShellWidth: { value: 506 },
+      topShellHeight: { value: 48 },
+      splitCardWidth: { value: 480 },
+      splitCardHeight: { value: 454 },
+      visibleHeight: { value: 510 },
+      cornerRadius: { value: 20 },
+      dismissProxy: { y: 0, scaleY: 1 },
+      dismissSession: undefined
+    },
+    "const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange';",
+    islandScript
+  )
+  api.applyShellImmediate()
+  const cardCalls = setCalls.filter(item => item.el === fakeCard)
+  assert.ok(cardCalls.some(item => typeof item.vars.clearProps === 'string' && item.vars.clearProps.includes('transform') && item.vars.clearProps.includes('filter') && item.vars.clearProps.includes('willChange')), 'applyShellImmediate 展开态必须清除 cardEl 的 transform/filter/willChange')
+  assert.ok(!cardCalls.some(item => 'filter' in item.vars), 'applyShellImmediate 展开态不得写入内联 filter: blur(0px)')
+
+  setCalls.length = 0
+  api.syncDismissTransform()
+  assert.equal(setCalls.length, 1)
+  assert.equal(setCalls[0].el, fakeCard)
+  assert.ok(typeof setCalls[0].vars.clearProps === 'string' && setCalls[0].vars.clearProps.includes('transform'), '拉条归零时必须清除 transform 而非写入 translate(0px, 0px)')
+})
 if(failed)process.exitCode=1

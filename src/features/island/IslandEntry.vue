@@ -133,10 +133,23 @@ const isNotch = computed(() => islandShape.value === 'notch')
 const isSplit = computed(() => islandShape.value === 'split')
 const isDockedTop = computed(() => islandShape.value !== 'floating')
 const notchAnchor = computed<NotchAnchor>(() => normalizeNotchAnchor(state.ui.islandAnchor))
-/** split 模式下底部悬浮卡片与顶部母舰之间的视觉透明缝隙（px）。 */
-const SPLIT_GAP = 7
+/** split 模式下底部悬浮卡片与顶部母舰之间的视觉透明缝隙（8px 偶数像素，避免高 DPI 亚像素重采样发虚）。 */
+const SPLIT_GAP = 8
 /** split 模式闭合动画期间保持悬浮卡片可见，待滑回母舰下方后再隐藏。 */
 const splitCardVisible = ref(false)
+/** 展开稳态需清除的合成层与滤镜内联属性，防止高 DPI WebView2 锁死离屏光栅化层导致文字与图片发虚。 */
+const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
+function roundEven(value: number): number {
+  return Math.round(value / 2) * 2
+}
+function ceilEven(value: number): number {
+  return Math.ceil(value / 2) * 2
+}
+function clearRestingLayerProps(el: HTMLElement | null | undefined, opacity?: number): void {
+  if (!el) return
+  gsap.set(el, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+  if (opacity !== undefined) gsap.set(el, { opacity })
+}
 function resolveVariant(mode = state.settings.theme): IslandVariant {
   if (mode === 'midnight') return 'telemetry'
   if (mode === 'mecha') return 'mecha'
@@ -541,13 +554,20 @@ const contentRevealTransition = computed(() => {
 })
 const contentHiddenPose = computed(() => {
   const preset = motionPreset.value
-  return {
+  const pose: {
+    opacity: number
+    y: number
+    scaleX: number
+    scaleY: number
+    filter?: string
+  } = {
     opacity: 0,
     y: preset.contentOffsetY,
     scaleX: preset.contentScaleX,
-    scaleY: preset.contentScaleY,
-    filter: preset.contentBlurPx ? `blur(${preset.contentBlurPx}px)` : 'blur(0px)'
+    scaleY: preset.contentScaleY
   }
+  if (preset.contentBlurPx > 0) pose.filter = `blur(${preset.contentBlurPx}px)`
+  return pose
 })
 const paneInitial = computed(() => {
   if (motionReduced.value) return false
@@ -582,8 +602,11 @@ watch([effectsActive, materialAllowed], ([active, allowed]) => {
   else if (active) materialReady.value = true
 }, { immediate: true })
 const scale = computed(() => appearance.value.scale / 100)
-// 所有页面共用外壳宽度；新增分类也不能按页面单独改变尺寸。
-const expandedWidth = computed(() => Math.max(280, Math.min(504 * scale.value, availableWidth.value - 24)))
+// 所有页面共用外壳宽度；统一对齐偶数整数像素，杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
+const expandedWidth = computed(() => {
+  const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
+  return Math.max(280, Math.min(roundEven(504 * scale.value), maxAvail))
+})
 const tuckedWidth = computed(() => variant.value !== 'standard' ? Math.min(134, 118 * scale.value) : 80 * scale.value)
 function estimateBadgeWidth(text: string): number {
   let textPx = 0
@@ -651,8 +674,8 @@ const visibleWidth = computed(() => {
 // 内容高度已经来自实际布局；再次乘缩放比例会让小尺寸裁切、大尺寸多出留白。
 const lineHeights: Record<IslandVariant, number> = { standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6 }
 const compactHeights: Record<IslandVariant, number> = { standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34 }
-/** split 模式下展开态母舰顶栏紧凑高度（44–48px，完美容纳导航页签与工具按钮）。 */
-const splitTopExpandedHeights: Record<IslandVariant, number> = { standard: 44, telemetry: 44, mecha: 46, pixel: 48, blueprint: 46, neon: 46 }
+/** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
+const splitTopExpandedHeights: Record<IslandVariant, number> = { standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48 }
 const maxExpandedHeight = computed(() => Math.max(220, window.screen.availHeight - 60))
 const onClipboardList = computed(() =>
   !approval.value && !viewingMail.value && !ocrPanelOpen.value && page.value === 'clipboard' && !state.ui.detailId
@@ -669,12 +692,12 @@ const rawExpandedHeight = computed(() => {
     (onClipboardList.value ? 420 + clipboardExtra : contentHeight.value)
 })
 const splitTopHeight = computed(() => {
-  if (tucked.value) return lineHeights[variant.value] * scale.value
+  if (tucked.value) return Math.round(lineHeights[variant.value] * scale.value)
   if (expanded.value) {
-    return approval.value ? compactHeights[variant.value] * scale.value : splitTopExpandedHeights[variant.value]
+    return approval.value ? roundEven(compactHeights[variant.value] * scale.value) : splitTopExpandedHeights[variant.value]
   }
   const quickMenuExtra = quickMenuOpen.value ? (showQuickAudioRow.value ? 76 : 42) : 0
-  return compactHeights[variant.value] * scale.value + quickMenuExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
+  return Math.round(compactHeights[variant.value] * scale.value) + quickMenuExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
 })
 const splitCardWidth = computed(() => expandedWidth.value - 24)
 const rawSplitCardHeight = computed(() => {
@@ -686,7 +709,7 @@ const rawSplitCardHeight = computed(() => {
 const maxSplitCardHeight = computed(() =>
   Math.max(180, maxExpandedHeight.value - splitTopExpandedHeights[variant.value] - SPLIT_GAP)
 )
-const splitCardHeight = computed(() => Math.min(rawSplitCardHeight.value, maxSplitCardHeight.value))
+const splitCardHeight = computed(() => Math.round(Math.min(rawSplitCardHeight.value, maxSplitCardHeight.value)))
 const needsOuterScroll = computed(() =>
   expanded.value &&
   !geometryMoving.value &&
@@ -718,11 +741,14 @@ const topEarMetrics = computed(() => {
     tucked.value
   )
 })
-/** 外壳真实总宽：贴顶形态（notch / split 母舰）在内容宽度两侧显式加上左右融合肩部，杜绝多徽标右侧裁切。 */
+/** 外壳真实总宽：贴顶形态（notch / split 母舰）在内容宽度两侧显式加上左右融合肩部，并按偶数像素对齐杜绝居中半像素偏移。 */
 const topShellWidth = computed(() => {
-  if (isFloating.value) return visibleWidth.value
+  if (isFloating.value) return Math.round(visibleWidth.value)
   const ears = topEarMetrics.value.earLeft + topEarMetrics.value.earRight
-  return Math.min(availableWidth.value, Math.round(visibleWidth.value + ears))
+  const raw = visibleWidth.value + ears
+  const maxAvail = Math.floor(availableWidth.value / 2) * 2
+  const aligned = isSplit.value || notchAnchor.value === 'center' ? ceilEven(raw) : Math.ceil(raw)
+  return Math.min(maxAvail || availableWidth.value, aligned)
 })
 const totalVisibleHeight = computed(() => {
   if (!isSplit.value) return visibleHeight.value
@@ -775,14 +801,14 @@ const expandedOuterWidth = computed(() => {
 const bounds = computed(() => {
   if (isFloating.value) {
     return {
-      width: Math.max(140, expanded.value ? expandedWidth.value : visibleWidth.value + (tucked.value ? 0 : 4)),
+      width: Math.max(140, ceilEven(expanded.value ? expandedWidth.value : visibleWidth.value + (tucked.value ? 0 : 4))),
       // 展开态与收起态共用 2px 顶部边距，底部保留 14px 余量以容纳弹性微过冲，开合零上下跳动。
-      height: Math.max(14, visibleHeight.value + (expanded.value ? 16 : tucked.value ? 0 : 4))
+      height: Math.max(14, Math.ceil(visibleHeight.value) + (expanded.value ? 16 : tucked.value ? 0 : 4))
     }
   }
   const outerW = Math.max(topShellWidth.value, isSplit.value && expanded.value ? splitCardWidth.value : 0)
   return {
-    width: Math.max(140, Math.ceil(outerW) + (tucked.value ? 0 : 4)),
+    width: Math.max(140, ceilEven(outerW + (tucked.value ? 0 : 4))),
     height: Math.max(14, Math.ceil(totalVisibleHeight.value) + (expanded.value ? 14 : tucked.value ? 0 : 4))
   }
 })
@@ -794,9 +820,9 @@ function computeDesktopStageSize(
   currentHeight = DESKTOP_MIN_STAGE_HEIGHT,
   currentWidth = 0
 ): { width: number; height: number } {
-  const maxStageW = Math.max(140, Math.min(1560, availableWidth.value))
-  const desiredW = Math.max(140, Math.ceil(expandedOuterWidth.value), Math.ceil(target.width))
-  const width = Math.min(maxStageW, Math.max(currentWidth, desiredW))
+  const maxStageW = Math.max(140, Math.floor(Math.min(1560, availableWidth.value) / 2) * 2)
+  const desiredW = Math.max(140, ceilEven(expandedOuterWidth.value), ceilEven(target.width))
+  const width = Math.min(maxStageW, Math.max(ceilEven(currentWidth), desiredW))
   const maxStageH = Math.min(1180, Math.max(DESKTOP_MIN_STAGE_HEIGHT, Math.ceil(maxExpandedHeight.value + 16)))
   const desiredH = Math.max(DESKTOP_MIN_STAGE_HEIGHT, Math.ceil(target.height))
   const height = Math.min(maxStageH, Math.max(currentHeight, desiredH))
@@ -1208,37 +1234,32 @@ function applyShellImmediate(): void {
   const topEl = topShellEl.value
   const cardEl = cardShellEl.value
   if (isSplit.value) {
-    if (rootPanel) gsap.set(rootPanel, { clearProps: 'width,height,borderRadius,transform' })
+    if (rootPanel) gsap.set(rootPanel, { clearProps: `width,height,borderRadius,${CLEAR_RESTING_LAYER_PROPS}` })
     if (topEl) {
       gsap.set(topEl, {
         width: `${topShellWidth.value}px`,
         height: `${topShellHeight.value}px`,
-        clearProps: 'borderRadius'
+        clearProps: `borderRadius,${CLEAR_RESTING_LAYER_PROPS}`
       })
     }
     splitCardVisible.value = expanded.value
     if (cardEl) {
       if (expanded.value) {
+        clearRestingLayerProps(cardEl, 1)
         gsap.set(cardEl, {
           width: `${splitCardWidth.value}px`,
-          height: `${splitCardHeight.value}px`,
-          opacity: 1,
-          y: 0,
-          scale: 1,
-          scaleX: 1,
-          scaleY: 1,
-          filter: 'blur(0px)'
+          height: `${splitCardHeight.value}px`
         })
       } else {
         gsap.set(cardEl, {
+          clearProps: 'filter,willChange',
           width: `${splitCardWidth.value}px`,
           height: `${splitCardHeight.value}px`,
           opacity: 0,
           y: -12,
           scale: 0.96,
           scaleX: 1,
-          scaleY: 1,
-          filter: 'blur(0px)'
+          scaleY: 1
         })
       }
     }
@@ -1246,9 +1267,12 @@ function applyShellImmediate(): void {
   }
 
   splitCardVisible.value = false
-  if (topEl) gsap.set(topEl, { clearProps: 'width,height,borderRadius,transform' })
-  if (cardEl) gsap.set(cardEl, { clearProps: 'width,height,opacity,y,scale,scaleX,scaleY,filter,transform' })
+  if (topEl) gsap.set(topEl, { clearProps: `width,height,borderRadius,${CLEAR_RESTING_LAYER_PROPS}` })
+  if (cardEl) gsap.set(cardEl, { clearProps: `width,height,opacity,${CLEAR_RESTING_LAYER_PROPS}` })
   if (rootPanel) {
+    if (!dismissSession && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
+      clearRestingLayerProps(rootPanel)
+    }
     gsap.set(rootPanel, {
       width: `${topShellWidth.value}px`,
       height: `${visibleHeight.value}px`,
@@ -1294,6 +1318,16 @@ function settleGeometry(): void {
   if ((pendingDismissReset || (expanded.value && hasStaleDismissOffset)) && !dismissSession) {
     pendingDismissReset = false
     resetDismissStateAfterMotion()
+  }
+  if (expanded.value && !dismissSession) {
+    // 动画结算兜底：确保展开稳态下卡片与内容容器完全退出 GPU 离屏合成层，保持像素级文字与图片锐利度。
+    if (isSplit.value && !shellTween && !splitCardTween && cardShellEl.value) {
+      clearRestingLayerProps(cardShellEl.value, 1)
+    } else if (!isSplit.value && !shellTween && panel.value && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
+      clearRestingLayerProps(panel.value)
+    }
+    if (!contentTween && content.value) clearRestingLayerProps(content.value, 1)
+    if (!chromeTween && chrome.value) clearRestingLayerProps(chrome.value, 1)
   }
   if (pendingMailClose) {
     pendingMailClose = false
@@ -1435,15 +1469,22 @@ watch(islandShape, () => {
   applyShellImmediate()
   if (capsuleTextEl.value) {
     const hide = expanded.value && (isSplit.value ? !approval.value : !isNoticeStatus.value)
-    gsap.set(capsuleTextEl.value, hide ? { opacity: 0, y: -3, scale: 0.96 } : { opacity: 1, y: 0, scale: 1 })
+    if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96 })
+    else clearRestingLayerProps(capsuleTextEl.value, 1)
   }
   if (chrome.value) {
-    gsap.set(chrome.value, { clearProps: 'transform,translate,xPercent,yPercent,x,y,scaleX,scaleY' })
-    gsap.set(chrome.value, expanded.value ? { opacity: 1, y: 0, scaleX: 1, scaleY: 1 } : { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+    if (expanded.value) clearRestingLayerProps(chrome.value, 1)
+    else {
+      gsap.set(chrome.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+      gsap.set(chrome.value, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+    }
   }
   if (content.value) {
-    gsap.set(content.value, { clearProps: 'transform,translate,xPercent,yPercent,x,y,scaleX,scaleY,filter' })
-    gsap.set(content.value, expanded.value || isSplit.value ? { opacity: 1, y: 0, scaleX: 1, scaleY: 1, filter: 'blur(0px)' } : contentHiddenPose.value)
+    if (expanded.value || isSplit.value) clearRestingLayerProps(content.value, 1)
+    else {
+      gsap.set(content.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+      gsap.set(content.value, contentHiddenPose.value)
+    }
   }
   viewportSize.value = isDesktop
     ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
@@ -1510,7 +1551,12 @@ function dismissSurfaceEl(): HTMLElement | null {
 
 function syncDismissTransform(): void {
   const surface = dismissSurfaceEl()
-  if (surface) gsap.set(surface, { y: dismissProxy.y, scaleY: dismissProxy.scaleY })
+  if (!surface) return
+  if (Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
+    gsap.set(surface, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY' })
+    return
+  }
+  gsap.set(surface, { y: dismissProxy.y, scaleY: dismissProxy.scaleY })
 }
 
 function applyDismissVisual(offsetY: number, scaleY: number, dragging: boolean, ready: boolean): void {
@@ -1554,9 +1600,20 @@ function clearDismissVisual(): void {
   dismissCurrentY = 0
   dismissSession = undefined
   pendingDismissReset = false
-  applyDismissVisual(0, 1, false, false)
+  dismissProxy.y = 0
+  dismissProxy.scaleY = 1
+  if (!isSplit.value || expanded.value) {
+    syncDismissTransform()
+  } else if (panel.value) {
+    gsap.set(panel.value, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY' })
+  }
   panel.value?.classList.remove('dismiss-dragging')
   cardShellEl.value?.classList.remove('dismiss-dragging')
+  const handle = dismissHandle.value
+  if (handle) {
+    handle.classList.remove('dragging')
+    handle.classList.remove('ready')
+  }
 }
 
 function startDismissSnapBack(_initialVelocityPxPerSec: number): void {
@@ -2346,7 +2403,7 @@ function queueGeometry(): void {
         if (width > 0 && height > 0) regions.push({ x, y, width, height, radius: 0 })
       }
     } else if (isSplit.value) {
-      // split（B+C）模式：母舰双段 HRGN + 7px 透明缝隙指针桥接 HRGN + 下方独立悬浮卡片 HRGN。
+      // split（B+C）模式：母舰双段 HRGN + 8px 透明缝隙指针桥接 HRGN + 下方独立悬浮卡片 HRGN。
       const topBox = topShellEl.value?.getBoundingClientRect()
       if (topBox && topBox.width > 0 && topBox.height > 0) {
         appendNotchRegions(regions, topBox, rect, rectW, rectH)
@@ -2362,7 +2419,7 @@ function queueGeometry(): void {
             const bridgeTop = Math.max(0, Math.floor(topBox.bottom - rect.top) - 2)
             const bridgeBottom = Math.min(rectH, Math.ceil(cardBox.top - rect.top) + 2)
             if (bridgeBottom > bridgeTop) {
-              // 将两层间 7px 透明视觉缝隙纳入 Win32 命中区，防止鼠标跨缝触发 mouseleave 误收起。
+              // 将两层间 8px 透明视觉缝隙纳入 Win32 命中区，防止鼠标跨缝触发 mouseleave 误收起。
               pushSafeRegion(regions, rectW, rectH, cardX, bridgeTop, cardW, bridgeBottom - bridgeTop, 0)
             }
           }
@@ -2481,7 +2538,12 @@ function runShellResize(): void {
     const tl = gsap.timeline({
       onComplete: () => {
         shellTween = null
-        if (!expanded.value) splitCardVisible.value = false
+        if (!expanded.value) {
+          splitCardVisible.value = false
+        } else if (cardEl && !dismissSession) {
+          // 展开动画结束立即退出 GPU 离屏合成层，确保文字与图片像素级清晰。
+          clearRestingLayerProps(cardEl, 1)
+        }
         onShellAnimationComplete()
       }
     })
@@ -2508,27 +2570,44 @@ function runShellResize(): void {
             scale: 0.96,
             filter: motionMode.value === 'focus' ? 'blur(5px)' : 'blur(2.5px)'
           })
-          // 2) 独立悬浮卡片从母舰下方错峰滑出并伴随轻柔缩放/聚焦浮现
+          // 2) 独立悬浮卡片从母舰下方错峰滑出并伴随轻柔缩放/聚焦浮现，完成后清空 transform/filter/will-change。
           tl.to(cardEl, {
             opacity: 1,
             y: 0,
             scale: 1,
             filter: 'blur(0px)',
             duration: cardDur,
-            ease: expandEase
+            ease: expandEase,
+            clearProps: CLEAR_RESTING_LAYER_PROPS
           }, 0.055)
         } else {
-          // 已展开态切页或重入：从当前状态顺滑衔接尺寸与不透明度，支持随时打断
-          tl.to(cardEl, {
-            width: targetCardW,
-            height: targetCardH,
-            opacity: 1,
-            y: 0,
-            scale: 1,
-            filter: 'blur(0px)',
-            duration: pageSwitching.value ? Math.max(0.16, motionPreset.value.shellResize.duration) : cardDur,
-            ease: pageSwitching.value ? motionPreset.value.shellResize.ease : expandEase
-          }, 0)
+          // 已展开稳态切页仅过渡布局尺寸，不触碰 transform/filter 避免切页瞬间触发离屏重采样；
+          // 若从收起中途打断重入（残留 transform/filter/低不透明度），则补回满态并在尾帧清空层属性。
+          const alreadyResting = !cardEl.style.transform && !cardEl.style.filter && (cardEl.style.opacity === '' || cardEl.style.opacity === '1')
+          const resizeDur = pageSwitching.value ? Math.max(0.16, motionPreset.value.shellResize.duration) : cardDur
+          const resizeEase = pageSwitching.value ? motionPreset.value.shellResize.ease : expandEase
+          if (alreadyResting) {
+            tl.to(cardEl, {
+              width: targetCardW,
+              height: targetCardH,
+              duration: resizeDur,
+              ease: resizeEase
+            }, 0)
+          } else {
+            tl.to(cardEl, {
+              width: targetCardW,
+              height: targetCardH,
+              opacity: 1,
+              y: 0,
+              scale: 1,
+              scaleX: 1,
+              scaleY: 1,
+              filter: 'blur(0px)',
+              duration: resizeDur,
+              ease: resizeEase,
+              clearProps: CLEAR_RESTING_LAYER_PROPS
+            }, 0)
+          }
         }
       }
     } else {
@@ -2567,8 +2646,14 @@ function runShellResize(): void {
   const targetW = `${topShellWidth.value}px`
   const targetH = `${visibleHeight.value}px`
   const targetRadius = isNotch.value ? '0px' : `${cornerRadius.value}px`
+  const clearPanelTransform = () => {
+    if (!dismissSession && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
+      clearRestingLayerProps(el)
+    }
+  }
   if (bypassMotion) {
-    gsap.set(el, { width: targetW, height: targetH, borderRadius: targetRadius, y: 0, scaleY: 1 })
+    clearPanelTransform()
+    gsap.set(el, { width: targetW, height: targetH, borderRadius: targetRadius })
     onShellAnimationComplete()
     return
   }
@@ -2578,6 +2663,7 @@ function runShellResize(): void {
     const tl = gsap.timeline({
       onComplete: () => {
         shellTween = null
+        clearPanelTransform()
         onShellAnimationComplete()
       }
     })
@@ -2615,6 +2701,7 @@ function runShellResize(): void {
     const tl = gsap.timeline({
       onComplete: () => {
         shellTween = null
+        clearPanelTransform()
         onShellAnimationComplete()
       }
     })
@@ -2641,6 +2728,7 @@ function runShellResize(): void {
     ease: spec.ease,
     onComplete: () => {
       shellTween = null
+      clearPanelTransform()
       onShellAnimationComplete()
     }
   })
@@ -2661,7 +2749,8 @@ watch([expanded, isNoticeStatus, isSplit, () => !!approval.value], ([open, notic
   const hide = open && (splitMode ? !hasApproval : !notice)
   const spec = capsuleTextTransition.value
   if (motionReduced.value) {
-    gsap.set(el, hide ? { opacity: 0, y: -3, scale: 0.96 } : { opacity: 1, y: 0, scale: 1 })
+    if (hide) gsap.set(el, { opacity: 0, y: -3, scale: 0.96 })
+    else clearRestingLayerProps(el, 1)
     return
   }
   capsuleTween = gsap.to(el, {
@@ -2670,7 +2759,8 @@ watch([expanded, isNoticeStatus, isSplit, () => !!approval.value], ([open, notic
     scale: hide ? 0.96 : 1,
     duration: Math.max(0.001, spec.duration),
     delay: spec.delay ?? 0,
-    ease: spec.ease
+    ease: spec.ease,
+    clearProps: hide ? undefined : CLEAR_RESTING_LAYER_PROPS
   })
 }, { flush: 'post' })
 
@@ -2682,8 +2772,14 @@ watch(expanded, (open) => {
   const spec = contentRevealTransition.value
   const hidden = contentHiddenPose.value
   if (motionReduced.value) {
-    if (ch) gsap.set(ch, open ? { opacity: 1, y: 0, scaleX: 1, scaleY: 1 } : { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
-    if (co) gsap.set(co, open || isSplit.value ? { opacity: 1, y: 0, scaleX: 1, scaleY: 1, filter: 'blur(0px)' } : hidden)
+    if (ch) {
+      if (open) clearRestingLayerProps(ch, 1)
+      else gsap.set(ch, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+    }
+    if (co) {
+      if (open || isSplit.value) clearRestingLayerProps(co, 1)
+      else gsap.set(co, hidden)
+    }
     return
   }
 
@@ -2698,17 +2794,29 @@ watch(expanded, (open) => {
           scaleY: 1,
           duration: Math.max(0.001, Math.min(0.2, spec.duration)),
           delay: 0.04,
-          ease: spec.ease
+          ease: spec.ease,
+          clearProps: CLEAR_RESTING_LAYER_PROPS,
+          onComplete: () => { chromeTween = null }
         })
       }
       if (co) {
-        gsap.set(co, { opacity: 1, y: 0, scaleX: 1, scaleY: 1, filter: 'blur(0px)' })
+        clearRestingLayerProps(co, 1)
         const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
         if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
           contentTween = gsap.fromTo(
             tiles,
             { opacity: 0, y: 6, scale: 0.96 },
-            { opacity: 1, y: 0, scale: 1, duration: 0.2, stagger: 0.01, delay: 0.08, ease: spec.ease, clearProps: 'transform,opacity' }
+            {
+              opacity: 1,
+              y: 0,
+              scale: 1,
+              duration: 0.2,
+              stagger: 0.01,
+              delay: 0.08,
+              ease: spec.ease,
+              clearProps: 'transform,opacity',
+              onComplete: () => { contentTween = null }
+            }
           )
         }
       }
@@ -2723,7 +2831,8 @@ watch(expanded, (open) => {
           scaleY: 0.98,
           duration: Math.max(0.001, Math.min(0.09, spec.duration * 0.75)),
           delay: 0.04,
-          ease: 'power2.out'
+          ease: 'power2.out',
+          onComplete: () => { chromeTween = null }
         })
       }
     }
@@ -2731,8 +2840,13 @@ watch(expanded, (open) => {
   }
 
   if (open) {
-    const tl = gsap.timeline()
-    const revealBlur = isNotch.value && motionMode.value !== 'flicker' ? 'blur(2.5px)' : (hidden.filter ?? 'blur(0px)')
+    const tl = gsap.timeline({
+      onComplete: () => { contentTween = null }
+    })
+    const useRevealBlur = (isNotch.value && motionMode.value !== 'flicker') || motionPreset.value.contentBlurPx > 0
+    const revealBlur = isNotch.value && motionMode.value !== 'flicker'
+      ? 'blur(2.5px)'
+      : hidden.filter
     if (ch) {
       tl.to(ch, {
         opacity: 1,
@@ -2741,23 +2855,26 @@ watch(expanded, (open) => {
         scaleY: 1,
         duration: Math.max(0.001, spec.duration),
         delay: spec.delay ?? 0,
-        ease: spec.ease
+        ease: spec.ease,
+        clearProps: CLEAR_RESTING_LAYER_PROPS
       }, 0)
     }
     if (co) {
-      if (isNotch.value && motionMode.value !== 'flicker') {
+      if (useRevealBlur && revealBlur) {
         gsap.set(co, { filter: revealBlur })
       }
-      tl.to(co, {
+      const revealVars: gsap.TweenVars = {
         opacity: 1,
         y: 0,
         scaleX: 1,
         scaleY: 1,
-        filter: 'blur(0px)',
         duration: Math.max(0.001, spec.duration),
         delay: (spec.delay ?? 0) + (isNotch.value ? 0.025 : 0),
-        ease: spec.ease
-      }, 0.02)
+        ease: spec.ease,
+        clearProps: CLEAR_RESTING_LAYER_PROPS
+      }
+      if (useRevealBlur) revealVars.filter = 'blur(0px)'
+      tl.to(co, revealVars, 0.02)
       const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
       if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
         tl.fromTo(
@@ -2780,19 +2897,22 @@ watch(expanded, (open) => {
       scaleX: 0.98,
       scaleY: 0.98,
       duration: Math.max(0.001, spec.duration * 0.72),
-      ease: 'power2.out'
+      ease: 'power2.out',
+      onComplete: () => { chromeTween = null }
     })
   }
   if (co) {
-    contentTween = gsap.to(co, {
+    const hideVars: gsap.TweenVars = {
       opacity: 0,
       y: -8,
       scaleX: 0.97,
       scaleY: 0.97,
-      filter: hidden.filter ?? 'blur(0px)',
       duration: Math.max(0.001, spec.duration * 0.85),
-      ease: 'power2.out'
-    })
+      ease: 'power2.out',
+      onComplete: () => { contentTween = null }
+    }
+    if (hidden.filter) hideVars.filter = hidden.filter
+    contentTween = gsap.to(co, hideVars)
   }
 }, { flush: 'post' })
 
@@ -2837,15 +2957,22 @@ onMounted(() => {
   applyShellImmediate()
   if (capsuleTextEl.value) {
     const hide = expanded.value && (isSplit.value ? !approval.value : !isNoticeStatus.value)
-    gsap.set(capsuleTextEl.value, hide ? { opacity: 0, y: -3, scale: 0.96 } : { opacity: 1, y: 0, scale: 1 })
+    if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96 })
+    else clearRestingLayerProps(capsuleTextEl.value, 1)
   }
   if (chrome.value) {
-    gsap.set(chrome.value, { clearProps: 'transform,translate,xPercent,yPercent,x,y,scaleX,scaleY' })
-    gsap.set(chrome.value, expanded.value ? { opacity: 1, y: 0, scaleX: 1, scaleY: 1 } : { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+    if (expanded.value) clearRestingLayerProps(chrome.value, 1)
+    else {
+      gsap.set(chrome.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+      gsap.set(chrome.value, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+    }
   }
   if (content.value) {
-    gsap.set(content.value, { clearProps: 'transform,translate,xPercent,yPercent,x,y,scaleX,scaleY,filter' })
-    gsap.set(content.value, expanded.value || isSplit.value ? { opacity: 1, y: 0, scaleX: 1, scaleY: 1, filter: 'blur(0px)' } : contentHiddenPose.value)
+    if (expanded.value || isSplit.value) clearRestingLayerProps(content.value, 1)
+    else {
+      gsap.set(content.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+      gsap.set(content.value, contentHiddenPose.value)
+    }
   }
   void subscribeShelf().then(off => { if (disposed) off(); else stopShelf = off })
     .catch(() => { shelf.error = '暂时无法同步中转文件状态' })
@@ -3329,7 +3456,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- split 模式透明无视觉指针桥接层：覆盖 7px 视觉缝隙并纳入 SetWindowRgn，跨缝移动绝不误触发 mouseleave -->
+      <!-- split 模式透明无视觉指针桥接层：覆盖 8px 视觉缝隙并纳入 SetWindowRgn，跨缝移动绝不误触发 mouseleave -->
       <div
         v-if="isSplit && splitCardVisible"
         ref="splitBridgeEl"
@@ -3470,9 +3597,9 @@ onBeforeUnmount(() => {
 /* 桌面态居中/右停靠时随真实原生窗口宽度自动对齐，杜绝收起尾帧窗口缩容前的瞬间水平闪跳。 */
 .island-viewport.desktop-shell.anchor-center { margin-inline: auto; }
 .island-viewport.desktop-shell.anchor-right { margin-left: auto; }
-.island-viewport > .island-hit-area { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
-.island-viewport.anchor-left > .island-hit-area { left: 0; transform: none; }
-.island-viewport.anchor-right > .island-hit-area { left: auto; right: 0; transform: none; }
+.island-viewport > .island-hit-area { position: absolute; top: 0; left: 0; right: 0; margin-inline: auto; }
+.island-viewport.anchor-left > .island-hit-area { left: 0; right: auto; margin-inline: 0; }
+.island-viewport.anchor-right > .island-hit-area { left: auto; right: 0; margin-inline: 0; }
 .island-hit-area, .island {
   --size-transition: width var(--geometry-time) var(--width-ease, var(--geometry-ease)), height var(--geometry-time) var(--height-ease, var(--geometry-ease));
 }
@@ -3609,6 +3736,9 @@ onBeforeUnmount(() => {
   overflow: hidden;
   transform-origin: 50% 0;
   isolation: isolate;
+}
+.moving .island-body-shell.is-split-card,
+.island-body-shell.is-split-card.dismiss-dragging {
   will-change: transform, opacity;
 }
 .island-body-shell.is-split-card.is-split-hidden {
