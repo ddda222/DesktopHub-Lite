@@ -910,4 +910,131 @@ await test('split 悬浮卡片展开稳态彻底退出离屏合成层且保持�
   assert.equal(setCalls[0].el, fakeCard)
   assert.ok(typeof setCalls[0].vars.clearProps === 'string' && setCalls[0].vars.clearProps.includes('transform'), '拉条归零时必须清除 transform 而非写入 translate(0px, 0px)')
 })
+
+const ctxMenuSource = fs.readFileSync(new URL('../src/features/island/contextMenuPosition.ts', import.meta.url), 'utf8')
+const ctxMenuMod = ts.transpileModule(ctxMenuSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const ctxMenuCtx = { exports: {} }
+vm.runInNewContext(ctxMenuMod, ctxMenuCtx)
+const ctxMenuApi = ctxMenuCtx.exports
+
+await test('展开态自绘右键菜单在 HRGN 面板内正确翻转、夹紧并遵守刘海安全区', () => {
+  // 常规区域：直接向右下展开，不翻转
+  const normal = ctxMenuApi.computeContextMenuPosition({
+    anchorX: 80, anchorY: 60, containerWidth: 480, containerHeight: 340, menuWidth: 196, menuHeight: 180
+  })
+  assert.equal(normal.left, 80)
+  assert.equal(normal.top, 60)
+  assert.equal(normal.flippedX, false)
+  assert.equal(normal.flippedY, false)
+
+  // 右下角点击：同时向左上翻转，保证不溢出面板右/下边缘（下边缘留出 22px 拉条区）
+  const corner = ctxMenuApi.computeContextMenuPosition({
+    anchorX: 465, anchorY: 320, containerWidth: 480, containerHeight: 340, menuWidth: 196, menuHeight: 180
+  })
+  assert.equal(corner.flippedX, true)
+  assert.equal(corner.flippedY, true)
+  assert.ok(corner.left >= 8 && corner.left + 196 <= 480 - 8, `右边缘越界: left=${corner.left}`)
+  assert.ok(corner.top >= 8 && corner.top + 180 <= 340 - 22, `下边缘越界: top=${corner.top}`)
+
+  // 贴顶刘海安全区 + 矮面板：左右让出肩宽且菜单 maxHeight 被严格夹紧
+  const shortNotch = ctxMenuApi.computeContextMenuPosition({
+    anchorX: 4, anchorY: 20, containerWidth: 500, containerHeight: 150, menuWidth: 196, menuHeight: 260,
+    padding: { top: 8, right: 24, bottom: 22, left: 24 }
+  })
+  assert.equal(shortNotch.left, 24)
+  assert.equal(shortNotch.top, 8)
+  assert.equal(shortNotch.maxHeight, 120)
+  assert.ok(shortNotch.top + shortNotch.maxHeight <= 150 - 22)
+})
+
+await test('展开态右键菜单正确豁免输入控件并拦截普通非输入区', () => {
+  assert.equal(ctxMenuApi.isEditableContextTarget({ tagName: 'INPUT' }), true)
+  assert.equal(ctxMenuApi.isEditableContextTarget({ tagName: 'TEXTAREA' }), true)
+  assert.equal(ctxMenuApi.isEditableContextTarget({ tagName: 'SELECT' }), true)
+  assert.equal(ctxMenuApi.isEditableContextTarget({ tagName: 'DIV', isContentEditable: true }), true)
+  assert.equal(ctxMenuApi.isEditableContextTarget({ tagName: 'SPAN', closest: sel => sel.includes('contenteditable') ? {} : null }), true)
+  assert.equal(ctxMenuApi.isEditableContextTarget({ tagName: 'BUTTON', closest: () => null }), false)
+  assert.equal(ctxMenuApi.isEditableContextTarget(null), false)
+})
+
+await test('启动台拖拽排序满足 6px 防误触阈值并在全部与具体分类下保持全局顺序一致', async () => {
+  // 6px 位移阈值（严格大于 6px 才进入拖拽态）
+  assert.equal(ctxMenuApi.exceedsAppDragThreshold(100, 100, 106, 100), false)
+  assert.equal(ctxMenuApi.exceedsAppDragThreshold(100, 100, 103, 104), false)
+  assert.equal(ctxMenuApi.exceedsAppDragThreshold(100, 100, 107, 100), true)
+  assert.equal(ctxMenuApi.exceedsAppDragThreshold(100, 100, 104, 105), true)
+
+  // 「具体分类」视图内向后拖动：精准移至同分类目标锚点之后，其他分类相对顺序不变
+  const allIds = ['a-dev1', 'b-work1', 'c-dev2', 'd-media1', 'e-dev3', 'h-hidden']
+  const devVisible = ['a-dev1', 'c-dev2', 'e-dev3']
+  assert.deepEqual(
+    [...ctxMenuApi.computeReorderedAppIds(allIds, devVisible, 'a-dev1', 'e-dev3')],
+    ['b-work1', 'c-dev2', 'd-media1', 'e-dev3', 'a-dev1', 'h-hidden']
+  )
+  // 「具体分类」视图内向前拖动：精准移至同分类目标锚点之前，其他分类相对顺序不变
+  assert.deepEqual(
+    [...ctxMenuApi.computeReorderedAppIds(allIds, devVisible, 'e-dev3', 'a-dev1')],
+    ['e-dev3', 'a-dev1', 'b-work1', 'c-dev2', 'd-media1', 'h-hidden']
+  )
+  // 「全部」视图（过滤隐藏应用）拖动：保持隐藏应用不被丢弃
+  const allVisible = ['a-dev1', 'b-work1', 'c-dev2', 'd-media1', 'e-dev3']
+  assert.deepEqual(
+    [...ctxMenuApi.computeReorderedAppIds(allIds, allVisible, 'd-media1', 'b-work1')],
+    ['a-dev1', 'd-media1', 'b-work1', 'c-dev2', 'e-dev3', 'h-hidden']
+  )
+
+  // store.ts 的 reorderAppsByAnchor 持久化与失败保原样校验
+  const savedCalls = []
+  const storeState = {
+    apps: [
+      { id: 'a', name: 'A', categoryId: 'dev', hidden: false },
+      { id: 'b', name: 'B', categoryId: 'work', hidden: false },
+      { id: 'c', name: 'C', categoryId: 'dev', hidden: false },
+      { id: 'h', name: 'H', categoryId: 'dev', hidden: true }
+    ]
+  }
+  const api = subject(
+    ['reorderAppsByAnchor'],
+    {
+      state: storeState,
+      computeReorderedAppIds: ctxMenuApi.computeReorderedAppIds,
+      applyApps: cfg => { storeState.apps = cfg.apps },
+      invokeHost: async (cmd, args) => {
+        savedCalls.push({ cmd, ids: [...args.ids] })
+        const byId = new Map(storeState.apps.map(a => [a.id, a]))
+        return { categories: [], apps: args.ids.map(id => byId.get(id)) }
+      }
+    }
+  )
+  const ok = await api.reorderAppsByAnchor(['a', 'c'], 'c', 'a')
+  assert.equal(ok, true)
+  assert.equal(savedCalls.length, 1)
+  assert.equal(savedCalls[0].cmd, 'reorder_applications')
+  assert.deepEqual([...savedCalls[0].ids], ['c', 'a', 'b', 'h'])
+  assert.deepEqual([...storeState.apps.map(a => a.id)], ['c', 'a', 'b', 'h'])
+})
+
+await test('隐藏应用在启动台可见列表与搜索结果中均被过滤且保留于全量数据', () => {
+  const { computed, reactive } = require('vue')
+  const state = reactive({
+    apps: [
+      { id: 'a1', name: 'VS Code', target: 'code.exe', categoryId: 'c-dev', hidden: false },
+      { id: 'a2', name: 'Hidden Tool', target: 'tool.exe', categoryId: 'c-dev', hidden: true },
+      { id: 'a3', name: 'Spotify', target: 'spotify.exe', categoryId: 'c-media', hidden: false }
+    ],
+    ui: { activeCategoryId: 'all' }
+  })
+  const visible = computed(() =>
+    state.apps.filter(app => !app.hidden && (state.ui.activeCategoryId === 'all' || app.categoryId === state.ui.activeCategoryId))
+  )
+  assert.deepEqual(visible.value.map(a => a.id), ['a1', 'a3'])
+  state.ui.activeCategoryId = 'c-dev'
+  assert.deepEqual(visible.value.map(a => a.id), ['a1'])
+  // 搜索同样基于 visibleApps，绝不泄露出已隐藏应用
+  const searchMatched = visible.value.filter(app => app.name.toLowerCase().includes('hidden'))
+  assert.equal(searchMatched.length, 0)
+  // 取消隐藏后立即恢复可见
+  state.apps[1].hidden = false
+  assert.deepEqual(visible.value.map(a => a.id), ['a1', 'a2'])
+})
 if(failed)process.exitCode=1

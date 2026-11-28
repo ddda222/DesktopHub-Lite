@@ -117,6 +117,9 @@ pub struct UiState {
     pub active_category_id: String,
     /// dark / light / midnight / system
     pub theme: String,
+    /// 用户显式设置的开机自启意图（`None` 表示尚未记录或由旧版本升级而来）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_at_login: Option<bool>,
 }
 
 impl Default for UiState {
@@ -144,6 +147,7 @@ impl Default for UiState {
             paused: false,
             active_category_id: CATEGORY_ALL.to_string(),
             theme: THEME_DARK.to_string(),
+            launch_at_login: None,
         }
     }
 }
@@ -195,6 +199,8 @@ pub struct UiPreferences {
     pub mixer_visibility: MixerVisibility,
     pub active_category_id: String,
     pub theme: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_at_login: Option<bool>,
 }
 
 impl Default for UiPreferences {
@@ -211,6 +217,7 @@ impl Default for UiPreferences {
             mixer_visibility: MixerVisibility::default(),
             active_category_id: CATEGORY_ALL.to_string(),
             theme: THEME_DARK.to_string(),
+            launch_at_login: None,
         }
     }
 }
@@ -229,6 +236,7 @@ impl UiPreferences {
             mixer_visibility: state.mixer_visibility.clone(),
             active_category_id: state.active_category_id.clone(),
             theme: state.theme.clone(),
+            launch_at_login: state.launch_at_login,
         }
     }
 }

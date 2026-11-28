@@ -327,9 +327,9 @@ mod tests {
         let mut value=serde_json::to_value(sample()).unwrap();value["applications"]["apps"][0]["password"]="synthetic".into();assert!(parse(&serde_json::to_vec(&value).unwrap()).is_err());
     }
     #[test] fn restore_keeps_runtime_and_system_preferences() {
-        let backup=sample();let mut ui=UiState::default();ui.paused=true;ui.wechat_enabled=true;ui.translation_pending=2;ui.settings_open=true;ui.island_appearance.hide_from_capture=true;ui.island_appearance.auto_check_updates=true;ui.island_appearance.avoid_fullscreen=false;
-        backup.preferences.apply(&mut ui); assert!(ui.paused&&ui.wechat_enabled&&ui.settings_open&&ui.island_appearance.hide_from_capture&&ui.island_appearance.auto_check_updates);assert!(!ui.island_appearance.avoid_fullscreen);assert_eq!(ui.translation_pending,2);
-        let text=String::from_utf8(bytes(&backup)).unwrap();for excluded in ["wechatEnabled","hideFromCapture","autoCheckUpdates","password","apiKey","clipboard"] { assert!(!text.contains(excluded)); }
+        let backup=sample();let mut ui=UiState::default();ui.paused=true;ui.wechat_enabled=true;ui.translation_pending=2;ui.settings_open=true;ui.island_appearance.hide_from_capture=true;ui.island_appearance.auto_check_updates=true;ui.island_appearance.avoid_fullscreen=false;ui.launch_at_login=Some(true);
+        backup.preferences.apply(&mut ui); assert!(ui.paused&&ui.wechat_enabled&&ui.settings_open&&ui.island_appearance.hide_from_capture&&ui.island_appearance.auto_check_updates);assert!(!ui.island_appearance.avoid_fullscreen);assert_eq!(ui.translation_pending,2);assert_eq!(ui.launch_at_login,Some(true));
+        let text=String::from_utf8(bytes(&backup)).unwrap();for excluded in ["wechatEnabled","hideFromCapture","autoCheckUpdates","launchAtLogin","password","apiKey","clipboard"] { assert!(!text.contains(excluded)); }
     }
     #[test] fn confirmation_rejects_wrong_token_expiry_and_changed_configuration() {
         let current=sample();let mut pending=PendingConfiguration{token:"one".into(),backup:current.clone(),fingerprint:current.fingerprint().unwrap(),created:std::time::Instant::now()};

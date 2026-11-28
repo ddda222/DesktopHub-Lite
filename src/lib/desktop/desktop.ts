@@ -134,6 +134,8 @@ export interface UiState {
   activeCategoryId: string
   /** dark / light / system */
   theme: string
+  /** 持久化的登录自启用户意图（未显式设置时为 null/undefined） */
+  launchAtLogin?: boolean | null
 }
 
 const EMPTY_UI: UiState = {

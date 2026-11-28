@@ -30,25 +30,34 @@ import {
   updateApp
 } from '@/store'
 
-// null 代表「全部」，'__broken__' 代表「仅看失效应用」，'all' 沿用未分类标记。
+// null 代表「全部」，'__hidden__' 代表「仅看已隐藏应用」，'__broken__' 代表「仅看失效应用」，'all' 沿用未分类标记。
 const filter = ref<string | null>(null)
 const query = ref('')
 const categories = computed(() => state.categories.filter(item => item.id !== 'all'))
 const categoryKey = (app: HubApp) => categories.value.some(item => item.id === app.categoryId) ? app.categoryId : 'all'
+const isRealCategoryFilter = (id: string | null): id is string =>
+  id !== null && id !== '__hidden__' && id !== '__broken__'
 const categoryName = (id: string) => {
+  if (id === '__hidden__') return '已隐藏应用'
   if (id === '__broken__') return '失效应用'
   return categories.value.find(item => item.id === id)?.name ?? '未分类'
 }
+const hiddenApps = computed(() => state.apps.filter(app => Boolean(app.hidden)))
 const brokenApps = computed(() => state.apps.filter(app => Boolean(app.broken)))
 const filters = computed(() => [
   { id: null, name: '全部', count: state.apps.length },
   { id: 'all', name: '未分类', count: state.apps.filter(app => categoryKey(app) === 'all').length },
   ...categories.value.map(cat => ({ ...cat, count: state.apps.filter(app => categoryKey(app) === cat.id).length })),
+  ...(hiddenApps.value.length ? [{ id: '__hidden__', name: '已隐藏应用', count: hiddenApps.value.length }] : []),
   ...(brokenApps.value.length ? [{ id: '__broken__', name: '失效应用', count: brokenApps.value.length }] : [])
 ])
 const filterName = computed(() => filter.value === null ? '全部应用' : categoryName(filter.value))
-// 有效归属分类 ID：当处于「全部」或「失效应用」哨兵视图时统一回落到 'all'（未分类），绝不把 '__broken__' 传给后端或 Picker。
-const activeCategoryId = computed(() => (filter.value === null || filter.value === '__broken__' ? 'all' : filter.value))
+// 有效归属分类 ID：当处于「全部」、「已隐藏应用」或「失效应用」哨兵视图时统一回落到 'all'（未分类），绝不把哨兵 ID 传给后端或 Picker。
+const activeCategoryId = computed(() => (
+  filter.value === null || filter.value === '__hidden__' || filter.value === '__broken__'
+    ? 'all'
+    : filter.value
+))
 const categorySelectOptions = computed(() => [
   { value: 'all', label: '未分类' },
   ...categories.value.map(cat => ({ value: cat.id, label: cat.name }))
@@ -58,11 +67,20 @@ const visible = computed(() => {
   return state.apps.filter(app => {
     const matchFilter = filter.value === null
       ? true
-      : filter.value === '__broken__'
-        ? Boolean(app.broken)
-        : categoryKey(app) === filter.value
+      : filter.value === '__hidden__'
+        ? Boolean(app.hidden)
+        : filter.value === '__broken__'
+          ? Boolean(app.broken)
+          : categoryKey(app) === filter.value
     return matchFilter && (!term || `${app.name}\n${app.target}\n${categoryName(categoryKey(app))}`.toLocaleLowerCase().includes(term))
   })
+})
+const hiddenPanelOpen = ref(false)
+watch(() => hiddenApps.value.length, count => {
+  if (count === 0) {
+    hiddenPanelOpen.value = false
+    if (filter.value === '__hidden__') filter.value = null
+  }
 })
 watch(() => brokenApps.value.length, count => {
   if (count === 0 && filter.value === '__broken__') filter.value = null
@@ -181,7 +199,7 @@ const draftPending = computed(() => busy.value || editId.value !== null || Boole
 watch(draftPending, value => emit('dirty-change', value), { immediate: true })
 
 watch(categories, (value, previous) => {
-  if (filter.value && filter.value !== 'all' && filter.value !== '__broken__' && !value.some(cat => cat.id === filter.value)) filter.value = null
+  if (filter.value && isRealCategoryFilter(filter.value) && filter.value !== 'all' && !value.some(cat => cat.id === filter.value)) filter.value = null
   for (const cat of value) if (!(cat.id in categoryDrafts.value) || categoryDrafts.value[cat.id] === previous?.find(old => old.id === cat.id)?.name) categoryDrafts.value[cat.id] = cat.name
 }, { immediate: true })
 watch(visible, apps => {
@@ -241,7 +259,7 @@ function dropOnApp(app: HubApp): void {
   endDrag()
 }
 function dropOnCategory(id: string | null): void {
-  if (id !== null && id !== '__broken__' && dragged.value) void changeCategory(dragged.value, id)
+  if (isRealCategoryFilter(id) && dragged.value) void changeCategory(dragged.value, id)
   endDrag()
 }
 async function pickApp(kind: 'file' | 'folder'): Promise<void> {
@@ -388,6 +406,52 @@ async function removeApp(id: string): Promise<void> {
       </div>
     </section>
 
+    <section
+      v-if="hiddenApps.length"
+      class="hidden-apps-card"
+      aria-label="已隐藏应用管理"
+    >
+      <div class="hidden-apps-head">
+        <div class="hidden-apps-title">
+          <strong>已隐藏 {{ hiddenApps.length }} 个应用</strong>
+          <p class="hidden-apps-desc">在启动台与搜索中隐藏，点击即可恢复显示</p>
+        </div>
+        <div class="hidden-apps-actions">
+          <button
+            type="button"
+            class="btn btn-sm"
+            :class="{ 'is-active': filter === '__hidden__' }"
+            :aria-pressed="filter === '__hidden__'"
+            @click="selectFilter('__hidden__')"
+          >仅看已隐藏</button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            :aria-expanded="hiddenPanelOpen"
+            aria-controls="hidden-apps-list"
+            @click="hiddenPanelOpen = !hiddenPanelOpen"
+          >{{ hiddenPanelOpen ? '收起' : '展开查看' }}</button>
+        </div>
+      </div>
+
+      <ul v-if="hiddenPanelOpen" id="hidden-apps-list" class="hidden-apps-list">
+        <li v-for="app in hiddenApps" :key="app.id" class="hidden-apps-row">
+          <img v-if="iconFor(app.target)" :src="iconFor(app.target)" alt="" class="hidden-apps-icon" draggable="false" />
+          <span v-else class="app-initials hidden-apps-icon" aria-hidden="true">{{ app.initials }}</span>
+          <div class="hidden-apps-info">
+            <span class="hidden-apps-name" :title="app.name">{{ app.name }}</span>
+            <small class="hidden-apps-meta">{{ categoryName(categoryKey(app)) }}</small>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            :disabled="busy"
+            @click="action(() => toggleAppHidden(app.id), `已恢复显示「${app.name}」`)"
+          >恢复显示</button>
+        </li>
+      </ul>
+    </section>
+
     <div class="app-tools">
       <label class="field search-field" for="app-search"><span class="field-label">搜索应用</span><span class="search-control"><Icon name="search" :size="16" /><input id="app-search" v-model="query" class="control" type="search" placeholder="名称、目标或分类" /><button v-if="query" class="search-clear" type="button" aria-label="清空搜索" @click="query = ''"><Icon name="close" :size="12" /></button></span></label>
       <button class="btn" :aria-expanded="managing" aria-controls="category-manager" @click="managing = !managing">管理分类</button>
@@ -453,9 +517,9 @@ async function removeApp(id: string): Promise<void> {
       </section>
     </GsapPresence>
     <div class="category-filters" role="group" aria-label="应用分类筛选">
-      <button v-for="cat in filters" :key="cat.id ?? '__everything'" class="category-filter" :class="{ selected: filter === cat.id, 'drop-target': cat.id !== null && cat.id !== '__broken__' && dropTarget === `category:${cat.id}` }"
+      <button v-for="cat in filters" :key="cat.id ?? '__everything'" class="category-filter" :class="{ selected: filter === cat.id, 'drop-target': isRealCategoryFilter(cat.id) && dropTarget === `category:${cat.id}` }"
         :aria-pressed="filter === cat.id" :title="cat.name" @click="selectFilter(cat.id)"
-        @dragover.prevent="cat.id !== null && cat.id !== '__broken__' && dragged && (dropTarget = `category:${cat.id}`)" @dragleave="dropTarget = null" @drop.prevent="dropOnCategory(cat.id)">
+        @dragover.prevent="isRealCategoryFilter(cat.id) && dragged && (dropTarget = `category:${cat.id}`)" @dragleave="dropTarget = null" @drop.prevent="dropOnCategory(cat.id)">
         <span>{{ cat.name }}</span><span class="count">{{ cat.count }}</span>
       </button>
     </div>
@@ -512,7 +576,7 @@ async function removeApp(id: string): Promise<void> {
                   />
                 </div>
                 <div class="actions app-actions">
-                  <button class="btn" :disabled="busy" @click="action(() => toggleAppHidden(app.id), app.hidden ? '应用已显示' : '应用已隐藏')">{{ app.hidden ? '显示应用' : '隐藏应用' }}</button>
+                  <button class="btn" :disabled="busy" @click="action(() => toggleAppHidden(app.id), app.hidden ? '已恢复显示' : '应用已隐藏')">{{ app.hidden ? '恢复显示' : '隐藏应用' }}</button>
                   <button class="btn" :disabled="busy" @click="startEdit(app)">编辑</button>
                   <button class="btn" :disabled="busy || !neighbor(app, -1)" :aria-label="`上移 ${app.name}`" @click="reorder(app, neighbor(app, -1))">上移</button>
                   <button class="btn" :disabled="busy || !neighbor(app, 1)" :aria-label="`下移 ${app.name}`" @click="reorder(app, neighbor(app, 1))">下移</button>
@@ -570,6 +634,35 @@ async function removeApp(id: string): Promise<void> {
 .dismissed-toggle:hover { color: var(--text); background: var(--hover); }
 .dismissed-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .dismissed-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); padding: 4px 6px; border-radius: 6px; background: var(--surface); }
+.hidden-apps-card {
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hidden-apps-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.hidden-apps-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hidden-apps-title strong { font-size: 13px; color: var(--text); }
+.hidden-apps-desc { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.45; }
+.hidden-apps-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hidden-apps-actions .btn.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.hidden-apps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hidden-apps-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+  flex-wrap: wrap;
+}
+.hidden-apps-icon { width: 26px; height: 26px; flex: none; object-fit: contain; font-size: 12px; }
+.hidden-apps-info { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.hidden-apps-name { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hidden-apps-meta { font-size: 11px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .summary-right { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .app-tools { display: flex; align-items: end; gap: 12px; margin: 20px 0 16px; }
 .search-field { flex: 1; }

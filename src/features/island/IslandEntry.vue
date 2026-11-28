@@ -30,6 +30,11 @@ import {
   shouldKeepTranslationOpen
 } from './dismissGesture'
 import {
+  computeContextMenuPosition,
+  exceedsAppDragThreshold,
+  isEditableContextTarget
+} from './contextMenuPosition'
+import {
   advanceMotionEnvelope,
   selectShellTransition,
   shouldBypassShellMotion,
@@ -48,7 +53,7 @@ import ClipboardPopover from '@/features/clipboard/ClipboardPopover.vue'
 import TranslationPanel from '@/features/translation/TranslationPanel.vue'
 import FileShelf from '@/features/files/FileShelf.vue'
 import AudioMixer from '@/features/audio/AudioMixer.vue'
-import { addShelfFiles, shelf, subscribeShelf } from '@/features/files/shelf'
+import { addShelfFiles, refreshShelf, shelf, subscribeShelf } from '@/features/files/shelf'
 import PackConsole from '@/features/pack/PackConsole.vue'
 import {
   calcTaskProgress,
@@ -72,14 +77,16 @@ import {
   type PeripheralBattery,
   type PeripheralBatterySnapshot
 } from '@/lib/desktop/desktop'
-import type { AudioDevice } from '@/lib/desktop/types'
+import type { AudioDevice, HubApp } from '@/lib/desktop/types'
 import { mockDevices } from '@/features/audio/mock'
 import {
   applyOcrError,
   applyOcrResult,
+  bootstrap,
   closeOcrPanel,
   openOcrPanel,
   type OcrResultEvent,
+  reorderAppsByAnchor,
   runClipboardOcr,
   startScreenOcr,
   isDarkTheme,
@@ -88,9 +95,11 @@ import {
   launchApp,
   openSettings,
   selectIslandPage,
+  setAppCategory,
   setCategory,
   setPaused,
   state,
+  toggleAppHidden,
   visibleApps
 } from '@/store'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
@@ -107,6 +116,7 @@ const viewport = ref<HTMLElement | null>(null)
 const windowDrag = useWindowDrag(viewport, {
   native: () => isDesktop,
   onPress: () => {
+    closeContextMenu()
     pressed.value = true
     cancelHover()
     clearTimeout(leaveTimer)
@@ -1640,6 +1650,8 @@ function startDismissSnapBack(_initialVelocityPxPerSec: number): void {
 }
 
 function collapseNow(clearPin = true, preserveDismissOffset = false): void {
+  closeContextMenu()
+  cancelAppDrag(true)
   closeAnyOpenThemedSelect(element.value)
   stopDismissSpring()
   dismissSession = undefined
@@ -1703,6 +1715,8 @@ function computeDismissVelocity(samples: { y: number; ts: number }[], now: numbe
 
 function beginDismissDrag(event: PointerEvent): void {
   if (event.button !== 0 || !event.isPrimary || !expanded.value || approval.value) return
+  closeContextMenu()
+  cancelAppDrag(true)
   const handle = event.currentTarget as HTMLButtonElement | null
   if (!handle) return
   const liveOffset = dismissProxy.y
@@ -1890,7 +1904,7 @@ function onMouseLeave(): void {
 }
 
 function editing(): boolean {
-  if (approval.value || keepTaskOpen.value || pinned.value) return true
+  if (approval.value || keepTaskOpen.value || pinned.value || appDrag.value.active) return true
   if (hasOpenThemedSelect(element.value)) return true
   if (!isDesktop && props.previewKeepOpen) return true
   const active = document.activeElement
@@ -1965,6 +1979,8 @@ watch(hostExpanded, value => {
   }
   hoverExpanding = false
   leftAfterExpand = false
+  closeContextMenu()
+  cancelAppDrag(true)
   closeAnyOpenThemedSelect(element.value)
   if (geometryMoving.value || closingFromExpanded.value) {
     // 收缩补间进行中禁止用 clearDismissVisual() 覆写 transform，避免砸断 split 卡片退场；
@@ -1986,6 +2002,8 @@ watch(hostExpanded, value => {
 })
 
 watch(page, (nextPage, prevPage) => {
+  closeContextMenu()
+  cancelAppDrag(true)
   mailSelected.value = false
   if (prevPage && nextPage !== prevPage) {
     const prevIdx = sections.findIndex(item => item.value === prevPage)
@@ -2112,6 +2130,448 @@ async function launch(id: string): Promise<void> {
   if (await launchApp(application)) expand(false)
 }
 
+/* ==================== 展开态自绘右键菜单（HRGN 边界内 Clamp & Flip） ==================== */
+const contextMenuEl = ref<HTMLElement | null>(null)
+const contextMenu = ref<{
+  open: boolean
+  mode: 'general' | 'app'
+  appId: string | null
+  anchorX: number
+  anchorY: number
+  left: number
+  top: number
+  maxWidth: number
+  maxHeight: number
+}>({
+  open: false,
+  mode: 'general',
+  appId: null,
+  anchorX: 0,
+  anchorY: 0,
+  left: 8,
+  top: 8,
+  maxWidth: 220,
+  maxHeight: 240
+})
+const contextMenuApp = computed(() =>
+  contextMenu.value.appId ? state.apps.find(item => item.id === contextMenu.value.appId) ?? null : null
+)
+const contextMenuCategories = computed(() => [
+  ...state.categories.filter(cat => cat.id !== 'all'),
+  { id: 'all', name: '未分类' }
+])
+let refreshingIsland = false
+
+function normalizedAppCategoryId(app: { categoryId: string }): string {
+  return state.categories.some(cat => cat.id !== 'all' && cat.id === app.categoryId)
+    ? app.categoryId
+    : 'all'
+}
+
+function closeContextMenu(): void {
+  if (!contextMenu.value.open) return
+  contextMenu.value.open = false
+  contextMenu.value.appId = null
+}
+
+function contextMenuSafePadding() {
+  const earL = isNotch.value ? Math.ceil(topEarMetrics.value.earLeft) : 0
+  const earR = isNotch.value ? Math.ceil(topEarMetrics.value.earRight) : 0
+  return {
+    top: 8,
+    right: earR + 8,
+    bottom: 22,
+    left: earL + 8
+  }
+}
+
+function repositionContextMenu(): void {
+  if (!contextMenu.value.open) return
+  const container = cardShellEl.value
+  if (!container) return
+  const rect = container.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  const measuredW = contextMenuEl.value?.offsetWidth || (contextMenu.value.mode === 'app' ? 204 : 124)
+  const measuredH = contextMenuEl.value?.offsetHeight || (contextMenu.value.mode === 'app' ? 216 : 42)
+  const pos = computeContextMenuPosition({
+    anchorX: contextMenu.value.anchorX,
+    anchorY: contextMenu.value.anchorY,
+    containerWidth: rect.width,
+    containerHeight: rect.height,
+    menuWidth: measuredW,
+    menuHeight: measuredH,
+    padding: contextMenuSafePadding()
+  })
+  contextMenu.value.left = pos.left
+  contextMenu.value.top = pos.top
+  contextMenu.value.maxWidth = pos.maxWidth
+  contextMenu.value.maxHeight = pos.maxHeight
+}
+
+function onIslandContextMenu(event: MouseEvent): void {
+  // 仅在灵动岛展开态接管右键菜单；收起态胶囊沿用原快捷操作条。
+  if (!expanded.value) return
+  // 输入框豁免：可编辑控件放行原生右键菜单（复制/粘贴/剪切）。
+  if (isEditableContextTarget(event.target)) {
+    closeContextMenu()
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+
+  const container = cardShellEl.value
+  if (!container) return
+  const rect = container.getBoundingClientRect()
+  const anchorX = event.clientX - rect.left
+  const anchorY = event.clientY - rect.top
+
+  const onAppsPage = page.value === 'applications' && !viewingMail.value && !ocrPanelOpen.value && !approval.value
+  const tileEl = onAppsPage && event.target instanceof Element
+    ? event.target.closest<HTMLElement>('.app-tile[data-app-id]')
+    : null
+  const appId = tileEl?.dataset.appId ?? null
+  const targetApp = appId ? state.apps.find(item => item.id === appId) ?? null : null
+  const mode: 'general' | 'app' = targetApp ? 'app' : 'general'
+
+  const pos = computeContextMenuPosition({
+    anchorX,
+    anchorY,
+    containerWidth: rect.width,
+    containerHeight: rect.height,
+    menuWidth: mode === 'app' ? 204 : 124,
+    menuHeight: mode === 'app' ? 216 : 42,
+    padding: contextMenuSafePadding()
+  })
+  contextMenu.value = {
+    open: true,
+    mode,
+    appId: targetApp?.id ?? null,
+    anchorX,
+    anchorY,
+    left: pos.left,
+    top: pos.top,
+    maxWidth: pos.maxWidth,
+    maxHeight: pos.maxHeight
+  }
+  void nextTick(repositionContextMenu)
+}
+
+function handleContextOutsidePointerDown(event: PointerEvent): void {
+  if (!contextMenu.value.open) return
+  const target = event.target instanceof Node ? event.target : null
+  if (target && contextMenuEl.value?.contains(target)) return
+  closeContextMenu()
+}
+
+function handleContextEscapeKey(event: KeyboardEvent): void {
+  if (!contextMenu.value.open || event.key !== 'Escape') return
+  event.preventDefault()
+  event.stopPropagation()
+  closeContextMenu()
+}
+
+async function handleContextRefresh(): Promise<void> {
+  closeContextMenu()
+  if (refreshingIsland) return
+  refreshingIsland = true
+  try {
+    await Promise.allSettled([
+      bootstrap(true),
+      refreshShelf(),
+      refreshQuickAudioDevices(),
+      isDesktop
+        ? invokeHost<PeripheralBatterySnapshot>('peripheral_batteries').then(snap => {
+            if (!disposed) peripheralDevices.value = snap.devices
+          })
+        : Promise.resolve(),
+      isDesktop
+        ? invokeHost<OrcaStatusSnapshot>('orca_status').then(snap => {
+            if (!disposed) orcaStatus.value = snap
+          })
+        : Promise.resolve()
+    ])
+    if (!disposed) pushToast('已刷新', 'success')
+  } finally {
+    refreshingIsland = false
+  }
+}
+
+async function handleContextSetCategory(categoryId: string): Promise<void> {
+  const app = contextMenuApp.value
+  closeContextMenu()
+  if (!app) return
+  const catName = contextMenuCategories.value.find(c => c.id === categoryId)?.name ?? '未分类'
+  if (normalizedAppCategoryId(app) === categoryId) {
+    pushToast(`已在「${catName}」分类`, 'info')
+    return
+  }
+  const ok = await setAppCategory(app.id, categoryId)
+  if (ok && !disposed) {
+    pushToast(`已移至「${catName}」`, 'success')
+  }
+}
+
+async function handleContextHideApp(): Promise<void> {
+  const app = contextMenuApp.value
+  closeContextMenu()
+  if (!app) return
+  const ok = await toggleAppHidden(app.id)
+  if (ok && !disposed) {
+    pushToast(`已隐藏「${app.name}」，可在「设置 → 应用管理」恢复`, 'info')
+  }
+}
+
+watch(expanded, value => {
+  if (!value) {
+    closeContextMenu()
+    cancelAppDrag(true)
+  }
+})
+watch(() => state.ui.activeCategoryId, () => {
+  closeContextMenu()
+  cancelAppDrag(true)
+})
+watch(appSearch, () => {
+  closeContextMenu()
+  cancelAppDrag(true)
+})
+
+/* ==================== 启动台应用 Pointer 拖拽排序（6px 防误触 + 稳态防模糊） ==================== */
+const canDragApps = computed(() =>
+  expanded.value &&
+  page.value === 'applications' &&
+  !viewingMail.value &&
+  !ocrPanelOpen.value &&
+  !approval.value &&
+  !appSearch.value.trim() &&
+  filteredApps.value.length > 1
+)
+const appDrag = ref<{
+  tracking: boolean
+  active: boolean
+  pointerId: number
+  appId: string
+  appName: string
+  appTarget: string
+  appColor: string
+  appInitials: string
+  startX: number
+  startY: number
+  ghostX: number
+  ghostY: number
+  overId: string | null
+  overEdge: 'before' | 'after' | null
+}>({
+  tracking: false,
+  active: false,
+  pointerId: -1,
+  appId: '',
+  appName: '',
+  appTarget: '',
+  appColor: '',
+  appInitials: '',
+  startX: 0,
+  startY: 0,
+  ghostX: 0,
+  ghostY: 0,
+  overId: null,
+  overEdge: null
+})
+let suppressAppClickUntil = 0
+let appReorderSaving = false
+let appDragSettleTimer: ReturnType<typeof setTimeout> | undefined
+
+function clearAllAppTileRestingLayers(): void {
+  const grid = appGridEl.value
+  if (!grid) return
+  const tiles = Array.from(grid.querySelectorAll<HTMLElement>('.app-tile'))
+  if (!tiles.length) return
+  gsap.killTweensOf(tiles)
+  gsap.set(tiles, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+}
+
+function detachAppDragListeners(): void {
+  window.removeEventListener('pointermove', onAppDragPointerMove)
+  window.removeEventListener('pointerup', onAppDragPointerUp)
+  window.removeEventListener('pointercancel', onAppDragPointerCancel)
+}
+
+function resetAppDragState(): void {
+  appDrag.value.tracking = false
+  appDrag.value.active = false
+  appDrag.value.pointerId = -1
+  appDrag.value.appId = ''
+  appDrag.value.appName = ''
+  appDrag.value.appTarget = ''
+  appDrag.value.appColor = ''
+  appDrag.value.appInitials = ''
+  appDrag.value.overId = null
+  appDrag.value.overEdge = null
+}
+
+function cancelAppDrag(clearLayers = false): void {
+  const wasActive = appDrag.value.active
+  if (appDrag.value.tracking) {
+    detachAppDragListeners()
+    resetAppDragState()
+  }
+  if (wasActive || clearLayers) {
+    void nextTick(clearAllAppTileRestingLayers)
+  }
+}
+
+function hitTestAppTile(clientX: number, clientY: number): string | null {
+  const grid = appGridEl.value
+  if (!grid) return null
+  const gridRect = grid.getBoundingClientRect()
+  if (
+    clientX < gridRect.left - 18 ||
+    clientX > gridRect.right + 18 ||
+    clientY < gridRect.top - 18 ||
+    clientY > gridRect.bottom + 18
+  ) {
+    return null
+  }
+  const tiles = Array.from(grid.querySelectorAll<HTMLElement>('.app-tile[data-app-id]'))
+  let nearestId: string | null = null
+  let nearestDist = Number.POSITIVE_INFINITY
+  for (const tile of tiles) {
+    const id = tile.dataset.appId
+    if (!id) continue
+    const r = tile.getBoundingClientRect()
+    if (clientX >= r.left - 4 && clientX <= r.right + 4 && clientY >= r.top - 4 && clientY <= r.bottom + 4) {
+      return id
+    }
+    const cx = (r.left + r.right) / 2
+    const cy = (r.top + r.bottom) / 2
+    const d = Math.hypot(clientX - cx, clientY - cy)
+    if (d < nearestDist) {
+      nearestDist = d
+      nearestId = id
+    }
+  }
+  return nearestDist <= 46 ? nearestId : null
+}
+
+function onAppTilePointerDown(event: PointerEvent, app: HubApp): void {
+  if (event.button !== 0 || !event.isPrimary) return
+  if (!canDragApps.value || appReorderSaving) return
+  closeContextMenu()
+  detachAppDragListeners()
+  appDrag.value = {
+    tracking: true,
+    active: false,
+    pointerId: event.pointerId,
+    appId: app.id,
+    appName: app.name,
+    appTarget: app.target,
+    appColor: app.color,
+    appInitials: app.initials,
+    startX: event.clientX,
+    startY: event.clientY,
+    ghostX: 0,
+    ghostY: 0,
+    overId: null,
+    overEdge: null
+  }
+  window.addEventListener('pointermove', onAppDragPointerMove)
+  window.addEventListener('pointerup', onAppDragPointerUp)
+  window.addEventListener('pointercancel', onAppDragPointerCancel)
+}
+
+function onAppDragPointerMove(event: PointerEvent): void {
+  const drag = appDrag.value
+  if (!drag.tracking || event.pointerId !== drag.pointerId) return
+  if (!(event.buttons & 1)) {
+    finishAppDrag(false)
+    return
+  }
+  if (!drag.active) {
+    if (!exceedsAppDragThreshold(drag.startX, drag.startY, event.clientX, event.clientY, 6)) return
+    drag.active = true
+    closeContextMenu()
+    clearAllAppTileRestingLayers()
+  }
+  const container = cardShellEl.value
+  if (container) {
+    const rect = container.getBoundingClientRect()
+    const padX = (isNotch.value ? Math.ceil(Math.max(topEarMetrics.value.earLeft, topEarMetrics.value.earRight)) : 0) + 26
+    drag.ghostX = Math.round(Math.min(Math.max(event.clientX - rect.left, padX), Math.max(padX, rect.width - padX)))
+    drag.ghostY = Math.round(Math.min(Math.max(event.clientY - rect.top, 20), Math.max(20, rect.height - 26)))
+  }
+  const hitId = hitTestAppTile(event.clientX, event.clientY)
+  if (!hitId || hitId === drag.appId) {
+    drag.overId = null
+    drag.overEdge = null
+    return
+  }
+  const ids = filteredApps.value.map(item => item.id)
+  const fromIdx = ids.indexOf(drag.appId)
+  const toIdx = ids.indexOf(hitId)
+  if (fromIdx < 0 || toIdx < 0) {
+    drag.overId = null
+    drag.overEdge = null
+    return
+  }
+  drag.overId = hitId
+  drag.overEdge = fromIdx < toIdx ? 'after' : 'before'
+}
+
+function onAppDragPointerUp(event: PointerEvent): void {
+  if (!appDrag.value.tracking || event.pointerId !== appDrag.value.pointerId) return
+  finishAppDrag(false)
+}
+
+function onAppDragPointerCancel(event: PointerEvent): void {
+  if (!appDrag.value.tracking || event.pointerId !== appDrag.value.pointerId) return
+  finishAppDrag(true)
+}
+
+function finishAppDrag(cancelled: boolean): void {
+  detachAppDragListeners()
+  const wasActive = appDrag.value.active
+  const fromId = appDrag.value.appId
+  const toId = appDrag.value.overId
+  resetAppDragState()
+  if (!wasActive) return
+
+  // 一旦进入拖拽重排态，松手立即吞掉随后的 click 事件，绝不误启动应用。
+  suppressAppClickUntil = performance.now() + 450
+  clearAllAppTileRestingLayers()
+  if (!cancelled && fromId && toId && fromId !== toId) {
+    void commitAppDragReorder(fromId, toId)
+  } else {
+    void nextTick(clearAllAppTileRestingLayers)
+  }
+}
+
+async function commitAppDragReorder(fromId: string, toId: string): Promise<void> {
+  if (appReorderSaving) return
+  appReorderSaving = true
+  const visibleIds = filteredApps.value.map(item => item.id)
+  try {
+    await reorderAppsByAnchor(visibleIds, fromId, toId)
+  } finally {
+    appReorderSaving = false
+    await nextTick()
+    clearAllAppTileRestingLayers()
+    clearTimeout(appDragSettleTimer)
+    appDragSettleTimer = setTimeout(() => {
+      if (!disposed) clearAllAppTileRestingLayers()
+    }, 340)
+  }
+}
+
+function onAppTileClick(id: string, event: MouseEvent): void {
+  if (performance.now() < suppressAppClickUntil) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  closeContextMenu()
+  void launch(id)
+}
+
 function keydown(event: KeyboardEvent): void {
   if (event.defaultPrevented) return
   if (approval.value) return
@@ -2119,6 +2579,7 @@ function keydown(event: KeyboardEvent): void {
   const onApplicationsPage = page.value === 'applications' && !viewingMail.value && !ocrPanelOpen.value
   if (event.key === 'Escape') {
     event.stopPropagation()
+    if (contextMenu.value.open) { closeContextMenu(); return }
     if (quickMenuOpen.value) { quickMenuOpen.value = false; return }
     if (onApplicationsPage && appSearch.value) { appSearch.value = ''; return }
     collapseNow(true)
@@ -2188,6 +2649,9 @@ function scrollWheel(event: WheelEvent): void {
   // 嵌套面板里不可滚动的内层会截住 WebView 的默认滚动链。
   // 从命中元素向外找能沿当前方向滚动的容器；只处理岛内，不改变窗口焦点。
   let target = event.target instanceof Element ? event.target : null
+  if (contextMenu.value.open && !(target && contextMenuEl.value?.contains(target))) {
+    closeContextMenu()
+  }
   if (target?.closest('select, input[type="number"], input[type="range"]')) return
   const horizontal = event.deltaX || (event.shiftKey ? event.deltaY : 0)
   const vertical = event.shiftKey ? 0 : event.deltaY
@@ -3070,6 +3534,8 @@ onMounted(() => {
   if (content.value) contentObserver.observe(content.value)
   if (chrome.value) contentObserver.observe(chrome.value)
   window.addEventListener('hub:themed-select-closed', handleThemedSelectClosed)
+  document.addEventListener('pointerdown', handleContextOutsidePointerDown, true)
+  window.addEventListener('keydown', handleContextEscapeKey, true)
   window.addEventListener('pointerup', handlePointerUp)
   window.addEventListener('pointercancel', handlePointerUp)
   systemDark.addEventListener('change', updateTheme)
@@ -3115,7 +3581,11 @@ onBeforeUnmount(() => {
   clearTimeout(closeTimer)
   clearTimeout(geometryTimer)
   clearTimeout(pageSwitchTimer)
+  clearTimeout(appDragSettleTimer)
+  detachAppDragListeners()
   window.removeEventListener('hub:themed-select-closed', handleThemedSelectClosed)
+  document.removeEventListener('pointerdown', handleContextOutsidePointerDown, true)
+  window.removeEventListener('keydown', handleContextEscapeKey, true)
   window.removeEventListener('pointerup', handlePointerUp)
   window.removeEventListener('pointercancel', handlePointerUp)
   systemDark.removeEventListener('change', updateTheme)
@@ -3128,7 +3598,7 @@ onBeforeUnmount(() => {
   <section ref="element" class="island-hit-area"
     :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: expandedWidth < 620, narrow: expandedWidth < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'has-quick-menu': quickMenuOpen && !expanded }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     :style="rootStyle" aria-label="顶部灵动岛"
-    @mouseenter="enter" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel"
+    @mouseenter="enter" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
     @pointerdown="pressed = true" @compositionstart="composing = true" @compositionend="composing = false">
     <button v-if="!revealed" class="tuck-trigger" type="button" aria-label="展开灵动岛" @click="expand(true, true)" />
     <div
@@ -3491,7 +3961,7 @@ onBeforeUnmount(() => {
           :palette="glassPalette"
           @unavailable="glassAvailable = false"
         />
-        <div class="expanded-content" :class="{ 'can-scroll': needsOuterScroll, 'fixed-search': !approval && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId }" :inert="!expanded">
+        <div class="expanded-content" :class="{ 'can-scroll': needsOuterScroll, 'fixed-search': !approval && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId }" :inert="!expanded" @scroll.passive="closeContextMenu">
           <div v-if="state.ui.wechatAttention && !approval" ref="attentionEl" class="attention-strip" role="status">
             <span>微信有新提醒</span>
             <button type="button" @click="openWechat">打开微信</button>
@@ -3534,21 +4004,37 @@ onBeforeUnmount(() => {
                   @click="setCategory(category.id)">{{ category.name }}</button>
               </nav>
               <p v-if="!filteredApps.length" class="empty">{{ appSearch ? '没有匹配的应用' : '这个分类还没有应用' }}</p>
-              <div v-else ref="appGridEl" class="app-grid scroll-y" :class="{ 'with-names': showAppNames }">
+              <div
+                v-else
+                ref="appGridEl"
+                class="app-grid scroll-y"
+                :class="{ 'with-names': showAppNames, 'is-reordering': appDrag.active }"
+                @scroll.passive="closeContextMenu"
+              >
                 <button
                   v-for="app in filteredApps"
                   :key="app.id"
-                  v-gsap-hover="actionHoverPose"
-                  v-gsap-press="tileTapPose"
+                  v-gsap-hover="appDrag.active ? undefined : actionHoverPose"
+                  v-gsap-press="appDrag.active ? undefined : tileTapPose"
+                  :data-app-id="app.id"
+                  draggable="false"
                   class="app-tile"
-                  :class="{ 'is-broken': !!app.broken }"
+                  :class="{
+                    'is-broken': !!app.broken,
+                    'is-draggable': canDragApps,
+                    'is-drag-source': appDrag.active && appDrag.appId === app.id,
+                    'is-drag-over-before': appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'before',
+                    'is-drag-over-after': appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'after'
+                  }"
                   type="button"
                   :title="app.broken ? `${app.name}（目标已失效，可在设置中修复或移除）` : app.name"
                   :aria-label="app.broken ? `${app.name}（目标已失效）` : app.name"
-                  @click="launch(app.id)"
+                  @pointerdown="onAppTilePointerDown($event, app)"
+                  @dragstart.prevent
+                  @click="onAppTileClick(app.id, $event)"
                 >
                   <span v-if="app.broken" class="broken-dot" aria-hidden="true" />
-                  <img v-if="iconFor(app.target)" :src="iconFor(app.target)" alt="" />
+                  <img v-if="iconFor(app.target)" :src="iconFor(app.target)" alt="" draggable="false" />
                   <span v-else class="fallback" :style="{ background: app.color }">{{ app.initials }}</span>
                   <span v-if="showAppNames" class="app-name">{{ app.name }}</span>
                 </button>
@@ -3558,6 +4044,7 @@ onBeforeUnmount(() => {
               v-else
               :key="page"
               class="feature-pane scroll-y"
+              @scroll.passive="closeContextMenu"
             >
               <ClipboardPopover v-if="page === 'clipboard'" @reading-explanation="setReadingExplanation" />
               <TranslationPanel v-else-if="page === 'translation'" />
@@ -3567,6 +4054,67 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+        </div>
+        <div
+          v-if="expanded && appDrag.active"
+          class="app-drag-ghost"
+          :style="{ left: `${appDrag.ghostX}px`, top: `${appDrag.ghostY}px` }"
+          aria-hidden="true"
+        >
+          <img v-if="iconFor(appDrag.appTarget)" :src="iconFor(appDrag.appTarget)" alt="" draggable="false" />
+          <span v-else class="fallback" :style="{ background: appDrag.appColor }">{{ appDrag.appInitials }}</span>
+          <span class="app-drag-ghost-name">{{ appDrag.appName }}</span>
+        </div>
+        <div
+          v-if="expanded && contextMenu.open"
+          ref="contextMenuEl"
+          class="island-ctx-menu"
+          :class="{ 'is-app-menu': contextMenu.mode === 'app' && !!contextMenuApp }"
+          role="menu"
+          :aria-label="contextMenu.mode === 'app' && contextMenuApp ? `${contextMenuApp.name} 操作菜单` : '灵动岛快捷菜单'"
+          :style="{
+            left: `${contextMenu.left}px`,
+            top: `${contextMenu.top}px`,
+            maxWidth: `${contextMenu.maxWidth}px`,
+            maxHeight: `${contextMenu.maxHeight}px`
+          }"
+          @pointerdown.stop
+          @contextmenu.prevent.stop
+        >
+          <template v-if="contextMenu.mode === 'app' && contextMenuApp">
+            <div class="island-ctx-head" :title="contextMenuApp.name">{{ contextMenuApp.name }}</div>
+            <div class="island-ctx-section-label">切换分类</div>
+            <div class="island-ctx-cats scroll-y" role="group" aria-label="切换应用分类">
+              <button
+                v-for="cat in contextMenuCategories"
+                :key="cat.id"
+                type="button"
+                role="menuitemradio"
+                class="island-ctx-cat-btn"
+                :class="{ 'is-current': normalizedAppCategoryId(contextMenuApp) === cat.id }"
+                :aria-checked="normalizedAppCategoryId(contextMenuApp) === cat.id"
+                @click="handleContextSetCategory(cat.id)"
+              >
+                <span class="island-ctx-cat-name">{{ cat.name }}</span>
+                <Icon v-if="normalizedAppCategoryId(contextMenuApp) === cat.id" name="check" :size="12" />
+              </button>
+            </div>
+            <div class="island-ctx-sep" aria-hidden="true" />
+            <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextHideApp">
+              <Icon name="eye-off" :size="13" />
+              <span>隐藏应用</span>
+            </button>
+            <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextRefresh">
+              <Icon name="refresh" :size="13" />
+              <span>刷新</span>
+            </button>
+          </template>
+          <template v-else>
+            <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextRefresh">
+              <Icon name="refresh" :size="13" />
+              <span>刷新</span>
+            </button>
+          </template>
         </div>
         <InlineToastBar v-if="expanded && !state.ui.settingsOpen" compact :items="state.toasts" />
         <button
@@ -4179,6 +4727,164 @@ onBeforeUnmount(() => {
 }
 .app-tile:hover .app-name { color: var(--text); }
 .app-tile:hover { background: var(--tile-surface); border-color: var(--line-strong); box-shadow: var(--tile-hover-shadow); }
+.app-grid.is-reordering { user-select: none; cursor: grabbing; }
+.app-grid.is-reordering .app-tile { cursor: grabbing; }
+.app-tile.is-drag-source {
+  opacity: .34;
+  border-style: dashed;
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.app-tile.is-drag-over-before,
+.app-tile.is-drag-over-after {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+.app-tile.is-drag-over-before {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.app-tile.is-drag-over-after {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+.app-drag-ghost {
+  position: absolute;
+  z-index: 48;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 156px;
+  padding: 5px 9px;
+  margin-left: -24px;
+  margin-top: -18px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 20px rgb(0 0 0 / .34);
+  pointer-events: none;
+}
+.app-drag-ghost img,
+.app-drag-ghost .fallback {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 5px;
+  font-size: 10px;
+}
+.app-drag-ghost-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== 展开态自绘右键菜单（严守 HRGN 内边界，无 filter: blur()） ==================== */
+.island .island-ctx-menu {
+  position: absolute;
+  z-index: 52;
+  min-width: 116px;
+  width: max-content;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 11px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 28px rgb(0 0 0 / .34), inset 0 1px 0 var(--island-top-sheen);
+}
+.island .island-ctx-menu.is-app-menu {
+  min-width: 184px;
+  width: 196px;
+}
+.island .island-ctx-head {
+  padding: 4px 8px 3px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.island .island-ctx-section-label {
+  padding: 2px 8px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.island .island-ctx-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 112px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.island .island-ctx-sep {
+  height: 1px;
+  margin: 4px 4px;
+  background: var(--line);
+  flex: none;
+}
+.island .island-ctx-menu .island-ctx-item,
+.island .island-ctx-menu .island-ctx-cat-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+.island .island-ctx-menu .island-ctx-cat-btn {
+  justify-content: space-between;
+  min-height: 26px;
+  font-size: 11.5px;
+}
+.island .island-ctx-cat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.island .island-ctx-menu .island-ctx-item:hover,
+.island .island-ctx-menu .island-ctx-cat-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+  border-color: var(--line);
+}
+.island .island-ctx-menu .island-ctx-cat-btn.is-current {
+  background: var(--accent-weak);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  font-weight: 650;
+}
+.island .island-ctx-menu .island-ctx-cat-btn.is-current svg {
+  flex: none;
+  color: currentColor;
+}
+.island .island-ctx-menu .island-ctx-item svg {
+  flex: none;
+  color: var(--text-3);
+}
+.island .island-ctx-menu .island-ctx-item:hover svg {
+  color: var(--text);
+}
 .app-grid:hover, .app-grid:focus-within { scrollbar-color: var(--line-strong) transparent; }
 .app-tile img, .fallback { flex: none; width: var(--app-icon-size); height: var(--app-icon-size); object-fit: contain; }
 .app-tile img { filter: drop-shadow(0 3px 2px rgba(0,0,0,.08)); }
@@ -4397,6 +5103,29 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .telemetry .capsule-quick-menu .quick-audio-chip.active {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
+.telemetry .island-ctx-menu {
+  border-radius: 7px;
+  border-color: rgba(109, 182, 255, .34);
+  background: var(--surface);
+  box-shadow: 0 10px 26px rgb(0 0 0 / .5), inset 0 0 0 1px rgba(109, 182, 255, .12);
+}
+.telemetry .island-ctx-head,
+.telemetry .island-ctx-section-label { font-family: var(--font-mono); }
+.telemetry .island-ctx-menu .island-ctx-item,
+.telemetry .island-ctx-menu .island-ctx-cat-btn { border-radius: 5px; }
+.telemetry .island-ctx-menu .island-ctx-item:hover,
+.telemetry .island-ctx-menu .island-ctx-cat-btn:hover {
+  background: rgba(109, 182, 255, .14);
+  border-color: rgba(109, 182, 255, .42);
+  color: var(--text);
+}
+.telemetry .island-ctx-menu .island-ctx-cat-btn.is-current {
+  background: rgba(109, 182, 255, .2);
+  border-color: rgba(109, 182, 255, .52);
+  color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.telemetry .app-drag-ghost { border-radius: 6px; border-color: rgba(109, 182, 255, .58); }
 .capsule-label { display: inline-flex; align-items: center; gap: 5px; }
 .capsule-label.is-telemetry { gap: 4px; font-size: 12px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .variant-pixel:not(.expanded) .capsule-label.is-telemetry { padding: 1px 6px; font-size: 11.5px; }
@@ -4501,6 +5230,37 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .variant-mecha .capsule-quick-menu .quick-audio-chip.active .quick-audio-dot {
   background: #111318; box-shadow: none;
+}
+.variant-mecha .island-ctx-menu {
+  border-radius: 2px;
+  border: 1px solid rgba(245, 158, 11, .52);
+  background: #14171f;
+  box-shadow: 0 10px 26px rgb(0 0 0 / .58), inset 2px 0 0 rgba(245, 158, 11, .45);
+}
+.variant-mecha .island-ctx-head,
+.variant-mecha .island-ctx-section-label { font-family: var(--font-mono); }
+.variant-mecha .island-ctx-menu .island-ctx-item,
+.variant-mecha .island-ctx-menu .island-ctx-cat-btn {
+  border-radius: 2px;
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+}
+.variant-mecha .island-ctx-menu .island-ctx-item:hover,
+.variant-mecha .island-ctx-menu .island-ctx-cat-btn:hover {
+  background: rgba(245, 158, 11, .16);
+  border-color: rgba(245, 158, 11, .55);
+  color: #fef3c7;
+}
+.variant-mecha .island-ctx-menu .island-ctx-cat-btn.is-current {
+  background: var(--accent);
+  color: #111318;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.variant-mecha .app-drag-ghost {
+  border-radius: 2px;
+  border-color: var(--accent);
+  background: #14171f;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
 }
 
 /* ==================== 像素掌机（variant-pixel：锯齿外壳、双层液晶内屏与 3D 厚底按键） ==================== */
@@ -4618,6 +5378,45 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .variant-pixel .capsule-quick-menu .quick-audio-chip.active .quick-audio-dot {
   border-radius: 0; background: #0f0d1a; box-shadow: none;
+}
+.variant-pixel .island-ctx-menu {
+  border-radius: 0;
+  border: 2px solid #0f0d1a;
+  background: #2b2742;
+  box-shadow: 3px 3px 0 #0f0d1a;
+  font-family: var(--font-mono);
+}
+.variant-pixel .island-ctx-head { color: #facc15; }
+.variant-pixel .island-ctx-section-label { color: #a3e635; }
+.variant-pixel .island-ctx-sep { height: 2px; background: #0f0d1a; }
+.variant-pixel .island-ctx-menu .island-ctx-item,
+.variant-pixel .island-ctx-menu .island-ctx-cat-btn {
+  border-radius: 0;
+  border: 1.5px solid transparent;
+  background: #1c221e;
+  color: #e2e8f0;
+}
+.variant-pixel .island-ctx-menu .island-ctx-item:hover,
+.variant-pixel .island-ctx-menu .island-ctx-cat-btn:hover {
+  background: #4a436b;
+  border-color: #0f0d1a;
+  color: #ffffff;
+}
+.variant-pixel .island-ctx-menu .island-ctx-cat-btn.is-current {
+  background: #facc15;
+  color: #0f0d1a;
+  border-color: #0f0d1a;
+  font-weight: 700;
+}
+.variant-pixel .island-ctx-menu .island-ctx-item svg { color: #a3e635; }
+.variant-pixel .island-ctx-menu .island-ctx-item:hover svg { color: #ffffff; }
+.variant-pixel .app-drag-ghost {
+  border-radius: 0;
+  border: 2px solid #0f0d1a;
+  background: #2b2742;
+  color: #facc15;
+  box-shadow: 3px 3px 0 #0f0d1a;
+  font-family: var(--font-mono);
 }
 
 .dismiss-handle {

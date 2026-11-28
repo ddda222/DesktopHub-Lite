@@ -107,7 +107,17 @@ function applyInteractiveTarget(el: HTMLElement, state: InteractiveBindingState)
       y: state.hover.y ?? 0
     })
   } else {
-    Object.assign(vars, { scale: 1, scaleX: 1, scaleY: 1, y: 0 })
+    Object.assign(vars, {
+      scale: 1,
+      scaleX: 1,
+      scaleY: 1,
+      y: 0,
+      onComplete: () => {
+        if (!state.pressed && !state.hovered) {
+          gsap.set(el, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY,willChange' })
+        }
+      }
+    })
   }
   state.tween?.kill()
   state.tween = gsap.to(el, vars)
@@ -330,8 +340,11 @@ export function playFlipSnapshot(
     absolute: options.absolute ?? false,
     nested: options.nested ?? false,
     prune: true,
+    onComplete: () => {
+      gsap.set(targets, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY,filter,willChange' })
+    },
     onEnter: (els) =>
-      gsap.fromTo(els, { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.22, clearProps: 'transform,opacity' })
+      gsap.fromTo(els, { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.22, clearProps: 'transform,opacity,filter,willChange' })
   })
 }
 

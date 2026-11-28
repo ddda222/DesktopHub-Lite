@@ -179,7 +179,7 @@ pub(crate) fn show_window(app: &AppHandle, label: &str) {
 }
 
 /// 保存成功后才发布内存状态；与配置恢复共用锁，避免旧快照覆盖刚恢复的数据。
-fn update_ui_preferences(app: &AppHandle, change: impl FnOnce(&mut UiState)) -> Result<UiState, String> {
+pub(crate) fn update_ui_preferences(app: &AppHandle, change: impl FnOnce(&mut UiState)) -> Result<UiState, String> {
     let state = app.state::<AppState>();
     let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
     let mut current = state.ui.0.lock().map_err(|_| "界面状态暂时不可用")?;
@@ -1365,6 +1365,7 @@ pub fn run() {
                     paused,
                     active_category_id: prefs.active_category_id,
                     theme: state::normalize_theme(&prefs.theme),
+                    launch_at_login: prefs.launch_at_login,
                 }),
                 configuration_gate: Mutex::new(()),
                 ui_persist_gate: tokio::sync::Mutex::new(()),
@@ -1380,6 +1381,7 @@ pub fn run() {
                 update_check_gate: tokio::sync::Mutex::new(()),
             });
             app_pack::recover_pending_backup(&handle);
+            desktop_features::heal_startup_on_boot(&handle);
 
             #[cfg(windows)]
             windows::install_bar_frame_guard(&handle);

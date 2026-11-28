@@ -1081,4 +1081,85 @@ mod tests {
         assert_eq!(apps[0].broken, None, "中途已改路径的应用绝不能被旧探测结果标红");
         assert_eq!(apps[1].broken, Some(true));
     }
+
+    #[test]
+    fn hidden_existing_apps_are_never_reported_as_newly_discovered() {
+        let mut state = DiscoveryState::default();
+        let cats = sample_categories();
+        let baseline = vec![(
+            "Calculator".into(),
+            r"shell:AppsFolder\Microsoft.WindowsCalculator!App".into(),
+        )];
+        reconcile_discovery(&mut state, &baseline, &[], &cats, 1000);
+
+        let mut hidden_vscode = sample_hub_app(
+            "a1",
+            "Visual Studio Code",
+            r"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+        );
+        hidden_vscode.hidden = true;
+        let mut hidden_cursor = sample_hub_app(
+            "a2",
+            "Cursor",
+            r"shell:AppsFolder\Anysphere.Cursor",
+        );
+        hidden_cursor.hidden = true;
+        let existing = vec![hidden_vscode, hidden_cursor];
+
+        assert!(matches_existing_app(
+            &existing,
+            "Visual Studio Code",
+            r"shell:AppsFolder\Microsoft.VisualStudioCode"
+        ));
+        assert!(matches_existing_app(
+            &existing,
+            "Cursor",
+            r"shell:AppsFolder\Anysphere.Cursor"
+        ));
+
+        // 即使历史 pending 中曾存在与已隐藏应用匹配的项，reconcile_discovery 也应清理掉且绝不重新推入。
+        state.pending.push(DiscoveredApp {
+            name: "Visual Studio Code".into(),
+            target: r"shell:AppsFolder\Microsoft.VisualStudioCode".into(),
+            suggested_category_id: "c-dev".into(),
+            discovered_at_ms: 1500,
+        });
+        let next_system = vec![
+            (
+                "Calculator".into(),
+                r"shell:AppsFolder\Microsoft.WindowsCalculator!App".into(),
+            ),
+            (
+                "Visual Studio Code".into(),
+                r"shell:AppsFolder\Microsoft.VisualStudioCode".into(),
+            ),
+            ("Cursor".into(), r"shell:AppsFolder\Anysphere.Cursor".into()),
+        ];
+
+        let outcome = reconcile_discovery(&mut state, &next_system, &existing, &cats, 2000);
+        assert_eq!(outcome.added_count, 0);
+        assert_eq!(outcome.pruned_count, 1);
+        assert!(state.pending.is_empty());
+    }
+
+    #[test]
+    fn legacy_hub_app_without_hidden_field_deserializes_smoothly() {
+        let legacy_json = r##"{
+            "id": "legacy-1",
+            "name": "记事本",
+            "target": "C:\\Windows\\System32\\notepad.exe",
+            "categoryId": "c-common",
+            "color": "#3C8DFF",
+            "initials": "记"
+        }"##;
+        let app: HubApp = serde_json::from_str(legacy_json).expect("旧版 HubApp JSON 应平滑反序列化");
+        assert!(!app.hidden);
+        assert_eq!(app.id, "legacy-1");
+        assert_eq!(app.name, "记事本");
+        assert_eq!(app.target, r"C:\Windows\System32\notepad.exe");
+        assert_eq!(app.category_id, "c-common");
+        assert_eq!(app.color, "#3C8DFF");
+        assert_eq!(app.initials, "记");
+        assert_eq!(app.broken, None);
+    }
 }

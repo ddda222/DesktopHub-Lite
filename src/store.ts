@@ -11,6 +11,7 @@ import { host, newRequestId } from '@/lib/desktop/host'
 import { isDarkThemeMode, normalizeThemeMode } from '@/lib/themes'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import { isMotionMode, normalizeMotionMode, type MotionMode } from '@/lib/motions'
+import { computeReorderedAppIds } from '@/features/island/contextMenuPosition'
 import {
   defaultIslandAppearance,
   dismissPanel,
@@ -259,7 +260,7 @@ async function refreshSnippets(): Promise<void> {
 
 function applyApps(config: AppConfig): void {
   state.categories = config.categories.map((cat) => ({ ...cat }))
-  state.apps = config.apps.map((app) => ({ ...app }))
+  state.apps = config.apps.map((app) => ({ ...app, hidden: Boolean(app.hidden) }))
   void loadMissingIcons()
 }
 
@@ -758,6 +759,31 @@ export async function reorderVisibleApps(visibleIds: string[], fromId: string, t
     applyApps(await invokeHost<AppConfig>('reorder_applications', { ids: next.map(app => app.id) }))
     return true
   } catch (error) { pushToast(`保存应用顺序失败：${String(error)}`, 'error'); return false }
+}
+
+/** 启动台按锚点拖拽排序：将目标应用移至全局数组中锚点应用的前/后位置，保持其他分类与隐藏应用相对顺序不变。 */
+export async function reorderAppsByAnchor(visibleIds: string[], fromId: string, toId: string): Promise<boolean> {
+  const nextIds = computeReorderedAppIds(
+    state.apps.map((app) => app.id),
+    visibleIds,
+    fromId,
+    toId
+  )
+  if (!nextIds) return false
+  const byId = new Map(state.apps.map((app) => [app.id, app]))
+  const next = nextIds.map((id) => byId.get(id)).filter((app): app is HubApp => Boolean(app))
+  if (next.length !== state.apps.length) return false
+  if (!isDesktop) {
+    state.apps = next
+    return true
+  }
+  try {
+    applyApps(await invokeHost<AppConfig>('reorder_applications', { ids: nextIds }))
+    return true
+  } catch (error) {
+    pushToast(`保存应用顺序失败：${String(error)}`, 'error')
+    return false
+  }
 }
 
 /** 添加结果，供界面给出明确反馈（而不是笼统的「成功」）。 */

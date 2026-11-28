@@ -270,9 +270,7 @@ fn current_exe_path() -> Result<std::path::PathBuf, String> {
 }
 
 fn current_command() -> Result<String, String> {
-    let path = current_exe_path()?;
-    let path = path.to_str().ok_or("程序路径不是有效 Unicode")?;
-    Ok(format!("\"{path}\""))
+    format_startup_command(&current_exe_path()?)
 }
 
 fn read_startup_command() -> Result<Option<String>, String> {
@@ -419,6 +417,90 @@ pub fn evaluate_startup_status(
     }
 }
 
+/// 格式化 Windows Run 自启命令行：剥离 `\\?\` 扩展前缀并统一 `/` 为 `\`，返回带双引号的路径。
+pub fn format_startup_command(exe_path: &std::path::Path) -> Result<String, String> {
+    let raw = exe_path.to_str().ok_or("程序路径不是有效 Unicode")?;
+    let trimmed = raw.trim();
+    let stripped = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed).trim();
+    if stripped.is_empty() {
+        return Err("程序路径为空".into());
+    }
+    let normalized: String = stripped
+        .chars()
+        .map(|ch| if ch == '/' { '\\' } else { ch })
+        .collect();
+    Ok(format!("\"{normalized}\""))
+}
+
+/// 判断路径是否属于测试进程或 Cargo deps 目录，防止测试代码误修改真实系统注册表。
+pub fn is_unsafe_test_exe_path(path: &std::path::Path) -> bool {
+    let key = normalize_win_path_key(path);
+    key.contains(r"\target\debug\deps\")
+        || key.contains(r"\target\release\deps\")
+        || key.contains(r"\target\deps\")
+        || key.ends_with("_test.exe")
+}
+
+/// 开机自启启动时自愈决策结果。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartupHealPlan {
+    pub persist_preference: Option<bool>,
+    pub repair_registry: bool,
+}
+
+/// 根据持久化意图与当前注册表状态决定启动时是否需要自愈注册表或补写意图。
+pub fn decide_startup_heal(
+    saved_preference: Option<bool>,
+    current_exe: &std::path::Path,
+    actual_command: Option<&str>,
+    actual_target_exists: bool,
+    approved_bytes: Option<&[u8]>,
+) -> StartupHealPlan {
+    if saved_preference == Some(false) {
+        return StartupHealPlan {
+            persist_preference: None,
+            repair_registry: false,
+        };
+    }
+    let status = evaluate_startup_status(
+        current_exe,
+        actual_command,
+        actual_target_exists,
+        approved_bytes,
+    );
+    if status.conflict {
+        return StartupHealPlan {
+            persist_preference: None,
+            repair_registry: false,
+        };
+    }
+    let needs_rewrite = !status.enabled
+        || format_startup_command(current_exe).ok().as_deref() != actual_command.map(str::trim);
+    match saved_preference {
+        Some(true) => StartupHealPlan {
+            persist_preference: None,
+            repair_registry: needs_rewrite,
+        },
+        None => {
+            if actual_command.is_some() {
+                StartupHealPlan {
+                    persist_preference: Some(true),
+                    repair_registry: needs_rewrite,
+                }
+            } else {
+                StartupHealPlan {
+                    persist_preference: None,
+                    repair_registry: false,
+                }
+            }
+        }
+        Some(false) => StartupHealPlan {
+            persist_preference: None,
+            repair_registry: false,
+        },
+    }
+}
+
 #[cfg(test)]
 mod startup_tests {
     use super::*;
@@ -508,6 +590,139 @@ mod startup_tests {
             }
         );
     }
+
+    #[test]
+    fn format_startup_command_strips_extended_prefix_and_normalizes_slashes() {
+        assert_eq!(
+            format_startup_command(Path::new(r"\\?\D:/apply/DesktopHub-Lite/DesktopHub-Lite.exe")),
+            Ok(r#""D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe""#.to_string())
+        );
+        assert_eq!(
+            format_startup_command(Path::new(r"D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe")),
+            Ok(r#""D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe""#.to_string())
+        );
+        assert!(format_startup_command(Path::new("")).is_err());
+        assert!(format_startup_command(Path::new(r"\\?\")).is_err());
+    }
+
+    #[test]
+    fn startup_approved_disabled_recognizes_enabled_and_disabled_bytes() {
+        assert!(!is_startup_approved_disabled(None));
+        let enabled_02 = [0x02u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let enabled_06 = [0x06u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let disabled_01 = [0x01u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let disabled_03 = [0x03u8, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        assert!(!is_startup_approved_disabled(Some(&enabled_02)));
+        assert!(!is_startup_approved_disabled(Some(&enabled_06)));
+        assert!(is_startup_approved_disabled(Some(&disabled_01)));
+        assert!(is_startup_approved_disabled(Some(&disabled_03)));
+    }
+
+    #[test]
+    fn decide_startup_heal_covers_upgrade_repair_manual_off_and_conflict() {
+        let cur = Path::new(r"D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe");
+        let canonical = r#""D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe""#;
+        let disabled_03 = [0x03u8, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        let enabled_02 = [0x02u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+        // 老版本升级 None + Run 存在 + 0x03 禁用：自动自愈并补写意图 Some(true)
+        assert_eq!(
+            decide_startup_heal(None, cur, Some(canonical), true, Some(&disabled_03)),
+            StartupHealPlan {
+                persist_preference: Some(true),
+                repair_registry: true,
+            }
+        );
+
+        // 老版本升级 None + Run 存在且规范启用：仅补写意图 Some(true)，不重复写注册表
+        assert_eq!(
+            decide_startup_heal(None, cur, Some(canonical), true, Some(&enabled_02)),
+            StartupHealPlan {
+                persist_preference: Some(true),
+                repair_registry: false,
+            }
+        );
+
+        // 老版本升级 None + Run 指向已删除旧版本路径：自动自愈并补写意图 Some(true)
+        let old_deleted = r#""D:\old\DesktopHub-Lite-0.1.2\DesktopHub-Lite.exe""#;
+        assert_eq!(
+            decide_startup_heal(None, cur, Some(old_deleted), false, None),
+            StartupHealPlan {
+                persist_preference: Some(true),
+                repair_registry: true,
+            }
+        );
+
+        // 老版本升级 None + 无 Run：不误启用
+        assert_eq!(
+            decide_startup_heal(None, cur, None, false, None),
+            StartupHealPlan {
+                persist_preference: None,
+                repair_registry: false,
+            }
+        );
+
+        // 显式开启 Some(true) + 0x03 禁用：自愈注册表，不重复写偏好
+        assert_eq!(
+            decide_startup_heal(Some(true), cur, Some(canonical), true, Some(&disabled_03)),
+            StartupHealPlan {
+                persist_preference: None,
+                repair_registry: true,
+            }
+        );
+
+        // 手动关闭 Some(false)：即使 Run 存在或被禁用，也绝不再写回
+        assert_eq!(
+            decide_startup_heal(Some(false), cur, Some(canonical), true, Some(&disabled_03)),
+            StartupHealPlan {
+                persist_preference: None,
+                repair_registry: false,
+            }
+        );
+        assert_eq!(
+            decide_startup_heal(Some(false), cur, None, false, None),
+            StartupHealPlan {
+                persist_preference: None,
+                repair_registry: false,
+            }
+        );
+
+        // 他路径存活冲突保护：无论 None 还是 Some(true) 均不覆盖
+        let other_live = r#""D:\other\DesktopHub-Lite\DesktopHub-Lite.exe""#;
+        assert_eq!(
+            decide_startup_heal(None, cur, Some(other_live), true, None),
+            StartupHealPlan {
+                persist_preference: None,
+                repair_registry: false,
+            }
+        );
+        assert_eq!(
+            decide_startup_heal(Some(true), cur, Some(other_live), true, None),
+            StartupHealPlan {
+                persist_preference: None,
+                repair_registry: false,
+            }
+        );
+    }
+
+    #[test]
+    fn is_unsafe_test_exe_path_blocks_cargo_and_test_binaries() {
+        assert!(is_unsafe_test_exe_path(Path::new(
+            r"D:\repo\target\debug\deps\desktophub_lite-1234.exe"
+        )));
+        assert!(is_unsafe_test_exe_path(Path::new(
+            r"D:/repo/target/release/deps/runner.exe"
+        )));
+        assert!(is_unsafe_test_exe_path(Path::new(
+            r"\\?\C:\work\target\deps\check.exe"
+        )));
+        assert!(is_unsafe_test_exe_path(Path::new(
+            r"C:\Temp\startup_test.exe"
+        )));
+        assert!(!is_unsafe_test_exe_path(Path::new(
+            r"D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe"
+        )));
+    }
 }
 // === STARTUP_CORE_END ===
 
@@ -534,65 +749,133 @@ pub fn startup_status() -> Result<StartupStatus, String> {
     ))
 }
 
+fn write_startup_registry_enabled(current_exe: &std::path::Path) -> Result<(), String> {
+    if cfg!(test) || is_unsafe_test_exe_path(current_exe) {
+        return Err("测试进程禁止修改真实 Windows 开机自启注册表".into());
+    }
+    let formatted = format_startup_command(current_exe)?;
+    let command = HSTRING::from(formatted);
+    let bytes = (command.len() as u32 + 1) * 2;
+    let run_res = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            RUN_VALUE,
+            REG_SZ.0,
+            Some(command.as_ptr().cast()),
+            bytes,
+        )
+    };
+    if run_res.0 != 0 {
+        return Err(format!("无法写入自启项（Windows 错误 {}）", run_res.0));
+    }
+    // 同步将 StartupApproved\Run 置为启用态，解除任务管理器/系统设置残留的 0x03 禁用拦截。
+    let approve_res = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            APPROVED_RUN_KEY,
+            RUN_VALUE,
+            REG_BINARY.0,
+            Some(APPROVED_ENABLED_BYTES.as_ptr().cast()),
+            APPROVED_ENABLED_BYTES.len() as u32,
+        )
+    };
+    if approve_res.0 != 0 {
+        return Err(format!(
+            "无法恢复系统启动审批启用状态（Windows 错误 {}）",
+            approve_res.0
+        ));
+    }
+    Ok(())
+}
+
+/// 应用启动时检查并自愈开机自启注册表项，兼容旧版升级意图回填。
+pub fn heal_startup_on_boot(app: &AppHandle) {
+    if cfg!(test) || std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok() {
+        return;
+    }
+    let Ok(current_exe) = current_exe_path() else {
+        return;
+    };
+    if is_unsafe_test_exe_path(&current_exe) {
+        return;
+    }
+    let saved_preference = app.state::<crate::AppState>().ui.snapshot().launch_at_login;
+    let actual = match read_startup_command() {
+        Ok(cmd) => cmd,
+        Err(error) => {
+            crate::log_warn!("启动自启自愈跳过（读取 Run 项失败）：{error}");
+            return;
+        }
+    };
+    let target_exists = actual
+        .as_deref()
+        .and_then(parse_startup_exe_path)
+        .is_some_and(|p| p.is_file());
+    let approved = match read_startup_approved_bytes() {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            crate::log_warn!("启动自启自愈跳过（读取 StartupApproved 失败）：{error}");
+            return;
+        }
+    };
+    let plan = decide_startup_heal(
+        saved_preference,
+        &current_exe,
+        actual.as_deref(),
+        target_exists,
+        approved.as_deref(),
+    );
+    if plan.repair_registry {
+        match write_startup_registry_enabled(&current_exe) {
+            Ok(()) => crate::log_info!("已自动修复 Windows 开机自启注册表项：{}", current_exe.display()),
+            Err(error) => {
+                crate::log_warn!("自动修复 Windows 开机自启注册表失败：{error}");
+                return;
+            }
+        }
+    }
+    if let Some(pref) = plan.persist_preference {
+        if let Err(error) = crate::update_ui_preferences(app, |ui| ui.launch_at_login = Some(pref)) {
+            crate::log_warn!("保存开机自启意图失败：{error}");
+        }
+    }
+}
+
 #[tauri::command]
-pub fn set_startup_enabled(enabled: bool) -> Result<StartupStatus, String> {
+pub fn set_startup_enabled(app: AppHandle, enabled: bool) -> Result<StartupStatus, String> {
     let status = startup_status()?;
     if status.conflict {
         return Err("已存在其他有效路径的 DesktopHub Lite 自启项；未覆盖或删除".into());
     }
-    if enabled && status.enabled {
-        return Ok(status);
-    }
-    if !enabled && !status.enabled && !status.stale && !status.system_disabled {
-        return Ok(status);
-    }
-
+    let current_exe = current_exe_path()?;
     if enabled {
-        let command = HSTRING::from(current_command()?);
-        let bytes = (command.len() as u32 + 1) * 2;
-        let run_res = unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                RUN_KEY,
-                RUN_VALUE,
-                REG_SZ.0,
-                Some(command.as_ptr().cast()),
-                bytes,
-            )
-        };
-        if run_res.0 != 0 {
-            return Err(format!("无法写入自启项（Windows 错误 {}）", run_res.0));
+        let expected_command = current_command()?;
+        let actual_command = read_startup_command()?;
+        let needs_write = !status.enabled
+            || actual_command.as_deref().map(str::trim) != Some(expected_command.as_str());
+        if needs_write {
+            write_startup_registry_enabled(&current_exe)?;
         }
-        // 同步将 StartupApproved\Run 置为启用态，解除任务管理器/系统设置残留的 0x03 禁用拦截。
-        let approve_res = unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                APPROVED_RUN_KEY,
-                RUN_VALUE,
-                REG_BINARY.0,
-                Some(APPROVED_ENABLED_BYTES.as_ptr().cast()),
-                APPROVED_ENABLED_BYTES.len() as u32,
-            )
-        };
-        if approve_res.0 != 0 {
-            return Err(format!(
-                "无法恢复系统启动审批启用状态（Windows 错误 {}）",
-                approve_res.0
-            ));
-        }
+        crate::update_ui_preferences(&app, |ui| ui.launch_at_login = Some(true))?;
+        broadcast_ui(&app);
     } else {
-        let del_run = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE) };
-        if !matches!(del_run.0, 0 | 2 | 3) {
-            return Err(format!("无法移除自启项（Windows 错误 {}）", del_run.0));
+        if !(cfg!(test) || is_unsafe_test_exe_path(&current_exe)) {
+            let del_run = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE) };
+            if !matches!(del_run.0, 0 | 2 | 3) {
+                return Err(format!("无法移除自启项（Windows 错误 {}）", del_run.0));
+            }
+            let del_approved =
+                unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED_RUN_KEY, RUN_VALUE) };
+            if !matches!(del_approved.0, 0 | 2 | 3) {
+                crate::log_warn!(
+                    "清理 StartupApproved 启动审批记录失败（Windows 错误 {}）",
+                    del_approved.0
+                );
+            }
         }
-        let del_approved =
-            unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED_RUN_KEY, RUN_VALUE) };
-        if !matches!(del_approved.0, 0 | 2 | 3) {
-            crate::log_warn!(
-                "清理 StartupApproved 启动审批记录失败（Windows 错误 {}）",
-                del_approved.0
-            );
-        }
+        crate::update_ui_preferences(&app, |ui| ui.launch_at_login = Some(false))?;
+        broadcast_ui(&app);
     }
     startup_status()
 }
