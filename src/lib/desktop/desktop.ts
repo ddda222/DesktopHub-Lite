@@ -133,6 +133,8 @@ export interface OrcaPulseNotice {
 
 /** 按需采集订阅信号，通知宿主仅在需要时开启对应采集器 */
 export interface ProviderDemand {
+  /** 前端单调递增序号，供 Rust 端丢弃乱序旧包 */
+  seq?: number
   barVisible: boolean
   tucked: boolean
   expanded: boolean

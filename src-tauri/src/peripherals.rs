@@ -1305,12 +1305,14 @@ pub fn start(app: tauri::AppHandle) {
                     .unwrap_or_else(|e| e.into_inner())
                     .clone();
                 let enabled = ui.island_appearance.telemetry_peripherals;
+                let native_bar_visible = app
+                    .get_webview_window(windows::BAR)
+                    .and_then(|w| w.is_visible().ok())
+                    .unwrap_or(false);
                 let bar_visible = if demand.synced {
-                    demand.bar_visible
+                    native_bar_visible && demand.bar_visible
                 } else {
-                    app.get_webview_window(windows::BAR)
-                        .and_then(|w| w.is_visible().ok())
-                        .unwrap_or(false)
+                    native_bar_visible
                 };
                 let demand_allows = !demand.synced || demand.want_peripherals;
                 // 只要开启了键鼠电量、前端需求允许且灵动岛可见，每 60 秒低频读取一次。

@@ -236,6 +236,16 @@ pub struct TelemetrySnapshot {
     pub memory_percent: Option<u8>,
 }
 
+impl TelemetrySnapshot {
+    /// 生成全字段置空的禁用态快照，用于停采时一次性清除前端残留的旧温度与占用率缓存。
+    pub fn disabled() -> Self {
+        Self {
+            net_state: "disabled".to_string(),
+            ..Self::default()
+        }
+    }
+}
+
 /// NVML 读取出的单帧显卡热与显存扩展指标。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GpuThermalVram {
@@ -1095,12 +1105,14 @@ pub fn start(app: tauri::AppHandle) {
                 let any_metric = want_net || want_cpu || want_gpu || want_memory;
                 let mode_enabled =
                     matches!(appearance.telemetry_mode.as_str(), "smart" | "always") && any_metric;
+                let native_bar_visible = app
+                    .get_webview_window(windows::BAR)
+                    .and_then(|w| w.is_visible().ok())
+                    .unwrap_or(false);
                 let bar_visible = if demand.synced {
-                    demand.bar_visible
+                    native_bar_visible && demand.bar_visible
                 } else {
-                    app.get_webview_window(windows::BAR)
-                        .and_then(|w| w.is_visible().ok())
-                        .unwrap_or(false)
+                    native_bar_visible
                 };
                 let tucked = if demand.synced {
                     demand.tucked || ui.fullscreen_suppressed
@@ -1143,9 +1155,12 @@ pub fn start(app: tauri::AppHandle) {
                     }
                     let _ = app.emit_to(windows::BAR, TELEMETRY_EVENT, &snapshot);
                 } else if was_active {
+                    // 停采进入禁用态时仅向主胶囊发一次空态快照，清空前端残留的旧温度与占用率缓存。
                     was_active = false;
                     sampler.reset();
                     overheat.reset();
+                    let disabled = TelemetrySnapshot::disabled();
+                    let _ = app.emit_to(windows::BAR, TELEMETRY_EVENT, &disabled);
                 }
 
                 let sleep_ms = compute_telemetry_poll_interval_ms(active, expanded, tucked);
@@ -1308,6 +1323,21 @@ mod tests {
         assert_eq!(compute_telemetry_poll_interval_ms(true, true, false), 1800);
         assert_eq!(compute_telemetry_poll_interval_ms(true, false, true), 2500);
         assert_eq!(compute_telemetry_poll_interval_ms(false, false, false), 2500);
+    }
+
+    #[test]
+    fn disabled_snapshot_resets_all_cached_telemetry_metrics() {
+        let disabled = TelemetrySnapshot::disabled();
+        assert_eq!(disabled.net_state, "disabled");
+        assert_eq!(disabled.down_bps, None);
+        assert_eq!(disabled.up_bps, None);
+        assert_eq!(disabled.cpu_percent, None);
+        assert_eq!(disabled.gpu_percent, None);
+        assert_eq!(disabled.gpu_temp_c, None);
+        assert_eq!(disabled.gpu_vram_used_mb, None);
+        assert_eq!(disabled.gpu_vram_total_mb, None);
+        assert_eq!(disabled.gpu_vram_percent, None);
+        assert_eq!(disabled.memory_percent, None);
     }
 
     #[test]

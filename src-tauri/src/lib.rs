@@ -578,14 +578,15 @@ async fn set_keep_capsule_visible(app: AppHandle, keep_visible: bool) -> Result<
     .map_err(|_| "胶囊常驻设置保存中断".to_string())?
 }
 
-/// 同步前端当前按需订阅的后台采集维度，未同步前按全量允许回退。
+/// 同步前端当前按需订阅的后台采集维度，未同步前按全量允许回退；按单调序号丢弃乱序旧包。
 #[tauri::command]
 fn sync_provider_demand(state: State<'_, AppState>, mut demand: state::ProviderDemand) {
     demand.synced = true;
-    *state
+    let mut current = state
         .provider_demand
         .lock()
-        .unwrap_or_else(|e| e.into_inner()) = demand;
+        .unwrap_or_else(|e| e.into_inner());
+    state::apply_demand_if_newer(&mut current, demand);
 }
 
 /// 设置灵动岛重点关注的 Orca 账号列表（最多 2 个）与展示开关，落盘并广播到所有窗口。
@@ -1261,6 +1262,7 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     drop(state.clipboard.lock().unwrap_or_else(|e| e.into_inner()));
                     state.windows.persist_now(&state.store);
                 }
+                liquid_glass::shutdown(app);
                 app.exit(0);
             }
             _ => {}
@@ -1769,6 +1771,27 @@ pub fn run() {
             ocr::ocr_clipboard_image,
             ocr::copy_ocr_text,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running DesktopHub Lite");
+        .build(tauri::generate_context!())
+        .expect("error while building DesktopHub Lite")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(runner) = app.try_state::<task_runner::TaskRunner>() {
+                    runner.shutdown();
+                }
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.running.store(false, Ordering::Relaxed);
+                    for (_, pending) in state
+                        .translation_cancel
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .drain()
+                    {
+                        let _ = pending.sender.send(());
+                    }
+                    drop(state.clipboard.lock().unwrap_or_else(|e| e.into_inner()));
+                    state.windows.persist_now(&state.store);
+                }
+                liquid_glass::shutdown(app);
+            }
+        });
 }

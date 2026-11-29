@@ -201,6 +201,23 @@ export function shouldSkipIntermediateHide(input: DirectJumpInput): boolean {
   return input.fromPulse || input.fromInlineCard || input.hoverClosing
 }
 
+export interface EffectiveExpandedInput {
+  blockingApproval: boolean
+  hostExpanded: boolean
+  hoverClosing: boolean
+  /** 直跳展开期间（expand(true) 已发出、等待宿主异步广播落地）的乐观展开锁定 */
+  directJumpHold: boolean
+}
+
+/**
+ * 计算灵动岛当前有效展开态：
+ * 当通过 `skipIntermediateHides` 从脉冲/浮卡直跳展开时，在宿主异步回执落地前通过 `directJumpHold`
+ * 锁住展开态，避免脉冲/浮卡同步清空后的 1–2 帧跌回普通收起胶囊或潜伏细线态。
+ */
+export function resolveEffectiveExpanded(input: EffectiveExpandedInput): boolean {
+  return input.blockingApproval || ((input.hostExpanded || input.directJumpHold) && !input.hoverClosing)
+}
+
 export interface AsymmetricCenterInput {
   anchor: 'left' | 'center' | 'right'
   expanded: boolean

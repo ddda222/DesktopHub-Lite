@@ -16,16 +16,64 @@ use crate::{
     state, windows, AppState,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
-use std::sync::{atomic::Ordering, Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
-/// 供 Tauri 状态管理的最新液态玻璃帧缓存。
-pub struct LiquidGlassState(pub Arc<Mutex<LiquidGlassFrame>>);
+/// 供 Tauri 状态管理的最新液态玻璃帧缓存与后台采图线程句柄。
+pub struct LiquidGlassState {
+    frame: Arc<Mutex<LiquidGlassFrame>>,
+    worker_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
 
 impl Default for LiquidGlassState {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(LiquidGlassFrame::inactive(0))))
+        Self {
+            frame: Arc::new(Mutex::new(LiquidGlassFrame::inactive(0))),
+            worker_handle: Mutex::new(None),
+        }
+    }
+}
+
+impl LiquidGlassState {
+    /// 阻塞等待并回收液态玻璃后台采图线程（需在 `AppState.running` 置为 `false` 后调用）。
+    pub fn shutdown(&self) {
+        if let Ok(mut guard) = self.worker_handle.lock() {
+            if let Some(handle) = guard.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+}
+
+/// 置位停止标志并回收液态玻璃后台采图线程，确保图形窗口与 `Magnification.dll` 资源在退出前完整释放。
+pub fn shutdown(app: &AppHandle) {
+    if let Some(app_state) = app.try_state::<AppState>() {
+        app_state.running.store(false, Ordering::Relaxed);
+    }
+    if let Some(glass_state) = app.try_state::<LiquidGlassState>() {
+        glass_state.shutdown();
+    }
+}
+
+/// 仅当配置开启会议隐身且全局权威状态确认全窗均受 `WDA_EXCLUDEFROMCAPTURE` 保护时，才允许进入 `gdi-stealth`。
+pub fn can_use_gdi_stealth(hide_from_capture: bool, all_protected: bool) -> bool {
+    hide_from_capture && all_protected
+}
+
+/// 可随时响应退出标志的短切片休眠，确保应用退出时后台线程可在 50ms 内快速收敛回收。
+fn sleep_interruptible(running: &AtomicBool, total: Duration) {
+    let start = Instant::now();
+    while running.load(Ordering::Relaxed) {
+        let elapsed = start.elapsed();
+        if elapsed >= total {
+            break;
+        }
+        let remain = total.saturating_sub(elapsed);
+        std::thread::sleep(remain.min(Duration::from_millis(50)));
     }
 }
 
@@ -55,12 +103,12 @@ pub fn decide_capture_backend(
 
 #[tauri::command]
 pub fn liquid_glass_snapshot(state: tauri::State<'_, LiquidGlassState>) -> LiquidGlassFrame {
-    state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    state.frame.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn publish_frame(app: &AppHandle, frame: LiquidGlassFrame) {
     if let Some(state) = app.try_state::<LiquidGlassState>() {
-        *state.0.lock().unwrap_or_else(|e| e.into_inner()) = frame.clone();
+        *state.frame.lock().unwrap_or_else(|e| e.into_inner()) = frame.clone();
     }
     let _ = app.emit_to(windows::BAR, LIQUID_GLASS_EVENT, &frame);
 }
@@ -68,10 +116,15 @@ fn publish_frame(app: &AppHandle, frame: LiquidGlassFrame) {
 #[cfg(all(windows, not(test)))]
 mod platform {
     use super::*;
-    use crate::liquid_glass_core::downsample_to_rgba;
+    use crate::liquid_glass_core::{
+        compute_magnification_host_size, downsample_to_rgba, validate_mag_image_layout,
+    };
     use ::windows::core::{w, BOOL};
     use ::windows::Win32::{
-        Foundation::{FreeLibrary, COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{
+            FreeLibrary, GetLastError, COLORREF, ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT,
+            RECT, WPARAM,
+        },
         Graphics::Gdi::{
             CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
             SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -92,7 +145,6 @@ mod platform {
     use core::ffi::c_void;
     use std::cell::RefCell;
     use std::path::PathBuf;
-    use std::sync::OnceLock;
 
     const MW_FILTERMODE_EXCLUDE: u32 = 0;
 
@@ -119,6 +171,10 @@ mod platform {
 
     const _: () = {
         assert!(core::mem::size_of::<Guid>() == 16);
+    };
+
+    #[cfg(target_pointer_width = "64")]
+    const _: () = {
         assert!(core::mem::size_of::<MagImageHeader>() == 40);
     };
 
@@ -174,17 +230,21 @@ mod platform {
         _clipped: RECT,
         _dirty: HRGN,
     ) -> BOOL {
-        if srcdata.is_null() || srcheader.width == 0 || srcheader.height == 0 {
+        if srcdata.is_null() {
             return BOOL(1);
         }
-        let stride = srcheader.stride as usize;
-        let min_stride = (srcheader.width as usize).saturating_mul(4);
-        let needed = stride.saturating_mul(srcheader.height as usize);
-        if stride < min_stride || needed == 0 || (srcheader.cb_size > 0 && srcheader.cb_size < needed) {
+        let Some((offset, pixel_span)) = validate_mag_image_layout(
+            srcheader.width as usize,
+            srcheader.height as usize,
+            srcheader.stride as usize,
+            srcheader.offset as usize,
+            srcheader.cb_size,
+        ) else {
             return BOOL(1);
-        }
+        };
         let is_bgra = !is_wic_rgba_guid(&srcheader.format);
-        let src_slice = core::slice::from_raw_parts(srcdata as *const u8, needed);
+        // 已通过 checked_mul/checked_add 校验 offset + pixel_span <= srcheader.cb_size。
+        let src_slice = core::slice::from_raw_parts((srcdata as *const u8).add(offset), pixel_span);
         MAG_SLOT.with(|cell| {
             let mut slot = cell.borrow_mut();
             let dst_w = if slot.target_w > 0 { slot.target_w } else { srcheader.width };
@@ -193,7 +253,7 @@ mod platform {
                 src_slice,
                 srcheader.width,
                 srcheader.height,
-                stride,
+                srcheader.stride as usize,
                 is_bgra,
                 dst_w,
                 dst_h,
@@ -218,6 +278,8 @@ mod platform {
         host_hwnd: HWND,
         mag_hwnd: HWND,
         filtered_bar_hwnd: isize,
+        cur_x: i32,
+        cur_y: i32,
         cur_w: u32,
         cur_h: u32,
         mag_uninit: MagUninitializeFn,
@@ -252,7 +314,8 @@ mod platform {
                     return None;
                 }
 
-                static CLASS_READY: OnceLock<bool> = OnceLock::new();
+                // 注册失败时不缓存失败状态，允许后续重试；已存在同类名（1410）视为可用。
+                static CLASS_READY: Mutex<bool> = Mutex::new(false);
                 let hinst = match GetModuleHandleW(None) {
                     Ok(h) => h,
                     Err(_) => {
@@ -262,18 +325,23 @@ mod platform {
                     }
                 };
                 let class_name = w!("DesktopHubLiteLiquidGlassMagHost");
-                let registered = *CLASS_READY.get_or_init(|| {
-                    RegisterClassW(&WNDCLASSW {
-                        lpfnWndProc: Some(host_wnd_proc),
-                        hInstance: hinst.into(),
-                        lpszClassName: class_name,
-                        ..Default::default()
-                    }) != 0
-                });
-                if !registered {
-                    let _ = mag_uninit();
-                    let _ = FreeLibrary(module);
-                    return None;
+                {
+                    let mut class_ready = CLASS_READY.lock().unwrap_or_else(|e| e.into_inner());
+                    if !*class_ready {
+                        let atom = RegisterClassW(&WNDCLASSW {
+                            lpfnWndProc: Some(host_wnd_proc),
+                            hInstance: hinst.into(),
+                            lpszClassName: class_name,
+                            ..Default::default()
+                        });
+                        if atom != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS {
+                            *class_ready = true;
+                        } else {
+                            let _ = mag_uninit();
+                            let _ = FreeLibrary(module);
+                            return None;
+                        }
+                    }
                 }
 
                 let init_w = 96i32;
@@ -282,9 +350,9 @@ mod platform {
                     WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                     class_name,
                     w!(""),
-                    WS_POPUP,
-                    -32000,
-                    -32000,
+                    WS_POPUP | WS_VISIBLE,
+                    0,
+                    0,
                     init_w,
                     init_h,
                     None,
@@ -324,8 +392,16 @@ mod platform {
                     }
                 };
 
-                let mut exclude = bar_hwnd;
-                if !mag_set_filter(mag_hwnd, MW_FILTERMODE_EXCLUDE, 1, &mut exclude).as_bool() {
+                // 同时排除灵动岛与透明宿主自身，避免放大镜采到宿主窗口。
+                let mut exclude = [bar_hwnd, host_hwnd];
+                if !mag_set_filter(
+                    mag_hwnd,
+                    MW_FILTERMODE_EXCLUDE,
+                    exclude.len() as i32,
+                    exclude.as_mut_ptr(),
+                )
+                .as_bool()
+                {
                     let _ = DestroyWindow(host_hwnd);
                     let _ = mag_uninit();
                     let _ = FreeLibrary(module);
@@ -343,8 +419,10 @@ mod platform {
                     host_hwnd,
                     mag_hwnd,
                     filtered_bar_hwnd: bar_hwnd.0 as isize,
-                    cur_w: init_w as u32,
-                    cur_h: init_h as u32,
+                    cur_x: 0,
+                    cur_y: 0,
+                    cur_w: 0,
+                    cur_h: 0,
                     mag_uninit,
                     mag_set_source,
                     mag_set_filter,
@@ -360,37 +438,56 @@ mod platform {
             dst_w: u32,
             dst_h: u32,
         ) -> Option<Vec<u8>> {
+            let (host_w, host_h) = compute_magnification_host_size(rect)?;
+            if dst_w == 0 || dst_h == 0 {
+                return None;
+            }
             unsafe {
                 if self.filtered_bar_hwnd != bar_hwnd.0 as isize {
-                    let mut exclude = bar_hwnd;
-                    if !(self.mag_set_filter)(self.mag_hwnd, MW_FILTERMODE_EXCLUDE, 1, &mut exclude)
-                        .as_bool()
+                    let mut exclude = [bar_hwnd, self.host_hwnd];
+                    if !(self.mag_set_filter)(
+                        self.mag_hwnd,
+                        MW_FILTERMODE_EXCLUDE,
+                        exclude.len() as i32,
+                        exclude.as_mut_ptr(),
+                    )
+                    .as_bool()
                     {
                         return None;
                     }
                     self.filtered_bar_hwnd = bar_hwnd.0 as isize;
                 }
-                if self.cur_w != dst_w || self.cur_h != dst_h {
+
+                // 宿主与放大镜子窗始终保持源物理像素尺寸 src_w × src_h，并跟随目标所在显示器工作区坐标。
+                if self.cur_x != rect.0
+                    || self.cur_y != rect.1
+                    || self.cur_w != host_w
+                    || self.cur_h != host_h
+                {
                     let _ = SetWindowPos(
                         self.host_hwnd,
                         None,
-                        0,
-                        0,
-                        dst_w as i32,
-                        dst_h as i32,
-                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        rect.0,
+                        rect.1,
+                        host_w as i32,
+                        host_h as i32,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
                     );
-                    let _ = SetWindowPos(
-                        self.mag_hwnd,
-                        None,
-                        0,
-                        0,
-                        dst_w as i32,
-                        dst_h as i32,
-                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                    self.cur_w = dst_w;
-                    self.cur_h = dst_h;
+                    if self.cur_w != host_w || self.cur_h != host_h {
+                        let _ = SetWindowPos(
+                            self.mag_hwnd,
+                            None,
+                            0,
+                            0,
+                            host_w as i32,
+                            host_h as i32,
+                            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                    self.cur_x = rect.0;
+                    self.cur_y = rect.1;
+                    self.cur_w = host_w;
+                    self.cur_h = host_h;
                 }
 
                 MAG_SLOT.with(|cell| {
@@ -404,14 +501,15 @@ mod platform {
                 let src_rect = RECT {
                     left: rect.0,
                     top: rect.1,
-                    right: rect.2,
-                    bottom: rect.3,
+                    right: rect.0.saturating_add(host_w as i32),
+                    bottom: rect.1.saturating_add(host_h as i32),
                 };
                 if !(self.mag_set_source)(self.mag_hwnd, src_rect).as_bool() {
                     return None;
                 }
+                // 泵取当前专属线程全部窗口与线程消息（含 mag_hwnd 子窗）。
                 let mut msg = MSG::default();
-                while PeekMessageW(&mut msg, Some(self.host_hwnd), 0, 0, PM_REMOVE).as_bool() {
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
@@ -433,6 +531,15 @@ mod platform {
             unsafe {
                 let _ = (self.mag_set_callback)(self.mag_hwnd, None);
                 let _ = DestroyWindow(self.host_hwnd);
+                // 有限次非阻塞抽干 DestroyWindow 产生的残余线程/窗口消息。
+                let mut msg = MSG::default();
+                for _ in 0..64 {
+                    if !PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                        break;
+                    }
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
                 let _ = (self.mag_uninit)();
                 let _ = FreeLibrary(self.module);
             }
@@ -616,7 +723,8 @@ mod platform {
 
 /// 启动按需液态玻璃背后采图线程：非 `liquid-glass` 主题时 0 采图、0 图形句柄、低频休眠。
 pub fn start(app: AppHandle) {
-    std::thread::Builder::new()
+    let state_app = app.clone();
+    let handle = std::thread::Builder::new()
         .name("island-liquid-glass".into())
         .spawn(move || {
             let mut mag_session: Option<platform::MagnificationSession> = None;
@@ -658,20 +766,20 @@ pub fn start(app: AppHandle) {
                         seq = seq.wrapping_add(1);
                         publish_frame(&app, LiquidGlassFrame::inactive(seq));
                     }
-                    std::thread::sleep(Duration::from_millis(400));
+                    sleep_interruptible(&app_state.running, Duration::from_millis(400));
                     continue;
                 }
 
                 was_active = true;
                 let Some((bar_hwnd, rect)) = platform::bar_hwnd_and_rect(&app) else {
-                    std::thread::sleep(Duration::from_millis(120));
+                    sleep_interruptible(&app_state.running, Duration::from_millis(120));
                     continue;
                 };
                 let src_w = (rect.2 - rect.0).max(0) as u32;
                 let src_h = (rect.3 - rect.1).max(0) as u32;
                 let (dst_w, dst_h) = compute_downsample_size(src_w, src_h);
                 if dst_w == 0 || dst_h == 0 {
-                    std::thread::sleep(Duration::from_millis(120));
+                    sleep_interruptible(&app_state.running, Duration::from_millis(120));
                     continue;
                 }
 
@@ -686,10 +794,13 @@ pub fn start(app: AppHandle) {
                 }
 
                 let mut captured: Option<(Vec<u8>, &'static str)> = None;
-                let primary_backend = decide_capture_backend(
-                    mag_session.is_some(),
+                // 仅当配置开启隐身且 capture_privacy 权威状态确认全窗均已受 WDA_EXCLUDEFROMCAPTURE 保护时才允许 gdi-stealth，
+                // 避免在关闭隐身恢复 WDA_NONE 瞬间误入 GDI 直采产生自拍鬼影。
+                let stealth_allowed = can_use_gdi_stealth(
                     ui.island_appearance.hide_from_capture,
+                    crate::capture_privacy::is_all_protected(),
                 );
+                let primary_backend = decide_capture_backend(mag_session.is_some(), stealth_allowed);
                 if primary_backend == "magnification" {
                     if let Some(session) = mag_session.as_mut() {
                         if let Some(rgba) = session.capture_behind(bar_hwnd, rect, dst_w, dst_h) {
@@ -702,9 +813,12 @@ pub fn start(app: AppHandle) {
                     }
                 }
 
+                let stealth_rechecked = can_use_gdi_stealth(
+                    ui.island_appearance.hide_from_capture,
+                    crate::capture_privacy::is_all_protected(),
+                );
                 if captured.is_none()
-                    && decide_capture_backend(false, ui.island_appearance.hide_from_capture)
-                        == "gdi-stealth"
+                    && decide_capture_backend(false, stealth_rechecked) == "gdi-stealth"
                 {
                     if let Some(rgba) = platform::capture_gdi_stealth(rect, dst_w, dst_h) {
                         captured = Some((rgba, "gdi-stealth"));
@@ -736,7 +850,7 @@ pub fn start(app: AppHandle) {
                         );
                     }
                     // 上限 ~22fps（45ms），丝滑跟手且低功耗
-                    std::thread::sleep(Duration::from_millis(45));
+                    sleep_interruptible(&app_state.running, Duration::from_millis(45));
                 } else {
                     if !fallback_published {
                         fallback_published = true;
@@ -745,11 +859,16 @@ pub fn start(app: AppHandle) {
                         seq = seq.wrapping_add(1);
                         publish_frame(&app, LiquidGlassFrame::fallback(avg_rgb, luma, seq));
                     }
-                    std::thread::sleep(Duration::from_millis(500));
+                    sleep_interruptible(&app_state.running, Duration::from_millis(500));
                 }
             }
         })
         .ok();
+    if let (Some(join_handle), Some(glass_state)) = (handle, state_app.try_state::<LiquidGlassState>()) {
+        if let Ok(mut slot) = glass_state.worker_handle.lock() {
+            *slot = Some(join_handle);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -768,7 +887,12 @@ mod tests {
         // 仅可见非细线液态玻璃激活
         assert!(should_run_liquid_glass_capture("liquid-glass", true, false, false));
 
-        // 后端优先级：Magnification 优先；未开会议隐身时绝不落入 GDI 自拍产生鬼影
+        // 后端优先级：Magnification 优先；未开会议隐身或未确认全窗受保护时绝不落入 GDI 自拍产生鬼影
+        assert!(can_use_gdi_stealth(true, true));
+        assert!(!can_use_gdi_stealth(true, false));
+        assert!(!can_use_gdi_stealth(false, true));
+        assert!(!can_use_gdi_stealth(false, false));
+
         assert_eq!(decide_capture_backend(true, false), "magnification");
         assert_eq!(decide_capture_backend(true, true), "magnification");
         assert_eq!(decide_capture_backend(false, true), "gdi-stealth");

@@ -22,6 +22,8 @@ export interface NotificationPulseInput {
   tooltip?: string
   tone?: PulseTone
   action: PulseAction
+  /** 初始是否处于悬停暂停状态（例如胶囊已悬停时新到达或跨源覆盖脉冲），默认 false。 */
+  paused?: boolean
 }
 
 export interface NotificationPulseItem {
@@ -42,11 +44,14 @@ export interface NotificationPulseItem {
 export function triggerNotificationPulse(
   current: NotificationPulseItem | null,
   incoming: NotificationPulseInput,
-  now = Date.now()
+  now = Date.now(),
+  paused?: boolean
 ): { next: NotificationPulseItem; refreshedInPlace: boolean } {
   const cleanSummary = incoming.summary.trim()
   const tooltip = (incoming.tooltip ?? cleanSummary).trim()
   const tone: PulseTone = incoming.tone ?? (incoming.source === 'orca' ? 'success' : 'accent')
+  // 支持通过参数或输入字段显式指定初始暂停态，避免悬停期间新脉冲或跨源覆盖脉冲丢失暂停语义。
+  const requestedPaused = paused ?? incoming.paused
 
   if (current && current.source === incoming.source) {
     const sameId = current.id === incoming.id
@@ -62,6 +67,7 @@ export function triggerNotificationPulse(
         action: incoming.action,
         count: sameId ? current.count : Math.min(99, current.count + 1),
         remainingMs: GOLDEN_PULSE_MS,
+        paused: requestedPaused !== undefined ? Boolean(requestedPaused) : current.paused,
         updatedAt: now
       }
     }
@@ -79,7 +85,7 @@ export function triggerNotificationPulse(
       action: incoming.action,
       count: 1,
       remainingMs: GOLDEN_PULSE_MS,
-      paused: false,
+      paused: Boolean(requestedPaused ?? false),
       updatedAt: now
     }
   }

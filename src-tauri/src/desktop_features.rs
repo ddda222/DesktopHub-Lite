@@ -156,45 +156,52 @@ pub fn save_island_appearance(
     let mut next = previous.clone();
     let capture_changed = appearance.hide_from_capture != previous.island_appearance.hide_from_capture
         || appearance.hide_from_capture || previous.island_capture_error.is_some();
-    if capture_changed {
-        if let Err(error) = crate::capture_privacy::apply(&app, appearance.hide_from_capture) {
-            crate::capture_privacy::hold_on_error(&app, error.clone());
-            return Err(error);
-        }
-    }
     let anchor_changed = next.island_anchor != anchor;
     next.island_appearance = appearance.clone();
     next.island_anchor = anchor.clone();
     next.island_hover_ms = hover_ms;
     next.island_leave_ms = leave_ms;
     next.island_reduced_motion = reduced_motion;
-    if let Err(error) = state.store.write(UI_PREFS_FILE, &UiPreferences::from_state(&next)) {
-        if capture_changed {
-            if let Err(rollback) = crate::capture_privacy::apply(&app, previous.island_appearance.hide_from_capture) {
-                let detail = format!("保存设置失败：{error}；恢复原隐藏状态失败：{rollback}");
-                crate::capture_privacy::hold_on_error(&app, detail.clone());
-                return Err(detail);
-            }
-        }
-        return Err(error);
-    }
     let clear_suppressed = !appearance.avoid_fullscreen
         || (appearance.keep_capsule_visible
             && !matches!(
                 current_foreground_occupancy(),
                 Some(ScreenOccupancy::ExclusiveFullscreen)
             ));
-    state.ui.update(|ui| {
-        ui.island_appearance = appearance;
-        ui.island_anchor = anchor;
-        ui.island_hover_ms = hover_ms;
-        ui.island_leave_ms = leave_ms;
-        ui.island_reduced_motion = reduced_motion;
-        ui.island_capture_error = None;
-        if clear_suppressed {
-            ui.fullscreen_suppressed = false;
+    let mut persist_error: Option<String> = None;
+    let persist_and_commit = || -> Result<(), String> {
+        if let Err(error) = state.store.write(UI_PREFS_FILE, &UiPreferences::from_state(&next)) {
+            persist_error = Some(error.clone());
+            return Err(error);
         }
-    });
+        state.ui.update(|ui| {
+            ui.island_appearance = appearance;
+            ui.island_anchor = anchor;
+            ui.island_hover_ms = hover_ms;
+            ui.island_leave_ms = leave_ms;
+            ui.island_reduced_motion = reduced_motion;
+            ui.island_capture_error = None;
+            if clear_suppressed {
+                ui.fullscreen_suppressed = false;
+            }
+        });
+        Ok(())
+    };
+    if capture_changed {
+        if let Err(error) = crate::capture_privacy::apply_with_guard(
+            &app,
+            next.island_appearance.hide_from_capture,
+            persist_and_commit,
+        ) {
+            // 仅在窗口亲和度设置或回滚失败时触发保护性隐藏，单纯写盘失败且成功回滚则保留原状。
+            if persist_error.as_ref() != Some(&error) {
+                crate::capture_privacy::hold_on_error(&app, error.clone());
+            }
+            return Err(error);
+        }
+    } else {
+        persist_and_commit()?;
+    }
     if anchor_changed { state.windows.set_bar_free_position(false); }
     windows::place_bar(&app, &state.windows);
     if previous.island_capture_error.is_some() {

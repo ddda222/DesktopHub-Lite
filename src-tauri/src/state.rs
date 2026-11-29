@@ -268,6 +268,7 @@ pub fn valid_island_page(page: &str) -> bool {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ProviderDemand {
+    pub seq: u64,
     pub synced: bool,
     pub bar_visible: bool,
     pub tucked: bool,
@@ -278,4 +279,81 @@ pub struct ProviderDemand {
     pub want_memory: bool,
     pub want_peripherals: bool,
     pub want_orca_accounts: bool,
+}
+
+/// 仅在来包序号单调不减（或为 0 的兼容旧调用）时更新订阅状态，防止异步乱序包回滚最新状态。
+pub fn apply_demand_if_newer(current: &mut ProviderDemand, incoming: ProviderDemand) -> bool {
+    if incoming.seq == 0 || incoming.seq >= current.seq {
+        *current = incoming;
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_demand_rejects_out_of_order_seq_and_accepts_monotonic_updates() {
+        let mut current = ProviderDemand::default();
+
+        // 递增序号正常生效
+        let pkg1 = ProviderDemand {
+            seq: 1,
+            synced: true,
+            bar_visible: true,
+            want_cpu: true,
+            ..ProviderDemand::default()
+        };
+        assert!(apply_demand_if_newer(&mut current, pkg1));
+        assert_eq!(current.seq, 1);
+        assert!(current.want_cpu);
+
+        let pkg5 = ProviderDemand {
+            seq: 5,
+            synced: true,
+            bar_visible: false,
+            want_gpu: true,
+            ..ProviderDemand::default()
+        };
+        assert!(apply_demand_if_newer(&mut current, pkg5));
+        assert_eq!(current.seq, 5);
+        assert!(!current.bar_visible);
+        assert!(current.want_gpu);
+
+        // 乱序旧包（seq=3 < current.seq=5）必须被丢弃
+        let stale_pkg = ProviderDemand {
+            seq: 3,
+            synced: true,
+            bar_visible: true,
+            want_net: true,
+            ..ProviderDemand::default()
+        };
+        assert!(!apply_demand_if_newer(&mut current, stale_pkg));
+        assert_eq!(current.seq, 5);
+        assert!(!current.bar_visible);
+        assert!(!current.want_net);
+
+        // 相同序号或 seq == 0 的兼容包允许生效
+        let equal_pkg = ProviderDemand {
+            seq: 5,
+            synced: true,
+            bar_visible: true,
+            ..ProviderDemand::default()
+        };
+        assert!(apply_demand_if_newer(&mut current, equal_pkg));
+        assert!(current.bar_visible);
+
+        let compat_zero = ProviderDemand {
+            seq: 0,
+            synced: true,
+            tucked: true,
+            ..ProviderDemand::default()
+        };
+        assert!(apply_demand_if_newer(&mut current, compat_zero));
+        assert_eq!(current.seq, 0);
+        assert!(current.tucked);
+    }
 }

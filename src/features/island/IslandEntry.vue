@@ -47,6 +47,7 @@ import {
   advanceMotionEnvelope,
   computeAsymmetricCenterCompensation,
   resolveTabSwitchDelay,
+  resolveEffectiveExpanded,
   resolveThreeStageSpring,
   selectShellTransition,
   shouldBypassShellMotion,
@@ -269,11 +270,29 @@ const { task: runTask, log: runLog, elapsedMs: runElapsed } = useTaskRunner(
 )
 const suppressed = computed(() => state.ui.fullscreenSuppressed)
 const hoverClosing = ref(false)
+/** 从脉冲/微卡/收起中途发起 skipIntermediateHides 直跳展开时的乐观锁定，避免宿主异步回执前出现 1–2 帧中间回缩或细线瞬切。 */
+const directJumpHold = ref(false)
+let directJumpHoldTimer: ReturnType<typeof setTimeout> | undefined
+/** 宿主真实灵动岛窗口可见性（由 island-visibility 同步），供按需 Provider 采集判定。 */
+const barWindowVisible = ref(true)
+let stopIslandVisibility: (() => void) | undefined
+function clearDirectJumpHold(): void {
+  clearTimeout(directJumpHoldTimer)
+  directJumpHoldTimer = undefined
+  directJumpHold.value = false
+}
 /** 仅正式工具审批与多轮提问需要强制展开审批大面板；普通通知（notice）统一走 6.18s 黄金脉冲，绝不强行弹开大面板。 */
 const blockingApproval = computed(() =>
   approval.value && approval.value.kind !== 'notice' ? approval.value : null
 )
-const expanded = computed(() => !!blockingApproval.value || (hostExpanded.value && !hoverClosing.value))
+const expanded = computed(() =>
+  resolveEffectiveExpanded({
+    blockingApproval: !!blockingApproval.value,
+    hostExpanded: hostExpanded.value,
+    hoverClosing: hoverClosing.value,
+    directJumpHold: directJumpHold.value
+  })
+)
 
 /* ==================== 6.18 秒黄金通知脉冲 → 坍缩静默角标（零独立 Toast） ==================== */
 const notificationPulse = ref<NotificationPulseItem | null>(null)
@@ -314,7 +333,8 @@ function pushNotificationPulse(input: NotificationPulseInput): void {
     pushToast(input.summary, input.tone === 'warning' ? 'info' : 'success')
     return
   }
-  const { next } = triggerNotificationPulse(notificationPulse.value, input, Date.now())
+  // 若鼠标当前已悬停在胶囊内，新到达或跨源替换的脉冲直接继承暂停态，避免悬停阅读时仍继续倒计时。
+  const { next } = triggerNotificationPulse(notificationPulse.value, input, Date.now(), hovering.value)
   notificationPulse.value = next
   ensurePulseTicker()
 }
@@ -497,9 +517,18 @@ async function handleSwitchOrcaAccount(account: OrcaAccountItem): Promise<void> 
       return
     }
     const snap = await selectOrcaAccount(account.id)
-    if (snap && !disposed) orcaAccountsSnapshot.value = snap
+    if (snap && !disposed) {
+      // 若后端切号成功但二次列表刷新受限，保留已有账号列表避免前端卡片被误清空
+      if (snap.accounts.length > 0 || orcaAccountsSnapshot.value.accounts.length === 0) {
+        orcaAccountsSnapshot.value = snap
+      }
+    }
     orcaAccountCardOpen.value = false
-    showFeedback('copied', `已切至 ${account.shortLabel}`, `Orca 已无头切换至 ${account.email}`)
+    if (snap?.error) {
+      showFeedback('app-error', `已切至 ${account.shortLabel}（刷新受限）`, snap.error)
+    } else {
+      showFeedback('copied', `已切至 ${account.shortLabel}`, `Orca 已无头切换至 ${account.email}`)
+    }
   } catch (error) {
     showFeedback('app-error', 'Orca 切号失败', String(error))
   } finally {
@@ -1130,7 +1159,7 @@ const splitTopHeight = computed(() => {
     return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : splitTopExpandedHeights[variant.value]
   }
   const quickMenuExtra = quickMenuOpen.value ? (showQuickAudioRow.value ? 76 : 42) : 0
-  const orcaCardExtra = orcaAccountCardOpen.value && !quickMenuOpen.value ? 86 : 0
+  const orcaCardExtra = orcaAccountCardOpen.value && !quickMenuOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
   return Math.round(compactHeights[variant.value] * scale.value) + quickMenuExtra + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
 })
 const splitCardWidth = computed(() => expandedWidth.value - 24)
@@ -1156,7 +1185,7 @@ const visibleHeight = computed(() => {
   }
   if (tucked.value) return lineHeights[variant.value] * scale.value
   const quickMenuExtra = quickMenuOpen.value ? (showQuickAudioRow.value ? 76 : 42) : 0
-  const orcaCardExtra = orcaAccountCardOpen.value && !quickMenuOpen.value ? 86 : 0
+  const orcaCardExtra = orcaAccountCardOpen.value && !quickMenuOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
   return compactHeights[variant.value] * scale.value + quickMenuExtra + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
 })
 const topShellHeight = computed(() => (isSplit.value ? splitTopHeight.value : visibleHeight.value))
@@ -1536,9 +1565,6 @@ async function focusOrcaFromBadge(): Promise<void> {
 async function handlePulseAction(item: NotificationPulseItem | null = notificationPulse.value): Promise<void> {
   if (!item) return
   const fromPulse = item.phase === 'pulse'
-  clearPulse(item.source)
-  orcaAccountCardOpen.value = false
-  quickMenuOpen.value = false
   if (item.action === 'open-mail') {
     mailSelected.value = true
     closeOcrPanel()
@@ -1546,14 +1572,18 @@ async function handlePulseAction(item: NotificationPulseItem | null = notificati
     directJumpActive = shouldSkipIntermediateHide({
       targetExpanded: true,
       fromPulse,
-      fromInlineCard: false,
+      fromInlineCard: quickMenuOpen.value || orcaAccountCardOpen.value,
       hoverClosing: hoverClosing.value
     })
+    // 由 expand(true, true) 先锁住 directJumpHold 再统一清空脉冲与浮卡，杜绝 sync watcher 触发中间回缩帧。
     expand(true, true)
     return
   }
   if (item.action === 'open-wechat') {
     if (isDesktop) {
+      clearPulse(item.source)
+      orcaAccountCardOpen.value = false
+      quickMenuOpen.value = false
       await openWechat()
     } else {
       directJumpActive = fromPulse
@@ -1563,6 +1593,9 @@ async function handlePulseAction(item: NotificationPulseItem | null = notificati
   }
   if (item.action === 'focus-orca') {
     if (isDesktop) {
+      clearPulse(item.source)
+      orcaAccountCardOpen.value = false
+      quickMenuOpen.value = false
       await focusOrcaFromBadge()
     } else {
       directJumpActive = fromPulse
@@ -2062,12 +2095,22 @@ watch(() => blockingApproval.value?.id, id => {
 
 function expand(value: boolean, focus = false): void {
   if (value) {
-    directJumpActive = directJumpActive || shouldSkipIntermediateHide({
+    const skipIntermediate = directJumpActive || shouldSkipIntermediateHide({
       targetExpanded: true,
       fromPulse: !!activePulseBanner.value,
       fromInlineCard: quickMenuOpen.value || orcaAccountCardOpen.value,
       hoverClosing: hoverClosing.value
     })
+    directJumpActive = skipIntermediate
+    if (skipIntermediate && !hostExpanded.value) {
+      // 先激活乐观展开锁定，再清空脉冲/浮卡，杜绝宿主异步回执前跌回普通胶囊或细线态。
+      directJumpHold.value = true
+      clearTimeout(directJumpHoldTimer)
+      directJumpHoldTimer = setTimeout(() => {
+        directJumpHoldTimer = undefined
+        directJumpHold.value = false
+      }, 1200)
+    }
     urgentFeedback.value = false
     orcaAccountCardOpen.value = false
     quickMenuOpen.value = false
@@ -2078,6 +2121,7 @@ function expand(value: boolean, focus = false): void {
     leftAfterExpand = false
     cancelHoverClose()
   } else {
+    clearDirectJumpHold()
     directJumpActive = false
     cancelTabHover()
     if (closeCommitted) return
@@ -2092,6 +2136,7 @@ function expand(value: boolean, focus = false): void {
     if (!isDesktop) { state.ui.islandExpanded = value; return }
     await invokeHost('set_island_expanded', { expanded: value, focus })
   }).catch(error => {
+    clearDirectJumpHold()
     directJumpActive = false
     closeCommitted = false
     reenterAfterClose = false
@@ -2463,7 +2508,7 @@ function onMouseLeave(): void {
 }
 
 function editing(): boolean {
-  if (blockingApproval.value || keepTaskOpen.value || pinned.value || appDrag.value.active || contextMenu.value.open) return true
+  if (blockingApproval.value || keepTaskOpen.value || pinned.value || appDrag.value.active || contextMenu.value.open || !!switchingOrcaAccountId.value) return true
   if (hasOpenThemedSelect(element.value)) return true
   if (!isDesktop && props.previewKeepOpen) return true
   const active = document.activeElement
@@ -2498,7 +2543,8 @@ function leave(): void {
   clearTimeout(leaveTimer)
   leaveTimer = setTimeout(() => {
     if (!hovering.value && quickMenuOpen.value) quickMenuOpen.value = false
-    if (!hovering.value && orcaAccountCardOpen.value) orcaAccountCardOpen.value = false
+    // 正在执行无头切号期间保留账号浮卡，避免移开鼠标 450ms 后在切号结果返回前被提前关闭。
+    if (!hovering.value && orcaAccountCardOpen.value && !switchingOrcaAccountId.value) orcaAccountCardOpen.value = false
     if (hovering.value || editing()) return
     startHoverClose()
   }, state.ui.islandLeaveMs)
@@ -2525,6 +2571,7 @@ function focusout(event: FocusEvent): void {
 
 watch(hostExpanded, value => {
   const shouldReopen = !value && hovering.value && reenterAfterClose
+  clearDirectJumpHold()
   closeCommitted = false
   reenterAfterClose = false
   cancelHoverClose()
@@ -2659,6 +2706,8 @@ watch(suppressed, () => {
   pressed.value = false
   composing.value = false
   reenterAfterClose = false
+  orcaAccountCardOpen.value = false
+  quickMenuOpen.value = false
 })
 
 async function selectPage(value: typeof page.value): Promise<void> {
@@ -3708,6 +3757,7 @@ function runShellResize(): void {
     const targetCardH = `${splitCardHeight.value}px`
 
     if (bypassMotion || motionMode.value === 'flicker') {
+      directJumpActive = false
       applyShellImmediate()
       onShellAnimationComplete()
       return
@@ -3716,6 +3766,7 @@ function runShellResize(): void {
     const tl = gsap.timeline({
       onComplete: () => {
         shellTween = null
+        directJumpActive = false
         if (!expanded.value) {
           splitCardVisible.value = false
         } else if (cardEl && !dismissSession) {
@@ -3729,13 +3780,23 @@ function runShellResize(): void {
     if (expanded.value) {
       const wasHidden = !splitCardVisible.value
       splitCardVisible.value = true
-      const expandEase = motionMode.value === 'bounce'
-        ? 'back.out(1.16)'
-        : motionMode.value === 'focus'
-          ? 'expo.out'
-          : 'power3.out'
-      const topDur = Math.max(0.18, Math.min(0.32, (expandMs.value / 1000) * 0.78))
-      const cardDur = Math.max(0.22, Math.min(0.36, (expandMs.value / 1000) * 0.88))
+      const directSpec = directJumpActive
+        ? resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
+        : null
+      const expandEase = directSpec
+        ? directSpec.ease
+        : motionMode.value === 'bounce'
+          ? 'back.out(1.16)'
+          : motionMode.value === 'focus'
+            ? 'expo.out'
+            : 'power3.out'
+      const topDur = directSpec
+        ? Math.max(0.16, directSpec.duration * 0.82)
+        : Math.max(0.18, Math.min(0.32, (expandMs.value / 1000) * 0.78))
+      const cardDur = directSpec
+        ? directSpec.duration
+        : Math.max(0.22, Math.min(0.36, (expandMs.value / 1000) * 0.88))
+      const cardDelay = directSpec ? 0.025 : 0.055
       // 1) 母舰顶栏先顺滑扩宽并切换为紧凑导航栏
       tl.to(topEl, { width: targetTopW, height: targetTopH, duration: topDur, ease: expandEase }, 0)
       if (cardEl) {
@@ -3757,7 +3818,7 @@ function runShellResize(): void {
             duration: cardDur,
             ease: expandEase,
             clearProps: CLEAR_RESTING_LAYER_PROPS
-          }, 0.055)
+          }, cardDelay)
         } else {
           // 已展开稳态切页仅过渡布局尺寸，不触碰 transform/filter 避免切页瞬间触发离屏重采样；
           // 若从收起中途打断重入（残留 transform/filter/低不透明度），则补回满态并在尾帧清空层属性。
@@ -3830,6 +3891,7 @@ function runShellResize(): void {
     }
   }
   if (bypassMotion) {
+    directJumpActive = false
     clearPanelTransform()
     gsap.set(el, { width: targetW, height: targetH, borderRadius: targetRadius })
     onShellAnimationComplete()
@@ -3841,28 +3903,40 @@ function runShellResize(): void {
     const tl = gsap.timeline({
       onComplete: () => {
         shellTween = null
+        directJumpActive = false
         clearPanelTransform()
         onShellAnimationComplete()
       }
     })
     if (expanded.value) {
-      const widthEase = motionMode.value === 'bounce'
-        ? 'back.out(1.14)'
-        : motionMode.value === 'sweep'
-          ? 'back.out(1.2)'
-          : motionMode.value === 'focus'
-            ? 'expo.out'
-            : 'power3.out'
-      const heightEase = motionMode.value === 'bounce'
-        ? 'back.out(1.1)'
-        : motionMode.value === 'sweep'
-          ? 'back.out(1.16)'
-          : motionMode.value === 'focus'
-            ? 'expo.out'
-            : 'power3.out'
-      const wDur = Math.max(0.22, Math.min(0.34, (expandMs.value / 1000) * 0.78))
-      const hDur = Math.max(0.26, Math.min(0.42, (expandMs.value / 1000) * 0.96))
-      const hDelay = motionMode.value === 'sweep' ? 0.075 : 0.035
+      const directSpec = directJumpActive
+        ? resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
+        : null
+      const widthEase = directSpec
+        ? directSpec.ease
+        : motionMode.value === 'bounce'
+          ? 'back.out(1.14)'
+          : motionMode.value === 'sweep'
+            ? 'back.out(1.2)'
+            : motionMode.value === 'focus'
+              ? 'expo.out'
+              : 'power3.out'
+      const heightEase = directSpec
+        ? directSpec.ease
+        : motionMode.value === 'bounce'
+          ? 'back.out(1.1)'
+          : motionMode.value === 'sweep'
+            ? 'back.out(1.16)'
+            : motionMode.value === 'focus'
+              ? 'expo.out'
+              : 'power3.out'
+      const wDur = directSpec
+        ? Math.max(0.18, directSpec.duration * 0.82)
+        : Math.max(0.22, Math.min(0.34, (expandMs.value / 1000) * 0.78))
+      const hDur = directSpec
+        ? directSpec.duration
+        : Math.max(0.26, Math.min(0.42, (expandMs.value / 1000) * 0.96))
+      const hDelay = directSpec ? 0.02 : (motionMode.value === 'sweep' ? 0.075 : 0.035)
       tl.to(el, { width: targetW, borderRadius: '0px', y: 0, scaleY: 1, duration: wDur, ease: widthEase }, 0)
         .to(el, { height: targetH, duration: hDur, ease: heightEase }, hDelay)
     } else {
@@ -3879,14 +3953,21 @@ function runShellResize(): void {
     const tl = gsap.timeline({
       onComplete: () => {
         shellTween = null
+        directJumpActive = false
         clearPanelTransform()
         onShellAnimationComplete()
       }
     })
     if (expanded.value) {
-      // 粘液蠕虫特征：先横向拉开，慢半拍再垂展高度，圆角随同一时间轴过渡
-      tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: 0.28, ease: 'back.out(1.25)' }, 0)
-        .to(el, { height: targetH, duration: 0.36, ease: 'back.out(1.2)' }, 0.085)
+      if (directJumpActive) {
+        const directSpec = resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
+        tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: Math.max(0.18, directSpec.duration * 0.85), ease: directSpec.ease }, 0)
+          .to(el, { height: targetH, duration: directSpec.duration, ease: directSpec.ease }, 0.03)
+      } else {
+        // 粘液蠕虫特征：先横向拉开，慢半拍再垂展高度，圆角随同一时间轴过渡
+        tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: 0.28, ease: 'back.out(1.25)' }, 0)
+          .to(el, { height: targetH, duration: 0.36, ease: 'back.out(1.2)' }, 0.085)
+      }
     } else {
       // 收起先压扁，再缩窄
       tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: 0.16, ease: 'power3.inOut' }, 0)
@@ -4275,6 +4356,12 @@ onMounted(() => {
       if (disposed) off()
       else stopWindowBlur = off
     }).catch(() => {})
+    void listenHost<boolean>('island-visibility', visible => {
+      if (!disposed) barWindowVisible.value = visible !== false
+    }).then(off => {
+      if (disposed) off()
+      else stopIslandVisibility = off
+    }).catch(() => {})
   } else {
     document.addEventListener('pointerdown', handlePreviewOutsidePointerDown)
   }
@@ -4303,11 +4390,12 @@ onMounted(() => {
   queueGeometry()
 })
 
-// 同步按需 Provider 订阅需求给 Rust 后端，细线态或关闭对应维度时彻底跳过昂贵采集调用。
+// 同步按需 Provider 订阅需求给 Rust 后端，细线态、托盘隐藏或关闭对应维度时彻底跳过昂贵采集调用。
 let lastProviderDemandKey = ''
+let providerDemandSeq = 0
 watch(
   () => ({
-    barVisible: true,
+    barVisible: barWindowVisible.value,
     tucked: tucked.value,
     expanded: expanded.value,
     wantNet: telemetryPrefs.value.telemetryMode !== 'off' && telemetryPrefs.value.telemetryNet && !tucked.value,
@@ -4322,13 +4410,15 @@ watch(
     const key = JSON.stringify(demand)
     if (key === lastProviderDemandKey) return
     lastProviderDemandKey = key
-    void syncProviderDemand(demand)
+    providerDemandSeq += 1
+    void syncProviderDemand({ ...demand, seq: providerDemandSeq })
   },
   { immediate: true }
 )
 
 onBeforeUnmount(() => {
   disposed = true
+  clearDirectJumpHold()
   cancelExpandStaging()
   shellTween?.kill()
   splitCardTween?.kill()
@@ -4362,6 +4452,7 @@ onBeforeUnmount(() => {
   stopQuickImageOcr?.()
   stopAudioDevices?.()
   stopWindowBlur?.()
+  stopIslandVisibility?.()
   stopFileDrop?.()
   stopShelf?.()
   clearDismissVisual()
@@ -4409,6 +4500,7 @@ onBeforeUnmount(() => {
         :shape="shape"
         :contour-mode="isNotch ? 'notch' : 'floating'"
         :anchor="notchAnchor"
+        :radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"
         :frame="liquidGlassFrame"
         :slice-x="liquidGlassFullSlice.x"
         :slice-y="liquidGlassFullSlice.y"
@@ -4462,6 +4554,7 @@ onBeforeUnmount(() => {
           :shape="shape"
           contour-mode="notch"
           :anchor="notchAnchor"
+          :radius="topEarMetrics.bottomCorner"
           :frame="liquidGlassFrame"
           :slice-x="liquidGlassSplitTopSlice.x"
           :slice-y="liquidGlassSplitTopSlice.y"
@@ -4868,6 +4961,7 @@ onBeforeUnmount(() => {
           :height="splitCardHeight"
           shape="expanded"
           contour-mode="floating"
+          :radius="cornerRadius"
           :frame="liquidGlassFrame"
           :slice-x="liquidGlassSplitCardSlice.x"
           :slice-y="liquidGlassSplitCardSlice.y"
@@ -6375,7 +6469,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
 }
 .island.variant-mecha.tucked { clip-path: none; }
-.variant-mecha:not(.expanded) .capsule-text { width: 100%; justify-content: space-between; padding: 0 12px; font-family: var(--font-mono); font-size: 12px; }
+.variant-mecha:not(.expanded) .capsule-text { width: 100%; justify-content: space-between; padding: 0 calc(12px + var(--wing-pad-right, 0px)) 0 calc(12px + var(--wing-pad-left, 0px)); font-family: var(--font-mono); font-size: 12px; }
 .mecha-badge {
   padding: 1px 5px; font-size: 10px; font-weight: 800; letter-spacing: .04em;
   background: var(--accent); color: #111318;
@@ -6525,7 +6619,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   );
 }
 .island.variant-pixel.tucked { clip-path: none; }
-.variant-pixel:not(.expanded) .capsule-text { width: 100%; justify-content: space-between; padding: 0 11px; font-family: var(--font-mono); font-size: 12px; }
+.variant-pixel:not(.expanded) .capsule-text { width: 100%; justify-content: space-between; padding: 0 calc(11px + var(--wing-pad-right, 0px)) 0 calc(11px + var(--wing-pad-left, 0px)); font-family: var(--font-mono); font-size: 12px; }
 .variant-pixel:not(.expanded) .capsule-label {
   padding: 1px 7px; background: #1c221e; border: 2px solid #0f0d1a; color: #bef264; font-weight: 700;
 }

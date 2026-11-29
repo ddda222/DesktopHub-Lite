@@ -495,7 +495,11 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
         .focused(false)
         .build()
         .map_err(|error| format!("创建弹层窗口失败：{error}"))?;
-    crate::capture_privacy::sync_new_window(app, &window);
+    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
+        let _ = window.hide();
+        let _ = window.destroy();
+        return Err(format!("无法同步屏幕共享隐藏状态，已取消创建弹层窗口：{error}"));
+    }
     Ok(window)
 }
 
@@ -515,7 +519,11 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
         .focused(false)
         .build()
         .map_err(|error| format!("创建设置窗口失败：{error}"))?;
-    crate::capture_privacy::sync_new_window(app, &window);
+    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
+        let _ = window.hide();
+        let _ = window.destroy();
+        return Err(format!("无法同步屏幕共享隐藏状态，已取消打开设置窗口：{error}"));
+    }
     center_window(&window, SETTINGS_SIZE);
     Ok(window)
 }
@@ -529,7 +537,11 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
         .visible(false)
         .focused(false)
         .build().map_err(|error| format!("无法打开翻译窗口：{error}"))?;
-    crate::capture_privacy::sync_new_window(app, &window);
+    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
+        let _ = window.hide();
+        let _ = window.destroy();
+        return Err(format!("无法同步屏幕共享隐藏状态，已取消打开翻译窗口：{error}"));
+    }
     Ok(window)
 }
 

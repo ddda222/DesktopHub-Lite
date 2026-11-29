@@ -13,6 +13,22 @@ pub const MAX_GLASS_WIDTH: u32 = 144;
 /// 采样下采样后的最大高度（逻辑像素/采样格）。
 pub const MAX_GLASS_HEIGHT: u32 = 128;
 
+/// Magnification 宿主与放大镜子窗的最大物理像素尺寸上限（覆盖 4K 200% DPI 灵动岛窗口并防止异常超大值）。
+pub const MAX_MAG_HOST_DIM: u32 = 4096;
+
+/// 根据源矩形物理坐标计算 `Magnification` 宿主与放大镜子窗尺寸 `(src_w, src_h)`。
+/// 保持真实源物理像素尺寸（而非下采样后的 `144 × 128`），并安全夹紧到 `1..=MAX_MAG_HOST_DIM`。
+pub fn compute_magnification_host_size(rect: (i32, i32, i32, i32)) -> Option<(u32, u32)> {
+    let raw_w = rect.2.saturating_sub(rect.0);
+    let raw_h = rect.3.saturating_sub(rect.1);
+    if raw_w <= 0 || raw_h <= 0 {
+        return None;
+    }
+    let w = (raw_w as u32).min(MAX_MAG_HOST_DIM);
+    let h = (raw_h as u32).min(MAX_MAG_HOST_DIM);
+    Some((w, h))
+}
+
 /// 空缓冲或异常亮度时的默认相对亮度。
 const DEFAULT_FALLBACK_LUMA: f32 = 0.2;
 
@@ -189,6 +205,45 @@ pub fn downsample_to_rgba(
     }
 
     dst
+}
+
+/// 校验 `MAGIMAGEHEADER` 像素缓冲布局并返回有效像素起始偏移 `offset` 与切片长度 `(height - 1) * stride + width * 4`。
+/// 维度为 0、stride 小于行有效字节、`cb_size` 不足或发生整数溢出时返回 `None`。
+pub fn validate_mag_image_layout(
+    width: usize,
+    height: usize,
+    stride: usize,
+    offset: usize,
+    cb_size: usize,
+) -> Option<(usize, usize)> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let min_stride = width.checked_mul(4)?;
+    if stride < min_stride {
+        return None;
+    }
+    let pixel_span = (height - 1)
+        .checked_mul(stride)?
+        .checked_add(min_stride)?;
+    let required = offset.checked_add(pixel_span)?;
+    if cb_size < required {
+        return None;
+    }
+    Some((offset, pixel_span))
+}
+
+/// 按 `MAGIMAGEHEADER` 布局从原始字节缓冲安全切出起始于 `offset`、末行无须尾部 stride 填充的像素切片。
+#[allow(dead_code)]
+pub fn slice_mag_image_bytes(
+    raw: &[u8],
+    width: usize,
+    height: usize,
+    stride: usize,
+    offset: usize,
+) -> Option<&[u8]> {
+    let (start, len) = validate_mag_image_layout(width, height, stride, offset, raw.len())?;
+    raw.get(start..start + len)
 }
 
 /// 对紧凑 RGBA 缓冲执行 3 趟可分离水平+垂直滑动窗口盒式模糊（近似高斯模糊，复杂度 `O(W*H)`）。
@@ -626,5 +681,92 @@ mod tests {
         // reset 后相同帧重新触发发布
         detector.reset();
         assert!(detector.should_publish(&frame_resized, 16, 10, 3));
+    }
+
+    #[test]
+    fn mag_image_layout_and_slice_handle_offset_unpadded_tail_and_overflow() {
+        // 1. 非零 offset + 末行无尾部 stride padding（2x2，stride=12 含 4 字节行填充，但末行仅需 8 字节）
+        // 总长度 = offset(16) + (2 - 1) * 12 + 8 = 36 字节（而非 offset + height * stride = 40）
+        let offset = 16usize;
+        let stride = 12usize;
+        let width = 2usize;
+        let height = 2usize;
+        let exact_total = offset + (height - 1) * stride + width * 4;
+        assert_eq!(exact_total, 36);
+
+        let mut raw = vec![0xAAu8; exact_total];
+        // 第 0 行（offset=16）：2 个红色像素 BGRA=[0, 0, 200, 255]
+        for x in 0..width {
+            let p = offset + x * 4;
+            raw[p] = 0;
+            raw[p + 1] = 0;
+            raw[p + 2] = 200;
+            raw[p + 3] = 255;
+        }
+        // 第 1 行（offset + stride = 28）：2 个绿色像素 BGRA=[0, 180, 0, 255]
+        for x in 0..width {
+            let p = offset + stride + x * 4;
+            raw[p] = 0;
+            raw[p + 1] = 180;
+            raw[p + 2] = 0;
+            raw[p + 3] = 255;
+        }
+
+        let sliced = slice_mag_image_bytes(&raw, width, height, stride, offset)
+            .expect("非零 offset 且末行无尾部 padding 的有效缓冲应当通过校验");
+        assert_eq!(sliced.len(), (height - 1) * stride + width * 4);
+        let rgba = downsample_to_rgba(sliced, width as u32, height as u32, stride, true, 1, 2);
+        assert_eq!(rgba, vec![200, 0, 0, 255, 0, 180, 0, 255]);
+
+        // 2. cb_size 差 1 字节即拦截（含 cb_size=0）
+        assert_eq!(
+            validate_mag_image_layout(width, height, stride, offset, exact_total - 1),
+            None
+        );
+        assert_eq!(
+            validate_mag_image_layout(width, height, stride, offset, 0),
+            None
+        );
+        assert!(slice_mag_image_bytes(&raw[..exact_total - 1], width, height, stride, offset).is_none());
+
+        // 3. 整数溢出与非法维度/stride 拦截，绝不回绕通过
+        assert_eq!(
+            validate_mag_image_layout(usize::MAX / 2, 2, 16, 0, usize::MAX),
+            None
+        );
+        assert_eq!(
+            validate_mag_image_layout(4, usize::MAX, 16, 0, usize::MAX),
+            None
+        );
+        assert_eq!(
+            validate_mag_image_layout(width, height, stride, usize::MAX - 8, usize::MAX),
+            None
+        );
+        assert_eq!(validate_mag_image_layout(0, 2, 16, 0, 64), None);
+        assert_eq!(validate_mag_image_layout(2, 0, 16, 0, 64), None);
+        assert_eq!(validate_mag_image_layout(4, 2, 12, 0, 64), None);
+    }
+
+    #[test]
+    fn magnification_host_size_preserves_full_source_pixels_across_dpis() {
+        // 100% / 125% / 150% / 200% DPI 展开态物理尺寸应保持真实源尺寸而非 144x128 下采样尺寸
+        assert_eq!(compute_magnification_host_size((696, 0, 1224, 620)), Some((528, 620)));
+        assert_eq!(compute_magnification_host_size((870, 0, 1530, 775)), Some((660, 775)));
+        assert_eq!(compute_magnification_host_size((1044, 0, 1884, 930)), Some((840, 930)));
+        assert_eq!(compute_magnification_host_size((1392, 0, 2448, 1240)), Some((1056, 1240)));
+        // 负坐标副屏正常计算宽度与高度
+        assert_eq!(
+            compute_magnification_host_size((-1400, -120, -560, 810)),
+            Some((840, 930))
+        );
+        // 超过安全上限时夹紧到 MAX_MAG_HOST_DIM
+        assert_eq!(
+            compute_magnification_host_size((0, 0, 6000, 5000)),
+            Some((MAX_MAG_HOST_DIM, MAX_MAG_HOST_DIM))
+        );
+        // 零面积或反转矩形返回 None
+        assert_eq!(compute_magnification_host_size((100, 100, 100, 200)), None);
+        assert_eq!(compute_magnification_host_size((200, 100, 100, 200)), None);
+        assert_eq!(compute_magnification_host_size((100, 200, 200, 100)), None);
     }
 }

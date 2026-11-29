@@ -52,8 +52,14 @@ pub async fn open_image_preview(app: AppHandle, source: String, id: String) -> R
             forget(&app, &label);
             format!("无法打开图片预览：{error}")
         })?;
-    // 先同步会议隐身亲和度再显示，防止创建瞬间泄露一帧。
-    crate::capture_privacy::sync_new_window(&app, &window);
+    // 先同步会议隐身亲和度再显示，防止创建瞬间泄露一帧；失败则销毁窗口并中止显示。
+    if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {
+        crate::log_warn!("图片预览窗口同步屏幕共享隐藏失败，已中止显示：{error}");
+        forget(&app, &label);
+        let _ = window.hide();
+        let _ = window.destroy();
+        return Err(format!("无法同步屏幕共享隐藏状态，已取消打开图片预览：{error}"));
+    }
     if let Err(error) = window.show() {
         forget(&app, &label);
         let _ = window.destroy();

@@ -456,16 +456,40 @@ watch(anchor, (val) => {
   }
 })
 
+let disposed = false
+
+/** 注册宿主事件监听；若组件在异步就绪前卸载，则立即释放取消函数避免监听泄漏。 */
+async function registerHostListener<T>(
+  event: string,
+  handler: (payload: T) => void,
+  assignStop: (stop: () => void) => void
+): Promise<void> {
+  try {
+    const off = await listenHost<T>(event, payload => {
+      if (disposed) return
+      handler(payload)
+    })
+    if (disposed) {
+      off()
+      return
+    }
+    assignStop(off)
+  } catch {
+    // 忽略非桌面环境或通道未就绪时的监听注册异常
+  }
+}
+
 onMounted(() => {
+  disposed = false
   loadGeneralStatus()
   setupAnchorRail()
   if (isDesktop) {
-    void listenHost<PeripheralBatterySnapshot>('island-peripherals', snap => {
+    void registerHostListener<PeripheralBatterySnapshot>('island-peripherals', snap => {
       peripherals.value = snap.devices
-    }).then(off => { stopPeripherals = off }).catch(() => {})
-    void listenHost<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
+    }, off => { stopPeripherals = off })
+    void registerHostListener<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
       orcaSnapshot.value = snap
-    }).then(off => { stopOrcaAccounts = off }).catch(() => {})
+    }, off => { stopOrcaAccounts = off })
   }
   if (stickySentinelEl.value && typeof IntersectionObserver !== 'undefined') {
     const scrollRoot = stickySentinelEl.value.closest('.content')
@@ -480,6 +504,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  disposed = true
   anchorDraggable?.kill()
   anchorDraggable = null
   stickyObserver?.disconnect()

@@ -8,7 +8,7 @@
 .variant-blueprint:not(.expanded) .capsule-text {
   width: 100%;
   justify-content: space-between;
-  padding: 0 11px;
+  padding: 0 calc(11px + var(--wing-pad-right, 0px)) 0 calc(11px + var(--wing-pad-left, 0px));
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: .04em;
@@ -297,7 +297,7 @@
 .variant-neon:not(.expanded) .capsule-text {
   width: 100%;
   justify-content: space-between;
-  padding: 0 11px;
+  padding: 0 calc(11px + var(--wing-pad-right, 0px)) 0 calc(11px + var(--wing-pad-left, 0px));
   font-family: var(--font-mono);
   font-size: 12px;
 }

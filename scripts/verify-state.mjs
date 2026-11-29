@@ -1513,7 +1513,64 @@ await test('独立液态玻璃主题：三形态同源 SVG 裁切、防模糊铁
   assert.ok(islandSource.includes('liquidGlassSplitTopSlice') && islandSource.includes('liquidGlassSplitCardSlice'))
   const backdropStyle = backdropSource.split('<style')[1] ?? ''
   assert.ok(backdropSource.includes('<canvas') && backdropSource.includes('clipPath'))
+  assert.ok(backdropSource.includes('ResizeObserver') && backdropSource.includes('devicePixelRatio'))
+  assert.ok(backdropSource.includes('radius?: number'))
   assert.equal(backdropStyle.includes('will-change'), false)
   assert.equal(backdropStyle.includes('filter: blur'), false)
+})
+
+await test('第六轮复审回归：脉冲悬停继承暂停、directJumpHold 防回缩、可见性同步与四主题两翼居中叠加', () => {
+  // 1) 脉冲悬停继承 paused 状态（新建、跨源覆盖、同源刷新）
+  const pulseSource = fs.readFileSync(new URL('../src/features/island/notificationPulse.ts', import.meta.url), 'utf8')
+  const pulseMod = ts.transpileModule(pulseSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const pulseCtx = { exports: {} }
+  vm.runInNewContext(pulseMod, pulseCtx)
+  const pulseApi = pulseCtx.exports
+
+  const first = pulseApi.triggerNotificationPulse(null, {
+    id: 'orca-1', source: 'orca', summary: 'Orca 完成', action: 'focus-orca'
+  }, 1000, true).next
+  assert.equal(first.paused, true, '鼠标悬停时新到达的脉冲应初始化为暂停态')
+  const afterTick = pulseApi.advanceNotificationPulse(first, 5000)
+  assert.equal(afterTick.remainingMs, first.remainingMs, '暂停态脉冲倒计时不应消耗')
+
+  const crossSource = pulseApi.triggerNotificationPulse(first, {
+    id: 'mail-1', source: 'mail', summary: '新邮件', action: 'open-mail'
+  }, 2000, true).next
+  assert.equal(crossSource.source, 'mail')
+  assert.equal(crossSource.paused, true, '悬停期间跨源覆盖脉冲也必须继承暂停态')
+
+  // 2) directJumpHold 在宿主异步落地前锁住展开态，避免 1–2 帧中间回缩或切回细线
+  assert.equal(
+    motionEnvApi2.resolveEffectiveExpanded({
+      blockingApproval: false, hostExpanded: false, hoverClosing: false, directJumpHold: true
+    }),
+    true
+  )
+  assert.equal(
+    motionEnvApi2.resolveEffectiveExpanded({
+      blockingApproval: false, hostExpanded: false, hoverClosing: true, directJumpHold: true
+    }),
+    false
+  )
+  assert.equal(
+    motionEnvApi2.resolveEffectiveExpanded({
+      blockingApproval: false, hostExpanded: false, hoverClosing: false, directJumpHold: false
+    }),
+    false
+  )
+
+  // 3) IslandEntry 监听 island-visibility、携带递增 seq、保护切号、四大主题叠加 --wing-pad-*
+  const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const boldCss = fs.readFileSync(new URL('../src/features/island/bold-variants.css', import.meta.url), 'utf8')
+  const desktopFeaturesSource = fs.readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
+  assert.ok(islandSource.includes("listenHost<boolean>('island-visibility'"))
+  assert.ok(islandSource.includes('barVisible: barWindowVisible.value'))
+  assert.ok(islandSource.includes('seq: providerDemandSeq'))
+  assert.ok(islandSource.includes('!switchingOrcaAccountId.value'))
+  assert.ok(islandSource.includes('calc(12px + var(--wing-pad-left, 0px))'))
+  assert.ok(islandSource.includes('calc(11px + var(--wing-pad-left, 0px))'))
+  assert.ok(boldCss.includes('calc(11px + var(--wing-pad-left, 0px))'))
+  assert.ok(desktopFeaturesSource.includes('let disposed = false') && desktopFeaturesSource.includes('disposed = true'))
 })
 if(failed)process.exitCode=1

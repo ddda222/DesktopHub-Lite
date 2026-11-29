@@ -585,14 +585,31 @@ pub fn select_tracked_accounts<'a>(
     picked
 }
 
+/// 校验 Orca 账号标识合法性（拒绝空串、超长、控制字符及以 `-` 开头的参数前缀）。
+pub fn validate_account_id(account_id: &str) -> Result<&str, String> {
+    let trimmed = account_id.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || trimmed.starts_with('-')
+        || trimmed.chars().any(char::is_control)
+    {
+        return Err("账号标识无效".into());
+    }
+    Ok(trimmed)
+}
+
 // === TAURI_COMMANDS ===
 
 use crate::{windows, AppState};
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{atomic::Ordering, Arc, Mutex},
+    process::{Command, Output, Stdio},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
@@ -601,8 +618,10 @@ const FIVE_HOURS_MS: u64 = 5 * 3600 * 1000;
 const SEVEN_DAYS_MS: u64 = 7 * 24 * 3600 * 1000;
 const LOCAL_FIVE_HOUR_STEP_CAP: u32 = 30;
 const LOCAL_SEVEN_DAY_STEP_CAP: u32 = 150;
+pub(crate) const ORCA_CLI_TIMEOUT: Duration = Duration::from_secs(9);
 
 static SWITCH_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static ORCA_ACCOUNT_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// 供 Tauri 状态管理的最新 Orca 多账号快照。
 #[derive(Default)]
@@ -631,6 +650,86 @@ fn headless_command(exe: &Path) -> Command {
     }
     cmd.stdin(Stdio::null());
     cmd
+}
+
+/// 以无窗口方式执行子进程并施加超时上限，避免 CLI 挂死导致后台线程或异步互斥锁永久阻塞。
+pub(crate) fn run_command_with_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+) -> Result<Output, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                "未检测到可执行命令".to_string()
+            } else {
+                format!("无法启动子进程：{e}")
+            }
+        })?;
+
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    // 独立线程排空 stdout/stderr 管道，防止输出写满缓冲区导致子进程死锁。
+    let stdout_handle = std::thread::spawn(move || -> Vec<u8> {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let stderr_handle = std::thread::spawn(move || -> Vec<u8> {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_handle.join();
+                    let _ = stderr_handle.join();
+                    let msg = if timeout.as_secs() >= 1 && timeout.subsec_millis() == 0 {
+                        format!("Orca CLI 执行超时（超过 {} 秒）", timeout.as_secs())
+                    } else {
+                        format!("Orca CLI 执行超时（超过 {} 毫秒）", timeout.as_millis())
+                    };
+                    return Err(msg);
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
+                return Err(format!("等待子进程状态失败：{e}"));
+            }
+        }
+    };
+
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 /// 按约定优先级解析本机官方 `orca` CLI 路径。
@@ -756,20 +855,22 @@ fn supplement_local_active_stats(snapshot: &mut OrcaAccountsSnapshot, now_ms: u6
 fn query_orca_accounts_sync() -> OrcaAccountsSnapshot {
     let now_ms = now_epoch_ms();
     let cli = resolve_orca_cli_path();
-    let output = match headless_command(&cli)
-        .args(["account", "list", "--json"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-    {
+    let mut cmd = headless_command(&cli);
+    cmd.args(["account", "list", "--json"]);
+    let output = match run_command_with_timeout(&mut cmd, ORCA_CLI_TIMEOUT) {
         Ok(out) => out,
-        Err(_) => {
+        Err(err) => {
+            let message = if err.contains("超时") {
+                err
+            } else {
+                "未检测到 Orca CLI".to_string()
+            };
             return OrcaAccountsSnapshot {
                 available: false,
                 accounts: Vec::new(),
                 active_account_id: None,
                 checked_at_ms: now_ms,
-                error: Some("未检测到 Orca CLI".to_string()),
+                error: Some(message),
             };
         }
     };
@@ -798,14 +899,6 @@ fn query_orca_accounts_sync() -> OrcaAccountsSnapshot {
     snapshot
 }
 
-fn validate_account_id(account_id: &str) -> Result<&str, String> {
-    let trimmed = account_id.trim();
-    if trimmed.is_empty() || trimmed.len() > 128 || trimmed.chars().any(char::is_control) {
-        return Err("账号标识无效".into());
-    }
-    Ok(trimmed)
-}
-
 fn execute_select_orca_account(account_id: &str) -> Result<(), String> {
     let id = validate_account_id(account_id)?;
     // 单测隔离护栏：测试编译下严禁触碰宿主真实 Orca 账号状态。
@@ -817,20 +910,17 @@ fn execute_select_orca_account(account_id: &str) -> Result<(), String> {
     #[cfg(not(test))]
     {
         let cli = resolve_orca_cli_path();
-        let output = headless_command(&cli)
-            .args([
-                "account",
-                "select",
-                "--agent",
-                "antigravity",
-                "--account",
-                id,
-                "--json",
-            ])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .map_err(|_| "无法启动 Orca CLI 切换账号".to_string())?;
+        let mut cmd = headless_command(&cli);
+        cmd.args([
+            "account",
+            "select",
+            "--agent",
+            "antigravity",
+            "--account",
+            id,
+            "--json",
+        ]);
+        let output = run_command_with_timeout(&mut cmd, ORCA_CLI_TIMEOUT)?;
         if !output.status.success() {
             return Err("Orca CLI 切换账号失败".into());
         }
@@ -845,6 +935,60 @@ fn execute_select_orca_account(account_id: &str) -> Result<(), String> {
         }
         Ok(())
     }
+}
+
+/// 递增账号操作代际号，使并发中的旧轮询或旧刷新在回来时自动失效。
+fn advance_account_epoch(epoch: &AtomicU64) -> u64 {
+    epoch.fetch_add(1, Ordering::SeqCst).wrapping_add(1)
+}
+
+/// 校验查询发起时的代际号是否仍为最新代际。
+fn is_account_epoch_current(epoch: &AtomicU64, start_epoch: u64) -> bool {
+    epoch.load(Ordering::SeqCst) == start_epoch
+}
+
+/// 读取当前内存态缓存的 Orca 账号快照。
+fn current_cached_snapshot(app: &AppHandle) -> OrcaAccountsSnapshot {
+    app.try_state::<OrcaAccountsState>()
+        .map(|state| state.0.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        .unwrap_or_default()
+}
+
+/// 切号执行成功后合并二次刷新结果：若刷新失败则保留原账号列表并标记目标账号为当前激活态，附带中文告警，防止误清空前端列表。
+fn merge_post_switch_snapshot(
+    previous: &OrcaAccountsSnapshot,
+    refreshed: OrcaAccountsSnapshot,
+    target_account_id: &str,
+) -> OrcaAccountsSnapshot {
+    if refreshed.available && refreshed.error.is_none() {
+        return refreshed;
+    }
+    let reason = refreshed
+        .error
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("刷新列表失败");
+    let warning = format!("账号切换命令已执行，但刷新列表失败：{reason}");
+    if previous.accounts.is_empty() {
+        return OrcaAccountsSnapshot {
+            error: Some(warning),
+            ..refreshed
+        };
+    }
+
+    let mut merged = previous.clone();
+    merged.available = true;
+    merged.checked_at_ms = refreshed.checked_at_ms;
+    merged.error = Some(warning);
+    if merged.accounts.iter().any(|acc| acc.id == target_account_id) {
+        merged.active_account_id = Some(target_account_id.to_string());
+        for acc in &mut merged.accounts {
+            let is_target = acc.id == target_account_id;
+            acc.active = is_target;
+            acc.selected = is_target;
+        }
+    }
+    merged
 }
 
 fn store_and_broadcast(app: &AppHandle, snapshot: OrcaAccountsSnapshot) -> OrcaAccountsSnapshot {
@@ -863,10 +1007,15 @@ pub fn orca_accounts_snapshot(state: tauri::State<'_, OrcaAccountsState>) -> Orc
 
 #[tauri::command]
 pub async fn refresh_orca_accounts(app: AppHandle) -> Result<OrcaAccountsSnapshot, String> {
+    let start_epoch = ORCA_ACCOUNT_EPOCH.load(Ordering::SeqCst);
     let handle = app.clone();
     let snapshot = tauri::async_runtime::spawn_blocking(query_orca_accounts_sync)
         .await
         .map_err(|_| "查询 Orca 账号中断".to_string())?;
+    if !is_account_epoch_current(&ORCA_ACCOUNT_EPOCH, start_epoch) {
+        // 期间发生了切号等更高代际操作，丢弃过期查询结果以免覆盖最新状态。
+        return Ok(current_cached_snapshot(&handle));
+    }
     Ok(store_and_broadcast(&handle, snapshot))
 }
 
@@ -876,13 +1025,19 @@ pub async fn select_orca_account(
     account_id: String,
 ) -> Result<OrcaAccountsSnapshot, String> {
     let _guard = SWITCH_GATE.lock().await;
+    let trimmed_id = validate_account_id(&account_id)?.to_string();
+    advance_account_epoch(&ORCA_ACCOUNT_EPOCH);
     let handle = app.clone();
+    let previous = current_cached_snapshot(&handle);
     let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<OrcaAccountsSnapshot, String> {
-        execute_select_orca_account(&account_id)?;
-        Ok(query_orca_accounts_sync())
+        execute_select_orca_account(&trimmed_id)?;
+        let refreshed = query_orca_accounts_sync();
+        Ok(merge_post_switch_snapshot(&previous, refreshed, &trimmed_id))
     })
     .await
     .map_err(|_| "切换 Orca 账号中断".to_string())??;
+    // 切号完成后再次推进代际号，确保切换期间发起的并发刷新/轮询不会覆盖最新结果。
+    advance_account_epoch(&ORCA_ACCOUNT_EPOCH);
     Ok(store_and_broadcast(&handle, snapshot))
 }
 
@@ -903,12 +1058,14 @@ pub fn start(app: AppHandle) {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .clone();
+                let native_bar_visible = app
+                    .get_webview_window(windows::BAR)
+                    .and_then(|w| w.is_visible().ok())
+                    .unwrap_or(false);
                 let bar_visible = if demand.synced {
-                    demand.bar_visible
+                    native_bar_visible && demand.bar_visible
                 } else {
-                    app.get_webview_window(windows::BAR)
-                        .and_then(|w| w.is_visible().ok())
-                        .unwrap_or(false)
+                    native_bar_visible
                 };
                 let tucked = if demand.synced {
                     demand.tucked || ui.fullscreen_suppressed
@@ -922,14 +1079,17 @@ pub fn start(app: AppHandle) {
                     let due = last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(60));
                     if due {
                         last_poll = Some(Instant::now());
+                        let start_epoch = ORCA_ACCOUNT_EPOCH.load(Ordering::SeqCst);
                         let snapshot = query_orca_accounts_sync();
-                        if snapshot.available {
-                            ever_available = true;
-                            store_and_broadcast(&app, snapshot);
-                        } else if ever_available {
-                            // 曾经可用后临时失败时静默更新状态，未安装 Orca 时不反复报错刷屏。
-                            ever_available = false;
-                            store_and_broadcast(&app, snapshot);
+                        if is_account_epoch_current(&ORCA_ACCOUNT_EPOCH, start_epoch) {
+                            if snapshot.available {
+                                ever_available = true;
+                                store_and_broadcast(&app, snapshot);
+                            } else if ever_available {
+                                // 曾经可用后临时失败时静默更新状态，未安装 Orca 时不反复报错刷屏。
+                                ever_available = false;
+                                store_and_broadcast(&app, snapshot);
+                            }
                         }
                     }
                 }
@@ -948,8 +1108,85 @@ mod command_guardrail_tests {
     fn blocks_real_account_switch_in_test_builds_and_validates_id() {
         assert!(validate_account_id("   ").is_err());
         assert!(validate_account_id("bad\nid").is_err());
+        assert!(validate_account_id("-flag").is_err());
+        assert!(validate_account_id("--help").is_err());
+        assert!(validate_account_id("  -f").is_err());
         let err = execute_select_orca_account("d989f514-cca8-4735-88b4-2919e7cf7cab").unwrap_err();
         assert!(err.contains("测试模式下禁止执行真实账号切换"));
+    }
+
+    #[test]
+    fn run_command_with_timeout_kills_slow_process_and_returns_timeout_error() {
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("ping");
+            c.args(["-n", "20", "127.0.0.1"]);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut c = Command::new("sleep");
+            c.arg("10");
+            c
+        };
+
+        let started = Instant::now();
+        let err = run_command_with_timeout(&mut cmd, Duration::from_millis(180)).unwrap_err();
+        assert!(err.contains("Orca CLI 执行超时"));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn epoch_invalidation_discards_stale_refresh_responses() {
+        let epoch = AtomicU64::new(0);
+        let start_epoch = epoch.load(Ordering::SeqCst);
+        assert!(is_account_epoch_current(&epoch, start_epoch));
+
+        let next = advance_account_epoch(&epoch);
+        assert_eq!(next, 1);
+        assert!(!is_account_epoch_current(&epoch, start_epoch));
+        assert!(is_account_epoch_current(&epoch, next));
+    }
+
+    #[test]
+    fn post_switch_refresh_failure_preserves_cached_accounts_and_marks_target_active() {
+        let mk = |id: &str, active: bool| OrcaAccountItem {
+            id: id.to_string(),
+            email: format!("{id}@gmail.com"),
+            short_label: id.to_string(),
+            auth_method: "consumer".to_string(),
+            active,
+            selected: active,
+            quota: OrcaAccountQuota::default(),
+        };
+        let previous = OrcaAccountsSnapshot {
+            available: true,
+            accounts: vec![mk("acc-1", true), mk("acc-2", false)],
+            active_account_id: Some("acc-1".to_string()),
+            checked_at_ms: 1000,
+            error: None,
+        };
+        let failed_refresh = OrcaAccountsSnapshot {
+            available: false,
+            accounts: Vec::new(),
+            active_account_id: None,
+            checked_at_ms: 2000,
+            error: Some("Orca CLI 执行超时（超过 9 秒）".to_string()),
+        };
+
+        let merged = merge_post_switch_snapshot(&previous, failed_refresh, "acc-2");
+        assert!(merged.available);
+        assert_eq!(merged.accounts.len(), 2);
+        assert_eq!(merged.active_account_id.as_deref(), Some("acc-2"));
+        assert!(!merged.accounts[0].active);
+        assert!(!merged.accounts[0].selected);
+        assert!(merged.accounts[1].active);
+        assert!(merged.accounts[1].selected);
+        assert_eq!(merged.checked_at_ms, 2000);
+        assert_eq!(
+            merged.error.as_deref(),
+            Some("账号切换命令已执行，但刷新列表失败：Orca CLI 执行超时（超过 9 秒）")
+        );
     }
 }
 
@@ -1126,5 +1363,20 @@ mod tests {
         assert_eq!(estimate_local_activity_percent(0, 30), None);
         assert_eq!(estimate_local_activity_percent(15, 30), Some(50));
         assert_eq!(estimate_local_activity_percent(99, 30), Some(100));
+    }
+
+    #[test]
+    fn validate_account_id_rejects_leading_dash_and_invalid_inputs() {
+        assert_eq!(
+            validate_account_id("  d989f514-cca8-4735-88b4-2919e7cf7cab  "),
+            Ok("d989f514-cca8-4735-88b4-2919e7cf7cab")
+        );
+        assert!(validate_account_id("").is_err());
+        assert!(validate_account_id("   ").is_err());
+        assert!(validate_account_id("-f").is_err());
+        assert!(validate_account_id("--account").is_err());
+        assert!(validate_account_id("  -flag").is_err());
+        assert!(validate_account_id("bad\nid").is_err());
+        assert!(validate_account_id(&"a".repeat(129)).is_err());
     }
 }

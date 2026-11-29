@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::{atomic::Ordering, Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -370,18 +370,12 @@ fn fetch_orca_sessions(cli_path: &Path) -> Option<Vec<OrcaSession>> {
         return None;
     }
     let mut cmd = Command::new(cli_path);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let output = cmd
-        .args(["agent", "list", "--json"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    cmd.args(["agent", "list", "--json"]);
+    let output = crate::orca_accounts::run_command_with_timeout(
+        &mut cmd,
+        crate::orca_accounts::ORCA_CLI_TIMEOUT,
+    )
+    .ok()?;
     if !output.status.success() {
         return None;
     }
