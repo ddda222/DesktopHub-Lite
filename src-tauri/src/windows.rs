@@ -482,7 +482,7 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(POP) {
         return Ok(window);
     }
-    WebviewWindowBuilder::new(app, POP, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, POP, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 弹层")
         .inner_size(384.0, 480.0)
         .decorations(false)
@@ -494,7 +494,9 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
         .visible(false)
         .focused(false)
         .build()
-        .map_err(|error| format!("创建弹层窗口失败：{error}"))
+        .map_err(|error| format!("创建弹层窗口失败：{error}"))?;
+    crate::capture_privacy::sync_new_window(app, &window);
+    Ok(window)
 }
 
 pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
@@ -513,19 +515,22 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
         .focused(false)
         .build()
         .map_err(|error| format!("创建设置窗口失败：{error}"))?;
+    crate::capture_privacy::sync_new_window(app, &window);
     center_window(&window, SETTINGS_SIZE);
     Ok(window)
 }
 
 pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(TRANSLATION) { return Ok(window); }
-    WebviewWindowBuilder::new(app, TRANSLATION, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, TRANSLATION, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 翻译")
         .inner_size(520.0, 620.0)
         .min_inner_size(360.0, 420.0)
         .visible(false)
         .focused(false)
-        .build().map_err(|error| format!("无法打开翻译窗口：{error}"))
+        .build().map_err(|error| format!("无法打开翻译窗口：{error}"))?;
+    crate::capture_privacy::sync_new_window(app, &window);
+    Ok(window)
 }
 
 fn center_window(window: &WebviewWindow, size: (f64, f64)) {

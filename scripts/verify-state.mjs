@@ -1240,4 +1240,186 @@ await test('展开态自绘右键菜单新增常驻胶囊项后在 split 顶栏�
   })
   assert.ok(appShort.top >= 6 && appShort.top + appShort.maxHeight <= 200 - 22)
 })
+
+const orcaSelectionSource = fs.readFileSync(new URL('../src/features/settings/orcaAccountSelection.ts', import.meta.url), 'utf8')
+const orcaSelectionMod = ts.transpileModule(orcaSelectionSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const orcaSelectionCtx = { exports: {} }
+vm.runInNewContext(orcaSelectionMod, orcaSelectionCtx)
+const orcaSelectionApi = orcaSelectionCtx.exports
+
+await test('Orca 置顶账号选择逻辑：去重截断、默认前2个补足、失效回退与第3个FIFO替换', () => {
+  assert.equal(orcaSelectionApi.MAX_TRACKED_ORCA_ACCOUNTS, 2)
+  assert.deepEqual([...orcaSelectionApi.normalizeTrackedAccountIds(undefined)], [])
+  assert.deepEqual([...orcaSelectionApi.normalizeTrackedAccountIds(['', '  ', 'a', 'a', 'b', 'c'])], ['a', 'b'])
+
+  const makeAccount = (id, email) => ({
+    id, email, shortLabel: id, authMethod: 'oauth', active: id === 'a', selected: false,
+    quota: { source: 'official', fiveHourPercent: 10, sevenDayPercent: 20, localFiveHourSteps: 0, localSevenDaySteps: 0, resetAtMs: null, resetLabel: '', rateLimited: false }
+  })
+  const accounts = [makeAccount('a', 'a@x.dev'), makeAccount('b', 'b@x.dev'), makeAccount('c', 'c@x.dev')]
+
+  // 无账号返回空数组
+  assert.deepEqual([...orcaSelectionApi.resolveDisplayedOrcaAccounts([], ['a'])], [])
+  // 未勾选时默认展示前 2 个
+  assert.deepEqual([...orcaSelectionApi.resolveDisplayedOrcaAccounts(accounts, []).map(item => item.id)], ['a', 'b'])
+  // 部分失效 ID 回退并按顺序补足至 2 个
+  assert.deepEqual([...orcaSelectionApi.resolveDisplayedOrcaAccounts(accounts, ['missing', 'c']).map(item => item.id)], ['c', 'a'])
+  // 已勾选 2 个有效账号时按勾选顺序展示
+  assert.deepEqual([...orcaSelectionApi.resolveDisplayedOrcaAccounts(accounts, ['c', 'b']).map(item => item.id)], ['c', 'b'])
+
+  // 勾选 / 取消 / 第 3 个平滑替换最早选中项
+  const allIds = ['a', 'b', 'c']
+  const step1 = orcaSelectionApi.toggleTrackedAccountId([], 'a', allIds)
+  assert.deepEqual([...step1.nextIds], ['a'])
+  assert.equal(step1.replacedOldest, false)
+
+  const step2 = orcaSelectionApi.toggleTrackedAccountId(step1.nextIds, 'b', allIds)
+  assert.deepEqual([...step2.nextIds], ['a', 'b'])
+  assert.equal(step2.replacedOldest, false)
+
+  const step3 = orcaSelectionApi.toggleTrackedAccountId(step2.nextIds, 'c', allIds)
+  assert.deepEqual([...step3.nextIds], ['b', 'c'])
+  assert.equal(step3.replacedOldest, true)
+
+  const step4 = orcaSelectionApi.toggleTrackedAccountId(step3.nextIds, 'b', allIds)
+  assert.deepEqual([...step4.nextIds], ['c'])
+  assert.equal(step4.replacedOldest, false)
+})
+
+await test('DesktopFeatures 模板包含全窗口会议隐身说明与状态条，且已清除过时捕获说明', () => {
+  const featuresSource = fs.readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
+  const settingsWindowSource = fs.readFileSync(new URL('../src/features/settings/SettingsWindow.vue', import.meta.url), 'utf8')
+  assert.ok(featuresSource.includes('会议/录屏隐身（防共享屏幕与截图）'))
+  assert.ok(featuresSource.includes('开启后灵动岛、设置窗口及所有子窗在共享屏幕、录屏与截图中同时隐身；本机屏幕仍正常可见。'))
+  assert.ok(featuresSource.includes('会议隐身已开启：灵动岛、设置窗口、翻译窗与预览窗均已从共享屏幕与截图中隐藏；远程操作时可通过托盘重新打开设置恢复。'))
+  assert.ok(featuresSource.includes('全窗口生效（涵盖灵动岛、设置窗口、独立翻译窗、图片预览/钉图窗及新建子窗）'))
+  assert.equal(featuresSource.includes('设置、独立翻译和钉图窗口仍可见'), false)
+  assert.ok(featuresSource.includes('Orca 双账号同屏看板'))
+  assert.ok(featuresSource.includes('胶囊显示 Orca 双账号状态环'))
+  assert.ok(settingsWindowSource.includes('会议隐身中'))
+})
+
+await test('defaultIslandAppearance 默认包含 Orca 双账号显示开关与空置顶列表', () => {
+  const desktopSource = fs.readFileSync(new URL('../src/lib/desktop/desktop.ts', import.meta.url), 'utf8')
+  const desktopApi = subject(['defaultIslandAppearance'], {}, '', desktopSource)
+  const defaults = desktopApi.defaultIslandAppearance()
+  assert.deepEqual([...defaults.orcaTrackedAccountIds], [])
+  assert.equal(defaults.showOrcaAccounts, true)
+})
+
+const pulseSource = fs.readFileSync(new URL('../src/features/island/notificationPulse.ts', import.meta.url), 'utf8')
+const pulseMod = ts.transpileModule(pulseSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const pulseCtx = { exports: {} }
+vm.runInNewContext(pulseMod, pulseCtx)
+const pulseApi = pulseCtx.exports
+
+await test('6.18s 黄金通知脉冲：悬停暂停、同源原地刷新、到点坍缩角标与常驻/潜伏细线联动', () => {
+  assert.equal(pulseApi.GOLDEN_PULSE_MS, 6180)
+  const first = pulseApi.triggerNotificationPulse(null, {
+    id: 'orca-1', source: 'orca', summary: 'Orca · 任务已完成', action: 'focus-orca'
+  }, 1000)
+  assert.equal(first.refreshedInPlace, false)
+  assert.equal(first.next.phase, 'pulse')
+  assert.equal(first.next.remainingMs, 6180)
+  assert.equal(pulseApi.shouldRevealCapsuleForPulse(first.next), true)
+
+  // 潜伏细线模式下：脉冲阶段临时浮出胶囊（tucked = false）
+  assert.equal(capsuleVisApi.resolveCapsuleTucked({
+    fullscreenSuppressed: true, keepCapsuleVisible: false, expanded: false,
+    urgentFeedback: false, pulseRevealing: pulseApi.shouldRevealCapsuleForPulse(first.next)
+  }), false)
+
+  // 悬停暂停倒计时：推进时间不消耗剩余毫秒
+  const paused = pulseApi.setNotificationPulsePaused(first.next, true)
+  const stillPaused = pulseApi.advanceNotificationPulse(paused, 4000)
+  assert.equal(stillPaused.remainingMs, 6180)
+  assert.equal(stillPaused.phase, 'pulse')
+
+  // 同源新通知到达：就地刷新文案并重置 6.18s，避免抖动
+  const refreshed = pulseApi.triggerNotificationPulse(stillPaused, {
+    id: 'orca-2', source: 'orca', summary: 'Orca · 待你拍板', tone: 'warning', action: 'focus-orca'
+  }, 2000)
+  assert.equal(refreshed.refreshedInPlace, true)
+  assert.equal(refreshed.next.count, 2)
+  assert.equal(refreshed.next.remainingMs, 6180)
+
+  // 恢复倒计时并走满 6.18s -> 平滑坍缩为静默未读角标态
+  const resumed = pulseApi.setNotificationPulsePaused(refreshed.next, false)
+  const collapsed = pulseApi.advanceNotificationPulse(resumed, 6180)
+  assert.equal(collapsed.phase, 'badge')
+  assert.equal(collapsed.remainingMs, 0)
+  assert.equal(pulseApi.shouldRevealCapsuleForPulse(collapsed), false)
+  assert.equal(pulseApi.shouldShowSilentPulseBadge(collapsed, false), true)
+  assert.equal(pulseApi.shouldShowSilentPulseBadge(collapsed, true), false)
+
+  // 坍缩为静默角标后：潜伏细线模式温和退回细线（仅留微光点），常驻胶囊模式保留完整胶囊
+  assert.equal(capsuleVisApi.resolveCapsuleTucked({
+    fullscreenSuppressed: true, keepCapsuleVisible: false, expanded: false,
+    urgentFeedback: false, pulseRevealing: pulseApi.shouldRevealCapsuleForPulse(collapsed)
+  }), true)
+  assert.equal(capsuleVisApi.resolveCapsuleTucked({
+    fullscreenSuppressed: true, keepCapsuleVisible: true, exclusiveFullscreen: false, expanded: false,
+    urgentFeedback: false, pulseRevealing: pulseApi.shouldRevealCapsuleForPulse(collapsed)
+  }), false)
+
+  // 估算脉冲宽度严格对齐偶数像素
+  const estW = pulseApi.estimatePulseCapsuleWidth('Orca · 任务已完成', 1)
+  assert.equal(estW % 2, 0)
+  assert.equal(pulseApi.clearNotificationPulse(collapsed, 'mail'), collapsed)
+  assert.equal(pulseApi.clearNotificationPulse(collapsed, 'orca'), null)
+})
+
+const motionEnvSource2 = fs.readFileSync(new URL('../src/features/island/motionEnvelope.ts', import.meta.url), 'utf8')
+const motionEnvMod2 = ts.transpileModule(motionEnvSource2, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const motionEnvCtx2 = { exports: {} }
+vm.runInNewContext(motionEnvMod2, motionEnvCtx2)
+const motionEnvApi2 = motionEnvCtx2.exports
+
+await test('动效底座：三段差异化弹簧、skipIntermediateHides 直跳、偶数像素两翼居中补偿与 150ms Tab 防误触', () => {
+  // 三段差异化弹簧：展开微弹，收起零过冲，直跳平滑，减弱动态瞬切
+  const exp = motionEnvApi2.resolveThreeStageSpring('glide', 'expand', false)
+  const col = motionEnvApi2.resolveThreeStageSpring('glide', 'collapse', false)
+  const pulse = motionEnvApi2.resolveThreeStageSpring('glide', 'pulse', false)
+  const jump = motionEnvApi2.resolveThreeStageSpring('glide', 'direct-jump', false)
+  const red = motionEnvApi2.resolveThreeStageSpring('glide', 'expand', true)
+  assert.equal(exp.overshoot, true)
+  assert.equal(col.overshoot, false)
+  assert.equal(col.ease, 'power3.out')
+  assert.equal(pulse.stage, 'pulse')
+  assert.ok(jump.duration <= exp.duration)
+  assert.equal(red.duration, 0.001)
+
+  // skipIntermediateHides 状态直跳
+  assert.equal(motionEnvApi2.shouldSkipIntermediateHide({ targetExpanded: true, fromPulse: true, fromInlineCard: false, hoverClosing: false }), true)
+  assert.equal(motionEnvApi2.shouldSkipIntermediateHide({ targetExpanded: true, fromPulse: false, fromInlineCard: true, hoverClosing: false }), true)
+  assert.equal(motionEnvApi2.shouldSkipIntermediateHide({ targetExpanded: false, fromPulse: true, fromInlineCard: true, hoverClosing: true }), false)
+
+  // 两翼不对称视觉居中补偿（居中收起态返回偶数像素补偿，展开/细线/左右停靠为 0）
+  const comp = motionEnvApi2.computeAsymmetricCenterCompensation({
+    anchor: 'center', expanded: false, tucked: false, leftWingPx: 0, rightWingPx: 48, maxCompensationPx: 14
+  })
+  assert.ok(comp.padLeftPx > 0 && comp.padLeftPx % 2 === 0)
+  assert.equal(comp.padRightPx, 0)
+  assert.equal(comp.totalExtraWidthPx % 2, 0)
+  const noCompLeft = motionEnvApi2.computeAsymmetricCenterCompensation({
+    anchor: 'left', expanded: false, tucked: false, leftWingPx: 0, rightWingPx: 48
+  })
+  assert.deepEqual({ ...noCompLeft }, { padLeftPx: 0, padRightPx: 0, totalExtraWidthPx: 0 })
+
+  // 顶栏 Tab 150ms 悬停防误触 + 点击 0ms 即时响应
+  assert.equal(motionEnvApi2.TAB_HOVER_DWELL_MS, 150)
+  assert.equal(motionEnvApi2.resolveTabSwitchDelay('click', false), 0)
+  assert.equal(motionEnvApi2.resolveTabSwitchDelay('hover', false), 150)
+})
+
+await test('灵动岛架构红线：不放会议隐身按钮、Orca 通知不强展大面板且接入无头双账号与按需遥测', () => {
+  const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  assert.equal(islandSource.includes('hideFromCapture'), false)
+  assert.equal(islandSource.includes('会议隐身'), false)
+  assert.ok(islandSource.includes("approval.value && approval.value.kind !== 'notice'"))
+  assert.ok(islandSource.includes('island-orca-pulse'))
+  assert.ok(islandSource.includes('island-orca-accounts'))
+  assert.ok(islandSource.includes('OrcaAccountRing'))
+  assert.ok(islandSource.includes('syncProviderDemand'))
+})
 if(failed)process.exitCode=1

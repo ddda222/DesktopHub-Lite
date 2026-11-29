@@ -1018,6 +1018,41 @@ mod platform {
     }
 }
 
+/// 结合用户外观勾选与前端实时订阅需求，解析本轮需要采集的遥测维度；`demand` 为 `None` 时回退外观配置。
+pub fn resolve_telemetry_sampling_flags(
+    appearance_net: bool,
+    appearance_cpu: bool,
+    appearance_gpu: bool,
+    appearance_memory: bool,
+    demand: Option<(bool, bool, bool, bool)>,
+) -> (bool, bool, bool, bool) {
+    match demand {
+        Some((d_net, d_cpu, d_gpu, d_mem)) => (
+            appearance_net && d_net,
+            appearance_cpu && d_cpu,
+            appearance_gpu && d_gpu,
+            appearance_memory && d_mem,
+        ),
+        None => (
+            appearance_net,
+            appearance_cpu,
+            appearance_gpu,
+            appearance_memory,
+        ),
+    }
+}
+
+/// 根据活跃状态、展开态与休眠细线态计算遥测分级轮询间隔（毫秒）。
+pub fn compute_telemetry_poll_interval_ms(active: bool, expanded: bool, tucked: bool) -> u64 {
+    if !active || tucked {
+        2500
+    } else if expanded {
+        1800
+    } else {
+        1000
+    }
+}
+
 /// 启动后台每秒按需遥测线程。关闭微读数、隐藏窗口或全屏收为细线时自动休眠。
 pub fn start(app: tauri::AppHandle) {
     use crate::{windows, AppState};
@@ -1032,29 +1067,57 @@ pub fn start(app: tauri::AppHandle) {
             let started = Instant::now();
             let mut was_active = false;
             while app.state::<AppState>().running.load(Ordering::Relaxed) {
-                let ui = app.state::<AppState>().ui.snapshot();
+                let state = app.state::<AppState>();
+                let ui = state.ui.snapshot();
+                let demand = state
+                    .provider_demand
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
                 let appearance = &ui.island_appearance;
-                let any_metric = appearance.telemetry_net
-                    || appearance.telemetry_cpu
-                    || appearance.telemetry_gpu
-                    || appearance.telemetry_memory;
-                let mode_enabled = matches!(appearance.telemetry_mode.as_str(), "smart" | "always")
-                    && any_metric;
-                let bar_visible = app
-                    .get_webview_window(windows::BAR)
-                    .and_then(|w| w.is_visible().ok())
-                    .unwrap_or(false);
-                let active = mode_enabled && bar_visible && !ui.fullscreen_suppressed;
+                let demand_flags = if demand.synced {
+                    Some((
+                        demand.want_net,
+                        demand.want_cpu,
+                        demand.want_gpu,
+                        demand.want_memory,
+                    ))
+                } else {
+                    None
+                };
+                let (want_net, want_cpu, want_gpu, want_memory) = resolve_telemetry_sampling_flags(
+                    appearance.telemetry_net,
+                    appearance.telemetry_cpu,
+                    appearance.telemetry_gpu,
+                    appearance.telemetry_memory,
+                    demand_flags,
+                );
+                let any_metric = want_net || want_cpu || want_gpu || want_memory;
+                let mode_enabled =
+                    matches!(appearance.telemetry_mode.as_str(), "smart" | "always") && any_metric;
+                let bar_visible = if demand.synced {
+                    demand.bar_visible
+                } else {
+                    app.get_webview_window(windows::BAR)
+                        .and_then(|w| w.is_visible().ok())
+                        .unwrap_or(false)
+                };
+                let tucked = if demand.synced {
+                    demand.tucked || ui.fullscreen_suppressed
+                } else {
+                    ui.fullscreen_suppressed
+                };
+                let expanded = if demand.synced {
+                    demand.expanded
+                } else {
+                    ui.island_expanded
+                };
+                let active = mode_enabled && bar_visible && !tucked;
 
                 if active {
                     was_active = true;
-                    let snapshot = sampler.sample(
-                        appearance.telemetry_net,
-                        appearance.telemetry_cpu,
-                        appearance.telemetry_gpu,
-                        appearance.telemetry_memory,
-                    );
-                    if appearance.telemetry_gpu {
+                    let snapshot = sampler.sample(want_net, want_cpu, want_gpu, want_memory);
+                    if want_gpu {
                         if let Some(hot_temp) = overheat.observe(snapshot.gpu_temp_c, started.elapsed().as_secs()) {
                             let vram_detail = match (snapshot.gpu_vram_used_mb, snapshot.gpu_vram_total_mb) {
                                 (Some(used), Some(total)) if total > 0 => format!(
@@ -1085,7 +1148,8 @@ pub fn start(app: tauri::AppHandle) {
                     overheat.reset();
                 }
 
-                std::thread::sleep(Duration::from_millis(1000));
+                let sleep_ms = compute_telemetry_poll_interval_ms(active, expanded, tucked);
+                std::thread::sleep(Duration::from_millis(sleep_ms));
             }
         })
         .ok();
@@ -1222,6 +1286,28 @@ mod tests {
         // 超过冷却期后再升温触发
         assert_eq!(tracker.observe(Some(78), 350), None);
         assert_eq!(tracker.observe(Some(88), 360), Some(88));
+    }
+
+    #[test]
+    fn resolves_sampling_flags_and_tiered_poll_intervals() {
+        assert_eq!(
+            resolve_telemetry_sampling_flags(true, true, false, true, None),
+            (true, true, false, true)
+        );
+        assert_eq!(
+            resolve_telemetry_sampling_flags(
+                true,
+                true,
+                true,
+                false,
+                Some((true, false, true, true))
+            ),
+            (true, false, true, false)
+        );
+        assert_eq!(compute_telemetry_poll_interval_ms(true, false, false), 1000);
+        assert_eq!(compute_telemetry_poll_interval_ms(true, true, false), 1800);
+        assert_eq!(compute_telemetry_poll_interval_ms(true, false, true), 2500);
+        assert_eq!(compute_telemetry_poll_interval_ms(false, false, false), 2500);
     }
 
     #[test]

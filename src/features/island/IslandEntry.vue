@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import { closeAnyOpenThemedSelect, hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
 import CapsuleMorphGlyph from './CapsuleMorphGlyph.vue'
+import OrcaAccountRing from './OrcaAccountRing.vue'
 import CapsuleOrbitTrack from './motion/CapsuleOrbitTrack.vue'
 import { animateFlipFromState, animateScrambleText, captureFlipSnapshot, Flip, gsap, playFlipSnapshot, vGsapHover, vGsapPress } from '@/lib/gsapMotion'
 import Icon from '@/components/Icon.vue'
@@ -43,10 +44,27 @@ import {
 } from './capsuleVisibility'
 import {
   advanceMotionEnvelope,
+  computeAsymmetricCenterCompensation,
+  resolveTabSwitchDelay,
+  resolveThreeStageSpring,
   selectShellTransition,
   shouldBypassShellMotion,
+  shouldSkipIntermediateHide,
   type MotionEnvelope
 } from './motionEnvelope'
+import {
+  advanceNotificationPulse,
+  clearNotificationPulse,
+  estimatePulseCapsuleWidth,
+  setNotificationPulsePaused,
+  shouldRevealCapsuleForPulse,
+  shouldShowSilentPulseBadge,
+  triggerNotificationPulse,
+  type NotificationPulseInput,
+  type NotificationPulseItem,
+  type PulseSource
+} from './notificationPulse'
+import { resolveDisplayedOrcaAccounts } from '@/features/settings/orcaAccountSelection'
 import {
   buildTelemetryReadout,
   countTelemetryMetrics,
@@ -75,11 +93,18 @@ import type { IconName } from '@/components/icon-data'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import {
+  fetchOrcaAccountsSnapshot,
   invokeHost,
   isDesktop,
   listenHost,
+  refreshOrcaAccounts,
   resizeBar,
+  selectOrcaAccount,
+  syncProviderDemand,
   type BarRegion,
+  type OrcaAccountItem,
+  type OrcaAccountsSnapshot,
+  type OrcaPulseNotice,
   type OrcaStatusSnapshot,
   type PeripheralBattery,
   type PeripheralBatterySnapshot
@@ -238,7 +263,269 @@ const { task: runTask, log: runLog, elapsedMs: runElapsed } = useTaskRunner(
 )
 const suppressed = computed(() => state.ui.fullscreenSuppressed)
 const hoverClosing = ref(false)
-const expanded = computed(() => !!approval.value || (hostExpanded.value && !hoverClosing.value))
+/** 仅正式工具审批与多轮提问需要强制展开审批大面板；普通通知（notice）统一走 6.18s 黄金脉冲，绝不强行弹开大面板。 */
+const blockingApproval = computed(() =>
+  approval.value && approval.value.kind !== 'notice' ? approval.value : null
+)
+const expanded = computed(() => !!blockingApproval.value || (hostExpanded.value && !hoverClosing.value))
+
+/* ==================== 6.18 秒黄金通知脉冲 → 坍缩静默角标（零独立 Toast） ==================== */
+const notificationPulse = ref<NotificationPulseItem | null>(null)
+let pulseTickTimer: ReturnType<typeof setInterval> | undefined
+let pulseLastTickAt = 0
+const pulsedMailIds = new Set<string>()
+let lastWechatEventSeen = state.ui.wechatEvent
+
+function stopPulseTicker(): void {
+  if (pulseTickTimer !== undefined) {
+    clearInterval(pulseTickTimer)
+    pulseTickTimer = undefined
+  }
+}
+
+function ensurePulseTicker(): void {
+  if (pulseTickTimer !== undefined) return
+  pulseLastTickAt = performance.now()
+  pulseTickTimer = setInterval(() => {
+    const now = performance.now()
+    const elapsed = Math.max(0, now - pulseLastTickAt)
+    pulseLastTickAt = now
+    const current = notificationPulse.value
+    if (!current || current.phase !== 'pulse') {
+      stopPulseTicker()
+      return
+    }
+    const next = advanceNotificationPulse(current, elapsed)
+    notificationPulse.value = next
+    if (!next || next.phase !== 'pulse') {
+      stopPulseTicker()
+    }
+  }, 100)
+}
+
+function pushNotificationPulse(input: NotificationPulseInput): void {
+  if (expanded.value) {
+    pushToast(input.summary, input.tone === 'warning' ? 'info' : 'success')
+    return
+  }
+  const { next } = triggerNotificationPulse(notificationPulse.value, input, Date.now())
+  notificationPulse.value = next
+  ensurePulseTicker()
+}
+
+function pausePulseCountdown(paused: boolean): void {
+  if (!notificationPulse.value || notificationPulse.value.phase !== 'pulse') return
+  notificationPulse.value = setNotificationPulsePaused(notificationPulse.value, paused)
+  pulseLastTickAt = performance.now()
+}
+
+function clearPulse(source?: PulseSource): void {
+  notificationPulse.value = clearNotificationPulse(notificationPulse.value, source)
+  if (!notificationPulse.value || notificationPulse.value.phase !== 'pulse') {
+    stopPulseTicker()
+  }
+}
+
+const activePulseBanner = computed(() =>
+  !expanded.value && !blockingApproval.value && notificationPulse.value?.phase === 'pulse'
+    ? notificationPulse.value
+    : null
+)
+const silentPulseBadge = computed(() =>
+  shouldShowSilentPulseBadge(notificationPulse.value, expanded.value) ? notificationPulse.value : null
+)
+const hasHairlinePulseDot = computed(() =>
+  tucked.value && !expanded.value && (!!silentPulseBadge.value || (state.ui.wechatEnabled && state.ui.wechatAttention))
+)
+
+/* ==================== 纯 Orca 无头双账号同心环与一键切号微卡 ==================== */
+const PREVIEW_ORCA_ACCOUNTS: OrcaAccountItem[] = [
+  {
+    id: 'preview-orca-1',
+    email: 'zhengdong2524@gmail.com',
+    shortLabel: 'zhengd',
+    authMethod: 'consumer',
+    active: true,
+    selected: true,
+    quota: {
+      source: 'local',
+      fiveHourPercent: 34,
+      sevenDayPercent: 52,
+      localFiveHourSteps: 14,
+      localSevenDaySteps: 86,
+      resetAtMs: null,
+      resetLabel: '本地统计',
+      rateLimited: false
+    }
+  },
+  {
+    id: 'preview-orca-2',
+    email: 'potirafgag@gmail.com',
+    shortLabel: 'potira',
+    authMethod: 'consumer',
+    active: false,
+    selected: false,
+    quota: {
+      source: 'local',
+      fiveHourPercent: 12,
+      sevenDayPercent: 24,
+      localFiveHourSteps: 3,
+      localSevenDaySteps: 22,
+      resetAtMs: null,
+      resetLabel: '本地统计 · 备用可用',
+      rateLimited: false
+    }
+  }
+]
+const orcaAccountsSnapshot = ref<OrcaAccountsSnapshot>(
+  isDesktop
+    ? { available: false, accounts: [], activeAccountId: null, checkedAtMs: 0, error: null }
+    : { available: true, accounts: PREVIEW_ORCA_ACCOUNTS, activeAccountId: 'preview-orca-1', checkedAtMs: Date.now(), error: null }
+)
+const orcaAccountCardOpen = ref(false)
+const switchingOrcaAccountId = ref('')
+const refreshingOrcaAccounts = ref(false)
+let orcaRingHoverTimer: ReturnType<typeof setTimeout> | undefined
+const showOrcaAccountsPref = computed(() => state.ui.islandAppearance.showOrcaAccounts !== false)
+const trackedOrcaAccounts = computed<OrcaAccountItem[]>(() => {
+  if (!showOrcaAccountsPref.value) return []
+  return resolveDisplayedOrcaAccounts(
+    orcaAccountsSnapshot.value.accounts,
+    state.ui.islandAppearance.orcaTrackedAccountIds
+  )
+})
+const activeOrcaAccount = computed<OrcaAccountItem | null>(() =>
+  trackedOrcaAccounts.value.find(item => item.active) ?? trackedOrcaAccounts.value[0] ?? null
+)
+const standbyOrcaAccount = computed<OrcaAccountItem | null>(() => {
+  const primary = activeOrcaAccount.value
+  return trackedOrcaAccounts.value.find(item => item.id !== primary?.id) ?? null
+})
+const showOrcaAccountRing = computed(() =>
+  !expanded.value &&
+  !tucked.value &&
+  !blockingApproval.value &&
+  !showQuickOcr.value &&
+  !activePulseBanner.value &&
+  trackedOrcaAccounts.value.length > 0
+)
+
+function cancelOrcaRingHover(): void {
+  clearTimeout(orcaRingHoverTimer)
+  orcaRingHoverTimer = undefined
+}
+
+function toggleOrcaAccountCard(): void {
+  if (expanded.value || tucked.value || blockingApproval.value || !trackedOrcaAccounts.value.length) return
+  cancelHover()
+  cancelOrcaRingHover()
+  quickMenuOpen.value = false
+  orcaAccountCardOpen.value = !orcaAccountCardOpen.value
+}
+
+function onOrcaRingHoverEnter(): void {
+  hoveringQuickAction.value = true
+  cancelHover()
+  if (orcaAccountCardOpen.value || expanded.value || tucked.value) return
+  cancelOrcaRingHover()
+  orcaRingHoverTimer = setTimeout(() => {
+    orcaRingHoverTimer = undefined
+    if (!expanded.value && !tucked.value && hoveringQuickAction.value && trackedOrcaAccounts.value.length) {
+      quickMenuOpen.value = false
+      orcaAccountCardOpen.value = true
+    }
+  }, 180)
+}
+
+function onOrcaRingHoverLeave(): void {
+  cancelOrcaRingHover()
+  hoveringQuickAction.value = false
+}
+
+function formatOrcaAccountQuotaLine(account: OrcaAccountItem): string {
+  const q = account.quota
+  if (q.rateLimited) return q.resetLabel || '限额冷却中'
+  if (q.source === 'official' && q.fiveHourPercent !== null) {
+    const seven = q.sevenDayPercent !== null ? ` · 7d ${q.sevenDayPercent}%` : ''
+    return `5h ${q.fiveHourPercent}%${seven}`
+  }
+  if (q.localFiveHourSteps > 0 || q.localSevenDaySteps > 0) {
+    return `本地 5h:${q.localFiveHourSteps} · 7d:${q.localSevenDaySteps}`
+  }
+  return q.resetLabel || (account.active ? '本地统计' : '备用可用')
+}
+
+async function handleRefreshOrcaAccounts(): Promise<void> {
+  if (refreshingOrcaAccounts.value) return
+  refreshingOrcaAccounts.value = true
+  try {
+    if (!isDesktop) {
+      orcaAccountsSnapshot.value = { ...orcaAccountsSnapshot.value, checkedAtMs: Date.now() }
+      return
+    }
+    const snap = await refreshOrcaAccounts()
+    if (snap && !disposed) orcaAccountsSnapshot.value = snap
+  } catch (error) {
+    showFeedback('app-error', '刷新 Orca 账号失败', String(error))
+  } finally {
+    refreshingOrcaAccounts.value = false
+  }
+}
+
+async function handleSwitchOrcaAccount(account: OrcaAccountItem): Promise<void> {
+  if (account.active || switchingOrcaAccountId.value) return
+  switchingOrcaAccountId.value = account.id
+  try {
+    if (!isDesktop) {
+      orcaAccountsSnapshot.value = {
+        ...orcaAccountsSnapshot.value,
+        activeAccountId: account.id,
+        accounts: orcaAccountsSnapshot.value.accounts.map(item => ({
+          ...item,
+          active: item.id === account.id,
+          selected: item.id === account.id
+        }))
+      }
+      orcaAccountCardOpen.value = false
+      showFeedback('copied', `已切至 ${account.shortLabel}`, `预览模拟无头切号：${account.email}`)
+      return
+    }
+    const snap = await selectOrcaAccount(account.id)
+    if (snap && !disposed) orcaAccountsSnapshot.value = snap
+    orcaAccountCardOpen.value = false
+    showFeedback('copied', `已切至 ${account.shortLabel}`, `Orca 已无头切换至 ${account.email}`)
+  } catch (error) {
+    showFeedback('app-error', 'Orca 切号失败', String(error))
+  } finally {
+    switchingOrcaAccountId.value = ''
+  }
+}
+
+/* ==================== 顶栏 Tab 150ms 悬停防误触（点击 0ms 即时响应） ==================== */
+let tabHoverTimer: ReturnType<typeof setTimeout> | undefined
+function cancelTabHover(): void {
+  clearTimeout(tabHoverTimer)
+  tabHoverTimer = undefined
+}
+function onTabClick(target: typeof page.value): void {
+  cancelTabHover()
+  void selectPage(target)
+}
+function onTabHoverEnter(target: typeof page.value): void {
+  cancelTabHover()
+  if (!expanded.value || blockingApproval.value || viewingMail.value || ocrPanelOpen.value) return
+  if (appDrag.value.active || contextMenu.value.open || target === page.value) return
+  const delay = resolveTabSwitchDelay('hover', motionReduced.value)
+  tabHoverTimer = setTimeout(() => {
+    tabHoverTimer = undefined
+    if (expanded.value && !blockingApproval.value && !viewingMail.value && !ocrPanelOpen.value && !appDrag.value.active && !contextMenu.value.open && page.value !== target) {
+      void selectPage(target)
+    }
+  }, delay)
+}
+
+/** 标记本次展开是从脉冲/微卡/收起中途发起的 skipIntermediateHides 直跳。 */
+let directJumpActive = false
 const feedbackIsError = ref(false)
 const packStripDismissedKey = ref('')
 const packHighlightTone = ref<'success' | 'error' | null>(null)
@@ -272,12 +559,66 @@ const packLiveSummary = computed(() => {
   }
   return runLatestLog.value || packPhase.value.label || '准备中'
 })
-watch([mailNotices, viewingMail, expanded, approval], ([items, selected, open, prompt]) => {
+watch([mailNotices, viewingMail, expanded, blockingApproval], ([items, selected, open, prompt]) => {
   if (!items.length) mailSelected.value = false
   const ids = items.map(item => item.id)
   seenMail.value = selected && open && !prompt ? ids : seenMail.value.filter(id => ids.includes(id))
+  if (selected && open) clearPulse('mail')
+  if (!items.length) {
+    pulsedMailIds.clear()
+    clearPulse('mail')
+  }
 })
-// 避让只决定收起形态；细线也能悬停展开，紧急提醒（低电量/显卡高温）期间可临时浮出胶囊。
+// 收到新邮件（且未展开查看）时触发 6.18s 黄金通知脉冲，绝不强行展开大面板。
+watch(newMail, items => {
+  if (!items.length) return
+  const fresh = items.filter(item => !pulsedMailIds.has(item.id))
+  if (!fresh.length) return
+  for (const item of fresh) pulsedMailIds.add(item.id)
+  if (viewingMail.value || expanded.value) return
+  const latest = fresh[0]
+  pushNotificationPulse({
+    id: `mail-${latest.id}`,
+    source: 'mail',
+    summary: mailSummary.value || `${providerName[latest.provider]} · 新邮件`,
+    tooltip: `${latest.sender || providerName[latest.provider]}：${latest.subject || '新邮件'}（点击直达邮件视图）`,
+    tone: 'accent',
+    action: 'open-mail'
+  })
+})
+// 微信任务栏闪烁到达时触发 6.18s 黄金脉冲，切回微信或清除待关注后自动撤除角标。
+watch(() => [state.ui.wechatEvent, state.ui.wechatAttention] as const, ([eventSeq, attention]) => {
+  if (!attention) {
+    clearPulse('wechat')
+    return
+  }
+  if (eventSeq && eventSeq !== lastWechatEventSeen) {
+    lastWechatEventSeen = eventSeq
+    pushNotificationPulse({
+      id: `wechat-${eventSeq}`,
+      source: 'wechat',
+      summary: '微信 · 收到新提醒',
+      tooltip: '微信有待关注提醒，点击切回微信查看',
+      tone: 'success',
+      action: 'open-wechat'
+    })
+  }
+})
+// 兜底：若上游审批队列收到普通通知类卡片（kind === 'notice'），直接转为 6.18s 脉冲并放行，绝不强行弹开大面板。
+watch(approval, card => {
+  if (!card || card.kind !== 'notice') return
+  const source: PulseSource = card.source === 'Orca' ? 'orca' : 'notice'
+  pushNotificationPulse({
+    id: `notice-${card.id}`,
+    source,
+    summary: card.source === 'Orca' ? `Orca · ${card.tool || card.title}` : card.title,
+    tooltip: card.context ? `${card.title} · ${card.context}` : card.title,
+    tone: card.tool === '等待处理' ? 'warning' : 'success',
+    action: card.source === 'Orca' ? 'focus-orca' : 'open-panel'
+  })
+  void answerApproval(card.id, 'delegate')
+})
+// 避让只决定收起形态；细线也能悬停展开，紧急提醒或 6.18s 黄金通知脉冲期间临时轻柔浮出胶囊。
 const urgentFeedback = ref(false)
 const keepCapsuleVisible = computed(() => Boolean(state.ui.islandAppearance.keepCapsuleVisible))
 const togglingKeepCapsule = ref(false)
@@ -286,7 +627,8 @@ const tucked = computed(() =>
     fullscreenSuppressed: suppressed.value,
     keepCapsuleVisible: keepCapsuleVisible.value,
     expanded: expanded.value,
-    urgentFeedback: urgentFeedback.value
+    urgentFeedback: urgentFeedback.value,
+    pulseRevealing: shouldRevealCapsuleForPulse(notificationPulse.value)
   })
 )
 const expandMs = computed(() => MOTION_TIMINGS[motionMode.value].expandMs)
@@ -361,16 +703,27 @@ const telemetryReadout = computed(() =>
 )
 const telemetryStyle = computed(() => normalizeTelemetryStyle(appearance.value.telemetryStyle))
 const showQuickOcr = computed(() =>
-  !expanded.value && !tucked.value && !approval.value && !quickMenuOpen.value && !!quickOcrClip.value
+  !expanded.value && !tucked.value && !blockingApproval.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !!quickOcrClip.value
 )
 const capsuleStatus = computed<{ text: string; ariaText?: string; tooltip?: string; icon: IconName | null; kind: string }>(() => {
-  if (approval.value) return { text: approval.value.kind === 'approval' ? '待审批' : '有提问', ariaText: approval.value.title, icon: 'info', kind: 'approval' }
+  if (blockingApproval.value) return { text: blockingApproval.value.kind === 'approval' ? '待审批' : '有提问', ariaText: blockingApproval.value.title, icon: 'info', kind: 'approval' }
   // 打包/联调任务运行中：胶囊中间实时显示「任务名 · 约剩 mm:ss」
   if (runTask.value.stage === 'running') return { text: capsuleTaskText(runTask.value, runElapsed.value), ariaText: `${runTask.value.name}：${runTask.value.message}`, tooltip: `${runTask.value.name} · ${packLiveSummary.value}`, icon: 'terminal', kind: 'working' }
   if (receivingFiles.value) return { text: '松开暂存', icon: 'folder', kind: 'working' }
   if (shelf.busy) return { text: shelf.activity || '文件处理中', icon: 'folder', kind: 'working' }
   const pending = Math.max(state.ui.translationPending, state.translation.status === 'loading' ? 1 : 0)
   if (pending) return { text: pending > 1 ? `翻译中 · ${pending}` : '翻译中', icon: 'translate', kind: 'working' }
+  if (activePulseBanner.value) {
+    const p = activePulseBanner.value
+    const icon: IconName = p.source === 'orca' ? 'bot' : p.source === 'mail' ? 'mail' : p.source === 'wechat' ? 'info' : 'check'
+    return {
+      text: p.summary,
+      ariaText: p.tooltip || p.summary,
+      tooltip: `${p.tooltip || p.summary}（悬停暂停倒计时 · 点击处理）`,
+      icon,
+      kind: 'pulse'
+    }
+  }
   if (feedbackText.value) {
     return {
       text: feedbackText.value,
@@ -406,12 +759,12 @@ interface CapsuleBadgeItem {
   text: string
   title: string
   tone?: 'accent' | 'paused' | 'warn' | 'charging' | 'orca-working' | 'orca-waiting' | 'orca-blocked'
-  action?: 'focus-orca'
+  action?: 'focus-orca' | 'pulse-badge'
 }
 
 /** 收起态右侧副舱徽标：与时钟/微读数并存，不再互相挤掉。 */
 const capsuleBadges = computed<CapsuleBadgeItem[]>(() => {
-  if (expanded.value || tucked.value || approval.value || receivingFiles.value || shelf.busy || feedbackText.value || showQuickOcr.value) return []
+  if (expanded.value || tucked.value || blockingApproval.value || receivingFiles.value || shelf.busy || feedbackText.value || showQuickOcr.value || activePulseBanner.value) return []
   const list: CapsuleBadgeItem[] = []
   if (
     orcaStatus.value.enabled &&
@@ -448,14 +801,31 @@ const capsuleBadges = computed<CapsuleBadgeItem[]>(() => {
   if (state.ui.paused) {
     list.push({ id: 'paused', icon: 'pause', text: '暂停', title: '剪贴板已暂停记录', tone: 'paused' })
   }
+  if (silentPulseBadge.value) {
+    const p = silentPulseBadge.value
+    const alreadyCovered =
+      (p.source === 'mail' && list.some(item => item.id === 'mail')) ||
+      (p.source === 'orca' && list.some(item => item.id === 'orca-status'))
+    if (!alreadyCovered) {
+      list.push({
+        id: `pulse-badge-${p.source}`,
+        icon: p.source === 'orca' ? 'bot' : p.source === 'mail' ? 'mail' : 'info',
+        text: p.count > 1 ? String(p.count) : '•',
+        title: `${p.tooltip || p.summary}（点击查看）`,
+        tone: p.tone === 'warning' ? 'orca-blocked' : p.tone === 'success' ? 'charging' : 'accent',
+        action: 'pulse-badge'
+      })
+    }
+  }
   return list
 })
-const showQuickCode = computed(() => !expanded.value && !tucked.value && !approval.value && !feedbackText.value && !showQuickOcr.value && !!quickMailCode.value)
+const showQuickCode = computed(() => !expanded.value && !tucked.value && !blockingApproval.value && !feedbackText.value && !showQuickOcr.value && !activePulseBanner.value && !!quickMailCode.value)
 const showPackStrip = computed(() =>
   !expanded.value &&
   !tucked.value &&
-  !approval.value &&
+  !blockingApproval.value &&
   !quickMenuOpen.value &&
+  !orcaAccountCardOpen.value &&
   (runTask.value.stage === 'running' || (packHighlightTone.value !== null && packStripDismissedKey.value !== runKey.value))
 )
 watch(() => runTask.value.stage, (stage, before) => {
@@ -638,16 +1008,45 @@ function estimateBadgeWidth(text: string): number {
   return Math.ceil(textPx + 34)
 }
 
+/** 计算居中收起态两翼不对称视觉居中补偿（保持偶数像素，防 0.5px 亚像素发虚）。 */
+const wingCompensation = computed(() => {
+  const leftWingPx = variant.value === 'telemetry'
+    ? 12
+    : variant.value === 'mecha' || variant.value === 'pixel'
+      ? 36
+      : variant.value === 'blueprint' || variant.value === 'neon'
+        ? 42
+        : 0
+  const ringPx = showOrcaAccountRing.value ? 26 : 0
+  const badgesPx = capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text), 0)
+  return computeAsymmetricCenterCompensation({
+    anchor: notchAnchor.value,
+    expanded: expanded.value,
+    tucked: tucked.value,
+    leftWingPx,
+    rightWingPx: ringPx + badgesPx,
+    maxCompensationPx: 14
+  })
+})
+
 const visibleWidth = computed(() => {
   if (expanded.value) return expandedWidth.value - 24
   if (tucked.value) return tuckedWidth.value
+  const orcaRingExtra = showOrcaAccountRing.value ? 28 * scale.value : 0
   const badgeExtra = showQuickOcr.value
     ? 128 * scale.value
     : showQuickCode.value
       ? 132 * scale.value
-      : capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text) * scale.value, 0)
-  // 快捷操作条 5 个按钮时的宽度下限。
-  const menuFloor = quickMenuOpen.value ? 412 * scale.value : 0
+      : capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text) * scale.value, 0) + orcaRingExtra
+  // 快捷操作条 5 个按钮 / Orca 双账号切号微卡的宽度下限。
+  const menuFloor = quickMenuOpen.value ? 412 * scale.value : orcaAccountCardOpen.value ? 344 * scale.value : 0
+  const centerExtra = wingCompensation.value.totalExtraWidthPx
+  if (capsuleStatus.value.kind === 'pulse' && activePulseBanner.value) {
+    const variantExtra = variant.value === 'standard' ? 80 : variant.value === 'telemetry' ? 92 : 122
+    const pulseW = estimatePulseCapsuleWidth(activePulseBanner.value.summary, scale.value, variantExtra)
+    const pulseCap = Math.min(availableWidth.value - 24, expandedWidth.value - 24, Math.round(420 * scale.value))
+    return ceilEven(Math.min(pulseCap, Math.max(menuFloor, pulseW)))
+  }
   if (capsuleStatus.value.kind === 'telemetry' && telemetryReadout.value) {
     const count = telemetryReadout.value.metricCount
     const table: Record<IslandVariant, [number, number][]> = {
@@ -668,7 +1067,7 @@ const visibleWidth = computed(() => {
     const styleExtra = visualCount * stylePerMetric * scale.value
     // 4 项遥测叠加 Orca 与无线键鼠电量徽标时允许收起胶囊按内容平滑拓宽，避免右侧徽标溢出裁切。
     const capMax = Math.min(availableWidth.value - 24, Math.max(expandedWidth.value - 24, Math.round(700 * scale.value)))
-    return Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + badgeExtra + styleExtra)))
+    return ceilEven(Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + badgeExtra + styleExtra + centerExtra))))
   }
   const idle = capsuleStatus.value.kind === 'idle'
   let baseWidth = (idle ? 128 : 168) * scale.value
@@ -692,7 +1091,7 @@ const visibleWidth = computed(() => {
     baseWidth = Math.max(baseWidth, 392 * scale.value)
   }
   const capMax = Math.min(availableWidth.value - 24, Math.max(expandedWidth.value - 24, Math.round(580 * scale.value)))
-  return Math.min(capMax, Math.max(menuFloor, Math.round(baseWidth + badgeExtra)))
+  return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(baseWidth + badgeExtra + centerExtra))))
 })
 // 内容高度已经来自实际布局；再次乘缩放比例会让小尺寸裁切、大尺寸多出留白。
 const lineHeights: Record<IslandVariant, number> = { standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6 }
@@ -701,26 +1100,27 @@ const compactHeights: Record<IslandVariant, number> = { standard: 32, telemetry:
 const splitTopExpandedHeights: Record<IslandVariant, number> = { standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48 }
 const maxExpandedHeight = computed(() => Math.max(220, window.screen.availHeight - 60))
 const onClipboardList = computed(() =>
-  !approval.value && !viewingMail.value && !ocrPanelOpen.value && page.value === 'clipboard' && !state.ui.detailId
+  !blockingApproval.value && !viewingMail.value && !ocrPanelOpen.value && page.value === 'clipboard' && !state.ui.detailId
 )
 const activeAttentionHeight = computed(() =>
-  state.ui.wechatAttention && !approval.value ? attentionHeight.value : 0
+  state.ui.wechatAttention && !blockingApproval.value ? attentionHeight.value : 0
 )
 const rawExpandedHeight = computed(() => {
   // pixel 主题 .island-content 自带 2px 边框 + 10px 内边距（纵向共 +24px），剪贴板固定 420px 时需计入防止底部翻页栏被裁切。
   const clipboardExtra = onClipboardList.value && variant.value === 'pixel' ? 24 : 0
   return (variant.value === 'blueprint' ? 58 : 48) +
-    (approval.value ? 0 : chromeHeight.value) +
+    (blockingApproval.value ? 0 : chromeHeight.value) +
     activeAttentionHeight.value +
     (onClipboardList.value ? 420 + clipboardExtra : contentHeight.value)
 })
 const splitTopHeight = computed(() => {
   if (tucked.value) return Math.round(lineHeights[variant.value] * scale.value)
   if (expanded.value) {
-    return approval.value ? roundEven(compactHeights[variant.value] * scale.value) : splitTopExpandedHeights[variant.value]
+    return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : splitTopExpandedHeights[variant.value]
   }
   const quickMenuExtra = quickMenuOpen.value ? (showQuickAudioRow.value ? 76 : 42) : 0
-  return Math.round(compactHeights[variant.value] * scale.value) + quickMenuExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
+  const orcaCardExtra = orcaAccountCardOpen.value && !quickMenuOpen.value ? 86 : 0
+  return Math.round(compactHeights[variant.value] * scale.value) + quickMenuExtra + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
 })
 const splitCardWidth = computed(() => expandedWidth.value - 24)
 const rawSplitCardHeight = computed(() => {
@@ -745,7 +1145,8 @@ const visibleHeight = computed(() => {
   }
   if (tucked.value) return lineHeights[variant.value] * scale.value
   const quickMenuExtra = quickMenuOpen.value ? (showQuickAudioRow.value ? 76 : 42) : 0
-  return compactHeights[variant.value] * scale.value + quickMenuExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
+  const orcaCardExtra = orcaAccountCardOpen.value && !quickMenuOpen.value ? 86 : 0
+  return compactHeights[variant.value] * scale.value + quickMenuExtra + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
 })
 const topShellHeight = computed(() => (isSplit.value ? splitTopHeight.value : visibleHeight.value))
 const topExpandRatio = computed(() => {
@@ -868,6 +1269,8 @@ const rootStyle = computed(() => ({
   '--capsule-height': `${compactHeights[variant.value] * scale.value}px`,
   '--ear-left': `${topEarMetrics.value.earLeft}px`,
   '--ear-right': `${topEarMetrics.value.earRight}px`,
+  '--wing-pad-left': `${wingCompensation.value.padLeftPx}px`,
+  '--wing-pad-right': `${wingCompensation.value.padRightPx}px`,
   '--split-gap': `${SPLIT_GAP}px`,
   '--split-card-height': `${splitCardHeight.value}px`,
   '--split-outer-width': `${Math.max(topShellWidth.value, expanded.value ? splitCardWidth.value : 0)}px`,
@@ -937,6 +1340,8 @@ let stopFeedback: (() => void) | undefined
 let stopTelemetry: (() => void) | undefined
 let stopPeripherals: (() => void) | undefined
 let stopOrcaStatus: (() => void) | undefined
+let stopOrcaPulse: (() => void) | undefined
+let stopOrcaAccounts: (() => void) | undefined
 let stopWindowBlur: (() => void) | undefined
 let stopOcrResult: (() => void) | undefined
 let stopOcrError: (() => void) | undefined
@@ -1049,6 +1454,7 @@ watch(
 )
 
 async function focusOrcaFromBadge(): Promise<void> {
+  clearPulse('orca')
   if (!isDesktop) {
     showFeedback('app-launched', '已切回 Orca', '浏览器样稿模拟切回 Orca 主窗口')
     return
@@ -1058,6 +1464,49 @@ async function focusOrcaFromBadge(): Promise<void> {
   } catch (error) {
     showFeedback('app-error', '切回 Orca 失败', String(error))
   }
+}
+
+/** 点击 6.18s 黄金通知脉冲或静默未读角标：清除角标并以 skipIntermediateHides 平滑直跳至对应视图。 */
+async function handlePulseAction(item: NotificationPulseItem | null = notificationPulse.value): Promise<void> {
+  if (!item) return
+  const fromPulse = item.phase === 'pulse'
+  clearPulse(item.source)
+  orcaAccountCardOpen.value = false
+  quickMenuOpen.value = false
+  if (item.action === 'open-mail') {
+    mailSelected.value = true
+    closeOcrPanel()
+    manualCollapseUntil = 0
+    directJumpActive = shouldSkipIntermediateHide({
+      targetExpanded: true,
+      fromPulse,
+      fromInlineCard: false,
+      hoverClosing: hoverClosing.value
+    })
+    expand(true, true)
+    return
+  }
+  if (item.action === 'open-wechat') {
+    if (isDesktop) {
+      await openWechat()
+    } else {
+      directJumpActive = fromPulse
+      expand(true, true)
+    }
+    return
+  }
+  if (item.action === 'focus-orca') {
+    if (isDesktop) {
+      await focusOrcaFromBadge()
+    } else {
+      directJumpActive = fromPulse
+      expand(true, true)
+    }
+    return
+  }
+  manualCollapseUntil = 0
+  directJumpActive = fromPulse
+  expand(true, true)
 }
 
 /** 提取更紧凑易读的音频输出设备简称，供右键快捷条使用。 */
@@ -1174,8 +1623,9 @@ async function triggerQuickImageOcr(): Promise<void> {
 }
 
 function toggleQuickMenu(): void {
-  if (expanded.value || tucked.value || approval.value) return
+  if (expanded.value || tucked.value || blockingApproval.value) return
   cancelHover()
+  orcaAccountCardOpen.value = false
   quickMenuOpen.value = !quickMenuOpen.value
   if (quickMenuOpen.value) void refreshQuickAudioDevices()
 }
@@ -1365,6 +1815,7 @@ function settleGeometry(): void {
     ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
     : { ...bounds.value }
   geometryMoving.value = false
+  directJumpActive = false
   queueGeometry()
 }
 
@@ -1536,7 +1987,7 @@ watch(keepTaskOpen, keep => {
   } else if (hostExpanded.value && !hovering.value && leftAfterExpand) leave()
 }, { flush: 'sync' })
 
-watch(() => approval.value?.id, id => {
+watch(() => blockingApproval.value?.id, id => {
   if (!id) return
   cancelHover()
   clearTimeout(leaveTimer)
@@ -1545,13 +1996,24 @@ watch(() => approval.value?.id, id => {
 
 function expand(value: boolean, focus = false): void {
   if (value) {
+    directJumpActive = directJumpActive || shouldSkipIntermediateHide({
+      targetExpanded: true,
+      fromPulse: !!activePulseBanner.value,
+      fromInlineCard: quickMenuOpen.value || orcaAccountCardOpen.value,
+      hoverClosing: hoverClosing.value
+    })
     urgentFeedback.value = false
-    if (!hostExpanded.value) mailSelected.value = newMail.value.length > 0
+    orcaAccountCardOpen.value = false
+    quickMenuOpen.value = false
+    clearPulse()
+    if (!hostExpanded.value && !mailSelected.value) mailSelected.value = newMail.value.length > 0
     closeCommitted = false
     reenterAfterClose = false
     leftAfterExpand = false
     cancelHoverClose()
   } else {
+    directJumpActive = false
+    cancelTabHover()
     if (closeCommitted) return
     clearTimeout(closeTimer)
     hoverClosing.value = true
@@ -1564,6 +2026,7 @@ function expand(value: boolean, focus = false): void {
     if (!isDesktop) { state.ui.islandExpanded = value; return }
     await invokeHost('set_island_expanded', { expanded: value, focus })
   }).catch(error => {
+    directJumpActive = false
     closeCommitted = false
     reenterAfterClose = false
     cancelHoverClose()
@@ -1695,15 +2158,17 @@ function collapseNow(clearPin = true, preserveDismissOffset = false): void {
 }
 
 function handleWindowBlur(): void {
-  // 无论是否钉住，窗口失焦时一律立即关闭自绘右键菜单并中止进行中的拖拽，杜绝残留浮标卡死。
+  // 无论是否钉住，窗口失焦时一律立即关闭自绘右键菜单、账号微卡并中止进行中的拖拽，杜绝残留浮标卡死。
   closeContextMenu()
   cancelAppDrag(true)
+  cancelTabHover()
   closeAnyOpenThemedSelect(element.value)
   if (quickMenuOpen.value) quickMenuOpen.value = false
+  if (orcaAccountCardOpen.value) orcaAccountCardOpen.value = false
   const allowed = shouldAutoCollapseOnWindowBlur({
     expanded: expanded.value,
     pinned: pinned.value,
-    hasApproval: !!approval.value,
+    hasApproval: !!blockingApproval.value,
     shelfBusy: shelf.busy,
     receivingFiles: receivingFiles.value,
     composing: composing.value,
@@ -1824,8 +2289,13 @@ function onDismissClick(): void {
 
 function activateCapsule(event: MouseEvent): void {
   if (windowDrag.consumeClick(event)) return
-  if (approval.value) return
+  if (blockingApproval.value) return
+  if (!expanded.value && activePulseBanner.value) {
+    void handlePulseAction(activePulseBanner.value)
+    return
+  }
   quickMenuOpen.value = false
+  orcaAccountCardOpen.value = false
   if (expanded.value) {
     collapseNow(true)
   } else {
@@ -1861,7 +2331,7 @@ function trackPointerSpeed(event: PointerEvent): void {
     const velocity = dist / dt
     const threshold = tucked.value ? 0.45 : 0.9
     // 仅在移动期间顺延倒计时；细线模式下光标路过时不立即触发，停稳后必定按时展开
-    if (velocity > threshold && hovering.value && !hostExpanded.value && !quickMenuOpen.value && !hoveringQuickAction.value) {
+    if (velocity > threshold && hovering.value && !hostExpanded.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value) {
       cancelHover()
       scheduleHoverOpen()
     }
@@ -1870,7 +2340,7 @@ function trackPointerSpeed(event: PointerEvent): void {
 }
 
 function scheduleHoverOpen(): void {
-  if (quickMenuOpen.value || hoveringQuickAction.value || performance.now() < manualCollapseUntil) return
+  if (quickMenuOpen.value || orcaAccountCardOpen.value || hoveringQuickAction.value || activePulseBanner.value || performance.now() < manualCollapseUntil) return
   const delayMs = tucked.value
     ? Math.max(state.ui.islandHoverMs, 420)
     : showQuickOcr.value
@@ -1884,7 +2354,7 @@ function scheduleHoverOpen(): void {
       hovering.value = false
       return
     }
-    if (!pressed.value && !quickMenuOpen.value && !hoveringQuickAction.value && performance.now() >= manualCollapseUntil) {
+    if (!pressed.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && performance.now() >= manualCollapseUntil) {
       hoverExpanding = true
       expand(true)
     }
@@ -1897,17 +2367,21 @@ function enter(): void {
   availableWidth.value = window.screen.availWidth
   cancelHover()
   clearTimeout(leaveTimer)
-  if (approval.value) return
+  pausePulseCountdown(true)
+  if (blockingApproval.value) return
   if (closeCommitted) {
     // 提交关闭后已经无法撤回，请等宿主确认再按正常悬停处理。
     reenterAfterClose = true
     return
   }
   if (hoverClosing.value) cancelHoverClose()
-  if (!hostExpanded.value && !quickMenuOpen.value && !hoveringQuickAction.value) scheduleHoverOpen()
+  if (!hostExpanded.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value) scheduleHoverOpen()
 }
 
 function onMouseLeave(): void {
+  pausePulseCountdown(false)
+  cancelTabHover()
+  cancelOrcaRingHover()
   if (hostExpanded.value || hoverExpanding) leftAfterExpand = true
   // 悬停展开尚在 IPC 途中或静默准备阶段，指针已快速移开则立即撤回，杜绝展开黑影一闪而过。
   if (hoverExpanding && (!hostExpanded.value || expandStaging)) {
@@ -1923,7 +2397,7 @@ function onMouseLeave(): void {
 }
 
 function editing(): boolean {
-  if (approval.value || keepTaskOpen.value || pinned.value || appDrag.value.active || contextMenu.value.open) return true
+  if (blockingApproval.value || keepTaskOpen.value || pinned.value || appDrag.value.active || contextMenu.value.open) return true
   if (hasOpenThemedSelect(element.value)) return true
   if (!isDesktop && props.previewKeepOpen) return true
   const active = document.activeElement
@@ -1958,6 +2432,7 @@ function leave(): void {
   clearTimeout(leaveTimer)
   leaveTimer = setTimeout(() => {
     if (!hovering.value && quickMenuOpen.value) quickMenuOpen.value = false
+    if (!hovering.value && orcaAccountCardOpen.value) orcaAccountCardOpen.value = false
     if (hovering.value || editing()) return
     startHoverClose()
   }, state.ui.islandLeaveMs)
@@ -2745,13 +3220,14 @@ function onAppTileClick(id: string, event: MouseEvent): void {
 
 function keydown(event: KeyboardEvent): void {
   if (event.defaultPrevented) return
-  if (approval.value) return
+  if (blockingApproval.value) return
   if (event.isComposing || event.keyCode === 229) return
   const onApplicationsPage = page.value === 'applications' && !viewingMail.value && !ocrPanelOpen.value
   if (event.key === 'Escape') {
     event.stopPropagation()
     if (appDrag.value.active) { event.preventDefault(); cancelAppDrag(true); return }
     if (contextMenu.value.open) { closeContextMenu(); return }
+    if (orcaAccountCardOpen.value) { orcaAccountCardOpen.value = false; return }
     if (quickMenuOpen.value) { quickMenuOpen.value = false; return }
     if (onApplicationsPage && appSearch.value) { appSearch.value = ''; return }
     collapseNow(true)
@@ -3353,7 +3829,16 @@ function runShellResize(): void {
     shellTween = tl
     return
   }
-  const spec = shellTransition.value
+  const stage = expanded.value
+    ? (directJumpActive ? 'direct-jump' : 'expand')
+    : activePulseBanner.value
+      ? 'pulse'
+      : 'collapse'
+  const threeStageSpec = resolveThreeStageSpring(motionMode.value, stage, motionReduced.value)
+  const spec = pageSwitching.value && expanded.value ? shellTransition.value : {
+    duration: threeStageSpec.duration,
+    ease: threeStageSpec.ease
+  }
   shellTween = gsap.to(el, {
     width: targetW,
     height: targetH,
@@ -3364,6 +3849,7 @@ function runShellResize(): void {
     ease: spec.ease,
     onComplete: () => {
       shellTween = null
+      directJumpActive = false
       clearPanelTransform()
       onShellAnimationComplete()
     }
@@ -3377,7 +3863,7 @@ watch(cornerRadius, radius => {
   }
 }, { flush: 'post' })
 
-watch([expanded, isNoticeStatus, isSplit, () => !!approval.value], ([open, notice, splitMode, hasApproval]) => {
+watch([expanded, isNoticeStatus, isSplit, () => !!blockingApproval.value], ([open, notice, splitMode, hasApproval]) => {
   const el = capsuleTextEl.value
   if (!el) return
   capsuleTween?.kill()
@@ -3661,6 +4147,29 @@ onMounted(() => {
       if (disposed) off()
       else stopOrcaStatus = off
     }).catch(() => {})
+    void listenHost<OrcaPulseNotice>('island-orca-pulse', notice => {
+      if (disposed || !notice) return
+      pushNotificationPulse({
+        id: `orca-${notice.sessionId}-${notice.timestampMs}`,
+        source: 'orca',
+        summary: notice.summary || notice.title || 'Orca · 任务状态已更新',
+        tooltip: notice.tooltip || notice.summary || notice.title,
+        tone: notice.phase === 'blocked' ? 'warning' : notice.phase === 'waiting' ? 'accent' : 'success',
+        action: 'focus-orca'
+      })
+    }).then(off => {
+      if (disposed) off()
+      else stopOrcaPulse = off
+    }).catch(() => {})
+    void fetchOrcaAccountsSnapshot().then(snap => {
+      if (snap && !disposed) orcaAccountsSnapshot.value = snap
+    }).catch(() => {})
+    void listenHost<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
+      if (snap && !disposed) orcaAccountsSnapshot.value = snap
+    }).then(off => {
+      if (disposed) off()
+      else stopOrcaAccounts = off
+    }).catch(() => {})
   }
   void listenHost<OcrResultEvent>('island-ocr-result', payload => {
     mailSelected.value = false
@@ -3719,6 +4228,30 @@ onMounted(() => {
   queueGeometry()
 })
 
+// 同步按需 Provider 订阅需求给 Rust 后端，细线态或关闭对应维度时彻底跳过昂贵采集调用。
+let lastProviderDemandKey = ''
+watch(
+  () => ({
+    barVisible: true,
+    tucked: tucked.value,
+    expanded: expanded.value,
+    wantNet: telemetryPrefs.value.telemetryMode !== 'off' && telemetryPrefs.value.telemetryNet && !tucked.value,
+    wantCpu: telemetryPrefs.value.telemetryMode !== 'off' && telemetryPrefs.value.telemetryCpu && !tucked.value,
+    wantGpu: telemetryPrefs.value.telemetryMode !== 'off' && telemetryPrefs.value.telemetryGpu && !tucked.value,
+    wantMemory: telemetryPrefs.value.telemetryMode !== 'off' && telemetryPrefs.value.telemetryMemory && !tucked.value,
+    wantPeripherals: showPeripherals.value,
+    wantOrcaAccounts: showOrcaAccountsPref.value && !tucked.value
+  }),
+  demand => {
+    if (!isDesktop) return
+    const key = JSON.stringify(demand)
+    if (key === lastProviderDemandKey) return
+    lastProviderDemandKey = key
+    void syncProviderDemand(demand)
+  },
+  { immediate: true }
+)
+
 onBeforeUnmount(() => {
   disposed = true
   cancelExpandStaging()
@@ -3739,10 +4272,15 @@ onBeforeUnmount(() => {
   clearTimeout(feedbackTimer)
   clearTimeout(packHighlightTimer)
   clearTimeout(quickOcrTimer)
+  stopPulseTicker()
+  cancelOrcaRingHover()
+  cancelTabHover()
   stopFeedback?.()
   stopTelemetry?.()
   stopPeripherals?.()
   stopOrcaStatus?.()
+  stopOrcaPulse?.()
+  stopOrcaAccounts?.()
   stopOcrResult?.()
   stopOcrError?.()
   stopQuickImageOcr?.()
@@ -3778,7 +4316,9 @@ onBeforeUnmount(() => {
     :style="rootStyle" aria-label="顶部灵动岛"
     @mouseenter="enter" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
     @pointerdown="pressed = true" @compositionstart="composing = true" @compositionend="composing = false">
-    <button v-if="!revealed" class="tuck-trigger" type="button" aria-label="展开灵动岛" @click="expand(true, true)" />
+    <button v-if="!revealed" class="tuck-trigger" type="button" aria-label="展开灵动岛" @click="expand(true, true)">
+      <span v-if="hasHairlinePulseDot" class="tuck-pulse-dot" :class="silentPulseBadge ? `tone-${silentPulseBadge.tone}` : 'tone-success'" aria-hidden="true" />
+    </button>
     <div
       ref="panel"
       class="island solid-surface"
@@ -3824,7 +4364,7 @@ onBeforeUnmount(() => {
       <div
         ref="topShellEl"
         class="island-top-shell"
-        :class="{ 'is-mothership': isSplit, 'is-mothership-expanded': isSplit && expanded && !approval }"
+        :class="{ 'is-mothership': isSplit, 'is-mothership-expanded': isSplit && expanded && !blockingApproval }"
       >
         <LiquidSkin
           v-if="isSplit"
@@ -3851,7 +4391,7 @@ onBeforeUnmount(() => {
         <div class="capsule-bar" :class="{ 'has-quick-code': showQuickOcr || showQuickCode }">
         <button class="capsule" :class="{ 'has-feedback': isNoticeStatus }" type="button" :aria-expanded="expanded"
           :title="expanded ? '单击收起 · 按住拖动位置' : (capsuleStatus.tooltip || '单击展开 · 右键快操 · 滚轮调音')"
-          :aria-label="approval ? approval.title : `${capsuleStatus.ariaText || capsuleStatus.text}，${expanded ? '收起面板' : '展开面板'}`"
+          :aria-label="blockingApproval ? blockingApproval.title : `${capsuleStatus.ariaText || capsuleStatus.text}，${expanded ? '收起面板' : '展开面板'}`"
           :inert="!revealed" aria-description="按住拖动位置，单击展开或收起，右键打开快捷操作"
           @pointerdown.stop="windowDrag.begin" @click="activateCapsule" @contextmenu.prevent="toggleQuickMenu">
           <span
@@ -3884,16 +4424,36 @@ onBeforeUnmount(() => {
                 <span v-if="runTask.stage === 'running' && runPercentText" class="capsule-pct">{{ runPercentText }}</span>
               </template>
             </span>
+            <!-- 纯 Orca 无头双账号双层微缩同心环：点击/悬停展开岛内双账号一键切号微卡 -->
+            <span
+              v-if="showOrcaAccountRing"
+              class="orca-ring-trigger"
+              :class="{ 'is-open': orcaAccountCardOpen }"
+              role="button"
+              tabindex="-1"
+              :title="`Orca 账号：${activeOrcaAccount?.email || '托管账号'}（点击或悬停快速无头切号）`"
+              @pointerdown.stop
+              @pointerenter.stop="onOrcaRingHoverEnter"
+              @pointerleave.stop="onOrcaRingHoverLeave"
+              @click.stop="toggleOrcaAccountCard"
+            >
+              <OrcaAccountRing
+                :primary="activeOrcaAccount"
+                :secondary="standbyOrcaAccount"
+                :switching="!!switchingOrcaAccountId"
+                :active="orcaAccountCardOpen"
+              />
+            </span>
             <!-- 右侧副舱微徽标：与时钟/微读数和平并存 -->
             <span v-if="capsuleBadges.length && !expanded" class="capsule-badges">
               <span
                 v-for="badge in capsuleBadges"
                 :key="badge.id"
                 class="capsule-badge"
-                :class="[badge.tone ? `tone-${badge.tone}` : '', { 'is-clickable': badge.action === 'focus-orca' }]"
+                :class="[badge.tone ? `tone-${badge.tone}` : '', { 'is-clickable': badge.action === 'focus-orca' || badge.action === 'pulse-badge' }]"
                 :title="badge.title"
-                @pointerdown="badge.action === 'focus-orca' ? $event.stopPropagation() : undefined"
-                @click="badge.action === 'focus-orca' ? ($event.stopPropagation(), focusOrcaFromBadge()) : undefined"
+                @pointerdown="badge.action ? $event.stopPropagation() : undefined"
+                @click="badge.action === 'focus-orca' ? ($event.stopPropagation(), focusOrcaFromBadge()) : badge.action === 'pulse-badge' ? ($event.stopPropagation(), handlePulseAction(silentPulseBadge)) : undefined"
               >
                 <Icon :name="badge.icon" :size="11" />{{ badge.text }}
               </span>
@@ -3996,6 +4556,76 @@ onBeforeUnmount(() => {
           </span>
         </div>
       </GsapPresence>
+      <!-- 纯 Orca 双账号一键无头切号微卡（严格落在顶栏 HRGN 内，零独立弹窗、零外网请求） -->
+      <GsapPresence
+        :initial="motionReduced ? false : { opacity: 0, y: -4, scale: 0.96 }"
+        :animate="{ opacity: 1, y: 0, scale: 1 }"
+        :exit="motionReduced ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.96 }"
+        :transition="pillTransition"
+      >
+        <div
+          v-if="orcaAccountCardOpen && !expanded && !tucked && !quickMenuOpen && trackedOrcaAccounts.length"
+          key="orca-accounts-card"
+          class="capsule-orca-accounts"
+          role="region"
+          aria-label="Orca 双账号一键无头切换"
+          @pointerdown.stop
+          @pointerenter="hoveringQuickAction = true; cancelHover()"
+          @pointerleave="hoveringQuickAction = false"
+        >
+          <div class="orca-card-head">
+            <span class="orca-card-title">Orca 无头双账号</span>
+            <div class="orca-card-head-actions">
+              <button
+                type="button"
+                class="orca-card-icon-btn"
+                :disabled="refreshingOrcaAccounts || !!switchingOrcaAccountId"
+                title="立即刷新 Orca 托管账号状态"
+                aria-label="刷新 Orca 账号"
+                @click.stop="handleRefreshOrcaAccounts"
+              >
+                <Icon name="refresh" :size="11" />
+              </button>
+              <button
+                type="button"
+                class="orca-card-icon-btn"
+                title="收起账号卡"
+                aria-label="关闭 Orca 账号切换卡"
+                @click.stop="orcaAccountCardOpen = false"
+              >
+                <Icon name="close" :size="11" />
+              </button>
+            </div>
+          </div>
+          <div class="orca-card-grid">
+            <button
+              v-for="acc in trackedOrcaAccounts"
+              :key="acc.id"
+              v-gsap-press="actionTapPose"
+              type="button"
+              class="orca-account-chip"
+              :class="{ 'is-active': acc.active, 'is-limited': acc.quota.rateLimited, 'is-switching': switchingOrcaAccountId === acc.id }"
+              :disabled="acc.active || !!switchingOrcaAccountId"
+              :title="acc.active ? `当前活跃账号：${acc.email}` : `点击无头切换至 ${acc.email}`"
+              @click.stop="handleSwitchOrcaAccount(acc)"
+            >
+              <div class="orca-chip-top">
+                <OrcaAccountRing
+                  :primary="acc"
+                  :secondary="null"
+                  :switching="switchingOrcaAccountId === acc.id"
+                  :active="acc.active"
+                />
+                <span class="orca-chip-name">{{ acc.shortLabel }}</span>
+                <span v-if="acc.active" class="orca-chip-tag">当前</span>
+                <span v-else-if="switchingOrcaAccountId === acc.id" class="orca-chip-tag">切换中</span>
+                <span v-else class="orca-chip-tag switchable">切换</span>
+              </div>
+              <span class="orca-chip-meta">{{ formatOrcaAccountQuotaLine(acc) }}</span>
+            </button>
+          </div>
+        </div>
+      </GsapPresence>
       <!-- 右键胶囊免展开快捷操作条 -->
       <GsapPresence
         :initial="motionReduced ? false : { opacity: 0, y: -4, scale: 0.96 }"
@@ -4047,7 +4677,7 @@ onBeforeUnmount(() => {
       <span class="capsule-announcement" role="status" aria-atomic="true">{{ !tucked && isNoticeStatus ? capsuleStatus.text : '' }}</span>
         <div
           ref="chrome"
-          v-show="!approval"
+          v-show="!blockingApproval"
           class="island-chrome"
           :class="{ 'is-split-chrome': isSplit }"
           :inert="!expanded"
@@ -4055,11 +4685,13 @@ onBeforeUnmount(() => {
           @click="isSplit ? windowDrag.consumeClick($event) : undefined"
         >
           <header class="toolbar">
-            <nav ref="modeNav" class="mode-nav" aria-label="灵动岛功能">
+            <nav ref="modeNav" class="mode-nav" aria-label="灵动岛功能" @mouseleave="cancelTabHover">
               <button v-for="(section, idx) in sections" :key="section.value" v-gsap-press="actionTapPose" type="button"
                 :title="`${section.label}（Alt+${idx + 1}）`" :aria-label="section.label" :aria-pressed="!viewingMail && !ocrPanelOpen && page === section.value"
                 :class="{ selected: !viewingMail && !ocrPanelOpen && page === section.value }"
-                @click="selectPage(section.value)">
+                @mouseenter="onTabHoverEnter(section.value)"
+                @mouseleave="cancelTabHover"
+                @click="onTabClick(section.value)">
                 <span
                   v-if="!viewingMail && !ocrPanelOpen && page === section.value"
                   data-flip-id="island-nav-pill"
@@ -4149,8 +4781,8 @@ onBeforeUnmount(() => {
           :palette="glassPalette"
           @unavailable="glassAvailable = false"
         />
-        <div class="expanded-content" :class="{ 'can-scroll': needsOuterScroll, 'fixed-search': !approval && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId }" :inert="!expanded" @scroll.passive="closeContextMenu">
-          <div v-if="state.ui.wechatAttention && !approval" ref="attentionEl" class="attention-strip" role="status">
+        <div class="expanded-content" :class="{ 'can-scroll': needsOuterScroll, 'fixed-search': !blockingApproval && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId }" :inert="!expanded" @scroll.passive="closeContextMenu">
+          <div v-if="state.ui.wechatAttention && !blockingApproval" ref="attentionEl" class="attention-strip" role="status">
             <span>微信有新提醒</span>
             <button type="button" @click="openWechat">打开微信</button>
             <button type="button" @click="invokeHost('clear_wechat_attention')">清除待关注</button>
@@ -4159,10 +4791,10 @@ onBeforeUnmount(() => {
             ref="content"
             class="island-content"
           >
-          <ApprovalPrompt v-if="approval" :key="approval.id" :card="approval" :count="approvalCount" :busy="answering" @answer="answerApproval" />
+          <ApprovalPrompt v-if="blockingApproval" :key="blockingApproval.id" :card="blockingApproval" :count="approvalCount" :busy="answering" @answer="answerApproval" />
           <OcrResultPanel v-else-if="ocrPanelOpen && (expanded || geometryMoving)" />
           <MailNotices v-else-if="viewingMail && (expanded || geometryMoving)" :notices="mailNotices" @error="pushToast($event, 'error')" />
-          <div v-show="!approval && !ocrPanelOpen && !viewingMail" ref="ordinaryPaneEl" class="ordinary-pane" :style="{ '--pane-dir': paneDir }">
+          <div v-show="!blockingApproval && !ocrPanelOpen && !viewingMail" ref="ordinaryPaneEl" class="ordinary-pane" :style="{ '--pane-dir': paneDir }">
             <div
               v-if="page === 'applications'"
               key="applications"
@@ -4256,7 +4888,7 @@ onBeforeUnmount(() => {
         </div>
         <InlineToastBar v-if="expanded && !state.ui.settingsOpen" compact :items="state.toasts" />
         <button
-          v-if="expanded && !approval"
+          v-if="expanded && !blockingApproval"
           ref="dismissHandle"
           class="dismiss-handle"
           type="button"
@@ -4401,6 +5033,26 @@ onBeforeUnmount(() => {
 .island-hit-area.shape-notch,
 .island-hit-area.shape-split { --surface-inset: 0px; }
 .tuck-trigger { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; }
+.tuck-pulse-dot {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  pointer-events: none;
+}
+.tuck-pulse-dot.tone-success {
+  background: var(--success, #22c55e);
+  box-shadow: 0 0 6px var(--success, #22c55e);
+}
+.tuck-pulse-dot.tone-warning {
+  background: var(--warning, #f59e0b);
+  box-shadow: 0 0 6px var(--warning, #f59e0b);
+}
 .solid-surface {
   background: transparent;
   isolation: isolate;
@@ -4789,7 +5441,165 @@ onBeforeUnmount(() => {
 .capsule-text {
   display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px;
   font-weight: 600; letter-spacing: .22px; font-variant-numeric: tabular-nums; color: var(--text);
+  padding-left: var(--wing-pad-left, 0px);
+  padding-right: var(--wing-pad-right, 0px);
 }
+.orca-ring-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.orca-ring-trigger:hover,
+.orca-ring-trigger.is-open {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+}
+.capsule-orca-accounts {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--line);
+  transform-origin: top center;
+}
+.shape-notch .capsule-orca-accounts,
+.shape-split .is-mothership .capsule-orca-accounts {
+  padding-left: calc(var(--ear-left) + 10px);
+  padding-right: calc(var(--ear-right) + 10px);
+}
+.orca-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.orca-card-title {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+.orca-card-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.orca-card-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.orca-card-icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--line);
+  color: var(--text);
+}
+.orca-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.orca-account-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.orca-account-chip:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+.orca-account-chip.is-active {
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  cursor: default;
+}
+.orca-account-chip.is-limited {
+  border-color: color-mix(in srgb, var(--warning, #f59e0b) 55%, var(--line));
+}
+.orca-chip-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+.orca-chip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+.orca-chip-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 650;
+  background: var(--accent);
+  color: var(--accent-text, #fff);
+}
+.orca-chip-tag.switchable {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.orca-chip-meta {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.telemetry .orca-account-chip { border-radius: 6px; font-family: var(--font-mono); }
+.variant-mecha .orca-account-chip {
+  border-radius: 2px;
+  border-color: rgba(245, 158, 11, .28);
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+}
+.variant-pixel .capsule-orca-accounts { border-top: 2px solid #0f0d1a; background: #2b2742; }
+.variant-pixel .orca-account-chip {
+  border-radius: 0;
+  border: 2px solid #0f0d1a;
+  background: #1c221e;
+  box-shadow: 0 2px 0 #0f0d1a;
+  font-family: var(--font-mono);
+}
+.variant-pixel .orca-account-chip.is-active {
+  background: #36443a;
+  border-color: #a3e635;
+}
+.variant-pixel .orca-chip-tag { border-radius: 0; background: #facc15; color: #0f0d1a; }
 .capsule-text.feedback { font-size: 12px; letter-spacing: .2px; }
 .capsule-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .grip {

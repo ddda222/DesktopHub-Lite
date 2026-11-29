@@ -431,7 +431,20 @@ onBeforeUnmount(() => {
   >
     <div ref="windowEl" class="win" role="dialog" :aria-modal="!props.standalone" aria-labelledby="settings-title">
       <header class="win-head" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
-        <div class="window-brand"><span class="brand-mark" aria-hidden="true">D</span><h2 id="settings-title" class="win-title">设置</h2><span v-if="!isDesktop" class="preview-tag">网页预览 · 不写入本机配置</span></div>
+        <div class="window-brand">
+          <span class="brand-mark" aria-hidden="true">D</span>
+          <h2 id="settings-title" class="win-title">设置</h2>
+          <span
+            v-if="state.ui.islandAppearance.hideFromCapture"
+            class="capture-hidden-badge"
+            role="status"
+            title="会议/录屏隐身已开启：灵动岛、设置窗口及所有子窗在共享屏幕、录屏与截图中均已隐藏，本机仍正常可见"
+          >
+            <span class="capture-hidden-dot" aria-hidden="true" />
+            会议隐身中
+          </span>
+          <span v-if="!isDesktop" class="preview-tag">网页预览 · 不写入本机配置</span>
+        </div>
         <button
           class="icon-btn"
           type="button"
@@ -809,4 +822,25 @@ onBeforeUnmount(() => {
 }
 .general-quick-copy strong { font-size: 13px; }
 .general-quick-copy .hint { margin: 0; }
+.capture-hidden-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, var(--text)) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent, var(--text)) 9%, var(--surface-2));
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  flex: none;
+}
+.capture-hidden-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+}
 </style>

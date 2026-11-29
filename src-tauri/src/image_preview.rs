@@ -44,13 +44,20 @@ pub async fn open_image_preview(app: AppHandle, source: String, id: String) -> R
     };
     let label = format!("image-preview-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     app.state::<Previews>().0.lock().unwrap_or_else(|e| e.into_inner()).insert(label.clone(), preview);
-    let result = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title("图片预览 · DesktopHub Lite").inner_size(640.0, 480.0)
-        .min_inner_size(280.0, 180.0).resizable(true).focused(false).visible(true)
-        .build();
-    if let Err(error) = result {
+        .min_inner_size(280.0, 180.0).resizable(true).focused(false).visible(false)
+        .build()
+        .map_err(|error| {
+            forget(&app, &label);
+            format!("无法打开图片预览：{error}")
+        })?;
+    // 先同步会议隐身亲和度再显示，防止创建瞬间泄露一帧。
+    crate::capture_privacy::sync_new_window(&app, &window);
+    if let Err(error) = window.show() {
         forget(&app, &label);
-        return Err(format!("无法打开图片预览：{error}"));
+        let _ = window.destroy();
+        return Err(format!("无法显示图片预览：{error}"));
     }
     Ok(())
 }

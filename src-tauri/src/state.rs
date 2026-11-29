@@ -261,3 +261,19 @@ pub fn valid_island_page(page: &str) -> bool {
         PANEL_APPLICATIONS | PANEL_CLIPBOARD | PANEL_TRANSLATION | PANEL_FILES | "audio" | PANEL_PACK
     )
 }
+
+/// 前端按需订阅各后台采集模块的运行状态；未同步前（`synced == false`）按全量允许回退。
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ProviderDemand {
+    pub synced: bool,
+    pub bar_visible: bool,
+    pub tucked: bool,
+    pub expanded: bool,
+    pub want_net: bool,
+    pub want_cpu: bool,
+    pub want_gpu: bool,
+    pub want_memory: bool,
+    pub want_peripherals: bool,
+    pub want_orca_accounts: bool,
+}

@@ -1,9 +1,9 @@
 //! Orca 智能体状态监听与窗口聚焦联动：
 //! - 零侵入读取本机运行中的 Orca 会话状态（`orca agent list --json`），覆盖原生 Antigravity Chat 与各类终端 Agent；
 //! - 仅在用户主动启用 Orca 连接、灵动岛可见且 Orca.exe 正在运行时后台低频检测（每 3 秒）；
-//! - 会话跃迁为等待处理（blocked）、等待回复（waiting）或后台任务完成（done）时向灵动岛推送提醒卡，支持一键切回 Orca 窗口。
+//! - 会话跃迁为等待处理（blocked）、等待回复（waiting）或后台任务完成（done）时向灵动岛推送轻量单行脉动提醒，不强行展开大面板，支持一键切回 Orca 窗口。
 
-use super::{enqueue, setup, withdraw, Answer, Kind, Request, Source};
+use super::{setup, Source};
 use crate::{storage::write_file_atomic, windows::BAR, AppState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,12 +13,13 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{atomic::Ordering, Arc, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
 
 const ORCA_CONFIG_FILE: &str = "orca.json";
 pub const ORCA_STATUS_EVENT: &str = "island-orca-status";
+pub const ORCA_PULSE_EVENT: &str = "island-orca-pulse";
 
 /// 广播给灵动岛胶囊的 Orca 轻量实时状态快照。
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -35,6 +36,18 @@ pub struct OrcaStatusSnapshot {
     pub label: String,
     /// 悬停完整详情
     pub tooltip: String,
+}
+
+/// 广播给灵动岛胶囊的 Orca 轻量单行脉动提醒（不强行展开审批大面板）。
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcaPulseNotice {
+    pub session_id: String,
+    pub phase: String,
+    pub title: String,
+    pub summary: String,
+    pub tooltip: String,
+    pub timestamp_ms: u64,
 }
 
 /// 供 Tauri 状态管理的最新 Orca 状态快照。
@@ -457,6 +470,48 @@ pub(crate) fn summarize_orca_status(
     }
 }
 
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis().min(u64::MAX as u128) as u64)
+        .unwrap_or(0)
+}
+
+/// 将 Orca 会话跃迁事件构造为精简单行胶囊脉动通知，避免弹出大面板打扰。
+pub(crate) fn build_orca_pulse_notice(
+    event: &OrcaNoticeEvent,
+    timestamp_ms: u64,
+) -> OrcaPulseNotice {
+    let (phase, headline) = match event.tool.as_str() {
+        "等待处理" => ("blocked", "Orca · 待你拍板"),
+        "等待回复" => ("waiting", "Orca · 等待回复"),
+        "任务完成" => ("done", "Orca · 任务已完成"),
+        _ => ("info", "Orca · 状态更新"),
+    };
+    let ctx = event.context.trim();
+    let summary = if ctx.is_empty() {
+        headline.to_string()
+    } else {
+        format!("{headline} · {}", truncate_chars(ctx, 24))
+    };
+    let details = truncate_chars(event.details.trim(), 140);
+    let mut tooltip_parts = vec![headline.to_string()];
+    if !ctx.is_empty() {
+        tooltip_parts.push(ctx.to_string());
+    }
+    if !details.is_empty() {
+        tooltip_parts.push(details);
+    }
+    OrcaPulseNotice {
+        session_id: event.session_id.clone(),
+        phase: phase.to_string(),
+        title: headline.to_string(),
+        summary,
+        tooltip: tooltip_parts.join("\n"),
+        timestamp_ms,
+    }
+}
+
 fn publish_orca_status(
     app: &AppHandle,
     last: &mut Option<OrcaStatusSnapshot>,
@@ -482,15 +537,15 @@ pub(crate) fn focus_orca_window() -> Result<(), String> {
     platform::focus_orca_main_window()
 }
 
-/// 启动 Orca 后台状态监视线程，自动对接灵动岛提醒队列与收起态状态徽标。
+/// 启动 Orca 后台状态监视线程，向收起态胶囊广播状态徽标与轻量单行脉动通知。
 pub(super) fn start(app: AppHandle) {
     std::thread::Builder::new()
         .name("island-orca-watch".into())
         .spawn(move || {
             let mut baseline_ready = false;
             let mut prev_states: HashMap<String, (String, u64)> = HashMap::new();
-            let mut active_cards: HashMap<String, u64> = HashMap::new();
             let mut last_status: Option<OrcaStatusSnapshot> = None;
+            let mut remembered_connection = false;
 
             while app.state::<AppState>().running.load(Ordering::Relaxed) {
                 let cfg = load_config().ok().flatten();
@@ -503,12 +558,10 @@ pub(super) fn start(app: AppHandle) {
 
                 if !enabled || !bar_visible || !running {
                     publish_orca_status(&app, &mut last_status, summarize_orca_status(enabled, running, &[]));
-                    if !enabled && !active_cards.is_empty() {
-                        for (_, card_id) in active_cards.drain() {
-                            withdraw(&app, card_id);
-                        }
+                    if !enabled {
                         prev_states.clear();
                         baseline_ready = false;
+                        remembered_connection = false;
                     }
                     std::thread::sleep(Duration::from_secs(3));
                     continue;
@@ -524,40 +577,15 @@ pub(super) fn start(app: AppHandle) {
                         }
                     } else {
                         let fg = platform::is_orca_foreground();
-                        let (events, withdraw_sessions) =
+                        let (events, _withdraw_sessions) =
                             detect_orca_transitions(&prev_states, &sessions, fg);
 
-                        for sid in withdraw_sessions {
-                            if let Some(card_id) = active_cards.remove(&sid) {
-                                withdraw(&app, card_id);
-                            }
-                        }
-
                         for ev in events {
-                            if let Some(old_id) = active_cards.remove(&ev.session_id) {
-                                withdraw(&app, old_id);
-                            }
-                            let req = Request {
-                                source: Source::Orca,
-                                kind: Kind::Notice,
-                                questions: Vec::new(),
-                                tool: ev.tool,
-                                title: ev.title,
-                                context: ev.context,
-                                details: ev.details,
-                            };
-                            if let Some((card_id, rx)) = enqueue(&app, req) {
-                                active_cards.insert(ev.session_id.clone(), card_id);
-                                let app_handle = app.clone();
-                                tauri::async_runtime::spawn(async move {
-                                    if let Ok(Ok(Answer::Delegate)) =
-                                        tokio::time::timeout(Duration::from_secs(600), rx).await
-                                    {
-                                        setup::remember_connection(&app_handle, Source::Orca);
-                                    } else {
-                                        withdraw(&app_handle, card_id);
-                                    }
-                                });
+                            let notice = build_orca_pulse_notice(&ev, now_epoch_ms());
+                            let _ = app.emit_to(BAR, ORCA_PULSE_EVENT, &notice);
+                            if !remembered_connection {
+                                setup::remember_connection(&app, Source::Orca);
+                                remembered_connection = true;
                             }
                         }
 
@@ -693,5 +721,31 @@ mod tests {
         assert_eq!(blocked.phase, "blocked");
         assert_eq!(blocked.label, "Orca 待处理");
         assert!(blocked.tooltip.contains("点击切回 Orca"));
+    }
+
+    #[test]
+    fn builds_concise_single_line_orca_pulse_notices() {
+        let mk_ev = |tool: &str| OrcaNoticeEvent {
+            session_id: "s-42".into(),
+            tool: tool.into(),
+            title: "t".into(),
+            context: "DesktopHub-Lite / main".into(),
+            details: "详细内容".into(),
+        };
+        let done = build_orca_pulse_notice(&mk_ev("任务完成"), 12345);
+        assert_eq!(done.phase, "done");
+        assert_eq!(done.title, "Orca · 任务已完成");
+        assert!(done.summary.starts_with("Orca · 任务已完成"));
+        assert_eq!(done.timestamp_ms, 12345);
+
+        let blocked = build_orca_pulse_notice(&mk_ev("等待处理"), 12346);
+        assert_eq!(blocked.phase, "blocked");
+        assert_eq!(blocked.title, "Orca · 待你拍板");
+        assert!(blocked.summary.starts_with("Orca · 待你拍板"));
+
+        let waiting = build_orca_pulse_notice(&mk_ev("等待回复"), 12347);
+        assert_eq!(waiting.phase, "waiting");
+        assert_eq!(waiting.title, "Orca · 等待回复");
+        assert!(waiting.summary.starts_with("Orca · 等待回复"));
     }
 }

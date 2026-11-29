@@ -33,7 +33,10 @@ if (Test-Path (Join-Path $project 'src-tauri\src\config_format.rs')) {
     $launcher = Get-Content (Join-Path $project 'src-tauri\src\launcher.rs') -Raw
     $launcherCore = (Section $launcher '// === EXISTS_CORE_START ===' '// === EXISTS_CORE_END ===') + "`n" + (Section $launcher '// === TESTS ===' '')
     $launcherCore | Set-Content (Join-Path $target 'src\launcher.rs') -Encoding utf8
-    $source += "mod state; mod config_format; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher;`n"
+    $orcaAccounts = Get-Content (Join-Path $project 'src-tauri\src\orca_accounts.rs') -Raw
+    $orcaAccountsCore = (Section $orcaAccounts '// === CORE_START ===' '// === TAURI_COMMANDS ===') + "`n" + (Section $orcaAccounts '// === TESTS ===' '')
+    $orcaAccountsCore | Set-Content (Join-Path $target 'src\orca_accounts.rs') -Encoding utf8
+    $source += "mod state; mod config_format; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher; mod orca_accounts;`n"
 }
 $source | Set-Content (Join-Path $target 'src\lib.rs') -Encoding utf8
 @'

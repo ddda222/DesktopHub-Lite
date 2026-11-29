@@ -1,0 +1,1130 @@
+//! 纯 Orca 无头多账号查询与切换模块：
+//! - 仅通过官方 `orca` CLI 无头子命令查询账号列表与执行账号切换，严禁读取凭据/Token 文件、严禁读取第三方插件数据、严禁发起任何外网请求；
+//! - 若 CLI 尚未提供官方 Antigravity 额度百分比，可仅对当前活跃账号只读统计本机 `.gemini/antigravity-cli/brain` 目录近期活跃步数，并诚实标注 `source = "local"`。
+
+// === CORE_START ===
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const ORCA_ACCOUNTS_EVENT: &str = "island-orca-accounts";
+pub const MAX_TRACKED_ORCA_ACCOUNTS: usize = 2;
+
+/// 单个 Orca 账号的额度与限流状态快照。
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcaAccountQuota {
+    /// "official" | "local" | "cooldown" | "unknown"
+    pub source: String,
+    pub five_hour_percent: Option<u8>,
+    pub seven_day_percent: Option<u8>,
+    pub local_five_hour_steps: u32,
+    pub local_seven_day_steps: u32,
+    pub reset_at_ms: Option<u64>,
+    pub reset_label: String,
+    pub rate_limited: bool,
+}
+
+/// 单个 Orca 托管账号条目。
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcaAccountItem {
+    pub id: String,
+    pub email: String,
+    pub short_label: String,
+    pub auth_method: String,
+    pub active: bool,
+    pub selected: bool,
+    pub quota: OrcaAccountQuota,
+}
+
+/// 广播给灵动岛与设置窗口的 Orca 多账号状态总快照。
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcaAccountsSnapshot {
+    pub available: bool,
+    pub accounts: Vec<OrcaAccountItem>,
+    pub active_account_id: Option<String>,
+    pub checked_at_ms: u64,
+    pub error: Option<String>,
+}
+
+/// 将邮箱缩写为适合胶囊展示的短标签（保留前缀特征与区分尾码）。
+pub fn abbreviate_account_email(email: &str) -> String {
+    let trimmed = email.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let local = trimmed.split('@').next().unwrap_or(trimmed).trim();
+    let base = if local.is_empty() { trimmed } else { local };
+    let count = base.chars().count();
+    if count <= 8 {
+        return base.to_string();
+    }
+    let head: String = base.chars().take(5).collect();
+    let tail: String = base.chars().skip(count - 2).collect();
+    format!("{head}…{tail}")
+}
+
+/// 将重置时间戳格式化为简洁的中文倒计时文案。
+pub fn format_reset_countdown(reset_at_ms: u64, now_ms: u64) -> String {
+    if reset_at_ms <= now_ms {
+        return "即将重置".to_string();
+    }
+    let diff_secs = (reset_at_ms - now_ms) / 1000;
+    if diff_secs < 60 {
+        return "1m 内重置".to_string();
+    }
+    let total_mins = diff_secs.div_ceil(60);
+    let days = total_mins / (24 * 60);
+    let rem_hours = (total_mins % (24 * 60)) / 60;
+    let mins = total_mins % 60;
+    if days > 0 {
+        if rem_hours > 0 {
+            format!("{days}d {rem_hours}h 后重置")
+        } else {
+            format!("{days}d 后重置")
+        }
+    } else if rem_hours > 0 {
+        if mins > 0 {
+            format!("{rem_hours}h {mins}m 后重置")
+        } else {
+            format!("{rem_hours}h 后重置")
+        }
+    } else {
+        format!("{mins}m 后重置")
+    }
+}
+
+/// 从文本末尾连续解析 `<数值><单位>` 时长片段（支持 d/h/m/s 及其英文缩写），返回毫秒。
+fn parse_duration_tokens_ms(slice: &str) -> Option<u64> {
+    let bytes = slice.as_bytes();
+    let mut i = 0usize;
+    let mut total_secs: u64 = 0;
+    let mut matched_any = false;
+
+    while i < bytes.len() {
+        while i < bytes.len()
+            && (bytes[i].is_ascii_whitespace() || matches!(bytes[i], b',' | b':' | b'(' | b')'))
+        {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        if !bytes[i].is_ascii_digit() {
+            if matched_any {
+                break;
+            }
+            // 允许在正式数字前跳过少量非数字单词（例如 "approx."）
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            continue;
+        }
+        let num_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        let Ok(num) = slice[num_start..i].parse::<u64>() else {
+            break;
+        };
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let unit_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+            i += 1;
+        }
+        let unit = &slice[unit_start..i];
+        let mult = match unit {
+            "d" | "day" | "days" => 86_400,
+            "h" | "hr" | "hrs" | "hour" | "hours" => 3_600,
+            "m" | "min" | "mins" | "minute" | "minutes" => 60,
+            "s" | "sec" | "secs" | "second" | "seconds" => 1,
+            _ => {
+                if matched_any {
+                    break;
+                }
+                continue;
+            }
+        };
+        total_secs = total_secs.saturating_add(num.saturating_mul(mult));
+        matched_any = true;
+    }
+
+    if matched_any && total_secs > 0 {
+        Some(total_secs.saturating_mul(1000))
+    } else {
+        None
+    }
+}
+
+/// 识别 `usageLimitReached`、`Resets in 2h 15m`、`Resets in 45m`、`rate limit` 等限流冷却文本。
+pub fn parse_cooldown_reset_hint(text: &str, now_ms: u64) -> Option<(u64, String)> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for anchor in [
+        "resets in",
+        "reset in",
+        "try again in",
+        "retry in",
+        "available in",
+    ] {
+        if let Some(pos) = lower.find(anchor) {
+            let after = &lower[pos + anchor.len()..];
+            if let Some(dur_ms) = parse_duration_tokens_ms(after) {
+                let reset_at_ms = now_ms.saturating_add(dur_ms);
+                return Some((reset_at_ms, format_reset_countdown(reset_at_ms, now_ms)));
+            }
+        }
+    }
+
+    let has_limit_keyword = lower.contains("usagelimitreached")
+        || lower.contains("usage_limit_reached")
+        || lower.contains("usage limit")
+        || lower.contains("rate limit")
+        || lower.contains("ratelimit")
+        || lower.contains("rate_limit")
+        || lower.contains("cooldown")
+        || lower.contains("too many requests");
+
+    if !has_limit_keyword {
+        return None;
+    }
+
+    if let Some(dur_ms) = parse_duration_tokens_ms(&lower) {
+        let reset_at_ms = now_ms.saturating_add(dur_ms);
+        return Some((reset_at_ms, format_reset_countdown(reset_at_ms, now_ms)));
+    }
+    Some((now_ms, "限流冷却中".to_string()))
+}
+
+/// 将步数按参考上限映射为诚实的本地估算活跃度百分比（无活动返回 `None`）。
+pub fn estimate_local_activity_percent(steps: u32, cap: u32) -> Option<u8> {
+    if steps == 0 || cap == 0 {
+        return None;
+    }
+    let pct = ((steps as f64 / cap as f64) * 100.0)
+        .round()
+        .clamp(1.0, 100.0) as u8;
+    Some(pct)
+}
+
+fn parse_percent_value(val: &Value) -> Option<u8> {
+    if let Some(n) = val.as_f64() {
+        if n.is_finite() {
+            return Some(n.round().clamp(0.0, 100.0) as u8);
+        }
+    }
+    let obj = val.as_object()?;
+    for key in ["usedPercent", "used_percent", "percent", "percentage", "utilization"] {
+        if let Some(n) = obj.get(key).and_then(Value::as_f64) {
+            if n.is_finite() {
+                return Some(n.round().clamp(0.0, 100.0) as u8);
+            }
+        }
+    }
+    for key in ["remainingPercent", "remaining_percent"] {
+        if let Some(rem) = obj.get(key).and_then(Value::as_f64) {
+            if rem.is_finite() {
+                return Some((100.0 - rem).round().clamp(0.0, 100.0) as u8);
+            }
+        }
+    }
+    None
+}
+
+fn parse_reset_field(val: &Value, now_ms: u64) -> Option<(u64, String)> {
+    if let Some(raw_num) = val.as_u64() {
+        // 兼容秒级与毫秒级 Unix 时间戳
+        let ms = if raw_num > 0 && raw_num < 10_000_000_000 {
+            raw_num.saturating_mul(1000)
+        } else {
+            raw_num
+        };
+        if ms > 0 {
+            return Some((ms, format_reset_countdown(ms, now_ms)));
+        }
+    }
+    if let Some(text) = val.as_str() {
+        return parse_cooldown_reset_hint(text, now_ms);
+    }
+    None
+}
+
+fn extract_window_info(
+    entry: &Value,
+    window_keys: &[&str],
+    flat_percent_keys: &[&str],
+    now_ms: u64,
+) -> (Option<u8>, Option<(u64, String)>) {
+    let mut percent = None;
+    let mut reset_hint = None;
+
+    for key in window_keys {
+        if let Some(node) = entry.get(*key) {
+            if node.is_null() {
+                continue;
+            }
+            if percent.is_none() {
+                percent = parse_percent_value(node);
+            }
+            if let Some(obj) = node.as_object() {
+                for rkey in ["resetAtMs", "resetsAtMs", "reset_at_ms", "resetAt", "resetsAt", "reset_at"] {
+                    if reset_hint.is_none() {
+                        if let Some(v) = obj.get(rkey) {
+                            reset_hint = parse_reset_field(v, now_ms);
+                        }
+                    }
+                }
+                for after_key in ["resetAfterMs", "reset_after_ms"] {
+                    if reset_hint.is_none() {
+                        if let Some(after_ms) = obj.get(after_key).and_then(Value::as_u64) {
+                            let ts = now_ms.saturating_add(after_ms);
+                            reset_hint = Some((ts, format_reset_countdown(ts, now_ms)));
+                        }
+                    }
+                }
+                for tkey in ["resetText", "reset_text", "error", "message"] {
+                    if reset_hint.is_none() {
+                        if let Some(s) = obj.get(tkey).and_then(Value::as_str) {
+                            reset_hint = parse_cooldown_reset_hint(s, now_ms);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if percent.is_none() {
+        for key in flat_percent_keys {
+            if let Some(v) = entry.get(*key) {
+                if let Some(p) = parse_percent_value(v) {
+                    percent = Some(p);
+                    break;
+                }
+            }
+        }
+    }
+
+    (percent, reset_hint)
+}
+
+fn match_rate_limit_entry<'a>(
+    entries: &'a [Value],
+    account_id: &str,
+    email: &str,
+) -> Option<&'a Value> {
+    entries.iter().find(|item| {
+        let by_account_id = item
+            .get("accountId")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s == account_id);
+        let by_id = item
+            .get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s == account_id);
+        let by_email = !email.is_empty()
+            && item
+                .get("email")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.eq_ignore_ascii_case(email));
+        by_account_id || by_id || by_email
+    })
+}
+
+fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccountQuota {
+    let Some(item) = entry else {
+        return OrcaAccountQuota {
+            source: "local".to_string(),
+            five_hour_percent: None,
+            seven_day_percent: None,
+            local_five_hour_steps: 0,
+            local_seven_day_steps: 0,
+            reset_at_ms: None,
+            reset_label: "本地统计".to_string(),
+            rate_limited: false,
+        };
+    };
+
+    let (five_hour_percent, five_reset) = extract_window_info(
+        item,
+        &["session", "fiveHour", "five_hour"],
+        &["fiveHourPercent", "five_hour_percent", "sessionPercent"],
+        now_ms,
+    );
+    let (seven_day_percent, seven_reset) = extract_window_info(
+        item,
+        &["weekly", "sevenDay", "seven_day"],
+        &["sevenDayPercent", "seven_day_percent", "weeklyPercent"],
+        now_ms,
+    );
+
+    let mut top_reset: Option<(u64, String)> = None;
+    for rkey in ["resetAtMs", "resetsAtMs", "reset_at_ms", "resetAt", "resetsAt", "reset_at"] {
+        if top_reset.is_none() {
+            if let Some(v) = item.get(rkey) {
+                top_reset = parse_reset_field(v, now_ms);
+            }
+        }
+    }
+    for after_key in ["resetAfterMs", "reset_after_ms"] {
+        if top_reset.is_none() {
+            if let Some(after_ms) = item.get(after_key).and_then(Value::as_u64) {
+                let ts = now_ms.saturating_add(after_ms);
+                top_reset = Some((ts, format_reset_countdown(ts, now_ms)));
+            }
+        }
+    }
+
+    let mut cooldown_hint: Option<(u64, String)> = None;
+    for tkey in ["error", "message", "resetText", "reset_text", "status"] {
+        if cooldown_hint.is_none() {
+            if let Some(s) = item.get(tkey).and_then(Value::as_str) {
+                cooldown_hint = parse_cooldown_reset_hint(s, now_ms);
+            }
+        }
+    }
+
+    let status_lower = item
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let explicit_limited = item.get("rateLimited").and_then(Value::as_bool) == Some(true)
+        || item.get("limitReached").and_then(Value::as_bool) == Some(true)
+        || matches!(status_lower.as_str(), "rate_limited" | "ratelimited" | "cooldown" | "limited");
+
+    let rate_limited = explicit_limited
+        || cooldown_hint.is_some()
+        || five_hour_percent.is_some_and(|p| p >= 100)
+        || seven_day_percent.is_some_and(|p| p >= 100);
+
+    let chosen_reset = five_reset.or(seven_reset).or(top_reset).or(cooldown_hint);
+
+    if five_hour_percent.is_some() || seven_day_percent.is_some() {
+        let (reset_at_ms, reset_label) = match chosen_reset {
+            Some((ts, label)) => (if ts > now_ms { Some(ts) } else { None }, label),
+            None => (
+                None,
+                if rate_limited {
+                    "已达限流".to_string()
+                } else {
+                    "官方配额".to_string()
+                },
+            ),
+        };
+        return OrcaAccountQuota {
+            source: "official".to_string(),
+            five_hour_percent,
+            seven_day_percent,
+            local_five_hour_steps: 0,
+            local_seven_day_steps: 0,
+            reset_at_ms,
+            reset_label,
+            rate_limited,
+        };
+    }
+
+    if rate_limited {
+        let (reset_at_ms, reset_label) = match chosen_reset {
+            Some((ts, label)) => (if ts > now_ms { Some(ts) } else { None }, label),
+            None => (None, "限流冷却中".to_string()),
+        };
+        return OrcaAccountQuota {
+            source: "cooldown".to_string(),
+            five_hour_percent: None,
+            seven_day_percent: None,
+            local_five_hour_steps: 0,
+            local_seven_day_steps: 0,
+            reset_at_ms,
+            reset_label,
+            rate_limited: true,
+        };
+    }
+
+    OrcaAccountQuota {
+        source: "local".to_string(),
+        five_hour_percent: None,
+        seven_day_percent: None,
+        local_five_hour_steps: 0,
+        local_seven_day_steps: 0,
+        reset_at_ms: None,
+        reset_label: "本地统计".to_string(),
+        rate_limited: false,
+    }
+}
+
+/// 解析 `orca account list --json` 的真实标准输出为账号状态快照。
+pub fn parse_orca_account_list(bytes: &[u8], now_ms: u64) -> Option<OrcaAccountsSnapshot> {
+    let clean = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
+    let val: Value = serde_json::from_slice(clean).ok()?;
+    if val.get("ok").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let antigravity = val.pointer("/result/antigravity")?;
+    let raw_accounts = antigravity.get("accounts")?.as_array()?;
+    let active_account_id = antigravity
+        .get("activeAccountId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let selected_account_id = antigravity
+        .get("selectedAccountId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let rate_limits = val
+        .pointer("/result/rateLimits/antigravityAccounts")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let mut accounts = Vec::with_capacity(raw_accounts.len());
+    for item in raw_accounts {
+        let Some(id) = item
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let email = item
+            .get("email")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let short_label = if email.is_empty() {
+            abbreviate_account_email(id)
+        } else {
+            abbreviate_account_email(&email)
+        };
+        let auth_method = item
+            .get("authMethod")
+            .and_then(Value::as_str)
+            .unwrap_or("consumer")
+            .trim()
+            .to_string();
+        let active = active_account_id.as_deref() == Some(id);
+        let selected = selected_account_id.as_deref() == Some(id);
+        let rate_entry = match_rate_limit_entry(rate_limits, id, &email);
+        let quota = build_quota_from_rate_limit(rate_entry, now_ms);
+
+        accounts.push(OrcaAccountItem {
+            id: id.to_string(),
+            email,
+            short_label,
+            auth_method,
+            active,
+            selected,
+            quota,
+        });
+    }
+
+    Some(OrcaAccountsSnapshot {
+        available: true,
+        accounts,
+        active_account_id,
+        checked_at_ms: now_ms,
+        error: None,
+    })
+}
+
+/// 规范化关注账号列表：去除空白与控制字符、去重、最多保留 2 个。
+pub fn normalize_tracked_account_ids(ids: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(MAX_TRACKED_ORCA_ACCOUNTS);
+    for raw in ids {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+            continue;
+        }
+        if !out.iter().any(|existing: &String| existing == trimmed) {
+            out.push(trimmed.to_string());
+            if out.len() >= MAX_TRACKED_ORCA_ACCOUNTS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// 按配置优先选出最多 2 个展示账号，不足 2 个时按列表顺序补齐。
+#[allow(dead_code)]
+pub fn select_tracked_accounts<'a>(
+    accounts: &'a [OrcaAccountItem],
+    tracked_ids: &[String],
+) -> Vec<&'a OrcaAccountItem> {
+    let normalized = normalize_tracked_account_ids(tracked_ids);
+    let mut picked: Vec<&'a OrcaAccountItem> = Vec::with_capacity(MAX_TRACKED_ORCA_ACCOUNTS);
+    for tid in &normalized {
+        if let Some(acc) = accounts.iter().find(|a| a.id == *tid) {
+            if !picked.iter().any(|p| p.id == acc.id) {
+                picked.push(acc);
+            }
+        }
+        if picked.len() >= MAX_TRACKED_ORCA_ACCOUNTS {
+            return picked;
+        }
+    }
+    for acc in accounts {
+        if !picked.iter().any(|p| p.id == acc.id) {
+            picked.push(acc);
+            if picked.len() >= MAX_TRACKED_ORCA_ACCOUNTS {
+                break;
+            }
+        }
+    }
+    picked
+}
+
+// === TAURI_COMMANDS ===
+
+use crate::{windows, AppState};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{atomic::Ordering, Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, Emitter, Manager};
+
+const FIVE_HOURS_MS: u64 = 5 * 3600 * 1000;
+const SEVEN_DAYS_MS: u64 = 7 * 24 * 3600 * 1000;
+const LOCAL_FIVE_HOUR_STEP_CAP: u32 = 30;
+const LOCAL_SEVEN_DAY_STEP_CAP: u32 = 150;
+
+static SWITCH_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// 供 Tauri 状态管理的最新 Orca 多账号快照。
+#[derive(Default)]
+pub struct OrcaAccountsState(pub Arc<Mutex<OrcaAccountsSnapshot>>);
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis().min(u64::MAX as u128) as u64)
+        .unwrap_or(0)
+}
+
+fn system_time_to_epoch_ms(time: SystemTime) -> Option<u64> {
+    time.duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_millis().min(u64::MAX as u128) as u64)
+}
+
+/// 创建无窗口、无标准输入的后台子进程命令（Windows 强制设置 CREATE_NO_WINDOW）。
+fn headless_command(exe: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd.stdin(Stdio::null());
+    cmd
+}
+
+/// 按约定优先级解析本机官方 `orca` CLI 路径。
+fn resolve_orca_cli_path() -> PathBuf {
+    if let Ok(Some(cfg)) = crate::approvals::orca::load_config() {
+        let trimmed = cfg.cli_path.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            if p.is_file() {
+                return p;
+            }
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        for rel in [
+            "Programs/orca/resources/cli/orca.exe",
+            "Programs/orca/resources/bin/orca.exe",
+            "Programs/orca/orca.exe",
+        ] {
+            let candidate = local.join(rel);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from("orca")
+}
+
+/// 纯只读扫描 `%USERPROFILE%\.gemini\antigravity-cli\brain` 下近期活跃会话与产物目录修改时间，
+/// 不读取任何文件内容、不触碰任何凭据或插件数据。
+fn scan_local_antigravity_brain_steps(brain_dir: &Path, now_ms: u64) -> (u32, u32) {
+    let Ok(entries) = fs::read_dir(brain_dir) else {
+        return (0, 0);
+    };
+    let mut steps_5h: u32 = 0;
+    let mut steps_7d: u32 = 0;
+    let mut scanned_dirs: usize = 0;
+
+    for entry in entries.flatten() {
+        if scanned_dirs >= 400 {
+            break;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        scanned_dirs += 1;
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let Some(dir_ms) = meta.modified().ok().and_then(system_time_to_epoch_ms) else {
+            continue;
+        };
+        let age_ms = now_ms.saturating_sub(dir_ms);
+        if age_ms > SEVEN_DAYS_MS {
+            continue;
+        }
+
+        // 会话目录本身算 1 次近期会话；若存在 `.system_generated/steps` 子目录则按其子项计数。
+        let mut dir_5h = u32::from(age_ms <= FIVE_HOURS_MS);
+        let mut dir_7d = 1u32;
+        let steps_dir = entry.path().join(".system_generated").join("steps");
+        if let Ok(step_entries) = fs::read_dir(&steps_dir) {
+            for step in step_entries.flatten().take(200) {
+                if let Some(step_ms) = step
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(system_time_to_epoch_ms)
+                {
+                    let step_age = now_ms.saturating_sub(step_ms);
+                    if step_age <= SEVEN_DAYS_MS {
+                        dir_7d = dir_7d.saturating_add(1);
+                        if step_age <= FIVE_HOURS_MS {
+                            dir_5h = dir_5h.saturating_add(1);
+                        }
+                    }
+                }
+            }
+        }
+        steps_5h = steps_5h.saturating_add(dir_5h);
+        steps_7d = steps_7d.saturating_add(dir_7d);
+    }
+    (steps_5h, steps_7d)
+}
+
+fn supplement_local_active_stats(snapshot: &mut OrcaAccountsSnapshot, now_ms: u64) {
+    let needs_local = snapshot
+        .accounts
+        .iter()
+        .any(|acc| acc.active && acc.quota.source == "local");
+    if !needs_local {
+        return;
+    }
+    let Some(home) = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    else {
+        return;
+    };
+    let brain_dir = home.join(".gemini").join("antigravity-cli").join("brain");
+    let (steps_5h, steps_7d) = scan_local_antigravity_brain_steps(&brain_dir, now_ms);
+
+    for acc in &mut snapshot.accounts {
+        if acc.active && acc.quota.source == "local" {
+            acc.quota.local_five_hour_steps = steps_5h;
+            acc.quota.local_seven_day_steps = steps_7d;
+            acc.quota.five_hour_percent =
+                estimate_local_activity_percent(steps_5h, LOCAL_FIVE_HOUR_STEP_CAP);
+            acc.quota.seven_day_percent =
+                estimate_local_activity_percent(steps_7d, LOCAL_SEVEN_DAY_STEP_CAP);
+            acc.quota.source = "local".to_string();
+            acc.quota.reset_label = "本地统计".to_string();
+        }
+    }
+}
+
+fn query_orca_accounts_sync() -> OrcaAccountsSnapshot {
+    let now_ms = now_epoch_ms();
+    let cli = resolve_orca_cli_path();
+    let output = match headless_command(&cli)
+        .args(["account", "list", "--json"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+    {
+        Ok(out) => out,
+        Err(_) => {
+            return OrcaAccountsSnapshot {
+                available: false,
+                accounts: Vec::new(),
+                active_account_id: None,
+                checked_at_ms: now_ms,
+                error: Some("未检测到 Orca CLI".to_string()),
+            };
+        }
+    };
+
+    if !output.status.success() {
+        return OrcaAccountsSnapshot {
+            available: false,
+            accounts: Vec::new(),
+            active_account_id: None,
+            checked_at_ms: now_ms,
+            error: Some("Orca 账号查询失败".to_string()),
+        };
+    }
+
+    let Some(mut snapshot) = parse_orca_account_list(&output.stdout, now_ms) else {
+        return OrcaAccountsSnapshot {
+            available: false,
+            accounts: Vec::new(),
+            active_account_id: None,
+            checked_at_ms: now_ms,
+            error: Some("无法解析 Orca 账号列表".to_string()),
+        };
+    };
+
+    supplement_local_active_stats(&mut snapshot, now_ms);
+    snapshot
+}
+
+fn validate_account_id(account_id: &str) -> Result<&str, String> {
+    let trimmed = account_id.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 || trimmed.chars().any(char::is_control) {
+        return Err("账号标识无效".into());
+    }
+    Ok(trimmed)
+}
+
+fn execute_select_orca_account(account_id: &str) -> Result<(), String> {
+    let id = validate_account_id(account_id)?;
+    // 单测隔离护栏：测试编译下严禁触碰宿主真实 Orca 账号状态。
+    #[cfg(test)]
+    {
+        let _ = id;
+        return Err("测试模式下禁止执行真实账号切换".into());
+    }
+    #[cfg(not(test))]
+    {
+        let cli = resolve_orca_cli_path();
+        let output = headless_command(&cli)
+            .args([
+                "account",
+                "select",
+                "--agent",
+                "antigravity",
+                "--account",
+                id,
+                "--json",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|_| "无法启动 Orca CLI 切换账号".to_string())?;
+        if !output.status.success() {
+            return Err("Orca CLI 切换账号失败".into());
+        }
+        let clean = output
+            .stdout
+            .strip_prefix(&[0xef, 0xbb, 0xbf])
+            .unwrap_or(&output.stdout);
+        if let Ok(val) = serde_json::from_slice::<Value>(clean) {
+            if val.get("ok").and_then(Value::as_bool) == Some(false) {
+                return Err("Orca 拒绝切换到该账号".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+fn store_and_broadcast(app: &AppHandle, snapshot: OrcaAccountsSnapshot) -> OrcaAccountsSnapshot {
+    if let Some(state) = app.try_state::<OrcaAccountsState>() {
+        *state.0.lock().unwrap_or_else(|e| e.into_inner()) = snapshot.clone();
+    }
+    let _ = app.emit_to(windows::BAR, ORCA_ACCOUNTS_EVENT, &snapshot);
+    let _ = app.emit_to(windows::SETTINGS, ORCA_ACCOUNTS_EVENT, &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn orca_accounts_snapshot(state: tauri::State<'_, OrcaAccountsState>) -> OrcaAccountsSnapshot {
+    state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+#[tauri::command]
+pub async fn refresh_orca_accounts(app: AppHandle) -> Result<OrcaAccountsSnapshot, String> {
+    let handle = app.clone();
+    let snapshot = tauri::async_runtime::spawn_blocking(query_orca_accounts_sync)
+        .await
+        .map_err(|_| "查询 Orca 账号中断".to_string())?;
+    Ok(store_and_broadcast(&handle, snapshot))
+}
+
+#[tauri::command]
+pub async fn select_orca_account(
+    app: AppHandle,
+    account_id: String,
+) -> Result<OrcaAccountsSnapshot, String> {
+    let _guard = SWITCH_GATE.lock().await;
+    let handle = app.clone();
+    let snapshot = tauri::async_runtime::spawn_blocking(move || -> Result<OrcaAccountsSnapshot, String> {
+        execute_select_orca_account(&account_id)?;
+        Ok(query_orca_accounts_sync())
+    })
+    .await
+    .map_err(|_| "切换 Orca 账号中断".to_string())??;
+    Ok(store_and_broadcast(&handle, snapshot))
+}
+
+/// 启动 Orca 无头多账号低频监视线程（60 秒节流，仅在开启且灵动岛可见且非休眠细线态时执行）。
+pub fn start(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("island-orca-accounts".into())
+        .spawn(move || {
+            let mut last_poll: Option<Instant> = None;
+            let mut ever_available = false;
+
+            while app.state::<AppState>().running.load(Ordering::Relaxed) {
+                let ui = app.state::<AppState>().ui.snapshot();
+                let show = ui.island_appearance.show_orca_accounts;
+                let demand = app
+                    .state::<AppState>()
+                    .provider_demand
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let bar_visible = if demand.synced {
+                    demand.bar_visible
+                } else {
+                    app.get_webview_window(windows::BAR)
+                        .and_then(|w| w.is_visible().ok())
+                        .unwrap_or(false)
+                };
+                let tucked = if demand.synced {
+                    demand.tucked || ui.fullscreen_suppressed
+                } else {
+                    ui.fullscreen_suppressed
+                };
+                let demand_allows = !demand.synced || demand.want_orca_accounts;
+                let active = show && bar_visible && !tucked && demand_allows;
+
+                if active {
+                    let due = last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(60));
+                    if due {
+                        last_poll = Some(Instant::now());
+                        let snapshot = query_orca_accounts_sync();
+                        if snapshot.available {
+                            ever_available = true;
+                            store_and_broadcast(&app, snapshot);
+                        } else if ever_available {
+                            // 曾经可用后临时失败时静默更新状态，未安装 Orca 时不反复报错刷屏。
+                            ever_available = false;
+                            store_and_broadcast(&app, snapshot);
+                        }
+                    }
+                }
+
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        })
+        .ok();
+}
+
+#[cfg(test)]
+mod command_guardrail_tests {
+    use super::*;
+
+    #[test]
+    fn blocks_real_account_switch_in_test_builds_and_validates_id() {
+        assert!(validate_account_id("   ").is_err());
+        assert!(validate_account_id("bad\nid").is_err());
+        let err = execute_select_orca_account("d989f514-cca8-4735-88b4-2919e7cf7cab").unwrap_err();
+        assert!(err.contains("测试模式下禁止执行真实账号切换"));
+    }
+}
+
+// === TESTS ===
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn abbreviates_account_emails_consistently() {
+        assert_eq!(abbreviate_account_email(""), "");
+        assert_eq!(abbreviate_account_email("alice@gmail.com"), "alice");
+        assert_eq!(
+            abbreviate_account_email("zhengdong2524@gmail.com"),
+            "zheng…24"
+        );
+        assert_eq!(
+            abbreviate_account_email("arufuburu958@gmail.com"),
+            "arufu…58"
+        );
+    }
+
+    #[test]
+    fn parses_cooldown_hints_and_formats_countdowns() {
+        let now = 1_000_000_000;
+        assert_eq!(format_reset_countdown(now, now), "即将重置");
+        assert_eq!(format_reset_countdown(now + 30_000, now), "1m 内重置");
+        assert_eq!(
+            format_reset_countdown(now + 45 * 60_000, now),
+            "45m 后重置"
+        );
+        assert_eq!(
+            format_reset_countdown(now + (2 * 3600 + 15 * 60) * 1000, now),
+            "2h 15m 后重置"
+        );
+
+        let (ts1, label1) =
+            parse_cooldown_reset_hint("usageLimitReached: Resets in 2h 15m", now).unwrap();
+        assert_eq!(ts1, now + (2 * 3600 + 15 * 60) * 1000);
+        assert_eq!(label1, "2h 15m 后重置");
+
+        let (ts2, label2) = parse_cooldown_reset_hint("Resets in 45m", now).unwrap();
+        assert_eq!(ts2, now + 45 * 60 * 1000);
+        assert_eq!(label2, "45m 后重置");
+
+        let (ts3, label3) = parse_cooldown_reset_hint("rate limit exceeded", now).unwrap();
+        assert_eq!(ts3, now);
+        assert_eq!(label3, "限流冷却中");
+
+        assert!(parse_cooldown_reset_hint("healthy", now).is_none());
+    }
+
+    #[test]
+    fn parses_real_orca_account_list_with_and_without_official_rate_limits() {
+        let now = 1_795_922_050_000u64;
+        let real_empty_limits = r#"{
+          "ok": true,
+          "result": {
+            "rateLimits": {
+              "antigravityAccounts": []
+            },
+            "antigravity": {
+              "accounts": [
+                {
+                  "id": "acc-1",
+                  "email": "potirafgag@gmail.com",
+                  "authMethod": "consumer"
+                },
+                {
+                  "id": "acc-2",
+                  "email": "zhengdong2524@gmail.com",
+                  "authMethod": "consumer"
+                }
+              ],
+              "activeAccountId": "acc-2",
+              "selectedAccountId": "acc-2"
+            }
+          }
+        }"#;
+        let snap = parse_orca_account_list(real_empty_limits.as_bytes(), now).unwrap();
+        assert!(snap.available);
+        assert_eq!(snap.active_account_id.as_deref(), Some("acc-2"));
+        assert_eq!(snap.accounts.len(), 2);
+        assert!(!snap.accounts[0].active);
+        assert!(snap.accounts[1].active);
+        assert!(snap.accounts[1].selected);
+        assert_eq!(snap.accounts[1].short_label, "zheng…24");
+        assert_eq!(snap.accounts[1].quota.source, "local");
+        assert_eq!(snap.accounts[1].quota.reset_label, "本地统计");
+        assert_eq!(snap.accounts[1].quota.five_hour_percent, None);
+
+        let with_official_limits = r#"{
+          "ok": true,
+          "result": {
+            "rateLimits": {
+              "antigravityAccounts": [
+                {
+                  "accountId": "acc-1",
+                  "session": { "usedPercent": 42, "resetAt": 1795924750000 },
+                  "weekly": { "usedPercent": 18 }
+                },
+                {
+                  "email": "zhengdong2524@gmail.com",
+                  "error": "usageLimitReached · Resets in 2h 15m"
+                }
+              ]
+            },
+            "antigravity": {
+              "accounts": [
+                { "id": "acc-1", "email": "potirafgag@gmail.com", "authMethod": "consumer" },
+                { "id": "acc-2", "email": "zhengdong2524@gmail.com", "authMethod": "consumer" }
+              ],
+              "activeAccountId": "acc-2",
+              "selectedAccountId": "acc-2"
+            }
+          }
+        }"#;
+        let snap2 = parse_orca_account_list(with_official_limits.as_bytes(), now).unwrap();
+        assert_eq!(snap2.accounts[0].quota.source, "official");
+        assert_eq!(snap2.accounts[0].quota.five_hour_percent, Some(42));
+        assert_eq!(snap2.accounts[0].quota.seven_day_percent, Some(18));
+        assert_eq!(snap2.accounts[0].quota.reset_label, "45m 后重置");
+        assert!(!snap2.accounts[0].quota.rate_limited);
+
+        assert_eq!(snap2.accounts[1].quota.source, "cooldown");
+        assert!(snap2.accounts[1].quota.rate_limited);
+        assert_eq!(snap2.accounts[1].quota.reset_label, "2h 15m 后重置");
+    }
+
+    #[test]
+    fn normalizes_and_selects_up_to_two_tracked_accounts() {
+        let raw = vec![
+            "  acc-2 ".to_string(),
+            "".to_string(),
+            "acc-2".to_string(),
+            "bad\nid".to_string(),
+            "acc-3".to_string(),
+            "acc-1".to_string(),
+        ];
+        assert_eq!(normalize_tracked_account_ids(&raw), vec!["acc-2", "acc-3"]);
+
+        let mk = |id: &str| OrcaAccountItem {
+            id: id.to_string(),
+            email: format!("{id}@gmail.com"),
+            short_label: id.to_string(),
+            auth_method: "consumer".to_string(),
+            active: false,
+            selected: false,
+            quota: OrcaAccountQuota::default(),
+        };
+        let list = vec![mk("acc-1"), mk("acc-2"), mk("acc-3")];
+
+        let chosen_exact = select_tracked_accounts(&list, &["acc-3".into(), "acc-1".into()]);
+        assert_eq!(
+            chosen_exact.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            vec!["acc-3", "acc-1"]
+        );
+
+        let chosen_filled = select_tracked_accounts(&list, &["acc-3".into(), "missing".into()]);
+        assert_eq!(
+            chosen_filled.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            vec!["acc-3", "acc-1"]
+        );
+
+        let chosen_default = select_tracked_accounts(&list, &[]);
+        assert_eq!(
+            chosen_default.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            vec!["acc-1", "acc-2"]
+        );
+    }
+
+    #[test]
+    fn estimate_local_activity_percent_returns_none_when_zero() {
+        assert_eq!(estimate_local_activity_percent(0, 30), None);
+        assert_eq!(estimate_local_activity_percent(15, 30), Some(50));
+        assert_eq!(estimate_local_activity_percent(99, 30), Some(100));
+    }
+}

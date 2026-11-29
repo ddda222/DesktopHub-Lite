@@ -29,6 +29,7 @@ mod launcher;
 mod logging;
 mod mail;
 mod ocr;
+mod orca_accounts;
 mod pack_scripts;
 mod peripherals;
 mod snippets;
@@ -95,6 +96,7 @@ pub struct AppState {
     shortcuts: Mutex<desktop_support::Shortcuts>,
     update_status: Mutex<Option<desktop_features::UpdateStatus>>,
     update_check_gate: tokio::sync::Mutex<()>,
+    provider_demand: Mutex<state::ProviderDemand>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -572,6 +574,34 @@ async fn set_keep_capsule_visible(app: AppHandle, keep_visible: bool) -> Result<
     })
     .await
     .map_err(|_| "胶囊常驻设置保存中断".to_string())?
+}
+
+/// 同步前端当前按需订阅的后台采集维度，未同步前按全量允许回退。
+#[tauri::command]
+fn sync_provider_demand(state: State<'_, AppState>, mut demand: state::ProviderDemand) {
+    demand.synced = true;
+    *state
+        .provider_demand
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = demand;
+}
+
+/// 设置灵动岛重点关注的 Orca 账号列表（最多 2 个）与展示开关，落盘并广播到所有窗口。
+#[tauri::command]
+fn set_orca_tracked_accounts(
+    app: AppHandle,
+    account_ids: Vec<String>,
+    show_orca_accounts: Option<bool>,
+) -> Result<UiState, String> {
+    let normalized = orca_accounts::normalize_tracked_account_ids(&account_ids);
+    let next = update_ui_preferences(&app, |ui| {
+        ui.island_appearance.orca_tracked_account_ids = normalized;
+        if let Some(show) = show_orca_accounts {
+            ui.island_appearance.show_orca_accounts = show;
+        }
+    })?;
+    broadcast_ui(&app);
+    Ok(next)
 }
 
 // ---------------------------------------------------------------- 应用命令
@@ -1380,6 +1410,7 @@ pub fn run() {
             app.manage(file_shelf::ShelfHistory::default());
             app.manage(peripherals::PeripheralBatteryState::default());
             app.manage(approvals::orca::OrcaStatusState::default());
+            app.manage(orca_accounts::OrcaAccountsState::default());
             app.manage(AppState {
                 island_reading_explanation: AtomicBool::new(false),
                 store,
@@ -1421,6 +1452,7 @@ pub fn run() {
                 shortcuts: Mutex::new(shortcuts),
                 update_status: Mutex::new(None),
                 update_check_gate: tokio::sync::Mutex::new(()),
+                provider_demand: Mutex::new(state::ProviderDemand::default()),
             });
             app_pack::recover_pending_backup(&handle);
             desktop_features::heal_startup_on_boot(&handle);
@@ -1437,6 +1469,7 @@ pub fn run() {
             telemetry::start(handle.clone());
             peripherals::start(handle.clone());
             approvals::start(handle.clone());
+            orca_accounts::start(handle.clone());
             mail::start(handle.clone());
             audio::start_device_watch(handle.clone());
             app_discovery::start(handle.clone());
@@ -1626,6 +1659,11 @@ pub fn run() {
             approvals::setup::disconnect_approval_agent,
             approvals::orca::focus_orca_window,
             approvals::orca::orca_status,
+            orca_accounts::orca_accounts_snapshot,
+            orca_accounts::refresh_orca_accounts,
+            orca_accounts::select_orca_account,
+            set_orca_tracked_accounts,
+            sync_provider_demand,
             mail::mail_accounts,
             mail::open_mail_setup_page,
             mail::bind_mail_account,

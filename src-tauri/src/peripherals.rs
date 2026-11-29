@@ -1297,14 +1297,24 @@ pub fn start(app: tauri::AppHandle) {
             let mut was_enabled = false;
 
             while app.state::<AppState>().running.load(Ordering::Relaxed) {
-                let ui = app.state::<AppState>().ui.snapshot();
+                let state = app.state::<AppState>();
+                let ui = state.ui.snapshot();
+                let demand = state
+                    .provider_demand
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
                 let enabled = ui.island_appearance.telemetry_peripherals;
-                let bar_visible = app
-                    .get_webview_window(windows::BAR)
-                    .and_then(|w| w.is_visible().ok())
-                    .unwrap_or(false);
-                // 只要开启了键鼠电量且灵动岛处于运行可见状态，每 60 秒低频读取一次（含全屏/最大化避让期，避免错过低电预警）。
-                let active = enabled && bar_visible;
+                let bar_visible = if demand.synced {
+                    demand.bar_visible
+                } else {
+                    app.get_webview_window(windows::BAR)
+                        .and_then(|w| w.is_visible().ok())
+                        .unwrap_or(false)
+                };
+                let demand_allows = !demand.synced || demand.want_peripherals;
+                // 只要开启了键鼠电量、前端需求允许且灵动岛可见，每 60 秒低频读取一次。
+                let active = enabled && demand_allows && bar_visible;
 
                 if active {
                     let due = !was_enabled
@@ -1338,7 +1348,7 @@ pub fn start(app: tauri::AppHandle) {
                     let _ = app.emit_to(windows::BAR, PERIPHERALS_EVENT, &empty);
                 }
 
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(Duration::from_secs(if active { 2 } else { 5 }));
             }
         })
         .ok();

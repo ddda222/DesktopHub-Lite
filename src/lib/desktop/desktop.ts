@@ -56,6 +56,10 @@ export interface IslandAppearance {
   telemetryMemory: boolean
   telemetryPeripherals: boolean
   showAppNames: boolean
+  /** 灵动岛置顶对比的 Orca 账号 ID（最多 2 个；为空时按默认顺序展示前 2 个） */
+  orcaTrackedAccountIds: string[]
+  /** 是否在灵动岛胶囊中显示 Orca 双账号状态环 */
+  showOrcaAccounts: boolean
 }
 
 export interface PeripheralBattery {
@@ -85,6 +89,61 @@ export interface OrcaStatusSnapshot {
   tooltip: string
 }
 
+/** 单个 Orca 托管账号的用量与冷却配额快照 */
+export interface OrcaAccountQuota {
+  source: 'official' | 'local' | 'cooldown' | 'unknown'
+  fiveHourPercent: number | null
+  sevenDayPercent: number | null
+  localFiveHourSteps: number
+  localSevenDaySteps: number
+  resetAtMs: number | null
+  resetLabel: string
+  rateLimited: boolean
+}
+
+/** Orca 托管账号条目 */
+export interface OrcaAccountItem {
+  id: string
+  email: string
+  shortLabel: string
+  authMethod: string
+  active: boolean
+  selected: boolean
+  quota: OrcaAccountQuota
+}
+
+/** Orca 托管账号总览快照 */
+export interface OrcaAccountsSnapshot {
+  available: boolean
+  accounts: OrcaAccountItem[]
+  activeAccountId: string | null
+  checkedAtMs: number
+  error: string | null
+}
+
+/** Orca 会话关键状态脉冲提醒 */
+export interface OrcaPulseNotice {
+  sessionId: string
+  phase: 'done' | 'waiting' | 'blocked'
+  title: string
+  summary: string
+  tooltip: string
+  timestampMs: number
+}
+
+/** 按需采集订阅信号，通知宿主仅在需要时开启对应采集器 */
+export interface ProviderDemand {
+  barVisible: boolean
+  tucked: boolean
+  expanded: boolean
+  wantNet: boolean
+  wantCpu: boolean
+  wantGpu: boolean
+  wantMemory: boolean
+  wantPeripherals: boolean
+  wantOrcaAccounts: boolean
+}
+
 export function defaultIslandAppearance(): IslandAppearance {
   return {
     scale: 100,
@@ -104,7 +163,9 @@ export function defaultIslandAppearance(): IslandAppearance {
     telemetryGpu: true,
     telemetryMemory: true,
     telemetryPeripherals: true,
-    showAppNames: true
+    showAppNames: true,
+    orcaTrackedAccountIds: [],
+    showOrcaAccounts: true
   }
 }
 
@@ -367,4 +428,43 @@ export async function describeTarget(target: string): Promise<TargetDescription 
 /** 由宿主确认窗口身份，动态窗口不依赖页面初始化时的元数据快照。 */
 export async function resolveWindowLabel(): Promise<void> {
   if (isDesktop) windowLabel = await invokeHost<string>("current_window_label")
+}
+
+// ---------------------------------------------------------------- Orca 账号看板与按需采集
+
+/** 设置灵动岛置顶对比的 Orca 账号列表与显示开关（跨窗口即时同步）。 */
+export async function requestOrcaTrackedAccounts(
+  accountIds: string[],
+  showOrcaAccounts?: boolean
+): Promise<UiState | null> {
+  if (!isDesktop) return null
+  return await invokeHost<UiState>('set_orca_tracked_accounts', { accountIds, showOrcaAccounts })
+}
+
+/** 读取当前缓存的 Orca 托管账号快照。 */
+export async function fetchOrcaAccountsSnapshot(): Promise<OrcaAccountsSnapshot | null> {
+  if (!isDesktop) return null
+  return await invokeHost<OrcaAccountsSnapshot>('orca_accounts_snapshot')
+}
+
+/** 主动通过本地 Orca CLI 无头通道刷新账号列表与用量。 */
+export async function refreshOrcaAccounts(): Promise<OrcaAccountsSnapshot | null> {
+  if (!isDesktop) return null
+  return await invokeHost<OrcaAccountsSnapshot>('refresh_orca_accounts')
+}
+
+/** 切换当前激活的 Orca 托管账号。 */
+export async function selectOrcaAccount(accountId: string): Promise<OrcaAccountsSnapshot | null> {
+  if (!isDesktop) return null
+  return await invokeHost<OrcaAccountsSnapshot>('select_orca_account', { accountId })
+}
+
+/** 向宿主同步前端当前可见状态与指标订阅需求（失败静默忽略）。 */
+export async function syncProviderDemand(demand: ProviderDemand): Promise<void> {
+  if (!isDesktop) return
+  try {
+    await invokeHost<void>('sync_provider_demand', { demand })
+  } catch {
+    // 静默忽略按需采集同步异常，避免干扰界面交互
+  }
 }

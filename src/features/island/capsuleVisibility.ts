@@ -15,18 +15,20 @@ export interface CapsuleTuckInput {
   expanded: boolean
   /** 当前是否存在紧急提醒（低电量 / 显卡高温等） */
   urgentFeedback: boolean
+  /** 当前是否处于 6.18 秒黄金通知脉冲浮出态（脉冲结束坍缩为静默微光点后恢复细线） */
+  pulseRevealing?: boolean
 }
 
 /**
  * 计算灵动岛当前是否应缩为顶部细线（tucked）。
  *
- * - 展开态或紧急提醒期间永不缩为细线；
+ * - 展开态、紧急提醒或 6.18s 黄金通知脉冲展示期间永不缩为细线；
  * - 未开启常驻胶囊时，沿用宿主 fullscreenSuppressed 行为；
  * - 开启常驻胶囊后，仅当明确处于真全屏避让（或宿主仅在真全屏时上报 fullscreenSuppressed）时才允许避让；
  *   当调用方显式给出 `exclusiveFullscreen === false` 时，即使残留 fullscreenSuppressed 也强制阻止缩细线。
  */
 export function resolveCapsuleTucked(input: CapsuleTuckInput): boolean {
-  if (input.expanded || input.urgentFeedback) return false
+  if (input.expanded || input.urgentFeedback || input.pulseRevealing) return false
   if (!input.fullscreenSuppressed) return false
   if (input.keepCapsuleVisible && input.exclusiveFullscreen === false) return false
   return true

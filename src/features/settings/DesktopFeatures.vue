@@ -17,15 +17,33 @@ import {
 } from '@/lib/islandShapes'
 import {
   defaultIslandAppearance,
+  fetchOrcaAccountsSnapshot,
   invokeHost,
   isDesktop,
   listenHost,
+  refreshOrcaAccounts,
+  type OrcaAccountItem,
+  type OrcaAccountQuota,
+  type OrcaAccountsSnapshot,
   type PeripheralBattery,
   type PeripheralBatterySnapshot
 } from '@/lib/desktop/desktop'
+import {
+  MAX_TRACKED_ORCA_ACCOUNTS,
+  normalizeTrackedAccountIds,
+  resolveDisplayedOrcaAccounts,
+  toggleTrackedAccountId
+} from '@/features/settings/orcaAccountSelection'
 import { pushToast, setIslandShape, setKeepCapsuleVisible, state } from '@/store'
 
-const appearance = ref({ ...defaultIslandAppearance(), ...state.ui.islandAppearance })
+function cloneAppearanceDraft() {
+  const base = { ...defaultIslandAppearance(), ...state.ui.islandAppearance }
+  base.orcaTrackedAccountIds = normalizeTrackedAccountIds(base.orcaTrackedAccountIds)
+  base.showOrcaAccounts = base.showOrcaAccounts ?? true
+  return base
+}
+
+const appearance = ref(cloneAppearanceDraft())
 const anchor = ref(state.ui.islandAnchor)
 const hoverMs = ref(state.ui.islandHoverMs)
 const leaveMs = ref(state.ui.islandLeaveMs)
@@ -55,9 +73,10 @@ const dirty = computed(() => signature() !== applied.value)
 const emit = defineEmits<{ 'dirty-change': [value: boolean] }>()
 watch(() => dirty.value || saving.value, value => emit('dirty-change', value), { immediate: true })
 function discardDraft(): void {
-  appearance.value = { ...defaultIslandAppearance(), ...state.ui.islandAppearance }
+  appearance.value = cloneAppearanceDraft()
   anchor.value = state.ui.islandAnchor; hoverMs.value = state.ui.islandHoverMs; leaveMs.value = state.ui.islandLeaveMs
   reducedMotion.value = state.ui.islandReducedMotion; applied.value = signature(); feedback.value = ''; failed.value = false
+  orcaReplaceHint.value = ''
 }
 watch(() => JSON.stringify([state.ui.islandAppearance, state.ui.islandAnchor, state.ui.islandHoverMs, state.ui.islandLeaveMs, state.ui.islandReducedMotion]), () => { if (!dirty.value && !saving.value) discardDraft() })
 watch(() => state.ui.islandAppearance.motion, motion => {
@@ -105,6 +124,141 @@ async function refreshPeripherals(): Promise<void> {
     pushToast(String(error), 'error')
   } finally {
     peripheralsBusy.value = false
+  }
+}
+
+// 非桌面浏览器预览态使用的模拟托管账号示例（绝不触发网络请求）
+const PREVIEW_ORCA_ACCOUNTS: OrcaAccountItem[] = [
+  {
+    id: 'preview-primary',
+    email: 'studio-main@example.dev',
+    shortLabel: '主号',
+    authMethod: 'oauth',
+    active: true,
+    selected: true,
+    quota: {
+      source: 'official',
+      fiveHourPercent: 28,
+      sevenDayPercent: 42,
+      localFiveHourSteps: 14,
+      localSevenDaySteps: 48,
+      resetAtMs: null,
+      resetLabel: '2 小时后重置',
+      rateLimited: false
+    }
+  },
+  {
+    id: 'preview-backup',
+    email: 'backup-node@example.dev',
+    shortLabel: '备号',
+    authMethod: 'oauth',
+    active: false,
+    selected: false,
+    quota: {
+      source: 'local',
+      fiveHourPercent: null,
+      sevenDayPercent: null,
+      localFiveHourSteps: 7,
+      localSevenDaySteps: 21,
+      resetAtMs: null,
+      resetLabel: '本地统计',
+      rateLimited: false
+    }
+  }
+]
+
+const orcaSnapshot = ref<OrcaAccountsSnapshot | null>(null)
+const orcaLoading = ref(false)
+const orcaBusy = ref(false)
+const orcaReplaceHint = ref('')
+let stopOrcaAccounts: (() => void) | null = null
+
+const orcaAccounts = computed<OrcaAccountItem[]>(() =>
+  isDesktop ? (orcaSnapshot.value?.accounts ?? []) : PREVIEW_ORCA_ACCOUNTS
+)
+const displayedOrcaIds = computed<Set<string>>(() => {
+  const displayed = resolveDisplayedOrcaAccounts(
+    orcaAccounts.value,
+    appearance.value.orcaTrackedAccountIds
+  )
+  return new Set(displayed.map(item => item.id))
+})
+const trackedOrcaIdSet = computed<Set<string>>(
+  () => new Set(normalizeTrackedAccountIds(appearance.value.orcaTrackedAccountIds))
+)
+
+/** 将单个 Orca 账号的配额来源与数值格式化为诚实的可读标签。 */
+function formatOrcaQuotaLabel(quota: OrcaAccountQuota): string {
+  switch (quota.source) {
+    case 'official': {
+      const fiveHour = quota.fiveHourPercent !== null ? `${Math.round(quota.fiveHourPercent)}%` : '--'
+      const sevenDay = quota.sevenDayPercent !== null ? ` · 7d ${Math.round(quota.sevenDayPercent)}%` : ''
+      return `官方 5h ${fiveHour}${sevenDay}`
+    }
+    case 'cooldown':
+      return quota.resetLabel ? `冷却中 · ${quota.resetLabel}` : '限流冷却中'
+    case 'local':
+      return `本地统计 · 5h ${quota.localFiveHourSteps} 次`
+    default:
+      return quota.rateLimited ? '限流冷却中' : '用量待同步'
+  }
+}
+
+/** 切换指定账号在灵动岛上的置顶对比状态，最多 2 个，选第 3 个时平滑替换最早选中项。 */
+function onToggleTrackedOrcaAccount(accountId: string): void {
+  const { nextIds, replacedOldest } = toggleTrackedAccountId(
+    appearance.value.orcaTrackedAccountIds ?? [],
+    accountId,
+    orcaAccounts.value.map(item => item.id)
+  )
+  appearance.value.orcaTrackedAccountIds = nextIds
+  orcaReplaceHint.value = replacedOldest
+    ? `已自动替换最早置顶账号，当前保持最多 ${MAX_TRACKED_ORCA_ACCOUNTS} 个同屏对比`
+    : ''
+}
+
+/** 挂载或重开设置时拉取缓存快照；若缓存为空则尝试走本地 Orca CLI 刷新一次。 */
+async function loadOrcaAccounts(): Promise<void> {
+  if (!isDesktop || orcaLoading.value || orcaBusy.value) return
+  orcaLoading.value = true
+  try {
+    const snap = await fetchOrcaAccountsSnapshot()
+    if (snap && snap.accounts.length > 0) {
+      orcaSnapshot.value = snap
+      return
+    }
+    if (snap) {
+      orcaSnapshot.value = snap
+    }
+    const refreshed = await refreshOrcaAccounts()
+    if (refreshed) {
+      orcaSnapshot.value = refreshed
+    }
+  } catch {
+    // 托管账号读取失败不打断其他设置项编辑与保存
+  } finally {
+    orcaLoading.value = false
+  }
+}
+
+/** 手动点击「刷新账号」时调用本地 Orca CLI 无头刷新。 */
+async function onRefreshOrcaAccounts(): Promise<void> {
+  if (orcaBusy.value) return
+  if (!isDesktop) {
+    orcaReplaceHint.value = '网页预览模式仅展示模拟示例账号'
+    return
+  }
+  orcaBusy.value = true
+  try {
+    const snap = await refreshOrcaAccounts()
+    if (snap) {
+      orcaSnapshot.value = snap
+      orcaReplaceHint.value = ''
+    }
+  } catch (error) {
+    pushToast(String(error), 'error')
+  } finally {
+    orcaBusy.value = false
   }
 }
 const wechatStatus = computed(() => {
@@ -215,6 +369,9 @@ function loadGeneralStatus(): void {
   void invokeHost<PeripheralBatterySnapshot>('peripheral_batteries')
     .then(snap => { peripherals.value = snap.devices })
     .catch(() => {})
+  if (appearance.value.showOrcaAccounts) {
+    void loadOrcaAccounts()
+  }
 }
 const anchorTrackEl = ref<HTMLElement | null>(null)
 const anchorPuckEl = ref<HTMLElement | null>(null)
@@ -306,6 +463,9 @@ onMounted(() => {
     void listenHost<PeripheralBatterySnapshot>('island-peripherals', snap => {
       peripherals.value = snap.devices
     }).then(off => { stopPeripherals = off }).catch(() => {})
+    void listenHost<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
+      orcaSnapshot.value = snap
+    }).then(off => { stopOrcaAccounts = off }).catch(() => {})
   }
   if (stickySentinelEl.value && typeof IntersectionObserver !== 'undefined') {
     const scrollRoot = stickySentinelEl.value.closest('.content')
@@ -326,15 +486,23 @@ onBeforeUnmount(() => {
   stickyObserver = null
   stopPeripherals?.()
   stopPeripherals = null
+  stopOrcaAccounts?.()
+  stopOrcaAccounts = null
+})
+watch(() => appearance.value.showOrcaAccounts, enabled => {
+  if (enabled && isDesktop && !orcaSnapshot.value) {
+    void loadOrcaAccounts()
+  }
 })
 watch(() => state.ui.settingsOpen, open => {
   if (!open) return
-  appearance.value = { ...defaultIslandAppearance(), ...state.ui.islandAppearance }
+  appearance.value = cloneAppearanceDraft()
   anchor.value = state.ui.islandAnchor
   hoverMs.value = state.ui.islandHoverMs
   leaveMs.value = state.ui.islandLeaveMs
   reducedMotion.value = state.ui.islandReducedMotion
   applied.value = signature(); feedback.value = ''; failed.value = false
+  orcaReplaceHint.value = ''
   loadGeneralStatus()
 })
 </script>
@@ -495,16 +663,33 @@ watch(() => state.ui.settingsOpen, open => {
         <input v-model="appearance.avoidFullscreen" class="sr-only" type="checkbox" />
         <MotionSwitch :checked="appearance.avoidFullscreen" as-decorative />
       </label>
-      <label class="set-row switch-row">
-        <span class="set-text">
-          <span class="set-label">在截图和屏幕共享中隐藏</span>
-          <span class="set-desc">仅隐藏灵动岛，本机屏幕仍可见，共享前请实测。</span>
-        </span>
-        <input v-model="appearance.hideFromCapture" class="sr-only" type="checkbox" :disabled="saving" aria-describedby="capture-scope" />
-        <MotionSwitch :checked="appearance.hideFromCapture" :disabled="saving" as-decorative />
-      </label>
+      <div class="privacy-capture-card" :class="{ 'is-armed': appearance.hideFromCapture || state.ui.islandAppearance.hideFromCapture }">
+        <label class="set-row switch-row privacy-capture-row">
+          <span class="set-text">
+            <span class="set-label">会议/录屏隐身（防共享屏幕与截图）</span>
+            <span class="set-desc">开启后灵动岛、设置窗口及所有子窗在共享屏幕、录屏与截图中同时隐身；本机屏幕仍正常可见。</span>
+          </span>
+          <input v-model="appearance.hideFromCapture" class="sr-only" type="checkbox" :disabled="saving" aria-describedby="capture-scope" />
+          <MotionSwitch :checked="appearance.hideFromCapture" :disabled="saving" as-decorative />
+        </label>
+        <div
+          v-if="appearance.hideFromCapture || state.ui.islandAppearance.hideFromCapture"
+          class="privacy-status-banner"
+          role="status"
+        >
+          <span class="privacy-status-dot" aria-hidden="true" />
+          <span class="privacy-status-copy">
+            会议隐身已开启：灵动岛、设置窗口、翻译窗与预览窗均已从共享屏幕与截图中隐藏；远程操作时可通过托盘重新打开设置恢复。
+            <template v-if="appearance.hideFromCapture && !state.ui.islandAppearance.hideFromCapture">
+              （草稿已开启，点击「应用设置」后全窗口生效）
+            </template>
+            <template v-else-if="!appearance.hideFromCapture && state.ui.islandAppearance.hideFromCapture">
+              （当前已取消勾选，点击「应用设置」后恢复可见）
+            </template>
+          </span>
+        </div>
+      </div>
     </div>
-    <p v-if="appearance.hideFromCapture" class="inline-feedback" role="status">远程操作时，你自己也可能看不到灵动岛。可从托盘打开设置，取消勾选并应用以恢复。</p>
     <p v-if="state.ui.islandCaptureError" class="inline-feedback error" role="alert">{{ state.ui.islandCaptureError }}。灵动岛已暂时隐藏，请重试应用设置，或关闭隐藏选项后应用。</p>
     <details>
       <summary>更多行为设置与捕获说明</summary>
@@ -520,12 +705,84 @@ watch(() => state.ui.settingsOpen, open => {
         <input v-model="appearance.autoCheckUpdates" class="sr-only" type="checkbox" />
         <MotionSwitch :checked="appearance.autoCheckUpdates" as-decorative />
       </label>
-      <p id="capture-scope" class="hint">捕获隐藏仅作用于胶囊、细线和展开面板；设置、独立翻译和钉图窗口仍可见。依赖 Windows 10 2004 及以上的支持，不保证所有采集方式生效。</p>
+      <p id="capture-scope" class="hint">全窗口生效（涵盖灵动岛、设置窗口、独立翻译窗、图片预览/钉图窗及新建子窗）；依赖 Windows 10 2004 及以上系统的显示亲和度支持，共享前建议实测确认。</p>
       <p class="hint">边缘光效使用 WebGL；系统减少动画或高对比度时停用光效。浅深色主题均保持正文不透明。</p>
-      <p v-if="isDesktop" class="hint">当前已应用：{{ state.ui.islandAppearance.hideFromCapture ? '隐藏灵动岛' : '允许捕获灵动岛' }}</p>
+      <p v-if="isDesktop" class="hint">当前已应用：{{ state.ui.islandAppearance.hideFromCapture ? '会议隐身已开启（全窗口从共享屏幕与截图中隐藏）' : '允许捕获桌面窗体' }}</p>
     </details>
     <p v-if="!validTiming" class="inline-feedback error" role="alert">展开延时需为 100–2000 毫秒，收起延时需为 100–4000 毫秒，大小需为 75%–125%。</p>
     <p v-if="!validTelemetry" class="inline-feedback error" role="alert">开启胶囊微读数时，请至少勾选一项系统指标。</p>
+
+    <h4 class="sub-title">Orca 双账号同屏看板 <span class="save-mode">纯 Orca 官方无头通道 · 零外网请求</span></h4>
+    <div class="card">
+      <label class="set-row switch-row">
+        <span class="set-text">
+          <span class="set-label">胶囊显示 Orca 双账号状态环</span>
+          <span class="set-desc">开启后可在灵动岛胶囊同屏对比至多 2 个主力账号配额环与会话脉冲；仅调用本机 Orca CLI 官方无头通道，零外网请求。</span>
+        </span>
+        <input v-model="appearance.showOrcaAccounts" class="sr-only" type="checkbox" />
+        <MotionSwitch :checked="appearance.showOrcaAccounts" as-decorative />
+      </label>
+      <GsapPresence
+        :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :exit="state.ui.islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }"
+        :transition="state.ui.islandReducedMotion ? INSTANT_TRANSITION : activeMotionPreset.popTransition"
+      >
+        <div v-if="appearance.showOrcaAccounts" key="orca-accounts-panel" class="orca-accounts-panel">
+          <div class="orca-accounts-toolbar">
+            <span class="hint hint-flush">
+              未勾选时默认展示前 2 个托管账号；最多选择 2 个同屏对比，选第 3 个将自动替换最早选中项
+            </span>
+            <div class="orca-accounts-actions">
+              <span v-if="!isDesktop" class="tag">预览示例</span>
+              <button type="button" class="btn btn-sm" :disabled="orcaBusy || orcaLoading" @click="onRefreshOrcaAccounts">
+                {{ orcaBusy ? '刷新中…' : '刷新账号' }}
+              </button>
+            </div>
+          </div>
+          <p v-if="orcaReplaceHint" class="inline-feedback" role="status">{{ orcaReplaceHint }}</p>
+          <div v-if="orcaAccounts.length" class="orca-accounts-list" role="group" aria-label="置顶对比的 Orca 账号">
+            <label
+              v-for="acc in orcaAccounts"
+              :key="acc.id"
+              class="orca-account-row"
+              :class="{
+                'is-tracked': trackedOrcaIdSet.has(acc.id),
+                'is-displayed': displayedOrcaIds.has(acc.id)
+              }"
+            >
+              <input
+                type="checkbox"
+                class="orca-account-check"
+                :checked="trackedOrcaIdSet.has(acc.id)"
+                @change="onToggleTrackedOrcaAccount(acc.id)"
+              />
+              <span class="orca-account-main">
+                <span class="orca-account-title">
+                  <span class="orca-account-email">{{ acc.email || acc.shortLabel || acc.id }}</span>
+                  <span v-if="acc.active" class="tag orca-tag-active">当前使用</span>
+                  <span v-if="trackedOrcaIdSet.has(acc.id)" class="tag orca-tag-pinned">已置顶</span>
+                  <span v-else-if="displayedOrcaIds.has(acc.id)" class="tag">默认展示</span>
+                </span>
+                <span class="orca-account-meta">
+                  <span>{{ formatOrcaQuotaLabel(acc.quota) }}</span>
+                  <span v-if="acc.quota.source === 'official' && acc.quota.resetLabel"> · {{ acc.quota.resetLabel }}</span>
+                  <span v-else-if="acc.quota.rateLimited && acc.quota.source !== 'cooldown'"> · 限流冷却中</span>
+                </span>
+              </span>
+            </label>
+          </div>
+          <div v-else class="orca-accounts-empty" role="status">
+            <p class="hint hint-flush">
+              {{ orcaLoading
+                ? '正在读取本机 Orca CLI 托管账号…'
+                : '暂未检测到可用的本机 Orca 托管账号（不影响其他灵动岛设置保存）。若尚未登录或刚切换账号，可稍后点击「刷新账号」。' }}
+            </p>
+            <p v-if="orcaSnapshot?.error" class="hint orca-error-hint">{{ orcaSnapshot.error }}</p>
+          </div>
+        </div>
+      </GsapPresence>
+    </div>
     <h4 class="sub-title">提醒与启动 <span class="save-mode">即时生效</span></h4>
     <div class="set-row">
       <span class="set-text"><span class="set-label">微信普通提醒</span><span class="set-desc" role="status">{{ isDesktop ? wechatStatus : '桌面版可用' }}。只接收关注提醒，不读取聊天内容。</span></span>
@@ -666,5 +923,106 @@ watch(() => state.ui.settingsOpen, open => {
 }
 .field-label output { float: right; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .advanced-fields { margin: 12px 0; }
+.privacy-capture-card {
+  border-bottom: 1px solid var(--line);
+  transition: background 150ms ease, border-color 150ms ease;
+}
+.privacy-capture-row { border-bottom: 0; }
+.privacy-status-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--accent, var(--text)) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent, var(--text)) 9%, var(--surface-2));
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.privacy-status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgb(52 211 153 / 0.22);
+}
+.privacy-status-copy { min-width: 0; overflow-wrap: anywhere; }
+.orca-accounts-panel {
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.orca-accounts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.orca-accounts-toolbar > .hint { flex: 1; min-width: 200px; }
+.orca-accounts-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.orca-accounts-list { display: flex; flex-direction: column; gap: 8px; }
+.orca-account-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.orca-account-row:hover { border-color: var(--line-strong); }
+.orca-account-row.is-tracked {
+  border-color: color-mix(in srgb, var(--accent, var(--text)) 45%, var(--line-strong));
+  background: color-mix(in srgb, var(--accent, var(--text)) 7%, var(--surface-2));
+}
+.orca-account-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--text);
+  cursor: pointer;
+}
+.orca-account-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.orca-account-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.orca-account-email {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.orca-tag-active {
+  color: #10b981;
+  border-color: rgb(16 185 129 / 0.35);
+  background: rgb(16 185 129 / 0.12);
+}
+.orca-tag-pinned {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.orca-account-meta {
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.orca-accounts-empty {
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px dashed var(--line-strong);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.orca-error-hint { margin: 0; font-size: 11.5px; color: var(--text-3); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--text-2); }
 </style>

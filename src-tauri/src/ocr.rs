@@ -650,6 +650,8 @@ pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
         }
     };
 
+    // 显示截图选区窗口前先同步会议隐身状态。
+    crate::capture_privacy::sync_new_window(&app, &window);
     let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(
         screen_x, screen_y,
     )));

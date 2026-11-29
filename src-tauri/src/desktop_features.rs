@@ -36,6 +36,10 @@ pub struct IslandAppearance {
     pub telemetry_memory: bool,
     pub telemetry_peripherals: bool,
     pub show_app_names: bool,
+    #[serde(default)]
+    pub orca_tracked_account_ids: Vec<String>,
+    #[serde(default = "IslandAppearance::default_show_orca_accounts")]
+    pub show_orca_accounts: bool,
 }
 impl Default for IslandAppearance {
     fn default() -> Self {
@@ -58,11 +62,18 @@ impl Default for IslandAppearance {
             telemetry_memory: true,
             telemetry_peripherals: true,
             show_app_names: true,
+            orca_tracked_account_ids: Vec::new(),
+            show_orca_accounts: true,
         }
     }
 }
 
 impl IslandAppearance {
+    /// 灵动岛默认开启 Orca 多账号状态展示。
+    pub fn default_show_orca_accounts() -> bool {
+        true
+    }
+
     // 保留旧配置字段以兼容便携数据，显示统一采用主题实底。
     pub fn solid(mut self) -> Self {
         self.preset = "classic".into();
@@ -101,6 +112,8 @@ impl IslandAppearance {
         if self.telemetry_mode != "off" && !self.has_any_telemetry_metric() {
             self.telemetry_mode = "off".into();
         }
+        self.orca_tracked_account_ids =
+            crate::orca_accounts::normalize_tracked_account_ids(&self.orca_tracked_account_ids);
         self
     }
 }
@@ -114,7 +127,9 @@ pub fn save_island_appearance(
     leave_ms: u32,
     reduced_motion: bool,
 ) -> Result<(), String> {
-    let appearance = appearance.solid();
+    let mut appearance = appearance.solid();
+    appearance.orca_tracked_account_ids =
+        crate::orca_accounts::normalize_tracked_account_ids(&appearance.orca_tracked_account_ids);
     if !(100..=2000).contains(&hover_ms) || !(100..=4000).contains(&leave_ms) {
         return Err("展开延时为 100–2000 毫秒，收起延时为 100–4000 毫秒".into());
     }

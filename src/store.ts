@@ -31,6 +31,7 @@ import {
   requestIslandShape,
   requestKeepCapsuleVisible,
   requestMotion,
+  requestOrcaTrackedAccounts,
   requestPanel,
   requestSettings,
   requestTheme,
@@ -413,6 +414,10 @@ function applyUiState(ui: UiState): void {
     baseAppearance.keepCapsuleVisible = keepCapsuleBusy
       ? Boolean(keepCapsule)
       : Boolean(ui.islandAppearance.keepCapsuleVisible)
+    baseAppearance.showOrcaAccounts = ui.islandAppearance.showOrcaAccounts !== false
+    baseAppearance.orcaTrackedAccountIds = Array.isArray(ui.islandAppearance.orcaTrackedAccountIds)
+      ? ui.islandAppearance.orcaTrackedAccountIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 2)
+      : []
     if (motionBusy && keepMotion) baseAppearance.motion = keepMotion
     state.ui.islandAppearance = baseAppearance
   } else if (fallbackAppearance) {
@@ -2057,4 +2062,29 @@ export function sendOcrToTranslation(text: string): void {
   state.ui.islandPage = 'translation'
   state.ui.islandExpanded = true
   openTranslation(text, false)
+}
+
+/** 持久化灵动岛同屏关注的 Orca 账号（最多 2 个）及双环展示开关。 */
+export async function setOrcaTrackedAccounts(
+  accountIds: string[],
+  showOrcaAccounts?: boolean
+): Promise<boolean> {
+  const cleanIds = Array.from(new Set(accountIds.map((id) => id.trim()).filter(Boolean))).slice(0, 2)
+  const prevIds = [...(state.ui.islandAppearance.orcaTrackedAccountIds ?? [])]
+  const prevShow = state.ui.islandAppearance.showOrcaAccounts !== false
+  state.ui.islandAppearance.orcaTrackedAccountIds = cleanIds
+  if (typeof showOrcaAccounts === 'boolean') {
+    state.ui.islandAppearance.showOrcaAccounts = showOrcaAccounts
+  }
+  if (!isDesktop) return true
+  try {
+    const next = await requestOrcaTrackedAccounts(cleanIds, showOrcaAccounts)
+    if (next) applyUiState(next)
+    return true
+  } catch (error) {
+    state.ui.islandAppearance.orcaTrackedAccountIds = prevIds
+    state.ui.islandAppearance.showOrcaAccounts = prevShow
+    pushToast(`保存 Orca 关注账号失败：${String(error)}`, 'error')
+    return false
+  }
 }
