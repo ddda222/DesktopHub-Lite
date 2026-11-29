@@ -1422,4 +1422,98 @@ await test('灵动岛架构红线：不放会议隐身按钮、Orca 通知不强
   assert.ok(islandSource.includes('OrcaAccountRing'))
   assert.ok(islandSource.includes('syncProviderDemand'))
 })
+
+const themesSource = fs.readFileSync(new URL('../src/lib/themes.ts', import.meta.url), 'utf8')
+const themesMod = ts.transpileModule(themesSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const themesCtx = { exports: {} }
+vm.runInNewContext(themesMod, themesCtx)
+const themesApi = themesCtx.exports
+
+await test('液态玻璃主题注册顺序、标签、暗色归属与旧配置兼容保持完整', () => {
+  assert.deepEqual([...themesApi.THEME_MODES], [
+    'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass'
+  ])
+  assert.equal(themesApi.THEME_LABELS['liquid-glass'], '液态玻璃')
+  assert.equal(themesApi.isDarkThemeMode('liquid-glass'), true)
+  assert.equal(themesApi.normalizeThemeMode('liquid'), 'dark')
+  assert.equal(themesApi.normalizeThemeMode('liquid-glass'), 'liquid-glass')
+
+  const state = { ui: {}, settings: {} }
+  const storeApi = subject(['applyUiState'], { state })
+  storeApi.applyUiState({ theme: 'liquid-glass' })
+  assert.equal(state.settings.theme, 'liquid-glass')
+  storeApi.applyUiState({ theme: 'liquid' })
+  assert.equal(state.settings.theme, 'dark')
+})
+
+const liquidGlassMathSource = fs.readFileSync(new URL('../src/features/island/liquidGlassMath.ts', import.meta.url), 'utf8')
+const liquidGlassMathMod = ts.transpileModule(liquidGlassMathSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const liquidGlassMathCtx = { exports: {}, Uint8ClampedArray }
+vm.runInNewContext(liquidGlassMathMod, liquidGlassMathCtx)
+const liquidGlassMathApi = liquidGlassMathCtx.exports
+
+await test('液态玻璃数学工具：自适应暗罩插值、均值渐变兜底与 RGBA Base64 安全解码', () => {
+  assert.equal(liquidGlassMathApi.LIQUID_GLASS_SCRIM_MIN, 0.38)
+  assert.equal(liquidGlassMathApi.LIQUID_GLASS_SCRIM_MAX, 0.62)
+
+  // 暗底 / 亮底阈值与中间平滑插值及非有限数兜底
+  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(0), 0.38)
+  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(0.15), 0.38)
+  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(0.85), 0.62)
+  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(1), 0.62)
+  assert.ok(Math.abs(liquidGlassMathApi.computeLiquidGlassScrimAlpha(0.5) - 0.5) < 1e-9)
+  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(Number.NaN), 0.48)
+  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(Number.POSITIVE_INFINITY), 0.48)
+
+  // 纯黑与纯白兜底渐变：保留玻璃通透感与文字可读性，绝不出现纯黑或纯白
+  const darkGrad = liquidGlassMathApi.buildLiquidGlassFallbackGradient([0, 0, 0], 0)
+  const whiteGrad = liquidGlassMathApi.buildLiquidGlassFallbackGradient([255, 255, 255], 1)
+  const blueGrad = liquidGlassMathApi.buildLiquidGlassFallbackGradient([40, 120, 220], 0.5)
+  assert.equal(darkGrad.scrimAlpha, 0.38)
+  assert.equal(whiteGrad.scrimAlpha, 0.62)
+  assert.ok(Math.abs(blueGrad.scrimAlpha - 0.5) < 1e-9)
+  for (const grad of [darkGrad, whiteGrad, blueGrad]) {
+    for (const color of [grad.topColor, grad.midColor, grad.bottomColor]) {
+      const m = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([0-9.]+)\)$/.exec(color)
+      assert.ok(m, `渐变色格式应为 rgba(): ${color}`)
+      const rgb = [Number(m[1]), Number(m[2]), Number(m[3])]
+      assert.ok(rgb.some((c) => c > 0), `不应退化为纯黑: ${color}`)
+      assert.ok(rgb.some((c) => c < 255), `不应退化为纯白: ${color}`)
+    }
+  }
+
+  // Base64 RGBA 解码：正常解码、长度不匹配、非法字符与异常填充拦截
+  const sampleBytes = [255, 128, 64, 255, 1, 2, 3, 4]
+  const sampleB64 = Buffer.from(sampleBytes).toString('base64')
+  const decoded = liquidGlassMathApi.decodeRgbaBase64(sampleB64, 8)
+  assert.ok(decoded instanceof Uint8ClampedArray)
+  assert.deepEqual([...decoded], sampleBytes)
+  assert.equal(liquidGlassMathApi.decodeRgbaBase64(sampleB64, 4), null)
+  assert.equal(liquidGlassMathApi.decodeRgbaBase64('', 4), null)
+  assert.equal(liquidGlassMathApi.decodeRgbaBase64(sampleB64, 0), null)
+  assert.equal(liquidGlassMathApi.decodeRgbaBase64('!@#$', 3), null)
+  assert.equal(liquidGlassMathApi.decodeRgbaBase64('A===', 1), null)
+  assert.equal(liquidGlassMathApi.decodeRgbaBase64('AA=A', 2), null)
+})
+await test('独立液态玻璃主题：三形态同源 SVG 裁切、防模糊铁律与无截图副作用', () => {
+  const notchSource = fs.readFileSync(new URL('../src/features/island/notchPath.ts', import.meta.url), 'utf8')
+  const notchMod = ts.transpileModule(notchSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const notchCtx = { exports: {} }
+  vm.runInNewContext(notchMod, notchCtx)
+  for (const anchor of ['left', 'center', 'right']) {
+    const res = notchCtx.exports.buildNotchPath({ width: 528, height: 48, variant: 'liquid-glass', anchor, expandRatio: 0.4, line: false })
+    assert.ok(res.fillPath.startsWith('M 0 0') && res.fillPath.endsWith('Z'))
+    assert.equal(res.fillPath.includes('NaN'), false)
+    assert.ok(res.strokePath.length > 10)
+  }
+  const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const backdropSource = fs.readFileSync(new URL('../src/features/island/motion/LiquidGlassBackdrop.vue', import.meta.url), 'utf8')
+  assert.ok(islandSource.includes('LiquidGlassBackdrop'))
+  assert.ok(islandSource.includes('island-liquid-glass'))
+  assert.ok(islandSource.includes('liquidGlassSplitTopSlice') && islandSource.includes('liquidGlassSplitCardSlice'))
+  const backdropStyle = backdropSource.split('<style')[1] ?? ''
+  assert.ok(backdropSource.includes('<canvas') && backdropSource.includes('clipPath'))
+  assert.equal(backdropStyle.includes('will-change'), false)
+  assert.equal(backdropStyle.includes('filter: blur'), false)
+})
 if(failed)process.exitCode=1

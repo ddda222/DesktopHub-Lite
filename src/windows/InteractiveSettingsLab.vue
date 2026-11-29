@@ -73,7 +73,8 @@ const themeMaterials: Record<ThemeMode, { orb: string; desc: string }> = {
   mecha: { orb: 'radial-gradient(circle at 30% 30%, #fef3c7, #f59e0b 54%, #451a03)', desc: '熔融琥珀金' },
   pixel: { orb: 'radial-gradient(circle at 30% 30%, #ecfccb, #84cc16 54%, #14532d)', desc: '荧光绿琉璃' },
   blueprint: { orb: 'radial-gradient(circle at 30% 30%, #f0f9ff, #38bdf8 52%, #0c4a6e)', desc: '普鲁士光学蓝' },
-  neon: { orb: 'radial-gradient(circle at 30% 30%, #fce7f3, #ec4899 50%, #22d3ee)', desc: '赛博色散铬' }
+  neon: { orb: 'radial-gradient(circle at 30% 30%, #fce7f3, #ec4899 50%, #22d3ee)', desc: '赛博色散铬' },
+  'liquid-glass': { orb: 'radial-gradient(circle at 28% 28%, #ffffff, #bae6fd 48%, #1e293b)', desc: '晶透液态玻璃' }
 }
 
 const motionCurves: Record<MotionMode, string> = {

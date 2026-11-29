@@ -455,7 +455,7 @@ function applyUiState(ui: UiState): void {
     state.settings.theme = (
       rawTheme === 'scroll' || rawTheme === 'clay'
         ? 'light'
-        : ['system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon'].includes(rawTheme)
+        : ['system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass'].includes(rawTheme)
           ? rawTheme
           : 'dark'
     ) as HubSettings['theme']

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } f
 import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, type NotchAnchor } from '../notchPath'
 
-export type IslandVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon'
+export type IslandVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon' | 'liquid-glass'
 
 /** 悬浮形态下，标准圆角底座在几何运动时交由 CSS 图层承担；贴顶刘海形态与所有器物主题均逐帧绘制单路径 SVG。 */
 const SUSPENDED_FLOATING_VARIANTS = new Set<IslandVariant>(['standard'])
@@ -128,6 +128,7 @@ const uid = useId().replace(/[^a-z0-9-]/gi, '')
 const gradient = 'island-hem-' + uid
 const gridPattern = 'island-grid-' + uid
 const neonGradient = 'island-neon-' + uid
+const glassRimGradient = 'island-glass-rim-' + uid
 
 /** 圆角矩形轮廓；霓虹灯管等圆角样式共用，半径按可用尺寸收紧。 */
 function roundedRect(x: number, y: number, w: number, h: number, r: number): string {
@@ -354,6 +355,12 @@ const contours = computed(() => {
         <stop offset="52%" stop-color="#a855f7" />
         <stop offset="100%" stop-color="#00f0ff" />
       </linearGradient>
+      <linearGradient v-if="props.variant === 'liquid-glass'" :id="glassRimGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="rgba(255, 255, 255, 0.56)" />
+        <stop offset="35%" stop-color="rgba(196, 224, 255, 0.24)" />
+        <stop offset="68%" stop-color="rgba(255, 255, 255, 0.14)" />
+        <stop offset="100%" stop-color="rgba(220, 238, 255, 0.42)" />
+      </linearGradient>
     </defs>
 
     <!-- 贴顶单路径：底色填充与外描边共享同一数学连续曲线，顶边无描边，零接缝 -->
@@ -362,7 +369,7 @@ const contours = computed(() => {
       <path v-if="props.variant === 'blueprint' && props.shape !== 'line'" class="bp-grid" :fill="`url(#${gridPattern})`" :d="contours.fillPath" />
       <path
         class="skin-stroke"
-        :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : undefined"
+        :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : props.variant === 'liquid-glass' ? `url(#${glassRimGradient})` : undefined"
         :d="contours.strokePath"
       />
       <path v-if="contours.hem" class="hem" :stroke="`url(#${gradient})`" :d="contours.hem" />
@@ -371,7 +378,7 @@ const contours = computed(() => {
     <!-- 悬浮形态（保持既有渲染零回归） -->
     <template v-else>
       <path class="skin"
-        :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : undefined"
+        :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : props.variant === 'liquid-glass' ? `url(#${glassRimGradient})` : undefined"
         :style="{ d: contours.face }" />
       <path v-if="props.variant === 'blueprint' && props.shape !== 'line'" class="bp-grid" :fill="`url(#${gridPattern})`" :style="{ d: contours.face }" />
       <path v-if="props.shape !== 'line' && props.variant !== 'blueprint' && props.variant !== 'neon'" class="sheen" :style="{ d: contours.sheen }" />
@@ -421,6 +428,12 @@ const contours = computed(() => {
 .variant-blueprint .skin-stroke { stroke:rgba(219, 238, 255, .74); stroke-width:1.25px; stroke-dasharray:7 3; stroke-linejoin:miter; }
 .variant-neon .skin,
 .variant-neon .skin-stroke { stroke-width:1.8px; }
+/* 液态玻璃主题底色完全交由独立底层 LiquidGlassBackdrop <canvas> 渲染，SVG 仅负责 1px 菲涅尔折光描边与顶/底镜面高光 */
+.variant-liquid-glass .skin,
+.variant-liquid-glass .skin-fill { fill:transparent; }
+.variant-liquid-glass .skin,
+.variant-liquid-glass .skin-stroke { stroke-width:1px; }
+.variant-liquid-glass .sheen { stroke:var(--glass-specular, rgba(255, 255, 255, 0.5)); stroke-width:1px; opacity:.95; }
 .sheen { fill:none; stroke:var(--island-top-sheen); stroke-width:1px; opacity:.85; }
 .hem { fill:none; stroke-width:1.2px; }
 .reticles { fill:none; stroke:var(--accent); stroke-width:1.35px; opacity:.82; stroke-linecap:square; }

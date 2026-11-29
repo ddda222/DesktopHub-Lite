@@ -168,6 +168,17 @@ const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
     faceFill: 'rgba(32, 14, 56, 0.78)',
     faceStroke: 'rgba(34, 211, 238, 0.8)',
     isLight: false
+  },
+  'liquid-glass': {
+    bgTop: '#0b101b',
+    bgBottom: '#162135',
+    grid: 'rgba(210, 232, 255, 0.14)',
+    primary: '#8cc4ff',
+    secondary: '#e0f2fe',
+    glow: '#bae6fd',
+    faceFill: 'rgba(28, 38, 56, 0.58)',
+    faceStroke: 'rgba(255, 255, 255, 0.48)',
+    isLight: false
   }
 }
 

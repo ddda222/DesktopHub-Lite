@@ -468,3 +468,22 @@ export async function syncProviderDemand(demand: ProviderDemand): Promise<void> 
     // 静默忽略按需采集同步异常，避免干扰界面交互
   }
 }
+
+/** 灵动岛液态玻璃背景帧快照（与 Rust `liquid_glass_core.rs` 结构保持一致）。 */
+export interface LiquidGlassFrame {
+  mode: 'live' | 'fallback' | 'inactive'
+  backend: 'magnification' | 'gdi-stealth' | 'wallpaper-fallback' | 'off'
+  width: number
+  height: number
+  luma: number
+  scrimAlpha: number
+  averageRgb: [number, number, number]
+  rgbaBase64: string
+  seq: number
+}
+
+/** 拉取灵动岛液态玻璃背景帧快照；非桌面环境返回 null。 */
+export async function fetchLiquidGlassSnapshot(): Promise<LiquidGlassFrame | null> {
+  if (!isDesktop) return null
+  return await invokeHost<LiquidGlassFrame>('liquid_glass_snapshot')
+}

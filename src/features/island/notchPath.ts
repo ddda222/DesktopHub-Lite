@@ -9,7 +9,7 @@
  *   8-bit 全整数像素阶梯（pixel）、工程虚线斜肩（blueprint）。
  */
 
-export type NotchVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon'
+export type NotchVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon' | 'liquid-glass'
 export type NotchAnchor = 'left' | 'center' | 'right'
 
 export interface NotchEarMetrics {

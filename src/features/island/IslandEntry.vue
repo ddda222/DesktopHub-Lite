@@ -9,6 +9,7 @@ import { animateFlipFromState, animateScrambleText, captureFlipSnapshot, Flip, g
 import Icon from '@/components/Icon.vue'
 import InlineToastBar from '@/components/InlineToastBar.vue'
 import GlassLight from '@/components/GlassLight.vue'
+import LiquidGlassBackdrop from './motion/LiquidGlassBackdrop.vue'
 import LiquidSkin, { type IslandVariant } from './motion/LiquidSkin.vue'
 import {
   buildNotchPath,
@@ -93,6 +94,7 @@ import type { IconName } from '@/components/icon-data'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import {
+  fetchLiquidGlassSnapshot,
   fetchOrcaAccountsSnapshot,
   invokeHost,
   isDesktop,
@@ -102,6 +104,7 @@ import {
   selectOrcaAccount,
   syncProviderDemand,
   type BarRegion,
+  type LiquidGlassFrame,
   type OrcaAccountItem,
   type OrcaAccountsSnapshot,
   type OrcaPulseNotice,
@@ -195,12 +198,15 @@ function resolveVariant(mode = state.settings.theme): IslandVariant {
   if (mode === 'pixel') return 'pixel'
   if (mode === 'blueprint') return 'blueprint'
   if (mode === 'neon') return 'neon'
+  if (mode === 'liquid-glass') return 'liquid-glass'
   return 'standard'
 }
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
 const dark = ref(isDarkTheme())
 const variant = ref<IslandVariant>(resolveVariant())
 const telemetry = computed(() => variant.value === 'telemetry')
+const isLiquidGlass = computed(() => variant.value === 'liquid-glass')
+const liquidGlassFrame = ref<LiquidGlassFrame | null>(null)
 const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() => {
   if (variant.value === 'mecha') return 'amber'
   if (variant.value === 'pixel') return 'lime'
@@ -1000,7 +1006,11 @@ const expandedWidth = computed(() => {
   const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
   return Math.max(280, Math.min(roundEven(528 * scale.value), maxAvail))
 })
-const tuckedWidth = computed(() => variant.value !== 'standard' ? Math.min(134, 118 * scale.value) : 80 * scale.value)
+const tuckedWidth = computed(() =>
+  variant.value !== 'standard' && variant.value !== 'liquid-glass'
+    ? Math.min(134, 118 * scale.value)
+    : 80 * scale.value
+)
 function estimateBadgeWidth(text: string): number {
   let textPx = 0
   for (const ch of text) textPx += ch.charCodeAt(0) > 127 ? 11.5 : 6.8
@@ -1055,7 +1065,8 @@ const visibleWidth = computed(() => {
       mecha: [[190, 168], [240, 220], [292, 270], [344, 322]],
       pixel: [[204, 182], [258, 238], [312, 290], [362, 340]],
       blueprint: [[196, 174], [248, 228], [300, 280], [350, 328]],
-      neon: [[200, 178], [252, 232], [304, 284], [354, 332]]
+      neon: [[200, 178], [252, 232], [304, 284], [354, 332]],
+      'liquid-glass': [[140, 118], [188, 168], [240, 218], [296, 274]]
     }
     const [base, floor] = table[variant.value][Math.min(3, Math.max(0, count - 1))]
     const visualCount =
@@ -1094,10 +1105,10 @@ const visibleWidth = computed(() => {
   return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(baseWidth + badgeExtra + centerExtra))))
 })
 // 内容高度已经来自实际布局；再次乘缩放比例会让小尺寸裁切、大尺寸多出留白。
-const lineHeights: Record<IslandVariant, number> = { standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6 }
-const compactHeights: Record<IslandVariant, number> = { standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34 }
+const lineHeights: Record<IslandVariant, number> = { standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6, 'liquid-glass': 5 }
+const compactHeights: Record<IslandVariant, number> = { standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34, 'liquid-glass': 32 }
 /** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
-const splitTopExpandedHeights: Record<IslandVariant, number> = { standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48 }
+const splitTopExpandedHeights: Record<IslandVariant, number> = { standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48, 'liquid-glass': 44 }
 const maxExpandedHeight = computed(() => Math.max(220, window.screen.availHeight - 60))
 const onClipboardList = computed(() =>
   !blockingApproval.value && !viewingMail.value && !ocrPanelOpen.value && page.value === 'clipboard' && !state.ui.detailId
@@ -1181,6 +1192,60 @@ const totalVisibleHeight = computed(() => {
   if (!isSplit.value) return visibleHeight.value
   if (expanded.value) return splitTopHeight.value + SPLIT_GAP + splitCardHeight.value
   return splitTopHeight.value
+})
+/** 液态玻璃背景帧空间切片：与原生窗口坐标系精准对齐，split 模式下顶栏与独立卡片各切对应位置，中间 8px 缝隙彻底镂空。 */
+const liquidGlassFullSlice = computed(() => {
+  const stageW = Math.max(1, viewportSize.value.width)
+  const stageH = Math.max(1, viewportSize.value.height)
+  const w = Math.min(stageW, topShellWidth.value)
+  const h = Math.min(stageH, visibleHeight.value)
+  const x = notchAnchor.value === 'left'
+    ? 0
+    : notchAnchor.value === 'right'
+      ? Math.max(0, stageW - w)
+      : Math.max(0, (stageW - w) / 2)
+  const y = isDockedTop.value || suppressed.value ? 0 : 2
+  return {
+    x: x / stageW,
+    y: y / stageH,
+    w: w / stageW,
+    h: h / stageH
+  }
+})
+const liquidGlassSplitTopSlice = computed(() => {
+  const stageW = Math.max(1, viewportSize.value.width)
+  const stageH = Math.max(1, viewportSize.value.height)
+  const w = Math.min(stageW, topShellWidth.value)
+  const h = Math.min(stageH, splitTopHeight.value)
+  const x = notchAnchor.value === 'left'
+    ? 0
+    : notchAnchor.value === 'right'
+      ? Math.max(0, stageW - w)
+      : Math.max(0, (stageW - w) / 2)
+  return {
+    x: x / stageW,
+    y: 0,
+    w: w / stageW,
+    h: h / stageH
+  }
+})
+const liquidGlassSplitCardSlice = computed(() => {
+  const stageW = Math.max(1, viewportSize.value.width)
+  const stageH = Math.max(1, viewportSize.value.height)
+  const w = Math.min(stageW, splitCardWidth.value)
+  const h = Math.min(stageH, splitCardHeight.value)
+  const x = notchAnchor.value === 'left'
+    ? 0
+    : notchAnchor.value === 'right'
+      ? Math.max(0, stageW - w)
+      : Math.max(0, (stageW - w) / 2)
+  const y = splitTopHeight.value + SPLIT_GAP
+  return {
+    x: x / stageW,
+    y: Math.min(0.95, y / stageH),
+    w: w / stageW,
+    h: Math.min(1, h / stageH)
+  }
 })
 /** 贴顶形态任务巡航光粒专用单路径轮廓，确保光粒紧贴融合肩部运行。 */
 const topOrbitPath = computed(() => {
@@ -1342,6 +1407,7 @@ let stopPeripherals: (() => void) | undefined
 let stopOrcaStatus: (() => void) | undefined
 let stopOrcaPulse: (() => void) | undefined
 let stopOrcaAccounts: (() => void) | undefined
+let stopLiquidGlass: (() => void) | undefined
 let stopWindowBlur: (() => void) | undefined
 let stopOcrResult: (() => void) | undefined
 let stopOcrError: (() => void) | undefined
@@ -4170,6 +4236,15 @@ onMounted(() => {
       if (disposed) off()
       else stopOrcaAccounts = off
     }).catch(() => {})
+    void fetchLiquidGlassSnapshot().then(frame => {
+      if (frame && !disposed) liquidGlassFrame.value = frame
+    }).catch(() => {})
+    void listenHost<LiquidGlassFrame>('island-liquid-glass', frame => {
+      if (!disposed) liquidGlassFrame.value = frame
+    }).then(off => {
+      if (disposed) off()
+      else stopLiquidGlass = off
+    }).catch(() => {})
   }
   void listenHost<OcrResultEvent>('island-ocr-result', payload => {
     mailSelected.value = false
@@ -4281,6 +4356,7 @@ onBeforeUnmount(() => {
   stopOrcaStatus?.()
   stopOrcaPulse?.()
   stopOrcaAccounts?.()
+  stopLiquidGlass?.()
   stopOcrResult?.()
   stopOcrError?.()
   stopQuickImageOcr?.()
@@ -4326,6 +4402,19 @@ onBeforeUnmount(() => {
       :data-shape="islandShape"
       :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'has-quick-menu': quickMenuOpen && !expanded, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     >
+      <LiquidGlassBackdrop
+        v-if="isLiquidGlass && !isSplit"
+        :width="topShellWidth"
+        :height="visibleHeight"
+        :shape="shape"
+        :contour-mode="isNotch ? 'notch' : 'floating'"
+        :anchor="notchAnchor"
+        :frame="liquidGlassFrame"
+        :slice-x="liquidGlassFullSlice.x"
+        :slice-y="liquidGlassFullSlice.y"
+        :slice-w="liquidGlassFullSlice.w"
+        :slice-h="liquidGlassFullSlice.h"
+      />
       <LiquidSkin
         v-if="!isSplit"
         :width="topShellWidth"
@@ -4366,6 +4455,19 @@ onBeforeUnmount(() => {
         class="island-top-shell"
         :class="{ 'is-mothership': isSplit, 'is-mothership-expanded': isSplit && expanded && !blockingApproval }"
       >
+        <LiquidGlassBackdrop
+          v-if="isLiquidGlass && isSplit"
+          :width="topShellWidth"
+          :height="topShellHeight"
+          :shape="shape"
+          contour-mode="notch"
+          :anchor="notchAnchor"
+          :frame="liquidGlassFrame"
+          :slice-x="liquidGlassSplitTopSlice.x"
+          :slice-y="liquidGlassSplitTopSlice.y"
+          :slice-w="liquidGlassSplitTopSlice.w"
+          :slice-h="liquidGlassSplitTopSlice.h"
+        />
         <LiquidSkin
           v-if="isSplit"
           :width="topShellWidth"
@@ -4760,6 +4862,18 @@ onBeforeUnmount(() => {
         class="island-body-shell"
         :class="{ 'is-split-card': isSplit, 'is-split-hidden': isSplit && !splitCardVisible }"
       >
+        <LiquidGlassBackdrop
+          v-if="isLiquidGlass && isSplit && splitCardVisible"
+          :width="splitCardWidth"
+          :height="splitCardHeight"
+          shape="expanded"
+          contour-mode="floating"
+          :frame="liquidGlassFrame"
+          :slice-x="liquidGlassSplitCardSlice.x"
+          :slice-y="liquidGlassSplitCardSlice.y"
+          :slice-w="liquidGlassSplitCardSlice.w"
+          :slice-h="liquidGlassSplitCardSlice.h"
+        />
         <LiquidSkin
           v-if="isSplit"
           :width="splitCardWidth"
@@ -5065,6 +5179,65 @@ onBeforeUnmount(() => {
 .island.shape-floating.variant-telemetry {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--island-rim, var(--island-outline)), inset 0 1px 0 var(--island-top-sheen);
+}
+/* 独立液态玻璃主题：底图严格由底层独立 LiquidGlassBackdrop <canvas> + LiquidSkin 1px 菲涅尔折光描边呈现，绝不在内容容器常驻 filter: blur() 或 will-change */
+.island.shape-floating.variant-liquid-glass {
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: inset 0 1px 0 var(--glass-specular, rgba(255, 255, 255, 0.44));
+}
+.island.shape-split.variant-liquid-glass .is-split-card {
+  border-radius: 18px;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: inset 0 1px 0 var(--glass-specular, rgba(255, 255, 255, 0.44));
+}
+.variant-liquid-glass .mode-nav {
+  background: rgba(8, 12, 22, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+.variant-liquid-glass .mode-selection {
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+.variant-liquid-glass .app-tile {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.variant-liquid-glass .app-tile:hover {
+  background: rgba(255, 255, 255, 0.165);
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 6px 16px rgba(0, 0, 0, 0.26);
+}
+.variant-liquid-glass .round-action:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.variant-liquid-glass .categories .selected {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+.variant-liquid-glass .island-ctx-menu {
+  background: rgba(14, 20, 32, 0.94);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+.variant-liquid-glass .orca-account-chip {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.variant-liquid-glass .orca-account-chip.is-active {
+  background: rgba(140, 196, 255, 0.24);
+  border-color: rgba(140, 196, 255, 0.54);
+}
+.variant-liquid-glass .capsule-badge {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f4f8ff;
 }
 .island {
   --content-gutter: 18px;

@@ -121,6 +121,16 @@ const MATERIALS: Record<ThemeMode, LiquidMaterial> = {
     dispersion: 1.25,
     isLight: false,
     inkStyle: 0
+  },
+  'liquid-glass': {
+    bgA: [0.05, 0.08, 0.14],
+    bgB: [0.13, 0.19, 0.30],
+    core: [0.34, 0.52, 0.74],
+    rim: [0.94, 0.98, 1.0],
+    accent: [0.55, 0.77, 1.0],
+    dispersion: 1.08,
+    isLight: false,
+    inkStyle: 0
   }
 }
 

@@ -24,6 +24,7 @@ pub const THEME_PIXEL: &str = "pixel";
 pub const THEME_BLUEPRINT: &str = "blueprint";
 pub const THEME_NEON: &str = "neon";
 pub const THEME_SYSTEM: &str = "system";
+pub const THEME_LIQUID_GLASS: &str = "liquid-glass";
 
 pub fn valid_theme(theme: &str) -> bool {
     matches!(
@@ -36,6 +37,7 @@ pub fn valid_theme(theme: &str) -> bool {
             | THEME_BLUEPRINT
             | THEME_NEON
             | THEME_SYSTEM
+            | THEME_LIQUID_GLASS
     )
 }
 
