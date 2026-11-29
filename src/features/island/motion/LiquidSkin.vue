@@ -18,6 +18,8 @@ const props = withDefaults(defineProps<{
   contourMode?: 'floating' | 'notch'
   /** 停靠位置（贴顶模式下决定左右肩部是否平直贴屏边） */
   anchor?: NotchAnchor
+  /** 可选自定义圆角半径（px）；floating 标准/液态玻璃分支优先采用，与 LiquidGlassBackdrop 对齐 */
+  radius?: number
   /** split 模式下方悬浮卡片样式（pixel 主题呈现暗绿液晶内屏硬边框） */
   splitCard?: boolean
 }>(), {
@@ -305,10 +307,13 @@ const contours = computed(() => {
     return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: slots, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
   }
 
-  // standard / telemetry
-  const baseRadius = v === 'telemetry'
+  // standard / telemetry / liquid-glass
+  const defaultBaseRadius = v === 'telemetry'
     ? (line ? 4 : 10 + 2 * expandRatio)
     : (expanded ? 18 : line ? 5 : 24)
+  const baseRadius = v !== 'telemetry' && typeof props.radius === 'number' && Number.isFinite(props.radius)
+    ? Math.max(0, props.radius)
+    : defaultBaseRadius
   const radius = Math.min(baseRadius, h / 2, w / 2)
   const right = Math.max(radius, w - radius)
   const bottomY = Math.max(radius, h - radius)

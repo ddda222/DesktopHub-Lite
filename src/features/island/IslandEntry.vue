@@ -490,7 +490,19 @@ async function handleRefreshOrcaAccounts(): Promise<void> {
       return
     }
     const snap = await refreshOrcaAccounts()
-    if (snap && !disposed) orcaAccountsSnapshot.value = snap
+    if (snap && !disposed) {
+      // 刷新失败或返回空列表时保留已有缓存列表，避免短暂超时/异常误清空界面账号卡片。
+      if (snap.accounts.length > 0 || orcaAccountsSnapshot.value.accounts.length === 0) {
+        orcaAccountsSnapshot.value = snap
+      } else if (snap.error) {
+        orcaAccountsSnapshot.value = {
+          ...orcaAccountsSnapshot.value,
+          checkedAtMs: snap.checkedAtMs,
+          error: snap.error
+        }
+        showFeedback('app-error', '刷新 Orca 账号失败', snap.error)
+      }
+    }
   } catch (error) {
     showFeedback('app-error', '刷新 Orca 账号失败', String(error))
   } finally {
@@ -1730,19 +1742,23 @@ function toggleQuickMenu(): void {
 }
 
 async function runQuickAction(action: 'pause' | 'pin-open' | 'audio' | 'settings' | 'ocr'): Promise<void> {
-  quickMenuOpen.value = false
   if (action === 'pause') {
+    quickMenuOpen.value = false
     await setPaused(!state.ui.paused)
     showFeedback('copied', state.ui.paused ? '已暂停剪贴板' : '已恢复剪贴板')
   } else if (action === 'pin-open') {
     pinned.value = true
+    // 保持 quickMenuOpen === true 进入 expand(true, true)，先锁定 directJumpHold 再统一清空浮卡。
     expand(true, true)
   } else if (action === 'audio') {
-    await selectPage('audio')
+    // 先锁定 directJumpHold 直跳展开，再异步切换至音频页，避免收起回缩闪烁。
     expand(true, true)
+    void selectPage('audio')
   } else if (action === 'ocr') {
+    quickMenuOpen.value = false
     await startScreenOcr()
   } else {
+    quickMenuOpen.value = false
     openSettings()
   }
 }
@@ -2405,13 +2421,14 @@ function activateCapsule(event: MouseEvent): void {
     void handlePulseAction(activePulseBanner.value)
     return
   }
-  quickMenuOpen.value = false
-  orcaAccountCardOpen.value = false
   if (expanded.value) {
+    quickMenuOpen.value = false
+    orcaAccountCardOpen.value = false
     collapseNow(true)
   } else {
     clearQuickOcr()
     manualCollapseUntil = 0
+    // 保留浮卡状态进入 expand(true, true)，先锁定 directJumpHold 再统一清空浮卡以防中间回缩。
     expand(true, true)
   }
 }
@@ -2703,6 +2720,7 @@ watch(suppressed, () => {
   }
   receivingFiles.value = false
   hovering.value = false
+  pausePulseCountdown(false)
   pressed.value = false
   composing.value = false
   reenterAfterClose = false
@@ -4515,6 +4533,7 @@ onBeforeUnmount(() => {
         :variant="variant"
         :contour-mode="isNotch ? 'notch' : 'floating'"
         :anchor="notchAnchor"
+        :radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"
         :moving="geometryMoving || pageSwitching"
       />
       <GlassLight
@@ -4961,7 +4980,7 @@ onBeforeUnmount(() => {
           :height="splitCardHeight"
           shape="expanded"
           contour-mode="floating"
-          :radius="cornerRadius"
+          :radius="variant === 'telemetry' ? 12 : variant === 'neon' ? 20 : 18"
           :frame="liquidGlassFrame"
           :slice-x="liquidGlassSplitCardSlice.x"
           :slice-y="liquidGlassSplitCardSlice.y"

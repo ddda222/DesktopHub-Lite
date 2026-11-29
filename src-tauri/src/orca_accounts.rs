@@ -608,7 +608,7 @@ use std::{
     process::{Command, Output, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
+        mpsc, Arc, Mutex,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -678,22 +678,25 @@ pub(crate) fn run_command_with_timeout(
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
 
-    // 独立线程排空 stdout/stderr 管道，防止输出写满缓冲区导致子进程死锁。
-    let stdout_handle = std::thread::spawn(move || -> Vec<u8> {
+    // 独立线程排空 stdout/stderr 管道并通过 channel 回传，配合限时 recv_timeout 彻底避免孙进程继承管道造成永久阻塞。
+    let (stdout_tx, stdout_rx) = mpsc::channel::<Vec<u8>>();
+    let (stderr_tx, stderr_rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut pipe) = stdout_pipe {
             let _ = pipe.read_to_end(&mut buf);
         }
-        buf
+        let _ = stdout_tx.send(buf);
     });
-    let stderr_handle = std::thread::spawn(move || -> Vec<u8> {
+    std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut pipe) = stderr_pipe {
             let _ = pipe.read_to_end(&mut buf);
         }
-        buf
+        let _ = stderr_tx.send(buf);
     });
 
+    const PIPE_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -702,8 +705,8 @@ pub(crate) fn run_command_with_timeout(
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = stdout_handle.join();
-                    let _ = stderr_handle.join();
+                    let _ = stdout_rx.recv_timeout(PIPE_DRAIN_TIMEOUT);
+                    let _ = stderr_rx.recv_timeout(PIPE_DRAIN_TIMEOUT);
                     let msg = if timeout.as_secs() >= 1 && timeout.subsec_millis() == 0 {
                         format!("Orca CLI 执行超时（超过 {} 秒）", timeout.as_secs())
                     } else {
@@ -716,15 +719,15 @@ pub(crate) fn run_command_with_timeout(
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_handle.join();
-                let _ = stderr_handle.join();
+                let _ = stdout_rx.recv_timeout(PIPE_DRAIN_TIMEOUT);
+                let _ = stderr_rx.recv_timeout(PIPE_DRAIN_TIMEOUT);
                 return Err(format!("等待子进程状态失败：{e}"));
             }
         }
     };
 
-    let stdout = stdout_handle.join().unwrap_or_default();
-    let stderr = stderr_handle.join().unwrap_or_default();
+    let stdout = stdout_rx.recv_timeout(PIPE_DRAIN_TIMEOUT).unwrap_or_default();
+    let stderr = stderr_rx.recv_timeout(PIPE_DRAIN_TIMEOUT).unwrap_or_default();
     Ok(Output {
         status,
         stdout,

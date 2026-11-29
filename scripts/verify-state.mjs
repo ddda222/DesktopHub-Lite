@@ -1573,4 +1573,42 @@ await test('第六轮复审回归：脉冲悬停继承暂停、directJumpHold �
   assert.ok(boldCss.includes('calc(11px + var(--wing-pad-left, 0px))'))
   assert.ok(desktopFeaturesSource.includes('let disposed = false') && desktopFeaturesSource.includes('disposed = true'))
 })
+
+await test('第六轮二次复审回归：activateCapsule/runQuickAction 保留直跳锁、LiquidSkin 圆角同步与脉冲/刷新边界收口', () => {
+  const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const liquidSkinSource = fs.readFileSync(new URL('../src/features/island/motion/LiquidSkin.vue', import.meta.url), 'utf8')
+
+  // 1) activateCapsule 不在 expand(true, true) 前提前清空浮卡，仅在 if (expanded.value) 分支清理
+  const activateMatch = islandSource.match(/function activateCapsule[\s\S]*?\n\}/)
+  assert.ok(activateMatch, '应存在 activateCapsule 函数')
+  const activateBody = activateMatch[0]
+  const expandedBranchIdx = activateBody.indexOf('if (expanded.value)')
+  assert.ok(expandedBranchIdx > 0)
+  const beforeExpandedBranch = activateBody.slice(0, expandedBranchIdx)
+  assert.equal(beforeExpandedBranch.includes('quickMenuOpen.value = false'), false, 'activateCapsule 不应在展开判断前提前清空 quickMenuOpen')
+  assert.equal(beforeExpandedBranch.includes('orcaAccountCardOpen.value = false'), false, 'activateCapsule 不应在展开判断前提前清空 orcaAccountCardOpen')
+
+  // 2) runQuickAction 在 pin-open / audio 展开路径保持 quickMenuOpen === true 进入 expand(true, true)，且 audio 先 expand 再 selectPage
+  const quickMatch = islandSource.match(/async function runQuickAction[\s\S]*?\n\}/)
+  assert.ok(quickMatch, '应存在 runQuickAction 函数')
+  const quickBody = quickMatch[0]
+  const pauseBranchIdx = quickBody.indexOf("if (action === 'pause')")
+  assert.equal(quickBody.slice(0, pauseBranchIdx).includes('quickMenuOpen.value = false'), false, 'runQuickAction 不应在分支前无条件清空 quickMenuOpen')
+  const audioBranch = quickBody.slice(quickBody.indexOf("action === 'audio'"), quickBody.indexOf("action === 'ocr'"))
+  assert.ok(audioBranch.includes('expand(true, true)') && audioBranch.includes("void selectPage('audio')"))
+  assert.ok(audioBranch.indexOf('expand(true, true)') < audioBranch.indexOf("void selectPage('audio')"), 'audio 分支应先调用 expand(true, true) 再切换页面')
+
+  // 3) LiquidSkin 支持可选 radius 并与 LiquidGlassBackdrop 透传对齐；split 卡片使用固定圆角防收起跳变
+  assert.ok(liquidSkinSource.includes('radius?: number'), 'LiquidSkin 应声明可选 radius prop')
+  assert.ok(liquidSkinSource.includes("v !== 'telemetry' && typeof props.radius === 'number'"), 'LiquidSkin 应在 floating 标准/liquid-glass 分支优先采用 props.radius')
+  const liquidSkinBlock = islandSource.match(/<LiquidSkin\s+v-if="!isSplit"[\s\S]*?\/>/)
+  assert.ok(liquidSkinBlock && liquidSkinBlock[0].includes(':radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"'), '主壳体 LiquidSkin 应透传与 LiquidGlassBackdrop 同源的 radius')
+  assert.ok(islandSource.includes(":radius=\"variant === 'telemetry' ? 12 : variant === 'neon' ? 20 : 18\""), 'split 分体卡片 LiquidGlassBackdrop 应使用固定卡片圆角')
+
+  // 4) suppressed 清空悬停态时恢复脉冲倒计时；手动刷新返回空列表时保留缓存账号
+  const suppressedMatch = islandSource.match(/watch\(suppressed,[\s\S]*?\n\}\)/)
+  assert.ok(suppressedMatch && suppressedMatch[0].includes('pausePulseCountdown(false)'), 'watch(suppressed) 应恢复脉冲倒计时')
+  const refreshMatch = islandSource.match(/async function handleRefreshOrcaAccounts[\s\S]*?\n\}/)
+  assert.ok(refreshMatch && refreshMatch[0].includes('snap.accounts.length > 0 || orcaAccountsSnapshot.value.accounts.length === 0'), 'handleRefreshOrcaAccounts 应在空结果/失败时保留已有缓存列表')
+})
 if(failed)process.exitCode=1
