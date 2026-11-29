@@ -69,8 +69,10 @@ setTheme('light')
 if (previewMode === 'settings' || settingsStandalone) state.ui.settingsOpen = true
 
 // 只模拟宿主通知，不改变真实 Windows 前台窗口或显示模式。
-watch([scene, () => state.ui.islandAppearance.avoidFullscreen], () => {
-  state.ui.fullscreenSuppressed = state.ui.islandAppearance.avoidFullscreen && scene.value !== 'normal'
+watch([scene, () => state.ui.islandAppearance.avoidFullscreen, () => state.ui.islandAppearance.keepCapsuleVisible], () => {
+  const avoid = state.ui.islandAppearance.avoidFullscreen
+  const keepVisible = Boolean(state.ui.islandAppearance.keepCapsuleVisible)
+  state.ui.fullscreenSuppressed = avoid && (keepVisible ? scene.value === 'fullscreen' : scene.value !== 'normal')
   state.ui.islandExpanded = false
   keepOpen.value = false
   closeShelfPreview()

@@ -6,7 +6,8 @@ use ::windows::Win32::{
     Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL},
     System::Registry::*,
     UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed,
+        GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowLongW, GetWindowRect,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, GWL_STYLE, WS_CAPTION,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,8 @@ pub struct IslandAppearance {
     pub preset: String,
     pub motion: String,
     pub avoid_fullscreen: bool,
+    /// 开启后，普通/最大化窗口下仍保留完整收起态胶囊，仅真全屏游戏/视频避让退为细线。
+    pub keep_capsule_visible: bool,
     pub auto_check_updates: bool,
     pub webgl: bool,
     pub hide_from_capture: bool,
@@ -43,6 +46,7 @@ impl Default for IslandAppearance {
             preset: "classic".into(),
             motion: "glide".into(),
             avoid_fullscreen: true,
+            keep_capsule_visible: false,
             auto_check_updates: false,
             webgl: true,
             hide_from_capture: false,
@@ -159,6 +163,12 @@ pub fn save_island_appearance(
         }
         return Err(error);
     }
+    let clear_suppressed = !appearance.avoid_fullscreen
+        || (appearance.keep_capsule_visible
+            && !matches!(
+                current_foreground_occupancy(),
+                Some(ScreenOccupancy::ExclusiveFullscreen)
+            ));
     state.ui.update(|ui| {
         ui.island_appearance = appearance;
         ui.island_anchor = anchor;
@@ -166,6 +176,9 @@ pub fn save_island_appearance(
         ui.island_leave_ms = leave_ms;
         ui.island_reduced_motion = reduced_motion;
         ui.island_capture_error = None;
+        if clear_suppressed {
+            ui.fullscreen_suppressed = false;
+        }
     });
     if anchor_changed { state.windows.set_bar_free_position(false); }
     windows::place_bar(&app, &state.windows);
@@ -176,8 +189,68 @@ pub fn save_island_appearance(
     Ok(())
 }
 
-/// 桌面保持胶囊；普通最大化窗口和覆盖显示器的全屏窗口都让灵动岛退为细线。
-fn foreground_occupies_screen() -> Option<bool> {
+/// 前台外部窗口对屏幕的占用分类。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenOccupancy {
+    /// 桌面或普通非最大化窗口
+    Normal,
+    /// 普通最大化窗口（仅铺满工作区，未全屏覆盖整块显示器）
+    Maximized,
+    /// 真全屏窗口（全屏游戏 / 全屏视频 / F11 等，完整覆盖整块显示器）
+    ExclusiveFullscreen,
+}
+
+/// 根据窗口状态、标题栏样式及窗口/显示器/工作区矩形判断屏幕占用分类。
+pub fn classify_window_occupancy(
+    is_zoomed: bool,
+    has_caption: bool,
+    rect: (i32, i32, i32, i32),
+    monitor: (i32, i32, i32, i32),
+    work: (i32, i32, i32, i32),
+) -> ScreenOccupancy {
+    let covers_monitor = rect.0 <= monitor.0 + 2
+        && rect.1 <= monitor.1 + 2
+        && rect.2 >= monitor.2 - 2
+        && rect.3 >= monitor.3 - 2;
+    let work_same_as_monitor = (work.0 - monitor.0).abs() <= 2
+        && (work.1 - monitor.1).abs() <= 2
+        && (work.2 - monitor.2).abs() <= 2
+        && (work.3 - monitor.3).abs() <= 2;
+    if covers_monitor {
+        // 兼容任务栏自动隐藏场景：有标题栏的最大化窗口仍按普通最大化处理。
+        if is_zoomed && work_same_as_monitor && has_caption {
+            ScreenOccupancy::Maximized
+        } else {
+            ScreenOccupancy::ExclusiveFullscreen
+        }
+    } else if is_zoomed {
+        ScreenOccupancy::Maximized
+    } else {
+        ScreenOccupancy::Normal
+    }
+}
+
+/// 结合「全屏避让」与「收起态胶囊常驻」开关，判断是否应压制灵动岛为细线。
+pub fn should_suppress_for_occupancy(
+    avoid_fullscreen: bool,
+    keep_capsule_visible: bool,
+    occupancy: ScreenOccupancy,
+) -> bool {
+    if !avoid_fullscreen {
+        return false;
+    }
+    if keep_capsule_visible {
+        matches!(occupancy, ScreenOccupancy::ExclusiveFullscreen)
+    } else {
+        matches!(
+            occupancy,
+            ScreenOccupancy::Maximized | ScreenOccupancy::ExclusiveFullscreen
+        )
+    }
+}
+
+/// 检测当前前台外部窗口的屏幕占用分类；若前台属于本进程则返回 `None` 以沿用上一外部状态。
+pub(crate) fn current_foreground_occupancy() -> Option<ScreenOccupancy> {
     unsafe {
         let foreground = GetForegroundWindow();
         if foreground.0.is_null()
@@ -185,65 +258,96 @@ fn foreground_occupies_screen() -> Option<bool> {
             || !IsWindowVisible(foreground).as_bool()
             || IsIconic(foreground).as_bool()
         {
-            return Some(false);
+            return Some(ScreenOccupancy::Normal);
         }
         // 在全屏背景上点开自己的面板时，沿用背景状态，避免每 500ms 误收起。
         let mut foreground_pid = 0;
         GetWindowThreadProcessId(foreground, Some(&mut foreground_pid));
-        if foreground_pid == std::process::id() { return None; }
+        if foreground_pid == std::process::id() {
+            return None;
+        }
         // 桌面可能由 WorkerW 承载，不能仅凭它覆盖屏幕就按游戏全屏处理。
         let mut class_name = [0u16; 256];
         let length = GetClassNameW(foreground, &mut class_name);
-        if length > 0 && matches!(String::from_utf16_lossy(&class_name[..length as usize]).as_str(), "Progman" | "WorkerW") {
-            return Some(false);
+        if length > 0
+            && matches!(
+                String::from_utf16_lossy(&class_name[..length as usize]).as_str(),
+                "Progman" | "WorkerW"
+            )
+        {
+            return Some(ScreenOccupancy::Normal);
         }
-        if IsZoomed(foreground).as_bool() {
-            return Some(true);
-        }
+        let is_zoomed = IsZoomed(foreground).as_bool();
+        let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
+        let has_caption = (style & WS_CAPTION.0) == WS_CAPTION.0;
         let mut rect = RECT::default();
         if GetWindowRect(foreground, &mut rect).is_err() {
-            return Some(false);
+            return Some(if is_zoomed {
+                ScreenOccupancy::Maximized
+            } else {
+                ScreenOccupancy::Normal
+            });
         }
         let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL);
         if monitor.0.is_null() {
-            return Some(false);
+            return Some(if is_zoomed {
+                ScreenOccupancy::Maximized
+            } else {
+                ScreenOccupancy::Normal
+            });
         }
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
         if !GetMonitorInfoW(monitor, &mut info).as_bool() {
-            return Some(false);
+            return Some(if is_zoomed {
+                ScreenOccupancy::Maximized
+            } else {
+                ScreenOccupancy::Normal
+            });
         }
         let screen = info.rcMonitor;
-        Some(rect.left <= screen.left + 2
-            && rect.top <= screen.top + 2
-            && rect.right >= screen.right - 2
-            && rect.bottom >= screen.bottom - 2)
+        let work = info.rcWork;
+        Some(classify_window_occupancy(
+            is_zoomed,
+            has_caption,
+            (rect.left, rect.top, rect.right, rect.bottom),
+            (screen.left, screen.top, screen.right, screen.bottom),
+            (work.left, work.top, work.right, work.bottom),
+        ))
     }
 }
 
 pub fn start_fullscreen_watch(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut suppressed = false;
+        let mut last_external_occupancy = ScreenOccupancy::Normal;
         while app.state::<AppState>().running.load(Ordering::Relaxed) {
-            let avoid = app
-                .state::<AppState>()
-                .ui
-                .snapshot()
-                .island_appearance
-                .avoid_fullscreen;
-            let next = avoid && foreground_occupies_screen().unwrap_or(suppressed);
-            if next != suppressed {
-                suppressed = next;
+            let snapshot = app.state::<AppState>().ui.snapshot();
+            let avoid = snapshot.island_appearance.avoid_fullscreen;
+            let keep_visible = snapshot.island_appearance.keep_capsule_visible;
+            let external = current_foreground_occupancy();
+            let newly_occupied = if let Some(occ) = external {
+                let entered = occ != last_external_occupancy && occ != ScreenOccupancy::Normal;
+                last_external_occupancy = occ;
+                entered
+            } else {
+                false
+            };
+            let next = should_suppress_for_occupancy(avoid, keep_visible, last_external_occupancy);
+            if next != snapshot.fullscreen_suppressed {
                 let handle = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     let state = handle.state::<AppState>();
                     state.ui.update(|ui| {
                         ui.fullscreen_suppressed = next;
-                        let reading = ui.island_page == crate::state::PANEL_TRANSLATION ||
-                            (ui.island_page == crate::state::PANEL_CLIPBOARD && state.island_reading_explanation.load(Ordering::Relaxed));
-                        if !reading { ui.island_expanded = false; }
+                        let reading = ui.island_page == crate::state::PANEL_TRANSLATION
+                            || (ui.island_page == crate::state::PANEL_CLIPBOARD
+                                && state.island_reading_explanation.load(Ordering::Relaxed));
+                        // 仅在外部窗口新进入占用态时收起展开面板，避免在展开态切换开关时被意外打断。
+                        if next && newly_occupied && !reading {
+                            ui.island_expanded = false;
+                        }
                     });
                     if let Some(bar) = handle.get_webview_window(windows::BAR) {
                         // 细线保留小范围鼠标热区，悬停展开不设置焦点。
@@ -1102,4 +1206,86 @@ pub fn last_deskhub_update(state: State<'_, AppState>) -> Option<UpdateStatus> {
 #[tauri::command]
 pub fn open_deskhub_release_page() -> Result<(), String> {
     crate::launcher::launch(RELEASE_PAGE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_window_occupancy_distinguishes_normal_maximized_and_fullscreen() {
+        let monitor = (0, 0, 1920, 1080);
+        let work_with_taskbar = (0, 0, 1920, 1032);
+
+        // 1. 普通非最大化窗口
+        assert_eq!(
+            classify_window_occupancy(false, true, (120, 80, 1280, 800), monitor, work_with_taskbar),
+            ScreenOccupancy::Normal
+        );
+
+        // 2. 带任务栏的普通最大化窗口（仅铺满工作区）
+        assert_eq!(
+            classify_window_occupancy(true, true, work_with_taskbar, monitor, work_with_taskbar),
+            ScreenOccupancy::Maximized
+        );
+
+        // 3. 自动隐藏任务栏时带标题栏的最大化窗口（工作区与显示器同尺寸且有标题栏）
+        assert_eq!(
+            classify_window_occupancy(true, true, monitor, monitor, monitor),
+            ScreenOccupancy::Maximized
+        );
+
+        // 4. 覆盖显示器的真全屏窗口（全屏游戏 / 视频 / F11 无标题栏或全屏覆盖）
+        assert_eq!(
+            classify_window_occupancy(false, false, monitor, monitor, work_with_taskbar),
+            ScreenOccupancy::ExclusiveFullscreen
+        );
+        assert_eq!(
+            classify_window_occupancy(true, false, monitor, monitor, monitor),
+            ScreenOccupancy::ExclusiveFullscreen
+        );
+    }
+
+    #[test]
+    fn should_suppress_for_occupancy_truth_table() {
+        let cases = [
+            // (avoid_fullscreen, keep_capsule_visible, occupancy, expected)
+            (false, false, ScreenOccupancy::Normal, false),
+            (false, false, ScreenOccupancy::Maximized, false),
+            (false, false, ScreenOccupancy::ExclusiveFullscreen, false),
+            (false, true, ScreenOccupancy::Normal, false),
+            (false, true, ScreenOccupancy::Maximized, false),
+            (false, true, ScreenOccupancy::ExclusiveFullscreen, false),
+            (true, false, ScreenOccupancy::Normal, false),
+            (true, false, ScreenOccupancy::Maximized, true),
+            (true, false, ScreenOccupancy::ExclusiveFullscreen, true),
+            (true, true, ScreenOccupancy::Normal, false),
+            (true, true, ScreenOccupancy::Maximized, false),
+            (true, true, ScreenOccupancy::ExclusiveFullscreen, true),
+        ];
+        for (avoid, keep_visible, occupancy, expected) in cases {
+            assert_eq!(
+                should_suppress_for_occupancy(avoid, keep_visible, occupancy),
+                expected,
+                "failed for avoid={avoid}, keep_visible={keep_visible}, occupancy={occupancy:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_ui_preferences_without_keep_capsule_visible_defaults_to_false() {
+        assert!(!IslandAppearance::default().keep_capsule_visible);
+        let legacy_json = r#"{
+            "activeCategoryId": "all",
+            "theme": "dark",
+            "islandAppearance": {
+                "scale": 100,
+                "avoidFullscreen": true
+            }
+        }"#;
+        let prefs: UiPreferences = serde_json::from_str(legacy_json).unwrap();
+        assert!(!prefs.island_appearance.keep_capsule_visible);
+        assert!(prefs.island_appearance.avoid_fullscreen);
+        assert_eq!(prefs.island_appearance.scale, 100);
+    }
 }

@@ -44,6 +44,7 @@ export interface IslandAppearance {
   preset: 'classic' | 'glass'
   motion: MotionMode
   avoidFullscreen: boolean
+  keepCapsuleVisible: boolean
   autoCheckUpdates: boolean
   webgl: boolean
   hideFromCapture: boolean
@@ -92,6 +93,7 @@ export function defaultIslandAppearance(): IslandAppearance {
     preset: 'classic',
     motion: 'glide',
     avoidFullscreen: true,
+    keepCapsuleVisible: false,
     autoCheckUpdates: false,
     webgl: true,
     hideFromCapture: false,
@@ -253,6 +255,12 @@ export async function requestMotion(motion: MotionMode): Promise<void> {
 export async function requestIslandShape(shape: IslandShape): Promise<void> {
   if (!isDesktop) return
   await invokeHost('set_island_shape', { shape })
+}
+
+/** 切换收起态胶囊常驻显示（跨窗口即时生效）。 */
+export async function requestKeepCapsuleVisible(keepVisible: boolean): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('set_keep_capsule_visible', { keepVisible })
 }
 
 /** 窗口失焦时回调；返回取消订阅函数。浏览器里无操作。 */

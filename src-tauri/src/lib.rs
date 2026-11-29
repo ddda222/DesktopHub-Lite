@@ -66,6 +66,7 @@ static PAGE_SEQ: AtomicU64 = AtomicU64::new(0);
 static THEME_SEQ: AtomicU64 = AtomicU64::new(0);
 static MOTION_SEQ: AtomicU64 = AtomicU64::new(0);
 static SHAPE_SEQ: AtomicU64 = AtomicU64::new(0);
+static KEEP_CAPSULE_SEQ: AtomicU64 = AtomicU64::new(0);
 static CATEGORY_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub const UI_STATE_EVENT: &str = "ui-state";
@@ -530,6 +531,47 @@ async fn set_island_shape(app: AppHandle, shape: String) -> Result<UiState, Stri
     })
     .await
     .map_err(|_| "灵动岛形态保存中断".to_string())?
+}
+
+/// 切换收起态胶囊常驻显示（开启后普通/最大化窗口下保持完整胶囊可见，真全屏避让仍有效）。
+#[tauri::command]
+async fn set_keep_capsule_visible(app: AppHandle, keep_visible: bool) -> Result<UiState, String> {
+    let seq = KEEP_CAPSULE_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let state = app.state::<AppState>();
+    let _order = state.ui_persist_gate.lock().await;
+    if seq < KEEP_CAPSULE_SEQ.load(Ordering::SeqCst) {
+        return Ok(state.ui.snapshot());
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let occupancy = desktop_features::current_foreground_occupancy();
+        let next = update_ui_preferences(&handle, |ui| {
+            ui.island_appearance.keep_capsule_visible = keep_visible;
+            if keep_visible
+                && !matches!(
+                    occupancy,
+                    Some(desktop_features::ScreenOccupancy::ExclusiveFullscreen)
+                )
+            {
+                ui.fullscreen_suppressed = false;
+            } else if !keep_visible
+                && ui.island_appearance.avoid_fullscreen
+                && matches!(
+                    occupancy,
+                    Some(
+                        desktop_features::ScreenOccupancy::Maximized
+                            | desktop_features::ScreenOccupancy::ExclusiveFullscreen
+                    )
+                )
+            {
+                ui.fullscreen_suppressed = true;
+            }
+        })?;
+        broadcast_ui(&handle);
+        Ok(next)
+    })
+    .await
+    .map_err(|_| "胶囊常驻设置保存中断".to_string())?
 }
 
 // ---------------------------------------------------------------- 应用命令
@@ -1620,6 +1662,7 @@ pub fn run() {
             set_theme,
             set_motion,
             set_island_shape,
+            set_keep_capsule_visible,
             selftest_windows,
             list_applications,
             open_application,

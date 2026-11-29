@@ -23,7 +23,7 @@ import {
   type PeripheralBattery,
   type PeripheralBatterySnapshot
 } from '@/lib/desktop/desktop'
-import { pushToast, setIslandShape, state } from '@/store'
+import { pushToast, setIslandShape, setKeepCapsuleVisible, state } from '@/store'
 
 const appearance = ref({ ...defaultIslandAppearance(), ...state.ui.islandAppearance })
 const anchor = ref(state.ui.islandAnchor)
@@ -64,6 +64,28 @@ watch(() => state.ui.islandAppearance.motion, motion => {
   if (dirty.value) appearance.value.motion = motion
   else if (!saving.value) discardDraft()
 })
+// 同步顶栏或右键菜单触发的胶囊常驻状态，不干扰其它未保存表单草稿
+watch(() => state.ui.islandAppearance.keepCapsuleVisible, keepVisible => {
+  const next = Boolean(keepVisible)
+  if (dirty.value) {
+    appearance.value.keepCapsuleVisible = next
+  } else if (!saving.value) {
+    appearance.value.keepCapsuleVisible = next
+    applied.value = signature()
+  }
+})
+/** 即时切换收起态胶囊常驻显示，失败时回滚本地视图状态。 */
+async function onToggleKeepCapsuleVisible(): Promise<void> {
+  const next = !appearance.value.keepCapsuleVisible
+  const wasDirty = dirty.value
+  appearance.value.keepCapsuleVisible = next
+  if (!wasDirty && !saving.value) applied.value = signature()
+  const ok = await setKeepCapsuleVisible(next)
+  if (!ok) {
+    appearance.value.keepCapsuleVisible = Boolean(state.ui.islandAppearance.keepCapsuleVisible)
+    if (!wasDirty && !saving.value) applied.value = signature()
+  }
+}
 const wechatBusy = ref(false)
 const startupBusy = ref(false)
 const startupError = ref('')
@@ -454,6 +476,17 @@ watch(() => state.ui.settingsOpen, open => {
         <input v-model="reducedMotion" class="sr-only" type="checkbox" />
         <MotionSwitch :checked="reducedMotion" as-decorative />
       </label>
+      <div class="set-row">
+        <span class="set-text">
+          <span class="set-label">收起态胶囊常驻显示</span>
+          <span class="set-desc">开启后普通与最大化窗口下保持完整胶囊可见（全屏避让仍生效）；关闭则恢复自动缩为顶部细线，与顶栏快捷按钮和右键菜单实时同步。</span>
+        </span>
+        <MotionSwitch
+          :checked="appearance.keepCapsuleVisible"
+          label="收起态胶囊常驻显示"
+          @toggle="onToggleKeepCapsuleVisible"
+        />
+      </div>
       <label class="set-row switch-row">
         <span class="set-text">
           <span class="set-label">最大化或全屏时收为细线</span>

@@ -1053,4 +1053,191 @@ await test('隐藏应用在启动台可见列表与搜索结果中均被过滤�
   state.apps[1].hidden = false
   assert.deepEqual(visible.value.map(a => a.id), ['a1', 'a2'])
 })
+
+const capsuleVisSource = fs.readFileSync(new URL('../src/features/island/capsuleVisibility.ts', import.meta.url), 'utf8')
+const capsuleVisMod = ts.transpileModule(capsuleVisSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const capsuleVisCtx = { exports: {} }
+vm.runInNewContext(capsuleVisMod, capsuleVisCtx)
+const capsuleVisApi = capsuleVisCtx.exports
+
+await test('收起态胶囊常驻显示：开启后阻止非真全屏 tuck，切回 false 后恢复自动缩细线', async () => {
+  // 1. 常规未开启常驻（keepCapsuleVisible = false）：fullscreenSuppressed=true 时收起态立即进入 tucked
+  assert.equal(
+    capsuleVisApi.resolveCapsuleTucked({
+      fullscreenSuppressed: true,
+      keepCapsuleVisible: false,
+      exclusiveFullscreen: false,
+      expanded: false,
+      urgentFeedback: false
+    }),
+    true
+  )
+  // 2. 开启常驻（keepCapsuleVisible = true）：最大化等非真全屏不进入 tucked
+  assert.equal(
+    capsuleVisApi.resolveCapsuleTucked({
+      fullscreenSuppressed: true,
+      keepCapsuleVisible: true,
+      exclusiveFullscreen: false,
+      expanded: false,
+      urgentFeedback: false
+    }),
+    false
+  )
+  assert.equal(
+    capsuleVisApi.resolveCapsuleTucked({
+      fullscreenSuppressed: false,
+      keepCapsuleVisible: true,
+      expanded: false,
+      urgentFeedback: false
+    }),
+    false
+  )
+  // 3. 开启常驻但进入真全屏避让（exclusiveFullscreen = true 且 fullscreenSuppressed = true）：允许避让，退出全屏后恢复胶囊
+  assert.equal(
+    capsuleVisApi.resolveCapsuleTucked({
+      fullscreenSuppressed: true,
+      keepCapsuleVisible: true,
+      exclusiveFullscreen: true,
+      expanded: false,
+      urgentFeedback: false
+    }),
+    true
+  )
+  // 4. 展开态或紧急提醒期间绝不 tucked
+  assert.equal(
+    capsuleVisApi.resolveCapsuleTucked({
+      fullscreenSuppressed: true,
+      keepCapsuleVisible: false,
+      expanded: true,
+      urgentFeedback: false
+    }),
+    false
+  )
+  assert.equal(
+    capsuleVisApi.resolveCapsuleTucked({
+      fullscreenSuppressed: true,
+      keepCapsuleVisible: false,
+      expanded: false,
+      urgentFeedback: true
+    }),
+    false
+  )
+
+  // 5. store.ts 的 setKeepCapsuleVisible 乐观更新、并发保护与失败回滚
+  const storeState = {
+    ui: {
+      islandAppearance: { motion: 'glide', keepCapsuleVisible: false },
+      fullscreenSuppressed: true
+    },
+    settings: { theme: 'dark' }
+  }
+  const calls = []
+  const toasts = []
+  const req1 = deferred()
+  const api = subject(
+    ['applyUiState', 'setKeepCapsuleVisible'],
+    {
+      state: storeState,
+      isDesktop: true,
+      isMotionMode: () => true,
+      pushToast: (text, kind) => toasts.push({ text, kind }),
+      requestKeepCapsuleVisible: async val => {
+        calls.push(val)
+        return await req1.promise
+      }
+    },
+    'let pendingKeepCapsuleOps = 0; let latestKeepCapsuleReq = 0;'
+  )
+  const p = api.setKeepCapsuleVisible(true)
+  assert.equal(storeState.ui.islandAppearance.keepCapsuleVisible, true)
+  // 请求未完成期间，旧广播不得覆写本地乐观值
+  api.applyUiState({
+    islandPage: 'applications',
+    islandHoverMs: 320,
+    islandLeaveMs: 450,
+    islandReducedMotion: false,
+    islandAppearance: { motion: 'glide', keepCapsuleVisible: false },
+    mixerVisibility: { devices: {}, apps: {} },
+    fullscreenSuppressed: false,
+    theme: 'midnight',
+    activeCategoryId: 'all'
+  })
+  assert.equal(storeState.ui.islandAppearance.keepCapsuleVisible, true)
+  req1.reject(new Error('磁盘只读'))
+  const ok = await p
+  assert.equal(ok, false)
+  assert.equal(storeState.ui.islandAppearance.keepCapsuleVisible, false, '持久化失败必须回滚状态')
+  assert.equal(toasts.length, 1)
+  assert.equal(toasts[0].kind, 'error')
+  assert.deepEqual(calls, [true])
+})
+
+await test('展开态 topShellWidth 在三形态、三锚点及各缩放比例下恒为偶数像素防半像素发虚', () => {
+  const shapes = ['floating', 'notch', 'split']
+  const anchors = ['left', 'center', 'right']
+  const scales = [0.75, 0.85, 1, 1.15, 1.25]
+  // 模拟四大主力主题不同肩宽（含奇数 ear）
+  const earCases = [
+    [0, 0],
+    [13, 13],
+    [15, 0],
+    [0, 17],
+    [19, 19]
+  ]
+  for (const shape of shapes) {
+    for (const anchor of anchors) {
+      for (const s of scales) {
+        const expandedW = capsuleVisApi.roundEvenPx(528 * s)
+        const visibleW = expandedW - 24
+        for (const [earLeft, earRight] of earCases) {
+          const w = capsuleVisApi.computeTopShellWidth({
+            shape,
+            anchor,
+            expanded: true,
+            visibleWidth: visibleW,
+            earLeft: shape === 'floating' ? 0 : earLeft,
+            earRight: shape === 'floating' ? 0 : earRight,
+            availableWidth: 1920
+          })
+          assert.equal(w % 2, 0, `展开态 topShellWidth 必须为偶数: shape=${shape} anchor=${anchor} scale=${s} ears=${earLeft}/${earRight} => ${w}`)
+          assert.ok(w >= visibleW, `topShellWidth 不得小于正文宽: ${w} < ${visibleW}`)
+        }
+      }
+    }
+  }
+})
+
+await test('展开态自绘右键菜单新增常驻胶囊项后在 split 顶栏与常规卡片内均零裁切', () => {
+  // split 顶栏（44px 最小高度）：横向双按钮单行菜单，必须完整留在 topShellEl HRGN 内（上下 4px、左右 24px 肩宽）
+  const topEst = capsuleVisApi.estimateContextMenuSize('general', 'top')
+  assert.ok(topEst.height <= 32, `split 顶栏紧凑菜单高度超限: ${topEst.height}`)
+  const splitTop44 = ctxMenuApi.computeContextMenuPosition({
+    anchorX: 460, anchorY: 22, containerWidth: 530, containerHeight: 44,
+    menuWidth: topEst.width, menuHeight: topEst.height,
+    padding: { top: 4, right: 24, bottom: 4, left: 24 }
+  })
+  assert.ok(splitTop44.top >= 4 && splitTop44.top + topEst.height <= 44 - 4, `split 44px 顶栏纵向越界: top=${splitTop44.top}`)
+  assert.ok(splitTop44.left >= 24 && splitTop44.left + topEst.width <= 530 - 24, `split 顶栏横向越界: left=${splitTop44.left}`)
+
+  // 常规卡片/面板：双行纵向菜单（常驻胶囊 + 刷新）
+  const cardEst = capsuleVisApi.estimateContextMenuSize('general', 'card')
+  const cardPos = ctxMenuApi.computeContextMenuPosition({
+    anchorX: 495, anchorY: 295, containerWidth: 504, containerHeight: 320,
+    menuWidth: cardEst.width, menuHeight: cardEst.height,
+    padding: { top: 8, right: 8, bottom: 22, left: 8 }
+  })
+  assert.equal(cardPos.flippedX, true)
+  assert.equal(cardPos.flippedY, true)
+  assert.ok(cardPos.left >= 8 && cardPos.left + cardEst.width <= 504 - 8)
+  assert.ok(cardPos.top >= 8 && cardPos.top + cardEst.height <= 320 - 22)
+
+  // 启动台应用菜单（新增常驻胶囊项）：矮面板下 maxHeight 严格不越界
+  const appEst = capsuleVisApi.estimateContextMenuSize('app', 'panel')
+  const appShort = ctxMenuApi.computeContextMenuPosition({
+    anchorX: 480, anchorY: 160, containerWidth: 504, containerHeight: 200,
+    menuWidth: appEst.width, menuHeight: appEst.height,
+    padding: { top: 6, right: 8, bottom: 22, left: 8 }
+  })
+  assert.ok(appShort.top >= 6 && appShort.top + appShort.maxHeight <= 200 - 22)
+})
 if(failed)process.exitCode=1

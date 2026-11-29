@@ -65,6 +65,8 @@ pub struct PortablePreferences {
     pub telemetry_peripherals: bool,
     #[serde(default = "default_true")]
     pub show_app_names: bool,
+    #[serde(default)]
+    pub keep_capsule_visible: bool,
 }
 impl PortablePreferences {
     pub fn capture(ui: &UiState) -> Self {
@@ -88,6 +90,7 @@ impl PortablePreferences {
             telemetry_memory: ui.island_appearance.telemetry_memory,
             telemetry_peripherals: ui.island_appearance.telemetry_peripherals,
             show_app_names: ui.island_appearance.show_app_names,
+            keep_capsule_visible: ui.island_appearance.keep_capsule_visible,
         }
     }
     pub fn apply(&self, ui: &mut UiState) {
@@ -107,6 +110,7 @@ impl PortablePreferences {
         ui.island_appearance.telemetry_memory = self.telemetry_memory;
         ui.island_appearance.telemetry_peripherals = self.telemetry_peripherals;
         ui.island_appearance.show_app_names = self.show_app_names;
+        ui.island_appearance.keep_capsule_visible = self.keep_capsule_visible;
         if ui.island_expanded { ui.panel = if self.island_page == "applications" { None } else { Some(self.island_page.clone()) }; }
     }
 }
@@ -231,7 +235,7 @@ pub fn describe(before: &ConfigurationBackup, after: &ConfigurationBackup) -> Ch
     let categories=counts(&before.applications.categories,&after.applications.categories,|v| &v.id);
     let mut preferences=Vec::new();
     let a=serde_json::to_value(&before.preferences).unwrap_or_default();let b=serde_json::to_value(&after.preferences).unwrap_or_default();
-    for (key,label) in [("theme","显示主题"),("motion","动态效果"),("islandShape","灵动岛形态"),("activeCategoryId","当前分类"),("islandAnchor","停靠位置"),("islandPage","灵动岛页面"),("islandHoverMs","展开延时"),("islandLeaveMs","收起延时"),("islandReducedMotion","减少动画"),("scale","显示大小"),("webgl","边缘光效"),("telemetryMode","胶囊微读数"),("telemetryStyle","微读数样式"),("telemetryNet","微读数·网速"),("telemetryCpu","微读数·处理器"),("telemetryGpu","微读数·显卡"),("telemetryMemory","微读数·内存"),("telemetryPeripherals","键鼠电量显示")] {
+    for (key,label) in [("theme","显示主题"),("motion","动态效果"),("islandShape","灵动岛形态"),("activeCategoryId","当前分类"),("islandAnchor","停靠位置"),("islandPage","灵动岛页面"),("islandHoverMs","展开延时"),("islandLeaveMs","收起延时"),("islandReducedMotion","减少动画"),("scale","显示大小"),("webgl","边缘光效"),("keepCapsuleVisible","收起态胶囊常驻"),("telemetryMode","胶囊微读数"),("telemetryStyle","微读数样式"),("telemetryNet","微读数·网速"),("telemetryCpu","微读数·处理器"),("telemetryGpu","微读数·显卡"),("telemetryMemory","微读数·内存"),("telemetryPeripherals","键鼠电量显示")] {
         if a[key]!=b[key] { preferences.push(PreferenceChange{label:label.into(),before:a[key].as_str().map(str::to_owned).unwrap_or_else(||a[key].to_string()),after:b[key].as_str().map(str::to_owned).unwrap_or_else(||b[key].to_string())}); }
     }
     let mut app_details=Vec::new();
@@ -386,5 +390,36 @@ mod tests {
         let mut bad_mode=sample();
         bad_mode.preferences.telemetry_mode="floating".into();
         assert!(parse(&bytes(&bad_mode)).is_err());
+    }
+
+    #[test]
+    fn keep_capsule_visible_round_trip_and_legacy_fallback() {
+        let mut source_ui = UiState::default();
+        source_ui.island_appearance.keep_capsule_visible = true;
+        let exported = ConfigurationBackup::capture(&sample().applications, &source_ui);
+        assert!(exported.preferences.keep_capsule_visible);
+
+        let restored = parse(&bytes(&exported)).unwrap();
+        assert!(restored.preferences.keep_capsule_visible);
+
+        let mut target_ui = UiState::default();
+        assert!(!target_ui.island_appearance.keep_capsule_visible);
+        restored.preferences.apply(&mut target_ui);
+        assert!(target_ui.island_appearance.keep_capsule_visible);
+
+        let baseline = sample();
+        let changes = describe(&baseline, &restored);
+        assert!(changes
+            .preferences
+            .iter()
+            .any(|item| item.label == "收起态胶囊常驻" && item.before == "false" && item.after == "true"));
+
+        let mut legacy_value = serde_json::to_value(sample()).unwrap();
+        legacy_value["preferences"]
+            .as_object_mut()
+            .unwrap()
+            .remove("keepCapsuleVisible");
+        let legacy_restored = parse(&serde_json::to_vec(&legacy_value).unwrap()).unwrap();
+        assert!(!legacy_restored.preferences.keep_capsule_visible);
     }
 }

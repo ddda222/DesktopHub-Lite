@@ -35,6 +35,13 @@ import {
   isEditableContextTarget
 } from './contextMenuPosition'
 import {
+  ceilEvenPx,
+  computeTopShellWidth,
+  estimateContextMenuSize,
+  resolveCapsuleTucked,
+  roundEvenPx
+} from './capsuleVisibility'
+import {
   advanceMotionEnvelope,
   selectShellTransition,
   shouldBypassShellMotion,
@@ -97,6 +104,7 @@ import {
   selectIslandPage,
   setAppCategory,
   setCategory,
+  setKeepCapsuleVisible,
   setPaused,
   state,
   toggleAppHidden,
@@ -149,12 +157,8 @@ const SPLIT_GAP = 8
 const splitCardVisible = ref(false)
 /** 展开稳态需清除的合成层与滤镜内联属性，防止高 DPI WebView2 锁死离屏光栅化层导致文字与图片发虚。 */
 const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
-function roundEven(value: number): number {
-  return Math.round(value / 2) * 2
-}
-function ceilEven(value: number): number {
-  return Math.ceil(value / 2) * 2
-}
+const roundEven = roundEvenPx
+const ceilEven = ceilEvenPx
 function clearRestingLayerProps(el: HTMLElement | null | undefined, opacity?: number): void {
   if (!el) return
   gsap.set(el, { clearProps: CLEAR_RESTING_LAYER_PROPS })
@@ -275,7 +279,16 @@ watch([mailNotices, viewingMail, expanded, approval], ([items, selected, open, p
 })
 // 避让只决定收起形态；细线也能悬停展开，紧急提醒（低电量/显卡高温）期间可临时浮出胶囊。
 const urgentFeedback = ref(false)
-const tucked = computed(() => suppressed.value && !expanded.value && !urgentFeedback.value)
+const keepCapsuleVisible = computed(() => Boolean(state.ui.islandAppearance.keepCapsuleVisible))
+const togglingKeepCapsule = ref(false)
+const tucked = computed(() =>
+  resolveCapsuleTucked({
+    fullscreenSuppressed: suppressed.value,
+    keepCapsuleVisible: keepCapsuleVisible.value,
+    expanded: expanded.value,
+    urgentFeedback: urgentFeedback.value
+  })
+)
 const expandMs = computed(() => MOTION_TIMINGS[motionMode.value].expandMs)
 const collapseMs = computed(() => MOTION_TIMINGS[motionMode.value].collapseMs)
 const geometryMoving = ref(false)
@@ -612,10 +625,10 @@ watch([effectsActive, materialAllowed], ([active, allowed]) => {
   else if (active) materialReady.value = true
 }, { immediate: true })
 const scale = computed(() => appearance.value.scale / 100)
-// 所有页面共用外壳宽度；统一对齐偶数整数像素，杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
+// 所有页面共用外壳宽度；统一对齐偶数整数像素（528px 留足 6 枚顶栏工具按钮与 6 枚导航按钮），杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
 const expandedWidth = computed(() => {
   const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
-  return Math.max(280, Math.min(roundEven(504 * scale.value), maxAvail))
+  return Math.max(280, Math.min(roundEven(528 * scale.value), maxAvail))
 })
 const tuckedWidth = computed(() => variant.value !== 'standard' ? Math.min(134, 118 * scale.value) : 80 * scale.value)
 function estimateBadgeWidth(text: string): number {
@@ -751,15 +764,18 @@ const topEarMetrics = computed(() => {
     tucked.value
   )
 })
-/** 外壳真实总宽：贴顶形态（notch / split 母舰）在内容宽度两侧显式加上左右融合肩部，并按偶数像素对齐杜绝居中半像素偏移。 */
-const topShellWidth = computed(() => {
-  if (isFloating.value) return Math.round(visibleWidth.value)
-  const ears = topEarMetrics.value.earLeft + topEarMetrics.value.earRight
-  const raw = visibleWidth.value + ears
-  const maxAvail = Math.floor(availableWidth.value / 2) * 2
-  const aligned = isSplit.value || notchAnchor.value === 'center' ? ceilEven(raw) : Math.ceil(raw)
-  return Math.min(maxAvail || availableWidth.value, aligned)
-})
+/** 外壳真实总宽：展开态全形态全锚点统一偶数像素对齐，杜绝 split 卡片或居中布局半像素发虚。 */
+const topShellWidth = computed(() =>
+  computeTopShellWidth({
+    shape: islandShape.value,
+    anchor: notchAnchor.value,
+    expanded: expanded.value,
+    visibleWidth: visibleWidth.value,
+    earLeft: topEarMetrics.value.earLeft,
+    earRight: topEarMetrics.value.earRight,
+    availableWidth: availableWidth.value
+  })
+)
 const totalVisibleHeight = computed(() => {
   if (!isSplit.value) return visibleHeight.value
   if (expanded.value) return splitTopHeight.value + SPLIT_GAP + splitCardHeight.value
@@ -2222,9 +2238,9 @@ function repositionContextMenu(): void {
   const panelRect = panelEl.getBoundingClientRect()
   const hostRect = hostEl.getBoundingClientRect()
   if (hostRect.width <= 0 || hostRect.height <= 0) return
-  const isTopCompact = contextMenu.value.host === 'top'
-  const measuredW = contextMenuEl.value?.offsetWidth || (contextMenu.value.mode === 'app' ? 204 : isTopCompact ? 96 : 124)
-  const measuredH = contextMenuEl.value?.offsetHeight || (contextMenu.value.mode === 'app' ? 216 : isTopCompact ? 32 : 42)
+  const estimated = estimateContextMenuSize(contextMenu.value.mode, contextMenu.value.host)
+  const measuredW = contextMenuEl.value?.offsetWidth || estimated.width
+  const measuredH = contextMenuEl.value?.offsetHeight || estimated.height
   const pos = computeContextMenuPosition({
     anchorX: contextMenu.value.anchorX,
     anchorY: contextMenu.value.anchorY,
@@ -2293,13 +2309,14 @@ function onIslandContextMenu(event: MouseEvent): void {
   const targetApp = appId ? state.apps.find(item => item.id === appId) ?? null : null
   const mode: 'general' | 'app' = targetApp ? 'app' : 'general'
 
+  const estimated = estimateContextMenuSize(mode, host)
   const pos = computeContextMenuPosition({
     anchorX,
     anchorY,
     containerWidth: hostRect.width,
     containerHeight: hostRect.height,
-    menuWidth: mode === 'app' ? 204 : host === 'top' ? 96 : 124,
-    menuHeight: mode === 'app' ? 216 : host === 'top' ? 32 : 42,
+    menuWidth: estimated.width,
+    menuHeight: estimated.height,
     padding: contextMenuSafePadding(host)
   })
   contextMenu.value = {
@@ -2348,6 +2365,30 @@ function handleGlobalScrollCloseMenu(event: Event): void {
 function handleNativeWindowBlur(): void {
   closeContextMenu()
   cancelAppDrag(true)
+}
+
+async function toggleKeepCapsuleVisible(): Promise<void> {
+  if (togglingKeepCapsule.value) return
+  togglingKeepCapsule.value = true
+  const next = !keepCapsuleVisible.value
+  try {
+    const ok = await setKeepCapsuleVisible(next)
+    if (!ok || disposed) return
+    const msg = next ? '已开启胶囊常驻' : '已恢复自动隐藏细线'
+    // 严格在灵动岛内联反馈（展开态底部轻提示条 / 收起态胶囊原位提示），绝不弹出独立 Toast 窗口。
+    if (expanded.value) {
+      pushToast(msg, 'success')
+    } else {
+      showFeedback('copied', msg)
+    }
+  } finally {
+    togglingKeepCapsule.value = false
+  }
+}
+
+async function handleContextToggleKeepCapsule(): Promise<void> {
+  closeContextMenu()
+  await toggleKeepCapsuleVisible()
 }
 
 async function handleContextRefresh(): Promise<void> {
@@ -4055,6 +4096,16 @@ onBeforeUnmount(() => {
               ><Icon name="text" :size="15" /><i class="ocr-cache-dot" aria-hidden="true" /></button>
               <button v-gsap-press="actionTapPose" class="round-action" type="button" :title="`截图识字（${state.shortcuts.ocr || 'Ctrl+Shift+O'}）`" aria-label="截图识字" :aria-pressed="ocrPanelOpen" @click="startScreenOcr"><Icon name="scan-text" :size="16" /></button>
               <button v-if="!viewingMail && !ocrPanelOpen && page === 'translation'" v-gsap-press="actionTapPose" class="round-action" type="button" title="独立翻译窗口" aria-label="独立翻译窗口" @click="openSeparateTranslation"><Icon name="external" :size="16" /></button>
+              <button
+                v-gsap-press="actionTapPose"
+                class="round-action keep-capsule-action"
+                type="button"
+                :disabled="togglingKeepCapsule"
+                :title="keepCapsuleVisible ? '胶囊常驻：开（点击恢复闲置自动缩成细线）' : '胶囊常驻：关（点击让收起胶囊常驻顶部）'"
+                aria-label="收起态胶囊常驻显示"
+                :aria-pressed="keepCapsuleVisible"
+                @click="toggleKeepCapsuleVisible"
+              ><Icon name="eye" :size="15" /></button>
               <button v-gsap-press="actionTapPose" class="round-action pin-action" type="button" :title="pinned ? '已钉住展开（点击或按 Esc 取消）' : '钉住展开，移开鼠标不自动收起（Alt+P）'" aria-label="钉住灵动岛" :aria-pressed="pinned" @click="pinned = !pinned"><Icon name="pin" :size="15" /></button>
               <button v-gsap-press="actionTapPose" class="round-action" type="button" title="设置" aria-label="设置" @click="openSettings()"><Icon name="settings" :size="16" /></button>
               <button v-gsap-press="actionTapPose" class="round-action collapse-action" type="button" title="收起（Esc）" aria-label="收起灵动岛" @click="collapseNow(true)"><Icon name="chevron-down" :size="16" /></button>
@@ -4264,12 +4315,36 @@ onBeforeUnmount(() => {
             <Icon name="eye-off" :size="13" />
             <span>隐藏应用</span>
           </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            class="island-ctx-item"
+            :class="{ 'is-active': keepCapsuleVisible }"
+            :aria-checked="keepCapsuleVisible"
+            :title="keepCapsuleVisible ? '点击恢复闲置自动缩成细线' : '点击让收起胶囊常驻顶部'"
+            @click="handleContextToggleKeepCapsule"
+          >
+            <Icon :name="keepCapsuleVisible ? 'check' : 'eye'" :size="13" />
+            <span>{{ keepCapsuleVisible ? '恢复自动隐藏' : '常驻胶囊' }}</span>
+          </button>
           <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextRefresh">
             <Icon name="refresh" :size="13" />
             <span>刷新</span>
           </button>
         </template>
         <template v-else>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            class="island-ctx-item"
+            :class="{ 'is-active': keepCapsuleVisible }"
+            :aria-checked="keepCapsuleVisible"
+            :title="keepCapsuleVisible ? '点击恢复闲置自动缩成细线' : '点击让收起胶囊常驻顶部'"
+            @click="handleContextToggleKeepCapsule"
+          >
+            <Icon :name="keepCapsuleVisible ? 'check' : 'eye'" :size="13" />
+            <span>{{ keepCapsuleVisible ? '恢复自动隐藏' : '常驻胶囊' }}</span>
+          </button>
           <button type="button" role="menuitem" class="island-ctx-item" @click="handleContextRefresh">
             <Icon name="refresh" :size="13" />
             <span>刷新</span>
@@ -4944,14 +5019,20 @@ onBeforeUnmount(() => {
   width: 196px;
 }
 .island .island-ctx-menu.is-compact-top {
-  min-width: 90px;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
   padding: 3px 4px;
-  gap: 0;
+  gap: 3px;
+  overflow-y: hidden;
 }
 .island .island-ctx-menu.is-compact-top .island-ctx-item {
+  width: auto;
   min-height: 24px;
   padding: 2px 8px;
+  gap: 5px;
   font-size: 11.5px;
+  white-space: nowrap;
 }
 .island .island-ctx-head {
   flex: none;
@@ -5024,13 +5105,15 @@ onBeforeUnmount(() => {
   color: var(--text);
   border-color: var(--line);
 }
-.island .island-ctx-menu .island-ctx-cat-btn.is-current {
+.island .island-ctx-menu .island-ctx-cat-btn.is-current,
+.island .island-ctx-menu .island-ctx-item.is-active {
   background: var(--accent-weak);
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
   font-weight: 650;
 }
-.island .island-ctx-menu .island-ctx-cat-btn.is-current svg {
+.island .island-ctx-menu .island-ctx-cat-btn.is-current svg,
+.island .island-ctx-menu .island-ctx-item.is-active svg {
   flex: none;
   color: currentColor;
 }
@@ -5178,6 +5261,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .telemetry .mode-nav button { border-radius: 6px; }
 .telemetry .round-action { border-radius: 6px; border: 1px solid rgba(145, 180, 235, .14); }
+.telemetry .tools .round-action[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(109, 182, 255, .2);
+  box-shadow: inset 0 0 8px rgba(109, 182, 255, .22);
+}
 .telemetry .categories button { border-radius: 6px; font-size: 12px; }
 .telemetry .categories .selected { background: rgba(109, 182, 255, .16); box-shadow: inset 0 0 0 1px rgba(109, 182, 255, .42); }
 .telemetry .app-tile {
@@ -5275,12 +5364,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   border-color: rgba(109, 182, 255, .42);
   color: var(--text);
 }
-.telemetry .island-ctx-menu .island-ctx-cat-btn.is-current {
+.telemetry .island-ctx-menu .island-ctx-cat-btn.is-current,
+.telemetry .island-ctx-menu .island-ctx-item.is-active {
   background: rgba(109, 182, 255, .2);
   border-color: rgba(109, 182, 255, .52);
   color: var(--accent);
   box-shadow: inset 2px 0 0 var(--accent);
 }
+.telemetry .island-ctx-menu .island-ctx-item.is-active svg { color: var(--accent); }
 .telemetry .app-drag-ghost { border-radius: 6px; border-color: rgba(109, 182, 255, .58); }
 .capsule-label { display: inline-flex; align-items: center; gap: 5px; }
 .capsule-label.is-telemetry { gap: 4px; font-size: 12px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
@@ -5322,6 +5413,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .variant-mecha .round-action {
   border-radius: 3px; border-color: rgba(245, 158, 11, .24);
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+}
+.variant-mecha .tools .round-action[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #111318;
+  box-shadow: none;
+}
+.variant-mecha .tools .round-action[aria-pressed='true']:hover {
+  background: var(--accent-hover);
+  color: #111318;
 }
 .variant-mecha .round-action:focus-visible,
 .variant-mecha .categories button:focus-visible,
@@ -5406,12 +5507,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   border-color: rgba(245, 158, 11, .55);
   color: #fef3c7;
 }
-.variant-mecha .island-ctx-menu .island-ctx-cat-btn.is-current {
+.variant-mecha .island-ctx-menu .island-ctx-cat-btn.is-current,
+.variant-mecha .island-ctx-menu .island-ctx-item.is-active {
   background: var(--accent);
   color: #111318;
   border-color: var(--accent);
   font-weight: 700;
 }
+.variant-mecha .island-ctx-menu .island-ctx-item.is-active svg { color: #111318; }
 .variant-mecha .island-ctx-menu .island-ctx-item:focus-visible,
 .variant-mecha .island-ctx-menu .island-ctx-cat-btn:focus-visible {
   outline: none;
@@ -5459,6 +5562,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .variant-pixel .mode-nav button:hover,
 .variant-pixel .round-action:hover { background: #5a5280; color: #fff; }
+.variant-pixel .tools .round-action[aria-pressed='true'] {
+  background: #facc15;
+  color: #0f0d1a;
+  border: 2px solid #0f0d1a;
+  box-shadow: 0 2px 0 #0f0d1a;
+}
+.variant-pixel .tools .round-action[aria-pressed='true']:hover {
+  background: #fde047;
+  color: #0f0d1a;
+}
 .variant-pixel .mode-nav .selected {
   background: var(--accent); color: #0f0d1a;
   box-shadow: 0 2px 0 #0f0d1a;
@@ -5567,7 +5680,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   border-color: #0f0d1a;
   color: #ffffff;
 }
-.variant-pixel .island-ctx-menu .island-ctx-cat-btn.is-current {
+.variant-pixel .island-ctx-menu .island-ctx-cat-btn.is-current,
+.variant-pixel .island-ctx-menu .island-ctx-item.is-active {
   background: #facc15;
   color: #0f0d1a;
   border-color: #0f0d1a;
@@ -5575,6 +5689,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .variant-pixel .island-ctx-menu .island-ctx-item svg { color: #a3e635; }
 .variant-pixel .island-ctx-menu .island-ctx-item:hover svg { color: #ffffff; }
+.variant-pixel .island-ctx-menu .island-ctx-item.is-active svg { color: #0f0d1a; }
 .variant-pixel .app-drag-ghost {
   border-radius: 0;
   border: 2px solid #0f0d1a;

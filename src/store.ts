@@ -29,6 +29,7 @@ import {
   readAppIcons,
   requestCategory,
   requestIslandShape,
+  requestKeepCapsuleVisible,
   requestMotion,
   requestPanel,
   requestSettings,
@@ -370,6 +371,8 @@ let pendingThemeOps = 0
 let latestThemeReq = 0
 let pendingMotionOps = 0
 let latestMotionReq = 0
+let pendingKeepCapsuleOps = 0
+let latestKeepCapsuleReq = 0
 let pendingShapeOps = 0
 let latestShapeReq = 0
 let pendingCategoryOps = 0
@@ -378,6 +381,7 @@ let latestCategoryReq = 0
 function applyUiState(ui: UiState): void {
   const pageBusy = typeof pendingPageOps !== 'undefined' && pendingPageOps > 0
   const motionBusy = typeof pendingMotionOps !== 'undefined' && pendingMotionOps > 0
+  const keepCapsuleBusy = typeof pendingKeepCapsuleOps !== 'undefined' && pendingKeepCapsuleOps > 0
   const shapeBusy = typeof pendingShapeOps !== 'undefined' && pendingShapeOps > 0
   const categoryBusy = typeof pendingCategoryOps !== 'undefined' && pendingCategoryOps > 0
   const themeBusy = typeof pendingThemeOps !== 'undefined' && pendingThemeOps > 0
@@ -399,10 +403,26 @@ function applyUiState(ui: UiState): void {
   state.ui.islandLeaveMs = ui.islandLeaveMs
   state.ui.islandReducedMotion = ui.islandReducedMotion
   const keepMotion = state.ui.islandAppearance?.motion
-  state.ui.islandAppearance = motionBusy && ui.islandAppearance && keepMotion
-    ? { ...ui.islandAppearance, motion: keepMotion }
-    : ui.islandAppearance
-  if (state.ui.islandAppearance && !isMotionMode(state.ui.islandAppearance.motion)) {
+  const keepCapsule = state.ui.islandAppearance?.keepCapsuleVisible ?? false
+  // 兼容验证脚本中未注入 defaultIslandAppearance 的精简上下文，同时在正式环境补齐缺失字段
+  const fallbackAppearance = typeof defaultIslandAppearance === 'function' ? defaultIslandAppearance() : undefined
+  if (ui.islandAppearance) {
+    const baseAppearance = fallbackAppearance
+      ? { ...fallbackAppearance, ...ui.islandAppearance }
+      : { ...ui.islandAppearance }
+    baseAppearance.keepCapsuleVisible = keepCapsuleBusy
+      ? Boolean(keepCapsule)
+      : Boolean(ui.islandAppearance.keepCapsuleVisible)
+    if (motionBusy && keepMotion) baseAppearance.motion = keepMotion
+    state.ui.islandAppearance = baseAppearance
+  } else if (fallbackAppearance) {
+    if (motionBusy && keepMotion) fallbackAppearance.motion = keepMotion
+    if (keepCapsuleBusy) fallbackAppearance.keepCapsuleVisible = Boolean(keepCapsule)
+    state.ui.islandAppearance = fallbackAppearance
+  } else {
+    state.ui.islandAppearance = ui.islandAppearance
+  }
+  if (state.ui.islandAppearance && typeof isMotionMode === 'function' && !isMotionMode(state.ui.islandAppearance.motion)) {
     state.ui.islandAppearance.motion = 'glide'
   }
   state.ui.mixerVisibility = ui.mixerVisibility
@@ -1215,6 +1235,29 @@ export function setIslandShape(shape: IslandShape): void {
     .finally(() => {
       pendingShapeOps--
     })
+}
+
+/** 切换收起态胶囊常驻显示（乐观更新并即时落盘；失败时回滚）。 */
+export async function setKeepCapsuleVisible(keepVisible: boolean): Promise<boolean> {
+  const next = Boolean(keepVisible)
+  const previous = Boolean(state.ui.islandAppearance.keepCapsuleVisible)
+  state.ui.islandAppearance.keepCapsuleVisible = next
+  if (!isDesktop) {
+    if (next) state.ui.fullscreenSuppressed = false
+    return true
+  }
+  const reqId = ++latestKeepCapsuleReq
+  pendingKeepCapsuleOps++
+  try {
+    await requestKeepCapsuleVisible(next)
+    return true
+  } catch (error) {
+    if (reqId === latestKeepCapsuleReq) state.ui.islandAppearance.keepCapsuleVisible = previous
+    pushToast(`保存胶囊常驻状态失败：${String(error)}`, 'error')
+    return false
+  } finally {
+    pendingKeepCapsuleOps--
+  }
 }
 
 /* ---------- 主题落地 ---------- */

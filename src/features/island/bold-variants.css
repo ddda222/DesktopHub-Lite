@@ -116,6 +116,17 @@
   color: #fde047;
   background: rgba(253, 224, 71, .12);
 }
+.variant-blueprint .tools .round-action[aria-pressed='true'] {
+  border-style: solid;
+  border-color: #fef08a;
+  background: #fde047;
+  color: #08203e;
+  box-shadow: none;
+}
+.variant-blueprint .tools .round-action[aria-pressed='true']:hover {
+  background: #fef08a;
+  color: #08203e;
+}
 .variant-blueprint .categories button {
   border-radius: 1px;
   font-family: var(--font-mono);
@@ -238,12 +249,14 @@
   background: rgba(23, 74, 132, .88);
   color: #fde047;
 }
-.variant-blueprint .island-ctx-menu .island-ctx-cat-btn.is-current {
+.variant-blueprint .island-ctx-menu .island-ctx-cat-btn.is-current,
+.variant-blueprint .island-ctx-menu .island-ctx-item.is-active {
   border: 1px solid #fef08a;
   background: #fde047;
   color: #08203e;
   font-weight: 700;
 }
+.variant-blueprint .island-ctx-menu .island-ctx-item.is-active svg { color: #08203e; }
 .variant-blueprint .island-ctx-menu .island-ctx-item svg { color: #bae6fd; }
 .variant-blueprint .island-ctx-menu .island-ctx-item:hover svg { color: #fde047; }
 .variant-blueprint .app-drag-ghost {
@@ -354,6 +367,12 @@
   background: rgba(0, 240, 255, .14);
   box-shadow: 0 0 10px rgba(0, 240, 255, .32);
 }
+.variant-neon .tools .round-action[aria-pressed='true'] {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, .2);
+  color: #00f0ff;
+  box-shadow: inset 0 0 8px rgba(0, 240, 255, .26);
+}
 .variant-neon .categories button {
   border-radius: 999px;
   font-size: 12px;
@@ -432,11 +451,13 @@
   background: rgba(0, 240, 255, .14);
   color: #00f0ff;
 }
-.variant-neon .island-ctx-menu .island-ctx-cat-btn.is-current {
+.variant-neon .island-ctx-menu .island-ctx-cat-btn.is-current,
+.variant-neon .island-ctx-menu .island-ctx-item.is-active {
   border-color: #ff80e5;
   background: linear-gradient(90deg, rgba(255, 43, 214, .34), rgba(0, 240, 255, .2));
   color: #ffffff;
 }
+.variant-neon .island-ctx-menu .island-ctx-item.is-active svg { color: #00f0ff; }
 .variant-neon .app-drag-ghost {
   border-color: #00f0ff;
   background: #140a24;
