@@ -120,6 +120,7 @@ import {
   clampDodgedRegionX,
   computeCapsuleBaseRect,
   computeDodgeReturnEnvelope,
+  computeDodgeStageMinWidth,
   evalDodgeEaseOut,
   idleDodgeState,
   shouldAcceptDodgeStateSeq,
@@ -300,6 +301,8 @@ let stopCursorDodge: (() => void) | undefined
 const dodgeState = ref<DodgeStatePayload>(idleDodgeState())
 /** 避让位移/回弹动画活跃标记：回正完成后清空，确保稳态零 transform / will-change 残留。 */
 const dodgeVisualActive = ref(false)
+/** 滑开动画进行中标记（0..180ms 期间以起止并集包络作为临时 HRGN，落地后立即收紧至目标位释放原位）。 */
+const dodgeSlidingOut = ref(false)
 /** 液态玻璃主题下与 180ms 避让过渡实时同步的视觉偏移量（逻辑像素），避免过渡期间背景采图先行瞬切。 */
 const dodgeVisualOffsetPx = ref(0)
 let dodgeSliceRaf = 0
@@ -1398,14 +1401,25 @@ const bounds = computed(() => {
 })
 // 覆盖剪贴板面板（420）+ 导航栏 + 微信提醒条与底部余量，日常开合与切页零 SetWindowPos 扩容。
 const DESKTOP_MIN_STAGE_HEIGHT = 620
-/** 计算桌面端稳态定帧窗口尺寸：按宽高双高水位稳定画布，日常开合与多徽标切换仅改 HRGN 不触发 SetWindowPos 闪跳。 */
+/** 开启方案 A 水平避让（avoidFullscreen === false）时，为收起态胶囊预留的透明滑行舞台最小偶数宽度。 */
+const dodgeStageMinWidth = computed(() => {
+  if (!isDesktop || state.ui.islandAppearance.avoidFullscreen || expanded.value || tucked.value) return 0
+  return computeDodgeStageMinWidth({
+    avoidFullscreen: false,
+    capsuleWidth: topShellWidth.value,
+    anchor: notchAnchor.value,
+    availableWidth: availableWidth.value,
+    maxStageWidth: 2400
+  })
+})
+/** 计算桌面端稳态定帧窗口尺寸：按宽高双高水位稳定画布，并在开启鼠标避让时预留充足滑行通道，仅改 HRGN 不遮挡桌面。 */
 function computeDesktopStageSize(
   target: { width: number; height: number },
   currentHeight = DESKTOP_MIN_STAGE_HEIGHT,
   currentWidth = 0
 ): { width: number; height: number } {
-  const maxStageW = Math.max(140, Math.floor(Math.min(1560, availableWidth.value) / 2) * 2)
-  const desiredW = Math.max(140, ceilEven(expandedOuterWidth.value), ceilEven(target.width))
+  const maxStageW = Math.max(140, Math.floor(Math.min(2400, availableWidth.value) / 2) * 2)
+  const desiredW = Math.max(140, ceilEven(expandedOuterWidth.value), ceilEven(target.width), dodgeStageMinWidth.value)
   const width = Math.min(maxStageW, Math.max(ceilEven(currentWidth), desiredW))
   const maxStageH = Math.min(1180, Math.max(DESKTOP_MIN_STAGE_HEIGHT, Math.ceil(maxExpandedHeight.value + 16)))
   const desiredH = Math.max(DESKTOP_MIN_STAGE_HEIGHT, Math.ceil(target.height))
@@ -2099,12 +2113,30 @@ watch(
   },
   { flush: 'sync' }
 )
-// 缩放比例、屏幕宽度或贴顶形态变化时同步更新桌面定帧窗口宽度。
+// 缩放比例、屏幕宽度、避让滑行通道或贴顶形态变化时同步更新桌面定帧窗口宽度。
 watch(expandedOuterWidth, () => {
   if (!isDesktop) return
   viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height)
   queueGeometry()
 }, { flush: 'post' })
+watch(
+  [() => state.ui.islandAppearance.avoidFullscreen, notchAnchor, dodgeStageMinWidth],
+  ([avoid, anchor, minDodgeW], [prevAvoid, prevAnchor]) => {
+    if (!isDesktop) return
+    const resetWatermark = avoid !== prevAvoid || anchor !== prevAnchor
+    if (!resetWatermark && minDodgeW <= viewportSize.value.width) return
+    const nextStage = computeDesktopStageSize(
+      bounds.value,
+      viewportSize.value.height,
+      resetWatermark ? 0 : viewportSize.value.width
+    )
+    if (nextStage.width !== viewportSize.value.width || nextStage.height !== viewportSize.value.height) {
+      viewportSize.value = nextStage
+      void nextTick(queueGeometry)
+    }
+  },
+  { flush: 'post' }
+)
 watch(islandShape, () => {
   cancelExpandStaging()
   clearTimeout(geometryTimer)
@@ -2796,7 +2828,7 @@ watch(() => state.ui.islandAnchor, () => {
   pendingMailClose = false
   applyShellImmediate()
   if (isDesktop) {
-    viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
+    viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height, 0)
     void nextTick(queueGeometry)
   } else {
     viewportSize.value = { ...bounds.value }
@@ -3758,31 +3790,37 @@ function queueGeometry(): void {
         if (width > 0 && height > 0) regions.push({ x, y, width, height, radius: 0 })
       }
     } else if (!expanded.value && effectiveDodgeOffsetPx.value !== 0) {
-      // 光标避让滑开态：立即按目标滑开位置计算确定性 HRGN，0ms 释放原始胶囊位置让底层窗口直接可点击。
+      // 光标避让滑开态：滑出动画进行中（0..180ms）使用起止水平并集包络防止滑行前半程被 HRGN 硬裁切；
+      // 滑开落地后立即收紧为滑开目标位轮廓（纯收缩零闪烁），彻底释放原胶囊位置供底层窗口直接点击。
       const base = capsuleBaseRect.value
-      const targetW = Math.min(rectW, Math.max(1, base.width))
-      const targetH = Math.min(rectH, Math.max(1, base.height))
-      const targetX = clampDodgedRegionX(base.x, targetW, rectW, effectiveDodgeOffsetPx.value)
-      const targetY = Math.max(0, Math.min(Math.max(0, rectH - targetH), base.y))
-      if (isNotch.value || isSplit.value) {
-        const syntheticBox = {
-          left: rect.left + targetX,
-          top: rect.top + targetY,
-          width: targetW,
-          height: targetH,
-          right: rect.left + targetX + targetW,
-          bottom: rect.top + targetY + targetH,
-          x: rect.left + targetX,
-          y: rect.top + targetY,
-          toJSON: () => ({})
-        } as DOMRect
-        appendNotchRegions(regions, syntheticBox, rect, rectW, rectH)
+      if (dodgeSlidingOut.value) {
+        const env = computeDodgeReturnEnvelope(base, rectW, effectiveDodgeOffsetPx.value)
+        pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
       } else {
-        const surface = panel.value
-        const radius = surface
-          ? Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, targetW / 2, targetH / 2)
-          : Math.min(cornerRadius.value, targetW / 2, targetH / 2)
-        pushSafeRegion(regions, rectW, rectH, targetX, targetY, targetW, targetH, radius)
+        const targetW = Math.min(rectW, Math.max(1, base.width))
+        const targetH = Math.min(rectH, Math.max(1, base.height))
+        const targetX = clampDodgedRegionX(base.x, targetW, rectW, effectiveDodgeOffsetPx.value)
+        const targetY = Math.max(0, Math.min(Math.max(0, rectH - targetH), base.y))
+        if (isNotch.value || isSplit.value) {
+          const syntheticBox = {
+            left: rect.left + targetX,
+            top: rect.top + targetY,
+            width: targetW,
+            height: targetH,
+            right: rect.left + targetX + targetW,
+            bottom: rect.top + targetY + targetH,
+            x: rect.left + targetX,
+            y: rect.top + targetY,
+            toJSON: () => ({})
+          } as DOMRect
+          appendNotchRegions(regions, syntheticBox, rect, rectW, rectH)
+        } else {
+          const surface = panel.value
+          const radius = surface
+            ? Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, targetW / 2, targetH / 2)
+            : Math.min(cornerRadius.value, targetW / 2, targetH / 2)
+          pushSafeRegion(regions, rectW, rectH, targetX, targetY, targetW, targetH, radius)
+        }
       }
     } else if (!expanded.value && dodgeVisualActive.value && lastDodgeOffsetPx !== 0) {
       // 回弹过渡期间（SlideAway -> Idle 180ms）：禁止采样半途 getBoundingClientRect()，
@@ -4605,11 +4643,20 @@ function syncDodgeVisualOffset(targetOffset: number, immediate = false): void {
   dodgeSliceRaf = requestAnimationFrame(tick)
 }
 
+function finishDodgeSlideOutSettle(): void {
+  clearTimeout(dodgeSettleTimer)
+  dodgeSettleTimer = undefined
+  if (disposed || !dodgeSlidingOut.value) return
+  dodgeSlidingOut.value = false
+  queueGeometry()
+}
+
 /** 回弹过渡结算：清除 inline transform/will-change 恢复稳态像素级清晰，并将 HRGN 精确收紧为原位轮廓。 */
 function finishDodgeReturnSettle(): void {
   clearTimeout(dodgeSettleTimer)
   dodgeSettleTimer = undefined
   if (disposed || effectiveDodgeOffsetPx.value !== 0) return
+  dodgeSlidingOut.value = false
   dodgeVisualActive.value = false
   lastDodgeOffsetPx = 0
   syncDodgeVisualOffset(0, true)
@@ -4620,6 +4667,10 @@ function finishDodgeReturnSettle(): void {
 
 function onDodgeTransitionEnd(event: TransitionEvent): void {
   if (event.target !== element.value || event.propertyName !== 'transform') return
+  if (dodgeSlidingOut.value && effectiveDodgeOffsetPx.value !== 0) {
+    finishDodgeSlideOutSettle()
+    return
+  }
   if (dodgeVisualActive.value && effectiveDodgeOffsetPx.value === 0) {
     finishDodgeReturnSettle()
   }
@@ -4640,21 +4691,28 @@ function applyIncomingDodgeState(next: DodgeStatePayload): void {
     hovering.value = false
     lastDomPointer = null
     lastDomApproach = 'none'
+    const offsetChanged = next.offsetPx !== prev.offsetPx
     if (next.offsetPx !== 0) {
       lastDodgeOffsetPx = next.offsetPx
       dodgeVisualActive.value = true
+      dodgeSlidingOut.value = !motionReduced.value && offsetChanged
+    } else {
+      dodgeSlidingOut.value = false
     }
     syncDodgeVisualOffset(effectiveDodgeOffsetPx.value)
     queueGeometry()
-    // 滑开过渡完成后校准一次稳态 HRGN，确保与视觉轮廓严丝合缝。
-    const settleDelay = motionReduced.value ? 0 : 200
+    // 滑开过渡完成后立即收紧 HRGN 到新胶囊位置并释放原位。
+    const settleDelay = motionReduced.value ? 0 : 195
     dodgeSettleTimer = setTimeout(() => {
       dodgeSettleTimer = undefined
-      if (!disposed) queueGeometry()
+      if (disposed) return
+      dodgeSlidingOut.value = false
+      queueGeometry()
     }, settleDelay)
     return
   }
 
+  dodgeSlidingOut.value = false
   if (prev.offsetPx !== 0 || dodgeVisualActive.value || lastDodgeOffsetPx !== 0) {
     if (prev.offsetPx !== 0) lastDodgeOffsetPx = prev.offsetPx
     syncDodgeVisualOffset(0)
@@ -4701,10 +4759,11 @@ watch(
     anchor: notchAnchor.value
   }),
   context => {
-    if (!context.enabled && (dodgeState.value.mode !== 'idle' || dodgeVisualActive.value || lastDodgeOffsetPx !== 0)) {
+    if (!context.enabled && (dodgeState.value.mode !== 'idle' || dodgeVisualActive.value || dodgeSlidingOut.value || lastDodgeOffsetPx !== 0)) {
       clearTimeout(dodgeSettleTimer)
       dodgeSettleTimer = undefined
       dodgeState.value = idleDodgeState()
+      dodgeSlidingOut.value = false
       dodgeVisualActive.value = false
       lastDodgeOffsetPx = 0
       lastDomPointer = null

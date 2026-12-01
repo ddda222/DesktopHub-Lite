@@ -261,8 +261,74 @@ test('P2-5：液态玻璃避让缓出曲线单调且端点精确对齐', () => {
   assert.ok(mid > 0.7 && mid < 0.95, `半程缓出进度应快速起步: ${mid}`)
 })
 
-test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 源码回归核验', () => {
+test('方案 A 避让舞台宽度计算：center 双向/left&right 单向预留充足滑行通道，关闭避让时归零', () => {
+  // avoidFullscreen 开启时返回 0，不扩宽舞台
+  assert.equal(
+    api.computeDodgeStageMinWidth({
+      avoidFullscreen: true,
+      capsuleWidth: 360,
+      anchor: 'center',
+      availableWidth: 2560
+    }),
+    0
+  )
+  // center 锚点：260/360/440px 胶囊在 2560 屏均保证左右各自净空 >= capsuleWidth + 24px
+  for (const [capW, expectedStage] of [[260, 828], [360, 1128], [440, 1368]]) {
+    const stageW = api.computeDodgeStageMinWidth({
+      avoidFullscreen: false,
+      capsuleWidth: capW,
+      anchor: 'center',
+      availableWidth: 2560
+    })
+    assert.equal(stageW, expectedStage)
+    assert.equal(stageW % 2, 0)
+    const base = api.computeCapsuleBaseRect({
+      stageWidth: stageW,
+      capsuleWidth: capW,
+      capsuleHeight: 34,
+      anchor: 'center',
+      topInset: 0
+    })
+    assert.ok(base.x >= capW + 24, `左侧净空不足: base.x=${base.x}, capW=${capW}`)
+    assert.ok(stageW - (base.x + base.width) >= capW + 24, `右侧净空不足`)
+  }
+  // left / right 锚点：仅向屏幕内侧预留单向滑行通道
+  assert.equal(
+    api.computeDodgeStageMinWidth({
+      avoidFullscreen: false,
+      capsuleWidth: 360,
+      anchor: 'left',
+      availableWidth: 1920
+    }),
+    744
+  )
+  assert.equal(
+    api.computeDodgeStageMinWidth({
+      avoidFullscreen: false,
+      capsuleWidth: 360,
+      anchor: 'right',
+      availableWidth: 1920
+    }),
+    744
+  )
+  // 受屏幕可用宽度上限钳制（偶数对齐）
+  assert.equal(
+    api.computeDodgeStageMinWidth({
+      avoidFullscreen: false,
+      capsuleWidth: 500,
+      anchor: 'center',
+      availableWidth: 1280
+    }),
+    1280
+  )
+})
+
+test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台宽度回归核验', () => {
   const islandSrc = readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  // 热修复：computeDesktopStageSize 必须纳入 dodgeStageMinWidth，并在 avoidFullscreen/锚点变更时同步更新舞台
+  assert.match(islandSrc, /computeDodgeStageMinWidth\(/)
+  assert.match(islandSrc, /dodgeStageMinWidth\.value/)
+  assert.match(islandSrc, /dodgeSlidingOut/)
   // P1-1：前端接收避让事件必须做 stateSeq 单调校验
   assert.match(islandSrc, /shouldAcceptDodgeStateSeq\(next\.stateSeq,\s*lastAppliedDodgeSeq\)/)
   // P1-2：!context.enabled 本地复位分支必须立即调用 queueGeometry() 刷新 HRGN

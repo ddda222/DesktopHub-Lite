@@ -388,7 +388,8 @@ fn close_settings(app: AppHandle) -> UiState {
 /// 界面量出真实尺寸后回调，让图标条窗口始终等于图标条本身。
 #[tauri::command]
 fn set_bar_size(app: AppHandle, width: f64, height: f64, regions: Option<Vec<windows::BarRegion>>) -> Result<(), String> {
-    if !width.is_finite() || !height.is_finite() || !(140.0..=1600.0).contains(&width) || !(14.0..=1200.0).contains(&height) {
+    // 方案 A 水平避让需要为宽遥测胶囊在透明舞台内预留左右滑行通道，HRGN 仍严格仅裁出实际胶囊轮廓。
+    if !width.is_finite() || !height.is_finite() || !(140.0..=2560.0).contains(&width) || !(14.0..=1200.0).contains(&height) {
         return Err("灵动岛尺寸无效".into());
     }
     let regions = regions.unwrap_or_default();

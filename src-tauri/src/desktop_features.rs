@@ -409,7 +409,7 @@ fn read_startup_command() -> Result<Option<String>, String> {
             HKEY_CURRENT_USER,
             RUN_KEY,
             RUN_VALUE,
-            RRF_RT_REG_SZ,
+            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
             None,
             Some(data.as_mut_ptr().cast()),
             Some(&mut bytes),
@@ -457,6 +457,10 @@ pub struct StartupStatus {
     pub conflict: bool,
     pub stale: bool,
     pub system_disabled: bool,
+    /// 注册表 `Run\DesktopHubLite` 当前指向的可执行文件路径（无记录或无法解析时为 `None`）。
+    pub configured_path: Option<String>,
+    /// 注册表当前指向路径在 Windows 侧是否处于实际启用状态（未被 `StartupApproved` 禁用且目标存活）。
+    pub configured_enabled: bool,
 }
 
 /// 剥离 Windows `\\?\UNC\` 与 `\\?\` 扩展路径前缀（优先处理 UNC 前缀，不区分大小写）。
@@ -544,6 +548,8 @@ pub fn evaluate_startup_status(
             conflict: false,
             stale: false,
             system_disabled: false,
+            configured_path: None,
+            configured_enabled: false,
         };
     };
     let system_disabled = is_startup_approved_disabled(approved_bytes);
@@ -553,14 +559,19 @@ pub fn evaluate_startup_status(
             conflict: false,
             stale: true,
             system_disabled,
+            configured_path: None,
+            configured_enabled: false,
         };
     };
+    let configured_path = Some(actual_exe.to_string_lossy().into_owned());
     if paths_match_win(&actual_exe, current_exe) {
         return StartupStatus {
             enabled: !system_disabled,
             conflict: false,
             stale: false,
             system_disabled,
+            configured_path,
+            configured_enabled: !system_disabled,
         };
     }
     if actual_target_exists {
@@ -568,7 +579,9 @@ pub fn evaluate_startup_status(
             enabled: false,
             conflict: true,
             stale: false,
-            system_disabled: false,
+            system_disabled,
+            configured_path,
+            configured_enabled: !system_disabled,
         }
     } else {
         StartupStatus {
@@ -576,8 +589,18 @@ pub fn evaluate_startup_status(
             conflict: false,
             stale: true,
             system_disabled,
+            configured_path,
+            configured_enabled: false,
         }
     }
+}
+
+/// 校验当前操作是否允许修改注册表自启项：存在其他有效路径冲突时，仅在用户显式确认接管（`takeover == true`）后放行。
+pub fn can_mutate_startup(status: &StartupStatus, takeover: bool) -> Result<(), &'static str> {
+    if status.conflict && !takeover {
+        return Err("已存在其他有效路径的 DesktopHub Lite 自启项；未覆盖或删除");
+    }
+    Ok(())
 }
 
 /// 格式化 Windows Run 自启命令行：剥离 `\\?\UNC\` / `\\?\` 扩展前缀并统一 `/` 为 `\`，返回带双引号的路径。
@@ -685,6 +708,8 @@ mod startup_tests {
                 conflict: false,
                 stale: false,
                 system_disabled: false,
+                configured_path: None,
+                configured_enabled: false,
             }
         );
     }
@@ -693,6 +718,7 @@ mod startup_tests {
     fn matching_exe_respects_startup_approved_flag() {
         let cur = Path::new(r"D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe");
         let cmd = Some(r#""d:\Apply\DesktopHub-Lite\DesktopHub-Lite.exe""#);
+        let expected_path = Some(r"d:\Apply\DesktopHub-Lite\DesktopHub-Lite.exe".to_string());
         // 未设置 StartupApproved 时视为正常启用
         assert_eq!(
             evaluate_startup_status(cur, cmd, true, None),
@@ -701,6 +727,8 @@ mod startup_tests {
                 conflict: false,
                 stale: false,
                 system_disabled: false,
+                configured_path: expected_path.clone(),
+                configured_enabled: true,
             }
         );
         // 0x02 表示显式启用
@@ -712,6 +740,8 @@ mod startup_tests {
                 conflict: false,
                 stale: false,
                 system_disabled: false,
+                configured_path: expected_path.clone(),
+                configured_enabled: true,
             }
         );
         // 0x03 表示在任务管理器/系统设置中被禁用
@@ -723,6 +753,8 @@ mod startup_tests {
                 conflict: false,
                 stale: false,
                 system_disabled: true,
+                configured_path: expected_path,
+                configured_enabled: false,
             }
         );
     }
@@ -741,21 +773,50 @@ mod startup_tests {
                 conflict: false,
                 stale: true,
                 system_disabled: true,
+                configured_path: Some(
+                    r"D:\codex\DesktopHub-work\packages\DesktopHub-Lite-0.1.3-win-x64-20261121-101518\DesktopHub-Lite.exe"
+                        .to_string()
+                ),
+                configured_enabled: false,
             }
         );
     }
 
     #[test]
-    fn existing_other_path_keeps_conflict_protection() {
-        let cur = Path::new(r"D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe");
-        let other_live = Some(r#""D:\other\DesktopHub-Lite\DesktopHub-Lite.exe""#);
+    fn existing_other_path_keeps_conflict_protection_and_reports_real_windows_state() {
+        let cur = Path::new(r"D:\codex\DesktopHub-work\packages\DesktopHub-Lite-0.1.3\DesktopHub-Lite.exe");
+        let other_live = Some(r#""D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe""#);
+        let enabled_02 = [0x02u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let disabled_03 = [0x03u8, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+
+        // 另一有效路径已在 Windows 启用：如实暴露 configured_path 与 configured_enabled=true
+        let active_conflict = evaluate_startup_status(cur, other_live, true, Some(&enabled_02));
         assert_eq!(
-            evaluate_startup_status(cur, other_live, true, None),
+            active_conflict,
             StartupStatus {
                 enabled: false,
                 conflict: true,
                 stale: false,
                 system_disabled: false,
+                configured_path: Some(r"D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe".to_string()),
+                configured_enabled: true,
+            }
+        );
+        // 未显式接管时保持冲突保护，用户显式确认接管时放行
+        assert!(can_mutate_startup(&active_conflict, false).is_err());
+        assert!(can_mutate_startup(&active_conflict, true).is_ok());
+
+        // 另一有效路径被系统禁用：如实暴露 system_disabled=true 与 configured_enabled=false
+        let disabled_conflict = evaluate_startup_status(cur, other_live, true, Some(&disabled_03));
+        assert_eq!(
+            disabled_conflict,
+            StartupStatus {
+                enabled: false,
+                conflict: true,
+                stale: false,
+                system_disabled: true,
+                configured_path: Some(r"D:\apply\DesktopHub-Lite\DesktopHub-Lite.exe".to_string()),
+                configured_enabled: false,
             }
         );
     }
@@ -1071,11 +1132,13 @@ pub fn heal_startup_on_boot(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn set_startup_enabled(app: AppHandle, enabled: bool) -> Result<StartupStatus, String> {
+pub fn set_startup_enabled(
+    app: AppHandle,
+    enabled: bool,
+    takeover: Option<bool>,
+) -> Result<StartupStatus, String> {
     let status = startup_status()?;
-    if status.conflict {
-        return Err("已存在其他有效路径的 DesktopHub Lite 自启项；未覆盖或删除".into());
-    }
+    can_mutate_startup(&status, takeover.unwrap_or(false)).map_err(str::to_string)?;
     let current_exe = current_exe_path()?;
     if enabled {
         let expected_command = current_command()?;

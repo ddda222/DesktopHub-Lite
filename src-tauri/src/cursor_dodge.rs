@@ -25,8 +25,12 @@ pub const RESTORE_BUFFER_LOGICAL: f64 = 18.0;
 pub const RESTORE_HOLD_MS: u64 = 180;
 /// 水平滑开额外净空（逻辑像素），目标逻辑位移 = `ceil_even(capsule_width + 24.0)`。
 pub const SLIDE_CLEARANCE_LOGICAL: f64 = 24.0;
+/// 紧凑屏幕下允许的最小水平滑开净空（逻辑像素），确保滑开后与原胶囊严格分离、零重叠且不轻易误降级穿透。
+pub const SLIDE_MIN_CLEARANCE_LOGICAL: f64 = 16.0;
 /// `SlideAway` 状态下光标逼近滑开后胶囊的追逐升级边距（逻辑像素）。
 pub const SLIDE_CHASE_MARGIN_LOGICAL: f64 = 10.0;
+/// 刚触发 `SlideAway` 后的短追逐保护宽限期（毫秒），避免滑开起步帧因惯性或外扩边距误升级为穿透。
+pub const SLIDE_CHASE_GRACE_MS: u64 = 140;
 /// 光标处于工作区顶部该逻辑高度带内时启用 16ms 高频轮询，否则降频至 50ms。
 pub const ACTIVE_POLL_BAND_LOGICAL: f64 = 140.0;
 
@@ -327,9 +331,72 @@ fn ceil_even(value: f64) -> i32 {
     }
 }
 
+/// 向下取整到偶数像素（不小于 0），用于紧凑屏幕下计算不越界的最大可用偶数位移。
+fn floor_even(value: f64) -> i32 {
+    if !value.is_finite() || value < 2.0 {
+        return 0;
+    }
+    let floored = (value + 1e-6).floor() as i32;
+    if floored % 2 == 0 {
+        floored
+    } else {
+        floored.saturating_sub(1)
+    }
+}
+
 /// 按显示器缩放将逻辑像素距离换算为物理像素整数。
 fn logical_to_phys(logical: f64, scale_factor: f64) -> i32 {
     (logical * scale_factor).round() as i32
+}
+
+/// 在单侧可用物理净空 `avail_phys` 内计算安全偶数逻辑滑开距离：
+/// 优先使用 `ceil_even(cap_w + SLIDE_CLEARANCE_LOGICAL)`；若略紧凑但仍 >= `ceil_even(cap_w + SLIDE_MIN_CLEARANCE_LOGICAL)`，
+/// 则向下取偶采用不越界的最大安全位移；若确实无路可退则返回 `None`。
+fn fit_side_slide_logical(cap_w_logical: f64, avail_phys: i32, scale: f64) -> Option<i32> {
+    if avail_phys <= 0 {
+        return None;
+    }
+    let ideal_logical = ceil_even(cap_w_logical + SLIDE_CLEARANCE_LOGICAL);
+    if logical_to_phys(ideal_logical as f64, scale) <= avail_phys {
+        return Some(ideal_logical);
+    }
+    let min_logical = ceil_even(cap_w_logical + SLIDE_MIN_CLEARANCE_LOGICAL);
+    let mut candidate = floor_even(avail_phys as f64 / scale).min(ideal_logical);
+    while candidate >= min_logical && logical_to_phys(candidate as f64, scale) > avail_phys {
+        candidate -= 2;
+    }
+    (candidate >= min_logical).then_some(candidate)
+}
+
+/// 计算方案 A 的水平滑开安全逻辑位移（偶数对齐；右移 > 0，左移 < 0；屏幕边缘确实无路可退时返回 `None`）。
+pub fn compute_slide_offset(
+    approach: ApproachSide,
+    dx: i32,
+    geom: &DodgeScreenGeometry,
+    scale: f64,
+) -> Option<i32> {
+    let cap_w_logical = ((geom.capsule.right - geom.capsule.left) as f64 / scale).max(1.0);
+    let safe_left = geom.stage.left.max(geom.work_area.left);
+    let safe_right = geom.stage.right.min(geom.work_area.right);
+
+    let avail_right_phys = safe_right.saturating_sub(geom.capsule.right).max(0);
+    let avail_left_phys = geom.capsule.left.saturating_sub(safe_left).max(0);
+
+    let slide_right = fit_side_slide_logical(cap_w_logical, avail_right_phys, scale);
+    let slide_left = fit_side_slide_logical(cap_w_logical, avail_left_phys, scale).map(|v| -v);
+
+    match approach {
+        ApproachSide::Left => slide_right,
+        ApproachSide::Right => slide_left,
+        ApproachSide::Top => {
+            if dx >= 0 {
+                slide_right.or(slide_left)
+            } else {
+                slide_left.or(slide_right)
+            }
+        }
+        ApproachSide::None | ApproachSide::Bottom => None,
+    }
 }
 
 /// 判断本次进入胶囊是否满足「仅从底部正上方上滑进入」条件，严格拒绝左下/右下平缓横扫擦入。
@@ -425,6 +492,8 @@ pub struct CursorDodgeMachine {
     prev_cursor: Option<PhysPoint>,
     last_outside: Option<PhysPoint>,
     outside_since_ms: Option<u64>,
+    /// 进入 `SlideAway` 态的时间戳（毫秒），用于短宽限期内区分真实追逐与原地停留。
+    slide_started_ms: Option<u64>,
 }
 
 impl Default for CursorDodgeMachine {
@@ -445,6 +514,7 @@ impl CursorDodgeMachine {
             prev_cursor: None,
             last_outside: None,
             outside_since_ms: None,
+            slide_started_ms: None,
         }
     }
 
@@ -476,47 +546,19 @@ impl CursorDodgeMachine {
         self.passthrough = false;
         self.allow_bottom_hover = false;
         self.outside_since_ms = None;
+        self.slide_started_ms = None;
     }
 
-    /// 按方案 A 解析避让动作：优先在安全舞台内水平滑开，空间不足直接升级为窗口穿透。
+    /// 按方案 A 解析避让动作：优先在安全舞台内水平滑开，仅在屏幕边缘确实无路可退时降级为窗口穿透。
     fn apply_dodge(
         &mut self,
         approach: ApproachSide,
         dx: i32,
         geom: &DodgeScreenGeometry,
         scale: f64,
+        now_ms: u64,
     ) {
-        let cap_w_logical = ((geom.capsule.right - geom.capsule.left) as f64 / scale).max(1.0);
-        let slide_logical = ceil_even(cap_w_logical + SLIDE_CLEARANCE_LOGICAL);
-        let slide_phys = logical_to_phys(slide_logical as f64, scale);
-        let safe_left = geom.stage.left.max(geom.work_area.left);
-        let safe_right = geom.stage.right.min(geom.work_area.right);
-
-        let can_slide_right = geom.capsule.right.saturating_add(slide_phys) <= safe_right;
-        let can_slide_left = geom.capsule.left.saturating_sub(slide_phys) >= safe_left;
-
-        let chosen_offset = match approach {
-            ApproachSide::Left => can_slide_right.then_some(slide_logical),
-            ApproachSide::Right => can_slide_left.then_some(-slide_logical),
-            ApproachSide::Top => {
-                if dx >= 0 {
-                    if can_slide_right {
-                        Some(slide_logical)
-                    } else if can_slide_left {
-                        Some(-slide_logical)
-                    } else {
-                        None
-                    }
-                } else if can_slide_left {
-                    Some(-slide_logical)
-                } else if can_slide_right {
-                    Some(slide_logical)
-                } else {
-                    None
-                }
-            }
-            ApproachSide::None | ApproachSide::Bottom => None,
-        };
+        let chosen_offset = compute_slide_offset(approach, dx, geom, scale);
 
         self.approach = approach;
         self.allow_bottom_hover = false;
@@ -526,10 +568,12 @@ impl CursorDodgeMachine {
             self.mode = DodgeMode::SlideAway;
             self.offset_px = offset_px;
             self.passthrough = false;
+            self.slide_started_ms = Some(now_ms);
         } else {
             self.mode = DodgeMode::Passthrough;
             self.offset_px = 0;
             self.passthrough = true;
+            self.slide_started_ms = None;
         }
     }
 
@@ -590,7 +634,7 @@ impl CursorDodgeMachine {
                     } else if let Some(side) =
                         classify_direct_entry(cursor, geom.capsule, self.last_outside, dx, dy)
                     {
-                        self.apply_dodge(side, dx, geom, scale);
+                        self.apply_dodge(side, dx, geom, scale, now_ms);
                     }
                 } else {
                     let in_vertical_band = cursor.y
@@ -604,9 +648,9 @@ impl CursorDodgeMachine {
                             && cursor.x <= geom.capsule.right.saturating_add(approach_px);
 
                         if in_left_zone && dx > 0 {
-                            self.apply_dodge(ApproachSide::Left, dx, geom, scale);
+                            self.apply_dodge(ApproachSide::Left, dx, geom, scale, now_ms);
                         } else if in_right_zone && dx < 0 {
-                            self.apply_dodge(ApproachSide::Right, dx, geom, scale);
+                            self.apply_dodge(ApproachSide::Right, dx, geom, scale, now_ms);
                         }
                     }
                 }
@@ -620,7 +664,22 @@ impl CursorDodgeMachine {
             DodgeMode::SlideAway => {
                 let offset_phys = logical_to_phys(self.offset_px as f64, scale);
                 let shifted = geom.capsule.offset_x(offset_phys);
-                if shifted.expand(chase_margin_px).contains(cursor) {
+                // 限制追逐外扩边距绝不超过原胶囊与滑开胶囊间隙的一半，确保停留在原胶囊内绝不误触发追逐穿透。
+                let gap_phys = if self.offset_px > 0 {
+                    shifted.left.saturating_sub(geom.capsule.right).max(0)
+                } else {
+                    geom.capsule.left.saturating_sub(shifted.right).max(0)
+                };
+                let effective_chase_margin = chase_margin_px.min((gap_phys / 2).max(1));
+                let in_chase_zone = !inside_capsule && shifted.expand(effective_chase_margin).contains(cursor);
+                let in_grace = self
+                    .slide_started_ms
+                    .is_some_and(|started| now_ms.saturating_sub(started) < SLIDE_CHASE_GRACE_MS);
+                let moving_toward_shifted =
+                    (self.offset_px > 0 && dx > 0) || (self.offset_px < 0 && dx < 0);
+                let chasing_shifted = in_chase_zone
+                    && (!in_grace || shifted.contains(cursor) || moving_toward_shifted);
+                if chasing_shifted {
                     // 光标继续追逐滑开后的胶囊：保留当前偏移量并立即升级为窗口穿透
                     self.mode = DodgeMode::Passthrough;
                     self.passthrough = true;
@@ -1632,5 +1691,111 @@ mod tests {
         assert!(!should_self_heal_on_sample_failure(2, false, DodgeMode::SlideAway));
         assert!(should_self_heal_on_sample_failure(3, false, DodgeMode::SlideAway));
         assert!(!should_self_heal_on_sample_failure(5, false, DodgeMode::Idle));
+    }
+
+    #[test]
+    fn wide_centered_capsules_always_slide_away_and_never_misenter_passthrough() {
+        // 覆盖 260px / 360px / 440px 宽胶囊（如用户开启遥测+外设+刘海形态）在 1920/2560 屏居中停靠场景
+        let cases = [
+            (1920, 260, 284),
+            (1920, 360, 384),
+            (2560, 440, 464),
+        ];
+        for (screen_w, cap_w, expected_slide) in cases {
+            let stage_w = cap_w + expected_slide * 2;
+            let stage_left = (screen_w - stage_w) / 2;
+            let cap_left = (screen_w - cap_w) / 2;
+            let geom = DodgeScreenGeometry {
+                capsule: PhysRect {
+                    left: cap_left,
+                    top: 0,
+                    right: cap_left + cap_w,
+                    bottom: 34,
+                },
+                stage: PhysRect {
+                    left: stage_left,
+                    top: 0,
+                    right: stage_left + stage_w,
+                    bottom: 620,
+                },
+                work_area: PhysRect {
+                    left: 0,
+                    top: 0,
+                    right: screen_w,
+                    bottom: 1040,
+                },
+                scale_factor: 1.0,
+            };
+
+            // 1. 从左侧移入 -> 必须进入 SlideAway（向右滑开），绝不误入 Passthrough
+            let mut left_machine = CursorDodgeMachine::new();
+            let _ = left_machine.step(PhysPoint { x: cap_left - 48, y: 16 }, &geom, 100);
+            let s_left = left_machine.step(PhysPoint { x: cap_left - 20, y: 16 }, &geom, 116);
+            assert_eq!(s_left.mode, DodgeMode::SlideAway, "screen={screen_w} cap={cap_w}");
+            assert_eq!(s_left.offset_px, expected_slide);
+            assert_eq!(s_left.offset_px % 2, 0);
+            assert!(!s_left.passthrough);
+
+            // 2. 光标继续移入原胶囊内部并停留（准备点击底层浏览器标签）-> 必须保持 SlideAway
+            let stay1 = left_machine.step(PhysPoint { x: cap_left + cap_w / 2, y: 16 }, &geom, 132);
+            assert_eq!(stay1.mode, DodgeMode::SlideAway);
+            assert_eq!(stay1.offset_px, expected_slide);
+            assert!(!stay1.passthrough);
+
+            let stay2 = left_machine.step(PhysPoint { x: cap_left + cap_w - 2, y: 16 }, &geom, 200);
+            assert_eq!(stay2.mode, DodgeMode::SlideAway);
+            assert!(!stay2.passthrough);
+
+            // 3. 光标越过原胶囊继续向右追入滑开后的新胶囊区域 -> 正确升级为 Passthrough
+            let chase_x = cap_left + cap_w + expected_slide - cap_w + 2;
+            let chased = left_machine.step(PhysPoint { x: chase_x, y: 16 }, &geom, 240);
+            assert_eq!(chased.mode, DodgeMode::Passthrough);
+            assert!(chased.passthrough);
+            assert_eq!(chased.offset_px, expected_slide);
+
+            // 4. 从右侧移入 -> 必须进入 SlideAway（向左滑开），绝不误入 Passthrough
+            let mut right_machine = CursorDodgeMachine::new();
+            let _ = right_machine.step(PhysPoint { x: cap_left + cap_w + 48, y: 16 }, &geom, 100);
+            let s_right = right_machine.step(PhysPoint { x: cap_left + cap_w + 20, y: 16 }, &geom, 116);
+            assert_eq!(s_right.mode, DodgeMode::SlideAway, "screen={screen_w} cap={cap_w}");
+            assert_eq!(s_right.offset_px, -expected_slide);
+            assert_eq!(s_right.offset_px % 2, 0);
+            assert!(!s_right.passthrough);
+        }
+    }
+
+    #[test]
+    fn compact_screen_uses_fit_even_slide_before_falling_back_to_passthrough() {
+        // 模拟 1080p@150%（逻辑宽 1280），宽胶囊 408px 居中：
+        // 理想滑开 = 408 + 24 = 432，实际单侧净空 = (1280 - 408) / 2 = 436? 若胶囊为 416px，单侧净空 = 432 刚好；
+        // 若胶囊为 420px，理想滑开 444，单侧净空 430 >= 最小安全滑开 420 + 16 = 436? 取胶囊 416、舞台 1280、单侧 432，
+        // 换算成单侧净空 426（介于 min 424 与 ideal 432 之间），应滑开 426 而非误降级 Passthrough。
+        let geom = DodgeScreenGeometry {
+            capsule: PhysRect {
+                left: 426,
+                top: 0,
+                right: 834, // 宽 408
+                bottom: 34,
+            },
+            stage: PhysRect {
+                left: 0,
+                top: 0,
+                right: 1260, // 左右各剩 426px（>= 408 + 16 = 424，< 408 + 24 = 432）
+                bottom: 620,
+            },
+            work_area: PhysRect {
+                left: 0,
+                top: 0,
+                right: 1260,
+                bottom: 720,
+            },
+            scale_factor: 1.0,
+        };
+        let mut machine = CursorDodgeMachine::new();
+        let _ = machine.step(PhysPoint { x: 380, y: 16 }, &geom, 100);
+        let s = machine.step(PhysPoint { x: 405, y: 16 }, &geom, 116);
+        assert_eq!(s.mode, DodgeMode::SlideAway);
+        assert_eq!(s.offset_px, 426);
+        assert!(!s.passthrough);
     }
 }

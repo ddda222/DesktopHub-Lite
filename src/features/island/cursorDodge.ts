@@ -55,6 +55,14 @@ export interface CapsuleBaseRectInput {
   topInset: number
 }
 
+export interface DodgeStageWidthInput {
+  avoidFullscreen: boolean
+  capsuleWidth: number
+  anchor: 'left' | 'center' | 'right'
+  availableWidth: number
+  maxStageWidth?: number
+}
+
 export interface LogicalRect {
   x: number
   y: number
@@ -238,6 +246,24 @@ export function computeDodgeReturnEnvelope(
     width: Math.max(1, right - left),
     height: Math.max(1, base.height)
   }
+}
+
+/**
+ * 计算启用方案 A 水平避让时，BAR 透明舞台所需的最小偶数逻辑宽度：
+ * - `center` 锚点左右两侧各预留 `ceilEven(capsuleWidth + 24)` 滑行通道，确保左右移入都能真正滑开让出原胶囊；
+ * - `left` / `right` 锚点向屏幕内侧单向预留 `ceilEven(capsuleWidth + 24)` 滑行通道；
+ * - 透明舞台始终由 Win32 HRGN 仅裁出实际胶囊轮廓，其余区域 100% 透传桌面；
+ * - `avoidFullscreen === true` 时返回 0，保持原有紧凑定帧舞台。
+ */
+export function computeDodgeStageMinWidth(input: DodgeStageWidthInput): number {
+  if (input.avoidFullscreen) return 0
+  const maxAllowed = Math.max(140, Math.floor(Math.min(input.maxStageWidth ?? 2400, input.availableWidth) / 2) * 2)
+  const capW = Math.max(1, Math.ceil(input.capsuleWidth))
+  const rawSlide = Math.ceil(capW + 24)
+  const slide = rawSlide % 2 === 0 ? rawSlide : rawSlide + 1
+  const needed = input.anchor === 'center' ? capW + slide * 2 : capW + slide
+  const neededEven = needed % 2 === 0 ? needed : needed + 1
+  return Math.min(maxAllowed, neededEven)
 }
 
 /**

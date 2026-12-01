@@ -108,7 +108,19 @@ async function onToggleKeepCapsuleVisible(): Promise<void> {
 const wechatBusy = ref(false)
 const startupBusy = ref(false)
 const startupError = ref('')
-const startup = ref<{ enabled: boolean; conflict: boolean; stale?: boolean; systemDisabled?: boolean } | null>(null)
+interface StartupStatusPayload {
+  enabled: boolean
+  conflict: boolean
+  stale?: boolean
+  systemDisabled?: boolean
+  configuredPath?: string | null
+  configuredEnabled?: boolean
+}
+const startup = ref<StartupStatusPayload | null>(null)
+/** 开关真实反映 Windows 自启启用态（即便注册表指向另一目录的存活副本，也如实展示已开启并给出路径提示）。 */
+const startupSwitchChecked = computed(() =>
+  Boolean(startup.value?.enabled || (startup.value?.conflict && startup.value?.configuredEnabled))
+)
 const updateBusy = ref(false)
 const update = ref<{ state: string; current: string; version?: string; notes?: string; details: string } | null>(null)
 const peripherals = ref<PeripheralBattery[]>([])
@@ -341,9 +353,44 @@ async function toggleWechat(): Promise<void> {
 async function toggleStartup(): Promise<void> {
   if (startupBusy.value || !startup.value) return
   startupBusy.value = true
-  try { startup.value = await invokeHost('set_startup_enabled', { enabled: !startup.value.enabled }); startupError.value = '' }
-  catch (error) { startupError.value = String(error) }
-  finally { startupBusy.value = false }
+  try {
+    const nextEnabled = !startupSwitchChecked.value
+    const takeover = Boolean(startup.value.conflict)
+    startup.value = await invokeHost<StartupStatusPayload>('set_startup_enabled', {
+      enabled: nextEnabled,
+      takeover
+    })
+    startupError.value = ''
+  } catch (error) {
+    startupError.value = String(error)
+  } finally {
+    startupBusy.value = false
+  }
+}
+
+/** 显式将 Windows 开机自启路径切换为当前正在运行的程序。 */
+async function takeoverStartupForCurrent(): Promise<void> {
+  if (startupBusy.value || !startup.value) return
+  startupBusy.value = true
+  try {
+    startup.value = await invokeHost<StartupStatusPayload>('set_startup_enabled', {
+      enabled: true,
+      takeover: true
+    })
+    startupError.value = ''
+    pushToast('已将开机自启切换为当前程序', 'success')
+  } catch (error) {
+    startupError.value = String(error)
+  } finally {
+    startupBusy.value = false
+  }
+}
+
+function refreshStartupStatus(): void {
+  if (!isDesktop || startupBusy.value) return
+  void invokeHost<StartupStatusPayload>('startup_status')
+    .then(result => { startup.value = result; startupError.value = '' })
+    .catch(error => { startupError.value = String(error) })
 }
 
 async function checkUpdate(): Promise<void> {
@@ -360,9 +407,7 @@ function openReleases(): void {
 
 function loadGeneralStatus(): void {
   if (!isDesktop) return
-  void invokeHost<typeof startup.value>('startup_status')
-    .then(result => { startup.value = result; startupError.value = '' })
-    .catch(error => { startupError.value = String(error) })
+  refreshStartupStatus()
   void invokeHost<typeof update.value>('last_deskhub_update')
     .then(result => { if (!updateBusy.value && result) update.value = result })
     .catch(() => {})
@@ -484,6 +529,7 @@ onMounted(() => {
   loadGeneralStatus()
   setupAnchorRail()
   if (isDesktop) {
+    window.addEventListener('focus', refreshStartupStatus)
     void registerHostListener<PeripheralBatterySnapshot>('island-peripherals', snap => {
       peripherals.value = snap.devices
     }, off => { stopPeripherals = off })
@@ -505,6 +551,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  if (isDesktop) {
+    window.removeEventListener('focus', refreshStartupStatus)
+  }
   anchorDraggable?.kill()
   anchorDraggable = null
   stickyObserver?.disconnect()
@@ -820,15 +869,25 @@ watch(() => state.ui.settingsOpen, open => {
     </div>
     <button v-if="state.ui.wechatAttention" class="btn" :disabled="!isDesktop" @click="invokeHost('clear_wechat_attention').catch(error => pushToast(String(error), 'error'))">清除待关注</button>
     <div class="set-row">
-      <span class="set-text"><span class="set-label">Windows 登录时启动</span><span class="set-desc">{{ isDesktop ? '仅修改当前用户的启动项。' : '桌面版可用。' }}</span></span>
+      <span class="set-text"><span class="set-label">Windows 登录时启动</span><span class="set-desc">{{ isDesktop ? '仅修改当前用户的启动项，实时同步 Windows 注册表与启动审批状态。' : '桌面版可用。' }}</span></span>
       <MotionSwitch
-        :checked="Boolean(startup?.enabled)"
-        :disabled="!startup || startup.conflict || startupBusy || !isDesktop"
+        :checked="startupSwitchChecked"
+        :disabled="!startup || startupBusy || !isDesktop"
         label="Windows 登录时启动"
         @toggle="toggleStartup"
       />
     </div>
-    <p v-if="startupError || startup?.conflict" class="inline-feedback error" role="status">{{ startupError || '发现其他有效路径的同名启动项，未覆盖或移除。' }}</p>
+    <p v-if="startupError" class="inline-feedback error" role="status">{{ startupError }}</p>
+    <div v-else-if="startup?.conflict" class="startup-conflict-row" role="status">
+      <p class="inline-feedback">
+        {{ startup.configuredEnabled
+          ? `Windows 开机自启当前已开启，但指向另一目录的程序：${startup.configuredPath || '未知路径'}。`
+          : `发现另一目录的自启项（已在系统启动应用/任务管理器中禁用）：${startup.configuredPath || '未知路径'}。` }}
+      </p>
+      <button type="button" class="btn btn-sm" :disabled="startupBusy || !isDesktop" @click="takeoverStartupForCurrent">
+        {{ startupBusy ? '切换中…' : '改为当前程序自启' }}
+      </button>
+    </div>
     <p v-else-if="startup?.stale" class="inline-feedback" role="status">原自启路径已失效，开启右侧开关即可更新为当前程序。</p>
     <p v-else-if="startup?.systemDisabled" class="inline-feedback" role="status">已在系统「启动应用 / 任务管理器」中被禁用，重新开启右侧开关即可恢复。</p>
 
@@ -1049,5 +1108,19 @@ watch(() => state.ui.settingsOpen, open => {
   gap: 4px;
 }
 .orca-error-hint { margin: 0; font-size: 11.5px; color: var(--text-3); }
+.startup-conflict-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.startup-conflict-row > .inline-feedback {
+  margin: 0;
+  flex: 1;
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--text-2); }
 </style>
