@@ -207,6 +207,7 @@ pub fn save_island_appearance(
     if previous.island_capture_error.is_some() {
         crate::reveal_bar(&app);
     }
+    crate::cursor_dodge::force_reset(&app);
     broadcast_ui(&app);
     Ok(())
 }
@@ -371,6 +372,7 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                             ui.island_expanded = false;
                         }
                     });
+                    crate::cursor_dodge::force_reset(&handle);
                     if let Some(bar) = handle.get_webview_window(windows::BAR) {
                         // 细线保留小范围鼠标热区，悬停展开不设置焦点。
                         if let Err(error) = bar.set_ignore_cursor_events(false) {

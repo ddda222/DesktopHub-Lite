@@ -37,7 +37,10 @@ if (Test-Path (Join-Path $project 'src-tauri\src\config_format.rs')) {
     $orcaAccounts = Get-Content (Join-Path $project 'src-tauri\src\orca_accounts.rs') -Raw
     $orcaAccountsCore = (Section $orcaAccounts '// === CORE_START ===' '// === TAURI_COMMANDS ===') + "`n" + (Section $orcaAccounts '// === TESTS ===' '')
     $orcaAccountsCore | Set-Content (Join-Path $target 'src\orca_accounts.rs') -Encoding utf8
-    $source += "mod state; mod config_format; mod liquid_glass_core; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher; mod orca_accounts;`n"
+    $cursorDodge = Get-Content (Join-Path $project 'src-tauri\src\cursor_dodge.rs') -Raw
+    $cursorDodgeCore = (Section $cursorDodge '// === CORE_START ===' '// === CORE_END ===') + "`n" + (Section $cursorDodge '// === TESTS ===' '')
+    $cursorDodgeCore | Set-Content (Join-Path $target 'src\cursor_dodge.rs') -Encoding utf8
+    $source += "mod state; mod config_format; mod liquid_glass_core; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher; mod orca_accounts; mod cursor_dodge;`n"
 }
 $source | Set-Content (Join-Path $target 'src\lib.rs') -Encoding utf8
 @'

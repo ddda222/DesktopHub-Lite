@@ -1,0 +1,1483 @@
+//! 灵动岛光标避让（Cursor Dodge）状态机、物理坐标换算与自适应低功耗轮询线程。
+//!
+//! 设计目标：
+//! - 仅当「仅底部正上方上滑」进入胶囊时允许悬停展开（`BottomHoverAllowed`），
+//!   左右逼近、顶部压入或斜向平扫均自动触发方案 A 避让（优先水平滑开 `SlideAway`，
+//!   空间不足或继续追逐滑开后胶囊则升级为窗口鼠标穿透 `Passthrough`）；
+//! - 离开 18px 滞回缓冲带并持续 180ms 后平滑复位至 `Idle`，防止边界抖动；
+//! - 纯逻辑核心（`CORE_START`..`CORE_END`）仅依赖 `std` 与 `serde`，支持 100% 离线确定性单测；
+//! - 宿主后台线程通过 `Condvar` 在禁用/隐藏/展开/全屏避让态下 0% CPU 休眠，激活态按 16ms/50ms 自适应轮询。
+
+// === CORE_START ===
+
+use serde::{Deserialize, Serialize};
+
+/// 广播给前端灵动岛窗口的避让状态事件名。
+pub const DODGE_STATE_EVENT: &str = "island-dodge-state";
+
+/// 左右预备感知区外扩距离（逻辑像素）。
+pub const APPROACH_MARGIN_LOGICAL: f64 = 36.0;
+/// 顶部横向带下沿容差（逻辑像素，覆盖 `y <= capsule.bottom + 4px`）。
+pub const TOP_BAND_EXTRA_LOGICAL: f64 = 4.0;
+/// 滞回复位缓冲带外扩距离（逻辑像素）。
+pub const RESTORE_BUFFER_LOGICAL: f64 = 18.0;
+/// 离开滞回缓冲带后需持续保持的复位防抖时长（毫秒）。
+pub const RESTORE_HOLD_MS: u64 = 180;
+/// 水平滑开额外净空（逻辑像素），目标逻辑位移 = `ceil_even(capsule_width + 24.0)`。
+pub const SLIDE_CLEARANCE_LOGICAL: f64 = 24.0;
+/// `SlideAway` 状态下光标逼近滑开后胶囊的追逐升级边距（逻辑像素）。
+pub const SLIDE_CHASE_MARGIN_LOGICAL: f64 = 10.0;
+/// 光标处于工作区顶部该逻辑高度带内时启用 16ms 高频轮询，否则降频至 50ms。
+pub const ACTIVE_POLL_BAND_LOGICAL: f64 = 140.0;
+
+/// 底部正常悬停激活后允许光标在胶囊周围保持的容差（逻辑像素）。
+const BOTTOM_HOVER_HOLD_TOLERANCE_LOGICAL: f64 = 6.0;
+/// 轮询间隔：活跃态（16ms ≈ 60Hz）与待机远距态（50ms = 20Hz）。
+const POLL_FAST_MS: u64 = 16;
+const POLL_IDLE_FAR_MS: u64 = 50;
+
+/// 灵动岛光标避让状态机模式。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DodgeMode {
+    Idle,
+    BottomHoverAllowed,
+    SlideAway,
+    Passthrough,
+}
+
+/// 光标逼近胶囊的方向来源。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApproachSide {
+    None,
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// 屏幕物理像素点（支持副屏负坐标）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhysPoint {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// 屏幕物理像素矩形（闭区间判定 `[left..=right, top..=bottom]`，支持副屏负坐标）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhysRect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl PhysRect {
+    /// 判断点是否落在矩形范围内（含边界）。
+    pub fn contains(self, point: PhysPoint) -> bool {
+        point.x >= self.left
+            && point.x <= self.right
+            && point.y >= self.top
+            && point.y <= self.bottom
+    }
+
+    /// 返回向四周外扩指定物理像素后的新矩形。
+    pub fn expand(self, margin: i32) -> Self {
+        Self {
+            left: self.left.saturating_sub(margin),
+            top: self.top.saturating_sub(margin),
+            right: self.right.saturating_add(margin),
+            bottom: self.bottom.saturating_add(margin),
+        }
+    }
+
+    /// 返回沿水平方向平移指定物理像素后的新矩形。
+    pub fn offset_x(self, dx: i32) -> Self {
+        Self {
+            left: self.left.saturating_add(dx),
+            top: self.top,
+            right: self.right.saturating_add(dx),
+            bottom: self.bottom,
+        }
+    }
+}
+
+/// 灵动岛在当前显示器上的物理坐标几何描述。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DodgeScreenGeometry {
+    /// 原始未偏移的胶囊在屏幕上的物理矩形
+    pub capsule: PhysRect,
+    /// BAR 窗口（舞台）在屏幕上的物理矩形
+    pub stage: PhysRect,
+    /// 当前显示器工作区（物理像素，支持副屏负坐标）
+    pub work_area: PhysRect,
+    /// 当前显示器缩放因子（如 1.0 / 1.25 / 1.5 / 2.0）
+    pub scale_factor: f64,
+}
+
+/// 前端同步过来的胶囊几何与启用上下文（逻辑像素）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DodgeContext {
+    pub enabled: bool,
+    pub capsule_x: f64,
+    pub capsule_y: f64,
+    pub capsule_width: f64,
+    pub capsule_height: f64,
+    pub stage_width: f64,
+    pub stage_height: f64,
+    pub anchor: String,
+    #[serde(default)]
+    pub seq: u64,
+}
+
+/// 同步给前端与宿主窗口控制层的避让状态载荷。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DodgeStatePayload {
+    pub mode: DodgeMode,
+    /// 水平滑开偏移量（逻辑像素，偶数对齐；右移 > 0，左移 < 0；Idle / BottomHoverAllowed 为 0）
+    pub offset_px: i32,
+    pub approach: ApproachSide,
+    pub passthrough: bool,
+    pub allow_bottom_hover: bool,
+}
+
+impl DodgeStatePayload {
+    /// 构造默认静默空闲态载荷。
+    pub fn idle() -> Self {
+        Self {
+            mode: DodgeMode::Idle,
+            offset_px: 0,
+            approach: ApproachSide::None,
+            passthrough: false,
+            allow_bottom_hover: false,
+        }
+    }
+}
+
+impl Default for DodgeStatePayload {
+    fn default() -> Self {
+        Self::idle()
+    }
+}
+
+/// 校验上下文序号（`seq == 0` 或单调不减时接受，防止乱序旧包回退状态）。
+pub fn should_accept_context_seq(next_seq: u64, last_seq: u64) -> bool {
+    next_seq == 0 || next_seq >= last_seq
+}
+
+/// 综合前后端运行条件判定光标避让是否应当生效。
+pub fn is_dodge_effective(
+    ctx_enabled: bool,
+    avoid_fullscreen: bool,
+    island_expanded: bool,
+    fullscreen_suppressed: bool,
+    bar_visible: bool,
+) -> bool {
+    ctx_enabled && !avoid_fullscreen && !island_expanded && !fullscreen_suppressed && bar_visible
+}
+
+/// 将逻辑上下文与 `BAR` 窗口物理位置/尺寸、工作区及 DPI 缩放合成为屏幕物理几何。
+///
+/// 会过滤非有限浮点值、`<= 0` 的尺寸与退化工作区；完全兼容多屏/副屏负坐标。
+pub fn build_screen_geometry(
+    ctx: &DodgeContext,
+    bar_origin: PhysPoint,
+    bar_size: (u32, u32),
+    work_area: PhysRect,
+    scale_factor: f64,
+) -> Option<DodgeScreenGeometry> {
+    if !scale_factor.is_finite() || scale_factor <= 0.0 {
+        return None;
+    }
+    if !ctx.capsule_x.is_finite()
+        || !ctx.capsule_y.is_finite()
+        || !ctx.capsule_width.is_finite()
+        || !ctx.capsule_height.is_finite()
+        || !ctx.stage_width.is_finite()
+        || !ctx.stage_height.is_finite()
+    {
+        return None;
+    }
+    if ctx.capsule_width <= 0.0
+        || ctx.capsule_height <= 0.0
+        || ctx.stage_width <= 0.0
+        || ctx.stage_height <= 0.0
+    {
+        return None;
+    }
+    if bar_size.0 == 0 || bar_size.1 == 0 {
+        return None;
+    }
+    if work_area.right <= work_area.left || work_area.bottom <= work_area.top {
+        return None;
+    }
+
+    let stage_w = i32::try_from(bar_size.0).ok()?;
+    let stage_h = i32::try_from(bar_size.1).ok()?;
+
+    let cap_left = bar_origin
+        .x
+        .saturating_add((ctx.capsule_x * scale_factor).round() as i32);
+    let cap_top = bar_origin
+        .y
+        .saturating_add((ctx.capsule_y * scale_factor).round() as i32);
+    let cap_right = bar_origin
+        .x
+        .saturating_add(((ctx.capsule_x + ctx.capsule_width) * scale_factor).round() as i32)
+        .max(cap_left.saturating_add(1));
+    let cap_bottom = bar_origin
+        .y
+        .saturating_add(((ctx.capsule_y + ctx.capsule_height) * scale_factor).round() as i32)
+        .max(cap_top.saturating_add(1));
+
+    let stage = PhysRect {
+        left: bar_origin.x,
+        top: bar_origin.y,
+        right: bar_origin.x.saturating_add(stage_w),
+        bottom: bar_origin.y.saturating_add(stage_h),
+    };
+
+    Some(DodgeScreenGeometry {
+        capsule: PhysRect {
+            left: cap_left,
+            top: cap_top,
+            right: cap_right,
+            bottom: cap_bottom,
+        },
+        stage,
+        work_area,
+        scale_factor,
+    })
+}
+
+/// 根据光标纵坐标与当前避让模式计算自适应轮询间隔（毫秒）。
+///
+/// 处于非 `Idle` 状态或光标位于工作区顶部 140 逻辑像素带内时返回 16ms，否则返回 50ms。
+pub fn poll_interval_ms(
+    cursor_y: i32,
+    work_area_top: i32,
+    scale_factor: f64,
+    mode: DodgeMode,
+) -> u64 {
+    if mode != DodgeMode::Idle {
+        return POLL_FAST_MS;
+    }
+    let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
+    };
+    let active_band_phys = (ACTIVE_POLL_BAND_LOGICAL * scale).round() as i32;
+    if cursor_y <= work_area_top.saturating_add(active_band_phys) {
+        POLL_FAST_MS
+    } else {
+        POLL_IDLE_FAR_MS
+    }
+}
+
+/// 向上取整到偶数像素（减去极小浮点容差避免二进制表示误差导致无端进位）。
+fn ceil_even(value: f64) -> i32 {
+    let adjusted = (value - 1e-6).ceil().max(2.0) as i32;
+    if adjusted % 2 == 0 {
+        adjusted
+    } else {
+        adjusted + 1
+    }
+}
+
+/// 按显示器缩放将逻辑像素距离换算为物理像素整数。
+fn logical_to_phys(logical: f64, scale_factor: f64) -> i32 {
+    (logical * scale_factor).round() as i32
+}
+
+/// 判断本次进入胶囊是否满足「仅从底部正上方上滑进入」条件，严格拒绝左下/右下平缓横扫擦入。
+fn is_bottom_hover_entry(
+    cursor: PhysPoint,
+    capsule: PhysRect,
+    last_outside: Option<PhysPoint>,
+    dx: i32,
+    dy: i32,
+) -> bool {
+    let Some(outside) = last_outside else {
+        return false;
+    };
+    // 必须自胶囊底边下方向上移动进入
+    if outside.y <= capsule.bottom || dy >= 0 {
+        return false;
+    }
+    let seg_dx = (cursor.x - outside.x) as i64;
+    let seg_dy = (cursor.y - outside.y) as i64;
+    if seg_dy >= 0 {
+        return false;
+    }
+
+    // 线段 last_outside -> cursor 穿过底边 y = capsule.bottom 时的横坐标必须落在胶囊宽度内
+    let t = (capsule.bottom - outside.y) as f64 / seg_dy as f64;
+    let x_cross = outside.x as f64 + (seg_dx as f64) * t;
+    if x_cross < capsule.left as f64 || x_cross > capsule.right as f64 {
+        return false;
+    }
+
+    let step_dx = (dx as i64).abs();
+    let step_up = (-dy as i64).max(0);
+    let seg_up = -seg_dy;
+
+    // 从左下/右下外部进入时必须具备陡峭上滑倾角（>= 45°）；从正下方进入也需拒绝近乎水平擦边
+    if outside.x < capsule.left || outside.x > capsule.right {
+        seg_up >= seg_dx.abs() && step_up >= step_dx
+    } else {
+        seg_up.saturating_mul(2) >= seg_dx.abs() && step_up.saturating_mul(2) >= step_dx
+    }
+}
+
+/// 当光标直接进入胶囊（跳过预备区或平缓擦边）且不符合底部悬停时，分类触发避让方向。
+fn classify_direct_entry(
+    cursor: PhysPoint,
+    capsule: PhysRect,
+    last_outside: Option<PhysPoint>,
+    dx: i32,
+    dy: i32,
+) -> Option<ApproachSide> {
+    if let Some(outside) = last_outside {
+        if outside.x < capsule.left {
+            Some(ApproachSide::Left)
+        } else if outside.x > capsule.right {
+            Some(ApproachSide::Right)
+        } else if outside.y < capsule.top {
+            Some(ApproachSide::Top)
+        } else {
+            // 位于底边下方但因平缓横扫被拒绝悬停：按水平移动方向归类左右逼近
+            let eff_dx = if dx != 0 { dx } else { cursor.x - outside.x };
+            if eff_dx > 0 {
+                Some(ApproachSide::Left)
+            } else if eff_dx < 0 {
+                Some(ApproachSide::Right)
+            } else {
+                Some(ApproachSide::Top)
+            }
+        }
+    } else if dx.abs() >= 2 && dx.abs() >= dy.abs() {
+        // 初始便位于胶囊内部时，仅在发生明显横向扫动时才避让，静止/微动保持静默
+        if dx > 0 {
+            Some(ApproachSide::Left)
+        } else {
+            Some(ApproachSide::Right)
+        }
+    } else {
+        None
+    }
+}
+
+/// 灵动岛光标避让纯逻辑状态机（无系统时间/Win32 依赖，由调用方显式注入 `now_ms`）。
+#[derive(Clone, Debug)]
+pub struct CursorDodgeMachine {
+    mode: DodgeMode,
+    offset_px: i32,
+    approach: ApproachSide,
+    passthrough: bool,
+    allow_bottom_hover: bool,
+    prev_cursor: Option<PhysPoint>,
+    last_outside: Option<PhysPoint>,
+    outside_since_ms: Option<u64>,
+}
+
+impl Default for CursorDodgeMachine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CursorDodgeMachine {
+    /// 创建处于 `Idle` 状态的全新状态机实例。
+    pub fn new() -> Self {
+        Self {
+            mode: DodgeMode::Idle,
+            offset_px: 0,
+            approach: ApproachSide::None,
+            passthrough: false,
+            allow_bottom_hover: false,
+            prev_cursor: None,
+            last_outside: None,
+            outside_since_ms: None,
+        }
+    }
+
+    /// 完全重置状态机及轨迹历史，返回静默 `Idle` 载荷。
+    pub fn reset(&mut self) -> DodgeStatePayload {
+        self.reset_to_idle();
+        self.prev_cursor = None;
+        self.last_outside = None;
+        self.payload()
+    }
+
+    /// 导出当前对外状态载荷快照。
+    pub fn payload(&self) -> DodgeStatePayload {
+        DodgeStatePayload {
+            mode: self.mode,
+            offset_px: self.offset_px,
+            approach: self.approach,
+            passthrough: self.passthrough,
+            allow_bottom_hover: self.allow_bottom_hover,
+        }
+    }
+
+    /// 内部回到 `Idle`（保留 `prev_cursor` 与 `last_outside` 以维持连续轨迹判断）。
+    fn reset_to_idle(&mut self) {
+        self.mode = DodgeMode::Idle;
+        self.offset_px = 0;
+        self.approach = ApproachSide::None;
+        self.passthrough = false;
+        self.allow_bottom_hover = false;
+        self.outside_since_ms = None;
+    }
+
+    /// 按方案 A 解析避让动作：优先在安全舞台内水平滑开，空间不足直接升级为窗口穿透。
+    fn apply_dodge(
+        &mut self,
+        approach: ApproachSide,
+        dx: i32,
+        geom: &DodgeScreenGeometry,
+        scale: f64,
+    ) {
+        let cap_w_logical = ((geom.capsule.right - geom.capsule.left) as f64 / scale).max(1.0);
+        let slide_logical = ceil_even(cap_w_logical + SLIDE_CLEARANCE_LOGICAL);
+        let slide_phys = logical_to_phys(slide_logical as f64, scale);
+        let safe_left = geom.stage.left.max(geom.work_area.left);
+        let safe_right = geom.stage.right.min(geom.work_area.right);
+
+        let can_slide_right = geom.capsule.right.saturating_add(slide_phys) <= safe_right;
+        let can_slide_left = geom.capsule.left.saturating_sub(slide_phys) >= safe_left;
+
+        let chosen_offset = match approach {
+            ApproachSide::Left => can_slide_right.then_some(slide_logical),
+            ApproachSide::Right => can_slide_left.then_some(-slide_logical),
+            ApproachSide::Top => {
+                if dx >= 0 {
+                    if can_slide_right {
+                        Some(slide_logical)
+                    } else if can_slide_left {
+                        Some(-slide_logical)
+                    } else {
+                        None
+                    }
+                } else if can_slide_left {
+                    Some(-slide_logical)
+                } else if can_slide_right {
+                    Some(slide_logical)
+                } else {
+                    None
+                }
+            }
+            ApproachSide::None | ApproachSide::Bottom => None,
+        };
+
+        self.approach = approach;
+        self.allow_bottom_hover = false;
+        self.outside_since_ms = None;
+
+        if let Some(offset_px) = chosen_offset {
+            self.mode = DodgeMode::SlideAway;
+            self.offset_px = offset_px;
+            self.passthrough = false;
+        } else {
+            self.mode = DodgeMode::Passthrough;
+            self.offset_px = 0;
+            self.passthrough = true;
+        }
+    }
+
+    /// 更新滞回复位倒计时：若离开全部缓冲带持续满 `RESTORE_HOLD_MS` 则回到 `Idle`。
+    fn step_restore_debounce(&mut self, outside_buffers: bool, now_ms: u64) {
+        if outside_buffers {
+            match self.outside_since_ms {
+                None => self.outside_since_ms = Some(now_ms),
+                Some(since) if now_ms.saturating_sub(since) >= RESTORE_HOLD_MS => {
+                    self.reset_to_idle();
+                }
+                Some(_) => {}
+            }
+        } else {
+            self.outside_since_ms = None;
+        }
+    }
+
+    /// 推进一步状态机判定并返回最新状态载荷。
+    pub fn step(
+        &mut self,
+        cursor: PhysPoint,
+        geom: &DodgeScreenGeometry,
+        now_ms: u64,
+    ) -> DodgeStatePayload {
+        if geom.capsule.right <= geom.capsule.left || geom.capsule.bottom <= geom.capsule.top {
+            return self.reset();
+        }
+        let scale = if geom.scale_factor.is_finite() && geom.scale_factor > 0.0 {
+            geom.scale_factor
+        } else {
+            1.0
+        };
+
+        let approach_px = logical_to_phys(APPROACH_MARGIN_LOGICAL, scale).max(1);
+        let top_extra_px = logical_to_phys(TOP_BAND_EXTRA_LOGICAL, scale);
+        let restore_buf_px = logical_to_phys(RESTORE_BUFFER_LOGICAL, scale).max(1);
+        let chase_margin_px = logical_to_phys(SLIDE_CHASE_MARGIN_LOGICAL, scale).max(1);
+        let bottom_hover_tol_px = logical_to_phys(BOTTOM_HOVER_HOLD_TOLERANCE_LOGICAL, scale).max(1);
+
+        let (dx, dy) = match self.prev_cursor {
+            Some(prev) => (cursor.x - prev.x, cursor.y - prev.y),
+            None => (0, 0),
+        };
+
+        let inside_capsule = geom.capsule.contains(cursor);
+
+        match self.mode {
+            DodgeMode::Idle => {
+                if inside_capsule {
+                    if is_bottom_hover_entry(cursor, geom.capsule, self.last_outside, dx, dy) {
+                        self.mode = DodgeMode::BottomHoverAllowed;
+                        self.offset_px = 0;
+                        self.approach = ApproachSide::Bottom;
+                        self.passthrough = false;
+                        self.allow_bottom_hover = true;
+                        self.outside_since_ms = None;
+                    } else if let Some(side) =
+                        classify_direct_entry(cursor, geom.capsule, self.last_outside, dx, dy)
+                    {
+                        self.apply_dodge(side, dx, geom, scale);
+                    }
+                } else {
+                    let in_vertical_band = cursor.y
+                        >= geom.capsule.top.saturating_sub(approach_px)
+                        && cursor.y <= geom.capsule.bottom.saturating_add(top_extra_px);
+                    if in_vertical_band {
+                        let in_left_zone = cursor.x
+                            >= geom.capsule.left.saturating_sub(approach_px)
+                            && cursor.x < geom.capsule.left;
+                        let in_right_zone = cursor.x > geom.capsule.right
+                            && cursor.x <= geom.capsule.right.saturating_add(approach_px);
+
+                        if in_left_zone && dx > 0 {
+                            self.apply_dodge(ApproachSide::Left, dx, geom, scale);
+                        } else if in_right_zone && dx < 0 {
+                            self.apply_dodge(ApproachSide::Right, dx, geom, scale);
+                        }
+                    }
+                }
+            }
+            DodgeMode::BottomHoverAllowed => {
+                let hold_rect = geom.capsule.expand(bottom_hover_tol_px);
+                if !hold_rect.contains(cursor) {
+                    self.reset_to_idle();
+                }
+            }
+            DodgeMode::SlideAway => {
+                let offset_phys = logical_to_phys(self.offset_px as f64, scale);
+                let shifted = geom.capsule.offset_x(offset_phys);
+                if shifted.expand(chase_margin_px).contains(cursor) {
+                    // 光标继续追逐滑开后的胶囊：保留当前偏移量并立即升级为窗口穿透
+                    self.mode = DodgeMode::Passthrough;
+                    self.passthrough = true;
+                    self.allow_bottom_hover = false;
+                    self.outside_since_ms = None;
+                } else {
+                    let orig_buf = geom.capsule.expand(restore_buf_px);
+                    let shifted_buf = shifted.expand(restore_buf_px);
+                    let outside_buffers = !orig_buf.contains(cursor) && !shifted_buf.contains(cursor);
+                    self.step_restore_debounce(outside_buffers, now_ms);
+                }
+            }
+            DodgeMode::Passthrough => {
+                let orig_buf = geom.capsule.expand(restore_buf_px);
+                let in_shifted_buf = if self.offset_px != 0 {
+                    let offset_phys = logical_to_phys(self.offset_px as f64, scale);
+                    geom.capsule
+                        .offset_x(offset_phys)
+                        .expand(restore_buf_px)
+                        .contains(cursor)
+                } else {
+                    false
+                };
+                let outside_buffers = !orig_buf.contains(cursor) && !in_shifted_buf;
+                self.step_restore_debounce(outside_buffers, now_ms);
+            }
+        }
+
+        self.prev_cursor = Some(cursor);
+        if !inside_capsule {
+            self.last_outside = Some(cursor);
+        }
+
+        self.payload()
+    }
+}
+
+// === CORE_END ===
+
+use std::sync::{
+    atomic::Ordering,
+    Condvar, Mutex,
+};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
+
+struct Inner {
+    context: Option<DodgeContext>,
+    last_seq: u64,
+    machine: CursorDodgeMachine,
+    applied_passthrough: bool,
+    last_emitted: Option<DodgeStatePayload>,
+    wake_epoch: u64,
+    stopped: bool,
+    worker_started: bool,
+    worker_handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Default for Inner {
+    fn default() -> Self {
+        Self {
+            context: None,
+            last_seq: 0,
+            machine: CursorDodgeMachine::new(),
+            applied_passthrough: false,
+            last_emitted: None,
+            wake_epoch: 0,
+            stopped: false,
+            worker_started: false,
+            worker_handle: None,
+        }
+    }
+}
+
+/// 供 `AppHandle::manage` 托管的光标避让共享状态与后台线程唤醒协调器。
+#[derive(Default)]
+pub struct CursorDodgeState {
+    inner: Mutex<Inner>,
+    wake: Condvar,
+}
+
+#[cfg(windows)]
+fn cursor_pos() -> Option<PhysPoint> {
+    use ::windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+        Some(PhysPoint { x: pt.x, y: pt.y })
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn cursor_pos() -> Option<PhysPoint> {
+    None
+}
+
+/// 在主线程同步窗口鼠标穿透属性，并向 `bar` 窗口广播当前避让状态。
+fn apply_host_payload(
+    app: &AppHandle,
+    payload: &DodgeStatePayload,
+    update_ignore_cursor: bool,
+    emit_event: bool,
+) {
+    if update_ignore_cursor {
+        let handle = app.clone();
+        let ignore = payload.passthrough;
+        if let Err(error) = app.run_on_main_thread(move || {
+            // 开启穿透前在主线程二次校验最新运行态，防止线程交错导致已展开/已开启全屏避让时误锁穿透。
+            let effective_ignore = if ignore {
+                let ui_allows = handle
+                    .try_state::<crate::AppState>()
+                    .map(|s| {
+                        let ui = s.ui.snapshot();
+                        s.running.load(Ordering::Relaxed)
+                            && !ui.island_appearance.avoid_fullscreen
+                            && !ui.island_expanded
+                            && !ui.fullscreen_suppressed
+                    })
+                    .unwrap_or(false);
+                let state_allows = handle
+                    .try_state::<CursorDodgeState>()
+                    .map(|s| {
+                        let g = s.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        !g.stopped && g.applied_passthrough
+                    })
+                    .unwrap_or(false);
+                ui_allows && state_allows
+            } else {
+                false
+            };
+            if let Some(bar) = handle.get_webview_window(crate::windows::BAR) {
+                if let Err(err) = bar.set_ignore_cursor_events(effective_ignore) {
+                    crate::log_warn!("灵动岛光标穿透状态更新失败（ignore={effective_ignore}）：{err}");
+                }
+            }
+        }) {
+            crate::log_warn!("派发灵动岛光标穿透主线程任务失败：{error}");
+        }
+    }
+    if emit_event {
+        if let Some(bar) = app.get_webview_window(crate::windows::BAR) {
+            let _ = bar.emit_to(crate::windows::BAR, DODGE_STATE_EVENT, payload);
+        }
+    }
+}
+
+/// 前端同步胶囊当前布局几何与启用状态；丢弃乱序旧包，禁用时立即强制复位防卡死。
+#[tauri::command]
+pub fn sync_cursor_dodge_context(app: AppHandle, context: DodgeContext) {
+    let Some(state) = app.try_state::<CursorDodgeState>() else {
+        return;
+    };
+    let need_reset = {
+        let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !should_accept_context_seq(context.seq, guard.last_seq) {
+            return;
+        }
+        if context.seq > guard.last_seq {
+            guard.last_seq = context.seq;
+        }
+        let disabled = !context.enabled;
+        guard.context = Some(context);
+        guard.wake_epoch = guard.wake_epoch.wrapping_add(1);
+        disabled
+    };
+    if need_reset {
+        force_reset(&app);
+    } else {
+        state.wake.notify_all();
+    }
+}
+
+/// 唤醒光标避让轮询线程（供 `save_island_appearance`、`set_island_expanded` 等状态切换处调用）。
+pub fn notify(app: &AppHandle) {
+    let Some(state) = app.try_state::<CursorDodgeState>() else {
+        return;
+    };
+    {
+        let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.wake_epoch = guard.wake_epoch.wrapping_add(1);
+    }
+    state.wake.notify_all();
+}
+
+/// 同步复位避让状态机并强制清除窗口鼠标穿透，确保不残留无响应状态。
+pub fn force_reset(app: &AppHandle) {
+    let Some(state) = app.try_state::<CursorDodgeState>() else {
+        return;
+    };
+    let (was_non_idle, was_passthrough) = {
+        let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let current = guard.machine.payload();
+        let last_non_idle = guard
+            .last_emitted
+            .as_ref()
+            .map(|p| p.mode != DodgeMode::Idle || p.offset_px != 0 || p.passthrough)
+            .unwrap_or(false);
+        let non_idle = current.mode != DodgeMode::Idle
+            || current.offset_px != 0
+            || current.passthrough
+            || last_non_idle;
+        let passthrough = guard.applied_passthrough || current.passthrough;
+        guard.machine.reset();
+        guard.applied_passthrough = false;
+        if non_idle || passthrough {
+            guard.last_emitted = Some(DodgeStatePayload::idle());
+        }
+        guard.wake_epoch = guard.wake_epoch.wrapping_add(1);
+        (non_idle, passthrough)
+    };
+    state.wake.notify_all();
+    if was_non_idle || was_passthrough {
+        apply_host_payload(app, &DodgeStatePayload::idle(), was_passthrough, true);
+    }
+}
+
+/// 置位停止标志、强制复位避让状态并唤醒后台轮询线程（不阻塞主线程消息泵）。
+pub fn shutdown(app: &AppHandle) {
+    let Some(state) = app.try_state::<CursorDodgeState>() else {
+        return;
+    };
+    {
+        let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.stopped = true;
+        guard.wake_epoch = guard.wake_epoch.wrapping_add(1);
+        let _ = guard.worker_handle.take();
+    }
+    force_reset(app);
+    state.wake.notify_all();
+}
+
+/// 启动低开销自适应光标避让后台轮询线程（线程名 `"cursor-dodge-watch"`）。
+pub fn start(app: AppHandle) {
+    let Some(state) = app.try_state::<CursorDodgeState>() else {
+        return;
+    };
+    {
+        let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.worker_started || guard.stopped {
+            return;
+        }
+        guard.worker_started = true;
+    }
+
+    let app_for_thread = app.clone();
+    let spawn_result = std::thread::Builder::new()
+        .name("cursor-dodge-watch".to_string())
+        .spawn(move || run_watch_loop(app_for_thread));
+
+    match spawn_result {
+        Ok(handle) => {
+            let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.stopped {
+                drop(guard);
+                let _ = handle.join();
+            } else {
+                guard.worker_handle = Some(handle);
+            }
+        }
+        Err(error) => {
+            crate::log_warn!("启动灵动岛光标避让监控线程失败：{error}");
+            let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.worker_started = false;
+        }
+    }
+}
+
+/// 后台轮询主循环：仅在激活态读取光标与窗口几何，非激活态使用 `Condvar` 零功耗休眠。
+fn run_watch_loop(app: AppHandle) {
+    let start_instant = Instant::now();
+    loop {
+        let Some(app_state) = app.try_state::<crate::AppState>() else {
+            break;
+        };
+        if !app_state.running.load(Ordering::Relaxed) {
+            force_reset(&app);
+            break;
+        }
+        let Some(dodge_state) = app.try_state::<CursorDodgeState>() else {
+            break;
+        };
+
+        let ui = app_state.ui.snapshot();
+        let bar = app.get_webview_window(crate::windows::BAR);
+        let bar_visible = bar
+            .as_ref()
+            .and_then(|w| w.is_visible().ok())
+            .unwrap_or(false);
+
+        let (stopped, ctx_opt, sleep_epoch) = {
+            let guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            (guard.stopped, guard.context.clone(), guard.wake_epoch)
+        };
+        if stopped {
+            force_reset(&app);
+            break;
+        }
+
+        let ctx_enabled = ctx_opt.as_ref().map(|c| c.enabled).unwrap_or(false);
+        let effective_enabled = is_dodge_effective(
+            ctx_enabled,
+            ui.island_appearance.avoid_fullscreen,
+            ui.island_expanded,
+            ui.fullscreen_suppressed,
+            bar_visible,
+        );
+
+        if !effective_enabled {
+            let (need_emit_idle, need_clear_ignore, before_reset_epoch) = {
+                let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let cur = guard.machine.payload();
+                let last_non_idle = guard
+                    .last_emitted
+                    .as_ref()
+                    .map(|p| p.mode != DodgeMode::Idle || p.offset_px != 0 || p.passthrough)
+                    .unwrap_or(false);
+                let active = cur.mode != DodgeMode::Idle
+                    || cur.offset_px != 0
+                    || cur.passthrough
+                    || guard.applied_passthrough
+                    || last_non_idle;
+                let clear_ignore = guard.applied_passthrough || cur.passthrough || active;
+                if active {
+                    guard.machine.reset();
+                    guard.applied_passthrough = false;
+                    guard.last_emitted = Some(DodgeStatePayload::idle());
+                }
+                (active, clear_ignore, guard.wake_epoch)
+            };
+            if need_emit_idle || need_clear_ignore {
+                apply_host_payload(&app, &DodgeStatePayload::idle(), need_clear_ignore, true);
+            }
+
+            let guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.stopped || !app_state.running.load(Ordering::Relaxed) {
+                break;
+            }
+            if guard.wake_epoch == before_reset_epoch && guard.wake_epoch == sleep_epoch {
+                drop(dodge_state.wake.wait(guard));
+            }
+            continue;
+        }
+
+        let ctx = match ctx_opt {
+            Some(c) => c,
+            None => continue,
+        };
+
+        let sample = (|| -> Option<(PhysPoint, DodgeScreenGeometry)> {
+            let bar_win = bar.as_ref()?;
+            let cursor = cursor_pos()?;
+            let pos = bar_win.outer_position().ok()?;
+            let size = bar_win.inner_size().ok()?;
+            let scale = bar_win.scale_factor().ok()?;
+            let (ax, ay, aw, ah) = crate::windows::work_area(&app)?;
+            let aw_i32 = i32::try_from(aw).ok()?;
+            let ah_i32 = i32::try_from(ah).ok()?;
+            let work_area = PhysRect {
+                left: ax,
+                top: ay,
+                right: ax.saturating_add(aw_i32),
+                bottom: ay.saturating_add(ah_i32),
+            };
+            let geom = build_screen_geometry(
+                &ctx,
+                PhysPoint { x: pos.x, y: pos.y },
+                (size.width, size.height),
+                work_area,
+                scale,
+            )?;
+            Some((cursor, geom))
+        })();
+
+        let now_ms = start_instant.elapsed().as_millis() as u64;
+        let (interval_ms, epoch_snapshot, host_update) = match sample {
+            Some((cursor, geom)) => {
+                let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                // 采样期间若收到禁用/复位/停止信号，放弃旧采样并立即进入下一轮重判，防止回写穿透态。
+                if guard.stopped
+                    || guard.wake_epoch != sleep_epoch
+                    || !guard.context.as_ref().map(|c| c.enabled).unwrap_or(false)
+                {
+                    continue;
+                }
+                let next_payload = guard.machine.step(cursor, &geom, now_ms);
+                let changed = guard.last_emitted.as_ref() != Some(&next_payload);
+                let passthrough_changed = next_payload.passthrough != guard.applied_passthrough;
+                if changed {
+                    guard.last_emitted = Some(next_payload.clone());
+                }
+                if passthrough_changed {
+                    guard.applied_passthrough = next_payload.passthrough;
+                }
+                let interval = poll_interval_ms(
+                    cursor.y,
+                    geom.work_area.top,
+                    geom.scale_factor,
+                    next_payload.mode,
+                );
+                let update = if changed || passthrough_changed {
+                    Some((next_payload, passthrough_changed, changed))
+                } else {
+                    None
+                };
+                (interval, guard.wake_epoch, update)
+            }
+            None => (POLL_IDLE_FAR_MS, sleep_epoch, None),
+        };
+
+        if let Some((payload, passthrough_changed, changed)) = host_update {
+            apply_host_payload(&app, &payload, passthrough_changed, changed);
+        }
+
+        let guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.stopped || !app_state.running.load(Ordering::Relaxed) {
+            break;
+        }
+        if guard.wake_epoch == epoch_snapshot {
+            let _ = dodge_state
+                .wake
+                .wait_timeout(guard, Duration::from_millis(interval_ms));
+        }
+    }
+}
+
+// === TESTS ===
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 构造标准居中灵动岛场景：1920x1080（工作区高度 1040），100% DPI，胶囊宽 140、高 36。
+    fn standard_geom() -> DodgeScreenGeometry {
+        DodgeScreenGeometry {
+            capsule: PhysRect {
+                left: 890,
+                top: 0,
+                right: 1030,
+                bottom: 36,
+            },
+            stage: PhysRect {
+                left: 660,
+                top: 0,
+                right: 1260,
+                bottom: 64,
+            },
+            work_area: PhysRect {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1040,
+            },
+            scale_factor: 1.0,
+        }
+    }
+
+    fn make_context(capsule_x: f64, capsule_y: f64, width: f64, height: f64) -> DodgeContext {
+        DodgeContext {
+            enabled: true,
+            capsule_x,
+            capsule_y,
+            capsule_width: width,
+            capsule_height: height,
+            stage_width: 600.0,
+            stage_height: 64.0,
+            anchor: "center".to_string(),
+            seq: 1,
+        }
+    }
+
+    #[test]
+    fn approach_from_left_prep_zone_triggers_slide_away_right() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 左侧预备区外：保持 Idle
+        let s1 = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
+        assert_eq!(s1.mode, DodgeMode::Idle);
+
+        // 进入左侧 36px 预备区且向右逼近（dx > 0）-> 向右滑开 ceil_even(140 + 24) = 164
+        let s2 = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::SlideAway);
+        assert_eq!(s2.approach, ApproachSide::Left);
+        assert_eq!(s2.offset_px, 164);
+        assert!(!s2.passthrough);
+        assert!(!s2.allow_bottom_hover);
+    }
+
+    #[test]
+    fn approach_from_left_moving_away_stays_idle() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        let _ = machine.step(PhysPoint { x: 880, y: 18 }, &geom, 100);
+        // 位于左侧预备区内但向左远离（dx < 0），不应误触发避让
+        let s2 = machine.step(PhysPoint { x: 860, y: 18 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::Idle);
+        assert_eq!(s2.offset_px, 0);
+    }
+
+    #[test]
+    fn approach_from_right_prep_zone_triggers_slide_away_left() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        let _ = machine.step(PhysPoint { x: 1080, y: 12 }, &geom, 100);
+        // 进入右侧 36px 预备区且向左逼近（dx < 0）-> 向左滑开 -164
+        let s2 = machine.step(PhysPoint { x: 1055, y: 12 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::SlideAway);
+        assert_eq!(s2.approach, ApproachSide::Right);
+        assert_eq!(s2.offset_px, -164);
+        assert!(!s2.passthrough);
+    }
+
+    #[test]
+    fn bottom_up_entry_allows_bottom_hover_and_exits_to_idle() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 光标位于胶囊正下方
+        let s1 = machine.step(PhysPoint { x: 960, y: 70 }, &geom, 100);
+        assert_eq!(s1.mode, DodgeMode::Idle);
+
+        // 垂直向上滑入胶囊底边内
+        let s2 = machine.step(PhysPoint { x: 962, y: 24 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::BottomHoverAllowed);
+        assert_eq!(s2.approach, ApproachSide::Bottom);
+        assert_eq!(s2.offset_px, 0);
+        assert!(!s2.passthrough);
+        assert!(s2.allow_bottom_hover);
+
+        // 在 6px 容差带内微调保持 BottomHoverAllowed
+        let s3 = machine.step(PhysPoint { x: 962, y: 40 }, &geom, 132);
+        assert_eq!(s3.mode, DodgeMode::BottomHoverAllowed);
+        assert!(s3.allow_bottom_hover);
+
+        // 离开容差带后立即恢复 Idle
+        let s4 = machine.step(PhysPoint { x: 962, y: 55 }, &geom, 148);
+        assert_eq!(s4.mode, DodgeMode::Idle);
+        assert!(!s4.allow_bottom_hover);
+    }
+
+    #[test]
+    fn bottom_diagonal_shallow_sweep_rejects_hover_and_dodges() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 左下平缓横扫擦入胶囊（交点虽在底边但斜率极平缓）
+        let _ = machine.step(PhysPoint { x: 870, y: 42 }, &geom, 100);
+        let s2 = machine.step(PhysPoint { x: 930, y: 33 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::SlideAway);
+        assert_eq!(s2.approach, ApproachSide::Left);
+        assert_eq!(s2.offset_px, 164);
+        assert!(!s2.allow_bottom_hover);
+
+        // 右下正下方极平缓向左横扫擦入，同样拒绝展开并触发向左侧滑开
+        let mut machine2 = CursorDodgeMachine::new();
+        let _ = machine2.step(PhysPoint { x: 1015, y: 39 }, &geom, 100);
+        let r2 = machine2.step(PhysPoint { x: 940, y: 34 }, &geom, 116);
+        assert_eq!(r2.mode, DodgeMode::SlideAway);
+        assert_eq!(r2.approach, ApproachSide::Right);
+        assert_eq!(r2.offset_px, -164);
+        assert!(!r2.allow_bottom_hover);
+    }
+
+    #[test]
+    fn top_entry_rejects_hover_and_dodges() {
+        // 悬浮胶囊距顶部有一定距离，允许从正上方压入
+        let geom = DodgeScreenGeometry {
+            capsule: PhysRect {
+                left: 890,
+                top: 12,
+                right: 1030,
+                bottom: 48,
+            },
+            ..standard_geom()
+        };
+        let mut machine = CursorDodgeMachine::new();
+
+        let _ = machine.step(PhysPoint { x: 950, y: 4 }, &geom, 100);
+        let s2 = machine.step(PhysPoint { x: 955, y: 20 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::SlideAway);
+        assert_eq!(s2.approach, ApproachSide::Top);
+        assert_eq!(s2.offset_px, 164);
+        assert!(!s2.allow_bottom_hover);
+    }
+
+    #[test]
+    fn slide_away_upgrades_to_passthrough_when_cursor_chases_shifted_capsule() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 1. 左侧逼近触发滑开（新胶囊位置 [1054..1194]）
+        let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
+        let s2 = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::SlideAway);
+        assert_eq!(s2.offset_px, 164);
+        assert!(!s2.passthrough);
+
+        // 2. 光标继续向右追击，进入滑开后胶囊外扩 10px 区域（1054 - 10 = 1044）
+        let s3 = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132);
+        assert_eq!(s3.mode, DodgeMode::Passthrough);
+        assert_eq!(s3.offset_px, 164);
+        assert!(s3.passthrough);
+        assert!(!s3.allow_bottom_hover);
+    }
+
+    #[test]
+    fn insufficient_edge_space_falls_back_directly_to_passthrough() {
+        // 胶囊贴近屏幕左边缘，左侧舞台已无 164px 滑开空间
+        let left_docked = DodgeScreenGeometry {
+            capsule: PhysRect {
+                left: 16,
+                top: 0,
+                right: 156,
+                bottom: 36,
+            },
+            stage: PhysRect {
+                left: 0,
+                top: 0,
+                right: 400,
+                bottom: 64,
+            },
+            work_area: PhysRect {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1040,
+            },
+            scale_factor: 1.0,
+        };
+        let mut machine = CursorDodgeMachine::new();
+        let _ = machine.step(PhysPoint { x: 205, y: 16 }, &left_docked, 100);
+        let s2 = machine.step(PhysPoint { x: 180, y: 16 }, &left_docked, 116);
+        assert_eq!(s2.mode, DodgeMode::Passthrough);
+        assert_eq!(s2.approach, ApproachSide::Right);
+        assert_eq!(s2.offset_px, 0);
+        assert!(s2.passthrough);
+
+        // 胶囊贴近屏幕右边缘，右侧工作区已无 164px 空间
+        let right_docked = DodgeScreenGeometry {
+            capsule: PhysRect {
+                left: 1764,
+                top: 0,
+                right: 1904,
+                bottom: 36,
+            },
+            stage: PhysRect {
+                left: 1520,
+                top: 0,
+                right: 1920,
+                bottom: 64,
+            },
+            work_area: PhysRect {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1040,
+            },
+            scale_factor: 1.0,
+        };
+        let mut machine_r = CursorDodgeMachine::new();
+        let _ = machine_r.step(PhysPoint { x: 1720, y: 16 }, &right_docked, 100);
+        let r2 = machine_r.step(PhysPoint { x: 1740, y: 16 }, &right_docked, 116);
+        assert_eq!(r2.mode, DodgeMode::Passthrough);
+        assert_eq!(r2.approach, ApproachSide::Left);
+        assert_eq!(r2.offset_px, 0);
+        assert!(r2.passthrough);
+    }
+
+    #[test]
+    fn restore_debounce_requires_full_180ms_and_resets_on_reentry() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 触发 SlideAway (+164 -> shifted [1054..1194])，再追逐升级 Passthrough
+        let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
+        let _ = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        let p = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132);
+        assert_eq!(p.mode, DodgeMode::Passthrough);
+
+        // 离开 18px 缓冲带（y = 100 > 36 + 18 = 54），倒计时起点 1000ms
+        let t0 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 1000);
+        assert_eq!(t0.mode, DodgeMode::Passthrough);
+
+        // 150ms 时回扫进入原始胶囊 18px 缓冲带（y = 50 <= 54），倒计时必须清零
+        let reenter = machine.step(PhysPoint { x: 960, y: 50 }, &geom, 1150);
+        assert_eq!(reenter.mode, DodgeMode::Passthrough);
+        assert!(reenter.passthrough);
+
+        // 1200ms 重新离开缓冲带
+        let t1 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 1200);
+        assert_eq!(t1.mode, DodgeMode::Passthrough);
+
+        // 1379ms（经过 179ms < 180ms）仍保持 Passthrough
+        let t179 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 1379);
+        assert_eq!(t179.mode, DodgeMode::Passthrough);
+        assert!(t179.passthrough);
+
+        // 1380ms（满 180ms）完整恢复 Idle 并取消穿透
+        let t180 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 1380);
+        assert_eq!(t180.mode, DodgeMode::Idle);
+        assert_eq!(t180.offset_px, 0);
+        assert_eq!(t180.approach, ApproachSide::None);
+        assert!(!t180.passthrough);
+    }
+
+    #[test]
+    fn reset_clears_passthrough_and_offset_immediately() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
+        let _ = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        let chased = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132);
+        assert_eq!(chased.mode, DodgeMode::Passthrough);
+        assert!(chased.passthrough);
+        assert_eq!(chased.offset_px, 164);
+
+        let cleared = machine.reset();
+        assert_eq!(cleared, DodgeStatePayload::idle());
+        assert_eq!(machine.payload(), DodgeStatePayload::idle());
+    }
+
+    #[test]
+    fn high_dpi_and_negative_secondary_monitor_geometry_and_dodge() {
+        // 副屏在主屏左侧：work_area = (-1920, 0, 0, 1080)，bar_origin = (-1290, 0)
+        // 测试 125%、150%、200% 三档 DPI 缩放换算
+        let work_area = PhysRect {
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1080,
+        };
+        for scale in [1.25_f64, 1.5_f64, 2.0_f64] {
+            let ctx = make_context(230.0, 0.0, 140.0, 36.0);
+            let bar_size = (
+                (600.0 * scale).round() as u32,
+                (64.0 * scale).round() as u32,
+            );
+            let geom = build_screen_geometry(
+                &ctx,
+                PhysPoint { x: -1290, y: 0 },
+                bar_size,
+                work_area,
+                scale,
+            )
+            .expect("有效副屏与高 DPI 几何应成功构造");
+
+            let expected_left = -1290 + (230.0 * scale).round() as i32;
+            let expected_right = -1290 + (370.0 * scale).round() as i32;
+            assert_eq!(geom.capsule.left, expected_left);
+            assert_eq!(geom.capsule.right, expected_right);
+            assert_eq!(geom.capsule.top, 0);
+            assert_eq!(geom.capsule.bottom, (36.0 * scale).round() as i32);
+
+            // 在负坐标副屏中从左侧 36 逻辑像素预备区向右逼近
+            let mut machine = CursorDodgeMachine::new();
+            let start_x = expected_left - (50.0 * scale).round() as i32;
+            let enter_x = expected_left - (20.0 * scale).round() as i32;
+            let probe_y = (16.0 * scale).round() as i32;
+            let _ = machine.step(PhysPoint { x: start_x, y: probe_y }, &geom, 100);
+            let res = machine.step(PhysPoint { x: enter_x, y: probe_y }, &geom, 116);
+            assert_eq!(res.mode, DodgeMode::SlideAway);
+            assert_eq!(res.approach, ApproachSide::Left);
+            assert_eq!(res.offset_px, 164);
+        }
+    }
+
+    #[test]
+    fn build_screen_geometry_rejects_invalid_inputs() {
+        let valid_ctx = make_context(230.0, 0.0, 140.0, 36.0);
+        let work_area = PhysRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+
+        assert!(build_screen_geometry(
+            &valid_ctx,
+            PhysPoint { x: 0, y: 0 },
+            (600, 64),
+            work_area,
+            0.0,
+        )
+        .is_none());
+        assert!(build_screen_geometry(
+            &valid_ctx,
+            PhysPoint { x: 0, y: 0 },
+            (600, 64),
+            work_area,
+            f64::NAN,
+        )
+        .is_none());
+        assert!(build_screen_geometry(
+            &valid_ctx,
+            PhysPoint { x: 0, y: 0 },
+            (0, 64),
+            work_area,
+            1.0,
+        )
+        .is_none());
+
+        let zero_cap = make_context(0.0, 0.0, 0.0, 36.0);
+        assert!(build_screen_geometry(
+            &zero_cap,
+            PhysPoint { x: 0, y: 0 },
+            (600, 64),
+            work_area,
+            1.0,
+        )
+        .is_none());
+
+        let nan_cap = make_context(f64::INFINITY, 0.0, 140.0, 36.0);
+        assert!(build_screen_geometry(
+            &nan_cap,
+            PhysPoint { x: 0, y: 0 },
+            (600, 64),
+            work_area,
+            1.0,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn poll_interval_adapts_for_dpi_secondary_monitor_and_mode() {
+        // 100% DPI，工作区顶部 y = 0，140px 边界内 16ms，超出 50ms
+        assert_eq!(poll_interval_ms(0, 0, 1.0, DodgeMode::Idle), 16);
+        assert_eq!(poll_interval_ms(140, 0, 1.0, DodgeMode::Idle), 16);
+        assert_eq!(poll_interval_ms(141, 0, 1.0, DodgeMode::Idle), 50);
+
+        // 150% DPI，副屏工作区顶部 y = -200，活跃带 = -200 + 210 = 10
+        assert_eq!(poll_interval_ms(10, -200, 1.5, DodgeMode::Idle), 16);
+        assert_eq!(poll_interval_ms(11, -200, 1.5, DodgeMode::Idle), 50);
+
+        // 只要处于非 Idle 态，即使光标已在远端也必须保持 16ms 以保障 180ms 复位准时
+        assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::SlideAway), 16);
+        assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::Passthrough), 16);
+        assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::BottomHoverAllowed), 16);
+    }
+
+    #[test]
+    fn serde_contracts_and_helper_guards_match_frontend_spec() {
+        let payload = DodgeStatePayload {
+            mode: DodgeMode::SlideAway,
+            offset_px: 164,
+            approach: ApproachSide::Left,
+            passthrough: false,
+            allow_bottom_hover: false,
+        };
+        let json = serde_json::to_string(&payload).expect("payload 应可序列化");
+        assert!(json.contains("\"mode\":\"slide-away\""));
+        assert!(json.contains("\"offsetPx\":164"));
+        assert!(json.contains("\"approach\":\"left\""));
+        assert!(json.contains("\"allowBottomHover\":false"));
+
+        // seq 丢弃旧包逻辑
+        assert!(should_accept_context_seq(0, 5));
+        assert!(should_accept_context_seq(5, 5));
+        assert!(should_accept_context_seq(6, 5));
+        assert!(!should_accept_context_seq(4, 5));
+
+        // 有效激活开关门控
+        assert!(is_dodge_effective(true, false, false, false, true));
+        assert!(!is_dodge_effective(false, false, false, false, true));
+        assert!(!is_dodge_effective(true, true, false, false, true));
+        assert!(!is_dodge_effective(true, false, true, false, true));
+        assert!(!is_dodge_effective(true, false, false, true, true));
+        assert!(!is_dodge_effective(true, false, false, false, false));
+    }
+
+    #[test]
+    fn fast_horizontal_jump_skipping_prep_zone_still_dodges() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 光标从 36px 预备区外直接高速甩进胶囊内部，跳过左侧预备区
+        let _ = machine.step(PhysPoint { x: 800, y: 18 }, &geom, 100);
+        let s2 = machine.step(PhysPoint { x: 940, y: 18 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::SlideAway);
+        assert_eq!(s2.approach, ApproachSide::Left);
+        assert_eq!(s2.offset_px, 164);
+    }
+
+    #[test]
+    fn stationary_cursor_starting_inside_capsule_stays_silent_until_horizontal_sweep() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 刚启用时指针本来就停在胶囊内：保持静默，不无故闪躲也不误触发底部展开
+        let s1 = machine.step(PhysPoint { x: 960, y: 18 }, &geom, 100);
+        assert_eq!(s1.mode, DodgeMode::Idle);
+
+        let s2 = machine.step(PhysPoint { x: 961, y: 18 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::Idle);
+
+        // 在胶囊内发生明显横向横扫（|dx| >= 2）时触发避让
+        let s3 = machine.step(PhysPoint { x: 975, y: 18 }, &geom, 132);
+        assert_eq!(s3.mode, DodgeMode::SlideAway);
+        assert_eq!(s3.approach, ApproachSide::Left);
+    }
+}

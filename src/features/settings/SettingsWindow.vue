@@ -6,7 +6,7 @@ import Icon from '@/components/Icon.vue'
 import InlineToastBar from '@/components/InlineToastBar.vue'
 import MotionSaveButton from '@/components/MotionSaveButton.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
-import SegmentedControl from '@/components/SegmentedControl.vue'
+import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
 import { animateFlipFromState, Flip, gsap, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -42,7 +42,13 @@ import {
   state,
 } from '@/store'
 import type { ThemeMode, TranslateDirection } from '@/lib/desktop/types'
-import { THEME_LABELS, THEME_MODES } from '@/lib/themes'
+import {
+  BASE_THEME_MODES,
+  STYLE_THEME_MODES,
+  THEME_LABELS,
+  THEME_META,
+  resolveActiveRowTheme
+} from '@/lib/themes'
 import { MOTION_DESCRIPTIONS, MOTION_LABELS, MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { translationProviderPresets } from '@/lib/desktop/providers'
 import { isDesktop } from '@/lib/desktop/desktop'
@@ -80,7 +86,23 @@ const sections: { id: SettingsSection; label: string }[] = [
   { id: 'pack', label: '打包与联调' }
 ]
 
-const themeOptions: { value: ThemeMode; label: string }[] = THEME_MODES.map(value => ({ value, label: THEME_LABELS[value] }))
+/** 第一行：基础深浅色（跟随系统 / 浅色 / 深色）。 */
+const baseThemeOptions: SegmentedOption<ThemeMode>[] = BASE_THEME_MODES.map(value => ({
+  value,
+  label: THEME_LABELS[value]
+}))
+
+/** 第二行：特色器物主题与独立液态玻璃材质主题。 */
+const styleThemeOptions: SegmentedOption<ThemeMode>[] = STYLE_THEME_MODES.map(value => {
+  const meta = THEME_META[value]
+  return {
+    value,
+    label: meta.label,
+    badge: meta.badge,
+    tone: meta.isMaterial ? 'glass' : 'default',
+    dividerBefore: meta.isMaterial
+  }
+})
 const motionOptions: { value: MotionMode; label: string }[] = MOTION_MODES.map(value => ({ value, label: MOTION_LABELS[value] }))
 const currentMotion = computed<MotionMode>(() =>
   normalizeMotionMode(state.ui.islandAppearance.motion)
@@ -748,18 +770,39 @@ onBeforeUnmount(() => {
             <DesktopFeatures @dirty-change="islandDraftPending = $event">
               <h4 class="sub-title">显示主题 <span class="save-mode">即时生效</span></h4>
               <div class="card">
-                <div class="set-row set-row-stack">
+                <div class="set-row set-row-stack theme-rows-block">
                   <span class="set-text">
-                    <span class="set-label">主题</span>
-                    <span class="set-desc">立即应用到设置、小胶囊和展开面板；不同器物主题拥有独立的轮廓结构与控件形态。</span>
+                    <span class="set-label">主题模式</span>
+                    <span class="set-desc">基础深浅色与特色/材质主题严格互斥单选，立即应用到设置、小胶囊和展开面板；不同器物主题拥有独立的轮廓结构与控件形态。</span>
                   </span>
-                  <SegmentedControl
-                    :model-value="state.settings.theme"
-                    :options="themeOptions"
-                    name="settings-theme"
-                    label="主题"
-                    @update:model-value="onThemeChange"
-                  />
+                  <div class="theme-rows">
+                    <div class="theme-row">
+                      <div class="theme-row-head">
+                        <span class="theme-row-title">基础深浅色</span>
+                        <span class="theme-row-hint">系统偏好或纯正明暗底色</span>
+                      </div>
+                      <SegmentedControl
+                        :model-value="resolveActiveRowTheme(state.settings.theme, 'base')"
+                        :options="baseThemeOptions"
+                        name="settings-theme"
+                        label="基础深浅色"
+                        @update:model-value="onThemeChange"
+                      />
+                    </div>
+                    <div class="theme-row">
+                      <div class="theme-row-head">
+                        <span class="theme-row-title">特色与材质主题</span>
+                        <span class="theme-row-hint">器物结构主题与独立液态玻璃材质</span>
+                      </div>
+                      <SegmentedControl
+                        :model-value="resolveActiveRowTheme(state.settings.theme, 'style')"
+                        :options="styleThemeOptions"
+                        name="settings-theme"
+                        label="特色与材质主题"
+                        @update:model-value="onThemeChange"
+                      />
+                    </div>
+                  </div>
                 </div>
                 <div class="set-row set-row-stack">
                   <span class="set-text">
@@ -842,5 +885,34 @@ onBeforeUnmount(() => {
   height: 6px;
   border-radius: 50%;
   background: #34d399;
+}
+.theme-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.theme-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.theme-row-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.theme-row-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.theme-row-hint {
+  font-size: 11px;
+  color: var(--text-3);
 }
 </style>

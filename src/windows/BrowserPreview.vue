@@ -15,7 +15,7 @@ import ImagePreviewWindow from './ImagePreviewWindow.vue'
 import { browserImagePreview } from '@/mock/image-preview'
 import { startBrowserPackSimulation, stopBrowserPackSimulation } from '@/features/pack/useTaskRunner'
 import { closeSettings, isDarkTheme, setIslandShape, setMotion, setTheme, state } from '@/store'
-import { THEME_LABELS, THEME_MODES } from '@/lib/themes'
+import { BASE_THEME_MODES, STYLE_THEME_MODES, THEME_LABELS, THEME_META, resolveActiveRowTheme } from '@/lib/themes'
 import { ISLAND_SHAPE_LABELS, ISLAND_SHAPES, normalizeIslandShape } from '@/lib/islandShapes'
 import { MOTION_LABELS, MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { previewApps, previewIcons } from '@/mock/preview-icons'
@@ -23,7 +23,6 @@ import { makeShelfSamples } from '@/mock/shelf-samples'
 import { closeShelfPreview, loadBrowserShelfSamples, openShelfPreview, removeShelfFiles, shelf, undoShelfRemove } from '@/features/files/shelf'
 
 const plain = ref(false)
-const previewThemes = THEME_MODES.filter(mode => mode !== 'system')
 const previewMode = new URLSearchParams(location.search).get('preview')
 const settingsStandalone = previewMode === 'settings-window'
 const scene = ref('normal')
@@ -203,7 +202,38 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', keydown); browserI
         <a href="?preview=settings-lab" style="color: #fff; background: linear-gradient(135deg, #2563eb, #06b6d4); padding: 5px 13px; border-radius: 99px; font-weight: 700; text-decoration: none">✨ 液态玻璃设置空间 ↗</a>
         <a href="?preview=styles" style="color: inherit; font-weight: 600">形态交互实验室 ↗</a>
         <button type="button" @click="state.ui.settingsOpen = true">体验设置</button>
-        <button v-for="mode in previewThemes" :key="mode" type="button" :aria-pressed="state.settings.theme === mode" @click="setTheme(mode)">{{ THEME_LABELS[mode] }}</button>
+        <div class="preview-theme-rows">
+          <div class="preview-theme-row" role="radiogroup" aria-label="基础深浅色">
+            <span class="preview-theme-row-label">基础</span>
+            <button
+              v-for="mode in BASE_THEME_MODES"
+              :key="mode"
+              type="button"
+              role="radio"
+              :aria-checked="resolveActiveRowTheme(state.settings.theme, 'base') === mode"
+              :aria-pressed="resolveActiveRowTheme(state.settings.theme, 'base') === mode"
+              @click="setTheme(mode)"
+            >{{ THEME_LABELS[mode] }}</button>
+          </div>
+          <div class="preview-theme-row" role="radiogroup" aria-label="特色与材质主题">
+            <span class="preview-theme-row-label">特色/材质</span>
+            <template v-for="mode in STYLE_THEME_MODES" :key="mode">
+              <span v-if="THEME_META[mode].isMaterial" class="preview-theme-divider" aria-hidden="true" />
+              <button
+                type="button"
+                role="radio"
+                :class="{ 'is-glass-pill': THEME_META[mode].isMaterial }"
+                :aria-checked="resolveActiveRowTheme(state.settings.theme, 'style') === mode"
+                :aria-pressed="resolveActiveRowTheme(state.settings.theme, 'style') === mode"
+                @click="setTheme(mode)"
+              >
+                <span v-if="THEME_META[mode].isMaterial" class="preview-glass-dot" aria-hidden="true" />
+                <span>{{ THEME_LABELS[mode] }}</span>
+                <span v-if="THEME_META[mode].badge" class="preview-theme-badge">{{ THEME_META[mode].badge }}</span>
+              </button>
+            </template>
+          </div>
+        </div>
         <div class="preview-select-item" role="group" aria-label="灵动岛形态">
           <span>形态</span>
           <button
@@ -296,6 +326,13 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', keydown); browserI
 .preview-options button:hover { background: var(--hover); border-color: var(--line); }
 .preview-options button[aria-pressed='true'] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; box-shadow: 0 2px 8px var(--accent-weak); }
 .preview-options label, .preview-select-item { display: flex; align-items: center; gap: 6px; }
+.preview-theme-rows { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 65%, transparent); }
+.preview-theme-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.preview-theme-row-label { font-size: 11px; color: var(--text-2); margin-right: 2px; font-weight: 600; white-space: nowrap; }
+.preview-theme-divider { width: 1px; height: 14px; margin: 0 2px; background: var(--line-strong); opacity: 0.72; }
+.preview-options button.is-glass-pill { display: inline-flex; align-items: center; gap: 5px; border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); }
+.preview-glass-dot { width: 7px; height: 7px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, #ffffff 0%, #bae6fd 52%, #38bdf8 100%); flex: none; }
+.preview-theme-badge { display: inline-flex; align-items: center; height: 15px; padding: 0 5px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 1; background: color-mix(in srgb, currentColor 14%, transparent); border: 1px solid color-mix(in srgb, currentColor 28%, transparent); }
 .preview-stage { display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 20px 0 60px; min-height: 560px; }
 .preview-workbench { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 24px; padding: 0 28px; }
 .preview-stage { grid-column: 2; grid-row: 1; min-width: 0; }

@@ -16,7 +16,16 @@ import ConfigBackup from '@/features/settings/ConfigBackup.vue'
 import '@/features/settings/settings.css'
 import '@/features/settings-lab/lab-theme.css'
 import type { TelemetrySnapshot } from '@/features/island/telemetryReadout'
-import { isDarkThemeMode, THEME_LABELS, THEME_MODES, type ThemeMode } from '@/lib/themes'
+import {
+  BASE_THEME_MODES,
+  STYLE_THEME_MODES,
+  THEME_LABELS,
+  THEME_META,
+  THEME_MODES,
+  isDarkThemeMode,
+  resolveActiveRowTheme,
+  type ThemeMode
+} from '@/lib/themes'
 import {
   MOTION_LABELS,
   MOTION_MODES,
@@ -440,24 +449,64 @@ onBeforeUnmount(() => {
 
           <div class="deck-card">
             <div class="deck-card-head">
-              <span class="deck-card-title">{{ THEME_MODES.length }} 套光学材质</span>
+              <span class="deck-card-title">{{ THEME_MODES.length }} 套光学主题与材质</span>
               <span class="deck-card-sub">{{ themeMaterials[state.settings.theme].desc }}</span>
             </div>
-            <div class="theme-matrix">
-              <button
-                v-for="mode in THEME_MODES"
-                :key="mode"
-                type="button"
-                class="theme-swatch"
-                :class="{ 'is-active': state.settings.theme === mode }"
-                @click="pickTheme(mode, $event)"
-              >
-                <span class="swatch-orb" :style="{ background: themeMaterials[mode].orb }" aria-hidden="true" />
-                <span class="swatch-meta">
-                  <span class="swatch-name">{{ THEME_LABELS[mode] }}</span>
-                  <span class="swatch-tag">{{ themeMaterials[mode].desc }}</span>
-                </span>
-              </button>
+            <div class="theme-group-stack">
+              <div class="theme-group">
+                <div class="theme-group-head">
+                  <span class="theme-group-title">基础深浅色</span>
+                  <span class="theme-group-hint">随系统或纯正明暗底色</span>
+                </div>
+                <div class="theme-matrix theme-matrix-base" role="radiogroup" aria-label="基础深浅色">
+                  <button
+                    v-for="mode in BASE_THEME_MODES"
+                    :key="mode"
+                    type="button"
+                    role="radio"
+                    :aria-checked="resolveActiveRowTheme(state.settings.theme, 'base') === mode"
+                    class="theme-swatch"
+                    :class="{ 'is-active': resolveActiveRowTheme(state.settings.theme, 'base') === mode }"
+                    @click="pickTheme(mode, $event)"
+                  >
+                    <span class="swatch-orb" :style="{ background: themeMaterials[mode].orb }" aria-hidden="true" />
+                    <span class="swatch-meta">
+                      <span class="swatch-name">{{ THEME_LABELS[mode] }}</span>
+                      <span class="swatch-tag">{{ themeMaterials[mode].desc }}</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+              <div class="theme-group">
+                <div class="theme-group-head">
+                  <span class="theme-group-title">特色与材质主题</span>
+                  <span class="theme-group-hint">器物结构主题与独立液态玻璃</span>
+                </div>
+                <div class="theme-matrix" role="radiogroup" aria-label="特色与材质主题">
+                  <button
+                    v-for="mode in STYLE_THEME_MODES"
+                    :key="mode"
+                    type="button"
+                    role="radio"
+                    :aria-checked="resolveActiveRowTheme(state.settings.theme, 'style') === mode"
+                    class="theme-swatch"
+                    :class="{
+                      'is-active': resolveActiveRowTheme(state.settings.theme, 'style') === mode,
+                      'is-material': THEME_META[mode].isMaterial
+                    }"
+                    @click="pickTheme(mode, $event)"
+                  >
+                    <span class="swatch-orb" :style="{ background: themeMaterials[mode].orb }" aria-hidden="true" />
+                    <span class="swatch-meta">
+                      <span class="swatch-name">
+                        <span>{{ THEME_LABELS[mode] }}</span>
+                        <span v-if="THEME_META[mode].badge" class="swatch-badge">{{ THEME_META[mode].badge }}</span>
+                      </span>
+                      <span class="swatch-tag">{{ themeMaterials[mode].desc }}</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -808,5 +857,74 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(20px);
   font-size: 12px;
   font-weight: 600;
+}
+
+.theme-group-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.theme-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.theme-group + .theme-group {
+  padding-top: 10px;
+  border-top: 1px solid var(--deck-line);
+}
+
+.theme-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.theme-group-title {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--deck-ink-2);
+}
+
+.theme-group-hint {
+  font-size: 10px;
+  color: var(--deck-ink-3);
+}
+
+.theme-matrix-base {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.theme-matrix-base .theme-swatch {
+  padding: 7px 8px;
+  gap: 7px;
+}
+
+.theme-swatch .swatch-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.theme-swatch.is-material:not(.is-active) {
+  border-color: color-mix(in srgb, var(--deck-accent) 34%, var(--deck-line));
+}
+
+.swatch-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  background: color-mix(in srgb, var(--deck-accent) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--deck-accent) 42%, transparent);
+  color: var(--deck-ink);
 }
 </style>

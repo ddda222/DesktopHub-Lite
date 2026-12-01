@@ -15,6 +15,7 @@ mod approvals;
 mod clipboard;
 mod clipboard_service;
 mod capture_privacy;
+mod cursor_dodge;
 mod desktop_support;
 mod desktop_features;
 mod exec;
@@ -130,6 +131,7 @@ pub(crate) fn hide_window(app: &AppHandle, label: &str) {
             return;
         }
         if window.hide().is_ok() && label == windows::BAR {
+            cursor_dodge::force_reset(app);
             approvals::visibility(app, false);
             let _ = window.emit_to(label, "island-visibility", false);
         }
@@ -153,6 +155,7 @@ fn display_window(window: &WebviewWindow) -> tauri::Result<()> {
         })?;
     }
     if bar {
+        cursor_dodge::notify(window.app_handle());
         approvals::visibility(window.app_handle(), true);
         let _ = window.emit_to(windows::BAR, "island-visibility", true);
     }
@@ -228,9 +231,11 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
         } else { None };
     });
     if expanded {
+        cursor_dodge::force_reset(&app);
         state.windows.mark_pop_shown();
         state.windows.mark_bar_expanded();
     } else {
+        cursor_dodge::notify(&app);
         state.windows.clear_pop_shown();
         state.windows.clear_bar_expanded();
     }
@@ -246,6 +251,7 @@ fn set_island_anchor(app: AppHandle, anchor: String) -> Result<UiState, String> 
     let next = update_ui_preferences(&app, |ui| ui.island_anchor = anchor)?;
     state.windows.set_bar_free_position(false);
     windows::place_bar(&app, &state.windows);
+    cursor_dodge::force_reset(&app);
     broadcast_ui(&app);
     Ok(next)
 }
@@ -259,6 +265,7 @@ fn select_island_page_sync(app: &AppHandle, page: String, focus: Option<bool>) -
         ui.panel = if page == state::PANEL_APPLICATIONS { None } else { Some(page.clone()) };
     })?;
     // LG-05：切离翻译页或收起灵动岛时保留在途翻译请求，切回翻译页可直接查看已完成译文。
+    cursor_dodge::force_reset(app);
     state.windows.mark_bar_expanded();
     if focus.unwrap_or(true) { show_window(app, windows::BAR); }
     hide_window(app, windows::POP);
@@ -412,6 +419,7 @@ fn set_pop_size(app: AppHandle, width: f64, height: f64) {
 fn start_bar_drag(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let state = app.state::<AppState>();
     let is_bar = window.label() == windows::BAR;
+    if is_bar { cursor_dodge::force_reset(&app); }
     let was_free = if is_bar { state.windows.set_bar_free_position(true) } else { false };
     if let Err(error) = window.start_dragging() {
         if is_bar { state.windows.set_bar_free_position(was_free); }
@@ -1262,6 +1270,7 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     drop(state.clipboard.lock().unwrap_or_else(|e| e.into_inner()));
                     state.windows.persist_now(&state.store);
                 }
+                cursor_dodge::shutdown(app);
                 liquid_glass::shutdown(app);
                 app.exit(0);
             }
@@ -1416,6 +1425,7 @@ pub fn run() {
             app.manage(approvals::orca::OrcaStatusState::default());
             app.manage(orca_accounts::OrcaAccountsState::default());
             app.manage(liquid_glass::LiquidGlassState::default());
+            app.manage(cursor_dodge::CursorDodgeState::default());
             app.manage(AppState {
                 island_reading_explanation: AtomicBool::new(false),
                 store,
@@ -1471,6 +1481,7 @@ pub fn run() {
             clipboard_service::start(handle.clone());
             wechat::start(handle.clone());
             desktop_features::start_fullscreen_watch(handle.clone());
+            cursor_dodge::start(handle.clone());
             telemetry::start(handle.clone());
             peripherals::start(handle.clone());
             approvals::start(handle.clone());
@@ -1670,6 +1681,7 @@ pub fn run() {
             orca_accounts::select_orca_account,
             set_orca_tracked_accounts,
             sync_provider_demand,
+            cursor_dodge::sync_cursor_dodge_context,
             liquid_glass::liquid_glass_snapshot,
             mail::mail_accounts,
             mail::open_mail_setup_page,
@@ -1791,6 +1803,7 @@ pub fn run() {
                     drop(state.clipboard.lock().unwrap_or_else(|e| e.into_inner()));
                     state.windows.persist_now(&state.store);
                 }
+                cursor_dodge::shutdown(app);
                 liquid_glass::shutdown(app);
             }
         });

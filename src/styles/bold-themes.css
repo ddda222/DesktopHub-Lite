@@ -284,6 +284,15 @@
   border: 1px dashed rgba(224, 242, 254, 0.55);
   background: rgba(7, 25, 47, 0.72);
 }
+:root[data-theme='blueprint'] .settings-ui .seg-divider {
+  width: 0;
+  border-left: 1px dashed rgba(224, 242, 254, 0.52);
+  background: transparent;
+}
+:root[data-theme='blueprint'] .settings-ui .seg-glass-dot,
+:root[data-theme='blueprint'] .settings-ui .seg-badge {
+  border-radius: 1px;
+}
 :root[data-theme='blueprint'] .settings-ui .switch {
   border-radius: 1px;
   border: 1px dashed rgba(224, 242, 254, 0.7);

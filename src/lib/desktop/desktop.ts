@@ -15,6 +15,7 @@ import type { AppConfig, MixerVisibility } from '@/lib/desktop/types'
 import type { IslandShape } from '@/lib/islandShapes'
 import type { MotionMode } from '@/lib/motions'
 import type { TelemetryStyle } from '@/features/island/telemetryReadout'
+import type { DodgeContextPayload, DodgeStatePayload } from '@/features/island/cursorDodge'
 
 /** 是否运行在 Tauri 桌面外壳里；false 表示浏览器里的交互样稿。 */
 export const isDesktop: boolean =
@@ -488,4 +489,21 @@ export interface LiquidGlassFrame {
 export async function fetchLiquidGlassSnapshot(): Promise<LiquidGlassFrame | null> {
   if (!isDesktop) return null
   return await invokeHost<LiquidGlassFrame>('liquid_glass_snapshot')
+}
+
+/** 向宿主同步灵动岛光标避让上下文（逻辑像素基准矩形与启用门控）；失败静默忽略避免干扰界面。 */
+export async function syncCursorDodgeContext(context: DodgeContextPayload): Promise<void> {
+  if (!isDesktop) return
+  try {
+    await invokeHost<void>('sync_cursor_dodge_context', { context })
+  } catch {
+    // 静默忽略避让上下文同步异常
+  }
+}
+
+/** 订阅宿主广播的灵动岛光标避让状态（SlideAway / Passthrough / BottomHoverAllowed / Idle）。 */
+export async function onCursorDodgeState(
+  handler: (state: DodgeStatePayload) => void
+): Promise<() => void> {
+  return listenHost<DodgeStatePayload>('island-dodge-state', handler)
 }

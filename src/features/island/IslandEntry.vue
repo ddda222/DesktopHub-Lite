@@ -100,9 +100,11 @@ import {
   invokeHost,
   isDesktop,
   listenHost,
+  onCursorDodgeState,
   refreshOrcaAccounts,
   resizeBar,
   selectOrcaAccount,
+  syncCursorDodgeContext,
   syncProviderDemand,
   type BarRegion,
   type LiquidGlassFrame,
@@ -113,6 +115,17 @@ import {
   type PeripheralBattery,
   type PeripheralBatterySnapshot
 } from '@/lib/desktop/desktop'
+import {
+  classifyDomApproach,
+  clampDodgedRegionX,
+  computeCapsuleBaseRect,
+  idleDodgeState,
+  shouldAllowHoverExpand,
+  shouldEnableCursorDodge,
+  type ApproachSide,
+  type DodgeStatePayload,
+  type LogicalPoint
+} from './cursorDodge'
 import type { AudioDevice, HubApp } from '@/lib/desktop/types'
 import { mockDevices } from '@/features/audio/mock'
 import {
@@ -150,16 +163,19 @@ const props = defineProps<{
 }>()
 const element = ref<HTMLElement | null>(null)
 const viewport = ref<HTMLElement | null>(null)
+const windowDragging = ref(false)
 const windowDrag = useWindowDrag(viewport, {
   native: () => isDesktop,
   onPress: () => {
     closeContextMenu()
+    windowDragging.value = true
     pressed.value = true
     cancelHover()
     clearTimeout(leaveTimer)
     cancelHoverClose()
   },
   onEnd: () => {
+    windowDragging.value = false
     pressed.value = false
     if (!hovering.value && leftAfterExpand) leave()
   },
@@ -276,6 +292,14 @@ let directJumpHoldTimer: ReturnType<typeof setTimeout> | undefined
 /** 宿主真实灵动岛窗口可见性（由 island-visibility 同步），供按需 Provider 采集判定。 */
 const barWindowVisible = ref(true)
 let stopIslandVisibility: (() => void) | undefined
+let stopCursorDodge: (() => void) | undefined
+/** 宿主光标避让状态机快照（仅在 avoidFullscreen === false 收起态胶囊下激活）。 */
+const dodgeState = ref<DodgeStatePayload>(idleDodgeState())
+/** 避让位移/回弹动画活跃标记：回正完成后清空，确保稳态零 transform / will-change 残留。 */
+const dodgeVisualActive = ref(false)
+let dodgeSettleTimer: ReturnType<typeof setTimeout> | undefined
+let lastDomPointer: LogicalPoint | null = null
+let lastDomApproach: ApproachSide = 'none'
 function clearDirectJumpHold(): void {
   clearTimeout(directJumpHoldTimer)
   directJumpHoldTimer = undefined
@@ -1234,17 +1258,33 @@ const totalVisibleHeight = computed(() => {
   if (expanded.value) return splitTopHeight.value + SPLIT_GAP + splitCardHeight.value
   return splitTopHeight.value
 })
+/** 避让有效偏移量（逻辑像素）：仅在 avoidFullscreen 关闭且收起胶囊避让态生效。 */
+const effectiveDodgeOffsetPx = computed(() => {
+  if (state.ui.islandAppearance.avoidFullscreen || expanded.value || tucked.value) return 0
+  if (dodgeState.value.mode === 'slide-away' || dodgeState.value.mode === 'passthrough') {
+    return dodgeState.value.offsetPx
+  }
+  return 0
+})
+/** 避让兜底半透点击穿透视觉态（与 Rust set_ignore_cursor_events 同步）。 */
+const dodgePassthrough = computed(() =>
+  !state.ui.islandAppearance.avoidFullscreen &&
+  !expanded.value &&
+  !tucked.value &&
+  dodgeState.value.passthrough
+)
 /** 液态玻璃背景帧空间切片：与原生窗口坐标系精准对齐，split 模式下顶栏与独立卡片各切对应位置，中间 8px 缝隙彻底镂空。 */
 const liquidGlassFullSlice = computed(() => {
   const stageW = Math.max(1, viewportSize.value.width)
   const stageH = Math.max(1, viewportSize.value.height)
   const w = Math.min(stageW, topShellWidth.value)
   const h = Math.min(stageH, visibleHeight.value)
-  const x = notchAnchor.value === 'left'
+  const baseX = notchAnchor.value === 'left'
     ? 0
     : notchAnchor.value === 'right'
       ? Math.max(0, stageW - w)
       : Math.max(0, (stageW - w) / 2)
+  const x = Math.max(0, Math.min(Math.max(0, stageW - w), baseX + effectiveDodgeOffsetPx.value))
   const y = isDockedTop.value || suppressed.value ? 0 : 2
   return {
     x: x / stageW,
@@ -1258,11 +1298,12 @@ const liquidGlassSplitTopSlice = computed(() => {
   const stageH = Math.max(1, viewportSize.value.height)
   const w = Math.min(stageW, topShellWidth.value)
   const h = Math.min(stageH, splitTopHeight.value)
-  const x = notchAnchor.value === 'left'
+  const baseX = notchAnchor.value === 'left'
     ? 0
     : notchAnchor.value === 'right'
       ? Math.max(0, stageW - w)
       : Math.max(0, (stageW - w) / 2)
+  const x = Math.max(0, Math.min(Math.max(0, stageW - w), baseX + effectiveDodgeOffsetPx.value))
   return {
     x: x / stageW,
     y: 0,
@@ -1366,23 +1407,37 @@ const viewportSize = ref(isDesktop ? computeDesktopStageSize(bounds.value) : { .
 const viewportStyle = computed(() => ({
   width: `${viewportSize.value.width}px`, height: `${viewportSize.value.height}px`
 }))
-const rootStyle = computed(() => ({
-  width: `${bounds.value.width}px`,
-  height: `${bounds.value.height}px`,
-  '--collapse-time': `${collapseMs.value}ms`,
-  '--expand-time': `${expandMs.value}ms`,
-  '--content-width': `${expandedWidth.value - 24}px`,
-  '--capsule-height': `${compactHeights[variant.value] * scale.value}px`,
-  '--ear-left': `${topEarMetrics.value.earLeft}px`,
-  '--ear-right': `${topEarMetrics.value.earRight}px`,
-  '--wing-pad-left': `${wingCompensation.value.padLeftPx}px`,
-  '--wing-pad-right': `${wingCompensation.value.padRightPx}px`,
-  '--split-gap': `${SPLIT_GAP}px`,
-  '--split-card-height': `${splitCardHeight.value}px`,
-  '--split-outer-width': `${Math.max(topShellWidth.value, expanded.value ? splitCardWidth.value : 0)}px`,
-  '--page-index': Math.max(0, sections.findIndex(section => section.value === page.value)),
-  '--section-count': sections.length
-}))
+const rootStyle = computed(() => {
+  const dodgeStyle = effectiveDodgeOffsetPx.value !== 0
+    ? {
+        transform: `translate3d(${effectiveDodgeOffsetPx.value}px, 0, 0)`,
+        willChange: 'transform, opacity'
+      }
+    : dodgeVisualActive.value
+      ? {
+          transform: 'translate3d(0px, 0, 0)',
+          willChange: 'transform, opacity'
+        }
+      : {}
+  return {
+    width: `${bounds.value.width}px`,
+    height: `${bounds.value.height}px`,
+    '--collapse-time': `${collapseMs.value}ms`,
+    '--expand-time': `${expandMs.value}ms`,
+    '--content-width': `${expandedWidth.value - 24}px`,
+    '--capsule-height': `${compactHeights[variant.value] * scale.value}px`,
+    '--ear-left': `${topEarMetrics.value.earLeft}px`,
+    '--ear-right': `${topEarMetrics.value.earRight}px`,
+    '--wing-pad-left': `${wingCompensation.value.padLeftPx}px`,
+    '--wing-pad-right': `${wingCompensation.value.padRightPx}px`,
+    '--split-gap': `${SPLIT_GAP}px`,
+    '--split-card-height': `${splitCardHeight.value}px`,
+    '--split-outer-width': `${Math.max(topShellWidth.value, expanded.value ? splitCardWidth.value : 0)}px`,
+    '--page-index': Math.max(0, sections.findIndex(section => section.value === page.value)),
+    '--section-count': sections.length,
+    ...dodgeStyle
+  }
+})
 const sections = [
   { value: 'applications', label: '应用', icon: 'grid' },
   { value: 'clipboard', label: '剪贴板', icon: 'clipboard' },
@@ -2452,6 +2507,10 @@ function startHoverClose(): void {
 /** 聪明防误触（Hover Intent）：高速甩过顶边时重置计时，停住满延时后稳定展开。 */
 let lastPointerSample: { x: number; y: number; ts: number } | null = null
 function trackPointerSpeed(event: PointerEvent): void {
+  const vpRect = viewport.value?.getBoundingClientRect()
+  if (vpRect) {
+    lastDomPointer = { x: event.clientX - vpRect.left, y: event.clientY - vpRect.top }
+  }
   const now = performance.now()
   if (lastPointerSample) {
     const dt = Math.max(8, now - lastPointerSample.ts)
@@ -2469,6 +2528,14 @@ function trackPointerSpeed(event: PointerEvent): void {
 
 function scheduleHoverOpen(): void {
   if (quickMenuOpen.value || orcaAccountCardOpen.value || hoveringQuickAction.value || activePulseBanner.value || performance.now() < manualCollapseUntil) return
+  if (!shouldAllowHoverExpand({
+    avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
+    expanded: expanded.value,
+    tucked: tucked.value,
+    isDesktop,
+    dodgeMode: dodgeState.value.mode,
+    domApproach: lastDomApproach
+  })) return
   const delayMs = tucked.value
     ? Math.max(state.ui.islandHoverMs, 420)
     : showQuickOcr.value
@@ -2476,12 +2543,20 @@ function scheduleHoverOpen(): void {
       : state.ui.islandHoverMs
   hoverTimer = setTimeout(() => {
     hoverTimer = undefined
-    // 触发前再次校验真实 :hover，避免指针快速滑出顶边偶发 mouseleave 滞后导致误展开。
+    // 触发前再次校验真实 :hover 与方向门控，避免指针快速滑出顶边或已进入避让态导致误展开。
     const stillHovering = hovering.value && (!element.value || element.value.matches(':hover'))
     if (!stillHovering) {
       hovering.value = false
       return
     }
+    if (!shouldAllowHoverExpand({
+      avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
+      expanded: expanded.value,
+      tucked: tucked.value,
+      isDesktop,
+      dodgeMode: dodgeState.value.mode,
+      domApproach: lastDomApproach
+    })) return
     if (!pressed.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && performance.now() >= manualCollapseUntil) {
       hoverExpanding = true
       expand(true)
@@ -2489,7 +2564,26 @@ function scheduleHoverOpen(): void {
   }, delayMs)
 }
 
-function enter(): void {
+function enter(event?: MouseEvent): void {
+  const avoidOff = !state.ui.islandAppearance.avoidFullscreen
+  if (avoidOff && !expanded.value && !tucked.value) {
+    // 避让态下立即阻断悬停展开
+    if (dodgeState.value.mode === 'slide-away' || dodgeState.value.mode === 'passthrough') {
+      hovering.value = false
+      cancelHover()
+      return
+    }
+    const vpRect = viewport.value?.getBoundingClientRect()
+    if (event && vpRect) {
+      const enterPoint: LogicalPoint = { x: event.clientX - vpRect.left, y: event.clientY - vpRect.top }
+      lastDomApproach = classifyDomApproach(lastDomPointer, enterPoint, capsuleBaseRect.value)
+      lastDomPointer = enterPoint
+    } else {
+      lastDomApproach = 'none'
+    }
+  } else {
+    lastDomApproach = 'bottom'
+  }
   hovering.value = true
   leftAfterExpand = false
   availableWidth.value = window.screen.availWidth
@@ -2556,6 +2650,7 @@ function leave(): void {
   reenterAfterClose = false
   manualCollapseUntil = 0
   lastPointerSample = null
+  lastDomApproach = 'none'
   cancelHover()
   clearTimeout(leaveTimer)
   leaveTimer = setTimeout(() => {
@@ -3647,6 +3742,33 @@ function queueGeometry(): void {
         const height = Math.min(Math.ceil(hit.height), rectH - y)
         if (width > 0 && height > 0) regions.push({ x, y, width, height, radius: 0 })
       }
+    } else if (!expanded.value && effectiveDodgeOffsetPx.value !== 0) {
+      // 光标避让滑开态：立即按目标滑开位置计算 HRGN，0ms 释放原始胶囊位置让底层窗口直接可点击。
+      const base = capsuleBaseRect.value
+      const targetW = Math.min(rectW, Math.max(1, base.width))
+      const targetH = Math.min(rectH, Math.max(1, base.height))
+      const targetX = clampDodgedRegionX(base.x, targetW, rectW, effectiveDodgeOffsetPx.value)
+      const targetY = Math.max(0, Math.min(Math.max(0, rectH - targetH), base.y))
+      if (isNotch.value || isSplit.value) {
+        const syntheticBox = {
+          left: rect.left + targetX,
+          top: rect.top + targetY,
+          width: targetW,
+          height: targetH,
+          right: rect.left + targetX + targetW,
+          bottom: rect.top + targetY + targetH,
+          x: rect.left + targetX,
+          y: rect.top + targetY,
+          toJSON: () => ({})
+        } as DOMRect
+        appendNotchRegions(regions, syntheticBox, rect, rectW, rectH)
+      } else {
+        const surface = panel.value
+        const radius = surface
+          ? Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, targetW / 2, targetH / 2)
+          : Math.min(cornerRadius.value, targetW / 2, targetH / 2)
+        pushSafeRegion(regions, rectW, rectH, targetX, targetY, targetW, targetH, radius)
+      }
     } else if (isSplit.value) {
       // split（B+C）模式：母舰双段 HRGN + 8px 透明缝隙指针桥接 HRGN + 下方独立悬浮卡片 HRGN。
       const topBox = topShellEl.value?.getBoundingClientRect()
@@ -4380,6 +4502,13 @@ onMounted(() => {
       if (disposed) off()
       else stopIslandVisibility = off
     }).catch(() => {})
+    void onCursorDodgeState(next => {
+      if (disposed) return
+      applyIncomingDodgeState(next)
+    }).then(off => {
+      if (disposed) off()
+      else stopCursorDodge = off
+    }).catch(() => {})
   } else {
     document.addEventListener('pointerdown', handlePreviewOutsidePointerDown)
   }
@@ -4407,6 +4536,115 @@ onMounted(() => {
   updateTheme()
   queueGeometry()
 })
+
+// 计算收起态胶囊在舞台坐标系中的未偏移基准边界，以及当前是否满足光标避让激活条件。
+const capsuleBaseRect = computed(() =>
+  computeCapsuleBaseRect({
+    stageWidth: viewportSize.value.width,
+    capsuleWidth: topShellWidth.value,
+    capsuleHeight: isSplit.value ? splitTopHeight.value : visibleHeight.value,
+    anchor: notchAnchor.value,
+    topInset: isDockedTop.value || suppressed.value ? 0 : 2
+  })
+)
+const dodgeEnabled = computed(() =>
+  shouldEnableCursorDodge({
+    avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
+    expanded: expanded.value,
+    tucked: tucked.value,
+    dragging: windowDragging.value || appDrag.value.active,
+    modalOpen: Boolean(contextMenu.value.open || orcaAccountCardOpen.value || quickMenuOpen.value || blockingApproval.value),
+    barVisible: barWindowVisible.value
+  })
+)
+
+function applyIncomingDodgeState(next: DodgeStatePayload): void {
+  const prev = dodgeState.value
+  dodgeState.value = next
+  clearTimeout(dodgeSettleTimer)
+  dodgeSettleTimer = undefined
+
+  if (next.mode === 'slide-away' || next.mode === 'passthrough') {
+    cancelHover()
+    hovering.value = false
+    if (next.offsetPx !== 0) {
+      dodgeVisualActive.value = true
+    }
+    queueGeometry()
+    // 滑开过渡完成后校准一次稳态 HRGN，确保与视觉轮廓严丝合缝。
+    const settleDelay = motionReduced.value ? 0 : 200
+    dodgeSettleTimer = setTimeout(() => {
+      dodgeSettleTimer = undefined
+      if (!disposed) queueGeometry()
+    }, settleDelay)
+    return
+  }
+
+  if (prev.offsetPx !== 0 || dodgeVisualActive.value) {
+    // 从偏移态回归原位：先以 translate3d(0,0,0) 平滑回弹，结束后彻底清除 transform/will-change 恢复稳态锐利度。
+    dodgeVisualActive.value = !motionReduced.value
+    queueGeometry()
+    const settleDelay = motionReduced.value ? 0 : 200
+    dodgeSettleTimer = setTimeout(() => {
+      dodgeSettleTimer = undefined
+      if (disposed) return
+      if (effectiveDodgeOffsetPx.value === 0) {
+        dodgeVisualActive.value = false
+        clearRestingLayerProps(element.value)
+      }
+      queueGeometry()
+    }, settleDelay)
+  } else if (prev.passthrough !== next.passthrough) {
+    queueGeometry()
+  }
+
+  // 消除 DOM mouseenter 早于 Rust 16ms 轮询一拍到达的竞态：收到底部上滑放行时立即补触发悬停展开。
+  if (
+    next.mode === 'bottom-hover-allowed' &&
+    hovering.value &&
+    !hostExpanded.value &&
+    !expanded.value &&
+    !hoverTimer &&
+    !quickMenuOpen.value &&
+    !orcaAccountCardOpen.value &&
+    !hoveringQuickAction.value &&
+    !activePulseBanner.value
+  ) {
+    scheduleHoverOpen()
+  }
+}
+
+// 同步光标避让上下文给 Rust 后端（去重并带单调序号），禁用时同步复位前端状态。
+let lastDodgeContextKey = ''
+let dodgeContextSeq = 0
+watch(
+  () => ({
+    enabled: dodgeEnabled.value,
+    capsuleX: capsuleBaseRect.value.x,
+    capsuleY: capsuleBaseRect.value.y,
+    capsuleWidth: capsuleBaseRect.value.width,
+    capsuleHeight: capsuleBaseRect.value.height,
+    stageWidth: viewportSize.value.width,
+    stageHeight: viewportSize.value.height,
+    anchor: notchAnchor.value
+  }),
+  context => {
+    if (!context.enabled && (dodgeState.value.mode !== 'idle' || dodgeVisualActive.value)) {
+      clearTimeout(dodgeSettleTimer)
+      dodgeSettleTimer = undefined
+      dodgeState.value = idleDodgeState()
+      dodgeVisualActive.value = false
+      clearRestingLayerProps(element.value)
+    }
+    if (!isDesktop) return
+    const key = JSON.stringify(context)
+    if (key === lastDodgeContextKey) return
+    lastDodgeContextKey = key
+    dodgeContextSeq += 1
+    void syncCursorDodgeContext({ ...context, seq: dodgeContextSeq })
+  },
+  { immediate: true }
+)
 
 // 同步按需 Provider 订阅需求给 Rust 后端，细线态、托盘隐藏或关闭对应维度时彻底跳过昂贵采集调用。
 let lastProviderDemandKey = ''
@@ -4471,6 +4709,22 @@ onBeforeUnmount(() => {
   stopAudioDevices?.()
   stopWindowBlur?.()
   stopIslandVisibility?.()
+  stopCursorDodge?.()
+  clearTimeout(dodgeSettleTimer)
+  if (isDesktop) {
+    dodgeContextSeq += 1
+    void syncCursorDodgeContext({
+      enabled: false,
+      capsuleX: 0,
+      capsuleY: 0,
+      capsuleWidth: 0,
+      capsuleHeight: 0,
+      stageWidth: 0,
+      stageHeight: 0,
+      anchor: notchAnchor.value,
+      seq: dodgeContextSeq
+    })
+  }
   stopFileDrop?.()
   stopShelf?.()
   clearDismissVisual()
@@ -4497,9 +4751,9 @@ onBeforeUnmount(() => {
 <template>
   <div ref="viewport" class="island-viewport" :class="[`anchor-${state.ui.islandAnchor}`, `shape-${islandShape}`, { 'desktop-shell': isDesktop }]" :style="viewportStyle">
   <section ref="element" class="island-hit-area"
-    :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: expandedWidth < 620, narrow: expandedWidth < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'has-quick-menu': quickMenuOpen && !expanded }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
+    :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: expandedWidth < 620, narrow: expandedWidth < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'has-quick-menu': quickMenuOpen && !expanded, 'dodge-sliding': dodgeVisualActive || effectiveDodgeOffsetPx !== 0, 'dodge-passthrough': dodgePassthrough }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     :style="rootStyle" aria-label="顶部灵动岛"
-    @mouseenter="enter" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
+    @mouseenter="enter($event)" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
     @pointerdown="pressed = true" @compositionstart="composing = true" @compositionend="composing = false">
     <button v-if="!revealed" class="tuck-trigger" type="button" aria-label="展开灵动岛" @click="expand(true, true)">
       <span v-if="hasHairlinePulseDot" class="tuck-pulse-dot" :class="silentPulseBadge ? `tone-${silentPulseBadge.tone}` : 'tone-success'" aria-hidden="true" />
@@ -5250,6 +5504,16 @@ onBeforeUnmount(() => {
 .island-hit-area.desktop.avoiding { --surface-inset: 0px; }
 .island-hit-area:not(.expanded) { --geometry-time: var(--collapse-time); --geometry-ease: var(--ease-drawer); }
 .island-hit-area.reduced { --geometry-time: 0ms; transition: none; }
+/* 方案 A 鼠标横向避让：平滑水平滑开与遇边/追逐兜底半透态；稳态移除类后零 transform / will-change 残留。 */
+.island-hit-area.dodge-sliding {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+.island-hit-area.dodge-sliding.reduced {
+  transition: none;
+}
+.island-hit-area.dodge-passthrough {
+  opacity: 0.2;
+}
 .island-hit-area.suppressed { --surface-inset: 0px; }
 .island-hit-area.desktop.suppressed { --geometry-time: 0ms; }
 /* Windows 立即释放外围鼠标热区，剩余可见轮廓仍能在 140×14 窗口内收成细线。 */
