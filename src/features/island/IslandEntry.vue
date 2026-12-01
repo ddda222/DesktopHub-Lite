@@ -119,7 +119,10 @@ import {
   classifyDomApproach,
   clampDodgedRegionX,
   computeCapsuleBaseRect,
+  computeDodgeReturnEnvelope,
+  evalDodgeEaseOut,
   idleDodgeState,
+  shouldAcceptDodgeStateSeq,
   shouldAllowHoverExpand,
   shouldEnableCursorDodge,
   type ApproachSide,
@@ -297,7 +300,14 @@ let stopCursorDodge: (() => void) | undefined
 const dodgeState = ref<DodgeStatePayload>(idleDodgeState())
 /** 避让位移/回弹动画活跃标记：回正完成后清空，确保稳态零 transform / will-change 残留。 */
 const dodgeVisualActive = ref(false)
+/** 液态玻璃主题下与 180ms 避让过渡实时同步的视觉偏移量（逻辑像素），避免过渡期间背景采图先行瞬切。 */
+const dodgeVisualOffsetPx = ref(0)
+let dodgeSliceRaf = 0
 let dodgeSettleTimer: ReturnType<typeof setTimeout> | undefined
+/** 最近一次非零避让偏移量，用于 `SlideAway -> Idle` 180ms 回弹期间生成确定性水平并集 HRGN 包络。 */
+let lastDodgeOffsetPx = 0
+/** 已接受的后端 `island-dodge-state` 最大单调序号，丢弃乱序旧事件。 */
+let lastAppliedDodgeSeq = 0
 let lastDomPointer: LogicalPoint | null = null
 let lastDomApproach: ApproachSide = 'none'
 function clearDirectJumpHold(): void {
@@ -1284,7 +1294,7 @@ const liquidGlassFullSlice = computed(() => {
     : notchAnchor.value === 'right'
       ? Math.max(0, stageW - w)
       : Math.max(0, (stageW - w) / 2)
-  const x = Math.max(0, Math.min(Math.max(0, stageW - w), baseX + effectiveDodgeOffsetPx.value))
+  const x = Math.max(0, Math.min(Math.max(0, stageW - w), baseX + dodgeVisualOffsetPx.value))
   const y = isDockedTop.value || suppressed.value ? 0 : 2
   return {
     x: x / stageW,
@@ -1303,7 +1313,7 @@ const liquidGlassSplitTopSlice = computed(() => {
     : notchAnchor.value === 'right'
       ? Math.max(0, stageW - w)
       : Math.max(0, (stageW - w) / 2)
-  const x = Math.max(0, Math.min(Math.max(0, stageW - w), baseX + effectiveDodgeOffsetPx.value))
+  const x = Math.max(0, Math.min(Math.max(0, stageW - w), baseX + dodgeVisualOffsetPx.value))
   return {
     x: x / stageW,
     y: 0,
@@ -2601,6 +2611,8 @@ function enter(event?: MouseEvent): void {
 }
 
 function onMouseLeave(): void {
+  lastDomPointer = null
+  lastDomApproach = 'none'
   pausePulseCountdown(false)
   cancelTabHover()
   cancelOrcaRingHover()
@@ -2650,6 +2662,7 @@ function leave(): void {
   reenterAfterClose = false
   manualCollapseUntil = 0
   lastPointerSample = null
+  lastDomPointer = null
   lastDomApproach = 'none'
   cancelHover()
   clearTimeout(leaveTimer)
@@ -2682,6 +2695,8 @@ function focusout(event: FocusEvent): void {
 }
 
 watch(hostExpanded, value => {
+  lastDomPointer = null
+  lastDomApproach = 'none'
   const shouldReopen = !value && hovering.value && reenterAfterClose
   clearDirectJumpHold()
   closeCommitted = false
@@ -3743,7 +3758,7 @@ function queueGeometry(): void {
         if (width > 0 && height > 0) regions.push({ x, y, width, height, radius: 0 })
       }
     } else if (!expanded.value && effectiveDodgeOffsetPx.value !== 0) {
-      // 光标避让滑开态：立即按目标滑开位置计算 HRGN，0ms 释放原始胶囊位置让底层窗口直接可点击。
+      // 光标避让滑开态：立即按目标滑开位置计算确定性 HRGN，0ms 释放原始胶囊位置让底层窗口直接可点击。
       const base = capsuleBaseRect.value
       const targetW = Math.min(rectW, Math.max(1, base.width))
       const targetH = Math.min(rectH, Math.max(1, base.height))
@@ -3769,6 +3784,11 @@ function queueGeometry(): void {
           : Math.min(cornerRadius.value, targetW / 2, targetH / 2)
         pushSafeRegion(regions, rectW, rectH, targetX, targetY, targetW, targetH, radius)
       }
+    } else if (!expanded.value && dodgeVisualActive.value && lastDodgeOffsetPx !== 0) {
+      // 回弹过渡期间（SlideAway -> Idle 180ms）：禁止采样半途 getBoundingClientRect()，
+      // 使用原位与前次偏移位的确定性水平并集包络作为临时 HRGN，确保滑回全程 0px 裁切。
+      const env = computeDodgeReturnEnvelope(capsuleBaseRect.value, rectW, lastDodgeOffsetPx)
+      pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
     } else if (isSplit.value) {
       // split（B+C）模式：母舰双段 HRGN + 8px 透明缝隙指针桥接 HRGN + 下方独立悬浮卡片 HRGN。
       const topBox = topShellEl.value?.getBoundingClientRect()
@@ -4558,7 +4578,58 @@ const dodgeEnabled = computed(() =>
   })
 )
 
+/** 将液态玻璃切片偏移量与避让目标偏移同步：液态玻璃且未降动画时按 180ms 平滑插值，其余路径零 rAF 立即到位。 */
+function syncDodgeVisualOffset(targetOffset: number, immediate = false): void {
+  if (dodgeSliceRaf) {
+    cancelAnimationFrame(dodgeSliceRaf)
+    dodgeSliceRaf = 0
+  }
+  const from = dodgeVisualOffsetPx.value
+  if (immediate || !isLiquidGlass.value || motionReduced.value || Math.abs(targetOffset - from) < 0.5) {
+    dodgeVisualOffsetPx.value = targetOffset
+    return
+  }
+  const start = performance.now()
+  const duration = 180
+  const tick = (now: number): void => {
+    dodgeSliceRaf = 0
+    if (disposed) return
+    const progress = Math.min(1, (now - start) / duration)
+    dodgeVisualOffsetPx.value = from + (targetOffset - from) * evalDodgeEaseOut(progress)
+    if (progress < 1) {
+      dodgeSliceRaf = requestAnimationFrame(tick)
+    } else {
+      dodgeVisualOffsetPx.value = targetOffset
+    }
+  }
+  dodgeSliceRaf = requestAnimationFrame(tick)
+}
+
+/** 回弹过渡结算：清除 inline transform/will-change 恢复稳态像素级清晰，并将 HRGN 精确收紧为原位轮廓。 */
+function finishDodgeReturnSettle(): void {
+  clearTimeout(dodgeSettleTimer)
+  dodgeSettleTimer = undefined
+  if (disposed || effectiveDodgeOffsetPx.value !== 0) return
+  dodgeVisualActive.value = false
+  lastDodgeOffsetPx = 0
+  syncDodgeVisualOffset(0, true)
+  clearRestingLayerProps(element.value)
+  queueGeometry()
+  void nextTick(queueGeometry)
+}
+
+function onDodgeTransitionEnd(event: TransitionEvent): void {
+  if (event.target !== element.value || event.propertyName !== 'transform') return
+  if (dodgeVisualActive.value && effectiveDodgeOffsetPx.value === 0) {
+    finishDodgeReturnSettle()
+  }
+}
+
 function applyIncomingDodgeState(next: DodgeStatePayload): void {
+  if (!shouldAcceptDodgeStateSeq(next.stateSeq, lastAppliedDodgeSeq)) return
+  if (next.stateSeq && next.stateSeq > lastAppliedDodgeSeq) {
+    lastAppliedDodgeSeq = next.stateSeq
+  }
   const prev = dodgeState.value
   dodgeState.value = next
   clearTimeout(dodgeSettleTimer)
@@ -4567,9 +4638,13 @@ function applyIncomingDodgeState(next: DodgeStatePayload): void {
   if (next.mode === 'slide-away' || next.mode === 'passthrough') {
     cancelHover()
     hovering.value = false
+    lastDomPointer = null
+    lastDomApproach = 'none'
     if (next.offsetPx !== 0) {
+      lastDodgeOffsetPx = next.offsetPx
       dodgeVisualActive.value = true
     }
+    syncDodgeVisualOffset(effectiveDodgeOffsetPx.value)
     queueGeometry()
     // 滑开过渡完成后校准一次稳态 HRGN，确保与视觉轮廓严丝合缝。
     const settleDelay = motionReduced.value ? 0 : 200
@@ -4580,20 +4655,17 @@ function applyIncomingDodgeState(next: DodgeStatePayload): void {
     return
   }
 
-  if (prev.offsetPx !== 0 || dodgeVisualActive.value) {
-    // 从偏移态回归原位：先以 translate3d(0,0,0) 平滑回弹，结束后彻底清除 transform/will-change 恢复稳态锐利度。
-    dodgeVisualActive.value = !motionReduced.value
-    queueGeometry()
-    const settleDelay = motionReduced.value ? 0 : 200
-    dodgeSettleTimer = setTimeout(() => {
-      dodgeSettleTimer = undefined
-      if (disposed) return
-      if (effectiveDodgeOffsetPx.value === 0) {
-        dodgeVisualActive.value = false
-        clearRestingLayerProps(element.value)
-      }
+  if (prev.offsetPx !== 0 || dodgeVisualActive.value || lastDodgeOffsetPx !== 0) {
+    if (prev.offsetPx !== 0) lastDodgeOffsetPx = prev.offsetPx
+    syncDodgeVisualOffset(0)
+    if (motionReduced.value) {
+      finishDodgeReturnSettle()
+    } else {
+      // 从偏移态回归原位：先以并集包络 HRGN 罩住 180ms 回弹轨迹，结束后彻底清除 transform/will-change 并收紧 HRGN。
+      dodgeVisualActive.value = true
       queueGeometry()
-    }, settleDelay)
+      dodgeSettleTimer = setTimeout(finishDodgeReturnSettle, 220)
+    }
   } else if (prev.passthrough !== next.passthrough) {
     queueGeometry()
   }
@@ -4614,7 +4686,7 @@ function applyIncomingDodgeState(next: DodgeStatePayload): void {
   }
 }
 
-// 同步光标避让上下文给 Rust 后端（去重并带单调序号），禁用时同步复位前端状态。
+// 同步光标避让上下文给 Rust 后端（去重并带单调序号），禁用时同步复位前端状态并立即刷新 HRGN。
 let lastDodgeContextKey = ''
 let dodgeContextSeq = 0
 watch(
@@ -4629,12 +4701,19 @@ watch(
     anchor: notchAnchor.value
   }),
   context => {
-    if (!context.enabled && (dodgeState.value.mode !== 'idle' || dodgeVisualActive.value)) {
+    if (!context.enabled && (dodgeState.value.mode !== 'idle' || dodgeVisualActive.value || lastDodgeOffsetPx !== 0)) {
       clearTimeout(dodgeSettleTimer)
       dodgeSettleTimer = undefined
       dodgeState.value = idleDodgeState()
       dodgeVisualActive.value = false
+      lastDodgeOffsetPx = 0
+      lastDomPointer = null
+      lastDomApproach = 'none'
+      syncDodgeVisualOffset(0, true)
       clearRestingLayerProps(element.value)
+      // 禁用避让本地复位后必须立即同步 Win32 HRGN，杜绝 HRGN 停留在偏移坐标裁切原位胶囊。
+      queueGeometry()
+      void nextTick(queueGeometry)
     }
     if (!isDesktop) return
     const key = JSON.stringify(context)
@@ -4711,8 +4790,12 @@ onBeforeUnmount(() => {
   stopIslandVisibility?.()
   stopCursorDodge?.()
   clearTimeout(dodgeSettleTimer)
+  if (dodgeSliceRaf) {
+    cancelAnimationFrame(dodgeSliceRaf)
+    dodgeSliceRaf = 0
+  }
   if (isDesktop) {
-    dodgeContextSeq += 1
+    // 卸载时发送 seq: 0 哨兵包归零后端 last_seq 水位，防止 WebView 重载后前端从 seq=1 重计被丢弃。
     void syncCursorDodgeContext({
       enabled: false,
       capsuleX: 0,
@@ -4722,7 +4805,7 @@ onBeforeUnmount(() => {
       stageWidth: 0,
       stageHeight: 0,
       anchor: notchAnchor.value,
-      seq: dodgeContextSeq
+      seq: 0
     })
   }
   stopFileDrop?.()
@@ -4753,7 +4836,7 @@ onBeforeUnmount(() => {
   <section ref="element" class="island-hit-area"
     :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: expandedWidth < 620, narrow: expandedWidth < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'has-quick-menu': quickMenuOpen && !expanded, 'dodge-sliding': dodgeVisualActive || effectiveDodgeOffsetPx !== 0, 'dodge-passthrough': dodgePassthrough }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     :style="rootStyle" aria-label="顶部灵动岛"
-    @mouseenter="enter($event)" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
+    @mouseenter="enter($event)" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @transitionend="onDodgeTransitionEnd" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
     @pointerdown="pressed = true" @compositionstart="composing = true" @compositionend="composing = false">
     <button v-if="!revealed" class="tuck-trigger" type="button" aria-label="展开灵动岛" @click="expand(true, true)">
       <span v-if="hasHairlinePulseDot" class="tuck-pulse-dot" :class="silentPulseBadge ? `tone-${silentPulseBadge.tone}` : 'tone-success'" aria-hidden="true" />

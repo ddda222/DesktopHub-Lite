@@ -21,6 +21,8 @@ export interface DodgeStatePayload {
   passthrough: boolean
   /** 是否允许当前悬停从底部向上展开 */
   allowBottomHover: boolean
+  /** 后端单调递增状态序号，用于前端丢弃乱序到达的旧状态包 */
+  stateSeq?: number
 }
 
 /** 前端上报给 Rust 后端的避让上下文（逻辑像素，相对 BAR 窗口左上角）。 */
@@ -81,8 +83,19 @@ export function idleDodgeState(): DodgeStatePayload {
     offsetPx: 0,
     approach: 'none',
     passthrough: false,
-    allowBottomHover: false
+    allowBottomHover: false,
+    stateSeq: 0
   }
+}
+
+/**
+ * 校验后端 `island-dodge-state` 单调序号：
+ * - 未携带序号或为 0（如旧版/测试载荷）放行；
+ * - 携带正序号时仅接受严格大于 `lastSeq` 的更新，彻底丢弃并发乱序旧事件。
+ */
+export function shouldAcceptDodgeStateSeq(nextSeq: number | undefined, lastSeq: number): boolean {
+  if (nextSeq === undefined || nextSeq === 0) return true
+  return nextSeq > lastSeq
 }
 
 /**
@@ -203,4 +216,36 @@ export function clampDodgedRegionX(
   const maxX = Math.max(0, Math.floor(stageWidth - regionWidth))
   const targetX = Math.round(baseX + offsetPx)
   return Math.max(0, Math.min(maxX, targetX))
+}
+
+/**
+ * 计算 `SlideAway -> Idle` 回弹过渡期的确定性水平并集 HRGN 包络（覆盖原位与前次偏移位），
+ * 避免在 180ms CSS transform 回弹途中读取半途 `getBoundingClientRect()` 造成硬裁切。
+ */
+export function computeDodgeReturnEnvelope(
+  base: LogicalRect,
+  stageWidth: number,
+  prevOffsetPx: number
+): LogicalRect {
+  const safeW = Math.max(1, Math.min(stageWidth, base.width))
+  const baseX = clampDodgedRegionX(base.x, safeW, stageWidth, 0)
+  const shiftedX = clampDodgedRegionX(base.x, safeW, stageWidth, prevOffsetPx)
+  const left = Math.min(baseX, shiftedX)
+  const right = Math.min(stageWidth, Math.max(baseX + safeW, shiftedX + safeW))
+  return {
+    x: left,
+    y: base.y,
+    width: Math.max(1, right - left),
+    height: Math.max(1, base.height)
+  }
+}
+
+/**
+ * 与 `.dodge-sliding` CSS `cubic-bezier(0.22, 1, 0.36, 1)` 匹配的平滑缓出曲线，
+ * 用于 `liquid-glass` 避让过渡期同步插值背景采样切片。
+ */
+export function evalDodgeEaseOut(progress: number): number {
+  const t = Math.max(0, Math.min(1, progress))
+  // 1 - (1 - t)^3 高度逼近 cubic-bezier(0.22, 1, 0.36, 1) 的快速起步平滑减速特征
+  return 1 - Math.pow(1 - t, 3)
 }

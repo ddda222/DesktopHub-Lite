@@ -451,3 +451,9 @@ textarea::placeholder {
   border-color: color-mix(in srgb, currentColor 32%, transparent);
   color: currentColor;
 }
+
+/* 液态玻璃主题下 .seg-thumb 为高光实色 #f7faff，选中文字使用纯实色 --accent-text 保证极致锐利对比度 */
+:root[data-theme='liquid-glass'] .settings-ui .seg-item.is-on,
+:root[data-theme='liquid-glass'] .settings-ui .seg.has-thumb .seg-item.is-on {
+  color: var(--accent-text);
+}

@@ -69,6 +69,28 @@ pub struct WindowsHandle {
     last_auto_close: Mutex<Option<(Instant, String)>>,
 }
 
+/// 判断新旧 HRGN 区域变化是否暴露了旧区域之外的新像素（含等面积水平平移），
+/// 仅当新区域完全被旧区域包含（纯收缩）时才跳过重绘以消除收缩尾帧闪烁。
+pub(crate) fn regions_need_redraw(prev: &[BarRegion], next: &[BarRegion]) -> bool {
+    if next.is_empty() {
+        return true;
+    }
+    if prev.is_empty() {
+        return false;
+    }
+    const EPS: f64 = 0.5;
+    next.iter().any(|nr| {
+        let nr_right = nr.x + nr.width;
+        let nr_bottom = nr.y + nr.height;
+        !prev.iter().any(|pr| {
+            pr.x <= nr.x + EPS
+                && pr.y <= nr.y + EPS
+                && pr.x + pr.width >= nr_right - EPS
+                && pr.y + pr.height >= nr_bottom - EPS
+        })
+    })
+}
+
 impl WindowsHandle {
     pub fn new(state: WindowState) -> Self {
         Self {
@@ -165,13 +187,10 @@ impl WindowsHandle {
     pub fn set_bar_regions(&self, regions: Vec<BarRegion>) {
         let mut current = self.bar_regions.lock().unwrap_or_else(|e| e.into_inner());
         if *current != regions {
-            let area = |list: &[BarRegion]| -> f64 {
-                list.iter().map(|r| r.width * r.height).sum()
-            };
-            let expanded = regions.is_empty() || area(&regions) > area(&current) + 1.0;
+            let needs_redraw = regions_need_redraw(&current, &regions);
             *current = regions;
             *self.bar_regions_changed.lock().unwrap_or_else(|e| e.into_inner()) = true;
-            if expanded {
+            if needs_redraw {
                 *self.bar_regions_expanded.lock().unwrap_or_else(|e| e.into_inner()) = true;
             }
         }
@@ -556,4 +575,29 @@ fn center_window(window: &WebviewWindow, size: (f64, f64)) {
     let x = area.position.x + (area.size.width as i32 - width).max(0) / 2;
     let y = area.position.y + (area.size.height as i32 - height).max(0) / 2;
     let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(x, y)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> BarRegion {
+        BarRegion { x, y, width, height, radius: 12.0 }
+    }
+
+    #[test]
+    fn regions_need_redraw_triggers_on_equal_area_horizontal_shift_and_skips_pure_shrink() {
+        let base = vec![rect(240.0, 2.0, 180.0, 34.0)];
+        // 方案 A 水平滑开（等面积平移）暴露旧区域外的新像素，必须触发重绘
+        let shifted = vec![rect(444.0, 2.0, 180.0, 34.0)];
+        assert!(regions_need_redraw(&base, &shifted));
+        // 回弹包络扩大面积，必须触发重绘
+        let union = vec![rect(240.0, 2.0, 384.0, 34.0)];
+        assert!(regions_need_redraw(&base, &union));
+        // 从完整包络纯收缩回原位胶囊，不暴露新像素，保持免重绘防尾帧闪烁
+        assert!(!regions_need_redraw(&union, &base));
+        // 放开整窗（空列表）必须重绘；从整窗收窄为子区域跳过重绘
+        assert!(regions_need_redraw(&base, &[]));
+        assert!(!regions_need_redraw(&[], &base));
+    }
 }

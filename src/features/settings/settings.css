@@ -129,6 +129,7 @@
   .settings-ui .panel { padding: 20px 16px; }
   .settings-ui .set-row { flex-wrap: wrap; gap: 12px; }
   .settings-ui .set-row > .set-text { flex-basis: calc(100% - 64px); }
+  .settings-ui .seg-divider { display: none; }
   .settings-ui .danger-row { flex-wrap: wrap; }
 }
 @container settings (max-width: 460px) {

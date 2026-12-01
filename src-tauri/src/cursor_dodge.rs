@@ -142,6 +142,9 @@ pub struct DodgeStatePayload {
     pub approach: ApproachSide,
     pub passthrough: bool,
     pub allow_bottom_hover: bool,
+    /// 后端单调递增状态序号，用于前端丢弃乱序到达的旧状态事件（0 表示纯逻辑测试未盖章载荷）。
+    #[serde(default)]
+    pub state_seq: u64,
 }
 
 impl DodgeStatePayload {
@@ -153,7 +156,17 @@ impl DodgeStatePayload {
             approach: ApproachSide::None,
             passthrough: false,
             allow_bottom_hover: false,
+            state_seq: 0,
         }
+    }
+
+    /// 比较两份载荷的视觉与交互语义是否一致（忽略对外广播单调序号 `state_seq`）。
+    pub fn same_visual_state(&self, other: &Self) -> bool {
+        self.mode == other.mode
+            && self.offset_px == other.offset_px
+            && self.approach == other.approach
+            && self.passthrough == other.passthrough
+            && self.allow_bottom_hover == other.allow_bottom_hover
     }
 }
 
@@ -166,6 +179,32 @@ impl Default for DodgeStatePayload {
 /// 校验上下文序号（`seq == 0` 或单调不减时接受，防止乱序旧包回退状态）。
 pub fn should_accept_context_seq(next_seq: u64, last_seq: u64) -> bool {
     next_seq == 0 || next_seq >= last_seq
+}
+
+/// 应用前端上下文序号并在收到 `0`（如 WebView 卸载/重载复位哨兵）时归零高水位，防止重载后丢包。
+pub fn apply_context_seq(next_seq: u64, last_seq: &mut u64) -> bool {
+    if !should_accept_context_seq(next_seq, *last_seq) {
+        return false;
+    }
+    *last_seq = next_seq;
+    true
+}
+
+/// 校验对外状态事件单调序号：仅接受严格更新的状态包，丢弃并发乱序的旧事件。
+pub fn should_accept_state_seq(next_seq: u64, last_seq: u64) -> bool {
+    next_seq == 0 || next_seq > last_seq
+}
+
+/// 判断连续采样失败（如锁屏/UAC/显示器热插拔导致 `GetCursorPos`/`work_area` 返回 `None`）是否应立即安全复位。
+pub fn should_self_heal_on_sample_failure(
+    consecutive_failures: u8,
+    applied_passthrough: bool,
+    mode: DodgeMode,
+) -> bool {
+    if applied_passthrough {
+        return true;
+    }
+    consecutive_failures >= 3 && mode != DodgeMode::Idle
 }
 
 /// 综合前后端运行条件判定光标避让是否应当生效。
@@ -342,6 +381,10 @@ fn classify_direct_entry(
     dy: i32,
 ) -> Option<ApproachSide> {
     if let Some(outside) = last_outside {
+        // 胶囊因文本/多徽标/遥测扩容包住静止光标时，不应将 dx=0, dy=0 误判为顶部压入闪躲。
+        if dx == 0 && dy == 0 && capsule.contains(outside) {
+            return None;
+        }
         if outside.x < capsule.left {
             Some(ApproachSide::Left)
         } else if outside.x > capsule.right {
@@ -421,6 +464,7 @@ impl CursorDodgeMachine {
             approach: self.approach,
             passthrough: self.passthrough,
             allow_bottom_hover: self.allow_bottom_hover,
+            state_seq: 0,
         }
     }
 
@@ -629,6 +673,12 @@ struct Inner {
     machine: CursorDodgeMachine,
     applied_passthrough: bool,
     last_emitted: Option<DodgeStatePayload>,
+    /// 对外发射状态单调递增序号（在锁内分配，确保主线程严格按最新权威态串行广播）。
+    state_seq: u64,
+    /// 主线程已实际通过 `emit_to` 广播出去的最高状态序号。
+    last_dispatched_seq: u64,
+    /// 连续采样失败计数（用于锁屏/UAC/热插拔异常态自动释放穿透与偏移）。
+    consecutive_sample_failures: u8,
     wake_epoch: u64,
     stopped: bool,
     worker_started: bool,
@@ -643,11 +693,24 @@ impl Default for Inner {
             machine: CursorDodgeMachine::new(),
             applied_passthrough: false,
             last_emitted: None,
+            state_seq: 0,
+            last_dispatched_seq: 0,
+            consecutive_sample_failures: 0,
             wake_epoch: 0,
             stopped: false,
             worker_started: false,
             worker_handle: None,
         }
+    }
+}
+
+impl Inner {
+    /// 持锁为新对外状态盖上单调递增 `state_seq` 并更新最新权威快照。
+    fn commit_emitted_state(&mut self, mut payload: DodgeStatePayload) -> DodgeStatePayload {
+        self.state_seq = self.state_seq.wrapping_add(1).max(1);
+        payload.state_seq = self.state_seq;
+        self.last_emitted = Some(payload.clone());
+        payload
     }
 }
 
@@ -674,20 +737,44 @@ fn cursor_pos() -> Option<PhysPoint> {
     None
 }
 
-/// 在主线程同步窗口鼠标穿透属性，并向 `bar` 窗口广播当前避让状态。
-fn apply_host_payload(
-    app: &AppHandle,
-    payload: &DodgeStatePayload,
-    update_ignore_cursor: bool,
-    emit_event: bool,
-) {
-    if update_ignore_cursor {
-        let handle = app.clone();
-        let ignore = payload.passthrough;
-        if let Err(error) = app.run_on_main_thread(move || {
+/// 在主线程串行同步窗口鼠标穿透属性，并始终持锁读取最新权威状态向 `bar` 窗口广播，
+/// 从根源消除后台线程解锁与 `force_reset` 之间的事件乱序覆盖竞态。
+fn dispatch_host_sync(app: &AppHandle, update_ignore_cursor: bool, emit_event: bool) {
+    if !update_ignore_cursor && !emit_event {
+        return;
+    }
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || {
+        let Some(dodge_state) = handle.try_state::<CursorDodgeState>() else {
+            return;
+        };
+        let (want_ignore, payload_to_emit) = {
+            let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let want_ignore = !guard.stopped && guard.applied_passthrough;
+            let to_emit = if emit_event {
+                match guard.last_emitted.clone() {
+                    Some(latest)
+                        if latest.state_seq > 0
+                            && should_accept_state_seq(
+                                latest.state_seq,
+                                guard.last_dispatched_seq,
+                            ) =>
+                    {
+                        guard.last_dispatched_seq = latest.state_seq;
+                        Some(latest)
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            (want_ignore, to_emit)
+        };
+
+        if update_ignore_cursor {
             // 开启穿透前在主线程二次校验最新运行态，防止线程交错导致已展开/已开启全屏避让时误锁穿透。
-            let effective_ignore = if ignore {
-                let ui_allows = handle
+            let effective_ignore = if want_ignore {
+                handle
                     .try_state::<crate::AppState>()
                     .map(|s| {
                         let ui = s.ui.snapshot();
@@ -696,15 +783,7 @@ fn apply_host_payload(
                             && !ui.island_expanded
                             && !ui.fullscreen_suppressed
                     })
-                    .unwrap_or(false);
-                let state_allows = handle
-                    .try_state::<CursorDodgeState>()
-                    .map(|s| {
-                        let g = s.inner.lock().unwrap_or_else(|e| e.into_inner());
-                        !g.stopped && g.applied_passthrough
-                    })
-                    .unwrap_or(false);
-                ui_allows && state_allows
+                    .unwrap_or(false)
             } else {
                 false
             };
@@ -713,18 +792,19 @@ fn apply_host_payload(
                     crate::log_warn!("灵动岛光标穿透状态更新失败（ignore={effective_ignore}）：{err}");
                 }
             }
-        }) {
-            crate::log_warn!("派发灵动岛光标穿透主线程任务失败：{error}");
         }
-    }
-    if emit_event {
-        if let Some(bar) = app.get_webview_window(crate::windows::BAR) {
-            let _ = bar.emit_to(crate::windows::BAR, DODGE_STATE_EVENT, payload);
+
+        if let Some(payload) = payload_to_emit {
+            if let Some(bar) = handle.get_webview_window(crate::windows::BAR) {
+                let _ = bar.emit_to(crate::windows::BAR, DODGE_STATE_EVENT, &payload);
+            }
         }
+    }) {
+        crate::log_warn!("派发灵动岛光标避让主线程同步任务失败：{error}");
     }
 }
 
-/// 前端同步胶囊当前布局几何与启用状态；丢弃乱序旧包，禁用时立即强制复位防卡死。
+/// 前端同步胶囊当前布局几何与启用状态；丢弃乱序旧包，收到 `seq == 0` 归零水位，禁用时立即强制复位防卡死。
 #[tauri::command]
 pub fn sync_cursor_dodge_context(app: AppHandle, context: DodgeContext) {
     let Some(state) = app.try_state::<CursorDodgeState>() else {
@@ -732,11 +812,8 @@ pub fn sync_cursor_dodge_context(app: AppHandle, context: DodgeContext) {
     };
     let need_reset = {
         let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if !should_accept_context_seq(context.seq, guard.last_seq) {
+        if !apply_context_seq(context.seq, &mut guard.last_seq) {
             return;
-        }
-        if context.seq > guard.last_seq {
-            guard.last_seq = context.seq;
         }
         let disabled = !context.enabled;
         guard.context = Some(context);
@@ -782,15 +859,16 @@ pub fn force_reset(app: &AppHandle) {
         let passthrough = guard.applied_passthrough || current.passthrough;
         guard.machine.reset();
         guard.applied_passthrough = false;
+        guard.consecutive_sample_failures = 0;
         if non_idle || passthrough {
-            guard.last_emitted = Some(DodgeStatePayload::idle());
+            guard.commit_emitted_state(DodgeStatePayload::idle());
         }
         guard.wake_epoch = guard.wake_epoch.wrapping_add(1);
         (non_idle, passthrough)
     };
     state.wake.notify_all();
     if was_non_idle || was_passthrough {
-        apply_host_payload(app, &DodgeStatePayload::idle(), was_passthrough, true);
+        dispatch_host_sync(app, was_passthrough, true);
     }
 }
 
@@ -903,12 +981,13 @@ fn run_watch_loop(app: AppHandle) {
                 if active {
                     guard.machine.reset();
                     guard.applied_passthrough = false;
-                    guard.last_emitted = Some(DodgeStatePayload::idle());
+                    guard.consecutive_sample_failures = 0;
+                    guard.commit_emitted_state(DodgeStatePayload::idle());
                 }
                 (active, clear_ignore, guard.wake_epoch)
             };
             if need_emit_idle || need_clear_ignore {
-                apply_host_payload(&app, &DodgeStatePayload::idle(), need_clear_ignore, true);
+                dispatch_host_sync(&app, need_clear_ignore, true);
             }
 
             let guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -962,11 +1041,16 @@ fn run_watch_loop(app: AppHandle) {
                 {
                     continue;
                 }
+                guard.consecutive_sample_failures = 0;
                 let next_payload = guard.machine.step(cursor, &geom, now_ms);
-                let changed = guard.last_emitted.as_ref() != Some(&next_payload);
+                let changed = !guard
+                    .last_emitted
+                    .as_ref()
+                    .map(|prev| prev.same_visual_state(&next_payload))
+                    .unwrap_or(false);
                 let passthrough_changed = next_payload.passthrough != guard.applied_passthrough;
                 if changed {
-                    guard.last_emitted = Some(next_payload.clone());
+                    guard.commit_emitted_state(next_payload.clone());
                 }
                 if passthrough_changed {
                     guard.applied_passthrough = next_payload.passthrough;
@@ -978,17 +1062,36 @@ fn run_watch_loop(app: AppHandle) {
                     next_payload.mode,
                 );
                 let update = if changed || passthrough_changed {
-                    Some((next_payload, passthrough_changed, changed))
+                    Some((passthrough_changed, changed))
                 } else {
                     None
                 };
                 (interval, guard.wake_epoch, update)
             }
-            None => (POLL_IDLE_FAR_MS, sleep_epoch, None),
+            None => {
+                let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                guard.consecutive_sample_failures =
+                    guard.consecutive_sample_failures.saturating_add(1);
+                let cur_mode = guard.machine.payload().mode;
+                if should_self_heal_on_sample_failure(
+                    guard.consecutive_sample_failures,
+                    guard.applied_passthrough,
+                    cur_mode,
+                ) {
+                    let clear_ignore = guard.applied_passthrough;
+                    guard.machine.reset();
+                    guard.applied_passthrough = false;
+                    guard.consecutive_sample_failures = 0;
+                    guard.commit_emitted_state(DodgeStatePayload::idle());
+                    (POLL_IDLE_FAR_MS, guard.wake_epoch, Some((clear_ignore, true)))
+                } else {
+                    (POLL_IDLE_FAR_MS, sleep_epoch, None)
+                }
+            }
         };
 
-        if let Some((payload, passthrough_changed, changed)) = host_update {
-            apply_host_payload(&app, &payload, passthrough_changed, changed);
+        if let Some((passthrough_changed, changed)) = host_update {
+            dispatch_host_sync(&app, passthrough_changed, changed);
         }
 
         let guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -1428,12 +1531,14 @@ mod tests {
             approach: ApproachSide::Left,
             passthrough: false,
             allow_bottom_hover: false,
+            state_seq: 7,
         };
         let json = serde_json::to_string(&payload).expect("payload 应可序列化");
         assert!(json.contains("\"mode\":\"slide-away\""));
         assert!(json.contains("\"offsetPx\":164"));
         assert!(json.contains("\"approach\":\"left\""));
         assert!(json.contains("\"allowBottomHover\":false"));
+        assert!(json.contains("\"stateSeq\":7"));
 
         // seq 丢弃旧包逻辑
         assert!(should_accept_context_seq(0, 5));
@@ -1479,5 +1584,53 @@ mod tests {
         let s3 = machine.step(PhysPoint { x: 975, y: 18 }, &geom, 132);
         assert_eq!(s3.mode, DodgeMode::SlideAway);
         assert_eq!(s3.approach, ApproachSide::Left);
+    }
+
+    #[test]
+    fn capsule_expansion_engulfing_stationary_cursor_does_not_misclassify_as_top() {
+        let mut geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 光标原本静止在胶囊右侧外 5px 处，记下 last_outside
+        let s1 = machine.step(PhysPoint { x: 1035, y: 18 }, &geom, 100);
+        assert_eq!(s1.mode, DodgeMode::Idle);
+
+        // 随后胶囊因状态文案/多徽标变宽包住该静止光标，鼠标未移动（dx=0, dy=0）
+        geom.capsule.right = 1080;
+        let s2 = machine.step(PhysPoint { x: 1035, y: 18 }, &geom, 116);
+        assert_eq!(s2.mode, DodgeMode::Idle);
+        assert_eq!(s2.approach, ApproachSide::None);
+        assert!(!s2.passthrough);
+    }
+
+    #[test]
+    fn state_seq_context_seq_reset_and_sample_failure_self_heal_guards() {
+        // 状态事件单调序号校验（防止旧 SlideAway 覆盖新 Idle）
+        assert!(should_accept_state_seq(1, 0));
+        assert!(should_accept_state_seq(6, 5));
+        assert!(!should_accept_state_seq(5, 6));
+        assert!(!should_accept_state_seq(6, 6));
+
+        // 视觉语义比较忽略 state_seq
+        let mut a = DodgeStatePayload::idle();
+        a.state_seq = 1;
+        let mut b = DodgeStatePayload::idle();
+        b.state_seq = 2;
+        assert!(a.same_visual_state(&b));
+
+        // WebView 卸载/重载发 seq=0 归零高水位，后续从 seq=1 重新接收
+        let mut last_ctx_seq = 42;
+        assert!(!apply_context_seq(10, &mut last_ctx_seq));
+        assert_eq!(last_ctx_seq, 42);
+        assert!(apply_context_seq(0, &mut last_ctx_seq));
+        assert_eq!(last_ctx_seq, 0);
+        assert!(apply_context_seq(1, &mut last_ctx_seq));
+        assert_eq!(last_ctx_seq, 1);
+
+        // 锁屏/UAC 导致采样返回 None 时：穿透态首帧即自愈，普通 SlideAway 连续 3 帧自愈
+        assert!(should_self_heal_on_sample_failure(1, true, DodgeMode::Passthrough));
+        assert!(!should_self_heal_on_sample_failure(2, false, DodgeMode::SlideAway));
+        assert!(should_self_heal_on_sample_failure(3, false, DodgeMode::SlideAway));
+        assert!(!should_self_heal_on_sample_failure(5, false, DodgeMode::Idle));
     }
 }

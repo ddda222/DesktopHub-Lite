@@ -336,6 +336,7 @@ fn toggle_panel(app: AppHandle, panel: String) -> Result<UiState, String> {
 
     if next.panel.is_some() {
         state.ui.update(|ui| ui.island_expanded = true);
+        cursor_dodge::force_reset(&app);
         state.windows.mark_pop_shown();
         show_window(&app, windows::BAR);
     }
@@ -370,6 +371,7 @@ fn open_settings(app: AppHandle, section: Option<String>) -> Result<UiState, Str
     });
     hide_window(&app, windows::POP);
     show_window(&app, windows::SETTINGS);
+    cursor_dodge::force_reset(&app);
     broadcast_ui(&app);
     Ok(next)
 }
@@ -538,6 +540,7 @@ async fn set_island_shape(app: AppHandle, shape: String) -> Result<UiState, Stri
         let app_state = handle.state::<AppState>();
         app_state.windows.set_bar_free_position(false);
         windows::place_bar(&handle, &app_state.windows);
+        cursor_dodge::force_reset(&handle);
         broadcast_ui(&handle);
         Ok(next)
     })
@@ -579,6 +582,7 @@ async fn set_keep_capsule_visible(app: AppHandle, keep_visible: bool) -> Result<
                 ui.fullscreen_suppressed = true;
             }
         })?;
+        cursor_dodge::force_reset(&handle);
         broadcast_ui(&handle);
         Ok(next)
     })

@@ -214,4 +214,75 @@ test('HRGN 滑开坐标安全钳制不越出舞台边界', () => {
   assert.equal(api.clampDodgedRegionX(240, 180, 660, -500), 0)
 })
 
-console.log(`全部通过：共 ${passed} 项前端光标避让门控单测`)
+test('P1-1：后端状态事件单调序号校验严防旧避让包覆盖新 Idle', () => {
+  assert.equal(api.shouldAcceptDodgeStateSeq(1, 0), true)
+  assert.equal(api.shouldAcceptDodgeStateSeq(6, 5), true)
+  // 乱序到达的旧包与重复序号包必须被丢弃
+  assert.equal(api.shouldAcceptDodgeStateSeq(5, 6), false)
+  assert.equal(api.shouldAcceptDodgeStateSeq(6, 6), false)
+  // 未携带或 0 哨兵（兼容旧载荷/测试）放行
+  assert.equal(api.shouldAcceptDodgeStateSeq(undefined, 6), true)
+  assert.equal(api.shouldAcceptDodgeStateSeq(0, 6), true)
+})
+
+test('P1-3：回弹过渡期确定性水平并集 HRGN 包络完整覆盖原位与前次偏移位', () => {
+  const base = { x: 240, y: 2, width: 180, height: 34 }
+  // 向右滑开 +204 后回弹：并集覆盖 [240 .. 624]
+  assert.deepEqual(
+    { ...api.computeDodgeReturnEnvelope(base, 660, 204) },
+    { x: 240, y: 2, width: 384, height: 34 }
+  )
+  // 向左滑开 -204 后回弹：并集覆盖 [36 .. 420]
+  assert.deepEqual(
+    { ...api.computeDodgeReturnEnvelope(base, 660, -204) },
+    { x: 36, y: 2, width: 384, height: 34 }
+  )
+  // 越界偏移仍安全钳制在舞台内
+  assert.deepEqual(
+    { ...api.computeDodgeReturnEnvelope(base, 660, 500) },
+    { x: 240, y: 2, width: 420, height: 34 }
+  )
+})
+
+test('P1-5：离开清空 lastDomPointer 后，再次从顶部/左右侧移入绝不被误判为 bottom', () => {
+  const capsule = { x: 240, y: 2, width: 180, height: 34 }
+  // 清空 lastDomPointer 后（prev = null），从顶部、左侧、右侧移入均不返回 bottom
+  assert.equal(api.classifyDomApproach(null, { x: 330, y: 4 }, capsule), 'top')
+  assert.equal(api.classifyDomApproach(null, { x: 244, y: 18 }, capsule), 'left')
+  assert.equal(api.classifyDomApproach(null, { x: 416, y: 18 }, capsule), 'right')
+  // 仅贴近底边中段时才放行 bottom
+  assert.equal(api.classifyDomApproach(null, { x: 330, y: 35 }, capsule), 'bottom')
+})
+
+test('P2-5：液态玻璃避让缓出曲线单调且端点精确对齐', () => {
+  assert.equal(api.evalDodgeEaseOut(0), 0)
+  assert.equal(api.evalDodgeEaseOut(1), 1)
+  const mid = api.evalDodgeEaseOut(0.5)
+  assert.ok(mid > 0.7 && mid < 0.95, `半程缓出进度应快速起步: ${mid}`)
+})
+
+test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 源码回归核验', () => {
+  const islandSrc = readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  // P1-1：前端接收避让事件必须做 stateSeq 单调校验
+  assert.match(islandSrc, /shouldAcceptDodgeStateSeq\(next\.stateSeq,\s*lastAppliedDodgeSeq\)/)
+  // P1-2：!context.enabled 本地复位分支必须立即调用 queueGeometry() 刷新 HRGN
+  const resetBranch = islandSrc.match(/if\s*\(!context\.enabled\s*&&[\s\S]*?\n\s{4}\}/)
+  assert.ok(resetBranch, '缺少 !context.enabled 本地复位分支')
+  assert.match(resetBranch[0], /queueGeometry\(\)/)
+  assert.match(resetBranch[0], /lastDomPointer\s*=\s*null/)
+  // P1-3：回弹过渡期使用确定性水平并集包络 computeDodgeReturnEnvelope，避免半途 getBoundingClientRect 裁切
+  assert.match(islandSrc, /computeDodgeReturnEnvelope\(capsuleBaseRect\.value,\s*rectW,\s*lastDodgeOffsetPx\)/)
+  assert.match(islandSrc, /@transitionend="onDodgeTransitionEnd"/)
+  // P1-5：leave() 与 onMouseLeave() 均显式清空 lastDomPointer = null
+  const leaveFn = islandSrc.match(/function leave\(\): void \{[\s\S]*?\n\}/)
+  const mouseLeaveFn = islandSrc.match(/function onMouseLeave\(\): void \{[\s\S]*?\n\}/)
+  assert.ok(leaveFn && mouseLeaveFn, '缺少 leave/onMouseLeave 函数')
+  assert.match(leaveFn[0], /lastDomPointer\s*=\s*null/)
+  assert.match(mouseLeaveFn[0], /lastDomPointer\s*=\s*null/)
+  // P2-3：卸载时发送 seq: 0 归零后端高水位
+  assert.match(islandSrc, /onBeforeUnmount[\s\S]*syncCursorDodgeContext\(\{[\s\S]*seq:\s*0/)
+  // P2-5：液态玻璃切片使用平滑插值 dodgeVisualOffsetPx
+  assert.match(islandSrc, /baseX \+ dodgeVisualOffsetPx\.value/)
+})
+
+console.log(`全部通过：共 ${passed} 项前端光标避让门控与回归单测`)
