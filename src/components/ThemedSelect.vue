@@ -443,7 +443,8 @@ onBeforeUnmount(() => {
   padding: 5px;
   overflow-y: auto;
   overflow-x: hidden;
-  background: var(--surface);
+  background: var(--pane-surface, var(--surface));
+  backdrop-filter: var(--glass-backdrop, none);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-card, 11px);
   box-shadow: 0 14px 36px rgb(0 0 0 / 0.34), 0 0 0 1px var(--line);

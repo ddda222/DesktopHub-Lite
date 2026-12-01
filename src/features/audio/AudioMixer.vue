@@ -416,7 +416,7 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .refresh-btn:hover:not(:disabled) { background:var(--hover); border-color:var(--line-strong); color:var(--text); }
 .manage-btn.is-open { background:var(--accent-weak); border-color:var(--accent); color:var(--accent); font-weight:600; }
 .hidden-count-badge { display:inline-flex; align-items:center; justify-content:center; min-width:15px; height:15px; padding:0 4px; border-radius:999px; background:var(--accent); color:var(--accent-text, var(--surface)); font-size:10px; font-weight:700; font-variant-numeric:tabular-nums; }
-.visibility-drawer { margin-bottom:10px; padding:9px 10px; border-radius:9px; border:1px solid var(--line-strong); background:var(--surface-2); display:flex; flex-direction:column; gap:8px; }
+.visibility-drawer { margin-bottom:10px; padding:9px 10px; border-radius:9px; border:1px solid var(--line-strong); background:var(--pane-surface, var(--surface-2)); backdrop-filter:var(--glass-backdrop, none); display:flex; flex-direction:column; gap:8px; }
 .drawer-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:var(--text-2); }
 .drawer-close { padding:2px 8px; border-radius:5px; border:1px solid var(--line); background:var(--surface); color:var(--text); font-size:10.5px; cursor:pointer; }
 .drawer-close:hover { border-color:var(--line-strong); background:var(--hover); }

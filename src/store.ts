@@ -35,6 +35,7 @@ import {
   requestPanel,
   requestSettings,
   requestTheme,
+  type IslandAppearance,
   type SettingsSection,
   type UiState
 } from '@/lib/desktop/desktop'
@@ -2087,4 +2088,71 @@ export async function setOrcaTrackedAccounts(
     pushToast(`保存 Orca 关注账号失败：${String(error)}`, 'error')
     return false
   }
+}
+
+let appearancePatchQueue: Promise<void> = Promise.resolve()
+
+/**
+ * 串行局部合并写入 `save_island_appearance`：
+ * 始终基于当前最新 `state.ui.islandAppearance` 合并局部 patch，彻底杜绝跨设置子面板整包写入互相覆写。
+ */
+export function saveIslandAppearancePatch(
+  patch: Partial<IslandAppearance>,
+  behavior?: {
+    anchor?: string
+    hoverMs?: number
+    leaveMs?: number
+    reducedMotion?: boolean
+  }
+): Promise<void> {
+  const run = async (): Promise<void> => {
+    const fallbackDefaults = typeof defaultIslandAppearance === 'function' ? defaultIslandAppearance() : ({} as IslandAppearance)
+    const prevAppearance = { ...fallbackDefaults, ...state.ui.islandAppearance }
+    const prevAnchor = state.ui.islandAnchor
+    const prevHoverMs = state.ui.islandHoverMs
+    const prevLeaveMs = state.ui.islandLeaveMs
+    const prevReducedMotion = state.ui.islandReducedMotion
+
+    const nextAppearance: IslandAppearance = {
+      ...prevAppearance,
+      ...patch,
+      orcaTrackedAccountIds: Array.isArray(patch.orcaTrackedAccountIds)
+        ? [...patch.orcaTrackedAccountIds]
+        : Array.isArray(prevAppearance.orcaTrackedAccountIds)
+          ? [...prevAppearance.orcaTrackedAccountIds]
+          : []
+    }
+    const nextAnchor = behavior?.anchor ?? prevAnchor
+    const nextHoverMs = behavior?.hoverMs ?? prevHoverMs
+    const nextLeaveMs = behavior?.leaveMs ?? prevLeaveMs
+    const nextReducedMotion = behavior?.reducedMotion ?? prevReducedMotion
+
+    state.ui.islandAppearance = nextAppearance
+    state.ui.islandAnchor = nextAnchor
+    state.ui.islandHoverMs = nextHoverMs
+    state.ui.islandLeaveMs = nextLeaveMs
+    state.ui.islandReducedMotion = nextReducedMotion
+
+    if (!isDesktop) return
+    try {
+      await invokeHost('save_island_appearance', {
+        appearance: nextAppearance,
+        anchor: nextAnchor,
+        hoverMs: nextHoverMs,
+        leaveMs: nextLeaveMs,
+        reducedMotion: nextReducedMotion
+      })
+    } catch (error) {
+      state.ui.islandAppearance = prevAppearance
+      state.ui.islandAnchor = prevAnchor
+      state.ui.islandHoverMs = prevHoverMs
+      state.ui.islandLeaveMs = prevLeaveMs
+      state.ui.islandReducedMotion = prevReducedMotion
+      throw error
+    }
+  }
+
+  const nextTask = appearancePatchQueue.then(run, run)
+  appearancePatchQueue = nextTask.catch(() => {})
+  return nextTask
 }

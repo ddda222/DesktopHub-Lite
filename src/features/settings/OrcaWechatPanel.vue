@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 通知与智能体分区专属组件：Orca 双账号同屏看板 + 微信普通提醒。
- * - Orca 开关与置顶账号选择采用轻防抖即时同步到 `save_island_appearance`，无需额外点保存条；
+ * - Orca 开关与置顶账号选择采用轻防抖 + 原子增量命令 `setOrcaTrackedAccounts` 同步，绝不整包覆盖其他外观设置；
+ * - 支持互斥串行队列与关窗/卸载/切页自动 flush，杜绝防抖窗口内丢最后一次修改；
  * - 微信提醒沿用宿主 `set_wechat_enabled` / `clear_wechat_attention` 即时通道。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -9,7 +10,6 @@ import GsapPresence from '@/components/GsapPresence.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import {
-  defaultIslandAppearance,
   fetchOrcaAccountsSnapshot,
   invokeHost,
   isDesktop,
@@ -25,7 +25,7 @@ import {
   resolveDisplayedOrcaAccounts,
   toggleTrackedAccountId
 } from '@/features/settings/orcaAccountSelection'
-import { pushToast, state } from '@/store'
+import { pushToast, setOrcaTrackedAccounts, state } from '@/store'
 
 // 非桌面浏览器预览态使用的模拟托管账号示例（绝不触发网络请求）
 const PREVIEW_ORCA_ACCOUNTS: OrcaAccountItem[] = [
@@ -83,13 +83,20 @@ const wechatBusy = ref(false)
 let disposed = false
 let stopOrcaAccounts: (() => void) | null = null
 let syncTimer: number | null = null
+let pendingResync = false
+let lastSubmittedKey = JSON.stringify([showOrcaAccounts.value, trackedAccountIds.value])
+
+function currentOrcaKey(): string {
+  return JSON.stringify([showOrcaAccounts.value, trackedAccountIds.value])
+}
 
 watch(
   () => [state.ui.islandAppearance.showOrcaAccounts, state.ui.islandAppearance.orcaTrackedAccountIds] as const,
   ([shown, ids]) => {
-    if (orcaSaving.value) return
+    if (orcaSaving.value || syncTimer !== null || pendingResync) return
     showOrcaAccounts.value = shown ?? true
     trackedAccountIds.value = normalizeTrackedAccountIds(ids)
+    lastSubmittedKey = currentOrcaKey()
   },
   { deep: true }
 )
@@ -131,34 +138,35 @@ function formatOrcaQuotaLabel(quota: OrcaAccountQuota): string {
   }
 }
 
-async function persistOrcaPreferences(): Promise<void> {
-  if (disposed) return
-  const nextAppearance = {
-    ...defaultIslandAppearance(),
-    ...state.ui.islandAppearance,
-    showOrcaAccounts: showOrcaAccounts.value,
-    orcaTrackedAccountIds: [...trackedAccountIds.value]
+async function persistOrcaPreferences(force = false): Promise<void> {
+  if (disposed && !force) return
+  if (orcaSaving.value) {
+    pendingResync = true
+    return
   }
+  const submittedKey = currentOrcaKey()
+  const idsToSave = [...trackedAccountIds.value]
+  const showToSave = showOrcaAccounts.value
   orcaSaving.value = true
   orcaSyncError.value = ''
   try {
-    if (!isDesktop) {
-      state.ui.islandAppearance = nextAppearance
-      orcaSyncNote.value = '已同步（预览会话）'
-      return
+    const ok = await setOrcaTrackedAccounts(idsToSave, showToSave)
+    if (ok) {
+      lastSubmittedKey = submittedKey
+      orcaSyncNote.value = isDesktop ? '已同步到灵动岛' : '已同步（预览会话）'
+    } else {
+      orcaSyncError.value = '同步失败，请稍后重试'
     }
-    await invokeHost('save_island_appearance', {
-      appearance: nextAppearance,
-      anchor: state.ui.islandAnchor,
-      hoverMs: state.ui.islandHoverMs,
-      leaveMs: state.ui.islandLeaveMs,
-      reducedMotion: state.ui.islandReducedMotion
-    })
-    orcaSyncNote.value = '已同步到灵动岛'
   } catch (error) {
     orcaSyncError.value = `同步失败：${String(error)}`
   } finally {
     orcaSaving.value = false
+    if (pendingResync) {
+      pendingResync = false
+      if (currentOrcaKey() !== lastSubmittedKey) {
+        void persistOrcaPreferences(force)
+      }
+    }
   }
 }
 
@@ -168,6 +176,18 @@ function scheduleOrcaSync(): void {
     syncTimer = null
     void persistOrcaPreferences()
   }, 180)
+}
+
+/** 立即冲刷挂起的 Orca 开关或置顶账号修改，避免关闭窗口/切换分区丢改动。 */
+function flushPendingSync(): void {
+  const hadTimer = syncTimer !== null
+  if (syncTimer !== null) {
+    window.clearTimeout(syncTimer)
+    syncTimer = null
+  }
+  if (hadTimer || currentOrcaKey() !== lastSubmittedKey) {
+    void persistOrcaPreferences(true)
+  }
 }
 
 function onToggleShowOrca(): void {
@@ -242,8 +262,21 @@ async function toggleWechat(): Promise<void> {
   }
 }
 
+function handlePageHideOrUnload(): void {
+  flushPendingSync()
+}
+
+function handleVisibilityChange(): void {
+  if (document.visibilityState === 'hidden') {
+    flushPendingSync()
+  }
+}
+
 onMounted(() => {
   disposed = false
+  window.addEventListener('pagehide', handlePageHideOrUnload)
+  window.addEventListener('beforeunload', handlePageHideOrUnload)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   if (showOrcaAccounts.value) void loadOrcaAccounts()
   if (isDesktop) {
     void listenHost<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
@@ -255,11 +288,26 @@ onMounted(() => {
   }
 })
 
+watch(() => state.ui.settingsOpen, open => {
+  if (!open) flushPendingSync()
+})
+
 onBeforeUnmount(() => {
+  flushPendingSync()
   disposed = true
-  if (syncTimer !== null) window.clearTimeout(syncTimer)
+  window.removeEventListener('pagehide', handlePageHideOrUnload)
+  window.removeEventListener('beforeunload', handlePageHideOrUnload)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  if (syncTimer !== null) {
+    window.clearTimeout(syncTimer)
+    syncTimer = null
+  }
   stopOrcaAccounts?.()
   stopOrcaAccounts = null
+})
+
+defineExpose({
+  flushPendingSync
 })
 </script>
 
@@ -429,9 +477,9 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 .orca-tag-active {
-  color: #10b981;
-  border-color: rgb(16 185 129 / 0.35);
-  background: rgb(16 185 129 / 0.12);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 42%, transparent);
+  background: var(--success-weak);
 }
 .orca-tag-pinned {
   color: var(--text);

@@ -10,7 +10,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import type { LiquidGlassFrame } from '@/lib/desktop/desktop'
-import { buildNotchPath, type NotchAnchor } from '../notchPath'
+import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 import {
   buildLiquidGlassFallbackGradient,
   computeLiquidGlassScrimAlpha,
@@ -21,6 +21,7 @@ import {
   createRippleState,
   hasActiveRipples,
   pushRipple,
+  resolveEffectiveGlassSlice,
   shouldRunRenderLoop,
   stepRipples,
   type LiquidGlassShaderEngine
@@ -51,6 +52,8 @@ const props = withDefaults(defineProps<{
   reduced?: boolean
   /** 外部是否处于几何尺寸或形态过渡期（驱动过渡期间平滑重绘）。 */
   activeTransition?: boolean
+  /** 外部是否处于壳体几何运动中（与 LiquidSkin 同步耳翼张力曲线）。 */
+  moving?: boolean
   /** 父级透传的响应式光标水波触发信号（seq 递增触发一次水波）。 */
   rippleSignal?: LiquidGlassRippleSignal | null
 }>(), {
@@ -62,6 +65,7 @@ const props = withDefaults(defineProps<{
   sliceH: 1,
   reduced: false,
   activeTransition: false,
+  moving: false,
   rippleSignal: null
 })
 
@@ -95,6 +99,7 @@ let drawFrameId = 0
 let dirtyFrame = true
 let lastRippleSeq = -1
 let shaderEngine: LiquidGlassShaderEngine | null = null
+let disposed = false
 const rippleState = createRippleState()
 
 /** 检测当前是否应进入减弱动效（reduced-motion）模式。 */
@@ -141,24 +146,32 @@ function resolveContourRadius(
   return Math.min(baseRadius, h / 2, w / 2)
 }
 
-/** 生成与 LiquidSkin 同源的单路径 SVG 轮廓（notch 走 buildNotchPath，floating 支持可选自定义 radius）。 */
+/** 生成与 LiquidSkin 同源的单路径 SVG 轮廓（notch 走 buildNotchPath 并共享耳翼张力，floating 支持可选自定义 radius）。 */
 function buildIslandContourPath(
   w: number,
   h: number,
   shape: 'line' | 'compact' | 'expanded',
   contourMode: 'floating' | 'notch',
   anchor: NotchAnchor,
-  radius?: number
+  radius?: number,
+  moving = false
 ): string {
   if (contourMode === 'notch') {
     const expandRatio = Math.max(0, Math.min(1, (h - 34) / 86))
+    const earTension = resolveAutoEarTension({
+      line: shape === 'line',
+      expanded: shape === 'expanded',
+      moving,
+      expandRatio
+    })
     return buildNotchPath({
       width: w,
       height: h,
       variant: 'liquid-glass',
       anchor,
       expandRatio,
-      line: shape === 'line'
+      line: shape === 'line',
+      earTension
     }).fillPath
   }
   const r = resolveContourRadius(w, h, shape, contourMode, radius)
@@ -177,12 +190,14 @@ const clipPathD = computed(() =>
     props.shape,
     props.contourMode,
     props.anchor,
-    props.radius
+    props.radius,
+    props.moving
   )
 )
 
 /** 同步解码当前桌面帧，并按需上传至活跃渲染后端（WebGL 纹理或 2D 离屏画布）。 */
 function syncDecodedFrame(frame: LiquidGlassFrame | null): void {
+  if (disposed) return
   if (!frame || frame.mode !== 'live' || !frame.rgbaBase64 || frame.width <= 0 || frame.height <= 0) {
     decodedReady = false
     decodedPixels = null
@@ -249,7 +264,8 @@ function paint2DFallback(
   dpr: number,
   luma: number,
   scrimAlpha: number,
-  avgRgb: readonly [number, number, number]
+  avgRgb: readonly [number, number, number],
+  slice: { x: number; y: number; w: number; h: number }
 ): void {
   const canvas = fallbackCanvasEl.value
   if (!canvas) return
@@ -267,10 +283,10 @@ function paint2DFallback(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
   if (decodedReady && offscreenCanvas && offscreenCanvas.width > 0 && offscreenCanvas.height > 0) {
-    const sx = Math.max(0, Math.min(0.98, props.sliceX)) * offscreenCanvas.width
-    const sy = Math.max(0, Math.min(0.98, props.sliceY)) * offscreenCanvas.height
-    const sw = Math.max(1, Math.min(offscreenCanvas.width - sx, props.sliceW * offscreenCanvas.width))
-    const sh = Math.max(1, Math.min(offscreenCanvas.height - sy, props.sliceH * offscreenCanvas.height))
+    const sx = Math.max(0, Math.min(0.98, slice.x)) * offscreenCanvas.width
+    const sy = Math.max(0, Math.min(0.98, slice.y)) * offscreenCanvas.height
+    const sw = Math.max(1, Math.min(offscreenCanvas.width - sx, slice.w * offscreenCanvas.width))
+    const sh = Math.max(1, Math.min(offscreenCanvas.height - sy, slice.h * offscreenCanvas.height))
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(offscreenCanvas, sx, sy, sw, sh, 0, 0, drawW, drawH)
@@ -309,11 +325,12 @@ function paint2DFallback(
 
 /** 切换到 2D 回退路径并立即刷新静态帧。 */
 function switchToFallbackMode(): void {
-  if (!useWebGL.value) return
+  if (disposed || !useWebGL.value) return
   useWebGL.value = false
   offscreenUploadedSeq = -1
   dirtyFrame = true
   void nextTick(() => {
+    if (disposed) return
     schedulePaint(true)
   })
 }
@@ -321,6 +338,7 @@ function switchToFallbackMode(): void {
 /** 单帧渲染主入口（由按需 rAF 调度执行）。 */
 function paintFrame(nowMs: number): void {
   drawFrameId = 0
+  if (disposed) return
   const reduced = resolveReducedMotion()
   const hasRipples = stepRipples(rippleState, nowMs, reduced)
 
@@ -335,11 +353,25 @@ function paintFrame(nowMs: number): void {
     ? Math.max(0.38, Math.min(0.62, frame.scrimAlpha))
     : computeLiquidGlassScrimAlpha(luma)
   const avgRgb: [number, number, number] = frame?.averageRgb ?? [30, 42, 64]
+  const effectiveSlice = resolveEffectiveGlassSlice({
+    sliceX: props.sliceX,
+    sliceY: props.sliceY,
+    sliceW: props.sliceW,
+    sliceH: props.sliceH,
+    drawnWidth: drawW,
+    drawnHeight: drawH,
+    targetWidth: props.width,
+    targetHeight: props.height,
+    anchor: props.anchor
+  })
 
-  let rendered = false
-  if (useWebGL.value && shaderEngine && !shaderEngine.isContextLost()) {
+  if (useWebGL.value) {
+    if (!shaderEngine || shaderEngine.isContextLost()) {
+      switchToFallbackMode()
+      return
+    }
     const resolvedRadius = resolveContourRadius(drawW, drawH, props.shape, props.contourMode, props.radius)
-    rendered = shaderEngine.render({
+    const rendered = shaderEngine.render({
       width: drawW,
       height: drawH,
       dpr,
@@ -347,10 +379,10 @@ function paintFrame(nowMs: number): void {
       luma,
       scrimAlpha,
       averageRgb: avgRgb,
-      sliceX: props.sliceX,
-      sliceY: props.sliceY,
-      sliceW: props.sliceW,
-      sliceH: props.sliceH,
+      sliceX: effectiveSlice.x,
+      sliceY: effectiveSlice.y,
+      sliceW: effectiveSlice.w,
+      sliceH: effectiveSlice.h,
       hasTexture: decodedReady,
       ripples: reduced ? [] : rippleState.sources
     })
@@ -358,9 +390,8 @@ function paintFrame(nowMs: number): void {
       switchToFallbackMode()
       return
     }
-  } else if (!useWebGL.value) {
-    paint2DFallback(drawW, drawH, dpr, luma, scrimAlpha, avgRgb)
-    rendered = true
+  } else {
+    paint2DFallback(drawW, drawH, dpr, luma, scrimAlpha, avgRgb, effectiveSlice)
   }
 
   dirtyFrame = false
@@ -372,13 +403,14 @@ function paintFrame(nowMs: number): void {
     activeTransition: Boolean(props.activeTransition),
     reduced
   })
-  if (shouldContinue && !drawFrameId) {
+  if (shouldContinue && !drawFrameId && !disposed) {
     drawFrameId = requestAnimationFrame(paintFrame)
   }
 }
 
 /** 按需调度渲染帧；仅在存在刷新需求时申请 requestAnimationFrame。 */
 function schedulePaint(markDirty = false): void {
+  if (disposed) return
   if (markDirty) {
     dirtyFrame = true
   }
@@ -494,6 +526,7 @@ function handleReducedMotionChange(): void {
 }
 
 onMounted(() => {
+  disposed = false
   syncDrawnSizeFromElement()
 
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -511,14 +544,17 @@ onMounted(() => {
   if (glCanvasEl.value) {
     shaderEngine = createLiquidGlassShaderEngine(glCanvasEl.value, {
       onContextLost: () => {
+        if (disposed) return
         texUploadedSeq = -1
         switchToFallbackMode()
       },
       onContextRestored: () => {
+        if (disposed || !shaderEngine || shaderEngine.isContextLost()) return
         texUploadedSeq = -1
         useWebGL.value = true
         dirtyFrame = true
         void nextTick(() => {
+          if (disposed || !shaderEngine || shaderEngine.isContextLost()) return
           schedulePaint(true)
         })
       }
@@ -529,13 +565,14 @@ onMounted(() => {
     glSupported.value = false
     useWebGL.value = false
     void nextTick(() => {
+      if (disposed) return
       schedulePaint(true)
     })
   }
 
   if (rootEl.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(([entry]) => {
-      if (!entry) return
+      if (disposed || !entry) return
       const { width, height } = entry.contentRect
       if (width > 0 && height > 0) {
         hasObserved = true
@@ -552,6 +589,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   resizeObserver?.disconnect()
   resizeObserver = null
   reducedObserver?.disconnect()

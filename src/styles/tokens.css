@@ -183,8 +183,8 @@
   --danger-text: #ffffff;
   --warning: #b45309;
   --warning-weak: rgba(180, 83, 9, 0.12);
-  --success: #0d9468;
-  --success-weak: rgba(13, 148, 104, 0.12);
+  --success: #047857;
+  --success-weak: rgba(4, 120, 87, 0.12);
   --pane-surface: var(--surface);
 
   --pop-bg: linear-gradient(168deg, rgba(255, 255, 255, 0.9) 0%, rgba(244, 247, 253, 0.84) 100%);

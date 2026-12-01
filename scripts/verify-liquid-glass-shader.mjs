@@ -269,6 +269,122 @@ test('LiquidGlassBackdrop.vue 源码回归：接口兼容、按需停帧、2D �
   assert.equal(/will-change\s*:/i.test(codeWithoutComments), false, '不得在代码或样式中常驻 will-change')
 })
 
+test('P0-1 回归：方案 A 滑开停驻稳态立即停帧归零，仅滑出/回弹过渡期活跃', () => {
+  // 滑出过渡中：需要逐帧渲染
+  assert.equal(
+    shaderMod.isLiquidGlassTransitioning({
+      geometryMoving: false,
+      pageSwitching: false,
+      dodgeSlidingOut: true,
+      dodgeVisualActive: true,
+      effectiveDodgeOffsetPx: 140
+    }),
+    true
+  )
+  // 滑开完成并停驻在侧边稳态：必须立刻停帧，杜绝 60fps rAF 空转
+  assert.equal(
+    shaderMod.isLiquidGlassTransitioning({
+      geometryMoving: false,
+      pageSwitching: false,
+      dodgeSlidingOut: false,
+      dodgeVisualActive: true,
+      effectiveDodgeOffsetPx: 140
+    }),
+    false
+  )
+  // 鼠标离开开始回弹归位（offsetPx=0 且 visual 仍活跃）：需要逐帧渲染
+  assert.equal(
+    shaderMod.isLiquidGlassTransitioning({
+      geometryMoving: false,
+      pageSwitching: false,
+      dodgeSlidingOut: false,
+      dodgeVisualActive: true,
+      effectiveDodgeOffsetPx: 0
+    }),
+    true
+  )
+  // 回弹结算完毕：归零停帧
+  assert.equal(
+    shaderMod.isLiquidGlassTransitioning({
+      geometryMoving: false,
+      pageSwitching: false,
+      dodgeSlidingOut: false,
+      dodgeVisualActive: false,
+      effectiveDodgeOffsetPx: 0
+    }),
+    false
+  )
+  // 常规几何动画或切页仍维持活跃
+  assert.equal(
+    shaderMod.isLiquidGlassTransitioning({
+      geometryMoving: true,
+      pageSwitching: false,
+      dodgeSlidingOut: false,
+      dodgeVisualActive: false,
+      effectiveDodgeOffsetPx: 0
+    }),
+    true
+  )
+})
+
+test('P1-1 / P1-2 / P2-2 / P2-4 回归：disposed 守卫、isContextLost 切 2D、过渡切片匹配与 WebGL 主动释放', () => {
+  // 过渡切片动态比例匹配：稳态完全一致，展开中途按实际尺寸居中/靠边缩放
+  const steady = shaderMod.resolveEffectiveGlassSlice({
+    sliceX: 0.2,
+    sliceY: 0.05,
+    sliceW: 0.6,
+    sliceH: 0.4,
+    drawnWidth: 300,
+    drawnHeight: 120,
+    targetWidth: 300,
+    targetHeight: 120,
+    anchor: 'center'
+  })
+  assert.equal(Math.abs(steady.x - 0.2) < 1e-6, true)
+  assert.equal(Math.abs(steady.w - 0.6) < 1e-6, true)
+  assert.equal(Math.abs(steady.h - 0.4) < 1e-6, true)
+
+  const midCenter = shaderMod.resolveEffectiveGlassSlice({
+    sliceX: 0.2,
+    sliceY: 0,
+    sliceW: 0.6,
+    sliceH: 0.4,
+    drawnWidth: 150,
+    drawnHeight: 60,
+    targetWidth: 300,
+    targetHeight: 120,
+    anchor: 'center'
+  })
+  assert.equal(Math.abs(midCenter.w - 0.3) < 1e-6, true)
+  assert.equal(Math.abs(midCenter.h - 0.2) < 1e-6, true)
+  assert.equal(Math.abs(midCenter.x - 0.35) < 1e-6, true)
+
+  const backdropSource = fs.readFileSync(
+    path.join(ROOT_DIR, 'src/features/island/motion/LiquidGlassBackdrop.vue'),
+    'utf8'
+  )
+  assert.equal(backdropSource.includes('let disposed = false'), true)
+  assert.equal(backdropSource.includes('disposed = true'), true)
+  assert.equal(backdropSource.includes('if (disposed) return'), true)
+  assert.equal(backdropSource.includes('!shaderEngine || shaderEngine.isContextLost()'), true)
+  assert.equal(backdropSource.includes('resolveAutoEarTension'), true)
+  assert.equal(backdropSource.includes('resolveEffectiveGlassSlice'), true)
+
+  const shaderSource = fs.readFileSync(
+    path.join(ROOT_DIR, 'src/features/island/liquidGlassShader.ts'),
+    'utf8'
+  )
+  assert.equal(shaderSource.includes("getExtension('WEBGL_lose_context')"), true)
+
+  const islandSource = fs.readFileSync(
+    path.join(ROOT_DIR, 'src/features/island/IslandEntry.vue'),
+    'utf8'
+  )
+  assert.equal(islandSource.includes('isLiquidGlassTransitioning('), true)
+  assert.equal(islandSource.includes('!isSplit && !isLiquidGlass && materialReady && glassAvailable'), true)
+  assert.equal(islandSource.includes('isSplit && !isLiquidGlass && expanded && materialReady && glassAvailable'), true)
+})
+
 if (failed > 0) {
   process.exitCode = 1
 }

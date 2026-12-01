@@ -235,8 +235,11 @@
   background: rgba(8, 32, 62, 0.72);
   border-right: 1px dashed rgba(224, 242, 254, 0.48);
 }
+:root[data-theme='blueprint'] .settings-ui .btn {
+  border-radius: 1px;
+}
 :root[data-theme='blueprint'] .settings-ui .nav-item,
-:root[data-theme='blueprint'] .settings-ui .btn,
+:root[data-theme='blueprint'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent),
 :root[data-theme='blueprint'] .settings-ui .seg-item,
 :root[data-theme='blueprint'] .settings-ui .app-management .category-filter {
   border-radius: 1px;
@@ -261,12 +264,26 @@
   box-shadow: none;
 }
 :root[data-theme='blueprint'] .settings-ui .btn-primary,
+:root[data-theme='blueprint'] .settings-ui .btn-accent,
 :root[data-theme='blueprint'] .settings-ui .seg-item.is-on,
 :root[data-theme='blueprint'] .settings-ui .app-management .category-filter.selected {
   background: #fde047;
   color: #08203e;
   border: 1px solid #fef08a;
   font-weight: 700;
+}
+:root[data-theme='blueprint'] .settings-ui .btn-danger,
+:root[data-theme='blueprint'] .settings-ui .btn-quiet-danger {
+  color: #fda4af;
+  border: 1px solid rgba(251, 113, 133, 0.62);
+  background: rgba(136, 19, 55, 0.24);
+}
+:root[data-theme='blueprint'] .settings-ui .btn-danger:hover:not(:disabled),
+:root[data-theme='blueprint'] .settings-ui .btn-quiet-danger:hover:not(:disabled),
+:root[data-theme='blueprint'] .settings-ui .btn-danger.is-confirming {
+  background: rgba(225, 29, 72, 0.34);
+  color: #ffe4e6;
+  border: 1px solid #fb7185;
 }
 :root[data-theme='blueprint'] .settings-ui .seg.has-thumb .seg-item.is-on {
   background: transparent;

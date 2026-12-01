@@ -22,11 +22,13 @@ const props = withDefaults(defineProps<{
   appearance: IslandAppearance
   syncState?: 'synced' | 'syncing' | 'error'
   syncMessage?: string
+  retryLabel?: string
   orcaAccountCount?: number
   peripheralCount?: number
 }>(), {
   syncState: 'synced',
   syncMessage: '',
+  retryLabel: '重试',
   orcaAccountCount: 0,
   peripheralCount: 0
 })
@@ -147,7 +149,7 @@ function selectZone(zone: InstrumentZoneId): void {
           class="sync-retry"
           @click="emit('retry-sync')"
         >
-          重试
+          {{ props.retryLabel }}
         </button>
       </div>
     </header>
@@ -368,7 +370,7 @@ function selectZone(zone: InstrumentZoneId): void {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #34d399;
+  background: var(--success);
 }
 
 .bench-sync.is-syncing .sync-dot {
@@ -461,7 +463,7 @@ function selectZone(zone: InstrumentZoneId): void {
 
 .island-replica {
   position: relative;
-  width: min(316px, calc(100vw - 96px));
+  width: min(316px, 100%);
   height: 40px;
   display: flex;
   align-items: center;
@@ -575,8 +577,8 @@ function selectZone(zone: InstrumentZoneId): void {
 }
 
 .wing-led.is-live {
-  background: #34d399;
-  box-shadow: 0 0 6px rgb(52 211 153 / 0.65);
+  background: var(--success);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--success) 55%, transparent);
 }
 
 .wing-battery {
@@ -603,9 +605,9 @@ function selectZone(zone: InstrumentZoneId): void {
   font-weight: 700;
   padding: 0 5px;
   border-radius: 999px;
-  background: rgb(52 211 153 / 0.18);
-  color: #34d399;
-  border: 1px solid rgb(52 211 153 / 0.42);
+  background: var(--success-weak);
+  color: var(--success);
+  border: 1px solid color-mix(in srgb, var(--success) 42%, transparent);
 }
 
 .hotspot-orca {

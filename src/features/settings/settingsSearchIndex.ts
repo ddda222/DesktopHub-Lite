@@ -135,6 +135,26 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
     keywords: ['主题', '星舰', 'midnight', '琥珀', '重工', '机甲', 'mecha', '像素', '掌机', 'pixel', '蓝晒', '图纸', 'blueprint', '霓虹', 'neon', '深色', '浅色', '跟随系统']
   },
   {
+    id: 'motion-style',
+    title: '动态节奏与动画风格',
+    subtitle: '独立于显示主题的 7 档动效（自然 / 丝滑 / 弹跳 / 极速 / 柔和等）',
+    section: 'appearance',
+    sectionLabel: '外观与仪态',
+    zone: 'surface',
+    anchor: 'motion-selector',
+    keywords: ['动效', '动态', '节奏', '动画', '弹跳', '弹簧', '丝滑', '极速', '流畅', 'motion', 'bounce', 'spring']
+  },
+  {
+    id: 'audio-mixer-guide',
+    title: '调音台设备与应用显隐管理（已下沉）',
+    subtitle: '已移至灵动岛「声音」面板右上角「管理显示项」抽屉，点击即可实时开关输出设备与应用',
+    section: 'appearance',
+    sectionLabel: '外观与仪态',
+    zone: 'surface',
+    anchor: 'mixer-guide-hint',
+    keywords: ['调音台', '声音', '音量', '音频', '扬声器', '耳机', '输出设备', '隐藏设备', '管理显示项', 'mixer', 'audio', 'volume']
+  },
+  {
     id: 'island-shape',
     title: '灵动岛三形态外壳',
     subtitle: '悬浮胶囊 / 贴顶刘海 / 贴顶分层（8px 独立悬浮卡）',

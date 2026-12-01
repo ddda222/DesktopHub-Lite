@@ -574,7 +574,7 @@
     transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.island-hit-area:not(.reduced):not(.window-dragging) .island:not(.reduced) .capsule:not(:disabled):active,
+.island-viewport:not(.window-dragging) .island-hit-area:not(.reduced) .island:not(.reduced) .capsule:not(:disabled):active,
 .island-hit-area:not(.reduced) .island:not(.reduced) .capsule-quick-menu button:not(:disabled):active,
 .island-hit-area:not(.reduced) .island:not(.reduced) .mode-nav button:not(:disabled):active,
 .island-hit-area:not(.reduced) .island:not(.reduced) .round-action:not(:disabled):active,

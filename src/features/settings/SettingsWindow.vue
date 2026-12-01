@@ -30,7 +30,7 @@ import ConfigBackup from './ConfigBackup.vue'
 import OrcaWechatPanel from './OrcaWechatPanel.vue'
 import SystemStartupUpdatePanel from './SystemStartupUpdatePanel.vue'
 import SettingsDisclosure from './SettingsDisclosure.vue'
-import ShortcutDeck from './ShortcutDeck.vue'
+import ShortcutDeck, { findDuplicateShortcuts } from './ShortcutDeck.vue'
 import {
   SETTINGS_NAV_GROUPS,
   SETTINGS_NAV_ITEMS,
@@ -82,6 +82,9 @@ import { useWindowDrag } from '@/lib/useWindowDrag'
  */
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 const windowEl = ref<HTMLElement | null>(null)
+const desktopFeaturesRef = ref<InstanceType<typeof DesktopFeatures> | null>(null)
+const orcaWechatRef = ref<InstanceType<typeof OrcaWechatPanel> | null>(null)
+const shortcutDeckRef = ref<InstanceType<typeof ShortcutDeck> | null>(null)
 const islandDraftPending = ref(false)
 const appsDraftPending = ref(false)
 const dataStorageRef = ref<InstanceType<typeof DataStorageSettings> | null>(null)
@@ -149,7 +152,33 @@ const currentSectionLabel = computed(
   () => SETTINGS_NAV_ITEMS.find(item => item.id === activeSection.value)?.label ?? '设置'
 )
 
+function flushAllPendingSettings(notifyInvalid = false): void {
+  if (desktopFeaturesRef.value?.rollbackInvalidDraft(notifyInvalid)) {
+    // 校验非法的外观草稿已回滚为已生效值，不再阻塞其他操作
+  } else {
+    desktopFeaturesRef.value?.flushPendingSync()
+  }
+  orcaWechatRef.value?.flushPendingSync()
+}
+
+function handleCloseSettings(): void {
+  shortcutDeckRef.value?.stopRecording()
+  flushAllPendingSettings(false)
+  closeSettings()
+}
+
 function pickSection(id: WorkbenchSectionId): void {
+  const prev = activeSection.value
+  if (prev !== id) {
+    if (prev === 'apps') shortcutDeckRef.value?.stopRecording()
+    if (prev === 'appearance') {
+      if (!desktopFeaturesRef.value?.rollbackInvalidDraft(true)) {
+        desktopFeaturesRef.value?.flushPendingSync()
+      }
+    } else if (prev === 'notifications') {
+      orcaWechatRef.value?.flushPendingSync()
+    }
+  }
   state.ui.settingsSection = id
 }
 
@@ -160,6 +189,8 @@ const searchCursor = ref(0)
 const searchInputEl = ref<HTMLInputElement | null>(null)
 const searchResults = computed(() => searchSettingsIndex(searchQuery.value, 8))
 let highlightTimer: number | null = null
+let skipNextScrollReset = false
+let searchJumpSeq = 0
 
 watch(searchQuery, () => {
   searchCursor.value = 0
@@ -181,6 +212,10 @@ function closeSearchPalette(): void {
 }
 
 function applySearchEntry(entry: SettingsSearchEntry): void {
+  const switchingSection = entry.section !== activeSection.value
+  if (entry.anchor && switchingSection) {
+    skipNextScrollReset = true
+  }
   pickSection(entry.section)
   if (entry.zone) {
     activeInstrumentZone.value = entry.zone
@@ -195,8 +230,11 @@ function applySearchEntry(entry: SettingsSearchEntry): void {
   closeSearchPalette()
 
   if (entry.anchor) {
-    void nextTick(() => {
-      const target = contentEl.value?.querySelector<HTMLElement>(`[data-setting-anchor="${entry.anchor}"]`)
+    const seq = ++searchJumpSeq
+    const anchorName = entry.anchor
+    void nextTick().then(() => nextTick()).then(() => {
+      if (seq !== searchJumpSeq) return
+      const target = contentEl.value?.querySelector<HTMLElement>(`[data-setting-anchor="${anchorName}"]`)
       if (!target) return
       target.scrollIntoView({ behavior: state.ui.islandReducedMotion ? 'auto' : 'smooth', block: 'center' })
       target.classList.remove('is-search-hit')
@@ -248,6 +286,11 @@ let sectionTl: gsap.core.Timeline | null = null
 let wormTween: gsap.core.Timeline | null = null
 
 watch(activeSection, (next, prev) => {
+  const shouldResetScroll = !skipNextScrollReset
+  skipNextScrollReset = false
+  if (prev === 'apps' && next !== 'apps') {
+    shortcutDeckRef.value?.stopRecording()
+  }
   if (next === 'apps') appsVisited.value = true
   if (next === 'notifications') notificationsVisited.value = true
   if (wormTween) {
@@ -261,7 +304,9 @@ watch(activeSection, (next, prev) => {
     if (flipState && nextWorm) {
       wormTween = animateFlipFromState(flipState, nextWorm, navWormTransition.value, { absolute: true })
     }
-    contentEl.value?.scrollTo({ top: 0 })
+    if (shouldResetScroll) {
+      contentEl.value?.scrollTo({ top: 0 })
+    }
     if (prev && next !== prev && !state.ui.islandReducedMotion) {
       const panels = contentEl.value?.querySelectorAll<HTMLElement>(':scope > .panel')
       const activePanel = panels ? Array.from(panels).find(el => el.offsetParent !== null) : null
@@ -491,6 +536,7 @@ const shortcutDraft = ref({ ...state.shortcuts })
 const shortcutSignature = () => JSON.stringify([shortcutDraft.value.bar, shortcutDraft.value.clipboard, shortcutDraft.value.translation, shortcutDraft.value.ocr])
 const savedShortcuts = ref(shortcutSignature())
 const shortcutsDirty = computed(() => shortcutSignature() !== savedShortcuts.value)
+const shortcutsHasConflict = computed(() => findDuplicateShortcuts(shortcutDraft.value).size > 0)
 const shortcutsBusy = ref(false)
 const shortcutsSaved = ref(false)
 let shortcutsSavedTimer: number | null = null
@@ -503,7 +549,7 @@ function onShortcutDeckUpdate(next: { bar: string; clipboard: string; translatio
   shortcutDraft.value = { ...shortcutDraft.value, ...next }
 }
 async function applyShortcuts(): Promise<void> {
-  if (shortcutsBusy.value || !isDesktop) return
+  if (shortcutsBusy.value || !isDesktop || shortcutsHasConflict.value) return
   shortcutsBusy.value = true
   shortcutsSaved.value = false
   const submitted = shortcutSignature()
@@ -544,7 +590,7 @@ function handleKeys(event: KeyboardEvent): void {
     }
     if (hasOpenThemedSelect()) return
     event.stopPropagation()
-    closeSettings()
+    handleCloseSettings()
     return
   }
   if (event.key !== 'Tab') return
@@ -572,14 +618,30 @@ onMounted(() => {
     )
   }
 })
+function focusSettingsWindow(): void {
+  if (!windowEl.value) return
+  if (windowEl.value.contains(document.activeElement)) return
+  const target =
+    windowEl.value.querySelector<HTMLButtonElement>('.nav-item.is-active') ??
+    overlayEl.value
+  target?.focus({ preventScroll: true })
+}
+
 watch(() => state.ui.settingsOpen, open => {
-  if (open && isDesktop) {
+  if (!open) {
+    shortcutDeckRef.value?.stopRecording()
+    return
+  }
+  void nextTick(() => focusSettingsWindow())
+  if (isDesktop) {
     void refreshDiscoveredApps()
     void scanDiscoveredApps(false)
     void auditApplications()
   }
 })
 onBeforeUnmount(() => {
+  shortcutDeckRef.value?.stopRecording()
+  flushAllPendingSettings(false)
   sectionTl?.kill()
   wormTween?.kill()
   stopClearTimer()
@@ -596,7 +658,7 @@ onBeforeUnmount(() => {
     class="overlay settings-ui"
     :class="{ 'is-standalone': props.standalone }"
     tabindex="-1"
-    @click.self="closeSettings()"
+    @click.self="handleCloseSettings()"
     @keydown="handleKeys"
   >
     <div ref="windowEl" class="win" role="dialog" :aria-modal="!props.standalone" aria-labelledby="settings-title">
@@ -633,7 +695,7 @@ onBeforeUnmount(() => {
             type="button"
             aria-label="关闭设置"
             title="关闭设置"
-            @click="closeSettings()"
+            @click="handleCloseSettings()"
           >
             <Icon name="close" :size="16" />
           </button>
@@ -750,6 +812,7 @@ onBeforeUnmount(() => {
             </GsapPresence>
 
             <DesktopFeatures
+              ref="desktopFeaturesRef"
               v-model:active-zone="activeInstrumentZone"
               v-model:tuning-open="appearanceTuningOpen"
               @dirty-change="islandDraftPending = $event"
@@ -790,7 +853,7 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                 </div>
-                <div class="set-row set-row-stack">
+                <div data-setting-anchor="motion-selector" class="set-row set-row-stack">
                   <span class="set-text">
                     <span class="set-label">动态节奏</span>
                     <span class="set-desc">独立于显示主题自由搭配：{{ MOTION_DESCRIPTIONS[currentMotion] }}</span>
@@ -805,6 +868,9 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </DesktopFeatures>
+            <p data-setting-anchor="mixer-guide-hint" class="hint mixer-guide-hint">
+              调音台显隐管理已下沉：打开灵动岛「声音」面板，点击右上角「管理显示项」抽屉即可实时显示或隐藏输出设备与应用。
+            </p>
           </div>
 
           <!-- 2. 通知与智能体（智能体连接 + Orca 双账号看板 + 邮箱通知 + 微信提醒） -->
@@ -818,7 +884,7 @@ onBeforeUnmount(() => {
               </KeepAlive>
             </div>
 
-            <OrcaWechatPanel />
+            <OrcaWechatPanel ref="orcaWechatRef" />
 
             <div data-setting-anchor="mail-notices" class="embedded-module">
               <MailSettings v-if="state.ui.settingsOpen" />
@@ -841,20 +907,28 @@ onBeforeUnmount(() => {
                 <span class="save-mode">点击键帽直接按键盘录制</span>
               </h4>
               <ShortcutDeck
+                ref="shortcutDeckRef"
                 :model-value="shortcutDraft"
                 :disabled="shortcutsBusy"
+                :active="activeSection === 'apps' && state.ui.settingsOpen"
                 @update:model-value="onShortcutDeckUpdate"
               />
               <div class="save-row">
-                <p role="status" :class="{ error: shortcutsError }">
-                  {{ shortcutsDirty ? '快捷键已录制，点击保存即可注册到系统' : shortcutsFeedback || '更改后点击保存' }}
-                  <span v-if="shortcutsDirty && shortcutsError"> · {{ shortcutsFeedback }}</span>
+                <p role="status" :class="{ error: shortcutsError || shortcutsHasConflict }">
+                  {{
+                    shortcutsHasConflict
+                      ? '存在重复快捷键，请修改或清空冲突项后再保存'
+                      : shortcutsDirty
+                        ? '快捷键已更新，点击保存即可注册到系统'
+                        : shortcutsFeedback || '更改后点击保存'
+                  }}
+                  <span v-if="!shortcutsHasConflict && shortcutsDirty && shortcutsError"> · {{ shortcutsFeedback }}</span>
                 </p>
                 <MotionSaveButton
                   label="保存快捷键"
                   :busy="shortcutsBusy"
                   :done="shortcutsSaved"
-                  :disabled="shortcutsBusy || !isDesktop"
+                  :disabled="shortcutsBusy || !isDesktop || shortcutsHasConflict"
                   @click="applyShortcuts"
                 />
               </div>
@@ -1206,7 +1280,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
       </div>
-      <InlineToastBar v-if="props.standalone || isDesktop" :items="state.toasts" />
+      <InlineToastBar :items="state.toasts" />
     </div>
   </div>
 </template>
@@ -1272,9 +1346,18 @@ onBeforeUnmount(() => {
   width: min(500px, 100%);
   border-radius: var(--bench-radius, 12px);
   border: 1px solid var(--line-strong);
-  background: var(--surface);
+  background: var(--pane-surface, var(--surface));
+  backdrop-filter: var(--glass-backdrop, none);
   box-shadow: 0 18px 40px -16px rgb(0 0 0 / 0.55);
   overflow: hidden;
+}
+
+.mixer-guide-hint {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: var(--ctrl-radius, 8px);
+  border: 1px dashed var(--line);
+  background: var(--surface-2);
 }
 
 .search-input-row {
@@ -1437,7 +1520,7 @@ onBeforeUnmount(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #34d399;
+  background: var(--success);
 }
 
 .theme-rows {

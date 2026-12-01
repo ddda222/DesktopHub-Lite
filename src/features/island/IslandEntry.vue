@@ -15,8 +15,10 @@ import {
   buildNotchPath,
   computeNotchEarMetrics,
   normalizeNotchAnchor,
+  resolveAutoEarTension,
   type NotchAnchor
 } from './notchPath'
+import { isLiquidGlassTransitioning } from './liquidGlassShader'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import ApprovalPrompt from './ApprovalPrompt.vue'
 import OrcaActivityCard from './OrcaActivityCard.vue'
@@ -1043,9 +1045,15 @@ const skinBreathState = computed<'idle' | 'expanding' | 'working' | 'question'>(
   if (expanded.value && geometryMoving.value) return 'expanding'
   return 'idle'
 })
-/** 液态玻璃光学画布是否处于几何过渡或方案 A 横向滑开期（结束后立即停帧实现 0% GPU 空转）。 */
+/** 液态玻璃光学画布是否处于真正过渡动画期（方案 A 仅覆盖滑出与回弹 180ms，侧边停驻稳态立即停帧实现 0% GPU 空转）。 */
 const liquidGlassTransitioning = computed(() =>
-  geometryMoving.value || pageSwitching.value || dodgeVisualActive.value
+  isLiquidGlassTransitioning({
+    geometryMoving: geometryMoving.value,
+    pageSwitching: pageSwitching.value,
+    dodgeSlidingOut: dodgeSlidingOut.value,
+    dodgeVisualActive: dodgeVisualActive.value,
+    effectiveDodgeOffsetPx: effectiveDodgeOffsetPx.value
+  })
 )
 const glassFullBackdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
 const glassSplitTopBackdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
@@ -1461,7 +1469,7 @@ const liquidGlassSplitCardSlice = computed(() => {
     h: Math.min(1, h / stageH)
   }
 })
-/** 贴顶形态任务巡航光粒专用单路径轮廓，确保光粒紧贴融合肩部运行。 */
+/** 贴顶形态任务巡航光粒专用单路径轮廓，与 LiquidSkin / LiquidGlassBackdrop 共享耳翼张力确保零微差贴合。 */
 const topOrbitPath = computed(() => {
   if (isFloating.value || !orbitActive.value) return ''
   return buildNotchPath({
@@ -1470,7 +1478,13 @@ const topOrbitPath = computed(() => {
     variant: variant.value,
     anchor: notchAnchor.value,
     expandRatio: topExpandRatio.value,
-    line: tucked.value
+    line: tucked.value,
+    earTension: resolveAutoEarTension({
+      line: tucked.value,
+      expanded: expanded.value,
+      moving: geometryMoving.value || pageSwitching.value,
+      expandRatio: topExpandRatio.value
+    })
   }).strokePath
 })
 /** notch 模式下限定 GlassLight 严格对齐主体侧壁并渐隐顶部肩部带，彻底避免非圆角肩部漏光错位。 */
@@ -5188,6 +5202,7 @@ onBeforeUnmount(() => {
         :slice-w="liquidGlassFullSlice.w"
         :slice-h="liquidGlassFullSlice.h"
         :reduced="motionReduced"
+        :moving="geometryMoving || pageSwitching"
         :active-transition="liquidGlassTransitioning"
       />
       <LiquidSkin
@@ -5204,7 +5219,7 @@ onBeforeUnmount(() => {
         :reduced="motionReduced"
       />
       <GlassLight
-        v-if="!isSplit && materialReady && glassAvailable"
+        v-if="!isSplit && !isLiquidGlass && materialReady && glassAvailable"
         :style="notchGlassStyle"
         :light-surface="!dark"
         :signal="taskSignal"
@@ -5248,6 +5263,7 @@ onBeforeUnmount(() => {
           :slice-w="liquidGlassSplitTopSlice.w"
           :slice-h="liquidGlassSplitTopSlice.h"
           :reduced="motionReduced"
+          :moving="geometryMoving || pageSwitching"
           :active-transition="liquidGlassTransitioning"
         />
         <LiquidSkin
@@ -5703,6 +5719,7 @@ onBeforeUnmount(() => {
           :slice-w="liquidGlassSplitCardSlice.w"
           :slice-h="liquidGlassSplitCardSlice.h"
           :reduced="motionReduced"
+          :moving="geometryMoving || pageSwitching"
           :active-transition="liquidGlassTransitioning"
         />
         <LiquidSkin
@@ -5718,7 +5735,7 @@ onBeforeUnmount(() => {
           :reduced="motionReduced"
         />
         <GlassLight
-          v-if="isSplit && expanded && materialReady && glassAvailable"
+          v-if="isSplit && !isLiquidGlass && expanded && materialReady && glassAvailable"
           :light-surface="!dark"
           :signal="taskSignal"
           :quality="quality"

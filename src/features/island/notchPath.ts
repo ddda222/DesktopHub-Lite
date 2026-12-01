@@ -450,6 +450,22 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   }
 }
 
+/**
+ * 统一计算贴顶流体耳翼张力（LiquidSkin、LiquidGlassBackdrop 与 CapsuleOrbitTrack 同源共用），
+ * 消除三者之间 0.5~1.5px 的耳翼弧度微差：收起稳态 0.56，展开/运动态拉升至 0.64，细线态收敛至 0.48。
+ */
+export function resolveAutoEarTension(params: {
+  line?: boolean
+  expanded?: boolean
+  moving?: boolean
+  expandRatio: number
+}): number {
+  if (params.line) return 0.48
+  if (params.moving || params.expanded) return 0.64
+  const ratio = Number.isFinite(params.expandRatio) ? Math.max(0, Math.min(1, params.expandRatio)) : 0
+  return 0.56 + (0.64 - 0.56) * ratio
+}
+
 /** 像素掌机（pixel）全整数 8-bit 阶梯卡带肩 + 底部像素阶梯角单路径生成。 */
 function buildPixelNotchPath(
   w: number,

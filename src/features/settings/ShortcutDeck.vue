@@ -1,30 +1,57 @@
-<script setup lang="ts">
-/**
- * 正式版全局快捷键实体键帽录制器（基于仓内 ShortcutRecorder.vue 演化并补齐 4 组热键）：
- * - 点击键帽舞台或「录制」后直接按键盘组合键生成实体键帽，无需手敲 `Ctrl+Shift+V`；
- * - 支持唤出图标条 / 剪贴板 / 翻译 / 截图识字全部 4 组快捷键，实时检测重复组合键冲突；
- * - 严格绑定设置中控台主题语义 token，完美融入一机五魂与浅/深色主题。
- */
-import { computed, onBeforeUnmount, ref } from 'vue'
-import ShortcutRecorder, { type ShortcutModel } from '@/features/settings-lab/ShortcutRecorder.vue'
+<script lang="ts">
+import type { ShortcutModel } from '@/features/settings-lab/ShortcutRecorder.vue'
 
 export interface FullShortcutModel extends ShortcutModel {
   ocr: string
 }
 
+/** 与 Rust 宿主 `desktop_support.rs` 严格对齐的默认四组全局快捷键。 */
+export const DEFAULT_SHORTCUTS: Readonly<FullShortcutModel> = {
+  bar: 'Ctrl+Alt+Space',
+  clipboard: 'Ctrl+Shift+V',
+  translation: 'Ctrl+Shift+F',
+  ocr: 'Ctrl+Shift+O'
+}
+
+/** 检测四组全局快捷键中是否存在大小写不敏感的重复非空组合键。 */
+export function findDuplicateShortcuts(model: Partial<FullShortcutModel>): Set<string> {
+  const counts = new Map<string, number>()
+  for (const key of ['bar', 'clipboard', 'translation', 'ocr'] as const) {
+    const normalized = (model[key] ?? '').trim().toLowerCase()
+    if (!normalized) continue
+    counts.set(normalized, (counts.get(normalized) ?? 0) + 1)
+  }
+  return new Set(
+    Array.from(counts.entries())
+      .filter(([, count]) => count > 1)
+      .map(([value]) => value)
+  )
+}
+</script>
+
+<script setup lang="ts">
+/**
+ * 正式版全局快捷键实体键帽录制器：
+ * - 点击键帽舞台或「录制」后直接按键盘组合键生成实体键帽，无需手敲 `Ctrl+Shift+V`；
+ * - 支持唤出图标条 / 剪贴板 / 翻译 / 截图识字全部 4 组快捷键，提供单条「清空（禁用）」与底部「恢复默认」；
+ * - 实时检测重复组合键冲突；切换分区、窗口隐藏或失焦时自动停录并释放捕获监听器；
+ * - 严格绑定设置中控台主题语义 token，完美融入一机五魂与浅/深色主题。
+ */
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+
 const props = withDefaults(defineProps<{
   modelValue: FullShortcutModel
   disabled?: boolean
+  /** 当前所在分区/窗口是否处于活跃可见状态；变为 false 时自动停止录制并卸载捕获监听。 */
+  active?: boolean
 }>(), {
-  disabled: false
+  disabled: false,
+  active: true
 })
 
 const emit = defineEmits<{
   'update:modelValue': [value: FullShortcutModel]
 }>()
-
-// 保留对仓内 ShortcutRecorder 组件的显式引用，供标准三键场景兼容；本组件以统一主题样式呈现全部四组快捷键。
-void ShortcutRecorder
 
 const items: { key: keyof FullShortcutModel; title: string; desc: string }[] = [
   { key: 'bar', title: '唤出图标条', desc: '全局展开或收起顶部灵动岛，快速启动常用应用。' },
@@ -36,25 +63,24 @@ const items: { key: keyof FullShortcutModel; title: string; desc: string }[] = [
 const recordingKey = ref<keyof FullShortcutModel | null>(null)
 const livePreview = ref<string[]>([])
 
-const duplicateKeys = computed(() => {
-  const counts = new Map<string, number>()
-  for (const key of ['bar', 'clipboard', 'translation', 'ocr'] as const) {
-    const normalized = (props.modelValue[key] ?? '').trim().toLowerCase()
-    if (!normalized) continue
-    counts.set(normalized, (counts.get(normalized) ?? 0) + 1)
-  }
-  return new Set(
-    Array.from(counts.entries())
-      .filter(([, count]) => count > 1)
-      .map(([value]) => value)
+const duplicateKeys = computed(() => findDuplicateShortcuts(props.modelValue))
+
+const isDefaultShortcuts = computed(() =>
+  (['bar', 'clipboard', 'translation', 'ocr'] as const).every(
+    key => (props.modelValue[key] ?? '').trim() === DEFAULT_SHORTCUTS[key]
   )
-})
+)
 
 function splitCaps(combo: string): string[] {
   return combo
     .split('+')
     .map(part => part.trim())
     .filter(Boolean)
+}
+
+/** 界面键帽可读标签：将底层标准修饰符 `Super` 展示为更符合 Windows 习惯的 `Win`。 */
+function formatCapLabel(cap: string): string {
+  return cap.toLowerCase() === 'super' ? 'Win' : cap
 }
 
 function normalizeMainKey(event: KeyboardEvent): string | null {
@@ -81,6 +107,7 @@ function stopRecording(): void {
   livePreview.value = []
   window.removeEventListener('keydown', onRecordKeydown, true)
   window.removeEventListener('keyup', onRecordKeyup, true)
+  window.removeEventListener('blur', stopRecording)
 }
 
 function onRecordKeydown(event: KeyboardEvent): void {
@@ -97,7 +124,8 @@ function onRecordKeydown(event: KeyboardEvent): void {
   if (event.ctrlKey) modifiers.push('Ctrl')
   if (event.altKey) modifiers.push('Alt')
   if (event.shiftKey) modifiers.push('Shift')
-  if (event.metaKey) modifiers.push('Win')
+  // tauri_plugin_global_shortcut / global-hotkey 识别标准修饰符 Super（界面键帽友好展示为 Win）
+  if (event.metaKey) modifiers.push('Super')
 
   const mainKey = normalizeMainKey(event)
   livePreview.value = mainKey ? [...modifiers, mainKey] : modifiers
@@ -116,7 +144,7 @@ function onRecordKeyup(event: KeyboardEvent): void {
   if (event.ctrlKey) modifiers.push('Ctrl')
   if (event.altKey) modifiers.push('Alt')
   if (event.shiftKey) modifiers.push('Shift')
-  if (event.metaKey) modifiers.push('Win')
+  if (event.metaKey) modifiers.push('Super')
   livePreview.value = modifiers
 }
 
@@ -131,13 +159,42 @@ function startRecording(key: keyof FullShortcutModel): void {
   livePreview.value = []
   window.addEventListener('keydown', onRecordKeydown, true)
   window.addEventListener('keyup', onRecordKeyup, true)
+  window.addEventListener('blur', stopRecording)
+}
+
+/** 清空并禁用单条全局快捷键（Rust 侧自动跳过空串注册）。 */
+function clearShortcut(key: keyof FullShortcutModel): void {
+  if (props.disabled) return
+  if (recordingKey.value === key) stopRecording()
+  if (!props.modelValue[key]) return
+  emit('update:modelValue', { ...props.modelValue, [key]: '' })
+}
+
+/** 恢复全部四组默认全局快捷键。 */
+function restoreDefaults(): void {
+  if (props.disabled) return
+  stopRecording()
+  emit('update:modelValue', { ...DEFAULT_SHORTCUTS })
 }
 
 function hasConflict(combo: string): boolean {
   return duplicateKeys.value.has((combo ?? '').trim().toLowerCase())
 }
 
+watch(
+  () => props.active && !props.disabled,
+  canRecord => {
+    if (!canRecord && recordingKey.value !== null) {
+      stopRecording()
+    }
+  }
+)
+
 onBeforeUnmount(stopRecording)
+
+defineExpose({
+  stopRecording
+})
 </script>
 
 <template>
@@ -172,7 +229,7 @@ onBeforeUnmount(stopRecording)
         >
           <template v-if="recordingKey === item.key">
             <template v-if="livePreview.length">
-              <kbd v-for="(cap, idx) in livePreview" :key="`${cap}-${idx}`" class="keycap is-live">{{ cap }}</kbd>
+              <kbd v-for="(cap, idx) in livePreview" :key="`${cap}-${idx}`" class="keycap is-live">{{ formatCapLabel(cap) }}</kbd>
             </template>
             <span v-else class="listen-placeholder">按修饰键 + 主键…</span>
           </template>
@@ -182,7 +239,7 @@ onBeforeUnmount(stopRecording)
               :key="`${cap}-${idx}`"
               class="keycap"
             >
-              {{ cap }}
+              {{ formatCapLabel(cap) }}
             </kbd>
           </template>
           <span v-else class="listen-placeholder is-empty">未设置</span>
@@ -197,7 +254,30 @@ onBeforeUnmount(stopRecording)
         >
           {{ recordingKey === item.key ? '取消' : '录制' }}
         </button>
+
+        <button
+          type="button"
+          class="btn btn-sm"
+          :disabled="props.disabled || !props.modelValue[item.key]?.trim()"
+          :aria-label="`清空并禁用${item.title}快捷键`"
+          title="清空以禁用此快捷键"
+          @click="clearShortcut(item.key)"
+        >
+          清空
+        </button>
       </div>
+    </div>
+
+    <div class="deck-footer">
+      <span class="deck-footer-hint">支持清空单条热键以禁用注册；组合键冲突时请先修改或清空冲突项。</span>
+      <button
+        type="button"
+        class="btn btn-sm"
+        :disabled="props.disabled || isDefaultShortcuts"
+        @click="restoreDefaults"
+      >
+        恢复默认
+      </button>
     </div>
   </div>
 </template>
@@ -327,5 +407,19 @@ onBeforeUnmount(stopRecording)
 .listen-placeholder.is-empty {
   color: var(--text-3);
   font-weight: 400;
+}
+
+.deck-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.deck-footer-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
 }
 </style>

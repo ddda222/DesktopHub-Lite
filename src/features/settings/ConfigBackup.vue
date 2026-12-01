@@ -98,7 +98,7 @@ onBeforeUnmount(() => { ++sequence; if (preview.value && busy.value !== 'apply')
       <button class="btn" :disabled="Boolean(busy) || !isDesktop" @click="exportConfig">{{ busy === 'export' ? '正在导出…' : '导出配置' }}</button>
       <button ref="importButton" class="btn" :disabled="Boolean(busy) || blocked" @click="choose">{{ busy === 'preview' ? '正在读取…' : isDesktop ? '选择配置文件' : '演示恢复预览' }}</button>
     </div>
-    <p v-if="blocked" class="hint">应用管理或灵动岛有未保存的修改，请先保存或取消，再恢复配置。</p>
+    <p v-if="blocked" class="hint">应用管理有未保存草稿或外观配置正在同步，请先完成保存/同步后再恢复配置。</p>
     <div v-if="preview" class="restore-preview">
       <h5 ref="previewHeading" tabindex="-1">恢复预览 · {{ preview.fileName }}</h5>
       <p class="hint">确认后将替换应用清单、分类和列出的显示偏好。桌面版会先备份当前配置；移出清单不会删除原文件，也不会启动导入的应用。</p>

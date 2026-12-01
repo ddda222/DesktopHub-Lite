@@ -38,7 +38,20 @@ import {
   type PeripheralBatterySnapshot
 } from '@/lib/desktop/desktop'
 import { normalizeTrackedAccountIds } from '@/features/settings/orcaAccountSelection'
-import { pushToast, setIslandShape, setKeepCapsuleVisible, state } from '@/store'
+import {
+  buildDesktopAppearanceSignature,
+  buildScopedAppearanceReset,
+  pickDesktopOwnedAppearancePatch,
+  shouldSkipStoreResyncOnOpen
+} from '@/features/settings/appearanceSync'
+import {
+  pushToast,
+  saveIslandAppearancePatch,
+  setIslandShape,
+  setKeepCapsuleVisible,
+  setOrcaTrackedAccounts,
+  state
+} from '@/store'
 
 const props = withDefaults(defineProps<{
   activeZone?: InstrumentZoneId
@@ -79,11 +92,15 @@ let pendingResync = false
 let disposed = false
 
 const signature = () =>
-  JSON.stringify([appearance.value, anchor.value, hoverMs.value, leaveMs.value, reducedMotion.value])
+  buildDesktopAppearanceSignature(
+    appearance.value,
+    anchor.value,
+    hoverMs.value,
+    leaveMs.value,
+    reducedMotion.value
+  )
 const applied = ref(signature())
 const dirty = computed(() => signature() !== applied.value)
-
-watch(() => dirty.value || saving.value, value => emit('dirty-change', value), { immediate: true })
 
 const validTiming = computed(() =>
   Number.isInteger(hoverMs.value) &&
@@ -108,12 +125,32 @@ const validTelemetry = computed(() =>
 
 const validSettings = computed(() => validTiming.value && validTelemetry.value)
 
+/** 仅正在落盘或存在合法未提交改动时向父级上报忙碌，校验失败草稿不再锁死系统与数据面板。 */
+watch(
+  () => saving.value || (dirty.value && validSettings.value),
+  value => emit('dirty-change', value),
+  { immediate: true }
+)
+
+const effectiveSyncState = computed<'synced' | 'syncing' | 'error'>(() => {
+  if (!validSettings.value) return 'error'
+  return syncState.value
+})
+
+const effectiveSyncMessage = computed(() => {
+  if (!validTiming.value) return '延时或缩放超出允许范围'
+  if (!validTelemetry.value) return '开启微读数请至少选一项指标'
+  return syncMessage.value
+})
+
 /** 实时持久化灵动岛外观与行为配置（轻防抖后自动调用，无需手动点击保存条）。 */
-async function save(): Promise<void> {
-  if (saving.value || !validSettings.value) {
-    if (saving.value && typeof pendingResync !== 'undefined') pendingResync = true
+async function save(force = false): Promise<void> {
+  if (saving.value) {
+    if (typeof pendingResync !== 'undefined') pendingResync = true
     return
   }
+  if (!validSettings.value) return
+  if (typeof disposed !== 'undefined' && disposed && !force) return
   const submitted = signature()
   saving.value = true
   failed.value = false
@@ -121,24 +158,34 @@ async function save(): Promise<void> {
   if (typeof syncState !== 'undefined') syncState.value = 'syncing'
   if (typeof syncMessage !== 'undefined') syncMessage.value = ''
   try {
-    if (typeof isDesktop !== 'undefined' && !isDesktop) {
-      state.ui.islandAppearance = { ...appearance.value }
+    const ownedPatch = typeof pickDesktopOwnedAppearancePatch === 'function'
+      ? pickDesktopOwnedAppearancePatch(appearance.value)
+      : { ...appearance.value }
+    if (typeof saveIslandAppearancePatch === 'function') {
+      await saveIslandAppearancePatch(ownedPatch, {
+        anchor: anchor.value,
+        hoverMs: hoverMs.value,
+        leaveMs: leaveMs.value,
+        reducedMotion: reducedMotion.value
+      })
+    } else if (typeof isDesktop !== 'undefined' && !isDesktop && typeof state !== 'undefined') {
+      state.ui.islandAppearance = { ...state.ui.islandAppearance, ...ownedPatch }
       state.ui.islandAnchor = anchor.value
       state.ui.islandHoverMs = hoverMs.value
       state.ui.islandLeaveMs = leaveMs.value
       state.ui.islandReducedMotion = reducedMotion.value
-      applied.value = submitted
-      failed.value = false
-      if (typeof syncState !== 'undefined') syncState.value = 'synced'
-      return
+    } else {
+      const latestBase = typeof state !== 'undefined' && state?.ui?.islandAppearance
+        ? { ...defaultIslandAppearance(), ...state.ui.islandAppearance }
+        : {}
+      await invokeHost('save_island_appearance', {
+        appearance: { ...latestBase, ...ownedPatch },
+        anchor: anchor.value,
+        hoverMs: hoverMs.value,
+        leaveMs: leaveMs.value,
+        reducedMotion: reducedMotion.value
+      })
     }
-    await invokeHost('save_island_appearance', {
-      appearance: { ...appearance.value },
-      anchor: anchor.value,
-      hoverMs: hoverMs.value,
-      leaveMs: leaveMs.value,
-      reducedMotion: reducedMotion.value
-    })
     applied.value = submitted
     failed.value = false
     if (typeof syncState !== 'undefined') syncState.value = 'synced'
@@ -149,18 +196,59 @@ async function save(): Promise<void> {
     if (typeof syncMessage !== 'undefined') syncMessage.value = String(error)
   } finally {
     saving.value = false
-    if (typeof pendingResync !== 'undefined' && pendingResync && !disposed) {
+    if (typeof pendingResync !== 'undefined' && pendingResync) {
       pendingResync = false
       if (signature() !== applied.value && validSettings.value) {
-        void save()
+        void save(force)
       }
     }
   }
 }
 
+/** 立即冲刷防抖队列中的合法外观改动（关窗、卸载、切 Tab 或页面隐藏前调用，防止丢改动）。 */
+function flushPendingSync(): void {
+  const hadTimer = autoSyncTimer !== null
+  if (autoSyncTimer !== null) {
+    window.clearTimeout(autoSyncTimer)
+    autoSyncTimer = null
+  }
+  if (!validSettings.value) return
+  if (hadTimer || dirty.value) {
+    void save(true)
+  }
+}
+
+/** 若当前草稿处于校验失败态，立即回滚到上次已生效的外观值，避免残留不可落盘脏状态。 */
+function rollbackInvalidDraft(notify = false): boolean {
+  if (validSettings.value) return false
+  if (autoSyncTimer !== null) {
+    window.clearTimeout(autoSyncTimer)
+    autoSyncTimer = null
+  }
+  syncFromStore()
+  if (notify) {
+    pushToast('外观参数存在无效输入，已恢复为上次生效值', 'info')
+  }
+  return true
+}
+
+function onBenchRetryOrRollback(): void {
+  if (!validSettings.value) {
+    rollbackInvalidDraft(true)
+    return
+  }
+  void save()
+}
+
 function scheduleAutoSync(): void {
   if (suppressAutoSync || disposed) return
-  if (!validSettings.value) return
+  if (!validSettings.value) {
+    if (autoSyncTimer !== null) {
+      window.clearTimeout(autoSyncTimer)
+      autoSyncTimer = null
+    }
+    return
+  }
   if (signature() === applied.value) return
   syncState.value = 'syncing'
   if (autoSyncTimer !== null) window.clearTimeout(autoSyncTimer)
@@ -202,54 +290,39 @@ watch(
   () => {
     if (!saving.value && autoSyncTimer === null && !dirty.value) {
       syncFromStore()
+    } else {
+      // 本面板有挂起修改时，仅安全镜像跨区独立字段，绝不覆盖草稿也不误清 applied 基准
+      appearance.value.motion = state.ui.islandAppearance.motion
+      appearance.value.keepCapsuleVisible = Boolean(state.ui.islandAppearance.keepCapsuleVisible)
+      appearance.value.autoCheckUpdates = Boolean(state.ui.islandAppearance.autoCheckUpdates)
+      appearance.value.showOrcaAccounts = state.ui.islandAppearance.showOrcaAccounts ?? true
+      appearance.value.orcaTrackedAccountIds = normalizeTrackedAccountIds(
+        state.ui.islandAppearance.orcaTrackedAccountIds
+      )
     }
   }
 )
 
-watch(
-  () => state.ui.islandAppearance.motion,
-  motion => {
-    if (appearance.value.motion !== motion) {
-      suppressAutoSync = true
-      appearance.value.motion = motion
-      applied.value = signature()
-      void nextTick(() => {
-        suppressAutoSync = false
-      })
-    }
-  }
-)
-
-watch(
-  () => state.ui.islandAppearance.keepCapsuleVisible,
-  keepVisible => {
-    const next = Boolean(keepVisible)
-    if (appearance.value.keepCapsuleVisible !== next) {
-      suppressAutoSync = true
-      appearance.value.keepCapsuleVisible = next
-      applied.value = signature()
-      void nextTick(() => {
-        suppressAutoSync = false
-      })
-    }
-  }
-)
-
-/** 即时切换收起态胶囊常驻显示，失败时回滚本地视图状态。 */
+/** 即时切换收起态胶囊常驻显示，失败时回滚本地视图状态（独立通道，不污染外观 dirty 基准）。 */
 async function onToggleKeepCapsuleVisible(): Promise<void> {
   const next = !appearance.value.keepCapsuleVisible
-  suppressAutoSync = true
   appearance.value.keepCapsuleVisible = next
-  applied.value = signature()
-  await nextTick()
-  suppressAutoSync = false
   const ok = await setKeepCapsuleVisible(next)
   if (!ok) {
-    suppressAutoSync = true
     appearance.value.keepCapsuleVisible = Boolean(state.ui.islandAppearance.keepCapsuleVisible)
-    applied.value = signature()
-    await nextTick()
-    suppressAutoSync = false
+  }
+}
+
+/** 快捷切换胶囊 Orca 双账号环显示，统一走原子增量通道 `setOrcaTrackedAccounts`。 */
+async function onToggleShowOrcaQuick(): Promise<void> {
+  const next = !appearance.value.showOrcaAccounts
+  appearance.value.showOrcaAccounts = next
+  const ok = await setOrcaTrackedAccounts(
+    state.ui.islandAppearance.orcaTrackedAccountIds ?? [],
+    next
+  )
+  if (!ok) {
+    appearance.value.showOrcaAccounts = state.ui.islandAppearance.showOrcaAccounts ?? true
   }
 }
 
@@ -295,7 +368,18 @@ async function refreshPeripherals(): Promise<void> {
 }
 
 function restore(): void {
-  appearance.value = defaultIslandAppearance()
+  const defaults = defaultIslandAppearance()
+  appearance.value = typeof buildScopedAppearanceReset === 'function'
+    ? buildScopedAppearanceReset(appearance.value, defaults)
+    : {
+        ...defaults,
+        motion: appearance.value.motion ?? defaults.motion,
+        autoCheckUpdates: appearance.value.autoCheckUpdates ?? defaults.autoCheckUpdates,
+        showOrcaAccounts: appearance.value.showOrcaAccounts ?? defaults.showOrcaAccounts,
+        orcaTrackedAccountIds: Array.isArray(appearance.value.orcaTrackedAccountIds)
+          ? [...appearance.value.orcaTrackedAccountIds]
+          : defaults.orcaTrackedAccountIds
+      }
   anchor.value = 'center'
   hoverMs.value = 320
   leaveMs.value = 450
@@ -408,10 +492,23 @@ function loadLiveStatus(): void {
     .catch(() => {})
 }
 
+function handlePageHideOrUnload(): void {
+  flushPendingSync()
+}
+
+function handleVisibilityChange(): void {
+  if (document.visibilityState === 'hidden') {
+    flushPendingSync()
+  }
+}
+
 onMounted(() => {
   disposed = false
   loadLiveStatus()
   if (props.activeZone === 'rail') setupAnchorRail()
+  window.addEventListener('pagehide', handlePageHideOrUnload)
+  window.addEventListener('beforeunload', handlePageHideOrUnload)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   if (isDesktop) {
     void listenHost<PeripheralBatterySnapshot>('island-peripherals', snap => {
       if (!disposed) peripherals.value = snap.devices
@@ -423,7 +520,11 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  flushPendingSync()
   disposed = true
+  window.removeEventListener('pagehide', handlePageHideOrUnload)
+  window.removeEventListener('beforeunload', handlePageHideOrUnload)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   if (autoSyncTimer !== null) {
     window.clearTimeout(autoSyncTimer)
     autoSyncTimer = null
@@ -437,9 +538,27 @@ onBeforeUnmount(() => {
 })
 
 watch(() => state.ui.settingsOpen, open => {
-  if (!open) return
-  syncFromStore()
+  if (!open) {
+    if (!validSettings.value) rollbackInvalidDraft(false)
+    else flushPendingSync()
+    return
+  }
+  if (
+    !shouldSkipStoreResyncOnOpen({
+      hasPendingTimer: autoSyncTimer !== null,
+      saving: saving.value,
+      dirty: dirty.value,
+      validSettings: validSettings.value
+    })
+  ) {
+    syncFromStore()
+  }
   loadLiveStatus()
+})
+
+defineExpose({
+  flushPendingSync,
+  rollbackInvalidDraft
 })
 </script>
 
@@ -452,12 +571,13 @@ watch(() => state.ui.settingsOpen, open => {
       :shape="currentIslandShape"
       :anchor="normalizeNotchAnchor(anchor)"
       :appearance="appearance"
-      :sync-state="syncState"
-      :sync-message="syncMessage"
+      :sync-state="effectiveSyncState"
+      :sync-message="effectiveSyncMessage"
+      :retry-label="!validSettings ? '恢复已生效值' : '重试'"
       :orca-account-count="orcaAccountCount"
       :peripheral-count="peripherals.length"
       @update:active-zone="emit('update:activeZone', $event)"
-      @retry-sync="save"
+      @retry-sync="onBenchRetryOrRollback"
     />
 
     <!-- 热区 1：材质表面（两行独立互斥主题 + 三形态 + 动效 + 会议隐身） -->
@@ -564,7 +684,10 @@ watch(() => state.ui.settingsOpen, open => {
             </p>
           </div>
         </GsapPresence>
-        <p v-if="!validTelemetry" class="inline-feedback error" role="alert">开启胶囊微读数时，请至少勾选一项系统指标。</p>
+        <div v-if="!validTelemetry" class="inline-feedback error validation-feedback-row" role="alert">
+          <span>开启胶囊微读数时，请至少勾选一项系统指标。</span>
+          <button type="button" class="btn btn-sm" @click="rollbackInvalidDraft(false)">恢复已生效值</button>
+        </div>
       </div>
 
       <div data-setting-anchor="peripheral-battery" class="card zone-card">
@@ -654,14 +777,17 @@ watch(() => state.ui.settingsOpen, open => {
     <!-- 热区 4：Orca 环快捷调校与完整管理入口 -->
     <div v-show="props.activeZone === 'orca'" class="zone-panel" role="tabpanel" aria-label="Orca 双账号同屏看板快捷设置">
       <div class="card zone-card">
-        <label class="set-row switch-row">
+        <div class="set-row">
           <span class="set-text">
             <span class="set-label">胶囊显示 Orca 双账号状态环</span>
             <span class="set-desc">Orca 双账号同屏看板：开启后可在灵动岛胶囊右侧实时呈现双账号配额同心环，悬停或点击即可岛内无头切号。</span>
           </span>
-          <input v-model="appearance.showOrcaAccounts" class="sr-only" type="checkbox" />
-          <MotionSwitch :checked="appearance.showOrcaAccounts" as-decorative />
-        </label>
+          <MotionSwitch
+            :checked="appearance.showOrcaAccounts"
+            label="胶囊显示 Orca 双账号状态环"
+            @toggle="onToggleShowOrcaQuick"
+          />
+        </div>
         <div class="set-row">
           <span class="set-text">
             <span class="set-label">置顶对比账号、审批与智能体脉冲</span>
@@ -707,9 +833,10 @@ watch(() => state.ui.settingsOpen, open => {
             <input v-model.number="leaveMs" class="control" type="number" min="100" max="4000" />
           </label>
         </div>
-        <p v-if="!validTiming" class="inline-feedback error" role="alert">
-          展开延时需为 100–2000 毫秒，收起延时需为 100–4000 毫秒，大小需为 75%–125%。
-        </p>
+        <div v-if="!validTiming" class="inline-feedback error validation-feedback-row" role="alert">
+          <span>展开延时需为 100–2000 毫秒，收起延时需为 100–4000 毫秒，大小需为 75%–125%。</span>
+          <button type="button" class="btn btn-sm" @click="rollbackInvalidDraft(false)">恢复已生效值</button>
+        </div>
 
         <div class="set-row">
           <span class="set-text">
@@ -771,6 +898,14 @@ watch(() => state.ui.settingsOpen, open => {
 
 .zone-card {
   margin-top: 4px;
+}
+
+.validation-feedback-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .telemetry-select-wrap {
@@ -1031,8 +1166,8 @@ watch(() => state.ui.settingsOpen, open => {
   height: 7px;
   margin-top: 6px;
   border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 0 3px rgb(52 211 153 / 0.22);
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-weak);
 }
 
 .privacy-status-copy {

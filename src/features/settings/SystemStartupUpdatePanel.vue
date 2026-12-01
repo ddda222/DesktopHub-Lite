@@ -7,8 +7,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { version as appVersion } from '../../../package.json'
 import MotionSwitch from '@/components/MotionSwitch.vue'
-import { defaultIslandAppearance, invokeHost, isDesktop } from '@/lib/desktop/desktop'
-import { pushToast, state } from '@/store'
+import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
+import { pushToast, saveIslandAppearancePatch, state } from '@/store'
 
 interface StartupStatusPayload {
   enabled: boolean
@@ -82,24 +82,9 @@ async function takeoverStartupForCurrent(): Promise<void> {
 async function toggleAutoCheckUpdates(): Promise<void> {
   if (autoCheckBusy.value) return
   const next = !state.ui.islandAppearance.autoCheckUpdates
-  const nextAppearance = {
-    ...defaultIslandAppearance(),
-    ...state.ui.islandAppearance,
-    autoCheckUpdates: next
-  }
   autoCheckBusy.value = true
   try {
-    if (!isDesktop) {
-      state.ui.islandAppearance = nextAppearance
-      return
-    }
-    await invokeHost('save_island_appearance', {
-      appearance: nextAppearance,
-      anchor: state.ui.islandAnchor,
-      hoverMs: state.ui.islandHoverMs,
-      leaveMs: state.ui.islandLeaveMs,
-      reducedMotion: state.ui.islandReducedMotion
-    })
+    await saveIslandAppearancePatch({ autoCheckUpdates: next })
   } catch (error) {
     pushToast(String(error), 'error')
   } finally {

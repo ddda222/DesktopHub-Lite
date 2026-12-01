@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { gsap } from '@/lib/gsapMotion'
-import { buildNotchPath, type NotchAnchor } from '../notchPath'
+import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 
 export type IslandVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon' | 'liquid-glass'
 export type BreathState = 'idle' | 'expanding' | 'working' | 'question'
@@ -180,12 +180,18 @@ watch(
       killBreathAnimation()
       return
     }
-    // 展开瞬间触发单次 420ms 边缘轻扫高光
+    // 展开瞬间触发单次 420ms 边缘轻扫高光；若中途收起打断，立即中止残留扫光并恢复既有状态
     if (prevShape === 'compact' && nextShape === 'expanded') {
       expandSweepActive.value = true
       nextTick(() => {
         if (!unmounted && expandSweepActive.value) playExpandSweep()
       })
+    } else if (prevShape === 'expanded' && nextShape === 'compact' && expandSweepActive.value) {
+      expandSweepActive.value = false
+      killBreathAnimation()
+      if (props.breathState === 'working' || props.breathState === 'question') {
+        startBreathLoop(props.breathState)
+      }
     }
     if (prevShape === 'line') return
     // 展开与收起过渡时为星舰准星与霓虹内环增加顺滑呼吸流光，避免硬切换感。
@@ -280,12 +286,13 @@ const contours = computed(() => {
   const midY = h / 2
   // 基于实际高度平滑插值 0..1 展开进度，消除展开/收起临界高度的边角参数阶跃。
   const expandRatio = Math.max(0, Math.min(1, (h - 34) / 86))
-  // 未显式传入 earTension 时按形态自动微调：收起稳态 0.56，展开/运动态拉升至 0.64，细线态收敛至 0.48
-  const autoEarTension = line
-    ? 0.48
-    : props.moving || expanded
-      ? 0.64
-      : 0.56 + (0.64 - 0.56) * expandRatio
+  // 与 LiquidGlassBackdrop / CapsuleOrbitTrack 共享同一耳翼张力公式，零曲线微差
+  const autoEarTension = resolveAutoEarTension({
+    line,
+    expanded,
+    moving: props.moving,
+    expandRatio
+  })
   const earTension = typeof props.earTension === 'number' && Number.isFinite(props.earTension)
     ? props.earTension
     : autoEarTension

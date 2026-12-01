@@ -266,6 +266,68 @@ export function shouldRunRenderLoop(params: RenderLoopParams): boolean {
 }
 
 /**
+ * 判定液态玻璃光学画布是否处于需要逐帧重绘的活跃过渡期：
+ * - 几何尺寸动画 / 页面切换始终属于过渡期；
+ * - 方案 A 横向避让仅在「正在滑出」或「正在回弹归位（offsetPx===0 且视觉仍活跃）」两段 180ms 过渡期活跃；
+ * - 滑开后停驻在侧边稳态（dodgeSlidingOut=false 且 effectiveDodgeOffsetPx!==0）立即返回 false，保障静默态 0% GPU 空转。
+ */
+export function isLiquidGlassTransitioning(params: {
+  geometryMoving: boolean
+  pageSwitching: boolean
+  dodgeSlidingOut: boolean
+  dodgeVisualActive: boolean
+  effectiveDodgeOffsetPx: number
+}): boolean {
+  const dodgeTransitioning =
+    params.dodgeSlidingOut || (params.dodgeVisualActive && params.effectiveDodgeOffsetPx === 0)
+  return Boolean(params.geometryMoving || params.pageSwitching || dodgeTransitioning)
+}
+
+/**
+ * 根据实时渲染尺寸与终态 props 尺寸动态计算背景帧采样切片，
+ * 消除展开/收起 250ms 过渡中途的背景短暂拉伸，稳态下与原 slice 100% 一致。
+ */
+export function resolveEffectiveGlassSlice(params: {
+  sliceX: number
+  sliceY: number
+  sliceW: number
+  sliceH: number
+  drawnWidth: number
+  drawnHeight: number
+  targetWidth: number
+  targetHeight: number
+  anchor?: 'left' | 'center' | 'right'
+}): { x: number; y: number; w: number; h: number } {
+  const sx = Number.isFinite(params.sliceX) ? Math.max(0, Math.min(0.99, params.sliceX)) : 0
+  const sy = Number.isFinite(params.sliceY) ? Math.max(0, Math.min(0.99, params.sliceY)) : 0
+  const sw = Number.isFinite(params.sliceW) ? Math.max(0.01, Math.min(1, params.sliceW)) : 1
+  const sh = Number.isFinite(params.sliceH) ? Math.max(0.01, Math.min(1, params.sliceH)) : 1
+  const scaleW =
+    Number.isFinite(params.targetWidth) && params.targetWidth > 0 && Number.isFinite(params.drawnWidth) && params.drawnWidth > 0
+      ? Math.max(0.05, Math.min(1.5, params.drawnWidth / params.targetWidth))
+      : 1
+  const scaleH =
+    Number.isFinite(params.targetHeight) && params.targetHeight > 0 && Number.isFinite(params.drawnHeight) && params.drawnHeight > 0
+      ? Math.max(0.05, Math.min(1.5, params.drawnHeight / params.targetHeight))
+      : 1
+  const w = Math.max(0.01, Math.min(1, sw * scaleW))
+  const h = Math.max(0.01, Math.min(1, sh * scaleH))
+  const deltaW = sw - w
+  const rawX =
+    params.anchor === 'left'
+      ? sx
+      : params.anchor === 'right'
+        ? sx + deltaW
+        : sx + deltaW * 0.5
+  return {
+    x: Math.max(0, Math.min(1 - w, rawX)),
+    y: Math.max(0, Math.min(1 - h, sy)),
+    w,
+    h
+  }
+}
+
+/**
  * 计算圆角矩形胶囊/面板的 SDF 边缘透镜折射几何参数。
  *
  * - 边缘过渡带严格钳位在 10~16px 之间；
@@ -860,6 +922,15 @@ export function createLiquidGlassShaderEngine(
           // 忽略上下文已销毁时的清理异常
         }
         resources = null
+      }
+      // 主动释放 WebGL 上下文配额，防止高频切换主题/形态在 GC 前触及浏览器上下文上限
+      try {
+        if (!glCtx.isContextLost()) {
+          const loseExt = glCtx.getExtension('WEBGL_lose_context') as { loseContext?: () => void } | null
+          loseExt?.loseContext?.()
+        }
+      } catch {
+        // 忽略扩展不可用或上下文已释放异常
       }
     }
   }
