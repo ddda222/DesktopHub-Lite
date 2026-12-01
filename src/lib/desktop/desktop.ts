@@ -85,6 +85,8 @@ export interface OrcaStatusSnapshot {
   workingCount: number
   blockedCount: number
   waitingCount: number
+  /** 正在运行中的 Orca 子代理数量（可选，兼容旧版宿主快照） */
+  subagentWorkingCount?: number
   phase: 'idle' | 'working' | 'waiting' | 'blocked'
   label: string
   tooltip: string
@@ -124,6 +126,20 @@ export interface OrcaAccountsSnapshot {
 
 /** Orca 会话关键状态脉冲提醒 */
 export interface OrcaPulseNotice {
+  /** 动态条目唯一标识（可选，缺失时由前端按 sessionId + timestampMs 生成） */
+  id?: string
+  /** 所属项目名称 */
+  projectName?: string
+  /** 工作区名称 */
+  workspaceName?: string
+  /** 用于切回对应 Orca 工作树的选择器 */
+  worktreeSelector?: string | null
+  /** 分层展示的状态短标签（如：已完成 / 等待回答 / 已阻塞） */
+  statusLabel?: string
+  /** 清洗后的单行精炼摘要 */
+  oneLineSummary?: string
+  /** 完整任务结果详情正文 */
+  fullDetails?: string
   sessionId: string
   phase: 'done' | 'waiting' | 'blocked'
   title: string
@@ -506,4 +522,25 @@ export async function onCursorDodgeState(
   handler: (state: DodgeStatePayload) => void
 ): Promise<() => void> {
   return listenHost<DodgeStatePayload>('island-dodge-state', handler)
+}
+
+/** 激活并切至指定的 Orca 工作树项目；浏览器预览模式下安全降级无副作用。 */
+export async function activateOrcaWorktree(selector?: string | null): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('activate_orca_worktree', { selector: selector ?? null })
+}
+
+/** 复制灵动岛内文本到系统剪贴板；桌面端走宿主通道，浏览器端安全降级调用 Clipboard API。 */
+export async function copyIslandText(text: string): Promise<void> {
+  if (isDesktop) {
+    await invokeHost('copy_island_text', { text })
+    return
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      // 浏览器预览未授予剪贴板权限时静默降级，避免抛出未捕获异常
+    }
+  }
 }

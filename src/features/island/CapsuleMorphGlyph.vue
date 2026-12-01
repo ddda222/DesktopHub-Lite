@@ -48,6 +48,18 @@ const SHAPES: Record<string, { d: string; arc: string; spin: boolean; color: str
     spin: true,
     color: 'var(--accent)'
   },
+  pulse: {
+    d: 'M6.6 12.3 L8.7 10.2 L11 12.5 L15.9 7.5 L17.8 9.4 L11 16.2 Z',
+    arc: '0% 100%',
+    spin: false,
+    color: 'var(--success)'
+  },
+  question: {
+    d: 'M6.5 7.5 H17.5 A1.5 1.5 0 0 1 19 9 V14.5 A1.5 1.5 0 0 1 17.5 16 H11.5 L8.2 18.8 L8.5 16 H6.5 A1.5 1.5 0 0 1 5 14.5 V9 A1.5 1.5 0 0 1 6.5 7.5 Z',
+    arc: '0% 72%',
+    spin: true,
+    color: 'var(--accent)'
+  },
   success: {
     d: 'M6.8 12.2 L8.8 10.2 L11 12.4 L15.8 7.6 L17.6 9.4 L11 16 Z',
     arc: '0% 100%',
@@ -64,7 +76,15 @@ const SHAPES: Record<string, { d: string; arc: string; spin: boolean; color: str
 
 function resolveKey(): string {
   if (props.kind === 'feedback') return props.error ? 'error' : 'success'
-  if (props.kind === 'working' || props.kind === 'quick-ocr' || props.kind === 'approval') return props.kind
+  if (
+    props.kind === 'working' ||
+    props.kind === 'quick-ocr' ||
+    props.kind === 'approval' ||
+    props.kind === 'pulse' ||
+    props.kind === 'question'
+  ) {
+    return props.kind
+  }
   return 'idle'
 }
 
@@ -72,9 +92,10 @@ function syncVisual(instant = false): void {
   const core = corePathEl.value
   const arc = arcPathEl.value
   if (!core || !arc) return
-  const cfg = SHAPES[resolveKey()] ?? SHAPES.idle
+  const key = resolveKey()
+  const cfg = SHAPES[key] ?? SHAPES.idle
   const dur = instant || props.reduced ? 0.001 : 0.36
-  activeColor.value = cfg.color
+  activeColor.value = key === 'pulse' && props.error ? 'var(--danger)' : cfg.color
 
   const hasDeterminateProgress =
     props.kind === 'working' && typeof props.progress === 'number' && Number.isFinite(props.progress)
@@ -108,7 +129,7 @@ function syncVisual(instant = false): void {
   } else {
     spinTween?.kill()
     spinTween = null
-    gsap.set(arc, { rotation: 0, transformOrigin: '50% 50%' })
+    gsap.set(arc, { rotation: 0, clearProps: 'transform' })
   }
 }
 

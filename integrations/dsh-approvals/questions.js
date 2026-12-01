@@ -4,6 +4,30 @@ function context(session, id) {
   return [session?.header?.cwd, id || session?.id].filter(Boolean).join(' · ')
 }
 
+// 从会话工作目录提取末级目录名作为项目名，供灵动岛卡片分组展示。
+function projectNameFromCwd(cwd) {
+  if (typeof cwd !== 'string') return ''
+  const trimmed = cwd.trim().replace(/[\\/]+$/, '')
+  if (!trimmed) return ''
+  const parts = trimmed.split(/[\\/]/)
+  return parts[parts.length - 1] || ''
+}
+
+// 区分主会话与子代理角色标签，避免子代理提问被静默丢弃或误标为主会话。
+function roleLabelForSession(session) {
+  return session?.header?.origin === 'subagent'
+    ? (session?.header?.role || '子代理')
+    : '主会话'
+}
+
+function questionMeta(session) {
+  return {
+    projectName: projectNameFromCwd(session?.header?.cwd),
+    roleLabel: roleLabelForSession(session),
+    replyMode: 'direct',
+  }
+}
+
 function questionItem(item) {
   const intent = item.intent
   const fixed = intent?.kind === 'approval'
@@ -31,10 +55,18 @@ function canAnswer(items, originals) {
   })
 }
 
-function noticePayload(title, details, location) {
+function noticePayload(title, details, location, meta = {}) {
   // 过长的普通消息在 DSH 保留全文，提醒只传与提问有关的内容。
   const excerpt = details.length > 12000 ? details.slice(0, 6000) + '\n…\n' + details.slice(-6000) : details
-  return JSON.stringify({ kind: 'notice', title, details: excerpt, context: location })
+  return JSON.stringify({
+    kind: 'notice',
+    title,
+    details: excerpt,
+    context: location,
+    projectName: meta.projectName || '',
+    roleLabel: meta.roleLabel || '主会话',
+    replyMode: meta.replyMode || 'direct',
+  })
 }
 
 function asksForReply(text) {
@@ -52,15 +84,25 @@ export function registerQuestions(ctx, lifetime, send, report) {
     request.signal?.throwIfAborted()
     const signal = request.signal ? AbortSignal.any([lifetime, request.signal]) : lifetime
     const items = request.questions.map(questionItem)
-    const location = context(request.agent?.session, request.agent?.id)
+    const session = request.agent?.session
+    const meta = questionMeta(session)
+    const location = context(session, request.agent?.id)
     const title = items.length === 1 ? items[0].question : `DSH 有 ${items.length} 个问题`
-    const payload = JSON.stringify({ source: 'DSH', kind: 'questions', tool: '提问', title,
-      context: location, details: '', questions: items })
+    const payload = JSON.stringify({
+      source: 'DSH',
+      kind: 'questions',
+      tool: '提问',
+      title,
+      context: location,
+      details: '',
+      questions: items,
+      ...meta,
+    })
     if (Buffer.byteLength(payload) > maxBytes || !canAnswer(items, request.questions)) {
       // 完整问题由宿主处理，岛上仍然提示。看到摘要不能授予权限。
       const closed = new AbortController()
       const preview = items.map(q => q.question).join('\n')
-      void send(noticePayload('请在 DSH 查看完整问题', preview, location), AbortSignal.any([signal, closed.signal])).catch(() => {})
+      void send(noticePayload('请在 DSH 查看完整问题', preview, location, meta), AbortSignal.any([signal, closed.signal])).catch(() => {})
       try { return await next() } finally { closed.abort() }
     }
     report('question-forwarding')
@@ -84,7 +126,6 @@ export function registerQuestions(ctx, lifetime, send, report) {
   }
   ctx.on('session/disposed', clear)
   ctx.on('session/event', (session, event) => {
-    if (session.header?.origin === 'subagent') return
     if (event.type === 'turn/start' || event.type === 'user/message') {
       clear(session)
     } else if (event.type === 'assistant/message') {
@@ -100,7 +141,7 @@ export function registerQuestions(ctx, lifetime, send, report) {
       const closed = new AbortController()
       notices.set(session, closed)
       const signal = AbortSignal.any([lifetime, closed.signal])
-      const payload = noticePayload('DSH 在对话中向你提问', pending.text, context(session))
+      const payload = noticePayload('DSH 在对话中向你提问', pending.text, context(session), questionMeta(session))
       void send(payload, signal).catch(() => {}).finally(() => {
         if (notices.get(session) === closed) notices.delete(session)
       })

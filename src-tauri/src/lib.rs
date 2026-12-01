@@ -620,6 +620,12 @@ fn set_orca_tracked_accounts(
     Ok(next)
 }
 
+/// 将灵动岛卡片的文案或答复复制到系统剪贴板。
+#[tauri::command]
+fn copy_island_text(app: AppHandle, text: String) -> Result<(), String> {
+    clipboard_service::copy_plain_text(&app, &text)
+}
+
 // ---------------------------------------------------------------- 应用命令
 
 #[tauri::command]
@@ -1680,7 +1686,9 @@ pub fn run() {
             approvals::setup::connect_approval_agent,
             approvals::setup::disconnect_approval_agent,
             approvals::orca::focus_orca_window,
+            approvals::orca::activate_orca_worktree,
             approvals::orca::orca_status,
+            copy_island_text,
             orca_accounts::orca_accounts_snapshot,
             orca_accounts::refresh_orca_accounts,
             orca_accounts::select_orca_account,

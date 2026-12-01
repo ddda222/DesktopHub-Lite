@@ -13,7 +13,12 @@ export const GOLDEN_PULSE_MS = 6180
 
 export type PulseSource = 'orca' | 'wechat' | 'mail' | 'notice'
 export type PulseTone = 'success' | 'warning' | 'accent'
-export type PulseAction = 'focus-orca' | 'open-wechat' | 'open-mail' | 'open-panel'
+export type PulseAction =
+  | 'focus-orca'
+  | 'open-orca-activity'
+  | 'open-wechat'
+  | 'open-mail'
+  | 'open-panel'
 
 export interface NotificationPulseInput {
   id: string
@@ -24,6 +29,14 @@ export interface NotificationPulseInput {
   action: PulseAction
   /** 初始是否处于悬停暂停状态（例如胶囊已悬停时新到达或跨源覆盖脉冲），默认 false。 */
   paused?: boolean
+  /** 分层展示的项目名（可选） */
+  projectName?: string
+  /** 分层展示的状态短标签（可选） */
+  statusLabel?: string
+  /** 清洗后的单行精炼摘要（可选） */
+  oneLineSummary?: string
+  /** 关联的 Orca 动态历史条目 ID（可选） */
+  activityId?: string
 }
 
 export interface NotificationPulseItem {
@@ -38,6 +51,14 @@ export interface NotificationPulseItem {
   remainingMs: number
   paused: boolean
   updatedAt: number
+  /** 分层展示的项目名（可选） */
+  projectName?: string
+  /** 分层展示的状态短标签（可选） */
+  statusLabel?: string
+  /** 清洗后的单行精炼摘要（可选） */
+  oneLineSummary?: string
+  /** 关联的 Orca 动态历史条目 ID（可选） */
+  activityId?: string
 }
 
 /** 触发或刷新一条 6.18 秒黄金通知脉冲。同源到达时就地更新文案并重置倒计时，避免反复收放抖动。 */
@@ -52,6 +73,10 @@ export function triggerNotificationPulse(
   const tone: PulseTone = incoming.tone ?? (incoming.source === 'orca' ? 'success' : 'accent')
   // 支持通过参数或输入字段显式指定初始暂停态，避免悬停期间新脉冲或跨源覆盖脉冲丢失暂停语义。
   const requestedPaused = paused ?? incoming.paused
+  const projectName = incoming.projectName?.trim() || undefined
+  const statusLabel = incoming.statusLabel?.trim() || undefined
+  const oneLineSummary = incoming.oneLineSummary?.trim() || undefined
+  const activityId = incoming.activityId?.trim() || undefined
 
   if (current && current.source === incoming.source) {
     const sameId = current.id === incoming.id
@@ -68,7 +93,11 @@ export function triggerNotificationPulse(
         count: sameId ? current.count : Math.min(99, current.count + 1),
         remainingMs: GOLDEN_PULSE_MS,
         paused: requestedPaused !== undefined ? Boolean(requestedPaused) : current.paused,
-        updatedAt: now
+        updatedAt: now,
+        projectName,
+        statusLabel,
+        oneLineSummary,
+        activityId
       }
     }
   }
@@ -86,7 +115,11 @@ export function triggerNotificationPulse(
       count: 1,
       remainingMs: GOLDEN_PULSE_MS,
       paused: Boolean(requestedPaused ?? false),
-      updatedAt: now
+      updatedAt: now,
+      projectName,
+      statusLabel,
+      oneLineSummary,
+      activityId
     }
   }
 }

@@ -1416,7 +1416,10 @@ await test('灵动岛架构红线：不放会议隐身按钮、Orca 通知不强
   const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
   assert.equal(islandSource.includes('hideFromCapture'), false)
   assert.equal(islandSource.includes('会议隐身'), false)
-  assert.ok(islandSource.includes("approval.value && approval.value.kind !== 'notice'"))
+  assert.ok(islandSource.includes("approvalItems.value.filter(item => item.kind !== 'notice')"))
+  assert.ok(islandSource.includes('questionCardOpen = ref(shouldAutoExpandForPrompt())'))
+  assert.ok(islandSource.includes('questionCardOpen.value && pendingPrompts.value.length > 0'))
+  assert.ok(islandSource.includes('OrcaActivityCard'))
   assert.ok(islandSource.includes('island-orca-pulse'))
   assert.ok(islandSource.includes('island-orca-accounts'))
   assert.ok(islandSource.includes('OrcaAccountRing'))
@@ -1610,5 +1613,211 @@ await test('第六轮二次复审回归：activateCapsule/runQuickAction 保留�
   assert.ok(suppressedMatch && suppressedMatch[0].includes('pausePulseCountdown(false)'), 'watch(suppressed) 应恢复脉冲倒计时')
   const refreshMatch = islandSource.match(/async function handleRefreshOrcaAccounts[\s\S]*?\n\}/)
   assert.ok(refreshMatch && refreshMatch[0].includes('snap.accounts.length > 0 || orcaAccountsSnapshot.value.accounts.length === 0'), 'handleRefreshOrcaAccounts 应在空结果/失败时保留已有缓存列表')
+})
+
+const orcaActivitySource = fs.readFileSync(new URL('../src/features/island/orcaActivity.ts', import.meta.url), 'utf8')
+const orcaActivityMod = ts.transpileModule(orcaActivitySource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const orcaActivityCtx = { exports: {} }
+vm.runInNewContext(orcaActivityMod, orcaActivityCtx)
+const orcaActivityApi = orcaActivityCtx.exports
+
+await test('第八轮 · OrcaActivity 动态历史队列：插入去重、上限 15 条、未读计数、标已读与清空', () => {
+  assert.equal(orcaActivityApi.MAX_ORCA_ACTIVITIES, 15)
+  let list = []
+  for (let i = 1; i <= 18; i++) {
+    const res = orcaActivityApi.pushOrcaActivity(list, {
+      id: `act-${i}`,
+      sessionId: `sess-${i}`,
+      projectName: `Proj-${i}`,
+      phase: i % 3 === 0 ? 'blocked' : 'done',
+      title: `Orca · Proj-${i}`,
+      summary: `Orca · 任务已完成 · 完成步骤 ${i}`,
+      tooltip: `详细内容 ${i}`,
+      timestampMs: 1000 + i
+    })
+    list = res.items
+  }
+  // 严格裁剪为 15 条，最新记录置顶且未读数为 15
+  assert.equal(list.length, 15)
+  assert.equal(list[0].id, 'act-18')
+  assert.equal(list[14].id, 'act-4')
+  assert.equal(orcaActivityApi.countUnreadOrcaActivities(list), 15)
+
+  // 同 ID 再次插入应去重并重新置顶为未读
+  const deduped = orcaActivityApi.pushOrcaActivity(
+    orcaActivityApi.markOrcaActivityRead(list, 'act-10'),
+    {
+      id: 'act-10',
+      sessionId: 'sess-10',
+      projectName: 'Proj-10',
+      phase: 'done',
+      title: 'Proj-10',
+      summary: 'Orca · 任务已完成 · 刷新摘要 10',
+      tooltip: '刷新详情 10',
+      timestampMs: 9999
+    }
+  )
+  list = deduped.items
+  assert.equal(list.length, 15)
+  assert.equal(list[0].id, 'act-10')
+  assert.equal(list[0].unread, true)
+  assert.equal(list.filter(item => item.id === 'act-10').length, 1)
+
+  // 单条标已读、全部已读与清空
+  list = orcaActivityApi.markOrcaActivityRead(list, 'act-10')
+  assert.equal(list[0].unread, false)
+  assert.equal(orcaActivityApi.countUnreadOrcaActivities(list), 14)
+
+  list = orcaActivityApi.markAllOrcaActivitiesRead(list)
+  assert.equal(orcaActivityApi.countUnreadOrcaActivities(list), 0)
+
+  list = orcaActivityApi.clearOrcaActivities()
+  assert.deepEqual([...list], [])
+  assert.equal(orcaActivityApi.countUnreadOrcaActivities(list), 0)
+})
+
+await test('第八轮 · formatOrcaPulseSegments 剥离冗余 Orca 前缀并保留项目名与精炼首句', () => {
+  assert.equal(
+    orcaActivityApi.stripRedundantOrcaPrefix('Orca · 任务已完成 · 修复了登录态校验'),
+    '修复了登录态校验'
+  )
+  assert.equal(
+    orcaActivityApi.stripRedundantOrcaPrefix('Orca · 等待回复 · 请确认部署目标'),
+    '请确认部署目标'
+  )
+
+  // 结构化字段优先且清洗首行
+  const structured = orcaActivityApi.formatOrcaPulseSegments({
+    sessionId: 's-1',
+    phase: 'done',
+    projectName: 'DesktopHub-Lite',
+    statusLabel: '已完成',
+    oneLineSummary: 'Orca · 任务已完成 · 新增 Orca 动态详情卡\n第二行详细补充',
+    title: 'Orca · 任务已完成',
+    summary: 'Orca · 任务已完成 · 兜底摘要',
+    tooltip: '完整说明',
+    timestampMs: 2000
+  })
+  assert.equal(structured.projectName, 'DesktopHub-Lite')
+  assert.equal(structured.statusLabel, '已完成')
+  assert.equal(structured.oneLineSummary, '新增 Orca 动态详情卡')
+
+  // 无结构化 projectName 时从 title 回退解析且不带 Orca 前缀
+  const fallback = orcaActivityApi.formatOrcaPulseSegments({
+    sessionId: 's-2',
+    phase: 'done',
+    title: 'Orca · MyWorkspace · 任务已完成',
+    summary: 'Orca · 任务已完成 · 完成构建与打包验证',
+    tooltip: '详情内容',
+    timestampMs: 3000
+  })
+  assert.equal(fallback.projectName, 'MyWorkspace')
+  assert.equal(fallback.statusLabel, '已完成')
+  assert.equal(fallback.oneLineSummary, '完成构建与打包验证')
+})
+
+await test('第八轮 · notificationPulse 支持 open-orca-activity 动作与结构化分层字段', () => {
+  const pulseSource = fs.readFileSync(new URL('../src/features/island/notificationPulse.ts', import.meta.url), 'utf8')
+  const pulseMod = ts.transpileModule(pulseSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const pulseCtx = { exports: {} }
+  vm.runInNewContext(pulseMod, pulseCtx)
+  const pulseApi = pulseCtx.exports
+
+  const first = pulseApi.triggerNotificationPulse(null, {
+    id: 'orca-p1',
+    source: 'orca',
+    summary: '已完成构建',
+    action: 'open-orca-activity',
+    projectName: 'ProjAlpha',
+    statusLabel: '已完成',
+    oneLineSummary: '已完成构建',
+    activityId: 'act-alpha-1'
+  }, 1000)
+
+  assert.equal(first.refreshedInPlace, false)
+  assert.equal(first.next.action, 'open-orca-activity')
+  assert.equal(first.next.projectName, 'ProjAlpha')
+  assert.equal(first.next.statusLabel, '已完成')
+  assert.equal(first.next.oneLineSummary, '已完成构建')
+  assert.equal(first.next.activityId, 'act-alpha-1')
+
+  // 同源刷新时覆盖结构化字段，不残留上一项目信息
+  const second = pulseApi.triggerNotificationPulse(first.next, {
+    id: 'orca-p2',
+    source: 'orca',
+    summary: '测试全绿',
+    action: 'open-orca-activity',
+    projectName: 'ProjBeta',
+    statusLabel: '已阻塞',
+    oneLineSummary: '等待确认',
+    activityId: 'act-beta-2'
+  }, 2000)
+
+  assert.equal(second.refreshedInPlace, true)
+  assert.equal(second.next.count, 2)
+  assert.equal(second.next.projectName, 'ProjBeta')
+  assert.equal(second.next.statusLabel, '已阻塞')
+  assert.equal(second.next.oneLineSummary, '等待确认')
+  assert.equal(second.next.activityId, 'act-beta-2')
+})
+
+await test('第八轮 · 提问队列纯逻辑：绝不强弹、胶囊轻提示、循环导航、回复通道与剪贴板格式化', () => {
+  // 1) 绝不暴力强弹大面板
+  assert.equal(orcaActivityApi.shouldAutoExpandForPrompt(), false)
+
+  // 2) 收起态胶囊轻提示文案
+  assert.equal(orcaActivityApi.formatQuestionCapsulePrompt([]), null)
+  const capsulePrompt = orcaActivityApi.formatQuestionCapsulePrompt([
+    { projectName: 'DesktopHub-Lite', source: 'Orca', title: '选择测试方案' },
+    { projectName: 'OtherRepo', source: 'Orca', title: '确认发布' }
+  ])
+  assert.equal(capsulePrompt.projectName, 'DesktopHub-Lite')
+  assert.equal(capsulePrompt.count, 2)
+  assert.equal(capsulePrompt.label, 'DesktopHub-Lite · 等待回答 · 2')
+  assert.ok(capsulePrompt.ariaText.includes('DesktopHub-Lite · 等待回答 · 2'))
+
+  // 3) < 1 / N > 安全循环导航
+  assert.equal(orcaActivityApi.stepQuestionIndex(0, -1, 3), 2)
+  assert.equal(orcaActivityApi.stepQuestionIndex(2, 1, 3), 0)
+  assert.equal(orcaActivityApi.stepQuestionIndex(0, 1, 3), 1)
+  assert.equal(orcaActivityApi.stepQuestionIndex(0, 1, 1), 0)
+  assert.equal(orcaActivityApi.stepQuestionIndex(0, 1, 0), 0)
+
+  // 4) 区分 direct 与 jump-confirm 回复通道
+  assert.equal(orcaActivityApi.resolvePromptReplyMode({}), 'direct')
+  assert.equal(orcaActivityApi.resolvePromptReplyMode({ replyMode: 'direct' }), 'direct')
+  assert.equal(orcaActivityApi.resolvePromptReplyMode({ replyMode: 'jump-confirm' }), 'jump-confirm')
+
+  // 5) 剪贴板答案格式化
+  const formatted = orcaActivityApi.formatAnswersForClipboard(
+    [
+      { id: 'q1', question: '选择构建目标？' },
+      { id: 'q2', question: '补充备注？' }
+    ],
+    [
+      { id: 'q1', selected: ['Windows x64'] },
+      { id: 'q2', selected: [], custom: '仅构建 release' }
+    ]
+  )
+  assert.ok(formatted.includes('1. 选择构建目标？'))
+  assert.ok(formatted.includes('回答：Windows x64'))
+  assert.ok(formatted.includes('2. 补充备注？'))
+  assert.ok(formatted.includes('回答：仅构建 release'))
+})
+
+await test('第八轮 · CapsuleMorphGlyph 补齐 pulse 与 question 矢量路径映射并杜绝退化圆点', () => {
+  const glyphSource = fs.readFileSync(new URL('../src/features/island/CapsuleMorphGlyph.vue', import.meta.url), 'utf8')
+  assert.ok(/pulse\s*:\s*\{[\s\S]*?d:\s*'M/.test(glyphSource), 'SHAPES 应定义 pulse 非空矢量路径')
+  assert.ok(/question\s*:\s*\{[\s\S]*?d:\s*'M/.test(glyphSource), 'SHAPES 应定义 question 非空矢量路径')
+  assert.ok(glyphSource.includes("props.kind === 'pulse'"), 'resolveKey 应显式映射 pulse')
+  assert.ok(glyphSource.includes("props.kind === 'question'"), 'resolveKey 应显式映射 question')
+
+  // 顺带校验新增与修改的视图组件不引入禁用 DOM backdrop-filter
+  const activityCardSource = fs.readFileSync(new URL('../src/features/island/OrcaActivityCard.vue', import.meta.url), 'utf8')
+  const questionFormSource = fs.readFileSync(new URL('../src/features/island/QuestionForm.vue', import.meta.url), 'utf8')
+  const approvalPromptSource = fs.readFileSync(new URL('../src/features/island/ApprovalPrompt.vue', import.meta.url), 'utf8')
+  for (const sfc of [activityCardSource, questionFormSource, approvalPromptSource]) {
+    assert.equal(/backdrop-filter\s*:/i.test(sfc), false, '组件严禁使用 DOM backdrop-filter')
+  }
 })
 if(failed)process.exitCode=1

@@ -6,7 +6,13 @@ pub(crate) mod setup;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::VecDeque, io::{Read, Write}, sync::Mutex, time::Duration};
+use std::{
+    collections::{HashSet, VecDeque},
+    io::{Read, Write},
+    path::PathBuf,
+    sync::Mutex,
+    time::Duration,
+};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tokio::sync::oneshot;
 
@@ -16,35 +22,67 @@ use questions::{Question, Response};
 const MAX_BYTES: usize = 128 * 1024;
 const WAIT: Duration = Duration::from_secs(240);
 const CHANGED: &str = "approvals-changed";
+const MAX_HANDLED_EXTERNAL_KEYS: usize = 256;
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
-enum Source { Codex, DSH, Orca }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Source { Codex, DSH, Orca }
 
-#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Kind { #[default] Approval, Questions, Notice }
+pub(crate) enum Kind { #[default] Approval, Questions, Notice }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct Request {
-    source: Source,
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Request {
+    pub(crate) source: Source,
     #[serde(default)]
-    kind: Kind,
+    pub(crate) kind: Kind,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    questions: Vec<Question>,
-    tool: String,
-    title: String,
-    context: String,
-    details: String,
+    pub(crate) questions: Vec<Question>,
+    pub(crate) tool: String,
+    pub(crate) title: String,
+    pub(crate) context: String,
+    pub(crate) details: String,
+    #[serde(default)]
+    pub(crate) project_name: String,
+    #[serde(default)]
+    pub(crate) role_label: String,
+    #[serde(default)]
+    pub(crate) reply_mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) worktree_selector: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) external_key: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Answer { Allow, Deny, Delegate, Answers(Vec<Response>) }
 
+/// 待处理项的应答投递目标：区分命名管道实时会话与 Orca 异步命令行回写/跳转确认。
+pub(crate) enum PendingTarget {
+    Pipe(oneshot::Sender<Answer>),
+    OrcaInbox {
+        msg_id: String,
+        run_id: Option<String>,
+        from_handle: Option<String>,
+        cli_path: PathBuf,
+    },
+    OrcaGate {
+        gate_id: String,
+        from_handle: Option<String>,
+        cli_path: PathBuf,
+    },
+    OrcaJumpConfirm {
+        #[allow(dead_code)]
+        session_id: String,
+    },
+}
+
 struct Pending {
     id: u64,
     request: Request,
-    reply: oneshot::Sender<Answer>,
+    target: PendingTarget,
 }
 
 #[derive(Default)]
@@ -56,16 +94,55 @@ struct Queue {
     revision: u64,
     ready: bool,
     visible: bool,
+    handled_external_keys: VecDeque<String>,
+    handled_external_set: HashSet<String>,
+}
+
+impl Queue {
+    fn is_handled(&self, key: &str) -> bool {
+        self.handled_external_set.contains(key)
+    }
+
+    fn mark_handled(&mut self, key: String) {
+        if self.handled_external_set.contains(&key) {
+            return;
+        }
+        if self.handled_external_keys.len() >= MAX_HANDLED_EXTERNAL_KEYS {
+            if let Some(oldest) = self.handled_external_keys.pop_front() {
+                self.handled_external_set.remove(&oldest);
+            }
+        }
+        self.handled_external_set.insert(key.clone());
+        self.handled_external_keys.push_back(key);
+    }
+
+    /// 按与管道队列一致的优先级插入（Notice 排在正式请求之后）。
+    fn insert_prioritized(&mut self, request: Request, target: PendingTarget) -> u64 {
+        self.revision += 1;
+        let id = self.revision;
+        let index = if request.kind == Kind::Notice {
+            self.pending.len()
+        } else {
+            self.pending
+                .iter()
+                .position(|p| p.request.kind == Kind::Notice)
+                .unwrap_or(self.pending.len())
+        };
+        self.pending.insert(index, Pending { id, request, target });
+        id
+    }
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Snapshot {
     revision: u64,
     count: usize,
     current: Option<Card>,
+    items: Vec<Card>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Card {
     id: String,
     #[serde(flatten)]
@@ -78,7 +155,7 @@ fn changed(app: &AppHandle) {
 
 pub(crate) fn visibility(app: &AppHandle, visible: bool) {
     let Some(state) = app.try_state::<Approvals>() else { return };
-    let mut q = state.0.lock().unwrap();
+    let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
     q.visible = visible;
     if visible || q.pending.is_empty() { return; }
     q.pending.clear(); // 关闭每条应答通道，立即交回原程序。
@@ -90,51 +167,276 @@ pub(crate) fn visibility(app: &AppHandle, visible: bool) {
 #[tauri::command]
 pub(crate) fn approval_snapshot(window: WebviewWindow, state: State<'_, Approvals>) -> Result<Snapshot, String> {
     if window.label() != BAR { return Err("请在灵动岛查看审批".into()); }
-    let mut q = state.0.lock().unwrap();
+    let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
     q.ready = true;
+    let items: Vec<Card> = q
+        .pending
+        .iter()
+        .map(|p| Card {
+            id: p.id.to_string(),
+            request: p.request.clone(),
+        })
+        .collect();
+    let current = items.first().cloned();
     Ok(Snapshot {
         revision: q.revision,
-        count: q.pending.len(),
-        current: q.pending.front().map(|p| Card { id: p.id.to_string(), request: p.request.clone() }),
+        count: items.len(),
+        current,
+        items,
     })
 }
 
+/// 幂等合并 Orca 多源捕获队列：保留已存在项、跳过已处理键、撤回源端已消失的旧项。
+fn sync_orca_queue(q: &mut Queue, desired: Vec<(Request, PendingTarget)>) -> bool {
+    let desired_keys: HashSet<String> = desired
+        .iter()
+        .filter_map(|(req, _)| req.external_key.clone())
+        .collect();
+
+    let mut dirty = false;
+    let prev_len = q.pending.len();
+    q.pending.retain(|p| {
+        if matches!(p.target, PendingTarget::Pipe(_)) {
+            return true;
+        }
+        p.request
+            .external_key
+            .as_deref()
+            .is_some_and(|key| desired_keys.contains(key))
+    });
+    if q.pending.len() != prev_len {
+        dirty = true;
+    }
+
+    for (req, target) in desired {
+        let Some(ref ext_key) = req.external_key else {
+            continue;
+        };
+        if q.is_handled(ext_key) {
+            continue;
+        }
+        if q.pending
+            .iter()
+            .any(|p| p.request.external_key.as_deref() == Some(ext_key.as_str()))
+        {
+            continue;
+        }
+        if q.pending.len() >= 32 {
+            break;
+        }
+        q.insert_prioritized(req, target);
+        dirty = true;
+    }
+
+    if dirty {
+        q.revision += 1;
+    }
+    dirty
+}
+
+/// 将本轮 Orca 捕获的待回答/待决策条目同步到灵动岛待处理队列。
+pub(crate) fn sync_orca_pending_items(app: &AppHandle, desired: Vec<(Request, PendingTarget)>) {
+    let Some(state) = app.try_state::<Approvals>() else { return };
+    let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
+    if !q.ready || !q.visible {
+        return;
+    }
+    let dirty = sync_orca_queue(&mut q, desired);
+    drop(q);
+    if dirty {
+        changed(app);
+    }
+}
+
+/// 校验前端提交的回答与目标请求是否匹配。
+fn validate_answer_for_request(request: &Request, answer: &Answer) -> Result<(), String> {
+    match (answer, request.kind) {
+        (Answer::Delegate, _) | (Answer::Allow | Answer::Deny, Kind::Approval) => Ok(()),
+        (Answer::Answers(values), Kind::Questions)
+            if questions::valid_answers(&request.questions, values) =>
+        {
+            if serde_json::to_vec(answer).map_err(|_| "无法读取回答")?.len() > MAX_BYTES {
+                return Err("回答过长，请缩短内容或回原应用回答".into());
+            }
+            Ok(())
+        }
+        _ => Err("回答与当前问题不匹配".into()),
+    }
+}
+
+/// 将待提交给 Orca CLI 的应答转为纯文本。
+fn format_orca_answer_text(request: &Request, answer: &Answer) -> Result<String, String> {
+    let text = match answer {
+        Answer::Answers(values) => questions::format_responses_as_text(&request.questions, values),
+        Answer::Allow => "同意放行".to_string(),
+        Answer::Deny => "拒绝".to_string(),
+        Answer::Delegate => String::new(),
+    };
+    let trimmed = text.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("请先选择选项或输入回答内容".into());
+    }
+    Ok(trimmed)
+}
+
 #[tauri::command]
-pub(crate) fn answer_approval(window: WebviewWindow, app: AppHandle, state: State<'_, Approvals>, id: String, answer: Answer) -> Result<(), String> {
+pub(crate) async fn answer_approval(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, Approvals>,
+    id: String,
+    answer: Answer,
+) -> Result<(), String> {
     if window.label() != BAR { return Err("请在灵动岛处理审批".into()); }
-    let mut q = state.0.lock().unwrap();
     let id: u64 = id.parse().map_err(|_| "审批编号无效")?;
-    if !q.visible || q.pending.front().map(|p| p.id) != Some(id) { return Err("这项审批已结束".into()); }
-    let request = &q.pending.front().unwrap().request;
-    match (&answer, request.kind) {
-        (Answer::Delegate, _) | (Answer::Allow | Answer::Deny, Kind::Approval) => {}
-        (Answer::Answers(values), Kind::Questions) if questions::valid_answers(&request.questions, values) => {
-            if serde_json::to_vec(&answer).map_err(|_| "无法读取回答")?.len() > MAX_BYTES {
-                return Err("回答过长，请缩短内容或回 DSH 回答".into());
+
+    enum Action {
+        ImmediatePipe(oneshot::Sender<Answer>, Answer),
+        ImmediateDone,
+        OrcaInboxReply {
+            msg_id: String,
+            run_id: Option<String>,
+            from_handle: Option<String>,
+            cli_path: PathBuf,
+            body: String,
+            ext_key: Option<String>,
+        },
+        OrcaGateResolve {
+            gate_id: String,
+            from_handle: Option<String>,
+            cli_path: PathBuf,
+            resolution: String,
+            ext_key: Option<String>,
+        },
+    }
+
+    let action = {
+        let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(pos) = q.pending.iter().position(|p| p.id == id) else {
+            return Err("这项审批已结束".into());
+        };
+        if !q.visible {
+            return Err("这项审批已结束".into());
+        }
+        validate_answer_for_request(&q.pending[pos].request, &answer)?;
+
+        let is_delegate = matches!(answer, Answer::Delegate);
+        let needs_async_cli = !is_delegate
+            && matches!(
+                q.pending[pos].target,
+                PendingTarget::OrcaInbox { .. } | PendingTarget::OrcaGate { .. }
+            );
+
+        if needs_async_cli {
+            let entry = &q.pending[pos];
+            let body_text = format_orca_answer_text(&entry.request, &answer)?;
+            let ext_key = entry.request.external_key.clone();
+            match &entry.target {
+                PendingTarget::OrcaInbox { msg_id, run_id, from_handle, cli_path } => {
+                    Action::OrcaInboxReply {
+                        msg_id: msg_id.clone(),
+                        run_id: run_id.clone(),
+                        from_handle: from_handle.clone(),
+                        cli_path: cli_path.clone(),
+                        body: body_text,
+                        ext_key,
+                    }
+                }
+                PendingTarget::OrcaGate { gate_id, from_handle, cli_path } => {
+                    Action::OrcaGateResolve {
+                        gate_id: gate_id.clone(),
+                        from_handle: from_handle.clone(),
+                        cli_path: cli_path.clone(),
+                        resolution: body_text,
+                        ext_key,
+                    }
+                }
+                PendingTarget::Pipe(_) | PendingTarget::OrcaJumpConfirm { .. } => unreachable!(),
+            }
+        } else {
+            let pending = q.pending.remove(pos).unwrap();
+            if let Some(key) = pending.request.external_key {
+                q.mark_handled(key);
+            }
+            q.revision += 1;
+            match pending.target {
+                PendingTarget::Pipe(reply) => Action::ImmediatePipe(reply, answer),
+                PendingTarget::OrcaInbox { .. }
+                | PendingTarget::OrcaGate { .. }
+                | PendingTarget::OrcaJumpConfirm { .. } => Action::ImmediateDone,
             }
         }
-        _ => return Err("回答与当前问题不匹配".into()),
+    };
+
+    match action {
+        Action::ImmediatePipe(reply, ans) => {
+            let result = reply.send(ans);
+            changed(&app);
+            result.map_err(|_| "原任务已撤回审批".into())
+        }
+        Action::ImmediateDone => {
+            changed(&app);
+            Ok(())
+        }
+        Action::OrcaInboxReply { msg_id, run_id, from_handle, cli_path, body, ext_key } => {
+            let res = tauri::async_runtime::spawn_blocking(move || {
+                orca::reply_inbox_question(
+                    &cli_path,
+                    &msg_id,
+                    run_id.as_deref(),
+                    from_handle.as_deref(),
+                    &body,
+                )
+            })
+            .await
+            .map_err(|_| "回传 Orca 回答中断".to_string())?;
+            res?;
+
+            let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = q.pending.iter().position(|p| p.id == id) {
+                let removed = q.pending.remove(pos).unwrap();
+                if let Some(key) = removed.request.external_key.or(ext_key) {
+                    q.mark_handled(key);
+                }
+                q.revision += 1;
+            } else if let Some(key) = ext_key {
+                q.mark_handled(key);
+            }
+            drop(q);
+            changed(&app);
+            Ok(())
+        }
+        Action::OrcaGateResolve { gate_id, from_handle, cli_path, resolution, ext_key } => {
+            let res = tauri::async_runtime::spawn_blocking(move || {
+                orca::resolve_gate(&cli_path, &gate_id, from_handle.as_deref(), &resolution)
+            })
+            .await
+            .map_err(|_| "提交 Orca 决策门中断".to_string())?;
+            res?;
+
+            let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = q.pending.iter().position(|p| p.id == id) {
+                let removed = q.pending.remove(pos).unwrap();
+                if let Some(key) = removed.request.external_key.or(ext_key) {
+                    q.mark_handled(key);
+                }
+                q.revision += 1;
+            } else if let Some(key) = ext_key {
+                q.mark_handled(key);
+            }
+            drop(q);
+            changed(&app);
+            Ok(())
+        }
     }
-    let pending = q.pending.pop_front().unwrap();
-    q.revision += 1;
-    drop(q);
-    let result = pending.reply.send(answer);
-    changed(&app);
-    result.map_err(|_| "原任务已撤回审批".into())
 }
 
 fn enqueue(app: &AppHandle, request: Request) -> Option<(u64, oneshot::Receiver<Answer>)> {
     let state = app.state::<Approvals>();
-    let mut q = state.0.lock().unwrap();
+    let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
     if !q.ready || !q.visible || q.pending.len() >= 32 { return None; }
-    q.revision += 1;
-    let id = q.revision;
     let (reply, receive) = oneshot::channel();
-    // 聊天中的问句是提醒，等待用户输入的正式请求优先。
-    let index = if request.kind == Kind::Notice { q.pending.len() } else {
-        q.pending.iter().position(|p| p.request.kind == Kind::Notice).unwrap_or(q.pending.len())
-    };
-    q.pending.insert(index, Pending { id, request, reply });
+    let id = q.insert_prioritized(request, PendingTarget::Pipe(reply));
     drop(q);
     changed(app);
     Some((id, receive))
@@ -142,7 +444,7 @@ fn enqueue(app: &AppHandle, request: Request) -> Option<(u64, oneshot::Receiver<
 
 fn withdraw(app: &AppHandle, id: u64) {
     let state = app.state::<Approvals>();
-    let mut q = state.0.lock().unwrap();
+    let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(index) = q.pending.iter().position(|p| p.id == id) {
         q.pending.remove(index);
         q.revision += 1;
@@ -164,6 +466,39 @@ fn text_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key)?.as_str().filter(|v| !v.trim().is_empty())
 }
 
+/// 从路径文本中提取末级目录名作为兜底项目名。
+fn path_basename(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn derive_project_name(input: &Value, context: &str) -> String {
+    if let Some(explicit) = text_field(input, "projectName") {
+        return explicit.trim().to_string();
+    }
+    if let Some(cwd) = text_field(input, "cwd") {
+        if let Some(name) = path_basename(cwd) {
+            return name;
+        }
+    }
+    if let Some(first) = context.split(" · ").next().map(str::trim) {
+        if first.contains(['/', '\\', ':']) {
+            if let Some(name) = path_basename(first) {
+                return name;
+            }
+        }
+    }
+    String::new()
+}
+
 fn adapter_request(source: Source, question_channel: bool) -> Option<Request> {
     let mut bytes = Vec::new();
     std::io::stdin().take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
@@ -180,10 +515,30 @@ fn adapter_request(source: Source, question_channel: bool) -> Option<Request> {
             Kind::Notice => Vec::new(),
             Kind::Approval => return None,
         };
-        return Some(Request { source, kind, questions, tool: "提问".into(),
+        let context = text_field(&input, "context").unwrap_or_default().to_string();
+        let project_name = derive_project_name(&input, &context);
+        let role_label = text_field(&input, "roleLabel")
+            .unwrap_or("主会话")
+            .trim()
+            .to_string();
+        let reply_mode = text_field(&input, "replyMode")
+            .unwrap_or("direct")
+            .trim()
+            .to_string();
+        return Some(Request {
+            source,
+            kind,
+            questions,
+            tool: "提问".into(),
             title: text_field(&input, "title")?.into(),
-            context: text_field(&input, "context").unwrap_or_default().into(),
-            details: input["details"].as_str().unwrap_or_default().into() });
+            context,
+            details: input["details"].as_str().unwrap_or_default().into(),
+            project_name,
+            role_label,
+            reply_mode,
+            worktree_selector: None,
+            external_key: None,
+        });
     }
     let (tool, title, details, context) = match source {
         Source::Codex => {
@@ -201,7 +556,29 @@ fn adapter_request(source: Source, question_channel: bool) -> Option<Request> {
             text_field(&input, "details")?.to_owned(), text_field(&input, "context")?.to_owned()),
         Source::Orca => return None,
     };
-    Some(Request { source, kind: Kind::Approval, questions: Vec::new(), tool: tool.into(), title, details, context })
+    let project_name = derive_project_name(&input, &context);
+    let role_label = text_field(&input, "roleLabel")
+        .unwrap_or("权限审批")
+        .trim()
+        .to_string();
+    let reply_mode = text_field(&input, "replyMode")
+        .unwrap_or("direct")
+        .trim()
+        .to_string();
+    Some(Request {
+        source,
+        kind: Kind::Approval,
+        questions: Vec::new(),
+        tool: tool.into(),
+        title,
+        details,
+        context,
+        project_name,
+        role_label,
+        reply_mode,
+        worktree_selector: None,
+        external_key: None,
+    })
 }
 
 /// 在注册 Tauri 单实例插件之前处理；关闭灵动岛时调用适配器不会启动主窗口。
@@ -229,4 +606,66 @@ pub(crate) fn run_adapter() -> bool {
     };
     let _ = writeln!(std::io::stdout().lock(), "{output}");
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_orca_req(ext_key: &str, kind: Kind) -> (Request, PendingTarget) {
+        (
+            Request {
+                source: Source::Orca,
+                kind,
+                questions: Vec::new(),
+                tool: "提问".into(),
+                title: ext_key.into(),
+                context: String::new(),
+                details: String::new(),
+                project_name: "Demo".into(),
+                role_label: "主会话".into(),
+                reply_mode: "direct".into(),
+                worktree_selector: None,
+                external_key: Some(ext_key.into()),
+            },
+            PendingTarget::OrcaJumpConfirm {
+                session_id: "s-1".into(),
+            },
+        )
+    }
+
+    #[test]
+    fn sync_orca_queue_merges_dedups_and_withdraws_idempotently() {
+        let mut q = Queue::default();
+        assert!(sync_orca_queue(&mut q, vec![mk_orca_req("k1", Kind::Questions)]));
+        assert_eq!(q.pending.len(), 1);
+        let rev1 = q.revision;
+
+        // 相同集合再次同步应幂等，不触发 revision 变更。
+        assert!(!sync_orca_queue(&mut q, vec![mk_orca_req("k1", Kind::Questions)]));
+        assert_eq!(q.revision, rev1);
+
+        // k1 已被处理后，再次同步应跳过。
+        q.pending.pop_front();
+        q.mark_handled("k1".into());
+        assert!(!sync_orca_queue(&mut q, vec![mk_orca_req("k1", Kind::Questions)]));
+        assert!(q.pending.is_empty());
+
+        // k2 入队后若源端消失，应自动撤回。
+        assert!(sync_orca_queue(&mut q, vec![mk_orca_req("k2", Kind::Questions)]));
+        assert_eq!(q.pending.len(), 1);
+        assert!(sync_orca_queue(&mut q, Vec::new()));
+        assert!(q.pending.is_empty());
+    }
+
+    #[test]
+    fn handled_external_keys_evicts_oldest_past_capacity() {
+        let mut q = Queue::default();
+        for i in 0..(MAX_HANDLED_EXTERNAL_KEYS + 5) {
+            q.mark_handled(format!("key-{i}"));
+        }
+        assert_eq!(q.handled_external_keys.len(), MAX_HANDLED_EXTERNAL_KEYS);
+        assert!(!q.is_handled("key-0"));
+        assert!(q.is_handled(&format!("key-{}", MAX_HANDLED_EXTERNAL_KEYS + 4)));
+    }
 }

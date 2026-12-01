@@ -19,6 +19,11 @@
 }
 .variant-blueprint:not(.expanded) :deep(.tel-seg:not(.is-thermal-alert) .tel-pre) { color: #bae6fd; }
 .variant-blueprint:not(.expanded) :deep(.tel-pre.accent) { color: #fde047; }
+.variant-blueprint:not(.expanded) .capsule-project-name { color: #f8fafc; }
+.variant-blueprint:not(.expanded) .capsule-pulse-status { color: #86efac; }
+.variant-blueprint:not(.expanded) .capsule-pulse-summary { color: #bae6fd; }
+.variant-blueprint:not(.expanded) .capsule-prompt-tail { color: #fde047; }
+.variant-blueprint:not(.expanded) .capsule-prompt-dot { background: #fde047; }
 .variant-blueprint:not(.expanded) :deep(.tel-bar-track),
 .variant-blueprint:not(.expanded) :deep(.tel-pulse-bar) { border-radius: 0; }
 .variant-blueprint .capsule-badge {
@@ -307,6 +312,11 @@
 }
 .variant-neon:not(.expanded) :deep(.tel-pre) { color: #00f0ff; }
 .variant-neon:not(.expanded) :deep(.tel-pre.accent) { color: #ff2bd6; }
+.variant-neon:not(.expanded) .capsule-project-name { color: #fff5fd; }
+.variant-neon:not(.expanded) .capsule-pulse-status { color: #00f0ff; }
+.variant-neon:not(.expanded) .capsule-pulse-summary { color: #e2e8f0; }
+.variant-neon:not(.expanded) .capsule-prompt-tail { color: #ff2bd6; }
+.variant-neon:not(.expanded) .capsule-prompt-dot { background: #ff2bd6; }
 .neon-sign {
   padding: 1px 6px;
   border-radius: 999px;

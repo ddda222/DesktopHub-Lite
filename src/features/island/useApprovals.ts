@@ -11,6 +11,16 @@ export interface ApprovalCard {
   context: string
   kind: 'approval' | 'questions' | 'notice'
   questions?: IslandQuestion[]
+  /** 所属项目名称（可选） */
+  projectName?: string
+  /** 来源角色标签（如：主会话 / 子代理 / 决策门 / 权限审批） */
+  roleLabel?: string
+  /** 回复通道模式：direct 直点即回 | jump-confirm 跳转确认 */
+  replyMode?: 'direct' | 'jump-confirm' | string
+  /** 关联工作树选择器 */
+  worktreeSelector?: string | null
+  /** 外部会话或提问关联键 */
+  externalKey?: string | null
 }
 
 export interface IslandQuestion {
@@ -18,7 +28,7 @@ export interface IslandQuestion {
   header: string
   question: string
   detail: string
-  options: { label: string; description: string }[]
+  options: { label: string; description: string; recommended?: boolean }[]
   multiSelect: boolean
   fixed: boolean
 }
@@ -30,6 +40,8 @@ interface Snapshot {
   revision: number
   count: number
   current: ApprovalCard | null
+  /** 完整待处理队列（新版宿主提供，旧版缺失时回退为 current 单元素数组） */
+  items?: ApprovalCard[]
 }
 
 export function useApprovals(report: (message: string) => void) {
@@ -55,18 +67,34 @@ export function useApprovals(report: (message: string) => void) {
   })
   onBeforeUnmount(() => { disposed = true; stop?.() })
 
-  async function answer(id: string, decision: ApprovalAnswer) {
-    if (busy.value || id !== snapshot.value.current?.id) return
+  const items = computed<ApprovalCard[]>(() => {
+    if (Array.isArray(snapshot.value.items)) return snapshot.value.items
+    return snapshot.value.current ? [snapshot.value.current] : []
+  })
+
+  async function answer(id: string, decision: ApprovalAnswer): Promise<boolean> {
+    const exists = items.value.some(item => item.id === id) || snapshot.value.current?.id === id
+    if (busy.value || !exists) return false
     busy.value = true
+    let ok = false
     try {
       await invokeHost('answer_approval', { id, answer: decision })
+      ok = true
     } catch (error) {
       report(String(error))
+      ok = false
     } finally {
       try { await refresh() } catch { report('无法同步审批结果') }
       busy.value = false
     }
+    return ok
   }
 
-  return { current: computed(() => snapshot.value.current), count: computed(() => snapshot.value.count), busy, answer }
+  return {
+    current: computed(() => snapshot.value.current),
+    items,
+    count: computed(() => snapshot.value.count),
+    busy,
+    answer
+  }
 }
