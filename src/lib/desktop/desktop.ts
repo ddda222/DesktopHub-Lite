@@ -189,7 +189,18 @@ export function defaultIslandAppearance(): IslandAppearance {
 }
 
 /** 宿主当前打开的弹层与设置窗口状态，由 Rust 持有并广播。 */
-export type SettingsSection = 'general' | 'apps' | 'clipboard' | 'translation' | 'audio' | 'mail' | 'approvals' | 'pack'
+export type SettingsSection =
+  | 'general'
+  | 'appearance'
+  | 'notifications'
+  | 'apps'
+  | 'clipboard'
+  | 'translation'
+  | 'system'
+  | 'audio'
+  | 'mail'
+  | 'approvals'
+  | 'pack'
 
 export interface UiState {
   islandExpanded: boolean

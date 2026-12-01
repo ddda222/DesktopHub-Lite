@@ -9,7 +9,7 @@
     "typecheck": "vue-tsc --noEmit",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:unit": "node scripts/verify-state.mjs && node --test scripts/verify-agent-settings.mjs && node scripts/verify-island-physics.mjs && node scripts/verify-theme-separation.mjs && node scripts/verify-cursor-dodge.mjs"
+    "test:unit": "node scripts/verify-state.mjs && node --test scripts/verify-agent-settings.mjs && node scripts/verify-island-physics.mjs && node scripts/verify-theme-separation.mjs && node scripts/verify-cursor-dodge.mjs && node scripts/verify-liquid-glass-shader.mjs && node scripts/verify-notch-svg.mjs && node --test scripts/verify-settings-workbench.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",

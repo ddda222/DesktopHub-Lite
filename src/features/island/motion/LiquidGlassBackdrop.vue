@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
  * 独立「液态玻璃（Liquid Glass）」底层光学画布组件：
- * - 严格渲染在独立底层 <canvas>（z-index: 0，pointer-events: none），与 DOM 文字/图标层彻底隔离，
- *   绝不在内容容器上常驻 will-change / filter: blur()，严守 100% 亚像素锐利度防模糊铁律；
- * - 共享与 LiquidSkin.vue / notchPath.ts 完全同源的单路径 SVG clip-path（支持 floating / notch / split 双壳体独立裁切，
- *   split 模式下严格按比例裁取背后采样帧的对应空间切片，中间 8px 透明缝隙彻底镂空无残影）；
- * - 按实时背景相对亮度 luma 动态调节暗罩透明度（深底 0.38 → 纯白网页 0.62），叠加顶部柔光折射层确保文字可读性。
+ * - 优先使用 WebGL2 / WebGL1 片元着色器渲染物理光学材质（SDF 边缘 10~16px 透镜折射、
+ *   中心文字阅读区严格 0 扭曲、外沿极克制冷白菲涅尔高光与微色散、阻尼光标水波涟漪）；
+ * - 若 WebGL 不可用或发生 webglcontextlost，自动无缝回退到独立 2D <canvas> 渲染路径，绝不黑屏或白块；
+ * - 严格事件驱动按需 requestAnimationFrame：仅在脏帧、过渡动画或未衰减完毕的光标涟漪期间运行，
+ *   静默态立即停帧实现 0% GPU/CPU 空转；
+ * - 共享与 LiquidSkin.vue / notchPath.ts 完全同源的单路径 SVG clip-path，绝不在容器层使用 filter: blur() 或常驻 will-change。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import type { LiquidGlassFrame } from '@/lib/desktop/desktop'
 import { buildNotchPath, type NotchAnchor } from '../notchPath'
 import {
@@ -15,6 +16,22 @@ import {
   computeLiquidGlassScrimAlpha,
   decodeRgbaBase64
 } from '../liquidGlassMath'
+import {
+  createLiquidGlassShaderEngine,
+  createRippleState,
+  hasActiveRipples,
+  pushRipple,
+  shouldRunRenderLoop,
+  stepRipples,
+  type LiquidGlassShaderEngine
+} from '../liquidGlassShader'
+
+export interface LiquidGlassRippleSignal {
+  x: number
+  y: number
+  strength?: number
+  seq: number
+}
 
 const props = withDefaults(defineProps<{
   width: number
@@ -30,30 +47,65 @@ const props = withDefaults(defineProps<{
   sliceY?: number
   sliceW?: number
   sliceH?: number
+  /** 是否处于减弱动效模式（关闭水波动画，仅渲染静态光学折射帧）。 */
+  reduced?: boolean
+  /** 外部是否处于几何尺寸或形态过渡期（驱动过渡期间平滑重绘）。 */
+  activeTransition?: boolean
+  /** 父级透传的响应式光标水波触发信号（seq 递增触发一次水波）。 */
+  rippleSignal?: LiquidGlassRippleSignal | null
 }>(), {
   contourMode: 'floating',
   anchor: 'center',
   sliceX: 0,
   sliceY: 0,
   sliceW: 1,
-  sliceH: 1
+  sliceH: 1,
+  reduced: false,
+  activeTransition: false,
+  rippleSignal: null
 })
 
 const rootEl = ref<HTMLDivElement | null>(null)
-const canvasEl = ref<HTMLCanvasElement | null>(null)
+const glCanvasEl = ref<HTMLCanvasElement | null>(null)
+const fallbackCanvasEl = ref<HTMLCanvasElement | null>(null)
+const glSupported = ref(true)
+const useWebGL = ref(true)
 const clipUid = 'lg-clip-' + useId().replace(/[^a-z0-9-]/gi, '')
+
 // 实时跟踪根容器渲染尺寸，避免动画期间提前跳到 props 终态尺寸造成肩部或底角被裁切。
 const drawnSize = reactive({
   width: props.width,
   height: props.height
 })
+
 let resizeObserver: ResizeObserver | null = null
+let reducedObserver: MutationObserver | null = null
+let reducedMediaQuery: MediaQueryList | null = null
 let hasObserved = false
 let offscreenCanvas: HTMLCanvasElement | null = null
 let offscreenCtx: CanvasRenderingContext2D | null = null
+let decodedPixels: Uint8ClampedArray | null = null
+let decodedWidth = 0
+let decodedHeight = 0
 let decodedSeq = -1
 let decodedReady = false
+let texUploadedSeq = -1
+let offscreenUploadedSeq = -1
 let drawFrameId = 0
+let dirtyFrame = true
+let lastRippleSeq = -1
+let shaderEngine: LiquidGlassShaderEngine | null = null
+const rippleState = createRippleState()
+
+/** 检测当前是否应进入减弱动效（reduced-motion）模式。 */
+function resolveReducedMotion(): boolean {
+  if (props.reduced) return true
+  if (typeof document !== 'undefined' && document.documentElement?.dataset?.reducedMotion === '1') {
+    return true
+  }
+  if (reducedMediaQuery?.matches) return true
+  return false
+}
 
 function syncDrawnSizeFromElement(): boolean {
   const el = rootEl.value
@@ -68,6 +120,25 @@ function syncDrawnSizeFromElement(): boolean {
     return true
   }
   return false
+}
+
+/** 计算与当前形态一致的逻辑圆角半径（px），同时供给 SVG 裁切与 WebGL SDF 边缘折射。 */
+function resolveContourRadius(
+  w: number,
+  h: number,
+  shape: 'line' | 'compact' | 'expanded',
+  contourMode: 'floating' | 'notch',
+  radius?: number
+): number {
+  if (contourMode === 'notch') {
+    const base = typeof radius === 'number' && Number.isFinite(radius) ? Math.max(0, radius) : 18
+    return Math.min(base, h / 2, w / 2)
+  }
+  const defaultRadius = shape === 'expanded' ? 18 : shape === 'line' ? 5 : 24
+  const baseRadius = typeof radius === 'number' && Number.isFinite(radius)
+    ? Math.max(0, radius)
+    : defaultRadius
+  return Math.min(baseRadius, h / 2, w / 2)
 }
 
 /** 生成与 LiquidSkin 同源的单路径 SVG 轮廓（notch 走 buildNotchPath，floating 支持可选自定义 radius）。 */
@@ -90,11 +161,7 @@ function buildIslandContourPath(
       line: shape === 'line'
     }).fillPath
   }
-  const defaultRadius = shape === 'expanded' ? 18 : shape === 'line' ? 5 : 24
-  const baseRadius = typeof radius === 'number' && Number.isFinite(radius)
-    ? Math.max(0, radius)
-    : defaultRadius
-  const r = Math.min(baseRadius, h / 2, w / 2)
+  const r = resolveContourRadius(w, h, shape, contourMode, radius)
   const right = Math.max(r, w - r)
   const bottom = Math.max(r, h - r)
   return `M ${r} 0 H ${right} Q ${w} 0 ${w} ${r} V ${bottom} Q ${w} ${h} ${right} ${h} H ${r} Q 0 ${h} 0 ${bottom} V ${r} Q 0 0 ${r} 0 Z`
@@ -114,41 +181,78 @@ const clipPathD = computed(() =>
   )
 )
 
+/** 同步解码当前桌面帧，并按需上传至活跃渲染后端（WebGL 纹理或 2D 离屏画布）。 */
 function syncDecodedFrame(frame: LiquidGlassFrame | null): void {
   if (!frame || frame.mode !== 'live' || !frame.rgbaBase64 || frame.width <= 0 || frame.height <= 0) {
     decodedReady = false
+    decodedPixels = null
+    decodedWidth = 0
+    decodedHeight = 0
     decodedSeq = frame?.seq ?? -1
+    texUploadedSeq = -1
+    offscreenUploadedSeq = -1
+    shaderEngine?.clearTexture()
     return
   }
-  if (frame.seq === decodedSeq && decodedReady) return
-  const expected = frame.width * frame.height * 4
-  const pixels = decodeRgbaBase64(frame.rgbaBase64, expected)
-  if (!pixels) {
-    decodedReady = false
+
+  if (frame.seq !== decodedSeq || !decodedReady || !decodedPixels) {
+    const expected = frame.width * frame.height * 4
+    const pixels = decodeRgbaBase64(frame.rgbaBase64, expected)
+    if (!pixels) {
+      decodedReady = false
+      decodedPixels = null
+      decodedWidth = 0
+      decodedHeight = 0
+      texUploadedSeq = -1
+      offscreenUploadedSeq = -1
+      shaderEngine?.clearTexture()
+      return
+    }
+    decodedPixels = pixels
+    decodedWidth = frame.width
+    decodedHeight = frame.height
+    decodedSeq = frame.seq
+    decodedReady = true
+    texUploadedSeq = -1
+    offscreenUploadedSeq = -1
+  }
+
+  if (useWebGL.value && shaderEngine && !shaderEngine.isContextLost()) {
+    if (texUploadedSeq !== decodedSeq && decodedPixels) {
+      if (shaderEngine.uploadTexture(decodedPixels, decodedWidth, decodedHeight)) {
+        texUploadedSeq = decodedSeq
+      }
+    }
     return
   }
-  if (!offscreenCanvas) {
-    offscreenCanvas = document.createElement('canvas')
-    offscreenCtx = offscreenCanvas.getContext('2d')
+
+  if (!useWebGL.value && offscreenUploadedSeq !== decodedSeq && decodedPixels) {
+    if (!offscreenCanvas) {
+      offscreenCanvas = document.createElement('canvas')
+      offscreenCtx = offscreenCanvas.getContext('2d')
+    }
+    if (!offscreenCanvas || !offscreenCtx) return
+    if (offscreenCanvas.width !== decodedWidth || offscreenCanvas.height !== decodedHeight) {
+      offscreenCanvas.width = decodedWidth
+      offscreenCanvas.height = decodedHeight
+    }
+    const imageData = new ImageData(new Uint8ClampedArray(decodedPixels), decodedWidth, decodedHeight)
+    offscreenCtx.putImageData(imageData, 0, 0)
+    offscreenUploadedSeq = decodedSeq
   }
-  if (!offscreenCanvas || !offscreenCtx) return
-  if (offscreenCanvas.width !== frame.width || offscreenCanvas.height !== frame.height) {
-    offscreenCanvas.width = frame.width
-    offscreenCanvas.height = frame.height
-  }
-  const imageData = new ImageData(new Uint8ClampedArray(pixels), frame.width, frame.height)
-  offscreenCtx.putImageData(imageData, 0, 0)
-  decodedSeq = frame.seq
-  decodedReady = true
 }
 
-function paintCanvas(): void {
-  drawFrameId = 0
-  const canvas = canvasEl.value
+/** 2D Canvas 高质量液态玻璃回退渲染（在 WebGL 不可用或上下文丢失时无缝接管）。 */
+function paint2DFallback(
+  drawW: number,
+  drawH: number,
+  dpr: number,
+  luma: number,
+  scrimAlpha: number,
+  avgRgb: readonly [number, number, number]
+): void {
+  const canvas = fallbackCanvasEl.value
   if (!canvas) return
-  const drawW = svgViewWidth.value
-  const drawH = svgViewHeight.value
-  const dpr = Math.max(1, window.devicePixelRatio || 1)
   const pixelW = Math.max(1, Math.round(drawW * dpr))
   const pixelH = Math.max(1, Math.round(drawH * dpr))
   if (canvas.width !== pixelW || canvas.height !== pixelH) {
@@ -158,18 +262,9 @@ function paintCanvas(): void {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  const frame = props.frame
-  syncDecodedFrame(frame)
-
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, pixelW, pixelH)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-
-  const luma = frame ? frame.luma : 0.24
-  const scrimAlpha = frame && Number.isFinite(frame.scrimAlpha)
-    ? Math.max(0.38, Math.min(0.62, frame.scrimAlpha))
-    : computeLiquidGlassScrimAlpha(luma)
-  const avgRgb: [number, number, number] = frame?.averageRgb ?? [30, 42, 64]
 
   if (decodedReady && offscreenCanvas && offscreenCanvas.width > 0 && offscreenCanvas.height > 0) {
     const sx = Math.max(0, Math.min(0.98, props.sliceX)) * offscreenCanvas.width
@@ -180,7 +275,7 @@ function paintCanvas(): void {
     ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(offscreenCanvas, sx, sy, sw, sh, 0, 0, drawW, drawH)
   } else {
-    // 无实时采样或降级态：按壁纸色调与亮度渲染高透光学玻璃折射基底，绝不黑屏或自拍鬼影
+    // 无实时采样或降级态：按壁纸色调与亮度渲染高透光学玻璃折射基底，绝不黑屏或产生白块
     const fallback = buildLiquidGlassFallbackGradient(avgRgb, luma)
     const baseGrad = ctx.createLinearGradient(0, 0, drawW * 0.28, drawH)
     baseGrad.addColorStop(0, fallback.topColor)
@@ -212,10 +307,115 @@ function paintCanvas(): void {
   ctx.fillRect(0, 0, drawW, drawH)
 }
 
-function schedulePaint(): void {
-  if (drawFrameId) return
-  drawFrameId = requestAnimationFrame(paintCanvas)
+/** 切换到 2D 回退路径并立即刷新静态帧。 */
+function switchToFallbackMode(): void {
+  if (!useWebGL.value) return
+  useWebGL.value = false
+  offscreenUploadedSeq = -1
+  dirtyFrame = true
+  void nextTick(() => {
+    schedulePaint(true)
+  })
 }
+
+/** 单帧渲染主入口（由按需 rAF 调度执行）。 */
+function paintFrame(nowMs: number): void {
+  drawFrameId = 0
+  const reduced = resolveReducedMotion()
+  const hasRipples = stepRipples(rippleState, nowMs, reduced)
+
+  const drawW = svgViewWidth.value
+  const drawH = svgViewHeight.value
+  const dpr = Math.max(1, window.devicePixelRatio || 1)
+  const frame = props.frame
+  syncDecodedFrame(frame)
+
+  const luma = frame ? frame.luma : 0.24
+  const scrimAlpha = frame && Number.isFinite(frame.scrimAlpha)
+    ? Math.max(0.38, Math.min(0.62, frame.scrimAlpha))
+    : computeLiquidGlassScrimAlpha(luma)
+  const avgRgb: [number, number, number] = frame?.averageRgb ?? [30, 42, 64]
+
+  let rendered = false
+  if (useWebGL.value && shaderEngine && !shaderEngine.isContextLost()) {
+    const resolvedRadius = resolveContourRadius(drawW, drawH, props.shape, props.contourMode, props.radius)
+    rendered = shaderEngine.render({
+      width: drawW,
+      height: drawH,
+      dpr,
+      radius: resolvedRadius,
+      luma,
+      scrimAlpha,
+      averageRgb: avgRgb,
+      sliceX: props.sliceX,
+      sliceY: props.sliceY,
+      sliceW: props.sliceW,
+      sliceH: props.sliceH,
+      hasTexture: decodedReady,
+      ripples: reduced ? [] : rippleState.sources
+    })
+    if (!rendered) {
+      switchToFallbackMode()
+      return
+    }
+  } else if (!useWebGL.value) {
+    paint2DFallback(drawW, drawH, dpr, luma, scrimAlpha, avgRgb)
+    rendered = true
+  }
+
+  dirtyFrame = false
+
+  // 铁律性能刹车：仅当仍有活跃涟漪或处于过渡期时续订下一帧；静默态立刻停帧
+  const shouldContinue = shouldRunRenderLoop({
+    hasRipples,
+    dirtyFrame,
+    activeTransition: Boolean(props.activeTransition),
+    reduced
+  })
+  if (shouldContinue && !drawFrameId) {
+    drawFrameId = requestAnimationFrame(paintFrame)
+  }
+}
+
+/** 按需调度渲染帧；仅在存在刷新需求时申请 requestAnimationFrame。 */
+function schedulePaint(markDirty = false): void {
+  if (markDirty) {
+    dirtyFrame = true
+  }
+  if (drawFrameId) return
+  const reduced = resolveReducedMotion()
+  const hasRipples = !reduced && hasActiveRipples(rippleState)
+  const shouldRun = shouldRunRenderLoop({
+    hasRipples,
+    dirtyFrame,
+    activeTransition: Boolean(props.activeTransition),
+    reduced
+  })
+  if (!shouldRun) return
+  drawFrameId = requestAnimationFrame(paintFrame)
+}
+
+/**
+ * 外部或父级触发一次物理阻尼光标水波涟漪。
+ * @param normX 相对当前壳体宽度的归一化水平坐标 [0..1]
+ * @param normY 相对当前壳体高度的归一化垂直坐标 [0..1]
+ * @param strength 可选涟漪强度（默认 1）
+ */
+function triggerRipple(normX: number, normY: number, strength = 1): void {
+  const reduced = resolveReducedMotion()
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  if (reduced) {
+    stepRipples(rippleState, now, true)
+    return
+  }
+  if (pushRipple(rippleState, normX, normY, now, strength, false)) {
+    schedulePaint(false)
+  }
+}
+
+defineExpose({
+  triggerRipple
+})
 
 watch(
   () => [props.width, props.height] as const,
@@ -249,12 +449,90 @@ watch(
     props.sliceW,
     props.sliceH
   ],
-  schedulePaint,
+  () => schedulePaint(true),
   { flush: 'post' }
 )
 
+watch(
+  () => props.activeTransition,
+  (active) => {
+    if (active) {
+      schedulePaint(true)
+    }
+  },
+  { flush: 'post' }
+)
+
+watch(
+  () => props.reduced,
+  () => {
+    if (resolveReducedMotion()) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      stepRipples(rippleState, now, true)
+    }
+    schedulePaint(true)
+  },
+  { flush: 'post' }
+)
+
+watch(
+  () => props.rippleSignal,
+  (signal) => {
+    if (!signal || signal.seq === lastRippleSeq) return
+    lastRippleSeq = signal.seq
+    triggerRipple(signal.x, signal.y, signal.strength)
+  },
+  { deep: false, flush: 'post' }
+)
+
+function handleReducedMotionChange(): void {
+  if (resolveReducedMotion()) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    stepRipples(rippleState, now, true)
+  }
+  schedulePaint(true)
+}
+
 onMounted(() => {
   syncDrawnSizeFromElement()
+
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    reducedMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    reducedMediaQuery.addEventListener('change', handleReducedMotionChange)
+  }
+  if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined' && document.documentElement) {
+    reducedObserver = new MutationObserver(handleReducedMotionChange)
+    reducedObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-reduced-motion']
+    })
+  }
+
+  if (glCanvasEl.value) {
+    shaderEngine = createLiquidGlassShaderEngine(glCanvasEl.value, {
+      onContextLost: () => {
+        texUploadedSeq = -1
+        switchToFallbackMode()
+      },
+      onContextRestored: () => {
+        texUploadedSeq = -1
+        useWebGL.value = true
+        dirtyFrame = true
+        void nextTick(() => {
+          schedulePaint(true)
+        })
+      }
+    })
+  }
+
+  if (!shaderEngine) {
+    glSupported.value = false
+    useWebGL.value = false
+    void nextTick(() => {
+      schedulePaint(true)
+    })
+  }
+
   if (rootEl.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry) return
@@ -269,17 +547,26 @@ onMounted(() => {
     })
     resizeObserver.observe(rootEl.value)
   }
-  schedulePaint()
+
+  schedulePaint(true)
 })
+
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
+  reducedObserver?.disconnect()
+  reducedObserver = null
+  reducedMediaQuery?.removeEventListener('change', handleReducedMotionChange)
+  reducedMediaQuery = null
   if (drawFrameId) {
     cancelAnimationFrame(drawFrameId)
     drawFrameId = 0
   }
+  shaderEngine?.dispose()
+  shaderEngine = null
   offscreenCanvas = null
   offscreenCtx = null
+  decodedPixels = null
 })
 </script>
 
@@ -300,7 +587,15 @@ onBeforeUnmount(() => {
       </defs>
     </svg>
     <canvas
-      ref="canvasEl"
+      v-if="glSupported"
+      v-show="useWebGL"
+      ref="glCanvasEl"
+      class="glass-canvas"
+      :style="{ clipPath: `url(#${clipUid})` }"
+    />
+    <canvas
+      v-if="!useWebGL"
+      ref="fallbackCanvasEl"
       class="glass-canvas"
       :style="{ clipPath: `url(#${clipUid})` }"
     />

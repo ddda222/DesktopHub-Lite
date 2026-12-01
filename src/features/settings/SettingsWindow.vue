@@ -1,4 +1,14 @@
 <script setup lang="ts">
+/**
+ * DesktopHub Lite 设置中控台（第九轮破格重构）：
+ * - 3 分组 · 6+1 均衡信息架构：
+ *   核心驾驶舱（外观与仪态 / 通知与智能体 / 应用与快捷键）
+ *   工具与数据（剪贴板与短语 / 模型与翻译 / 系统与数据）
+ *   开发者（打包与联调，次级置底）
+ * - 彻底取消空壳「调音台」Tab（显隐管理已下沉到灵动岛调音台右上角「管理显示项」抽屉）；
+ * - 顶栏内置 `Ctrl+K` 静态设置索引搜索：输入「玻璃 / 避让 / 自启 / 隐私 / 快捷键 / 蓝晒 / Orca」一步直达高亮；
+ * - 全面保留两行独立互斥主题选择器、全套既有功能与全部旧分区调用向后兼容。
+ */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { version as appVersion } from '../../../package.json'
 import GsapPresence from '@/components/GsapPresence.vue'
@@ -12,12 +22,24 @@ import { animateFlipFromState, Flip, gsap, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import DesktopFeatures from './DesktopFeatures.vue'
 import AppManagement from './AppManagement.vue'
-import MixerSettings from './MixerSettings.vue'
 import MailSettings from './MailSettings.vue'
 import ApprovalSettings from './ApprovalSettings.vue'
 import PackSettings from './PackSettings.vue'
 import DataStorageSettings, { type QuickDataPrompt } from './DataStorageSettings.vue'
 import ConfigBackup from './ConfigBackup.vue'
+import OrcaWechatPanel from './OrcaWechatPanel.vue'
+import SystemStartupUpdatePanel from './SystemStartupUpdatePanel.vue'
+import SettingsDisclosure from './SettingsDisclosure.vue'
+import ShortcutDeck from './ShortcutDeck.vue'
+import {
+  SETTINGS_NAV_GROUPS,
+  SETTINGS_NAV_ITEMS,
+  normalizeSettingsSection,
+  searchSettingsIndex,
+  type InstrumentZoneId,
+  type SettingsSearchEntry,
+  type WorkbenchSectionId
+} from './settingsSearchIndex'
 import './settings.css'
 import {
   clearClips,
@@ -64,27 +86,35 @@ const islandDraftPending = ref(false)
 const appsDraftPending = ref(false)
 const dataStorageRef = ref<InstanceType<typeof DataStorageSettings> | null>(null)
 const dataStoragePrompt = ref<QuickDataPrompt | null>(null)
+const dataStorageSummary = ref('')
+
+/* ---------- 外观拆解台联动与折叠状态 ---------- */
+const activeInstrumentZone = ref<InstrumentZoneId>('surface')
+const appearanceTuningOpen = ref(false)
+const clipGroupsOpen = ref(false)
+const snippetGroupsOpen = ref(false)
+const systemStorageOpen = ref(false)
+const systemBackupOpen = ref(false)
+const customBaseUrlOpen = ref(false)
+
+/** 从任意页面或数据提示条一键跳到数据迁移并自动展开目录抽屉。 */
 function jumpToDataMigration(): void {
-  void dataStorageRef.value?.triggerQuickMigration()
+  pickSection('system')
+  systemStorageOpen.value = true
+  void nextTick(() => {
+    void dataStorageRef.value?.triggerQuickMigration()
+  })
 }
+
 const windowDrag = useWindowDrag(windowEl, {
   native: () => props.standalone && isDesktop,
   onError: error => pushToast(`无法拖动设置：${String(error)}`, 'error')
 })
 
-/** 分区 id 直接取自 store，避免本地重复声明后与 store 漂移 */
-type SettingsSection = typeof state.ui.settingsSection
-
-const sections: { id: SettingsSection; label: string }[] = [
-  { id: 'general', label: '通用' },
-  { id: 'apps', label: '应用管理' },
-  { id: 'clipboard', label: '剪贴板' },
-  { id: 'translation', label: '模型与翻译' },
-  { id: 'audio', label: '调音台' },
-  { id: 'mail', label: '邮箱通知' },
-  { id: 'approvals', label: '智能体连接' },
-  { id: 'pack', label: '打包与联调' }
-]
+/** 当前归一化后的 6+1 分区 ID（完整兼容旧入口 'general' / 'mail' / 'approvals' / 'audio'）。 */
+const activeSection = computed<WorkbenchSectionId>(() =>
+  normalizeSettingsSection(state.ui.settingsSection)
+)
 
 /** 第一行：基础深浅色（跟随系统 / 浅色 / 深色）。 */
 const baseThemeOptions: SegmentedOption<ThemeMode>[] = BASE_THEME_MODES.map(value => ({
@@ -116,11 +146,91 @@ const directionOptions: { value: TranslateDirection; label: string }[] = [
 const overlayEl = ref<HTMLElement | null>(null)
 
 const currentSectionLabel = computed(
-  () => sections.find((item) => item.id === state.ui.settingsSection)?.label ?? '设置'
+  () => SETTINGS_NAV_ITEMS.find(item => item.id === activeSection.value)?.label ?? '设置'
 )
 
-function pickSection(id: SettingsSection): void {
+function pickSection(id: WorkbenchSectionId): void {
   state.ui.settingsSection = id
+}
+
+/* ---------- 顶部 Ctrl+K 静态设置索引搜索 ---------- */
+const searchOpen = ref(false)
+const searchQuery = ref('')
+const searchCursor = ref(0)
+const searchInputEl = ref<HTMLInputElement | null>(null)
+const searchResults = computed(() => searchSettingsIndex(searchQuery.value, 8))
+let highlightTimer: number | null = null
+
+watch(searchQuery, () => {
+  searchCursor.value = 0
+})
+
+function openSearchPalette(): void {
+  searchOpen.value = true
+  searchCursor.value = 0
+  void nextTick(() => {
+    searchInputEl.value?.focus()
+    searchInputEl.value?.select()
+  })
+}
+
+function closeSearchPalette(): void {
+  searchOpen.value = false
+  searchQuery.value = ''
+  searchCursor.value = 0
+}
+
+function applySearchEntry(entry: SettingsSearchEntry): void {
+  pickSection(entry.section)
+  if (entry.zone) {
+    activeInstrumentZone.value = entry.zone
+  }
+  if (entry.disclosure === 'appearance-tuning') appearanceTuningOpen.value = true
+  if (entry.disclosure === 'clipboard-groups') {
+    clipGroupsOpen.value = true
+    snippetGroupsOpen.value = true
+  }
+  if (entry.disclosure === 'system-storage') systemStorageOpen.value = true
+  if (entry.disclosure === 'system-backup') systemBackupOpen.value = true
+  closeSearchPalette()
+
+  if (entry.anchor) {
+    void nextTick(() => {
+      const target = contentEl.value?.querySelector<HTMLElement>(`[data-setting-anchor="${entry.anchor}"]`)
+      if (!target) return
+      target.scrollIntoView({ behavior: state.ui.islandReducedMotion ? 'auto' : 'smooth', block: 'center' })
+      target.classList.remove('is-search-hit')
+      void target.offsetWidth
+      target.classList.add('is-search-hit')
+      if (highlightTimer !== null) window.clearTimeout(highlightTimer)
+      highlightTimer = window.setTimeout(() => {
+        target.classList.remove('is-search-hit')
+        highlightTimer = null
+      }, 1500)
+    })
+  }
+}
+
+function onSearchKeydown(event: KeyboardEvent): void {
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (searchResults.value.length) {
+      searchCursor.value = (searchCursor.value + 1) % searchResults.value.length
+    }
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (searchResults.value.length) {
+      searchCursor.value = (searchCursor.value - 1 + searchResults.value.length) % searchResults.value.length
+    }
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    const picked = searchResults.value[searchCursor.value] ?? searchResults.value[0]
+    if (picked) applySearchEntry(picked)
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeSearchPalette()
+  }
 }
 
 const disclosureTransition = computed(() =>
@@ -132,12 +242,14 @@ const navWormTransition = computed(() =>
 const navEl = ref<HTMLElement | null>(null)
 const clearBtnEl = ref<HTMLElement | null>(null)
 
-const appsVisited = ref(state.ui.settingsSection === 'apps')
+const appsVisited = ref(activeSection.value === 'apps')
+const notificationsVisited = ref(activeSection.value === 'notifications')
 let sectionTl: gsap.core.Timeline | null = null
 let wormTween: gsap.core.Timeline | null = null
 
-watch(() => state.ui.settingsSection, (next, prev) => {
+watch(activeSection, (next, prev) => {
   if (next === 'apps') appsVisited.value = true
+  if (next === 'notifications') notificationsVisited.value = true
   if (wormTween) {
     wormTween.progress(1).kill()
     wormTween = null
@@ -151,8 +263,8 @@ watch(() => state.ui.settingsSection, (next, prev) => {
     }
     contentEl.value?.scrollTo({ top: 0 })
     if (prev && next !== prev && !state.ui.islandReducedMotion) {
-      const panels = contentEl.value?.querySelectorAll<HTMLElement>(':scope > .panel, :scope > .app-management')
-      const activePanel = panels ? Array.from(panels).find((el) => el.offsetParent !== null) : null
+      const panels = contentEl.value?.querySelectorAll<HTMLElement>(':scope > .panel')
+      const activePanel = panels ? Array.from(panels).find(el => el.offsetParent !== null) : null
       if (activePanel) {
         if (sectionTl) {
           sectionTl.progress(1).kill()
@@ -174,14 +286,16 @@ watch(() => state.ui.settingsSection, (next, prev) => {
   })
 }, { flush: 'pre' })
 
-/* ---------- 剪贴板 ---------- */
+/* ---------- 应用与快捷键：隐藏应用单行摘要 ---------- */
+const hiddenAppsCount = computed(() => state.apps.filter(app => Boolean(app.hidden)).length)
 
+/* ---------- 剪贴板与短语 ---------- */
 function togglePause(): void {
   void setPaused(!state.ui.paused)
 }
 
 function groupCount(group: string): number {
-  return state.clips.filter((clip) => clip.group === group).length
+  return state.clips.filter(clip => clip.group === group).length
 }
 
 function removeGroup(group: string): void {
@@ -194,8 +308,9 @@ const historyLimitPrompt = ref<{ limit: number; removed: number } | null>(null)
 const savingClipboardPreferences = ref(false)
 const clipboardFeedback = ref('')
 const proposedHistoryLimit = computed(() =>
-  historyLimitDraft.value ?? state.clipboardPreferences.historyLimit ?? state.clipboardPreferences.defaultHistoryLimit)
-const ordinaryCount = computed(() => state.clips.filter((clip) => !clip.favorite).length)
+  historyLimitDraft.value ?? state.clipboardPreferences.historyLimit ?? state.clipboardPreferences.defaultHistoryLimit
+)
+const ordinaryCount = computed(() => state.clips.filter(clip => !clip.favorite).length)
 
 async function toggleCaptureImages(): Promise<void> {
   if (savingClipboardPreferences.value) return
@@ -233,7 +348,7 @@ function addGroup(): void {
 
 const newSnippetGroup = ref('')
 function snippetGroupCount(group: string): number {
-  return state.snippets.filter((item) => item.group === group).length
+  return state.snippets.filter(item => item.group === group).length
 }
 async function addSnippetGroup(): Promise<void> {
   if (!newSnippetGroup.value.trim()) return
@@ -273,8 +388,7 @@ function onClearClick(): void {
   void clearClips()
 }
 
-/* ---------- 翻译 ---------- */
-
+/* ---------- 模型与翻译（选中常用预设自动折叠 Base URL） ---------- */
 const translationDraft = ref({ ...state.translationSettings })
 const translationSignature = () => JSON.stringify([translationDraft.value.providerId, translationDraft.value.direction, translationDraft.value.baseUrl, translationDraft.value.model])
 const savedTranslation = ref(translationSignature())
@@ -285,6 +399,21 @@ let translationSavedTimer: number | null = null
 const translationFeedback = ref('')
 const translationError = ref(false)
 const secretSaved = computed(() => translationDraft.value.providerId === state.translationSettings.providerId && state.translationSettings.hasSecret)
+
+const isPresetProvider = computed(() =>
+  translationDraft.value.providerId !== 'custom' &&
+  translationProviderPresets.some(item => item.id === translationDraft.value.providerId && Boolean(item.baseUrl))
+)
+const showBaseUrlInput = computed(() => !isPresetProvider.value || customBaseUrlOpen.value)
+const compactBaseUrlHost = computed(() => {
+  try {
+    const parsed = new URL(translationDraft.value.baseUrl)
+    return `${parsed.host}${parsed.pathname}`
+  } catch {
+    return translationDraft.value.baseUrl || '未填写'
+  }
+})
+
 watch(() => state.translationSettings, value => {
   if (!translationDirty.value) { translationDraft.value = { ...value }; savedTranslation.value = translationSignature() }
 })
@@ -311,11 +440,12 @@ const providerOptions = computed(() =>
 )
 
 function onProviderChange(value: string | number): void {
-  const provider = translationProviderPresets.find((item) => item.id === String(value))
+  const provider = translationProviderPresets.find(item => item.id === String(value))
   if (!provider) return
   translationDraft.value.providerId = provider.id
   translationDraft.value.baseUrl = provider.baseUrl
   translationDraft.value.model = provider.model
+  customBaseUrlOpen.value = provider.id === 'custom'
   cancelSecret()
   translationFeedback.value = ''
 }
@@ -345,7 +475,8 @@ async function saveSecret(): Promise<void> {
   try {
     if (!await saveTranslationSecret(secretDraft.value, translationDraft.value)) return
     savedTranslation.value = submitted
-    secretDraft.value = ''; secretEditing.value = false
+    secretDraft.value = ''
+    secretEditing.value = false
   } finally { secretBusy.value = false }
 }
 
@@ -355,8 +486,7 @@ function removeSecret(): void {
   cancelSecret()
 }
 
-/* ---------- 通用 ---------- */
-
+/* ---------- 全局快捷键（正式接入实体键帽录制器） ---------- */
 const shortcutDraft = ref({ ...state.shortcuts })
 const shortcutSignature = () => JSON.stringify([shortcutDraft.value.bar, shortcutDraft.value.clipboard, shortcutDraft.value.translation, shortcutDraft.value.ocr])
 const savedShortcuts = ref(shortcutSignature())
@@ -369,6 +499,9 @@ const shortcutsError = ref(false)
 watch(() => state.shortcuts, value => {
   if (!shortcutsDirty.value) { shortcutDraft.value = { ...value }; savedShortcuts.value = shortcutSignature() }
 })
+function onShortcutDeckUpdate(next: { bar: string; clipboard: string; translation: string; ocr: string }): void {
+  shortcutDraft.value = { ...shortcutDraft.value, ...next }
+}
 async function applyShortcuts(): Promise<void> {
   if (shortcutsBusy.value || !isDesktop) return
   shortcutsBusy.value = true
@@ -377,7 +510,7 @@ async function applyShortcuts(): Promise<void> {
   try {
     const ok = await saveShortcuts(shortcutDraft.value)
     shortcutsError.value = !ok
-    shortcutsFeedback.value = ok ? '快捷键已保存' : '保存或注册失败，请查看下方提示后重试。'
+    shortcutsFeedback.value = ok ? '快捷键已保存并重新注册' : '保存或注册失败，请查看下方提示后重试。'
     if (ok) {
       savedShortcuts.value = submitted
       shortcutsSaved.value = true
@@ -393,9 +526,22 @@ function onThemeChange(theme: ThemeMode): void {
 
 const contentEl = ref<HTMLElement | null>(null)
 let returnFocus: HTMLElement | null = null
+
 function handleKeys(event: KeyboardEvent): void {
   if (event.isComposing) return
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    event.stopPropagation()
+    if (searchOpen.value) closeSearchPalette()
+    else openSearchPalette()
+    return
+  }
   if (event.key === 'Escape') {
+    if (searchOpen.value) {
+      event.stopPropagation()
+      closeSearchPalette()
+      return
+    }
     if (hasOpenThemedSelect()) return
     event.stopPropagation()
     closeSettings()
@@ -408,6 +554,7 @@ function handleKeys(event: KeyboardEvent): void {
   if (event.shiftKey && (document.activeElement === first || !windowEl.value?.contains(document.activeElement))) { event.preventDefault(); last.focus() }
   else if (!event.shiftKey && (document.activeElement === last || !windowEl.value?.contains(document.activeElement))) { event.preventDefault(); first.focus() }
 }
+
 onMounted(() => {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   windowEl.value?.querySelector<HTMLButtonElement>('.nav-item.is-active')?.focus()
@@ -436,6 +583,7 @@ onBeforeUnmount(() => {
   sectionTl?.kill()
   wormTween?.kill()
   stopClearTimer()
+  if (highlightTimer !== null) window.clearTimeout(highlightTimer)
   if (translationSavedTimer !== null) window.clearTimeout(translationSavedTimer)
   if (shortcutsSavedTimer !== null) window.clearTimeout(shortcutsSavedTimer)
   returnFocus?.focus({ preventScroll: true })
@@ -455,7 +603,7 @@ onBeforeUnmount(() => {
       <header class="win-head" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
         <div class="window-brand">
           <span class="brand-mark" aria-hidden="true">D</span>
-          <h2 id="settings-title" class="win-title">设置</h2>
+          <h2 id="settings-title" class="win-title">控制中台</h2>
           <span
             v-if="state.ui.islandAppearance.hideFromCapture"
             class="capture-hidden-badge"
@@ -467,57 +615,259 @@ onBeforeUnmount(() => {
           </span>
           <span v-if="!isDesktop" class="preview-tag">网页预览 · 不写入本机配置</span>
         </div>
-        <button
-          class="icon-btn"
-          type="button"
-          aria-label="关闭设置"
-          title="关闭设置"
-          @click="closeSettings()"
-        >
-          <Icon name="close" :size="16" />
-        </button>
+
+        <div class="head-actions" @pointerdown.stop>
+          <button
+            type="button"
+            class="search-trigger"
+            aria-label="搜索设置项（Ctrl+K）"
+            title="搜索设置项（Ctrl+K）"
+            @click="openSearchPalette"
+          >
+            <Icon name="search" :size="13" />
+            <span class="search-trigger-placeholder">搜玻璃、避让、自启、Orca…</span>
+            <kbd class="search-kbd">Ctrl K</kbd>
+          </button>
+          <button
+            class="icon-btn"
+            type="button"
+            aria-label="关闭设置"
+            title="关闭设置"
+            @click="closeSettings()"
+          >
+            <Icon name="close" :size="16" />
+          </button>
+        </div>
       </header>
 
-      <div class="win-body">
-        <nav ref="navEl" class="nav" aria-label="设置分区">
-          <button
-            v-for="item in sections"
-            :key="item.id"
-            v-gsap-press="state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
-            class="nav-item"
-            :class="{ 'is-active': state.ui.settingsSection === item.id }"
-            type="button"
-            :aria-current="state.ui.settingsSection === item.id ? 'page' : undefined"
-            @click="pickSection(item.id)"
-          >
-            <span
-              v-if="state.ui.settingsSection === item.id"
-              data-flip-id="settings-nav-worm"
-              class="nav-worm"
-              aria-hidden="true"
+      <!-- 顶部 Ctrl+K 静态设置索引快速筛选面板（留驻设置窗口内部，绝不弹出独立悬浮窗） -->
+      <div v-if="searchOpen" class="search-overlay" @click.self="closeSearchPalette">
+        <div class="search-palette" role="combobox" aria-expanded="true" aria-label="设置快捷搜索">
+          <div class="search-input-row">
+            <Icon name="search" :size="14" />
+            <input
+              ref="searchInputEl"
+              v-model="searchQuery"
+              type="text"
+              class="search-input"
+              placeholder="输入关键词直达：玻璃 / 避让 / 自启 / 隐私 / 快捷键 / 蓝晒 / Orca"
+              aria-label="搜索设置关键词"
+              @keydown="onSearchKeydown"
             />
-            <span class="nav-label">{{ item.label }}</span>
-            <span
-              v-if="item.id === 'apps' && state.discovery.pending.length"
-              class="nav-badge"
-              :title="`发现 ${state.discovery.pending.length} 个新安装应用待分类`"
-            >{{ state.discovery.pending.length > 99 ? '99+' : state.discovery.pending.length }}</span>
-          </button>
+            <button type="button" class="search-clear" @click="closeSearchPalette">Esc</button>
+          </div>
+          <ul v-if="searchResults.length" class="search-list" role="listbox">
+            <li
+              v-for="(entry, idx) in searchResults"
+              :key="entry.id"
+              role="option"
+              :aria-selected="idx === searchCursor"
+            >
+              <button
+                type="button"
+                class="search-item"
+                :class="{ 'is-selected': idx === searchCursor }"
+                @mouseenter="searchCursor = idx"
+                @click="applySearchEntry(entry)"
+              >
+                <span class="search-item-main">
+                  <strong>{{ entry.title }}</strong>
+                  <small>{{ entry.subtitle }}</small>
+                </span>
+                <span class="search-item-section">{{ entry.sectionLabel }}</span>
+              </button>
+            </li>
+          </ul>
+          <p v-else class="search-empty">未找到匹配设置项，换个关键词试试（如：玻璃、避让、自启、快捷键）。</p>
+        </div>
+      </div>
+
+      <div class="win-body">
+        <!-- 3 分组 · 6+1 均衡侧边导航栏 -->
+        <nav ref="navEl" class="nav" aria-label="设置分区">
+          <div
+            v-for="group in SETTINGS_NAV_GROUPS"
+            :key="group.id"
+            class="nav-group"
+            :class="{ 'is-secondary': group.secondary }"
+          >
+            <div class="nav-group-label">{{ group.label }}</div>
+            <button
+              v-for="item in group.items"
+              :key="item.id"
+              v-gsap-press="state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
+              class="nav-item"
+              :class="{ 'is-active': activeSection === item.id }"
+              type="button"
+              :aria-current="activeSection === item.id ? 'page' : undefined"
+              @click="pickSection(item.id)"
+            >
+              <span
+                v-if="activeSection === item.id"
+                data-flip-id="settings-nav-worm"
+                class="nav-worm"
+                aria-hidden="true"
+              />
+              <span class="nav-label">{{ item.label }}</span>
+              <span
+                v-if="item.id === 'apps' && state.discovery.pending.length"
+                class="nav-badge"
+                :title="`发现 ${state.discovery.pending.length} 个新安装应用待分类`"
+              >{{ state.discovery.pending.length > 99 ? '99+' : state.discovery.pending.length }}</span>
+            </button>
+          </div>
         </nav>
 
         <section ref="contentEl" class="content scroll-y" :aria-label="currentSectionLabel">
-          <AppManagement v-if="appsVisited" v-show="state.ui.settingsSection === 'apps'" @dirty-change="appsDraftPending = $event" />
-          <MixerSettings v-if="state.ui.settingsSection === 'audio' && state.ui.settingsOpen" />
-          <MailSettings v-if="state.ui.settingsSection === 'mail' && state.ui.settingsOpen" />
-          <KeepAlive><ApprovalSettings v-if="state.ui.settingsSection === 'approvals' && state.ui.settingsOpen" /></KeepAlive>
-          <PackSettings v-if="state.ui.settingsSection === 'pack' && state.ui.settingsOpen" />
+          <!-- 1. 外观与仪态（首屏主角：实体拆解台 + 点哪调哪 + 即时生效） -->
+          <div v-show="activeSection === 'appearance'" class="panel">
+            <div class="panel-head-inline">
+              <h3 class="panel-title">外观与仪态</h3>
+              <span class="panel-subtitle">点击上方模型任一部位即可聚焦对应调校</span>
+            </div>
 
-          <!-- 剪贴板 -->
-          <div v-show="state.ui.settingsSection === 'clipboard'" class="panel">
-            <h3 class="panel-title">剪贴板</h3>
-            <p class="hint">管理记录方式、历史数量与内容分组。开关立即生效。</p>
+            <GsapPresence
+              :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
+              :animate="{ opacity: 1, y: 0 }"
+              :exit="state.ui.islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }"
+              :transition="disclosureTransition"
+            >
+              <div
+                v-if="dataStoragePrompt"
+                key="quick-banner-appearance"
+                class="general-quick-banner"
+                role="region"
+                aria-label="数据迁移快捷引导"
+              >
+                <div class="general-quick-copy">
+                  <strong>{{ dataStoragePrompt.title }}</strong>
+                  <span class="hint">{{ dataStoragePrompt.detail }}</span>
+                </div>
+                <button class="btn btn-primary btn-sm" type="button" @click="jumpToDataMigration">
+                  {{ dataStoragePrompt.buttonLabel }}
+                </button>
+              </div>
+            </GsapPresence>
 
-            <div class="card">
+            <DesktopFeatures
+              v-model:active-zone="activeInstrumentZone"
+              v-model:tuning-open="appearanceTuningOpen"
+              @dirty-change="islandDraftPending = $event"
+              @jump-orca-full="pickSection('notifications')"
+            >
+              <div class="card">
+                <div class="set-row set-row-stack theme-rows-block">
+                  <span class="set-text">
+                    <span class="set-label">显示主题（一机五魂）</span>
+                    <span class="set-desc">基础深浅色与特色/材质主题严格互斥单选，立即同步到控制中台、小胶囊与展开面板。</span>
+                  </span>
+                  <div class="theme-rows">
+                    <div class="theme-row">
+                      <div class="theme-row-head">
+                        <span class="theme-row-title">基础深浅色</span>
+                        <span class="theme-row-hint">系统偏好或纯正明暗底色</span>
+                      </div>
+                      <SegmentedControl
+                        :model-value="resolveActiveRowTheme(state.settings.theme, 'base')"
+                        :options="baseThemeOptions"
+                        name="settings-theme"
+                        label="基础深浅色"
+                        @update:model-value="onThemeChange"
+                      />
+                    </div>
+                    <div class="theme-row">
+                      <div class="theme-row-head">
+                        <span class="theme-row-title">特色与材质主题</span>
+                        <span class="theme-row-hint">器物结构主题与独立液态玻璃光学材质</span>
+                      </div>
+                      <SegmentedControl
+                        :model-value="resolveActiveRowTheme(state.settings.theme, 'style')"
+                        :options="styleThemeOptions"
+                        name="settings-theme"
+                        label="特色与材质主题"
+                        @update:model-value="onThemeChange"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div class="set-row set-row-stack">
+                  <span class="set-text">
+                    <span class="set-label">动态节奏</span>
+                    <span class="set-desc">独立于显示主题自由搭配：{{ MOTION_DESCRIPTIONS[currentMotion] }}</span>
+                  </span>
+                  <SegmentedControl
+                    :model-value="currentMotion"
+                    :options="motionOptions"
+                    name="settings-motion"
+                    label="动态效果"
+                    @update:model-value="setMotion"
+                  />
+                </div>
+              </div>
+            </DesktopFeatures>
+          </div>
+
+          <!-- 2. 通知与智能体（智能体连接 + Orca 双账号看板 + 邮箱通知 + 微信提醒） -->
+          <div v-if="notificationsVisited || activeSection === 'notifications'" v-show="activeSection === 'notifications'" class="panel notifications-hub">
+            <h3 class="panel-title">通知与智能体</h3>
+            <p class="hint">集中管理本机 AI 智能体审批直答、Orca 双账号状态环、邮箱收件提醒与微信关注提示。</p>
+
+            <div data-setting-anchor="approval-agents" class="embedded-module">
+              <KeepAlive>
+                <ApprovalSettings v-if="state.ui.settingsOpen" />
+              </KeepAlive>
+            </div>
+
+            <OrcaWechatPanel />
+
+            <div data-setting-anchor="mail-notices" class="embedded-module">
+              <MailSettings v-if="state.ui.settingsOpen" />
+            </div>
+          </div>
+
+          <!-- 3. 应用与快捷键（应用管理 + 隐藏应用单行摘要 + 正式实体键帽录制器） -->
+          <div v-if="appsVisited || activeSection === 'apps'" v-show="activeSection === 'apps'" class="panel apps-shortcuts-hub">
+            <div v-if="hiddenAppsCount > 0" class="hidden-summary-strip" role="status">
+              <span>当前共有 <strong>{{ hiddenAppsCount }}</strong> 个已隐藏应用，可在下方「已隐藏应用」筛选栏一键恢复显示。</span>
+            </div>
+
+            <div data-setting-anchor="apps-manager" class="embedded-module">
+              <AppManagement @dirty-change="appsDraftPending = $event" />
+            </div>
+
+            <section data-setting-anchor="shortcuts-recorder" class="shortcuts-section" aria-label="全局快捷键录制">
+              <h4 class="sub-title">
+                全局快捷键
+                <span class="save-mode">点击键帽直接按键盘录制</span>
+              </h4>
+              <ShortcutDeck
+                :model-value="shortcutDraft"
+                :disabled="shortcutsBusy"
+                @update:model-value="onShortcutDeckUpdate"
+              />
+              <div class="save-row">
+                <p role="status" :class="{ error: shortcutsError }">
+                  {{ shortcutsDirty ? '快捷键已录制，点击保存即可注册到系统' : shortcutsFeedback || '更改后点击保存' }}
+                  <span v-if="shortcutsDirty && shortcutsError"> · {{ shortcutsFeedback }}</span>
+                </p>
+                <MotionSaveButton
+                  label="保存快捷键"
+                  :busy="shortcutsBusy"
+                  :done="shortcutsSaved"
+                  :disabled="shortcutsBusy || !isDesktop"
+                  @click="applyShortcuts"
+                />
+              </div>
+              <p v-for="error in state.shortcuts.errors" :key="error" class="inline-feedback error">{{ error }}</p>
+            </section>
+          </div>
+
+          <!-- 4. 剪贴板与短语（高频开关直达 + 历史/短语分组双折叠） -->
+          <div v-show="activeSection === 'clipboard'" class="panel">
+            <h3 class="panel-title">剪贴板与短语</h3>
+            <p class="hint">管理记录方式、历史数量上限与内容分组。核心开关立即生效。</p>
+
+            <div data-setting-anchor="clipboard-core" class="card">
               <div class="set-row">
                 <span class="set-text">
                   <span class="set-label">暂停记录剪贴板</span>
@@ -529,9 +879,6 @@ onBeforeUnmount(() => {
                   @toggle="togglePause"
                 />
               </div>
-            </div>
-
-            <div class="card">
               <div class="set-row">
                 <span class="set-text">
                   <span class="set-label">记录新图片</span>
@@ -549,67 +896,96 @@ onBeforeUnmount(() => {
                   <span class="set-label">普通记录数量上限</span>
                   <span class="set-desc">10–5000 条；超出时淘汰最旧普通记录，收藏不计入。当前：{{ state.clipboardPreferences.historyLimit ?? '未限制（保留旧历史）' }}</span>
                 </label>
-                <input id="history-limit" class="control" style="width: 90px" type="number" min="10" max="5000"
-                  :value="proposedHistoryLimit" @input="historyLimitDraft = ($event.target as HTMLInputElement).valueAsNumber; historyLimitPrompt = null" />
-                <button class="btn" type="button" :disabled="savingClipboardPreferences || !Number.isInteger(proposedHistoryLimit) || proposedHistoryLimit < 10 || proposedHistoryLimit > 5000"
-                  @click="applyHistoryLimit">{{ historyLimitPrompt ? '确认应用' : '应用上限' }}</button>
+                <input
+                  id="history-limit"
+                  class="control"
+                  style="width: 92px"
+                  type="number"
+                  min="10"
+                  max="5000"
+                  :value="proposedHistoryLimit"
+                  @input="historyLimitDraft = ($event.target as HTMLInputElement).valueAsNumber; historyLimitPrompt = null"
+                />
+                <button
+                  class="btn btn-sm"
+                  type="button"
+                  :disabled="savingClipboardPreferences || !Number.isInteger(proposedHistoryLimit) || proposedHistoryLimit < 10 || proposedHistoryLimit > 5000"
+                  @click="applyHistoryLimit"
+                >
+                  {{ historyLimitPrompt ? '确认应用' : '应用上限' }}
+                </button>
               </div>
-              <p v-if="historyLimitDraft !== null && !historyLimitPrompt" class="hint" role="status">{{ Number.isInteger(proposedHistoryLimit) && proposedHistoryLimit >= 10 && proposedHistoryLimit <= 5000 ? '数量上限尚未应用' : '请输入 10–5000 之间的整数' }}</p>
+              <p v-if="historyLimitDraft !== null && !historyLimitPrompt" class="hint" role="status">
+                {{ Number.isInteger(proposedHistoryLimit) && proposedHistoryLimit >= 10 && proposedHistoryLimit <= 5000 ? '数量上限尚未应用' : '请输入 10–5000 之间的整数' }}
+              </p>
               <p v-else-if="clipboardFeedback" class="hint" role="status">{{ clipboardFeedback }}</p>
-              <p v-if="historyLimitPrompt" class="hint" role="alert">将删除最旧的 {{ historyLimitPrompt.removed }} 条普通记录，不会删除收藏。
-                <button class="btn" type="button" @click="historyLimitPrompt = null">取消</button>
+              <p v-if="historyLimitPrompt" class="hint" role="alert">
+                将删除最旧的 {{ historyLimitPrompt.removed }} 条普通记录，不会删除收藏。
+                <button class="btn btn-sm" type="button" @click="historyLimitPrompt = null">取消</button>
               </p>
             </div>
 
-            <h4 class="sub-title">历史记录分组</h4>
-            <label class="field-label" for="new-clip-group">新分组名称</label>
-            <div class="secret-edit">
-              <input id="new-clip-group" v-model="newGroup" class="control" maxlength="40" placeholder="例如：工作资料" @keydown.enter.prevent="addGroup" />
-              <button class="btn" type="button" :disabled="!isDesktop || !newGroup.trim()" @click="addGroup">添加分组</button>
-            </div>
-            <p class="hint">删除分组后，记录会回到“未分组”。</p>
-            <div class="card">
-              <div v-for="group in state.groups" :key="group" class="group-row">
-                <span class="group-name">{{ group }}</span>
-                <span v-if="group === '未分组'" class="tag tag-muted">默认组</span>
-                <span class="count">{{ groupCount(group) }}</span>
-                <button
-                  class="icon-btn sm"
-                  type="button"
-                  :disabled="group === '未分组' || !isDesktop"
-                  :aria-label="`删除分组 ${group}`"
-                  :title="group === '未分组' ? '默认组不可删除' : '删除分组'"
-                  @click="removeGroup(group)"
-                >
-                  <Icon name="trash" :size="13" />
-                </button>
-              </div>
-            </div>
+            <div data-setting-anchor="clipboard-groups">
+              <SettingsDisclosure
+                v-model="clipGroupsOpen"
+                title="历史记录分组"
+                description="删除分组后，该组记录会自动回到“未分组”，内容不丢失"
+                :summary="`${state.groups.length} 个分组 · ${state.clips.length} 条记录`"
+              >
+                <label class="field-label" for="new-clip-group">新分组名称</label>
+                <div class="secret-edit">
+                  <input id="new-clip-group" v-model="newGroup" class="control" maxlength="40" placeholder="例如：工作资料" @keydown.enter.prevent="addGroup" />
+                  <button class="btn btn-sm" type="button" :disabled="!isDesktop || !newGroup.trim()" @click="addGroup">添加分组</button>
+                </div>
+                <div class="card">
+                  <div v-for="group in state.groups" :key="group" class="group-row">
+                    <span class="group-name">{{ group }}</span>
+                    <span v-if="group === '未分组'" class="tag tag-muted">默认组</span>
+                    <span class="count">{{ groupCount(group) }}</span>
+                    <button
+                      class="icon-btn sm"
+                      type="button"
+                      :disabled="group === '未分组' || !isDesktop"
+                      :aria-label="`删除分组 ${group}`"
+                      :title="group === '未分组' ? '默认组不可删除' : '删除分组'"
+                      @click="removeGroup(group)"
+                    >
+                      <Icon name="trash" :size="13" />
+                    </button>
+                  </div>
+                </div>
+              </SettingsDisclosure>
 
-            <h4 class="sub-title">常用短语分组</h4>
-            <label class="field-label" for="new-snippet-group">新短语分组名称</label>
-            <div class="secret-edit">
-              <input id="new-snippet-group" v-model="newSnippetGroup" class="control" maxlength="40" placeholder="例如：快捷回复、常用脚本" @keydown.enter.prevent="addSnippetGroup" />
-              <button class="btn" type="button" :disabled="!newSnippetGroup.trim()" @click="addSnippetGroup">添加分组</button>
-            </div>
-            <p class="hint">删除短语分组后，该组短语会自动归入“未分组”，正文不会丢失；“未分组”与“账密”为内置类别，不可删除。</p>
-            <div class="card">
-              <div v-for="group in state.snippetGroups" :key="group" class="group-row">
-                <span class="group-name">{{ group }}</span>
-                <span v-if="group === '未分组'" class="tag tag-muted">默认组</span>
-                <span v-else-if="group === '账密'" class="tag tag-muted">内置类别</span>
-                <span class="count">{{ snippetGroupCount(group) }}</span>
-                <button
-                  class="icon-btn sm"
-                  type="button"
-                  :disabled="group === '未分组' || group === '账密'"
-                  :aria-label="`删除短语分组 ${group}`"
-                  :title="group === '未分组' ? '默认组不可删除' : group === '账密' ? '内置类别不可删除' : '删除短语分组'"
-                  @click="onRemoveSnippetGroup(group)"
-                >
-                  <Icon name="trash" :size="13" />
-                </button>
-              </div>
+              <SettingsDisclosure
+                v-model="snippetGroupsOpen"
+                title="常用短语分组"
+                description="“未分组”与“账密”为内置类别，不可删除"
+                :summary="`${state.snippetGroups.length} 个分组 · ${state.snippets.length} 条短语`"
+              >
+                <label class="field-label" for="new-snippet-group">新短语分组名称</label>
+                <div class="secret-edit">
+                  <input id="new-snippet-group" v-model="newSnippetGroup" class="control" maxlength="40" placeholder="例如：快捷回复、常用脚本" @keydown.enter.prevent="addSnippetGroup" />
+                  <button class="btn btn-sm" type="button" :disabled="!newSnippetGroup.trim()" @click="addSnippetGroup">添加分组</button>
+                </div>
+                <div class="card">
+                  <div v-for="group in state.snippetGroups" :key="group" class="group-row">
+                    <span class="group-name">{{ group }}</span>
+                    <span v-if="group === '未分组'" class="tag tag-muted">默认组</span>
+                    <span v-else-if="group === '账密'" class="tag tag-muted">内置类别</span>
+                    <span class="count">{{ snippetGroupCount(group) }}</span>
+                    <button
+                      class="icon-btn sm"
+                      type="button"
+                      :disabled="group === '未分组' || group === '账密'"
+                      :aria-label="`删除短语分组 ${group}`"
+                      :title="group === '未分组' ? '默认组不可删除' : group === '账密' ? '内置类别不可删除' : '删除短语分组'"
+                      @click="onRemoveSnippetGroup(group)"
+                    >
+                      <Icon name="trash" :size="13" />
+                    </button>
+                  </div>
+                </div>
+              </SettingsDisclosure>
             </div>
 
             <div class="danger-row">
@@ -629,12 +1005,12 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 模型与翻译 -->
-          <div v-show="state.ui.settingsSection === 'translation'" class="panel">
+          <!-- 5. 模型与翻译（选中常用预设时自动折叠 Base URL，减少表单噪声） -->
+          <div v-show="activeSection === 'translation'" class="panel">
             <h3 class="panel-title">模型与翻译</h3>
-            <p class="hint">配置模型服务商、接口与密钥，供文本翻译与剪贴板 AI 解读共用。所有请求均需手动触发，不会自动读取或上传剪贴板内容。</p>
+            <p class="hint">配置模型服务商、接口与密钥，供文本翻译与剪贴板 AI 解读共用。所有请求均需手动触发，绝不自动上传剪贴板内容。</p>
 
-            <div class="field-grid">
+            <div data-setting-anchor="translation-core" class="field-grid">
               <div class="field">
                 <span class="field-label">服务商</span>
                 <ThemedSelect
@@ -656,17 +1032,6 @@ onBeforeUnmount(() => {
               </div>
 
               <label class="field field-wide">
-                <span class="field-label">接口地址</span>
-                <input
-                  v-model="translationDraft.baseUrl"
-                  class="control"
-                  type="text"
-                  spellcheck="false"
-                  placeholder="https://api.example.com/v1"
-                />
-              </label>
-
-              <label class="field field-wide">
                 <span class="field-label">模型</span>
                 <input
                   v-model="translationDraft.model"
@@ -676,35 +1041,69 @@ onBeforeUnmount(() => {
                   placeholder="填写服务商提供的模型名"
                 />
               </label>
+
+              <!-- 选中常用预设时默认折叠 Base URL 为单行摘要，支持按需展开覆盖 -->
+              <div v-if="isPresetProvider && !showBaseUrlInput" class="field field-wide preset-endpoint-row">
+                <span class="preset-endpoint-text">
+                  预设接口已自动匹配：<code>{{ compactBaseUrlHost }}</code>
+                </span>
+                <button type="button" class="btn btn-sm" @click="customBaseUrlOpen = true">
+                  修改接口地址
+                </button>
+              </div>
+              <label v-else class="field field-wide">
+                <span class="field-label">
+                  接口地址
+                  <button
+                    v-if="isPresetProvider"
+                    type="button"
+                    class="inline-link-btn"
+                    @click="customBaseUrlOpen = false"
+                  >
+                    收起
+                  </button>
+                </span>
+                <input
+                  v-model="translationDraft.baseUrl"
+                  class="control"
+                  type="text"
+                  spellcheck="false"
+                  placeholder="https://api.example.com/v1"
+                />
+              </label>
             </div>
 
-            <div class="save-row"><p role="status" :class="{ error: translationError }">{{ translationDirty ? '有未保存的修改' : translationFeedback || '更改后点击保存' }}<span v-if="translationDirty && translationError"> · {{ translationFeedback }}</span></p><MotionSaveButton label="保存模型设置" :busy="translationBusy" :done="translationSaved" :disabled="translationBusy || !isDesktop || !translationDraft.baseUrl.trim() || !translationDraft.model.trim()" @click="saveTranslation" /></div>
+            <div class="save-row">
+              <p role="status" :class="{ error: translationError }">
+                {{ translationDirty ? '有未保存的修改' : translationFeedback || '更改后点击保存' }}
+                <span v-if="translationDirty && translationError"> · {{ translationFeedback }}</span>
+              </p>
+              <MotionSaveButton
+                label="保存模型设置"
+                :busy="translationBusy"
+                :done="translationSaved"
+                :disabled="translationBusy || !isDesktop || !translationDraft.baseUrl.trim() || !translationDraft.model.trim()"
+                @click="saveTranslation"
+              />
+            </div>
+
             <div class="card">
               <div class="set-row">
                 <span class="set-text">
                   <span class="set-label">API 密钥</span>
-                  <span class="set-desc">
-                    密钥保存在 Windows 凭据管理器；界面只读取是否存在；不进入日志。
-                  </span>
+                  <span class="set-desc">密钥保存在 Windows 凭据管理器；界面只读取是否存在；不进入日志。</span>
                 </span>
-                <span
-                  class="tag"
-                  :class="secretSaved ? 'tag-ok' : 'tag-muted'"
-                >
+                <span class="tag" :class="secretSaved ? 'tag-ok' : 'tag-muted'">
                   {{ secretSaved ? '已保存' : '未保存' }}
                 </span>
               </div>
 
               <div class="secret-actions">
                 <template v-if="secretSaved">
-                  <button class="btn" type="button" :disabled="!isDesktop" @click="editSecret">替换密钥</button>
-                  <button class="btn btn-quiet-danger" type="button" :disabled="!isDesktop" @click="removeSecret">
-                    删除密钥
-                  </button>
+                  <button class="btn btn-sm" type="button" :disabled="!isDesktop" @click="editSecret">替换密钥</button>
+                  <button class="btn btn-sm btn-quiet-danger" type="button" :disabled="!isDesktop" @click="removeSecret">删除密钥</button>
                 </template>
-                <button v-else class="btn btn-accent" type="button" :disabled="!isDesktop" @click="editSecret">
-                  设置密钥
-                </button>
+                <button v-else class="btn btn-sm btn-accent" type="button" :disabled="!isDesktop" @click="editSecret">设置密钥</button>
               </div>
 
               <GsapPresence
@@ -713,22 +1112,20 @@ onBeforeUnmount(() => {
                 :exit="state.ui.islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }"
                 :transition="disclosureTransition"
               >
-                <div
-                  v-if="secretEditing"
-                  key="secret-edit"
-                  class="secret-edit"
-                >
-                  <label class="field"><span class="field-label">新 API 密钥</span>
-                  <input
-                    v-model="secretDraft"
-                    class="control"
-                    type="password"
-                    aria-label="API 密钥"
-                    placeholder="粘贴密钥，保存后立即清空"
-                    autocomplete="off"
-                    spellcheck="false"
-                    @keydown.enter.prevent="saveSecret"
-                  /></label>
+                <div v-if="secretEditing" key="secret-edit" class="secret-edit">
+                  <label class="field">
+                    <span class="field-label">新 API 密钥</span>
+                    <input
+                      v-model="secretDraft"
+                      class="control"
+                      type="password"
+                      aria-label="API 密钥"
+                      placeholder="粘贴密钥，保存后立即清空"
+                      autocomplete="off"
+                      spellcheck="false"
+                      @keydown.enter.prevent="saveSecret"
+                    />
+                  </label>
                   <MotionSaveButton
                     label="保存"
                     variant="accent"
@@ -736,15 +1133,17 @@ onBeforeUnmount(() => {
                     :disabled="secretDraft.length === 0 || !isDesktop || secretBusy"
                     @click="saveSecret"
                   />
-                  <button class="btn" type="button" :disabled="secretBusy" @click="cancelSecret">取消</button>
+                  <button class="btn btn-sm" type="button" :disabled="secretBusy" @click="cancelSecret">取消</button>
                 </div>
               </GsapPresence>
             </div>
           </div>
 
-          <!-- 通用 -->
-          <div v-show="state.ui.settingsSection === 'general'" class="panel">
-            <h3 class="panel-title">通用</h3>
+          <!-- 6. 系统与数据（开机自启含接管 + 版本更新首屏直达；数据目录迁移与配置备份默认折叠带摘要） -->
+          <div v-show="activeSection === 'system'" class="panel">
+            <h3 class="panel-title">系统与数据</h3>
+            <p class="hint">管理开机自启、版本更新、跨版本共享数据目录与配置备份。</p>
+
             <GsapPresence
               :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
               :animate="{ opacity: 1, y: 0 }"
@@ -753,7 +1152,7 @@ onBeforeUnmount(() => {
             >
               <div
                 v-if="dataStoragePrompt"
-                key="quick-banner"
+                key="quick-banner-system"
                 class="general-quick-banner"
                 role="region"
                 aria-label="数据迁移快捷引导"
@@ -762,79 +1161,48 @@ onBeforeUnmount(() => {
                   <strong>{{ dataStoragePrompt.title }}</strong>
                   <span class="hint">{{ dataStoragePrompt.detail }}</span>
                 </div>
-                <button class="btn btn-primary" type="button" @click="jumpToDataMigration">
+                <button class="btn btn-primary btn-sm" type="button" @click="jumpToDataMigration">
                   {{ dataStoragePrompt.buttonLabel }}
                 </button>
               </div>
             </GsapPresence>
-            <DesktopFeatures @dirty-change="islandDraftPending = $event">
-              <h4 class="sub-title">显示主题 <span class="save-mode">即时生效</span></h4>
-              <div class="card">
-                <div class="set-row set-row-stack theme-rows-block">
-                  <span class="set-text">
-                    <span class="set-label">主题模式</span>
-                    <span class="set-desc">基础深浅色与特色/材质主题严格互斥单选，立即应用到设置、小胶囊和展开面板；不同器物主题拥有独立的轮廓结构与控件形态。</span>
-                  </span>
-                  <div class="theme-rows">
-                    <div class="theme-row">
-                      <div class="theme-row-head">
-                        <span class="theme-row-title">基础深浅色</span>
-                        <span class="theme-row-hint">系统偏好或纯正明暗底色</span>
-                      </div>
-                      <SegmentedControl
-                        :model-value="resolveActiveRowTheme(state.settings.theme, 'base')"
-                        :options="baseThemeOptions"
-                        name="settings-theme"
-                        label="基础深浅色"
-                        @update:model-value="onThemeChange"
-                      />
-                    </div>
-                    <div class="theme-row">
-                      <div class="theme-row-head">
-                        <span class="theme-row-title">特色与材质主题</span>
-                        <span class="theme-row-hint">器物结构主题与独立液态玻璃材质</span>
-                      </div>
-                      <SegmentedControl
-                        :model-value="resolveActiveRowTheme(state.settings.theme, 'style')"
-                        :options="styleThemeOptions"
-                        name="settings-theme"
-                        label="特色与材质主题"
-                        @update:model-value="onThemeChange"
-                      />
-                    </div>
-                  </div>
-                </div>
-                <div class="set-row set-row-stack">
-                  <span class="set-text">
-                    <span class="set-label">动态效果</span>
-                    <span class="set-desc">独立于显示主题自由搭配：{{ MOTION_DESCRIPTIONS[currentMotion] }}</span>
-                  </span>
-                  <SegmentedControl
-                    :model-value="currentMotion"
-                    :options="motionOptions"
-                    name="settings-motion"
-                    label="动态效果"
-                    @update:model-value="setMotion"
-                  />
-                </div>
-              </div>
-            </DesktopFeatures>
-            <DataStorageSettings
-              ref="dataStorageRef"
-              :blocked="islandDraftPending || appsDraftPending"
-              @quick-prompt="dataStoragePrompt = $event"
-            />
-            <ConfigBackup :blocked="islandDraftPending || appsDraftPending" />
-            <h4 class="sub-title">全局快捷键</h4><div class="shortcut-fields">
-              <label class="field"><span class="field-label">唤出图标条</span><input v-model="shortcutDraft.bar" class="control" /></label>
-              <label class="field"><span class="field-label">剪贴板</span><input v-model="shortcutDraft.clipboard" class="control" /></label>
-              <label class="field"><span class="field-label">翻译</span><input v-model="shortcutDraft.translation" class="control" /></label>
-              <label class="field"><span class="field-label">截图识字</span><input v-model="shortcutDraft.ocr" class="control" /></label>
-              <div class="save-row"><p role="status" :class="{ error: shortcutsError }">{{ shortcutsDirty ? '有未保存的修改' : shortcutsFeedback || '更改后点击保存' }}<span v-if="shortcutsDirty && shortcutsError"> · {{ shortcutsFeedback }}</span></p><MotionSaveButton label="保存快捷键" :busy="shortcutsBusy" :done="shortcutsSaved" :disabled="shortcutsBusy || !isDesktop" @click="applyShortcuts" /></div>
-              <p class="hint">联动提示：除全局快捷键外，使用系统 Win+Shift+S 截完图后，灵动岛胶囊也会自动浮现「识字」一键按钮。</p>
-              <p v-for="error in state.shortcuts.errors" :key="error" class="hint">{{ error }}</p>
+
+            <SystemStartupUpdatePanel />
+
+            <div data-setting-anchor="system-storage">
+              <SettingsDisclosure
+                v-model="systemStorageOpen"
+                title="数据目录与旧数据迁移"
+                description="查看跨版本共享目录、切换路径、搬入旧版数据与管理迁移备份"
+                :summary="dataStorageSummary || '跨版本共享目录'"
+                :badge="dataStoragePrompt ? '发现待迁移数据' : ''"
+              >
+                <DataStorageSettings
+                  ref="dataStorageRef"
+                  :blocked="islandDraftPending || appsDraftPending"
+                  @quick-prompt="dataStoragePrompt = $event"
+                  @summary-change="dataStorageSummary = $event"
+                />
+              </SettingsDisclosure>
             </div>
+
+            <div data-setting-anchor="system-backup">
+              <SettingsDisclosure
+                v-model="systemBackupOpen"
+                title="配置导出与备份恢复"
+                description="导出应用清单、分类和显示偏好，支持恢复前差异预览"
+                :summary="`${state.apps.length} 应用 · ${state.categories.length} 分类`"
+              >
+                <ConfigBackup :blocked="islandDraftPending || appsDraftPending" />
+              </SettingsDisclosure>
+            </div>
+
             <p class="about">版本 {{ appVersion }} · DesktopHub Lite · 默认跨版本共享独立数据目录</p>
+          </div>
+
+          <!-- 7. 开发者分组（次级置底）：打包与联调 -->
+          <div v-if="activeSection === 'pack' && state.ui.settingsOpen" data-setting-anchor="pack-console" class="panel embedded-module-wrap">
+            <PackSettings />
           </div>
         </section>
       </div>
@@ -844,9 +1212,190 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.search-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--ctrl-radius, 8px);
+  border: 1px solid var(--line-strong);
+  background: var(--well-bg, var(--surface-2));
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.search-trigger:hover {
+  border-color: var(--accent, var(--text-3));
+  color: var(--text);
+  background: var(--surface);
+}
+
+.search-trigger-placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+
+.search-kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.search-overlay {
+  position: absolute;
+  inset: 52px 0 0;
+  z-index: 40;
+  background: rgb(0 0 0 / 0.34);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 18px 20px;
+}
+
+.search-palette {
+  width: min(500px, 100%);
+  border-radius: var(--bench-radius, 12px);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: 0 18px 40px -16px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+}
+
+.search-input-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.search-clear {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.search-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  max-height: 310px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease;
+}
+
+.search-item.is-selected {
+  background: color-mix(in srgb, var(--accent, var(--text)) 12%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent, var(--text)) 35%, var(--line));
+}
+
+.search-item-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-item-main strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.search-item-main small {
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-item-section {
+  flex: none;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.search-empty {
+  margin: 0;
+  padding: 18px 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.panel-head-inline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.panel-subtitle {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
 .general-quick-banner {
-  margin: 12px 0 16px;
-  padding: 12px 14px;
+  margin: 10px 0 14px;
+  padding: 11px 13px;
   border-radius: 10px;
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
@@ -856,6 +1405,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   flex-wrap: wrap;
 }
+
 .general-quick-copy {
   flex: 1;
   min-width: 180px;
@@ -863,8 +1413,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 2px;
 }
+
 .general-quick-copy strong { font-size: 13px; }
 .general-quick-copy .hint { margin: 0; }
+
 .capture-hidden-badge {
   display: inline-flex;
   align-items: center;
@@ -880,18 +1432,21 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   flex: none;
 }
+
 .capture-hidden-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: #34d399;
 }
+
 .theme-rows {
   display: flex;
   flex-direction: column;
   gap: 12px;
   width: 100%;
 }
+
 .theme-row {
   display: flex;
   flex-direction: column;
@@ -900,19 +1455,97 @@ onBeforeUnmount(() => {
   min-width: 0;
   max-width: 100%;
 }
+
 .theme-row-head {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 8px;
 }
+
 .theme-row-title {
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
 }
+
 .theme-row-hint {
   font-size: 11px;
   color: var(--text-3);
+}
+
+.embedded-module :deep(.panel) {
+  padding: 0;
+}
+
+.embedded-module-wrap :deep(.panel) {
+  padding: 0;
+}
+
+.notifications-hub .embedded-module + .embedded-module,
+.notifications-hub .embedded-module {
+  margin-top: 14px;
+}
+
+.hidden-summary-strip {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: var(--ctrl-radius, 9px);
+  border: 1px solid var(--line);
+  background: var(--well-bg, var(--surface-2));
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.shortcuts-section {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.preset-endpoint-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+  border-radius: var(--ctrl-radius, 9px);
+  border: 1px dashed var(--line-strong);
+  background: var(--well-bg, var(--surface-2));
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.preset-endpoint-text {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.preset-endpoint-text code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.inline-link-btn {
+  margin-left: 8px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent, var(--text));
+  font-size: 11.5px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+:deep(.is-search-hit) {
+  outline: 2px solid var(--accent, var(--text));
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+@container settings (max-width: 560px) {
+  .search-trigger-placeholder {
+    display: none;
+  }
 }
 </style>

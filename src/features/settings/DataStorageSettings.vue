@@ -93,7 +93,10 @@ const importPreview = ref<ImportOldDataPreview | null>(null)
 const previewHeading = ref<HTMLElement | null>(null)
 const previewBox = ref<HTMLElement | null>(null)
 const rootSection = ref<HTMLElement | null>(null)
-const emit = defineEmits<{ 'quick-prompt': [value: QuickDataPrompt | null] }>()
+const emit = defineEmits<{
+  'quick-prompt': [value: QuickDataPrompt | null]
+  'summary-change': [value: string]
+}>()
 
 const MODE_LABELS: Record<string, string> = {
   shared: '跨版本共享（更新不丢数据）',
@@ -145,6 +148,19 @@ const quickPrompt = computed<QuickDataPrompt | null>(() => {
   return null
 })
 watch(quickPrompt, value => emit('quick-prompt', value), { immediate: true })
+watch(
+  status,
+  s => {
+    if (!s) {
+      emit('summary-change', '')
+      return
+    }
+    const segs = s.currentDir.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean)
+    const leaf = segs.at(-1) || s.currentDir
+    emit('summary-change', `${leaf} · ${formatBytes(s.currentSummary.totalBytes)}`)
+  },
+  { immediate: true }
+)
 const switchHasCorruption = computed(() => {
   const p = switchPreview.value
   if (!p) return false

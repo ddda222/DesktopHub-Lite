@@ -1035,6 +1035,57 @@ const taskSignal = computed(() => {
   if (capsuleStatus.value.kind === 'telemetry') return 'telemetry'
   return `${capsuleStatus.value.kind}:${capsuleStatus.value.text}`
 })
+/** 单路径 SVG 边缘微呼吸高光状态：静默时为 idle（零功耗），仅在提问/跑活/展开瞬间激活。 */
+const skinBreathState = computed<'idle' | 'expanding' | 'working' | 'question'>(() => {
+  if (motionReduced.value || tucked.value) return 'idle'
+  if (capsuleStatus.value.kind === 'question' || pendingPromptCount.value > 0) return 'question'
+  if (capsuleStatus.value.kind === 'working' || runTask.value.stage === 'running') return 'working'
+  if (expanded.value && geometryMoving.value) return 'expanding'
+  return 'idle'
+})
+/** 液态玻璃光学画布是否处于几何过渡或方案 A 横向滑开期（结束后立即停帧实现 0% GPU 空转）。 */
+const liquidGlassTransitioning = computed(() =>
+  geometryMoving.value || pageSwitching.value || dodgeVisualActive.value
+)
+const glassFullBackdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
+const glassSplitTopBackdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
+const glassSplitCardBackdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
+let lastGlassRippleTs = 0
+
+/** 向当前可见的液态玻璃底层光学画布投递归一化指针坐标，驱动阻尼水波折射。 */
+function emitLiquidGlassRipple(
+  event: PointerEvent | MouseEvent,
+  strength: number,
+  throttleMs = 0
+): void {
+  if (!isLiquidGlass.value || motionReduced.value || tucked.value) return
+  const now = performance.now()
+  if (throttleMs > 0 && now - lastGlassRippleTs < throttleMs) return
+  const tryPush = (
+    hostEl: HTMLElement | null,
+    backdrop: InstanceType<typeof LiquidGlassBackdrop> | null
+  ): boolean => {
+    if (!hostEl || !backdrop) return false
+    const rect = hostEl.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return false
+    const nx = (event.clientX - rect.left) / rect.width
+    const ny = (event.clientY - rect.top) / rect.height
+    if (nx < -0.05 || nx > 1.05 || ny < -0.05 || ny > 1.05) return false
+    backdrop.triggerRipple(Math.max(0, Math.min(1, nx)), Math.max(0, Math.min(1, ny)), strength)
+    return true
+  }
+  let dispatched = false
+  if (!isSplit.value) {
+    dispatched = tryPush(panel.value, glassFullBackdropRef.value)
+  } else {
+    dispatched =
+      tryPush(topShellEl.value, glassSplitTopBackdropRef.value) ||
+      tryPush(cardShellEl.value, glassSplitCardBackdropRef.value)
+  }
+  if (dispatched) {
+    lastGlassRippleTs = now
+  }
+}
 const hovering = ref(false)
 const composing = ref(false)
 const pressed = ref(false)
@@ -2758,6 +2809,7 @@ function trackPointerSpeed(event: PointerEvent): void {
     }
   }
   lastPointerSample = { x: event.clientX, y: event.clientY, ts: now }
+  emitLiquidGlassRipple(event, 0.42, 95)
 }
 
 function scheduleHoverOpen(): void {
@@ -5109,8 +5161,8 @@ onBeforeUnmount(() => {
   <section ref="element" class="island-hit-area"
     :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: expandedWidth < 620, narrow: expandedWidth < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'has-quick-menu': quickMenuOpen && !expanded, 'dodge-sliding': dodgeVisualActive || effectiveDodgeOffsetPx !== 0, 'dodge-passthrough': dodgePassthrough }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     :style="rootStyle" aria-label="顶部灵动岛"
-    @mouseenter="enter($event)" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @transitionend="onDodgeTransitionEnd" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
-    @pointerdown="pressed = true" @compositionstart="composing = true" @compositionend="composing = false">
+    @mouseenter="enter($event); emitLiquidGlassRipple($event, 0.62)" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @transitionend="onDodgeTransitionEnd" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
+    @pointerdown="pressed = true; emitLiquidGlassRipple($event, 0.92)" @compositionstart="composing = true" @compositionend="composing = false">
     <button v-if="!revealed" class="tuck-trigger" type="button" aria-label="展开灵动岛" @click="expand(true, true)">
       <span v-if="hasHairlinePulseDot" class="tuck-pulse-dot" :class="silentPulseBadge ? `tone-${silentPulseBadge.tone}` : 'tone-success'" aria-hidden="true" />
     </button>
@@ -5123,6 +5175,7 @@ onBeforeUnmount(() => {
     >
       <LiquidGlassBackdrop
         v-if="isLiquidGlass && !isSplit"
+        ref="glassFullBackdropRef"
         :width="topShellWidth"
         :height="visibleHeight"
         :shape="shape"
@@ -5134,6 +5187,8 @@ onBeforeUnmount(() => {
         :slice-y="liquidGlassFullSlice.y"
         :slice-w="liquidGlassFullSlice.w"
         :slice-h="liquidGlassFullSlice.h"
+        :reduced="motionReduced"
+        :active-transition="liquidGlassTransitioning"
       />
       <LiquidSkin
         v-if="!isSplit"
@@ -5145,6 +5200,8 @@ onBeforeUnmount(() => {
         :anchor="notchAnchor"
         :radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"
         :moving="geometryMoving || pageSwitching"
+        :breath-state="skinBreathState"
+        :reduced="motionReduced"
       />
       <GlassLight
         v-if="!isSplit && materialReady && glassAvailable"
@@ -5178,6 +5235,7 @@ onBeforeUnmount(() => {
       >
         <LiquidGlassBackdrop
           v-if="isLiquidGlass && isSplit"
+          ref="glassSplitTopBackdropRef"
           :width="topShellWidth"
           :height="topShellHeight"
           :shape="shape"
@@ -5189,6 +5247,8 @@ onBeforeUnmount(() => {
           :slice-y="liquidGlassSplitTopSlice.y"
           :slice-w="liquidGlassSplitTopSlice.w"
           :slice-h="liquidGlassSplitTopSlice.h"
+          :reduced="motionReduced"
+          :active-transition="liquidGlassTransitioning"
         />
         <LiquidSkin
           v-if="isSplit"
@@ -5199,6 +5259,8 @@ onBeforeUnmount(() => {
           contour-mode="notch"
           :anchor="notchAnchor"
           :moving="geometryMoving || pageSwitching"
+          :breath-state="skinBreathState"
+          :reduced="motionReduced"
         />
         <CapsuleOrbitTrack
           v-if="isSplit"
@@ -5532,7 +5594,7 @@ onBeforeUnmount(() => {
           @pointerdown="isSplit ? windowDrag.begin($event) : undefined"
           @click="isSplit ? windowDrag.consumeClick($event) : undefined"
         >
-          <header class="toolbar">
+          <header class="toolbar choreo-tier-1">
             <nav ref="modeNav" class="mode-nav" aria-label="灵动岛功能" @mouseleave="cancelTabHover">
               <button v-for="(section, idx) in sections" :key="section.value" v-gsap-press="actionTapPose" type="button"
                 :title="`${section.label}（Alt+${idx + 1}）`" :aria-label="section.label" :aria-pressed="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && page === section.value"
@@ -5629,6 +5691,7 @@ onBeforeUnmount(() => {
       >
         <LiquidGlassBackdrop
           v-if="isLiquidGlass && isSplit && splitCardVisible"
+          ref="glassSplitCardBackdropRef"
           :width="splitCardWidth"
           :height="splitCardHeight"
           shape="expanded"
@@ -5639,6 +5702,8 @@ onBeforeUnmount(() => {
           :slice-y="liquidGlassSplitCardSlice.y"
           :slice-w="liquidGlassSplitCardSlice.w"
           :slice-h="liquidGlassSplitCardSlice.h"
+          :reduced="motionReduced"
+          :active-transition="liquidGlassTransitioning"
         />
         <LiquidSkin
           v-if="isSplit"
@@ -5649,6 +5714,8 @@ onBeforeUnmount(() => {
           contour-mode="floating"
           :split-card="true"
           :moving="geometryMoving || pageSwitching"
+          :breath-state="skinBreathState"
+          :reduced="motionReduced"
         />
         <GlassLight
           v-if="isSplit && expanded && materialReady && glassAvailable"
@@ -5661,7 +5728,7 @@ onBeforeUnmount(() => {
           :palette="glassPalette"
           @unavailable="glassAvailable = false"
         />
-        <div class="expanded-content" :class="{ 'can-scroll': needsOuterScroll, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId }" :inert="!expanded" @scroll.passive="closeContextMenu">
+        <div class="expanded-content choreo-tier-2" :class="{ 'can-scroll': needsOuterScroll, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId }" :inert="!expanded" @scroll.passive="closeContextMenu">
           <div v-if="state.ui.wechatAttention && !blockingApproval" ref="attentionEl" class="attention-strip" role="status">
             <span>微信有新提醒</span>
             <button type="button" @click="openWechat">打开微信</button>

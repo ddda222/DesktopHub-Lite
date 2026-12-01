@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, type NotchAnchor } from '../notchPath'
 
 export type IslandVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon' | 'liquid-glass'
+export type BreathState = 'idle' | 'expanding' | 'working' | 'question'
 
 /** 悬浮形态下，标准圆角底座在几何运动时交由 CSS 图层承担；贴顶刘海形态与所有器物主题均逐帧绘制单路径 SVG。 */
 const SUSPENDED_FLOATING_VARIANTS = new Set<IslandVariant>(['standard'])
@@ -22,12 +23,20 @@ const props = withDefaults(defineProps<{
   radius?: number
   /** split 模式下方悬浮卡片样式（pixel 主题呈现暗绿液晶内屏硬边框） */
   splitCard?: boolean
+  /** 可选流体耳翼张力系数（未传时按展开度与运动态自动微调） */
+  earTension?: number
+  /** 单路径边缘微呼吸高光状态（idle 态零渲染零功耗） */
+  breathState?: BreathState
+  /** 减弱动效模式开关 */
+  reduced?: boolean
 }>(), {
   variant: 'standard',
   moving: false,
   contourMode: 'floating',
   anchor: 'center',
-  splitCard: false
+  splitCard: false,
+  breathState: 'idle',
+  reduced: false
 })
 
 const isNotchContour = computed(() => props.contourMode === 'notch')
@@ -39,13 +48,93 @@ const suspendDuringMotion = computed(() =>
 const svg = ref<SVGSVGElement | null>(null)
 const reticlesEl = ref<SVGPathElement | null>(null)
 const neonTubeEl = ref<SVGPathElement | null>(null)
+const breathRimEl = ref<SVGPathElement | null>(null)
+const expandSweepActive = ref(false)
 const drawnSize = shallowRef({ width: Math.max(4, props.width), height: Math.max(4, props.height) })
 let resize: ResizeObserver | undefined
 let hasObserved = false
+let unmounted = false
+let breathTimeline: gsap.core.Timeline | null = null
+let breathTween: gsap.core.Tween | null = null
 
 function isMotionReduced(): boolean {
-  return document.documentElement.dataset.reducedMotion === '1' ||
+  return props.reduced ||
+    document.documentElement.dataset.reducedMotion === '1' ||
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+const showBreathRim = computed(() => {
+  if (props.reduced || props.shape === 'line') return false
+  return expandSweepActive.value || props.breathState !== 'idle'
+})
+
+function killBreathAnimation(): void {
+  breathTimeline?.kill()
+  breathTimeline = null
+  breathTween?.kill()
+  breathTween = null
+  if (breathRimEl.value) {
+    gsap.killTweensOf(breathRimEl.value)
+    gsap.set(breathRimEl.value, { clearProps: 'strokeDasharray,strokeDashoffset,opacity,transform,willChange' })
+  }
+}
+
+function startBreathLoop(mode: 'working' | 'question'): void {
+  const el = breathRimEl.value
+  if (!el || isMotionReduced() || props.shape === 'line') return
+  killBreathAnimation()
+  const isQuestion = mode === 'question'
+  breathTween = gsap.fromTo(
+    el,
+    { opacity: isQuestion ? 0.2 : 0.12 },
+    {
+      opacity: isQuestion ? 0.66 : 0.38,
+      duration: isQuestion ? 1.15 : 1.55,
+      repeat: -1,
+      yoyo: true,
+      ease: 'sine.inOut'
+    }
+  )
+}
+
+function playExpandSweep(): void {
+  const el = breathRimEl.value
+  if (!el || isMotionReduced() || props.shape === 'line') {
+    expandSweepActive.value = false
+    return
+  }
+  killBreathAnimation()
+  let totalLen = 360
+  try {
+    const measured = el.getTotalLength()
+    if (Number.isFinite(measured) && measured > 0) {
+      totalLen = Math.max(48, Math.round(measured))
+    }
+  } catch {
+    totalLen = 360
+  }
+  const dashLen = Math.max(24, Math.round(totalLen * 0.28))
+  gsap.set(el, {
+    strokeDasharray: `${dashLen} ${totalLen}`,
+    strokeDashoffset: dashLen,
+    opacity: 0
+  })
+  breathTimeline = gsap.timeline({
+    onComplete: () => {
+      breathTimeline = null
+      expandSweepActive.value = false
+      if (breathRimEl.value) {
+        gsap.set(breathRimEl.value, { clearProps: 'strokeDasharray,strokeDashoffset,opacity,transform,willChange' })
+      }
+      if (!isMotionReduced() && props.shape !== 'line' && (props.breathState === 'working' || props.breathState === 'question')) {
+        startBreathLoop(props.breathState)
+      }
+    }
+  })
+  breathTimeline
+    .to(el, { opacity: 0.86, duration: 0.09, ease: 'power2.out' }, 0)
+    .to(el, { strokeDashoffset: -totalLen * 0.85, duration: 0.42, ease: 'power2.out' }, 0)
+    .to(el, { opacity: 0, duration: 0.18, ease: 'power2.in' }, 0.24)
 }
 
 function applyObservedSize(nextW: number, nextH: number): void {
@@ -85,8 +174,20 @@ watch(
 watch(
   () => props.shape,
   (nextShape, prevShape) => {
-    if (nextShape === prevShape || nextShape === 'line' || prevShape === 'line') return
-    if (isMotionReduced()) return
+    if (nextShape === prevShape) return
+    if (nextShape === 'line' || isMotionReduced()) {
+      expandSweepActive.value = false
+      killBreathAnimation()
+      return
+    }
+    // 展开瞬间触发单次 420ms 边缘轻扫高光
+    if (prevShape === 'compact' && nextShape === 'expanded') {
+      expandSweepActive.value = true
+      nextTick(() => {
+        if (!unmounted && expandSweepActive.value) playExpandSweep()
+      })
+    }
+    if (prevShape === 'line') return
     // 展开与收起过渡时为星舰准星与霓虹内环增加顺滑呼吸流光，避免硬切换感。
     if (props.variant === 'telemetry' && reticlesEl.value) {
       gsap.fromTo(
@@ -100,6 +201,28 @@ watch(
         { strokeDashoffset: nextShape === 'expanded' ? 24 : -24, opacity: 0.48 },
         { strokeDashoffset: 0, opacity: 0.76, duration: 0.38, ease: 'power2.out', overwrite: 'auto' }
       )
+    }
+  },
+  { flush: 'post' }
+)
+
+watch(
+  () => [props.breathState, props.shape, props.reduced] as const,
+  ([state, shape, reduced]) => {
+    if (reduced || isMotionReduced() || shape === 'line') {
+      expandSweepActive.value = false
+      killBreathAnimation()
+      return
+    }
+    if (state === 'expanding') {
+      expandSweepActive.value = true
+      playExpandSweep()
+    } else if (state === 'working' || state === 'question') {
+      if (!expandSweepActive.value) {
+        startBreathLoop(state)
+      }
+    } else if (!expandSweepActive.value) {
+      killBreathAnimation()
     }
   },
   { flush: 'post' }
@@ -119,9 +242,19 @@ onMounted(() => {
     applyObservedSize(entry.contentRect.width, entry.contentRect.height)
   })
   resize.observe(svg.value)
+  if (!isMotionReduced() && props.shape !== 'line') {
+    if (props.breathState === 'expanding') {
+      expandSweepActive.value = true
+      playExpandSweep()
+    } else if (props.breathState === 'working' || props.breathState === 'question') {
+      startBreathLoop(props.breathState)
+    }
+  }
 })
 onBeforeUnmount(() => {
+  unmounted = true
   resize?.disconnect()
+  killBreathAnimation()
   if (reticlesEl.value) gsap.killTweensOf(reticlesEl.value)
   if (neonTubeEl.value) gsap.killTweensOf(neonTubeEl.value)
 })
@@ -147,6 +280,15 @@ const contours = computed(() => {
   const midY = h / 2
   // 基于实际高度平滑插值 0..1 展开进度，消除展开/收起临界高度的边角参数阶跃。
   const expandRatio = Math.max(0, Math.min(1, (h - 34) / 86))
+  // 未显式传入 earTension 时按形态自动微调：收起稳态 0.56，展开/运动态拉升至 0.64，细线态收敛至 0.48
+  const autoEarTension = line
+    ? 0.48
+    : props.moving || expanded
+      ? 0.64
+      : 0.56 + (0.64 - 0.56) * expandRatio
+  const earTension = typeof props.earTension === 'number' && Number.isFinite(props.earTension)
+    ? props.earTension
+    : autoEarTension
 
   if (isNotchContour.value) {
     const notch = buildNotchPath({
@@ -155,7 +297,8 @@ const contours = computed(() => {
       variant: v,
       anchor: props.anchor,
       expandRatio,
-      line
+      line,
+      earTension
     })
     const { earLeft, earRight, earHeight, bodyWidth } = notch.metrics
     const bodyX1 = earLeft
@@ -234,6 +377,7 @@ const contours = computed(() => {
       fillPath: notch.fillPath,
       strokePath: notch.strokePath,
       face: '',
+      facePath: '',
       sheen: '',
       hem: notch.hemPath,
       extra,
@@ -249,7 +393,7 @@ const contours = computed(() => {
   if (v === 'blueprint') {
     const face = roundedRect(.75, .75, w - 1.5, h - 1.5, line ? 1 : 2)
     if (line) {
-      return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('M 0 0 H 0')`, hem: `path('M 0 0 H 0')`, extra: '', ruler: `M 4 ${midY} H ${Math.max(4, w - 4)}`, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+      return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('M 0 0 H 0')`, hem: `path('M 0 0 H 0')`, extra: '', ruler: `M 4 ${midY} H ${Math.max(4, w - 4)}`, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
     }
     const i = expanded ? 7 : 5, a = expanded ? 4 : 2.5
     const cross = (x: number, y: number) => `M ${x - a} ${y} H ${x + a} M ${x} ${y - a} V ${y + a} `
@@ -265,18 +409,18 @@ const contours = computed(() => {
       for (let x = 14, n = 0; x < w - 13; x += 6, n++) parts.push(`M ${x} ${h - 1.5} V ${h - (n % 5 === 0 ? 5.5 : 3.5)}`)
       ruler = parts.join(' ')
     }
-    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('M 0 0 H 0')`, hem: `path('M 0 0 H 0')`, extra: marks, ruler, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: expanded }
+    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('M 0 0 H 0')`, hem: `path('M 0 0 H 0')`, extra: marks, ruler, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: expanded }
   }
 
   if (v === 'neon') {
     const r = Math.min(line ? 3 : 24 - 4 * expandRatio, h / 2, w / 2)
     const face = roundedRect(1, 1, w - 2, h - 2, r)
     if (line) {
-      return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('M 0 0 H 0')`, hem: `path('M 0 0 H 0')`, extra: '', ruler: `M 6 ${midY} H ${Math.max(6, w - 6)}`, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+      return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('M 0 0 H 0')`, hem: `path('M 0 0 H 0')`, extra: '', ruler: `M 6 ${midY} H ${Math.max(6, w - 6)}`, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
     }
     const inset = 4 + expandRatio
     const tube = roundedRect(inset, inset, Math.max(2, w - inset * 2), Math.max(2, h - inset * 2), Math.max(0, r - inset + 1))
-    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('M 0 0 H 0')`, hem: `path('M 0 0 H 0')`, extra: tube, ruler: '', bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('M 0 0 H 0')`, hem: `path('M 0 0 H 0')`, extra: tube, ruler: '', bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
   }
 
   if (v === 'mecha') {
@@ -286,7 +430,7 @@ const contours = computed(() => {
     const hem = `M ${cut + 6} ${h - 1.5} H ${Math.max(cut + 6, w - cut - 6)}`
     const rails = `M 4.5 18 V ${Math.max(18, h - 18)} M ${w - 4.5} 18 V ${Math.max(18, h - 18)}`
     const seam = `M 6 ${midY} H ${Math.max(6, w / 2 - 6)} M ${w / 2 - 3} ${midY - 2.2} V ${midY + 2.2} M ${w / 2 + 3} ${midY - 2.2} V ${midY + 2.2} M ${Math.min(w - 6, w / 2 + 6)} ${midY} H ${w - 6}`
-    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: rails, ruler: seam, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: rails, ruler: seam, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
   }
 
   if (v === 'pixel') {
@@ -296,7 +440,7 @@ const contours = computed(() => {
       const face = `M ${x1} ${y1} H ${x2} V ${y2} H ${x1} Z`
       const sheen = `M ${x1 + 2} 3 H ${Math.max(x1 + 2, x2 - 2)}`
       const hem = `M ${x1 + 2} ${y2 - 2} H ${Math.max(x1 + 2, x2 - 2)}`
-      return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: '', bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+      return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: '', bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
     }
     const s = line ? 1.5 : 3
     const x1 = 1, y1 = 1, x2 = w - 1, y2 = h - 1
@@ -304,7 +448,7 @@ const contours = computed(() => {
     const sheen = `M ${x1 + 2 * s} 2.5 H ${x2 - 2 * s}`
     const hem = `M ${x1 + 2 * s} ${y2 - 1.5} H ${x2 - 2 * s}`
     const slots = `M ${w / 2 - 12} ${midY} H ${w / 2 - 5} M ${w / 2 - 2} ${midY} H ${w / 2 + 5} M ${w / 2 + 8} ${midY} H ${w / 2 + 15}`
-    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: slots, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: slots, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
   }
 
   // standard / telemetry / liquid-glass
@@ -327,8 +471,10 @@ const contours = computed(() => {
   const rx1 = inset, ry1 = inset, rx2 = Math.max(inset + arm, w - inset), ry2 = Math.max(inset + arm, h - inset)
   const reticles = `M ${rx1} ${ry1 + arm} V ${ry1} H ${rx1 + arm} M ${rx2 - arm} ${ry1} H ${rx2} V ${ry1 + arm} M ${rx1} ${ry2 - arm} V ${ry2} H ${rx1 + arm} M ${rx2 - arm} ${ry2} H ${rx2} V ${ry2 - arm}`
   const ruler = `M 9 ${midY - 2} V ${midY + 2} M 14 ${midY} H ${Math.max(14, w - 14)} M ${Math.max(14, w - 9)} ${midY - 2} V ${midY + 2}`
-  return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: reticles, ruler, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+  return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: reticles, ruler, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
 })
+
+const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.strokePath : contours.value.facePath))
 </script>
 
 <template>
@@ -413,6 +559,18 @@ const contours = computed(() => {
     <!-- 霓虹夜行双色灯管与细线流光 -->
     <path v-if="props.variant === 'neon' && props.shape !== 'line' && contours.extra" ref="neonTubeEl" class="neon-tube" :stroke="`url(#${neonGradient})`" :d="contours.extra" />
     <path v-if="props.variant === 'neon' && props.shape === 'line'" class="neon-line" :stroke="`url(#${neonGradient})`" :d="contours.ruler" />
+
+    <!-- 单路径边缘微呼吸高光层（仅在展开轻扫 / working / question 态按需挂载） -->
+    <path
+      v-if="showBreathRim && breathRimPath"
+      ref="breathRimEl"
+      class="breath-rim"
+      :class="{
+        'is-working': props.breathState === 'working',
+        'is-question': props.breathState === 'question'
+      }"
+      :d="breathRimPath"
+    />
   </svg>
 </template>
 
@@ -452,10 +610,21 @@ const contours = computed(() => {
 .bp-dim { fill:#fde047; font-family:var(--font-mono); font-size:9px; font-weight:700; letter-spacing:.08em; }
 .neon-tube { fill:none; stroke-width:1.1px; stroke-dasharray:18 6; opacity:.72; }
 .neon-line { fill:none; stroke-width:2.2px; stroke-linecap:round; }
+/* 单路径边缘微呼吸高光：按主题语义色适配，仅驱动 stroke-dashoffset 与 opacity */
+.breath-rim { fill:none; stroke:var(--accent, #8bb8ff); stroke-width:1.35px; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; opacity:0; }
+.variant-telemetry .breath-rim { stroke:#7dd3fc; }
+.variant-mecha .breath-rim { stroke:#fbbf24; stroke-width:1.5px; stroke-linecap:square; stroke-linejoin:miter; }
+.variant-pixel .breath-rim { stroke:#a3e635; stroke-width:2px; stroke-linecap:square; stroke-linejoin:miter; }
+.variant-blueprint .breath-rim { stroke:#fde047; stroke-width:1.35px; stroke-linecap:square; stroke-linejoin:miter; }
+.variant-neon .breath-rim { stroke:#00f0ff; stroke-width:1.6px; }
+.variant-liquid-glass .breath-rim { stroke:rgba(240, 248, 255, 0.88); stroke-width:1.25px; }
+.breath-rim.is-question { stroke:var(--warning, #fbbf24); }
+.variant-blueprint .breath-rim.is-question { stroke:#fde047; }
+.variant-pixel .breath-rim.is-question { stroke:#facc15; }
 @media (forced-colors:active) {
   .skin, .skin-fill { fill:Canvas; }
   .skin, .skin-stroke { stroke:CanvasText; }
   .sheen, .hem, .reticles, .ruler, .mecha-rails, .mecha-seam, .pixel-slots,
-  .bp-grid, .bp-marks, .bp-ruler, .bp-dim, .neon-tube, .neon-line { display:none; }
+  .bp-grid, .bp-marks, .bp-ruler, .bp-dim, .neon-tube, .neon-line, .breath-rim { display:none; }
 }
 </style>

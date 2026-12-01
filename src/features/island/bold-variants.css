@@ -516,3 +516,151 @@
   background: rgba(0, 240, 255, .14);
   box-shadow: inset -3px 0 0 #00f0ff;
 }
+
+/* ============================================================================
+ * 07 通用灵动岛物理按压触感与展开微错峰编排（不干涉任何主题语义色与选中态）
+ * ============================================================================ */
+@keyframes islandChoreoEnter {
+  from {
+    opacity: 0.01;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 物理按压微反馈：仅补齐 transform 弹性回弹，保留各控件既有颜色/高度过渡且稳态零 will-change */
+.island-hit-area:not(.reduced) .island:not(.reduced) .capsule {
+  transition:
+    height var(--geometry-time) var(--height-ease, var(--geometry-ease)),
+    opacity 110ms ease-out 40ms,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.island-hit-area:not(.reduced) .island:not(.reduced) .capsule-quick-menu button {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.island-hit-area:not(.reduced) .island:not(.reduced) .mode-nav button {
+  transition:
+    color 130ms ease,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.island-hit-area:not(.reduced) .island:not(.reduced) .round-action {
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.island-hit-area:not(.reduced) .island:not(.reduced) .orca-ring-trigger {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.island-hit-area:not(.reduced) .island:not(.reduced) :deep(.question-option),
+.island-hit-area:not(.reduced) .island:not(.reduced) :deep(.orca-action-btn) {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.island-hit-area:not(.reduced):not(.window-dragging) .island:not(.reduced) .capsule:not(:disabled):active,
+.island-hit-area:not(.reduced) .island:not(.reduced) .capsule-quick-menu button:not(:disabled):active,
+.island-hit-area:not(.reduced) .island:not(.reduced) .mode-nav button:not(:disabled):active,
+.island-hit-area:not(.reduced) .island:not(.reduced) .round-action:not(:disabled):active,
+.island-hit-area:not(.reduced) .island:not(.reduced) .orca-ring-trigger:not(:disabled):not([aria-disabled='true']):active,
+.island-hit-area:not(.reduced) .island:not(.reduced) :deep(.question-option:not(:disabled):active),
+.island-hit-area:not(.reduced) .island:not(.reduced) :deep(.orca-action-btn:not(:disabled):active) {
+  transform: scale(0.97);
+}
+
+/* 展开态快节奏微错峰入场：backwards 填充确保结束后完全退出 transform，杜绝文字发糊 */
+.island-hit-area:not(.reduced) .island.expanded:not(.reduced) .choreo-tier-1,
+.island-hit-area:not(.reduced) .island.expanded:not(.reduced) :deep(.choreo-tier-1) {
+  animation: islandChoreoEnter 160ms cubic-bezier(0.23, 1, 0.32, 1) 0ms backwards;
+}
+.island-hit-area:not(.reduced) .island.expanded:not(.reduced) .choreo-tier-2,
+.island-hit-area:not(.reduced) .island.expanded:not(.reduced) :deep(.choreo-tier-2) {
+  animation: islandChoreoEnter 180ms cubic-bezier(0.23, 1, 0.32, 1) 26ms backwards;
+}
+
+/* 减弱动效模式：彻底关闭位移、按压缩放与错峰入场 */
+.island.reduced .capsule,
+.island.reduced .capsule-quick-menu button,
+.island.reduced .mode-nav button,
+.island.reduced .round-action,
+.island.reduced .orca-ring-trigger,
+.island.reduced :deep(.question-option),
+.island.reduced :deep(.orca-action-btn),
+.island-hit-area.reduced .island .capsule,
+.island-hit-area.reduced .island .capsule-quick-menu button,
+.island-hit-area.reduced .island .mode-nav button,
+.island-hit-area.reduced .island .round-action,
+.island-hit-area.reduced .island .orca-ring-trigger,
+.island-hit-area.reduced .island :deep(.question-option),
+.island-hit-area.reduced .island :deep(.orca-action-btn) {
+  transition: none;
+}
+.island.reduced .capsule:active,
+.island.reduced .capsule-quick-menu button:active,
+.island.reduced .mode-nav button:active,
+.island.reduced .round-action:active,
+.island.reduced .orca-ring-trigger:active,
+.island.reduced :deep(.question-option:active),
+.island.reduced :deep(.orca-action-btn:active),
+.island-hit-area.reduced .island .capsule:active,
+.island-hit-area.reduced .island .capsule-quick-menu button:active,
+.island-hit-area.reduced .island .mode-nav button:active,
+.island-hit-area.reduced .island .round-action:active,
+.island-hit-area.reduced .island .orca-ring-trigger:active,
+.island-hit-area.reduced .island :deep(.question-option:active),
+.island-hit-area.reduced .island :deep(.orca-action-btn:active) {
+  transform: none;
+}
+.island.reduced .choreo-tier-1,
+.island.reduced .choreo-tier-2,
+.island.reduced :deep(.choreo-tier-1),
+.island.reduced :deep(.choreo-tier-2),
+.island-hit-area.reduced .island .choreo-tier-1,
+.island-hit-area.reduced .island .choreo-tier-2,
+.island-hit-area.reduced .island :deep(.choreo-tier-1),
+.island-hit-area.reduced .island :deep(.choreo-tier-2) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island .capsule,
+  .island .capsule-quick-menu button,
+  .island .mode-nav button,
+  .island .round-action,
+  .island .orca-ring-trigger,
+  .island :deep(.question-option),
+  .island :deep(.orca-action-btn) {
+    transition: none;
+  }
+  .island .capsule:active,
+  .island .capsule-quick-menu button:active,
+  .island .mode-nav button:active,
+  .island .round-action:active,
+  .island .orca-ring-trigger:active,
+  .island :deep(.question-option:active),
+  .island :deep(.orca-action-btn:active) {
+    transform: none;
+  }
+  .island .choreo-tier-1,
+  .island .choreo-tier-2,
+  .island :deep(.choreo-tier-1),
+  .island :deep(.choreo-tier-2) {
+    animation: none;
+  }
+}

@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import MotionSwitch from '@/components/MotionSwitch.vue'
 import { vGsapPress, vGsapPulse } from '@/lib/gsapMotion'
 import { activeMotionPreset } from '@/lib/motionPresets'
 import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
-import type { AudioDevice, AudioSession as Session, AudioSnapshot as Snapshot } from '@/lib/desktop/types'
+import type { AudioDevice, AudioSession as Session, AudioSnapshot as Snapshot, MixerVisibility } from '@/lib/desktop/types'
 import { state } from '@/store'
 import { mockDevices, mockProfiles, mockSessions } from './mock'
+import {
+  applyLocalMixerVisibilityToggle,
+  buildMixerVisibilitySummary,
+  type MixerVisibilityGroup
+} from './mixerVisibility'
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 interface Setting { appKey: string; deviceId: string; volume: number; muted: boolean }
 interface Profile { name: string; settings: Setting[] }
@@ -22,6 +28,46 @@ const visibleSessions = computed(() => {
   return sessions.value.filter(row => !Object.hasOwn(hidden.devices, row.deviceId) &&
     (row.appKey === null || !Object.hasOwn(hidden.apps, row.appKey)))
 })
+/** 右上角「管理显示项」抽屉状态（原独立设置 Tab 下沉到灵动岛原面板内部，用在哪就在哪管）。 */
+const visibilityDrawerOpen = ref(false)
+const visibilitySaving = ref(false)
+const visibilityError = ref('')
+const visibilitySummary = computed(() =>
+  buildMixerVisibilitySummary(
+    { devices: devices.value, sessions: sessions.value, warnings: warnings.value },
+    state.ui.mixerVisibility
+  )
+)
+async function toggleVisibilityItem(
+  group: MixerVisibilityGroup,
+  item: Pick<AudioDevice, 'id' | 'name'>,
+  visible: boolean
+): Promise<void> {
+  if (visibilitySaving.value) return
+  visibilityError.value = ''
+  visibilitySaving.value = true
+  try {
+    if (isDesktop) {
+      state.ui.mixerVisibility = await invokeHost<MixerVisibility>('set_mixer_item_visible', {
+        kind: group === 'devices' ? 'device' : 'app',
+        id: item.id,
+        name: item.name,
+        visible
+      })
+    } else {
+      state.ui.mixerVisibility = applyLocalMixerVisibilityToggle(
+        state.ui.mixerVisibility,
+        group,
+        item,
+        visible
+      )
+    }
+  } catch (e) {
+    visibilityError.value = `保存失败：${String(e)}`
+  } finally {
+    visibilitySaving.value = false
+  }
+}
 /** 提取更紧凑易读的设备简称（如 "扬声器 (Realtek...)" -> "Realtek..."）。 */
 function compactDeviceLabel(name: string): string {
   const match = /\(([^()]+)\)/.exec(name)
@@ -234,7 +280,62 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
         <span>应用声音</span>
         <span v-if="!isDesktop" class="simulation">网页模拟</span>
       </div>
-      <button v-if="isDesktop" class="refresh-btn" :disabled="busy" @click="refresh">刷新会话</button>
+      <div class="mixer-heading-actions">
+        <button
+          type="button"
+          class="refresh-btn manage-btn"
+          :class="{ 'is-open': visibilityDrawerOpen }"
+          :aria-expanded="visibilityDrawerOpen"
+          @click="visibilityDrawerOpen = !visibilityDrawerOpen"
+        >
+          {{ visibilityDrawerOpen ? '收起管理' : '管理显示项' }}
+          <span v-if="visibilitySummary.totalHiddenCount > 0" class="hidden-count-badge">{{ visibilitySummary.totalHiddenCount }}</span>
+        </button>
+        <button v-if="isDesktop" class="refresh-btn" :disabled="busy" @click="refresh">刷新会话</button>
+      </div>
+    </div>
+    <!-- 原面板内部「管理显示项」弹出抽屉：不弹独立悬浮窗，用在哪就在哪管 -->
+    <div v-if="visibilityDrawerOpen" class="visibility-drawer" role="region" aria-label="管理调音台显示项">
+      <div class="drawer-head">
+        <span>显示或隐藏输出设备与应用（即时生效）</span>
+        <button type="button" class="drawer-close" @click="visibilityDrawerOpen = false">完成</button>
+      </div>
+      <p v-if="visibilityError" class="mixer-error" role="alert">{{ visibilityError }}</p>
+      <div class="drawer-group">
+        <div class="drawer-group-title">输出设备</div>
+        <div v-for="row in visibilitySummary.devices" :key="`dev-${row.id}`" class="drawer-row">
+          <span class="drawer-row-text">
+            <span class="drawer-row-name">{{ row.name }}</span>
+            <small v-if="row.sameName" class="drawer-row-meta">{{ row.id }}</small>
+            <small v-if="row.missing" class="drawer-row-meta">当前未检测到</small>
+          </span>
+          <MotionSwitch
+            :checked="row.visible"
+            :disabled="visibilitySaving"
+            :label="`显示输出设备：${row.name}`"
+            @toggle="toggleVisibilityItem('devices', row, !row.visible)"
+          />
+        </div>
+        <p v-if="!visibilitySummary.devices.length" class="drawer-empty">暂无可用的输出设备。</p>
+      </div>
+      <div class="drawer-group">
+        <div class="drawer-group-title">应用会话</div>
+        <div v-for="row in visibilitySummary.apps" :key="`app-${row.id}`" class="drawer-row">
+          <span class="drawer-row-text">
+            <span class="drawer-row-name">{{ row.name }}</span>
+            <small v-if="row.sameName" class="drawer-row-meta">{{ row.id }}</small>
+            <small v-if="row.missing" class="drawer-row-meta">当前没有声音会话</small>
+          </span>
+          <MotionSwitch
+            :checked="row.visible"
+            :disabled="visibilitySaving"
+            :label="`显示应用：${row.name}`"
+            @toggle="toggleVisibilityItem('apps', row, !row.visible)"
+          />
+        </div>
+        <p v-if="!visibilitySummary.apps.length" class="drawer-empty">暂无可识别的应用。让应用播放一次声音后会出现在这里。</p>
+      </div>
+      <p v-if="visibilitySummary.hasUnidentifiedSessions" class="drawer-empty">部分会话无法识别所属应用，可通过输出设备开关隐藏。</p>
     </div>
     <div v-if="visibleDevices.length" class="output-devices" role="group" aria-label="默认音频输出设备">
       <button
@@ -275,7 +376,11 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
       </div>
     </div>
     <p v-if="!sessions.length" class="mixer-notice">{{ readError ? '暂时无法取得会话，请重试。' : '暂时没有音频会话。先让应用播放声音，再刷新。' }}</p>
-    <p v-else-if="!visibleSessions.length" class="mixer-notice">当前声音条目均已隐藏，可在「设置 → 调音台」中重新显示。</p>
+    <p v-else-if="!visibleSessions.length" class="mixer-notice">
+      当前声音条目均已隐藏，可点击右上角
+      <button type="button" class="inline-manage-link" @click="visibilityDrawerOpen = true">「管理显示项」</button>
+      立即恢复显示。
+    </p>
     <div v-for="session in visibleSessions" :key="session.id" class="sound-channel" :class="{ muted: session.muted }">
       <div class="channel-top">
         <div class="channel-info">
@@ -304,10 +409,25 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 
 <style scoped>
 .audio-mixer { color:var(--text); font-size:12px; }
-.mixer-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+.mixer-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
 .mixer-title-wrap { display:inline-flex; align-items:center; gap:6px; font-weight:600; font-size:12px; color:var(--text); }
-.refresh-btn { padding:3px 8px; border:1px solid var(--line); border-radius:6px; background:var(--surface-2); color:var(--text-2); font-size:11px; transition:background 90ms var(--ease-out),border-color 90ms var(--ease-out),color 90ms var(--ease-out),transform 70ms var(--ease-out); }
+.mixer-heading-actions { display:inline-flex; align-items:center; gap:5px; }
+.refresh-btn { display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border:1px solid var(--line); border-radius:6px; background:var(--surface-2); color:var(--text-2); font-size:11px; transition:background 90ms var(--ease-out),border-color 90ms var(--ease-out),color 90ms var(--ease-out),transform 70ms var(--ease-out); }
 .refresh-btn:hover:not(:disabled) { background:var(--hover); border-color:var(--line-strong); color:var(--text); }
+.manage-btn.is-open { background:var(--accent-weak); border-color:var(--accent); color:var(--accent); font-weight:600; }
+.hidden-count-badge { display:inline-flex; align-items:center; justify-content:center; min-width:15px; height:15px; padding:0 4px; border-radius:999px; background:var(--accent); color:var(--accent-text, var(--surface)); font-size:10px; font-weight:700; font-variant-numeric:tabular-nums; }
+.visibility-drawer { margin-bottom:10px; padding:9px 10px; border-radius:9px; border:1px solid var(--line-strong); background:var(--surface-2); display:flex; flex-direction:column; gap:8px; }
+.drawer-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:var(--text-2); }
+.drawer-close { padding:2px 8px; border-radius:5px; border:1px solid var(--line); background:var(--surface); color:var(--text); font-size:10.5px; cursor:pointer; }
+.drawer-close:hover { border-color:var(--line-strong); background:var(--hover); }
+.drawer-group { display:flex; flex-direction:column; gap:4px; padding-top:6px; border-top:1px solid var(--line); }
+.drawer-group-title { font-size:10.5px; font-weight:650; color:var(--text-3); }
+.drawer-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:3px 0; }
+.drawer-row-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.drawer-row-name { font-size:11.5px; color:var(--text); overflow-wrap:anywhere; }
+.drawer-row-meta { font-size:10px; color:var(--text-3); overflow-wrap:anywhere; }
+.drawer-empty { margin:2px 0 0; font-size:10.5px; color:var(--text-3); }
+.inline-manage-link { border:0; padding:0 2px; background:transparent; color:var(--accent); font:inherit; font-weight:600; cursor:pointer; text-decoration:underline; }
 .simulation { font-size:10px; font-weight:500; padding:1px 5px; border:1px solid var(--line-strong); border-radius:4px; color:var(--text-3); }
 .output-devices { display:flex; flex-wrap:wrap; gap:5px; padding:2px 0 4px; margin-bottom:8px; }
 .device-chip { display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:4px 9px; border:1px solid var(--line); border-radius:7px; background:var(--surface-2); color:var(--text-2); font-size:11px; transition:background 90ms var(--ease-out),border-color 90ms var(--ease-out),color 90ms var(--ease-out); }

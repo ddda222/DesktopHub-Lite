@@ -12,6 +12,37 @@
 export type NotchVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon' | 'liquid-glass'
 export type NotchAnchor = 'left' | 'center' | 'right'
 
+/** 默认耳翼三次贝塞尔张力系数（接近四分之一圆弧曲线的平滑比例） */
+export const DEFAULT_EAR_TENSION = 0.55
+/** 耳翼张力最小钳位值，避免退化为尖折线 */
+export const MIN_EAR_TENSION = 0.2
+/** 耳翼张力最大钳位值，防止控制臂过长导致肩部突兀折返 */
+export const MAX_EAR_TENSION = 0.92
+
+export interface FluidEarCubic {
+  /** 起点 [x, y] */
+  p0: [number, number]
+  /** 第一控制点 [x, y] */
+  p1: [number, number]
+  /** 第二控制点 [x, y] */
+  p2: [number, number]
+  /** 终点 [x, y] */
+  p3: [number, number]
+}
+
+export interface FluidEarBeziersResult {
+  /** 钳位归一化后的张力系数 */
+  tension: number
+  /** 起点水平控制臂比例 */
+  tensionX: number
+  /** 终点垂直控制臂比例 */
+  tensionY: number
+  /** 左贴顶流体耳翼三次贝塞尔（靠左停靠 earL = 0 时为 null） */
+  left: FluidEarCubic | null
+  /** 右贴顶流体耳翼三次贝塞尔（靠右停靠 earR = 0 时为 null） */
+  right: FluidEarCubic | null
+}
+
 export interface NotchEarMetrics {
   /** 左融合肩宽（靠左贴屏边时为 0） */
   earLeft: number
@@ -43,6 +74,8 @@ export interface NotchPathParams {
   line?: boolean
   /** 外描边中心线内缩像素（默认按主题描边宽的一半计算） */
   strokeInset?: number
+  /** 圆弧族流体耳翼三次贝塞尔张力系数（默认 0.55，有效范围 [0.2, 0.92]） */
+  earTension?: number
 }
 
 export interface NotchPathResult {
@@ -59,6 +92,70 @@ export interface NotchPathResult {
 export function normalizeNotchAnchor(value: string | null | undefined): NotchAnchor {
   if (value === 'left' || value === 'right') return value
   return 'center'
+}
+
+/**
+ * 归一化流体耳翼张力系数，非有限数值回落默认 0.55，并严格钳位在 [0.2, 0.92]。
+ */
+export function normalizeEarTension(tension?: number): number {
+  if (typeof tension !== 'number' || !Number.isFinite(tension)) {
+    return DEFAULT_EAR_TENSION
+  }
+  return Math.max(MIN_EAR_TENSION, Math.min(MAX_EAR_TENSION, tension))
+}
+
+/**
+ * 计算圆弧族左右贴顶流体耳翼的 G1 切线连续三次贝塞尔控制点：
+ * - 左耳翼起点 (0, yTop) 切线严格水平向右，终点 (earL, yTop + earHLeft) 切线严格垂直向下；
+ * - 右耳翼由 (width - earR, yTop + earHRight) 垂直向上过渡至 (width, yTop) 水平向右，与左耳翼严格镜像对称；
+ * - 全部控制点均落在各自耳翼局部包络矩形内，由凸包性质保证采样点永不突破 Win32 HRGN 外包络。
+ */
+export function computeFluidEarBeziers(
+  width: number,
+  earL: number,
+  earR: number,
+  earHLeft: number,
+  earHRight: number,
+  yTop: number,
+  tension = DEFAULT_EAR_TENSION
+): FluidEarBeziersResult {
+  const safeW = Math.max(0, Number.isFinite(width) ? width : 0)
+  const safeEarL = Math.max(0, Math.min(safeW, Number.isFinite(earL) ? earL : 0))
+  const safeEarR = Math.max(0, Math.min(safeW - safeEarL, Number.isFinite(earR) ? earR : 0))
+  const safeHLeft = Math.max(0, Number.isFinite(earHLeft) ? earHLeft : 0)
+  const safeHRight = Math.max(0, Number.isFinite(earHRight) ? earHRight : 0)
+  const safeYTop = Math.max(0, Number.isFinite(yTop) ? yTop : 0)
+
+  const t = normalizeEarTension(tension)
+  const tensionX = t
+  const tensionY = t
+
+  const left: FluidEarCubic | null = safeEarL > 0 && safeHLeft > 0
+    ? {
+        p0: [0, safeYTop],
+        p1: [safeEarL * tensionX, safeYTop],
+        p2: [safeEarL, safeYTop + safeHLeft * (1 - tensionY)],
+        p3: [safeEarL, safeYTop + safeHLeft]
+      }
+    : null
+
+  const rightWallX = safeW - safeEarR
+  const right: FluidEarCubic | null = safeEarR > 0 && safeHRight > 0
+    ? {
+        p0: [rightWallX, safeYTop + safeHRight],
+        p1: [rightWallX, safeYTop + safeHRight * (1 - tensionY)],
+        p2: [safeW - safeEarR * tensionX, safeYTop],
+        p3: [safeW, safeYTop]
+      }
+    : null
+
+  return {
+    tension: t,
+    tensionX,
+    tensionY,
+    left,
+    right
+  }
 }
 
 function fmt(n: number): string {
@@ -264,16 +361,28 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
     }
   }
 
-  // 圆弧族（standard / telemetry / neon）：
-  // 上凹圆弧（圆心在 (0, yTop + earHLeft) 与 (w, yTop + earHRight)）在底端切线严格垂直，
-  // 与竖直侧壁及底部凸圆弧实现 G1 切线连续，零台阶零接缝。
+  // 圆弧族（standard / telemetry / neon / liquid-glass）：
+  // 左右贴顶耳翼采用 G1 切线连续三次贝塞尔曲线（C 指令），随 earTension 与 expandRatio 平滑调节曲率：
+  // 起点切线严格水平向右，与竖直侧壁汇合点切线严格垂直向下，零台阶零接缝且绝不突破 HRGN 外包络。
+  const baseTension = normalizeEarTension(params.earTension)
+  const effectiveTension = params.earTension !== undefined
+    ? normalizeEarTension(line ? baseTension - 0.04 : baseTension + expandRatio * 0.04)
+    : normalizeEarTension(line ? 0.48 : baseTension + expandRatio * 0.08)
+  const earBeziers = computeFluidEarBeziers(w, earL, earR, earHLeft, earHRight, yTop, effectiveTension)
+  const leftEarCmd = earBeziers.left
+    ? `C ${fmt(earBeziers.left.p1[0])} ${fmt(earBeziers.left.p1[1])} ${fmt(earBeziers.left.p2[0])} ${fmt(earBeziers.left.p2[1])} ${fmt(earBeziers.left.p3[0])} ${fmt(earBeziers.left.p3[1])}`
+    : `L ${fmt(leftWallX)} ${fmt(yTop + earHLeft)}`
+  const rightEarCmd = earBeziers.right
+    ? `C ${fmt(earBeziers.right.p1[0])} ${fmt(earBeziers.right.p1[1])} ${fmt(earBeziers.right.p2[0])} ${fmt(earBeziers.right.p2[1])} ${fmt(earBeziers.right.p3[0])} ${fmt(earBeziers.right.p3[1])}`
+    : `L ${fmt(w)} ${fmt(yTop)}`
+
   const segs: string[] = []
   if (anchor === 'left') {
     segs.push(`M 0 ${fmt(yBot)}`)
   } else {
     segs.push(
       `M 0 ${fmt(yTop)}`,
-      `A ${fmt(earL)} ${fmt(earHLeft)} 0 0 1 ${fmt(leftWallX)} ${fmt(yTop + earHLeft)}`,
+      leftEarCmd,
       `V ${fmt(yBot - botHLeft)}`,
       `A ${fmt(botL)} ${fmt(botHLeft)} 0 0 0 ${fmt(leftWallX + botL)} ${fmt(yBot)}`
     )
@@ -283,7 +392,7 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
     segs.push(
       `A ${fmt(botR)} ${fmt(botHRight)} 0 0 0 ${fmt(rightWallX)} ${fmt(yBot - botHRight)}`,
       `V ${fmt(yTop + earHRight)}`,
-      `A ${fmt(earR)} ${fmt(earHRight)} 0 0 1 ${fmt(w)} ${fmt(yTop)}`
+      rightEarCmd
     )
   }
   const strokePath = segs.join(' ')
@@ -296,7 +405,7 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
       `H ${fmt(rightWallX - botR)}`,
       `A ${fmt(botR)} ${fmt(botHRight)} 0 0 0 ${fmt(rightWallX)} ${fmt(yBot - botHRight)}`,
       `V ${fmt(yTop + earHRight)}`,
-      `A ${fmt(earR)} ${fmt(earHRight)} 0 0 1 ${fmt(w)} ${fmt(yTop)}`,
+      rightEarCmd,
       `L ${fmt(w)} 0`,
       'Z'
     )
@@ -304,7 +413,7 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
     fillSegs.push(
       'M 0 0',
       `L 0 ${fmt(yTop)}`,
-      `A ${fmt(earL)} ${fmt(earHLeft)} 0 0 1 ${fmt(leftWallX)} ${fmt(yTop + earHLeft)}`,
+      leftEarCmd,
       `V ${fmt(yBot - botHLeft)}`,
       `A ${fmt(botL)} ${fmt(botHLeft)} 0 0 0 ${fmt(leftWallX + botL)} ${fmt(yBot)}`,
       `H ${fmt(w)}`,
@@ -315,13 +424,13 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
     fillSegs.push(
       'M 0 0',
       `L 0 ${fmt(yTop)}`,
-      `A ${fmt(earL)} ${fmt(earHLeft)} 0 0 1 ${fmt(leftWallX)} ${fmt(yTop + earHLeft)}`,
+      leftEarCmd,
       `V ${fmt(yBot - botHLeft)}`,
       `A ${fmt(botL)} ${fmt(botHLeft)} 0 0 0 ${fmt(leftWallX + botL)} ${fmt(yBot)}`,
       `H ${fmt(rightWallX - botR)}`,
       `A ${fmt(botR)} ${fmt(botHRight)} 0 0 0 ${fmt(rightWallX)} ${fmt(yBot - botHRight)}`,
       `V ${fmt(yTop + earHRight)}`,
-      `A ${fmt(earR)} ${fmt(earHRight)} 0 0 1 ${fmt(w)} ${fmt(yTop)}`,
+      rightEarCmd,
       `L ${fmt(w)} 0`,
       'Z'
     )
