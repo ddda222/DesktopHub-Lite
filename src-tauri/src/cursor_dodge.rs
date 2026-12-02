@@ -261,6 +261,14 @@ pub fn build_screen_geometry(
     let stage_w = i32::try_from(bar_size.0).ok()?;
     let stage_h = i32::try_from(bar_size.1).ok()?;
 
+    // 防护：当 avoidFullscreen 开关切换或胶囊扩容导致前端 stage_width 变更、但 set_bar_size 尚未在 Win32 落地时，
+    // 跳过该瞬态错位帧，避免拿新 capsule_x 叠加旧窗口尺寸算出越界胶囊坐标或误降级穿透。
+    let expected_stage_w = (ctx.stage_width * scale_factor).round() as i32;
+    let stage_tolerance_phys = (4.0 * scale_factor.max(1.0)).ceil() as i32;
+    if (stage_w - expected_stage_w).abs() > stage_tolerance_phys {
+        return None;
+    }
+
     let cap_left = bar_origin
         .x
         .saturating_add((ctx.capsule_x * scale_factor).round() as i32);
@@ -1013,7 +1021,8 @@ fn run_watch_loop(app: AppHandle) {
             break;
         }
 
-        let ctx_enabled = ctx_opt.as_ref().map(|c| c.enabled).unwrap_or(false);
+        let ctx_enabled = ctx_opt.as_ref().map(|c| c.enabled).unwrap_or(false)
+            && !app_state.windows.is_bar_native_dragging();
         let effective_enabled = is_dodge_effective(
             ctx_enabled,
             ui.island_appearance.avoid_fullscreen,
@@ -1797,5 +1806,56 @@ mod tests {
         assert_eq!(s.mode, DodgeMode::SlideAway);
         assert_eq!(s.offset_px, 426);
         assert!(!s.passthrough);
+    }
+
+    #[test]
+    fn build_screen_geometry_rejects_transient_stage_width_mismatch_and_recovers_after_resize() {
+        // 模拟 avoidFullscreen: true -> false 瞬态窗口：前端已上报 1644px 宽舞台（capsuleX=556, width=532），
+        // 但 Win32 BAR 原生窗口尚未完成 set_bar_size 扩容（仍为旧宽 556px）。
+        let work_area = PhysRect {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1392,
+        };
+        let ctx = DodgeContext {
+            enabled: true,
+            capsule_x: 556.0,
+            capsule_y: 0.0,
+            capsule_width: 532.0,
+            capsule_height: 32.0,
+            stage_width: 1644.0,
+            stage_height: 620.0,
+            anchor: "center".to_string(),
+            seq: 7,
+        };
+
+        // 错位瞬态帧必须返回 None，防止拿新 capsule_x 叠加旧窗口坐标导致误判或误降级穿透
+        assert!(build_screen_geometry(
+            &ctx,
+            PhysPoint { x: 1002, y: 0 },
+            (556, 620),
+            work_area,
+            1.0,
+        )
+        .is_none());
+
+        // set_bar_size(1644, 620) 落地后，立即构造精确几何并丝滑向右滑开 +556px（绝不误降级穿透）
+        let geom = build_screen_geometry(
+            &ctx,
+            PhysPoint { x: 458, y: 0 },
+            (1644, 620),
+            work_area,
+            1.0,
+        )
+        .expect("舞台尺寸同步后应成功构造精确物理几何");
+        assert_eq!(geom.capsule.left, 1014);
+        assert_eq!(geom.capsule.right, 1546);
+        let mut machine = CursorDodgeMachine::new();
+        let _ = machine.step(PhysPoint { x: 960, y: 16 }, &geom, 100);
+        let res = machine.step(PhysPoint { x: 995, y: 16 }, &geom, 116);
+        assert_eq!(res.mode, DodgeMode::SlideAway);
+        assert_eq!(res.offset_px, 556);
+        assert!(!res.passthrough);
     }
 }

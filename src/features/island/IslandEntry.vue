@@ -185,6 +185,7 @@ const viewport = ref<HTMLElement | null>(null)
 const windowDragging = ref(false)
 const windowDrag = useWindowDrag(viewport, {
   native: () => isDesktop,
+  topMargin: () => (isDockedTop.value ? 0 : 8),
   onPress: () => {
     closeContextMenu()
     windowDragging.value = true
@@ -2383,7 +2384,12 @@ watch(
       resetWatermark ? 0 : viewportSize.value.width
     )
     if (nextStage.width !== viewportSize.value.width || nextStage.height !== viewportSize.value.height) {
+      const stageGrowing = nextStage.width > viewportSize.value.width
       viewportSize.value = nextStage
+      // 避让舞台扩容或避让模式切换期间清除旧收缩阻断标记，确保 set_bar_size 必达不被静默吞掉。
+      if (stageGrowing || resetWatermark) {
+        geometryShrinking = false
+      }
       void nextTick(queueGeometry)
     }
   },
@@ -2408,6 +2414,10 @@ watch(islandShape, () => {
   pendingDismissReset = false
   pendingMailClose = false
   pendingOrcaActivityClose = false
+  if (!expanded.value) {
+    mailSelected.value = false
+    orcaActivityOpen.value = false
+  }
   applyShellImmediate()
   if (capsuleTextEl.value) {
     const hide = expanded.value && (isSplit.value ? !blockingApproval.value : !isNoticeStatus.value)
@@ -2806,6 +2816,11 @@ function startHoverClose(): void {
 /** 聪明防误触（Hover Intent）：高速甩过顶边时重置计时，停住满延时后稳定展开。 */
 let lastPointerSample: { x: number; y: number; ts: number } | null = null
 function trackPointerSpeed(event: PointerEvent): void {
+  // 指针移动且未按住主按键时自愈清理可能残留的 windowDragging，杜绝 WebView2 焦点抖动永久锁死方案 A 避让。
+  if (windowDragging.value && !(event.buttons & 1)) {
+    windowDragging.value = false
+    pressed.value = false
+  }
   const vpRect = viewport.value?.getBoundingClientRect()
   if (vpRect) {
     lastDomPointer = { x: event.clientX - vpRect.left, y: event.clientY - vpRect.top }
@@ -3088,6 +3103,10 @@ watch(() => state.ui.islandAnchor, () => {
   pendingDismissReset = false
   pendingMailClose = false
   pendingOrcaActivityClose = false
+  if (!expanded.value) {
+    mailSelected.value = false
+    orcaActivityOpen.value = false
+  }
   applyShellImmediate()
   if (isDesktop) {
     viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height, 0)

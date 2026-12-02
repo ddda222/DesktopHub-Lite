@@ -401,9 +401,14 @@ fn set_bar_size(app: AppHandle, width: f64, height: f64, regions: Option<Vec<win
         r.radius < 0.0 || r.radius > r.width.min(r.height) / 2.0
     }) { return Err("灵动岛可见区域无效".into()); }
     let state = app.state::<AppState>();
+    let prev_size = state.windows.bar_size();
     state.windows.set_bar_size(width, height);
     state.windows.set_bar_regions(regions);
     windows::place_bar(&app, &state.windows);
+    // 舞台尺寸实际变更（如开关 avoidFullscreen 扩容/缩容）后立即唤醒方案 A 避让线程，消除几何同步空窗。
+    if prev_size != state.windows.bar_size() {
+        cursor_dodge::notify(&app);
+    }
     Ok(())
 }
 

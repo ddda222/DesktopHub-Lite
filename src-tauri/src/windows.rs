@@ -6,7 +6,7 @@
 //! 设置放在独立的 `settings` 窗口里。
 //! 任何窗口都不做「全屏透明覆盖」，否则桌面会被整块挡住。
 
-use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
+use std::sync::{Mutex, OnceLock, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,98 @@ pub const WINDOW_STATE_FILE: &str = "window-state.json";
 const POP_GAP: f64 = 10.0;
 /// 图标条离工作区边缘的默认距离（逻辑像素）。
 const SETTINGS_SIZE: (f64, f64) = (760.0, 560.0);
+/// 贴顶形态（notch / split）拖回屏幕顶沿时的顶边磁吸阈值（逻辑像素）。
+pub const TOP_DOCK_SNAP_LOGICAL: f64 = 24.0;
+/// 拖回屏幕顶沿且接近默认停靠横坐标时的水平归锚阈值（逻辑像素）。
+pub const ANCHOR_X_SNAP_LOGICAL: f64 = 36.0;
+
+#[cfg(windows)]
+static BAR_GUARD_APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// 判断灵动岛形态是否属于默认严丝合缝贴紧屏幕顶边（0px 缝隙）的形态。
+pub fn is_top_docked_shape(shape: &str) -> bool {
+    matches!(shape, "notch" | "split")
+}
+
+/// 拖动过程中实时计算的顶边物理纵坐标：
+/// - 贴顶形态（notch / split）进入顶边磁吸区或推过顶沿时直接吸附到 `work_top`（0px 缝隙）；
+/// - 悬浮形态（floating）仅阻止越过 `work_top` 被裁切，保持原有自由拖放与悬浮边距。
+pub fn snap_moving_bar_top(top: i32, work_top: i32, scale: f64, docked_top: bool) -> i32 {
+    let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    if docked_top {
+        let snap_px = (TOP_DOCK_SNAP_LOGICAL * safe_scale).round() as i32;
+        if top <= work_top.saturating_add(snap_px) {
+            return work_top;
+        }
+    } else if top < work_top {
+        return work_top;
+    }
+    top
+}
+
+/// 自由位置结算结果：包含最终物理坐标以及是否应退出自由态并恢复标准贴顶停靠。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolvedFreeBarPosition {
+    pub x: i32,
+    pub y: i32,
+    pub restore_docked: bool,
+}
+
+/// 结算自由拖动后的灵动岛窗口物理位置（供松手结算与 `place_bar_inner` 双重复用）：
+/// - 将 `(raw_x, raw_y)` 安全钳制在当前显示器工作区范围内；
+/// - 贴顶形态（notch / split）只要进入顶边磁吸区（含推过顶沿或残留数像素缝隙），立即将 `y` 精确归零至 `work_top`；
+/// - 当贴顶回归且横坐标落入默认停靠槽位磁吸区时，同步对齐 `default_x` 并标记 `restore_docked = true` 恢复原生停靠态。
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_free_bar_position(
+    raw_x: i32,
+    raw_y: i32,
+    target_w: i32,
+    target_h: i32,
+    work_area: (i32, i32, u32, u32),
+    default_pos: (i32, i32),
+    scale: f64,
+    docked_top: bool,
+) -> ResolvedFreeBarPosition {
+    let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let (ax, ay, aw, ah) = work_area;
+    let max_x = ax.saturating_add((aw as i32 - target_w).max(0));
+    let max_y = ay.saturating_add((ah as i32 - target_h).max(0));
+    let clamped_x = raw_x.clamp(ax, max_x);
+    let clamped_y = raw_y.clamp(ay, max_y);
+    let top_snap_px = (TOP_DOCK_SNAP_LOGICAL * safe_scale).round() as i32;
+    let anchor_x_snap_px = (ANCHOR_X_SNAP_LOGICAL * safe_scale).round() as i32;
+    let near_top = raw_y <= ay.saturating_add(top_snap_px);
+    let near_default_x = clamped_x.saturating_sub(default_pos.0).abs() <= anchor_x_snap_px;
+
+    if docked_top && near_top {
+        if near_default_x {
+            return ResolvedFreeBarPosition {
+                x: default_pos.0.clamp(ax, max_x),
+                y: ay,
+                restore_docked: true,
+            };
+        }
+        return ResolvedFreeBarPosition {
+            x: clamped_x,
+            y: ay,
+            restore_docked: false,
+        };
+    }
+
+    if !docked_top && near_top && near_default_x {
+        return ResolvedFreeBarPosition {
+            x: default_pos.0.clamp(ax, max_x),
+            y: default_pos.1.clamp(ay, max_y),
+            restore_docked: true,
+        };
+    }
+
+    ResolvedFreeBarPosition {
+        x: clamped_x,
+        y: clamped_y,
+        restore_docked: false,
+    }
+}
 
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -51,6 +143,8 @@ pub struct WindowsHandle {
     state: Mutex<WindowState>,
     /// 用户本轮拖动后，开合沿用当前窗口中心，不再按顶部停靠重新定位。
     bar_free_position: AtomicBool,
+    /// Win32 原生模态拖动循环（WM_ENTERSIZEMOVE..WM_EXITSIZEMOVE）是否正在进行。
+    bar_native_dragging: AtomicBool,
     bar_size: Mutex<(f64, f64)>,
     bar_regions: Mutex<Vec<BarRegion>>,
     bar_regions_changed: Mutex<bool>,
@@ -96,6 +190,7 @@ impl WindowsHandle {
         Self {
             state: Mutex::new(state),
             bar_free_position: AtomicBool::new(false),
+            bar_native_dragging: AtomicBool::new(false),
             bar_size: Mutex::new((140.0, 14.0)),
             bar_regions: Mutex::new(Vec::new()),
             bar_regions_changed: Mutex::new(false),
@@ -177,6 +272,14 @@ impl WindowsHandle {
 
     pub fn set_bar_free_position(&self, free: bool) -> bool {
         self.bar_free_position.swap(free, Ordering::Relaxed)
+    }
+
+    pub fn set_bar_native_dragging(&self, dragging: bool) {
+        self.bar_native_dragging.store(dragging, Ordering::Relaxed);
+    }
+
+    pub fn is_bar_native_dragging(&self) -> bool {
+        self.bar_native_dragging.load(Ordering::Relaxed)
     }
 
     pub fn set_bar_size(&self, width: f64, height: f64) {
@@ -283,15 +386,20 @@ fn bar_style(style: u32) -> u32 {
 }
 
 // 仅给灵动岛最外层 HWND 安装。在首次显示前处理 Tao 后续的样式重写，
-// 避免系统先把渐变标题画进透明背景，等 Focused 或下一次布局才清样式。
+// 避免系统先把渐变标题画进透明背景，等 Focused 或下一次布局才清样式；
+// 同时拦截 WM_ENTERSIZEMOVE / WM_MOVING / WM_EXITSIZEMOVE 实现贴顶形态 0px 磁吸归位与拖动期避让互斥。
 #[cfg(windows)]
 pub fn install_bar_frame_guard(app: &AppHandle) {
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_STYLE, STYLESTRUCT, WM_ERASEBKGND, WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT,
-        WM_STYLECHANGING,
+        GWL_STYLE, STYLESTRUCT, WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_MOVING,
+        WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT, WM_STYLECHANGING,
     };
+
     unsafe extern "system" fn frame_proc(
         hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, _: usize,
     ) -> LRESULT {
@@ -300,22 +408,140 @@ pub fn install_bar_frame_guard(app: &AppHandle) {
                 let styles = &mut *(lparam.0 as *mut STYLESTRUCT);
                 styles.styleNew = bar_style(styles.styleNew);
             }
+            WM_ENTERSIZEMOVE => {
+                if let Some(app) = BAR_GUARD_APP.get() {
+                    if let Some(state) = app.try_state::<crate::AppState>() {
+                        state.windows.set_bar_native_dragging(true);
+                    }
+                    crate::cursor_dodge::force_reset(app);
+                }
+            }
+            WM_MOVING if lparam.0 != 0 => {
+                if let Some(app) = BAR_GUARD_APP.get() {
+                    let docked_top = app
+                        .try_state::<crate::AppState>()
+                        .map(|s| is_top_docked_shape(&s.ui.snapshot().island_shape))
+                        .unwrap_or(false);
+                    let rect = &mut *(lparam.0 as *mut RECT);
+                    let height = rect.bottom.saturating_sub(rect.top);
+                    let scale = scale_of(app);
+                    // 优先取当前拖动矩形所在显示器的工作区顶沿，兼容多屏与负坐标副屏。
+                    let mut work_top = work_area(app).map(|(_, ay, _, _)| ay);
+                    let monitor = MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST);
+                    if !monitor.0.is_null() {
+                        let mut info = MONITORINFO {
+                            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                            ..Default::default()
+                        };
+                        if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                            work_top = Some(info.rcWork.top);
+                        }
+                    }
+                    if let Some(ay) = work_top {
+                        let snapped_top = snap_moving_bar_top(rect.top, ay, scale, docked_top);
+                        if snapped_top != rect.top {
+                            rect.top = snapped_top;
+                            rect.bottom = snapped_top.saturating_add(height);
+                        }
+                    }
+                }
+            }
+            WM_EXITSIZEMOVE => {
+                let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+                if let Some(app) = BAR_GUARD_APP.get() {
+                    settle_bar_after_drag(app);
+                }
+                return result;
+            }
             // 阻止系统在透明窗口扩容或重设 HRGN 时用 GDI 背景画刷擦除客户区，消除扩容瞬间的闪黑块。
             WM_ERASEBKGND => return LRESULT(1),
             WM_NCPAINT => return LRESULT(0),
             // 让 Tao 正常更新激活与焦点状态，同时要求 DefWindowProc 跳过标题重绘。
             WM_NCACTIVATE => return DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)),
-            WM_NCDESTROY => { let _ = RemoveWindowSubclass(hwnd, Some(frame_proc), id); }
+            WM_NCDESTROY => {
+                if let Some(app) = BAR_GUARD_APP.get() {
+                    if let Some(state) = app.try_state::<crate::AppState>() {
+                        state.windows.set_bar_native_dragging(false);
+                    }
+                }
+                let _ = RemoveWindowSubclass(hwnd, Some(frame_proc), id);
+            }
             _ => {}
         }
         DefSubclassProc(hwnd, msg, wparam, lparam)
     }
+    let _ = BAR_GUARD_APP.set(app.clone());
     let Some(window) = app.get_webview_window(BAR) else { return; };
     let Ok(native) = window.hwnd() else { return; };
     if !unsafe { SetWindowSubclass(HWND(native.0), Some(frame_proc), 1, 0) }.as_bool() {
         crate::log_warn!("未能安装灵动岛无边框消息处理");
     }
     enforce_bar_frameless(app);
+}
+
+/// 原生拖动结束（WM_EXITSIZEMOVE）后的归位结算：
+/// - 清除原生拖动标记；
+/// - 若贴顶形态落入顶边磁吸区，精确吸附至 `work_area.top`（0px 缝隙）并在回到默认槽位时恢复标准停靠态；
+/// - 刷新无边框样式并唤醒方案 A 光标避让线程。
+#[cfg(windows)]
+fn settle_bar_after_drag(app: &AppHandle) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+    let Some(state) = app.try_state::<crate::AppState>() else { return; };
+    state.windows.set_bar_native_dragging(false);
+    let Some(window) = app.get_webview_window(BAR) else {
+        crate::cursor_dodge::notify(app);
+        return;
+    };
+    if state.windows.bar_free_position.load(Ordering::Relaxed) {
+        if let (Ok(position), Ok(size), Some(area)) = (
+            window.outer_position(),
+            window.inner_size(),
+            work_area(app),
+        ) {
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let (width, height) = state.windows.bar_size();
+            let default_pos = default_bar_position(app, width, height);
+            let docked_top = is_top_docked_shape(&state.ui.snapshot().island_shape);
+            let resolved = resolve_free_bar_position(
+                position.x,
+                position.y,
+                size.width as i32,
+                size.height as i32,
+                area,
+                default_pos,
+                scale,
+                docked_top,
+            );
+            if resolved.restore_docked {
+                state.windows.set_bar_free_position(false);
+            }
+            if resolved.x != position.x || resolved.y != position.y {
+                if let Ok(native) = window.hwnd() {
+                    let _ = unsafe {
+                        SetWindowPos(
+                            HWND(native.0),
+                            None,
+                            resolved.x,
+                            resolved.y,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                        )
+                    };
+                } else {
+                    let _ = window.set_position(tauri::Position::Physical(
+                        PhysicalPosition::new(resolved.x, resolved.y),
+                    ));
+                }
+                state.windows.remember(resolved.x, resolved.y);
+            }
+        }
+    }
+    enforce_bar_frameless(app);
+    crate::cursor_dodge::notify(app);
 }
 
 /// 清除 HWND 在应用安装消息处理之前已有的系统装饰。
@@ -364,16 +590,37 @@ fn place_bar_inner(app: &AppHandle, handle: &WindowsHandle, force_redraw: bool) 
         return;
     };
     let (width, height) = handle.bar_size();
-    let (mut x, mut y) = default_bar_position(app, width, height);
+    let default_pos = default_bar_position(app, width, height);
+    let (mut x, mut y) = default_pos;
     let scale = window.scale_factor().unwrap_or(1.0);
     let target = PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32);
     if handle.bar_free_position.load(Ordering::Relaxed) {
         if let (Ok(position), Ok(previous)) = (window.outer_position(), window.inner_size()) {
-            x = position.x + (previous.width as i32 - target.width as i32) / 2;
-            y = position.y;
-            if let Some((ax, ay, aw, ah)) = work_area(app) {
-                x = x.clamp(ax, ax + (aw as i32 - target.width as i32).max(0));
-                y = y.clamp(ay, ay + (ah as i32 - target.height as i32).max(0));
+            let raw_x = position.x + (previous.width as i32 - target.width as i32) / 2;
+            let raw_y = position.y;
+            if let Some(area) = work_area(app) {
+                let docked_top = app
+                    .try_state::<crate::AppState>()
+                    .map(|s| is_top_docked_shape(&s.ui.snapshot().island_shape))
+                    .unwrap_or(false);
+                let resolved = resolve_free_bar_position(
+                    raw_x,
+                    raw_y,
+                    target.width as i32,
+                    target.height as i32,
+                    area,
+                    default_pos,
+                    scale,
+                    docked_top,
+                );
+                x = resolved.x;
+                y = resolved.y;
+                if resolved.restore_docked {
+                    handle.set_bar_free_position(false);
+                }
+            } else {
+                x = raw_x;
+                y = raw_y;
             }
         }
     }
@@ -599,5 +846,51 @@ mod tests {
         // 放开整窗（空列表）必须重绘；从整窗收窄为子区域跳过重绘
         assert!(regions_need_redraw(&base, &[]));
         assert!(!regions_need_redraw(&[], &base));
+    }
+
+    #[test]
+    fn top_docked_shape_snaps_back_to_zero_gap_after_dragging_away_and_returning() {
+        assert!(is_top_docked_shape("notch"));
+        assert!(is_top_docked_shape("split"));
+        assert!(!is_top_docked_shape("floating"));
+
+        // 100% / 150% / 200% DPI 下，贴顶形态拖回顶边磁吸区（含数像素缝隙与推过顶沿负坐标）必须精确归零至 work_top
+        for (work_top, scale) in [(0, 1.0_f64), (0, 1.5_f64), (-200, 2.0_f64)] {
+            let snap_edge = work_top + (TOP_DOCK_SNAP_LOGICAL * scale).round() as i32;
+            assert_eq!(snap_moving_bar_top(work_top - 14, work_top, scale, true), work_top);
+            assert_eq!(snap_moving_bar_top(work_top + 4, work_top, scale, true), work_top);
+            assert_eq!(snap_moving_bar_top(snap_edge, work_top, scale, true), work_top);
+            // 拖离磁吸区后自由移动，不强行拉回顶部
+            assert_eq!(snap_moving_bar_top(snap_edge + 10, work_top, scale, true), snap_edge + 10);
+            // floating 形态不强行磁吸正缝隙，仅防止推过顶沿被裁切
+            assert_eq!(snap_moving_bar_top(work_top - 10, work_top, scale, false), work_top);
+            assert_eq!(snap_moving_bar_top(work_top + 8, work_top, scale, false), work_top + 8);
+        }
+
+        // 2560x1440 主屏，宽避让舞台 1488x620，默认居中停靠位 (536, 0)
+        let work_area = (0, 0, 2560, 1392);
+        let default_pos = (536, 0);
+
+        // 1. 贴顶形态拖离后拖回顶部居中附近（留 8px 缝隙、横偏 12px）：精确贴顶 0px 且自动恢复原生贴顶态
+        let back_center = resolve_free_bar_position(548, 8, 1488, 620, work_area, default_pos, 1.0, true);
+        assert_eq!(back_center, ResolvedFreeBarPosition { x: 536, y: 0, restore_docked: true });
+
+        // 2. 贴顶形态拖回屏幕顶部但停在自定义水平位置（远离居中槽位）：y 仍严格归零 0px 缝隙，保留水平 x
+        let back_custom_x = resolve_free_bar_position(120, 10, 1488, 620, work_area, default_pos, 1.0, true);
+        assert_eq!(back_custom_x, ResolvedFreeBarPosition { x: 120, y: 0, restore_docked: false });
+
+        // 3. 贴顶形态拖到屏幕中部远离顶部：保留自由坐标不误吸附
+        let mid_screen = resolve_free_bar_position(400, 260, 1488, 620, work_area, default_pos, 1.0, true);
+        assert_eq!(mid_screen, ResolvedFreeBarPosition { x: 400, y: 260, restore_docked: false });
+
+        // 4. floating 形态拖到顶部自定义水平位留 10px 距顶：不强行吸顶，保持悬浮自由度
+        let floating_custom = resolve_free_bar_position(120, 10, 1488, 620, work_area, default_pos, 1.0, false);
+        assert_eq!(floating_custom, ResolvedFreeBarPosition { x: 120, y: 10, restore_docked: false });
+
+        // 5. 高 DPI 150% + 负坐标副屏：拖回顶边归零至副屏 work_area.top (-180) 零舍入缝隙
+        let sec_area = (-1920, -180, 1920, 1080);
+        let sec_default = (-1360, -180);
+        let sec_snapped = resolve_free_bar_position(-1340, -162, 800, 620, sec_area, sec_default, 1.5, true);
+        assert_eq!(sec_snapped, ResolvedFreeBarPosition { x: -1360, y: -180, restore_docked: true });
     }
 }
