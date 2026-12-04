@@ -62,17 +62,16 @@
 /* telemetry 态：读数染成朱砂（design 1.4 状态联动） */
 .variant-letterpress:not(.expanded) :deep(.tel-pre) { color: var(--text-2); }
 .variant-letterpress:not(.expanded) :deep(.tel-pre.accent) { color: var(--accent); }
-.variant-letterpress:not(.expanded) :deep(.tel-val) { color: var(--text); }
+/* 读数 / 进度条 / 环的颜色一律沿用组件自带的 --tel-color（accent / warning / danger），
+   不在这里覆盖，避免把 level-warm / level-hot 的语义差别压掉；只改形状与凹槽。 */
 .variant-letterpress:not(.expanded) :deep(.tel-bar-track) {
   border-radius: 1px;
   background: var(--lp-well);
   box-shadow: var(--lp-press);
 }
-.variant-letterpress:not(.expanded) :deep(.tel-bar-fill),
-.variant-letterpress:not(.expanded) :deep(.tel-pulse-bar) { background: var(--accent); }
-.variant-letterpress:not(.expanded) :deep(.tel-ring-svg) { color: var(--accent); }
-.variant-letterpress:not(.expanded) :deep(.tel-ring-track) { stroke: rgba(244, 239, 228, 0.16); }
-.variant-letterpress:not(.expanded) :deep(.tel-ring-value) { stroke: var(--accent); }
+.variant-letterpress:not(.expanded) :deep(.tel-pulse-bar) { border-radius: 0; }
+.variant-letterpress:not(.expanded) :deep(.tel-ring-bg) { stroke: rgba(244, 239, 228, 0.16); }
+.variant-letterpress:not(.expanded) :deep(.tel-ring-arc) { stroke-linecap: butt; }
 .variant-letterpress:not(.expanded) .capsule-project-name { color: var(--text); }
 .variant-letterpress:not(.expanded) .capsule-pulse-status { color: var(--success); }
 .variant-letterpress:not(.expanded) .capsule-pulse-summary { color: var(--text-2); }
