@@ -180,7 +180,7 @@ import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/moti
 // [theme:clay] end
 
 // [theme:cassette] begin
-import { buildCassetteContour, CASSETTE_EAR_PROTRUDE, CASSETTE_EAR_RADIUS, CASSETTE_BODY_RADIUS } from './contours/cassette'
+import { buildCassetteContour, CASSETTE_BODY_RADIUS } from './contours/cassette'
 
 /**
  * 磁带随身听侧耳 HRGN 补区：带轴耳（贴顶在侧壁中线、悬浮在顶边两端）位于主体圆角区域之外，
