@@ -16,7 +16,37 @@ import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notc
 // [theme:bamboo] end
 
 // [theme:racing] begin
-import { buildRacingFacePath, buildRacingHemPath, buildRacingSheenPath } from '../contours/racing'
+/** 疾速赛车悬浮形态：闭合前倾平行四边形（与贴顶轮廓同一套几何，四边参与描边）。 */
+function buildRacingFacePath(w: number, h: number, expandRatio: number, line: boolean, inset = 0.5): string {
+  const s = Math.max(0.25, inset)
+  const yTop = s
+  const yLip = Math.max(yTop + 1, h - s)
+  const lip = Math.min(line ? 0 : 4, (yLip - yTop) * 0.3)
+  const yMain = yLip - lip
+  const slant = Math.max(2, Math.min(line ? 6 : 14 + 8 * expandRatio, (w - 4) / 2, (yLip - yTop) * 0.9))
+  const chamfer = Math.min(4, slant * 0.5)
+  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - chamfer - 2))
+  const segs = [`M ${s} ${yTop}`, `H ${w - s}`, `L ${w - s - slant} ${yMain}`, `H ${s + lipW + chamfer}`]
+  if (lip > 0) segs.push(`L ${s + lipW} ${yLip}`, `H ${s}`)
+  segs.push('Z')
+  return segs.join(' ')
+}
+/** 悬浮形态顶边 1px 亮边（切面深度策略的一部分）。 */
+function buildRacingSheenPath(w: number, expandRatio: number, inset = 0.5): string {
+  const s = Math.max(0.25, inset)
+  const x1 = s + 2
+  const x2 = Math.max(x1, w - s - (14 + 8 * expandRatio) - 2)
+  return `M ${x1} ${s + 0.9} H ${x2}`
+}
+/** 悬浮形态底边微光高光线（避开下护板与进气口斜切）。 */
+function buildRacingHemPath(w: number, h: number, expandRatio: number, inset = 0.5): string {
+  const s = Math.max(0.25, inset)
+  const slant = 14 + 8 * expandRatio
+  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - 6))
+  const x1 = s + lipW + 6
+  const x2 = Math.max(x1, w - s - slant - 6)
+  return x2 > x1 ? `M ${x1} ${h - s - 4.8} H ${x2}` : ''
+}
 // [theme:racing] end
 
 export type IslandVariant =

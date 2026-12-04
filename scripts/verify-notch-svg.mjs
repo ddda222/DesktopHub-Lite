@@ -18,19 +18,6 @@ function loadNotchPathModule() {
     }
   }).outputText
   const context = { exports: {} }
-  // [theme:racing] begin
-  // racing 轮廓拆到独立模块 contours/racing.ts，离线转译时为 vm 上下文补一个只认该模块的 require。
-  const racingOutput = ts.transpileModule(
-    fs.readFileSync(new URL('../src/features/island/contours/racing.ts', import.meta.url), 'utf8'),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
-  ).outputText
-  const racingModule = { exports: {} }
-  vm.runInNewContext(racingOutput, racingModule)
-  context.require = id => {
-    if (id === './contours/racing') return racingModule.exports
-    throw new Error('verify-notch-svg: 未预期的 require ' + id)
-  }
-  // [theme:racing] end
   vm.runInNewContext(output, context)
   return context.exports
 }
