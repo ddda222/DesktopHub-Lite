@@ -80,7 +80,7 @@ interface ThemePalette {
   isLight: boolean
 }
 
-const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
+const BASE_THEME_PALETTES: Record<Exclude<ThemeMode, 'letterpress' | 'clay' | 'cassette' | 'bamboo' | 'racing'>, ThemePalette> = {
   system: {
     bgTop: '#101520',
     bgBottom: '#1c2536',
@@ -180,6 +180,23 @@ const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
     faceStroke: 'rgba(255, 255, 255, 0.48)',
     isLight: false
   }
+}
+
+/**
+ * 第十二轮 5 套新主题：第 0 步仅补齐类型（暂沿用 dark），
+ * 专属配色由第 2 步（设计文档 8.3 节）统一补，届时把对应键改成独立条目即可。
+ */
+const NEW_THEME_PALETTES: Record<'letterpress' | 'clay' | 'cassette' | 'bamboo' | 'racing', ThemePalette> = {
+  letterpress: BASE_THEME_PALETTES.dark,
+  clay: BASE_THEME_PALETTES.dark,
+  cassette: BASE_THEME_PALETTES.dark,
+  bamboo: BASE_THEME_PALETTES.dark,
+  racing: BASE_THEME_PALETTES.dark
+}
+
+const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
+  ...BASE_THEME_PALETTES,
+  ...NEW_THEME_PALETTES
 }
 
 /** 轻量 3D 互动场景引擎：所有三维机关直接绑定到设置状态，零外部重资产依赖。 */

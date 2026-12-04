@@ -57,7 +57,10 @@ test('BASE_THEME_MODES 与 STYLE_THEME_MODES 互不相交且并集严格等于 T
     assert.equal(unionSet.has(mode), true, `并集缺少主题 ${mode}`)
   }
   assert.deepEqual([...themes.BASE_THEME_MODES], ['system', 'light', 'dark'])
-  assert.deepEqual([...themes.STYLE_THEME_MODES], ['midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass'])
+  assert.deepEqual([...themes.STYLE_THEME_MODES], [
+    'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass',
+    'letterpress', 'clay', 'cassette', 'bamboo', 'racing'
+  ])
 })
 
 test('liquid-glass 归属特色与材质主题行，且具备深色与独立材质语义', () => {
@@ -116,7 +119,9 @@ test('向后兼容校验：normalizeThemeMode 与 isThemeMode 保持既有行为
   assert.equal(themes.isThemeMode('unknown-theme'), false)
   assert.equal(themes.normalizeThemeMode('liquid'), 'dark')
   assert.equal(themes.normalizeThemeMode('scroll'), 'light')
-  assert.equal(themes.normalizeThemeMode('clay'), 'light')
+  // 第十二轮：clay 已回归为正式主题，不再降级为浅色
+  assert.equal(themes.normalizeThemeMode('clay'), 'clay')
+  assert.equal(themes.isThemeMode('clay'), true)
   assert.equal(themes.normalizeThemeMode('liquid-glass'), 'liquid-glass')
   assert.equal(themes.normalizeThemeMode(null), 'dark')
 })

@@ -236,6 +236,21 @@ function resolveVariant(mode = state.settings.theme): IslandVariant {
   if (mode === 'blueprint') return 'blueprint'
   if (mode === 'neon') return 'neon'
   if (mode === 'liquid-glass') return 'liquid-glass'
+  // [theme:letterpress] begin
+  if (mode === 'letterpress') return 'letterpress'
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  if (mode === 'clay') return 'clay'
+  // [theme:clay] end
+  // [theme:cassette] begin
+  if (mode === 'cassette') return 'cassette'
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  if (mode === 'bamboo') return 'bamboo'
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  if (mode === 'racing') return 'racing'
+  // [theme:racing] end
   return 'standard'
 }
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
@@ -249,6 +264,17 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   if (variant.value === 'pixel') return 'lime'
   if (variant.value === 'blueprint') return 'chalk'
   if (variant.value === 'neon') return 'neon'
+  // 第 0 步底座：5 套新主题的边缘光调色先回退到现有调色，第 1 步各主题 worker 可在自己标记块内改成专属调色。
+  // [theme:letterpress] begin
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  // [theme:clay] end
+  // [theme:cassette] begin
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  // [theme:racing] end
   return 'cool'
 })
 /** 霓虹招牌随胶囊状态切换，只做装饰，读屏仍以状态文字为准。 */
@@ -1233,11 +1259,29 @@ const expandedWidth = computed(() => {
   const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
   return Math.max(280, Math.min(roundEven(528 * scale.value), maxAvail))
 })
-const tuckedWidth = computed(() =>
-  variant.value !== 'standard' && variant.value !== 'liquid-glass'
-    ? Math.min(134, 118 * scale.value)
-    : 80 * scale.value
-)
+/** 细线态外壳宽度：standard / liquid-glass 为 80px，其余器物主题为 min(134, 118×缩放)。5 套新主题走 134/118 分支。 */
+const tuckedBaseWidths: Record<IslandVariant, number> = {
+  standard: 80, telemetry: 118, mecha: 118, pixel: 118, blueprint: 118, neon: 118, 'liquid-glass': 80,
+  // [theme:letterpress] begin
+  letterpress: 118,
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  clay: 118,
+  // [theme:clay] end
+  // [theme:cassette] begin
+  cassette: 118,
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  bamboo: 118,
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  racing: 118,
+  // [theme:racing] end
+}
+const tuckedWidth = computed(() => {
+  const base = tuckedBaseWidths[variant.value]
+  return base === 80 ? 80 * scale.value : Math.min(134, base * scale.value)
+})
 function estimateBadgeWidth(text: string): number {
   let textPx = 0
   for (const ch of text) textPx += ch.charCodeAt(0) > 127 ? 11.5 : 6.8
@@ -1246,14 +1290,27 @@ function estimateBadgeWidth(text: string): number {
 }
 
 /** 计算居中收起态两翼不对称视觉居中补偿（保持偶数像素，防 0.5px 亚像素发虚）。 */
+/** 居中收起态左翼视觉宽度（px），用于两翼不对称视觉居中补偿。 */
+const leftWingWidths: Record<IslandVariant, number> = {
+  standard: 0, telemetry: 12, mecha: 36, pixel: 36, blueprint: 42, neon: 42, 'liquid-glass': 0,
+  // [theme:letterpress] begin
+  letterpress: 36,
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  clay: 36,
+  // [theme:clay] end
+  // [theme:cassette] begin
+  cassette: 36,
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  bamboo: 36,
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  racing: 42,
+  // [theme:racing] end
+}
 const wingCompensation = computed(() => {
-  const leftWingPx = variant.value === 'telemetry'
-    ? 12
-    : variant.value === 'mecha' || variant.value === 'pixel'
-      ? 36
-      : variant.value === 'blueprint' || variant.value === 'neon'
-        ? 42
-        : 0
+  const leftWingPx = leftWingWidths[variant.value]
   const ringPx = showOrcaAccountRing.value ? 26 : 0
   const badgesPx = capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text), 0)
   return computeAsymmetricCenterCompensation({
@@ -1299,7 +1356,22 @@ const visibleWidth = computed(() => {
       pixel: [[204, 182], [258, 238], [312, 290], [362, 340]],
       blueprint: [[196, 174], [248, 228], [300, 280], [350, 328]],
       neon: [[200, 178], [252, 232], [304, 284], [354, 332]],
-      'liquid-glass': [[140, 118], [188, 168], [240, 218], [296, 274]]
+      'liquid-glass': [[140, 118], [188, 168], [240, 218], [296, 274]],
+      // [theme:letterpress] begin
+      letterpress: [[196, 174], [248, 228], [300, 280], [350, 328]],
+      // [theme:letterpress] end
+      // [theme:clay] begin
+      clay: [[204, 182], [258, 238], [312, 290], [362, 340]],
+      // [theme:clay] end
+      // [theme:cassette] begin
+      cassette: [[204, 182], [258, 238], [312, 290], [362, 340]],
+      // [theme:cassette] end
+      // [theme:bamboo] begin
+      bamboo: [[190, 168], [240, 220], [292, 270], [344, 322]],
+      // [theme:bamboo] end
+      // [theme:racing] begin
+      racing: [[196, 174], [248, 228], [300, 280], [350, 328]],
+      // [theme:racing] end
     }
     const [base, floor] = table[variant.value][Math.min(3, Math.max(0, count - 1))]
     const visualCount =
@@ -1338,10 +1410,61 @@ const visibleWidth = computed(() => {
   return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(baseWidth + badgeExtra + centerExtra))))
 })
 // 内容高度已经来自实际布局；再次乘缩放比例会让小尺寸裁切、大尺寸多出留白。
-const lineHeights: Record<IslandVariant, number> = { standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6, 'liquid-glass': 5 }
-const compactHeights: Record<IslandVariant, number> = { standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34, 'liquid-glass': 32 }
+const lineHeights: Record<IslandVariant, number> = {
+  standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6, 'liquid-glass': 5,
+  // [theme:letterpress] begin
+  letterpress: 6,
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  clay: 6,
+  // [theme:clay] end
+  // [theme:cassette] begin
+  cassette: 8,
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  bamboo: 6,
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  racing: 6,
+  // [theme:racing] end
+}
+const compactHeights: Record<IslandVariant, number> = {
+  standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34, 'liquid-glass': 32,
+  // [theme:letterpress] begin
+  letterpress: 34,
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  clay: 36,
+  // [theme:clay] end
+  // [theme:cassette] begin
+  cassette: 36,
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  bamboo: 34,
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  racing: 34,
+  // [theme:racing] end
+}
 /** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
-const splitTopExpandedHeights: Record<IslandVariant, number> = { standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48, 'liquid-glass': 44 }
+const splitTopExpandedHeights: Record<IslandVariant, number> = {
+  standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48, 'liquid-glass': 44,
+  // [theme:letterpress] begin
+  letterpress: 48,
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  clay: 48,
+  // [theme:clay] end
+  // [theme:cassette] begin
+  cassette: 48,
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  bamboo: 44,
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  racing: 48,
+  // [theme:racing] end
+}
 const maxExpandedHeight = computed(() => Math.max(220, window.screen.availHeight - 60))
 const onClipboardList = computed(() =>
   !blockingApproval.value && !viewingOrcaActivity.value && !viewingMail.value && !ocrPanelOpen.value && page.value === 'clipboard' && !state.ui.detailId
@@ -1531,9 +1654,62 @@ const notchGlassStyle = computed(() => {
     WebkitMaskImage: mask
   }
 })
+/**
+ * 悬浮形态下各变体传给 GlassLight / LiquidGlassBackdrop / CapsuleOrbitTrack 的圆角入参（px）。
+ * 第 0 步底座：5 套新主题先沿用 standard 的取值（GlassLight 为 undefined，即沿用宿主实测圆角）；
+ * 第 1 步各主题 worker 只改自己标记块内那一行。
+ */
+const glassLightRadius: Record<IslandVariant, number | undefined> = {
+  standard: undefined, telemetry: undefined, mecha: 4, pixel: 4, blueprint: 2, neon: undefined, 'liquid-glass': undefined,
+  // [theme:letterpress] begin
+  letterpress: undefined,
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  clay: undefined,
+  // [theme:clay] end
+  // [theme:cassette] begin
+  cassette: undefined,
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  bamboo: undefined,
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  racing: undefined,
+  // [theme:racing] end
+}
+const floatingShellRadius: Record<IslandVariant, number> = {
+  standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20, 'liquid-glass': 18,
+  // [theme:letterpress] begin
+  letterpress: 18,
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  clay: 18,
+  // [theme:clay] end
+  // [theme:cassette] begin
+  cassette: 18,
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  bamboo: 18,
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  racing: 18,
+  // [theme:racing] end
+}
+
 const cornerRadius = computed(() => {
   if (variant.value === 'mecha' || variant.value === 'pixel') return 4
   if (variant.value === 'blueprint') return 2
+  // 第 0 步底座：5 套新主题的收起 / 展开圆角先取设计文档 x.8 节给出的单一数值（此时剪影仍同 standard）。
+  // [theme:letterpress] begin
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  // [theme:clay] end
+  // [theme:cassette] begin
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  // [theme:racing] end
   const base = expanded.value
     ? (telemetry.value ? 12 : variant.value === 'neon' ? 20 : 18)
     : tucked.value ? (telemetry.value ? 4 : 5) : quickMenuOpen.value ? 16 : (telemetry.value ? 10 : 24)
@@ -3963,6 +4139,17 @@ function appendNotchRegions(
   const earL = Math.floor(metrics.earLeft)
   const earR = Math.floor(metrics.earRight)
   const bodyW = Math.max(2, w - earL - earR)
+  // 第 0 步底座：5 套新主题的贴顶主体底角取设计文档 x.8 节给出的 bodyR；HRGN 恒为不小于可见轮廓的外包区域。
+  // [theme:letterpress] begin
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  // [theme:clay] end
+  // [theme:cassette] begin
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  // [theme:racing] end
   const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
@@ -4165,6 +4352,17 @@ function queueGeometry(): void {
               pushSafeRegion(regions, rectW, rectH, cardX, bridgeTop, cardW, bridgeBottom - bridgeTop, 0)
             }
           }
+          // 第 0 步底座：5 套新主题的 split 悬浮卡片圆角取设计文档 x.8 节给出的 cardRadius。
+          // [theme:letterpress] begin
+          // [theme:letterpress] end
+          // [theme:clay] begin
+          // [theme:clay] end
+          // [theme:cassette] begin
+          // [theme:cassette] end
+          // [theme:bamboo] begin
+          // [theme:bamboo] end
+          // [theme:racing] begin
+          // [theme:racing] end
           const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
@@ -5272,7 +5470,7 @@ onBeforeUnmount(() => {
         :quality="quality"
         :active="effectsActive"
         :paused="pageSwitching"
-        :corner-radius="isNotch ? topEarMetrics.bottomCorner : (variant === 'mecha' || variant === 'pixel' ? 4 : variant === 'blueprint' ? 2 : undefined)"
+        :corner-radius="isNotch ? topEarMetrics.bottomCorner : glassLightRadius[variant]"
         :palette="glassPalette"
         @unavailable="glassAvailable = false"
       />
@@ -5353,6 +5551,17 @@ onBeforeUnmount(() => {
             <span v-else-if="variant === 'pixel' && !expanded" class="pixel-hp">♥HP</span>
             <span v-else-if="variant === 'blueprint' && !expanded" class="bp-tag">图 01</span>
             <span v-else-if="variant === 'neon' && !expanded" class="neon-sign">{{ neonSign }}</span>
+            <!-- 第 0 步底座：5 套新主题的状态微组件节点留空；第 1 步各主题 worker 在自己标记块内追加 v-else-if 节点。 -->
+    <!-- [theme:letterpress] begin -->
+    <!-- [theme:letterpress] end -->
+    <!-- [theme:clay] begin -->
+    <!-- [theme:clay] end -->
+    <!-- [theme:cassette] begin -->
+    <!-- [theme:cassette] end -->
+    <!-- [theme:bamboo] begin -->
+    <!-- [theme:bamboo] end -->
+    <!-- [theme:racing] begin -->
+    <!-- [theme:racing] end -->
             <span class="capsule-label" :class="{ 'is-telemetry': capsuleStatus.kind === 'telemetry', 'is-pulse': capsuleStatus.kind === 'pulse', 'is-question': capsuleStatus.kind === 'question' }">
               <TelemetryCapsuleReadout
                 v-if="capsuleStatus.kind === 'telemetry' && telemetryReadout"
@@ -5434,6 +5643,17 @@ onBeforeUnmount(() => {
             <span v-else-if="variant === 'pixel' && !expanded && !capsuleBadges.length" class="pixel-lv">1UP</span>
             <span v-else-if="variant === 'blueprint' && !expanded && !capsuleBadges.length" class="bp-scale">1:1</span>
             <span v-else-if="variant === 'neon' && !expanded && !capsuleBadges.length" class="neon-hours">24H</span>
+            <!-- 第 0 步底座：5 套新主题的角标微组件节点留空；第 1 步各主题 worker 在自己标记块内追加 v-else-if 节点。 -->
+    <!-- [theme:letterpress] begin -->
+    <!-- [theme:letterpress] end -->
+    <!-- [theme:clay] begin -->
+    <!-- [theme:clay] end -->
+    <!-- [theme:cassette] begin -->
+    <!-- [theme:cassette] end -->
+    <!-- [theme:bamboo] begin -->
+    <!-- [theme:bamboo] end -->
+    <!-- [theme:racing] begin -->
+    <!-- [theme:racing] end -->
           </span>
           <span class="grip" aria-hidden="true" />
         </button>
@@ -5819,7 +6039,7 @@ onBeforeUnmount(() => {
           :height="splitCardHeight"
           shape="expanded"
           contour-mode="floating"
-          :radius="variant === 'telemetry' ? 12 : variant === 'neon' ? 20 : 18"
+          :radius="floatingShellRadius[variant]"
           :frame="liquidGlassFrame"
           :slice-x="liquidGlassSplitCardSlice.x"
           :slice-y="liquidGlassSplitCardSlice.y"
@@ -5848,7 +6068,7 @@ onBeforeUnmount(() => {
           :quality="quality"
           :active="effectsActive"
           :paused="pageSwitching"
-          :corner-radius="variant === 'mecha' || variant === 'pixel' ? 4 : variant === 'blueprint' ? 2 : variant === 'telemetry' ? 12 : variant === 'neon' ? 20 : 18"
+          :corner-radius="floatingShellRadius[variant]"
           :palette="glassPalette"
           @unavailable="glassAvailable = false"
         />
@@ -7959,3 +8179,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 <!-- 蓝晒图纸、霓虹夜行与软糖黏土三套大胆主题的灵动岛外形 -->
 <style scoped src="./bold-variants.css"></style>
+<style scoped src="./letterpress-variants.css"></style>
+<style scoped src="./clay-variants.css"></style>
+<style scoped src="./cassette-variants.css"></style>
+<style scoped src="./bamboo-variants.css"></style>
+<style scoped src="./racing-variants.css"></style>

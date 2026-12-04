@@ -127,6 +127,8 @@ export interface ThreeStageSpringSpec {
   overshoot: boolean
 }
 
+import { readActiveThemeMotionOverride, readThemeThreeStageSpring } from '@/lib/themeMotion'
+
 /**
  * 计算三段差异化弹簧参数：
  * - `expand`：轻盈微弹（适度 back.out 微回弹，绝不夸张晃动）；
@@ -138,6 +140,17 @@ export function resolveThreeStageSpring(
   motionMode: string,
   stage: SpringStage,
   reducedMotion = false
+): ThreeStageSpringSpec {
+  // 先按 motionMode 算出基准，再按当前主题覆盖（第十二轮；无覆盖时与原来完全一致）。
+  const base = resolveThreeStageSpringByMode(motionMode, stage, reducedMotion)
+  const override = readThemeThreeStageSpring(stage, readActiveThemeMotionOverride())
+  return override ? { ...base, ...override } : base
+}
+
+function resolveThreeStageSpringByMode(
+  motionMode: string,
+  stage: SpringStage,
+  reducedMotion: boolean
 ): ThreeStageSpringSpec {
   if (reducedMotion || motionMode === 'flicker') {
     return {

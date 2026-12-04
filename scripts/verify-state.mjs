@@ -5,12 +5,18 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const source = fs.readFileSync(new URL('../src/store.ts', import.meta.url), 'utf8')
+// 第十二轮：applyUiState 的主题校验改为调用 themes.ts 的 normalizeThemeMode（唯一来源），离线转译后注入 vm 上下文。
+const storeThemesSource = fs.readFileSync(new URL('../src/lib/themes.ts', import.meta.url), 'utf8')
+const storeThemesMod = ts.transpileModule(storeThemesSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const storeThemesCtx = { exports: {} }
+vm.runInNewContext(storeThemesMod, storeThemesCtx)
+const normalizeThemeMode = storeThemesCtx.exports.normalizeThemeMode
 function subject(names, bindings, declarations = '', text = source) {
   const file = ts.createSourceFile('subject.ts', text, ts.ScriptTarget.Latest, true)
   const bodies = file.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text)).map(node => node.getText(file))
   assert.equal(bodies.length, names.length)
   const script = ts.transpileModule(declarations + '\n' + bodies.join('\n') + '\nexports.test = { ' + names.join(',') + ' }', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  const context = { exports: {}, isDesktop: true, pushToast() {}, ...bindings }
+  const context = { exports: {}, isDesktop: true, pushToast() {}, normalizeThemeMode, ...bindings }
   vm.runInNewContext(script, context)
   return context.exports.test
 }
@@ -136,7 +142,8 @@ await test('旧版已移除主题在状态同步时平滑降级为深色或浅�
   const api=subject(['applyUiState'],{state})
   api.applyUiState({theme:'liquid'});assert.equal(state.settings.theme,'dark')
   api.applyUiState({theme:'scroll'});assert.equal(state.settings.theme,'light')
-  api.applyUiState({theme:'clay'});assert.equal(state.settings.theme,'light')
+  // 第十二轮：clay 已回归为正式主题，不再降级为浅色
+  api.applyUiState({theme:'clay'});assert.equal(state.settings.theme,'clay')
   api.applyUiState({theme:'neon'});assert.equal(state.settings.theme,'neon')
 })
 await test('普通设置入口打开通用，应用管理入口打开指定页', () => {
@@ -636,7 +643,18 @@ await test('appendNotchRegions 靠左/靠右停靠补齐贴屏侧 90° 直角底
 
 const envelopeSource = fs.readFileSync(new URL('../src/features/island/motionEnvelope.ts', import.meta.url), 'utf8')
 const envelopeMod = ts.transpileModule(envelopeSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const envelopeCtx = { exports: {} }
+
+// 第十二轮：motionEnvelope.ts 新增 `@/lib/themeMotion`（主题级动效覆盖表），离线转译后注入 vm 上下文。
+const themeMotionSource = fs.readFileSync(new URL('../src/lib/themeMotion.ts', import.meta.url), 'utf8')
+const themeMotionMod = ts.transpileModule(themeMotionSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const themeMotionCtx = { exports: {} }
+vm.runInNewContext(themeMotionMod, themeMotionCtx)
+const themeMotionApi = themeMotionCtx.exports
+const motionEnvelopeCtx = () => ({
+  exports: {},
+  require: id => (id === '@/lib/themeMotion' ? themeMotionApi : (() => { throw new Error('motionEnvelope 出现未预期的依赖：' + id) })())
+})
+const envelopeCtx = motionEnvelopeCtx()
 vm.runInNewContext(envelopeMod, envelopeCtx)
 const envelopeApi = envelopeCtx.exports
 
@@ -1371,7 +1389,7 @@ await test('6.18s 黄金通知脉冲：悬停暂停、同源原地刷新、到�
 
 const motionEnvSource2 = fs.readFileSync(new URL('../src/features/island/motionEnvelope.ts', import.meta.url), 'utf8')
 const motionEnvMod2 = ts.transpileModule(motionEnvSource2, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const motionEnvCtx2 = { exports: {} }
+const motionEnvCtx2 = motionEnvelopeCtx()
 vm.runInNewContext(motionEnvMod2, motionEnvCtx2)
 const motionEnvApi2 = motionEnvCtx2.exports
 
@@ -1434,8 +1452,17 @@ const themesApi = themesCtx.exports
 
 await test('液态玻璃主题注册顺序、标签、暗色归属与旧配置兼容保持完整', () => {
   assert.deepEqual([...themesApi.THEME_MODES], [
-    'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass'
+    'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass',
+    'letterpress', 'clay', 'cassette', 'bamboo', 'racing'
   ])
+  // 第十二轮 5 套新主题：均为深色、均属特色主题行、均非材质主题
+  for (const mode of ['letterpress', 'clay', 'cassette', 'bamboo', 'racing']) {
+    assert.equal(themesApi.isDarkThemeMode(mode), true)
+    assert.equal(themesApi.isStyleThemeMode(mode), true)
+    assert.equal(themesApi.isMaterialThemeMode(mode), false)
+    assert.equal(themesApi.THEME_META[mode].row, 'style')
+    assert.equal(themesApi.THEME_META[mode].category, 'style')
+  }
   assert.equal(themesApi.THEME_LABELS['liquid-glass'], '液态玻璃')
   assert.equal(themesApi.isDarkThemeMode('liquid-glass'), true)
   assert.equal(themesApi.normalizeThemeMode('liquid'), 'dark')
@@ -1606,7 +1633,9 @@ await test('第六轮二次复审回归：activateCapsule/runQuickAction 保留�
   assert.ok(liquidSkinSource.includes("v !== 'telemetry' && typeof props.radius === 'number'"), 'LiquidSkin 应在 floating 标准/liquid-glass 分支优先采用 props.radius')
   const liquidSkinBlock = islandSource.match(/<LiquidSkin\s+v-if="!isSplit"[\s\S]*?\/>/)
   assert.ok(liquidSkinBlock && liquidSkinBlock[0].includes(':radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"'), '主壳体 LiquidSkin 应透传与 LiquidGlassBackdrop 同源的 radius')
-  assert.ok(islandSource.includes(":radius=\"variant === 'telemetry' ? 12 : variant === 'neon' ? 20 : 18\""), 'split 分体卡片 LiquidGlassBackdrop 应使用固定卡片圆角')
+  // 第十二轮：该 if 链已改为按变体查表 floatingShellRadius[variant]（与另一处 :corner-radius 同源），standard 仍为 18。
+  assert.ok(islandSource.includes(':radius="floatingShellRadius[variant]"'), 'split 分体卡片 LiquidGlassBackdrop 应使用固定卡片圆角查表')
+  assert.ok(islandSource.includes('standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,') && islandSource.includes('floatingShellRadius'), 'floatingShellRadius 应保持既有各变体圆角数值')
 
   // 4) suppressed 清空悬停态时恢复脉冲倒计时；手动刷新返回空列表时保留缓存账号
   const suppressedMatch = islandSource.match(/watch\(suppressed,[\s\S]*?\n\}\)/)

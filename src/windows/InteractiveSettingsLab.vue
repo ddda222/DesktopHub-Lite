@@ -78,6 +78,12 @@ const themeMaterials: Record<ThemeMode, { orb: string; desc: string }> = {
   system: { orb: 'radial-gradient(circle at 30% 30%, #ffffff, #64748b 58%, #0f172a)', desc: '钛灰液态银' },
   light: { orb: 'radial-gradient(circle at 30% 30%, #ffffff, #dbeafe 60%, #93c5fd)', desc: '冰透白水晶' },
   dark: { orb: 'radial-gradient(circle at 30% 30%, #e2e8f0, #334155 55%, #090d16)', desc: '曜石液态汞' },
+  // 第十二轮 5 套新主题：第 0 步仅补齐类型（暂沿用 dark），专属配色由第 2 步（8.3 节）统一补。
+  letterpress: { orb: 'radial-gradient(circle at 30% 30%, #e2e8f0, #334155 55%, #090d16)', desc: '曜石液态汞' },
+  clay: { orb: 'radial-gradient(circle at 30% 30%, #e2e8f0, #334155 55%, #090d16)', desc: '曜石液态汞' },
+  cassette: { orb: 'radial-gradient(circle at 30% 30%, #e2e8f0, #334155 55%, #090d16)', desc: '曜石液态汞' },
+  bamboo: { orb: 'radial-gradient(circle at 30% 30%, #e2e8f0, #334155 55%, #090d16)', desc: '曜石液态汞' },
+  racing: { orb: 'radial-gradient(circle at 30% 30%, #e2e8f0, #334155 55%, #090d16)', desc: '曜石液态汞' },
   midnight: { orb: 'radial-gradient(circle at 30% 30%, #e0f2fe, #38bdf8 52%, #082042)', desc: '深海蓝琉璃' },
   mecha: { orb: 'radial-gradient(circle at 30% 30%, #fef3c7, #f59e0b 54%, #451a03)', desc: '熔融琥珀金' },
   pixel: { orb: 'radial-gradient(circle at 30% 30%, #ecfccb, #84cc16 54%, #14532d)', desc: '荧光绿琉璃' },

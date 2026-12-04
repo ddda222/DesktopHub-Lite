@@ -1,6 +1,7 @@
 import { computed } from 'vue'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from './motions'
 import { state } from '@/store'
+import { applyThemeMotionPreset, readActiveThemeMotionOverride } from './themeMotion'
 
 export interface GsapTransitionSpec {
   duration: number
@@ -231,7 +232,11 @@ export function getMotionPreset(mode: string | MotionMode = state.ui.islandAppea
 
 /** 响应式当前全局动效预设；所有组件直接读取，无需重复规范化。 */
 export const activeMotionPreset = computed<MotionPreset>(() =>
-  MOTION_PRESETS[normalizeMotionMode(state.ui.islandAppearance.motion)]
+  // 先按 motionMode 查，再按当前主题覆盖（第十二轮；无覆盖时与原来完全一致）。
+  applyThemeMotionPreset(
+    MOTION_PRESETS[normalizeMotionMode(state.ui.islandAppearance.motion)],
+    readActiveThemeMotionOverride()
+  )
 )
 
 /** 结合系统 prefers-reduced-motion 的全局减少动效标志。 */

@@ -10,11 +10,19 @@ const motionsJs = ts.transpileModule(motionsSrc, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
 }).outputText
 const motionsModuleUrl = 'data:text/javascript;base64,' + Buffer.from(motionsJs).toString('base64')
+// 第十二轮：physics.ts 新增 `@/lib/themeMotion`（主题级动效覆盖表），同样离线转译为 data URL。
+const themeMotionSrc = readFileSync(new URL('../src/lib/themeMotion.ts', import.meta.url), 'utf8')
+const themeMotionJs = ts.transpileModule(themeMotionSrc, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+}).outputText
+const themeMotionModuleUrl = 'data:text/javascript;base64,' + Buffer.from(themeMotionJs).toString('base64')
 const src = readFileSync(new URL('../src/features/island/motion/physics.ts', import.meta.url), 'utf8')
 const rawJs = ts.transpileModule(src, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
 }).outputText
-const js = rawJs.replace(/from\s+['"]@\/lib\/motions['"]/g, `from '${motionsModuleUrl}'`)
+const js = rawJs
+  .replace(/from\s+['"]@\/lib\/motions['"]/g, `from '${motionsModuleUrl}'`)
+  .replace(/from\s+['"]@\/lib\/themeMotion['"]/g, `from '${themeMotionModuleUrl}'`)
 const { advanceSpring } = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'))
 function at(rate, steps) {
   const axis = { value: 0, velocity: 40, target: 2 }

@@ -3,7 +3,29 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 
-export type IslandVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon' | 'liquid-glass'
+export type IslandVariant =
+  | 'standard'
+  | 'telemetry'
+  | 'mecha'
+  | 'pixel'
+  | 'blueprint'
+  | 'neon'
+  | 'liquid-glass'
+  // [theme:letterpress] begin
+  | 'letterpress'
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  | 'clay'
+  // [theme:clay] end
+  // [theme:cassette] begin
+  | 'cassette'
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  | 'bamboo'
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  | 'racing'
+  // [theme:racing] end
 export type BreathState = 'idle' | 'expanding' | 'working' | 'question'
 
 /** 悬浮形态下，标准圆角底座在几何运动时交由 CSS 图层承担；贴顶刘海形态与所有器物主题均逐帧绘制单路径 SVG。 */
@@ -379,6 +401,19 @@ const contours = computed(() => {
       }
     }
 
+    // 第 0 步底座：5 套新主题贴顶形态的 extra / ruler 机关留空，轮廓走 notchPath.ts 的圆弧族。
+    // 第 1 步各主题 worker 只在自己标记块内追加 `else if (v === 'x') { ... }` 形态的独立分支。
+    // [theme:letterpress] begin
+    // [theme:letterpress] end
+    // [theme:clay] begin
+    // [theme:clay] end
+    // [theme:cassette] begin
+    // [theme:cassette] end
+    // [theme:bamboo] begin
+    // [theme:bamboo] end
+    // [theme:racing] begin
+    // [theme:racing] end
+
     return {
       isNotch: true,
       fillPath: notch.fillPath,
@@ -458,7 +493,20 @@ const contours = computed(() => {
     return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: slots, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
   }
 
-  // standard / telemetry / liquid-glass
+  // 第 0 步底座：5 套新主题的悬浮形态分支留空，暂落到下方 standard 逻辑。
+  // 第 1 步各主题 worker 在自己的标记块内 `return { ... }`（facePath / strokePath / extra / ruler）即可接管。
+  // [theme:letterpress] begin
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  // [theme:clay] end
+  // [theme:cassette] begin
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  // [theme:racing] end
+
+  // standard / telemetry / liquid-glass（第 0 步：5 套新主题同样落在这里）
   const defaultBaseRadius = v === 'telemetry'
     ? (line ? 4 : 10 + 2 * expandRatio)
     : (expanded ? 18 : line ? 5 : 24)
@@ -567,6 +615,18 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
     <path v-if="props.variant === 'neon' && props.shape !== 'line' && contours.extra" ref="neonTubeEl" class="neon-tube" :stroke="`url(#${neonGradient})`" :d="contours.extra" />
     <path v-if="props.variant === 'neon' && props.shape === 'line'" class="neon-line" :stroke="`url(#${neonGradient})`" :d="contours.ruler" />
 
+    <!-- 第 0 步底座：5 套新主题的专属 SVG 机关节点留空；第 1 步各主题 worker 只在自己标记块内追加 <path class="x-…">。 -->
+    <!-- [theme:letterpress] begin -->
+    <!-- [theme:letterpress] end -->
+    <!-- [theme:clay] begin -->
+    <!-- [theme:clay] end -->
+    <!-- [theme:cassette] begin -->
+    <!-- [theme:cassette] end -->
+    <!-- [theme:bamboo] begin -->
+    <!-- [theme:bamboo] end -->
+    <!-- [theme:racing] begin -->
+    <!-- [theme:racing] end -->
+
     <!-- 单路径边缘微呼吸高光层（仅在展开轻扫 / working / question 态按需挂载） -->
     <path
       v-if="showBreathRim && breathRimPath"
@@ -625,6 +685,17 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 .variant-blueprint .breath-rim { stroke:#fde047; stroke-width:1.35px; stroke-linecap:square; stroke-linejoin:miter; }
 .variant-neon .breath-rim { stroke:#00f0ff; stroke-width:1.6px; }
 .variant-liquid-glass .breath-rim { stroke:rgba(240, 248, 255, 0.88); stroke-width:1.25px; }
+/* 第 0 步底座：5 套新主题的描边与 breath-rim 颜色留空；第 1 步各主题 worker 只在自己标记块内追加 .variant-x 规则。 */
+/* [theme:letterpress] begin */
+/* [theme:letterpress] end */
+/* [theme:clay] begin */
+/* [theme:clay] end */
+/* [theme:cassette] begin */
+/* [theme:cassette] end */
+/* [theme:bamboo] begin */
+/* [theme:bamboo] end */
+/* [theme:racing] begin */
+/* [theme:racing] end */
 .breath-rim.is-question { stroke:var(--warning, #fbbf24); }
 .variant-blueprint .breath-rim.is-question { stroke:#fde047; }
 .variant-pixel .breath-rim.is-question { stroke:#facc15; }

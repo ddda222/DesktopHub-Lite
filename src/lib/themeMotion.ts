@@ -1,0 +1,76 @@
+/**
+ * 第十二轮：主题级动效覆盖表。
+ *
+ * 设计文档第 7 节拍板：动效按主题覆盖，不扩展 `MotionMode`（设置页「动态节奏」保持 5 项）。
+ * 读取顺序固定为「先按 motionMode 查，再按当前主题覆盖」：
+ *   1. `motionPresets.ts` 的 `activeMotionPreset`
+ *   2. `motionEnvelope.ts` 的 `resolveThreeStageSpring`
+ *   3. `motion/physics.ts` 的 `MOTION_PROFILES`
+ *
+ * 第 0 步只放空表骨架：5 套新主题此刻没有任何覆盖，外观与 standard 完全一致。
+ * 第 1 步各主题 worker 只在自己标记块内填写参数（数值取设计文档各主题 x.6 节），不要动类型与读取点。
+ */
+import type { ThemeMode } from './themes'
+import type { MotionMode } from './motions'
+import type { MotionPreset } from './motionPresets'
+
+/** 三段差异化弹簧的单阶段覆盖（缺省字段沿用 motionMode 算出的结果）。 */
+export type ThemeThreeStageSpringOverride = Partial<{
+  duration: number
+  ease: string
+  overshoot: boolean
+}>
+
+/** 磁吸弹簧 / 3D 微倾物理参数覆盖。 */
+export interface ThemePhysicsProfileOverride {
+  damping: number
+  omega: number
+}
+
+/** 单个主题的全部动效覆盖；所有字段均可缺省，缺省即沿用用户所选 motionMode 的结果。 */
+export interface ThemeMotionOverride {
+  /** 合并进 `activeMotionPreset` 的预设补丁（展开 / 收起 / 开关 / 切页等曲线）。 */
+  preset?: Partial<Omit<MotionPreset, 'mode'>>
+  /** `resolveThreeStageSpring` 各阶段的弹簧覆盖。 */
+  threeStageSpring?: Partial<Record<'expand' | 'collapse' | 'pulse' | 'direct-jump', ThemeThreeStageSpringOverride>>
+  /** `MOTION_PROFILES` 的磁吸物理覆盖。 */
+  physics?: ThemePhysicsProfileOverride
+}
+
+/** 主题级动效覆盖表：未列出的主题即「无覆盖」。 */
+export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {
+  // [theme:letterpress] begin
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  // [theme:clay] end
+  // [theme:cassette] begin
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  // [theme:racing] end
+}
+
+/**
+ * 读取当前生效主题的覆盖条目。
+ * 统一从根元素 `data-theme` 读取（与 CSS 令牌层同一来源，已由 store 的 applyTheme 解析 system / 旧值）；
+ * 读取失败（SSR / 单测无 DOM）时返回 undefined，即「无覆盖」。
+ */
+export function readActiveThemeMotionOverride(): ThemeMotionOverride | undefined {
+  if (typeof document === 'undefined') return undefined
+  const theme = document.documentElement?.dataset?.theme
+  return theme ? THEME_MOTION_OVERRIDES[theme as ThemeMode] : undefined
+}
+
+/** 把主题覆盖合并到 motionMode 预设上（浅合并，主题字段优先；mode 恒为用户所选 motionMode）。 */
+export function applyThemeMotionPreset(base: MotionPreset, override?: ThemeMotionOverride): MotionPreset {
+  return override?.preset ? { ...base, ...override.preset } : base
+}
+
+/** 取某阶段的主题弹簧覆盖（无覆盖返回 undefined，调用方沿用 motionMode 结果）。 */
+export function readThemeThreeStageSpring(
+  stage: 'expand' | 'collapse' | 'pulse' | 'direct-jump',
+  override?: ThemeMotionOverride
+): ThemeThreeStageSpringOverride | undefined {
+  return override?.threeStageSpring?.[stage]
+}

@@ -94,7 +94,8 @@ test('normalizeEarTension 边界钳位与非有限数值回落', () => {
 })
 
 test('圆弧族在 earTension = 0.2 / 0.55 / 0.92 下生成 C 指令且 fillPath 与 strokePath 坐标严格一致', () => {
-  const roundedVariants = ['standard', 'telemetry', 'neon', 'liquid-glass']
+  // 第十二轮 5 套新主题在第 0 步尚无独立剪影，暂与 standard 同属圆弧族
+  const roundedVariants = ['standard', 'telemetry', 'neon', 'liquid-glass', 'letterpress', 'clay', 'cassette', 'bamboo', 'racing']
   const tensions = [0.2, 0.55, 0.92]
 
   for (const variant of roundedVariants) {
@@ -173,7 +174,8 @@ test('computeFluidEarBeziers G1 切线连续性、镜像对称与 Win32 HRGN 外
 })
 
 test('三种停靠（left / center / right）在全部圆弧族下贴屏边无多余外扩且坐标不出界', () => {
-  const roundedVariants = ['standard', 'telemetry', 'neon', 'liquid-glass']
+  // 第十二轮 5 套新主题在第 0 步尚无独立剪影，暂与 standard 同属圆弧族
+  const roundedVariants = ['standard', 'telemetry', 'neon', 'liquid-glass', 'letterpress', 'clay', 'cassette', 'bamboo', 'racing']
   const width = 280
   const height = 64
 

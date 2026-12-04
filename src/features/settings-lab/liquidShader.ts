@@ -41,7 +41,7 @@ interface LiquidMaterial {
   inkStyle: number // 0 = 液态玻璃/水银，1 = 宣纸水墨晕染感
 }
 
-const MATERIALS: Record<ThemeMode, LiquidMaterial> = {
+const BASE_MATERIALS: Record<Exclude<ThemeMode, 'letterpress' | 'clay' | 'cassette' | 'bamboo' | 'racing'>, LiquidMaterial> = {
   system: {
     bgA: [0.06, 0.08, 0.13],
     bgB: [0.12, 0.16, 0.24],
@@ -132,6 +132,23 @@ const MATERIALS: Record<ThemeMode, LiquidMaterial> = {
     isLight: false,
     inkStyle: 0
   }
+}
+
+/**
+ * 第十二轮 5 套新主题：第 0 步仅补齐类型（暂沿用 dark），
+ * 专属配色由第 2 步（设计文档 8.3 节）统一补，届时把对应键改成独立条目即可。
+ */
+const NEW_THEME_MATERIALS: Record<'letterpress' | 'clay' | 'cassette' | 'bamboo' | 'racing', LiquidMaterial> = {
+  letterpress: BASE_MATERIALS.dark,
+  clay: BASE_MATERIALS.dark,
+  cassette: BASE_MATERIALS.dark,
+  bamboo: BASE_MATERIALS.dark,
+  racing: BASE_MATERIALS.dark
+}
+
+const MATERIALS: Record<ThemeMode, LiquidMaterial> = {
+  ...BASE_MATERIALS,
+  ...NEW_THEME_MATERIALS
 }
 
 const VERT_SRC = `

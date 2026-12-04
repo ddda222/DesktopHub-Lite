@@ -1,4 +1,5 @@
 import { normalizeMotionMode } from '@/lib/motions'
+import { readActiveThemeMotionOverride } from '@/lib/themeMotion'
 
 type Spring = { value: number; velocity: number; target: number }
 type Visual = HTMLElement | SVGElement
@@ -73,7 +74,11 @@ export function createIslandPhysics(panel: HTMLElement) {
     }
     const seconds = Math.min(.064, Math.max(0, now - previous) / 1000)
     previous = now
-    const profile = MOTION_PROFILES[normalizeMotionMode(panel.dataset.motion || 'glide')] ?? MOTION_PROFILES.glide
+    // 先按 motionMode 查，再按当前主题覆盖（第十二轮；无覆盖时与原来完全一致）。
+    const profile = {
+      ...(MOTION_PROFILES[normalizeMotionMode(panel.dataset.motion || 'glide')] ?? MOTION_PROFILES.glide),
+      ...readActiveThemeMotionOverride()?.physics
+    }
     let moving = false
     for (const effect of effects.values()) {
       const { visual, x, y, hover, press: depth } = effect

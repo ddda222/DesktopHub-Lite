@@ -9,7 +9,29 @@
  *   8-bit 全整数像素阶梯（pixel）、工程虚线斜肩（blueprint）。
  */
 
-export type NotchVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blueprint' | 'neon' | 'liquid-glass'
+export type NotchVariant =
+  | 'standard'
+  | 'telemetry'
+  | 'mecha'
+  | 'pixel'
+  | 'blueprint'
+  | 'neon'
+  | 'liquid-glass'
+  // [theme:letterpress] begin
+  | 'letterpress'
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  | 'clay'
+  // [theme:clay] end
+  // [theme:cassette] begin
+  | 'cassette'
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  | 'bamboo'
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  | 'racing'
+  // [theme:racing] end
 export type NotchAnchor = 'left' | 'center' | 'right'
 
 /** 默认耳翼三次贝塞尔张力系数（接近四分之一圆弧曲线的平滑比例） */
@@ -169,6 +191,21 @@ function defaultStrokeInset(variant: NotchVariant): number {
   if (variant === 'neon') return 0.9
   if (variant === 'blueprint') return 0.75
   if (variant === 'mecha') return 0.7
+  // [theme:letterpress] begin
+  if (variant === 'letterpress') return 0.5
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  if (variant === 'clay') return 0.5
+  // [theme:clay] end
+  // [theme:cassette] begin
+  if (variant === 'cassette') return 0.6
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  if (variant === 'bamboo') return 0.5
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  if (variant === 'racing') return 0.5
+  // [theme:racing] end
   return 0.5
 }
 
@@ -227,6 +264,19 @@ export function computeNotchEarMetrics(
     bot = Math.min(line ? 3 : 14 + 4 * t, usableH * 0.48)
   }
 
+  // 第 0 步底座：5 套新主题尚未拥有独立剪影，贴顶几何先沿用 standard（圆弧族）。
+  // 第 1 步各主题 worker 只改自己标记块内的 ear / bot 公式，不要动上方既有分支。
+  // [theme:letterpress] begin
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  // [theme:clay] end
+  // [theme:cassette] begin
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  // [theme:racing] end
+
   return {
     earLeft: safeAnchor === 'left' ? 0 : Math.round(ear * 100) / 100,
     earRight: safeAnchor === 'right' ? 0 : Math.round(ear * 100) / 100,
@@ -252,6 +302,19 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   if (variant === 'pixel') {
     return buildPixelNotchPath(Math.round(rawW), Math.round(rawH), anchor, line, expandRatio)
   }
+
+  // 第 0 步底座：5 套新主题的轮廓生成分支留空，暂落到下方圆弧族（与 standard 同逻辑）。
+  // 第 1 步各主题 worker 在自己的标记块内 `return buildXxxContour(...)` 即可接管。
+  // [theme:letterpress] begin
+  // [theme:letterpress] end
+  // [theme:clay] begin
+  // [theme:clay] end
+  // [theme:cassette] begin
+  // [theme:cassette] end
+  // [theme:bamboo] begin
+  // [theme:bamboo] end
+  // [theme:racing] begin
+  // [theme:racing] end
 
   const w = rawW
   const h = rawH
