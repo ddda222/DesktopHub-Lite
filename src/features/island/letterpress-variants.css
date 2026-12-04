@@ -1,1 +1,172 @@
-/* 第十二轮新主题「letterpress」岛内专属样式（IslandEntry.vue 的 <style scoped src> 引入）。第 0 步仅建空文件，样式由第 1 步实现。 */
+/* 第十二轮新主题「letterpress」岛内专属样式（IslandEntry.vue 的 <style scoped src> 引入）。
+   只能使用 .island.variant-letterpress … / .variant-letterpress … 选择器，不能用 :root。
+   深度策略只靠「压痕」：内凹用 inset 0 1px 0 rgba(0,0,0,.6) + 底边 1px 亮线，不使用投影。 */
+
+/* ==================== 外壳：剪影完全由 SVG 承担，宿主只保留 3px 外包圆角 ==================== */
+.island.shape-floating.variant-letterpress {
+  border-radius: 3px;
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 var(--island-top-sheen);
+  clip-path: none;
+}
+.island.shape-floating.variant-letterpress.expanded {
+  border-radius: 3px;
+}
+.island.shape-split.variant-letterpress .is-split-card {
+  border-radius: 3px;
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 var(--island-top-sheen);
+}
+
+/* ==================== 纸纹颗粒（design 1.7） ====================
+   一层静态 SVG feTurbulence data-URI（baseFrequency .9，opacity .05），不做动画。
+   只在主题激活时由浏览器栅格化一次：background-attachment: local + 固定 96px 切片，
+   不随外壳尺寸变化重算；不使用 filter / will-change。 */
+.island.variant-letterpress:not(.tucked)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 0.94 0 0 0 0 0.89 0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 96px 96px;
+  background-attachment: local;
+}
+
+/* ==================== 收起态胶囊排版 ==================== */
+.variant-letterpress:not(.expanded) .capsule-text {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 calc(11px + var(--wing-pad-right, 0px)) 0 calc(11px + var(--wing-pad-left, 0px));
+  font-family: var(--font-serif);
+  font-size: 12px;
+}
+/* 徽标与数字一律等宽字体（design 1.2 / 1.9 P2） */
+.variant-letterpress .capsule-badge,
+.variant-letterpress .tool-count-dot,
+.variant-letterpress :deep(.tel-val),
+.variant-letterpress :deep(.tel-pre) {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.variant-letterpress .capsule-badge {
+  border-radius: 2px;
+  box-shadow: var(--lp-press), var(--lp-press-edge);
+}
+.variant-letterpress:not(.expanded) .capsule-label.is-telemetry {
+  padding: 1px 6px;
+  font-size: 11.5px;
+}
+/* telemetry 态：读数染成朱砂（design 1.4 状态联动） */
+.variant-letterpress:not(.expanded) :deep(.tel-pre) { color: var(--text-2); }
+.variant-letterpress:not(.expanded) :deep(.tel-pre.accent) { color: var(--accent); }
+.variant-letterpress:not(.expanded) :deep(.tel-val) { color: var(--text); }
+.variant-letterpress:not(.expanded) :deep(.tel-bar-track) {
+  border-radius: 1px;
+  background: var(--lp-well);
+  box-shadow: var(--lp-press);
+}
+.variant-letterpress:not(.expanded) :deep(.tel-bar-fill),
+.variant-letterpress:not(.expanded) :deep(.tel-pulse-bar) { background: var(--accent); }
+.variant-letterpress:not(.expanded) :deep(.tel-ring-svg) { color: var(--accent); }
+.variant-letterpress:not(.expanded) :deep(.tel-ring-track) { stroke: rgba(244, 239, 228, 0.16); }
+.variant-letterpress:not(.expanded) :deep(.tel-ring-value) { stroke: var(--accent); }
+.variant-letterpress:not(.expanded) .capsule-project-name { color: var(--text); }
+.variant-letterpress:not(.expanded) .capsule-pulse-status { color: var(--success); }
+.variant-letterpress:not(.expanded) .capsule-pulse-summary { color: var(--text-2); }
+.variant-letterpress:not(.expanded) .capsule-prompt-tail { color: var(--accent); }
+.variant-letterpress:not(.expanded) .capsule-prompt-dot { background: var(--accent); }
+
+/* ==================== 左翼：lp-stamp「印」字方印（design 1.4） ====================
+   10×10px 朱砂底 + 纸白字，4 个角各缺 1px（模拟印章残边）；
+   不做缩放动画，只在状态切换时做 3 帧「压印」（opacity 1 → .55 → 1，共 90ms）配合底片 1px 下沉；
+   question / pulse 态变成空心（仅描边），表示「待批」。 */
+.lp-stamp {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  background: var(--accent);
+  color: var(--lp-paper);
+  font-family: var(--font-serif);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 10px;
+  letter-spacing: 0;
+  clip-path: polygon(1px 0, calc(100% - 1px) 0, calc(100% - 1px) 1px, 100% 1px, 100% calc(100% - 1px), calc(100% - 1px) calc(100% - 1px), calc(100% - 1px) 100%, 1px 100%, 1px calc(100% - 1px), 0 calc(100% - 1px), 0 1px, 1px 1px);
+  transition: opacity 30ms linear, transform 30ms linear;
+}
+.lp-stamp.is-pressed {
+  opacity: 0.55;
+  transform: translateY(1px);
+}
+.lp-stamp.is-hollow {
+  background: transparent;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* ==================== 右翼：lp-proof 校对符号条（design 1.4） ====================
+   3 个 2px 宽的竖向「铅空」刻痕；有徽标时隐藏（模板沿用 !capsuleBadges.length）。 */
+.lp-proof {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+.lp-proof i {
+  display: block;
+  width: 2px;
+  height: 10px;
+  background: var(--text-3);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+.lp-proof i:nth-child(2) { height: 6px; }
+
+/* ==================== 展开态：拉条与页签的压痕语言 ==================== */
+.variant-letterpress .grip {
+  width: 38px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--text-3);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+.variant-letterpress .mode-selection {
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+.variant-letterpress .island-ctx-menu {
+  border-radius: 3px;
+  background: var(--pop-bg);
+  border-color: var(--pop-border);
+  box-shadow: var(--lp-press), var(--lp-press-edge);
+}
+.variant-letterpress .island-ctx-item.is-active {
+  background: var(--accent-weak);
+  color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* ==================== 语义可见差异：hover / focus-visible / disabled / aria-pressed / is-active ==================== */
+.variant-letterpress .capsule-badge.is-clickable:hover {
+  filter: none;
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+.variant-letterpress .capsule-badge.is-clickable:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.variant-letterpress .capsule-badge[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
