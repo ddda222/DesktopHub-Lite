@@ -368,13 +368,14 @@ test('bamboo 轮廓断言', () => {
 
   // 悬浮形态：左右两端半圆卷轴（半径 = 高/2，封顶 22px），上下直边平直
   const floating = notch.buildBambooContour({ width: 360, height: 34, anchor: 'center', floating: true, line: false, inset: 0.5 })
-  assert.equal(floating.scrollRadius, 17, '收起态悬浮卷轴半径应为 17px')
+  // 收起态 34px 高：卷轴半径 = 可用高/2 = 16.5px（描边中心线上下各内缩 0.5px，名义半径 17px）
+  assert.equal(floating.scrollRadius, 16.5, '收起态悬浮卷轴半径应为 16.5px')
   assert.equal(floating.fillPath, floating.strokePath, '悬浮形态 fillPath 与 strokePath 应完全一致')
   const arcs = parse(floating.strokePath).filter(pt => pt.cmd === 'A')
   assert.equal(arcs.length, 2, '悬浮形态应有左右两条 A 半圆卷轴')
   for (const arc of arcs) {
-    assert.equal(arc.rx, 17)
-    assert.equal(arc.ry, 17)
+    assert.equal(arc.rx, 16.5)
+    assert.equal(arc.ry, 16.5)
   }
   const tall = notch.buildBambooContour({ width: 528, height: 400, anchor: 'center', floating: true, line: false, inset: 0.5 })
   assert.equal(tall.scrollRadius, 22, '展开态卷轴半径应封顶 22px')
