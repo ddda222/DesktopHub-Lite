@@ -1,10 +1,30 @@
 /**
- * 疾速赛车（racing）贴顶轮廓：前倾平行四边形。
- * 左端垂直切口，右端 62° 进气口斜边（收起 14px / 展开 22px 水平投影），
- * 底边靠左 4px 下护板（前唇），与进气口之间 4px 斜切过渡。全直线 M/L/H/V。
- * anchor === 'right' 时整体镜像，保证斜边永远朝向屏幕内侧。
+ * 疾速赛车（racing）贴顶轮廓：前倾平行四边形（全直线 M/L/H/V，单条数学连续路径）。
+ *
+ * - 左端垂直切口，右端是向右倾斜的「进气口」斜边（倾角约 62°，水平投影收起 14px → 展开 22px）；
+ * - 顶边平直贴屏；底边靠左有一段 4px 高的下护板（前唇），与进气口之间用 4px 斜切过渡；
+ * - 细线态退化为一条平直拉花线，右端带 6px 斜切；
+ * - anchor === 'right' 时整体左右镜像，保证「斜边永远朝向屏幕内侧」。
+ * - 斜边只向内收、不向外凸，HRGN 外包矩形完整覆盖轮廓（metrics.earLeft / earRight 恒为 0）。
  */
 import type { NotchAnchor, NotchPathResult } from '../notchPath'
+
+function fmt(n: number): string {
+  const clean = Math.abs(n) < 1e-6 ? 0 : n
+  const rounded = Math.round(clean * 100) / 100
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+}
+
+/** 62° 进气口斜边的水平投影（px）：收起 14 → 展开 22；细线态 6px 斜切。 */
+export function racingSlantProjection(expandRatio: number, line: boolean): number {
+  const t = Math.max(0, Math.min(1, Number.isFinite(expandRatio) ? expandRatio : 0))
+  return line ? 6 : 14 + 8 * t
+}
+
+/** 下护板（前唇）高度（px）：常规 4px，细线态 0。 */
+export function racingLipHeight(line: boolean): number {
+  return line ? 0 : 4
+}
 
 export function buildRacingContour(
   w: number,
@@ -14,58 +34,62 @@ export function buildRacingContour(
   line: boolean,
   strokeInset: number
 ): NotchPathResult {
-  const s = strokeInset
-  const t = Math.max(0, Math.min(1, Number.isFinite(expandRatio) ? expandRatio : 0))
-  const yTop = line ? 0 : s
-  const yBot = Math.max(yTop + 1, h - s)
-  // 进气口斜边水平投影：收起 14px → 展开 22px；细线态 6px 斜切。
-  let slant = line ? 6 : 14 + 8 * t
-  slant = Math.max(2, Math.min(slant, (w - 4) / 2, (yBot - yTop) * 0.9))
-  // 下护板（前唇）高度：4px；细线态退化为 0。
-  let lip = line ? 0 : Math.min(4, (yBot - yTop) * 0.3)
-  // 护板与进气口之间的斜切过渡宽度 4px。
+  const s = Math.max(0.25, strokeInset)
+  const yTop = s
+  const yLip = Math.max(yTop + 1, h - s)
+  const lip = Math.min(racingLipHeight(line), (yLip - yTop) * 0.3)
+  const yMain = yLip - lip
+  const slant = Math.max(2, Math.min(racingSlantProjection(expandRatio, line), (w - 4) / 2, (yLip - yTop) * 0.9))
   const chamfer = Math.min(4, slant * 0.5)
+  // 护板宽度：靠左（镜像时靠右），始终给进气口斜边留出余量。
   const lipW = Math.max(4, Math.min(w * 0.42, w - slant - chamfer - 2))
-
-  // 右侧斜边（进气口）：自顶边 (w, yTop) 斜向内收到 (w - slant, yBot)。
-  // 左侧为垂直切口；anchor === 'right' 时镜像（斜边在左端）。
   const mirror = anchor === 'right'
-  const xL = mirror ? slant : 0
-  const xR = mirror ? w : w - slant
-  const lipX1 = mirror ? w - lipW : 0
-  const lipX2 = mirror ? w : lipW
 
+  // 轮廓（自斜边顶端起笔，绕底边一周回到垂直切口顶端）；顶边贴屏，不描边。
   const segs: string[] = []
-  segs.push(`M ${xL} ${yTop}`)
-  segs.push(`L ${xR} ${yTop}`)
   if (mirror) {
-    // 斜边在左：自顶边 (slant, yTop) 斜到 (0, yBot)，再走底边
-    segs.push(`L 0 ${yBot}`)
-    segs.push(`H ${lipX1}`)
-    if (lip > 0) segs.push(`V ${yBot + lip}`, `H ${lipX2}`, `V ${yBot}`)
-    segs.push(`H ${w}`)
+    // 斜边在左端：顶端 (slant, yTop) → 底端 (0, yMain)
+    segs.push(`M ${fmt(slant)} ${fmt(yTop)}`)
+    segs.push(`L 0 ${fmt(yMain)}`)
+    segs.push(`H ${fmt(w - lipW - chamfer)}`)
+    if (lip > 0) {
+      segs.push(`L ${fmt(w - lipW)} ${fmt(yLip)}`)
+      segs.push(`H ${fmt(w)}`)
+    }
   } else {
-    segs.push(`L ${xR} ${yBot}`)
-    segs.push(`H ${lipX2 + (lip > 0 ? chamfer : 0)}`)
-    if (lip > 0) segs.push(`L ${lipX2} ${yBot + lip}`, `H ${lipX1}`, `V ${yBot}`)
-    segs.push(`H 0`)
+    // 斜边在右端：顶端 (w, yTop) → 底端 (w - slant, yMain)
+    segs.push(`M ${fmt(w)} ${fmt(yTop)}`)
+    segs.push(`L ${fmt(w - slant)} ${fmt(yMain)}`)
+    segs.push(`H ${fmt(lipW + chamfer)}`)
+    if (lip > 0) {
+      segs.push(`L ${fmt(lipW)} ${fmt(yLip)}`)
+      segs.push(`H 0`)
+    }
   }
+  // 垂直切口：center / left 锚点下左端可见需描边；right 锚点下右端贴屏不描边（路径已到 x = w）。
+  if (!mirror) segs.push(`V ${fmt(yTop)}`)
   const strokePath = segs.join(' ')
 
-  // 填充路径：与描边严格共线，贴屏顶边闭合到 y = 0。
-  const fillPath = mirror
-    ? `M ${xL} 0 ${segs.slice(0).join(' ')} L ${xL} 0 Z`
-    : `M 0 0 L 0 ${yTop} ${segs.slice(1).join(' ')} L ${w} 0 Z`
+  // 填充：与描边严格共线，顶边闭合到 y = 0。
+  let fillPath: string
+  if (mirror) {
+    fillPath = `M 0 0 L ${fmt(slant)} 0 ${segs.join(' ')} V 0 Z`
+  } else {
+    fillPath = `M 0 0 V ${fmt(yTop)} ${segs.slice(1).join(' ')} L ${fmt(w)} 0 Z`
+  }
 
-  const hemPath = !line && w > 40 ? `M ${xL + 6} ${yBot - 0.8} H ${Math.max(xL + 6, xR - 6)}` : ''
+  const hemX1 = mirror ? slant + 6 : 6
+  const hemX2 = mirror ? w - lipW - chamfer - 4 : w - slant - 6
+  const hemPath = !line && hemX2 > hemX1 ? `M ${fmt(hemX1)} ${fmt(yMain - 0.8)} H ${fmt(hemX2)}` : ''
+
   return {
     fillPath,
     strokePath,
     hemPath,
     metrics: {
-      earLeft: mirror ? slant : 0,
-      earRight: mirror ? 0 : slant,
-      earHeight: slant,
+      earLeft: 0,
+      earRight: 0,
+      earHeight: 0,
       bottomCorner: 2,
       bodyWidth: Math.max(2, w - slant)
     }
