@@ -176,7 +176,7 @@ import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/moti
 // [theme:letterpress] begin
 /** 方印「压印」状态：状态切换时 3 帧 opacity 1 → .55 → 1（共 90ms），不做缩放动画。
     只放状态本身；watch 依赖 capsuleStatus / variant / motionReduced，必须等它们定义之后
-    才能注册（见 skinBreathState 之后的新增标记块），否则 watch 首次求值会撞 TDZ。 */
+    才能注册（见 setup 末尾的新增标记块），否则 watch 首次求值会撞 TDZ。 */
 const lpStampPressed = ref(false)
 let lpStampTimer: ReturnType<typeof setTimeout> | null = null
 // [theme:letterpress] end
@@ -1094,28 +1094,6 @@ const skinBreathState = computed<'idle' | 'expanding' | 'working' | 'question'>(
   if (expanded.value && geometryMoving.value) return 'expanding'
   return 'idle'
 })
-// [theme:letterpress] begin
-/** 方印「压印」：胶囊状态 kind 变化时置位 90ms；reduce-motion 下不触发。 */
-watch(
-  () => capsuleStatus.value.kind,
-  () => {
-    if (variant.value !== 'letterpress') return
-    if (lpStampTimer !== null) clearTimeout(lpStampTimer)
-    if (motionReduced.value) {
-      lpStampPressed.value = false
-      return
-    }
-    lpStampPressed.value = true
-    lpStampTimer = setTimeout(() => {
-      lpStampTimer = null
-      lpStampPressed.value = false
-    }, 90)
-  }
-)
-onBeforeUnmount(() => {
-  if (lpStampTimer !== null) clearTimeout(lpStampTimer)
-})
-// [theme:letterpress] end
 /** 液态玻璃光学画布是否处于真正过渡动画期（方案 A 仅覆盖滑出与回弹 180ms，侧边停驻稳态立即停帧实现 0% GPU 空转）。 */
 const liquidGlassTransitioning = computed(() =>
   isLiquidGlassTransitioning({
@@ -5470,6 +5448,30 @@ onBeforeUnmount(() => {
   systemDark.removeEventListener('change', updateTheme)
   systemMotion.removeEventListener('change', updateMotion)
 })
+// [theme:letterpress] begin
+/** 方印「压印」：胶囊状态 kind 变化时置位 90ms；reduce-motion 下不触发。
+    放在 setup 末尾注册：watch 的 getter 会立即求值，而 capsuleStatus 依赖的
+    receivingFiles 等 ref 在文件中部才定义，提前注册会撞 TDZ。 */
+watch(
+  () => capsuleStatus.value.kind,
+  () => {
+    if (variant.value !== 'letterpress') return
+    if (lpStampTimer !== null) clearTimeout(lpStampTimer)
+    if (motionReduced.value) {
+      lpStampPressed.value = false
+      return
+    }
+    lpStampPressed.value = true
+    lpStampTimer = setTimeout(() => {
+      lpStampTimer = null
+      lpStampPressed.value = false
+    }, 90)
+  }
+)
+onBeforeUnmount(() => {
+  if (lpStampTimer !== null) clearTimeout(lpStampTimer)
+})
+// [theme:letterpress] end
 </script>
 
 <template>
