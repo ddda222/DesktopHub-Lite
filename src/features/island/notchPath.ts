@@ -37,10 +37,9 @@ function deckleHash01(seed: number, salt: number): number {
   return (h >>> 0) / 4294967296
 }
 
-/** 偶数像素周期步长：宽度为偶数时整条撕边恰好落在偶数像素上。 */
+/** 偶数像素周期步长：宽度为偶数时整条撕边恰好落在偶数像素上，且三角数不超过 teeth。 */
 function deckleEvenStep(span: number, teeth: number): number {
-  const raw = Math.max(2, Math.floor(span / teeth))
-  return raw % 2 === 0 ? raw : Math.max(2, raw - 1)
+  return Math.max(2, Math.ceil(span / teeth / 2) * 2)
 }
 
 /**
