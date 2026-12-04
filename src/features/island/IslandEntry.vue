@@ -291,6 +291,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   if (variant.value === 'letterpress') return 'amber'
   // [theme:letterpress] end
   // [theme:clay] begin
+  if (variant.value === 'clay') return 'lime'
   // [theme:clay] end
   // [theme:cassette] begin
   // [theme:cassette] end
@@ -1688,7 +1689,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
   letterpress: 3,
   // [theme:letterpress] end
   // [theme:clay] begin
-  clay: undefined,
+  clay: 16,
   // [theme:clay] end
   // [theme:cassette] begin
   cassette: undefined,
@@ -1706,7 +1707,7 @@ const floatingShellRadius: Record<IslandVariant, number> = {
   letterpress: 3,
   // [theme:letterpress] end
   // [theme:clay] begin
-  clay: 18,
+  clay: 16,
   // [theme:clay] end
   // [theme:cassette] begin
   cassette: 18,
@@ -1728,6 +1729,7 @@ const cornerRadius = computed(() => {
   if (variant.value === 'letterpress') return Math.min(3, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:letterpress] end
   // [theme:clay] begin
+  if (variant.value === 'clay') return Math.min(expanded.value ? 20 : 16, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:clay] end
   // [theme:cassette] begin
   // [theme:cassette] end
@@ -4179,11 +4181,13 @@ function appendNotchRegions(
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
-  const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
+  // [theme:clay] begin
+  const bodyR = variant.value === 'clay' ? 14 : variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
       ? 2
       : Math.round(metrics.bottomCorner)
+  // [theme:clay] end
   pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
   // 靠左/靠右贴屏停靠时，贴屏侧底角应保持 90° 平直贴边，追加无圆角矩形带补齐对称 CreateRoundRectRgn 裁去的贴屏侧底角。
   if (bodyR > 0 && notchAnchor.value === 'left') {
@@ -4394,7 +4398,8 @@ function queueGeometry(): void {
           // [theme:bamboo] end
           // [theme:racing] begin
           // [theme:racing] end
-          const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
+          // [theme:clay] begin
+          const cardRadius = variant.value === 'clay' ? 16 : variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
               ? 2
@@ -4403,6 +4408,7 @@ function queueGeometry(): void {
                 : variant.value === 'neon'
                   ? 20
                   : 18
+          // [theme:clay] end
           pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
           // [theme:letterpress] begin
           // 撕边缺口补区：卡片底部 5px 撕边带用 0 圆角矩形覆盖，HRGN 只增不减（不缩小、不裁切）。
@@ -5620,6 +5626,7 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'letterpress' && !expanded && capsuleStatus.kind !== 'telemetry'" class="lp-stamp" :class="{ 'is-hollow': capsuleStatus.kind === 'question' || capsuleStatus.kind === 'pulse', 'is-pressed': lpStampPressed }" aria-hidden="true">印</span>
     <!-- [theme:letterpress] end -->
     <!-- [theme:clay] begin -->
+            <span v-else-if="variant === 'clay' && !expanded" class="clay-bead" :class="capsuleStatus.kind" aria-hidden="true"><i v-if="capsuleStatus.kind === 'working'" /><i v-if="capsuleStatus.kind === 'working'" /><i v-if="capsuleStatus.kind === 'working'" /></span>
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
     <!-- [theme:cassette] end -->
@@ -5714,6 +5721,7 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'letterpress' && !expanded && !capsuleBadges.length" class="lp-proof" aria-hidden="true"><i /><i /><i /></span>
     <!-- [theme:letterpress] end -->
     <!-- [theme:clay] begin -->
+            <span v-else-if="variant === 'clay' && !expanded && !capsuleBadges.length" class="clay-thumb" aria-hidden="true" />
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
     <!-- [theme:cassette] end -->

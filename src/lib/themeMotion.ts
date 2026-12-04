@@ -81,6 +81,23 @@ export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverri
   },
   // [theme:letterpress] end
   // [theme:clay] begin
+  clay: {
+    preset: {
+      shellExpand: { duration: 0.46, ease: 'elastic.out(1, 0.55)' },
+      shellExpandHeightDelay: 0.06,
+      shellCollapse: { duration: 0.26, ease: 'power2.inOut' },
+      bounceHeadroom: 6,
+      switchKnob: { duration: 0.26, ease: 'elastic.out(1, 0.5)' },
+      switchPressScale: { scaleX: 1.1, scaleY: 0.88 }
+    },
+    threeStageSpring: {
+      expand: { duration: 0.46, ease: 'elastic.out(1, 0.55)', overshoot: true },
+      pulse: { duration: 0.3, ease: 'back.out(1.3)' },
+      'direct-jump': { duration: 0.3, ease: 'back.out(1.2)' },
+      collapse: { duration: 0.26, ease: 'power2.inOut' }
+    },
+    physics: { damping: 16, omega: 5.6 }
+  },
   // [theme:clay] end
   // [theme:cassette] begin
   // [theme:cassette] end

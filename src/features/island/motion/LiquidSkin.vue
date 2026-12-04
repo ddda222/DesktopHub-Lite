@@ -9,6 +9,7 @@ import { deckleEdgeCommands } from '../notchPath'
 // [theme:letterpress] end
 
 // [theme:clay] begin
+import { buildClayFloatingContour, type ClayCorner, type ClayDent } from '../contours/clay'
 // [theme:clay] end
 
 // [theme:cassette] begin
@@ -76,6 +77,131 @@ const props = withDefaults(defineProps<{
   splitCard: false,
   breathState: 'idle',
   reduced: false
+})
+
+
+/* ── 陶土手作活性机关（全部只在运动期 / 任务期挂载，稳态零 rAF、零常驻属性） ── */
+
+/** 按压凹陷：稳态为 null（路径不含凹陷，零额外开销）；仅按下 120ms / 回弹 380ms 期间非空。 */
+const clayDent = shallowRef<ClayDent | null>(null)
+const clayDentProxy = { depth: 0, corner: 'topLeft' as ClayCorner }
+let clayDentTween: gsap.core.Tween | null = null
+
+/** 釉面流光：仅在 working 态挂载的 1.5px 高光描边（每 2.4s 沿轮廓走一圈）。 */
+const clayGlazeActive = ref(false)
+const clayGlazeEl = ref<SVGPathElement | null>(null)
+let clayGlazeLoop: gsap.core.Timeline | null = null
+let clayWatchStop: (() => void) | null = null
+let clayHost: HTMLElement | null = null
+
+function applyClayDent(): void {
+  clayDent.value = clayDentProxy.depth > 0.05
+    ? { corner: clayDentProxy.corner, depth: clayDentProxy.depth }
+    : null
+}
+
+function onClayPointerDown(event: PointerEvent): void {
+  if (props.variant !== 'clay' || props.shape !== 'expanded' || isNotchContour.value || isMotionReduced()) return
+  if (event.button !== 0 || !clayHost) return
+  const box = clayHost.getBoundingClientRect()
+  if (box.width <= 0 || box.height <= 0) return
+  const vertical = event.clientY - box.top < box.height / 2 ? 'top' : 'bottom'
+  const horizontal = event.clientX - box.left < box.width / 2 ? 'Left' : 'Right'
+  clayDentTween?.kill()
+  clayDentProxy.corner = `${vertical}${horizontal}` as ClayCorner
+  // 按下：120ms 局部内凹 3px（改写被按那一角的两枚贝塞尔控制点）
+  clayDentTween = gsap.to(clayDentProxy, { depth: 3, duration: 0.12, ease: 'power2.out', overwrite: true, onUpdate: applyClayDent })
+}
+
+function releaseClayDent(): void {
+  if (!clayDentTween && clayDentProxy.depth === 0) return
+  clayDentTween?.kill()
+  // 松手：380ms elastic.out 回弹，回弹结束后回到稳态 null
+  clayDentTween = gsap.to(clayDentProxy, {
+    depth: 0,
+    duration: 0.38,
+    ease: 'elastic.out(1, 0.55)',
+    overwrite: true,
+    onUpdate: applyClayDent,
+    onComplete: () => {
+      clayDentTween = null
+      clayDent.value = null
+    }
+  })
+}
+
+function stopClayGlazeLoop(): void {
+  clayGlazeLoop?.kill()
+  clayGlazeLoop = null
+  if (clayGlazeEl.value) {
+    gsap.killTweensOf(clayGlazeEl.value)
+    gsap.set(clayGlazeEl.value, { clearProps: 'strokeDasharray,strokeDashoffset,opacity,willChange' })
+  }
+  clayGlazeActive.value = false
+}
+
+function startClayGlazeLoop(): void {
+  if (isMotionReduced() || props.shape === 'line') return
+  stopClayGlazeLoop()
+  clayGlazeActive.value = true
+  void nextTick(() => {
+    const el = clayGlazeEl.value
+    if (!el || unmounted) {
+      clayGlazeActive.value = false
+      return
+    }
+    let totalLen = 360
+    try {
+      const measured = el.getTotalLength()
+      if (Number.isFinite(measured) && measured > 0) totalLen = Math.max(48, Math.round(measured))
+    } catch {
+      totalLen = 360
+    }
+    const dashLen = Math.max(24, Math.round(totalLen * 0.22))
+    gsap.set(el, { strokeDasharray: `${dashLen} ${totalLen}`, strokeDashoffset: dashLen, opacity: 0 })
+    // 一圈 1.8s + 0.6s 间歇 = 2.4s 循环
+    clayGlazeLoop = gsap.timeline({ repeat: -1, repeatDelay: 0.6 })
+    clayGlazeLoop
+      .to(el, { opacity: 0.9, duration: 0.12, ease: 'power2.out' }, 0)
+      .to(el, { strokeDashoffset: -totalLen, duration: 1.8, ease: 'sine.inOut' }, 0)
+      .to(el, { opacity: 0, duration: 0.24, ease: 'power2.in' }, 1.56)
+  })
+}
+
+// 顶层标记块位于 props 声明之前：副作用一律延后到 onMounted 里注册（此时 props / contours 均已就绪）。
+onMounted(() => {
+  clayHost = svg.value?.parentElement ?? null
+  clayHost?.addEventListener('pointerdown', onClayPointerDown, { capture: true, passive: true })
+  window.addEventListener('pointerup', releaseClayDent, { passive: true })
+  window.addEventListener('pointercancel', releaseClayDent, { passive: true })
+  window.addEventListener('blur', releaseClayDent)
+  clayWatchStop = watch(
+    () => [props.breathState, props.shape, props.variant, props.reduced] as const,
+    ([state, shape, variant, reduced]) => {
+      if (variant !== 'clay' || reduced || isMotionReduced() || shape === 'line') {
+        stopClayGlazeLoop()
+        return
+      }
+      if (state === 'working') startClayGlazeLoop()
+      else stopClayGlazeLoop()
+    },
+    { flush: 'post' }
+  )
+  if (props.variant === 'clay' && props.breathState === 'working' && !isMotionReduced() && props.shape !== 'line') {
+    startClayGlazeLoop()
+  }
+})
+onBeforeUnmount(() => {
+  clayWatchStop?.()
+  clayWatchStop = null
+  clayHost?.removeEventListener('pointerdown', onClayPointerDown, { capture: true })
+  window.removeEventListener('pointerup', releaseClayDent)
+  window.removeEventListener('pointercancel', releaseClayDent)
+  window.removeEventListener('blur', releaseClayDent)
+  clayHost = null
+  clayDentTween?.kill()
+  clayDentTween = null
+  stopClayGlazeLoop()
 })
 
 const isNotchContour = computed(() => props.contourMode === 'notch')
@@ -439,6 +565,17 @@ const contours = computed(() => {
     }
     // [theme:letterpress] end
     // [theme:clay] begin
+    if (v === 'clay') {
+      // 贴顶形态：厚耳轮廓由 notchPath.ts 给出；extra = 底边中段的釉面厚底（一条略低于底边的短弧），ruler = 细线态泥条高光
+      const sag = line ? 0 : 3 * (1 - expandRatio)
+      const yBase = h - 0.5 - sag
+      const sx1 = Math.max(bodyX1 + 4, bodyMidX - bodyWidth * 0.22)
+      const sx2 = Math.min(bodyX2 - 4, bodyMidX + bodyWidth * 0.22)
+      extra = !line && sx2 - sx1 > 16
+        ? `M ${sx1} ${Math.max(1, yBase - 2.2)} Q ${bodyMidX} ${yBase + 1.4} ${sx2} ${Math.max(1, yBase - 2.2)}`
+        : ''
+      ruler = line ? `M ${bodyX1 + 5} ${midY} H ${Math.max(bodyX1 + 5, bodyX2 - 5)}` : ''
+    }
     // [theme:clay] end
     // [theme:cassette] begin
     // [theme:cassette] end
@@ -555,6 +692,39 @@ const contours = computed(() => {
   }
   // [theme:letterpress] end
   // [theme:clay] begin
+  if (v === 'clay') {
+    // 悬浮形态：手捏不规则圆（四段半径各异 + 底边下垂），轮廓全部落在 CSS border-radius: 16px 的圆角矩形内。
+    const clay = buildClayFloatingContour({
+      width: w,
+      height: h,
+      expandRatio,
+      anchor: props.anchor,
+      line,
+      inset: 0.5,
+      dent: clayDent.value
+    })
+    // 厚底：一条紧贴底边、略深于面色的实心泥条（不模糊），与「厚度」深度策略一致
+    const claySag = line ? 0 : 3 * (1 - expandRatio)
+    const clayBottomY = h - 0.5 - claySag
+    const hem = line
+      ? `M 4 ${midY} H ${Math.max(4, w - 4)}`
+      : `M ${Math.max(18, w * 0.16)} ${Math.max(1, clayBottomY - 1.4)} H ${Math.min(w - 18, w * 0.84)}`
+    return {
+      isNotch: false,
+      fillPath: '',
+      strokePath: '',
+      face: `path('${clay.strokePath}')`,
+      facePath: clay.strokePath,
+      sheen: `path('${clay.hemPath || 'M 0 0 H 0'}')`,
+      hem: `path('${hem}')`,
+      extra: '',
+      ruler: line ? `M 6 ${midY} H ${Math.max(6, w - 6)}` : '',
+      bodyMidX: w / 2,
+      bodyX1: 0,
+      bodyX2: w,
+      showDim: false
+    }
+  }
   // [theme:clay] end
   // [theme:cassette] begin
   // [theme:cassette] end
@@ -780,6 +950,12 @@ watch(
     <path v-if="showInkBleed && contours.extra" ref="inkEl" class="lp-ink" :d="contours.extra" />
     <!-- [theme:letterpress] end -->
     <!-- [theme:clay] begin -->
+    <!-- 陶土手作：贴顶厚底泥条 / 细线态泥条高光 / 悬浮厚底 -->
+    <path v-if="props.variant === 'clay' && contours.isNotch && props.shape !== 'line' && contours.extra" class="clay-thick" :d="contours.extra" />
+    <path v-if="props.variant === 'clay' && contours.isNotch && props.shape === 'line' && contours.ruler" class="clay-line" :d="contours.ruler" />
+    <path v-if="props.variant === 'clay' && !contours.isNotch && props.shape !== 'line' && contours.hem" class="clay-thick" :style="{ d: contours.hem }" />
+    <!-- 釉面流光：仅 working 态挂载，1.5px 奶油釉高光沿轮廓走一圈（每 2.4s） -->
+    <path v-if="props.variant === 'clay' && clayGlazeActive && breathRimPath" ref="clayGlazeEl" class="clay-glaze" :d="breathRimPath" />
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
     <!-- [theme:cassette] end -->
@@ -858,6 +1034,16 @@ watch(
 .variant-letterpress .lp-line { fill: none; stroke: rgba(244, 239, 228, .78); stroke-width: 1.4px; stroke-linecap: butt; }
 /* [theme:letterpress] end */
 /* [theme:clay] begin */
+/* 陶土手作：厚底描边（无模糊）+ 奶油釉高光 + 釉面流光 */
+.variant-clay .skin,
+.variant-clay .skin-stroke { stroke:var(--island-rim, #a8937b); stroke-width:1.4px; stroke-linejoin:round; stroke-linecap:round; }
+.variant-clay .skin-fill { fill:var(--surface); }
+.variant-clay .sheen { stroke:var(--island-top-sheen, rgba(243, 230, 210, .34)); stroke-width:1px; opacity:.9; }
+.variant-clay .hem { stroke-width:1.2px; opacity:.8; }
+.variant-clay .breath-rim { stroke:#f3e6d2; stroke-width:1.5px; }
+.clay-thick { fill:none; stroke:var(--clay-thick, #1a120f); stroke-width:2.2px; stroke-linecap:round; opacity:.9; }
+.clay-line { fill:none; stroke:var(--island-hem-b, #f3e6d2); stroke-width:1px; stroke-linecap:round; opacity:.85; }
+.clay-glaze { fill:none; stroke:#f3e6d2; stroke-width:1.5px; stroke-linecap:round; stroke-linejoin:round; opacity:0; pointer-events:none; }
 /* [theme:clay] end */
 /* [theme:cassette] begin */
 /* [theme:cassette] end */
