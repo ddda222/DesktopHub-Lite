@@ -5582,6 +5582,7 @@ onBeforeUnmount(() => {
     <!-- [theme:clay] begin -->
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
+            <span v-else-if="variant === 'cassette' && !expanded" class="cas-reel" :class="{ 'is-spinning': casReelSpinning, 'is-fast': casReelFast, 'is-hot': casReelHot, 'is-reduced': motionReduced }" aria-hidden="true"><i /><i /></span>
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
     <!-- [theme:bamboo] end -->
@@ -5674,6 +5675,9 @@ onBeforeUnmount(() => {
     <!-- [theme:clay] begin -->
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
+            <span v-else-if="variant === 'cassette' && !expanded && !capsuleBadges.length" class="cas-counter" aria-hidden="true">
+              <span v-for="(digit, index) in casCounterDigits" :key="index" class="cas-digit"><i :style="{ transform: `translateY(${-digit * 9}px)` }">{{ digit }}</i></span>
+            </span>
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
     <!-- [theme:bamboo] end -->
