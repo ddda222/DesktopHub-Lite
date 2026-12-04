@@ -4172,7 +4172,7 @@ function appendNotchRegions(
   // [theme:racing] end
   const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
-    : variant.value === 'blueprint' || variant.value === 'racing'
+    : variant.value === 'blueprint'
       ? 2
       : Math.round(metrics.bottomCorner)
   pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
@@ -4385,7 +4385,7 @@ function queueGeometry(): void {
           // [theme:racing] end
           const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
-            : variant.value === 'blueprint' || variant.value === 'racing'
+            : variant.value === 'blueprint'
               ? 2
               : variant.value === 'telemetry'
                 ? 12
@@ -4393,6 +4393,13 @@ function queueGeometry(): void {
                   ? 20
                   : 18
           pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
+          // [theme:racing] begin
+          // 疾速赛车 split 悬浮卡片：剪影是前倾平行四边形（硬角），上方通用分支的圆角 HRGN 会把四角裁成点击穿透，
+          // 这里补一块 2px 硬角的同尺寸命中区取并集，保证 HRGN 不小于可见轮廓。
+          if (variant.value === 'racing') {
+            pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, 2)
+          }
+          // [theme:racing] end
         }
       }
     } else if (isNotch.value) {
