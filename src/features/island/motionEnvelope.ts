@@ -143,6 +143,10 @@ export function resolveThreeStageSpring(
 ): ThreeStageSpringSpec {
   // 先按 motionMode 算出基准，再按当前主题覆盖（第十二轮；无覆盖时与原来完全一致）。
   const base = resolveThreeStageSpringByMode(motionMode, stage, reducedMotion)
+  // [theme:bamboo] begin
+  // 竹简：减弱动效 / flicker 下不套用主题覆盖，保持既有瞬时行为。
+  if (reducedMotion || motionMode === 'flicker') return base
+  // [theme:bamboo] end
   const override = readThemeThreeStageSpring(stage, readActiveThemeMotionOverride())
   return override ? { ...base, ...override } : base
 }

@@ -46,6 +46,28 @@ export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverri
   // [theme:cassette] begin
   // [theme:cassette] end
   // [theme:bamboo] begin
+  // 竹简（设计文档 4.6）：展开 300ms power2.inOut（像展开简册，无过冲）；收起 240ms power3.out 零回弹；
+  // 磁吸最「稳」的一套（damping 36 / omega 4.6）；三段式 expand / pulse / direct-jump / collapse 全部无过冲。
+  bamboo: {
+    preset: {
+      shellExpand: { duration: 0.3, ease: 'power2.inOut' },
+      shellCollapse: { duration: 0.24, ease: 'power3.out' },
+      shellResize: { duration: 0.24, ease: 'power2.inOut' },
+      pill: { duration: 0.18, ease: 'power2.inOut' },
+      switchKnob: { duration: 0.2, ease: 'power2.inOut' },
+      switchPressScale: { scaleX: 1.04, scaleY: 0.94 },
+      paneTransition: { duration: 0.18, ease: 'power2.inOut' },
+      dismissSnap: { duration: 0.24, ease: 'power2.out' },
+      bounceHeadroom: 0
+    },
+    threeStageSpring: {
+      expand: { duration: 0.3, ease: 'power2.inOut', overshoot: false },
+      pulse: { duration: 0.24, ease: 'power2.out', overshoot: false },
+      'direct-jump': { duration: 0.24, ease: 'power2.inOut', overshoot: false },
+      collapse: { duration: 0.24, ease: 'power3.out', overshoot: false }
+    },
+    physics: { damping: 36, omega: 4.6 }
+  },
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
