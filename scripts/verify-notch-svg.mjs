@@ -362,7 +362,7 @@ test('racing 轮廓断言', () => {
           const slant = 6
           const topX = anchor === 'right' ? slant : width
           // 细线态只有 5px 可用高度，斜边按高度比例收窄（上限 6px）。
-          const lineSlant = Math.min(slant, (height - 1) * 0.9)
+          const lineSlant = Math.min(slant, (height - 1) * 0.9, (width - 4) / 2)
           const botX = anchor === 'right' ? 0 : width - lineSlant
           assert.equal(pts[0][0], topX, `${tag} 细线态斜边顶端 x`)
           assert.equal(pts[1][0], botX, `${tag} 细线态斜边底端 x`)
