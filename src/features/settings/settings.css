@@ -428,7 +428,7 @@
 }
 :root[data-theme='mecha'] .settings-ui .nav-group-label {
   font-family: var(--font-mono);
-  color: rgba(245, 158, 11, 0.65);
+  color: rgba(245, 158, 11, 0.78);
 }
 
 /* 3. 蓝晒图纸（blueprint）：深普鲁士蓝工程网格 + 虚线尺寸标注感 */

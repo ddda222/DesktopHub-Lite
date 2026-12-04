@@ -2129,8 +2129,8 @@ function openDetectedUrl(url: string): void {
   inset: 0;
   z-index: 0;
   border-radius: calc(var(--r-chip, 8px) - 2px);
-  background: var(--surface-2);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  background: var(--tile-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
   border: 1px solid var(--line);
   pointer-events: none;
 }

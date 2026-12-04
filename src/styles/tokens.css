@@ -164,23 +164,23 @@
 
   --text: #181715;
   --text-2: #4b4740;
-  --text-3: #726d64;
+  --text-3: #5d5850;
 
   --line: rgba(0, 0, 0, 0.07);
   --line-strong: rgba(0, 0, 0, 0.12);
 
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-weak: rgba(37, 99, 235, 0.1);
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-weak: rgba(29, 78, 216, 0.09);
   --accent-text: #ffffff;
 
-  --danger: #dc2626;
-  --danger-weak: rgba(220, 38, 38, 0.1);
+  --danger: #b91c1c;
+  --danger-weak: rgba(185, 28, 28, 0.09);
   --danger-text: #ffffff;
   --warning: #b45309;
   --warning-weak: rgba(180, 83, 9, 0.12);
-  --success: #047857;
-  --success-weak: rgba(4, 120, 87, 0.12);
+  --success: #065f46;
+  --success-weak: rgba(6, 95, 70, 0.1);
   --pane-surface: var(--surface);
 
   --pop-bg: #f6f4f0;

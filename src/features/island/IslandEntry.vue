@@ -1122,15 +1122,21 @@ function setReadingExplanation(active: boolean) {
 const ocrPanelOpen = computed(() => state.ocr.open)
 /** 顶栏 OCR 按钮是否持有可回看的上次识字缓存。 */
 const hasOcrCache = computed(() => !ocrPanelOpen.value && state.ocr.status === 'done' && Boolean(state.ocr.text.trim()))
+/** 顶栏右侧可见状态信号数（用于多信号或窄缩放下自动切入紧凑胶囊模式，确保永不挤压导航或裁切控制按钮）。 */
+const toolbarSignalCount = computed(() => {
+  let count = 0
+  if ((runTask.value.stage === 'running' || packHighlightTone.value !== null) && (viewingMail.value || ocrPanelOpen.value || page.value !== 'pack')) count += 1
+  if (pendingPromptCount.value > 0) count += 1
+  if (orcaActivities.value.length > 0) count += 1
+  if (mailNotices.value.length > 0) count += 1
+  return count
+})
 /** 顶栏右侧状态信号组是否存在任一可见胶囊（用于按需渲染分组与竖线）。 */
-const hasToolbarSignals = computed(() =>
-  Boolean(
-    ((runTask.value.stage === 'running' || packHighlightTone.value !== null) && (viewingMail.value || ocrPanelOpen.value || page.value !== 'pack')) ||
-    pendingPromptCount.value > 0 ||
-    orcaActivities.value.length > 0 ||
-    mailNotices.value.length > 0
-  )
-)
+const hasToolbarSignals = computed(() => toolbarSignalCount.value > 0)
+/** 多信号并存或 85% 及以下缩放时启用紧凑信号模式，保障 .mode-nav 与最右侧窗口控制按钮 100% 可见可点。 */
+const compactToolbarSignals = computed(() => toolbarSignalCount.value >= 2 || expandedWidth.value < 480)
+/** 3 枚及以上信号同框或窄缩放时收起 .mode-nav 展开文字，防止导航栏与右侧工具区互抢宽度。 */
+const compactModeNavLabels = computed(() => toolbarSignalCount.value >= 3 || expandedWidth.value < 480)
 /** 点击顶栏识字按钮：有缓存时先回看上次结果，无缓存或面板已开时直接启动截图识字；右键始终重新截图。 */
 function handleOcrToolbarClick(): void {
   if (hasOcrCache.value) {
@@ -5650,7 +5656,14 @@ onBeforeUnmount(() => {
           @pointerdown="isSplit ? windowDrag.begin($event) : undefined"
           @click="isSplit ? windowDrag.consumeClick($event) : undefined"
         >
-          <header class="toolbar choreo-tier-1">
+          <header
+            class="toolbar choreo-tier-1"
+            :class="{
+              'is-dense-signals': compactToolbarSignals,
+              'is-compact-nav': compactModeNavLabels,
+              'is-tight-pack': toolbarSignalCount >= 3 && expandedWidth < 480
+            }"
+          >
             <nav ref="modeNav" class="mode-nav" aria-label="灵动岛功能" @mouseleave="cancelTabHover">
               <button v-for="(section, idx) in sections" :key="section.value" v-gsap-press="actionTapPose" type="button"
                 :title="`${section.label}（Alt+${idx + 1}）`" :aria-label="section.label" :aria-pressed="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && page === section.value"
@@ -5671,7 +5684,12 @@ onBeforeUnmount(() => {
             <div class="tools">
               <!-- 分组 1：状态信号组（带 6px 彩点暗底胶囊：打包 / 待答 / Orca / 邮件） -->
               <template v-if="hasToolbarSignals">
-                <div class="tool-group is-signals" role="group" aria-label="状态信号">
+                <div
+                  class="tool-group is-signals"
+                  :class="{ 'is-compact': compactToolbarSignals }"
+                  role="group"
+                  aria-label="状态信号"
+                >
                   <button
                     v-if="(runTask.stage === 'running' || packHighlightTone !== null) && (viewingMail || ocrPanelOpen || page !== 'pack')"
                     v-gsap-press="actionTapPose"
@@ -6811,9 +6829,12 @@ onBeforeUnmount(() => {
 .toolbar {
   display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
   gap: 6px; margin-bottom: 8px; padding: 0 0 7px; border-bottom: 1px solid var(--line);
+  min-width: 0; overflow: visible;
 }
-.tools { display: flex; align-items: center; gap: 6px; flex: none; }
+.tools { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
 .tool-group { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.tool-group.is-signals { min-width: 0; flex: 0 1 auto; }
+.tool-group.is-controls { flex: none; }
 .tool-divider {
   width: 1px; height: 14px; flex: none;
   background: var(--line-strong, rgba(255, 255, 255, 0.12));
@@ -6844,6 +6865,53 @@ onBeforeUnmount(() => {
   font-family: var(--font-mono); font-size: 10px; font-weight: 700;
   font-variant-numeric: tabular-nums; line-height: 1;
 }
+/* 多信号并存或 <=85% 缩放窄态：将状态胶囊自动收敛为紧凑角标钮，确保 .mode-nav 与最右侧窗口控制钮零挤压零裁切 */
+.toolbar.is-dense-signals { gap: 4px; }
+.toolbar.is-dense-signals .tools { gap: 4px; }
+.toolbar.is-dense-signals .tool-group { gap: 1px; }
+.toolbar.is-dense-signals .round-action { width: 25px; height: 25px; }
+.tool-group.is-signals.is-compact { gap: 2px; }
+.tool-group.is-signals.is-compact .signal-pill {
+  width: 25px; min-width: 25px; height: 25px; padding: 0; gap: 0;
+  border-radius: 8px; overflow: visible;
+}
+.tool-group.is-signals.is-compact .signal-dot {
+  position: absolute; top: 3px; right: 3px; width: 5px; height: 5px;
+}
+.tool-group.is-signals.is-compact .signal-count {
+  position: absolute; right: -2px; top: -2px;
+  min-width: 13px; height: 13px; padding: 0 3px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--accent); color: var(--accent-text);
+  font-size: 9px; line-height: 1; pointer-events: none; z-index: 2;
+}
+.tool-group.is-signals.is-compact .signal-pill.is-prompt .signal-count {
+  background: var(--warning); color: #111318;
+}
+.tool-group.is-signals.is-compact .signal-pill.is-mail .signal-count {
+  background: var(--success); color: var(--accent-text);
+}
+.tool-group.is-signals.is-compact .signal-pill:has(.signal-count) .signal-dot {
+  display: none;
+}
+.tool-group.is-signals.is-compact .toolbar-pack-pill {
+  height: 25px; padding: 0 6px; gap: 4px; font-size: 10.5px;
+}
+.tool-group.is-signals.is-compact .toolbar-pack-pill .pill-time {
+  display: none;
+}
+.tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text {
+  max-width: 30px; overflow: hidden; text-overflow: ellipsis;
+}
+/* 85%/75% 极窄态且 3+ 信号并存：打包胶囊收为纯状态彩点钮，保障 6 枚导航与最右侧窗口控制钮 0px 溢出 */
+.toolbar.is-tight-pack .round-action { width: 23px; height: 23px; }
+.toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 23px; min-width: 23px; height: 23px; }
+.toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill {
+  width: 23px; min-width: 23px; height: 23px; padding: 0; justify-content: center; gap: 0;
+}
+.toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
+.toolbar.is-tight-pack .mode-nav button,
+.toolbar.is-tight-pack .mode-nav button.selected { min-width: 22px; padding: 0 3px; }
 .toolbar-pack-pill {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
   border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
@@ -7180,10 +7248,14 @@ onBeforeUnmount(() => {
 .mode-selection {
   position: absolute; inset: 0; z-index: 0;
   border-radius: 8px;
-  background: var(--text);
-  border: 1px solid var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  background: var(--tile-surface);
+  border: 1px solid transparent;
   pointer-events: none;
+}
+.variant-standard .mode-selection {
+  background: var(--text);
+  border-color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
 }
 .mode-nav button {
   position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 0;
@@ -7200,13 +7272,22 @@ onBeforeUnmount(() => {
 .variant-standard .mode-nav button.selected { color: var(--surface); }
 .variant-standard .mode-nav button.selected svg { color: var(--surface); }
 .mode-nav button.selected .mode-label { max-width: 64px; opacity: 1; }
-.narrow .mode-nav { height: 34px; padding: 2px; gap: 2px; }
+.toolbar.is-compact-nav .mode-nav button,
+.toolbar.is-compact-nav .mode-nav button.selected { min-width: 26px; padding: 0 4px; gap: 0; }
+.toolbar.is-compact-nav .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
+.narrow .toolbar { gap: 3px; }
+.narrow .mode-nav { height: 32px; padding: 2px; gap: 1px; min-width: 96px; }
 .narrow .mode-nav button,
-.narrow .mode-nav button.selected { height: 28px; min-width: 28px; padding: 0 5px; gap: 0; }
+.narrow .mode-nav button.selected { height: 26px; min-width: 22px; padding: 0 3px; gap: 0; }
 .narrow .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
-.narrow .tools { gap: 4px; }
-.narrow .round-action { width: 25px; height: 25px; }
-.narrow .signal-pill { height: 24px; padding: 0 6px; }
+.narrow .tools { gap: 3px; }
+.narrow .tool-group { gap: 1px; }
+.narrow .toolbar.is-dense-signals .tool-divider { display: none; }
+.narrow .round-action { width: 22px; height: 22px; }
+.narrow .tool-group.is-signals.is-compact .signal-pill { width: 22px; min-width: 22px; height: 22px; }
+.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill { width: 22px; min-width: 22px; height: 22px; padding: 0; justify-content: center; gap: 0; }
+.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
+.narrow .signal-pill { height: 24px; padding: 0 5px; }
 .mode-nav .selected svg { color: var(--accent); }
 .mode-nav button:hover:not(.selected) { background: var(--hover); color: var(--text); }
 button {
@@ -7486,17 +7567,31 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .variant-mecha .mode-nav .selected,
 .variant-mecha .mode-nav .selected svg { color: #111318; }
-.variant-mecha .round-action {
-  border-radius: 3px; border-color: transparent;
+.variant-mecha .round-action,
+.variant-mecha .signal-pill {
+  border-radius: 2px; border-color: transparent;
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
 }
-.variant-mecha .tools .round-action[aria-pressed='true'] {
+.variant-mecha .signal-pill {
+  border-color: rgba(245, 158, 11, 0.2);
+}
+/* 紧凑信号角标模式下关闭 clip-path，避免切角裁掉右上角计数徽标 */
+.variant-mecha .tool-group.is-signals.is-compact .signal-pill {
+  clip-path: none;
+  border-radius: 3px;
+}
+.variant-mecha .signal-pill:hover {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.variant-mecha .tools .round-action[aria-pressed='true'],
+.variant-mecha .tools .signal-pill[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);
   color: #111318;
   box-shadow: none;
 }
-.variant-mecha .tools .round-action[aria-pressed='true']:hover {
+.variant-mecha .tools .round-action[aria-pressed='true']:hover,
+.variant-mecha .tools .signal-pill[aria-pressed='true']:hover {
   background: var(--accent-hover);
   color: #111318;
 }
@@ -7633,19 +7728,23 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .variant-pixel .mode-selection { display: none; }
 .variant-pixel .mode-nav { gap: 4px; padding: 2px 2px 5px; }
 .variant-pixel .mode-nav button,
-.variant-pixel .round-action {
+.variant-pixel .round-action,
+.variant-pixel .signal-pill {
   border-radius: 0; background: #4a436b; color: #e2e8f0;
   border: 2px solid #0f0d1a; box-shadow: 0 3px 0 #0f0d1a;
 }
 .variant-pixel .mode-nav button:hover,
-.variant-pixel .round-action:hover { background: #5a5280; color: #fff; }
-.variant-pixel .tools .round-action[aria-pressed='true'] {
+.variant-pixel .round-action:hover,
+.variant-pixel .signal-pill:hover { background: #5a5280; color: #fff; }
+.variant-pixel .tools .round-action[aria-pressed='true'],
+.variant-pixel .tools .signal-pill[aria-pressed='true'] {
   background: #facc15;
   color: #0f0d1a;
   border: 2px solid #0f0d1a;
   box-shadow: 0 2px 0 #0f0d1a;
 }
-.variant-pixel .tools .round-action[aria-pressed='true']:hover {
+.variant-pixel .tools .round-action[aria-pressed='true']:hover,
+.variant-pixel .tools .signal-pill[aria-pressed='true']:hover {
   background: #fde047;
   color: #0f0d1a;
 }

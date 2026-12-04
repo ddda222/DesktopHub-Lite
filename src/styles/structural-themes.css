@@ -203,6 +203,9 @@
 :root[data-theme='mecha'] .settings-ui .nav-item.is-active {
   background: var(--accent); color: #111318; box-shadow: none;
 }
+:root[data-theme='mecha'] .settings-ui .nav-item.is-active .nav-badge {
+  background: #111318; color: #fbbf24;
+}
 :root[data-theme='mecha'] .settings-ui .btn,
 :root[data-theme='mecha'] .settings-ui .seg-item,
 :root[data-theme='mecha'] .settings-ui .app-management .category-filter {
@@ -619,6 +622,9 @@
 :root[data-theme='pixel'] .settings-ui .app-management .category-filter.selected {
   background: var(--accent); color: #0f0d1a; border-color: #0f0d1a;
   transform: translateY(1px); box-shadow: 0 2px 0 #0f0d1a;
+}
+:root[data-theme='pixel'] .settings-ui .nav-item.is-active .nav-badge {
+  border-radius: 0; background: #0f0d1a; color: #facc15;
 }
 :root[data-theme='pixel'] .settings-ui .btn-primary:hover:not(:disabled),
 :root[data-theme='pixel'] .settings-ui .btn-accent:hover:not(:disabled) {

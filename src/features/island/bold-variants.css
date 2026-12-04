@@ -111,24 +111,28 @@
 .variant-blueprint .mode-nav .selected svg {
   color: #fde047;
 }
-.variant-blueprint .round-action {
+.variant-blueprint .round-action,
+.variant-blueprint .signal-pill {
   border-radius: 1px;
   border: 1px dashed rgba(186, 230, 253, .38);
 }
-.variant-blueprint .round-action:hover {
+.variant-blueprint .round-action:hover,
+.variant-blueprint .signal-pill:hover {
   border-style: solid;
   border-color: #fde047;
   color: #fde047;
   background: rgba(253, 224, 71, .12);
 }
-.variant-blueprint .tools .round-action[aria-pressed='true'] {
+.variant-blueprint .tools .round-action[aria-pressed='true'],
+.variant-blueprint .tools .signal-pill[aria-pressed='true'] {
   border-style: solid;
   border-color: #fef08a;
   background: #fde047;
   color: #08203e;
   box-shadow: none;
 }
-.variant-blueprint .tools .round-action[aria-pressed='true']:hover {
+.variant-blueprint .tools .round-action[aria-pressed='true']:hover,
+.variant-blueprint .tools .signal-pill[aria-pressed='true']:hover {
   background: #fef08a;
   color: #08203e;
 }

@@ -335,6 +335,22 @@ function onIslandShapeChange(val: string): void {
   setIslandShape(normalizeIslandShape(val))
 }
 
+/** 点击 Bento「尺寸缩放」芯片切换下方折叠区，由关转开时平滑定位到视口内。 */
+function toggleTuningFromChip(): void {
+  const next = !props.tuningOpen
+  emit('update:tuningOpen', next)
+  if (next) {
+    void nextTick(() => {
+      document
+        .querySelector<HTMLElement>('[data-setting-anchor="appearance-tuning"]')
+        ?.scrollIntoView({
+          behavior: state.ui.islandReducedMotion ? 'auto' : 'smooth',
+          block: 'nearest'
+        })
+    })
+  }
+}
+
 const telemetryModeOptions = [
   { value: 'smart', label: '智能浮现（流量或高占用时显示）' },
   { value: 'always', label: '常驻显示（替代时间）' },
@@ -610,8 +626,10 @@ defineExpose({
             <button
               type="button"
               class="spec-chip"
-              title="点击展开缩放与延时设置"
-              @click="emit('update:tuningOpen', !props.tuningOpen)"
+              :class="{ 'is-active': props.tuningOpen }"
+              :aria-expanded="props.tuningOpen"
+              title="点击展开或收起缩放与延时设置"
+              @click="toggleTuningFromChip"
             >
               <span class="spec-chip-label">尺寸缩放</span>
               <strong class="spec-chip-val">{{ appearance.scale }}%</strong>
@@ -1001,6 +1019,11 @@ defineExpose({
   border-color: var(--line-strong);
 }
 
+.spec-chip.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--well-bg));
+}
+
 .spec-chip-label {
   font-size: 10.5px;
   color: var(--text-3);
@@ -1031,7 +1054,8 @@ defineExpose({
   border-bottom: 0;
 }
 
-@container settings (max-width: 580px) {
+/* .win 含 158px/112px 侧栏与面板内边距，700px 以下（内容区 < ~494px）提前平滑退回单列，杜绝右卡文字被压窄 */
+@container settings (max-width: 700px) {
   .bento-split-row {
     grid-template-columns: 1fr;
   }
