@@ -424,7 +424,7 @@ const contours = computed(() => {
     // [theme:clay] begin
     // [theme:clay] end
     // [theme:cassette] begin
-    } else if (v === 'cassette') {
+    else if (v === 'cassette') {
       if (line) {
         // 细线态：一条 2px 磁带线 + 中间 6px 带轴方块（ruler 以 2px 线宽描边）
         const x1 = bodyX1 + 4
@@ -437,6 +437,7 @@ const contours = computed(() => {
         const cy = Math.min(h - 30, Math.max(22, h * 0.3))
         extra = `M ${cx1 - 5} ${cy} h10 M ${cx1} ${cy - 5} v10 M ${cx2 - 5} ${cy} h10 M ${cx2} ${cy - 5} v10`
       }
+    }
     // [theme:cassette] end
     // [theme:bamboo] begin
     // [theme:bamboo] end
