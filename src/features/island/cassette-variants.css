@@ -1,1 +1,190 @@
-/* 第十二轮新主题「cassette」岛内专属样式（IslandEntry.vue 的 <style scoped src> 引入）。第 0 步仅建空文件，样式由第 1 步实现。 */
+/* 第十二轮新主题「cassette」磁带随身听 · 岛内专属样式（IslandEntry.vue 的 <style scoped src> 引入）。
+   只写 .island.variant-cassette … / .variant-cassette … 增量规则；不使用 :root；不压制 :hover / :focus-visible / :disabled / [aria-pressed] / .is-active。 */
+
+/* ==================== 外壳：卡带仓窗 ==================== */
+/* 悬浮形态：轮廓完全由 LiquidSkin 的单路径 SVG 承担（顶边两端带轴耳 + 底边梯形凸台），外壳本身透明无圆角背景。 */
+.island.shape-floating.variant-cassette,
+.island.shape-floating.variant-cassette.expanded {
+  background: transparent;
+  box-shadow: none;
+}
+.island.variant-cassette { border-radius: 5px; }
+.island.variant-cassette.tucked { clip-path: none; }
+/* 细线态：SVG 轮廓退化为纯矩形磁带线 */
+.island.variant-cassette.tucked { background: transparent; }
+
+/* split 下方悬浮卡片：4px 圆角 + 仓窗青灰细描边（侧耳只画在母舰顶栏，卡片顶部不带耳） */
+.island.shape-split.variant-cassette .is-split-card {
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+.island-hit-area:not(.desktop) .island.shape-split.variant-cassette .is-split-card {
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+/* ==================== 收起态胶囊：等宽贴纸字 ==================== */
+.variant-cassette:not(.expanded) .capsule-text {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 calc(12px + var(--wing-pad-right, 0px)) 0 calc(12px + var(--wing-pad-left, 0px));
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+.variant-cassette:not(.expanded) .capsule-label.is-telemetry { padding: 1px 6px; font-size: 11.5px; }
+.variant-cassette:not(.expanded) :deep(.tel-pre) { color: #8fd3d6; }
+.variant-cassette:not(.expanded) :deep(.tel-pre.accent) { color: #ff7a1a; }
+.variant-cassette:not(.expanded) .capsule-project-name { color: #f3f1ec; }
+.variant-cassette:not(.expanded) .capsule-pulse-status { color: #5fd08a; }
+.variant-cassette:not(.expanded) .capsule-pulse-summary { color: #c9c6bd; }
+.variant-cassette:not(.expanded) .capsule-prompt-tail { color: #ffc145; }
+.variant-cassette:not(.expanded) .capsule-prompt-dot { background: #ffc145; }
+.variant-cassette:not(.expanded) .capsule-pct { color: #ff7a1a; }
+
+/* ==================== 左翼：cas-reel 双带轴 ==================== */
+/* 两个直径 9px 的圆环（青灰 1.5px 描边 + 3 根辐条）；仅非 idle 态旋转，收起态与 idle 态停转保持当前角度（零合成层）。 */
+.cas-reel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 0 4px;
+}
+.cas-reel i {
+  position: relative;
+  display: block;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid #8fd3d6;
+  border-radius: 50%;
+  background:
+    linear-gradient(0deg, transparent 0 36%, #8fd3d6 36% 64%, transparent 64%) center / 1.5px 100% no-repeat,
+    linear-gradient(60deg, transparent 0 40%, #8fd3d6 40% 60%, transparent 60%) center / 1.5px 100% no-repeat,
+    linear-gradient(120deg, transparent 0 40%, #8fd3d6 40% 60%, transparent 60%) center / 1.5px 100% no-repeat;
+  --reel-speed: 0s;
+  transform: rotate(var(--reel-angle, 0deg));
+}
+.cas-reel.is-spinning i { animation: cas-reel-spin var(--reel-speed, 1.6s) linear infinite; }
+.cas-reel.is-spinning i:last-child { animation-direction: reverse; }
+.cas-reel.is-spinning { --reel-speed: 1.6s; }
+.cas-reel.is-spinning.is-fast { --reel-speed: 0.7s; }
+/* 停转惯性：420ms power3.out 把角速度降到 0（只改 CSS 变量，不逐帧写样式） */
+.cas-reel:not(.is-spinning) i { transition: transform 420ms cubic-bezier(0.215, 0.61, 0.355, 1); }
+.cas-reel.is-hot i {
+  border-color: #f0605d;
+  background:
+    linear-gradient(0deg, transparent 0 36%, #f0605d 36% 64%, transparent 64%) center / 1.5px 100% no-repeat,
+    linear-gradient(60deg, transparent 0 40%, #f0605d 40% 60%, transparent 60%) center / 1.5px 100% no-repeat,
+    linear-gradient(120deg, transparent 0 40%, #f0605d 40% 60%, transparent 60%) center / 1.5px 100% no-repeat;
+  animation-play-state: paused;
+}
+.cas-reel.is-reduced i { animation: none; transition: none; }
+@keyframes cas-reel-spin { to { transform: rotate(360deg); } }
+
+/* ==================== 右翼：cas-counter 三位机械计数器 ==================== */
+/* 3 个 6×9px 数字格；数字翻动用 translateY 步进（每格 9px，steps(1) 120ms），不做补间模糊。 */
+.cas-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+  padding: 1px 3px;
+  border-radius: 2px;
+  background: #0c0d10;
+  box-shadow: inset 0 0 0 1px rgba(143, 211, 214, 0.22);
+}
+.cas-digit {
+  display: block;
+  width: 6px;
+  height: 9px;
+  overflow: hidden;
+  background: #17181c;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 9px;
+  font-weight: 700;
+  text-align: center;
+  color: #f3f1ec;
+  font-variant-numeric: tabular-nums;
+}
+.cas-digit i {
+  display: block;
+  font-style: normal;
+  transition: transform 120ms steps(1, end);
+}
+
+/* ==================== 遥测联动：磁带纹理进度条 ==================== */
+.variant-cassette:not(.expanded) :deep(.tel-bar-track) { border-radius: 1px; background: #0c0d10; }
+.variant-cassette:not(.expanded) :deep(.tel-bar-fill) {
+  border-radius: 1px;
+  background:
+    repeating-linear-gradient(90deg, rgba(26, 13, 4, 0.5) 0 2px, transparent 2px 4px),
+    #ff7a1a;
+}
+.variant-cassette:not(.expanded) :deep(.tel-seg.level-hot .tel-bar-fill) {
+  background:
+    repeating-linear-gradient(90deg, rgba(26, 9, 8, 0.5) 0 2px, transparent 2px 4px),
+    #f0605d;
+}
+
+/* ==================== 岛内通用控件 ==================== */
+.variant-cassette .feature-pane { --r-chip: 3px; --r-tile: 4px; }
+.variant-cassette .mode-nav .selected,
+.variant-cassette .mode-nav .selected svg { color: #1a0d04; }
+.variant-cassette .round-action,
+.variant-cassette .signal-pill { border-radius: 3px; }
+.variant-cassette .signal-pill { background: var(--surface-2); border-color: rgba(143, 211, 214, 0.22); }
+.variant-cassette .signal-pill:hover { border-color: rgba(255, 148, 64, 0.5); }
+.variant-cassette .tools .round-action[aria-pressed='true'],
+.variant-cassette .tools .signal-pill[aria-pressed='true'] {
+  background: var(--accent-weak);
+  border-color: var(--accent);
+  color: var(--accent-hover);
+}
+.variant-cassette .tools .round-action[aria-pressed='true']:hover,
+.variant-cassette .tools .signal-pill[aria-pressed='true']:hover {
+  background: rgba(255, 122, 26, 0.24);
+  border-color: var(--accent-hover);
+}
+.variant-cassette .round-action:focus-visible,
+.variant-cassette .categories button:focus-visible,
+.variant-cassette .app-tile:focus-visible,
+.variant-cassette .capsule-quick-menu button:focus-visible,
+.variant-cassette .mode-nav button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.variant-cassette .categories button { border-radius: 3px; }
+.variant-cassette .categories .selected {
+  background: var(--accent);
+  color: #1a0d04;
+  box-shadow: none;
+}
+.variant-cassette .categories .selected:focus-visible,
+.variant-cassette .capsule-quick-menu .quick-audio-chip.active:focus-visible {
+  box-shadow: inset 0 0 0 2px #f3f1ec;
+}
+.variant-cassette .app-tile {
+  border-radius: 4px;
+  background: var(--surface-2);
+  border-color: rgba(143, 211, 214, 0.14);
+}
+.variant-cassette .app-tile:hover { border-color: rgba(255, 148, 64, 0.5); background: var(--surface-3); }
+.variant-cassette .app-tile.is-active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.variant-cassette .app-tile:disabled,
+.variant-cassette .round-action:disabled,
+.variant-cassette .signal-pill:disabled { opacity: 0.5; cursor: not-allowed; }
+.variant-cassette .orca-account-chip { border-radius: 3px; background: var(--surface-2); border-color: rgba(143, 211, 214, 0.18); }
+.variant-cassette .orca-account-chip.is-active { background: var(--accent-weak); border-color: rgba(255, 122, 26, 0.55); }
+.variant-cassette .orca-chip-tag { border-radius: 2px; background: var(--accent); color: #1a0d04; font-family: var(--font-mono); }
+.variant-cassette .capsule-badge {
+  border-radius: 3px;
+  background: #0c0d10;
+  border-color: rgba(143, 211, 214, 0.26);
+  color: #f3f1ec;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.variant-cassette .grip { width: 34px; background: rgba(143, 211, 214, 0.3); }
