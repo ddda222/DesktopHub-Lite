@@ -15,7 +15,11 @@ const themeMotionSrc = readFileSync(new URL('../src/lib/themeMotion.ts', import.
 const themeMotionJs = ts.transpileModule(themeMotionSrc, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
 }).outputText
-const themeMotionModuleUrl = 'data:text/javascript;base64,' + Buffer.from(themeMotionJs).toString('base64')
+// themeMotion.ts 引入 vue 的 ref（响应式主题源），Node 原生 ESM 无法解析裸模块名，替换为 data URL 里的最小替身。
+const vueRefShimUrl = 'data:text/javascript;base64,' + Buffer.from('export const ref = value => ({ value })').toString('base64')
+const themeMotionModuleUrl =
+  'data:text/javascript;base64,' +
+  Buffer.from(themeMotionJs.replace(/from\s+['"]vue['"]/g, `from '${vueRefShimUrl}'`)).toString('base64')
 const src = readFileSync(new URL('../src/features/island/motion/physics.ts', import.meta.url), 'utf8')
 const rawJs = ts.transpileModule(src, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }

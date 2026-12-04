@@ -647,7 +647,8 @@ const envelopeMod = ts.transpileModule(envelopeSource, { compilerOptions: { modu
 // 第十二轮：motionEnvelope.ts 新增 `@/lib/themeMotion`（主题级动效覆盖表），离线转译后注入 vm 上下文。
 const themeMotionSource = fs.readFileSync(new URL('../src/lib/themeMotion.ts', import.meta.url), 'utf8')
 const themeMotionMod = ts.transpileModule(themeMotionSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const themeMotionCtx = { exports: {} }
+// themeMotion.ts 引入 vue 的 ref（响应式主题源），离线 vm 里用最小替身注入，不依赖 node_modules。
+const themeMotionCtx = { exports: {}, require: id => (id === 'vue' ? { ref: value => ({ value }) } : undefined) }
 vm.runInNewContext(themeMotionMod, themeMotionCtx)
 const themeMotionApi = themeMotionCtx.exports
 const motionEnvelopeCtx = () => ({
