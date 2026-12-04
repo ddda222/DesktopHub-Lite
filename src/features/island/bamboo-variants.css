@@ -1,1 +1,161 @@
-/* 第十二轮新主题「bamboo」岛内专属样式（IslandEntry.vue 的 <style scoped src> 引入）。第 0 步仅建空文件，样式由第 1 步实现。 */
+/* 第十二轮新主题「竹简」（bamboo）岛内专属样式（IslandEntry.vue 的 <style scoped src>）。
+   只用 .island.variant-bamboo … / .variant-bamboo … 选择器；深度只用「竹片缝」，不用阴影。
+   剪影（半圆卷轴 / 2px 简端斜切）与竹缝、边线、扫光由 LiquidSkin.vue 的 SVG 绘制。 */
+
+/* ==================== 外壳 ==================== */
+/* 悬浮态：卷轴圆头只由 SVG 画，宿主保持 3px 外包矩形（HRGN 不裁任何内容），背景交给 SVG 面片 */
+.island.shape-floating.variant-bamboo {
+  border-radius: 3px;
+  background: transparent;
+  box-shadow: none;
+}
+.island.shape-split.variant-bamboo .is-split-card {
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+}
+/* 晨雾占位（GLSL 本轮不做）：极淡的静态渐变，只在展开态出现 */
+.island.variant-bamboo.expanded:not(.tucked)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(184, 196, 122, 0.05), transparent 40%);
+}
+
+/* ==================== 收起态胶囊排版 ==================== */
+/* 徽标一律等宽字体，正文才用楷体 */
+.variant-bamboo:not(.expanded) .capsule-text {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 calc(14px + var(--wing-pad-right, 0px)) 0 calc(14px + var(--wing-pad-left, 0px));
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.variant-bamboo:not(.expanded) .capsule-label,
+.variant-bamboo:not(.expanded) .capsule-status-text,
+.variant-bamboo:not(.expanded) .capsule-project-name,
+.variant-bamboo:not(.expanded) .capsule-pulse-status,
+.variant-bamboo:not(.expanded) .capsule-pulse-summary {
+  font-family: var(--font-sans);
+  letter-spacing: .04em;
+}
+.variant-bamboo:not(.expanded) .capsule-badge {
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  box-shadow: none;
+}
+.variant-bamboo .grip {
+  width: 34px;
+  height: 2px;
+  border-radius: 0;
+  background: #5d6b3a;
+  box-shadow: none;
+}
+
+/* ==================== 左翼：简签（bm-slip） ==================== */
+/* 一枚 8×14px 的竖长竹片，底部 2px 朱砂绳结；位置随页码在 4 个槽位间步进 */
+.bm-slip {
+  position: relative;
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 14px;
+  margin-right: 4px;
+  background: #b8c47a;
+  box-shadow: inset -1px 0 0 #5d6b3a, inset 0 1px 0 rgba(233, 236, 207, 0.35);
+  transform: translateX(calc(var(--bm-slot, 0) * 5px));
+  transition: transform 180ms cubic-bezier(0.45, 0, 0.55, 1);
+}
+.bm-slip-knot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+/* level-hot：绳结由朱砂变 danger 并加粗到 3px */
+.bm-slip.is-hot .bm-slip-knot {
+  height: 3px;
+  background: var(--danger);
+}
+.island.reduced .bm-slip { transition: none; }
+
+/* ==================== 右翼：编绳（bm-knot） ==================== */
+/* 两个 5px 的交叉绳结（× 形，1.5px 描边，朱砂色）；有徽标时由模板隐藏 */
+.bm-knots {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+}
+.bm-knots i {
+  position: relative;
+  display: block;
+  width: 5px;
+  height: 5px;
+}
+.bm-knots i::before,
+.bm-knots i::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 1.5px;
+  margin: -0.75px 0 0 -3.5px;
+  background: var(--accent);
+}
+.bm-knots i::before { transform: rotate(45deg); }
+.bm-knots i::after { transform: rotate(-45deg); }
+
+/* ==================== 遥测联动 ==================== */
+/* 遥测读数用 .style-text；前缀竹青、数值正文色 */
+.variant-bamboo:not(.expanded) :deep(.telemetry-readout-wrap.style-text) {
+  font-family: var(--font-mono);
+}
+.variant-bamboo:not(.expanded) :deep(.telemetry-readout-wrap.style-text .tel-pre) { color: #b8c47a; }
+.variant-bamboo:not(.expanded) :deep(.telemetry-readout-wrap.style-text .tel-val) { color: #e9eccf; }
+.variant-bamboo:not(.expanded) :deep(.telemetry-readout-wrap.style-text .tel-seg.level-hot .tel-val) { color: var(--danger); }
+.variant-bamboo:not(.expanded) :deep(.telemetry-readout-wrap.style-text .tel-seg.level-warm .tel-val) { color: var(--warning); }
+
+/* ==================== 展开态：竹片缝深度 ==================== */
+.variant-bamboo .feature-pane { --r-chip: 2px; --r-tile: 2px; }
+.variant-bamboo .app-tile,
+.variant-bamboo .round-action,
+.variant-bamboo .signal-pill {
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(184, 196, 122, 0.1);
+}
+.variant-bamboo .app-tile:hover,
+.variant-bamboo .round-action:hover,
+.variant-bamboo .signal-pill:hover {
+  border-color: var(--line-strong);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(184, 196, 122, 0.2);
+}
+.variant-bamboo .app-tile:focus-visible,
+.variant-bamboo .round-action:focus-visible,
+.variant-bamboo .signal-pill:focus-visible,
+.variant-bamboo .categories button:focus-visible,
+.variant-bamboo .capsule-quick-menu button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.variant-bamboo .categories .selected {
+  background: #232a1c;
+  color: var(--text);
+  border-color: var(--line-strong);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(184, 196, 122, 0.14);
+}
+.variant-bamboo .tools .round-action[aria-pressed='true'],
+.variant-bamboo .tools .signal-pill[aria-pressed='true'] {
+  background: var(--accent-weak);
+  color: var(--accent-hover);
+  border-color: var(--accent);
+}
+.variant-bamboo .capsule-quick-menu {
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(184, 196, 122, 0.1);
+}

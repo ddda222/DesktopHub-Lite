@@ -220,6 +220,8 @@ function pushCassetteEarRegions(
 // [theme:cassette] end
 
 // [theme:bamboo] begin
+/** 竹简「简签」槽位顺序：页码在 4 个槽位间步进移动。 */
+const BAMBOO_SLIP_PAGES = ['applications', 'clipboard', 'translation', 'files'] as const
 // [theme:bamboo] end
 
 // [theme:racing] begin
@@ -328,6 +330,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   if (variant.value === 'cassette') return 'amber'
   // [theme:cassette] end
   // [theme:bamboo] begin
+  if (variant.value === 'bamboo') return 'lime'
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
@@ -907,6 +910,13 @@ watch(tucked, value => {
 const telemetryReadout = computed(() =>
   telemetryActive.value ? buildTelemetryReadout(telemetrySample.value, telemetryPrefs.value) : null
 )
+// [theme:bamboo] begin
+/** 简签槽位（0..3）：随当前页码步进，移动用 transform 步进、无回弹。 */
+const bambooSlipSlot = computed(() => {
+  const idx = BAMBOO_SLIP_PAGES.indexOf(page.value as typeof BAMBOO_SLIP_PAGES[number])
+  return idx < 0 ? 0 : idx
+})
+// [theme:bamboo] end
 const telemetryStyle = computed(() => normalizeTelemetryStyle(appearance.value.telemetryStyle))
 const showQuickOcr = computed(() =>
   !expanded.value && !tucked.value && !blockingApproval.value && !questionCapsulePrompt.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !!quickOcrClip.value
@@ -1727,7 +1737,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
   cassette: 5,
   // [theme:cassette] end
   // [theme:bamboo] begin
-  bamboo: undefined,
+  bamboo: 3,
   // [theme:bamboo] end
   // [theme:racing] begin
   racing: undefined,
@@ -1745,7 +1755,7 @@ const floatingShellRadius: Record<IslandVariant, number> = {
   cassette: 5,
   // [theme:cassette] end
   // [theme:bamboo] begin
-  bamboo: 18,
+  bamboo: 3,
   // [theme:bamboo] end
   // [theme:racing] begin
   racing: 18,
@@ -1768,6 +1778,8 @@ const cornerRadius = computed(() => {
   if (variant.value === 'cassette') return Math.min(5, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:cassette] end
   // [theme:bamboo] begin
+  // 竹简：卷轴圆头完全由 SVG 绘制，宿主保持 3px 外包矩形（不用 border-radius 贴合，避免上下直边被 HRGN 裁掉）。
+  if (variant.value === 'bamboo') return 3
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
@@ -4463,6 +4475,10 @@ function queueGeometry(): void {
           // [theme:bamboo] end
           // [theme:racing] begin
           // [theme:racing] end
+          // [theme:bamboo] begin
+          /** 竹简 split 悬浮卡片 HRGN 的起始下标：只用来定位下面这一块卡片区域，不改动它之前的任何区域。 */
+          const bambooCardRegionIndex = regions.length
+          // [theme:bamboo] end
           // 合并（第十二轮）：clay 取 16、cassette 取 4，其余沿用原有表达式。
           const cardRadius = variant.value === 'clay'
             ? 16
@@ -4485,6 +4501,16 @@ function queueGeometry(): void {
             pushSafeRegion(regions, rectW, rectH, cardX, cardY + Math.max(0, cardH - 5), cardW, 5, 0)
           }
           // [theme:letterpress] end
+          // [theme:bamboo] begin
+          // 竹简 split 悬浮卡片：两端半圆卷轴由 SVG 绘制，HRGN 只取 2px 外包圆角（不小于可见轮廓，不裁卷轴）。
+          // 只改这一块卡片区域的 radius，坐标 / 尺寸 / 合并顺序与其它区域一律不动。
+          if (variant.value === 'bamboo') {
+            const bambooCardRegion = regions[bambooCardRegionIndex]
+            if (bambooCardRegion) {
+              bambooCardRegion.radius = Math.min(2, bambooCardRegion.width / 2, bambooCardRegion.height / 2)
+            }
+          }
+          // [theme:bamboo] end
         }
       }
     } else if (isNotch.value) {
@@ -5708,6 +5734,7 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'cassette' && !expanded" class="cas-reel" :class="{ 'is-spinning': casReelSpinning, 'is-fast': casReelFast, 'is-hot': casReelHot, 'is-reduced': motionReduced }" aria-hidden="true"><i /><i /></span>
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
+            <span v-else-if="variant === 'bamboo' && !expanded" class="bm-slip" :class="{ 'is-hot': telemetryReadout?.segments.some(seg => seg.alertLevel === 'hot') }" :style="{ '--bm-slot': bambooSlipSlot }" aria-hidden="true"><i class="bm-slip-knot" /></span>
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
     <!-- [theme:racing] end -->
@@ -5806,6 +5833,7 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             </span>
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
+            <span v-else-if="variant === 'bamboo' && !expanded && !capsuleBadges.length" class="bm-knots" aria-hidden="true"><i /><i /></span>
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
     <!-- [theme:racing] end -->
