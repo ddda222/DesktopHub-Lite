@@ -10,6 +10,7 @@ import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notc
 // [theme:clay] end
 
 // [theme:cassette] begin
+import { buildCassetteContour } from '../notchPath'
 // [theme:cassette] end
 
 // [theme:bamboo] begin
@@ -423,6 +424,19 @@ const contours = computed(() => {
     // [theme:clay] begin
     // [theme:clay] end
     // [theme:cassette] begin
+    } else if (v === 'cassette') {
+      if (line) {
+        // 细线态：一条 2px 磁带线 + 中间 6px 带轴方块（ruler 以 2px 线宽描边）
+        const x1 = bodyX1 + 4
+        const x2 = Math.max(x1, bodyX2 - 4)
+        ruler = `M ${x1} ${midY} H ${bodyMidX - 3} M ${bodyMidX + 3} ${midY} H ${x2} M ${bodyMidX - 3} ${midY - 3} h6 v6 h-6 Z`
+      } else if (expanded && h >= 80) {
+        // 展开态：仓窗两侧的带轴刻线（不旋转，静态）
+        const cx1 = bodyX1 + 14
+        const cx2 = Math.max(cx1, bodyX2 - 14)
+        const cy = Math.min(h - 30, Math.max(22, h * 0.3))
+        extra = `M ${cx1 - 5} ${cy} h10 M ${cx1} ${cy - 5} v10 M ${cx2 - 5} ${cy} h10 M ${cx2} ${cy - 5} v10`
+      }
     // [theme:cassette] end
     // [theme:bamboo] begin
     // [theme:bamboo] end
@@ -515,6 +529,39 @@ const contours = computed(() => {
   // [theme:clay] begin
   // [theme:clay] end
   // [theme:cassette] begin
+  if (v === 'cassette') {
+    const cas = buildCassetteContour({
+      width: w,
+      height: h,
+      expandRatio,
+      anchor: props.anchor,
+      line,
+      docked: false,
+      // split 下方悬浮卡片不画侧耳（避免顶进 8px 缝隙）
+      ears: !props.splitCard,
+      radius: typeof props.radius === 'number' && Number.isFinite(props.radius) ? props.radius : 5,
+      strokeInset: 0.6
+    })
+    const tapeY = Math.max(4, h - 12)
+    const tape = props.shape === 'expanded' && h >= 80
+      ? `M 14 ${tapeY} H ${Math.max(14, w - 14)}`
+      : ''
+    return {
+      isNotch: false,
+      fillPath: '',
+      strokePath: '',
+      face: `path('${cas.fillPath}')`,
+      facePath: cas.fillPath,
+      sheen: `path('M 0 0 H 0')`,
+      hem: `path('M 0 0 H 0')`,
+      extra: tape,
+      ruler: '',
+      bodyMidX: w / 2,
+      bodyX1: 0,
+      bodyX2: w,
+      showDim: false
+    }
+  }
   // [theme:cassette] end
   // [theme:bamboo] begin
   // [theme:bamboo] end
@@ -545,6 +592,58 @@ const contours = computed(() => {
 })
 
 const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.strokePath : contours.value.facePath))
+
+// [theme:cassette] begin
+const casGlareGradient = 'island-cas-glare-' + uid
+const casClip = 'island-cas-clip-' + uid
+const casGlareActive = ref(false)
+let casGlareTween: gsap.core.Tween | null = null
+
+function stopCasGlare(): void {
+  casGlareTween?.kill()
+  casGlareTween = null
+  casGlareActive.value = false
+}
+
+/** 仓门反光：14px 宽斜向高光带从左扫到右，260ms power2.out；只改 linearGradient 的 gradientTransform。 */
+function playCasGlare(): void {
+  if (props.variant !== 'cassette' || isMotionReduced() || props.shape === 'line') {
+    stopCasGlare()
+    return
+  }
+  const grad = svg.value?.querySelector(`#${casGlareGradient}`)
+  const w = drawnSize.value.width
+  const from = -20
+  const to = w + 20
+  if (!grad) return
+  stopCasGlare()
+  casGlareActive.value = true
+  void nextTick(() => {
+    const g = svg.value?.querySelector(`#${casGlareGradient}`)
+    if (!g || !casGlareActive.value) return
+    g.setAttribute('gradientTransform', `translate(${from} 0)`)
+    casGlareTween = gsap.to({ x: from }, {
+      x: to,
+      duration: 0.26,
+      ease: 'power2.out',
+      onUpdate() {
+        g.setAttribute('gradientTransform', `translate(${Math.round((this.targets()[0] as { x: number }).x * 100) / 100} 0)`)
+      },
+      onComplete: stopCasGlare
+    })
+  })
+}
+
+watch(
+  () => [props.shape, props.breathState] as const,
+  ([shape, state], prev) => {
+    if (!prev || shape === prev[0] && state === prev[1]) return
+    playCasGlare()
+  },
+  { flush: 'post' }
+)
+onBeforeUnmount(stopCasGlare)
+// [theme:cassette] end
 </script>
 
 <template>
@@ -636,6 +735,32 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
     <!-- [theme:clay] begin -->
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
+    <defs v-if="props.variant === 'cassette'">
+      <linearGradient :id="casGlareGradient" gradientUnits="userSpaceOnUse" :x1="0" :y1="0" :x2="14" :y2="10">
+        <stop offset="0" stop-color="#8fd3d6" stop-opacity="0" />
+        <stop offset=".5" stop-color="#8fd3d6" stop-opacity=".34" />
+        <stop offset="1" stop-color="#8fd3d6" stop-opacity="0" />
+      </linearGradient>
+      <clipPath :id="casClip"><path :d="contours.isNotch ? contours.fillPath : contours.facePath" /></clipPath>
+    </defs>
+    <!-- 走带：展开态底部 2px 磁带线，仅任务期（working / question）挂载并流动 -->
+    <path
+      v-if="props.variant === 'cassette' && contours.extra"
+      class="cas-tape"
+      :class="{ 'is-running': props.breathState === 'working' || props.breathState === 'question', 'is-question': props.breathState === 'question' }"
+      :d="contours.extra"
+    />
+    <!-- 仓门反光：展开瞬间与每次状态切换扫过一次，仅扫光期挂载 -->
+    <rect
+      v-if="props.variant === 'cassette' && casGlareActive"
+      class="cas-glare"
+      :width="drawnSize.width"
+      :height="drawnSize.height"
+      :fill="`url(#${casGlareGradient})`"
+      :clip-path="`url(#${casClip})`"
+    />
+    <!-- 细线态：2px 磁带线 + 6px 带轴方块 -->
+    <path v-if="props.variant === 'cassette' && props.shape === 'line' && contours.ruler" class="cas-line" :d="contours.ruler" />
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
     <!-- [theme:bamboo] end -->
@@ -706,6 +831,16 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 /* [theme:clay] begin */
 /* [theme:clay] end */
 /* [theme:cassette] begin */
+.variant-cassette .skin { stroke:rgba(143, 211, 214, .34); stroke-width:1.2px; stroke-linejoin:round; }
+.variant-cassette .skin-fill { fill:var(--surface); }
+.variant-cassette .skin-stroke { stroke:rgba(143, 211, 214, .34); stroke-width:1.2px; stroke-linejoin:round; }
+.variant-cassette .breath-rim { stroke:#ff7a1a; stroke-width:1.4px; stroke-linecap:butt; stroke-linejoin:round; }
+.cas-tape { fill:none; stroke:rgba(143, 211, 214, .42); stroke-width:2px; stroke-dasharray:6 6; stroke-linecap:butt; }
+.cas-tape.is-running { stroke:#ff7a1a; animation:cas-tape-run 620ms linear infinite; }
+.cas-tape.is-running.is-question { stroke:#ffc145; animation-duration:1100ms; }
+.cas-line { fill:none; stroke:#ff7a1a; stroke-width:2px; stroke-linejoin:miter; }
+.cas-glare { pointer-events:none; }
+@keyframes cas-tape-run { to { stroke-dashoffset:-12; } }
 /* [theme:cassette] end */
 /* [theme:bamboo] begin */
 /* [theme:bamboo] end */
