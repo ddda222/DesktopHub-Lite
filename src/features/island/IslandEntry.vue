@@ -173,6 +173,21 @@ import {
 } from '@/store'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 
+// [theme:letterpress] begin
+// [theme:letterpress] end
+
+// [theme:clay] begin
+// [theme:clay] end
+
+// [theme:cassette] begin
+// [theme:cassette] end
+
+// [theme:bamboo] begin
+// [theme:bamboo] end
+
+// [theme:racing] begin
+// [theme:racing] end
+
 const props = defineProps<{
   previewFeedback?: { kind: string; sequence: number }
   previewKeepOpen?: boolean

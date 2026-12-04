@@ -9,6 +9,21 @@
  *   8-bit 全整数像素阶梯（pixel）、工程虚线斜肩（blueprint）。
  */
 
+// [theme:letterpress] begin
+// [theme:letterpress] end
+
+// [theme:clay] begin
+// [theme:clay] end
+
+// [theme:cassette] begin
+// [theme:cassette] end
+
+// [theme:bamboo] begin
+// [theme:bamboo] end
+
+// [theme:racing] begin
+// [theme:racing] end
+
 export type NotchVariant =
   | 'standard'
   | 'telemetry'

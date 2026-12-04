@@ -3,6 +3,21 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 
+// [theme:letterpress] begin
+// [theme:letterpress] end
+
+// [theme:clay] begin
+// [theme:clay] end
+
+// [theme:cassette] begin
+// [theme:cassette] end
+
+// [theme:bamboo] begin
+// [theme:bamboo] end
+
+// [theme:racing] begin
+// [theme:racing] end
+
 export type IslandVariant =
   | 'standard'
   | 'telemetry'
