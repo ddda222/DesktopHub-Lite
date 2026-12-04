@@ -1734,6 +1734,25 @@ const cornerRadius = computed(() => {
     : tucked.value ? (telemetry.value ? 4 : 5) : quickMenuOpen.value ? 16 : (telemetry.value ? 10 : 24)
   return Math.min(base, visibleHeight.value / 2, visibleWidth.value / 2)
 })
+
+// [theme:cassette] begin
+/** 带轴只在非 idle 态旋转：working 加速，question 慢转，idle / 收起态停转保持当前角度（零开销）。 */
+const casReelFast = computed(() => capsuleStatus.value.kind === 'working')
+const casReelSpinning = computed(() =>
+  !motionReduced.value && (casReelFast.value || capsuleStatus.value.kind === 'question' || capsuleStatus.value.kind === 'pulse')
+)
+/** level-hot（卡带被拉断）：带轴停转并变红。 */
+const casReelHot = computed(() => !!telemetryReadout.value?.segments.some(seg => seg.alertLevel === 'hot'))
+/** 三位机械计数器：优先取任务进度百分比，其次取遥测段数（每段 12），缺省 000。 */
+const casCounterDigits = computed<number[]>(() => {
+  const progress = runTask.value.stage === 'running' ? runProgress.value : null
+  const raw = progress !== null
+    ? Math.floor(progress * 100)
+    : telemetryReadout.value ? Math.min(999, telemetryReadout.value.segments.length * 12) : 0
+  const n = Math.max(0, Math.min(999, Math.floor(raw)))
+  return [Math.floor(n / 100) % 10, Math.floor(n / 10) % 10, n % 10]
+})
+// [theme:cassette] end
 const expandedOuterWidth = computed(() => {
   if (isFloating.value) return expandedWidth.value
   const sampleH = isSplit.value ? splitTopExpandedHeights[variant.value] : 300
