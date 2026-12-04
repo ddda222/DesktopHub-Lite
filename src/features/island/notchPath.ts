@@ -179,12 +179,15 @@ export function buildCassetteContour(input: CassetteContourInput): CassetteConto
       rest.push('V 0')
     }
 
+    // strokePath：从贴屏角（或主体顶边左端）起笔，沿主轮廓走到贴屏边 / 主体顶边右端（顶边与贴屏边无描边）。
     const startX = anchor === 'left' ? 0 : xL
     const startY = anchor === 'left' ? yB : 0
     const strokePath = `M ${cassetteFmt(startX)} ${cassetteFmt(startY)} ${rest.join(' ')}`
-    const fillHead = anchor === 'left' ? `M 0 0 V ${cassetteFmt(yB)}` : `M 0 0 L ${cassetteFmt(xL)} 0 ${rest.join(' ')}`
-    const fillTail = anchor === 'right' ? 'V 0 Z' : xR < w ? `L ${cassetteFmt(w)} 0 Z` : 'Z'
-    const fillPath = `${fillHead} ${fillTail}`
+    // fillPath：同一条主轮廓（去掉起点处的零长 V），两端各补一段贴边直线闭合到 y = 0。
+    const body = rest.slice(anchor === 'left' ? 1 : 0).join(' ')
+    const fillHead = anchor === 'left' ? `M 0 0` : `M 0 0 L ${cassetteFmt(xL)} 0`
+    const fillTail = anchor === 'right' ? `L ${cassetteFmt(w)} 0 Z` : xR < w ? `L ${cassetteFmt(w)} 0 Z` : 'Z'
+    const fillPath = `${fillHead} ${body} ${fillTail}`
 
     const mid = (xL + xR) / 2
     const hemX1 = xL + slope + 4

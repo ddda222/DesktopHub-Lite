@@ -330,7 +330,6 @@ test('cassette 轮廓断言', () => {
         assert.equal(/\bA\s/.test(res.strokePath), true, `${label} 应含 A 圆弧（带轴耳）`)
 
         // fillPath 与 strokePath 共享同一条主轮廓
-        // （anchor=left 时 fillPath 以 `M 0 0 V yB` 起笔再接主轮廓，strokePath 的首段 `V yB` 被 `M 0 0` 取代，故从首个底边指令起比对）
         const body = res.strokePath.replace(/^M [\d.]+ [\d.]+ (V [\d.]+ )?/, '')
         assert.equal(res.fillPath.includes(body), true, `${label} fillPath 必须包含 strokePath 主轮廓`)
 
@@ -341,9 +340,12 @@ test('cassette 轮廓断言', () => {
         const earArcs = stroke.arcs.filter(a => a.rx === 6 && a.ry === 6)
         assert.equal(earArcs.length, expectedEars * 2, `${label} 带轴耳应由两段半径 6px 的 A 弧构成`)
 
-        // 侧耳在侧壁中线：两段弧的公共顶点 y 等于外壳半高
-        for (const a of earArcs) {
-          assert.ok(Math.abs(a.y - height / 2) < 0.01, `${label} 侧耳顶点应在侧壁中线 y=${height / 2}`)
+        // 侧耳在侧壁中线：两段弧的公共顶点 y 等于外壳半高（描边内缩 0.6px 后的可用高度）
+        const midY = (height - 0.6) / 2
+        const apexArcs = earArcs.filter(a => a.x === 0 || a.x === width)
+        assert.equal(apexArcs.length, expectedEars, `${label} 每个侧耳应有一个位于最外侧的顶点`)
+        for (const a of apexArcs) {
+          assert.ok(Math.abs(a.y - midY) < 0.01, `${label} 侧耳顶点应在侧壁中线 y=${midY}`)
         }
         if (anchor === 'left') {
           assert.equal(res.strokePath.startsWith('M 0 '), true, `${label} 贴左屏边无外扩`)
@@ -356,11 +358,23 @@ test('cassette 轮廓断言', () => {
         // 底边两段梯形凸台 + 中间 14px 磁头凹口
         const bottomY = height - 0.6
         const step = 3 + 2 * ratio
-        const raised = stroke.pts.filter(([, y]) => Math.abs(y - (bottomY - step)) < 0.02)
-        assert.equal(raised.length, 4, `${label} 底边应有两段高度 ${step.toFixed(2)}px 的凸台（4 个顶点）`)
-        const notchXs = raised.map(([x]) => x).sort((a, b) => a - b)
-        assert.ok(Math.abs((notchXs[2] - notchXs[1]) - 14) < 0.02, `${label} 磁头凹口宽度应为 14px`)
-        assert.ok(Math.abs((notchXs[1] + notchXs[2]) / 2 - width / 2) < 0.02 || anchor !== 'center', `${label} 凹口应居中`)
+        // 底边两段梯形凸台（凸台底面落在 y = h - 描边内缩）+ 中间 14px 磁头凹口（凹口底面抬升 step）
+        const bodyL = res.metrics.earLeft
+        const bodyR = width - res.metrics.earRight
+        const inner = stroke.pts
+          .filter(([x, y]) => Math.abs(y - (bottomY - step)) < 0.02 && x > bodyL + 1 && x < bodyR - 1)
+          .map(([x]) => x)
+          .sort((a, b) => a - b)
+        assert.equal(inner.length, 2, `${label} 磁头凹口应有两个内顶点`)
+        assert.ok(Math.abs((inner[1] - inner[0]) - 14) < 0.02, `${label} 磁头凹口宽度应为 14px`)
+        const bodyMid = (bodyL + bodyR) / 2
+        assert.ok(Math.abs((inner[0] + inner[1]) / 2 - bodyMid) < 0.02, `${label} 凹口应在主体内居中`)
+        const floor = stroke.pts
+          .filter(([x, y]) => Math.abs(y - bottomY) < 0.02 && x > 0 && x < width)
+          .map(([x]) => x)
+          .sort((a, b) => a - b)
+        assert.equal(floor.length, 4, `${label} 两段凸台应各有左右两个底角`)
+        assert.ok(floor[1] - floor[0] > 4 && floor[3] - floor[2] > 4, `${label} 两段凸台底面宽度应大于 4px`)
 
         // 细线态：退化为纯矩形，无耳无凸台
         const lineRes = notch.buildNotchPath({ width, height, variant: 'cassette', anchor, expandRatio: ratio, line: true })
