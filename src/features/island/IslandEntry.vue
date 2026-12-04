@@ -174,6 +174,7 @@ import {
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 
 // [theme:letterpress] begin
+import { provide } from 'vue'
 /** 方印「压印」状态：状态切换时 3 帧 opacity 1 → .55 → 1（共 90ms），不做缩放动画。
     只放状态本身；watch 依赖 capsuleStatus / variant / motionReduced，必须等它们定义之后
     才能注册（见 setup 末尾的新增标记块），否则 watch 首次求值会撞 TDZ。 */
@@ -5471,6 +5472,8 @@ watch(
 onBeforeUnmount(() => {
   if (lpStampTimer !== null) clearTimeout(lpStampTimer)
 })
+/** 湿墨晕散触发信号：LiquidSkin 按 idle → telemetry / question / pulse 判定（design 1.7）。 */
+provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
 // [theme:letterpress] end
 </script>
 

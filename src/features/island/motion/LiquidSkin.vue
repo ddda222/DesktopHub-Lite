@@ -4,6 +4,7 @@ import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 
 // [theme:letterpress] begin
+import { inject } from 'vue'
 import { deckleEdgeCommands } from '../notchPath'
 // [theme:letterpress] end
 
@@ -433,7 +434,7 @@ const contours = computed(() => {
       } else {
         const x1 = bodyX1 + notch.metrics.bottomCorner
         const x2 = Math.max(x1, bodyX2 - notch.metrics.bottomCorner)
-        extra = x2 - x1 >= 8 ? deckleEdgeCommands(h - 0.5, x1, x2, w) : ''
+        extra = x2 - x1 >= 8 ? deckleInkPath(deckleEdgeCommands(h - 0.5, x1, x2, w)) : ''
       }
     }
     // [theme:letterpress] end
@@ -549,7 +550,8 @@ const contours = computed(() => {
       ` L ${x1} ${yb} A ${r} ${r} 0 0 1 .5 ${yb - r} V ${r} A ${r} ${r} 0 0 1 ${x1} .5 Z`
     const sheen = `M ${x1} 1.35 H ${x2}`
     const hem = `M ${Math.max(x1, w * .16)} ${yb - 4.6} H ${Math.min(x2, w * .84)}`
-    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: `M 6 ${midY} H ${Math.max(6, w - 6)}`, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+    // extra 交给湿墨线（.lp-ink）：与外壳底边同一条撕边折线，自左向右；细线态不给墨线。
+    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: line ? '' : deckleInkPath(deckle), ruler: `M 6 ${midY} H ${Math.max(6, w - 6)}`, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
   }
   // [theme:letterpress] end
   // [theme:clay] begin
@@ -587,9 +589,21 @@ const contours = computed(() => {
 const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.strokePath : contours.value.facePath))
 // [theme:letterpress] begin
 /**
+ * 撕边折线在轮廓里是接在已有当前点之后的 `L` 指令串；单独当 <path d> 用时必须先有 `M`，
+ * 否则浏览器直接丢弃整条路径（控制台报 "Expected moveto path command"）。
+ */
+function deckleInkPath(cmds: string): string {
+  return cmds.startsWith('L ') ? `M ${cmds.slice(2)}` : cmds
+}
+/**
  * 湿墨晕散：一条沿底边撕边的墨线，仅在胶囊状态从 idle 变为 telemetry / question / pulse 时触发。
  * 160ms 内 strokeDashoffset 由满长归零，opacity .9 → .35 后保持；稳态零 rAF、零常驻节点。
+ *
+ * 触发信号由 IslandEntry 通过 provide 传入真实的 capsuleStatus.kind（'letterpress-ink-kind'）；
+ * breathState 只有 idle / expanding / working / question，telemetry 与 pulse 恒为 idle，无法区分，
+ * 所以不能用它当触发源。没有 provide（其它宿主）时不触发，零开销。
  */
+const lpInkKind = inject<{ readonly value: string } | null>('letterpress-ink-kind', null)
 const inkEl = ref<SVGPathElement | null>(null)
 const inkActive = ref(false)
 let inkTween: gsap.core.Tween | null = null
@@ -655,7 +669,7 @@ const showInkBleed = computed(() =>
 )
 
 watch(
-  () => props.breathState,
+  () => lpInkKind?.value ?? 'idle',
   (next, prev) => {
     if (props.variant !== 'letterpress') return
     if (props.shape === 'line' || isMotionReduced()) {
@@ -663,8 +677,8 @@ watch(
       inkActive.value = false
       return
     }
-    // 触发条件：状态从 idle 变为 telemetry / question / pulse（pulse 由 IslandEntry 映射为 working / question）。
-    const triggered = prev === 'idle' && next !== 'idle' && next !== 'expanding'
+    // 触发条件（design 1.7）：胶囊状态从 idle 变为 telemetry / question / pulse。
+    const triggered = prev === 'idle' && (next === 'telemetry' || next === 'question' || next === 'pulse')
     if (!triggered) return
     inkActive.value = true
     nextTick(() => {
