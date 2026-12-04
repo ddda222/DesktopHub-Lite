@@ -583,7 +583,6 @@ const contours = computed(() => {
 })
 
 const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.strokePath : contours.value.facePath))
-
 // [theme:letterpress] begin
 /**
  * 湿墨晕散：一条沿底边撕边的墨线，仅在胶囊状态从 idle 变为 telemetry / question / pulse 时触发。
