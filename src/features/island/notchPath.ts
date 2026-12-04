@@ -388,12 +388,12 @@ export function computeNotchEarMetrics(
   // [theme:cassette] end
   // [theme:bamboo] begin
   if (variant === 'bamboo') {
-    // 竹简：无耳翼；底角是贴顶形态的卷轴圆头（细线态退化为 2px）。
+    // 竹简：无耳翼；底角是贴顶形态的 2px「简端」斜切（细线态同为 2px）。
     return {
       earLeft: 0,
       earRight: 0,
       earHeight: 0,
-      bottomCorner: Math.min(line ? 2 : BAMBOO_SCROLL_MAX_RADIUS, usableH)
+      bottomCorner: Math.min(BAMBOO_END_CHAMFER, usableH)
     }
   }
   // [theme:bamboo] end
