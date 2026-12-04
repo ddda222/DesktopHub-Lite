@@ -10,6 +10,7 @@
  * 第 0 步只放空表骨架：5 套新主题此刻没有任何覆盖，外观与 standard 完全一致。
  * 第 1 步各主题 worker 只在自己标记块内填写参数（数值取设计文档各主题 x.6 节），不要动类型与读取点。
  */
+import { ref } from 'vue'
 import type { ThemeMode } from './themes'
 import type { MotionMode } from './motions'
 import type { MotionPreset } from './motionPresets'
@@ -168,13 +169,23 @@ export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverri
 }
 
 /**
+ * 当前生效主题 id 的响应式来源（第十二轮接线修复）。
+ *
+ * `data-theme` 只是 DOM 属性，主题切换不经过任何 Vue 响应式源，所以原先只在 motionMode 变化时重算的
+ * `activeMotionPreset` / `motionPreset` 在切主题后不会更新。store 的 `applyTheme()` 末尾写入本 ref，
+ * 依赖它的 computed 即可随主题切换重算。这里不 import `@/store`（会与 motionPresets 形成循环依赖）。
+ */
+export const activeThemeMode = ref<string>('')
+
+/**
  * 读取当前生效主题的覆盖条目。
- * 统一从根元素 `data-theme` 读取（与 CSS 令牌层同一来源，已由 store 的 applyTheme 解析 system / 旧值）；
- * 读取失败（SSR / 单测无 DOM）时返回 undefined，即「无覆盖」。
+ * 优先读响应式 `activeThemeMode`（store 的 applyTheme 已解析 system / 旧值）；
+ * 未写入时（SSR / 单测 / 脚本离线加载）退回根元素 `data-theme`，再失败即「无覆盖」。
  */
 export function readActiveThemeMotionOverride(): ThemeMotionOverride | undefined {
-  if (typeof document === 'undefined') return undefined
-  const theme = document.documentElement?.dataset?.theme
+  const theme =
+    activeThemeMode.value ||
+    (typeof document === 'undefined' ? undefined : document.documentElement?.dataset?.theme)
   return theme ? THEME_MOTION_OVERRIDES[theme as ThemeMode] : undefined
 }
 

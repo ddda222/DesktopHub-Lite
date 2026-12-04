@@ -39,6 +39,7 @@ import {
 } from './orcaActivity'
 import { useIslandEffects, type IslandCue } from './motion/useIslandEffects'
 import { getMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
+import { activeThemeMode, applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/themeMotion'
 import {
   computeDismissPull,
   shouldAutoCollapseOnWindowBlur,
@@ -1286,7 +1287,12 @@ const keepTaskOpen = computed(() => ocrPanelOpen.value || viewingOrcaActivity.va
    (page.value === 'clipboard' && readingExplanation.value))))
 const appearance = computed(() => state.ui.islandAppearance)
 const motionMode = computed<MotionMode>(() => normalizeMotionMode(appearance.value.motion))
-const motionPreset = computed(() => getMotionPreset(motionMode.value))
+// 先按 motionMode 查，再按当前主题覆盖（第十二轮）。读 activeThemeMode 让主题切换也触发重算：
+// data-theme 只是 DOM 属性，不经过任何 Vue 响应式源。
+const motionPreset = computed(() => {
+  void activeThemeMode.value
+  return applyThemeMotionPreset(getMotionPreset(motionMode.value), readActiveThemeMotionOverride())
+})
 const shellTransition = computed(() => selectShellTransition({
   isDesktop,
   tucked: tucked.value,

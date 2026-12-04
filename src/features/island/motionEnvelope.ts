@@ -143,6 +143,8 @@ export function resolveThreeStageSpring(
 ): ThreeStageSpringSpec {
   // 先按 motionMode 算出基准，再按当前主题覆盖（第十二轮；无覆盖时与原来完全一致）。
   const base = resolveThreeStageSpringByMode(motionMode, stage, reducedMotion)
+  // 「减弱动效」与「极速瞬切」下不套主题覆盖：主题不能凌驾于用户的动效偏好之上。
+  if (reducedMotion || motionMode === 'flicker') return base
   const override = readThemeThreeStageSpring(stage, readActiveThemeMotionOverride())
   return override ? { ...base, ...override } : base
 }

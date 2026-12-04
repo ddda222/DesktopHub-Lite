@@ -9,6 +9,7 @@
 import { computed, reactive, watch } from 'vue'
 import { host, newRequestId } from '@/lib/desktop/host'
 import { isDarkThemeMode, normalizeThemeMode } from '@/lib/themes'
+import { activeThemeMode } from '@/lib/themeMotion'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import { isMotionMode, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { computeReorderedAppIds } from '@/features/island/contextMenuPosition'
@@ -1274,6 +1275,8 @@ function applyTheme(): void {
   const mode = normalizeThemeMode(state.settings.theme)
   const resolved = mode === 'system' ? (prefersDark.matches ? 'dark' : 'light') : mode
   document.documentElement.dataset.theme = resolved
+  // 第十二轮：同步响应式主题源，让按主题覆盖的动效预设随主题切换重算。
+  activeThemeMode.value = resolved
 }
 
 function applyMotion(): void {
