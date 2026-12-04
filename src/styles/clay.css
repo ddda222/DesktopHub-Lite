@@ -1,1 +1,150 @@
-/* 第十二轮新主题「clay」全站结构层样式（由 src/styles/global.ts 末尾引入）。第 0 步仅建空文件，样式由第 1 步实现。 */
+/* 第十二轮新主题「陶土手作」（clay）全站结构层样式（由 src/styles/global.ts 末尾引入）。 */
+
+/* ── 令牌层：只在本块内定义 clay 的全部 CSS 变量（变量名与 tokens.css 的 neon / mecha 块一致） ── */
+:root[data-theme='clay'] {
+  color-scheme: dark;
+
+  /* 圆角：厚实的泥坯圆角 */
+  --r-bar: 16px;
+  --r-pop: 18px;
+  --r-card: 18px;
+  --r-tile: 14px;
+  --r-chip: 12px;
+  --dur-fast: 120ms;
+  --dur: 180ms;
+
+  /* 底：深焙陶土 */
+  --page-bg: #211814;
+  --stage-1: #2a1f1a;
+  --stage-2: #1a120f;
+
+  --bar-bg: #2a1f1a;
+  --bar-border: rgba(243, 230, 210, 0.16);
+  --bar-shadow: 0 4px 0 #120c0a;
+
+  /* 面：泥坯厚底（无模糊的实心厚底座 + 顶部 1px 釉高光） */
+  --surface: #2a1f1a;
+  --surface-2: #35271f;
+  --surface-3: #3d2d24;
+  --pane-surface: var(--surface-2);
+
+  /* 凹槽 */
+  --well-bg: #1a120f;
+  --well-shadow: inset 0 2px 0 #120c0a, inset 0 -1px 0 rgba(243, 230, 210, 0.08);
+
+  --tile-surface: #35271f;
+  --tile-shadow: inset 0 1px 0 rgba(243, 230, 210, 0.14), 0 3px 0 #1f1612;
+  --tile-hover-shadow: inset 0 1px 0 rgba(243, 230, 210, 0.26), 0 4px 0 #1f1612;
+
+  --hover: rgba(243, 230, 210, 0.08);
+  --active: rgba(63, 183, 154, 0.22);
+
+  /* 釉：奶油釉文字 */
+  --text: #f6ecdc;
+  --text-2: #d8c6ae;
+  --text-3: #a8937b;
+
+  --line: rgba(243, 230, 210, 0.14);
+  --line-strong: rgba(243, 230, 210, 0.3);
+
+  /* 铜绿点缀 */
+  --accent: #3fb79a;
+  --accent-hover: #5fd0b3;
+  --accent-weak: rgba(63, 183, 154, 0.18);
+  --accent-text: #0f1f1b;
+
+  --danger: #e8795f;
+  --danger-weak: rgba(232, 121, 95, 0.2);
+  --danger-text: #1f0d08;
+  --warning: #e3a84a;
+  --warning-weak: rgba(227, 168, 74, 0.2);
+  --success: #7fc98f;
+  --success-weak: rgba(127, 201, 143, 0.2);
+
+  --pop-bg: #2a1f1a;
+  --pop-border: rgba(243, 230, 210, 0.2);
+  --pop-shadow: 0 5px 0 #120c0a;
+
+  --thumb-bg: #3d2d24;
+  --island-rim: #a8937b;
+  --island-top-sheen: rgba(243, 230, 210, 0.34);
+  --island-hem-a: rgba(243, 230, 210, 0.16);
+  --island-hem-b: rgba(243, 230, 210, 0.82);
+  --seg-thumb-shadow: 0 2px 0 #120c0a;
+  --switch-knob-shadow: 0 2px 0 #1f5c4c;
+  --particle-color: #f3e6d2;
+
+  /* 主题专属 */
+  --clay-thick: #1a120f;
+  --clay-glaze: #f3e6d2;
+}
+
+/* ── 字体与数字：饱满的 600–700 字重 ── */
+:root[data-theme='clay'] body {
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  font-weight: 600;
+}
+:root[data-theme='clay'] .num,
+:root[data-theme='clay'] .mono,
+:root[data-theme='clay'] .metric-value,
+:root[data-theme='clay'] .clock-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 设置页开关「泥槽 + 釉珠」 ── */
+:root[data-theme='clay'] .settings-ui .switch {
+  width: 40px;
+  height: 24px;
+  border: 0;
+  border-radius: 12px;
+  background: #1a120f;
+  box-shadow: inset 0 2px 0 #120c0a, inset 0 -1px 0 rgba(243, 230, 210, 0.08);
+}
+:root[data-theme='clay'] .settings-ui .switch:hover:not(:disabled):not(.is-on) {
+  box-shadow: inset 0 2px 0 #120c0a, inset 0 0 0 1.5px rgba(243, 230, 210, 0.34);
+}
+:root[data-theme='clay'] .settings-ui .switch-knob {
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #9be8d2, #3fb79a 60%, #2a8a73);
+  box-shadow: 0 2px 0 #1f5c4c;
+}
+:root[data-theme='clay'] .settings-ui .switch.is-on {
+  background: #1a120f;
+  border-color: transparent;
+  box-shadow: inset 0 2px 0 #120c0a, inset 0 0 0 1.5px #3fb79a;
+}
+:root[data-theme='clay'] .settings-ui .switch.is-on .switch-knob {
+  left: 19px;
+  background: radial-gradient(circle at 35% 30%, #9be8d2, #3fb79a 60%, #2a8a73);
+  box-shadow: 0 2px 0 #1f5c4c;
+}
+:root[data-theme='clay'] .settings-ui .switch-row:has(input:focus-visible) .switch {
+  outline: 2px solid #f3e6d2;
+  outline-offset: 2px;
+}
+:root[data-theme='clay'] .settings-ui .switch-row:has(input:disabled) .switch {
+  filter: saturate(0.25);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── 厚底座：按钮 / 卡片 / 弹层用实心厚底代替模糊投影（不改变任何状态可见差异） ── */
+:root[data-theme='clay'] .settings-ui .btn,
+:root[data-theme='clay'] .pop,
+:root[data-theme='clay'] .toast {
+  box-shadow: inset 0 1px 0 rgba(243, 230, 210, 0.14), 0 4px 0 #120c0a;
+}
+:root[data-theme='clay'] .settings-ui .btn:active:not(:disabled) {
+  box-shadow: inset 0 1px 0 rgba(243, 230, 210, 0.1), 0 1px 0 #120c0a;
+  transform: translateY(3px);
+}
+:root[data-theme='clay'] .pop .seg-btn.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #1f5c4c;
+}
