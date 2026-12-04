@@ -289,6 +289,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
+  if (variant.value === 'racing') return 'neon'
   // [theme:racing] end
   return 'cool'
 })
@@ -1689,7 +1690,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
   bamboo: undefined,
   // [theme:bamboo] end
   // [theme:racing] begin
-  racing: undefined,
+  racing: 2,
   // [theme:racing] end
 }
 const floatingShellRadius: Record<IslandVariant, number> = {
@@ -1707,7 +1708,7 @@ const floatingShellRadius: Record<IslandVariant, number> = {
   bamboo: 18,
   // [theme:bamboo] end
   // [theme:racing] begin
-  racing: 18,
+  racing: 2,
   // [theme:racing] end
 }
 
@@ -1724,6 +1725,8 @@ const cornerRadius = computed(() => {
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
+  // 疾速赛车：悬浮剪影由 SVG 承担（前倾平行四边形），宿主圆角取 2px 硬角，避免圆角底板从斜边外露。
+  if (variant.value === 'racing') return Math.min(2, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:racing] end
   const base = expanded.value
     ? (telemetry.value ? 12 : variant.value === 'neon' ? 20 : 18)
@@ -4164,10 +4167,12 @@ function appendNotchRegions(
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
+  // 疾速赛车：轮廓为前倾平行四边形，斜边只向内收，HRGN 保持不小于可见轮廓的外包矩形（bodyR = 2）。
+  // 绝不为贴合斜边缩小 HRGN，否则会裁掉右侧徽标。
   // [theme:racing] end
   const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
-    : variant.value === 'blueprint'
+    : variant.value === 'blueprint' || variant.value === 'racing'
       ? 2
       : Math.round(metrics.bottomCorner)
   pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
@@ -4380,7 +4385,7 @@ function queueGeometry(): void {
           // [theme:racing] end
           const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
-            : variant.value === 'blueprint'
+            : variant.value === 'blueprint' || variant.value === 'racing'
               ? 2
               : variant.value === 'telemetry'
                 ? 12
