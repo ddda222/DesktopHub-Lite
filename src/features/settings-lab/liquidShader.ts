@@ -135,15 +135,61 @@ const BASE_MATERIALS: Record<Exclude<ThemeMode, 'letterpress' | 'clay' | 'casset
 }
 
 /**
- * 第十二轮 5 套新主题：第 0 步仅补齐类型（暂沿用 dark），
- * 专属配色由第 2 步（设计文档 8.3 节）统一补，届时把对应键改成独立条目即可。
+ * 第十二轮 5 套新主题：RGB 数组由各主题 `src/styles/<id>.css` 顶部令牌块换算（0–1）
+ * （bgA=--page-bg / bgB=--surface-2 / core=--surface-3 / rim=--text / accent=--accent）。
+ * 竹简用 inkStyle=1（宣纸水墨晕染感），其余 0。
  */
 const NEW_THEME_MATERIALS: Record<'letterpress' | 'clay' | 'cassette' | 'bamboo' | 'racing', LiquidMaterial> = {
-  letterpress: BASE_MATERIALS.dark,
-  clay: BASE_MATERIALS.dark,
-  cassette: BASE_MATERIALS.dark,
-  bamboo: BASE_MATERIALS.dark,
-  racing: BASE_MATERIALS.dark
+  letterpress: {
+    bgA: [0.063, 0.055, 0.043],
+    bgB: [0.11, 0.098, 0.078],
+    core: [0.141, 0.125, 0.102],
+    rim: [0.945, 0.918, 0.851],
+    accent: [0.851, 0.263, 0.184],
+    dispersion: 0.6,
+    isLight: false,
+    inkStyle: 0
+  },
+  clay: {
+    bgA: [0.129, 0.094, 0.078],
+    bgB: [0.208, 0.153, 0.122],
+    core: [0.239, 0.176, 0.141],
+    rim: [0.965, 0.925, 0.863],
+    accent: [0.247, 0.718, 0.604],
+    dispersion: 0.62,
+    isLight: false,
+    inkStyle: 0
+  },
+  cassette: {
+    bgA: [0.063, 0.067, 0.078],
+    bgB: [0.122, 0.129, 0.153],
+    core: [0.165, 0.176, 0.208],
+    rim: [0.953, 0.945, 0.925],
+    accent: [1.0, 0.478, 0.102],
+    dispersion: 0.74,
+    isLight: false,
+    inkStyle: 0
+  },
+  bamboo: {
+    bgA: [0.043, 0.055, 0.039],
+    bgB: [0.09, 0.11, 0.078],
+    core: [0.118, 0.141, 0.098],
+    rim: [0.914, 0.925, 0.812],
+    accent: [0.784, 0.271, 0.184],
+    dispersion: 0.66,
+    isLight: false,
+    inkStyle: 1
+  },
+  racing: {
+    bgA: [0.031, 0.035, 0.043],
+    bgB: [0.082, 0.09, 0.11],
+    core: [0.114, 0.125, 0.153],
+    rim: [0.961, 0.969, 0.98],
+    accent: [1.0, 0.165, 0.165],
+    dispersion: 0.9,
+    isLight: false,
+    inkStyle: 0
+  }
 }
 
 const MATERIALS: Record<ThemeMode, LiquidMaterial> = {

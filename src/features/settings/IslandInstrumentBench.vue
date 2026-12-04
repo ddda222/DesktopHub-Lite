@@ -47,6 +47,11 @@ const variant = computed<NotchVariant>(() => {
     case 'blueprint':
     case 'neon':
     case 'liquid-glass':
+    case 'letterpress':
+    case 'clay':
+    case 'cassette':
+    case 'bamboo':
+    case 'racing':
       return props.theme
     default:
       return 'standard'
