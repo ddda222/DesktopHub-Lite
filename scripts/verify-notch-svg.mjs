@@ -268,6 +268,119 @@ test('cassette 轮廓断言', () => {
 
 test('bamboo 轮廓断言', () => {
   // [theme:bamboo] begin
+  const anchors = ['left', 'center', 'right']
+  const ratios = [0, 0.5, 1]
+  const sizes = [
+    { width: 280, height: 34 },
+    { width: 320, height: 64 },
+    { width: 420, height: 300 }
+  ]
+  const parse = (pathStr) => {
+    const tokens = pathStr.trim().split(/\s+/)
+    const pts = []
+    let i = 0
+    while (i < tokens.length) {
+      const cmd = tokens[i]
+      if (cmd === 'M' || cmd === 'L') {
+        pts.push({ cmd, x: Number(tokens[i + 1]), y: Number(tokens[i + 2]) })
+        i += 3
+      } else if (cmd === 'H') {
+        const prev = pts[pts.length - 1]
+        pts.push({ cmd, x: Number(tokens[i + 1]), y: prev ? prev.y : 0 })
+        i += 2
+      } else if (cmd === 'V') {
+        const prev = pts[pts.length - 1]
+        pts.push({ cmd, x: prev ? prev.x : 0, y: Number(tokens[i + 1]) })
+        i += 2
+      } else if (cmd === 'A') {
+        pts.push({
+          cmd,
+          rx: Number(tokens[i + 1]),
+          ry: Number(tokens[i + 2]),
+          x: Number(tokens[i + 6]),
+          y: Number(tokens[i + 7])
+        })
+        i += 8
+      } else if (cmd === 'Z') {
+        i += 1
+      } else {
+        throw new Error(`bamboo 轮廓出现未预期指令 ${cmd}`)
+      }
+    }
+    return pts
+  }
+
+  for (const { width, height } of sizes) {
+    for (const anchor of anchors) {
+      for (const expandRatio of ratios) {
+        for (const line of [false, true]) {
+          const tag = `bamboo/${anchor}/${width}x${height}/ratio=${expandRatio}/line=${line}`
+          const res = notch.buildNotchPath({ width, height, variant: 'bamboo', anchor, expandRatio, line })
+          // 全部为 A / H / V / L / M / Z，无 C 贝塞尔
+          assert.equal(/\bC\s/.test(res.strokePath), false, `${tag} 不应引入 C 贝塞尔曲线`)
+          assert.equal(/\bC\s/.test(res.fillPath), false, `${tag} fillPath 不应引入 C 贝塞尔曲线`)
+          // 无耳翼
+          assert.equal(res.metrics.earLeft, 0, `${tag} earLeft 应为 0`)
+          assert.equal(res.metrics.earRight, 0, `${tag} earRight 应为 0`)
+          assert.equal(res.metrics.earHeight, 0, `${tag} earHeight 应为 0`)
+          assert.equal(res.metrics.bottomCorner, 2, `${tag} 底角应为 2px 简端斜切`)
+
+          for (const n of extractPathNumbers(res.strokePath).concat(extractPathNumbers(res.fillPath))) {
+            assert.ok(Number.isFinite(n) && n >= 0, `${tag} 出现非法或负坐标 ${n}`)
+            assert.ok(n <= Math.max(width, height), `${tag} 坐标 ${n} 超出外壳包围盒`)
+          }
+
+          const stroke = parse(res.strokePath)
+          const fill = parse(res.fillPath)
+          for (const pt of [...stroke, ...fill]) {
+            assert.ok(pt.x >= 0 && pt.x <= width, `${tag} x=${pt.x} 越界`)
+            assert.ok(pt.y >= 0 && pt.y <= height, `${tag} y=${pt.y} 越界`)
+          }
+
+          // fillPath 与 strokePath 共享同一条数学连续路径：fill = stroke + 贴屏顶边闭合
+          assert.equal(res.fillPath.startsWith(res.strokePath), true, `${tag} fillPath 必须以 strokePath 为前缀`)
+          assert.equal(res.fillPath.endsWith(`L ${width} 0 L 0 0 Z`), true, `${tag} fillPath 应沿贴屏顶边 y = 0 闭合`)
+
+          // 贴屏顶边：strokePath 两端都在 y = 0.5（描边中心线内缩），顶边无描边、无外扩
+          // 贴屏顶边无描边：非贴屏侧的端点止于 y = 0.5（描边中心线内缩），不越过 y = 0
+          if (anchor !== 'left') assert.equal(stroke[0].y, 0.5, `${tag} 起点应在 y = 0.5`)
+          if (anchor !== 'right') assert.equal(stroke[stroke.length - 1].y, 0.5, `${tag} 终点应在 y = 0.5`)
+
+          // 形状特征：贴屏侧平直（无斜切），远离屏幕的底角是 2px 斜切
+          const bottomPts = stroke.filter(pt => pt.y === height - 0.5)
+          if (anchor === 'left') {
+            assert.equal(stroke[0].cmd, 'M', `${tag} anchor=left 起点应为底边贴屏端`)
+            assert.equal(stroke[0].x, 0, `${tag} anchor=left 底边应顶到 x = 0`)
+            assert.equal(stroke.some(pt => pt.cmd === 'A'), false, `${tag} 贴顶形态不应有 A 弧`)
+          } else if (anchor === 'right') {
+            assert.equal(stroke[stroke.length - 1].x, width, `${tag} anchor=right 应贴到 x = ${width}`)
+            assert.equal(bottomPts[bottomPts.length - 1].x, width, `${tag} anchor=right 底边应顶到 x = ${width}`)
+          } else {
+            assert.equal(stroke[0].x, 0, `${tag} anchor=center 左侧壁应贴 x = 0`)
+            assert.equal(stroke[stroke.length - 1].x, width - 0.5, `${tag} anchor=center 右侧壁应在 x = ${width - 0.5}`)
+            assert.equal(bottomPts[0].x, 2, `${tag} 左下简端斜切应为 2px`)
+            assert.equal(bottomPts[bottomPts.length - 1].x, width - 2, `${tag} 右下简端斜切应为 2px`)
+          }
+        }
+      }
+    }
+  }
+
+  // 悬浮形态：左右两端半圆卷轴（半径 = 高/2，封顶 22px），上下直边平直
+  const floating = notch.buildBambooContour({ width: 360, height: 34, anchor: 'center', floating: true, line: false, inset: 0.5 })
+  assert.equal(floating.scrollRadius, 17, '收起态悬浮卷轴半径应为 17px')
+  assert.equal(floating.fillPath, floating.strokePath, '悬浮形态 fillPath 与 strokePath 应完全一致')
+  const arcs = parse(floating.strokePath).filter(pt => pt.cmd === 'A')
+  assert.equal(arcs.length, 2, '悬浮形态应有左右两条 A 半圆卷轴')
+  for (const arc of arcs) {
+    assert.equal(arc.rx, 17)
+    assert.equal(arc.ry, 17)
+  }
+  const tall = notch.buildBambooContour({ width: 528, height: 400, anchor: 'center', floating: true, line: false, inset: 0.5 })
+  assert.equal(tall.scrollRadius, 22, '展开态卷轴半径应封顶 22px')
+  for (const pt of parse(tall.strokePath)) {
+    assert.ok(pt.x >= 0 && pt.x <= 528 && pt.y >= 0 && pt.y <= 400, '悬浮形态坐标越界')
+  }
   // [theme:bamboo] end
 })
 
