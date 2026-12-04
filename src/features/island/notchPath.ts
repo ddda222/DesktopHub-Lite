@@ -22,6 +22,7 @@
 // [theme:bamboo] end
 
 // [theme:racing] begin
+import { buildRacingContour } from './contours/racing'
 // [theme:racing] end
 
 export type NotchVariant =
@@ -290,6 +291,11 @@ export function computeNotchEarMetrics(
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
+  // 疾速赛车：前倾平行四边形无融合耳翼（ear = 0），底部只有 2px 硬角；斜边向内收，不影响 HRGN 外包矩形。
+  if (variant === 'racing') {
+    ear = 0
+    bot = 2
+  }
   // [theme:racing] end
 
   return {
@@ -329,6 +335,9 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
+  if (variant === 'racing') {
+    return buildRacingContour(rawW, rawH, anchor, expandRatio, line, s)
+  }
   // [theme:racing] end
 
   const w = rawW
