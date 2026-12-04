@@ -72,7 +72,7 @@ function buildClayNotchContourInline(
   const sagHalf = Math.round(Math.min(span / 2, span * 0.3) * 100) / 100
   const midX = Math.round(((bx0 + bx1) / 2) * 100) / 100
   const bottomSegs = sag > 0.01 && sagHalf > 1
-    ? [`H ${fmt(bx0 + sagHalf)}`, `Q ${fmt(midX)} ${fmt(yBot + sag)} ${fmt(bx1 - sagHalf)} ${fmt(yBase)}`, `H ${fmt(bx1)}`]
+    ? [`H ${fmt(bx0 + sagHalf)}`, `Q ${fmt(midX)} ${fmt(yBase + sag * 2)} ${fmt(bx1 - sagHalf)} ${fmt(yBase)}`, `H ${fmt(bx1)}`]
     : [`H ${fmt(bx1)}`]
 
   const contour: string[] = []

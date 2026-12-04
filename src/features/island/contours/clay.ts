@@ -113,7 +113,7 @@ export function buildClayFloatingContour(params: ClayContourParams & { inset?: n
   const y0 = s
   const x1 = w - s
   const y1 = h - s
-  const sag = line ? 0 : r2(CLAY_SAG * (1 - t))
+  const sag = line ? 0 : r2(Math.min(CLAY_SAG * (1 - t), (y1 - y0) * 0.2))
   const r = resolveClayCornerRadii(line ? 0 : t, x1 - x0, y1 - y0, sag)
   const k = CLAY_CORNER_TENSION
   // 底边直线段落在 yBase，底边中段二次曲线垂到 y1（最低点恰为 sag）
@@ -145,7 +145,7 @@ export function buildClayFloatingContour(params: ClayContourParams & { inset?: n
   const tl2 = push('topLeft', cx0 - r.topLeft * k, y0)
 
   const bottomSegs = sag > 0.01 && sagHalf > 1
-    ? [`H ${fmt(bx1 - sagHalf)}`, `Q ${fmt(midX)} ${fmt(y1 + sag)} ${fmt(bx0 + sagHalf)} ${fmt(yBase)}`, `H ${fmt(bx0)}`]
+    ? [`H ${fmt(bx1 - sagHalf)}`, `Q ${fmt(midX)} ${fmt(yBase + sag * 2)} ${fmt(bx0 + sagHalf)} ${fmt(yBase)}`, `H ${fmt(bx0)}`]
     : [`H ${fmt(bx0)}`]
 
   const face = [
@@ -203,7 +203,7 @@ export function buildClayNotchContour(params: ClayContourParams & { inset?: numb
   const sagHalf = r2(Math.min(span / 2, span * 0.3))
   const midX = r2((bx0 + bx1) / 2)
   const bottomSegs = sag > 0.01 && sagHalf > 1
-    ? [`H ${fmt(bx0 + sagHalf)}`, `Q ${fmt(midX)} ${fmt(yBot + sag)} ${fmt(bx1 - sagHalf)} ${fmt(yBase)}`, `H ${fmt(bx1)}`]
+    ? [`H ${fmt(bx0 + sagHalf)}`, `Q ${fmt(midX)} ${fmt(yBase + sag * 2)} ${fmt(bx1 - sagHalf)} ${fmt(yBase)}`, `H ${fmt(bx1)}`]
     : [`H ${fmt(bx1)}`]
 
   const contour: string[] = []

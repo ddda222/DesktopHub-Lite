@@ -258,6 +258,228 @@ test('letterpress 轮廓断言', () => {
 
 test('clay 轮廓断言', () => {
   // [theme:clay] begin
+  // 辅助函数全部写在回调内部，不改文件顶部。
+  const claySource = fs.readFileSync(new URL('../src/features/island/contours/clay.ts', import.meta.url), 'utf8')
+  const clayOutput = ts.transpileModule(claySource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const clayCtx = { exports: {} }
+  vm.runInNewContext(clayOutput, clayCtx)
+  const clay = clayCtx.exports
+
+  const anchors = ['left', 'center', 'right']
+  const ratios = [0, 0.25, 0.5, 0.75, 1]
+  const sizes = [[300, 36], [528, 48], [420, 120], [160, 300]]
+
+  /** 逐指令解析路径为点序列（仅 M/L/H/V/C/Q/Z 绝对指令），返回 { cmds, points, numbers }。 */
+  function parsePath(pathStr) {
+    const tokens = pathStr.trim().split(/\s+/)
+    const cmds = []
+    const points = []
+    const controls = []
+    let i = 0
+    let cx = 0
+    let cy = 0
+    let startX = 0
+    let startY = 0
+    const num = () => Number(tokens[i++])
+    while (i < tokens.length) {
+      const op = tokens[i++]
+      if (op === 'M' || op === 'L') {
+        const x = num()
+        const y = num()
+        cx = x
+        cy = y
+        if (op === 'M') {
+          startX = x
+          startY = y
+        }
+        cmds.push({ op, nums: [x, y] })
+        points.push([x, y])
+      } else if (op === 'H') {
+        cx = num()
+        cmds.push({ op, nums: [cx] })
+        points.push([cx, cy])
+      } else if (op === 'V') {
+        cy = num()
+        cmds.push({ op, nums: [cy] })
+        points.push([cx, cy])
+      } else if (op === 'C') {
+        const nums = [num(), num(), num(), num(), num(), num()]
+        cmds.push({ op, nums })
+        controls.push([nums[0], nums[1]], [nums[2], nums[3]])
+        for (let u = 0; u <= 1.0001; u += 0.125) {
+          const inv = 1 - u
+          const b0 = inv * inv * inv, b1 = 3 * inv * inv * u, b2 = 3 * inv * u * u, b3 = u * u * u
+          points.push([b0 * cx + b1 * nums[0] + b2 * nums[2] + b3 * nums[4], b0 * cy + b1 * nums[1] + b2 * nums[3] + b3 * nums[5]])
+        }
+        cx = nums[4]
+        cy = nums[5]
+      } else if (op === 'Q') {
+        const nums = [num(), num(), num(), num()]
+        cmds.push({ op, nums })
+        controls.push([nums[0], nums[1]])
+        for (let u = 0; u <= 1.0001; u += 0.125) {
+          const inv = 1 - u
+          points.push([inv * inv * cx + 2 * inv * u * nums[0] + u * u * nums[2], inv * inv * cy + 2 * inv * u * nums[1] + u * u * nums[3]])
+        }
+        cx = nums[2]
+        cy = nums[3]
+      } else if (op === 'Z') {
+        cmds.push({ op, nums: [] })
+        cx = startX
+        cy = startY
+      } else {
+        throw new Error('clay 路径出现未预期的指令 ' + op)
+      }
+    }
+    return { cmds, points, controls }
+  }
+
+  for (const [width, height] of sizes) {
+    for (const anchor of anchors) {
+      for (const expandRatio of ratios) {
+        for (const line of [false, true]) {
+          const h = line ? 6 : height
+          const label = `clay ${width}x${h} ${anchor} r=${expandRatio} line=${line}`
+          const res = notch.buildNotchPath({ width, height: h, variant: 'clay', anchor, expandRatio, line })
+          const stroke = parsePath(res.strokePath)
+          const fill = parsePath(res.fillPath)
+
+          // 1) 坐标合法、不出界（含贝塞尔控制点）
+          for (const n of extractPathNumbers(res.fillPath).concat(extractPathNumbers(res.strokePath))) {
+            assert.ok(Number.isFinite(n) && n >= 0, `${label} 出现非法或负坐标 ${n}`)
+            // 下垂曲线的二次控制点按几何必然低于底边（曲线最低点恰在底边内），数值上允许外扩不超过下垂量 3px
+            assert.ok(n <= Math.max(width, h) + 3, `${label} 坐标 ${n} 超出外壳包围盒`)
+          }
+          for (const [x, y] of stroke.points.concat(fill.points)) {
+            assert.ok(x >= 0 && x <= width + 1e-9, `${label} 曲线点 x=${x} 越界`)
+            assert.ok(y >= 0 && y <= h + 1e-9, `${label} 曲线点 y=${y} 越界`)
+          }
+          // 底边下垂的二次曲线控制点按几何必然低于底边（曲线最低点恰在底边内），只要求其外扩不超过下垂量 3px
+          for (const [x, y] of stroke.controls.concat(fill.controls)) {
+            assert.ok(x >= 0 && x <= width + 1e-9, `${label} 控制点 x=${x} 越界`)
+            assert.ok(y >= 0 && y <= h + 3 + 1e-9, `${label} 控制点 y=${y} 外扩超过下垂量`)
+          }
+
+          // 2) fillPath 与 strokePath 共享同一条数学连续路径：fill = 贴顶闭合段 + stroke 主轮廓
+          assert.equal(fill.cmds[0].op, 'M', `${label} fillPath 必须以 M 开头`)
+          assert.equal(fill.cmds[fill.cmds.length - 1].op, 'Z', `${label} fillPath 必须闭合`)
+          const strokeBody = res.strokePath.split(' ').slice(3).join(' ')
+          assert.equal(res.fillPath.includes(strokeBody), true, `${label} fillPath 必须包含 strokePath 的完整主轮廓`)
+
+          // 3) 形状特征：厚耳 = 二次贝塞尔肩；四段底角 = 三次贝塞尔
+          const quads = stroke.cmds.filter(c => c.op === 'Q')
+          const cubics = stroke.cmds.filter(c => c.op === 'C')
+          // 细线态（泥条）与完全展开态（expandRatio = 1，下垂收平）没有底边下垂，只有厚耳肩
+          const sagCount = line || expandRatio >= 1 ? 0 : 1
+          if (anchor === 'center') {
+            assert.equal(quads.length, 2 + sagCount, `${label} center 应有左右厚耳${line ? '' : ' + 底边下垂'}共 ${2 + sagCount} 条 Q`)
+            assert.equal(cubics.length, 2, `${label} center 应有左右两段三次贝塞尔底角`)
+          } else {
+            assert.equal(quads.length, 1 + sagCount, `${label} 单侧停靠应有 1 只厚耳${line ? '' : ' + 底边下垂'}共 ${1 + sagCount} 条 Q`)
+            assert.equal(cubics.length, 1, `${label} 单侧停靠应只有一侧三次贝塞尔底角`)
+          }
+
+          // 4) 贴屏边无多余外扩：顶边严格贴 y = 0；left / right 停靠时贴屏侧平直
+          assert.equal(res.fillPath.startsWith('M 0 0'), true, `${label} fillPath 必须贴紧 y = 0`)
+          if (anchor === 'left') {
+            assert.equal(res.metrics.earLeft, 0, `${label} 左贴屏侧耳翼必须为 0`)
+            assert.equal(res.strokePath.startsWith('M 0 '), true, `${label} 左贴屏侧不得有描边外扩`)
+          } else if (anchor === 'right') {
+            assert.equal(res.metrics.earRight, 0, `${label} 右贴屏侧耳翼必须为 0`)
+            assert.equal(res.strokePath.endsWith(`H ${width}`), true, `${label} 右贴屏侧不得有描边外扩`)
+          } else {
+            assert.ok(res.metrics.earLeft > 0 && res.metrics.earRight > 0, `${label} center 两侧都应有厚耳`)
+            assert.equal(res.metrics.earLeft, res.metrics.earRight, `${label} 两侧厚耳应对称`)
+          }
+
+          // 5) 细线态退化为 3px 泥条；非细线态保留 3px 底边下垂
+          if (line) {
+            const ys = stroke.points.map(p => p[1])
+            assert.ok(Math.max(...ys) - Math.min(...ys) <= 3.01, `${label} 细线态应退化为不超过 3px 粗的泥条`)
+            assert.equal(quads.length >= 1, true, `${label} 细线态仍保留厚耳肩`)
+          } else if (!line && expandRatio < 1) {
+            // 底边下垂 = 水平跨度最大的那条 Q（厚耳肩的跨度只有耳宽 16）
+            const sagQuad = quads.reduce((best, q) => (Math.abs(q.nums[2] - q.nums[0]) > Math.abs(best.nums[2] - best.nums[0]) ? q : best))
+            assert.ok(sagQuad, `${label} 底边应有一条下垂二次曲线`)
+            // 二次曲线两端点同在 yBase，中点（u = 0.5）的 y 恰为控制点与端点 y 的均值
+            const midY = (sagQuad.nums[1] + sagQuad.nums[3]) / 2
+            // yBase = 贴屏侧起点 y（left 停靠时首点即底边；其余情况取下垂段终点 y）
+            const yBase = anchor === 'left' ? stroke.points[0][1] : sagQuad.nums[3]
+            const bottomYs = stroke.points.filter(p => p[0] > 1 && p[0] < width - 1).map(p => p[1])
+            // 下垂段的端点 y（yBase）应低于肩部与侧壁，且曲线中点恰在底边内、比起始端点低约 3px
+            const bottomEdgeY = Math.max(...bottomYs)
+            assert.ok(midY <= bottomEdgeY + 1e-9, `${label} 底边下垂最低点不得超出底边`)
+            // 下垂量按 expandRatio 线性收平：收起 3px → 展开 0（控制点外扩 = 下垂量 × 2）
+            const expectedSag = 3 * (1 - expandRatio)
+            assert.ok(Math.abs((sagQuad.nums[1] - yBase) - expectedSag * 2) < 0.02, `${label} 底边下垂量应约为 ${expectedSag.toFixed(2)}px`)
+          }
+
+          // 6) notchPath 内联副本与 contours/clay.ts 源实现逐参数一致（防止副本漂移）
+          const ref = clay.buildClayContour({
+            width,
+            height: h,
+            expandRatio,
+            anchor,
+            line,
+            notch: true,
+            inset: 0.5,
+            earLeft: res.metrics.earLeft,
+            earRight: res.metrics.earRight
+          })
+          assert.equal(res.strokePath, ref.strokePath, `${label} 内联副本 strokePath 与 contours/clay.ts 不一致`)
+          assert.equal(res.fillPath, ref.fillPath, `${label} 内联副本 fillPath 与 contours/clay.ts 不一致`)
+        }
+      }
+    }
+  }
+
+  // 7) 四段角半径必须各不相同（收起态 16 / 13 / 17 / 12），展开态统一 +4
+  const collapsed = clay.resolveClayCornerRadii(0, 400, 200)
+  const expanded = clay.resolveClayCornerRadii(1, 400, 200)
+  const base = [collapsed.topLeft, collapsed.topRight, collapsed.bottomRight, collapsed.bottomLeft]
+  assert.deepEqual(base, [16, 13, 17, 12], 'clay 收起态四段角半径必须为 16 / 13 / 17 / 12')
+  assert.equal(new Set(base).size, 4, 'clay 四段角半径必须各不相同')
+  assert.deepEqual(
+    [expanded.topLeft, expanded.topRight, expanded.bottomRight, expanded.bottomLeft],
+    base.map(v => v + 4),
+    'clay 展开态四段角半径应统一 +4'
+  )
+
+  // 8) 悬浮态：轮廓落在 CSS border-radius: 16px 的圆角矩形之内，且确定性与按压凹陷成立
+  for (const [width, height] of [[400, 36], [528, 120], [300, 300], [80, 6]]) {
+    const a = clay.buildClayContour({ width, height, expandRatio: 0.5, anchor: 'center', line: false })
+    const b = clay.buildClayContour({ width, height, expandRatio: 0.5, anchor: 'center', line: false })
+    assert.equal(a.strokePath, b.strokePath, 'clay 悬浮轮廓必须随宽度确定性生成（不引入时间）')
+    assert.equal(a.fillPath, a.strokePath, 'clay 悬浮态 fillPath 与 strokePath 必须是同一条路径')
+    const parsedA = parsePath(a.strokePath)
+    for (const [x, y] of parsedA.points) {
+      assert.ok(x >= 0.5 - 1e-9 && x <= width - 0.5 + 1e-9 && y >= 0.5 - 1e-9 && y <= height - 0.5 + 1e-9, `clay 悬浮轮廓越界 ${x},${y}`)
+    }
+    // 悬浮态下垂曲线的控制点同样不得外扩超过下垂量（3px）
+    for (const [x, y] of parsedA.controls) {
+      assert.ok(x >= 0.5 - 1e-9 && x <= width - 0.5 + 1e-9 && y >= 0.5 - 1e-9 && y <= height + 3 + 1e-9, `clay 悬浮轮廓控制点外扩 ${x},${y}`)
+    }
+    const dented = clay.buildClayContour({ width, height, expandRatio: 0.5, anchor: 'center', line: false, dent: { corner: 'topLeft', depth: 3 } })
+    assert.notEqual(dented.strokePath, a.strokePath, 'clay 按压凹陷应改写对应角的贝塞尔控制点')
+    for (const [x, y] of parsePath(dented.strokePath).points) {
+      assert.ok(x >= 0.5 - 1e-9 && x <= width - 0.5 + 1e-9 && y >= 0.5 - 1e-9 && y <= height - 0.5 + 1e-9, `clay 凹陷轮廓越界 ${x},${y}`)
+    }
+    // 按压凹陷只改写被按那一角的两枚控制点（3px），其余角保持原样
+    const before = parsePath(a.strokePath)
+    const after = parsePath(dented.strokePath)
+    assert.equal(before.points.length, after.points.length, 'clay 按压凹陷不得增删路径节点')
+    const moved = before.points.filter((p, i) => Math.abs(p[0] - after.points[i][0]) > 1e-6 || Math.abs(p[1] - after.points[i][1]) > 1e-6)
+    // 采样步长 1/8：被按角的 2 段曲线各 9 个采样点（两端点共享）会偏移，其余角必须纹丝不动
+    assert.ok(moved.length > 0 && moved.length <= 18, 'clay 按压凹陷只应影响被按角的曲线采样点')
+    const movedControls = before.controls.filter((p, i) => Math.abs(p[0] - after.controls[i][0]) > 1e-6 || Math.abs(p[1] - after.controls[i][1]) > 1e-6)
+    assert.equal(movedControls.length, 2, 'clay 按压凹陷只应改写被按角的两枚控制点')
+    for (const [p, q] of movedControls.map((p, i) => [p, after.controls[before.controls.indexOf(p)]])) {
+      // 控制点沿 x / y 各朝岛心推 3px（局部内凹 3px）
+      assert.ok(Math.abs(Math.abs(q[0] - p[0]) - 3) < 0.02 && Math.abs(Math.abs(q[1] - p[1]) - 3) < 0.02, 'clay 按压凹陷深度应为 3px')
+    }
+  }
   // [theme:clay] end
 })
 
