@@ -19,6 +19,105 @@
 // [theme:cassette] end
 
 // [theme:bamboo] begin
+/** 竹简卷轴半径上限（px）：悬浮展开态随高度增长到 22px 后封顶，避免大面板变成椭圆。 */
+const BAMBOO_SCROLL_MAX_RADIUS = 22
+/** 贴顶形态「简端」斜切尺寸（px）：贴屏顶边平直，左右两端只留 2px 斜切。 */
+const BAMBOO_END_CHAMFER = 2
+
+function fmtBamboo(n: number): string {
+  const clean = Math.abs(n) < 1e-6 ? 0 : n
+  const rounded = Math.round(clean * 100) / 100
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+}
+
+/**
+ * 竹简（bamboo）横向竹简卷单路径轮廓：
+ * - 悬浮形态：上下两条平直竹片 + 左右两端半圆卷轴（半径 = 高/2，封顶 22px）；
+ * - 贴顶形态：顶边（y = 0）与靠左 / 靠右停靠时的贴屏侧保持平直贴屏、无卷轴，
+ *   远离屏幕的底角只留 2px「简端」斜切；
+ * - 全部由 A / H / V / L 指令组成，无 C 贝塞尔；fillPath 与 strokePath 共享同一条数学连续路径。
+ */
+export function buildBambooContour(params: {
+  width: number
+  height: number
+  anchor: NotchAnchor
+  floating: boolean
+  line: boolean
+  inset: number
+}): NotchPathResult & { scrollRadius: number } {
+  const w = Math.max(8, Number.isFinite(params.width) ? params.width : 140)
+  const h = Math.max(4, Number.isFinite(params.height) ? params.height : 32)
+  const s = Math.max(0.25, Number.isFinite(params.inset) ? params.inset : 0.5)
+  const line = Boolean(params.line)
+
+  const yTop = s
+  const yBot = Math.max(yTop + 1, h - s)
+  const usableH = yBot - yTop
+
+  let fillPath: string
+  let strokePath: string
+  let scrollRadius = 0
+
+  if (params.floating) {
+    // 悬浮：上下平直竹片 + 左右半圆卷轴。水平方向保留一段最短直边，极窄画布下不自交。
+    const r = Math.max(0, Math.min(line ? 3 : BAMBOO_SCROLL_MAX_RADIUS, h / 2, usableH / 2, (w - 2 * s - 2) / 2))
+    const x1 = s + r
+    const x2 = w - s - r
+    scrollRadius = r
+    strokePath = [
+      `M ${fmtBamboo(x1)} ${fmtBamboo(yTop)}`,
+      `H ${fmtBamboo(x2)}`,
+      `A ${fmtBamboo(r)} ${fmtBamboo(r)} 0 0 1 ${fmtBamboo(x2)} ${fmtBamboo(yBot)}`,
+      `H ${fmtBamboo(x1)}`,
+      `A ${fmtBamboo(r)} ${fmtBamboo(r)} 0 0 1 ${fmtBamboo(x1)} ${fmtBamboo(yTop)}`,
+      'Z'
+    ].join(' ')
+    fillPath = strokePath
+  } else {
+    // 贴顶：顶边贴屏平直（y = 0），无卷轴；远离屏幕的底角只留 2px 斜切，贴屏侧为 0。
+    const c = Math.max(0, Math.min(BAMBOO_END_CHAMFER, usableH, (w - 2 * s - 2) / 2))
+    const leftFlat = params.anchor === 'left'
+    const rightFlat = params.anchor === 'right'
+    const botL = leftFlat ? 0 : c
+    const botR = rightFlat ? 0 : c
+    const stroke: string[] = []
+    if (leftFlat) {
+      stroke.push(`M 0 ${fmtBamboo(yBot)}`)
+    } else {
+      stroke.push(
+        `M 0 ${fmtBamboo(yTop)}`,
+        `V ${fmtBamboo(yBot - botL)}`,
+        `L ${fmtBamboo(botL)} ${fmtBamboo(yBot)}`
+      )
+    }
+    stroke.push(`H ${fmtBamboo(w - botR)}`)
+    if (rightFlat) {
+      stroke.push(`V ${fmtBamboo(yTop)}`)
+    } else {
+      stroke.push(
+        `L ${fmtBamboo(w - s)} ${fmtBamboo(yBot - botR)}`,
+        `V ${fmtBamboo(yTop)}`
+      )
+    }
+    strokePath = stroke.join(' ')
+    // 填充轮廓 = 同一条描边路径 + 贴屏顶边闭合（顶边 y = 0 零外扩）。
+    fillPath = `${strokePath} L ${fmtBamboo(w)} 0 L 0 0 Z`
+  }
+
+  return {
+    fillPath,
+    strokePath,
+    hemPath: '',
+    metrics: {
+      earLeft: 0,
+      earRight: 0,
+      earHeight: 0,
+      bottomCorner: params.floating ? 0 : BAMBOO_END_CHAMFER,
+      bodyWidth: w
+    },
+    scrollRadius
+  }
+}
 // [theme:bamboo] end
 
 // [theme:racing] begin
@@ -288,6 +387,15 @@ export function computeNotchEarMetrics(
   // [theme:cassette] begin
   // [theme:cassette] end
   // [theme:bamboo] begin
+  if (variant === 'bamboo') {
+    // 竹简：无耳翼；底角是贴顶形态的卷轴圆头（细线态退化为 2px）。
+    return {
+      earLeft: 0,
+      earRight: 0,
+      earHeight: 0,
+      bottomCorner: Math.min(line ? 2 : BAMBOO_SCROLL_MAX_RADIUS, usableH)
+    }
+  }
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
@@ -327,6 +435,16 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   // [theme:cassette] begin
   // [theme:cassette] end
   // [theme:bamboo] begin
+  if (variant === 'bamboo') {
+    return buildBambooContour({
+      width: rawW,
+      height: rawH,
+      anchor,
+      floating: false,
+      line,
+      inset: s
+    })
+  }
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
