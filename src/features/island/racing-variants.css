@@ -1,1 +1,199 @@
-/* 第十二轮新主题「racing」岛内专属样式（IslandEntry.vue 的 <style scoped src> 引入）。第 0 步仅建空文件，样式由第 1 步实现。 */
+/* ============================================================================
+ * 疾速赛车（variant-racing）：前倾平行四边形护栏、起跑灯、计时器与斜纹拉花
+ * 深度策略：只用「切面」——1px 亮边 + 斜向渐变，不用阴影（box-shadow 模糊恒为 0）。
+ * ============================================================================ */
+
+/* ---------- 收起态胶囊排版：右侧斜边安全内边距 ≥ 10px ---------- */
+.variant-racing:not(.expanded) .capsule-text {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 calc(21px + var(--wing-pad-right, 0px)) 0 calc(11px + var(--wing-pad-left, 0px));
+  font-size: 12px;
+  letter-spacing: .02em;
+}
+.variant-racing:not(.expanded) .capsule-label {
+  font-style: italic;
+  font-weight: 800;
+}
+.variant-racing:not(.expanded) .capsule-label.is-telemetry {
+  padding: 1px 6px;
+  font-size: 11.5px;
+}
+
+/* ---------- 左翼：起跑灯（5 个 5px 方点，纯 CSS 类名切换，稳态零动画） ---------- */
+.rc-lights {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 0 2px;
+}
+.rc-lights i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 0;
+  background: #2a2d34;
+  box-shadow: inset 0 0 0 1px rgba(245, 247, 250, .12);
+}
+/* telemetry：亮 1 盏 */
+.rc-lights.telemetry i:nth-child(-n + 1) { background: #ff2a2a; }
+/* working：依次点亮到 3 盏（步进 120ms，全序列 ≤ 600ms） */
+.rc-lights.working i:nth-child(-n + 3) {
+  background: #ff2a2a;
+  animation: rc-light-step 360ms steps(1) both;
+}
+.rc-lights.working i:nth-child(1) { animation-delay: 0ms; }
+.rc-lights.working i:nth-child(2) { animation-delay: 120ms; }
+.rc-lights.working i:nth-child(3) { animation-delay: 240ms; }
+@keyframes rc-light-step {
+  from { background: #2a2d34; }
+  to { background: #ff2a2a; }
+}
+/* question：亮黄灯并闪烁（1Hz，steps(2)） */
+.rc-lights.question i:nth-child(-n + 3) {
+  background: #ffd60a;
+  animation: rc-light-blink 1s steps(2) infinite;
+}
+@keyframes rc-light-blink {
+  0% { background: #ffd60a; }
+  100% { background: #2a2d34; }
+}
+/* pulse：5 盏全亮后 300ms 全灭 */
+.rc-lights.pulse i {
+  background: #ff2a2a;
+  animation: rc-light-go 300ms steps(1) both;
+}
+@keyframes rc-light-go {
+  from { background: #ff2a2a; }
+  to { background: #2a2d34; }
+}
+/* 减弱动效：停在常亮态，不闪烁、不步进 */
+.rc-lights.is-reduced i,
+.rc-lights.is-reduced.working i,
+.rc-lights.is-reduced.question i,
+.rc-lights.is-reduced.pulse i {
+  animation: none;
+}
+
+/* ---------- 右翼：计时器（0:00.0 等宽斜体数字） ---------- */
+.rc-lap {
+  flex: none;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: .02em;
+  color: #f5f7fa;
+  padding: 0 2px;
+}
+/* level-hot：计时器变黄并加粗 */
+.rc-lap.is-hot {
+  color: #ffd60a;
+  font-weight: 900;
+}
+
+/* ---------- 遥测联动：红→白斜纹条 ---------- */
+.variant-racing:not(.expanded) :deep(.tel-bar-track),
+.variant-racing:not(.expanded) :deep(.tel-pulse-bar) {
+  border-radius: 0;
+  box-shadow: none;
+}
+.variant-racing:not(.expanded) :deep(.tel-bar-fill) {
+  border-radius: 0;
+  background: repeating-linear-gradient(-62deg, #ff2a2a 0 4px, #f5f7fa 4px 8px);
+}
+.variant-racing:not(.expanded) :deep(.tel-pre.accent) { color: #ff2a2a; }
+.variant-racing:not(.expanded) :deep(.tel-seg.level-hot .tel-val) { color: #ffd60a; }
+.variant-racing:not(.expanded) .capsule-project-name { color: #f5f7fa; }
+.variant-racing:not(.expanded) .capsule-pulse-status { color: #3ddc84; }
+.variant-racing:not(.expanded) .capsule-pulse-summary { color: #c5cad3; }
+.variant-racing:not(.expanded) .capsule-prompt-tail { color: #ffd60a; }
+.variant-racing:not(.expanded) .capsule-prompt-dot { background: #ffd60a; }
+
+/* ---------- 徽标：硬角 + 斜切，右侧安全内边距由 .capsule-text 统一保证 ---------- */
+.variant-racing .capsule-badge {
+  border-radius: 2px;
+  font-style: italic;
+  font-weight: 800;
+  box-shadow: none;
+}
+
+/* ---------- 外壳：悬浮剪影由 SVG 承担，宿主底板保持 2px 硬角且透明 ---------- */
+.island.shape-floating.variant-racing {
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+  /* 尾焰占位：右端斜边外侧一条 -62° 红色渐变（CSS 渐变，无 GLSL、无滤镜） */
+  background-image: linear-gradient(-62deg, rgba(255, 42, 42, .28), transparent 60%);
+  background-repeat: no-repeat;
+  background-position: right top;
+  background-size: 100% 100%;
+}
+.island.variant-racing.tucked {
+  border-radius: 2px;
+  background-image: none;
+}
+.island.shape-split.variant-racing .island-body-shell.is-split-card {
+  border-radius: 2px;
+  background-image: linear-gradient(-62deg, rgba(255, 42, 42, .28), transparent 60%);
+}
+
+/* ---------- 底部拉条：斜向拉花 ---------- */
+.variant-racing .grip {
+  width: 40px;
+  height: 3px;
+  border-radius: 0;
+  background: repeating-linear-gradient(-62deg, #ff2a2a 0 4px, #f5f7fa 4px 8px);
+  box-shadow: none;
+}
+
+/* ---------- 展开态：工具栏 / 分段 / 按钮的切面语言（增量，不改语义态差异） ---------- */
+.variant-racing .toolbar {
+  border-bottom: 1px solid rgba(245, 247, 250, .14);
+}
+.variant-racing .mode-selection {
+  border-radius: 3px;
+  background: linear-gradient(135deg, rgba(255, 42, 42, .26), rgba(245, 247, 250, .1));
+  box-shadow: inset 0 0 0 1px rgba(245, 247, 250, .34);
+  transform: skewX(-8deg);
+}
+.variant-racing .mode-nav .selected,
+.variant-racing .mode-nav .selected svg {
+  color: #ff2a2a;
+}
+.variant-racing .round-action {
+  border-radius: 3px;
+  border: 1px solid rgba(245, 247, 250, .16);
+}
+.variant-racing .round-action:hover {
+  border-color: #f5f7fa;
+  color: #f5f7fa;
+  background: rgba(255, 42, 42, .16);
+  box-shadow: inset 0 0 0 1px rgba(255, 42, 42, .4);
+}
+.variant-racing .round-action:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #ffd60a;
+}
+.variant-racing .tools .round-action[aria-pressed='true'] {
+  border-color: #ff2a2a;
+  background: rgba(255, 42, 42, .2);
+  color: #fff5f5;
+  box-shadow: inset 0 0 0 1px #ff2a2a;
+}
+.variant-racing .categories button {
+  border-radius: 2px;
+  font-size: 12px;
+  border: 1px solid rgba(245, 247, 250, .16);
+}
+.variant-racing .categories button:hover:not(:disabled) {
+  border-color: #f5f7fa;
+}
+.variant-racing .categories .selected {
+  background: #ff2a2a;
+  color: #fff5f5;
+  border-color: #ff4d4d;
+  box-shadow: none;
+}
