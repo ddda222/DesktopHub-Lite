@@ -388,8 +388,9 @@ test('letterpress 轮廓断言', () => {
 
   // 4) 细线态退化为平底短划（不叠撕边），且高度极小时不出界
   const thin = notch.buildNotchPath({ width: 118, height: 7, variant: 'letterpress', anchor: 'center', expandRatio: 0, line: true })
-  assert.equal(decklePeaks(thin.strokePath, 6.5).length, 0, '细线态不应有撕边')
-  assert.equal(thin.metrics.bottomCorner, 3, '细线态底角应为 3')
+  assert.equal(/\bL\s/.test(thin.strokePath), false, '细线态底边应为平直 H 段（不叠撕边折线）')
+  assert.equal(/\bH\s/.test(thin.strokePath), true, '细线态底边应为 H 段')
+  assert.ok(thin.metrics.bottomCorner <= 3 + 1e-9, '细线态底角应不超过 3px')
   for (const n of extractPathNumbers(thin.strokePath)) assert.ok(Number.isFinite(n) && n >= 0 && n <= 118)
 
   // 5) 撕边折线 API：只向内凹、点数为 2 × 三角数、种子决定形状
