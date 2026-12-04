@@ -349,9 +349,14 @@ test('racing 轮廓断言', () => {
           const lipY = Math.max(...ys)
           assert.ok(Math.abs(lipY - (height - 0.5)) < 1e-9, `${tag} 护板底边应贴 y=h-0.5`)
           assert.ok(Math.abs((lipY - pts[1][1]) - 4) < 1e-9, `${tag} 护板高度应为 4px`)
-          // 垂直切口：与斜边相对的那一端必须是竖直段
-          const vertical = pts.filter((p, i) => i > 0 && p[0] === pts[i - 1][0])
+          // 垂直切口：与斜边相对的那一端必须是竖直段（贴屏侧不描边时在 fillPath 中闭合）
+          const fillPts = polyline(res.fillPath)
+          const all = [...pts, ...fillPts]
+          const vertical = all.filter((p, i) => i > 0 && p[0] === all[i - 1][0])
           assert.ok(vertical.length >= 1, `${tag} 必须存在垂直切口段`)
+          if (anchor !== 'right') {
+            assert.equal(pts[pts.length - 1][0], 0, `${tag} 垂直切口必须落在 x=0`)
+          }
         } else {
           // 细线态：右端 6px 斜切（左倾镜像时在左端），无护板
           const slant = 6

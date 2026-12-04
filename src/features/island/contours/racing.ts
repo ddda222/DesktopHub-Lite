@@ -55,7 +55,10 @@ export function buildRacingContour(
     if (lip > 0) {
       segs.push(`L ${fmt(w - lipW)} ${fmt(yLip)}`)
       segs.push(`H ${fmt(w)}`)
+    } else {
+      segs.push(`V ${fmt(yLip)}`)
     }
+    // 贴屏侧垂直切口不描边（靠右停靠，右端贴屏），仅在 fillPath 中闭合。
   } else {
     // 斜边在右端：顶端 (w, yTop) → 底端 (w - slant, yMain)
     segs.push(`M ${fmt(w)} ${fmt(yTop)}`)
