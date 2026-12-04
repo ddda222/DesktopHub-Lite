@@ -13,6 +13,7 @@ import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notc
 // [theme:cassette] end
 
 // [theme:bamboo] begin
+import { buildBambooContour } from '../notchPath'
 // [theme:bamboo] end
 
 // [theme:racing] begin
@@ -302,6 +303,115 @@ onBeforeUnmount(() => {
   if (neonTubeEl.value) gsap.killTweensOf(neonTubeEl.value)
 })
 
+// [theme:bamboo] begin
+/** 竹缝间距（px）：竹片之间每 26px 一道 1px 竖向竹缝。 */
+const BAMBOO_SEAM_PITCH = 26
+/** 竹缝扫光单次最多点亮 14 条。 */
+const BAMBOO_SWEEP_MAX = 14
+const bambooSweepGroup = ref<SVGGElement | null>(null)
+const bambooSweepActive = ref(false)
+let bambooSweepTimeline: gsap.core.Timeline | null = null
+
+/** 竹简的竖向竹缝、上下竹片边线与细线态绳结（纯视觉，坐标随实际外壳尺寸逐帧跟随）。 */
+const bambooSeams = computed(() => {
+  const f = (n: number): number => Math.round(n * 100) / 100
+  const w = Math.max(4, drawnSize.value.width)
+  const h = Math.max(4, drawnSize.value.height)
+  const line = props.shape === 'line'
+  const midX = f(w / 2)
+  const midY = f(h / 2)
+  if (line) {
+    // 细线态：退化为一条 2px 竹片 + 中点一个 4px 绳结。
+    const x1 = 4
+    const x2 = Math.max(x1, w - 4)
+    return {
+      seams: [] as string[],
+      rails: `M ${x1} ${midY} H ${f(midX - 3.5)} M ${f(midX + 3.5)} ${midY} H ${x2}`,
+      railHi: '',
+      knotX: midX,
+      knotY: midY,
+      seamLen: 0
+    }
+  }
+  const notch = isNotchContour.value
+  const r = notch ? 0 : Math.max(0, Math.min(22, h / 2, (h - 1) / 2, (w - 3) / 2))
+  const y1 = f(Math.min(3, h / 2 - 0.5))
+  const y2 = f(Math.max(y1 + 1, h - y1))
+  const rx1 = f(0.5 + r + 3)
+  const rx2 = f(Math.max(rx1, w - 0.5 - r - 3))
+  const rails = `M ${rx1} ${y1} H ${rx2} M ${rx1} ${y2} H ${rx2}`
+  const railHi = y2 - y1 > 3 ? `M ${rx1} ${f(y1 + 1)} H ${rx2} M ${rx1} ${f(y2 - 1)} H ${rx2}` : ''
+  const sx1 = rx1 + 6
+  const sx2 = rx2 - 6
+  const count = sx2 > sx1 ? Math.floor((sx2 - sx1) / BAMBOO_SEAM_PITCH) + 1 : 0
+  const start = midX - ((count - 1) * BAMBOO_SEAM_PITCH) / 2
+  const seams: string[] = []
+  for (let i = 0; i < count; i++) seams.push(`M ${f(start + i * BAMBOO_SEAM_PITCH)} ${y1} V ${y2}`)
+  return { seams, rails, railHi, knotX: midX, knotY: midY, seamLen: f(y2 - y1) }
+})
+
+/** 扫光只点亮至多 14 条竹缝（超过时等距抽取），保证从左到右一次扫完。 */
+const bambooSweepSeams = computed(() => {
+  const all = bambooSeams.value.seams
+  if (all.length <= BAMBOO_SWEEP_MAX) return all
+  const stride = Math.ceil(all.length / BAMBOO_SWEEP_MAX)
+  return all.filter((_, i) => i % stride === 0)
+})
+
+function killBambooSweep(): void {
+  bambooSweepTimeline?.kill()
+  bambooSweepTimeline = null
+  bambooSweepActive.value = false
+}
+
+/** 展开瞬间的竹缝扫光：1px 亮线从左到右逐条点亮（逐条延迟 ≤24ms，总时长 ≤280ms），只在展开瞬间运行一次。 */
+function playBambooSweep(): void {
+  if (isMotionReduced() || props.shape === 'line') {
+    bambooSweepActive.value = false
+    return
+  }
+  bambooSweepActive.value = true
+  nextTick(() => {
+    if (unmounted || !bambooSweepActive.value) return
+    const group = bambooSweepGroup.value
+    const els = group ? Array.from(group.querySelectorAll('path')) : []
+    if (!els.length) {
+      bambooSweepActive.value = false
+      return
+    }
+    const len = Math.max(2, bambooSeams.value.seamLen)
+    const step = Math.min(24, Math.floor(140 / Math.max(1, els.length - 1))) / 1000
+    const timeline = gsap.timeline({
+      onComplete: () => {
+        bambooSweepTimeline = null
+        bambooSweepActive.value = false
+      }
+    })
+    els.forEach((el, i) => {
+      gsap.set(el, { strokeDasharray: `${len} ${len}`, strokeDashoffset: len, opacity: 1 })
+      timeline.to(el, { strokeDashoffset: 0, duration: 0.08, ease: 'none' }, i * step)
+      timeline.to(el, { opacity: 0, duration: 0.06, ease: 'power1.out' }, i * step + 0.08)
+    })
+    bambooSweepTimeline = timeline
+  })
+}
+
+watch(
+  () => props.shape,
+  (nextShape, prevShape) => {
+    if (props.variant !== 'bamboo' || nextShape === prevShape) return
+    if (nextShape === 'line' || isMotionReduced()) {
+      killBambooSweep()
+      return
+    }
+    if (prevShape === 'compact' && nextShape === 'expanded') playBambooSweep()
+    else if (nextShape === 'compact') killBambooSweep()
+  },
+  { flush: 'post' }
+)
+onBeforeUnmount(killBambooSweep)
+// [theme:bamboo] end
+
 const uid = useId().replace(/[^a-z0-9-]/gi, '')
 const gradient = 'island-hem-' + uid
 const gridPattern = 'island-grid-' + uid
@@ -425,6 +535,11 @@ const contours = computed(() => {
     // [theme:cassette] begin
     // [theme:cassette] end
     // [theme:bamboo] begin
+    else if (v === 'bamboo') {
+      // 贴顶竹简：顶边贴屏平直，extra = 竖向竹缝，ruler = 上下竹片边线（细线态为 2px 竹片）。
+      extra = bambooSeams.value.seams.join(' ')
+      ruler = bambooSeams.value.rails
+    }
     // [theme:bamboo] end
     // [theme:racing] begin
     // [theme:racing] end
@@ -517,6 +632,13 @@ const contours = computed(() => {
   // [theme:cassette] begin
   // [theme:cassette] end
   // [theme:bamboo] begin
+  if (v === 'bamboo') {
+    // 悬浮竹简卷：上下平直竹片 + 左右半圆卷轴（SVG 绘制，HRGN 保持外包矩形）。
+    const contour = buildBambooContour({ width: w, height: h, anchor: props.anchor, floating: true, line, inset: 0.5 })
+    const face = contour.strokePath
+    const hidden = `path('M 0 0 H 0')`
+    return { isNotch: false, fillPath: '', strokePath: contour.strokePath, face: `path('${face}')`, facePath: face, sheen: hidden, hem: hidden, extra: bambooSeams.value.seams.join(' '), ruler: bambooSeams.value.rails, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+  }
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
@@ -638,6 +760,17 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
     <!-- [theme:cassette] begin -->
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
+    <!-- 竹简：竖向竹缝、上下竹片边线与细线态绳结（纯视觉） -->
+    <template v-if="props.variant === 'bamboo'">
+      <path v-if="props.shape !== 'line' && contours.extra" class="bm-seams" :d="contours.extra" />
+      <path v-if="bambooSeams.railHi" class="bm-rail-hi" :d="bambooSeams.railHi" />
+      <path class="bm-rails" :class="{ 'is-line': props.shape === 'line' }" :d="contours.ruler" />
+      <circle v-if="props.shape === 'line'" class="bm-knot" :cx="bambooSeams.knotX" :cy="bambooSeams.knotY" r="2" />
+      <!-- 竹缝扫光：仅在展开瞬间挂载，扫完即卸载 -->
+      <g v-if="bambooSweepActive" ref="bambooSweepGroup">
+        <path v-for="(d, i) in bambooSweepSeams" :key="i" class="bm-sweep" :d="d" />
+      </g>
+    </template>
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
     <!-- [theme:racing] end -->
@@ -708,6 +841,16 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 /* [theme:cassette] begin */
 /* [theme:cassette] end */
 /* [theme:bamboo] begin */
+.variant-bamboo .skin,
+.variant-bamboo .skin-stroke { stroke:var(--island-rim, #5d6b3a); stroke-width:1px; stroke-linejoin:round; }
+.variant-bamboo .skin-fill { fill:var(--surface); }
+.bm-seams { fill:none; stroke:#5d6b3a; stroke-width:1px; opacity:.9; }
+.bm-rails { fill:none; stroke:#5d6b3a; stroke-width:1px; opacity:.9; }
+.bm-rails.is-line { stroke-width:2px; opacity:1; }
+.bm-rail-hi { fill:none; stroke:rgba(233, 236, 207, .13); stroke-width:1px; }
+.bm-knot { fill:#c8452f; }
+.bm-sweep { fill:none; stroke:#e9eccf; stroke-width:1px; opacity:0; }
+.variant-bamboo .breath-rim { stroke:#b8c47a; stroke-width:1.25px; }
 /* [theme:bamboo] end */
 /* [theme:racing] begin */
 /* [theme:racing] end */
