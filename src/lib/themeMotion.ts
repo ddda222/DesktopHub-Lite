@@ -40,6 +40,45 @@ export interface ThemeMotionOverride {
 /** 主题级动效覆盖表：未列出的主题即「无覆盖」。 */
 export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {
   // [theme:letterpress] begin
+  // 活字铅印：展开 320ms「压印」曲线（瞬间落位、无回弹），收起 200ms power3.in（先慢后快，像揭纸），
+  // 零回弹；开关按住只下沉不横向拉伸；磁吸高阻尼几乎不晃（design 1.6）。
+  letterpress: {
+    preset: {
+      shellExpand: { duration: 0.32, ease: 'power4.out' },
+      shellCollapse: { duration: 0.2, ease: 'power3.in' },
+      shellResize: { duration: 0.2, ease: 'power3.out' },
+      pill: { duration: 0.18, ease: 'power2.out' },
+      switchKnob: { duration: 0.16, ease: 'power2.out' },
+      switchPressScale: { scaleX: 1, scaleY: 0.9 },
+      tileHover: { scale: 1, y: 1 },
+      buttonTap: { scaleX: 1, scaleY: 0.94 },
+      tileTap: { scale: 0.97 },
+      popEnter: { opacity: 1, y: 0, scale: 1 },
+      popExit: { opacity: 0, y: 4, scale: 0.99 },
+      popTransition: { duration: 0.16, ease: 'power2.out' },
+      paneTransition: { duration: 0.18, ease: 'power3.out' },
+      paneOffsetX: 0,
+      paneOffsetY: 6,
+      paneInitialScale: 0.99,
+      paneScaleX: 1,
+      paneScaleY: 0.99,
+      paneBlurPx: 0,
+      contentRevealTransition: { duration: 0.18, delay: 0.02, ease: 'power3.out' },
+      contentOffsetY: 4,
+      contentScaleX: 1,
+      contentScaleY: 0.99,
+      contentBlurPx: 0,
+      dismissSnap: { duration: 0.2, ease: 'power3.out' },
+      bounceHeadroom: 0
+    },
+    threeStageSpring: {
+      expand: { duration: 0.32, ease: 'power4.out', overshoot: false },
+      collapse: { duration: 0.2, ease: 'power3.in', overshoot: false },
+      pulse: { duration: 0.24, ease: 'power3.out', overshoot: false },
+      'direct-jump': { duration: 0.24, ease: 'power3.out', overshoot: false }
+    },
+    physics: { damping: 42, omega: 5.2 }
+  },
   // [theme:letterpress] end
   // [theme:clay] begin
   // [theme:clay] end
