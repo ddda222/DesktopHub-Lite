@@ -62,7 +62,7 @@ function buildRacingContour(
   // 填充与描边严格共线；顶边贴屏闭合到 y = 0，贴屏侧切口不描边。
   const fillPath = mirror
     ? `M 0 0 L ${fmt(slant)} 0 ${segs.join(' ')} V 0 Z`
-    : `M 0 0 V ${fmt(yTop)} ${segs.slice(1).join(' ')} L ${fmt(w)} 0 Z`
+    : `M 0 0 H ${fmt(w)} L ${fmt(w)} ${fmt(yTop)} ${segs.slice(1).join(' ')} Z`
   const hemX1 = mirror ? slant + 6 : 6
   const hemX2 = mirror ? w - lipW - chamfer - 4 : w - slant - 6
   return {

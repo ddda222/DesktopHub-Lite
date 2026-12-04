@@ -151,7 +151,9 @@
 :root[data-theme='racing'] .motion-switch {
   width: 40px;
   height: 20px;
-  margin-inline: -5px;
+  /* 设计文档 5.5 节：skewX 让轨道横向溢出约 5px，用 -5px 级负 margin 抵消，
+     使开关在 .switch-row 中占用的布局宽度不挤动左侧文字（实测视觉包围盒仍在卡片 16px 内边距内，无裁切）。 */
+  margin-inline: -5.32px;
   border-radius: 0;
   border: 1px solid var(--rc-track-white);
   background: #060709;
@@ -195,7 +197,7 @@
 :root[data-theme='racing'] .motion-switch.size-sm {
   width: 32px;
   height: 16px;
-  margin-inline: -4px;
+  margin-inline: -4.25px;
 }
 :root[data-theme='racing'] .motion-switch.size-sm .switch-knob {
   top: 1px;

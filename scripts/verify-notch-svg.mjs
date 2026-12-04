@@ -323,6 +323,9 @@ test('racing 轮廓断言', () => {
         assert.ok(Math.min(...ys) >= 0 && Math.max(...ys) <= height, `${tag} y 越界`)
         // 顶边贴屏：描边起点 y 等于描边内缩（细线态顶边不描）
         assert.ok(Math.abs(pts[0][1] - 0.5) < 1e-9, `${tag} 顶边应贴屏 y=0.5`)
+        // 单路径原则：fillPath 必须包含 strokePath 去掉起点后的全部顶点（严格共线，零接缝）
+        const strokeTail = res.strokePath.slice(res.strokePath.indexOf('L '))
+        assert.equal(res.fillPath.includes(strokeTail), true, `${tag} fillPath 与 strokePath 必须共线`)
 
         if (!line) {
           // 前倾平行四边形：斜边水平投影 = 14 + 8 * expandRatio，且只向内收
