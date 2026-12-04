@@ -283,6 +283,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   // [theme:letterpress] begin
   // [theme:letterpress] end
   // [theme:clay] begin
+  if (variant.value === 'clay') return 'lime'
   // [theme:clay] end
   // [theme:cassette] begin
   // [theme:cassette] end
@@ -1680,7 +1681,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
   letterpress: undefined,
   // [theme:letterpress] end
   // [theme:clay] begin
-  clay: undefined,
+  clay: 16,
   // [theme:clay] end
   // [theme:cassette] begin
   cassette: undefined,
@@ -1698,7 +1699,7 @@ const floatingShellRadius: Record<IslandVariant, number> = {
   letterpress: 18,
   // [theme:letterpress] end
   // [theme:clay] begin
-  clay: 18,
+  clay: 16,
   // [theme:clay] end
   // [theme:cassette] begin
   cassette: 18,
@@ -1718,6 +1719,7 @@ const cornerRadius = computed(() => {
   // [theme:letterpress] begin
   // [theme:letterpress] end
   // [theme:clay] begin
+  if (variant.value === 'clay') return Math.min(expanded.value ? 20 : 16, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:clay] end
   // [theme:cassette] begin
   // [theme:cassette] end
@@ -4165,11 +4167,13 @@ function appendNotchRegions(
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
-  const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
+  // [theme:clay] begin
+  const bodyR = variant.value === 'clay' ? 14 : variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
       ? 2
       : Math.round(metrics.bottomCorner)
+  // [theme:clay] end
   pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
   // 靠左/靠右贴屏停靠时，贴屏侧底角应保持 90° 平直贴边，追加无圆角矩形带补齐对称 CreateRoundRectRgn 裁去的贴屏侧底角。
   if (bodyR > 0 && notchAnchor.value === 'left') {
@@ -4378,7 +4382,8 @@ function queueGeometry(): void {
           // [theme:bamboo] end
           // [theme:racing] begin
           // [theme:racing] end
-          const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
+          // [theme:clay] begin
+          const cardRadius = variant.value === 'clay' ? 16 : variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
               ? 2
@@ -4387,6 +4392,7 @@ function queueGeometry(): void {
                 : variant.value === 'neon'
                   ? 20
                   : 18
+          // [theme:clay] end
           pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
         }
       }
@@ -5570,6 +5576,7 @@ onBeforeUnmount(() => {
     <!-- [theme:letterpress] begin -->
     <!-- [theme:letterpress] end -->
     <!-- [theme:clay] begin -->
+            <span v-else-if="variant === 'clay' && !expanded" class="clay-bead" :class="capsuleStatus.kind" aria-hidden="true"><i v-if="capsuleStatus.kind === 'working'" /><i v-if="capsuleStatus.kind === 'working'" /><i v-if="capsuleStatus.kind === 'working'" /></span>
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
     <!-- [theme:cassette] end -->
@@ -5662,6 +5669,7 @@ onBeforeUnmount(() => {
     <!-- [theme:letterpress] begin -->
     <!-- [theme:letterpress] end -->
     <!-- [theme:clay] begin -->
+            <span v-else-if="variant === 'clay' && !expanded && !capsuleBadges.length" class="clay-thumb" aria-hidden="true" />
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
     <!-- [theme:cassette] end -->
