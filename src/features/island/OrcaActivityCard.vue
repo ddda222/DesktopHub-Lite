@@ -23,6 +23,7 @@ const emit = defineEmits<{
   markAllRead: []
   clearAll: []
   close: []
+  openSettings: []
   activateProject: [selector: string | null, projectName: string]
   copied: [projectName: string]
 }>()
@@ -32,9 +33,25 @@ const copiedId = ref<string | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
 const unreadCount = computed(() => countUnreadOrcaActivities(props.items))
+/** 活跃/待处理任务（等待回答或阻塞）优先归组，供顶部 Hero 大卡与列表分组使用。 */
+const isUrgentPhase = (phase: OrcaActivityRecord['phase']): boolean => phase === 'waiting' || phase === 'blocked'
+const orderedItems = computed<OrcaActivityRecord[]>(() => {
+  const urgent: OrcaActivityRecord[] = []
+  const history: OrcaActivityRecord[] = []
+  for (const item of props.items) {
+    if (isUrgentPhase(item.phase)) urgent.push(item)
+    else history.push(item)
+  }
+  return [...urgent, ...history]
+})
+const urgentCount = computed(() => props.items.reduce((n, item) => n + (isUrgentPhase(item.phase) ? 1 : 0), 0))
 const activeItem = computed<OrcaActivityRecord | null>(
-  () => props.items.find(item => item.id === props.selectedId) ?? props.items[0] ?? null
+  () => props.items.find(item => item.id === props.selectedId) ?? orderedItems.value[0] ?? null
 )
+const listItems = computed<OrcaActivityRecord[]>(() => {
+  if (orderedItems.value.length <= 1) return []
+  return orderedItems.value
+})
 const pressPose = computed(() =>
   state.ui.islandReducedMotion ? undefined : activeMotionPreset.value.buttonTap
 )
@@ -130,42 +147,36 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div v-if="!items.length" class="empty-state" role="status">
-      <Icon name="bot" :size="20" />
-      <span>暂无 Orca 任务动态</span>
+    <div v-if="!items.length" class="empty-guide-card" role="status">
+      <span class="empty-guide-icon" aria-hidden="true">
+        <Icon name="bot" :size="20" />
+      </span>
+      <strong class="empty-guide-title">暂无 Orca 任务动态</strong>
+      <p class="empty-guide-desc">开启智能体状态追踪后，会话进展、等待回答与阻塞提醒会实时汇聚于此。</p>
+      <button
+        v-gsap-press="pressPose"
+        type="button"
+        class="primary-btn empty-guide-cta"
+        @click="emit('openSettings')"
+      >
+        <Icon name="settings" :size="13" />
+        <span>前往开启 Orca 追踪</span>
+      </button>
     </div>
 
     <template v-else>
-      <!-- 多条记录时提供紧凑可滚动切换列表 -->
-      <div
-        v-if="items.length > 1"
-        class="activity-list scroll-y"
-        role="listbox"
-        aria-label="Orca 任务动态列表"
+      <!-- Bento Hero 大卡：优先呈现当前待回答/阻塞的活跃任务或所选焦点任务 -->
+      <article
+        v-if="activeItem"
+        class="activity-hero"
+        :class="{ 'is-urgent': isUrgentPhase(activeItem.phase) }"
       >
-        <button
-          v-for="item in items"
-          :key="item.id"
-          type="button"
-          role="option"
-          class="activity-row"
-          :class="{ 'is-selected': activeItem?.id === item.id, 'is-unread': item.unread }"
-          :aria-selected="activeItem?.id === item.id"
-          @click="emit('select', item.id)"
-        >
-          <span class="row-dot" :class="{ visible: item.unread }" aria-hidden="true" />
-          <strong class="row-project">{{ item.projectName }}</strong>
-          <span class="status-chip" :class="phaseClass(item.phase)">{{ item.statusLabel }}</span>
-          <span class="row-summary">{{ item.oneLineSummary }}</span>
-          <time class="row-time">{{ formatTime(item.timestampMs) }}</time>
-        </button>
-      </div>
-
-      <!-- 当前选中条目的完整详情 -->
-      <article v-if="activeItem" class="activity-detail">
         <div class="detail-head">
           <div class="detail-titles">
-            <strong class="detail-project">{{ activeItem.projectName }}</strong>
+            <span class="hero-icon" aria-hidden="true">
+              <Icon name="bot" :size="14" />
+            </span>
+            <strong class="detail-project" :title="activeItem.projectName">{{ activeItem.projectName }}</strong>
             <span
               v-if="activeItem.workspaceName && activeItem.workspaceName !== activeItem.projectName"
               class="detail-workspace"
@@ -211,6 +222,49 @@ onBeforeUnmount(() => {
           </button>
         </footer>
       </article>
+
+      <!-- 下方紧凑小行区：与顶部 Hero 大卡保持 12px 区块呼吸感，采用 Lapa 双层扫读排版 -->
+      <div v-if="listItems.length" class="activity-history-section">
+        <div class="history-section-head">
+          <span class="history-section-label">
+            {{ urgentCount > 0 ? `队列与历史 · ${urgentCount} 条待处理` : '历史记录' }}
+          </span>
+          <span class="history-section-count">{{ listItems.length }} 条</span>
+        </div>
+        <div
+          class="activity-list scroll-y"
+          role="listbox"
+          aria-label="Orca 任务动态列表"
+        >
+          <button
+            v-for="item in listItems"
+            :key="item.id"
+            type="button"
+            role="option"
+            class="activity-row"
+            :class="{
+              'is-selected': activeItem?.id === item.id,
+              'is-unread': item.unread,
+              'is-urgent': isUrgentPhase(item.phase)
+            }"
+            :aria-selected="activeItem?.id === item.id"
+            @click="emit('select', item.id)"
+          >
+            <div class="row-top">
+              <span class="row-title-group">
+                <span class="row-dot" :class="{ visible: item.unread }" aria-hidden="true" />
+                <Icon name="bot" :size="12" class="row-icon" />
+                <strong class="row-project">{{ item.projectName }}</strong>
+              </span>
+              <span class="row-meta-right">
+                <span class="status-chip" :class="phaseClass(item.phase)">{{ item.statusLabel }}</span>
+                <time class="row-time">{{ formatTime(item.timestampMs) }}</time>
+              </span>
+            </div>
+            <p class="row-summary">{{ item.oneLineSummary }}</p>
+          </button>
+        </div>
+      </div>
     </template>
   </section>
 </template>
@@ -219,7 +273,7 @@ onBeforeUnmount(() => {
 .orca-activity-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 12px;
   padding-bottom: 4px;
   color: var(--text);
 }
@@ -325,50 +379,154 @@ button:focus-visible,
   color: var(--text);
 }
 
-.empty-state {
+.empty-guide-card {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 28px 12px;
-  border: 1px dashed var(--line);
-  border-radius: var(--r-tile);
+  padding: 22px 16px;
+  border-radius: var(--r-card, 12px);
   background: var(--surface-2);
+  text-align: center;
+}
+
+.empty-guide-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 2px;
+  border-radius: var(--r-chip, 8px);
+  background: var(--surface-3);
   color: var(--text-3);
-  font-size: 12.5px;
+}
+
+.empty-guide-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.empty-guide-desc {
+  margin: 0;
+  max-width: 280px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.empty-guide-cta {
+  margin-top: 6px;
+}
+
+.activity-hero {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  background: var(--surface-2);
+}
+
+.activity-hero.is-urgent {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.hero-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  flex: none;
+}
+
+.activity-history-section {
+  display: grid;
+  gap: 6px;
+}
+
+.history-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.history-section-label {
+  font-weight: 600;
+}
+
+.history-section-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .activity-list {
   display: grid;
-  gap: 4px;
-  max-height: 116px;
+  gap: 3px;
+  max-height: 136px;
   padding-right: 2px;
 }
 
 .activity-row {
-  display: grid;
-  grid-template-columns: auto auto auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
   width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-chip);
-  background: var(--surface-2);
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-chip, 8px);
+  background: transparent;
   text-align: left;
-  font-size: 12px;
+  transition: background 120ms ease-out, border-color 120ms ease-out;
 }
 
 .activity-row:hover {
   background: var(--hover);
-  border-color: var(--line-strong);
+  border-color: var(--line);
 }
 
 .activity-row.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-weak);
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.row-icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.row-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .row-dot {
@@ -384,26 +542,31 @@ button:focus-visible,
 }
 
 .row-project {
+  font-size: 12.5px;
   font-weight: 650;
   color: var(--text);
-  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .row-summary {
+  margin: 0;
+  padding-left: 11px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 11.5px;
+  line-height: 1.45;
   color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .row-time,
 .detail-time {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   flex: none;
@@ -413,37 +576,34 @@ button:focus-visible,
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: var(--r-chip);
-  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  border: 1px solid var(--line);
   background: var(--surface-3);
   color: var(--text-2);
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex: none;
 }
 
 .status-chip.is-done {
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--success) 38%, transparent);
   background: var(--success-weak, var(--surface-3));
 }
 
 .status-chip.is-waiting {
   color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
   background: var(--accent-weak);
 }
 
 .status-chip.is-blocked {
   color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 48%, var(--line));
+  border-color: color-mix(in srgb, var(--danger) 44%, transparent);
   background: var(--danger-weak);
-}
-
-.activity-detail {
-  display: grid;
-  gap: 8px;
 }
 
 .detail-head {
@@ -455,14 +615,14 @@ button:focus-visible,
 
 .detail-titles {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
   overflow: hidden;
 }
 
 .detail-project {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text);
   overflow: hidden;
@@ -472,7 +632,7 @@ button:focus-visible,
 
 .detail-workspace {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -487,14 +647,11 @@ button:focus-visible,
 }
 
 .activity-body {
-  max-height: 200px;
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-tile);
-  background: var(--surface-2);
-  color: var(--text);
+  max-height: 176px;
+  padding: 2px 2px 2px 0;
+  color: var(--text-2);
   font-size: 12.5px;
-  line-height: 1.6;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;

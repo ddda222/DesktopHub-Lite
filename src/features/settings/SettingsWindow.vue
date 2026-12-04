@@ -92,6 +92,26 @@ const dataStoragePrompt = ref<QuickDataPrompt | null>(null)
 const dataStorageSummary = ref('')
 
 /* ---------- 外观拆解台联动与折叠状态 ---------- */
+const WELCOME_GUIDE_STORAGE_KEY = 'desktophub.welcomeGuideDismissed.v1'
+function readWelcomeDismissed(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(WELCOME_GUIDE_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const welcomeGuideVisible = ref(!readWelcomeDismissed())
+function dismissWelcomeGuide(): void {
+  welcomeGuideVisible.value = false
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(WELCOME_GUIDE_STORAGE_KEY, '1')
+    }
+  } catch {
+    // 无本地存储环境静默忽略
+  }
+}
+
 const activeInstrumentZone = ref<InstrumentZoneId>('surface')
 const appearanceTuningOpen = ref(false)
 const clipGroupsOpen = ref(false)
@@ -788,6 +808,38 @@ onBeforeUnmount(() => {
               <span class="panel-subtitle">点击上方模型任一部位即可聚焦对应调校</span>
             </div>
 
+            <!-- #6 首次使用轻量化欢迎引导条（仅驻留中控台顶部，一键持久化关闭，绝不弹独立浮窗） -->
+            <div
+              v-if="welcomeGuideVisible"
+              class="welcome-guide-strip"
+              role="region"
+              aria-label="快速上手指引"
+            >
+              <div class="welcome-guide-body">
+                <span class="welcome-guide-copy">
+                  <strong>桌面灵动岛</strong>，常驻屏顶一处掌控应用启动、剪贴板、翻译与智能体动态。
+                </span>
+                <div class="welcome-guide-tips">
+                  <span class="welcome-tip-chip">悬停展开</span>
+                  <span class="welcome-tip-chip">方案 A 横向避让</span>
+                  <button
+                    type="button"
+                    class="welcome-tip-chip is-action"
+                    @click="openSearchPalette"
+                  >
+                    Ctrl+K 搜索
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-sm welcome-dismiss-btn"
+                @click="dismissWelcomeGuide"
+              >
+                知道了
+              </button>
+            </div>
+
             <GsapPresence
               :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
               :animate="{ opacity: 1, y: 0 }"
@@ -853,10 +905,12 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                 </div>
+              </div>
+              <template #motion>
                 <div data-setting-anchor="motion-selector" class="set-row set-row-stack">
                   <span class="set-text">
                     <span class="set-label">动态节奏</span>
-                    <span class="set-desc">独立于显示主题自由搭配：{{ MOTION_DESCRIPTIONS[currentMotion] }}</span>
+                    <span class="set-desc">{{ MOTION_DESCRIPTIONS[currentMotion] }}</span>
                   </span>
                   <SegmentedControl
                     :model-value="currentMotion"
@@ -866,7 +920,7 @@ onBeforeUnmount(() => {
                     @update:model-value="setMotion"
                   />
                 </div>
-              </div>
+              </template>
             </DesktopFeatures>
             <p data-setting-anchor="mixer-guide-hint" class="hint mixer-guide-hint">
               调音台显隐管理已下沉：打开灵动岛「声音」面板，点击右上角「管理显示项」抽屉即可实时显示或隐藏输出设备与应用。
@@ -1296,39 +1350,49 @@ onBeforeUnmount(() => {
 .search-trigger {
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  height: 30px;
-  padding: 0 9px;
+  min-width: 224px;
+  max-width: 242px;
+  height: 31px;
+  padding: 0 8px 0 10px;
   border-radius: var(--ctrl-radius, 8px);
   border: 1px solid var(--line-strong);
   background: var(--well-bg, var(--surface-2));
   color: var(--text-2);
   font-size: 12px;
   cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+  transition: border-color 120ms ease-out, color 120ms ease-out, background 120ms ease-out;
 }
 
 .search-trigger:hover {
-  border-color: var(--accent, var(--text-3));
+  border-color: var(--text-3);
   color: var(--text);
-  background: var(--surface);
+  background: var(--surface-2);
 }
 
 .search-trigger-placeholder {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 170px;
 }
 
 .search-kbd {
-  padding: 1px 5px;
-  border-radius: 4px;
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
   border: 1px solid var(--line-strong);
-  background: var(--surface);
+  background: var(--tile-surface, var(--surface));
+  box-shadow: 0 1px 0 var(--line-strong);
   font-family: var(--font-mono);
   font-size: 10px;
-  color: var(--text-3);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+  line-height: 1.2;
 }
 
 .search-overlay {
@@ -1474,6 +1538,75 @@ onBeforeUnmount(() => {
 .panel-subtitle {
   font-size: 12px;
   color: var(--text-3);
+}
+
+.welcome-guide-strip {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: var(--bench-radius, 12px);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.welcome-guide-body {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.welcome-guide-copy {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.welcome-guide-copy strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.welcome-guide-tips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.welcome-tip-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--well-bg);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.welcome-tip-chip.is-action {
+  cursor: pointer;
+  color: var(--text);
+  transition: background 120ms ease-out, border-color 120ms ease-out;
+}
+
+.welcome-tip-chip.is-action:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.welcome-dismiss-btn {
+  flex: none;
 }
 
 .general-quick-banner {
@@ -1627,6 +1760,10 @@ onBeforeUnmount(() => {
 }
 
 @container settings (max-width: 560px) {
+  .search-trigger {
+    min-width: auto;
+    max-width: none;
+  }
   .search-trigger-placeholder {
     display: none;
   }

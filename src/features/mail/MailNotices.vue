@@ -70,14 +70,22 @@ async function act(id: string, action: 'copy-code' | 'copy-link' | 'open-link' |
           :key="item.id"
           class="mail-item"
         >
-          <header>
-            <h3>{{ item.subject || '无主题邮件' }}</h3>
-            <button class="dismiss" type="button" :disabled="busy" :aria-label="'移除提醒：' + (item.subject || '无主题邮件')" @click="act(item.id, 'dismiss')">移除</button>
+          <header class="mail-row-top">
+            <div class="mail-title-group">
+              <Icon name="mail" :size="14" class="mail-row-icon" />
+              <h3 :title="item.subject || '无主题邮件'">{{ item.subject || '无主题邮件' }}</h3>
+            </div>
+            <div class="mail-row-right">
+              <span class="mail-provider-tag">{{ providerName[item.provider] }}</span>
+              <button class="dismiss" type="button" :disabled="busy" :aria-label="'移除提醒：' + (item.subject || '无主题邮件')" @click="act(item.id, 'dismiss')">移除</button>
+            </div>
           </header>
           <p class="mail-meta">
             <span>{{ item.sender || '未知发件人' }}</span>
-            <span aria-hidden="true">·</span>
-            <span>{{ item.address || providerName[item.provider] }}</span>
+            <template v-if="item.address">
+              <span aria-hidden="true">·</span>
+              <span>{{ item.address }}</span>
+            </template>
           </p>
           <button
             v-if="item.code"
@@ -118,11 +126,16 @@ h2, h3, .mail-meta { margin: 0; }
 h2 { font-size: 13.5px; font-weight: 600; }
 .mail-heading span, small { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 .mail-list { max-height: 340px; }
-.mail-item { display: grid; min-width: 0; gap: 6px; padding: 9px 2px; overflow-wrap: anywhere; }
+.mail-item { display: grid; min-width: 0; gap: 5px; padding: 10px 4px; overflow-wrap: anywhere; }
 .mail-item + .mail-item, .mail-link + .mail-link { border-top: 1px solid var(--line); }
-header { justify-content: space-between; align-items: baseline; }
-h3 { font-size: 13px; line-height: 1.4; font-weight: 600; }
-.mail-meta { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11.5px; color: var(--text-3); user-select: text; }
+header.mail-row-top { justify-content: space-between; align-items: center; gap: 8px; }
+.mail-title-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.mail-row-icon { flex: none; color: var(--text-3); }
+.mail-row-right { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.mail-provider-tag { font-family: var(--font-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--text-3); padding: 1px 5px; border-radius: 5px; background: var(--surface-2); white-space: nowrap; }
+h3 { font-size: 13px; line-height: 1.35; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-meta { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11.5px; line-height: 1.45; color: var(--text-2); user-select: text; }
+.mail-meta span + span { margin-left: 4px; }
 h3, .link-target { user-select: text; }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 28px; padding: 3px 9px; color: var(--text-2); font-size: 11.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-chip); transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
 button:hover:enabled { background: var(--hover); border-color: var(--line-strong); color: var(--text); }

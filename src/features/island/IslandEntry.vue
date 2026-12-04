@@ -1120,6 +1120,27 @@ function setReadingExplanation(active: boolean) {
     .catch(() => pushToast('无法同步灵动岛的展开状态', 'error'))
 }
 const ocrPanelOpen = computed(() => state.ocr.open)
+/** 顶栏 OCR 按钮是否持有可回看的上次识字缓存。 */
+const hasOcrCache = computed(() => !ocrPanelOpen.value && state.ocr.status === 'done' && Boolean(state.ocr.text.trim()))
+/** 顶栏右侧状态信号组是否存在任一可见胶囊（用于按需渲染分组与竖线）。 */
+const hasToolbarSignals = computed(() =>
+  Boolean(
+    ((runTask.value.stage === 'running' || packHighlightTone.value !== null) && (viewingMail.value || ocrPanelOpen.value || page.value !== 'pack')) ||
+    pendingPromptCount.value > 0 ||
+    orcaActivities.value.length > 0 ||
+    mailNotices.value.length > 0
+  )
+)
+/** 点击顶栏识字按钮：有缓存时先回看上次结果，无缓存或面板已开时直接启动截图识字；右键始终重新截图。 */
+function handleOcrToolbarClick(): void {
+  if (hasOcrCache.value) {
+    mailSelected.value = false
+    orcaActivityOpen.value = false
+    openOcrPanel()
+    return
+  }
+  void startScreenOcr()
+}
 const keepTaskOpen = computed(() => ocrPanelOpen.value || viewingOrcaActivity.value || (!viewingMail.value &&
   ((page.value === 'translation' && shouldKeepTranslationOpen(state.translation)) ||
    (page.value === 'clipboard' && readingExplanation.value))))
@@ -5648,63 +5669,112 @@ onBeforeUnmount(() => {
               </button>
             </nav>
             <div class="tools">
-              <button
-                v-if="(runTask.stage === 'running' || packHighlightTone !== null) && (viewingMail || ocrPanelOpen || page !== 'pack')"
-                v-gsap-press="actionTapPose"
-                class="toolbar-pack-pill"
-                :class="runTask.stage === 'error' ? 'is-err' : runTask.stage === 'done' ? 'is-done' : 'is-run'"
-                type="button"
-                :title="`${runTask.name || '打包'}：${packLiveSummary}（点击切回打包台）`"
-                @click="openPackConsoleFromCapsule"
-              >
-                <span class="pill-dot" aria-hidden="true" />
-                <span class="pill-text">{{ packPhase.label || '打包' }}</span>
-                <span v-if="runTask.stage === 'running'" class="pill-time">{{ clock(runElapsed) }}</span>
-              </button>
-              <button
-                v-if="pendingPromptCount > 0"
-                v-gsap-press="actionTapPose"
-                class="round-action has-prompt-badge"
-                type="button"
-                :title="`有 ${pendingPromptCount} 条待回答提问，点击展开直答卡`"
-                :aria-label="`有 ${pendingPromptCount} 条待回答提问`"
-                @click="openQuestionCard"
-              ><Icon name="info" :size="15" /><i class="tool-count-dot" aria-hidden="true">{{ pendingPromptCount > 9 ? '9+' : pendingPromptCount }}</i></button>
-              <button
-                v-if="orcaActivities.length > 0"
-                v-gsap-press="actionTapPose"
-                class="round-action has-orca-activity"
-                type="button"
-                :title="viewingOrcaActivity ? '返回当前功能' : `查看 Orca 任务动态（${orcaActivities.length} 条）`"
-                aria-label="Orca 任务动态"
-                :aria-pressed="viewingOrcaActivity"
-                @click="viewingOrcaActivity ? (orcaActivityOpen = false) : openOrcaActivityCard()"
-              ><Icon name="bot" :size="15" /><i v-if="unreadOrcaActivityCount > 0" class="ocr-cache-dot" aria-hidden="true" /></button>
-              <button v-if="mailNotices.length" v-gsap-press="actionTapPose" class="round-action" type="button" :title="viewingMail ? '返回当前功能' : mailSummary || '查看最近邮件'" aria-label="最近邮件" :aria-pressed="viewingMail" @click="orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"><Icon name="mail" :size="16" /></button>
-              <button
-                v-if="!ocrPanelOpen && state.ocr.status === 'done' && state.ocr.text.trim()"
-                v-gsap-press="actionTapPose"
-                class="round-action has-ocr-cache"
-                type="button"
-                title="回看上次截图识字结果"
-                aria-label="回看上次识字结果"
-                @click="mailSelected = false; orcaActivityOpen = false; openOcrPanel()"
-              ><Icon name="text" :size="15" /><i class="ocr-cache-dot" aria-hidden="true" /></button>
-              <button v-gsap-press="actionTapPose" class="round-action" type="button" :title="`截图识字（${state.shortcuts.ocr || 'Ctrl+Shift+O'}）`" aria-label="截图识字" :aria-pressed="ocrPanelOpen" @click="startScreenOcr"><Icon name="scan-text" :size="16" /></button>
-              <button v-if="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && page === 'translation'" v-gsap-press="actionTapPose" class="round-action" type="button" title="独立翻译窗口" aria-label="独立翻译窗口" @click="openSeparateTranslation"><Icon name="external" :size="16" /></button>
-              <button
-                v-gsap-press="actionTapPose"
-                class="round-action keep-capsule-action"
-                type="button"
-                :disabled="togglingKeepCapsule"
-                :title="keepCapsuleVisible ? '胶囊常驻：开（点击恢复闲置自动缩成细线）' : '胶囊常驻：关（点击让收起胶囊常驻顶部）'"
-                aria-label="收起态胶囊常驻显示"
-                :aria-pressed="keepCapsuleVisible"
-                @click="toggleKeepCapsuleVisible"
-              ><Icon name="eye" :size="15" /></button>
-              <button v-gsap-press="actionTapPose" class="round-action pin-action" type="button" :title="pinned ? '已钉住展开（点击或按 Esc 取消）' : '钉住展开，移开鼠标不自动收起（Alt+P）'" aria-label="钉住灵动岛" :aria-pressed="pinned" @click="pinned = !pinned"><Icon name="pin" :size="15" /></button>
-              <button v-gsap-press="actionTapPose" class="round-action" type="button" title="设置" aria-label="设置" @click="openSettings()"><Icon name="settings" :size="16" /></button>
-              <button v-gsap-press="actionTapPose" class="round-action collapse-action" type="button" title="收起（Esc）" aria-label="收起灵动岛" @click="collapseNow(true)"><Icon name="chevron-down" :size="16" /></button>
+              <!-- 分组 1：状态信号组（带 6px 彩点暗底胶囊：打包 / 待答 / Orca / 邮件） -->
+              <template v-if="hasToolbarSignals">
+                <div class="tool-group is-signals" role="group" aria-label="状态信号">
+                  <button
+                    v-if="(runTask.stage === 'running' || packHighlightTone !== null) && (viewingMail || ocrPanelOpen || page !== 'pack')"
+                    v-gsap-press="actionTapPose"
+                    class="toolbar-pack-pill"
+                    :class="runTask.stage === 'error' ? 'is-err' : runTask.stage === 'done' ? 'is-done' : 'is-run'"
+                    type="button"
+                    :title="`${runTask.name || '打包'}：${packLiveSummary}（点击切回打包台）`"
+                    @click="openPackConsoleFromCapsule"
+                  >
+                    <span class="pill-dot" aria-hidden="true" />
+                    <span class="pill-text">{{ packPhase.label || '打包' }}</span>
+                    <span v-if="runTask.stage === 'running'" class="pill-time">{{ clock(runElapsed) }}</span>
+                  </button>
+                  <button
+                    v-if="pendingPromptCount > 0"
+                    v-gsap-press="actionTapPose"
+                    class="signal-pill is-prompt"
+                    type="button"
+                    :title="`有 ${pendingPromptCount} 条待回答提问，点击展开直答卡`"
+                    :aria-label="`有 ${pendingPromptCount} 条待回答提问`"
+                    @click="openQuestionCard"
+                  >
+                    <span class="signal-dot is-warn" aria-hidden="true" />
+                    <Icon name="info" :size="13" />
+                    <span class="signal-count">{{ pendingPromptCount > 9 ? '9+' : pendingPromptCount }}</span>
+                  </button>
+                  <button
+                    v-if="orcaActivities.length > 0"
+                    v-gsap-press="actionTapPose"
+                    class="signal-pill is-orca"
+                    :class="{ 'has-unread': unreadOrcaActivityCount > 0 }"
+                    type="button"
+                    :title="viewingOrcaActivity ? '返回当前功能' : `查看 Orca 任务动态（${orcaActivities.length} 条）`"
+                    aria-label="Orca 任务动态"
+                    :aria-pressed="viewingOrcaActivity"
+                    @click="viewingOrcaActivity ? (orcaActivityOpen = false) : openOrcaActivityCard()"
+                  >
+                    <span v-if="unreadOrcaActivityCount > 0" class="signal-dot is-accent" aria-hidden="true" />
+                    <Icon name="bot" :size="14" />
+                    <span v-if="unreadOrcaActivityCount > 0" class="signal-count">{{ unreadOrcaActivityCount > 9 ? '9+' : unreadOrcaActivityCount }}</span>
+                  </button>
+                  <button
+                    v-if="mailNotices.length"
+                    v-gsap-press="actionTapPose"
+                    class="signal-pill is-mail"
+                    type="button"
+                    :title="viewingMail ? '返回当前功能' : mailSummary || '查看最近邮件'"
+                    aria-label="最近邮件"
+                    :aria-pressed="viewingMail"
+                    @click="orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"
+                  >
+                    <span class="signal-dot is-success" aria-hidden="true" />
+                    <Icon name="mail" :size="14" />
+                    <span class="signal-count">{{ mailNotices.length > 9 ? '9+' : mailNotices.length }}</span>
+                  </button>
+                </div>
+                <span class="tool-divider" aria-hidden="true" />
+              </template>
+
+              <!-- 分组 2：快捷动作组（截图识字合并缓存角标、独立翻译窗） -->
+              <div class="tool-group is-actions" role="group" aria-label="快捷动作">
+                <button
+                  v-gsap-press="actionTapPose"
+                  class="round-action"
+                  :class="{ 'has-ocr-cache': hasOcrCache }"
+                  type="button"
+                  :title="hasOcrCache ? `点击回看上次识字结果，右键或按 ${state.shortcuts.ocr || 'Ctrl+Shift+O'} 重新截图识字` : `截图识字（${state.shortcuts.ocr || 'Ctrl+Shift+O'}）`"
+                  :aria-label="hasOcrCache ? '回看上次识字结果或重新截图识字' : '截图识字'"
+                  :aria-pressed="ocrPanelOpen"
+                  @click="handleOcrToolbarClick"
+                  @contextmenu.prevent="startScreenOcr"
+                >
+                  <Icon name="scan-text" :size="15" />
+                  <i v-if="hasOcrCache" class="ocr-cache-dot" aria-hidden="true" />
+                </button>
+                <button
+                  v-if="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && page === 'translation'"
+                  v-gsap-press="actionTapPose"
+                  class="round-action"
+                  type="button"
+                  title="独立翻译窗口"
+                  aria-label="独立翻译窗口"
+                  @click="openSeparateTranslation"
+                ><Icon name="external" :size="15" /></button>
+              </div>
+              <span class="tool-divider" aria-hidden="true" />
+
+              <!-- 分组 3：窗口控制组（常驻 / 钉住 / 设置 / 收起，常态低饱和灰、hover 提亮） -->
+              <div class="tool-group is-controls" role="group" aria-label="窗口控制">
+                <button
+                  v-gsap-press="actionTapPose"
+                  class="round-action keep-capsule-action"
+                  type="button"
+                  :disabled="togglingKeepCapsule"
+                  :title="keepCapsuleVisible ? '胶囊常驻：开（点击恢复闲置自动缩成细线）' : '胶囊常驻：关（点击让收起胶囊常驻顶部）'"
+                  aria-label="收起态胶囊常驻显示"
+                  :aria-pressed="keepCapsuleVisible"
+                  @click="toggleKeepCapsuleVisible"
+                ><Icon name="eye" :size="15" /></button>
+                <button v-gsap-press="actionTapPose" class="round-action pin-action" type="button" :title="pinned ? '已钉住展开（点击或按 Esc 取消）' : '钉住展开，移开鼠标不自动收起（Alt+P）'" aria-label="钉住灵动岛" :aria-pressed="pinned" @click="pinned = !pinned"><Icon name="pin" :size="15" /></button>
+                <button v-gsap-press="actionTapPose" class="round-action" type="button" title="设置" aria-label="设置" @click="openSettings()"><Icon name="settings" :size="15" /></button>
+                <button v-gsap-press="actionTapPose" class="round-action collapse-action" type="button" title="收起（Esc）" aria-label="收起灵动岛" @click="collapseNow(true)"><Icon name="chevron-down" :size="15" /></button>
+              </div>
             </div>
           </header>
         </div>
@@ -5791,6 +5861,7 @@ onBeforeUnmount(() => {
             @mark-all-read="markAllOrcaRead"
             @clear-all="clearAllOrcaActivities"
             @close="orcaActivityOpen = false"
+            @open-settings="openSettings('notifications')"
             @activate-project="handleActivateOrcaProject"
             @copied="name => showFeedback('copied', `已复制 ${name} 详情`)"
           />
@@ -5825,7 +5896,24 @@ onBeforeUnmount(() => {
                   :class="{ selected: state.ui.activeCategoryId === category.id }" :aria-pressed="state.ui.activeCategoryId === category.id"
                   @click="setCategory(category.id)">{{ category.name }}</button>
               </nav>
-              <p v-if="!filteredApps.length" class="empty">{{ appSearch ? '没有匹配的应用' : '这个分类还没有应用' }}</p>
+              <div v-if="!filteredApps.length" class="empty-guide-card" role="status">
+                <span class="empty-guide-icon" aria-hidden="true">
+                  <Icon :name="appSearch ? 'search' : 'grid'" :size="20" />
+                </span>
+                <strong class="empty-guide-title">{{ appSearch ? '未找到匹配的应用' : '当前分类暂无应用' }}</strong>
+                <p class="empty-guide-desc">
+                  {{ appSearch ? '尝试缩短搜索关键词，或清空筛选查看全部分类。' : '在应用管理中添加常用软件、目录或网址，展开灵动岛即可一键启动。' }}
+                </p>
+                <button
+                  v-gsap-press="actionTapPose"
+                  type="button"
+                  class="empty-guide-cta"
+                  @click="appSearch ? (appSearch = '') : openSettings('apps')"
+                >
+                  <Icon :name="appSearch ? 'close' : 'plus'" :size="13" />
+                  <span>{{ appSearch ? '清空筛选' : '添加常用应用' }}</span>
+                </button>
+              </div>
               <div
                 v-else
                 ref="appGridEl"
@@ -6101,14 +6189,14 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 2px 8px rgba(0, 0, 0, 0.22);
 }
 .variant-liquid-glass .app-tile {
-  background: rgba(255, 255, 255, 0.085);
-  border-color: rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .variant-liquid-glass .app-tile:hover {
-  background: rgba(255, 255, 255, 0.165);
-  border-color: rgba(255, 255, 255, 0.34);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 6px 16px rgba(0, 0, 0, 0.26);
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 .variant-liquid-glass .round-action:hover {
   background: rgba(255, 255, 255, 0.14);
@@ -6724,11 +6812,42 @@ onBeforeUnmount(() => {
   display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
   gap: 6px; margin-bottom: 8px; padding: 0 0 7px; border-bottom: 1px solid var(--line);
 }
-.tools { display: flex; align-items: center; gap: 2px; flex: none; }
+.tools { display: flex; align-items: center; gap: 6px; flex: none; }
+.tool-group { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.tool-divider {
+  width: 1px; height: 14px; flex: none;
+  background: var(--line-strong, rgba(255, 255, 255, 0.12));
+  opacity: 0.9;
+}
+.signal-pill {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
+  height: 26px; min-width: 26px; padding: 0 7px;
+  border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text-2);
+  font-size: 11px; font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+.signal-pill:hover { background: var(--surface-3); border-color: var(--line-strong); color: var(--text); }
+.signal-pill[aria-pressed='true'] {
+  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
+  background: var(--accent-weak);
+}
+.signal-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex: none;
+}
+.signal-dot.is-accent { background: var(--accent); }
+.signal-dot.is-warn { background: var(--warning); }
+.signal-dot.is-success { background: var(--success); }
+.signal-count {
+  font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+  font-variant-numeric: tabular-nums; line-height: 1;
+}
 .toolbar-pack-pill {
-  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; margin-right: 2px;
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
   border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
-  background: var(--accent-weak); color: var(--accent); font-size: 11px; font-weight: 600;
+  background: var(--surface-2); color: var(--accent); font-size: 11px; font-weight: 600;
   white-space: nowrap; cursor: pointer;
 }
 .toolbar-pack-pill.is-done {
@@ -6752,16 +6871,17 @@ onBeforeUnmount(() => {
   position: relative;
   display: grid; place-items: center; flex: none; width: 28px; height: 28px;
   border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-3);
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
-.round-action.has-ocr-cache { color: var(--accent); }
+.tool-group.is-controls .round-action { color: var(--text-3); }
+.round-action.has-ocr-cache { color: var(--text-2); }
 .ocr-cache-dot {
   position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 6px var(--accent); pointer-events: none;
+  background: var(--accent); pointer-events: none;
 }
 .collapse-action svg { transform: rotate(180deg); }
-.round-action:hover { background: var(--tile-surface); border-color: var(--line); color: var(--text); box-shadow: var(--tile-shadow); }
-.tools .round-action[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); background: var(--accent-weak); box-shadow: var(--tile-shadow); }
+.round-action:hover { background: var(--hover); border-color: var(--line); color: var(--text); }
+.tools .round-action[aria-pressed='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); background: var(--accent-weak); }
 .categories { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; max-height: 76px; overflow-y: auto; overflow-x: hidden; margin: 0 0 8px; padding: 3px 4px 5px; }
 .categories button { flex: none; padding: 3px 10px; border-radius: 20px; border: 1px solid transparent; min-height: 26px; font-size: 12px; color: var(--text-2); transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease, border-color 140ms ease; }
 .categories .selected { color: var(--text); background: var(--tile-surface); font-weight: 600; border-color: var(--line); box-shadow: var(--tile-shadow); }
@@ -6816,16 +6936,16 @@ onBeforeUnmount(() => {
   background: var(--danger); box-shadow: 0 0 0 1.5px var(--surface); pointer-events: none; z-index: 2;
 }
 .variant-standard .app-tile {
-  background: var(--tile-surface);
-  border-color: var(--line);
-  box-shadow: var(--tile-shadow);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .app-name {
   width: 100%; font-size: 11px; line-height: 1.25; color: var(--text-2); text-align: center;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .app-tile:hover .app-name { color: var(--text); }
-.app-tile:hover { background: var(--tile-surface); border-color: var(--line-strong); box-shadow: var(--tile-hover-shadow); }
+.app-tile:hover { background: var(--hover); border-color: var(--line); box-shadow: none; }
 .app-grid.is-reordering { user-select: none; cursor: grabbing; }
 .app-grid.is-reordering .app-tile { cursor: grabbing; }
 .app-tile.is-drag-source {
@@ -7018,12 +7138,33 @@ onBeforeUnmount(() => {
     transform: scale(1.03);
   }
 }
-.empty { display: flex; align-items: center; min-height: 64px; margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.8; padding: 16px 4px; }
+.empty-guide-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  margin: 4px 0 2px; padding: 18px 14px;
+  border-radius: var(--r-card, 12px); background: var(--surface-2); text-align: center;
+}
+.empty-guide-icon {
+  display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 2px;
+  border-radius: var(--r-chip, 8px); background: var(--surface-3); color: var(--text-3);
+}
+.empty-guide-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.empty-guide-desc {
+  margin: 0; max-width: 268px; font-size: 11.5px; line-height: 1.5; color: var(--text-2);
+}
+.empty-guide-cta {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 29px; margin-top: 6px; padding: 4px 12px;
+  border: 1px solid var(--accent); border-radius: var(--r-chip, 8px);
+  background: var(--accent); color: var(--accent-text);
+  font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background 120ms ease-out, border-color 120ms ease-out;
+}
+.empty-guide-cta:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .mode-nav {
   position: relative; display: flex; flex: 1; align-items: center; gap: 2px;
-  min-width: 0; width: auto; height: 38px; padding: 3px;
+  min-width: 0; width: auto; height: 36px; padding: 3px;
   overflow-x: auto; overflow-y: hidden; color: var(--text);
-  border-radius: 12px;
+  border-radius: 10px;
 }
 /* 显式压过各主题通配符的 scrollbar-width: thin，确保顶部导航栏永不露出原生横向滚动条。 */
 .island .mode-nav {
@@ -7032,22 +7173,22 @@ onBeforeUnmount(() => {
 }
 .variant-standard .mode-nav {
   background: var(--well-bg);
-  box-shadow: var(--well-shadow);
+  box-shadow: none;
   border: 1px solid var(--line);
 }
 .island .mode-nav::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 .mode-selection {
   position: absolute; inset: 0; z-index: 0;
-  border-radius: 9px;
-  background: var(--tile-surface);
-  border: 1px solid var(--line);
-  box-shadow: var(--tile-shadow);
+  border-radius: 8px;
+  background: var(--text);
+  border: 1px solid var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
   pointer-events: none;
 }
 .mode-nav button {
   position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 0;
-  height: 34px; min-width: 34px; padding: 0 7px; border-radius: 10px; color: var(--text-2); font-size: 12.5px;
-  transition: color 130ms ease;
+  height: 30px; min-width: 32px; padding: 0 7px; border-radius: 8px; color: var(--text-2); font-size: 12.5px;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 .mode-nav button > svg,
 .mode-nav .mode-label { position: relative; z-index: 1; }
@@ -7055,15 +7196,19 @@ onBeforeUnmount(() => {
   max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; font-size: 12px; font-weight: 650;
   transition: opacity 140ms ease;
 }
-.mode-nav button.selected { gap: 5px; padding: 0 10px; color: var(--text); font-weight: 600; }
+.mode-nav button.selected { gap: 5px; padding: 0 10px; color: var(--text); font-weight: 650; }
+.variant-standard .mode-nav button.selected { color: var(--surface); }
+.variant-standard .mode-nav button.selected svg { color: var(--surface); }
 .mode-nav button.selected .mode-label { max-width: 64px; opacity: 1; }
 .narrow .mode-nav { height: 34px; padding: 2px; gap: 2px; }
 .narrow .mode-nav button,
 .narrow .mode-nav button.selected { height: 28px; min-width: 28px; padding: 0 5px; gap: 0; }
 .narrow .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
+.narrow .tools { gap: 4px; }
 .narrow .round-action { width: 25px; height: 25px; }
+.narrow .signal-pill { height: 24px; padding: 0 6px; }
 .mode-nav .selected svg { color: var(--accent); }
-.mode-nav button:hover { color: var(--text); }
+.mode-nav button:hover:not(.selected) { background: var(--hover); color: var(--text); }
 button {
   touch-action: manipulation;
   transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
@@ -7153,13 +7298,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .telemetry .categories .selected { background: rgba(109, 182, 255, .16); box-shadow: inset 0 0 0 1px rgba(109, 182, 255, .42); }
 .telemetry .app-tile {
   border-radius: 7px;
-  background: rgba(109, 182, 255, .05);
-  border-color: rgba(109, 182, 255, .16);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .telemetry .app-tile:hover {
-  background: rgba(109, 182, 255, .14);
-  border-color: rgba(109, 182, 255, .46);
-  box-shadow: inset 0 0 10px rgba(109, 182, 255, .1);
+  background: rgba(109, 182, 255, .12);
+  border-color: rgba(109, 182, 255, .3);
+  box-shadow: none;
 }
 .telemetry .attention-strip {
   border-radius: 6px;
@@ -7341,7 +7487,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .variant-mecha .mode-nav .selected,
 .variant-mecha .mode-nav .selected svg { color: #111318; }
 .variant-mecha .round-action {
-  border-radius: 3px; border-color: rgba(245, 158, 11, .24);
+  border-radius: 3px; border-color: transparent;
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
 }
 .variant-mecha .tools .round-action[aria-pressed='true'] {
@@ -7372,14 +7518,15 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .variant-mecha .categories .selected { background: var(--accent); color: #111318; box-shadow: none; }
 .variant-mecha .app-tile {
-  position: relative; border-radius: 0; background: var(--surface-2); border-color: rgba(245, 158, 11, .22);
+  position: relative; border-radius: 0; background: transparent; border-color: transparent;
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
 }
 .variant-mecha .app-tile::after {
-  content: ''; position: absolute; bottom: 3px; left: 50%; width: 14px; height: 2px;
-  transform: translateX(-50%); background: rgba(245, 158, 11, .45); pointer-events: none;
+  content: ''; position: absolute; bottom: 3px; left: 50%; width: 12px; height: 2px;
+  transform: translateX(-50%); background: transparent; pointer-events: none;
+  transition: background 120ms ease-out;
 }
-.variant-mecha .app-tile:hover { border-color: var(--accent); background: var(--surface-3); }
+.variant-mecha .app-tile:hover { border-color: rgba(245, 158, 11, .42); background: var(--surface-2); }
 .variant-mecha .app-tile:hover::after { background: var(--accent); }
 .variant-mecha .feature-pane { --r-chip: 3px; --r-tile: 4px; }
 .variant-mecha .feature-pane :deep(.search),

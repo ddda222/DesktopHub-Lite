@@ -548,8 +548,16 @@ async function removeApp(id: string): Promise<void> {
           <button class="app-summary" :class="{ 'drop-target': dropTarget === app.id }" :draggable="!busy" :aria-expanded="selected === app.id" :aria-controls="`details-${app.id}`" :title="`${app.name} · ${categoryName(categoryKey(app))}`"
             @click="selectApp(app)" @dragstart="beginDrag($event, app)" @dragend="endDrag" @dragover.prevent="dragged && (dropTarget = app.id)" @dragleave="dropTarget = null" @drop.prevent="dropOnApp(app)">
             <img v-if="iconFor(app.target)" :src="iconFor(app.target)" alt="" draggable="false" /><span v-else class="app-initials" aria-hidden="true">{{ app.initials }}</span>
-            <span class="app-summary-text"><span class="managed-name">{{ app.name }}</span><span class="app-membership">{{ categoryName(categoryKey(app)) }}</span></span>
-            <span class="app-status">{{ app.hidden ? '已隐藏' : '显示中' }}<span v-if="app.broken" class="error"> · 目标失效</span></span><Icon name="chevron-down" :size="14" :class="{ flipped: selected === app.id }" />
+            <span class="app-summary-text">
+              <span class="app-row-top">
+                <span class="managed-name">{{ app.name }}</span>
+                <span class="app-status" :class="{ 'is-hidden': app.hidden, 'is-broken': app.broken }">
+                  {{ app.broken ? '目标失效' : app.hidden ? '已隐藏' : '显示中' }}
+                </span>
+              </span>
+              <span class="app-membership">{{ categoryName(categoryKey(app)) }} · {{ app.target }}</span>
+            </span>
+            <Icon name="chevron-down" :size="14" class="app-chevron" :class="{ flipped: selected === app.id }" />
           </button>
           <GsapPresence
             :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
@@ -675,7 +683,7 @@ async function removeApp(id: string): Promise<void> {
 .category-filter { display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line-strong); background: var(--surface-2); border-radius: 9px; color: var(--text-2); transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
 .category-filter > span:first-child { overflow-wrap: anywhere; text-align: left; }
 .category-filter:hover:not(.selected) { background: var(--surface-3); border-color: var(--text-3); color: var(--text); }
-.category-filter.selected { background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 600; }
+.category-filter.selected { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
 .category-filter.selected .count { color: inherit; background: transparent; }
 .result-summary { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 20px 0 8px; }
 .result-summary p { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -686,14 +694,18 @@ async function removeApp(id: string): Promise<void> {
 .managed-apps { list-style: none; padding: 0; margin: 0; }
 .managed-app { border-bottom: 1px solid var(--line); }
 .managed-app.selected { background: var(--surface-2); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.app-summary { display: flex; align-items: center; gap: 12px; padding: 12px 10px; min-height: 64px; width: 100%; text-align: left; border-radius: 10px; transition: background 120ms ease; }
+.app-summary { display: flex; align-items: center; gap: 12px; padding: 11px 10px; min-height: 60px; width: 100%; text-align: left; border-radius: 10px; transition: background 120ms ease-out; }
 .app-summary:hover { background: var(--hover); }
 .app-summary > img, .app-initials { flex: none; width: 32px; height: 32px; object-fit: contain; }
 .app-initials { display: grid; place-items: center; background: var(--surface-3); color: var(--text); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
-.app-summary-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.managed-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-membership { font-size: 12px; color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.app-status { flex: none; font-size: 12px; color: var(--text-2); }
+.app-summary-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.app-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.managed-name { font-size: 13.5px; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-membership { font-size: 11.5px; line-height: 1.45; color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.app-status { flex: none; font-family: var(--font-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--text-3); padding: 1px 6px; border-radius: 5px; background: var(--surface-2); white-space: nowrap; }
+.app-status.is-hidden { color: var(--text-3); opacity: 0.85; }
+.app-status.is-broken { color: var(--danger); background: var(--danger-weak); }
+.app-chevron { flex: none; color: var(--text-3); transition: transform 140ms ease-out; }
 .flipped { transform: rotate(180deg); }
 .app-inspector { padding: 0 12px 16px; }
 .full-app-name { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }

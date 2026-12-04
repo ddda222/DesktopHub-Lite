@@ -580,58 +580,88 @@ defineExpose({
       @retry-sync="onBenchRetryOrRollback"
     />
 
-    <!-- 热区 1：材质表面（两行独立互斥主题 + 三形态 + 动效 + 会议隐身） -->
-    <div v-show="props.activeZone === 'surface'" class="zone-panel" role="tabpanel" aria-label="材质表面设置">
-      <div data-setting-anchor="theme-selector">
+    <!-- 热区 1：材质表面（Bento 非对称主次编排：主题大卡 + 形态/动态/隐身与快捷状态组合） -->
+    <div v-show="props.activeZone === 'surface'" class="zone-panel surface-bento" role="tabpanel" aria-label="材质表面设置">
+      <!-- Bento 主大卡：显示主题（两行互斥）与灵动岛外壳形态 -->
+      <div class="bento-card bento-hero" data-setting-anchor="theme-selector">
         <slot />
-      </div>
-
-      <div data-setting-anchor="shape-selector" class="card zone-card">
-        <div class="set-row set-row-stack">
-          <span class="set-text">
-            <span class="set-label">灵动岛外壳形态</span>
-            <span class="set-desc">全主题通用，实时同步至顶部灵动岛与上方拆解模型：{{ ISLAND_SHAPE_DESCRIPTIONS[currentIslandShape] }}</span>
-          </span>
-          <SegmentedControl
-            :model-value="currentIslandShape"
-            :options="islandShapeOptions"
-            name="island-shape"
-            label="灵动岛形态"
-            @update:model-value="onIslandShapeChange"
-          />
+        <div data-setting-anchor="shape-selector" class="bento-sub-block">
+          <div class="set-row set-row-stack bento-row-clean">
+            <span class="set-text">
+              <span class="set-label">灵动岛外壳形态</span>
+              <span class="set-desc">{{ ISLAND_SHAPE_DESCRIPTIONS[currentIslandShape] }}</span>
+            </span>
+            <SegmentedControl
+              :model-value="currentIslandShape"
+              :options="islandShapeOptions"
+              name="island-shape"
+              label="灵动岛形态"
+              @update:model-value="onIslandShapeChange"
+            />
+          </div>
         </div>
       </div>
 
-      <div
-        data-setting-anchor="privacy-capture"
-        class="privacy-capture-card"
-        :class="{ 'is-armed': appearance.hideFromCapture || state.ui.islandAppearance.hideFromCapture }"
-      >
-        <label class="set-row switch-row privacy-capture-row">
-          <span class="set-text">
-            <span class="set-label">会议/录屏隐身（防共享屏幕与截图）</span>
-            <span class="set-desc">开启后灵动岛、设置窗口及所有子窗在共享屏幕、录屏与截图中同时隐身；本机屏幕仍正常可见。</span>
-          </span>
-          <input
-            v-model="appearance.hideFromCapture"
-            class="sr-only"
-            type="checkbox"
-            :disabled="saving"
-            aria-describedby="capture-scope"
-          />
-          <MotionSwitch :checked="appearance.hideFromCapture" :disabled="saving" as-decorative />
-        </label>
+      <!-- Bento 非对称双列次卡：左宽卡放动态节奏 + 快捷尺寸/停靠直达，右紧凑卡放会议隐身 -->
+      <div class="bento-split-row">
+        <div class="bento-card bento-major">
+          <slot name="motion" />
+          <div class="bento-quick-specs">
+            <button
+              type="button"
+              class="spec-chip"
+              title="点击展开缩放与延时设置"
+              @click="emit('update:tuningOpen', !props.tuningOpen)"
+            >
+              <span class="spec-chip-label">尺寸缩放</span>
+              <strong class="spec-chip-val">{{ appearance.scale }}%</strong>
+            </button>
+            <button
+              type="button"
+              class="spec-chip"
+              title="点击前往底部磁轨调整停靠边与避让"
+              @click="emit('update:activeZone', 'rail')"
+            >
+              <span class="spec-chip-label">停靠与避让</span>
+              <strong class="spec-chip-val">
+                {{ anchor === 'left' ? '左上' : anchor === 'right' ? '右上' : '居中' }} · {{ appearance.avoidFullscreen ? '细线' : '方案 A' }}
+              </strong>
+            </button>
+          </div>
+        </div>
+
         <div
-          v-if="appearance.hideFromCapture || state.ui.islandAppearance.hideFromCapture"
-          class="privacy-status-banner"
-          role="status"
+          data-setting-anchor="privacy-capture"
+          class="bento-card bento-minor privacy-capture-card"
+          :class="{ 'is-armed': appearance.hideFromCapture || state.ui.islandAppearance.hideFromCapture }"
         >
-          <span class="privacy-status-dot" aria-hidden="true" />
-          <span class="privacy-status-copy">
-            会议隐身已开启：灵动岛、设置窗口、翻译窗与预览窗均已从共享屏幕与截图中隐藏；远程操作时可通过托盘重新打开设置恢复。
-          </span>
+          <label class="set-row switch-row privacy-capture-row">
+            <span class="set-text">
+              <span class="set-label">会议/录屏隐身（防共享屏幕与截图）</span>
+              <span class="set-desc">开启后灵动岛、设置窗口及所有子窗在共享屏幕、录屏与截图中同时隐身；本机屏幕仍正常可见。</span>
+            </span>
+            <input
+              v-model="appearance.hideFromCapture"
+              class="sr-only"
+              type="checkbox"
+              :disabled="saving"
+              aria-describedby="capture-scope"
+            />
+            <MotionSwitch :checked="appearance.hideFromCapture" :disabled="saving" as-decorative />
+          </label>
+          <div
+            v-if="appearance.hideFromCapture || state.ui.islandAppearance.hideFromCapture"
+            class="privacy-status-banner"
+            role="status"
+          >
+            <span class="privacy-status-dot" aria-hidden="true" />
+            <span class="privacy-status-copy">
+              会议隐身已开启：灵动岛、设置窗口、翻译窗与预览窗均已从共享屏幕与截图中隐藏；远程操作时可通过托盘重新打开设置恢复。
+            </span>
+          </div>
         </div>
       </div>
+
       <p v-if="state.ui.islandCaptureError" class="inline-feedback error" role="alert">
         {{ state.ui.islandCaptureError }}。灵动岛已暂时隐藏，请关闭隐藏选项或点击重试。
       </p>
@@ -893,11 +923,118 @@ defineExpose({
 .zone-panel {
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+.bento-card {
+  padding: 14px 16px;
+  border-radius: var(--bench-radius, 12px);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.bento-hero :deep(.card) {
+  border-top: 0;
+}
+
+.bento-hero :deep(.theme-rows-block) {
+  padding-top: 0;
+  padding-bottom: 12px;
+}
+
+.bento-sub-block {
+  min-width: 0;
+}
+
+.bento-row-clean {
+  padding: 0;
+  border-bottom: 0;
+}
+
+.bento-split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.bento-major,
+.bento-minor {
+  justify-content: space-between;
+}
+
+.bento-major :deep(.set-row) {
+  padding: 0;
+  border-bottom: 0;
+}
+
+.bento-quick-specs {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.spec-chip {
+  flex: 1 1 110px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: var(--ctrl-radius, 8px);
+  border: 1px solid transparent;
+  background: var(--well-bg);
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease-out, border-color 120ms ease-out;
+}
+
+.spec-chip:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.spec-chip-label {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.spec-chip-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .zone-card {
-  margin-top: 4px;
+  margin-top: 0;
+  padding: 4px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--bench-radius, 12px);
+  background: var(--surface-2);
+}
+
+.zone-card > .set-row:last-child,
+.zone-card > .peripheral-settings-row:last-child {
+  border-bottom: 0;
+}
+
+@container settings (max-width: 580px) {
+  .bento-split-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 .validation-feedback-row {
@@ -1068,29 +1205,33 @@ defineExpose({
   height: 36px;
   margin: 0;
   background: transparent;
-  accent-color: var(--text);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
 .size-slider::-webkit-slider-runnable-track {
-  height: 7px;
+  height: 6px;
   border-radius: 99px;
-  background: var(--surface-3);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--volume-progress, 50%),
+    var(--surface-3) var(--volume-progress, 50%) 100%
+  );
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .size-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   box-sizing: border-box;
-  width: 18px;
-  height: 18px;
-  margin-top: -5.5px;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
   border-radius: 50%;
-  border: 2px solid var(--text);
+  border: 2px solid var(--accent);
   background: var(--surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / .2), 0 0 0 2px var(--surface);
-  transition: transform 120ms ease;
+  box-shadow: 0 1px 3px rgb(0 0 0 / .24);
+  transition: transform 120ms ease-out;
 }
 
 .size-slider:hover::-webkit-slider-thumb,
@@ -1099,20 +1240,24 @@ defineExpose({
 }
 
 .size-slider::-moz-range-track {
-  height: 7px;
+  height: 6px;
   border-radius: 99px;
-  background: var(--surface-3);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--volume-progress, 50%),
+    var(--surface-3) var(--volume-progress, 50%) 100%
+  );
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .size-slider::-moz-range-thumb {
   box-sizing: border-box;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  border: 2px solid var(--text);
+  border: 2px solid var(--accent);
   background: var(--surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / .2), 0 0 0 2px var(--surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .24);
 }
 
 .field-label output {
@@ -1138,25 +1283,30 @@ defineExpose({
 }
 
 .privacy-capture-card {
-  border-bottom: 1px solid var(--line);
   transition: background 150ms ease, border-color 150ms ease;
 }
 
+.privacy-capture-card.is-armed {
+  border-color: color-mix(in srgb, var(--success) 40%, var(--line));
+}
+
 .privacy-capture-row {
+  padding: 0;
   border-bottom: 0;
+  align-items: flex-start;
 }
 
 .privacy-status-banner {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin: 0 0 12px;
-  padding: 9px 12px;
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--accent, var(--text)) 35%, var(--line));
-  background: color-mix(in srgb, var(--accent, var(--text)) 9%, var(--surface-2));
-  font-size: 12px;
-  line-height: 1.55;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--ctrl-radius, 8px);
+  border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line));
+  background: var(--success-weak);
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--text);
 }
 

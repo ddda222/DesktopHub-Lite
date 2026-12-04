@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Icon from '@/components/Icon.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import { vGsapPress, vGsapPulse } from '@/lib/gsapMotion'
 import { activeMotionPreset } from '@/lib/motionPresets'
@@ -375,12 +376,38 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
         >{{ confirmDeleteProfile === profile.name ? '删?' : '×' }}</button>
       </div>
     </div>
-    <p v-if="!sessions.length" class="mixer-notice">{{ readError ? '暂时无法取得会话，请重试。' : '暂时没有音频会话。先让应用播放声音，再刷新。' }}</p>
-    <p v-else-if="!visibleSessions.length" class="mixer-notice">
-      当前声音条目均已隐藏，可点击右上角
-      <button type="button" class="inline-manage-link" @click="visibilityDrawerOpen = true">「管理显示项」</button>
-      立即恢复显示。
-    </p>
+    <div v-if="!sessions.length" class="mixer-empty-card" role="status">
+      <span class="empty-guide-icon" aria-hidden="true">
+        <Icon name="volume" :size="20" />
+      </span>
+      <strong class="empty-guide-title">{{ readError ? '暂时无法读取音频会话' : '暂无音频会话' }}</strong>
+      <p class="empty-guide-desc">{{ readError ? '系统音频服务响应异常，可尝试重新拉取当前会话列表。' : '让任意应用播放声音后，即可在此独立调节音量与静音。' }}</p>
+      <button
+        v-gsap-press="busy || state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
+        type="button"
+        class="empty-guide-cta"
+        :disabled="busy"
+        @click="isDesktop ? refresh() : setNotice('网页演示态已刷新，请在桌面版连接真实系统音频。')"
+      >
+        <Icon name="refresh" :size="13" />
+        <span>刷新音频会话</span>
+      </button>
+    </div>
+    <div v-else-if="!visibleSessions.length" class="mixer-empty-card" role="status">
+      <span class="empty-guide-icon" aria-hidden="true">
+        <Icon name="eye-off" :size="20" />
+      </span>
+      <strong class="empty-guide-title">当前音频条目均已隐藏</strong>
+      <p class="empty-guide-desc">可在右上角显示管理抽屉中随时恢复需要的输出设备或应用。</p>
+      <button
+        v-gsap-press="state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
+        type="button"
+        class="empty-guide-cta"
+        @click="visibilityDrawerOpen = true"
+      >
+        <span>打开管理显示项</span>
+      </button>
+    </div>
     <div v-for="session in visibleSessions" :key="session.id" class="sound-channel" :class="{ muted: session.muted }">
       <div class="channel-top">
         <div class="channel-info">
@@ -478,6 +505,12 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .save-profile input:focus-visible { border-color:var(--accent); outline:none; box-shadow:0 0 0 2px var(--accent-weak); }
 .save-profile button { height:28px; padding:0 10px; border:1px solid var(--line); border-radius:7px; background:var(--surface-2); color:var(--text-2); font-size:11px; font-weight:550; white-space:nowrap; transition:background 90ms var(--ease-out),border-color 90ms var(--ease-out),color 90ms var(--ease-out),transform 70ms var(--ease-out); }
 .save-profile button:hover:not(:disabled) { background:var(--hover); border-color:var(--line-strong); color:var(--text); }
+.mixer-empty-card { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; margin:6px 0; padding:18px 14px; border-radius:var(--r-card, 12px); background:var(--surface-2); text-align:center; }
+.empty-guide-icon { display:grid; place-items:center; width:34px; height:34px; margin-bottom:2px; border-radius:var(--r-chip, 8px); background:var(--surface-3); color:var(--text-3); }
+.empty-guide-title { font-size:13px; font-weight:600; color:var(--text); }
+.empty-guide-desc { margin:0; max-width:260px; font-size:11.5px; line-height:1.5; color:var(--text-2); }
+.empty-guide-cta { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:29px; margin-top:6px; padding:4px 12px; border:1px solid var(--accent); border-radius:var(--r-chip, 8px); background:var(--accent); color:var(--accent-text); font-size:12px; font-weight:600; cursor:pointer; transition:background 120ms ease-out, border-color 120ms ease-out; }
+.empty-guide-cta:hover:not(:disabled) { background:var(--accent-hover); border-color:var(--accent-hover); }
 .mixer-notice,.mixer-boundary { font-size:11px; color:var(--text-2); line-height:1.6; margin:6px 0 0; }
 .mixer-boundary { margin-top:4px; }
 @media (prefers-reduced-motion:reduce) { .volume-slider::-webkit-slider-thumb { transition:none; } }

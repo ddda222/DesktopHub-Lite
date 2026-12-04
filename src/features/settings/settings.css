@@ -1,9 +1,5 @@
-/* 设置窗口自己的密度与语义样式；不影响灵动岛、翻译浮窗或全局字号。 */
+/* 设置窗口自己的密度与语义样式；全主题统一遵守「单强调色纪律」：普通导航/边框/卡片保持中性灰，仅 3 处高信号位（开启态开关、分段/滑块选中填充、主 CTA）使用主题 --accent。 */
 .settings-ui {
-  --accent: var(--text);
-  --accent-text: var(--surface);
-  --accent-weak: var(--surface-3);
-  --accent-hover: var(--text-2);
   position: fixed; inset: 0; z-index: var(--z-modal);
   display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); place-items: center; padding: 24px;
   background: rgb(0 0 0 / .45); color: var(--text); font-size: 14px; line-height: 1.5;
@@ -26,19 +22,19 @@
 .settings-ui .win-title { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .settings-ui .preview-tag { font-size: 12px; color: var(--text-2); }
 .settings-ui .win-body { flex: 1; min-height: 0; display: flex; }
-.settings-ui .nav { position: relative; width: 158px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 10px; background: var(--well-bg); border-right: 1px solid var(--line); box-shadow: var(--well-shadow); overflow-y: auto; }
+.settings-ui .nav { position: relative; width: 158px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 10px; background: var(--well-bg); border-right: 1px solid var(--line); overflow-y: auto; }
 .settings-ui .nav-group { display: flex; flex-direction: column; gap: 3px; }
 .settings-ui .nav-group.is-secondary { margin-top: auto; padding-top: 10px; border-top: 1px dashed var(--line); opacity: 0.88; }
 .settings-ui .nav-group-label { padding: 0 10px 4px; font-size: 11px; font-weight: 600; color: var(--text-3); letter-spacing: 0.02em; user-select: none; }
 .settings-ui .nav-worm {
   position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--text); z-index: 2; pointer-events: none;
 }
-.settings-ui .nav-item { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; padding: 6px 10px; border-radius: 8px; text-align: left; color: var(--text-2); font-size: 13px; transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease; }
+.settings-ui .nav-item { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; text-align: left; color: var(--text-2); font-size: 13px; transition: background 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; }
 .settings-ui .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-ui .nav-badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
-.settings-ui .nav-item.is-active .nav-badge { background: var(--surface); color: var(--accent); }
-.settings-ui .nav-item:hover { background: var(--hover); color: var(--text); }
-.settings-ui .nav-item.is-active { color: var(--text); background: var(--tile-surface); box-shadow: var(--tile-shadow); font-weight: 600; }
+.settings-ui .nav-item.is-active .nav-badge { background: var(--accent); color: var(--accent-text); }
+.settings-ui .nav-item:hover:not(.is-active) { background: var(--hover); color: var(--text); }
+.settings-ui .nav-item.is-active { color: var(--text); background: var(--tile-surface); border-color: var(--line-strong); box-shadow: 0 1px 3px rgb(0 0 0 / .12); font-weight: 650; }
 .settings-ui .content { flex: 1; min-width: 0; min-height: 0; overflow-x: hidden; }
 .settings-ui .panel { padding: 20px 24px; }
 .settings-ui .page-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
@@ -50,17 +46,18 @@
 .settings-ui .hint { margin: 8px 0; font-size: 12px; color: var(--text-2); line-height: 1.6; overflow-wrap: anywhere; }
 .settings-ui .hint-flush { margin: 0; }
 .settings-ui .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.settings-ui .btn, .settings-ui .icon-btn { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; color: var(--text); font: inherit; font-size: 13px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--tile-surface); box-shadow: var(--tile-shadow); cursor: pointer; transition: background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 140ms var(--ease-spring); }
+.settings-ui .btn, .settings-ui .icon-btn { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; color: var(--text); font: inherit; font-size: 13px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--tile-surface); box-shadow: var(--tile-shadow); cursor: pointer; transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, box-shadow 120ms ease-out, transform 140ms var(--ease-spring); }
 .settings-ui .btn { padding: 5px 12px; }
 .settings-ui .btn-sm { min-height: 28px; padding: 2px 10px; font-size: 12px; }
 .settings-ui .icon-btn { width: 34px; padding: 0; border-color: transparent; background: transparent; box-shadow: none; }
-.settings-ui .btn:hover:not(:disabled), .settings-ui .icon-btn:hover:not(:disabled) { background: var(--tile-surface); border-color: var(--text-3); box-shadow: var(--tile-hover-shadow); }
-.settings-ui .btn:active:not(:disabled):not(.btn-motion-stateful), .settings-ui .icon-btn:active:not(:disabled) { transform: scale(0.97); box-shadow: var(--well-shadow); }
-.settings-ui .icon-btn:hover:not(:disabled) { border-color: var(--line); }
-.settings-ui .btn-primary, .settings-ui .btn-accent { color: var(--surface); background: var(--text); border-color: var(--text); font-weight: 600; }
-.settings-ui .btn-primary:hover:not(:disabled), .settings-ui .btn-accent:hover:not(:disabled) { color: var(--surface); background: var(--text-2); border-color: var(--text-2); }
+.settings-ui .btn:hover:not(:disabled), .settings-ui .icon-btn:hover:not(:disabled) { background: var(--surface-3); border-color: var(--line-strong); box-shadow: none; }
+.settings-ui .btn:active:not(:disabled):not(.btn-motion-stateful), .settings-ui .icon-btn:active:not(:disabled) { transform: scale(0.97); }
+.settings-ui .icon-btn:hover:not(:disabled) { background: var(--hover); border-color: var(--line); }
+/* 高信号位 1：主 CTA 按钮统一使用主题 --accent */
+.settings-ui .btn-primary, .settings-ui .btn-accent { color: var(--accent-text); background: var(--accent); border-color: var(--accent); box-shadow: none; font-weight: 600; }
+.settings-ui .btn-primary:hover:not(:disabled), .settings-ui .btn-accent:hover:not(:disabled) { color: var(--accent-text); background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: none; }
 .settings-ui .btn-danger, .settings-ui .btn-quiet-danger, .settings-ui .error { color: var(--danger); }
-.settings-ui .btn-danger:hover:not(:disabled), .settings-ui .btn-danger.is-confirming { background: var(--danger-weak); border-color: var(--danger); }
+.settings-ui .btn-danger:hover:not(:disabled), .settings-ui .btn-danger.is-confirming { background: var(--danger-weak); border-color: var(--danger); color: var(--danger); }
 .settings-ui .btn-motion-stateful { position: relative; overflow: hidden; }
 .settings-ui .btn-label-sizer { display: inline-flex; align-items: center; gap: 6px; opacity: 0; pointer-events: none; }
 .settings-ui .btn-state-layer { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
@@ -75,11 +72,11 @@
 .settings-ui :is(button, input, select, summary):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .settings-ui .field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .settings-ui .field-label { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
-.settings-ui .control { width: 100%; min-width: 0; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--well-bg); box-shadow: var(--well-shadow); color: var(--text); font: inherit; font-size: 13px; transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease; }
+.settings-ui .control { width: 100%; min-width: 0; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--well-bg); color: var(--text); font: inherit; font-size: 13px; transition: border-color 120ms ease-out, box-shadow 120ms ease-out, background 120ms ease-out; }
 .settings-ui .control-textarea { min-height: 76px; padding: 8px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; resize: vertical; }
 .settings-ui .control::placeholder { color: var(--text-3); }
 .settings-ui .control:hover:not(:disabled) { border-color: var(--text-3); }
-.settings-ui .control:focus-visible { border-color: var(--text); background: var(--surface); outline: none; box-shadow: 0 0 0 3px var(--hover), var(--well-shadow); }
+.settings-ui .control:focus-visible { border-color: var(--accent); background: var(--surface); outline: none; box-shadow: 0 0 0 2px var(--accent-weak); }
 .settings-ui .select-wrap { position: relative; display: flex; align-items: center; min-width: 0; }
 .settings-ui .select { appearance: none; padding-right: 32px; }
 .settings-ui .chev { position: absolute; right: 12px; color: var(--text-2); pointer-events: none; }
@@ -91,14 +88,15 @@
 .settings-ui .set-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .settings-ui .set-label { font-size: 13.5px; font-weight: 500; }
 .settings-ui .set-desc { font-size: 12px; color: var(--text-2); line-height: 1.55; overflow-wrap: anywhere; }
+/* 高信号位 2：开启态开关统一使用主题 --accent */
 .settings-ui .switch { position: relative; flex: none; width: 38px; height: 22px; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface-3); cursor: pointer; transition: background 160ms var(--ease-out), border-color 160ms var(--ease-out); }
 .settings-ui .switch:hover:not(:disabled):not(.is-on) { border-color: var(--text-3); }
 .settings-ui .switch::after { content: ''; position: absolute; inset: -6px 0; }
 .settings-ui .switch-knob { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-2); box-shadow: var(--switch-knob-shadow, 0 1px 2px rgb(0 0 0 / .24)); transition: background 160ms var(--ease-out); }
-.settings-ui .switch.is-on { background: var(--text); border-color: var(--text); }
-.settings-ui .switch.is-on .switch-knob { left: 19px; background: var(--surface); }
+.settings-ui .switch.is-on { background: var(--accent); border-color: var(--accent); }
+.settings-ui .switch.is-on .switch-knob { left: 19px; background: var(--accent-text); }
 .settings-ui .switch-row { cursor: pointer; }
-.settings-ui .switch-row:has(input:focus-visible) .switch { outline: 2px solid var(--text); outline-offset: 2px; }
+.settings-ui .switch-row:has(input:focus-visible) .switch { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-ui .switch-row:has(input:disabled) .switch { opacity: .55; cursor: not-allowed; }
 .settings-ui .group-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .settings-ui .group-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -110,14 +108,15 @@
 .settings-ui .save-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 20px 0; }
 .settings-ui .save-row p { margin: 0; font-size: 12px; color: var(--text-2); }
 .settings-ui .save-row p.error { color: var(--danger); }
-.settings-ui .seg { position: relative; display: inline-flex; flex-wrap: wrap; max-width: 100%; flex: none; gap: 4px; border: 1px solid var(--line-strong); background: var(--well-bg); box-shadow: var(--well-shadow); border-radius: 10px; padding: 4px; }
-.settings-ui .seg-thumb { position: absolute; inset: 0; z-index: 0; border-radius: 7px; background: var(--text); box-shadow: var(--seg-thumb-shadow, 0 1px 3px rgb(0 0 0 / .2)); pointer-events: none; }
-.settings-ui .seg-item { position: relative; z-index: 1; display: grid; place-items: center; min-height: 32px; padding: 4px 10px; border-radius: 7px; font-size: 12px; cursor: pointer; transition: background 120ms ease, color 140ms var(--ease-out); }
+/* 高信号位 3：当前选中分段器统一使用主题 --accent */
+.settings-ui .seg { position: relative; display: inline-flex; flex-wrap: wrap; max-width: 100%; flex: none; gap: 4px; border: 1px solid var(--line); background: var(--well-bg); border-radius: 8px; padding: 3px; }
+.settings-ui .seg-thumb { position: absolute; inset: 0; z-index: 0; border-radius: 6px; background: var(--accent); box-shadow: var(--seg-thumb-shadow, 0 1px 3px rgb(0 0 0 / .2)); pointer-events: none; }
+.settings-ui .seg-item { position: relative; z-index: 1; display: grid; place-items: center; min-height: 30px; padding: 4px 10px; border-radius: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; transition: background 120ms ease-out, color 140ms var(--ease-out); }
 .settings-ui .seg-text { position: relative; z-index: 1; }
-.settings-ui .seg-item:hover:not(.is-on) { background: var(--hover); }
-.settings-ui .seg-item.is-on { background: var(--text); color: var(--surface); font-weight: 600; }
-.settings-ui .seg.has-thumb .seg-item.is-on { background: transparent; color: var(--surface); }
-.settings-ui .seg-item:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.settings-ui .seg-item:hover:not(.is-on) { background: var(--hover); color: var(--text); }
+.settings-ui .seg-item.is-on { background: var(--accent); color: var(--accent-text); font-weight: 650; }
+.settings-ui .seg.has-thumb .seg-item.is-on { background: transparent; color: var(--accent-text); }
+.settings-ui .seg-item:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-ui .shortcut-fields { display: grid; gap: 12px; }
 .settings-ui .about { margin: 24px 0 0; border-top: 1px solid var(--line); padding-top: 16px; font-size: 12px; color: var(--text-2); }
 .settings-ui .disclosure-body { padding: 16px; margin: 16px 0; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; }
@@ -151,7 +150,7 @@
 @media (max-width: 600px), (max-height: 480px) { .settings-ui { padding: 8px; } }
 @media (prefers-reduced-motion: reduce) { .settings-ui *, .settings-ui *::before, .settings-ui *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-delay: 0ms !important; } }
 
-/* 星舰仪表主题：全面启用冰蓝强调色、精密微圆角、发光边线与科技格栅装饰 */
+/* 星舰仪表主题：深海靛黑克制仪表感，清除非焦点扩散外发光 */
 :root[data-theme='midnight'] .settings-ui {
   --accent: #6db6ff;
   --accent-text: #071222;
@@ -160,64 +159,65 @@
 }
 :root[data-theme='midnight'] .settings-ui .win {
   position: relative;
-  border-radius: 10px;
-  border-color: rgba(109, 182, 255, 0.34);
-  box-shadow: inset 0 1px 0 rgba(186, 214, 255, 0.24), var(--pop-shadow);
+  border-radius: 12px;
+  border-color: rgba(145, 180, 235, 0.18);
+  box-shadow: inset 0 1px 0 rgba(186, 214, 255, 0.14), var(--pop-shadow);
   background:
-    linear-gradient(rgba(109, 182, 255, 0.025) 1px, transparent 1px) 0 0 / 24px 24px,
-    linear-gradient(90deg, rgba(109, 182, 255, 0.025) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(rgba(109, 182, 255, 0.02) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgba(109, 182, 255, 0.02) 1px, transparent 1px) 0 0 / 24px 24px,
     var(--surface);
 }
 :root[data-theme='midnight'] .settings-ui .win-head {
-  background: rgba(15, 23, 38, 0.85);
-  border-bottom-color: rgba(109, 182, 255, 0.2);
+  background: rgba(15, 23, 38, 0.9);
+  border-bottom-color: rgba(145, 180, 235, 0.12);
 }
 :root[data-theme='midnight'] .settings-ui .brand-mark {
-  border-radius: 5px;
-  border-color: var(--accent);
-  color: var(--accent);
-  background: rgba(109, 182, 255, 0.1);
-  box-shadow: 0 0 10px rgba(109, 182, 255, 0.22);
+  border-radius: 6px;
+  border-color: rgba(145, 180, 235, 0.24);
+  color: var(--text);
+  background: rgba(23, 35, 56, 0.9);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .nav {
-  background: rgba(11, 18, 31, 0.92);
-  border-right-color: rgba(109, 182, 255, 0.18);
+  background: #0a101d;
+  border-right-color: rgba(145, 180, 235, 0.12);
 }
 :root[data-theme='midnight'] .settings-ui .nav-item {
   border-radius: 6px;
-  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: background 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
 }
-:root[data-theme='midnight'] .settings-ui .nav-item:hover {
-  background: rgba(109, 182, 255, 0.09);
+:root[data-theme='midnight'] .settings-ui .nav-item:hover:not(.is-active) {
+  background: rgba(109, 182, 255, 0.08);
 }
 :root[data-theme='midnight'] .settings-ui .nav-worm {
   background: var(--accent);
-  box-shadow: 0 0 8px rgba(109, 182, 255, 0.5);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .nav-item.is-active {
-  background: rgba(109, 182, 255, 0.14);
+  background: #172338;
   color: var(--text);
-  box-shadow: inset 0 0 0 1px rgba(109, 182, 255, 0.26);
+  border-color: rgba(145, 180, 235, 0.2);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .btn,
 :root[data-theme='midnight'] .settings-ui .icon-btn {
   border-radius: 6px;
-  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease, color 120ms ease;
+  transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
 :root[data-theme='midnight'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent) {
-  border-color: rgba(109, 182, 255, 0.24);
-  background: rgba(22, 33, 53, 0.72);
+  border-color: rgba(145, 180, 235, 0.16);
+  background: rgba(23, 35, 56, 0.8);
 }
 :root[data-theme='midnight'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent):hover:not(:disabled),
 :root[data-theme='midnight'] .settings-ui .icon-btn:hover:not(:disabled) {
-  background: rgba(109, 182, 255, 0.14);
-  border-color: rgba(109, 182, 255, 0.52);
+  background: rgba(33, 49, 78, 0.9);
+  border-color: rgba(145, 180, 235, 0.3);
 }
 :root[data-theme='midnight'] .settings-ui .btn-danger,
 :root[data-theme='midnight'] .settings-ui .btn-quiet-danger {
   color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 42%, transparent);
-  background: rgba(22, 33, 53, 0.72);
+  border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+  background: rgba(23, 35, 56, 0.72);
 }
 :root[data-theme='midnight'] .settings-ui .btn-danger:hover:not(:disabled),
 :root[data-theme='midnight'] .settings-ui .btn-quiet-danger:hover:not(:disabled),
@@ -225,7 +225,7 @@
   background: var(--danger-weak);
   border-color: var(--danger);
   color: var(--danger);
-  box-shadow: 0 0 12px rgba(255, 117, 117, 0.24);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .btn-primary,
 :root[data-theme='midnight'] .settings-ui .btn-accent {
@@ -233,33 +233,33 @@
   color: var(--accent-text);
   border-color: var(--accent);
   font-weight: 600;
-  box-shadow: 0 0 12px rgba(109, 182, 255, 0.22);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .btn-primary:hover:not(:disabled),
 :root[data-theme='midnight'] .settings-ui .btn-accent:hover:not(:disabled) {
   background: var(--accent-hover);
   color: var(--accent-text);
   border-color: var(--accent-hover);
-  box-shadow: 0 0 16px rgba(109, 182, 255, 0.36);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .control {
   border-radius: 6px;
-  border-color: rgba(109, 182, 255, 0.24);
-  background: rgba(11, 18, 31, 0.85);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  border-color: rgba(145, 180, 235, 0.16);
+  background: #0a101d;
+  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
 }
 :root[data-theme='midnight'] .settings-ui .control:hover:not(:disabled) {
-  border-color: rgba(109, 182, 255, 0.45);
+  border-color: rgba(145, 180, 235, 0.3);
 }
 :root[data-theme='midnight'] .settings-ui .control:focus-visible {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(109, 182, 255, 0.2);
+  box-shadow: 0 0 0 2px rgba(109, 182, 255, 0.18);
 }
 :root[data-theme='midnight'] .settings-ui .switch {
   border-radius: 6px;
-  border-color: rgba(109, 182, 255, 0.28);
-  background: rgba(15, 23, 38, 0.9);
+  border-color: rgba(145, 180, 235, 0.2);
+  background: #0b1220;
 }
 :root[data-theme='midnight'] .settings-ui .switch-knob {
   border-radius: 4px;
@@ -268,33 +268,33 @@
 :root[data-theme='midnight'] .settings-ui .switch.is-on {
   background: var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 0 10px rgba(109, 182, 255, 0.34);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .switch.is-on .switch-knob {
   background: var(--accent-text);
 }
 :root[data-theme='midnight'] .settings-ui .seg {
   border-radius: 7px;
-  border-color: rgba(109, 182, 255, 0.24);
-  background: rgba(11, 18, 31, 0.72);
+  border-color: rgba(145, 180, 235, 0.14);
+  background: #0a101d;
 }
 :root[data-theme='midnight'] .settings-ui .seg-item {
   border-radius: 5px;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background 120ms ease-out, color 120ms ease-out;
 }
 :root[data-theme='midnight'] .settings-ui .seg-item:hover:not(.is-on) {
-  background: rgba(109, 182, 255, 0.1);
+  background: rgba(109, 182, 255, 0.09);
 }
 :root[data-theme='midnight'] .settings-ui .seg-thumb {
   border-radius: 5px;
   background: var(--accent);
-  box-shadow: 0 0 10px rgba(109, 182, 255, 0.28);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .seg-item.is-on {
   background: var(--accent);
   color: var(--accent-text);
-  font-weight: 600;
-  box-shadow: 0 0 10px rgba(109, 182, 255, 0.28);
+  font-weight: 650;
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .settings-ui .seg.has-thumb .seg-item.is-on {
   background: transparent;
@@ -304,62 +304,62 @@
 :root[data-theme='midnight'] .settings-ui .disclosure-body,
 :root[data-theme='midnight'] .settings-ui .inline-feedback {
   border-radius: 6px;
-  border-color: rgba(109, 182, 255, 0.22);
+  border-color: rgba(145, 180, 235, 0.14);
 }
 :root[data-theme='midnight'] .settings-ui .tag {
   border-radius: 4px;
-  border-color: rgba(109, 182, 255, 0.28);
-  color: var(--accent);
+  border-color: rgba(145, 180, 235, 0.18);
+  color: var(--text-2);
 }
 :root[data-theme='midnight'] .settings-ui :is(button, input, select, summary):focus-visible {
   outline-color: var(--accent);
 }
 @container settings (max-width: 460px) {
-  :root[data-theme='midnight'] .settings-ui .nav { border-bottom-color: rgba(109, 182, 255, 0.18); }
+  :root[data-theme='midnight'] .settings-ui .nav { border-bottom-color: rgba(145, 180, 235, 0.14); }
   :root[data-theme='midnight'] .settings-ui .nav-item.is-active {
-    box-shadow: inset 0 0 0 1px rgba(109, 182, 255, 0.26);
+    box-shadow: none;
   }
 }
 
-/* ==================== 一机五魂：第九轮器物化设置中控台皮肤 ==================== */
+/* ==================== 一机五魂：器物化设置中控台皮肤 ==================== */
 
-/* 1. 液态玻璃（liquid-glass）：通透玻璃折射面板 + 细腻顶边高光边线 */
+/* 1. 液态玻璃（liquid-glass）：克制深色玻璃质感 + 收敛顶边细高光，去除非焦点外发光 */
 :root[data-theme='liquid-glass'] .settings-ui {
   --accent: #8cc8ff;
   --accent-text: #061322;
-  --accent-weak: rgba(140, 200, 255, 0.18);
+  --accent-weak: rgba(140, 200, 255, 0.16);
   --accent-hover: #b4dcff;
-  --bench-radius: 16px;
-  --ctrl-radius: 11px;
-  --bench-bg: linear-gradient(160deg, rgba(160, 210, 255, 0.11), rgba(14, 24, 42, 0.62));
-  --bench-stage-bg: linear-gradient(180deg, rgba(140, 198, 255, 0.08), rgba(10, 18, 34, 0.72));
-  --bench-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 10px 24px -16px rgba(0, 0, 0, 0.6);
+  --bench-radius: 12px;
+  --ctrl-radius: 8px;
+  --bench-bg: rgba(16, 24, 38, 0.68);
+  --bench-stage-bg: rgba(10, 16, 28, 0.72);
+  --bench-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 :root[data-theme='liquid-glass'] .settings-ui .win {
-  border-color: rgba(214, 236, 255, 0.34);
+  border-color: rgba(255, 255, 255, 0.16);
   background:
-    radial-gradient(ellipse 80% 34% at 50% 0%, rgba(168, 216, 255, 0.14), transparent 72%),
-    linear-gradient(175deg, rgba(20, 30, 48, 0.94), rgba(11, 17, 29, 0.97));
+    radial-gradient(ellipse 72% 28% at 50% 0%, rgba(168, 216, 255, 0.08), transparent 70%),
+    linear-gradient(175deg, rgba(18, 26, 40, 0.95), rgba(11, 16, 26, 0.98));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    inset 0 -1px 0 rgba(140, 200, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
     var(--pop-shadow);
 }
 :root[data-theme='liquid-glass'] .settings-ui .win-head {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.01));
-  border-bottom-color: rgba(214, 236, 255, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom-color: rgba(255, 255, 255, 0.1);
 }
 :root[data-theme='liquid-glass'] .settings-ui .nav {
-  background: rgba(12, 20, 35, 0.62);
-  border-right-color: rgba(214, 236, 255, 0.14);
+  background: rgba(10, 16, 28, 0.68);
+  border-right-color: rgba(255, 255, 255, 0.09);
 }
 :root[data-theme='liquid-glass'] .settings-ui .nav-worm {
-  background: linear-gradient(180deg, #e0f2fe, #7cc4ff);
-  box-shadow: 0 0 10px rgba(140, 200, 255, 0.6);
+  background: var(--text);
+  box-shadow: none;
 }
 :root[data-theme='liquid-glass'] .settings-ui .nav-item.is-active {
-  background: rgba(140, 200, 255, 0.15);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(186, 224, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 :root[data-theme='liquid-glass'] .settings-ui .btn-primary,
 :root[data-theme='liquid-glass'] .settings-ui .btn-accent {
@@ -367,7 +367,7 @@
   color: var(--accent-text);
   border-color: var(--accent);
   font-weight: 650;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 16px -8px rgba(140, 200, 255, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
 }
 :root[data-theme='liquid-glass'] .settings-ui .btn-primary:hover:not(:disabled),
 :root[data-theme='liquid-glass'] .settings-ui .btn-accent:hover:not(:disabled) {
@@ -378,7 +378,7 @@
 :root[data-theme='liquid-glass'] .settings-ui .btn-danger,
 :root[data-theme='liquid-glass'] .settings-ui .btn-quiet-danger {
   color: var(--danger);
-  border-color: rgba(255, 123, 130, 0.36);
+  border-color: rgba(255, 123, 130, 0.32);
 }
 :root[data-theme='liquid-glass'] .settings-ui .btn-danger:hover:not(:disabled),
 :root[data-theme='liquid-glass'] .settings-ui .btn-quiet-danger:hover:not(:disabled),
@@ -390,14 +390,14 @@
 :root[data-theme='liquid-glass'] .settings-ui .switch.is-on {
   background: var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 0 12px rgba(140, 200, 255, 0.34);
+  box-shadow: none;
 }
 :root[data-theme='liquid-glass'] .settings-ui .switch.is-on .switch-knob {
   background: var(--accent-text);
 }
 :root[data-theme='liquid-glass'] .settings-ui .seg-thumb {
   background: var(--accent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 12px rgba(140, 200, 255, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 :root[data-theme='liquid-glass'] .settings-ui .seg-item.is-on {
   background: var(--accent);
@@ -411,28 +411,24 @@
 :root[data-theme='liquid-glass'] .settings-ui .search-palette {
   background: rgba(16, 23, 38, 0.96);
   backdrop-filter: var(--glass-backdrop);
-  border-color: rgba(214, 236, 255, 0.34);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 22px 48px -14px rgba(0, 0, 0, 0.72);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 20px 44px -14px rgba(0, 0, 0, 0.68);
 }
 :root[data-theme='liquid-glass'] .settings-ui :is(button, input, select, summary):focus-visible {
   outline-color: var(--accent);
 }
 
-/* 2. 琥珀重工（mecha）：精密工业暗钛底纹 + 琥珀刻度标尺 + 硬朗切角 */
+/* 2. 琥珀重工（mecha）：精密工业暗钛底纹 + 克制琥珀刻度标尺 + 硬朗切角 */
 :root[data-theme='mecha'] .settings-ui {
   --bench-radius: 5px;
   --ctrl-radius: 4px;
-  --bench-bg:
-    repeating-linear-gradient(90deg, rgba(245, 158, 11, 0.04) 0 1px, transparent 1px 16px),
-    linear-gradient(180deg, #1b202b, #141821);
-  --bench-stage-bg:
-    linear-gradient(90deg, rgba(245, 158, 11, 0.05) 1px, transparent 1px) 0 0 / 24px 24px,
-    #10131a;
-  --bench-shadow: inset 0 1px 0 rgba(245, 158, 11, 0.24);
+  --bench-bg: #181c26;
+  --bench-stage-bg: #0f1219;
+  --bench-shadow: inset 0 1px 0 rgba(245, 158, 11, 0.14);
 }
 :root[data-theme='mecha'] .settings-ui .nav-group-label {
   font-family: var(--font-mono);
-  color: rgba(245, 158, 11, 0.72);
+  color: rgba(245, 158, 11, 0.65);
 }
 
 /* 3. 蓝晒图纸（blueprint）：深普鲁士蓝工程网格 + 虚线尺寸标注感 */
@@ -467,18 +463,15 @@
   font-family: var(--font-mono);
 }
 
-/* 5. 星舰仪表（midnight）：深空星舰航空仪表蓝光层级 */
+/* 5. 星舰仪表（midnight）：深空星舰航空仪表蓝灰层级 */
 :root[data-theme='midnight'] .settings-ui {
   --bench-radius: 9px;
   --ctrl-radius: 7px;
-  --bench-bg:
-    linear-gradient(rgba(109, 182, 255, 0.035) 1px, transparent 1px) 0 0 / 22px 22px,
-    linear-gradient(90deg, rgba(109, 182, 255, 0.035) 1px, transparent 1px) 0 0 / 22px 22px,
-    rgba(12, 20, 35, 0.92);
-  --bench-stage-bg: rgba(9, 15, 27, 0.94);
-  --bench-shadow: inset 0 1px 0 rgba(109, 182, 255, 0.25);
+  --bench-bg: #131d30;
+  --bench-stage-bg: #0a101d;
+  --bench-shadow: inset 0 1px 0 rgba(145, 180, 235, 0.12);
 }
 :root[data-theme='midnight'] .settings-ui .nav-group-label {
   font-family: var(--font-mono);
-  color: rgba(146, 201, 255, 0.72);
+  color: rgba(146, 201, 255, 0.66);
 }

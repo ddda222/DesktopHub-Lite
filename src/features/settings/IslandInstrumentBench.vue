@@ -315,15 +315,15 @@ function selectZone(zone: InstrumentZoneId): void {
 
 <style scoped>
 .instrument-bench {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--bench-radius, 14px);
-  background: var(--bench-bg, var(--well-bg, var(--surface-2)));
-  box-shadow: var(--bench-shadow, inset 0 1px 0 var(--island-top-sheen));
-  padding: 12px 14px 14px;
-  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--bench-radius, 12px);
+  background: var(--bench-bg, var(--surface-2));
+  box-shadow: var(--bench-shadow, none);
+  padding: 12px 14px;
+  margin-bottom: 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .bench-head {
@@ -399,13 +399,13 @@ function selectZone(zone: InstrumentZoneId): void {
 
 .bench-stage {
   position: relative;
-  min-height: 112px;
+  min-height: 108px;
   padding: 0 14px 12px;
-  border-radius: var(--ctrl-radius, 11px);
-  border: 1px solid var(--line);
+  border-radius: var(--ctrl-radius, 8px);
+  border: 0;
   background:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--accent, var(--text)) 11%, transparent), transparent 64%),
-    var(--bench-stage-bg, color-mix(in srgb, var(--surface) 58%, var(--page-bg, var(--surface-2))));
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--accent, var(--text)) 8%, transparent), transparent 62%),
+    var(--bench-stage-bg, var(--well-bg));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -736,7 +736,7 @@ function selectZone(zone: InstrumentZoneId): void {
 .zone-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
 }
 
 .zone-tab {
@@ -744,18 +744,18 @@ function selectZone(zone: InstrumentZoneId): void {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 8px 10px;
-  border-radius: var(--ctrl-radius, 9px);
-  border: 1px solid var(--line);
-  background: var(--surface);
+  padding: 7px 9px;
+  border-radius: var(--ctrl-radius, 8px);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-2);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease, color 140ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: border-color 120ms ease-out, background 120ms ease-out, color 120ms ease-out, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.zone-tab:hover {
-  border-color: var(--line-strong);
+.zone-tab:hover:not(.is-active) {
+  background: var(--hover);
   color: var(--text);
 }
 
@@ -764,10 +764,10 @@ function selectZone(zone: InstrumentZoneId): void {
 }
 
 .zone-tab.is-active {
-  border-color: var(--accent, var(--text));
-  background: color-mix(in srgb, var(--accent, var(--text)) 12%, var(--surface));
+  border-color: var(--line-strong);
+  background: var(--surface);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, var(--text)) 28%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .zone-tab-title {

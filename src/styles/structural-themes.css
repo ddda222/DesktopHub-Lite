@@ -16,13 +16,13 @@
 
 :root[data-theme='mecha'] * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(245, 158, 11, 0.52) rgba(245, 158, 11, 0.08);
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
 }
 
 :root[data-theme='mecha'] ::-webkit-scrollbar { width: 6px; height: 6px; }
-:root[data-theme='mecha'] ::-webkit-scrollbar-track { background: rgba(245, 158, 11, 0.07); border-radius: 0; }
-:root[data-theme='mecha'] ::-webkit-scrollbar-thumb { background: rgba(245, 158, 11, 0.5); border-radius: 0; border: 0; }
-:root[data-theme='mecha'] ::-webkit-scrollbar-thumb:hover { background: #fbbf24; }
+:root[data-theme='mecha'] ::-webkit-scrollbar-track { background: transparent; border-radius: 0; }
+:root[data-theme='mecha'] ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 0; border: 0; }
+:root[data-theme='mecha'] ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.34); }
 
 /* 调音台与设置页：45° 斜纹防滑警示推子 */
 :root[data-theme='mecha'] .audio-mixer .volume-control { --volume-fill: var(--accent); }
@@ -69,12 +69,12 @@
 }
 :root[data-theme='mecha'] .audio-mixer .sound-profiles .profile-apply {
   border-radius: 2px 0 0 2px;
-  border-color: rgba(245, 158, 11, 0.28);
+  border-color: rgba(245, 158, 11, 0.18);
   clip-path: polygon(5px 0, 100% 0, 100% 100%, 0 100%, 0 5px);
 }
 :root[data-theme='mecha'] .audio-mixer .sound-profiles .profile-del {
   border-radius: 0 2px 2px 0;
-  border-color: rgba(245, 158, 11, 0.28);
+  border-color: rgba(245, 158, 11, 0.18);
   clip-path: none;
 }
 :root[data-theme='mecha'] .audio-mixer .sound-profiles .profile-del:hover:not(:disabled) {
@@ -129,7 +129,7 @@
 :root[data-theme='mecha'] .file-preview .preview-placeholder,
 :root[data-theme='mecha'] .file-preview .image-viewer {
   border-radius: 3px;
-  border-color: rgba(245, 158, 11, 0.28);
+  border-color: rgba(245, 158, 11, 0.18);
 }
 :root[data-theme='mecha'] .translation-panel .ghost.copy {
   border-color: rgba(245, 158, 11, 0.56);
@@ -143,10 +143,10 @@
   color: #fef3c7;
 }
 :root[data-theme='mecha'] .audio-mixer .output-devices .device-chip {
-  border-color: rgba(245, 158, 11, 0.28); background: var(--tile-surface); font-family: var(--font-mono);
+  border-color: rgba(245, 158, 11, 0.18); background: var(--tile-surface); font-family: var(--font-mono);
 }
 :root[data-theme='mecha'] .audio-mixer .output-devices .device-chip:hover:not(.active):not(:disabled) {
-  border-color: rgba(245, 158, 11, 0.65); background: var(--hover); color: var(--text);
+  border-color: rgba(245, 158, 11, 0.44); background: var(--hover); color: var(--text);
 }
 :root[data-theme='mecha'] .audio-mixer .output-devices .device-chip.active,
 :root[data-theme='mecha'] .audio-mixer .sound-profiles .profile-apply[aria-pressed='true'],
@@ -170,7 +170,7 @@
 }
 :root[data-theme='mecha'] .settings-ui .win {
   position: relative;
-  border-radius: 0; border: 1px solid rgba(245, 158, 11, 0.48);
+  border-radius: 0; border: 1px solid rgba(245, 158, 11, 0.22);
   clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
 }
 /* 沿 12px 45° 四角切边补齐闭合琥珀装甲描线，消除纯 clip-path 截断边框带来的断边感 */
@@ -181,20 +181,20 @@
   pointer-events: none;
   z-index: 30;
   background:
-    linear-gradient(135deg, transparent 7.6px, rgba(245, 158, 11, 0.56) 7.6px 9.2px, transparent 9.2px) top left / 14px 14px no-repeat,
-    linear-gradient(225deg, transparent 7.6px, rgba(245, 158, 11, 0.56) 7.6px 9.2px, transparent 9.2px) top right / 14px 14px no-repeat,
-    linear-gradient(45deg, transparent 7.6px, rgba(245, 158, 11, 0.56) 7.6px 9.2px, transparent 9.2px) bottom left / 14px 14px no-repeat,
-    linear-gradient(315deg, transparent 7.6px, rgba(245, 158, 11, 0.56) 7.6px 9.2px, transparent 9.2px) bottom right / 14px 14px no-repeat;
+    linear-gradient(135deg, transparent 7.6px, rgba(245, 158, 11, 0.34) 7.6px 9.2px, transparent 9.2px) top left / 14px 14px no-repeat,
+    linear-gradient(225deg, transparent 7.6px, rgba(245, 158, 11, 0.34) 7.6px 9.2px, transparent 9.2px) top right / 14px 14px no-repeat,
+    linear-gradient(45deg, transparent 7.6px, rgba(245, 158, 11, 0.34) 7.6px 9.2px, transparent 9.2px) bottom left / 14px 14px no-repeat,
+    linear-gradient(315deg, transparent 7.6px, rgba(245, 158, 11, 0.34) 7.6px 9.2px, transparent 9.2px) bottom right / 14px 14px no-repeat;
 }
 :root[data-theme='mecha'] .settings-ui .win-head {
-  background: repeating-linear-gradient(-45deg, rgba(245, 158, 11, 0.06) 0 6px, transparent 6px 12px), #13161d;
-  border-bottom-color: rgba(245, 158, 11, 0.3);
+  background: repeating-linear-gradient(-45deg, rgba(245, 158, 11, 0.04) 0 6px, transparent 6px 12px), #13161d;
+  border-bottom-color: rgba(245, 158, 11, 0.18);
 }
 :root[data-theme='mecha'] .settings-ui .brand-mark {
   border-radius: 0; background: var(--accent); color: #111318; border-color: var(--accent);
   clip-path: polygon(4px 0, 100% 0, 100% 100%, 0 100%, 0 4px);
 }
-:root[data-theme='mecha'] .settings-ui .nav { background: #12151c; border-right-color: rgba(245, 158, 11, 0.22); }
+:root[data-theme='mecha'] .settings-ui .nav { background: #0f1218; border-right-color: rgba(245, 158, 11, 0.16); }
 :root[data-theme='mecha'] .settings-ui .nav-item {
   border-radius: 0;
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
@@ -257,17 +257,17 @@
 }
 /* 琥珀重工：通用开关、分页条与近期面板统一 45° 倒角与钨钢凹槽质感 */
 :root[data-theme='mecha'] .motion-switch {
-  border-radius: 2px; border-color: rgba(245, 158, 11, 0.34); background: var(--well-bg); box-shadow: var(--well-shadow);
+  border-radius: 2px; border-color: rgba(245, 158, 11, 0.2); background: var(--well-bg); box-shadow: var(--well-shadow);
 }
 :root[data-theme='mecha'] .motion-switch .switch-knob { border-radius: 1px; }
 :root[data-theme='mecha'] .motion-switch.is-on { background: var(--accent); border-color: var(--accent); box-shadow: none; }
 :root[data-theme='mecha'] .motion-switch.is-on .switch-knob { background: #111318; }
 :root[data-theme='mecha'] .pop .pager-btn {
-  border-radius: 2px; border-color: rgba(245, 158, 11, 0.28); background: var(--tile-surface); font-family: var(--font-mono);
+  border-radius: 2px; border-color: rgba(245, 158, 11, 0.18); background: var(--tile-surface); font-family: var(--font-mono);
   clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px);
 }
 :root[data-theme='mecha'] .pop .pager-btn:hover:not(:disabled):not(.is-on) {
-  background: var(--hover); border-color: rgba(245, 158, 11, 0.62); color: var(--text);
+  background: var(--hover); border-color: rgba(245, 158, 11, 0.44); color: var(--text);
 }
 :root[data-theme='mecha'] .pop .pager-btn.is-on {
   background: var(--accent); color: #111318; border-color: var(--accent);
@@ -283,7 +283,7 @@
 :root[data-theme='mecha'] .pack-console .run-focus:not(.is-error),
 :root[data-theme='mecha'] .pack-console .editor,
 :root[data-theme='mecha'] .pack-console .confirm-bar:not(.is-remote) {
-  border-color: rgba(245, 158, 11, 0.34); background: var(--tile-surface);
+  border-color: rgba(245, 158, 11, 0.2); background: var(--tile-surface);
 }
 :root[data-theme='mecha'] .pack-console .run-focus.is-error {
   border-color: color-mix(in srgb, var(--danger) 56%, var(--line));
@@ -303,7 +303,7 @@
 :root[data-theme='mecha'] .pack-console .log,
 :root[data-theme='mecha'] .pack-console .port-box,
 :root[data-theme='mecha'] .pack-console .editor input {
-  border-color: rgba(245, 158, 11, 0.24); background: var(--well-bg);
+  border-color: rgba(245, 158, 11, 0.16); background: var(--well-bg);
 }
 :root[data-theme='mecha'] .pack-console .run-summary-card.is-err {
   border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
@@ -338,7 +338,7 @@
 
 :root[data-theme='mecha'] .ocr-panel .ocr-state-box,
 :root[data-theme='mecha'] .ocr-panel .ocr-textarea {
-  border-radius: 3px; border-color: rgba(245, 158, 11, 0.3); background: var(--well-bg); box-shadow: var(--well-shadow);
+  border-radius: 3px; border-color: rgba(245, 158, 11, 0.18); background: var(--well-bg); box-shadow: var(--well-shadow);
 }
 :root[data-theme='mecha'] .ocr-panel .ocr-state-box.is-error {
   border-color: color-mix(in srgb, var(--danger) 54%, var(--line));
@@ -346,12 +346,12 @@
 }
 :root[data-theme='mecha'] .ocr-panel .ocr-btn,
 :root[data-theme='mecha'] .ocr-panel .ocr-close-btn {
-  border-radius: 2px; border-color: rgba(245, 158, 11, 0.34); background: var(--tile-surface);
+  border-radius: 2px; border-color: rgba(245, 158, 11, 0.2); background: var(--tile-surface);
   clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
 }
 :root[data-theme='mecha'] .ocr-panel .ocr-btn:hover:not(:disabled),
 :root[data-theme='mecha'] .ocr-panel .ocr-close-btn:hover:not(:disabled) {
-  background: var(--hover); border-color: rgba(245, 158, 11, 0.68); color: var(--text);
+  background: var(--hover); border-color: rgba(245, 158, 11, 0.48); color: var(--text);
 }
 :root[data-theme='mecha'] .ocr-panel .ocr-btn-primary:not(:disabled) {
   background: var(--accent); color: #111318; border-color: var(--accent);
@@ -364,11 +364,11 @@
 }
 
 :root[data-theme='mecha'] .mail-panel button {
-  border-radius: 2px; border-color: rgba(245, 158, 11, 0.3); background: var(--tile-surface);
+  border-radius: 2px; border-color: rgba(245, 158, 11, 0.18); background: var(--tile-surface);
   clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
 }
 :root[data-theme='mecha'] .mail-panel button:hover:enabled {
-  background: var(--hover); border-color: rgba(245, 158, 11, 0.65); color: var(--text);
+  background: var(--hover); border-color: rgba(245, 158, 11, 0.45); color: var(--text);
 }
 :root[data-theme='mecha'] .mail-panel button.dismiss {
   background: transparent; border-color: transparent; clip-path: none;
@@ -392,16 +392,16 @@
 
 :root[data-theme='mecha'] .approval .approval-body,
 :root[data-theme='mecha'] .question-form textarea {
-  border-radius: 3px; border-color: rgba(245, 158, 11, 0.3); background: var(--well-bg); box-shadow: var(--well-shadow);
+  border-radius: 3px; border-color: rgba(245, 158, 11, 0.18); background: var(--well-bg); box-shadow: var(--well-shadow);
 }
 :root[data-theme='mecha'] .approval button,
 :root[data-theme='mecha'] .question-form button {
-  border-radius: 2px; border-color: rgba(245, 158, 11, 0.34); background: var(--tile-surface);
+  border-radius: 2px; border-color: rgba(245, 158, 11, 0.2); background: var(--tile-surface);
   clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
 }
 :root[data-theme='mecha'] .approval button:hover:enabled,
 :root[data-theme='mecha'] .question-form button:hover:enabled {
-  background: var(--hover); border-color: rgba(245, 158, 11, 0.68); color: var(--text);
+  background: var(--hover); border-color: rgba(245, 158, 11, 0.48); color: var(--text);
 }
 :root[data-theme='mecha'] .approval button.delegate,
 :root[data-theme='mecha'] .question-form button.delegate {

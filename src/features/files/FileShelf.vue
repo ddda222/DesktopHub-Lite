@@ -150,10 +150,22 @@ onBeforeUnmount(() => {
       </div>
     </GsapPresence>
     <p v-if="!shelf.undoCount && shelf.message" class="shelf-message" role="status">{{ shelf.message }}</p>
-    <div v-if="!shelf.entries.length" class="shelf-empty">
-      <Icon name="folder" :size="26" />
-      <span>{{ dragOver ? '松开即可暂存' : '把文件或文件夹拖到这里' }}</span>
-      <small>单击预览 · 按住拖出 · 重启保留且移出不删原文件</small>
+    <div v-if="!shelf.entries.length" class="shelf-empty" role="status">
+      <span class="empty-guide-icon" aria-hidden="true">
+        <Icon name="folder" :size="20" />
+      </span>
+      <strong class="empty-guide-title">{{ dragOver ? '松开即可暂存到中转架' : '文件中转架为空' }}</strong>
+      <p class="empty-guide-desc">拖入任意文件或文件夹暂存，支持单击预览与随时拖出，移出不删原文件。</p>
+      <button
+        v-gsap-press="shelf.busy || state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
+        type="button"
+        class="empty-guide-cta"
+        :disabled="shelf.busy"
+        @click="pick"
+      >
+        <Icon name="plus" :size="13" />
+        <span>选择文件暂存</span>
+      </button>
     </div>
     <ul v-else class="shelf-list">
       <li v-for="item in shelf.entries" :key="item.id" :class="{ missing: !item.available }">
@@ -185,8 +197,12 @@ onBeforeUnmount(() => {
 .shelf-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; padding: 5px 8px 5px 10px; border-radius: 9px; border: 1px solid var(--accent-weak); background: var(--accent-weak); font-size: 11.5px; }
 .shelf-undo span { color: var(--text); }
 .undo-button { flex: none; font-weight: 600; color: var(--accent); min-height: 26px; padding: 3px 8px; border-radius: 7px; }
-.shelf-empty { min-height: 112px; display: flex; flex-direction: column; gap: 7px; align-items: center; justify-content: center; padding: 14px 8px; color: var(--text-2); font-size: 12.5px; text-align: center; }
-.shelf-empty small { font-size: 11px; color: var(--text-3); }
+.shelf-empty { min-height: 132px; display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center; margin-top: 8px; padding: 18px 14px; border-radius: var(--r-card, 12px); background: var(--surface-2); text-align: center; }
+.empty-guide-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 2px; border-radius: var(--r-chip, 8px); background: var(--surface-3); color: var(--text-3); }
+.empty-guide-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.empty-guide-desc { margin: 0; max-width: 268px; font-size: 11.5px; line-height: 1.5; color: var(--text-2); }
+.empty-guide-cta { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 29px; margin-top: 6px; padding: 4px 12px; border: 1px solid var(--accent); border-radius: var(--r-chip, 8px); background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 600; cursor: pointer; transition: background 120ms ease-out, border-color 120ms ease-out; }
+.empty-guide-cta:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .shelf-list { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0; max-height: 268px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
 .shelf-list li { display: flex; align-items: center; gap: 6px; padding: 5px 6px; min-width: 0; border-radius: 7px; border-top: 1px solid var(--line); transition: background 120ms ease; }
 .shelf-list li:first-child { border-top-color: transparent; }

@@ -2105,9 +2105,8 @@ function openDetectedUrl(url: string): void {
   gap: 2px;
   padding: 3px;
   background: var(--well-bg);
-  box-shadow: var(--well-shadow);
-  border: 1px solid var(--line);
-  border-radius: calc(var(--r-chip) + 2px);
+  border: 0;
+  border-radius: var(--r-chip, 8px);
 }
 
 .seg-btn {
@@ -2118,20 +2117,20 @@ function openDetectedUrl(url: string): void {
   gap: 6px;
   height: 24px;
   padding: 0 10px;
-  border-radius: calc(var(--r-chip) - 2px);
+  border-radius: calc(var(--r-chip, 8px) - 2px);
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--text-2);
-  transition: color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .mode-seg-pill {
   position: absolute;
   inset: 0;
   z-index: 0;
-  border-radius: calc(var(--r-chip) - 2px);
-  background: var(--tile-surface);
-  box-shadow: var(--tile-shadow);
+  border-radius: calc(var(--r-chip, 8px) - 2px);
+  background: var(--surface-2);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
   border: 1px solid var(--line);
   pointer-events: none;
 }
@@ -2182,19 +2181,19 @@ function openDetectedUrl(url: string): void {
   align-items: center;
   gap: 6px;
   height: 30px;
-  padding: 0 8px;
-  background: var(--well-bg);
-  box-shadow: var(--well-shadow);
-  border: 1px solid var(--line);
-  border-radius: var(--r-chip);
+  padding: 0 9px;
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-chip, 8px);
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .search:hover {
-  border-color: var(--line-strong);
+  border-color: var(--line);
 }
 
 .search:focus-within {
+  background: var(--well-bg);
   border-color: var(--accent);
 }
 
