@@ -186,6 +186,47 @@ import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/moti
 // [theme:bamboo] end
 
 // [theme:racing] begin
+// 疾速赛车右翼计时器（rc-lap）：0:00.0 等宽斜体数字，显示当前任务已运行秒数（runTask 运行中）或遥测段数。
+// 1s 定时器只在 working 态挂载；离开 working 态或组件卸载立即清理，稳态零定时器。
+const rcLapSeconds = ref(0)
+function rcFormatLap(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}.0`
+}
+const rcLapText = computed(() => rcFormatLap(rcLapSeconds.value))
+/** level-hot（任一遥测段告警为 hot）时计时器变黄并加粗。 */
+const rcLapHot = computed(() => !!telemetryReadout.value?.segments.some(seg => seg.alertLevel === 'hot'))
+function rcLapTick(): void {
+  const running = runTask.value.stage === 'running'
+  const readout = telemetryReadout.value
+  rcLapSeconds.value = running ? (runTask.value.elapsedMs || runElapsed.value) / 1000 : readout ? readout.segments.length : 0
+}
+let rcLapTimer: ReturnType<typeof setInterval> | undefined
+function rcLapStop(): void {
+  if (rcLapTimer !== undefined) {
+    clearInterval(rcLapTimer)
+    rcLapTimer = undefined
+  }
+}
+// 顶层声明位于其余 computed 之前，watch 的取值函数不可在 setup 同步阶段求值，故在 onMounted 内注册。
+onMounted(() => {
+  watch(
+    () => variant.value === 'racing' && !expanded.value && capsuleStatus.value.kind === 'working',
+    active => {
+      rcLapStop()
+      rcLapTick()
+      if (active) rcLapTimer = setInterval(rcLapTick, 1000)
+    },
+    { immediate: true }
+  )
+  watch(
+    () => telemetryReadout.value,
+    () => {
+      if (rcLapTimer === undefined) rcLapTick()
+    }
+  )
+})
+onBeforeUnmount(() => rcLapStop())
 // [theme:racing] end
 
 const props = defineProps<{
@@ -5588,6 +5629,8 @@ onBeforeUnmount(() => {
     <!-- [theme:bamboo] begin -->
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
+            <!-- 起跑灯：5 个 5px 方点，纯 CSS 类名切换；减弱动效时停在常亮态不闪烁 -->
+            <span v-else-if="variant === 'racing' && !expanded" class="rc-lights" :class="[capsuleStatus.kind, { 'is-reduced': motionReduced }]" aria-hidden="true"><i /><i /><i /><i /><i /></span>
     <!-- [theme:racing] end -->
             <span class="capsule-label" :class="{ 'is-telemetry': capsuleStatus.kind === 'telemetry', 'is-pulse': capsuleStatus.kind === 'pulse', 'is-question': capsuleStatus.kind === 'question' }">
               <TelemetryCapsuleReadout
@@ -5680,6 +5723,8 @@ onBeforeUnmount(() => {
     <!-- [theme:bamboo] begin -->
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
+            <!-- 计时器：0:00.0 等宽斜体数字（沿用现有角标约定：与右侧徽标互斥，避免被斜边视觉裁切） -->
+            <span v-else-if="variant === 'racing' && !expanded && !capsuleBadges.length" class="rc-lap" :class="{ 'is-hot': rcLapHot }">{{ rcLapText }}</span>
     <!-- [theme:racing] end -->
           </span>
           <span class="grip" aria-hidden="true" />
