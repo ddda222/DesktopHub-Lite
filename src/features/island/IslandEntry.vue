@@ -4174,13 +4174,10 @@ function appendNotchRegions(
   // [theme:cassette] begin
   // [theme:cassette] end
   // [theme:bamboo] begin
-  // 竹简贴顶态：底角是 2px 简端斜切，HRGN 取 2px 外包圆角（不小于可见轮廓）。
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
-  const bodyR = variant.value === 'bamboo'
-    ? 2
-    : variant.value === 'mecha' || variant.value === 'pixel'
+  const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
       ? 2
@@ -4390,13 +4387,14 @@ function queueGeometry(): void {
           // [theme:cassette] begin
           // [theme:cassette] end
           // [theme:bamboo] begin
-          // 竹简 split 悬浮卡片：卷轴由 SVG 绘制，HRGN 保持 2px 外包矩形。
           // [theme:bamboo] end
           // [theme:racing] begin
           // [theme:racing] end
-          const cardRadius = variant.value === 'bamboo'
-            ? 2
-            : variant.value === 'mecha' || variant.value === 'pixel'
+          // [theme:bamboo] begin
+          /** 竹简 split 悬浮卡片 HRGN 的起始下标：只用来定位下面这一块卡片区域，不改动它之前的任何区域。 */
+          const bambooCardRegionIndex = regions.length
+          // [theme:bamboo] end
+          const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
               ? 2
@@ -4406,6 +4404,16 @@ function queueGeometry(): void {
                   ? 20
                   : 18
           pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
+          // [theme:bamboo] begin
+          // 竹简 split 悬浮卡片：两端半圆卷轴由 SVG 绘制，HRGN 只取 2px 外包圆角（不小于可见轮廓，不裁卷轴）。
+          // 只改这一块卡片区域的 radius，坐标 / 尺寸 / 合并顺序与其它区域一律不动。
+          if (variant.value === 'bamboo') {
+            const bambooCardRegion = regions[bambooCardRegionIndex]
+            if (bambooCardRegion) {
+              bambooCardRegion.radius = Math.min(2, bambooCardRegion.width / 2, bambooCardRegion.height / 2)
+            }
+          }
+          // [theme:bamboo] end
         }
       }
     } else if (isNotch.value) {
