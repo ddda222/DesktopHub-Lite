@@ -186,6 +186,37 @@ let lpStampTimer: ReturnType<typeof setTimeout> | null = null
 // [theme:clay] end
 
 // [theme:cassette] begin
+import { buildCassetteContour, CASSETTE_BODY_RADIUS } from './contours/cassette'
+
+/**
+ * 磁带随身听侧耳 HRGN 补区：带轴耳（贴顶在侧壁中线、悬浮在顶边两端）位于主体圆角区域之外，
+ * 必须额外 pushSafeRegion 一块覆盖侧耳外包矩形的命中区（radius 0），否则耳朵会被 SetWindowRgn 裁掉。
+ * HRGN 恒为「不小于可见轮廓」的外包区域；贴屏侧的带轴耳为 0（轮廓生成函数已处理）。
+ */
+function pushCassetteEarRegions(
+  regions: BarRegion[],
+  rect: DOMRect,
+  rectW: number,
+  rectH: number,
+  box: DOMRect,
+  docked: boolean,
+  line: boolean
+): void {
+  if (line || box.width <= 0 || box.height <= 0) return
+  const x = Math.max(0, Math.round(box.left - rect.left))
+  const y = Math.max(0, Math.round(box.top - rect.top))
+  const contour = buildCassetteContour({
+    width: Math.min(Math.ceil(box.width), rectW - x),
+    height: Math.min(Math.ceil(box.height), rectH - y),
+    expandRatio: Math.max(0, Math.min(1, (box.height - 34) / 86)),
+    anchor: notchAnchor.value,
+    line: false,
+    docked
+  })
+  for (const ear of contour.earBoxes) {
+    pushSafeRegion(regions, rectW, rectH, x + ear.x - 0.5, y + ear.y - 0.5, ear.width + 1, ear.height + 1, 0)
+  }
+}
 // [theme:cassette] end
 
 // [theme:bamboo] begin
@@ -294,6 +325,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   if (variant.value === 'clay') return 'lime'
   // [theme:clay] end
   // [theme:cassette] begin
+  if (variant.value === 'cassette') return 'amber'
   // [theme:cassette] end
   // [theme:bamboo] begin
   // [theme:bamboo] end
@@ -1692,7 +1724,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
   clay: 16,
   // [theme:clay] end
   // [theme:cassette] begin
-  cassette: undefined,
+  cassette: 5,
   // [theme:cassette] end
   // [theme:bamboo] begin
   bamboo: undefined,
@@ -1710,7 +1742,7 @@ const floatingShellRadius: Record<IslandVariant, number> = {
   clay: 16,
   // [theme:clay] end
   // [theme:cassette] begin
-  cassette: 18,
+  cassette: 5,
   // [theme:cassette] end
   // [theme:bamboo] begin
   bamboo: 18,
@@ -1732,6 +1764,8 @@ const cornerRadius = computed(() => {
   if (variant.value === 'clay') return Math.min(expanded.value ? 20 : 16, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:clay] end
   // [theme:cassette] begin
+  // 磁带随身听：收起 / 展开统一 5px 圆角（卡带仓门的硬朗小圆角）
+  if (variant.value === 'cassette') return Math.min(5, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:cassette] end
   // [theme:bamboo] begin
   // [theme:bamboo] end
@@ -1742,6 +1776,25 @@ const cornerRadius = computed(() => {
     : tucked.value ? (telemetry.value ? 4 : 5) : quickMenuOpen.value ? 16 : (telemetry.value ? 10 : 24)
   return Math.min(base, visibleHeight.value / 2, visibleWidth.value / 2)
 })
+
+// [theme:cassette] begin
+/** 带轴只在非 idle 态旋转：working 加速，question 慢转，idle / 收起态停转保持当前角度（零开销）。 */
+const casReelFast = computed(() => capsuleStatus.value.kind === 'working')
+const casReelSpinning = computed(() =>
+  !motionReduced.value && (casReelFast.value || capsuleStatus.value.kind === 'question' || capsuleStatus.value.kind === 'pulse')
+)
+/** level-hot（卡带被拉断）：带轴停转并变红。 */
+const casReelHot = computed(() => !!telemetryReadout.value?.segments.some(seg => seg.alertLevel === 'hot'))
+/** 三位机械计数器：优先取任务进度百分比，其次取遥测段数（每段 12），缺省 000。 */
+const casCounterDigits = computed<number[]>(() => {
+  const progress = runTask.value.stage === 'running' ? runProgress.value : null
+  const raw = progress !== null
+    ? Math.floor(progress * 100)
+    : telemetryReadout.value ? Math.min(999, telemetryReadout.value.segments.length * 12) : 0
+  const n = Math.max(0, Math.min(999, Math.floor(raw)))
+  return [Math.floor(n / 100) % 10, Math.floor(n / 10) % 10, n % 10]
+})
+// [theme:cassette] end
 const expandedOuterWidth = computed(() => {
   if (isFloating.value) return expandedWidth.value
   const sampleH = isSplit.value ? splitTopExpandedHeights[variant.value] : 300
@@ -4176,19 +4229,30 @@ function appendNotchRegions(
   // [theme:clay] begin
   // [theme:clay] end
   // [theme:cassette] begin
+  const casBodyR = variant.value === 'cassette' ? CASSETTE_BODY_RADIUS : -1
   // [theme:cassette] end
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
-  // [theme:clay] begin
-  const bodyR = variant.value === 'clay' ? 14 : variant.value === 'mecha' || variant.value === 'pixel'
+  // 合并（第十二轮）：clay 取 14、cassette 取 CASSETTE_BODY_RADIUS，其余沿用原有表达式。
+  const bodyR = variant.value === 'clay'
+    ? 14
+    : casBodyR >= 0
+      ? casBodyR
+      : variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
       ? 2
       : Math.round(metrics.bottomCorner)
   // [theme:clay] end
   pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
+  // [theme:cassette] begin
+  // 贴顶（notch / split 母舰顶栏）侧耳补区：耳朵位于主体圆角区域之外，单独补一块无圆角矩形。
+  if (variant.value === 'cassette') {
+    pushCassetteEarRegions(regions, rect, rectW, rectH, box, true, tucked.value)
+  }
+  // [theme:cassette] end
   // 靠左/靠右贴屏停靠时，贴屏侧底角应保持 90° 平直贴边，追加无圆角矩形带补齐对称 CreateRoundRectRgn 裁去的贴屏侧底角。
   if (bodyR > 0 && notchAnchor.value === 'left') {
     pushSafeRegion(regions, rectW, rectH, x, y, Math.min(bodyW, bodyR + 2), h, 0)
@@ -4393,13 +4457,18 @@ function queueGeometry(): void {
           // [theme:clay] begin
           // [theme:clay] end
           // [theme:cassette] begin
+          const casCardRadius = variant.value === 'cassette' ? 4 : -1
           // [theme:cassette] end
           // [theme:bamboo] begin
           // [theme:bamboo] end
           // [theme:racing] begin
           // [theme:racing] end
-          // [theme:clay] begin
-          const cardRadius = variant.value === 'clay' ? 16 : variant.value === 'mecha' || variant.value === 'pixel'
+          // 合并（第十二轮）：clay 取 16、cassette 取 4，其余沿用原有表达式。
+          const cardRadius = variant.value === 'clay'
+            ? 16
+            : casCardRadius >= 0
+              ? casCardRadius
+              : variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
               ? 2
@@ -4434,6 +4503,13 @@ function queueGeometry(): void {
         if (width > 0 && height > 0) regions.push({ x, y, width, height,
           radius: Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, width / 2, height / 2) })
       }
+      // [theme:cassette] begin
+      // 悬浮形态侧耳补区：侧耳画在 panel 内的 SVG 里（位于 panel 包围盒内），这里再显式补两块无圆角命中区，
+      // 保证侧耳凸出顶边的 3px 永不被 SetWindowRgn 裁掉。
+      if (variant.value === 'cassette' && panel.value) {
+        pushCassetteEarRegions(regions, rect, rectW, rectH, panel.value.getBoundingClientRect(), false, tucked.value)
+      }
+      // [theme:cassette] end
     }
     queued = { width: rectW, height: rectH, regions }
     void sendGeometry()
@@ -5629,6 +5705,7 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'clay' && !expanded" class="clay-bead" :class="capsuleStatus.kind" aria-hidden="true"><i v-if="capsuleStatus.kind === 'working'" /><i v-if="capsuleStatus.kind === 'working'" /><i v-if="capsuleStatus.kind === 'working'" /></span>
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
+            <span v-else-if="variant === 'cassette' && !expanded" class="cas-reel" :class="{ 'is-spinning': casReelSpinning, 'is-fast': casReelFast, 'is-hot': casReelHot, 'is-reduced': motionReduced }" aria-hidden="true"><i /><i /></span>
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
     <!-- [theme:bamboo] end -->
@@ -5724,6 +5801,9 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'clay' && !expanded && !capsuleBadges.length" class="clay-thumb" aria-hidden="true" />
     <!-- [theme:clay] end -->
     <!-- [theme:cassette] begin -->
+            <span v-else-if="variant === 'cassette' && !expanded && !capsuleBadges.length" class="cas-counter" aria-hidden="true">
+              <span v-for="(digit, index) in casCounterDigits" :key="index" class="cas-digit"><i :style="{ transform: `translateY(${-digit * 9}px)` }">{{ digit }}</i></span>
+            </span>
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
     <!-- [theme:bamboo] end -->
