@@ -44,6 +44,25 @@ export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverri
   // [theme:clay] begin
   // [theme:clay] end
   // [theme:cassette] begin
+  // 磁带随身听（设计文档 3.6）：展开先 140ms 宽度弹开（back.out(2.2)）再 240ms 高度垂落（power3.out），间隔 40ms；
+  // 收起 220ms power2.in 零回弹；磁吸 damping 24 / omega 7.4；三段式弹簧按 3.6 节取值。
+  cassette: {
+    preset: {
+      shellExpand: { duration: 0.38, ease: 'back.out(2.2)' },
+      shellExpandHeightDelay: 0.04,
+      shellCollapse: { duration: 0.22, ease: 'power2.in' },
+      switchPressScale: { scaleX: 0.94, scaleY: 0.94 },
+      switchKnob: { duration: 0.2, ease: 'back.out(1.6)' },
+      bounceHeadroom: 4
+    },
+    threeStageSpring: {
+      expand: { duration: 0.38, ease: 'back.out(1.4)', overshoot: true },
+      pulse: { duration: 0.26, ease: 'back.out(1.2)', overshoot: true },
+      'direct-jump': { duration: 0.26, ease: 'back.out(1.15)', overshoot: true },
+      collapse: { duration: 0.22, ease: 'power2.in', overshoot: false }
+    },
+    physics: { damping: 24, omega: 7.4 }
+  },
   // [theme:cassette] end
   // [theme:bamboo] begin
   // [theme:bamboo] end
