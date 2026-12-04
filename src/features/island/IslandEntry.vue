@@ -183,6 +183,8 @@ import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/moti
 // [theme:cassette] end
 
 // [theme:bamboo] begin
+/** 竹简「简签」槽位顺序：页码在 4 个槽位间步进移动。 */
+const BAMBOO_SLIP_PAGES = ['applications', 'clipboard', 'translation', 'files'] as const
 // [theme:bamboo] end
 
 // [theme:racing] begin
@@ -287,6 +289,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   // [theme:cassette] begin
   // [theme:cassette] end
   // [theme:bamboo] begin
+  if (variant.value === 'bamboo') return 'lime'
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
@@ -866,6 +869,13 @@ watch(tucked, value => {
 const telemetryReadout = computed(() =>
   telemetryActive.value ? buildTelemetryReadout(telemetrySample.value, telemetryPrefs.value) : null
 )
+// [theme:bamboo] begin
+/** 简签槽位（0..3）：随当前页码步进，移动用 transform 步进、无回弹。 */
+const bambooSlipSlot = computed(() => {
+  const idx = BAMBOO_SLIP_PAGES.indexOf(page.value as typeof BAMBOO_SLIP_PAGES[number])
+  return idx < 0 ? 0 : idx
+})
+// [theme:bamboo] end
 const telemetryStyle = computed(() => normalizeTelemetryStyle(appearance.value.telemetryStyle))
 const showQuickOcr = computed(() =>
   !expanded.value && !tucked.value && !blockingApproval.value && !questionCapsulePrompt.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !!quickOcrClip.value
@@ -1686,7 +1696,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
   cassette: undefined,
   // [theme:cassette] end
   // [theme:bamboo] begin
-  bamboo: undefined,
+  bamboo: 3,
   // [theme:bamboo] end
   // [theme:racing] begin
   racing: undefined,
@@ -1704,7 +1714,7 @@ const floatingShellRadius: Record<IslandVariant, number> = {
   cassette: 18,
   // [theme:cassette] end
   // [theme:bamboo] begin
-  bamboo: 18,
+  bamboo: 3,
   // [theme:bamboo] end
   // [theme:racing] begin
   racing: 18,
@@ -1722,6 +1732,8 @@ const cornerRadius = computed(() => {
   // [theme:cassette] begin
   // [theme:cassette] end
   // [theme:bamboo] begin
+  // 竹简：卷轴圆头完全由 SVG 绘制，宿主保持 3px 外包矩形（不用 border-radius 贴合，避免上下直边被 HRGN 裁掉）。
+  if (variant.value === 'bamboo') return 3
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
@@ -4162,10 +4174,13 @@ function appendNotchRegions(
   // [theme:cassette] begin
   // [theme:cassette] end
   // [theme:bamboo] begin
+  // 竹简贴顶态：底角是 2px 简端斜切，HRGN 取 2px 外包圆角（不小于可见轮廓）。
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
-  const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
+  const bodyR = variant.value === 'bamboo'
+    ? 2
+    : variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
       ? 2
@@ -4375,10 +4390,13 @@ function queueGeometry(): void {
           // [theme:cassette] begin
           // [theme:cassette] end
           // [theme:bamboo] begin
+          // 竹简 split 悬浮卡片：卷轴由 SVG 绘制，HRGN 保持 2px 外包矩形。
           // [theme:bamboo] end
           // [theme:racing] begin
           // [theme:racing] end
-          const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
+          const cardRadius = variant.value === 'bamboo'
+            ? 2
+            : variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
               ? 2
@@ -5574,6 +5592,7 @@ onBeforeUnmount(() => {
     <!-- [theme:cassette] begin -->
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
+            <span v-else-if="variant === 'bamboo' && !expanded" class="bm-slip" :class="{ 'is-hot': telemetryReadout?.segments.some(seg => seg.alertLevel === 'hot') }" :style="{ '--bm-slot': bambooSlipSlot }" aria-hidden="true"><i class="bm-slip-knot" /></span>
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
     <!-- [theme:racing] end -->
@@ -5666,6 +5685,7 @@ onBeforeUnmount(() => {
     <!-- [theme:cassette] begin -->
     <!-- [theme:cassette] end -->
     <!-- [theme:bamboo] begin -->
+            <span v-else-if="variant === 'bamboo' && !expanded && !capsuleBadges.length" class="bm-knots" aria-hidden="true"><i /><i /></span>
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
     <!-- [theme:racing] end -->
