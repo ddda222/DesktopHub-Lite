@@ -180,7 +180,37 @@ import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/moti
 // [theme:clay] end
 
 // [theme:cassette] begin
-import { CASSETTE_EAR_PROTRUDE, CASSETTE_EAR_RADIUS, CASSETTE_BODY_RADIUS } from './contours/cassette'
+import { buildCassetteContour, CASSETTE_EAR_PROTRUDE, CASSETTE_EAR_RADIUS, CASSETTE_BODY_RADIUS } from './contours/cassette'
+
+/**
+ * 磁带随身听侧耳 HRGN 补区：带轴耳（贴顶在侧壁中线、悬浮在顶边两端）位于主体圆角区域之外，
+ * 必须额外 pushSafeRegion 一块覆盖侧耳外包矩形的命中区（radius 0），否则耳朵会被 SetWindowRgn 裁掉。
+ * HRGN 恒为「不小于可见轮廓」的外包区域；贴屏侧的带轴耳为 0（轮廓生成函数已处理）。
+ */
+function pushCassetteEarRegions(
+  regions: BarRegion[],
+  rect: DOMRect,
+  rectW: number,
+  rectH: number,
+  box: DOMRect,
+  docked: boolean,
+  line: boolean
+): void {
+  if (line || box.width <= 0 || box.height <= 0) return
+  const x = Math.max(0, Math.round(box.left - rect.left))
+  const y = Math.max(0, Math.round(box.top - rect.top))
+  const contour = buildCassetteContour({
+    width: Math.min(Math.ceil(box.width), rectW - x),
+    height: Math.min(Math.ceil(box.height), rectH - y),
+    expandRatio: Math.max(0, Math.min(1, (box.height - 34) / 86)),
+    anchor: notchAnchor.value,
+    line: false,
+    docked
+  })
+  for (const ear of contour.earBoxes) {
+    pushSafeRegion(regions, rectW, rectH, x + ear.x - 0.5, y + ear.y - 0.5, ear.width + 1, ear.height + 1, 0)
+  }
+}
 // [theme:cassette] end
 
 // [theme:bamboo] begin
@@ -4197,6 +4227,12 @@ function appendNotchRegions(
       ? 2
       : Math.round(metrics.bottomCorner)
   pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
+  // [theme:cassette] begin
+  // 贴顶（notch / split 母舰顶栏）侧耳补区：耳朵位于主体圆角区域之外，单独补一块无圆角矩形。
+  if (variant.value === 'cassette') {
+    pushCassetteEarRegions(regions, rect, rectW, rectH, box, true, tucked.value)
+  }
+  // [theme:cassette] end
   // 靠左/靠右贴屏停靠时，贴屏侧底角应保持 90° 平直贴边，追加无圆角矩形带补齐对称 CreateRoundRectRgn 裁去的贴屏侧底角。
   if (bodyR > 0 && notchAnchor.value === 'left') {
     pushSafeRegion(regions, rectW, rectH, x, y, Math.min(bodyW, bodyR + 2), h, 0)
@@ -4435,6 +4471,13 @@ function queueGeometry(): void {
         if (width > 0 && height > 0) regions.push({ x, y, width, height,
           radius: Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, width / 2, height / 2) })
       }
+      // [theme:cassette] begin
+      // 悬浮形态侧耳补区：侧耳画在 panel 内的 SVG 里（位于 panel 包围盒内），这里再显式补两块无圆角命中区，
+      // 保证侧耳凸出顶边的 3px 永不被 SetWindowRgn 裁掉。
+      if (variant.value === 'cassette' && panel.value) {
+        pushCassetteEarRegions(regions, rect, rectW, rectH, panel.value.getBoundingClientRect(), false, tucked.value)
+      }
+      // [theme:cassette] end
     }
     queued = { width: rectW, height: rectH, regions }
     void sendGeometry()
