@@ -180,6 +180,7 @@ import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/moti
 // [theme:clay] end
 
 // [theme:cassette] begin
+import { CASSETTE_EAR_PROTRUDE, CASSETTE_EAR_RADIUS, CASSETTE_BODY_RADIUS } from './contours/cassette'
 // [theme:cassette] end
 
 // [theme:bamboo] begin
@@ -285,6 +286,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   // [theme:clay] begin
   // [theme:clay] end
   // [theme:cassette] begin
+  if (variant.value === 'cassette') return 'amber'
   // [theme:cassette] end
   // [theme:bamboo] begin
   // [theme:bamboo] end
@@ -1683,7 +1685,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
   clay: undefined,
   // [theme:clay] end
   // [theme:cassette] begin
-  cassette: undefined,
+  cassette: 5,
   // [theme:cassette] end
   // [theme:bamboo] begin
   bamboo: undefined,
@@ -1701,7 +1703,7 @@ const floatingShellRadius: Record<IslandVariant, number> = {
   clay: 18,
   // [theme:clay] end
   // [theme:cassette] begin
-  cassette: 18,
+  cassette: 5,
   // [theme:cassette] end
   // [theme:bamboo] begin
   bamboo: 18,
@@ -1720,6 +1722,8 @@ const cornerRadius = computed(() => {
   // [theme:clay] begin
   // [theme:clay] end
   // [theme:cassette] begin
+  // 磁带随身听：收起 / 展开统一 5px 圆角（卡带仓门的硬朗小圆角）
+  if (variant.value === 'cassette') return Math.min(5, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:cassette] end
   // [theme:bamboo] begin
   // [theme:bamboo] end
@@ -4160,12 +4164,15 @@ function appendNotchRegions(
   // [theme:clay] begin
   // [theme:clay] end
   // [theme:cassette] begin
+  const casBodyR = variant.value === 'cassette' ? CASSETTE_BODY_RADIUS : -1
   // [theme:cassette] end
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
   // [theme:racing] end
-  const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
+  const bodyR = casBodyR >= 0
+    ? casBodyR
+    : variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
       ? 2
@@ -4373,12 +4380,15 @@ function queueGeometry(): void {
           // [theme:clay] begin
           // [theme:clay] end
           // [theme:cassette] begin
+          const casCardRadius = variant.value === 'cassette' ? 4 : -1
           // [theme:cassette] end
           // [theme:bamboo] begin
           // [theme:bamboo] end
           // [theme:racing] begin
           // [theme:racing] end
-          const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
+          const cardRadius = casCardRadius >= 0
+            ? casCardRadius
+            : variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
               ? 2
