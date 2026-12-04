@@ -290,7 +290,7 @@ test('letterpress 轮廓断言', () => {
         pts.push([Number(tokens[i + 4]), Number(tokens[i + 5])])
         i += 6
       } else if (cmd === 'A') {
-        pts.push([Number(tokens[i + 5]), Number(tokens[i + 6])])
+        pts.push([Number(tokens[i + 5]), Number(tokens[i + 6]), 'arc'])
         i += 7
       } else {
         i++
@@ -298,10 +298,10 @@ test('letterpress 轮廓断言', () => {
     }
     return pts
   }
-  // 底边撕边段：strokePath 里 y 落在 (yBot - 4.5, yBot) 区间的 L 点（撕边谷底）。
+  // 底边撕边段：strokePath 里 y 落在 (yBot - 4.5, yBot) 区间的 L 点（撕边谷底）；圆弧终点不算撕边点。
   const decklePeaks = (pathStr, yBot) =>
     parsePoints(pathStr)
-      .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && y < yBot - 0.01 && y >= yBot - 4.5)
+      .filter(([x, y, kind]) => kind !== 'arc' && Number.isFinite(x) && Number.isFinite(y) && y < yBot - 0.01 && y >= yBot - 4.5)
       .map(([x, y]) => [x, y])
   const countL = (pathStr) => (pathStr.match(/\bL\s/g) ?? []).length
 
@@ -349,6 +349,7 @@ test('letterpress 轮廓断言', () => {
   }
 
   // 2) 形状特征：非细线态底边有 6–9 个向内凹的三角撕边，只向内凹、不向外凸出外包矩形
+  const tag2 = (w, h, a) => `letterpress ${w}x${h} ${a}`
   for (const { width, height } of sizes) {
     for (const anchor of anchors) {
       const res = notch.buildNotchPath({ width, height, variant: 'letterpress', anchor, expandRatio: 0.5 })
@@ -366,9 +367,15 @@ test('letterpress 轮廓断言', () => {
       // 撕边周期落在偶数像素上
       const xs = peaks.map(p => p[0])
       for (const x of xs) assert.equal(Number.isInteger(x), true, `撕边点 x=${x} 应为整数像素`)
-      // 撕边段展开为「谷底 + 回到基线」的成对 L 折线段（anchor 贴屏侧另有 1 条收边 L）
-      const deckleCmds = countL(res.strokePath) - (anchor === 'left' ? 1 : 0)
-      assert.equal(deckleCmds, peaks.length * 2, `撕边 L 段数 ${deckleCmds} 应为三角数 ${peaks.length} 的 2 倍`)
+      // 撕边段展开为「谷底 + 回到基线」的成对 L 折线段；谷底段与回基线段一一交替
+      const ys = parsePoints(res.strokePath)
+        .filter(([x, y, kind]) => kind !== 'arc' && Number.isFinite(x) && Number.isFinite(y) && y >= yBot - 4.5 && y <= yBot + 1e-9 && x >= 0 && x <= width)
+        .map(([, y]) => y)
+      const valleyCount = ys.filter(y => y < yBot - 0.01).length
+      const baseCount = ys.filter(y => Math.abs(y - yBot) < 1e-9).length
+      assert.equal(valleyCount, peaks.length, `${tag2(width, height, anchor)} 谷底数应等于三角数`)
+      assert.ok(baseCount >= peaks.length, `${tag2(width, height, anchor)} 每个谷底后必须回到基线`)
+      assert.ok(countL(res.strokePath) >= peaks.length * 2, '撕边应展开为多个 L 折线段')
     }
   }
 

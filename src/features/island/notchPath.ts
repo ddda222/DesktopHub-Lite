@@ -37,10 +37,6 @@ function deckleHash01(seed: number, salt: number): number {
   return (h >>> 0) / 4294967296
 }
 
-/** 偶数像素周期步长：宽度为偶数时整条撕边恰好落在偶数像素上，且三角数不超过 teeth。 */
-function deckleEvenStep(span: number, teeth: number): number {
-  return Math.max(2, Math.ceil(span / teeth / 2) * 2)
-}
 
 /**
  * 生成一条长 w 的撕边折线点列（不含起点，含终点）。
@@ -51,20 +47,23 @@ export function buildDeckleEdge(w: number, seed: number): DecklePoint[] {
   const points: DecklePoint[] = []
   if (span < 4) return points
   const width = Math.max(0, Number.isFinite(seed) ? seed : span)
-  const teeth = Math.max(
+  const wanted = Math.max(
     DECKLE_MIN_TEETH,
     Math.min(
       DECKLE_MAX_TEETH,
       DECKLE_MIN_TEETH + Math.floor(deckleHash01(width, 0) * (DECKLE_MAX_TEETH - DECKLE_MIN_TEETH + 1))
     )
   )
-  const step = deckleEvenStep(span, teeth)
-  const count = Math.min(teeth, Math.max(1, Math.floor(span / step)))
+  // 极窄底边放不下 6 个三角时按 2px 最小周期收敛，宽度足够则恒为 6–9 个不等宽三角。
+  const count = Math.max(1, Math.min(wanted, Math.floor(span / 2)))
+  // 周期固定在偶数像素上：每个三角的右边界落在偶数像素（末段收在 span）。
+  const boundary = (i: number): number => (i >= count ? span : Math.min(span, 2 * Math.round((i * span) / count / 2)))
   for (let i = 0; i < count; i++) {
-    const x0 = i * step
-    const x1 = i === count - 1 ? span : Math.min(span, x0 + step)
-    const jitter = step >= 6 ? 2 * Math.floor(deckleHash01(width, i * 3 + 1) * 2) : 0
-    const peakX = Math.min(x1 - 1, Math.max(x0 + 1, x0 + Math.floor(step / 2) - jitter))
+    const x0 = boundary(i)
+    const x1 = boundary(i + 1)
+    const cell = x1 - x0
+    const jitter = cell >= 8 ? 2 * Math.floor(deckleHash01(width, i * 3 + 1) * 2) : 0
+    const peakX = Math.min(x1 - 1, Math.max(x0 + 1, x0 + Math.floor(cell / 2) - jitter))
     const depth = Math.min(
       DECKLE_MAX_DEPTH,
       DECKLE_MIN_DEPTH + Math.floor(deckleHash01(width, i * 3 + 2) * (DECKLE_MAX_DEPTH - DECKLE_MIN_DEPTH + 1))
