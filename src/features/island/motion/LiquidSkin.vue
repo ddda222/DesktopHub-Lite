@@ -544,7 +544,9 @@ const contours = computed(() => {
         .reverse()
         .slice(1)
         .join(' ') +
-      ` A ${r} ${r} 0 0 1 .5 ${yb - r} V ${r} A ${r} ${r} 0 0 1 ${x1} .5 Z`
+      // 撕边反向走完后必须先回到左下角基点，再接圆弧；否则圆弧两端距离大于直径，
+      // 半径会被 SVG 规范自动撑大，弧线鼓出外壳底边（越出外包矩形）。
+      ` L ${x1} ${yb} A ${r} ${r} 0 0 1 .5 ${yb - r} V ${r} A ${r} ${r} 0 0 1 ${x1} .5 Z`
     const sheen = `M ${x1} 1.35 H ${x2}`
     const hem = `M ${Math.max(x1, w * .16)} ${yb - 4.6} H ${Math.min(x2, w * .84)}`
     return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: `M 6 ${midY} H ${Math.max(6, w - 6)}`, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
