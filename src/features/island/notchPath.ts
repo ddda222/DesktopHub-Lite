@@ -13,6 +13,109 @@
 // [theme:letterpress] end
 
 // [theme:clay] begin
+// 陶土手作轮廓函数放在独立文件（不 import 运行时值，便于 verify-notch-svg.mjs 离线转译加载），
+// 此处用「类型导入 + 运行时内联副本」保持 notchPath.ts 自身零依赖，避免破坏现有 vm 加载器。
+import type { ClayAnchor } from './contours/clay'
+
+/** 厚耳肩：耳宽 16 / 高 10 的二次贝塞尔（比圆弧族更饱满）。 */
+const CLAY_EAR_WIDTH = 16
+const CLAY_EAR_HEIGHT = 10
+/** 贴顶主体底角（appendNotchRegions 的 bodyR）。 */
+const CLAY_BOTTOM_CORNER = 14
+/** 细线态泥条粗细与厚耳宽度。 */
+const CLAY_LINE_THICKNESS = 3
+const CLAY_LINE_EAR = 3
+/** 底边中段下垂量（收起态）。 */
+const CLAY_SAG = 3
+/** 手捏鼓起的贝塞尔控制臂比例（略大于正圆弧的 0.5523）。 */
+const CLAY_CORNER_TENSION = 0.58
+
+/**
+ * 陶土手作贴顶轮廓（厚耳 + 四段不规则底角 + 底边下垂）。
+ *
+ * 与 `src/features/island/contours/clay.ts` 的 `buildClayNotchContour` 保持同一套数学
+ * （`scripts/verify-notch-svg.mjs` 的 clay 断言桩会逐参数比对两者输出，防止副本漂移）。
+ * 之所以内联而不 import：本文件被离线 vm 加载器转译执行，运行时 import 会让加载器报 require 未定义。
+ */
+function buildClayNotchContourInline(
+  w: number,
+  h: number,
+  anchor: NotchAnchor,
+  line: boolean,
+  expandRatio: number,
+  s: number,
+  earLeft: number,
+  earRight: number
+): NotchPathResult {
+  const t = Math.max(0, Math.min(1, expandRatio))
+  const yTop = s
+  const yBot = line ? Math.min(h - s, yTop + CLAY_LINE_THICKNESS) : Math.max(yTop + 1, h - s)
+  const usableH = Math.max(1, yBot - yTop)
+  const sag = line ? 0 : Math.round(Math.min(CLAY_SAG * (1 - t), usableH * 0.2) * 100) / 100
+  const yBase = Math.round((yBot - sag) * 100) / 100
+
+  const earL = anchor === 'left' ? 0 : Math.round(Math.max(0, Math.min(line ? CLAY_LINE_EAR : earLeft, w / 2 - 1)) * 100) / 100
+  const earR = anchor === 'right' ? 0 : Math.round(Math.max(0, Math.min(line ? CLAY_LINE_EAR : earRight, w / 2 - 1)) * 100) / 100
+  const earH = Math.round((line ? Math.min(1.5, usableH * 0.5) : Math.min(CLAY_EAR_HEIGHT, usableH * 0.4)) * 100) / 100
+  const botL = anchor === 'left' ? 0 : Math.round(Math.min(line ? 1.5 : CLAY_BOTTOM_CORNER, usableH * 0.44) * 100) / 100
+  const botR = anchor === 'right' ? 0 : Math.round(Math.min(line ? 1.5 : CLAY_BOTTOM_CORNER, usableH * 0.44) * 100) / 100
+  const k = CLAY_CORNER_TENSION
+
+  const leftWallX = earL
+  const rightWallX = Math.round((w - earR) * 100) / 100
+  const leftEar = `Q ${fmt(leftWallX * 0.18)} ${fmt(yTop)} ${fmt(leftWallX)} ${fmt(yTop + earH)}`
+  const rightEar = `Q ${fmt(rightWallX + earR * 0.18)} ${fmt(yTop)} ${fmt(w)} ${fmt(yTop)}`
+
+  const bx0 = Math.round((leftWallX + botL) * 100) / 100
+  const bx1 = Math.round((rightWallX - botR) * 100) / 100
+  const span = Math.max(0, bx1 - bx0)
+  const sagHalf = Math.round(Math.min(span / 2, span * 0.3) * 100) / 100
+  const midX = Math.round(((bx0 + bx1) / 2) * 100) / 100
+  const bottomSegs = sag > 0.01 && sagHalf > 1
+    ? [`H ${fmt(bx0 + sagHalf)}`, `Q ${fmt(midX)} ${fmt(yBot + sag)} ${fmt(bx1 - sagHalf)} ${fmt(yBase)}`, `H ${fmt(bx1)}`]
+    : [`H ${fmt(bx1)}`]
+
+  const contour: string[] = []
+  if (anchor === 'left') {
+    contour.push(`M 0 ${fmt(yBase)}`)
+  } else {
+    contour.push(
+      `M 0 ${fmt(yTop)}`,
+      leftEar,
+      `V ${fmt(yBase - botL)}`,
+      `C ${fmt(leftWallX)} ${fmt(yBase - botL * (1 - k))} ${fmt(bx0 - botL * k)} ${fmt(yBase)} ${fmt(bx0)} ${fmt(yBase)}`
+    )
+  }
+  contour.push(...bottomSegs)
+  if (anchor !== 'right') {
+    contour.push(
+      `C ${fmt(bx1 + botR * k)} ${fmt(yBase)} ${fmt(rightWallX)} ${fmt(yBase - botR * (1 - k))} ${fmt(rightWallX)} ${fmt(yBase - botR)}`,
+      `V ${fmt(yTop + earH)}`,
+      rightEar
+    )
+  }
+  const strokePath = contour.join(' ')
+
+  const fillHead = anchor === 'left' ? ['M 0 0', `V ${fmt(yBase)}`] : ['M 0 0', `L 0 ${fmt(yTop)}`]
+  const fillTail = anchor === 'right' ? ['V 0', 'Z'] : [`L ${fmt(w)} 0`, 'Z']
+  const fillPath = [...fillHead, ...contour.slice(1), ...fillTail].join(' ')
+  const hemPath = !line && span - sagHalf * 2 > 12
+    ? `M ${fmt(bx0 + sagHalf + 4)} ${fmt(yBase - 0.35)} H ${fmt(bx1 - sagHalf - 4)}`
+    : ''
+
+  return {
+    fillPath,
+    strokePath,
+    hemPath,
+    metrics: {
+      earLeft: earL,
+      earRight: earR,
+      earHeight: earH,
+      bottomCorner: Math.max(botL, botR),
+      bodyWidth: Math.max(2, rightWallX - leftWallX)
+    }
+  }
+}
 // [theme:clay] end
 
 // [theme:cassette] begin
@@ -284,6 +387,17 @@ export function computeNotchEarMetrics(
   // [theme:letterpress] begin
   // [theme:letterpress] end
   // [theme:clay] begin
+  // 陶土手作：厚耳（耳宽 16 / 高 10）+ 主体底角 14，按 usableH 比例钳位；细线态退化为 3px 泥条。
+  if (variant === 'clay') {
+    const clayEar = line ? 3 : Math.min(CLAY_EAR_WIDTH, usableH * 0.46)
+    const clayBot = line ? 1.5 : Math.min(CLAY_BOTTOM_CORNER, usableH * 0.44)
+    return {
+      earLeft: safeAnchor === 'left' ? 0 : Math.round(clayEar * 100) / 100,
+      earRight: safeAnchor === 'right' ? 0 : Math.round(clayEar * 100) / 100,
+      earHeight: Math.round((line ? 1.5 : Math.min(CLAY_EAR_HEIGHT, usableH * 0.4)) * 100) / 100,
+      bottomCorner: Math.round(clayBot * 100) / 100
+    }
+  }
   // [theme:clay] end
   // [theme:cassette] begin
   // [theme:cassette] end
@@ -323,6 +437,9 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   // [theme:letterpress] begin
   // [theme:letterpress] end
   // [theme:clay] begin
+  if (variant === 'clay') {
+    return buildClayNotchContourInline(rawW, rawH, anchor, line, expandRatio, s, base.earLeft, base.earRight)
+  }
   // [theme:clay] end
   // [theme:cassette] begin
   // [theme:cassette] end
