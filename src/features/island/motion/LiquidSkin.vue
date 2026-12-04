@@ -4,6 +4,7 @@ import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 
 // [theme:letterpress] begin
+import { deckleEdgeCommands } from '../notchPath'
 // [theme:letterpress] end
 
 // [theme:clay] begin
@@ -298,6 +299,9 @@ onBeforeUnmount(() => {
   unmounted = true
   resize?.disconnect()
   killBreathAnimation()
+  // [theme:letterpress] begin
+  killInkAnimation()
+  // [theme:letterpress] end
   if (reticlesEl.value) gsap.killTweensOf(reticlesEl.value)
   if (neonTubeEl.value) gsap.killTweensOf(neonTubeEl.value)
 })
@@ -419,6 +423,19 @@ const contours = computed(() => {
     // 第 0 步底座：5 套新主题贴顶形态的 extra / ruler 机关留空，轮廓走 notchPath.ts 的圆弧族。
     // 第 1 步各主题 worker 只在自己标记块内追加 `else if (v === 'x') { ... }` 形态的独立分支。
     // [theme:letterpress] begin
+    // 活字铅印贴顶：轮廓与撕边已在 notchPath.ts 内完成；这里只补细线态的「带 3 个缺口的长短划」
+    // 与非细线态沿底边的湿墨线（extra = 底边撕边折线，与描边严格共线，仅状态切换时挂载）。
+    else if (v === 'letterpress') {
+      if (line) {
+        const gap = 3
+        const seg = Math.max(4, (bodyX2 - bodyX1 - 2 * gap) / 4)
+        ruler = `M ${bodyX1} ${midY} H ${bodyX1 + seg} M ${bodyX1 + seg + gap} ${midY} H ${bodyX1 + 2 * seg + gap} M ${bodyX1 + 2 * seg + 2 * gap} ${midY} H ${bodyX1 + 3 * seg + 2 * gap} M ${bodyX1 + 3 * seg + 3 * gap} ${midY} H ${bodyX2}`
+      } else {
+        const x1 = bodyX1 + notch.metrics.bottomCorner
+        const x2 = Math.max(x1, bodyX2 - notch.metrics.bottomCorner)
+        extra = x2 - x1 >= 8 ? deckleEdgeCommands(h - 0.5, x1, x2, w) : ''
+      }
+    }
     // [theme:letterpress] end
     // [theme:clay] begin
     // [theme:clay] end
@@ -511,6 +528,27 @@ const contours = computed(() => {
   // 第 0 步底座：5 套新主题的悬浮形态分支留空，暂落到下方 standard 逻辑。
   // 第 1 步各主题 worker 在自己的标记块内 `return { ... }`（facePath / strokePath / extra / ruler）即可接管。
   // [theme:letterpress] begin
+  // 活字铅印悬浮 / split 卡片：3px 小圆角 + 底边撕边（只向内凹，全部点落在外壳包围盒内）。
+  // 轮廓完全由 SVG 承担，HRGN 保持不小于可见轮廓的外包矩形。
+  if (v === 'letterpress') {
+    const r = Math.min(line ? 2 : 3, h / 2, w / 2)
+    const x1 = r
+    const x2 = Math.max(x1, w - r)
+    const yb = h - 0.5
+    const deckle = !line && x2 - x1 >= 8 ? deckleEdgeCommands(yb, x1, x2, w) : `H ${x2}`
+    const face = `M ${x1} .5 H ${x2} A ${r} ${r} 0 0 1 ${w - .5} ${r} V ${yb - r} A ${r} ${r} 0 0 1 ${x2} ${yb} ` +
+      // 撕边折线自右向左回程：把同一条折线镜像成从 x2 回到 x1 的 L 点列
+      deckle
+        .split(' L ')
+        .map((seg, i, arr) => (i === 0 ? seg.replace(/^L\s+/, '') : `L ${seg}`))
+        .reverse()
+        .slice(1)
+        .join(' ') +
+      ` A ${r} ${r} 0 0 1 .5 ${yb - r} V ${r} A ${r} ${r} 0 0 1 ${x1} .5 Z`
+    const sheen = `M ${x1} 1.35 H ${x2}`
+    const hem = `M ${Math.max(x1, w * .16)} ${yb - 4.6} H ${Math.min(x2, w * .84)}`
+    return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: `M 6 ${midY} H ${Math.max(6, w - 6)}`, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+  }
   // [theme:letterpress] end
   // [theme:clay] begin
   // [theme:clay] end
@@ -545,6 +583,96 @@ const contours = computed(() => {
 })
 
 const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.strokePath : contours.value.facePath))
+
+// [theme:letterpress] begin
+/**
+ * 湿墨晕散：一条沿底边撕边的墨线，仅在胶囊状态从 idle 变为 telemetry / question / pulse 时触发。
+ * 160ms 内 strokeDashoffset 由满长归零，opacity .9 → .35 后保持；稳态零 rAF、零常驻节点。
+ */
+const inkEl = ref<SVGPathElement | null>(null)
+const inkActive = ref(false)
+let inkTween: gsap.core.Tween | null = null
+let inkTimer: ReturnType<typeof setTimeout> | null = null
+
+function killInkAnimation(): void {
+  inkTween?.kill()
+  inkTween = null
+  if (inkTimer !== null) {
+    clearTimeout(inkTimer)
+    inkTimer = null
+  }
+  if (inkEl.value) {
+    gsap.killTweensOf(inkEl.value)
+    gsap.set(inkEl.value, { clearProps: 'strokeDasharray,strokeDashoffset,opacity,willChange' })
+  }
+}
+
+/** 墨线只在脉冲期挂载：播完 160ms 归零后停留 1.4s 淡出并卸载，稳态不留节点。 */
+function playInkBleed(): void {
+  if (!inkActive.value) return
+  const el = inkEl.value
+  if (!el) return
+  killInkAnimation()
+  if (isMotionReduced()) {
+    gsap.set(el, { opacity: 0.35 })
+    inkTimer = setTimeout(() => {
+      inkTimer = null
+      inkActive.value = false
+    }, 1400)
+    return
+  }
+  let totalLen = 240
+  try {
+    const measured = el.getTotalLength()
+    if (Number.isFinite(measured) && measured > 0) totalLen = Math.max(24, Math.round(measured))
+  } catch {
+    totalLen = 240
+  }
+  gsap.set(el, { strokeDasharray: `${totalLen} ${totalLen}`, strokeDashoffset: totalLen, opacity: 0.9 })
+  inkTween = gsap.to(el, { strokeDashoffset: 0, duration: 0.16, ease: 'power2.out' })
+  gsap.to(el, { opacity: 0.35, duration: 0.16, ease: 'power1.out' })
+  inkTimer = setTimeout(() => {
+    inkTimer = null
+    const node = inkEl.value
+    if (node && !isMotionReduced()) {
+      gsap.to(node, {
+        opacity: 0,
+        duration: 0.24,
+        ease: 'power1.in',
+        onComplete: () => {
+          inkActive.value = false
+        }
+      })
+    } else {
+      inkActive.value = false
+    }
+  }, 1400)
+}
+
+const showInkBleed = computed(() =>
+  props.variant === 'letterpress' && props.shape !== 'line' && inkActive.value && Boolean(contours.value.extra)
+)
+
+watch(
+  () => props.breathState,
+  (next, prev) => {
+    if (props.variant !== 'letterpress') return
+    if (props.shape === 'line' || isMotionReduced()) {
+      killInkAnimation()
+      inkActive.value = false
+      return
+    }
+    // 触发条件：状态从 idle 变为 telemetry / question / pulse（pulse 由 IslandEntry 映射为 working / question）。
+    const triggered = prev === 'idle' && next !== 'idle' && next !== 'expanding'
+    if (!triggered) return
+    inkActive.value = true
+    nextTick(() => {
+      if (!unmounted) playInkBleed()
+    })
+  },
+  { flush: 'post' }
+)
+// [theme:letterpress] end
 </script>
 
 <template>
@@ -632,6 +760,9 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 
     <!-- 第 0 步底座：5 套新主题的专属 SVG 机关节点留空；第 1 步各主题 worker 只在自己标记块内追加 <path class="x-…">。 -->
     <!-- [theme:letterpress] begin -->
+    <!-- 活字铅印：细线态 3 缺口长短划（静态）；湿墨晕散仅在状态切换脉冲期挂载，稳态零开销 -->
+    <path v-if="props.variant === 'letterpress' && props.shape === 'line'" class="lp-line" :d="contours.ruler" />
+    <path v-if="showInkBleed && contours.extra" ref="inkEl" class="lp-ink" :d="contours.extra" />
     <!-- [theme:letterpress] end -->
     <!-- [theme:clay] begin -->
     <!-- [theme:clay] end -->
@@ -702,6 +833,14 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 .variant-liquid-glass .breath-rim { stroke:rgba(240, 248, 255, 0.88); stroke-width:1.25px; }
 /* 第 0 步底座：5 套新主题的描边与 breath-rim 颜色留空；第 1 步各主题 worker 只在自己标记块内追加 .variant-x 规则。 */
 /* [theme:letterpress] begin */
+/* 活字铅印：描边与湿墨线只用朱砂 / 纸白，不使用任何 filter 或投影 */
+.variant-letterpress .skin,
+.variant-letterpress .skin-stroke { stroke: var(--island-rim, rgba(244, 239, 228, .32)); stroke-width: 1px; stroke-linejoin: round; }
+.variant-letterpress .sheen { stroke: rgba(244, 239, 228, .16); }
+.variant-letterpress .hem { stroke-width: 1px; }
+.variant-letterpress .breath-rim { stroke: #d9432f; stroke-width: 1.35px; stroke-linejoin: round; }
+.variant-letterpress .lp-ink { fill: none; stroke: #d9432f; stroke-width: 1.6px; stroke-linejoin: round; stroke-linecap: round; opacity: 0; pointer-events: none; }
+.variant-letterpress .lp-line { fill: none; stroke: rgba(244, 239, 228, .78); stroke-width: 1.4px; stroke-linecap: butt; }
 /* [theme:letterpress] end */
 /* [theme:clay] begin */
 /* [theme:clay] end */
