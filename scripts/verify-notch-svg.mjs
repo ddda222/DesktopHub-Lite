@@ -263,6 +263,138 @@ test('clay 轮廓断言', () => {
 
 test('cassette 轮廓断言', () => {
   // [theme:cassette] begin
+  const anchors = ['left', 'center', 'right']
+  const ratios = [0, 0.25, 0.5, 0.75, 1]
+  const sizes = [[118, 36], [280, 48], [528, 300]]
+
+  // 解析 SVG 路径为绝对坐标折线（只支持 M/L/H/V/A/Z），用于出界、贴边与形状特征校验。
+  const parsePath = (d) => {
+    const tokens = d.match(/[MLHVAZ]|-?\d+(?:\.\d+)?/g) ?? []
+    const pts = []
+    const arcs = []
+    let i = 0
+    let cx = 0
+    let cy = 0
+    let sx = 0
+    let sy = 0
+    while (i < tokens.length) {
+      const cmd = tokens[i++]
+      if (cmd === 'M' || cmd === 'L') {
+        cx = Number(tokens[i++])
+        cy = Number(tokens[i++])
+        pts.push([cx, cy])
+        if (cmd === 'M') { sx = cx; sy = cy }
+      } else if (cmd === 'H') {
+        cx = Number(tokens[i++])
+        pts.push([cx, cy])
+      } else if (cmd === 'V') {
+        cy = Number(tokens[i++])
+        pts.push([cx, cy])
+      } else if (cmd === 'A') {
+        const rx = Number(tokens[i++])
+        const ry = Number(tokens[i++])
+        i += 3
+        cx = Number(tokens[i++])
+        cy = Number(tokens[i++])
+        pts.push([cx, cy])
+        arcs.push({ rx, ry, x: cx, y: cy })
+      } else if (cmd === 'Z') {
+        pts.push([sx, sy])
+      } else {
+        throw new Error(`cassette 路径出现未预期指令 ${cmd}`)
+      }
+    }
+    return { pts, arcs }
+  }
+
+  // ---- 贴顶形态：三锚点 × 展开比例 × 细线态 ----
+  for (const anchor of anchors) {
+    for (const ratio of ratios) {
+      for (const [width, height] of sizes) {
+        const res = notch.buildNotchPath({ width, height, variant: 'cassette', anchor, expandRatio: ratio })
+        const label = `cassette/${anchor}@${ratio} ${width}x${height}`
+        const stroke = parsePath(res.strokePath)
+        const fill = parsePath(res.fillPath)
+
+        // 坐标合法、不出界、无负值
+        for (const n of [...extractPathNumbers(res.strokePath), ...extractPathNumbers(res.fillPath)]) {
+          assert.ok(Number.isFinite(n) && n >= 0, `${label} 出现非法或负坐标 ${n}`)
+          assert.ok(n <= Math.max(width, height), `${label} 坐标 ${n} 超出外壳包围盒`)
+        }
+        for (const [x, y] of [...stroke.pts, ...fill.pts]) {
+          assert.ok(x >= -1e-6 && x <= width + 1e-6 && y >= -1e-6 && y <= height + 1e-6, `${label} 点 (${x}, ${y}) 出界`)
+        }
+
+        // 硬边族（含 A 弧、不含 C 贝塞尔）
+        assert.equal(/\bC\s/.test(res.strokePath), false, `${label} 不应引入 C 贝塞尔`)
+        assert.equal(/\bA\s/.test(res.strokePath), true, `${label} 应含 A 圆弧（带轴耳）`)
+
+        // fillPath 与 strokePath 共享同一条主轮廓
+        // （anchor=left 时 fillPath 以 `M 0 0 V yB` 起笔再接主轮廓，strokePath 的首段 `V yB` 被 `M 0 0` 取代，故从首个底边指令起比对）
+        const body = res.strokePath.replace(/^M [\d.]+ [\d.]+ (V [\d.]+ )?/, '')
+        assert.equal(res.fillPath.includes(body), true, `${label} fillPath 必须包含 strokePath 主轮廓`)
+
+        // 贴屏侧带轴耳必须为 0
+        const expectedEars = anchor === 'center' ? 2 : 1
+        assert.equal(res.metrics.earLeft, anchor === 'left' ? 0 : 6, `${label} earLeft`)
+        assert.equal(res.metrics.earRight, anchor === 'right' ? 0 : 6, `${label} earRight`)
+        const earArcs = stroke.arcs.filter(a => a.rx === 6 && a.ry === 6)
+        assert.equal(earArcs.length, expectedEars * 2, `${label} 带轴耳应由两段半径 6px 的 A 弧构成`)
+
+        // 侧耳在侧壁中线：两段弧的公共顶点 y 等于外壳半高
+        for (const a of earArcs) {
+          assert.ok(Math.abs(a.y - height / 2) < 0.01, `${label} 侧耳顶点应在侧壁中线 y=${height / 2}`)
+        }
+        if (anchor === 'left') {
+          assert.equal(res.strokePath.startsWith('M 0 '), true, `${label} 贴左屏边无外扩`)
+          assert.equal(stroke.pts.every(([x]) => x >= 0), true)
+        }
+        if (anchor === 'right') {
+          assert.equal(res.strokePath.endsWith('H ' + width), true, `${label} 贴右屏边无外扩`)
+        }
+
+        // 底边两段梯形凸台 + 中间 14px 磁头凹口
+        const bottomY = height - 0.6
+        const step = 3 + 2 * ratio
+        const raised = stroke.pts.filter(([, y]) => Math.abs(y - (bottomY - step)) < 0.02)
+        assert.equal(raised.length, 4, `${label} 底边应有两段高度 ${step.toFixed(2)}px 的凸台（4 个顶点）`)
+        const notchXs = raised.map(([x]) => x).sort((a, b) => a - b)
+        assert.ok(Math.abs((notchXs[2] - notchXs[1]) - 14) < 0.02, `${label} 磁头凹口宽度应为 14px`)
+        assert.ok(Math.abs((notchXs[1] + notchXs[2]) / 2 - width / 2) < 0.02 || anchor !== 'center', `${label} 凹口应居中`)
+
+        // 细线态：退化为纯矩形，无耳无凸台
+        const lineRes = notch.buildNotchPath({ width, height, variant: 'cassette', anchor, expandRatio: ratio, line: true })
+        assert.equal(/\bA\s/.test(lineRes.strokePath), false, `${label} 细线态不应有 A 弧`)
+        assert.equal(lineRes.metrics.earLeft, 0)
+        assert.equal(lineRes.metrics.earRight, 0)
+        for (const n of extractPathNumbers(lineRes.fillPath)) {
+          assert.ok(Number.isFinite(n) && n >= 0 && n <= Math.max(width, height), `${label} 细线态坐标非法 ${n}`)
+        }
+      }
+    }
+  }
+
+  // ---- 悬浮形态：侧耳向上凸出顶边 3px，split 卡片无耳 ----
+  for (const ratio of ratios) {
+    for (const [width, height] of sizes) {
+      const res = notch.buildCassetteContour({ width, height, expandRatio: ratio, anchor: 'center' })
+      const label = `cassette/floating@${ratio} ${width}x${height}`
+      const pts = parsePath(res.strokePath).pts
+      for (const [x, y] of pts) {
+        assert.ok(x >= 0 && x <= width && y >= 0 && y <= height, `${label} 点 (${x}, ${y}) 出界`)
+      }
+      assert.equal(res.earBoxes.length, 2, `${label} 应有左右两个侧耳包络`)
+      for (const box of res.earBoxes) {
+        assert.ok(box.y >= 0 && box.y + box.height <= height && box.x >= 0 && box.x + box.width <= width, `${label} 侧耳包络出界`)
+      }
+      assert.ok(Math.abs(res.topY - 3.6) < 0.01, `${label} 主体顶边应下移 3px（+描边内缩）`)
+      assert.ok(res.earBoxes.every(box => box.y < res.topY), `${label} 侧耳应凸出于主体顶边`)
+
+      const card = notch.buildCassetteContour({ width, height, expandRatio: ratio, anchor: 'center', ears: false })
+      assert.equal(card.earBoxes.length, 0, `${label} split 卡片不得带侧耳`)
+      assert.equal(/\bA\s/.test(card.strokePath), true, `${label} 卡片仍保留顶角圆弧`)
+    }
+  }
   // [theme:cassette] end
 })
 
