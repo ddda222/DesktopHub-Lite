@@ -272,6 +272,64 @@ watch(
   { flush: 'post' }
 )
 
+// [theme:racing] begin
+// 拉花流光：一条 3px 白色斜纹带沿顶边自左向右高速掠过（strokeDashoffset 420 → 0，260ms power3.out）。
+// 仅在展开瞬间与状态切换时挂载，动画结束立即卸载，稳态零开销。
+const rcStripeEl = ref<SVGPathElement | null>(null)
+const rcStripeActive = ref(false)
+let rcStripeTween: gsap.core.Tween | null = null
+
+function killRacingStripe(): void {
+  rcStripeTween?.kill()
+  rcStripeTween = null
+  if (rcStripeEl.value) {
+    gsap.killTweensOf(rcStripeEl.value)
+    gsap.set(rcStripeEl.value, { clearProps: 'strokeDasharray,strokeDashoffset,opacity' })
+  }
+  rcStripeActive.value = false
+}
+
+function playRacingStripe(): void {
+  if (props.variant !== 'racing' || props.shape === 'line' || isMotionReduced()) {
+    killRacingStripe()
+    return
+  }
+  killRacingStripe()
+  rcStripeActive.value = true
+  void nextTick(() => {
+    const el = rcStripeEl.value
+    if (!el || unmounted) {
+      rcStripeActive.value = false
+      return
+    }
+    gsap.set(el, { strokeDasharray: '120 420', strokeDashoffset: 420, opacity: 0.95 })
+    rcStripeTween = gsap.to(el, {
+      strokeDashoffset: 0,
+      duration: 0.26,
+      ease: 'power3.out',
+      onComplete: () => {
+        rcStripeTween = null
+        rcStripeActive.value = false
+      }
+    })
+  })
+}
+
+watch(
+  () => [props.variant, props.shape, props.breathState] as const,
+  ([variant, shape, state], prev) => {
+    if (variant !== 'racing') return
+    if (shape === 'line' || state === 'idle') {
+      killRacingStripe()
+      return
+    }
+    // 展开瞬间与每次状态切换各触发一次；同一状态内不重复。
+    if (!prev || prev[1] !== shape || prev[2] !== state) playRacingStripe()
+  },
+  { flush: 'post' }
+)
+// [theme:racing] end
+
 onMounted(() => {
   if (!svg.value) return
   const initialBox = svg.value.getBoundingClientRect()
@@ -301,6 +359,9 @@ onBeforeUnmount(() => {
   killBreathAnimation()
   if (reticlesEl.value) gsap.killTweensOf(reticlesEl.value)
   if (neonTubeEl.value) gsap.killTweensOf(neonTubeEl.value)
+  // [theme:racing] begin
+  killRacingStripe()
+  // [theme:racing] end
 })
 
 const uid = useId().replace(/[^a-z0-9-]/gi, '')
@@ -691,6 +752,10 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
     <!-- [theme:bamboo] begin -->
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
+    <!-- 疾速赛车：速度线（静止）与拉花流光（仅运动期挂载）；细线态为常驻 2px 白色拉花线 -->
+    <path v-if="props.variant === 'racing' && props.shape !== 'line' && contours.extra" class="rc-speedlines" :d="contours.extra" />
+    <path v-if="props.variant === 'racing' && props.shape !== 'line' && rcStripeActive && contours.ruler" ref="rcStripeEl" class="rc-stripe" :d="contours.ruler" />
+    <path v-if="props.variant === 'racing' && props.shape === 'line'" class="rc-stripe is-line" :d="contours.ruler" />
     <!-- [theme:racing] end -->
 
     <!-- 单路径边缘微呼吸高光层（仅在展开轻扫 / working / question 态按需挂载） -->
@@ -761,6 +826,12 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 /* [theme:bamboo] begin */
 /* [theme:bamboo] end */
 /* [theme:racing] begin */
+.variant-racing .skin,
+.variant-racing .skin-stroke { stroke:#f5f7fa; stroke-width:1px; stroke-linejoin:miter; stroke-linecap:butt; }
+.variant-racing .rc-speedlines { fill:none; stroke:#f5f7fa; stroke-width:1px; opacity:.34; stroke-linecap:butt; }
+.variant-racing .rc-stripe { fill:none; stroke:#f5f7fa; stroke-width:3px; stroke-linecap:butt; }
+.variant-racing .rc-stripe.is-line { stroke-width:2px; }
+.variant-racing .breath-rim { stroke:#ff2a2a; stroke-width:1.5px; stroke-linecap:square; stroke-linejoin:miter; }
 /* [theme:racing] end */
 .breath-rim.is-question { stroke:var(--warning, #fbbf24); }
 .variant-blueprint .breath-rim.is-question { stroke:#fde047; }
