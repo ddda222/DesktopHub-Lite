@@ -16,6 +16,7 @@ import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notc
 // [theme:bamboo] end
 
 // [theme:racing] begin
+import { buildRacingFacePath, buildRacingHemPath, buildRacingSheenPath } from '../contours/racing'
 // [theme:racing] end
 
 export type IslandVariant =
@@ -427,6 +428,30 @@ const contours = computed(() => {
     // [theme:bamboo] begin
     // [theme:bamboo] end
     // [theme:racing] begin
+    else if (v === 'racing') {
+      if (line) {
+        // 细线态：一条 2px 白色拉花线，右端带 6px 斜切（镜像锚点下在左端）。
+        const sx1 = props.anchor === 'right' ? bodyX2 - 6 : bodyX1 + 2
+        ruler = `M ${sx1} ${midY} H ${Math.max(sx1, props.anchor === 'right' ? bodyX1 + 6 : bodyX2 - 6)}`
+      } else {
+        // 速度线：左右两侧各 3 条 1px 水平短线，长度随 expandRatio 增长（收起 0 → 展开 18px），静止不动。
+        const len = 18 * expandRatio
+        if (len >= 1) {
+          const rows = [0.3, 0.5, 0.7]
+          const parts: string[] = []
+          for (const r of rows) {
+            const y = Math.round(h * r * 10) / 10
+            parts.push(`M ${bodyX1 + 3} ${y} H ${bodyX1 + 3 + len}`)
+            parts.push(`M ${Math.max(bodyX1 + 3 + len, bodyX2 - 3 - len)} ${y} H ${bodyX2 - 3}`)
+          }
+          extra = parts.join(' ')
+        }
+        // 拉花：3px 白色斜纹带沿顶边自左向右掠过（仅运动期挂载，见模板 .rc-stripe）。
+        const sx1 = bodyX1 + 4
+        const sx2 = Math.max(sx1, bodyX2 - 10)
+        ruler = `M ${sx1} ${Math.max(2.5, h * 0.5 - 1.5)} H ${sx2}`
+      }
+    }
     // [theme:racing] end
 
     return {
@@ -519,6 +544,32 @@ const contours = computed(() => {
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
+  if (v === 'racing') {
+    // 悬浮形态：与贴顶轮廓同一套前倾平行四边形几何，四边参与描边（fillPath / strokePath 共用 facePath）。
+    const facePath = buildRacingFacePath(w, h, expandRatio, line, 0.5)
+    const sheen = buildRacingSheenPath(w, expandRatio, 0.5)
+    const hem = line ? '' : buildRacingHemPath(w, h, expandRatio, 0.5)
+    const slant = line ? 6 : 14 + 8 * expandRatio
+    const extra = line ? '' : `M ${slant + 6} ${h - 6} L ${slant + 2} ${h - 2} M ${slant + 11} ${h - 6} L ${slant + 7} ${h - 2} M ${slant + 16} ${h - 6} L ${slant + 12} ${h - 2}`
+    const ruler = line
+      ? `M 4 ${midY} H ${Math.max(4, w - slant - 4)}`
+      : `M 6 ${Math.max(3, h * 0.5 - 1.5)} H ${Math.max(6, w - slant - 8)}`
+    return {
+      isNotch: false,
+      fillPath: '',
+      strokePath: '',
+      face: `path('${facePath}')`,
+      facePath,
+      sheen: `path('${sheen}')`,
+      hem: hem ? `path('${hem}')` : `path('M 0 0 H 0')`,
+      extra,
+      ruler,
+      bodyMidX: w / 2,
+      bodyX1: 0,
+      bodyX2: w,
+      showDim: false
+    }
+  }
   // [theme:racing] end
 
   // standard / telemetry / liquid-glass（第 0 步：5 套新主题同样落在这里）
