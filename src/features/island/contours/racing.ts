@@ -98,3 +98,53 @@ export function buildRacingContour(
     }
   }
 }
+
+/**
+ * 悬浮形态（floating / split 下方悬浮卡片）使用的闭合前倾平行四边形：
+ * 与贴顶轮廓同一套几何（斜边 14 → 22px、4px 下护板、细线态 6px 斜切），但顶边也参与描边，
+ * 因此四边全部内缩 `inset`（描边中心线），返回可直接用于 `path('…')` 的闭合路径。
+ */
+export function buildRacingFacePath(
+  w: number,
+  h: number,
+  expandRatio: number,
+  line: boolean,
+  inset = 0.5
+): string {
+  const s = Math.max(0.25, inset)
+  const yTop = s
+  const yLip = Math.max(yTop + 1, h - s)
+  const lip = Math.min(racingLipHeight(line), (yLip - yTop) * 0.3)
+  const yMain = yLip - lip
+  const slant = Math.max(2, Math.min(racingSlantProjection(expandRatio, line), (w - 4) / 2, (yLip - yTop) * 0.9))
+  const chamfer = Math.min(4, slant * 0.5)
+  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - chamfer - 2))
+  const segs = [
+    `M ${fmt(s)} ${fmt(yTop)}`,
+    `H ${fmt(w - s)}`,
+    `L ${fmt(w - s - slant)} ${fmt(yMain)}`,
+    `H ${fmt(s + lipW + chamfer)}`
+  ]
+  if (lip > 0) segs.push(`L ${fmt(s + lipW)} ${fmt(yLip)}`, `H ${fmt(s)}`)
+  segs.push('Z')
+  return segs.join(' ')
+}
+
+/** 悬浮形态的顶边高光线（1px 亮边，切面深度策略的一部分）。 */
+export function buildRacingSheenPath(w: number, expandRatio: number, inset = 0.5): string {
+  const s = Math.max(0.25, inset)
+  const slant = racingSlantProjection(expandRatio, false)
+  const x1 = s + 2
+  const x2 = Math.max(x1, w - s - slant - 2)
+  return `M ${fmt(x1)} ${fmt(s + 0.9)} H ${fmt(x2)}`
+}
+
+/** 悬浮形态的底边微光高光线（避开下护板与进气口斜切）。 */
+export function buildRacingHemPath(w: number, h: number, expandRatio: number, inset = 0.5): string {
+  const s = Math.max(0.25, inset)
+  const slant = racingSlantProjection(expandRatio, false)
+  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - 6))
+  const x1 = s + lipW + 6
+  const x2 = Math.max(x1, w - s - slant - 6)
+  return x2 > x1 ? `M ${fmt(x1)} ${fmt(h - s - 4.8)} H ${fmt(x2)}` : ''
+}
