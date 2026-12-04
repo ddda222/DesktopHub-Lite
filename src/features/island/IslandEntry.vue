@@ -225,6 +225,47 @@ const BAMBOO_SLIP_PAGES = ['applications', 'clipboard', 'translation', 'files'] 
 // [theme:bamboo] end
 
 // [theme:racing] begin
+// 疾速赛车右翼计时器（rc-lap）：0:00.0 等宽斜体数字，显示当前任务已运行秒数（runTask 运行中）或遥测段数。
+// 1s 定时器只在 working 态挂载；离开 working 态或组件卸载立即清理，稳态零定时器。
+const rcLapSeconds = ref(0)
+function rcFormatLap(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}.0`
+}
+const rcLapText = computed(() => rcFormatLap(rcLapSeconds.value))
+/** level-hot（任一遥测段告警为 hot）时计时器变黄并加粗。 */
+const rcLapHot = computed(() => !!telemetryReadout.value?.segments.some(seg => seg.alertLevel === 'hot'))
+function rcLapTick(): void {
+  const running = runTask.value.stage === 'running'
+  const readout = telemetryReadout.value
+  rcLapSeconds.value = running ? (runTask.value.elapsedMs || runElapsed.value) / 1000 : readout ? readout.segments.length : 0
+}
+let rcLapTimer: ReturnType<typeof setInterval> | undefined
+function rcLapStop(): void {
+  if (rcLapTimer !== undefined) {
+    clearInterval(rcLapTimer)
+    rcLapTimer = undefined
+  }
+}
+// 顶层声明位于其余 computed 之前，watch 的取值函数不可在 setup 同步阶段求值，故在 onMounted 内注册。
+onMounted(() => {
+  watch(
+    () => variant.value === 'racing' && !expanded.value && capsuleStatus.value.kind === 'working',
+    active => {
+      rcLapStop()
+      rcLapTick()
+      if (active) rcLapTimer = setInterval(rcLapTick, 1000)
+    },
+    { immediate: true }
+  )
+  watch(
+    () => telemetryReadout.value,
+    () => {
+      if (rcLapTimer === undefined) rcLapTick()
+    }
+  )
+})
+onBeforeUnmount(() => rcLapStop())
 // [theme:racing] end
 
 const props = defineProps<{
@@ -333,6 +374,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   if (variant.value === 'bamboo') return 'lime'
   // [theme:bamboo] end
   // [theme:racing] begin
+  if (variant.value === 'racing') return 'neon'
   // [theme:racing] end
   return 'cool'
 })
@@ -1740,7 +1782,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
   bamboo: 3,
   // [theme:bamboo] end
   // [theme:racing] begin
-  racing: undefined,
+  racing: 2,
   // [theme:racing] end
 }
 const floatingShellRadius: Record<IslandVariant, number> = {
@@ -1758,7 +1800,7 @@ const floatingShellRadius: Record<IslandVariant, number> = {
   bamboo: 3,
   // [theme:bamboo] end
   // [theme:racing] begin
-  racing: 18,
+  racing: 2,
   // [theme:racing] end
 }
 
@@ -1782,6 +1824,8 @@ const cornerRadius = computed(() => {
   if (variant.value === 'bamboo') return 3
   // [theme:bamboo] end
   // [theme:racing] begin
+  // 疾速赛车：悬浮剪影由 SVG 承担（前倾平行四边形），宿主圆角取 2px 硬角，避免圆角底板从斜边外露。
+  if (variant.value === 'racing') return Math.min(2, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:racing] end
   const base = expanded.value
     ? (telemetry.value ? 12 : variant.value === 'neon' ? 20 : 18)
@@ -4246,6 +4290,8 @@ function appendNotchRegions(
   // [theme:bamboo] begin
   // [theme:bamboo] end
   // [theme:racing] begin
+  // 疾速赛车：轮廓为前倾平行四边形，斜边只向内收，HRGN 保持不小于可见轮廓的外包矩形（bodyR = 2）。
+  // 绝不为贴合斜边缩小 HRGN，否则会裁掉右侧徽标。
   // [theme:racing] end
   // 合并（第十二轮）：clay 取 14、cassette 取 CASSETTE_BODY_RADIUS，其余沿用原有表达式。
   const bodyR = variant.value === 'clay'
@@ -4511,6 +4557,13 @@ function queueGeometry(): void {
             }
           }
           // [theme:bamboo] end
+          // [theme:racing] begin
+          // 疾速赛车 split 悬浮卡片：剪影是前倾平行四边形（硬角），上方通用分支的圆角 HRGN 会把四角裁成点击穿透，
+          // 这里补一块 2px 硬角的同尺寸命中区取并集，保证 HRGN 不小于可见轮廓。
+          if (variant.value === 'racing') {
+            pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, 2)
+          }
+          // [theme:racing] end
         }
       }
     } else if (isNotch.value) {
@@ -5737,6 +5790,8 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'bamboo' && !expanded" class="bm-slip" :class="{ 'is-hot': telemetryReadout?.segments.some(seg => seg.alertLevel === 'hot') }" :style="{ '--bm-slot': bambooSlipSlot }" aria-hidden="true"><i class="bm-slip-knot" /></span>
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
+            <!-- 起跑灯：5 个 5px 方点，纯 CSS 类名切换；减弱动效时停在常亮态不闪烁 -->
+            <span v-else-if="variant === 'racing' && !expanded" class="rc-lights" :class="[capsuleStatus.kind, { 'is-reduced': motionReduced }]" aria-hidden="true"><i /><i /><i /><i /><i /></span>
     <!-- [theme:racing] end -->
             <span class="capsule-label" :class="{ 'is-telemetry': capsuleStatus.kind === 'telemetry', 'is-pulse': capsuleStatus.kind === 'pulse', 'is-question': capsuleStatus.kind === 'question' }">
               <TelemetryCapsuleReadout
@@ -5836,6 +5891,8 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'bamboo' && !expanded && !capsuleBadges.length" class="bm-knots" aria-hidden="true"><i /><i /></span>
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
+            <!-- 计时器：0:00.0 等宽斜体数字（沿用现有角标约定：与右侧徽标互斥，避免被斜边视觉裁切） -->
+            <span v-else-if="variant === 'racing' && !expanded && !capsuleBadges.length" class="rc-lap" :class="{ 'is-hot': rcLapHot }">{{ rcLapText }}</span>
     <!-- [theme:racing] end -->
           </span>
           <span class="grip" aria-hidden="true" />

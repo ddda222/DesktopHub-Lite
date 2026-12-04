@@ -21,6 +21,37 @@ import { buildBambooContour } from '../notchPath'
 // [theme:bamboo] end
 
 // [theme:racing] begin
+/** 疾速赛车悬浮形态：闭合前倾平行四边形（与贴顶轮廓同一套几何，四边参与描边）。 */
+function buildRacingFacePath(w: number, h: number, expandRatio: number, line: boolean, inset = 0.5): string {
+  const s = Math.max(0.25, inset)
+  const yTop = s
+  const yLip = Math.max(yTop + 1, h - s)
+  const lip = Math.min(line ? 0 : 4, (yLip - yTop) * 0.3)
+  const yMain = yLip - lip
+  const slant = Math.max(2, Math.min(line ? 6 : 14 + 8 * expandRatio, (w - 4) / 2, (yLip - yTop) * 0.9))
+  const chamfer = Math.min(4, slant * 0.5)
+  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - chamfer - 2))
+  const segs = [`M ${s} ${yTop}`, `H ${w - s}`, `L ${w - s - slant} ${yMain}`, `H ${s + lipW + chamfer}`]
+  if (lip > 0) segs.push(`L ${s + lipW} ${yLip}`, `H ${s}`)
+  segs.push('Z')
+  return segs.join(' ')
+}
+/** 悬浮形态顶边 1px 亮边（切面深度策略的一部分）。 */
+function buildRacingSheenPath(w: number, expandRatio: number, inset = 0.5): string {
+  const s = Math.max(0.25, inset)
+  const x1 = s + 2
+  const x2 = Math.max(x1, w - s - (14 + 8 * expandRatio) - 2)
+  return `M ${x1} ${s + 0.9} H ${x2}`
+}
+/** 悬浮形态底边微光高光线（避开下护板与进气口斜切）。 */
+function buildRacingHemPath(w: number, h: number, expandRatio: number, inset = 0.5): string {
+  const s = Math.max(0.25, inset)
+  const slant = 14 + 8 * expandRatio
+  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - 6))
+  const x1 = s + lipW + 6
+  const x2 = Math.max(x1, w - s - slant - 6)
+  return x2 > x1 ? `M ${x1} ${h - s - 4.8} H ${x2}` : ''
+}
 // [theme:racing] end
 
 export type IslandVariant =
@@ -401,6 +432,64 @@ watch(
   { flush: 'post' }
 )
 
+// [theme:racing] begin
+// 拉花流光：一条 3px 白色斜纹带沿顶边自左向右高速掠过（strokeDashoffset 420 → 0，260ms power3.out）。
+// 仅在展开瞬间与状态切换时挂载，动画结束立即卸载，稳态零开销。
+const rcStripeEl = ref<SVGPathElement | null>(null)
+const rcStripeActive = ref(false)
+let rcStripeTween: gsap.core.Tween | null = null
+
+function killRacingStripe(): void {
+  rcStripeTween?.kill()
+  rcStripeTween = null
+  if (rcStripeEl.value) {
+    gsap.killTweensOf(rcStripeEl.value)
+    gsap.set(rcStripeEl.value, { clearProps: 'strokeDasharray,strokeDashoffset,opacity' })
+  }
+  rcStripeActive.value = false
+}
+
+function playRacingStripe(): void {
+  if (props.variant !== 'racing' || props.shape === 'line' || isMotionReduced()) {
+    killRacingStripe()
+    return
+  }
+  killRacingStripe()
+  rcStripeActive.value = true
+  void nextTick(() => {
+    const el = rcStripeEl.value
+    if (!el || unmounted) {
+      rcStripeActive.value = false
+      return
+    }
+    gsap.set(el, { strokeDasharray: '120 420', strokeDashoffset: 420, opacity: 0.95 })
+    rcStripeTween = gsap.to(el, {
+      strokeDashoffset: 0,
+      duration: 0.26,
+      ease: 'power3.out',
+      onComplete: () => {
+        rcStripeTween = null
+        rcStripeActive.value = false
+      }
+    })
+  })
+}
+
+watch(
+  () => [props.variant, props.shape, props.breathState] as const,
+  ([variant, shape, state], prev) => {
+    if (variant !== 'racing') return
+    if (shape === 'line' || state === 'idle') {
+      killRacingStripe()
+      return
+    }
+    // 展开瞬间与每次状态切换各触发一次；同一状态内不重复。
+    if (!prev || prev[1] !== shape || prev[2] !== state) playRacingStripe()
+  },
+  { flush: 'post' }
+)
+// [theme:racing] end
+
 onMounted(() => {
   if (!svg.value) return
   const initialBox = svg.value.getBoundingClientRect()
@@ -433,6 +522,9 @@ onBeforeUnmount(() => {
   // [theme:letterpress] end
   if (reticlesEl.value) gsap.killTweensOf(reticlesEl.value)
   if (neonTubeEl.value) gsap.killTweensOf(neonTubeEl.value)
+  // [theme:racing] begin
+  killRacingStripe()
+  // [theme:racing] end
 })
 
 // [theme:bamboo] begin
@@ -712,6 +804,30 @@ const contours = computed(() => {
     }
     // [theme:bamboo] end
     // [theme:racing] begin
+    else if (v === 'racing') {
+      if (line) {
+        // 细线态：一条 2px 白色拉花线，右端带 6px 斜切（镜像锚点下在左端）。
+        const sx1 = props.anchor === 'right' ? bodyX2 - 6 : bodyX1 + 2
+        ruler = `M ${sx1} ${midY} H ${Math.max(sx1, props.anchor === 'right' ? bodyX1 + 6 : bodyX2 - 6)}`
+      } else {
+        // 速度线：左右两侧各 3 条 1px 水平短线，长度随 expandRatio 增长（收起 0 → 展开 18px），静止不动。
+        const len = 18 * expandRatio
+        if (len >= 1) {
+          const rows = [0.3, 0.5, 0.7]
+          const parts: string[] = []
+          for (const r of rows) {
+            const y = Math.round(h * r * 10) / 10
+            parts.push(`M ${bodyX1 + 3} ${y} H ${bodyX1 + 3 + len}`)
+            parts.push(`M ${Math.max(bodyX1 + 3 + len, bodyX2 - 3 - len)} ${y} H ${bodyX2 - 3}`)
+          }
+          extra = parts.join(' ')
+        }
+        // 拉花：3px 白色斜纹带沿顶边自左向右掠过（仅运动期挂载，见模板 .rc-stripe）。
+        const sx1 = bodyX1 + 4
+        const sx2 = Math.max(sx1, bodyX2 - 10)
+        ruler = `M ${sx1} ${Math.max(2.5, h * 0.5 - 1.5)} H ${sx2}`
+      }
+    }
     // [theme:racing] end
 
     return {
@@ -901,6 +1017,32 @@ const contours = computed(() => {
   }
   // [theme:bamboo] end
   // [theme:racing] begin
+  if (v === 'racing') {
+    // 悬浮形态：与贴顶轮廓同一套前倾平行四边形几何，四边参与描边（fillPath / strokePath 共用 facePath）。
+    const facePath = buildRacingFacePath(w, h, expandRatio, line, 0.5)
+    const sheen = buildRacingSheenPath(w, expandRatio, 0.5)
+    const hem = line ? '' : buildRacingHemPath(w, h, expandRatio, 0.5)
+    const slant = line ? 6 : 14 + 8 * expandRatio
+    const extra = line ? '' : `M ${slant + 6} ${h - 6} L ${slant + 2} ${h - 2} M ${slant + 11} ${h - 6} L ${slant + 7} ${h - 2} M ${slant + 16} ${h - 6} L ${slant + 12} ${h - 2}`
+    const ruler = line
+      ? `M 4 ${midY} H ${Math.max(4, w - slant - 4)}`
+      : `M 6 ${Math.max(3, h * 0.5 - 1.5)} H ${Math.max(6, w - slant - 8)}`
+    return {
+      isNotch: false,
+      fillPath: '',
+      strokePath: '',
+      face: `path('${facePath}')`,
+      facePath,
+      sheen: `path('${sheen}')`,
+      hem: hem ? `path('${hem}')` : `path('M 0 0 H 0')`,
+      extra,
+      ruler,
+      bodyMidX: w / 2,
+      bodyX1: 0,
+      bodyX2: w,
+      showDim: false
+    }
+  }
   // [theme:racing] end
 
   // standard / telemetry / liquid-glass（第 0 步：5 套新主题同样落在这里）
@@ -1222,6 +1364,10 @@ onBeforeUnmount(stopCasGlare)
     </template>
     <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
+    <!-- 疾速赛车：速度线（静止）与拉花流光（仅运动期挂载）；细线态为常驻 2px 白色拉花线 -->
+    <path v-if="props.variant === 'racing' && props.shape !== 'line' && contours.extra" class="rc-speedlines" :d="contours.extra" />
+    <path v-if="props.variant === 'racing' && props.shape !== 'line' && rcStripeActive && contours.ruler" ref="rcStripeEl" class="rc-stripe" :d="contours.ruler" />
+    <path v-if="props.variant === 'racing' && props.shape === 'line'" class="rc-stripe is-line" :d="contours.ruler" />
     <!-- [theme:racing] end -->
 
     <!-- 单路径边缘微呼吸高光层（仅在展开轻扫 / working / question 态按需挂载） -->
@@ -1330,6 +1476,12 @@ onBeforeUnmount(stopCasGlare)
 .variant-bamboo .breath-rim { stroke:#b8c47a; stroke-width:1.25px; }
 /* [theme:bamboo] end */
 /* [theme:racing] begin */
+.variant-racing .skin,
+.variant-racing .skin-stroke { stroke:#f5f7fa; stroke-width:1px; stroke-linejoin:miter; stroke-linecap:butt; }
+.variant-racing .rc-speedlines { fill:none; stroke:#f5f7fa; stroke-width:1px; opacity:.34; stroke-linecap:butt; }
+.variant-racing .rc-stripe { fill:none; stroke:#f5f7fa; stroke-width:3px; stroke-linecap:butt; }
+.variant-racing .rc-stripe.is-line { stroke-width:2px; }
+.variant-racing .breath-rim { stroke:#ff2a2a; stroke-width:1.5px; stroke-linecap:square; stroke-linejoin:miter; }
 /* [theme:racing] end */
 .breath-rim.is-question { stroke:var(--warning, #fbbf24); }
 .variant-blueprint .breath-rim.is-question { stroke:#fde047; }

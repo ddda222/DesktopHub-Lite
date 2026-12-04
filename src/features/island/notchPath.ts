@@ -680,6 +680,56 @@ export function buildBambooContour(params: {
 // [theme:bamboo] end
 
 // [theme:racing] begin
+// 轮廓函数与 notchPath.ts 同文件：离线校验脚本（verify-state / verify-notch-svg）用 vm 直接转译本文件，
+// 跨文件 import 在那个环境里没有模块解析，故内联而不拆到 contours/racing.ts。
+type RacingContourResult = NotchPathResult
+function buildRacingContour(
+  w: number,
+  h: number,
+  anchor: NotchAnchor,
+  expandRatio: number,
+  line: boolean,
+  strokeInset: number
+): RacingContourResult {
+  const s = Math.max(0.25, strokeInset)
+  const t = Math.max(0, Math.min(1, Number.isFinite(expandRatio) ? expandRatio : 0))
+  const yTop = s
+  const yLip = Math.max(yTop + 1, h - s)
+  // 下护板（前唇）4px；细线态 0。
+  const lip = Math.min(line ? 0 : 4, (yLip - yTop) * 0.3)
+  const yMain = yLip - lip
+  // 进气口斜边水平投影：收起 14px → 展开 22px（倾角约 62°）；细线态 6px 斜切。
+  const slant = Math.max(2, Math.min(line ? 6 : 14 + 8 * t, (w - 4) / 2, (yLip - yTop) * 0.9))
+  const chamfer = Math.min(4, slant * 0.5)
+  // 护板宽度：靠屏幕外侧，始终给进气口斜边留出余量。
+  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - chamfer - 2))
+  // anchor === 'right' 时整体镜像，保证「斜边永远朝向屏幕内侧」。
+  const mirror = anchor === 'right'
+
+  const segs: string[] = []
+  if (mirror) {
+    segs.push(`M ${fmt(slant)} ${fmt(yTop)}`, `L 0 ${fmt(yMain)}`, `H ${fmt(w - lipW - chamfer)}`)
+    if (lip > 0) segs.push(`L ${fmt(w - lipW)} ${fmt(yLip)}`, `H ${fmt(w)}`)
+    else segs.push(`V ${fmt(yLip)}`)
+  } else {
+    segs.push(`M ${fmt(w)} ${fmt(yTop)}`, `L ${fmt(w - slant)} ${fmt(yMain)}`, `H ${fmt(lipW + chamfer)}`)
+    if (lip > 0) segs.push(`L ${fmt(lipW)} ${fmt(yLip)}`, `H 0`)
+    segs.push(`V ${fmt(yTop)}`)
+  }
+  const strokePath = segs.join(' ')
+  // 填充与描边严格共线；顶边贴屏闭合到 y = 0，贴屏侧切口不描边。
+  const fillPath = mirror
+    ? `M 0 0 L ${fmt(slant)} 0 ${segs.join(' ')} V 0 Z`
+    : `M 0 0 H ${fmt(w)} L ${fmt(w)} ${fmt(yTop)} ${segs.slice(1).join(' ')} Z`
+  const hemX1 = mirror ? slant + 6 : 6
+  const hemX2 = mirror ? w - lipW - chamfer - 4 : w - slant - 6
+  return {
+    fillPath,
+    strokePath,
+    hemPath: !line && hemX2 > hemX1 ? `M ${fmt(hemX1)} ${fmt(yMain - 0.8)} H ${fmt(hemX2)}` : '',
+    metrics: { earLeft: 0, earRight: 0, earHeight: 0, bottomCorner: 2, bodyWidth: Math.max(2, w - slant) }
+  }
+}
 // [theme:racing] end
 
 export type NotchVariant =
@@ -979,6 +1029,11 @@ export function computeNotchEarMetrics(
   }
   // [theme:bamboo] end
   // [theme:racing] begin
+  // 疾速赛车：前倾平行四边形无融合耳翼（ear = 0），底部只有 2px 硬角；斜边向内收，不影响 HRGN 外包矩形。
+  if (variant === 'racing') {
+    ear = 0
+    bot = 2
+  }
   // [theme:racing] end
 
   return {
@@ -1057,6 +1112,9 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   }
   // [theme:bamboo] end
   // [theme:racing] begin
+  if (variant === 'racing') {
+    return buildRacingContour(rawW, rawH, anchor, expandRatio, line, s)
+  }
   // [theme:racing] end
 
   const w = rawW
