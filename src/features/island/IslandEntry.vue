@@ -174,6 +174,12 @@ import {
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 
 // [theme:letterpress] begin
+import { provide } from 'vue'
+/** 方印「压印」状态：状态切换时 3 帧 opacity 1 → .55 → 1（共 90ms），不做缩放动画。
+    只放状态本身；watch 依赖 capsuleStatus / variant / motionReduced，必须等它们定义之后
+    才能注册（见 setup 末尾的新增标记块），否则 watch 首次求值会撞 TDZ。 */
+const lpStampPressed = ref(false)
+let lpStampTimer: ReturnType<typeof setTimeout> | null = null
 // [theme:letterpress] end
 
 // [theme:clay] begin
@@ -281,6 +287,8 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   if (variant.value === 'neon') return 'neon'
   // 第 0 步底座：5 套新主题的边缘光调色先回退到现有调色，第 1 步各主题 worker 可在自己标记块内改成专属调色。
   // [theme:letterpress] begin
+  // 活字铅印：边缘光沿用现有 amber 调色（朱砂红偏暖，GlassLight paletteMap 无需扩）。
+  if (variant.value === 'letterpress') return 'amber'
   // [theme:letterpress] end
   // [theme:clay] begin
   // [theme:clay] end
@@ -1428,7 +1436,7 @@ const visibleWidth = computed(() => {
 const lineHeights: Record<IslandVariant, number> = {
   standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6, 'liquid-glass': 5,
   // [theme:letterpress] begin
-  letterpress: 6,
+  letterpress: 7,
   // [theme:letterpress] end
   // [theme:clay] begin
   clay: 6,
@@ -1677,7 +1685,7 @@ const notchGlassStyle = computed(() => {
 const glassLightRadius: Record<IslandVariant, number | undefined> = {
   standard: undefined, telemetry: undefined, mecha: 4, pixel: 4, blueprint: 2, neon: undefined, 'liquid-glass': undefined,
   // [theme:letterpress] begin
-  letterpress: undefined,
+  letterpress: 3,
   // [theme:letterpress] end
   // [theme:clay] begin
   clay: undefined,
@@ -1695,7 +1703,7 @@ const glassLightRadius: Record<IslandVariant, number | undefined> = {
 const floatingShellRadius: Record<IslandVariant, number> = {
   standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20, 'liquid-glass': 18,
   // [theme:letterpress] begin
-  letterpress: 18,
+  letterpress: 3,
   // [theme:letterpress] end
   // [theme:clay] begin
   clay: 18,
@@ -1716,6 +1724,8 @@ const cornerRadius = computed(() => {
   if (variant.value === 'blueprint') return 2
   // 第 0 步底座：5 套新主题的收起 / 展开圆角先取设计文档 x.8 节给出的单一数值（此时剪影仍同 standard）。
   // [theme:letterpress] begin
+  // 活字铅印：收起 / 展开 / 细线一律 3px 小圆角（撕边由 SVG 承担，宿主只保留 3px 外包圆角）。
+  if (variant.value === 'letterpress') return Math.min(3, visibleHeight.value / 2, visibleWidth.value / 2)
   // [theme:letterpress] end
   // [theme:clay] begin
   // [theme:clay] end
@@ -4156,6 +4166,10 @@ function appendNotchRegions(
   const bodyW = Math.max(2, w - earL - earR)
   // 第 0 步底座：5 套新主题的贴顶主体底角取设计文档 x.8 节给出的 bodyR；HRGN 恒为不小于可见轮廓的外包区域。
   // [theme:letterpress] begin
+  // 活字铅印：贴顶主体底角取 3（最小圆角）。computeNotchEarMetrics 已把 letterpress 的 bottomCorner
+  // 钳到 3，故下方共用的 bodyR = Math.round(metrics.bottomCorner) 天然等于 3，无需改动标记块外的行。
+  // 底边撕边只在 5px 带内且全部向内凹，主体外包矩形恒 ≥ 可见轮廓：撕边缺口处仍属命中区
+  // （多出 ≤ 4px 透明命中），不裁耳朵、不裁底、不裁徽标（design 1.3「对 HRGN 的影响」）。
   // [theme:letterpress] end
   // [theme:clay] begin
   // [theme:clay] end
@@ -4369,6 +4383,8 @@ function queueGeometry(): void {
           }
           // 第 0 步底座：5 套新主题的 split 悬浮卡片圆角取设计文档 x.8 节给出的 cardRadius。
           // [theme:letterpress] begin
+          // 活字铅印：split 悬浮卡片圆角取 3（最小圆角）；底边撕边只向内凹，HRGN 外包矩形恒 ≥ 可见轮廓，
+          // 撕边缺口处仍属命中区，不裁底、不裁内容。
           // [theme:letterpress] end
           // [theme:clay] begin
           // [theme:clay] end
@@ -4388,6 +4404,12 @@ function queueGeometry(): void {
                   ? 20
                   : 18
           pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
+          // [theme:letterpress] begin
+          // 撕边缺口补区：卡片底部 5px 撕边带用 0 圆角矩形覆盖，HRGN 只增不减（不缩小、不裁切）。
+          if (variant.value === 'letterpress') {
+            pushSafeRegion(regions, rectW, rectH, cardX, cardY + Math.max(0, cardH - 5), cardW, 5, 0)
+          }
+          // [theme:letterpress] end
         }
       }
     } else if (isNotch.value) {
@@ -5427,6 +5449,32 @@ onBeforeUnmount(() => {
   systemDark.removeEventListener('change', updateTheme)
   systemMotion.removeEventListener('change', updateMotion)
 })
+// [theme:letterpress] begin
+/** 方印「压印」：胶囊状态 kind 变化时置位 90ms；reduce-motion 下不触发。
+    放在 setup 末尾注册：watch 的 getter 会立即求值，而 capsuleStatus 依赖的
+    receivingFiles 等 ref 在文件中部才定义，提前注册会撞 TDZ。 */
+watch(
+  () => capsuleStatus.value.kind,
+  () => {
+    if (variant.value !== 'letterpress') return
+    if (lpStampTimer !== null) clearTimeout(lpStampTimer)
+    if (motionReduced.value) {
+      lpStampPressed.value = false
+      return
+    }
+    lpStampPressed.value = true
+    lpStampTimer = setTimeout(() => {
+      lpStampTimer = null
+      lpStampPressed.value = false
+    }, 90)
+  }
+)
+onBeforeUnmount(() => {
+  if (lpStampTimer !== null) clearTimeout(lpStampTimer)
+})
+/** 湿墨晕散触发信号：LiquidSkin 按 idle → telemetry / question / pulse 判定（design 1.7）。 */
+provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
+// [theme:letterpress] end
 </script>
 
 <template>
@@ -5568,6 +5616,8 @@ onBeforeUnmount(() => {
             <span v-else-if="variant === 'neon' && !expanded" class="neon-sign">{{ neonSign }}</span>
             <!-- 第 0 步底座：5 套新主题的状态微组件节点留空；第 1 步各主题 worker 在自己标记块内追加 v-else-if 节点。 -->
     <!-- [theme:letterpress] begin -->
+            <!-- 活字铅印左翼：「印」字方印（10×10 朱砂底 + 纸白字，四角各缺 1px）；telemetry 态让位给 TelemetryCapsuleReadout，question / pulse 态变空心「待批」 -->
+            <span v-else-if="variant === 'letterpress' && !expanded && capsuleStatus.kind !== 'telemetry'" class="lp-stamp" :class="{ 'is-hollow': capsuleStatus.kind === 'question' || capsuleStatus.kind === 'pulse', 'is-pressed': lpStampPressed }" aria-hidden="true">印</span>
     <!-- [theme:letterpress] end -->
     <!-- [theme:clay] begin -->
     <!-- [theme:clay] end -->
@@ -5660,6 +5710,8 @@ onBeforeUnmount(() => {
             <span v-else-if="variant === 'neon' && !expanded && !capsuleBadges.length" class="neon-hours">24H</span>
             <!-- 第 0 步底座：5 套新主题的角标微组件节点留空；第 1 步各主题 worker 在自己标记块内追加 v-else-if 节点。 -->
     <!-- [theme:letterpress] begin -->
+            <!-- 活字铅印右翼：校对符号条（3 道 2px 竖向「铅空」刻痕），有徽标时隐藏 -->
+            <span v-else-if="variant === 'letterpress' && !expanded && !capsuleBadges.length" class="lp-proof" aria-hidden="true"><i /><i /><i /></span>
     <!-- [theme:letterpress] end -->
     <!-- [theme:clay] begin -->
     <!-- [theme:clay] end -->

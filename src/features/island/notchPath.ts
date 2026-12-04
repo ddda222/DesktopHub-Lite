@@ -10,6 +10,213 @@
  */
 
 // [theme:letterpress] begin
+// 活字铅印（letterpress）：底边单侧手撕毛边（deckle edge）。
+// 实现放在本文件而不是 contours/letterpress.ts：本文件被 scripts/verify-notch-svg.mjs 用
+// `vm.runInNewContext` 离线加载（上下文里没有 require），任何静态 import 都会让校验脚本直接崩。
+// contours/letterpress.ts 只做再导出，供其它模块按主题路径引用。
+
+/** 撕边带高度（约 5px）：谷底最多上抬 4px，始终留 1px 余量不越出包围盒。 */
+export const DECKLE_BAND = 5
+export const DECKLE_MIN_TEETH = 6
+export const DECKLE_MAX_TEETH = 9
+export const DECKLE_MIN_DEPTH = 2
+export const DECKLE_MAX_DEPTH = 4
+
+export interface DecklePoint {
+  x: number
+  /** 相对底边基线的内凹量（0 = 基线，正数 = 向内凹，绝不为负） */
+  y: number
+}
+
+/** 32 位整数哈希 → [0, 1) 确定性伪随机。 */
+function deckleHash01(seed: number, salt: number): number {
+  let h = (Math.floor(seed) | 0) ^ Math.imul(salt + 1, 0x9e3779b1)
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b)
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
+  h ^= h >>> 16
+  return (h >>> 0) / 4294967296
+}
+
+
+/**
+ * 生成一条长 w 的撕边折线点列（不含起点，含终点）。
+ * 6–9 个不等宽三角，幅度 2–4px，周期固定在偶数像素上；种子取自宽度，宽度不变则形状不变。
+ */
+export function buildDeckleEdge(w: number, seed: number): DecklePoint[] {
+  const span = Math.max(0, Number.isFinite(w) ? w : 0)
+  const points: DecklePoint[] = []
+  if (span < 4) return points
+  const width = Math.max(0, Number.isFinite(seed) ? seed : span)
+  const wanted = Math.max(
+    DECKLE_MIN_TEETH,
+    Math.min(
+      DECKLE_MAX_TEETH,
+      DECKLE_MIN_TEETH + Math.floor(deckleHash01(width, 0) * (DECKLE_MAX_TEETH - DECKLE_MIN_TEETH + 1))
+    )
+  )
+  // 极窄底边放不下 6 个三角时按 2px 最小周期收敛，宽度足够则恒为 6–9 个不等宽三角。
+  const count = Math.max(1, Math.min(wanted, Math.floor(span / 2)))
+  // 周期固定在偶数像素上：每个三角的右边界落在偶数像素（末段收在 span）。
+  const boundary = (i: number): number => (i >= count ? span : Math.min(span, 2 * Math.round((i * span) / count / 2)))
+  for (let i = 0; i < count; i++) {
+    const x0 = boundary(i)
+    const x1 = boundary(i + 1)
+    const cell = x1 - x0
+    const jitter = cell >= 8 ? 2 * Math.floor(deckleHash01(width, i * 3 + 1) * 2) : 0
+    const peakX = Math.min(x1 - 1, Math.max(x0 + 1, x0 + Math.floor(cell / 2) - jitter))
+    const depth = Math.min(
+      DECKLE_MAX_DEPTH,
+      DECKLE_MIN_DEPTH + Math.floor(deckleHash01(width, i * 3 + 2) * (DECKLE_MAX_DEPTH - DECKLE_MIN_DEPTH + 1))
+    )
+    points.push({ x: peakX, y: depth })
+    points.push({ x: x1, y: 0 })
+  }
+  return points
+}
+
+/** 把撕边折线写成 SVG 指令：落在 y = baseY 基线上，谷底向内凹到 baseY - depth（只产出 L 指令）。 */
+export function deckleEdgeCommands(baseY: number, x1: number, x2: number, seed: number): string {
+  const pts = buildDeckleEdge(x2 - x1, seed)
+  if (!pts.length) return `L ${fmt(x2)} ${fmt(baseY)}`
+  return pts.map(p => `L ${fmt(x1 + p.x)} ${fmt(baseY - p.y)}`).join(' ')
+}
+
+/**
+ * 活字铅印贴顶轮廓：圆弧族贝塞尔耳翼 + 3px 底角 + 底边撕边（单条数学连续路径，填充与描边共线）。
+ * 撕边只向内凹，全部点落在 [0, w] × [yTop, yBot] 之内，HRGN 外包矩形恒 ≥ 可见轮廓。
+ */
+function buildLetterpressNotchPath(
+  w: number,
+  h: number,
+  anchor: NotchAnchor,
+  line: boolean,
+  expandRatio: number,
+  base: NotchEarMetrics,
+  s: number,
+  earTension?: number
+): NotchPathResult {
+  let earL = base.earLeft
+  let earR = base.earRight
+  let botL = anchor === 'left' ? 0 : base.bottomCorner
+  let botR = anchor === 'right' ? 0 : base.bottomCorner
+
+  const maxSpan = Math.max(2, w - 4)
+  const needed = earL + earR + botL + botR
+  if (needed > maxSpan) {
+    const ratio = maxSpan / needed
+    earL *= ratio
+    earR *= ratio
+    botL *= ratio
+    botR *= ratio
+  }
+
+  const yTop = s
+  const yBot = Math.max(yTop + 1, h - s)
+  const usableH = yBot - yTop
+  const earHLeft = Math.min(earL, usableH * 0.48)
+  const earHRight = Math.min(earR, usableH * 0.48)
+  const botHLeft = Math.min(botL, usableH * 0.48)
+  const botHRight = Math.min(botR, usableH * 0.48)
+  const earHeight = Math.max(earHLeft, earHRight)
+  const bottomCorner = Math.max(botHLeft, botHRight)
+  const leftWallX = earL
+  const rightWallX = w - earR
+  const bodyWidth = Math.max(2, rightWallX - leftWallX)
+
+  const baseTension = normalizeEarTension(earTension)
+  const effectiveTension = earTension !== undefined
+    ? normalizeEarTension(line ? baseTension - 0.04 : baseTension + expandRatio * 0.04)
+    : normalizeEarTension(line ? 0.48 : baseTension + expandRatio * 0.08)
+  const earBeziers = computeFluidEarBeziers(w, earL, earR, earHLeft, earHRight, yTop, effectiveTension)
+  const leftEarCmd = earBeziers.left
+    ? `C ${fmt(earBeziers.left.p1[0])} ${fmt(earBeziers.left.p1[1])} ${fmt(earBeziers.left.p2[0])} ${fmt(earBeziers.left.p2[1])} ${fmt(earBeziers.left.p3[0])} ${fmt(earBeziers.left.p3[1])}`
+    : `L ${fmt(leftWallX)} ${fmt(yTop + earHLeft)}`
+  const rightEarCmd = earBeziers.right
+    ? `C ${fmt(earBeziers.right.p1[0])} ${fmt(earBeziers.right.p1[1])} ${fmt(earBeziers.right.p2[0])} ${fmt(earBeziers.right.p2[1])} ${fmt(earBeziers.right.p3[0])} ${fmt(earBeziers.right.p3[1])}`
+    : `L ${fmt(w)} ${fmt(yTop)}`
+
+  const deckleX1 = leftWallX + botL
+  const deckleX2 = Math.max(deckleX1, rightWallX - botR)
+  // 细线态退化为一条平底短划，不叠撕边；撕边只在底边基线上向内凹。
+  const deckle = !line && deckleX2 - deckleX1 >= 8 ? deckleEdgeCommands(yBot, deckleX1, deckleX2, w) : ''
+
+  const segs: string[] = []
+  if (anchor === 'left') {
+    segs.push(`M 0 ${fmt(yBot)}`)
+  } else {
+    segs.push(
+      `M 0 ${fmt(yTop)}`,
+      leftEarCmd,
+      `V ${fmt(yBot - botHLeft)}`,
+      `A ${fmt(botL)} ${fmt(botHLeft)} 0 0 0 ${fmt(deckleX1)} ${fmt(yBot)}`
+    )
+  }
+  if (deckle) segs.push(deckle)
+  else segs.push(`H ${fmt(deckleX2)}`)
+  if (anchor !== 'right') {
+    segs.push(
+      `A ${fmt(botR)} ${fmt(botHRight)} 0 0 0 ${fmt(rightWallX)} ${fmt(yBot - botHRight)}`,
+      `V ${fmt(yTop + earHRight)}`,
+      rightEarCmd
+    )
+  }
+  const strokePath = segs.join(' ')
+
+  const fillSegs: string[] = []
+  if (anchor === 'left') {
+    fillSegs.push('M 0 0', `V ${fmt(yBot)}`)
+    if (deckle) fillSegs.push(deckle)
+    else fillSegs.push(`H ${fmt(deckleX2)}`)
+    fillSegs.push(
+      `A ${fmt(botR)} ${fmt(botHRight)} 0 0 0 ${fmt(rightWallX)} ${fmt(yBot - botHRight)}`,
+      `V ${fmt(yTop + earHRight)}`,
+      rightEarCmd,
+      `L ${fmt(w)} 0`,
+      'Z'
+    )
+  } else if (anchor === 'right') {
+    fillSegs.push(
+      'M 0 0',
+      `L 0 ${fmt(yTop)}`,
+      leftEarCmd,
+      `V ${fmt(yBot - botHLeft)}`,
+      `A ${fmt(botL)} ${fmt(botHLeft)} 0 0 0 ${fmt(deckleX1)} ${fmt(yBot)}`
+    )
+    if (deckle) fillSegs.push(deckle)
+    else fillSegs.push(`H ${fmt(w)}`)
+    fillSegs.push('V 0', 'Z')
+  } else {
+    fillSegs.push(
+      'M 0 0',
+      `L 0 ${fmt(yTop)}`,
+      leftEarCmd,
+      `V ${fmt(yBot - botHLeft)}`,
+      `A ${fmt(botL)} ${fmt(botHLeft)} 0 0 0 ${fmt(deckleX1)} ${fmt(yBot)}`
+    )
+    if (deckle) fillSegs.push(deckle)
+    else fillSegs.push(`H ${fmt(deckleX2)}`)
+    fillSegs.push(
+      `A ${fmt(botR)} ${fmt(botHRight)} 0 0 0 ${fmt(rightWallX)} ${fmt(yBot - botHRight)}`,
+      `V ${fmt(yTop + earHRight)}`,
+      rightEarCmd,
+      `L ${fmt(w)} 0`,
+      'Z'
+    )
+  }
+
+  const hemStart = Math.max(deckleX1, leftWallX + bodyWidth * 0.14)
+  const hemEnd = Math.min(deckleX2, leftWallX + bodyWidth * 0.86)
+  const hemPath = !line && hemEnd > hemStart
+    ? `M ${fmt(hemStart)} ${fmt(yBot - 0.35)} H ${fmt(hemEnd)}`
+    : ''
+
+  return {
+    fillPath: fillSegs.join(' '),
+    strokePath,
+    hemPath,
+    metrics: { earLeft: earL, earRight: earR, earHeight, bottomCorner, bodyWidth }
+  }
+}
 // [theme:letterpress] end
 
 // [theme:clay] begin
@@ -282,6 +489,12 @@ export function computeNotchEarMetrics(
   // 第 0 步底座：5 套新主题尚未拥有独立剪影，贴顶几何先沿用 standard（圆弧族）。
   // 第 1 步各主题 worker 只改自己标记块内的 ear / bot 公式，不要动上方既有分支。
   // [theme:letterpress] begin
+  // 活字铅印：圆弧族耳翼（tension 0.56→0.64 由 resolveAutoEarTension 统一给出），底角收紧到 3px，
+  // 与悬浮态 3px 小圆角保持同一语言；撕边在 buildLetterpressNotchPath 里叠在底边。
+  if (variant === 'letterpress') {
+    ear = Math.min(line ? 3 : 12 + 4 * t, usableH * 0.44)
+    bot = Math.min(line ? 3 : 3, usableH * 0.48)
+  }
   // [theme:letterpress] end
   // [theme:clay] begin
   // [theme:clay] end
@@ -321,6 +534,9 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   // 第 0 步底座：5 套新主题的轮廓生成分支留空，暂落到下方圆弧族（与 standard 同逻辑）。
   // 第 1 步各主题 worker 在自己的标记块内 `return buildXxxContour(...)` 即可接管。
   // [theme:letterpress] begin
+  if (variant === 'letterpress') {
+    return buildLetterpressNotchPath(rawW, rawH, anchor, line, expandRatio, base, s, params.earTension)
+  }
   // [theme:letterpress] end
   // [theme:clay] begin
   // [theme:clay] end

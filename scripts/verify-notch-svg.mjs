@@ -253,6 +253,156 @@ test('mecha / blueprint / pixel 保持自身硬朗折线/阶梯语言不被圆�
 
 test('letterpress 轮廓断言', () => {
   // [theme:letterpress] begin
+  const anchors = ['left', 'center', 'right']
+  const ratios = [0, 0.25, 0.5, 0.75, 1]
+  const sizes = [
+    { width: 118, height: 34 },
+    { width: 196, height: 48 },
+    { width: 300, height: 96 },
+    { width: 420, height: 180 }
+  ]
+
+  // 解析路径里的全部绝对坐标点（M / L / C 的终点与控制点），A 指令只取终点。
+  const parsePoints = (pathStr) => {
+    const pts = []
+    const tokens = pathStr.trim().split(/\s+/)
+    let i = 0
+    let cmd = ''
+    while (i < tokens.length) {
+      const t = tokens[i]
+      if (/^[MLHVCAZ]$/.test(t)) {
+        cmd = t
+        i++
+        if (cmd === 'Z') continue
+      }
+      if (cmd === 'M' || cmd === 'L') {
+        pts.push([Number(tokens[i]), Number(tokens[i + 1])])
+        i += 2
+      } else if (cmd === 'H') {
+        pts.push([Number(tokens[i]), NaN])
+        i += 1
+      } else if (cmd === 'V') {
+        pts.push([NaN, Number(tokens[i])])
+        i += 1
+      } else if (cmd === 'C') {
+        pts.push([Number(tokens[i]), Number(tokens[i + 1])])
+        pts.push([Number(tokens[i + 2]), Number(tokens[i + 3])])
+        pts.push([Number(tokens[i + 4]), Number(tokens[i + 5])])
+        i += 6
+      } else if (cmd === 'A') {
+        pts.push([Number(tokens[i + 5]), Number(tokens[i + 6]), 'arc'])
+        i += 7
+      } else {
+        i++
+      }
+    }
+    return pts
+  }
+  // 底边撕边段：strokePath 里 y 落在 (yBot - 4.5, yBot) 区间的 L 点（撕边谷底）；圆弧终点不算撕边点。
+  const decklePeaks = (pathStr, yBot) =>
+    parsePoints(pathStr)
+      .filter(([x, y, kind]) => kind !== 'arc' && Number.isFinite(x) && Number.isFinite(y) && y < yBot - 0.01 && y >= yBot - 4.5)
+      .map(([x, y]) => [x, y])
+  const countL = (pathStr) => (pathStr.match(/\bL\s/g) ?? []).length
+
+  // 1) 三锚点 × 展开比例 × 细线态：坐标合法、不出界、贴屏边无多余外扩
+  for (const { width, height } of sizes) {
+    for (const anchor of anchors) {
+      for (const expandRatio of ratios) {
+        for (const line of [false, true]) {
+          const res = notch.buildNotchPath({ width, height, variant: 'letterpress', anchor, expandRatio, line })
+          const tag = `letterpress ${width}x${height} ${anchor} r=${expandRatio} line=${line}`
+          for (const n of extractPathNumbers(res.fillPath)) {
+            assert.ok(Number.isFinite(n) && n >= 0, `${tag} fillPath 非法或负坐标 ${n}`)
+            assert.ok(n <= Math.max(width, height), `${tag} fillPath 坐标 ${n} 越界`)
+          }
+          for (const n of extractPathNumbers(res.strokePath)) {
+            assert.ok(Number.isFinite(n) && n >= 0, `${tag} strokePath 非法或负坐标 ${n}`)
+            assert.ok(n <= Math.max(width, height), `${tag} strokePath 坐标 ${n} 越界`)
+          }
+          const cubics = extractCubicCommands(res.strokePath)
+          const expectedCubics = anchor === 'center' ? 2 : 1
+          assert.equal(cubics.length, expectedCubics, `${tag} 耳翼 C 指令数量应为 ${expectedCubics}`)
+          // fillPath 与 strokePath 共享同一条数学连续路径：贝塞尔段完全一致
+          assert.deepEqual(
+            extractCubicCommands(res.fillPath).map(c => c.raw),
+            cubics.map(c => c.raw),
+            `${tag} fillPath 与 strokePath 的耳翼曲线必须完全共线`
+          )
+          // 贴屏边：left 锚点左侧无耳翼且从 x = 0 起笔；right 锚点右侧平直收到 x = width
+          if (anchor === 'left') {
+            assert.equal(res.metrics.earLeft, 0, `${tag} earLeft 应为 0`)
+            assert.equal(res.strokePath.startsWith('M 0 '), true, `${tag} 应从 x = 0 起笔`)
+          } else if (anchor === 'right') {
+            assert.equal(res.metrics.earRight, 0, `${tag} earRight 应为 0`)
+          } else {
+            assert.ok(res.metrics.earLeft > 0 && res.metrics.earRight > 0, `${tag} 两侧都应有耳翼`)
+          }
+          // 撕边不得出现在贴屏侧之外：全部撕边点的 x 严格落在 [0, width] 内
+          for (const [x, y] of parsePoints(res.strokePath)) {
+            if (Number.isFinite(x)) assert.ok(x >= 0 && x <= width + 1e-9, `${tag} x=${x} 越界`)
+            if (Number.isFinite(y)) assert.ok(y >= 0 && y <= height + 1e-9, `${tag} y=${y} 越界`)
+          }
+        }
+      }
+    }
+  }
+
+  // 2) 形状特征：非细线态底边有 6–9 个向内凹的三角撕边，只向内凹、不向外凸出外包矩形
+  const tag2 = (w, h, a) => `letterpress ${w}x${h} ${a}`
+  for (const { width, height } of sizes) {
+    for (const anchor of anchors) {
+      const res = notch.buildNotchPath({ width, height, variant: 'letterpress', anchor, expandRatio: 0.5 })
+      const yBot = height - 0.5
+      const peaks = decklePeaks(res.strokePath, yBot)
+      assert.ok(peaks.length >= 6 && peaks.length <= 9, `${width}x${height}/${anchor} 撕边三角数 ${peaks.length} 应在 6–9 之间`)
+      for (const [x, y] of peaks) {
+        assert.ok(y <= yBot + 1e-9, `撕边点 y=${y} 不得低于底边基线 ${yBot}（只能向内凹）`)
+        assert.ok(yBot - y >= 2 - 1e-9 && yBot - y <= 4 + 1e-9, `撕边幅度 ${yBot - y} 应在 2–4px`)
+        assert.ok(x > 0 && x < width, `撕边点 x=${x} 必须落在外壳包围盒之内`)
+      }
+      // 撕边段在 fillPath 与 strokePath 中完全一致（单路径原则）
+      const fillDeckle = res.fillPath.split(' ').filter(t => t !== '')
+      assert.equal(res.fillPath.includes(res.strokePath.slice(res.strokePath.indexOf('L '))), true, 'fillPath 必须包含 strokePath 的撕边段')
+      // 撕边周期落在偶数像素上
+      const xs = peaks.map(p => p[0])
+      for (const x of xs) assert.equal(Number.isInteger(x), true, `撕边点 x=${x} 应为整数像素`)
+      // 撕边段展开为「谷底 + 回到基线」的成对 L 折线段；谷底段与回基线段一一交替
+      const ys = parsePoints(res.strokePath)
+        .filter(([x, y, kind]) => kind !== 'arc' && Number.isFinite(x) && Number.isFinite(y) && y >= yBot - 4.5 && y <= yBot + 1e-9 && x >= 0 && x <= width)
+        .map(([, y]) => y)
+      const valleyCount = ys.filter(y => y < yBot - 0.01).length
+      const baseCount = ys.filter(y => Math.abs(y - yBot) < 1e-9).length
+      assert.equal(valleyCount, peaks.length, `${tag2(width, height, anchor)} 谷底数应等于三角数`)
+      assert.ok(baseCount >= peaks.length, `${tag2(width, height, anchor)} 每个谷底后必须回到基线`)
+      assert.ok(countL(res.strokePath) >= peaks.length * 2, '撕边应展开为多个 L 折线段')
+    }
+  }
+
+  // 3) 确定性：宽度不变则撕边形状不变；宽度变化则形状随之变化
+  const a = notch.buildNotchPath({ width: 240, height: 60, variant: 'letterpress', anchor: 'center', expandRatio: 0.3 })
+  const b = notch.buildNotchPath({ width: 240, height: 60, variant: 'letterpress', anchor: 'center', expandRatio: 0.3 })
+  assert.equal(a.strokePath, b.strokePath, '同宽度同参数下撕边形状必须完全一致')
+  const c = notch.buildNotchPath({ width: 244, height: 60, variant: 'letterpress', anchor: 'center', expandRatio: 0.3 })
+  assert.notEqual(a.strokePath, c.strokePath, '宽度变化时撕边形状应随之变化')
+
+  // 4) 细线态退化为平底短划（不叠撕边），且高度极小时不出界
+  const thin = notch.buildNotchPath({ width: 118, height: 7, variant: 'letterpress', anchor: 'center', expandRatio: 0, line: true })
+  assert.equal(/\bL\s/.test(thin.strokePath), false, '细线态底边应为平直 H 段（不叠撕边折线）')
+  assert.equal(/\bH\s/.test(thin.strokePath), true, '细线态底边应为 H 段')
+  assert.ok(thin.metrics.bottomCorner <= 3 + 1e-9, '细线态底角应不超过 3px')
+  for (const n of extractPathNumbers(thin.strokePath)) assert.ok(Number.isFinite(n) && n >= 0 && n <= 118)
+
+  // 5) 撕边折线 API：只向内凹、点数为 2 × 三角数、种子决定形状
+  const edge = notch.buildDeckleEdge(200, 200)
+  assert.ok(edge.length >= 12 && edge.length <= 18, `撕边点列长度 ${edge.length} 应为 12–18`)
+  for (const p of edge) {
+    assert.ok(p.y >= 0 && p.y <= 4, `撕边内凹量 ${p.y} 必须在 0–4 之间（不得为负）`)
+    assert.ok(p.x >= 0 && p.x <= 200, `撕边 x=${p.x} 越界`)
+  }
+  assert.equal(edge[edge.length - 1].x, 200, '撕边终点必须回到右端点')
+  assert.equal(edge[edge.length - 1].y, 0, '撕边终点必须回到基线')
+  assert.deepEqual(notch.buildDeckleEdge(200, 200), edge, 'buildDeckleEdge 必须确定性')
   // [theme:letterpress] end
 })
 
