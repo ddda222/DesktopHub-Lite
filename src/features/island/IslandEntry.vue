@@ -8423,7 +8423,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .fixed-search .feature-pane :deep(.pop) { height: 420px; min-height: 0; max-height: 420px; }
 </style>
 
-<!-- 蓝晒图纸、霓虹夜行与软糖黏土三套大胆主题的灵动岛外形 -->
+<!-- 各套特色主题的灵动岛外形（每套主题在自己的标记块内实现） -->
 <style scoped src="./bold-variants.css"></style>
 <style scoped src="./letterpress-variants.css"></style>
 <style scoped src="./clay-variants.css"></style>
