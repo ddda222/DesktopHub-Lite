@@ -160,7 +160,7 @@ pub fn parse(bytes: &[u8]) -> Result<ConfigurationBackup, String> {
     for app in value["applications"]["apps"].as_array().ok_or("应用结构无效")? { keys(app, &["id", "name", "target", "categoryId", "color", "initials", "hidden", "broken"])?; }
     // 兼容旧版备份的已移除页面；其余未知页面仍严格拒绝。
     if backup.preferences.island_page == "compare" { backup.preferences.island_page = crate::state::PANEL_APPLICATIONS.into(); }
-    // 兼容旧版备份中已精简移除的琉璃、书卷主题，导入时平滑降级（clay 已回归为正式主题，不再降级）。
+    // 兼容旧版备份中已精简移除的琉璃、书卷主题，导入时平滑降级。
     if matches!(backup.preferences.theme.as_str(), "liquid" | "scroll") {
         backup.preferences.theme = crate::state::normalize_theme(&backup.preferences.theme);
     }
@@ -277,7 +277,7 @@ mod tests {
     }
     fn bytes(value: &ConfigurationBackup) -> Vec<u8> { serde_json::to_vec(value).unwrap() }
     #[test] fn round_trip_preserves_portable_configuration() {
-        for theme in ["midnight", "mecha", "pixel", "blueprint", "neon", "liquid-glass", "letterpress", "clay", "cassette", "bamboo", "racing"] {
+        for theme in ["midnight", "mecha", "pixel", "blueprint", "neon", "liquid-glass", "racing"] {
             let mut backup=sample(); backup.preferences.theme=theme.into();
             let restored=parse(&bytes(&backup)).unwrap(); assert_eq!(backup.fingerprint().unwrap(),restored.fingerprint().unwrap()); assert!(restored.applications.apps[0].broken.is_none()); assert_eq!(restored.preferences.theme,theme);
         }

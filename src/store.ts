@@ -454,7 +454,7 @@ function applyUiState(ui: UiState): void {
   }
   if (!themeBusy) {
     const rawTheme = ui.theme
-    // 主题清单与旧值降级统一走 themes.ts 的唯一来源（第十二轮：clay 已回归为正式主题，不再降级为浅色）。
+    // 主题清单与旧值降级统一走 themes.ts 的唯一来源。
     state.settings.theme = normalizeThemeMode(rawTheme)
   }
 }

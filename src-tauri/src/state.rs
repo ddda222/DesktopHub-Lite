@@ -25,10 +25,6 @@ pub const THEME_BLUEPRINT: &str = "blueprint";
 pub const THEME_NEON: &str = "neon";
 pub const THEME_SYSTEM: &str = "system";
 pub const THEME_LIQUID_GLASS: &str = "liquid-glass";
-pub const THEME_LETTERPRESS: &str = "letterpress";
-pub const THEME_CLAY: &str = "clay";
-pub const THEME_CASSETTE: &str = "cassette";
-pub const THEME_BAMBOO: &str = "bamboo";
 pub const THEME_RACING: &str = "racing";
 
 pub fn valid_theme(theme: &str) -> bool {
@@ -43,10 +39,6 @@ pub fn valid_theme(theme: &str) -> bool {
             | THEME_NEON
             | THEME_SYSTEM
             | THEME_LIQUID_GLASS
-            | THEME_LETTERPRESS
-            | THEME_CLAY
-            | THEME_CASSETTE
-            | THEME_BAMBOO
             | THEME_RACING
     )
 }
