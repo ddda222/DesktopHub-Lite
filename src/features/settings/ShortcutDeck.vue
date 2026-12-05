@@ -1,5 +1,9 @@
 <script lang="ts">
-import type { ShortcutModel } from '@/features/settings-lab/ShortcutRecorder.vue'
+export interface ShortcutModel {
+  bar: string
+  clipboard: string
+  translation: string
+}
 
 export interface FullShortcutModel extends ShortcutModel {
   ocr: string

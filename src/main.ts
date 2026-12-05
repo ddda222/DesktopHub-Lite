@@ -17,8 +17,6 @@ type RootLoader = () => Promise<{ default: Component }>
 function pickRoot(): { load: RootLoader; shell: string } {
   if (!isDesktop) {
     const preview = new URLSearchParams(location.search).get('preview')
-    if (preview === 'styles') return { load: () => import('./windows/StyleLab.vue'), shell: 'browser' }
-    if (preview === 'settings-lab') return { load: () => import('./windows/InteractiveSettingsLab.vue'), shell: 'browser' }
     if (preview === 'capture') return { load: () => import('./windows/CaptureOverlay.vue'), shell: 'capture' }
     return { load: () => import('./windows/BrowserPreview.vue'), shell: 'browser' }
   }

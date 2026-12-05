@@ -349,8 +349,8 @@ test('P0-3 / P1-3 / P2-5 / P2-6 回归：Ctrl+K 跨 Tab 跳过回顶、快捷键
 
   // P1-3：ShortcutDeck 冲突检测与默认热键契约
   const shortcutSrc = readFileSync(new URL('../src/features/settings/ShortcutDeck.vue', import.meta.url), 'utf8')
-  assert.ok(shortcutSrc.includes('import type { ShortcutModel }'))
-  assert.equal(shortcutSrc.includes('void ShortcutRecorder'), false)
+  assert.ok(shortcutSrc.includes('export interface ShortcutModel'))
+  assert.equal(shortcutSrc.includes('ShortcutRecorder'), false)
   assert.ok(shortcutSrc.includes('clearShortcut'))
   assert.ok(shortcutSrc.includes('restoreDefaults'))
   assert.ok(shortcutSrc.includes("addEventListener('blur', stopRecording)"))

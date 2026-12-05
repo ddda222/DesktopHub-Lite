@@ -118,21 +118,13 @@ test('旧配置优雅回退：已删除主题 ID 平滑回退到有效默认主�
   assert.equal(themes.normalizeThemeMode(undefined), 'dark')
 })
 
-test('源码回归检查：设置窗、实验台与浏览器预览均采用两行互斥结构', () => {
+test('源码回归检查：设置窗采用两行互斥结构且分段控件契约完整', () => {
   const settingsVue = fs.readFileSync(new URL('../src/features/settings/SettingsWindow.vue', import.meta.url), 'utf8')
-  const labVue = fs.readFileSync(new URL('../src/windows/InteractiveSettingsLab.vue', import.meta.url), 'utf8')
-  const previewVue = fs.readFileSync(new URL('../src/windows/BrowserPreview.vue', import.meta.url), 'utf8')
   const segVue = fs.readFileSync(new URL('../src/components/SegmentedControl.vue', import.meta.url), 'utf8')
 
-  for (const [fileName, source] of [
-    ['SettingsWindow.vue', settingsVue],
-    ['InteractiveSettingsLab.vue', labVue],
-    ['BrowserPreview.vue', previewVue]
-  ]) {
-    assert.equal(source.includes('BASE_THEME_MODES'), true, `${fileName} 未使用 BASE_THEME_MODES`)
-    assert.equal(source.includes('STYLE_THEME_MODES'), true, `${fileName} 未使用 STYLE_THEME_MODES`)
-    assert.equal(source.includes('resolveActiveRowTheme'), true, `${fileName} 未使用 resolveActiveRowTheme`)
-  }
+  assert.equal(settingsVue.includes('BASE_THEME_MODES'), true, 'SettingsWindow.vue 未使用 BASE_THEME_MODES')
+  assert.equal(settingsVue.includes('STYLE_THEME_MODES'), true, 'SettingsWindow.vue 未使用 STYLE_THEME_MODES')
+  assert.equal(settingsVue.includes('resolveActiveRowTheme'), true, 'SettingsWindow.vue 未使用 resolveActiveRowTheme')
 
   // SettingsWindow.vue 需具备共享 radio name 与两行语义标签
   assert.equal(settingsVue.includes('label="基础深浅色"'), true)

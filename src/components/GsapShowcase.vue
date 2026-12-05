@@ -492,11 +492,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section ref="rootEl" class="gsap-lab" aria-label="GSAP 全套动画特点组件实验室">
+  <section ref="rootEl" class="gsap-lab" aria-label="GSAP 3.15 项目动画包演示示例">
     <header class="lab-head">
       <div>
-        <span class="lab-eyebrow">GSAP 3.15 全能力实验室（现已全套内置并驱动整站）</span>
-        <h2>点一点下面 8 个专项组件，看你最想把哪些特性接入灵动岛</h2>
+        <span class="lab-eyebrow">GSAP 3.15 项目动画包演示示例（已全套内置并驱动整站）</span>
+        <h2>点击下方 8 项核心动效示例，交互体验项目内置动画包能力</h2>
       </div>
       <span class="lab-chip">Timeline · MorphSVG · Draggable+Inertia · Flip · SplitText · ScrambleText · CustomBounce/Wiggle · MotionPath · Physics2D</span>
     </header>
