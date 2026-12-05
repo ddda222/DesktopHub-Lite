@@ -6964,9 +6964,12 @@ onBeforeUnmount(() => {
   --app-icon-size: 28px; --app-cell-size: 46px; --app-gap: 8px;
   display: grid; grid-template-columns: repeat(auto-fill, var(--app-cell-size));
   grid-auto-rows: var(--app-cell-size); justify-content: start; align-content: start;
-  max-height: calc(var(--app-cell-size) * 3 + var(--app-gap) * 2 + 6px); overflow-y: auto; overflow-x: hidden; gap: var(--app-gap); padding: 3px 4px 6px;
+  max-height: calc(var(--app-cell-size) * 3 + var(--app-gap) * 2 + 10px); overflow-y: auto; overflow-x: hidden; gap: var(--app-gap); padding: 3px 4px 6px;
   scrollbar-width: thin; scrollbar-color: transparent transparent;
 }
+.app-grid::-webkit-scrollbar { width: 6px; height: 6px; }
+.app-grid::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+.app-grid::-webkit-scrollbar-track { background: transparent; }
 .app-grid.with-names {
   --app-cell-size: 62px;
   grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
