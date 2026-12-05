@@ -47,7 +47,7 @@ function computeActualToolsWidth(input, isTightPack) {
   const { toolbarSignalCount, hasLongPackSignal, showTranslateWindowButton } = input
   const DIVIDER = isTightPack ? 0 : 3
   const GROUP_GAP = isTightPack ? c.TIGHT_TOOLS_GROUP_GAP : 0
-  const CONTROL = isTightPack ? c.TIGHT_CONTROL_SIZE : 30
+  const CONTROL = isTightPack ? c.TIGHT_CONTROL_SIZE : 28
   const CONTROL_GAP = isTightPack ? c.TIGHT_CONTROL_GAP : 4
   const SIGNAL = isTightPack ? c.TIGHT_SIGNAL_SIZE : 25
   const SIGNAL_GAP = isTightPack ? c.TIGHT_SIGNAL_GAP : 2

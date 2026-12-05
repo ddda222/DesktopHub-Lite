@@ -38,8 +38,25 @@ export interface ThemeMotionOverride {
   physics?: ThemePhysicsProfileOverride
 }
 
+/** 深浅色「舒服底座」克制动效覆盖：展开/直跳/收起干脆无过冲，磁贴仅亮面微浮 + 轻按压。 */
+const CRISP_STANDARD_MOTION: ThemeMotionOverride = {
+  preset: {
+    tileHover: { scale: 1, y: -0.5 },
+    buttonTap: { scale: 0.98 },
+    tileTap: { scale: 0.98 }
+  },
+  threeStageSpring: {
+    expand: { duration: 0.22, ease: 'power3.out', overshoot: false },
+    collapse: { duration: 0.17, ease: 'power3.out', overshoot: false },
+    'direct-jump': { duration: 0.19, ease: 'power3.out', overshoot: false }
+  }
+}
+
 /** 主题级动效覆盖表：未列出的主题即「无覆盖」。 */
-export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {}
+export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {
+  dark: CRISP_STANDARD_MOTION,
+  light: CRISP_STANDARD_MOTION
+}
 
 /**
  * 当前生效主题 id 的响应式来源（第十二轮接线修复）。

@@ -22,7 +22,7 @@ export const MOTION_DESCRIPTIONS: Record<MotionMode, string> = {
 }
 
 export const MOTION_TIMINGS: Record<MotionMode, { expandMs: number; collapseMs: number }> = {
-  glide: { expandMs: 360, collapseMs: 240 },
+  glide: { expandMs: 240, collapseMs: 180 },
   bounce: { expandMs: 520, collapseMs: 300 },
   sweep: { expandMs: 420, collapseMs: 280 },
   focus: { expandMs: 320, collapseMs: 200 },

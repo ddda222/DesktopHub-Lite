@@ -88,8 +88,8 @@ function applyInteractiveTarget(el: HTMLElement, state: InteractiveBindingState)
 
   // 仅清理实际由交互驱动的属性，避免清掉组件自身 transform/boxShadow
   const vars: gsap.TweenVars = {
-    duration: state.pressed ? 0.11 : 0.24,
-    ease: state.pressed ? 'power2.out' : 'back.out(1.6)',
+    duration: state.pressed ? 0.1 : state.hovered ? 0.15 : 0.16,
+    ease: state.pressed ? 'power2.out' : state.hovered ? 'power2.out' : 'power3.out',
     overwrite: 'auto'
   }
   if (state.pressed && state.pose) {

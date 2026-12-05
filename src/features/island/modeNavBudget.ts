@@ -49,19 +49,19 @@ function estimateTextWidth(text: string): number {
   return width
 }
 
-// ---- Layer 1 收紧后的固定几何常量（与 IslandEntry.vue 对应 CSS 规则一致，修改任一侧务必同步） ----
+// ---- 顶栏固定几何常量（与 IslandToolbar.vue / island-controls.css 100% 一致，修改任一侧务必同步） ----
 const NAV_PADDING_X2 = 6 // .mode-nav 自身 padding: 3px 左右合计
-const NAV_BUTTON_GAP = 2 // .mode-nav 内按钮间 gap
-const NAV_UNSELECTED_MIN_WIDTH = 30 // 未选中按钮 min-width（Layer 1：32→30）
-const NAV_SELECTED_PADDING_X2 = 16 // 选中按钮 padding: 0 8px 左右合计（Layer 1：0 10px→0 8px）
-const NAV_SELECTED_GAP = 4 // 选中按钮 icon 与 label 间 gap（Layer 1：5→4）
-const NAV_ICON_WIDTH = 19 // Icon :size="19"
+const NAV_BUTTON_GAP = 3 // .mode-nav 内按钮间 gap（放宽呼吸感）
+const NAV_UNSELECTED_MIN_WIDTH = 31 // 未选中按钮 min-width（放宽呼吸感）
+const NAV_SELECTED_PADDING_X2 = 20 // 选中按钮 padding: 0 10px 左右合计
+const NAV_SELECTED_GAP = 5 // 选中按钮 icon 与 label 间 gap
+const NAV_ICON_WIDTH = 16 // Icon :size="16"
 const NAV_SECTION_COUNT = 6
 const PIXEL_VARIANT_EXTRA = 14 // variant-pixel 额外视觉余量（粗边框+像素步进轮廓）
 
 const DIVIDER_WIDTH = 3 // .tool-divider 1px 本体 + 左右各 1px 视觉余量
-const CONTROL_SIZE = 30 // .round-action 收紧后尺寸（Layer 1：32→30）
-const CONTROL_GAP = 4 // .tools 内 gap（Layer 1：6→4）
+const CONTROL_SIZE = 28 // .round-action 精干尺寸
+const CONTROL_GAP = 4 // .tools 内 gap
 const SIGNAL_PILL_COMPACT_SIZE = 25 // .is-compact .signal-pill 收紧角标尺寸
 const SIGNAL_GAP = 2 // .tool-group.is-signals.is-compact gap
 const PACK_PILL_LONG_WIDTH = 70 // 打包信号携带文件名+倒计时时的角标钮估算宽度上限

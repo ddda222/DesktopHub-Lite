@@ -83,6 +83,7 @@ async function launch(id: string): Promise<void> {
   flex: none;
   padding: 2px 4px 8px;
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
 
@@ -94,9 +95,9 @@ async function launch(id: string): Promise<void> {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-content: start;
-  gap: 4px;
+  gap: 5px;
 }
 
 .ov-grid::-webkit-scrollbar {
@@ -116,11 +117,11 @@ async function launch(id: string): Promise<void> {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 8px 4px;
-  border-radius: 9px;
-  transition: background var(--dur-fast) var(--ease);
+  padding: 6px 4px;
+  border-radius: var(--r-tile, 8px);
+  transition: background var(--dur, 150ms) var(--ease);
 }
 
 .ov-item:hover {
@@ -128,20 +129,20 @@ async function launch(id: string): Promise<void> {
 }
 
 .ov-icon {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--r-chip, 6px);
   color: #fff;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 
 .ov-img {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
   pointer-events: none;
 }

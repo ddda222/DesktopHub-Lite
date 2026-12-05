@@ -163,28 +163,28 @@ function resolveThreeStageSpringByMode(
     }
   }
   if (stage === 'collapse') {
-    const duration = motionMode === 'focus' ? 0.19 : motionMode === 'bounce' ? 0.24 : 0.21
+    const duration = motionMode === 'focus' ? 0.18 : motionMode === 'bounce' ? 0.24 : 0.18
     return { stage, duration, ease: 'power3.out', overshoot: false }
   }
   if (stage === 'pulse') {
     return {
       stage,
-      duration: 0.26,
-      ease: motionMode === 'focus' ? 'expo.out' : 'back.out(1.08)',
+      duration: 0.22,
+      ease: motionMode === 'focus' ? 'expo.out' : 'back.out(1.04)',
       overshoot: motionMode !== 'focus'
     }
   }
   if (stage === 'direct-jump') {
     return {
       stage,
-      duration: motionMode === 'focus' ? 0.22 : 0.27,
-      ease: motionMode === 'focus' ? 'expo.out' : 'back.out(1.1)',
+      duration: motionMode === 'focus' ? 0.2 : 0.2,
+      ease: motionMode === 'focus' ? 'expo.out' : 'back.out(1.03)',
       overshoot: motionMode !== 'focus'
     }
   }
-  // expand 阶段：按动效预设提供轻盈微弹，避免大幅回晃
+  // expand 阶段：按动效预设提供克制利落展开，避免明显过冲晃动
   if (motionMode === 'focus') {
-    return { stage, duration: 0.24, ease: 'expo.out', overshoot: false }
+    return { stage, duration: 0.22, ease: 'expo.out', overshoot: false }
   }
   if (motionMode === 'bounce') {
     return { stage, duration: 0.34, ease: 'back.out(1.16)', overshoot: true }
@@ -192,7 +192,7 @@ function resolveThreeStageSpringByMode(
   if (motionMode === 'sweep') {
     return { stage, duration: 0.32, ease: 'back.out(1.18)', overshoot: true }
   }
-  return { stage, duration: 0.29, ease: 'back.out(1.1)', overshoot: true }
+  return { stage, duration: 0.22, ease: 'back.out(1.03)', overshoot: true }
 }
 
 export interface DirectJumpInput {

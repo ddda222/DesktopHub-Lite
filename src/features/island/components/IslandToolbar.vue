@@ -120,7 +120,7 @@ function onChromeClick(event: MouseEvent): void {
             class="mode-selection"
             aria-hidden="true"
           />
-          <Icon :name="section.icon" :size="19" :stroke="1.7" />
+          <Icon :name="section.icon" :size="16" :stroke="1.75" />
           <span class="mode-label">{{ section.label }}</span>
         </button>
       </nav>
@@ -206,7 +206,7 @@ function onChromeClick(event: MouseEvent): void {
             @click="emit('ocrClick')"
             @contextmenu.prevent="emit('ocrContextMenu')"
           >
-            <Icon name="scan-text" :size="18" />
+            <Icon name="scan-text" :size="16" />
             <i v-if="hasOcrCache" class="ocr-cache-dot" aria-hidden="true" />
           </button>
           <button
@@ -218,7 +218,7 @@ function onChromeClick(event: MouseEvent): void {
             aria-label="独立翻译窗口"
             @click="emit('openSeparateTranslation')"
           >
-            <Icon name="external" :size="18" />
+            <Icon name="external" :size="16" />
           </button>
         </div>
         <span class="tool-divider" aria-hidden="true" />
@@ -235,7 +235,7 @@ function onChromeClick(event: MouseEvent): void {
             :aria-pressed="keepCapsuleVisible"
             @click="emit('toggleKeepCapsule')"
           >
-            <Icon name="eye" :size="18" />
+            <Icon name="eye" :size="16" />
           </button>
           <button
             v-gsap-press="actionTapPose"
@@ -246,7 +246,7 @@ function onChromeClick(event: MouseEvent): void {
             :aria-pressed="pinned"
             @click="emit('togglePinned')"
           >
-            <Icon name="pin" :size="18" />
+            <Icon name="pin" :size="16" />
           </button>
           <button
             v-gsap-press="actionTapPose"
@@ -256,7 +256,7 @@ function onChromeClick(event: MouseEvent): void {
             aria-label="设置"
             @click="emit('openSettings')"
           >
-            <Icon name="settings" :size="18" />
+            <Icon name="settings" :size="16" />
           </button>
           <button
             v-gsap-press="actionTapPose"
@@ -266,7 +266,7 @@ function onChromeClick(event: MouseEvent): void {
             aria-label="收起灵动岛"
             @click="emit('collapse')"
           >
-            <Icon name="chevron-down" :size="18" />
+            <Icon name="chevron-down" :size="16" />
           </button>
         </div>
       </div>
