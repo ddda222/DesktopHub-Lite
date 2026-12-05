@@ -342,22 +342,25 @@
 .island .applications { padding: 4px 6px 6px; margin: -4px -6px -6px; }
 .island .toolbar {
   display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
-  gap: 6px; margin-bottom: 8px; padding: 0 0 7px; border-bottom: 1px solid var(--line);
+  gap: 8px; margin-bottom: 8px; padding: 0 0 7px; border-bottom: 1px solid var(--line);
   min-width: 0; overflow: visible;
 }
-.island .tools { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; }
+.island .tools {
+  display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; min-width: 0;
+}
 .island .tool-group { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .island .tool-group.is-signals { min-width: 0; flex: 0 1 auto; }
+.island .tool-group.is-actions,
 .island .tool-group.is-controls { flex: none; }
 .island .tool-divider {
-  width: 1px; height: 14px; flex: none;
-  background: var(--line-strong, rgba(255, 255, 255, 0.12));
-  opacity: 0.9;
+  width: 1px; height: 14px; flex: none; align-self: center;
+  background: var(--line-strong, rgba(255, 255, 255, 0.14));
+  opacity: 0.72;
 }
 .island .signal-pill {
   position: relative;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
-  height: 26px; min-width: 26px; padding: 0 7px;
+  height: 28px; min-width: 28px; padding: 0 7px;
   border-radius: 999px; border: 1px solid var(--line);
   background: var(--surface-2); color: var(--text-2);
   font-size: 11px; font-weight: 600;
@@ -382,11 +385,10 @@
 /* 多信号并存或 <=85% 缩放窄态：将状态胶囊自动收敛为紧凑角标钮，确保 .mode-nav 与最右侧窗口控制钮零挤压零裁切 */
 .island .toolbar.is-dense-signals { gap: 4px; }
 .island .toolbar.is-dense-signals .tools { gap: 4px; }
-.island .toolbar.is-dense-signals .tool-group { gap: 1px; }
-.island .toolbar.is-dense-signals .round-action { width: 26px; height: 26px; }
+.island .toolbar.is-dense-signals .tool-group { gap: 2px; }
 .island .tool-group.is-signals.is-compact { gap: 2px; }
 .island .tool-group.is-signals.is-compact .signal-pill {
-  width: 25px; min-width: 25px; height: 25px; padding: 0; gap: 0;
+  width: 24px; min-width: 24px; height: 24px; padding: 0; gap: 0;
   border-radius: 8px; overflow: visible;
 }
 .island .tool-group.is-signals.is-compact .signal-dot {
@@ -409,7 +411,7 @@
   display: none;
 }
 .island .tool-group.is-signals.is-compact .toolbar-pack-pill {
-  height: 25px; padding: 0 6px; gap: 4px; font-size: 10.5px;
+  height: 24px; padding: 0 6px; gap: 4px; font-size: 10.5px;
 }
 .island .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-time {
   display: none;
@@ -417,21 +419,21 @@
 .island .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text {
   max-width: 30px; overflow: hidden; text-overflow: ellipsis;
 }
-/* 85%/75% 极窄态紧打包：隐藏全部分隔线、按钮收至 22px、信号/打包角标收至 20px，保障 6 枚导航与最右侧窗口控制钮 0px 溢出 */
-.island .toolbar.is-tight-pack { gap: 3px; }
+/* 85%/75% 极窄态紧打包：隐藏全部分隔线、按钮收至 21px、导航收至 20px、信号角标收至 19px，保障 6 枚导航与最右侧窗口控制钮 0px 溢出 */
+.island .toolbar.is-tight-pack { gap: 2px; }
 .island .toolbar.is-tight-pack .tools { gap: 2px; }
 .island .toolbar.is-tight-pack .tool-group { gap: 1px; }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact { gap: 1px; }
 .island .toolbar.is-tight-pack .tool-divider { display: none; }
-.island .toolbar.is-tight-pack .round-action { width: 22px; height: 22px; }
-.island .toolbar.is-tight-pack .round-action svg { width: 15px; height: 15px; }
-.island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 20px; min-width: 20px; height: 20px; }
+.island .toolbar.is-tight-pack .round-action { width: 21px; height: 21px; }
+.island .toolbar.is-tight-pack .round-action svg { width: 13px; height: 13px; }
+.island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 19px; min-width: 19px; height: 19px; }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill {
-  width: 20px; min-width: 20px; height: 20px; padding: 0; justify-content: center; gap: 0;
+  width: 19px; min-width: 19px; height: 19px; padding: 0; justify-content: center; gap: 0;
 }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
 .island .toolbar-pack-pill {
-  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px;
   border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
   background: var(--surface-2); color: var(--accent); font-size: 11px; font-weight: 600;
   white-space: nowrap; cursor: pointer;
@@ -456,8 +458,8 @@
 .island .round-action {
   position: relative;
   display: grid; place-items: center; flex: none; width: 28px; height: 28px;
-  border-radius: var(--r-tile, 8px); border: 1px solid transparent; background: transparent; color: var(--text-3);
-  transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+  border-radius: var(--r-tile, 8px); border: 1px solid transparent; background: transparent; color: var(--text-2);
+  transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), opacity 150ms var(--ease-out);
 }
 .island .round-action.has-prompt-badge,
 .island .round-action.has-orca-activity { position: relative; }
@@ -467,11 +469,12 @@
   font: 700 9.5px/14px var(--font-mono); font-style: normal; font-variant-numeric: tabular-nums; text-align: center;
   pointer-events: none;
 }
-.island .nav-tools-divider { height: 20px; margin: 0 1px; align-self: center; }
-.island-hit-area.narrow .nav-tools-divider,
-.island .toolbar.is-tight-pack .nav-tools-divider { display: none; }
-.island .tool-group.is-controls .round-action { color: var(--text-3); }
-.island .round-action.has-ocr-cache { color: var(--text-2); }
+.island .tool-group.is-actions .round-action { color: var(--text-2); }
+.island .tool-group.is-controls .round-action { color: var(--text-3); opacity: 0.82; }
+.island .tool-group.is-controls .round-action:hover,
+.island .tool-group.is-controls .round-action:focus-visible,
+.island .tool-group.is-controls .round-action[aria-pressed='true'] { opacity: 1; }
+.island .round-action.has-ocr-cache { color: var(--text); }
 .island .ocr-cache-dot {
   position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%;
   background: var(--accent); pointer-events: none;
@@ -795,10 +798,13 @@
 }
 .island .empty-guide-cta:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .island .mode-nav {
-  position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: 3px;
-  min-width: 0; width: auto; height: 36px; padding: 3px;
-  overflow-x: auto; overflow-y: hidden; color: var(--text);
+  position: relative; display: flex; flex: none; align-items: center; gap: 2px;
+  min-width: 0; width: auto; height: 34px; padding: 3px;
+  overflow: hidden; color: var(--text);
   border-radius: var(--r-card, 10px);
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  border: 1px solid var(--line);
 }
 /* 显式压过各主题通配符的 scrollbar-width: thin，确保顶部导航栏永不露出原生横向滚动条。 */
 .island .mode-nav {
@@ -825,44 +831,56 @@
   border-color: transparent;
   box-shadow: var(--seg-thumb-shadow);
 }
+/* 固定槽宽设计：未选中项恒为 28px 等宽图标槽，选中项恒为 82px（容纳最长 4 字标签「文件中转」+ 14px 图标并居中），切换 6 模式整条顶栏零位移 */
 .island .mode-nav button {
   position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 0;
-  height: 30px; min-width: 31px; padding: 0 7px; border-radius: var(--r-tile, 8px); color: var(--text-2); font-size: 12px;
+  width: 28px; min-width: 28px; max-width: 28px; height: 28px; padding: 0;
+  border-radius: var(--r-tile, 8px); color: var(--text-3); font-size: 12px;
   transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 .island .mode-nav button > svg,
-.island .mode-nav .mode-label { position: relative; z-index: 1; }
+.island .mode-nav .mode-label { position: relative; z-index: 1; flex: none; }
 .island .mode-nav .mode-label {
-  max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; font-size: 12px; font-weight: 600;
-  transition: opacity 150ms var(--ease-out);
+  display: none; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1;
 }
-.island .mode-nav button.selected { gap: 5px; padding: 0 10px; color: var(--text); font-weight: 600; }
+.island .mode-nav button.selected {
+  width: 82px; min-width: 82px; max-width: 82px; gap: 4px; padding: 0 7px;
+  color: var(--text); font-weight: 600;
+}
 .island.variant-standard .mode-nav button.selected { color: var(--text); }
 .island.variant-standard .mode-nav button.selected svg { color: var(--accent-ink, var(--accent)); }
-.island .mode-nav button.selected .mode-label { max-width: 64px; opacity: 1; }
+.island .mode-nav button.selected .mode-label { display: inline-block; }
 .island .toolbar.is-compact-nav .mode-nav button,
-.island .toolbar.is-compact-nav .mode-nav button.selected { min-width: 26px; padding: 0 3px; gap: 0; }
-.island .toolbar.is-compact-nav .mode-nav button > svg { width: 17px; height: 17px; }
-.island .toolbar.is-compact-nav .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
-/* 极窄态紧打包规则置于 is-compact-nav 之后，确保同权重下 is-tight-pack 真正生效且图标不撑破 22px 钮宽 */
-.island .toolbar.is-tight-pack .mode-nav { padding: 2px; gap: 1px; }
+.island .toolbar.is-compact-nav .mode-nav button.selected {
+  width: 26px; min-width: 26px; max-width: 26px; padding: 0; gap: 0;
+}
+.island .toolbar.is-compact-nav .mode-nav button > svg { width: 14px; height: 14px; }
+.island .toolbar.is-compact-nav .mode-nav button.selected .mode-label { display: none; }
+/* 极窄态紧打包规则置于 is-compact-nav 之后，确保同权重下 is-tight-pack 真正生效且图标不撑破 20px 钮宽 */
+.island .toolbar.is-tight-pack .mode-nav { height: 26px; padding: 2px; gap: 1px; }
 .island .toolbar.is-tight-pack .mode-nav button,
-.island .toolbar.is-tight-pack .mode-nav button.selected { min-width: 22px; padding: 0 2px; gap: 0; }
-.island .toolbar.is-tight-pack .mode-nav button > svg { width: 16px; height: 16px; }
-.island .toolbar.is-tight-pack .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
+.island .toolbar.is-tight-pack .mode-nav button.selected {
+  width: 20px; min-width: 20px; max-width: 20px; height: 20px; padding: 0; gap: 0;
+}
+.island .toolbar.is-tight-pack .mode-nav button > svg { width: 13px; height: 13px; }
+.island .toolbar.is-tight-pack .mode-nav button.selected .mode-label { display: none; }
 .island-hit-area.narrow .toolbar { gap: 3px; }
-.island-hit-area.narrow .mode-nav { height: 32px; padding: 2px; gap: 1px; min-width: 96px; }
+.island-hit-area.narrow .mode-nav { height: 30px; padding: 2px; gap: 1px; }
 .island-hit-area.narrow .mode-nav button,
-.island-hit-area.narrow .mode-nav button.selected { height: 26px; min-width: 22px; padding: 0 2px; gap: 0; }
-.island-hit-area.narrow .mode-nav button > svg { width: 16px; height: 16px; }
-.island-hit-area.narrow .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
+.island-hit-area.narrow .mode-nav button.selected { width: 22px; min-width: 22px; max-width: 22px; height: 24px; padding: 0; gap: 0; }
+.island-hit-area.narrow .mode-nav button > svg { width: 14px; height: 14px; }
+.island-hit-area.narrow .mode-nav button.selected .mode-label { display: none; }
+.island-hit-area.narrow .toolbar.is-tight-pack .mode-nav { height: 26px; }
+.island-hit-area.narrow .toolbar.is-tight-pack .mode-nav button,
+.island-hit-area.narrow .toolbar.is-tight-pack .mode-nav button.selected { width: 20px; min-width: 20px; max-width: 20px; height: 20px; }
 .island-hit-area.narrow .tools { gap: 3px; }
 .island-hit-area.narrow .tool-group { gap: 1px; }
 .island-hit-area.narrow .toolbar.is-dense-signals .tool-divider { display: none; }
 .island-hit-area.narrow .round-action { width: 24px; height: 24px; }
-.island-hit-area.narrow .round-action svg { width: 16px; height: 16px; }
-.island-hit-area.narrow .tool-group.is-signals.is-compact .signal-pill { width: 22px; min-width: 22px; height: 22px; }
-.island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill { width: 22px; min-width: 22px; height: 22px; padding: 0; justify-content: center; gap: 0; }
+.island-hit-area.narrow .round-action svg { width: 14px; height: 14px; }
+.island-hit-area.narrow .toolbar.is-tight-pack .round-action { width: 21px; height: 21px; }
+.island-hit-area.narrow .tool-group.is-signals.is-compact .signal-pill { width: 21px; min-width: 21px; height: 21px; }
+.island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill { width: 21px; min-width: 21px; height: 21px; padding: 0; justify-content: center; gap: 0; }
 .island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
 .island-hit-area.narrow .signal-pill { height: 24px; padding: 0 5px; }
 .island .mode-nav .selected svg { color: var(--accent); }

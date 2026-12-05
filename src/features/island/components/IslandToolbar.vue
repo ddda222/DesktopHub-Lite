@@ -120,11 +120,10 @@ function onChromeClick(event: MouseEvent): void {
             class="mode-selection"
             aria-hidden="true"
           />
-          <Icon :name="section.icon" :size="16" :stroke="1.75" />
+          <Icon :name="section.icon" :size="14" :stroke="1.75" />
           <span class="mode-label">{{ section.label }}</span>
         </button>
       </nav>
-      <span class="tool-divider nav-tools-divider" aria-hidden="true" />
       <div class="tools">
         <!-- 分组 1：状态信号组（带 6px 彩点暗底胶囊：打包 / 待答 / Orca / 邮件） -->
         <template v-if="hasToolbarSignals">
@@ -193,7 +192,7 @@ function onChromeClick(event: MouseEvent): void {
           <span class="tool-divider" aria-hidden="true" />
         </template>
 
-        <!-- 分组 2：快捷动作组（截图识字合并缓存角标、独立翻译窗） -->
+        <!-- 分组 2：快捷动作组（截图识字合并缓存角标、常驻独立翻译窗，切页零位移） -->
         <div class="tool-group is-actions" role="group" aria-label="快捷动作">
           <button
             v-gsap-press="actionTapPose"
@@ -206,11 +205,10 @@ function onChromeClick(event: MouseEvent): void {
             @click="emit('ocrClick')"
             @contextmenu.prevent="emit('ocrContextMenu')"
           >
-            <Icon name="scan-text" :size="16" />
+            <Icon name="scan-text" :size="14" :stroke="1.75" />
             <i v-if="hasOcrCache" class="ocr-cache-dot" aria-hidden="true" />
           </button>
           <button
-            v-if="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && page === 'translation'"
             v-gsap-press="actionTapPose"
             class="round-action"
             type="button"
@@ -218,12 +216,12 @@ function onChromeClick(event: MouseEvent): void {
             aria-label="独立翻译窗口"
             @click="emit('openSeparateTranslation')"
           >
-            <Icon name="external" :size="16" />
+            <Icon name="external" :size="14" :stroke="1.75" />
           </button>
         </div>
         <span class="tool-divider" aria-hidden="true" />
 
-        <!-- 分组 3：窗口控制组（常驻 / 钉住 / 设置 / 收起，常态低饱和灰、hover 提亮） -->
+        <!-- 分组 3：窗口控制组（常驻 / 钉住 / 设置 / 收起，弱一级低饱和灰、悬停提亮） -->
         <div class="tool-group is-controls" role="group" aria-label="窗口控制">
           <button
             v-gsap-press="actionTapPose"
@@ -235,7 +233,7 @@ function onChromeClick(event: MouseEvent): void {
             :aria-pressed="keepCapsuleVisible"
             @click="emit('toggleKeepCapsule')"
           >
-            <Icon name="eye" :size="16" />
+            <Icon name="eye" :size="14" :stroke="1.75" />
           </button>
           <button
             v-gsap-press="actionTapPose"
@@ -246,7 +244,7 @@ function onChromeClick(event: MouseEvent): void {
             :aria-pressed="pinned"
             @click="emit('togglePinned')"
           >
-            <Icon name="pin" :size="16" />
+            <Icon name="pin" :size="14" :stroke="1.75" />
           </button>
           <button
             v-gsap-press="actionTapPose"
@@ -256,7 +254,7 @@ function onChromeClick(event: MouseEvent): void {
             aria-label="设置"
             @click="emit('openSettings')"
           >
-            <Icon name="settings" :size="16" />
+            <Icon name="settings" :size="14" :stroke="1.75" />
           </button>
           <button
             v-gsap-press="actionTapPose"
@@ -266,7 +264,7 @@ function onChromeClick(event: MouseEvent): void {
             aria-label="收起灵动岛"
             @click="emit('collapse')"
           >
-            <Icon name="chevron-down" :size="16" />
+            <Icon name="chevron-down" :size="14" :stroke="1.75" />
           </button>
         </div>
       </div>
