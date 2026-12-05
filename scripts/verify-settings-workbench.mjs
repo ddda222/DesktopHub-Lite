@@ -395,11 +395,8 @@ test('P0-4 & P1-5 回归：浅色模式 --success 满足 WCAG AA >= 4.5:1，皮�
   const contrastOnWhite = (1 + 0.05) / (lumSuccess + 0.05)
   assert.ok(contrastOnWhite >= 4.5, `light 主题 --success (${successHexMatch[1]}) 白底对比度 ${contrastOnWhite.toFixed(2)} 应 >= 4.5`)
 
-  const benchSrc = readFileSync(new URL('../src/features/settings/IslandInstrumentBench.vue', import.meta.url), 'utf8')
   const orcaSrc = readFileSync(new URL('../src/features/settings/OrcaWechatPanel.vue', import.meta.url), 'utf8')
-  assert.equal(benchSrc.includes('#34d399'), false, 'IslandInstrumentBench 不应硬编码低对比度亮绿')
   assert.equal(orcaSrc.includes('#10b981'), false, 'OrcaWechatPanel 不应硬编码低对比度亮绿')
-  assert.ok(benchSrc.includes('width: min(316px, 100%)'))
 
   const structuralCss = readFileSync(new URL('../src/styles/structural-themes.css', import.meta.url), 'utf8')
   const boldCss = readFileSync(new URL('../src/styles/bold-themes.css', import.meta.url), 'utf8')

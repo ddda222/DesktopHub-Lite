@@ -1,10 +1,9 @@
 <script setup lang="ts">
 /**
  * 「外观与仪态」核心调校器（DesktopFeatures）：
- * - 顶部直挂 1:1 实时实体仪器拆解中控台（IslandInstrumentBench），点击模型的材质表面 / 左右翼舱 / 底部磁轨 / Orca 环
- *   即可联动切换下方对应调校面板，实现所见即所得「点哪调哪」；
+ * - 首屏为显示主题大卡，材质表面 / 左右翼舱 / 底部磁轨 / Orca 环四组设置纵向常显，无需实体模型联动；
  * - 彻底消灭跨区 sticky 保存条：全部外观、锚点、遥测、避让与隐身开关均走 240ms 轻防抖即时生效，
- *   并在拆解台右上角内联反馈同步状态（不弹独立 Toast 覆盖灵动岛）；
+ *   状态反馈留在设置窗口内部（不弹独立 Toast 覆盖灵动岛）；
  * - 低频视觉微调（缩放 / 悬停与离开毫秒数 / 光轨 / 减弱动画 / 应用名显示）收纳进带实时 `tabular-nums` 摘要的
  *   `<SettingsDisclosure>` 折叠组件。
  */
@@ -13,11 +12,9 @@ import GsapPresence from '@/components/GsapPresence.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import ThemedSelect from '@/components/ThemedSelect.vue'
-import IslandInstrumentBench from './IslandInstrumentBench.vue'
 import SettingsDisclosure from './SettingsDisclosure.vue'
 import type { InstrumentZoneId } from './settingsSearchIndex'
 import { normalizeTelemetryStyle, type TelemetryStyle } from '@/features/island/telemetryReadout'
-import { normalizeNotchAnchor } from '@/features/island/notchPath'
 import { Draggable, gsap } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import {
@@ -132,17 +129,6 @@ watch(
   { immediate: true }
 )
 
-const effectiveSyncState = computed<'synced' | 'syncing' | 'error'>(() => {
-  if (!validSettings.value) return 'error'
-  return syncState.value
-})
-
-const effectiveSyncMessage = computed(() => {
-  if (!validTiming.value) return '延时或缩放超出允许范围'
-  if (!validTelemetry.value) return '开启微读数请至少选一项指标'
-  return syncMessage.value
-})
-
 /** 实时持久化灵动岛外观与行为配置（轻防抖后自动调用，无需手动点击保存条）。 */
 async function save(force = false): Promise<void> {
   if (saving.value) {
@@ -230,14 +216,6 @@ function rollbackInvalidDraft(notify = false): boolean {
     pushToast('外观参数存在无效输入，已恢复为上次生效值', 'info')
   }
   return true
-}
-
-function onBenchRetryOrRollback(): void {
-  if (!validSettings.value) {
-    rollbackInvalidDraft(true)
-    return
-  }
-  void save()
 }
 
 function scheduleAutoSync(): void {
@@ -446,6 +424,18 @@ function selectAnchorSlot(pos: 'left' | 'center' | 'right'): void {
   positionAnchorPuck(pos, true)
 }
 
+/** 快捷尺寸卡跳转到底部磁轨分区（四组设置常显后改为滚动定位）。 */
+function jumpToRailZone(): void {
+  emit('update:activeZone', 'rail')
+  void nextTick(() => {
+    setupAnchorRail()
+    anchorTrackEl.value?.scrollIntoView({
+      behavior: state.ui.islandReducedMotion ? 'auto' : 'smooth',
+      block: 'center'
+    })
+  })
+}
+
 function setupAnchorRail(): void {
   const track = anchorTrackEl.value
   const puck = anchorPuckEl.value
@@ -521,7 +511,7 @@ function handleVisibilityChange(): void {
 onMounted(() => {
   disposed = false
   loadLiveStatus()
-  if (props.activeZone === 'rail') setupAnchorRail()
+  setupAnchorRail()
   window.addEventListener('pagehide', handlePageHideOrUnload)
   window.addEventListener('beforeunload', handlePageHideOrUnload)
   document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -580,24 +570,8 @@ defineExpose({
 
 <template>
   <section class="features workbench-appearance" aria-label="灵动岛外观与仪态中控台">
-    <!-- 1:1 实时实体仪器拆解中控台 -->
-    <IslandInstrumentBench
-      :active-zone="props.activeZone"
-      :theme="state.settings.theme"
-      :shape="currentIslandShape"
-      :anchor="normalizeNotchAnchor(anchor)"
-      :appearance="appearance"
-      :sync-state="effectiveSyncState"
-      :sync-message="effectiveSyncMessage"
-      :retry-label="!validSettings ? '恢复已生效值' : '重试'"
-      :orca-account-count="orcaAccountCount"
-      :peripheral-count="peripherals.length"
-      @update:active-zone="emit('update:activeZone', $event)"
-      @retry-sync="onBenchRetryOrRollback"
-    />
-
-    <!-- 热区 1：材质表面（Bento 非对称主次编排：主题大卡 + 形态/动态/隐身与快捷状态组合） -->
-    <div v-show="props.activeZone === 'surface'" class="zone-panel surface-bento" role="tabpanel" aria-label="材质表面设置">
+    <!-- 分区 1：材质表面（显示主题大卡置顶 + 形态/动态/隐身与快捷状态组合） -->
+    <div class="zone-panel surface-bento" role="region" aria-label="材质表面设置">
       <!-- Bento 主大卡：显示主题（两行互斥）与灵动岛外壳形态 -->
       <div class="bento-card bento-hero" data-setting-anchor="theme-selector">
         <slot />
@@ -638,7 +612,7 @@ defineExpose({
               type="button"
               class="spec-chip"
               title="点击前往底部磁轨调整停靠边与避让"
-              @click="emit('update:activeZone', 'rail')"
+              @click="jumpToRailZone"
             >
               <span class="spec-chip-label">停靠与避让</span>
               <strong class="spec-chip-val">
@@ -685,8 +659,8 @@ defineExpose({
       </p>
     </div>
 
-    <!-- 热区 2：左右翼舱（硬件微读数 + 无线键鼠电量） -->
-    <div v-show="props.activeZone === 'wings'" class="zone-panel" role="tabpanel" aria-label="左右翼舱设置">
+    <!-- 分区 2：左右翼舱（硬件微读数 + 无线键鼠电量） -->
+    <div class="zone-panel" role="region" aria-label="左右翼舱设置">
       <div data-setting-anchor="telemetry-panel" class="card zone-card">
         <div class="set-row set-row-stack">
           <span class="set-text">
@@ -761,8 +735,8 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 热区 3：底部磁轨（停靠锚点 + 胶囊常驻 + 全屏避让与方案 A 说明） -->
-    <div v-show="props.activeZone === 'rail'" class="zone-panel" role="tabpanel" aria-label="底部磁轨与避让设置">
+    <!-- 分区 3：底部磁轨（停靠锚点 + 胶囊常驻 + 全屏避让与方案 A 说明） -->
+    <div class="zone-panel" role="region" aria-label="底部磁轨与避让设置">
       <div data-setting-anchor="anchor-rail" class="card zone-card">
         <div class="set-row set-row-stack">
           <span class="set-text">
@@ -822,8 +796,8 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 热区 4：Orca 环快捷调校与完整管理入口 -->
-    <div v-show="props.activeZone === 'orca'" class="zone-panel" role="tabpanel" aria-label="Orca 双账号同屏看板快捷设置">
+    <!-- 分区 4：Orca 环快捷调校与完整管理入口 -->
+    <div class="zone-panel" role="region" aria-label="Orca 双账号同屏看板快捷设置">
       <div class="card zone-card">
         <div class="set-row">
           <span class="set-text">
@@ -936,16 +910,17 @@ defineExpose({
 .workbench-appearance {
   display: flex;
   flex-direction: column;
+  gap: 20px;
 }
 
 .zone-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 20px;
 }
 
 .bento-card {
-  padding: 14px 16px;
+  padding: 16px 18px;
   border-radius: var(--bench-radius, 12px);
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -1043,7 +1018,7 @@ defineExpose({
 
 .zone-card {
   margin-top: 0;
-  padding: 4px 16px;
+  padding: 4px 18px;
   border: 1px solid var(--line);
   border-radius: var(--bench-radius, 12px);
   background: var(--surface-2);

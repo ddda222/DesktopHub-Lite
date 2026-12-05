@@ -801,12 +801,9 @@ onBeforeUnmount(() => {
         </nav>
 
         <section ref="contentEl" class="content scroll-y" :aria-label="currentSectionLabel">
-          <!-- 1. 外观与仪态（首屏主角：实体拆解台 + 点哪调哪 + 即时生效） -->
+          <!-- 1. 外观与仪态（首屏主角：显示主题大卡置顶 + 四组设置常显 + 即时生效） -->
           <div v-show="activeSection === 'appearance'" class="panel">
-            <div class="panel-head-inline">
-              <h3 class="panel-title">外观与仪态</h3>
-              <span class="panel-subtitle">点击上方模型任一部位即可聚焦对应调校</span>
-            </div>
+            <h3 class="panel-title">外观与仪态</h3>
 
             <!-- #6 首次使用轻量化欢迎引导条（仅驻留中控台顶部，一键持久化关闭，绝不弹独立浮窗） -->
             <div
@@ -1526,20 +1523,6 @@ onBeforeUnmount(() => {
   color: var(--text-2);
 }
 
-.panel-head-inline {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
-.panel-subtitle {
-  font-size: 12px;
-  color: var(--text-3);
-}
-
 .welcome-guide-strip {
   margin: 0 0 14px;
   padding: 10px 14px;
@@ -1659,7 +1642,7 @@ onBeforeUnmount(() => {
 .theme-rows {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
 }
 
@@ -1667,9 +1650,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   max-width: 100%;
+}
+
+.theme-row + .theme-row {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 
 .theme-row-head {
@@ -1680,13 +1668,13 @@ onBeforeUnmount(() => {
 }
 
 .theme-row-title {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 650;
   color: var(--text);
 }
 
 .theme-row-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-3);
 }
 
