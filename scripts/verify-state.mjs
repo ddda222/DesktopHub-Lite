@@ -1603,7 +1603,7 @@ await test('第六轮复审回归：脉冲悬停继承暂停、directJumpHold �
   assert.ok(desktopFeaturesSource.includes('let disposed = false') && desktopFeaturesSource.includes('disposed = true'))
 })
 
-await test('第六轮二次复审回归：activateCapsule/runQuickAction 保留直跳锁、LiquidSkin 圆角同步与脉冲/刷新边界收口', () => {
+await test('第六轮二次复审回归：activateCapsule 直跳锁、右键快捷菜单移除、LiquidSkin 圆角同步与脉冲/刷新边界收口', () => {
   const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
   const liquidSkinSource = fs.readFileSync(new URL('../src/features/island/motion/LiquidSkin.vue', import.meta.url), 'utf8')
 
@@ -1614,18 +1614,12 @@ await test('第六轮二次复审回归：activateCapsule/runQuickAction 保留�
   const expandedBranchIdx = activateBody.indexOf('if (expanded.value)')
   assert.ok(expandedBranchIdx > 0)
   const beforeExpandedBranch = activateBody.slice(0, expandedBranchIdx)
-  assert.equal(beforeExpandedBranch.includes('quickMenuOpen.value = false'), false, 'activateCapsule 不应在展开判断前提前清空 quickMenuOpen')
   assert.equal(beforeExpandedBranch.includes('orcaAccountCardOpen.value = false'), false, 'activateCapsule 不应在展开判断前提前清空 orcaAccountCardOpen')
 
-  // 2) runQuickAction 在 pin-open / audio 展开路径保持 quickMenuOpen === true 进入 expand(true, true)，且 audio 先 expand 再 selectPage
-  const quickMatch = islandSource.match(/async function runQuickAction[\s\S]*?\n\}/)
-  assert.ok(quickMatch, '应存在 runQuickAction 函数')
-  const quickBody = quickMatch[0]
-  const pauseBranchIdx = quickBody.indexOf("if (action === 'pause')")
-  assert.equal(quickBody.slice(0, pauseBranchIdx).includes('quickMenuOpen.value = false'), false, 'runQuickAction 不应在分支前无条件清空 quickMenuOpen')
-  const audioBranch = quickBody.slice(quickBody.indexOf("action === 'audio'"), quickBody.indexOf("action === 'ocr'"))
-  assert.ok(audioBranch.includes('expand(true, true)') && audioBranch.includes("void selectPage('audio')"))
-  assert.ok(audioBranch.indexOf('expand(true, true)') < audioBranch.indexOf("void selectPage('audio')"), 'audio 分支应先调用 expand(true, true) 再切换页面')
+  // 2) 胶囊右键快捷菜单（含模板、runQuickAction 与 quickMenuOpen 状态）已整块删除，不得回流
+  assert.equal(islandSource.includes('runQuickAction'), false, '胶囊右键快捷菜单 runQuickAction 应已彻底删除')
+  assert.equal(islandSource.includes('quickMenuOpen'), false, '胶囊右键快捷菜单状态 quickMenuOpen 应已彻底删除')
+  assert.equal(islandSource.includes('capsule-quick-menu'), false, '胶囊右键快捷菜单模板应已彻底删除')
 
   // 3) LiquidSkin 支持可选 radius 并与 LiquidGlassBackdrop 透传对齐；split 卡片使用固定圆角防收起跳变
   assert.ok(liquidSkinSource.includes('radius?: number'), 'LiquidSkin 应声明可选 radius prop')

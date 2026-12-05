@@ -146,8 +146,7 @@ import {
   type DodgeStatePayload,
   type LogicalPoint
 } from './cursorDodge'
-import type { AudioDevice, HubApp } from '@/lib/desktop/types'
-import { mockDevices } from '@/features/audio/mock'
+import type { HubApp } from '@/lib/desktop/types'
 import {
   applyOcrError,
   applyOcrResult,
@@ -326,15 +325,6 @@ interface QuickImageOcrPayload {
 const quickOcrClip = ref<QuickImageOcrPayload | null>(null)
 const hoveringQuickAction = ref(false)
 const pinned = ref(false)
-const quickMenuOpen = ref(false)
-const quickAudioDevices = ref<AudioDevice[]>([])
-const switchingQuickDeviceId = ref('')
-const visibleQuickAudioDevices = computed(() => {
-  const hidden = state.ui.mixerVisibility.devices
-  // 隐藏设备不出现在快捷切换行，但当前系统默认设备始终保留。
-  return quickAudioDevices.value.filter(dev => dev.isDefault || !Object.hasOwn(hidden, dev.id))
-})
-const showQuickAudioRow = computed(() => visibleQuickAudioDevices.value.length >= 2)
 const previewVolume = ref(72)
 let volumeBusy = false
 const appSearch = ref('')
@@ -567,7 +557,6 @@ function toggleOrcaAccountCard(): void {
   if (expanded.value || tucked.value || blockingApproval.value || !trackedOrcaAccounts.value.length) return
   cancelHover()
   cancelOrcaRingHover()
-  quickMenuOpen.value = false
   orcaAccountCardOpen.value = !orcaAccountCardOpen.value
 }
 
@@ -579,7 +568,6 @@ function onOrcaRingHoverEnter(): void {
   orcaRingHoverTimer = setTimeout(() => {
     orcaRingHoverTimer = undefined
     if (!expanded.value && !tucked.value && hoveringQuickAction.value && trackedOrcaAccounts.value.length) {
-      quickMenuOpen.value = false
       orcaAccountCardOpen.value = true
     }
   }, 180)
@@ -883,7 +871,7 @@ const telemetryReadout = computed(() =>
 )
 const telemetryStyle = computed(() => normalizeTelemetryStyle(appearance.value.telemetryStyle))
 const showQuickOcr = computed(() =>
-  !expanded.value && !tucked.value && !blockingApproval.value && !questionCapsulePrompt.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !!quickOcrClip.value
+  !expanded.value && !tucked.value && !blockingApproval.value && !questionCapsulePrompt.value && !orcaAccountCardOpen.value && !!quickOcrClip.value
 )
 const capsuleStatus = computed<{
   text: string
@@ -1029,7 +1017,6 @@ const showPackStrip = computed(() =>
   !expanded.value &&
   !tucked.value &&
   !blockingApproval.value &&
-  !quickMenuOpen.value &&
   !orcaAccountCardOpen.value &&
   (runTask.value.stage === 'running' || (packHighlightTone.value !== null && packStripDismissedKey.value !== runKey.value))
 )
@@ -1344,7 +1331,7 @@ const visibleWidth = computed(() => {
       ? 132 * scale.value
       : capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text) * scale.value, 0) + orcaRingExtra
   // 快捷操作条 5 个按钮 / Orca 双账号切号微卡的宽度下限。
-  const menuFloor = quickMenuOpen.value ? 412 * scale.value : orcaAccountCardOpen.value ? 344 * scale.value : 0
+  const menuFloor = orcaAccountCardOpen.value ? 344 * scale.value : 0
   const centerExtra = wingCompensation.value.totalExtraWidthPx
   if (capsuleStatus.value.kind === 'question' && questionCapsulePrompt.value) {
     const variantExtra = variant.value === 'standard' ? 96 : variant.value === 'telemetry' ? 108 : 138
@@ -1448,9 +1435,8 @@ const splitTopHeight = computed(() => {
   if (expanded.value) {
     return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : splitTopExpandedHeights[variant.value]
   }
-  const quickMenuExtra = quickMenuOpen.value ? (showQuickAudioRow.value ? 76 : 42) : 0
-  const orcaCardExtra = orcaAccountCardOpen.value && !quickMenuOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
-  return Math.round(compactHeights[variant.value] * scale.value) + quickMenuExtra + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
+  const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
+  return Math.round(compactHeights[variant.value] * scale.value) + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
 })
 const splitCardWidth = computed(() => expandedWidth.value - 24)
 const rawSplitCardHeight = computed(() => {
@@ -1474,9 +1460,8 @@ const visibleHeight = computed(() => {
     return Math.min(rawExpandedHeight.value, maxExpandedHeight.value)
   }
   if (tucked.value) return lineHeights[variant.value] * scale.value
-  const quickMenuExtra = quickMenuOpen.value ? (showQuickAudioRow.value ? 76 : 42) : 0
-  const orcaCardExtra = orcaAccountCardOpen.value && !quickMenuOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
-  return compactHeights[variant.value] * scale.value + quickMenuExtra + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
+  const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
+  return compactHeights[variant.value] * scale.value + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
 })
 const topShellHeight = computed(() => (isSplit.value ? splitTopHeight.value : visibleHeight.value))
 const topExpandRatio = computed(() => {
@@ -1645,7 +1630,7 @@ const cornerRadius = computed(() => {
   // [theme:racing] end
   const base = expanded.value
     ? (telemetry.value ? 12 : variant.value === 'neon' ? 20 : 18)
-    : tucked.value ? (telemetry.value ? 4 : 5) : quickMenuOpen.value ? 16 : (telemetry.value ? 10 : 24)
+    : tucked.value ? (telemetry.value ? 4 : 5) : (telemetry.value ? 10 : 24)
   return Math.min(base, visibleHeight.value / 2, visibleWidth.value / 2)
 })
 
@@ -1804,7 +1789,6 @@ let stopWindowBlur: (() => void) | undefined
 let stopOcrResult: (() => void) | undefined
 let stopOcrError: (() => void) | undefined
 let stopQuickImageOcr: (() => void) | undefined
-let stopAudioDevices: (() => void) | undefined
 const dismissHandle = ref<HTMLButtonElement | null>(null)
 const ordinaryPaneEl = ref<HTMLElement | null>(null)
 const dismissProxy = { y: 0, scaleY: 1 }
@@ -1935,7 +1919,7 @@ function openQuestionCard(): void {
   directJumpActive = shouldSkipIntermediateHide({
     targetExpanded: true,
     fromPulse: !!activePulseBanner.value,
-    fromInlineCard: quickMenuOpen.value || orcaAccountCardOpen.value,
+    fromInlineCard: orcaAccountCardOpen.value,
     hoverClosing: hoverClosing.value
   })
   expand(true, true)
@@ -1962,7 +1946,7 @@ function openOrcaActivityCard(activityId?: string): void {
   directJumpActive = shouldSkipIntermediateHide({
     targetExpanded: true,
     fromPulse: !!activePulseBanner.value,
-    fromInlineCard: quickMenuOpen.value || orcaAccountCardOpen.value,
+    fromInlineCard: orcaAccountCardOpen.value,
     hoverClosing: hoverClosing.value
   })
   expand(true, true)
@@ -2046,7 +2030,7 @@ async function handlePulseAction(item: NotificationPulseItem | null = notificati
     directJumpActive = shouldSkipIntermediateHide({
       targetExpanded: true,
       fromPulse,
-      fromInlineCard: quickMenuOpen.value || orcaAccountCardOpen.value,
+      fromInlineCard: orcaAccountCardOpen.value,
       hoverClosing: hoverClosing.value
     })
     // 由 expand(true, true) 先锁住 directJumpHold 再统一清空脉冲与浮卡，杜绝 sync watcher 触发中间回缩帧。
@@ -2057,7 +2041,6 @@ async function handlePulseAction(item: NotificationPulseItem | null = notificati
     if (isDesktop) {
       clearPulse(item.source)
       orcaAccountCardOpen.value = false
-      quickMenuOpen.value = false
       await openWechat()
     } else {
       directJumpActive = fromPulse
@@ -2069,7 +2052,6 @@ async function handlePulseAction(item: NotificationPulseItem | null = notificati
     if (isDesktop) {
       clearPulse(item.source)
       orcaAccountCardOpen.value = false
-      quickMenuOpen.value = false
       await focusOrcaFromBadge()
     } else {
       directJumpActive = fromPulse
@@ -2082,57 +2064,10 @@ async function handlePulseAction(item: NotificationPulseItem | null = notificati
   expand(true, true)
 }
 
-/** 提取更紧凑易读的音频输出设备简称，供右键快捷条使用。 */
-function compactAudioDeviceName(name: string): string {
-  const match = /\(([^()]+)\)/.exec(name)
-  if (match && match[1]) {
-    const inner = match[1].trim()
-    if (inner.length >= 2) return inner.length > 14 ? `${inner.slice(0, 13)}…` : inner
-  }
-  return name.length > 14 ? `${name.slice(0, 13)}…` : name
-}
-
-async function refreshQuickAudioDevices(): Promise<void> {
-  if (!isDesktop) {
-    if (!quickAudioDevices.value.length) {
-      quickAudioDevices.value = mockDevices.map(item => ({ ...item }))
-    }
-    return
-  }
-  try {
-    const snapshot = await invokeHost<{ devices: AudioDevice[] }>('list_audio_sessions')
-    if (!disposed) quickAudioDevices.value = snapshot.devices ?? []
-  } catch {
-    if (!disposed) quickAudioDevices.value = []
-  }
-}
-
-async function switchQuickAudioDevice(device: AudioDevice): Promise<void> {
-  if (device.isDefault || switchingQuickDeviceId.value) return
-  switchingQuickDeviceId.value = device.id
-  try {
-    if (!isDesktop) {
-      quickAudioDevices.value = quickAudioDevices.value.map(item => ({
-        ...item,
-        isDefault: item.id === device.id
-      }))
-    } else {
-      const snapshot = await invokeHost<{ devices: AudioDevice[] }>('set_default_audio_device', { deviceId: device.id })
-      if (!disposed) quickAudioDevices.value = snapshot.devices ?? []
-    }
-    quickMenuOpen.value = false
-    showFeedback('copied', `已切至 ${compactAudioDeviceName(device.name)}`, `默认音频输出设备已切换为：${device.name}`)
-  } catch (error) {
-    showFeedback('app-error', '切换设备失败', String(error))
-  } finally {
-    switchingQuickDeviceId.value = ''
-  }
-}
 
 async function openPackConsoleFromCapsule(): Promise<void> {
   closeOcrPanel()
   mailSelected.value = false
-  quickMenuOpen.value = false
   await selectPage('pack')
   manualCollapseUntil = 0
   if (!expanded.value) expand(true, true)
@@ -2189,41 +2124,11 @@ async function triggerQuickImageOcr(): Promise<void> {
   clearQuickOcr()
   if (!target?.clipId) return
   mailSelected.value = false
-  quickMenuOpen.value = false
   manualCollapseUntil = 0
   expand(true, true)
   await runClipboardOcr(target.clipId)
 }
 
-function toggleQuickMenu(): void {
-  if (expanded.value || tucked.value || blockingApproval.value) return
-  cancelHover()
-  orcaAccountCardOpen.value = false
-  quickMenuOpen.value = !quickMenuOpen.value
-  if (quickMenuOpen.value) void refreshQuickAudioDevices()
-}
-
-async function runQuickAction(action: 'pause' | 'pin-open' | 'audio' | 'settings' | 'ocr'): Promise<void> {
-  if (action === 'pause') {
-    quickMenuOpen.value = false
-    await setPaused(!state.ui.paused)
-    showFeedback('copied', state.ui.paused ? '已暂停剪贴板' : '已恢复剪贴板')
-  } else if (action === 'pin-open') {
-    pinned.value = true
-    // 保持 quickMenuOpen === true 进入 expand(true, true)，先锁定 directJumpHold 再统一清空浮卡。
-    expand(true, true)
-  } else if (action === 'audio') {
-    // 先锁定 directJumpHold 直跳展开，再异步切换至音频页，避免收起回缩闪烁。
-    expand(true, true)
-    void selectPage('audio')
-  } else if (action === 'ocr') {
-    quickMenuOpen.value = false
-    await startScreenOcr()
-  } else {
-    quickMenuOpen.value = false
-    openSettings()
-  }
-}
 
 /** 收起态胶囊滚轮快调音量（桌面版调用真实活动音频会话，浏览器态模拟演示）。 */
 async function adjustCapsuleVolume(deltaY: number): Promise<void> {
@@ -2611,7 +2516,7 @@ function expand(value: boolean, focus = false): void {
     const skipIntermediate = directJumpActive || shouldSkipIntermediateHide({
       targetExpanded: true,
       fromPulse: !!activePulseBanner.value,
-      fromInlineCard: quickMenuOpen.value || orcaAccountCardOpen.value,
+      fromInlineCard: orcaAccountCardOpen.value,
       hoverClosing: hoverClosing.value
     })
     directJumpActive = skipIntermediate
@@ -2626,7 +2531,6 @@ function expand(value: boolean, focus = false): void {
     }
     urgentFeedback.value = false
     orcaAccountCardOpen.value = false
-    quickMenuOpen.value = false
     clearPulse()
     if (!hostExpanded.value && !mailSelected.value && !orcaActivityOpen.value && !questionCardOpen.value) mailSelected.value = newMail.value.length > 0
     closeCommitted = false
@@ -2787,7 +2691,6 @@ function handleWindowBlur(): void {
   cancelAppDrag(true)
   cancelTabHover()
   closeAnyOpenThemedSelect(element.value)
-  if (quickMenuOpen.value) quickMenuOpen.value = false
   if (orcaAccountCardOpen.value) orcaAccountCardOpen.value = false
   const allowed = shouldAutoCollapseOnWindowBlur({
     expanded: expanded.value,
@@ -2923,7 +2826,6 @@ function activateCapsule(event: MouseEvent): void {
     return
   }
   if (expanded.value) {
-    quickMenuOpen.value = false
     orcaAccountCardOpen.value = false
     collapseNow(true)
   } else {
@@ -2969,7 +2871,7 @@ function trackPointerSpeed(event: PointerEvent): void {
     const velocity = dist / dt
     const threshold = tucked.value ? 0.45 : 0.9
     // 仅在移动期间顺延倒计时；细线模式下光标路过时不立即触发，停稳后必定按时展开
-    if (velocity > threshold && hovering.value && !hostExpanded.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value) {
+    if (velocity > threshold && hovering.value && !hostExpanded.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value) {
       cancelHover()
       scheduleHoverOpen()
     }
@@ -2979,7 +2881,7 @@ function trackPointerSpeed(event: PointerEvent): void {
 }
 
 function scheduleHoverOpen(): void {
-  if (quickMenuOpen.value || orcaAccountCardOpen.value || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
+  if (orcaAccountCardOpen.value || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
   if (!shouldAllowHoverExpand({
     avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
     expanded: expanded.value,
@@ -3009,7 +2911,7 @@ function scheduleHoverOpen(): void {
       dodgeMode: dodgeState.value.mode,
       domApproach: lastDomApproach
     })) return
-    if (!pressed.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
+    if (!pressed.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
       hoverExpanding = true
       expand(true)
     }
@@ -3049,7 +2951,7 @@ function enter(event?: MouseEvent): void {
     return
   }
   if (hoverClosing.value) cancelHoverClose()
-  if (!hostExpanded.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
+  if (!hostExpanded.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
 }
 
 function onMouseLeave(): void {
@@ -3109,7 +3011,6 @@ function leave(): void {
   cancelHover()
   clearTimeout(leaveTimer)
   leaveTimer = setTimeout(() => {
-    if (!hovering.value && quickMenuOpen.value) quickMenuOpen.value = false
     // 正在执行无头切号期间保留账号浮卡，避免移开鼠标 450ms 后在切号结果返回前被提前关闭。
     if (!hovering.value && orcaAccountCardOpen.value && !switchingOrcaAccountId.value) orcaAccountCardOpen.value = false
     if (hovering.value || editing()) return
@@ -3173,7 +3074,7 @@ watch(hostExpanded, value => {
   clearTimeout(leaveTimer)
   composing.value = false
   pressed.value = false
-  if (shouldReopen && !quickMenuOpen.value && !hoveringQuickAction.value) {
+  if (shouldReopen && !hoveringQuickAction.value) {
     hoverExpanding = true
     expand(true)
   }
@@ -3285,7 +3186,6 @@ watch(suppressed, () => {
   composing.value = false
   reenterAfterClose = false
   orcaAccountCardOpen.value = false
-  quickMenuOpen.value = false
 })
 
 async function selectPage(value: typeof page.value): Promise<void> {
@@ -3568,7 +3468,6 @@ async function handleContextRefresh(): Promise<void> {
     await Promise.allSettled([
       bootstrap(true),
       refreshShelf(),
-      refreshQuickAudioDevices(),
       isDesktop
         ? invokeHost<PeripheralBatterySnapshot>('peripheral_batteries').then(snap => {
             if (!disposed) peripheralDevices.value = snap.devices
@@ -3929,7 +3828,6 @@ function keydown(event: KeyboardEvent): void {
     if (appDrag.value.active) { event.preventDefault(); cancelAppDrag(true); return }
     if (contextMenu.value.open) { closeContextMenu(); return }
     if (orcaAccountCardOpen.value) { orcaAccountCardOpen.value = false; return }
-    if (quickMenuOpen.value) { quickMenuOpen.value = false; return }
     if (viewingOrcaActivity.value) { orcaActivityOpen.value = false; return }
     if (onApplicationsPage && appSearch.value) { appSearch.value = ''; return }
     collapseNow(true)
@@ -4994,12 +4892,6 @@ onMounted(() => {
     else stopQuickImageOcr = off
   }).catch(() => {})
   if (isDesktop) {
-    void listenHost<void>('audio-devices-changed', () => {
-      if (!disposed && quickMenuOpen.value) void refreshQuickAudioDevices()
-    }).then(off => {
-      if (disposed) off()
-      else stopAudioDevices = off
-    }).catch(() => {})
     void listenHost<void>('island-window-blur', handleWindowBlur).then(off => {
       if (disposed) off()
       else stopWindowBlur = off
@@ -5061,7 +4953,7 @@ const dodgeEnabled = computed(() =>
     expanded: expanded.value,
     tucked: tucked.value,
     dragging: windowDragging.value || appDrag.value.active,
-    modalOpen: Boolean(contextMenu.value.open || orcaAccountCardOpen.value || quickMenuOpen.value || blockingApproval.value || viewingOrcaActivity.value),
+    modalOpen: Boolean(contextMenu.value.open || orcaAccountCardOpen.value || blockingApproval.value || viewingOrcaActivity.value),
     barVisible: barWindowVisible.value
   })
 )
@@ -5185,7 +5077,6 @@ function applyIncomingDodgeState(next: DodgeStatePayload): void {
     !hostExpanded.value &&
     !expanded.value &&
     !hoverTimer &&
-    !quickMenuOpen.value &&
     !orcaAccountCardOpen.value &&
     !hoveringQuickAction.value &&
     !activePulseBanner.value &&
@@ -5295,7 +5186,6 @@ onBeforeUnmount(() => {
   stopOcrResult?.()
   stopOcrError?.()
   stopQuickImageOcr?.()
-  stopAudioDevices?.()
   stopWindowBlur?.()
   stopIslandVisibility?.()
   stopCursorDodge?.()
@@ -5344,7 +5234,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="viewport" class="island-viewport" :class="[`anchor-${state.ui.islandAnchor}`, `shape-${islandShape}`, { 'desktop-shell': isDesktop }]" :style="viewportStyle">
   <section ref="element" class="island-hit-area"
-    :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: expandedWidth < 620, narrow: expandedWidth < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'has-quick-menu': quickMenuOpen && !expanded, 'dodge-sliding': dodgeVisualActive || effectiveDodgeOffsetPx !== 0, 'dodge-passthrough': dodgePassthrough }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
+    :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: expandedWidth < 620, narrow: expandedWidth < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'dodge-sliding': dodgeVisualActive || effectiveDodgeOffsetPx !== 0, 'dodge-passthrough': dodgePassthrough }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     :style="rootStyle" aria-label="顶部灵动岛"
     @mouseenter="enter($event); emitLiquidGlassRipple($event, 0.62)" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @transitionend="onDodgeTransitionEnd" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
     @pointerdown="pressed = true; emitLiquidGlassRipple($event, 0.92)" @compositionstart="composing = true" @compositionend="composing = false">
@@ -5356,7 +5246,7 @@ onBeforeUnmount(() => {
       class="island solid-surface"
       :data-motion="motionMode"
       :data-shape="islandShape"
-      :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'has-quick-menu': quickMenuOpen && !expanded, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
+      :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     >
       <LiquidGlassBackdrop
         v-if="isLiquidGlass && !isSplit"
@@ -5463,10 +5353,10 @@ onBeforeUnmount(() => {
         <span v-if="state.ui.wechatEnabled && state.ui.wechatAttention && !tucked && isSplit" class="attention-dot" role="img" title="微信有待关注提醒" aria-label="微信有待关注提醒" />
         <div class="capsule-bar" :class="{ 'has-quick-code': showQuickOcr || showQuickCode }">
         <button class="capsule" :class="{ 'has-feedback': isNoticeStatus }" type="button" :aria-expanded="expanded"
-          :title="expanded ? '单击收起 · 按住拖动位置' : (capsuleStatus.tooltip || '单击展开 · 右键快操 · 滚轮调音')"
+          :title="expanded ? '单击收起 · 按住拖动位置' : (capsuleStatus.tooltip || '单击展开 · 滚轮调音')"
           :aria-label="blockingApproval ? blockingApproval.title : `${capsuleStatus.ariaText || capsuleStatus.text}，${expanded ? '收起面板' : '展开面板'}`"
-          :inert="!revealed" aria-description="按住拖动位置，单击展开或收起，右键打开快捷操作"
-          @pointerdown.stop="windowDrag.begin" @click="activateCapsule" @contextmenu.prevent="toggleQuickMenu">
+          :inert="!revealed" aria-description="按住拖动位置，单击展开或收起"
+          @pointerdown.stop="windowDrag.begin" @click="activateCapsule" @contextmenu.prevent>
           <span
             ref="capsuleTextEl"
             class="capsule-text"
@@ -5671,7 +5561,7 @@ onBeforeUnmount(() => {
         :transition="pillTransition"
       >
         <div
-          v-if="orcaAccountCardOpen && !expanded && !tucked && !quickMenuOpen && trackedOrcaAccounts.length"
+          v-if="orcaAccountCardOpen && !expanded && !tucked && trackedOrcaAccounts.length"
           key="orca-accounts-card"
           class="capsule-orca-accounts"
           role="region"
@@ -5730,54 +5620,6 @@ onBeforeUnmount(() => {
               </div>
               <span class="orca-chip-meta">{{ formatOrcaAccountQuotaLine(acc) }}</span>
             </button>
-          </div>
-        </div>
-      </GsapPresence>
-      <!-- 右键胶囊免展开快捷操作条 -->
-      <GsapPresence
-        :initial="motionReduced ? false : { opacity: 0, y: -4, scale: 0.96 }"
-        :animate="{ opacity: 1, y: 0, scale: 1 }"
-        :exit="motionReduced ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.96 }"
-        :transition="pillTransition"
-      >
-        <div
-          v-if="quickMenuOpen && !expanded && !tucked"
-          key="quick-menu"
-          class="capsule-quick-menu"
-          role="toolbar"
-          aria-label="胶囊快捷操作"
-        >
-          <div class="quick-actions-row">
-            <button v-gsap-press="actionTapPose" type="button" @click="runQuickAction('pause')">
-              <Icon :name="state.ui.paused ? 'play' : 'pause'" :size="12" />{{ state.ui.paused ? '恢复剪贴板' : '暂停剪贴板' }}
-            </button>
-            <button v-gsap-press="actionTapPose" type="button" @click="runQuickAction('ocr')"><Icon name="scan-text" :size="12" />截图识字</button>
-            <button v-gsap-press="actionTapPose" type="button" @click="runQuickAction('pin-open')"><Icon name="pin" :size="12" />钉住展开</button>
-            <button v-gsap-press="actionTapPose" type="button" @click="runQuickAction('audio')"><Icon name="volume" :size="12" />调音台</button>
-            <button v-gsap-press="actionTapPose" type="button" @click="runQuickAction('settings')"><Icon name="settings" :size="12" />设置</button>
-          </div>
-          <div v-if="showQuickAudioRow" class="quick-audio-row" role="group" aria-label="快速切换音频输出设备">
-            <span class="quick-audio-label" title="一键切换默认音频输出设备">
-              <Icon name="speaker" :size="11" />
-              <span>输出</span>
-            </span>
-            <div class="quick-audio-chips">
-              <button
-                v-for="device in visibleQuickAudioDevices"
-                :key="device.id"
-                v-gsap-press="actionTapPose"
-                type="button"
-                class="quick-audio-chip"
-                :class="{ active: device.isDefault }"
-                :aria-pressed="!!device.isDefault"
-                :disabled="!!switchingQuickDeviceId"
-                :title="device.isDefault ? `当前默认输出：${device.name}` : `点击切换默认输出：${device.name}`"
-                @click="switchQuickAudioDevice(device)"
-              >
-                <span class="quick-audio-dot" aria-hidden="true" />
-                <span class="quick-audio-name">{{ compactAudioDeviceName(device.name) }}</span>
-              </button>
-            </div>
           </div>
         </div>
       </GsapPresence>
@@ -6556,11 +6398,6 @@ onBeforeUnmount(() => {
   margin-left: calc(var(--ear-left) + 8px);
   margin-right: calc(var(--ear-right) + 8px);
 }
-.shape-notch .capsule-quick-menu,
-.shape-split .is-mothership .capsule-quick-menu {
-  padding-left: calc(var(--ear-left) + 8px);
-  padding-right: calc(var(--ear-right) + 8px);
-}
 .shape-notch .island-chrome,
 .shape-notch .island-content {
   left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2);
@@ -6704,47 +6541,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .capsule-ocr-dismiss:hover { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
-.capsule-quick-menu {
-  position: relative; z-index: 3; display: flex; flex-direction: column; align-items: stretch; gap: 5px;
-  padding: 4px 8px 7px; border-top: 1px solid var(--line);
-  transform-origin: top center;
-}
-.quick-actions-row {
-  display: flex; align-items: center; justify-content: center; gap: 4px;
-}
-.capsule-quick-menu button {
-  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px;
-  border-radius: 8px; border: 1px solid transparent; background: var(--surface-2); color: var(--text-2);
-  font-size: 11px; font-weight: 550; white-space: nowrap; cursor: pointer;
-}
-.capsule-quick-menu button:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: var(--line); }
-.quick-audio-row {
-  display: flex; align-items: center; gap: 6px; padding-top: 5px; border-top: 1px dashed var(--line);
-  min-width: 0;
-}
-.quick-audio-label {
-  flex: none; display: inline-flex; align-items: center; gap: 3px;
-  font-size: 10.5px; font-weight: 600; color: var(--text-3); white-space: nowrap;
-}
-.quick-audio-chips {
-  display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0;
-  overflow-x: auto; scrollbar-width: none;
-}
-.quick-audio-chips::-webkit-scrollbar { display: none; }
-.capsule-quick-menu .quick-audio-chip {
-  flex: none; height: 23px; padding: 0 7px; border-radius: 999px;
-  font-size: 10.5px;
-}
-.capsule-quick-menu .quick-audio-chip.active {
-  background: var(--accent-weak); color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
-  font-weight: 650;
-}
-.quick-audio-dot {
-  width: 5px; height: 5px; border-radius: 50%; background: var(--text-3); opacity: .45; flex: none;
-}
-.capsule-quick-menu .quick-audio-chip.active .quick-audio-dot { background: var(--accent); opacity: 1; box-shadow: 0 0 6px var(--accent); }
-.quick-audio-name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .island-hit-area:not(.desktop) .island.tucked .capsule {
   visibility: visible;
   opacity: 0;
@@ -7573,25 +7369,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   border-radius: 5px;
   font-family: var(--font-mono);
 }
-.telemetry .capsule-quick-menu {
-  border-top-color: rgba(109, 182, 255, .2);
-}
-.telemetry .capsule-quick-menu button {
-  border-radius: 6px;
-  border-color: rgba(109, 182, 255, .18);
-  background: var(--tile-surface);
-}
-.telemetry .capsule-quick-menu button:hover:not(:disabled) {
-  border-color: rgba(109, 182, 255, .48);
-  background: var(--hover);
-}
-.telemetry .capsule-quick-menu .quick-audio-chip {
-  border-radius: 5px;
-  font-family: var(--font-mono);
-}
-.telemetry .capsule-quick-menu .quick-audio-chip.active {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
 .telemetry .island-ctx-menu {
   border-radius: 7px;
   border-color: rgba(109, 182, 255, .34);
@@ -7732,13 +7509,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .variant-mecha .round-action:focus-visible,
 .variant-mecha .categories button:focus-visible,
-.variant-mecha .app-tile:focus-visible,
-.variant-mecha .capsule-quick-menu button:focus-visible {
+.variant-mecha .app-tile:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 10px rgba(245, 158, 11, .32);
 }
-.variant-mecha .categories .selected:focus-visible,
-.variant-mecha .capsule-quick-menu .quick-audio-chip.active:focus-visible {
+.variant-mecha .categories .selected:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px #fff7ed;
 }
@@ -7775,25 +7550,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .variant-mecha .capsule-badge {
   border-radius: 2px; font-family: var(--font-mono);
   clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px);
-}
-.variant-mecha .capsule-quick-menu {
-  border-top-color: rgba(245, 158, 11, .28);
-}
-.variant-mecha .capsule-quick-menu button {
-  border-radius: 2px; border-color: rgba(245, 158, 11, .26); background: var(--tile-surface);
-  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
-}
-.variant-mecha .capsule-quick-menu button:hover:not(:disabled) {
-  border-color: rgba(245, 158, 11, .62); background: var(--hover);
-}
-.variant-mecha .capsule-quick-menu .quick-audio-chip {
-  border-radius: 2px; font-family: var(--font-mono);
-}
-.variant-mecha .capsule-quick-menu .quick-audio-chip.active {
-  background: var(--accent); color: #111318; border-color: var(--accent);
-}
-.variant-mecha .capsule-quick-menu .quick-audio-chip.active .quick-audio-dot {
-  background: #111318; box-shadow: none;
 }
 .variant-mecha .island-ctx-menu {
   border-radius: 2px;
@@ -7945,28 +7701,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .variant-pixel .feature-pane :deep(.row.is-active .row-actions .icon-btn:hover) { background: rgba(15, 13, 26, .16); color: #0f0d1a; }
 .variant-pixel .capsule-badge {
   border-radius: 0; border-width: 1.5px; font-family: var(--font-mono); background: #141915;
-}
-.variant-pixel .capsule-quick-menu {
-  border-top: 2px solid #0f0d1a; background: #2b2742;
-}
-.variant-pixel .capsule-quick-menu button {
-  border-radius: 0; border: 2px solid #0f0d1a; background: #4a436b; color: #f8fafc;
-  box-shadow: 0 2px 0 #0f0d1a; font-family: var(--font-mono);
-}
-.variant-pixel .capsule-quick-menu button:hover:not(:disabled) {
-  background: #5b5282; color: #ffffff; border-color: #0f0d1a;
-}
-.variant-pixel .capsule-quick-menu .quick-audio-row {
-  border-top: 2px solid #0f0d1a;
-}
-.variant-pixel .capsule-quick-menu .quick-audio-chip {
-  border-radius: 0; font-family: var(--font-mono);
-}
-.variant-pixel .capsule-quick-menu .quick-audio-chip.active {
-  background: var(--accent); color: #0f0d1a; border-color: #0f0d1a; font-weight: 700; box-shadow: 0 1px 0 #0f0d1a;
-}
-.variant-pixel .capsule-quick-menu .quick-audio-chip.active .quick-audio-dot {
-  border-radius: 0; background: #0f0d1a; box-shadow: none;
 }
 .variant-pixel .island-ctx-menu {
   border-radius: 0;
