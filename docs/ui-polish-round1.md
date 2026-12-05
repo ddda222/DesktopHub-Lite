@@ -95,6 +95,18 @@
 - SegmentedControl `seg-item` 命中区补到 32px（padding 5px 12px），跨主题兜底。
 - 侧栏分组标题缩小到 10.5px、字距 .08em、缩进 12px；选中态改为 `--accent-weak` 柔和填充 + 2px `--accent` 左条，去黑描边（racing 主题覆盖同步调整）。
 
+## 第二轮实机复核修正
+
+- **应用网格名称**：主人的 `ui-preferences.json` 中 `showAppNames:false` 保留不动；纯图标模式下改为 hover / 键盘 focus 时用 Teleport 到 body 的固定定位浮层显示 12px 名称，位置按图标 rect 计算并夹紧屏幕边缘，避免被 `app-grid` 滚动容器裁切；`title` 保留。
+- **主题行**：移除 `dividerBefore`，删除 `.is-glass-option` 未选中态的浅色描边伪装；所有选中项统一为 accent 实心滑块 + accent-text，材质标签仍作小徽标。
+- **侧栏焦点**：黑色 2px 描边确认来自 `settings.css` 的 `:focus-visible { outline: var(--text) }` 叠加挂载时的程序化聚焦。改为聚焦对话框容器；焦点环加输入模态门控，仅键盘导航时以 accent 出现。
+- **文案**：「显示主题（一机五魂）」→「显示主题与材质」，说明压缩为「基础色与特色主题互斥，改动即时同步。」
+- **分类 chips**：选中态由 accent 实心改为 accent-weak 底 + accent 文字，与侧栏选中态同语言。
+- **顶栏分隔线**：20px 高、上下居中、左右 8px。
+- **胶囊微读数**：圆环与数字统一 line-height 1 并垂直居中，描边 2.1→2.5、底色对比 18%→32%；分组分隔两侧各 4px，间距统一 8px。
+- **底部拖手**：hover opacity .58→.70，dragging .78。
+- **主题行标签**：13px/600，说明 12px muted。
+
 ## 新增问题（改动中发现，下一轮处理）
 
 - **[P2] 应用图标底块策略**：当前对所有图标统一加浅色底块 + 1px 描边。全彩不透明图标（VS Code、Discord）边框会被图标覆盖，视觉基本无副作用；透明 Logo 会多出一个浅色圆角底块，若后续觉得过重，可按图标主色亮度只给浅色图标生效。
