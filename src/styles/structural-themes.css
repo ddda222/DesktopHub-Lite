@@ -660,7 +660,6 @@
 :root[data-theme='pixel'] .settings-ui .seg.has-thumb .seg-item.is-on {
   background: var(--accent); color: #0f0d1a;
 }
-:root[data-theme='pixel'] .settings-ui .seg-glass-dot,
 :root[data-theme='pixel'] .settings-ui .seg-badge {
   border-radius: 0;
 }

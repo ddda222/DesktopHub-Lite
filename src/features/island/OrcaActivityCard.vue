@@ -3,7 +3,7 @@
  * 岛内 Orca 任务动态详情卡：
  * - 展示最近最多 15 条 Orca 会话状态动态，支持未读计数、单条切换标已读、全部已读与清空；
  * - 正文采用独立滚动容器（.activity-body.scroll-y），不撑爆灵动岛展开高度；
- * - 严格使用主题 CSS 变量与零 backdrop-filter，兼容 4 大主力主题、液态玻璃与浅/深色模式。
+ * - 严格使用主题 CSS 变量与零 backdrop-filter，兼容全部特色主题与浅/深色模式。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '@/components/Icon.vue'

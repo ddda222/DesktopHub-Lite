@@ -254,13 +254,6 @@ test('P1-5：离开清空 lastDomPointer 后，再次从顶部/左右侧移入�
   assert.equal(api.classifyDomApproach(null, { x: 330, y: 35 }, capsule), 'bottom')
 })
 
-test('P2-5：液态玻璃避让缓出曲线单调且端点精确对齐', () => {
-  assert.equal(api.evalDodgeEaseOut(0), 0)
-  assert.equal(api.evalDodgeEaseOut(1), 1)
-  const mid = api.evalDodgeEaseOut(0.5)
-  assert.ok(mid > 0.7 && mid < 0.95, `半程缓出进度应快速起步: ${mid}`)
-})
-
 test('方案 A 避让舞台宽度计算：center 双向/left&right 单向预留充足滑行通道，关闭避让时归零', () => {
   // avoidFullscreen 开启时返回 0，不扩宽舞台
   assert.equal(
@@ -347,17 +340,14 @@ test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台
   assert.match(mouseLeaveFn[0], /lastDomPointer\s*=\s*null/)
   // P2-3：卸载时发送 seq: 0 归零后端高水位
   assert.match(islandSrc, /onBeforeUnmount[\s\S]*syncCursorDodgeContext\(\{[\s\S]*seq:\s*0/)
-  // P2-5：液态玻璃切片使用平滑插值 dodgeVisualOffsetPx
-  assert.match(islandSrc, /baseX \+ dodgeVisualOffsetPx\.value/)
   // 第九轮热修复防回归：dodge-sliding 180ms 过渡曲线不被破坏，且 bold-variants.css 严禁覆写 .island-hit-area / .dodge-sliding
   assert.match(islandSrc, /\.island-hit-area\.dodge-sliding\s*\{[\s\S]*?transition:\s*transform 180ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/)
   const boldVariantsCss = readFileSync(new URL('../src/features/island/bold-variants.css', import.meta.url), 'utf8')
   assert.doesNotMatch(boldVariantsCss, /\.dodge-sliding|\.island-hit-area\s*\{/)
-  // 第九轮热修复防回归：方案 A 舞台扩容清除旧收缩阻断标记，拖动自愈与贴顶 0px topMargin 完备，且保留 P0-1 液态玻璃停帧护栏
+  // 第九轮热修复防回归：方案 A 舞台扩容清除旧收缩阻断标记，拖动自愈与贴顶 0px topMargin 完备
   assert.match(islandSrc, /if\s*\(stageGrowing\s*\|\|\s*resetWatermark\)\s*\{\s*geometryShrinking\s*=\s*false/)
   assert.match(islandSrc, /if\s*\(windowDragging\.value\s*&&\s*!\(event\.buttons\s*&\s*1\)\)/)
   assert.match(islandSrc, /topMargin:\s*\(\)\s*=>\s*\(isDockedTop\.value\s*\?\s*0\s*:\s*8\)/)
-  assert.match(islandSrc, /isLiquidGlassTransitioning\(\{/)
   const dragSrc = readFileSync(new URL('../src/lib/useWindowDrag.ts', import.meta.url), 'utf8')
   assert.match(dragSrc, /lostpointercapture/)
   assert.match(dragSrc, /topMargin === 0 && rawTop <= 24 \? 0 : rawTop/)

@@ -115,16 +115,6 @@ export interface SettingsSearchEntry {
 /** 静态设置全量索引：覆盖高频设置、5 套特色主题、避让/隐私/自启/快捷键/Orca 等 */
 export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   {
-    id: 'theme-liquid-glass',
-    title: '液态玻璃光学材质',
-    subtitle: '独立通透折射玻璃主题 · 边缘透镜与阻尼水波',
-    section: 'appearance',
-    sectionLabel: '外观与仪态',
-    zone: 'surface',
-    anchor: 'theme-selector',
-    keywords: ['玻璃', '液态玻璃', 'liquid-glass', 'glass', '折射', '材质', '透明', '主题']
-  },
-  {
     id: 'theme-styles',
     title: '主题模式与一机五魂风格',
     subtitle: '浅色 / 深色 / 星舰仪表 / 琥珀重工 / 像素掌机 / 蓝晒图纸 / 霓虹夜行',

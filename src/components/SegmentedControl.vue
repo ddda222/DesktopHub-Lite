@@ -1,10 +1,9 @@
 <script lang="ts">
-/** 分段单选按钮项：支持可选视觉分隔线、玻璃材质色调与微徽标。 */
+/** 分段单选按钮项：支持可选视觉分隔线与微徽标。 */
 export interface SegmentedOption<T extends string = string> {
   value: T
   label: string
   badge?: string
-  tone?: 'default' | 'glass'
   dividerBefore?: boolean
 }
 </script>
@@ -74,8 +73,7 @@ onBeforeUnmount(() => {
       <label
         class="seg-item"
         :class="{
-          'is-on': modelValue === opt.value,
-          'is-glass-option': opt.tone === 'glass'
+          'is-on': modelValue === opt.value
         }"
       >
         <input
@@ -93,7 +91,6 @@ onBeforeUnmount(() => {
           aria-hidden="true"
         />
         <span class="seg-text">
-          <span v-if="opt.tone === 'glass'" class="seg-glass-dot" aria-hidden="true" />
           <span class="seg-label-text">{{ opt.label }}</span>
           <span v-if="opt.badge" class="seg-badge">{{ opt.badge }}</span>
         </span>

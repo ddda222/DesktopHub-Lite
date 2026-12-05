@@ -306,7 +306,6 @@
   border-left: 1px dashed rgba(224, 242, 254, 0.52);
   background: transparent;
 }
-:root[data-theme='blueprint'] .settings-ui .seg-glass-dot,
 :root[data-theme='blueprint'] .settings-ui .seg-badge {
   border-radius: 1px;
 }

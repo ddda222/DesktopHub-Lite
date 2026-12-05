@@ -39,29 +39,7 @@ export interface ThemeMotionOverride {
 }
 
 /** 主题级动效覆盖表：未列出的主题即「无覆盖」。 */
-export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {
-  // [theme:racing] begin
-  // 疾速赛车：展开瞬间冲出（宽 180ms expo.out / 高 220ms power4.out，高延后 30ms），收起急刹零回弹；
-  // 磁吸高刚度（damping 34 / omega 9）；三段式全部 expo.out / 急刹 power3.in。
-  racing: {
-    preset: {
-      shellExpand: { duration: 0.18, ease: 'expo.out' },
-      shellExpandHeightDelay: 0.03,
-      shellCollapse: { duration: 0.16, ease: 'power3.in' },
-      switchKnob: { duration: 0.07, ease: 'power4.out' },
-      switchPressScale: { scaleX: 1.16, scaleY: 0.86 },
-      bounceHeadroom: 0
-    },
-    threeStageSpring: {
-      expand: { duration: 0.2, ease: 'expo.out', overshoot: false },
-      pulse: { duration: 0.18, ease: 'expo.out', overshoot: false },
-      'direct-jump': { duration: 0.18, ease: 'expo.out', overshoot: false },
-      collapse: { duration: 0.16, ease: 'power3.in', overshoot: false }
-    },
-    physics: { damping: 34, omega: 9 }
-  }
-  // [theme:racing] end
-}
+export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {}
 
 /**
  * 当前生效主题 id 的响应式来源（第十二轮接线修复）。

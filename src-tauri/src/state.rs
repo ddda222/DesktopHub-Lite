@@ -24,8 +24,6 @@ pub const THEME_PIXEL: &str = "pixel";
 pub const THEME_BLUEPRINT: &str = "blueprint";
 pub const THEME_NEON: &str = "neon";
 pub const THEME_SYSTEM: &str = "system";
-pub const THEME_LIQUID_GLASS: &str = "liquid-glass";
-pub const THEME_RACING: &str = "racing";
 
 pub fn valid_theme(theme: &str) -> bool {
     matches!(
@@ -38,15 +36,13 @@ pub fn valid_theme(theme: &str) -> bool {
             | THEME_BLUEPRINT
             | THEME_NEON
             | THEME_SYSTEM
-            | THEME_LIQUID_GLASS
-            | THEME_RACING
     )
 }
 
 /// 将已下线的旧版主题平滑映射到明/暗基线主题，确保旧配置文件或旧备份仍可无损加载。
 pub fn normalize_theme(theme: &str) -> String {
     match theme {
-        "liquid" => THEME_DARK.to_string(),
+        "liquid" | "liquid-glass" | "racing" => THEME_DARK.to_string(),
         "scroll" => THEME_LIGHT.to_string(),
         other if valid_theme(other) => other.to_string(),
         _ => THEME_DARK.to_string(),
@@ -357,5 +353,30 @@ mod tests {
         assert!(apply_demand_if_newer(&mut current, compat_zero));
         assert_eq!(current.seq, 0);
         assert!(current.tucked);
+    }
+
+    #[test]
+    fn removed_themes_gracefully_fallback_to_valid_defaults() {
+        for valid in [
+            THEME_SYSTEM,
+            THEME_LIGHT,
+            THEME_DARK,
+            THEME_MIDNIGHT,
+            THEME_MECHA,
+            THEME_PIXEL,
+            THEME_BLUEPRINT,
+            THEME_NEON,
+        ] {
+            assert!(valid_theme(valid), "保留主题应有效：{valid}");
+            assert_eq!(normalize_theme(valid), valid);
+        }
+
+        // 已删除的液态玻璃与疾速赛车主题不得再属于有效主题白名单，且启动加载时须平滑回退到默认深色
+        for removed in ["liquid-glass", "racing", "liquid", "unknown-theme"] {
+            assert!(!valid_theme(removed), "已移除或未知主题应无效：{removed}");
+            assert_eq!(normalize_theme(removed), THEME_DARK);
+        }
+        assert!(!valid_theme("scroll"));
+        assert_eq!(normalize_theme("scroll"), THEME_LIGHT);
     }
 }

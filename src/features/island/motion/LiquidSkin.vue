@@ -7,40 +7,6 @@ import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notc
 
 
 
-// [theme:racing] begin
-/** 疾速赛车悬浮形态：闭合前倾平行四边形（与贴顶轮廓同一套几何，四边参与描边）。 */
-function buildRacingFacePath(w: number, h: number, expandRatio: number, line: boolean, inset = 0.5): string {
-  const s = Math.max(0.25, inset)
-  const yTop = s
-  const yLip = Math.max(yTop + 1, h - s)
-  const lip = Math.min(line ? 0 : 4, (yLip - yTop) * 0.3)
-  const yMain = yLip - lip
-  const slant = Math.max(2, Math.min(line ? 6 : 14 + 8 * expandRatio, (w - 4) / 2, (yLip - yTop) * 0.9))
-  const chamfer = Math.min(4, slant * 0.5)
-  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - chamfer - 2))
-  const segs = [`M ${s} ${yTop}`, `H ${w - s}`, `L ${w - s - slant} ${yMain}`, `H ${s + lipW + chamfer}`]
-  if (lip > 0) segs.push(`L ${s + lipW} ${yLip}`, `H ${s}`)
-  segs.push('Z')
-  return segs.join(' ')
-}
-/** 悬浮形态顶边 1px 亮边（切面深度策略的一部分）。 */
-function buildRacingSheenPath(w: number, expandRatio: number, inset = 0.5): string {
-  const s = Math.max(0.25, inset)
-  const x1 = s + 2
-  const x2 = Math.max(x1, w - s - (14 + 8 * expandRatio) - 2)
-  return `M ${x1} ${s + 0.9} H ${x2}`
-}
-/** 悬浮形态底边微光高光线（避开下护板与进气口斜切）。 */
-function buildRacingHemPath(w: number, h: number, expandRatio: number, inset = 0.5): string {
-  const s = Math.max(0.25, inset)
-  const slant = 14 + 8 * expandRatio
-  const lipW = Math.max(4, Math.min(w * 0.42, w - slant - 6))
-  const x1 = s + lipW + 6
-  const x2 = Math.max(x1, w - s - slant - 6)
-  return x2 > x1 ? `M ${x1} ${h - s - 4.8} H ${x2}` : ''
-}
-// [theme:racing] end
-
 export type IslandVariant =
   | 'standard'
   | 'telemetry'
@@ -48,10 +14,6 @@ export type IslandVariant =
   | 'pixel'
   | 'blueprint'
   | 'neon'
-  | 'liquid-glass'
-  // [theme:racing] begin
-  | 'racing'
-  // [theme:racing] end
 export type BreathState = 'idle' | 'expanding' | 'working' | 'question'
 
 /** 悬浮形态下，标准圆角底座在几何运动时交由 CSS 图层承担；贴顶刘海形态与所有器物主题均逐帧绘制单路径 SVG。 */
@@ -67,7 +29,7 @@ const props = withDefaults(defineProps<{
   contourMode?: 'floating' | 'notch'
   /** 停靠位置（贴顶模式下决定左右肩部是否平直贴屏边） */
   anchor?: NotchAnchor
-  /** 可选自定义圆角半径（px）；floating 标准/液态玻璃分支优先采用，与 LiquidGlassBackdrop 对齐 */
+  /** 可选自定义圆角半径（px）；floating 标准分支优先采用 */
   radius?: number
   /** split 模式下方悬浮卡片样式（pixel 主题呈现暗绿液晶内屏硬边框） */
   splitCard?: boolean
@@ -283,64 +245,6 @@ watch(
   { flush: 'post' }
 )
 
-// [theme:racing] begin
-// 拉花流光：一条 3px 白色斜纹带沿顶边自左向右高速掠过（strokeDashoffset 420 → 0，260ms power3.out）。
-// 仅在展开瞬间与状态切换时挂载，动画结束立即卸载，稳态零开销。
-const rcStripeEl = ref<SVGPathElement | null>(null)
-const rcStripeActive = ref(false)
-let rcStripeTween: gsap.core.Tween | null = null
-
-function killRacingStripe(): void {
-  rcStripeTween?.kill()
-  rcStripeTween = null
-  if (rcStripeEl.value) {
-    gsap.killTweensOf(rcStripeEl.value)
-    gsap.set(rcStripeEl.value, { clearProps: 'strokeDasharray,strokeDashoffset,opacity' })
-  }
-  rcStripeActive.value = false
-}
-
-function playRacingStripe(): void {
-  if (props.variant !== 'racing' || props.shape === 'line' || isMotionReduced()) {
-    killRacingStripe()
-    return
-  }
-  killRacingStripe()
-  rcStripeActive.value = true
-  void nextTick(() => {
-    const el = rcStripeEl.value
-    if (!el || unmounted) {
-      rcStripeActive.value = false
-      return
-    }
-    gsap.set(el, { strokeDasharray: '120 420', strokeDashoffset: 420, opacity: 0.95 })
-    rcStripeTween = gsap.to(el, {
-      strokeDashoffset: 0,
-      duration: 0.26,
-      ease: 'power3.out',
-      onComplete: () => {
-        rcStripeTween = null
-        rcStripeActive.value = false
-      }
-    })
-  })
-}
-
-watch(
-  () => [props.variant, props.shape, props.breathState] as const,
-  ([variant, shape, state], prev) => {
-    if (variant !== 'racing') return
-    if (shape === 'line' || state === 'idle') {
-      killRacingStripe()
-      return
-    }
-    // 展开瞬间与每次状态切换各触发一次；同一状态内不重复。
-    if (!prev || prev[1] !== shape || prev[2] !== state) playRacingStripe()
-  },
-  { flush: 'post' }
-)
-// [theme:racing] end
-
 onMounted(() => {
   if (!svg.value) return
   const initialBox = svg.value.getBoundingClientRect()
@@ -370,9 +274,6 @@ onBeforeUnmount(() => {
   killBreathAnimation()
   if (reticlesEl.value) gsap.killTweensOf(reticlesEl.value)
   if (neonTubeEl.value) gsap.killTweensOf(neonTubeEl.value)
-  // [theme:racing] begin
-  killRacingStripe()
-  // [theme:racing] end
 })
 
 
@@ -380,7 +281,6 @@ const uid = useId().replace(/[^a-z0-9-]/gi, '')
 const gradient = 'island-hem-' + uid
 const gridPattern = 'island-grid-' + uid
 const neonGradient = 'island-neon-' + uid
-const glassRimGradient = 'island-glass-rim-' + uid
 
 /** 圆角矩形轮廓；霓虹灯管等圆角样式共用，半径按可用尺寸收紧。 */
 function roundedRect(x: number, y: number, w: number, h: number, r: number): string {
@@ -397,7 +297,7 @@ const contours = computed(() => {
   const midY = h / 2
   // 基于实际高度平滑插值 0..1 展开进度，消除展开/收起临界高度的边角参数阶跃。
   const expandRatio = Math.max(0, Math.min(1, (h - 34) / 86))
-  // 与 LiquidGlassBackdrop / CapsuleOrbitTrack 共享同一耳翼张力公式，零曲线微差
+  // 与 CapsuleOrbitTrack 共享同一耳翼张力公式，零曲线微差
   const autoEarTension = resolveAutoEarTension({
     line,
     expanded,
@@ -490,35 +390,6 @@ const contours = computed(() => {
       }
     }
 
-    // 第 0 步底座：5 套新主题贴顶形态的 extra / ruler 机关留空，轮廓走 notchPath.ts 的圆弧族。
-    // 第 1 步各主题 worker 只在自己标记块内追加 `else if (v === 'x') { ... }` 形态的独立分支。
-    // [theme:racing] begin
-    else if (v === 'racing') {
-      if (line) {
-        // 细线态：一条 2px 白色拉花线，右端带 6px 斜切（镜像锚点下在左端）。
-        const sx1 = props.anchor === 'right' ? bodyX2 - 6 : bodyX1 + 2
-        ruler = `M ${sx1} ${midY} H ${Math.max(sx1, props.anchor === 'right' ? bodyX1 + 6 : bodyX2 - 6)}`
-      } else {
-        // 速度线：左右两侧各 3 条 1px 水平短线，长度随 expandRatio 增长（收起 0 → 展开 18px），静止不动。
-        const len = 18 * expandRatio
-        if (len >= 1) {
-          const rows = [0.3, 0.5, 0.7]
-          const parts: string[] = []
-          for (const r of rows) {
-            const y = Math.round(h * r * 10) / 10
-            parts.push(`M ${bodyX1 + 3} ${y} H ${bodyX1 + 3 + len}`)
-            parts.push(`M ${Math.max(bodyX1 + 3 + len, bodyX2 - 3 - len)} ${y} H ${bodyX2 - 3}`)
-          }
-          extra = parts.join(' ')
-        }
-        // 拉花：3px 白色斜纹带沿顶边自左向右掠过（仅运动期挂载，见模板 .rc-stripe）。
-        const sx1 = bodyX1 + 4
-        const sx2 = Math.max(sx1, bodyX2 - 10)
-        ruler = `M ${sx1} ${Math.max(2.5, h * 0.5 - 1.5)} H ${sx2}`
-      }
-    }
-    // [theme:racing] end
-
     return {
       isNotch: true,
       fillPath: notch.fillPath,
@@ -598,38 +469,7 @@ const contours = computed(() => {
     return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: '', ruler: slots, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
   }
 
-  // 第 0 步底座：5 套新主题的悬浮形态分支留空，暂落到下方 standard 逻辑。
-  // 第 1 步各主题 worker 在自己的标记块内 `return { ... }`（facePath / strokePath / extra / ruler）即可接管。
-  // [theme:racing] begin
-  if (v === 'racing') {
-    // 悬浮形态：与贴顶轮廓同一套前倾平行四边形几何，四边参与描边（fillPath / strokePath 共用 facePath）。
-    const facePath = buildRacingFacePath(w, h, expandRatio, line, 0.5)
-    const sheen = buildRacingSheenPath(w, expandRatio, 0.5)
-    const hem = line ? '' : buildRacingHemPath(w, h, expandRatio, 0.5)
-    const slant = line ? 6 : 14 + 8 * expandRatio
-    const extra = line ? '' : `M ${slant + 6} ${h - 6} L ${slant + 2} ${h - 2} M ${slant + 11} ${h - 6} L ${slant + 7} ${h - 2} M ${slant + 16} ${h - 6} L ${slant + 12} ${h - 2}`
-    const ruler = line
-      ? `M 4 ${midY} H ${Math.max(4, w - slant - 4)}`
-      : `M 6 ${Math.max(3, h * 0.5 - 1.5)} H ${Math.max(6, w - slant - 8)}`
-    return {
-      isNotch: false,
-      fillPath: '',
-      strokePath: '',
-      face: `path('${facePath}')`,
-      facePath,
-      sheen: `path('${sheen}')`,
-      hem: hem ? `path('${hem}')` : `path('M 0 0 H 0')`,
-      extra,
-      ruler,
-      bodyMidX: w / 2,
-      bodyX1: 0,
-      bodyX2: w,
-      showDim: false
-    }
-  }
-  // [theme:racing] end
-
-  // standard / telemetry / liquid-glass（第 0 步：5 套新主题同样落在这里）
+  // standard / telemetry
   const defaultBaseRadius = v === 'telemetry'
     ? (line ? 4 : 10 + 2 * expandRatio)
     : (expanded ? 18 : line ? 5 : 24)
@@ -686,12 +526,6 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
         <stop offset="52%" stop-color="#a855f7" />
         <stop offset="100%" stop-color="#00f0ff" />
       </linearGradient>
-      <linearGradient v-if="props.variant === 'liquid-glass'" :id="glassRimGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="rgba(255, 255, 255, 0.56)" />
-        <stop offset="35%" stop-color="rgba(196, 224, 255, 0.24)" />
-        <stop offset="68%" stop-color="rgba(255, 255, 255, 0.14)" />
-        <stop offset="100%" stop-color="rgba(220, 238, 255, 0.42)" />
-      </linearGradient>
     </defs>
 
     <!-- 贴顶单路径：底色填充与外描边共享同一数学连续曲线，顶边无描边，零接缝 -->
@@ -700,7 +534,7 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
       <path v-if="props.variant === 'blueprint' && props.shape !== 'line'" class="bp-grid" :fill="`url(#${gridPattern})`" :d="contours.fillPath" />
       <path
         class="skin-stroke"
-        :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : props.variant === 'liquid-glass' ? `url(#${glassRimGradient})` : undefined"
+        :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : undefined"
         :d="contours.strokePath"
       />
       <path v-if="contours.hem" class="hem" :stroke="`url(#${gradient})`" :d="contours.hem" />
@@ -709,7 +543,7 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
     <!-- 悬浮形态（保持既有渲染零回归） -->
     <template v-else>
       <path class="skin"
-        :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : props.variant === 'liquid-glass' ? `url(#${glassRimGradient})` : undefined"
+        :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : undefined"
         :style="{ d: contours.face }" />
       <path v-if="props.variant === 'blueprint' && props.shape !== 'line'" class="bp-grid" :fill="`url(#${gridPattern})`" :style="{ d: contours.face }" />
       <path v-if="props.shape !== 'line' && props.variant !== 'blueprint' && props.variant !== 'neon'" class="sheen" :style="{ d: contours.sheen }" />
@@ -739,14 +573,6 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
     <!-- 霓虹夜行双色灯管与细线流光 -->
     <path v-if="props.variant === 'neon' && props.shape !== 'line' && contours.extra" ref="neonTubeEl" class="neon-tube" :stroke="`url(#${neonGradient})`" :d="contours.extra" />
     <path v-if="props.variant === 'neon' && props.shape === 'line'" class="neon-line" :stroke="`url(#${neonGradient})`" :d="contours.ruler" />
-
-    <!-- 第 0 步底座：5 套新主题的专属 SVG 机关节点留空；第 1 步各主题 worker 只在自己标记块内追加 <path class="x-…">。 -->
-    <!-- [theme:racing] begin -->
-    <!-- 疾速赛车：速度线（静止）与拉花流光（仅运动期挂载）；细线态为常驻 2px 白色拉花线 -->
-    <path v-if="props.variant === 'racing' && props.shape !== 'line' && contours.extra" class="rc-speedlines" :d="contours.extra" />
-    <path v-if="props.variant === 'racing' && props.shape !== 'line' && rcStripeActive && contours.ruler" ref="rcStripeEl" class="rc-stripe" :d="contours.ruler" />
-    <path v-if="props.variant === 'racing' && props.shape === 'line'" class="rc-stripe is-line" :d="contours.ruler" />
-    <!-- [theme:racing] end -->
 
     <!-- 单路径边缘微呼吸高光层（仅在展开轻扫 / working / question 态按需挂载） -->
     <path
@@ -779,12 +605,6 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 .variant-blueprint .skin-stroke { stroke:rgba(219, 238, 255, .74); stroke-width:1.25px; stroke-dasharray:7 3; stroke-linejoin:miter; }
 .variant-neon .skin,
 .variant-neon .skin-stroke { stroke-width:1.8px; }
-/* 液态玻璃主题底色完全交由独立底层 LiquidGlassBackdrop <canvas> 渲染，SVG 仅负责 1px 菲涅尔折光描边与顶/底镜面高光 */
-.variant-liquid-glass .skin,
-.variant-liquid-glass .skin-fill { fill:transparent; }
-.variant-liquid-glass .skin,
-.variant-liquid-glass .skin-stroke { stroke-width:1px; }
-.variant-liquid-glass .sheen { stroke:var(--glass-specular, rgba(255, 255, 255, 0.5)); stroke-width:1px; opacity:.95; }
 .sheen { fill:none; stroke:var(--island-top-sheen); stroke-width:1px; opacity:.85; }
 .hem { fill:none; stroke-width:1.2px; }
 .reticles { fill:none; stroke:var(--accent); stroke-width:1.35px; opacity:.82; stroke-linecap:square; }
@@ -805,16 +625,6 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 .variant-pixel .breath-rim { stroke:#a3e635; stroke-width:2px; stroke-linecap:square; stroke-linejoin:miter; }
 .variant-blueprint .breath-rim { stroke:#fde047; stroke-width:1.35px; stroke-linecap:square; stroke-linejoin:miter; }
 .variant-neon .breath-rim { stroke:#00f0ff; stroke-width:1.6px; }
-.variant-liquid-glass .breath-rim { stroke:rgba(240, 248, 255, 0.88); stroke-width:1.25px; }
-/* 第 0 步底座：5 套新主题的描边与 breath-rim 颜色留空；第 1 步各主题 worker 只在自己标记块内追加 .variant-x 规则。 */
-/* [theme:racing] begin */
-.variant-racing .skin,
-.variant-racing .skin-stroke { stroke:#f5f7fa; stroke-width:1px; stroke-linejoin:miter; stroke-linecap:butt; }
-.variant-racing .rc-speedlines { fill:none; stroke:#f5f7fa; stroke-width:1px; opacity:.34; stroke-linecap:butt; }
-.variant-racing .rc-stripe { fill:none; stroke:#f5f7fa; stroke-width:3px; stroke-linecap:butt; }
-.variant-racing .rc-stripe.is-line { stroke-width:2px; }
-.variant-racing .breath-rim { stroke:#ff2a2a; stroke-width:1.5px; stroke-linecap:square; stroke-linejoin:miter; }
-/* [theme:racing] end */
 .breath-rim.is-question { stroke:var(--warning, #fbbf24); }
 .variant-blueprint .breath-rim.is-question { stroke:#fde047; }
 .variant-pixel .breath-rim.is-question { stroke:#facc15; }

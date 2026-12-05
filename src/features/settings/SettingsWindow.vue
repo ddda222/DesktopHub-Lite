@@ -145,14 +145,13 @@ const baseThemeOptions: SegmentedOption<ThemeMode>[] = BASE_THEME_MODES.map(valu
   label: THEME_LABELS[value]
 }))
 
-/** 第二行：特色器物主题与独立液态玻璃材质主题。 */
+/** 第二行：五套特色器物主题。 */
 const styleThemeOptions: SegmentedOption<ThemeMode>[] = STYLE_THEME_MODES.map(value => {
   const meta = THEME_META[value]
   return {
     value,
     label: meta.label,
-    badge: meta.badge,
-    tone: meta.isMaterial ? 'glass' : 'default'
+    badge: meta.badge
   }
 })
 const motionOptions: { value: MotionMode; label: string }[] = MOTION_MODES.map(value => ({ value, label: MOTION_LABELS[value] }))
@@ -891,14 +890,14 @@ onBeforeUnmount(() => {
                     </div>
                     <div class="theme-row">
                       <div class="theme-row-head">
-                        <span class="theme-row-title">特色与材质主题</span>
-                        <span class="theme-row-hint">器物结构主题与独立液态玻璃光学材质</span>
+                        <span class="theme-row-title">特色主题</span>
+                        <span class="theme-row-hint">五套器物结构风格主题</span>
                       </div>
                       <SegmentedControl
                         :model-value="resolveActiveRowTheme(state.settings.theme, 'style')"
                         :options="styleThemeOptions"
                         name="settings-theme"
-                        label="特色与材质主题"
+                        label="特色主题"
                         @update:model-value="onThemeChange"
                       />
                     </div>

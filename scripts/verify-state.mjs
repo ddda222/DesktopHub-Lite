@@ -1449,103 +1449,34 @@ const themesCtx = { exports: {} }
 vm.runInNewContext(themesMod, themesCtx)
 const themesApi = themesCtx.exports
 
-await test('液态玻璃主题注册顺序、标签、暗色归属与旧配置兼容保持完整', () => {
+await test('主题注册顺序、标签、暗色归属与已删除主题平滑回退保持完整', () => {
   assert.deepEqual([...themesApi.THEME_MODES], [
-    'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass',
-    'racing'
+    'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon'
   ])
-  // 第十二轮新主题（疾速赛车）：深色、属特色主题行、非材质主题
-  for (const mode of ['racing']) {
+  for (const mode of ['midnight', 'mecha', 'pixel', 'blueprint', 'neon']) {
     assert.equal(themesApi.isDarkThemeMode(mode), true)
     assert.equal(themesApi.isStyleThemeMode(mode), true)
-    assert.equal(themesApi.isMaterialThemeMode(mode), false)
     assert.equal(themesApi.THEME_META[mode].row, 'style')
     assert.equal(themesApi.THEME_META[mode].category, 'style')
   }
-  assert.equal(themesApi.THEME_LABELS['liquid-glass'], '液态玻璃')
-  assert.equal(themesApi.isDarkThemeMode('liquid-glass'), true)
+  // 已删除的液态玻璃与疾速赛车主题平滑回退至默认深色，绝不抛错或残留无效枚举
+  assert.equal(themesApi.isThemeMode('liquid-glass'), false)
+  assert.equal(themesApi.isThemeMode('racing'), false)
   assert.equal(themesApi.normalizeThemeMode('liquid'), 'dark')
-  assert.equal(themesApi.normalizeThemeMode('liquid-glass'), 'liquid-glass')
+  assert.equal(themesApi.normalizeThemeMode('liquid-glass'), 'dark')
+  assert.equal(themesApi.normalizeThemeMode('racing'), 'dark')
+  assert.equal(themesApi.normalizeThemeMode('scroll'), 'light')
 
   const state = { ui: {}, settings: {} }
   const storeApi = subject(['applyUiState'], { state })
   storeApi.applyUiState({ theme: 'liquid-glass' })
-  assert.equal(state.settings.theme, 'liquid-glass')
+  assert.equal(state.settings.theme, 'dark')
+  storeApi.applyUiState({ theme: 'racing' })
+  assert.equal(state.settings.theme, 'dark')
   storeApi.applyUiState({ theme: 'liquid' })
   assert.equal(state.settings.theme, 'dark')
-})
-
-const liquidGlassMathSource = fs.readFileSync(new URL('../src/features/island/liquidGlassMath.ts', import.meta.url), 'utf8')
-const liquidGlassMathMod = ts.transpileModule(liquidGlassMathSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const liquidGlassMathCtx = { exports: {}, Uint8ClampedArray }
-vm.runInNewContext(liquidGlassMathMod, liquidGlassMathCtx)
-const liquidGlassMathApi = liquidGlassMathCtx.exports
-
-await test('液态玻璃数学工具：自适应暗罩插值、均值渐变兜底与 RGBA Base64 安全解码', () => {
-  assert.equal(liquidGlassMathApi.LIQUID_GLASS_SCRIM_MIN, 0.38)
-  assert.equal(liquidGlassMathApi.LIQUID_GLASS_SCRIM_MAX, 0.62)
-
-  // 暗底 / 亮底阈值与中间平滑插值及非有限数兜底
-  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(0), 0.38)
-  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(0.15), 0.38)
-  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(0.85), 0.62)
-  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(1), 0.62)
-  assert.ok(Math.abs(liquidGlassMathApi.computeLiquidGlassScrimAlpha(0.5) - 0.5) < 1e-9)
-  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(Number.NaN), 0.48)
-  assert.equal(liquidGlassMathApi.computeLiquidGlassScrimAlpha(Number.POSITIVE_INFINITY), 0.48)
-
-  // 纯黑与纯白兜底渐变：保留玻璃通透感与文字可读性，绝不出现纯黑或纯白
-  const darkGrad = liquidGlassMathApi.buildLiquidGlassFallbackGradient([0, 0, 0], 0)
-  const whiteGrad = liquidGlassMathApi.buildLiquidGlassFallbackGradient([255, 255, 255], 1)
-  const blueGrad = liquidGlassMathApi.buildLiquidGlassFallbackGradient([40, 120, 220], 0.5)
-  assert.equal(darkGrad.scrimAlpha, 0.38)
-  assert.equal(whiteGrad.scrimAlpha, 0.62)
-  assert.ok(Math.abs(blueGrad.scrimAlpha - 0.5) < 1e-9)
-  for (const grad of [darkGrad, whiteGrad, blueGrad]) {
-    for (const color of [grad.topColor, grad.midColor, grad.bottomColor]) {
-      const m = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([0-9.]+)\)$/.exec(color)
-      assert.ok(m, `渐变色格式应为 rgba(): ${color}`)
-      const rgb = [Number(m[1]), Number(m[2]), Number(m[3])]
-      assert.ok(rgb.some((c) => c > 0), `不应退化为纯黑: ${color}`)
-      assert.ok(rgb.some((c) => c < 255), `不应退化为纯白: ${color}`)
-    }
-  }
-
-  // Base64 RGBA 解码：正常解码、长度不匹配、非法字符与异常填充拦截
-  const sampleBytes = [255, 128, 64, 255, 1, 2, 3, 4]
-  const sampleB64 = Buffer.from(sampleBytes).toString('base64')
-  const decoded = liquidGlassMathApi.decodeRgbaBase64(sampleB64, 8)
-  assert.ok(decoded instanceof Uint8ClampedArray)
-  assert.deepEqual([...decoded], sampleBytes)
-  assert.equal(liquidGlassMathApi.decodeRgbaBase64(sampleB64, 4), null)
-  assert.equal(liquidGlassMathApi.decodeRgbaBase64('', 4), null)
-  assert.equal(liquidGlassMathApi.decodeRgbaBase64(sampleB64, 0), null)
-  assert.equal(liquidGlassMathApi.decodeRgbaBase64('!@#$', 3), null)
-  assert.equal(liquidGlassMathApi.decodeRgbaBase64('A===', 1), null)
-  assert.equal(liquidGlassMathApi.decodeRgbaBase64('AA=A', 2), null)
-})
-await test('独立液态玻璃主题：三形态同源 SVG 裁切、防模糊铁律与无截图副作用', () => {
-  const notchSource = fs.readFileSync(new URL('../src/features/island/notchPath.ts', import.meta.url), 'utf8')
-  const notchMod = ts.transpileModule(notchSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  const notchCtx = { exports: {} }
-  vm.runInNewContext(notchMod, notchCtx)
-  for (const anchor of ['left', 'center', 'right']) {
-    const res = notchCtx.exports.buildNotchPath({ width: 528, height: 48, variant: 'liquid-glass', anchor, expandRatio: 0.4, line: false })
-    assert.ok(res.fillPath.startsWith('M 0 0') && res.fillPath.endsWith('Z'))
-    assert.equal(res.fillPath.includes('NaN'), false)
-    assert.ok(res.strokePath.length > 10)
-  }
-  const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
-  const backdropSource = fs.readFileSync(new URL('../src/features/island/motion/LiquidGlassBackdrop.vue', import.meta.url), 'utf8')
-  assert.ok(islandSource.includes('LiquidGlassBackdrop'))
-  assert.ok(islandSource.includes('island-liquid-glass'))
-  assert.ok(islandSource.includes('liquidGlassSplitTopSlice') && islandSource.includes('liquidGlassSplitCardSlice'))
-  const backdropStyle = backdropSource.split('<style')[1] ?? ''
-  assert.ok(backdropSource.includes('<canvas') && backdropSource.includes('clipPath'))
-  assert.ok(backdropSource.includes('ResizeObserver') && backdropSource.includes('devicePixelRatio'))
-  assert.ok(backdropSource.includes('radius?: number'))
-  assert.equal(backdropStyle.includes('will-change'), false)
-  assert.equal(backdropStyle.includes('filter: blur'), false)
+  storeApi.applyUiState({ theme: 'midnight' })
+  assert.equal(state.settings.theme, 'midnight')
 })
 
 await test('第六轮复审回归：脉冲悬停继承暂停、directJumpHold 防回缩、可见性同步与四主题两翼居中叠加', () => {
@@ -1621,13 +1552,12 @@ await test('第六轮二次复审回归：activateCapsule 直跳锁、右键快�
   assert.equal(islandSource.includes('quickMenuOpen'), false, '胶囊右键快捷菜单状态 quickMenuOpen 应已彻底删除')
   assert.equal(islandSource.includes('capsule-quick-menu'), false, '胶囊右键快捷菜单模板应已彻底删除')
 
-  // 3) LiquidSkin 支持可选 radius 并与 LiquidGlassBackdrop 透传对齐；split 卡片使用固定圆角防收起跳变
+  // 3) LiquidSkin 支持可选 radius；split 卡片使用固定圆角防收起跳变
   assert.ok(liquidSkinSource.includes('radius?: number'), 'LiquidSkin 应声明可选 radius prop')
-  assert.ok(liquidSkinSource.includes("v !== 'telemetry' && typeof props.radius === 'number'"), 'LiquidSkin 应在 floating 标准/liquid-glass 分支优先采用 props.radius')
+  assert.ok(liquidSkinSource.includes("v !== 'telemetry' && typeof props.radius === 'number'"), 'LiquidSkin 应在 floating 标准分支优先采用 props.radius')
   const liquidSkinBlock = islandSource.match(/<LiquidSkin\s+v-if="!isSplit"[\s\S]*?\/>/)
-  assert.ok(liquidSkinBlock && liquidSkinBlock[0].includes(':radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"'), '主壳体 LiquidSkin 应透传与 LiquidGlassBackdrop 同源的 radius')
-  // 第十二轮：该 if 链已改为按变体查表 floatingShellRadius[variant]（与另一处 :corner-radius 同源），standard 仍为 18。
-  assert.ok(islandSource.includes(':radius="floatingShellRadius[variant]"'), 'split 分体卡片 LiquidGlassBackdrop 应使用固定卡片圆角查表')
+  assert.ok(liquidSkinBlock && liquidSkinBlock[0].includes(':radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"'), '主壳体 LiquidSkin 应透传 radius')
+  assert.ok(islandSource.includes(':corner-radius="floatingShellRadius[variant]"'), 'split 分体卡片 GlassLight 应使用固定卡片圆角查表')
   assert.ok(islandSource.includes('standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,') && islandSource.includes('floatingShellRadius'), 'floatingShellRadius 应保持既有各变体圆角数值')
 
   // 4) suppressed 清空悬停态时恢复脉冲倒计时；手动刷新返回空列表时保留缓存账号

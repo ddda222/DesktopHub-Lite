@@ -94,7 +94,7 @@ test('normalizeEarTension 边界钳位与非有限数值回落', () => {
 })
 
 test('圆弧族在 earTension = 0.2 / 0.55 / 0.92 下生成 C 指令且 fillPath 与 strokePath 坐标严格一致', () => {
-  const roundedVariants = ['standard', 'telemetry', 'neon', 'liquid-glass']
+  const roundedVariants = ['standard', 'telemetry', 'neon']
   const tensions = [0.2, 0.55, 0.92]
 
   for (const variant of roundedVariants) {
@@ -173,7 +173,7 @@ test('computeFluidEarBeziers G1 切线连续性、镜像对称与 Win32 HRGN 外
 })
 
 test('三种停靠（left / center / right）在全部圆弧族下贴屏边无多余外扩且坐标不出界', () => {
-  const roundedVariants = ['standard', 'telemetry', 'neon', 'liquid-glass']
+  const roundedVariants = ['standard', 'telemetry', 'neon']
   const width = 280
   const height = 64
 
@@ -249,99 +249,6 @@ test('mecha / blueprint / pixel 保持自身硬朗折线/阶梯语言不被圆�
       }
     }
   }
-})
-
-test('racing 轮廓断言', () => {
-  // [theme:racing] begin
-  const anchors = ['left', 'center', 'right']
-  const ratios = [0, 0.25, 0.5, 0.75, 1]
-  const width = 300
-  // 把 M/L/H/V 路径展开成折线顶点序列，便于验证形状特征。
-  const polyline = pathStr => {
-    const tokens = pathStr.trim().split(/\s+/)
-    const pts = []
-    let x = 0
-    let y = 0
-    for (let i = 0; i < tokens.length; i++) {
-      const cmd = tokens[i]
-      if (cmd === 'M' || cmd === 'L') {
-        x = Number(tokens[++i])
-        y = Number(tokens[++i])
-        pts.push([x, y])
-      } else if (cmd === 'H') {
-        x = Number(tokens[++i])
-        pts.push([x, y])
-      } else if (cmd === 'V') {
-        y = Number(tokens[++i])
-        pts.push([x, y])
-      }
-    }
-    return pts
-  }
-  for (const anchor of anchors) {
-    for (const expandRatio of ratios) {
-      for (const line of [false, true]) {
-        const height = line ? 6 : 34 + 86 * expandRatio
-        const res = notch.buildNotchPath({ width, height, variant: 'racing', anchor, expandRatio, line })
-        const tag = `racing/${anchor}/ratio=${expandRatio}/line=${line}`
-        // 全直线：不得出现 C / A / Q 曲线
-        assert.equal(/[CAQ]\s/.test(res.strokePath), false, `${tag} strokePath 应为全直线`)
-        assert.equal(/[CAQ]\s/.test(res.fillPath), false, `${tag} fillPath 应为全直线`)
-        // 坐标合法、不出界
-        for (const n of [...extractPathNumbers(res.strokePath), ...extractPathNumbers(res.fillPath)]) {
-          assert.ok(Number.isFinite(n) && n >= 0, `${tag} 出现非法或负坐标 ${n}`)
-          assert.ok(n <= Math.max(width, height), `${tag} 坐标 ${n} 超出外壳包围盒`)
-        }
-        // HRGN 外包矩形完整覆盖轮廓：无融合耳翼
-        assert.equal(res.metrics.earLeft, 0, `${tag} earLeft 必须为 0`)
-        assert.equal(res.metrics.earRight, 0, `${tag} earRight 必须为 0`)
-
-        const pts = polyline(res.strokePath)
-        const xs = pts.map(p => p[0])
-        const ys = pts.map(p => p[1])
-        assert.ok(Math.min(...xs) >= 0 && Math.max(...xs) <= width, `${tag} x 越界`)
-        assert.ok(Math.min(...ys) >= 0 && Math.max(...ys) <= height, `${tag} y 越界`)
-        // 顶边贴屏：描边起点 y 等于描边内缩（细线态顶边不描）
-        assert.ok(Math.abs(pts[0][1] - 0.5) < 1e-9, `${tag} 顶边应贴屏 y=0.5`)
-        // 单路径原则：fillPath 必须包含 strokePath 去掉起点后的全部顶点（严格共线，零接缝）
-        const strokeTail = res.strokePath.slice(res.strokePath.indexOf('L '))
-        assert.equal(res.fillPath.includes(strokeTail), true, `${tag} fillPath 与 strokePath 必须共线`)
-
-        if (!line) {
-          // 前倾平行四边形：斜边水平投影 = 14 + 8 * expandRatio，且只向内收
-          const slant = 14 + 8 * expandRatio
-          const topX = anchor === 'right' ? slant : width
-          const botX = anchor === 'right' ? 0 : width - slant
-          assert.equal(pts[0][0], topX, `${tag} 斜边顶端 x`)
-          assert.equal(pts[1][0], botX, `${tag} 斜边底端 x`)
-          assert.ok(pts[1][1] > pts[0][1], `${tag} 斜边必须自顶向下`)
-          // 下护板（前唇）：4px 高，位于斜边对侧靠屏幕外的一端
-          const lipY = Math.max(...ys)
-          assert.ok(Math.abs(lipY - (height - 0.5)) < 1e-9, `${tag} 护板底边应贴 y=h-0.5`)
-          assert.ok(Math.abs((lipY - pts[1][1]) - 4) < 1e-9, `${tag} 护板高度应为 4px`)
-          // 垂直切口：与斜边相对的那一端必须是竖直段（贴屏侧不描边时在 fillPath 中闭合）
-          const fillPts = polyline(res.fillPath)
-          const all = [...pts, ...fillPts]
-          const vertical = all.filter((p, i) => i > 0 && p[0] === all[i - 1][0])
-          assert.ok(vertical.length >= 1, `${tag} 必须存在垂直切口段`)
-          if (anchor !== 'right') {
-            assert.equal(pts[pts.length - 1][0], 0, `${tag} 垂直切口必须落在 x=0`)
-          }
-        } else {
-          // 细线态：右端 6px 斜切（左倾镜像时在左端），无护板
-          const slant = 6
-          // 细线态只有 5px 可用高度，斜边按高度比例收窄（上限 6px）。
-          const lineSlant = Math.min(slant, (height - 1) * 0.9, (width - 4) / 2)
-          const topX = anchor === 'right' ? lineSlant : width
-          const botX = anchor === 'right' ? 0 : width - lineSlant
-          assert.equal(pts[0][0], topX, `${tag} 细线态斜边顶端 x`)
-          assert.equal(pts[1][0], botX, `${tag} 细线态斜边底端 x`)
-          assert.equal(Math.max(...ys) - Math.min(...ys) > 1, true, `${tag} 细线态应保留可读高度`)
-        }
-      }
-    }
-  }
-  // [theme:racing] end
 })
 
 if (failed > 0) {

@@ -78,14 +78,11 @@ const themeMaterials: Record<ThemeMode, { orb: string; desc: string }> = {
   system: { orb: 'radial-gradient(circle at 30% 30%, #ffffff, #64748b 58%, #0f172a)', desc: '钛灰液态银' },
   light: { orb: 'radial-gradient(circle at 30% 30%, #ffffff, #dbeafe 60%, #93c5fd)', desc: '冰透白水晶' },
   dark: { orb: 'radial-gradient(circle at 30% 30%, #e2e8f0, #334155 55%, #090d16)', desc: '曜石液态汞' },
-  // 第十二轮新主题：取 src/styles/racing.css 顶部令牌块的 3 个代表色。
-  racing: { orb: 'radial-gradient(circle at 30% 30%, #f5f7fa, #ff2a2a 55%, #08090b)', desc: '起跑灯红' },
   midnight: { orb: 'radial-gradient(circle at 30% 30%, #e0f2fe, #38bdf8 52%, #082042)', desc: '深海蓝琉璃' },
   mecha: { orb: 'radial-gradient(circle at 30% 30%, #fef3c7, #f59e0b 54%, #451a03)', desc: '熔融琥珀金' },
   pixel: { orb: 'radial-gradient(circle at 30% 30%, #ecfccb, #84cc16 54%, #14532d)', desc: '荧光绿琉璃' },
   blueprint: { orb: 'radial-gradient(circle at 30% 30%, #f0f9ff, #38bdf8 52%, #0c4a6e)', desc: '普鲁士光学蓝' },
-  neon: { orb: 'radial-gradient(circle at 30% 30%, #fce7f3, #ec4899 50%, #22d3ee)', desc: '赛博色散铬' },
-  'liquid-glass': { orb: 'radial-gradient(circle at 28% 28%, #ffffff, #bae6fd 48%, #1e293b)', desc: '晶透液态玻璃' }
+  neon: { orb: 'radial-gradient(circle at 30% 30%, #fce7f3, #ec4899 50%, #22d3ee)', desc: '赛博色散铬' }
 }
 
 const motionCurves: Record<MotionMode, string> = {
@@ -481,10 +478,10 @@ onBeforeUnmount(() => {
               </div>
               <div class="theme-group">
                 <div class="theme-group-head">
-                  <span class="theme-group-title">特色与材质主题</span>
-                  <span class="theme-group-hint">器物结构主题与独立液态玻璃</span>
+                  <span class="theme-group-title">特色主题</span>
+                  <span class="theme-group-hint">五套器物结构风格主题</span>
                 </div>
-                <div class="theme-matrix" role="radiogroup" aria-label="特色与材质主题">
+                <div class="theme-matrix" role="radiogroup" aria-label="特色主题">
                   <button
                     v-for="mode in STYLE_THEME_MODES"
                     :key="mode"
@@ -493,8 +490,7 @@ onBeforeUnmount(() => {
                     :aria-checked="resolveActiveRowTheme(state.settings.theme, 'style') === mode"
                     class="theme-swatch"
                     :class="{
-                      'is-active': resolveActiveRowTheme(state.settings.theme, 'style') === mode,
-                      'is-material': THEME_META[mode].isMaterial
+                      'is-active': resolveActiveRowTheme(state.settings.theme, 'style') === mode
                     }"
                     @click="pickTheme(mode, $event)"
                   >

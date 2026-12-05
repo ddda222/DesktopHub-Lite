@@ -23,7 +23,8 @@ static PRIVACY_STATE: Mutex<CapturePrivacyState> = Mutex::new(CapturePrivacyStat
 /// 权威隐身只读镜像：仅当全部既有窗口均受保护时为 `true`，关闭瞬间先置 `false` 再恢复 `WDA_NONE`。
 static ALL_PROTECTED: AtomicBool = AtomicBool::new(false);
 
-/// 查询当前是否已确认全窗口受 `WDA_EXCLUDEFROMCAPTURE` 保护（供液态玻璃 `gdi-stealth` 判定使用）。
+/// 查询当前是否已确认全窗口受 `WDA_EXCLUDEFROMCAPTURE` 保护。
+#[allow(dead_code)]
 pub fn is_all_protected() -> bool {
     ALL_PROTECTED.load(Ordering::SeqCst)
 }
@@ -138,7 +139,7 @@ where
     let prev_protected = guard.all_protected;
 
     if !enabled {
-        // 关闭隐身瞬间先置 false，确保 liquid_glass 绝不在窗口恢复 WDA_NONE 期间误入 gdi-stealth。
+        // 关闭隐身瞬间先置 false，确保防截屏受保护状态与窗口恢复 WDA_NONE 严格一致。
         all_protected_flag.store(false, Ordering::SeqCst);
         guard.all_protected = false;
         guard.desired_enabled = Some(false);

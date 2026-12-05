@@ -58,38 +58,28 @@ test('BASE_THEME_MODES 与 STYLE_THEME_MODES 互不相交且并集严格等于 T
   }
   assert.deepEqual([...themes.BASE_THEME_MODES], ['system', 'light', 'dark'])
   assert.deepEqual([...themes.STYLE_THEME_MODES], [
-    'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass',
-    'racing'
+    'midnight', 'mecha', 'pixel', 'blueprint', 'neon'
   ])
 })
 
-test('liquid-glass 归属特色与材质主题行，且具备深色与独立材质语义', () => {
-  assert.equal(themes.STYLE_THEME_MODES.includes('liquid-glass'), true)
-  assert.equal(themes.BASE_THEME_MODES.includes('liquid-glass'), false)
-  assert.equal(themes.isStyleThemeMode('liquid-glass'), true)
-  assert.equal(themes.isBaseThemeMode('liquid-glass'), false)
-  assert.equal(themes.isDarkThemeMode('liquid-glass'), true)
-  assert.equal(themes.isMaterialThemeMode('liquid-glass'), true)
-  assert.equal(themes.getThemeRow('liquid-glass'), 'style')
+test('已移除主题（liquid-glass / racing）不再属于有效白名单，且保留主题元数据完整', () => {
+  for (const removed of ['liquid-glass', 'racing']) {
+    assert.equal(themes.THEME_MODES.includes(removed), false, `THEME_MODES 不应包含已移除主题 ${removed}`)
+    assert.equal(themes.STYLE_THEME_MODES.includes(removed), false, `STYLE_THEME_MODES 不应包含已移除主题 ${removed}`)
+    assert.equal(themes.BASE_THEME_MODES.includes(removed), false, `BASE_THEME_MODES 不应包含已移除主题 ${removed}`)
+    assert.equal(themes.isThemeMode(removed), false, `isThemeMode(${removed}) 应返回 false`)
+    assert.equal(themes.THEME_META[removed], undefined, `THEME_META 不应残留 ${removed}`)
+  }
 
-  const glassMeta = themes.THEME_META['liquid-glass']
-  assert.equal(glassMeta.category, 'material')
-  assert.equal(glassMeta.isMaterial, true)
-  assert.equal(glassMeta.badge, '材质')
-  assert.equal(glassMeta.row, 'style')
-
-  // 非材质主题均应标记 isMaterial === false
   for (const mode of themes.THEME_MODES) {
     const meta = themes.THEME_META[mode]
     assert.ok(meta, `缺少 THEME_META[${mode}]`)
-    if (mode !== 'liquid-glass') {
-      assert.equal(themes.isMaterialThemeMode(mode), false)
-      assert.equal(meta.isMaterial, false)
-    }
+    assert.equal(meta.row, themes.isBaseThemeMode(mode) ? 'base' : 'style')
+    assert.equal(meta.category, themes.isBaseThemeMode(mode) ? 'base' : 'style')
   }
 })
 
-test('resolveActiveRowTheme 对全部 9 个主题严格单选互斥', () => {
+test('resolveActiveRowTheme 对全部 8 个保留主题严格单选互斥', () => {
   for (const mode of themes.THEME_MODES) {
     const baseVal = themes.resolveActiveRowTheme(mode, 'base')
     const styleVal = themes.resolveActiveRowTheme(mode, 'style')
@@ -106,24 +96,29 @@ test('resolveActiveRowTheme 对全部 9 个主题严格单选互斥', () => {
   }
 
   // 关键边界显式校验
-  assert.equal(themes.resolveActiveRowTheme('liquid-glass', 'base'), null)
-  assert.equal(themes.resolveActiveRowTheme('liquid-glass', 'style'), 'liquid-glass')
+  assert.equal(themes.resolveActiveRowTheme('neon', 'base'), null)
+  assert.equal(themes.resolveActiveRowTheme('neon', 'style'), 'neon')
   assert.equal(themes.resolveActiveRowTheme('system', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('light', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('dark', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('dark', 'base'), 'dark')
 })
 
-test('向后兼容校验：normalizeThemeMode 与 isThemeMode 保持既有行为', () => {
-  assert.equal(themes.isThemeMode('liquid-glass'), true)
+test('旧配置优雅回退：已删除主题 ID 平滑回退到有效默认主题', () => {
+  assert.equal(themes.isThemeMode('dark'), true)
+  assert.equal(themes.isThemeMode('liquid-glass'), false)
+  assert.equal(themes.isThemeMode('racing'), false)
   assert.equal(themes.isThemeMode('unknown-theme'), false)
   assert.equal(themes.normalizeThemeMode('liquid'), 'dark')
+  assert.equal(themes.normalizeThemeMode('liquid-glass'), 'dark')
+  assert.equal(themes.normalizeThemeMode('racing'), 'dark')
   assert.equal(themes.normalizeThemeMode('scroll'), 'light')
-  assert.equal(themes.normalizeThemeMode('liquid-glass'), 'liquid-glass')
+  assert.equal(themes.normalizeThemeMode('unknown-theme'), 'dark')
   assert.equal(themes.normalizeThemeMode(null), 'dark')
+  assert.equal(themes.normalizeThemeMode(undefined), 'dark')
 })
 
-test('源码回归检查：设置窗、液态实验台与浏览器预览均采用两行互斥结构', () => {
+test('源码回归检查：设置窗、实验台与浏览器预览均采用两行互斥结构', () => {
   const settingsVue = fs.readFileSync(new URL('../src/features/settings/SettingsWindow.vue', import.meta.url), 'utf8')
   const labVue = fs.readFileSync(new URL('../src/windows/InteractiveSettingsLab.vue', import.meta.url), 'utf8')
   const previewVue = fs.readFileSync(new URL('../src/windows/BrowserPreview.vue', import.meta.url), 'utf8')
@@ -139,18 +134,16 @@ test('源码回归检查：设置窗、液态实验台与浏览器预览均采�
     assert.equal(source.includes('resolveActiveRowTheme'), true, `${fileName} 未使用 resolveActiveRowTheme`)
   }
 
-  // SettingsWindow.vue 需具备共享 radio name、两行语义标签及材质分隔线配置
+  // SettingsWindow.vue 需具备共享 radio name 与两行语义标签
   assert.equal(settingsVue.includes('label="基础深浅色"'), true)
-  assert.equal(settingsVue.includes('label="特色与材质主题"'), true)
+  assert.equal(settingsVue.includes('label="特色主题"'), true)
   assert.equal((settingsVue.match(/name="settings-theme"/g) ?? []).length, 2)
   assert.equal(settingsVue.includes("resolveActiveRowTheme(state.settings.theme, 'base')"), true)
   assert.equal(settingsVue.includes("resolveActiveRowTheme(state.settings.theme, 'style')"), true)
 
-  // SegmentedControl.vue 需支持可空 modelValue、分隔线、玻璃色调点与微徽标
+  // SegmentedControl.vue 需支持可空 modelValue、分隔线与微徽标
   assert.equal(segVue.includes('modelValue?: T | null'), true)
   assert.equal(segVue.includes('seg-divider'), true)
-  assert.equal(segVue.includes('is-glass-option'), true)
-  assert.equal(segVue.includes('seg-glass-dot'), true)
   assert.equal(segVue.includes('seg-badge'), true)
 })
 

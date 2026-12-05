@@ -265,13 +265,3 @@ export function computeDodgeStageMinWidth(input: DodgeStageWidthInput): number {
   const neededEven = needed % 2 === 0 ? needed : needed + 1
   return Math.min(maxAllowed, neededEven)
 }
-
-/**
- * 与 `.dodge-sliding` CSS `cubic-bezier(0.22, 1, 0.36, 1)` 匹配的平滑缓出曲线，
- * 用于 `liquid-glass` 避让过渡期同步插值背景采样切片。
- */
-export function evalDodgeEaseOut(progress: number): number {
-  const t = Math.max(0, Math.min(1, progress))
-  // 1 - (1 - t)^3 高度逼近 cubic-bezier(0.22, 1, 0.36, 1) 的快速起步平滑减速特征
-  return 1 - Math.pow(1 - t, 3)
-}

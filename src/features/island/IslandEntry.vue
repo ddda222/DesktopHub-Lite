@@ -9,7 +9,6 @@ import { animateFlipFromState, animateScrambleText, captureFlipSnapshot, Flip, g
 import Icon from '@/components/Icon.vue'
 import InlineToastBar from '@/components/InlineToastBar.vue'
 import GlassLight from '@/components/GlassLight.vue'
-import LiquidGlassBackdrop from './motion/LiquidGlassBackdrop.vue'
 import LiquidSkin, { type IslandVariant } from './motion/LiquidSkin.vue'
 import {
   buildNotchPath,
@@ -18,7 +17,6 @@ import {
   resolveAutoEarTension,
   type NotchAnchor
 } from './notchPath'
-import { isLiquidGlassTransitioning } from './liquidGlassShader'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import ApprovalPrompt from './ApprovalPrompt.vue'
 import OrcaActivityCard from './OrcaActivityCard.vue'
@@ -111,7 +109,6 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import {
   activateOrcaWorktree,
-  fetchLiquidGlassSnapshot,
   fetchOrcaAccountsSnapshot,
   invokeHost,
   isDesktop,
@@ -123,7 +120,6 @@ import {
   syncCursorDodgeContext,
   syncProviderDemand,
   type BarRegion,
-  type LiquidGlassFrame,
   type OrcaAccountItem,
   type OrcaAccountsSnapshot,
   type OrcaPulseNotice,
@@ -137,7 +133,6 @@ import {
   computeCapsuleBaseRect,
   computeDodgeReturnEnvelope,
   computeDodgeStageMinWidth,
-  evalDodgeEaseOut,
   idleDodgeState,
   shouldAcceptDodgeStateSeq,
   shouldAllowHoverExpand,
@@ -176,50 +171,6 @@ import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/moti
 
 
 
-
-// [theme:racing] begin
-// 疾速赛车右翼计时器（rc-lap）：0:00.0 等宽斜体数字，显示当前任务已运行秒数（runTask 运行中）或遥测段数。
-// 1s 定时器只在 working 态挂载；离开 working 态或组件卸载立即清理，稳态零定时器。
-const rcLapSeconds = ref(0)
-function rcFormatLap(seconds: number): string {
-  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
-  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}.0`
-}
-const rcLapText = computed(() => rcFormatLap(rcLapSeconds.value))
-/** level-hot（任一遥测段告警为 hot）时计时器变黄并加粗。 */
-const rcLapHot = computed(() => !!telemetryReadout.value?.segments.some(seg => seg.alertLevel === 'hot'))
-function rcLapTick(): void {
-  const running = runTask.value.stage === 'running'
-  const readout = telemetryReadout.value
-  rcLapSeconds.value = running ? (runTask.value.elapsedMs || runElapsed.value) / 1000 : readout ? readout.segments.length : 0
-}
-let rcLapTimer: ReturnType<typeof setInterval> | undefined
-function rcLapStop(): void {
-  if (rcLapTimer !== undefined) {
-    clearInterval(rcLapTimer)
-    rcLapTimer = undefined
-  }
-}
-// 顶层声明位于其余 computed 之前，watch 的取值函数不可在 setup 同步阶段求值，故在 onMounted 内注册。
-onMounted(() => {
-  watch(
-    () => variant.value === 'racing' && !expanded.value && capsuleStatus.value.kind === 'working',
-    active => {
-      rcLapStop()
-      rcLapTick()
-      if (active) rcLapTimer = setInterval(rcLapTick, 1000)
-    },
-    { immediate: true }
-  )
-  watch(
-    () => telemetryReadout.value,
-    () => {
-      if (rcLapTimer === undefined) rcLapTick()
-    }
-  )
-})
-onBeforeUnmount(() => rcLapStop())
-// [theme:racing] end
 
 const props = defineProps<{
   previewFeedback?: { kind: string; sequence: number }
@@ -283,27 +234,17 @@ function resolveVariant(mode = state.settings.theme): IslandVariant {
   if (mode === 'pixel') return 'pixel'
   if (mode === 'blueprint') return 'blueprint'
   if (mode === 'neon') return 'neon'
-  if (mode === 'liquid-glass') return 'liquid-glass'
-  // [theme:racing] begin
-  if (mode === 'racing') return 'racing'
-  // [theme:racing] end
   return 'standard'
 }
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
 const dark = ref(isDarkTheme())
 const variant = ref<IslandVariant>(resolveVariant())
 const telemetry = computed(() => variant.value === 'telemetry')
-const isLiquidGlass = computed(() => variant.value === 'liquid-glass')
-const liquidGlassFrame = ref<LiquidGlassFrame | null>(null)
 const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() => {
   if (variant.value === 'mecha') return 'amber'
   if (variant.value === 'pixel') return 'lime'
   if (variant.value === 'blueprint') return 'chalk'
   if (variant.value === 'neon') return 'neon'
-  // 第 0 步底座：5 套新主题的边缘光调色先回退到现有调色，第 1 步各主题 worker 可在自己标记块内改成专属调色。
-  // [theme:racing] begin
-  if (variant.value === 'racing') return 'neon'
-  // [theme:racing] end
   return 'cool'
 })
 /** 霓虹招牌随胶囊状态切换，只做装饰，读屏仍以状态文字为准。 */
@@ -414,9 +355,6 @@ const dodgeState = ref<DodgeStatePayload>(idleDodgeState())
 const dodgeVisualActive = ref(false)
 /** 滑开动画进行中标记（0..180ms 期间以起止并集包络作为临时 HRGN，落地后立即收紧至目标位释放原位）。 */
 const dodgeSlidingOut = ref(false)
-/** 液态玻璃主题下与 180ms 避让过渡实时同步的视觉偏移量（逻辑像素），避免过渡期间背景采图先行瞬切。 */
-const dodgeVisualOffsetPx = ref(0)
-let dodgeSliceRaf = 0
 let dodgeSettleTimer: ReturnType<typeof setTimeout> | undefined
 /** 最近一次非零避让偏移量，用于 `SlideAway -> Idle` 180ms 回弹期间生成确定性水平并集 HRGN 包络。 */
 let lastDodgeOffsetPx = 0
@@ -1126,55 +1064,6 @@ const skinBreathState = computed<'idle' | 'expanding' | 'working' | 'question'>(
   if (expanded.value && geometryMoving.value) return 'expanding'
   return 'idle'
 })
-/** 液态玻璃光学画布是否处于真正过渡动画期（方案 A 仅覆盖滑出与回弹 180ms，侧边停驻稳态立即停帧实现 0% GPU 空转）。 */
-const liquidGlassTransitioning = computed(() =>
-  isLiquidGlassTransitioning({
-    geometryMoving: geometryMoving.value,
-    pageSwitching: pageSwitching.value,
-    dodgeSlidingOut: dodgeSlidingOut.value,
-    dodgeVisualActive: dodgeVisualActive.value,
-    effectiveDodgeOffsetPx: effectiveDodgeOffsetPx.value
-  })
-)
-const glassFullBackdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
-const glassSplitTopBackdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
-const glassSplitCardBackdropRef = ref<InstanceType<typeof LiquidGlassBackdrop> | null>(null)
-let lastGlassRippleTs = 0
-
-/** 向当前可见的液态玻璃底层光学画布投递归一化指针坐标，驱动阻尼水波折射。 */
-function emitLiquidGlassRipple(
-  event: PointerEvent | MouseEvent,
-  strength: number,
-  throttleMs = 0
-): void {
-  if (!isLiquidGlass.value || motionReduced.value || tucked.value) return
-  const now = performance.now()
-  if (throttleMs > 0 && now - lastGlassRippleTs < throttleMs) return
-  const tryPush = (
-    hostEl: HTMLElement | null,
-    backdrop: InstanceType<typeof LiquidGlassBackdrop> | null
-  ): boolean => {
-    if (!hostEl || !backdrop) return false
-    const rect = hostEl.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return false
-    const nx = (event.clientX - rect.left) / rect.width
-    const ny = (event.clientY - rect.top) / rect.height
-    if (nx < -0.05 || nx > 1.05 || ny < -0.05 || ny > 1.05) return false
-    backdrop.triggerRipple(Math.max(0, Math.min(1, nx)), Math.max(0, Math.min(1, ny)), strength)
-    return true
-  }
-  let dispatched = false
-  if (!isSplit.value) {
-    dispatched = tryPush(panel.value, glassFullBackdropRef.value)
-  } else {
-    dispatched =
-      tryPush(topShellEl.value, glassSplitTopBackdropRef.value) ||
-      tryPush(cardShellEl.value, glassSplitCardBackdropRef.value)
-  }
-  if (dispatched) {
-    lastGlassRippleTs = now
-  }
-}
 const hovering = ref(false)
 const composing = ref(false)
 const pressed = ref(false)
@@ -1318,12 +1207,9 @@ const expandedWidth = computed(() => {
   const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
   return Math.max(280, Math.min(roundEven(528 * scale.value), maxAvail))
 })
-/** 细线态外壳宽度：standard / liquid-glass 为 80px，其余器物主题为 min(134, 118×缩放)。5 套新主题走 134/118 分支。 */
+/** 细线态外壳宽度：standard 为 80px，其余器物主题为 min(134, 118×缩放)。 */
 const tuckedBaseWidths: Record<IslandVariant, number> = {
-  standard: 80, telemetry: 118, mecha: 118, pixel: 118, blueprint: 118, neon: 118, 'liquid-glass': 80,
-  // [theme:racing] begin
-  racing: 118,
-  // [theme:racing] end
+  standard: 80, telemetry: 118, mecha: 118, pixel: 118, blueprint: 118, neon: 118,
 }
 const tuckedWidth = computed(() => {
   const base = tuckedBaseWidths[variant.value]
@@ -1339,10 +1225,7 @@ function estimateBadgeWidth(text: string): number {
 /** 计算居中收起态两翼不对称视觉居中补偿（保持偶数像素，防 0.5px 亚像素发虚）。 */
 /** 居中收起态左翼视觉宽度（px），用于两翼不对称视觉居中补偿。 */
 const leftWingWidths: Record<IslandVariant, number> = {
-  standard: 0, telemetry: 12, mecha: 36, pixel: 36, blueprint: 42, neon: 42, 'liquid-glass': 0,
-  // [theme:racing] begin
-  racing: 42,
-  // [theme:racing] end
+  standard: 0, telemetry: 12, mecha: 36, pixel: 36, blueprint: 42, neon: 42,
 }
 const wingCompensation = computed(() => {
   const leftWingPx = leftWingWidths[variant.value]
@@ -1391,10 +1274,6 @@ const visibleWidth = computed(() => {
       pixel: [[204, 182], [258, 238], [312, 290], [362, 340]],
       blueprint: [[196, 174], [248, 228], [300, 280], [350, 328]],
       neon: [[200, 178], [252, 232], [304, 284], [354, 332]],
-      'liquid-glass': [[140, 118], [188, 168], [240, 218], [296, 274]],
-      // [theme:racing] begin
-      racing: [[196, 174], [248, 228], [300, 280], [350, 328]],
-      // [theme:racing] end
     }
     const [base, floor] = table[variant.value][Math.min(3, Math.max(0, count - 1))]
     const visualCount =
@@ -1434,23 +1313,14 @@ const visibleWidth = computed(() => {
 })
 // 内容高度已经来自实际布局；再次乘缩放比例会让小尺寸裁切、大尺寸多出留白。
 const lineHeights: Record<IslandVariant, number> = {
-  standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6, 'liquid-glass': 5,
-  // [theme:racing] begin
-  racing: 6,
-  // [theme:racing] end
+  standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6,
 }
 const compactHeights: Record<IslandVariant, number> = {
-  standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34, 'liquid-glass': 32,
-  // [theme:racing] begin
-  racing: 34,
-  // [theme:racing] end
+  standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34,
 }
 /** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
 const splitTopExpandedHeights: Record<IslandVariant, number> = {
-  standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48, 'liquid-glass': 44,
-  // [theme:racing] begin
-  racing: 48,
-  // [theme:racing] end
+  standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48,
 }
 const maxExpandedHeight = computed(() => Math.max(220, window.screen.availHeight - 60))
 const onClipboardList = computed(() =>
@@ -1549,63 +1419,7 @@ const dodgePassthrough = computed(() =>
   !tucked.value &&
   dodgeState.value.passthrough
 )
-/** 液态玻璃背景帧空间切片：与原生窗口坐标系精准对齐，split 模式下顶栏与独立卡片各切对应位置，中间 8px 缝隙彻底镂空。 */
-const liquidGlassFullSlice = computed(() => {
-  const stageW = Math.max(1, viewportSize.value.width)
-  const stageH = Math.max(1, viewportSize.value.height)
-  const w = Math.min(stageW, topShellWidth.value)
-  const h = Math.min(stageH, visibleHeight.value)
-  const baseX = notchAnchor.value === 'left'
-    ? 0
-    : notchAnchor.value === 'right'
-      ? Math.max(0, stageW - w)
-      : Math.max(0, (stageW - w) / 2)
-  const x = Math.max(0, Math.min(Math.max(0, stageW - w), baseX + dodgeVisualOffsetPx.value))
-  const y = isDockedTop.value || suppressed.value ? 0 : 2
-  return {
-    x: x / stageW,
-    y: y / stageH,
-    w: w / stageW,
-    h: h / stageH
-  }
-})
-const liquidGlassSplitTopSlice = computed(() => {
-  const stageW = Math.max(1, viewportSize.value.width)
-  const stageH = Math.max(1, viewportSize.value.height)
-  const w = Math.min(stageW, topShellWidth.value)
-  const h = Math.min(stageH, splitTopHeight.value)
-  const baseX = notchAnchor.value === 'left'
-    ? 0
-    : notchAnchor.value === 'right'
-      ? Math.max(0, stageW - w)
-      : Math.max(0, (stageW - w) / 2)
-  const x = Math.max(0, Math.min(Math.max(0, stageW - w), baseX + dodgeVisualOffsetPx.value))
-  return {
-    x: x / stageW,
-    y: 0,
-    w: w / stageW,
-    h: h / stageH
-  }
-})
-const liquidGlassSplitCardSlice = computed(() => {
-  const stageW = Math.max(1, viewportSize.value.width)
-  const stageH = Math.max(1, viewportSize.value.height)
-  const w = Math.min(stageW, splitCardWidth.value)
-  const h = Math.min(stageH, splitCardHeight.value)
-  const x = notchAnchor.value === 'left'
-    ? 0
-    : notchAnchor.value === 'right'
-      ? Math.max(0, stageW - w)
-      : Math.max(0, (stageW - w) / 2)
-  const y = splitTopHeight.value + SPLIT_GAP
-  return {
-    x: x / stageW,
-    y: Math.min(0.95, y / stageH),
-    w: w / stageW,
-    h: Math.min(1, h / stageH)
-  }
-})
-/** 贴顶形态任务巡航光粒专用单路径轮廓，与 LiquidSkin / LiquidGlassBackdrop 共享耳翼张力确保零微差贴合。 */
+/** 贴顶形态任务巡航光粒专用单路径轮廓，与 LiquidSkin 共享耳翼张力确保零微差贴合。 */
 const topOrbitPath = computed(() => {
   if (isFloating.value || !orbitActive.value) return ''
   return buildNotchPath({
@@ -1639,32 +1453,17 @@ const notchGlassStyle = computed(() => {
     WebkitMaskImage: mask
   }
 })
-/**
- * 悬浮形态下各变体传给 GlassLight / LiquidGlassBackdrop / CapsuleOrbitTrack 的圆角入参（px）。
- * 第 0 步底座：5 套新主题先沿用 standard 的取值（GlassLight 为 undefined，即沿用宿主实测圆角）；
- * 第 1 步各主题 worker 只改自己标记块内那一行。
- */
+/** 悬浮形态下各变体传给 GlassLight / CapsuleOrbitTrack 的圆角入参（px）。 */
 const glassLightRadius: Record<IslandVariant, number | undefined> = {
-  standard: undefined, telemetry: undefined, mecha: 4, pixel: 4, blueprint: 2, neon: undefined, 'liquid-glass': undefined,
-  // [theme:racing] begin
-  racing: 2,
-  // [theme:racing] end
+  standard: undefined, telemetry: undefined, mecha: 4, pixel: 4, blueprint: 2, neon: undefined,
 }
 const floatingShellRadius: Record<IslandVariant, number> = {
-  standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20, 'liquid-glass': 18,
-  // [theme:racing] begin
-  racing: 2,
-  // [theme:racing] end
+  standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,
 }
 
 const cornerRadius = computed(() => {
   if (variant.value === 'mecha' || variant.value === 'pixel') return 4
   if (variant.value === 'blueprint') return 2
-  // 第 0 步底座：5 套新主题的收起 / 展开圆角先取设计文档 x.8 节给出的单一数值（此时剪影仍同 standard）。
-  // [theme:racing] begin
-  // 疾速赛车：悬浮剪影由 SVG 承担（前倾平行四边形），宿主圆角取 2px 硬角，避免圆角底板从斜边外露。
-  if (variant.value === 'racing') return Math.min(2, visibleHeight.value / 2, visibleWidth.value / 2)
-  // [theme:racing] end
   const base = expanded.value
     ? (telemetry.value ? 12 : variant.value === 'neon' ? 20 : 18)
     : tucked.value ? (telemetry.value ? 4 : 5) : (telemetry.value ? 10 : 24)
@@ -1821,7 +1620,6 @@ let stopPeripherals: (() => void) | undefined
 let stopOrcaStatus: (() => void) | undefined
 let stopOrcaPulse: (() => void) | undefined
 let stopOrcaAccounts: (() => void) | undefined
-let stopLiquidGlass: (() => void) | undefined
 let stopWindowBlur: (() => void) | undefined
 let stopOcrResult: (() => void) | undefined
 let stopOcrError: (() => void) | undefined
@@ -2915,7 +2713,6 @@ function trackPointerSpeed(event: PointerEvent): void {
     }
   }
   lastPointerSample = { x: event.clientX, y: event.clientY, ts: now }
-  emitLiquidGlassRipple(event, 0.42, 95)
 }
 
 function scheduleHoverOpen(): void {
@@ -4010,11 +3807,6 @@ function appendNotchRegions(
   const earL = Math.floor(metrics.earLeft)
   const earR = Math.floor(metrics.earRight)
   const bodyW = Math.max(2, w - earL - earR)
-  // 第 0 步底座：5 套新主题的贴顶主体底角取设计文档 x.8 节给出的 bodyR；HRGN 恒为不小于可见轮廓的外包区域。
-  // [theme:racing] begin
-  // 疾速赛车：轮廓为前倾平行四边形，斜边只向内收，HRGN 保持不小于可见轮廓的外包矩形（bodyR = 2）。
-  // 绝不为贴合斜边缩小 HRGN，否则会裁掉右侧徽标。
-  // [theme:racing] end
   const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
@@ -4217,9 +4009,6 @@ function queueGeometry(): void {
               pushSafeRegion(regions, rectW, rectH, cardX, bridgeTop, cardW, bridgeBottom - bridgeTop, 0)
             }
           }
-          // 第 0 步底座：5 套新主题的 split 悬浮卡片圆角取设计文档 x.8 节给出的 cardRadius。
-          // [theme:racing] begin
-          // [theme:racing] end
           const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
@@ -4230,13 +4019,6 @@ function queueGeometry(): void {
                   ? 20
                   : 18
           pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
-          // [theme:racing] begin
-          // 疾速赛车 split 悬浮卡片：剪影是前倾平行四边形（硬角），上方通用分支的圆角 HRGN 会把四角裁成点击穿透，
-          // 这里补一块 2px 硬角的同尺寸命中区取并集，保证 HRGN 不小于可见轮廓。
-          if (variant.value === 'racing') {
-            pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, 2)
-          }
-          // [theme:racing] end
         }
       }
     } else if (isNotch.value) {
@@ -4902,15 +4684,6 @@ onMounted(() => {
       if (disposed) off()
       else stopOrcaAccounts = off
     }).catch(() => {})
-    void fetchLiquidGlassSnapshot().then(frame => {
-      if (frame && !disposed) liquidGlassFrame.value = frame
-    }).catch(() => {})
-    void listenHost<LiquidGlassFrame>('island-liquid-glass', frame => {
-      if (!disposed) liquidGlassFrame.value = frame
-    }).then(off => {
-      if (disposed) off()
-      else stopLiquidGlass = off
-    }).catch(() => {})
   }
   void listenHost<OcrResultEvent>('island-ocr-result', payload => {
     mailSelected.value = false
@@ -4997,33 +4770,6 @@ const dodgeEnabled = computed(() =>
   })
 )
 
-/** 将液态玻璃切片偏移量与避让目标偏移同步：液态玻璃且未降动画时按 180ms 平滑插值，其余路径零 rAF 立即到位。 */
-function syncDodgeVisualOffset(targetOffset: number, immediate = false): void {
-  if (dodgeSliceRaf) {
-    cancelAnimationFrame(dodgeSliceRaf)
-    dodgeSliceRaf = 0
-  }
-  const from = dodgeVisualOffsetPx.value
-  if (immediate || !isLiquidGlass.value || motionReduced.value || Math.abs(targetOffset - from) < 0.5) {
-    dodgeVisualOffsetPx.value = targetOffset
-    return
-  }
-  const start = performance.now()
-  const duration = 180
-  const tick = (now: number): void => {
-    dodgeSliceRaf = 0
-    if (disposed) return
-    const progress = Math.min(1, (now - start) / duration)
-    dodgeVisualOffsetPx.value = from + (targetOffset - from) * evalDodgeEaseOut(progress)
-    if (progress < 1) {
-      dodgeSliceRaf = requestAnimationFrame(tick)
-    } else {
-      dodgeVisualOffsetPx.value = targetOffset
-    }
-  }
-  dodgeSliceRaf = requestAnimationFrame(tick)
-}
-
 function finishDodgeSlideOutSettle(): void {
   clearTimeout(dodgeSettleTimer)
   dodgeSettleTimer = undefined
@@ -5040,7 +4786,6 @@ function finishDodgeReturnSettle(): void {
   dodgeSlidingOut.value = false
   dodgeVisualActive.value = false
   lastDodgeOffsetPx = 0
-  syncDodgeVisualOffset(0, true)
   clearRestingLayerProps(element.value)
   queueGeometry()
   void nextTick(queueGeometry)
@@ -5080,7 +4825,6 @@ function applyIncomingDodgeState(next: DodgeStatePayload): void {
     } else {
       dodgeSlidingOut.value = false
     }
-    syncDodgeVisualOffset(effectiveDodgeOffsetPx.value)
     queueGeometry()
     // 滑开过渡完成后立即收紧 HRGN 到新胶囊位置并释放原位。
     const settleDelay = motionReduced.value ? 0 : 195
@@ -5096,7 +4840,6 @@ function applyIncomingDodgeState(next: DodgeStatePayload): void {
   dodgeSlidingOut.value = false
   if (prev.offsetPx !== 0 || dodgeVisualActive.value || lastDodgeOffsetPx !== 0) {
     if (prev.offsetPx !== 0) lastDodgeOffsetPx = prev.offsetPx
-    syncDodgeVisualOffset(0)
     if (motionReduced.value) {
       finishDodgeReturnSettle()
     } else {
@@ -5149,7 +4892,6 @@ watch(
       lastDodgeOffsetPx = 0
       lastDomPointer = null
       lastDomApproach = 'none'
-      syncDodgeVisualOffset(0, true)
       clearRestingLayerProps(element.value)
       // 禁用避让本地复位后必须立即同步 Win32 HRGN，杜绝 HRGN 停留在偏移坐标裁切原位胶囊。
       queueGeometry()
@@ -5221,7 +4963,6 @@ onBeforeUnmount(() => {
   stopOrcaStatus?.()
   stopOrcaPulse?.()
   stopOrcaAccounts?.()
-  stopLiquidGlass?.()
   stopOcrResult?.()
   stopOcrError?.()
   stopQuickImageOcr?.()
@@ -5229,10 +4970,6 @@ onBeforeUnmount(() => {
   stopIslandVisibility?.()
   stopCursorDodge?.()
   clearTimeout(dodgeSettleTimer)
-  if (dodgeSliceRaf) {
-    cancelAnimationFrame(dodgeSliceRaf)
-    dodgeSliceRaf = 0
-  }
   if (isDesktop) {
     // 卸载时发送 seq: 0 哨兵包归零后端 last_seq 水位，防止 WebView 重载后前端从 seq=1 重计被丢弃。
     void syncCursorDodgeContext({
@@ -5275,8 +5012,8 @@ onBeforeUnmount(() => {
   <section ref="element" class="island-hit-area"
     :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: expandedWidth < 620, narrow: expandedWidth < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'dodge-sliding': dodgeVisualActive || effectiveDodgeOffsetPx !== 0, 'dodge-passthrough': dodgePassthrough }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     :style="rootStyle" aria-label="顶部灵动岛"
-    @mouseenter="enter($event); emitLiquidGlassRipple($event, 0.62)" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @transitionend="onDodgeTransitionEnd" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
-    @pointerdown="pressed = true; emitLiquidGlassRipple($event, 0.92)" @compositionstart="composing = true" @compositionend="composing = false">
+    @mouseenter="enter($event)" @mouseleave="onMouseLeave" @pointermove="trackPointerSpeed" @transitionend="onDodgeTransitionEnd" @focusout="focusout" @keydown="keydown" @wheel="scrollWheel" @contextmenu="onIslandContextMenu"
+    @pointerdown="pressed = true" @compositionstart="composing = true" @compositionend="composing = false">
     <button v-if="!revealed" class="tuck-trigger" type="button" aria-label="展开灵动岛" @click="expand(true, true)">
       <span v-if="hasHairlinePulseDot" class="tuck-pulse-dot" :class="silentPulseBadge ? `tone-${silentPulseBadge.tone}` : 'tone-success'" aria-hidden="true" />
     </button>
@@ -5287,24 +5024,6 @@ onBeforeUnmount(() => {
       :data-shape="islandShape"
       :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
     >
-      <LiquidGlassBackdrop
-        v-if="isLiquidGlass && !isSplit"
-        ref="glassFullBackdropRef"
-        :width="topShellWidth"
-        :height="visibleHeight"
-        :shape="shape"
-        :contour-mode="isNotch ? 'notch' : 'floating'"
-        :anchor="notchAnchor"
-        :radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"
-        :frame="liquidGlassFrame"
-        :slice-x="liquidGlassFullSlice.x"
-        :slice-y="liquidGlassFullSlice.y"
-        :slice-w="liquidGlassFullSlice.w"
-        :slice-h="liquidGlassFullSlice.h"
-        :reduced="motionReduced"
-        :moving="geometryMoving || pageSwitching"
-        :active-transition="liquidGlassTransitioning"
-      />
       <LiquidSkin
         v-if="!isSplit"
         :width="topShellWidth"
@@ -5319,7 +5038,7 @@ onBeforeUnmount(() => {
         :reduced="motionReduced"
       />
       <GlassLight
-        v-if="!isSplit && !isLiquidGlass && materialReady && glassAvailable"
+        v-if="!isSplit && materialReady && glassAvailable"
         :style="notchGlassStyle"
         :light-surface="!dark"
         :signal="taskSignal"
@@ -5348,24 +5067,6 @@ onBeforeUnmount(() => {
         class="island-top-shell"
         :class="{ 'is-mothership': isSplit, 'is-mothership-expanded': isSplit && expanded && !blockingApproval }"
       >
-        <LiquidGlassBackdrop
-          v-if="isLiquidGlass && isSplit"
-          ref="glassSplitTopBackdropRef"
-          :width="topShellWidth"
-          :height="topShellHeight"
-          :shape="shape"
-          contour-mode="notch"
-          :anchor="notchAnchor"
-          :radius="topEarMetrics.bottomCorner"
-          :frame="liquidGlassFrame"
-          :slice-x="liquidGlassSplitTopSlice.x"
-          :slice-y="liquidGlassSplitTopSlice.y"
-          :slice-w="liquidGlassSplitTopSlice.w"
-          :slice-h="liquidGlassSplitTopSlice.h"
-          :reduced="motionReduced"
-          :moving="geometryMoving || pageSwitching"
-          :active-transition="liquidGlassTransitioning"
-        />
         <LiquidSkin
           v-if="isSplit"
           :width="topShellWidth"
@@ -5407,11 +5108,6 @@ onBeforeUnmount(() => {
             <span v-else-if="variant === 'pixel' && !expanded" class="pixel-hp">♥HP</span>
             <span v-else-if="variant === 'blueprint' && !expanded" class="bp-tag">图 01</span>
             <span v-else-if="variant === 'neon' && !expanded" class="neon-sign">{{ neonSign }}</span>
-            <!-- 第 0 步底座：5 套新主题的状态微组件节点留空；第 1 步各主题 worker 在自己标记块内追加 v-else-if 节点。 -->
-    <!-- [theme:racing] begin -->
-            <!-- 起跑灯：5 个 5px 方点，纯 CSS 类名切换；减弱动效时停在常亮态不闪烁 -->
-            <span v-else-if="variant === 'racing' && !expanded" class="rc-lights" :class="[capsuleStatus.kind, { 'is-reduced': motionReduced }]" aria-hidden="true"><i /><i /><i /><i /><i /></span>
-    <!-- [theme:racing] end -->
             <span class="capsule-label" :class="{ 'is-telemetry': capsuleStatus.kind === 'telemetry', 'is-pulse': capsuleStatus.kind === 'pulse', 'is-question': capsuleStatus.kind === 'question' }">
               <TelemetryCapsuleReadout
                 v-if="capsuleStatus.kind === 'telemetry' && telemetryReadout"
@@ -5493,11 +5189,6 @@ onBeforeUnmount(() => {
             <span v-else-if="variant === 'pixel' && !expanded && !capsuleBadges.length" class="pixel-lv">1UP</span>
             <span v-else-if="variant === 'blueprint' && !expanded && !capsuleBadges.length" class="bp-scale">1:1</span>
             <span v-else-if="variant === 'neon' && !expanded && !capsuleBadges.length" class="neon-hours">24H</span>
-            <!-- 第 0 步底座：5 套新主题的角标微组件节点留空；第 1 步各主题 worker 在自己标记块内追加 v-else-if 节点。 -->
-    <!-- [theme:racing] begin -->
-            <!-- 计时器：0:00.0 等宽斜体数字（沿用现有角标约定：与右侧徽标互斥，避免被斜边视觉裁切） -->
-            <span v-else-if="variant === 'racing' && !expanded && !capsuleBadges.length" class="rc-lap" :class="{ 'is-hot': rcLapHot }">{{ rcLapText }}</span>
-    <!-- [theme:racing] end -->
           </span>
           <span class="grip" aria-hidden="true" />
         </button>
@@ -5829,23 +5520,6 @@ onBeforeUnmount(() => {
         class="island-body-shell"
         :class="{ 'is-split-card': isSplit, 'is-split-hidden': isSplit && !splitCardVisible }"
       >
-        <LiquidGlassBackdrop
-          v-if="isLiquidGlass && isSplit && splitCardVisible"
-          ref="glassSplitCardBackdropRef"
-          :width="splitCardWidth"
-          :height="splitCardHeight"
-          shape="expanded"
-          contour-mode="floating"
-          :radius="floatingShellRadius[variant]"
-          :frame="liquidGlassFrame"
-          :slice-x="liquidGlassSplitCardSlice.x"
-          :slice-y="liquidGlassSplitCardSlice.y"
-          :slice-w="liquidGlassSplitCardSlice.w"
-          :slice-h="liquidGlassSplitCardSlice.h"
-          :reduced="motionReduced"
-          :moving="geometryMoving || pageSwitching"
-          :active-transition="liquidGlassTransitioning"
-        />
         <LiquidSkin
           v-if="isSplit"
           :width="splitCardWidth"
@@ -5859,7 +5533,7 @@ onBeforeUnmount(() => {
           :reduced="motionReduced"
         />
         <GlassLight
-          v-if="isSplit && !isLiquidGlass && expanded && materialReady && glassAvailable"
+          v-if="isSplit && expanded && materialReady && glassAvailable"
           :light-surface="!dark"
           :signal="taskSignal"
           :quality="quality"
@@ -6211,65 +5885,6 @@ onBeforeUnmount(() => {
 .island.shape-floating.variant-telemetry {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--island-rim, var(--island-outline)), inset 0 1px 0 var(--island-top-sheen);
-}
-/* 独立液态玻璃主题：底图严格由底层独立 LiquidGlassBackdrop <canvas> + LiquidSkin 1px 菲涅尔折光描边呈现，绝不在内容容器常驻 filter: blur() 或 will-change */
-.island.shape-floating.variant-liquid-glass {
-  background: transparent;
-  backdrop-filter: none;
-  box-shadow: inset 0 1px 0 var(--glass-specular, rgba(255, 255, 255, 0.44));
-}
-.island.shape-split.variant-liquid-glass .is-split-card {
-  border-radius: 18px;
-  background: transparent;
-  backdrop-filter: none;
-  box-shadow: inset 0 1px 0 var(--glass-specular, rgba(255, 255, 255, 0.44));
-}
-.variant-liquid-glass .mode-nav {
-  background: rgba(8, 12, 22, 0.36);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
-}
-.variant-liquid-glass .mode-selection {
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.34);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 2px 8px rgba(0, 0, 0, 0.22);
-}
-.variant-liquid-glass .app-tile {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-.variant-liquid-glass .app-tile:hover {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(255, 255, 255, 0.24);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
-}
-.variant-liquid-glass .round-action:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.28);
-}
-.variant-liquid-glass .categories .selected {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.32);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36);
-}
-.variant-liquid-glass .island-ctx-menu {
-  background: rgba(14, 20, 32, 0.94);
-  border-color: rgba(255, 255, 255, 0.24);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.26);
-}
-.variant-liquid-glass .orca-account-chip {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.18);
-}
-.variant-liquid-glass .orca-account-chip.is-active {
-  background: rgba(140, 196, 255, 0.24);
-  border-color: rgba(140, 196, 255, 0.54);
-}
-.variant-liquid-glass .capsule-badge {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #f4f8ff;
 }
 .island {
   --content-gutter: 18px;
@@ -7901,6 +7516,5 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .fixed-search .feature-pane :deep(.pop) { height: 420px; min-height: 0; max-height: 420px; }
 </style>
 
-<!-- 各套特色主题的灵动岛外形（每套主题在自己的标记块内实现） -->
+<!-- 特色主题的灵动岛外形 -->
 <style scoped src="./bold-variants.css"></style>
-<style scoped src="./racing-variants.css"></style>

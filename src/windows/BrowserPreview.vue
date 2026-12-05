@@ -215,23 +215,20 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', keydown); browserI
               @click="setTheme(mode)"
             >{{ THEME_LABELS[mode] }}</button>
           </div>
-          <div class="preview-theme-row" role="radiogroup" aria-label="特色与材质主题">
-            <span class="preview-theme-row-label">特色/材质</span>
-            <template v-for="mode in STYLE_THEME_MODES" :key="mode">
-              <span v-if="THEME_META[mode].isMaterial" class="preview-theme-divider" aria-hidden="true" />
-              <button
-                type="button"
-                role="radio"
-                :class="{ 'is-glass-pill': THEME_META[mode].isMaterial }"
-                :aria-checked="resolveActiveRowTheme(state.settings.theme, 'style') === mode"
-                :aria-pressed="resolveActiveRowTheme(state.settings.theme, 'style') === mode"
-                @click="setTheme(mode)"
-              >
-                <span v-if="THEME_META[mode].isMaterial" class="preview-glass-dot" aria-hidden="true" />
-                <span>{{ THEME_LABELS[mode] }}</span>
-                <span v-if="THEME_META[mode].badge" class="preview-theme-badge">{{ THEME_META[mode].badge }}</span>
-              </button>
-            </template>
+          <div class="preview-theme-row" role="radiogroup" aria-label="特色主题">
+            <span class="preview-theme-row-label">特色</span>
+            <button
+              v-for="mode in STYLE_THEME_MODES"
+              :key="mode"
+              type="button"
+              role="radio"
+              :aria-checked="resolveActiveRowTheme(state.settings.theme, 'style') === mode"
+              :aria-pressed="resolveActiveRowTheme(state.settings.theme, 'style') === mode"
+              @click="setTheme(mode)"
+            >
+              <span>{{ THEME_LABELS[mode] }}</span>
+              <span v-if="THEME_META[mode].badge" class="preview-theme-badge">{{ THEME_META[mode].badge }}</span>
+            </button>
           </div>
         </div>
         <div class="preview-select-item" role="group" aria-label="灵动岛形态">
@@ -329,9 +326,6 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', keydown); browserI
 .preview-theme-rows { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 65%, transparent); }
 .preview-theme-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .preview-theme-row-label { font-size: 11px; color: var(--text-2); margin-right: 2px; font-weight: 600; white-space: nowrap; }
-.preview-theme-divider { width: 1px; height: 14px; margin: 0 2px; background: var(--line-strong); opacity: 0.72; }
-.preview-options button.is-glass-pill { display: inline-flex; align-items: center; gap: 5px; border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); }
-.preview-glass-dot { width: 7px; height: 7px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, #ffffff 0%, #bae6fd 52%, #38bdf8 100%); flex: none; }
 .preview-theme-badge { display: inline-flex; align-items: center; height: 15px; padding: 0 5px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 1; background: color-mix(in srgb, currentColor 14%, transparent); border: 1px solid color-mix(in srgb, currentColor 28%, transparent); }
 .preview-stage { display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 20px 0 60px; min-height: 560px; }
 .preview-workbench { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 24px; padding: 0 28px; }

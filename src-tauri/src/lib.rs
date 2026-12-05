@@ -27,8 +27,6 @@ mod config_format;
 mod config_transfer;
 mod data_location;
 mod launcher;
-mod liquid_glass;
-mod liquid_glass_core;
 mod logging;
 mod mail;
 mod ocr;
@@ -1287,7 +1285,6 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     state.windows.persist_now(&state.store);
                 }
                 cursor_dodge::shutdown(app);
-                liquid_glass::shutdown(app);
                 app.exit(0);
             }
             _ => {}
@@ -1440,7 +1437,6 @@ pub fn run() {
             app.manage(peripherals::PeripheralBatteryState::default());
             app.manage(approvals::orca::OrcaStatusState::default());
             app.manage(orca_accounts::OrcaAccountsState::default());
-            app.manage(liquid_glass::LiquidGlassState::default());
             app.manage(cursor_dodge::CursorDodgeState::default());
             app.manage(AppState {
                 island_reading_explanation: AtomicBool::new(false),
@@ -1502,7 +1498,6 @@ pub fn run() {
             peripherals::start(handle.clone());
             approvals::start(handle.clone());
             orca_accounts::start(handle.clone());
-            liquid_glass::start(handle.clone());
             mail::start(handle.clone());
             audio::start_device_watch(handle.clone());
             app_discovery::start(handle.clone());
@@ -1700,7 +1695,6 @@ pub fn run() {
             set_orca_tracked_accounts,
             sync_provider_demand,
             cursor_dodge::sync_cursor_dodge_context,
-            liquid_glass::liquid_glass_snapshot,
             mail::mail_accounts,
             mail::open_mail_setup_page,
             mail::bind_mail_account,
@@ -1822,7 +1816,6 @@ pub fn run() {
                     state.windows.persist_now(&state.store);
                 }
                 cursor_dodge::shutdown(app);
-                liquid_glass::shutdown(app);
             }
         });
 }

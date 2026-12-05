@@ -90,10 +90,13 @@ test('Ctrl+K 静态设置索引搜索命中高频关键词并携带直达热区/
   const defaults = searchMod.searchSettingsIndex('')
   assert.equal(defaults.length, 6)
 
-  const glass = searchMod.searchSettingsIndex('玻璃')
-  assert.equal(glass[0].id, 'theme-liquid-glass')
-  assert.equal(glass[0].section, 'appearance')
-  assert.equal(glass[0].zone, 'surface')
+  const stylesHit = searchMod.searchSettingsIndex('星舰')
+  assert.equal(stylesHit[0].id, 'theme-styles')
+  assert.equal(stylesHit[0].section, 'appearance')
+  assert.equal(stylesHit[0].zone, 'surface')
+
+  const removedGlass = searchMod.searchSettingsIndex('液态玻璃')
+  assert.equal(removedGlass.length, 0)
 
   const dodge = searchMod.searchSettingsIndex('避让')
   assert.equal(dodge[0].section, 'appearance')
@@ -377,7 +380,7 @@ test('P0-3 / P1-3 / P2-5 / P2-6 回归：Ctrl+K 跨 Tab 跳过回顶、快捷键
   assert.ok(motionHits.length > 0 && motionHits[0].id === 'motion-style')
 })
 
-test('P0-4 & P1-5 回归：浅色模式 --success 满足 WCAG AA >= 4.5:1，皮肤语义按钮与液态玻璃浮层不压制', () => {
+test('P0-4 & P1-5 回归：浅色模式 --success 满足 WCAG AA >= 4.5:1，皮肤语义按钮不压制', () => {
   const tokensCss = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
   const lightBlockMatch = tokensCss.match(/:root\[data-theme='light'\][\s\S]*?\n\}/)
   assert.ok(lightBlockMatch)
@@ -407,8 +410,6 @@ test('P0-4 & P1-5 回归：浅色模式 --success 满足 WCAG AA >= 4.5:1，皮�
   assert.ok(structuralCss.includes(":root[data-theme='pixel'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent)"))
   assert.ok(boldCss.includes(":root[data-theme='blueprint'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent)"))
   assert.ok(settingsCss.includes(":root[data-theme='midnight'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent)"))
-  assert.ok(settingsCss.includes(":root[data-theme='liquid-glass'] .settings-ui .switch.is-on"))
-  assert.ok(settingsCss.includes(":root[data-theme='liquid-glass'] .settings-ui .btn-primary"))
   assert.ok(themedSelectSrc.includes('var(--pane-surface, var(--surface))'))
   assert.ok(audioMixerSrc.includes('var(--pane-surface, var(--surface-2))'))
 })

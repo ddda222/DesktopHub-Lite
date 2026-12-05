@@ -41,7 +41,7 @@ interface LiquidMaterial {
   inkStyle: number // 0 = 液态玻璃/水银，1 = 宣纸水墨晕染感
 }
 
-const BASE_MATERIALS: Record<Exclude<ThemeMode, 'racing'>, LiquidMaterial> = {
+const MATERIALS: Record<ThemeMode, LiquidMaterial> = {
   system: {
     bgA: [0.06, 0.08, 0.13],
     bgB: [0.12, 0.16, 0.24],
@@ -121,39 +121,7 @@ const BASE_MATERIALS: Record<Exclude<ThemeMode, 'racing'>, LiquidMaterial> = {
     dispersion: 1.25,
     isLight: false,
     inkStyle: 0
-  },
-  'liquid-glass': {
-    bgA: [0.05, 0.08, 0.14],
-    bgB: [0.13, 0.19, 0.30],
-    core: [0.34, 0.52, 0.74],
-    rim: [0.94, 0.98, 1.0],
-    accent: [0.55, 0.77, 1.0],
-    dispersion: 1.08,
-    isLight: false,
-    inkStyle: 0
   }
-}
-
-/**
- * 第十二轮新主题（疾速赛车）：RGB 数组由 `src/styles/racing.css` 顶部令牌块换算（0–1）
- * （bgA=--page-bg / bgB=--surface-2 / core=--surface-3 / rim=--text / accent=--accent）。
- */
-const NEW_THEME_MATERIALS: Record<'racing', LiquidMaterial> = {
-  racing: {
-    bgA: [0.031, 0.035, 0.043],
-    bgB: [0.082, 0.09, 0.11],
-    core: [0.114, 0.125, 0.153],
-    rim: [0.961, 0.969, 0.98],
-    accent: [1.0, 0.165, 0.165],
-    dispersion: 0.9,
-    isLight: false,
-    inkStyle: 0
-  }
-}
-
-const MATERIALS: Record<ThemeMode, LiquidMaterial> = {
-  ...BASE_MATERIALS,
-  ...NEW_THEME_MATERIALS
 }
 
 const VERT_SRC = `

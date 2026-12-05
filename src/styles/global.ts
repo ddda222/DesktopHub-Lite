@@ -5,5 +5,3 @@ import './base.css'
 import './midnight.css'
 import './structural-themes.css'
 import './bold-themes.css'
-// 第十二轮新主题：疾速赛车
-import './racing.css'

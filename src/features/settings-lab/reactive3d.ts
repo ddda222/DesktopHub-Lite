@@ -80,7 +80,7 @@ interface ThemePalette {
   isLight: boolean
 }
 
-const BASE_THEME_PALETTES: Record<Exclude<ThemeMode, 'racing'>, ThemePalette> = {
+const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
   system: {
     bgTop: '#101520',
     bgBottom: '#1c2536',
@@ -168,42 +168,7 @@ const BASE_THEME_PALETTES: Record<Exclude<ThemeMode, 'racing'>, ThemePalette> = 
     faceFill: 'rgba(32, 14, 56, 0.78)',
     faceStroke: 'rgba(34, 211, 238, 0.8)',
     isLight: false
-  },
-  'liquid-glass': {
-    bgTop: '#0b101b',
-    bgBottom: '#162135',
-    grid: 'rgba(210, 232, 255, 0.14)',
-    primary: '#8cc4ff',
-    secondary: '#e0f2fe',
-    glow: '#bae6fd',
-    faceFill: 'rgba(28, 38, 56, 0.58)',
-    faceStroke: 'rgba(255, 255, 255, 0.48)',
-    isLight: false
   }
-}
-
-/**
- * 第十二轮新主题（疾速赛车）：取自 `src/styles/racing.css` 顶部 `:root[data-theme='racing']` 令牌块
- * （bgTop=--stage-1 / bgBottom=--stage-2 / grid=--line / primary=--text / secondary=--accent 或主题辅色 /
- * glow=--accent-hover / faceFill=--surface-2 / faceStroke=--island-rim）。深色底。
- */
-const NEW_THEME_PALETTES: Record<'racing', ThemePalette> = {
-  racing: {
-    bgTop: '#0c0d10',
-    bgBottom: '#08090b',
-    grid: 'rgba(245, 247, 250, 0.12)',
-    primary: '#f5f7fa',
-    secondary: '#ff2a2a',
-    glow: '#ff4d4d',
-    faceFill: 'rgba(21, 23, 28, 0.82)',
-    faceStroke: 'rgba(245, 247, 250, 0.5)',
-    isLight: false
-  }
-}
-
-const THEME_PALETTES: Record<ThemeMode, ThemePalette> = {
-  ...BASE_THEME_PALETTES,
-  ...NEW_THEME_PALETTES
 }
 
 /** 轻量 3D 互动场景引擎：所有三维机关直接绑定到设置状态，零外部重资产依赖。 */

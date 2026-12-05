@@ -18,7 +18,6 @@ if (Test-Path (Join-Path $project 'src-tauri\src\config_format.rs')) {
     $source += "mod desktop_features { use serde::{Deserialize, Serialize};`n" + (Section $appearance '#[derive(Clone, Debug, Deserialize, Serialize)]' '#[tauri::command]') + "`n" + (Section $appearance '// === STARTUP_CORE_START ===' '// === STARTUP_CORE_END ===') + "`n}`n"
     Copy-Item (Join-Path $project 'src-tauri\src\state.rs') (Join-Path $target 'src\state.rs')
     Copy-Item (Join-Path $project 'src-tauri\src\config_format.rs') (Join-Path $target 'src\config_format.rs')
-    Copy-Item (Join-Path $project 'src-tauri\src\liquid_glass_core.rs') (Join-Path $target 'src\liquid_glass_core.rs')
     $telemetry = Get-Content (Join-Path $project 'src-tauri\src\telemetry.rs') -Raw
     $telemetryCheck = (Section $telemetry 'use serde' '/// 启动后台每秒按需遥测线程') + "`n" + (Section $telemetry '#[cfg(test)]' '')
     $telemetryCheck | Set-Content (Join-Path $target 'src\telemetry.rs') -Encoding utf8
@@ -40,7 +39,7 @@ if (Test-Path (Join-Path $project 'src-tauri\src\config_format.rs')) {
     $cursorDodge = Get-Content (Join-Path $project 'src-tauri\src\cursor_dodge.rs') -Raw
     $cursorDodgeCore = (Section $cursorDodge '// === CORE_START ===' '// === CORE_END ===') + "`n" + (Section $cursorDodge '// === TESTS ===' '')
     $cursorDodgeCore | Set-Content (Join-Path $target 'src\cursor_dodge.rs') -Encoding utf8
-    $source += "mod state; mod config_format; mod liquid_glass_core; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher; mod orca_accounts; mod cursor_dodge;`n"
+    $source += "mod state; mod config_format; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher; mod orca_accounts; mod cursor_dodge;`n"
 }
 $source | Set-Content (Join-Path $target 'src\lib.rs') -Encoding utf8
 @'
