@@ -231,7 +231,6 @@ onBeforeUnmount(() => {
 <template>
   <div class="panel">
     <h3 class="panel-title">打包与联调</h3>
-    <p class="hint">设置云打包路径与默认 ADB 转发端口；仅做真机联调时可不填打包路径。</p>
     <p v-if="loading" class="hint loading-inline" role="status">
       <span class="bars-loader" aria-hidden="true">
         <i
@@ -286,7 +285,7 @@ onBeforeUnmount(() => {
 
       <label class="field field-wide">
         <span class="field-label-row">
-          <span class="field-label">远程打包忽略更改的文件（每行一个路径，用于联调切换）</span>
+          <span class="field-label">远程打包忽略文件</span>
           <button class="btn btn-sm" type="button" :disabled="!isDesktop" @click="pickIgnoreFile">添加文件</button>
         </span>
         <textarea
@@ -297,9 +296,7 @@ onBeforeUnmount(() => {
           placeholder="例如：&#10;src/api/gov-auth.js&#10;src/config/area/areaConfig.json"
           @input="onIgnoreTextInput(($event.target as HTMLTextAreaElement).value)"
         />
-        <span class="hint hint-flush">
-          仅「远程联调」云打包生效：上传前临时恢复为 Git HEAD（不改暂存区），进入云端排队后自动还原你的本地修改；若 HEAD 仍含 localhost 会拦截提醒。
-        </span>
+        <span class="hint hint-flush">仅远程联调生效，每行一路径</span>
       </label>
     </div>
 
@@ -307,7 +304,6 @@ onBeforeUnmount(() => {
       <div class="set-row">
         <span class="set-text">
           <span class="set-label">打包完成后自动装机</span>
-          <span class="set-desc">关闭时只保存 APK 到输出目录，不自动覆盖手机上已安装的应用。</span>
         </span>
         <MotionSwitch
           :checked="draft.autoInstall"
@@ -331,14 +327,14 @@ onBeforeUnmount(() => {
             max="65535"
             placeholder="11034"
           />
-          <span class="hint">用于一键 <code>adb reverse</code>，默认 11034</span>
+          <span class="hint">默认 11034</span>
         </span>
       </label>
     </div>
 
     <details class="advanced-group">
       <summary class="advanced-summary">
-        <span>高级与工具路径（HBuilderX、CLI、ADB、证书与指定设备）</span>
+        <span>高级路径与设备</span>
         <span v-if="hasCustomAdvanced" class="tag">已自定义</span>
       </summary>
       <div class="field-grid advanced-body">
@@ -408,7 +404,7 @@ onBeforeUnmount(() => {
 
     <div class="save-row">
       <p role="status" :class="{ error: isError }">
-        {{ dirty ? '有未保存的修改' : feedback || '更改后点击保存' }}
+        {{ dirty ? '未保存' : feedback }}
         <span v-if="dirty && isError"> · {{ feedback }}</span>
       </p>
       <div class="actions">

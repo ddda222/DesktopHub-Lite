@@ -91,17 +91,16 @@ onBeforeUnmount(() => { ++sequence; if (preview.value && busy.value !== 'apply')
 
 <template>
   <section class="configuration-backup" aria-labelledby="configuration-title" :aria-busy="Boolean(busy)">
-    <h4 id="configuration-title" class="sub-title">配置备份 <span class="save-mode">预览后确认恢复</span></h4>
-    <p class="hint">保存应用清单、分类和显示偏好。路径与网址只保留引用，换电脑后可能需要重新选择；请勿在应用目标中保存凭据。API 密钥、模型设置、剪贴板、文件内容、声音配置和系统联动开关均不包含在内。</p>
-    <p v-if="!isDesktop" class="hint">网页演示仅使用合成预览，不读取或备份本机配置。</p>
+    <h4 id="configuration-title" class="sub-title">配置备份</h4>
+    <p class="hint">仅含应用、分类与显示偏好</p>
     <div class="actions">
       <button class="btn" :disabled="Boolean(busy) || !isDesktop" @click="exportConfig">{{ busy === 'export' ? '正在导出…' : '导出配置' }}</button>
       <button ref="importButton" class="btn" :disabled="Boolean(busy) || blocked" @click="choose">{{ busy === 'preview' ? '正在读取…' : isDesktop ? '选择配置文件' : '演示恢复预览' }}</button>
     </div>
-    <p v-if="blocked" class="hint">应用管理有未保存草稿或外观配置正在同步，请先完成保存/同步后再恢复配置。</p>
+    <p v-if="blocked" class="hint">有未保存修改，请先保存后再恢复</p>
     <div v-if="preview" class="restore-preview">
       <h5 ref="previewHeading" tabindex="-1">恢复预览 · {{ preview.fileName }}</h5>
-      <p class="hint">确认后将替换应用清单、分类和列出的显示偏好。桌面版会先备份当前配置；移出清单不会删除原文件，也不会启动导入的应用。</p>
+      <p class="hint">将先备份原配置再覆盖</p>
       <dl class="change-counts">
         <div v-for="entry in ([['应用', preview.changes.apps], ['分类', preview.changes.categories]] as const)" :key="entry[0]">
           <dt>{{ entry[0] }} <strong>{{ entry[1].before }} → {{ entry[1].after }}</strong></dt>

@@ -59,11 +59,11 @@ const emit = defineEmits<{
   'update:modelValue': [value: FullShortcutModel]
 }>()
 
-const items: { key: keyof FullShortcutModel; title: string; desc: string }[] = [
-  { key: 'bar', title: '唤出图标条', desc: '全局展开或收起顶部灵动岛，快速启动常用应用。' },
-  { key: 'clipboard', title: '剪贴板历史', desc: '直接跳到灵动岛的剪贴板历史与常用短语页。' },
-  { key: 'translation', title: '快速翻译', desc: '唤出翻译面板并准备接收待译文本。' },
-  { key: 'ocr', title: '截图识字', desc: '框选屏幕文字并自动识别复制（系统 Win+Shift+S 截图也会自动浮现识字按钮）。' }
+const items: { key: keyof FullShortcutModel; title: string }[] = [
+  { key: 'bar', title: '唤出图标条' },
+  { key: 'clipboard', title: '剪贴板历史' },
+  { key: 'translation', title: '快速翻译' },
+  { key: 'ocr', title: '截图识字' }
 ]
 
 const recordingKey = ref<keyof FullShortcutModel | null>(null)
@@ -236,7 +236,6 @@ defineExpose({
           <span v-if="recordingKey === item.key" class="deck-tag is-live">按下组合键… Esc 取消</span>
           <span v-else-if="hasConflict(props.modelValue[item.key])" class="deck-tag is-conflict">组合键冲突</span>
         </div>
-        <p class="deck-desc">{{ item.desc }}</p>
       </div>
 
       <div class="deck-controls">
@@ -291,7 +290,6 @@ defineExpose({
     </div>
 
     <div class="deck-footer">
-      <span class="deck-footer-hint">支持清空单条热键以禁用注册；组合键冲突时请先修改或清空冲突项。</span>
       <button
         type="button"
         class="btn btn-sm"
@@ -350,13 +348,6 @@ defineExpose({
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
-}
-
-.deck-desc {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  color: var(--text-2);
-  line-height: 1.45;
 }
 
 .deck-tag {
@@ -434,14 +425,8 @@ defineExpose({
 .deck-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
-  flex-wrap: wrap;
   padding-top: 4px;
-}
-
-.deck-footer-hint {
-  font-size: 11.5px;
-  color: var(--text-3);
 }
 </style>

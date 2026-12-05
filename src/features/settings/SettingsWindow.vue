@@ -1,13 +1,11 @@
 <script setup lang="ts">
 /**
- * DesktopHub Lite 设置中控台（第九轮破格重构）：
- * - 3 分组 · 6+1 均衡信息架构：
+ * DesktopHub Lite 设置中控台：
+ * - 3 分组 · 6+1 信息架构：
  *   核心驾驶舱（外观与仪态 / 通知与智能体 / 应用与快捷键）
  *   工具与数据（剪贴板与短语 / 模型与翻译 / 系统与数据）
  *   开发者（打包与联调，次级置底）
- * - 彻底取消空壳「调音台」Tab（显隐管理已下沉到灵动岛调音台右上角「管理显示项」抽屉）；
- * - 顶栏内置 `Ctrl+K` 静态设置索引搜索：输入「玻璃 / 避让 / 自启 / 隐私 / 快捷键 / 蓝晒 / Orca」一步直达高亮；
- * - 全面保留两行独立互斥主题选择器、全套既有功能与全部旧分区调用向后兼容。
+ * - 保留两行独立互斥主题选择器、全套既有功能与旧分区向后兼容。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { version as appVersion } from '../../../package.json'
@@ -35,11 +33,9 @@ import {
   SETTINGS_NAV_GROUPS,
   SETTINGS_NAV_ITEMS,
   normalizeSettingsSection,
-  searchSettingsIndex,
   type InstrumentZoneId,
-  type SettingsSearchEntry,
   type WorkbenchSectionId
-} from './settingsSearchIndex'
+} from './settingsSections'
 import './settings.css'
 import {
   clearClips,
@@ -71,7 +67,7 @@ import {
   THEME_META,
   resolveActiveRowTheme
 } from '@/lib/themes'
-import { MOTION_DESCRIPTIONS, MOTION_LABELS, MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
+import { MOTION_LABELS, MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { translationProviderPresets } from '@/lib/desktop/providers'
 import { isDesktop } from '@/lib/desktop/desktop'
 import { useWindowDrag } from '@/lib/useWindowDrag'
@@ -91,27 +87,7 @@ const dataStorageRef = ref<InstanceType<typeof DataStorageSettings> | null>(null
 const dataStoragePrompt = ref<QuickDataPrompt | null>(null)
 const dataStorageSummary = ref('')
 
-/* ---------- 外观拆解台联动与折叠状态 ---------- */
-const WELCOME_GUIDE_STORAGE_KEY = 'desktophub.welcomeGuideDismissed.v1'
-function readWelcomeDismissed(): boolean {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(WELCOME_GUIDE_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-const welcomeGuideVisible = ref(!readWelcomeDismissed())
-function dismissWelcomeGuide(): void {
-  welcomeGuideVisible.value = false
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(WELCOME_GUIDE_STORAGE_KEY, '1')
-    }
-  } catch {
-    // 无本地存储环境静默忽略
-  }
-}
-
+/* ---------- 外观联动与折叠状态 ---------- */
 const activeInstrumentZone = ref<InstrumentZoneId>('surface')
 const appearanceTuningOpen = ref(false)
 const clipGroupsOpen = ref(false)
@@ -202,95 +178,6 @@ function pickSection(id: WorkbenchSectionId): void {
   state.ui.settingsSection = id
 }
 
-/* ---------- 顶部 Ctrl+K 静态设置索引搜索 ---------- */
-const searchOpen = ref(false)
-const searchQuery = ref('')
-const searchCursor = ref(0)
-const searchInputEl = ref<HTMLInputElement | null>(null)
-const searchResults = computed(() => searchSettingsIndex(searchQuery.value, 8))
-let highlightTimer: number | null = null
-let skipNextScrollReset = false
-let searchJumpSeq = 0
-
-watch(searchQuery, () => {
-  searchCursor.value = 0
-})
-
-function openSearchPalette(): void {
-  searchOpen.value = true
-  searchCursor.value = 0
-  void nextTick(() => {
-    searchInputEl.value?.focus()
-    searchInputEl.value?.select()
-  })
-}
-
-function closeSearchPalette(): void {
-  searchOpen.value = false
-  searchQuery.value = ''
-  searchCursor.value = 0
-}
-
-function applySearchEntry(entry: SettingsSearchEntry): void {
-  const switchingSection = entry.section !== activeSection.value
-  if (entry.anchor && switchingSection) {
-    skipNextScrollReset = true
-  }
-  pickSection(entry.section)
-  if (entry.zone) {
-    activeInstrumentZone.value = entry.zone
-  }
-  if (entry.disclosure === 'appearance-tuning') appearanceTuningOpen.value = true
-  if (entry.disclosure === 'clipboard-groups') {
-    clipGroupsOpen.value = true
-    snippetGroupsOpen.value = true
-  }
-  if (entry.disclosure === 'system-storage') systemStorageOpen.value = true
-  if (entry.disclosure === 'system-backup') systemBackupOpen.value = true
-  closeSearchPalette()
-
-  if (entry.anchor) {
-    const seq = ++searchJumpSeq
-    const anchorName = entry.anchor
-    void nextTick().then(() => nextTick()).then(() => {
-      if (seq !== searchJumpSeq) return
-      const target = contentEl.value?.querySelector<HTMLElement>(`[data-setting-anchor="${anchorName}"]`)
-      if (!target) return
-      target.scrollIntoView({ behavior: state.ui.islandReducedMotion ? 'auto' : 'smooth', block: 'center' })
-      target.classList.remove('is-search-hit')
-      void target.offsetWidth
-      target.classList.add('is-search-hit')
-      if (highlightTimer !== null) window.clearTimeout(highlightTimer)
-      highlightTimer = window.setTimeout(() => {
-        target.classList.remove('is-search-hit')
-        highlightTimer = null
-      }, 1500)
-    })
-  }
-}
-
-function onSearchKeydown(event: KeyboardEvent): void {
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    if (searchResults.value.length) {
-      searchCursor.value = (searchCursor.value + 1) % searchResults.value.length
-    }
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    if (searchResults.value.length) {
-      searchCursor.value = (searchCursor.value - 1 + searchResults.value.length) % searchResults.value.length
-    }
-  } else if (event.key === 'Enter') {
-    event.preventDefault()
-    const picked = searchResults.value[searchCursor.value] ?? searchResults.value[0]
-    if (picked) applySearchEntry(picked)
-  } else if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    closeSearchPalette()
-  }
-}
-
 const disclosureTransition = computed(() =>
   state.ui.islandReducedMotion ? INSTANT_TRANSITION : activeMotionPreset.value.popTransition
 )
@@ -306,8 +193,6 @@ let sectionTl: gsap.core.Timeline | null = null
 let wormTween: gsap.core.Timeline | null = null
 
 watch(activeSection, (next, prev) => {
-  const shouldResetScroll = !skipNextScrollReset
-  skipNextScrollReset = false
   if (prev === 'apps' && next !== 'apps') {
     shortcutDeckRef.value?.stopRecording()
   }
@@ -324,9 +209,7 @@ watch(activeSection, (next, prev) => {
     if (flipState && nextWorm) {
       wormTween = animateFlipFromState(flipState, nextWorm, navWormTransition.value, { absolute: true })
     }
-    if (shouldResetScroll) {
-      contentEl.value?.scrollTo({ top: 0 })
-    }
+    contentEl.value?.scrollTo({ top: 0 })
     if (prev && next !== prev && !state.ui.islandReducedMotion) {
       const panels = contentEl.value?.querySelectorAll<HTMLElement>(':scope > .panel')
       const activePanel = panels ? Array.from(panels).find(el => el.offsetParent !== null) : null
@@ -596,19 +479,7 @@ let returnFocus: HTMLElement | null = null
 function handleKeys(event: KeyboardEvent): void {
   if (event.isComposing) return
   inputModality.value = 'keyboard'
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-    event.preventDefault()
-    event.stopPropagation()
-    if (searchOpen.value) closeSearchPalette()
-    else openSearchPalette()
-    return
-  }
   if (event.key === 'Escape') {
-    if (searchOpen.value) {
-      event.stopPropagation()
-      closeSearchPalette()
-      return
-    }
     if (hasOpenThemedSelect()) return
     event.stopPropagation()
     handleCloseSettings()
@@ -664,7 +535,6 @@ onBeforeUnmount(() => {
   sectionTl?.kill()
   wormTween?.kill()
   stopClearTimer()
-  if (highlightTimer !== null) window.clearTimeout(highlightTimer)
   if (translationSavedTimer !== null) window.clearTimeout(translationSavedTimer)
   if (shortcutsSavedTimer !== null) window.clearTimeout(shortcutsSavedTimer)
   returnFocus?.focus({ preventScroll: true })
@@ -696,21 +566,10 @@ onBeforeUnmount(() => {
             <span class="capture-hidden-dot" aria-hidden="true" />
             会议隐身中
           </span>
-          <span v-if="!isDesktop" class="preview-tag">网页预览 · 不写入本机配置</span>
+          <span v-if="!isDesktop" class="preview-tag">网页预览</span>
         </div>
 
         <div class="head-actions" @pointerdown.stop>
-          <button
-            type="button"
-            class="search-trigger"
-            aria-label="搜索设置项（Ctrl+K）"
-            title="搜索设置项（Ctrl+K）"
-            @click="openSearchPalette"
-          >
-            <Icon name="search" :size="13" />
-            <span class="search-trigger-placeholder">搜玻璃、避让、自启、Orca…</span>
-            <kbd class="search-kbd">Ctrl K</kbd>
-          </button>
           <button
             class="icon-btn"
             type="button"
@@ -722,48 +581,6 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </header>
-
-      <!-- 顶部 Ctrl+K 静态设置索引快速筛选面板（留驻设置窗口内部，绝不弹出独立悬浮窗） -->
-      <div v-if="searchOpen" class="search-overlay" @click.self="closeSearchPalette">
-        <div class="search-palette" role="combobox" aria-expanded="true" aria-label="设置快捷搜索">
-          <div class="search-input-row">
-            <Icon name="search" :size="14" />
-            <input
-              ref="searchInputEl"
-              v-model="searchQuery"
-              type="text"
-              class="search-input"
-              placeholder="输入关键词直达：玻璃 / 避让 / 自启 / 隐私 / 快捷键 / 蓝晒 / Orca"
-              aria-label="搜索设置关键词"
-              @keydown="onSearchKeydown"
-            />
-            <button type="button" class="search-clear" @click="closeSearchPalette">Esc</button>
-          </div>
-          <ul v-if="searchResults.length" class="search-list" role="listbox">
-            <li
-              v-for="(entry, idx) in searchResults"
-              :key="entry.id"
-              role="option"
-              :aria-selected="idx === searchCursor"
-            >
-              <button
-                type="button"
-                class="search-item"
-                :class="{ 'is-selected': idx === searchCursor }"
-                @mouseenter="searchCursor = idx"
-                @click="applySearchEntry(entry)"
-              >
-                <span class="search-item-main">
-                  <strong>{{ entry.title }}</strong>
-                  <small>{{ entry.subtitle }}</small>
-                </span>
-                <span class="search-item-section">{{ entry.sectionLabel }}</span>
-              </button>
-            </li>
-          </ul>
-          <p v-else class="search-empty">未找到匹配设置项，换个关键词试试（如：玻璃、避让、自启、快捷键）。</p>
-        </div>
-      </div>
 
       <div class="win-body">
         <!-- 3 分组 · 6+1 均衡侧边导航栏 -->
@@ -802,41 +619,9 @@ onBeforeUnmount(() => {
         </nav>
 
         <section ref="contentEl" class="content scroll-y" :aria-label="currentSectionLabel">
-          <!-- 1. 外观与仪态（首屏主角：显示主题大卡置顶 + 四组设置常显 + 即时生效） -->
+          <!-- 1. 外观与仪态 -->
           <div v-show="activeSection === 'appearance'" class="panel">
             <h3 class="panel-title">外观与仪态</h3>
-
-            <!-- #6 首次使用轻量化欢迎引导条（仅驻留中控台顶部，一键持久化关闭，绝不弹独立浮窗） -->
-            <div
-              v-if="welcomeGuideVisible"
-              class="welcome-guide-strip"
-              role="region"
-              aria-label="快速上手指引"
-            >
-              <div class="welcome-guide-body">
-                <span class="welcome-guide-copy">
-                  <strong>桌面灵动岛</strong>，常驻屏顶一处掌控应用启动、剪贴板、翻译与智能体动态。
-                </span>
-                <div class="welcome-guide-tips">
-                  <span class="welcome-tip-chip">悬停展开</span>
-                  <span class="welcome-tip-chip">方案 A 横向避让</span>
-                  <button
-                    type="button"
-                    class="welcome-tip-chip is-action"
-                    @click="openSearchPalette"
-                  >
-                    Ctrl+K 搜索
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                class="btn btn-sm welcome-dismiss-btn"
-                @click="dismissWelcomeGuide"
-              >
-                知道了
-              </button>
-            </div>
 
             <GsapPresence
               :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
@@ -871,14 +656,12 @@ onBeforeUnmount(() => {
               <div class="card">
                 <div class="set-row set-row-stack theme-rows-block">
                   <span class="set-text">
-                    <span class="set-label">显示主题与材质</span>
-                    <span class="set-desc">基础色与特色主题互斥，改动即时同步。</span>
+                    <span class="set-label">显示主题</span>
                   </span>
                   <div class="theme-rows">
                     <div class="theme-row">
                       <div class="theme-row-head">
                         <span class="theme-row-title">基础深浅色</span>
-                        <span class="theme-row-hint">系统偏好或纯正明暗底色</span>
                       </div>
                       <SegmentedControl
                         :model-value="resolveActiveRowTheme(state.settings.theme, 'base')"
@@ -891,7 +674,6 @@ onBeforeUnmount(() => {
                     <div class="theme-row">
                       <div class="theme-row-head">
                         <span class="theme-row-title">特色主题</span>
-                        <span class="theme-row-hint">五套器物结构风格主题</span>
                       </div>
                       <SegmentedControl
                         :model-value="resolveActiveRowTheme(state.settings.theme, 'style')"
@@ -908,7 +690,6 @@ onBeforeUnmount(() => {
                 <div data-setting-anchor="motion-selector" class="set-row set-row-stack">
                   <span class="set-text">
                     <span class="set-label">动态节奏</span>
-                    <span class="set-desc">{{ MOTION_DESCRIPTIONS[currentMotion] }}</span>
                   </span>
                   <SegmentedControl
                     :model-value="currentMotion"
@@ -920,15 +701,11 @@ onBeforeUnmount(() => {
                 </div>
               </template>
             </DesktopFeatures>
-            <p data-setting-anchor="mixer-guide-hint" class="hint mixer-guide-hint">
-              调音台显隐管理已下沉：打开灵动岛「声音」面板，点击右上角「管理显示项」抽屉即可实时显示或隐藏输出设备与应用。
-            </p>
           </div>
 
-          <!-- 2. 通知与智能体（智能体连接 + Orca 双账号看板 + 邮箱通知 + 微信提醒） -->
+          <!-- 2. 通知与智能体 -->
           <div v-if="notificationsVisited || activeSection === 'notifications'" v-show="activeSection === 'notifications'" class="panel notifications-hub">
             <h3 class="panel-title">通知与智能体</h3>
-            <p class="hint">集中管理本机 AI 智能体审批直答、Orca 双账号状态环、邮箱收件提醒与微信关注提示。</p>
 
             <div data-setting-anchor="approval-agents" class="embedded-module">
               <KeepAlive>
@@ -943,10 +720,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 3. 应用与快捷键（应用管理 + 隐藏应用单行摘要 + 正式实体键帽录制器） -->
+          <!-- 3. 应用与快捷键 -->
           <div v-if="appsVisited || activeSection === 'apps'" v-show="activeSection === 'apps'" class="panel apps-shortcuts-hub">
             <div v-if="hiddenAppsCount > 0" class="hidden-summary-strip" role="status">
-              <span>当前共有 <strong>{{ hiddenAppsCount }}</strong> 个已隐藏应用，可在下方「已隐藏应用」筛选栏一键恢复显示。</span>
+              <span>已隐藏 <strong>{{ hiddenAppsCount }}</strong> 个应用</span>
             </div>
 
             <div data-setting-anchor="apps-manager" class="embedded-module">
@@ -954,10 +731,7 @@ onBeforeUnmount(() => {
             </div>
 
             <section data-setting-anchor="shortcuts-recorder" class="shortcuts-section" aria-label="全局快捷键录制">
-              <h4 class="sub-title">
-                全局快捷键
-                <span class="save-mode">点击键帽直接按键盘录制</span>
-              </h4>
+              <h4 class="sub-title">全局快捷键</h4>
               <ShortcutDeck
                 ref="shortcutDeckRef"
                 :model-value="shortcutDraft"
@@ -969,10 +743,10 @@ onBeforeUnmount(() => {
                 <p role="status" :class="{ error: shortcutsError || shortcutsHasConflict }">
                   {{
                     shortcutsHasConflict
-                      ? '存在重复快捷键，请修改或清空冲突项后再保存'
+                      ? '存在重复快捷键'
                       : shortcutsDirty
-                        ? '快捷键已更新，点击保存即可注册到系统'
-                        : shortcutsFeedback || '更改后点击保存'
+                        ? '未保存'
+                        : shortcutsFeedback
                   }}
                   <span v-if="!shortcutsHasConflict && shortcutsDirty && shortcutsError"> · {{ shortcutsFeedback }}</span>
                 </p>
@@ -988,16 +762,14 @@ onBeforeUnmount(() => {
             </section>
           </div>
 
-          <!-- 4. 剪贴板与短语（高频开关直达 + 历史/短语分组双折叠） -->
+          <!-- 4. 剪贴板与短语 -->
           <div v-show="activeSection === 'clipboard'" class="panel">
             <h3 class="panel-title">剪贴板与短语</h3>
-            <p class="hint">管理记录方式、历史数量上限与内容分组。核心开关立即生效。</p>
 
             <div data-setting-anchor="clipboard-core" class="card">
               <div class="set-row">
                 <span class="set-text">
                   <span class="set-label">暂停记录剪贴板</span>
-                  <span class="set-desc">暂停后新的复制内容不再进入历史记录。</span>
                 </span>
                 <MotionSwitch
                   :checked="state.ui.paused"
@@ -1008,7 +780,6 @@ onBeforeUnmount(() => {
               <div class="set-row">
                 <span class="set-text">
                   <span class="set-label">记录新图片</span>
-                  <span class="set-desc">关闭仅影响之后的捕获，已有图片仍可查看和复制。</span>
                 </span>
                 <MotionSwitch
                   :checked="state.clipboardPreferences.captureImages"
@@ -1020,7 +791,7 @@ onBeforeUnmount(() => {
               <div class="set-row">
                 <label class="set-text" for="history-limit">
                   <span class="set-label">普通记录数量上限</span>
-                  <span class="set-desc">10–5000 条；超出时淘汰最旧普通记录，收藏不计入。当前：{{ state.clipboardPreferences.historyLimit ?? '未限制（保留旧历史）' }}</span>
+                  <span class="set-desc">10–5000 条，不含收藏</span>
                 </label>
                 <input
                   id="history-limit"
@@ -1055,7 +826,6 @@ onBeforeUnmount(() => {
               <SettingsDisclosure
                 v-model="clipGroupsOpen"
                 title="历史记录分组"
-                description="删除分组后，该组记录会自动回到“未分组”，内容不丢失"
                 :summary="`${state.groups.length} 个分组 · ${state.clips.length} 条记录`"
               >
                 <label class="field-label" for="new-clip-group">新分组名称</label>
@@ -1085,7 +855,6 @@ onBeforeUnmount(() => {
               <SettingsDisclosure
                 v-model="snippetGroupsOpen"
                 title="常用短语分组"
-                description="“未分组”与“账密”为内置类别，不可删除"
                 :summary="`${state.snippetGroups.length} 个分组 · ${state.snippets.length} 条短语`"
               >
                 <label class="field-label" for="new-snippet-group">新短语分组名称</label>
@@ -1117,7 +886,7 @@ onBeforeUnmount(() => {
             <div class="danger-row">
               <span class="set-text">
                 <span class="set-label">全部历史记录</span>
-                <span class="set-desc">包括所有收藏，但不会删除常用短语。清空后无法恢复，需要再点一次确认。</span>
+                <span class="set-desc">含收藏，清空后不可恢复</span>
               </span>
               <button
                 ref="clearBtnEl"
@@ -1131,10 +900,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 5. 模型与翻译（选中常用预设时自动折叠 Base URL，减少表单噪声） -->
+          <!-- 5. 模型与翻译 -->
           <div v-show="activeSection === 'translation'" class="panel">
             <h3 class="panel-title">模型与翻译</h3>
-            <p class="hint">配置模型服务商、接口与密钥，供文本翻译与剪贴板 AI 解读共用。所有请求均需手动触发，绝不自动上传剪贴板内容。</p>
 
             <div data-setting-anchor="translation-core" class="field-grid">
               <div class="field">
@@ -1168,13 +936,12 @@ onBeforeUnmount(() => {
                 />
               </label>
 
-              <!-- 选中常用预设时默认折叠 Base URL 为单行摘要，支持按需展开覆盖 -->
               <div v-if="isPresetProvider && !showBaseUrlInput" class="field field-wide preset-endpoint-row">
                 <span class="preset-endpoint-text">
-                  预设接口已自动匹配：<code>{{ compactBaseUrlHost }}</code>
+                  接口：<code>{{ compactBaseUrlHost }}</code>
                 </span>
                 <button type="button" class="btn btn-sm" @click="customBaseUrlOpen = true">
-                  修改接口地址
+                  修改接口
                 </button>
               </div>
               <label v-else class="field field-wide">
@@ -1201,7 +968,7 @@ onBeforeUnmount(() => {
 
             <div class="save-row">
               <p role="status" :class="{ error: translationError }">
-                {{ translationDirty ? '有未保存的修改' : translationFeedback || '更改后点击保存' }}
+                {{ translationDirty ? '未保存' : translationFeedback }}
                 <span v-if="translationDirty && translationError"> · {{ translationFeedback }}</span>
               </p>
               <MotionSaveButton
@@ -1217,7 +984,7 @@ onBeforeUnmount(() => {
               <div class="set-row">
                 <span class="set-text">
                   <span class="set-label">API 密钥</span>
-                  <span class="set-desc">密钥保存在 Windows 凭据管理器；界面只读取是否存在；不进入日志。</span>
+                  <span class="set-desc">存本机凭据管理器</span>
                 </span>
                 <span class="tag" :class="secretSaved ? 'tag-ok' : 'tag-muted'">
                   {{ secretSaved ? '已保存' : '未保存' }}
@@ -1246,7 +1013,7 @@ onBeforeUnmount(() => {
                       class="control"
                       type="password"
                       aria-label="API 密钥"
-                      placeholder="粘贴密钥，保存后立即清空"
+                      placeholder="粘贴密钥"
                       autocomplete="off"
                       spellcheck="false"
                       @keydown.enter.prevent="saveSecret"
@@ -1265,10 +1032,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 6. 系统与数据（开机自启含接管 + 版本更新首屏直达；数据目录迁移与配置备份默认折叠带摘要） -->
+          <!-- 6. 系统与数据 -->
           <div v-show="activeSection === 'system'" class="panel">
             <h3 class="panel-title">系统与数据</h3>
-            <p class="hint">管理开机自启、版本更新、跨版本共享数据目录与配置备份。</p>
 
             <GsapPresence
               :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
@@ -1299,7 +1065,6 @@ onBeforeUnmount(() => {
               <SettingsDisclosure
                 v-model="systemStorageOpen"
                 title="数据目录与旧数据迁移"
-                description="查看跨版本共享目录、切换路径、搬入旧版数据与管理迁移备份"
                 :summary="dataStorageSummary || '跨版本共享目录'"
                 :badge="dataStoragePrompt ? '发现待迁移数据' : ''"
               >
@@ -1316,14 +1081,13 @@ onBeforeUnmount(() => {
               <SettingsDisclosure
                 v-model="systemBackupOpen"
                 title="配置导出与备份恢复"
-                description="导出应用清单、分类和显示偏好，支持恢复前差异预览"
                 :summary="`${state.apps.length} 应用 · ${state.categories.length} 分类`"
               >
                 <ConfigBackup :blocked="islandDraftPending || appsDraftPending" />
               </SettingsDisclosure>
             </div>
 
-            <p class="about">版本 {{ appVersion }} · DesktopHub Lite · 默认跨版本共享独立数据目录</p>
+            <p class="about">DesktopHub Lite v{{ appVersion }}</p>
           </div>
 
           <!-- 7. 开发者分组（次级置底）：打包与联调 -->
@@ -1343,254 +1107,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-
-.search-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 224px;
-  max-width: 242px;
-  height: 31px;
-  padding: 0 8px 0 10px;
-  border-radius: var(--ctrl-radius, 8px);
-  border: 1px solid var(--line-strong);
-  background: var(--well-bg, var(--surface-2));
-  color: var(--text-2);
-  font-size: 12px;
-  cursor: pointer;
-  transition: border-color 120ms ease-out, color 120ms ease-out, background 120ms ease-out;
-}
-
-.search-trigger:hover {
-  border-color: var(--text-3);
-  color: var(--text);
-  background: var(--surface-2);
-}
-
-.search-trigger-placeholder {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.search-kbd {
-  flex: none;
-  padding: 2px 6px;
-  border-radius: 5px;
-  border: 1px solid var(--line-strong);
-  background: var(--tile-surface, var(--surface));
-  box-shadow: 0 1px 0 var(--line-strong);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--text-2);
-  line-height: 1.2;
-}
-
-.search-overlay {
-  position: absolute;
-  inset: 52px 0 0;
-  z-index: 40;
-  background: rgb(0 0 0 / 0.34);
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 18px 20px;
-}
-
-.search-palette {
-  width: min(500px, 100%);
-  border-radius: var(--bench-radius, 12px);
-  border: 1px solid var(--line-strong);
-  background: var(--pane-surface, var(--surface));
-  backdrop-filter: var(--glass-backdrop, none);
-  box-shadow: 0 18px 40px -16px rgb(0 0 0 / 0.55);
-  overflow: hidden;
-}
-
-.mixer-guide-hint {
-  margin-top: 12px;
-  padding: 8px 10px;
-  border-radius: var(--ctrl-radius, 8px);
-  border: 1px dashed var(--line);
-  background: var(--surface-2);
-}
-
-.search-input-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text-2);
-}
-
-.search-input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-
-.search-clear {
-  padding: 2px 6px;
-  border-radius: 5px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  cursor: pointer;
-}
-
-.search-list {
-  list-style: none;
-  margin: 0;
-  padding: 6px;
-  max-height: 310px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.search-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  transition: background 110ms ease, border-color 110ms ease;
-}
-
-.search-item.is-selected {
-  background: color-mix(in srgb, var(--accent, var(--text)) 12%, var(--surface-2));
-  border-color: color-mix(in srgb, var(--accent, var(--text)) 35%, var(--line));
-}
-
-.search-item-main {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.search-item-main strong {
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.search-item-main small {
-  font-size: 11px;
-  color: var(--text-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.search-item-section {
-  flex: none;
-  font-size: 10.5px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--text-2);
-}
-
-.search-empty {
-  margin: 0;
-  padding: 18px 14px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--text-2);
-}
-
-.welcome-guide-strip {
-  margin: 0 0 14px;
-  padding: 10px 14px;
-  border-radius: var(--bench-radius, 12px);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.welcome-guide-body {
-  flex: 1 1 240px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.welcome-guide-copy {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-2);
-}
-
-.welcome-guide-copy strong {
-  color: var(--text);
-  font-weight: 650;
-}
-
-.welcome-guide-tips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.welcome-tip-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--well-bg);
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.welcome-tip-chip.is-action {
-  cursor: pointer;
-  color: var(--text);
-  transition: background 120ms ease-out, border-color 120ms ease-out;
-}
-
-.welcome-tip-chip.is-action:hover {
-  background: var(--hover);
-  border-color: var(--line-strong);
-}
-
-.welcome-dismiss-btn {
-  flex: none;
 }
 
 .general-quick-banner {
@@ -1740,21 +1256,5 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
   cursor: pointer;
   text-decoration: underline;
-}
-
-:deep(.is-search-hit) {
-  outline: 2px solid var(--accent, var(--text));
-  outline-offset: 4px;
-  border-radius: 10px;
-}
-
-@container settings (max-width: 560px) {
-  .search-trigger {
-    min-width: auto;
-    max-width: none;
-  }
-  .search-trigger-placeholder {
-    display: none;
-  }
 }
 </style>

@@ -138,12 +138,12 @@ watch(() => state.ui.settingsOpen, open => {
 
 <template>
   <section data-setting-anchor="system-startup" aria-label="开机自启">
-    <h4 class="sub-title">开机自启 <span class="save-mode">实时同步 Windows 启动项</span></h4>
+    <h4 class="sub-title">开机自启</h4>
     <div class="card">
       <div class="set-row">
         <span class="set-text">
           <span class="set-label">Windows 登录时启动</span>
-          <span class="set-desc">{{ isDesktop ? '仅修改当前用户的启动项，实时同步 Windows 注册表与启动审批状态。' : '桌面版可用。' }}</span>
+          <span v-if="!isDesktop" class="set-desc">桌面版可用</span>
         </span>
         <MotionSwitch
           :checked="startupSwitchChecked"
@@ -169,15 +169,11 @@ watch(() => state.ui.settingsOpen, open => {
   </section>
 
   <section data-setting-anchor="system-updates" aria-label="版本与更新">
-    <h4 class="sub-title">
-      版本与更新
-      <span class="save-mode">v{{ appVersion }} · 便携版手动更新</span>
-    </h4>
+    <h4 class="sub-title">版本与更新</h4>
     <div class="card">
       <div class="set-row">
         <span class="set-text">
           <span class="set-label">下次启动时检查更新</span>
-          <span class="set-desc">仅检查是否有新版本发布，绝不自动下载或重启。</span>
         </span>
         <MotionSwitch
           :checked="Boolean(state.ui.islandAppearance.autoCheckUpdates)"
@@ -189,7 +185,6 @@ watch(() => state.ui.settingsOpen, open => {
       <div class="set-row">
         <span class="set-text">
           <span class="set-label">DesktopHub Lite v{{ appVersion }}</span>
-          <span class="set-desc">默认跨版本共享独立数据目录，升级或覆盖程序包不会丢失配置。</span>
         </span>
         <div class="actions">
           <button class="btn btn-sm" type="button" :disabled="updateBusy || !isDesktop" @click="checkUpdate">

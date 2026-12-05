@@ -319,7 +319,7 @@ async function removeApp(id: string): Promise<void> {
 <template>
   <div ref="root" class="panel app-management">
     <header class="page-heading">
-      <div><h3 class="panel-title">应用管理</h3><p class="page-description">按分类整理，快速找到每个应用。</p></div>
+      <div><h3 class="panel-title">应用管理</h3></div>
       <div class="heading-actions">
         <button class="btn" type="button" :disabled="busy || state.discovery.scanning || !isDesktop" @click="scanDiscoveredApps(true)">
           {{ state.discovery.scanning ? '检查中…' : '检查新装应用' }}
@@ -414,7 +414,6 @@ async function removeApp(id: string): Promise<void> {
       <div class="hidden-apps-head">
         <div class="hidden-apps-title">
           <strong>已隐藏 {{ hiddenApps.length }} 个应用</strong>
-          <p class="hidden-apps-desc">在启动台与搜索中隐藏，点击即可恢复显示</p>
         </div>
         <div class="hidden-apps-actions">
           <button
@@ -506,7 +505,7 @@ async function removeApp(id: string): Promise<void> {
         class="disclosure-body"
         aria-label="分类管理"
       >
-        <p class="hint">删除分类会把应用移到「未分类」，不会删除应用。</p>
+        <p class="hint">删除后应用移至「未分类」</p>
         <div v-for="cat in categories" :key="cat.id" class="category-editor">
           <label class="field"><span class="field-label">分类名称 · {{ cat.name }}</span><input v-model="categoryDrafts[cat.id]" class="control" maxlength="40" :aria-label="`${cat.name} 分类名称`" @keydown.enter.prevent="action(() => saveAppCategory(cat.id, categoryDrafts[cat.id]), '分类名称已保存')" /></label>
           <button class="btn" :disabled="busy || !categoryDrafts[cat.id]?.trim() || categoryDrafts[cat.id] === cat.name" @click="action(() => saveAppCategory(cat.id, categoryDrafts[cat.id]), '分类名称已保存')">保存</button>
@@ -536,7 +535,6 @@ async function removeApp(id: string): Promise<void> {
           >{{ confirmCleanBroken ? `确认清理 ${brokenApps.length} 个失效项` : `一键清理失效项 (${brokenApps.length})` }}</button>
           <button v-if="confirmCleanBroken" type="button" class="btn btn-sm" @click="confirmCleanBroken = false">取消</button>
         </template>
-        <span class="hint">含隐藏应用</span>
       </div>
     </div>
     <p v-if="feedback" class="inline-feedback" :class="{ error: failed }" role="status">{{ feedback }}</p>
@@ -589,7 +587,7 @@ async function removeApp(id: string): Promise<void> {
                   <button class="btn" :disabled="busy || !neighbor(app, -1)" :aria-label="`上移 ${app.name}`" @click="reorder(app, neighbor(app, -1))">上移</button>
                   <button class="btn" :disabled="busy || !neighbor(app, 1)" :aria-label="`下移 ${app.name}`" @click="reorder(app, neighbor(app, 1))">下移</button>
                   <button class="btn btn-danger" :disabled="busy" @click="removeApp(app.id)">{{ confirmApp === app.id ? '确认移除应用' : '移除' }}</button><button v-if="confirmApp === app.id" class="btn" @click="confirmApp = null">取消</button>
-                </div><p class="hint">排序仅调整当前分类中的可见结果；移除应用不会删除目标文件。</p>
+                </div><p class="hint">移除不删原文件</p>
               </template>
               <form v-else class="app-edit-form" @submit.prevent="submitEdit" @keydown.escape.stop.prevent="finishEdit">
                 <label class="field" for="app-edit-name"><span class="field-label">显示名称</span><input id="app-edit-name" v-model="editName" class="control" required /></label>
@@ -655,7 +653,6 @@ async function removeApp(id: string): Promise<void> {
 .hidden-apps-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .hidden-apps-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .hidden-apps-title strong { font-size: 13px; color: var(--text); }
-.hidden-apps-desc { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.45; }
 .hidden-apps-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hidden-apps-actions .btn.is-active {
   border-color: var(--accent);

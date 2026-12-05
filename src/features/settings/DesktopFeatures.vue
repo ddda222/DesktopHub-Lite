@@ -13,12 +13,11 @@ import MotionSwitch from '@/components/MotionSwitch.vue'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import ThemedSelect from '@/components/ThemedSelect.vue'
 import SettingsDisclosure from './SettingsDisclosure.vue'
-import type { InstrumentZoneId } from './settingsSearchIndex'
+import type { InstrumentZoneId } from './settingsSections'
 import { normalizeTelemetryStyle, type TelemetryStyle } from '@/features/island/telemetryReadout'
 import { Draggable, gsap } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import {
-  ISLAND_SHAPE_DESCRIPTIONS,
   ISLAND_SHAPE_LABELS,
   ISLAND_SHAPES,
   normalizeIslandShape,
@@ -330,8 +329,8 @@ function toggleTuningFromChip(): void {
 }
 
 const telemetryModeOptions = [
-  { value: 'smart', label: '智能浮现（流量或高占用时显示）' },
-  { value: 'always', label: '常驻显示（替代时间）' },
+  { value: 'smart', label: '智能浮现' },
+  { value: 'always', label: '常驻显示' },
   { value: 'off', label: '关闭' }
 ] as const
 
@@ -579,7 +578,6 @@ defineExpose({
           <div class="set-row set-row-stack bento-row-clean">
             <span class="set-text">
               <span class="set-label">灵动岛外壳形态</span>
-              <span class="set-desc">{{ ISLAND_SHAPE_DESCRIPTIONS[currentIslandShape] }}</span>
             </span>
             <SegmentedControl
               :model-value="currentIslandShape"
@@ -629,15 +627,14 @@ defineExpose({
         >
           <label class="set-row switch-row privacy-capture-row">
             <span class="set-text">
-              <span class="set-label">会议/录屏隐身（防共享屏幕与截图）</span>
-              <span class="set-desc">开启后灵动岛、设置窗口及所有子窗在共享屏幕、录屏与截图中同时隐身；本机屏幕仍正常可见。</span>
+              <span class="set-label">会议/录屏隐身</span>
+              <span class="set-desc">共享屏幕与截图中全窗隐身</span>
             </span>
             <input
               v-model="appearance.hideFromCapture"
               class="sr-only"
               type="checkbox"
               :disabled="saving"
-              aria-describedby="capture-scope"
             />
             <MotionSwitch :checked="appearance.hideFromCapture" :disabled="saving" as-decorative />
           </label>
@@ -648,7 +645,7 @@ defineExpose({
           >
             <span class="privacy-status-dot" aria-hidden="true" />
             <span class="privacy-status-copy">
-              会议隐身已开启：灵动岛、设置窗口、翻译窗与预览窗均已从共享屏幕与截图中隐藏；远程操作时可通过托盘重新打开设置恢复。
+              会议隐身已开启，全窗口生效，可从托盘恢复
             </span>
           </div>
         </div>
@@ -665,7 +662,6 @@ defineExpose({
         <div class="set-row set-row-stack">
           <span class="set-text">
             <span class="set-label">胶囊硬件微读数</span>
-            <span class="set-desc">在收起态胶囊翼舱展示网速与硬件负载；最大化细线态自动休眠停采。</span>
           </span>
           <div class="telemetry-select-wrap">
             <ThemedSelect
@@ -699,11 +695,6 @@ defineExpose({
                 @update:model-value="val => (appearance.telemetryStyle = normalizeTelemetryStyle(val))"
               />
             </div>
-            <p class="hint telemetry-hint">
-              {{ appearance.telemetryMode === 'smart'
-                ? '平时保持简洁时间；当网速 ≥ 64 KB/s、处理器 ≥ 35%、显卡 ≥ 40% 或内存 ≥ 80% 时自动切为读数，回落后保持 3 秒平滑收回。'
-                : '胶囊收起时常驻显示所选指标；全屏细线态自动休眠停止采集。' }}
-            </p>
           </div>
         </GsapPresence>
         <div v-if="!validTelemetry" class="inline-feedback error validation-feedback-row" role="alert">
@@ -715,15 +706,14 @@ defineExpose({
       <div data-setting-anchor="peripheral-battery" class="card zone-card">
         <label class="set-row switch-row">
           <span class="set-text">
-            <span class="set-label">无线键鼠电量与低电预警</span>
-            <span class="set-desc">每 60 秒低频读取无线键盘/鼠标电量（支持罗技 HID++ 2.0、VGN 2.4G 与标准蓝牙键鼠），低电自动标红提醒。</span>
+            <span class="set-label">无线键鼠电量</span>
           </span>
           <input v-model="appearance.telemetryPeripherals" class="sr-only" type="checkbox" />
           <MotionSwitch :checked="appearance.telemetryPeripherals" as-decorative />
         </label>
         <div v-if="appearance.telemetryPeripherals && isDesktop" class="peripheral-settings-row">
           <div class="peripheral-settings-list">
-            <span v-if="!peripherals.length" class="hint hint-flush">暂未检测到支持上报电量的无线键鼠（若外设正在休眠，轻按按键唤醒后点击检测）</span>
+            <span v-if="!peripherals.length" class="hint hint-flush">未检测到无线键鼠</span>
             <span v-for="dev in peripherals" :key="dev.id" class="peripheral-pill">
               {{ dev.kind === 'keyboard' ? '键盘' : '鼠标' }} · {{ dev.name }} <strong>{{ dev.percent }}%{{ dev.charging ? '⚡' : '' }}</strong>
             </span>
@@ -740,8 +730,7 @@ defineExpose({
       <div data-setting-anchor="anchor-rail" class="card zone-card">
         <div class="set-row set-row-stack">
           <span class="set-text">
-            <span class="set-label">停靠锚点磁吸轨</span>
-            <span class="set-desc">支持点击槽位或拖拽滑块磁吸停靠；靠左/靠右贴顶形态会自动收平贴屏侧耳翼。</span>
+            <span class="set-label">停靠位置</span>
           </span>
           <div ref="anchorTrackEl" class="anchor-rail" role="radiogroup" aria-label="停靠位置">
             <button
@@ -765,7 +754,6 @@ defineExpose({
         <div class="set-row">
           <span class="set-text">
             <span class="set-label">收起态胶囊常驻显示</span>
-            <span class="set-desc">开启后普通与最大化窗口下保持完整胶囊可见；与顶栏快捷按钮和右键菜单实时同步。</span>
           </span>
           <MotionSwitch
             :checked="appearance.keepCapsuleVisible"
@@ -777,22 +765,11 @@ defineExpose({
         <label class="set-row switch-row">
           <span class="set-text">
             <span class="set-label">最大化或全屏时收为细线</span>
-            <span class="set-desc">开启后在最大化/全屏窗口顶沿收为极细条，悬停驻留展开；关闭则自动启用下方「方案 A 左右横向避让」。</span>
+            <span class="set-desc">关闭时切换横向避让</span>
           </span>
           <input v-model="appearance.avoidFullscreen" class="sr-only" type="checkbox" />
           <MotionSwitch :checked="appearance.avoidFullscreen" as-decorative />
         </label>
-
-        <div class="dodge-callout" :class="{ 'is-active': !appearance.avoidFullscreen }">
-          <strong>{{ appearance.avoidFullscreen ? '当前模式：顶部细线避让' : '当前模式：方案 A · 左右横向滑开避让' }}</strong>
-          <p class="hint hint-flush">
-            {{
-              appearance.avoidFullscreen
-                ? '最大化或全屏时胶囊收为 3px 隐形细线；若希望始终保持完整胶囊且不挡浏览器标签页，可关闭上方开关切换至方案 A 横向避让。'
-                : '当浏览器或最大化窗口顶栏按钮被胶囊挡住时，指针靠近胶囊会顺滑横向滑开 180ms 避让；到达屏幕边缘时自动启用安全点击穿透，离开后平滑回位。'
-            }}
-          </p>
-        </div>
       </div>
     </div>
 
@@ -802,7 +779,6 @@ defineExpose({
         <div class="set-row">
           <span class="set-text">
             <span class="set-label">胶囊显示 Orca 双账号状态环</span>
-            <span class="set-desc">Orca 双账号同屏看板：开启后可在灵动岛胶囊右侧实时呈现双账号配额同心环，悬停或点击即可岛内无头切号。</span>
           </span>
           <MotionSwitch
             :checked="appearance.showOrcaAccounts"
@@ -812,8 +788,8 @@ defineExpose({
         </div>
         <div class="set-row">
           <span class="set-text">
-            <span class="set-label">置顶对比账号、审批与智能体脉冲</span>
-            <span class="set-desc">当前已检测到 {{ orcaAccountCount }} 个本机托管账号；可在「通知与智能体」中挑选置顶对比账号并管理 Codex / DSH / Orca 接入。</span>
+            <span class="set-label">Orca 双账号与智能体</span>
+            <span class="set-desc">本机 {{ orcaAccountCount }} 个托管账号</span>
           </span>
           <button type="button" class="btn btn-sm" @click="emit('jump-orca-full')">
             前往通知与智能体
@@ -822,11 +798,10 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 低频视觉与行为微调统一收纳进带 tabular-nums 实时摘要的折叠组件 -->
+    <!-- 低频视觉与行为微调折叠区 -->
     <div data-setting-anchor="appearance-tuning">
       <SettingsDisclosure
-        title="缩放比例、悬停延时与进阶行为"
-        description="调整显示尺寸、展开/收起延时、边缘光轨、减弱动画与捕获作用域说明"
+        title="缩放与进阶"
         :summary="tuningSummary"
         :model-value="props.tuningOpen"
         @update:model-value="emit('update:tuningOpen', $event)"
@@ -863,7 +838,6 @@ defineExpose({
         <div class="set-row">
           <span class="set-text">
             <span class="set-label">应用网格显示名称</span>
-            <span class="set-desc">关闭后仅显示紧凑应用图标，悬停图标时查看完整名称。</span>
           </span>
           <MotionSwitch
             :checked="appearance.showAppNames"
@@ -874,7 +848,6 @@ defineExpose({
         <label class="set-row switch-row">
           <span class="set-text">
             <span class="set-label">光轨舱门</span>
-            <span class="set-desc">沿边缘巡光，展开时向两侧分流，正文保持实底；静默期零空转。</span>
           </span>
           <input v-model="appearance.webgl" class="sr-only" type="checkbox" />
           <MotionSwitch :checked="appearance.webgl" as-decorative />
@@ -882,23 +855,14 @@ defineExpose({
         <label class="set-row switch-row">
           <span class="set-text">
             <span class="set-label">减少动画</span>
-            <span class="set-desc">停用动态水波与光效动画，保留清晰光学边框与即时切换。</span>
           </span>
           <input v-model="reducedMotion" class="sr-only" type="checkbox" />
           <MotionSwitch :checked="reducedMotion" as-decorative />
         </label>
 
-        <p id="capture-scope" class="hint">
-          隐身捕获说明：全窗口生效（涵盖灵动岛、设置窗口、独立翻译窗、图片预览/钉图窗及新建子窗）；依赖 Windows 10 2004 及以上系统的显示亲和度支持。
-        </p>
         <div class="tuning-footer">
-          <span class="hint hint-flush">
-            {{ isDesktop
-              ? (state.ui.islandAppearance.hideFromCapture ? '当前已应用：会议隐身已开启' : '当前已应用：允许捕获桌面窗体')
-              : '网页预览态仅作用于当前会话' }}
-          </span>
           <button type="button" class="btn btn-sm" :disabled="saving" @click="restore">
-            恢复外观默认值
+            恢复默认
           </button>
         </div>
       </SettingsDisclosure>
@@ -1127,27 +1091,6 @@ defineExpose({
   background: var(--accent);
 }
 
-.dodge-callout {
-  margin: 10px 0 4px;
-  padding: 10px 12px;
-  border-radius: var(--ctrl-radius, 10px);
-  border: 1px solid var(--line);
-  background: var(--well-bg, var(--surface-2));
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.dodge-callout.is-active {
-  border-color: color-mix(in srgb, var(--accent, var(--text)) 42%, var(--line));
-  background: color-mix(in srgb, var(--accent, var(--text)) 8%, var(--well-bg, var(--surface-2)));
-}
-
-.dodge-callout strong {
-  font-size: 12.5px;
-  color: var(--text);
-}
-
 .telemetry-config {
   padding: 10px 0 12px;
   border-bottom: 1px solid var(--line);
@@ -1162,10 +1105,6 @@ defineExpose({
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-}
-
-.telemetry-hint {
-  margin: 0;
 }
 
 .peripheral-settings-row {
@@ -1293,9 +1232,8 @@ defineExpose({
 .tuning-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
-  flex-wrap: wrap;
   margin-top: 8px;
   padding-top: 10px;
   border-top: 1px solid var(--line);

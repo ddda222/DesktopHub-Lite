@@ -67,12 +67,11 @@ onBeforeUnmount(() => { disposed = true; stop?.() })
 <template>
   <section class="panel" aria-label="智能体连接">
     <h3 class="panel-title">智能体连接</h3>
-    <p class="hint">灵动岛显示 Codex 和 DSH 的工具审批与提问，也支持监听 Orca 会话的等待处理与任务完成提醒并一键切回。</p>
     <div class="set-row">
       <span class="set-label">本机智能体</span>
       <button class="btn" type="button" :disabled="reading || !!installing || !isDesktop" @click="detect">{{ rows.length ? '重新检测' : '检测本机智能体' }}</button>
     </div>
-    <p v-if="!isDesktop" class="hint">请在 Windows 桌面版中检测本机应用。</p>
+    <p v-if="!isDesktop" class="hint">桌面版可用</p>
     <p v-else-if="reading" class="hint" role="status">正在检测本机应用…</p>
     <p v-if="error" class="inline-feedback error" role="alert">{{ error }}</p>
     <div v-for="{ agent, row } in entries" :key="agent" class="set-row">

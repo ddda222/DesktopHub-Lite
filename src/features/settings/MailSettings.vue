@@ -59,8 +59,7 @@ async function disconnect({ provider, address }: MailAccount) {
 <template>
   <div class="panel">
     <h3 class="panel-title">邮箱通知</h3>
-    <p class="hint">Lite 运行时在灵动岛提醒新邮件。首次绑定从当前收件箱开始。</p>
-    <p v-if="!isDesktop" class="hint">请在桌面版绑定邮箱。</p>
+    <p v-if="!isDesktop" class="hint">桌面版可用</p>
     <p v-if="error" class="inline-feedback error" role="alert">{{ error }}</p>
     <section v-for="p in providers" :key="p" class="card" :aria-label="providerName[p]">
       <div class="set-row mail-row">

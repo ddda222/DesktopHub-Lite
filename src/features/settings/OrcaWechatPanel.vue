@@ -315,13 +315,12 @@ defineExpose({
   <section data-setting-anchor="orca-accounts" class="orca-section" aria-label="Orca 双账号看板">
     <h4 class="sub-title">
       Orca 双账号同屏看板
-      <span class="save-mode">{{ orcaSaving ? '同步中…' : orcaSyncNote || '纯 Orca 无头通道 · 即时生效' }}</span>
+      <span v-if="orcaSaving || orcaSyncNote" class="save-mode">{{ orcaSaving ? '同步中…' : orcaSyncNote }}</span>
     </h4>
     <div class="card">
       <div class="set-row">
         <span class="set-text">
           <span class="set-label">胶囊显示 Orca 双账号状态环</span>
-          <span class="set-desc">开启后可在灵动岛胶囊同屏对比至多 2 个主力账号配额环与会话脉冲；仅调用本机 Orca CLI 官方无头通道，零外网请求。</span>
         </span>
         <MotionSwitch
           :checked="showOrcaAccounts"
@@ -338,9 +337,7 @@ defineExpose({
       >
         <div v-if="showOrcaAccounts" key="orca-accounts-panel" class="orca-accounts-panel">
           <div class="orca-accounts-toolbar">
-            <span class="hint hint-flush">
-              未勾选时默认展示前 2 个托管账号；最多选择 2 个同屏对比，选第 3 个将自动替换最早选中项
-            </span>
+            <span class="hint hint-flush">最多置顶 2 个账号</span>
             <div class="orca-accounts-actions">
               <span v-if="!isDesktop" class="tag">预览示例</span>
               <button type="button" class="btn btn-sm" :disabled="orcaBusy || orcaLoading" @click="onRefreshOrcaAccounts">
@@ -382,9 +379,7 @@ defineExpose({
           </div>
           <div v-else class="orca-accounts-empty" role="status">
             <p class="hint hint-flush">
-              {{ orcaLoading
-                ? '正在读取本机 Orca CLI 托管账号…'
-                : '暂未检测到可用的本机 Orca 托管账号。若尚未登录或刚切换账号，可稍后点击「刷新账号」。' }}
+              {{ orcaLoading ? '读取中…' : '暂未检测到 Orca 账号' }}
             </p>
             <p v-if="orcaSnapshot?.error" class="hint orca-error-hint">{{ orcaSnapshot.error }}</p>
           </div>
@@ -394,12 +389,12 @@ defineExpose({
   </section>
 
   <section data-setting-anchor="wechat-reminder" aria-label="微信普通提醒">
-    <h4 class="sub-title">微信提醒 <span class="save-mode">即时生效</span></h4>
+    <h4 class="sub-title">微信提醒</h4>
     <div class="card">
       <div class="set-row">
         <span class="set-text">
           <span class="set-label">微信普通提醒</span>
-          <span class="set-desc" role="status">{{ isDesktop ? wechatStatus : '桌面版可用' }}。只接收关注提醒，不读取聊天内容。</span>
+          <span class="set-desc" role="status">{{ isDesktop ? wechatStatus : '桌面版可用' }}</span>
         </span>
         <MotionSwitch
           :checked="state.ui.wechatEnabled"
@@ -411,7 +406,6 @@ defineExpose({
       <div v-if="state.ui.wechatAttention" class="set-row">
         <span class="set-text">
           <span class="set-label">当前有待关注红点</span>
-          <span class="set-desc">点击可手动消除灵动岛上的微信提醒提示。</span>
         </span>
         <button
           type="button"

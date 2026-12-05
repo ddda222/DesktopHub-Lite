@@ -1,10 +1,10 @@
 /**
- * 第九轮设置中控台单元测试：
- * 覆盖 3 分组 6+1 导航结构、旧分区归一化、Ctrl+K 静态搜索索引、
+ * 设置中控台单元测试：
+ * 覆盖 3 分组 6+1 导航结构、旧分区归一化、设置搜索框已移除契约、
  * 调音台显隐下沉纯逻辑以及 SettingsDisclosure 折叠摘要组件的真实 Vue 渲染行为。
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
@@ -27,7 +27,7 @@ function loadTsModule(relativePath) {
   return exports
 }
 
-const searchMod = loadTsModule('../src/features/settings/settingsSearchIndex.ts')
+const sectionsMod = loadTsModule('../src/features/settings/settingsSections.ts')
 const mixerMod = loadTsModule('../src/features/audio/mixerVisibility.ts')
 
 function loadLocalTsModule(relativePath) {
@@ -56,8 +56,8 @@ function loadLocalTsModule(relativePath) {
 const appearanceSyncMod = loadLocalTsModule('../src/features/settings/appearanceSync.ts')
 
 test('6+1 三分组结构：移除空壳调音台 Tab，打包与联调降级置底', () => {
-  const groups = searchMod.SETTINGS_NAV_GROUPS
-  const items = searchMod.SETTINGS_NAV_ITEMS
+  const groups = sectionsMod.SETTINGS_NAV_GROUPS
+  const items = sectionsMod.SETTINGS_NAV_ITEMS
   assert.equal(groups.length, 3)
   assert.equal(items.length, 7)
   assert.deepEqual(
@@ -73,55 +73,30 @@ test('6+1 三分组结构：移除空壳调音台 Tab，打包与联调降级置
 })
 
 test('normalizeSettingsSection 向后兼容旧分区调用', () => {
-  assert.equal(searchMod.normalizeSettingsSection('general'), 'appearance')
-  assert.equal(searchMod.normalizeSettingsSection('audio'), 'appearance')
-  assert.equal(searchMod.normalizeSettingsSection('mail'), 'notifications')
-  assert.equal(searchMod.normalizeSettingsSection('approvals'), 'notifications')
-  assert.equal(searchMod.normalizeSettingsSection('apps'), 'apps')
-  assert.equal(searchMod.normalizeSettingsSection('clipboard'), 'clipboard')
-  assert.equal(searchMod.normalizeSettingsSection('translation'), 'translation')
-  assert.equal(searchMod.normalizeSettingsSection('system'), 'system')
-  assert.equal(searchMod.normalizeSettingsSection('pack'), 'pack')
-  assert.equal(searchMod.normalizeSettingsSection('unknown'), 'appearance')
-  assert.equal(searchMod.normalizeSettingsSection(null), 'appearance')
+  assert.equal(sectionsMod.normalizeSettingsSection('general'), 'appearance')
+  assert.equal(sectionsMod.normalizeSettingsSection('audio'), 'appearance')
+  assert.equal(sectionsMod.normalizeSettingsSection('mail'), 'notifications')
+  assert.equal(sectionsMod.normalizeSettingsSection('approvals'), 'notifications')
+  assert.equal(sectionsMod.normalizeSettingsSection('apps'), 'apps')
+  assert.equal(sectionsMod.normalizeSettingsSection('clipboard'), 'clipboard')
+  assert.equal(sectionsMod.normalizeSettingsSection('translation'), 'translation')
+  assert.equal(sectionsMod.normalizeSettingsSection('system'), 'system')
+  assert.equal(sectionsMod.normalizeSettingsSection('pack'), 'pack')
+  assert.equal(sectionsMod.normalizeSettingsSection('unknown'), 'appearance')
+  assert.equal(sectionsMod.normalizeSettingsSection(null), 'appearance')
 })
 
-test('Ctrl+K 静态设置索引搜索命中高频关键词并携带直达热区/折叠定位', () => {
-  const defaults = searchMod.searchSettingsIndex('')
-  assert.equal(defaults.length, 6)
-
-  const stylesHit = searchMod.searchSettingsIndex('星舰')
-  assert.equal(stylesHit[0].id, 'theme-styles')
-  assert.equal(stylesHit[0].section, 'appearance')
-  assert.equal(stylesHit[0].zone, 'surface')
-
-  const removedGlass = searchMod.searchSettingsIndex('液态玻璃')
-  assert.equal(removedGlass.length, 0)
-
-  const dodge = searchMod.searchSettingsIndex('避让')
-  assert.equal(dodge[0].section, 'appearance')
-  assert.equal(dodge[0].zone, 'rail')
-
-  const startup = searchMod.searchSettingsIndex('自启')
-  assert.equal(startup[0].section, 'system')
-
-  const privacy = searchMod.searchSettingsIndex('隐私')
-  assert.equal(privacy[0].id, 'privacy-capture')
-
-  const shortcut = searchMod.searchSettingsIndex('快捷键')
-  assert.equal(shortcut[0].section, 'apps')
-
-  const blueprint = searchMod.searchSettingsIndex('蓝晒')
-  assert.equal(blueprint[0].section, 'appearance')
-
-  const orca = searchMod.searchSettingsIndex('Orca')
-  assert.equal(orca[0].section, 'notifications')
-
-  const tuning = searchMod.searchSettingsIndex('缩放')
-  assert.equal(tuning[0].disclosure, 'appearance-tuning')
-
-  const none = searchMod.searchSettingsIndex('不存在的火星关键词xyz')
-  assert.equal(none.length, 0)
+test('设置页搜索框与旧搜索索引模块已彻底移除', () => {
+  assert.equal(
+    existsSync(new URL('../src/features/settings/settingsSearchIndex.ts', import.meta.url)),
+    false,
+    '废弃的 settingsSearchIndex.ts 应已删除'
+  )
+  const settingsWindowSrc = readFileSync(new URL('../src/features/settings/SettingsWindow.vue', import.meta.url), 'utf8')
+  assert.equal(settingsWindowSrc.includes('search-trigger'), false, '顶栏不应再包含设置搜索框')
+  assert.equal(settingsWindowSrc.includes('search-palette'), false, '不应再渲染设置搜索面板')
+  assert.equal(settingsWindowSrc.includes('searchSettingsIndex'), false, '不应再引用 searchSettingsIndex')
+  assert.equal(settingsWindowSrc.includes('welcome-guide-strip'), false, '不应再保留装饰性欢迎引导条')
 })
 
 test('调音台显隐下沉纯逻辑：汇总可见/隐藏项、缺失标记、重名消歧与本地切换', () => {
@@ -338,10 +313,8 @@ test('P0-2 & P1-4 回归：局部 patch 合并防跨区覆盖、独立字段不�
   assert.ok(startupPanelSrc.includes('saveIslandAppearancePatch'))
 })
 
-test('P0-3 / P1-3 / P2-5 / P2-6 回归：Ctrl+K 跨 Tab 跳过回顶、快捷键清空恢复冲突拦截与补齐搜索词条', () => {
+test('P0-3 / P1-3 / P2-6 回归：快捷键清空恢复冲突拦截、窗口聚焦与 Toast 契约', () => {
   const settingsWindowSrc = readFileSync(new URL('../src/features/settings/SettingsWindow.vue', import.meta.url), 'utf8')
-  assert.ok(settingsWindowSrc.includes('skipNextScrollReset = true'))
-  assert.ok(settingsWindowSrc.includes('if (shouldResetScroll)'))
   assert.ok(settingsWindowSrc.includes('shortcutsHasConflict'))
   assert.ok(settingsWindowSrc.includes('handleCloseSettings'))
   assert.ok(settingsWindowSrc.includes('focusSettingsWindow'))
@@ -372,12 +345,6 @@ test('P0-3 / P1-3 / P2-5 / P2-6 回归：Ctrl+K 跨 Tab 跳过回顶、快捷键
     shortcutExports.findDuplicateShortcuts({ bar: 'Ctrl+Shift+F', clipboard: 'ctrl+shift+f', translation: '', ocr: '' }).size,
     1
   )
-
-  // P2-5：搜索调音台/音量与动态节奏均可命中
-  const mixerHits = searchMod.searchSettingsIndex('调音台')
-  assert.ok(mixerHits.length > 0 && mixerHits[0].id === 'audio-mixer-guide')
-  const motionHits = searchMod.searchSettingsIndex('弹跳')
-  assert.ok(motionHits.length > 0 && motionHits[0].id === 'motion-style')
 })
 
 test('P0-4 & P1-5 回归：浅色模式 --success 满足 WCAG AA >= 4.5:1，皮肤语义按钮不压制', () => {

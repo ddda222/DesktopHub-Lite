@@ -99,7 +99,7 @@ const emit = defineEmits<{
 }>()
 
 const MODE_LABELS: Record<string, string> = {
-  shared: '跨版本共享（更新不丢数据）',
+  shared: '跨版本共享',
   legacy_portable: '旧版随包目录',
   isolated: '便携隔离模式',
   env: '环境变量指定'
@@ -130,7 +130,7 @@ const quickPrompt = computed<QuickDataPrompt | null>(() => {
     return {
       kind: 'legacy',
       title: '当前仍在使用旧版随包目录',
-      detail: '建议迁移至固定共享目录，以后更新或打开新包都不会丢数据。',
+      detail: '迁至共享目录，更新不丢数据',
       buttonLabel: `迁移到 ${s.defaultSharedDir}`,
       targetOrSourcePath: s.defaultSharedDir
     }
@@ -140,7 +140,7 @@ const quickPrompt = computed<QuickDataPrompt | null>(() => {
     return {
       kind: 'empty-with-candidates',
       title: '本机发现旧版完整数据',
-      detail: `来自「${best.label}」（${best.summary.totalFiles} 个文件），可一键预览并搬入当前共享目录。`,
+      detail: `${best.label} · ${best.summary.totalFiles} 文件`,
       buttonLabel: '立即查看并搬入',
       targetOrSourcePath: best.path
     }
@@ -606,10 +606,7 @@ watch(() => state.ui.settingsOpen, open => {
       数据目录与旧版迁移
       <span class="save-mode">{{ modeLabel }}</span>
     </h4>
-    <p class="hint">
-      新版默认把数据统一保存在跨版本共享目录，更新替换或解压新包自动继承配置与记录（凭据管理器密钥一并延续）。
-    </p>
-    <p v-if="!isDesktop" class="hint">网页演示仅展示模拟目录与迁移预览，不会读写本机文件。</p>
+    <p v-if="!isDesktop" class="hint">网页预览</p>
 
     <div v-if="status" class="storage-card">
       <div class="storage-head">
@@ -633,13 +630,13 @@ watch(() => state.ui.settingsOpen, open => {
 
       <div v-if="status.autoMigratedFrom" class="auto-migrated-banner" role="status">
         <strong>本次启动已自动迁入旧版数据（共 {{ status.autoMigratedFiles ?? 0 }} 个文件）</strong>
-        <p class="hint">来源：<code>{{ status.autoMigratedFrom }}</code>。以后更新或解压新版都会自动共享当前数据目录。</p>
+        <p class="hint">来源：<code>{{ status.autoMigratedFrom }}</code></p>
       </div>
 
       <div v-else-if="showEmptyCandidateBanner && bestCandidate" class="upgrade-banner" role="region" aria-label="旧版数据搬入建议">
         <div class="upgrade-text">
-          <strong>当前共享目录暂无历史数据，已发现本机旧版数据</strong>
-          <p class="hint">来自「{{ bestCandidate.label }}」（应用 {{ bestCandidate.summary.appCount }} · 剪贴板 {{ bestCandidate.summary.clipCount }} · 共 {{ bestCandidate.summary.totalFiles }} 个文件）。</p>
+          <strong>本机发现旧版数据</strong>
+          <p class="hint">{{ bestCandidate.label }} · 应用 {{ bestCandidate.summary.appCount }} · 剪贴板 {{ bestCandidate.summary.clipCount }}</p>
         </div>
         <button
           class="btn btn-primary"
@@ -647,14 +644,14 @@ watch(() => state.ui.settingsOpen, open => {
           :disabled="Boolean(busy) || hasPendingRestart"
           @click="previewImportFrom(bestCandidate.path)"
         >
-          一键预览并搬入旧版数据
+          预览并搬入
         </button>
       </div>
 
       <div v-else-if="showLegacyUpgradeBanner" class="upgrade-banner" role="region" aria-label="迁移建议">
         <div class="upgrade-text">
-          <strong>当前仍在使用旧版随包目录</strong>
-          <p class="hint">以后更新如果换了新文件夹打开，这里的数据不会跟着走。建议迁移到共享固定目录 <code>{{ status.defaultSharedDir }}</code>。</p>
+          <strong>当前为旧版随包目录</strong>
+          <p class="hint">建议迁至 <code>{{ status.defaultSharedDir }}</code></p>
         </div>
         <button
           class="btn btn-primary"
@@ -693,9 +690,9 @@ watch(() => state.ui.settingsOpen, open => {
         </button>
       </div>
 
-      <p v-if="status.mode === 'isolated'" class="hint">当前目录存在 <code>portable-isolated.flag</code>（便携隔离模式），如需改用共享目录请删除该标记文件后重启。</p>
-      <p v-else-if="status.mode === 'env'" class="hint">当前正由环境变量 <code>DESKTOPHUB_LITE_DATA</code> 指定隔离目录。</p>
-      <p v-if="blocked" class="hint">提醒：灵动岛或应用管理有未保存草稿；现在仍可直接迁移或导入，重启后未保存草稿不会保留。</p>
+      <p v-if="status.mode === 'isolated'" class="hint">便携隔离中，删 <code>portable-isolated.flag</code> 可切回</p>
+      <p v-else-if="status.mode === 'env'" class="hint">环境变量 <code>DESKTOPHUB_LITE_DATA</code> 指定</p>
+      <p v-if="blocked" class="hint">有未保存草稿，重启后丢弃</p>
     </div>
 
     <!-- 切换数据目录两步确认预览（置于候选列表上方，触发后自动滚入视口） -->
@@ -726,12 +723,12 @@ watch(() => state.ui.settingsOpen, open => {
           检测到损坏的配置文件（{{ [...switchPreview.currentSummary.corruptedFiles, ...switchPreview.targetSummary.corruptedFiles].join('、') }}），已禁止盲目覆盖或切换。
         </p>
         <p v-else-if="switchPreview.targetHasData" class="hint">
-          目标目录中已有真实数据，请选择处理方式（选择覆盖前会自动先备份目标原有文件）：
+          目标已有数据，覆盖前自动备份
         </p>
         <p v-else class="hint">
-          将把当前目录下的全部配置、剪贴板、图片、短语与邮箱记录完整复制过去（原目录文件会保留不动）。
+          将复制当前数据，原目录保留
         </p>
-        <p v-if="blocked && !switchHasCorruption" class="hint">当前灵动岛或应用管理有未保存修改，迁移并重启后这些草稿不会保留。</p>
+        <p v-if="blocked && !switchHasCorruption" class="hint">有未保存草稿，重启后丢弃</p>
         <div class="actions">
           <button
             v-if="switchPreview.targetHasData"
@@ -780,9 +777,9 @@ watch(() => state.ui.settingsOpen, open => {
           来源目录存在损坏的配置文件（{{ importPreview.sourceSummary.corruptedFiles.join('、') }}），已停止导入以避免污染当前数据。
         </p>
         <p v-else class="hint">
-          导入前会自动将当前目录原有数据完整备份到 <code>migration-backups/</code>；翻译密钥与邮箱授权码保存在 Windows 凭据管理器中会自动延续。
+          导入前自动备份当前数据
         </p>
-        <p v-if="blocked && !importHasCorruption" class="hint">当前灵动岛或应用管理有未保存修改，导入并重启后这些草稿不会保留。</p>
+        <p v-if="blocked && !importHasCorruption" class="hint">有未保存草稿，重启后丢弃</p>
         <div class="actions">
           <button
             class="btn btn-primary"
@@ -800,9 +797,8 @@ watch(() => state.ui.settingsOpen, open => {
     <!-- 完成迁移后的重启引导 -->
     <div v-if="hasPendingRestart" class="restart-banner" role="status" aria-live="polite">
       <div class="restart-copy">
-        <strong>{{ restartInfo?.message || '已完成数据目录变更或导入，请重启程序以加载新数据。' }}</strong>
-        <p v-if="restartInfo?.backupDir" class="hint">原数据备份位置：<code>{{ restartInfo.backupDir }}</code></p>
-        <p class="hint">为防止旧内存覆盖新数据，重启前已暂停后续写入保存。</p>
+        <strong>{{ restartInfo?.message || '已完成变更，请重启生效' }}</strong>
+        <p v-if="restartInfo?.backupDir" class="hint">备份：<code>{{ restartInfo.backupDir }}</code></p>
       </div>
       <button
         class="btn btn-primary"
@@ -815,7 +811,7 @@ watch(() => state.ui.settingsOpen, open => {
     </div>
 
     <div v-if="status && status.candidates.length" class="candidate-block">
-      <p class="field-label">在本机发现的历史数据目录（点击预览后会显示在上方确认区）</p>
+      <p class="field-label">发现的历史目录</p>
       <ul class="candidate-list">
         <li v-for="item in status.candidates" :key="item.path" class="candidate-item">
           <div class="candidate-meta">
@@ -855,7 +851,7 @@ watch(() => state.ui.settingsOpen, open => {
             </button>
           </div>
           <div v-if="confirmDeleteOldPath === item.path" class="candidate-confirm" role="alert">
-            <span>将直接从磁盘删除该目录下的 DesktopHub 旧配置文件与缓存并移除此记录，操作不可恢复，是否继续？</span>
+            <span>删除旧配置且不可恢复？</span>
             <div class="actions">
               <button
                 class="btn btn-danger is-confirming"
