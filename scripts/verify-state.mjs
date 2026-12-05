@@ -1447,7 +1447,15 @@ function readIslandAggregatedSources() {
         .map(name => fs.readFileSync(new URL(name, composableDir), 'utf8'))
         .join('\n')
     : ''
-  return { islandSource, allSource: `${islandSource}\n${composableSources}` }
+  const componentDir = new URL('../src/features/island/components/', import.meta.url)
+  const componentSources = fs.existsSync(componentDir)
+    ? fs.readdirSync(componentDir)
+        .filter(name => name.endsWith('.vue'))
+        .sort()
+        .map(name => fs.readFileSync(new URL(name, componentDir), 'utf8'))
+        .join('\n')
+    : ''
+  return { islandSource, allSource: `${islandSource}\n${composableSources}\n${componentSources}` }
 }
 
 await test('灵动岛架构红线：不放会议隐身按钮、Orca 通知不强展大面板且接入无头双账号与按需遥测', () => {

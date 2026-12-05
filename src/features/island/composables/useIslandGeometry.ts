@@ -1375,7 +1375,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       duration: Math.max(0.001, spec.duration),
       delay: spec.delay ?? 0,
       ease: spec.ease,
-      clearProps: hide ? undefined : CLEAR_RESTING_LAYER_PROPS
+      ...(hide ? {} : { clearProps: CLEAR_RESTING_LAYER_PROPS })
     })
   }, { flush: 'post' })
 

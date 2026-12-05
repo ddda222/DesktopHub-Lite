@@ -56,6 +56,8 @@ export interface UseOrcaAccountsOptions {
   isDesktop: boolean
   /** 灵动岛当前是否处于展开态。 */
   expanded: ComputedRef<boolean>
+  /** Orca 双账号切号微卡开关（由宿主共享，避免与遥测 composable 初始化时序环）。 */
+  orcaAccountCardOpen: Ref<boolean>
   /** 获取当前是否处于细线态（通过 getter 解耦初始化顺序）。 */
   isTucked: () => boolean
   /** 当前阻塞直答/审批卡片。 */
@@ -87,6 +89,7 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
   const {
     isDesktop,
     expanded,
+    orcaAccountCardOpen,
     isTucked,
     blockingApproval,
     isShowQuickOcr,
@@ -105,7 +108,6 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
       ? { available: false, accounts: [], activeAccountId: null, checkedAtMs: 0, error: null }
       : { available: true, accounts: PREVIEW_ORCA_ACCOUNTS, activeAccountId: 'preview-orca-1', checkedAtMs: Date.now(), error: null }
   )
-  const orcaAccountCardOpen = ref(false)
   const switchingOrcaAccountId = ref('')
   const refreshingOrcaAccounts = ref(false)
   let orcaRingHoverTimer: ReturnType<typeof setTimeout> | undefined

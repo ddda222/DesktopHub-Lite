@@ -57,6 +57,8 @@ export interface UseCapsuleTelemetryOptions {
   isDesktop: boolean
   /** 灵动岛当前是否处于展开态。 */
   expanded: ComputedRef<boolean>
+  /** 紧急提醒标志（与宿主外层 tucked 状态共享，消除初始化时序环）。 */
+  urgentFeedback: Ref<boolean>
   /** 获取当前是否处于细线收起态（通过 getter 解耦初始化顺序）。 */
   isTucked: () => boolean
   /** 当前正在展示的阻塞直答/审批项。 */
@@ -123,6 +125,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   const {
     isDesktop,
     expanded,
+    urgentFeedback,
     isTucked,
     blockingApproval,
     questionCapsulePrompt,
@@ -150,7 +153,6 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   const feedbackText = ref('')
   const feedbackTooltip = ref('')
   const feedbackIsError = ref(false)
-  const urgentFeedback = ref(false)
 
   let clockTimer: ReturnType<typeof setTimeout> | undefined
   let feedbackTimer: ReturnType<typeof setTimeout> | undefined

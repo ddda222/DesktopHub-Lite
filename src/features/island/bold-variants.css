@@ -1,11 +1,13 @@
 /* ============================================================================
  * 05 蓝晒图纸（variant-blueprint）：工程晒图网格、套准十字、尺寸标注线与手绘粉笔框
+ * 非 scoped 末位样式表：全部选择器严格限定在灵动岛外层容器命名空间下，
+ * 确保能穿透 6 个拆分模板子组件且不向设置窗或其他视图泄漏，同时严禁覆写命中区容器与避让滑动过渡。
  * ============================================================================ */
 .island.variant-blueprint {
   border-radius: 2px;
   box-shadow: none;
 }
-.variant-blueprint:not(.expanded) .capsule-text {
+.island.variant-blueprint:not(.expanded) .capsule-text {
   width: 100%;
   justify-content: space-between;
   padding: 0 calc(11px + var(--wing-pad-right, 0px)) 0 calc(11px + var(--wing-pad-left, 0px));
@@ -13,25 +15,25 @@
   font-size: 12px;
   letter-spacing: .04em;
 }
-.variant-blueprint:not(.expanded) .capsule-label.is-telemetry {
+.island.variant-blueprint:not(.expanded) .capsule-label.is-telemetry {
   padding: 1px 6px;
   font-size: 11.5px;
 }
-.variant-blueprint:not(.expanded) :deep(.tel-seg:not(.is-thermal-alert) .tel-pre) { color: #bae6fd; }
-.variant-blueprint:not(.expanded) :deep(.tel-pre.accent) { color: #fde047; }
-.variant-blueprint:not(.expanded) .capsule-project-name { color: #f8fafc; }
-.variant-blueprint:not(.expanded) .capsule-pulse-status { color: #86efac; }
-.variant-blueprint:not(.expanded) .capsule-pulse-summary { color: #bae6fd; }
-.variant-blueprint:not(.expanded) .capsule-prompt-tail { color: #fde047; }
-.variant-blueprint:not(.expanded) .capsule-prompt-dot { background: #fde047; }
-.variant-blueprint:not(.expanded) :deep(.tel-bar-track),
-.variant-blueprint:not(.expanded) :deep(.tel-pulse-bar) { border-radius: 0; }
-.variant-blueprint .capsule-badge {
+.island.variant-blueprint:not(.expanded) .tel-seg:not(.is-thermal-alert) .tel-pre { color: #bae6fd; }
+.island.variant-blueprint:not(.expanded) .tel-pre.accent { color: #fde047; }
+.island.variant-blueprint:not(.expanded) .capsule-project-name { color: #f8fafc; }
+.island.variant-blueprint:not(.expanded) .capsule-pulse-status { color: #86efac; }
+.island.variant-blueprint:not(.expanded) .capsule-pulse-summary { color: #bae6fd; }
+.island.variant-blueprint:not(.expanded) .capsule-prompt-tail { color: #fde047; }
+.island.variant-blueprint:not(.expanded) .capsule-prompt-dot { background: #fde047; }
+.island.variant-blueprint:not(.expanded) .tel-bar-track,
+.island.variant-blueprint:not(.expanded) .tel-pulse-bar { border-radius: 0; }
+.island.variant-blueprint .capsule-badge {
   border-radius: 1px;
   border-style: dashed;
   font-family: var(--font-mono);
 }
-.bp-tag {
+.island .bp-tag {
   padding: 1px 5px;
   font-size: 10px;
   font-weight: 700;
@@ -40,14 +42,14 @@
   background: #fde047;
   border: 1px solid #fef08a;
 }
-.bp-scale {
+.island .bp-scale {
   padding: 0 5px;
   font-size: 10px;
   font-weight: 700;
   color: #fde047;
   border: 1px dashed rgba(253, 224, 71, .65);
 }
-.variant-blueprint .grip {
+.island.variant-blueprint .grip {
   width: 42px;
   height: 4px;
   border-radius: 0;
@@ -55,76 +57,76 @@
     repeating-linear-gradient(90deg, rgba(224, 242, 254, .8) 0 1px, transparent 1px 5px),
     linear-gradient(to bottom, transparent 3px, rgba(224, 242, 254, .75) 3px);
 }
-.variant-blueprint.expanded .expanded-content {
+.island.variant-blueprint.expanded .expanded-content {
   padding-bottom: 32px;
 }
-.variant-blueprint .dismiss-handle {
+.island.variant-blueprint .dismiss-handle {
   height: 15px;
   bottom: 1px;
 }
-.variant-blueprint .toolbar {
+.island.variant-blueprint .toolbar {
   border-bottom: 1px dashed rgba(186, 230, 253, .38);
 }
 .island.shape-split.variant-blueprint .island-chrome.is-split-chrome .toolbar {
   border-bottom: 0;
 }
-.variant-blueprint .mode-selection {
+.island.variant-blueprint .mode-selection {
   border-radius: 1px;
   background:
     repeating-linear-gradient(-45deg, rgba(253, 224, 71, .16) 0 4px, transparent 4px 8px),
     rgba(253, 224, 71, .1);
   box-shadow: inset 0 0 0 1.25px #fde047;
 }
-.variant-blueprint .mode-nav .selected,
-.variant-blueprint .mode-nav .selected svg {
+.island.variant-blueprint .mode-nav .selected,
+.island.variant-blueprint .mode-nav .selected svg {
   color: #fde047;
 }
-.variant-blueprint .round-action,
-.variant-blueprint .signal-pill {
+.island.variant-blueprint .round-action,
+.island.variant-blueprint .signal-pill {
   border-radius: 1px;
   border: 1px dashed rgba(186, 230, 253, .38);
 }
-.variant-blueprint .round-action:hover,
-.variant-blueprint .signal-pill:hover {
+.island.variant-blueprint .round-action:hover,
+.island.variant-blueprint .signal-pill:hover {
   border-style: solid;
   border-color: #fde047;
   color: #fde047;
   background: rgba(253, 224, 71, .12);
 }
-.variant-blueprint .tools .round-action[aria-pressed='true'],
-.variant-blueprint .tools .signal-pill[aria-pressed='true'] {
+.island.variant-blueprint .tools .round-action[aria-pressed='true'],
+.island.variant-blueprint .tools .signal-pill[aria-pressed='true'] {
   border-style: solid;
   border-color: #fef08a;
   background: #fde047;
   color: #08203e;
   box-shadow: none;
 }
-.variant-blueprint .tools .round-action[aria-pressed='true']:hover,
-.variant-blueprint .tools .signal-pill[aria-pressed='true']:hover {
+.island.variant-blueprint .tools .round-action[aria-pressed='true']:hover,
+.island.variant-blueprint .tools .signal-pill[aria-pressed='true']:hover {
   background: #fef08a;
   color: #08203e;
 }
-.variant-blueprint .categories button {
+.island.variant-blueprint .categories button {
   border-radius: 1px;
   font-family: var(--font-mono);
   font-size: 12px;
   border: 1px dashed rgba(186, 230, 253, .34);
 }
-.variant-blueprint .categories .selected {
+.island.variant-blueprint .categories .selected {
   background: #fde047;
   color: #092241;
   border-style: solid;
   border-color: #fef08a;
   box-shadow: none;
 }
-.variant-blueprint .app-tile {
+.island.variant-blueprint .app-tile {
   position: relative;
   border-radius: 1px;
   background: rgba(14, 52, 96, .58);
   border: 1px dashed rgba(186, 230, 253, .42);
 }
-.variant-blueprint .app-tile::before,
-.variant-blueprint .app-tile::after {
+.island.variant-blueprint .app-tile::before,
+.island.variant-blueprint .app-tile::after {
   content: '';
   position: absolute;
   width: 5px;
@@ -134,77 +136,77 @@
   opacity: 0;
   transition: opacity 120ms ease;
 }
-.variant-blueprint .app-tile::before {
+.island.variant-blueprint .app-tile::before {
   top: 2px;
   left: 2px;
   border-top: 1.5px solid #fde047;
   border-left: 1.5px solid #fde047;
 }
-.variant-blueprint .app-tile::after {
+.island.variant-blueprint .app-tile::after {
   right: 2px;
   bottom: 2px;
   border-right: 1.5px solid #fde047;
   border-bottom: 1.5px solid #fde047;
 }
-.variant-blueprint .app-tile:hover {
+.island.variant-blueprint .app-tile:hover {
   border-style: solid;
   border-color: #fde047;
   background: rgba(18, 66, 120, .82);
 }
-.variant-blueprint .app-tile:hover::before,
-.variant-blueprint .app-tile:hover::after {
+.island.variant-blueprint .app-tile:hover::before,
+.island.variant-blueprint .app-tile:hover::after {
   opacity: 1;
 }
-.variant-blueprint .feature-pane {
+.island.variant-blueprint .feature-pane {
   --r-chip: 1px;
   --r-tile: 2px;
   font-family: var(--font-mono);
 }
-.variant-blueprint .feature-pane :deep(.search),
-.variant-blueprint .feature-pane :deep(.pause),
-.variant-blueprint .feature-pane :deep(.seg),
-.variant-blueprint .feature-pane :deep(.seg-btn),
-.variant-blueprint .feature-pane :deep(.snippet-input),
-.variant-blueprint .feature-pane :deep(.snippet-select),
-.variant-blueprint .feature-pane :deep(.textarea) {
+.island.variant-blueprint .feature-pane .search,
+.island.variant-blueprint .feature-pane .pause,
+.island.variant-blueprint .feature-pane .seg,
+.island.variant-blueprint .feature-pane .seg-btn,
+.island.variant-blueprint .feature-pane .snippet-input,
+.island.variant-blueprint .feature-pane .snippet-select,
+.island.variant-blueprint .feature-pane .textarea {
   border-radius: 1px;
   border: 1px dashed rgba(186, 230, 253, .45);
   background: rgba(8, 33, 63, .65);
 }
-.variant-blueprint .feature-pane :deep(.search:focus-within),
-.variant-blueprint .feature-pane :deep(.textarea:focus-visible) {
+.island.variant-blueprint .feature-pane .search:focus-within,
+.island.variant-blueprint .feature-pane .textarea:focus-visible {
   border-style: solid;
   border-color: #fde047;
   box-shadow: 0 0 0 1px rgba(253, 224, 71, .4);
 }
-.variant-blueprint .feature-pane :deep(.seg-btn.is-active) {
+.island.variant-blueprint .feature-pane .seg-btn.is-active {
   background: transparent;
   color: #092241;
   border-color: transparent;
   box-shadow: none;
 }
-.variant-blueprint .feature-pane :deep(.seg-btn.is-active .mode-seg-pill) {
+.island.variant-blueprint .feature-pane .seg-btn.is-active .mode-seg-pill {
   border-radius: 1px;
   background: #fde047;
   border: 1px solid #fef08a;
   box-shadow: none;
 }
-.variant-blueprint .feature-pane :deep(.seg-btn.is-active .seg-count) {
+.island.variant-blueprint .feature-pane .seg-btn.is-active .seg-count {
   background: rgba(9, 34, 65, .2);
   color: #092241;
 }
-.variant-blueprint .feature-pane :deep(.row) {
+.island.variant-blueprint .feature-pane .row {
   border-radius: 1px;
   border-bottom: 1px dashed rgba(186, 230, 253, .3);
 }
-.variant-blueprint .feature-pane :deep(.row:hover) {
+.island.variant-blueprint .feature-pane .row:hover {
   box-shadow: inset 3px 0 0 #fde047;
 }
-.variant-blueprint .feature-pane :deep(.row.is-active) {
+.island.variant-blueprint .feature-pane .row.is-active {
   background: rgba(253, 224, 71, .16);
   box-shadow: inset 3px 0 0 #fde047, inset 0 0 0 1px rgba(253, 224, 71, .42);
 }
-.variant-blueprint .island-ctx-menu {
+.island.variant-blueprint .island-ctx-menu {
   border-radius: 1px;
   border: 1px dashed rgba(224, 242, 254, .72);
   background: #0a2a4f;
@@ -212,31 +214,31 @@
   box-shadow: 0 10px 24px rgb(3 15 32 / .6);
   font-family: var(--font-mono);
 }
-.variant-blueprint .island-ctx-head { color: #fde047; }
-.variant-blueprint .island-ctx-section-label { color: #bae6fd; }
-.variant-blueprint .island-ctx-sep { background: rgba(186, 230, 253, .36); }
-.variant-blueprint .island-ctx-menu .island-ctx-item,
-.variant-blueprint .island-ctx-menu .island-ctx-cat-btn {
+.island.variant-blueprint .island-ctx-head { color: #fde047; }
+.island.variant-blueprint .island-ctx-section-label { color: #bae6fd; }
+.island.variant-blueprint .island-ctx-sep { background: rgba(186, 230, 253, .36); }
+.island.variant-blueprint .island-ctx-menu .island-ctx-item,
+.island.variant-blueprint .island-ctx-menu .island-ctx-cat-btn {
   border-radius: 1px;
   color: #e0f2fe;
 }
-.variant-blueprint .island-ctx-menu .island-ctx-item:hover,
-.variant-blueprint .island-ctx-menu .island-ctx-cat-btn:hover {
+.island.variant-blueprint .island-ctx-menu .island-ctx-item:hover,
+.island.variant-blueprint .island-ctx-menu .island-ctx-cat-btn:hover {
   border: 1px solid #fde047;
   background: rgba(23, 74, 132, .88);
   color: #fde047;
 }
-.variant-blueprint .island-ctx-menu .island-ctx-cat-btn.is-current,
-.variant-blueprint .island-ctx-menu .island-ctx-item.is-active {
+.island.variant-blueprint .island-ctx-menu .island-ctx-cat-btn.is-current,
+.island.variant-blueprint .island-ctx-menu .island-ctx-item.is-active {
   border: 1px solid #fef08a;
   background: #fde047;
   color: #08203e;
   font-weight: 700;
 }
-.variant-blueprint .island-ctx-menu .island-ctx-item.is-active svg { color: #08203e; }
-.variant-blueprint .island-ctx-menu .island-ctx-item svg { color: #bae6fd; }
-.variant-blueprint .island-ctx-menu .island-ctx-item:hover svg { color: #fde047; }
-.variant-blueprint .app-drag-ghost {
+.island.variant-blueprint .island-ctx-menu .island-ctx-item.is-active svg { color: #08203e; }
+.island.variant-blueprint .island-ctx-menu .island-ctx-item svg { color: #bae6fd; }
+.island.variant-blueprint .island-ctx-menu .island-ctx-item:hover svg { color: #fde047; }
+.island.variant-blueprint .app-drag-ghost {
   border-radius: 1px;
   border: 1px solid #fde047;
   background: #0a2a4f;
@@ -263,33 +265,33 @@
   border-radius: 3px;
   box-shadow: 0 0 10px rgba(0, 240, 255, .45);
 }
-.desktop .island.shape-floating.variant-neon {
+.island-hit-area.desktop .island.shape-floating.variant-neon {
   box-shadow:
     inset 0 0 0 1px rgba(255, 43, 214, .75),
     inset 0 0 14px rgba(255, 43, 214, .18);
 }
-.desktop .island.shape-floating.variant-neon.tucked {
+.island-hit-area.desktop .island.shape-floating.variant-neon.tucked {
   box-shadow: none;
 }
-.variant-neon:not(.expanded) .capsule-text {
+.island.variant-neon:not(.expanded) .capsule-text {
   width: 100%;
   justify-content: space-between;
   padding: 0 calc(11px + var(--wing-pad-right, 0px)) 0 calc(11px + var(--wing-pad-left, 0px));
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.variant-neon:not(.expanded) .capsule-label.is-telemetry {
+.island.variant-neon:not(.expanded) .capsule-label.is-telemetry {
   padding: 1px 6px;
   font-size: 11.5px;
 }
-.variant-neon:not(.expanded) :deep(.tel-pre) { color: #00f0ff; }
-.variant-neon:not(.expanded) :deep(.tel-pre.accent) { color: #ff2bd6; }
-.variant-neon:not(.expanded) .capsule-project-name { color: #fff5fd; }
-.variant-neon:not(.expanded) .capsule-pulse-status { color: #00f0ff; }
-.variant-neon:not(.expanded) .capsule-pulse-summary { color: #e2e8f0; }
-.variant-neon:not(.expanded) .capsule-prompt-tail { color: #ff2bd6; }
-.variant-neon:not(.expanded) .capsule-prompt-dot { background: #ff2bd6; }
-.neon-sign {
+.island.variant-neon:not(.expanded) .tel-pre { color: #00f0ff; }
+.island.variant-neon:not(.expanded) .tel-pre.accent { color: #ff2bd6; }
+.island.variant-neon:not(.expanded) .capsule-project-name { color: #fff5fd; }
+.island.variant-neon:not(.expanded) .capsule-pulse-status { color: #00f0ff; }
+.island.variant-neon:not(.expanded) .capsule-pulse-summary { color: #e2e8f0; }
+.island.variant-neon:not(.expanded) .capsule-prompt-tail { color: #ff2bd6; }
+.island.variant-neon:not(.expanded) .capsule-prompt-dot { background: #ff2bd6; }
+.island .neon-sign {
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 10px;
@@ -300,7 +302,7 @@
   border: 1px solid #ff2bd6;
   box-shadow: 0 0 8px rgba(255, 43, 214, .65), inset 0 0 6px rgba(255, 43, 214, .35);
 }
-.neon-hours {
+.island .neon-hours {
   padding: 0 5px;
   border-radius: 4px;
   font-size: 10px;
@@ -309,14 +311,14 @@
   border: 1px solid rgba(0, 240, 255, .62);
   text-shadow: 0 0 6px rgba(0, 240, 255, .75);
 }
-.variant-neon .grip {
+.island.variant-neon .grip {
   width: 38px;
   height: 3px;
   border-radius: 999px;
   background: linear-gradient(90deg, #ff2bd6, #00f0ff);
   box-shadow: 0 0 8px rgba(0, 240, 255, .75);
 }
-.variant-neon .toolbar {
+.island.variant-neon .toolbar {
   border-bottom: 1px solid transparent;
   background:
     linear-gradient(var(--surface), var(--surface)) padding-box,
@@ -326,7 +328,7 @@
   border-bottom: 0;
   background: transparent;
 }
-.variant-neon .mode-selection {
+.island.variant-neon .mode-selection {
   border-radius: 8px;
   background: linear-gradient(135deg, rgba(255, 43, 214, .28), rgba(0, 240, 255, .22));
   box-shadow:
@@ -334,113 +336,113 @@
     0 0 12px rgba(0, 240, 255, .36);
   transform: skewX(-8deg);
 }
-.variant-neon .mode-nav .selected,
-.variant-neon .mode-nav .selected svg {
+.island.variant-neon .mode-nav .selected,
+.island.variant-neon .mode-nav .selected svg {
   color: #00f0ff;
   filter: drop-shadow(0 0 5px rgba(0, 240, 255, .65));
 }
-.variant-neon .round-action {
+.island.variant-neon .round-action {
   border-radius: 9px;
   border: 1px solid rgba(255, 43, 214, .32);
 }
-.variant-neon .round-action:hover {
+.island.variant-neon .round-action:hover {
   border-color: #00f0ff;
   color: #00f0ff;
   background: rgba(0, 240, 255, .14);
   box-shadow: 0 0 10px rgba(0, 240, 255, .32);
 }
-.variant-neon .tools .round-action[aria-pressed='true'] {
+.island.variant-neon .tools .round-action[aria-pressed='true'] {
   border-color: #00f0ff;
   background: rgba(0, 240, 255, .2);
   color: #00f0ff;
   box-shadow: inset 0 0 8px rgba(0, 240, 255, .26);
 }
-.variant-neon .categories button {
+.island.variant-neon .categories button {
   border-radius: 999px;
   font-size: 12px;
   border: 1px solid rgba(255, 43, 214, .28);
 }
-.variant-neon .categories .selected {
+.island.variant-neon .categories .selected {
   background: linear-gradient(90deg, #ff2bd6, #c026d3);
   color: #ffffff;
   border-color: #ff80e5;
   box-shadow: 0 0 12px rgba(255, 43, 214, .55);
 }
-.variant-neon .app-tile {
+.island.variant-neon .app-tile {
   position: relative;
   border-radius: 10px;
   background: rgba(25, 14, 44, .88);
   border: 1px solid rgba(255, 43, 214, .28);
   box-shadow: inset 0 1px 0 rgba(0, 240, 255, .28);
 }
-.variant-neon .app-tile:hover {
+.island.variant-neon .app-tile:hover {
   border-color: #00f0ff;
   background: rgba(36, 20, 64, .95);
   box-shadow:
     inset 0 -2px 0 #ff2bd6,
     0 0 12px rgba(0, 240, 255, .38);
 }
-.variant-neon .feature-pane {
+.island.variant-neon .feature-pane {
   --r-chip: 8px;
   --r-tile: 10px;
 }
-.variant-neon .feature-pane :deep(.search),
-.variant-neon .feature-pane :deep(.pause),
-.variant-neon .feature-pane :deep(.seg),
-.variant-neon .feature-pane :deep(.textarea) {
+.island.variant-neon .feature-pane .search,
+.island.variant-neon .feature-pane .pause,
+.island.variant-neon .feature-pane .seg,
+.island.variant-neon .feature-pane .textarea {
   border-radius: 10px;
   border: 1px solid rgba(255, 43, 214, .34);
   background: rgba(16, 8, 30, .78);
 }
-.variant-neon .feature-pane :deep(.search:focus-within),
-.variant-neon .feature-pane :deep(.textarea:focus-visible) {
+.island.variant-neon .feature-pane .search:focus-within,
+.island.variant-neon .feature-pane .textarea:focus-visible {
   border-color: #00f0ff;
   box-shadow: 0 0 12px rgba(0, 240, 255, .35), inset 0 0 0 1px rgba(0, 240, 255, .35);
 }
-.variant-neon .feature-pane :deep(.seg-btn.is-active) {
+.island.variant-neon .feature-pane .seg-btn.is-active {
   background: transparent;
   color: #ffffff;
   border-color: transparent;
   box-shadow: none;
 }
-.variant-neon .feature-pane :deep(.seg-btn.is-active .mode-seg-pill) {
+.island.variant-neon .feature-pane .seg-btn.is-active .mode-seg-pill {
   background: linear-gradient(90deg, rgba(255, 43, 214, .42), rgba(0, 240, 255, .32));
   border-color: #00f0ff;
   box-shadow: inset 0 0 0 1px rgba(0, 240, 255, .45), 0 0 10px rgba(255, 43, 214, .35);
 }
-.variant-neon .feature-pane :deep(.row) {
+.island.variant-neon .feature-pane .row {
   border-radius: 9px;
   border-bottom: 1px solid rgba(255, 43, 214, .18);
 }
-.variant-neon .feature-pane :deep(.row:hover) {
+.island.variant-neon .feature-pane .row:hover {
   box-shadow: inset 3px 0 0 #00f0ff;
   background: rgba(0, 240, 255, .09);
 }
-.variant-neon .feature-pane :deep(.row.is-active) {
+.island.variant-neon .feature-pane .row.is-active {
   background: rgba(255, 43, 214, .18);
   box-shadow: inset 3px 0 0 #ff2bd6, 0 0 12px rgba(255, 43, 214, .22);
 }
-.variant-neon .island-ctx-menu {
+.island.variant-neon .island-ctx-menu {
   border-radius: 10px;
   border: 1px solid rgba(255, 43, 214, .65);
   background: #140a24;
   color: #f8fafc;
   box-shadow: 0 10px 26px rgb(0 0 0 / .62), inset 0 0 12px rgba(0, 240, 255, .14);
 }
-.variant-neon .island-ctx-menu .island-ctx-item:hover,
-.variant-neon .island-ctx-menu .island-ctx-cat-btn:hover {
+.island.variant-neon .island-ctx-menu .island-ctx-item:hover,
+.island.variant-neon .island-ctx-menu .island-ctx-cat-btn:hover {
   border-color: #00f0ff;
   background: rgba(0, 240, 255, .14);
   color: #00f0ff;
 }
-.variant-neon .island-ctx-menu .island-ctx-cat-btn.is-current,
-.variant-neon .island-ctx-menu .island-ctx-item.is-active {
+.island.variant-neon .island-ctx-menu .island-ctx-cat-btn.is-current,
+.island.variant-neon .island-ctx-menu .island-ctx-item.is-active {
   border-color: #ff80e5;
   background: linear-gradient(90deg, rgba(255, 43, 214, .34), rgba(0, 240, 255, .2));
   color: #ffffff;
 }
-.variant-neon .island-ctx-menu .island-ctx-item.is-active svg { color: #00f0ff; }
-.variant-neon .app-drag-ghost {
+.island.variant-neon .island-ctx-menu .island-ctx-item.is-active svg { color: #00f0ff; }
+.island.variant-neon .app-drag-ghost {
   border-color: #00f0ff;
   background: #140a24;
   color: #00f0ff;
@@ -529,8 +531,8 @@
     border-color 140ms ease,
     transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.island-hit-area:not(.reduced) .island:not(.reduced) :deep(.question-option),
-.island-hit-area:not(.reduced) .island:not(.reduced) :deep(.orca-action-btn) {
+.island-hit-area:not(.reduced) .island:not(.reduced) .question-option,
+.island-hit-area:not(.reduced) .island:not(.reduced) .orca-action-btn {
   transition:
     background-color 140ms ease,
     border-color 140ms ease,
@@ -543,18 +545,16 @@
 .island-hit-area:not(.reduced) .island:not(.reduced) .mode-nav button:not(:disabled):active,
 .island-hit-area:not(.reduced) .island:not(.reduced) .round-action:not(:disabled):active,
 .island-hit-area:not(.reduced) .island:not(.reduced) .orca-ring-trigger:not(:disabled):not([aria-disabled='true']):active,
-.island-hit-area:not(.reduced) .island:not(.reduced) :deep(.question-option:not(:disabled):active),
-.island-hit-area:not(.reduced) .island:not(.reduced) :deep(.orca-action-btn:not(:disabled):active) {
+.island-hit-area:not(.reduced) .island:not(.reduced) .question-option:not(:disabled):active,
+.island-hit-area:not(.reduced) .island:not(.reduced) .orca-action-btn:not(:disabled):active {
   transform: scale(0.97);
 }
 
 /* 展开态快节奏微错峰入场：backwards 填充确保结束后完全退出 transform，杜绝文字发糊 */
-.island-hit-area:not(.reduced) .island.expanded:not(.reduced) .choreo-tier-1,
-.island-hit-area:not(.reduced) .island.expanded:not(.reduced) :deep(.choreo-tier-1) {
+.island-hit-area:not(.reduced) .island.expanded:not(.reduced) .choreo-tier-1 {
   animation: islandChoreoEnter 160ms cubic-bezier(0.23, 1, 0.32, 1) 0ms backwards;
 }
-.island-hit-area:not(.reduced) .island.expanded:not(.reduced) .choreo-tier-2,
-.island-hit-area:not(.reduced) .island.expanded:not(.reduced) :deep(.choreo-tier-2) {
+.island-hit-area:not(.reduced) .island.expanded:not(.reduced) .choreo-tier-2 {
   animation: islandChoreoEnter 180ms cubic-bezier(0.23, 1, 0.32, 1) 26ms backwards;
 }
 
@@ -563,38 +563,34 @@
 .island.reduced .mode-nav button,
 .island.reduced .round-action,
 .island.reduced .orca-ring-trigger,
-.island.reduced :deep(.question-option),
-.island.reduced :deep(.orca-action-btn),
+.island.reduced .question-option,
+.island.reduced .orca-action-btn,
 .island-hit-area.reduced .island .capsule,
 .island-hit-area.reduced .island .mode-nav button,
 .island-hit-area.reduced .island .round-action,
 .island-hit-area.reduced .island .orca-ring-trigger,
-.island-hit-area.reduced .island :deep(.question-option),
-.island-hit-area.reduced .island :deep(.orca-action-btn) {
+.island-hit-area.reduced .island .question-option,
+.island-hit-area.reduced .island .orca-action-btn {
   transition: none;
 }
 .island.reduced .capsule:active,
 .island.reduced .mode-nav button:active,
 .island.reduced .round-action:active,
 .island.reduced .orca-ring-trigger:active,
-.island.reduced :deep(.question-option:active),
-.island.reduced :deep(.orca-action-btn:active),
+.island.reduced .question-option:active,
+.island.reduced .orca-action-btn:active,
 .island-hit-area.reduced .island .capsule:active,
 .island-hit-area.reduced .island .mode-nav button:active,
 .island-hit-area.reduced .island .round-action:active,
 .island-hit-area.reduced .island .orca-ring-trigger:active,
-.island-hit-area.reduced .island :deep(.question-option:active),
-.island-hit-area.reduced .island :deep(.orca-action-btn:active) {
+.island-hit-area.reduced .island .question-option:active,
+.island-hit-area.reduced .island .orca-action-btn:active {
   transform: none;
 }
 .island.reduced .choreo-tier-1,
 .island.reduced .choreo-tier-2,
-.island.reduced :deep(.choreo-tier-1),
-.island.reduced :deep(.choreo-tier-2),
 .island-hit-area.reduced .island .choreo-tier-1,
-.island-hit-area.reduced .island .choreo-tier-2,
-.island-hit-area.reduced .island :deep(.choreo-tier-1),
-.island-hit-area.reduced .island :deep(.choreo-tier-2) {
+.island-hit-area.reduced .island .choreo-tier-2 {
   animation: none;
 }
 
@@ -603,22 +599,20 @@
   .island .mode-nav button,
   .island .round-action,
   .island .orca-ring-trigger,
-  .island :deep(.question-option),
-  .island :deep(.orca-action-btn) {
+  .island .question-option,
+  .island .orca-action-btn {
     transition: none;
   }
   .island .capsule:active,
   .island .mode-nav button:active,
   .island .round-action:active,
   .island .orca-ring-trigger:active,
-  .island :deep(.question-option:active),
-  .island :deep(.orca-action-btn:active) {
+  .island .question-option:active,
+  .island .orca-action-btn:active {
     transform: none;
   }
   .island .choreo-tier-1,
-  .island .choreo-tier-2,
-  .island :deep(.choreo-tier-1),
-  .island :deep(.choreo-tier-2) {
+  .island .choreo-tier-2 {
     animation: none;
   }
 }
