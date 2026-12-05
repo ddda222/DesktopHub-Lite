@@ -427,6 +427,7 @@ button:focus-visible,
   border: 1px solid var(--line);
   border-radius: var(--r-card, 12px);
   background: var(--surface-2);
+  box-shadow: var(--card-shadow);
 }
 
 .activity-hero.is-urgent {
@@ -485,10 +486,16 @@ button:focus-visible,
   width: 100%;
   padding: 7px 9px;
   border: 1px solid transparent;
-  border-radius: var(--r-chip, 8px);
+  border-radius: var(--r-tile, 8px);
   background: transparent;
   text-align: left;
-  transition: background 120ms ease-out, border-color 120ms ease-out;
+  transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+}
+
+:global(:root[data-theme='dark']) .activity-row,
+:global(:root[data-theme='light']) .activity-row {
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
 }
 
 .activity-row:hover {
@@ -496,9 +503,17 @@ button:focus-visible,
   border-color: var(--line);
 }
 
+:global(:root[data-theme='dark']) .activity-row:hover,
+:global(:root[data-theme='light']) .activity-row:hover {
+  background: var(--tile-surface);
+  border-color: transparent;
+  box-shadow: var(--tile-hover-shadow);
+}
+
 .activity-row.is-selected {
   border-color: var(--line-strong);
   background: var(--surface-2);
+  box-shadow: var(--card-shadow);
 }
 
 .row-top {
@@ -576,7 +591,7 @@ button:focus-visible,
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
   background: var(--surface-3);
   color: var(--text-2);
@@ -595,7 +610,7 @@ button:focus-visible,
 }
 
 .status-chip.is-waiting {
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   border-color: color-mix(in srgb, var(--accent) 44%, transparent);
   background: var(--accent-weak);
 }

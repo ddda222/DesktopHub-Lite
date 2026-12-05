@@ -76,7 +76,7 @@ export const glassLightRadius: Record<IslandVariant, number | undefined> = {
 }
 
 export const floatingShellRadius: Record<IslandVariant, number> = {
-  standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,
+  standard: 14, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,
 }
 
 function estimateBadgeWidth(text: string): number {
@@ -510,7 +510,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (variant.value === 'mecha' || variant.value === 'pixel') return 4
     if (variant.value === 'blueprint') return 2
     const base = expanded.value
-      ? (telemetry.value ? 12 : variant.value === 'neon' ? 20 : 18)
+      ? (telemetry.value ? 12 : variant.value === 'neon' ? 20 : variant.value === 'standard' ? 14 : 18)
       : tucked.value ? (telemetry.value ? 4 : 5) : (telemetry.value ? 10 : 24)
     return Math.min(base, visibleHeight.value / 2, visibleWidth.value / 2)
   })

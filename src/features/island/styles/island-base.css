@@ -190,7 +190,7 @@
   pointer-events: none;
 }
 .island.shape-split.variant-standard .is-split-card {
-  border-radius: 18px;
+  border-radius: 14px;
   /* 2.2：同上——表层渐变 + 顶部内高光，使浮动卡片与主岛材质语言统一 */
   background: var(--island-surface-grad), var(--surface-glass);
   backdrop-filter: var(--glass-backdrop);
@@ -313,6 +313,7 @@
 .island.dismiss-dragging,
 .island .island-body-shell.dismiss-dragging { transition: none !important; }
 .island.expanded { border-radius: 18px; }
+.island.expanded.variant-standard { border-radius: 14px; }
 .island.tucked { border-radius: 5px; box-shadow: none; }
 .island.tucked .capsule-bar,
 .island.tucked .capsule { visibility: hidden; }

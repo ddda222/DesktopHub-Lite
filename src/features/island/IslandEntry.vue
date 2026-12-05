@@ -652,6 +652,7 @@ onBeforeUnmount(() => {
             shape="expanded"
             :variant="variant"
             contour-mode="floating"
+            :radius="floatingShellRadius[variant]"
             :split-card="true"
             :moving="geometryMoving || pageSwitching"
             :breath-state="capsule.skinBreathState.value"

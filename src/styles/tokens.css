@@ -49,12 +49,16 @@
   --pane-surface: var(--surface);
   --well-bg: var(--surface-2);
   --well-shadow: none;
+  --card-shadow: none;
+  --tile-rest-bg: var(--tile-surface);
+  --tile-rest-shadow: var(--tile-shadow);
   --tile-surface: var(--surface-2);
   --tile-shadow: none;
   --tile-hover-shadow: none;
   --seg-thumb-shadow: none;
   --switch-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
   --island-drop-shadow: inset 0 0 0 1px var(--island-rim, var(--island-outline)), inset 0 1px 0 var(--island-top-sheen);
+  --accent-ink: var(--accent);
   --warning: #f59e0b;
   --warning-weak: rgba(245, 158, 11, 0.16);
   --success-weak: rgba(95, 210, 138, 0.16);
@@ -69,136 +73,172 @@
   animation-delay: 0ms !important;
 }
 
-/* 深色（默认：暗灰四阶克制层级 #0B0C0F -> #14161B -> #1D2028 -> #272B35，极细中性描边） */
+/* 深色（OKLCH 均衡三阶冷中性灰：凹槽 16.6% -> 主壳 20.2% -> 浮卡 25.4%，克制细光边与钴蓝强调） */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --page-bg: #08090c;
-  --stage-1: #14161b;
-  --stage-2: #0b0c0f;
+  --r-bar: 14px;
+  --r-pop: 14px;
+  --r-card: 10px;
+  --r-tile: 8px;
+  --r-chip: 6px;
+  --dur-fast: 110ms;
+  --dur: 150ms;
+  --btn-press-transform: scale(0.98);
+  --panel-enter-y: 4px;
+  --panel-enter-dur: 140ms;
 
-  --bar-bg: rgba(20, 22, 27, 0.92);
-  --bar-border: rgba(255, 255, 255, 0.09);
-  --bar-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 38px rgba(0, 0, 0, 0.56),
-    0 2px 8px rgba(0, 0, 0, 0.38);
+  --page-bg: oklch(14.5% 0.004 264);
+  --stage-1: oklch(18.2% 0.005 264);
+  --stage-2: oklch(13.8% 0.004 264);
 
-  --surface: #14161b;
-  --surface-2: #1d2028;
-  --surface-3: #272b35;
+  --bar-bg: oklch(20.2% 0.005 264 / 0.94);
+  --bar-border: oklch(100% 0 0 / 0.11);
+  --bar-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.08), 0 0 0 1px oklch(100% 0 0 / 0.11),
+    0 10px 30px oklch(0% 0 0 / 0.38), 0 2px 6px oklch(0% 0 0 / 0.24);
 
-  --glass-backdrop: blur(22px) saturate(150%);
-  --surface-glass: rgba(20, 22, 27, 0.9);
-  --well-bg: #0b0c0f;
-  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
-  --tile-surface: #1d2028;
-  --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 3px rgba(0, 0, 0, 0.28);
-  --tile-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 6px 16px rgba(0, 0, 0, 0.36);
-  --island-drop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 20px 44px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.4);
+  --surface: oklch(20.2% 0.005 264);
+  --surface-2: oklch(25.4% 0.006 268);
+  --surface-3: oklch(30.2% 0.007 268);
 
-  --hover: rgba(255, 255, 255, 0.065);
-  --active: rgba(255, 255, 255, 0.115);
+  --glass-backdrop: blur(22px) saturate(145%);
+  --surface-glass: oklch(20.2% 0.005 264 / 0.94);
+  --well-bg: oklch(16.6% 0.004 264);
+  --well-shadow: inset 0 1px 2px oklch(0% 0 0 / 0.28);
+  --card-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.065), 0 0 0 1px oklch(100% 0 0 / 0.095),
+    0 2px 8px oklch(0% 0 0 / 0.22);
+  --tile-rest-bg: oklch(23.1% 0.005 266 / 0.8);
+  --tile-rest-shadow: 0 0 0 1px oklch(100% 0 0 / 0.065);
+  --tile-surface: oklch(25.4% 0.006 268);
+  --tile-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.065), 0 0 0 1px oklch(100% 0 0 / 0.095),
+    0 2px 8px oklch(0% 0 0 / 0.22);
+  --tile-hover-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.08), 0 0 0 1px oklch(100% 0 0 / 0.12),
+    0 3px 10px oklch(0% 0 0 / 0.26);
+  --island-drop-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.08), 0 0 0 1px oklch(100% 0 0 / 0.11),
+    0 10px 30px oklch(0% 0 0 / 0.38), 0 2px 6px oklch(0% 0 0 / 0.24);
 
-  --text: #f2f4f8;
-  --text-2: #c4cbd7;
-  --text-3: #8e98aa;
+  --hover: oklch(100% 0 0 / 0.065);
+  --active: oklch(100% 0 0 / 0.11);
 
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.11);
+  --text: oklch(96.4% 0.002 248);
+  --text-2: oklch(74.2% 0.008 261);
+  --text-3: oklch(55.5% 0.01 264);
 
-  --accent: #8bb8ff;
-  --accent-hover: #a6c8ff;
-  --accent-weak: rgba(139, 184, 255, 0.15);
-  --accent-text: #0c1422;
+  --line: oklch(100% 0 0 / 0.08);
+  --line-strong: oklch(100% 0 0 / 0.12);
 
-  --danger: #f2777a;
-  --danger-weak: rgba(242, 119, 122, 0.14);
-  --danger-text: #1a0b0d;
-  --warning: #f5b942;
-  --warning-weak: rgba(245, 185, 66, 0.16);
-  --success: #5fd28a;
-  --success-weak: rgba(95, 210, 138, 0.16);
+  --accent: oklch(68% 0.173 253.3);
+  --accent-hover: oklch(73.5% 0.165 253.3);
+  --accent-ink: oklch(74% 0.155 253.3);
+  --accent-weak: oklch(68% 0.173 253.3 / 0.16);
+  --accent-text: oklch(15% 0.018 258);
+
+  --danger: oklch(71% 0.165 22);
+  --danger-weak: oklch(71% 0.165 22 / 0.14);
+  --danger-text: oklch(15% 0.02 22);
+  --warning: oklch(79% 0.145 78);
+  --warning-weak: oklch(79% 0.145 78 / 0.14);
+  --success: oklch(74% 0.145 152);
+  --success-weak: oklch(74% 0.145 152 / 0.14);
   --pane-surface: var(--surface);
 
-  --pop-bg: #14161b;
-  --pop-border: rgba(255, 255, 255, 0.1);
-  --pop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 22px 56px rgba(0, 0, 0, 0.62),
-    0 4px 12px rgba(0, 0, 0, 0.42);
+  --pop-bg: oklch(20.2% 0.005 264);
+  --pop-border: oklch(100% 0 0 / 0.11);
+  --pop-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.08), 0 0 0 1px oklch(100% 0 0 / 0.11),
+    0 14px 36px oklch(0% 0 0 / 0.42), 0 3px 8px oklch(0% 0 0 / 0.26);
 
-  --thumb-bg: #272b35;
-  --island-rim: rgba(255, 255, 255, 0.11);
-  --island-top-sheen: rgba(255, 255, 255, 0.14);
-  /* 2.1：面板表层极克制纵向渐变（~3% 亮度跨度），叠加于 --surface-glass 之上，避免纯色大面积死板 */
-  --island-surface-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 65%);
-  --island-hem-a: rgba(210, 224, 245, 0.18);
-  --island-hem-b: rgba(139, 184, 255, 0.52);
-  --seg-thumb-shadow: 0 2px 5px rgba(0, 0, 0, 0.36);
-  --switch-knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  --thumb-bg: oklch(25.4% 0.006 268);
+  --island-rim: oklch(100% 0 0 / 0.11);
+  --island-top-sheen: oklch(100% 0 0 / 0.08);
+  /* 面板表层极克制纵向渐变（~3% 亮度跨度），叠加于 --surface-glass 之上 */
+  --island-surface-grad: linear-gradient(180deg, oklch(100% 0 0 / 0.03) 0%, oklch(100% 0 0 / 0) 65%);
+  --island-hem-a: oklch(86% 0.02 256 / 0.14);
+  --island-hem-b: oklch(68% 0.173 253.3 / 0.45);
+  --seg-thumb-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.065), 0 0 0 1px oklch(100% 0 0 / 0.095),
+    0 2px 8px oklch(0% 0 0 / 0.22);
+  --switch-knob-shadow: 0 1px 3px oklch(0% 0 0 / 0.36);
 }
 
-/* 浅色（暖纸轻质感：#F6F4F0 主画布 + #FFFFFF 纯白卡片 + 7% 极细分割线） */
+/* 浅色（冷雾轻质感：凹槽 93.4% -> 主壳 96.4% -> 纯白浮卡 100%，6 层弥散柔影与钴蓝强调） */
 :root[data-theme='light'] {
   color-scheme: light;
-  --page-bg: #f0ede7;
-  --stage-1: #faf8f4;
-  --stage-2: #ece8e0;
+  --r-bar: 14px;
+  --r-pop: 14px;
+  --r-card: 10px;
+  --r-tile: 8px;
+  --r-chip: 6px;
+  --dur-fast: 110ms;
+  --dur: 150ms;
+  --btn-press-transform: scale(0.98);
+  --panel-enter-y: 4px;
+  --panel-enter-dur: 140ms;
 
-  --bar-bg: rgba(246, 244, 240, 0.94);
-  --bar-border: rgba(0, 0, 0, 0.08);
-  --bar-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 14px 36px rgba(24, 21, 17, 0.12),
-    0 2px 6px rgba(24, 21, 17, 0.06);
+  --page-bg: oklch(93.8% 0.0035 258);
+  --stage-1: oklch(96.8% 0.0025 258);
+  --stage-2: oklch(92.4% 0.004 258);
 
-  --surface: #ffffff;
-  --surface-2: #efece6;
-  --surface-3: #e5e1d9;
+  --bar-bg: oklch(96.4% 0.0025 258 / 0.95);
+  --bar-border: oklch(89.2% 0.005 258);
+  --bar-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.85), 0 0 0 1px oklch(89.2% 0.005 258),
+    0 24px 48px #0000000e, 0 12px 24px #0000000a, 0 5px 12px #00000008, 0 2px 5px #00000005;
 
-  --glass-backdrop: blur(24px) saturate(160%);
-  --surface-glass: rgba(246, 244, 240, 0.92);
-  --well-bg: #edeae3;
-  --well-shadow: inset 0 1px 2px rgba(24, 21, 17, 0.06);
-  --tile-surface: #ffffff;
-  --tile-shadow: 0 1px 2px rgba(24, 21, 17, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.04);
-  --tile-hover-shadow: 0 6px 16px rgba(24, 21, 17, 0.1), 0 1px 3px rgba(24, 21, 17, 0.06);
-  --island-drop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(0, 0, 0, 0.08),
-    0 20px 44px rgba(24, 21, 17, 0.15), 0 4px 12px rgba(24, 21, 17, 0.07);
+  --surface: oklch(96.4% 0.0025 258);
+  --surface-2: oklch(100% 0 0);
+  --surface-3: oklch(92.2% 0.004 258);
 
-  --hover: rgba(0, 0, 0, 0.048);
-  --active: rgba(0, 0, 0, 0.088);
+  --glass-backdrop: blur(22px) saturate(145%);
+  --surface-glass: oklch(96.4% 0.0025 258 / 0.95);
+  --well-bg: oklch(93.4% 0.0035 256);
+  --well-shadow: inset 0 1px 2px oklch(0% 0 0 / 0.045);
+  --card-shadow: 0 0 0 1px oklch(90.4% 0.0045 258), 0 8px 20px #00000007, 0 3px 8px #00000005,
+    0 1px 2.5px #00000004;
+  --tile-rest-bg: oklch(100% 0 0 / 0.78);
+  --tile-rest-shadow: 0 0 0 1px oklch(90.8% 0.004 258 / 0.85), 0 1px 2px rgba(15, 23, 42, 0.035);
+  --tile-surface: oklch(100% 0 0);
+  --tile-shadow: 0 0 0 1px oklch(90.4% 0.0045 258), 0 8px 20px #00000007, 0 3px 8px #00000005,
+    0 1px 2.5px #00000004;
+  --tile-hover-shadow: 0 0 0 1px oklch(88.2% 0.005 258), 0 4px 12px #00000009, 0 1.5px 3.5px #00000006;
+  --island-drop-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.85), 0 0 0 1px oklch(89.2% 0.005 258),
+    0 24px 48px #0000000e, 0 12px 24px #0000000a, 0 5px 12px #00000008, 0 2px 5px #00000005;
 
-  --text: #181715;
-  --text-2: #4b4740;
-  --text-3: #5d5850;
+  --hover: oklch(0% 0 0 / 0.042);
+  --active: oklch(0% 0 0 / 0.076);
 
-  --line: rgba(0, 0, 0, 0.07);
-  --line-strong: rgba(0, 0, 0, 0.12);
+  --text: oklch(23.5% 0.006 258);
+  --text-2: oklch(49.2% 0.01 264);
+  --text-3: oklch(66.8% 0.009 264);
 
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-weak: rgba(29, 78, 216, 0.09);
+  --line: oklch(90.6% 0.0045 258);
+  --line-strong: oklch(86.4% 0.006 258);
+
+  --accent: oklch(62.6% 0.205 254.9);
+  --accent-hover: oklch(56.5% 0.205 254.9);
+  --accent-ink: oklch(54% 0.187 255.6);
+  --accent-weak: oklch(95.2% 0.022 252.9);
   --accent-text: #ffffff;
 
-  --danger: #b91c1c;
-  --danger-weak: rgba(185, 28, 28, 0.09);
+  --danger: oklch(55% 0.19 24);
+  --danger-weak: oklch(55% 0.19 24 / 0.11);
   --danger-text: #ffffff;
-  --warning: #b45309;
-  --warning-weak: rgba(180, 83, 9, 0.12);
-  --success: #065f46;
-  --success-weak: rgba(6, 95, 70, 0.1);
+  --warning: oklch(60% 0.16 68);
+  --warning-weak: oklch(60% 0.16 68 / 0.12);
+  --success: #0f7657;
+  --success-weak: oklch(50.5% 0.115 162 / 0.11);
   --pane-surface: var(--surface);
 
-  --pop-bg: #f6f4f0;
-  --pop-border: rgba(0, 0, 0, 0.09);
-  --pop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 22px 54px rgba(24, 21, 17, 0.14),
-    0 4px 12px rgba(24, 21, 17, 0.07);
+  --pop-bg: oklch(96.4% 0.0025 258);
+  --pop-border: oklch(89.2% 0.005 258);
+  --pop-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.85), 0 0 0 1px oklch(89.2% 0.005 258),
+    0 24px 48px #0000000e, 0 12px 24px #0000000a, 0 5px 12px #00000008, 0 2px 5px #00000005;
 
-  --thumb-bg: #e4e0d8;
-  --island-rim: rgba(0, 0, 0, 0.1);
-  --island-top-sheen: rgba(255, 255, 255, 0.88);
-  /* 2.1：暖纸面板极克制纵向渐变（~3% 亮度跨度），叠加于 --surface-glass 之上 */
-  --island-surface-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(24, 21, 17, 0.02) 65%);
-  --island-hem-a: rgba(37, 99, 235, 0.14);
-  --island-hem-b: rgba(37, 99, 235, 0.42);
-  --seg-thumb-shadow: 0 1px 4px rgba(24, 21, 17, 0.14);
-  --switch-knob-shadow: 0 1px 2px rgba(24, 21, 17, 0.2);
+  --thumb-bg: oklch(94.2% 0.0035 258);
+  --island-rim: oklch(89.2% 0.005 258);
+  --island-top-sheen: oklch(100% 0 0 / 0.85);
+  /* 冷雾面板极克制纵向渐变，叠加于 --surface-glass 之上 */
+  --island-surface-grad: linear-gradient(180deg, oklch(100% 0 0 / 0.42) 0%, oklch(100% 0 0 / 0) 60%);
+  --island-hem-a: oklch(62.6% 0.205 254.9 / 0.12);
+  --island-hem-b: oklch(62.6% 0.205 254.9 / 0.36);
+  --seg-thumb-shadow: 0 0 0 1px oklch(90.4% 0.0045 258), 0 2px 6px #00000008, 0 1px 2px #00000005;
+  --switch-knob-shadow: 0 1px 2.5px oklch(0% 0 0 / 0.16);
 }
 
 /* 星舰仪表（深海靛黑高对比 + 精密微圆角 + 克制冰蓝聚焦） */

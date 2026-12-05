@@ -2107,7 +2107,7 @@ function openDetectedUrl(url: string): void {
   background: var(--well-bg);
   border: 1px solid var(--line);
   box-shadow: var(--well-shadow);
-  border-radius: var(--r-chip, 8px);
+  border-radius: var(--r-tile, 8px);
 }
 
 .seg-btn {
@@ -2118,7 +2118,7 @@ function openDetectedUrl(url: string): void {
   gap: 6px;
   height: 24px;
   padding: 0 10px;
-  border-radius: calc(var(--r-chip, 8px) - 2px);
+  border-radius: var(--r-chip, 6px);
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--text-2);
@@ -2126,14 +2126,13 @@ function openDetectedUrl(url: string): void {
 }
 
 .mode-seg-pill {
-  /* 2.2：与其他「浮起实心」控件统一材质语言，复用 --tile-shadow 替代硬编码阴影 */
   position: absolute;
   inset: 0;
   z-index: 0;
-  border-radius: calc(var(--r-chip, 8px) - 2px);
+  border-radius: var(--r-chip, 6px);
   background: var(--tile-surface);
-  box-shadow: inset 0 1px 0 var(--island-top-sheen), var(--tile-shadow);
-  border: 1px solid var(--line);
+  box-shadow: var(--seg-thumb-shadow, inset 0 1px 0 var(--island-top-sheen), var(--tile-shadow));
+  border: 1px solid transparent;
   pointer-events: none;
 }
 
@@ -2164,7 +2163,7 @@ function openDetectedUrl(url: string): void {
 
 .seg-btn.is-active .seg-count {
   background: var(--accent-weak);
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
 }
 
 /* 顶部：搜索与动作按钮 */
@@ -2505,6 +2504,7 @@ function openDetectedUrl(url: string): void {
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 11px;
   text-align: center;
   opacity: 0.78;

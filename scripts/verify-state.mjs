@@ -1590,7 +1590,7 @@ await test('第六轮二次复审回归：activateCapsule 直跳锁、右键快�
   const liquidSkinBlock = islandSource.match(/<LiquidSkin\s+v-if="!isSplit"[\s\S]*?\/>/)
   assert.ok(liquidSkinBlock && liquidSkinBlock[0].includes(':radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"'), '主壳体 LiquidSkin 应透传 radius')
   assert.ok(islandSource.includes(':corner-radius="floatingShellRadius[variant]"'), 'split 分体卡片 GlassLight 应使用固定卡片圆角查表')
-  assert.ok(layoutSource.includes('standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,') && layoutSource.includes('floatingShellRadius'), 'floatingShellRadius 应保持既有各变体圆角数值')
+  assert.ok(layoutSource.includes('standard: 14, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,') && layoutSource.includes('floatingShellRadius'), 'floatingShellRadius 应保持深浅色 14px 及各变体既有圆角数值')
 
   // 4) suppressed 清空悬停态时恢复脉冲倒计时；手动刷新返回空列表时保留缓存账号
   const suppressedMatch = interactionSource.match(/watch\(suppressed,[\s\S]*?\n  \}\)/)
