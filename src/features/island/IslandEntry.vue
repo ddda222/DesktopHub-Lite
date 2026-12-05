@@ -330,6 +330,19 @@ let volumeBusy = false
 const appSearch = ref('')
 const appSearchEl = ref<HTMLInputElement | null>(null)
 const showAppNames = computed(() => state.ui.islandAppearance.showAppNames !== false)
+const appNameTip = ref<{ text: string; x: number; y: number } | null>(null)
+function showAppNameTip(app: HubApp, event: MouseEvent | FocusEvent): void {
+  if (showAppNames.value) return
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement)) return
+  const rect = target.getBoundingClientRect()
+  const half = Math.min(160, app.name.length * 12 + 16) / 2
+  const x = Math.min(Math.max(half + 8, rect.left + rect.width / 2), window.innerWidth - half - 8)
+  appNameTip.value = { text: app.name, x, y: rect.bottom + 6 }
+}
+function hideAppNameTip(): void {
+  appNameTip.value = null
+}
 const filteredApps = computed(() => {
   const q = appSearch.value.trim().toLowerCase()
   if (!q) return visibleApps.value
@@ -2538,6 +2551,7 @@ function expand(value: boolean, focus = false): void {
     leftAfterExpand = false
     cancelHoverClose()
   } else {
+    hideAppNameTip()
     clearDirectJumpHold()
     directJumpActive = false
     cancelTabHover()
@@ -3082,6 +3096,7 @@ watch(hostExpanded, value => {
 
 watch(page, (nextPage, prevPage) => {
   closeContextMenu()
+  hideAppNameTip()
   cancelAppDrag(true)
   mailSelected.value = false
   orcaActivityOpen.value = false
@@ -5915,7 +5930,7 @@ onBeforeUnmount(() => {
                 ref="appGridEl"
                 class="app-grid scroll-y"
                 :class="{ 'with-names': showAppNames, 'is-reordering': appDrag.active }"
-                @scroll.passive="closeContextMenu"
+                @scroll.passive="closeContextMenu(); hideAppNameTip()"
               >
                 <button
                   v-for="app in filteredApps"
@@ -5937,13 +5952,17 @@ onBeforeUnmount(() => {
                   :aria-label="app.broken ? `${app.name}（目标已失效）` : app.name"
                   @pointerdown="onAppTilePointerDown($event, app)"
                   @lostpointercapture="onAppTileLostPointerCapture"
+                  @mouseenter="showAppNameTip(app, $event)"
+                  @mouseleave="hideAppNameTip"
+                  @focus="showAppNameTip(app, $event)"
+                  @blur="hideAppNameTip"
                   @dragstart.prevent
                   @click="onAppTileClick(app.id, $event)"
                 >
                   <span v-if="app.broken" class="broken-dot" aria-hidden="true" />
                   <img v-if="iconFor(app.target)" :src="iconFor(app.target)" alt="" draggable="false" />
                   <span v-else class="fallback" :style="{ background: app.color }">{{ app.initials }}</span>
-                  <span v-if="showAppNames" class="app-name">{{ app.name }}</span>
+                  <span class="app-name" :class="{ 'is-inline': showAppNames }">{{ app.name }}</span>
                 </button>
               </div>
             </div>
@@ -6070,6 +6089,14 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </div>
+    <Teleport to="body">
+      <div
+        v-if="appNameTip && !showAppNames"
+        class="app-name-tip"
+        :style="{ left: `${appNameTip.x}px`, top: `${appNameTip.y}px` }"
+        aria-hidden="true"
+      >{{ appNameTip.text }}</div>
+    </Teleport>
   </section>
   </div>
 </template>
@@ -6873,7 +6900,7 @@ onBeforeUnmount(() => {
   border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text-3);
   transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
-.nav-tools-divider { margin: 0 2px; }
+.nav-tools-divider { height: 20px; margin: 0 8px; align-self: center; }
 .narrow .nav-tools-divider,
 .toolbar.is-tight-pack .nav-tools-divider { display: none; }
 .tool-group.is-controls .round-action { color: var(--text-3); }
@@ -6887,7 +6914,7 @@ onBeforeUnmount(() => {
 .tools .round-action[aria-pressed='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); background: var(--accent-weak); }
 .categories { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow-y: auto; overflow-x: hidden; margin: 0 0 8px; padding: 3px 4px 5px; }
 .categories button { flex: none; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; border: 1px solid transparent; min-height: 32px; font-size: 12px; color: var(--text-2); transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease, border-color 140ms ease; }
-.categories .selected { color: var(--accent-text, #fff); background: var(--accent); font-weight: 650; border-color: var(--accent); box-shadow: none; }
+.categories .selected { color: var(--accent); background: var(--accent-weak); font-weight: 650; border-color: color-mix(in srgb, var(--accent) 42%, transparent); box-shadow: none; }
 .categories button:hover:not(.selected) { color: var(--text); background: var(--hover); border-color: var(--line); }
 .app-toolbar {
   display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
@@ -6946,6 +6973,17 @@ onBeforeUnmount(() => {
 .app-name {
   width: 100%; font-size: 11px; line-height: 1.25; color: var(--text-2); text-align: center;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.app-name.is-inline { position: static; }
+.app-name:not(.is-inline) { display: none; }
+.app-name-tip {
+  position: fixed; z-index: 2147483000;
+  max-width: 160px; padding: 3px 8px;
+  border-radius: 6px; border: 1px solid var(--line);
+  background: var(--pop-bg); color: var(--text); box-shadow: 0 4px 14px rgb(0 0 0 / .22);
+  font-size: 12px; font-weight: 550; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none; transform: translateX(-50%);
 }
 .app-tile:hover .app-name { color: var(--text); }
 .app-tile:hover { background: var(--hover); border-color: var(--line); box-shadow: none; }
@@ -7770,9 +7808,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   transition: width 150ms cubic-bezier(.22, 1, .36, 1), opacity 140ms ease, background-color 140ms ease, transform 150ms cubic-bezier(.22, 1, .36, 1);
 }
 @media (hover: hover) and (pointer: fine) {
-  .dismiss-handle:hover .dismiss-pill { width: 52px; opacity: .58; }
+  .dismiss-handle:hover .dismiss-pill { width: 52px; opacity: .7; }
 }
-.dismiss-handle.dragging .dismiss-pill { width: 56px; opacity: .7; transform: translateY(-1px); }
+.dismiss-handle.dragging .dismiss-pill { width: 56px; opacity: .78; transform: translateY(-1px); }
 .dismiss-handle.ready .dismiss-pill { background: var(--accent); opacity: .92; width: 62px; }
 .variant-mecha .dismiss-pill,
 .variant-pixel .dismiss-pill,
