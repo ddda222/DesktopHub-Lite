@@ -1431,8 +1431,21 @@ await test('动效底座：三段差异化弹簧、skipIntermediateHides 直跳�
   assert.equal(motionEnvApi2.resolveTabSwitchDelay('hover', false), 150)
 })
 
-await test('灵动岛架构红线：不放会议隐身按钮、Orca 通知不强展大面板且接入无头双账号与按需遥测', () => {
+function readIslandAggregatedSources() {
   const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const composableDir = new URL('../src/features/island/composables/', import.meta.url)
+  const composableSources = fs.existsSync(composableDir)
+    ? fs.readdirSync(composableDir)
+        .filter(name => name.endsWith('.ts'))
+        .sort()
+        .map(name => fs.readFileSync(new URL(name, composableDir), 'utf8'))
+        .join('\n')
+    : ''
+  return { islandSource, allSource: `${islandSource}\n${composableSources}` }
+}
+
+await test('灵动岛架构红线：不放会议隐身按钮、Orca 通知不强展大面板且接入无头双账号与按需遥测', () => {
+  const { allSource: islandSource } = readIslandAggregatedSources()
   assert.equal(islandSource.includes('hideFromCapture'), false)
   assert.equal(islandSource.includes('会议隐身'), false)
   assert.ok(islandSource.includes("approvalItems.value.filter(item => item.kind !== 'notice')"))
@@ -1523,7 +1536,7 @@ await test('第六轮复审回归：脉冲悬停继承暂停、directJumpHold �
   )
 
   // 3) IslandEntry 监听 island-visibility、携带递增 seq、保护切号、四大主题叠加 --wing-pad-*
-  const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const { allSource: islandSource } = readIslandAggregatedSources()
   const variantsCss = fs.readFileSync(new URL('../src/features/island/styles/island-variants.css', import.meta.url), 'utf8')
   const boldCss = fs.readFileSync(new URL('../src/features/island/bold-variants.css', import.meta.url), 'utf8')
   const desktopFeaturesSource = fs.readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
@@ -1538,7 +1551,7 @@ await test('第六轮复审回归：脉冲悬停继承暂停、directJumpHold �
 })
 
 await test('第六轮二次复审回归：activateCapsule 直跳锁、右键快捷菜单移除、LiquidSkin 圆角同步与脉冲/刷新边界收口', () => {
-  const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const { islandSource, allSource } = readIslandAggregatedSources()
   const liquidSkinSource = fs.readFileSync(new URL('../src/features/island/motion/LiquidSkin.vue', import.meta.url), 'utf8')
 
   // 1) activateCapsule 不在 expand(true, true) 前提前清空浮卡，仅在 if (expanded.value) 分支清理
@@ -1551,9 +1564,9 @@ await test('第六轮二次复审回归：activateCapsule 直跳锁、右键快�
   assert.equal(beforeExpandedBranch.includes('orcaAccountCardOpen.value = false'), false, 'activateCapsule 不应在展开判断前提前清空 orcaAccountCardOpen')
 
   // 2) 胶囊右键快捷菜单（含模板、runQuickAction 与 quickMenuOpen 状态）已整块删除，不得回流
-  assert.equal(islandSource.includes('runQuickAction'), false, '胶囊右键快捷菜单 runQuickAction 应已彻底删除')
-  assert.equal(islandSource.includes('quickMenuOpen'), false, '胶囊右键快捷菜单状态 quickMenuOpen 应已彻底删除')
-  assert.equal(islandSource.includes('capsule-quick-menu'), false, '胶囊右键快捷菜单模板应已彻底删除')
+  assert.equal(allSource.includes('runQuickAction'), false, '胶囊右键快捷菜单 runQuickAction 应已彻底删除')
+  assert.equal(allSource.includes('quickMenuOpen'), false, '胶囊右键快捷菜单状态 quickMenuOpen 应已彻底删除')
+  assert.equal(allSource.includes('capsule-quick-menu'), false, '胶囊右键快捷菜单模板应已彻底删除')
 
   // 3) LiquidSkin 支持可选 radius；split 卡片使用固定圆角防收起跳变
   assert.ok(liquidSkinSource.includes('radius?: number'), 'LiquidSkin 应声明可选 radius prop')
@@ -1566,7 +1579,8 @@ await test('第六轮二次复审回归：activateCapsule 直跳锁、右键快�
   // 4) suppressed 清空悬停态时恢复脉冲倒计时；手动刷新返回空列表时保留缓存账号
   const suppressedMatch = islandSource.match(/watch\(suppressed,[\s\S]*?\n\}\)/)
   assert.ok(suppressedMatch && suppressedMatch[0].includes('pausePulseCountdown(false)'), 'watch(suppressed) 应恢复脉冲倒计时')
-  const refreshMatch = islandSource.match(/async function handleRefreshOrcaAccounts[\s\S]*?\n\}/)
+  const orcaAccountsSource = fs.readFileSync(new URL('../src/features/island/composables/useOrcaAccounts.ts', import.meta.url), 'utf8')
+  const refreshMatch = orcaAccountsSource.match(/async function handleRefreshOrcaAccounts[\s\S]*?\n  \}/)
   assert.ok(refreshMatch && refreshMatch[0].includes('snap.accounts.length > 0 || orcaAccountsSnapshot.value.accounts.length === 0'), 'handleRefreshOrcaAccounts 应在空结果/失败时保留已有缓存列表')
 })
 

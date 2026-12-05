@@ -318,14 +318,16 @@ test('方案 A 避让舞台宽度计算：center 双向/left&right 单向预留�
 
 test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台宽度回归核验', () => {
   const islandSrc = readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const dodgeComposableSrc = readFileSync(new URL('../src/features/island/composables/useCursorDodge.ts', import.meta.url), 'utf8')
   // 热修复：computeDesktopStageSize 必须纳入 dodgeStageMinWidth，并在 avoidFullscreen/锚点变更时同步更新舞台
-  assert.match(islandSrc, /computeDodgeStageMinWidth\(/)
+  assert.match(dodgeComposableSrc, /computeDodgeStageMinWidth\(/)
   assert.match(islandSrc, /dodgeStageMinWidth\.value/)
+  assert.match(dodgeComposableSrc, /dodgeSlidingOut/)
   assert.match(islandSrc, /dodgeSlidingOut/)
   // P1-1：前端接收避让事件必须做 stateSeq 单调校验
-  assert.match(islandSrc, /shouldAcceptDodgeStateSeq\(next\.stateSeq,\s*lastAppliedDodgeSeq\)/)
+  assert.match(dodgeComposableSrc, /shouldAcceptDodgeStateSeq\(next\.stateSeq,\s*lastAppliedDodgeSeq\)/)
   // P1-2：!context.enabled 本地复位分支必须立即调用 queueGeometry() 刷新 HRGN
-  const resetBranch = islandSrc.match(/if\s*\(!context\.enabled\s*&&[\s\S]*?\n\s{4}\}/)
+  const resetBranch = dodgeComposableSrc.match(/if\s*\(!context\.enabled\s*&&[\s\S]*?\n\s{4}\}/)
   assert.ok(resetBranch, '缺少 !context.enabled 本地复位分支')
   assert.match(resetBranch[0], /queueGeometry\(\)/)
   assert.match(resetBranch[0], /lastDomPointer\s*=\s*null/)
@@ -339,7 +341,7 @@ test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台
   assert.match(leaveFn[0], /lastDomPointer\s*=\s*null/)
   assert.match(mouseLeaveFn[0], /lastDomPointer\s*=\s*null/)
   // P2-3：卸载时发送 seq: 0 归零后端高水位
-  assert.match(islandSrc, /onBeforeUnmount[\s\S]*syncCursorDodgeContext\(\{[\s\S]*seq:\s*0/)
+  assert.match(dodgeComposableSrc, /onBeforeUnmount[\s\S]*syncCursorDodgeContext\(\{[\s\S]*seq:\s*0/)
   // 第九轮热修复防回归：dodge-sliding 180ms 过渡曲线不被破坏，且 bold-variants.css 严禁覆写 .island-hit-area / .dodge-sliding
   const islandBaseCss = readFileSync(new URL('../src/features/island/styles/island-base.css', import.meta.url), 'utf8')
   assert.match(islandBaseCss, /\.island-hit-area\.dodge-sliding\s*\{[\s\S]*?transition:\s*transform 180ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/)
