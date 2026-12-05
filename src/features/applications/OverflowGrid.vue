@@ -3,13 +3,14 @@
  * 溢出网格：分类里放不下的应用必须可发现，不能直接裁掉。
  * 桌面版渲染在独立的 pop 窗口里，浏览器样稿里内联渲染。
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
 import { gsap, vGsapHover, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset } from '@/lib/motionPresets'
 import { categoryName, closePanel, iconFor, launchApp, state, visibleApps } from '@/store'
 
 const menuEl = ref<HTMLElement | null>(null)
+const showAppNames = computed(() => state.ui.islandAppearance.showAppNames !== false)
 
 onMounted(() => {
   if (!menuEl.value || state.ui.islandReducedMotion) return
@@ -36,7 +37,7 @@ async function launch(id: string): Promise<void> {
     aria-label="全部应用"
   >
     <div class="menu-title">{{ categoryName }} · 全部 {{ visibleApps.length }} 个应用</div>
-    <div class="ov-grid scroll-y">
+    <div class="ov-grid scroll-y" :class="{ 'is-icon-only': !showAppNames }">
       <button
         v-for="app in visibleApps"
         :key="app.id"
@@ -45,8 +46,10 @@ async function launch(id: string): Promise<void> {
         class="ov-item"
         type="button"
         :title="app.name"
+        :aria-label="app.broken ? `${app.name}（目标已失效）` : app.name"
         @click="launch(app.id)"
       >
+        <span v-if="app.broken && !showAppNames" class="ov-broken-dot" aria-hidden="true" />
         <img
           v-if="iconFor(app.target)"
           class="ov-img"
@@ -55,8 +58,8 @@ async function launch(id: string): Promise<void> {
           draggable="false"
         />
         <span v-else class="ov-icon" :style="{ background: app.color }">{{ app.initials }}</span>
-        <span class="ov-name">{{ app.name }}</span>
-        <span v-if="app.broken" class="ov-broken">失效</span>
+        <span v-if="showAppNames" class="ov-name">{{ app.name }}</span>
+        <span v-if="app.broken && showAppNames" class="ov-broken">失效</span>
       </button>
     </div>
     <div v-if="!visibleApps.length" class="ov-empty">
@@ -100,6 +103,12 @@ async function launch(id: string): Promise<void> {
   gap: 5px;
 }
 
+.ov-grid.is-icon-only {
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  grid-auto-rows: 40px;
+  gap: 6px;
+}
+
 .ov-grid::-webkit-scrollbar {
   width: 6px;
 }
@@ -114,6 +123,7 @@ async function launch(id: string): Promise<void> {
 }
 
 .ov-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -122,6 +132,25 @@ async function launch(id: string): Promise<void> {
   padding: 6px 4px;
   border-radius: var(--r-tile, 8px);
   transition: background var(--dur, 150ms) var(--ease);
+}
+
+.ov-grid.is-icon-only .ov-item {
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+
+.ov-broken-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--danger, #e23b3b);
+  pointer-events: none;
 }
 
 .ov-item:hover {

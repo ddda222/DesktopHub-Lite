@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import type { HubApp } from '@/lib/desktop/types'
 import { vGsapHover, vGsapPress } from '@/lib/gsapMotion'
@@ -84,6 +84,10 @@ function showAppNameTip(app: HubApp, event: MouseEvent | FocusEvent): void {
 function hideAppNameTip(): void {
   appNameTip.value = null
 }
+
+watch(() => props.showAppNames, visible => {
+  if (visible) hideAppNameTip()
+})
 
 function onSearchInput(event: Event): void {
   const target = event.target as HTMLInputElement | null
@@ -194,7 +198,7 @@ defineExpose({ hideAppNameTip })
         <span v-if="app.broken" class="broken-dot" aria-hidden="true" />
         <img v-if="iconFor(app.target)" :src="iconFor(app.target)" alt="" draggable="false" />
         <span v-else class="fallback" :style="{ background: app.color }">{{ app.initials }}</span>
-        <span class="app-name" :class="{ 'is-inline': showAppNames }">{{ app.name }}</span>
+        <span v-if="showAppNames" class="app-name is-inline">{{ app.name }}</span>
       </button>
     </div>
   </div>

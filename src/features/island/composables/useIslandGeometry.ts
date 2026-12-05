@@ -1317,8 +1317,11 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
   }, { flush: 'post' })
 
-  watch([ocrPanelOpen, () => state.ocr.status, () => state.ocr.text, page, () => state.ui.wechatAttention], () => {
-    void nextTick(measureContent)
+  watch([ocrPanelOpen, () => state.ocr.status, () => state.ocr.text, page, () => state.ui.wechatAttention, () => state.ui.islandAppearance.showAppNames], () => {
+    void nextTick(() => {
+      measureContent()
+      queueGeometry()
+    })
   })
 
   watch(page, (nextPage, prevPage) => {
