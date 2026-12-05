@@ -341,7 +341,8 @@ test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台
   // P2-3：卸载时发送 seq: 0 归零后端高水位
   assert.match(islandSrc, /onBeforeUnmount[\s\S]*syncCursorDodgeContext\(\{[\s\S]*seq:\s*0/)
   // 第九轮热修复防回归：dodge-sliding 180ms 过渡曲线不被破坏，且 bold-variants.css 严禁覆写 .island-hit-area / .dodge-sliding
-  assert.match(islandSrc, /\.island-hit-area\.dodge-sliding\s*\{[\s\S]*?transition:\s*transform 180ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/)
+  const islandBaseCss = readFileSync(new URL('../src/features/island/styles/island-base.css', import.meta.url), 'utf8')
+  assert.match(islandBaseCss, /\.island-hit-area\.dodge-sliding\s*\{[\s\S]*?transition:\s*transform 180ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/)
   const boldVariantsCss = readFileSync(new URL('../src/features/island/bold-variants.css', import.meta.url), 'utf8')
   assert.doesNotMatch(boldVariantsCss, /\.dodge-sliding|\.island-hit-area\s*\{/)
   // 第九轮热修复防回归：方案 A 舞台扩容清除旧收缩阻断标记，拖动自愈与贴顶 0px topMargin 完备

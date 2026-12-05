@@ -864,16 +864,18 @@ await test('翻译切换方向保留已有译文上下文，OCR 收起保留结�
 
 await test('split 悬浮卡片展开稳态彻底退出离屏合成层且保持全整数像素坐标对齐', () => {
   const islandVue = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const islandBaseCss = fs.readFileSync(new URL('../src/features/island/styles/island-base.css', import.meta.url), 'utf8')
   const islandScript = islandVue.split('<script setup lang="ts">')[1].split('</script>')[0]
 
   // 1) CSS：.island-body-shell.is-split-card 不得声明常驻 will-change（仅在 .moving / .dismiss-dragging 期间短暂启用）
-  const splitCardCss = islandVue.match(/\.island-body-shell\.is-split-card\s*\{[^}]*\}/)?.[0] ?? ''
+  const splitCardCss = islandBaseCss.match(/\.island-body-shell\.is-split-card\s*\{[^}]*\}/)?.[0] ?? ''
   assert.ok(splitCardCss.length > 0, '应存在 .island-body-shell.is-split-card 样式规则')
   assert.ok(!/will-change\s*:/i.test(splitCardCss), 'split 悬浮卡片稳态不得常驻 will-change')
-  assert.match(islandVue, /\.moving\s+\.island-body-shell\.is-split-card[\s\S]*?will-change:\s*transform,\s*opacity/)
+  assert.match(islandBaseCss, /\.moving\s+\.island-body-shell\.is-split-card[\s\S]*?will-change:\s*transform,\s*opacity/)
 
   // 2) 祖先居中容器不得使用 transform: translateX(-50%) 制造半像素偏移
-  const hitAreaCss = islandVue.match(/\.island-viewport\s*>\s*\.island-hit-area\s*\{[^}]*\}/)?.[0] ?? ''
+  const hitAreaCss = islandBaseCss.match(/\.island-viewport\s*>\s*\.island-hit-area\s*\{[^}]*\}/)?.[0] ?? ''
+  assert.ok(hitAreaCss.length > 0, '应存在 .island-viewport > .island-hit-area 样式规则')
   assert.ok(!/translateX\(-50%\)/.test(hitAreaCss), '.island-hit-area 居中不得使用 translateX(-50%)')
 
   // 3) 垂直间距与顶栏高度在 100%/125%/150%/175%/200% DPI 下保持全整数物理像素（卡片顶边为 4 的倍数）
@@ -1522,14 +1524,15 @@ await test('第六轮复审回归：脉冲悬停继承暂停、directJumpHold �
 
   // 3) IslandEntry 监听 island-visibility、携带递增 seq、保护切号、四大主题叠加 --wing-pad-*
   const islandSource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const variantsCss = fs.readFileSync(new URL('../src/features/island/styles/island-variants.css', import.meta.url), 'utf8')
   const boldCss = fs.readFileSync(new URL('../src/features/island/bold-variants.css', import.meta.url), 'utf8')
   const desktopFeaturesSource = fs.readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
   assert.ok(islandSource.includes("listenHost<boolean>('island-visibility'"))
   assert.ok(islandSource.includes('barVisible: barWindowVisible.value'))
   assert.ok(islandSource.includes('seq: providerDemandSeq'))
   assert.ok(islandSource.includes('!switchingOrcaAccountId.value'))
-  assert.ok(islandSource.includes('calc(12px + var(--wing-pad-left, 0px))'))
-  assert.ok(islandSource.includes('calc(11px + var(--wing-pad-left, 0px))'))
+  assert.ok(variantsCss.includes('calc(12px + var(--wing-pad-left, 0px))'))
+  assert.ok(variantsCss.includes('calc(11px + var(--wing-pad-left, 0px))'))
   assert.ok(boldCss.includes('calc(11px + var(--wing-pad-left, 0px))'))
   assert.ok(desktopFeaturesSource.includes('let disposed = false') && desktopFeaturesSource.includes('disposed = true'))
 })

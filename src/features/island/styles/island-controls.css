@@ -1,0 +1,912 @@
+/* ============================================================================
+ * 灵动岛通用控件层：胶囊/徽标/打包副条/浮钮、Orca 环与微卡、
+ * 顶栏/信号降级/圆角钮、应用网格与拖拽、自绘右键菜单、空态/.mode-nav/.feature-pane
+ * ============================================================================ */
+
+/* 收起态胶囊栏、徽标、打包进度副条与一键验证码/OCR 浮钮 */
+.island .capsule-bar {
+  position: relative; z-index: 3; display: flex; align-items: center; justify-content: center; width: 100%;
+}
+.island .capsule-bar.has-quick-code { justify-content: space-between; padding: 0 7px 0 8px; gap: 6px; }
+.island .capsule {
+  position: relative; z-index: 3; display: flex; align-items: center; justify-content: center;
+  height: 24px; width: min(260px, calc(100% - 32px)); margin: 0 auto; white-space: nowrap; font-size: 12px;
+  cursor: grab; touch-action: none; user-select: none;
+  transition: height var(--geometry-time) var(--height-ease, var(--geometry-ease)), opacity 110ms ease-out 40ms;
+}
+.island .capsule-bar.has-quick-code .capsule { flex: 1; width: auto; margin: 0; justify-content: flex-start; min-width: 0; overflow: hidden; }
+.island .capsule:active { transform: none; }
+/* 胶囊焦点环限制在胶囊自身：圆角内描边，避免展开后被画成横贯面板的方框。 */
+.island .capsule:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); border-radius: 999px; }
+.island-viewport.window-dragging .capsule { cursor: grabbing; }
+.island:not(.expanded) .capsule { height: var(--capsule-height); width: 100%; }
+.island:not(.expanded) .capsule-bar.has-quick-code .capsule { width: auto; }
+.island .capsule-badges {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 4px;
+}
+.island .capsule-badge {
+  display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px;
+  border-radius: 999px; font-size: 10.5px; font-weight: 650; line-height: 1;
+  background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line);
+}
+.island .capsule-badge.tone-accent { background: var(--accent-weak); color: var(--accent); border-color: var(--accent); }
+.island .capsule-badge.tone-paused { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); background: var(--danger-weak); }
+.island .capsule-badge.tone-warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 52%, var(--line)); background: var(--warning-weak); }
+.island .capsule-badge.tone-charging { color: var(--success); border-color: color-mix(in srgb, var(--success) 48%, var(--line)); background: var(--success-weak); }
+.island .capsule-badge.tone-orca-working { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 52%, var(--line)); background: var(--accent-weak); }
+.island .capsule-badge.tone-orca-waiting { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 55%, var(--line)); background: var(--warning-weak); }
+.island .capsule-badge.tone-orca-blocked { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); background: var(--danger-weak); }
+.island .capsule-badge.is-clickable { cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, filter 120ms ease; }
+.island .capsule-badge.is-clickable:hover { filter: brightness(1.12); border-color: currentColor; }
+.island .capsule-pct {
+  display: inline-flex; align-items: center; height: 17px; padding: 0 5px; margin-left: 2px;
+  border-radius: 999px; font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--accent-weak); color: var(--accent);
+}
+.island .capsule-pack-strip {
+  position: relative; z-index: 3; display: flex; align-items: center; gap: 6px;
+  height: 28px; margin: 0 8px 4px; padding: 0 8px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text-2);
+  font-size: 11px; cursor: pointer; overflow: hidden;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.island .capsule-pack-strip:hover { border-color: var(--line-strong); color: var(--text); }
+.island .capsule-pack-strip.is-err { border-color: color-mix(in srgb, var(--danger) 48%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, var(--surface-2)); }
+.island .capsule-pack-strip.is-done { border-color: color-mix(in srgb, var(--success) 48%, var(--line)); background: color-mix(in srgb, var(--success) 10%, var(--surface-2)); }
+.island .pack-badge {
+  flex: none; padding: 1px 5px; border-radius: 5px;
+  font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; letter-spacing: .04em;
+  background: var(--accent-weak); color: var(--accent);
+}
+.island .capsule-pack-strip.is-warn .pack-badge { background: var(--warning-weak); color: var(--warning); }
+.island .capsule-pack-strip.is-err .pack-badge { background: var(--danger-weak); color: var(--danger); }
+.island .capsule-pack-strip.is-done .pack-badge { background: var(--success-weak); color: var(--success); }
+.island .pack-msg { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.island .pack-jump { flex: none; font-size: 10.5px; font-weight: 650; color: var(--danger); }
+.island .pack-dismiss {
+  flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 99px;
+  color: var(--text-3);
+}
+.island .pack-dismiss:hover { background: var(--hover); color: var(--text); }
+.island .pack-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: color-mix(in srgb, var(--line) 50%, transparent);
+}
+.island .pack-bar i {
+  display: block; height: 100%; border-radius: 99px; background: var(--accent);
+  transition: width 360ms var(--ease-out);
+}
+.island .pack-bar i.indeterminate { animation: pack-bar-slide 1.2s ease-in-out infinite alternate; }
+@keyframes pack-bar-slide { from { transform: translateX(0); } to { transform: translateX(160%); } }
+.island .capsule-code-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px;
+  border-radius: 999px; border: 1px solid var(--accent); background: var(--accent-weak); color: var(--text);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: .04em; cursor: pointer;
+  transform-origin: right center;
+  touch-action: manipulation;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.island .capsule-code-btn:hover { background: var(--accent); color: var(--accent-text); }
+.island .capsule-ocr-actions {
+  position: relative; z-index: 3; flex: none; display: inline-flex; align-items: center; gap: 4px;
+  transform-origin: right center;
+}
+.island .capsule-ocr-btn { font-family: var(--font-sans); letter-spacing: 0; }
+.island .capsule-ocr-dismiss {
+  flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+  cursor: pointer;
+}
+.island .capsule-ocr-dismiss:hover { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
+.island-hit-area:not(.desktop) .island.tucked .capsule {
+  visibility: visible;
+  opacity: 0;
+  transition: opacity 75ms ease-out;
+}
+.island .capsule-text {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow: hidden;
+  font-size: 13px; line-height: 18px;
+  font-weight: 600; letter-spacing: .22px; font-variant-numeric: tabular-nums; color: var(--text);
+  padding-left: var(--wing-pad-left, 0px);
+  padding-right: var(--wing-pad-right, 0px);
+}
+.island .capsule-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.island .capsule-label.is-telemetry { gap: 4px; font-size: 12px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.island .capsule-status-text {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.island .capsule-project-name {
+  flex-shrink: 0; font-weight: 700; white-space: nowrap; color: var(--text);
+}
+.island .capsule-sep {
+  flex-shrink: 0; opacity: 0.52;
+}
+.island .capsule-pulse-status {
+  flex-shrink: 0; white-space: nowrap; font-weight: 600; color: var(--success);
+}
+.island .capsule-pulse-status.is-warn {
+  color: var(--danger);
+}
+.island .capsule-pulse-summary {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 500; color: var(--text-2);
+}
+.island .capsule-prompt-tail {
+  flex-shrink: 0; white-space: nowrap; font-weight: 650; color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.island .capsule-prompt-dot {
+  flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+  animation: capsule-prompt-breathe 1.6s ease-in-out infinite;
+}
+.island .capsule-prompt-dot.is-reduced { animation: none; }
+@keyframes capsule-prompt-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.32; }
+}
+
+/* Orca 双账号同心环与切号微卡 */
+.island .orca-ring-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.island .orca-ring-trigger:hover,
+.island .orca-ring-trigger.is-open {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+}
+.island .capsule-orca-accounts {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--line);
+  transform-origin: top center;
+}
+.island.shape-notch .capsule-orca-accounts,
+.island.shape-split .is-mothership .capsule-orca-accounts {
+  padding-left: calc(var(--ear-left) + 10px);
+  padding-right: calc(var(--ear-right) + 10px);
+}
+.island .orca-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.island .orca-card-title {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+.island .orca-card-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.island .orca-card-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.island .orca-card-icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--line);
+  color: var(--text);
+}
+.island .orca-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.island .orca-account-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.island .orca-account-chip:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+.island .orca-account-chip.is-active {
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  cursor: default;
+}
+.island .orca-account-chip.is-limited {
+  border-color: color-mix(in srgb, var(--warning, #f59e0b) 55%, var(--line));
+}
+.island .orca-chip-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+.island .orca-chip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+.island .orca-chip-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 650;
+  background: var(--accent);
+  color: var(--accent-text, #fff);
+}
+.island .orca-chip-tag.switchable {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.island .orca-chip-meta {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.island .capsule-text.feedback { font-size: 12px; letter-spacing: .2px; }
+.island .capsule-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.island .grip {
+  position: absolute; width: 32px; height: 3px; border-radius: 8px;
+  background: currentColor; opacity: 0; transform: scaleX(.72);
+  transition: opacity calc(var(--geometry-time) * .36) ease-out, transform calc(var(--geometry-time) * .52) var(--geometry-ease);
+}
+.island.expanded .grip { opacity: .28; transform: scaleX(1); transition-delay: calc(var(--geometry-time) * .18); }
+.island.expanded .capsule:hover .grip { opacity: .62; transform: scaleX(1.12); }
+.island .capsule.has-feedback .grip { opacity: 0; }
+
+/* 展开内容容器、工具栏、信号胶囊与窗口控制 */
+.island .expanded-content {
+  position: relative; z-index: 3; width: 100%; max-height: calc(100% - 24px);
+  overflow: clip; padding: 0 var(--content-gutter) 18px;
+}
+.island .expanded-content > .attention-strip {
+  position: relative; left: 50%;
+  margin-left: calc((var(--content-width) - 2 * var(--content-gutter)) / -2);
+  width: calc(var(--content-width) - 2 * var(--content-gutter));
+}
+.island.shape-notch .expanded-content > .attention-strip {
+  left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2);
+}
+.island.shape-split .is-split-card .expanded-content > .attention-strip {
+  left: 0; margin-left: 0; translate: none; width: 100%;
+}
+.island.expanded .expanded-content.can-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.island.expanded .expanded-content.can-scroll .island-chrome,
+.island.expanded .expanded-content.can-scroll .island-content { max-width: 100%; }
+/* 仅在收起动画期间隐去内部滚动条；展开时让滚动条随正文透明度自然浮现，避免尾帧突兀闪现。 */
+.island-hit-area:not(.expanded).moving ::-webkit-scrollbar-thumb { background: transparent !important; }
+.island-hit-area:not(.expanded).moving .feature-pane,
+.island-hit-area:not(.expanded).moving .app-grid { scrollbar-color: transparent transparent; }
+.island-hit-area.moving .island-chrome,
+.island-hit-area.moving .island-content { will-change: transform, opacity; }
+/* 工具栏与正文共同锁定展开态最终内容宽并水平居中（用负 margin-left 代替 CSS translate，避免 GSAP 缓存 xPercent:-50 导致运行中切换 split/notch 偏移）。 */
+.island .island-chrome {
+  position: relative; left: 50%;
+  margin-left: calc((var(--content-width) - 2 * var(--content-gutter)) / -2);
+  display: flow-root;
+  width: calc(var(--content-width) - 2 * var(--content-gutter));
+}
+.island .island-content {
+  position: relative; left: 50%;
+  margin-left: calc((var(--content-width) - 2 * var(--content-gutter)) / -2);
+  width: calc(var(--content-width) - 2 * var(--content-gutter));
+}
+.island .ordinary-pane { position: relative; display: block; overflow: visible; }
+.island .applications { padding: 4px 6px 6px; margin: -4px -6px -6px; }
+.island .toolbar {
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
+  gap: 6px; margin-bottom: 8px; padding: 0 0 7px; border-bottom: 1px solid var(--line);
+  min-width: 0; overflow: visible;
+}
+.island .tools { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; }
+.island .tool-group { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.island .tool-group.is-signals { min-width: 0; flex: 0 1 auto; }
+.island .tool-group.is-controls { flex: none; }
+.island .tool-divider {
+  width: 1px; height: 14px; flex: none;
+  background: var(--line-strong, rgba(255, 255, 255, 0.12));
+  opacity: 0.9;
+}
+.island .signal-pill {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
+  height: 26px; min-width: 26px; padding: 0 7px;
+  border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text-2);
+  font-size: 11px; font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+.island .signal-pill:hover { background: var(--surface-3); border-color: var(--line-strong); color: var(--text); }
+.island .signal-pill[aria-pressed='true'] {
+  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
+  background: var(--accent-weak);
+}
+.island .signal-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex: none;
+}
+.island .signal-dot.is-accent { background: var(--accent); }
+.island .signal-dot.is-warn { background: var(--warning); }
+.island .signal-dot.is-success { background: var(--success); }
+.island .signal-count {
+  font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+  font-variant-numeric: tabular-nums; line-height: 1;
+}
+/* 多信号并存或 <=85% 缩放窄态：将状态胶囊自动收敛为紧凑角标钮，确保 .mode-nav 与最右侧窗口控制钮零挤压零裁切 */
+.island .toolbar.is-dense-signals { gap: 4px; }
+.island .toolbar.is-dense-signals .tools { gap: 4px; }
+.island .toolbar.is-dense-signals .tool-group { gap: 1px; }
+.island .toolbar.is-dense-signals .round-action { width: 28px; height: 28px; }
+.island .tool-group.is-signals.is-compact { gap: 2px; }
+.island .tool-group.is-signals.is-compact .signal-pill {
+  width: 25px; min-width: 25px; height: 25px; padding: 0; gap: 0;
+  border-radius: 8px; overflow: visible;
+}
+.island .tool-group.is-signals.is-compact .signal-dot {
+  position: absolute; top: 3px; right: 3px; width: 5px; height: 5px;
+}
+.island .tool-group.is-signals.is-compact .signal-count {
+  position: absolute; right: -2px; top: -2px;
+  min-width: 13px; height: 13px; padding: 0 3px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--accent); color: var(--accent-text);
+  font-size: 9px; line-height: 1; pointer-events: none; z-index: 2;
+}
+.island .tool-group.is-signals.is-compact .signal-pill.is-prompt .signal-count {
+  background: var(--warning); color: #111318;
+}
+.island .tool-group.is-signals.is-compact .signal-pill.is-mail .signal-count {
+  background: var(--success); color: var(--accent-text);
+}
+.island .tool-group.is-signals.is-compact .signal-pill:has(.signal-count) .signal-dot {
+  display: none;
+}
+.island .tool-group.is-signals.is-compact .toolbar-pack-pill {
+  height: 25px; padding: 0 6px; gap: 4px; font-size: 10.5px;
+}
+.island .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-time {
+  display: none;
+}
+.island .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text {
+  max-width: 30px; overflow: hidden; text-overflow: ellipsis;
+}
+/* 85%/75% 极窄态紧打包：隐藏全部分隔线、按钮收至 22px、信号/打包角标收至 20px，保障 6 枚导航与最右侧窗口控制钮 0px 溢出 */
+.island .toolbar.is-tight-pack { gap: 3px; }
+.island .toolbar.is-tight-pack .tools { gap: 2px; }
+.island .toolbar.is-tight-pack .tool-group { gap: 1px; }
+.island .toolbar.is-tight-pack .tool-group.is-signals.is-compact { gap: 1px; }
+.island .toolbar.is-tight-pack .tool-divider { display: none; }
+.island .toolbar.is-tight-pack .round-action { width: 22px; height: 22px; }
+.island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 20px; min-width: 20px; height: 20px; }
+.island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill {
+  width: 20px; min-width: 20px; height: 20px; padding: 0; justify-content: center; gap: 0;
+}
+.island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
+.island .toolbar.is-tight-pack .mode-nav { padding: 2px; gap: 1px; }
+.island .toolbar.is-tight-pack .mode-nav button,
+.island .toolbar.is-tight-pack .mode-nav button.selected { min-width: 22px; padding: 0 2px; gap: 0; }
+.island .toolbar-pack-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
+  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: var(--surface-2); color: var(--accent); font-size: 11px; font-weight: 600;
+  white-space: nowrap; cursor: pointer;
+}
+.island .toolbar-pack-pill.is-done {
+  border-color: color-mix(in srgb, var(--success) 48%, var(--line));
+  background: var(--success-weak); color: var(--success);
+}
+.island .toolbar-pack-pill.is-err {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger);
+}
+.island .toolbar-pack-pill .pill-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none;
+}
+.island .toolbar-pack-pill.is-run .pill-dot {
+  box-shadow: 0 0 6px currentColor;
+}
+.island .toolbar-pack-pill .pill-time {
+  font-family: var(--font-mono); font-size: 10px; font-variant-numeric: tabular-nums; opacity: .88;
+}
+.island .round-action {
+  position: relative;
+  display: grid; place-items: center; flex: none; width: 30px; height: 30px;
+  border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text-3);
+  transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+.island .round-action.has-prompt-badge,
+.island .round-action.has-orca-activity { position: relative; }
+.island .tool-count-dot {
+  position: absolute; top: -2px; right: -2px; min-width: 14px; height: 14px; padding: 0 3px;
+  border-radius: 999px; background: var(--accent); color: var(--accent-text);
+  font: 700 9.5px/14px var(--font-mono); font-style: normal; text-align: center;
+  pointer-events: none;
+}
+.island .nav-tools-divider { height: 20px; margin: 0 1px; align-self: center; }
+.island-hit-area.narrow .nav-tools-divider,
+.island .toolbar.is-tight-pack .nav-tools-divider { display: none; }
+.island .tool-group.is-controls .round-action { color: var(--text-3); }
+.island .round-action.has-ocr-cache { color: var(--text-2); }
+.island .ocr-cache-dot {
+  position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--accent); pointer-events: none;
+}
+.island .collapse-action svg { transform: rotate(180deg); }
+.island .round-action:hover { background: var(--hover); border-color: var(--line); color: var(--text); }
+.island .tools .round-action[aria-pressed='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); background: var(--accent-weak); }
+
+/* 应用分类、搜索、网格与 Pointer 拖拽 */
+.island .categories { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow-y: auto; overflow-x: hidden; margin: 0 0 8px; padding: 3px 4px 5px; }
+.island .categories button { flex: none; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; border: 1px solid transparent; min-height: 32px; font-size: 12px; color: var(--text-2); transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease, border-color 140ms ease; }
+.island .categories .selected { color: var(--accent); background: var(--accent-weak); font-weight: 650; border-color: color-mix(in srgb, var(--accent) 42%, transparent); box-shadow: none; }
+.island .categories button:hover:not(.selected) { color: var(--text); background: var(--hover); border-color: var(--line); }
+.island .app-toolbar {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
+}
+.island .app-search-box {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 10px; border-radius: 10px;
+  background: var(--well-bg); border: 1px solid var(--line); color: var(--text-2);
+  box-shadow: var(--well-shadow);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+.island .app-search-box:focus-within { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow); color: var(--text); }
+.island .app-search-box input {
+  flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; outline: none;
+}
+.island .app-search-box input::placeholder { color: var(--text-3); }
+.island .app-search-clear {
+  display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--text-2);
+}
+.island .app-search-clear:hover { background: var(--hover); color: var(--text); }
+.island .app-grid {
+  --app-icon-size: 28px; --app-cell-size: 46px; --app-gap: 8px;
+  display: grid; grid-template-columns: repeat(auto-fill, var(--app-cell-size));
+  grid-auto-rows: var(--app-cell-size); justify-content: start; align-content: start;
+  max-height: calc(var(--app-cell-size) * 3 + var(--app-gap) * 2 + 10px); overflow-y: auto; overflow-x: hidden; gap: var(--app-gap); padding: 3px 4px 6px;
+  scrollbar-width: thin; scrollbar-color: transparent transparent;
+}
+.island .app-grid::-webkit-scrollbar { width: 6px; height: 6px; }
+.island .app-grid::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+.island .app-grid::-webkit-scrollbar-track { background: transparent; }
+.island .app-grid.with-names {
+  --app-cell-size: 62px;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  grid-auto-rows: 62px;
+  max-height: 220px;
+}
+.island .app-tile {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  width: 100%; height: 100%; padding: 6px;
+  border-radius: 12px; border: 1px solid transparent; min-width: 0;
+  transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.island .app-tile.is-broken img,
+.island .app-tile.is-broken .fallback {
+  filter: grayscale(0.75);
+  opacity: 0.58;
+}
+.island .app-tile.is-broken .app-name { color: var(--text-3); }
+.island .broken-dot {
+  position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--danger); box-shadow: 0 0 0 1.5px var(--surface); pointer-events: none; z-index: 2;
+}
+.island.variant-standard .app-tile {
+  /* 2.2：静止态给出克制边框，悬停时呈现「浮起」质感，按压时轻微下沉 */
+  background: transparent;
+  border-color: var(--line);
+  box-shadow: none;
+}
+.island.variant-standard .app-tile:hover {
+  background: var(--tile-surface);
+  border-color: var(--line-strong);
+  box-shadow: inset 0 1px 0 var(--island-top-sheen), var(--tile-hover-shadow);
+}
+.island.variant-standard .app-tile:active {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.island .app-name {
+  width: 100%; font-size: 11px; line-height: 1.25; color: var(--text-2); text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.island .app-name.is-inline { position: static; }
+.island .app-name:not(.is-inline) { display: none; }
+/* Teleport 到 body 的专属悬浮提示，不可加 .island 祖先前缀 */
+.app-name-tip {
+  position: fixed; z-index: 2147483000;
+  max-width: 160px; padding: 4px 8px;
+  border-radius: 6px; border: 1px solid var(--line);
+  background: var(--pop-bg); color: var(--text); box-shadow: 0 2px 8px rgb(0 0 0 / .14);
+  font-size: 12px; font-weight: 550; line-height: 1.2; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none; transform: translateX(-50%);
+}
+.island .app-tile:hover .app-name { color: var(--text); }
+.island .app-tile:hover { background: var(--hover); border-color: var(--line); box-shadow: none; }
+.island .app-grid.is-reordering { user-select: none; cursor: grabbing; }
+.island .app-grid.is-reordering .app-tile { cursor: grabbing; }
+.island .app-tile.is-drag-source {
+  opacity: .34;
+  border-style: dashed;
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.island .app-tile.is-drag-over-before,
+.island .app-tile.is-drag-over-after {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+.island .app-tile.is-drag-over-before {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.island .app-tile.is-drag-over-after {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+.island .app-drag-ghost {
+  position: absolute;
+  z-index: 48;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 156px;
+  padding: 5px 9px;
+  margin-left: -24px;
+  margin-top: -18px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 20px rgb(0 0 0 / .34);
+  pointer-events: none;
+}
+.island .app-drag-ghost img,
+.island .app-drag-ghost .fallback {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 5px;
+  font-size: 10px;
+}
+.island .app-drag-ghost-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== 展开态自绘右键菜单（严守 HRGN 内边界，无 filter: blur()） ==================== */
+.island .island-ctx-menu {
+  position: absolute;
+  z-index: 60;
+  min-width: 116px;
+  width: max-content;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 11px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 28px rgb(0 0 0 / .34), inset 0 1px 0 var(--island-top-sheen);
+}
+.island .island-ctx-menu.is-app-menu {
+  min-width: 184px;
+  width: 196px;
+}
+.island .island-ctx-menu.is-compact-top {
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  padding: 3px 4px;
+  gap: 3px;
+  overflow-y: hidden;
+}
+.island .island-ctx-menu.is-compact-top .island-ctx-item {
+  width: auto;
+  min-height: 24px;
+  padding: 2px 8px;
+  gap: 5px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.island .island-ctx-head {
+  flex: none;
+  padding: 4px 8px 3px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.island .island-ctx-section-label {
+  flex: none;
+  padding: 2px 8px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.island .island-ctx-cats {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 112px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.island .island-ctx-sep {
+  height: 1px;
+  margin: 4px 4px;
+  background: var(--line);
+  flex: none;
+}
+.island .island-ctx-menu .island-ctx-item,
+.island .island-ctx-menu .island-ctx-cat-btn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+.island .island-ctx-menu .island-ctx-cat-btn {
+  justify-content: space-between;
+  min-height: 26px;
+  font-size: 11.5px;
+}
+.island .island-ctx-cat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.island .island-ctx-menu .island-ctx-item:hover,
+.island .island-ctx-menu .island-ctx-cat-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+  border-color: var(--line);
+}
+.island .island-ctx-menu .island-ctx-cat-btn.is-current,
+.island .island-ctx-menu .island-ctx-item.is-active {
+  background: var(--accent-weak);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  font-weight: 650;
+}
+.island .island-ctx-menu .island-ctx-cat-btn.is-current svg,
+.island .island-ctx-menu .island-ctx-item.is-active svg {
+  flex: none;
+  color: currentColor;
+}
+.island .island-ctx-menu .island-ctx-item svg {
+  flex: none;
+  color: var(--text-3);
+}
+.island .island-ctx-menu .island-ctx-item:hover svg {
+  color: var(--text);
+}
+.island .app-grid:hover, .island .app-grid:focus-within { scrollbar-color: var(--line-strong) transparent; }
+.island .app-tile img, .island .fallback { flex: none; width: var(--app-icon-size); height: var(--app-icon-size); object-fit: contain; }
+.island .app-tile img {
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 72%, transparent);
+  filter: drop-shadow(0 3px 2px rgba(0,0,0,.08));
+}
+.island .fallback { display: grid; place-items: center; border-radius: 8px; color: #fff; font-size: 12px; font-weight: 600; box-shadow: inset 0 1px 1px rgba(255,255,255,.4), 0 3px 5px -3px var(--island-shadow); }
+.island.no-physics .app-tile img, .island.no-physics .app-tile .fallback {
+  transition: transform 160ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .island.no-physics .app-tile:hover img, .island.no-physics .app-tile:hover .fallback {
+    transform: scale(1.03);
+  }
+}
+
+/* 空态引导、顶部模式导航与功能面板统一覆写 */
+.island .empty-guide-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  margin: 4px 0 2px; padding: 18px 14px;
+  border-radius: var(--r-card, 12px); background: var(--surface-2); text-align: center;
+}
+.island .empty-guide-icon {
+  display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 2px;
+  border-radius: var(--r-chip, 8px); background: var(--surface-3); color: var(--text-3);
+}
+.island .empty-guide-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.island .empty-guide-desc {
+  margin: 0; max-width: 268px; font-size: 11.5px; line-height: 1.5; color: var(--text-2);
+}
+.island .empty-guide-cta {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 29px; margin-top: 6px; padding: 4px 12px;
+  border: 1px solid var(--accent); border-radius: var(--r-chip, 8px);
+  background: var(--accent); color: var(--accent-text);
+  font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background 120ms ease-out, border-color 120ms ease-out;
+}
+.island .empty-guide-cta:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.island .mode-nav {
+  position: relative; display: flex; flex: 1; align-items: center; gap: 2px;
+  min-width: 0; width: auto; height: 36px; padding: 3px;
+  overflow-x: auto; overflow-y: hidden; color: var(--text);
+  border-radius: 10px;
+}
+/* 显式压过各主题通配符的 scrollbar-width: thin，确保顶部导航栏永不露出原生横向滚动条。 */
+.island .mode-nav {
+  scrollbar-width: none !important;
+  scrollbar-color: transparent transparent !important;
+}
+.island.variant-standard .mode-nav {
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  border: 1px solid var(--line);
+}
+.island .mode-nav::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+.island .mode-selection {
+  position: absolute; inset: 0; z-index: 0;
+  border-radius: 8px;
+  background: var(--tile-surface);
+  border: 1px solid transparent;
+  pointer-events: none;
+}
+.island.variant-standard .mode-selection {
+  /* 2.2：由硬反色块改为「浮起实心胶囊」——复用 --tile-surface + 1px 顶部内高光 + --seg-thumb-shadow，
+     边框叠加克制 --accent 暗示色，替代此前的生硬整块反色 */
+  background: var(--tile-surface);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+  box-shadow: inset 0 1px 0 var(--island-top-sheen), var(--seg-thumb-shadow, 0 1px 3px rgba(0, 0, 0, 0.2));
+}
+.island .mode-nav button {
+  position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 0;
+  height: 30px; min-width: 30px; padding: 0 5px; border-radius: 8px; color: var(--text-2); font-size: 12.5px;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.island .mode-nav button > svg,
+.island .mode-nav .mode-label { position: relative; z-index: 1; }
+.island .mode-nav .mode-label {
+  max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; font-size: 12px; font-weight: 650;
+  transition: opacity 140ms ease;
+}
+.island .mode-nav button.selected { gap: 4px; padding: 0 8px; color: var(--text); font-weight: 650; }
+.island.variant-standard .mode-nav button.selected { color: var(--text); }
+.island.variant-standard .mode-nav button.selected svg { color: var(--text); }
+.island .mode-nav button.selected .mode-label { max-width: 64px; opacity: 1; }
+.island .toolbar.is-compact-nav .mode-nav button,
+.island .toolbar.is-compact-nav .mode-nav button.selected { min-width: 26px; padding: 0 4px; gap: 0; }
+.island .toolbar.is-compact-nav .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
+.island-hit-area.narrow .toolbar { gap: 3px; }
+.island-hit-area.narrow .mode-nav { height: 32px; padding: 2px; gap: 1px; min-width: 96px; }
+.island-hit-area.narrow .mode-nav button,
+.island-hit-area.narrow .mode-nav button.selected { height: 26px; min-width: 22px; padding: 0 3px; gap: 0; }
+.island-hit-area.narrow .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
+.island-hit-area.narrow .tools { gap: 3px; }
+.island-hit-area.narrow .tool-group { gap: 1px; }
+.island-hit-area.narrow .toolbar.is-dense-signals .tool-divider { display: none; }
+.island-hit-area.narrow .round-action { width: 24px; height: 24px; }
+.island-hit-area.narrow .tool-group.is-signals.is-compact .signal-pill { width: 22px; min-width: 22px; height: 22px; }
+.island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill { width: 22px; min-width: 22px; height: 22px; padding: 0; justify-content: center; gap: 0; }
+.island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
+.island-hit-area.narrow .signal-pill { height: 24px; padding: 0 5px; }
+.island .mode-nav .selected svg { color: var(--accent); }
+.island .mode-nav button:hover:not(.selected) { background: var(--hover); color: var(--text); }
+.island-hit-area button {
+  touch-action: manipulation;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+.island .feature-pane button:active:not(:disabled):not(.row-trigger),
+.island .attention-strip button:active:not(:disabled) {
+  transform: scale(.97);
+}
+.island-hit-area button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.island .attention-dot { position: absolute; right: 8px; top: 0; width: 5px; height: 5px; z-index: 4; background: var(--success); border-radius: 50%; }
+.island:not(.tucked) > .attention-dot,
+.island:not(.tucked) .island-top-shell > .attention-dot { right: 16px; top: 50%; transform: translateY(-50%); background: var(--success); }
+.island.expanded > .attention-dot { right: 20px; top: 12px; transform: none; }
+.island.shape-notch:not(.tucked) > .attention-dot,
+.island.shape-split:not(.tucked) .island-top-shell > .attention-dot { right: calc(var(--ear-right) + 12px); }
+.island.shape-notch.expanded > .attention-dot { right: calc(var(--ear-right) + 16px); }
+.island .attention-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 12px; border-radius: 12px; background: var(--surface-2); font-size: 12px; }
+.island .attention-strip > span { flex: 1; }
+.island .attention-strip button { padding: 5px 8px; border-radius: 8px; background: var(--hover); }
+
+/* 采用对称安全出血带保护全部功能页的按钮发光、状态蓝点光晕、聚焦环与像素 3D 硬阴影，底部预留空间避免分页条与底部拉条热区重叠。 */
+.island .feature-pane { max-height: 430px; padding: 4px 6px 14px; margin: -4px -6px -2px; overflow-y: auto; overflow-x: hidden; --r-chip: 8px; --r-tile: 10px; }
+.island .feature-pane .pop, .island .feature-pane .panel { width: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: visible; }
+.island .feature-pane .panel > .head { display: none; }
+.island .feature-pane button:disabled { cursor: not-allowed; }
+.island .feature-pane .pop > .mode-bar,
+.island .feature-pane .pop > .head,
+.island .feature-pane .pop > .detail,
+.island .feature-pane .pop > .foot,
+.island .feature-pane .panel > .content { padding-left: 0; padding-right: 0; }
+.island .feature-pane .panel > .content { overflow: visible; scrollbar-gutter: auto; }
+.island .feature-pane .pop > .mode-bar { padding-top: 0; }
+.island .feature-pane .search { height: 32px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.island .feature-pane .search:hover { border-color: var(--line-strong); }
+.island .feature-pane .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
+.island .feature-pane .pause { height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-2); }
+.island .feature-pane .filter-bar { padding: 0 0 6px; }
+.island .feature-pane .chips { gap: 4px; padding: 1px; }
+.island .feature-pane .chip { height: 26px; padding: 0 10px; }
+.island .feature-pane .filter-bar .chip { height: 24px; padding: 0 8px; }
+.island .feature-pane .var-bar .chip { height: 22px; padding: 0 7px; }
+.island .feature-pane .chips .chip:not(.is-on) { border-color: transparent; background: var(--surface-2); }
+.island .feature-pane .chips .chip:not(.is-on):hover { background: var(--hover); border-color: var(--line); }
+.island .feature-pane .chips .chip.is-on { box-shadow: inset 0 0 0 1px var(--accent-weak); }
+.island .feature-pane .list { padding-left: 0; padding-right: 0; }
+.island .feature-pane .row { padding: 7px 8px; border-radius: 9px; border-bottom: 1px solid var(--line); }
+.island .feature-pane .row.is-active { background: var(--accent-weak); box-shadow: inset 2px 0 0 var(--accent); }
+.island .feature-pane .seg { padding: 3px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.island .feature-pane .seg-btn { height: 26px; border-radius: 11px; }
+.island .feature-pane .seg-btn.is-active { box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 2px rgb(0 0 0 / .06); }
+.island .feature-pane .textarea { border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.island .feature-pane .textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
+.island-hit-area.narrow .expanded-content { --content-gutter: 14px; }
+.island-hit-area.narrow .categories { gap: 2px; }
+.island-hit-area.narrow .categories button { padding: 0 10px; }
+.island-hit-area.narrow .feature-pane .filter-bar .chip { padding: 0 6px; font-size: 11px; }

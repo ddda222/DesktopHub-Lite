@@ -1,0 +1,408 @@
+/* ============================================================================
+ * 灵动岛基础壳体、方案 A 光标避让、floating/notch/split 形态与安全区、
+ * 底部拉条、减弱动效、高权重拖拽收口与固定搜索容器
+ * ============================================================================ */
+
+/* 材质作用于主浮层；顶部图标导航与内容共用外壳。 */
+.island-viewport { position: relative; z-index: 2; flex: none; background: transparent; }
+/* 桌面态居中/右停靠时随真实原生窗口宽度自动对齐，杜绝收起尾帧窗口缩容前的瞬间水平闪跳。 */
+.island-viewport.desktop-shell.anchor-center { margin-inline: auto; }
+.island-viewport.desktop-shell.anchor-right { margin-left: auto; }
+.island-viewport > .island-hit-area { position: absolute; top: 0; left: 0; right: 0; margin-inline: auto; }
+.island-viewport.anchor-left > .island-hit-area { left: 0; right: auto; margin-inline: 0; }
+.island-viewport.anchor-right > .island-hit-area { left: auto; right: 0; margin-inline: 0; }
+.island-hit-area, .island {
+  --size-transition: width var(--geometry-time) var(--width-ease, var(--geometry-ease)), height var(--geometry-time) var(--height-ease, var(--geometry-ease));
+}
+.island-hit-area {
+  --geometry-time: var(--expand-time);
+  --geometry-ease: var(--ease-out);
+  --island-shadow: rgb(0 0 0 / .2);
+  --island-outline: rgb(0 0 0 / .16);
+  --surface-inset: 2px;
+  position: relative;
+  flex: none;
+  transition: opacity 110ms ease;
+}
+.island-hit-area.dark { --island-shadow: rgb(0 0 0 / .5); --island-outline: rgb(255 255 255 / .14); }
+/* 桌面原生窗口稳态由 SetWindowRgn 紧贴面板圆角裁切，外投影稳态不可见，
+   只会在切页/开合临时放开矩形窗口区域时露出黑影；因此桌面态仅保留内高光与内描边。 */
+.island-hit-area.desktop {
+  --glass-backdrop: none;
+  --island-drop-shadow: inset 0 1px 0 var(--island-top-sheen), inset 0 0 0 1px var(--island-rim, var(--island-outline));
+}
+/* 展开态与收起态保持统一的 2px 顶部边距，消除开合瞬间 10px 纵向跳动。 */
+.island-hit-area.expanded { --surface-inset: 2px; }
+/* 从细线展开时顶边不下移，避免窗口裁切热区后把原位置的鼠标判为移出。 */
+.island-hit-area.desktop.avoiding { --surface-inset: 0px; }
+.island-hit-area:not(.expanded) { --geometry-time: var(--collapse-time); --geometry-ease: var(--ease-drawer); }
+.island-hit-area.reduced { --geometry-time: 0ms; transition: none; }
+/* 方案 A 鼠标横向避让：平滑水平滑开与遇边/追逐兜底半透态；稳态移除类后零 transform / will-change 残留。 */
+.island-hit-area.dodge-sliding {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+.island-hit-area.dodge-sliding.reduced {
+  transition: none;
+}
+.island-hit-area.dodge-passthrough {
+  opacity: 0.2;
+}
+.island-hit-area.suppressed { --surface-inset: 0px; }
+.island-hit-area.desktop.suppressed { --geometry-time: 0ms; }
+/* Windows 立即释放外围鼠标热区，剩余可见轮廓仍能在 140×14 窗口内收成细线。 */
+.island-hit-area.desktop.suppressed:not(.reduced) > .island { --geometry-time: var(--collapse-time); }
+/* 预览的三种形态保持同一顶部位置，避免变形时整体上下漂移。 */
+.island-hit-area:not(.desktop) { --surface-inset: 2px; }
+/* 贴顶一体刘海（notch）与贴顶分层（split）彻底贴死屏幕顶沿（y = 0），无顶部空缝。 */
+.island-hit-area.shape-notch,
+.island-hit-area.shape-split { --surface-inset: 0px; }
+.island-hit-area .tuck-trigger { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; }
+.island-hit-area .tuck-pulse-dot {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  pointer-events: none;
+}
+.island-hit-area .tuck-pulse-dot.tone-success {
+  background: var(--success, #22c55e);
+  box-shadow: 0 0 6px var(--success, #22c55e);
+}
+.island-hit-area .tuck-pulse-dot.tone-warning {
+  background: var(--warning, #f59e0b);
+  box-shadow: 0 0 6px var(--warning, #f59e0b);
+}
+.island.solid-surface {
+  background: transparent;
+  isolation: isolate;
+}
+.island.shape-floating.variant-standard {
+  /* 2.2：叠加极克制表层渐变 + 1px 顶部内高光，避免纯色/全透明玻璃面板显得死板 */
+  background: var(--island-surface-grad), var(--surface-glass);
+  backdrop-filter: var(--glass-backdrop);
+  box-shadow: var(--island-drop-shadow), inset 0 1px 0 var(--island-top-sheen);
+}
+.island.shape-floating.variant-telemetry {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--island-rim, var(--island-outline)), inset 0 1px 0 var(--island-top-sheen);
+}
+.island {
+  --content-gutter: 18px;
+  position: absolute; top: var(--surface-inset); left: -320px; right: -320px; margin-inline: auto; transform-origin: 50% 0;
+  overflow: hidden; border-radius: 24px; color: var(--text); contain: layout;
+  box-shadow: inset 0 1px 0 var(--island-top-sheen);
+}
+.island-hit-area.narrow .island { --content-gutter: 14px; }
+.island.expanded:not(.shape-split) {
+  display: flex;
+  flex-direction: column;
+}
+.island.expanded:not(.shape-split) > .island-top-shell {
+  flex: none;
+}
+.island.expanded:not(.shape-split) > .island-body-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.island.expanded:not(.shape-split) > .island-body-shell > .expanded-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}
+.island.shape-notch {
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  clip-path: none !important;
+}
+.island.shape-split {
+  width: var(--split-outer-width);
+  height: auto;
+  overflow: visible !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  clip-path: none !important;
+  contain: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.island-viewport.anchor-left .island.shape-split { align-items: flex-start; }
+.island-viewport.anchor-right .island.shape-split { align-items: flex-end; }
+.island .island-top-shell {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+}
+.island .island-top-shell.is-mothership {
+  flex: none;
+  overflow: hidden;
+  isolation: isolate;
+}
+.island .island-top-shell.is-mothership.is-mothership-expanded .capsule-bar {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.island .split-pointer-bridge {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: var(--content-width);
+  height: calc(var(--split-gap) + 4px);
+  margin: -2px 0;
+  background: transparent;
+  pointer-events: auto;
+}
+.island .split-pointer-bridge.is-inactive {
+  pointer-events: none;
+}
+.island .island-body-shell {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+}
+.island .island-body-shell.is-split-card {
+  flex: none;
+  width: var(--content-width);
+  height: var(--split-card-height);
+  overflow: hidden;
+  transform-origin: 50% 0;
+  isolation: isolate;
+}
+.island-hit-area.moving .island-body-shell.is-split-card,
+.island .island-body-shell.is-split-card.dismiss-dragging {
+  will-change: transform, opacity;
+}
+.island .island-body-shell.is-split-card.is-split-hidden {
+  position: absolute;
+  top: 100%;
+  visibility: hidden;
+  pointer-events: none;
+}
+.island.shape-split.variant-standard .is-split-card {
+  border-radius: 18px;
+  /* 2.2：同上——表层渐变 + 顶部内高光，使浮动卡片与主岛材质语言统一 */
+  background: var(--island-surface-grad), var(--surface-glass);
+  backdrop-filter: var(--glass-backdrop);
+  box-shadow: var(--island-drop-shadow), inset 0 1px 0 var(--island-top-sheen);
+}
+.island.shape-split.variant-telemetry .is-split-card {
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--island-rim, var(--island-outline)), inset 0 1px 0 var(--island-top-sheen);
+}
+.island.shape-split.variant-mecha .is-split-card {
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
+}
+.island.shape-split.variant-pixel .is-split-card {
+  border-radius: 0;
+  background: #1c221e;
+  box-shadow: inset 0 0 0 2px #0f0d1a, inset 0 4px 0 rgba(0, 0, 0, .42);
+}
+.island.shape-split.variant-blueprint .is-split-card {
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+}
+.island.shape-split.variant-neon .is-split-card {
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 43, 214, .75),
+    inset 0 0 14px rgba(255, 43, 214, .18);
+}
+.island-hit-area:not(.desktop) .island.shape-split.variant-neon .is-split-card {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 43, 214, .75),
+    inset 0 0 14px rgba(255, 43, 214, .18),
+    0 0 18px rgba(255, 43, 214, .22),
+    0 0 28px rgba(0, 240, 255, .14);
+}
+.island.shape-split .is-split-card > .expanded-content {
+  height: 100%;
+  max-height: 100%;
+  padding: 12px 16px 22px;
+}
+.island.shape-split.variant-pixel .is-split-card > .expanded-content {
+  padding: 10px 14px 22px;
+}
+.island.shape-split.variant-blueprint .is-split-card > .expanded-content {
+  padding-bottom: 32px;
+}
+.island.shape-split .is-split-card .island-content {
+  left: 0;
+  margin-left: 0;
+  translate: none;
+  width: 100%;
+}
+.island.shape-split.variant-pixel .is-split-card .island-content {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+/* 贴顶刘海与母舰顶栏内容水平安全区：精确让出左右融合肩部，杜绝任何收起/展开内容裁切。 */
+.island.shape-notch .capsule-bar,
+.island.shape-split .is-mothership .capsule-bar {
+  padding-left: var(--ear-left);
+  padding-right: var(--ear-right);
+}
+.island.shape-notch .capsule-bar.has-quick-code,
+.island.shape-split .is-mothership .capsule-bar.has-quick-code {
+  padding-left: calc(var(--ear-left) + 8px);
+  padding-right: calc(var(--ear-right) + 7px);
+}
+.island.shape-notch .capsule-pack-strip,
+.island.shape-split .is-mothership .capsule-pack-strip {
+  margin-left: calc(var(--ear-left) + 8px);
+  margin-right: calc(var(--ear-right) + 8px);
+}
+.island.shape-notch .island-chrome,
+.island.shape-notch .island-content {
+  left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2);
+}
+.island.shape-notch .dismiss-handle {
+  left: var(--ear-left);
+  right: var(--ear-right);
+  width: auto;
+}
+.island.shape-notch .inline-toast-stack {
+  left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2);
+}
+.island .island-chrome.is-split-chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin-left: 0;
+  translate: none;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 calc(var(--ear-right) + 12px) 0 calc(var(--ear-left) + 12px);
+  cursor: grab;
+  pointer-events: none;
+}
+.island .is-mothership-expanded .island-chrome.is-split-chrome {
+  position: relative;
+  pointer-events: auto;
+}
+.island .island-chrome.is-split-chrome .toolbar {
+  width: 100%;
+  margin-bottom: 0;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.island-viewport.anchor-left > .island-hit-area > .island { left: 0; right: auto; margin-inline: 0; transform-origin: 0 0; }
+.island-viewport.anchor-right > .island-hit-area > .island { left: auto; right: 0; margin-inline: 0; transform-origin: 100% 0; }
+.island.dismiss-dragging,
+.island .island-body-shell.dismiss-dragging { transition: none !important; }
+.island.expanded { border-radius: 18px; }
+.island.tucked { border-radius: 5px; box-shadow: none; }
+.island.tucked .capsule-bar,
+.island.tucked .capsule { visibility: hidden; }
+.island.tucked .glass-light { visibility: hidden; }
+
+/* 底部收起拉条 */
+.island .dismiss-handle {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
+  display: flex; align-items: center; justify-content: center;
+  height: 20px; width: 100%; padding: 0; border: 0; background: transparent;
+  color: var(--text); cursor: grab; touch-action: none; user-select: none;
+}
+.island .dismiss-handle::before {
+  content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: 0;
+}
+.island .dismiss-handle:active, .island .dismiss-handle.dragging { cursor: grabbing; }
+.island .dismiss-pill {
+  position: relative; z-index: 1;
+  width: 36px; height: 4px; border-radius: 999px;
+  background: currentColor; opacity: .36;
+  transition: width 150ms cubic-bezier(.22, 1, .36, 1), opacity 140ms ease, background-color 140ms ease, transform 150ms cubic-bezier(.22, 1, .36, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .island .dismiss-handle:hover .dismiss-pill { width: 52px; opacity: .7; }
+}
+.island .dismiss-handle.dragging .dismiss-pill { width: 56px; opacity: .78; transform: translateY(-1px); }
+.island .dismiss-handle.ready .dismiss-pill { background: var(--accent); opacity: .92; width: 62px; }
+.island.variant-mecha .dismiss-pill,
+.island.variant-pixel .dismiss-pill,
+.island.variant-blueprint .dismiss-pill { border-radius: 0; }
+
+/* 减弱动效与高对比度模式（严格限定于灵动岛视口，不污染其他窗口） */
+.island-hit-area.reduced *,
+.island-hit-area.reduced *::before,
+.island-hit-area.reduced *::after { transition: none !important; animation: none !important; filter: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .island-viewport,
+  .island-viewport *,
+  .island-viewport *::before,
+  .island-viewport *::after { transition: none !important; animation: none !important; filter: none !important; }
+}
+@media (prefers-contrast: more) {
+  .island .mode-selection, .island .categories .selected { box-shadow: inset 0 0 0 2px var(--accent); }
+}
+
+/* 高权重拖拽占位与插入竖线收口：高选择器权重确保四大主力主题下拖拽反馈绝不被覆写 */
+.island .app-grid .app-tile.is-drag-source,
+.island .app-grid .app-tile.is-drag-source:hover {
+  opacity: .34;
+  border-style: dashed;
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.island .app-grid .app-tile.is-drag-over-before,
+.island .app-grid .app-tile.is-drag-over-before:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.island .app-grid .app-tile.is-drag-over-after,
+.island .app-grid .app-tile.is-drag-over-after:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+.island.variant-pixel .app-grid .app-tile.is-drag-source,
+.island.variant-pixel .app-grid .app-tile.is-drag-source:hover {
+  opacity: .42;
+  background: #1c221e;
+  border: 2px dashed #facc15;
+  box-shadow: none;
+}
+.island.variant-pixel .app-grid .app-tile.is-drag-over-before,
+.island.variant-pixel .app-grid .app-tile.is-drag-over-before:hover {
+  border: 2px solid #0f0d1a;
+  background: #36443a;
+  box-shadow: 0 3px 0 #0f0d1a, inset 4px 0 0 #a3e635;
+}
+.island.variant-pixel .app-grid .app-tile.is-drag-over-after,
+.island.variant-pixel .app-grid .app-tile.is-drag-over-after:hover {
+  border: 2px solid #0f0d1a;
+  background: #36443a;
+  box-shadow: 0 3px 0 #0f0d1a, inset -4px 0 0 #a3e635;
+}
+
+/* 剪贴板列表固定搜索栏高度锁 */
+.island .expanded-content.fixed-search { display: flex; flex-direction: column; overflow: hidden; }
+.island .fixed-search .island-chrome { flex: none; }
+.island .fixed-search .island-content { min-height: 0; display: flex; flex-direction: column; }
+.island .fixed-search .feature-pane { min-height: 0; overflow: hidden; scrollbar-gutter: auto; display: flex; flex-direction: column; }
+.island .fixed-search .feature-pane .pop { height: 420px; min-height: 0; max-height: 420px; }
