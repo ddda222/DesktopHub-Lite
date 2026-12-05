@@ -1,7 +1,7 @@
 /** 主题清单的唯一来源：设置项、配置恢复、预览页与图片窗都从这里读取，避免各处列表漏改。 */
 export const THEME_MODES = [
   'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass',
-  'letterpress', 'clay', 'cassette', 'bamboo', 'racing'
+  'racing'
 ] as const
 
 export type ThemeMode = typeof THEME_MODES[number]
@@ -13,7 +13,7 @@ export type BaseThemeMode = typeof BASE_THEME_MODES[number]
 /** 特色与材质主题分组（含结构化器物主题与独立液态玻璃材质）。 */
 export const STYLE_THEME_MODES = [
   'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass',
-  'letterpress', 'clay', 'cassette', 'bamboo', 'racing'
+  'racing'
 ] as const
 export type StyleThemeMode = typeof STYLE_THEME_MODES[number]
 
@@ -39,10 +39,6 @@ export const THEME_LABELS: Record<ThemeMode, string> = {
   blueprint: '蓝晒图纸',
   neon: '霓虹夜行',
   'liquid-glass': '液态玻璃',
-  letterpress: '活字铅印',
-  clay: '陶土手作',
-  cassette: '磁带随身听',
-  bamboo: '竹简',
   racing: '疾速赛车'
 }
 
@@ -57,10 +53,6 @@ export const THEME_META: Record<ThemeMode, ThemeMeta> = {
   blueprint: { value: 'blueprint', label: THEME_LABELS.blueprint, row: 'style', category: 'style', isMaterial: false },
   neon: { value: 'neon', label: THEME_LABELS.neon, row: 'style', category: 'style', isMaterial: false },
   'liquid-glass': { value: 'liquid-glass', label: THEME_LABELS['liquid-glass'], row: 'style', category: 'material', isMaterial: true, badge: '材质' },
-  letterpress: { value: 'letterpress', label: THEME_LABELS.letterpress, row: 'style', category: 'style', isMaterial: false },
-  clay: { value: 'clay', label: THEME_LABELS.clay, row: 'style', category: 'style', isMaterial: false },
-  cassette: { value: 'cassette', label: THEME_LABELS.cassette, row: 'style', category: 'style', isMaterial: false },
-  bamboo: { value: 'bamboo', label: THEME_LABELS.bamboo, row: 'style', category: 'style', isMaterial: false },
   racing: { value: 'racing', label: THEME_LABELS.racing, row: 'style', category: 'style', isMaterial: false }
 }
 
@@ -73,10 +65,6 @@ export const DARK_THEMES: ReadonlySet<ThemeMode> = new Set([
   'blueprint',
   'neon',
   'liquid-glass',
-  'letterpress',
-  'clay',
-  'cassette',
-  'bamboo',
   'racing'
 ])
 
