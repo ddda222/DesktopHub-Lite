@@ -5658,6 +5658,7 @@ onBeforeUnmount(() => {
                 <span class="mode-label">{{ section.label }}</span>
               </button>
             </nav>
+            <span class="tool-divider nav-tools-divider" aria-hidden="true" />
             <div class="tools">
               <!-- 分组 1：状态信号组（带 6px 彩点暗底胶囊：打包 / 待答 / Orca / 邮件） -->
               <template v-if="hasToolbarSignals">
@@ -5739,7 +5740,7 @@ onBeforeUnmount(() => {
                   @click="handleOcrToolbarClick"
                   @contextmenu.prevent="startScreenOcr"
                 >
-                  <Icon name="scan-text" :size="15" />
+                  <Icon name="scan-text" :size="18" />
                   <i v-if="hasOcrCache" class="ocr-cache-dot" aria-hidden="true" />
                 </button>
                 <button
@@ -5750,7 +5751,7 @@ onBeforeUnmount(() => {
                   title="独立翻译窗口"
                   aria-label="独立翻译窗口"
                   @click="openSeparateTranslation"
-                ><Icon name="external" :size="15" /></button>
+                ><Icon name="external" :size="18" /></button>
               </div>
               <span class="tool-divider" aria-hidden="true" />
 
@@ -5765,10 +5766,10 @@ onBeforeUnmount(() => {
                   aria-label="收起态胶囊常驻显示"
                   :aria-pressed="keepCapsuleVisible"
                   @click="toggleKeepCapsuleVisible"
-                ><Icon name="eye" :size="15" /></button>
-                <button v-gsap-press="actionTapPose" class="round-action pin-action" type="button" :title="pinned ? '已钉住展开（点击或按 Esc 取消）' : '钉住展开，移开鼠标不自动收起（Alt+P）'" aria-label="钉住灵动岛" :aria-pressed="pinned" @click="pinned = !pinned"><Icon name="pin" :size="15" /></button>
-                <button v-gsap-press="actionTapPose" class="round-action" type="button" title="设置" aria-label="设置" @click="openSettings()"><Icon name="settings" :size="15" /></button>
-                <button v-gsap-press="actionTapPose" class="round-action collapse-action" type="button" title="收起（Esc）" aria-label="收起灵动岛" @click="collapseNow(true)"><Icon name="chevron-down" :size="15" /></button>
+                ><Icon name="eye" :size="18" /></button>
+                <button v-gsap-press="actionTapPose" class="round-action pin-action" type="button" :title="pinned ? '已钉住展开（点击或按 Esc 取消）' : '钉住展开，移开鼠标不自动收起（Alt+P）'" aria-label="钉住灵动岛" :aria-pressed="pinned" @click="pinned = !pinned"><Icon name="pin" :size="18" /></button>
+                <button v-gsap-press="actionTapPose" class="round-action" type="button" title="设置" aria-label="设置" @click="openSettings()"><Icon name="settings" :size="18" /></button>
+                <button v-gsap-press="actionTapPose" class="round-action collapse-action" type="button" title="收起（Esc）" aria-label="收起灵动岛" @click="collapseNow(true)"><Icon name="chevron-down" :size="18" /></button>
               </div>
             </div>
           </header>
@@ -6800,7 +6801,7 @@ onBeforeUnmount(() => {
 .toolbar.is-dense-signals { gap: 4px; }
 .toolbar.is-dense-signals .tools { gap: 4px; }
 .toolbar.is-dense-signals .tool-group { gap: 1px; }
-.toolbar.is-dense-signals .round-action { width: 25px; height: 25px; }
+.toolbar.is-dense-signals .round-action { width: 28px; height: 28px; }
 .tool-group.is-signals.is-compact { gap: 2px; }
 .tool-group.is-signals.is-compact .signal-pill {
   width: 25px; min-width: 25px; height: 25px; padding: 0; gap: 0;
@@ -6835,7 +6836,7 @@ onBeforeUnmount(() => {
   max-width: 30px; overflow: hidden; text-overflow: ellipsis;
 }
 /* 85%/75% 极窄态且 3+ 信号并存：打包胶囊收为纯状态彩点钮，保障 6 枚导航与最右侧窗口控制钮 0px 溢出 */
-.toolbar.is-tight-pack .round-action { width: 23px; height: 23px; }
+.toolbar.is-tight-pack .round-action { width: 26px; height: 26px; }
 .toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 23px; min-width: 23px; height: 23px; }
 .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill {
   width: 23px; min-width: 23px; height: 23px; padding: 0; justify-content: center; gap: 0;
@@ -6868,10 +6869,13 @@ onBeforeUnmount(() => {
 }
 .round-action {
   position: relative;
-  display: grid; place-items: center; flex: none; width: 28px; height: 28px;
-  border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-3);
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text-3);
   transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
+.nav-tools-divider { margin: 0 2px; }
+.narrow .nav-tools-divider,
+.toolbar.is-tight-pack .nav-tools-divider { display: none; }
 .tool-group.is-controls .round-action { color: var(--text-3); }
 .round-action.has-ocr-cache { color: var(--text-2); }
 .ocr-cache-dot {
@@ -6881,16 +6885,16 @@ onBeforeUnmount(() => {
 .collapse-action svg { transform: rotate(180deg); }
 .round-action:hover { background: var(--hover); border-color: var(--line); color: var(--text); }
 .tools .round-action[aria-pressed='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); background: var(--accent-weak); }
-.categories { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; max-height: 76px; overflow-y: auto; overflow-x: hidden; margin: 0 0 8px; padding: 3px 4px 5px; }
-.categories button { flex: none; padding: 3px 10px; border-radius: 20px; border: 1px solid transparent; min-height: 26px; font-size: 12px; color: var(--text-2); transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease, border-color 140ms ease; }
-.categories .selected { color: var(--text); background: var(--tile-surface); font-weight: 600; border-color: var(--line); box-shadow: var(--tile-shadow); }
+.categories { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow-y: auto; overflow-x: hidden; margin: 0 0 8px; padding: 3px 4px 5px; }
+.categories button { flex: none; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; border: 1px solid transparent; min-height: 32px; font-size: 12px; color: var(--text-2); transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease, border-color 140ms ease; }
+.categories .selected { color: var(--accent-text, #fff); background: var(--accent); font-weight: 650; border-color: var(--accent); box-shadow: none; }
 .categories button:hover:not(.selected) { color: var(--text); background: var(--hover); border-color: var(--line); }
 .app-toolbar {
   display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
 }
 .app-search-box {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
-  height: 31px; padding: 0 10px; border-radius: 10px;
+  height: 32px; padding: 0 10px; border-radius: 10px;
   background: var(--well-bg); border: 1px solid var(--line); color: var(--text-2);
   box-shadow: var(--well-shadow);
   transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
@@ -7127,7 +7131,12 @@ onBeforeUnmount(() => {
 }
 .app-grid:hover, .app-grid:focus-within { scrollbar-color: var(--line-strong) transparent; }
 .app-tile img, .fallback { flex: none; width: var(--app-icon-size); height: var(--app-icon-size); object-fit: contain; }
-.app-tile img { filter: drop-shadow(0 3px 2px rgba(0,0,0,.08)); }
+.app-tile img {
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 72%, transparent);
+  filter: drop-shadow(0 3px 2px rgba(0,0,0,.08));
+}
 .fallback { display: grid; place-items: center; border-radius: 8px; color: #fff; font-size: 12px; font-weight: 600; box-shadow: inset 0 1px 1px rgba(255,255,255,.4), 0 3px 5px -3px var(--island-shadow); }
 .no-physics .app-tile img, .no-physics .app-tile .fallback {
   transition: transform 160ms var(--ease-out);
@@ -7214,7 +7223,7 @@ onBeforeUnmount(() => {
 .narrow .tools { gap: 3px; }
 .narrow .tool-group { gap: 1px; }
 .narrow .toolbar.is-dense-signals .tool-divider { display: none; }
-.narrow .round-action { width: 22px; height: 22px; }
+.narrow .round-action { width: 24px; height: 24px; }
 .narrow .tool-group.is-signals.is-compact .signal-pill { width: 22px; min-width: 22px; height: 22px; }
 .narrow .tool-group.is-signals.is-compact .toolbar-pack-pill { width: 22px; min-width: 22px; height: 22px; padding: 0; justify-content: center; gap: 0; }
 .narrow .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
@@ -7271,7 +7280,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .feature-pane :deep(.textarea:focus-visible) { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
 .narrow .expanded-content { --content-gutter: 14px; }
 .narrow .categories { gap: 2px; }
-.narrow .categories button { padding: 5px 10px; }
+.narrow .categories button { padding: 0 10px; }
 .narrow .feature-pane :deep(.filter-bar .chip) { padding: 0 6px; font-size: 11px; }
 
 /* 星舰仪表主题：三态专属轮廓圆角、遥测状态灯、扫描光束与方正秩序控件 */
@@ -7747,7 +7756,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .dismiss-handle {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
   display: flex; align-items: center; justify-content: center;
-  height: 18px; width: 100%; padding: 0; border: 0; background: transparent;
+  height: 20px; width: 100%; padding: 0; border: 0; background: transparent;
   color: var(--text); cursor: grab; touch-action: none; user-select: none;
 }
 .dismiss-handle::before {
@@ -7756,14 +7765,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .dismiss-handle:active, .dismiss-handle.dragging { cursor: grabbing; }
 .dismiss-pill {
   position: relative; z-index: 1;
-  width: 40px; height: 3.5px; border-radius: 999px;
-  background: currentColor; opacity: .22;
+  width: 36px; height: 4px; border-radius: 999px;
+  background: currentColor; opacity: .36;
   transition: width 150ms cubic-bezier(.22, 1, .36, 1), opacity 140ms ease, background-color 140ms ease, transform 150ms cubic-bezier(.22, 1, .36, 1);
 }
 @media (hover: hover) and (pointer: fine) {
-  .dismiss-handle:hover .dismiss-pill { width: 52px; opacity: .52; }
+  .dismiss-handle:hover .dismiss-pill { width: 52px; opacity: .58; }
 }
-.dismiss-handle.dragging .dismiss-pill { width: 56px; opacity: .68; transform: translateY(-1px); }
+.dismiss-handle.dragging .dismiss-pill { width: 56px; opacity: .7; transform: translateY(-1px); }
 .dismiss-handle.ready .dismiss-pill { background: var(--accent); opacity: .92; width: 62px; }
 .variant-mecha .dismiss-pill,
 .variant-pixel .dismiss-pill,
