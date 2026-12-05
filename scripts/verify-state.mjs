@@ -142,8 +142,6 @@ await test('旧版已移除主题在状态同步时平滑降级为深色或浅�
   const api=subject(['applyUiState'],{state})
   api.applyUiState({theme:'liquid'});assert.equal(state.settings.theme,'dark')
   api.applyUiState({theme:'scroll'});assert.equal(state.settings.theme,'light')
-  // 第十二轮：clay 已回归为正式主题，不再降级为浅色
-  api.applyUiState({theme:'clay'});assert.equal(state.settings.theme,'clay')
   api.applyUiState({theme:'neon'});assert.equal(state.settings.theme,'neon')
 })
 await test('普通设置入口打开通用，应用管理入口打开指定页', () => {
@@ -1454,10 +1452,10 @@ const themesApi = themesCtx.exports
 await test('液态玻璃主题注册顺序、标签、暗色归属与旧配置兼容保持完整', () => {
   assert.deepEqual([...themesApi.THEME_MODES], [
     'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass',
-    'letterpress', 'clay', 'cassette', 'bamboo', 'racing'
+    'racing'
   ])
-  // 第十二轮 5 套新主题：均为深色、均属特色主题行、均非材质主题
-  for (const mode of ['letterpress', 'clay', 'cassette', 'bamboo', 'racing']) {
+  // 第十二轮新主题（疾速赛车）：深色、属特色主题行、非材质主题
+  for (const mode of ['racing']) {
     assert.equal(themesApi.isDarkThemeMode(mode), true)
     assert.equal(themesApi.isStyleThemeMode(mode), true)
     assert.equal(themesApi.isMaterialThemeMode(mode), false)

@@ -59,7 +59,7 @@ test('BASE_THEME_MODES 与 STYLE_THEME_MODES 互不相交且并集严格等于 T
   assert.deepEqual([...themes.BASE_THEME_MODES], ['system', 'light', 'dark'])
   assert.deepEqual([...themes.STYLE_THEME_MODES], [
     'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'liquid-glass',
-    'letterpress', 'clay', 'cassette', 'bamboo', 'racing'
+    'racing'
   ])
 })
 
@@ -119,9 +119,6 @@ test('向后兼容校验：normalizeThemeMode 与 isThemeMode 保持既有行为
   assert.equal(themes.isThemeMode('unknown-theme'), false)
   assert.equal(themes.normalizeThemeMode('liquid'), 'dark')
   assert.equal(themes.normalizeThemeMode('scroll'), 'light')
-  // 第十二轮：clay 已回归为正式主题，不再降级为浅色
-  assert.equal(themes.normalizeThemeMode('clay'), 'clay')
-  assert.equal(themes.isThemeMode('clay'), true)
   assert.equal(themes.normalizeThemeMode('liquid-glass'), 'liquid-glass')
   assert.equal(themes.normalizeThemeMode(null), 'dark')
 })
