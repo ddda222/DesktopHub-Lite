@@ -336,11 +336,32 @@ function showAppNameTip(app: HubApp, event: MouseEvent | FocusEvent): void {
   const target = event.currentTarget
   if (!(target instanceof HTMLElement)) return
   const rect = target.getBoundingClientRect()
-  const half = Math.min(160, app.name.length * 12 + 16) / 2
-  const x = Math.min(Math.max(half + 8, rect.left + rect.width / 2), window.innerWidth - half - 8)
-  // 底部行空间不足时翻到图标上方，避免浮层被灵动岛窗口裁切。
+  const surface = dismissSurfaceEl()
+  const surfaceRect = surface?.getBoundingClientRect()
+  const radius = surface ? parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 16 : 16
+  // 垂直方向按圆角半径留白；水平方向只在贴边时用极小安全距，保证常规图标下方精确居中。
+  const vPad = Math.max(12, radius)
+  const hPad = 4
+  const left = surfaceRect?.left ?? 0
+  const right = surfaceRect?.right ?? window.innerWidth
+  const top = surfaceRect?.top ?? 0
+  const bottom = surfaceRect?.bottom ?? window.innerHeight
+  const textWidth = Array.from(app.name).reduce((w, ch) => w + (ch.charCodeAt(0) > 127 ? 12 : 6.6), 0)
+  const tipWidth = Math.min(160, textWidth + 18)
+  const tipHeight = 24.5
+  const half = tipWidth / 2
+  const centerX = rect.left + rect.width / 2
+  const minX = left + hPad + half
+  const maxX = right - hPad - half
+  const x = minX <= maxX ? Math.min(Math.max(centerX, minX), maxX) : (left + right) / 2
+  // 优先显示在图标下方；空间不足翻到上方；仍不足则夹紧在面板内边距内。
   const below = rect.bottom + 6
-  const y = below + 24 > window.innerHeight ? Math.max(4, rect.top - 28) : below
+  const above = rect.top - tipHeight - 6
+  const y = below + tipHeight <= bottom - vPad
+    ? below
+    : above >= top + vPad
+      ? above
+      : Math.min(Math.max(below, top + vPad), bottom - vPad - tipHeight)
   appNameTip.value = { text: app.name, x, y }
 }
 function hideAppNameTip(): void {
@@ -6980,10 +7001,10 @@ onBeforeUnmount(() => {
 .app-name:not(.is-inline) { display: none; }
 .app-name-tip {
   position: fixed; z-index: 2147483000;
-  max-width: 160px; padding: 3px 8px;
+  max-width: 160px; padding: 4px 8px;
   border-radius: 6px; border: 1px solid var(--line);
-  background: var(--pop-bg); color: var(--text); box-shadow: 0 4px 14px rgb(0 0 0 / .22);
-  font-size: 12px; font-weight: 550; line-height: 1.2;
+  background: var(--pop-bg); color: var(--text); box-shadow: 0 2px 8px rgb(0 0 0 / .14);
+  font-size: 12px; font-weight: 550; line-height: 1.2; text-align: center;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   pointer-events: none; transform: translateX(-50%);
 }
