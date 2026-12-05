@@ -349,14 +349,14 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (viewingMail.value || viewingOrcaActivity.value || ocrPanelOpen.value) return ''
     return sections.find(section => section.value === page.value)?.label ?? ''
   })
-  /** Round 13 Layer 2：确定性宽度预算公式（见 modeNavBudget.ts），替换此前的启发式布尔值。 */
+  /** Round 13 Layer 2：确定性宽度预算公式（见 modeNavBudget.ts），常驻双快捷动作 + 固定选中槽宽，确保切页零位移。 */
   const modeNavBudget = computed(() => computeModeNavBudget({
     expandedWidth: expandedWidth.value,
     isSplit: isSplit.value,
     gutter: expandedWidth.value < 440 ? 14 : 18,
     toolbarSignalCount: toolbarSignalCount.value,
     hasLongPackSignal: hasLongPackSignal.value,
-    showTranslateWindowButton: !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value && page.value === 'translation',
+    showTranslateWindowButton: true,
     selectedSectionLabel: selectedSectionLabel.value,
     variant: variant.value
   }))
