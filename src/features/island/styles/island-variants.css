@@ -325,10 +325,13 @@
 .island.variant-pixel .toolbar.is-compact-nav .mode-nav button.selected,
 .island-hit-area.narrow.variant-pixel .mode-nav button,
 .island-hit-area.narrow.variant-pixel .mode-nav button.selected { min-width: 24px; padding: 0 2px; gap: 0; }
+.island.variant-pixel .toolbar.is-compact-nav .mode-nav button > svg,
+.island-hit-area.narrow.variant-pixel .mode-nav button > svg { width: 15px; height: 15px; }
 .island.variant-pixel .toolbar.is-tight-pack .mode-nav button,
 .island.variant-pixel .toolbar.is-tight-pack .mode-nav button.selected {
   min-width: 22px; padding: 0 1px; gap: 0; border-width: 1px; box-shadow: 0 2px 0 #0f0d1a;
 }
+.island.variant-pixel .toolbar.is-tight-pack .mode-nav button > svg { width: 15px; height: 15px; }
 .island.variant-pixel .toolbar.is-tight-pack .round-action,
 .island.variant-pixel .toolbar.is-tight-pack .signal-pill {
   border-width: 1px; box-shadow: 0 2px 0 #0f0d1a;

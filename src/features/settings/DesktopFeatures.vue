@@ -985,8 +985,6 @@ defineExpose({
 
 .spec-chip {
   /* 2.3：拨号盘式 spec-chip 增加内凹 well 背衬，与设置页其余「可读数」控件材质一致；数字保持 tabular-nums 对齐 */
-  background: var(--well-bg);
-  box-shadow: var(--well-shadow);
   flex: 1 1 110px;
   min-width: 0;
   display: flex;
@@ -997,6 +995,7 @@ defineExpose({
   border-radius: var(--ctrl-radius, 8px);
   border: 1px solid transparent;
   background: var(--well-bg);
+  box-shadow: var(--well-shadow);
   text-align: left;
   cursor: pointer;
   transition: background 120ms ease-out, border-color 120ms ease-out;
@@ -1022,7 +1021,6 @@ defineExpose({
   font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  font-variant-numeric: tabular-nums;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -1037,7 +1035,13 @@ defineExpose({
   box-shadow: var(--tile-shadow);
   border: 1px solid var(--line);
   border-radius: var(--bench-radius, 12px);
-  background: var(--surface-2);
+  background: var(--tile-surface);
+}
+:root[data-theme='dark'] .zone-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--tile-shadow);
+}
+:root[data-theme='light'] .zone-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--tile-shadow);
 }
 
 .zone-card > .set-row:last-child,

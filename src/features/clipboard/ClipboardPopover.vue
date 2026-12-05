@@ -2105,7 +2105,8 @@ function openDetectedUrl(url: string): void {
   gap: 2px;
   padding: 3px;
   background: var(--well-bg);
-  border: 0;
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
   border-radius: var(--r-chip, 8px);
 }
 
@@ -2253,17 +2254,20 @@ function openDetectedUrl(url: string): void {
   gap: 5px;
   height: 30px;
   padding: 0 9px;
+  background: var(--tile-surface);
+  box-shadow: var(--tile-shadow);
   border: 1px solid var(--line);
   border-radius: var(--r-chip);
   font-size: var(--text-sm);
   color: var(--text-2);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
+    color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .pause:hover {
   background: var(--hover);
   border-color: var(--line-strong);
+  box-shadow: var(--tile-hover-shadow);
   color: var(--text);
 }
 

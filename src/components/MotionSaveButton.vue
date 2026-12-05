@@ -30,7 +30,7 @@ watch(modeKey, (mode) => {
     if (state.ui.islandReducedMotion) {
       gsap.set(checkPathEl.value, { drawSVG: '0% 100%' })
     } else {
-      gsap.fromTo(checkPathEl.value, { drawSVG: '0% 0%' }, { drawSVG: '0% 100%', duration: 0.28, ease: 'power3.out' })
+      gsap.fromTo(checkPathEl.value, { drawSVG: '0% 0%' }, { drawSVG: '0% 100%', duration: 0.24, ease: 'power3.out' })
     }
   })
 })

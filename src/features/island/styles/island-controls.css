@@ -422,14 +422,12 @@
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact { gap: 1px; }
 .island .toolbar.is-tight-pack .tool-divider { display: none; }
 .island .toolbar.is-tight-pack .round-action { width: 22px; height: 22px; }
+.island .toolbar.is-tight-pack .round-action svg { width: 15px; height: 15px; }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 20px; min-width: 20px; height: 20px; }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill {
   width: 20px; min-width: 20px; height: 20px; padding: 0; justify-content: center; gap: 0;
 }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
-.island .toolbar.is-tight-pack .mode-nav { padding: 2px; gap: 1px; }
-.island .toolbar.is-tight-pack .mode-nav button,
-.island .toolbar.is-tight-pack .mode-nav button.selected { min-width: 22px; padding: 0 2px; gap: 0; }
 .island .toolbar-pack-pill {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
   border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
@@ -837,17 +835,26 @@
 .island.variant-standard .mode-nav button.selected svg { color: var(--text); }
 .island .mode-nav button.selected .mode-label { max-width: 64px; opacity: 1; }
 .island .toolbar.is-compact-nav .mode-nav button,
-.island .toolbar.is-compact-nav .mode-nav button.selected { min-width: 26px; padding: 0 4px; gap: 0; }
+.island .toolbar.is-compact-nav .mode-nav button.selected { min-width: 26px; padding: 0 3px; gap: 0; }
+.island .toolbar.is-compact-nav .mode-nav button > svg { width: 17px; height: 17px; }
 .island .toolbar.is-compact-nav .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
+/* 极窄态紧打包规则置于 is-compact-nav 之后，确保同权重下 is-tight-pack 真正生效且图标不撑破 22px 钮宽 */
+.island .toolbar.is-tight-pack .mode-nav { padding: 2px; gap: 1px; }
+.island .toolbar.is-tight-pack .mode-nav button,
+.island .toolbar.is-tight-pack .mode-nav button.selected { min-width: 22px; padding: 0 2px; gap: 0; }
+.island .toolbar.is-tight-pack .mode-nav button > svg { width: 16px; height: 16px; }
+.island .toolbar.is-tight-pack .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
 .island-hit-area.narrow .toolbar { gap: 3px; }
 .island-hit-area.narrow .mode-nav { height: 32px; padding: 2px; gap: 1px; min-width: 96px; }
 .island-hit-area.narrow .mode-nav button,
-.island-hit-area.narrow .mode-nav button.selected { height: 26px; min-width: 22px; padding: 0 3px; gap: 0; }
+.island-hit-area.narrow .mode-nav button.selected { height: 26px; min-width: 22px; padding: 0 2px; gap: 0; }
+.island-hit-area.narrow .mode-nav button > svg { width: 16px; height: 16px; }
 .island-hit-area.narrow .mode-nav button.selected .mode-label { max-width: 0; opacity: 0; }
 .island-hit-area.narrow .tools { gap: 3px; }
 .island-hit-area.narrow .tool-group { gap: 1px; }
 .island-hit-area.narrow .toolbar.is-dense-signals .tool-divider { display: none; }
 .island-hit-area.narrow .round-action { width: 24px; height: 24px; }
+.island-hit-area.narrow .round-action svg { width: 16px; height: 16px; }
 .island-hit-area.narrow .tool-group.is-signals.is-compact .signal-pill { width: 22px; min-width: 22px; height: 22px; }
 .island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill { width: 22px; min-width: 22px; height: 22px; padding: 0; justify-content: center; gap: 0; }
 .island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
@@ -886,10 +893,11 @@
 .island .feature-pane .panel > .content { padding-left: 0; padding-right: 0; }
 .island .feature-pane .panel > .content { overflow: visible; scrollbar-gutter: auto; }
 .island .feature-pane .pop > .mode-bar { padding-top: 0; }
-.island .feature-pane .search { height: 32px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.island .feature-pane .search { height: 32px; border-radius: 9px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); transition: border-color 120ms ease, box-shadow 120ms ease; }
 .island .feature-pane .search:hover { border-color: var(--line-strong); }
-.island .feature-pane .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
-.island .feature-pane .pause { height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-2); }
+.island .feature-pane .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow); }
+.island .feature-pane .pause { height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--tile-surface); box-shadow: var(--tile-shadow); }
+.island.variant-standard .feature-pane .pause:hover { box-shadow: var(--tile-hover-shadow); }
 .island .feature-pane .filter-bar { padding: 0 0 6px; }
 .island .feature-pane .chips { gap: 4px; padding: 1px; }
 .island .feature-pane .chip { height: 26px; padding: 0 10px; }
@@ -901,11 +909,11 @@
 .island .feature-pane .list { padding-left: 0; padding-right: 0; }
 .island .feature-pane .row { padding: 7px 8px; border-radius: 9px; border-bottom: 1px solid var(--line); }
 .island .feature-pane .row.is-active { background: var(--accent-weak); box-shadow: inset 2px 0 0 var(--accent); }
-.island .feature-pane .seg { padding: 3px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.island .feature-pane .seg { padding: 3px; border-radius: 14px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); }
 .island .feature-pane .seg-btn { height: 26px; border-radius: 11px; }
 .island .feature-pane .seg-btn.is-active { box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 2px rgb(0 0 0 / .06); }
-.island .feature-pane .textarea { border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); transition: border-color 120ms ease, box-shadow 120ms ease; }
-.island .feature-pane .textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
+.island .feature-pane .textarea { border-radius: 14px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.island .feature-pane .textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow); }
 .island-hit-area.narrow .expanded-content { --content-gutter: 14px; }
 .island-hit-area.narrow .categories { gap: 2px; }
 .island-hit-area.narrow .categories button { padding: 0 10px; }

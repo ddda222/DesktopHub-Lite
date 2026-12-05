@@ -28,12 +28,12 @@ function test(name, run) {
 const VARIANTS = ['standard', 'telemetry', 'mecha', 'pixel', 'blueprint', 'neon']
 const ZOOM_WIDTHS = [0.75, 0.85, 1, 1.15, 1.25].map(z => Math.round(528 * z))
 
-// Testing/Verification 要求 #2 指定的四种代表态（严格对齐任务书原文，不额外发明组合）。
+// Testing/Verification 要求 #2 指定的四种代表态（严格对齐规划书：4 字最长标签「文件中转」、翻译页 0 信号、1 打包信号、3+ 多信号）。
 const REQUIRED_STATES = [
-  { label: '0 信号·文件传输页选中', toolbarSignalCount: 0, hasLongPackSignal: false, showTranslateWindowButton: false, selectedSectionLabel: '剪贴板' },
+  { label: '0 信号·文件中转页选中', toolbarSignalCount: 0, hasLongPackSignal: false, showTranslateWindowButton: false, selectedSectionLabel: '文件中转' },
   { label: '0 信号·翻译页选中', toolbarSignalCount: 0, hasLongPackSignal: false, showTranslateWindowButton: true, selectedSectionLabel: '翻译' },
   { label: '1 枚打包信号', toolbarSignalCount: 1, hasLongPackSignal: true, showTranslateWindowButton: false, selectedSectionLabel: '应用' },
-  { label: '3+ 信号同框', toolbarSignalCount: 3, hasLongPackSignal: false, showTranslateWindowButton: false, selectedSectionLabel: '设置' }
+  { label: '3+ 信号同框', toolbarSignalCount: 3, hasLongPackSignal: false, showTranslateWindowButton: false, selectedSectionLabel: '剪贴板' }
 ]
 
 /**

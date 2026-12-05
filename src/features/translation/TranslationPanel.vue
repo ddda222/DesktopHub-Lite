@@ -761,16 +761,19 @@ function onPanelKeydown(event: KeyboardEvent): void {
   color: var(--text-2);
   font-size: var(--text-xs);
   white-space: nowrap;
+  background: var(--tile-surface);
+  box-shadow: var(--tile-shadow);
   border: 1px solid var(--line);
   border-radius: var(--r-chip);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
+    border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .ghost:hover {
   color: var(--text);
   background: var(--hover);
   border-color: var(--line-strong);
+  box-shadow: var(--tile-hover-shadow);
 }
 
 .ghost:active {
