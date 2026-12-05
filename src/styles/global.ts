@@ -5,9 +5,5 @@ import './base.css'
 import './midnight.css'
 import './structural-themes.css'
 import './bold-themes.css'
-// 第十二轮 5 套新主题（文件此时为空，样式由第 1 步各主题 worker 填充）
-import './letterpress.css'
-import './clay.css'
-import './cassette.css'
-import './bamboo.css'
+// 第十二轮新主题：疾速赛车
 import './racing.css'
