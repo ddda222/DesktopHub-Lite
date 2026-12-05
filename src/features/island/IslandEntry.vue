@@ -6511,6 +6511,8 @@ onBeforeUnmount(() => {
 }
 .capsule-bar.has-quick-code .capsule { flex: 1; width: auto; margin: 0; justify-content: flex-start; min-width: 0; overflow: hidden; }
 .capsule:active { transform: none; }
+/* 胶囊焦点环限制在胶囊自身：圆角内描边，避免展开后被画成横贯面板的方框。 */
+.capsule:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); border-radius: 999px; }
 .window-dragging .capsule { cursor: grabbing; }
 .island:not(.expanded) .capsule { height: var(--capsule-height); width: 100%; }
 .island:not(.expanded) .capsule-bar.has-quick-code .capsule { width: auto; }
