@@ -1804,4 +1804,83 @@ await test('第八轮 · CapsuleMorphGlyph 补齐 pulse 与 question 矢量路�
     assert.equal(/backdrop-filter\s*:/i.test(sfc), false, '组件严禁使用 DOM backdrop-filter')
   }
 })
+
+await test('应用网格显示名称开关：飞行广播防闪回且网页预览态可经 localStorage 持久化恢复', async () => {
+  // 1) 桌面端：saveIslandAppearancePatch({ showAppNames: false }) 立即更新 state，飞行中收到旧 ui-state 广播不闪回
+  const job = deferred()
+  const calls = []
+  const desktopState = {
+    ui: {
+      islandAppearance: { showAppNames: true, keepCapsuleVisible: false, motion: 'glide', orcaTrackedAccountIds: [] },
+      islandAnchor: 'center',
+      islandHoverMs: 320,
+      islandLeaveMs: 450,
+      islandReducedMotion: false
+    },
+    settings: { theme: 'dark' }
+  }
+  const desktopApi = subject(
+    ['saveIslandAppearancePatch', 'applyUiState'],
+    {
+      state: desktopState,
+      isDesktop: true,
+      invokeHost: (cmd, args) => {
+        calls.push({ cmd, args })
+        return job.promise
+      }
+    },
+    'let appearancePatchQueue: Promise<void> = Promise.resolve(); let pendingAppearanceOps = 0; let lastSettingsRequest = 0;'
+  )
+  const saving = desktopApi.saveIslandAppearancePatch({ showAppNames: false })
+  await Promise.resolve()
+  assert.equal(desktopState.ui.islandAppearance.showAppNames, false, '切换后应立即乐观生效')
+  // 模拟飞行途中收到一帧旧的 ui-state 广播
+  desktopApi.applyUiState({
+    islandExpanded: true,
+    islandAnchor: 'center',
+    islandShape: 'floating',
+    islandPage: 'applications',
+    islandHoverMs: 320,
+    islandLeaveMs: 450,
+    islandReducedMotion: false,
+    islandAppearance: { showAppNames: true, keepCapsuleVisible: false, motion: 'glide', orcaTrackedAccountIds: [] },
+    theme: 'dark'
+  })
+  assert.equal(desktopState.ui.islandAppearance.showAppNames, false, '飞行期间旧广播不得将 showAppNames 闪回为 true')
+  job.resolve()
+  await saving
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].cmd, 'save_island_appearance')
+  assert.equal(calls[0].args.appearance.showAppNames, false)
+
+  // 2) 网页预览态：写入 localStorage 后刷新可恢复 showAppNames=false
+  const storageMap = new Map()
+  const fakeLocalStorage = {
+    getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => { storageMap.set(k, String(v)) }
+  }
+  const browserState = {
+    ui: {
+      islandAppearance: { showAppNames: true, orcaTrackedAccountIds: [] },
+      islandAnchor: 'center',
+      islandHoverMs: 320,
+      islandLeaveMs: 450,
+      islandReducedMotion: false
+    }
+  }
+  const browserApi = subject(
+    ['readBrowserAppearancePrefs', 'writeBrowserAppearancePrefs', 'saveIslandAppearancePatch'],
+    {
+      state: browserState,
+      isDesktop: false,
+      localStorage: fakeLocalStorage
+    },
+    'const BROWSER_APPEARANCE_STORAGE_KEY = "desktophub-lite:preview-appearance"; let appearancePatchQueue: Promise<void> = Promise.resolve(); let pendingAppearanceOps = 0;'
+  )
+  await browserApi.saveIslandAppearancePatch({ showAppNames: false })
+  assert.equal(browserState.ui.islandAppearance.showAppNames, false)
+  assert.equal(browserApi.readBrowserAppearancePrefs().showAppNames, false, '刷新后应从 localStorage 恢复 showAppNames=false')
+  await browserApi.saveIslandAppearancePatch({ showAppNames: true })
+  assert.equal(browserApi.readBrowserAppearancePrefs().showAppNames, true, '重新开启后应持久化恢复 showAppNames=true')
+})
 if(failed)process.exitCode=1

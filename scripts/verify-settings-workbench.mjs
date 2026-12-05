@@ -380,3 +380,113 @@ test('P0-4 & P1-5 回归：浅色模式 --success 满足 WCAG AA >= 4.5:1，皮�
   assert.ok(themedSelectSrc.includes('var(--pane-surface, var(--surface))'))
   assert.ok(audioMixerSrc.includes('var(--pane-surface, var(--surface-2))'))
 })
+
+test('应用网格显示名称开关：整行可点、即时生效、隐藏名称不渲染占位并保持紧凑居中', async () => {
+  const desktopFeaturesSrc = readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
+  const appNameRowMatch = desktopFeaturesSrc.match(/<label class="set-row switch-row">(?:(?!<\/label>)[\s\S])*?应用网格显示名称(?:(?!<\/label>)[\s\S])*?<\/label>/)
+  assert.ok(appNameRowMatch, '应用网格显示名称开关应采用整行可点的 label.switch-row')
+  assert.ok(appNameRowMatch[0].includes('@change="onToggleShowAppNames'), '应用网格显示名称开关应直连即时同步函数 onToggleShowAppNames')
+  assert.equal(appNameRowMatch[0].includes('set-desc'), false, '应用名开关行不应新增冗余说明文字')
+
+  const controlsCss = readFileSync(new URL('../src/features/island/styles/island-controls.css', import.meta.url), 'utf8')
+  assert.ok(
+    controlsCss.includes('grid-template-columns: repeat(auto-fill, minmax(var(--app-cell-size), 1fr))'),
+    '紧凑无字态网格应使用 minmax(var(--app-cell-size), 1fr) 均匀铺满行宽'
+  )
+  assert.ok(
+    /\.island\s+\.app-grid:not\(\.with-names\)\s+\.app-tile\s*\{[\s\S]*?gap:\s*0;[\s\S]*?padding:\s*0;/.test(controlsCss),
+    '无字态磁贴应清除 gap 与内边距以保证图标严格居中不留白'
+  )
+
+  const overflowSrc = readFileSync(new URL('../src/features/applications/OverflowGrid.vue', import.meta.url), 'utf8')
+  assert.ok(overflowSrc.includes('state.ui.islandAppearance.showAppNames !== false'), '溢出网格应读取 showAppNames 状态')
+  assert.ok(overflowSrc.includes("'is-icon-only': !showAppNames"), '溢出网格无字态应切换紧凑图标样式')
+
+  // 真实 Vue 渲染验证 IslandAppLauncher 在 showAppNames 开/关时的 DOM 行为
+  const launcherSrc = readFileSync(new URL('../src/features/island/components/IslandAppLauncher.vue', import.meta.url), 'utf8')
+  const compiled = compileScript(parse(launcherSrc).descriptor, { id: 'island-app-launcher', inlineTemplate: true })
+  const { outputText } = ts.transpileModule(compiled.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  })
+  const StubIcon = defineComponent({ props: ['name', 'size'], render: () => h('span', { class: 'stub-icon' }) })
+  const noopDir = {}
+  const exports = {}
+  runInNewContext(outputText, {
+    exports,
+    require: id => {
+      if (id === '@/components/Icon.vue') return { default: StubIcon }
+      if (id === '@/lib/gsapMotion') return { vGsapHover: noopDir, vGsapPress: noopDir }
+      if (id === '@/store') return { iconFor: () => '' }
+      return require(id)
+    }
+  })
+
+  function node(type, text = '') {
+    return { type, text, props: {}, children: [], parent: null, style: {} }
+  }
+  function remove(child) {
+    if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1)
+    child.parent = null
+  }
+  function insert(child, parent, anchor = null) {
+    remove(child)
+    const index = anchor ? parent.children.indexOf(anchor) : parent.children.length
+    parent.children.splice(index, 0, child)
+    child.parent = parent
+  }
+  const renderer = createRenderer({
+    createElement: tag => node(tag),
+    createText: text => node('text', text),
+    createComment: () => node('comment'),
+    remove,
+    insert,
+    setText: (n, text) => { n.text = text },
+    setElementText: (n, text) => { n.text = text; n.children = [] },
+    parentNode: n => n.parent,
+    nextSibling: n => n.parent?.children[n.parent.children.indexOf(n) + 1],
+    patchProp: (n, key, _prev, value) => { n.props[key] = value },
+    insertStaticContent(content, parent, anchor) {
+      const n = node('static', content)
+      insert(n, parent, anchor)
+      return [n, n]
+    }
+  })
+  const descendants = n => [n, ...n.children.flatMap(descendants)]
+
+  const showNames = ref(true)
+  const root = node('root')
+  const app = renderer.createApp({
+    render: () =>
+      h(exports.default, {
+        modelValue: '',
+        categories: [{ id: 'all', name: '全部' }],
+        activeCategoryId: 'all',
+        filteredApps: [{ id: 'a1', name: 'Chromium', target: 'chrome.exe', categoryId: 'all', color: '#3b82f6', initials: 'CR' }],
+        showAppNames: showNames.value,
+        canDragApps: true,
+        appDrag: { active: false, tracking: false, appId: '', appName: '', appTarget: '', appColor: '', appInitials: '', overId: '', overEdge: 'before', ghostX: 0, ghostY: 0 },
+        expanded: true,
+        ghostTarget: null,
+        getDismissSurface: () => null,
+        bindAppSearchEl: () => {},
+        bindAppGridEl: () => {}
+      })
+  })
+  app.mount(root)
+  try {
+    await nextTick()
+    let all = descendants(root)
+    let grid = all.find(n => typeof n.props.class === 'string' && n.props.class.includes('app-grid'))
+    assert.ok(grid && grid.props.class.includes('with-names'), '开启时应包含 with-names 类')
+    assert.ok(all.some(n => typeof n.props.class === 'string' && n.props.class.includes('app-name')), '开启时应渲染应用名称节点')
+
+    showNames.value = false
+    await nextTick()
+    all = descendants(root)
+    grid = all.find(n => typeof n.props.class === 'string' && n.props.class.includes('app-grid'))
+    assert.ok(grid && !grid.props.class.includes('with-names'), '关闭时应移除 with-names 类')
+    assert.equal(all.some(n => typeof n.props.class === 'string' && n.props.class.includes('app-name')), false, '关闭时不应渲染应用名称占位节点')
+  } finally {
+    app.unmount()
+  }
+})
