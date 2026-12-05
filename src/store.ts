@@ -82,6 +82,44 @@ export interface DiscoverySnapshot {
   dismissed: DismissedAppItem[]
 }
 
+const BROWSER_APPEARANCE_STORAGE_KEY = 'desktophub-lite:preview-appearance'
+
+/** 浏览器预览态从 localStorage 恢复持久化的外观偏好（仅用于无宿主的网页预览，桌面端由 Rust 落盘）。 */
+function readBrowserAppearancePrefs(): Partial<IslandAppearance> {
+  if (isDesktop || typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(BROWSER_APPEARANCE_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Partial<IslandAppearance> | null
+    if (!parsed || typeof parsed !== 'object') return {}
+    const restored: Partial<IslandAppearance> = {}
+    if (typeof parsed.showAppNames === 'boolean') restored.showAppNames = parsed.showAppNames
+    return restored
+  } catch {
+    return {}
+  }
+}
+
+/** 浏览器预览态将外观偏好写入 localStorage，确保刷新页面后保持开关状态。 */
+function writeBrowserAppearancePrefs(appearance: IslandAppearance): void {
+  if (isDesktop || typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(
+      BROWSER_APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ showAppNames: appearance.showAppNames !== false })
+    )
+  } catch {
+    // 无痕模式或受限存储环境静默跳过，不阻断内存态生效
+  }
+}
+
+function initialIslandAppearance(): IslandAppearance {
+  return {
+    ...defaultIslandAppearance(),
+    ...readBrowserAppearancePrefs()
+  }
+}
+
 export const state = reactive({
   /** 数据是否已经从宿主加载过；false 时界面显示占位而不是假装有数据 */
   ready: false,
@@ -145,7 +183,7 @@ export const state = reactive({
     islandHoverMs: 320,
     islandLeaveMs: 450,
     islandReducedMotion: false,
-    islandAppearance: defaultIslandAppearance(),
+    islandAppearance: initialIslandAppearance(),
     mixerVisibility: { devices: {}, apps: {} } as UiState['mixerVisibility'],
     islandCaptureError: null as string | null,
     translationPending: 0,
@@ -385,6 +423,7 @@ function applyUiState(ui: UiState): void {
   const pageBusy = typeof pendingPageOps !== 'undefined' && pendingPageOps > 0
   const motionBusy = typeof pendingMotionOps !== 'undefined' && pendingMotionOps > 0
   const keepCapsuleBusy = typeof pendingKeepCapsuleOps !== 'undefined' && pendingKeepCapsuleOps > 0
+  const appearanceBusy = typeof pendingAppearanceOps !== 'undefined' && pendingAppearanceOps > 0
   const shapeBusy = typeof pendingShapeOps !== 'undefined' && pendingShapeOps > 0
   const categoryBusy = typeof pendingCategoryOps !== 'undefined' && pendingCategoryOps > 0
   const themeBusy = typeof pendingThemeOps !== 'undefined' && pendingThemeOps > 0
@@ -407,6 +446,7 @@ function applyUiState(ui: UiState): void {
   state.ui.islandReducedMotion = ui.islandReducedMotion
   const keepMotion = state.ui.islandAppearance?.motion
   const keepCapsule = state.ui.islandAppearance?.keepCapsuleVisible ?? false
+  const keepShowAppNames = state.ui.islandAppearance?.showAppNames !== false
   // 兼容验证脚本中未注入 defaultIslandAppearance 的精简上下文，同时在正式环境补齐缺失字段
   const fallbackAppearance = typeof defaultIslandAppearance === 'function' ? defaultIslandAppearance() : undefined
   if (ui.islandAppearance) {
@@ -416,6 +456,9 @@ function applyUiState(ui: UiState): void {
     baseAppearance.keepCapsuleVisible = keepCapsuleBusy
       ? Boolean(keepCapsule)
       : Boolean(ui.islandAppearance.keepCapsuleVisible)
+    baseAppearance.showAppNames = appearanceBusy
+      ? keepShowAppNames
+      : ui.islandAppearance.showAppNames !== false
     baseAppearance.showOrcaAccounts = ui.islandAppearance.showOrcaAccounts !== false
     baseAppearance.orcaTrackedAccountIds = Array.isArray(ui.islandAppearance.orcaTrackedAccountIds)
       ? ui.islandAppearance.orcaTrackedAccountIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 2)
@@ -425,6 +468,7 @@ function applyUiState(ui: UiState): void {
   } else if (fallbackAppearance) {
     if (motionBusy && keepMotion) fallbackAppearance.motion = keepMotion
     if (keepCapsuleBusy) fallbackAppearance.keepCapsuleVisible = Boolean(keepCapsule)
+    if (appearanceBusy) fallbackAppearance.showAppNames = keepShowAppNames
     state.ui.islandAppearance = fallbackAppearance
   } else {
     state.ui.islandAppearance = ui.islandAppearance
@@ -2089,6 +2133,7 @@ export async function setOrcaTrackedAccounts(
 }
 
 let appearancePatchQueue: Promise<void> = Promise.resolve()
+let pendingAppearanceOps = 0
 
 /**
  * 串行局部合并写入 `save_island_appearance`：
@@ -2114,6 +2159,7 @@ export function saveIslandAppearancePatch(
     const nextAppearance: IslandAppearance = {
       ...prevAppearance,
       ...patch,
+      showAppNames: (patch.showAppNames ?? prevAppearance.showAppNames) !== false,
       orcaTrackedAccountIds: Array.isArray(patch.orcaTrackedAccountIds)
         ? [...patch.orcaTrackedAccountIds]
         : Array.isArray(prevAppearance.orcaTrackedAccountIds)
@@ -2131,7 +2177,13 @@ export function saveIslandAppearancePatch(
     state.ui.islandLeaveMs = nextLeaveMs
     state.ui.islandReducedMotion = nextReducedMotion
 
-    if (!isDesktop) return
+    if (!isDesktop) {
+      if (typeof writeBrowserAppearancePrefs === 'function') {
+        writeBrowserAppearancePrefs(nextAppearance)
+      }
+      return
+    }
+    if (typeof pendingAppearanceOps !== 'undefined') pendingAppearanceOps++
     try {
       await invokeHost('save_island_appearance', {
         appearance: nextAppearance,
@@ -2147,6 +2199,10 @@ export function saveIslandAppearancePatch(
       state.ui.islandLeaveMs = prevLeaveMs
       state.ui.islandReducedMotion = prevReducedMotion
       throw error
+    } finally {
+      if (typeof pendingAppearanceOps !== 'undefined') {
+        pendingAppearanceOps = Math.max(0, pendingAppearanceOps - 1)
+      }
     }
   }
 

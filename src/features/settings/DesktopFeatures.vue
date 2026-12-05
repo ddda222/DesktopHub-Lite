@@ -68,6 +68,7 @@ function cloneAppearanceDraft() {
   const base = { ...defaultIslandAppearance(), ...state.ui.islandAppearance }
   base.orcaTrackedAccountIds = normalizeTrackedAccountIds(base.orcaTrackedAccountIds)
   base.showOrcaAccounts = base.showOrcaAccounts ?? true
+  base.showAppNames = base.showAppNames !== false
   return base
 }
 
@@ -300,6 +301,53 @@ async function onToggleShowOrcaQuick(): Promise<void> {
   )
   if (!ok) {
     appearance.value.showOrcaAccounts = state.ui.islandAppearance.showOrcaAccounts ?? true
+  }
+}
+
+let latestShowAppNamesReq = 0
+
+/**
+ * 即时切换灵动岛应用网格名称显示：
+ * - 绕过 240ms 防抖与其他无关参数草稿校验，点击后立刻更新 store 并串行持久化；
+ * - 失败时仅在仍为最新请求时回滚草稿，杜绝快速连续切换时的乱序覆盖。
+ */
+async function onToggleShowAppNames(next: boolean): Promise<void> {
+  const normalized = Boolean(next)
+  const prev = appearance.value.showAppNames !== false
+  if (prev === normalized) return
+  const reqId = ++latestShowAppNamesReq
+  const wasDirty = dirty.value
+  suppressAutoSync = true
+  appearance.value.showAppNames = normalized
+  if (!wasDirty) {
+    applied.value = signature()
+  }
+  void nextTick(() => {
+    suppressAutoSync = false
+  })
+  failed.value = false
+  feedback.value = ''
+  try {
+    await saveIslandAppearancePatch({ showAppNames: normalized })
+    if (reqId === latestShowAppNamesReq && !dirty.value) {
+      syncState.value = 'synced'
+      syncMessage.value = ''
+    }
+  } catch (error) {
+    if (reqId === latestShowAppNamesReq) {
+      suppressAutoSync = true
+      appearance.value.showAppNames = state.ui.islandAppearance.showAppNames !== false
+      if (!wasDirty) {
+        applied.value = signature()
+      }
+      void nextTick(() => {
+        suppressAutoSync = false
+      })
+      failed.value = true
+      feedback.value = `应用失败：${String(error)}`
+      syncState.value = 'error'
+      syncMessage.value = String(error)
+    }
   }
 }
 
@@ -835,16 +883,19 @@ defineExpose({
           <button type="button" class="btn btn-sm" @click="rollbackInvalidDraft(false)">恢复已生效值</button>
         </div>
 
-        <div class="set-row">
+        <label class="set-row switch-row">
           <span class="set-text">
             <span class="set-label">应用网格显示名称</span>
           </span>
-          <MotionSwitch
+          <input
             :checked="appearance.showAppNames"
-            label="应用网格显示名称"
-            @toggle="appearance.showAppNames = !appearance.showAppNames"
+            class="sr-only"
+            type="checkbox"
+            aria-label="应用网格显示名称"
+            @change="onToggleShowAppNames(($event.target as HTMLInputElement).checked)"
           />
-        </div>
+          <MotionSwitch :checked="appearance.showAppNames" as-decorative />
+        </label>
         <label class="set-row switch-row">
           <span class="set-text">
             <span class="set-label">光轨舱门</span>
