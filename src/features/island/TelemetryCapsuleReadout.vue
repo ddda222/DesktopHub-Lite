@@ -311,7 +311,8 @@ onBeforeUnmount(() => {
 .telemetry-readout-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 .telemetry-readout-wrap.is-dense {
@@ -325,8 +326,9 @@ onBeforeUnmount(() => {
 }
 .tel-sep {
   font-style: normal;
-  opacity: 0.4;
-  margin: 0 1px;
+  line-height: 1;
+  opacity: 0.5;
+  margin: 0;
 }
 .tel-seg {
   display: inline-flex;
@@ -344,6 +346,7 @@ onBeforeUnmount(() => {
   font-style: normal;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
   color: var(--text-2);
 }
 .tel-pre.accent {
@@ -353,6 +356,7 @@ onBeforeUnmount(() => {
 .tel-val {
   color: var(--text);
   font-weight: 600;
+  line-height: 1;
   transition: color 180ms ease;
 }
 .tel-seg.level-warm .tel-val,
@@ -388,20 +392,22 @@ onBeforeUnmount(() => {
 
 /* 双环仪表 */
 .tel-ring-svg {
+  display: block;
   width: 13px;
   height: 13px;
   flex: none;
+  align-self: center;
   transform: rotate(-90deg);
 }
 .tel-ring-bg {
   fill: none;
-  stroke: color-mix(in srgb, var(--text) 18%, transparent);
-  stroke-width: 2.1;
+  stroke: color-mix(in srgb, var(--text) 32%, transparent);
+  stroke-width: 2.5;
 }
 .tel-ring-arc {
   fill: none;
   stroke: var(--tel-color);
-  stroke-width: 2.1;
+  stroke-width: 2.5;
   stroke-linecap: round;
   transition: stroke 220ms ease;
 }
