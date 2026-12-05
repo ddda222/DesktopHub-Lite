@@ -152,8 +152,7 @@ const styleThemeOptions: SegmentedOption<ThemeMode>[] = STYLE_THEME_MODES.map(va
     value,
     label: meta.label,
     badge: meta.badge,
-    tone: meta.isMaterial ? 'glass' : 'default',
-    dividerBefore: meta.isMaterial
+    tone: meta.isMaterial ? 'glass' : 'default'
   }
 })
 const motionOptions: { value: MotionMode; label: string }[] = MOTION_MODES.map(value => ({ value, label: MOTION_LABELS[value] }))
@@ -167,6 +166,8 @@ const directionOptions: { value: TranslateDirection; label: string }[] = [
 ]
 
 const overlayEl = ref<HTMLElement | null>(null)
+/** 输入模态：区分指针与键盘，避免程序化聚焦在鼠标操作时画出焦点环。 */
+const inputModality = ref<'pointer' | 'keyboard'>('pointer')
 
 const currentSectionLabel = computed(
   () => SETTINGS_NAV_ITEMS.find(item => item.id === activeSection.value)?.label ?? '设置'
@@ -595,6 +596,7 @@ let returnFocus: HTMLElement | null = null
 
 function handleKeys(event: KeyboardEvent): void {
   if (event.isComposing) return
+  inputModality.value = 'keyboard'
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     event.stopPropagation()
@@ -623,7 +625,8 @@ function handleKeys(event: KeyboardEvent): void {
 
 onMounted(() => {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  windowEl.value?.querySelector<HTMLButtonElement>('.nav-item.is-active')?.focus()
+  // 聚焦对话框容器而非导航按钮，避免程序化聚焦在鼠标打开时画出黑色焦点环；Tab 仍可进入导航。
+  overlayEl.value?.focus({ preventScroll: true })
   if (isDesktop) {
     void refreshDiscoveredApps()
     void scanDiscoveredApps(false)
@@ -641,10 +644,7 @@ onMounted(() => {
 function focusSettingsWindow(): void {
   if (!windowEl.value) return
   if (windowEl.value.contains(document.activeElement)) return
-  const target =
-    windowEl.value.querySelector<HTMLButtonElement>('.nav-item.is-active') ??
-    overlayEl.value
-  target?.focus({ preventScroll: true })
+  overlayEl.value?.focus({ preventScroll: true })
 }
 
 watch(() => state.ui.settingsOpen, open => {
@@ -677,8 +677,10 @@ onBeforeUnmount(() => {
     ref="overlayEl"
     class="overlay settings-ui"
     :class="{ 'is-standalone': props.standalone }"
+    :data-input-modality="inputModality"
     tabindex="-1"
     @click.self="handleCloseSettings()"
+    @pointerdown.capture="inputModality = 'pointer'"
     @keydown="handleKeys"
   >
     <div ref="windowEl" class="win" role="dialog" :aria-modal="!props.standalone" aria-labelledby="settings-title">
@@ -870,8 +872,8 @@ onBeforeUnmount(() => {
               <div class="card">
                 <div class="set-row set-row-stack theme-rows-block">
                   <span class="set-text">
-                    <span class="set-label">显示主题（一机五魂）</span>
-                    <span class="set-desc">基础深浅色与特色/材质主题严格互斥单选，立即同步到控制中台、小胶囊与展开面板。</span>
+                    <span class="set-label">显示主题与材质</span>
+                    <span class="set-desc">基础色与特色主题互斥，改动即时同步。</span>
                   </span>
                   <div class="theme-rows">
                     <div class="theme-row">
@@ -1668,8 +1670,8 @@ onBeforeUnmount(() => {
 }
 
 .theme-row-title {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text);
 }
 

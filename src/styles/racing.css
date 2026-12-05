@@ -123,10 +123,10 @@
   border-color: transparent;
   box-shadow: none;
 }
-:root[data-theme='racing'] .settings-ui .btn:focus-visible,
-:root[data-theme='racing'] .settings-ui .nav-item:focus-visible,
-:root[data-theme='racing'] .settings-ui .seg-item:focus-visible,
-:root[data-theme='racing'] .settings-ui .control:focus-visible {
+:root[data-theme='racing'] .settings-ui[data-input-modality='keyboard'] .btn:focus-visible,
+:root[data-theme='racing'] .settings-ui[data-input-modality='keyboard'] .nav-item:focus-visible,
+:root[data-theme='racing'] .settings-ui[data-input-modality='keyboard'] .seg-item:focus-visible,
+:root[data-theme='racing'] .settings-ui[data-input-modality='keyboard'] .control:focus-visible {
   outline: none;
   border-color: var(--rc-lap-yellow);
   box-shadow: inset 0 0 0 2px var(--rc-lap-yellow);
