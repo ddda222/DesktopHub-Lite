@@ -519,13 +519,14 @@ function onPanelKeydown(event: KeyboardEvent): void {
   color: var(--text);
   font: inherit;
   line-height: 1.55;
-  background: var(--surface-2);
+  background: var(--well-bg);
   border: 1px solid var(--line);
   border-radius: var(--r-card);
   resize: none;
+  box-shadow: var(--well-shadow);
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
-  transition: border-color var(--dur-fast) var(--ease);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .textarea::placeholder {
@@ -538,6 +539,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
 /* 键盘焦点：边框着色 + 全局 outline 收进边框内侧，避免出现双层焦点环 */
 .textarea:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow);
   border-color: var(--accent);
   outline-offset: -1px;
 }

@@ -142,10 +142,11 @@ function playExpandSweep(): void {
       }
     }
   })
+  // 2.2：收紧扫光至 ~0.22s、降低峰值不透明度，避免高亮度快进快出造成闪烁感
   breathTimeline
-    .to(el, { opacity: 0.86, duration: 0.09, ease: 'power2.out' }, 0)
-    .to(el, { strokeDashoffset: -totalLen * 0.85, duration: 0.42, ease: 'power2.out' }, 0)
-    .to(el, { opacity: 0, duration: 0.18, ease: 'power2.in' }, 0.24)
+    .to(el, { opacity: 0.46, duration: 0.07, ease: 'power2.out' }, 0)
+    .to(el, { strokeDashoffset: -totalLen * 0.85, duration: 0.22, ease: 'power2.out' }, 0)
+    .to(el, { opacity: 0, duration: 0.11, ease: 'power2.in' }, 0.11)
 }
 
 function applyObservedSize(nextW: number, nextH: number): void {

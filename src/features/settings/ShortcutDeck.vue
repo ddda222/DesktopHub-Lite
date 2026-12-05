@@ -42,6 +42,8 @@ export function findDuplicateShortcuts(model: Partial<FullShortcutModel>): Set<s
  * - 严格绑定设置中控台主题语义 token，完美融入一机五魂与浅/深色主题。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { gsap } from '@/lib/gsapMotion'
+import { state } from '@/store'
 
 const props = withDefaults(defineProps<{
   modelValue: FullShortcutModel
@@ -68,6 +70,21 @@ const recordingKey = ref<keyof FullShortcutModel | null>(null)
 const livePreview = ref<string[]>([])
 
 const duplicateKeys = computed(() => findDuplicateShortcuts(props.modelValue))
+
+/** 2.3：组合键刚进入冲突态时在对应行播放轻微拒绝摆动（复用 hubWiggleReject），而非每次重算都触发。 */
+const rowRefs: Partial<Record<keyof FullShortcutModel, HTMLElement | null>> = {}
+function setRowRef(key: keyof FullShortcutModel, el: Element | null): void {
+  rowRefs[key] = el as HTMLElement | null
+}
+watch(duplicateKeys, (next, prev) => {
+  if (state.ui.islandReducedMotion) return
+  for (const key of ['bar', 'clipboard', 'translation', 'ocr'] as const) {
+    const combo = (props.modelValue[key] ?? '').trim().toLowerCase()
+    if (!combo || !next.has(combo) || prev?.has(combo)) continue
+    const el = rowRefs[key]
+    if (el) gsap.fromTo(el, { x: 0 }, { x: 6, duration: 0.36, ease: 'hubWiggleReject', clearProps: 'transform' })
+  }
+})
 
 const isDefaultShortcuts = computed(() =>
   (['bar', 'clipboard', 'translation', 'ocr'] as const).every(
@@ -206,6 +223,7 @@ defineExpose({
     <div
       v-for="item in items"
       :key="item.key"
+      :ref="el => setRowRef(item.key, el as Element | null)"
       class="deck-row"
       :class="{
         'is-recording': recordingKey === item.key,

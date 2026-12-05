@@ -18,6 +18,7 @@ import {
   type NotchAnchor
 } from './notchPath'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
+import { computeModeNavBudget } from './modeNavBudget'
 import ApprovalPrompt from './ApprovalPrompt.vue'
 import OrcaActivityCard from './OrcaActivityCard.vue'
 import OcrResultPanel from '@/features/ocr/OcrResultPanel.vue'
@@ -1102,10 +1103,34 @@ const toolbarSignalCount = computed(() => {
 })
 /** 顶栏右侧状态信号组是否存在任一可见胶囊（用于按需渲染分组与竖线）。 */
 const hasToolbarSignals = computed(() => toolbarSignalCount.value > 0)
-/** 多信号并存或 85% 及以下缩放时启用紧凑信号模式，保障 .mode-nav 与最右侧窗口控制按钮 100% 可见可点。 */
-const compactToolbarSignals = computed(() => toolbarSignalCount.value >= 2 || expandedWidth.value < 480)
-/** 3 枚及以上信号同框或窄缩放时收起 .mode-nav 展开文字，防止导航栏与右侧工具区互抢宽度。 */
-const compactModeNavLabels = computed(() => toolbarSignalCount.value >= 3 || expandedWidth.value < 480)
+/** 打包信号当前是否携带较长文案（运行中「任务名 + mm:ss」倒计时），需要额外宽度预留——提前收敛为角标钮。 */
+const hasLongPackSignal = computed(() =>
+  (runTask.value.stage === 'running' || packHighlightTone.value !== null) &&
+  (viewingMail.value || ocrPanelOpen.value || page.value !== 'pack') &&
+  runTask.value.stage === 'running'
+)
+/** 当前实际选中（非邮件/Orca动态/识字详情遮蔽）的导航 section 标签文本，用于精确估算导航展开所需宽度。 */
+const selectedSectionLabel = computed(() => {
+  if (viewingMail.value || viewingOrcaActivity.value || ocrPanelOpen.value) return ''
+  return sections.find(section => section.value === page.value)?.label ?? ''
+})
+/** Round 13 Layer 2：确定性宽度预算公式（见 modeNavBudget.ts），替换此前的启发式布尔值。 */
+const modeNavBudget = computed(() => computeModeNavBudget({
+  expandedWidth: expandedWidth.value,
+  isSplit: isSplit.value,
+  gutter: expandedWidth.value < 440 ? 14 : 18,
+  toolbarSignalCount: toolbarSignalCount.value,
+  hasLongPackSignal: hasLongPackSignal.value,
+  showTranslateWindowButton: !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value && page.value === 'translation',
+  selectedSectionLabel: selectedSectionLabel.value,
+  variant: variant.value
+}))
+/** 多信号并存、长文案打包信号或预算不足时启用紧凑信号模式，保障 .mode-nav 与最右侧窗口控制按钮 100% 可见可点。 */
+const compactToolbarSignals = computed(() => modeNavBudget.value.compactToolbarSignals)
+/** 预算不足以容纳导航展开态 + 4px 安全余量时收起 .mode-nav 展开文字，防止导航栏与右侧工具区互抢宽度。 */
+const compactModeNavLabels = computed(() => modeNavBudget.value.compactModeNavLabels)
+/** 极窄预算时进入紧打包态：隐藏全部分隔线、按钮收窄至 22px、信号角标收窄至 20px。 */
+const isTightPack = computed(() => modeNavBudget.value.isTightPack)
 /** 点击顶栏识字按钮：有缓存时先回看上次结果，无缓存或面板已开时直接启动截图识字；右键始终重新截图。 */
 function handleOcrToolbarClick(): void {
   if (hasOcrCache.value) {
@@ -4565,7 +4590,7 @@ watch(() => filteredApps.value.map(item => item.id).join('|'), () => {
   void nextTick(() => playFlipSnapshot(snap, appGridEl.value, '.app-tile', pillTransition.value, { stagger: 0.01, maxItems: 36 }))
 }, { flush: 'pre' })
 
-watch([page, expanded, viewingMail, viewingOrcaActivity, ocrPanelOpen], () => {
+watch([page, expanded, viewingMail, viewingOrcaActivity, ocrPanelOpen, compactModeNavLabels], () => {
   const nav = modeNav.value
   if (!nav || motionReduced.value) return
   if (navFlipTween) {
@@ -5368,7 +5393,7 @@ onBeforeUnmount(() => {
             :class="{
               'is-dense-signals': compactToolbarSignals,
               'is-compact-nav': compactModeNavLabels,
-              'is-tight-pack': toolbarSignalCount >= 3 && expandedWidth < 480
+              'is-tight-pack': isTightPack
             }"
           >
             <nav ref="modeNav" class="mode-nav" aria-label="灵动岛功能" @mouseleave="cancelTabHover">
@@ -5878,9 +5903,10 @@ onBeforeUnmount(() => {
   isolation: isolate;
 }
 .island.shape-floating.variant-standard {
-  background: var(--surface-glass);
+  /* 2.2：叠加极克制表层渐变 + 1px 顶部内高光，避免纯色/全透明玻璃面板显得死板 */
+  background: var(--island-surface-grad), var(--surface-glass);
   backdrop-filter: var(--glass-backdrop);
-  box-shadow: var(--island-drop-shadow);
+  box-shadow: var(--island-drop-shadow), inset 0 1px 0 var(--island-top-sheen);
 }
 .island.shape-floating.variant-telemetry {
   background: var(--surface);
@@ -5986,9 +6012,10 @@ onBeforeUnmount(() => {
 }
 .island.shape-split.variant-standard .is-split-card {
   border-radius: 18px;
-  background: var(--surface-glass);
+  /* 2.2：同上——表层渐变 + 顶部内高光，使浮动卡片与主岛材质语言统一 */
+  background: var(--island-surface-grad), var(--surface-glass);
   backdrop-filter: var(--glass-backdrop);
-  box-shadow: var(--island-drop-shadow);
+  box-shadow: var(--island-drop-shadow), inset 0 1px 0 var(--island-top-sheen);
 }
 .island.shape-split.variant-telemetry .is-split-card {
   border-radius: 12px;
@@ -6430,7 +6457,7 @@ onBeforeUnmount(() => {
   gap: 6px; margin-bottom: 8px; padding: 0 0 7px; border-bottom: 1px solid var(--line);
   min-width: 0; overflow: visible;
 }
-.tools { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
+.tools { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; }
 .tool-group { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .tool-group.is-signals { min-width: 0; flex: 0 1 auto; }
 .tool-group.is-controls { flex: none; }
@@ -6502,15 +6529,21 @@ onBeforeUnmount(() => {
 .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text {
   max-width: 30px; overflow: hidden; text-overflow: ellipsis;
 }
-/* 85%/75% 极窄态且 3+ 信号并存：打包胶囊收为纯状态彩点钮，保障 6 枚导航与最右侧窗口控制钮 0px 溢出 */
-.toolbar.is-tight-pack .round-action { width: 26px; height: 26px; }
-.toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 23px; min-width: 23px; height: 23px; }
+/* 85%/75% 极窄态紧打包：隐藏全部分隔线、按钮收至 22px、信号/打包角标收至 20px，保障 6 枚导航与最右侧窗口控制钮 0px 溢出 */
+.toolbar.is-tight-pack { gap: 3px; }
+.toolbar.is-tight-pack .tools { gap: 2px; }
+.toolbar.is-tight-pack .tool-group { gap: 1px; }
+.toolbar.is-tight-pack .tool-group.is-signals.is-compact { gap: 1px; }
+.toolbar.is-tight-pack .tool-divider { display: none; }
+.toolbar.is-tight-pack .round-action { width: 22px; height: 22px; }
+.toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 20px; min-width: 20px; height: 20px; }
 .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill {
-  width: 23px; min-width: 23px; height: 23px; padding: 0; justify-content: center; gap: 0;
+  width: 20px; min-width: 20px; height: 20px; padding: 0; justify-content: center; gap: 0;
 }
 .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
+.toolbar.is-tight-pack .mode-nav { padding: 2px; gap: 1px; }
 .toolbar.is-tight-pack .mode-nav button,
-.toolbar.is-tight-pack .mode-nav button.selected { min-width: 22px; padding: 0 3px; }
+.toolbar.is-tight-pack .mode-nav button.selected { min-width: 22px; padding: 0 2px; gap: 0; }
 .toolbar-pack-pill {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px;
   border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
@@ -6536,11 +6569,11 @@ onBeforeUnmount(() => {
 }
 .round-action {
   position: relative;
-  display: grid; place-items: center; flex: none; width: 32px; height: 32px;
+  display: grid; place-items: center; flex: none; width: 30px; height: 30px;
   border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text-3);
   transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
-.nav-tools-divider { height: 20px; margin: 0 8px; align-self: center; }
+.nav-tools-divider { height: 20px; margin: 0 1px; align-self: center; }
 .narrow .nav-tools-divider,
 .toolbar.is-tight-pack .nav-tools-divider { display: none; }
 .tool-group.is-controls .round-action { color: var(--text-3); }
@@ -6609,9 +6642,18 @@ onBeforeUnmount(() => {
   background: var(--danger); box-shadow: 0 0 0 1.5px var(--surface); pointer-events: none; z-index: 2;
 }
 .variant-standard .app-tile {
+  /* 2.2：静止态给出克制边框，悬停时呈现「浮起」质感，按压时轻微下沉 */
   background: transparent;
-  border-color: transparent;
+  border-color: var(--line);
   box-shadow: none;
+}
+.variant-standard .app-tile:hover {
+  background: var(--tile-surface);
+  border-color: var(--line-strong);
+  box-shadow: inset 0 1px 0 var(--island-top-sheen), var(--tile-hover-shadow);
+}
+.variant-standard .app-tile:active {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
 }
 .app-name {
   width: 100%; font-size: 11px; line-height: 1.25; color: var(--text-2); text-align: center;
@@ -6862,7 +6904,7 @@ onBeforeUnmount(() => {
 }
 .variant-standard .mode-nav {
   background: var(--well-bg);
-  box-shadow: none;
+  box-shadow: var(--well-shadow);
   border: 1px solid var(--line);
 }
 .island .mode-nav::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
@@ -6874,13 +6916,15 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .variant-standard .mode-selection {
-  background: var(--text);
-  border-color: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  /* 2.2：由硬反色块改为「浮起实心胶囊」——复用 --tile-surface + 1px 顶部内高光 + --seg-thumb-shadow，
+     边框叠加克制 --accent 暗示色，替代此前的生硬整块反色 */
+  background: var(--tile-surface);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+  box-shadow: inset 0 1px 0 var(--island-top-sheen), var(--seg-thumb-shadow, 0 1px 3px rgba(0, 0, 0, 0.2));
 }
 .mode-nav button {
   position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 0;
-  height: 30px; min-width: 32px; padding: 0 7px; border-radius: 8px; color: var(--text-2); font-size: 12.5px;
+  height: 30px; min-width: 30px; padding: 0 5px; border-radius: 8px; color: var(--text-2); font-size: 12.5px;
   transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 .mode-nav button > svg,
@@ -6889,9 +6933,9 @@ onBeforeUnmount(() => {
   max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; font-size: 12px; font-weight: 650;
   transition: opacity 140ms ease;
 }
-.mode-nav button.selected { gap: 5px; padding: 0 10px; color: var(--text); font-weight: 650; }
-.variant-standard .mode-nav button.selected { color: var(--surface); }
-.variant-standard .mode-nav button.selected svg { color: var(--surface); }
+.mode-nav button.selected { gap: 4px; padding: 0 8px; color: var(--text); font-weight: 650; }
+.variant-standard .mode-nav button.selected { color: var(--text); }
+.variant-standard .mode-nav button.selected svg { color: var(--text); }
 .mode-nav button.selected .mode-label { max-width: 64px; opacity: 1; }
 .toolbar.is-compact-nav .mode-nav button,
 .toolbar.is-compact-nav .mode-nav button.selected { min-width: 26px; padding: 0 4px; gap: 0; }
@@ -7307,7 +7351,25 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 }
 .variant-pixel .toolbar { border-bottom: 0; margin-bottom: 8px; padding-bottom: 2px; }
 .variant-pixel .mode-selection { display: none; }
-.variant-pixel .mode-nav { gap: 4px; padding: 2px 2px 5px; }
+.variant-pixel .mode-nav { gap: 2px; padding: 2px 2px 5px; }
+.variant-pixel .mode-nav button { min-width: 30px; padding: 0 4px; }
+.variant-pixel .mode-nav button.selected { padding: 0 6px; }
+/* Layer 3：窄态兜底——compact-nav / tight-pack / narrow 下 variant-pixel 需比通用规则更紧，避免像素变体额外视觉余量下仍溢出 */
+.variant-pixel .toolbar.is-compact-nav .mode-nav,
+.variant-pixel .toolbar.is-tight-pack .mode-nav,
+.narrow.variant-pixel .mode-nav { gap: 1px; padding: 2px 2px 4px; }
+.variant-pixel .toolbar.is-compact-nav .mode-nav button,
+.variant-pixel .toolbar.is-compact-nav .mode-nav button.selected,
+.narrow.variant-pixel .mode-nav button,
+.narrow.variant-pixel .mode-nav button.selected { min-width: 24px; padding: 0 2px; gap: 0; }
+.variant-pixel .toolbar.is-tight-pack .mode-nav button,
+.variant-pixel .toolbar.is-tight-pack .mode-nav button.selected {
+  min-width: 22px; padding: 0 1px; gap: 0; border-width: 1px; box-shadow: 0 2px 0 #0f0d1a;
+}
+.variant-pixel .toolbar.is-tight-pack .round-action,
+.variant-pixel .toolbar.is-tight-pack .signal-pill {
+  border-width: 1px; box-shadow: 0 2px 0 #0f0d1a;
+}
 .variant-pixel .mode-nav button,
 .variant-pixel .round-action,
 .variant-pixel .signal-pill {

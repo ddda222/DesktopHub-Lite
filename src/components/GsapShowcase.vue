@@ -775,8 +775,8 @@ onBeforeUnmount(() => {
   padding: 14px;
   border-radius: 16px;
   border: 1px solid var(--line);
-  background: var(--surface-2);
-  box-shadow: var(--control-shadow);
+  background: var(--tile-surface);
+  box-shadow: var(--tile-shadow);
 }
 
 .lab-wide {
@@ -845,9 +845,9 @@ onBeforeUnmount(() => {
   min-height: 132px;
   padding: 10px;
   border-radius: 12px;
-  background: var(--recess-bg);
+  background: var(--well-bg);
   border: 1px solid var(--line);
-  box-shadow: var(--recess-shadow);
+  box-shadow: var(--well-shadow);
 }
 
 .tl-shell {
@@ -928,9 +928,9 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding: 10px 14px;
   border-radius: 12px;
-  background: var(--recess-bg);
+  background: var(--well-bg);
   border: 1px solid var(--line);
-  box-shadow: var(--recess-shadow);
+  box-shadow: var(--well-shadow);
 }
 
 .morph-svg {
@@ -952,9 +952,9 @@ onBeforeUnmount(() => {
   height: 76px;
   padding: 8px;
   border-radius: 14px;
-  background: var(--recess-bg);
+  background: var(--well-bg);
   border: 1px solid var(--line);
-  box-shadow: var(--recess-shadow);
+  box-shadow: var(--well-shadow);
   overflow: hidden;
 }
 
@@ -1006,9 +1006,9 @@ onBeforeUnmount(() => {
   min-height: 76px;
   padding: 12px;
   border-radius: 12px;
-  background: var(--recess-bg);
+  background: var(--well-bg);
   border: 1px solid var(--line);
-  box-shadow: var(--recess-shadow);
+  box-shadow: var(--well-shadow);
   overflow: hidden;
 }
 
@@ -1089,9 +1089,9 @@ onBeforeUnmount(() => {
   min-height: 96px;
   padding: 16px 10px 12px;
   border-radius: 12px;
-  background: var(--recess-bg);
+  background: var(--well-bg);
   border: 1px solid var(--line);
-  box-shadow: var(--recess-shadow);
+  box-shadow: var(--well-shadow);
 }
 
 .curve-pill {
@@ -1116,9 +1116,9 @@ onBeforeUnmount(() => {
   place-items: center;
   min-height: 96px;
   border-radius: 12px;
-  background: var(--recess-bg);
+  background: var(--well-bg);
   border: 1px solid var(--line);
-  box-shadow: var(--recess-shadow);
+  box-shadow: var(--well-shadow);
   overflow: hidden;
 }
 
@@ -1160,9 +1160,9 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border-radius: 12px;
   padding: 8px;
-  background: var(--recess-bg);
+  background: var(--well-bg);
   border: 1px solid var(--line);
-  box-shadow: var(--recess-shadow);
+  box-shadow: var(--well-shadow);
 }
 
 .burst-layer {

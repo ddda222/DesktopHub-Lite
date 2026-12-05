@@ -2125,12 +2125,13 @@ function openDetectedUrl(url: string): void {
 }
 
 .mode-seg-pill {
+  /* 2.2：与其他「浮起实心」控件统一材质语言，复用 --tile-shadow 替代硬编码阴影 */
   position: absolute;
   inset: 0;
   z-index: 0;
   border-radius: calc(var(--r-chip, 8px) - 2px);
   background: var(--tile-surface);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 1px 0 var(--island-top-sheen), var(--tile-shadow);
   border: 1px solid var(--line);
   pointer-events: none;
 }
@@ -2175,6 +2176,7 @@ function openDetectedUrl(url: string): void {
 }
 
 .search {
+  /* 2.2：静止态即呈递归内凹「well」质感，而非仅聚焦态才切换底色 */
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -2182,9 +2184,10 @@ function openDetectedUrl(url: string): void {
   gap: 6px;
   height: 30px;
   padding: 0 9px;
-  background: var(--surface-2);
+  background: var(--well-bg);
   border: 1px solid transparent;
   border-radius: var(--r-chip, 8px);
+  box-shadow: var(--well-shadow);
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
@@ -2194,6 +2197,7 @@ function openDetectedUrl(url: string): void {
 
 .search:focus-within {
   background: var(--well-bg);
+  box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow);
   border-color: var(--accent);
 }
 

@@ -920,14 +920,24 @@ defineExpose({
 }
 
 .bento-card {
+  /* 2.3：浅色主题下卡片曾比纸面背景更暗（--surface-2），改为纯白 --tile-surface 浮起卡片；
+     深色主题叠加顶部 1px 高光，营造与纸面/画布的清晰层级区分 */
   padding: 16px 18px;
   border-radius: var(--bench-radius, 12px);
-  background: var(--surface-2);
+  background: var(--tile-surface);
   border: 1px solid var(--line);
+  box-shadow: var(--tile-shadow);
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+:root[data-theme='dark'] .bento-card,
+:root[data-theme='light'] .bento-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--tile-shadow);
+}
+:root[data-theme='light'] .bento-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--tile-shadow);
 }
 
 .bento-hero :deep(.card) {
@@ -974,6 +984,9 @@ defineExpose({
 }
 
 .spec-chip {
+  /* 2.3：拨号盘式 spec-chip 增加内凹 well 背衬，与设置页其余「可读数」控件材质一致；数字保持 tabular-nums 对齐 */
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
   flex: 1 1 110px;
   min-width: 0;
   display: flex;
@@ -1009,6 +1022,7 @@ defineExpose({
   font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -1017,8 +1031,10 @@ defineExpose({
 }
 
 .zone-card {
+  /* 2.3：与 .bento-card 同一纪律——raised --tile-surface 卡片，深浅主题各自叠加顶部高光 */
   margin-top: 0;
   padding: 4px 18px;
+  box-shadow: var(--tile-shadow);
   border: 1px solid var(--line);
   border-radius: var(--bench-radius, 12px);
   background: var(--surface-2);

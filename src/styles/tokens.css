@@ -127,6 +127,8 @@
   --thumb-bg: #272b35;
   --island-rim: rgba(255, 255, 255, 0.11);
   --island-top-sheen: rgba(255, 255, 255, 0.14);
+  /* 2.1：面板表层极克制纵向渐变（~3% 亮度跨度），叠加于 --surface-glass 之上，避免纯色大面积死板 */
+  --island-surface-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 65%);
   --island-hem-a: rgba(210, 224, 245, 0.18);
   --island-hem-b: rgba(139, 184, 255, 0.52);
   --seg-thumb-shadow: 0 2px 5px rgba(0, 0, 0, 0.36);
@@ -191,6 +193,8 @@
   --thumb-bg: #e4e0d8;
   --island-rim: rgba(0, 0, 0, 0.1);
   --island-top-sheen: rgba(255, 255, 255, 0.88);
+  /* 2.1：暖纸面板极克制纵向渐变（~3% 亮度跨度），叠加于 --surface-glass 之上 */
+  --island-surface-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(24, 21, 17, 0.02) 65%);
   --island-hem-a: rgba(37, 99, 235, 0.14);
   --island-hem-b: rgba(37, 99, 235, 0.42);
   --seg-thumb-shadow: 0 1px 4px rgba(24, 21, 17, 0.14);
