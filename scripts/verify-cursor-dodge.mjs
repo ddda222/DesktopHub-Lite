@@ -319,11 +319,13 @@ test('方案 A 避让舞台宽度计算：center 双向/left&right 单向预留�
 test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台宽度回归核验', () => {
   const islandSrc = readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
   const dodgeComposableSrc = readFileSync(new URL('../src/features/island/composables/useCursorDodge.ts', import.meta.url), 'utf8')
+  const geometryComposableSrc = readFileSync(new URL('../src/features/island/composables/useIslandGeometry.ts', import.meta.url), 'utf8')
+  const interactionComposableSrc = readFileSync(new URL('../src/features/island/composables/useIslandInteraction.ts', import.meta.url), 'utf8')
   // 热修复：computeDesktopStageSize 必须纳入 dodgeStageMinWidth，并在 avoidFullscreen/锚点变更时同步更新舞台
   assert.match(dodgeComposableSrc, /computeDodgeStageMinWidth\(/)
   assert.match(islandSrc, /dodgeStageMinWidth\.value/)
   assert.match(dodgeComposableSrc, /dodgeSlidingOut/)
-  assert.match(islandSrc, /dodgeSlidingOut/)
+  assert.match(geometryComposableSrc, /dodgeSlidingOut/)
   // P1-1：前端接收避让事件必须做 stateSeq 单调校验
   assert.match(dodgeComposableSrc, /shouldAcceptDodgeStateSeq\(next\.stateSeq,\s*lastAppliedDodgeSeq\)/)
   // P1-2：!context.enabled 本地复位分支必须立即调用 queueGeometry() 刷新 HRGN
@@ -332,11 +334,11 @@ test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台
   assert.match(resetBranch[0], /queueGeometry\(\)/)
   assert.match(resetBranch[0], /lastDomPointer\s*=\s*null/)
   // P1-3：回弹过渡期使用确定性水平并集包络 computeDodgeReturnEnvelope，避免半途 getBoundingClientRect 裁切
-  assert.match(islandSrc, /computeDodgeReturnEnvelope\(capsuleBaseRect\.value,\s*rectW,\s*lastDodgeOffsetPx\)/)
+  assert.match(geometryComposableSrc, /computeDodgeReturnEnvelope\(capsuleBaseRect\.value,\s*rectW,\s*lastDodgeOffsetPx\)/)
   assert.match(islandSrc, /@transitionend="onDodgeTransitionEnd"/)
   // P1-5：leave() 与 onMouseLeave() 均显式清空 lastDomPointer = null
-  const leaveFn = islandSrc.match(/function leave\(\): void \{[\s\S]*?\n\}/)
-  const mouseLeaveFn = islandSrc.match(/function onMouseLeave\(\): void \{[\s\S]*?\n\}/)
+  const leaveFn = interactionComposableSrc.match(/function leave\(\): void \{[\s\S]*?\n  \}/)
+  const mouseLeaveFn = interactionComposableSrc.match(/function onMouseLeave\(\): void \{[\s\S]*?\n  \}/)
   assert.ok(leaveFn && mouseLeaveFn, '缺少 leave/onMouseLeave 函数')
   assert.match(leaveFn[0], /lastDomPointer\s*=\s*null/)
   assert.match(mouseLeaveFn[0], /lastDomPointer\s*=\s*null/)
@@ -348,8 +350,8 @@ test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台
   const boldVariantsCss = readFileSync(new URL('../src/features/island/bold-variants.css', import.meta.url), 'utf8')
   assert.doesNotMatch(boldVariantsCss, /\.dodge-sliding|\.island-hit-area\s*\{/)
   // 第九轮热修复防回归：方案 A 舞台扩容清除旧收缩阻断标记，拖动自愈与贴顶 0px topMargin 完备
-  assert.match(islandSrc, /if\s*\(stageGrowing\s*\|\|\s*resetWatermark\)\s*\{\s*geometryShrinking\s*=\s*false/)
-  assert.match(islandSrc, /if\s*\(windowDragging\.value\s*&&\s*!\(event\.buttons\s*&\s*1\)\)/)
+  assert.match(geometryComposableSrc, /if\s*\(stageGrowing\s*\|\|\s*resetWatermark\)\s*\{\s*geometryShrinking\s*=\s*false/)
+  assert.match(interactionComposableSrc, /if\s*\(windowDragging\.value\s*&&\s*!\(event\.buttons\s*&\s*1\)\)/)
   assert.match(islandSrc, /topMargin:\s*\(\)\s*=>\s*\(isDockedTop\.value\s*\?\s*0\s*:\s*8\)/)
   const dragSrc = readFileSync(new URL('../src/lib/useWindowDrag.ts', import.meta.url), 'utf8')
   assert.match(dragSrc, /lostpointercapture/)

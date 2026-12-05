@@ -13,7 +13,15 @@ vm.runInNewContext(storeThemesMod, storeThemesCtx)
 const normalizeThemeMode = storeThemesCtx.exports.normalizeThemeMode
 function subject(names, bindings, declarations = '', text = source) {
   const file = ts.createSourceFile('subject.ts', text, ts.ScriptTarget.Latest, true)
-  const bodies = file.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text)).map(node => node.getText(file))
+  const found = new Map()
+  const visit = node => {
+    if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text) && !found.has(node.name.text)) {
+      found.set(node.name.text, node.getText(file))
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  const bodies = names.map(name => found.get(name)).filter(Boolean)
   assert.equal(bodies.length, names.length)
   const script = ts.transpileModule(declarations + '\n' + bodies.join('\n') + '\nexports.test = { ' + names.join(',') + ' }', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const context = { exports: {}, isDesktop: true, pushToast() {}, normalizeThemeMode, ...bindings }
@@ -432,8 +440,7 @@ await test('bootstrap 失败后可再次重试，且支持已就绪与在途期�
   assert.equal(appCalls, 4)
 })
 await test('灵动岛 sendGeometry 命中同键值去重后不会锁死，后续展开与切页 HRGN 仍可下发', async () => {
-  const islandVue = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
-  const islandScript = islandVue.split('<script setup lang="ts">')[1].split('</script>')[0]
+  const geometrySource = fs.readFileSync(new URL('../src/features/island/composables/useIslandGeometry.ts', import.meta.url), 'utf8')
   const calls = []
   const api = subject(
     ['sendGeometry', '__enqueue'],
@@ -443,7 +450,7 @@ await test('灵动岛 sendGeometry 命中同键值去重后不会锁死，后续
       }
     },
     'let disposed = false; let sending = false; let sendingPromise: Promise<void> | null = null; let sent = ""; let queued: any = undefined;',
-    islandScript + '\nfunction __enqueue(v: any) { queued = v }'
+    geometrySource + '\nfunction __enqueue(v: any) { queued = v }'
   )
   api.__enqueue({ width: 504, height: 620, regions: [{ x: 106, y: 2, width: 292, height: 34, radius: 4 }] })
   await api.sendGeometry()
@@ -591,8 +598,7 @@ await test('notchPath 单路径几何覆盖四大主力主题与全停靠边，�
   }
 })
 await test('appendNotchRegions 靠左/靠右停靠补齐贴屏侧 90° 直角底角带且总区域数满足 <= 6 限制', () => {
-  const islandVue = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
-  const islandScript = islandVue.split('<script setup lang="ts">')[1].split('</script>')[0]
+  const geometrySource = fs.readFileSync(new URL('../src/features/island/composables/useIslandGeometry.ts', import.meta.url), 'utf8')
   const topEarMetrics = { value: { earLeft: 0, earRight: 16, earHeight: 16, bottomCorner: 18 } }
   const notchAnchor = { value: 'left' }
   const variant = { value: 'standard' }
@@ -600,7 +606,7 @@ await test('appendNotchRegions 靠左/靠右停靠补齐贴屏侧 90° 直角底
     ['pushSafeRegion', 'appendNotchRegions'],
     { topEarMetrics, notchAnchor, variant },
     '',
-    islandScript
+    geometrySource
   )
   const rect = { left: 0, top: 0, width: 560, height: 620 }
   const box = { left: 0, top: 0, width: 520, height: 320 }
@@ -863,9 +869,9 @@ await test('翻译切换方向保留已有译文上下文，OCR 收起保留结�
 })
 
 await test('split 悬浮卡片展开稳态彻底退出离屏合成层且保持全整数像素坐标对齐', () => {
-  const islandVue = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const layoutSource = fs.readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
+  const geometrySource = fs.readFileSync(new URL('../src/features/island/composables/useIslandGeometry.ts', import.meta.url), 'utf8')
   const islandBaseCss = fs.readFileSync(new URL('../src/features/island/styles/island-base.css', import.meta.url), 'utf8')
-  const islandScript = islandVue.split('<script setup lang="ts">')[1].split('</script>')[0]
 
   // 1) CSS：.island-body-shell.is-split-card 不得声明常驻 will-change（仅在 .moving / .dismiss-dragging 期间短暂启用）
   const splitCardCss = islandBaseCss.match(/\.island-body-shell\.is-split-card\s*\{[^}]*\}/)?.[0] ?? ''
@@ -879,11 +885,11 @@ await test('split 悬浮卡片展开稳态彻底退出离屏合成层且保持�
   assert.ok(!/translateX\(-50%\)/.test(hitAreaCss), '.island-hit-area 居中不得使用 translateX(-50%)')
 
   // 3) 垂直间距与顶栏高度在 100%/125%/150%/175%/200% DPI 下保持全整数物理像素（卡片顶边为 4 的倍数）
-  const gapMatch = islandScript.match(/const\s+SPLIT_GAP\s*=\s*(\d+)/)
+  const gapMatch = layoutSource.match(/const\s+SPLIT_GAP\s*=\s*(\d+)/)
   assert.ok(gapMatch, '应声明 SPLIT_GAP 常量')
   const splitGap = Number(gapMatch[1])
   assert.equal(splitGap % 2, 0, `SPLIT_GAP 应为偶数像素，当前为 ${splitGap}`)
-  const heightsMatch = islandScript.match(/const\s+splitTopExpandedHeights[^=]*=\s*\{([^}]+)\}/)
+  const heightsMatch = layoutSource.match(/const\s+splitTopExpandedHeights[^=]*=\s*\{([^}]+)\}/)
   assert.ok(heightsMatch, '应声明 splitTopExpandedHeights')
   for (const [, name, valStr] of heightsMatch[1].matchAll(/(\w+)\s*:\s*(\d+)/g)) {
     const cardTopY = Number(valStr) + splitGap
@@ -916,7 +922,7 @@ await test('split 悬浮卡片展开稳态彻底退出离屏合成层且保持�
       dismissSession: undefined
     },
     "const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange';",
-    islandScript
+    geometrySource
   )
   api.applyShellImmediate()
   const cardCalls = setCalls.filter(item => item.el === fakeCard)
@@ -1552,10 +1558,12 @@ await test('第六轮复审回归：脉冲悬停继承暂停、directJumpHold �
 
 await test('第六轮二次复审回归：activateCapsule 直跳锁、右键快捷菜单移除、LiquidSkin 圆角同步与脉冲/刷新边界收口', () => {
   const { islandSource, allSource } = readIslandAggregatedSources()
+  const interactionSource = fs.readFileSync(new URL('../src/features/island/composables/useIslandInteraction.ts', import.meta.url), 'utf8')
+  const layoutSource = fs.readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
   const liquidSkinSource = fs.readFileSync(new URL('../src/features/island/motion/LiquidSkin.vue', import.meta.url), 'utf8')
 
   // 1) activateCapsule 不在 expand(true, true) 前提前清空浮卡，仅在 if (expanded.value) 分支清理
-  const activateMatch = islandSource.match(/function activateCapsule[\s\S]*?\n\}/)
+  const activateMatch = interactionSource.match(/function activateCapsule[\s\S]*?\n  \}/)
   assert.ok(activateMatch, '应存在 activateCapsule 函数')
   const activateBody = activateMatch[0]
   const expandedBranchIdx = activateBody.indexOf('if (expanded.value)')
@@ -1574,10 +1582,10 @@ await test('第六轮二次复审回归：activateCapsule 直跳锁、右键快�
   const liquidSkinBlock = islandSource.match(/<LiquidSkin\s+v-if="!isSplit"[\s\S]*?\/>/)
   assert.ok(liquidSkinBlock && liquidSkinBlock[0].includes(':radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"'), '主壳体 LiquidSkin 应透传 radius')
   assert.ok(islandSource.includes(':corner-radius="floatingShellRadius[variant]"'), 'split 分体卡片 GlassLight 应使用固定卡片圆角查表')
-  assert.ok(islandSource.includes('standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,') && islandSource.includes('floatingShellRadius'), 'floatingShellRadius 应保持既有各变体圆角数值')
+  assert.ok(layoutSource.includes('standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,') && layoutSource.includes('floatingShellRadius'), 'floatingShellRadius 应保持既有各变体圆角数值')
 
   // 4) suppressed 清空悬停态时恢复脉冲倒计时；手动刷新返回空列表时保留缓存账号
-  const suppressedMatch = islandSource.match(/watch\(suppressed,[\s\S]*?\n\}\)/)
+  const suppressedMatch = interactionSource.match(/watch\(suppressed,[\s\S]*?\n  \}\)/)
   assert.ok(suppressedMatch && suppressedMatch[0].includes('pausePulseCountdown(false)'), 'watch(suppressed) 应恢复脉冲倒计时')
   const orcaAccountsSource = fs.readFileSync(new URL('../src/features/island/composables/useOrcaAccounts.ts', import.meta.url), 'utf8')
   const refreshMatch = orcaAccountsSource.match(/async function handleRefreshOrcaAccounts[\s\S]*?\n  \}/)

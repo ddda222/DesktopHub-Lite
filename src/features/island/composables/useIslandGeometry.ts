@@ -1,0 +1,1664 @@
+import { nextTick, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
+import type { MailNotice } from '@/features/mail/mail'
+import { resizeBar, type BarRegion } from '@/lib/desktop/desktop'
+import type { HubApp } from '@/lib/desktop/types'
+import {
+  animateFlipFromState,
+  animateScrambleText,
+  captureFlipSnapshot,
+  Flip,
+  gsap,
+  playFlipSnapshot
+} from '@/lib/gsapMotion'
+import type { IslandShape } from '@/lib/islandShapes'
+import type { MotionMode } from '@/lib/motions'
+import type { GsapTransitionSpec, MotionPreset } from '@/lib/motionPresets'
+import { state } from '@/store'
+import { clampDodgedRegionX, computeDodgeReturnEnvelope, type LogicalRect } from '../cursorDodge'
+import {
+  advanceMotionEnvelope,
+  resolveThreeStageSpring,
+  shouldBypassShellMotion,
+  type MotionEnvelope
+} from '../motionEnvelope'
+import type { IslandVariant } from '../motion/LiquidSkin.vue'
+import type { NotchAnchor } from '../notchPath'
+import type { CapsuleStatusView } from './useCapsuleTelemetry'
+import { CLEAR_RESTING_LAYER_PROPS, SPLIT_GAP } from './useIslandLayout'
+
+export interface DismissDragSession {
+  pointerId: number
+  handle: HTMLButtonElement
+  startX: number
+  startY: number
+  baseOffsetY: number
+  moved: boolean
+  samples: { y: number; ts: number }[]
+  lastOffsetY: number
+}
+
+/** 展开稳态清除合成层与滤镜内联属性，防止高 DPI WebView2 锁死离屏光栅化层导致文字与图片发虚。 */
+export function clearRestingLayerProps(el: HTMLElement | null | undefined, opacity?: number): void {
+  if (!el) return
+  gsap.set(el, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+  if (opacity !== undefined) gsap.set(el, { opacity })
+}
+
+export interface UseIslandGeometryOptions {
+  /** 是否处于桌面原生运行环境。 */
+  isDesktop: boolean
+  /** 灵动岛外层视口元素。 */
+  viewport: Ref<HTMLElement | null>
+  /** 灵动岛命中区根元素。 */
+  element: Ref<HTMLElement | null>
+  /** 主外壳面板元素。 */
+  panel: Ref<HTMLElement | null>
+  /** 顶壳容器元素（split 母舰顶栏）。 */
+  topShellEl: Ref<HTMLElement | null>
+  /** 底卡容器元素（split 悬浮卡片）。 */
+  cardShellEl: Ref<HTMLElement | null>
+  /** 微信提醒条元素。 */
+  attentionEl: Ref<HTMLElement | null>
+  /** 胶囊主文案元素。 */
+  capsuleTextEl: Ref<HTMLElement | null>
+  /** 胶囊状态文字元素（用于乱码动效）。 */
+  capsuleStatusLabelEl: Ref<HTMLElement | null>
+  /** 一键验证码文字元素（用于乱码动效）。 */
+  quickCodeTextEl: Ref<HTMLElement | null>
+  /** 展开态顶栏包裹元素。 */
+  chrome: Ref<HTMLElement | null>
+  /** 展开态正文包裹元素。 */
+  content: Ref<HTMLElement | null>
+  /** 常规功能页容器元素。 */
+  ordinaryPaneEl: Ref<HTMLElement | null>
+  /** 顶栏模式导航容器元素。 */
+  modeNav: Ref<HTMLElement | null>
+  /** 应用网格容器元素。 */
+  appGridEl: Ref<HTMLElement | null>
+  /** 当前外壳主题变体。 */
+  variant: Ref<IslandVariant>
+  /** 当前外壳形态。 */
+  islandShape: ComputedRef<IslandShape>
+  /** 是否为悬浮形态。 */
+  isFloating: ComputedRef<boolean>
+  /** 是否为贴顶一体刘海形态。 */
+  isNotch: ComputedRef<boolean>
+  /** 是否为贴顶分层形态。 */
+  isSplit: ComputedRef<boolean>
+  /** 是否为贴顶形态（notch / split）。 */
+  isDockedTop: ComputedRef<boolean>
+  /** 当前停靠锚点。 */
+  notchAnchor: ComputedRef<NotchAnchor>
+  /** 当前是否处于展开态。 */
+  expanded: ComputedRef<boolean>
+  /** 当前是否处于细线态。 */
+  tucked: ComputedRef<boolean>
+  /** 当前是否处于全屏抑制态。 */
+  suppressed: ComputedRef<boolean>
+  /** 当前是否处于减弱动效模式。 */
+  motionReduced: ComputedRef<boolean>
+  /** 系统减弱动效开关。 */
+  reducedMotion: Ref<boolean>
+  /** 动效档位。 */
+  motionMode: ComputedRef<MotionMode>
+  /** 合并后的动效预设。 */
+  motionPreset: ComputedRef<MotionPreset>
+  /** 展开时长（ms）。 */
+  expandMs: ComputedRef<number>
+  /** 收起时长（ms）。 */
+  collapseMs: ComputedRef<number>
+  /** 外壳过渡规格。 */
+  shellTransition: ComputedRef<GsapTransitionSpec>
+  /** 胶囊滑块过渡规格。 */
+  pillTransition: ComputedRef<GsapTransitionSpec>
+  /** 页面切换过渡规格。 */
+  paneTransition: ComputedRef<GsapTransitionSpec>
+  /** 正文显隐过渡规格。 */
+  contentRevealTransition: ComputedRef<GsapTransitionSpec>
+  /** 正文隐藏初始姿态。 */
+  contentHiddenPose: ComputedRef<{ opacity: number; y: number; scaleX: number; scaleY: number; filter?: string }>
+  /** 常规页切换入场姿态。 */
+  paneInitial: ComputedRef<false | { opacity: number; x: number; y: number; scaleX: number; scaleY: number }>
+  /** 胶囊文案过渡规格。 */
+  capsuleTextTransition: ComputedRef<GsapTransitionSpec>
+  /** 几何过渡进行中标记。 */
+  geometryMoving: Ref<boolean>
+  /** 展开→收起过渡进行中标记。 */
+  closingFromExpanded: Ref<boolean>
+  /** 切页动画进行中标记。 */
+  pageSwitching: Ref<boolean>
+  /** 获取切页持续时长（ms）。 */
+  pageSwitchDuration: () => number
+  /** 顶壳宽度。 */
+  topShellWidth: ComputedRef<number>
+  /** 顶壳高度。 */
+  topShellHeight: ComputedRef<number>
+  /** split 卡片宽度。 */
+  splitCardWidth: ComputedRef<number>
+  /** split 卡片高度。 */
+  splitCardHeight: ComputedRef<number>
+  /** 外壳可见高度。 */
+  visibleHeight: ComputedRef<number>
+  /** 外壳圆角半径。 */
+  cornerRadius: ComputedRef<number>
+  /** 贴顶耳翼几何尺寸。 */
+  topEarMetrics: ComputedRef<{ earLeft: number; earRight: number; earHeight: number; bottomCorner: number }>
+  /** 展开态最大外宽。 */
+  expandedOuterWidth: ComputedRef<number>
+  /** 当前外壳包围盒目标尺寸。 */
+  bounds: ComputedRef<{ width: number; height: number }>
+  /** 桌面端稳态定帧窗口尺寸计算函数。 */
+  computeDesktopStageSize: (target: { width: number; height: number }, currentHeight?: number, currentWidth?: number) => { width: number; height: number }
+  /** 桌面舞台尺寸 ref。 */
+  viewportSize: Ref<{ width: number; height: number }>
+  /** 测量的正文高度。 */
+  contentHeight: Ref<number>
+  /** 测量的顶栏高度。 */
+  chromeHeight: Ref<number>
+  /** 测量的微信提醒条高度。 */
+  attentionHeight: Ref<number>
+  /** 当前功能页。 */
+  page: ComputedRef<typeof state.ui.islandPage>
+  /** 阻塞直答/审批项。 */
+  blockingApproval: ComputedRef<unknown>
+  /** 正在查看邮件视图。 */
+  viewingMail: ComputedRef<boolean>
+  /** 邮件面板开关。 */
+  mailSelected: Ref<boolean>
+  /** 正在查看 Orca 动态视图。 */
+  viewingOrcaActivity: ComputedRef<boolean>
+  /** Orca 动态开关。 */
+  orcaActivityOpen: Ref<boolean>
+  /** 正在查看 OCR 识字结果视图。 */
+  ocrPanelOpen: ComputedRef<boolean>
+  /** 是否进入顶栏紧凑图标模式。 */
+  compactModeNavLabels: ComputedRef<boolean>
+  /** 胶囊是否为提醒态。 */
+  isNoticeStatus: ComputedRef<boolean>
+  /** 活跃通知脉冲横幅。 */
+  activePulseBanner: ComputedRef<unknown>
+  /** 是否显示收起态一键验证码浮钮。 */
+  showQuickCode: ComputedRef<boolean>
+  /** 最新邮件验证码对象。 */
+  quickMailCode: ComputedRef<MailNotice | null>
+  /** 胶囊状态对象。 */
+  capsuleStatus: ComputedRef<CapsuleStatusView>
+  /** 过滤后的应用列表。 */
+  filteredApps: ComputedRef<HubApp[]>
+  /** 当前鼠标是否悬停。 */
+  hovering: Ref<boolean>
+  /** 避让舞台最小宽度。 */
+  dodgeStageMinWidth: ComputedRef<number>
+  /** 避让有效偏移量。 */
+  effectiveDodgeOffsetPx: ComputedRef<number>
+  /** 避让视觉过渡标记。 */
+  dodgeVisualActive: Ref<boolean>
+  /** 避让滑出过渡标记。 */
+  dodgeSlidingOut: Ref<boolean>
+  /** 收起态胶囊未偏移基准矩形。 */
+  capsuleBaseRect: ComputedRef<LogicalRect>
+  /** 读取最近一次非零避让偏移量。 */
+  getLastDodgeOffsetPx: () => number
+  /** 窗口拖动复位回调（预览态锚点切换时调用）。 */
+  resetWindowDrag: () => void
+  /** 读取并清理悬停展开准备标记。 */
+  isHoverExpanding: () => boolean
+  setHoverExpanding: (value: boolean) => void
+  /** 读取并更新直跳展开标记。 */
+  isDirectJumpActive: () => boolean
+  setDirectJumpActive: (value: boolean) => void
+  /** 触发收起（两阶段扩容中断撤回时调用）。 */
+  expand: (value: boolean, focus?: boolean) => void
+  /** 动效结束后复位拉条状态。 */
+  resetDismissStateAfterMotion: () => void
+  /** 立即清理拉条视觉状态。 */
+  clearDismissVisual: () => void
+}
+
+/**
+ * 灵动岛桌面 Win32 HRGN 区域计算、防死锁队列上报（queueGeometry / sendGeometry）、
+ * 两阶段无黑影扩容、外壳稳态层清理（applyShellImmediate / settleGeometry / reserveGeometry）
+ * 与 GSAP 外壳/正文/滑块动画编排。
+ */
+export function useIslandGeometry(options: UseIslandGeometryOptions) {
+  const {
+    isDesktop,
+    viewport,
+    element,
+    panel,
+    topShellEl,
+    cardShellEl,
+    attentionEl,
+    capsuleTextEl,
+    capsuleStatusLabelEl,
+    quickCodeTextEl,
+    chrome,
+    content,
+    ordinaryPaneEl,
+    modeNav,
+    appGridEl,
+    variant,
+    islandShape,
+    isFloating,
+    isNotch,
+    isSplit,
+    isDockedTop,
+    notchAnchor,
+    expanded,
+    tucked,
+    suppressed,
+    motionReduced,
+    reducedMotion,
+    motionMode,
+    motionPreset,
+    expandMs,
+    collapseMs,
+    shellTransition,
+    pillTransition,
+    paneTransition,
+    contentRevealTransition,
+    contentHiddenPose,
+    paneInitial,
+    capsuleTextTransition,
+    geometryMoving,
+    closingFromExpanded,
+    pageSwitching,
+    pageSwitchDuration,
+    topShellWidth,
+    topShellHeight,
+    splitCardWidth,
+    splitCardHeight,
+    visibleHeight,
+    cornerRadius,
+    topEarMetrics,
+    expandedOuterWidth,
+    bounds,
+    computeDesktopStageSize,
+    viewportSize,
+    contentHeight,
+    chromeHeight,
+    attentionHeight,
+    page,
+    blockingApproval,
+    viewingMail,
+    mailSelected,
+    viewingOrcaActivity,
+    orcaActivityOpen,
+    ocrPanelOpen,
+    compactModeNavLabels,
+    isNoticeStatus,
+    activePulseBanner,
+    showQuickCode,
+    quickMailCode,
+    capsuleStatus,
+    filteredApps,
+    hovering,
+    dodgeStageMinWidth,
+    effectiveDodgeOffsetPx,
+    dodgeVisualActive,
+    dodgeSlidingOut,
+    capsuleBaseRect,
+    getLastDodgeOffsetPx,
+    resetWindowDrag,
+    isHoverExpanding,
+    setHoverExpanding,
+    isDirectJumpActive,
+    setDirectJumpActive,
+    expand,
+    resetDismissStateAfterMotion,
+    clearDismissVisual
+  } = options
+
+  /** split 模式闭合动画期间保持悬浮卡片可见，待滑回母舰下方后再隐藏。 */
+  const splitCardVisible = ref(false)
+  const dismissProxy = { y: 0, scaleY: 1 }
+  let dismissSession: DismissDragSession | undefined
+
+  /** 桌面端两阶段无闪黑扩容标志：窗口已扩容但 HRGN 暂锁在旧面板轮廓内，待 WebView2 提交透明新帧后再放开。 */
+  let expandStaging = false
+  let expandStageGen = 0
+  let expandStageFrameA = 0
+  let expandStageFrameB = 0
+  /** 标记当前几何动画处于收缩方向：桌面定帧窗口下直接复用展开态 HRGN，收缩启动零 Win32 调用。 */
+  let geometryShrinking = false
+  /** 运动期单调不缩包络：在 geometryMoving 期间只增不减，杜绝矮 HRGN 腰斩尚未收完的展开面板。 */
+  let activeMotionEnvelope: MotionEnvelope | null = null
+  /** 收缩期间推迟到 settleGeometry 再执行的收尾清理标记。 */
+  let pendingDismissReset = false
+  let pendingMailClose = false
+  let pendingOrcaActivityClose = false
+
+  let shellTween: gsap.core.Tween | gsap.core.Timeline | null = null
+  let splitCardTween: gsap.core.Tween | gsap.core.Timeline | null = null
+  let capsuleTween: gsap.core.Tween | null = null
+  let chromeTween: gsap.core.Tween | null = null
+  let contentTween: gsap.core.Tween | null = null
+  let paneTween: gsap.core.Tween | null = null
+  let navFlipTween: gsap.core.Timeline | null = null
+
+  let geometryTimer: ReturnType<typeof setTimeout> | undefined
+  let observer: ResizeObserver | undefined
+  let contentObserver: ResizeObserver | undefined
+  let frame = 0
+  let measureFrame = 0
+  let sending = false
+  let sendingPromise: Promise<void> | null = null
+  let disposed = false
+  let queued: { width: number; height: number; regions: BarRegion[] } | undefined
+  let sent = ''
+
+  function dismissSurfaceEl(): HTMLElement | null {
+    return isSplit.value ? cardShellEl.value : panel.value
+  }
+
+  function syncDismissTransform(): void {
+    const surface = dismissSurfaceEl()
+    if (!surface) return
+    if (Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
+      gsap.set(surface, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY' })
+      return
+    }
+    gsap.set(surface, { y: dismissProxy.y, scaleY: dismissProxy.scaleY })
+  }
+
+  function cancelExpandStaging(): void {
+    expandStageGen++
+    expandStaging = false
+    if (expandStageFrameA) {
+      cancelAnimationFrame(expandStageFrameA)
+      expandStageFrameA = 0
+    }
+    if (expandStageFrameB) {
+      cancelAnimationFrame(expandStageFrameB)
+      expandStageFrameB = 0
+    }
+  }
+
+  /** 立即同步当前形态（floating / notch / split）外壳与卡片内联几何样式，清除跨形态残留属性。 */
+  function applyShellImmediate(): void {
+    const rootPanel = panel.value
+    const topEl = topShellEl.value
+    const cardEl = cardShellEl.value
+    if (isSplit.value) {
+      if (rootPanel) gsap.set(rootPanel, { clearProps: `width,height,borderRadius,${CLEAR_RESTING_LAYER_PROPS}` })
+      if (topEl) {
+        gsap.set(topEl, {
+          width: `${topShellWidth.value}px`,
+          height: `${topShellHeight.value}px`,
+          clearProps: `borderRadius,${CLEAR_RESTING_LAYER_PROPS}`
+        })
+      }
+      splitCardVisible.value = expanded.value
+      if (cardEl) {
+        if (expanded.value) {
+          clearRestingLayerProps(cardEl, 1)
+          gsap.set(cardEl, {
+            width: `${splitCardWidth.value}px`,
+            height: `${splitCardHeight.value}px`
+          })
+        } else {
+          gsap.set(cardEl, {
+            clearProps: 'filter,willChange',
+            width: `${splitCardWidth.value}px`,
+            height: `${splitCardHeight.value}px`,
+            opacity: 0,
+            y: -12,
+            scale: 0.96,
+            scaleX: 1,
+            scaleY: 1
+          })
+        }
+      }
+      return
+    }
+
+    splitCardVisible.value = false
+    if (topEl) gsap.set(topEl, { clearProps: `width,height,borderRadius,${CLEAR_RESTING_LAYER_PROPS}` })
+    if (cardEl) gsap.set(cardEl, { clearProps: `width,height,opacity,${CLEAR_RESTING_LAYER_PROPS}` })
+    if (rootPanel) {
+      if (!dismissSession && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
+        clearRestingLayerProps(rootPanel)
+      }
+      gsap.set(rootPanel, {
+        width: `${topShellWidth.value}px`,
+        height: `${visibleHeight.value}px`,
+        borderRadius: isNotch.value ? '0px' : `${cornerRadius.value}px`
+      })
+    }
+  }
+
+  function measureLiveShellEnvelope(): { width: number; height: number } {
+    if (isSplit.value) {
+      const topW = topShellEl.value?.offsetWidth ?? 0
+      const topH = topShellEl.value?.offsetHeight ?? 0
+      const cardW = splitCardVisible.value ? (cardShellEl.value?.offsetWidth ?? 0) : 0
+      const cardH = splitCardVisible.value ? (cardShellEl.value?.offsetHeight ?? 0) : 0
+      return {
+        width: Math.max(topW, cardW),
+        height: topH + (cardH > 0 ? SPLIT_GAP + cardH : 0)
+      }
+    }
+    return {
+      width: panel.value?.offsetWidth ?? 0,
+      height: panel.value?.offsetHeight ?? 0
+    }
+  }
+
+  function settleGeometry(): void {
+    clearTimeout(geometryTimer)
+    geometryTimer = undefined
+    const wasStaging = expandStaging
+    cancelExpandStaging()
+    geometryShrinking = false
+    closingFromExpanded.value = false
+    activeMotionEnvelope = null
+    // 若两阶段扩容被打断或定时器兜底触发，确保外壳尺寸与最新目标严丝合缝后再测量 HRGN。
+    if ((wasStaging || (!shellTween && !splitCardTween)) && panel.value) {
+      shellTween?.kill()
+      shellTween = null
+      splitCardTween?.kill()
+      splitCardTween = null
+      applyShellImmediate()
+    }
+    const hasStaleDismissOffset = Math.abs(dismissProxy.y) > 0.05 || Math.abs(dismissProxy.scaleY - 1) > 0.001
+    if ((pendingDismissReset || (expanded.value && hasStaleDismissOffset)) && !dismissSession) {
+      pendingDismissReset = false
+      resetDismissStateAfterMotion()
+    }
+    if (expanded.value && !dismissSession) {
+      // 动画结算兜底：确保展开稳态下卡片与内容容器完全退出 GPU 离屏合成层，保持像素级文字与图片锐利度。
+      if (isSplit.value && !shellTween && !splitCardTween && cardShellEl.value) {
+        clearRestingLayerProps(cardShellEl.value, 1)
+      } else if (!isSplit.value && !shellTween && panel.value && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
+        clearRestingLayerProps(panel.value)
+      }
+      if (!contentTween && content.value) clearRestingLayerProps(content.value, 1)
+      if (!chromeTween && chrome.value) clearRestingLayerProps(chrome.value, 1)
+    }
+    if (pendingMailClose) {
+      pendingMailClose = false
+      if (!expanded.value) {
+        mailSelected.value = false
+      }
+    }
+    if (pendingOrcaActivityClose) {
+      pendingOrcaActivityClose = false
+      if (!expanded.value) {
+        orcaActivityOpen.value = false
+      }
+    }
+    viewportSize.value = isDesktop
+      ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
+      : { ...bounds.value }
+    geometryMoving.value = false
+    setDirectJumpActive(false)
+    queueGeometry()
+  }
+
+  function reserveGeometry(prevWidth?: number, prevHeight?: number, prevExpanded?: boolean): void {
+    clearTimeout(geometryTimer)
+    cancelExpandStaging()
+    const target = bounds.value
+    const wasExpanded = prevExpanded === true
+    if (expanded.value) {
+      closingFromExpanded.value = false
+      pendingMailClose = false
+      pendingOrcaActivityClose = false
+      if (!dismissSession && (pendingDismissReset || Math.abs(dismissProxy.y) > 0.05 || Math.abs(dismissProxy.scaleY - 1) > 0.001)) {
+        pendingDismissReset = false
+        resetDismissStateAfterMotion()
+      }
+    } else if (wasExpanded) {
+      closingFromExpanded.value = true
+    }
+    const bypass = shouldBypassShellMotion({
+      isDesktop,
+      tucked: tucked.value,
+      reducedMotion: state.ui.islandReducedMotion || reducedMotion.value,
+      wasExpanded,
+      expanded: expanded.value,
+      closingFromExpanded: closingFromExpanded.value
+    })
+    if (bypass) {
+      geometryMoving.value = false
+      geometryShrinking = false
+      closingFromExpanded.value = false
+      activeMotionEnvelope = null
+      viewportSize.value = isDesktop
+        ? computeDesktopStageSize(target, viewportSize.value.height, viewportSize.value.width)
+        : { ...target }
+      queueGeometry()
+      return
+    }
+    const headroom = expanded.value && !pageSwitching.value ? motionPreset.value.bounceHeadroom : 0
+    if (isDesktop) {
+      const live = measureLiveShellEnvelope()
+      const envelopeStep = advanceMotionEnvelope({
+        current: activeMotionEnvelope,
+        prevWidth,
+        prevHeight,
+        targetWidth: target.width + headroom,
+        targetHeight: target.height + headroom,
+        domWidth: live.width,
+        domHeight: live.height
+      })
+      activeMotionEnvelope = envelopeStep.envelope
+      const stage = computeDesktopStageSize(
+        activeMotionEnvelope,
+        viewportSize.value.height,
+        viewportSize.value.width
+      )
+      const stageGrowing = stage.width > viewportSize.value.width || stage.height > viewportSize.value.height
+      const isShrinking = !stageGrowing && !envelopeStep.needsExpandRegion
+      geometryMoving.value = true
+      geometryShrinking = isShrinking
+      viewportSize.value = stage
+      if (stageGrowing) {
+        // 仅在极少数超高面板突破定帧水位时执行两阶段无黑影扩容。
+        stageDesktopExpandGeometry(stage.width, stage.height)
+      } else if (envelopeStep.needsExpandRegion) {
+        // 仅发送单调不缩的运动包络 HRGN：即便收起胶囊更宽或途中增宽，高度仍完整罩住收缩轨迹。
+        sendDesktopExpandRegionNow(stage.width, stage.height, activeMotionEnvelope.width, activeMotionEnvelope.height)
+      }
+      // 收缩方向且未超出当前包络：当前展开态 HRGN 已完全包含收缩轨迹，不触发任何 Win32 调用。
+    } else {
+      const nextWidth = Math.max(viewportSize.value.width, target.width + headroom)
+      const nextHeight = Math.max(viewportSize.value.height, target.height + headroom)
+      geometryMoving.value = true
+      geometryShrinking = false
+      viewportSize.value = { width: nextWidth, height: nextHeight }
+    }
+    const durationMs = Math.max(
+      expanded.value ? expandMs.value : collapseMs.value,
+      pageSwitching.value ? pageSwitchDuration() : 0
+    )
+    geometryTimer = setTimeout(settleGeometry, durationMs + 180)
+  }
+
+  function onShellAnimationComplete(): void {
+    if (geometryMoving.value && !dismissSession) settleGeometry()
+  }
+
+  /** 将区域裁剪到视口有效范围内，确保传入 Rust SetWindowRgn 永不因浮点越界被拒。 */
+  function pushSafeRegion(
+    regions: BarRegion[],
+    rectW: number,
+    rectH: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    radius: number
+  ): void {
+    const cx = Math.max(0, Math.min(rectW - 1, Math.round(x)))
+    const cy = Math.max(0, Math.min(rectH - 1, Math.round(y)))
+    const cw = Math.min(Math.ceil(width), rectW - cx)
+    const ch = Math.min(Math.ceil(height), rectH - cy)
+    if (cw <= 0 || ch <= 0) return
+    const cr = Math.max(0, Math.min(radius, cw / 2, ch / 2))
+    regions.push({ x: cx, y: cy, width: cw, height: ch, radius: cr })
+  }
+
+  /**
+   * 为贴顶形态（notch / split 母舰）生成 2/3 段合并 HRGN：
+   * 1. 顶部肩带矩形（radius = 0）：完整罩住左右外扩融合肩部，杜绝圆角裁切耳朵；
+   * 2. 主体圆角区域：覆盖肩部内侧至底边，使耳朵下方透明区完整穿透给桌面；
+   * 3. 靠左/靠右贴屏停靠时追加贴屏侧无圆角垂直带（radius = 0），补齐贴屏侧 90° 底角。
+   */
+  function appendNotchRegions(
+    regions: BarRegion[],
+    box: DOMRect,
+    rect: DOMRect,
+    rectW: number,
+    rectH: number
+  ): void {
+    const x = Math.max(0, Math.round(box.left - rect.left))
+    const y = Math.max(0, Math.round(box.top - rect.top))
+    const w = Math.min(Math.ceil(box.width), rectW - x)
+    const h = Math.min(Math.ceil(box.height), rectH - y)
+    if (w <= 0 || h <= 0) return
+    const metrics = topEarMetrics.value
+    const earBandH = Math.min(h, Math.max(12, Math.ceil(metrics.earHeight) + 4))
+    // 顶带：保证左右融合肩部 0px 裁切
+    pushSafeRegion(regions, rectW, rectH, x, y, w, earBandH, 0)
+    // 主体：仅保留底角外包圆角，耳朵下方区域彻底点击穿透
+    const earL = Math.floor(metrics.earLeft)
+    const earR = Math.floor(metrics.earRight)
+    const bodyW = Math.max(2, w - earL - earR)
+    const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
+      ? 4
+      : variant.value === 'blueprint'
+        ? 2
+        : Math.round(metrics.bottomCorner)
+    pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
+    // 靠左/靠右贴屏停靠时，贴屏侧底角应保持 90° 平直贴边，追加无圆角矩形带补齐对称 CreateRoundRectRgn 裁去的贴屏侧底角。
+    if (bodyR > 0 && notchAnchor.value === 'left') {
+      pushSafeRegion(regions, rectW, rectH, x, y, Math.min(bodyW, bodyR + 2), h, 0)
+    } else if (bodyR > 0 && notchAnchor.value === 'right') {
+      const stripW = Math.min(bodyW, bodyR + 2)
+      pushSafeRegion(regions, rectW, rectH, x + w - stripW, y, stripW, h, 0)
+    }
+  }
+
+  /** 计算当前可见外壳在目标新视口坐标系中的精确贴合区域，用于扩容首帧遮罩未渲染的透明区。 */
+  function computeLockedPanelRegion(viewportW: number, viewportH: number): BarRegion | null {
+    const surface = isSplit.value ? topShellEl.value : panel.value
+    if (!surface) return null
+    const box = surface.getBoundingClientRect()
+    const w = Math.min(Math.ceil(box.width), Math.ceil(viewportW))
+    const h = Math.min(Math.ceil(box.height), Math.ceil(viewportH))
+    if (w <= 0 || h <= 0) return null
+    const anchor = state.ui.islandAnchor
+    const x = anchor === 'left'
+      ? 0
+      : anchor === 'right'
+        ? Math.max(0, Math.round(viewportW - w))
+        : Math.max(0, Math.round((viewportW - w) / 2))
+    const y = Math.min(suppressed.value || isDockedTop.value ? 0 : 2, Math.max(0, Math.ceil(viewportH) - h))
+    const radius = isDockedTop.value
+      ? 0
+      : Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, w / 2, h / 2)
+    return { x, y, width: Math.min(w, Math.ceil(viewportW) - x), height: Math.min(h, Math.ceil(viewportH) - y), radius }
+  }
+
+  /**
+   * 桌面端两阶段无黑影扩容：
+   * 1. 先以旧面板紧贴区域作为 HRGN 扩大原生窗口，外部未提交的新区域被系统完全裁掉；
+   * 2. 等待扩容 IPC 落地并经过两帧 rAF，确保 WebView2 透明合成帧就绪后再放开 HRGN 并启动展开动效。
+   */
+  function stageDesktopExpandGeometry(width: number, height: number): void {
+    if (disposed) return
+    if (frame) {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+    const w = Math.ceil(width)
+    const h = Math.ceil(height)
+    const locked = computeLockedPanelRegion(w, h)
+    if (!locked) {
+      queued = { width: w, height: h, regions: [{ x: 0, y: 0, width: w, height: h, radius: 0 }] }
+      void sendGeometry()
+      return
+    }
+    const gen = ++expandStageGen
+    expandStaging = true
+    // 先终止旧外壳补间，避免旧动画 onComplete 在两阶段扩容期间提前触发 settleGeometry 打断展开。
+    shellTween?.kill()
+    shellTween = null
+    queued = { width: w, height: h, regions: [locked] }
+    void sendGeometry().then(() => {
+      if (gen !== expandStageGen || disposed) return
+      expandStageFrameA = requestAnimationFrame(() => {
+        expandStageFrameA = 0
+        if (gen !== expandStageGen || disposed) return
+        expandStageFrameB = requestAnimationFrame(() => {
+          expandStageFrameB = 0
+          if (gen !== expandStageGen || disposed) return
+          if (isHoverExpanding() && !hovering.value) {
+            setHoverExpanding(false)
+            expandStaging = false
+            expand(false)
+            // 由 runShellResize 接管平滑收起补间，不再直接 settleGeometry() 走 applyShellImmediate 瞬切。
+            runShellResize()
+            return
+          }
+          setHoverExpanding(false)
+          expandStaging = false
+          queued = { width: w, height: h, regions: [{ x: 0, y: 0, width: w, height: h, radius: 0 }] }
+          void sendGeometry()
+          runShellResize()
+        })
+      })
+    })
+  }
+
+  /** 计算动画扩张期间在定帧窗口内的最小包围盒，只放开动画需要覆盖的区域。 */
+  function computeMovingEnvelopeRegion(stageW: number, stageH: number, targetW: number, targetH: number): BarRegion {
+    const w = Math.min(Math.ceil(stageW), Math.max(1, Math.ceil(targetW)))
+    const h = Math.min(Math.ceil(stageH), Math.max(1, Math.ceil(targetH)))
+    const anchor = state.ui.islandAnchor
+    const x = anchor === 'left'
+      ? 0
+      : anchor === 'right'
+        ? Math.max(0, Math.ceil(stageW) - w)
+        : Math.max(0, Math.round((stageW - w) / 2))
+    return { x, y: 0, width: Math.min(w, Math.ceil(stageW) - x), height: h, radius: 0 }
+  }
+
+  /** 定帧窗口尺寸不变时，展开瞬间同步放开目标动画包络 HRGN，避免等待 rAF 产生裁切。 */
+  function sendDesktopExpandRegionNow(stageW: number, stageH: number, targetW: number, targetH: number): void {
+    if (disposed) return
+    if (frame) {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+    const w = Math.ceil(stageW)
+    const h = Math.ceil(stageH)
+    queued = {
+      width: w,
+      height: h,
+      regions: [computeMovingEnvelopeRegion(w, h, targetW, targetH)]
+    }
+    void sendGeometry()
+  }
+
+  function queueGeometry(): void {
+    if (frame || disposed || expandStaging) return
+    if (isDesktop && geometryMoving.value && geometryShrinking) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      if (expandStaging) return
+      if (isDesktop && geometryMoving.value && geometryShrinking) return
+      const rect = viewport.value?.getBoundingClientRect()
+      if (!rect) return
+      const rectW = Math.ceil(rect.width)
+      const rectH = Math.ceil(rect.height)
+      const regions: BarRegion[] = []
+      if (geometryMoving.value) {
+        // 运动期内始终使用单调不缩包络，绝不用变窄/变矮后的即时 bounds 提前裁切展开面板。
+        const env = activeMotionEnvelope ?? bounds.value
+        regions.push(computeMovingEnvelopeRegion(rectW, rectH, env.width, env.height))
+      } else if (tucked.value) {
+        // 全屏避让细线态：用 HRGN 精准裁切为顶部 140×14 热区，其余透明区域完全穿透给全屏应用。
+        const hit = element.value?.getBoundingClientRect()
+        if (hit && hit.width > 0 && hit.height > 0) {
+          const x = Math.max(0, Math.round(hit.left - rect.left))
+          const y = Math.max(0, Math.round(hit.top - rect.top))
+          const width = Math.min(Math.ceil(hit.width), rectW - x)
+          const height = Math.min(Math.ceil(hit.height), rectH - y)
+          if (width > 0 && height > 0) regions.push({ x, y, width, height, radius: 0 })
+        }
+      } else if (!expanded.value && effectiveDodgeOffsetPx.value !== 0) {
+        // 光标避让滑开态：滑出动画进行中（0..180ms）使用起止水平并集包络防止滑行前半程被 HRGN 硬裁切；
+        // 滑开落地后立即收紧为滑开目标位轮廓（纯收缩零闪烁），彻底释放原胶囊位置供底层窗口直接点击。
+        const base = capsuleBaseRect.value
+        if (dodgeSlidingOut.value) {
+          const env = computeDodgeReturnEnvelope(base, rectW, effectiveDodgeOffsetPx.value)
+          pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
+        } else {
+          const targetW = Math.min(rectW, Math.max(1, base.width))
+          const targetH = Math.min(rectH, Math.max(1, base.height))
+          const targetX = clampDodgedRegionX(base.x, targetW, rectW, effectiveDodgeOffsetPx.value)
+          const targetY = Math.max(0, Math.min(Math.max(0, rectH - targetH), base.y))
+          if (isNotch.value || isSplit.value) {
+            const syntheticBox = {
+              left: rect.left + targetX,
+              top: rect.top + targetY,
+              width: targetW,
+              height: targetH,
+              right: rect.left + targetX + targetW,
+              bottom: rect.top + targetY + targetH,
+              x: rect.left + targetX,
+              y: rect.top + targetY,
+              toJSON: () => ({})
+            } as DOMRect
+            appendNotchRegions(regions, syntheticBox, rect, rectW, rectH)
+          } else {
+            const surface = panel.value
+            const radius = surface
+              ? Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, targetW / 2, targetH / 2)
+              : Math.min(cornerRadius.value, targetW / 2, targetH / 2)
+            pushSafeRegion(regions, rectW, rectH, targetX, targetY, targetW, targetH, radius)
+          }
+        }
+      } else if (!expanded.value && dodgeVisualActive.value && getLastDodgeOffsetPx() !== 0) {
+        // 回弹过渡期间（SlideAway -> Idle 180ms）：禁止采样半途 getBoundingClientRect()，
+        // 使用原位与前次偏移位的确定性水平并集包络作为临时 HRGN，确保滑回全程 0px 裁切。
+        const lastDodgeOffsetPx = getLastDodgeOffsetPx()
+        const env = computeDodgeReturnEnvelope(capsuleBaseRect.value, rectW, lastDodgeOffsetPx)
+        pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
+      } else if (isSplit.value) {
+        // split（B+C）模式：母舰双段 HRGN + 8px 透明缝隙指针桥接 HRGN + 下方独立悬浮卡片 HRGN。
+        const topBox = topShellEl.value?.getBoundingClientRect()
+        if (topBox && topBox.width > 0 && topBox.height > 0) {
+          appendNotchRegions(regions, topBox, rect, rectW, rectH)
+        }
+        if (expanded.value && cardShellEl.value) {
+          const cardBox = cardShellEl.value.getBoundingClientRect()
+          if (cardBox.width > 0 && cardBox.height > 0) {
+            const cardX = Math.max(0, Math.round(cardBox.left - rect.left))
+            const cardY = Math.max(0, Math.round(cardBox.top - rect.top))
+            const cardW = Math.min(Math.ceil(cardBox.width), rectW - cardX)
+            const cardH = Math.min(Math.ceil(cardBox.height), rectH - cardY)
+            if (topBox && topBox.height > 0) {
+              const bridgeTop = Math.max(0, Math.floor(topBox.bottom - rect.top) - 2)
+              const bridgeBottom = Math.min(rectH, Math.ceil(cardBox.top - rect.top) + 2)
+              if (bridgeBottom > bridgeTop) {
+                // 将两层间 8px 透明视觉缝隙纳入 Win32 命中区，防止鼠标跨缝触发 mouseleave 误收起。
+                pushSafeRegion(regions, rectW, rectH, cardX, bridgeTop, cardW, bridgeBottom - bridgeTop, 0)
+              }
+            }
+            const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
+              ? 4
+              : variant.value === 'blueprint'
+                ? 2
+                : variant.value === 'telemetry'
+                  ? 12
+                  : variant.value === 'neon'
+                    ? 20
+                    : 18
+            pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
+          }
+        }
+      } else if (isNotch.value) {
+        const box = panel.value?.getBoundingClientRect()
+        if (box && box.width > 0 && box.height > 0) {
+          appendNotchRegions(regions, box, rect, rectW, rectH)
+        }
+      } else {
+        for (const surface of [panel.value]) {
+          if (!surface) continue
+          const box = surface.getBoundingClientRect()
+          const x = Math.max(0, Math.round(box.left - rect.left))
+          const y = Math.max(0, Math.round(box.top - rect.top))
+          const width = Math.min(Math.ceil(box.width), rectW - x)
+          const height = Math.min(Math.ceil(box.height), rectH - y)
+          if (width > 0 && height > 0) {
+            regions.push({
+              x,
+              y,
+              width,
+              height,
+              radius: Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, width / 2, height / 2)
+            })
+          }
+        }
+      }
+      queued = { width: rectW, height: rectH, regions }
+      void sendGeometry()
+    })
+  }
+
+  function sendGeometry(): Promise<void> {
+    if (disposed) return Promise.resolve()
+    if (sending && sendingPromise) return sendingPromise
+    if (!queued) return Promise.resolve()
+    const run = async (): Promise<void> => {
+      try {
+        while (queued && !disposed) {
+          const next = queued
+          queued = undefined
+          const key = JSON.stringify(next)
+          if (sent === key) continue
+          try {
+            await resizeBar(next.width, next.height, next.regions)
+            sent = key
+          } catch {
+            sent = ''
+          }
+        }
+      } finally {
+        sending = false
+        sendingPromise = null
+      }
+    }
+    // 先置发送中标志再启动异步循环：若循环内所有项同步命中去重而未经过任何 await，
+    // finally 会同步将 sending 复位为 false，避免把已完成 Promise 写回 sendingPromise 造成永久锁死。
+    sending = true
+    const task = run()
+    if (sending) sendingPromise = task
+    return task
+  }
+
+  function measureContent(): void {
+    // offsetHeight 读取布局高度，不受父级动画的亚像素位移影响，避免 ceil 把 188 算成 189。
+    const el = content.value as HTMLElement | null
+    const height = el?.offsetHeight
+    if (height) contentHeight.value = Math.min(478, height)
+    const hdr = chrome.value as HTMLElement | null
+    const header = hdr?.offsetHeight
+    if (header && !isSplit.value) chromeHeight.value = header
+    const att = attentionEl.value
+    attentionHeight.value = att && state.ui.wechatAttention ? att.offsetHeight + 12 : 0
+  }
+
+  function runShellResize(): void {
+    if (expandStaging) return
+    shellTween?.kill()
+    shellTween = null
+    splitCardTween?.kill()
+    splitCardTween = null
+
+    const bypassMotion = shouldBypassShellMotion({
+      isDesktop,
+      tucked: tucked.value,
+      reducedMotion: motionReduced.value,
+      wasExpanded: false,
+      expanded: expanded.value,
+      closingFromExpanded: closingFromExpanded.value
+    })
+
+    if (isSplit.value) {
+      const topEl = topShellEl.value
+      const cardEl = cardShellEl.value
+      if (!topEl) return
+      const targetTopW = `${topShellWidth.value}px`
+      const targetTopH = `${topShellHeight.value}px`
+      const targetCardW = `${splitCardWidth.value}px`
+      const targetCardH = `${splitCardHeight.value}px`
+
+      if (bypassMotion || motionMode.value === 'flicker') {
+        setDirectJumpActive(false)
+        applyShellImmediate()
+        onShellAnimationComplete()
+        return
+      }
+
+      const tl = gsap.timeline({
+        onComplete: () => {
+          shellTween = null
+          setDirectJumpActive(false)
+          if (!expanded.value) {
+            splitCardVisible.value = false
+          } else if (cardEl && !dismissSession) {
+            // 展开动画结束立即退出 GPU 离屏合成层，确保文字与图片像素级清晰。
+            clearRestingLayerProps(cardEl, 1)
+          }
+          onShellAnimationComplete()
+        }
+      })
+
+      if (expanded.value) {
+        const wasHidden = !splitCardVisible.value
+        splitCardVisible.value = true
+        const directSpec = isDirectJumpActive()
+          ? resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
+          : null
+        const expandEase = directSpec
+          ? directSpec.ease
+          : motionMode.value === 'bounce'
+            ? 'back.out(1.16)'
+            : motionMode.value === 'focus'
+              ? 'expo.out'
+              : 'power3.out'
+        const topDur = directSpec
+          ? Math.max(0.16, directSpec.duration * 0.82)
+          : Math.max(0.18, Math.min(0.32, (expandMs.value / 1000) * 0.78))
+        const cardDur = directSpec
+          ? directSpec.duration
+          : Math.max(0.22, Math.min(0.36, (expandMs.value / 1000) * 0.88))
+        const cardDelay = directSpec ? 0.025 : 0.055
+        // 1) 母舰顶栏先顺滑扩宽并切换为紧凑导航栏
+        tl.to(topEl, { width: targetTopW, height: targetTopH, duration: topDur, ease: expandEase }, 0)
+        if (cardEl) {
+          if (wasHidden) {
+            gsap.set(cardEl, {
+              width: targetCardW,
+              height: targetCardH,
+              opacity: 0,
+              y: -14,
+              scale: 0.96,
+              filter: motionMode.value === 'focus' ? 'blur(5px)' : 'blur(2.5px)'
+            })
+            // 2) 独立悬浮卡片从母舰下方错峰滑出并伴随轻柔缩放/聚焦浮现，完成后清空 transform/filter/will-change。
+            tl.to(cardEl, {
+              opacity: 1,
+              y: 0,
+              scale: 1,
+              filter: 'blur(0px)',
+              duration: cardDur,
+              ease: expandEase,
+              clearProps: CLEAR_RESTING_LAYER_PROPS
+            }, cardDelay)
+          } else {
+            // 已展开稳态切页仅过渡布局尺寸，不触碰 transform/filter 避免切页瞬间触发离屏重采样；
+            // 若从收起中途打断重入（残留 transform/filter/低不透明度），则补回满态并在尾帧清空层属性。
+            const alreadyResting = !cardEl.style.transform && !cardEl.style.filter && (cardEl.style.opacity === '' || cardEl.style.opacity === '1')
+            const resizeDur = pageSwitching.value ? Math.max(0.16, motionPreset.value.shellResize.duration) : cardDur
+            const resizeEase = pageSwitching.value ? motionPreset.value.shellResize.ease : expandEase
+            if (alreadyResting) {
+              tl.to(cardEl, {
+                width: targetCardW,
+                height: targetCardH,
+                duration: resizeDur,
+                ease: resizeEase
+              }, 0)
+            } else {
+              tl.to(cardEl, {
+                width: targetCardW,
+                height: targetCardH,
+                opacity: 1,
+                y: 0,
+                scale: 1,
+                scaleX: 1,
+                scaleY: 1,
+                filter: 'blur(0px)',
+                duration: resizeDur,
+                ease: resizeEase,
+                clearProps: CLEAR_RESTING_LAYER_PROPS
+              }, 0)
+            }
+          }
+        }
+      } else {
+        // 闭合时零回弹：下方悬浮卡片先以 150–200ms 平滑收叠回母舰下方，母舰随即缩回紧凑贴顶胶囊或细线。
+        const cardCloseDur = Math.max(0.15, Math.min(0.2, (collapseMs.value / 1000) * 0.72))
+        const topCloseDur = Math.max(0.16, Math.min(0.25, (collapseMs.value / 1000) * 0.9))
+        const cardTargetY = Math.min(-14, dismissProxy.y - 12)
+        if (cardEl && splitCardVisible.value) {
+          tl.to(cardEl, {
+            opacity: 0,
+            y: cardTargetY,
+            scale: 0.95,
+            scaleY: 0.95,
+            filter: 'blur(2px)',
+            duration: cardCloseDur,
+            ease: 'power2.out',
+            onComplete: () => {
+              if (!expanded.value) splitCardVisible.value = false
+            }
+          }, 0)
+        }
+        tl.to(topEl, {
+          width: targetTopW,
+          height: targetTopH,
+          duration: topCloseDur,
+          ease: 'power3.out'
+        }, splitCardVisible.value ? 0.06 : 0)
+      }
+
+      shellTween = tl
+      return
+    }
+
+    const el = panel.value
+    if (!el) return
+    const targetW = `${topShellWidth.value}px`
+    const targetH = `${visibleHeight.value}px`
+    const targetRadius = isNotch.value ? '0px' : `${cornerRadius.value}px`
+    const clearPanelTransform = () => {
+      if (!dismissSession && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
+        clearRestingLayerProps(el)
+      }
+    }
+    if (bypassMotion) {
+      setDirectJumpActive(false)
+      clearPanelTransform()
+      gsap.set(el, { width: targetW, height: targetH, borderRadius: targetRadius })
+      onShellAnimationComplete()
+      return
+    }
+
+    // notch 模式：宽/高解耦平滑过渡（展开宽度先行、高度紧随垂展；闭合更快、高度先收且零回弹）
+    if (isNotch.value && !pageSwitching.value && motionMode.value !== 'flicker') {
+      const tl = gsap.timeline({
+        onComplete: () => {
+          shellTween = null
+          setDirectJumpActive(false)
+          clearPanelTransform()
+          onShellAnimationComplete()
+        }
+      })
+      if (expanded.value) {
+        const directSpec = isDirectJumpActive()
+          ? resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
+          : null
+        const widthEase = directSpec
+          ? directSpec.ease
+          : motionMode.value === 'bounce'
+            ? 'back.out(1.14)'
+            : motionMode.value === 'sweep'
+              ? 'back.out(1.2)'
+              : motionMode.value === 'focus'
+                ? 'expo.out'
+                : 'power3.out'
+        const heightEase = directSpec
+          ? directSpec.ease
+          : motionMode.value === 'bounce'
+            ? 'back.out(1.1)'
+            : motionMode.value === 'sweep'
+              ? 'back.out(1.16)'
+              : motionMode.value === 'focus'
+                ? 'expo.out'
+                : 'power3.out'
+        const wDur = directSpec
+          ? Math.max(0.18, directSpec.duration * 0.82)
+          : Math.max(0.22, Math.min(0.34, (expandMs.value / 1000) * 0.78))
+        const hDur = directSpec
+          ? directSpec.duration
+          : Math.max(0.26, Math.min(0.42, (expandMs.value / 1000) * 0.96))
+        const hDelay = directSpec ? 0.02 : (motionMode.value === 'sweep' ? 0.075 : 0.035)
+        tl.to(el, { width: targetW, borderRadius: '0px', y: 0, scaleY: 1, duration: wDur, ease: widthEase }, 0)
+          .to(el, { height: targetH, duration: hDur, ease: heightEase }, hDelay)
+      } else {
+        const hDur = Math.max(0.15, Math.min(0.22, (collapseMs.value / 1000) * 0.78))
+        const wDur = Math.max(0.17, Math.min(0.25, (collapseMs.value / 1000) * 0.92))
+        tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: hDur, ease: 'power3.out' }, 0)
+          .to(el, { width: targetW, borderRadius: '0px', duration: wDur, ease: 'power3.out' }, 0.04)
+      }
+      shellTween = tl
+      return
+    }
+
+    if (motionMode.value === 'sweep' && !pageSwitching.value) {
+      const tl = gsap.timeline({
+        onComplete: () => {
+          shellTween = null
+          setDirectJumpActive(false)
+          clearPanelTransform()
+          onShellAnimationComplete()
+        }
+      })
+      if (expanded.value) {
+        if (isDirectJumpActive()) {
+          const directSpec = resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
+          tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: Math.max(0.18, directSpec.duration * 0.85), ease: directSpec.ease }, 0)
+            .to(el, { height: targetH, duration: directSpec.duration, ease: directSpec.ease }, 0.03)
+        } else {
+          // 粘液蠕虫特征：先横向拉开，慢半拍再垂展高度，圆角随同一时间轴过渡
+          tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: 0.28, ease: 'back.out(1.25)' }, 0)
+            .to(el, { height: targetH, duration: 0.36, ease: 'back.out(1.2)' }, 0.085)
+        }
+      } else {
+        // 收起先压扁，再缩窄
+        tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: 0.16, ease: 'power3.inOut' }, 0)
+          .to(el, { width: targetW, borderRadius: targetRadius, duration: 0.22, ease: 'power3.out' }, 0.065)
+      }
+      shellTween = tl
+      return
+    }
+
+    const stage = expanded.value
+      ? (isDirectJumpActive() ? 'direct-jump' : 'expand')
+      : activePulseBanner.value
+        ? 'pulse'
+        : 'collapse'
+    const threeStageSpec = resolveThreeStageSpring(motionMode.value, stage, motionReduced.value)
+    const spec = pageSwitching.value && expanded.value ? shellTransition.value : {
+      duration: threeStageSpec.duration,
+      ease: threeStageSpec.ease
+    }
+    shellTween = gsap.to(el, {
+      width: targetW,
+      height: targetH,
+      borderRadius: targetRadius,
+      y: 0,
+      scaleY: 1,
+      duration: Math.max(0.001, spec.duration),
+      ease: spec.ease,
+      onComplete: () => {
+        shellTween = null
+        setDirectJumpActive(false)
+        clearPanelTransform()
+        onShellAnimationComplete()
+      }
+    })
+  }
+
+  watch(geometryMoving, () => queueGeometry(), { flush: 'post' })
+
+  // 仅监听数值标量而非 bounds 对象引用，防止展开稳态下无关重算重复触发窗口扩容或闪跳。
+  watch(
+    [() => bounds.value.width, () => bounds.value.height, expanded, () => state.ui.islandReducedMotion, reducedMotion],
+    ([w, h, exp, redA, redB], [prevW, prevH, prevExp, prevRedA, prevRedB]) => {
+      if (
+        w === prevW &&
+        h === prevH &&
+        exp === prevExp &&
+        redA === prevRedA &&
+        redB === prevRedB
+      ) {
+        return
+      }
+      reserveGeometry(prevW, prevH, prevExp)
+    },
+    { flush: 'sync' }
+  )
+
+  // 缩放比例、屏幕宽度、避让滑行通道或贴顶形态变化时同步更新桌面定帧窗口宽度。
+  watch(expandedOuterWidth, () => {
+    if (!isDesktop) return
+    viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height)
+    queueGeometry()
+  }, { flush: 'post' })
+
+  watch(
+    [() => state.ui.islandAppearance.avoidFullscreen, notchAnchor, dodgeStageMinWidth],
+    ([avoid, anchor, minDodgeW], [prevAvoid, prevAnchor]) => {
+      if (!isDesktop) return
+      const resetWatermark = avoid !== prevAvoid || anchor !== prevAnchor
+      if (!resetWatermark && minDodgeW <= viewportSize.value.width) return
+      const nextStage = computeDesktopStageSize(
+        bounds.value,
+        viewportSize.value.height,
+        resetWatermark ? 0 : viewportSize.value.width
+      )
+      if (nextStage.width !== viewportSize.value.width || nextStage.height !== viewportSize.value.height) {
+        const stageGrowing = nextStage.width > viewportSize.value.width
+        viewportSize.value = nextStage
+        // 避让舞台扩容或避让模式切换期间清除旧收缩阻断标记，确保 set_bar_size 必达不被静默吞掉。
+        if (stageGrowing || resetWatermark) {
+          geometryShrinking = false
+        }
+        void nextTick(queueGeometry)
+      }
+    },
+    { flush: 'post' }
+  )
+
+  watch(islandShape, () => {
+    cancelExpandStaging()
+    clearTimeout(geometryTimer)
+    geometryTimer = undefined
+    clearDismissVisual()
+    shellTween?.kill()
+    shellTween = null
+    splitCardTween?.kill()
+    splitCardTween = null
+    chromeTween?.kill()
+    contentTween?.kill()
+    capsuleTween?.kill()
+    geometryMoving.value = false
+    geometryShrinking = false
+    closingFromExpanded.value = false
+    activeMotionEnvelope = null
+    pendingDismissReset = false
+    pendingMailClose = false
+    pendingOrcaActivityClose = false
+    if (!expanded.value) {
+      mailSelected.value = false
+      orcaActivityOpen.value = false
+    }
+    applyShellImmediate()
+    if (capsuleTextEl.value) {
+      const hide = expanded.value && (isSplit.value ? !blockingApproval.value : !isNoticeStatus.value)
+      if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96 })
+      else clearRestingLayerProps(capsuleTextEl.value, 1)
+    }
+    if (chrome.value) {
+      if (expanded.value) clearRestingLayerProps(chrome.value, 1)
+      else {
+        gsap.set(chrome.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+        gsap.set(chrome.value, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+      }
+    }
+    if (content.value) {
+      if (expanded.value || isSplit.value) clearRestingLayerProps(content.value, 1)
+      else {
+        gsap.set(content.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+        gsap.set(content.value, contentHiddenPose.value)
+      }
+    }
+    viewportSize.value = isDesktop
+      ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
+      : { ...bounds.value }
+    void nextTick(() => {
+      measureContent()
+      queueGeometry()
+    })
+  }, { flush: 'post' })
+
+  watch(() => state.ui.islandAnchor, () => {
+    cancelExpandStaging()
+    clearTimeout(geometryTimer)
+    geometryTimer = undefined
+    shellTween?.kill()
+    shellTween = null
+    splitCardTween?.kill()
+    splitCardTween = null
+    geometryMoving.value = false
+    geometryShrinking = false
+    closingFromExpanded.value = false
+    activeMotionEnvelope = null
+    pendingDismissReset = false
+    pendingMailClose = false
+    pendingOrcaActivityClose = false
+    if (!expanded.value) {
+      mailSelected.value = false
+      orcaActivityOpen.value = false
+    }
+    applyShellImmediate()
+    if (isDesktop) {
+      viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height, 0)
+      void nextTick(queueGeometry)
+    } else {
+      viewportSize.value = { ...bounds.value }
+      resetWindowDrag()
+    }
+  }, { flush: 'post' })
+
+  watch([ocrPanelOpen, () => state.ocr.status, () => state.ocr.text, page, () => state.ui.wechatAttention], () => {
+    void nextTick(measureContent)
+  })
+
+  watch(page, (nextPage, prevPage) => {
+    measureContent()
+    paneTween?.kill()
+    paneTween = null
+    if (!expanded.value || blockingApproval.value || viewingOrcaActivity.value || ocrPanelOpen.value || viewingMail.value) return
+    if (!prevPage || nextPage === prevPage || motionReduced.value || !paneInitial.value) return
+    const target = ordinaryPaneEl.value?.firstElementChild as HTMLElement | null
+    if (!target) return
+    paneTween = gsap.fromTo(
+      target,
+      paneInitial.value,
+      {
+        opacity: 1,
+        x: 0,
+        y: 0,
+        scaleX: 1,
+        scaleY: 1,
+        duration: Math.max(0.001, Math.min(0.18, paneTransition.value.duration)),
+        ease: paneTransition.value.ease,
+        clearProps: 'transform,opacity',
+        onComplete: () => {
+          paneTween = null
+          measureContent()
+        }
+      }
+    )
+  }, { flush: 'post' })
+
+  watch([topShellWidth, topShellHeight, splitCardWidth, splitCardHeight, expanded], runShellResize, { flush: 'post' })
+  watch(cornerRadius, radius => {
+    if (!shellTween && panel.value && isFloating.value) {
+      gsap.set(panel.value, { borderRadius: `${radius}px` })
+    }
+  }, { flush: 'post' })
+
+  watch([expanded, isNoticeStatus, isSplit, () => !!blockingApproval.value], ([open, notice, splitMode, hasApproval]) => {
+    const el = capsuleTextEl.value
+    if (!el) return
+    capsuleTween?.kill()
+    // split 模式展开时（非审批态）母舰顶栏切为功能页签导航，胶囊文本让位隐藏。
+    const hide = open && (splitMode ? !hasApproval : !notice)
+    const spec = capsuleTextTransition.value
+    if (motionReduced.value) {
+      if (hide) gsap.set(el, { opacity: 0, y: -3, scale: 0.96 })
+      else clearRestingLayerProps(el, 1)
+      return
+    }
+    capsuleTween = gsap.to(el, {
+      opacity: hide ? 0 : 1,
+      y: hide ? -3 : 0,
+      scale: hide ? 0.96 : 1,
+      duration: Math.max(0.001, spec.duration),
+      delay: spec.delay ?? 0,
+      ease: spec.ease,
+      clearProps: hide ? undefined : CLEAR_RESTING_LAYER_PROPS
+    })
+  }, { flush: 'post' })
+
+  watch(expanded, open => {
+    const ch = chrome.value
+    const co = content.value
+    chromeTween?.kill()
+    contentTween?.kill()
+    const spec = contentRevealTransition.value
+    const hidden = contentHiddenPose.value
+    if (motionReduced.value) {
+      if (ch) {
+        if (open) clearRestingLayerProps(ch, 1)
+        else gsap.set(ch, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+      }
+      if (co) {
+        if (open || isSplit.value) clearRestingLayerProps(co, 1)
+        else gsap.set(co, hidden)
+      }
+      return
+    }
+
+    if (isSplit.value) {
+      // split 模式下悬浮卡片整体执行错峰滑出与收叠，这里仅负责母舰顶栏导航的淡入淡出及应用磁贴轻错峰。
+      if (open) {
+        if (ch) {
+          chromeTween = gsap.to(ch, {
+            opacity: 1,
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
+            duration: Math.max(0.001, Math.min(0.2, spec.duration)),
+            delay: 0.04,
+            ease: spec.ease,
+            clearProps: CLEAR_RESTING_LAYER_PROPS,
+            onComplete: () => { chromeTween = null }
+          })
+        }
+        if (co) {
+          clearRestingLayerProps(co, 1)
+          const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
+          if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
+            contentTween = gsap.fromTo(
+              tiles,
+              { opacity: 0, y: 6, scale: 0.96 },
+              {
+                opacity: 1,
+                y: 0,
+                scale: 1,
+                duration: 0.2,
+                stagger: 0.01,
+                delay: 0.08,
+                ease: spec.ease,
+                clearProps: 'transform,opacity',
+                onComplete: () => { contentTween = null }
+              }
+            )
+          }
+        }
+      } else if (ch) {
+        if (motionMode.value === 'flicker') {
+          gsap.set(ch, { opacity: 0, y: -3, scaleX: 0.98, scaleY: 0.98 })
+        } else {
+          chromeTween = gsap.to(ch, {
+            opacity: 0,
+            y: -3,
+            scaleX: 0.98,
+            scaleY: 0.98,
+            duration: Math.max(0.001, Math.min(0.09, spec.duration * 0.75)),
+            delay: 0.04,
+            ease: 'power2.out',
+            onComplete: () => { chromeTween = null }
+          })
+        }
+      }
+      return
+    }
+
+    if (open) {
+      const tl = gsap.timeline({
+        onComplete: () => { contentTween = null }
+      })
+      const useRevealBlur = (isNotch.value && motionMode.value !== 'flicker') || motionPreset.value.contentBlurPx > 0
+      const revealBlur = isNotch.value && motionMode.value !== 'flicker'
+        ? 'blur(2.5px)'
+        : hidden.filter
+      if (ch) {
+        tl.to(ch, {
+          opacity: 1,
+          y: 0,
+          scaleX: 1,
+          scaleY: 1,
+          duration: Math.max(0.001, spec.duration),
+          delay: spec.delay ?? 0,
+          ease: spec.ease,
+          clearProps: CLEAR_RESTING_LAYER_PROPS
+        }, 0)
+      }
+      if (co) {
+        if (useRevealBlur && revealBlur) {
+          gsap.set(co, { filter: revealBlur })
+        }
+        const revealVars: gsap.TweenVars = {
+          opacity: 1,
+          y: 0,
+          scaleX: 1,
+          scaleY: 1,
+          duration: Math.max(0.001, spec.duration),
+          delay: (spec.delay ?? 0) + (isNotch.value ? 0.025 : 0),
+          ease: spec.ease,
+          clearProps: CLEAR_RESTING_LAYER_PROPS
+        }
+        if (useRevealBlur) revealVars.filter = 'blur(0px)'
+        tl.to(co, revealVars, 0.02)
+        const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
+        if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
+          tl.fromTo(
+            tiles,
+            { opacity: 0, y: 6, scale: 0.95 },
+            { opacity: 1, y: 0, scale: 1, duration: 0.22, stagger: 0.012, ease: spec.ease, clearProps: 'transform,opacity' },
+            (spec.delay ?? 0) + 0.03
+          )
+        }
+      }
+      contentTween = tl as unknown as gsap.core.Tween
+      return
+    }
+
+    if (ch) {
+      // 顶部工具栏贴近胶囊区，收起时先干净退场，避免与胶囊文字重叠及外壳收缩挤压。
+      chromeTween = gsap.to(ch, {
+        opacity: 0,
+        y: -4,
+        scaleX: 0.98,
+        scaleY: 0.98,
+        duration: Math.max(0.001, spec.duration * 0.72),
+        ease: 'power2.out',
+        onComplete: () => { chromeTween = null }
+      })
+    }
+    if (co) {
+      const hideVars: gsap.TweenVars = {
+        opacity: 0,
+        y: -8,
+        scaleX: 0.97,
+        scaleY: 0.97,
+        duration: Math.max(0.001, spec.duration * 0.85),
+        ease: 'power2.out',
+        onComplete: () => { contentTween = null }
+      }
+      if (hidden.filter) hideVars.filter = hidden.filter
+      contentTween = gsap.to(co, hideVars)
+    }
+  }, { flush: 'post' })
+
+  watch(() => [showQuickCode.value, quickMailCode.value?.code], ([visible, code]) => {
+    if (!visible || typeof code !== 'string') return
+    void nextTick(() => {
+      animateScrambleText(quickCodeTextEl.value, code, motionReduced.value, { chars: '0123456789', duration: 0.42 })
+    })
+  }, { flush: 'post' })
+
+  watch(() => [capsuleStatus.value.kind, capsuleStatus.value.text], ([kind, text]) => {
+    if (kind !== 'feedback' || !text) return
+    void nextTick(() => {
+      animateScrambleText(capsuleStatusLabelEl.value, text, motionReduced.value, { chars: '✓✦01·', duration: 0.28, speed: 0.8 })
+    })
+  }, { flush: 'post' })
+
+  watch(() => filteredApps.value.map(item => item.id).join('|'), () => {
+    if (!expanded.value || page.value !== 'applications') return
+    const snap = captureFlipSnapshot(appGridEl.value, '.app-tile', motionReduced.value, 36)
+    if (!snap) return
+    void nextTick(() => playFlipSnapshot(snap, appGridEl.value, '.app-tile', pillTransition.value, { stagger: 0.01, maxItems: 36 }))
+  }, { flush: 'pre' })
+
+  watch([page, expanded, viewingMail, viewingOrcaActivity, ocrPanelOpen, compactModeNavLabels], () => {
+    const nav = modeNav.value
+    if (!nav || motionReduced.value) return
+    if (navFlipTween) {
+      navFlipTween.progress(1).kill()
+      navFlipTween = null
+    }
+    const prev = nav.querySelector<HTMLElement>('.mode-selection')
+    if (!prev) return
+    const flipState = Flip.getState(prev)
+    void nextTick(() => {
+      const next = nav.querySelector<HTMLElement>('.mode-selection')
+      if (next) navFlipTween = animateFlipFromState(flipState, next, pillTransition.value, { absolute: true })
+    })
+  }, { flush: 'pre' })
+
+  onMounted(() => {
+    applyShellImmediate()
+    if (capsuleTextEl.value) {
+      const hide = expanded.value && (isSplit.value ? !blockingApproval.value : !isNoticeStatus.value)
+      if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96 })
+      else clearRestingLayerProps(capsuleTextEl.value, 1)
+    }
+    if (chrome.value) {
+      if (expanded.value) clearRestingLayerProps(chrome.value, 1)
+      else {
+        gsap.set(chrome.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+        gsap.set(chrome.value, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+      }
+    }
+    if (content.value) {
+      if (expanded.value || isSplit.value) clearRestingLayerProps(content.value, 1)
+      else {
+        gsap.set(content.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+        gsap.set(content.value, contentHiddenPose.value)
+      }
+    }
+    observer = new ResizeObserver(queueGeometry)
+    contentObserver = new ResizeObserver(() => {
+      if (measureFrame || disposed) return
+      measureFrame = requestAnimationFrame(() => {
+        measureFrame = 0
+        measureContent()
+      })
+    })
+    if (viewport.value) observer.observe(viewport.value)
+    if (content.value) contentObserver.observe(content.value)
+    if (chrome.value) contentObserver.observe(chrome.value)
+    queueGeometry()
+  })
+
+  onBeforeUnmount(() => {
+    disposed = true
+    cancelExpandStaging()
+    shellTween?.kill()
+    splitCardTween?.kill()
+    capsuleTween?.kill()
+    chromeTween?.kill()
+    contentTween?.kill()
+    paneTween?.kill()
+    navFlipTween?.kill()
+    observer?.disconnect()
+    contentObserver?.disconnect()
+    cancelAnimationFrame(frame)
+    cancelAnimationFrame(measureFrame)
+    clearTimeout(geometryTimer)
+  })
+
+  return {
+    splitCardVisible,
+    dismissProxy,
+    get dismissSession(): DismissDragSession | undefined {
+      return dismissSession
+    },
+    set dismissSession(value: DismissDragSession | undefined) {
+      dismissSession = value
+    },
+    get expandStaging(): boolean {
+      return expandStaging
+    },
+    get pendingDismissReset(): boolean {
+      return pendingDismissReset
+    },
+    set pendingDismissReset(value: boolean) {
+      pendingDismissReset = value
+    },
+    get pendingMailClose(): boolean {
+      return pendingMailClose
+    },
+    set pendingMailClose(value: boolean) {
+      pendingMailClose = value
+    },
+    get pendingOrcaActivityClose(): boolean {
+      return pendingOrcaActivityClose
+    },
+    set pendingOrcaActivityClose(value: boolean) {
+      pendingOrcaActivityClose = value
+    },
+    dismissSurfaceEl,
+    syncDismissTransform,
+    cancelExpandStaging,
+    applyShellImmediate,
+    settleGeometry,
+    reserveGeometry,
+    queueGeometry,
+    sendGeometry,
+    measureContent,
+    runShellResize
+  }
+}

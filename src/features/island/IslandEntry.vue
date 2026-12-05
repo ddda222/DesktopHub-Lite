@@ -1,128 +1,62 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
-import { closeAnyOpenThemedSelect, hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
 import CapsuleMorphGlyph from './CapsuleMorphGlyph.vue'
 import OrcaAccountRing from './OrcaAccountRing.vue'
 import CapsuleOrbitTrack from './motion/CapsuleOrbitTrack.vue'
-import { animateFlipFromState, animateScrambleText, captureFlipSnapshot, Flip, gsap, playFlipSnapshot, vGsapHover, vGsapPress } from '@/lib/gsapMotion'
+import { vGsapHover, vGsapPress } from '@/lib/gsapMotion'
 import Icon from '@/components/Icon.vue'
 import InlineToastBar from '@/components/InlineToastBar.vue'
 import GlassLight from '@/components/GlassLight.vue'
 import LiquidSkin, { type IslandVariant } from './motion/LiquidSkin.vue'
-import {
-  buildNotchPath,
-  computeNotchEarMetrics,
-  normalizeNotchAnchor,
-  resolveAutoEarTension,
-  type NotchAnchor
-} from './notchPath'
-import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
-import { computeModeNavBudget } from './modeNavBudget'
 import ApprovalPrompt from './ApprovalPrompt.vue'
 import OrcaActivityCard from './OrcaActivityCard.vue'
 import OcrResultPanel from '@/features/ocr/OcrResultPanel.vue'
 import MailNotices from '@/features/mail/MailNotices.vue'
 import { providerName, useMailList, type MailNotice } from '@/features/mail/mail'
-import { useApprovals, type ApprovalAnswer } from './useApprovals'
+import { useApprovals } from './useApprovals'
 import {
-  clearOrcaActivities,
   countUnreadOrcaActivities,
   formatQuestionCapsulePrompt,
-  markAllOrcaActivitiesRead,
-  markOrcaActivityRead,
   shouldAutoExpandForPrompt,
   type OrcaActivityRecord
 } from './orcaActivity'
 import { useIslandEffects, type IslandCue } from './motion/useIslandEffects'
-import { getMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
-import { activeThemeMode, applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/themeMotion'
-import {
-  computeDismissPull,
-  shouldAutoCollapseOnWindowBlur,
-  shouldCommitDismiss,
-  shouldKeepTranslationOpen
-} from './dismissGesture'
-import {
-  ceilEvenPx,
-  computeTopShellWidth,
-  resolveCapsuleTucked,
-  roundEvenPx
-} from './capsuleVisibility'
-import {
-  advanceMotionEnvelope,
-  computeAsymmetricCenterCompensation,
-  resolveTabSwitchDelay,
-  resolveEffectiveExpanded,
-  resolveThreeStageSpring,
-  selectShellTransition,
-  shouldBypassShellMotion,
-  shouldSkipIntermediateHide,
-  type MotionEnvelope
-} from './motionEnvelope'
-import {
-  estimatePulseCapsuleWidth,
-  shouldRevealCapsuleForPulse,
-  type NotificationPulseItem
-} from './notificationPulse'
+import { shouldKeepTranslationOpen } from './dismissGesture'
+import { resolveCapsuleTucked } from './capsuleVisibility'
+import { resolveEffectiveExpanded } from './motionEnvelope'
+import { shouldRevealCapsuleForPulse } from './notificationPulse'
 import type { TelemetrySnapshot } from './telemetryReadout'
 import TelemetryCapsuleReadout from './TelemetryCapsuleReadout.vue'
 import ClipboardPopover from '@/features/clipboard/ClipboardPopover.vue'
 import TranslationPanel from '@/features/translation/TranslationPanel.vue'
 import FileShelf from '@/features/files/FileShelf.vue'
 import AudioMixer from '@/features/audio/AudioMixer.vue'
-import { addShelfFiles, shelf, subscribeShelf } from '@/features/files/shelf'
 import PackConsole from '@/features/pack/PackConsole.vue'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
-import type { IconName } from '@/components/icon-data'
-import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { useWindowDrag } from '@/lib/useWindowDrag'
-import {
-  activateOrcaWorktree,
-  invokeHost,
-  isDesktop,
-  listenHost,
-  resizeBar,
-  type BarRegion
-} from '@/lib/desktop/desktop'
-import {
-  classifyDomApproach,
-  clampDodgedRegionX,
-  computeDodgeReturnEnvelope,
-  shouldAllowHoverExpand,
-  type LogicalPoint
-} from './cursorDodge'
+import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 import type { HubApp } from '@/lib/desktop/types'
 import {
-  applyOcrError,
-  applyOcrResult,
   closeOcrPanel,
   iconFor,
   isDarkTheme,
-  launchApp,
-  openOcrPanel,
   openSettings,
   pushToast,
-  runClipboardOcr,
-  selectIslandPage,
   setCategory,
-  setPaused,
   startScreenOcr,
   state,
-  visibleApps,
-  type OcrResultEvent
+  visibleApps
 } from '@/store'
-import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { useNotificationPulse } from './composables/useNotificationPulse'
 import { useCapsuleTelemetry } from './composables/useCapsuleTelemetry'
 import { useOrcaAccounts } from './composables/useOrcaAccounts'
+import { CLEAR_RESTING_LAYER_PROPS, useIslandLayout } from './composables/useIslandLayout'
+import { useCursorDodge } from './composables/useCursorDodge'
 import { useIslandContextMenu } from './composables/useIslandContextMenu'
 import { useAppDragReorder } from './composables/useAppDragReorder'
-import { useCursorDodge } from './composables/useCursorDodge'
-
-
-
-
+import { useIslandInteraction, type QuickImageOcrPayload } from './composables/useIslandInteraction'
+import { clearRestingLayerProps, useIslandGeometry } from './composables/useIslandGeometry'
 
 const props = defineProps<{
   previewFeedback?: { kind: string; sequence: number }
@@ -131,27 +65,9 @@ const props = defineProps<{
   previewTelemetry?: TelemetrySnapshot | null
   previewMail?: MailNotice[]
 }>()
+
 const element = ref<HTMLElement | null>(null)
 const viewport = ref<HTMLElement | null>(null)
-const windowDragging = ref(false)
-const windowDrag = useWindowDrag(viewport, {
-  native: () => isDesktop,
-  topMargin: () => (isDockedTop.value ? 0 : 8),
-  onPress: () => {
-    closeContextMenu()
-    windowDragging.value = true
-    pressed.value = true
-    cancelHover()
-    clearTimeout(leaveTimer)
-    cancelHoverClose()
-  },
-  onEnd: () => {
-    windowDragging.value = false
-    pressed.value = false
-    if (!hovering.value && leftAfterExpand) leave()
-  },
-  onError: error => pushToast(`无法拖动窗口：${String(error)}`, 'error')
-})
 const panel = ref<HTMLElement | null>(null)
 const topShellEl = ref<HTMLElement | null>(null)
 const splitBridgeEl = ref<HTMLElement | null>(null)
@@ -161,25 +77,32 @@ const capsuleTextEl = ref<HTMLElement | null>(null)
 const capsuleStatusLabelEl = ref<HTMLElement | null>(null)
 const quickCodeTextEl = ref<HTMLElement | null>(null)
 const appGridEl = ref<HTMLElement | null>(null)
-const islandShape = computed<IslandShape>(() => normalizeIslandShape(state.ui.islandShape))
-const isFloating = computed(() => islandShape.value === 'floating')
-const isNotch = computed(() => islandShape.value === 'notch')
-const isSplit = computed(() => islandShape.value === 'split')
-const isDockedTop = computed(() => islandShape.value !== 'floating')
-const notchAnchor = computed<NotchAnchor>(() => normalizeNotchAnchor(state.ui.islandAnchor))
-/** split 模式下底部悬浮卡片与顶部母舰之间的视觉透明缝隙（8px 偶数像素，避免高 DPI 亚像素重采样发虚）。 */
-const SPLIT_GAP = 8
-/** split 模式闭合动画期间保持悬浮卡片可见，待滑回母舰下方后再隐藏。 */
-const splitCardVisible = ref(false)
-/** 展开稳态需清除的合成层与滤镜内联属性，防止高 DPI WebView2 锁死离屏光栅化层导致文字与图片发虚。 */
-const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
-const roundEven = roundEvenPx
-const ceilEven = ceilEvenPx
-function clearRestingLayerProps(el: HTMLElement | null | undefined, opacity?: number): void {
-  if (!el) return
-  gsap.set(el, { clearProps: CLEAR_RESTING_LAYER_PROPS })
-  if (opacity !== undefined) gsap.set(el, { opacity })
-}
+const content = ref<HTMLElement | null>(null)
+const chrome = ref<HTMLElement | null>(null)
+const modeNav = ref<HTMLElement | null>(null)
+const ordinaryPaneEl = ref<HTMLElement | null>(null)
+const dismissHandle = ref<HTMLButtonElement | null>(null)
+
+const windowDragging = ref(false)
+const windowDrag = useWindowDrag(viewport, {
+  native: () => isDesktop,
+  topMargin: () => (isDockedTop.value ? 0 : 8),
+  onPress: () => {
+    closeContextMenu()
+    windowDragging.value = true
+    pressed.value = true
+    cancelHover()
+    clearLeaveTimer()
+    cancelHoverClose()
+  },
+  onEnd: () => {
+    windowDragging.value = false
+    pressed.value = false
+    if (!hovering.value && interaction.leftAfterExpand) leave()
+  },
+  onError: error => pushToast(`无法拖动窗口：${String(error)}`, 'error')
+})
+
 function resolveVariant(mode = state.settings.theme): IslandVariant {
   if (mode === 'midnight') return 'telemetry'
   if (mode === 'mecha') return 'mecha'
@@ -188,6 +111,7 @@ function resolveVariant(mode = state.settings.theme): IslandVariant {
   if (mode === 'neon') return 'neon'
   return 'standard'
 }
+
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
 const dark = ref(isDarkTheme())
 const variant = ref<IslandVariant>(resolveVariant())
@@ -199,6 +123,7 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   if (variant.value === 'neon') return 'neon'
   return 'cool'
 })
+
 const hostExpanded = computed(() => state.ui.islandExpanded)
 const hostMailNotices = useMailList<MailNotice>('bar', 'mail_notices', 'mail-notices-changed', message => pushToast(message, 'error'))
 const mailNotices = computed(() => (isDesktop ? hostMailNotices.value : (props.previewMail?.length ? props.previewMail : hostMailNotices.value)))
@@ -208,26 +133,20 @@ const seenMail = ref<string[]>([])
 const newMail = computed(() => mailNotices.value.filter(item => !seenMail.value.includes(item.id)))
 const quickMailCode = computed(() => newMail.value.find(item => !!item.code?.trim()) ?? null)
 const copyingQuickCode = ref(false)
-interface QuickImageOcrPayload {
-  clipId: string
-  width?: number | null
-  height?: number | null
-}
 const quickOcrClip = ref<QuickImageOcrPayload | null>(null)
 const hoveringQuickAction = ref(false)
 const pinned = ref(false)
-const previewVolume = ref(72)
-let volumeBusy = false
 const appSearch = ref('')
 const appSearchEl = ref<HTMLInputElement | null>(null)
 const showAppNames = computed(() => state.ui.islandAppearance.showAppNames !== false)
 const appNameTip = ref<{ text: string; x: number; y: number } | null>(null)
+
 function showAppNameTip(app: HubApp, event: MouseEvent | FocusEvent): void {
   if (showAppNames.value) return
   const target = event.currentTarget
   if (!(target instanceof HTMLElement)) return
   const rect = target.getBoundingClientRect()
-  const surface = dismissSurfaceEl()
+  const surface = geometry.dismissSurfaceEl()
   const surfaceRect = surface?.getBoundingClientRect()
   const radius = surface ? parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 16 : 16
   // 垂直方向按圆角半径留白；水平方向只在贴边时用极小安全距，保证常规图标下方精确居中。
@@ -255,9 +174,11 @@ function showAppNameTip(app: HubApp, event: MouseEvent | FocusEvent): void {
       : Math.min(Math.max(below, top + vPad), bottom - vPad - tipHeight)
   appNameTip.value = { text: app.name, x, y }
 }
+
 function hideAppNameTip(): void {
   appNameTip.value = null
 }
+
 const filteredApps = computed(() => {
   const q = appSearch.value.trim().toLowerCase()
   if (!q) return visibleApps.value
@@ -271,7 +192,8 @@ const mailSummary = computed(() => {
   if (newMail.value.length > 1) return `${newMail.value.length} 封新邮件`
   return `${providerName[first.provider]} · ${first.code ? '验证码' : '新邮件'}`
 })
-const { current: approval, items: approvalItems, busy: answering, answer: answerApproval } =
+
+const { items: approvalItems, busy: answering, answer: answerApproval } =
   useApprovals(message => pushToast(message, 'error'))
 /** 所有待用户交互回答/审批的队列项（普通通知 notice 单独走 6.18s 脉冲）。 */
 const pendingPrompts = computed(() => approvalItems.value.filter(item => item.kind !== 'notice'))
@@ -290,6 +212,7 @@ const { task: runTask, log: runLog, elapsedMs: runElapsed } = useTaskRunner(
   message => pushToast(message, 'error'),
   { withLog: true }
 )
+
 const suppressed = computed(() => state.ui.fullscreenSuppressed)
 const hoverClosing = ref(false)
 /** 从脉冲/微卡/收起中途发起 skipIntermediateHides 直跳展开时的乐观锁定，避免宿主异步回执前出现 1–2 帧中间回缩或细线瞬切。 */
@@ -298,11 +221,22 @@ let directJumpHoldTimer: ReturnType<typeof setTimeout> | undefined
 /** 宿主真实灵动岛窗口可见性（由 island-visibility 同步），供按需 Provider 采集判定。 */
 const barWindowVisible = ref(true)
 let stopIslandVisibility: (() => void) | undefined
+
 function clearDirectJumpHold(): void {
   clearTimeout(directJumpHoldTimer)
   directJumpHoldTimer = undefined
   directJumpHold.value = false
 }
+
+function armDirectJumpHold(): void {
+  directJumpHold.value = true
+  clearTimeout(directJumpHoldTimer)
+  directJumpHoldTimer = setTimeout(() => {
+    directJumpHoldTimer = undefined
+    directJumpHold.value = false
+  }, 1200)
+}
+
 /** 仅当用户主动点击展开直答卡且仍有待处理项时，进入岛内直答/审批视图；绝不在收到提问时自动强弹大面板。 */
 const blockingApproval = computed(() =>
   questionCardOpen.value && pendingPrompts.value.length > 0 ? pendingPrompts.value[0] : null
@@ -319,6 +253,7 @@ const expanded = computed(() =>
 
 let disposed = false
 onBeforeUnmount(() => { disposed = true })
+
 const hovering = ref(false)
 const composing = ref(false)
 const pressed = ref(false)
@@ -330,14 +265,42 @@ const systemMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const reducedMotion = ref(systemMotion.matches)
 const motionReduced = computed(() => state.ui.islandReducedMotion || reducedMotion.value)
 const keepCapsuleVisible = computed(() => Boolean(state.ui.islandAppearance.keepCapsuleVisible))
+const paneDir = ref<1 | -1>(1)
+const contentHeight = ref(330)
+const chromeHeight = ref(56)
+const attentionHeight = ref(0)
+const availableWidth = ref(window.screen.availWidth)
+const page = computed(() => state.ui.islandPage)
+const readingExplanation = ref(false)
+let readingSync = Promise.resolve()
 
-/* ==================== 6.18 秒黄金通知脉冲（独立 composable） ==================== */
+function setReadingExplanation(active: boolean) {
+  if (readingExplanation.value === active) return
+  readingExplanation.value = active
+  if (isDesktop) {
+    readingSync = readingSync
+      .then(() => invokeHost<void>('set_island_reading_explanation', { active }))
+      .catch(() => pushToast('无法同步灵动岛的展开状态', 'error'))
+  }
+}
+
+const ocrPanelOpen = computed(() => state.ocr.open)
+/** 顶栏 OCR 按钮是否持有可回看的上次识字缓存。 */
+const hasOcrCache = computed(() => !ocrPanelOpen.value && state.ocr.status === 'done' && Boolean(state.ocr.text.trim()))
+const keepTaskOpen = computed(() =>
+  ocrPanelOpen.value ||
+  viewingOrcaActivity.value ||
+  (!viewingMail.value &&
+    ((page.value === 'translation' && shouldKeepTranslationOpen(state.translation)) ||
+      (page.value === 'clipboard' && readingExplanation.value)))
+)
+
+/* ==================== 1. 通知脉冲、遥测与 Orca 双账号 Composables ==================== */
 const {
   notificationPulse,
   activePulseBanner,
   silentPulseBadge,
   hasHairlinePulseDot,
-  pushNotificationPulse,
   pausePulseCountdown,
   clearPulse
 } = useNotificationPulse({
@@ -359,7 +322,6 @@ const {
   isDisposed: () => disposed
 })
 
-/* ==================== 遥测微读数、胶囊反馈、徽标与打包进度副条（独立 composable） ==================== */
 const {
   appearance,
   feedbackText,
@@ -429,8 +391,18 @@ const tucked = computed(() =>
     promptRevealing: !!questionCapsulePrompt.value
   })
 )
+const revealed = computed(() => !tucked.value)
+const materialRequested = computed(() => state.ui.islandAppearance.webgl !== false)
+const { active: effectsActive, quality, plainMaterial } = useIslandEffects(panel, tucked, motionReduced, materialRequested)
+const shape = computed(() => tucked.value ? 'line' : expanded.value ? 'expanded' : 'compact')
+const glassAvailable = ref(true)
+const materialAllowed = computed(() => materialRequested.value && !motionReduced.value && !plainMaterial.value)
+const materialReady = ref(false)
+watch([effectsActive, materialAllowed], ([active, allowed]) => {
+  if (!allowed) { materialReady.value = false; glassAvailable.value = true }
+  else if (active) materialReady.value = true
+}, { immediate: true })
 
-/* ==================== 纯 Orca 无头双账号同心环与一键切号微卡（独立 composable） ==================== */
 const {
   orcaAccountCardOpen,
   switchingOrcaAccountId,
@@ -461,480 +433,102 @@ const {
   showFeedback: (...args) => showFeedback(...args),
   isDisposed: () => disposed
 })
-/* ==================== 顶栏 Tab 150ms 悬停防误触（点击 0ms 即时响应） ==================== */
-let tabHoverTimer: ReturnType<typeof setTimeout> | undefined
-function cancelTabHover(): void {
-  clearTimeout(tabHoverTimer)
-  tabHoverTimer = undefined
-}
-function onTabClick(target: typeof page.value): void {
-  cancelTabHover()
-  void selectPage(target)
-}
-function onTabHoverEnter(target: typeof page.value): void {
-  cancelTabHover()
-  if (!expanded.value || blockingApproval.value || viewingMail.value || viewingOrcaActivity.value || ocrPanelOpen.value) return
-  if (appDrag.value.active || contextMenu.value.open || target === page.value) return
-  const delay = resolveTabSwitchDelay('hover', motionReduced.value)
-  tabHoverTimer = setTimeout(() => {
-    tabHoverTimer = undefined
-    if (expanded.value && !blockingApproval.value && !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value && !appDrag.value.active && !contextMenu.value.open && page.value !== target) {
-      void selectPage(target)
-    }
-  }, delay)
-}
 
-/** 标记本次展开是从脉冲/微卡/收起中途发起的 skipIntermediateHides 直跳。 */
-let directJumpActive = false
-// 待回答队列清空时自动结束直答卡并平滑收起，恢复稳态无残留。
-watch(pendingPromptCount, count => {
-  if (count === 0 && questionCardOpen.value) {
-    questionCardOpen.value = false
-    if (hostExpanded.value) {
-      collapseNow(false)
-    }
-  }
-})
-const expandMs = computed(() => MOTION_TIMINGS[motionMode.value].expandMs)
-const collapseMs = computed(() => MOTION_TIMINGS[motionMode.value].collapseMs)
-const materialRequested = computed(() => state.ui.islandAppearance.webgl !== false)
-const { active: effectsActive, quality, plainMaterial } = useIslandEffects(panel, tucked, motionReduced, materialRequested)
-const shape = computed(() => tucked.value ? 'line' : expanded.value ? 'expanded' : 'compact')
-const glassAvailable = ref(true)
-let stopFileDrop: (() => void) | undefined
-let stopShelf: (() => void) | undefined
-const content = ref<HTMLElement | null>(null)
-const chrome = ref<HTMLElement | null>(null)
-const modeNav = ref<HTMLElement | null>(null)
-const paneDir = ref<1 | -1>(1)
-const contentHeight = ref(330)
-const chromeHeight = ref(56)
-const attentionHeight = ref(0)
-const availableWidth = ref(window.screen.availWidth)
-const revealed = computed(() => !tucked.value)
-const page = computed(() => state.ui.islandPage)
-const readingExplanation = ref(false)
-let readingSync = Promise.resolve()
-function setReadingExplanation(active: boolean) {
-  if (readingExplanation.value === active) return
-  readingExplanation.value = active
-  if (isDesktop) readingSync = readingSync.then(() => invokeHost<void>('set_island_reading_explanation', { active }))
-    .catch(() => pushToast('无法同步灵动岛的展开状态', 'error'))
-}
-const ocrPanelOpen = computed(() => state.ocr.open)
-/** 顶栏 OCR 按钮是否持有可回看的上次识字缓存。 */
-const hasOcrCache = computed(() => !ocrPanelOpen.value && state.ocr.status === 'done' && Boolean(state.ocr.text.trim()))
-/** 顶栏右侧可见状态信号数（用于多信号或窄缩放下自动切入紧凑胶囊模式，确保永不挤压导航或裁切控制按钮）。 */
-const toolbarSignalCount = computed(() => {
-  let count = 0
-  if ((runTask.value.stage === 'running' || packHighlightTone.value !== null) && (viewingMail.value || ocrPanelOpen.value || page.value !== 'pack')) count += 1
-  if (pendingPromptCount.value > 0) count += 1
-  if (orcaActivities.value.length > 0) count += 1
-  if (mailNotices.value.length > 0) count += 1
-  return count
-})
-/** 顶栏右侧状态信号组是否存在任一可见胶囊（用于按需渲染分组与竖线）。 */
-const hasToolbarSignals = computed(() => toolbarSignalCount.value > 0)
-/** 打包信号当前是否携带较长文案（运行中「任务名 + mm:ss」倒计时），需要额外宽度预留——提前收敛为角标钮。 */
-const hasLongPackSignal = computed(() =>
-  (runTask.value.stage === 'running' || packHighlightTone.value !== null) &&
-  (viewingMail.value || ocrPanelOpen.value || page.value !== 'pack') &&
-  runTask.value.stage === 'running'
-)
-/** 当前实际选中（非邮件/Orca动态/识字详情遮蔽）的导航 section 标签文本，用于精确估算导航展开所需宽度。 */
-const selectedSectionLabel = computed(() => {
-  if (viewingMail.value || viewingOrcaActivity.value || ocrPanelOpen.value) return ''
-  return sections.find(section => section.value === page.value)?.label ?? ''
-})
-/** Round 13 Layer 2：确定性宽度预算公式（见 modeNavBudget.ts），替换此前的启发式布尔值。 */
-const modeNavBudget = computed(() => computeModeNavBudget({
-  expandedWidth: expandedWidth.value,
-  isSplit: isSplit.value,
-  gutter: expandedWidth.value < 440 ? 14 : 18,
-  toolbarSignalCount: toolbarSignalCount.value,
-  hasLongPackSignal: hasLongPackSignal.value,
-  showTranslateWindowButton: !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value && page.value === 'translation',
-  selectedSectionLabel: selectedSectionLabel.value,
-  variant: variant.value
-}))
-/** 多信号并存、长文案打包信号或预算不足时启用紧凑信号模式，保障 .mode-nav 与最右侧窗口控制按钮 100% 可见可点。 */
-const compactToolbarSignals = computed(() => modeNavBudget.value.compactToolbarSignals)
-/** 预算不足以容纳导航展开态 + 4px 安全余量时收起 .mode-nav 展开文字，防止导航栏与右侧工具区互抢宽度。 */
-const compactModeNavLabels = computed(() => modeNavBudget.value.compactModeNavLabels)
-/** 极窄预算时进入紧打包态：隐藏全部分隔线、按钮收窄至 22px、信号角标收窄至 20px。 */
-const isTightPack = computed(() => modeNavBudget.value.isTightPack)
-/** 点击顶栏识字按钮：有缓存时先回看上次结果，无缓存或面板已开时直接启动截图识字；右键始终重新截图。 */
-function handleOcrToolbarClick(): void {
-  if (hasOcrCache.value) {
-    mailSelected.value = false
-    orcaActivityOpen.value = false
-    openOcrPanel()
-    return
-  }
-  void startScreenOcr()
-}
-const keepTaskOpen = computed(() => ocrPanelOpen.value || viewingOrcaActivity.value || (!viewingMail.value &&
-  ((page.value === 'translation' && shouldKeepTranslationOpen(state.translation)) ||
-   (page.value === 'clipboard' && readingExplanation.value))))
-const motionMode = computed<MotionMode>(() => normalizeMotionMode(appearance.value.motion))
-// 先按 motionMode 查，再按当前主题覆盖（第十二轮）。读 activeThemeMode 让主题切换也触发重算：
-// data-theme 只是 DOM 属性，不经过任何 Vue 响应式源。
-const motionPreset = computed(() => {
-  void activeThemeMode.value
-  return applyThemeMotionPreset(getMotionPreset(motionMode.value), readActiveThemeMotionOverride())
-})
-const shellTransition = computed(() => selectShellTransition({
+/* ==================== 2. 布局、预算与方案 A 光标避让 Composables ==================== */
+const layout = useIslandLayout({
   isDesktop,
-  tucked: tucked.value,
-  reducedMotion: motionReduced.value,
-  expanded: expanded.value,
-  pageSwitching: pageSwitching.value,
-  closingFromExpanded: closingFromExpanded.value,
-  instant: INSTANT_TRANSITION,
-  expand: motionPreset.value.shellExpand,
-  collapse: motionPreset.value.shellCollapse,
-  resize: motionPreset.value.shellResize
-}))
-const pillTransition = computed(() => (motionReduced.value ? INSTANT_TRANSITION : motionPreset.value.pill))
-const paneTransition = computed(() => (motionReduced.value ? INSTANT_TRANSITION : motionPreset.value.paneTransition))
-const contentRevealTransition = computed(() => {
-  if (motionReduced.value) return INSTANT_TRANSITION
-  if (expanded.value) return motionPreset.value.contentRevealTransition
-  if (motionMode.value === 'flicker') return { duration: 0.03, delay: 0, ease: 'none' }
-  // 收起时正文与工具栏快速干净退场（强缓出前段迅速降透明），避免收缩外壳底边残留淡淡灰字与叠层。
-  return {
-    duration: Math.min(0.11, Math.max(0.07, (collapseMs.value / 1000) * 0.36)),
-    delay: 0,
-    ease: 'power2.out'
-  }
+  variant,
+  telemetry,
+  appearance,
+  expanded,
+  tucked,
+  motionReduced,
+  geometryMoving,
+  closingFromExpanded,
+  availableWidth,
+  page,
+  paneDir,
+  contentHeight,
+  chromeHeight,
+  attentionHeight,
+  modeNav,
+  blockingApproval,
+  pendingPromptCount,
+  questionCapsulePrompt,
+  viewingMail,
+  viewingOrcaActivity,
+  ocrPanelOpen,
+  mailNotices,
+  orcaActivities,
+  runTask,
+  packHighlightTone,
+  showPackStrip,
+  showOrcaAccountRing,
+  orcaAccountCardOpen,
+  showQuickOcr,
+  showQuickCode,
+  activePulseBanner,
+  capsuleStatus,
+  capsuleBadges,
+  feedbackText,
+  telemetryPrefs,
+  telemetryReadout,
+  telemetryStyle,
+  orbitActive,
+  getDodgeStageMinWidth: () => dodgeStageMinWidth.value,
+  getEffectiveDodgeOffsetPx: () => effectiveDodgeOffsetPx.value,
+  isDodgeVisualActive: () => dodgeVisualActive.value
 })
-const contentHiddenPose = computed(() => {
-  const preset = motionPreset.value
-  const pose: {
-    opacity: number
-    y: number
-    scaleX: number
-    scaleY: number
-    filter?: string
-  } = {
-    opacity: 0,
-    y: preset.contentOffsetY,
-    scaleX: preset.contentScaleX,
-    scaleY: preset.contentScaleY
-  }
-  if (preset.contentBlurPx > 0) pose.filter = `blur(${preset.contentBlurPx}px)`
-  return pose
-})
-const paneInitial = computed(() => {
-  if (motionReduced.value) return false
-  const preset = motionPreset.value
-  return {
-    opacity: motionMode.value === 'flicker' ? 0.18 : 0,
-    x: paneDir.value * preset.paneOffsetX,
-    y: preset.paneOffsetY,
-    scaleX: preset.paneScaleX,
-    scaleY: preset.paneScaleY
-  }
-})
-const capsuleTextTransition = computed(() => {
-  if (motionReduced.value) return INSTANT_TRANSITION
-  if (motionMode.value === 'flicker') return { duration: 0.035, delay: 0, ease: 'none' }
-  // 收起时等顶部工具栏基本淡出后再浮现胶囊读数，避免两者同帧上下重叠。
-  return expanded.value
-    ? { duration: 0.08, ease: 'power3.out' }
-    : {
-        duration: 0.13,
-        delay: Math.min(0.12, Math.max(0.08, (collapseMs.value / 1000) * 0.42)),
-        ease: 'power3.out'
-      }
-})
-const actionHoverPose = computed(() => (motionReduced.value ? undefined : motionPreset.value.tileHover))
-const actionTapPose = computed(() => (motionReduced.value ? undefined : motionPreset.value.buttonTap))
-const tileTapPose = computed(() => (motionReduced.value ? undefined : motionPreset.value.tileTap))
-const materialAllowed = computed(() => materialRequested.value && !motionReduced.value && !plainMaterial.value)
-const materialReady = ref(false)
-watch([effectsActive, materialAllowed], ([active, allowed]) => {
-  if (!allowed) { materialReady.value = false; glassAvailable.value = true }
-  else if (active) materialReady.value = true
-}, { immediate: true })
-const scale = computed(() => appearance.value.scale / 100)
-// 所有页面共用外壳宽度；统一对齐偶数整数像素（528px 留足 6 枚顶栏工具按钮与 6 枚导航按钮），杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
-const expandedWidth = computed(() => {
-  const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
-  return Math.max(280, Math.min(roundEven(528 * scale.value), maxAvail))
-})
-/** 细线态外壳宽度：standard 为 80px，其余器物主题为 min(134, 118×缩放)。 */
-const tuckedBaseWidths: Record<IslandVariant, number> = {
-  standard: 80, telemetry: 118, mecha: 118, pixel: 118, blueprint: 118, neon: 118,
-}
-const tuckedWidth = computed(() => {
-  const base = tuckedBaseWidths[variant.value]
-  return base === 80 ? 80 * scale.value : Math.min(134, base * scale.value)
-})
-function estimateBadgeWidth(text: string): number {
-  let textPx = 0
-  for (const ch of text) textPx += ch.charCodeAt(0) > 127 ? 11.5 : 6.8
-  // 包含图标、左右内边距、描边以及徽标间距，防止重工/像素/蓝图主题下多徽标右侧被裁切。
-  return Math.ceil(textPx + 34)
-}
+const {
+  sections,
+  islandShape,
+  isFloating,
+  isNotch,
+  isSplit,
+  isDockedTop,
+  notchAnchor,
+  pageSwitching,
+  pageSwitchDuration,
+  motionMode,
+  expandMs,
+  collapseMs,
+  motionPreset,
+  shellTransition,
+  pillTransition,
+  paneTransition,
+  contentRevealTransition,
+  contentHiddenPose,
+  paneInitial,
+  capsuleTextTransition,
+  actionHoverPose,
+  actionTapPose,
+  tileTapPose,
+  expandedWidth,
+  hasToolbarSignals,
+  compactToolbarSignals,
+  compactModeNavLabels,
+  isTightPack,
+  splitTopHeight,
+  splitCardWidth,
+  splitCardHeight,
+  needsOuterScroll,
+  visibleHeight,
+  topShellHeight,
+  cornerRadius,
+  topEarMetrics,
+  topShellWidth,
+  topOrbitPath,
+  notchGlassStyle,
+  glassLightRadius,
+  floatingShellRadius,
+  expandedOuterWidth,
+  bounds,
+  computeDesktopStageSize,
+  viewportSize,
+  viewportStyle,
+  rootStyle
+} = layout
 
-/** 计算居中收起态两翼不对称视觉居中补偿（保持偶数像素，防 0.5px 亚像素发虚）。 */
-/** 居中收起态左翼视觉宽度（px），用于两翼不对称视觉居中补偿。 */
-const leftWingWidths: Record<IslandVariant, number> = {
-  standard: 0, telemetry: 12, mecha: 36, pixel: 36, blueprint: 42, neon: 42,
-}
-const wingCompensation = computed(() => {
-  const leftWingPx = leftWingWidths[variant.value]
-  const ringPx = showOrcaAccountRing.value ? 26 : 0
-  const badgesPx = capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text), 0)
-  return computeAsymmetricCenterCompensation({
-    anchor: notchAnchor.value,
-    expanded: expanded.value,
-    tucked: tucked.value,
-    leftWingPx,
-    rightWingPx: ringPx + badgesPx,
-    maxCompensationPx: 14
-  })
-})
-
-const visibleWidth = computed(() => {
-  if (expanded.value) return expandedWidth.value - 24
-  if (tucked.value) return tuckedWidth.value
-  const orcaRingExtra = showOrcaAccountRing.value ? 28 * scale.value : 0
-  const badgeExtra = showQuickOcr.value
-    ? 128 * scale.value
-    : showQuickCode.value
-      ? 132 * scale.value
-      : capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text) * scale.value, 0) + orcaRingExtra
-  // 快捷操作条 5 个按钮 / Orca 双账号切号微卡的宽度下限。
-  const menuFloor = orcaAccountCardOpen.value ? 344 * scale.value : 0
-  const centerExtra = wingCompensation.value.totalExtraWidthPx
-  if (capsuleStatus.value.kind === 'question' && questionCapsulePrompt.value) {
-    const variantExtra = variant.value === 'standard' ? 96 : variant.value === 'telemetry' ? 108 : 138
-    const promptW = estimatePulseCapsuleWidth(questionCapsulePrompt.value.label, scale.value, variantExtra)
-    const promptCap = Math.min(availableWidth.value - 24, expandedWidth.value - 24, Math.round(440 * scale.value))
-    return ceilEven(Math.min(promptCap, Math.max(menuFloor, promptW)))
-  }
-  if (capsuleStatus.value.kind === 'pulse' && activePulseBanner.value) {
-    const variantExtra = variant.value === 'standard' ? 84 : variant.value === 'telemetry' ? 96 : 126
-    const pulseW = estimatePulseCapsuleWidth(activePulseBanner.value.summary, scale.value, variantExtra)
-    const pulseCap = Math.min(availableWidth.value - 24, expandedWidth.value - 24, Math.round(436 * scale.value))
-    return ceilEven(Math.min(pulseCap, Math.max(menuFloor, pulseW)))
-  }
-  if (capsuleStatus.value.kind === 'telemetry' && telemetryReadout.value) {
-    const count = telemetryReadout.value.metricCount
-    const table: Record<IslandVariant, [number, number][]> = {
-      standard: [[140, 118], [188, 168], [240, 218], [296, 274]],
-      telemetry: [[158, 136], [204, 184], [256, 234], [312, 290]],
-      mecha: [[190, 168], [240, 220], [292, 270], [344, 322]],
-      pixel: [[204, 182], [258, 238], [312, 290], [362, 340]],
-      blueprint: [[196, 174], [248, 228], [300, 280], [350, 328]],
-      neon: [[200, 178], [252, 232], [304, 284], [354, 332]],
-    }
-    const [base, floor] = table[variant.value][Math.min(3, Math.max(0, count - 1))]
-    const visualCount =
-      Number(telemetryPrefs.value.telemetryCpu) +
-      Number(telemetryPrefs.value.telemetryGpu) +
-      Number(telemetryPrefs.value.telemetryMemory)
-    const barUnit = count >= 4 ? 27 : 34
-    const stylePerMetric = telemetryStyle.value === 'bar' ? barUnit : telemetryStyle.value === 'ring' ? 18 : telemetryStyle.value === 'pulse' ? 20 : 0
-    const styleExtra = visualCount * stylePerMetric * scale.value
-    // 4 项遥测叠加 Orca 与无线键鼠电量徽标时允许收起胶囊按内容平滑拓宽，避免右侧徽标溢出裁切。
-    const capMax = Math.min(availableWidth.value - 24, Math.max(expandedWidth.value - 24, Math.round(700 * scale.value)))
-    return ceilEven(Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + badgeExtra + styleExtra + centerExtra))))
-  }
-  const idle = capsuleStatus.value.kind === 'idle'
-  let baseWidth = (idle ? 128 : 168) * scale.value
-  if (variant.value === 'telemetry') baseWidth = (idle ? 148 : 186) * scale.value
-  else if (variant.value === 'mecha' || variant.value === 'pixel') baseWidth = (idle ? 176 : 208) * scale.value
-  else if (variant.value === 'blueprint' || variant.value === 'neon') baseWidth = (idle ? 184 : 216) * scale.value
-  if (capsuleStatus.value.kind === 'feedback' && feedbackText.value) {
-    // 按反馈文案估算胶囊宽度，让「已打开 XXX」在灵动岛内完整展示且不超出定帧窗口。
-    let textPx = 0
-    for (const ch of feedbackText.value) textPx += ch.charCodeAt(0) > 127 ? 13 : 7.8
-    const variantExtra = variant.value === 'standard' ? 68 : variant.value === 'telemetry' ? 84 : 118
-    const needed = Math.round((textPx + variantExtra) * scale.value)
-    const feedbackCap = Math.min(availableWidth.value - 24, expandedWidth.value - 24, Math.round(388 * scale.value))
-    baseWidth = Math.max(baseWidth, Math.min(feedbackCap, needed))
-  }
-  if (runTask.value.stage === 'running') {
-    const runningFloor = (variant.value === 'standard' ? 276 : variant.value === 'telemetry' ? 294 : 332) * scale.value
-    baseWidth = Math.max(baseWidth, runningFloor)
-  }
-  if (showPackStrip.value) {
-    baseWidth = Math.max(baseWidth, 392 * scale.value)
-  }
-  const capMax = Math.min(availableWidth.value - 24, Math.max(expandedWidth.value - 24, Math.round(580 * scale.value)))
-  return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(baseWidth + badgeExtra + centerExtra))))
-})
-// 内容高度已经来自实际布局；再次乘缩放比例会让小尺寸裁切、大尺寸多出留白。
-const lineHeights: Record<IslandVariant, number> = {
-  standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6,
-}
-const compactHeights: Record<IslandVariant, number> = {
-  standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34,
-}
-/** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
-const splitTopExpandedHeights: Record<IslandVariant, number> = {
-  standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48,
-}
-const maxExpandedHeight = computed(() => Math.max(220, window.screen.availHeight - 60))
-const onClipboardList = computed(() =>
-  !blockingApproval.value && !viewingOrcaActivity.value && !viewingMail.value && !ocrPanelOpen.value && page.value === 'clipboard' && !state.ui.detailId
-)
-const activeAttentionHeight = computed(() =>
-  state.ui.wechatAttention && !blockingApproval.value ? attentionHeight.value : 0
-)
-const rawExpandedHeight = computed(() => {
-  // pixel 主题 .island-content 自带 2px 边框 + 10px 内边距（纵向共 +24px），剪贴板固定 420px 时需计入防止底部翻页栏被裁切。
-  const clipboardExtra = onClipboardList.value && variant.value === 'pixel' ? 24 : 0
-  return (variant.value === 'blueprint' ? 58 : 48) +
-    (blockingApproval.value ? 0 : chromeHeight.value) +
-    activeAttentionHeight.value +
-    (onClipboardList.value ? 420 + clipboardExtra : contentHeight.value)
-})
-const splitTopHeight = computed(() => {
-  if (tucked.value) return Math.round(lineHeights[variant.value] * scale.value)
-  if (expanded.value) {
-    return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : splitTopExpandedHeights[variant.value]
-  }
-  const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
-  return Math.round(compactHeights[variant.value] * scale.value) + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
-})
-const splitCardWidth = computed(() => expandedWidth.value - 24)
-const rawSplitCardHeight = computed(() => {
-  const topPad = variant.value === 'pixel' ? 10 : 12
-  // blueprint 底部需为尺寸标注线（h - 22）与收起拉条（h - 15）留足 32px，其余主题留 22px 保证拉条与剪贴板分页零重叠。
-  const bottomPad = variant.value === 'blueprint' ? 32 : 22
-  return topPad + bottomPad + activeAttentionHeight.value + (onClipboardList.value ? 420 : contentHeight.value)
-})
-const maxSplitCardHeight = computed(() =>
-  Math.max(180, maxExpandedHeight.value - splitTopExpandedHeights[variant.value] - SPLIT_GAP)
-)
-const splitCardHeight = computed(() => Math.round(Math.min(rawSplitCardHeight.value, maxSplitCardHeight.value)))
-const needsOuterScroll = computed(() =>
-  expanded.value &&
-  !geometryMoving.value &&
-  !pageSwitching.value &&
-  (isSplit.value ? rawSplitCardHeight.value > maxSplitCardHeight.value : rawExpandedHeight.value > maxExpandedHeight.value)
-)
-const visibleHeight = computed(() => {
-  if (expanded.value) {
-    return Math.min(rawExpandedHeight.value, maxExpandedHeight.value)
-  }
-  if (tucked.value) return lineHeights[variant.value] * scale.value
-  const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
-  return compactHeights[variant.value] * scale.value + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
-})
-const topShellHeight = computed(() => (isSplit.value ? splitTopHeight.value : visibleHeight.value))
-const topExpandRatio = computed(() => {
-  if (tucked.value) return 0
-  return Math.max(0, Math.min(1, (topShellHeight.value - 34) / 86))
-})
-const topEarMetrics = computed(() => {
-  if (isFloating.value) {
-    return { earLeft: 0, earRight: 0, earHeight: 0, bottomCorner: cornerRadius.value }
-  }
-  return computeNotchEarMetrics(
-    topShellHeight.value,
-    variant.value,
-    notchAnchor.value,
-    topExpandRatio.value,
-    tucked.value
-  )
-})
-/** 外壳真实总宽：展开态全形态全锚点统一偶数像素对齐，杜绝 split 卡片或居中布局半像素发虚。 */
-const topShellWidth = computed(() =>
-  computeTopShellWidth({
-    shape: islandShape.value,
-    anchor: notchAnchor.value,
-    expanded: expanded.value,
-    visibleWidth: visibleWidth.value,
-    earLeft: topEarMetrics.value.earLeft,
-    earRight: topEarMetrics.value.earRight,
-    availableWidth: availableWidth.value
-  })
-)
-const totalVisibleHeight = computed(() => {
-  if (!isSplit.value) return visibleHeight.value
-  if (expanded.value) return splitTopHeight.value + SPLIT_GAP + splitCardHeight.value
-  return splitTopHeight.value
-})
-/** 贴顶形态任务巡航光粒专用单路径轮廓，与 LiquidSkin 共享耳翼张力确保零微差贴合。 */
-const topOrbitPath = computed(() => {
-  if (isFloating.value || !orbitActive.value) return ''
-  return buildNotchPath({
-    width: topShellWidth.value,
-    height: topShellHeight.value,
-    variant: variant.value,
-    anchor: notchAnchor.value,
-    expandRatio: topExpandRatio.value,
-    line: tucked.value,
-    earTension: resolveAutoEarTension({
-      line: tucked.value,
-      expanded: expanded.value,
-      moving: geometryMoving.value || pageSwitching.value,
-      expandRatio: topExpandRatio.value
-    })
-  }).strokePath
-})
-/** notch 模式下限定 GlassLight 严格对齐主体侧壁并渐隐顶部肩部带，彻底避免非圆角肩部漏光错位。 */
-const notchGlassStyle = computed(() => {
-  if (!isNotch.value) return undefined
-  const { earLeft, earRight, earHeight } = topEarMetrics.value
-  const fadeTop = Math.max(0, Math.round(earHeight))
-  const fadeEnd = fadeTop + 8
-  const mask = `linear-gradient(to bottom, transparent 0px, transparent ${fadeTop}px, #000 ${fadeEnd}px)`
-  return {
-    left: `${earLeft}px`,
-    right: 'auto',
-    // <canvas> 属于 HTML 替换元素，width: auto 会回退到内在位图宽（约 300px）而非拉伸，必须用显式 calc 铺满主体宽。
-    width: `calc(100% - ${earLeft + earRight}px)`,
-    maskImage: mask,
-    WebkitMaskImage: mask
-  }
-})
-/** 悬浮形态下各变体传给 GlassLight / CapsuleOrbitTrack 的圆角入参（px）。 */
-const glassLightRadius: Record<IslandVariant, number | undefined> = {
-  standard: undefined, telemetry: undefined, mecha: 4, pixel: 4, blueprint: 2, neon: undefined,
-}
-const floatingShellRadius: Record<IslandVariant, number> = {
-  standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,
-}
-
-const cornerRadius = computed(() => {
-  if (variant.value === 'mecha' || variant.value === 'pixel') return 4
-  if (variant.value === 'blueprint') return 2
-  const base = expanded.value
-    ? (telemetry.value ? 12 : variant.value === 'neon' ? 20 : 18)
-    : tucked.value ? (telemetry.value ? 4 : 5) : (telemetry.value ? 10 : 24)
-  return Math.min(base, visibleHeight.value / 2, visibleWidth.value / 2)
-})
-
-const expandedOuterWidth = computed(() => {
-  if (isFloating.value) return expandedWidth.value
-  const sampleH = isSplit.value ? splitTopExpandedHeights[variant.value] : 300
-  const sampleRatio = isSplit.value ? Math.max(0, Math.min(1, (sampleH - 34) / 86)) : 1
-  const maxEars = computeNotchEarMetrics(sampleH, variant.value, notchAnchor.value, sampleRatio, false)
-  return Math.min(availableWidth.value, Math.ceil(expandedWidth.value + maxEars.earLeft + maxEars.earRight))
-})
-const bounds = computed(() => {
-  if (isFloating.value) {
-    return {
-      width: Math.max(140, ceilEven(expanded.value ? expandedWidth.value : visibleWidth.value + (tucked.value ? 0 : 4))),
-      // 展开态与收起态共用 2px 顶部边距，底部保留 14px 余量以容纳弹性微过冲，开合零上下跳动。
-      height: Math.max(14, Math.ceil(visibleHeight.value) + (expanded.value ? 16 : tucked.value ? 0 : 4))
-    }
-  }
-  const outerW = Math.max(topShellWidth.value, isSplit.value && expanded.value ? splitCardWidth.value : 0)
-  return {
-    width: Math.max(140, ceilEven(outerW + (tucked.value ? 0 : 4))),
-    height: Math.max(14, Math.ceil(totalVisibleHeight.value) + (expanded.value ? 14 : tucked.value ? 0 : 4))
-  }
-})
-// 覆盖剪贴板面板（420）+ 导航栏 + 微信提醒条与底部余量，日常开合与切页零 SetWindowPos 扩容。
-const DESKTOP_MIN_STAGE_HEIGHT = 620
-/* ==================== 方案 A 光标横向避让状态机（独立 composable） ==================== */
 const dodge = useCursorDodge({
   isDesktop,
   element,
@@ -962,15 +556,14 @@ const dodge = useCursorDodge({
   viewingOrcaActivity,
   activePulseBanner,
   questionCapsulePrompt,
-  hasHoverTimer: () => hoverTimer !== undefined,
+  hasHoverTimer: () => interaction.hasHoverTimer(),
   cancelHover: () => cancelHover(),
   scheduleHoverOpen: () => scheduleHoverOpen(),
   clearRestingLayerProps,
-  queueGeometry: () => queueGeometry(),
+  queueGeometry: () => geometry.queueGeometry(),
   isDisposed: () => disposed
 })
 const {
-  dodgeState,
   dodgeVisualActive,
   dodgeSlidingOut,
   effectiveDodgeOffsetPx,
@@ -979,1464 +572,11 @@ const {
   capsuleBaseRect,
   onDodgeTransitionEnd
 } = dodge
-/** 计算桌面端稳态定帧窗口尺寸：按宽高双高水位稳定画布，并在开启鼠标避让时预留充足滑行通道，仅改 HRGN 不遮挡桌面。 */
-function computeDesktopStageSize(
-  target: { width: number; height: number },
-  currentHeight = DESKTOP_MIN_STAGE_HEIGHT,
-  currentWidth = 0
-): { width: number; height: number } {
-  const maxStageW = Math.max(140, Math.floor(Math.min(2400, availableWidth.value) / 2) * 2)
-  const desiredW = Math.max(140, ceilEven(expandedOuterWidth.value), ceilEven(target.width), dodgeStageMinWidth.value)
-  const width = Math.min(maxStageW, Math.max(ceilEven(currentWidth), desiredW))
-  const maxStageH = Math.min(1180, Math.max(DESKTOP_MIN_STAGE_HEIGHT, Math.ceil(maxExpandedHeight.value + 16)))
-  const desiredH = Math.max(DESKTOP_MIN_STAGE_HEIGHT, Math.ceil(target.height))
-  const height = Math.min(maxStageH, Math.max(currentHeight, desiredH))
-  return { width, height }
-}
-// 桌面端使用定帧稳定画布避免跨进程 resize/横移闪烁；浏览器样稿保持贴合内容尺寸。
-const viewportSize = ref(isDesktop ? computeDesktopStageSize(bounds.value) : { ...bounds.value })
+
+layout.initViewportSize()
 dodge.startDodgeContextSync()
-const viewportStyle = computed(() => ({
-  width: `${viewportSize.value.width}px`, height: `${viewportSize.value.height}px`
-}))
-const rootStyle = computed(() => {
-  const dodgeStyle = effectiveDodgeOffsetPx.value !== 0
-    ? {
-        transform: `translate3d(${effectiveDodgeOffsetPx.value}px, 0, 0)`,
-        willChange: 'transform, opacity'
-      }
-    : dodgeVisualActive.value
-      ? {
-          transform: 'translate3d(0px, 0, 0)',
-          willChange: 'transform, opacity'
-        }
-      : {}
-  return {
-    width: `${bounds.value.width}px`,
-    height: `${bounds.value.height}px`,
-    '--collapse-time': `${collapseMs.value}ms`,
-    '--expand-time': `${expandMs.value}ms`,
-    '--content-width': `${expandedWidth.value - 24}px`,
-    '--capsule-height': `${compactHeights[variant.value] * scale.value}px`,
-    '--ear-left': `${topEarMetrics.value.earLeft}px`,
-    '--ear-right': `${topEarMetrics.value.earRight}px`,
-    '--wing-pad-left': `${wingCompensation.value.padLeftPx}px`,
-    '--wing-pad-right': `${wingCompensation.value.padRightPx}px`,
-    '--split-gap': `${SPLIT_GAP}px`,
-    '--split-card-height': `${splitCardHeight.value}px`,
-    '--split-outer-width': `${Math.max(topShellWidth.value, expanded.value ? splitCardWidth.value : 0)}px`,
-    '--page-index': Math.max(0, sections.findIndex(section => section.value === page.value)),
-    '--section-count': sections.length,
-    ...dodgeStyle
-  }
-})
-const sections = [
-  { value: 'applications', label: '应用', icon: 'grid' },
-  { value: 'clipboard', label: '剪贴板', icon: 'clipboard' },
-  { value: 'translation', label: '翻译', icon: 'translate' },
-  { value: 'files', label: '文件中转', icon: 'folder' },
-  { value: 'audio', label: '调音台', icon: 'volume' },
-  { value: 'pack', label: '打包', icon: 'terminal' }
-] as const
-const pageSwitching = ref(false)
-let pageSwitchTimer: ReturnType<typeof setTimeout> | undefined
-const pageSwitchDuration = () => (
-  motionMode.value === 'flicker'
-    ? 60
-    : motionMode.value === 'focus'
-      ? 165
-      : motionMode.value === 'sweep'
-        ? 185
-        : motionMode.value === 'bounce'
-          ? 210
-          : 170
-)
-function revealSelectedPage(): void {
-  const nav = modeNav.value
-  const selected = nav?.querySelector<HTMLElement>('button.selected')
-  if (!nav || !selected) return
-  if (selected.offsetLeft < nav.scrollLeft) nav.scrollLeft = selected.offsetLeft
-  else if (selected.offsetLeft + selected.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = selected.offsetLeft + selected.offsetWidth - nav.clientWidth
-}
-function syncSelectedIndicator(): void {
-  void nextTick(revealSelectedPage)
-}
-watch([page, expanded, variant, viewingMail, viewingOrcaActivity], syncSelectedIndicator, { flush: 'post' })
-watch(scale, syncSelectedIndicator, { flush: 'post' })
-onMounted(syncSelectedIndicator)
-let hoverTimer: ReturnType<typeof setTimeout> | undefined
-let leaveTimer: ReturnType<typeof setTimeout> | undefined
-let closeTimer: ReturnType<typeof setTimeout> | undefined
-let manualCollapseUntil = 0
-let closeCommitted = false
-let reenterAfterClose = false
-/** 标记本次展开后指针是否确实从灵动岛区域移出过，避免非悬停展开在岛内操作时被误自动收起。 */
-let leftAfterExpand = false
-/** 标记悬停触发的展开正处于 IPC 在途或首帧静默准备期，指针快速移开时直接撤销避免闪展黑影。 */
-let hoverExpanding = false
-/** 桌面端两阶段无闪黑扩容标志：窗口已扩容但 HRGN 暂锁在旧面板轮廓内，待 WebView2 提交透明新帧后再放开。 */
-let expandStaging = false
-let expandStageGen = 0
-let expandStageFrameA = 0
-let expandStageFrameB = 0
-/** 标记当前几何动画处于收缩方向：桌面定帧窗口下直接复用展开态 HRGN，收缩启动零 Win32 调用。 */
-let geometryShrinking = false
-/** 运动期单调不缩包络：在 geometryMoving 期间只增不减，杜绝矮 HRGN 腰斩尚未收完的展开面板。 */
-let activeMotionEnvelope: MotionEnvelope | null = null
-/** 收缩期间推迟到 settleGeometry 再执行的收尾清理标记。 */
-let pendingDismissReset = false
-let pendingMailClose = false
-let pendingOrcaActivityClose = false
-let quickOcrTimer: ReturnType<typeof setTimeout> | undefined
-let stopWindowBlur: (() => void) | undefined
-let stopOcrResult: (() => void) | undefined
-let stopOcrError: (() => void) | undefined
-let stopQuickImageOcr: (() => void) | undefined
-const dismissHandle = ref<HTMLButtonElement | null>(null)
-const ordinaryPaneEl = ref<HTMLElement | null>(null)
-const dismissProxy = { y: 0, scaleY: 1 }
-let dismissTween: gsap.core.Tween | null = null
-let shellTween: gsap.core.Tween | gsap.core.Timeline | null = null
-let splitCardTween: gsap.core.Tween | gsap.core.Timeline | null = null
-let capsuleTween: gsap.core.Tween | null = null
-let chromeTween: gsap.core.Tween | null = null
-let contentTween: gsap.core.Tween | null = null
-let paneTween: gsap.core.Tween | null = null
-let navFlipTween: gsap.core.Timeline | null = null
-let dismissCurrentY = 0
-let suppressDismissClick = false
-let dismissSession: {
-  pointerId: number
-  handle: HTMLButtonElement
-  startX: number
-  startY: number
-  baseOffsetY: number
-  moved: boolean
-  samples: { y: number; ts: number }[]
-  lastOffsetY: number
-} | undefined
-let geometryTimer: ReturnType<typeof setTimeout> | undefined
-let observer: ResizeObserver | undefined
-let contentObserver: ResizeObserver | undefined
-let frame = 0
-let measureFrame = 0
-let sending = false
-let sendingPromise: Promise<void> | null = null
-let queued: { width: number; height: number; regions: BarRegion[] } | undefined
-let sent = ''
-let visibilityIntent = Promise.resolve()
-async function focusOrcaFromBadge(): Promise<void> {
-  clearPulse('orca')
-  if (!isDesktop) {
-    showFeedback('app-launched', '已切回 Orca', '浏览器样稿模拟切回 Orca 主窗口')
-    return
-  }
-  try {
-    await invokeHost('focus_orca_window')
-  } catch (error) {
-    showFeedback('app-error', '切回 Orca 失败', String(error))
-  }
-}
 
-/** 打开岛内提问直答卡（以 skipIntermediateHides 平滑过渡，展开后自动挂起方案 A 避让）。 */
-function openQuestionCard(): void {
-  if (!pendingPrompts.value.length) return
-  mailSelected.value = false
-  orcaActivityOpen.value = false
-  closeOcrPanel()
-  questionCardOpen.value = true
-  manualCollapseUntil = 0
-  directJumpActive = shouldSkipIntermediateHide({
-    targetExpanded: true,
-    fromPulse: !!activePulseBanner.value,
-    fromInlineCard: orcaAccountCardOpen.value,
-    hoverClosing: hoverClosing.value
-  })
-  expand(true, true)
-}
-
-/** 收起岛内提问直答卡，恢复收起态胶囊轻提示而不丢弃未回答问题。 */
-function closeQuestionCard(): void {
-  questionCardOpen.value = false
-  collapseNow(true)
-}
-
-/** 打开岛内 Orca 任务动态详情卡（自动定位并标记所选记录已读）。 */
-function openOrcaActivityCard(activityId?: string): void {
-  const targetId = activityId || selectedOrcaActivityId.value || orcaActivities.value[0]?.id || null
-  if (targetId) {
-    selectedOrcaActivityId.value = targetId
-    orcaActivities.value = markOrcaActivityRead(orcaActivities.value, targetId)
-  }
-  mailSelected.value = false
-  questionCardOpen.value = false
-  closeOcrPanel()
-  orcaActivityOpen.value = true
-  manualCollapseUntil = 0
-  directJumpActive = shouldSkipIntermediateHide({
-    targetExpanded: true,
-    fromPulse: !!activePulseBanner.value,
-    fromInlineCard: orcaAccountCardOpen.value,
-    hoverClosing: hoverClosing.value
-  })
-  expand(true, true)
-}
-
-function selectOrcaActivity(id: string): void {
-  selectedOrcaActivityId.value = id
-  orcaActivities.value = markOrcaActivityRead(orcaActivities.value, id)
-}
-
-function markAllOrcaRead(): void {
-  orcaActivities.value = markAllOrcaActivitiesRead(orcaActivities.value)
-}
-
-function clearAllOrcaActivities(): void {
-  orcaActivities.value = clearOrcaActivities()
-  selectedOrcaActivityId.value = null
-  orcaActivityOpen.value = false
-}
-
-async function handleActivateOrcaProject(selector: string | null, projectName: string): Promise<void> {
-  if (!isDesktop) {
-    showFeedback('app-launched', `已切至 ${projectName}`, '浏览器样稿模拟切换 Orca 项目')
-    return
-  }
-  try {
-    await activateOrcaWorktree(selector)
-    showFeedback('app-launched', `已切至 ${projectName}`)
-  } catch (error) {
-    showFeedback('app-error', `切至 ${projectName} 失败`, String(error))
-  }
-}
-
-async function handleApprovalAnswer(
-  id: string,
-  decision: ApprovalAnswer,
-  meta?: {
-    replyMode: 'direct' | 'jump-confirm'
-    answersText?: string
-    worktreeSelector?: string | null
-    roleLabel?: string
-  }
-): Promise<void> {
-  const ok = await answerApproval(id, decision)
-  if (!ok) return
-  const isJump = meta?.replyMode === 'jump-confirm' && decision !== 'delegate'
-  if (isJump) {
-    void activateOrcaWorktree(meta?.worktreeSelector ?? null).catch(error => {
-      pushToast(String(error), 'error')
-    })
-  }
-  if (pendingPrompts.value.length === 0) {
-    questionCardOpen.value = false
-    collapseNow(false)
-    if (decision !== 'delegate') {
-      const doneText = isJump
-        ? '已复制答案并跳转项目'
-        : meta?.roleLabel?.includes('子代理')
-          ? '已回复 · 已唤醒子代理'
-          : meta?.roleLabel?.includes('决策门')
-            ? '已放行决策门'
-            : '已提交回答'
-      showFeedback('copied', doneText)
-    }
-  }
-}
-
-/** 点击 6.18s 黄金通知脉冲或静默未读角标：清除角标并以 skipIntermediateHides 平滑直跳至对应视图。 */
-async function handlePulseAction(item: NotificationPulseItem | null = notificationPulse.value): Promise<void> {
-  if (!item) return
-  const fromPulse = item.phase === 'pulse'
-  if (item.action === 'open-orca-activity') {
-    openOrcaActivityCard(item.activityId)
-    return
-  }
-  if (item.action === 'open-mail') {
-    mailSelected.value = true
-    orcaActivityOpen.value = false
-    closeOcrPanel()
-    manualCollapseUntil = 0
-    directJumpActive = shouldSkipIntermediateHide({
-      targetExpanded: true,
-      fromPulse,
-      fromInlineCard: orcaAccountCardOpen.value,
-      hoverClosing: hoverClosing.value
-    })
-    // 由 expand(true, true) 先锁住 directJumpHold 再统一清空脉冲与浮卡，杜绝 sync watcher 触发中间回缩帧。
-    expand(true, true)
-    return
-  }
-  if (item.action === 'open-wechat') {
-    if (isDesktop) {
-      clearPulse(item.source)
-      orcaAccountCardOpen.value = false
-      await openWechat()
-    } else {
-      directJumpActive = fromPulse
-      expand(true, true)
-    }
-    return
-  }
-  if (item.action === 'focus-orca') {
-    if (isDesktop) {
-      clearPulse(item.source)
-      orcaAccountCardOpen.value = false
-      await focusOrcaFromBadge()
-    } else {
-      directJumpActive = fromPulse
-      expand(true, true)
-    }
-    return
-  }
-  manualCollapseUntil = 0
-  directJumpActive = fromPulse
-  expand(true, true)
-}
-
-
-async function openPackConsoleFromCapsule(): Promise<void> {
-  closeOcrPanel()
-  mailSelected.value = false
-  await selectPage('pack')
-  manualCollapseUntil = 0
-  if (!expanded.value) expand(true, true)
-}
-
-/** 收起态一键直拷最新邮件验证码，不打断当前窗口工作流。 */
-async function copyQuickMailCode(): Promise<void> {
-  const item = quickMailCode.value
-  if (!item?.code || copyingQuickCode.value) return
-  copyingQuickCode.value = true
-  try {
-    if (isDesktop) {
-      await invokeHost('mail_action', { id: item.id, action: 'copy-code' })
-    } else if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(item.code).catch(() => {})
-    }
-    if (!seenMail.value.includes(item.id)) seenMail.value = [...seenMail.value, item.id]
-    showFeedback('copied', `验证码 ${item.code} 已复制`)
-  } catch (error) {
-    pushToast(String(error), 'error')
-  } finally {
-    copyingQuickCode.value = false
-  }
-}
-
-function clearQuickOcr(): void {
-  clearTimeout(quickOcrTimer)
-  quickOcrTimer = undefined
-  quickOcrClip.value = null
-  hoveringQuickAction.value = false
-}
-
-function scheduleQuickOcrExpire(delayMs = 15000): void {
-  clearTimeout(quickOcrTimer)
-  quickOcrTimer = setTimeout(() => {
-    if (hoveringQuickAction.value || hovering.value) {
-      scheduleQuickOcrExpire(4000)
-      return
-    }
-    clearQuickOcr()
-  }, delayMs)
-}
-
-function showQuickImageOcr(payload: QuickImageOcrPayload): void {
-  if (!payload?.clipId || tucked.value || blockingApproval.value) return
-  clearFeedback()
-  quickOcrClip.value = payload
-  scheduleQuickOcrExpire(15000)
-}
-
-async function triggerQuickImageOcr(): Promise<void> {
-  const target = quickOcrClip.value
-  clearQuickOcr()
-  if (!target?.clipId) return
-  mailSelected.value = false
-  manualCollapseUntil = 0
-  expand(true, true)
-  await runClipboardOcr(target.clipId)
-}
-
-
-/** 收起态胶囊滚轮快调音量（桌面版调用真实活动音频会话，浏览器态模拟演示）。 */
-async function adjustCapsuleVolume(deltaY: number): Promise<void> {
-  const step = deltaY < 0 ? 5 : -5
-  if (!isDesktop) {
-    previewVolume.value = Math.max(0, Math.min(100, previewVolume.value + step))
-    showFeedback('copied', `模拟音量 ${previewVolume.value}%`)
-    return
-  }
-  if (volumeBusy) return
-  volumeBusy = true
-  try {
-    const snapshot = await invokeHost<{ sessions: { id: string; name: string; volume: number; muted: boolean }[] }>('list_audio_sessions')
-    const target = snapshot.sessions[0]
-    if (!target) {
-      showFeedback('translation-error', '暂无活动音频')
-      return
-    }
-    const nextVol = Math.max(0, Math.min(100, Math.round(target.volume + step)))
-    const actual = await invokeHost<{ volume: number }>('update_audio_session', { id: target.id, volume: nextVol, muted: nextVol === 0 ? true : false })
-    showFeedback('copied', `${target.name} ${Math.round(actual.volume)}%`)
-  } catch {
-    showFeedback('translation-error', '音量读取失败')
-  } finally {
-    volumeBusy = false
-  }
-}
-function updateTheme(): void {
-  dark.value = isDarkTheme()
-  variant.value = resolveVariant()
-}
-
-watch(() => state.settings.theme, updateTheme)
-watch(geometryMoving, () => queueGeometry(), { flush: 'post' })
-
-function cancelExpandStaging(): void {
-  expandStageGen++
-  expandStaging = false
-  if (expandStageFrameA) {
-    cancelAnimationFrame(expandStageFrameA)
-    expandStageFrameA = 0
-  }
-  if (expandStageFrameB) {
-    cancelAnimationFrame(expandStageFrameB)
-    expandStageFrameB = 0
-  }
-}
-
-/** 立即同步当前形态（floating / notch / split）外壳与卡片内联几何样式，清除跨形态残留属性。 */
-function applyShellImmediate(): void {
-  const rootPanel = panel.value
-  const topEl = topShellEl.value
-  const cardEl = cardShellEl.value
-  if (isSplit.value) {
-    if (rootPanel) gsap.set(rootPanel, { clearProps: `width,height,borderRadius,${CLEAR_RESTING_LAYER_PROPS}` })
-    if (topEl) {
-      gsap.set(topEl, {
-        width: `${topShellWidth.value}px`,
-        height: `${topShellHeight.value}px`,
-        clearProps: `borderRadius,${CLEAR_RESTING_LAYER_PROPS}`
-      })
-    }
-    splitCardVisible.value = expanded.value
-    if (cardEl) {
-      if (expanded.value) {
-        clearRestingLayerProps(cardEl, 1)
-        gsap.set(cardEl, {
-          width: `${splitCardWidth.value}px`,
-          height: `${splitCardHeight.value}px`
-        })
-      } else {
-        gsap.set(cardEl, {
-          clearProps: 'filter,willChange',
-          width: `${splitCardWidth.value}px`,
-          height: `${splitCardHeight.value}px`,
-          opacity: 0,
-          y: -12,
-          scale: 0.96,
-          scaleX: 1,
-          scaleY: 1
-        })
-      }
-    }
-    return
-  }
-
-  splitCardVisible.value = false
-  if (topEl) gsap.set(topEl, { clearProps: `width,height,borderRadius,${CLEAR_RESTING_LAYER_PROPS}` })
-  if (cardEl) gsap.set(cardEl, { clearProps: `width,height,opacity,${CLEAR_RESTING_LAYER_PROPS}` })
-  if (rootPanel) {
-    if (!dismissSession && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
-      clearRestingLayerProps(rootPanel)
-    }
-    gsap.set(rootPanel, {
-      width: `${topShellWidth.value}px`,
-      height: `${visibleHeight.value}px`,
-      borderRadius: isNotch.value ? '0px' : `${cornerRadius.value}px`
-    })
-  }
-}
-
-function measureLiveShellEnvelope(): { width: number; height: number } {
-  if (isSplit.value) {
-    const topW = topShellEl.value?.offsetWidth ?? 0
-    const topH = topShellEl.value?.offsetHeight ?? 0
-    const cardW = splitCardVisible.value ? (cardShellEl.value?.offsetWidth ?? 0) : 0
-    const cardH = splitCardVisible.value ? (cardShellEl.value?.offsetHeight ?? 0) : 0
-    return {
-      width: Math.max(topW, cardW),
-      height: topH + (cardH > 0 ? SPLIT_GAP + cardH : 0)
-    }
-  }
-  return {
-    width: panel.value?.offsetWidth ?? 0,
-    height: panel.value?.offsetHeight ?? 0
-  }
-}
-
-function settleGeometry(): void {
-  clearTimeout(geometryTimer)
-  geometryTimer = undefined
-  const wasStaging = expandStaging
-  cancelExpandStaging()
-  geometryShrinking = false
-  closingFromExpanded.value = false
-  activeMotionEnvelope = null
-  // 若两阶段扩容被打断或定时器兜底触发，确保外壳尺寸与最新目标严丝合缝后再测量 HRGN。
-  if ((wasStaging || (!shellTween && !splitCardTween)) && panel.value) {
-    shellTween?.kill()
-    shellTween = null
-    splitCardTween?.kill()
-    splitCardTween = null
-    applyShellImmediate()
-  }
-  const hasStaleDismissOffset = Math.abs(dismissProxy.y) > 0.05 || Math.abs(dismissProxy.scaleY - 1) > 0.001
-  if ((pendingDismissReset || (expanded.value && hasStaleDismissOffset)) && !dismissSession) {
-    pendingDismissReset = false
-    resetDismissStateAfterMotion()
-  }
-  if (expanded.value && !dismissSession) {
-    // 动画结算兜底：确保展开稳态下卡片与内容容器完全退出 GPU 离屏合成层，保持像素级文字与图片锐利度。
-    if (isSplit.value && !shellTween && !splitCardTween && cardShellEl.value) {
-      clearRestingLayerProps(cardShellEl.value, 1)
-    } else if (!isSplit.value && !shellTween && panel.value && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
-      clearRestingLayerProps(panel.value)
-    }
-    if (!contentTween && content.value) clearRestingLayerProps(content.value, 1)
-    if (!chromeTween && chrome.value) clearRestingLayerProps(chrome.value, 1)
-  }
-  if (pendingMailClose) {
-    pendingMailClose = false
-    if (!expanded.value) {
-      mailSelected.value = false
-    }
-  }
-  if (pendingOrcaActivityClose) {
-    pendingOrcaActivityClose = false
-    if (!expanded.value) {
-      orcaActivityOpen.value = false
-    }
-  }
-  viewportSize.value = isDesktop
-    ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
-    : { ...bounds.value }
-  geometryMoving.value = false
-  directJumpActive = false
-  queueGeometry()
-}
-
-function reserveGeometry(prevWidth?: number, prevHeight?: number, prevExpanded?: boolean): void {
-  clearTimeout(geometryTimer)
-  cancelExpandStaging()
-  const target = bounds.value
-  const wasExpanded = prevExpanded === true
-  if (expanded.value) {
-    closingFromExpanded.value = false
-    pendingMailClose = false
-    pendingOrcaActivityClose = false
-    if (!dismissSession && (pendingDismissReset || Math.abs(dismissProxy.y) > 0.05 || Math.abs(dismissProxy.scaleY - 1) > 0.001)) {
-      pendingDismissReset = false
-      resetDismissStateAfterMotion()
-    }
-  } else if (wasExpanded) {
-    closingFromExpanded.value = true
-  }
-  const bypass = shouldBypassShellMotion({
-    isDesktop,
-    tucked: tucked.value,
-    reducedMotion: state.ui.islandReducedMotion || reducedMotion.value,
-    wasExpanded,
-    expanded: expanded.value,
-    closingFromExpanded: closingFromExpanded.value
-  })
-  if (bypass) {
-    geometryMoving.value = false
-    geometryShrinking = false
-    closingFromExpanded.value = false
-    activeMotionEnvelope = null
-    viewportSize.value = isDesktop
-      ? computeDesktopStageSize(target, viewportSize.value.height, viewportSize.value.width)
-      : { ...target }
-    queueGeometry()
-    return
-  }
-  const headroom = expanded.value && !pageSwitching.value ? motionPreset.value.bounceHeadroom : 0
-  if (isDesktop) {
-    const live = measureLiveShellEnvelope()
-    const envelopeStep = advanceMotionEnvelope({
-      current: activeMotionEnvelope,
-      prevWidth,
-      prevHeight,
-      targetWidth: target.width + headroom,
-      targetHeight: target.height + headroom,
-      domWidth: live.width,
-      domHeight: live.height
-    })
-    activeMotionEnvelope = envelopeStep.envelope
-    const stage = computeDesktopStageSize(
-      activeMotionEnvelope,
-      viewportSize.value.height,
-      viewportSize.value.width
-    )
-    const stageGrowing = stage.width > viewportSize.value.width || stage.height > viewportSize.value.height
-    const isShrinking = !stageGrowing && !envelopeStep.needsExpandRegion
-    geometryMoving.value = true
-    geometryShrinking = isShrinking
-    viewportSize.value = stage
-    if (stageGrowing) {
-      // 仅在极少数超高面板突破定帧水位时执行两阶段无黑影扩容。
-      stageDesktopExpandGeometry(stage.width, stage.height)
-    } else if (envelopeStep.needsExpandRegion) {
-      // 仅发送单调不缩的运动包络 HRGN：即便收起胶囊更宽或途中增宽，高度仍完整罩住收缩轨迹。
-      sendDesktopExpandRegionNow(stage.width, stage.height, activeMotionEnvelope.width, activeMotionEnvelope.height)
-    }
-    // 收缩方向且未超出当前包络：当前展开态 HRGN 已完全包含收缩轨迹，不触发任何 Win32 调用。
-  } else {
-    const nextWidth = Math.max(viewportSize.value.width, target.width + headroom)
-    const nextHeight = Math.max(viewportSize.value.height, target.height + headroom)
-    geometryMoving.value = true
-    geometryShrinking = false
-    viewportSize.value = { width: nextWidth, height: nextHeight }
-  }
-  const durationMs = Math.max(
-    expanded.value ? expandMs.value : collapseMs.value,
-    pageSwitching.value ? pageSwitchDuration() : 0
-  )
-  geometryTimer = setTimeout(settleGeometry, durationMs + 180)
-}
-
-function onShellAnimationComplete(): void {
-  if (geometryMoving.value && !dismissSession) settleGeometry()
-}
-
-// 仅监听数值标量而非 bounds 对象引用，防止展开稳态下无关重算重复触发窗口扩容或闪跳。
-watch(
-  [() => bounds.value.width, () => bounds.value.height, expanded, () => state.ui.islandReducedMotion, reducedMotion],
-  ([w, h, exp, redA, redB], [prevW, prevH, prevExp, prevRedA, prevRedB]) => {
-    if (
-      w === prevW &&
-      h === prevH &&
-      exp === prevExp &&
-      redA === prevRedA &&
-      redB === prevRedB
-    ) {
-      return
-    }
-    reserveGeometry(prevW, prevH, prevExp)
-  },
-  { flush: 'sync' }
-)
-// 缩放比例、屏幕宽度、避让滑行通道或贴顶形态变化时同步更新桌面定帧窗口宽度。
-watch(expandedOuterWidth, () => {
-  if (!isDesktop) return
-  viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height)
-  queueGeometry()
-}, { flush: 'post' })
-watch(
-  [() => state.ui.islandAppearance.avoidFullscreen, notchAnchor, dodgeStageMinWidth],
-  ([avoid, anchor, minDodgeW], [prevAvoid, prevAnchor]) => {
-    if (!isDesktop) return
-    const resetWatermark = avoid !== prevAvoid || anchor !== prevAnchor
-    if (!resetWatermark && minDodgeW <= viewportSize.value.width) return
-    const nextStage = computeDesktopStageSize(
-      bounds.value,
-      viewportSize.value.height,
-      resetWatermark ? 0 : viewportSize.value.width
-    )
-    if (nextStage.width !== viewportSize.value.width || nextStage.height !== viewportSize.value.height) {
-      const stageGrowing = nextStage.width > viewportSize.value.width
-      viewportSize.value = nextStage
-      // 避让舞台扩容或避让模式切换期间清除旧收缩阻断标记，确保 set_bar_size 必达不被静默吞掉。
-      if (stageGrowing || resetWatermark) {
-        geometryShrinking = false
-      }
-      void nextTick(queueGeometry)
-    }
-  },
-  { flush: 'post' }
-)
-watch(islandShape, () => {
-  cancelExpandStaging()
-  clearTimeout(geometryTimer)
-  geometryTimer = undefined
-  clearDismissVisual()
-  shellTween?.kill()
-  shellTween = null
-  splitCardTween?.kill()
-  splitCardTween = null
-  chromeTween?.kill()
-  contentTween?.kill()
-  capsuleTween?.kill()
-  geometryMoving.value = false
-  geometryShrinking = false
-  closingFromExpanded.value = false
-  activeMotionEnvelope = null
-  pendingDismissReset = false
-  pendingMailClose = false
-  pendingOrcaActivityClose = false
-  if (!expanded.value) {
-    mailSelected.value = false
-    orcaActivityOpen.value = false
-  }
-  applyShellImmediate()
-  if (capsuleTextEl.value) {
-    const hide = expanded.value && (isSplit.value ? !blockingApproval.value : !isNoticeStatus.value)
-    if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96 })
-    else clearRestingLayerProps(capsuleTextEl.value, 1)
-  }
-  if (chrome.value) {
-    if (expanded.value) clearRestingLayerProps(chrome.value, 1)
-    else {
-      gsap.set(chrome.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
-      gsap.set(chrome.value, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
-    }
-  }
-  if (content.value) {
-    if (expanded.value || isSplit.value) clearRestingLayerProps(content.value, 1)
-    else {
-      gsap.set(content.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
-      gsap.set(content.value, contentHiddenPose.value)
-    }
-  }
-  viewportSize.value = isDesktop
-    ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
-    : { ...bounds.value }
-  void nextTick(() => {
-    measureContent()
-    queueGeometry()
-  })
-}, { flush: 'post' })
-function updateMotion(): void { reducedMotion.value = systemMotion.matches }
-
-function cancelHover(): void { clearTimeout(hoverTimer) }
-
-function cancelHoverClose(): void {
-  clearTimeout(closeTimer)
-  hoverClosing.value = false
-}
-
-watch(keepTaskOpen, keep => {
-  if (keep) {
-    clearTimeout(leaveTimer)
-    if (!closeCommitted) cancelHoverClose()
-  } else if (hostExpanded.value && !hovering.value && leftAfterExpand) leave()
-}, { flush: 'sync' })
-
-watch(() => blockingApproval.value?.id, id => {
-  if (!id) return
-  cancelHover()
-  clearTimeout(leaveTimer)
-  cancelHoverClose()
-})
-
-function expand(value: boolean, focus = false): void {
-  if (value) {
-    const skipIntermediate = directJumpActive || shouldSkipIntermediateHide({
-      targetExpanded: true,
-      fromPulse: !!activePulseBanner.value,
-      fromInlineCard: orcaAccountCardOpen.value,
-      hoverClosing: hoverClosing.value
-    })
-    directJumpActive = skipIntermediate
-    if (skipIntermediate && !hostExpanded.value) {
-      // 先激活乐观展开锁定，再清空脉冲/浮卡，杜绝宿主异步回执前跌回普通胶囊或细线态。
-      directJumpHold.value = true
-      clearTimeout(directJumpHoldTimer)
-      directJumpHoldTimer = setTimeout(() => {
-        directJumpHoldTimer = undefined
-        directJumpHold.value = false
-      }, 1200)
-    }
-    urgentFeedback.value = false
-    orcaAccountCardOpen.value = false
-    clearPulse()
-    if (!hostExpanded.value && !mailSelected.value && !orcaActivityOpen.value && !questionCardOpen.value) mailSelected.value = newMail.value.length > 0
-    closeCommitted = false
-    reenterAfterClose = false
-    leftAfterExpand = false
-    cancelHoverClose()
-  } else {
-    hideAppNameTip()
-    clearDirectJumpHold()
-    directJumpActive = false
-    cancelTabHover()
-    if (closeCommitted) return
-    clearTimeout(closeTimer)
-    hoverClosing.value = true
-    closeCommitted = true
-  }
-  cancelHover()
-  clearTimeout(leaveTimer)
-  visibilityIntent = visibilityIntent.catch(() => {}).then(async () => {
-    if (disposed) return
-    if (!isDesktop) { state.ui.islandExpanded = value; return }
-    await invokeHost('set_island_expanded', { expanded: value, focus })
-  }).catch(error => {
-    clearDirectJumpHold()
-    directJumpActive = false
-    closeCommitted = false
-    reenterAfterClose = false
-    cancelHoverClose()
-    pushToast(String(error), 'error')
-  })
-}
-
-function dismissSurfaceEl(): HTMLElement | null {
-  return isSplit.value ? cardShellEl.value : panel.value
-}
-
-function syncDismissTransform(): void {
-  const surface = dismissSurfaceEl()
-  if (!surface) return
-  if (Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
-    gsap.set(surface, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY' })
-    return
-  }
-  gsap.set(surface, { y: dismissProxy.y, scaleY: dismissProxy.scaleY })
-}
-
-function applyDismissVisual(offsetY: number, scaleY: number, dragging: boolean, ready: boolean): void {
-  dismissProxy.y = offsetY
-  dismissProxy.scaleY = scaleY
-  syncDismissTransform()
-  const surface = dismissSurfaceEl()
-  if (surface) surface.classList.toggle('dismiss-dragging', dragging)
-  const handle = dismissHandle.value
-  if (handle) {
-    handle.classList.toggle('dragging', dragging)
-    handle.classList.toggle('ready', ready)
-  }
-}
-
-function stopDismissSpring(): void {
-  dismissTween?.kill()
-  dismissTween = null
-}
-
-function resetDismissStateAfterMotion(): void {
-  stopDismissSpring()
-  dismissCurrentY = 0
-  dismissSession = undefined
-  dismissProxy.y = 0
-  dismissProxy.scaleY = 1
-  if (!isSplit.value || expanded.value) {
-    syncDismissTransform()
-  }
-  panel.value?.classList.remove('dismiss-dragging')
-  cardShellEl.value?.classList.remove('dismiss-dragging')
-  const handle = dismissHandle.value
-  if (handle) {
-    handle.classList.remove('dragging')
-    handle.classList.remove('ready')
-  }
-}
-
-function clearDismissVisual(): void {
-  stopDismissSpring()
-  dismissCurrentY = 0
-  dismissSession = undefined
-  pendingDismissReset = false
-  dismissProxy.y = 0
-  dismissProxy.scaleY = 1
-  if (!isSplit.value || expanded.value) {
-    syncDismissTransform()
-  } else if (panel.value) {
-    gsap.set(panel.value, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY' })
-  }
-  panel.value?.classList.remove('dismiss-dragging')
-  cardShellEl.value?.classList.remove('dismiss-dragging')
-  const handle = dismissHandle.value
-  if (handle) {
-    handle.classList.remove('dragging')
-    handle.classList.remove('ready')
-  }
-}
-
-function startDismissSnapBack(_initialVelocityPxPerSec: number): void {
-  stopDismissSpring()
-  if (motionReduced.value || Math.abs(dismissCurrentY) < 0.05) {
-    clearDismissVisual()
-    return
-  }
-  const snapTransition = motionPreset.value.dismissSnap
-  dismissTween = gsap.to(dismissProxy, {
-    y: 0,
-    scaleY: 1,
-    duration: Math.max(0.001, snapTransition.duration),
-    ease: snapTransition.ease,
-    onUpdate: syncDismissTransform,
-    onComplete: () => {
-      dismissTween = null
-      if (!disposed && !dismissSession) {
-        dismissCurrentY = 0
-        applyDismissVisual(0, 1, false, false)
-      }
-    }
-  })
-}
-
-function collapseNow(clearPin = true, preserveDismissOffset = false): void {
-  closeContextMenu()
-  cancelAppDrag(true)
-  closeAnyOpenThemedSelect(element.value)
-  stopDismissSpring()
-  dismissSession = undefined
-  panel.value?.classList.remove('dismiss-dragging')
-  cardShellEl.value?.classList.remove('dismiss-dragging')
-  const handle = dismissHandle.value
-  if (handle) {
-    handle.classList.remove('dragging')
-    handle.classList.remove('ready')
-  }
-  if (preserveDismissOffset && Math.abs(dismissProxy.y) > 0.05) {
-    // 保留拉条当前上推偏移，交由收起补间自然衔接并推迟到 settleGeometry 复位，消除松手瞬弹回 0。
-    pendingDismissReset = true
-  } else if (Math.abs(dismissProxy.y) > 0.05 || Math.abs(dismissProxy.scaleY - 1) > 0.001) {
-    clearDismissVisual()
-  } else {
-    dismissCurrentY = 0
-    pendingDismissReset = true
-  }
-  if (clearPin) pinned.value = false
-  const active = document.activeElement
-  if (active instanceof HTMLElement && element.value?.contains(active)) active.blur()
-  manualCollapseUntil = performance.now() + 420
-  expand(false)
-}
-
-function handleWindowBlur(): void {
-  // 无论是否钉住，窗口失焦时一律立即关闭自绘右键菜单、账号微卡并中止进行中的拖拽，杜绝残留浮标卡死。
-  closeContextMenu()
-  cancelAppDrag(true)
-  cancelTabHover()
-  closeAnyOpenThemedSelect(element.value)
-  if (orcaAccountCardOpen.value) orcaAccountCardOpen.value = false
-  const allowed = shouldAutoCollapseOnWindowBlur({
-    expanded: expanded.value,
-    pinned: pinned.value,
-    hasApproval: !!blockingApproval.value,
-    shelfBusy: shelf.busy,
-    receivingFiles: receivingFiles.value,
-    composing: composing.value,
-    translationLoading: state.translation.status === 'loading' || (ocrPanelOpen.value && state.ocr.status === 'loading'),
-    previewKeepOpen: !isDesktop && !!props.previewKeepOpen
-  })
-  if (!allowed) return
-  collapseNow(false)
-}
-
-function handlePreviewOutsidePointerDown(event: PointerEvent): void {
-  if (isDesktop || !expanded.value) return
-  const target = event.target instanceof Element ? event.target : null
-  if (!target) return
-  if (target.closest('.island-hit-area, .themed-select-menu, .preview-tools, .preview-lab, dialog')) return
-  handleWindowBlur()
-}
-
-function computeDismissVelocity(samples: { y: number; ts: number }[], now: number): number {
-  const recent = samples.filter(item => now - item.ts <= 110)
-  const latest = recent.at(-1)
-  if (!latest || now - latest.ts > 80 || recent.length < 2) return 0
-  const first = recent[0]
-  const dt = Math.max(8, latest.ts - first.ts)
-  const velocity = ((latest.y - first.y) / dt) * 1000
-  return Math.max(-2000, Math.min(2000, velocity))
-}
-
-function beginDismissDrag(event: PointerEvent): void {
-  if (event.button !== 0 || !event.isPrimary || !expanded.value || blockingApproval.value) return
-  closeContextMenu()
-  cancelAppDrag(true)
-  const handle = event.currentTarget as HTMLButtonElement | null
-  if (!handle) return
-  const liveOffset = dismissProxy.y
-  dismissCurrentY = liveOffset
-  stopDismissSpring()
-  pressed.value = true
-  cancelHover()
-  clearTimeout(leaveTimer)
-  cancelHoverClose()
-  suppressDismissClick = false
-  const ts = event.timeStamp || performance.now()
-  dismissSession = {
-    pointerId: event.pointerId,
-    handle,
-    startX: event.clientX,
-    startY: event.clientY,
-    baseOffsetY: liveOffset,
-    moved: Math.abs(liveOffset) > 1,
-    samples: [{ y: event.clientY, ts }],
-    lastOffsetY: liveOffset
-  }
-  handle.setPointerCapture(event.pointerId)
-  handle.classList.add('dragging')
-}
-
-function moveDismissDrag(event: PointerEvent): void {
-  const session = dismissSession
-  if (!session || event.pointerId !== session.pointerId) return
-  if (!(event.buttons & 1)) {
-    endDismissDrag(event, false)
-    return
-  }
-  const dx = event.clientX - session.startX
-  const dy = event.clientY - session.startY
-  if (!session.moved) {
-    if (Math.abs(dy) < 6 && Math.hypot(dx, dy) < 6) return
-    if (Math.abs(dy) < 6 && Math.abs(dx) >= 6) return
-    session.moved = true
-  }
-  const ts = event.timeStamp || performance.now()
-  session.samples.push({ y: event.clientY, ts })
-  if (session.samples.length > 10) session.samples.shift()
-  const pull = computeDismissPull(session.baseOffsetY + dy)
-  dismissCurrentY = pull.offsetY
-  session.lastOffsetY = pull.offsetY
-  const visualY = motionReduced.value ? 0 : pull.offsetY
-  const visualScale = motionReduced.value ? 1 : pull.scaleY
-  applyDismissVisual(visualY, visualScale, true, pull.ready)
-}
-
-function endDismissDrag(event: PointerEvent, cancelled = false): void {
-  const session = dismissSession
-  if (!session || event.pointerId !== session.pointerId) return
-  dismissSession = undefined
-  if (session.handle.hasPointerCapture(session.pointerId)) {
-    session.handle.releasePointerCapture(session.pointerId)
-  }
-  pressed.value = false
-  const now = event.timeStamp || performance.now()
-  const velocityPxPerSec = cancelled ? 0 : computeDismissVelocity(session.samples, now)
-
-  if (!cancelled && !session.moved && Math.abs(session.baseOffsetY) < 2) {
-    suppressDismissClick = true
-    collapseNow(true)
-    return
-  }
-
-  if (!cancelled && shouldCommitDismiss(session.lastOffsetY, velocityPxPerSec, session.moved, motionReduced.value)) {
-    suppressDismissClick = true
-    collapseNow(true, true)
-    return
-  }
-
-  suppressDismissClick = session.moved
-  startDismissSnapBack(velocityPxPerSec)
-  if (!hovering.value && leftAfterExpand) leave()
-}
-
-function onDismissClick(): void {
-  if (suppressDismissClick) {
-    suppressDismissClick = false
-    return
-  }
-  collapseNow(true)
-}
-
-function activateCapsule(event: MouseEvent): void {
-  if (windowDrag.consumeClick(event)) return
-  if (blockingApproval.value) return
-  if (!expanded.value && questionCapsulePrompt.value) {
-    openQuestionCard()
-    return
-  }
-  if (!expanded.value && activePulseBanner.value) {
-    void handlePulseAction(activePulseBanner.value)
-    return
-  }
-  if (expanded.value) {
-    orcaAccountCardOpen.value = false
-    collapseNow(true)
-  } else {
-    clearQuickOcr()
-    manualCollapseUntil = 0
-    // 保留浮卡状态进入 expand(true, true)，先锁定 directJumpHold 再统一清空浮卡以防中间回缩。
-    expand(true, true)
-  }
-}
-
-function startHoverClose(): void {
-  if (!hostExpanded.value || hoverClosing.value || editing()) return
-  if (state.ui.islandReducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    expand(false)
-    return
-  }
-
-  // 先收起视觉外壳。鼠标有机会在实际关闭（会取消翻译）之前反向展开。
-  hoverClosing.value = true
-  closeTimer = setTimeout(() => {
-    if (!hoverClosing.value) return
-    if (hovering.value || editing()) cancelHoverClose()
-    else expand(false)
-  }, collapseMs.value + 34)
-}
-
-/** 聪明防误触（Hover Intent）：高速甩过顶边时重置计时，停住满延时后稳定展开。 */
-let lastPointerSample: { x: number; y: number; ts: number } | null = null
-function trackPointerSpeed(event: PointerEvent): void {
-  // 指针移动且未按住主按键时自愈清理可能残留的 windowDragging，杜绝 WebView2 焦点抖动永久锁死方案 A 避让。
-  if (windowDragging.value && !(event.buttons & 1)) {
-    windowDragging.value = false
-    pressed.value = false
-  }
-  const vpRect = viewport.value?.getBoundingClientRect()
-  if (vpRect) {
-    dodge.lastDomPointer = { x: event.clientX - vpRect.left, y: event.clientY - vpRect.top }
-  }
-  const now = performance.now()
-  if (lastPointerSample) {
-    const dt = Math.max(8, now - lastPointerSample.ts)
-    const dist = Math.hypot(event.clientX - lastPointerSample.x, event.clientY - lastPointerSample.y)
-    const velocity = dist / dt
-    const threshold = tucked.value ? 0.45 : 0.9
-    // 仅在移动期间顺延倒计时；细线模式下光标路过时不立即触发，停稳后必定按时展开
-    if (velocity > threshold && hovering.value && !hostExpanded.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value) {
-      cancelHover()
-      scheduleHoverOpen()
-    }
-  }
-  lastPointerSample = { x: event.clientX, y: event.clientY, ts: now }
-}
-
-function scheduleHoverOpen(): void {
-  if (orcaAccountCardOpen.value || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
-  if (!shouldAllowHoverExpand({
-    avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
-    expanded: expanded.value,
-    tucked: tucked.value,
-    isDesktop,
-    dodgeMode: dodgeState.value.mode,
-    domApproach: dodge.lastDomApproach
-  })) return
-  const delayMs = tucked.value
-    ? Math.max(state.ui.islandHoverMs, 420)
-    : showQuickOcr.value
-      ? Math.max(state.ui.islandHoverMs, 900)
-      : state.ui.islandHoverMs
-  hoverTimer = setTimeout(() => {
-    hoverTimer = undefined
-    // 触发前再次校验真实 :hover 与方向门控，避免指针快速滑出顶边或已进入避让态导致误展开。
-    const stillHovering = hovering.value && (!element.value || element.value.matches(':hover'))
-    if (!stillHovering) {
-      hovering.value = false
-      return
-    }
-    if (!shouldAllowHoverExpand({
-      avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
-      expanded: expanded.value,
-      tucked: tucked.value,
-      isDesktop,
-      dodgeMode: dodgeState.value.mode,
-      domApproach: dodge.lastDomApproach
-    })) return
-    if (!pressed.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
-      hoverExpanding = true
-      expand(true)
-    }
-  }, delayMs)
-}
-
-function enter(event?: MouseEvent): void {
-  const avoidOff = !state.ui.islandAppearance.avoidFullscreen
-  if (avoidOff && !expanded.value && !tucked.value) {
-    // 避让态下立即阻断悬停展开
-    if (dodgeState.value.mode === 'slide-away' || dodgeState.value.mode === 'passthrough') {
-      hovering.value = false
-      cancelHover()
-      return
-    }
-    const vpRect = viewport.value?.getBoundingClientRect()
-    if (event && vpRect) {
-      const enterPoint: LogicalPoint = { x: event.clientX - vpRect.left, y: event.clientY - vpRect.top }
-      dodge.lastDomApproach = classifyDomApproach(dodge.lastDomPointer, enterPoint, capsuleBaseRect.value)
-      dodge.lastDomPointer = enterPoint
-    } else {
-      dodge.lastDomApproach = 'none'
-    }
-  } else {
-    dodge.lastDomApproach = 'bottom'
-  }
-  hovering.value = true
-  leftAfterExpand = false
-  availableWidth.value = window.screen.availWidth
-  cancelHover()
-  clearTimeout(leaveTimer)
-  pausePulseCountdown(true)
-  if (blockingApproval.value) return
-  if (closeCommitted) {
-    // 提交关闭后已经无法撤回，请等宿主确认再按正常悬停处理。
-    reenterAfterClose = true
-    return
-  }
-  if (hoverClosing.value) cancelHoverClose()
-  if (!hostExpanded.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
-}
-
-function onMouseLeave(): void {
-  dodge.lastDomPointer = null
-  dodge.lastDomApproach = 'none'
-  pausePulseCountdown(false)
-  cancelTabHover()
-  cancelOrcaRingHover()
-  if (hostExpanded.value || hoverExpanding) leftAfterExpand = true
-  // 悬停展开尚在 IPC 途中或静默准备阶段，指针已快速移开则立即撤回，杜绝展开黑影一闪而过。
-  if (hoverExpanding && (!hostExpanded.value || expandStaging)) {
-    hoverExpanding = false
-    hovering.value = false
-    cancelHover()
-    clearTimeout(leaveTimer)
-    cancelExpandStaging()
-    expand(false)
-    return
-  }
-  leave()
-}
-
-function editing(): boolean {
-  if (blockingApproval.value || keepTaskOpen.value || pinned.value || appDrag.value.active || contextMenu.value.open || !!switchingOrcaAccountId.value) return true
-  if (hasOpenThemedSelect(element.value)) return true
-  if (!isDesktop && props.previewKeepOpen) return true
-  const active = document.activeElement
-  return composing.value || pressed.value || receivingFiles.value || shelf.busy || !!shelf.previewItem ||
-    (document.hasFocus() && active instanceof HTMLElement && !!element.value?.contains(active) &&
-      (active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement ||
-       active.isContentEditable ||
-       (active instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'range', 'submit'].includes(active.type))))
-}
-
-function handleThemedSelectClosed(event: Event): void {
-  const detail = (event as CustomEvent<{ trigger?: HTMLElement | null }>).detail
-  if (!detail?.trigger || !element.value?.contains(detail.trigger)) return
-  void nextTick(() => {
-    if (disposed || !expanded.value) return
-    if (element.value?.matches(':hover')) {
-      hovering.value = true
-      clearTimeout(leaveTimer)
-    } else if (!editing()) {
-      leave()
-    }
-  })
-}
-
-function leave(): void {
-  hovering.value = false
-  hoveringQuickAction.value = false
-  reenterAfterClose = false
-  manualCollapseUntil = 0
-  lastPointerSample = null
-  dodge.lastDomPointer = null
-  dodge.lastDomApproach = 'none'
-  cancelHover()
-  clearTimeout(leaveTimer)
-  leaveTimer = setTimeout(() => {
-    // 正在执行无头切号期间保留账号浮卡，避免移开鼠标 450ms 后在切号结果返回前被提前关闭。
-    if (!hovering.value && orcaAccountCardOpen.value && !switchingOrcaAccountId.value) orcaAccountCardOpen.value = false
-    if (hovering.value || editing()) return
-    startHoverClose()
-  }, state.ui.islandLeaveMs)
-}
-
-function handlePointerUp(): void {
-  const wasPressed = pressed.value
-  pressed.value = false
-  if (wasPressed && !hovering.value && leftAfterExpand) leave()
-}
-
-function focusout(event: FocusEvent): void {
-  const nextFocused = event.relatedTarget as Node | null
-  // 焦点仍在灵动岛内部流转（如点击分类、切换标签或按钮获焦），不视为离开。
-  if (nextFocused && element.value?.contains(nextFocused)) return
-  queueMicrotask(() => {
-    if (!document.hasFocus()) composing.value = false
-    const active = document.activeElement
-    if (active instanceof Node && element.value?.contains(active)) return
-    // 仅当指针此前确实移出过灵动岛（被输入态暂缓收起）时，失焦后补触发收起。
-    if (!hovering.value && leftAfterExpand) leave()
-  })
-}
-
-watch(hostExpanded, value => {
-  dodge.lastDomPointer = null
-  dodge.lastDomApproach = 'none'
-  const shouldReopen = !value && hovering.value && reenterAfterClose
-  clearDirectJumpHold()
-  closeCommitted = false
-  reenterAfterClose = false
-  cancelHoverClose()
-  if (value) {
-    // 悬停展开的宿主广播返回时，若指针已提前移开，直接静默撤回而不展示空壳动画。
-    if (hoverExpanding && !hovering.value) {
-      hoverExpanding = false
-      cancelExpandStaging()
-      expand(false)
-    }
-    return
-  }
-  hoverExpanding = false
-  leftAfterExpand = false
-  closeContextMenu()
-  cancelAppDrag(true)
-  closeAnyOpenThemedSelect(element.value)
-  if (geometryMoving.value || closingFromExpanded.value) {
-    // 收缩补间进行中禁止用 clearDismissVisual() 覆写 transform，避免砸断 split 卡片退场；
-    // 同样推迟卸载邮件/动态页直到收起完成，杜绝首帧白屏抽空。
-    pendingDismissReset = true
-    if (mailSelected.value) pendingMailClose = true
-    if (orcaActivityOpen.value) pendingOrcaActivityClose = true
-  } else {
-    clearDismissVisual()
-    mailSelected.value = false
-    orcaActivityOpen.value = false
-  }
-  cancelHover()
-  clearTimeout(leaveTimer)
-  composing.value = false
-  pressed.value = false
-  if (shouldReopen && !hoveringQuickAction.value) {
-    hoverExpanding = true
-    expand(true)
-  }
-})
-
-watch(page, (nextPage, prevPage) => {
-  closeContextMenu()
-  hideAppNameTip()
-  cancelAppDrag(true)
-  mailSelected.value = false
-  orcaActivityOpen.value = false
-  if (prevPage && nextPage !== prevPage) {
-    const prevIdx = sections.findIndex(item => item.value === prevPage)
-    const nextIdx = sections.findIndex(item => item.value === nextPage)
-    if (prevIdx >= 0 && nextIdx >= 0) paneDir.value = nextIdx >= prevIdx ? 1 : -1
-  }
-  if (!closeCommitted) cancelHoverClose()
-  if (expanded.value && prevPage && nextPage !== prevPage && !motionReduced.value) {
-    pageSwitching.value = true
-    clearTimeout(pageSwitchTimer)
-    pageSwitchTimer = setTimeout(() => { pageSwitching.value = false }, pageSwitchDuration())
-  }
-}, { flush: 'sync' })
-
-watch(page, (nextPage, prevPage) => {
-  measureContent()
-  paneTween?.kill()
-  paneTween = null
-  if (!expanded.value || blockingApproval.value || viewingOrcaActivity.value || ocrPanelOpen.value || viewingMail.value) return
-  if (!prevPage || nextPage === prevPage || motionReduced.value || !paneInitial.value) return
-  const target = ordinaryPaneEl.value?.firstElementChild as HTMLElement | null
-  if (!target) return
-  paneTween = gsap.fromTo(
-    target,
-    paneInitial.value,
-    {
-      opacity: 1,
-      x: 0,
-      y: 0,
-      scaleX: 1,
-      scaleY: 1,
-      duration: Math.max(0.001, Math.min(0.18, paneTransition.value.duration)),
-      ease: paneTransition.value.ease,
-      clearProps: 'transform,opacity',
-      onComplete: () => {
-        paneTween = null
-        measureContent()
-      }
-    }
-  )
-}, { flush: 'post' })
-watch(() => props.previewKeepOpen, value => { if (!value && !hovering.value) leave() })
-watch(() => state.ui.islandAnchor, () => {
-  cancelExpandStaging()
-  clearTimeout(geometryTimer)
-  geometryTimer = undefined
-  shellTween?.kill()
-  shellTween = null
-  splitCardTween?.kill()
-  splitCardTween = null
-  geometryMoving.value = false
-  geometryShrinking = false
-  closingFromExpanded.value = false
-  activeMotionEnvelope = null
-  pendingDismissReset = false
-  pendingMailClose = false
-  pendingOrcaActivityClose = false
-  if (!expanded.value) {
-    mailSelected.value = false
-    orcaActivityOpen.value = false
-  }
-  applyShellImmediate()
-  if (isDesktop) {
-    viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height, 0)
-    void nextTick(queueGeometry)
-  } else {
-    viewportSize.value = { ...bounds.value }
-    windowDrag.reset()
-  }
-}, { flush: 'post' })
-watch(() => shelf.busy, busy => {
-  if (!busy) {
-    pressed.value = false
-    if (!hovering.value && leftAfterExpand) leave()
-  }
-})
-
-watch(suppressed, () => {
-  const closingInProgress = closingFromExpanded.value || (geometryMoving.value && !expanded.value)
-  if (closingInProgress) {
-    // 收起动画途中收到后台全屏/最大化监测广播：不打断正在播放的补间，仅延后收尾复位。
-    pendingDismissReset = true
-  } else {
-    clearDismissVisual()
-    cancelHoverClose()
-  }
-  clearQuickOcr()
-  cancelHover()
-  clearTimeout(leaveTimer)
-  if (!urgentFeedback.value) {
-    clearFeedback()
-  }
-  receivingFiles.value = false
-  hovering.value = false
-  pausePulseCountdown(false)
-  pressed.value = false
-  composing.value = false
-  reenterAfterClose = false
-  orcaAccountCardOpen.value = false
-})
-
-async function selectPage(value: typeof page.value): Promise<void> {
-  mailSelected.value = false
-  orcaActivityOpen.value = false
-  closeOcrPanel()
-  await selectIslandPage(value, !document.hasFocus())
-}
-
-async function openWechat(): Promise<void> {
-  if (!isDesktop) { pushToast('浏览器样稿不打开微信', 'info'); return }
-  try { await invokeHost('open_existing_wechat') }
-  catch (error) { pushToast(String(error), 'error') }
-}
-
-async function openSeparateTranslation(): Promise<void> {
-  if (!isDesktop) { pushToast('独立窗口请在桌面版中使用', 'info'); return }
-  try { await invokeHost('open_translation_window') }
-  catch (error) { pushToast(String(error), 'error') }
-}
-
-async function launch(id: string): Promise<void> {
-  const application = state.apps.find(item => item.id === id)
-  if (!application) return
-  if (!isDesktop) {
-    showFeedback('app-launched', `已打开 ${application.name}`, `已提交启动请求：${application.name}（浏览器样稿）`)
-    expand(false)
-    return
-  }
-  if (await launchApp(application)) expand(false)
-}
-
-/* ==================== 展开态自绘右键菜单与启动台拖拽排序（独立 composables） ==================== */
+/* ==================== 3. 右键菜单、应用拖拽、交互手势与 HRGN 几何 Composables ==================== */
 const {
   contextMenuEl,
   contextMenu,
@@ -2475,8 +615,8 @@ const {
   isAppDragActive: () => appDrag.value.active,
   isAppDragTracking: () => appDrag.value.tracking,
   cancelAppDrag: clearLayers => cancelAppDrag(clearLayers),
-  isLeftAfterExpand: () => leftAfterExpand,
-  clearLeaveTimer: () => clearTimeout(leaveTimer),
+  isLeftAfterExpand: () => interaction.leftAfterExpand,
+  clearLeaveTimer: () => clearLeaveTimer(),
   editing: () => editing(),
   leave: () => leave(),
   showFeedback: (...args) => showFeedback(...args),
@@ -2486,7 +626,6 @@ const {
 const {
   canDragApps,
   appDrag,
-  clearAllAppTileRestingLayers,
   cancelAppDrag,
   onAppTilePointerDown,
   onAppTileLostPointerCapture,
@@ -2507,1072 +646,252 @@ const {
   motionReduced,
   clearRestingLayerPropsSpec: CLEAR_RESTING_LAYER_PROPS,
   closeContextMenu,
-  launch,
+  launch: id => launch(id),
   isDisposed: () => disposed
 })
-function keydown(event: KeyboardEvent): void {
-  if (event.defaultPrevented) return
-  if (blockingApproval.value) {
-    if (event.key === 'Escape') {
-      event.stopPropagation()
-      closeQuestionCard()
-    }
-    return
-  }
-  if (event.isComposing || event.keyCode === 229) return
-  const onApplicationsPage = page.value === 'applications' && !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    if (appDrag.value.active) { event.preventDefault(); cancelAppDrag(true); return }
-    if (contextMenu.value.open) { closeContextMenu(); return }
-    if (orcaAccountCardOpen.value) { orcaAccountCardOpen.value = false; return }
-    if (viewingOrcaActivity.value) { orcaActivityOpen.value = false; return }
-    if (onApplicationsPage && appSearch.value) { appSearch.value = ''; return }
-    collapseNow(true)
-    return
-  }
-  if (!expanded.value) return
-  const target = event.target instanceof HTMLElement ? event.target : null
-  const inTextField = !!target?.closest('input, textarea, select, [contenteditable="true"]')
 
-  // 应用页仅允许 Alt+1~N 快捷切页，把普通数字键留给应用首字搜索；其余页面兼容非输入态 1~N 与 Alt+1~N
-  const digit = Number(event.key)
-  if ((event.altKey || (!inTextField && !onApplicationsPage)) && !event.ctrlKey && !event.metaKey && Number.isInteger(digit) && digit >= 1 && digit <= sections.length) {
-    const section = sections[digit - 1]
-    if (section) {
-      event.preventDefault()
-      void selectPage(section.value)
-    }
-    return
-  }
-  // Alt+左右方向键循环切页
-  if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-    event.preventDefault()
-    const currentIdx = Math.max(0, sections.findIndex(item => item.value === page.value))
-    const delta = event.key === 'ArrowRight' ? 1 : -1
-    const next = sections[(currentIdx + delta + sections.length) % sections.length]
-    if (next) void selectPage(next.value)
-    return
-  }
-  // Alt+P 一键切换钉住展开
-  if (event.altKey && event.key.toLowerCase() === 'p') {
-    event.preventDefault()
-    pinned.value = !pinned.value
-    showFeedback('copied', pinned.value ? '已钉住展开' : '已取消钉住')
-    return
-  }
-  // 在应用页未聚焦输入框时键入普通字符（含数字），直接聚焦搜索框并写入首字符，避免首字丢失
-  if (onApplicationsPage && !inTextField && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1 && /\S/.test(event.key)) {
-    event.preventDefault()
-    appSearch.value += event.key
-    const input = appSearchEl.value
-    if (input) {
-      input.focus()
-      void nextTick(() => {
-        const end = appSearch.value.length
-        input.setSelectionRange(end, end)
-      })
-    }
-  }
-}
-
-function launchFirstFilteredApp(): void {
-  const first = filteredApps.value[0]
-  if (first) void launch(first.id)
-}
-
-function scrollWheel(event: WheelEvent): void {
-  const boundary = element.value
-  if (!boundary || event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey) return
-  // 收起态胶囊滚轮快速调音
-  if (!expanded.value) {
-    if (!tucked.value && !blockingApproval.value && Math.abs(event.deltaY) > 0) {
-      event.preventDefault()
-      void adjustCapsuleVolume(event.deltaY)
-    }
-    return
-  }
-  // 嵌套面板里不可滚动的内层会截住 WebView 的默认滚动链。
-  // 从命中元素向外找能沿当前方向滚动的容器；只处理岛内，不改变窗口焦点。
-  let target = event.target instanceof Element ? event.target : null
-  if (contextMenu.value.open && !(target && contextMenuEl.value?.contains(target))) {
-    closeContextMenu()
-  }
-  if (target?.closest('select, input[type="number"], input[type="range"]')) return
-  const horizontal = event.deltaX || (event.shiftKey ? event.deltaY : 0)
-  const vertical = event.shiftKey ? 0 : event.deltaY
-  while (target && boundary.contains(target)) {
-    if (target instanceof HTMLElement) {
-      const style = getComputedStyle(target)
-      const line = parseFloat(style.lineHeight) || 16
-      const dx = horizontal * (event.deltaMode === 1 ? line : event.deltaMode === 2 ? target.clientWidth : 1)
-      const dy = vertical * (event.deltaMode === 1 ? line : event.deltaMode === 2 ? target.clientHeight : 1)
-      const maxX = target.scrollWidth - target.clientWidth
-      const maxY = target.scrollHeight - target.clientHeight
-      const canX = /^(auto|scroll)$/.test(style.overflowX) && maxX > 1 &&
-        (dx > 0 ? target.scrollLeft < maxX - .5 : dx < 0 && target.scrollLeft > .5)
-      const canY = /^(auto|scroll)$/.test(style.overflowY) && maxY > 1 &&
-        (dy > 0 ? target.scrollTop < maxY - .5 : dy < 0 && target.scrollTop > .5)
-      if (canX || canY) {
-        event.preventDefault()
-        target.scrollBy({ left: canX ? dx : 0, top: canY ? dy : 0, behavior: 'instant' })
-        return
-      }
-    }
-    target = target.parentElement
-  }
-}
-
-/** 将区域裁剪到视口有效范围内，确保传入 Rust SetWindowRgn 永不因浮点越界被拒。 */
-function pushSafeRegion(
-  regions: BarRegion[],
-  rectW: number,
-  rectH: number,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number
-): void {
-  const cx = Math.max(0, Math.min(rectW - 1, Math.round(x)))
-  const cy = Math.max(0, Math.min(rectH - 1, Math.round(y)))
-  const cw = Math.min(Math.ceil(width), rectW - cx)
-  const ch = Math.min(Math.ceil(height), rectH - cy)
-  if (cw <= 0 || ch <= 0) return
-  const cr = Math.max(0, Math.min(radius, cw / 2, ch / 2))
-  regions.push({ x: cx, y: cy, width: cw, height: ch, radius: cr })
-}
-
-/**
- * 为贴顶形态（notch / split 母舰）生成 2/3 段合并 HRGN：
- * 1. 顶部肩带矩形（radius = 0）：完整罩住左右外扩融合肩部，杜绝圆角裁切耳朵；
- * 2. 主体圆角区域：覆盖肩部内侧至底边，使耳朵下方透明区完整穿透给桌面；
- * 3. 靠左/靠右贴屏停靠时追加贴屏侧无圆角垂直带（radius = 0），补齐贴屏侧 90° 底角。
- */
-function appendNotchRegions(
-  regions: BarRegion[],
-  box: DOMRect,
-  rect: DOMRect,
-  rectW: number,
-  rectH: number
-): void {
-  const x = Math.max(0, Math.round(box.left - rect.left))
-  const y = Math.max(0, Math.round(box.top - rect.top))
-  const w = Math.min(Math.ceil(box.width), rectW - x)
-  const h = Math.min(Math.ceil(box.height), rectH - y)
-  if (w <= 0 || h <= 0) return
-  const metrics = topEarMetrics.value
-  const earBandH = Math.min(h, Math.max(12, Math.ceil(metrics.earHeight) + 4))
-  // 顶带：保证左右融合肩部 0px 裁切
-  pushSafeRegion(regions, rectW, rectH, x, y, w, earBandH, 0)
-  // 主体：仅保留底角外包圆角，耳朵下方区域彻底点击穿透
-  const earL = Math.floor(metrics.earLeft)
-  const earR = Math.floor(metrics.earRight)
-  const bodyW = Math.max(2, w - earL - earR)
-  const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
-    ? 4
-    : variant.value === 'blueprint'
-      ? 2
-      : Math.round(metrics.bottomCorner)
-  pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
-  // 靠左/靠右贴屏停靠时，贴屏侧底角应保持 90° 平直贴边，追加无圆角矩形带补齐对称 CreateRoundRectRgn 裁去的贴屏侧底角。
-  if (bodyR > 0 && notchAnchor.value === 'left') {
-    pushSafeRegion(regions, rectW, rectH, x, y, Math.min(bodyW, bodyR + 2), h, 0)
-  } else if (bodyR > 0 && notchAnchor.value === 'right') {
-    const stripW = Math.min(bodyW, bodyR + 2)
-    pushSafeRegion(regions, rectW, rectH, x + w - stripW, y, stripW, h, 0)
-  }
-}
-
-/** 计算当前可见外壳在目标新视口坐标系中的精确贴合区域，用于扩容首帧遮罩未渲染的透明区。 */
-function computeLockedPanelRegion(viewportW: number, viewportH: number): BarRegion | null {
-  const surface = isSplit.value ? topShellEl.value : panel.value
-  if (!surface) return null
-  const box = surface.getBoundingClientRect()
-  const w = Math.min(Math.ceil(box.width), Math.ceil(viewportW))
-  const h = Math.min(Math.ceil(box.height), Math.ceil(viewportH))
-  if (w <= 0 || h <= 0) return null
-  const anchor = state.ui.islandAnchor
-  const x = anchor === 'left'
-    ? 0
-    : anchor === 'right'
-      ? Math.max(0, Math.round(viewportW - w))
-      : Math.max(0, Math.round((viewportW - w) / 2))
-  const y = Math.min(suppressed.value || isDockedTop.value ? 0 : 2, Math.max(0, Math.ceil(viewportH) - h))
-  const radius = isDockedTop.value
-    ? 0
-    : Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, w / 2, h / 2)
-  return { x, y, width: Math.min(w, Math.ceil(viewportW) - x), height: Math.min(h, Math.ceil(viewportH) - y), radius }
-}
-
-/**
- * 桌面端两阶段无黑影扩容：
- * 1. 先以旧面板紧贴区域作为 HRGN 扩大原生窗口，外部未提交的新区域被系统完全裁掉；
- * 2. 等待扩容 IPC 落地并经过两帧 rAF，确保 WebView2 透明合成帧就绪后再放开 HRGN 并启动展开动效。
- */
-function stageDesktopExpandGeometry(width: number, height: number): void {
-  if (disposed) return
-  if (frame) {
-    cancelAnimationFrame(frame)
-    frame = 0
-  }
-  const w = Math.ceil(width)
-  const h = Math.ceil(height)
-  const locked = computeLockedPanelRegion(w, h)
-  if (!locked) {
-    queued = { width: w, height: h, regions: [{ x: 0, y: 0, width: w, height: h, radius: 0 }] }
-    void sendGeometry()
-    return
-  }
-  const gen = ++expandStageGen
-  expandStaging = true
-  // 先终止旧外壳补间，避免旧动画 onComplete 在两阶段扩容期间提前触发 settleGeometry 打断展开。
-  shellTween?.kill()
-  shellTween = null
-  queued = { width: w, height: h, regions: [locked] }
-  void sendGeometry().then(() => {
-    if (gen !== expandStageGen || disposed) return
-    expandStageFrameA = requestAnimationFrame(() => {
-      expandStageFrameA = 0
-      if (gen !== expandStageGen || disposed) return
-      expandStageFrameB = requestAnimationFrame(() => {
-        expandStageFrameB = 0
-        if (gen !== expandStageGen || disposed) return
-        if (hoverExpanding && !hovering.value) {
-          hoverExpanding = false
-          expandStaging = false
-          expand(false)
-          // 由 runShellResize 接管平滑收起补间，不再直接 settleGeometry() 走 applyShellImmediate 瞬切。
-          runShellResize()
-          return
-        }
-        hoverExpanding = false
-        expandStaging = false
-        queued = { width: w, height: h, regions: [{ x: 0, y: 0, width: w, height: h, radius: 0 }] }
-        void sendGeometry()
-        runShellResize()
-      })
-    })
-  })
-}
-
-/** 计算动画扩张期间在定帧窗口内的最小包围盒，只放开动画需要覆盖的区域。 */
-function computeMovingEnvelopeRegion(stageW: number, stageH: number, targetW: number, targetH: number): BarRegion {
-  const w = Math.min(Math.ceil(stageW), Math.max(1, Math.ceil(targetW)))
-  const h = Math.min(Math.ceil(stageH), Math.max(1, Math.ceil(targetH)))
-  const anchor = state.ui.islandAnchor
-  const x = anchor === 'left'
-    ? 0
-    : anchor === 'right'
-      ? Math.max(0, Math.ceil(stageW) - w)
-      : Math.max(0, Math.round((stageW - w) / 2))
-  return { x, y: 0, width: Math.min(w, Math.ceil(stageW) - x), height: h, radius: 0 }
-}
-
-/** 定帧窗口尺寸不变时，展开瞬间同步放开目标动画包络 HRGN，避免等待 rAF 产生裁切。 */
-function sendDesktopExpandRegionNow(stageW: number, stageH: number, targetW: number, targetH: number): void {
-  if (disposed) return
-  if (frame) {
-    cancelAnimationFrame(frame)
-    frame = 0
-  }
-  const w = Math.ceil(stageW)
-  const h = Math.ceil(stageH)
-  queued = {
-    width: w,
-    height: h,
-    regions: [computeMovingEnvelopeRegion(w, h, targetW, targetH)]
-  }
-  void sendGeometry()
-}
-
-function queueGeometry(): void {
-  if (frame || disposed || expandStaging) return
-  if (isDesktop && geometryMoving.value && geometryShrinking) return
-  frame = requestAnimationFrame(() => {
-    frame = 0
-    if (expandStaging) return
-    if (isDesktop && geometryMoving.value && geometryShrinking) return
-    const rect = viewport.value?.getBoundingClientRect()
-    if (!rect) return
-    const rectW = Math.ceil(rect.width)
-    const rectH = Math.ceil(rect.height)
-    const regions: BarRegion[] = []
-    if (geometryMoving.value) {
-      // 运动期内始终使用单调不缩包络，绝不用变窄/变矮后的即时 bounds 提前裁切展开面板。
-      const env = activeMotionEnvelope ?? bounds.value
-      regions.push(computeMovingEnvelopeRegion(rectW, rectH, env.width, env.height))
-    } else if (tucked.value) {
-      // 全屏避让细线态：用 HRGN 精准裁切为顶部 140×14 热区，其余透明区域完全穿透给全屏应用。
-      const hit = element.value?.getBoundingClientRect()
-      if (hit && hit.width > 0 && hit.height > 0) {
-        const x = Math.max(0, Math.round(hit.left - rect.left))
-        const y = Math.max(0, Math.round(hit.top - rect.top))
-        const width = Math.min(Math.ceil(hit.width), rectW - x)
-        const height = Math.min(Math.ceil(hit.height), rectH - y)
-        if (width > 0 && height > 0) regions.push({ x, y, width, height, radius: 0 })
-      }
-    } else if (!expanded.value && effectiveDodgeOffsetPx.value !== 0) {
-      // 光标避让滑开态：滑出动画进行中（0..180ms）使用起止水平并集包络防止滑行前半程被 HRGN 硬裁切；
-      // 滑开落地后立即收紧为滑开目标位轮廓（纯收缩零闪烁），彻底释放原胶囊位置供底层窗口直接点击。
-      const base = capsuleBaseRect.value
-      if (dodgeSlidingOut.value) {
-        const env = computeDodgeReturnEnvelope(base, rectW, effectiveDodgeOffsetPx.value)
-        pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
-      } else {
-        const targetW = Math.min(rectW, Math.max(1, base.width))
-        const targetH = Math.min(rectH, Math.max(1, base.height))
-        const targetX = clampDodgedRegionX(base.x, targetW, rectW, effectiveDodgeOffsetPx.value)
-        const targetY = Math.max(0, Math.min(Math.max(0, rectH - targetH), base.y))
-        if (isNotch.value || isSplit.value) {
-          const syntheticBox = {
-            left: rect.left + targetX,
-            top: rect.top + targetY,
-            width: targetW,
-            height: targetH,
-            right: rect.left + targetX + targetW,
-            bottom: rect.top + targetY + targetH,
-            x: rect.left + targetX,
-            y: rect.top + targetY,
-            toJSON: () => ({})
-          } as DOMRect
-          appendNotchRegions(regions, syntheticBox, rect, rectW, rectH)
-        } else {
-          const surface = panel.value
-          const radius = surface
-            ? Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, targetW / 2, targetH / 2)
-            : Math.min(cornerRadius.value, targetW / 2, targetH / 2)
-          pushSafeRegion(regions, rectW, rectH, targetX, targetY, targetW, targetH, radius)
-        }
-      }
-    } else if (!expanded.value && dodgeVisualActive.value && dodge.getLastDodgeOffsetPx() !== 0) {
-      // 回弹过渡期间（SlideAway -> Idle 180ms）：禁止采样半途 getBoundingClientRect()，
-      // 使用原位与前次偏移位的确定性水平并集包络作为临时 HRGN，确保滑回全程 0px 裁切。
-      const lastDodgeOffsetPx = dodge.getLastDodgeOffsetPx()
-      const env = computeDodgeReturnEnvelope(capsuleBaseRect.value, rectW, lastDodgeOffsetPx)
-      pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
-    } else if (isSplit.value) {
-      // split（B+C）模式：母舰双段 HRGN + 8px 透明缝隙指针桥接 HRGN + 下方独立悬浮卡片 HRGN。
-      const topBox = topShellEl.value?.getBoundingClientRect()
-      if (topBox && topBox.width > 0 && topBox.height > 0) {
-        appendNotchRegions(regions, topBox, rect, rectW, rectH)
-      }
-      if (expanded.value && cardShellEl.value) {
-        const cardBox = cardShellEl.value.getBoundingClientRect()
-        if (cardBox.width > 0 && cardBox.height > 0) {
-          const cardX = Math.max(0, Math.round(cardBox.left - rect.left))
-          const cardY = Math.max(0, Math.round(cardBox.top - rect.top))
-          const cardW = Math.min(Math.ceil(cardBox.width), rectW - cardX)
-          const cardH = Math.min(Math.ceil(cardBox.height), rectH - cardY)
-          if (topBox && topBox.height > 0) {
-            const bridgeTop = Math.max(0, Math.floor(topBox.bottom - rect.top) - 2)
-            const bridgeBottom = Math.min(rectH, Math.ceil(cardBox.top - rect.top) + 2)
-            if (bridgeBottom > bridgeTop) {
-              // 将两层间 8px 透明视觉缝隙纳入 Win32 命中区，防止鼠标跨缝触发 mouseleave 误收起。
-              pushSafeRegion(regions, rectW, rectH, cardX, bridgeTop, cardW, bridgeBottom - bridgeTop, 0)
-            }
-          }
-          const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
-            ? 4
-            : variant.value === 'blueprint'
-              ? 2
-              : variant.value === 'telemetry'
-                ? 12
-                : variant.value === 'neon'
-                  ? 20
-                  : 18
-          pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
-        }
-      }
-    } else if (isNotch.value) {
-      const box = panel.value?.getBoundingClientRect()
-      if (box && box.width > 0 && box.height > 0) {
-        appendNotchRegions(regions, box, rect, rectW, rectH)
-      }
-    } else {
-      for (const surface of [panel.value]) {
-        if (!surface) continue
-        const box = surface.getBoundingClientRect()
-        const x = Math.max(0, Math.round(box.left - rect.left))
-        const y = Math.max(0, Math.round(box.top - rect.top))
-        const width = Math.min(Math.ceil(box.width), rectW - x)
-        const height = Math.min(Math.ceil(box.height), rectH - y)
-        if (width > 0 && height > 0) regions.push({ x, y, width, height,
-          radius: Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, width / 2, height / 2) })
-      }
-    }
-    queued = { width: rectW, height: rectH, regions }
-    void sendGeometry()
-  })
-}
-
-function sendGeometry(): Promise<void> {
-  if (disposed) return Promise.resolve()
-  if (sending && sendingPromise) return sendingPromise
-  if (!queued) return Promise.resolve()
-  const run = async (): Promise<void> => {
-    try {
-      while (queued && !disposed) {
-        const next = queued
-        queued = undefined
-        const key = JSON.stringify(next)
-        if (sent === key) continue
-        try {
-          await resizeBar(next.width, next.height, next.regions)
-          sent = key
-        } catch {
-          sent = ''
-        }
-      }
-    } finally {
-      sending = false
-      sendingPromise = null
-    }
-  }
-  // 先置发送中标志再启动异步循环：若循环内所有项同步命中去重而未经过任何 await，
-  // finally 会同步将 sending 复位为 false，避免把已完成 Promise 写回 sendingPromise 造成永久锁死。
-  sending = true
-  const task = run()
-  if (sending) sendingPromise = task
-  return task
-}
-
-function measureContent(): void {
-  // offsetHeight 读取布局高度，不受父级动画的亚像素位移影响，避免 ceil 把 188 算成 189。
-  const el = content.value as HTMLElement | null
-  const height = el?.offsetHeight
-  if (height) contentHeight.value = Math.min(478, height)
-  const hdr = chrome.value as HTMLElement | null
-  const header = hdr?.offsetHeight
-  if (header && !isSplit.value) chromeHeight.value = header
-  const att = attentionEl.value
-  attentionHeight.value = att && state.ui.wechatAttention ? att.offsetHeight + 12 : 0
-}
-
-watch([ocrPanelOpen, () => state.ocr.status, () => state.ocr.text, page, () => state.ui.wechatAttention], () => {
-  void nextTick(measureContent)
+const interaction = useIslandInteraction({
+  isDesktop,
+  viewport,
+  element,
+  panel,
+  cardShellEl,
+  dismissHandle,
+  contextMenuEl,
+  appSearchEl,
+  sections,
+  windowDrag,
+  windowDragging,
+  availableWidth,
+  expanded,
+  hostExpanded,
+  tucked,
+  suppressed,
+  isSplit,
+  hoverClosing,
+  directJumpHold,
+  clearDirectJumpHold,
+  armDirectJumpHold,
+  pinned,
+  hovering,
+  hoveringQuickAction,
+  composing,
+  pressed,
+  receivingFiles,
+  geometryMoving,
+  closingFromExpanded,
+  pageSwitching,
+  pageSwitchDuration,
+  paneDir,
+  page,
+  motionReduced,
+  collapseMs,
+  motionPreset,
+  previewKeepOpen: () => props.previewKeepOpen,
+  keepTaskOpen,
+  blockingApproval,
+  pendingPrompts,
+  pendingPromptCount,
+  questionCapsulePrompt,
+  questionCardOpen,
+  answerApproval,
+  orcaActivities,
+  selectedOrcaActivityId,
+  orcaActivityOpen,
+  viewingOrcaActivity,
+  orcaAccountCardOpen,
+  switchingOrcaAccountId,
+  cancelOrcaRingHover,
+  mailSelected,
+  viewingMail,
+  seenMail,
+  newMail,
+  quickMailCode,
+  copyingQuickCode,
+  quickOcrClip,
+  showQuickOcr,
+  ocrPanelOpen,
+  hasOcrCache,
+  notificationPulse,
+  activePulseBanner,
+  pausePulseCountdown,
+  clearPulse,
+  urgentFeedback,
+  showFeedback,
+  clearFeedback,
+  appSearch,
+  filteredApps,
+  hideAppNameTip,
+  isContextMenuOpen: () => contextMenu.value.open,
+  closeContextMenu,
+  isAppDragActive: () => appDrag.value.active,
+  cancelAppDrag,
+  dodge,
+  getGeometry: () => geometry,
+  isDisposed: () => disposed
 })
+const {
+  cancelTabHover,
+  onTabClick,
+  onTabHoverEnter,
+  handleOcrToolbarClick,
+  focusOrcaFromBadge,
+  openQuestionCard,
+  closeQuestionCard,
+  openOrcaActivityCard,
+  selectOrcaActivity,
+  markAllOrcaRead,
+  clearAllOrcaActivities,
+  handleActivateOrcaProject,
+  handleApprovalAnswer,
+  handlePulseAction,
+  openPackConsoleFromCapsule,
+  copyQuickMailCode,
+  clearQuickOcr,
+  scheduleQuickOcrExpire,
+  triggerQuickImageOcr,
+  cancelHover,
+  cancelHoverClose,
+  clearLeaveTimer,
+  expand,
+  resetDismissStateAfterMotion,
+  clearDismissVisual,
+  collapseNow,
+  beginDismissDrag,
+  moveDismissDrag,
+  endDismissDrag,
+  onDismissClick,
+  activateCapsule,
+  trackPointerSpeed,
+  scheduleHoverOpen,
+  enter,
+  onMouseLeave,
+  editing,
+  leave,
+  focusout,
+  openWechat,
+  openSeparateTranslation,
+  launch,
+  launchFirstFilteredApp,
+  keydown,
+  scrollWheel
+} = interaction
 
-function runShellResize(): void {
-  if (expandStaging) return
-  shellTween?.kill()
-  shellTween = null
-  splitCardTween?.kill()
-  splitCardTween = null
+const geometry = useIslandGeometry({
+  isDesktop,
+  viewport,
+  element,
+  panel,
+  topShellEl,
+  cardShellEl,
+  attentionEl,
+  capsuleTextEl,
+  capsuleStatusLabelEl,
+  quickCodeTextEl,
+  chrome,
+  content,
+  ordinaryPaneEl,
+  modeNav,
+  appGridEl,
+  variant,
+  islandShape,
+  isFloating,
+  isNotch,
+  isSplit,
+  isDockedTop,
+  notchAnchor,
+  expanded,
+  tucked,
+  suppressed,
+  motionReduced,
+  reducedMotion,
+  motionMode,
+  motionPreset,
+  expandMs,
+  collapseMs,
+  shellTransition,
+  pillTransition,
+  paneTransition,
+  contentRevealTransition,
+  contentHiddenPose,
+  paneInitial,
+  capsuleTextTransition,
+  geometryMoving,
+  closingFromExpanded,
+  pageSwitching,
+  pageSwitchDuration,
+  topShellWidth,
+  topShellHeight,
+  splitCardWidth,
+  splitCardHeight,
+  visibleHeight,
+  cornerRadius,
+  topEarMetrics,
+  expandedOuterWidth,
+  bounds,
+  computeDesktopStageSize,
+  viewportSize,
+  contentHeight,
+  chromeHeight,
+  attentionHeight,
+  page,
+  blockingApproval,
+  viewingMail,
+  mailSelected,
+  viewingOrcaActivity,
+  orcaActivityOpen,
+  ocrPanelOpen,
+  compactModeNavLabels,
+  isNoticeStatus,
+  activePulseBanner,
+  showQuickCode,
+  quickMailCode,
+  capsuleStatus,
+  filteredApps,
+  hovering,
+  dodgeStageMinWidth,
+  effectiveDodgeOffsetPx,
+  dodgeVisualActive,
+  dodgeSlidingOut,
+  capsuleBaseRect,
+  getLastDodgeOffsetPx: () => dodge.getLastDodgeOffsetPx(),
+  resetWindowDrag: () => windowDrag.reset(),
+  isHoverExpanding: () => interaction.hoverExpanding,
+  setHoverExpanding: value => { interaction.hoverExpanding = value },
+  isDirectJumpActive: () => interaction.directJumpActive,
+  setDirectJumpActive: value => { interaction.directJumpActive = value },
+  expand,
+  resetDismissStateAfterMotion,
+  clearDismissVisual
+})
+const { splitCardVisible } = geometry
 
-  const bypassMotion = shouldBypassShellMotion({
-    isDesktop,
-    tucked: tucked.value,
-    reducedMotion: motionReduced.value,
-    wasExpanded: false,
-    expanded: expanded.value,
-    closingFromExpanded: closingFromExpanded.value
-  })
-
-  if (isSplit.value) {
-    const topEl = topShellEl.value
-    const cardEl = cardShellEl.value
-    if (!topEl) return
-    const targetTopW = `${topShellWidth.value}px`
-    const targetTopH = `${topShellHeight.value}px`
-    const targetCardW = `${splitCardWidth.value}px`
-    const targetCardH = `${splitCardHeight.value}px`
-
-    if (bypassMotion || motionMode.value === 'flicker') {
-      directJumpActive = false
-      applyShellImmediate()
-      onShellAnimationComplete()
-      return
-    }
-
-    const tl = gsap.timeline({
-      onComplete: () => {
-        shellTween = null
-        directJumpActive = false
-        if (!expanded.value) {
-          splitCardVisible.value = false
-        } else if (cardEl && !dismissSession) {
-          // 展开动画结束立即退出 GPU 离屏合成层，确保文字与图片像素级清晰。
-          clearRestingLayerProps(cardEl, 1)
-        }
-        onShellAnimationComplete()
-      }
-    })
-
-    if (expanded.value) {
-      const wasHidden = !splitCardVisible.value
-      splitCardVisible.value = true
-      const directSpec = directJumpActive
-        ? resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
-        : null
-      const expandEase = directSpec
-        ? directSpec.ease
-        : motionMode.value === 'bounce'
-          ? 'back.out(1.16)'
-          : motionMode.value === 'focus'
-            ? 'expo.out'
-            : 'power3.out'
-      const topDur = directSpec
-        ? Math.max(0.16, directSpec.duration * 0.82)
-        : Math.max(0.18, Math.min(0.32, (expandMs.value / 1000) * 0.78))
-      const cardDur = directSpec
-        ? directSpec.duration
-        : Math.max(0.22, Math.min(0.36, (expandMs.value / 1000) * 0.88))
-      const cardDelay = directSpec ? 0.025 : 0.055
-      // 1) 母舰顶栏先顺滑扩宽并切换为紧凑导航栏
-      tl.to(topEl, { width: targetTopW, height: targetTopH, duration: topDur, ease: expandEase }, 0)
-      if (cardEl) {
-        if (wasHidden) {
-          gsap.set(cardEl, {
-            width: targetCardW,
-            height: targetCardH,
-            opacity: 0,
-            y: -14,
-            scale: 0.96,
-            filter: motionMode.value === 'focus' ? 'blur(5px)' : 'blur(2.5px)'
-          })
-          // 2) 独立悬浮卡片从母舰下方错峰滑出并伴随轻柔缩放/聚焦浮现，完成后清空 transform/filter/will-change。
-          tl.to(cardEl, {
-            opacity: 1,
-            y: 0,
-            scale: 1,
-            filter: 'blur(0px)',
-            duration: cardDur,
-            ease: expandEase,
-            clearProps: CLEAR_RESTING_LAYER_PROPS
-          }, cardDelay)
-        } else {
-          // 已展开稳态切页仅过渡布局尺寸，不触碰 transform/filter 避免切页瞬间触发离屏重采样；
-          // 若从收起中途打断重入（残留 transform/filter/低不透明度），则补回满态并在尾帧清空层属性。
-          const alreadyResting = !cardEl.style.transform && !cardEl.style.filter && (cardEl.style.opacity === '' || cardEl.style.opacity === '1')
-          const resizeDur = pageSwitching.value ? Math.max(0.16, motionPreset.value.shellResize.duration) : cardDur
-          const resizeEase = pageSwitching.value ? motionPreset.value.shellResize.ease : expandEase
-          if (alreadyResting) {
-            tl.to(cardEl, {
-              width: targetCardW,
-              height: targetCardH,
-              duration: resizeDur,
-              ease: resizeEase
-            }, 0)
-          } else {
-            tl.to(cardEl, {
-              width: targetCardW,
-              height: targetCardH,
-              opacity: 1,
-              y: 0,
-              scale: 1,
-              scaleX: 1,
-              scaleY: 1,
-              filter: 'blur(0px)',
-              duration: resizeDur,
-              ease: resizeEase,
-              clearProps: CLEAR_RESTING_LAYER_PROPS
-            }, 0)
-          }
-        }
-      }
-    } else {
-      // 闭合时零回弹：下方悬浮卡片先以 150–200ms 平滑收叠回母舰下方，母舰随即缩回紧凑贴顶胶囊或细线。
-      const cardCloseDur = Math.max(0.15, Math.min(0.2, (collapseMs.value / 1000) * 0.72))
-      const topCloseDur = Math.max(0.16, Math.min(0.25, (collapseMs.value / 1000) * 0.9))
-      const cardTargetY = Math.min(-14, dismissProxy.y - 12)
-      if (cardEl && splitCardVisible.value) {
-        tl.to(cardEl, {
-          opacity: 0,
-          y: cardTargetY,
-          scale: 0.95,
-          scaleY: 0.95,
-          filter: 'blur(2px)',
-          duration: cardCloseDur,
-          ease: 'power2.out',
-          onComplete: () => {
-            if (!expanded.value) splitCardVisible.value = false
-          }
-        }, 0)
-      }
-      tl.to(topEl, {
-        width: targetTopW,
-        height: targetTopH,
-        duration: topCloseDur,
-        ease: 'power3.out'
-      }, splitCardVisible.value ? 0.06 : 0)
-    }
-
-    shellTween = tl
-    return
-  }
-
-  const el = panel.value
-  if (!el) return
-  const targetW = `${topShellWidth.value}px`
-  const targetH = `${visibleHeight.value}px`
-  const targetRadius = isNotch.value ? '0px' : `${cornerRadius.value}px`
-  const clearPanelTransform = () => {
-    if (!dismissSession && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
-      clearRestingLayerProps(el)
-    }
-  }
-  if (bypassMotion) {
-    directJumpActive = false
-    clearPanelTransform()
-    gsap.set(el, { width: targetW, height: targetH, borderRadius: targetRadius })
-    onShellAnimationComplete()
-    return
-  }
-
-  // notch 模式：宽/高解耦平滑过渡（展开宽度先行、高度紧随垂展；闭合更快、高度先收且零回弹）
-  if (isNotch.value && !pageSwitching.value && motionMode.value !== 'flicker') {
-    const tl = gsap.timeline({
-      onComplete: () => {
-        shellTween = null
-        directJumpActive = false
-        clearPanelTransform()
-        onShellAnimationComplete()
-      }
-    })
-    if (expanded.value) {
-      const directSpec = directJumpActive
-        ? resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
-        : null
-      const widthEase = directSpec
-        ? directSpec.ease
-        : motionMode.value === 'bounce'
-          ? 'back.out(1.14)'
-          : motionMode.value === 'sweep'
-            ? 'back.out(1.2)'
-            : motionMode.value === 'focus'
-              ? 'expo.out'
-              : 'power3.out'
-      const heightEase = directSpec
-        ? directSpec.ease
-        : motionMode.value === 'bounce'
-          ? 'back.out(1.1)'
-          : motionMode.value === 'sweep'
-            ? 'back.out(1.16)'
-            : motionMode.value === 'focus'
-              ? 'expo.out'
-              : 'power3.out'
-      const wDur = directSpec
-        ? Math.max(0.18, directSpec.duration * 0.82)
-        : Math.max(0.22, Math.min(0.34, (expandMs.value / 1000) * 0.78))
-      const hDur = directSpec
-        ? directSpec.duration
-        : Math.max(0.26, Math.min(0.42, (expandMs.value / 1000) * 0.96))
-      const hDelay = directSpec ? 0.02 : (motionMode.value === 'sweep' ? 0.075 : 0.035)
-      tl.to(el, { width: targetW, borderRadius: '0px', y: 0, scaleY: 1, duration: wDur, ease: widthEase }, 0)
-        .to(el, { height: targetH, duration: hDur, ease: heightEase }, hDelay)
-    } else {
-      const hDur = Math.max(0.15, Math.min(0.22, (collapseMs.value / 1000) * 0.78))
-      const wDur = Math.max(0.17, Math.min(0.25, (collapseMs.value / 1000) * 0.92))
-      tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: hDur, ease: 'power3.out' }, 0)
-        .to(el, { width: targetW, borderRadius: '0px', duration: wDur, ease: 'power3.out' }, 0.04)
-    }
-    shellTween = tl
-    return
-  }
-
-  if (motionMode.value === 'sweep' && !pageSwitching.value) {
-    const tl = gsap.timeline({
-      onComplete: () => {
-        shellTween = null
-        directJumpActive = false
-        clearPanelTransform()
-        onShellAnimationComplete()
-      }
-    })
-    if (expanded.value) {
-      if (directJumpActive) {
-        const directSpec = resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
-        tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: Math.max(0.18, directSpec.duration * 0.85), ease: directSpec.ease }, 0)
-          .to(el, { height: targetH, duration: directSpec.duration, ease: directSpec.ease }, 0.03)
-      } else {
-        // 粘液蠕虫特征：先横向拉开，慢半拍再垂展高度，圆角随同一时间轴过渡
-        tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: 0.28, ease: 'back.out(1.25)' }, 0)
-          .to(el, { height: targetH, duration: 0.36, ease: 'back.out(1.2)' }, 0.085)
-      }
-    } else {
-      // 收起先压扁，再缩窄
-      tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: 0.16, ease: 'power3.inOut' }, 0)
-        .to(el, { width: targetW, borderRadius: targetRadius, duration: 0.22, ease: 'power3.out' }, 0.065)
-    }
-    shellTween = tl
-    return
-  }
-  const stage = expanded.value
-    ? (directJumpActive ? 'direct-jump' : 'expand')
-    : activePulseBanner.value
-      ? 'pulse'
-      : 'collapse'
-  const threeStageSpec = resolveThreeStageSpring(motionMode.value, stage, motionReduced.value)
-  const spec = pageSwitching.value && expanded.value ? shellTransition.value : {
-    duration: threeStageSpec.duration,
-    ease: threeStageSpec.ease
-  }
-  shellTween = gsap.to(el, {
-    width: targetW,
-    height: targetH,
-    borderRadius: targetRadius,
-    y: 0,
-    scaleY: 1,
-    duration: Math.max(0.001, spec.duration),
-    ease: spec.ease,
-    onComplete: () => {
-      shellTween = null
-      directJumpActive = false
-      clearPanelTransform()
-      onShellAnimationComplete()
-    }
-  })
+function updateTheme(): void {
+  dark.value = isDarkTheme()
+  variant.value = resolveVariant()
 }
-
-watch([topShellWidth, topShellHeight, splitCardWidth, splitCardHeight, expanded], runShellResize, { flush: 'post' })
-watch(cornerRadius, radius => {
-  if (!shellTween && panel.value && isFloating.value) {
-    gsap.set(panel.value, { borderRadius: `${radius}px` })
-  }
-}, { flush: 'post' })
-
-watch([expanded, isNoticeStatus, isSplit, () => !!blockingApproval.value], ([open, notice, splitMode, hasApproval]) => {
-  const el = capsuleTextEl.value
-  if (!el) return
-  capsuleTween?.kill()
-  // split 模式展开时（非审批态）母舰顶栏切为功能页签导航，胶囊文本让位隐藏。
-  const hide = open && (splitMode ? !hasApproval : !notice)
-  const spec = capsuleTextTransition.value
-  if (motionReduced.value) {
-    if (hide) gsap.set(el, { opacity: 0, y: -3, scale: 0.96 })
-    else clearRestingLayerProps(el, 1)
-    return
-  }
-  capsuleTween = gsap.to(el, {
-    opacity: hide ? 0 : 1,
-    y: hide ? -3 : 0,
-    scale: hide ? 0.96 : 1,
-    duration: Math.max(0.001, spec.duration),
-    delay: spec.delay ?? 0,
-    ease: spec.ease,
-    clearProps: hide ? undefined : CLEAR_RESTING_LAYER_PROPS
-  })
-}, { flush: 'post' })
-
-watch(expanded, (open) => {
-  const ch = chrome.value
-  const co = content.value
-  chromeTween?.kill()
-  contentTween?.kill()
-  const spec = contentRevealTransition.value
-  const hidden = contentHiddenPose.value
-  if (motionReduced.value) {
-    if (ch) {
-      if (open) clearRestingLayerProps(ch, 1)
-      else gsap.set(ch, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
-    }
-    if (co) {
-      if (open || isSplit.value) clearRestingLayerProps(co, 1)
-      else gsap.set(co, hidden)
-    }
-    return
-  }
-
-  if (isSplit.value) {
-    // split 模式下悬浮卡片整体执行错峰滑出与收叠，这里仅负责母舰顶栏导航的淡入淡出及应用磁贴轻错峰。
-    if (open) {
-      if (ch) {
-        chromeTween = gsap.to(ch, {
-          opacity: 1,
-          y: 0,
-          scaleX: 1,
-          scaleY: 1,
-          duration: Math.max(0.001, Math.min(0.2, spec.duration)),
-          delay: 0.04,
-          ease: spec.ease,
-          clearProps: CLEAR_RESTING_LAYER_PROPS,
-          onComplete: () => { chromeTween = null }
-        })
-      }
-      if (co) {
-        clearRestingLayerProps(co, 1)
-        const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
-        if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
-          contentTween = gsap.fromTo(
-            tiles,
-            { opacity: 0, y: 6, scale: 0.96 },
-            {
-              opacity: 1,
-              y: 0,
-              scale: 1,
-              duration: 0.2,
-              stagger: 0.01,
-              delay: 0.08,
-              ease: spec.ease,
-              clearProps: 'transform,opacity',
-              onComplete: () => { contentTween = null }
-            }
-          )
-        }
-      }
-    } else if (ch) {
-      if (motionMode.value === 'flicker') {
-        gsap.set(ch, { opacity: 0, y: -3, scaleX: 0.98, scaleY: 0.98 })
-      } else {
-        chromeTween = gsap.to(ch, {
-          opacity: 0,
-          y: -3,
-          scaleX: 0.98,
-          scaleY: 0.98,
-          duration: Math.max(0.001, Math.min(0.09, spec.duration * 0.75)),
-          delay: 0.04,
-          ease: 'power2.out',
-          onComplete: () => { chromeTween = null }
-        })
-      }
-    }
-    return
-  }
-
-  if (open) {
-    const tl = gsap.timeline({
-      onComplete: () => { contentTween = null }
-    })
-    const useRevealBlur = (isNotch.value && motionMode.value !== 'flicker') || motionPreset.value.contentBlurPx > 0
-    const revealBlur = isNotch.value && motionMode.value !== 'flicker'
-      ? 'blur(2.5px)'
-      : hidden.filter
-    if (ch) {
-      tl.to(ch, {
-        opacity: 1,
-        y: 0,
-        scaleX: 1,
-        scaleY: 1,
-        duration: Math.max(0.001, spec.duration),
-        delay: spec.delay ?? 0,
-        ease: spec.ease,
-        clearProps: CLEAR_RESTING_LAYER_PROPS
-      }, 0)
-    }
-    if (co) {
-      if (useRevealBlur && revealBlur) {
-        gsap.set(co, { filter: revealBlur })
-      }
-      const revealVars: gsap.TweenVars = {
-        opacity: 1,
-        y: 0,
-        scaleX: 1,
-        scaleY: 1,
-        duration: Math.max(0.001, spec.duration),
-        delay: (spec.delay ?? 0) + (isNotch.value ? 0.025 : 0),
-        ease: spec.ease,
-        clearProps: CLEAR_RESTING_LAYER_PROPS
-      }
-      if (useRevealBlur) revealVars.filter = 'blur(0px)'
-      tl.to(co, revealVars, 0.02)
-      const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
-      if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
-        tl.fromTo(
-          tiles,
-          { opacity: 0, y: 6, scale: 0.95 },
-          { opacity: 1, y: 0, scale: 1, duration: 0.22, stagger: 0.012, ease: spec.ease, clearProps: 'transform,opacity' },
-          (spec.delay ?? 0) + 0.03
-        )
-      }
-    }
-    contentTween = tl as unknown as gsap.core.Tween
-    return
-  }
-
-  if (ch) {
-    // 顶部工具栏贴近胶囊区，收起时先干净退场，避免与胶囊文字重叠及外壳收缩挤压。
-    chromeTween = gsap.to(ch, {
-      opacity: 0,
-      y: -4,
-      scaleX: 0.98,
-      scaleY: 0.98,
-      duration: Math.max(0.001, spec.duration * 0.72),
-      ease: 'power2.out',
-      onComplete: () => { chromeTween = null }
-    })
-  }
-  if (co) {
-    const hideVars: gsap.TweenVars = {
-      opacity: 0,
-      y: -8,
-      scaleX: 0.97,
-      scaleY: 0.97,
-      duration: Math.max(0.001, spec.duration * 0.85),
-      ease: 'power2.out',
-      onComplete: () => { contentTween = null }
-    }
-    if (hidden.filter) hideVars.filter = hidden.filter
-    contentTween = gsap.to(co, hideVars)
-  }
-}, { flush: 'post' })
-
-watch(() => [showQuickCode.value, quickMailCode.value?.code], ([visible, code]) => {
-  if (!visible || typeof code !== 'string') return
-  void nextTick(() => {
-    animateScrambleText(quickCodeTextEl.value, code, motionReduced.value, { chars: '0123456789', duration: 0.42 })
-  })
-}, { flush: 'post' })
-
-watch(() => [capsuleStatus.value.kind, capsuleStatus.value.text], ([kind, text]) => {
-  if (kind !== 'feedback' || !text) return
-  void nextTick(() => {
-    animateScrambleText(capsuleStatusLabelEl.value, text, motionReduced.value, { chars: '✓✦01·', duration: 0.28, speed: 0.8 })
-  })
-}, { flush: 'post' })
-
-watch(() => filteredApps.value.map(item => item.id).join('|'), () => {
-  if (!expanded.value || page.value !== 'applications') return
-  const snap = captureFlipSnapshot(appGridEl.value, '.app-tile', motionReduced.value, 36)
-  if (!snap) return
-  void nextTick(() => playFlipSnapshot(snap, appGridEl.value, '.app-tile', pillTransition.value, { stagger: 0.01, maxItems: 36 }))
-}, { flush: 'pre' })
-
-watch([page, expanded, viewingMail, viewingOrcaActivity, ocrPanelOpen, compactModeNavLabels], () => {
-  const nav = modeNav.value
-  if (!nav || motionReduced.value) return
-  if (navFlipTween) {
-    navFlipTween.progress(1).kill()
-    navFlipTween = null
-  }
-  const prev = nav.querySelector<HTMLElement>('.mode-selection')
-  if (!prev) return
-  const flipState = Flip.getState(prev)
-  void nextTick(() => {
-    const next = nav.querySelector<HTMLElement>('.mode-selection')
-    if (next) navFlipTween = animateFlipFromState(flipState, next, pillTransition.value, { absolute: true })
-  })
-}, { flush: 'pre' })
+function updateMotion(): void {
+  reducedMotion.value = systemMotion.matches
+}
+watch(() => state.settings.theme, updateTheme)
 
 onMounted(() => {
-  applyShellImmediate()
-  if (capsuleTextEl.value) {
-    const hide = expanded.value && (isSplit.value ? !blockingApproval.value : !isNoticeStatus.value)
-    if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96 })
-    else clearRestingLayerProps(capsuleTextEl.value, 1)
-  }
-  if (chrome.value) {
-    if (expanded.value) clearRestingLayerProps(chrome.value, 1)
-    else {
-      gsap.set(chrome.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
-      gsap.set(chrome.value, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
-    }
-  }
-  if (content.value) {
-    if (expanded.value || isSplit.value) clearRestingLayerProps(content.value, 1)
-    else {
-      gsap.set(content.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
-      gsap.set(content.value, contentHiddenPose.value)
-    }
-  }
-  void subscribeShelf().then(off => { if (disposed) off(); else stopShelf = off })
-    .catch(() => { shelf.error = '暂时无法同步中转文件状态' })
   if (isDesktop) {
-    void getCurrentWebview().onDragDropEvent(async ({ payload }) => {
-      if (shelf.busy || blockingApproval.value) return
-      if (payload.type === 'enter' || payload.type === 'over') {
-        if (receivingFiles.value) return
-        receivingFiles.value = true
-        mailSelected.value = false
-        cancelHover(); clearTimeout(leaveTimer); cancelHoverClose()
-        try { await invokeHost('select_island_page', { page: 'files', focus: false }) }
-        catch (error) { receivingFiles.value = false; pushToast(String(error), 'error') }
-      } else if (payload.type === 'drop') {
-        receivingFiles.value = false
-        await addShelfFiles(payload.paths)
-      } else {
-        receivingFiles.value = false
-        if (!hovering.value) leave()
-      }
-    }).then(off => { if (disposed) off(); else stopFileDrop = off })
-      .catch(() => pushToast('文件拖入暂不可用，请使用添加文件', 'error'))
-  }
-  void listenHost<OcrResultEvent>('island-ocr-result', payload => {
-    mailSelected.value = false
-    applyOcrResult(payload)
-  }).then(off => {
-    if (disposed) off()
-    else stopOcrResult = off
-  }).catch(() => {})
-  void listenHost<string>('island-ocr-error', message => {
-    mailSelected.value = false
-    applyOcrError(message, 'screen')
-  }).then(off => {
-    if (disposed) off()
-    else stopOcrError = off
-  }).catch(() => {})
-  void listenHost<QuickImageOcrPayload>('island-quick-image-ocr', showQuickImageOcr).then(off => {
-    if (disposed) off()
-    else stopQuickImageOcr = off
-  }).catch(() => {})
-  if (isDesktop) {
-    void listenHost<void>('island-window-blur', handleWindowBlur).then(off => {
-      if (disposed) off()
-      else stopWindowBlur = off
-    }).catch(() => {})
     void listenHost<boolean>('island-visibility', visible => {
       if (!disposed) barWindowVisible.value = visible !== false
     }).then(off => {
       if (disposed) off()
       else stopIslandVisibility = off
     }).catch(() => {})
-  } else {
-    document.addEventListener('pointerdown', handlePreviewOutsidePointerDown)
   }
-  observer = new ResizeObserver(queueGeometry)
-  contentObserver = new ResizeObserver(() => {
-    if (measureFrame || disposed) return
-    measureFrame = requestAnimationFrame(() => {
-      measureFrame = 0
-      measureContent()
-    })
-  })
-  if (viewport.value) observer.observe(viewport.value)
-  if (content.value) contentObserver.observe(content.value)
-  if (chrome.value) contentObserver.observe(chrome.value)
-  window.addEventListener('hub:themed-select-closed', handleThemedSelectClosed)
-  window.addEventListener('pointerup', handlePointerUp)
-  window.addEventListener('pointercancel', handlePointerUp)
   systemDark.addEventListener('change', updateTheme)
   systemMotion.addEventListener('change', updateMotion)
   updateTheme()
-  queueGeometry()
 })
 
 onBeforeUnmount(() => {
-  disposed = true
   clearDirectJumpHold()
-  cancelExpandStaging()
-  shellTween?.kill()
-  splitCardTween?.kill()
-  capsuleTween?.kill()
-  chromeTween?.kill()
-  contentTween?.kill()
-  paneTween?.kill()
-  navFlipTween?.kill()
-  observer?.disconnect()
-  contentObserver?.disconnect()
-  cancelAnimationFrame(frame)
-  cancelAnimationFrame(measureFrame)
-  cancelHover()
-  clearTimeout(leaveTimer)
-  clearTimeout(quickOcrTimer)
-  cancelTabHover()
-  stopOcrResult?.()
-  stopOcrError?.()
-  stopQuickImageOcr?.()
-  stopWindowBlur?.()
   stopIslandVisibility?.()
-  stopFileDrop?.()
-  stopShelf?.()
-  clearDismissVisual()
-  if (!isDesktop) document.removeEventListener('pointerdown', handlePreviewOutsidePointerDown)
-  clearTimeout(closeTimer)
-  clearTimeout(geometryTimer)
-  clearTimeout(pageSwitchTimer)
-  window.removeEventListener('hub:themed-select-closed', handleThemedSelectClosed)
-  window.removeEventListener('pointerup', handlePointerUp)
-  window.removeEventListener('pointercancel', handlePointerUp)
   systemDark.removeEventListener('change', updateTheme)
   systemMotion.removeEventListener('change', updateMotion)
 })
