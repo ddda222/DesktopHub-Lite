@@ -174,56 +174,9 @@ import {
 } from '@/store'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 
-// [theme:letterpress] begin
-import { provide } from 'vue'
-/** 方印「压印」状态：状态切换时 3 帧 opacity 1 → .55 → 1（共 90ms），不做缩放动画。
-    只放状态本身；watch 依赖 capsuleStatus / variant / motionReduced，必须等它们定义之后
-    才能注册（见 setup 末尾的新增标记块），否则 watch 首次求值会撞 TDZ。 */
-const lpStampPressed = ref(false)
-let lpStampTimer: ReturnType<typeof setTimeout> | null = null
-// [theme:letterpress] end
 
-// [theme:clay] begin
-// [theme:clay] end
 
-// [theme:cassette] begin
-import { buildCassetteContour, CASSETTE_BODY_RADIUS } from './contours/cassette'
 
-/**
- * 磁带随身听侧耳 HRGN 补区：带轴耳（贴顶在侧壁中线、悬浮在顶边两端）位于主体圆角区域之外，
- * 必须额外 pushSafeRegion 一块覆盖侧耳外包矩形的命中区（radius 0），否则耳朵会被 SetWindowRgn 裁掉。
- * HRGN 恒为「不小于可见轮廓」的外包区域；贴屏侧的带轴耳为 0（轮廓生成函数已处理）。
- */
-function pushCassetteEarRegions(
-  regions: BarRegion[],
-  rect: DOMRect,
-  rectW: number,
-  rectH: number,
-  box: DOMRect,
-  docked: boolean,
-  line: boolean
-): void {
-  if (line || box.width <= 0 || box.height <= 0) return
-  const x = Math.max(0, Math.round(box.left - rect.left))
-  const y = Math.max(0, Math.round(box.top - rect.top))
-  const contour = buildCassetteContour({
-    width: Math.min(Math.ceil(box.width), rectW - x),
-    height: Math.min(Math.ceil(box.height), rectH - y),
-    expandRatio: Math.max(0, Math.min(1, (box.height - 34) / 86)),
-    anchor: notchAnchor.value,
-    line: false,
-    docked
-  })
-  for (const ear of contour.earBoxes) {
-    pushSafeRegion(regions, rectW, rectH, x + ear.x - 0.5, y + ear.y - 0.5, ear.width + 1, ear.height + 1, 0)
-  }
-}
-// [theme:cassette] end
-
-// [theme:bamboo] begin
-/** 竹简「简签」槽位顺序：页码在 4 个槽位间步进移动。 */
-const BAMBOO_SLIP_PAGES = ['applications', 'clipboard', 'translation', 'files'] as const
-// [theme:bamboo] end
 
 // [theme:racing] begin
 // 疾速赛车右翼计时器（rc-lap）：0:00.0 等宽斜体数字，显示当前任务已运行秒数（runTask 运行中）或遥测段数。
@@ -332,18 +285,6 @@ function resolveVariant(mode = state.settings.theme): IslandVariant {
   if (mode === 'blueprint') return 'blueprint'
   if (mode === 'neon') return 'neon'
   if (mode === 'liquid-glass') return 'liquid-glass'
-  // [theme:letterpress] begin
-  if (mode === 'letterpress') return 'letterpress'
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  if (mode === 'clay') return 'clay'
-  // [theme:clay] end
-  // [theme:cassette] begin
-  if (mode === 'cassette') return 'cassette'
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  if (mode === 'bamboo') return 'bamboo'
-  // [theme:bamboo] end
   // [theme:racing] begin
   if (mode === 'racing') return 'racing'
   // [theme:racing] end
@@ -361,19 +302,6 @@ const glassPalette = computed<'cool' | 'amber' | 'lime' | 'chalk' | 'neon'>(() =
   if (variant.value === 'blueprint') return 'chalk'
   if (variant.value === 'neon') return 'neon'
   // 第 0 步底座：5 套新主题的边缘光调色先回退到现有调色，第 1 步各主题 worker 可在自己标记块内改成专属调色。
-  // [theme:letterpress] begin
-  // 活字铅印：边缘光沿用现有 amber 调色（朱砂红偏暖，GlassLight paletteMap 无需扩）。
-  if (variant.value === 'letterpress') return 'amber'
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  if (variant.value === 'clay') return 'lime'
-  // [theme:clay] end
-  // [theme:cassette] begin
-  if (variant.value === 'cassette') return 'amber'
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  if (variant.value === 'bamboo') return 'lime'
-  // [theme:bamboo] end
   // [theme:racing] begin
   if (variant.value === 'racing') return 'neon'
   // [theme:racing] end
@@ -953,13 +881,6 @@ watch(tucked, value => {
 const telemetryReadout = computed(() =>
   telemetryActive.value ? buildTelemetryReadout(telemetrySample.value, telemetryPrefs.value) : null
 )
-// [theme:bamboo] begin
-/** 简签槽位（0..3）：随当前页码步进，移动用 transform 步进、无回弹。 */
-const bambooSlipSlot = computed(() => {
-  const idx = BAMBOO_SLIP_PAGES.indexOf(page.value as typeof BAMBOO_SLIP_PAGES[number])
-  return idx < 0 ? 0 : idx
-})
-// [theme:bamboo] end
 const telemetryStyle = computed(() => normalizeTelemetryStyle(appearance.value.telemetryStyle))
 const showQuickOcr = computed(() =>
   !expanded.value && !tucked.value && !blockingApproval.value && !questionCapsulePrompt.value && !quickMenuOpen.value && !orcaAccountCardOpen.value && !!quickOcrClip.value
@@ -1376,18 +1297,6 @@ const expandedWidth = computed(() => {
 /** 细线态外壳宽度：standard / liquid-glass 为 80px，其余器物主题为 min(134, 118×缩放)。5 套新主题走 134/118 分支。 */
 const tuckedBaseWidths: Record<IslandVariant, number> = {
   standard: 80, telemetry: 118, mecha: 118, pixel: 118, blueprint: 118, neon: 118, 'liquid-glass': 80,
-  // [theme:letterpress] begin
-  letterpress: 118,
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  clay: 118,
-  // [theme:clay] end
-  // [theme:cassette] begin
-  cassette: 118,
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  bamboo: 118,
-  // [theme:bamboo] end
   // [theme:racing] begin
   racing: 118,
   // [theme:racing] end
@@ -1407,18 +1316,6 @@ function estimateBadgeWidth(text: string): number {
 /** 居中收起态左翼视觉宽度（px），用于两翼不对称视觉居中补偿。 */
 const leftWingWidths: Record<IslandVariant, number> = {
   standard: 0, telemetry: 12, mecha: 36, pixel: 36, blueprint: 42, neon: 42, 'liquid-glass': 0,
-  // [theme:letterpress] begin
-  letterpress: 36,
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  clay: 36,
-  // [theme:clay] end
-  // [theme:cassette] begin
-  cassette: 36,
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  bamboo: 36,
-  // [theme:bamboo] end
   // [theme:racing] begin
   racing: 42,
   // [theme:racing] end
@@ -1471,18 +1368,6 @@ const visibleWidth = computed(() => {
       blueprint: [[196, 174], [248, 228], [300, 280], [350, 328]],
       neon: [[200, 178], [252, 232], [304, 284], [354, 332]],
       'liquid-glass': [[140, 118], [188, 168], [240, 218], [296, 274]],
-      // [theme:letterpress] begin
-      letterpress: [[196, 174], [248, 228], [300, 280], [350, 328]],
-      // [theme:letterpress] end
-      // [theme:clay] begin
-      clay: [[204, 182], [258, 238], [312, 290], [362, 340]],
-      // [theme:clay] end
-      // [theme:cassette] begin
-      cassette: [[204, 182], [258, 238], [312, 290], [362, 340]],
-      // [theme:cassette] end
-      // [theme:bamboo] begin
-      bamboo: [[190, 168], [240, 220], [292, 270], [344, 322]],
-      // [theme:bamboo] end
       // [theme:racing] begin
       racing: [[196, 174], [248, 228], [300, 280], [350, 328]],
       // [theme:racing] end
@@ -1526,36 +1411,12 @@ const visibleWidth = computed(() => {
 // 内容高度已经来自实际布局；再次乘缩放比例会让小尺寸裁切、大尺寸多出留白。
 const lineHeights: Record<IslandVariant, number> = {
   standard: 5, telemetry: 7, mecha: 8, pixel: 9, blueprint: 8, neon: 6, 'liquid-glass': 5,
-  // [theme:letterpress] begin
-  letterpress: 7,
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  clay: 6,
-  // [theme:clay] end
-  // [theme:cassette] begin
-  cassette: 8,
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  bamboo: 6,
-  // [theme:bamboo] end
   // [theme:racing] begin
   racing: 6,
   // [theme:racing] end
 }
 const compactHeights: Record<IslandVariant, number> = {
   standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34, 'liquid-glass': 32,
-  // [theme:letterpress] begin
-  letterpress: 34,
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  clay: 36,
-  // [theme:clay] end
-  // [theme:cassette] begin
-  cassette: 36,
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  bamboo: 34,
-  // [theme:bamboo] end
   // [theme:racing] begin
   racing: 34,
   // [theme:racing] end
@@ -1563,18 +1424,6 @@ const compactHeights: Record<IslandVariant, number> = {
 /** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
 const splitTopExpandedHeights: Record<IslandVariant, number> = {
   standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48, 'liquid-glass': 44,
-  // [theme:letterpress] begin
-  letterpress: 48,
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  clay: 48,
-  // [theme:clay] end
-  // [theme:cassette] begin
-  cassette: 48,
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  bamboo: 44,
-  // [theme:bamboo] end
   // [theme:racing] begin
   racing: 48,
   // [theme:racing] end
@@ -1775,36 +1624,12 @@ const notchGlassStyle = computed(() => {
  */
 const glassLightRadius: Record<IslandVariant, number | undefined> = {
   standard: undefined, telemetry: undefined, mecha: 4, pixel: 4, blueprint: 2, neon: undefined, 'liquid-glass': undefined,
-  // [theme:letterpress] begin
-  letterpress: 3,
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  clay: 16,
-  // [theme:clay] end
-  // [theme:cassette] begin
-  cassette: 5,
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  bamboo: 3,
-  // [theme:bamboo] end
   // [theme:racing] begin
   racing: 2,
   // [theme:racing] end
 }
 const floatingShellRadius: Record<IslandVariant, number> = {
   standard: 18, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20, 'liquid-glass': 18,
-  // [theme:letterpress] begin
-  letterpress: 3,
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  clay: 16,
-  // [theme:clay] end
-  // [theme:cassette] begin
-  cassette: 5,
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  bamboo: 3,
-  // [theme:bamboo] end
   // [theme:racing] begin
   racing: 2,
   // [theme:racing] end
@@ -1814,21 +1639,6 @@ const cornerRadius = computed(() => {
   if (variant.value === 'mecha' || variant.value === 'pixel') return 4
   if (variant.value === 'blueprint') return 2
   // 第 0 步底座：5 套新主题的收起 / 展开圆角先取设计文档 x.8 节给出的单一数值（此时剪影仍同 standard）。
-  // [theme:letterpress] begin
-  // 活字铅印：收起 / 展开 / 细线一律 3px 小圆角（撕边由 SVG 承担，宿主只保留 3px 外包圆角）。
-  if (variant.value === 'letterpress') return Math.min(3, visibleHeight.value / 2, visibleWidth.value / 2)
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  if (variant.value === 'clay') return Math.min(expanded.value ? 20 : 16, visibleHeight.value / 2, visibleWidth.value / 2)
-  // [theme:clay] end
-  // [theme:cassette] begin
-  // 磁带随身听：收起 / 展开统一 5px 圆角（卡带仓门的硬朗小圆角）
-  if (variant.value === 'cassette') return Math.min(5, visibleHeight.value / 2, visibleWidth.value / 2)
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  // 竹简：卷轴圆头完全由 SVG 绘制，宿主保持 3px 外包矩形（不用 border-radius 贴合，避免上下直边被 HRGN 裁掉）。
-  if (variant.value === 'bamboo') return 3
-  // [theme:bamboo] end
   // [theme:racing] begin
   // 疾速赛车：悬浮剪影由 SVG 承担（前倾平行四边形），宿主圆角取 2px 硬角，避免圆角底板从斜边外露。
   if (variant.value === 'racing') return Math.min(2, visibleHeight.value / 2, visibleWidth.value / 2)
@@ -1839,24 +1649,6 @@ const cornerRadius = computed(() => {
   return Math.min(base, visibleHeight.value / 2, visibleWidth.value / 2)
 })
 
-// [theme:cassette] begin
-/** 带轴只在非 idle 态旋转：working 加速，question 慢转，idle / 收起态停转保持当前角度（零开销）。 */
-const casReelFast = computed(() => capsuleStatus.value.kind === 'working')
-const casReelSpinning = computed(() =>
-  !motionReduced.value && (casReelFast.value || capsuleStatus.value.kind === 'question' || capsuleStatus.value.kind === 'pulse')
-)
-/** level-hot（卡带被拉断）：带轴停转并变红。 */
-const casReelHot = computed(() => !!telemetryReadout.value?.segments.some(seg => seg.alertLevel === 'hot'))
-/** 三位机械计数器：优先取任务进度百分比，其次取遥测段数（每段 12），缺省 000。 */
-const casCounterDigits = computed<number[]>(() => {
-  const progress = runTask.value.stage === 'running' ? runProgress.value : null
-  const raw = progress !== null
-    ? Math.floor(progress * 100)
-    : telemetryReadout.value ? Math.min(999, telemetryReadout.value.segments.length * 12) : 0
-  const n = Math.max(0, Math.min(999, Math.floor(raw)))
-  return [Math.floor(n / 100) % 10, Math.floor(n / 10) % 10, n % 10]
-})
-// [theme:cassette] end
 const expandedOuterWidth = computed(() => {
   if (isFloating.value) return expandedWidth.value
   const sampleH = isSplit.value ? splitTopExpandedHeights[variant.value] : 300
@@ -4282,41 +4074,16 @@ function appendNotchRegions(
   const earR = Math.floor(metrics.earRight)
   const bodyW = Math.max(2, w - earL - earR)
   // 第 0 步底座：5 套新主题的贴顶主体底角取设计文档 x.8 节给出的 bodyR；HRGN 恒为不小于可见轮廓的外包区域。
-  // [theme:letterpress] begin
-  // 活字铅印：贴顶主体底角取 3（最小圆角）。computeNotchEarMetrics 已把 letterpress 的 bottomCorner
-  // 钳到 3，故下方共用的 bodyR = Math.round(metrics.bottomCorner) 天然等于 3，无需改动标记块外的行。
-  // 底边撕边只在 5px 带内且全部向内凹，主体外包矩形恒 ≥ 可见轮廓：撕边缺口处仍属命中区
-  // （多出 ≤ 4px 透明命中），不裁耳朵、不裁底、不裁徽标（design 1.3「对 HRGN 的影响」）。
-  // [theme:letterpress] end
-  // [theme:clay] begin
-  // [theme:clay] end
-  // [theme:cassette] begin
-  const casBodyR = variant.value === 'cassette' ? CASSETTE_BODY_RADIUS : -1
-  // [theme:cassette] end
-  // [theme:bamboo] begin
-  // [theme:bamboo] end
   // [theme:racing] begin
   // 疾速赛车：轮廓为前倾平行四边形，斜边只向内收，HRGN 保持不小于可见轮廓的外包矩形（bodyR = 2）。
   // 绝不为贴合斜边缩小 HRGN，否则会裁掉右侧徽标。
   // [theme:racing] end
-  // 合并（第十二轮）：clay 取 14、cassette 取 CASSETTE_BODY_RADIUS，其余沿用原有表达式。
-  const bodyR = variant.value === 'clay'
-    ? 14
-    : casBodyR >= 0
-      ? casBodyR
-      : variant.value === 'mecha' || variant.value === 'pixel'
+  const bodyR = variant.value === 'mecha' || variant.value === 'pixel'
     ? 4
     : variant.value === 'blueprint'
       ? 2
       : Math.round(metrics.bottomCorner)
-  // [theme:clay] end
   pushSafeRegion(regions, rectW, rectH, x + earL, y, bodyW, h, bodyR)
-  // [theme:cassette] begin
-  // 贴顶（notch / split 母舰顶栏）侧耳补区：耳朵位于主体圆角区域之外，单独补一块无圆角矩形。
-  if (variant.value === 'cassette') {
-    pushCassetteEarRegions(regions, rect, rectW, rectH, box, true, tucked.value)
-  }
-  // [theme:cassette] end
   // 靠左/靠右贴屏停靠时，贴屏侧底角应保持 90° 平直贴边，追加无圆角矩形带补齐对称 CreateRoundRectRgn 裁去的贴屏侧底角。
   if (bodyR > 0 && notchAnchor.value === 'left') {
     pushSafeRegion(regions, rectW, rectH, x, y, Math.min(bodyW, bodyR + 2), h, 0)
@@ -4514,29 +4281,9 @@ function queueGeometry(): void {
             }
           }
           // 第 0 步底座：5 套新主题的 split 悬浮卡片圆角取设计文档 x.8 节给出的 cardRadius。
-          // [theme:letterpress] begin
-          // 活字铅印：split 悬浮卡片圆角取 3（最小圆角）；底边撕边只向内凹，HRGN 外包矩形恒 ≥ 可见轮廓，
-          // 撕边缺口处仍属命中区，不裁底、不裁内容。
-          // [theme:letterpress] end
-          // [theme:clay] begin
-          // [theme:clay] end
-          // [theme:cassette] begin
-          const casCardRadius = variant.value === 'cassette' ? 4 : -1
-          // [theme:cassette] end
-          // [theme:bamboo] begin
-          // [theme:bamboo] end
           // [theme:racing] begin
           // [theme:racing] end
-          // [theme:bamboo] begin
-          /** 竹简 split 悬浮卡片 HRGN 的起始下标：只用来定位下面这一块卡片区域，不改动它之前的任何区域。 */
-          const bambooCardRegionIndex = regions.length
-          // [theme:bamboo] end
-          // 合并（第十二轮）：clay 取 16、cassette 取 4，其余沿用原有表达式。
-          const cardRadius = variant.value === 'clay'
-            ? 16
-            : casCardRadius >= 0
-              ? casCardRadius
-              : variant.value === 'mecha' || variant.value === 'pixel'
+          const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
             ? 4
             : variant.value === 'blueprint'
               ? 2
@@ -4545,24 +4292,7 @@ function queueGeometry(): void {
                 : variant.value === 'neon'
                   ? 20
                   : 18
-          // [theme:clay] end
           pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
-          // [theme:letterpress] begin
-          // 撕边缺口补区：卡片底部 5px 撕边带用 0 圆角矩形覆盖，HRGN 只增不减（不缩小、不裁切）。
-          if (variant.value === 'letterpress') {
-            pushSafeRegion(regions, rectW, rectH, cardX, cardY + Math.max(0, cardH - 5), cardW, 5, 0)
-          }
-          // [theme:letterpress] end
-          // [theme:bamboo] begin
-          // 竹简 split 悬浮卡片：两端半圆卷轴由 SVG 绘制，HRGN 只取 2px 外包圆角（不小于可见轮廓，不裁卷轴）。
-          // 只改这一块卡片区域的 radius，坐标 / 尺寸 / 合并顺序与其它区域一律不动。
-          if (variant.value === 'bamboo') {
-            const bambooCardRegion = regions[bambooCardRegionIndex]
-            if (bambooCardRegion) {
-              bambooCardRegion.radius = Math.min(2, bambooCardRegion.width / 2, bambooCardRegion.height / 2)
-            }
-          }
-          // [theme:bamboo] end
           // [theme:racing] begin
           // 疾速赛车 split 悬浮卡片：剪影是前倾平行四边形（硬角），上方通用分支的圆角 HRGN 会把四角裁成点击穿透，
           // 这里补一块 2px 硬角的同尺寸命中区取并集，保证 HRGN 不小于可见轮廓。
@@ -4588,13 +4318,6 @@ function queueGeometry(): void {
         if (width > 0 && height > 0) regions.push({ x, y, width, height,
           radius: Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, width / 2, height / 2) })
       }
-      // [theme:cassette] begin
-      // 悬浮形态侧耳补区：侧耳画在 panel 内的 SVG 里（位于 panel 包围盒内），这里再显式补两块无圆角命中区，
-      // 保证侧耳凸出顶边的 3px 永不被 SetWindowRgn 裁掉。
-      if (variant.value === 'cassette' && panel.value) {
-        pushCassetteEarRegions(regions, rect, rectW, rectH, panel.value.getBoundingClientRect(), false, tucked.value)
-      }
-      // [theme:cassette] end
     }
     queued = { width: rectW, height: rectH, regions }
     void sendGeometry()
@@ -5616,32 +5339,6 @@ onBeforeUnmount(() => {
   systemDark.removeEventListener('change', updateTheme)
   systemMotion.removeEventListener('change', updateMotion)
 })
-// [theme:letterpress] begin
-/** 方印「压印」：胶囊状态 kind 变化时置位 90ms；reduce-motion 下不触发。
-    放在 setup 末尾注册：watch 的 getter 会立即求值，而 capsuleStatus 依赖的
-    receivingFiles 等 ref 在文件中部才定义，提前注册会撞 TDZ。 */
-watch(
-  () => capsuleStatus.value.kind,
-  () => {
-    if (variant.value !== 'letterpress') return
-    if (lpStampTimer !== null) clearTimeout(lpStampTimer)
-    if (motionReduced.value) {
-      lpStampPressed.value = false
-      return
-    }
-    lpStampPressed.value = true
-    lpStampTimer = setTimeout(() => {
-      lpStampTimer = null
-      lpStampPressed.value = false
-    }, 90)
-  }
-)
-onBeforeUnmount(() => {
-  if (lpStampTimer !== null) clearTimeout(lpStampTimer)
-})
-/** 湿墨晕散触发信号：LiquidSkin 按 idle → telemetry / question / pulse 判定（design 1.7）。 */
-provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
-// [theme:letterpress] end
 </script>
 
 <template>
@@ -5782,19 +5479,6 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'blueprint' && !expanded" class="bp-tag">图 01</span>
             <span v-else-if="variant === 'neon' && !expanded" class="neon-sign">{{ neonSign }}</span>
             <!-- 第 0 步底座：5 套新主题的状态微组件节点留空；第 1 步各主题 worker 在自己标记块内追加 v-else-if 节点。 -->
-    <!-- [theme:letterpress] begin -->
-            <!-- 活字铅印左翼：「印」字方印（10×10 朱砂底 + 纸白字，四角各缺 1px）；telemetry 态让位给 TelemetryCapsuleReadout，question / pulse 态变空心「待批」 -->
-            <span v-else-if="variant === 'letterpress' && !expanded && capsuleStatus.kind !== 'telemetry'" class="lp-stamp" :class="{ 'is-hollow': capsuleStatus.kind === 'question' || capsuleStatus.kind === 'pulse', 'is-pressed': lpStampPressed }" aria-hidden="true">印</span>
-    <!-- [theme:letterpress] end -->
-    <!-- [theme:clay] begin -->
-            <span v-else-if="variant === 'clay' && !expanded" class="clay-bead" :class="capsuleStatus.kind" aria-hidden="true"><i v-if="capsuleStatus.kind === 'working'" /><i v-if="capsuleStatus.kind === 'working'" /><i v-if="capsuleStatus.kind === 'working'" /></span>
-    <!-- [theme:clay] end -->
-    <!-- [theme:cassette] begin -->
-            <span v-else-if="variant === 'cassette' && !expanded" class="cas-reel" :class="{ 'is-spinning': casReelSpinning, 'is-fast': casReelFast, 'is-hot': casReelHot, 'is-reduced': motionReduced }" aria-hidden="true"><i /><i /></span>
-    <!-- [theme:cassette] end -->
-    <!-- [theme:bamboo] begin -->
-            <span v-else-if="variant === 'bamboo' && !expanded" class="bm-slip" :class="{ 'is-hot': telemetryReadout?.segments.some(seg => seg.alertLevel === 'hot') }" :style="{ '--bm-slot': bambooSlipSlot }" aria-hidden="true"><i class="bm-slip-knot" /></span>
-    <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
             <!-- 起跑灯：5 个 5px 方点，纯 CSS 类名切换；减弱动效时停在常亮态不闪烁 -->
             <span v-else-if="variant === 'racing' && !expanded" class="rc-lights" :class="[capsuleStatus.kind, { 'is-reduced': motionReduced }]" aria-hidden="true"><i /><i /><i /><i /><i /></span>
@@ -5881,21 +5565,6 @@ provide('letterpress-ink-kind', computed(() => capsuleStatus.value.kind))
             <span v-else-if="variant === 'blueprint' && !expanded && !capsuleBadges.length" class="bp-scale">1:1</span>
             <span v-else-if="variant === 'neon' && !expanded && !capsuleBadges.length" class="neon-hours">24H</span>
             <!-- 第 0 步底座：5 套新主题的角标微组件节点留空；第 1 步各主题 worker 在自己标记块内追加 v-else-if 节点。 -->
-    <!-- [theme:letterpress] begin -->
-            <!-- 活字铅印右翼：校对符号条（3 道 2px 竖向「铅空」刻痕），有徽标时隐藏 -->
-            <span v-else-if="variant === 'letterpress' && !expanded && !capsuleBadges.length" class="lp-proof" aria-hidden="true"><i /><i /><i /></span>
-    <!-- [theme:letterpress] end -->
-    <!-- [theme:clay] begin -->
-            <span v-else-if="variant === 'clay' && !expanded && !capsuleBadges.length" class="clay-thumb" aria-hidden="true" />
-    <!-- [theme:clay] end -->
-    <!-- [theme:cassette] begin -->
-            <span v-else-if="variant === 'cassette' && !expanded && !capsuleBadges.length" class="cas-counter" aria-hidden="true">
-              <span v-for="(digit, index) in casCounterDigits" :key="index" class="cas-digit"><i :style="{ transform: `translateY(${-digit * 9}px)` }">{{ digit }}</i></span>
-            </span>
-    <!-- [theme:cassette] end -->
-    <!-- [theme:bamboo] begin -->
-            <span v-else-if="variant === 'bamboo' && !expanded && !capsuleBadges.length" class="bm-knots" aria-hidden="true"><i /><i /></span>
-    <!-- [theme:bamboo] end -->
     <!-- [theme:racing] begin -->
             <!-- 计时器：0:00.0 等宽斜体数字（沿用现有角标约定：与右侧徽标互斥，避免被斜边视觉裁切） -->
             <span v-else-if="variant === 'racing' && !expanded && !capsuleBadges.length" class="rc-lap" :class="{ 'is-hot': rcLapHot }">{{ rcLapText }}</span>
@@ -8425,8 +8094,4 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 <!-- 各套特色主题的灵动岛外形（每套主题在自己的标记块内实现） -->
 <style scoped src="./bold-variants.css"></style>
-<style scoped src="./letterpress-variants.css"></style>
-<style scoped src="./clay-variants.css"></style>
-<style scoped src="./cassette-variants.css"></style>
-<style scoped src="./bamboo-variants.css"></style>
 <style scoped src="./racing-variants.css"></style>
