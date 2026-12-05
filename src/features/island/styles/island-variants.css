@@ -307,10 +307,10 @@
 }
 .island.variant-pixel .toolbar { border-bottom: 0; margin-bottom: 8px; padding-bottom: 2px; }
 .island.variant-pixel .mode-selection { display: none; }
-.island.variant-pixel .mode-nav { gap: 2px; padding: 2px 2px 4px; background: transparent; border: 0; box-shadow: none; }
-.island.variant-pixel .island-chrome.is-split-chrome .mode-nav { padding: 2px 2px 3px; }
+.island.variant-pixel .mode-nav { gap: 2px; padding: 3px 2px; overflow: visible; background: transparent; border: 0; box-shadow: none; }
+.island.variant-pixel .island-chrome.is-split-chrome .mode-nav { padding: 3px 2px; }
 .island.variant-pixel .mode-nav button { width: 28px; min-width: 28px; max-width: 28px; padding: 0; }
-.island.variant-pixel .mode-nav button.selected { width: 86px; min-width: 86px; max-width: 86px; padding: 0 6px; }
+.island.variant-pixel .mode-nav button.selected { width: 88px; min-width: 88px; max-width: 88px; padding: 0 6px; }
 .island.variant-pixel .mode-nav button,
 .island.variant-pixel .round-action,
 .island.variant-pixel .signal-pill {

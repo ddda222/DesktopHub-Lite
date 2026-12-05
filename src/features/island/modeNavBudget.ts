@@ -53,7 +53,7 @@ function estimateTextWidth(text: string): number {
 const NAV_PADDING_X2 = 8 // .mode-nav 自身 padding: 3px + 1px 边框左右合计
 const NAV_BUTTON_GAP = 2 // .mode-nav 内按钮间统一 gap
 const NAV_UNSELECTED_MIN_WIDTH = 28 // 未选中等宽图标槽（28×28）
-const NAV_SELECTED_FIXED_WIDTH = 82 // 选中固定宽槽：容纳 14px 图标 + 4px 间距 + 最长 4 字标签「文件中转」并居中
+const NAV_SELECTED_FIXED_WIDTH = 84 // 选中固定宽槽：容纳 14px 图标 + 4px 间距 + 最长 4 字标签「文件中转」(52px) + 左右内边距(14px)并居中
 const NAV_SELECTED_PADDING_X2 = 14 // 选中槽左右内边距合计
 const NAV_SELECTED_GAP = 4 // 选中槽 icon 与 label 间 gap
 const NAV_ICON_WIDTH = 14 // 顶栏统一图标尺寸 14px
@@ -117,13 +117,10 @@ export const MODE_NAV_BUDGET_CONSTANTS = {
  * 选中槽恒定锁定为最长标签（「文件中转」）+ 图标所需的固定宽度，未选中槽为等宽图标槽，
  * 因此 6 个模式切换时总宽与预算完全恒定，彻底杜绝切页位移或边界抖动降级。
  */
-export function computeNavExpandedNeed(selectedSectionLabel: string, variant: ModeNavVariant): number {
+export function computeNavExpandedNeed(_selectedSectionLabel: string, variant: ModeNavVariant): number {
   const unselectedCount = NAV_SECTION_COUNT - 1
   const unselectedTotal = unselectedCount * NAV_UNSELECTED_MIN_WIDTH
-  const labelNeed = selectedSectionLabel
-    ? NAV_ICON_WIDTH + NAV_SELECTED_GAP + estimateTextWidth(selectedSectionLabel) + NAV_SELECTED_PADDING_X2
-    : NAV_SELECTED_FIXED_WIDTH
-  const selectedWidth = Math.max(NAV_SELECTED_FIXED_WIDTH, labelNeed)
+  const selectedWidth = NAV_SELECTED_FIXED_WIDTH
   const gapsTotal = (NAV_SECTION_COUNT - 1) * NAV_BUTTON_GAP
   const pixelExtra = variant === 'pixel' ? PIXEL_VARIANT_EXTRA : 0
   return unselectedTotal + selectedWidth + gapsTotal + NAV_PADDING_X2 + pixelExtra

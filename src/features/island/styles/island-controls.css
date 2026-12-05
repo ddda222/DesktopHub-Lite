@@ -831,7 +831,7 @@
   border-color: transparent;
   box-shadow: var(--seg-thumb-shadow);
 }
-/* 固定槽宽设计：未选中项恒为 28px 等宽图标槽，选中项恒为 82px（容纳最长 4 字标签「文件中转」+ 14px 图标并居中），切换 6 模式整条顶栏零位移 */
+/* 固定槽宽设计：未选中项恒为 28px 等宽图标槽，选中项恒为 84px（容纳最长 4 字标签「文件中转」+ 14px 图标并居中），切换 6 模式整条顶栏零位移 */
 .island .mode-nav button {
   position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 0;
   width: 28px; min-width: 28px; max-width: 28px; height: 28px; padding: 0;
@@ -844,7 +844,7 @@
   display: none; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1;
 }
 .island .mode-nav button.selected {
-  width: 82px; min-width: 82px; max-width: 82px; gap: 4px; padding: 0 7px;
+  width: 84px; min-width: 84px; max-width: 84px; gap: 4px; padding: 0 7px;
   color: var(--text); font-weight: 600;
 }
 .island.variant-standard .mode-nav button.selected { color: var(--text); }
