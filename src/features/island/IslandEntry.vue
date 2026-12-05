@@ -338,7 +338,10 @@ function showAppNameTip(app: HubApp, event: MouseEvent | FocusEvent): void {
   const rect = target.getBoundingClientRect()
   const half = Math.min(160, app.name.length * 12 + 16) / 2
   const x = Math.min(Math.max(half + 8, rect.left + rect.width / 2), window.innerWidth - half - 8)
-  appNameTip.value = { text: app.name, x, y: rect.bottom + 6 }
+  // 底部行空间不足时翻到图标上方，避免浮层被灵动岛窗口裁切。
+  const below = rect.bottom + 6
+  const y = below + 24 > window.innerHeight ? Math.max(4, rect.top - 28) : below
+  appNameTip.value = { text: app.name, x, y }
 }
 function hideAppNameTip(): void {
   appNameTip.value = null
