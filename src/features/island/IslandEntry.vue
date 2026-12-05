@@ -5951,7 +5951,6 @@ onBeforeUnmount(() => {
                     'is-drag-over-after': appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'after'
                   }"
                   type="button"
-                  :title="app.broken ? `${app.name}（目标已失效，可在设置中修复或移除）` : app.name"
                   :aria-label="app.broken ? `${app.name}（目标已失效）` : app.name"
                   @pointerdown="onAppTilePointerDown($event, app)"
                   @lostpointercapture="onAppTileLostPointerCapture"
