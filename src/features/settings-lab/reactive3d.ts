@@ -80,7 +80,7 @@ interface ThemePalette {
   isLight: boolean
 }
 
-const BASE_THEME_PALETTES: Record<Exclude<ThemeMode, 'letterpress' | 'clay' | 'cassette' | 'bamboo' | 'racing'>, ThemePalette> = {
+const BASE_THEME_PALETTES: Record<Exclude<ThemeMode, 'racing'>, ThemePalette> = {
   system: {
     bgTop: '#101520',
     bgBottom: '#1c2536',
@@ -183,55 +183,11 @@ const BASE_THEME_PALETTES: Record<Exclude<ThemeMode, 'letterpress' | 'clay' | 'c
 }
 
 /**
- * 第十二轮 5 套新主题：全部取自各主题 `src/styles/<id>.css` 顶部 `:root[data-theme='<id>']` 令牌块
+ * 第十二轮新主题（疾速赛车）：取自 `src/styles/racing.css` 顶部 `:root[data-theme='racing']` 令牌块
  * （bgTop=--stage-1 / bgBottom=--stage-2 / grid=--line / primary=--text / secondary=--accent 或主题辅色 /
- * glow=--accent-hover / faceFill=--surface-2 / faceStroke=--island-rim）。5 套都是深色底。
+ * glow=--accent-hover / faceFill=--surface-2 / faceStroke=--island-rim）。深色底。
  */
-const NEW_THEME_PALETTES: Record<'letterpress' | 'clay' | 'cassette' | 'bamboo' | 'racing', ThemePalette> = {
-  letterpress: {
-    bgTop: '#15130f',
-    bgBottom: '#100e0b',
-    grid: 'rgba(244, 239, 228, 0.12)',
-    primary: '#f1ead9',
-    secondary: '#d9432f',
-    glow: '#ec5a43',
-    faceFill: 'rgba(28, 25, 20, 0.82)',
-    faceStroke: 'rgba(244, 239, 228, 0.32)',
-    isLight: false
-  },
-  clay: {
-    bgTop: '#2a1f1a',
-    bgBottom: '#1a120f',
-    grid: 'rgba(243, 230, 210, 0.14)',
-    primary: '#f6ecdc',
-    secondary: '#3fb79a',
-    glow: '#5fd0b3',
-    faceFill: 'rgba(53, 39, 31, 0.82)',
-    faceStroke: 'rgba(168, 147, 123, 0.8)',
-    isLight: false
-  },
-  cassette: {
-    bgTop: '#17181c',
-    bgBottom: '#101114',
-    grid: 'rgba(143, 211, 214, 0.14)',
-    primary: '#f3f1ec',
-    secondary: '#ff7a1a',
-    glow: '#ff9440',
-    faceFill: 'rgba(31, 33, 39, 0.82)',
-    faceStroke: 'rgba(143, 211, 214, 0.5)',
-    isLight: false
-  },
-  bamboo: {
-    bgTop: '#10140f',
-    bgBottom: '#0b0e0a',
-    grid: 'rgba(93, 107, 58, 0.5)',
-    primary: '#e9eccf',
-    secondary: '#c8452f',
-    glow: '#dd5a42',
-    faceFill: 'rgba(23, 28, 20, 0.82)',
-    faceStroke: 'rgba(93, 107, 58, 0.8)',
-    isLight: false
-  },
+const NEW_THEME_PALETTES: Record<'racing', ThemePalette> = {
   racing: {
     bgTop: '#0c0d10',
     bgBottom: '#08090b',
