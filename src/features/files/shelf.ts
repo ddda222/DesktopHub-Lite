@@ -220,16 +220,56 @@ export async function loadShelfPreview(item: ShelfItem): Promise<FilePreview> {
   }
 }
 
-/** 读取可编辑纯文本/CSV 的完整 UTF-8 文本（桌面端按原路径读取完整内容，防大文件预览截断误覆盖）。 */
-export async function readShelfEditableText(item: ShelfItem): Promise<string> {
+/** 磁盘文件并发修改冲突错误标识（与 Rust file_preview::FILE_CONFLICT_MARKER 保持一致）。 */
+export const FILE_CONFLICT_MARKER = '[FILE_CONFLICT]'
+
+export interface EditableTextSnapshot {
+  text: string
+  size: number
+  modifiedMs: number | null
+}
+
+export interface SaveShelfTextOptions {
+  expectedModifiedMs?: number | null
+  force?: boolean
+}
+
+export interface QuickLookSavedPayload {
+  id: string
+  size: number
+  modifiedMs: number | null
+  content: string
+}
+
+/** 读取可编辑纯文本/CSV 的完整 UTF-8 文本与磁盘修改时间戳（供进入编辑模式与保存乐观锁校验使用）。 */
+export async function readShelfEditableSnapshot(item: ShelfItem): Promise<EditableTextSnapshot> {
   if (isDesktop) {
-    return await invokeHost<string>('read_shelf_file_text', { id: item.id })
+    return await invokeHost<EditableTextSnapshot>('read_shelf_file_edit_snapshot', { id: item.id })
   }
   const file = browserLocalFiles.get(item.id)
-  if (file) return await file.text()
+  if (file) {
+    const text = await file.text()
+    return {
+      text,
+      size: file.size,
+      modifiedMs: file.lastModified || null
+    }
+  }
   const cached = samplePreviews.get(item.id)
-  if (cached?.text != null) return cached.text
+  if (cached?.text != null) {
+    return {
+      text: cached.text,
+      size: cached.size ?? new TextEncoder().encode(cached.text).byteLength,
+      modifiedMs: cached.modifiedMs ?? null
+    }
+  }
   throw new Error('当前样稿条目暂无可编辑文本内容')
+}
+
+/** 读取可编辑纯文本/CSV 的完整 UTF-8 文本（桌面端按原路径读取完整内容，防大文件预览截断误覆盖）。 */
+export async function readShelfEditableText(item: ShelfItem): Promise<string> {
+  const snap = await readShelfEditableSnapshot(item)
+  return snap.text
 }
 
 export interface SaveShelfTextResult {
@@ -237,17 +277,31 @@ export interface SaveShelfTextResult {
   modifiedMs: number | null
 }
 
-/** 将编辑后的纯文本或 CSV 内容直接安全写回原路径（绝不复制副本）。 */
-export async function saveShelfEditableText(item: ShelfItem, content: string): Promise<SaveShelfTextResult> {
+/** 将编辑后的纯文本或 CSV 内容直接安全写回原路径（绝不复制副本，支持可选乐观锁校验）。 */
+export async function saveShelfEditableText(
+  item: ShelfItem,
+  content: string,
+  options?: SaveShelfTextOptions
+): Promise<SaveShelfTextResult> {
   if (isDesktop) {
     return await invokeHost<SaveShelfTextResult>('save_shelf_file_text', {
       id: item.id,
-      content
+      content,
+      expectedModifiedMs: options?.expectedModifiedMs ?? null,
+      force: Boolean(options?.force)
     })
+  }
+  const existing = samplePreviews.get(item.id)
+  if (
+    !options?.force &&
+    options?.expectedModifiedMs != null &&
+    existing?.modifiedMs != null &&
+    existing.modifiedMs !== options.expectedModifiedMs
+  ) {
+    throw new Error(`${FILE_CONFLICT_MARKER} 文件已被其他窗口或外部程序修改，请选择「覆盖保存」或「重新加载」`)
   }
   const now = Date.now()
   const bytes = new TextEncoder().encode(content).byteLength
-  const existing = samplePreviews.get(item.id)
   if (isCsvFile(item.name, item.isDir)) {
     const sheetName = item.name.replace(/\.[^.]+$/, '') || 'Sheet1'
     const sheet = parseCsvText(content, sheetName)

@@ -1718,6 +1718,7 @@ pub fn run() {
             file_preview::preview_shelf_file,
             file_preview::open_shelf_file,
             file_preview::read_shelf_file_text,
+            file_preview::read_shelf_file_edit_snapshot,
             file_preview::save_shelf_file_text,
             quick_look::open_quick_look,
             quick_look::quick_look_target,

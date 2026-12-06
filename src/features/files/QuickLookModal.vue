@@ -9,6 +9,8 @@ import Icon from '@/components/Icon.vue'
 import { pushToast } from '@/store'
 import QuickLookViewer from './QuickLookViewer.vue'
 import {
+  isCsvFile,
+  parseCsvText,
   readStoredReaderTheme,
   writeStoredReaderTheme,
   type QuickLookReaderTheme
@@ -18,7 +20,8 @@ import {
   openShelfFileWithSystem,
   openShelfPreview,
   shelf,
-  stepQuickLook
+  stepQuickLook,
+  type QuickLookSavedPayload
 } from './shelf'
 
 const visible = computed(() => shelf.quickLookOpen && !!shelf.previewItem)
@@ -55,6 +58,31 @@ function handleReveal(): void {
 
 function handleRetry(): void {
   if (shelf.previewItem) void openShelfPreview(shelf.previewItem)
+}
+
+function handleSaved(payload: QuickLookSavedPayload): void {
+  if (!shelf.previewItem || shelf.previewItem.id !== payload.id || !shelf.preview) return
+  if (isCsvFile(shelf.previewItem.name, shelf.previewItem.isDir)) {
+    const sheetName = shelf.preview.sheets?.[0]?.name || shelf.previewItem.name.replace(/\.[^.]+$/, '') || 'Sheet1'
+    const parsed = parseCsvText(payload.content, sheetName)
+    shelf.preview = {
+      ...shelf.preview,
+      size: payload.size,
+      modifiedMs: payload.modifiedMs,
+      text: payload.content,
+      sheets: [parsed],
+      truncated: parsed.truncated
+    }
+  } else {
+    shelf.preview = {
+      ...shelf.preview,
+      size: payload.size,
+      modifiedMs: payload.modifiedMs,
+      text: payload.content,
+      truncated: false,
+      notice: null
+    }
+  }
 }
 </script>
 
@@ -94,7 +122,7 @@ function handleRetry(): void {
           @prev="stepQuickLook(-1)"
           @next="stepQuickLook(1)"
           @select-item="handleSelectItem"
-          @saved="handleRetry"
+          @saved="handleSaved"
           @open-system="handleOpenSystem"
           @reveal="handleReveal"
           @retry="handleRetry"
