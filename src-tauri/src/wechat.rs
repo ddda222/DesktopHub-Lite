@@ -240,16 +240,73 @@ pub fn clear_wechat_attention(app: AppHandle, state: State<'_, AppState>) {
 
 #[derive(Default)]
 struct Candidates {
-    visible: Option<u32>,
-    hidden: Option<u32>,
+    visible: Option<(u32, HWND)>,
+    iconic: Option<(u32, HWND)>,
+    hidden: Option<(u32, HWND)>,
+}
+
+const MIN_MAIN_WINDOW_WIDTH: i32 = 560;
+const MIN_MAIN_WINDOW_HEIGHT: i32 = 380;
+
+/// 判断给定窗口矩形是否达到微信主窗口的最小有效尺寸。
+fn is_main_window_rect(rect: RECT) -> bool {
+    rect.right.saturating_sub(rect.left) >= MIN_MAIN_WINDOW_WIDTH
+        && rect.bottom.saturating_sub(rect.top) >= MIN_MAIN_WINDOW_HEIGHT
+}
+
+/// 纯函数判定微信主窗口几何形态：
+/// - 最小化到任务栏（`is_iconic == true`）时，`GetWindowRect` 会返回 `(-32000, -32000)` 附近的缩略矩形，
+///   此时改用 `GetWindowPlacement` 的还原态矩形 `normal_rect` 参与判定；
+/// - 带 owner 的附属弹窗/浮层一律排除。
+fn matches_main_window_shape(
+    is_iconic: bool,
+    window_rect: Option<RECT>,
+    normal_rect: Option<RECT>,
+    has_owner: bool,
+) -> bool {
+    if has_owner {
+        return false;
+    }
+    let effective_rect = if is_iconic { normal_rect } else { window_rect };
+    effective_rect.is_some_and(is_main_window_rect)
 }
 
 fn has_main_window_shape(hwnd: HWND) -> bool {
-    let mut rect = RECT::default();
-    unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok()
-        && rect.right - rect.left >= 560
-        && rect.bottom - rect.top >= 380
-        && !unsafe { GetWindow(hwnd, GW_OWNER) }.is_ok_and(|owner| !owner.0.is_null())
+    if hwnd.0.is_null() {
+        return false;
+    }
+    let has_owner = unsafe { GetWindow(hwnd, GW_OWNER) }
+        .is_ok_and(|owner| !owner.0.is_null());
+    let is_iconic = unsafe { IsIconic(hwnd).as_bool() };
+    let (window_rect, normal_rect) = if is_iconic {
+        let mut placement = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        let rect = unsafe { GetWindowPlacement(hwnd, &mut placement) }
+            .is_ok()
+            .then_some(placement.rcNormalPosition);
+        (None, rect)
+    } else {
+        let mut rect = RECT::default();
+        let rect = unsafe { GetWindowRect(hwnd, &mut rect) }
+            .is_ok()
+            .then_some(rect);
+        (rect, None)
+    };
+    matches_main_window_shape(is_iconic, window_rect, normal_rect, has_owner)
+}
+
+fn restore_and_activate_window(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        } else if IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        let _ = SetForegroundWindow(hwnd);
+        let _ = BringWindowToTop(hwnd);
+    }
 }
 
 fn original_main_window_is_foreground(pid: u32) -> bool {
@@ -264,9 +321,13 @@ unsafe extern "system" fn find_main(hwnd: HWND, data: LPARAM) -> windows::core::
     let pid = process_id(hwnd);
     if has_main_window_shape(hwnd) && is_wechat(pid) {
         if unsafe { IsWindowVisible(hwnd).as_bool() } {
-            candidates.visible.get_or_insert(pid);
+            if unsafe { IsIconic(hwnd).as_bool() } {
+                candidates.iconic.get_or_insert((pid, hwnd));
+            } else {
+                candidates.visible.get_or_insert((pid, hwnd));
+            }
         } else {
-            candidates.hidden.get_or_insert(pid);
+            candidates.hidden.get_or_insert((pid, hwnd));
         }
     }
     windows::core::BOOL(1)
@@ -287,12 +348,28 @@ pub async fn open_existing_wechat(app: AppHandle) -> Result<(), String> {
             )
         }
         .map_err(|_| "无法检查正在运行的微信窗口")?;
-        let pid = candidates
-            .visible
-            .or(candidates.hidden)
-            .ok_or("未找到已登录的微信主窗口，请先从托盘打开并登录")?;
+        let (pid, target_hwnd, can_restore_directly) = if let Some((pid, hwnd)) = candidates.visible {
+            (pid, hwnd, true)
+        } else if let Some((pid, hwnd)) = candidates.iconic {
+            (pid, hwnd, true)
+        } else if let Some((pid, hwnd)) = candidates.hidden {
+            (pid, hwnd, false)
+        } else {
+            return Err("未找到已登录的微信主窗口，请先从托盘打开并登录".into());
+        };
         if original_main_window_is_foreground(pid) {
             return Ok(());
+        }
+        // 对于正常可见或最小化到任务栏的微信主窗口，直接还原并置前，避免被误判或依赖协议慢唤起。
+        if can_restore_directly {
+            restore_and_activate_window(target_hwnd);
+            if original_main_window_is_foreground(pid) {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(60));
+            if original_main_window_is_foreground(pid) {
+                return Ok(());
+            }
         }
         let target = HSTRING::from("weixin://");
         let accepted =
@@ -302,6 +379,9 @@ pub async fn open_existing_wechat(app: AppHandle) -> Result<(), String> {
         }
         for _ in 0..18 {
             std::thread::sleep(Duration::from_millis(120));
+            if unsafe { IsIconic(target_hwnd).as_bool() } {
+                restore_and_activate_window(target_hwnd);
+            }
             if original_main_window_is_foreground(pid) {
                 return Ok(());
             }
@@ -312,4 +392,52 @@ pub async fn open_existing_wechat(app: AppHandle) -> Result<(), String> {
     .map_err(|_| "微信唤回检查未完成".to_string())??;
     clear_wechat_attention(app.clone(), app.state::<AppState>());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(left: i32, top: i32, width: i32, height: i32) -> RECT {
+        RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        }
+    }
+
+    #[test]
+    fn matches_main_window_shape_accepts_minimized_window_using_normal_rect() {
+        // 最小化到任务栏时 Windows 返回 (-32000, -32000) 处的 160x28 缩略矩形，但 rcNormalPosition 为主窗正常尺寸
+        let minimized_window_rect = rect(-32000, -32000, 160, 28);
+        let normal_main_rect = rect(240, 120, 960, 680);
+        assert!(
+            matches_main_window_shape(true, Some(minimized_window_rect), Some(normal_main_rect), false),
+            "最小化的已登录微信主窗口应通过 rcNormalPosition 判定"
+        );
+        assert!(
+            !matches_main_window_shape(false, Some(minimized_window_rect), Some(normal_main_rect), false),
+            "非最小化窗口过小时不应误判为主窗口"
+        );
+    }
+
+    #[test]
+    fn matches_main_window_shape_rejects_small_popups_owned_windows_and_missing_rect() {
+        let normal_main_rect = rect(100, 100, 560, 380);
+        let tiny_popup_rect = rect(100, 100, 420, 320);
+
+        assert!(matches_main_window_shape(false, Some(normal_main_rect), None, false));
+        assert!(!matches_main_window_shape(false, Some(tiny_popup_rect), None, false));
+        assert!(!matches_main_window_shape(true, None, Some(tiny_popup_rect), false));
+        assert!(!matches_main_window_shape(true, Some(normal_main_rect), None, false));
+        assert!(
+            !matches_main_window_shape(false, Some(normal_main_rect), None, true),
+            "带 owner 的附属弹窗绝不应被视为主窗口"
+        );
+        assert!(
+            !matches_main_window_shape(true, None, Some(normal_main_rect), true),
+            "最小化的带 owner 附属窗口同样必须排除"
+        );
+    }
 }

@@ -254,19 +254,43 @@ pub(crate) enum Action { CopyCode, CopyLink, OpenLink, Dismiss }
 #[tauri::command]
 pub(crate) fn mail_action(window: WebviewWindow, app: AppHandle, id: String, action: Action, index: Option<usize>) -> Result<(), String> {
     require(&window, BAR)?;
-    let mail = app.state::<Mail>();
-    let mut r = mail.lock();
-    let pos = r.notices.iter().position(|n| n.id == id && n.expires > Instant::now()).ok_or("这条邮件提醒已过期")?;
-    let content = &r.notices[pos].content;
-    match action {
-        Action::Dismiss => { r.notices.remove(pos); drop(r); changed(&app); Ok(()) }
-        Action::CopyCode => clipboard_service::copy_plain_text(&app, content.code.as_deref().ok_or("未识别到验证码")?),
-        Action::OpenLink | Action::CopyLink => {
-            let link = index.and_then(|i| content.links.get(i)).ok_or("链接已失效")?;
-            let url = content::web_url(&link.url).ok_or("仅支持网页链接")?;
-            if matches!(action, Action::OpenLink) { launcher::launch(url.as_str()) }
-            else { clipboard_service::copy_plain_text(&app, url.as_str()) }
+    enum PendingAction {
+        Dismissed,
+        CopyText(String),
+        OpenUrl(String),
+    }
+    // 先在互斥锁内提取并克隆验证码或网页链接后立即释放锁，避免剪贴板写入与 ShellExecuteW 等外部系统调用阻塞邮件轮询锁。
+    let pending = {
+        let mail = app.state::<Mail>();
+        let mut r = mail.lock();
+        let pos = r.notices.iter().position(|n| n.id == id && n.expires > Instant::now()).ok_or("这条邮件提醒已过期")?;
+        match action {
+            Action::Dismiss => {
+                r.notices.remove(pos);
+                PendingAction::Dismissed
+            }
+            Action::CopyCode => {
+                let code = r.notices[pos].content.code.clone().ok_or("未识别到验证码")?;
+                PendingAction::CopyText(code)
+            }
+            Action::OpenLink | Action::CopyLink => {
+                let link = index.and_then(|i| r.notices[pos].content.links.get(i)).ok_or("链接已失效")?;
+                let url = content::web_url(&link.url).ok_or("仅支持网页链接")?;
+                if matches!(action, Action::OpenLink) {
+                    PendingAction::OpenUrl(url.as_str().to_owned())
+                } else {
+                    PendingAction::CopyText(url.as_str().to_owned())
+                }
+            }
         }
+    };
+    match pending {
+        PendingAction::Dismissed => {
+            changed(&app);
+            Ok(())
+        }
+        PendingAction::CopyText(text) => clipboard_service::copy_plain_text(&app, &text),
+        PendingAction::OpenUrl(url) => launcher::launch(&url),
     }
 }
 

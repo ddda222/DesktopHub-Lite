@@ -280,23 +280,32 @@ pub fn apply(app: &AppHandle, hidden: bool) -> Result<(), String> {
     apply_with_guard(app, hidden, || Ok(()))
 }
 
-/// 新建窗口显示前同步当前会议隐身配置（兼顾全局隐身与预设单窗隐身），避免首帧泄露。
-/// 若开启隐身但应用 `WDA_EXCLUDEFROMCAPTURE` 失败，则返回 `Err(String)` 阻止调用方继续显示窗口。
+fn sync_window_affinity_inner(
+    hidden: bool,
+    label: &str,
+    apply_fn: impl FnOnce(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    if let Err(error) = apply_fn(hidden) {
+        if hidden {
+            crate::log_warn!("新建/复用窗口 {label} 同步屏幕共享隐藏失败：{error}");
+            return Err(error);
+        }
+        crate::log_warn!("新建/复用窗口 {label} 自愈复位屏幕共享隐藏状态失败：{error}");
+    }
+    Ok(())
+}
+
+/// 新建或复用窗口显示前同步当前会议隐身配置（兼顾全局隐身与预设单窗隐身）：
+/// - 当目标为隐身（`hidden == true`）时，强制应用 `WDA_EXCLUDEFROMCAPTURE` 避免首帧泄露，失败则返回 `Err(String)` 阻止显示；
+/// - 当目标为可见（`hidden == false`）时，同样调用 `apply_to_window(window, false)`（内部通过 `GetWindowDisplayAffinity`
+///   判等短路，正常 `WDA_NONE` 窗口零写开销，此前关闭全局隐身时解除失败的复用窗口可在此自动自愈复位）。
 pub fn sync_new_window(app: &AppHandle, window: &tauri::WebviewWindow) -> Result<(), String> {
     let guard = PRIVACY_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let global_hidden = guard.desired_enabled.unwrap_or_else(|| read_ui_hidden(app));
     let hidden = resolve_effective_window_hidden(global_hidden, is_window_hidden(window.label()));
-    if !hidden {
-        return Ok(());
-    }
-    if let Err(error) = apply_to_window(window, true) {
-        crate::log_warn!(
-            "新建窗口 {} 同步屏幕共享隐藏失败：{error}",
-            window.label()
-        );
-        return Err(error);
-    }
-    Ok(())
+    sync_window_affinity_inner(hidden, window.label(), |target| {
+        apply_to_window(window, target)
+    })
 }
 
 /// 查询当前调用窗口的会议/录屏隐身状态（区分全局覆盖态与单窗独立开关态）。
@@ -523,6 +532,35 @@ mod tests {
 
         forget_window(label_a);
         assert!(!is_window_hidden(label_a));
+    }
+
+    #[test]
+    fn sync_window_affinity_always_applies_false_for_self_healing_and_only_blocks_when_hidden() {
+        // hidden == false 也必须调用 apply_fn(false)，确保复用窗口残留 WDA_EXCLUDEFROMCAPTURE 可自愈复位
+        let mut called_with = None;
+        sync_window_affinity_inner(false, "capture", |target| {
+            called_with = Some(target);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(called_with, Some(false));
+
+        // hidden == false 极端解除失败时仅告警，不阻断复用窗口打开
+        let mut healed_attempt = None;
+        assert!(sync_window_affinity_inner(false, "capture", |target| {
+            healed_attempt = Some(target);
+            Err("模拟解除失败".into())
+        })
+        .is_ok());
+        assert_eq!(healed_attempt, Some(false));
+
+        // hidden == true 失败时必须返回 Err 阻止显示，绝不泄露隐私帧
+        let err = sync_window_affinity_inner(true, "capture", |target| {
+            assert!(target);
+            Err("系统拒绝隐身".into())
+        })
+        .unwrap_err();
+        assert_eq!(err, "系统拒绝隐身");
     }
 
     #[test]
