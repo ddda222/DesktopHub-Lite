@@ -7,6 +7,7 @@ import {
   canAcceptFileDrop,
   reduceFileDropEvent,
   shouldIgnoreDuplicateDrop,
+  shouldSchedulePostDropCollapse,
   type FileDropEventPayload,
   type LastDropRecord
 } from '@/features/files/fileDropState'
@@ -329,6 +330,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   let tabHoverTimer: ReturnType<typeof setTimeout> | undefined
   let hoverTimer: ReturnType<typeof setTimeout> | undefined
   let leaveTimer: ReturnType<typeof setTimeout> | undefined
+  let postDropCollapseTimer: ReturnType<typeof setTimeout> | undefined
   let closeTimer: ReturnType<typeof setTimeout> | undefined
   let pageSwitchTimer: ReturnType<typeof setTimeout> | undefined
   let quickOcrTimer: ReturnType<typeof setTimeout> | undefined
@@ -672,8 +674,40 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     hoverClosing.value = false
   }
 
+  function clearPostDropCollapseTimer(): void {
+    clearTimeout(postDropCollapseTimer)
+    postDropCollapseTimer = undefined
+  }
+
+  function schedulePostDropCollapse(delayMs: number): void {
+    clearPostDropCollapseTimer()
+    if (delayMs <= 0) return
+    if (!shouldSchedulePostDropCollapse({
+      expanded: hostExpanded.value || expanded.value,
+      hovering: hovering.value,
+      pinned: pinned.value,
+      editing: editing()
+    })) {
+      return
+    }
+    postDropCollapseTimer = setTimeout(() => {
+      postDropCollapseTimer = undefined
+      if (isDisposed()) return
+      if (!shouldSchedulePostDropCollapse({
+        expanded: hostExpanded.value || expanded.value,
+        hovering: hovering.value,
+        pinned: pinned.value,
+        editing: editing()
+      })) {
+        return
+      }
+      startHoverClose()
+    }, delayMs)
+  }
+
   function clearLeaveTimer(): void {
     clearTimeout(leaveTimer)
+    clearPostDropCollapseTimer()
   }
 
   function expand(value: boolean, focus = false): void {
@@ -709,6 +743,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     }
     cancelHover()
     clearTimeout(leaveTimer)
+    clearPostDropCollapseTimer()
     visibilityIntent = visibilityIntent.catch(() => {}).then(async () => {
       if (isDisposed()) return
       if (!isDesktop) { state.ui.islandExpanded = value; return }
@@ -991,6 +1026,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   }
 
   function startHoverClose(): void {
+    clearPostDropCollapseTimer()
     if (!hostExpanded.value || hoverClosing.value || editing()) return
     if (state.ui.islandReducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       expand(false)
@@ -1095,6 +1131,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     availableWidth.value = window.screen.availWidth
     cancelHover()
     clearTimeout(leaveTimer)
+    clearPostDropCollapseTimer()
     pausePulseCountdown(true)
     if (blockingApproval.value) return
     if (closeCommitted) {
@@ -1163,6 +1200,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     dodge.lastDomApproach = 'none'
     cancelHover()
     clearTimeout(leaveTimer)
+    clearPostDropCollapseTimer()
     leaveTimer = setTimeout(() => {
       // 正在执行无头切号期间保留账号浮卡，避免移开鼠标 450ms 后在切号结果返回前被提前关闭。
       if (!hovering.value && orcaAccountCardOpen.value && !switchingOrcaAccountId.value) orcaAccountCardOpen.value = false
@@ -1445,6 +1483,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     clearQuickOcr()
     cancelHover()
     clearTimeout(leaveTimer)
+    clearPostDropCollapseTimer()
     if (!urgentFeedback.value) {
       clearFeedback()
     }
@@ -1487,6 +1526,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (decision.shouldCancelCollapseAndOverlays) {
       cancelHover()
       clearTimeout(leaveTimer)
+      clearPostDropCollapseTimer()
       cancelHoverClose()
       closeCommitted = false
       reenterAfterClose = false
@@ -1533,6 +1573,19 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
       leftAfterExpand = false
       await addShelfFiles(decision.pathsToAdd)
+      if (isDisposed()) return
+      // 外部拖放以 focus=false 展开且 OLE 期间 hovering=false，落盘后留短时内联反馈窗口再自动收起。
+      schedulePostDropCollapse(decision.postDropCollapseDelayMs)
+      return
+    }
+
+    if (event.kind === 'drop' && shouldSchedulePostDropCollapse({
+      expanded: hostExpanded.value || expanded.value,
+      hovering: hovering.value,
+      pinned: pinned.value,
+      editing: editing()
+    })) {
+      leave()
       return
     }
 
@@ -1597,6 +1650,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   onBeforeUnmount(() => {
     cancelHover()
     clearTimeout(leaveTimer)
+    clearPostDropCollapseTimer()
     clearTimeout(quickOcrTimer)
     cancelTabHover()
     stopOcrResult?.()

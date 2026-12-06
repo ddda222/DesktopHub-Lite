@@ -65,8 +65,8 @@ const props = defineProps<{
   actionTapPose?: GsapPose
   /** 同步绑定顶栏容器 DOM 引用，供尺寸观察器与展开过渡动画使用。 */
   bindChromeEl: (el: HTMLElement | null) => void
-  /** 同步绑定导航栏容器 DOM 引用（dock / dual 形态使用）。 */
-  bindModeNavEl: (el: HTMLElement | null) => void
+  /** 同步绑定导航栏容器 DOM 引用（dock / dual 形态使用，携带槽位标识避免切形态卸载误清零）。 */
+  bindModeNavEl: (el: HTMLElement | null, slot?: 'dock' | 'dual') => void
 }>()
 
 const emit = defineEmits<{
@@ -150,11 +150,24 @@ function onChromePointerDown(event: PointerEvent): void {
 function onChromeClick(event: MouseEvent): void {
   if (props.isSplit) emit('splitClick', event)
 }
+
+/** 稳定的模板 ref 回调，避免重渲染期 inline 匿名函数触发冗余 null 抖动。 */
+function setChromeRef(el: unknown): void {
+  props.bindChromeEl(el as HTMLElement | null)
+}
+
+function setDockModeNavRef(el: unknown): void {
+  props.bindModeNavEl(el as HTMLElement | null, 'dock')
+}
+
+function setDualModeNavRef(el: unknown): void {
+  props.bindModeNavEl(el as HTMLElement | null, 'dual')
+}
 </script>
 
 <template>
   <div
-    :ref="el => bindChromeEl(el as HTMLElement | null)"
+    :ref="setChromeRef"
     v-show="!blockingApproval"
     class="island-chrome"
     :class="[
@@ -180,7 +193,7 @@ function onChromeClick(event: MouseEvent): void {
       <template v-if="navLayout === 'dock'">
         <div class="dock-nav-cluster">
           <nav
-            :ref="el => bindModeNavEl(el as HTMLElement | null)"
+            :ref="setDockModeNavRef"
             class="mode-nav is-dock"
             aria-label="灵动岛功能"
             @mouseleave="emit('tabHoverCancel'); emit('navHoverChange', null)"
@@ -491,7 +504,7 @@ function onChromeClick(event: MouseEvent): void {
         <!-- 方案 B 第二层：全宽 7 等分分段栏（零突变） -->
         <nav
           v-if="navLayout === 'dual'"
-          :ref="el => bindModeNavEl(el as HTMLElement | null)"
+          :ref="setDualModeNavRef"
           class="mode-nav is-dual"
           aria-label="灵动岛功能"
           @mouseleave="emit('tabHoverCancel')"

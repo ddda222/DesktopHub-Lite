@@ -44,6 +44,8 @@ export interface DodgeEnableInput {
   tucked: boolean
   dragging: boolean
   modalOpen: boolean
+  /** 收起态是否正在展示可交互通知脉冲、待回答轻提示或快捷动作浮钮/打包副条。 */
+  interactiveOverlay?: boolean
   barVisible: boolean
 }
 
@@ -113,7 +115,7 @@ export function shouldAcceptDodgeStateSeq(nextSeq: number | undefined, lastSeq: 
 export function shouldEnableCursorDodge(input: DodgeEnableInput): boolean {
   if (input.avoidFullscreen) return false
   if (input.expanded || input.tucked) return false
-  if (input.dragging || input.modalOpen) return false
+  if (input.dragging || input.modalOpen || input.interactiveOverlay) return false
   return input.barVisible
 }
 

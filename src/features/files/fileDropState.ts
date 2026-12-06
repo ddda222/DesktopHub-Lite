@@ -40,6 +40,23 @@ export interface FileDropDecision {
   pathsToAdd: string[]
   /** 是否应在拖离后触发常规离开收起流程 */
   shouldScheduleLeave: boolean
+  /** 落盘入站完成后的延迟收起等待时长（毫秒；0 表示不调度延迟收起） */
+  postDropCollapseDelayMs: number
+}
+
+/** 外部文件拖放落盘完成后，未悬停且未钉住/编辑时保留的短时内联反馈窗口（毫秒）。 */
+export const POST_DROP_COLLAPSE_DELAY_MS = 1200
+
+export interface PostDropCollapseInput {
+  expanded: boolean
+  hovering: boolean
+  pinned: boolean
+  editing: boolean
+}
+
+/** 判断外部文件落盘完成后是否需要调度自动收起。 */
+export function shouldSchedulePostDropCollapse(input: PostDropCollapseInput): boolean {
+  return input.expanded && !input.hovering && !input.pinned && !input.editing
 }
 
 export interface LastDropRecord {
@@ -115,7 +132,8 @@ export function reduceFileDropEvent(
       shouldSwitchToFiles: needSwitch,
       shouldClosePreview: false,
       pathsToAdd: [],
-      shouldScheduleLeave: false
+      shouldScheduleLeave: false,
+      postDropCollapseDelayMs: 0
     }
   }
 
@@ -128,7 +146,8 @@ export function reduceFileDropEvent(
       shouldSwitchToFiles: needSwitch,
       shouldClosePreview: pathsToAdd.length > 0,
       pathsToAdd,
-      shouldScheduleLeave: false
+      shouldScheduleLeave: false,
+      postDropCollapseDelayMs: pathsToAdd.length > 0 ? POST_DROP_COLLAPSE_DELAY_MS : 0
     }
   }
 
@@ -139,6 +158,7 @@ export function reduceFileDropEvent(
     shouldSwitchToFiles: false,
     shouldClosePreview: false,
     pathsToAdd: [],
-    shouldScheduleLeave: !current.hovering && !current.editing
+    shouldScheduleLeave: !current.hovering && !current.editing,
+    postDropCollapseDelayMs: 0
   }
 }

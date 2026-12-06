@@ -752,7 +752,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     void nextTick(revealSelectedPage)
   }
 
-  watch([page, expanded, variant, viewingMail, viewingOrcaActivity], syncSelectedIndicator, { flush: 'post' })
+  watch([page, expanded, variant, viewingMail, viewingOrcaActivity, modeNav], syncSelectedIndicator, { flush: 'post' })
   watch(scale, syncSelectedIndicator, { flush: 'post' })
   onMounted(syncSelectedIndicator)
 

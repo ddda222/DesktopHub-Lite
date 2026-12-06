@@ -36,11 +36,12 @@ test('仅当 avoidFullscreen 关闭且收起态胶囊可见且无弹窗/拖拽�
   assert.equal(api.shouldEnableCursorDodge(base), true)
   // avoidFullscreen 开启时严格关闭避让
   assert.equal(api.shouldEnableCursorDodge({ ...base, avoidFullscreen: true }), false)
-  // 展开、细线、拖动、浮层、隐藏均不激活避让
+  // 展开、细线、拖动、浮层、收起态可交互表面、隐藏均不激活避让
   assert.equal(api.shouldEnableCursorDodge({ ...base, expanded: true }), false)
   assert.equal(api.shouldEnableCursorDodge({ ...base, tucked: true }), false)
   assert.equal(api.shouldEnableCursorDodge({ ...base, dragging: true }), false)
   assert.equal(api.shouldEnableCursorDodge({ ...base, modalOpen: true }), false)
+  assert.equal(api.shouldEnableCursorDodge({ ...base, interactiveOverlay: true }), false)
   assert.equal(api.shouldEnableCursorDodge({ ...base, barVisible: false }), false)
 })
 
@@ -356,6 +357,14 @@ test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台
   const dragSrc = readFileSync(new URL('../src/lib/useWindowDrag.ts', import.meta.url), 'utf8')
   assert.match(dragSrc, /lostpointercapture/)
   assert.match(dragSrc, /topMargin === 0 && rawTop <= 24 \? 0 : rawTop/)
+  // P0-4：收起态展示脉冲/待回答/识字贴图/验证码/打包副条时必须暂停光标避让并立即复位
+  assert.match(dodgeComposableSrc, /hasCollapsedInteractiveSurface/)
+  for (const flag of ['activePulseBanner.value', 'questionCapsulePrompt.value', 'showQuickOcr.value', 'showQuickCode.value', 'showPackStrip.value']) {
+    assert.ok(dodgeComposableSrc.includes(flag), `useCursorDodge 缺少收起态交互表面守卫字段：${flag}`)
+  }
+  assert.match(dodgeComposableSrc, /interactiveOverlay:\s*hasCollapsedInteractiveSurface\.value/)
+  assert.match(dodgeComposableSrc, /if\s*\(!dodgeEnabled\.value\s*&&\s*next\.mode\s*!==\s*'idle'\)/)
+  assert.match(islandSrc, /showQuickOcr:\s*capsule\.showQuickOcr,\s*showQuickCode:\s*capsule\.showQuickCode,\s*showPackStrip:\s*capsule\.showPackStrip/)
 })
 
 console.log(`全部通过：共 ${passed} 项前端光标避让门控与回归单测`)

@@ -52,6 +52,7 @@ import { useIslandContextMenu } from './composables/useIslandContextMenu'
 import { useAppDragReorder } from './composables/useAppDragReorder'
 import { useIslandInteraction, type QuickImageOcrPayload } from './composables/useIslandInteraction'
 import { clearRestingLayerProps, useIslandGeometry } from './composables/useIslandGeometry'
+import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
@@ -89,6 +90,16 @@ const appLauncherRef = ref<InstanceType<typeof IslandAppLauncher> | null>(null)
 const content = ref<HTMLElement | null>(null)
 const chrome = ref<HTMLElement | null>(null)
 const modeNav = ref<HTMLElement | null>(null)
+// 多宿主分支（top/body 工具栏、dock/dual/rail 导航）使用带源标识绑定器，防止旧分支晚卸载清零新元素。
+const chromeRefBinder = createOwnedElementBinder(chrome)
+const modeNavRefBinder = createOwnedElementBinder(modeNav)
+const bindTopChromeEl = chromeRefBinder.bind('top-toolbar')
+const bindBodyChromeEl = chromeRefBinder.bind('body-toolbar')
+const bindTopModeNavEl = (el: HTMLElement | null, slot: 'dock' | 'dual' = 'dock') => {
+  modeNavRefBinder.set(`top-${slot}`, el)
+}
+const bindRailModeNavEl = modeNavRefBinder.bind('nav-rail')
+const noopBindModeNavEl = () => {}
 const ordinaryPaneEl = ref<HTMLElement | null>(null)
 const dismissHandle = ref<HTMLButtonElement | null>(null)
 
@@ -360,6 +371,7 @@ const dodge = useCursorDodge({
   isContextMenuOpen: () => ctx.contextMenu.value.open,
   orcaAccountCardOpen: orca.orcaAccountCardOpen,
   blockingApproval, viewingOrcaActivity, activePulseBanner: pulse.activePulseBanner, questionCapsulePrompt,
+  showQuickOcr: capsule.showQuickOcr, showQuickCode: capsule.showQuickCode, showPackStrip: capsule.showPackStrip,
   hasHoverTimer: () => interaction.hasHoverTimer(),
   cancelHover: () => interaction.cancelHover(),
   scheduleHoverOpen: () => interaction.scheduleHoverOpen(),
@@ -698,7 +710,7 @@ onBeforeUnmount(() => {
             :has-ocr-cache="hasOcrCache" :ocr-shortcut="state.shortcuts.ocr"
             :toggling-keep-capsule="ctx.togglingKeepCapsule.value" :keep-capsule-visible="keepCapsuleVisible" :pinned="pinned"
             :action-tap-pose="layout.actionTapPose.value"
-            :bind-chrome-el="el => (chrome = el)" :bind-mode-nav-el="el => (modeNav = el)"
+            :bind-chrome-el="bindTopChromeEl" :bind-mode-nav-el="bindTopModeNavEl"
             @split-pointer-down="windowDrag.begin" @split-click="windowDrag.consumeClick"
             @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @nav-hover-change="hoveredNavSection = $event" @tab-click="interaction.onTabClick($event)"
             @open-pack-console="interaction.openPackConsoleFromCapsule()" @open-question-card="interaction.openQuestionCard()"
@@ -757,7 +769,7 @@ onBeforeUnmount(() => {
                 :auxiliary-active="viewingMail || viewingOrcaActivity || ocrPanelOpen"
                 :expanded="expanded"
                 :action-tap-pose="layout.actionTapPose.value"
-                :bind-mode-nav-el="el => (modeNav = el)"
+                :bind-mode-nav-el="bindRailModeNavEl"
                 @tab-hover-enter="interaction.onTabHoverEnter"
                 @tab-hover-cancel="interaction.cancelTabHover"
                 @nav-hover-change="hoveredNavSection = $event"
@@ -780,7 +792,7 @@ onBeforeUnmount(() => {
                   :has-ocr-cache="hasOcrCache" :ocr-shortcut="state.shortcuts.ocr"
                   :toggling-keep-capsule="ctx.togglingKeepCapsule.value" :keep-capsule-visible="keepCapsuleVisible" :pinned="pinned"
                   :action-tap-pose="layout.actionTapPose.value"
-                  :bind-chrome-el="el => (chrome = el)" :bind-mode-nav-el="() => {}"
+                  :bind-chrome-el="bindBodyChromeEl" :bind-mode-nav-el="noopBindModeNavEl"
                   @split-pointer-down="windowDrag.begin" @split-click="windowDrag.consumeClick"
                   @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @nav-hover-change="hoveredNavSection = $event" @tab-click="interaction.onTabClick($event)"
                   @open-pack-console="interaction.openPackConsoleFromCapsule()" @open-question-card="interaction.openQuestionCard()"

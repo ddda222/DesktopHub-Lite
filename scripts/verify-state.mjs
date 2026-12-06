@@ -1969,6 +1969,12 @@ await test('文件中转站拖放状态流、路径归一化、双通道防重�
   assert.equal(onDrop.shouldClosePreview, true)
   assert.deepEqual([...onDrop.pathsToAdd], ['C:\\demo\\a.txt', 'D:\\demo\\b.png'])
   assert.equal(onDrop.shouldScheduleLeave, false)
+  assert.equal(onDrop.postDropCollapseDelayMs, dropApi.POST_DROP_COLLAPSE_DELAY_MS)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: true, hovering: false, pinned: false, editing: false }), true)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: true, hovering: true, pinned: false, editing: false }), false)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: true, hovering: false, pinned: true, editing: false }), false)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: true, hovering: false, pinned: false, editing: true }), false)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: false, hovering: false, pinned: false, editing: false }), false)
 
   const onLeaveOutside = dropApi.reduceFileDropEvent(
     { receivingFiles: true, expanded: true, page: 'files', hovering: false, editing: false },
@@ -1997,6 +2003,65 @@ await test('文件中转站拖放状态流、路径归一化、双通道防重�
   assert.ok(interactionSource.includes("'island-file-drop'"), 'useIslandInteraction 应监听原生自愈拖放通道 island-file-drop')
   assert.ok(interactionSource.includes('closeOcrPanel()') && interactionSource.includes('orcaActivityOpen.value = false'), '拖入文件时应清理遮挡中的 OCR 与任务动态浮层')
   assert.ok(dodgeComposableSource.includes('receivingFiles.value'), 'useCursorDodge 应在文件拖入期间暂停避让')
+  assert.ok(interactionSource.includes('schedulePostDropCollapse(decision.postDropCollapseDelayMs)'), '外部拖放落盘完成后应调度延迟自动收起')
+  assert.ok(interactionSource.includes('clearPostDropCollapseTimer()'), '指针移入/关闭时应及时取消落盘延迟收起定时器')
+})
+
+await test('P0-2：多分支共享 chrome/modeNav 引用在 rail ⇄ dock ⇄ dual 切换时不被旧分支晚卸载清零', () => {
+  const refOwnSource = fs.readFileSync(new URL('../src/features/island/refOwnership.ts', import.meta.url), 'utf8')
+  const refOwnMod = ts.transpileModule(refOwnSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const refOwnCtx = { exports: {} }
+  vm.runInNewContext(refOwnMod, refOwnCtx)
+  const { createOwnedElementBinder } = refOwnCtx.exports
+
+  // 1) 模拟 rail -> dock（前分支先挂载 top-toolbar，后分支晚卸载 body-toolbar 传入 null）
+  const chromeRef = { value: null }
+  const chromeBinder = createOwnedElementBinder(chromeRef)
+  const bodyEl = { tag: 'body-chrome' }
+  const topEl = { tag: 'top-chrome' }
+  chromeBinder.bind('body-toolbar')(bodyEl)
+  assert.equal(chromeRef.value, bodyEl)
+  assert.equal(chromeBinder.getOwner(), 'body-toolbar')
+  // 新分支先挂载接管
+  chromeBinder.bind('top-toolbar')(topEl)
+  assert.equal(chromeRef.value, topEl)
+  assert.equal(chromeBinder.getOwner(), 'top-toolbar')
+  // 旧分支后卸载传入 null：严禁清零已挂载的新元素
+  chromeBinder.bind('body-toolbar')(null)
+  assert.equal(chromeRef.value, topEl)
+  assert.equal(chromeBinder.getOwner(), 'top-toolbar')
+
+  // 2) 模拟 dock -> dual -> rail -> dock 全向切换的 modeNav 引用保真
+  const navRef = { value: null }
+  const navBinder = createOwnedElementBinder(navRef)
+  const dockNav = { tag: 'dock-nav' }
+  const dualNav = { tag: 'dual-nav' }
+  const railNav = { tag: 'rail-nav' }
+  navBinder.set('top-dock', dockNav)
+  // dock -> dual（新 dual 先挂载，旧 dock 后卸载）
+  navBinder.set('top-dual', dualNav)
+  navBinder.set('top-dock', null)
+  assert.equal(navRef.value, dualNav)
+  // dual -> rail（rail 先挂载，dual 后卸载）
+  navBinder.set('nav-rail', railNav)
+  navBinder.set('top-dual', null)
+  assert.equal(navRef.value, railNav)
+  // rail -> dock（dock 先挂载，rail 后卸载）
+  navBinder.set('top-dock', dockNav)
+  navBinder.set('nav-rail', null)
+  assert.equal(navRef.value, dockNav)
+  // 同一活跃源卸载应正常清空
+  navBinder.set('top-dock', null)
+  assert.equal(navRef.value, null)
+  assert.equal(navBinder.getOwner(), null)
+
+  // 3) IslandEntry / IslandToolbar / IslandNavRail 接线防回归
+  const entrySource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const toolbarSource = fs.readFileSync(new URL('../src/features/island/components/IslandToolbar.vue', import.meta.url), 'utf8')
+  assert.ok(entrySource.includes('createOwnedElementBinder(chrome)') && entrySource.includes('createOwnedElementBinder(modeNav)'))
+  assert.ok(toolbarSource.includes("props.bindModeNavEl(el as HTMLElement | null, 'dock')") && toolbarSource.includes("props.bindModeNavEl(el as HTMLElement | null, 'dual')"))
 })
 
 await test('任务三至八回归：展开态顶部零状态文案、三态宽度阶梯、右键菜单防压扁、Orca呼吸图标、问答闭环与Quick Look多格式解析', () => {
