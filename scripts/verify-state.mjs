@@ -1995,4 +1995,83 @@ await test('文件中转站拖放状态流、路径归一化、双通道防重�
   assert.ok(interactionSource.includes('closeOcrPanel()') && interactionSource.includes('orcaActivityOpen.value = false'), '拖入文件时应清理遮挡中的 OCR 与任务动态浮层')
   assert.ok(dodgeComposableSource.includes('receivingFiles.value'), 'useCursorDodge 应在文件拖入期间暂停避让')
 })
+
+await test('任务三至八回归：展开态顶部零状态文案、三态宽度阶梯、右键菜单防压扁、Orca呼吸图标、问答闭环与Quick Look多格式解析', () => {
+  // 1) 任务 3 & 4 & 6：纯函数规则校验
+  const rulesSource = fs.readFileSync(new URL('../src/features/island/capsuleLayoutRules.ts', import.meta.url), 'utf8')
+  const rulesMod = ts.transpileModule(rulesSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const rulesCtx = { exports: {} }
+  vm.runInNewContext(rulesMod, rulesCtx)
+  const rulesApi = rulesCtx.exports
+
+  assert.equal(rulesApi.shouldHideCapsuleTopText(true), true, '展开态顶部抓手区必须始终隐藏状态文案')
+  assert.equal(rulesApi.shouldHideCapsuleTopText(false), false, '收起态允许展示胶囊状态文案')
+
+  // 瞬态胶囊宽度锚定：从宽遥测(480px)切入「已截屏」不得骤缩到 296px，且不得超过展开态内宽(504px)
+  const ocrFloor = rulesApi.computeTransientCapsuleFloor({
+    variant: 'standard', scale: 1, expandedInnerWidth: 504, restingWidth: 480, kind: 'quick-ocr'
+  })
+  assert.ok(ocrFloor >= 400 && ocrFloor <= 504, `已截屏瞬态底宽应平滑锚定在 400~504px，实测 ${ocrFloor}`)
+  const idleOcrFloor = rulesApi.computeTransientCapsuleFloor({
+    variant: 'standard', scale: 1, expandedInnerWidth: 504, restingWidth: 128, kind: 'quick-ocr'
+  })
+  assert.ok(idleOcrFloor >= 310 && idleOcrFloor <= 504, `从闲置时钟切入已截屏也应具备从容底宽，实测 ${idleOcrFloor}`)
+
+  // Orca 紧凑呼吸图标宽度严格精简，不撑胖收起胶囊
+  const orcaSingleW = rulesApi.estimateCapsuleBadgeWidth({ text: '', compactIndicator: true })
+  const orcaMultiW = rulesApi.estimateCapsuleBadgeWidth({ text: '', compactIndicator: true, count: 3 })
+  const textBadgeW = rulesApi.estimateCapsuleBadgeWidth({ text: 'Orca 思考中' })
+  assert.ok(orcaSingleW <= 28, `Orca 单任务紧凑图标宽应 <= 28px，实测 ${orcaSingleW}`)
+  assert.ok(orcaMultiW < textBadgeW / 2, `Orca 多任务紧凑图标(${orcaMultiW})应远小于旧文字徽标(${textBadgeW})`)
+
+  // 2) 任务 3 & 5 & 6：源码契约检查
+  const geomSource = fs.readFileSync(new URL('../src/features/island/composables/useIslandGeometry.ts', import.meta.url), 'utf8')
+  const capsuleBarSource = fs.readFileSync(new URL('../src/features/island/components/IslandCapsuleBar.vue', import.meta.url), 'utf8')
+  const telemetrySource = fs.readFileSync(new URL('../src/features/island/composables/useCapsuleTelemetry.ts', import.meta.url), 'utf8')
+  const ctxMenuComposable = fs.readFileSync(new URL('../src/features/island/composables/useIslandContextMenu.ts', import.meta.url), 'utf8')
+  const ctxMenuView = fs.readFileSync(new URL('../src/features/island/components/IslandContextMenu.vue', import.meta.url), 'utf8')
+  const shelfSource = fs.readFileSync(new URL('../src/features/files/FileShelf.vue', import.meta.url), 'utf8')
+
+  assert.ok(geomSource.includes('shouldHideCapsuleTopText('), 'useIslandGeometry 应使用 shouldHideCapsuleTopText 统一隐藏展开态顶部文案')
+  assert.ok(capsuleBarSource.includes("'has-feedback': !expanded && isNoticeStatus"), 'IslandCapsuleBar 展开态不得隐藏 grip 显示顶部反馈')
+  assert.ok(capsuleBarSource.includes('is-orca-indicator') && capsuleBarSource.includes('orca-pulse-ring'), 'IslandCapsuleBar 应支持 Orca 呼吸图标指示器')
+  assert.ok(telemetrySource.includes('compactIndicator: true'), 'useCapsuleTelemetry 在 Orca working 态应下发紧凑图标而非「Orca 思考中」文字')
+  assert.ok(shelfSource.includes('shelf-activity-pill'), 'FileShelf 应在自身工具栏内联展示选择文件中等忙碌态')
+  assert.equal(ctxMenuComposable.includes('if (!expanded.value) return'), false, '右键菜单应支持收起态与展开态')
+  assert.ok(ctxMenuView.includes('v-if="!tucked && contextMenu.open"'), 'IslandContextMenu 在收起非细线态也应可渲染')
+
+  // 3) 任务 8：Quick Look 多格式纯逻辑单测（格式识别、CSV 引号转义、HTML 清洗、Markdown 渲染）
+  const fmtSource = fs.readFileSync(new URL('../src/features/files/filePreviewFormat.ts', import.meta.url), 'utf8')
+  const fmtMod = ts.transpileModule(fmtSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const fmtCtx = { exports: {} }
+  vm.runInNewContext(fmtMod, fmtCtx)
+  const fmtApi = fmtCtx.exports
+
+  assert.equal(fmtApi.detectPreviewCategory('manual.pdf').kind, 'pdf')
+  assert.equal(fmtApi.detectPreviewCategory('report.xlsx').kind, 'spreadsheet')
+  assert.equal(fmtApi.detectPreviewCategory('legacy.xls').kind, 'spreadsheet')
+  assert.equal(fmtApi.detectPreviewCategory('data.csv').kind, 'spreadsheet')
+  assert.equal(fmtApi.detectPreviewCategory('spec.docx').kind, 'docx')
+  assert.equal(fmtApi.detectPreviewCategory('old.doc').kind, 'legacy-office')
+  assert.equal(fmtApi.detectPreviewCategory('deck.ppt').kind, 'legacy-office')
+  assert.equal(fmtApi.detectPreviewCategory('shot.webp').kind, 'image')
+  assert.equal(fmtApi.detectPreviewCategory('clip.mp4').kind, 'video')
+  assert.equal(fmtApi.detectPreviewCategory('voice.mp3').kind, 'audio')
+  assert.equal(fmtApi.detectPreviewCategory('notes.md').kind, 'text')
+  assert.equal(fmtApi.detectPreviewCategory('folder', true).kind, 'folder')
+
+  const csvSheet = fmtApi.parseCsvText('名称,值,说明\r\n"A,1",42,"含""引号"""\r\nB,100,正常', '测试表')
+  assert.equal(csvSheet.name, '测试表')
+  assert.equal(csvSheet.totalRows, 3)
+  assert.equal(csvSheet.totalCols, 3)
+  assert.deepEqual([...csvSheet.rows[1]], ['A,1', '42', '含"引号"'])
+
+  const safeHtml = fmtApi.sanitizeDocxHtml('<h1 onclick="alert(1)">标题</h1><script>evil()</script><a href="javascript:void(0)">链接</a>')
+  assert.equal(safeHtml.includes('<script'), false, 'HTML 清洗必须移除 script 标签')
+  assert.equal(safeHtml.includes('onclick='), false, 'HTML 清洗必须移除内联事件属性')
+  assert.equal(safeHtml.includes('javascript:'), false, 'HTML 清洗必须移除 javascript: 协议')
+
+  const mdHtml = fmtApi.renderSimpleMarkdownHtml('# 标题\n- [x] 已完成\n> 引用')
+  assert.ok(mdHtml.includes('<h1>标题</h1>') && mdHtml.includes('☑ 已完成') && mdHtml.includes('<blockquote>引用</blockquote>'))
+})
 if(failed)process.exitCode=1

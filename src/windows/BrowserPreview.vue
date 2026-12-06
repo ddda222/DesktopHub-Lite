@@ -14,6 +14,10 @@ import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import IslandEntry from '@/features/island/IslandEntry.vue'
 import type { TelemetrySnapshot } from '@/features/island/telemetryReadout'
 import type { MailNotice } from '@/features/mail/mail'
+import type { OrcaStatusSnapshot, PeripheralBattery } from '@/lib/desktop/desktop'
+import type { QuickImageOcrPayload } from '@/features/island/composables/useIslandInteraction'
+import type { OrcaActivityRecord } from '@/features/island/orcaActivity'
+import { clearBrowserMockApprovals, setBrowserMockApprovals } from '@/features/island/useApprovals'
 import SettingsWindow from '@/features/settings/SettingsWindow.vue'
 import ImagePreviewWindow from './ImagePreviewWindow.vue'
 import { browserImagePreview } from '@/mock/image-preview'
@@ -22,7 +26,7 @@ import { closeSettings, isDarkTheme, setTheme, state } from '@/store'
 import { normalizeIslandShape } from '@/lib/islandShapes'
 import { previewApps, previewIcons } from '@/mock/preview-icons'
 import { makeShelfSamples } from '@/mock/shelf-samples'
-import { closeShelfPreview, loadBrowserShelfSamples, openShelfPreview, removeShelfFiles, shelf, undoShelfRemove } from '@/features/files/shelf'
+import { closeShelfPreview, loadBrowserShelfSamples, openQuickLook, removeShelfFiles, shelf, undoShelfRemove } from '@/features/files/shelf'
 
 type PreviewView = 'island' | 'motion'
 
@@ -37,7 +41,12 @@ const fullscreenSim = ref(false)
 const feedback = ref({ kind: '', sequence: 0 })
 const telemetryDemoSample = ref<TelemetrySnapshot | null>(null)
 const demoMailNotices = ref<MailNotice[]>([])
-const demoNote = ref('用于纯网页下触发无后端事件（验证码直拷、打包进度、微读数与文件暂存等）。')
+const demoOrcaStatus = ref<OrcaStatusSnapshot | null>(null)
+const demoPeripherals = ref<PeripheralBattery[] | null>(null)
+const demoQuickOcr = ref<QuickImageOcrPayload | null>(null)
+const demoOrcaActivities = ref<OrcaActivityRecord[] | null>(null)
+const demoNote = ref('可直接拖入本机 PDF/Excel/Word/图片 到灵动岛，或在下方一键触发 8 项验收场景。')
+let shelfBusyDemoTimer: ReturnType<typeof setTimeout> | undefined
 
 const imageDialog = ref<HTMLDialogElement | null>(null)
 const imageDemoHeader = ref<HTMLElement | null>(null)
@@ -100,6 +109,7 @@ watch(activeView, view => {
 })
 
 function clearTask(): void {
+  clearTimeout(shelfBusyDemoTimer)
   stopBrowserPackSimulation(true)
   state.ui.translationPending = 0
   state.translation.status = 'idle'
@@ -109,7 +119,187 @@ function clearTask(): void {
   shelf.activity = ''
   telemetryDemoSample.value = null
   demoMailNotices.value = []
+  demoOrcaStatus.value = null
+  demoPeripherals.value = null
+  demoQuickOcr.value = null
+  clearBrowserMockApprovals()
   feedback.value = { kind: '', sequence: feedback.value.sequence + 1 }
+}
+
+const DEMO_TELEMETRY_SAMPLE: TelemetrySnapshot = {
+  netState: 'ready',
+  downBps: 8_420,
+  upBps: 368_000,
+  cpuPercent: 42,
+  gpuPercent: 2,
+  gpuTempC: 54,
+  gpuVramUsedMb: 2458,
+  gpuVramTotalMb: 8192,
+  gpuVramPercent: 30,
+  memoryPercent: 48
+}
+
+const DEMO_PERIPHERALS: PeripheralBattery[] = [
+  { id: 'kb-1', name: '无线机械键盘', kind: 'keyboard', percent: 85, charging: false, stale: false, transport: 'vgn-24g', updatedAtMs: Date.now() },
+  { id: 'ms-1', name: '无线鼠标', kind: 'mouse', percent: 53, charging: false, stale: false, transport: 'logitech-hidpp', updatedAtMs: Date.now() }
+]
+
+function orcaWorkingDemo(): void {
+  const active = demoOrcaStatus.value?.phase === 'working'
+  clearTask()
+  closeShelfPreview()
+  closeSettings()
+  keepOpen.value = false
+  fullscreenSim.value = false
+  state.ui.islandExpanded = false
+  if (!active) {
+    telemetryDemoSample.value = { ...DEMO_TELEMETRY_SAMPLE }
+    demoPeripherals.value = [...DEMO_PERIPHERALS]
+    demoOrcaStatus.value = {
+      enabled: true,
+      running: true,
+      workingCount: 2,
+      subagentWorkingCount: 1,
+      blockedCount: 0,
+      waitingCount: 0,
+      phase: 'working',
+      label: 'Orca 思考中·2',
+      tooltip: 'Orca 思考中·2 · DesktopHub-Lite / fix-task-copy-and-file-drop（点击切回 Orca）'
+    }
+    demoNote.value = '已开启 Orca 工作中呼吸图标指示器（悬停图标可看完整详情，对比旧版大段文字徽标）。'
+  } else {
+    demoNote.value = '已关闭 Orca 工作中演示。'
+  }
+}
+
+function orcaQuestionDemo(): void {
+  clearTask()
+  closeShelfPreview()
+  closeSettings()
+  keepOpen.value = false
+  fullscreenSim.value = false
+  state.ui.islandExpanded = false
+  setBrowserMockApprovals([
+    {
+      id: 'demo-orca-q-1',
+      source: 'Orca',
+      tool: '提问',
+      title: '请选择文件预览发布策略',
+      details: '检测到 2 套可选方案，请确认本次交付方式。',
+      context: 'DesktopHub-Lite · 主会话',
+      kind: 'questions',
+      projectName: 'DesktopHub-Lite',
+      roleLabel: '主会话',
+      replyMode: 'direct',
+      questions: [
+        {
+          id: 'q-release',
+          header: '发布策略',
+          question: 'Quick Look 验收通过后，希望以哪种方式交付桌面安装包？',
+          detail: '单选点击选项即可直接提交回复，也可在下方输入框自定义补充意见。',
+          multiSelect: false,
+          fixed: false,
+          options: [
+            { label: '干净便携包直替 D:\\apply\\DesktopHub-Lite', description: '沿用标准离线构建流程，不改动个人配置数据', recommended: true },
+            { label: '仅保留 ZIP 归档稍后手动替换', description: '输出便携包路径供人工检查后再覆盖' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'demo-orca-q-2',
+      source: 'Orca',
+      tool: '提问',
+      title: '多选核验项与补充说明',
+      details: '用于验收多选与自由文本输入提交闭环。',
+      context: 'DesktopHub-Lite · 子代理',
+      kind: 'questions',
+      projectName: 'DesktopHub-Lite',
+      roleLabel: '子代理',
+      replyMode: 'direct',
+      questions: [
+        {
+          id: 'q-multi',
+          header: '验收范围',
+          question: '需要重点复测哪些主题风格？',
+          detail: '可多选多个选项后点击「确认提交」。',
+          multiSelect: true,
+          fixed: false,
+          options: [
+            { label: '浅色 / 深色（默认）', description: '日常办公标准主题', recommended: true },
+            { label: '星舰仪表 / 琥珀重工', description: '硬朗工业风主题' },
+            { label: '像素掌机 / 蓝晒图纸 / 霓虹夜行', description: '高辨识度特色主题' }
+          ]
+        },
+        {
+          id: 'q-free',
+          header: '自由备注',
+          question: '还有哪些希望顺手微调的交互细节？',
+          detail: '纯自由文本输入题，回车或点击提交即可。',
+          multiSelect: false,
+          fixed: false,
+          options: []
+        }
+      ]
+    }
+  ])
+  demoNote.value = '已注入 2 条 Orca 待确认提问：请点击顶部胶囊「DesktopHub-Lite · 等待回答 · 2」展开直答卡交互提交。'
+}
+
+function orcaActivityDemo(): void {
+  clearTask()
+  closeShelfPreview()
+  closeSettings()
+  demoOrcaActivities.value = [
+    {
+      id: 'demo-act-1',
+      sessionId: 'sess-demo-1',
+      projectName: 'DesktopHub-Lite',
+      workspaceName: 'fix-task-copy-and-file-drop',
+      worktreeSelector: 'identity:wt2:local:demo',
+      statusLabel: '已完成',
+      oneLineSummary: '移除任务动态「复制全文」按钮并完成 Quick Look 多格式预览',
+      fullDetails: '已完成任务 1–8 全量修复与单测核验，底部操作栏已移除「复制全文」按钮，仅保留「切至该项目」。',
+      phase: 'done',
+      timestampMs: Date.now() - 45_000,
+      unread: true
+    }
+  ]
+  keepOpen.value = true
+  state.ui.islandExpanded = true
+  demoNote.value = '已注入 Orca 任务动态：请点击展开栏右上角机器人角标查看动态卡片，确认仅保留「切至该项目」无「复制全文」。'
+}
+
+function quickOcrDemo(): void {
+  const active = demoQuickOcr.value !== null
+  clearTask()
+  closeShelfPreview()
+  closeSettings()
+  keepOpen.value = false
+  fullscreenSim.value = false
+  state.ui.islandExpanded = false
+  if (!active) {
+    telemetryDemoSample.value = { ...DEMO_TELEMETRY_SAMPLE }
+    demoPeripherals.value = [...DEMO_PERIPHERALS]
+    void nextTick(() => {
+      demoQuickOcr.value = { clipId: 'demo-shot-1', width: 1280, height: 720 }
+    })
+    demoNote.value = '已模拟「已截屏」瞬态胶囊：可对比微读数/已截屏/展开三态宽度阶梯与统一 12px 排版，支持切 8 套主题检查。'
+  } else {
+    demoNote.value = '已关闭「已截屏」瞬态演示。'
+  }
+}
+
+async function shelfInlineActivityDemo(): Promise<void> {
+  await filesDemo(undefined, false)
+  shelf.busy = true
+  shelf.activity = '选择文件中'
+  clearTimeout(shelfBusyDemoTimer)
+  shelfBusyDemoTimer = setTimeout(() => {
+    shelf.busy = false
+    shelf.activity = ''
+  }, 3600)
+  demoNote.value = '正在模拟「选择文件中」忙碌态（3.6 秒）：请核验展开面板顶部抓手区无任何状态文案，状态优雅内联在文件工具栏。'
 }
 
 function packDemo(mode: 'pack' | 'error'): void {
@@ -202,9 +392,9 @@ async function filesDemo(id?: string, reload = false): Promise<void> {
   state.ui.islandExpanded = true
   if (id) {
     const item = shelf.entries.find(entry => entry.id === `preview-${id}`)
-    if (item) await openShelfPreview(item)
+    if (item) await openQuickLook(item)
   }
-  demoNote.value = '示例文件仅存在网页内存中，可测试列表预览、移出与撤销。'
+  demoNote.value = '已载入多格式示例（PDF/Excel/Word/MD/JSON/图片/.doc），也可直接拖入本机文件或点「添加文件」测试。'
 }
 
 async function removeDemo(): Promise<void> {
@@ -255,6 +445,7 @@ function keydown(event: KeyboardEvent): void {
 
 onMounted(() => window.addEventListener('keydown', keydown))
 onBeforeUnmount(() => {
+  clearTimeout(shelfBusyDemoTimer)
   window.removeEventListener('keydown', keydown)
   stopBrowserPackSimulation(true)
   browserImagePreview.value = null
@@ -271,6 +462,10 @@ onBeforeUnmount(() => {
           :preview-keep-open="keepOpen"
           :preview-telemetry="telemetryDemoSample"
           :preview-mail="demoMailNotices"
+          :preview-orca-status="demoOrcaStatus"
+          :preview-peripherals="demoPeripherals"
+          :preview-quick-ocr="demoQuickOcr"
+          :preview-orca-activities="demoOrcaActivities"
         />
       </main>
 
@@ -324,6 +519,17 @@ onBeforeUnmount(() => {
           </header>
 
           <fieldset>
+            <legend>Orca 与三态验收</legend>
+            <div class="demo-buttons">
+              <button type="button" :aria-pressed="demoOrcaStatus?.phase === 'working'" @click="orcaWorkingDemo">Orca 工作中图标</button>
+              <button type="button" @click="orcaQuestionDemo">Orca 待确认提问</button>
+              <button type="button" @click="orcaActivityDemo">Orca 任务动态</button>
+              <button type="button" :aria-pressed="demoQuickOcr !== null" @click="quickOcrDemo">已截屏（识字）</button>
+              <button type="button" @click="shelfInlineActivityDemo">选择文件中内联态</button>
+            </div>
+          </fieldset>
+
+          <fieldset>
             <legend>任务胶囊</legend>
             <div class="demo-buttons">
               <button type="button" :aria-pressed="demoMailNotices.length > 0" @click="mailCodeDemo">验证码直拷</button>
@@ -340,12 +546,15 @@ onBeforeUnmount(() => {
           </fieldset>
 
           <fieldset>
-            <legend>文件暂存与预览</legend>
+            <legend>文件中转与 Quick Look</legend>
             <div class="demo-buttons">
-              <button type="button" @click="filesDemo(undefined, true)">载入示例</button>
-              <button type="button" @click="filesDemo('text')">文本预览</button>
+              <button type="button" @click="filesDemo(undefined, true)">载入多格式示例</button>
+              <button type="button" @click="filesDemo('pdf')">PDF 预览</button>
+              <button type="button" @click="filesDemo('excel')">Excel 多表</button>
+              <button type="button" @click="filesDemo('docx')">Word 排版</button>
+              <button type="button" @click="filesDemo('text')">Markdown</button>
               <button type="button" @click="filesDemo('image')">图片预览</button>
-              <button type="button" @click="filesDemo('missing')">文件失效</button>
+              <button type="button" @click="filesDemo('legacy')">旧版 .doc</button>
               <button type="button" @click="removeDemo">移出一项</button>
               <button type="button" :disabled="!shelf.undoCount" @click="undoDemo">撤销移出</button>
             </div>

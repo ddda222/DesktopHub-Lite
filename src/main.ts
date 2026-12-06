@@ -32,6 +32,8 @@ function pickRoot(): { load: RootLoader; shell: string } {
       return { load: () => import('./windows/TranslationWindow.vue'), shell: 'translation' }
     case 'capture':
       return { load: () => import('./windows/CaptureOverlay.vue'), shell: 'capture' }
+    case 'quick-look':
+      return { load: () => import('./windows/QuickLookWindow.vue'), shell: 'quick-look' }
     default:
       return { load: () => import('./windows/BrowserPreview.vue'), shell: 'browser' }
   }

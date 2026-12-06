@@ -10,6 +10,7 @@ export interface ContextMenuCategoryItem {
 
 defineProps<{
   expanded: boolean
+  tucked?: boolean
   contextMenu: IslandContextMenuState
   contextMenuApp: HubApp | null
   contextMenuCategories: ReadonlyArray<ContextMenuCategoryItem>
@@ -28,9 +29,9 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <!-- 展开态自绘右键菜单：挂载于 panel 顶层，floating/notch 直接复用一体 HRGN，split 按触发区精准夹紧在 topShellEl 或 cardShellEl 各自 HRGN 内，绝不跨 8px 缝隙跳变 -->
+  <!-- 自绘右键菜单：收起态渲染紧凑水平条落入胶囊 HRGN；展开态于 panel/card 完整纵向弹出，严禁挤出极矮滚动条 -->
   <div
-    v-if="expanded && contextMenu.open"
+    v-if="!tucked && contextMenu.open"
     :ref="el => bindContextMenuEl(el as HTMLElement | null)"
     class="island-ctx-menu"
     :class="{
@@ -43,7 +44,13 @@ const emit = defineEmits<{
       left: `${contextMenu.left}px`,
       top: `${contextMenu.top}px`,
       maxWidth: `${contextMenu.maxWidth}px`,
-      maxHeight: `${contextMenu.maxHeight}px`
+      maxHeight: contextMenu.host === 'top'
+        ? undefined
+        : contextMenu.mode === 'app'
+          ? `${Math.max(120, contextMenu.maxHeight)}px`
+          : contextMenu.maxHeight >= 76
+            ? `${contextMenu.maxHeight}px`
+            : undefined
     }"
     @pointerdown.stop
     @contextmenu.prevent.stop

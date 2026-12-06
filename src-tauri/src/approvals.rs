@@ -167,8 +167,13 @@ pub(crate) fn visibility(app: &AppHandle, visible: bool) {
 #[tauri::command]
 pub(crate) fn approval_snapshot(window: WebviewWindow, state: State<'_, Approvals>) -> Result<Snapshot, String> {
     if window.label() != BAR { return Err("请在灵动岛查看审批".into()); }
+    let bar_visible = window.is_visible().unwrap_or(false);
     let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
     q.ready = true;
+    // 启动时序兜底：若 bar 窗口已实际可见但 visibility(true) 尚未到达，立即同步 visible 避免漏收首批 Orca 提问。
+    if bar_visible {
+        q.visible = true;
+    }
     let items: Vec<Card> = q
         .pending
         .iter()

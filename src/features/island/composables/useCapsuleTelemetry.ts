@@ -37,6 +37,12 @@ export interface CapsuleBadgeItem {
   icon: IconName
   text: string
   title: string
+  /** 无障碍读屏文案（紧凑图标态无正文时提供完整状态说明） */
+  ariaLabel?: string
+  /** 极简呼吸图标指示态（如 Orca 工作中，避免直白大段文字撑胖胶囊） */
+  compactIndicator?: boolean
+  /** 多并发任务计数角标（>1 时在图标旁极简展示数字） */
+  count?: number
   tone?: 'accent' | 'paused' | 'warn' | 'charging' | 'orca-working' | 'orca-waiting' | 'orca-blocked'
   action?: 'focus-orca' | 'pulse-badge'
 }
@@ -97,6 +103,10 @@ export interface UseCapsuleTelemetryOptions {
   previewFeedback: () => { kind: string; sequence: number } | undefined
   /** 预览页传入的模拟遥测样本。 */
   previewTelemetry: () => TelemetrySnapshot | null | undefined
+  /** 预览页传入的模拟 Orca 状态快照。 */
+  previewOrcaStatus?: () => OrcaStatusSnapshot | null | undefined
+  /** 预览页传入的模拟外设电量列表。 */
+  previewPeripherals?: () => PeripheralBattery[] | null | undefined
   /** 组件是否已卸载。 */
   isDisposed: () => boolean
 }
@@ -145,6 +155,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     geometryMoving,
     previewFeedback,
     previewTelemetry,
+    previewOrcaStatus,
+    previewPeripherals,
     isDisposed
   } = options
 
@@ -179,9 +191,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     const isUrgent = urgent || kind === 'battery-low' || kind === 'battery-critical' || kind === 'gpu-overheat'
     if (isTucked() && !isUrgent) return
     if (!customLabel && !['copied', 'translated', 'translation-error'].includes(kind)) return
-    clearTimeout(feedbackTimer)
-    urgentFeedback.value = isUrgent && !expanded.value
-    feedbackIsError.value =
+    const isError =
       kind === 'translation-error' ||
       kind === 'task-error' ||
       kind === 'task-cancelled' ||
@@ -189,7 +199,16 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       kind === 'battery-low' ||
       kind === 'battery-critical' ||
       kind === 'gpu-overheat'
-    feedbackText.value = customLabel ?? (kind === 'copied' ? '已复制' : kind === 'translated' ? '翻译完成' : '翻译失败')
+    const resolvedLabel = customLabel ?? (kind === 'copied' ? '已复制' : kind === 'translated' ? '翻译完成' : '翻译失败')
+    // 展开态反馈严禁出现在面板顶部抓手区，统一分流至岛内底部轻量内联提示条，绝不弹出独立 Toast 窗。
+    if (expanded.value) {
+      pushToast(resolvedLabel, isError ? 'error' : 'success')
+      return
+    }
+    clearTimeout(feedbackTimer)
+    urgentFeedback.value = isUrgent && !expanded.value
+    feedbackIsError.value = isError
+    feedbackText.value = resolvedLabel
     feedbackTooltip.value = customTooltip ?? ''
     const duration = isUrgent ? 4200 : (kind.startsWith('task-') || kind === 'app-error' ? 3400 : 2400)
     feedbackTimer = setTimeout(() => {
@@ -403,14 +422,35 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       orcaStatus.value.label
     ) {
       const phase = orcaStatus.value.phase
-      list.push({
-        id: 'orca-status',
-        icon: 'bot',
-        text: orcaStatus.value.label,
-        title: orcaStatus.value.tooltip || `${orcaStatus.value.label} · 点击切回 Orca`,
-        tone: phase === 'blocked' ? 'orca-blocked' : phase === 'waiting' ? 'orca-waiting' : 'orca-working',
-        action: 'focus-orca'
-      })
+      const tooltipText = orcaStatus.value.tooltip || `${orcaStatus.value.label} · 点击切回 Orca`
+      if (phase === 'working') {
+        // 工作中改为克制精致的呼吸图标指示器，详细状态保留在悬停 tooltip 中，避免「Orca 思考中」直白文案撑胖胶囊。
+        list.push({
+          id: 'orca-status',
+          icon: 'bot',
+          text: '',
+          compactIndicator: true,
+          count: orcaStatus.value.workingCount > 1 ? orcaStatus.value.workingCount : undefined,
+          ariaLabel: tooltipText,
+          title: tooltipText,
+          tone: 'orca-working',
+          action: 'focus-orca'
+        })
+      } else {
+        const count = phase === 'blocked' ? orcaStatus.value.blockedCount : orcaStatus.value.waitingCount
+        const compactLabel = phase === 'blocked'
+          ? (count > 1 ? `待处理·${count}` : '待处理')
+          : (count > 1 ? `待回复·${count}` : '待回复')
+        list.push({
+          id: 'orca-status',
+          icon: 'bot',
+          text: compactLabel,
+          ariaLabel: tooltipText,
+          title: tooltipText,
+          tone: phase === 'blocked' ? 'orca-blocked' : 'orca-waiting',
+          action: 'focus-orca'
+        })
+      }
     }
     for (const dev of visiblePeripherals.value.slice(0, 2)) {
       const tone = dev.charging ? 'charging' : dev.percent <= 20 ? 'paused' : dev.percent <= 35 ? 'warn' : undefined
@@ -503,6 +543,29 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   watch(previewTelemetry, value => {
     if (!isDesktop) applyTelemetrySample(value ?? null)
   }, { immediate: true })
+
+  if (previewOrcaStatus) {
+    watch(previewOrcaStatus, value => {
+      if (isDesktop) return
+      orcaStatus.value = value ?? {
+        enabled: false,
+        running: false,
+        workingCount: 0,
+        blockedCount: 0,
+        waitingCount: 0,
+        phase: 'idle',
+        label: '',
+        tooltip: ''
+      }
+    }, { immediate: true })
+  }
+
+  if (previewPeripherals) {
+    watch(previewPeripherals, value => {
+      if (isDesktop) return
+      peripheralDevices.value = value ? [...value] : []
+    }, { immediate: true })
+  }
 
   const isNoticeStatus = computed(() => capsuleStatus.value.kind !== 'idle' && capsuleStatus.value.kind !== 'telemetry')
   const orbitActive = computed(() =>

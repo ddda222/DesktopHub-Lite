@@ -35,9 +35,58 @@
 .island .capsule-badge.tone-paused { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); background: var(--danger-weak); }
 .island .capsule-badge.tone-warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 52%, var(--line)); background: var(--warning-weak); }
 .island .capsule-badge.tone-charging { color: var(--success); border-color: color-mix(in srgb, var(--success) 48%, var(--line)); background: var(--success-weak); }
-.island .capsule-badge.tone-orca-working { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 52%, var(--line)); background: var(--accent-weak); }
+.island .capsule-badge.tone-orca-working { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 44%, var(--line)); background: var(--accent-weak); }
 .island .capsule-badge.tone-orca-waiting { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 55%, var(--line)); background: var(--warning-weak); }
 .island .capsule-badge.tone-orca-blocked { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); background: var(--danger-weak); }
+.island .capsule-badge.is-orca-indicator {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  gap: 3px;
+  justify-content: center;
+  border-radius: 999px;
+}
+.island .orca-indicator-core {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+.island .orca-indicator-core svg {
+  position: relative;
+  z-index: 1;
+  animation: orca-icon-breathe 2.2s ease-in-out infinite;
+}
+.island .orca-pulse-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  opacity: 0;
+  pointer-events: none;
+  animation: orca-ring-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.island .capsule-badge.is-orca-indicator.is-reduced .orca-indicator-core svg,
+.island .capsule-badge.is-orca-indicator.is-reduced .orca-pulse-ring {
+  animation: none;
+}
+.island .orca-indicator-count {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes orca-icon-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.68; transform: scale(0.92); }
+}
+@keyframes orca-ring-pulse {
+  0% { opacity: 0.55; transform: scale(0.76); }
+  75% { opacity: 0; transform: scale(1.28); }
+  100% { opacity: 0; transform: scale(1.28); }
+}
 .island .capsule-badge.is-clickable { cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, filter 120ms ease; }
 .island .capsule-badge.is-clickable:hover { filter: brightness(1.12); border-color: currentColor; }
 .island .capsule-pct {
@@ -84,7 +133,8 @@
 .island .capsule-code-btn {
   flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px;
   border-radius: 999px; border: 1px solid var(--accent); background: var(--accent-weak); color: var(--text);
-  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: .04em; cursor: pointer;
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; line-height: 1; cursor: pointer;
+  font-variant-numeric: tabular-nums;
   transform-origin: right center;
   touch-action: manipulation;
   transition: background-color 120ms ease, color 120ms ease;
@@ -108,18 +158,22 @@
 }
 .island .capsule-text {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow: hidden;
-  font-size: 13px; line-height: 18px;
-  font-weight: 600; letter-spacing: .22px; font-variant-numeric: tabular-nums; color: var(--text);
+  font-size: 12px; line-height: 18px;
+  font-weight: 550; letter-spacing: .01em; font-variant-numeric: tabular-nums; color: var(--text);
   padding-left: var(--wing-pad-left, 0px);
   padding-right: var(--wing-pad-right, 0px);
+}
+.island.expanded .capsule-text {
+  pointer-events: none;
 }
 .island .capsule-label {
   display: inline-flex; align-items: center; gap: 5px;
   min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-.island .capsule-label.is-telemetry { gap: 4px; font-size: 12px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.island .capsule-label.is-telemetry { gap: 4px; font-size: 12px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .island .capsule-status-text {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; font-weight: 550; line-height: 18px;
 }
 .island .capsule-project-name {
   flex-shrink: 0; font-weight: 700; white-space: nowrap; color: var(--text);
@@ -290,7 +344,7 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-.island .capsule-text.feedback { font-size: 12px; letter-spacing: .2px; }
+.island .capsule-text.feedback { font-size: 12px; font-weight: 550; letter-spacing: .01em; }
 .island .capsule-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .island .grip {
   position: absolute; width: 32px; height: 3px; border-radius: 8px;
@@ -299,7 +353,7 @@
 }
 .island.expanded .grip { opacity: .28; transform: scaleX(1); transition-delay: calc(var(--geometry-time) * .18); }
 .island.expanded .capsule:hover .grip { opacity: .62; transform: scaleX(1.12); }
-.island .capsule.has-feedback .grip { opacity: 0; }
+.island:not(.expanded) .capsule.has-feedback .grip { opacity: 0; }
 
 /* 展开内容容器、工具栏、信号胶囊与窗口控制 */
 .island .expanded-content {
@@ -628,18 +682,17 @@
   text-overflow: ellipsis;
 }
 
-/* ==================== 展开态自绘右键菜单（严守 HRGN 内边界，无 filter: blur()） ==================== */
+/* ==================== 自绘右键菜单（严守 HRGN 内边界，无 filter: blur()，严禁极矮滚动条裁切） ==================== */
 .island .island-ctx-menu {
   position: absolute;
   z-index: 60;
-  min-width: 116px;
+  min-width: 128px;
   width: max-content;
   padding: 5px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: visible;
   border-radius: 11px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
@@ -649,14 +702,19 @@
 .island .island-ctx-menu.is-app-menu {
   min-width: 184px;
   width: 196px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .island .island-ctx-menu.is-compact-top {
   min-width: 0;
+  height: auto;
   flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
-  padding: 3px 4px;
+  padding: 2px 4px;
   gap: 3px;
-  overflow-y: hidden;
+  overflow: visible;
+  border-radius: 9px;
 }
 .island .island-ctx-menu.is-compact-top .island-ctx-item {
   width: auto;
@@ -664,6 +722,7 @@
   padding: 2px 8px;
   gap: 5px;
   font-size: 11.5px;
+  line-height: 1;
   white-space: nowrap;
 }
 .island .island-ctx-head {

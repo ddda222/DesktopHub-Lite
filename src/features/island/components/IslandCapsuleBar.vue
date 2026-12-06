@@ -74,7 +74,7 @@ const emit = defineEmits<{
   <div class="capsule-bar" :class="{ 'has-quick-code': showQuickOcr || showQuickCode }">
     <button
       class="capsule"
-      :class="{ 'has-feedback': isNoticeStatus }"
+      :class="{ 'has-feedback': !expanded && isNoticeStatus }"
       type="button"
       :aria-expanded="expanded"
       :title="expanded ? '单击收起 · 按住拖动位置' : (capsuleStatus.tooltip || '单击展开 · 滚轮调音')"
@@ -83,12 +83,14 @@ const emit = defineEmits<{
       aria-description="按住拖动位置，单击展开或收起"
       @pointerdown.stop="emit('beginWindowDrag', $event)"
       @click="emit('activateCapsule', $event)"
-      @contextmenu.prevent
     >
       <span
         :ref="el => bindCapsuleTextEl(el as HTMLElement | null)"
         class="capsule-text"
-        :class="{ feedback: isNoticeStatus }"
+        :class="{
+          feedback: !expanded && isNoticeStatus,
+          'is-transient': !expanded && (capsuleStatus.kind === 'quick-ocr' || capsuleStatus.kind === 'feedback')
+        }"
         aria-hidden="true"
       >
         <span v-if="telemetry && !expanded" class="telemetry-led" :class="capsuleStatus.kind" />
@@ -172,12 +174,29 @@ const emit = defineEmits<{
             v-for="badge in capsuleBadges"
             :key="badge.id"
             class="capsule-badge"
-            :class="[badge.tone ? `tone-${badge.tone}` : '', { 'is-clickable': badge.action === 'focus-orca' || badge.action === 'pulse-badge' }]"
+            :class="[
+              badge.tone ? `tone-${badge.tone}` : '',
+              {
+                'is-clickable': badge.action === 'focus-orca' || badge.action === 'pulse-badge',
+                'is-orca-indicator': !!badge.compactIndicator,
+                'is-reduced': motionReduced
+              }
+            ]"
             :title="badge.title"
+            :aria-label="badge.ariaLabel || badge.title"
             @pointerdown="badge.action ? $event.stopPropagation() : undefined"
             @click="badge.action === 'focus-orca' ? ($event.stopPropagation(), emit('focusOrcaFromBadge')) : badge.action === 'pulse-badge' ? ($event.stopPropagation(), emit('pulseBadgeAction')) : undefined"
           >
-            <Icon :name="badge.icon" :size="11" />{{ badge.text }}
+            <template v-if="badge.compactIndicator">
+              <span class="orca-indicator-core" aria-hidden="true">
+                <Icon :name="badge.icon" :size="12" />
+                <span class="orca-pulse-ring" />
+              </span>
+              <span v-if="badge.count && badge.count > 1" class="orca-indicator-count">{{ badge.count > 99 ? '99+' : badge.count }}</span>
+            </template>
+            <template v-else>
+              <Icon :name="badge.icon" :size="11" />{{ badge.text }}
+            </template>
           </span>
         </span>
         <span v-if="variant === 'mecha' && !expanded && !capsuleBadges.length" class="mecha-ribs"><i /><i /><i /></span>

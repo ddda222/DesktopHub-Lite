@@ -1,52 +1,126 @@
 import { reactive } from 'vue'
 import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
+import {
+  createBrowserFilePreview,
+  detectPreviewCategory,
+  type FilePreview,
+  type FilePreviewKind,
+  type SheetPreview
+} from './filePreviewFormat'
 
+export type { FilePreview, FilePreviewKind, SheetPreview }
 export interface ShelfItem { id: string; path: string; name: string; isDir: boolean; available: boolean }
 interface ShelfSnapshot { entries: ShelfItem[]; undoCount: number }
-export interface FilePreview {
-  kind: 'image' | 'text' | 'folder' | 'info'
-  size: number | null
-  modifiedMs: number | null
-  text: string | null
-  dataUri: string | null
-  notice: string | null
-}
+
 export const shelf = reactive({
-  entries: [] as ShelfItem[], busy: false, activity: '', message: '', error: '', undoCount: 0,
-  previewItem: null as ShelfItem | null, preview: null as FilePreview | null, previewLoading: false, previewError: ''
+  entries: [] as ShelfItem[],
+  busy: false,
+  activity: '',
+  message: '',
+  error: '',
+  undoCount: 0,
+  previewItem: null as ShelfItem | null,
+  preview: null as FilePreview | null,
+  previewLoading: false,
+  previewError: '',
+  /** 网页端 Quick Look 居中浮层当前预览条目 ID（桌面端走独立 quick-look 窗口，不撑大灵动岛） */
+  quickLookOpen: false
 })
+
 let refreshSeq = 0
 let previewSeq = 0
-// 浏览器样稿的撤销只存在内存里，不访问用户文件。
+
+// 浏览器样稿与网页真实本地文件仅驻留内存，不访问文件系统之外的数据。
 const sampleHistory: { index: number; item: ShelfItem }[][] = []
 export interface ShelfPreviewSample { item: ShelfItem; preview: FilePreview }
 const samplePreviews = new Map<string, FilePreview>()
+const browserLocalFiles = new Map<string, File>()
+const createdObjectUrls = new Map<string, string>()
+
+function revokeItemObjectUrl(id: string): void {
+  const url = createdObjectUrls.get(id)
+  if (url) {
+    URL.revokeObjectURL(url)
+    createdObjectUrls.delete(id)
+  }
+}
+
+function revokeAllObjectUrls(): void {
+  for (const url of createdObjectUrls.values()) {
+    URL.revokeObjectURL(url)
+  }
+  createdObjectUrls.clear()
+}
+
 export function loadBrowserShelfSamples(samples: ShelfPreviewSample[]): void {
   if (isDesktop) return
   closeShelfPreview()
+  revokeAllObjectUrls()
   sampleHistory.length = 0
   samplePreviews.clear()
+  browserLocalFiles.clear()
   for (const sample of samples) samplePreviews.set(sample.item.id, sample.preview)
-  Object.assign(shelf, { entries: samples.map(sample => ({ ...sample.item })), undoCount: 0, busy: false, activity: '', message: '', error: '' })
+  Object.assign(shelf, {
+    entries: samples.map(sample => ({ ...sample.item })),
+    undoCount: 0,
+    busy: false,
+    activity: '',
+    message: '',
+    error: ''
+  })
 }
+
+/** 网页端接收真实拖入或选择的本地 File 对象，入站中转列表并支持立即 Quick Look 预览。 */
+export function addBrowserLocalFiles(fileList: FileList | File[]): number {
+  if (isDesktop) return 0
+  const files = Array.from(fileList ?? [])
+  if (!files.length) return 0
+  let added = 0
+  const nextEntries = [...shelf.entries]
+  for (const file of files) {
+    const id = `web-file-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const detected = detectPreviewCategory(file.name, false)
+    browserLocalFiles.set(id, file)
+    nextEntries.unshift({
+      id,
+      name: file.name,
+      path: `本地上传 · ${detected.badge} · ${(file.size / 1024).toFixed(1)} KiB`,
+      isDir: false,
+      available: true
+    })
+    added += 1
+  }
+  shelf.entries = nextEntries
+  shelf.error = ''
+  shelf.message = added > 0 ? `已暂存 ${added} 个本地文件，单击即可多格式快速预览` : ''
+  return added
+}
+
 function applySnapshot(result: ShelfSnapshot): void {
   shelf.entries = result.entries
   shelf.undoCount = result.undoCount
-  if (shelf.previewItem && !result.entries.some(item => item.id === shelf.previewItem?.id)) closeShelfPreview()
+  if (shelf.previewItem && !result.entries.some(item => item.id === shelf.previewItem?.id)) {
+    closeShelfPreview()
+  }
 }
+
 export async function refreshShelf(): Promise<void> {
   if (!isDesktop) return
   const seq = ++refreshSeq
   try {
     const result = await invokeHost<ShelfSnapshot>('list_shelf_files')
     if (seq === refreshSeq) applySnapshot(result)
-  } catch (error) { if (seq === refreshSeq) shelf.error = String(error) }
+  } catch (error) {
+    if (seq === refreshSeq) shelf.error = String(error)
+  }
 }
+
 export async function subscribeShelf(): Promise<() => void> {
   const stop = await listenHost('file-shelf-changed', () => { void refreshShelf() })
   await refreshShelf()
   return stop
 }
+
 export async function addShelfFiles(paths: string[]): Promise<void> {
   if (!paths.length || !isDesktop || shelf.busy) return
   shelf.error = ''; shelf.busy = true; shelf.activity = '正在暂存'
@@ -58,6 +132,7 @@ export async function addShelfFiles(paths: string[]): Promise<void> {
   } catch (error) { shelf.error = String(error) }
   finally { shelf.busy = false; shelf.activity = '' }
 }
+
 export async function removeShelfFiles(ids: string[]): Promise<void> {
   if (shelf.busy || !ids.length) return
   shelf.error = ''; shelf.busy = true; shelf.activity = '正在移出'
@@ -76,6 +151,7 @@ export async function removeShelfFiles(ids: string[]): Promise<void> {
   } catch (error) { shelf.error = String(error) }
   finally { shelf.busy = false; shelf.activity = '' }
 }
+
 export async function undoShelfRemove(): Promise<void> {
   if (shelf.busy || !shelf.undoCount) return
   shelf.error = ''; shelf.busy = true; shelf.activity = '正在恢复'
@@ -95,20 +171,98 @@ export async function undoShelfRemove(): Promise<void> {
   } catch (error) { shelf.error = String(error) }
   finally { shelf.busy = false; shelf.activity = '' }
 }
+
 export async function openShelfPreview(item: ShelfItem): Promise<void> {
   const seq = ++previewSeq
-  shelf.previewItem = item; shelf.preview = null; shelf.previewError = ''; shelf.previewLoading = true
+  shelf.previewItem = item
+  shelf.preview = null
+  shelf.previewError = ''
+  shelf.previewLoading = true
   try {
     if (!isDesktop && !item.available) throw new Error('原文件已移动或删除（模拟状态）')
-    const preview = isDesktop ? await invokeHost<FilePreview>('preview_shelf_file', { id: item.id }) : samplePreviews.get(item.id) ?? {
-      kind: item.isDir ? 'folder' : 'info', size: null, modifiedMs: null, text: null, dataUri: null,
-      notice: '浏览器样稿不读取本机文件，请在桌面版查看内容'
-    } as FilePreview
+    let preview: FilePreview
+    if (isDesktop) {
+      preview = await invokeHost<FilePreview>('preview_shelf_file', { id: item.id })
+    } else if (browserLocalFiles.has(item.id)) {
+      const cached = samplePreviews.get(item.id)
+      if (cached) {
+        preview = cached
+      } else {
+        const file = browserLocalFiles.get(item.id)!
+        const parsed = await createBrowserFilePreview(file)
+        if (parsed.objectUrl) {
+          revokeItemObjectUrl(item.id)
+          createdObjectUrls.set(item.id, parsed.objectUrl)
+        }
+        samplePreviews.set(item.id, parsed.preview)
+        preview = parsed.preview
+      }
+    } else {
+      preview = samplePreviews.get(item.id) ?? {
+        kind: item.isDir ? 'folder' : 'info',
+        size: null,
+        modifiedMs: null,
+        text: null,
+        dataUri: null,
+        notice: '浏览器样稿未绑定该文件内容，可拖入本地文件实时预览'
+      }
+    }
     if (seq === previewSeq) shelf.preview = preview
-  } catch (error) { if (seq === previewSeq) shelf.previewError = error instanceof Error ? error.message : String(error) }
-  finally { if (seq === previewSeq) shelf.previewLoading = false }
+  } catch (error) {
+    if (seq === previewSeq) shelf.previewError = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (seq === previewSeq) shelf.previewLoading = false
+  }
 }
+
+/** 触发 Quick Look 轻量居中预览：桌面端打开独立居中窗口不撑大灵动岛，网页端弹出居中模态层。 */
+export async function openQuickLook(item: ShelfItem): Promise<void> {
+  if (isDesktop) {
+    try {
+      await invokeHost('open_quick_look', { id: item.id })
+    } catch (error) {
+      shelf.error = String(error)
+    }
+    return
+  }
+  shelf.quickLookOpen = true
+  await openShelfPreview(item)
+}
+
+/** 切换到中转列表中的上一个/下一个条目进行 Quick Look 预览。 */
+export async function stepQuickLook(delta: 1 | -1): Promise<void> {
+  if (!shelf.entries.length || !shelf.previewItem) return
+  const idx = shelf.entries.findIndex(item => item.id === shelf.previewItem?.id)
+  if (idx < 0) return
+  const nextIdx = (idx + delta + shelf.entries.length) % shelf.entries.length
+  const nextItem = shelf.entries[nextIdx]
+  if (nextItem) await openShelfPreview(nextItem)
+}
+
+/** 用系统默认程序打开中转条目（网页端优雅降级提示或触发下载）。 */
+export async function openShelfFileWithSystem(item: ShelfItem): Promise<string | null> {
+  if (isDesktop) {
+    await invokeHost('open_shelf_file', { id: item.id })
+    return null
+  }
+  const file = browserLocalFiles.get(item.id)
+  if (file) {
+    const url = URL.createObjectURL(file)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = file.name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return '已通过浏览器触发原文件下载（桌面版直接调用系统默认程序打开）'
+  }
+  return '系统默认程序打开仅在桌面版可用；当前为网页预览模式'
+}
+
 export function closeShelfPreview(): void {
   ++previewSeq
-  shelf.previewItem = null; shelf.preview = null; shelf.previewLoading = false; shelf.previewError = ''
+  shelf.quickLookOpen = false
+  shelf.previewItem = null
+  shelf.preview = null
+  shelf.previewLoading = false
+  shelf.previewError = ''
 }

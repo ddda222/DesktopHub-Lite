@@ -33,6 +33,10 @@
   border-style: dashed;
   font-family: var(--font-mono);
 }
+.island.variant-blueprint .capsule-badge.is-orca-indicator .orca-pulse-ring {
+  border-radius: 1px;
+  border-style: dashed;
+}
 .island .bp-tag {
   padding: 1px 5px;
   font-size: 10px;

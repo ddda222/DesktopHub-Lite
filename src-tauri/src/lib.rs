@@ -42,6 +42,7 @@ mod task_runner;
 mod telemetry;
 mod translation;
 mod file_preview;
+mod quick_look;
 mod windows;
 mod wechat;
 
@@ -1421,6 +1422,7 @@ pub fn run() {
             let shortcuts = store.read(desktop_support::SHORTCUTS_FILE).unwrap_or_default();
 
             app.manage(image_preview::Previews::default());
+            app.manage(quick_look::QuickLookState::default());
             app.manage(task_runner::TaskRunner::default());
             app.manage(approvals::Approvals::default());
             app.manage(mail::Mail::load(&store));
@@ -1669,6 +1671,9 @@ pub fn run() {
             file_shelf::remove_shelf_files,
             file_shelf::undo_shelf_remove,
             file_preview::preview_shelf_file,
+            file_preview::open_shelf_file,
+            quick_look::open_quick_look,
+            quick_look::quick_look_target,
             file_shelf::pick_shelf_files,
             file_shelf::reveal_shelf_file,
             file_shelf::drag_shelf_files,

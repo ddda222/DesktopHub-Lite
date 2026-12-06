@@ -25,6 +25,7 @@ import type { IslandVariant } from '../motion/LiquidSkin.vue'
 import type { NotchAnchor } from '../notchPath'
 import type { CapsuleStatusView } from './useCapsuleTelemetry'
 import { CLEAR_RESTING_LAYER_PROPS, SPLIT_GAP } from './useIslandLayout'
+import { shouldHideCapsuleTopText } from '../capsuleLayoutRules'
 
 export interface DismissDragSession {
   pointerId: number
@@ -1261,7 +1262,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
     applyShellImmediate()
     if (capsuleTextEl.value) {
-      const hide = expanded.value && (isSplit.value ? !blockingApproval.value : !isNoticeStatus.value)
+      // 展开态顶部抓手区严禁展示任何状态文案，统一由模块内部或底部内联提示条承载。
+      const hide = shouldHideCapsuleTopText(expanded.value)
       if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96 })
       else clearRestingLayerProps(capsuleTextEl.value, 1)
     }
@@ -1359,12 +1361,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
   }, { flush: 'post' })
 
-  watch([expanded, isNoticeStatus, isSplit, () => !!blockingApproval.value], ([open, notice, splitMode, hasApproval]) => {
+  watch([expanded, isNoticeStatus, isSplit, () => !!blockingApproval.value], ([open]) => {
     const el = capsuleTextEl.value
     if (!el) return
     capsuleTween?.kill()
-    // split 模式展开时（非审批态）母舰顶栏切为功能页签导航，胶囊文本让位隐藏。
-    const hide = open && (splitMode ? !hasApproval : !notice)
+    // 展开态顶部区域一律隐藏胶囊文本，禁止任何状态提示出现在展开面板顶部。
+    const hide = shouldHideCapsuleTopText(open)
     const spec = capsuleTextTransition.value
     if (motionReduced.value) {
       if (hide) gsap.set(el, { opacity: 0, y: -3, scale: 0.96 })
@@ -1574,7 +1576,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   onMounted(() => {
     applyShellImmediate()
     if (capsuleTextEl.value) {
-      const hide = expanded.value && (isSplit.value ? !blockingApproval.value : !isNoticeStatus.value)
+      // 展开态顶部抓手区严禁展示任何状态文案，统一由模块内部或底部内联提示条承载。
+      const hide = shouldHideCapsuleTopText(expanded.value)
       if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96 })
       else clearRestingLayerProps(capsuleTextEl.value, 1)
     }

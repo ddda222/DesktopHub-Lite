@@ -32,6 +32,7 @@ mailparse = "0.18"
 dom_query = "0.28"
 regex = "1"
 uuid = { version = "1", features = ["v4"] }
+calamine = "0.39"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 

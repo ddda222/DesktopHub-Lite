@@ -25,6 +25,7 @@ import type { TelemetrySnapshot } from './telemetryReadout'
 import ClipboardPopover from '@/features/clipboard/ClipboardPopover.vue'
 import TranslationPanel from '@/features/translation/TranslationPanel.vue'
 import FileShelf from '@/features/files/FileShelf.vue'
+import { addBrowserLocalFiles } from '@/features/files/shelf'
 import AudioMixer from '@/features/audio/AudioMixer.vue'
 import PackConsole from '@/features/pack/PackConsole.vue'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
@@ -35,6 +36,7 @@ import {
   isDarkTheme,
   openSettings,
   pushToast,
+  selectIslandPage,
   setCategory,
   startScreenOcr,
   state,
@@ -62,6 +64,10 @@ const props = defineProps<{
   previewCue?: IslandCue
   previewTelemetry?: TelemetrySnapshot | null
   previewMail?: MailNotice[]
+  previewOrcaStatus?: import('@/lib/desktop/desktop').OrcaStatusSnapshot | null
+  previewPeripherals?: import('@/lib/desktop/desktop').PeripheralBattery[] | null
+  previewQuickOcr?: QuickImageOcrPayload | null
+  previewOrcaActivities?: OrcaActivityRecord[] | null
 }>()
 
 // 壳层与子组件透传 DOM 引用
@@ -280,8 +286,22 @@ const capsule = useCapsuleTelemetry({
   isOrcaAccountCardOpen: () => orcaAccountCardOpen.value,
   quickOcrClip, quickMailCode, newMail, mailSummary, receivingFiles, runTask, runLog, runElapsed,
   motionReduced, geometryMoving, previewFeedback: () => props.previewFeedback, previewTelemetry: () => props.previewTelemetry,
+  previewOrcaStatus: () => props.previewOrcaStatus,
+  previewPeripherals: () => props.previewPeripherals,
   isDisposed: () => disposed
 })
+
+if (!isDesktop) {
+  watch(() => props.previewQuickOcr, val => {
+    quickOcrClip.value = val ? { ...val } : null
+  }, { immediate: true })
+  watch(() => props.previewOrcaActivities, val => {
+    if (Array.isArray(val)) {
+      orcaActivities.value = val.map(item => ({ ...item }))
+      selectedOrcaActivityId.value = val[0]?.id ?? null
+    }
+  }, { immediate: true })
+}
 
 const orca = useOrcaAccounts({
   isDesktop, expanded, orcaAccountCardOpen, isTucked: () => tucked.value, blockingApproval,
@@ -296,6 +316,8 @@ const orca = useOrcaAccounts({
 })
 
 /* ==================== 2. 布局、预算与方案 A 光标避让 Composables ==================== */
+/** 提前声明右键菜单展开标记，消除 useIslandLayout 与 useIslandContextMenu 间的初始化先后顺序依赖。 */
+const contextMenuOpen = ref(false)
 const layout = useIslandLayout({
   isDesktop, variant, telemetry, appearance: capsule.appearance,
   expanded, tucked, motionReduced, geometryMoving, closingFromExpanded, availableWidth, page, paneDir,
@@ -309,6 +331,7 @@ const layout = useIslandLayout({
   capsuleBadges: capsule.capsuleBadges, feedbackText: capsule.feedbackText,
   telemetryPrefs: capsule.telemetryPrefs, telemetryReadout: capsule.telemetryReadout,
   telemetryStyle: capsule.telemetryStyle, orbitActive: capsule.orbitActive,
+  isContextMenuOpen: () => contextMenuOpen.value,
   getDodgeStageMinWidth: () => dodgeStageMinWidth.value,
   getEffectiveDodgeOffsetPx: () => dodge.effectiveDodgeOffsetPx.value,
   isDodgeVisualActive: () => dodge.dodgeVisualActive.value
@@ -340,8 +363,10 @@ layout.initViewportSize()
 
 /* ==================== 3. 右键菜单、应用拖拽、交互手势与 HRGN 几何 Composables ==================== */
 const ctx = useIslandContextMenu({
-  isDesktop, element, panel, topShellEl, cardShellEl, expanded, hovering, keepCapsuleVisible,
-  isNotch, isSplit, islandShape, topEarMetrics, page, appSearch,
+  isDesktop, element, panel, topShellEl, cardShellEl, expanded, tucked, hovering, keepCapsuleVisible,
+  isNotch, isSplit, islandShape, topEarMetrics,
+  visibleHeight: layout.visibleHeight, splitCardHeight: layout.splitCardHeight, topShellWidth: layout.topShellWidth,
+  page, appSearch,
   blockingApproval, viewingMail, viewingOrcaActivity, ocrPanelOpen,
   peripheralDevices: capsule.peripheralDevices, orcaStatus: capsule.orcaStatus,
   isAppDragActive: () => drag.appDrag.value.active,
@@ -354,6 +379,9 @@ const ctx = useIslandContextMenu({
   showFeedback: (...args) => capsule.showFeedback(...args),
   isDisposed: () => disposed
 })
+watch(() => ctx.contextMenu.value.open, open => {
+  contextMenuOpen.value = open
+}, { immediate: true })
 
 const drag = useAppDragReorder({
   appGridEl, cardShellEl, expanded, page, viewingMail, viewingOrcaActivity, ocrPanelOpen, blockingApproval,
@@ -426,6 +454,39 @@ const geometry = useIslandGeometry({
 const { splitCardVisible } = geometry
 dodge.startDodgeContextSync()
 
+function onWebIslandDragOver(event: DragEvent): void {
+  if (isDesktop) return
+  if (!event.dataTransfer?.types?.includes('Files')) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'copy'
+  receivingFiles.value = true
+  if (!expanded.value) {
+    void selectIslandPage('files', false)
+    interaction.expand(true, true)
+  } else if (page.value !== 'files') {
+    void selectIslandPage('files', false)
+  }
+}
+
+function onWebIslandDragLeave(event: DragEvent): void {
+  if (isDesktop) return
+  const related = event.relatedTarget as Node | null
+  if (related && element.value?.contains(related)) return
+  receivingFiles.value = false
+}
+
+function onWebIslandDrop(event: DragEvent): void {
+  if (isDesktop) return
+  receivingFiles.value = false
+  const files = event.dataTransfer?.files
+  if (!files?.length) return
+  event.preventDefault()
+  event.stopPropagation()
+  void selectIslandPage('files', false)
+  if (!expanded.value) interaction.expand(true, true)
+  addBrowserLocalFiles(files)
+}
+
 function updateTheme(): void {
   dark.value = isDarkTheme()
   variant.value = resolveVariant()
@@ -476,6 +537,9 @@ onBeforeUnmount(() => {
       @pointerdown="pressed = true"
       @compositionstart="composing = true"
       @compositionend="composing = false"
+      @dragover="onWebIslandDragOver"
+      @dragleave="onWebIslandDragLeave"
+      @drop="onWebIslandDrop"
     >
       <button v-if="!revealed" class="tuck-trigger" type="button" aria-label="展开灵动岛" @click="interaction.expand(true, true)">
         <span v-if="pulse.hasHairlinePulseDot.value" class="tuck-pulse-dot" :class="pulse.silentPulseBadge.value ? `tone-${pulse.silentPulseBadge.value.tone}` : 'tone-success'" aria-hidden="true" />
@@ -747,7 +811,7 @@ onBeforeUnmount(() => {
         </div>
 
         <IslandContextMenu
-          :expanded="expanded" :context-menu="ctx.contextMenu.value"
+          :expanded="expanded" :tucked="tucked" :context-menu="ctx.contextMenu.value"
           :context-menu-app="ctx.contextMenuApp.value" :context-menu-categories="ctx.contextMenuCategories.value"
           :keep-capsule-visible="keepCapsuleVisible" :normalized-app-category-id="ctx.normalizedAppCategoryId"
           :bind-context-menu-el="el => (ctx.contextMenuEl.value = el)"

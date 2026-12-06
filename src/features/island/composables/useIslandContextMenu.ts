@@ -44,6 +44,8 @@ export interface UseIslandContextMenuOptions {
   cardShellEl: Ref<HTMLElement | null>
   /** 当前是否处于展开态。 */
   expanded: ComputedRef<boolean>
+  /** 当前是否处于细线收起态。 */
+  tucked: ComputedRef<boolean>
   /** 当前鼠标是否悬停在灵动岛上。 */
   hovering: Ref<boolean>
   /** 收起态胶囊常驻开关。 */
@@ -56,6 +58,12 @@ export interface UseIslandContextMenuOptions {
   islandShape: ComputedRef<IslandShape>
   /** 贴顶肩部耳翼几何尺寸。 */
   topEarMetrics: ComputedRef<{ earLeft: number; earRight: number }>
+  /** 面板目标高度（用于展开动画途中兜底，防止测到过渡瞬间极矮高度而压扁菜单）。 */
+  visibleHeight: ComputedRef<number>
+  /** split 卡片目标高度。 */
+  splitCardHeight: ComputedRef<number>
+  /** 顶壳目标宽度（用于收起态水平菜单随胶囊拓宽实时重定位）。 */
+  topShellWidth: ComputedRef<number>
   /** 当前灵动岛功能页。 */
   page: ComputedRef<string>
   /** 启动台应用搜索关键字。 */
@@ -104,12 +112,16 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     topShellEl,
     cardShellEl,
     expanded,
+    tucked,
     hovering,
     keepCapsuleVisible,
     isNotch,
     isSplit,
     islandShape,
     topEarMetrics,
+    visibleHeight,
+    splitCardHeight,
+    topShellWidth,
     page,
     appSearch,
     blockingApproval,
@@ -186,10 +198,10 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     const earR = (isNotch.value || (isSplit.value && host === 'top')) ? Math.ceil(topEarMetrics.value.earRight) : 0
     if (host === 'top') {
       return {
-        top: 4,
-        right: earR + 8,
-        bottom: 4,
-        left: earL + 8
+        top: 2,
+        right: earR + 6,
+        bottom: 2,
+        left: earL + 6
       }
     }
     return {
@@ -197,6 +209,25 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
       right: earR + 8,
       bottom: 22,
       left: earL + 8
+    }
+  }
+
+  function expectedHostDimensions(host: 'panel' | 'card' | 'top', hostRect: DOMRect): { width: number; height: number } {
+    if (host === 'top') {
+      return {
+        width: Math.max(hostRect.width, topShellWidth.value),
+        height: hostRect.height
+      }
+    }
+    if (host === 'card') {
+      return {
+        width: hostRect.width,
+        height: Math.max(hostRect.height, splitCardHeight.value)
+      }
+    }
+    return {
+      width: Math.max(hostRect.width, topShellWidth.value),
+      height: Math.max(hostRect.height, expanded.value ? visibleHeight.value : hostRect.height)
     }
   }
 
@@ -208,27 +239,36 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     const panelRect = panelEl.getBoundingClientRect()
     const hostRect = hostEl.getBoundingClientRect()
     if (hostRect.width <= 0 || hostRect.height <= 0) return
+    const dims = expectedHostDimensions(contextMenu.value.host, hostRect)
     const estimated = estimateContextMenuSize(contextMenu.value.mode, contextMenu.value.host)
     const measuredW = contextMenuEl.value?.offsetWidth || estimated.width
     const measuredH = contextMenuEl.value?.offsetHeight || estimated.height
     const pos = computeContextMenuPosition({
       anchorX: contextMenu.value.anchorX,
       anchorY: contextMenu.value.anchorY,
-      containerWidth: hostRect.width,
-      containerHeight: hostRect.height,
+      containerWidth: dims.width,
+      containerHeight: dims.height,
       menuWidth: measuredW,
       menuHeight: measuredH,
       padding: contextMenuSafePadding(contextMenu.value.host)
     })
     contextMenu.value.left = Math.round((hostRect.left - panelRect.left) + pos.left)
-    contextMenu.value.top = Math.round((hostRect.top - panelRect.top) + pos.top)
-    contextMenu.value.maxWidth = pos.maxWidth
-    contextMenu.value.maxHeight = pos.maxHeight
+    // 收起态水平紧凑菜单垂直居中落入胶囊内部，杜绝被 32–44px 胶囊裁切或挤出滚动条。
+    if (contextMenu.value.host === 'top') {
+      const centeredTop = Math.max(2, Math.round((hostRect.height - measuredH) / 2))
+      contextMenu.value.top = Math.round((hostRect.top - panelRect.top) + centeredTop)
+      contextMenu.value.maxWidth = pos.maxWidth
+      contextMenu.value.maxHeight = Math.max(32, Math.round(hostRect.height))
+    } else {
+      contextMenu.value.top = Math.round((hostRect.top - panelRect.top) + pos.top)
+      contextMenu.value.maxWidth = pos.maxWidth
+      contextMenu.value.maxHeight = pos.maxHeight
+    }
   }
 
   function onIslandContextMenu(event: MouseEvent): void {
-    // 仅在灵动岛展开态接管右键菜单；收起态胶囊沿用原快捷操作条。
-    if (!expanded.value) return
+    // 细线隐藏态不弹自绘菜单；收起态胶囊与展开态面板均完整接管右键菜单。
+    if (tucked.value) return
     // 拖拽进行中点右键：立即取消拖拽并拦截原生菜单，绝不误提交排序或弹出干扰菜单。
     if (isAppDragActive() || isAppDragTracking()) {
       event.preventDefault()
@@ -247,18 +287,22 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     const panelEl = panel.value
     if (!panelEl) return
 
-    // 按三形态 HRGN 精确选择挂载与定位容器：
-    // - floating / notch 一体形态：整块 panel 同属一块连续 HRGN，顶栏与正文均就地弹出；
-    // - split 贴顶分层形态：顶栏锚定在 topShellEl 内弹紧凑刷新菜单，下方卡片锚定在 cardShellEl 内，绝不跨 8px 缝隙跳变。
+    // 按展开态/收起态与三形态 HRGN 精确选择挂载与定位容器：
+    // - 收起态（全形态）：锚定 topShellEl，渲染单行水平紧凑菜单（常驻胶囊 + 刷新），完整落入收起胶囊 HRGN；
+    // - 展开态 floating / notch：整块 panel 同属连续 HRGN，就地弹出完整纵向菜单；
+    // - 展开态 split：无论右键顶栏还是卡片，一律锚定在高度充足的 cardShellEl 内弹出完整纵向菜单，彻底杜绝顶栏 44px 压扁成极矮滚动框。
     let host: 'panel' | 'card' | 'top' = 'panel'
+    let forcedAnchorY: number | null = null
     const targetNode = event.target instanceof Node ? event.target : null
-    if (isSplit.value) {
-      if (targetNode && topShellEl.value?.contains(targetNode)) {
-        host = 'top'
-      } else if (targetNode && cardShellEl.value?.contains(targetNode)) {
+    if (!expanded.value) {
+      host = 'top'
+    } else if (isSplit.value) {
+      if (targetNode && cardShellEl.value?.contains(targetNode)) {
         host = 'card'
+      } else if (targetNode && topShellEl.value?.contains(targetNode) && cardShellEl.value) {
+        host = 'card'
+        forcedAnchorY = 8
       } else {
-        // 透明桥接缝隙仅屏蔽原生菜单，不跨区弹窗。
         closeContextMenu()
         return
       }
@@ -268,10 +312,11 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     if (!hostEl) return
     const panelRect = panelEl.getBoundingClientRect()
     const hostRect = hostEl.getBoundingClientRect()
+    const dims = expectedHostDimensions(host, hostRect)
     const anchorX = event.clientX - hostRect.left
-    const anchorY = event.clientY - hostRect.top
+    const anchorY = forcedAnchorY ?? (event.clientY - hostRect.top)
 
-    const onAppsPage = host !== 'top' && page.value === 'applications' && !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value && !blockingApproval.value
+    const onAppsPage = expanded.value && host !== 'top' && page.value === 'applications' && !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value && !blockingApproval.value
     const tileEl = onAppsPage && event.target instanceof Element
       ? event.target.closest<HTMLElement>('.app-tile[data-app-id]')
       : null
@@ -283,12 +328,15 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     const pos = computeContextMenuPosition({
       anchorX,
       anchorY,
-      containerWidth: hostRect.width,
-      containerHeight: hostRect.height,
+      containerWidth: dims.width,
+      containerHeight: dims.height,
       menuWidth: estimated.width,
       menuHeight: estimated.height,
       padding: contextMenuSafePadding(host)
     })
+    const initialTop = host === 'top'
+      ? Math.round((hostRect.top - panelRect.top) + Math.max(2, Math.round((hostRect.height - estimated.height) / 2)))
+      : Math.round((hostRect.top - panelRect.top) + pos.top)
     contextMenu.value = {
       open: true,
       mode,
@@ -297,9 +345,9 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
       anchorX,
       anchorY,
       left: Math.round((hostRect.left - panelRect.left) + pos.left),
-      top: Math.round((hostRect.top - panelRect.top) + pos.top),
+      top: initialTop,
       maxWidth: pos.maxWidth,
-      maxHeight: pos.maxHeight
+      maxHeight: host === 'top' ? Math.max(32, Math.round(hostRect.height)) : pos.maxHeight
     }
     void nextTick(repositionContextMenu)
   }
@@ -411,10 +459,18 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     }
   }
 
-  watch(expanded, value => {
-    if (!value) {
+  watch(expanded, (value, prev) => {
+    if (value !== prev) {
       closeContextMenu()
       cancelAppDrag(true)
+    }
+  })
+  watch(tucked, value => {
+    if (value) closeContextMenu()
+  })
+  watch([visibleHeight, splitCardHeight, topShellWidth], () => {
+    if (contextMenu.value.open) {
+      void nextTick(repositionContextMenu)
     }
   })
   watch(() => state.ui.activeCategoryId, () => {

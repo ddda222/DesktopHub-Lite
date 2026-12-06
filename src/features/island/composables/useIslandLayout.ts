@@ -8,6 +8,7 @@ import { getMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { activeThemeMode, applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/themeMotion'
 import { state } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
+import { computeTransientCapsuleFloor, estimateCapsuleBadgeWidth } from '../capsuleLayoutRules'
 import { computeModeNavBudget } from '../modeNavBudget'
 import { computeAsymmetricCenterCompensation, selectShellTransition } from '../motionEnvelope'
 import { estimatePulseCapsuleWidth, type NotificationPulseItem } from '../notificationPulse'
@@ -77,13 +78,6 @@ export const glassLightRadius: Record<IslandVariant, number | undefined> = {
 
 export const floatingShellRadius: Record<IslandVariant, number> = {
   standard: 14, telemetry: 12, mecha: 4, pixel: 4, blueprint: 2, neon: 20,
-}
-
-function estimateBadgeWidth(text: string): number {
-  let textPx = 0
-  for (const ch of text) textPx += ch.charCodeAt(0) > 127 ? 11.5 : 6.8
-  // 包含图标、左右内边距、描边以及徽标间距，防止重工/像素/蓝图主题下多徽标右侧被裁切。
-  return Math.ceil(textPx + 34)
 }
 
 export interface UseIslandLayoutOptions {
@@ -165,6 +159,8 @@ export interface UseIslandLayoutOptions {
   telemetryStyle: ComputedRef<TelemetryStyle>
   /** 巡航光粒是否激活。 */
   orbitActive: ComputedRef<boolean>
+  /** 灵动岛右键菜单是否打开（用于收起态水平菜单宽度兜底，避免 HRGN 裁切）。 */
+  isContextMenuOpen?: () => boolean
   /** 获取方案 A 避让滑行舞台最小宽度（通过 getter 解耦 useCursorDodge 初始化顺序）。 */
   getDodgeStageMinWidth: () => number
   /** 获取方案 A 当前有效避让偏移量。 */
@@ -218,6 +214,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     telemetryReadout,
     telemetryStyle,
     orbitActive,
+    isContextMenuOpen,
     getDodgeStageMinWidth,
     getEffectiveDodgeOffsetPx,
     isDodgeVisualActive
@@ -371,7 +368,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const wingCompensation = computed(() => {
     const leftWingPx = leftWingWidths[variant.value]
     const ringPx = showOrcaAccountRing.value ? 26 : 0
-    const badgesPx = capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text), 0)
+    const badgesPx = capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item), 0)
     return computeAsymmetricCenterCompensation({
       anchor: notchAnchor.value,
       expanded: expanded.value,
@@ -382,29 +379,48 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     })
   })
 
+  // 记录最近一次常态收起/遥测胶囊宽度，使「已截屏」/ 操作反馈等瞬态提示锚定比例而不发生剧烈骤缩。
+  const lastRestingCapsuleWidth = ref(0)
+
   const visibleWidth = computed(() => {
-    if (expanded.value) return expandedWidth.value - 24
+    const expandedInner = expandedWidth.value - 24
+    if (expanded.value) return expandedInner
     if (tucked.value) return tuckedWidth.value
     const orcaRingExtra = showOrcaAccountRing.value ? 28 * scale.value : 0
     const badgeExtra = showQuickOcr.value
-      ? 128 * scale.value
+      ? 112 * scale.value
       : showQuickCode.value
-        ? 132 * scale.value
-        : capsuleBadges.value.reduce((acc, item) => acc + estimateBadgeWidth(item.text) * scale.value, 0) + orcaRingExtra
-    // 快捷操作条 5 个按钮 / Orca 双账号切号微卡的宽度下限。
-    const menuFloor = orcaAccountCardOpen.value ? 344 * scale.value : 0
+        ? 124 * scale.value
+        : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra
+    // 快捷操作条 / Orca 双账号切号微卡 / 收起态水平右键菜单的宽度下限。
+    const ctxMenuFloor = isContextMenuOpen?.() ? 228 * scale.value : 0
+    const menuFloor = Math.max(orcaAccountCardOpen.value ? 344 * scale.value : 0, ctxMenuFloor)
     const centerExtra = wingCompensation.value.totalExtraWidthPx
     if (capsuleStatus.value.kind === 'question' && questionCapsulePrompt.value) {
       const variantExtra = variant.value === 'standard' ? 96 : variant.value === 'telemetry' ? 108 : 138
       const promptW = estimatePulseCapsuleWidth(questionCapsulePrompt.value.label, scale.value, variantExtra)
-      const promptCap = Math.min(availableWidth.value - 24, expandedWidth.value - 24, Math.round(440 * scale.value))
-      return ceilEven(Math.min(promptCap, Math.max(menuFloor, promptW)))
+      const transientFloor = computeTransientCapsuleFloor({
+        variant: variant.value,
+        scale: scale.value,
+        expandedInnerWidth: expandedInner,
+        restingWidth: lastRestingCapsuleWidth.value,
+        kind: 'question'
+      })
+      const promptCap = Math.min(availableWidth.value - 24, expandedInner, Math.round(480 * scale.value))
+      return ceilEven(Math.min(promptCap, Math.max(menuFloor, transientFloor, promptW)))
     }
     if (capsuleStatus.value.kind === 'pulse' && activePulseBanner.value) {
       const variantExtra = variant.value === 'standard' ? 84 : variant.value === 'telemetry' ? 96 : 126
       const pulseW = estimatePulseCapsuleWidth(activePulseBanner.value.summary, scale.value, variantExtra)
-      const pulseCap = Math.min(availableWidth.value - 24, expandedWidth.value - 24, Math.round(436 * scale.value))
-      return ceilEven(Math.min(pulseCap, Math.max(menuFloor, pulseW)))
+      const transientFloor = computeTransientCapsuleFloor({
+        variant: variant.value,
+        scale: scale.value,
+        expandedInnerWidth: expandedInner,
+        restingWidth: lastRestingCapsuleWidth.value,
+        kind: 'pulse'
+      })
+      const pulseCap = Math.min(availableWidth.value - 24, expandedInner, Math.round(480 * scale.value))
+      return ceilEven(Math.min(pulseCap, Math.max(menuFloor, transientFloor, pulseW)))
     }
     if (capsuleStatus.value.kind === 'telemetry' && telemetryReadout.value) {
       const count = telemetryReadout.value.metricCount
@@ -425,33 +441,69 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       const stylePerMetric = telemetryStyle.value === 'bar' ? barUnit : telemetryStyle.value === 'ring' ? 18 : telemetryStyle.value === 'pulse' ? 20 : 0
       const styleExtra = visualCount * stylePerMetric * scale.value
       // 4 项遥测叠加 Orca 与无线键鼠电量徽标时允许收起胶囊按内容平滑拓宽，避免右侧徽标溢出裁切。
-      const capMax = Math.min(availableWidth.value - 24, Math.max(expandedWidth.value - 24, Math.round(700 * scale.value)))
+      const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))
       return ceilEven(Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + badgeExtra + styleExtra + centerExtra))))
     }
     const idle = capsuleStatus.value.kind === 'idle'
-    let baseWidth = (idle ? 128 : 168) * scale.value
-    if (variant.value === 'telemetry') baseWidth = (idle ? 148 : 186) * scale.value
-    else if (variant.value === 'mecha' || variant.value === 'pixel') baseWidth = (idle ? 176 : 208) * scale.value
-    else if (variant.value === 'blueprint' || variant.value === 'neon') baseWidth = (idle ? 184 : 216) * scale.value
+    let baseWidth = (idle ? 128 : 176) * scale.value
+    if (variant.value === 'telemetry') baseWidth = (idle ? 148 : 194) * scale.value
+    else if (variant.value === 'mecha' || variant.value === 'pixel') baseWidth = (idle ? 176 : 216) * scale.value
+    else if (variant.value === 'blueprint' || variant.value === 'neon') baseWidth = (idle ? 184 : 224) * scale.value
     if (capsuleStatus.value.kind === 'feedback' && feedbackText.value) {
       // 按反馈文案估算胶囊宽度，让「已打开 XXX」在灵动岛内完整展示且不超出定帧窗口。
       let textPx = 0
-      for (const ch of feedbackText.value) textPx += ch.charCodeAt(0) > 127 ? 13 : 7.8
-      const variantExtra = variant.value === 'standard' ? 68 : variant.value === 'telemetry' ? 84 : 118
+      for (const ch of feedbackText.value) textPx += ch.charCodeAt(0) > 127 ? 12 : 7.2
+      const variantExtra = variant.value === 'standard' ? 76 : variant.value === 'telemetry' ? 90 : 124
       const needed = Math.round((textPx + variantExtra) * scale.value)
-      const feedbackCap = Math.min(availableWidth.value - 24, expandedWidth.value - 24, Math.round(388 * scale.value))
+      const feedbackCap = Math.min(availableWidth.value - 24, expandedInner, Math.round(440 * scale.value))
       baseWidth = Math.max(baseWidth, Math.min(feedbackCap, needed))
     }
     if (runTask.value.stage === 'running') {
-      const runningFloor = (variant.value === 'standard' ? 276 : variant.value === 'telemetry' ? 294 : 332) * scale.value
+      const runningFloor = (variant.value === 'standard' ? 286 : variant.value === 'telemetry' ? 304 : 340) * scale.value
       baseWidth = Math.max(baseWidth, runningFloor)
     }
     if (showPackStrip.value) {
       baseWidth = Math.max(baseWidth, 392 * scale.value)
     }
-    const capMax = Math.min(availableWidth.value - 24, Math.max(expandedWidth.value - 24, Math.round(580 * scale.value)))
-    return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(baseWidth + badgeExtra + centerExtra))))
+    let transientFloor = 0
+    if (showQuickOcr.value || capsuleStatus.value.kind === 'quick-ocr') {
+      transientFloor = computeTransientCapsuleFloor({
+        variant: variant.value,
+        scale: scale.value,
+        expandedInnerWidth: expandedInner,
+        restingWidth: lastRestingCapsuleWidth.value,
+        kind: 'quick-ocr'
+      })
+    } else if (capsuleStatus.value.kind === 'feedback') {
+      transientFloor = computeTransientCapsuleFloor({
+        variant: variant.value,
+        scale: scale.value,
+        expandedInnerWidth: expandedInner,
+        restingWidth: lastRestingCapsuleWidth.value,
+        kind: 'feedback'
+      })
+    } else if (capsuleStatus.value.kind === 'working') {
+      transientFloor = computeTransientCapsuleFloor({
+        variant: variant.value,
+        scale: scale.value,
+        expandedInnerWidth: expandedInner,
+        restingWidth: lastRestingCapsuleWidth.value,
+        kind: 'working'
+      })
+    }
+    const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(580 * scale.value)))
+    return ceilEven(Math.min(capMax, Math.max(menuFloor, transientFloor, Math.round(baseWidth + badgeExtra + centerExtra))))
   })
+
+  watch(
+    [expanded, tucked, () => capsuleStatus.value.kind, visibleWidth],
+    ([isExp, isTuck, kind, width]) => {
+      if (!isExp && !isTuck && (kind === 'telemetry' || kind === 'idle')) {
+        lastRestingCapsuleWidth.value = width
+      }
+    },
+    { immediate: true }
+  )
 
   const maxExpandedHeight = computed(() => Math.max(220, window.screen.availHeight - 60))
   const onClipboardList = computed(() =>

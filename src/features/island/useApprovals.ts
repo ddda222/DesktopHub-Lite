@@ -44,6 +44,23 @@ interface Snapshot {
   items?: ApprovalCard[]
 }
 
+/** 仅用于浏览器实机预览注入模拟 Orca 提问/审批队列，桌面端完全不启用。 */
+const browserMockItems = ref<ApprovalCard[]>([])
+const browserMockRevision = ref(0)
+export const browserLastAnsweredLog = ref<{ id: string; summary: string; at: number } | null>(null)
+
+export function setBrowserMockApprovals(cards: ApprovalCard[]): void {
+  if (isDesktop) return
+  browserMockItems.value = cards.map(card => ({ ...card }))
+  browserMockRevision.value += 1
+}
+
+export function clearBrowserMockApprovals(): void {
+  if (isDesktop) return
+  browserMockItems.value = []
+  browserMockRevision.value += 1
+}
+
 export function useApprovals(report: (message: string) => void) {
   const snapshot = ref<Snapshot>({ revision: -1, count: 0, current: null })
   const busy = ref(false)
@@ -68,11 +85,34 @@ export function useApprovals(report: (message: string) => void) {
   onBeforeUnmount(() => { disposed = true; stop?.() })
 
   const items = computed<ApprovalCard[]>(() => {
+    if (!isDesktop) {
+      void browserMockRevision.value
+      return browserMockItems.value
+    }
     if (Array.isArray(snapshot.value.items)) return snapshot.value.items
     return snapshot.value.current ? [snapshot.value.current] : []
   })
 
   async function answer(id: string, decision: ApprovalAnswer): Promise<boolean> {
+    if (!isDesktop) {
+      const target = browserMockItems.value.find(item => item.id === id)
+      if (busy.value || !target) return false
+      busy.value = true
+      try {
+        const summary = typeof decision === 'string'
+          ? decision
+          : decision.answers
+              .map(a => [...a.selected, a.custom?.trim() ?? ''].filter(Boolean).join(', '))
+              .filter(Boolean)
+              .join(' / ')
+        browserLastAnsweredLog.value = { id, summary: summary || '已提交', at: Date.now() }
+        browserMockItems.value = browserMockItems.value.filter(item => item.id !== id)
+        browserMockRevision.value += 1
+        return true
+      } finally {
+        busy.value = false
+      }
+    }
     const exists = items.value.some(item => item.id === id) || snapshot.value.current?.id === id
     if (busy.value || !exists) return false
     busy.value = true
@@ -91,9 +131,9 @@ export function useApprovals(report: (message: string) => void) {
   }
 
   return {
-    current: computed(() => snapshot.value.current),
+    current: computed(() => (!isDesktop ? (browserMockItems.value[0] ?? null) : snapshot.value.current)),
     items,
-    count: computed(() => snapshot.value.count),
+    count: computed(() => (!isDesktop ? browserMockItems.value.length : snapshot.value.count)),
     busy,
     answer
   }

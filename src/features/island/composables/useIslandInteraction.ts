@@ -847,7 +847,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (isDesktop || !expanded.value) return
     const target = event.target instanceof Element ? event.target : null
     if (!target) return
-    if (target.closest('.island-hit-area, .themed-select-menu, .preview-tools, .preview-lab, dialog')) return
+    if (target.closest('.island-hit-area, .themed-select-menu, .preview-tools, .preview-lab, .ql-modal-backdrop, dialog')) return
     handleWindowBlur()
   }
 
@@ -1048,7 +1048,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         dodgeMode: dodge.dodgeState.value.mode,
         domApproach: dodge.lastDomApproach
       })) return
-      if (!pressed.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
+      if (!pressed.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
         hoverExpanding = true
         expand(true)
       }
@@ -1088,7 +1088,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       return
     }
     if (hoverClosing.value) cancelHoverClose()
-    if (!hostExpanded.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
+    if (!hostExpanded.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
   }
 
   function onMouseLeave(): void {

@@ -181,6 +181,45 @@ fn is_active_state(state: &str) -> bool {
     matches!(state, "working" | "running")
 }
 
+/// 识别 Orca 各类待人工审批/阻塞状态（覆盖 blocked / approval / permission 等变体）。
+fn is_blocked_state(state: &str) -> bool {
+    matches!(
+        state,
+        "blocked" | "approval" | "permission" | "awaiting_approval" | "needs_approval"
+    )
+}
+
+/// 识别 Orca 各类“Needs you / 等待用户输入”状态（兼容连字符与下划线命名）。
+fn is_waiting_state(state: &str) -> bool {
+    matches!(
+        state,
+        "waiting"
+            | "needs_you"
+            | "needs-you"
+            | "needs_input"
+            | "needs-input"
+            | "needs_attention"
+            | "needs-attention"
+            | "waiting_for_input"
+            | "awaiting_input"
+            | "input_required"
+    )
+}
+
+/// 识别交互提问类工具名（兼容 ask_question / AskUserQuestion / request_user_input 等）。
+fn is_ask_question_tool(tool: &str) -> bool {
+    matches!(
+        tool.trim().to_ascii_lowercase().as_str(),
+        "ask_question" | "askuserquestion" | "ask_user_question" | "request_user_input" | "ask"
+    )
+}
+
+/// 过滤不可作为 `--from` 发送方句柄的信箱前缀（例如 `run:run_xxx` 协调者信箱）。
+fn is_valid_reply_from_handle(handle: &str) -> bool {
+    let trimmed = handle.trim();
+    !trimmed.is_empty() && !trimmed.starts_with("run:")
+}
+
 fn non_empty_str(val: Option<&Value>) -> Option<String> {
     val.and_then(Value::as_str)
         .map(str::trim)
@@ -270,7 +309,7 @@ pub(crate) fn parse_orca_worktree_ps(bytes: &[u8]) -> Option<OrcaWorktreeSnapsho
             let parent_pane_key = non_empty_str(agent.get("parentPaneKey")).or(child_of);
             let is_subagent = parent_pane_key.is_some();
 
-            let state = non_empty_str(agent.get("state"))
+            let mut state = non_empty_str(agent.get("state"))
                 .or_else(|| non_empty_str(agent.pointer("/mainAgent/state")))
                 .unwrap_or_else(|| "unknown".to_string())
                 .to_ascii_lowercase();
@@ -285,14 +324,25 @@ pub(crate) fn parse_orca_worktree_ps(bytes: &[u8]) -> Option<OrcaWorktreeSnapsho
                 .unwrap_or_default();
             let last_message = non_empty_str(agent.get("lastAssistantMessage")).unwrap_or_default();
             let tool_name = non_empty_str(agent.get("toolName"));
-            let tool_input = match agent.get("toolInput") {
-                Some(Value::String(s)) => {
-                    let t = s.trim();
-                    if t.is_empty() { None } else { Some(t.to_string()) }
-                }
-                Some(other) if !other.is_null() => serde_json::to_string(other).ok(),
-                _ => None,
-            };
+            let tool_input = agent
+                .get("toolInput")
+                .or_else(|| agent.get("pendingQuestion"))
+                .or_else(|| agent.get("pendingApproval"))
+                .or_else(|| agent.get("permissionPrompt"))
+                .and_then(|v| match v {
+                    Value::String(s) => {
+                        let t = s.trim();
+                        if t.is_empty() { None } else { Some(t.to_string()) }
+                    }
+                    other if !other.is_null() => serde_json::to_string(other).ok(),
+                    _ => None,
+                });
+            let needs_user_flag = agent.get("needsAttention").and_then(Value::as_bool).unwrap_or(false)
+                || agent.get("waitingForInput").and_then(Value::as_bool).unwrap_or(false)
+                || agent.get("needsYou").and_then(Value::as_bool).unwrap_or(false);
+            if needs_user_flag && !is_blocked_state(&state) && !is_waiting_state(&state) {
+                state = "waiting".to_string();
+            }
             let updated_at = agent
                 .get("updatedAt")
                 .and_then(Value::as_u64)
@@ -883,7 +933,7 @@ pub(crate) fn parse_orchestration_inbox_questions(bytes: &[u8]) -> Option<Vec<Or
     let mut out = Vec::new();
     for msg in messages {
         let msg_type = msg.get("type").and_then(Value::as_str).unwrap_or_default();
-        if !msg_type.eq_ignore_ascii_case("question") {
+        if !msg_type.eq_ignore_ascii_case("question") && !msg_type.eq_ignore_ascii_case("escalation") {
             continue;
         }
         if !is_unread_flag(msg.get("read")) {
@@ -937,7 +987,7 @@ pub(crate) fn build_reply_command_args(
         args.push("--run".to_string());
         args.push(run.to_string());
     }
-    if let Some(from) = from_handle.map(str::trim).filter(|f| !f.is_empty()) {
+    if let Some(from) = from_handle.map(str::trim).filter(|f| is_valid_reply_from_handle(f)) {
         args.push("--from".to_string());
         args.push(from.to_string());
     }
@@ -1004,14 +1054,31 @@ pub(crate) fn reply_inbox_question(
             .map_err(|_| "写入 Orca 回答临时文件失败".to_string())?;
         drop(file);
 
-        let args = build_reply_command_args(msg_id, &tmp_path, run_id, from_handle);
-        let mut cmd = Command::new(cli_path);
-        cmd.args(&args);
-        let output = crate::orca_accounts::run_command_with_timeout(&mut cmd, ORCA_WRITE_TIMEOUT)?;
-        if !output.status.success() {
-            return Err("回传 Orca 提问失败".into());
+        let run_once = |override_from: Option<&str>| -> Result<(), String> {
+            let args = build_reply_command_args(msg_id, &tmp_path, run_id, override_from);
+            let mut cmd = Command::new(cli_path);
+            cmd.args(&args);
+            let output = crate::orca_accounts::run_command_with_timeout(&mut cmd, ORCA_WRITE_TIMEOUT)?;
+            if !output.status.success() {
+                if let Err(json_err) = check_cli_json_ok(&output.stdout, "Orca 拒绝回复") {
+                    return Err(json_err);
+                }
+                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                return Err(if stderr.is_empty() {
+                    "回传 Orca 提问失败".into()
+                } else {
+                    format!("回传 Orca 提问失败：{}", truncate_within(&stderr, 120))
+                });
+            }
+            check_cli_json_ok(&output.stdout, "Orca 拒绝回复")
+        };
+
+        let sanitized_from = from_handle.filter(|h| is_valid_reply_from_handle(h));
+        match run_once(sanitized_from) {
+            Ok(()) => Ok(()),
+            Err(first_err) if sanitized_from.is_some() => run_once(None).map_err(|_| first_err),
+            Err(err) => Err(err),
         }
-        check_cli_json_ok(&output.stdout, "Orca 拒绝回复")
     }
 }
 
@@ -1231,7 +1298,7 @@ pub(crate) fn build_gate_resolve_args(
         "--resolution".to_string(),
         resolution.to_string(),
     ];
-    if let Some(from) = from_handle.map(str::trim).filter(|f| !f.is_empty()) {
+    if let Some(from) = from_handle.map(str::trim).filter(|f| is_valid_reply_from_handle(f)) {
         args.push("--from".to_string());
         args.push(from.to_string());
     }
@@ -1389,7 +1456,7 @@ fn inbox_question_to_request(
             .run_id
             .clone()
             .filter(|r| !r.trim().is_empty() && r != "run_unbound"),
-        from_handle: item.to_handle.clone().filter(|h| !h.trim().is_empty()),
+        from_handle: item.to_handle.clone().filter(|h| is_valid_reply_from_handle(h)),
         cli_path: cli_path.to_path_buf(),
     };
 
@@ -1433,11 +1500,9 @@ pub(crate) fn detect_tier2_jump_questions(
         {
             continue;
         }
-        let is_ask_tool = s.tool_name.as_deref().is_some_and(|t| {
-            t.eq_ignore_ascii_case("ask_question") || t.eq_ignore_ascii_case("AskUserQuestion")
-        });
-        let is_waiting_state = matches!(s.state.as_str(), "blocked" | "waiting");
-        if !is_ask_tool && !is_waiting_state {
+        let is_ask_tool = s.tool_name.as_deref().is_some_and(is_ask_question_tool);
+        let is_waiting = is_blocked_state(&s.state) || is_waiting_state(&s.state);
+        if !is_ask_tool && !is_waiting {
             continue;
         }
 
@@ -1750,8 +1815,8 @@ pub(crate) fn summarize_orca_status(
             }
         }
         match s.state.as_str() {
-            "blocked" => blocked.push(s),
-            "waiting" => waiting.push(s),
+            st if is_blocked_state(st) => blocked.push(s),
+            st if is_waiting_state(st) => waiting.push(s),
             st if is_active_state(st) => working.push(s),
             _ => {}
         }
@@ -2501,5 +2566,80 @@ mod tests {
         assert_eq!(blocked.phase, "blocked");
         assert_eq!(blocked.label, "Orca 待处理");
         assert!(blocked.tooltip.contains("点击切回 Orca"));
+    }
+
+    #[test]
+    fn recognizes_needs_you_states_escalations_and_strips_run_mailbox_from_handle() {
+        let raw = r#"{
+          "ok": true,
+          "result": {
+            "worktrees": [
+              {
+                "workspaceKind": "git",
+                "worktreeId": "wt-ny",
+                "repo": "DesktopHub-Lite",
+                "displayName": "qa",
+                "address": { "worktree": "identity:wt2:local:ny" },
+                "agents": [
+                  {
+                    "paneKey": "pane-ny",
+                    "orcaSessionId": "s-ny",
+                    "state": "needs_you",
+                    "agentType": "codex",
+                    "taskTitle": "等待方案确认",
+                    "pendingQuestion": {
+                      "questions": [
+                        {
+                          "question": "是否合并至主分支？",
+                          "options": [
+                            { "label": "立即合并", "recommended": true },
+                            { "label": "暂缓" }
+                          ]
+                        }
+                      ]
+                    },
+                    "updatedAt": 2000
+                  }
+                ]
+              }
+            ]
+          }
+        }"#;
+        let snap = parse_orca_worktree_ps(raw.as_bytes()).unwrap();
+        let items = detect_tier2_jump_questions(&snap, &HashSet::new());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].0.questions[0].question, "是否合并至主分支？");
+        assert_eq!(items[0].0.questions[0].options.len(), 2);
+
+        let status = summarize_orca_status(true, true, &snap.sessions);
+        assert_eq!(status.phase, "waiting");
+
+        let inbox_raw = r#"{
+          "ok": true,
+          "result": {
+            "messages": [
+              {
+                "id": "msg_esc_1",
+                "type": "escalation",
+                "read": false,
+                "run_id": "run_abc",
+                "from_handle": "worker-1",
+                "to_handle": "run:run_abc",
+                "subject": "需要确认端口策略",
+                "body": "请选择监听端口"
+              }
+            ]
+          }
+        }"#;
+        let qs = parse_orchestration_inbox_questions(inbox_raw.as_bytes()).unwrap();
+        assert_eq!(qs.len(), 1);
+        let args = build_reply_command_args(
+            "msg_esc_1",
+            Path::new("C:/tmp/r.txt"),
+            Some("run_abc"),
+            Some("run:run_abc"),
+        );
+        assert!(!args.contains(&"--from".to_string()));
+        assert!(args.contains(&"--run".to_string()));
     }
 }
