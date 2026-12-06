@@ -52,6 +52,8 @@ pub struct PinImageContent {
     pub width: u32,
     pub height: u32,
     pub name: String,
+    /// 后端是否已持有可直接写入剪贴板的 PNG 字节；为 false 时由前端通过 Canvas 转 PNG 回传。
+    pub has_png_bytes: bool,
 }
 
 #[derive(Default)]
@@ -130,6 +132,138 @@ fn read_png_dimensions(bytes: &[u8]) -> (u32, u32) {
     (0, 0)
 }
 
+/// 从 JPEG 字节头扫描 SOF 段读取原始宽高。
+fn read_jpeg_dimensions(bytes: &[u8]) -> (u32, u32) {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return (0, 0);
+    }
+    let mut i = 2usize;
+    while i + 1 < bytes.len() {
+        while i < bytes.len() && bytes[i] != 0xFF {
+            i += 1;
+        }
+        while i < bytes.len() && bytes[i] == 0xFF {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let marker = bytes[i];
+        i += 1;
+        // 独立无长度字段标记：SOI / EOI / TEM / RST0..RST7
+        if marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if i + 2 > bytes.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+        if seg_len < 2 || i + seg_len > bytes.len() {
+            break;
+        }
+        let is_sof = matches!(
+            marker,
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
+        );
+        if is_sof && seg_len >= 7 {
+            let h = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
+            let w = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+            return (w, h);
+        }
+        i += seg_len;
+    }
+    (0, 0)
+}
+
+/// 从 GIF 字节头读取原始宽高。
+fn read_gif_dimensions(bytes: &[u8]) -> (u32, u32) {
+    if bytes.len() < 10 || (&bytes[0..6] != b"GIF87a" && &bytes[0..6] != b"GIF89a") {
+        return (0, 0);
+    }
+    let w = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
+    let h = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
+    (w, h)
+}
+
+/// 从 BMP 字节头读取原始宽高（支持 BITMAPINFOHEADER 及 BITMAPCOREHEADER）。
+fn read_bmp_dimensions(bytes: &[u8]) -> (u32, u32) {
+    if bytes.len() < 26 || &bytes[0..2] != b"BM" {
+        return (0, 0);
+    }
+    let dib_size = u32::from_le_bytes([bytes[14], bytes[15], bytes[16], bytes[17]]);
+    if dib_size == 12 && bytes.len() >= 22 {
+        let w = u16::from_le_bytes([bytes[18], bytes[19]]) as u32;
+        let h = u16::from_le_bytes([bytes[20], bytes[21]]) as u32;
+        return (w, h);
+    }
+    if dib_size >= 40 {
+        let w = i32::from_le_bytes([bytes[18], bytes[19], bytes[20], bytes[21]]).unsigned_abs();
+        let h = i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]).unsigned_abs();
+        return (w, h);
+    }
+    (0, 0)
+}
+
+/// 从 WebP 字节头读取原始宽高（支持 VP8X / VP8L / VP8）。
+fn read_webp_dimensions(bytes: &[u8]) -> (u32, u32) {
+    if bytes.len() < 30 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return (0, 0);
+    }
+    match &bytes[12..16] {
+        b"VP8X" => {
+            let w = 1 + u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]);
+            let h = 1 + u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]);
+            (w, h)
+        }
+        b"VP8L" if bytes[20] == 0x2F => {
+            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+            let w = (bits & 0x3FFF) + 1;
+            let h = ((bits >> 14) & 0x3FFF) + 1;
+            (w, h)
+        }
+        b"VP8 " if bytes[23] == 0x9D && bytes[24] == 0x01 && bytes[25] == 0x2A => {
+            let w = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF) as u32;
+            let h = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF) as u32;
+            (w, h)
+        }
+        _ => (0, 0),
+    }
+}
+
+/// 从 ICO 字节头读取最大图标帧尺寸。
+fn read_ico_dimensions(bytes: &[u8]) -> (u32, u32) {
+    if bytes.len() < 22 || bytes[0] != 0 || bytes[1] != 0 || bytes[2] != 1 || bytes[3] != 0 {
+        return (0, 0);
+    }
+    let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+    let mut best = (0u32, 0u32);
+    for idx in 0..count {
+        let base = 6 + idx * 16;
+        if base + 2 > bytes.len() {
+            break;
+        }
+        let w = if bytes[base] == 0 { 256 } else { bytes[base] as u32 };
+        let h = if bytes[base + 1] == 0 { 256 } else { bytes[base + 1] as u32 };
+        if w * h > best.0 * best.1 {
+            best = (w, h);
+        }
+    }
+    best
+}
+
+/// 统一读取常见图片格式的原始像素宽高（PNG/JPEG/WebP/GIF/BMP/ICO）。
+pub fn read_image_dimensions(mime: &str, bytes: &[u8]) -> (u32, u32) {
+    match mime {
+        "image/png" => read_png_dimensions(bytes),
+        "image/jpeg" => read_jpeg_dimensions(bytes),
+        "image/webp" => read_webp_dimensions(bytes),
+        "image/gif" => read_gif_dimensions(bytes),
+        "image/bmp" => read_bmp_dimensions(bytes),
+        "image/x-icon" => read_ico_dimensions(bytes),
+        _ => (0, 0),
+    }
+}
+
 fn load_pin_from_file(path_str: &str) -> Result<StoredPinImage, String> {
     let path = Path::new(path_str.trim());
     if !path.is_file() {
@@ -158,11 +292,7 @@ fn load_pin_from_file(path_str: &str) -> Result<StoredPinImage, String> {
     if bytes.len() as u64 > PIN_IMAGE_FILE_LIMIT {
         return Err("图片超过 16 MiB，暂不支持贴图".into());
     }
-    let (width, height) = if mime == "image/png" {
-        read_png_dimensions(&bytes)
-    } else {
-        (0, 0)
-    };
+    let (width, height) = read_image_dimensions(mime, &bytes);
     let png_bytes = if mime == "image/png" {
         Some(bytes.clone())
     } else {
@@ -322,27 +452,64 @@ pub fn get_pin_image_content(
         width: stored.width,
         height: stored.height,
         name: stored.name.clone(),
+        has_png_bytes: stored.png_bytes.is_some(),
     })
 }
 
+/// 解码并校验前端通过 Canvas 转换回传的 PNG Base64 字节（兼容带 data URI 前缀或纯 Base64）。
+fn decode_uploaded_png_base64(png_base64: &str) -> Result<Vec<u8>, String> {
+    const MAX_PNG_BYTES: usize = 32 * 1024 * 1024;
+    let raw = png_base64
+        .trim()
+        .strip_prefix("data:image/png;base64,")
+        .unwrap_or(png_base64.trim());
+    if raw.is_empty() {
+        return Err("图片转换数据为空，无法写入剪贴板".into());
+    }
+    let decoded = STANDARD
+        .decode(raw)
+        .map_err(|_| "图片转换数据损坏，无法写入剪贴板".to_string())?;
+    if decoded.len() > MAX_PNG_BYTES {
+        return Err("转换后的 PNG 图片体积过大，无法写入剪贴板".into());
+    }
+    const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if decoded.len() < 8 || decoded[..8] != PNG_SIG {
+        return Err("无效的 PNG 图片数据".into());
+    }
+    Ok(decoded)
+}
+
 /// 将当前贴图浮窗内的图片复制回系统剪贴板（不重复触发「已截屏」瞬态提示）。
+/// 若原始文件为 JPG/WebP/BMP/GIF 等非 PNG 格式，支持接收前端 Canvas 转码后的 `png_base64` 并缓存复用。
 #[tauri::command]
 pub fn copy_pin_image(
     state: State<'_, PinImageState>,
     window: WebviewWindow,
+    png_base64: Option<String>,
 ) -> Result<(), String> {
     if !is_pin_image_label(window.label()) {
         return Err("当前窗口不是贴图浮窗".into());
     }
-    let png_bytes = {
+    let cached = {
         let guard = state.0.lock().unwrap_or_else(|e| e.into_inner());
         let stored = guard
             .get(window.label())
             .ok_or_else(|| "贴图内容已释放，请重新贴图".to_string())?;
-        stored
-            .png_bytes
-            .clone()
-            .ok_or_else(|| "当前图片格式暂不支持直接写入剪贴板".to_string())?
+        stored.png_bytes.clone()
+    };
+    let png_bytes = match cached {
+        Some(bytes) => bytes,
+        None => {
+            let uploaded = png_base64
+                .as_deref()
+                .ok_or_else(|| "请等待图片解码完成后再复制到剪贴板".to_string())?;
+            let decoded = decode_uploaded_png_base64(uploaded)?;
+            let mut guard = state.0.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(stored) = guard.get_mut(window.label()) {
+                stored.png_bytes = Some(decoded.clone());
+            }
+            decoded
+        }
     };
     crate::clipboard_service::write_png_bytes_to_clipboard(&png_bytes)
 }
@@ -404,5 +571,47 @@ mod tests {
         let p_neg = compute_staggered_pin_position(600.0, 400.0, (-1920, 0, 1920, 1080), 1.0, 3);
         assert!(p_neg.0 >= -1920 && p_neg.0 + 600 <= 0);
         assert!(p_neg.1 >= 0 && p_neg.1 + 400 <= 1080);
+    }
+
+    #[test]
+    fn read_image_dimensions_supports_non_png_headers() {
+        // GIF89a 320x240
+        let gif = [
+            b'G', b'I', b'F', b'8', b'9', b'a', 0x40, 0x01, 0xF0, 0x00, 0x00,
+        ];
+        assert_eq!(read_image_dimensions("image/gif", &gif), (320, 240));
+
+        // BMP (BITMAPINFOHEADER) 640x480（负高表示 top-down）
+        let mut bmp = vec![0u8; 26];
+        bmp[0..2].copy_from_slice(b"BM");
+        bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+        bmp[18..22].copy_from_slice(&640i32.to_le_bytes());
+        bmp[22..26].copy_from_slice(&(-480i32).to_le_bytes());
+        assert_eq!(read_image_dimensions("image/bmp", &bmp), (640, 480));
+
+        // JPEG SOF0 1280x720
+        let jpeg: Vec<u8> = vec![
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x02,
+            0xD0, 0x05, 0x00, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9,
+        ];
+        assert_eq!(read_image_dimensions("image/jpeg", &jpeg), (1280, 720));
+
+        // WebP VP8X 800x600（24-bit little-endian 存 width-1, height-1）
+        let mut webp = vec![0u8; 30];
+        webp[0..4].copy_from_slice(b"RIFF");
+        webp[8..16].copy_from_slice(b"WEBPVP8X");
+        let wm1 = 799u32.to_le_bytes();
+        let hm1 = 599u32.to_le_bytes();
+        webp[24..27].copy_from_slice(&wm1[0..3]);
+        webp[27..30].copy_from_slice(&hm1[0..3]);
+        assert_eq!(read_image_dimensions("image/webp", &webp), (800, 600));
+    }
+
+    #[test]
+    fn decode_uploaded_png_base64_validates_signature() {
+        let fake_png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00];
+        let data_uri = format!("data:image/png;base64,{}", STANDARD.encode(fake_png));
+        assert_eq!(decode_uploaded_png_base64(&data_uri).unwrap(), fake_png);
+        assert!(decode_uploaded_png_base64("data:image/png;base64,bm90LXBuZw==").is_err());
     }
 }
