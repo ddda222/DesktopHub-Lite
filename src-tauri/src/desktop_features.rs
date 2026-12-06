@@ -367,8 +367,9 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                         let reading = ui.island_page == crate::state::PANEL_TRANSLATION
                             || (ui.island_page == crate::state::PANEL_CLIPBOARD
                                 && state.island_reading_explanation.load(Ordering::Relaxed));
-                        // 仅在外部窗口新进入占用态时收起展开面板，避免在展开态切换开关时被意外打断。
-                        if next && newly_occupied && !reading {
+                        let file_drag_active = state.windows.is_bar_file_drag_active();
+                        // 仅在外部窗口新进入占用态时收起展开面板，避免在展开态切换开关或文件拖入期间被意外打断。
+                        if next && newly_occupied && !reading && !file_drag_active {
                             ui.island_expanded = false;
                         }
                     });

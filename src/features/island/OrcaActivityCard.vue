@@ -5,9 +5,8 @@
  * - 正文采用独立滚动容器（.activity-body.scroll-y），不撑爆灵动岛展开高度；
  * - 严格使用主题 CSS 变量与零 backdrop-filter，兼容全部特色主题与浅/深色模式。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
-import { copyIslandText } from '@/lib/desktop/desktop'
 import { gsap, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset } from '@/lib/motionPresets'
 import { state } from '@/store'
@@ -25,12 +24,9 @@ const emit = defineEmits<{
   close: []
   openSettings: []
   activateProject: [selector: string | null, projectName: string]
-  copied: [projectName: string]
 }>()
 
 const rootEl = ref<HTMLElement | null>(null)
-const copiedId = ref<string | null>(null)
-let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
 const unreadCount = computed(() => countUnreadOrcaActivities(props.items))
 /** 活跃/待处理任务（等待回答或阻塞）优先归组，供顶部 Hero 大卡与列表分组使用。 */
@@ -70,19 +66,6 @@ function phaseClass(phase: OrcaActivityRecord['phase']): string {
   return 'is-done'
 }
 
-async function handleCopy(): Promise<void> {
-  const item = activeItem.value
-  if (!item) return
-  const text = item.fullDetails || item.oneLineSummary
-  await copyIslandText(text)
-  copiedId.value = item.id
-  clearTimeout(copiedTimer)
-  copiedTimer = setTimeout(() => {
-    copiedId.value = null
-  }, 1800)
-  emit('copied', item.projectName)
-}
-
 function handleActivateProject(): void {
   const item = activeItem.value
   if (!item) return
@@ -98,10 +81,6 @@ onMounted(() => {
       { opacity: 1, y: 0, scale: 1, duration: spec.duration, ease: spec.ease, clearProps: 'transform' }
     )
   }
-})
-
-onBeforeUnmount(() => {
-  clearTimeout(copiedTimer)
 })
 </script>
 
@@ -202,15 +181,6 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="detail-footer">
-          <button
-            v-gsap-press="pressPose"
-            type="button"
-            class="secondary-btn"
-            @click="handleCopy"
-          >
-            <Icon :name="copiedId === activeItem.id ? 'check' : 'copy'" :size="13" />
-            <span>{{ copiedId === activeItem.id ? '已复制' : '复制全文' }}</span>
-          </button>
           <button
             v-gsap-press="pressPose"
             type="button"
@@ -681,21 +651,11 @@ button:focus-visible,
   border-top: 1px solid var(--line);
 }
 
-.secondary-btn,
 .primary-btn {
   min-height: 30px;
   padding: 4px 11px;
   font-size: 12px;
   font-weight: 600;
-}
-
-.secondary-btn {
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-  color: var(--text);
-}
-
-.primary-btn {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);

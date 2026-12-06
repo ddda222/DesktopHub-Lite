@@ -145,6 +145,10 @@ pub struct WindowsHandle {
     bar_free_position: AtomicBool,
     /// Win32 原生模态拖动循环（WM_ENTERSIZEMOVE..WM_EXITSIZEMOVE）是否正在进行。
     bar_native_dragging: AtomicBool,
+    /// 外部文件是否正拖入悬停在灵动岛主窗上（用于挂起光标避让与全屏自动收起）。
+    bar_file_drag_active: AtomicBool,
+    /// 文件中转站是否正在向外部应用执行原生 OLE 拖出（用于拒绝自身窗口误接收自拖文件）。
+    bar_shelf_dragging_out: AtomicBool,
     bar_size: Mutex<(f64, f64)>,
     bar_regions: Mutex<Vec<BarRegion>>,
     bar_regions_changed: Mutex<bool>,
@@ -191,6 +195,8 @@ impl WindowsHandle {
             state: Mutex::new(state),
             bar_free_position: AtomicBool::new(false),
             bar_native_dragging: AtomicBool::new(false),
+            bar_file_drag_active: AtomicBool::new(false),
+            bar_shelf_dragging_out: AtomicBool::new(false),
             bar_size: Mutex::new((140.0, 14.0)),
             bar_regions: Mutex::new(Vec::new()),
             bar_regions_changed: Mutex::new(false),
@@ -280,6 +286,22 @@ impl WindowsHandle {
 
     pub fn is_bar_native_dragging(&self) -> bool {
         self.bar_native_dragging.load(Ordering::Relaxed)
+    }
+
+    pub fn set_bar_file_drag_active(&self, active: bool) {
+        self.bar_file_drag_active.store(active, Ordering::Relaxed);
+    }
+
+    pub fn is_bar_file_drag_active(&self) -> bool {
+        self.bar_file_drag_active.load(Ordering::Relaxed)
+    }
+
+    pub fn set_bar_shelf_dragging_out(&self, dragging: bool) {
+        self.bar_shelf_dragging_out.store(dragging, Ordering::Relaxed);
+    }
+
+    pub fn is_bar_shelf_dragging_out(&self) -> bool {
+        self.bar_shelf_dragging_out.load(Ordering::Relaxed)
     }
 
     pub fn set_bar_size(&self, width: f64, height: f64) {
@@ -462,8 +484,11 @@ pub fn install_bar_frame_guard(app: &AppHandle) {
                 if let Some(app) = BAR_GUARD_APP.get() {
                     if let Some(state) = app.try_state::<crate::AppState>() {
                         state.windows.set_bar_native_dragging(false);
+                        state.windows.set_bar_file_drag_active(false);
+                        state.windows.set_bar_shelf_dragging_out(false);
                     }
                 }
+                crate::bar_drop::cleanup_bar_drop_targets();
                 let _ = RemoveWindowSubclass(hwnd, Some(frame_proc), id);
             }
             _ => {}

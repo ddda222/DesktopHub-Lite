@@ -1,7 +1,15 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { closeAnyOpenThemedSelect, hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
-import { addShelfFiles, shelf, subscribeShelf } from '@/features/files/shelf'
+import { addShelfFiles, closeShelfPreview, shelf, subscribeShelf } from '@/features/files/shelf'
+import {
+  buildDropSignature,
+  canAcceptFileDrop,
+  reduceFileDropEvent,
+  shouldIgnoreDuplicateDrop,
+  type FileDropEventPayload,
+  type LastDropRecord
+} from '@/features/files/fileDropState'
 import type { MailNotice } from '@/features/mail/mail'
 import { activateOrcaWorktree, invokeHost, listenHost } from '@/lib/desktop/desktop'
 import type { HubApp } from '@/lib/desktop/types'
@@ -338,7 +346,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   let lastPointerSample: { x: number; y: number; ts: number } | null = null
 
   let stopFileDrop: (() => void) | undefined
+  let stopNativeFileDrop: (() => void) | undefined
   let stopShelf: (() => void) | undefined
+  let lastDropRecord: LastDropRecord | null = null
+  let fileDropSwitchInFlight = false
   let stopWindowBlur: (() => void) | undefined
   let stopOcrResult: (() => void) | undefined
   let stopOcrError: (() => void) | undefined
@@ -1340,6 +1351,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     reenterAfterClose = false
     cancelHoverClose()
     if (value) {
+      // 展开后自愈校准一次原生拖放目标，覆盖 WebView2 扩容或子窗口重建场景。
+      if (isDesktop) {
+        void invokeHost('ensure_bar_drop_target').catch(() => {})
+      }
       // 悬停展开的宿主广播返回时，若指针已提前移开，直接静默撤回而不展示空壳动画。
       if (hoverExpanding && !hovering.value) {
         hoverExpanding = false
@@ -1418,8 +1433,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (!urgentFeedback.value) {
       clearFeedback()
     }
-    receivingFiles.value = false
-    hovering.value = false
+    // 外部文件正在拖入中转站时不清空拖入状态，避免最大化资源管理器触发占用变化时误打断落盘。
+    if (!receivingFiles.value) {
+      hovering.value = false
+    }
     pausePulseCountdown(false)
     pressed.value = false
     composing.value = false
@@ -1427,28 +1444,109 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     orcaAccountCardOpen.value = false
   })
 
+  /** 统一处理来自 Win32 自愈原生通道与 Tauri Webview 兜底通道的外部文件拖放事件。 */
+  async function handleExternalFileDrop(event: FileDropEventPayload): Promise<void> {
+    if (!canAcceptFileDrop({ shelfBusy: shelf.busy, blockingApproval: !!blockingApproval.value })) return
+
+    if (event.kind === 'drop') {
+      const now = performance.now()
+      if (shouldIgnoreDuplicateDrop(lastDropRecord, event.paths ?? [], now)) {
+        receivingFiles.value = false
+        return
+      }
+    }
+
+    const decision = reduceFileDropEvent(
+      {
+        receivingFiles: receivingFiles.value,
+        expanded: hostExpanded.value,
+        page: page.value,
+        hovering: hovering.value,
+        editing: editing()
+      },
+      event
+    )
+
+    receivingFiles.value = decision.nextReceivingFiles
+
+    if (decision.shouldCancelCollapseAndOverlays) {
+      cancelHover()
+      clearTimeout(leaveTimer)
+      cancelHoverClose()
+      closeCommitted = false
+      reenterAfterClose = false
+      hoverExpanding = false
+      leftAfterExpand = false
+      manualCollapseUntil = 0
+      mailSelected.value = false
+      orcaActivityOpen.value = false
+      orcaAccountCardOpen.value = false
+      closeOcrPanel()
+      closeContextMenu()
+      cancelAppDrag(true)
+    }
+
+    if (decision.shouldSwitchToFiles && !fileDropSwitchInFlight) {
+      fileDropSwitchInFlight = true
+      if (!hostExpanded.value) {
+        armDirectJumpHold()
+      }
+      // 串行挂到 visibilityIntent 尾部，防止在途的 expand(false) 晚于切页返回把中转站重新收起。
+      visibilityIntent = visibilityIntent.catch(() => {}).then(async () => {
+        if (isDisposed()) return
+        await invokeHost('select_island_page', { page: 'files', focus: false })
+      }).catch(error => {
+        clearDirectJumpHold()
+        receivingFiles.value = false
+        pushToast(String(error), 'error')
+      }).finally(() => {
+        fileDropSwitchInFlight = false
+      })
+      await visibilityIntent
+    } else if (decision.shouldSwitchToFiles && fileDropSwitchInFlight) {
+      await visibilityIntent
+    }
+
+    if (decision.shouldClosePreview) {
+      closeShelfPreview()
+    }
+
+    if (decision.pathsToAdd.length) {
+      lastDropRecord = {
+        signature: buildDropSignature(decision.pathsToAdd),
+        atMs: performance.now()
+      }
+      leftAfterExpand = false
+      await addShelfFiles(decision.pathsToAdd)
+      return
+    }
+
+    if (decision.shouldScheduleLeave) {
+      leave()
+    }
+  }
+
   onMounted(() => {
     void subscribeShelf().then(off => { if (isDisposed()) off(); else stopShelf = off })
       .catch(() => { shelf.error = '暂时无法同步中转文件状态' })
     if (isDesktop) {
+      void invokeHost('ensure_bar_drop_target').catch(() => {})
+      void listenHost<{ kind: 'enter' | 'over' | 'drop' | 'leave'; paths?: string[] }>('island-file-drop', payload => {
+        void handleExternalFileDrop({ kind: payload.kind, paths: payload.paths })
+      }).then(off => { if (isDisposed()) off(); else stopNativeFileDrop = off })
+        .catch(() => {})
       void getCurrentWebview().onDragDropEvent(async ({ payload }) => {
-        if (shelf.busy || blockingApproval.value) return
-        if (payload.type === 'enter' || payload.type === 'over') {
-          if (receivingFiles.value) return
-          receivingFiles.value = true
-          mailSelected.value = false
-          cancelHover(); clearTimeout(leaveTimer); cancelHoverClose()
-          try { await invokeHost('select_island_page', { page: 'files', focus: false }) }
-          catch (error) { receivingFiles.value = false; pushToast(String(error), 'error') }
+        if (payload.type === 'enter') {
+          await handleExternalFileDrop({ kind: 'enter', paths: payload.paths })
+        } else if (payload.type === 'over') {
+          await handleExternalFileDrop({ kind: 'over' })
         } else if (payload.type === 'drop') {
-          receivingFiles.value = false
-          await addShelfFiles(payload.paths)
+          await handleExternalFileDrop({ kind: 'drop', paths: payload.paths })
         } else {
-          receivingFiles.value = false
-          if (!hovering.value) leave()
+          await handleExternalFileDrop({ kind: 'leave' })
         }
       }).then(off => { if (isDisposed()) off(); else stopFileDrop = off })
-        .catch(() => pushToast('文件拖入暂不可用，请使用添加文件', 'error'))
+        .catch(() => {})
     }
     void listenHost<OcrResultEvent>('island-ocr-result', payload => {
       mailSelected.value = false
@@ -1490,6 +1588,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     stopOcrError?.()
     stopQuickImageOcr?.()
     stopWindowBlur?.()
+    stopNativeFileDrop?.()
     stopFileDrop?.()
     stopShelf?.()
     clearDismissVisual()

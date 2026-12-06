@@ -21,12 +21,15 @@ let pointer: { id: string; x: number; y: number } | undefined
 watch(() => shelf.entries, entries => { selected.value = selected.value.filter(id => entries.some(e => e.id === id)) })
 async function pick(): Promise<void> {
   if (!isDesktop) { shelf.message = '请在桌面版添加文件'; return }
+  if (shelf.busy) return
   shelf.busy = true; shelf.error = ''; shelf.activity = '选择文件中'
+  let paths: string[] | null = null
   try {
-    const paths = await invokeHost<string[] | null>('pick_shelf_files')
-    if (paths) await addShelfFiles(paths)
+    paths = await invokeHost<string[] | null>('pick_shelf_files')
   } catch (error) { shelf.error = String(error) }
   finally { shelf.busy = false; shelf.activity = '' }
+  // 先退出选文件忙碌态再入站，避免 addShelfFiles 因 shelf.busy === true 直接早退。
+  if (paths?.length) await addShelfFiles(paths)
 }
 async function remove(ids: string[]): Promise<void> {
   await removeShelfFiles([...ids])
@@ -98,6 +101,10 @@ async function move(event: PointerEvent): Promise<void> {
 }
 onMounted(() => {
   void refreshShelf()
+  if (isDesktop) {
+    // 进入中转站时自愈校准主窗子 HWND 的原生拖放目标，确保 WebView2 渲染子窗不吞掉外部拖入。
+    void invokeHost('ensure_bar_drop_target').catch(() => {})
+  }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', release)
   window.addEventListener('pointercancel', release)
@@ -149,6 +156,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </GsapPresence>
+    <p v-if="dragOver && shelf.entries.length" class="shelf-drop-banner" role="status">松开鼠标，立即将文件暂存到中转站</p>
     <p v-if="!shelf.undoCount && shelf.message" class="shelf-message" role="status">{{ shelf.message }}</p>
     <div v-if="!shelf.entries.length" class="shelf-empty" role="status">
       <span class="empty-guide-icon" aria-hidden="true">
@@ -185,8 +193,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.file-shelf { min-height: 148px; color: var(--text); border-radius: 18px; padding: 4px 0; }
-.file-shelf.receiving { background: var(--accent-weak); outline: 1px dashed var(--accent); outline-offset: -1px; }
+.file-shelf { min-height: 148px; color: var(--text); border-radius: 18px; padding: 4px 2px; transition: background 140ms ease, outline-color 140ms ease; }
+.file-shelf.receiving { background: var(--accent-weak); outline: 1.5px dashed var(--accent); outline-offset: -2px; }
+.shelf-drop-banner { margin: 6px 0 2px; padding: 6px 10px; border-radius: 9px; border: 1px dashed var(--accent); background: var(--surface-2); color: var(--accent); font-size: 11.5px; font-weight: 600; text-align: center; }
 .shelf-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .shelf-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .shelf-tools > div { display: flex; gap: 6px; }

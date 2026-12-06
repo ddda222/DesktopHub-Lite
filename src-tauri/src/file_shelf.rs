@@ -166,7 +166,23 @@ pub async fn drag_shelf_files(app: AppHandle, window: WebviewWindow, ids: Vec<St
     if ids.is_empty() { return Err("请先选择文件".into()); }
     let paths = selected_paths(&app.state::<AppState>(), &ids)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    window.run_on_main_thread(move || { let _ = tx.send(native_drag(&paths)); })
+    let app_for_drag = app.clone();
+    window.run_on_main_thread(move || {
+        // 对外拖出期间打标，确保灵动岛自身的 IDropTarget 拒绝接收自拖文件。
+        struct DragOutGuard(AppHandle);
+        impl Drop for DragOutGuard {
+            fn drop(&mut self) {
+                if let Some(state) = self.0.try_state::<AppState>() {
+                    state.windows.set_bar_shelf_dragging_out(false);
+                }
+            }
+        }
+        if let Some(state) = app_for_drag.try_state::<AppState>() {
+            state.windows.set_bar_shelf_dragging_out(true);
+        }
+        let _guard = DragOutGuard(app_for_drag);
+        let _ = tx.send(native_drag(&paths));
+    })
         .map_err(|_| "无法启动文件拖出".to_string())?;
     rx.await.map_err(|_| "文件拖出未完成".to_string())?
 }

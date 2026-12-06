@@ -222,6 +222,14 @@ pub fn is_dodge_effective(
     ctx_enabled && !avoid_fullscreen && !island_expanded && !fullscreen_suppressed && bar_visible
 }
 
+/// 判定是否应因鼠标按键按住（如从资源管理器/桌面拖拽文件靠近灵动岛）或已处于文件拖入态而挂起光标避让。
+pub fn should_suspend_dodge_for_pointer_drag(
+    pointer_button_down: bool,
+    file_drag_active: bool,
+) -> bool {
+    pointer_button_down || file_drag_active
+}
+
 /// 将逻辑上下文与 `BAR` 窗口物理位置/尺寸、工作区及 DPI 缩放合成为屏幕物理几何。
 ///
 /// 会过滤非有限浮点值、`<= 0` 的尺寸与退化工作区；完全兼容多屏/副屏负坐标。
@@ -804,6 +812,20 @@ fn cursor_pos() -> Option<PhysPoint> {
     None
 }
 
+#[cfg(windows)]
+fn pointer_button_down() -> bool {
+    use ::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    unsafe {
+        ((GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16) & 0x8000) != 0
+            || ((GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16) & 0x8000) != 0
+    }
+}
+
+#[cfg(not(windows))]
+fn pointer_button_down() -> bool {
+    false
+}
+
 /// 在主线程串行同步窗口鼠标穿透属性，并始终持锁读取最新权威状态向 `bar` 窗口广播，
 /// 从根源消除后台线程解锁与 `force_reset` 之间的事件乱序覆盖竞态。
 fn dispatch_host_sync(app: &AppHandle, update_ignore_cursor: bool, emit_event: bool) {
@@ -1072,6 +1094,49 @@ fn run_watch_loop(app: AppHandle) {
             Some(c) => c,
             None => continue,
         };
+
+        // 当用户正按住鼠标键从外部拖拽文件靠近灵动岛，或已触发原生文件拖入时，
+        // 立即暂停光标避让并取消点击穿透（WS_EX_TRANSPARENT），避免灵动岛躲开或吞掉 OLE 拖放事件。
+        if should_suspend_dodge_for_pointer_drag(
+            pointer_button_down(),
+            app_state.windows.is_bar_file_drag_active(),
+        ) {
+            let (need_emit_idle, need_clear_ignore, epoch_snapshot) = {
+                let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let cur = guard.machine.payload();
+                let last_non_idle = guard
+                    .last_emitted
+                    .as_ref()
+                    .map(|p| p.mode != DodgeMode::Idle || p.offset_px != 0 || p.passthrough)
+                    .unwrap_or(false);
+                let active = cur.mode != DodgeMode::Idle
+                    || cur.offset_px != 0
+                    || cur.passthrough
+                    || guard.applied_passthrough
+                    || last_non_idle;
+                let clear_ignore = guard.applied_passthrough || cur.passthrough || active;
+                if active {
+                    guard.machine.reset();
+                    guard.applied_passthrough = false;
+                    guard.consecutive_sample_failures = 0;
+                    guard.commit_emitted_state(DodgeStatePayload::idle());
+                }
+                (active, clear_ignore, guard.wake_epoch)
+            };
+            if need_emit_idle || need_clear_ignore {
+                dispatch_host_sync(&app, need_clear_ignore, need_emit_idle);
+            }
+            let guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.stopped || !app_state.running.load(Ordering::Relaxed) {
+                break;
+            }
+            if guard.wake_epoch == epoch_snapshot {
+                let _ = dodge_state
+                    .wake
+                    .wait_timeout(guard, Duration::from_millis(POLL_IDLE_FAR_MS));
+            }
+            continue;
+        }
 
         let sample = (|| -> Option<(PhysPoint, DodgeScreenGeometry)> {
             let bar_win = bar.as_ref()?;
@@ -1857,5 +1922,13 @@ mod tests {
         assert_eq!(res.mode, DodgeMode::SlideAway);
         assert_eq!(res.offset_px, 556);
         assert!(!res.passthrough);
+    }
+
+    #[test]
+    fn pointer_drag_or_active_file_drop_suspends_cursor_dodge() {
+        assert!(!should_suspend_dodge_for_pointer_drag(false, false));
+        assert!(should_suspend_dodge_for_pointer_drag(true, false));
+        assert!(should_suspend_dodge_for_pointer_drag(false, true));
+        assert!(should_suspend_dodge_for_pointer_drag(true, true));
     }
 }

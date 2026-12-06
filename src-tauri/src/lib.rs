@@ -12,6 +12,7 @@ mod app_discovery;
 mod app_pack;
 mod applications;
 mod approvals;
+mod bar_drop;
 mod clipboard;
 mod clipboard_service;
 mod capture_privacy;
@@ -153,6 +154,7 @@ fn display_window(window: &WebviewWindow) -> tauri::Result<()> {
         })?;
     }
     if bar {
+        bar_drop::ensure_bar_drop_targets(window.app_handle());
         cursor_dodge::notify(window.app_handle());
         approvals::visibility(window.app_handle(), true);
         let _ = window.emit_to(windows::BAR, "island-visibility", true);
@@ -229,6 +231,7 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
         } else { None };
     });
     if expanded {
+        bar_drop::ensure_bar_drop_targets(&app);
         cursor_dodge::force_reset(&app);
         state.windows.mark_pop_shown();
         state.windows.mark_bar_expanded();
@@ -1528,6 +1531,16 @@ pub fn run() {
             } else {
                 let _ = open_settings(handle.clone(), None);
             }
+            // WebView2 在首次显示并导航完成后才会异步创建 Chrome_RenderWidgetHostHWND，延迟两次复检补齐 IDropTarget。
+            {
+                let drop_app = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                    bar_drop::ensure_bar_drop_targets(&drop_app);
+                    tokio::time::sleep(std::time::Duration::from_millis(1400)).await;
+                    bar_drop::ensure_bar_drop_targets(&drop_app);
+                });
+            }
 
             // 无人值守自检：设置 DESKTOPHUB_LITE_SELFTEST=1 时，
             // 程序自己打开弹层并按时间采样窗口可见性，不需要任何人操作鼠标。
@@ -1659,6 +1672,7 @@ pub fn run() {
             file_shelf::pick_shelf_files,
             file_shelf::reveal_shelf_file,
             file_shelf::drag_shelf_files,
+            bar_drop::ensure_bar_drop_target,
             image_preview::open_image_preview,
             image_preview::image_preview_content,
             image_preview::pin_image_preview,
@@ -1815,6 +1829,8 @@ pub fn run() {
                     drop(state.clipboard.lock().unwrap_or_else(|e| e.into_inner()));
                     state.windows.persist_now(&state.store);
                 }
+                #[cfg(windows)]
+                bar_drop::cleanup_bar_drop_targets();
                 cursor_dodge::shutdown(app);
             }
         });

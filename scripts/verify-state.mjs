@@ -1883,4 +1883,116 @@ await test('应用网格显示名称开关：飞行广播防闪回且网页预�
   await browserApi.saveIslandAppearancePatch({ showAppNames: true })
   assert.equal(browserApi.readBrowserAppearancePrefs().showAppNames, true, '重新开启后应持久化恢复 showAppNames=true')
 })
+
+await test('Orca 任务动态卡片已移除「复制全文」按钮与冗余复制逻辑，保留「切至该项目」等核心操作', () => {
+  const cardSource = fs.readFileSync(new URL('../src/features/island/OrcaActivityCard.vue', import.meta.url), 'utf8')
+  const entrySource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  assert.equal(cardSource.includes('复制全文'), false, '任务动态卡片不得再渲染「复制全文」按钮')
+  assert.equal(cardSource.includes('handleCopy'), false, '应清理无用的 handleCopy 逻辑')
+  assert.equal(cardSource.includes('copiedId'), false, '应清理无用的 copiedId 状态')
+  assert.equal(cardSource.includes('copyIslandText'), false, '应清理无用的 copyIslandText 导入')
+  assert.equal(cardSource.includes('.secondary-btn'), false, '应清理无用的 .secondary-btn 样式')
+  assert.equal(/\bcopied\s*:\s*\[/.test(cardSource), false, '应清理无用的 copied emit 声明')
+  assert.equal(entrySource.includes('@copied='), false, 'IslandEntry 不应再绑定已移除的 @copied 事件')
+  assert.ok(cardSource.includes('切至该项目'), '应保留「切至该项目」核心操作按钮')
+  assert.ok(cardSource.includes('全部已读') && cardSource.includes('清空'), '应保留顶栏全部已读与清空操作')
+})
+
+await test('文件中转站拖放状态流、路径归一化、双通道防重与防误收起回归校验', () => {
+  const dropStateSource = fs.readFileSync(new URL('../src/features/files/fileDropState.ts', import.meta.url), 'utf8')
+  const dropStateMod = ts.transpileModule(dropStateSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const dropCtx = { exports: {} }
+  vm.runInNewContext(dropStateMod, dropCtx)
+  const dropApi = dropCtx.exports
+
+  // 1) 路径归一化：去空白、剥离 \\?\C:\、统一反斜杠并大小写不敏感去重
+  assert.deepEqual(
+    [...dropApi.normalizeDropPaths([
+      '  \\\\?\\C:\\Users\\demo\\a.txt  ',
+      'c:/Users/demo/a.txt',
+      '',
+      '   ',
+      'D:/docs/b.pdf',
+      '\\\\?\\UNC\\srv\\share\\c.zip'
+    ])],
+    [
+      'C:\\Users\\demo\\a.txt',
+      'D:\\docs\\b.pdf',
+      '\\\\?\\UNC\\srv\\share\\c.zip'
+    ]
+  )
+
+  // 2) 门控与双通道防重复 drop
+  assert.equal(dropApi.canAcceptFileDrop({ shelfBusy: false, blockingApproval: false }), true)
+  assert.equal(dropApi.canAcceptFileDrop({ shelfBusy: true, blockingApproval: false }), false)
+  assert.equal(dropApi.canAcceptFileDrop({ shelfBusy: false, blockingApproval: true }), false)
+
+  const sig = dropApi.buildDropSignature(['C:\\a.txt', 'D:\\b.txt'])
+  assert.equal(
+    dropApi.shouldIgnoreDuplicateDrop({ signature: sig, atMs: 1000 }, ['c:/a.txt', 'd:/b.txt'], 1200),
+    true,
+    '350ms 窗口内同批路径的重复 drop 必须被去重忽略'
+  )
+  assert.equal(
+    dropApi.shouldIgnoreDuplicateDrop({ signature: sig, atMs: 1000 }, ['c:/a.txt', 'd:/b.txt'], 1500),
+    false,
+    '超过去重窗口后的再次拖入应正常放行'
+  )
+
+  // 3) 状态流：收起态拖入 enter -> 高频 over 不重复切页 -> 松手 drop 入站 -> 拖离 leave 仅非悬停/非编辑时收起
+  const onEnter = dropApi.reduceFileDropEvent(
+    { receivingFiles: false, expanded: false, page: 'applications', hovering: false, editing: false },
+    { kind: 'enter', paths: ['C:\\demo\\a.txt'] }
+  )
+  assert.equal(onEnter.nextReceivingFiles, true)
+  assert.equal(onEnter.shouldCancelCollapseAndOverlays, true)
+  assert.equal(onEnter.shouldSwitchToFiles, true)
+  assert.equal(onEnter.pathsToAdd.length, 0)
+
+  const onOver = dropApi.reduceFileDropEvent(
+    { receivingFiles: true, expanded: false, page: 'applications', hovering: false, editing: true },
+    { kind: 'over' }
+  )
+  assert.equal(onOver.nextReceivingFiles, true)
+  assert.equal(onOver.shouldSwitchToFiles, false, '高频 over 不得在切页 IPC 在途时重复触发 select_island_page')
+
+  const onDrop = dropApi.reduceFileDropEvent(
+    { receivingFiles: true, expanded: true, page: 'files', hovering: false, editing: true },
+    { kind: 'drop', paths: ['C:/demo/a.txt', 'D:\\demo\\b.png'] }
+  )
+  assert.equal(onDrop.nextReceivingFiles, false)
+  assert.equal(onDrop.shouldClosePreview, true)
+  assert.deepEqual([...onDrop.pathsToAdd], ['C:\\demo\\a.txt', 'D:\\demo\\b.png'])
+  assert.equal(onDrop.shouldScheduleLeave, false)
+
+  const onLeaveOutside = dropApi.reduceFileDropEvent(
+    { receivingFiles: true, expanded: true, page: 'files', hovering: false, editing: false },
+    { kind: 'leave' }
+  )
+  assert.equal(onLeaveOutside.nextReceivingFiles, false)
+  assert.equal(onLeaveOutside.shouldScheduleLeave, true)
+
+  const onLeaveWhileHovering = dropApi.reduceFileDropEvent(
+    { receivingFiles: true, expanded: true, page: 'files', hovering: true, editing: false },
+    { kind: 'leave' }
+  )
+  assert.equal(onLeaveWhileHovering.nextReceivingFiles, false)
+  assert.equal(onLeaveWhileHovering.shouldScheduleLeave, false)
+
+  // 4) 宿主接线与组件契约校验
+  const shelfSource = fs.readFileSync(new URL('../src/features/files/FileShelf.vue', import.meta.url), 'utf8')
+  const interactionSource = fs.readFileSync(new URL('../src/features/island/composables/useIslandInteraction.ts', import.meta.url), 'utf8')
+  const dodgeComposableSource = fs.readFileSync(new URL('../src/features/island/composables/useCursorDodge.ts', import.meta.url), 'utf8')
+  assert.ok(shelfSource.includes("invokeHost('ensure_bar_drop_target')"), 'FileShelf 挂载时应自愈校准原生拖放目标')
+  assert.ok(shelfSource.includes('shelf-drop-banner'), 'FileShelf 非空态拖入时也应提供明确的高亮提示条')
+  assert.ok(
+    /finally\s*\{\s*shelf\.busy\s*=\s*false[\s\S]*?if\s*\(paths\?\.length\)\s*await\s+addShelfFiles\(paths\)/.test(shelfSource),
+    'FileShelf pick() 必须先释放 shelf.busy 再调用 addShelfFiles，防止手动选文件被早退吞掉'
+  )
+  assert.ok(interactionSource.includes("'island-file-drop'"), 'useIslandInteraction 应监听原生自愈拖放通道 island-file-drop')
+  assert.ok(interactionSource.includes('closeOcrPanel()') && interactionSource.includes('orcaActivityOpen.value = false'), '拖入文件时应清理遮挡中的 OCR 与任务动态浮层')
+  assert.ok(dodgeComposableSource.includes('receivingFiles.value'), 'useCursorDodge 应在文件拖入期间暂停避让')
+})
 if(failed)process.exitCode=1

@@ -50,6 +50,8 @@ export interface UseCursorDodgeOptions {
   hoveringQuickAction: Ref<boolean>
   /** 窗口拖动中标记。 */
   windowDragging: Ref<boolean>
+  /** 外部文件拖入灵动岛中标记。 */
+  receivingFiles: Ref<boolean>
   /** 宿主真实灵动岛窗口可见性。 */
   barWindowVisible: Ref<boolean>
   /** 启动台应用是否正在拖拽。 */
@@ -104,6 +106,7 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
     hovering,
     hoveringQuickAction,
     windowDragging,
+    receivingFiles,
     barWindowVisible,
     isAppDragging,
     isContextMenuOpen,
@@ -180,7 +183,7 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
       avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
       expanded: expanded.value,
       tucked: tucked.value,
-      dragging: windowDragging.value || isAppDragging(),
+      dragging: windowDragging.value || isAppDragging() || receivingFiles.value,
       modalOpen: Boolean(isContextMenuOpen() || orcaAccountCardOpen.value || blockingApproval.value || viewingOrcaActivity.value),
       barVisible: barWindowVisible.value
     })

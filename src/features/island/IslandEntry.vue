@@ -322,7 +322,7 @@ const dodge = useCursorDodge({
   isDesktop, element, expanded, hostExpanded, tucked, suppressed, isDockedTop, isSplit, notchAnchor,
   availableWidth, topShellWidth, splitTopHeight: layout.splitTopHeight, visibleHeight: layout.visibleHeight,
   getViewportSize: () => layout.viewportSize.value,
-  motionReduced, hovering, hoveringQuickAction, windowDragging, barWindowVisible,
+  motionReduced, hovering, hoveringQuickAction, windowDragging, receivingFiles, barWindowVisible,
   isAppDragging: () => drag.appDrag.value.active,
   isContextMenuOpen: () => ctx.contextMenu.value.open,
   orcaAccountCardOpen: orca.orcaAccountCardOpen,
@@ -695,7 +695,6 @@ onBeforeUnmount(() => {
                 @close="orcaActivityOpen = false"
                 @open-settings="openSettings('notifications')"
                 @activate-project="interaction.handleActivateOrcaProject"
-                @copied="name => capsule.showFeedback('copied', `已复制 ${name} 详情`)"
               />
               <OcrResultPanel v-else-if="ocrPanelOpen && (expanded || geometryMoving)" />
               <MailNotices v-else-if="viewingMail && (expanded || geometryMoving)" :notices="mailNotices" @error="pushToast($event, 'error')" />
