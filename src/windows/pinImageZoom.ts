@@ -45,6 +45,33 @@ export function computePinWindowSize(
   }
 }
 
+/** 根据当前窗口可视内容区尺寸与图片基准逻辑尺寸，取宽高缩放比的最小值计算初始缩放百分比（适配竖长图）。 */
+export function computeInitialPinZoomPercent(
+  windowInnerWidth: number,
+  windowInnerHeight: number,
+  baseLogicalWidth: number,
+  baseLogicalHeight: number
+): number {
+  const actualContentW = Math.max(1, windowInnerWidth - PIN_FRAME_PADDING)
+  const actualContentH = Math.max(1, windowInnerHeight - PIN_FRAME_PADDING)
+  const ratioW = actualContentW / Math.max(1, baseLogicalWidth)
+  const ratioH = actualContentH / Math.max(1, baseLogicalHeight)
+  return clampPinZoom(Math.min(ratioW, ratioH) * 100)
+}
+
+/** 计算给定图片基准逻辑尺寸在当前可用屏幕边界内最合适的初始缩放百分比（不超出可用区 72%）。 */
+export function computeFitScreenPinZoom(
+  baseLogicalWidth: number,
+  baseLogicalHeight: number,
+  availLogicalWidth: number,
+  availLogicalHeight: number
+): number {
+  const maxContentW = Math.max(PIN_MIN_WINDOW_WIDTH - PIN_FRAME_PADDING, availLogicalWidth * 0.72 - PIN_FRAME_PADDING)
+  const maxContentH = Math.max(PIN_MIN_WINDOW_HEIGHT - PIN_FRAME_PADDING, availLogicalHeight * 0.72 - PIN_FRAME_PADDING)
+  const ratio = Math.min(1, maxContentW / Math.max(1, baseLogicalWidth), maxContentH / Math.max(1, baseLogicalHeight))
+  return clampPinZoom(ratio * 100)
+}
+
 /** 根据旧窗口位置尺寸与新窗口物理尺寸，计算居中缩放后的新物理左上角坐标。 */
 export function computeCenteredZoomPosition(
   oldX: number,

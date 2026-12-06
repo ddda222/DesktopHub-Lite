@@ -20,7 +20,7 @@ pub const LEGACY_APPLY_DATA_DIR: &str = r"D:\apply\DesktopHub-Lite\data";
 pub const ISOLATED_FLAG: &str = "portable-isolated.flag";
 pub const LEGACY_PORTABLE_FLAG: &str = "portable.flag";
 
-pub const USER_JSON_FILES: [&str; 12] = [
+pub const USER_JSON_FILES: [&str; 14] = [
     "applications.json",
     "ui-preferences.json",
     "clipboard-index.json",
@@ -33,6 +33,8 @@ pub const USER_JSON_FILES: [&str; 12] = [
     "window-state.json",
     "app-pack.json",
     "pack-scripts.json",
+    "sticky-notes.json",
+    "app-discovery.json",
 ];
 
 pub const USER_SUBDIRS: [&str; 2] = ["clipboard-images", "icons"];
@@ -475,6 +477,49 @@ pub fn has_meaningful_data(dir: &Path) -> bool {
             if has_custom {
                 return true;
             }
+        }
+    }
+    // 便利贴数据：排除首次启动生成的空「会议汇报」默认种子，存在任意要点/归档/自建或改名类别即视为真实数据
+    if let Ok(Some(val)) = read_json_value(&dir.join("sticky-notes.json")) {
+        if let Some(categories) = val.get("categories").and_then(Value::as_array) {
+            let has_user_sticky = categories.len() > 1
+                || categories.iter().any(|cat| {
+                    let id = cat.get("id").and_then(Value::as_str).unwrap_or("");
+                    let name = cat.get("name").and_then(Value::as_str).unwrap_or("");
+                    let has_items = cat
+                        .get("items")
+                        .and_then(Value::as_array)
+                        .is_some_and(|a| !a.is_empty());
+                    let has_archives = cat
+                        .get("archives")
+                        .and_then(Value::as_array)
+                        .is_some_and(|a| !a.is_empty());
+                    has_items
+                        || has_archives
+                        || (!id.is_empty() && id != "meeting-report")
+                        || (!name.is_empty() && name != "会议汇报")
+                });
+            if has_user_sticky {
+                return true;
+            }
+        }
+    }
+    // 新应用发现状态：排除首次启动空白基线，存在待分类项或用户已忽略记录即视为真实数据
+    if let Ok(Some(val)) = read_json_value(&dir.join("app-discovery.json")) {
+        let has_pending = val
+            .get("pending")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty());
+        let has_dismissed = val
+            .get("dismissed")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty());
+        let has_dismissed_targets = val
+            .get("dismissedTargets")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty());
+        if has_pending || has_dismissed || has_dismissed_targets {
+            return true;
         }
     }
     false
@@ -2202,5 +2247,72 @@ mod tests {
         assert!(!cfg_file.exists());
         assert_eq!(clear_all_backups(&root).unwrap(), 1);
         assert!(list_backup_records(&root).is_empty());
+    }
+
+    #[test]
+    fn sticky_notes_and_app_discovery_are_migrated_backed_up_and_detected() {
+        let root = temp_case("sticky_and_discovery_migrate");
+
+        // 1. 仅含默认空白种子时不应误判为有真实用户数据
+        let seed_dir = root.join("seed-only");
+        fs::create_dir_all(&seed_dir).unwrap();
+        fs::write(
+            seed_dir.join("sticky-notes.json"),
+            r#"{"schemaVersion":1,"activeCategoryId":"meeting-report","categories":[{"id":"meeting-report","name":"会议汇报","items":[],"archives":[]}]}"#.as_bytes(),
+        )
+        .unwrap();
+        fs::write(
+            seed_dir.join("app-discovery.json"),
+            r#"{"schemaVersion":1,"initialized":true,"seenTargets":["notepad.exe"],"pending":[],"dismissed":[],"dismissedTargets":[]}"#.as_bytes(),
+        )
+        .unwrap();
+        assert!(!has_meaningful_data(&seed_dir));
+
+        // 2. 存在便利贴归档或要点时应识别为非空数据目录
+        let archive_only_dir = root.join("archive-only");
+        fs::create_dir_all(&archive_only_dir).unwrap();
+        fs::write(
+            archive_only_dir.join("sticky-notes.json"),
+            r#"{"schemaVersion":1,"activeCategoryId":"meeting-report","categories":[{"id":"meeting-report","name":"会议汇报","items":[],"archives":[{"id":"arc-1","title":"第 1 期","rangeLabel":"04/01 - 04/07","archivedAt":1000,"items":[{"id":"i1","text":"完成评审","done":true,"note":"","createdAt":1,"updatedAt":1}]}]}]}"#.as_bytes(),
+        )
+        .unwrap();
+        assert!(has_meaningful_data(&archive_only_dir));
+
+        // 3. 存在 app-discovery 待分类/已忽略记录时也应识别为非空
+        let discovery_only_dir = root.join("discovery-only");
+        fs::create_dir_all(&discovery_only_dir).unwrap();
+        fs::write(
+            discovery_only_dir.join("app-discovery.json"),
+            r#"{"schemaVersion":1,"initialized":true,"pending":[{"name":"Demo","target":"D:\\Demo.exe","suggestedCategoryId":"c-common","discoveredAtMs":1000}],"dismissed":[],"dismissedTargets":[]}"#.as_bytes(),
+        )
+        .unwrap();
+        assert!(has_meaningful_data(&discovery_only_dir));
+
+        // 4. 迁移与目标覆盖备份均完整包含 sticky-notes.json 与 app-discovery.json
+        let src = root.join("src-sticky");
+        let dst = root.join("dst-sticky");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let src_sticky = r#"{"schemaVersion":1,"activeCategoryId":"cat-work","categories":[{"id":"meeting-report","name":"会议汇报","items":[{"id":"n1","text":"周二汇报","done":false,"note":"","createdAt":1,"updatedAt":1}],"archives":[]},{"id":"cat-work","name":"项目清单","items":[],"archives":[]}]}"#.as_bytes();
+        let src_discovery = r#"{"schemaVersion":1,"initialized":true,"pending":[],"dismissed":[{"name":"Old","target":"old.exe","dismissedAtMs":123}],"dismissedTargets":["old.exe"]}"#.as_bytes();
+        let old_dst_sticky = r#"{"schemaVersion":1,"activeCategoryId":"meeting-report","categories":[{"id":"meeting-report","name":"会议汇报","items":[{"id":"old","text":"旧便签","done":false,"note":"","createdAt":1,"updatedAt":1}],"archives":[]}]}"#.as_bytes();
+        fs::write(src.join("sticky-notes.json"), src_sticky).unwrap();
+        fs::write(src.join("app-discovery.json"), src_discovery).unwrap();
+        fs::write(dst.join("sticky-notes.json"), old_dst_sticky).unwrap();
+
+        assert!(has_meaningful_data(&src));
+        let summary = inspect_data_dir(&src).unwrap();
+        assert!(summary.has_meaningful_data);
+        assert_eq!(summary.total_files, 2);
+
+        let report = copy_user_data_to(&src, &dst, true).unwrap();
+        assert_eq!(report.copied_files, 2);
+        assert_eq!(fs::read(dst.join("sticky-notes.json")).unwrap(), src_sticky);
+        assert_eq!(fs::read(dst.join("app-discovery.json")).unwrap(), src_discovery);
+        let backup_dir = report.backup_dir.expect("覆盖已有目标目录时应生成迁移前备份");
+        assert_eq!(
+            fs::read(backup_dir.join("sticky-notes.json")).unwrap(),
+            old_dst_sticky
+        );
     }
 }

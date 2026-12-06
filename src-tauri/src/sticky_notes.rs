@@ -208,6 +208,56 @@ impl StickyNotesStore {
         }
     }
 
+    /// 按类别粒度增量合并客户端变更到当前权威状态：
+    /// - 仅覆写本次实际编辑/新建的类别正文与周期配置（保留服务端最新 `archives`，绝不抹掉其他窗口刚写入的类别或归档）；
+    /// - 仅移除客户端显式删除的类别；
+    /// - 仅在客户端主动切换默认类别时更新 `active_category_id`。
+    pub fn merge_patch_from(
+        &mut self,
+        incoming: &StickyNotesStore,
+        dirty_category_ids: &[String],
+        deleted_category_ids: &[String],
+        update_active_category: bool,
+    ) {
+        let deleted: std::collections::HashSet<&str> = deleted_category_ids
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !deleted.is_empty() {
+            self.categories.retain(|c| !deleted.contains(c.id.as_str()));
+        }
+
+        for dirty_id in dirty_category_ids {
+            let id = dirty_id.trim();
+            if id.is_empty() || deleted.contains(id) {
+                continue;
+            }
+            let Some(incoming_cat) = incoming.categories.iter().find(|c| c.id == id) else {
+                continue;
+            };
+            if let Some(existing) = self.categories.iter_mut().find(|c| c.id == id) {
+                // 仅同步正文、名称与周期字段，保留服务端历史归档避免覆盖并发归档记录
+                existing.name = incoming_cat.name.clone();
+                existing.cycle = incoming_cat.cycle.clone();
+                existing.period_started_at = incoming_cat.period_started_at;
+                existing.items = incoming_cat.items.clone();
+            } else {
+                self.categories.push(incoming_cat.clone());
+            }
+        }
+
+        if update_active_category
+            && self
+                .categories
+                .iter()
+                .any(|c| c.id == incoming.active_category_id)
+        {
+            self.active_category_id = incoming.active_category_id.clone();
+        }
+        self.ensure_invariants();
+    }
+
     /// 归档指定类别的当前期全部非空条目到历史记录，并开启下一周期（可选顺延未完成项）。
     pub fn archive_category_at(
         &mut self,
@@ -392,19 +442,39 @@ pub fn get_sticky_notes(state: State<'_, AppState>) -> StickyNotesStore {
         .clone()
 }
 
-/// 保存便利贴全量变更并广播至灵动岛与全部已打开的独立便利贴窗。
+/// 保存便利贴变更并广播至灵动岛与全部已打开的独立便利贴窗。
+/// 支持传入 `dirty_category_ids` / `deleted_category_ids` / `update_active_category` 执行按类别粒度安全合并，
+/// 防止多窗并发编辑时互相抹掉其他类别或历史归档。
 #[tauri::command]
 pub fn save_sticky_notes(
     app: AppHandle,
     state: State<'_, AppState>,
     mut notes: StickyNotesStore,
+    dirty_category_ids: Option<Vec<String>>,
+    deleted_category_ids: Option<Vec<String>>,
+    update_active_category: Option<bool>,
 ) -> Result<StickyNotesStore, String> {
-    notes.ensure_invariants();
+    let has_patch = dirty_category_ids.is_some()
+        || deleted_category_ids.is_some()
+        || update_active_category.is_some();
     let saved = {
         let mut guard = state.sticky_notes.lock().unwrap_or_else(|e| e.into_inner());
-        state.store.write(STICKY_NOTES_FILE, &notes)?;
-        *guard = notes.clone();
-        notes
+        let next = if has_patch {
+            let mut merged = guard.clone();
+            merged.merge_patch_from(
+                &notes,
+                dirty_category_ids.as_deref().unwrap_or(&[]),
+                deleted_category_ids.as_deref().unwrap_or(&[]),
+                update_active_category.unwrap_or(false),
+            );
+            merged
+        } else {
+            notes.ensure_invariants();
+            notes
+        };
+        state.store.write(STICKY_NOTES_FILE, &next)?;
+        *guard = next.clone();
+        next
     };
     broadcast_sticky(&app, &saved);
     Ok(saved)
@@ -540,6 +610,35 @@ pub fn get_sticky_note_window_target(
     targets.get(window.label())
 }
 
+/// 独立便利贴窗口内切换类别或退出历史归档视图时，同步更新该窗口的目标映射，
+/// 避免后续从主面板钉屏时误把已切到其他类别的窗口当作旧类别复用。
+#[tauri::command]
+pub fn update_sticky_note_window_target(
+    window: WebviewWindow,
+    targets: State<'_, StickyWindowTargets>,
+    category_id: String,
+    archive_id: Option<String>,
+) -> Result<(), String> {
+    if !is_sticky_note_label(window.label()) {
+        return Ok(());
+    }
+    let clean_cat = category_id.trim().to_string();
+    if clean_cat.is_empty() {
+        return Err("类别编号不能为空".into());
+    }
+    let clean_arc = archive_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    targets.insert(
+        window.label().to_string(),
+        StickyWindowTarget {
+            category_id: clean_cat,
+            archive_id: clean_arc,
+        },
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -627,6 +726,85 @@ mod tests {
         assert_eq!(
             sticky_window_url("cat 1", Some("arc#2")),
             "index.html?sn_cat=cat%201&sn_arch=arc%232"
+        );
+    }
+
+    #[test]
+    fn merge_patch_preserves_other_categories_and_concurrent_archives() {
+        let mut server = StickyNotesStore::seed_at(1000);
+        server.categories.push(StickyCategory {
+            id: "cat-b".into(),
+            name: "研发排期".into(),
+            cycle: CycleConfig::default(),
+            period_started_at: 1000,
+            items: vec![sample_item("b1", "B窗旧内容", false)],
+            archives: Vec::new(),
+        });
+
+        // 模拟 A 窗在旧快照上编辑 meeting-report
+        let mut window_a = server.clone();
+        window_a.categories[0].items.push(sample_item("a1", "A窗新条目", false));
+
+        // 期间 B 窗修改了 cat-b，并且给 meeting-report 归档了一条历史记录
+        server.categories[1].items[0].text = "B窗最新修改".into();
+        server.categories[0].archives.push(StickyArchiveRecord {
+            id: "arc-from-b".into(),
+            title: "B窗并发归档".into(),
+            range_label: "本周".into(),
+            archived_at: 2000,
+            items: vec![sample_item("old", "已归档项", true)],
+        });
+
+        // A 窗按脏类别 ["meeting-report"] 合并写回：
+        // 1. A 窗的新条目成功合并
+        // 2. B 窗对 cat-b 的修改完好保留
+        // 3. B 窗并发写入的 archives 完好保留，不被 A 窗旧空数组覆写
+        server.merge_patch_from(&window_a, &["meeting-report".into()], &[], false);
+        assert_eq!(server.categories[0].items.len(), 1);
+        assert_eq!(server.categories[0].items[0].text, "A窗新条目");
+        assert_eq!(server.categories[0].archives.len(), 1);
+        assert_eq!(server.categories[0].archives[0].id, "arc-from-b");
+        assert_eq!(server.categories[1].items[0].text, "B窗最新修改");
+
+        // 模拟新建与删除类别的增量合并
+        let mut window_c = server.clone();
+        window_c.categories.push(StickyCategory {
+            id: "cat-c".into(),
+            name: "个人待办".into(),
+            cycle: CycleConfig::default(),
+            period_started_at: 3000,
+            items: vec![sample_item("c1", "买咖啡", false)],
+            archives: Vec::new(),
+        });
+        window_c.active_category_id = "cat-c".into();
+        server.merge_patch_from(&window_c, &["cat-c".into()], &["cat-b".into()], true);
+        assert!(server.categories.iter().all(|c| c.id != "cat-b"));
+        assert!(server.categories.iter().any(|c| c.id == "cat-c"));
+        assert_eq!(server.active_category_id, "cat-c");
+    }
+
+    #[test]
+    fn window_targets_rebinds_label_on_category_switch() {
+        let targets = StickyWindowTargets::default();
+        let old_target = StickyWindowTarget {
+            category_id: "meeting-report".into(),
+            archive_id: None,
+        };
+        let new_target = StickyWindowTarget {
+            category_id: "cat-b".into(),
+            archive_id: None,
+        };
+        targets.insert("sticky-note-1".into(), old_target.clone());
+        assert_eq!(
+            targets.find_existing_label(&old_target).as_deref(),
+            Some("sticky-note-1")
+        );
+
+        targets.insert("sticky-note-1".into(), new_target.clone());
+        assert!(targets.find_existing_label(&old_target).is_none());
+        assert_eq!(
+            targets.find_existing_label(&new_target).as_deref(),
+            Some("sticky-note-1")
         );
     }
 }

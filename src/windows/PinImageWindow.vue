@@ -17,10 +17,11 @@ import { state } from '@/store'
 import {
   clampPinZoom,
   computeCenteredZoomPosition,
+  computeFitScreenPinZoom,
+  computeInitialPinZoomPercent,
   computePinWindowSize,
   cyclePinOpacity,
   nextPinZoom,
-  PIN_FRAME_PADDING,
   PIN_OPACITY_PRESETS
 } from './pinImageZoom'
 
@@ -29,9 +30,11 @@ interface PinImageContent {
   width: number
   height: number
   name: string
+  hasPngBytes: boolean
 }
 
 const content = ref<PinImageContent | null>(null)
+const imgRef = ref<HTMLImageElement | null>(null)
 const error = ref('')
 const loaded = ref(false)
 const alwaysOnTop = ref(true)
@@ -130,10 +133,33 @@ function onImageLoad(event: Event): void {
     width: Math.max(1, natW / sf),
     height: Math.max(1, natH / sf)
   }
-  const actualContentW = Math.max(1, window.innerWidth - PIN_FRAME_PADDING)
-  zoomPercent.value = clampPinZoom((actualContentW / baseLogicalSize.value.width) * 100)
   windowWidth.value = window.innerWidth
+  const initialZoom = computeInitialPinZoomPercent(
+    window.innerWidth,
+    window.innerHeight,
+    baseLogicalSize.value.width,
+    baseLogicalSize.value.height
+  )
+  zoomPercent.value = initialZoom
   loaded.value = true
+
+  // 兜底自适应：当后端未能预先拿到准确像素宽高（如未支持的图片头或 EXIF 旋转后的真实尺寸不一致）时，
+  // 按真实 naturalWidth/naturalHeight 静默调整浮窗尺寸消除四周黑边。
+  const backendW = content.value?.width ?? 0
+  const backendH = content.value?.height ?? 0
+  const needsRefit =
+    backendW === 0 ||
+    backendH === 0 ||
+    Math.abs(backendW / Math.max(1, backendH) - natW / Math.max(1, natH)) > 0.03
+  if (isDesktop && needsRefit) {
+    const fitZoom = computeFitScreenPinZoom(
+      baseLogicalSize.value.width,
+      baseLogicalSize.value.height,
+      Math.max(480, window.screen?.availWidth || 1280),
+      Math.max(360, window.screen?.availHeight || 720)
+    )
+    void applyZoom(fitZoom, false)
+  }
 }
 
 function handleWheel(event: WheelEvent): void {
@@ -190,12 +216,43 @@ function resetToOneToOne(): void {
   void applyZoom(100, true)
 }
 
+/** 将当前已加载的非 PNG 贴图经离屏 Canvas 转为 PNG Base64，供后端写入系统剪贴板。 */
+function renderLoadedImageAsPngBase64(): string {
+  const img = imgRef.value
+  if (!img || !img.naturalWidth || !img.naturalHeight) {
+    throw new Error('图片尚未完成渲染，无法复制')
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = img.naturalWidth
+  canvas.height = img.naturalHeight
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    throw new Error('无法创建图片转换画布')
+  }
+  ctx.drawImage(img, 0, 0)
+  const dataUrl = canvas.toDataURL('image/png')
+  const prefix = 'data:image/png;base64,'
+  if (!dataUrl.startsWith(prefix)) {
+    throw new Error('图片转换为 PNG 失败')
+  }
+  return dataUrl.slice(prefix.length)
+}
+
 async function handleCopyImage(): Promise<void> {
   if (copying.value || !loaded.value) return
   copying.value = true
+  error.value = ''
   try {
     if (isDesktop) {
-      await invokeHost('copy_pin_image')
+      if (content.value?.hasPngBytes) {
+        await invokeHost('copy_pin_image')
+      } else {
+        const pngBase64 = renderLoadedImageAsPngBase64()
+        await invokeHost('copy_pin_image', { pngBase64 })
+        if (content.value) {
+          content.value = { ...content.value, hasPngBytes: true }
+        }
+      }
     }
     copiedOk.value = true
     clearTimeout(copiedTimer)
@@ -230,7 +287,7 @@ function handleKeydown(event: KeyboardEvent): void {
     void handleCopyImage()
     return
   }
-  if (event.key === '1' || event.key === '0') {
+  if (!event.ctrlKey && !event.altKey && !event.metaKey && (event.key === '1' || event.key === '0')) {
     event.preventDefault()
     resetToOneToOne()
   }
@@ -299,6 +356,7 @@ onBeforeUnmount(() => {
       <div class="pin-frame" :class="{ 'is-hovered': hovering }" :style="frameStyle">
         <img
           v-if="content"
+          ref="imgRef"
           class="pin-img"
           :src="content.dataUri"
           :alt="content.name"
@@ -319,6 +377,14 @@ onBeforeUnmount(() => {
       <!-- 滚轮缩放时的居中百分比小徽章 -->
       <div v-if="showZoomBadge" class="pin-zoom-badge tnum" aria-live="polite">
         {{ zoomPercent }}%
+      </div>
+
+      <!-- 图片加载后操作异常的内联提示条 -->
+      <div v-if="error && content" class="pin-inline-error" role="alert" @pointerdown.stop>
+        <span>{{ error }}</span>
+        <button type="button" class="pin-inline-error-close" aria-label="关闭错误提示" @click="error = ''">
+          <Icon name="close" :size="11" />
+        </button>
       </div>
 
       <!-- 鼠标悬停时淡入的极简半透明悬浮控制条 -->
@@ -626,6 +692,42 @@ onBeforeUnmount(() => {
   height: 14px;
   margin: 0 1px;
   background: rgba(255, 255, 255, 0.16);
+}
+
+.pin-inline-error {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 28px);
+  padding: 4px 8px 4px 10px;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.88);
+  border: 1px solid rgba(252, 165, 165, 0.35);
+  color: #fef2f2;
+  font-size: 11px;
+  line-height: 1.3;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+  cursor: default;
+}
+
+.pin-inline-error-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  color: #fecaca;
+  cursor: pointer;
+}
+
+.pin-inline-error-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
 }
 
 .tnum {

@@ -41,6 +41,7 @@ function measureScale(): void {
 }
 function syncTheme(ui: UiState): void {
   state.settings.theme = isThemeMode(ui.theme) ? ui.theme : normalizeThemeMode(ui.theme)
+  state.ui.islandReducedMotion = Boolean(ui.islandReducedMotion)
 }
 async function readImage(): Promise<void> {
   error.value = ''; imageFailed.value = false; loaded.value = false; preview.value = null

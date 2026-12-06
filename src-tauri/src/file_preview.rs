@@ -9,7 +9,10 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use calamine::{open_workbook_auto, Data, Reader};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+pub const QUICK_LOOK_FILE_SAVED_EVENT: &str = "quick-look-file-saved";
+pub const FILE_CONFLICT_MARKER: &str = "[FILE_CONFLICT]";
 
 const TEXT_LIMIT: usize = 64 * 1024;
 const EDIT_TEXT_LIMIT: usize = 2 * 1024 * 1024;
@@ -54,9 +57,28 @@ pub struct FilePreview {
 }
 
 /// 纯文本保存写回结果（返回最新字节体积与修改时间，便于前端立即更新元信息）。
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveShelfTextResult {
+    pub size: u64,
+    pub modified_ms: Option<u64>,
+}
+
+/// 进入编辑模式时读取的磁盘原文件完整快照（正文 + 体积 + 修改时间戳，供保存乐观锁校验）。
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditableTextSnapshot {
+    pub text: String,
+    pub size: u64,
+    pub modified_ms: Option<u64>,
+}
+
+/// Quick Look 保存成功后向所有窗口广播的文件刷新事件载荷。
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookFileSavedEvent {
+    pub id: String,
+    pub path: String,
     pub size: u64,
     pub modified_ms: Option<u64>,
 }
@@ -176,8 +198,22 @@ pub(crate) fn is_editable_text_path(path: &Path) -> bool {
     is_known_text_filename(&name)
 }
 
-/// UTF-8 原子安全写回原路径：先在同一目录写入唯一临时文件并刷盘，再原子替换目标文件，防止半写入损坏原文件。
-pub(crate) fn write_text_atomic_in_place(path: &Path, content: &str) -> Result<SaveShelfTextResult, String> {
+fn metadata_modified_ms(meta: &fs::Metadata) -> Option<u64> {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+}
+
+/// UTF-8 原子安全写回原路径（支持可选 `expected_modified_ms` 乐观锁并发校验）：
+/// - 当 `force == false` 且磁盘修改时间与 `expected_modified_ms` 不一致时，拒绝覆盖并返回带冲突标记的提示；
+/// - 写盘采用同目录唯一临时文件 + `sync_all` + 原子替换，防止半写入损坏原文件。
+pub(crate) fn write_text_atomic_in_place_checked(
+    path: &Path,
+    content: &str,
+    expected_modified_ms: Option<u64>,
+    force: bool,
+) -> Result<SaveShelfTextResult, String> {
     if content.len() > SAVE_TEXT_LIMIT {
         return Err("文本内容超过 4 MiB 安全写回上限，请用系统默认程序编辑".into());
     }
@@ -189,6 +225,15 @@ pub(crate) fn write_text_atomic_in_place(path: &Path, content: &str) -> Result<S
     }
     if !is_editable_text_path(path) {
         return Err("该格式为防丢失样式/公式暂不支持内置写回，请点击「系统打开」编辑".into());
+    }
+    if !force {
+        if let (Some(expected), Some(actual)) = (expected_modified_ms, metadata_modified_ms(&meta)) {
+            if actual != expected {
+                return Err(format!(
+                    "{FILE_CONFLICT_MARKER} 文件已被其他窗口或外部程序修改，请选择「覆盖保存」或「重新加载」"
+                ));
+            }
+        }
     }
     let parent = path
         .parent()
@@ -218,11 +263,14 @@ pub(crate) fn write_text_atomic_in_place(path: &Path, content: &str) -> Result<S
     let updated = path.metadata().ok();
     Ok(SaveShelfTextResult {
         size: updated.as_ref().map_or(content.len() as u64, |m| m.len()),
-        modified_ms: updated
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64),
+        modified_ms: updated.as_ref().and_then(metadata_modified_ms),
     })
+}
+
+/// 兼容无乐观锁的直接原子写回包装（供已有测试复用）。
+#[cfg(test)]
+pub(crate) fn write_text_atomic_in_place(path: &Path, content: &str) -> Result<SaveShelfTextResult, String> {
+    write_text_atomic_in_place_checked(path, content, None, true)
 }
 
 #[cfg(windows)]
@@ -244,7 +292,7 @@ fn replace_file_atomic(tmp_path: &Path, target_path: &Path) -> Result<(), String
     fs::rename(tmp_path, target_path).map_err(|e| format!("无法安全替换原文件：{e}"))
 }
 
-fn read_editable_text(path: &Path) -> Result<String, String> {
+fn read_editable_snapshot(path: &Path) -> Result<EditableTextSnapshot, String> {
     let meta = path
         .metadata()
         .map_err(|_| "原文件已移动、删除或无法访问")?;
@@ -266,8 +314,17 @@ fn read_editable_text(path: &Path) -> Result<String, String> {
     if bytes.len() > EDIT_TEXT_LIMIT {
         return Err("文件超过 2 MiB，请点击「系统打开」编辑".into());
     }
-    decode_text(&bytes, false)
-        .ok_or_else(|| "此文件不是受支持的 UTF-8 / UTF-16 文本，为防乱码暂不支持内置编辑".into())
+    let text = decode_text(&bytes, false)
+        .ok_or_else(|| "此文件不是受支持的 UTF-8 / UTF-16 文本，为防乱码暂不支持内置编辑".to_string())?;
+    Ok(EditableTextSnapshot {
+        text,
+        size: meta.len(),
+        modified_ms: metadata_modified_ms(&meta),
+    })
+}
+
+fn read_editable_text(path: &Path) -> Result<String, String> {
+    read_editable_snapshot(path).map(|s| s.text)
 }
 
 fn decode_text(bytes: &[u8], truncated: bool) -> Option<String> {
@@ -728,19 +785,54 @@ pub async fn read_shelf_file_text(app: AppHandle, id: String) -> Result<String, 
         .map_err(|_| "读取编辑文本未完成，请重试".to_string())?
 }
 
-/// 将 Quick Look 编辑后的纯文本/CSV 内容以 UTF-8 原子安全写回原路径（先校验条目确在中转站内且文件存在）。
+/// 读取已登记中转文本/CSV 文件的最新完整正文及磁盘修改时间戳（供 Quick Look 编辑与乐观锁基线使用）。
+#[tauri::command]
+pub async fn read_shelf_file_edit_snapshot(
+    app: AppHandle,
+    id: String,
+) -> Result<EditableTextSnapshot, String> {
+    let paths = crate::file_shelf::selected_paths(&app.state::<crate::AppState>(), &[id])?;
+    tauri::async_runtime::spawn_blocking(move || read_editable_snapshot(Path::new(&paths[0])))
+        .await
+        .map_err(|_| "读取编辑文本未完成，请重试".to_string())?
+}
+
+/// 将 Quick Look 编辑后的纯文本/CSV 内容以 UTF-8 原子安全写回原路径：
+/// - 支持可选 `expected_modified_ms` 乐观锁与 `force` 强制覆盖；
+/// - 写回成功后向所有窗口广播 `quick-look-file-saved` 事件，联动刷新其他非脏预览窗格。
 #[tauri::command]
 pub async fn save_shelf_file_text(
     app: AppHandle,
     id: String,
     content: String,
+    expected_modified_ms: Option<u64>,
+    force: Option<bool>,
 ) -> Result<SaveShelfTextResult, String> {
-    let paths = crate::file_shelf::selected_paths(&app.state::<crate::AppState>(), &[id])?;
-    tauri::async_runtime::spawn_blocking(move || {
-        write_text_atomic_in_place(Path::new(&paths[0]), &content)
+    let paths = crate::file_shelf::selected_paths(&app.state::<crate::AppState>(), &[id.clone()])?;
+    let target_path = paths[0].clone();
+    let path_for_write = target_path.clone();
+    let force_write = force.unwrap_or(false);
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        write_text_atomic_in_place_checked(
+            Path::new(&path_for_write),
+            &content,
+            expected_modified_ms,
+            force_write,
+        )
     })
     .await
-    .map_err(|_| "保存文件未完成，请重试".to_string())?
+    .map_err(|_| "保存文件未完成，请重试".to_string())??;
+
+    let _ = app.emit(
+        QUICK_LOOK_FILE_SAVED_EVENT,
+        QuickLookFileSavedEvent {
+            id,
+            path: target_path,
+            size: saved.size,
+            modified_ms: saved.modified_ms,
+        },
+    );
+    Ok(saved)
 }
 
 #[cfg(test)]
@@ -887,6 +979,43 @@ mod tests {
         // 不存在的路径与目录均拒绝写入
         assert!(write_text_atomic_in_place(&dir.join("missing.txt"), "hello").is_err());
         assert!(write_text_atomic_in_place(&dir, "hello").is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn optimistic_lock_detects_concurrent_modification_and_allows_force_overwrite() {
+        let dir = std::env::temp_dir().join(format!("dh-ql-lock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let txt_path = dir.join("notes.txt");
+        std::fs::write(&txt_path, "v1").unwrap();
+
+        let snap = read_editable_snapshot(&txt_path).unwrap();
+        assert_eq!(snap.text, "v1");
+        let base_ms = snap.modified_ms.expect("应返回文件修改时间");
+
+        // 传入过期基线时间戳且 force=false 时应触发乐观锁冲突保护，不覆写磁盘内容
+        let stale_ms = base_ms.saturating_sub(5_000);
+        let err = write_text_atomic_in_place_checked(&txt_path, "stale-write", Some(stale_ms), false)
+            .unwrap_err();
+        assert!(err.starts_with(FILE_CONFLICT_MARKER));
+        assert_eq!(std::fs::read_to_string(&txt_path).unwrap(), "v1");
+
+        // 传入准确基线时间戳时正常写回成功
+        let ok = write_text_atomic_in_place_checked(&txt_path, "v2", Some(base_ms), false).unwrap();
+        assert_eq!(std::fs::read_to_string(&txt_path).unwrap(), "v2");
+
+        // 显式 force=true 时允许覆盖保存
+        let forced = write_text_atomic_in_place_checked(
+            &txt_path,
+            "v3-forced",
+            Some(stale_ms),
+            true,
+        )
+        .unwrap();
+        assert!(forced.size == 9);
+        assert!(ok.size == 2);
+        assert_eq!(std::fs::read_to_string(&txt_path).unwrap(), "v3-forced");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

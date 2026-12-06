@@ -415,6 +415,7 @@
 }
 :root[data-theme='mecha'] .ql-chrome-text-btn,
 :root[data-theme='mecha'] .ql-pin-btn,
+:root[data-theme='mecha'] .ql-privacy-btn,
 :root[data-theme='mecha'] .ql-layout-group {
   border-color: rgba(245, 158, 11, 0.22);
 }
@@ -885,7 +886,8 @@
 }
 :root[data-theme='pixel'] .ql-layout-group,
 :root[data-theme='pixel'] .ql-chrome-text-btn,
-:root[data-theme='pixel'] .ql-pin-btn {
+:root[data-theme='pixel'] .ql-pin-btn,
+:root[data-theme='pixel'] .ql-privacy-btn {
   border: 2px solid #0f0d1a;
   background: #4a436b;
   color: #f8fafc;

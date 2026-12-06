@@ -849,6 +849,7 @@
 }
 :root[data-theme='midnight'] .ql-chrome-text-btn,
 :root[data-theme='midnight'] .ql-pin-btn,
+:root[data-theme='midnight'] .ql-privacy-btn,
 :root[data-theme='midnight'] .ql-layout-group {
   border-color: rgba(109, 182, 255, 0.22);
 }

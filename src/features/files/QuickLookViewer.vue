@@ -20,6 +20,7 @@ import {
   isComplexReadonlyFormat,
   isCsvFile,
   isTextEditableFile,
+  parseCsvText,
   renderSimpleMarkdownHtml,
   sanitizeDocxHtml,
   serializeCsvRows,
@@ -27,8 +28,10 @@ import {
   type QuickLookReaderTheme
 } from './filePreviewFormat'
 import {
-  readShelfEditableText,
+  FILE_CONFLICT_MARKER,
+  readShelfEditableSnapshot,
   saveShelfEditableText,
+  type QuickLookSavedPayload,
   type ShelfItem
 } from './shelf'
 
@@ -74,7 +77,8 @@ const emit = defineEmits<{
   reveal: []
   retry: []
   selectItem: [id: string]
-  saved: [id: string]
+  saved: [payload: QuickLookSavedPayload]
+  dirtyChange: [dirty: boolean]
   focusPane: []
 }>()
 
@@ -98,9 +102,12 @@ const isEditing = ref(false)
 const editModeKind = ref<'text' | 'csv-table' | 'csv-source'>('text')
 const editOriginal = ref('')
 const editDraft = ref('')
+const editBaseModifiedMs = ref<number | null>(null)
 const editLoading = ref(false)
 const editSaving = ref(false)
 const editError = ref('')
+const editNotice = ref('')
+const saveConflict = ref(false)
 const confirmDiscard = ref(false)
 const pendingSelectId = ref<string | null>(null)
 const readonlyGuideVisible = ref(false)
@@ -114,6 +121,7 @@ const cellInputEl = ref<HTMLInputElement | null>(null)
 
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let activeBlobUrl: string | null = null
+let docxReqSeq = 0
 
 function clearActiveBlobUrl(): void {
   if (activeBlobUrl) {
@@ -154,6 +162,14 @@ const hasDirtyChanges = computed(() => {
   }
   return editDraft.value !== editOriginal.value
 })
+
+watch(
+  hasDirtyChanges,
+  dirty => {
+    emit('dirtyChange', dirty)
+  },
+  { immediate: true }
+)
 const hasSwitcher = computed(() => props.entries.length > 1)
 
 const sheets = computed(() => props.preview?.sheets ?? [])
@@ -217,10 +233,10 @@ const textLines = computed(() => displayText.value.split(/\r?\n/))
 const editorLineCount = computed(() => editDraft.value.split(/\r?\n/).length)
 const markdownHtml = computed(() => (isMarkdown.value ? renderSimpleMarkdownHtml(props.preview?.text ?? '') : ''))
 
-const pdfFrameSrc = computed(() => {
-  if (!pdfBlobUrl.value) return ''
-  return `${pdfBlobUrl.value}#zoom=${pdfZoom.value}`
-})
+const pdfFrameStyle = computed(() => ({
+  width: `${pdfZoom.value}%`,
+  height: `${Math.max(100, pdfZoom.value)}%`
+}))
 
 const mediaSrc = computed(() => mediaBlobUrl.value || props.preview?.dataUri || undefined)
 
@@ -229,9 +245,12 @@ function resetEditState(): void {
   editModeKind.value = 'text'
   editOriginal.value = ''
   editDraft.value = ''
+  editBaseModifiedMs.value = null
   editLoading.value = false
   editSaving.value = false
   editError.value = ''
+  editNotice.value = ''
+  saveConflict.value = false
   confirmDiscard.value = false
   pendingSelectId.value = null
   csvRowsDraft.value = []
@@ -250,6 +269,8 @@ watch(
 watch(
   () => [props.item.id, props.preview?.kind, props.preview?.dataUri, props.preview?.html] as const,
   async ([_id, kind, dataUri, html]) => {
+    // 单调递增 docx 请求序号，防止快切多个 Word 文档时旧异步结果回写覆盖当前视图
+    const reqSeq = ++docxReqSeq
     sheetIndex.value = 0
     sheetQuery.value = ''
     imageMode.value = 'fit'
@@ -299,11 +320,16 @@ watch(
         docxLoading.value = true
         try {
           const buf = base64DataUriToArrayBuffer(dataUri)
-          docxHtml.value = await convertDocxBufferToHtml(buf)
+          const rendered = await convertDocxBufferToHtml(buf)
+          if (reqSeq !== docxReqSeq) return
+          docxHtml.value = rendered
         } catch (err) {
+          if (reqSeq !== docxReqSeq) return
           docxError.value = err instanceof Error ? err.message : 'Word 文档解析失败'
         } finally {
-          docxLoading.value = false
+          if (reqSeq === docxReqSeq) {
+            docxLoading.value = false
+          }
         }
       }
     }
@@ -319,30 +345,43 @@ async function enterEditMode(preferredKind?: 'text' | 'csv-table' | 'csv-source'
     return
   }
   editError.value = ''
+  editNotice.value = ''
+  saveConflict.value = false
   confirmDiscard.value = false
   pendingSelectId.value = null
 
   if (isCsv.value) {
     const mode = preferredKind ?? 'csv-source'
-    if (mode === 'csv-table') {
-      if (activeSheet.value?.truncated) {
-        editError.value = '该 CSV 行/列数超过表格预览上限，为防截断丢数据，已自动切至源码编辑模式'
-        return enterEditMode('csv-source')
-      }
-      const rows = (activeSheet.value?.rows ?? []).map(row => [...row])
-      const serialized = serializeCsvRows(rows)
-      csvRowsDraft.value = rows
-      editOriginal.value = serialized
-      editDraft.value = serialized
-      editModeKind.value = 'csv-table'
-      isEditing.value = true
-      return
-    }
     editLoading.value = true
     try {
-      const fullText = await readShelfEditableText(props.item)
-      editOriginal.value = fullText
-      editDraft.value = fullText
+      // 无论表格模式还是源码模式，进入编辑前均先重读一次最新磁盘原文与修改时间，避免基于旧缓存覆写
+      const snap = await readShelfEditableSnapshot(props.item)
+      editBaseModifiedMs.value = snap.modifiedMs
+      if (mode === 'csv-table') {
+        const sheetName = activeSheet.value?.name || props.item.name.replace(/\.[^.]+$/, '') || 'Sheet1'
+        const freshSheet = parseCsvText(snap.text, sheetName)
+        if (freshSheet.truncated) {
+          // 超 500×50 上限时直接切入源码编辑并保留内联提示，不再递归清空提示文案
+          editOriginal.value = snap.text
+          editDraft.value = snap.text
+          editModeKind.value = 'csv-source'
+          isEditing.value = true
+          editNotice.value = '该 CSV 行/列数超过表格预览上限（500×50），为防截断丢数据，已自动切至源码编辑模式'
+          await nextTick()
+          editorTextarea.value?.focus()
+          return
+        }
+        const rows = freshSheet.rows.map(row => [...row])
+        const serialized = serializeCsvRows(rows)
+        csvRowsDraft.value = rows
+        editOriginal.value = serialized
+        editDraft.value = serialized
+        editModeKind.value = 'csv-table'
+        isEditing.value = true
+        return
+      }
+      editOriginal.value = snap.text
+      editDraft.value = snap.text
       editModeKind.value = 'csv-source'
       isEditing.value = true
       await nextTick()
@@ -357,10 +396,11 @@ async function enterEditMode(preferredKind?: 'text' | 'csv-table' | 'csv-source'
 
   editLoading.value = true
   try {
-    // 始终读取磁盘原文件完整 UTF-8 文本，避免大文件 64 KiB 预览截断误覆盖原文件。
-    const fullText = await readShelfEditableText(props.item)
-    editOriginal.value = fullText
-    editDraft.value = fullText
+    // 始终读取磁盘原文件完整 UTF-8 文本与修改时间，避免大文件 64 KiB 预览截断误覆盖原文件。
+    const snap = await readShelfEditableSnapshot(props.item)
+    editBaseModifiedMs.value = snap.modifiedMs
+    editOriginal.value = snap.text
+    editDraft.value = snap.text
     editModeKind.value = 'text'
     isEditing.value = true
     await nextTick()
@@ -381,6 +421,16 @@ function requestExitEdit(): void {
   resetEditState()
 }
 
+async function saveAndContinueDiscardPrompt(): Promise<void> {
+  const nextId = pendingSelectId.value
+  const ok = await saveEdits(false)
+  if (!ok) return
+  resetEditState()
+  if (nextId) {
+    emit('selectItem', nextId)
+  }
+}
+
 function confirmDiscardChanges(): void {
   const nextId = pendingSelectId.value
   resetEditState()
@@ -394,21 +444,46 @@ function cancelDiscardPrompt(): void {
   pendingSelectId.value = null
 }
 
-async function saveEdits(): Promise<void> {
-  if (!isEditing.value || editSaving.value) return
+function reloadAfterConflict(): void {
+  resetEditState()
+  emit('retry')
+}
+
+async function saveEdits(force = false): Promise<boolean> {
+  if (!isEditing.value || editSaving.value) return false
   commitCellEdit()
   const content = editModeKind.value === 'csv-table' ? serializeCsvRows(csvRowsDraft.value) : editDraft.value
   editSaving.value = true
   editError.value = ''
+  saveConflict.value = false
   try {
-    await saveShelfEditableText(props.item, content)
+    const res = await saveShelfEditableText(props.item, content, {
+      expectedModifiedMs: editBaseModifiedMs.value,
+      force
+    })
+    // 原位静默更新基线与修改时间，不销毁重建编辑器，保持光标位置与焦点不丢失
+    editBaseModifiedMs.value = res.modifiedMs
     editOriginal.value = content
     editDraft.value = content
     confirmDiscard.value = false
+    saveConflict.value = false
     flashCopied('已保存回原文件')
-    emit('saved', props.item.id)
+    emit('saved', {
+      id: props.item.id,
+      size: res.size,
+      modifiedMs: res.modifiedMs,
+      content
+    })
+    return true
   } catch (err) {
-    editError.value = err instanceof Error ? err.message : String(err)
+    const rawMsg = err instanceof Error ? err.message : String(err)
+    if (rawMsg.includes(FILE_CONFLICT_MARKER)) {
+      saveConflict.value = true
+      editError.value = rawMsg.replace(FILE_CONFLICT_MARKER, '').trim()
+    } else {
+      editError.value = rawMsg
+    }
+    return false
   } finally {
     editSaving.value = false
   }
@@ -422,7 +497,14 @@ function switchCsvEditMode(nextMode: 'csv-table' | 'csv-source'): void {
     editModeKind.value = 'csv-source'
     void nextTick(() => editorTextarea.value?.focus())
   } else {
-    void enterEditMode('csv-table')
+    const sheetName = activeSheet.value?.name || props.item.name.replace(/\.[^.]+$/, '') || 'Sheet1'
+    const parsed = parseCsvText(editDraft.value, sheetName)
+    if (parsed.truncated) {
+      editNotice.value = '当前 CSV 内容超过表格编辑上限（500×50），请继续使用源码模式编辑'
+      return
+    }
+    csvRowsDraft.value = parsed.rows.map(row => [...row])
+    editModeKind.value = 'csv-table'
   }
 }
 
@@ -571,9 +653,17 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  ++docxReqSeq
   window.removeEventListener('keydown', onGlobalKeydown, true)
   clearTimeout(copiedTimer)
   clearActiveBlobUrl()
+})
+
+defineExpose({
+  hasDirtyChanges,
+  isEditing,
+  saveEdits,
+  discardAndReset: resetEditState
 })
 </script>
 
@@ -635,7 +725,7 @@ onBeforeUnmount(() => {
               class="ql-btn ql-btn-primary"
               :disabled="editSaving || !hasDirtyChanges"
               title="保存修改并直接写回原文件 (Ctrl+S)"
-              @click="saveEdits"
+              @click="saveEdits(false)"
             >
               <Icon name="save" :size="13" />
               <span>{{ editSaving ? '保存中…' : '保存' }}</span>
@@ -721,11 +811,27 @@ onBeforeUnmount(() => {
     <div v-if="confirmDiscard" class="ql-banner-row ql-banner-warn" role="alert">
       <span class="ql-notice-pill">
         <Icon name="info" :size="12" />
-        <span>当前文件有未保存修改，确定放弃吗？</span>
+        <span>当前文件有未保存修改：</span>
       </span>
       <div class="ql-banner-actions">
-        <button type="button" class="ql-chip-btn ql-chip-danger" @click="confirmDiscardChanges">确认放弃</button>
-        <button type="button" class="ql-chip-btn" @click="cancelDiscardPrompt">继续编辑</button>
+        <button type="button" class="ql-chip-btn is-active" :disabled="editSaving" @click="saveAndContinueDiscardPrompt">
+          {{ editSaving ? '保存中…' : '保存并继续' }}
+        </button>
+        <button type="button" class="ql-chip-btn ql-chip-danger" :disabled="editSaving" @click="confirmDiscardChanges">放弃修改</button>
+        <button type="button" class="ql-chip-btn" :disabled="editSaving" @click="cancelDiscardPrompt">取消</button>
+      </div>
+    </div>
+
+    <!-- 并发修改乐观锁冲突内联确认条 -->
+    <div v-else-if="saveConflict" class="ql-banner-row ql-banner-error" role="alert">
+      <span class="ql-notice-pill">
+        <Icon name="info" :size="12" />
+        <span>{{ editError || '文件已被其他窗口或外部程序修改，请选择处理方式：' }}</span>
+      </span>
+      <div class="ql-banner-actions">
+        <button type="button" class="ql-chip-btn ql-chip-danger" :disabled="editSaving" @click="saveEdits(true)">覆盖保存</button>
+        <button type="button" class="ql-chip-btn is-active" :disabled="editSaving" @click="reloadAfterConflict">重新加载</button>
+        <button type="button" class="ql-chip-btn" :disabled="editSaving" @click="saveConflict = false; editError = ''">取消</button>
       </div>
     </div>
 
@@ -748,6 +854,15 @@ onBeforeUnmount(() => {
         <span>{{ editError }}</span>
       </span>
       <button type="button" class="ql-chip-btn" @click="editError = ''">关闭</button>
+    </div>
+
+    <!-- 编辑模式内联说明条（如 CSV 超 500×50 自动切源码提示） -->
+    <div v-else-if="editNotice" class="ql-banner-row ql-banner-warn" role="status">
+      <span class="ql-notice-pill">
+        <Icon name="info" :size="12" />
+        <span>{{ editNotice }}</span>
+      </span>
+      <button type="button" class="ql-chip-btn" @click="editNotice = ''">知道了</button>
     </div>
 
     <!-- 截断提示 / 复制即时反馈条 -->
@@ -822,13 +937,15 @@ onBeforeUnmount(() => {
               <button type="button" class="ql-reader-chip" @click="pdfZoom = 100">适配</button>
             </div>
           </div>
-          <iframe
-            v-if="pdfFrameSrc"
-            :key="pdfFrameSrc"
-            class="ql-pdf-frame"
-            :src="pdfFrameSrc"
-            :title="`${item.name} PDF 预览`"
-          />
+          <div v-if="pdfBlobUrl" class="ql-pdf-scroll scroll-y">
+            <iframe
+              :key="pdfBlobUrl"
+              class="ql-pdf-frame"
+              :style="pdfFrameStyle"
+              :src="pdfBlobUrl"
+              :title="`${item.name} PDF 预览`"
+            />
+          </div>
           <div v-else class="ql-empty-state">
             <p>未能加载 PDF 数据流，请点击「系统打开」查看。</p>
           </div>
@@ -1498,10 +1615,18 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
-.ql-pdf-frame {
+.ql-pdf-scroll {
   flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ql-surface);
+}
+
+.ql-pdf-frame {
+  display: block;
   width: 100%;
   height: 100%;
+  margin: 0 auto;
   border: 0;
   background: var(--ql-surface);
 }

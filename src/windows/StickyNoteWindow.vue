@@ -43,9 +43,13 @@ const targetReady = ref(false)
 const initialCategoryId = ref<string | null>(null)
 const initialArchiveId = ref<string | null>(null)
 const windowError = ref('')
+const closeSaveFailed = ref(false)
+const stickyViewRef = ref<InstanceType<typeof StickyNotesView> | null>(null)
 
 let disposed = false
+let closing = false
 let stopTheme: (() => void) | undefined
+let stopCloseRequested: (() => void) | undefined
 
 const {
   globalHidden: globalPrivacyHidden,
@@ -119,13 +123,30 @@ async function handleMinimize(): Promise<void> {
   }
 }
 
-async function handleClose(): Promise<void> {
-  if (!isDesktop) return
+async function closeSafely(force = false): Promise<void> {
+  if (!isDesktop || closing) return
+  closing = true
+  closeSaveFailed.value = false
+  windowError.value = ''
   try {
+    if (!force && stickyViewRef.value) {
+      const ok = await stickyViewRef.value.persistNow()
+      if (!ok) {
+        closing = false
+        closeSaveFailed.value = true
+        windowError.value = '保存便签失败，为防止丢字已暂停关闭窗口'
+        return
+      }
+    }
     await getCurrentWindow().close()
   } catch (err) {
+    closing = false
     windowError.value = err instanceof Error ? err.message : String(err)
   }
+}
+
+async function handleClose(): Promise<void> {
+  await closeSafely(false)
 }
 
 function readQueryTarget(): StickyWindowTarget | null {
@@ -139,12 +160,23 @@ function readQueryTarget(): StickyWindowTarget | null {
 
 onMounted(async () => {
   const win = getCurrentWindow()
-  const themeStop = await onUiState(syncTheme).catch(() => undefined)
+  const [themeStop, closeStop] = await Promise.all([
+    onUiState(syncTheme).catch(() => undefined),
+    isDesktop
+      ? win.onCloseRequested(async event => {
+          if (closing) return
+          event.preventDefault()
+          await closeSafely(false)
+        }).catch(() => undefined)
+      : Promise.resolve(undefined)
+  ])
   if (disposed) {
     themeStop?.()
+    closeStop?.()
     return
   }
   stopTheme = themeStop
+  stopCloseRequested = closeStop
 
   void Promise.all([
     readUiState().then(ui => { if (!disposed) syncTheme(ui) }).catch(() => {}),
@@ -175,6 +207,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   disposed = true
   stopTheme?.()
+  stopCloseRequested?.()
 })
 </script>
 
@@ -260,11 +293,19 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <p v-if="windowError" class="sn-error-bar" role="alert">{{ windowError }}</p>
+      <div v-if="windowError" class="sn-error-bar" role="alert">
+        <span>{{ windowError }}</span>
+        <div v-if="closeSaveFailed" class="sn-error-actions">
+          <button type="button" class="sn-err-btn is-primary" @click="closeSafely(false)">重试保存并关闭</button>
+          <button type="button" class="sn-err-btn" @click="closeSafely(true)">仍要关闭</button>
+          <button type="button" class="sn-err-btn" @click="windowError = ''; closeSaveFailed = false">取消</button>
+        </div>
+      </div>
 
       <div class="sn-body">
         <StickyNotesView
           v-if="targetReady"
+          ref="stickyViewRef"
           standalone
           :initial-category-id="initialCategoryId"
           :initial-archive-id="initialArchiveId"
@@ -452,11 +493,43 @@ onBeforeUnmount(() => {
 }
 
 .sn-error-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   margin: 0;
-  padding: 5px 12px;
+  padding: 6px 12px;
   background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line));
   color: var(--danger);
   font-size: 11px;
+}
+
+.sn-error-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sn-err-btn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-chip, 5px);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.sn-err-btn:hover {
+  background: var(--hover);
+}
+
+.sn-err-btn.is-primary {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
 }
 
 .sn-body {

@@ -603,7 +603,8 @@
 }
 :root[data-theme='blueprint'] .ql-layout-group,
 :root[data-theme='blueprint'] .ql-chrome-text-btn,
-:root[data-theme='blueprint'] .ql-pin-btn {
+:root[data-theme='blueprint'] .ql-pin-btn,
+:root[data-theme='blueprint'] .ql-privacy-btn {
   border-radius: 1px;
   border: 1px dashed rgba(224, 242, 254, 0.55);
   background: rgba(14, 52, 96, 0.7);
@@ -900,7 +901,8 @@
 }
 :root[data-theme='neon'] .ql-layout-group,
 :root[data-theme='neon'] .ql-chrome-text-btn,
-:root[data-theme='neon'] .ql-pin-btn {
+:root[data-theme='neon'] .ql-pin-btn,
+:root[data-theme='neon'] .ql-privacy-btn {
   border-color: rgba(255, 43, 214, 0.38);
   background: rgba(16, 8, 30, 0.84);
 }

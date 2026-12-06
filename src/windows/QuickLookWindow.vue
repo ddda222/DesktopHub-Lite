@@ -6,7 +6,7 @@
  * - 支持屏幕置顶（Always on Top 图钉切换）、同窗多文件分屏（单栏 / 左右并排 / 上下分屏 / 四格网格）、
  *   拆出独立多窗口对照观看、预览内容独立浅/深色切换（记忆偏好），以及纯文本/CSV 原路径编辑写回。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeMount, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import HubMotionConfig from '@/components/HubMotionConfig.vue'
 import AppLogo from '@/components/AppLogo.vue'
@@ -18,6 +18,8 @@ import { state } from '@/store'
 import QuickLookViewer from '@/features/files/QuickLookViewer.vue'
 import {
   buildLayoutPaneIds,
+  isCsvFile,
+  parseCsvText,
   readStoredReaderTheme,
   writeStoredReaderTheme,
   type FilePreview,
@@ -33,6 +35,7 @@ import {
   refreshShelf,
   resolveQuickLookTarget,
   shelf,
+  type QuickLookSavedPayload,
   type ShelfItem
 } from '@/features/files/shelf'
 
@@ -41,6 +44,19 @@ interface QuickLookInitial {
   entries: ShelfItem[]
   undoCount: number
 }
+
+interface QuickLookFileSavedEvent {
+  id: string
+  path: string
+  size: number
+  modifiedMs: number | null
+}
+
+type PendingGuardAction =
+  | { kind: 'close'; dirtyPaneIndices: number[] }
+  | { kind: 'layout'; nextLayout: QuickLookLayout; preferredFirstId?: string | null; dirtyPaneIndices: number[] }
+  | { kind: 'select'; paneIndex: number; itemId: string | null; forceRefresh?: boolean; dirtyPaneIndices: number[] }
+  | { kind: 'step'; paneIndex: number; delta: 1 | -1; dirtyPaneIndices: number[] }
 
 interface PaneState {
   itemId: string | null
@@ -71,6 +87,10 @@ const readerTheme = ref<QuickLookReaderTheme>(readStoredReaderTheme())
 const panes = reactive<PaneState[]>([
   { itemId: null, preview: null, loading: false, error: '', reqSeq: 0 }
 ])
+const pendingGuard = ref<PendingGuardAction | null>(null)
+const guardBusy = ref(false)
+const paneDirtyMap = reactive<Record<number, boolean>>({})
+const viewerRefs = new Map<number, InstanceType<typeof QuickLookViewer>>()
 
 const LAYOUT_OPTIONS: Array<{ value: QuickLookLayout; label: string; icon: 'layout-single' | 'layout-split-v' | 'layout-split-h' | 'grid' }> = [
   { value: 'single', label: '单栏预览', icon: 'layout-single' },
@@ -80,10 +100,55 @@ const LAYOUT_OPTIONS: Array<{ value: QuickLookLayout; label: string; icon: 'layo
 ]
 
 let disposed = false
+let closing = false
 let stopTheme: (() => void) | undefined
 let stopShelf: (() => void) | undefined
 let stopSelect: (() => void) | undefined
+let stopFileSaved: (() => void) | undefined
 let stopResized: (() => void) | undefined
+let stopCloseRequested: (() => void) | undefined
+
+function bindViewerRef(idx: number, el: unknown): void {
+  if (el && typeof el === 'object') {
+    viewerRefs.set(idx, el as InstanceType<typeof QuickLookViewer>)
+  } else {
+    viewerRefs.delete(idx)
+    delete paneDirtyMap[idx]
+  }
+}
+
+function isPaneDirty(idx: number): boolean {
+  const viewer = viewerRefs.get(idx)
+  if (viewer && typeof viewer.hasDirtyChanges === 'boolean') {
+    return viewer.hasDirtyChanges
+  }
+  return Boolean(paneDirtyMap[idx])
+}
+
+function isPaneEditing(idx: number): boolean {
+  const viewer = viewerRefs.get(idx)
+  return Boolean(viewer && viewer.isEditing)
+}
+
+function getAllDirtyPaneIndices(): number[] {
+  const indices: number[] = []
+  for (let i = 0; i < panes.length; i += 1) {
+    if (isPaneDirty(i)) indices.push(i)
+  }
+  return indices
+}
+
+const pendingGuardSummary = computed(() => {
+  const g = pendingGuard.value
+  if (!g) return ''
+  const names = g.dirtyPaneIndices
+    .map(i => findEntry(panes[i]?.itemId ?? null)?.name)
+    .filter((v): v is string => Boolean(v))
+  const label = names.length ? `「${names.join('、')}」` : `${g.dirtyPaneIndices.length} 个窗格`
+  if (g.kind === 'close') return `${label} 有未保存修改，关闭前是否保存？`
+  if (g.kind === 'layout') return `切换布局将关闭或替换含未保存修改的 ${label}：`
+  return `${label} 有未保存修改，切换文件前是否保存？`
+})
 
 const activePane = computed(() => panes[focusedPaneIndex.value] ?? panes[0] ?? null)
 const activeItem = computed(() => findEntry(activePane.value?.itemId ?? null))
@@ -118,7 +183,11 @@ function readQueryTarget(): string | null {
   return value || null
 }
 
-async function loadPane(paneIndex: number, itemId: string | null): Promise<void> {
+async function loadPane(
+  paneIndex: number,
+  itemId: string | null,
+  options?: { silent?: boolean }
+): Promise<void> {
   const pane = panes[paneIndex]
   if (!pane) return
   const seq = ++pane.reqSeq
@@ -136,14 +205,18 @@ async function loadPane(paneIndex: number, itemId: string | null): Promise<void>
     pane.error = '该中转文件已移除'
     return
   }
-  pane.loading = true
+  if (!options?.silent || !pane.preview) {
+    pane.loading = true
+  }
   try {
     const preview = await loadShelfPreview(entry)
     if (disposed || pane.reqSeq !== seq) return
     pane.preview = preview
   } catch (err) {
     if (disposed || pane.reqSeq !== seq) return
-    pane.preview = null
+    if (!options?.silent) {
+      pane.preview = null
+    }
     pane.error = err instanceof Error ? err.message : String(err)
   } finally {
     if (!disposed && pane.reqSeq === seq) {
@@ -152,7 +225,7 @@ async function loadPane(paneIndex: number, itemId: string | null): Promise<void>
   }
 }
 
-async function applyLayout(nextLayout: QuickLookLayout, preferredFirstId?: string | null): Promise<void> {
+async function applyLayoutInternal(nextLayout: QuickLookLayout, preferredFirstId?: string | null): Promise<void> {
   layout.value = nextLayout
   const entryIds = shelf.entries.map(item => item.id)
   const currentIds = panes.map(pane => pane.itemId)
@@ -164,6 +237,8 @@ async function applyLayout(nextLayout: QuickLookLayout, preferredFirstId?: strin
 
   // 调整 panes 数量，尽量复用已加载的格子避免闪烁
   while (panes.length > nextIds.length) {
+    const removedIdx = panes.length - 1
+    delete paneDirtyMap[removedIdx]
     panes.pop()
   }
   while (panes.length < nextIds.length) {
@@ -181,7 +256,36 @@ async function applyLayout(nextLayout: QuickLookLayout, preferredFirstId?: strin
   await Promise.all(jobs)
 }
 
-async function selectForFocusedPane(id: string | null, forceRefresh = false): Promise<void> {
+async function applyLayout(nextLayout: QuickLookLayout, preferredFirstId?: string | null, bypassGuard = false): Promise<void> {
+  if (!bypassGuard) {
+    const entryIds = shelf.entries.map(item => item.id)
+    const currentIds = panes.map(pane => pane.itemId)
+    const nextIds = buildLayoutPaneIds(entryIds, preferredFirstId ?? activePane.value?.itemId ?? null, nextLayout, currentIds)
+    const affectedDirty: number[] = []
+    panes.forEach((pane, idx) => {
+      if (!isPaneDirty(idx)) return
+      if (idx >= nextIds.length || nextIds[idx] !== pane.itemId) {
+        affectedDirty.push(idx)
+      }
+    })
+    if (affectedDirty.length > 0) {
+      pendingGuard.value = {
+        kind: 'layout',
+        nextLayout,
+        preferredFirstId,
+        dirtyPaneIndices: affectedDirty
+      }
+      return
+    }
+  }
+  await applyLayoutInternal(nextLayout, preferredFirstId)
+}
+
+async function selectForFocusedPaneInternal(
+  paneIndex: number,
+  id: string | null,
+  forceRefresh = false
+): Promise<void> {
   const cleanId = id?.trim() || null
   const missingTarget = Boolean(cleanId && !shelf.entries.some(item => item.id === cleanId))
   if (forceRefresh || !shelf.entries.length || missingTarget) {
@@ -199,8 +303,24 @@ async function selectForFocusedPane(id: string | null, forceRefresh = false): Pr
     return
   }
   initError.value = ''
-  const targetIdx = focusedPaneIndex.value < panes.length ? focusedPaneIndex.value : 0
+  const targetIdx = paneIndex < panes.length ? paneIndex : 0
   await loadPane(targetIdx, target.id)
+}
+
+async function selectForFocusedPane(id: string | null, forceRefresh = false, bypassGuard = false): Promise<void> {
+  const targetIdx = focusedPaneIndex.value < panes.length ? focusedPaneIndex.value : 0
+  const currentId = panes[targetIdx]?.itemId ?? null
+  if (!bypassGuard && isPaneDirty(targetIdx) && id?.trim() !== currentId) {
+    pendingGuard.value = {
+      kind: 'select',
+      paneIndex: targetIdx,
+      itemId: id,
+      forceRefresh,
+      dirtyPaneIndices: [targetIdx]
+    }
+    return
+  }
+  await selectForFocusedPaneInternal(targetIdx, id, forceRefresh)
 }
 
 async function handleShelfChanged(): Promise<void> {
@@ -217,24 +337,137 @@ async function handleShelfChanged(): Promise<void> {
   await Promise.all(jobs)
 }
 
-function handlePaneSaved(savedId: string): void {
-  // 同一窗口若多个分屏格打开了同一文件，保存后同步全部刷新
+function handlePaneSaved(sourcePaneIdx: number, payload: QuickLookSavedPayload): void {
+  // 当前保存窗格原位静默更新预览元数据与正文，绝不置 loading=true 卸载重建编辑器导致丢失光标与焦点
+  const sourcePane = panes[sourcePaneIdx]
+  if (sourcePane && sourcePane.itemId === payload.id && sourcePane.preview) {
+    const entry = findEntry(payload.id)
+    if (entry && isCsvFile(entry.name, entry.isDir)) {
+      const sheetName = sourcePane.preview.sheets?.[0]?.name || entry.name.replace(/\.[^.]+$/, '') || 'Sheet1'
+      const parsed = parseCsvText(payload.content, sheetName)
+      sourcePane.preview = {
+        ...sourcePane.preview,
+        size: payload.size,
+        modifiedMs: payload.modifiedMs,
+        text: payload.content,
+        sheets: [parsed],
+        truncated: parsed.truncated
+      }
+    } else {
+      sourcePane.preview = {
+        ...sourcePane.preview,
+        size: payload.size,
+        modifiedMs: payload.modifiedMs,
+        text: payload.content,
+        truncated: false,
+        notice: null
+      }
+    }
+  }
+  // 同一窗口的其他分屏格若打开了同一文件且处于非脏预览态，则静默刷新
   panes.forEach((pane, idx) => {
-    if (pane.itemId === savedId) {
-      void loadPane(idx, savedId)
+    if (idx === sourcePaneIdx) return
+    if (pane.itemId === payload.id && !isPaneEditing(idx) && !isPaneDirty(idx)) {
+      void loadPane(idx, payload.id, { silent: true })
     }
   })
 }
 
-function stepPane(paneIndex: number, delta: 1 | -1): void {
+function handleCrossWindowFileSaved(evt: QuickLookFileSavedEvent): void {
+  panes.forEach((pane, idx) => {
+    if (!pane.itemId) return
+    const entry = findEntry(pane.itemId)
+    const matched = pane.itemId === evt.id || (entry?.path && entry.path === evt.path)
+    if (!matched) return
+    // 仅刷新处于非脏只读预览态的窗格，绝不打断正在编辑的窗格
+    if (isPaneEditing(idx) || isPaneDirty(idx)) return
+    if (pane.preview?.modifiedMs != null && evt.modifiedMs != null && pane.preview.modifiedMs === evt.modifiedMs) {
+      return
+    }
+    void loadPane(idx, pane.itemId, { silent: true })
+  })
+}
+
+function stepPane(paneIndex: number, delta: 1 | -1, bypassGuard = false): void {
   const pane = panes[paneIndex]
   if (!pane || !shelf.entries.length) return
+  if (!bypassGuard && isPaneDirty(paneIndex)) {
+    pendingGuard.value = {
+      kind: 'step',
+      paneIndex,
+      delta,
+      dirtyPaneIndices: [paneIndex]
+    }
+    return
+  }
   const curIdx = indexOfEntry(pane.itemId)
   const nextIdx = (curIdx + delta + shelf.entries.length) % shelf.entries.length
   const nextItem = shelf.entries[nextIdx]
   if (nextItem) {
     void loadPane(paneIndex, nextItem.id)
   }
+}
+
+async function executePendingGuardAction(action: PendingGuardAction): Promise<void> {
+  if (action.kind === 'close') {
+    await forceCloseWindow()
+    return
+  }
+  if (action.kind === 'layout') {
+    await applyLayoutInternal(action.nextLayout, action.preferredFirstId)
+    return
+  }
+  if (action.kind === 'select') {
+    await selectForFocusedPaneInternal(action.paneIndex, action.itemId, action.forceRefresh)
+    return
+  }
+  if (action.kind === 'step') {
+    stepPane(action.paneIndex, action.delta, true)
+  }
+}
+
+async function resolveGuardSaveAndContinue(): Promise<void> {
+  const action = pendingGuard.value
+  if (!action || guardBusy.value) return
+  guardBusy.value = true
+  try {
+    for (const idx of action.dirtyPaneIndices) {
+      const viewer = viewerRefs.get(idx)
+      if (!viewer) continue
+      const ok = await viewer.saveEdits(false)
+      if (!ok) {
+        // 保存失败或发生外部并发冲突时，聚焦到该窗格展示具体内联冲突条，中止后续切换/关窗
+        focusedPaneIndex.value = idx
+        pendingGuard.value = null
+        return
+      }
+    }
+    pendingGuard.value = null
+    await executePendingGuardAction(action)
+  } finally {
+    guardBusy.value = false
+  }
+}
+
+async function resolveGuardDiscard(): Promise<void> {
+  const action = pendingGuard.value
+  if (!action || guardBusy.value) return
+  guardBusy.value = true
+  try {
+    for (const idx of action.dirtyPaneIndices) {
+      viewerRefs.get(idx)?.discardAndReset()
+      paneDirtyMap[idx] = false
+    }
+    pendingGuard.value = null
+    await executePendingGuardAction(action)
+  } finally {
+    guardBusy.value = false
+  }
+}
+
+function cancelGuard(): void {
+  if (guardBusy.value) return
+  pendingGuard.value = null
 }
 
 function toggleReaderTheme(): void {
@@ -284,12 +517,47 @@ async function handleToggleMaximize(): Promise<void> {
   }
 }
 
-async function handleClose(): Promise<void> {
+async function forceCloseWindow(): Promise<void> {
+  if (closing) return
+  closing = true
   try {
     await getCurrentWindow().close()
   } catch (err) {
+    closing = false
     initError.value = String(err)
   }
+}
+
+async function handleClose(): Promise<void> {
+  const dirtyIndices = getAllDirtyPaneIndices()
+  if (dirtyIndices.length > 0) {
+    pendingGuard.value = { kind: 'close', dirtyPaneIndices: dirtyIndices }
+    return
+  }
+  await forceCloseWindow()
+}
+
+function onWindowGuardCapture(event: KeyboardEvent): void {
+  if (event.isComposing || event.key !== 'Escape' || !pendingGuard.value) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  cancelGuard()
+}
+
+function onWindowKeydown(event: KeyboardEvent): void {
+  if (event.isComposing || event.key !== 'Escape') return
+  if (pendingGuard.value) {
+    event.preventDefault()
+    cancelGuard()
+    return
+  }
+  if (event.defaultPrevented) return
+  // 若任意窗格处于编辑态，交由窗格自身处理退出编辑，避免兜底监听器误关窗
+  for (let i = 0; i < panes.length; i += 1) {
+    if (isPaneEditing(i)) return
+  }
+  event.preventDefault()
+  void handleClose()
 }
 
 async function handleOpenSystem(item: ShelfItem): Promise<void> {
@@ -332,9 +600,14 @@ async function bootstrapQuickLook(): Promise<void> {
   }
 }
 
+onBeforeMount(() => {
+  window.addEventListener('keydown', onWindowGuardCapture, true)
+})
+
 onMounted(async () => {
+  window.addEventListener('keydown', onWindowKeydown)
   const win = getCurrentWindow()
-  const [themeStop, shelfStop, selectStop, resizedStop] = await Promise.all([
+  const [themeStop, shelfStop, selectStop, savedStop, resizedStop, closeStop] = await Promise.all([
     onUiState(syncTheme).catch(() => undefined),
     listenHost('file-shelf-changed', () => {
       void handleShelfChanged()
@@ -342,23 +615,38 @@ onMounted(async () => {
     listenHost<string>('quick-look-select', id => {
       void selectForFocusedPane(id)
     }).catch(() => undefined),
+    listenHost<QuickLookFileSavedEvent>('quick-look-file-saved', evt => {
+      if (!disposed) handleCrossWindowFileSaved(evt)
+    }).catch(() => undefined),
     win.onResized(() => {
       void win.isMaximized().then(v => {
         if (!disposed) isMaximized.value = v
       }).catch(() => {})
+    }).catch(() => undefined),
+    win.onCloseRequested(async event => {
+      if (closing) return
+      const dirtyIndices = getAllDirtyPaneIndices()
+      if (dirtyIndices.length > 0) {
+        event.preventDefault()
+        pendingGuard.value = { kind: 'close', dirtyPaneIndices: dirtyIndices }
+      }
     }).catch(() => undefined)
   ])
   if (disposed) {
     themeStop?.()
     shelfStop?.()
     selectStop?.()
+    savedStop?.()
     resizedStop?.()
+    closeStop?.()
     return
   }
   stopTheme = themeStop
   stopShelf = shelfStop
   stopSelect = selectStop
+  stopFileSaved = savedStop
   stopResized = resizedStop
+  stopCloseRequested = closeStop
 
   void Promise.all([
     readUiState().then(ui => { if (!disposed) syncTheme(ui) }).catch(() => {}),
@@ -372,10 +660,14 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  window.removeEventListener('keydown', onWindowGuardCapture, true)
+  window.removeEventListener('keydown', onWindowKeydown)
   stopTheme?.()
   stopShelf?.()
   stopSelect?.()
+  stopFileSaved?.()
   stopResized?.()
+  stopCloseRequested?.()
   closeShelfPreview()
 })
 </script>
@@ -501,6 +793,25 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
+      <!-- 窗口级未保存草稿保护内联确认条（绝不弹原生 confirm） -->
+      <div v-if="pendingGuard" class="ql-guard-bar" role="alert">
+        <span class="ql-guard-text">
+          <Icon name="info" :size="13" />
+          <span>{{ pendingGuardSummary }}</span>
+        </span>
+        <div class="ql-guard-actions">
+          <button type="button" class="ql-guard-btn is-primary" :disabled="guardBusy" @click="resolveGuardSaveAndContinue">
+            {{ guardBusy ? '保存中…' : '保存并继续' }}
+          </button>
+          <button type="button" class="ql-guard-btn is-danger" :disabled="guardBusy" @click="resolveGuardDiscard">
+            放弃修改
+          </button>
+          <button type="button" class="ql-guard-btn" :disabled="guardBusy" @click="cancelGuard">
+            取消
+          </button>
+        </div>
+      </div>
+
       <!-- 主体舞台：单栏 / 左右并排 / 上下分屏 / 四格网格 -->
       <div class="ql-window-body">
         <div v-if="initializing" class="ql-window-empty" role="status">
@@ -526,6 +837,7 @@ onBeforeUnmount(() => {
           >
             <QuickLookViewer
               v-if="findEntry(pane.itemId)"
+              :ref="el => bindViewerRef(idx, el)"
               :standalone="layout === 'single'"
               :compact="layout !== 'single'"
               :show-close-button="false"
@@ -543,7 +855,8 @@ onBeforeUnmount(() => {
               @prev="stepPane(idx, -1)"
               @next="stepPane(idx, 1)"
               @select-item="nextId => loadPane(idx, nextId)"
-              @saved="handlePaneSaved"
+              @saved="payload => handlePaneSaved(idx, payload)"
+              @dirty-change="dirty => (paneDirtyMap[idx] = dirty)"
               @open-system="handleOpenSystem(findEntry(pane.itemId)!)"
               @reveal="handleReveal(findEntry(pane.itemId)!)"
               @retry="loadPane(idx, pane.itemId)"
@@ -759,6 +1072,65 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.ql-guard-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: color-mix(in srgb, var(--warn, #d97706) 14%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--warn, #d97706) 38%, var(--line));
+  color: var(--text);
+  font-size: 12px;
+}
+
+.ql-guard-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 550;
+}
+
+.ql-guard-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ql-guard-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--r-chip, 6px);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.ql-guard-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.ql-guard-btn.is-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text, #ffffff);
+}
+
+.ql-guard-btn.is-danger {
+  border-color: color-mix(in srgb, var(--danger, #e11d48) 55%, var(--line));
+  color: var(--danger, #e11d48);
+}
+
+.ql-guard-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .ql-pane-grid {
