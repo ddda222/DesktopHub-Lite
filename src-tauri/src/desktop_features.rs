@@ -91,7 +91,16 @@ impl IslandAppearance {
     }
 
     pub fn valid_motion_mode(mode: &str) -> bool {
-        matches!(mode, "glide" | "sweep" | "bounce" | "focus" | "flicker" | "step" | "unroll")
+        matches!(mode, "glide" | "sweep" | "bounce" | "focus" | "flicker")
+    }
+
+    /// 归一化历史已下线动效模式（`step` / `unroll` 平滑回退为 `glide`）；其余值原样返回供严格校验。
+    pub fn normalize_motion_mode(mode: &str) -> String {
+        if matches!(mode, "step" | "unroll") {
+            "glide".into()
+        } else {
+            mode.to_string()
+        }
     }
 
     pub fn has_any_telemetry_metric(&self) -> bool {
@@ -100,6 +109,7 @@ impl IslandAppearance {
 
     pub fn normalized_on_load(mut self) -> Self {
         self = self.solid();
+        self.motion = Self::normalize_motion_mode(&self.motion);
         if !Self::valid_motion_mode(&self.motion) {
             self.motion = "glide".into();
         }
@@ -128,6 +138,8 @@ pub fn save_island_appearance(
     reduced_motion: bool,
 ) -> Result<(), String> {
     let mut appearance = appearance.solid();
+    // 兼容历史残留的已下线动效模式（step / unroll），保存时平滑回退到默认 glide 而不报错。
+    appearance.motion = IslandAppearance::normalize_motion_mode(&appearance.motion);
     appearance.orca_tracked_account_ids =
         crate::orca_accounts::normalize_tracked_account_ids(&appearance.orca_tracked_account_ids);
     if !(100..=2000).contains(&hover_ms) || !(100..=4000).contains(&leave_ms) {
@@ -1375,5 +1387,21 @@ mod tests {
         assert!(!prefs.island_appearance.keep_capsule_visible);
         assert!(prefs.island_appearance.avoid_fullscreen);
         assert_eq!(prefs.island_appearance.scale, 100);
+    }
+
+    #[test]
+    fn legacy_step_and_unroll_motion_modes_fallback_smoothly_to_glide() {
+        assert!(!IslandAppearance::valid_motion_mode("step"));
+        assert!(!IslandAppearance::valid_motion_mode("unroll"));
+        for valid in ["glide", "sweep", "bounce", "focus", "flicker"] {
+            assert!(IslandAppearance::valid_motion_mode(valid));
+        }
+        for legacy in ["step", "unroll"] {
+            let mut app = IslandAppearance::default();
+            app.motion = legacy.into();
+            let normalized = app.normalized_on_load();
+            assert_eq!(normalized.motion, "glide");
+            assert_eq!(IslandAppearance::normalize_motion_mode(legacy), "glide");
+        }
     }
 }

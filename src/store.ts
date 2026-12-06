@@ -150,7 +150,6 @@ export const state = reactive({
   settings: {
     theme: 'dark',
     recordClipboard: true,
-    launchAtLogin: false,
     clipboardHotkey: ''
   } as HubSettings,
   translationSettings: {
@@ -584,6 +583,7 @@ export async function subscribeHostEvents(): Promise<() => void> {
     }),
     listenHost<SnippetPayload>('snippets-changed', (payload) => applySnippets(payload)),
     listenHost<DiscoverySnapshot>('app-discovery-changed', (payload) => applyDiscovery(payload)),
+    listenHost<typeof state.shortcuts>('shortcuts-changed', (payload) => applyShortcuts(payload)),
     listenHost<string>('clipboard-notice', (message) => {
       if (handleGlobalNotice) pushToast(message, 'error')
     }),
@@ -1931,11 +1931,23 @@ export async function removeSnippetGroup(group: string): Promise<boolean> {
   }
 }
 
+/** 应用宿主下发的最新全局快捷键快照（供跨窗 `shortcuts-changed` 与保存成功后复用）。 */
+export function applyShortcuts(payload: typeof state.shortcuts): void {
+  state.shortcuts = {
+    bar: payload.bar ?? '',
+    clipboard: payload.clipboard ?? '',
+    translation: payload.translation ?? '',
+    ocr: payload.ocr ?? '',
+    errors: Array.isArray(payload.errors) ? [...payload.errors] : []
+  }
+  state.settings.clipboardHotkey = state.shortcuts.clipboard
+}
+
 export async function saveShortcuts(settings: typeof state.shortcuts = state.shortcuts): Promise<boolean> {
   if (!isDesktop) return false
   try {
-    state.shortcuts = await invokeHost<typeof state.shortcuts>('save_shortcuts', { settings: { ...settings } })
-    state.settings.clipboardHotkey = state.shortcuts.clipboard
+    const saved = await invokeHost<typeof state.shortcuts>('save_shortcuts', { settings: { ...settings } })
+    applyShortcuts(saved)
     pushToast(state.shortcuts.errors.length ? '部分快捷键注册失败，请查看提示' : '快捷键已保存', state.shortcuts.errors.length ? 'error' : 'success')
     return !state.shortcuts.errors.length
   } catch (error) { pushToast(String(error), 'error'); return false }
@@ -2124,7 +2136,11 @@ export interface OcrResultEvent {
   source: 'screen' | 'clipboard'
 }
 
+/** OCR 请求单调序号：防止并发剪贴板识字、清空结果或新屏幕识字后旧响应倒灌覆盖。 */
+let ocrRequestSeq = 0
+
 export function applyOcrResult(payload: OcrResultEvent): void {
+  if (payload.source === 'screen') ++ocrRequestSeq
   state.ocr.open = true
   state.ocr.status = 'done'
   state.ocr.text = payload.text
@@ -2138,6 +2154,7 @@ export function applyOcrResult(payload: OcrResultEvent): void {
 }
 
 export function applyOcrError(message: string, source: 'screen' | 'clipboard' = 'screen'): void {
+  if (source === 'screen') ++ocrRequestSeq
   state.ocr.open = true
   state.ocr.status = 'error'
   state.ocr.text = ''
@@ -2151,6 +2168,7 @@ export function applyOcrError(message: string, source: 'screen' | 'clipboard' = 
 }
 
 export async function startScreenOcr(): Promise<void> {
+  ++ocrRequestSeq
   if (!isDesktop) {
     applyOcrResult({
       text: '截图识字预览示例 DesktopHub Lite 0.1.3\n支持直接复制全文或选段修改',
@@ -2170,6 +2188,7 @@ export async function startScreenOcr(): Promise<void> {
 }
 
 export async function runClipboardOcr(id: string): Promise<void> {
+  const seq = ++ocrRequestSeq
   state.ocr.open = true
   state.ocr.status = 'loading'
   state.ocr.source = 'clipboard'
@@ -2188,8 +2207,10 @@ export async function runClipboardOcr(id: string): Promise<void> {
   }
   try {
     const payload = await invokeHost<OcrResultEvent>('ocr_clipboard_image', { id })
+    if (seq !== ocrRequestSeq) return
     applyOcrResult(payload)
   } catch (error) {
+    if (seq !== ocrRequestSeq) return
     applyOcrError(String(error), 'clipboard')
   }
 }
@@ -2219,6 +2240,7 @@ export function openOcrPanel(): void {
 export function closeOcrPanel(clear = false): void {
   state.ocr.open = false
   if (clear) {
+    ++ocrRequestSeq
     state.ocr.status = 'idle'
     state.ocr.text = ''
     state.ocr.lineCount = 0

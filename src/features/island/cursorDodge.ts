@@ -44,6 +44,8 @@ export interface DodgeEnableInput {
   tucked: boolean
   dragging: boolean
   modalOpen: boolean
+  /** 收起态是否正在展示可交互通知脉冲、待回答轻提示或快捷动作浮钮/打包副条。 */
+  interactiveOverlay?: boolean
   barVisible: boolean
 }
 
@@ -113,7 +115,7 @@ export function shouldAcceptDodgeStateSeq(nextSeq: number | undefined, lastSeq: 
 export function shouldEnableCursorDodge(input: DodgeEnableInput): boolean {
   if (input.avoidFullscreen) return false
   if (input.expanded || input.tucked) return false
-  if (input.dragging || input.modalOpen) return false
+  if (input.dragging || input.modalOpen || input.interactiveOverlay) return false
   return input.barVisible
 }
 
@@ -224,6 +226,22 @@ export function clampDodgedRegionX(
   const maxX = Math.max(0, Math.floor(stageWidth - regionWidth))
   const targetX = Math.round(baseX + offsetPx)
   return Math.max(0, Math.min(maxX, targetX))
+}
+
+/**
+ * 计算在舞台宽度内钳制后的有效水平避让偏移量（逻辑像素）：
+ * 当 `SlideAway` 偏移期间胶囊宽度动态增大时，使 CSS `translate3d`、Win32 HRGN 与 Rust 状态机保持 100% 同频零错位。
+ */
+export function clampDodgeOffsetPx(
+  baseX: number,
+  regionWidth: number,
+  stageWidth: number,
+  offsetPx: number
+): number {
+  if (offsetPx === 0) return 0
+  const safeW = Math.max(1, Math.min(stageWidth, regionWidth))
+  const targetX = clampDodgedRegionX(baseX, safeW, stageWidth, offsetPx)
+  return targetX - Math.round(baseX)
 }
 
 /**

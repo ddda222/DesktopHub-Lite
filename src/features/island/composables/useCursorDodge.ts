@@ -2,6 +2,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Comput
 import { onCursorDodgeState, syncCursorDodgeContext } from '@/lib/desktop/desktop'
 import { state } from '@/store'
 import {
+  clampDodgeOffsetPx,
   computeCapsuleBaseRect,
   computeDodgeStageMinWidth,
   idleDodgeState,
@@ -68,6 +69,12 @@ export interface UseCursorDodgeOptions {
   activePulseBanner: ComputedRef<unknown>
   /** 当前是否有收起态待回答轻提示。 */
   questionCapsulePrompt: ComputedRef<unknown>
+  /** 收起态是否正在展示截图识字/贴图快捷浮钮。 */
+  showQuickOcr: ComputedRef<boolean>
+  /** 收起态是否正在展示邮件验证码快捷浮钮。 */
+  showQuickCode: ComputedRef<boolean>
+  /** 收起态是否正在展示打包进度副条。 */
+  showPackStrip: ComputedRef<boolean>
   /** 当前是否已有悬停展开定时器在途。 */
   hasHoverTimer: () => boolean
   /** 取消主胶囊悬停展开定时器。 */
@@ -115,6 +122,9 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
     viewingOrcaActivity,
     activePulseBanner,
     questionCapsulePrompt,
+    showQuickOcr,
+    showQuickCode,
+    showPackStrip,
     hasHoverTimer,
     cancelHover,
     scheduleHoverOpen,
@@ -138,21 +148,54 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
   let lastDomPointer: LogicalPoint | null = null
   let lastDomApproach: ApproachSide = 'none'
 
-  /** 避让有效偏移量（逻辑像素）：仅在 avoidFullscreen 关闭且收起胶囊避让态生效。 */
+  /** 收起态可交互表面激活判定：脉冲横幅、待回答轻提示、识字/贴图浮钮、验证码浮钮或打包副条出现时暂停避让。 */
+  const hasCollapsedInteractiveSurface = computed(() =>
+    Boolean(
+      activePulseBanner.value ||
+      questionCapsulePrompt.value ||
+      showQuickOcr.value ||
+      showQuickCode.value ||
+      showPackStrip.value
+    )
+  )
+
+  const dodgeEnabled = computed(() =>
+    shouldEnableCursorDodge({
+      avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
+      expanded: expanded.value,
+      tucked: tucked.value,
+      dragging: windowDragging.value || isAppDragging() || receivingFiles.value,
+      modalOpen: Boolean(isContextMenuOpen() || orcaAccountCardOpen.value || blockingApproval.value || viewingOrcaActivity.value),
+      interactiveOverlay: hasCollapsedInteractiveSurface.value,
+      barVisible: barWindowVisible.value
+    })
+  )
+
+  // 计算收起态胶囊在舞台坐标系中的未偏移基准边界。
+  const capsuleBaseRect = computed(() =>
+    computeCapsuleBaseRect({
+      stageWidth: getViewportSize().width,
+      capsuleWidth: topShellWidth.value,
+      capsuleHeight: isSplit.value ? splitTopHeight.value : visibleHeight.value,
+      anchor: notchAnchor.value,
+      topInset: isDockedTop.value || suppressed.value ? 0 : 2
+    })
+  )
+
+  /** 避让有效偏移量（逻辑像素）：仅在避让激活且处于滑开/穿透态时生效，并按舞台边界钳制防与 HRGN 错位。 */
   const effectiveDodgeOffsetPx = computed(() => {
-    if (state.ui.islandAppearance.avoidFullscreen || expanded.value || tucked.value) return 0
+    if (!dodgeEnabled.value) return 0
     if (dodgeState.value.mode === 'slide-away' || dodgeState.value.mode === 'passthrough') {
-      return dodgeState.value.offsetPx
+      const stageW = getViewportSize().width
+      const base = capsuleBaseRect.value
+      return clampDodgeOffsetPx(base.x, base.width, stageW, dodgeState.value.offsetPx)
     }
     return 0
   })
 
   /** 避让兜底半透点击穿透视觉态（与 Rust set_ignore_cursor_events 同步）。 */
   const dodgePassthrough = computed(() =>
-    !state.ui.islandAppearance.avoidFullscreen &&
-    !expanded.value &&
-    !tucked.value &&
-    dodgeState.value.passthrough
+    dodgeEnabled.value && dodgeState.value.passthrough
   )
 
   /** 开启方案 A 水平避让（avoidFullscreen === false）时，为收起态胶囊预留的透明滑行舞台最小偶数宽度。 */
@@ -166,28 +209,6 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
       maxStageWidth: 2400
     })
   })
-
-  // 计算收起态胶囊在舞台坐标系中的未偏移基准边界，以及当前是否满足光标避让激活条件。
-  const capsuleBaseRect = computed(() =>
-    computeCapsuleBaseRect({
-      stageWidth: getViewportSize().width,
-      capsuleWidth: topShellWidth.value,
-      capsuleHeight: isSplit.value ? splitTopHeight.value : visibleHeight.value,
-      anchor: notchAnchor.value,
-      topInset: isDockedTop.value || suppressed.value ? 0 : 2
-    })
-  )
-
-  const dodgeEnabled = computed(() =>
-    shouldEnableCursorDodge({
-      avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
-      expanded: expanded.value,
-      tucked: tucked.value,
-      dragging: windowDragging.value || isAppDragging() || receivingFiles.value,
-      modalOpen: Boolean(isContextMenuOpen() || orcaAccountCardOpen.value || blockingApproval.value || viewingOrcaActivity.value),
-      barVisible: barWindowVisible.value
-    })
-  )
 
   function finishDodgeSlideOutSettle(): void {
     clearTimeout(dodgeSettleTimer)
@@ -225,6 +246,10 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
     if (!shouldAcceptDodgeStateSeq(next.stateSeq, lastAppliedDodgeSeq)) return
     if (next.stateSeq && next.stateSeq > lastAppliedDodgeSeq) {
       lastAppliedDodgeSeq = next.stateSeq
+    }
+    // 避让已暂停（例如收起态弹出脉冲/待回答/快捷浮钮）时丢弃在途非空闲态事件，防止瞬时逃逸或穿透。
+    if (!dodgeEnabled.value && next.mode !== 'idle') {
+      return
     }
     const prev = dodgeState.value
     dodgeState.value = next

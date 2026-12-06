@@ -842,7 +842,8 @@ await test('翻译切换方向保留已有译文上下文，OCR 收起保留结�
   let cancelled = 0
   const api = subject(
     ['setTranslationDirection', 'closeOcrPanel', 'openOcrPanel', 'clearOcrResult'],
-    { state, cancelTranslation: () => { cancelled++ } }
+    { state, cancelTranslation: () => { cancelled++ } },
+    'let ocrRequestSeq = 0;'
   )
   // 切换翻译方向保留已有译文结果，不无条件清空
   api.setTranslationDirection('en-zh')
@@ -1969,6 +1970,12 @@ await test('文件中转站拖放状态流、路径归一化、双通道防重�
   assert.equal(onDrop.shouldClosePreview, true)
   assert.deepEqual([...onDrop.pathsToAdd], ['C:\\demo\\a.txt', 'D:\\demo\\b.png'])
   assert.equal(onDrop.shouldScheduleLeave, false)
+  assert.equal(onDrop.postDropCollapseDelayMs, dropApi.POST_DROP_COLLAPSE_DELAY_MS)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: true, hovering: false, pinned: false, editing: false }), true)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: true, hovering: true, pinned: false, editing: false }), false)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: true, hovering: false, pinned: true, editing: false }), false)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: true, hovering: false, pinned: false, editing: true }), false)
+  assert.equal(dropApi.shouldSchedulePostDropCollapse({ expanded: false, hovering: false, pinned: false, editing: false }), false)
 
   const onLeaveOutside = dropApi.reduceFileDropEvent(
     { receivingFiles: true, expanded: true, page: 'files', hovering: false, editing: false },
@@ -1997,6 +2004,65 @@ await test('文件中转站拖放状态流、路径归一化、双通道防重�
   assert.ok(interactionSource.includes("'island-file-drop'"), 'useIslandInteraction 应监听原生自愈拖放通道 island-file-drop')
   assert.ok(interactionSource.includes('closeOcrPanel()') && interactionSource.includes('orcaActivityOpen.value = false'), '拖入文件时应清理遮挡中的 OCR 与任务动态浮层')
   assert.ok(dodgeComposableSource.includes('receivingFiles.value'), 'useCursorDodge 应在文件拖入期间暂停避让')
+  assert.ok(interactionSource.includes('schedulePostDropCollapse(decision.postDropCollapseDelayMs)'), '外部拖放落盘完成后应调度延迟自动收起')
+  assert.ok(interactionSource.includes('clearPostDropCollapseTimer()'), '指针移入/关闭时应及时取消落盘延迟收起定时器')
+})
+
+await test('P0-2：多分支共享 chrome/modeNav 引用在 rail ⇄ dock ⇄ dual 切换时不被旧分支晚卸载清零', () => {
+  const refOwnSource = fs.readFileSync(new URL('../src/features/island/refOwnership.ts', import.meta.url), 'utf8')
+  const refOwnMod = ts.transpileModule(refOwnSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const refOwnCtx = { exports: {} }
+  vm.runInNewContext(refOwnMod, refOwnCtx)
+  const { createOwnedElementBinder } = refOwnCtx.exports
+
+  // 1) 模拟 rail -> dock（前分支先挂载 top-toolbar，后分支晚卸载 body-toolbar 传入 null）
+  const chromeRef = { value: null }
+  const chromeBinder = createOwnedElementBinder(chromeRef)
+  const bodyEl = { tag: 'body-chrome' }
+  const topEl = { tag: 'top-chrome' }
+  chromeBinder.bind('body-toolbar')(bodyEl)
+  assert.equal(chromeRef.value, bodyEl)
+  assert.equal(chromeBinder.getOwner(), 'body-toolbar')
+  // 新分支先挂载接管
+  chromeBinder.bind('top-toolbar')(topEl)
+  assert.equal(chromeRef.value, topEl)
+  assert.equal(chromeBinder.getOwner(), 'top-toolbar')
+  // 旧分支后卸载传入 null：严禁清零已挂载的新元素
+  chromeBinder.bind('body-toolbar')(null)
+  assert.equal(chromeRef.value, topEl)
+  assert.equal(chromeBinder.getOwner(), 'top-toolbar')
+
+  // 2) 模拟 dock -> dual -> rail -> dock 全向切换的 modeNav 引用保真
+  const navRef = { value: null }
+  const navBinder = createOwnedElementBinder(navRef)
+  const dockNav = { tag: 'dock-nav' }
+  const dualNav = { tag: 'dual-nav' }
+  const railNav = { tag: 'rail-nav' }
+  navBinder.set('top-dock', dockNav)
+  // dock -> dual（新 dual 先挂载，旧 dock 后卸载）
+  navBinder.set('top-dual', dualNav)
+  navBinder.set('top-dock', null)
+  assert.equal(navRef.value, dualNav)
+  // dual -> rail（rail 先挂载，dual 后卸载）
+  navBinder.set('nav-rail', railNav)
+  navBinder.set('top-dual', null)
+  assert.equal(navRef.value, railNav)
+  // rail -> dock（dock 先挂载，rail 后卸载）
+  navBinder.set('top-dock', dockNav)
+  navBinder.set('nav-rail', null)
+  assert.equal(navRef.value, dockNav)
+  // 同一活跃源卸载应正常清空
+  navBinder.set('top-dock', null)
+  assert.equal(navRef.value, null)
+  assert.equal(navBinder.getOwner(), null)
+
+  // 3) IslandEntry / IslandToolbar / IslandNavRail 接线防回归
+  const entrySource = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  const toolbarSource = fs.readFileSync(new URL('../src/features/island/components/IslandToolbar.vue', import.meta.url), 'utf8')
+  assert.ok(entrySource.includes('createOwnedElementBinder(chrome)') && entrySource.includes('createOwnedElementBinder(modeNav)'))
+  assert.ok(toolbarSource.includes("props.bindModeNavEl(el as HTMLElement | null, 'dock')") && toolbarSource.includes("props.bindModeNavEl(el as HTMLElement | null, 'dual')"))
 })
 
 await test('任务三至八回归：展开态顶部零状态文案、三态宽度阶梯、右键菜单防压扁、Orca呼吸图标、问答闭环与Quick Look多格式解析', () => {
@@ -2500,5 +2566,101 @@ await test('灵动岛导航形态 islandNavLayout 默认值、持久化乐观更
   assert.ok(toolbarVue.includes(':aria-label="section.label"') && navRailVue.includes(':aria-label="section.label"'), '主导航按钮应保留无障碍 aria-label')
   assert.ok(toolbarVue.includes('displayDockTitle') && toolbarVue.includes('displayViewTitle') && toolbarVue.includes('isNavHoverPreview'), 'dock 旁侧槽与 rail 顶标题应接入原位悬停轻预览')
   assert.ok(controlsCss.includes('.dock-current-pill.is-preview') && controlsCss.includes('.view-title-pill.is-preview'), '原位轻预览态应具备轻微柔化色样式')
+})
+
+await test('P1-3/P1-4/P1-10/P2-1/P2-11：长卡片可滚动、75% 缩放下限校准、切形态跳过冲突补间、pixel 竖轨 224 与 split 直角', () => {
+  const geomSrc = fs.readFileSync(new URL('../src/features/island/composables/useIslandGeometry.ts', import.meta.url), 'utf8')
+  const layoutSrc = fs.readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
+  // P1-3：measureContent 不再硬封顶 478px，由 useIslandLayout 的 MAX_EXPANDED_PANEL_HEIGHT 与 needsOuterScroll 协同判定滚动
+  assert.ok(!geomSrc.includes('Math.min(478, height)'), 'measureContent 不应硬封顶 478px 阻断 needsOuterScroll')
+  assert.ok(geomSrc.includes('if (height) contentHeight.value = height'), 'measureContent 应保留真实内容高度')
+  assert.ok(layoutSrc.includes('MAX_EXPANDED_PANEL_HEIGHT') && layoutSrc.includes('Math.min(MAX_EXPANDED_PANEL_HEIGHT, window.screen.availHeight - 60)'))
+  // P1-4：75% 缩放下 PackStrip 高度下限 >= 32px，收起态紧凑右键菜单宽高下限 >= 244x34px
+  assert.ok(layoutSrc.includes('PACK_STRIP_MIN_HEIGHT = 32'))
+  assert.ok(layoutSrc.includes('COMPACT_CONTEXT_MENU_MIN_WIDTH = 244'))
+  assert.ok(layoutSrc.includes('COMPACT_CONTEXT_MENU_MIN_HEIGHT = 34'))
+  assert.ok(layoutSrc.includes('Math.max(PACK_STRIP_MIN_HEIGHT, Math.round(PACK_STRIP_MIN_HEIGHT * scale.value))'))
+  // P1-10：watch(islandShape) 与 runShellResize 通过 skipNextShellTween 协同避免同轮冲突补间误采 HRGN
+  assert.ok(geomSrc.includes('let skipNextShellTween = false'))
+  assert.ok(/if\s*\(skipNextShellTween\)\s*\{\s*skipNextShellTween\s*=\s*false[\s\S]*?applyShellImmediate\(\)/.test(geomSrc))
+  // P2-1：pixel 主题左侧竖轨最小高度 224px
+  assert.ok(layoutSrc.includes("variant.value === 'pixel' ? 224 : 218"))
+  // P2-11：pixel 主题 split 悬浮卡片 HRGN cardRadius 为 0
+  assert.ok(/const cardRadius = variant\.value === 'pixel'\s*\?\s*0/.test(geomSrc))
+})
+
+await test('P1-1/P1-2/P1-7：设置恢复默认保留 keepCapsuleVisible、跨窗同步 shortcuts-changed 与剪贴板 OCR 请求序号防倒灌', async () => {
+  // P1-1：DesktopFeatures restore() 兜底分支保留 keepCapsuleVisible
+  const desktopFeaturesSrc = fs.readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
+  assert.ok(desktopFeaturesSrc.includes('keepCapsuleVisible: appearance.value.keepCapsuleVisible ?? defaults.keepCapsuleVisible'))
+
+  // P1-2：ShortcutSettings 包含 ocr 且 store 订阅 shortcuts-changed 同步 clipboardHotkey
+  const typesSrc = fs.readFileSync(new URL('../src/lib/desktop/types.ts', import.meta.url), 'utf8')
+  assert.match(typesSrc, /export interface ShortcutSettings\s*\{[\s\S]*?\bocr:\s*string/)
+  assert.ok(source.includes("listenHost<typeof state.shortcuts>('shortcuts-changed'"))
+  const scState = { shortcuts: { bar: '', clipboard: '', translation: '', ocr: '', errors: [] }, settings: { clipboardHotkey: '' } }
+  const scApi = subject(['applyShortcuts'], { state: scState })
+  scApi.applyShortcuts({ bar: 'Ctrl+Alt+B', clipboard: 'Ctrl+Shift+C', translation: 'Ctrl+Shift+T', ocr: 'Ctrl+Shift+X', errors: [] })
+  assert.equal(scState.shortcuts.ocr, 'Ctrl+Shift+X')
+  assert.equal(scState.settings.clipboardHotkey, 'Ctrl+Shift+C')
+
+  // P1-7：runClipboardOcr 并发与清空后迟到响应不得覆写新结果或已清空状态
+  const jobs = [deferred(), deferred()]
+  let callIdx = 0
+  const ocrState = {
+    ocr: { open: false, status: 'idle', text: '', lineCount: 0, charCount: 0, language: '', elapsedMs: 0, source: 'screen', error: '' },
+    ui: { islandExpanded: false }
+  }
+  const ocrApi = subject(
+    ['applyOcrResult', 'applyOcrError', 'runClipboardOcr', 'closeOcrPanel', 'clearOcrResult'],
+    {
+      state: ocrState,
+      invokeHost: () => jobs[callIdx++].promise
+    },
+    'let ocrRequestSeq = 0;'
+  )
+  const req1 = ocrApi.runClipboardOcr('img-1')
+  const req2 = ocrApi.runClipboardOcr('img-2')
+  jobs[1].resolve({ text: '新图结果', lineCount: 1, charCount: 4, language: 'zh', elapsedMs: 20, source: 'clipboard' })
+  await req2
+  assert.equal(ocrState.ocr.text, '新图结果')
+  // 旧请求迟到返回，严禁覆写新结果
+  jobs[0].resolve({ text: '旧图结果', lineCount: 1, charCount: 4, language: 'zh', elapsedMs: 50, source: 'clipboard' })
+  await req1
+  assert.equal(ocrState.ocr.text, '新图结果')
+
+  // 清空结果后，在途请求迟到报错/返回均不得重新打开或污染已清空态
+  const lateJob = deferred()
+  const ocrApi2 = subject(
+    ['applyOcrResult', 'applyOcrError', 'runClipboardOcr', 'closeOcrPanel', 'clearOcrResult'],
+    {
+      state: ocrState,
+      invokeHost: () => lateJob.promise
+    },
+    'let ocrRequestSeq = 0;'
+  )
+  const req3 = ocrApi2.runClipboardOcr('img-3')
+  ocrApi2.clearOcrResult()
+  assert.equal(ocrState.ocr.open, false)
+  assert.equal(ocrState.ocr.status, 'idle')
+  lateJob.reject(new Error('late-error'))
+  await req3
+  assert.equal(ocrState.ocr.open, false)
+  assert.equal(ocrState.ocr.status, 'idle')
+  assert.equal(ocrState.ocr.error, '')
+})
+
+await test('P2-10/P2-11：Orca 首次空列表刷新失败仍反馈错误，且清理无用 MixerSettings 与 HubSettings.launchAtLogin', () => {
+  const orcaComposableSrc = fs.readFileSync(new URL('../src/features/island/composables/useOrcaAccounts.ts', import.meta.url), 'utf8')
+  const refreshFn = orcaComposableSrc.match(/async function handleRefreshOrcaAccounts\(\): Promise<void> \{[\s\S]*?\n  \}/)
+  assert.ok(refreshFn, '缺少 handleRefreshOrcaAccounts')
+  // snap.error 反馈不得藏在 else if 分支内，否则首次空列表刷新失败无提示
+  assert.ok(!refreshFn[0].includes('else if (snap.error)'), 'if (snap.error) 必须抽离到空列表分支之外')
+  assert.ok(refreshFn[0].includes('if (snap.error) {') && refreshFn[0].includes("showFeedback('app-error', '刷新 Orca 账号失败', snap.error)"))
+  // 无用 MixerSettings.vue 已删除，HubSettings 与 store.state.settings 已清理 launchAtLogin 死字段
+  assert.equal(fs.existsSync(new URL('../src/features/settings/MixerSettings.vue', import.meta.url)), false)
+  const typesSrc = fs.readFileSync(new URL('../src/lib/desktop/types.ts', import.meta.url), 'utf8')
+  assert.equal(typesSrc.includes('launchAtLogin'), false)
+  assert.equal(source.includes('launchAtLogin'), false)
 })
 if(failed)process.exitCode=1

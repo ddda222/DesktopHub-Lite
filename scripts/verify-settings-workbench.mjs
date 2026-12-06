@@ -277,15 +277,16 @@ test('P0-2 & P1-4 回归：局部 patch 合并防跨区覆盖、独立字段不�
   )
   assert.equal(sigA, sigB)
 
-  // P1-4：恢复外观默认值仅重置外观与微调，严禁跨区误重置 motion / autoCheckUpdates / Orca 账号
+  // P1-4 & P1-1：恢复外观默认值仅重置外观与微调，严禁跨区误重置 motion / keepCapsuleVisible / autoCheckUpdates / Orca 账号
   const reset = appearanceSyncMod.buildScopedAppearanceReset(
-    { ...latestStore, scale: 120, hideFromCapture: true, webgl: false },
+    { ...latestStore, scale: 120, hideFromCapture: true, webgl: false, keepCapsuleVisible: true },
     defaults
   )
   assert.equal(reset.scale, 100)
   assert.equal(reset.hideFromCapture, false)
   assert.equal(reset.webgl, true)
   assert.equal(reset.motion, 'bounce')
+  assert.equal(reset.keepCapsuleVisible, true)
   assert.equal(reset.autoCheckUpdates, true)
   assert.equal(reset.showOrcaAccounts, false)
   assert.deepEqual([...reset.orcaTrackedAccountIds], ['acc-a', 'acc-b'])

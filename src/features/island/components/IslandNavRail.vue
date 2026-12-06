@@ -10,7 +10,7 @@ import { vGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import type { IslandSectionValue, ToolbarSectionItem } from './IslandToolbar.vue'
 
-defineProps<{
+const props = defineProps<{
   sections: ReadonlyArray<ToolbarSectionItem>
   page: IslandSectionValue
   /** 当前是否有右侧辅助视图（邮件 / Orca 动态 / 识字结果）处于激活态。 */
@@ -26,11 +26,16 @@ const emit = defineEmits<{
   navHoverChange: [page: IslandSectionValue | null]
   tabClick: [page: IslandSectionValue]
 }>()
+
+/** 稳定的模板 ref 回调，避免组件重渲染期反复传入 null。 */
+function setRailModeNavRef(el: unknown): void {
+  props.bindModeNavEl(el as HTMLElement | null)
+}
 </script>
 
 <template>
   <nav
-    :ref="el => bindModeNavEl(el as HTMLElement | null)"
+    :ref="setRailModeNavRef"
     class="mode-nav is-rail choreo-tier-1"
     aria-label="灵动岛功能"
     :inert="!expanded"

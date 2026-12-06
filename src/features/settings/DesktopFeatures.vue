@@ -404,6 +404,7 @@ function restore(): void {
     : {
         ...defaults,
         motion: appearance.value.motion ?? defaults.motion,
+        keepCapsuleVisible: appearance.value.keepCapsuleVisible ?? defaults.keepCapsuleVisible,
         autoCheckUpdates: appearance.value.autoCheckUpdates ?? defaults.autoCheckUpdates,
         showOrcaAccounts: appearance.value.showOrcaAccounts ?? defaults.showOrcaAccounts,
         orcaTrackedAccountIds: Array.isArray(appearance.value.orcaTrackedAccountIds)
