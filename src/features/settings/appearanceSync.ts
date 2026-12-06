@@ -86,8 +86,8 @@ export function mergeAppearancePatch(
 
 /**
  * 作用域受限的「恢复外观默认值」：
- * 仅重置外观与微调字段，严格保留其他面板或独立通道的 `motion`、`autoCheckUpdates`、
- * `showOrcaAccounts` 与 `orcaTrackedAccountIds`。
+ * 仅重置外观与微调字段，严格保留其他面板或独立通道的 `motion`、`keepCapsuleVisible`、
+ * `autoCheckUpdates`、`showOrcaAccounts` 与 `orcaTrackedAccountIds`。
  */
 export function buildScopedAppearanceReset(
   current: Partial<IslandAppearance>,
@@ -96,6 +96,7 @@ export function buildScopedAppearanceReset(
   return {
     ...defaults,
     motion: current.motion ?? defaults.motion,
+    keepCapsuleVisible: current.keepCapsuleVisible ?? defaults.keepCapsuleVisible,
     autoCheckUpdates: current.autoCheckUpdates ?? defaults.autoCheckUpdates,
     showOrcaAccounts: current.showOrcaAccounts ?? defaults.showOrcaAccounts,
     orcaTrackedAccountIds: normalizeTrackedAccountIds(

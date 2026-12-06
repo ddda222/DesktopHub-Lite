@@ -112,6 +112,7 @@ export interface ShortcutSettings {
   bar: string
   clipboard: string
   translation: string
+  ocr: string
   errors: string[]
 }
 

@@ -842,7 +842,8 @@ await test('翻译切换方向保留已有译文上下文，OCR 收起保留结�
   let cancelled = 0
   const api = subject(
     ['setTranslationDirection', 'closeOcrPanel', 'openOcrPanel', 'clearOcrResult'],
-    { state, cancelTranslation: () => { cancelled++ } }
+    { state, cancelTranslation: () => { cancelled++ } },
+    'let ocrRequestSeq = 0;'
   )
   // 切换翻译方向保留已有译文结果，不无条件清空
   api.setTranslationDirection('en-zh')
@@ -2586,5 +2587,66 @@ await test('P1-3/P1-4/P1-10/P2-1/P2-11：长卡片可滚动、75% 缩放下限�
   assert.ok(layoutSrc.includes("variant.value === 'pixel' ? 224 : 218"))
   // P2-11：pixel 主题 split 悬浮卡片 HRGN cardRadius 为 0
   assert.ok(/const cardRadius = variant\.value === 'pixel'\s*\?\s*0/.test(geomSrc))
+})
+
+await test('P1-1/P1-2/P1-7：设置恢复默认保留 keepCapsuleVisible、跨窗同步 shortcuts-changed 与剪贴板 OCR 请求序号防倒灌', async () => {
+  // P1-1：DesktopFeatures restore() 兜底分支保留 keepCapsuleVisible
+  const desktopFeaturesSrc = fs.readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
+  assert.ok(desktopFeaturesSrc.includes('keepCapsuleVisible: appearance.value.keepCapsuleVisible ?? defaults.keepCapsuleVisible'))
+
+  // P1-2：ShortcutSettings 包含 ocr 且 store 订阅 shortcuts-changed 同步 clipboardHotkey
+  const typesSrc = fs.readFileSync(new URL('../src/lib/desktop/types.ts', import.meta.url), 'utf8')
+  assert.match(typesSrc, /export interface ShortcutSettings\s*\{[\s\S]*?\bocr:\s*string/)
+  assert.ok(source.includes("listenHost<typeof state.shortcuts>('shortcuts-changed'"))
+  const scState = { shortcuts: { bar: '', clipboard: '', translation: '', ocr: '', errors: [] }, settings: { clipboardHotkey: '' } }
+  const scApi = subject(['applyShortcuts'], { state: scState })
+  scApi.applyShortcuts({ bar: 'Ctrl+Alt+B', clipboard: 'Ctrl+Shift+C', translation: 'Ctrl+Shift+T', ocr: 'Ctrl+Shift+X', errors: [] })
+  assert.equal(scState.shortcuts.ocr, 'Ctrl+Shift+X')
+  assert.equal(scState.settings.clipboardHotkey, 'Ctrl+Shift+C')
+
+  // P1-7：runClipboardOcr 并发与清空后迟到响应不得覆写新结果或已清空状态
+  const jobs = [deferred(), deferred()]
+  let callIdx = 0
+  const ocrState = {
+    ocr: { open: false, status: 'idle', text: '', lineCount: 0, charCount: 0, language: '', elapsedMs: 0, source: 'screen', error: '' },
+    ui: { islandExpanded: false }
+  }
+  const ocrApi = subject(
+    ['applyOcrResult', 'applyOcrError', 'runClipboardOcr', 'closeOcrPanel', 'clearOcrResult'],
+    {
+      state: ocrState,
+      invokeHost: () => jobs[callIdx++].promise
+    },
+    'let ocrRequestSeq = 0;'
+  )
+  const req1 = ocrApi.runClipboardOcr('img-1')
+  const req2 = ocrApi.runClipboardOcr('img-2')
+  jobs[1].resolve({ text: '新图结果', lineCount: 1, charCount: 4, language: 'zh', elapsedMs: 20, source: 'clipboard' })
+  await req2
+  assert.equal(ocrState.ocr.text, '新图结果')
+  // 旧请求迟到返回，严禁覆写新结果
+  jobs[0].resolve({ text: '旧图结果', lineCount: 1, charCount: 4, language: 'zh', elapsedMs: 50, source: 'clipboard' })
+  await req1
+  assert.equal(ocrState.ocr.text, '新图结果')
+
+  // 清空结果后，在途请求迟到报错/返回均不得重新打开或污染已清空态
+  const lateJob = deferred()
+  const ocrApi2 = subject(
+    ['applyOcrResult', 'applyOcrError', 'runClipboardOcr', 'closeOcrPanel', 'clearOcrResult'],
+    {
+      state: ocrState,
+      invokeHost: () => lateJob.promise
+    },
+    'let ocrRequestSeq = 0;'
+  )
+  const req3 = ocrApi2.runClipboardOcr('img-3')
+  ocrApi2.clearOcrResult()
+  assert.equal(ocrState.ocr.open, false)
+  assert.equal(ocrState.ocr.status, 'idle')
+  lateJob.reject(new Error('late-error'))
+  await req3
+  assert.equal(ocrState.ocr.open, false)
+  assert.equal(ocrState.ocr.status, 'idle')
+  assert.equal(ocrState.ocr.error, '')
 })
 if(failed)process.exitCode=1
