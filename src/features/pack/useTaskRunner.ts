@@ -238,10 +238,116 @@ const sharedTask = ref<TaskState>({ ...EMPTY_TASK })
 const sharedLog = ref<string[]>([])
 const sharedNowMs = ref(Date.now())
 let sharedTicker: ReturnType<typeof setInterval> | undefined
-let listenerCount = 0
-let stopSharedState: (() => void) | undefined
-let stopSharedLog: (() => void) | undefined
 let mockTimers: ReturnType<typeof setTimeout>[] = []
+
+export interface SharedTaskSubscriptionDeps {
+  listenState: (cb: (next: TaskState) => void) => Promise<() => void>
+  listenLog: (cb: (payload: string | string[]) => void) => Promise<() => void>
+  onStopAll?: () => void
+}
+
+/**
+ * 创建模块级共享事件监听单飞控制器：
+ * - 并发挂载时复用同一 `stateInitPromise` / `logInitPromise`，避免重复注册与覆盖取消句柄；
+ * - 若监听在 `await` 期间订阅数已归零（瞬时卸载），resolve 后立即解绑并复位引用；
+ * - 最后一个订阅组件卸载（`listenerCount === 0`）时同步解绑全部共享监听并清理定时器。
+ */
+export function createSharedTaskSubscription(
+  deps: SharedTaskSubscriptionDeps,
+  handlers: {
+    onState: (next: TaskState) => void
+    onLog: (payload: string | string[]) => void
+  }
+) {
+  let listenerCount = 0
+  let stopSharedState: (() => void) | undefined
+  let stopSharedLog: (() => void) | undefined
+  let stateInitPromise: Promise<void> | undefined
+  let logInitPromise: Promise<void> | undefined
+
+  function clearSharedListeners(): void {
+    const prevState = stopSharedState
+    const prevLog = stopSharedLog
+    stopSharedState = undefined
+    stopSharedLog = undefined
+    prevState?.()
+    prevLog?.()
+  }
+
+  function ensureStateListener(): Promise<void> {
+    if (stopSharedState) return Promise.resolve()
+    if (!stateInitPromise) {
+      const current = (async () => {
+        const unlisten = await deps.listenState(handlers.onState)
+        if (listenerCount <= 0 || stopSharedState !== undefined) {
+          unlisten()
+          if (listenerCount <= 0) {
+            clearSharedListeners()
+          }
+          return
+        }
+        stopSharedState = unlisten
+      })().finally(() => {
+        if (stateInitPromise === current) {
+          stateInitPromise = undefined
+        }
+      })
+      stateInitPromise = current
+    }
+    return stateInitPromise
+  }
+
+  function ensureLogListener(): Promise<void> {
+    if (stopSharedLog) return Promise.resolve()
+    if (!logInitPromise) {
+      const current = (async () => {
+        const unlisten = await deps.listenLog(handlers.onLog)
+        if (listenerCount <= 0 || stopSharedLog !== undefined) {
+          unlisten()
+          if (listenerCount <= 0) {
+            clearSharedListeners()
+          }
+          return
+        }
+        stopSharedLog = unlisten
+      })().finally(() => {
+        if (logInitPromise === current) {
+          logInitPromise = undefined
+        }
+      })
+      logInitPromise = current
+    }
+    return logInitPromise
+  }
+
+  function acquire(): void {
+    listenerCount++
+  }
+
+  async function subscribe(withLog: boolean, isDisposed: () => boolean): Promise<void> {
+    await ensureStateListener()
+    if (!isDisposed() && listenerCount > 0 && withLog) {
+      await ensureLogListener()
+    }
+  }
+
+  function release(): void {
+    listenerCount = Math.max(0, listenerCount - 1)
+    if (listenerCount === 0) {
+      clearSharedListeners()
+      deps.onStopAll?.()
+    }
+  }
+
+  return {
+    acquire,
+    subscribe,
+    release,
+    getCount: () => listenerCount,
+    hasStateListener: () => Boolean(stopSharedState),
+    hasLogListener: () => Boolean(stopSharedLog)
+  }
+}
 
 function ensureTicker(running: boolean): void {
   if (running && !sharedTicker) {
@@ -406,38 +512,53 @@ async function refreshShared(withLog: boolean): Promise<void> {
   }
 }
 
+const sharedSubscription = createSharedTaskSubscription(
+  {
+    listenState: cb => listenHost<TaskState>('task-state', cb),
+    listenLog: cb => listenHost<string | string[]>('task-log', cb),
+    onStopAll: () => {
+      stopBrowserPackSimulation(false)
+      ensureTicker(false)
+    }
+  },
+  {
+    onState: next => {
+      if (!next) return
+      sharedTask.value = next
+      ensureTicker(next.stage === 'running')
+      if (next.stage !== 'running') {
+        void invokeHost<string[] | null>('task_log').then(lines => {
+          if (Array.isArray(lines)) sharedLog.value = lines
+        }).catch(() => {})
+      }
+    },
+    onLog: payload => {
+      const incoming = Array.isArray(payload) ? payload : [payload]
+      if (incoming.length) {
+        sharedLog.value = [...sharedLog.value, ...incoming].slice(-200)
+      }
+    }
+  }
+)
+
 /**
  * 任务状态与日志。灵动岛胶囊和打包页共用同一份状态与实时日志流。
  */
 export function useTaskRunner(report: (message: string) => void, options: { withLog?: boolean } = {}) {
   const busy = ref(false)
   let disposed = false
+  let mounted = false
 
   onMounted(async () => {
-    listenerCount++
+    if (disposed) return
+    mounted = true
+    sharedSubscription.acquire()
     if (!isDesktop || getCurrentWindow().label !== 'bar') return
     try {
-      if (!stopSharedState) {
-        stopSharedState = await listenHost<TaskState>('task-state', next => {
-          if (!next) return
-          sharedTask.value = next
-          ensureTicker(next.stage === 'running')
-          if (next.stage !== 'running') {
-            void invokeHost<string[] | null>('task_log').then(lines => {
-              if (Array.isArray(lines)) sharedLog.value = lines
-            }).catch(() => {})
-          }
-        })
+      await sharedSubscription.subscribe(!!options.withLog, () => disposed)
+      if (!disposed && sharedSubscription.getCount() > 0) {
+        await refreshShared(!!options.withLog)
       }
-      if (options.withLog && !stopSharedLog) {
-        stopSharedLog = await listenHost<string | string[]>('task-log', payload => {
-          const incoming = Array.isArray(payload) ? payload : [payload]
-          if (incoming.length) {
-            sharedLog.value = [...sharedLog.value, ...incoming].slice(-200)
-          }
-        })
-      }
-      if (!disposed) await refreshShared(!!options.withLog)
     } catch {
       // 任务状态拿不到时保持空闲，不影响其它功能
     }
@@ -445,13 +566,9 @@ export function useTaskRunner(report: (message: string) => void, options: { with
 
   onBeforeUnmount(() => {
     disposed = true
-    listenerCount = Math.max(0, listenerCount - 1)
-    if (listenerCount === 0) {
-      stopSharedState?.()
-      stopSharedLog?.()
-      stopSharedState = undefined
-      stopSharedLog = undefined
-      ensureTicker(false)
+    if (mounted) {
+      mounted = false
+      sharedSubscription.release()
     }
   })
 

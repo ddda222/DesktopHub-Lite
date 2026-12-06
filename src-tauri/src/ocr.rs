@@ -266,6 +266,36 @@ pub fn should_reveal_capture_session(
     active_session_id == Some(requested_session_id) && !already_revealed
 }
 
+/// 屏幕 OCR 启动准备阶段原子重入占位守卫（RAII）：
+/// 在“检查 `active` → 隐藏灵动岛 → 等待 90ms → BitBlt 截屏 → 写入 `active` 与建窗”全过程中持有占位，
+/// 彻底阻断热键连按导致的并发重入与 `bar_was_visible` 覆盖；离开作用域（含提前 `Err` 或 panic）自动释放。
+pub struct CaptureStartGuard {
+    flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CaptureStartGuard {
+    /// 尝试以原子 CAS 抢占启动占位；若已有启动流程正在准备截图则返回 `None`。
+    pub fn try_acquire(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Option<Self> {
+        flag.compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        )
+        .ok()
+        .map(|_| Self {
+            flag: std::sync::Arc::clone(flag),
+        })
+    }
+}
+
+impl Drop for CaptureStartGuard {
+    fn drop(&mut self) {
+        self.flag
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
 // === TAURI_COMMANDS ===
 
 use crate::AppState;
@@ -276,8 +306,8 @@ use image::{
 };
 use std::{
     sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -314,6 +344,8 @@ struct ActiveCapture {
 #[derive(Default)]
 pub struct OcrState {
     active: Mutex<Option<ActiveCapture>>,
+    /// 截屏准备窗口期原子重入占位标志，配合 `CaptureStartGuard` 防止 90ms 截屏期并发重入。
+    starting: Arc<AtomicBool>,
 }
 
 #[cfg(windows)]
@@ -695,26 +727,32 @@ pub fn cleanup_capture_on_destroy(app: &AppHandle) {
 
 #[tauri::command]
 pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
-    // 若当前已有进行中的截屏会话且窗口存活，已显露则直接聚焦，准备中则忽略重复触发。
-    {
+    // 在持有 `active` 互斥锁的同一临界区内先原子 CAS 抢占 `starting`，再检查既有会话：
+    // 彻底阻断热键连按在 90ms 隐藏主岛与截屏窗口期内重入覆盖 `bar_was_visible`，并避免误清正在建窗中的会话。
+    let _start_guard = {
         let state = app.state::<OcrState>();
-        let active_info = state
-            .active
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|s| s.revealed);
-        if let Some(revealed) = active_info {
+        let mut guard = state.active.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(start_guard) = CaptureStartGuard::try_acquire(&state.starting) else {
+            return Ok(());
+        };
+        if let Some(session) = guard.as_ref() {
+            let revealed = session.revealed;
             if let Some(existing) = app.get_webview_window(CAPTURE_WINDOW) {
+                drop(guard);
                 if revealed {
                     let _ = existing.set_focus();
                 }
                 return Ok(());
             }
-            // 窗口已意外销毁但状态残留，先清理再重新截屏。
-            cleanup_capture_on_destroy(&app);
+            // 此时已独占 `starting` 且截图窗口确实不存在，先取出残留会话再恢复灵动岛后继续本次截屏。
+            let stale = guard.take();
+            drop(guard);
+            if let Some(s) = stale {
+                restore_bar_after_capture(&app, false, s.bar_was_visible, s.bar_was_expanded);
+            }
         }
-    }
+        start_guard
+    };
 
     // 若存在复用的截图窗口，截屏前务必确保其处于 cloaked + hidden 状态，避免被 BitBlt 拍入画面。
     if let Some(existing) = app.get_webview_window(CAPTURE_WINDOW) {
@@ -1142,5 +1180,44 @@ mod tests {
         assert!(!should_reveal_capture_session(Some(7), true, 7));
         // 旧会话或错配会话 ID 必须拒绝，防止复用窗口竞态闪出旧帧
         assert!(!should_reveal_capture_session(Some(8), false, 7));
+    }
+
+    #[test]
+    fn capture_start_guard_blocks_reentry_and_releases_on_drop_err_and_panic() {
+        let starting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        // 正常抢占与互斥防重入
+        {
+            let guard = CaptureStartGuard::try_acquire(&starting).expect("首次抢占应成功");
+            assert!(starting.load(std::sync::atomic::Ordering::Acquire));
+            assert!(
+                CaptureStartGuard::try_acquire(&starting).is_none(),
+                "90ms 截屏准备窗口期内二次热键触发必须被拦截"
+            );
+            drop(guard);
+        }
+        assert!(
+            !starting.load(std::sync::atomic::Ordering::Acquire),
+            "正常离开作用域后应自动释放占位"
+        );
+
+        // 提前 Err 返回时自动释放
+        let err_flow = || -> Result<(), &'static str> {
+            let _guard = CaptureStartGuard::try_acquire(&starting).expect("重新抢占应成功");
+            assert!(CaptureStartGuard::try_acquire(&starting).is_none());
+            Err("模拟截屏失败")
+        };
+        assert!(err_flow().is_err());
+        assert!(!starting.load(std::sync::atomic::Ordering::Acquire));
+
+        // panic 展开时 RAII Drop 也必须释放占位，绝不永久锁死截屏热键
+        let panic_flag = std::sync::Arc::clone(&starting);
+        let caught = std::panic::catch_unwind(move || {
+            let _guard = CaptureStartGuard::try_acquire(&panic_flag).expect("panic 前抢占应成功");
+            panic!("模拟截屏流程异常中断");
+        });
+        assert!(caught.is_err());
+        assert!(!starting.load(std::sync::atomic::Ordering::Acquire));
+        assert!(CaptureStartGuard::try_acquire(&starting).is_some());
     }
 }
