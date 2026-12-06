@@ -1010,13 +1010,14 @@ pub fn orca_accounts_snapshot(state: tauri::State<'_, OrcaAccountsState>) -> Orc
 
 #[tauri::command]
 pub async fn refresh_orca_accounts(app: AppHandle) -> Result<OrcaAccountsSnapshot, String> {
-    let start_epoch = ORCA_ACCOUNT_EPOCH.load(Ordering::SeqCst);
+    // 手动刷新推进全局代际号，确保更早发起的后台轮询或慢请求回来时不会倒灌覆盖最新刷新结果。
+    let start_epoch = advance_account_epoch(&ORCA_ACCOUNT_EPOCH);
     let handle = app.clone();
     let snapshot = tauri::async_runtime::spawn_blocking(query_orca_accounts_sync)
         .await
         .map_err(|_| "查询 Orca 账号中断".to_string())?;
     if !is_account_epoch_current(&ORCA_ACCOUNT_EPOCH, start_epoch) {
-        // 期间发生了切号等更高代际操作，丢弃过期查询结果以免覆盖最新状态。
+        // 期间发生了更新的刷新或切号操作，丢弃过期查询结果以免覆盖最新状态。
         return Ok(current_cached_snapshot(&handle));
     }
     Ok(store_and_broadcast(&handle, snapshot))
@@ -1366,6 +1367,18 @@ mod tests {
         assert_eq!(estimate_local_activity_percent(0, 30), None);
         assert_eq!(estimate_local_activity_percent(15, 30), Some(50));
         assert_eq!(estimate_local_activity_percent(99, 30), Some(100));
+    }
+
+    #[test]
+    fn manual_refresh_epoch_invalidates_older_poll_and_previous_refresh() {
+        let epoch = AtomicU64::new(0);
+        let bg_poll_epoch = epoch.load(Ordering::SeqCst);
+        let manual_1 = advance_account_epoch(&epoch);
+        assert!(!is_account_epoch_current(&epoch, bg_poll_epoch));
+        assert!(is_account_epoch_current(&epoch, manual_1));
+        let manual_2 = advance_account_epoch(&epoch);
+        assert!(!is_account_epoch_current(&epoch, manual_1));
+        assert!(is_account_epoch_current(&epoch, manual_2));
     }
 
     #[test]

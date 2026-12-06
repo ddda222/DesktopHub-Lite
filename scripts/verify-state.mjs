@@ -2649,4 +2649,18 @@ await test('P1-1/P1-2/P1-7：设置恢复默认保留 keepCapsuleVisible、跨�
   assert.equal(ocrState.ocr.status, 'idle')
   assert.equal(ocrState.ocr.error, '')
 })
+
+await test('P2-10/P2-11：Orca 首次空列表刷新失败仍反馈错误，且清理无用 MixerSettings 与 HubSettings.launchAtLogin', () => {
+  const orcaComposableSrc = fs.readFileSync(new URL('../src/features/island/composables/useOrcaAccounts.ts', import.meta.url), 'utf8')
+  const refreshFn = orcaComposableSrc.match(/async function handleRefreshOrcaAccounts\(\): Promise<void> \{[\s\S]*?\n  \}/)
+  assert.ok(refreshFn, '缺少 handleRefreshOrcaAccounts')
+  // snap.error 反馈不得藏在 else if 分支内，否则首次空列表刷新失败无提示
+  assert.ok(!refreshFn[0].includes('else if (snap.error)'), 'if (snap.error) 必须抽离到空列表分支之外')
+  assert.ok(refreshFn[0].includes('if (snap.error) {') && refreshFn[0].includes("showFeedback('app-error', '刷新 Orca 账号失败', snap.error)"))
+  // 无用 MixerSettings.vue 已删除，HubSettings 与 store.state.settings 已清理 launchAtLogin 死字段
+  assert.equal(fs.existsSync(new URL('../src/features/settings/MixerSettings.vue', import.meta.url)), false)
+  const typesSrc = fs.readFileSync(new URL('../src/lib/desktop/types.ts', import.meta.url), 'utf8')
+  assert.equal(typesSrc.includes('launchAtLogin'), false)
+  assert.equal(source.includes('launchAtLogin'), false)
+})
 if(failed)process.exitCode=1

@@ -74,8 +74,6 @@ export interface TranslationProvider {
 export interface HubSettings {
   theme: ThemeMode
   recordClipboard: boolean
-  /** 待确认项：是否继续提供登录自启 */
-  launchAtLogin: boolean
   clipboardHotkey: string
 }
 

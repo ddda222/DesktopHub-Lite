@@ -150,7 +150,6 @@ export const state = reactive({
   settings: {
     theme: 'dark',
     recordClipboard: true,
-    launchAtLogin: false,
     clipboardHotkey: ''
   } as HubSettings,
   translationSettings: {

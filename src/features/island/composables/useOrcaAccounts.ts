@@ -193,12 +193,15 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
         // 刷新失败或返回空列表时保留已有缓存列表，避免短暂超时/异常误清空界面账号卡片。
         if (snap.accounts.length > 0 || orcaAccountsSnapshot.value.accounts.length === 0) {
           orcaAccountsSnapshot.value = snap
-        } else if (snap.error) {
+        } else {
           orcaAccountsSnapshot.value = {
             ...orcaAccountsSnapshot.value,
             checkedAtMs: snap.checkedAtMs,
             error: snap.error
           }
+        }
+        // 无论首次空列表还是已有缓存，只要刷新携带错误均给出内联反馈。
+        if (snap.error) {
           showFeedback('app-error', '刷新 Orca 账号失败', snap.error)
         }
       }

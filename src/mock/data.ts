@@ -232,7 +232,6 @@ export const snippets: SnippetItem[] = [
 export const defaultSettings: HubSettings = {
   theme: 'dark',
   recordClipboard: true,
-  launchAtLogin: false,
   clipboardHotkey: 'Ctrl + Alt + V'
 }
 

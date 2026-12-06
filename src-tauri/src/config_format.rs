@@ -171,6 +171,10 @@ pub fn parse(bytes: &[u8]) -> Result<ConfigurationBackup, String> {
     if matches!(backup.preferences.theme.as_str(), "liquid" | "scroll" | "liquid-glass" | "racing") {
         backup.preferences.theme = crate::state::normalize_theme(&backup.preferences.theme);
     }
+    // 兼容旧版备份中已下线的历史动效模式（step / unroll），导入时平滑回退为默认 glide。
+    if matches!(backup.preferences.motion.as_str(), "step" | "unroll") {
+        backup.preferences.motion = crate::desktop_features::IslandAppearance::normalize_motion_mode(&backup.preferences.motion);
+    }
     validate(&backup)?;
     Ok(backup)
 }
@@ -295,9 +299,15 @@ mod tests {
             let restored = parse(&bytes(&backup)).unwrap();
             assert_eq!(restored.preferences.theme, fallback);
         }
-        for motion in ["glide", "sweep", "bounce", "focus", "flicker", "step", "unroll"] {
+        for motion in ["glide", "sweep", "bounce", "focus", "flicker"] {
             let mut backup=sample(); backup.preferences.motion=motion.into();
             let restored=parse(&bytes(&backup)).unwrap(); assert_eq!(backup.fingerprint().unwrap(),restored.fingerprint().unwrap()); assert_eq!(restored.preferences.motion,motion);
+        }
+        for legacy_motion in ["step", "unroll"] {
+            let mut backup = sample();
+            backup.preferences.motion = legacy_motion.into();
+            let restored = parse(&bytes(&backup)).unwrap();
+            assert_eq!(restored.preferences.motion, "glide");
         }
         for shape in ["floating", "notch", "split"] {
             let mut backup = sample();
