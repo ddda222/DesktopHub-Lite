@@ -9,12 +9,15 @@
     "translation",
     "capture",
     "image-preview-*",
-    "quick-look*"
+    "quick-look*",
+    "sticky-note*",
+    "pin-image*"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-set-position",
+    "core:window:allow-outer-position",
     "core:window:allow-set-size",
     "core:window:allow-hide",
     "core:window:allow-show",

@@ -12,6 +12,7 @@ import HubMotionConfig from '@/components/HubMotionConfig.vue'
 import AppLogo from '@/components/AppLogo.vue'
 import Icon from '@/components/Icon.vue'
 import { invokeHost, listenHost, onUiState, readUiState, type UiState } from '@/lib/desktop/desktop'
+import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
 import { isThemeMode, normalizeThemeMode } from '@/lib/themes'
 import { state } from '@/store'
 import QuickLookViewer from '@/features/files/QuickLookViewer.vue'
@@ -54,6 +55,16 @@ const initError = ref('')
 const alwaysOnTop = ref(false)
 const togglingPin = ref(false)
 const isMaximized = ref(false)
+const {
+  globalHidden: globalPrivacyHidden,
+  effectiveHidden: capturePrivacyHidden,
+  togglingPrivacy,
+  privacyTitle,
+  privacyAriaLabel,
+  syncGlobalFromUi: syncPrivacyFromUi,
+  refreshPrivacy,
+  togglePrivacy: toggleCapturePrivacy
+} = useWindowCapturePrivacy(message => { initError.value = message })
 const layout = ref<QuickLookLayout>('single')
 const focusedPaneIndex = ref(0)
 const readerTheme = ref<QuickLookReaderTheme>(readStoredReaderTheme())
@@ -98,6 +109,7 @@ function indexOfEntry(id: string | null): number {
 function syncTheme(ui: UiState): void {
   state.settings.theme = isThemeMode(ui.theme) ? ui.theme : normalizeThemeMode(ui.theme)
   state.ui.islandReducedMotion = Boolean(ui.islandReducedMotion)
+  syncPrivacyFromUi(ui)
 }
 
 function readQueryTarget(): string | null {
@@ -350,6 +362,7 @@ onMounted(async () => {
 
   void Promise.all([
     readUiState().then(ui => { if (!disposed) syncTheme(ui) }).catch(() => {}),
+    refreshPrivacy().catch(() => {}),
     win.isMaximized().then(v => { if (!disposed) isMaximized.value = v }).catch(() => {}),
     win.isAlwaysOnTop().then(v => { if (!disposed) alwaysOnTop.value = v }).catch(() => {})
   ])
@@ -382,6 +395,12 @@ onBeforeUnmount(() => {
           </span>
           <span class="ql-chrome-title" data-tauri-drag-region :title="windowHeading">{{ windowHeading }}</span>
           <span v-if="alwaysOnTop" class="ql-pin-badge" data-tauri-drag-region>已置顶</span>
+          <span
+            v-if="capturePrivacyHidden"
+            class="ql-privacy-badge"
+            data-tauri-drag-region
+            :title="privacyTitle"
+          >{{ globalPrivacyHidden ? '全局隐身中' : '隐身中' }}</span>
         </div>
 
         <div class="ql-chrome-tools">
@@ -425,6 +444,20 @@ onBeforeUnmount(() => {
           >
             <Icon name="window-new" :size="13" />
             <span>新窗口</span>
+          </button>
+
+          <!-- 会议/录屏隐身（单窗级 WDA_EXCLUDEFROMCAPTURE，全局开启时自动联动高亮） -->
+          <button
+            type="button"
+            class="ql-chrome-btn ql-privacy-btn"
+            :class="{ 'is-hidden-capture': capturePrivacyHidden, 'is-global-locked': globalPrivacyHidden }"
+            :disabled="togglingPrivacy"
+            :title="privacyTitle"
+            :aria-label="privacyAriaLabel"
+            :aria-pressed="capturePrivacyHidden"
+            @click="toggleCapturePrivacy"
+          >
+            <Icon name="eye-off" :size="13" />
           </button>
 
           <!-- 钉在屏幕上（Always on Top 置顶切换） -->
@@ -581,7 +614,8 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.ql-pin-badge {
+.ql-pin-badge,
+.ql-privacy-badge {
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
@@ -590,6 +624,11 @@ onBeforeUnmount(() => {
   color: var(--accent);
   font-size: 10px;
   font-weight: 650;
+}
+.ql-privacy-badge {
+  background: color-mix(in srgb, var(--success, #16a34a) 16%, transparent);
+  border-color: color-mix(in srgb, var(--success, #16a34a) 45%, var(--line));
+  color: var(--success, #16a34a);
 }
 
 .ql-chrome-tools {
@@ -628,14 +667,16 @@ onBeforeUnmount(() => {
 }
 
 .ql-chrome-text-btn,
-.ql-pin-btn {
+.ql-pin-btn,
+.ql-privacy-btn {
   height: 26px;
   padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   border-color: var(--line);
   background: var(--surface);
 }
-.ql-pin-btn {
+.ql-pin-btn,
+.ql-privacy-btn {
   width: 28px;
   padding: 0;
 }
@@ -660,6 +701,18 @@ onBeforeUnmount(() => {
 .ql-pin-btn.is-pinned:hover:not(:disabled) {
   background: var(--accent-hover, var(--accent));
   color: var(--accent-text, #fff);
+}
+.ql-privacy-btn.is-hidden-capture {
+  background: color-mix(in srgb, var(--success, #16a34a) 20%, var(--surface));
+  border-color: color-mix(in srgb, var(--success, #16a34a) 62%, var(--line));
+  color: var(--success, #16a34a);
+}
+.ql-privacy-btn.is-hidden-capture:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--success, #16a34a) 28%, var(--surface));
+  color: var(--success, #16a34a);
+}
+.ql-privacy-btn.is-global-locked {
+  cursor: default;
 }
 
 .ql-chrome-btn:disabled {

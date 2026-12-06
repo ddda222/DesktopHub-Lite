@@ -1,10 +1,27 @@
 //! 仅排除本应用窗口的屏幕捕获，不采集桌面，也不改变 WebGL。
+//! 支持全局会议/录屏隐身与按窗口 `label` 独立开关两种粒度：
+//! - 全局开启时，所有窗口均强制应用 `WDA_EXCLUDEFROMCAPTURE`；
+//! - 全局关闭时，各独立窗口（Quick Look、贴图浮窗、便利贴窗等）按各自单窗开关独立生效，互不冲突。
 use crate::{broadcast_ui, windows, AppState};
+use serde::Serialize;
+use std::collections::HashSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex,
+    Mutex, OnceLock,
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+/// 单窗会议/录屏隐身状态快照（供前端顶栏按钮与提示语准确呈现）。
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowCapturePrivacy {
+    /// 当前窗口实际生效的隐身状态（全局隐身开启或单窗隐身开启时均为 `true`）。
+    pub effective_hidden: bool,
+    /// 当前窗口自身的单窗隐身开关状态。
+    pub window_hidden: bool,
+    /// 全局会议/录屏隐身是否开启（开启时强制覆盖全部窗口）。
+    pub global_hidden: bool,
+}
 
 /// 会议隐身全局同步状态（受 `PRIVACY_STATE` 互斥锁保护）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,6 +36,34 @@ static PRIVACY_STATE: Mutex<CapturePrivacyState> = Mutex::new(CapturePrivacyStat
     desired_enabled: None,
     all_protected: false,
 });
+
+/// 已开启单窗会议/录屏隐身的窗口 `label` 集合（窗口生命周期内生效，销毁时自动清理）。
+static WINDOW_HIDDEN_LABELS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn window_hidden_set() -> &'static Mutex<HashSet<String>> {
+    WINDOW_HIDDEN_LABELS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// 纯函数：合并全局隐身与单窗隐身状态，计算最终生效值。
+pub fn resolve_effective_window_hidden(global_hidden: bool, window_hidden: bool) -> bool {
+    global_hidden || window_hidden
+}
+
+/// 判断指定窗口是否开启了单窗会议/录屏隐身。
+pub fn is_window_hidden(label: &str) -> bool {
+    window_hidden_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(label)
+}
+
+/// 窗口销毁时清理单窗隐身记录，防止窗口 label 复用时残留旧状态。
+pub fn forget_window(label: &str) {
+    window_hidden_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(label);
+}
 
 /// 权威隐身只读镜像：仅当全部既有窗口均受保护时为 `true`，关闭瞬间先置 `false` 再恢复 `WDA_NONE`。
 static ALL_PROTECTED: AtomicBool = AtomicBool::new(false);
@@ -88,29 +133,37 @@ pub fn apply_to_window(window: &tauri::WebviewWindow, hidden: bool) -> Result<()
 }
 
 /// 遍历当前所有已创建的 Tauri 窗口统一同步捕获亲和度。
+/// 当关闭全局隐身时，仍保留已单独开启单窗会议隐身的独立窗口保护状态。
 pub fn apply_capture_affinity_all_windows(app: &AppHandle, hidden: bool) -> Result<(), String> {
     let bar = app
         .get_webview_window(windows::BAR)
         .ok_or_else(|| "找不到灵动岛窗口".to_string())?;
 
-    let mut changed: Vec<tauri::WebviewWindow> = Vec::new();
+    let per_window_hidden: HashSet<String> = window_hidden_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+
+    let mut changed: Vec<(tauri::WebviewWindow, bool)> = Vec::new();
+    let bar_target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(windows::BAR));
     // 主窗口失败直接返回 Err，保持现有 hold_on_error 保护语义。
-    if apply_to_window_tracking(&bar, hidden)? {
-        changed.push(bar);
+    if apply_to_window_tracking(&bar, bar_target)? {
+        changed.push((bar, !bar_target));
     }
 
     for (label, window) in app.webview_windows() {
         if label == windows::BAR {
             continue;
         }
-        match apply_to_window_tracking(&window, hidden) {
-            Ok(true) => changed.push(window),
+        let target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(&label));
+        match apply_to_window_tracking(&window, target) {
+            Ok(true) => changed.push((window, !target)),
             Ok(false) => {}
             Err(error) => {
                 if hidden {
                     // 开启会议隐身时，任意子窗或弹层被系统拒绝均回滚本次已改动窗口并报错。
-                    for prev in changed.into_iter().rev() {
-                        let _ = apply_to_window(&prev, false);
+                    for (prev, restore_to) in changed.into_iter().rev() {
+                        let _ = apply_to_window(&prev, restore_to);
                     }
                     return Err(error);
                 }
@@ -227,11 +280,12 @@ pub fn apply(app: &AppHandle, hidden: bool) -> Result<(), String> {
     apply_with_guard(app, hidden, || Ok(()))
 }
 
-/// 新建窗口显示前同步当前会议隐身配置，避免首帧泄露。
+/// 新建窗口显示前同步当前会议隐身配置（兼顾全局隐身与预设单窗隐身），避免首帧泄露。
 /// 若开启隐身但应用 `WDA_EXCLUDEFROMCAPTURE` 失败，则返回 `Err(String)` 阻止调用方继续显示窗口。
 pub fn sync_new_window(app: &AppHandle, window: &tauri::WebviewWindow) -> Result<(), String> {
     let guard = PRIVACY_STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let hidden = guard.desired_enabled.unwrap_or_else(|| read_ui_hidden(app));
+    let global_hidden = guard.desired_enabled.unwrap_or_else(|| read_ui_hidden(app));
+    let hidden = resolve_effective_window_hidden(global_hidden, is_window_hidden(window.label()));
     if !hidden {
         return Ok(());
     }
@@ -243,6 +297,51 @@ pub fn sync_new_window(app: &AppHandle, window: &tauri::WebviewWindow) -> Result
         return Err(error);
     }
     Ok(())
+}
+
+/// 查询当前调用窗口的会议/录屏隐身状态（区分全局覆盖态与单窗独立开关态）。
+#[tauri::command]
+pub fn get_window_capture_privacy(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> WindowCapturePrivacy {
+    let guard = PRIVACY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let global_hidden = guard.desired_enabled.unwrap_or_else(|| read_ui_hidden(&app));
+    let window_hidden = is_window_hidden(window.label());
+    WindowCapturePrivacy {
+        effective_hidden: resolve_effective_window_hidden(global_hidden, window_hidden),
+        window_hidden,
+        global_hidden,
+    }
+}
+
+/// 单独切换指定窗口的会议/录屏隐身状态（`WDA_EXCLUDEFROMCAPTURE` / `WDA_NONE`）。
+/// 若全局会议隐身处于开启状态，所有窗口仍保持隐身保护；关闭全局隐身后按单窗状态生效。
+#[tauri::command]
+pub fn set_window_capture_privacy(
+    app: AppHandle,
+    window: WebviewWindow,
+    enabled: bool,
+) -> Result<WindowCapturePrivacy, String> {
+    let guard = PRIVACY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let global_hidden = guard.desired_enabled.unwrap_or_else(|| read_ui_hidden(&app));
+    let target_effective = resolve_effective_window_hidden(global_hidden, enabled);
+    apply_to_window(&window, target_effective)?;
+    {
+        let mut set = window_hidden_set()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if enabled {
+            set.insert(window.label().to_string());
+        } else {
+            set.remove(window.label());
+        }
+    }
+    Ok(WindowCapturePrivacy {
+        effective_hidden: target_effective,
+        window_hidden: enabled,
+        global_hidden,
+    })
 }
 
 pub fn hold_on_error(app: &AppHandle, error: String) {
@@ -395,5 +494,48 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("恢复原隐藏状态失败"));
         assert!(!flag.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn resolve_effective_window_hidden_respects_global_and_per_window_rules() {
+        assert!(!resolve_effective_window_hidden(false, false));
+        assert!(resolve_effective_window_hidden(false, true));
+        assert!(resolve_effective_window_hidden(true, false));
+        assert!(resolve_effective_window_hidden(true, true));
+    }
+
+    #[test]
+    fn per_window_hidden_registry_tracks_and_forgets_independent_windows() {
+        let label_a = "quick-look-test-privacy-a";
+        let label_b = "sticky-note-test-privacy-b";
+        forget_window(label_a);
+        forget_window(label_b);
+
+        assert!(!is_window_hidden(label_a));
+        assert!(!is_window_hidden(label_b));
+
+        {
+            let mut set = window_hidden_set().lock().unwrap_or_else(|e| e.into_inner());
+            set.insert(label_a.to_string());
+        }
+        assert!(is_window_hidden(label_a));
+        assert!(!is_window_hidden(label_b));
+
+        forget_window(label_a);
+        assert!(!is_window_hidden(label_a));
+    }
+
+    #[test]
+    fn capabilities_cover_all_independent_privacy_windows() {
+        let cap_raw = include_str!("../capabilities/default.json");
+        let cap: serde_json::Value =
+            serde_json::from_str(cap_raw).expect("capabilities/default.json 必须合法");
+        let windows = cap["windows"].as_array().expect("windows 必须为数组");
+        for pattern in ["quick-look*", "sticky-note*", "pin-image*"] {
+            assert!(
+                windows.iter().any(|w| w.as_str() == Some(pattern)),
+                "capabilities/default.json 缺少独立窗口权限通配符：{pattern}"
+            );
+        }
     }
 }

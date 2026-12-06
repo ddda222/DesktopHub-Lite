@@ -1572,6 +1572,7 @@ pub fn run() {
                     else { let _ = window.hide(); }
                 }
                 WindowEvent::Destroyed => {
+                    capture_privacy::forget_window(window.label());
                     image_preview::forget(app, window.label());
                     quick_look::forget(app, window.label());
                     if window.label() == ocr::CAPTURE_WINDOW {
@@ -1677,6 +1678,8 @@ pub fn run() {
             quick_look::quick_look_target,
             quick_look::quick_look_get_initial,
             quick_look::set_quick_look_always_on_top,
+            capture_privacy::get_window_capture_privacy,
+            capture_privacy::set_window_capture_privacy,
             file_shelf::pick_shelf_files,
             file_shelf::reveal_shelf_file,
             file_shelf::drag_shelf_files,
