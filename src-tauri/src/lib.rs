@@ -42,6 +42,7 @@ mod task_runner;
 mod telemetry;
 mod translation;
 mod file_preview;
+mod pin_image;
 mod quick_look;
 mod windows;
 mod wechat;
@@ -1420,6 +1421,7 @@ pub fn run() {
             let shortcuts = store.read(desktop_support::SHORTCUTS_FILE).unwrap_or_default();
 
             app.manage(image_preview::Previews::default());
+            app.manage(pin_image::PinImageState::default());
             app.manage(quick_look::QuickLookState::default());
             app.manage(task_runner::TaskRunner::default());
             app.manage(approvals::Approvals::default());
@@ -1560,7 +1562,12 @@ pub fn run() {
             let app = window.app_handle();
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
-                    if window.label().starts_with("image-preview-") || quick_look::is_quick_look_label(window.label()) { return; }
+                    if window.label().starts_with("image-preview-")
+                        || quick_look::is_quick_look_label(window.label())
+                        || pin_image::is_pin_image_label(window.label())
+                    {
+                        return;
+                    }
                     if window.label() == ocr::CAPTURE_WINDOW {
                         ocr::cleanup_capture_on_destroy(app);
                         return;
@@ -1574,6 +1581,7 @@ pub fn run() {
                 WindowEvent::Destroyed => {
                     capture_privacy::forget_window(window.label());
                     image_preview::forget(app, window.label());
+                    pin_image::forget(app, window.label());
                     quick_look::forget(app, window.label());
                     if window.label() == ocr::CAPTURE_WINDOW {
                         ocr::cleanup_capture_on_destroy(app);
@@ -1687,6 +1695,9 @@ pub fn run() {
             image_preview::open_image_preview,
             image_preview::image_preview_content,
             image_preview::pin_image_preview,
+            pin_image::open_pin_image,
+            pin_image::get_pin_image_content,
+            pin_image::copy_pin_image,
             current_window_label,
             app_pack::pack_settings,
             app_pack::save_pack_settings,

@@ -620,6 +620,21 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     await runClipboardOcr(target.clipId)
   }
 
+  async function triggerQuickImagePin(): Promise<void> {
+    const target = quickOcrClip.value
+    clearQuickOcr()
+    if (!target?.clipId) return
+    if (!isDesktop) {
+      showFeedback('copied', '桌面版将弹出置顶贴图浮窗')
+      return
+    }
+    try {
+      await invokeHost('open_pin_image', { source: 'clipboard', id: target.clipId })
+    } catch (error) {
+      showFeedback('app-error', '贴图失败', String(error))
+    }
+  }
+
   /** 收起态胶囊滚轮快调音量（桌面版调用真实活动音频会话，浏览器态模拟演示）。 */
   async function adjustCapsuleVolume(deltaY: number): Promise<void> {
     const step = deltaY < 0 ? 5 : -5
@@ -1636,6 +1651,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     clearQuickOcr,
     scheduleQuickOcrExpire,
     triggerQuickImageOcr,
+    triggerQuickImagePin,
     cancelHover,
     cancelHoverClose,
     clearLeaveTimer,

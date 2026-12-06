@@ -388,8 +388,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     if (showQuickOcr.value) {
       return {
         text: '已截屏',
-        ariaText: '检测到新截图，可点击右侧识字按钮识别文字',
-        tooltip: '刚捕获新截图 · 点击右侧「识字」直接提取文字',
+        ariaText: '检测到新截图，可点击右侧识字或贴图按钮快速处理',
+        tooltip: '刚捕获新截图 · 点击右侧「识字」或「贴图」快速处理',
         icon: 'image',
         kind: 'quick-ocr'
       }

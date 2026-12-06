@@ -406,6 +406,51 @@ pub(crate) fn read_clipboard_image_bytes(state: &AppState, id: &str) -> Result<V
     }
     Ok(bytes)
 }
+
+/// 读取最新可贴图的图片字节：优先读取系统剪贴板当前图片，若当前非图片则回退到最近一条剪贴板图片历史。
+pub(crate) fn read_latest_clipboard_image_bytes(state: &AppState) -> Result<Vec<u8>, String> {
+    if let Ok(mut clip) = arboard::Clipboard::new() {
+        if let Ok(img) = clip.get_image() {
+            if let Ok(encoded) = encode_image(&img) {
+                return Ok(encoded);
+            }
+        }
+    }
+    let path = {
+        let index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = index
+            .entries
+            .iter()
+            .find(|item| item.kind == "image")
+            .ok_or("当前剪贴板与历史记录中均没有可贴图的图片")?;
+        image_path(entry, state)?
+    };
+    let bytes = std::fs::read(path).map_err(|_| "图片文件缺失")?;
+    if bytes.len() > 32 * 1024 * 1024 {
+        return Err("图片超过限制".into());
+    }
+    Ok(bytes)
+}
+
+/// 将 PNG 原始字节解码后写入系统剪贴板，并记录自写序号避免重复触发截屏提示。
+pub(crate) fn write_png_bytes_to_clipboard(bytes: &[u8]) -> Result<(), String> {
+    let rgba = image::load_from_memory(bytes)
+        .map_err(|_| "图片无法解码")?
+        .to_rgba8();
+    let width = rgba.width() as usize;
+    let height = rgba.height() as usize;
+    let raw = rgba.into_raw();
+    let mut target = arboard::Clipboard::new().map_err(|_| "无法访问系统剪贴板")?;
+    target
+        .set_image(arboard::ImageData {
+            width,
+            height,
+            bytes: Cow::Owned(raw),
+        })
+        .map_err(|_| "剪贴板被占用，请重试")?;
+    SELF_SEQUENCE.store(unsafe { GetClipboardSequenceNumber() }, Ordering::SeqCst);
+    Ok(())
+}
 #[tauri::command]
 pub async fn read_clipboard_thumbnail(
     app: AppHandle,

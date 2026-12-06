@@ -22,6 +22,7 @@ function pickRoot(): { load: RootLoader; shell: string } {
     return { load: () => import('./windows/BrowserPreview.vue'), shell: 'browser' }
   }
   if (windowLabel.startsWith('image-preview-')) return { load: () => import('./windows/ImagePreviewWindow.vue'), shell: 'image-preview' }
+  if (windowLabel.startsWith('pin-image-')) return { load: () => import('./windows/PinImageWindow.vue'), shell: 'pin-image' }
   if (windowLabel === 'quick-look' || windowLabel.startsWith('quick-look-')) {
     return { load: () => import('./windows/QuickLookWindow.vue'), shell: 'quick-look' }
   }
@@ -53,8 +54,8 @@ async function mountWindow(): Promise<void> {
     return module.default
   })
   try {
-    if (shell === 'quick-look') {
-      // Quick Look 独立窗口只需同步主题与减少动画偏好，避免冷启动拉取剪贴板/应用全量数据造成延迟。
+    if (shell === 'quick-look' || shell === 'pin-image') {
+      // 独立预览/贴图窗口只需同步主题与减少动画偏好，避免冷启动拉取全量数据造成延迟。
       const ui = await readUiState()
       store.state.settings.theme = normalizeThemeMode(ui.theme)
       store.state.ui.islandReducedMotion = Boolean(ui.islandReducedMotion)

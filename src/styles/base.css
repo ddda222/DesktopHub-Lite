@@ -67,12 +67,17 @@ body {
 
 :root[data-shell='capture'],
 :root[data-shell='capture'] body,
-:root[data-shell='capture'] #app {
+:root[data-shell='capture'] #app,
+:root[data-shell='pin-image'],
+:root[data-shell='pin-image'] body,
+:root[data-shell='pin-image'] #app {
   width: 100%;
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: transparent;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
   user-select: none;
 }
 

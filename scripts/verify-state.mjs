@@ -2312,4 +2312,38 @@ await test('任务五：方案 A 灵动胶囊全套应用图标、多分辨率 I
   assert.ok(qlWin.includes('<AppLogo'), 'QuickLookWindow 无边框顶栏应展示方案 A 新应用 Logo')
   assert.ok(settingsWin.includes('<AppLogo'), 'SettingsWindow 顶栏应展示方案 A 新应用 Logo')
 })
+
+await test('阶段二：截屏/剪贴板一键贴图浮窗缩放、透明度与入口契约', () => {
+  const zoomSrc = fs.readFileSync(new URL('../src/windows/pinImageZoom.ts', import.meta.url), 'utf8')
+  const zoomMod = ts.transpileModule(zoomSrc, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const zoomCtx = { exports: {} }
+  vm.runInNewContext(zoomMod, zoomCtx)
+  const z = zoomCtx.exports
+
+  assert.equal(z.clampPinZoom(10), 25)
+  assert.equal(z.clampPinZoom(999), 400)
+  assert.equal(z.nextPinZoom(100, -100), 110)
+  assert.equal(z.nextPinZoom(100, 100), 90)
+  assert.equal(z.cyclePinOpacity(100), 85)
+  assert.equal(z.cyclePinOpacity(85), 65)
+  assert.equal(z.cyclePinOpacity(65), 45)
+  assert.equal(z.cyclePinOpacity(45), 100)
+
+  const sz = z.computePinWindowSize(400, 200, 150)
+  assert.equal(sz.width, 616)
+  assert.equal(sz.height, 316)
+
+  const pos = z.computeCenteredZoomPosition(100, 100, 400, 300, 500, 400)
+  assert.deepEqual({ ...pos }, { x: 50, y: 50 })
+
+  const capsuleVue = fs.readFileSync(new URL('../src/features/island/components/IslandCapsuleBar.vue', import.meta.url), 'utf8')
+  assert.ok(capsuleVue.includes('triggerQuickImagePin') && capsuleVue.includes('贴图'), '灵动岛瞬态胶囊应提供「贴图」快捷按钮')
+
+  const clipVue = fs.readFileSync(new URL('../src/features/clipboard/ClipboardPopover.vue', import.meta.url), 'utf8')
+  assert.ok(clipVue.includes("invokeHost('open_pin_image'") && clipVue.includes('pinImage('), '剪贴板图片条目应提供一键贴图入口')
+
+  const pinVue = fs.readFileSync(new URL('../src/windows/PinImageWindow.vue', import.meta.url), 'utf8')
+  assert.ok(pinVue.includes('useWindowCapturePrivacy') && pinVue.includes('eye-off'), '贴图浮窗应接入单窗级会议/录屏隐身按钮')
+  assert.ok(pinVue.includes('copy_pin_image') && pinVue.includes('resetToOneToOne'), '贴图浮窗应支持复制图片与 1:1 还原')
+})
 if(failed)process.exitCode=1

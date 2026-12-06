@@ -644,7 +644,9 @@ onBeforeUnmount(() => {
             @pulse-badge-action="interaction.handlePulseAction(pulse.silentPulseBadge.value)"
             @quick-ocr-hover-enter="hoveringQuickAction = true; interaction.cancelHover(); interaction.scheduleQuickOcrExpire(15000)"
             @quick-ocr-hover-leave="hoveringQuickAction = false"
-            @trigger-quick-image-ocr="interaction.triggerQuickImageOcr" @clear-quick-ocr="interaction.clearQuickOcr"
+            @trigger-quick-image-ocr="interaction.triggerQuickImageOcr"
+            @trigger-quick-image-pin="interaction.triggerQuickImagePin"
+            @clear-quick-ocr="interaction.clearQuickOcr"
             @copy-quick-mail-code="interaction.copyQuickMailCode"
           />
 

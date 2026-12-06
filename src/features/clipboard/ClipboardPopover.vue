@@ -241,6 +241,18 @@ async function previewImage(id: string): Promise<void> {
   }
 }
 
+async function pinImage(id: string): Promise<void> {
+  if (!isDesktop) {
+    pushToast('请在桌面版使用置顶贴图浮窗', 'info')
+    return
+  }
+  try {
+    await invokeHost('open_pin_image', { source: 'clipboard', id })
+  } catch (error) {
+    pushToast(String(error), 'error')
+  }
+}
+
 function onCopyFormatted(): void {
   if (detailClip.value && formattedText.value !== null) {
     void copyClip(detailClip.value, formattedText.value)
@@ -1357,6 +1369,15 @@ function openDetectedUrl(url: string): void {
             class="btn btn-ghost"
             type="button"
             :disabled="isImageBroken(detailClip)"
+            @click="pinImage(detailClip.id)"
+          >
+            贴图
+          </button>
+          <button
+            v-if="detailClip.kind === 'image'"
+            class="btn btn-ghost"
+            type="button"
+            :disabled="isImageBroken(detailClip)"
             @click="previewImage(detailClip.id)"
           >
             预览 / 钉图
@@ -1474,6 +1495,17 @@ function openDetectedUrl(url: string): void {
               </button>
               <button v-if="clip.kind === 'text'" class="chip" type="button" :disabled="!isDesktop || !clip.text?.trim()"
                 title="用已配置的模型解读这段文字" @click.stop="explainClip(clip)">AI 解读</button>
+              <button
+                v-if="clip.kind === 'image'"
+                class="chip"
+                type="button"
+                title="贴图到屏幕最前（Snipaste 置顶浮图）"
+                :disabled="isImageBroken(clip)"
+                :aria-label="`贴图：${clipSummary(clip)}`"
+                @click.stop="pinImage(clip.id)"
+              >
+                贴图
+              </button>
               <button
                 v-if="clip.kind === 'image'"
                 class="icon-btn"

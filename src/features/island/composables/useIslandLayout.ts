@@ -388,7 +388,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (tucked.value) return tuckedWidth.value
     const orcaRingExtra = showOrcaAccountRing.value ? 28 * scale.value : 0
     const badgeExtra = showQuickOcr.value
-      ? 112 * scale.value
+      ? 172 * scale.value
       : showQuickCode.value
         ? 124 * scale.value
         : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra

@@ -65,6 +65,7 @@ const emit = defineEmits<{
   quickOcrHoverEnter: []
   quickOcrHoverLeave: []
   triggerQuickImageOcr: []
+  triggerQuickImagePin: []
   clearQuickOcr: []
   copyQuickMailCode: []
 }>()
@@ -229,6 +230,16 @@ const emit = defineEmits<{
         >
           <Icon name="scan-text" :size="11" />
           <span>识字</span>
+        </button>
+        <button
+          v-gsap-press="actionTapPose"
+          class="capsule-code-btn capsule-ocr-btn capsule-pin-btn"
+          type="button"
+          title="将刚刚截取的图片贴在屏幕最前（Snipaste 置顶浮图）"
+          @click.stop="emit('triggerQuickImagePin')"
+        >
+          <Icon name="pin" :size="11" />
+          <span>贴图</span>
         </button>
         <button
           v-gsap-press="actionTapPose"
