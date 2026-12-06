@@ -1861,6 +1861,7 @@ pub fn run() {
             sticky_notes::delete_sticky_archive,
             sticky_notes::open_sticky_note_window,
             sticky_notes::get_sticky_note_window_target,
+            sticky_notes::update_sticky_note_window_target,
             get_translation_settings,
             save_translation_settings,
             translation::translate_text,

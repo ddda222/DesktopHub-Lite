@@ -43,6 +43,7 @@ const {
   store,
   loading,
   saving,
+  hasDirty,
   syncError,
   scheduleSave,
   persistNow,
@@ -50,6 +51,11 @@ const {
   deleteArchive,
   openPinnedWindow
 } = useStickyNotes()
+
+defineExpose({
+  persistNow,
+  hasDirty
+})
 
 const selectedCategoryId = ref<string>(props.initialCategoryId || '')
 const lockedArchiveId = ref<string | null>(props.initialArchiveId || null)
@@ -67,6 +73,7 @@ const openNoteItemIds = ref<Set<string>>(new Set())
 // 类别管理内联状态
 const addingCategory = ref(false)
 const newCategoryName = ref('')
+let cancelAddCategoryGuard = false
 const renamingCategoryId = ref<string | null>(null)
 const renameDraft = ref('')
 const confirmDeleteCategory = ref(false)
@@ -143,6 +150,18 @@ watch(
   { immediate: true }
 )
 
+// 独立钉屏窗内切换类别或退出历史归档视图时，同步更新后端 StickyWindowTargets 映射
+watch(
+  () => [selectedCategoryId.value, lockedArchiveId.value] as const,
+  ([catId, arcId]) => {
+    if (!props.standalone || !isDesktop || !catId) return
+    void invokeHost('update_sticky_note_window_target', {
+      categoryId: catId,
+      archiveId: arcId || null
+    }).catch(() => {})
+  }
+)
+
 function flashBanner(msg: string): void {
   inlineBanner.value = msg
   clearTimeout(bannerTimer)
@@ -171,11 +190,12 @@ function selectCategory(id: string): void {
   confirmDeleteCategory.value = false
   if (!props.standalone && store.value.activeCategoryId !== id) {
     store.value.activeCategoryId = id
-    scheduleSave(true)
+    scheduleSave({ immediate: true, activeChanged: true })
   }
 }
 
 function startAddCategory(): void {
+  cancelAddCategoryGuard = false
   addingCategory.value = true
   newCategoryName.value = ''
   void nextTick(() => {
@@ -183,9 +203,21 @@ function startAddCategory(): void {
   })
 }
 
+function cancelAddCategory(): void {
+  // 先清空草稿并置取消标志，阻断紧随 Esc 之后触发的 blur 事件误创建类别
+  cancelAddCategoryGuard = true
+  newCategoryName.value = ''
+  addingCategory.value = false
+}
+
 function commitAddCategory(): void {
+  if (cancelAddCategoryGuard || !addingCategory.value) {
+    cancelAddCategoryGuard = false
+    return
+  }
   const name = newCategoryName.value.trim()
   addingCategory.value = false
+  newCategoryName.value = ''
   if (!name) return
   const now = Date.now()
   const created: StickyCategory = {
@@ -204,7 +236,7 @@ function commitAddCategory(): void {
   store.value.categories.push(created)
   selectedCategoryId.value = created.id
   if (!props.standalone) store.value.activeCategoryId = created.id
-  scheduleSave(true)
+  scheduleSave({ immediate: true, categoryId: created.id, activeChanged: !props.standalone })
 }
 
 function startRenameCategory(): void {
@@ -225,7 +257,7 @@ function commitRenameCategory(): void {
   const cat = store.value.categories.find(c => c.id === id)
   if (cat && cat.name !== name) {
     cat.name = name.slice(0, 30)
-    scheduleSave(true)
+    scheduleSave({ immediate: true, categoryId: id })
   }
 }
 
@@ -237,7 +269,7 @@ function removeActiveCategory(): void {
   const fallback = store.value.categories[0]
   selectedCategoryId.value = fallback.id
   store.value.activeCategoryId = fallback.id
-  scheduleSave(true)
+  scheduleSave({ immediate: true, deletedCategoryId: cat.id, activeChanged: true })
   flashBanner(`已删除类别「${cat.name}」`)
 }
 
@@ -279,7 +311,7 @@ function addNewItem(afterIndex?: number): void {
   } else {
     cat.items.splice(afterIndex + 1, 0, created)
   }
-  scheduleSave()
+  scheduleSave({ categoryId: cat.id })
   focusItem(created.id)
 }
 
@@ -288,7 +320,7 @@ function onItemInput(item: StickyNoteItem, event: Event): void {
   item.text = el.value
   item.updatedAt = Date.now()
   autoSizeTextarea(el)
-  scheduleSave()
+  scheduleSave({ categoryId: activeCategory.value?.id })
 }
 
 function onItemKeydown(event: KeyboardEvent, idx: number, item: StickyNoteItem): void {
@@ -308,7 +340,7 @@ function onItemKeydown(event: KeyboardEvent, idx: number, item: StickyNoteItem):
 function toggleItemDone(item: StickyNoteItem): void {
   item.done = !item.done
   item.updatedAt = Date.now()
-  scheduleSave(true)
+  scheduleSave({ immediate: true, categoryId: activeCategory.value?.id })
 }
 
 function moveItem(idx: number, delta: -1 | 1): void {
@@ -318,7 +350,7 @@ function moveItem(idx: number, delta: -1 | 1): void {
   if (target < 0 || target >= cat.items.length) return
   const [moved] = cat.items.splice(idx, 1)
   cat.items.splice(target, 0, moved)
-  scheduleSave(true)
+  scheduleSave({ immediate: true, categoryId: cat.id })
 }
 
 function removeItem(idx: number): void {
@@ -326,7 +358,7 @@ function removeItem(idx: number): void {
   if (!cat) return
   const prevId = cat.items[Math.max(0, idx - 1)]?.id
   cat.items.splice(idx, 1)
-  scheduleSave(true)
+  scheduleSave({ immediate: true, categoryId: cat.id })
   if (prevId) focusItem(prevId)
 }
 
@@ -340,7 +372,7 @@ function toggleItemNote(id: string): void {
 function onItemNoteInput(item: StickyNoteItem, event: Event): void {
   item.note = (event.target as HTMLInputElement).value
   item.updatedAt = Date.now()
-  scheduleSave()
+  scheduleSave({ categoryId: activeCategory.value?.id })
 }
 
 /* ---------- 周期配置 ---------- */
@@ -348,7 +380,7 @@ function onItemNoteInput(item: StickyNoteItem, event: Event): void {
 function onCycleModeChange(mode: CycleMode): void {
   if (!activeCategory.value) return
   activeCategory.value.cycle.mode = mode
-  scheduleSave(true)
+  scheduleSave({ immediate: true, categoryId: activeCategory.value.id })
 }
 
 function addMilestone(): void {
@@ -363,14 +395,14 @@ function addMilestone(): void {
     label: label.slice(0, 12)
   })
   newMsLabel.value = ''
-  scheduleSave(true)
+  scheduleSave({ immediate: true, categoryId: cat.id })
 }
 
 function removeMilestone(id: string): void {
   const cat = activeCategory.value
   if (!cat) return
   cat.cycle.milestones = cat.cycle.milestones.filter(m => m.id !== id)
-  scheduleSave(true)
+  scheduleSave({ immediate: true, categoryId: cat.id })
 }
 
 /* ---------- 复制汇报 / 归档 / 历史 / 钉屏 ---------- */
@@ -529,7 +561,7 @@ onBeforeUnmount(() => {
                 maxlength="30"
                 placeholder="类别名…"
                 @blur="commitAddCategory"
-                @keydown.esc="addingCategory = false"
+                @keydown.esc.prevent.stop="cancelAddCategory"
               />
             </form>
             <button
@@ -715,7 +747,7 @@ onBeforeUnmount(() => {
               v-model.number="activeCategory.cycle.archiveWeekday"
               class="mini-select"
               aria-label="归档截止星期"
-              @change="scheduleSave(true)"
+              @change="scheduleSave({ immediate: true, categoryId: activeCategory.id })"
             >
               <option v-for="w in WEEKDAY_OPTIONS" :key="w.value" :value="w.value">每{{ w.short }}</option>
             </select>
@@ -724,7 +756,7 @@ onBeforeUnmount(() => {
               class="mini-time tnum"
               type="time"
               aria-label="归档截止时间"
-              @change="scheduleSave(true)"
+              @change="scheduleSave({ immediate: true, categoryId: activeCategory.id })"
             />
           </div>
         </div>
@@ -784,7 +816,9 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 主体：统一纸面 + 1px 发丝分隔流 -->
-      <div v-if="activeCategory && viewTab === 'current'" class="items-stage scroll-y">
+      <p v-if="!activeCategory && loading" class="empty-msg">读取中…</p>
+
+      <div v-else-if="activeCategory && viewTab === 'current'" class="items-stage scroll-y">
         <p v-if="loading && !activeCategory.items.length" class="empty-msg">读取中…</p>
 
         <ol v-else class="numbered-list">
@@ -1919,6 +1953,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 5px;
   font-size: 12px;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .archive-items li {
@@ -1977,6 +2014,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .readonly-item {

@@ -90,6 +90,15 @@ body {
   user-select: none;
 }
 
+/* 允许独立便利贴窗口内的历史归档只读文本区正常划词复制 */
+:root[data-shell='sticky-note'] .archive-readonly-list,
+:root[data-shell='sticky-note'] .archive-readonly-list *,
+:root[data-shell='sticky-note'] .archive-items,
+:root[data-shell='sticky-note'] .archive-items * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 button {
   font: inherit;
   color: inherit;
