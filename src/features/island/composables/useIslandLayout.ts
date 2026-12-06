@@ -34,6 +34,16 @@ export const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,
 // 覆盖剪贴板面板（420）+ 导航栏 + 微信提醒条与底部余量，日常开合与切页零 SetWindowPos 扩容。
 export const DESKTOP_MIN_STAGE_HEIGHT = 620
 
+/** 展开面板外框最大高度上限（px），与 DESKTOP_MIN_STAGE_HEIGHT 协同并确保超出时开启内部纵向滚动。 */
+export const MAX_EXPANDED_PANEL_HEIGHT = 604
+
+/** 打包副条（.capsule-pack-strip）真实固定 CSS 占用高度（28px + 4px 下边距），低缩放下严禁低于此值。 */
+export const PACK_STRIP_MIN_HEIGHT = 32
+
+/** 收起态水平紧凑右键菜单的最小容纳宽高（含左右 6px 安全边距与上下 2px 安全边距）。 */
+export const COMPACT_CONTEXT_MENU_MIN_WIDTH = 244
+export const COMPACT_CONTEXT_MENU_MIN_HEIGHT = 34
+
 /** 顶栏功能分区元数据（统一 7 项主导航，与 Alt+1~7 快捷键顺序一致）。 */
 export const ISLAND_SECTIONS: ReadonlyArray<{
   readonly value: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky'
@@ -396,8 +406,10 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       : showQuickCode.value
         ? 124 * scale.value
         : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra
-    // 快捷操作条 / Orca 双账号切号微卡 / 收起态水平右键菜单的宽度下限。
-    const ctxMenuFloor = isContextMenuOpen?.() ? 228 * scale.value : 0
+    // 快捷操作条 / Orca 双账号切号微卡 / 收起态水平右键菜单的宽度下限（低缩放下不低于紧凑菜单真实像素宽 + 安全边距）。
+    const ctxMenuFloor = isContextMenuOpen?.()
+      ? Math.max(COMPACT_CONTEXT_MENU_MIN_WIDTH, Math.round(COMPACT_CONTEXT_MENU_MIN_WIDTH * scale.value))
+      : 0
     const menuFloor = Math.max(orcaAccountCardOpen.value ? 344 * scale.value : 0, ctxMenuFloor)
     const centerExtra = wingCompensation.value.totalExtraWidthPx
     if (capsuleStatus.value.kind === 'question' && questionCapsulePrompt.value) {
@@ -509,7 +521,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     { immediate: true }
   )
 
-  const maxExpandedHeight = computed(() => Math.max(220, window.screen.availHeight - 60))
+  const maxExpandedHeight = computed(() =>
+    Math.max(220, Math.min(MAX_EXPANDED_PANEL_HEIGHT, window.screen.availHeight - 60))
+  )
   const onClipboardList = computed(() =>
     !blockingApproval.value && !viewingOrcaActivity.value && !viewingMail.value && !ocrPanelOpen.value && page.value === 'clipboard' && !state.ui.detailId
   )
@@ -520,14 +534,23 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const activeSplitTopExpandedHeight = computed(() =>
     splitTopExpandedHeights[variant.value] + (islandNavLayout.value === 'dual' ? 28 : 0)
   )
+  /** 方案 C（左侧竖轨）最小高度预算：pixel 主题含 3px 硬阴影需 224px 防底部裁切，其余主题 218px。 */
+  const railMinHeight = computed(() => (variant.value === 'pixel' ? 224 : 218))
+  /** 打包副条高度预算：固定像素 CSS 实占 32px，在 scale < 1（如 75%）下不得按比例缩扁裁切。 */
+  const packStripHeightBudget = computed(() =>
+    showPackStrip.value ? Math.max(PACK_STRIP_MIN_HEIGHT, Math.round(PACK_STRIP_MIN_HEIGHT * scale.value)) : 0
+  )
+  /** 收起态紧凑右键菜单高度下限：保证 75% 缩放下 30px 高水平菜单在胶囊与 HRGN 内零裁边。 */
+  const collapsedContextMenuMinHeight = computed(() =>
+    !expanded.value && !tucked.value && isContextMenuOpen?.() ? COMPACT_CONTEXT_MENU_MIN_HEIGHT : 0
+  )
   const rawExpandedHeight = computed(() => {
     // pixel 主题 .island-content 自带 2px 边框 + 10px 内边距（纵向共 +24px），剪贴板固定 420px 时需计入防止底部翻页栏被裁切。
     const clipboardExtra = onClipboardList.value && variant.value === 'pixel' ? 24 : 0
     const bodyHeight = onClipboardList.value ? 420 + clipboardExtra : contentHeight.value
     const headerHeight = blockingApproval.value ? 0 : chromeHeight.value
-    // 方案 C（左侧竖轨）7 项竖轨最小高约 214px，确保短内容页也不会裁切底部「便签」槽。
     const effectiveMainHeight = islandNavLayout.value === 'rail' && !blockingApproval.value
-      ? Math.max(headerHeight + activeAttentionHeight.value + bodyHeight, 218)
+      ? Math.max(headerHeight + activeAttentionHeight.value + bodyHeight, railMinHeight.value)
       : headerHeight + activeAttentionHeight.value + bodyHeight
     return (variant.value === 'blueprint' ? 58 : 48) + effectiveMainHeight
   })
@@ -537,7 +560,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : activeSplitTopExpandedHeight.value
     }
     const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
-    return Math.round(compactHeights[variant.value] * scale.value) + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
+    const baseCompactH = Math.max(Math.round(compactHeights[variant.value] * scale.value), collapsedContextMenuMinHeight.value)
+    return baseCompactH + orcaCardExtra + packStripHeightBudget.value
   })
   const splitCardWidth = computed(() => expandedWidth.value - 24)
   const rawSplitCardHeight = computed(() => {
@@ -546,7 +570,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const bottomPad = variant.value === 'blueprint' ? 32 : 22
     const bodyHeight = onClipboardList.value ? 420 : contentHeight.value
     const effectiveBodyHeight = islandNavLayout.value === 'rail' && !blockingApproval.value
-      ? Math.max(activeAttentionHeight.value + bodyHeight, 218)
+      ? Math.max(activeAttentionHeight.value + bodyHeight, railMinHeight.value)
       : activeAttentionHeight.value + bodyHeight
     return topPad + bottomPad + effectiveBodyHeight
   })
@@ -566,7 +590,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     }
     if (tucked.value) return lineHeights[variant.value] * scale.value
     const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
-    return compactHeights[variant.value] * scale.value + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
+    const baseCompactH = Math.max(compactHeights[variant.value] * scale.value, collapsedContextMenuMinHeight.value)
+    return baseCompactH + orcaCardExtra + packStripHeightBudget.value
   })
   const topShellHeight = computed(() => (isSplit.value ? splitTopHeight.value : visibleHeight.value))
   const topExpandRatio = computed(() => {

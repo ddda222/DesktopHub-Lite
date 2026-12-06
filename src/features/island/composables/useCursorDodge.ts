@@ -2,6 +2,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Comput
 import { onCursorDodgeState, syncCursorDodgeContext } from '@/lib/desktop/desktop'
 import { state } from '@/store'
 import {
+  clampDodgeOffsetPx,
   computeCapsuleBaseRect,
   computeDodgeStageMinWidth,
   idleDodgeState,
@@ -170,11 +171,24 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
     })
   )
 
-  /** 避让有效偏移量（逻辑像素）：仅在避让激活且处于滑开/穿透态时生效。 */
+  // 计算收起态胶囊在舞台坐标系中的未偏移基准边界。
+  const capsuleBaseRect = computed(() =>
+    computeCapsuleBaseRect({
+      stageWidth: getViewportSize().width,
+      capsuleWidth: topShellWidth.value,
+      capsuleHeight: isSplit.value ? splitTopHeight.value : visibleHeight.value,
+      anchor: notchAnchor.value,
+      topInset: isDockedTop.value || suppressed.value ? 0 : 2
+    })
+  )
+
+  /** 避让有效偏移量（逻辑像素）：仅在避让激活且处于滑开/穿透态时生效，并按舞台边界钳制防与 HRGN 错位。 */
   const effectiveDodgeOffsetPx = computed(() => {
     if (!dodgeEnabled.value) return 0
     if (dodgeState.value.mode === 'slide-away' || dodgeState.value.mode === 'passthrough') {
-      return dodgeState.value.offsetPx
+      const stageW = getViewportSize().width
+      const base = capsuleBaseRect.value
+      return clampDodgeOffsetPx(base.x, base.width, stageW, dodgeState.value.offsetPx)
     }
     return 0
   })
@@ -195,17 +209,6 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
       maxStageWidth: 2400
     })
   })
-
-  // 计算收起态胶囊在舞台坐标系中的未偏移基准边界。
-  const capsuleBaseRect = computed(() =>
-    computeCapsuleBaseRect({
-      stageWidth: getViewportSize().width,
-      capsuleWidth: topShellWidth.value,
-      capsuleHeight: isSplit.value ? splitTopHeight.value : visibleHeight.value,
-      anchor: notchAnchor.value,
-      topInset: isDockedTop.value || suppressed.value ? 0 : 2
-    })
-  )
 
   function finishDodgeSlideOutSettle(): void {
     clearTimeout(dodgeSettleTimer)

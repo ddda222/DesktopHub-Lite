@@ -497,6 +497,34 @@ fn classify_direct_entry(
     }
 }
 
+/// 按当前舞台与胶囊宽度钳制水平避让偏移量（逻辑像素），与前端 `clampDodgedRegionX` 保持同频，
+/// 防止 `SlideAway` 偏移期间胶囊动态变宽导致偏移超出舞台边界并与 HRGN 错位。
+pub fn clamp_logical_offset_in_stage(
+    geom: &DodgeScreenGeometry,
+    scale: f64,
+    offset_px: i32,
+) -> i32 {
+    if offset_px == 0 {
+        return 0;
+    }
+    let safe_scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let stage_w_phys = (geom.stage.right - geom.stage.left).max(1);
+    let cap_w_phys = (geom.capsule.right - geom.capsule.left).clamp(1, stage_w_phys);
+    let base_x_phys = (geom.capsule.left - geom.stage.left).max(0);
+    let max_x_phys = (stage_w_phys - cap_w_phys).max(0);
+    let desired_phys = base_x_phys.saturating_add(logical_to_phys(offset_px as f64, safe_scale));
+    if desired_phys >= 0 && desired_phys <= max_x_phys {
+        return offset_px;
+    }
+    let clamped_x_phys = desired_phys.clamp(0, max_x_phys);
+    let clamped_delta_phys = clamped_x_phys - base_x_phys;
+    ((clamped_delta_phys as f64) / safe_scale).round() as i32
+}
+
 /// 灵动岛光标避让纯逻辑状态机（无系统时间/Win32 依赖，由调用方显式注入 `now_ms`）。
 #[derive(Clone, Debug)]
 pub struct CursorDodgeMachine {
@@ -678,6 +706,8 @@ impl CursorDodgeMachine {
                 }
             }
             DodgeMode::SlideAway => {
+                // 胶囊在滑开期间若因遥测/徽标动态变宽，按舞台边界钳制偏移量，与前端 CSS/HRGN 同频零错位。
+                self.offset_px = clamp_logical_offset_in_stage(geom, scale, self.offset_px);
                 let offset_phys = logical_to_phys(self.offset_px as f64, scale);
                 let shifted = geom.capsule.offset_x(offset_phys);
                 // 限制追逐外扩边距绝不超过原胶囊与滑开胶囊间隙的一半，确保停留在原胶囊内绝不误触发追逐穿透。
@@ -709,6 +739,7 @@ impl CursorDodgeMachine {
                 }
             }
             DodgeMode::Passthrough => {
+                self.offset_px = clamp_logical_offset_in_stage(geom, scale, self.offset_px);
                 let orig_buf = geom.capsule.expand(restore_buf_px);
                 let in_shifted_buf = if self.offset_px != 0 {
                     let offset_phys = logical_to_phys(self.offset_px as f64, scale);
@@ -1930,5 +1961,54 @@ mod tests {
         assert!(should_suspend_dodge_for_pointer_drag(true, false));
         assert!(should_suspend_dodge_for_pointer_drag(false, true));
         assert!(should_suspend_dodge_for_pointer_drag(true, true));
+    }
+
+    #[test]
+    fn slide_away_clamps_offset_when_capsule_widens_dynamically() {
+        // 舞台宽 660，初始胶囊宽 180 居中（[240..420]），左侧逼近触发向右滑开 +204（[444..624]）
+        let work_area = PhysRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let stage = PhysRect {
+            left: 630,
+            top: 0,
+            right: 1290,
+            bottom: 620,
+        };
+        let initial = DodgeScreenGeometry {
+            capsule: PhysRect {
+                left: 630 + 240,
+                top: 2,
+                right: 630 + 420,
+                bottom: 36,
+            },
+            stage,
+            work_area,
+            scale_factor: 1.0,
+        };
+        let mut machine = CursorDodgeMachine::new();
+        let _ = machine.step(PhysPoint { x: 630 + 210, y: 18 }, &initial, 100);
+        let slid = machine.step(PhysPoint { x: 630 + 230, y: 18 }, &initial, 116);
+        assert_eq!(slid.mode, DodgeMode::SlideAway);
+        assert_eq!(slid.offset_px, 204);
+
+        // 滑开期间胶囊动态变宽至 280（居中 [190..470]）：若仍按 +204 平移则右缘 674 超出舞台 660，必须钳制为 +190（右缘贴齐 660）
+        let widened = DodgeScreenGeometry {
+            capsule: PhysRect {
+                left: 630 + 190,
+                top: 2,
+                right: 630 + 470,
+                bottom: 36,
+            },
+            stage,
+            work_area,
+            scale_factor: 1.0,
+        };
+        let clamped = machine.step(PhysPoint { x: 630 + 230, y: 18 }, &widened, 132);
+        assert_eq!(clamped.mode, DodgeMode::SlideAway);
+        assert_eq!(clamped.offset_px, 190);
     }
 }

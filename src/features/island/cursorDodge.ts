@@ -229,6 +229,22 @@ export function clampDodgedRegionX(
 }
 
 /**
+ * 计算在舞台宽度内钳制后的有效水平避让偏移量（逻辑像素）：
+ * 当 `SlideAway` 偏移期间胶囊宽度动态增大时，使 CSS `translate3d`、Win32 HRGN 与 Rust 状态机保持 100% 同频零错位。
+ */
+export function clampDodgeOffsetPx(
+  baseX: number,
+  regionWidth: number,
+  stageWidth: number,
+  offsetPx: number
+): number {
+  if (offsetPx === 0) return 0
+  const safeW = Math.max(1, Math.min(stageWidth, regionWidth))
+  const targetX = clampDodgedRegionX(baseX, safeW, stageWidth, offsetPx)
+  return targetX - Math.round(baseX)
+}
+
+/**
  * 计算 `SlideAway -> Idle` 回弹过渡期的确定性水平并集 HRGN 包络（覆盖原位与前次偏移位），
  * 避免在 180ms CSS transform 回弹途中读取半途 `getBoundingClientRect()` 造成硬裁切。
  */

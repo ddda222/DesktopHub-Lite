@@ -833,15 +833,17 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
                 pushSafeRegion(regions, rectW, rectH, cardX, bridgeTop, cardW, bridgeBottom - bridgeTop, 0)
               }
             }
-            const cardRadius = variant.value === 'mecha' || variant.value === 'pixel'
-              ? 4
-              : variant.value === 'blueprint'
-                ? 2
-                : variant.value === 'telemetry'
-                  ? 12
-                  : variant.value === 'neon'
-                    ? 20
-                    : 18
+            const cardRadius = variant.value === 'pixel'
+              ? 0
+              : variant.value === 'mecha'
+                ? 4
+                : variant.value === 'blueprint'
+                  ? 2
+                  : variant.value === 'telemetry'
+                    ? 12
+                    : variant.value === 'neon'
+                      ? 20
+                      : 18
             pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, cardRadius)
           }
         }
@@ -909,7 +911,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     // offsetHeight 读取布局高度，不受父级动画的亚像素位移影响，避免 ceil 把 188 算成 189。
     const el = content.value as HTMLElement | null
     const height = el?.offsetHeight
-    if (height) contentHeight.value = Math.min(478, height)
+    // 保留内容真实布局高度（不再硬封顶 478px），交由 useIslandLayout 的面板上限与 needsOuterScroll 协同判定滚动。
+    if (height) contentHeight.value = height
     const hdr = chrome.value as HTMLElement | null
     const header = hdr?.offsetHeight
     if (header && !isSplit.value) chromeHeight.value = header
@@ -917,8 +920,20 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     attentionHeight.value = att && state.ui.wechatAttention ? att.offsetHeight + 12 : 0
   }
 
+  /** 运行时切换 islandShape/islandAnchor 同轮由立即定位收敛，跳过同轮 post-flush 的 runShellResize 补间防第 0 帧误采 HRGN。 */
+  let skipNextShellTween = false
+
   function runShellResize(): void {
     if (expandStaging) return
+    if (skipNextShellTween) {
+      skipNextShellTween = false
+      shellTween?.kill()
+      shellTween = null
+      splitCardTween?.kill()
+      splitCardTween = null
+      applyShellImmediate()
+      return
+    }
     shellTween?.kill()
     shellTween = null
     splitCardTween?.kill()
@@ -1264,6 +1279,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       mailSelected.value = false
       orcaActivityOpen.value = false
     }
+    skipNextShellTween = true
     applyShellImmediate()
     if (capsuleTextEl.value) {
       // 展开态顶部抓手区严禁展示任何状态文案，统一由模块内部或底部内联提示条承载。
@@ -1289,6 +1305,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
       : { ...bounds.value }
     void nextTick(() => {
+      skipNextShellTween = false
       measureContent()
       queueGeometry()
     })
@@ -1340,12 +1357,19 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       mailSelected.value = false
       orcaActivityOpen.value = false
     }
+    skipNextShellTween = true
     applyShellImmediate()
     if (isDesktop) {
       viewportSize.value = computeDesktopStageSize(bounds.value, viewportSize.value.height, 0)
-      void nextTick(queueGeometry)
+      void nextTick(() => {
+        skipNextShellTween = false
+        queueGeometry()
+      })
     } else {
       viewportSize.value = { ...bounds.value }
+      void nextTick(() => {
+        skipNextShellTween = false
+      })
       resetWindowDrag()
     }
   }, { flush: 'post' })

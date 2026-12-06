@@ -2566,4 +2566,25 @@ await test('灵动岛导航形态 islandNavLayout 默认值、持久化乐观更
   assert.ok(toolbarVue.includes('displayDockTitle') && toolbarVue.includes('displayViewTitle') && toolbarVue.includes('isNavHoverPreview'), 'dock 旁侧槽与 rail 顶标题应接入原位悬停轻预览')
   assert.ok(controlsCss.includes('.dock-current-pill.is-preview') && controlsCss.includes('.view-title-pill.is-preview'), '原位轻预览态应具备轻微柔化色样式')
 })
+
+await test('P1-3/P1-4/P1-10/P2-1/P2-11：长卡片可滚动、75% 缩放下限校准、切形态跳过冲突补间、pixel 竖轨 224 与 split 直角', () => {
+  const geomSrc = fs.readFileSync(new URL('../src/features/island/composables/useIslandGeometry.ts', import.meta.url), 'utf8')
+  const layoutSrc = fs.readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
+  // P1-3：measureContent 不再硬封顶 478px，由 useIslandLayout 的 MAX_EXPANDED_PANEL_HEIGHT 与 needsOuterScroll 协同判定滚动
+  assert.ok(!geomSrc.includes('Math.min(478, height)'), 'measureContent 不应硬封顶 478px 阻断 needsOuterScroll')
+  assert.ok(geomSrc.includes('if (height) contentHeight.value = height'), 'measureContent 应保留真实内容高度')
+  assert.ok(layoutSrc.includes('MAX_EXPANDED_PANEL_HEIGHT') && layoutSrc.includes('Math.min(MAX_EXPANDED_PANEL_HEIGHT, window.screen.availHeight - 60)'))
+  // P1-4：75% 缩放下 PackStrip 高度下限 >= 32px，收起态紧凑右键菜单宽高下限 >= 244x34px
+  assert.ok(layoutSrc.includes('PACK_STRIP_MIN_HEIGHT = 32'))
+  assert.ok(layoutSrc.includes('COMPACT_CONTEXT_MENU_MIN_WIDTH = 244'))
+  assert.ok(layoutSrc.includes('COMPACT_CONTEXT_MENU_MIN_HEIGHT = 34'))
+  assert.ok(layoutSrc.includes('Math.max(PACK_STRIP_MIN_HEIGHT, Math.round(PACK_STRIP_MIN_HEIGHT * scale.value))'))
+  // P1-10：watch(islandShape) 与 runShellResize 通过 skipNextShellTween 协同避免同轮冲突补间误采 HRGN
+  assert.ok(geomSrc.includes('let skipNextShellTween = false'))
+  assert.ok(/if\s*\(skipNextShellTween\)\s*\{\s*skipNextShellTween\s*=\s*false[\s\S]*?applyShellImmediate\(\)/.test(geomSrc))
+  // P2-1：pixel 主题左侧竖轨最小高度 224px
+  assert.ok(layoutSrc.includes("variant.value === 'pixel' ? 224 : 218"))
+  // P2-11：pixel 主题 split 悬浮卡片 HRGN cardRadius 为 0
+  assert.ok(/const cardRadius = variant\.value === 'pixel'\s*\?\s*0/.test(geomSrc))
+})
 if(failed)process.exitCode=1

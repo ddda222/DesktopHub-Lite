@@ -216,7 +216,7 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     if (host === 'top') {
       return {
         width: Math.max(hostRect.width, topShellWidth.value),
-        height: hostRect.height
+        height: Math.max(hostRect.height, expanded.value ? hostRect.height : visibleHeight.value)
       }
     }
     if (host === 'card') {
@@ -255,7 +255,7 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     contextMenu.value.left = Math.round((hostRect.left - panelRect.left) + pos.left)
     // 收起态水平紧凑菜单垂直居中落入胶囊内部，杜绝被 32–44px 胶囊裁切或挤出滚动条。
     if (contextMenu.value.host === 'top') {
-      const centeredTop = Math.max(2, Math.round((hostRect.height - measuredH) / 2))
+      const centeredTop = Math.max(2, Math.round((dims.height - measuredH) / 2))
       contextMenu.value.top = Math.round((hostRect.top - panelRect.top) + centeredTop)
       contextMenu.value.maxWidth = pos.maxWidth
       contextMenu.value.maxHeight = Math.max(32, Math.round(hostRect.height))
