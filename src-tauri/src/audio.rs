@@ -188,9 +188,10 @@ pub fn start_device_watch(app: AppHandle) {
         let _ = std::thread::Builder::new()
             .name("audio-device-watch".into())
             .spawn(move || {
+                let state = app.state::<crate::AppState>();
                 let _: Result<(), String> = platform::with_com(|| {
                     let mut last_sig: Option<String> = None;
-                    loop {
+                    while state.running.load(std::sync::atomic::Ordering::Relaxed) {
                         if let Ok(sig) = platform::device_signature() {
                             if let Some(ref prev) = last_sig {
                                 if prev != &sig {
@@ -199,8 +200,15 @@ pub fn start_device_watch(app: AppHandle) {
                             }
                             last_sig = Some(sig);
                         }
-                        std::thread::sleep(std::time::Duration::from_millis(1800));
+                        // 拆分为短间隔轮询退出标志，确保应用退出时快速结束线程并释放 COM。
+                        for _ in 0..9 {
+                            if !state.running.load(std::sync::atomic::Ordering::Relaxed) {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                        }
                     }
+                    Ok(())
                 });
             });
     }

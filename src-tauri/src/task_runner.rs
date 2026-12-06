@@ -445,6 +445,17 @@ fn start_inner(app: &AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 仅当任务仍处于运行态时写入「正在取消…」文案，防止子进程在 `kill_tree` 期间自然收尾后被倒灌覆写最终状态。
+fn try_mark_cancelling(runner: &TaskRunner) -> bool {
+    let mut state = runner.state.lock().unwrap_or_else(|e| e.into_inner());
+    if runner.running.load(Ordering::SeqCst) && state.running() {
+        state.message = "正在取消…".into();
+        true
+    } else {
+        false
+    }
+}
+
 #[tauri::command]
 pub fn cancel_pack_task(app: AppHandle) -> Result<(), String> {
     let runner = app.state::<TaskRunner>();
@@ -456,6 +467,45 @@ pub fn cancel_pack_task(app: AppHandle) -> Result<(), String> {
     if pid != 0 {
         exec::kill_tree(pid);
     }
-    set_message(&app, "正在取消…");
+    if try_mark_cancelling(&runner) {
+        emit_state(&app);
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn try_mark_cancelling_only_updates_when_still_running() {
+        let runner = TaskRunner::default();
+        runner.running.store(true, Ordering::SeqCst);
+        {
+            let mut state = runner.state.lock().unwrap();
+            state.stage = "running".into();
+            state.message = "在打包".into();
+        }
+        assert!(try_mark_cancelling(&runner));
+        assert_eq!(runner.state.lock().unwrap().message, "正在取消…");
+
+        // 模拟子进程在 kill_tree 期间已自然结束：running 已置 false 且 stage 为 done
+        runner.running.store(false, Ordering::SeqCst);
+        {
+            let mut state = runner.state.lock().unwrap();
+            state.stage = "done".into();
+            state.message = "完成 · 用时 01:12".into();
+        }
+        assert!(!try_mark_cancelling(&runner));
+        assert_eq!(runner.state.lock().unwrap().message, "完成 · 用时 01:12");
+
+        // 模拟 finish 已置 running = false 但尚未写入 done 阶段的竞态窗口
+        {
+            let mut state = runner.state.lock().unwrap();
+            state.stage = "running".into();
+            state.message = "收尾中".into();
+        }
+        assert!(!try_mark_cancelling(&runner));
+        assert_eq!(runner.state.lock().unwrap().message, "收尾中");
+    }
 }
