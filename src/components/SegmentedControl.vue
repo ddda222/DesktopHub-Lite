@@ -4,6 +4,7 @@ export interface SegmentedOption<T extends string = string> {
   value: T
   label: string
   badge?: string
+  swatch?: string
   dividerBefore?: boolean
 }
 </script>
@@ -91,6 +92,7 @@ onBeforeUnmount(() => {
           aria-hidden="true"
         />
         <span class="seg-text">
+          <span v-if="opt.swatch" class="seg-swatch" :style="{ background: opt.swatch }" aria-hidden="true" />
           <span class="seg-label-text">{{ opt.label }}</span>
           <span v-if="opt.badge" class="seg-badge">{{ opt.badge }}</span>
         </span>

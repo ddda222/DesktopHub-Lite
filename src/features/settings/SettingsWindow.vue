@@ -1,11 +1,8 @@
 <script setup lang="ts">
 /**
- * DesktopHub Lite 设置中控台：
- * - 3 分组 · 6+1 信息架构：
- *   核心驾驶舱（外观与仪态 / 通知与智能体 / 应用与快捷键）
- *   工具与数据（剪贴板与短语 / 模型与翻译 / 系统与数据）
- *   开发者（打包与联调，次级置底）
- * - 保留两行独立互斥主题选择器、全套既有功能与旧分区向后兼容。
+ * DesktopHub Lite 极简设置窗口：
+ * - 单层窗口骨架：左侧侧栏（设置标题 + 常规 / 工具 + 底部分隔置底「打包与联调」），右侧顶栏与单列内容区；
+ * - 完整保留基础深浅色与特色主题互斥选中、所有 7 大分区读写能力与跨窗口状态同步。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { version as appVersion } from '../../../package.json'
@@ -17,7 +14,7 @@ import MotionSaveButton from '@/components/MotionSaveButton.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
-import { animateFlipFromState, Flip, gsap, vGsapPress } from '@/lib/gsapMotion'
+import { gsap, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import DesktopFeatures from './DesktopFeatures.vue'
 import AppManagement from './AppManagement.vue'
@@ -66,16 +63,17 @@ import {
   STYLE_THEME_MODES,
   THEME_LABELS,
   THEME_META,
-  resolveActiveRowTheme
+  resolveActiveRowTheme,
+  type StyleThemeMode
 } from '@/lib/themes'
-import { MOTION_LABELS, MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
+import { MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { translationProviderPresets } from '@/lib/desktop/providers'
 import { isDesktop } from '@/lib/desktop/desktop'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 
 /**
  * standalone：桌面版里设置独占一个窗口，窗口本身就是「框」，
- * 不能再画一层半透明遮罩，否则桌面会被整块挡住。
+ * 直接单层铺满，不画遮罩也不叠双层圆角边框。
  */
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 const windowEl = ref<HTMLElement | null>(null)
@@ -88,7 +86,7 @@ const dataStorageRef = ref<InstanceType<typeof DataStorageSettings> | null>(null
 const dataStoragePrompt = ref<QuickDataPrompt | null>(null)
 const dataStorageSummary = ref('')
 
-/* ---------- 外观联动与折叠状态 ---------- */
+/* ---------- 外观与折叠状态 ---------- */
 const activeInstrumentZone = ref<InstrumentZoneId>('surface')
 const appearanceTuningOpen = ref(false)
 const clipGroupsOpen = ref(false)
@@ -116,22 +114,46 @@ const activeSection = computed<WorkbenchSectionId>(() =>
   normalizeSettingsSection(state.ui.settingsSection)
 )
 
-/** 第一行：基础深浅色（跟随系统 / 浅色 / 深色）。 */
+/** 第一行：基础主题（跟随系统 / 浅色 / 深色）。 */
 const baseThemeOptions: SegmentedOption<ThemeMode>[] = BASE_THEME_MODES.map(value => ({
   value,
   label: THEME_LABELS[value]
 }))
 
-/** 第二行：五套特色器物主题。 */
+/** 特色主题紧凑短名与 6px 色点，保证 5 项单行整齐不折行。 */
+const STYLE_THEME_SHORT_LABELS: Record<StyleThemeMode, { label: string; swatch: string }> = {
+  midnight: { label: '星舰', swatch: '#38bdf8' },
+  mecha: { label: '琥珀', swatch: '#f59e0b' },
+  pixel: { label: '像素', swatch: '#a3e635' },
+  blueprint: { label: '蓝晒', swatch: '#60a5fa' },
+  neon: { label: '霓虹', swatch: '#f472b6' }
+}
+
+/** 第二行：五套特色主题（与基础主题严格单选互斥）。 */
 const styleThemeOptions: SegmentedOption<ThemeMode>[] = STYLE_THEME_MODES.map(value => {
   const meta = THEME_META[value]
+  const compact = STYLE_THEME_SHORT_LABELS[value]
   return {
     value,
-    label: meta.label,
+    label: compact.label,
+    swatch: compact.swatch,
     badge: meta.badge
   }
 })
-const motionOptions: { value: MotionMode; label: string }[] = MOTION_MODES.map(value => ({ value, label: MOTION_LABELS[value] }))
+
+/** 动效节奏单行 5 项紧凑短名，彻底杜绝两行折断。 */
+const MOTION_SHORT_LABELS: Record<MotionMode, string> = {
+  glide: '丝滑',
+  bounce: '弹簧',
+  sweep: '粘液',
+  focus: '聚拢',
+  flicker: '瞬切'
+}
+
+const motionOptions: SegmentedOption<MotionMode>[] = MOTION_MODES.map(value => ({
+  value,
+  label: MOTION_SHORT_LABELS[value]
+}))
 const currentMotion = computed<MotionMode>(() =>
   normalizeMotionMode(state.ui.islandAppearance.motion)
 )
@@ -183,16 +205,12 @@ function pickSection(id: WorkbenchSectionId): void {
 const disclosureTransition = computed(() =>
   state.ui.islandReducedMotion ? INSTANT_TRANSITION : activeMotionPreset.value.popTransition
 )
-const navWormTransition = computed(() =>
-  state.ui.islandReducedMotion ? INSTANT_TRANSITION : activeMotionPreset.value.pill
-)
 const navEl = ref<HTMLElement | null>(null)
 const clearBtnEl = ref<HTMLElement | null>(null)
 
 const appsVisited = ref(activeSection.value === 'apps')
 const notificationsVisited = ref(activeSection.value === 'notifications')
 let sectionTl: gsap.core.Timeline | null = null
-let wormTween: gsap.core.Timeline | null = null
 
 watch(activeSection, (next, prev) => {
   if (prev === 'apps' && next !== 'apps') {
@@ -200,17 +218,7 @@ watch(activeSection, (next, prev) => {
   }
   if (next === 'apps') appsVisited.value = true
   if (next === 'notifications') notificationsVisited.value = true
-  if (wormTween) {
-    wormTween.progress(1).kill()
-    wormTween = null
-  }
-  const worm = navEl.value?.querySelector<HTMLElement>('.nav-worm')
-  const flipState = worm && !state.ui.islandReducedMotion ? Flip.getState(worm) : null
   void nextTick(() => {
-    const nextWorm = navEl.value?.querySelector<HTMLElement>('.nav-worm')
-    if (flipState && nextWorm) {
-      wormTween = animateFlipFromState(flipState, nextWorm, navWormTransition.value, { absolute: true })
-    }
     contentEl.value?.scrollTo({ top: 0 })
     if (prev && next !== prev && !state.ui.islandReducedMotion) {
       const panels = contentEl.value?.querySelectorAll<HTMLElement>(':scope > .panel')
@@ -221,14 +229,14 @@ watch(activeSection, (next, prev) => {
           sectionTl = null
         }
         const preset = activeMotionPreset.value
-        const offsetY = preset.mode === 'flicker' ? 0 : preset.mode === 'bounce' ? 10 : 6
+        const offsetY = preset.mode === 'flicker' ? 0 : preset.mode === 'bounce' ? 8 : 5
         const tl = gsap.timeline({
           onComplete: () => { sectionTl = null }
         })
         tl.fromTo(
           activePanel,
           { opacity: 0, y: offsetY },
-          { opacity: 1, y: 0, duration: Math.min(0.16, preset.paneTransition.duration), ease: preset.paneTransition.ease, clearProps: 'transform,opacity' }
+          { opacity: 1, y: 0, duration: Math.min(0.14, preset.paneTransition.duration), ease: preset.paneTransition.ease, clearProps: 'transform,opacity' }
         )
         sectionTl = tl
       }
@@ -338,7 +346,7 @@ function onClearClick(): void {
   void clearClips()
 }
 
-/* ---------- 模型与翻译（选中常用预设自动折叠 Base URL） ---------- */
+/* ---------- 模型与翻译 ---------- */
 const translationDraft = ref({ ...state.translationSettings })
 const translationSignature = () => JSON.stringify([translationDraft.value.providerId, translationDraft.value.direction, translationDraft.value.baseUrl, translationDraft.value.model])
 const savedTranslation = ref(translationSignature())
@@ -436,7 +444,7 @@ function removeSecret(): void {
   cancelSecret()
 }
 
-/* ---------- 全局快捷键（正式接入实体键帽录制器） ---------- */
+/* ---------- 全局快捷键 ---------- */
 const shortcutDraft = ref({ ...state.shortcuts })
 const shortcutSignature = () => JSON.stringify([shortcutDraft.value.bar, shortcutDraft.value.clipboard, shortcutDraft.value.translation, shortcutDraft.value.ocr])
 const savedShortcuts = ref(shortcutSignature())
@@ -497,14 +505,13 @@ function handleKeys(event: KeyboardEvent): void {
 
 onMounted(() => {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  // 聚焦对话框容器而非导航按钮，避免程序化聚焦在鼠标打开时画出黑色焦点环；Tab 仍可进入导航。
   overlayEl.value?.focus({ preventScroll: true })
   if (isDesktop) {
     void refreshDiscoveredApps()
     void scanDiscoveredApps(false)
     void auditApplications()
   }
-  if (windowEl.value && !state.ui.islandReducedMotion) {
+  if (windowEl.value && !props.standalone && !state.ui.islandReducedMotion) {
     const preset = activeMotionPreset.value
     gsap.fromTo(
       windowEl.value,
@@ -535,7 +542,6 @@ onBeforeUnmount(() => {
   shortcutDeckRef.value?.stopRecording()
   flushAllPendingSettings(false)
   sectionTl?.kill()
-  wormTween?.kill()
   stopClearTimer()
   if (translationSavedTimer !== null) window.clearTimeout(translationSavedTimer)
   if (shortcutsSavedTimer !== null) window.clearTimeout(shortcutsSavedTimer)
@@ -555,39 +561,16 @@ onBeforeUnmount(() => {
     @keydown="handleKeys"
   >
     <div ref="windowEl" class="win" role="dialog" :aria-modal="!props.standalone" aria-labelledby="settings-title">
-      <header class="win-head" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
-        <div class="window-brand">
+      <!-- 左侧边栏：清爽单层、柔和中性灰高亮 -->
+      <aside class="sidebar">
+        <div class="window-brand" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
           <span class="brand-mark" aria-hidden="true">
-            <AppLogo :size="22" />
+            <AppLogo :size="20" />
           </span>
-          <h2 id="settings-title" class="win-title">控制中台</h2>
-          <span
-            v-if="state.ui.islandAppearance.hideFromCapture"
-            class="capture-hidden-badge"
-            role="status"
-            title="会议/录屏隐身已开启：灵动岛、设置窗口及所有子窗在共享屏幕、录屏与截图中均已隐藏，本机仍正常可见"
-          >
-            <span class="capture-hidden-dot" aria-hidden="true" />
-            会议隐身中
-          </span>
-          <span v-if="!isDesktop" class="preview-tag">网页预览</span>
+          <h2 id="settings-title" class="win-title">设置</h2>
+          <span v-if="!isDesktop" class="preview-tag">预览</span>
         </div>
 
-        <div class="head-actions" @pointerdown.stop>
-          <button
-            class="icon-btn"
-            type="button"
-            aria-label="关闭设置"
-            title="关闭设置"
-            @click="handleCloseSettings()"
-          >
-            <Icon name="close" :size="16" />
-          </button>
-        </div>
-      </header>
-
-      <div class="win-body">
-        <!-- 3 分组 · 6+1 均衡侧边导航栏 -->
         <nav ref="navEl" class="nav" aria-label="设置分区">
           <div
             v-for="group in SETTINGS_NAV_GROUPS"
@@ -595,7 +578,7 @@ onBeforeUnmount(() => {
             class="nav-group"
             :class="{ 'is-secondary': group.secondary }"
           >
-            <div class="nav-group-label">{{ group.label }}</div>
+            <div v-if="group.label" class="nav-group-label">{{ group.label }}</div>
             <button
               v-for="item in group.items"
               :key="item.id"
@@ -606,12 +589,7 @@ onBeforeUnmount(() => {
               :aria-current="activeSection === item.id ? 'page' : undefined"
               @click="pickSection(item.id)"
             >
-              <span
-                v-if="activeSection === item.id"
-                data-flip-id="settings-nav-worm"
-                class="nav-worm"
-                aria-hidden="true"
-              />
+              <Icon :name="item.icon" :size="14" class="nav-item-icon" />
               <span class="nav-label">{{ item.label }}</span>
               <span
                 v-if="item.id === 'apps' && state.discovery.pending.length"
@@ -621,12 +599,39 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </nav>
+      </aside>
+
+      <!-- 右侧主内容区 -->
+      <main class="main">
+        <header class="main-head" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
+          <div class="main-head-title-wrap">
+            <h2>{{ currentSectionLabel }}</h2>
+            <span
+              v-if="state.ui.islandAppearance.hideFromCapture"
+              class="capture-hidden-badge"
+              role="status"
+              title="会议/录屏隐身已开启：所有窗口在共享屏幕、录屏与截图中均已隐藏，本机仍正常可见"
+            >
+              <span class="capture-hidden-dot" aria-hidden="true" />
+              会议隐身中
+            </span>
+          </div>
+
+          <button
+            class="close-btn"
+            type="button"
+            aria-label="关闭设置"
+            title="关闭设置"
+            @pointerdown.stop
+            @click="handleCloseSettings()"
+          >
+            <Icon name="close" :size="14" />
+          </button>
+        </header>
 
         <section ref="contentEl" class="content scroll-y" :aria-label="currentSectionLabel">
-          <!-- 1. 外观与仪态 -->
+          <!-- 1. 外观 -->
           <div v-show="activeSection === 'appearance'" class="panel">
-            <h3 class="panel-title">外观与仪态</h3>
-
             <GsapPresence
               :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
               :animate="{ opacity: 1, y: 0 }"
@@ -655,51 +660,35 @@ onBeforeUnmount(() => {
               v-model:active-zone="activeInstrumentZone"
               v-model:tuning-open="appearanceTuningOpen"
               @dirty-change="islandDraftPending = $event"
-              @jump-orca-full="pickSection('notifications')"
             >
-              <div class="card">
-                <div class="set-row set-row-stack theme-rows-block">
-                  <span class="set-text">
-                    <span class="set-label">显示主题</span>
-                  </span>
-                  <div class="theme-rows">
-                    <div class="theme-row">
-                      <div class="theme-row-head">
-                        <span class="theme-row-title">基础深浅色</span>
-                      </div>
-                      <SegmentedControl
-                        :model-value="resolveActiveRowTheme(state.settings.theme, 'base')"
-                        :options="baseThemeOptions"
-                        name="settings-theme"
-                        label="基础深浅色"
-                        @update:model-value="onThemeChange"
-                      />
-                    </div>
-                    <div class="theme-row">
-                      <div class="theme-row-head">
-                        <span class="theme-row-title">特色主题</span>
-                      </div>
-                      <SegmentedControl
-                        :model-value="resolveActiveRowTheme(state.settings.theme, 'style')"
-                        :options="styleThemeOptions"
-                        name="settings-theme"
-                        label="特色主题"
-                        @update:model-value="onThemeChange"
-                      />
-                    </div>
-                  </div>
-                </div>
+              <div class="set-row">
+                <span class="set-label">基础主题</span>
+                <SegmentedControl
+                  :model-value="resolveActiveRowTheme(state.settings.theme, 'base')"
+                  :options="baseThemeOptions"
+                  name="settings-theme"
+                  label="基础深浅色"
+                  @update:model-value="onThemeChange"
+                />
+              </div>
+              <div class="set-row">
+                <span class="set-label">特色主题</span>
+                <SegmentedControl
+                  :model-value="resolveActiveRowTheme(state.settings.theme, 'style')"
+                  :options="styleThemeOptions"
+                  name="settings-theme"
+                  label="特色主题"
+                  @update:model-value="onThemeChange"
+                />
               </div>
               <template #motion>
-                <div data-setting-anchor="motion-selector" class="set-row set-row-stack">
-                  <span class="set-text">
-                    <span class="set-label">动态节奏</span>
-                  </span>
+                <div data-setting-anchor="motion-selector" class="set-row">
+                  <span class="set-label">动效节奏</span>
                   <SegmentedControl
                     :model-value="currentMotion"
                     :options="motionOptions"
                     name="settings-motion"
-                    label="动态效果"
+                    label="动效节奏"
                     @update:model-value="setMotion"
                   />
                 </div>
@@ -709,8 +698,6 @@ onBeforeUnmount(() => {
 
           <!-- 2. 通知与智能体 -->
           <div v-if="notificationsVisited || activeSection === 'notifications'" v-show="activeSection === 'notifications'" class="panel notifications-hub">
-            <h3 class="panel-title">通知与智能体</h3>
-
             <div data-setting-anchor="approval-agents" class="embedded-module">
               <KeepAlive>
                 <ApprovalSettings v-if="state.ui.settingsOpen" />
@@ -734,8 +721,8 @@ onBeforeUnmount(() => {
               <AppManagement @dirty-change="appsDraftPending = $event" />
             </div>
 
-            <section data-setting-anchor="shortcuts-recorder" class="shortcuts-section" aria-label="全局快捷键录制">
-              <h4 class="sub-title">全局快捷键</h4>
+            <section data-setting-anchor="shortcuts-recorder" class="sec-group shortcuts-section" aria-label="全局快捷键录制">
+              <div class="sec-title">全局快捷键</div>
               <ShortcutDeck
                 ref="shortcutDeckRef"
                 :model-value="shortcutDraft"
@@ -768,76 +755,75 @@ onBeforeUnmount(() => {
 
           <!-- 4. 剪贴板与短语 -->
           <div v-show="activeSection === 'clipboard'" class="panel">
-            <h3 class="panel-title">剪贴板与短语</h3>
-
-            <div data-setting-anchor="clipboard-core" class="card">
-              <div class="set-row">
-                <span class="set-text">
+            <div data-setting-anchor="clipboard-core" class="sec-group">
+              <div class="sec-title">记录与上限</div>
+              <div class="list-box">
+                <div class="set-row">
                   <span class="set-label">暂停记录剪贴板</span>
-                </span>
-                <MotionSwitch
-                  :checked="state.ui.paused"
-                  label="暂停记录剪贴板"
-                  @toggle="togglePause"
-                />
-              </div>
-              <div class="set-row">
-                <span class="set-text">
+                  <MotionSwitch
+                    :checked="state.ui.paused"
+                    label="暂停记录剪贴板"
+                    @toggle="togglePause"
+                  />
+                </div>
+                <div class="set-row">
                   <span class="set-label">记录新图片</span>
-                </span>
-                <MotionSwitch
-                  :checked="state.clipboardPreferences.captureImages"
-                  :disabled="savingClipboardPreferences"
-                  label="记录新图片"
-                  @toggle="toggleCaptureImages"
-                />
+                  <MotionSwitch
+                    :checked="state.clipboardPreferences.captureImages"
+                    :disabled="savingClipboardPreferences"
+                    label="记录新图片"
+                    @toggle="toggleCaptureImages"
+                  />
+                </div>
+                <div class="set-row">
+                  <label class="set-text" for="history-limit">
+                    <span class="set-label">普通记录数量上限</span>
+                    <span class="set-desc">10–5000 条，不含收藏</span>
+                  </label>
+                  <div class="limit-inline">
+                    <input
+                      id="history-limit"
+                      class="control control-sm limit-input"
+                      type="number"
+                      min="10"
+                      max="5000"
+                      :value="proposedHistoryLimit"
+                      @input="historyLimitDraft = ($event.target as HTMLInputElement).valueAsNumber; historyLimitPrompt = null"
+                    />
+                    <button
+                      class="btn btn-sm"
+                      type="button"
+                      :disabled="savingClipboardPreferences || !Number.isInteger(proposedHistoryLimit) || proposedHistoryLimit < 10 || proposedHistoryLimit > 5000"
+                      @click="applyHistoryLimit"
+                    >
+                      {{ historyLimitPrompt ? '确认应用' : '应用上限' }}
+                    </button>
+                  </div>
+                </div>
+                <div v-if="(historyLimitDraft !== null && !historyLimitPrompt) || clipboardFeedback || historyLimitPrompt" class="row-feedback">
+                  <p v-if="historyLimitDraft !== null && !historyLimitPrompt" class="hint hint-flush" role="status">
+                    {{ Number.isInteger(proposedHistoryLimit) && proposedHistoryLimit >= 10 && proposedHistoryLimit <= 5000 ? '数量上限尚未应用' : '请输入 10–5000 之间的整数' }}
+                  </p>
+                  <p v-else-if="clipboardFeedback" class="hint hint-flush" role="status">{{ clipboardFeedback }}</p>
+                  <p v-if="historyLimitPrompt" class="hint hint-flush limit-alert" role="alert">
+                    <span>将删除最旧的 {{ historyLimitPrompt.removed }} 条普通记录，不会删除收藏。</span>
+                    <button class="btn btn-sm" type="button" @click="historyLimitPrompt = null">取消</button>
+                  </p>
+                </div>
               </div>
-              <div class="set-row">
-                <label class="set-text" for="history-limit">
-                  <span class="set-label">普通记录数量上限</span>
-                  <span class="set-desc">10–5000 条，不含收藏</span>
-                </label>
-                <input
-                  id="history-limit"
-                  class="control"
-                  style="width: 92px"
-                  type="number"
-                  min="10"
-                  max="5000"
-                  :value="proposedHistoryLimit"
-                  @input="historyLimitDraft = ($event.target as HTMLInputElement).valueAsNumber; historyLimitPrompt = null"
-                />
-                <button
-                  class="btn btn-sm"
-                  type="button"
-                  :disabled="savingClipboardPreferences || !Number.isInteger(proposedHistoryLimit) || proposedHistoryLimit < 10 || proposedHistoryLimit > 5000"
-                  @click="applyHistoryLimit"
-                >
-                  {{ historyLimitPrompt ? '确认应用' : '应用上限' }}
-                </button>
-              </div>
-              <p v-if="historyLimitDraft !== null && !historyLimitPrompt" class="hint" role="status">
-                {{ Number.isInteger(proposedHistoryLimit) && proposedHistoryLimit >= 10 && proposedHistoryLimit <= 5000 ? '数量上限尚未应用' : '请输入 10–5000 之间的整数' }}
-              </p>
-              <p v-else-if="clipboardFeedback" class="hint" role="status">{{ clipboardFeedback }}</p>
-              <p v-if="historyLimitPrompt" class="hint" role="alert">
-                将删除最旧的 {{ historyLimitPrompt.removed }} 条普通记录，不会删除收藏。
-                <button class="btn btn-sm" type="button" @click="historyLimitPrompt = null">取消</button>
-              </p>
             </div>
 
-            <div data-setting-anchor="clipboard-groups">
+            <div data-setting-anchor="clipboard-groups" class="disclosure-stack">
               <SettingsDisclosure
                 v-model="clipGroupsOpen"
                 title="历史记录分组"
                 :summary="`${state.groups.length} 个分组 · ${state.clips.length} 条记录`"
               >
-                <label class="field-label" for="new-clip-group">新分组名称</label>
-                <div class="secret-edit">
-                  <input id="new-clip-group" v-model="newGroup" class="control" maxlength="40" placeholder="例如：工作资料" @keydown.enter.prevent="addGroup" />
+                <div class="group-add-bar">
+                  <input id="new-clip-group" v-model="newGroup" class="control control-sm" maxlength="40" placeholder="新分组名称，例如：工作资料" aria-label="新分组名称" @keydown.enter.prevent="addGroup" />
                   <button class="btn btn-sm" type="button" :disabled="!isDesktop || !newGroup.trim()" @click="addGroup">添加分组</button>
                 </div>
-                <div class="card">
+                <div class="group-list-inner">
                   <div v-for="group in state.groups" :key="group" class="group-row">
                     <span class="group-name">{{ group }}</span>
                     <span v-if="group === '未分组'" class="tag tag-muted">默认组</span>
@@ -861,12 +847,11 @@ onBeforeUnmount(() => {
                 title="常用短语分组"
                 :summary="`${state.snippetGroups.length} 个分组 · ${state.snippets.length} 条短语`"
               >
-                <label class="field-label" for="new-snippet-group">新短语分组名称</label>
-                <div class="secret-edit">
-                  <input id="new-snippet-group" v-model="newSnippetGroup" class="control" maxlength="40" placeholder="例如：快捷回复、常用脚本" @keydown.enter.prevent="addSnippetGroup" />
+                <div class="group-add-bar">
+                  <input id="new-snippet-group" v-model="newSnippetGroup" class="control control-sm" maxlength="40" placeholder="新短语分组名称，例如：常用脚本" aria-label="新短语分组名称" @keydown.enter.prevent="addSnippetGroup" />
                   <button class="btn btn-sm" type="button" :disabled="!newSnippetGroup.trim()" @click="addSnippetGroup">添加分组</button>
                 </div>
-                <div class="card">
+                <div class="group-list-inner">
                   <div v-for="group in state.snippetGroups" :key="group" class="group-row">
                     <span class="group-name">{{ group }}</span>
                     <span v-if="group === '未分组'" class="tag tag-muted">默认组</span>
@@ -894,7 +879,7 @@ onBeforeUnmount(() => {
               </span>
               <button
                 ref="clearBtnEl"
-                class="btn btn-danger"
+                class="btn btn-sm btn-danger"
                 :class="{ 'is-confirming': confirmingClear }"
                 type="button"
                 @click="onClearClick"
@@ -906,140 +891,143 @@ onBeforeUnmount(() => {
 
           <!-- 5. 模型与翻译 -->
           <div v-show="activeSection === 'translation'" class="panel">
-            <h3 class="panel-title">模型与翻译</h3>
+            <div data-setting-anchor="translation-core" class="sec-group">
+              <div class="sec-title">模型配置</div>
+              <div class="list-box list-box-padded">
+                <div class="field-grid">
+                  <div class="field">
+                    <span class="field-label">服务商</span>
+                    <ThemedSelect
+                      :model-value="translationDraft.providerId"
+                      :options="providerOptions"
+                      aria-label="翻译服务商"
+                      @change="onProviderChange"
+                    />
+                  </div>
 
-            <div data-setting-anchor="translation-core" class="field-grid">
-              <div class="field">
-                <span class="field-label">服务商</span>
-                <ThemedSelect
-                  :model-value="translationDraft.providerId"
-                  :options="providerOptions"
-                  aria-label="翻译服务商"
-                  @change="onProviderChange"
-                />
-              </div>
+                  <div class="field">
+                    <span class="field-label">默认翻译方向</span>
+                    <ThemedSelect
+                      :model-value="translationDraft.direction"
+                      :options="directionOptions"
+                      aria-label="默认翻译方向"
+                      @change="onDirectionChange"
+                    />
+                  </div>
 
-              <div class="field">
-                <span class="field-label">默认翻译方向</span>
-                <ThemedSelect
-                  :model-value="translationDraft.direction"
-                  :options="directionOptions"
-                  aria-label="默认翻译方向"
-                  @change="onDirectionChange"
-                />
-              </div>
-
-              <label class="field field-wide">
-                <span class="field-label">模型</span>
-                <input
-                  v-model="translationDraft.model"
-                  class="control"
-                  type="text"
-                  spellcheck="false"
-                  placeholder="填写服务商提供的模型名"
-                />
-              </label>
-
-              <div v-if="isPresetProvider && !showBaseUrlInput" class="field field-wide preset-endpoint-row">
-                <span class="preset-endpoint-text">
-                  接口：<code>{{ compactBaseUrlHost }}</code>
-                </span>
-                <button type="button" class="btn btn-sm" @click="customBaseUrlOpen = true">
-                  修改接口
-                </button>
-              </div>
-              <label v-else class="field field-wide">
-                <span class="field-label">
-                  接口地址
-                  <button
-                    v-if="isPresetProvider"
-                    type="button"
-                    class="inline-link-btn"
-                    @click="customBaseUrlOpen = false"
-                  >
-                    收起
-                  </button>
-                </span>
-                <input
-                  v-model="translationDraft.baseUrl"
-                  class="control"
-                  type="text"
-                  spellcheck="false"
-                  placeholder="https://api.example.com/v1"
-                />
-              </label>
-            </div>
-
-            <div class="save-row">
-              <p role="status" :class="{ error: translationError }">
-                {{ translationDirty ? '未保存' : translationFeedback }}
-                <span v-if="translationDirty && translationError"> · {{ translationFeedback }}</span>
-              </p>
-              <MotionSaveButton
-                label="保存模型设置"
-                :busy="translationBusy"
-                :done="translationSaved"
-                :disabled="translationBusy || !isDesktop || !translationDraft.baseUrl.trim() || !translationDraft.model.trim()"
-                @click="saveTranslation"
-              />
-            </div>
-
-            <div class="card">
-              <div class="set-row">
-                <span class="set-text">
-                  <span class="set-label">API 密钥</span>
-                  <span class="set-desc">存本机凭据管理器</span>
-                </span>
-                <span class="tag" :class="secretSaved ? 'tag-ok' : 'tag-muted'">
-                  {{ secretSaved ? '已保存' : '未保存' }}
-                </span>
-              </div>
-
-              <div class="secret-actions">
-                <template v-if="secretSaved">
-                  <button class="btn btn-sm" type="button" :disabled="!isDesktop" @click="editSecret">替换密钥</button>
-                  <button class="btn btn-sm btn-quiet-danger" type="button" :disabled="!isDesktop" @click="removeSecret">删除密钥</button>
-                </template>
-                <button v-else class="btn btn-sm btn-accent" type="button" :disabled="!isDesktop" @click="editSecret">设置密钥</button>
-              </div>
-
-              <GsapPresence
-                :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
-                :animate="{ opacity: 1, y: 0 }"
-                :exit="state.ui.islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }"
-                :transition="disclosureTransition"
-              >
-                <div v-if="secretEditing" key="secret-edit" class="secret-edit">
-                  <label class="field">
-                    <span class="field-label">新 API 密钥</span>
+                  <label class="field field-wide">
+                    <span class="field-label">模型</span>
                     <input
-                      v-model="secretDraft"
+                      v-model="translationDraft.model"
                       class="control"
-                      type="password"
-                      aria-label="API 密钥"
-                      placeholder="粘贴密钥"
-                      autocomplete="off"
+                      type="text"
                       spellcheck="false"
-                      @keydown.enter.prevent="saveSecret"
+                      placeholder="填写服务商提供的模型名"
                     />
                   </label>
-                  <MotionSaveButton
-                    label="保存"
-                    variant="accent"
-                    :busy="secretBusy"
-                    :disabled="secretDraft.length === 0 || !isDesktop || secretBusy"
-                    @click="saveSecret"
-                  />
-                  <button class="btn btn-sm" type="button" :disabled="secretBusy" @click="cancelSecret">取消</button>
+
+                  <div v-if="isPresetProvider && !showBaseUrlInput" class="field field-wide preset-endpoint-row">
+                    <span class="preset-endpoint-text">
+                      接口：<code>{{ compactBaseUrlHost }}</code>
+                    </span>
+                    <button type="button" class="btn btn-sm" @click="customBaseUrlOpen = true">
+                      修改接口
+                    </button>
+                  </div>
+                  <label v-else class="field field-wide">
+                    <span class="field-label">
+                      接口地址
+                      <button
+                        v-if="isPresetProvider"
+                        type="button"
+                        class="inline-link-btn"
+                        @click="customBaseUrlOpen = false"
+                      >
+                        收起
+                      </button>
+                    </span>
+                    <input
+                      v-model="translationDraft.baseUrl"
+                      class="control"
+                      type="text"
+                      spellcheck="false"
+                      placeholder="https://api.example.com/v1"
+                    />
+                  </label>
                 </div>
-              </GsapPresence>
+
+                <div class="save-row">
+                  <p role="status" :class="{ error: translationError }">
+                    {{ translationDirty ? '未保存' : translationFeedback }}
+                    <span v-if="translationDirty && translationError"> · {{ translationFeedback }}</span>
+                  </p>
+                  <MotionSaveButton
+                    label="保存模型设置"
+                    :busy="translationBusy"
+                    :done="translationSaved"
+                    :disabled="translationBusy || !isDesktop || !translationDraft.baseUrl.trim() || !translationDraft.model.trim()"
+                    @click="saveTranslation"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="sec-group">
+              <div class="sec-title">凭据安全</div>
+              <div class="list-box">
+                <div class="set-row">
+                  <span class="set-text">
+                    <span class="set-label">API 密钥</span>
+                    <span class="set-desc">存本机凭据管理器</span>
+                  </span>
+                  <div class="secret-inline-actions">
+                    <span class="tag" :class="secretSaved ? 'tag-ok' : 'tag-muted'">
+                      {{ secretSaved ? '已保存' : '未保存' }}
+                    </span>
+                    <template v-if="secretSaved">
+                      <button class="btn btn-sm" type="button" :disabled="!isDesktop" @click="editSecret">替换密钥</button>
+                      <button class="btn btn-sm btn-quiet-danger" type="button" :disabled="!isDesktop" @click="removeSecret">删除</button>
+                    </template>
+                    <button v-else class="btn btn-sm btn-accent" type="button" :disabled="!isDesktop" @click="editSecret">设置密钥</button>
+                  </div>
+                </div>
+
+                <GsapPresence
+                  :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
+                  :animate="{ opacity: 1, y: 0 }"
+                  :exit="state.ui.islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }"
+                  :transition="disclosureTransition"
+                >
+                  <div v-if="secretEditing" key="secret-edit" class="secret-edit secret-edit-drawer">
+                    <label class="field">
+                      <span class="field-label">新 API 密钥</span>
+                      <input
+                        v-model="secretDraft"
+                        class="control control-sm"
+                        type="password"
+                        aria-label="API 密钥"
+                        placeholder="粘贴密钥"
+                        autocomplete="off"
+                        spellcheck="false"
+                        @keydown.enter.prevent="saveSecret"
+                      />
+                    </label>
+                    <MotionSaveButton
+                      label="保存"
+                      variant="accent"
+                      :busy="secretBusy"
+                      :disabled="secretDraft.length === 0 || !isDesktop || secretBusy"
+                      @click="saveSecret"
+                    />
+                    <button class="btn btn-sm" type="button" :disabled="secretBusy" @click="cancelSecret">取消</button>
+                  </div>
+                </GsapPresence>
+              </div>
             </div>
           </div>
 
           <!-- 6. 系统与数据 -->
           <div v-show="activeSection === 'system'" class="panel">
-            <h3 class="panel-title">系统与数据</h3>
-
             <GsapPresence
               :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
               :animate="{ opacity: 1, y: 0 }"
@@ -1065,60 +1053,54 @@ onBeforeUnmount(() => {
 
             <SystemStartupUpdatePanel />
 
-            <div data-setting-anchor="system-storage">
-              <SettingsDisclosure
-                v-model="systemStorageOpen"
-                title="数据目录与旧数据迁移"
-                :summary="dataStorageSummary || '跨版本共享目录'"
-                :badge="dataStoragePrompt ? '发现待迁移数据' : ''"
-              >
-                <DataStorageSettings
-                  ref="dataStorageRef"
-                  :blocked="islandDraftPending || appsDraftPending"
-                  @quick-prompt="dataStoragePrompt = $event"
-                  @summary-change="dataStorageSummary = $event"
-                />
-              </SettingsDisclosure>
-            </div>
+            <div class="disclosure-stack">
+              <div data-setting-anchor="system-storage">
+                <SettingsDisclosure
+                  v-model="systemStorageOpen"
+                  title="数据目录与旧数据迁移"
+                  :summary="dataStorageSummary || '跨版本共享目录'"
+                  :badge="dataStoragePrompt ? '发现待迁移数据' : ''"
+                >
+                  <DataStorageSettings
+                    ref="dataStorageRef"
+                    :blocked="islandDraftPending || appsDraftPending"
+                    @quick-prompt="dataStoragePrompt = $event"
+                    @summary-change="dataStorageSummary = $event"
+                  />
+                </SettingsDisclosure>
+              </div>
 
-            <div data-setting-anchor="system-backup">
-              <SettingsDisclosure
-                v-model="systemBackupOpen"
-                title="配置导出与备份恢复"
-                :summary="`${state.apps.length} 应用 · ${state.categories.length} 分类`"
-              >
-                <ConfigBackup :blocked="islandDraftPending || appsDraftPending" />
-              </SettingsDisclosure>
+              <div data-setting-anchor="system-backup">
+                <SettingsDisclosure
+                  v-model="systemBackupOpen"
+                  title="配置导出与备份恢复"
+                  :summary="`${state.apps.length} 应用 · ${state.categories.length} 分类`"
+                >
+                  <ConfigBackup :blocked="islandDraftPending || appsDraftPending" />
+                </SettingsDisclosure>
+              </div>
             </div>
 
             <p class="about">DesktopHub Lite v{{ appVersion }}</p>
           </div>
 
-          <!-- 7. 开发者分组（次级置底）：打包与联调 -->
+          <!-- 7. 底部分隔置底项：打包与联调 -->
           <div v-if="activeSection === 'pack' && state.ui.settingsOpen" data-setting-anchor="pack-console" class="panel embedded-module-wrap">
             <PackSettings />
           </div>
         </section>
-      </div>
+      </main>
       <InlineToastBar :items="state.toasts" />
     </div>
   </div>
 </template>
 
 <style scoped>
-.head-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
 .general-quick-banner {
-  margin: 10px 0 14px;
-  padding: 11px 13px;
+  padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface-2);
+  border: 1px solid var(--w-line-strong, var(--line-strong));
+  background: var(--w-surface, var(--surface));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1134,20 +1116,20 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 
-.general-quick-copy strong { font-size: 13px; }
+.general-quick-copy strong { font-size: 12.5px; }
 .general-quick-copy .hint { margin: 0; }
 
 .capture-hidden-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
+  height: 20px;
   padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent, var(--text)) 32%, var(--line));
-  background: color-mix(in srgb, var(--accent, var(--text)) 9%, var(--surface-2));
-  color: var(--text-2);
-  font-size: 11.5px;
+  border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
+  background: var(--success-weak);
+  color: var(--success);
+  font-size: 11px;
   font-weight: 550;
   white-space: nowrap;
   flex: none;
@@ -1160,95 +1142,95 @@ onBeforeUnmount(() => {
   background: var(--success);
 }
 
-.theme-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  width: 100%;
-}
-
-.theme-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.theme-row + .theme-row {
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.theme-row-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.theme-row-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.theme-row-hint {
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.embedded-module :deep(.panel) {
-  padding: 0;
-}
-
+.embedded-module :deep(.panel),
 .embedded-module-wrap :deep(.panel) {
   padding: 0;
 }
 
-.notifications-hub .embedded-module + .embedded-module,
-.notifications-hub .embedded-module {
-  margin-top: 14px;
-}
-
 .hidden-summary-strip {
-  margin-bottom: 12px;
   padding: 8px 12px;
-  border-radius: var(--ctrl-radius, 9px);
-  border: 1px solid var(--line);
-  background: var(--well-bg, var(--surface-2));
+  border-radius: 8px;
+  border: 1px solid var(--w-line, var(--line));
+  background: var(--w-surface, var(--surface));
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--w-text-2, var(--text-2));
 }
 
 .shortcuts-section {
-  margin-top: 20px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+
+.limit-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.limit-input {
+  width: 84px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.row-feedback {
+  padding: 8px 14px;
+  border-top: 1px solid var(--w-line, var(--line));
+  background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
+}
+
+.limit-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.disclosure-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.group-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.group-list-inner {
+  margin: 0 -14px -12px;
+  border-top: 1px solid var(--w-line, var(--line));
+}
+
+.group-list-inner > .group-row + .group-row {
+  border-top: 1px solid var(--w-line, var(--line));
 }
 
 .preset-endpoint-row {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 11px;
-  border-radius: var(--ctrl-radius, 9px);
-  border: 1px dashed var(--line-strong);
-  background: var(--well-bg, var(--surface-2));
+  padding: 7px 10px;
+  border-radius: var(--ctrl-radius, 8px);
+  border: 1px dashed var(--w-line-strong, var(--line-strong));
+  background: var(--w-well, var(--well-bg));
   gap: 10px;
   flex-wrap: wrap;
 }
 
 .preset-endpoint-text {
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--w-text-2, var(--text-2));
 }
 
 .preset-endpoint-text code {
   font-family: var(--font-mono);
   font-size: 11.5px;
-  color: var(--text);
+  color: var(--w-text, var(--text));
 }
 
 .inline-link-btn {
@@ -1256,9 +1238,21 @@ onBeforeUnmount(() => {
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--accent, var(--text));
+  color: var(--w-accent, var(--accent));
   font-size: 11.5px;
   cursor: pointer;
   text-decoration: underline;
+}
+
+.secret-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.secret-edit-drawer {
+  border-top: 1px solid var(--w-line, var(--line));
+  background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
 }
 </style>

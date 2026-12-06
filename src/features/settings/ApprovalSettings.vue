@@ -65,33 +65,59 @@ onBeforeUnmount(() => { disposed = true; stop?.() })
 </script>
 
 <template>
-  <section class="panel" aria-label="智能体连接">
-    <h3 class="panel-title">智能体连接</h3>
-    <div class="set-row">
-      <span class="set-label">本机智能体</span>
-      <button class="btn" type="button" :disabled="reading || !!installing || !isDesktop" @click="detect">{{ rows.length ? '重新检测' : '检测本机智能体' }}</button>
-    </div>
-    <p v-if="!isDesktop" class="hint">桌面版可用</p>
-    <p v-else-if="reading" class="hint" role="status">正在检测本机应用…</p>
-    <p v-if="error" class="inline-feedback error" role="alert">{{ error }}</p>
-    <div v-for="{ agent, row } in entries" :key="agent" class="set-row">
-      <div class="set-text">
-        <strong class="set-label">{{ names[agent] }}</strong>
-        <span v-if="connected.has(agent)" class="tag tag-ok" role="status">已连接</span>
-        <span v-if="installing === agent" class="set-desc" role="status">正在更新…</span>
-        <span v-else-if="row && (!connected.has(agent) || row.state !== 'registered' || agent === 'dsh' || agent === 'orca')" class="set-desc" role="status">{{ row.detail }}</span>
-        <span v-else-if="!connected.has(agent)" class="set-desc">尚未检测</span>
+  <section class="sec-group" aria-label="智能体连接">
+    <div class="sec-title">智能体连接</div>
+    <div class="list-box">
+      <div class="set-row">
+        <span class="set-label">本机智能体</span>
+        <button class="btn btn-sm" type="button" :disabled="reading || !!installing || !isDesktop" @click="detect">{{ rows.length ? '重新检测' : '检测本机智能体' }}</button>
       </div>
-      <button v-if="row && (row.state === 'available' || row.state === 'repair')" class="btn" type="button"
-        :disabled="reading || !!installing" :aria-label="(row.state === 'repair' ? '更新接入：' : agent === 'orca' ? '启用监听：' : '添加钩子：') + names[agent]"
-        @click="connect(row)">{{ row.state === 'repair' ? '更新接入' : agent === 'orca' ? '启用监听' : '添加钩子' }}</button>
-      <button v-else-if="row && agent === 'orca' && row.state === 'registered'" class="btn" type="button"
-        :disabled="reading || !!installing" aria-label="停用监听：Orca"
-        @click="disconnect(row)">停用监听</button>
+      <div v-if="!isDesktop || reading" class="row-note">
+        <p v-if="!isDesktop" class="hint hint-flush">桌面版可用</p>
+        <p v-else class="hint hint-flush" role="status">正在检测本机应用…</p>
+      </div>
+      <div v-for="{ agent, row } in entries" :key="agent" class="set-row">
+        <div class="set-text">
+          <div class="agent-title-line">
+            <strong class="set-label">{{ names[agent] }}</strong>
+            <span v-if="connected.has(agent)" class="tag tag-ok" role="status">已连接</span>
+          </div>
+          <span v-if="installing === agent" class="set-desc" role="status">正在更新…</span>
+          <span v-else-if="row && (!connected.has(agent) || row.state !== 'registered' || agent === 'dsh' || agent === 'orca')" class="set-desc" role="status">{{ row.detail }}</span>
+          <span v-else-if="!connected.has(agent)" class="set-desc">尚未检测</span>
+        </div>
+        <div class="agent-trail">
+          <button v-if="row && (row.state === 'available' || row.state === 'repair')" class="btn btn-sm" type="button"
+            :disabled="reading || !!installing" :aria-label="(row.state === 'repair' ? '更新接入：' : agent === 'orca' ? '启用监听：' : '添加钩子：') + names[agent]"
+            @click="connect(row)">{{ row.state === 'repair' ? '更新接入' : agent === 'orca' ? '启用监听' : '添加钩子' }}</button>
+          <button v-else-if="row && agent === 'orca' && row.state === 'registered'" class="btn btn-sm" type="button"
+            :disabled="reading || !!installing" aria-label="停用监听：Orca"
+            @click="disconnect(row)">停用监听</button>
+        </div>
+      </div>
     </div>
+    <p v-if="error" class="inline-feedback error" role="alert">{{ error }}</p>
   </section>
 </template>
 
 <style scoped>
-.set-text .tag { align-self: flex-start; }
+.row-note {
+  padding: 6px 14px;
+  border-top: 1px solid var(--w-line, var(--line));
+}
+.agent-title-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.agent-title-line .set-label {
+  font-weight: 500;
+}
+.agent-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
 </style>

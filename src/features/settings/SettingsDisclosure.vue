@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /**
  * 通用实时状态摘要折叠器（SettingsDisclosure）：
- * - 收起状态下在右侧以 `tabular-nums` 清晰呈现当前真实状态摘要（例如 `100% · 320/450ms`、`3 个分组`），
- *   让低频项不再占据首屏空间，又无需点开即可一眼读懂配置状态；
- * - 支持受控 `modelValue` 与非受控 `defaultOpen` 双模式，方便 Ctrl+K 搜索直达或快捷迁移按钮自动展开。
+ * - 与单层列表盒 `.list-box` 视觉完全统一（10px 圆角 + 1px 发丝线）；
+ * - 收起态右侧以等宽字体呈现实时摘要，展开后直接衔接单列列表行。
  */
 import { computed, ref, useId } from 'vue'
 import Icon from '@/components/Icon.vue'
@@ -72,29 +71,27 @@ function toggle(): void {
 
 <style scoped>
 .settings-disclosure {
-  border: 1px solid var(--line);
-  border-radius: var(--ctrl-radius, 11px);
-  background: var(--well-bg, var(--surface-2));
-  margin: 12px 0;
+  border: 1px solid var(--w-line, var(--line));
+  border-radius: var(--bench-radius, 10px);
+  background: var(--w-surface, var(--surface));
   overflow: hidden;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: border-color 140ms ease;
 }
 
 .settings-disclosure.is-open {
-  border-color: var(--line-strong);
-  background: color-mix(in srgb, var(--surface) 76%, var(--well-bg, var(--surface-2)));
+  border-color: var(--w-line-strong, var(--line-strong));
 }
 
 .disclosure-trigger {
   width: 100%;
-  min-height: 46px;
-  padding: 10px 14px;
+  min-height: 44px;
+  padding: 8px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   text-align: left;
-  color: var(--text);
+  color: var(--w-text, var(--text));
   cursor: pointer;
   background: transparent;
   border: 0;
@@ -102,7 +99,7 @@ function toggle(): void {
 }
 
 .disclosure-trigger:hover {
-  background: var(--hover);
+  background: var(--w-hover, var(--hover));
 }
 
 .disclosure-lead {
@@ -110,7 +107,7 @@ function toggle(): void {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .disclosure-title-row {
@@ -121,9 +118,9 @@ function toggle(): void {
 }
 
 .disclosure-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--w-text, var(--text));
 }
 
 .disclosure-badge {
@@ -131,15 +128,15 @@ function toggle(): void {
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent, var(--text)) 35%, var(--line));
-  background: color-mix(in srgb, var(--accent, var(--text)) 11%, transparent);
-  color: var(--accent, var(--text));
+  border: 1px solid color-mix(in srgb, var(--w-accent, var(--accent)) 32%, transparent);
+  background: color-mix(in srgb, var(--w-accent, var(--accent)) 12%, transparent);
+  color: var(--w-accent, var(--accent));
   white-space: nowrap;
 }
 
 .disclosure-desc {
-  font-size: 11.5px;
-  color: var(--text-3);
+  font-size: 11px;
+  color: var(--w-text-3, var(--text-3));
   line-height: 1.45;
 }
 
@@ -148,18 +145,18 @@ function toggle(): void {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: 48%;
+  max-width: 52%;
 }
 
 .disclosure-summary {
-  font-size: 11.5px;
+  font-size: 11px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--text-2);
-  padding: 2px 8px;
+  color: var(--w-text-2, var(--text-2));
+  padding: 2px 7px;
   border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid var(--w-line, var(--line));
+  background: var(--w-well, var(--well-bg));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -169,20 +166,20 @@ function toggle(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  color: var(--text-2);
+  width: 20px;
+  height: 20px;
+  color: var(--w-text-3, var(--text-3));
   transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms ease;
 }
 
 .disclosure-chevron.is-rotated {
   transform: rotate(180deg);
-  color: var(--text);
+  color: var(--w-text, var(--text));
 }
 
 .disclosure-panel {
-  padding: 4px 14px 14px;
-  border-top: 1px solid var(--line);
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--w-line, var(--line));
 }
 
 @media (prefers-reduced-motion: reduce) {

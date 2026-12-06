@@ -230,7 +230,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="panel">
-    <h3 class="panel-title">打包与联调</h3>
     <p v-if="loading" class="hint loading-inline" role="status">
       <span class="bars-loader" aria-hidden="true">
         <i
@@ -242,8 +241,10 @@ onBeforeUnmount(() => {
       正在读取当前配置…
     </p>
 
-    <h4 class="sub-title">云打包配置</h4>
-    <div class="field-grid">
+    <div class="sec-group">
+      <div class="sec-title">云打包配置</div>
+      <div class="list-box list-box-padded">
+        <div class="field-grid">
       <label class="field field-wide">
         <span class="field-label">项目目录</span>
         <span class="path-row">
@@ -298,13 +299,13 @@ onBeforeUnmount(() => {
         />
         <span class="hint hint-flush">仅远程联调生效，每行一路径</span>
       </label>
+        </div>
+      </div>
     </div>
 
-    <div class="card auto-install-card">
+    <div class="list-box auto-install-card">
       <div class="set-row">
-        <span class="set-text">
-          <span class="set-label">打包完成后自动装机</span>
-        </span>
+        <span class="set-label">打包完成后自动装机</span>
         <MotionSwitch
           :checked="draft.autoInstall"
           :disabled="saving"
@@ -314,22 +315,26 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <h4 class="sub-title">ADB 联调</h4>
-    <div class="field-grid">
-      <label class="field field-wide">
-        <span class="field-label">默认反向转发端口</span>
-        <span class="port-row">
-          <input
-            v-model.number="draft.reversePort"
-            class="control port-control"
-            type="number"
-            min="1"
-            max="65535"
-            placeholder="11034"
-          />
-          <span class="hint">默认 11034</span>
-        </span>
-      </label>
+    <div class="sec-group">
+      <div class="sec-title">ADB 联调</div>
+      <div class="list-box list-box-padded">
+        <div class="field-grid">
+          <label class="field field-wide">
+            <span class="field-label">默认反向转发端口</span>
+            <span class="port-row">
+              <input
+                v-model.number="draft.reversePort"
+                class="control control-sm port-control"
+                type="number"
+                min="1"
+                max="65535"
+                placeholder="11034"
+              />
+              <span class="hint">默认 11034</span>
+            </span>
+          </label>
+        </div>
+      </div>
     </div>
 
     <details class="advanced-group">

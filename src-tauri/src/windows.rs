@@ -27,7 +27,7 @@ pub const WINDOW_STATE_FILE: &str = "window-state.json";
 /// 弹层与图标条之间的间距（逻辑像素）。
 const POP_GAP: f64 = 10.0;
 /// 图标条离工作区边缘的默认距离（逻辑像素）。
-const SETTINGS_SIZE: (f64, f64) = (760.0, 560.0);
+const SETTINGS_SIZE: (f64, f64) = (760.0, 600.0);
 /// 贴顶形态（notch / split）拖回屏幕顶沿时的顶边磁吸阈值（逻辑像素）。
 pub const TOP_DOCK_SNAP_LOGICAL: f64 = 24.0;
 /// 拖回屏幕顶沿且接近默认停靠横坐标时的水平归锚阈值（逻辑像素）。
@@ -803,7 +803,7 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
         .disable_drag_drop_handler()
         .inner_size(SETTINGS_SIZE.0, SETTINGS_SIZE.1)
         .decorations(false)
-        .transparent(true)
+        .transparent(false)
         .resizable(false)
         .shadow(true)
         .visible(false)

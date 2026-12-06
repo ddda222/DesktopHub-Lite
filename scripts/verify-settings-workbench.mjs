@@ -55,16 +55,17 @@ function loadLocalTsModule(relativePath) {
 
 const appearanceSyncMod = loadLocalTsModule('../src/features/settings/appearanceSync.ts')
 
-test('6+1 三分组结构：移除空壳调音台 Tab，打包与联调降级置底', () => {
+test('6+1 三分组结构：清爽「常规 / 工具」分组，打包与联调分隔置底且去中二命名', () => {
   const groups = sectionsMod.SETTINGS_NAV_GROUPS
   const items = sectionsMod.SETTINGS_NAV_ITEMS
   assert.equal(groups.length, 3)
   assert.equal(items.length, 7)
   assert.deepEqual(
     Array.from(groups, g => g.label),
-    ['核心驾驶舱', '工具与数据', '开发者']
+    ['常规', '工具', '']
   )
   assert.equal(groups[2].secondary, true)
+  assert.equal(items[0].label, '外观')
   assert.deepEqual(
     Array.from(items, i => i.id),
     ['appearance', 'notifications', 'apps', 'clipboard', 'translation', 'system', 'pack']
@@ -491,10 +492,44 @@ test('应用网格显示名称开关：整行可点、即时生效、隐藏名�
   }
 })
 
+test('设置页极简重构守护：无中二标题、无三重蓝框、外观页无 Orca/方案 A/Bento 空盒、独立窗单层无重影', () => {
+  const settingsWindowSrc = readFileSync(new URL('../src/features/settings/SettingsWindow.vue', import.meta.url), 'utf8')
+  const sectionsSrc = readFileSync(new URL('../src/features/settings/settingsSections.ts', import.meta.url), 'utf8')
+  const desktopFeaturesSrc = readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
+  const orcaPanelSrc = readFileSync(new URL('../src/features/settings/OrcaWechatPanel.vue', import.meta.url), 'utf8')
+  const settingsCss = readFileSync(new URL('../src/features/settings/settings.css', import.meta.url), 'utf8')
+  const windowsRs = readFileSync(new URL('../src-tauri/src/windows.rs', import.meta.url), 'utf8')
+
+  // 侧栏与标题去中二、去三重蓝框
+  assert.equal(settingsWindowSrc.includes('控制中台'), false, '顶栏不应再出现「控制中台」')
+  assert.equal(settingsWindowSrc.includes('nav-worm'), false, '侧栏不应再渲染左粗蓝竖条 nav-worm')
+  assert.equal(sectionsSrc.includes('核心驾驶舱'), false, '侧栏分组不应再出现「核心驾驶舱」')
+  assert.equal(sectionsSrc.includes('外观与仪态'), false, '侧栏项应精简为「外观」')
+  assert.equal(sectionsSrc.includes('开发者'), false, '侧栏分组不应再出现「开发者」')
+
+  // 外观页去 Bento 空盒、去方案 A、去 Orca 重复项
+  assert.equal(desktopFeaturesSrc.includes('方案 A'), false, '外观页严禁再出现内部黑话「方案 A」')
+  assert.equal(desktopFeaturesSrc.includes('bento-split-row'), false, '外观页不应再使用 Bento 非对称双列空盒')
+  assert.equal(desktopFeaturesSrc.includes('bento-quick-specs'), false, '外观页不应再保留只读黑盒 quick-specs')
+  assert.equal(desktopFeaturesSrc.includes('胶囊显示 Orca 双账号状态环'), false, '外观页不应重复出现 Orca 状态环开关')
+  assert.equal(desktopFeaturesSrc.includes('前往通知与智能体'), false, '外观页不应重复出现 Orca 跳转卡片')
+  assert.ok(orcaPanelSrc.includes('胶囊显示 Orca 双账号状态环'), 'Orca 状态环开关应唯一保留在通知与智能体页')
+
+  // 独立设置窗单层干净边缘守护
+  assert.ok(
+    /pub fn ensure_settings[\s\S]*?\.transparent\(false\)/.test(windowsRs),
+    'Rust 独立设置窗应使用 transparent(false) 避免 DWM 双层圆角重影'
+  )
+  assert.ok(
+    /\.settings-ui\.is-standalone\s+\.win\s*\{[\s\S]*?border-radius:\s*0/.test(settingsCss),
+    '独立设置窗根容器应归零 border-radius 防止双层圆角套壳'
+  )
+})
+
 test('设置页「导航形态」极简控件：无搜索框、无说明文字、三档分段直连 setIslandNavLayout', () => {
   const desktopFeaturesSrc = readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
-  const navBlockMatch = desktopFeaturesSrc.match(/data-setting-anchor="nav-layout-selector"[\s\S]*?<\/div>\s*<\/div>/)
-  assert.ok(navBlockMatch, '外观与仪态板块应包含 nav-layout-selector 导航形态切换块')
+  const navBlockMatch = desktopFeaturesSrc.match(/data-setting-anchor="nav-layout-selector"[\s\S]*?<\/div>/)
+  assert.ok(navBlockMatch, '外观板块应包含 nav-layout-selector 导航形态切换块')
   assert.ok(navBlockMatch[0].includes('导航形态'), '应包含极简标签「导航形态」')
   assert.ok(navBlockMatch[0].includes('islandNavLayoutOptions'), '应绑定三档导航形态选项')
   assert.equal(navBlockMatch[0].includes('set-desc'), false, '严禁堆砌说明文字/副标题/科普提示')

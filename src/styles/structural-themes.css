@@ -187,73 +187,10 @@
 :root[data-theme='mecha'] .settings-ui .features .peripheral-pill strong { color: var(--accent); }
 :root[data-theme='mecha'] .audio-mixer .volume-readout { border-radius: 2px; color: var(--accent); }
 
-/* 设置中心（琥珀重工） */
-:root[data-theme='mecha'] .settings-ui {
-  --accent: #f59e0b; --accent-text: #111318; --accent-weak: rgba(245, 158, 11, 0.18); --accent-hover: #fbbf24;
+/* 设置中心（琥珀重工：克制暗钛底色与柔和中性控件，消除斜角裁切黑角） */
+:root[data-theme='mecha'] .settings-ui .nav-group-label {
+  font-family: var(--font-mono);
 }
-:root[data-theme='mecha'] .settings-ui .win {
-  position: relative;
-  border-radius: 0; border: 1px solid rgba(245, 158, 11, 0.22);
-  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
-}
-/* 沿 12px 45° 四角切边补齐闭合琥珀装甲描线，消除纯 clip-path 截断边框带来的断边感 */
-:root[data-theme='mecha'] .settings-ui .win::before {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  pointer-events: none;
-  z-index: 30;
-  background:
-    linear-gradient(135deg, transparent 7.6px, rgba(245, 158, 11, 0.34) 7.6px 9.2px, transparent 9.2px) top left / 14px 14px no-repeat,
-    linear-gradient(225deg, transparent 7.6px, rgba(245, 158, 11, 0.34) 7.6px 9.2px, transparent 9.2px) top right / 14px 14px no-repeat,
-    linear-gradient(45deg, transparent 7.6px, rgba(245, 158, 11, 0.34) 7.6px 9.2px, transparent 9.2px) bottom left / 14px 14px no-repeat,
-    linear-gradient(315deg, transparent 7.6px, rgba(245, 158, 11, 0.34) 7.6px 9.2px, transparent 9.2px) bottom right / 14px 14px no-repeat;
-}
-:root[data-theme='mecha'] .settings-ui .win-head {
-  background: repeating-linear-gradient(-45deg, rgba(245, 158, 11, 0.04) 0 6px, transparent 6px 12px), #13161d;
-  border-bottom-color: rgba(245, 158, 11, 0.18);
-}
-:root[data-theme='mecha'] .settings-ui .brand-mark {
-  border-radius: 0; background: var(--accent); color: #111318; border-color: var(--accent);
-  clip-path: polygon(4px 0, 100% 0, 100% 100%, 0 100%, 0 4px);
-}
-:root[data-theme='mecha'] .settings-ui .nav { background: #0f1218; border-right-color: rgba(245, 158, 11, 0.16); }
-:root[data-theme='mecha'] .settings-ui .nav-item {
-  border-radius: 0;
-  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-}
-:root[data-theme='mecha'] .settings-ui .nav-worm { display: none; }
-:root[data-theme='mecha'] .settings-ui .nav-item.is-active {
-  background: var(--accent); color: #111318; box-shadow: none;
-}
-:root[data-theme='mecha'] .settings-ui .nav-item.is-active .nav-badge {
-  background: #111318; color: #fbbf24;
-}
-:root[data-theme='mecha'] .settings-ui .btn,
-:root[data-theme='mecha'] .settings-ui .seg-item,
-:root[data-theme='mecha'] .settings-ui .app-management .category-filter {
-  border-radius: 0;
-  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
-}
-:root[data-theme='mecha'] .settings-ui .seg-thumb {
-  border-radius: 0; background: var(--accent); box-shadow: none;
-  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
-}
-:root[data-theme='mecha'] .settings-ui .btn-primary,
-:root[data-theme='mecha'] .settings-ui .seg-item.is-on,
-:root[data-theme='mecha'] .settings-ui .app-management .category-filter.selected {
-  background: var(--accent); color: #111318; border-color: var(--accent);
-}
-:root[data-theme='mecha'] .settings-ui .seg.has-thumb .seg-item.is-on {
-  background: transparent; color: #111318;
-}
-:root[data-theme='mecha'] .settings-ui .control,
-:root[data-theme='mecha'] .settings-ui .seg { border-radius: 3px; }
-:root[data-theme='mecha'] .settings-ui .seg-badge { border-radius: 2px; }
-:root[data-theme='mecha'] .settings-ui .switch { border-radius: 2px; }
-:root[data-theme='mecha'] .settings-ui .switch-knob { border-radius: 1px; }
-:root[data-theme='mecha'] .settings-ui .switch.is-on { background: var(--accent); border-color: var(--accent); }
-:root[data-theme='mecha'] .settings-ui .switch.is-on .switch-knob { background: #111318; }
 :root[data-theme='mecha'] .toast {
   border-radius: 2px; border-color: rgba(245, 158, 11, 0.5); box-shadow: inset 4px 0 0 var(--accent), 0 10px 28px rgba(0, 0, 0, 0.6);
 }
@@ -627,99 +564,27 @@
   background: var(--accent); color: #0f0d1a; border-color: #0f0d1a;
 }
 
-/* 设置中心（像素掌机：紫灰外壳 + 暗绿内屏 + 3D 实体按键） */
+/* 设置中心（像素掌机：克制等宽字与暗绿底，保留柔和中性控件质感） */
 :root[data-theme='pixel'] .settings-ui {
-  --accent: #a3e635; --accent-text: #0f0d1a; --accent-weak: rgba(163, 230, 53, 0.22); --accent-hover: #bef264;
   font-family: var(--font-mono);
 }
-:root[data-theme='pixel'] .settings-ui .win {
-  border-radius: 0; background: #35304f;
-  border: 3px solid #0f0d1a; outline: 1px solid var(--island-rim);
-  box-shadow: 6px 6px 0 #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .win-head {
-  background: #2b2742; border-bottom: 3px solid #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .brand-mark {
-  border-radius: 0; background: #facc15; color: #0f0d1a; border: 2px solid #0f0d1a; box-shadow: 2px 2px 0 #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .nav {
-  background: #2b2742; border-right: 3px solid #0f0d1a; gap: 8px;
-}
-:root[data-theme='pixel'] .settings-ui .content {
-  background: #1c221e; box-shadow: inset 0 4px 0 rgba(0, 0, 0, 0.42);
-}
-:root[data-theme='pixel'] .settings-ui .nav-worm { display: none; }
-:root[data-theme='pixel'] .settings-ui .btn {
-  border-radius: 0;
-  border: 2px solid #0f0d1a;
-  box-shadow: 0 3px 0 #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .nav-item,
-:root[data-theme='pixel'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent),
-:root[data-theme='pixel'] .settings-ui .seg-item,
-:root[data-theme='pixel'] .settings-ui .app-management .category-filter {
-  border-radius: 0; background: #4a436b; color: #f1f5f9;
-  border: 2px solid #0f0d1a; box-shadow: 0 3px 0 #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .seg.has-thumb .seg-thumb { display: none; }
-:root[data-theme='pixel'] .settings-ui .nav-item:hover,
-:root[data-theme='pixel'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent):hover:not(:disabled),
-:root[data-theme='pixel'] .settings-ui .seg-item:hover:not(.is-on) {
-  background: #5b5282;
-}
-:root[data-theme='pixel'] .settings-ui .nav-item.is-active,
-:root[data-theme='pixel'] .settings-ui .btn-primary,
-:root[data-theme='pixel'] .settings-ui .btn-accent,
-:root[data-theme='pixel'] .settings-ui .seg-item.is-on,
-:root[data-theme='pixel'] .settings-ui .app-management .category-filter.selected {
-  background: var(--accent); color: #0f0d1a; border-color: #0f0d1a;
-  transform: translateY(1px); box-shadow: 0 2px 0 #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .nav-item.is-active .nav-badge {
-  border-radius: 0; background: #0f0d1a; color: #facc15;
-}
-:root[data-theme='pixel'] .settings-ui .btn-primary:hover:not(:disabled),
-:root[data-theme='pixel'] .settings-ui .btn-accent:hover:not(:disabled) {
-  background: var(--accent-hover); color: #0f0d1a; border-color: #0f0d1a;
+:root[data-theme='pixel'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent) {
+  background: var(--w-surface);
+  color: var(--w-text);
+  border-color: var(--w-line-strong);
 }
 :root[data-theme='pixel'] .settings-ui .btn-danger,
 :root[data-theme='pixel'] .settings-ui .btn-quiet-danger {
-  background: #3a1724; color: #ff8ea1; border-color: #ff5c77;
+  background: rgba(58, 23, 36, 0.55);
+  color: #ff8ea1;
+  border-color: rgba(255, 92, 119, 0.5);
 }
 :root[data-theme='pixel'] .settings-ui .btn-danger:hover:not(:disabled),
 :root[data-theme='pixel'] .settings-ui .btn-quiet-danger:hover:not(:disabled),
 :root[data-theme='pixel'] .settings-ui .btn-danger.is-confirming {
-  background: #e11d48; color: #ffffff; border-color: #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .nav-item:active,
-:root[data-theme='pixel'] .settings-ui .btn:active:not(:disabled) {
-  transform: translateY(3px); box-shadow: none;
-}
-:root[data-theme='pixel'] .settings-ui .seg {
-  border-radius: 0; border: 2px solid #0f0d1a; background: #141915; gap: 6px; padding: 6px;
-}
-:root[data-theme='pixel'] .settings-ui .control {
-  border-radius: 0; border: 2px solid #0f0d1a; background: #141915; box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.45);
-}
-:root[data-theme='pixel'] .settings-ui .switch {
-  border-radius: 0; border: 2px solid #0f0d1a; background: #141915; height: 24px;
-}
-:root[data-theme='pixel'] .settings-ui .switch-knob {
-  border-radius: 0; top: 2px; left: 2px; width: 16px; height: 16px; background: #94a3b8; border: 2px solid #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .switch.is-on { background: var(--accent); }
-:root[data-theme='pixel'] .settings-ui .switch.is-on .switch-knob { background: #facc15; left: 16px; }
-:root[data-theme='pixel'] .settings-ui .seg.has-thumb .seg-item.is-on {
-  background: var(--accent); color: #0f0d1a;
-}
-:root[data-theme='pixel'] .settings-ui .seg-badge {
-  border-radius: 0;
-}
-:root[data-theme='pixel'] .settings-ui .seg-divider {
-  width: 2px;
-  background: #0f0d1a;
-  opacity: 0.9;
+  background: rgba(225, 29, 72, 0.28);
+  color: #ffe4e6;
+  border-color: #ff5c77;
 }
 :root[data-theme='pixel'] .toast,
 :root[data-theme='pixel'] .image-preview-window button {

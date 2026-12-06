@@ -319,12 +319,12 @@ async function removeApp(id: string): Promise<void> {
 <template>
   <div ref="root" class="panel app-management">
     <header class="page-heading">
-      <div><h3 class="panel-title">应用管理</h3></div>
+      <div class="sec-title">应用管理</div>
       <div class="heading-actions">
-        <button class="btn" type="button" :disabled="busy || state.discovery.scanning || !isDesktop" @click="scanDiscoveredApps(true)">
+        <button class="btn btn-sm" type="button" :disabled="busy || state.discovery.scanning || !isDesktop" @click="scanDiscoveredApps(true)">
           {{ state.discovery.scanning ? '检查中…' : '检查新装应用' }}
         </button>
-        <button class="btn btn-primary" :disabled="busy" :aria-expanded="adding" aria-controls="add-app-options" @click="adding = !adding">{{ adding ? '收起添加' : '＋ 添加应用' }}</button>
+        <button class="btn btn-sm btn-primary" :disabled="busy" :aria-expanded="adding" aria-controls="add-app-options" @click="adding = !adding">{{ adding ? '收起添加' : '＋ 添加应用' }}</button>
       </div>
     </header>
 
@@ -677,10 +677,10 @@ async function removeApp(id: string): Promise<void> {
 .search-clear { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--text-3); }
 .search-clear:hover { background: var(--hover); color: var(--text); }
 .category-filters { display: flex; flex-wrap: wrap; gap: 8px; }
-.category-filter { display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line-strong); background: var(--surface-2); border-radius: 9px; color: var(--text-2); transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
+.category-filter { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 3px 10px; border: 1px solid var(--w-line, var(--line)); background: var(--w-well, var(--surface-2)); border-radius: 7px; font-size: 12px; color: var(--w-text-2, var(--text-2)); transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
 .category-filter > span:first-child { overflow-wrap: anywhere; text-align: left; }
-.category-filter:hover:not(.selected) { background: var(--surface-3); border-color: var(--text-3); color: var(--text); }
-.category-filter.selected { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.category-filter:hover:not(.selected) { background: var(--w-hover, var(--hover)); color: var(--w-text, var(--text)); }
+.category-filter.selected { background: var(--w-thumb, var(--surface-2)); color: var(--w-text, var(--text)); border-color: var(--w-line-strong, var(--line-strong)); box-shadow: var(--w-thumb-shadow); font-weight: 600; }
 .category-filter.selected .count { color: inherit; background: transparent; }
 .result-summary { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 20px 0 8px; }
 .result-summary p { margin: 0; font-weight: 600; overflow-wrap: anywhere; }

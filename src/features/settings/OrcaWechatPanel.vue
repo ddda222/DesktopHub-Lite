@@ -312,23 +312,21 @@ defineExpose({
 </script>
 
 <template>
-  <section data-setting-anchor="orca-accounts" class="orca-section" aria-label="Orca 双账号看板">
-    <h4 class="sub-title">
-      Orca 双账号同屏看板
+  <section data-setting-anchor="orca-accounts" class="sec-group orca-section" aria-label="Orca 双账号看板">
+    <div class="sec-title">
+      <span>Orca 双账号同屏看板</span>
       <span v-if="orcaSaving || orcaSyncNote" class="save-mode">{{ orcaSaving ? '同步中…' : orcaSyncNote }}</span>
-    </h4>
-    <div class="card">
+    </div>
+    <div class="list-box">
       <div class="set-row">
-        <span class="set-text">
-          <span class="set-label">胶囊显示 Orca 双账号状态环</span>
-        </span>
+        <span class="set-label">胶囊显示 Orca 双账号状态环</span>
         <MotionSwitch
           :checked="showOrcaAccounts"
           label="胶囊显示 Orca 双账号状态环"
           @toggle="onToggleShowOrca"
         />
       </div>
-      <p v-if="orcaSyncError" class="inline-feedback error" role="alert">{{ orcaSyncError }}</p>
+      <p v-if="orcaSyncError" class="inline-feedback error orca-sync-err" role="alert">{{ orcaSyncError }}</p>
       <GsapPresence
         :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
         :animate="{ opacity: 1, y: 0 }"
@@ -388,9 +386,9 @@ defineExpose({
     </div>
   </section>
 
-  <section data-setting-anchor="wechat-reminder" aria-label="微信普通提醒">
-    <h4 class="sub-title">微信提醒</h4>
-    <div class="card">
+  <section data-setting-anchor="wechat-reminder" class="sec-group" aria-label="微信普通提醒">
+    <div class="sec-title">微信提醒</div>
+    <div class="list-box">
       <div class="set-row">
         <span class="set-text">
           <span class="set-label">微信普通提醒</span>
@@ -404,9 +402,7 @@ defineExpose({
         />
       </div>
       <div v-if="state.ui.wechatAttention" class="set-row">
-        <span class="set-text">
-          <span class="set-label">当前有待关注红点</span>
-        </span>
+        <span class="set-label">当前有待关注红点</span>
         <button
           type="button"
           class="btn btn-sm"
@@ -421,12 +417,16 @@ defineExpose({
 </template>
 
 <style scoped>
+.orca-sync-err {
+  margin: 0 14px 10px;
+}
 .orca-accounts-panel {
-  padding: 10px 0 14px;
-  border-bottom: 1px solid var(--line);
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--w-line, var(--line));
+  background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .orca-accounts-toolbar {
   display: flex;
@@ -435,63 +435,63 @@ defineExpose({
   gap: 12px;
   flex-wrap: wrap;
 }
-.orca-accounts-toolbar > .hint { flex: 1; min-width: 200px; }
+.orca-accounts-toolbar > .hint { flex: 1; min-width: 180px; }
 .orca-accounts-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
-.orca-accounts-list { display: flex; flex-direction: column; gap: 8px; }
+.orca-accounts-list { display: flex; flex-direction: column; gap: 6px; }
 .orca-account-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
-  border-radius: 9px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--w-line, var(--line));
+  background: var(--w-surface, var(--surface));
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease;
 }
-.orca-account-row:hover { border-color: var(--line-strong); }
+.orca-account-row:hover { border-color: var(--w-line-strong, var(--line-strong)); }
 .orca-account-row.is-tracked {
-  border-color: color-mix(in srgb, var(--accent, var(--text)) 45%, var(--line-strong));
-  background: color-mix(in srgb, var(--accent, var(--text)) 7%, var(--surface-2));
+  border-color: var(--w-line-strong, var(--line-strong));
+  background: var(--w-thumb, var(--surface-2));
 }
 .orca-account-check {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   margin: 0;
-  accent-color: var(--text);
+  accent-color: var(--w-accent, var(--accent));
   cursor: pointer;
 }
-.orca-account-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.orca-account-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .orca-account-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .orca-account-email {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--w-text, var(--text));
   overflow-wrap: anywhere;
 }
 .orca-tag-active {
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 42%, transparent);
+  border-color: color-mix(in srgb, var(--success) 38%, transparent);
   background: var(--success-weak);
 }
 .orca-tag-pinned {
-  color: var(--text);
-  border-color: var(--line-strong);
+  color: var(--w-text, var(--text));
+  border-color: var(--w-line-strong, var(--line-strong));
 }
 .orca-account-meta {
-  font-size: 12px;
-  color: var(--text-2);
+  font-size: 11px;
+  color: var(--w-text-3, var(--text-3));
   font-variant-numeric: tabular-nums;
 }
 .orca-accounts-empty {
-  padding: 12px;
-  border-radius: 9px;
-  border: 1px dashed var(--line-strong);
-  background: var(--surface-2);
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--w-line-strong, var(--line-strong));
+  background: var(--w-surface, var(--surface));
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.orca-error-hint { margin: 0; font-size: 11.5px; color: var(--text-3); }
+.orca-error-hint { margin: 0; font-size: 11px; color: var(--w-text-3, var(--text-3)); }
 </style>

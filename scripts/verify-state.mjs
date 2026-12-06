@@ -1311,15 +1311,18 @@ await test('Orca 置顶账号选择逻辑：去重截断、默认前2个补足�
   assert.equal(step4.replacedOldest, false)
 })
 
-await test('DesktopFeatures 模板包含全窗口会议隐身说明与状态条，且已清除过时捕获说明', () => {
+await test('DesktopFeatures 模板包含单行会议隐身与状态条、移除重复 Orca 项，且 Orca 唯一保留在通知与智能体', () => {
   const featuresSource = fs.readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
+  const orcaPanelSource = fs.readFileSync(new URL('../src/features/settings/OrcaWechatPanel.vue', import.meta.url), 'utf8')
   const settingsWindowSource = fs.readFileSync(new URL('../src/features/settings/SettingsWindow.vue', import.meta.url), 'utf8')
-  assert.ok(featuresSource.includes('会议/录屏隐身'))
-  assert.ok(featuresSource.includes('共享屏幕与截图中全窗隐身'))
+  assert.ok(featuresSource.includes('会议 / 录屏隐身'))
   assert.ok(featuresSource.includes('会议隐身已开启，全窗口生效，可从托盘恢复'))
   assert.equal(featuresSource.includes('设置、独立翻译和钉图窗口仍可见'), false)
-  assert.ok(featuresSource.includes('Orca 双账号同屏看板'))
-  assert.ok(featuresSource.includes('胶囊显示 Orca 双账号状态环'))
+  assert.equal(featuresSource.includes('Orca 双账号同屏看板'), false)
+  assert.equal(featuresSource.includes('胶囊显示 Orca 双账号状态环'), false)
+  assert.equal(featuresSource.includes('方案 A'), false)
+  assert.ok(orcaPanelSource.includes('Orca 双账号同屏看板'))
+  assert.ok(orcaPanelSource.includes('胶囊显示 Orca 双账号状态环'))
   assert.ok(settingsWindowSource.includes('会议隐身中'))
 })
 

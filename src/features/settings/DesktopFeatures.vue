@@ -1,21 +1,17 @@
 <script setup lang="ts">
 /**
- * 「外观与仪态」核心调校器（DesktopFeatures）：
- * - 首屏为显示主题大卡，材质表面 / 左右翼舱 / 底部磁轨 / Orca 环四组设置纵向常显，无需实体模型联动；
- * - 彻底消灭跨区 sticky 保存条：全部外观、锚点、遥测、避让与隐身开关均走 240ms 轻防抖即时生效，
- *   状态反馈留在设置窗口内部（不弹独立 Toast 覆盖灵动岛）；
- * - 低频视觉微调（缩放 / 悬停与离开毫秒数 / 光轨 / 减弱动画 / 应用名显示）收纳进带实时 `tabular-nums` 摘要的
- *   `<SettingsDisclosure>` 折叠组件。
+ * 「外观」单列极简调校器（DesktopFeatures）：
+ * - 按「主题与形态 / 停靠与行为 / 状态读数 / 进阶微调」单列左标右控列表盒组织，绝不卡片套卡片；
+ * - 全部外观、停靠、缩放、避让、隐私与硬件读数改动均走 240ms 轻防抖即时落盘；
+ * - 彻底移除重复的 Orca 设置项（Orca 仅在「通知与智能体」页出现唯一一次）。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
-import SegmentedControl from '@/components/SegmentedControl.vue'
-import ThemedSelect from '@/components/ThemedSelect.vue'
+import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import SettingsDisclosure from './SettingsDisclosure.vue'
 import type { InstrumentZoneId } from './settingsSections'
 import { normalizeTelemetryStyle, type TelemetryStyle } from '@/features/island/telemetryReadout'
-import { Draggable, gsap } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import {
   ISLAND_SHAPE_LABELS,
@@ -31,14 +27,14 @@ import {
 } from '@/lib/islandNavLayouts'
 import {
   defaultIslandAppearance,
-  fetchOrcaAccountsSnapshot,
   invokeHost,
   isDesktop,
   listenHost,
-  type OrcaAccountsSnapshot,
   type PeripheralBattery,
   type PeripheralBatterySnapshot
 } from '@/lib/desktop/desktop'
+
+type IslandAnchor = 'left' | 'center' | 'right'
 import { normalizeTrackedAccountIds } from '@/features/settings/orcaAccountSelection'
 import {
   buildDesktopAppearanceSignature,
@@ -52,7 +48,6 @@ import {
   setIslandNavLayout,
   setIslandShape,
   setKeepCapsuleVisible,
-  setOrcaTrackedAccounts,
   state
 } from '@/store'
 
@@ -68,7 +63,6 @@ const emit = defineEmits<{
   'dirty-change': [value: boolean]
   'update:activeZone': [zone: InstrumentZoneId]
   'update:tuningOpen': [open: boolean]
-  'jump-orca-full': []
 }>()
 
 function cloneAppearanceDraft() {
@@ -298,19 +292,6 @@ async function onToggleKeepCapsuleVisible(): Promise<void> {
   }
 }
 
-/** 快捷切换胶囊 Orca 双账号环显示，统一走原子增量通道 `setOrcaTrackedAccounts`。 */
-async function onToggleShowOrcaQuick(): Promise<void> {
-  const next = !appearance.value.showOrcaAccounts
-  appearance.value.showOrcaAccounts = next
-  const ok = await setOrcaTrackedAccounts(
-    state.ui.islandAppearance.orcaTrackedAccountIds ?? [],
-    next
-  )
-  if (!ok) {
-    appearance.value.showOrcaAccounts = state.ui.islandAppearance.showOrcaAccounts ?? true
-  }
-}
-
 let latestShowAppNamesReq = 0
 
 /**
@@ -359,7 +340,7 @@ async function onToggleShowAppNames(next: boolean): Promise<void> {
 }
 
 const currentIslandShape = computed<IslandShape>(() => normalizeIslandShape(state.ui.islandShape))
-const islandShapeOptions: { value: IslandShape; label: string }[] = ISLAND_SHAPES.map(value => ({
+const islandShapeOptions: SegmentedOption<IslandShape>[] = ISLAND_SHAPES.map(value => ({
   value,
   label: ISLAND_SHAPE_LABELS[value]
 }))
@@ -368,7 +349,7 @@ function onIslandShapeChange(val: string): void {
 }
 
 const currentIslandNavLayout = computed<IslandNavLayout>(() => normalizeIslandNavLayout(state.ui.islandNavLayout))
-const islandNavLayoutOptions: { value: IslandNavLayout; label: string }[] = ISLAND_NAV_LAYOUTS.map(value => ({
+const islandNavLayoutOptions: SegmentedOption<IslandNavLayout>[] = ISLAND_NAV_LAYOUTS.map(value => ({
   value,
   label: ISLAND_NAV_LAYOUT_LABELS[value]
 }))
@@ -376,29 +357,23 @@ function onIslandNavLayoutChange(val: string): void {
   setIslandNavLayout(normalizeIslandNavLayout(val))
 }
 
-/** 点击 Bento「尺寸缩放」芯片切换下方折叠区，由关转开时平滑定位到视口内。 */
-function toggleTuningFromChip(): void {
-  const next = !props.tuningOpen
-  emit('update:tuningOpen', next)
-  if (next) {
-    void nextTick(() => {
-      document
-        .querySelector<HTMLElement>('[data-setting-anchor="appearance-tuning"]')
-        ?.scrollIntoView({
-          behavior: state.ui.islandReducedMotion ? 'auto' : 'smooth',
-          block: 'nearest'
-        })
-    })
-  }
+const anchorOptions: SegmentedOption<IslandAnchor>[] = [
+  { value: 'left', label: '左上' },
+  { value: 'center', label: '居中' },
+  { value: 'right', label: '右上' }
+]
+function onAnchorChange(val: string): void {
+  anchor.value = val === 'left' || val === 'right' ? val : 'center'
 }
 
-const telemetryModeOptions = [
-  { value: 'smart', label: '智能浮现' },
-  { value: 'always', label: '常驻显示' },
-  { value: 'off', label: '关闭' }
-] as const
+type TelemetryModeValue = 'off' | 'smart' | 'always'
+const telemetryModeOptions: SegmentedOption<TelemetryModeValue>[] = [
+  { value: 'off', label: '关闭' },
+  { value: 'smart', label: '收起胶囊' },
+  { value: 'always', label: '始终显示' }
+]
 
-const telemetryStyleOptions: { value: TelemetryStyle; label: string }[] = [
+const telemetryStyleOptions: SegmentedOption<TelemetryStyle>[] = [
   { value: 'bar', label: '能量微条' },
   { value: 'ring', label: '双环仪表' },
   { value: 'pulse', label: '律动格栅' },
@@ -407,9 +382,7 @@ const telemetryStyleOptions: { value: TelemetryStyle; label: string }[] = [
 
 const peripherals = ref<PeripheralBattery[]>([])
 const peripheralsBusy = ref(false)
-const orcaSnapshot = ref<OrcaAccountsSnapshot | null>(null)
 let stopPeripherals: (() => void) | null = null
-let stopOrcaAccounts: (() => void) | null = null
 
 async function refreshPeripherals(): Promise<void> {
   if (!isDesktop || peripheralsBusy.value) return
@@ -445,119 +418,17 @@ function restore(): void {
 
 /** 底部低频折叠区的实时 tabular-nums 状态摘要 */
 const tuningSummary = computed(() => {
-  const parts = [`${Math.round(appearance.value.scale)}%`, `${hoverMs.value}/${leaveMs.value}ms`]
-  if (reducedMotion.value) parts.push('减弱动画')
+  const parts = [`${hoverMs.value}/${leaveMs.value}ms`]
+  if (!appearance.value.showAppNames) parts.push('隐藏应用名')
+  if (reducedMotion.value) parts.push('减少动画')
   else if (!appearance.value.webgl) parts.push('光轨关')
   return parts.join(' · ')
 })
-
-const orcaAccountCount = computed(() =>
-  isDesktop ? (orcaSnapshot.value?.accounts.length ?? 0) : 2
-)
-
-/* ---------- 底部磁轨停靠锚点 Draggable ---------- */
-const anchorTrackEl = ref<HTMLElement | null>(null)
-const anchorPuckEl = ref<HTMLElement | null>(null)
-let anchorDraggable: Draggable | null = null
-
-function anchorToIndex(pos: string): number {
-  return pos === 'left' ? 0 : pos === 'right' ? 2 : 1
-}
-
-function indexToAnchor(idx: number): 'left' | 'center' | 'right' {
-  return idx <= 0 ? 'left' : idx >= 2 ? 'right' : 'center'
-}
-
-function positionAnchorPuck(pos: string, animate = true): void {
-  const track = anchorTrackEl.value
-  const puck = anchorPuckEl.value
-  if (!track || !puck) return
-  const maxX = Math.max(0, track.clientWidth - puck.offsetWidth - 8)
-  const targetX = pos === 'left' ? 0 : pos === 'right' ? maxX : Math.round(maxX / 2)
-  if (!animate || state.ui.islandReducedMotion) {
-    gsap.set(puck, { x: targetX })
-  } else {
-    const spec = activeMotionPreset.value.pill
-    gsap.to(puck, { x: targetX, duration: spec.duration, ease: spec.ease, overwrite: 'auto' })
-  }
-}
-
-function selectAnchorSlot(pos: 'left' | 'center' | 'right'): void {
-  anchor.value = pos
-  positionAnchorPuck(pos, true)
-}
-
-/** 快捷尺寸卡跳转到底部磁轨分区（四组设置常显后改为滚动定位）。 */
-function jumpToRailZone(): void {
-  emit('update:activeZone', 'rail')
-  void nextTick(() => {
-    setupAnchorRail()
-    anchorTrackEl.value?.scrollIntoView({
-      behavior: state.ui.islandReducedMotion ? 'auto' : 'smooth',
-      block: 'center'
-    })
-  })
-}
-
-function setupAnchorRail(): void {
-  const track = anchorTrackEl.value
-  const puck = anchorPuckEl.value
-  if (!track || !puck) return
-  anchorDraggable?.kill()
-  const maxX = Math.max(0, track.clientWidth - puck.offsetWidth - 8)
-  positionAnchorPuck(anchor.value, false)
-  anchorDraggable = Draggable.create(puck, {
-    type: 'x',
-    bounds: { minX: 0, maxX },
-    inertia: true,
-    edgeResistance: 0.65,
-    snap: {
-      x: (endVal: number) => {
-        const m = Math.max(0, track.clientWidth - puck.offsetWidth - 8)
-        const pts = [0, Math.round(m / 2), m]
-        return pts.reduce((best, p) => (Math.abs(p - endVal) < Math.abs(best - endVal) ? p : best), pts[0])
-      }
-    },
-    onThrowComplete() {
-      const m = Math.max(1, track.clientWidth - puck.offsetWidth - 8)
-      const ratio = this.x / m
-      anchor.value = indexToAnchor(ratio < 0.3 ? 0 : ratio > 0.7 ? 2 : 1)
-    },
-    onDragEnd() {
-      if (!this.tween) {
-        const m = Math.max(1, track.clientWidth - puck.offsetWidth - 8)
-        const ratio = this.x / m
-        const next = indexToAnchor(ratio < 0.3 ? 0 : ratio > 0.7 ? 2 : 1)
-        anchor.value = next
-        positionAnchorPuck(next, true)
-      }
-    }
-  })[0] ?? null
-}
-
-watch(anchor, val => {
-  if (!anchorDraggable?.isDragging && !anchorDraggable?.isThrowing) {
-    positionAnchorPuck(val, true)
-  }
-})
-
-watch(
-  () => props.activeZone,
-  zone => {
-    if (zone === 'rail') {
-      void nextTick(() => setupAnchorRail())
-    }
-  },
-  { flush: 'post' }
-)
 
 function loadLiveStatus(): void {
   if (!isDesktop) return
   void invokeHost<PeripheralBatterySnapshot>('peripheral_batteries')
     .then(snap => { peripherals.value = snap.devices })
-    .catch(() => {})
-  void fetchOrcaAccountsSnapshot()
-    .then(snap => { if (snap) orcaSnapshot.value = snap })
     .catch(() => {})
 }
 
@@ -574,7 +445,6 @@ function handleVisibilityChange(): void {
 onMounted(() => {
   disposed = false
   loadLiveStatus()
-  setupAnchorRail()
   window.addEventListener('pagehide', handlePageHideOrUnload)
   window.addEventListener('beforeunload', handlePageHideOrUnload)
   document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -582,9 +452,6 @@ onMounted(() => {
     void listenHost<PeripheralBatterySnapshot>('island-peripherals', snap => {
       if (!disposed) peripherals.value = snap.devices
     }).then(off => { if (disposed) off(); else stopPeripherals = off }).catch(() => {})
-    void listenHost<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
-      if (!disposed) orcaSnapshot.value = snap
-    }).then(off => { if (disposed) off(); else stopOrcaAccounts = off }).catch(() => {})
   }
 })
 
@@ -598,12 +465,8 @@ onBeforeUnmount(() => {
     window.clearTimeout(autoSyncTimer)
     autoSyncTimer = null
   }
-  anchorDraggable?.kill()
-  anchorDraggable = null
   stopPeripherals?.()
   stopPeripherals = null
-  stopOrcaAccounts?.()
-  stopOrcaAccounts = null
 })
 
 watch(() => state.ui.settingsOpen, open => {
@@ -632,82 +495,90 @@ defineExpose({
 </script>
 
 <template>
-  <section class="features workbench-appearance" aria-label="灵动岛外观与仪态中控台">
-    <!-- 分区 1：材质表面（显示主题大卡置顶 + 形态/动态/隐身与快捷状态组合） -->
-    <div class="zone-panel surface-bento" role="region" aria-label="材质表面设置">
-      <!-- Bento 主大卡：显示主题（两行互斥）与灵动岛外壳形态 -->
-      <div class="bento-card bento-hero" data-setting-anchor="theme-selector">
+  <section class="features appearance-clean" aria-label="外观设置">
+    <!-- 分组 1：主题与形态 -->
+    <div class="sec-group" role="region" aria-label="主题与形态">
+      <div class="sec-title">主题与形态</div>
+      <div class="list-box" data-setting-anchor="theme-selector">
         <slot />
-        <div data-setting-anchor="shape-selector" class="bento-sub-block">
-          <div class="set-row set-row-stack bento-row-clean">
-            <span class="set-text">
-              <span class="set-label">灵动岛外壳形态</span>
-            </span>
-            <SegmentedControl
-              :model-value="currentIslandShape"
-              :options="islandShapeOptions"
-              name="island-shape"
-              label="灵动岛形态"
-              @update:model-value="onIslandShapeChange"
-            />
-          </div>
+        <div data-setting-anchor="shape-selector" class="set-row">
+          <span class="set-label">外壳形态</span>
+          <SegmentedControl
+            :model-value="currentIslandShape"
+            :options="islandShapeOptions"
+            name="island-shape"
+            label="外壳形态"
+            @update:model-value="onIslandShapeChange"
+          />
         </div>
-        <div data-setting-anchor="nav-layout-selector" class="bento-sub-block">
-          <div class="set-row set-row-stack bento-row-clean">
-            <span class="set-text">
-              <span class="set-label">导航形态</span>
-            </span>
-            <SegmentedControl
-              :model-value="currentIslandNavLayout"
-              :options="islandNavLayoutOptions"
-              name="island-nav-layout"
-              label="导航形态"
-              @update:model-value="onIslandNavLayoutChange"
-            />
-          </div>
+        <div data-setting-anchor="nav-layout-selector" class="set-row">
+          <span class="set-label">导航形态</span>
+          <SegmentedControl
+            :model-value="currentIslandNavLayout"
+            :options="islandNavLayoutOptions"
+            name="island-nav-layout"
+            label="导航形态"
+            @update:model-value="onIslandNavLayoutChange"
+          />
         </div>
+        <slot name="motion" />
       </div>
+    </div>
 
-      <!-- Bento 非对称双列次卡：左宽卡放动态节奏 + 快捷尺寸/停靠直达，右紧凑卡放会议隐身 -->
-      <div class="bento-split-row">
-        <div class="bento-card bento-major">
-          <slot name="motion" />
-          <div class="bento-quick-specs">
-            <button
-              type="button"
-              class="spec-chip"
-              :class="{ 'is-active': props.tuningOpen }"
-              :aria-expanded="props.tuningOpen"
-              title="点击展开或收起缩放与延时设置"
-              @click="toggleTuningFromChip"
-            >
-              <span class="spec-chip-label">尺寸缩放</span>
-              <strong class="spec-chip-val">{{ appearance.scale }}%</strong>
-            </button>
-            <button
-              type="button"
-              class="spec-chip"
-              title="点击前往底部磁轨调整停靠边与避让"
-              @click="jumpToRailZone"
-            >
-              <span class="spec-chip-label">停靠与避让</span>
-              <strong class="spec-chip-val">
-                {{ anchor === 'left' ? '左上' : anchor === 'right' ? '右上' : '居中' }} · {{ appearance.avoidFullscreen ? '细线' : '方案 A' }}
-              </strong>
-            </button>
+    <!-- 分组 2：停靠与行为 -->
+    <div class="sec-group" role="region" aria-label="停靠与行为">
+      <div class="sec-title">停靠与行为</div>
+      <div class="list-box">
+        <div data-setting-anchor="anchor-rail" class="set-row">
+          <span class="set-label">停靠位置</span>
+          <SegmentedControl
+            :model-value="anchor"
+            :options="anchorOptions"
+            name="island-anchor"
+            label="停靠位置"
+            @update:model-value="onAnchorChange"
+          />
+        </div>
+
+        <div class="set-row">
+          <label class="set-label" for="island-scale-range">显示缩放</label>
+          <div class="slider-wrap">
+            <input
+              id="island-scale-range"
+              v-model.number="appearance.scale"
+              class="scale-range"
+              type="range"
+              min="75"
+              max="125"
+              step="5"
+              aria-label="显示缩放"
+              :aria-valuetext="`${appearance.scale}%`"
+            />
+            <span class="mono-val">{{ appearance.scale }}%</span>
           </div>
         </div>
 
-        <div
-          data-setting-anchor="privacy-capture"
-          class="bento-card bento-minor privacy-capture-card"
-          :class="{ 'is-armed': appearance.hideFromCapture || state.ui.islandAppearance.hideFromCapture }"
-        >
-          <label class="set-row switch-row privacy-capture-row">
-            <span class="set-text">
-              <span class="set-label">会议/录屏隐身</span>
-              <span class="set-desc">共享屏幕与截图中全窗隐身</span>
-            </span>
+        <div class="set-row">
+          <span class="set-label">收起态常驻胶囊</span>
+          <MotionSwitch
+            :checked="appearance.keepCapsuleVisible"
+            label="收起态常驻胶囊"
+            @toggle="onToggleKeepCapsuleVisible"
+          />
+        </div>
+
+        <label class="set-row switch-row">
+          <span class="set-text">
+            <span class="set-label">全屏时收为细线</span>
+            <span class="set-desc">关闭时自动横向避让鼠标</span>
+          </span>
+          <input v-model="appearance.avoidFullscreen" class="sr-only" type="checkbox" />
+          <MotionSwitch :checked="appearance.avoidFullscreen" as-decorative />
+        </label>
+
+        <div data-setting-anchor="privacy-capture" class="row-block">
+          <label class="set-row switch-row">
+            <span class="set-label">会议 / 录屏隐身</span>
             <input
               v-model="appearance.hideFromCapture"
               class="sr-only"
@@ -718,230 +589,138 @@ defineExpose({
           </label>
           <div
             v-if="appearance.hideFromCapture || state.ui.islandAppearance.hideFromCapture"
-            class="privacy-status-banner"
+            class="privacy-thin-bar"
             role="status"
           >
-            <span class="privacy-status-dot" aria-hidden="true" />
-            <span class="privacy-status-copy">
-              会议隐身已开启，全窗口生效，可从托盘恢复
-            </span>
+            <span class="privacy-thin-dot" aria-hidden="true" />
+            <span>会议隐身已开启，全窗口生效，可从托盘恢复</span>
           </div>
         </div>
       </div>
 
       <p v-if="state.ui.islandCaptureError" class="inline-feedback error" role="alert">
-        {{ state.ui.islandCaptureError }}。灵动岛已暂时隐藏，请关闭隐藏选项或点击重试。
+        {{ state.ui.islandCaptureError }}。灵动岛已暂时隐藏，请关闭隐身选项或稍后重试。
       </p>
     </div>
 
-    <!-- 分区 2：左右翼舱（硬件微读数 + 无线键鼠电量） -->
-    <div class="zone-panel" role="region" aria-label="左右翼舱设置">
-      <div data-setting-anchor="telemetry-panel" class="card zone-card">
-        <div class="set-row set-row-stack">
-          <span class="set-text">
-            <span class="set-label">胶囊硬件微读数</span>
-          </span>
-          <div class="telemetry-select-wrap">
-            <ThemedSelect
-              v-model="appearance.telemetryMode"
+    <!-- 分组 3：状态读数 -->
+    <div class="sec-group" role="region" aria-label="状态读数">
+      <div class="sec-title">状态读数</div>
+      <div class="list-box">
+        <div data-setting-anchor="telemetry-panel" class="row-block">
+          <div class="set-row">
+            <span class="set-label">硬件微读数</span>
+            <SegmentedControl
+              :model-value="appearance.telemetryMode as TelemetryModeValue"
               :options="telemetryModeOptions"
-              aria-label="胶囊微读数显示模式"
+              name="telemetry-mode"
+              label="硬件微读数"
+              @update:model-value="val => (appearance.telemetryMode = val)"
             />
           </div>
-        </div>
 
-        <GsapPresence
-          :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
-          :animate="{ opacity: 1, y: 0 }"
-          :exit="state.ui.islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }"
-          :transition="state.ui.islandReducedMotion ? INSTANT_TRANSITION : activeMotionPreset.popTransition"
-        >
-          <div v-if="appearance.telemetryMode !== 'off'" key="telemetry-config" class="telemetry-config">
-            <div class="seg" role="group" aria-label="微读数指标">
-              <label class="seg-item" :class="{ 'is-on': appearance.telemetryNet }"><input v-model="appearance.telemetryNet" class="sr-only" type="checkbox" />实时网速</label>
-              <label class="seg-item" :class="{ 'is-on': appearance.telemetryCpu }"><input v-model="appearance.telemetryCpu" class="sr-only" type="checkbox" />处理器占用</label>
-              <label class="seg-item" :class="{ 'is-on': appearance.telemetryGpu }"><input v-model="appearance.telemetryGpu" class="sr-only" type="checkbox" />显卡占用</label>
-              <label class="seg-item" :class="{ 'is-on': appearance.telemetryMemory }"><input v-model="appearance.telemetryMemory" class="sr-only" type="checkbox" />内存占用</label>
+          <GsapPresence
+            :initial="state.ui.islandReducedMotion ? false : { opacity: 0, y: -4 }"
+            :animate="{ opacity: 1, y: 0 }"
+            :exit="state.ui.islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }"
+            :transition="state.ui.islandReducedMotion ? INSTANT_TRANSITION : activeMotionPreset.popTransition"
+          >
+            <div v-if="appearance.telemetryMode !== 'off'" key="telemetry-config" class="sub-drawer">
+              <div class="sub-drawer-row">
+                <span class="sub-drawer-label">显示指标</span>
+                <div class="seg seg-wrap" role="group" aria-label="微读数指标">
+                  <label class="seg-item" :class="{ 'is-on': appearance.telemetryNet }"><input v-model="appearance.telemetryNet" class="sr-only" type="checkbox" />网速</label>
+                  <label class="seg-item" :class="{ 'is-on': appearance.telemetryCpu }"><input v-model="appearance.telemetryCpu" class="sr-only" type="checkbox" />处理器</label>
+                  <label class="seg-item" :class="{ 'is-on': appearance.telemetryGpu }"><input v-model="appearance.telemetryGpu" class="sr-only" type="checkbox" />显卡</label>
+                  <label class="seg-item" :class="{ 'is-on': appearance.telemetryMemory }"><input v-model="appearance.telemetryMemory" class="sr-only" type="checkbox" />内存</label>
+                </div>
+              </div>
+              <div v-if="appearance.telemetryCpu || appearance.telemetryGpu || appearance.telemetryMemory" class="sub-drawer-row">
+                <span class="sub-drawer-label">仪表样式</span>
+                <SegmentedControl
+                  :model-value="normalizeTelemetryStyle(appearance.telemetryStyle)"
+                  :options="telemetryStyleOptions"
+                  name="telemetry-style"
+                  label="仪表样式"
+                  @update:model-value="val => (appearance.telemetryStyle = normalizeTelemetryStyle(val))"
+                />
+              </div>
             </div>
-            <div v-if="appearance.telemetryCpu || appearance.telemetryGpu || appearance.telemetryMemory" class="telemetry-style-row">
-              <span class="field-label">仪表视觉风格</span>
-              <SegmentedControl
-                :model-value="normalizeTelemetryStyle(appearance.telemetryStyle)"
-                :options="telemetryStyleOptions"
-                name="telemetry-style"
-                label="处理器、显卡与内存微读数样式"
-                @update:model-value="val => (appearance.telemetryStyle = normalizeTelemetryStyle(val))"
-              />
-            </div>
+          </GsapPresence>
+
+          <div v-if="!validTelemetry" class="sub-drawer-alert" role="alert">
+            <span>开启硬件微读数时，请至少选择一项指标。</span>
+            <button type="button" class="btn btn-sm" @click="rollbackInvalidDraft(false)">恢复已生效值</button>
           </div>
-        </GsapPresence>
-        <div v-if="!validTelemetry" class="inline-feedback error validation-feedback-row" role="alert">
-          <span>开启胶囊微读数时，请至少勾选一项系统指标。</span>
-          <button type="button" class="btn btn-sm" @click="rollbackInvalidDraft(false)">恢复已生效值</button>
         </div>
-      </div>
 
-      <div data-setting-anchor="peripheral-battery" class="card zone-card">
-        <label class="set-row switch-row">
-          <span class="set-text">
+        <div data-setting-anchor="peripheral-battery" class="row-block">
+          <label class="set-row switch-row">
             <span class="set-label">无线键鼠电量</span>
-          </span>
-          <input v-model="appearance.telemetryPeripherals" class="sr-only" type="checkbox" />
-          <MotionSwitch :checked="appearance.telemetryPeripherals" as-decorative />
-        </label>
-        <div v-if="appearance.telemetryPeripherals && isDesktop" class="peripheral-settings-row">
-          <div class="peripheral-settings-list">
-            <span v-if="!peripherals.length" class="hint hint-flush">未检测到无线键鼠</span>
-            <span v-for="dev in peripherals" :key="dev.id" class="peripheral-pill">
-              {{ dev.kind === 'keyboard' ? '键盘' : '鼠标' }} · {{ dev.name }} <strong>{{ dev.percent }}%{{ dev.charging ? '⚡' : '' }}</strong>
-            </span>
-          </div>
-          <button type="button" class="btn btn-sm" :disabled="peripheralsBusy" @click="refreshPeripherals">
-            {{ peripheralsBusy ? '读取中…' : '立即检测' }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 分区 3：底部磁轨（停靠锚点 + 胶囊常驻 + 全屏避让与方案 A 说明） -->
-    <div class="zone-panel" role="region" aria-label="底部磁轨与避让设置">
-      <div data-setting-anchor="anchor-rail" class="card zone-card">
-        <div class="set-row set-row-stack">
-          <span class="set-text">
-            <span class="set-label">停靠位置</span>
-          </span>
-          <div ref="anchorTrackEl" class="anchor-rail" role="radiogroup" aria-label="停靠位置">
-            <button
-              v-for="slot in ([['left', '左上'], ['center', '顶部居中'], ['right', '右上']] as const)"
-              :key="slot[0]"
-              type="button"
-              class="anchor-slot"
-              role="radio"
-              :aria-checked="anchor === slot[0]"
-              :class="{ 'is-active': anchor === slot[0] }"
-              @click="selectAnchorSlot(slot[0])"
-            >
-              <span>{{ slot[1] }}</span>
+            <input v-model="appearance.telemetryPeripherals" class="sr-only" type="checkbox" />
+            <MotionSwitch :checked="appearance.telemetryPeripherals" as-decorative />
+          </label>
+          <div v-if="appearance.telemetryPeripherals && isDesktop" class="peripheral-settings-row">
+            <div class="peripheral-settings-list">
+              <span v-if="!peripherals.length" class="hint hint-flush">未检测到无线键鼠</span>
+              <span v-for="dev in peripherals" :key="dev.id" class="peripheral-pill">
+                {{ dev.kind === 'keyboard' ? '键盘' : '鼠标' }} · {{ dev.name }} <strong>{{ dev.percent }}%{{ dev.charging ? '⚡' : '' }}</strong>
+              </span>
+            </div>
+            <button type="button" class="btn btn-sm" :disabled="peripheralsBusy" @click="refreshPeripherals">
+              {{ peripheralsBusy ? '读取中…' : '立即检测' }}
             </button>
-            <span ref="anchorPuckEl" class="anchor-puck" aria-hidden="true">
-              <i />{{ anchorToIndex(anchor) === 0 ? '左上' : anchorToIndex(anchor) === 2 ? '右上' : '居中' }}
-            </span>
           </div>
         </div>
-
-        <div class="set-row">
-          <span class="set-text">
-            <span class="set-label">收起态胶囊常驻显示</span>
-          </span>
-          <MotionSwitch
-            :checked="appearance.keepCapsuleVisible"
-            label="收起态胶囊常驻显示"
-            @toggle="onToggleKeepCapsuleVisible"
-          />
-        </div>
-
-        <label class="set-row switch-row">
-          <span class="set-text">
-            <span class="set-label">最大化或全屏时收为细线</span>
-            <span class="set-desc">关闭时切换横向避让</span>
-          </span>
-          <input v-model="appearance.avoidFullscreen" class="sr-only" type="checkbox" />
-          <MotionSwitch :checked="appearance.avoidFullscreen" as-decorative />
-        </label>
       </div>
     </div>
 
-    <!-- 分区 4：Orca 环快捷调校与完整管理入口 -->
-    <div class="zone-panel" role="region" aria-label="Orca 双账号同屏看板快捷设置">
-      <div class="card zone-card">
-        <div class="set-row">
-          <span class="set-text">
-            <span class="set-label">胶囊显示 Orca 双账号状态环</span>
-          </span>
-          <MotionSwitch
-            :checked="appearance.showOrcaAccounts"
-            label="胶囊显示 Orca 双账号状态环"
-            @toggle="onToggleShowOrcaQuick"
-          />
-        </div>
-        <div class="set-row">
-          <span class="set-text">
-            <span class="set-label">Orca 双账号与智能体</span>
-            <span class="set-desc">本机 {{ orcaAccountCount }} 个托管账号</span>
-          </span>
-          <button type="button" class="btn btn-sm" @click="emit('jump-orca-full')">
-            前往通知与智能体
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 低频视觉与行为微调折叠区 -->
+    <!-- 低频折叠区：进阶微调 -->
     <div data-setting-anchor="appearance-tuning">
       <SettingsDisclosure
-        title="缩放与进阶"
+        title="进阶微调"
         :summary="tuningSummary"
         :model-value="props.tuningOpen"
         @update:model-value="emit('update:tuningOpen', $event)"
       >
-        <div class="field-grid tuning-grid">
-          <label class="field field-wide">
-            <span class="field-label">显示大小 <output>{{ appearance.scale }}%</output></span>
-            <input
-              v-model.number="appearance.scale"
-              class="size-slider"
-              type="range"
-              min="75"
-              max="125"
-              step="5"
-              :style="{ '--volume-progress': `${Math.max(0, Math.min(100, ((appearance.scale - 75) / 50) * 100))}%` }"
-              aria-label="灵动岛显示大小"
-              :aria-valuetext="`${appearance.scale}%`"
-            />
-          </label>
-          <label class="field">
-            <span class="field-label">展开延时（毫秒）</span>
-            <input v-model.number="hoverMs" class="control" type="number" min="100" max="2000" />
-          </label>
-          <label class="field">
-            <span class="field-label">收起延时（毫秒）</span>
-            <input v-model.number="leaveMs" class="control" type="number" min="100" max="4000" />
-          </label>
-        </div>
-        <div v-if="!validTiming" class="inline-feedback error validation-feedback-row" role="alert">
-          <span>展开延时需为 100–2000 毫秒，收起延时需为 100–4000 毫秒，大小需为 75%–125%。</span>
-          <button type="button" class="btn btn-sm" @click="rollbackInvalidDraft(false)">恢复已生效值</button>
-        </div>
-
-        <label class="set-row switch-row">
-          <span class="set-text">
+        <div class="tuning-rows">
+          <div class="set-row">
+            <label class="set-label" for="island-hover-ms">展开延时（毫秒）</label>
+            <input id="island-hover-ms" v-model.number="hoverMs" class="control control-sm num-input" type="number" min="100" max="2000" />
+          </div>
+          <div class="set-row">
+            <label class="set-label" for="island-leave-ms">收起延时（毫秒）</label>
+            <input id="island-leave-ms" v-model.number="leaveMs" class="control control-sm num-input" type="number" min="100" max="4000" />
+          </div>
+          <div v-if="!validTiming" class="sub-drawer-alert" role="alert">
+            <span>展开延时需为 100–2000 毫秒，收起延时需为 100–4000 毫秒，缩放需为 75%–125%。</span>
+            <button type="button" class="btn btn-sm" @click="rollbackInvalidDraft(false)">恢复已生效值</button>
+          </div>
+          <label class="set-row switch-row">
             <span class="set-label">应用网格显示名称</span>
-          </span>
-          <input
-            :checked="appearance.showAppNames"
-            class="sr-only"
-            type="checkbox"
-            aria-label="应用网格显示名称"
-            @change="onToggleShowAppNames(($event.target as HTMLInputElement).checked)"
-          />
-          <MotionSwitch :checked="appearance.showAppNames" as-decorative />
-        </label>
-        <label class="set-row switch-row">
-          <span class="set-text">
+            <input
+              :checked="appearance.showAppNames"
+              class="sr-only"
+              type="checkbox"
+              aria-label="应用网格显示名称"
+              @change="onToggleShowAppNames(($event.target as HTMLInputElement).checked)"
+            />
+            <MotionSwitch :checked="appearance.showAppNames" as-decorative />
+          </label>
+          <label class="set-row switch-row">
             <span class="set-label">光轨舱门</span>
-          </span>
-          <input v-model="appearance.webgl" class="sr-only" type="checkbox" />
-          <MotionSwitch :checked="appearance.webgl" as-decorative />
-        </label>
-        <label class="set-row switch-row">
-          <span class="set-text">
+            <input v-model="appearance.webgl" class="sr-only" type="checkbox" />
+            <MotionSwitch :checked="appearance.webgl" as-decorative />
+          </label>
+          <label class="set-row switch-row">
             <span class="set-label">减少动画</span>
-          </span>
-          <input v-model="reducedMotion" class="sr-only" type="checkbox" />
-          <MotionSwitch :checked="reducedMotion" as-decorative />
-        </label>
+            <input v-model="reducedMotion" class="sr-only" type="checkbox" />
+            <MotionSwitch :checked="reducedMotion" as-decorative />
+          </label>
+        </div>
 
         <div class="tuning-footer">
+          <span v-if="failed && feedback" class="error-inline">{{ feedback }}</span>
           <button type="button" class="btn btn-sm" :disabled="saving" @click="restore">
             恢复默认
           </button>
@@ -952,240 +731,76 @@ defineExpose({
 </template>
 
 <style scoped>
-.workbench-appearance {
+.appearance-clean {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
-.zone-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.bento-card {
-  /* 2.3：浅色主题下卡片曾比纸面背景更暗（--surface-2），改为纯白 --tile-surface 浮起卡片；
-     深色主题叠加顶部 1px 高光，营造与纸面/画布的清晰层级区分 */
-  padding: 16px 18px;
-  border-radius: var(--bench-radius, 12px);
-  background: var(--tile-surface);
-  border: 1px solid var(--line);
-  box-shadow: var(--tile-shadow);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-:root[data-theme='dark'] .bento-card,
-:root[data-theme='light'] .bento-card {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--tile-shadow);
-}
-:root[data-theme='light'] .bento-card {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--tile-shadow);
-}
-
-.bento-hero :deep(.card) {
-  border-top: 0;
-}
-
-.bento-hero :deep(.theme-rows-block) {
-  padding-top: 0;
-  padding-bottom: 12px;
-}
-
-.bento-sub-block {
-  min-width: 0;
-}
-
-.bento-row-clean {
-  padding: 0;
-  border-bottom: 0;
-}
-
-.bento-split-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
-  gap: 12px;
-  align-items: stretch;
-}
-
-.bento-major,
-.bento-minor {
-  justify-content: space-between;
-}
-
-.bento-major :deep(.set-row) {
-  padding: 0;
-  border-bottom: 0;
-}
-
-.bento-quick-specs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.spec-chip {
-  /* 2.3：拨号盘式 spec-chip 增加内凹 well 背衬，与设置页其余「可读数」控件材质一致；数字保持 tabular-nums 对齐 */
-  flex: 1 1 110px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 7px 10px;
-  border-radius: var(--ctrl-radius, 8px);
-  border: 1px solid transparent;
-  background: var(--well-bg);
-  box-shadow: var(--well-shadow);
-  text-align: left;
-  cursor: pointer;
-  transition: background 120ms ease-out, border-color 120ms ease-out;
-}
-
-.spec-chip:hover {
-  background: var(--hover);
-  border-color: var(--line-strong);
-}
-
-.spec-chip.is-active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--well-bg));
-}
-
-.spec-chip-label {
-  font-size: 10.5px;
-  color: var(--text-3);
-}
-
-.spec-chip-val {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.zone-card {
-  /* 2.3：与 .bento-card 同一纪律——raised --tile-surface 卡片，深浅主题各自叠加顶部高光 */
-  margin-top: 0;
-  padding: 4px 18px;
-  box-shadow: var(--tile-shadow);
-  border: 1px solid var(--line);
-  border-radius: var(--bench-radius, 12px);
-  background: var(--tile-surface);
-}
-:root[data-theme='dark'] .zone-card {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--tile-shadow);
-}
-:root[data-theme='light'] .zone-card {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--tile-shadow);
-}
-
-.zone-card > .set-row:last-child,
-.zone-card > .peripheral-settings-row:last-child {
-  border-bottom: 0;
-}
-
-/* .win 含 158px/112px 侧栏与面板内边距，700px 以下（内容区 < ~494px）提前平滑退回单列，杜绝右卡文字被压窄 */
-@container settings (max-width: 700px) {
-  .bento-split-row {
-    grid-template-columns: 1fr;
-  }
-}
-
-.validation-feedback-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.telemetry-select-wrap {
-  width: min(320px, 100%);
-}
-
-.anchor-rail {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: center;
-  width: 100%;
-  height: 40px;
-  padding: 4px;
-  border-radius: var(--ctrl-radius, 11px);
-  background: var(--well-bg, var(--surface-2));
-  border: 1px solid var(--line);
-  box-shadow: var(--well-shadow, none);
-  overflow: hidden;
-}
-
-.anchor-slot {
-  position: relative;
-  z-index: 1;
-  height: 100%;
-  font-size: 12px;
-  color: var(--text-3);
-  border-radius: 8px;
-  transition: color 140ms ease;
-}
-
-.anchor-slot.is-active {
-  color: transparent;
-}
-
-.anchor-puck {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  z-index: 2;
+.slider-wrap {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  width: calc((100% - 8px) / 3);
-  height: 30px;
-  border-radius: 8px;
-  background: var(--tile-surface, var(--surface));
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--tile-shadow, 0 2px 6px rgb(0 0 0 / .14));
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 650;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
+  gap: 10px;
 }
 
-.anchor-puck i {
+.scale-range {
+  width: 120px;
+  accent-color: var(--w-accent, var(--accent));
+  cursor: pointer;
+}
+
+.privacy-thin-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px 8px;
+  border-top: 1px solid var(--w-line, var(--line));
+  background: color-mix(in srgb, var(--success) 7%, transparent);
+  font-size: 11px;
+  color: var(--w-text-2, var(--text-2));
+}
+
+.privacy-thin-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--success);
+  flex: none;
 }
 
-.telemetry-config {
-  padding: 10px 0 12px;
-  border-bottom: 1px solid var(--line);
+.sub-drawer {
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--w-line, var(--line));
+  background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  gap: 8px;
+}
+
+.sub-drawer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sub-drawer-label {
+  font-size: 11.5px;
+  color: var(--w-text-3, var(--text-3));
+  white-space: nowrap;
+}
+
+.sub-drawer-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
-}
-
-.telemetry-style-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-top: 1px solid var(--w-line, var(--line));
+  font-size: 11.5px;
+  color: var(--danger);
 }
 
 .peripheral-settings-row {
@@ -1193,8 +808,9 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 0 10px;
-  border-bottom: 1px solid var(--line);
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--w-line, var(--line));
+  background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
   flex-wrap: wrap;
 }
 
@@ -1203,25 +819,56 @@ defineExpose({
   flex-wrap: wrap;
   gap: 6px;
   flex: 1;
-  min-width: 180px;
+  min-width: 160px;
 }
 
 .peripheral-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  font-size: 11.5px;
-  color: var(--text-2);
+  border: 1px solid var(--w-line, var(--line));
+  background: var(--w-surface, var(--surface));
+  font-size: 11px;
+  color: var(--w-text-2, var(--text-2));
   font-variant-numeric: tabular-nums;
 }
 
 .peripheral-pill strong {
-  color: var(--text);
-  font-weight: 700;
+  color: var(--w-text, var(--text));
+  font-weight: 600;
+}
+
+.tuning-rows {
+  margin: -10px -14px 0;
+}
+
+.tuning-rows > .set-row + .set-row {
+  border-top: 1px solid var(--w-line, var(--line));
+}
+
+.num-input {
+  width: 88px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tuning-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--w-line, var(--line));
+}
+
+.error-inline {
+  margin-right: auto;
+  font-size: 11.5px;
+  color: var(--danger);
 }
 
 .sr-only {
@@ -1234,132 +881,5 @@ defineExpose({
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.size-slider {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  margin: 0;
-  background: transparent;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.size-slider::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 99px;
-  background: linear-gradient(
-    to right,
-    var(--accent) 0 var(--volume-progress, 50%),
-    var(--surface-3) var(--volume-progress, 50%) 100%
-  );
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.size-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  box-sizing: border-box;
-  width: 16px;
-  height: 16px;
-  margin-top: -5px;
-  border-radius: 50%;
-  border: 2px solid var(--accent);
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / .24);
-  transition: transform 120ms ease-out;
-}
-
-.size-slider:hover::-webkit-slider-thumb,
-.size-slider:active::-webkit-slider-thumb {
-  transform: scale(1.1);
-}
-
-.size-slider::-moz-range-track {
-  height: 6px;
-  border-radius: 99px;
-  background: linear-gradient(
-    to right,
-    var(--accent) 0 var(--volume-progress, 50%),
-    var(--surface-3) var(--volume-progress, 50%) 100%
-  );
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.size-slider::-moz-range-thumb {
-  box-sizing: border-box;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid var(--accent);
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / .24);
-}
-
-.field-label output {
-  float: right;
-  color: var(--text);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.tuning-grid {
-  margin: 10px 0 8px;
-}
-
-.tuning-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.privacy-capture-card {
-  transition: background 150ms ease, border-color 150ms ease;
-}
-
-.privacy-capture-card.is-armed {
-  border-color: color-mix(in srgb, var(--success) 40%, var(--line));
-}
-
-.privacy-capture-row {
-  padding: 0;
-  border-bottom: 0;
-  align-items: flex-start;
-}
-
-.privacy-status-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: var(--ctrl-radius, 8px);
-  border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line));
-  background: var(--success-weak);
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--text);
-}
-
-.privacy-status-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 0 3px var(--success-weak);
-}
-
-.privacy-status-copy {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 </style>

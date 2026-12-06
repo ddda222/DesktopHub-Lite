@@ -220,72 +220,74 @@ defineExpose({
 
 <template>
   <div class="shortcut-deck">
-    <div
-      v-for="item in items"
-      :key="item.key"
-      :ref="el => setRowRef(item.key, el as Element | null)"
-      class="deck-row"
-      :class="{
-        'is-recording': recordingKey === item.key,
-        'is-conflict': hasConflict(props.modelValue[item.key])
-      }"
-    >
-      <div class="deck-info">
-        <div class="deck-title-row">
-          <span class="deck-title">{{ item.title }}</span>
-          <span v-if="recordingKey === item.key" class="deck-tag is-live">按下组合键… Esc 取消</span>
-          <span v-else-if="hasConflict(props.modelValue[item.key])" class="deck-tag is-conflict">组合键冲突</span>
+    <div class="list-box">
+      <div
+        v-for="item in items"
+        :key="item.key"
+        :ref="el => setRowRef(item.key, el as Element | null)"
+        class="set-row deck-row"
+        :class="{
+          'is-recording': recordingKey === item.key,
+          'is-conflict': hasConflict(props.modelValue[item.key])
+        }"
+      >
+        <div class="deck-info">
+          <div class="deck-title-row">
+            <span class="set-label">{{ item.title }}</span>
+            <span v-if="recordingKey === item.key" class="deck-tag is-live">按下组合键… Esc 取消</span>
+            <span v-else-if="hasConflict(props.modelValue[item.key])" class="deck-tag is-conflict">组合键冲突</span>
+          </div>
         </div>
-      </div>
 
-      <div class="deck-controls">
-        <button
-          type="button"
-          class="keycap-stage"
-          :disabled="props.disabled"
-          :aria-pressed="recordingKey === item.key"
-          :aria-label="`${item.title} 快捷键：${props.modelValue[item.key] || '未设置'}，点击录制`"
-          :title="recordingKey === item.key ? '直接按下组合键，Esc 取消' : '点击后直接按键盘组合键录制'"
-          @click="startRecording(item.key)"
-        >
-          <template v-if="recordingKey === item.key">
-            <template v-if="livePreview.length">
-              <kbd v-for="(cap, idx) in livePreview" :key="`${cap}-${idx}`" class="keycap is-live">{{ formatCapLabel(cap) }}</kbd>
+        <div class="deck-controls">
+          <button
+            type="button"
+            class="keycap-stage"
+            :disabled="props.disabled"
+            :aria-pressed="recordingKey === item.key"
+            :aria-label="`${item.title} 快捷键：${props.modelValue[item.key] || '未设置'}，点击录制`"
+            :title="recordingKey === item.key ? '直接按下组合键，Esc 取消' : '点击后直接按键盘组合键录制'"
+            @click="startRecording(item.key)"
+          >
+            <template v-if="recordingKey === item.key">
+              <template v-if="livePreview.length">
+                <kbd v-for="(cap, idx) in livePreview" :key="`${cap}-${idx}`" class="keycap is-live">{{ formatCapLabel(cap) }}</kbd>
+              </template>
+              <span v-else class="listen-placeholder">按修饰键 + 主键…</span>
             </template>
-            <span v-else class="listen-placeholder">按修饰键 + 主键…</span>
-          </template>
-          <template v-else-if="splitCaps(props.modelValue[item.key]).length">
-            <kbd
-              v-for="(cap, idx) in splitCaps(props.modelValue[item.key])"
-              :key="`${cap}-${idx}`"
-              class="keycap"
-            >
-              {{ formatCapLabel(cap) }}
-            </kbd>
-          </template>
-          <span v-else class="listen-placeholder is-empty">未设置</span>
-        </button>
+            <template v-else-if="splitCaps(props.modelValue[item.key]).length">
+              <kbd
+                v-for="(cap, idx) in splitCaps(props.modelValue[item.key])"
+                :key="`${cap}-${idx}`"
+                class="keycap"
+              >
+                {{ formatCapLabel(cap) }}
+              </kbd>
+            </template>
+            <span v-else class="listen-placeholder is-empty">未设置</span>
+          </button>
 
-        <button
-          type="button"
-          class="btn btn-sm"
-          :class="{ 'btn-accent': recordingKey === item.key }"
-          :disabled="props.disabled"
-          @click="startRecording(item.key)"
-        >
-          {{ recordingKey === item.key ? '取消' : '录制' }}
-        </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            :class="{ 'btn-accent': recordingKey === item.key }"
+            :disabled="props.disabled"
+            @click="startRecording(item.key)"
+          >
+            {{ recordingKey === item.key ? '取消' : '录制' }}
+          </button>
 
-        <button
-          type="button"
-          class="btn btn-sm"
-          :disabled="props.disabled || !props.modelValue[item.key]?.trim()"
-          :aria-label="`清空并禁用${item.title}快捷键`"
-          title="清空以禁用此快捷键"
-          @click="clearShortcut(item.key)"
-        >
-          清空
-        </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            :disabled="props.disabled || !props.modelValue[item.key]?.trim()"
+            :aria-label="`清空并禁用${item.title}快捷键`"
+            title="清空以禁用此快捷键"
+            @click="clearShortcut(item.key)"
+          >
+            清空
+          </button>
+        </div>
       </div>
     </div>
 
@@ -310,31 +312,21 @@ defineExpose({
 }
 
 .deck-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 12px;
-  border-radius: var(--ctrl-radius, 10px);
-  border: 1px solid var(--line);
-  background: var(--well-bg, var(--surface-2));
-  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+  transition: background 140ms ease;
 }
 
 .deck-row.is-recording {
-  border-color: var(--accent, var(--text));
-  background: var(--surface);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, var(--text)) 18%, transparent);
+  background: color-mix(in srgb, var(--w-accent, var(--accent)) 8%, transparent);
 }
 
 .deck-row.is-conflict {
-  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
 }
 
 .deck-info {
   flex: 1;
-  min-width: 180px;
+  min-width: 150px;
 }
 
 .deck-title-row {
@@ -344,22 +336,16 @@ defineExpose({
   flex-wrap: wrap;
 }
 
-.deck-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-}
-
 .deck-tag {
   font-size: 10.5px;
-  font-weight: 650;
+  font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
 }
 
 .deck-tag.is-live {
-  color: var(--accent, var(--text));
-  background: color-mix(in srgb, var(--accent, var(--text)) 14%, transparent);
+  color: var(--w-accent, var(--accent));
+  background: color-mix(in srgb, var(--w-accent, var(--accent)) 14%, transparent);
 }
 
 .deck-tag.is-conflict {
@@ -370,55 +356,54 @@ defineExpose({
 .deck-controls {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .keycap-stage {
-  min-width: 152px;
-  min-height: 34px;
-  padding: 4px 10px;
-  border-radius: var(--ctrl-radius, 8px);
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
+  min-width: 140px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--w-line-strong, var(--line-strong));
+  background: var(--w-well, var(--well-bg));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: border-color 140ms ease;
 }
 
 .keycap-stage:hover:not(:disabled) {
-  border-color: var(--accent, var(--text-3));
+  border-color: var(--w-text-3, var(--text-3));
 }
 
 .keycap {
-  min-width: 24px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  border: 1px solid var(--line-strong);
-  background: var(--tile-surface, var(--surface-2));
-  color: var(--text);
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--w-line-strong, var(--line-strong));
+  background: var(--w-thumb, var(--surface-2));
+  color: var(--w-text, var(--text));
   font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  box-shadow: 0 2px 0 var(--line-strong);
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
 .keycap.is-live {
-  border-color: var(--accent, var(--text));
-  color: var(--accent, var(--text));
+  border-color: var(--w-accent, var(--accent));
+  color: var(--w-accent, var(--accent));
 }
 
 .listen-placeholder {
   font-size: 11px;
-  color: var(--accent, var(--text));
-  font-weight: 600;
+  color: var(--w-accent, var(--accent));
+  font-weight: 550;
 }
 
 .listen-placeholder.is-empty {
-  color: var(--text-3);
+  color: var(--w-text-3, var(--text-3));
   font-weight: 400;
 }
 
@@ -427,6 +412,5 @@ defineExpose({
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-  padding-top: 4px;
 }
 </style>

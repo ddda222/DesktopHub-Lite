@@ -137,9 +137,9 @@ watch(() => state.ui.settingsOpen, open => {
 </script>
 
 <template>
-  <section data-setting-anchor="system-startup" aria-label="开机自启">
-    <h4 class="sub-title">开机自启</h4>
-    <div class="card">
+  <section data-setting-anchor="system-startup" class="sec-group" aria-label="开机自启">
+    <div class="sec-title">开机自启</div>
+    <div class="list-box">
       <div class="set-row">
         <span class="set-text">
           <span class="set-label">Windows 登录时启动</span>
@@ -168,13 +168,11 @@ watch(() => state.ui.settingsOpen, open => {
     <p v-else-if="startup?.systemDisabled" class="inline-feedback" role="status">已在系统「启动应用 / 任务管理器」中被禁用，重新开启右侧开关即可恢复。</p>
   </section>
 
-  <section data-setting-anchor="system-updates" aria-label="版本与更新">
-    <h4 class="sub-title">版本与更新</h4>
-    <div class="card">
+  <section data-setting-anchor="system-updates" class="sec-group" aria-label="版本与更新">
+    <div class="sec-title">版本与更新</div>
+    <div class="list-box">
       <div class="set-row">
-        <span class="set-text">
-          <span class="set-label">下次启动时检查更新</span>
-        </span>
+        <span class="set-label">下次启动时检查更新</span>
         <MotionSwitch
           :checked="Boolean(state.ui.islandAppearance.autoCheckUpdates)"
           :disabled="autoCheckBusy"
@@ -183,9 +181,7 @@ watch(() => state.ui.settingsOpen, open => {
         />
       </div>
       <div class="set-row">
-        <span class="set-text">
-          <span class="set-label">DesktopHub Lite v{{ appVersion }}</span>
-        </span>
+        <span class="set-label">DesktopHub Lite v{{ appVersion }}</span>
         <div class="actions">
           <button class="btn btn-sm" type="button" :disabled="updateBusy || !isDesktop" @click="checkUpdate">
             {{ updateBusy ? '检查中…' : update?.state === 'error' ? '重试检查' : '检查更新' }}

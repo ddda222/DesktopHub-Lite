@@ -35,21 +35,33 @@ body {
  */
 :root[data-shell='bar'],
 :root[data-shell='pop'],
-:root[data-shell='settings'],
 :root[data-shell='bar'] body,
-:root[data-shell='pop'] body,
-:root[data-shell='settings'] body {
+:root[data-shell='pop'] body {
   background: transparent !important;
   box-shadow: none !important;
   border: 0 !important;
   clip-path: none !important;
 }
 
+:root[data-shell='settings'],
+:root[data-shell='settings'] body {
+  background: var(--surface, #121316) !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  clip-path: none !important;
+}
+
 :root[data-shell='bar'] #app,
-:root[data-shell='pop'] #app,
-:root[data-shell='settings'] #app {
+:root[data-shell='pop'] #app {
   display: inline-block;
   height: auto;
+  background: transparent;
+}
+
+:root[data-shell='settings'] #app {
+  display: block;
+  width: 100%;
+  height: 100%;
   background: transparent;
 }
 
@@ -57,12 +69,6 @@ body {
   /* 不能参与行盒基线对齐，否则 14px 高的热区会被推离窗口顶边；满宽用于配合居中停靠零闪跳。 */
   display: block;
   width: 100%;
-}
-
-:root[data-shell='settings'] #app {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 :root[data-shell='capture'],
@@ -407,6 +413,13 @@ textarea::placeholder {
   justify-content: center;
   gap: 5px;
   white-space: nowrap;
+}
+
+.settings-ui .seg-swatch {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
 }
 
 .settings-ui .seg-divider {

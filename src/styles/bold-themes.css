@@ -206,144 +206,27 @@
   color: #08203e;
 }
 
-/* 设置中心（蓝晒图纸：毫米坐标网格底 + 四角套准角标 + 剖面斜纹选中态） */
+/* 设置中心（蓝晒图纸：克制深普鲁士蓝底色与中性抬升控件，保持单层清爽边缘） */
 :root[data-theme='blueprint'] .settings-ui {
-  --accent: #fde047;
-  --accent-text: #08203e;
-  --accent-weak: rgba(253, 224, 71, 0.18);
-  --accent-hover: #fef08a;
   font-family: var(--font-mono);
 }
-:root[data-theme='blueprint'] .settings-ui .win {
-  position: relative;
-  border-radius: 2px;
-  border: 1.5px solid rgba(224, 242, 254, 0.78);
-  background:
-    linear-gradient(rgba(186, 230, 253, 0.1) 1px, transparent 1px) 0 0 / 24px 24px,
-    linear-gradient(90deg, rgba(186, 230, 253, 0.1) 1px, transparent 1px) 0 0 / 24px 24px,
-    var(--surface);
-}
-/* 用贴边四角校准角标替代穿透关闭按钮与滚动条的 -6px 虚线内框 */
-:root[data-theme='blueprint'] .settings-ui .win::after {
-  content: '';
-  position: absolute;
-  inset: 2px;
-  pointer-events: none;
-  z-index: 20;
-  background:
-    linear-gradient(to right, #fde047, #fde047) top left / 9px 1.5px no-repeat,
-    linear-gradient(to bottom, #fde047, #fde047) top left / 1.5px 9px no-repeat,
-    linear-gradient(to left, #fde047, #fde047) top right / 9px 1.5px no-repeat,
-    linear-gradient(to bottom, #fde047, #fde047) top right / 1.5px 9px no-repeat,
-    linear-gradient(to right, #fde047, #fde047) bottom left / 9px 1.5px no-repeat,
-    linear-gradient(to top, #fde047, #fde047) bottom left / 1.5px 9px no-repeat,
-    linear-gradient(to left, #fde047, #fde047) bottom right / 9px 1.5px no-repeat,
-    linear-gradient(to top, #fde047, #fde047) bottom right / 1.5px 9px no-repeat;
-  opacity: 0.78;
-}
-:root[data-theme='blueprint'] .settings-ui .win-head {
-  background: rgba(8, 32, 62, 0.88);
-  border-bottom: 1px dashed rgba(224, 242, 254, 0.52);
-}
-:root[data-theme='blueprint'] .settings-ui .brand-mark {
-  border-radius: 1px;
-  background: #fde047;
-  color: #08203e;
-  border: 1px solid #fef08a;
-}
-:root[data-theme='blueprint'] .settings-ui .nav {
-  background: rgba(8, 32, 62, 0.72);
-  border-right: 1px dashed rgba(224, 242, 254, 0.48);
-}
-:root[data-theme='blueprint'] .settings-ui .btn {
-  border-radius: 1px;
-}
-:root[data-theme='blueprint'] .settings-ui .nav-item,
-:root[data-theme='blueprint'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent),
-:root[data-theme='blueprint'] .settings-ui .seg-item,
-:root[data-theme='blueprint'] .settings-ui .app-management .category-filter {
-  border-radius: 1px;
-  border: 1px dashed rgba(186, 230, 253, 0.42);
-}
-:root[data-theme='blueprint'] .settings-ui .nav-worm {
-  background: #fde047;
-  border-radius: 0;
-}
-:root[data-theme='blueprint'] .settings-ui .nav-item.is-active {
-  background:
-    repeating-linear-gradient(-45deg, rgba(253, 224, 71, 0.2) 0 4px, transparent 4px 8px),
-    rgba(253, 224, 71, 0.14);
-  color: #fde047;
-  border: 1px solid #fde047;
-  box-shadow: none;
-}
-:root[data-theme='blueprint'] .settings-ui .seg-thumb {
-  border-radius: 1px;
-  background: #fde047;
-  border: 1px solid #fef08a;
-  box-shadow: none;
-}
-:root[data-theme='blueprint'] .settings-ui .btn-primary,
-:root[data-theme='blueprint'] .settings-ui .btn-accent,
-:root[data-theme='blueprint'] .settings-ui .seg-item.is-on,
-:root[data-theme='blueprint'] .settings-ui .app-management .category-filter.selected {
-  background: #fde047;
-  color: #08203e;
-  border: 1px solid #fef08a;
-  font-weight: 700;
+:root[data-theme='blueprint'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent) {
+  border-color: var(--w-line-strong);
+  background: var(--w-surface);
+  color: var(--w-text);
 }
 :root[data-theme='blueprint'] .settings-ui .btn-danger,
 :root[data-theme='blueprint'] .settings-ui .btn-quiet-danger {
   color: #fda4af;
-  border: 1px solid rgba(251, 113, 133, 0.62);
-  background: rgba(136, 19, 55, 0.24);
+  border: 1px solid rgba(251, 113, 133, 0.5);
+  background: rgba(136, 19, 55, 0.22);
 }
 :root[data-theme='blueprint'] .settings-ui .btn-danger:hover:not(:disabled),
 :root[data-theme='blueprint'] .settings-ui .btn-quiet-danger:hover:not(:disabled),
 :root[data-theme='blueprint'] .settings-ui .btn-danger.is-confirming {
-  background: rgba(225, 29, 72, 0.34);
+  background: rgba(225, 29, 72, 0.32);
   color: #ffe4e6;
-  border: 1px solid #fb7185;
-}
-:root[data-theme='blueprint'] .settings-ui .seg.has-thumb .seg-item.is-on {
-  background: transparent;
-  border-color: transparent;
-  color: #08203e;
-}
-:root[data-theme='blueprint'] .settings-ui .set-row,
-:root[data-theme='blueprint'] .settings-ui .group-row,
-:root[data-theme='blueprint'] .settings-ui .app-management .managed-app {
-  border-bottom-style: dashed;
-}
-:root[data-theme='blueprint'] .settings-ui .control,
-:root[data-theme='blueprint'] .settings-ui .seg {
-  border-radius: 1px;
-  border: 1px dashed rgba(224, 242, 254, 0.55);
-  background: rgba(7, 25, 47, 0.72);
-}
-:root[data-theme='blueprint'] .settings-ui .seg-divider {
-  width: 0;
-  border-left: 1px dashed rgba(224, 242, 254, 0.52);
-  background: transparent;
-}
-:root[data-theme='blueprint'] .settings-ui .seg-badge {
-  border-radius: 1px;
-}
-:root[data-theme='blueprint'] .settings-ui .switch {
-  border-radius: 1px;
-  border: 1px dashed rgba(224, 242, 254, 0.7);
-  background: rgba(7, 25, 47, 0.85);
-}
-:root[data-theme='blueprint'] .settings-ui .switch-knob {
-  border-radius: 0;
-  background: #bae6fd;
-}
-:root[data-theme='blueprint'] .settings-ui .switch.is-on {
-  background: rgba(253, 224, 71, 0.25);
-  border: 1px solid #fde047;
-}
-:root[data-theme='blueprint'] .settings-ui .switch.is-on .switch-knob {
-  background: #fde047;
+  border-color: #fb7185;
 }
 :root[data-theme='blueprint'] .toast {
   border-radius: 1px;
@@ -814,89 +697,10 @@
   font-weight: 700;
 }
 
-/* 设置中心（霓虹夜行：双色霓虹灯框 + 街机灯箱按钮） */
-:root[data-theme='neon'] .settings-ui {
-  --accent: #00f0ff;
-  --accent-text: #090414;
-  --accent-weak: rgba(0, 240, 255, 0.18);
-  --accent-hover: #67f7ff;
-}
-:root[data-theme='neon'] .settings-ui .win {
-  border-radius: 18px;
-  border: 1.5px solid transparent;
-  background:
-    linear-gradient(var(--surface), var(--surface)) padding-box,
-    linear-gradient(135deg, #ff2bd6, #a855f7 50%, #00f0ff) border-box;
-  box-shadow:
-    0 0 26px rgba(255, 43, 214, 0.25),
-    0 0 40px rgba(0, 240, 255, 0.16),
-    var(--pop-shadow);
-}
-:root[data-theme='neon'] .settings-ui .win-head {
-  background: linear-gradient(90deg, rgba(255, 43, 214, 0.14), rgba(0, 240, 255, 0.1));
-  border-bottom: 1px solid rgba(255, 43, 214, 0.38);
-}
-:root[data-theme='neon'] .settings-ui .brand-mark {
-  border-radius: 8px;
-  background: linear-gradient(135deg, #ff2bd6, #00f0ff);
-  color: #090414;
-  border-color: #00f0ff;
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.55);
-}
-:root[data-theme='neon'] .settings-ui .nav {
-  background: rgba(13, 6, 26, 0.78);
-  border-right: 1px solid rgba(255, 43, 214, 0.32);
-}
-:root[data-theme='neon'] .settings-ui .nav-worm {
-  background: #00f0ff;
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.72);
-}
-:root[data-theme='neon'] .settings-ui .nav-item.is-active {
-  background: linear-gradient(90deg, rgba(255, 43, 214, 0.28), rgba(0, 240, 255, 0.16));
-  color: #00f0ff;
-  box-shadow: 0 0 12px rgba(255, 43, 214, 0.28);
-}
-:root[data-theme='neon'] .settings-ui .seg-thumb {
-  border-radius: 7px;
-  background: linear-gradient(90deg, #ff2bd6, #9333ea);
-  border: 1px solid #00f0ff;
-  box-shadow: 0 0 12px rgba(255, 43, 214, 0.5);
-}
-:root[data-theme='neon'] .settings-ui .btn-primary,
-:root[data-theme='neon'] .settings-ui .seg-item.is-on,
-:root[data-theme='neon'] .settings-ui .app-management .category-filter.selected {
-  background: linear-gradient(90deg, #ff2bd6, #9333ea);
-  color: #ffffff;
-  border-color: #00f0ff;
-  box-shadow: 0 0 12px rgba(255, 43, 214, 0.5);
-}
-:root[data-theme='neon'] .settings-ui .seg.has-thumb .seg-item.is-on {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: #ffffff;
-}
-:root[data-theme='neon'] .settings-ui .control,
-:root[data-theme='neon'] .settings-ui .seg {
-  border-color: rgba(255, 43, 214, 0.38);
-  background: rgba(12, 5, 24, 0.78);
-}
+/* 设置中心（霓虹夜行：克制深紫暗底 + 柔和中性控件，移除刺眼渐变边框与发光堆砌） */
 :root[data-theme='neon'] .settings-ui .control:focus-visible {
-  border-color: #00f0ff;
-  box-shadow: 0 0 12px rgba(0, 240, 255, 0.38);
-}
-:root[data-theme='neon'] .settings-ui .switch {
-  border-color: rgba(255, 43, 214, 0.5);
-  background: #180b30;
-}
-:root[data-theme='neon'] .settings-ui .switch.is-on {
-  background: linear-gradient(90deg, #ff2bd6, #00f0ff);
-  border-color: #00f0ff;
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
-}
-:root[data-theme='neon'] .settings-ui .switch.is-on .switch-knob {
-  background: #ffffff;
-  box-shadow: 0 0 6px #ffffff;
+  border-color: var(--w-accent);
+  box-shadow: 0 0 0 2px rgba(244, 114, 182, 0.22);
 }
 :root[data-theme='neon'] .toast {
   border-radius: 12px;
