@@ -2346,4 +2346,30 @@ await test('阶段二：截屏/剪贴板一键贴图浮窗缩放、透明度与�
   assert.ok(pinVue.includes('useWindowCapturePrivacy') && pinVue.includes('eye-off'), '贴图浮窗应接入单窗级会议/录屏隐身按钮')
   assert.ok(pinVue.includes('copy_pin_image') && pinVue.includes('resetToOneToOne'), '贴图浮窗应支持复制图片与 1:1 还原')
 })
+
+await test('阶段三：控制台内嵌本地端口哨兵筛选、地址构建与 UI 契约', () => {
+  const logicSrc = fs.readFileSync(new URL('../src/features/pack/portSentinelLogic.ts', import.meta.url), 'utf8')
+  const logicMod = ts.transpileModule(logicSrc, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const logicCtx = { exports: {} }
+  vm.runInNewContext(logicMod, logicCtx)
+  const p = logicCtx.exports
+
+  assert.equal(p.buildLocalPortUrl(5173), 'http://127.0.0.1:5173')
+  assert.equal(p.formatMemoryMb(128.4), '128 MB')
+  assert.equal(p.formatMemoryMb(1536), '1.5 GB')
+
+  const devOnlyList = p.filterListeningPorts(p.MOCK_LISTENING_PORTS, true, '')
+  assert.equal(devOnlyList.length, 2, '仅开发服务模式应过滤系统进程')
+  const allList = p.filterListeningPorts(p.MOCK_LISTENING_PORTS, false, '')
+  assert.equal(allList.length, 3, '全部端口模式应返回所有监听项')
+  const byPort = p.filterListeningPorts(p.MOCK_LISTENING_PORTS, false, '4317')
+  assert.equal(byPort.length, 1)
+  assert.equal(byPort[0].port, 4317)
+
+  const packVue = fs.readFileSync(new URL('../src/features/pack/PackConsole.vue', import.meta.url), 'utf8')
+  assert.ok(packVue.includes('脚本任务') && packVue.includes('端口哨兵'), 'PackConsole 顶部应包含「脚本任务 | 端口哨兵」二级分段切换')
+  const sentinelVue = fs.readFileSync(new URL('../src/features/pack/PortSentinel.vue', import.meta.url), 'utf8')
+  assert.ok(sentinelVue.includes('list_listening_ports') && sentinelVue.includes('kill_port_process'), 'PortSentinel 应接入扫描与安全结束命令')
+  assert.ok(sentinelVue.includes('确认结束') && sentinelVue.includes('item.protected'), 'PortSentinel 应具备行内轻确认与受保护进程禁杀防护')
+})
 if(failed)process.exitCode=1

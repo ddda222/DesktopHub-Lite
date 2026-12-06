@@ -1,0 +1,750 @@
+//! 控制台内嵌「本地端口哨兵」：
+//! - 扫描本机 Windows TCP `LISTENING` 监听端口、绑定地址、所属进程名、PID、内存占用与命令行摘要；
+//! - 自动标注常见本地开发服务（Node/Vite/Cargo/Python/Java/Go/数据库等）并优先排序；
+//! - 结束进程前强制校验受保护系统核心进程与 DesktopHub-Lite 自身进程，杜绝误杀。
+use crate::exec;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    time::Duration,
+};
+
+/// 单条监听端口快照（发往前端展示）。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ListeningPortEntry {
+    pub port: u16,
+    pub addr: String,
+    pub pid: u32,
+    pub process_name: String,
+    pub memory_mb: f64,
+    pub command_line: String,
+    pub is_dev_likely: bool,
+    pub protected: bool,
+}
+
+/// 解析 `netstat -ano -p TCP` 得到的原始监听行。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawListeningSocket {
+    pub addr: String,
+    pub port: u16,
+    pub pid: u32,
+}
+
+/// 进程元数据（来自 tasklist 与 CIM/WMI 合并）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProcessMeta {
+    pub name: String,
+    pub memory_mb: f64,
+    pub command_line: String,
+}
+
+/// 常见受保护 Windows 系统核心进程及本应用自身（小写，不含路径）。
+const PROTECTED_PROCESS_NAMES: &[&str] = &[
+    "system",
+    "idle",
+    "system idle process",
+    "registry",
+    "memcompression",
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "services.exe",
+    "lsass.exe",
+    "lsaiso.exe",
+    "svchost.exe",
+    "winlogon.exe",
+    "fontdrvhost.exe",
+    "dwm.exe",
+    "explorer.exe",
+    "sihost.exe",
+    "spoolsv.exe",
+    "desktophub-lite.exe",
+];
+
+/// 常见本地开发服务进程名（不含 `.exe`，小写）。
+const DEV_PROCESS_STEMS: &[&str] = &[
+    "node",
+    "vite",
+    "pnpm",
+    "npm",
+    "yarn",
+    "npx",
+    "cargo",
+    "rustc",
+    "java",
+    "javaw",
+    "python",
+    "python3",
+    "pythonw",
+    "uvicorn",
+    "gunicorn",
+    "go",
+    "nginx",
+    "postgres",
+    "mysqld",
+    "mysql",
+    "redis-server",
+    "redis",
+    "mongod",
+    "deno",
+    "bun",
+    "dotnet",
+    "php",
+    "php-cgi",
+    "ruby",
+    "caddy",
+    "esbuild",
+    "tsx",
+    "ts-node",
+    "webpack",
+    "next",
+    "nuxt",
+    "hugo",
+    "jekyll",
+    "httpd",
+    "traefik",
+    "minio",
+    "nats-server",
+    "beam.smp",
+    "erl",
+    "gradle",
+    "docker-proxy",
+    "wslrelay",
+    "air",
+];
+
+/// 命令行中出现这些关键字通常表示本地开发或调试服务。
+const DEV_COMMAND_KEYWORDS: &[&str] = &[
+    "vite",
+    "webpack",
+    "next",
+    "nuxt",
+    "pnpm",
+    "npm run",
+    "yarn",
+    "cargo",
+    "tauri",
+    "uvicorn",
+    "gunicorn",
+    "manage.py runserver",
+    "flask",
+    "spring-boot",
+    "dotnet run",
+    "php -s",
+    "http.server",
+    "live-server",
+    "storybook",
+];
+
+/// 归一化进程名（去掉目录前缀、转小写）。
+fn normalize_process_name(name: &str) -> String {
+    let trimmed = name.trim().trim_matches('"');
+    let base = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed);
+    base.to_ascii_lowercase()
+}
+
+/// 判断给定 PID 或进程名是否属于禁止误杀的系统核心进程 / 本应用自身进程。
+pub fn is_protected_process(pid: u32, process_name: &str, self_pid: u32) -> bool {
+    if pid == 0 || pid == 4 || pid == self_pid {
+        return true;
+    }
+    let normalized = normalize_process_name(process_name);
+    if normalized.is_empty() {
+        return false;
+    }
+    let with_exe = if normalized.ends_with(".exe") {
+        normalized.clone()
+    } else {
+        format!("{normalized}.exe")
+    };
+    PROTECTED_PROCESS_NAMES
+        .iter()
+        .any(|p| *p == normalized || *p == with_exe)
+}
+
+/// 结束进程前安全拦截校验：若命中受保护进程或本应用自身，直接返回明确中文拦截原因。
+pub fn check_kill_guard(pid: u32, process_name: &str, self_pid: u32) -> Result<(), String> {
+    if pid == 0 || pid == 4 {
+        return Err(format!("受保护的系统内核进程（PID {pid}），已拦截结束操作"));
+    }
+    if pid == self_pid {
+        return Err("不能结束 DesktopHub Lite 自身进程，已拦截操作".into());
+    }
+    if is_protected_process(pid, process_name, self_pid) {
+        let label = if process_name.trim().is_empty() {
+            format!("PID {pid}")
+        } else {
+            format!("{} / PID {pid}", process_name.trim())
+        };
+        return Err(format!("受保护的系统核心进程（{label}），已拦截结束操作"));
+    }
+    Ok(())
+}
+
+/// 判断监听进程是否可能为本地开发服务（受保护系统进程永远返回 false）。
+pub fn is_dev_likely_process(
+    port: u16,
+    process_name: &str,
+    command_line: &str,
+    protected: bool,
+) -> bool {
+    if protected {
+        return false;
+    }
+    let normalized = normalize_process_name(process_name);
+    let stem = normalized.strip_suffix(".exe").unwrap_or(&normalized);
+    if DEV_PROCESS_STEMS
+        .iter()
+        .any(|candidate| stem == *candidate || stem.starts_with(&format!("{candidate}-")))
+    {
+        return true;
+    }
+    let cmd_lower = command_line.to_ascii_lowercase();
+    if DEV_COMMAND_KEYWORDS.iter().any(|kw| cmd_lower.contains(kw)) {
+        return true;
+    }
+    // 常见开发服务端口兜底（仅针对非系统核心进程，且避开极低系统端口与高位临时端口）
+    matches!(
+        port,
+        1420 | 3000..=3999 | 4000..=4999 | 5000..=5999 | 6379 | 8000..=8999 | 9000..=9099 | 27017
+    ) && !stem.is_empty()
+}
+
+/// 拆解 `netstat` 的本地地址列（支持 IPv4 `127.0.0.1:5173` 与 IPv6 `[::]:5173`）。
+fn split_host_port(endpoint: &str) -> Option<(String, u16)> {
+    let trimmed = endpoint.trim();
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        let (host, port_part) = rest.split_once("]:")?;
+        let port = port_part.parse::<u16>().ok()?;
+        Some((format!("[{host}]"), port))
+    } else {
+        let (host, port_part) = trimmed.rsplit_once(':')?;
+        let port = port_part.parse::<u16>().ok()?;
+        Some((host.to_string(), port))
+    }
+}
+
+/// 解析 Windows `netstat -ano -p TCP` 输出，提取所有 `LISTENING`（含中文/本地化输出兼容）TCP 监听项。
+pub fn parse_netstat_listening_output(output: &str) -> Vec<RawListeningSocket> {
+    let mut results = Vec::new();
+    for raw_line in output.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        // 典型格式：TCP  127.0.0.1:5173  0.0.0.0:0  LISTENING  12345
+        if cols.len() < 5 {
+            continue;
+        }
+        if !cols[0].eq_ignore_ascii_case("TCP") {
+            continue;
+        }
+        let state = cols[3];
+        if !state.eq_ignore_ascii_case("LISTENING") && state != "侦听" {
+            continue;
+        }
+        let Ok(pid) = cols[4].parse::<u32>() else {
+            continue;
+        };
+        let Some((addr, port)) = split_host_port(cols[1]) else {
+            continue;
+        };
+        results.push(RawListeningSocket { addr, port, pid });
+    }
+    results
+}
+
+/// 解析 CSV 单行（支持双引号字段）。
+fn parse_csv_fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    current.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                current.push(ch);
+            }
+        } else {
+            match ch {
+                '"' => in_quotes = true,
+                ',' => {
+                    fields.push(std::mem::take(&mut current));
+                }
+                _ => current.push(ch),
+            }
+        }
+    }
+    fields.push(current);
+    fields
+}
+
+/// 将 `tasklist` 内存列（如 `"142,360 K"` 或 `"142,360 KB"`）转为 MB（保留 1 位小数）。
+fn parse_tasklist_memory_mb(raw: &str) -> f64 {
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    let kb: f64 = digits.parse().unwrap_or(0.0);
+    ((kb / 1024.0) * 10.0).round() / 10.0
+}
+
+/// 解析 `tasklist /FO CSV /NH` 输出，得到 PID → 进程名与内存占用映射。
+pub fn parse_tasklist_csv(output: &str) -> HashMap<u32, ProcessMeta> {
+    let mut map = HashMap::new();
+    for raw_line in output.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || !line.starts_with('"') {
+            continue;
+        }
+        let fields = parse_csv_fields(line);
+        if fields.len() < 5 {
+            continue;
+        }
+        let Ok(pid) = fields[1].trim().parse::<u32>() else {
+            continue;
+        };
+        let name = fields[0].trim().to_string();
+        let memory_mb = parse_tasklist_memory_mb(&fields[4]);
+        map.insert(
+            pid,
+            ProcessMeta {
+                name,
+                memory_mb,
+                command_line: String::new(),
+            },
+        );
+    }
+    map
+}
+
+#[derive(Deserialize)]
+struct CimProcessItem {
+    #[serde(rename = "ProcessId")]
+    process_id: u32,
+    #[serde(rename = "Name")]
+    name: Option<String>,
+    #[serde(rename = "WorkingSetSize")]
+    working_set_size: Option<u64>,
+    #[serde(rename = "CommandLine")]
+    command_line: Option<String>,
+}
+
+/// 解析 PowerShell `Get-CimInstance Win32_Process | ConvertTo-Json` 输出（兼容单对象与数组两种 JSON 形态）。
+pub fn parse_cim_process_json(output: &str) -> HashMap<u32, ProcessMeta> {
+    let trimmed = output.trim();
+    if trimmed.is_empty() {
+        return HashMap::new();
+    }
+    let items: Vec<CimProcessItem> = if trimmed.starts_with('[') {
+        serde_json::from_str(trimmed).unwrap_or_default()
+    } else if trimmed.starts_with('{') {
+        serde_json::from_str::<CimProcessItem>(trimmed)
+            .map(|one| vec![one])
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let mut map = HashMap::new();
+    for item in items {
+        let memory_mb = item
+            .working_set_size
+            .map(|bytes| ((bytes as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0)
+            .unwrap_or(0.0);
+        let cmd = item
+            .command_line
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .take(260)
+            .collect();
+        map.insert(
+            item.process_id,
+            ProcessMeta {
+                name: item.name.unwrap_or_default(),
+                memory_mb,
+                command_line: cmd,
+            },
+        );
+    }
+    map
+}
+
+/// 地址展示优先级：同一 `(port, pid)` 同时监听 IPv4/IPv6 时，优先保留更直观的 IPv4 地址。
+fn addr_priority(addr: &str) -> u8 {
+    match addr {
+        "127.0.0.1" => 0,
+        "0.0.0.0" => 1,
+        a if !a.starts_with('[') => 2,
+        "[::1]" => 3,
+        _ => 4,
+    }
+}
+
+/// 合并监听套接字与进程元数据：按 `(port, pid)` 去重，标注开发服务与系统保护态，并按开发服务优先 + 端口升序排列。
+pub fn build_listening_port_entries(
+    sockets: Vec<RawListeningSocket>,
+    process_meta: &HashMap<u32, ProcessMeta>,
+    self_pid: u32,
+) -> Vec<ListeningPortEntry> {
+    let mut deduped: HashMap<(u16, u32), RawListeningSocket> = HashMap::new();
+    for sock in sockets {
+        let key = (sock.port, sock.pid);
+        match deduped.get(&key) {
+            Some(existing) if addr_priority(&existing.addr) <= addr_priority(&sock.addr) => {}
+            _ => {
+                deduped.insert(key, sock);
+            }
+        }
+    }
+
+    let mut entries: Vec<ListeningPortEntry> = deduped
+        .into_values()
+        .map(|sock| {
+            let meta = process_meta.get(&sock.pid);
+            let process_name = meta
+                .map(|m| m.name.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    if sock.pid == 4 {
+                        "System".into()
+                    } else if sock.pid == 0 {
+                        "Idle".into()
+                    } else {
+                        format!("PID {}", sock.pid)
+                    }
+                });
+            let memory_mb = meta.map(|m| m.memory_mb).unwrap_or(0.0);
+            let command_line = meta.map(|m| m.command_line.clone()).unwrap_or_default();
+            let protected = is_protected_process(sock.pid, &process_name, self_pid);
+            let is_dev_likely =
+                is_dev_likely_process(sock.port, &process_name, &command_line, protected);
+            ListeningPortEntry {
+                port: sock.port,
+                addr: sock.addr,
+                pid: sock.pid,
+                process_name,
+                memory_mb,
+                command_line,
+                is_dev_likely,
+                protected,
+            }
+        })
+        .collect();
+
+    entries.sort_by(|a, b| {
+        b.is_dev_likely
+            .cmp(&a.is_dev_likely)
+            .then_with(|| a.port.cmp(&b.port))
+            .then_with(|| a.pid.cmp(&b.pid))
+    });
+    entries
+}
+
+#[cfg(windows)]
+fn system32_exe(name: &str) -> std::path::PathBuf {
+    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    Path::new(&windir).join("System32").join(name)
+}
+
+#[cfg(windows)]
+fn query_cim_command_lines(pids: &[u32]) -> HashMap<u32, ProcessMeta> {
+    if pids.is_empty() {
+        return HashMap::new();
+    }
+    // 仅按监听中的 PID 精确过滤，避免全量枚举本机数百进程。
+    let filter = pids
+        .iter()
+        .take(64)
+        .map(|pid| format!("ProcessId={pid}"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let script = format!(
+        "$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); \
+         Get-CimInstance Win32_Process -Filter \"{filter}\" -ErrorAction SilentlyContinue | \
+         Select-Object ProcessId,Name,WorkingSetSize,CommandLine | ConvertTo-Json -Compress"
+    );
+    let ps = system32_exe("WindowsPowerShell\\v1.0\\powershell.exe");
+    let args = vec![
+        "-NoProfile".to_string(),
+        "-NonInteractive".to_string(),
+        "-ExecutionPolicy".to_string(),
+        "Bypass".to_string(),
+        "-Command".to_string(),
+        script,
+    ];
+    match exec::capture(&ps, &args, None, exec::Options::quiet(Duration::from_secs(4))) {
+        Ok(out) => parse_cim_process_json(&out.text),
+        Err(_) => HashMap::new(),
+    }
+}
+
+#[cfg(windows)]
+fn scan_listening_ports_sync() -> Result<Vec<ListeningPortEntry>, String> {
+    let netstat = system32_exe("netstat.exe");
+    let netstat_args = vec!["-ano".into(), "-p".into(), "TCP".into()];
+    let netstat_out = exec::capture(
+        &netstat,
+        &netstat_args,
+        None,
+        exec::Options::quiet(Duration::from_secs(4)),
+    )
+    .map_err(|e| format!("扫描本地监听端口失败：{}", e.text()))?;
+    let sockets = parse_netstat_listening_output(&netstat_out.text);
+    if sockets.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let tasklist = system32_exe("tasklist.exe");
+    let tasklist_args = vec!["/FO".into(), "CSV".into(), "/NH".into()];
+    let mut meta_map = exec::capture(
+        &tasklist,
+        &tasklist_args,
+        None,
+        exec::Options::quiet(Duration::from_secs(4)),
+    )
+    .map(|out| parse_tasklist_csv(&out.text))
+    .unwrap_or_default();
+
+    let unique_pids: Vec<u32> = sockets
+        .iter()
+        .map(|s| s.pid)
+        .filter(|pid| *pid > 4)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let cim_map = query_cim_command_lines(&unique_pids);
+    for (pid, cim) in cim_map {
+        let entry = meta_map.entry(pid).or_default();
+        if entry.name.is_empty() && !cim.name.is_empty() {
+            entry.name = cim.name;
+        }
+        if cim.memory_mb > 0.0 {
+            entry.memory_mb = cim.memory_mb;
+        }
+        if !cim.command_line.is_empty() {
+            entry.command_line = cim.command_line;
+        }
+    }
+
+    Ok(build_listening_port_entries(
+        sockets,
+        &meta_map,
+        std::process::id(),
+    ))
+}
+
+#[cfg(not(windows))]
+fn scan_listening_ports_sync() -> Result<Vec<ListeningPortEntry>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(windows)]
+fn lookup_process_name_by_pid(pid: u32) -> Option<String> {
+    let tasklist = system32_exe("tasklist.exe");
+    let args = vec![
+        "/FI".into(),
+        format!("PID eq {pid}"),
+        "/FO".into(),
+        "CSV".into(),
+        "/NH".into(),
+    ];
+    let out = exec::capture(
+        &tasklist,
+        &args,
+        None,
+        exec::Options::quiet(Duration::from_secs(3)),
+    )
+    .ok()?;
+    parse_tasklist_csv(&out.text).remove(&pid).map(|m| m.name)
+}
+
+#[cfg(windows)]
+fn kill_port_process_sync(pid: u32) -> Result<String, String> {
+    let self_pid = std::process::id();
+    let process_name = lookup_process_name_by_pid(pid).unwrap_or_default();
+    check_kill_guard(pid, &process_name, self_pid)?;
+
+    if process_name.is_empty() {
+        return Err(format!("进程 PID {pid} 已不存在或已退出"));
+    }
+
+    let taskkill = system32_exe("taskkill.exe");
+    let args = vec!["/PID".into(), pid.to_string(), "/T".into(), "/F".into()];
+    let out = exec::capture(
+        &taskkill,
+        &args,
+        None,
+        exec::Options::quiet(Duration::from_secs(5)),
+    )
+    .map_err(|e| format!("结束进程失败：{}", e.text()))?;
+
+    if out.code != 0 {
+        let detail = out.text.trim();
+        if detail.is_empty() {
+            return Err(format!("无法结束进程 {process_name}（PID {pid}），可能需要管理员权限"));
+        }
+        return Err(format!("无法结束进程 {process_name}（PID {pid}）：{detail}"));
+    }
+
+    crate::log_info!("端口哨兵已结束进程：{process_name}（PID {pid}）");
+    Ok(format!("已结束 {process_name}（PID {pid}）"))
+}
+
+#[cfg(not(windows))]
+fn kill_port_process_sync(_pid: u32) -> Result<String, String> {
+    Err("当前系统暂不支持本地端口结束操作".into())
+}
+
+/// 扫描当前本机 TCP `LISTEN` 监听端口列表（异步放后台线程池，避免卡住主线程）。
+#[tauri::command]
+pub async fn list_listening_ports() -> Result<Vec<ListeningPortEntry>, String> {
+    tauri::async_runtime::spawn_blocking(scan_listening_ports_sync)
+        .await
+        .map_err(|_| "端口扫描任务被中断".to_string())?
+}
+
+/// 安全结束指定监听端口对应的进程（内置系统核心进程与自身进程强保护）。
+#[tauri::command]
+pub async fn kill_port_process(pid: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || kill_port_process_sync(pid))
+        .await
+        .map_err(|_| "结束进程任务被中断".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_netstat_handles_ipv4_ipv6_and_ignores_non_listening() {
+        let sample = "\
+Active Connections
+
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       980
+  TCP    127.0.0.1:5173         0.0.0.0:0              LISTENING       12345
+  TCP    [::]:5173              [::]:0                 LISTENING       12345
+  TCP    [::1]:8080             [::]:0                 LISTENING       22222
+  TCP    127.0.0.1:5173         127.0.0.1:54321        ESTABLISHED     12345
+  TCP    127.0.0.1:3000         0.0.0.0:0              侦听            33333
+";
+        let sockets = parse_netstat_listening_output(sample);
+        assert_eq!(sockets.len(), 5);
+        assert_eq!(
+            sockets[1],
+            RawListeningSocket {
+                addr: "127.0.0.1".into(),
+                port: 5173,
+                pid: 12345
+            }
+        );
+        assert_eq!(sockets[3].addr, "[::1]");
+        assert_eq!(sockets[3].port, 8080);
+        assert_eq!(sockets[4].port, 3000);
+    }
+
+    #[test]
+    fn parse_tasklist_csv_and_cim_json_extract_memory_and_command_line() {
+        let csv = "\
+\"node.exe\",\"12345\",\"Console\",\"1\",\"153,600 K\"
+\"svchost.exe\",\"980\",\"Services\",\"0\",\"24,576 K\"
+";
+        let tl = parse_tasklist_csv(csv);
+        assert_eq!(tl.get(&12345).unwrap().name, "node.exe");
+        assert!((tl.get(&12345).unwrap().memory_mb - 150.0).abs() < 0.2);
+
+        let cim_single = r#"{"ProcessId":12345,"Name":"node.exe","WorkingSetSize":157286400,"CommandLine":"node.exe vite --port 5173"}"#;
+        let cim = parse_cim_process_json(cim_single);
+        assert_eq!(cim.get(&12345).unwrap().command_line, "node.exe vite --port 5173");
+        assert!((cim.get(&12345).unwrap().memory_mb - 150.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn check_kill_guard_blocks_all_core_system_processes_and_self() {
+        let self_pid = 8888;
+        assert!(check_kill_guard(0, "Idle", self_pid).is_err());
+        assert!(check_kill_guard(4, "System", self_pid).is_err());
+        assert!(check_kill_guard(self_pid, "DesktopHub-Lite.exe", self_pid).is_err());
+
+        for name in [
+            "System",
+            "Idle",
+            "svchost.exe",
+            "CSRSS.EXE",
+            "lsass.exe",
+            "wininit.exe",
+            "services.exe",
+            "explorer.exe",
+            "dwm.exe",
+            "DesktopHub-Lite.exe",
+        ] {
+            let err = check_kill_guard(1200, name, self_pid).unwrap_err();
+            assert!(
+                err.contains("受保护") || err.contains("拦截"),
+                "核心进程 {name} 必须返回明确中文拦截提示：{err}"
+            );
+        }
+
+        // 普通开发进程允许结束
+        assert!(check_kill_guard(12345, "node.exe", self_pid).is_ok());
+        assert!(check_kill_guard(23456, "python.exe", self_pid).is_ok());
+    }
+
+    #[test]
+    fn build_entries_dedupes_ipv4_ipv6_and_prioritizes_dev_servers() {
+        let sockets = vec![
+            RawListeningSocket { addr: "0.0.0.0".into(), port: 135, pid: 980 },
+            RawListeningSocket { addr: "[::]:5173".into(), port: 5173, pid: 12345 },
+            RawListeningSocket { addr: "127.0.0.1".into(), port: 5173, pid: 12345 },
+            RawListeningSocket { addr: "127.0.0.1".into(), port: 3000, pid: 22222 },
+        ];
+        let mut meta = HashMap::new();
+        meta.insert(
+            980,
+            ProcessMeta {
+                name: "svchost.exe".into(),
+                memory_mb: 24.0,
+                command_line: "svchost.exe -k rpcss".into(),
+            },
+        );
+        meta.insert(
+            12345,
+            ProcessMeta {
+                name: "node.exe".into(),
+                memory_mb: 142.5,
+                command_line: "node vite --port 5173".into(),
+            },
+        );
+        meta.insert(
+            22222,
+            ProcessMeta {
+                name: "python.exe".into(),
+                memory_mb: 68.0,
+                command_line: "python -m uvicorn main:app --port 3000".into(),
+            },
+        );
+
+        let entries = build_listening_port_entries(sockets, &meta, 9999);
+        assert_eq!(entries.len(), 3);
+        // 开发服务排在前面且按端口号升序
+        assert_eq!(entries[0].port, 3000);
+        assert!(entries[0].is_dev_likely);
+        assert!(!entries[0].protected);
+
+        assert_eq!(entries[1].port, 5173);
+        assert_eq!(entries[1].addr, "127.0.0.1");
+        assert!(entries[1].is_dev_likely);
+
+        assert_eq!(entries[2].port, 135);
+        assert!(!entries[2].is_dev_likely);
+        assert!(entries[2].protected);
+    }
+}

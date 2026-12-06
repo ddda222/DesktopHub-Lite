@@ -34,6 +34,7 @@ mod ocr;
 mod orca_accounts;
 mod pack_scripts;
 mod peripherals;
+mod port_sentinel;
 mod snippets;
 mod state;
 mod storage;
@@ -1711,6 +1712,8 @@ pub fn run() {
             pack_scripts::save_pack_script,
             pack_scripts::delete_pack_script,
             pack_scripts::reset_pack_script_history,
+            port_sentinel::list_listening_ports,
+            port_sentinel::kill_port_process,
             task_runner::task_state,
             task_runner::task_log,
             task_runner::start_pack_task,

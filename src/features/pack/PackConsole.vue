@@ -13,6 +13,7 @@ import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import ThemedSelect from '@/components/ThemedSelect.vue'
+import PortSentinel from './PortSentinel.vue'
 import { gsap, vGsapPulse } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, isDesktop, listenHost, pickApplicationTarget } from '@/lib/desktop/desktop'
@@ -47,6 +48,7 @@ const reversePort = ref<number>(DEFAULT_REVERSE_PORT)
 const adb = ref<AdbStatus | null>(null)
 const adbBusy = ref(false)
 const loading = ref(false)
+const subTab = ref<'scripts' | 'ports'>('scripts')
 const editing = ref<PackScript | null>(null)
 const confirmRun = ref<PackScript | null>(null)
 const confirmDelete = ref<string | null>(null)
@@ -455,6 +457,35 @@ function openPackSettings(): void {
 
 <template>
   <div class="pack-console">
+    <!-- 控制台内嵌二级视图切换：脚本任务 | 端口哨兵（不占用灵动岛顶栏 6 枚 84px 主导航槽宽） -->
+    <div class="console-subtabs" role="tablist" aria-label="控制台视图">
+      <button
+        type="button"
+        role="tab"
+        class="subtab-btn"
+        :class="{ 'is-active': subTab === 'scripts' }"
+        :aria-selected="subTab === 'scripts'"
+        @click="subTab = 'scripts'"
+      >
+        <Icon name="terminal" :size="12" />
+        <span>脚本任务</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="subtab-btn"
+        :class="{ 'is-active': subTab === 'ports' }"
+        :aria-selected="subTab === 'ports'"
+        @click="subTab = 'ports'"
+      >
+        <Icon name="swap" :size="12" />
+        <span>端口哨兵</span>
+      </button>
+    </div>
+
+    <PortSentinel v-if="subTab === 'ports'" />
+
+    <template v-else>
     <!-- P0 活动任务三层焦点区（L1 核心状态与流水线 · L2 单条关键摘要 · L3 默认折叠的完整日志抽屉） -->
     <section
       v-if="showRunCard"
@@ -874,6 +905,7 @@ function openPackSettings(): void {
         <Icon name="settings" :size="12" />
       </button>
     </footer>
+    </template>
   </div>
 </template>
 
@@ -883,6 +915,41 @@ function openPackSettings(): void {
   flex-direction: column;
   gap: 8px;
   padding: 2px 0 4px;
+}
+
+.console-subtabs {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-2);
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.subtab-btn:hover {
+  color: var(--text);
+}
+
+.subtab-btn.is-active {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
 /* ---------- 通用微按钮 ---------- */
