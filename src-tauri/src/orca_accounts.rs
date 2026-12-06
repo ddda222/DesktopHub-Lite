@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const ORCA_ACCOUNTS_EVENT: &str = "island-orca-accounts";
 pub const MAX_TRACKED_ORCA_ACCOUNTS: usize = 2;
@@ -598,6 +599,16 @@ pub fn validate_account_id(account_id: &str) -> Result<&str, String> {
     Ok(trimmed)
 }
 
+/// 递增账号操作代际号，使并发中的旧轮询或旧刷新在回来时自动失效。
+fn advance_account_epoch(epoch: &AtomicU64) -> u64 {
+    epoch.fetch_add(1, Ordering::SeqCst).wrapping_add(1)
+}
+
+/// 校验查询发起时的代际号是否仍为最新代际。
+fn is_account_epoch_current(epoch: &AtomicU64, start_epoch: u64) -> bool {
+    epoch.load(Ordering::SeqCst) == start_epoch
+}
+
 // === TAURI_COMMANDS ===
 
 use crate::{windows, AppState};
@@ -606,10 +617,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        mpsc, Arc, Mutex,
-    },
+    sync::{mpsc, Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
@@ -938,16 +946,6 @@ fn execute_select_orca_account(account_id: &str) -> Result<(), String> {
         }
         Ok(())
     }
-}
-
-/// 递增账号操作代际号，使并发中的旧轮询或旧刷新在回来时自动失效。
-fn advance_account_epoch(epoch: &AtomicU64) -> u64 {
-    epoch.fetch_add(1, Ordering::SeqCst).wrapping_add(1)
-}
-
-/// 校验查询发起时的代际号是否仍为最新代际。
-fn is_account_epoch_current(epoch: &AtomicU64, start_epoch: u64) -> bool {
-    epoch.load(Ordering::SeqCst) == start_epoch
 }
 
 /// 读取当前内存态缓存的 Orca 账号快照。
