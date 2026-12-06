@@ -11,6 +11,7 @@ import { host, newRequestId } from '@/lib/desktop/host'
 import { isDarkThemeMode, normalizeThemeMode } from '@/lib/themes'
 import { activeThemeMode } from '@/lib/themeMotion'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
+import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavLayouts'
 import { isMotionMode, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { computeReorderedAppIds } from '@/features/island/contextMenuPosition'
 import {
@@ -30,6 +31,7 @@ import {
   readAppIcons,
   requestCategory,
   requestIslandShape,
+  requestIslandNavLayout,
   requestKeepCapsuleVisible,
   requestMotion,
   requestOrcaTrackedAccounts,
@@ -61,7 +63,7 @@ import type {
   TranslationSettings
 } from '@/lib/desktop/types'
 
-export type PanelName = 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'category' | 'overflow' | null
+export type PanelName = 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky' | 'category' | 'overflow' | null
 export type { SettingsSection } from '@/lib/desktop/desktop'
 
 export interface DiscoveredAppItem {
@@ -194,6 +196,7 @@ export const state = reactive({
     islandExpanded: false,
     islandAnchor: 'center',
     islandShape: 'floating' as IslandShape,
+    islandNavLayout: 'dock' as IslandNavLayout,
     islandPage: 'applications' as UiState['islandPage'],
     islandHoverMs: 320,
     islandLeaveMs: 450,
@@ -431,6 +434,8 @@ let pendingKeepCapsuleOps = 0
 let latestKeepCapsuleReq = 0
 let pendingShapeOps = 0
 let latestShapeReq = 0
+let pendingNavLayoutOps = 0
+let latestNavLayoutReq = 0
 let pendingCategoryOps = 0
 let latestCategoryReq = 0
 
@@ -440,6 +445,7 @@ function applyUiState(ui: UiState): void {
   const keepCapsuleBusy = typeof pendingKeepCapsuleOps !== 'undefined' && pendingKeepCapsuleOps > 0
   const appearanceBusy = typeof pendingAppearanceOps !== 'undefined' && pendingAppearanceOps > 0
   const shapeBusy = typeof pendingShapeOps !== 'undefined' && pendingShapeOps > 0
+  const navLayoutBusy = typeof pendingNavLayoutOps !== 'undefined' && pendingNavLayoutOps > 0
   const categoryBusy = typeof pendingCategoryOps !== 'undefined' && pendingCategoryOps > 0
   const themeBusy = typeof pendingThemeOps !== 'undefined' && pendingThemeOps > 0
 
@@ -453,8 +459,16 @@ function applyUiState(ui: UiState): void {
         : 'floating'
     ) as IslandShape
   }
+  if (!navLayoutBusy) {
+    const rawLayout = ui.islandNavLayout
+    state.ui.islandNavLayout = (
+      rawLayout === 'dock' || rawLayout === 'dual' || rawLayout === 'rail'
+        ? rawLayout
+        : 'dock'
+    ) as IslandNavLayout
+  }
   if (!pageBusy) {
-    state.ui.islandPage = ['applications', 'clipboard', 'translation', 'files', 'audio', 'pack'].includes(ui.islandPage) ? ui.islandPage : 'applications'
+    state.ui.islandPage = ['applications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'sticky'].includes(ui.islandPage) ? ui.islandPage : 'applications'
   }
   state.ui.islandHoverMs = ui.islandHoverMs
   state.ui.islandLeaveMs = ui.islandLeaveMs
@@ -500,7 +514,7 @@ function applyUiState(ui: UiState): void {
   state.ui.wechatAttention = ui.wechatAttention
   state.ui.wechatEvent = ui.wechatEvent
   if (!pageBusy) {
-    state.ui.panel = ['clipboard', 'translation', 'files', 'audio', 'pack', 'category', 'overflow'].includes(ui.panel ?? '') ? ui.panel : null
+    state.ui.panel = ['clipboard', 'translation', 'files', 'audio', 'pack', 'sticky', 'category', 'overflow'].includes(ui.panel ?? '') ? ui.panel : null
   }
   state.ui.settingsOpen = ui.settingsOpen
   if (ui.settingsOpen && ui.settingsRequest && ui.settingsRequest[0] > lastSettingsRequest) {
@@ -1376,6 +1390,24 @@ export function setIslandShape(shape: IslandShape): void {
     })
 }
 
+/** 切换灵动岛顶栏导航形态（图标坞 / 双层均分 / 左侧竖轨），乐观更新并在失败时回滚。 */
+export function setIslandNavLayout(layout: IslandNavLayout): void {
+  const normalized = normalizeIslandNavLayout(layout)
+  const previous = state.ui.islandNavLayout
+  state.ui.islandNavLayout = normalized
+  if (!isDesktop) return
+  const reqId = ++latestNavLayoutReq
+  pendingNavLayoutOps++
+  void requestIslandNavLayout(normalized)
+    .catch(error => {
+      if (reqId === latestNavLayoutReq) state.ui.islandNavLayout = previous
+      pushToast(`保存导航形态失败：${String(error)}`, 'error')
+    })
+    .finally(() => {
+      pendingNavLayoutOps--
+    })
+}
+
 /** 切换收起态胶囊常驻显示（乐观更新并即时落盘；失败时回滚）。 */
 export async function setKeepCapsuleVisible(keepVisible: boolean): Promise<boolean> {
   const next = Boolean(keepVisible)
@@ -1424,6 +1456,10 @@ function applyIslandShape(): void {
   document.documentElement.dataset.islandShape = normalizeIslandShape(state.ui.islandShape)
 }
 
+function applyIslandNavLayout(): void {
+  document.documentElement.dataset.islandNavLayout = normalizeIslandNavLayout(state.ui.islandNavLayout)
+}
+
 function applyReducedMotion(): void {
   document.documentElement.dataset.reducedMotion = state.ui.islandReducedMotion ? '1' : '0'
 }
@@ -1431,6 +1467,7 @@ function applyReducedMotion(): void {
 watch(() => state.settings.theme, applyTheme, { immediate: true })
 watch(() => state.ui.islandAppearance.motion, applyMotion, { immediate: true })
 watch(() => state.ui.islandShape, applyIslandShape, { immediate: true })
+watch(() => state.ui.islandNavLayout, applyIslandNavLayout, { immediate: true })
 watch(() => state.ui.islandReducedMotion, applyReducedMotion, { immediate: true })
 prefersDark.addEventListener('change', () => {
   if (state.settings.theme === 'system') applyTheme()

@@ -13,6 +13,7 @@ pub const PANEL_CLIPBOARD: &str = "clipboard";
 pub const PANEL_TRANSLATION: &str = "translation";
 pub const PANEL_FILES: &str = "files";
 pub const PANEL_PACK: &str = "pack";
+pub const PANEL_STICKY: &str = "sticky";
 pub const PANEL_CATEGORY: &str = "category";
 pub const PANEL_OVERFLOW: &str = "overflow";
 
@@ -75,6 +76,30 @@ fn default_island_shape() -> String {
     ISLAND_SHAPE_FLOATING.to_string()
 }
 
+pub const ISLAND_NAV_LAYOUT_DOCK: &str = "dock";
+pub const ISLAND_NAV_LAYOUT_DUAL: &str = "dual";
+pub const ISLAND_NAV_LAYOUT_RAIL: &str = "rail";
+
+pub fn valid_island_nav_layout(layout: &str) -> bool {
+    matches!(
+        layout,
+        ISLAND_NAV_LAYOUT_DOCK | ISLAND_NAV_LAYOUT_DUAL | ISLAND_NAV_LAYOUT_RAIL
+    )
+}
+
+/// 兼容旧配置或异常字段，统一回退到默认「图标坞（dock）」导航形态。
+pub fn normalize_island_nav_layout(layout: &str) -> String {
+    if valid_island_nav_layout(layout) {
+        layout.to_string()
+    } else {
+        ISLAND_NAV_LAYOUT_DOCK.to_string()
+    }
+}
+
+fn default_island_nav_layout() -> String {
+    ISLAND_NAV_LAYOUT_DOCK.to_string()
+}
+
 /// 本机调音台只保存手动隐藏的标识和名称，设备离线后仍能在设置中恢复。
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,6 +115,8 @@ pub struct UiState {
     pub island_anchor: String,
     #[serde(default = "default_island_shape")]
     pub island_shape: String,
+    #[serde(default = "default_island_nav_layout")]
+    pub island_nav_layout: String,
     pub island_page: String,
     pub island_hover_ms: u32,
     pub island_leave_ms: u32,
@@ -128,6 +155,7 @@ impl Default for UiState {
             island_expanded: false,
             island_anchor: "center".into(),
             island_shape: default_island_shape(),
+            island_nav_layout: default_island_nav_layout(),
             island_page: default_page(),
             island_hover_ms: default_hover(),
             island_leave_ms: default_leave(),
@@ -183,6 +211,8 @@ pub struct UiPreferences {
     pub island_anchor: String,
     #[serde(default = "default_island_shape")]
     pub island_shape: String,
+    #[serde(default = "default_island_nav_layout")]
+    pub island_nav_layout: String,
     #[serde(default = "default_page")]
     pub island_page: String,
     #[serde(default = "default_hover")]
@@ -208,6 +238,7 @@ impl Default for UiPreferences {
         Self {
             island_anchor: default_anchor(),
             island_shape: default_island_shape(),
+            island_nav_layout: default_island_nav_layout(),
             island_page: default_page(),
             island_hover_ms: default_hover(),
             island_leave_ms: default_leave(),
@@ -227,6 +258,7 @@ impl UiPreferences {
         Self {
             island_anchor: state.island_anchor.clone(),
             island_shape: normalize_island_shape(&state.island_shape),
+            island_nav_layout: normalize_island_nav_layout(&state.island_nav_layout),
             island_page: state.island_page.clone(),
             island_hover_ms: state.island_hover_ms,
             island_leave_ms: state.island_leave_ms,
@@ -258,7 +290,13 @@ fn default_leave() -> u32 {
 pub fn valid_island_page(page: &str) -> bool {
     matches!(
         page,
-        PANEL_APPLICATIONS | PANEL_CLIPBOARD | PANEL_TRANSLATION | PANEL_FILES | "audio" | PANEL_PACK
+        PANEL_APPLICATIONS
+            | PANEL_CLIPBOARD
+            | PANEL_TRANSLATION
+            | PANEL_FILES
+            | "audio"
+            | PANEL_PACK
+            | PANEL_STICKY
     )
 }
 
@@ -378,5 +416,20 @@ mod tests {
         }
         assert!(!valid_theme("scroll"));
         assert_eq!(normalize_theme("scroll"), THEME_LIGHT);
+    }
+
+    #[test]
+    fn island_nav_layout_and_sticky_page_validate_and_fallback_cleanly() {
+        for layout in [
+            ISLAND_NAV_LAYOUT_DOCK,
+            ISLAND_NAV_LAYOUT_DUAL,
+            ISLAND_NAV_LAYOUT_RAIL,
+        ] {
+            assert!(valid_island_nav_layout(layout));
+            assert_eq!(normalize_island_nav_layout(layout), layout);
+        }
+        assert!(!valid_island_nav_layout("legacy-bar"));
+        assert_eq!(normalize_island_nav_layout("legacy-bar"), ISLAND_NAV_LAYOUT_DOCK);
+        assert!(valid_island_page(PANEL_STICKY));
     }
 }

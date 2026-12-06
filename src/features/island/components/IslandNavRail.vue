@@ -1,0 +1,57 @@
+<script setup lang="ts">
+/**
+ * 方案 C（rail · 左侧竖轨）：
+ * 展开面板左侧固定 36px 宽竖向图标轨道（6 枚主功能 + 细横线 + 便签），
+ * 选中项带左侧 2.5px 强调指示条与柔和背板，悬停右侧轻浮名称提示；
+ * 切换任意右侧信号/识字视图时左轨外框 0px 偏移。
+ */
+import Icon from '@/components/Icon.vue'
+import { vGsapPress } from '@/lib/gsapMotion'
+import type { GsapPose } from '@/lib/motionPresets'
+import type { IslandSectionValue, ToolbarSectionItem } from './IslandToolbar.vue'
+
+defineProps<{
+  sections: ReadonlyArray<ToolbarSectionItem>
+  page: IslandSectionValue
+  /** 当前是否有右侧辅助视图（邮件 / Orca 动态 / 识字结果）处于激活态。 */
+  auxiliaryActive: boolean
+  expanded: boolean
+  actionTapPose?: GsapPose
+  bindModeNavEl: (el: HTMLElement | null) => void
+}>()
+
+const emit = defineEmits<{
+  tabHoverEnter: [page: IslandSectionValue]
+  tabHoverCancel: []
+  tabClick: [page: IslandSectionValue]
+}>()
+</script>
+
+<template>
+  <nav
+    :ref="el => bindModeNavEl(el as HTMLElement | null)"
+    class="mode-nav is-rail choreo-tier-1"
+    aria-label="灵动岛功能"
+    :inert="!expanded"
+    @mouseleave="emit('tabHoverCancel')"
+  >
+    <template v-for="(section, idx) in sections" :key="section.value">
+      <span v-if="idx === 6" class="rail-sep" aria-hidden="true" />
+      <button
+        v-gsap-press="actionTapPose"
+        type="button"
+        class="has-nav-tip"
+        :data-tip="section.label"
+        :title="`${section.label}（Alt+${idx + 1}）`"
+        :aria-label="section.label"
+        :aria-pressed="!auxiliaryActive && page === section.value"
+        :class="{ selected: !auxiliaryActive && page === section.value }"
+        @mouseenter="emit('tabHoverEnter', section.value)"
+        @mouseleave="emit('tabHoverCancel')"
+        @click="emit('tabClick', section.value)"
+      >
+        <Icon :name="section.icon" :size="14" :stroke="1.75" />
+      </button>
+    </template>
+  </nav>
+</template>

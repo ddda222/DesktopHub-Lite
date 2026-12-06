@@ -24,6 +24,12 @@ import {
   type IslandShape
 } from '@/lib/islandShapes'
 import {
+  ISLAND_NAV_LAYOUT_LABELS,
+  ISLAND_NAV_LAYOUTS,
+  normalizeIslandNavLayout,
+  type IslandNavLayout
+} from '@/lib/islandNavLayouts'
+import {
   defaultIslandAppearance,
   fetchOrcaAccountsSnapshot,
   invokeHost,
@@ -43,6 +49,7 @@ import {
 import {
   pushToast,
   saveIslandAppearancePatch,
+  setIslandNavLayout,
   setIslandShape,
   setKeepCapsuleVisible,
   setOrcaTrackedAccounts,
@@ -360,6 +367,15 @@ function onIslandShapeChange(val: string): void {
   setIslandShape(normalizeIslandShape(val))
 }
 
+const currentIslandNavLayout = computed<IslandNavLayout>(() => normalizeIslandNavLayout(state.ui.islandNavLayout))
+const islandNavLayoutOptions: { value: IslandNavLayout; label: string }[] = ISLAND_NAV_LAYOUTS.map(value => ({
+  value,
+  label: ISLAND_NAV_LAYOUT_LABELS[value]
+}))
+function onIslandNavLayoutChange(val: string): void {
+  setIslandNavLayout(normalizeIslandNavLayout(val))
+}
+
 /** 点击 Bento「尺寸缩放」芯片切换下方折叠区，由关转开时平滑定位到视口内。 */
 function toggleTuningFromChip(): void {
   const next = !props.tuningOpen
@@ -633,6 +649,20 @@ defineExpose({
               name="island-shape"
               label="灵动岛形态"
               @update:model-value="onIslandShapeChange"
+            />
+          </div>
+        </div>
+        <div data-setting-anchor="nav-layout-selector" class="bento-sub-block">
+          <div class="set-row set-row-stack bento-row-clean">
+            <span class="set-text">
+              <span class="set-label">导航形态</span>
+            </span>
+            <SegmentedControl
+              :model-value="currentIslandNavLayout"
+              :options="islandNavLayoutOptions"
+              name="island-nav-layout"
+              label="导航形态"
+              @update:model-value="onIslandNavLayoutChange"
             />
           </div>
         </div>

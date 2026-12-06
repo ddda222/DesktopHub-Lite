@@ -2426,6 +2426,63 @@ await test('阶段四：周期汇报便利贴周期计算、汇报格式化、�
   assert.ok(!stickyVue.includes('Shift+Enter 换行'), '便利贴输入占位文案不应包含长篇快捷键科普句')
   assert.ok(stickyVue.includes('outline: none') && stickyVue.includes('box-shadow: none'), '便利贴行内输入框应彻底移除内层焦点框')
   const toolbarVue = fs.readFileSync(new URL('../src/features/island/components/IslandToolbar.vue', import.meta.url), 'utf8')
-  assert.ok(toolbarVue.includes('toggleSticky') && toolbarVue.includes('sticky-note'), '灵动岛顶栏快捷动作组应包含便签草稿纸入口')
+  const layoutTs = fs.readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
+  const translationVue = fs.readFileSync(new URL('../src/features/translation/TranslationPanel.vue', import.meta.url), 'utf8')
+  assert.ok(layoutTs.includes("{ value: 'sticky', label: '便签', shortLabel: '便签', icon: 'sticky-note' }"), '便签应并入主导航第 7 项')
+  assert.ok(!toolbarVue.includes('openSeparateTranslation'), '全局顶栏不应再保留独立翻译窗口按钮')
+  assert.ok(translationVue.includes('open_translation_window'), '独立翻译窗口入口应迁回翻译页内部头部')
+})
+
+const navLayoutModSource = fs.readFileSync(new URL('../src/lib/islandNavLayouts.ts', import.meta.url), 'utf8')
+const navLayoutMod = ts.transpileModule(navLayoutModSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const navLayoutCtx = { exports: {} }
+vm.runInNewContext(navLayoutMod, navLayoutCtx)
+const navLayoutApi = navLayoutCtx.exports
+await test('灵动岛导航形态 islandNavLayout 默认值、持久化乐观更新、失败回滚与 sticky 页面兼容', async () => {
+  assert.equal(navLayoutApi.normalizeIslandNavLayout(undefined), 'dock')
+  assert.equal(navLayoutApi.normalizeIslandNavLayout('legacy-layout'), 'dock')
+  assert.equal(navLayoutApi.normalizeIslandNavLayout('dual'), 'dual')
+  assert.equal(navLayoutApi.normalizeIslandNavLayout('rail'), 'rail')
+
+  const state = { ui: { islandNavLayout: 'dock', islandPage: 'applications' }, settings: {} }
+  const calls = []
+  let failNext = false
+  const api = subject(
+    ['applyUiState', 'setIslandNavLayout'],
+    {
+      state,
+      normalizeIslandNavLayout: navLayoutApi.normalizeIslandNavLayout,
+      requestIslandNavLayout: async (layout) => {
+        calls.push(layout)
+        if (failNext) throw new Error('synthetic-nav-layout-save-error')
+      }
+    },
+    'let pendingNavLayoutOps = 0; let latestNavLayoutReq = 0;'
+  )
+  // 旧配置缺少 islandNavLayout 字段时回退为 dock；sticky 为有效主页面
+  api.applyUiState({ islandPage: 'sticky', panel: 'sticky' })
+  assert.equal(state.ui.islandNavLayout, 'dock')
+  assert.equal(state.ui.islandPage, 'sticky')
+  assert.equal(state.ui.panel, 'sticky')
+
+  api.applyUiState({ islandNavLayout: 'dual', islandPage: 'applications' })
+  assert.equal(state.ui.islandNavLayout, 'dual')
+  api.applyUiState({ islandNavLayout: 'rail', islandPage: 'applications' })
+  assert.equal(state.ui.islandNavLayout, 'rail')
+  api.applyUiState({ islandNavLayout: 'unknown', islandPage: 'applications' })
+  assert.equal(state.ui.islandNavLayout, 'dock')
+
+  // 切换持久化成功
+  api.setIslandNavLayout('dual')
+  assert.equal(state.ui.islandNavLayout, 'dual')
+  await Promise.resolve()
+  assert.deepEqual(calls, ['dual'])
+
+  // 持久化失败时自动回滚
+  failNext = true
+  api.setIslandNavLayout('rail')
+  assert.equal(state.ui.islandNavLayout, 'rail')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(state.ui.islandNavLayout, 'dual')
 })
 if(failed)process.exitCode=1

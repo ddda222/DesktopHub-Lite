@@ -297,6 +297,9 @@
   cursor: grab;
   pointer-events: none;
 }
+.island .island-chrome.nav-layout-dual.is-split-chrome {
+  padding: 5px calc(var(--ear-right) + 12px) 5px calc(var(--ear-left) + 12px);
+}
 .island .is-mothership-expanded .island-chrome.is-split-chrome {
   position: relative;
   pointer-events: auto;
@@ -307,6 +310,45 @@
   padding: 0;
   border-bottom: 0;
   background: transparent;
+}
+.island .island-chrome.nav-layout-dual.is-split-chrome .toolbar.layout-dual {
+  gap: 5px;
+}
+
+/* 方案 C（左侧竖轨）双栏容器与默认形态透明透传 */
+.island .island-body-frame:not(.is-rail-frame),
+.island .island-body-main:not(.is-rail-main) {
+  display: contents;
+}
+.island .island-body-frame.is-rail-frame {
+  position: relative;
+  left: 50%;
+  margin-left: calc((var(--content-width) - 2 * var(--content-gutter)) / -2);
+  width: calc(var(--content-width) - 2 * var(--content-gutter));
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.island.shape-notch .island-body-frame.is-rail-frame {
+  left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2);
+}
+.island.shape-split .is-split-card .island-body-frame.is-rail-frame {
+  left: 0;
+  margin-left: 0;
+  width: 100%;
+}
+.island .island-body-main.is-rail-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.island .island-body-main.is-rail-main > .island-chrome,
+.island .island-body-main.is-rail-main > .attention-strip,
+.island .island-body-main.is-rail-main > .island-content {
+  left: 0;
+  margin-left: 0;
+  width: 100%;
 }
 .island-viewport.anchor-left > .island-hit-area > .island { left: 0; right: auto; margin-inline: 0; transform-origin: 0 0; }
 .island-viewport.anchor-right > .island-hit-area > .island { left: auto; right: 0; margin-inline: 0; transform-origin: 100% 0; }
@@ -404,6 +446,8 @@
 /* 剪贴板列表固定搜索栏高度锁 */
 .island .expanded-content.fixed-search { display: flex; flex-direction: column; overflow: hidden; }
 .island .fixed-search .island-chrome { flex: none; }
+.island .fixed-search .island-body-frame.is-rail-frame { flex: 1 1 auto; min-height: 0; }
+.island .fixed-search .island-body-main.is-rail-main { min-height: 0; }
 .island .fixed-search .island-content { min-height: 0; display: flex; flex-direction: column; }
 .island .fixed-search .feature-pane { min-height: 0; overflow: hidden; scrollbar-gutter: auto; display: flex; flex-direction: column; }
 .island .fixed-search .feature-pane .pop { height: 420px; min-height: 0; max-height: 420px; }

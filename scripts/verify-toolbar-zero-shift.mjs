@@ -15,7 +15,7 @@ import { join } from 'node:path'
 
 const URL_TARGET = process.env.PREVIEW_URL || 'http://127.0.0.1:4318/'
 const TOLERANCE = 0.5
-const MODES = ['应用', '剪贴板', '翻译', '文件中转', '调音台', '打包']
+const MODES = ['应用', '剪贴板', '翻译', '文件中转', '音频', '控制台', '便签']
 
 const CHROME_CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',

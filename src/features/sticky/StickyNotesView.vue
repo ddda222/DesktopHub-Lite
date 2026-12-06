@@ -24,6 +24,8 @@ import { useStickyNotes } from './useStickyNotes'
 const props = defineProps<{
   /** 独立钉屏便利贴窗口模式（隐藏「返回灵动岛」与「再钉一窗」冗余项）。 */
   standalone?: boolean
+  /** 作为灵动岛主导航第 7 页常驻展示时隐藏冗余关闭按钮。 */
+  embedded?: boolean
   /** 独立窗口初始锁定的类别 ID（支持窗口内仍可切换类别）。 */
   initialCategoryId?: string | null
   /** 独立窗口只读查看某条历史归档时传入的归档 ID。 */
@@ -581,6 +583,7 @@ onBeforeUnmount(() => {
                 <span>钉到屏幕</span>
               </button>
               <button
+                v-if="!embedded"
                 type="button"
                 class="ghost-icon-btn"
                 title="返回功能面板"

@@ -490,3 +490,13 @@ test('应用网格显示名称开关：整行可点、即时生效、隐藏名�
     app.unmount()
   }
 })
+
+test('设置页「导航形态」极简控件：无搜索框、无说明文字、三档分段直连 setIslandNavLayout', () => {
+  const desktopFeaturesSrc = readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
+  const navBlockMatch = desktopFeaturesSrc.match(/data-setting-anchor="nav-layout-selector"[\s\S]*?<\/div>\s*<\/div>/)
+  assert.ok(navBlockMatch, '外观与仪态板块应包含 nav-layout-selector 导航形态切换块')
+  assert.ok(navBlockMatch[0].includes('导航形态'), '应包含极简标签「导航形态」')
+  assert.ok(navBlockMatch[0].includes('islandNavLayoutOptions'), '应绑定三档导航形态选项')
+  assert.equal(navBlockMatch[0].includes('set-desc'), false, '严禁堆砌说明文字/副标题/科普提示')
+  assert.ok(desktopFeaturesSrc.includes('setIslandNavLayout'), '应直连 setIslandNavLayout 持久化')
+})

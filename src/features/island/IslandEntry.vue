@@ -56,6 +56,7 @@ import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
 import IslandToolbar from './components/IslandToolbar.vue'
+import IslandNavRail from './components/IslandNavRail.vue'
 import IslandAppLauncher from './components/IslandAppLauncher.vue'
 import IslandContextMenu from './components/IslandContextMenu.vue'
 
@@ -239,17 +240,10 @@ function setReadingExplanation(active: boolean) {
 }
 
 const ocrPanelOpen = computed(() => state.ocr.open)
-const stickyPanelOpen = ref(false)
-watch(expanded, open => {
-  if (!open) stickyPanelOpen.value = false
-})
-/** 任一岛内工具覆盖层（OCR 识字 / 周期便签）开启时屏蔽底部主功能页。 */
-const overlayPanelOpen = computed(() => ocrPanelOpen.value || stickyPanelOpen.value)
 /** 顶栏 OCR 按钮是否持有可回看的上次识字缓存。 */
 const hasOcrCache = computed(() => !ocrPanelOpen.value && state.ocr.status === 'done' && Boolean(state.ocr.text.trim()))
 const keepTaskOpen = computed(() =>
   ocrPanelOpen.value ||
-  stickyPanelOpen.value ||
   viewingOrcaActivity.value ||
   (!viewingMail.value &&
     ((page.value === 'translation' && shouldKeepTranslationOpen(state.translation)) ||
@@ -331,7 +325,7 @@ const layout = useIslandLayout({
   expanded, tucked, motionReduced, geometryMoving, closingFromExpanded, availableWidth, page, paneDir,
   contentHeight, chromeHeight, attentionHeight, modeNav,
   blockingApproval, pendingPromptCount, questionCapsulePrompt,
-  viewingMail, viewingOrcaActivity, ocrPanelOpen: overlayPanelOpen, mailNotices, orcaActivities, runTask,
+  viewingMail, viewingOrcaActivity, ocrPanelOpen, mailNotices, orcaActivities, runTask,
   packHighlightTone: capsule.packHighlightTone, showPackStrip: capsule.showPackStrip,
   showOrcaAccountRing: orca.showOrcaAccountRing, orcaAccountCardOpen: orca.orcaAccountCardOpen,
   showQuickOcr: capsule.showQuickOcr, showQuickCode: capsule.showQuickCode,
@@ -345,9 +339,10 @@ const layout = useIslandLayout({
   isDodgeVisualActive: () => dodge.dodgeVisualActive.value
 })
 const {
-  islandShape, isNotch, isSplit, isDockedTop, notchAnchor, pageSwitching, motionMode,
+  islandShape, islandNavLayout, isNotch, isSplit, isDockedTop, notchAnchor, pageSwitching, motionMode,
   cornerRadius, topEarMetrics, topShellWidth, floatingShellRadius
 } = layout
+const isRailLayout = computed(() => islandNavLayout.value === 'rail')
 
 const dodge = useCursorDodge({
   isDesktop, element, expanded, hostExpanded, tucked, suppressed, isDockedTop, isSplit, notchAnchor,
@@ -375,7 +370,7 @@ const ctx = useIslandContextMenu({
   isNotch, isSplit, islandShape, topEarMetrics,
   visibleHeight: layout.visibleHeight, splitCardHeight: layout.splitCardHeight, topShellWidth: layout.topShellWidth,
   page, appSearch,
-  blockingApproval, viewingMail, viewingOrcaActivity, ocrPanelOpen: overlayPanelOpen,
+  blockingApproval, viewingMail, viewingOrcaActivity, ocrPanelOpen,
   peripheralDevices: capsule.peripheralDevices, orcaStatus: capsule.orcaStatus,
   isAppDragActive: () => drag.appDrag.value.active,
   isAppDragTracking: () => drag.appDrag.value.tracking,
@@ -392,7 +387,7 @@ watch(() => ctx.contextMenu.value.open, open => {
 }, { immediate: true })
 
 const drag = useAppDragReorder({
-  appGridEl, cardShellEl, expanded, page, viewingMail, viewingOrcaActivity, ocrPanelOpen: overlayPanelOpen, blockingApproval,
+  appGridEl, cardShellEl, expanded, page, viewingMail, viewingOrcaActivity, ocrPanelOpen, blockingApproval,
   appSearch, filteredApps, isNotch, topEarMetrics, motionReduced,
   clearRestingLayerPropsSpec: CLEAR_RESTING_LAYER_PROPS,
   closeContextMenu: ctx.closeContextMenu,
@@ -413,7 +408,7 @@ const interaction = useIslandInteraction({
   orcaAccountCardOpen: orca.orcaAccountCardOpen, switchingOrcaAccountId: orca.switchingOrcaAccountId,
   cancelOrcaRingHover: orca.cancelOrcaRingHover,
   mailSelected, viewingMail, seenMail, newMail, quickMailCode, copyingQuickCode,
-  quickOcrClip, showQuickOcr: capsule.showQuickOcr, ocrPanelOpen: overlayPanelOpen, hasOcrCache,
+  quickOcrClip, showQuickOcr: capsule.showQuickOcr, ocrPanelOpen, hasOcrCache,
   notificationPulse: pulse.notificationPulse, activePulseBanner: pulse.activePulseBanner,
   pausePulseCountdown: pulse.pausePulseCountdown, clearPulse: pulse.clearPulse,
   urgentFeedback: capsule.urgentFeedback, showFeedback: capsule.showFeedback, clearFeedback: capsule.clearFeedback,
@@ -429,7 +424,7 @@ const interaction = useIslandInteraction({
 const geometry = useIslandGeometry({
   isDesktop, viewport, element, panel, topShellEl, cardShellEl, attentionEl,
   capsuleTextEl, capsuleStatusLabelEl, quickCodeTextEl, chrome, content, ordinaryPaneEl, modeNav, appGridEl,
-  variant, islandShape, isFloating: layout.isFloating, isNotch, isSplit, isDockedTop, notchAnchor,
+  variant, islandShape, islandNavLayout, isFloating: layout.isFloating, isNotch, isSplit, isDockedTop, notchAnchor,
   expanded, tucked, suppressed, motionReduced, reducedMotion,
   motionMode, motionPreset: layout.motionPreset, expandMs: layout.expandMs, collapseMs: layout.collapseMs,
   shellTransition: layout.shellTransition, pillTransition: layout.pillTransition,
@@ -443,7 +438,7 @@ const geometry = useIslandGeometry({
   expandedOuterWidth: layout.expandedOuterWidth, bounds: layout.bounds,
   computeDesktopStageSize: layout.computeDesktopStageSize, viewportSize: layout.viewportSize,
   contentHeight, chromeHeight, attentionHeight, page,
-  blockingApproval, viewingMail, mailSelected, viewingOrcaActivity, orcaActivityOpen, ocrPanelOpen: overlayPanelOpen,
+  blockingApproval, viewingMail, mailSelected, viewingOrcaActivity, orcaActivityOpen, ocrPanelOpen,
   compactModeNavLabels: layout.compactModeNavLabels, isNoticeStatus: capsule.isNoticeStatus,
   activePulseBanner: pulse.activePulseBanner, showQuickCode: capsule.showQuickCode, quickMailCode,
   capsuleStatus: capsule.capsuleStatus, filteredApps, hovering,
@@ -558,7 +553,8 @@ onBeforeUnmount(() => {
         class="island solid-surface"
         :data-motion="motionMode"
         :data-shape="islandShape"
-        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
+        :data-nav-layout="islandNavLayout"
+        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
       >
         <LiquidSkin
           v-if="!isSplit"
@@ -680,10 +676,12 @@ onBeforeUnmount(() => {
           <span class="capsule-announcement" role="status" aria-atomic="true">{{ !tucked && capsule.isNoticeStatus.value ? capsule.capsuleStatus.value.text : '' }}</span>
 
           <IslandToolbar
+            v-if="!isRailLayout || isSplit"
             :blocking-approval="!!blockingApproval" :is-split="isSplit" :expanded="expanded"
+            :nav-layout="islandNavLayout"
             :compact-toolbar-signals="layout.compactToolbarSignals.value" :compact-mode-nav-labels="layout.compactModeNavLabels.value"
             :is-tight-pack="layout.isTightPack.value" :sections="layout.sections" :page="page"
-            :viewing-mail="viewingMail" :viewing-orca-activity="viewingOrcaActivity" :ocr-panel-open="ocrPanelOpen" :sticky-panel-open="stickyPanelOpen"
+            :viewing-mail="viewingMail" :viewing-orca-activity="viewingOrcaActivity" :ocr-panel-open="ocrPanelOpen"
             :has-toolbar-signals="layout.hasToolbarSignals.value" :run-task-stage="runTask.stage" :run-task-name="runTask.name"
             :pack-highlight-tone="capsule.packHighlightTone.value" :pack-phase-label="capsule.packPhase.value.label"
             :pack-live-summary="capsule.packLiveSummary.value" :run-elapsed-text="clock(runElapsed)"
@@ -694,13 +692,11 @@ onBeforeUnmount(() => {
             :action-tap-pose="layout.actionTapPose.value"
             :bind-chrome-el="el => (chrome = el)" :bind-mode-nav-el="el => (modeNav = el)"
             @split-pointer-down="windowDrag.begin" @split-click="windowDrag.consumeClick"
-            @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @tab-click="stickyPanelOpen = false; interaction.onTabClick($event)"
-            @open-pack-console="stickyPanelOpen = false; interaction.openPackConsoleFromCapsule()" @open-question-card="stickyPanelOpen = false; interaction.openQuestionCard()"
-            @toggle-orca-activity="stickyPanelOpen = false; viewingOrcaActivity ? (orcaActivityOpen = false) : interaction.openOrcaActivityCard()"
-            @toggle-mail="stickyPanelOpen = false; orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"
-            @toggle-sticky="orcaActivityOpen = false; mailSelected = false; closeOcrPanel(); stickyPanelOpen = !stickyPanelOpen"
-            @ocr-click="stickyPanelOpen = false; interaction.handleOcrToolbarClick()" @ocr-context-menu="stickyPanelOpen = false; startScreenOcr()"
-            @open-separate-translation="interaction.openSeparateTranslation"
+            @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @tab-click="interaction.onTabClick($event)"
+            @open-pack-console="interaction.openPackConsoleFromCapsule()" @open-question-card="interaction.openQuestionCard()"
+            @toggle-orca-activity="viewingOrcaActivity ? (orcaActivityOpen = false) : interaction.openOrcaActivityCard()"
+            @toggle-mail="orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"
+            @ocr-click="interaction.handleOcrToolbarClick()" @ocr-context-menu="startScreenOcr()"
             @toggle-keep-capsule="ctx.toggleKeepCapsuleVisible" @toggle-pinned="pinned = !pinned"
             @open-settings="openSettings()" @collapse="interaction.collapseNow(true)"
           />
@@ -744,61 +740,102 @@ onBeforeUnmount(() => {
             :palette="glassPalette"
             @unavailable="glassAvailable = false"
           />
-          <div class="expanded-content choreo-tier-2" :class="{ 'can-scroll': layout.needsOuterScroll.value, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !overlayPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId }" :inert="!expanded" @scroll.passive="ctx.closeContextMenu">
-            <div v-if="state.ui.wechatAttention && !blockingApproval" ref="attentionEl" class="attention-strip" role="status">
-              <span>微信有新提醒</span>
-              <button type="button" @click="interaction.openWechat">打开微信</button>
-              <button type="button" @click="invokeHost('clear_wechat_attention')">清除待关注</button>
-            </div>
-            <div ref="content" class="island-content">
-              <ApprovalPrompt
-                v-if="blockingApproval"
-                :items="pendingPrompts"
-                :card="blockingApproval"
-                :count="pendingPromptCount"
-                :busy="answering"
-                @answer="interaction.handleApprovalAnswer"
-                @close="interaction.closeQuestionCard"
+          <div class="expanded-content choreo-tier-2" :class="{ 'can-scroll': layout.needsOuterScroll.value, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId, 'has-left-rail': isRailLayout && !blockingApproval }" :inert="!expanded" @scroll.passive="ctx.closeContextMenu">
+            <div class="island-body-frame" :class="{ 'is-rail-frame': isRailLayout && !blockingApproval }">
+              <IslandNavRail
+                v-if="isRailLayout && !blockingApproval"
+                :sections="layout.sections"
+                :page="page"
+                :auxiliary-active="viewingMail || viewingOrcaActivity || ocrPanelOpen"
+                :expanded="expanded"
+                :action-tap-pose="layout.actionTapPose.value"
+                :bind-mode-nav-el="el => (modeNav = el)"
+                @tab-hover-enter="interaction.onTabHoverEnter"
+                @tab-hover-cancel="interaction.cancelTabHover"
+                @tab-click="interaction.onTabClick($event)"
               />
-              <OrcaActivityCard
-                v-else-if="viewingOrcaActivity && (expanded || geometryMoving)"
-                :items="orcaActivities"
-                :selected-id="selectedOrcaActivityId"
-                @select="interaction.selectOrcaActivity"
-                @mark-all-read="interaction.markAllOrcaRead"
-                @clear-all="interaction.clearAllOrcaActivities"
-                @close="orcaActivityOpen = false"
-                @open-settings="openSettings('notifications')"
-                @activate-project="interaction.handleActivateOrcaProject"
-              />
-              <OcrResultPanel v-else-if="ocrPanelOpen && (expanded || geometryMoving)" />
-              <StickyNotesView v-else-if="stickyPanelOpen && (expanded || geometryMoving)" @close="stickyPanelOpen = false" />
-              <MailNotices v-else-if="viewingMail && (expanded || geometryMoving)" :notices="mailNotices" @error="pushToast($event, 'error')" />
-              <div v-show="!blockingApproval && !viewingOrcaActivity && !overlayPanelOpen && !viewingMail" ref="ordinaryPaneEl" class="ordinary-pane" :style="{ '--pane-dir': paneDir }">
-                <IslandAppLauncher
-                  v-if="page === 'applications'" ref="appLauncherRef" key="applications" v-model="appSearch"
-                  :categories="state.categories" :active-category-id="state.ui.activeCategoryId"
-                  :filtered-apps="filteredApps" :show-app-names="showAppNames"
-                  :can-drag-apps="drag.canDragApps.value" :app-drag="drag.appDrag.value"
-                  :expanded="expanded" :ghost-target="cardShellEl"
-                  :action-tap-pose="layout.actionTapPose.value" :action-hover-pose="layout.actionHoverPose.value" :tile-tap-pose="layout.tileTapPose.value"
-                  :get-dismiss-surface="geometry.dismissSurfaceEl"
-                  :bind-app-search-el="el => (appSearchEl = el)" :bind-app-grid-el="el => (appGridEl = el)"
-                  @launch-first="interaction.launchFirstFilteredApp" @select-category="setCategory"
-                  @open-apps-settings="openSettings('apps')" @close-context-menu="ctx.closeContextMenu"
-                  @tile-pointer-down="drag.onAppTilePointerDown" @tile-lost-pointer-capture="drag.onAppTileLostPointerCapture" @tile-click="drag.onAppTileClick"
+              <div class="island-body-main" :class="{ 'is-rail-main': isRailLayout && !blockingApproval }">
+                <IslandToolbar
+                  v-if="isRailLayout && !isSplit"
+                  :blocking-approval="!!blockingApproval" :is-split="false" :expanded="expanded"
+                  nav-layout="rail"
+                  :compact-toolbar-signals="layout.compactToolbarSignals.value" :compact-mode-nav-labels="layout.compactModeNavLabels.value"
+                  :is-tight-pack="layout.isTightPack.value" :sections="layout.sections" :page="page"
+                  :viewing-mail="viewingMail" :viewing-orca-activity="viewingOrcaActivity" :ocr-panel-open="ocrPanelOpen"
+                  :has-toolbar-signals="layout.hasToolbarSignals.value" :run-task-stage="runTask.stage" :run-task-name="runTask.name"
+                  :pack-highlight-tone="capsule.packHighlightTone.value" :pack-phase-label="capsule.packPhase.value.label"
+                  :pack-live-summary="capsule.packLiveSummary.value" :run-elapsed-text="clock(runElapsed)"
+                  :pending-prompt-count="pendingPromptCount" :orca-activity-count="orcaActivities.length"
+                  :unread-orca-activity-count="unreadOrcaActivityCount" :mail-notice-count="mailNotices.length" :mail-summary="mailSummary"
+                  :has-ocr-cache="hasOcrCache" :ocr-shortcut="state.shortcuts.ocr"
+                  :toggling-keep-capsule="ctx.togglingKeepCapsule.value" :keep-capsule-visible="keepCapsuleVisible" :pinned="pinned"
+                  :action-tap-pose="layout.actionTapPose.value"
+                  :bind-chrome-el="el => (chrome = el)" :bind-mode-nav-el="() => {}"
+                  @split-pointer-down="windowDrag.begin" @split-click="windowDrag.consumeClick"
+                  @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @tab-click="interaction.onTabClick($event)"
+                  @open-pack-console="interaction.openPackConsoleFromCapsule()" @open-question-card="interaction.openQuestionCard()"
+                  @toggle-orca-activity="viewingOrcaActivity ? (orcaActivityOpen = false) : interaction.openOrcaActivityCard()"
+                  @toggle-mail="orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"
+                  @ocr-click="interaction.handleOcrToolbarClick()" @ocr-context-menu="startScreenOcr()"
+                  @toggle-keep-capsule="ctx.toggleKeepCapsuleVisible" @toggle-pinned="pinned = !pinned"
+                  @open-settings="openSettings()" @collapse="interaction.collapseNow(true)"
                 />
-                <div
-                  v-else
-                  :key="page"
-                  class="feature-pane scroll-y"
-                  @scroll.passive="ctx.closeContextMenu"
-                >
-                  <ClipboardPopover v-if="page === 'clipboard'" @reading-explanation="setReadingExplanation" />
-                  <TranslationPanel v-else-if="page === 'translation'" />
-                  <FileShelf v-else-if="page === 'files'" :drag-over="receivingFiles" />
-                  <AudioMixer v-else-if="page === 'audio'" :active="expanded" />
-                  <PackConsole v-else-if="page === 'pack'" />
+                <div v-if="state.ui.wechatAttention && !blockingApproval" ref="attentionEl" class="attention-strip" role="status">
+                  <span>微信有新提醒</span>
+                  <button type="button" @click="interaction.openWechat">打开微信</button>
+                  <button type="button" @click="invokeHost('clear_wechat_attention')">清除待关注</button>
+                </div>
+                <div ref="content" class="island-content">
+                  <ApprovalPrompt
+                    v-if="blockingApproval"
+                    :items="pendingPrompts"
+                    :card="blockingApproval"
+                    :count="pendingPromptCount"
+                    :busy="answering"
+                    @answer="interaction.handleApprovalAnswer"
+                    @close="interaction.closeQuestionCard"
+                  />
+                  <OrcaActivityCard
+                    v-else-if="viewingOrcaActivity && (expanded || geometryMoving)"
+                    :items="orcaActivities"
+                    :selected-id="selectedOrcaActivityId"
+                    @select="interaction.selectOrcaActivity"
+                    @mark-all-read="interaction.markAllOrcaRead"
+                    @clear-all="interaction.clearAllOrcaActivities"
+                    @close="orcaActivityOpen = false"
+                    @open-settings="openSettings('notifications')"
+                    @activate-project="interaction.handleActivateOrcaProject"
+                  />
+                  <OcrResultPanel v-else-if="ocrPanelOpen && (expanded || geometryMoving)" />
+                  <MailNotices v-else-if="viewingMail && (expanded || geometryMoving)" :notices="mailNotices" @error="pushToast($event, 'error')" />
+                  <div v-show="!blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail" ref="ordinaryPaneEl" class="ordinary-pane" :style="{ '--pane-dir': paneDir }">
+                    <IslandAppLauncher
+                      v-if="page === 'applications'" ref="appLauncherRef" key="applications" v-model="appSearch"
+                      :categories="state.categories" :active-category-id="state.ui.activeCategoryId"
+                      :filtered-apps="filteredApps" :show-app-names="showAppNames"
+                      :can-drag-apps="drag.canDragApps.value" :app-drag="drag.appDrag.value"
+                      :expanded="expanded" :ghost-target="cardShellEl"
+                      :action-tap-pose="layout.actionTapPose.value" :action-hover-pose="layout.actionHoverPose.value" :tile-tap-pose="layout.tileTapPose.value"
+                      :get-dismiss-surface="geometry.dismissSurfaceEl"
+                      :bind-app-search-el="el => (appSearchEl = el)" :bind-app-grid-el="el => (appGridEl = el)"
+                      @launch-first="interaction.launchFirstFilteredApp" @select-category="setCategory"
+                      @open-apps-settings="openSettings('apps')" @close-context-menu="ctx.closeContextMenu"
+                      @tile-pointer-down="drag.onAppTilePointerDown" @tile-lost-pointer-capture="drag.onAppTileLostPointerCapture" @tile-click="drag.onAppTileClick"
+                    />
+                    <div
+                      v-else
+                      :key="page"
+                      class="feature-pane scroll-y"
+                      @scroll.passive="ctx.closeContextMenu"
+                    >
+                      <ClipboardPopover v-if="page === 'clipboard'" @reading-explanation="setReadingExplanation" />
+                      <TranslationPanel v-else-if="page === 'translation'" />
+                      <FileShelf v-else-if="page === 'files'" :drag-over="receivingFiles" />
+                      <AudioMixer v-else-if="page === 'audio'" :active="expanded" />
+                      <PackConsole v-else-if="page === 'pack'" />
+                      <StickyNotesView v-else-if="page === 'sticky'" :embedded="true" />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

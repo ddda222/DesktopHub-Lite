@@ -23,12 +23,19 @@
 .island .telemetry-led.feedback { background: var(--success); box-shadow: 0 0 8px var(--success); animation: none; }
 .island .telemetry-led.paused { background: var(--text-3); box-shadow: none; animation: none; opacity: .75; }
 .island.telemetry .grip { height: 2px; width: 34px; border-radius: 1px; background: var(--accent); }
-.island.telemetry .mode-selection {
-  border-radius: 6px;
+.island.telemetry .mode-nav { border-radius: 7px; border-color: rgba(145, 180, 235, .18); }
+.island.telemetry .dock-slider,
+.island.telemetry .dual-seg-thumb {
+  border-radius: 5px;
   background: rgba(109, 182, 255, .14);
-  box-shadow: inset 0 -2px 0 var(--accent), inset 0 0 0 1px rgba(109, 182, 255, .36);
+  box-shadow: inset 0 0 0 1px rgba(109, 182, 255, .36);
 }
-.island.telemetry .mode-nav button { border-radius: 6px; }
+.island.telemetry .mode-nav button { border-radius: 5px; }
+.island.telemetry .mode-nav.is-rail button.selected {
+  background: rgba(109, 182, 255, .16);
+  box-shadow: inset 0 0 0 1px rgba(109, 182, 255, .38);
+}
+.island.telemetry .view-title-dot { box-shadow: 0 0 7px var(--accent); }
 .island.telemetry .round-action { border-radius: 6px; border: 1px solid rgba(145, 180, 235, .14); }
 .island.telemetry .tools .round-action[aria-pressed='true'] {
   color: var(--accent);
@@ -151,12 +158,31 @@
   width: 38px; height: 3px; border-radius: 0;
   background: repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 12px);
 }
-.island.variant-mecha .mode-selection {
-  border-radius: 0; background: var(--accent); box-shadow: none;
-  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+.island.variant-mecha .mode-nav {
+  border-radius: 3px;
+  border-color: rgba(245, 158, 11, .26);
 }
-.island.variant-mecha .mode-nav .selected,
-.island.variant-mecha .mode-nav .selected svg { color: #111318; }
+.island.variant-mecha .dock-slider,
+.island.variant-mecha .dual-seg-thumb {
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: none;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+}
+.island.variant-mecha .dock-slider::after {
+  background: #111318;
+}
+.island.variant-mecha .mode-nav button.selected,
+.island.variant-mecha .mode-nav button.selected svg { color: #111318; }
+.island.variant-mecha .mode-nav.is-rail button.selected {
+  border-radius: 2px;
+  background: var(--accent);
+  color: #111318;
+  box-shadow: none;
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+}
+.island.variant-mecha .mode-nav.is-rail button.selected::before { display: none; }
+.island.variant-mecha .view-title-dot { border-radius: 1px; }
 .island.variant-mecha .round-action,
 .island.variant-mecha .signal-pill {
   border-radius: 2px; border-color: transparent;
@@ -316,32 +342,30 @@
   background: repeating-linear-gradient(90deg, #0f0d1a 0 6px, transparent 6px 10px); opacity: .75;
 }
 .island.variant-pixel .toolbar { border-bottom: 0; margin-bottom: 8px; padding-bottom: 2px; }
-.island.variant-pixel .mode-selection { display: none; }
-.island.variant-pixel .mode-nav { gap: 2px; padding: 3px 2px; overflow: visible; background: transparent; border: 0; box-shadow: none; }
+.island.variant-pixel .dock-slider,
+.island.variant-pixel .dual-seg-thumb { display: none; }
+.island.variant-pixel .mode-nav { gap: 2px; padding: 3px 2px; overflow: visible; background: transparent; border: 0; box-shadow: none; border-radius: 0; }
+.island.variant-pixel .mode-nav.is-dual { height: 34px; padding: 2px 0; }
+.island.variant-pixel .mode-nav.is-rail {
+  width: 36px; padding: 3px; gap: 3px; background: #2b2742; border: 2px solid #0f0d1a; box-shadow: inset 0 2px 0 rgba(0, 0, 0, .35);
+}
+.island.variant-pixel .mode-nav.is-rail button { width: 26px; min-width: 26px; max-width: 26px; height: 26px; }
+.island.variant-pixel .mode-nav.is-rail button.selected::before { display: none; }
+.island.variant-pixel .mode-nav.is-rail .rail-sep { height: 2px; background: #0f0d1a; opacity: 1; }
 .island.variant-pixel .island-chrome.is-split-chrome .mode-nav { padding: 3px 2px; }
-.island.variant-pixel .mode-nav button { width: 28px; min-width: 28px; max-width: 28px; padding: 0; }
-.island.variant-pixel .mode-nav button.selected { width: 88px; min-width: 88px; max-width: 88px; padding: 0 6px; }
 .island.variant-pixel .mode-nav button,
 .island.variant-pixel .round-action,
 .island.variant-pixel .signal-pill {
   border-radius: 0; background: #4a436b; color: #e2e8f0;
   border: 2px solid #0f0d1a; box-shadow: 0 3px 0 #0f0d1a;
 }
-/* Layer 3：窄态兜底——compact-nav / tight-pack / narrow 下 variant-pixel 需比通用规则更紧，避免像素变体额外视觉余量下仍溢出 */
-.island.variant-pixel .toolbar.is-compact-nav .mode-nav,
-.island.variant-pixel .toolbar.is-tight-pack .mode-nav,
-.island-hit-area.narrow.variant-pixel .mode-nav { gap: 1px; padding: 2px 2px 4px; }
-.island.variant-pixel .toolbar.is-compact-nav .mode-nav button,
-.island.variant-pixel .toolbar.is-compact-nav .mode-nav button.selected,
-.island-hit-area.narrow.variant-pixel .mode-nav button,
-.island-hit-area.narrow.variant-pixel .mode-nav button.selected { width: 26px; min-width: 26px; max-width: 26px; padding: 0; gap: 0; }
-.island.variant-pixel .toolbar.is-compact-nav .mode-nav button > svg,
-.island-hit-area.narrow.variant-pixel .mode-nav button > svg { width: 14px; height: 14px; }
-.island.variant-pixel .toolbar.is-tight-pack .mode-nav button,
-.island.variant-pixel .toolbar.is-tight-pack .mode-nav button.selected {
-  width: 20px; min-width: 20px; max-width: 20px; padding: 0; gap: 0; border-width: 1px; box-shadow: 0 2px 0 #0f0d1a;
+.island.variant-pixel .view-title-dot { border-radius: 0; }
+/* Layer 3：窄态兜底——compact-nav / tight-pack / narrow 下 variant-pixel 保持严格不溢出 */
+.island.variant-pixel .toolbar.is-tight-pack .mode-nav.is-dock,
+.island-hit-area.narrow.variant-pixel .mode-nav.is-dock { gap: 1px; padding: 2px 2px 4px; }
+.island.variant-pixel .toolbar.is-tight-pack .mode-nav.is-dock button {
+  border-width: 1px; box-shadow: 0 2px 0 #0f0d1a;
 }
-.island.variant-pixel .toolbar.is-tight-pack .mode-nav button > svg { width: 13px; height: 13px; }
 .island.variant-pixel .toolbar.is-tight-pack .round-action,
 .island.variant-pixel .toolbar.is-tight-pack .signal-pill {
   border-width: 1px; box-shadow: 0 2px 0 #0f0d1a;

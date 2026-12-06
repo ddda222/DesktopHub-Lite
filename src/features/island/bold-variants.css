@@ -74,17 +74,38 @@
 .island.shape-split.variant-blueprint .island-chrome.is-split-chrome .toolbar {
   border-bottom: 0;
 }
-.island.variant-blueprint .mode-selection {
+.island.variant-blueprint .mode-nav {
+  border-radius: 1px;
+  border: 1px dashed rgba(186, 230, 253, .45);
+  background: rgba(8, 33, 63, .65);
+}
+.island.variant-blueprint .dock-slider,
+.island.variant-blueprint .dual-seg-thumb {
   border-radius: 1px;
   background:
     repeating-linear-gradient(-45deg, rgba(253, 224, 71, .16) 0 4px, transparent 4px 8px),
-    rgba(253, 224, 71, .1);
+    rgba(253, 224, 71, .12);
   box-shadow: inset 0 0 0 1.25px #fde047;
+}
+.island.variant-blueprint .dock-slider::after {
+  border-radius: 0;
+  background: #fde047;
+}
+.island.variant-blueprint .mode-nav.is-rail button.selected {
+  border-radius: 1px;
+  background: rgba(253, 224, 71, .16);
+  box-shadow: inset 0 0 0 1px #fde047;
+  color: #fde047;
+}
+.island.variant-blueprint .mode-nav.is-rail button.selected::before {
+  border-radius: 0;
+  background: #fde047;
 }
 .island.variant-blueprint .mode-nav .selected,
 .island.variant-blueprint .mode-nav .selected svg {
   color: #fde047;
 }
+.island.variant-blueprint .view-title-dot { border-radius: 0; background: #fde047; }
 .island.variant-blueprint .round-action,
 .island.variant-blueprint .signal-pill {
   border-radius: 1px;
@@ -332,18 +353,40 @@
   border-bottom: 0;
   background: transparent;
 }
-.island.variant-neon .mode-selection {
-  border-radius: 8px;
+.island.variant-neon .mode-nav {
+  border-radius: 10px;
+  border: 1px solid rgba(255, 43, 214, .36);
+  background: rgba(16, 8, 30, .78);
+}
+.island.variant-neon .dock-slider,
+.island.variant-neon .dual-seg-thumb {
+  border-radius: 7px;
   background: linear-gradient(135deg, rgba(255, 43, 214, .28), rgba(0, 240, 255, .22));
   box-shadow:
     inset 0 0 0 1.25px #00f0ff,
-    0 0 12px rgba(0, 240, 255, .36);
-  transform: skewX(-8deg);
+    0 0 10px rgba(0, 240, 255, .34);
+}
+.island.variant-neon .dock-slider::after {
+  background: #00f0ff;
+  box-shadow: 0 0 6px #00f0ff;
+}
+.island.variant-neon .mode-nav.is-rail button.selected {
+  background: linear-gradient(135deg, rgba(255, 43, 214, .28), rgba(0, 240, 255, .22));
+  box-shadow: inset 0 0 0 1px #00f0ff, 0 0 8px rgba(0, 240, 255, .3);
+  color: #00f0ff;
+}
+.island.variant-neon .mode-nav.is-rail button.selected::before {
+  background: #00f0ff;
+  box-shadow: 0 0 6px #00f0ff;
 }
 .island.variant-neon .mode-nav .selected,
 .island.variant-neon .mode-nav .selected svg {
   color: #00f0ff;
   filter: drop-shadow(0 0 5px rgba(0, 240, 255, .65));
+}
+.island.variant-neon .view-title-dot {
+  background: #00f0ff;
+  box-shadow: 0 0 7px #00f0ff;
 }
 .island.variant-neon .round-action {
   border-radius: 9px;

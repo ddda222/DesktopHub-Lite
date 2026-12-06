@@ -11,6 +11,7 @@ import {
   playFlipSnapshot
 } from '@/lib/gsapMotion'
 import type { IslandShape } from '@/lib/islandShapes'
+import type { IslandNavLayout } from '@/lib/islandNavLayouts'
 import type { MotionMode } from '@/lib/motions'
 import type { GsapTransitionSpec, MotionPreset } from '@/lib/motionPresets'
 import { state } from '@/store'
@@ -80,6 +81,8 @@ export interface UseIslandGeometryOptions {
   variant: Ref<IslandVariant>
   /** 当前外壳形态。 */
   islandShape: ComputedRef<IslandShape>
+  /** 当前导航形态（dock / dual / rail）。 */
+  islandNavLayout: ComputedRef<IslandNavLayout>
   /** 是否为悬浮形态。 */
   isFloating: ComputedRef<boolean>
   /** 是否为贴顶一体刘海形态。 */
@@ -240,6 +243,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     appGridEl,
     variant,
     islandShape,
+    islandNavLayout,
     isFloating,
     isNotch,
     isSplit,
@@ -1288,6 +1292,33 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       measureContent()
       queueGeometry()
     })
+  }, { flush: 'post' })
+
+  watch(islandNavLayout, () => {
+    void nextTick(() => {
+      measureContent()
+      applyShellImmediate()
+      viewportSize.value = isDesktop
+        ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
+        : { ...bounds.value }
+      queueGeometry()
+    })
+  }, { flush: 'post' })
+
+  watch(chrome, (nextEl, prevEl) => {
+    if (prevEl) contentObserver?.unobserve(prevEl)
+    if (nextEl) {
+      contentObserver?.observe(nextEl)
+      if (expanded.value) clearRestingLayerProps(nextEl, 1)
+      else {
+        gsap.set(nextEl, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+        gsap.set(nextEl, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+      }
+      void nextTick(() => {
+        measureContent()
+        queueGeometry()
+      })
+    }
   }, { flush: 'post' })
 
   watch(() => state.ui.islandAnchor, () => {

@@ -13,6 +13,7 @@ import { listen as tauriListen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { AppConfig, MixerVisibility } from '@/lib/desktop/types'
 import type { IslandShape } from '@/lib/islandShapes'
+import type { IslandNavLayout } from '@/lib/islandNavLayouts'
 import type { MotionMode } from '@/lib/motions'
 import type { TelemetryStyle } from '@/features/island/telemetryReadout'
 import type { DodgeContextPayload, DodgeStatePayload } from '@/features/island/cursorDodge'
@@ -206,7 +207,8 @@ export interface UiState {
   islandExpanded: boolean
   islandAnchor: string
   islandShape: IslandShape
-  islandPage: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack'
+  islandNavLayout: IslandNavLayout
+  islandPage: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky'
   islandHoverMs: number
   islandLeaveMs: number
   islandReducedMotion: boolean
@@ -219,7 +221,7 @@ export interface UiState {
   wechatStatus: string
   wechatAttention: boolean
   wechatEvent: number
-  panel: 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'category' | 'overflow' | null
+  panel: 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky' | 'category' | 'overflow' | null
   settingsOpen: boolean
   settingsRequest: [number, SettingsSection] | null
   paused: boolean
@@ -235,6 +237,7 @@ const EMPTY_UI: UiState = {
   islandExpanded: false,
   islandAnchor: 'center',
   islandShape: 'floating',
+  islandNavLayout: 'dock',
   islandPage: 'applications',
   islandHoverMs: 320,
   islandLeaveMs: 450,
@@ -346,6 +349,12 @@ export async function requestMotion(motion: MotionMode): Promise<void> {
 export async function requestIslandShape(shape: IslandShape): Promise<void> {
   if (!isDesktop) return
   await invokeHost('set_island_shape', { shape })
+}
+
+/** 切换灵动岛顶栏导航形态（图标坞 / 双层均分 / 左侧竖轨，跨窗口状态）。 */
+export async function requestIslandNavLayout(layout: IslandNavLayout): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('set_island_nav_layout', { layout })
 }
 
 /** 切换收起态胶囊常驻显示（跨窗口即时生效）。 */

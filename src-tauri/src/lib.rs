@@ -73,6 +73,7 @@ static PAGE_SEQ: AtomicU64 = AtomicU64::new(0);
 static THEME_SEQ: AtomicU64 = AtomicU64::new(0);
 static MOTION_SEQ: AtomicU64 = AtomicU64::new(0);
 static SHAPE_SEQ: AtomicU64 = AtomicU64::new(0);
+static NAV_LAYOUT_SEQ: AtomicU64 = AtomicU64::new(0);
 static KEEP_CAPSULE_SEQ: AtomicU64 = AtomicU64::new(0);
 static CATEGORY_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -558,6 +559,28 @@ async fn set_island_shape(app: AppHandle, shape: String) -> Result<UiState, Stri
     })
     .await
     .map_err(|_| "灵动岛形态保存中断".to_string())?
+}
+
+/// 切换灵动岛顶栏导航形态（图标坞 / 双层均分 / 左侧竖轨），即时落盘并广播到所有窗口。
+#[tauri::command]
+async fn set_island_nav_layout(app: AppHandle, layout: String) -> Result<UiState, String> {
+    if !state::valid_island_nav_layout(&layout) {
+        return Err(format!("未知导航形态：{layout}"));
+    }
+    let seq = NAV_LAYOUT_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let state = app.state::<AppState>();
+    let _order = state.ui_persist_gate.lock().await;
+    if seq < NAV_LAYOUT_SEQ.load(Ordering::SeqCst) {
+        return Ok(state.ui.snapshot());
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let next = update_ui_preferences(&handle, |ui| ui.island_nav_layout = layout)?;
+        broadcast_ui(&handle);
+        Ok(next)
+    })
+    .await
+    .map_err(|_| "导航形态保存中断".to_string())?
 }
 
 /// 切换收起态胶囊常驻显示（开启后普通/最大化窗口下保持完整胶囊可见，真全屏避让仍有效）。
@@ -1462,6 +1485,7 @@ pub fn run() {
                     island_expanded: false,
                     island_anchor: prefs.island_anchor,
                     island_shape: state::normalize_island_shape(&prefs.island_shape),
+                    island_nav_layout: state::normalize_island_nav_layout(&prefs.island_nav_layout),
                     island_page: if state::valid_island_page(&prefs.island_page) { prefs.island_page } else { state::PANEL_APPLICATIONS.into() },
                     island_hover_ms: prefs.island_hover_ms.clamp(100, 2000),
                     island_leave_ms: prefs.island_leave_ms.clamp(100, 4000),
@@ -1782,6 +1806,7 @@ pub fn run() {
             set_theme,
             set_motion,
             set_island_shape,
+            set_island_nav_layout,
             set_keep_capsule_visible,
             selftest_windows,
             list_applications,

@@ -20,6 +20,7 @@ import {
   closePanel,
   copyTranslation,
   copyTranslationText,
+  pushToast,
   setAskInput,
   setTranslationDirection,
   setTranslationMode,
@@ -51,6 +52,19 @@ function dismiss(): void {
     void invokeHost('close_translation_window')
   } else {
     closePanel()
+  }
+}
+
+/** 弹出独立翻译窗口（从原全局顶栏迁回翻译视图头部，降低顶栏噪点）。 */
+async function openSeparateWindow(): Promise<void> {
+  if (!isDesktop) {
+    pushToast('浏览器样稿不打开独立翻译窗口', 'info')
+    return
+  }
+  try {
+    await invokeHost('open_translation_window', { focus: true })
+  } catch (error) {
+    pushToast(`无法打开独立翻译窗口：${String(error)}`, 'error')
   }
 }
 
@@ -233,9 +247,22 @@ function onPanelKeydown(event: KeyboardEvent): void {
         </button>
       </div>
 
-      <button class="icon-btn" type="button" aria-label="关闭面板" title="关闭" @click="dismiss()">
-        <Icon name="close" :size="16" />
-      </button>
+      <div class="head-actions">
+        <button
+          v-if="!standalone"
+          class="popout-btn"
+          type="button"
+          title="独立翻译窗口"
+          aria-label="独立翻译窗口"
+          @click="openSeparateWindow"
+        >
+          <Icon name="external" :size="13" :stroke="1.75" />
+          <span>独立窗</span>
+        </button>
+        <button class="icon-btn panel-close-btn" type="button" aria-label="关闭面板" title="关闭" @click="dismiss()">
+          <Icon name="close" :size="16" />
+        </button>
+      </div>
     </header>
 
     <!-- ===================== 模式一：智能多语翻译 ===================== -->
@@ -534,6 +561,41 @@ function onPanelKeydown(event: KeyboardEvent): void {
 }
 
 .mode-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.popout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-chip);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.popout-btn:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.popout-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

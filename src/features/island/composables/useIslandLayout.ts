@@ -3,6 +3,7 @@ import type { IconName } from '@/components/icon-data'
 import type { MailNotice } from '@/features/mail/mail'
 import type { TaskState } from '@/features/pack/useTaskRunner'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
+import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavLayouts'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { getMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { activeThemeMode, applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/themeMotion'
@@ -33,18 +34,20 @@ export const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,
 // 覆盖剪贴板面板（420）+ 导航栏 + 微信提醒条与底部余量，日常开合与切页零 SetWindowPos 扩容。
 export const DESKTOP_MIN_STAGE_HEIGHT = 620
 
-/** 顶栏功能分区元数据（与 Alt+1~6 快捷键顺序一致）。 */
+/** 顶栏功能分区元数据（统一 7 项主导航，与 Alt+1~7 快捷键顺序一致）。 */
 export const ISLAND_SECTIONS: ReadonlyArray<{
-  readonly value: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack'
+  readonly value: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky'
   readonly label: string
+  readonly shortLabel: string
   readonly icon: IconName
 }> = [
-  { value: 'applications', label: '应用', icon: 'grid' },
-  { value: 'clipboard', label: '剪贴板', icon: 'clipboard' },
-  { value: 'translation', label: '翻译', icon: 'translate' },
-  { value: 'files', label: '文件中转', icon: 'folder' },
-  { value: 'audio', label: '调音台', icon: 'volume' },
-  { value: 'pack', label: '打包', icon: 'terminal' }
+  { value: 'applications', label: '应用', shortLabel: '应用', icon: 'grid' },
+  { value: 'clipboard', label: '剪贴板', shortLabel: '剪贴', icon: 'clipboard' },
+  { value: 'translation', label: '翻译', shortLabel: '翻译', icon: 'translate' },
+  { value: 'files', label: '文件中转', shortLabel: '中转', icon: 'folder' },
+  { value: 'audio', label: '音频', shortLabel: '音频', icon: 'volume' },
+  { value: 'pack', label: '控制台', shortLabel: '控制', icon: 'terminal' },
+  { value: 'sticky', label: '便签', shortLabel: '便签', icon: 'sticky-note' }
 ] as const
 
 /** 细线态外壳宽度：standard 为 80px，其余器物主题为 min(134, 118×缩放)。 */
@@ -225,6 +228,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const sections = ISLAND_SECTIONS
 
   const islandShape = computed<IslandShape>(() => normalizeIslandShape(state.ui.islandShape))
+  const islandNavLayout = computed<IslandNavLayout>(() => normalizeIslandNavLayout(state.ui.islandNavLayout))
   const isFloating = computed(() => islandShape.value === 'floating')
   const isNotch = computed(() => islandShape.value === 'notch')
   const isSplit = computed(() => islandShape.value === 'split')
@@ -346,16 +350,16 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (viewingMail.value || viewingOrcaActivity.value || ocrPanelOpen.value) return ''
     return sections.find(section => section.value === page.value)?.label ?? ''
   })
-  /** Round 13 Layer 2：确定性宽度预算公式（见 modeNavBudget.ts），常驻双快捷动作 + 固定选中槽宽，确保切页零位移。 */
+  /** 确定性宽度预算公式（见 modeNavBudget.ts）：覆盖 dock / dual / rail × 7 主导航 × 全变体 × 多信号压力，确保 0px 突变与 0px 溢出。 */
   const modeNavBudget = computed(() => computeModeNavBudget({
     expandedWidth: expandedWidth.value,
     isSplit: isSplit.value,
     gutter: expandedWidth.value < 440 ? 14 : 18,
     toolbarSignalCount: toolbarSignalCount.value,
     hasLongPackSignal: hasLongPackSignal.value,
-    showTranslateWindowButton: true,
     selectedSectionLabel: selectedSectionLabel.value,
-    variant: variant.value
+    variant: variant.value,
+    navLayout: islandNavLayout.value
   }))
   /** 多信号并存、长文案打包信号或预算不足时启用紧凑信号模式，保障 .mode-nav 与最右侧窗口控制按钮 100% 可见可点。 */
   const compactToolbarSignals = computed(() => modeNavBudget.value.compactToolbarSignals)
@@ -512,18 +516,25 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const activeAttentionHeight = computed(() =>
     state.ui.wechatAttention && !blockingApproval.value ? attentionHeight.value : 0
   )
+  /** split 模式下展开态母舰顶栏高度：dual 双层导航增加 28px（保持 4px 倍数，确保高 DPI 整数物理像素对齐）。 */
+  const activeSplitTopExpandedHeight = computed(() =>
+    splitTopExpandedHeights[variant.value] + (islandNavLayout.value === 'dual' ? 28 : 0)
+  )
   const rawExpandedHeight = computed(() => {
     // pixel 主题 .island-content 自带 2px 边框 + 10px 内边距（纵向共 +24px），剪贴板固定 420px 时需计入防止底部翻页栏被裁切。
     const clipboardExtra = onClipboardList.value && variant.value === 'pixel' ? 24 : 0
-    return (variant.value === 'blueprint' ? 58 : 48) +
-      (blockingApproval.value ? 0 : chromeHeight.value) +
-      activeAttentionHeight.value +
-      (onClipboardList.value ? 420 + clipboardExtra : contentHeight.value)
+    const bodyHeight = onClipboardList.value ? 420 + clipboardExtra : contentHeight.value
+    const headerHeight = blockingApproval.value ? 0 : chromeHeight.value
+    // 方案 C（左侧竖轨）7 项竖轨最小高约 214px，确保短内容页也不会裁切底部「便签」槽。
+    const effectiveMainHeight = islandNavLayout.value === 'rail' && !blockingApproval.value
+      ? Math.max(headerHeight + activeAttentionHeight.value + bodyHeight, 218)
+      : headerHeight + activeAttentionHeight.value + bodyHeight
+    return (variant.value === 'blueprint' ? 58 : 48) + effectiveMainHeight
   })
   const splitTopHeight = computed(() => {
     if (tucked.value) return Math.round(lineHeights[variant.value] * scale.value)
     if (expanded.value) {
-      return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : splitTopExpandedHeights[variant.value]
+      return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : activeSplitTopExpandedHeight.value
     }
     const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
     return Math.round(compactHeights[variant.value] * scale.value) + orcaCardExtra + (showPackStrip.value ? Math.round(32 * scale.value) : 0)
@@ -533,10 +544,14 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const topPad = variant.value === 'pixel' ? 10 : 12
     // blueprint 底部需为尺寸标注线（h - 22）与收起拉条（h - 15）留足 32px，其余主题留 22px 保证拉条与剪贴板分页零重叠。
     const bottomPad = variant.value === 'blueprint' ? 32 : 22
-    return topPad + bottomPad + activeAttentionHeight.value + (onClipboardList.value ? 420 : contentHeight.value)
+    const bodyHeight = onClipboardList.value ? 420 : contentHeight.value
+    const effectiveBodyHeight = islandNavLayout.value === 'rail' && !blockingApproval.value
+      ? Math.max(activeAttentionHeight.value + bodyHeight, 218)
+      : activeAttentionHeight.value + bodyHeight
+    return topPad + bottomPad + effectiveBodyHeight
   })
   const maxSplitCardHeight = computed(() =>
-    Math.max(180, maxExpandedHeight.value - splitTopExpandedHeights[variant.value] - SPLIT_GAP)
+    Math.max(180, maxExpandedHeight.value - activeSplitTopExpandedHeight.value - SPLIT_GAP)
   )
   const splitCardHeight = computed(() => Math.round(Math.min(rawSplitCardHeight.value, maxSplitCardHeight.value)))
   const needsOuterScroll = computed(() =>
@@ -632,7 +647,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const expandedOuterWidth = computed(() => {
     if (isFloating.value) return expandedWidth.value
-    const sampleH = isSplit.value ? splitTopExpandedHeights[variant.value] : 300
+    const sampleH = isSplit.value ? activeSplitTopExpandedHeight.value : 300
     const sampleRatio = isSplit.value ? Math.max(0, Math.min(1, (sampleH - 34) / 86)) : 1
     const maxEars = computeNotchEarMetrics(sampleH, variant.value, notchAnchor.value, sampleRatio, false)
     return Math.min(availableWidth.value, Math.ceil(expandedWidth.value + maxEars.earLeft + maxEars.earRight))
@@ -744,6 +759,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   return {
     sections,
     islandShape,
+    islandNavLayout,
     isFloating,
     isNotch,
     isSplit,
