@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
  * 轻量多格式快速预览（Quick Look）核心视图组件：
- * - 供网页端居中模态层（QuickLookModal）与桌面端居中独立窗口（QuickLookWindow）共同复用；
- * - 支持 PDF、Excel（.xlsx/.xls/.csv 多工作表 + 搜索高亮 + 单击复制单元格）、
+ * - 供网页端居中模态层（QuickLookModal）与桌面端自定义无边框独立窗口（QuickLookWindow，含单栏与多文件分屏）共同复用；
+ * - 支持 PDF、Excel（.xlsx/.xls/.csv 多工作表 + 搜索高亮 + 单击复制 + CSV 双击编辑/源码编辑直写原路径）、
  *   Word（.docx mammoth 语义排版）、旧版 .doc/.ppt 元信息卡、图片缩放、
- *   文本/Markdown/JSON/代码（行号 + 渲染切换 + 一键复制）、音频/视频原生播放；
- * - 完整键盘支持（Esc 关闭，左右方向键切换中转站上/下文件），全量适配 8 套主题 CSS 变量。
+ *   纯文本/Markdown/JSON/代码/.editorconfig（行号 + 渲染切换 + 直接编辑写回原路径 + Ctrl+S）、音视频原生播放；
+ * - 预览内容区采用独立纸感浅色 / 中性深色阅读皮肤，不受应用花哨主题染花；外壳工具栏完全适配全 8 套主题。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import { copyIslandText, isDesktop } from '@/lib/desktop/desktop'
 import {
@@ -17,22 +17,54 @@ import {
   detectPreviewCategory,
   extractFileExtension,
   formatFileSize,
+  isComplexReadonlyFormat,
+  isCsvFile,
+  isTextEditableFile,
   renderSimpleMarkdownHtml,
   sanitizeDocxHtml,
-  type FilePreview
+  serializeCsvRows,
+  type FilePreview,
+  type QuickLookReaderTheme
 } from './filePreviewFormat'
-import type { ShelfItem } from './shelf'
+import {
+  readShelfEditableText,
+  saveShelfEditableText,
+  type ShelfItem
+} from './shelf'
 
-const props = defineProps<{
-  item: ShelfItem
-  preview: FilePreview | null
-  loading: boolean
-  error: string
-  currentIndex: number
-  totalCount: number
-  /** 独立窗口模式下不显示多余遮罩背景提示 */
-  standalone?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    item: ShelfItem
+    preview: FilePreview | null
+    loading: boolean
+    error: string
+    currentIndex: number
+    totalCount: number
+    /** 中转站完整列表（用于多文件分屏或单栏快捷下拉切换文件） */
+    entries?: ShelfItem[]
+    /** 独立窗口模式下不显示多余外圆角与外阴影 */
+    standalone?: boolean
+    /** 是否渲染头部关闭按钮：桌面无边框窗由顶栏唯一关闭按钮承接，避免重复关闭按钮 */
+    showCloseButton?: boolean
+    /** 预览内容区独立深/浅色皮肤（与外层应用主题解耦） */
+    readerTheme?: QuickLookReaderTheme
+    /** 当前格子是否处于焦点（多格分屏时用于控制快捷键归属） */
+    focused?: boolean
+    /** 多格分屏紧凑排版模式 */
+    compact?: boolean
+    /** 是否由外层窗口统一处理 Esc 关闭（编辑态下本组件始终优先处理 Esc） */
+    disableEscapeClose?: boolean
+  }>(),
+  {
+    entries: () => [],
+    standalone: false,
+    showCloseButton: true,
+    readerTheme: 'light',
+    focused: true,
+    compact: false,
+    disableEscapeClose: false
+  }
+)
 
 const emit = defineEmits<{
   close: []
@@ -41,6 +73,9 @@ const emit = defineEmits<{
   openSystem: []
   reveal: []
   retry: []
+  selectItem: [id: string]
+  saved: [id: string]
+  focusPane: []
 }>()
 
 const sheetIndex = ref(0)
@@ -57,6 +92,25 @@ const docxError = ref('')
 const pdfBlobUrl = ref('')
 const mediaBlobUrl = ref('')
 const pdfZoom = ref(100)
+
+// 编辑模式相关状态（纯文本直写 + CSV 表格/源码双模式直写，绝不复制副本）
+const isEditing = ref(false)
+const editModeKind = ref<'text' | 'csv-table' | 'csv-source'>('text')
+const editOriginal = ref('')
+const editDraft = ref('')
+const editLoading = ref(false)
+const editSaving = ref(false)
+const editError = ref('')
+const confirmDiscard = ref(false)
+const pendingSelectId = ref<string | null>(null)
+const readonlyGuideVisible = ref(false)
+const editorTextarea = ref<HTMLTextAreaElement | null>(null)
+
+// CSV 单元格就地编辑状态
+const csvRowsDraft = ref<string[][]>([])
+const editingCell = ref<{ row: number; col: number } | null>(null)
+const editingCellValue = ref('')
+const cellInputEl = ref<HTMLInputElement | null>(null)
 
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let activeBlobUrl: string | null = null
@@ -75,7 +129,7 @@ function flashCopied(label: string): void {
   clearTimeout(copiedTimer)
   copiedTimer = setTimeout(() => {
     copiedTip.value = ''
-  }, 1600)
+  }, 1800)
 }
 
 const ext = computed(() => extractFileExtension(props.item.name))
@@ -87,28 +141,47 @@ const modifiedText = computed(() =>
     ? ''
     : new Date(props.preview.modifiedMs).toLocaleString('zh-CN', { hour12: false })
 )
-const canStep = computed(() => props.totalCount > 1)
+const canStep = computed(() => !props.compact && props.totalCount > 1)
 const isMarkdown = computed(() => ext.value === 'md' || ext.value === 'markdown')
 const isJson = computed(() => ext.value === 'json')
+const isCsv = computed(() => isCsvFile(props.item.name, props.item.isDir))
+const canEditText = computed(() => props.item.available && isTextEditableFile(props.item.name, props.item.isDir))
+const isComplexReadonly = computed(() => isComplexReadonlyFormat(props.item.name, props.item.isDir))
+const hasDirtyChanges = computed(() => {
+  if (!isEditing.value) return false
+  if (editModeKind.value === 'csv-table') {
+    return serializeCsvRows(csvRowsDraft.value) !== editOriginal.value
+  }
+  return editDraft.value !== editOriginal.value
+})
+const hasSwitcher = computed(() => props.entries.length > 1)
 
 const sheets = computed(() => props.preview?.sheets ?? [])
 const activeSheet = computed(() => sheets.value[sheetIndex.value] ?? sheets.value[0] ?? null)
 
 const normalizedQuery = computed(() => sheetQuery.value.trim().toLowerCase())
 
+const effectiveSheetRows = computed(() => {
+  if (isEditing.value && editModeKind.value === 'csv-table') {
+    return csvRowsDraft.value
+  }
+  return activeSheet.value?.rows ?? []
+})
+
 const filteredSheetRows = computed(() => {
   const sheet = activeSheet.value
-  if (!sheet) return [] as Array<{ rowNo: number; cells: string[]; matchCount: number }>
+  const sourceRows = effectiveSheetRows.value
+  if (!sheet && !sourceRows.length) return [] as Array<{ rowNo: number; rowIdx: number; cells: string[]; matchCount: number }>
   const query = normalizedQuery.value
   const colCount = Math.max(
-    sheet.totalCols > 0 ? Math.min(sheet.totalCols, 50) : 0,
-    ...sheet.rows.map(r => r.length)
+    sheet && sheet.totalCols > 0 ? Math.min(sheet.totalCols, 50) : 0,
+    ...sourceRows.map(r => r.length)
   )
-  const out: Array<{ rowNo: number; cells: string[]; matchCount: number }> = []
-  sheet.rows.forEach((rawRow, idx) => {
+  const out: Array<{ rowNo: number; rowIdx: number; cells: string[]; matchCount: number }> = []
+  sourceRows.forEach((rawRow, idx) => {
     const cells = Array.from({ length: colCount }, (_, c) => rawRow[c] ?? '')
     if (!query) {
-      out.push({ rowNo: idx + 1, cells, matchCount: 0 })
+      out.push({ rowNo: idx + 1, rowIdx: idx, cells, matchCount: 0 })
       return
     }
     let matchCount = 0
@@ -117,7 +190,7 @@ const filteredSheetRows = computed(() => {
     }
     // 始终保留首行表头便于对照列含义，其余行按搜索词筛选
     if (idx === 0 || matchCount > 0) {
-      out.push({ rowNo: idx + 1, cells, matchCount })
+      out.push({ rowNo: idx + 1, rowIdx: idx, cells, matchCount })
     }
   })
   return out
@@ -141,6 +214,7 @@ const displayText = computed(() => {
 })
 
 const textLines = computed(() => displayText.value.split(/\r?\n/))
+const editorLineCount = computed(() => editDraft.value.split(/\r?\n/).length)
 const markdownHtml = computed(() => (isMarkdown.value ? renderSimpleMarkdownHtml(props.preview?.text ?? '') : ''))
 
 const pdfFrameSrc = computed(() => {
@@ -149,6 +223,29 @@ const pdfFrameSrc = computed(() => {
 })
 
 const mediaSrc = computed(() => mediaBlobUrl.value || props.preview?.dataUri || undefined)
+
+function resetEditState(): void {
+  isEditing.value = false
+  editModeKind.value = 'text'
+  editOriginal.value = ''
+  editDraft.value = ''
+  editLoading.value = false
+  editSaving.value = false
+  editError.value = ''
+  confirmDiscard.value = false
+  pendingSelectId.value = null
+  csvRowsDraft.value = []
+  editingCell.value = null
+  editingCellValue.value = ''
+}
+
+watch(
+  () => props.item.id,
+  () => {
+    resetEditState()
+    readonlyGuideVisible.value = false
+  }
+)
 
 watch(
   () => [props.item.id, props.preview?.kind, props.preview?.dataUri, props.preview?.html] as const,
@@ -214,13 +311,192 @@ watch(
   { immediate: true }
 )
 
+async function enterEditMode(preferredKind?: 'text' | 'csv-table' | 'csv-source'): Promise<void> {
+  if (!canEditText.value) {
+    if (isComplexReadonly.value) {
+      readonlyGuideVisible.value = true
+    }
+    return
+  }
+  editError.value = ''
+  confirmDiscard.value = false
+  pendingSelectId.value = null
+
+  if (isCsv.value) {
+    const mode = preferredKind ?? 'csv-source'
+    if (mode === 'csv-table') {
+      if (activeSheet.value?.truncated) {
+        editError.value = '该 CSV 行/列数超过表格预览上限，为防截断丢数据，已自动切至源码编辑模式'
+        return enterEditMode('csv-source')
+      }
+      const rows = (activeSheet.value?.rows ?? []).map(row => [...row])
+      const serialized = serializeCsvRows(rows)
+      csvRowsDraft.value = rows
+      editOriginal.value = serialized
+      editDraft.value = serialized
+      editModeKind.value = 'csv-table'
+      isEditing.value = true
+      return
+    }
+    editLoading.value = true
+    try {
+      const fullText = await readShelfEditableText(props.item)
+      editOriginal.value = fullText
+      editDraft.value = fullText
+      editModeKind.value = 'csv-source'
+      isEditing.value = true
+      await nextTick()
+      editorTextarea.value?.focus()
+    } catch (err) {
+      editError.value = err instanceof Error ? err.message : String(err)
+    } finally {
+      editLoading.value = false
+    }
+    return
+  }
+
+  editLoading.value = true
+  try {
+    // 始终读取磁盘原文件完整 UTF-8 文本，避免大文件 64 KiB 预览截断误覆盖原文件。
+    const fullText = await readShelfEditableText(props.item)
+    editOriginal.value = fullText
+    editDraft.value = fullText
+    editModeKind.value = 'text'
+    isEditing.value = true
+    await nextTick()
+    editorTextarea.value?.focus()
+  } catch (err) {
+    editError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    editLoading.value = false
+  }
+}
+
+function requestExitEdit(): void {
+  commitCellEdit()
+  if (hasDirtyChanges.value) {
+    confirmDiscard.value = true
+    return
+  }
+  resetEditState()
+}
+
+function confirmDiscardChanges(): void {
+  const nextId = pendingSelectId.value
+  resetEditState()
+  if (nextId) {
+    emit('selectItem', nextId)
+  }
+}
+
+function cancelDiscardPrompt(): void {
+  confirmDiscard.value = false
+  pendingSelectId.value = null
+}
+
+async function saveEdits(): Promise<void> {
+  if (!isEditing.value || editSaving.value) return
+  commitCellEdit()
+  const content = editModeKind.value === 'csv-table' ? serializeCsvRows(csvRowsDraft.value) : editDraft.value
+  editSaving.value = true
+  editError.value = ''
+  try {
+    await saveShelfEditableText(props.item, content)
+    editOriginal.value = content
+    editDraft.value = content
+    confirmDiscard.value = false
+    flashCopied('已保存回原文件')
+    emit('saved', props.item.id)
+  } catch (err) {
+    editError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    editSaving.value = false
+  }
+}
+
+function switchCsvEditMode(nextMode: 'csv-table' | 'csv-source'): void {
+  if (editModeKind.value === nextMode) return
+  commitCellEdit()
+  if (nextMode === 'csv-source') {
+    editDraft.value = serializeCsvRows(csvRowsDraft.value)
+    editModeKind.value = 'csv-source'
+    void nextTick(() => editorTextarea.value?.focus())
+  } else {
+    void enterEditMode('csv-table')
+  }
+}
+
+async function startCellEdit(rowIdx: number, colIdx: number, currentVal: string): Promise<void> {
+  if (!isCsv.value || !props.item.available) return
+  if (!isEditing.value) {
+    await enterEditMode('csv-table')
+    if (!isEditing.value || editModeKind.value !== 'csv-table') return
+  }
+  editingCell.value = { row: rowIdx, col: colIdx }
+  editingCellValue.value = currentVal
+  await nextTick()
+  cellInputEl.value?.focus()
+  cellInputEl.value?.select()
+}
+
+function commitCellEdit(): void {
+  const target = editingCell.value
+  if (!target) return
+  const rows = csvRowsDraft.value
+  while (rows.length <= target.row) rows.push([])
+  const row = rows[target.row]
+  while (row.length <= target.col) row.push('')
+  row[target.col] = editingCellValue.value
+  editingCell.value = null
+  editingCellValue.value = ''
+}
+
+function cancelCellEdit(): void {
+  editingCell.value = null
+  editingCellValue.value = ''
+}
+
+function onEditorKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    event.stopPropagation()
+    void saveEdits()
+    return
+  }
+  if (event.key === 'Tab') {
+    event.preventDefault()
+    const el = event.target as HTMLTextAreaElement
+    const start = el.selectionStart
+    const end = el.selectionEnd
+    const value = editDraft.value
+    editDraft.value = `${value.slice(0, start)}  ${value.slice(end)}`
+    void nextTick(() => {
+      el.selectionStart = start + 2
+      el.selectionEnd = start + 2
+    })
+  }
+}
+
+function onSelectEntryChange(event: Event): void {
+  const nextId = (event.target as HTMLSelectElement).value
+  if (!nextId || nextId === props.item.id) return
+  if (hasDirtyChanges.value) {
+    // 先把下拉还原为当前条目，待用户确认放弃再切换
+    ;(event.target as HTMLSelectElement).value = props.item.id
+    pendingSelectId.value = nextId
+    confirmDiscard.value = true
+    return
+  }
+  emit('selectItem', nextId)
+}
+
 function cellMatches(text: string): boolean {
   if (!normalizedQuery.value) return false
   return text.toLowerCase().includes(normalizedQuery.value)
 }
 
 async function copyCell(value: string): Promise<void> {
-  if (!value) return
+  if (!value || editingCell.value) return
   try {
     await copyIslandText(value)
     flashCopied(`已复制：${value.length > 18 ? `${value.slice(0, 18)}…` : value}`)
@@ -230,7 +506,7 @@ async function copyCell(value: string): Promise<void> {
 }
 
 async function copyFullText(): Promise<void> {
-  const text = displayText.value
+  const text = isEditing.value ? editDraft.value : displayText.value
   if (!text) return
   try {
     await copyIslandText(text)
@@ -246,19 +522,45 @@ function handleImageLoad(event: Event): void {
 }
 
 function onGlobalKeydown(event: KeyboardEvent): void {
-  if (event.isComposing) return
-  if (event.key === 'Escape') {
+  if (event.isComposing || !props.focused) return
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && isEditing.value) {
     event.preventDefault()
     event.stopPropagation()
-    emit('close')
+    void saveEdits()
+    return
+  }
+  if (event.key === 'Escape') {
+    if (editingCell.value) {
+      event.preventDefault()
+      event.stopPropagation()
+      cancelCellEdit()
+      return
+    }
+    if (confirmDiscard.value) {
+      event.preventDefault()
+      event.stopPropagation()
+      cancelDiscardPrompt()
+      return
+    }
+    if (isEditing.value) {
+      event.preventDefault()
+      event.stopPropagation()
+      requestExitEdit()
+      return
+    }
+    if (!props.disableEscapeClose) {
+      event.preventDefault()
+      event.stopPropagation()
+      emit('close')
+    }
     return
   }
   const target = event.target as HTMLElement | null
   if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
-  if (event.key === 'ArrowLeft' && canStep.value) {
+  if (event.key === 'ArrowLeft' && canStep.value && !isEditing.value) {
     event.preventDefault()
     emit('prev')
-  } else if (event.key === 'ArrowRight' && canStep.value) {
+  } else if (event.key === 'ArrowRight' && canStep.value && !isEditing.value) {
     event.preventDefault()
     emit('next')
   }
@@ -276,14 +578,37 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="ql-shell" :class="{ 'is-standalone': standalone }" aria-label="Quick Look 文件预览" :aria-busy="loading">
-    <!-- 顶部信息与切换栏 -->
+  <section
+    class="ql-shell"
+    :class="{ 'is-standalone': standalone, 'is-compact': compact, 'is-focused': focused }"
+    aria-label="Quick Look 文件预览"
+    :aria-busy="loading || editLoading || editSaving"
+    @pointerdown="emit('focusPane')"
+  >
+    <!-- 顶部文件信息与操作栏（跟随应用 8 套主题） -->
     <header class="ql-header">
       <div class="ql-title-group">
         <span class="ql-badge">{{ formatBadge }}</span>
         <div class="ql-title-meta">
-          <h2 class="ql-filename" :title="item.name">{{ item.name }}</h2>
-          <p class="ql-submeta">
+          <div class="ql-title-row">
+            <select
+              v-if="hasSwitcher"
+              class="ql-file-select"
+              :value="item.id"
+              :title="`切换当前预览文件：${item.name}`"
+              :aria-label="`切换预览文件，当前为 ${item.name}`"
+              @change="onSelectEntryChange"
+            >
+              <option v-for="entry in entries" :key="entry.id" :value="entry.id">
+                {{ entry.name }}
+              </option>
+            </select>
+            <h2 v-else class="ql-filename" :title="item.name">{{ item.name }}</h2>
+            <span v-if="hasDirtyChanges" class="ql-dirty-dot" title="有未保存修改" aria-label="有未保存修改">
+              ● 未保存
+            </span>
+          </div>
+          <p v-if="!compact" class="ql-submeta">
             <span>{{ sizeText }}</span>
             <span v-if="preview?.kind === 'image' && imageSize.width">{{ imageSize.width }} × {{ imageSize.height }}</span>
             <span v-if="modifiedText">{{ modifiedText }}</span>
@@ -292,7 +617,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="ql-actions">
-        <div v-if="canStep" class="ql-nav-group" role="group" aria-label="切换上/下文件">
+        <div v-if="canStep && !isEditing" class="ql-nav-group" role="group" aria-label="切换上/下文件">
           <button type="button" class="ql-icon-btn" title="上一个文件 (←)" aria-label="上一个文件" @click="emit('prev')">
             <Icon name="back" :size="14" />
           </button>
@@ -301,17 +626,76 @@ onBeforeUnmount(() => {
             <Icon name="chevron-right" :size="14" />
           </button>
         </div>
+
+        <!-- 编辑 / 保存 / 完成只读切换（纯文本 & CSV 原路径直写） -->
+        <template v-if="canEditText">
+          <template v-if="isEditing">
+            <button
+              type="button"
+              class="ql-btn ql-btn-primary"
+              :disabled="editSaving || !hasDirtyChanges"
+              title="保存修改并直接写回原文件 (Ctrl+S)"
+              @click="saveEdits"
+            >
+              <Icon name="save" :size="13" />
+              <span>{{ editSaving ? '保存中…' : '保存' }}</span>
+            </button>
+            <button
+              v-if="hasDirtyChanges"
+              type="button"
+              class="ql-btn"
+              :disabled="editSaving"
+              title="放弃本次未保存修改"
+              @click="confirmDiscard = true"
+            >
+              放弃
+            </button>
+            <button
+              type="button"
+              class="ql-btn"
+              :disabled="editSaving"
+              title="退出编辑，返回只读预览"
+              @click="requestExitEdit"
+            >
+              完成只读
+            </button>
+          </template>
+          <button
+            v-else
+            type="button"
+            class="ql-btn"
+            :disabled="loading || editLoading"
+            :title="isCsv ? '进入 CSV 编辑模式（可双击单元格或源码编辑并直接保存回原文件）' : '进入编辑模式（修改直接保存回原路径，不生成副本）'"
+            @click="enterEditMode(isCsv ? 'csv-table' : 'text')"
+          >
+            <Icon name="edit" :size="13" />
+            <span>{{ editLoading ? '读取中…' : '编辑' }}</span>
+          </button>
+        </template>
+        <button
+          v-else-if="isComplexReadonly"
+          type="button"
+          class="ql-btn ql-btn-muted"
+          title="该复杂格式仅支持只读预览，点击查看编辑说明"
+          @click="readonlyGuideVisible = !readonlyGuideVisible"
+        >
+          <Icon name="edit" :size="13" />
+          <span>只读</span>
+        </button>
+
         <button
           v-if="!item.isDir && item.available"
           type="button"
-          class="ql-btn ql-btn-primary"
+          class="ql-btn"
+          :class="{ 'ql-btn-primary': !isEditing }"
           :title="isDesktop ? '用系统默认程序打开此文件' : '下载原文件（桌面版直接调用系统默认程序打开）'"
           @click="emit('openSystem')"
         >
           <Icon name="external" :size="13" />
-          <span>系统打开</span>
+          <span v-if="!compact">系统打开</span>
         </button>
         <button
+          v-if="!compact"
           type="button"
           class="ql-btn"
           title="打开所在文件夹"
@@ -321,6 +705,7 @@ onBeforeUnmount(() => {
           <span>所在位置</span>
         </button>
         <button
+          v-if="showCloseButton"
           type="button"
           class="ql-icon-btn ql-close-btn"
           title="关闭预览 (Esc)"
@@ -332,8 +717,41 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <!-- 放弃修改内联确认条 -->
+    <div v-if="confirmDiscard" class="ql-banner-row ql-banner-warn" role="alert">
+      <span class="ql-notice-pill">
+        <Icon name="info" :size="12" />
+        <span>当前文件有未保存修改，确定放弃吗？</span>
+      </span>
+      <div class="ql-banner-actions">
+        <button type="button" class="ql-chip-btn ql-chip-danger" @click="confirmDiscardChanges">确认放弃</button>
+        <button type="button" class="ql-chip-btn" @click="cancelDiscardPrompt">继续编辑</button>
+      </div>
+    </div>
+
+    <!-- 复杂格式只读保护引导条 -->
+    <div v-else-if="readonlyGuideVisible && isComplexReadonly" class="ql-banner-row ql-banner-guide" role="status">
+      <span class="ql-notice-pill">
+        <Icon name="info" :size="12" />
+        <span>该复杂格式为防丢失样式/公式，暂仅支持只读预览，可点「系统打开」用原生应用编辑。</span>
+      </span>
+      <div class="ql-banner-actions">
+        <button v-if="item.available" type="button" class="ql-chip-btn is-active" @click="emit('openSystem')">系统打开</button>
+        <button type="button" class="ql-chip-btn" @click="readonlyGuideVisible = false">知道了</button>
+      </div>
+    </div>
+
+    <!-- 编辑错误提示条 -->
+    <div v-else-if="editError" class="ql-banner-row ql-banner-error" role="alert">
+      <span class="ql-notice-pill">
+        <Icon name="info" :size="12" />
+        <span>{{ editError }}</span>
+      </span>
+      <button type="button" class="ql-chip-btn" @click="editError = ''">关闭</button>
+    </div>
+
     <!-- 截断提示 / 复制即时反馈条 -->
-    <div v-if="copiedTip || preview?.notice" class="ql-banner-row">
+    <div v-else-if="copiedTip || (preview?.notice && preview.kind !== 'legacy-office' && preview.kind !== 'folder' && preview.kind !== 'info')" class="ql-banner-row">
       <span v-if="preview?.notice && preview.kind !== 'legacy-office' && preview.kind !== 'folder' && preview.kind !== 'info'" class="ql-notice-pill">
         <Icon name="info" :size="12" />
         <span>{{ preview.notice }}</span>
@@ -344,11 +762,11 @@ onBeforeUnmount(() => {
       </span>
     </div>
 
-    <!-- 主内容渲染舞台 -->
-    <div class="ql-stage">
-      <div v-if="loading || docxLoading" class="ql-empty-state" role="status">
+    <!-- 主内容渲染与编辑舞台（使用独立纸感浅色 / 中性深色皮肤，不随应用花哨主题染花） -->
+    <div class="ql-stage" :data-reader-theme="readerTheme">
+      <div v-if="loading || docxLoading || editLoading" class="ql-empty-state" role="status">
         <span class="ql-spinner" aria-hidden="true" />
-        <p>{{ docxLoading ? '正在解析 Word 文档排版…' : '正在读取文件内容…' }}</p>
+        <p>{{ editLoading ? '正在读取完整文本…' : docxLoading ? '正在解析 Word 文档排版…' : '正在读取文件内容…' }}</p>
       </div>
 
       <div v-else-if="error || docxError" class="ql-empty-state">
@@ -356,21 +774,52 @@ onBeforeUnmount(() => {
         <strong>预览读取失败</strong>
         <p class="ql-error-text" role="alert">{{ error || docxError }}</p>
         <div class="ql-empty-actions">
-          <button type="button" class="ql-btn" @click="emit('retry')">重新读取</button>
-          <button v-if="item.available" type="button" class="ql-btn ql-btn-primary" @click="emit('openSystem')">用系统默认程序打开</button>
+          <button type="button" class="ql-reader-btn" @click="emit('retry')">重新读取</button>
+          <button v-if="item.available" type="button" class="ql-reader-btn ql-reader-btn-primary" @click="emit('openSystem')">用系统默认程序打开</button>
         </div>
+      </div>
+
+      <!-- 纯文本 / CSV 源码编辑模式 -->
+      <div v-else-if="isEditing && (editModeKind === 'text' || editModeKind === 'csv-source')" class="ql-text-wrap">
+        <div class="ql-subbar">
+          <span class="ql-subbar-label">
+            {{ isCsv ? 'CSV 源码编辑' : isMarkdown ? 'Markdown 编辑' : '纯文本编辑' }} · {{ editorLineCount }} 行 · 直接保存回原路径
+          </span>
+          <div class="ql-subbar-tools">
+            <button
+              v-if="isCsv && !activeSheet?.truncated"
+              type="button"
+              class="ql-reader-chip"
+              @click="switchCsvEditMode('csv-table')"
+            >
+              切到表格编辑
+            </button>
+            <button type="button" class="ql-reader-chip" @click="copyFullText">
+              <Icon name="copy" :size="11" />
+              <span>复制全文</span>
+            </button>
+          </div>
+        </div>
+        <textarea
+          ref="editorTextarea"
+          v-model="editDraft"
+          class="ql-editor-textarea scroll-y"
+          spellcheck="false"
+          :aria-label="`编辑 ${item.name}`"
+          @keydown="onEditorKeydown"
+        />
       </div>
 
       <template v-else-if="preview">
         <!-- 1. PDF 预览 -->
         <div v-if="preview.kind === 'pdf'" class="ql-pdf-wrap">
           <div class="ql-subbar">
-            <span class="ql-subbar-label">PDF 文档阅读</span>
+            <span class="ql-subbar-label">PDF 文档阅读（只读）</span>
             <div class="ql-subbar-tools">
-              <button type="button" class="ql-chip-btn" :disabled="pdfZoom <= 60" @click="pdfZoom = Math.max(60, pdfZoom - 20)">−</button>
+              <button type="button" class="ql-reader-chip" :disabled="pdfZoom <= 60" @click="pdfZoom = Math.max(60, pdfZoom - 20)">−</button>
               <span class="ql-zoom-val">{{ pdfZoom }}%</span>
-              <button type="button" class="ql-chip-btn" :disabled="pdfZoom >= 200" @click="pdfZoom = Math.min(200, pdfZoom + 20)">+</button>
-              <button type="button" class="ql-chip-btn" @click="pdfZoom = 100">适配</button>
+              <button type="button" class="ql-reader-chip" :disabled="pdfZoom >= 200" @click="pdfZoom = Math.min(200, pdfZoom + 20)">+</button>
+              <button type="button" class="ql-reader-chip" @click="pdfZoom = 100">适配</button>
             </div>
           </div>
           <iframe
@@ -381,11 +830,11 @@ onBeforeUnmount(() => {
             :title="`${item.name} PDF 预览`"
           />
           <div v-else class="ql-empty-state">
-            <p>未能加载 PDF 数据流，请点击右上角「系统打开」查看。</p>
+            <p>未能加载 PDF 数据流，请点击「系统打开」查看。</p>
           </div>
         </div>
 
-        <!-- 2. Excel / CSV 多工作表结构化表格预览 -->
+        <!-- 2. Excel / CSV 多工作表结构化表格预览（CSV 支持双击单元格编辑 & 源码编辑） -->
         <div v-else-if="preview.kind === 'spreadsheet'" class="ql-sheet-wrap">
           <div class="ql-subbar">
             <div class="ql-sheet-tabs" role="tablist" aria-label="工作表切换">
@@ -401,6 +850,14 @@ onBeforeUnmount(() => {
               >
                 {{ sheet.name }}
               </button>
+              <button
+                v-if="isCsv && isEditing && editModeKind === 'csv-table'"
+                type="button"
+                class="ql-reader-chip"
+                @click="switchCsvEditMode('csv-source')"
+              >
+                切到源码编辑
+              </button>
             </div>
             <div class="ql-sheet-search-box">
               <Icon name="search" :size="12" />
@@ -411,11 +868,11 @@ onBeforeUnmount(() => {
                 placeholder="搜索单元格…"
                 aria-label="搜索表格单元格"
               />
-              <span v-if="normalizedQuery" class="ql-match-count">{{ totalSheetMatches }} 处匹配</span>
+              <span v-if="normalizedQuery" class="ql-match-count">{{ totalSheetMatches }} 处</span>
             </div>
           </div>
 
-          <div v-if="activeSheet && activeSheet.rows.length" class="ql-table-scroll scroll-y">
+          <div v-if="activeSheet && effectiveSheetRows.length" class="ql-table-scroll scroll-y">
             <table class="ql-table">
               <tbody>
                 <tr
@@ -428,11 +885,27 @@ onBeforeUnmount(() => {
                     v-for="(cell, cIdx) in row.cells"
                     :key="cIdx"
                     class="ql-cell"
-                    :class="{ 'is-match': cellMatches(cell) }"
-                    :title="cell ? `${cell}（单击复制）` : ''"
+                    :class="{
+                      'is-match': cellMatches(cell),
+                      'is-editable': isCsv && item.available,
+                      'is-editing': editingCell?.row === row.rowIdx && editingCell?.col === cIdx
+                    }"
+                    :title="isCsv ? `${cell}（单击复制，双击编辑）` : (cell ? `${cell}（单击复制）` : '')"
                     @click="copyCell(cell)"
+                    @dblclick.stop="startCellEdit(row.rowIdx, cIdx, cell)"
                   >
-                    {{ cell }}
+                    <input
+                      v-if="editingCell?.row === row.rowIdx && editingCell?.col === cIdx"
+                      ref="cellInputEl"
+                      v-model="editingCellValue"
+                      type="text"
+                      class="ql-cell-input"
+                      @click.stop
+                      @blur="commitCellEdit"
+                      @keydown.enter.prevent="commitCellEdit"
+                      @keydown.esc.prevent.stop="cancelCellEdit"
+                    />
+                    <template v-else>{{ cell }}</template>
                   </td>
                 </tr>
               </tbody>
@@ -444,15 +917,15 @@ onBeforeUnmount(() => {
 
           <div v-if="activeSheet" class="ql-sheet-foot">
             <span>共 {{ activeSheet.totalRows }} 行 × {{ activeSheet.totalCols }} 列{{ activeSheet.truncated ? '（已按预览上限截断）' : '' }}</span>
-            <span>单击任意单元格即可复制内容</span>
+            <span>{{ isCsv ? '单击复制 · 双击单元格可直接编辑，Ctrl+S 保存回原文件' : '只读预览（防丢失样式/公式）· 单击单元格复制' }}</span>
           </div>
         </div>
 
         <!-- 3. Word (.docx) 语义阅读预览 -->
         <div v-else-if="preview.kind === 'docx'" class="ql-doc-wrap">
           <div class="ql-subbar">
-            <span class="ql-subbar-label">Word 文档阅读模式（只读）</span>
-            <span class="ql-subbar-hint">已自动适配当前主题色彩</span>
+            <span class="ql-subbar-label">Word 文档阅读模式（只读保护）</span>
+            <span class="ql-subbar-hint">防丢失样式与批注，如需编辑请点「系统打开」</span>
           </div>
           <article
             v-if="docxHtml"
@@ -469,14 +942,14 @@ onBeforeUnmount(() => {
           <div class="ql-subbar">
             <span class="ql-subbar-label">图片快速预览</span>
             <div class="ql-subbar-tools" role="group" aria-label="图片缩放模式">
-              <button type="button" class="ql-chip-btn" :class="{ 'is-active': imageMode === 'fit' }" @click="imageMode = 'fit'">适应窗口</button>
-              <button type="button" class="ql-chip-btn" :class="{ 'is-active': imageMode === 'actual' }" @click="imageMode = 'actual'">原始比例 1:1</button>
+              <button type="button" class="ql-reader-chip" :class="{ 'is-active': imageMode === 'fit' }" @click="imageMode = 'fit'">适应窗口</button>
+              <button type="button" class="ql-reader-chip" :class="{ 'is-active': imageMode === 'actual' }" @click="imageMode = 'actual'">原始比例 1:1</button>
             </div>
           </div>
           <div v-if="imageFailed" class="ql-empty-state">
             <Icon name="image" :size="28" />
             <strong>图片暂时无法显示</strong>
-            <button type="button" class="ql-btn" @click="emit('retry')">重新读取</button>
+            <button type="button" class="ql-reader-btn" @click="emit('retry')">重新读取</button>
           </div>
           <div v-else class="ql-image-canvas scroll-y" :class="{ 'is-actual': imageMode === 'actual' }">
             <img
@@ -495,13 +968,13 @@ onBeforeUnmount(() => {
             <span class="ql-subbar-label">{{ isMarkdown ? 'Markdown 文档' : isJson ? 'JSON 数据' : '纯文本 / 代码' }} · {{ textLines.length }} 行</span>
             <div class="ql-subbar-tools">
               <template v-if="isMarkdown">
-                <button type="button" class="ql-chip-btn" :class="{ 'is-active': mdViewMode === 'rendered' }" @click="mdViewMode = 'rendered'">阅读排版</button>
-                <button type="button" class="ql-chip-btn" :class="{ 'is-active': mdViewMode === 'source' }" @click="mdViewMode = 'source'">源码行号</button>
+                <button type="button" class="ql-reader-chip" :class="{ 'is-active': mdViewMode === 'rendered' }" @click="mdViewMode = 'rendered'">阅读排版</button>
+                <button type="button" class="ql-reader-chip" :class="{ 'is-active': mdViewMode === 'source' }" @click="mdViewMode = 'source'">源码行号</button>
               </template>
-              <button v-if="isJson" type="button" class="ql-chip-btn" :class="{ 'is-active': jsonPretty }" @click="jsonPretty = !jsonPretty">
+              <button v-if="isJson" type="button" class="ql-reader-chip" :class="{ 'is-active': jsonPretty }" @click="jsonPretty = !jsonPretty">
                 {{ jsonPretty ? '已格式化' : '原始文本' }}
               </button>
-              <button type="button" class="ql-chip-btn" @click="copyFullText">
+              <button type="button" class="ql-reader-chip" @click="copyFullText">
                 <Icon name="copy" :size="11" />
                 <span>复制全文</span>
               </button>
@@ -552,11 +1025,11 @@ onBeforeUnmount(() => {
             <div><dt>路径</dt><dd>{{ item.path }}</dd></div>
           </dl>
           <div class="ql-empty-actions">
-            <button v-if="!item.isDir && item.available" type="button" class="ql-btn ql-btn-primary" @click="emit('openSystem')">
+            <button v-if="!item.isDir && item.available" type="button" class="ql-reader-btn ql-reader-btn-primary" @click="emit('openSystem')">
               <Icon name="external" :size="13" />
               <span>用系统默认程序打开</span>
             </button>
-            <button type="button" class="ql-btn" @click="emit('reveal')">
+            <button type="button" class="ql-reader-btn" @click="emit('reveal')">
               <Icon name="folder" :size="13" />
               <span>打开所在位置</span>
             </button>
@@ -568,9 +1041,12 @@ onBeforeUnmount(() => {
     <!-- 底部快捷键与路径栏 -->
     <footer class="ql-footer">
       <span class="ql-path" :title="item.path">{{ item.path }}</span>
-      <span class="ql-kbd-hints">
-        <template v-if="canStep"><kbd>←</kbd><kbd>→</kbd> 切换文件 · </template>
-        <kbd>Esc</kbd> 关闭
+      <span v-if="!compact" class="ql-kbd-hints">
+        <template v-if="isEditing"><kbd>Ctrl+S</kbd> 保存原文件 · <kbd>Esc</kbd> 退出编辑</template>
+        <template v-else>
+          <template v-if="canStep"><kbd>←</kbd><kbd>→</kbd> 切换 · </template>
+          <kbd>Esc</kbd> 关闭
+        </template>
       </span>
     </footer>
   </section>
@@ -583,6 +1059,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line-strong);
@@ -596,22 +1073,34 @@ onBeforeUnmount(() => {
   border-radius: 0;
   box-shadow: none;
 }
+.ql-shell.is-compact {
+  border: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+.ql-shell.is-compact.is-focused {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+}
 
 .ql-header {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
+}
+.ql-shell.is-compact .ql-header {
+  padding: 6px 10px;
+  gap: 8px;
 }
 
 .ql-title-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
@@ -621,15 +1110,15 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 40px;
-  height: 24px;
-  padding: 0 7px;
+  min-width: 38px;
+  height: 22px;
+  padding: 0 6px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
   background: var(--accent-weak);
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -639,14 +1128,57 @@ onBeforeUnmount(() => {
   flex: 1;
 }
 
+.ql-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .ql-filename {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 650;
   line-height: 1.3;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ql-file-select {
+  max-width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--r-chip, 6px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.ql-file-select:hover {
+  border-color: var(--line-strong);
+}
+.ql-file-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ql-dirty-dot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--warning-weak, rgba(245, 158, 11, 0.16));
+  color: var(--warning, #f59e0b);
+  font-size: 10.5px;
+  font-weight: 650;
   white-space: nowrap;
 }
 
@@ -664,7 +1196,7 @@ onBeforeUnmount(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .ql-nav-group {
@@ -703,9 +1235,13 @@ onBeforeUnmount(() => {
 }
 
 .ql-btn {
-  height: 28px;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 9px;
   white-space: nowrap;
+}
+.ql-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .ql-btn:hover:not(:disabled),
@@ -729,19 +1265,23 @@ onBeforeUnmount(() => {
   color: var(--accent-text, #fff);
 }
 
+.ql-btn-muted {
+  color: var(--text-3);
+}
+
 .ql-icon-btn {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
 }
 
 .ql-close-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
 }
 
 .ql-chip-btn {
-  height: 24px;
+  height: 22px;
   padding: 0 8px;
   font-size: 11px;
 }
@@ -753,16 +1293,39 @@ onBeforeUnmount(() => {
   font-weight: 650;
 }
 
+.ql-chip-danger {
+  border-color: var(--danger);
+  background: var(--danger-weak, rgba(239, 68, 68, 0.14));
+  color: var(--danger);
+  font-weight: 650;
+}
+
 .ql-banner-row {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 14px;
+  padding: 5px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   font-size: 11px;
+}
+.ql-banner-warn {
+  background: color-mix(in srgb, var(--warning, #f59e0b) 12%, var(--surface));
+}
+.ql-banner-error {
+  background: color-mix(in srgb, var(--danger, #ef4444) 12%, var(--surface));
+  color: var(--danger);
+}
+.ql-banner-guide {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.ql-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .ql-notice-pill,
@@ -775,6 +1338,9 @@ onBeforeUnmount(() => {
 .ql-notice-pill {
   color: var(--text-2);
 }
+.ql-banner-error .ql-notice-pill {
+  color: var(--danger);
+}
 
 .ql-copied-pill {
   margin-left: auto;
@@ -782,13 +1348,98 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+/* =====================================================================
+ * 预览内容区独立深/浅色皮肤（完全隔离外层星舰/像素/蓝晒/霓虹花哨主题）
+ * ===================================================================== */
 .ql-stage {
+  --ql-bg: #fcfcfb;
+  --ql-surface: #f4f3ef;
+  --ql-surface-2: #eae8e1;
+  --ql-text: #1f2328;
+  --ql-text-2: #57606a;
+  --ql-text-3: #768390;
+  --ql-line: #e2e0d8;
+  --ql-line-strong: #cfccc2;
+  --ql-accent: #2563eb;
+  --ql-accent-text: #ffffff;
+  --ql-accent-weak: rgba(37, 99, 235, 0.12);
+  --ql-hover: rgba(31, 35, 40, 0.05);
+  --ql-danger: #dc2626;
+  color-scheme: light;
+
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--surface);
+  background: var(--ql-bg);
+  color: var(--ql-text);
+  font-family: var(--font-sans);
+}
+
+.ql-stage[data-reader-theme='dark'] {
+  --ql-bg: #181a1f;
+  --ql-surface: #20242b;
+  --ql-surface-2: #292e37;
+  --ql-text: #e6edf3;
+  --ql-text-2: #a5b1be;
+  --ql-text-3: #788492;
+  --ql-line: #2e343e;
+  --ql-line-strong: #404856;
+  --ql-accent: #60a5fa;
+  --ql-accent-text: #0f172a;
+  --ql-accent-weak: rgba(96, 165, 250, 0.16);
+  --ql-hover: rgba(255, 255, 255, 0.06);
+  --ql-danger: #f87171;
+  color-scheme: dark;
+}
+
+.ql-reader-btn,
+.ql-reader-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 6px;
+  border: 1px solid var(--ql-line-strong);
+  background: var(--ql-bg);
+  color: var(--ql-text-2);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.ql-reader-btn {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.ql-reader-btn-primary {
+  background: var(--ql-accent);
+  border-color: var(--ql-accent);
+  color: var(--ql-accent-text);
+  font-weight: 600;
+}
+.ql-reader-chip {
+  height: 23px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 550;
+}
+.ql-reader-chip:hover:not(:disabled),
+.ql-reader-btn:hover:not(:disabled):not(.ql-reader-btn-primary) {
+  background: var(--ql-hover);
+  color: var(--ql-text);
+}
+.ql-reader-chip.is-active {
+  background: var(--ql-accent-weak);
+  border-color: var(--ql-accent);
+  color: var(--ql-accent);
+  font-weight: 650;
+}
+.ql-reader-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .ql-subbar {
@@ -797,27 +1448,32 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 14px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ql-line);
+  background: var(--ql-surface);
 }
 
 .ql-subbar-label {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--text-2);
+  color: var(--ql-text-2);
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ql-subbar-hint {
   font-size: 11px;
-  color: var(--text-3);
+  color: var(--ql-text-3);
+  white-space: nowrap;
 }
 
 .ql-subbar-tools {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex: none;
 }
 
 .ql-zoom-val {
@@ -825,11 +1481,11 @@ onBeforeUnmount(() => {
   text-align: center;
   font-size: 11px;
   font-family: var(--font-mono);
-  color: var(--text-2);
+  color: var(--ql-text-2);
   font-variant-numeric: tabular-nums;
 }
 
-/* PDF */
+/* PDF / 表格 / 文档 / 图片 / 文本 / 媒体通用容器 */
 .ql-pdf-wrap,
 .ql-sheet-wrap,
 .ql-doc-wrap,
@@ -847,7 +1503,26 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   border: 0;
-  background: var(--surface-2);
+  background: var(--ql-surface);
+}
+
+/* 纯文本 / CSV 源码编辑器 */
+.ql-editor-textarea {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 14px 18px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: var(--ql-bg);
+  color: var(--ql-text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.68;
+  tab-size: 2;
+  user-select: text;
 }
 
 /* Excel / CSV */
@@ -862,21 +1537,21 @@ onBeforeUnmount(() => {
 
 .ql-sheet-tab {
   flex: none;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: var(--r-chip, 6px);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text-2);
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--ql-line-strong);
+  background: var(--ql-bg);
+  color: var(--ql-text-2);
   font-size: 11.5px;
   font-weight: 550;
   cursor: pointer;
 }
 
 .ql-sheet-tab.is-active {
-  background: var(--accent-weak);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--ql-accent-weak);
+  border-color: var(--ql-accent);
+  color: var(--ql-accent);
   font-weight: 650;
 }
 
@@ -885,26 +1560,26 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 24px;
   padding: 0 8px;
-  border-radius: var(--r-chip, 7px);
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--text-3);
+  border-radius: 6px;
+  border: 1px solid var(--ql-line-strong);
+  background: var(--ql-bg);
+  color: var(--ql-text-3);
 }
 
 .ql-sheet-search {
-  width: 144px;
+  width: 120px;
   border: 0;
   outline: none;
   background: transparent;
-  color: var(--text);
+  color: var(--ql-text);
   font-size: 11.5px;
 }
 
 .ql-match-count {
   font-size: 10.5px;
-  color: var(--accent);
+  color: var(--ql-accent);
   font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -914,6 +1589,7 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  background: var(--ql-bg);
 }
 
 .ql-table {
@@ -926,8 +1602,8 @@ onBeforeUnmount(() => {
 .ql-table th,
 .ql-table td {
   padding: 6px 10px;
-  border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--ql-line);
+  border-bottom: 1px solid var(--ql-line);
   text-align: left;
   white-space: nowrap;
   max-width: 260px;
@@ -939,10 +1615,10 @@ onBeforeUnmount(() => {
   position: sticky;
   left: 0;
   z-index: 1;
-  width: 42px;
+  width: 40px;
   text-align: center;
-  background: var(--surface-2);
-  color: var(--text-3);
+  background: var(--ql-surface);
+  color: var(--ql-text-3);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
@@ -952,8 +1628,8 @@ onBeforeUnmount(() => {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--ql-surface);
+  color: var(--ql-text);
   font-weight: 650;
 }
 
@@ -966,18 +1642,37 @@ onBeforeUnmount(() => {
 
 .ql-cell {
   cursor: pointer;
-  color: var(--text);
+  color: var(--ql-text);
   transition: background-color 100ms ease;
 }
 
 .ql-cell:hover {
-  background: var(--hover);
+  background: var(--ql-hover);
 }
 
 .ql-cell.is-match {
-  background: var(--accent-weak);
-  color: var(--accent);
+  background: var(--ql-accent-weak);
+  color: var(--ql-accent);
   font-weight: 650;
+}
+
+.ql-cell.is-editing {
+  padding: 2px 4px;
+  background: var(--ql-bg);
+}
+
+.ql-cell-input {
+  width: 100%;
+  min-width: 80px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1.5px solid var(--ql-accent);
+  border-radius: 4px;
+  outline: none;
+  background: var(--ql-bg);
+  color: var(--ql-text);
+  font-family: inherit;
+  font-size: 12px;
 }
 
 .ql-sheet-foot {
@@ -985,11 +1680,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 14px;
-  border-top: 1px solid var(--line);
-  background: var(--surface-2);
+  gap: 8px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--ql-line);
+  background: var(--ql-surface);
   font-size: 11px;
-  color: var(--text-3);
+  color: var(--ql-text-3);
   font-variant-numeric: tabular-nums;
 }
 
@@ -998,11 +1694,16 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 26px;
-  line-height: 1.72;
+  padding: 22px 28px;
+  line-height: 1.75;
   font-size: 13.5px;
-  color: var(--text);
+  color: var(--ql-text);
+  background: var(--ql-bg);
   user-select: text;
+}
+.ql-shell.is-compact .ql-doc-paper {
+  padding: 14px 16px;
+  font-size: 13px;
 }
 
 .ql-doc-paper :deep(h1),
@@ -1011,7 +1712,7 @@ onBeforeUnmount(() => {
 .ql-doc-paper :deep(h4) {
   margin: 1.1em 0 0.45em;
   line-height: 1.35;
-  color: var(--text);
+  color: var(--ql-text);
 }
 
 .ql-doc-paper :deep(h1:first-child),
@@ -1021,7 +1722,7 @@ onBeforeUnmount(() => {
 
 .ql-doc-paper :deep(p) {
   margin: 0 0 0.75em;
-  color: var(--text);
+  color: var(--ql-text);
 }
 
 .ql-doc-paper :deep(ul),
@@ -1034,28 +1735,34 @@ onBeforeUnmount(() => {
   margin-bottom: 0.3em;
 }
 
+.ql-doc-paper :deep(a) {
+  color: var(--ql-accent);
+  text-decoration: underline;
+}
+
 .ql-doc-paper :deep(blockquote) {
   margin: 0.8em 0;
   padding: 6px 12px;
-  border-left: 3px solid var(--accent);
-  background: var(--surface-2);
-  color: var(--text-2);
-  border-radius: 0 var(--r-chip, 6px) var(--r-chip, 6px) 0;
+  border-left: 3px solid var(--ql-accent);
+  background: var(--ql-surface);
+  color: var(--ql-text-2);
+  border-radius: 0 6px 6px 0;
 }
 
 .ql-doc-paper :deep(code) {
   padding: 1px 5px;
   border-radius: 4px;
-  background: var(--surface-2);
+  background: var(--ql-surface);
+  color: var(--ql-text);
   font-family: var(--font-mono);
   font-size: 12px;
 }
 
 .ql-doc-paper :deep(pre) {
   padding: 12px;
-  border-radius: var(--r-tile, 8px);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
+  border-radius: 8px;
+  border: 1px solid var(--ql-line);
+  background: var(--ql-surface);
   overflow-x: auto;
 }
 
@@ -1074,19 +1781,19 @@ onBeforeUnmount(() => {
 .ql-doc-paper :deep(th),
 .ql-doc-paper :deep(td) {
   padding: 7px 10px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--ql-line-strong);
   text-align: left;
 }
 
 .ql-doc-paper :deep(th) {
-  background: var(--surface-2);
+  background: var(--ql-surface);
   font-weight: 650;
 }
 
 .ql-doc-paper :deep(img) {
   max-width: 100%;
   height: auto;
-  border-radius: var(--r-tile, 8px);
+  border-radius: 8px;
 }
 
 /* 文本 / 代码行号 */
@@ -1095,9 +1802,10 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: auto;
   padding: 10px 0;
+  background: var(--ql-bg);
   font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.66;
   user-select: text;
 }
 
@@ -1109,18 +1817,18 @@ onBeforeUnmount(() => {
 
 .ql-code-lines li {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 46px minmax(0, 1fr);
   padding: 0 14px 0 6px;
 }
 
 .ql-code-lines li:hover {
-  background: var(--hover);
+  background: var(--ql-hover);
 }
 
 .ql-line-no {
   padding-right: 12px;
   text-align: right;
-  color: var(--text-3);
+  color: var(--ql-text-3);
   user-select: none;
   font-variant-numeric: tabular-nums;
 }
@@ -1128,7 +1836,7 @@ onBeforeUnmount(() => {
 .ql-line-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: var(--text);
+  color: var(--ql-text);
 }
 
 /* 图片 */
@@ -1139,8 +1847,8 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   padding: 16px;
-  background-color: var(--surface-2);
-  background-image: conic-gradient(var(--surface-3) 25%, transparent 0 50%, var(--surface-3) 0 75%, transparent 0);
+  background-color: var(--ql-surface);
+  background-image: conic-gradient(var(--ql-surface-2) 25%, transparent 0 50%, var(--ql-surface-2) 0 75%, transparent 0);
   background-size: 16px 16px;
 }
 
@@ -1150,7 +1858,7 @@ onBeforeUnmount(() => {
   max-height: 100%;
   object-fit: contain;
   border-radius: 6px;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.24);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.22);
 }
 
 .ql-image-canvas.is-actual {
@@ -1167,13 +1875,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: var(--surface-2);
+  background: var(--ql-surface);
 }
 
 .ql-video {
   max-width: 100%;
   max-height: 100%;
-  border-radius: var(--r-tile, 8px);
+  border-radius: 8px;
   background: #000;
 }
 
@@ -1184,9 +1892,9 @@ onBeforeUnmount(() => {
   gap: 12px;
   width: min(460px, 100%);
   padding: 24px;
-  border-radius: var(--r-card, 12px);
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border-radius: 12px;
+  border: 1px solid var(--ql-line);
+  background: var(--ql-bg);
 }
 
 .ql-audio-icon {
@@ -1195,8 +1903,8 @@ onBeforeUnmount(() => {
   width: 56px;
   height: 56px;
   border-radius: 16px;
-  background: var(--accent-weak);
-  color: var(--accent);
+  background: var(--ql-accent-weak);
+  color: var(--ql-accent);
 }
 
 .ql-audio {
@@ -1213,12 +1921,13 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 28px 24px;
   text-align: center;
-  color: var(--text-2);
+  color: var(--ql-text-2);
+  background: var(--ql-bg);
 }
 
 .ql-empty-state strong {
   font-size: 14px;
-  color: var(--text);
+  color: var(--ql-text);
 }
 
 .ql-empty-state p {
@@ -1229,7 +1938,7 @@ onBeforeUnmount(() => {
 }
 
 .ql-error-text {
-  color: var(--danger);
+  color: var(--ql-danger);
 }
 
 .ql-meta-icon {
@@ -1237,17 +1946,17 @@ onBeforeUnmount(() => {
   place-items: center;
   width: 56px;
   height: 56px;
-  border-radius: var(--r-card, 12px);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  color: var(--accent);
+  border-radius: 12px;
+  background: var(--ql-surface);
+  border: 1px solid var(--ql-line);
+  color: var(--ql-accent);
 }
 
 .ql-meta-ext {
   padding: 2px 8px;
-  border-radius: var(--r-chip, 6px);
-  background: var(--accent-weak);
-  color: var(--accent);
+  border-radius: 6px;
+  background: var(--ql-accent-weak);
+  color: var(--ql-accent);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
@@ -1257,9 +1966,9 @@ onBeforeUnmount(() => {
   margin: 6px 0 4px;
   width: min(440px, 100%);
   padding: 10px 12px;
-  border-radius: var(--r-tile, 8px);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
+  border-radius: 8px;
+  border: 1px solid var(--ql-line);
+  background: var(--ql-surface);
   text-align: left;
   font-size: 11.5px;
 }
@@ -1272,12 +1981,12 @@ onBeforeUnmount(() => {
 }
 
 .ql-meta-dl dt {
-  color: var(--text-3);
+  color: var(--ql-text-3);
 }
 
 .ql-meta-dl dd {
   margin: 0;
-  color: var(--text);
+  color: var(--ql-text);
   overflow-wrap: anywhere;
   user-select: text;
 }
@@ -1294,8 +2003,8 @@ onBeforeUnmount(() => {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 2px solid var(--line-strong);
-  border-top-color: var(--accent);
+  border: 2px solid var(--ql-line-strong);
+  border-top-color: var(--ql-accent);
   animation: ql-spin 0.8s linear infinite;
 }
 
@@ -1309,7 +2018,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 7px 14px;
+  padding: 6px 12px;
   border-top: 1px solid var(--line);
   background: var(--surface-2);
   font-size: 11px;

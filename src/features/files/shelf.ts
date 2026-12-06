@@ -3,6 +3,8 @@ import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 import {
   createBrowserFilePreview,
   detectPreviewCategory,
+  isCsvFile,
+  parseCsvText,
   type FilePreview,
   type FilePreviewKind,
   type SheetPreview
@@ -190,6 +192,91 @@ export async function undoShelfRemove(): Promise<void> {
   finally { shelf.busy = false; shelf.activity = '' }
 }
 
+/** 读取指定中转条目的预览载荷（无副作用，供单栏与多文件分屏各自独立加载）。 */
+export async function loadShelfPreview(item: ShelfItem): Promise<FilePreview> {
+  if (!isDesktop && !item.available) throw new Error('原文件已移动或删除（模拟状态）')
+  if (isDesktop) {
+    return await invokeHost<FilePreview>('preview_shelf_file', { id: item.id })
+  }
+  if (browserLocalFiles.has(item.id)) {
+    const cached = samplePreviews.get(item.id)
+    if (cached) return cached
+    const file = browserLocalFiles.get(item.id)!
+    const parsed = await createBrowserFilePreview(file)
+    if (parsed.objectUrl) {
+      revokeItemObjectUrl(item.id)
+      createdObjectUrls.set(item.id, parsed.objectUrl)
+    }
+    samplePreviews.set(item.id, parsed.preview)
+    return parsed.preview
+  }
+  return samplePreviews.get(item.id) ?? {
+    kind: item.isDir ? 'folder' : 'info',
+    size: null,
+    modifiedMs: null,
+    text: null,
+    dataUri: null,
+    notice: '浏览器样稿未绑定该文件内容，可拖入本地文件实时预览'
+  }
+}
+
+/** 读取可编辑纯文本/CSV 的完整 UTF-8 文本（桌面端按原路径读取完整内容，防大文件预览截断误覆盖）。 */
+export async function readShelfEditableText(item: ShelfItem): Promise<string> {
+  if (isDesktop) {
+    return await invokeHost<string>('read_shelf_file_text', { id: item.id })
+  }
+  const file = browserLocalFiles.get(item.id)
+  if (file) return await file.text()
+  const cached = samplePreviews.get(item.id)
+  if (cached?.text != null) return cached.text
+  throw new Error('当前样稿条目暂无可编辑文本内容')
+}
+
+export interface SaveShelfTextResult {
+  size: number
+  modifiedMs: number | null
+}
+
+/** 将编辑后的纯文本或 CSV 内容直接安全写回原路径（绝不复制副本）。 */
+export async function saveShelfEditableText(item: ShelfItem, content: string): Promise<SaveShelfTextResult> {
+  if (isDesktop) {
+    return await invokeHost<SaveShelfTextResult>('save_shelf_file_text', {
+      id: item.id,
+      content
+    })
+  }
+  const now = Date.now()
+  const bytes = new TextEncoder().encode(content).byteLength
+  const existing = samplePreviews.get(item.id)
+  if (isCsvFile(item.name, item.isDir)) {
+    const sheetName = item.name.replace(/\.[^.]+$/, '') || 'Sheet1'
+    const sheet = parseCsvText(content, sheetName)
+    samplePreviews.set(item.id, {
+      ...(existing ?? { kind: 'spreadsheet', extension: 'CSV', mime: 'text/csv', dataUri: null, notice: null }),
+      kind: 'spreadsheet',
+      size: bytes,
+      modifiedMs: now,
+      text: content,
+      sheets: [sheet],
+      truncated: sheet.truncated
+    })
+  } else {
+    samplePreviews.set(item.id, {
+      ...(existing ?? { kind: 'text', dataUri: null, notice: null }),
+      kind: 'text',
+      size: bytes,
+      modifiedMs: now,
+      text: content,
+      truncated: false,
+      notice: null
+    })
+  }
+  if (browserLocalFiles.has(item.id)) {
+    browserLocalFiles.set(item.id, new File([content], item.name, { type: 'text/plain', lastModified: now }))
+  }
+  return { size: bytes, modifiedMs: now }
+}
+
 export async function openShelfPreview(item: ShelfItem): Promise<void> {
   const seq = ++previewSeq
   shelf.previewItem = item
@@ -197,34 +284,7 @@ export async function openShelfPreview(item: ShelfItem): Promise<void> {
   shelf.previewError = ''
   shelf.previewLoading = true
   try {
-    if (!isDesktop && !item.available) throw new Error('原文件已移动或删除（模拟状态）')
-    let preview: FilePreview
-    if (isDesktop) {
-      preview = await invokeHost<FilePreview>('preview_shelf_file', { id: item.id })
-    } else if (browserLocalFiles.has(item.id)) {
-      const cached = samplePreviews.get(item.id)
-      if (cached) {
-        preview = cached
-      } else {
-        const file = browserLocalFiles.get(item.id)!
-        const parsed = await createBrowserFilePreview(file)
-        if (parsed.objectUrl) {
-          revokeItemObjectUrl(item.id)
-          createdObjectUrls.set(item.id, parsed.objectUrl)
-        }
-        samplePreviews.set(item.id, parsed.preview)
-        preview = parsed.preview
-      }
-    } else {
-      preview = samplePreviews.get(item.id) ?? {
-        kind: item.isDir ? 'folder' : 'info',
-        size: null,
-        modifiedMs: null,
-        text: null,
-        dataUri: null,
-        notice: '浏览器样稿未绑定该文件内容，可拖入本地文件实时预览'
-      }
-    }
+    const preview = await loadShelfPreview(item)
     if (seq === previewSeq) shelf.preview = preview
   } catch (error) {
     if (seq === previewSeq) shelf.previewError = error instanceof Error ? error.message : String(error)
@@ -233,11 +293,14 @@ export async function openShelfPreview(item: ShelfItem): Promise<void> {
   }
 }
 
-/** 触发 Quick Look 轻量居中预览：桌面端打开独立居中窗口不撑大灵动岛，网页端弹出居中模态层。 */
-export async function openQuickLook(item: ShelfItem): Promise<void> {
+/** 触发 Quick Look 轻量居中预览：桌面端打开独立居中窗口（支持多开），网页端弹出居中模态层。 */
+export async function openQuickLook(item: ShelfItem, options?: { newWindow?: boolean }): Promise<void> {
   if (isDesktop) {
     try {
-      await invokeHost('open_quick_look', { id: item.id })
+      await invokeHost('open_quick_look', {
+        id: item.id,
+        newWindow: Boolean(options?.newWindow)
+      })
     } catch (error) {
       shelf.error = String(error)
     }

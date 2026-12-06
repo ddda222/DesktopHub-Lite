@@ -120,6 +120,29 @@
   outline: none;
   box-shadow: inset 0 0 0 2px #fff7ed;
 }
+:root[data-theme='mecha'] .file-shelf .shelf-list li {
+  border-radius: 3px;
+  border: 1px solid rgba(245, 158, 11, 0.16);
+  background: rgba(24, 28, 38, 0.64);
+}
+:root[data-theme='mecha'] .file-shelf .shelf-list li:hover {
+  border-color: rgba(245, 158, 11, 0.46);
+  background: rgba(245, 158, 11, 0.1);
+}
+:root[data-theme='mecha'] .file-shelf .shelf-list li.is-selected {
+  border-color: var(--accent);
+  background: rgba(245, 158, 11, 0.16);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+:root[data-theme='mecha'] .file-shelf .shelf-list li.is-selected:hover {
+  border-color: var(--accent-hover);
+  background: rgba(245, 158, 11, 0.22);
+}
+:root[data-theme='mecha'] .file-shelf .shelf-list li:has(.file-main:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: var(--accent);
+}
 :root[data-theme='mecha'] .translation-panel .languages,
 :root[data-theme='mecha'] .translation-panel .textarea,
 :root[data-theme='mecha'] .translation-panel .result,
@@ -440,6 +463,24 @@
 :root[data-theme='mecha'] .question-form .choice:has(input:checked) {
   border-color: var(--accent); background: var(--accent-weak); box-shadow: inset 3px 0 0 var(--accent);
 }
+/* Quick Look 无边框顶栏（琥珀重工：斜纹工业顶栏与琥珀切角高亮） */
+:root[data-theme='mecha'] .ql-window-root {
+  border-color: rgba(245, 158, 11, 0.28);
+}
+:root[data-theme='mecha'] .ql-chrome {
+  background: repeating-linear-gradient(-45deg, rgba(245, 158, 11, 0.04) 0 6px, transparent 6px 12px), #13161d;
+  border-bottom-color: rgba(245, 158, 11, 0.2);
+}
+:root[data-theme='mecha'] .ql-chrome-btn,
+:root[data-theme='mecha'] .ql-layout-group,
+:root[data-theme='mecha'] .ql-win-btn {
+  border-radius: 2px;
+}
+:root[data-theme='mecha'] .ql-chrome-text-btn,
+:root[data-theme='mecha'] .ql-pin-btn,
+:root[data-theme='mecha'] .ql-layout-group {
+  border-color: rgba(245, 158, 11, 0.22);
+}
 
 
 /* ============================================================================
@@ -548,6 +589,18 @@
 :root[data-theme='pixel'] .settings-ui .features .peripheral-pill strong { color: #facc15; }
 :root[data-theme='pixel'] .file-shelf .shelf-list li {
   border-radius: 0; border: 2px solid #0f0d1a; background: #252e27; box-shadow: 2px 2px 0 #0f0d1a;
+}
+:root[data-theme='pixel'] .file-shelf .shelf-list li:hover {
+  border-color: #a3e635; background: #2f3b31;
+}
+:root[data-theme='pixel'] .file-shelf .shelf-list li.is-selected {
+  border-color: #a3e635; background: rgba(163, 230, 53, 0.2); box-shadow: inset 3px 0 0 #a3e635, 2px 2px 0 #0f0d1a;
+}
+:root[data-theme='pixel'] .file-shelf .shelf-list li.is-selected:hover {
+  border-color: #bef264; background: rgba(163, 230, 53, 0.28);
+}
+:root[data-theme='pixel'] .file-shelf .shelf-list li:has(.file-main:focus-visible) {
+  outline: 2px solid #facc15; outline-offset: -1px; border-color: #a3e635;
 }
 :root[data-theme='pixel'] .translation-panel .languages,
 :root[data-theme='pixel'] .translation-panel .result,
@@ -950,4 +1003,31 @@
 }
 :root[data-theme='pixel'] .question-form .choice:has(input:checked) {
   border-color: var(--accent); background: rgba(163, 230, 53, 0.18);
+}
+/* Quick Look 无边框顶栏（像素掌机：紫灰硬边顶栏与实体按键） */
+:root[data-theme='pixel'] .ql-window-root {
+  border: 2px solid #0f0d1a;
+}
+:root[data-theme='pixel'] .ql-chrome {
+  background: #2b2742;
+  border-bottom: 2px solid #0f0d1a;
+  font-family: var(--font-mono);
+}
+:root[data-theme='pixel'] .ql-layout-group,
+:root[data-theme='pixel'] .ql-chrome-btn,
+:root[data-theme='pixel'] .ql-win-btn {
+  border-radius: 0;
+}
+:root[data-theme='pixel'] .ql-layout-group,
+:root[data-theme='pixel'] .ql-chrome-text-btn,
+:root[data-theme='pixel'] .ql-pin-btn {
+  border: 2px solid #0f0d1a;
+  background: #4a436b;
+  color: #f8fafc;
+}
+:root[data-theme='pixel'] .ql-chrome-btn.is-active,
+:root[data-theme='pixel'] .ql-pin-btn.is-pinned {
+  background: var(--accent);
+  color: #0f0d1a;
+  border-color: #0f0d1a;
 }

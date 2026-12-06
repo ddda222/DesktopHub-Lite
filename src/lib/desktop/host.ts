@@ -13,7 +13,9 @@
 import type {
   ClipItem,
   HubApp,
+  QuickAskTurn,
   TranslateDirection,
+  TranslationMode,
   TranslationResult,
   TranslationSettings
 } from './types'
@@ -34,7 +36,7 @@ export interface HostCommandMap {
   assign_clipboard_group: { input: { id: string; group: string }; output: null }
 
   translate_text: {
-    input: { text: string; direction: TranslateDirection }
+    input: { text: string; direction: TranslateDirection; mode?: TranslationMode; history?: QuickAskTurn[] }
     output: TranslationResult
   }
   copy_translation_result: { input: { text: string }; output: null }
@@ -119,21 +121,36 @@ export class MockHost implements Host {
       ({ requestId, ok: true, data }) as HostResponse<HostCommandMap[C]['output']>
 
     switch (command) {
-      case 'translate_text':
+      case 'translate_text': {
         if (mockFaults.translateTimesOut) {
-          return fail({ code: 'timeout', message: '翻译服务没有在规定时间内返回' })
+          return fail({ code: 'timeout', message: '模型服务没有在规定时间内返回' })
         }
+        const payload = input as { text: string; direction: TranslateDirection; mode?: TranslationMode }
+        const mode: TranslationMode = payload.mode === 'ask' ? 'ask' : 'translate'
+        if (mode === 'ask') {
+          return done({
+            text: `这是样稿模拟回答（问题：「${payload.text.slice(0, 24)}」），桌面版将复用已配置大模型接口直接作答。`,
+            provider: '样例服务商',
+            model: 'sample-model',
+            direction: 'auto',
+            mode: 'ask',
+            elapsedMs: 900,
+            simulated: true
+          })
+        }
+        const toZh = payload.direction === 'en-zh' || (payload.direction === 'auto' && !/[\u4e00-\u9fff]/.test(payload.text))
         return done({
-          text:
-            (input as { direction: TranslateDirection }).direction === 'en-zh'
-              ? '这是样稿里的模拟译文，用来检查排版与状态，不是真实翻译结果。'
-              : 'This is placeholder sample output used to review layout and states, not a real translation.',
+          text: toZh
+            ? '这是样稿里的模拟译文，用来检查排版与状态，不是真实翻译结果。'
+            : 'This is placeholder sample output used to review layout and states, not a real translation.',
           provider: '样例服务商',
           model: 'sample-model',
-          direction: (input as { direction: TranslateDirection }).direction,
+          direction: toZh ? 'en-zh' : 'zh-en',
+          mode: 'translate',
           elapsedMs: 900,
           simulated: true
         })
+      }
       case 'copy_clipboard_entry':
         if (mockFaults.copyFails) {
           return fail({ code: 'internal', message: '写入系统剪贴板失败，可重试' })

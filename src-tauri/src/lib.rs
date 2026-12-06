@@ -1411,11 +1411,9 @@ pub fn run() {
                 .unwrap_or_default();
             if snippets.schema_version != snippets::SCHEMA_VERSION { return Err("常用短语索引版本不兼容，原文件已保留".into()); }
             snippets.ensure_invariants();
-            let mut translation: TranslationSettings = store
+            let translation: TranslationSettings = store
                 .read(translation::SETTINGS_FILE)
                 .unwrap_or_default();
-            // 旧版初始值是自动判断。保留服务商与密钥绑定，面板默认从中译英开始。
-            if translation.direction == "auto" { translation.direction = "zh-en".into(); }
             let prefs: state::UiPreferences = store.read(UI_PREFS_FILE).unwrap_or_default();
             let file_shelf = store.read(file_shelf::INDEX_FILE).unwrap_or_default();
             let paused = clipboard.paused;
@@ -1562,7 +1560,7 @@ pub fn run() {
             let app = window.app_handle();
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
-                    if window.label().starts_with("image-preview-") || window.label() == quick_look::QUICK_LOOK_LABEL { return; }
+                    if window.label().starts_with("image-preview-") || quick_look::is_quick_look_label(window.label()) { return; }
                     if window.label() == ocr::CAPTURE_WINDOW {
                         ocr::cleanup_capture_on_destroy(app);
                         return;
@@ -1575,6 +1573,7 @@ pub fn run() {
                 }
                 WindowEvent::Destroyed => {
                     image_preview::forget(app, window.label());
+                    quick_look::forget(app, window.label());
                     if window.label() == ocr::CAPTURE_WINDOW {
                         ocr::cleanup_capture_on_destroy(app);
                     }
@@ -1672,9 +1671,12 @@ pub fn run() {
             file_shelf::undo_shelf_remove,
             file_preview::preview_shelf_file,
             file_preview::open_shelf_file,
+            file_preview::read_shelf_file_text,
+            file_preview::save_shelf_file_text,
             quick_look::open_quick_look,
             quick_look::quick_look_target,
             quick_look::quick_look_get_initial,
+            quick_look::set_quick_look_always_on_top,
             file_shelf::pick_shelf_files,
             file_shelf::reveal_shelf_file,
             file_shelf::drag_shelf_files,

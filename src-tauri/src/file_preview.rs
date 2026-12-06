@@ -1,12 +1,19 @@
-//! 中转文件的只读多格式快速预览（Quick Look）。
-//! 仅按已有条目 ID 读取，严格限制单文件与表格行/列读取上限，绝不执行文件中的代码。
-use std::{fs::File, io::Read, path::Path, time::UNIX_EPOCH};
+//! 中转文件的多格式快速预览（Quick Look）与受控纯文本原路径写回。
+//! 仅按已登记条目 ID 访问原路径，绝不拷贝副本；严格限制预览上限与可编辑文本白名单。
+use std::{
+    fs::{self, File},
+    io::{Read, Write},
+    path::Path,
+    time::UNIX_EPOCH,
+};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use calamine::{open_workbook_auto, Data, Reader};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 const TEXT_LIMIT: usize = 64 * 1024;
+const EDIT_TEXT_LIMIT: usize = 2 * 1024 * 1024;
+const SAVE_TEXT_LIMIT: usize = 4 * 1024 * 1024;
 pub const IMAGE_LIMIT: u64 = 8 * 1024 * 1024;
 const PDF_LIMIT: u64 = 20 * 1024 * 1024;
 const DOCX_LIMIT: u64 = 12 * 1024 * 1024;
@@ -44,6 +51,223 @@ pub struct FilePreview {
     #[serde(default)]
     truncated: bool,
     notice: Option<String>,
+}
+
+/// 纯文本保存写回结果（返回最新字节体积与修改时间，便于前端立即更新元信息）。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveShelfTextResult {
+    pub size: u64,
+    pub modified_ms: Option<u64>,
+}
+
+/// 判断路径是否为无扩展名或点开头的常见纯文本/配置文件（如 `.editorconfig` / `.gitignore` / `Dockerfile`）。
+fn is_known_text_filename(filename_lower: &str) -> bool {
+    matches!(
+        filename_lower,
+        ".editorconfig"
+            | ".gitignore"
+            | ".gitattributes"
+            | ".gitmodules"
+            | ".dockerignore"
+            | ".npmrc"
+            | ".yarnrc"
+            | ".pnpmrc"
+            | ".prettierrc"
+            | ".prettierignore"
+            | ".eslintrc"
+            | ".eslintignore"
+            | ".stylelintrc"
+            | ".browserslistrc"
+            | ".env"
+            | ".env.local"
+            | ".env.development"
+            | ".env.production"
+            | ".env.test"
+            | ".env.example"
+            | "dockerfile"
+            | "makefile"
+            | "procfile"
+            | "readme"
+            | "license"
+            | "changelog"
+            | "authors"
+    ) || filename_lower.starts_with(".env.")
+}
+
+/// 判断路径是否为受支持的纯文本预览格式（含代码、Markdown、配置及点开头文本文件）。
+fn is_plain_text_extension(ext_lower: &str) -> bool {
+    matches!(
+        ext_lower,
+        "txt"
+            | "md"
+            | "markdown"
+            | "json"
+            | "jsonc"
+            | "json5"
+            | "log"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "ini"
+            | "cfg"
+            | "conf"
+            | "properties"
+            | "xml"
+            | "html"
+            | "htm"
+            | "css"
+            | "scss"
+            | "less"
+            | "js"
+            | "mjs"
+            | "cjs"
+            | "ts"
+            | "mts"
+            | "jsx"
+            | "tsx"
+            | "vue"
+            | "svelte"
+            | "rs"
+            | "py"
+            | "java"
+            | "kt"
+            | "kts"
+            | "gradle"
+            | "go"
+            | "c"
+            | "cc"
+            | "cpp"
+            | "h"
+            | "hpp"
+            | "cs"
+            | "php"
+            | "rb"
+            | "sql"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "ps1"
+            | "bat"
+            | "cmd"
+            | "env"
+            | "gitignore"
+            | "dockerfile"
+            | "editorconfig"
+            | "lock"
+    )
+}
+
+/// 判断指定路径是否允许通过 Quick Look 编辑模式直接写回原路径（涵盖纯文本类与 `.csv`，严禁覆写二进制办公格式）。
+pub(crate) fn is_editable_text_path(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|v| v.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if ext == "csv" || is_plain_text_extension(&ext) {
+        return true;
+    }
+    let name = path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    is_known_text_filename(&name)
+}
+
+/// UTF-8 原子安全写回原路径：先在同一目录写入唯一临时文件并刷盘，再原子替换目标文件，防止半写入损坏原文件。
+pub(crate) fn write_text_atomic_in_place(path: &Path, content: &str) -> Result<SaveShelfTextResult, String> {
+    if content.len() > SAVE_TEXT_LIMIT {
+        return Err("文本内容超过 4 MiB 安全写回上限，请用系统默认程序编辑".into());
+    }
+    let meta = path
+        .metadata()
+        .map_err(|_| "原文件已移动、删除或无法访问，无法保存")?;
+    if !meta.is_file() {
+        return Err("目标不是普通文件，无法写入".into());
+    }
+    if !is_editable_text_path(path) {
+        return Err("该格式为防丢失样式/公式暂不支持内置写回，请点击「系统打开」编辑".into());
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| "无法定位原文件所在目录".to_string())?;
+    let file_name = path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("file");
+    let tmp_name = format!(".{file_name}.dh-tmp-{}", uuid::Uuid::new_v4());
+    let tmp_path = parent.join(tmp_name);
+
+    let write_res = (|| -> Result<(), String> {
+        let mut file = File::create(&tmp_path).map_err(|e| format!("无法创建临时保存文件：{e}"))?;
+        file.write_all(content.as_bytes())
+            .map_err(|e| format!("写入临时文件失败：{e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("刷新磁盘缓存失败：{e}"))?;
+        drop(file);
+        replace_file_atomic(&tmp_path, path)
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+
+    let updated = path.metadata().ok();
+    Ok(SaveShelfTextResult {
+        size: updated.as_ref().map_or(content.len() as u64, |m| m.len()),
+        modified_ms: updated
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64),
+    })
+}
+
+#[cfg(windows)]
+fn replace_file_atomic(tmp_path: &Path, target_path: &Path) -> Result<(), String> {
+    use windows::{
+        core::HSTRING,
+        Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH},
+    };
+    let src = HSTRING::from(tmp_path.as_os_str());
+    let dst = HSTRING::from(target_path.as_os_str());
+    unsafe {
+        MoveFileExW(&src, &dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+            .map_err(|e| format!("无法安全替换原文件（可能被其他程序占用）：{e}"))
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_file_atomic(tmp_path: &Path, target_path: &Path) -> Result<(), String> {
+    fs::rename(tmp_path, target_path).map_err(|e| format!("无法安全替换原文件：{e}"))
+}
+
+fn read_editable_text(path: &Path) -> Result<String, String> {
+    let meta = path
+        .metadata()
+        .map_err(|_| "原文件已移动、删除或无法访问")?;
+    if !meta.is_file() {
+        return Err("目标不是普通文件，无法编辑".into());
+    }
+    if !is_editable_text_path(path) {
+        return Err("该复杂格式暂不支持内置编辑，请用系统默认程序打开".into());
+    }
+    if meta.len() as usize > EDIT_TEXT_LIMIT {
+        return Err("文件超过 2 MiB，为避免卡顿请点击「系统打开」用专业编辑器编辑".into());
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .map_err(|_| "无法读取原文件")?
+        .take((EDIT_TEXT_LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "无法读取原文件")?;
+    if bytes.len() > EDIT_TEXT_LIMIT {
+        return Err("文件超过 2 MiB，请点击「系统打开」编辑".into());
+    }
+    decode_text(&bytes, false)
+        .ok_or_else(|| "此文件不是受支持的 UTF-8 / UTF-16 文本，为防乱码暂不支持内置编辑".into())
 }
 
 fn decode_text(bytes: &[u8], truncated: bool) -> Option<String> {
@@ -370,6 +594,10 @@ fn read_preview(path: &Path) -> Result<FilePreview, String> {
             result.kind = "spreadsheet";
             result.truncated = any_trunc;
             result.sheets = Some(vec![sheet]);
+            // 未截断的 CSV 同时附带原始文本，方便在预览窗内切换源码或就地编辑单元格后安全写回原路径。
+            if !byte_truncated {
+                result.text = Some(text);
+            }
             if any_trunc {
                 result.notice = Some(format!("数据量较大，仅预览前 {MAX_SHEET_ROWS} 行 × {MAX_SHEET_COLS} 列"));
             }
@@ -442,15 +670,16 @@ fn read_preview(path: &Path) -> Result<FilePreview, String> {
         return Ok(result);
     }
 
-    // 9. 文本 / Markdown / JSON / 代码文件
-    if matches!(
-        extension.as_str(),
-        "txt" | "md" | "markdown" | "json" | "log" | "yaml" | "yml" | "toml" | "ini" | "cfg"
-            | "conf" | "xml" | "html" | "htm" | "css" | "scss" | "less" | "js" | "mjs" | "cjs"
-            | "ts" | "mts" | "jsx" | "tsx" | "vue" | "svelte" | "rs" | "py" | "java" | "kt"
-            | "go" | "c" | "cc" | "cpp" | "h" | "hpp" | "cs" | "php" | "rb" | "sql" | "sh"
-            | "bash" | "zsh" | "ps1" | "bat" | "cmd" | "env" | "gitignore" | "dockerfile"
-    ) {
+    // 9. 文本 / Markdown / JSON / 代码 / 点开头配置文件（如 .editorconfig）
+    let file_name_lower = path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if is_plain_text_extension(&extension) || is_known_text_filename(&file_name_lower) {
+        if result.extension.is_none() {
+            result.extension = Some(if file_name_lower.starts_with('.') { "CONF".into() } else { "TEXT".into() });
+        }
         let mut bytes = Vec::new();
         File::open(path)
             .map_err(|_| "无法读取文本")?
@@ -464,7 +693,7 @@ fn read_preview(path: &Path) -> Result<FilePreview, String> {
             result.text = Some(text);
             result.truncated = truncated;
             if truncated {
-                result.notice = Some("仅预览前 64 KiB，原文件未改动".into());
+                result.notice = Some("仅预览前 64 KiB，进入编辑将按需读取完整正文".into());
             }
         } else {
             result.notice = Some("此文件不是受支持的 UTF-8 / UTF-16 文本，请用系统默认程序打开".into());
@@ -488,6 +717,30 @@ pub async fn preview_shelf_file(app: AppHandle, id: String) -> Result<FilePrevie
 pub fn open_shelf_file(state: State<'_, crate::AppState>, id: String) -> Result<(), String> {
     let paths = crate::file_shelf::selected_paths(&state, &[id])?;
     crate::launcher::launch(&paths[0])
+}
+
+/// 读取已登记中转文本文件的完整 UTF-8 内容供 Quick Look 编辑模式使用（上限 2 MiB，不拷贝副本）。
+#[tauri::command]
+pub async fn read_shelf_file_text(app: AppHandle, id: String) -> Result<String, String> {
+    let paths = crate::file_shelf::selected_paths(&app.state::<crate::AppState>(), &[id])?;
+    tauri::async_runtime::spawn_blocking(move || read_editable_text(Path::new(&paths[0])))
+        .await
+        .map_err(|_| "读取编辑文本未完成，请重试".to_string())?
+}
+
+/// 将 Quick Look 编辑后的纯文本/CSV 内容以 UTF-8 原子安全写回原路径（先校验条目确在中转站内且文件存在）。
+#[tauri::command]
+pub async fn save_shelf_file_text(
+    app: AppHandle,
+    id: String,
+    content: String,
+) -> Result<SaveShelfTextResult, String> {
+    let paths = crate::file_shelf::selected_paths(&app.state::<crate::AppState>(), &[id])?;
+    tauri::async_runtime::spawn_blocking(move || {
+        write_text_atomic_in_place(Path::new(&paths[0]), &content)
+    })
+    .await
+    .map_err(|_| "保存文件未完成，请重试".to_string())?
 }
 
 #[cfg(test)]
@@ -583,6 +836,57 @@ mod tests {
         let video_preview = read_preview(&video_path).unwrap();
         assert_eq!(video_preview.kind, "video");
         assert!(video_preview.data_uri.as_deref().unwrap_or("").starts_with("data:video/mp4;base64,"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn editable_whitelist_covers_dot_config_and_rejects_complex_office() {
+        assert!(is_editable_text_path(Path::new("D:\\work\\.editorconfig")));
+        assert!(is_editable_text_path(Path::new("D:\\work\\.gitignore")));
+        assert!(is_editable_text_path(Path::new("D:\\work\\.env.local")));
+        assert!(is_editable_text_path(Path::new("D:\\work\\notes.md")));
+        assert!(is_editable_text_path(Path::new("D:\\work\\data.csv")));
+        assert!(is_editable_text_path(Path::new("D:\\work\\config.toml")));
+        assert!(!is_editable_text_path(Path::new("D:\\work\\report.xlsx")));
+        assert!(!is_editable_text_path(Path::new("D:\\work\\spec.docx")));
+        assert!(!is_editable_text_path(Path::new("D:\\work\\manual.pdf")));
+        assert!(!is_editable_text_path(Path::new("D:\\work\\photo.png")));
+    }
+
+    #[test]
+    fn atomic_save_writes_utf8_in_place_and_rejects_non_editable_or_missing() {
+        let dir = std::env::temp_dir().join(format!("dh-ql-save-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let cfg_path = dir.join(".editorconfig");
+        std::fs::write(&cfg_path, "root = true\n").unwrap();
+        let preview_before = read_preview(&cfg_path).unwrap();
+        assert_eq!(preview_before.kind, "text");
+
+        let saved = write_text_atomic_in_place(&cfg_path, "root = true\n[*]\ncharset = utf-8\n").unwrap();
+        assert!(saved.size > 12);
+        assert_eq!(
+            std::fs::read_to_string(&cfg_path).unwrap(),
+            "root = true\n[*]\ncharset = utf-8\n"
+        );
+        // 确认同目录无临时文件残留
+        let entries: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec![".editorconfig".to_string()]);
+
+        // 复杂二进制格式拒绝写入，保护原文件不被破坏
+        let xlsx_path = dir.join("sheet.xlsx");
+        std::fs::write(&xlsx_path, b"PK\x03\x04origin").unwrap();
+        assert!(write_text_atomic_in_place(&xlsx_path, "corrupt").is_err());
+        assert_eq!(std::fs::read(&xlsx_path).unwrap(), b"PK\x03\x04origin");
+
+        // 不存在的路径与目录均拒绝写入
+        assert!(write_text_atomic_in_place(&dir.join("missing.txt"), "hello").is_err());
+        assert!(write_text_atomic_in_place(&dir, "hello").is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

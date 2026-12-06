@@ -150,6 +150,26 @@
   border: 1px dashed rgba(224, 242, 254, 0.45);
   background: rgba(14, 52, 96, 0.55);
 }
+:root[data-theme='blueprint'] .file-shelf .shelf-list li:hover {
+  border-style: solid;
+  border-color: #fde047;
+  background: rgba(23, 74, 132, 0.78);
+}
+:root[data-theme='blueprint'] .file-shelf .shelf-list li.is-selected {
+  border-style: solid;
+  border-color: #fde047;
+  background: rgba(253, 224, 71, 0.16);
+  box-shadow: inset 3px 0 0 #fde047;
+}
+:root[data-theme='blueprint'] .file-shelf .shelf-list li.is-selected:hover {
+  background: rgba(253, 224, 71, 0.24);
+}
+:root[data-theme='blueprint'] .file-shelf .shelf-list li:has(.file-main:focus-visible) {
+  outline: 2px solid #fde047;
+  outline-offset: -1px;
+  border-style: solid;
+  border-color: #fde047;
+}
 :root[data-theme='blueprint'] .translation-panel .languages,
 :root[data-theme='blueprint'] .translation-panel .result,
 :root[data-theme='blueprint'] .file-preview .file-icon,
@@ -689,6 +709,29 @@
     repeating-linear-gradient(-45deg, rgba(253, 224, 71, 0.16) 0 4px, transparent 4px 8px),
     rgba(253, 224, 71, 0.12);
 }
+/* Quick Look 无边框顶栏（蓝晒图纸：普鲁士蓝虚线顶栏与柠檬黄激活态） */
+:root[data-theme='blueprint'] .ql-window-root {
+  border: 1.5px solid rgba(224, 242, 254, 0.72);
+}
+:root[data-theme='blueprint'] .ql-chrome {
+  background: rgba(8, 32, 62, 0.96);
+  border-bottom: 1px dashed rgba(224, 242, 254, 0.52);
+  font-family: var(--font-mono);
+}
+:root[data-theme='blueprint'] .ql-layout-group,
+:root[data-theme='blueprint'] .ql-chrome-text-btn,
+:root[data-theme='blueprint'] .ql-pin-btn {
+  border-radius: 1px;
+  border: 1px dashed rgba(224, 242, 254, 0.55);
+  background: rgba(14, 52, 96, 0.7);
+}
+:root[data-theme='blueprint'] .ql-chrome-btn.is-active,
+:root[data-theme='blueprint'] .ql-pin-btn.is-pinned {
+  border-style: solid;
+  border-color: #fef08a;
+  background: #fde047;
+  color: #08203e;
+}
 
 /* ============================================================================
  * 06 霓虹夜行（data-theme="neon"）：双色电光渐变灯管、斜切街机灯牌与发光推子
@@ -960,6 +1003,20 @@
   border-color: #00f0ff;
   background: rgba(0, 240, 255, 0.12);
 }
+:root[data-theme='neon'] .file-shelf .shelf-list li.is-selected {
+  border-color: #00f0ff;
+  background: linear-gradient(90deg, rgba(255, 43, 214, 0.22), rgba(0, 240, 255, 0.16));
+  box-shadow: inset 3px 0 0 #00f0ff;
+}
+:root[data-theme='neon'] .file-shelf .shelf-list li.is-selected:hover {
+  border-color: #67f7ff;
+  background: linear-gradient(90deg, rgba(255, 43, 214, 0.3), rgba(0, 240, 255, 0.22));
+}
+:root[data-theme='neon'] .file-shelf .shelf-list li:has(.file-main:focus-visible) {
+  outline: 2px solid #00f0ff;
+  outline-offset: -1px;
+  border-color: #00f0ff;
+}
 :root[data-theme='neon'] .translation-panel .ghost.copy {
   border-color: rgba(0, 240, 255, 0.62);
   background: linear-gradient(90deg, rgba(255, 43, 214, 0.24), rgba(0, 240, 255, 0.18));
@@ -1028,4 +1085,24 @@
 :root[data-theme='neon'] .question-form .choice:has(input:checked) {
   border-color: #00f0ff;
   background: rgba(0, 240, 255, 0.14);
+}
+/* Quick Look 无边框顶栏（霓虹夜行：品红电光青双色顶栏） */
+:root[data-theme='neon'] .ql-window-root {
+  border-color: rgba(0, 240, 255, 0.48);
+}
+:root[data-theme='neon'] .ql-chrome {
+  background: linear-gradient(90deg, rgba(255, 43, 214, 0.18), rgba(18, 9, 36, 0.96) 45%, rgba(0, 240, 255, 0.14));
+  border-bottom-color: rgba(255, 43, 214, 0.42);
+}
+:root[data-theme='neon'] .ql-layout-group,
+:root[data-theme='neon'] .ql-chrome-text-btn,
+:root[data-theme='neon'] .ql-pin-btn {
+  border-color: rgba(255, 43, 214, 0.38);
+  background: rgba(16, 8, 30, 0.84);
+}
+:root[data-theme='neon'] .ql-pin-btn.is-pinned {
+  background: linear-gradient(90deg, #ff2bd6, #7c3aed, #00f0ff);
+  color: #ffffff;
+  border-color: #00f0ff;
+  box-shadow: 0 0 12px rgba(255, 43, 214, 0.48);
 }

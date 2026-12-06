@@ -2,11 +2,17 @@
 /**
  * 网页预览态 Quick Look 居中轻量模态层：
  * - 通过 Teleport 挂到 body，独立居中浮于舞台上方，完全不撑大顶部紧凑灵动岛；
- * - 复用 QuickLookViewer 全格式渲染器，点击遮罩或按 Esc 立即关闭。
+ * - 复用 QuickLookViewer 全格式渲染器与独立内容浅/深色切换，保留浮层唯一关闭按钮。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import Icon from '@/components/Icon.vue'
 import { pushToast } from '@/store'
 import QuickLookViewer from './QuickLookViewer.vue'
+import {
+  readStoredReaderTheme,
+  writeStoredReaderTheme,
+  type QuickLookReaderTheme
+} from './filePreviewFormat'
 import {
   closeShelfPreview,
   openShelfFileWithSystem,
@@ -16,11 +22,22 @@ import {
 } from './shelf'
 
 const visible = computed(() => shelf.quickLookOpen && !!shelf.previewItem)
+const readerTheme = ref<QuickLookReaderTheme>(readStoredReaderTheme())
 const currentIndex = computed(() => {
   if (!shelf.previewItem) return 0
   const idx = shelf.entries.findIndex(item => item.id === shelf.previewItem?.id)
   return idx >= 0 ? idx : 0
 })
+
+function toggleReaderTheme(): void {
+  readerTheme.value = readerTheme.value === 'light' ? 'dark' : 'light'
+  writeStoredReaderTheme(readerTheme.value)
+}
+
+function handleSelectItem(id: string): void {
+  const next = shelf.entries.find(item => item.id === id)
+  if (next) void openShelfPreview(next)
+}
 
 async function handleOpenSystem(): Promise<void> {
   if (!shelf.previewItem) return
@@ -52,16 +69,32 @@ function handleRetry(): void {
       @pointerdown.self="closeShelfPreview"
     >
       <div class="ql-modal-dialog" @pointerdown.stop>
+        <div class="ql-modal-float-bar">
+          <button
+            type="button"
+            class="ql-modal-theme-btn"
+            :title="readerTheme === 'light' ? '将阅读内容切为深色' : '将阅读内容切为浅色'"
+            @click="toggleReaderTheme"
+          >
+            <Icon :name="readerTheme === 'light' ? 'sun' : 'moon'" :size="12" />
+            <span>{{ readerTheme === 'light' ? '内容浅色' : '内容深色' }}</span>
+          </button>
+        </div>
         <QuickLookViewer
+          :entries="shelf.entries"
           :item="shelf.previewItem"
           :preview="shelf.preview"
           :loading="shelf.previewLoading"
           :error="shelf.previewError"
           :current-index="currentIndex"
           :total-count="shelf.entries.length"
+          :reader-theme="readerTheme"
+          :show-close-button="true"
           @close="closeShelfPreview"
           @prev="stepQuickLook(-1)"
           @next="stepQuickLook(1)"
+          @select-item="handleSelectItem"
+          @saved="handleRetry"
           @open-system="handleOpenSystem"
           @reveal="handleReveal"
           @retry="handleRetry"
@@ -83,9 +116,34 @@ function handleRetry(): void {
 }
 
 .ql-modal-dialog {
+  position: relative;
   width: min(920px, 92vw);
   height: min(680px, 84vh);
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+.ql-modal-float-bar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ql-modal-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.ql-modal-theme-btn:hover {
+  background: var(--surface-3);
 }
 </style>

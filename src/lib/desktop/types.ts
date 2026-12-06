@@ -37,12 +37,19 @@ export interface ClipItem {
 }
 
 export type TranslateDirection = 'auto' | 'zh-en' | 'en-zh'
+export type TranslationMode = 'translate' | 'ask'
+
+export interface QuickAskTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
 
 export interface TranslationResult {
   text: string
   provider: string
   model: string
   direction: TranslateDirection
+  mode?: TranslationMode
   elapsedMs: number
   /** 样稿模拟结果：界面必须明确标出，不能当成真实翻译 */
   simulated?: boolean

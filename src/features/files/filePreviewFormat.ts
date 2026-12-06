@@ -76,12 +76,40 @@ const VIDEO_MIMES: Record<string, string> = {
 }
 
 const TEXT_EXTS = new Set([
-  'txt', 'md', 'markdown', 'json', 'log', 'yaml', 'yml', 'toml', 'ini', 'cfg',
-  'conf', 'xml', 'html', 'htm', 'css', 'scss', 'less', 'js', 'mjs', 'cjs',
-  'ts', 'mts', 'jsx', 'tsx', 'vue', 'svelte', 'rs', 'py', 'java', 'kt',
+  'txt', 'md', 'markdown', 'json', 'jsonc', 'json5', 'log', 'yaml', 'yml', 'toml', 'ini', 'cfg',
+  'conf', 'properties', 'xml', 'html', 'htm', 'css', 'scss', 'less', 'js', 'mjs', 'cjs',
+  'ts', 'mts', 'jsx', 'tsx', 'vue', 'svelte', 'rs', 'py', 'java', 'kt', 'kts', 'gradle',
   'go', 'c', 'cc', 'cpp', 'h', 'hpp', 'cs', 'php', 'rb', 'sql', 'sh',
-  'bash', 'zsh', 'ps1', 'bat', 'cmd', 'env', 'gitignore', 'dockerfile'
+  'bash', 'zsh', 'ps1', 'bat', 'cmd', 'env', 'gitignore', 'dockerfile', 'editorconfig', 'lock'
 ])
+
+/** 无扩展名或点开头的常见纯文本/配置文件名（如 .editorconfig / .gitignore / Dockerfile）。 */
+const KNOWN_TEXT_FILENAMES = new Set([
+  '.editorconfig', '.gitignore', '.gitattributes', '.gitmodules', '.dockerignore',
+  '.npmrc', '.yarnrc', '.pnpmrc', '.prettierrc', '.prettierignore',
+  '.eslintrc', '.eslintignore', '.stylelintrc', '.browserslistrc',
+  '.env', '.env.local', '.env.development', '.env.production', '.env.test', '.env.example',
+  'dockerfile', 'makefile', 'procfile', 'readme', 'license', 'changelog', 'authors'
+])
+
+/** Quick Look 多文件分屏布局模式。 */
+export type QuickLookLayout = 'single' | 'split-v' | 'split-h' | 'grid-4'
+
+/** Quick Look 预览内容区独立阅读深浅色皮肤（不随应用花哨主题染花）。 */
+export type QuickLookReaderTheme = 'light' | 'dark'
+
+export const QL_READER_THEME_STORAGE_KEY = 'dh-lite-ql-reader-theme'
+
+function extractBaseFilenameLower(filename: string): string {
+  return (String(filename ?? '').trim().split(/[\\/]/).pop() ?? '').toLowerCase()
+}
+
+/** 判断是否为已知点开头或无扩展名的纯文本配置文件。 */
+export function isKnownTextFilename(filename: string): boolean {
+  const base = extractBaseFilenameLower(filename)
+  if (!base) return false
+  return KNOWN_TEXT_FILENAMES.has(base) || base.startsWith('.env.')
+}
 
 /** 提取小写扩展名（不含点号）。 */
 export function extractFileExtension(filename: string): string {
@@ -100,7 +128,8 @@ export function detectPreviewCategory(filename: string, isDir = false): {
 } {
   if (isDir) return { kind: 'folder', badge: 'DIR', mime: null, ext: '' }
   const ext = extractFileExtension(filename)
-  const badge = ext ? ext.toUpperCase() : 'FILE'
+  const baseLower = extractBaseFilenameLower(filename)
+  const badge = ext ? ext.toUpperCase() : isKnownTextFilename(baseLower) ? (baseLower.startsWith('.') ? 'CONF' : 'TEXT') : 'FILE'
   if (ext === 'pdf') return { kind: 'pdf', badge: 'PDF', mime: 'application/pdf', ext }
   if (ext === 'xlsx' || ext === 'xls' || ext === 'xlsb' || ext === 'ods' || ext === 'csv') {
     return { kind: 'spreadsheet', badge, mime: ext === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext }
@@ -114,8 +143,108 @@ export function detectPreviewCategory(filename: string, isDir = false): {
   if (IMAGE_MIMES[ext]) return { kind: 'image', badge, mime: IMAGE_MIMES[ext], ext }
   if (AUDIO_MIMES[ext]) return { kind: 'audio', badge, mime: AUDIO_MIMES[ext], ext }
   if (VIDEO_MIMES[ext]) return { kind: 'video', badge, mime: VIDEO_MIMES[ext], ext }
-  if (TEXT_EXTS.has(ext)) return { kind: 'text', badge, mime: 'text/plain', ext }
+  if (TEXT_EXTS.has(ext) || isKnownTextFilename(baseLower)) return { kind: 'text', badge, mime: 'text/plain', ext }
   return { kind: 'info', badge, mime: null, ext }
+}
+
+/** 判断文件是否为 CSV 表格（支持表格单元格编辑与源码文本编辑双模式写回原文件）。 */
+export function isCsvFile(filename: string, isDir = false): boolean {
+  return !isDir && extractFileExtension(filename) === 'csv'
+}
+
+/** 判断文件是否允许在 Quick Look 中进入编辑模式并直接写回原路径（纯文本类与 .csv）。 */
+export function isTextEditableFile(filename: string, isDir = false): boolean {
+  if (isDir) return false
+  const ext = extractFileExtension(filename)
+  if (ext === 'csv' || TEXT_EXTS.has(ext)) return true
+  return isKnownTextFilename(filename)
+}
+
+/** 判断文件是否为受保护的复杂二进制办公/PDF 格式（防破坏公式/样式，仅只读预览并引导系统打开）。 */
+export function isComplexReadonlyFormat(filename: string, isDir = false): boolean {
+  if (isDir) return false
+  const ext = extractFileExtension(filename)
+  return ext === 'xlsx' || ext === 'xls' || ext === 'xlsb' || ext === 'ods' || ext === 'docx' || ext === 'doc' || ext === 'pdf' || ext === 'ppt' || ext === 'pptx'
+}
+
+/** 将二维单元格数组按 RFC-4180 规则安全序列化为 CSV 文本，保留逗号、引号与换行转义。 */
+export function serializeCsvRows(rows: string[][]): string {
+  return rows
+    .map(row =>
+      row
+        .map(raw => {
+          const cell = String(raw ?? '')
+          if (/[",\r\n]/.test(cell)) {
+            return `"${cell.replace(/"/g, '""')}"`
+          }
+          return cell
+        })
+        .join(',')
+    )
+    .join('\n')
+}
+
+/** 返回指定分屏布局需要的预览格数量。 */
+export function getLayoutPaneCount(layout: QuickLookLayout): number {
+  if (layout === 'grid-4') return 4
+  if (layout === 'split-v' || layout === 'split-h') return 2
+  return 1
+}
+
+/** 切换分屏布局时生成各格子的条目 ID：保留已有格子并智能用中转站未展示的条目补齐空位。 */
+export function buildLayoutPaneIds(
+  entryIds: string[],
+  targetId: string | null,
+  layout: QuickLookLayout,
+  currentIds: Array<string | null> = []
+): Array<string | null> {
+  const count = getLayoutPaneCount(layout)
+  const validSet = new Set(entryIds)
+  const result: Array<string | null> = []
+
+  const first = (targetId && validSet.has(targetId) ? targetId : null)
+    ?? (currentIds[0] && validSet.has(currentIds[0]) ? currentIds[0] : null)
+    ?? entryIds[0]
+    ?? null
+  result.push(first)
+
+  const used = new Set<string>(first ? [first] : [])
+  for (let i = 1; i < count; i += 1) {
+    const existing = currentIds[i]
+    if (existing && validSet.has(existing)) {
+      result.push(existing)
+      used.add(existing)
+      continue
+    }
+    const nextUnused = entryIds.find(id => !used.has(id)) ?? null
+    if (nextUnused) {
+      result.push(nextUnused)
+      used.add(nextUnused)
+    } else {
+      result.push(first)
+    }
+  }
+  return result
+}
+
+/** 读取持久化的预览内容独立深浅色偏好（默认清爽纸感浅色）。 */
+export function readStoredReaderTheme(): QuickLookReaderTheme {
+  try {
+    const saved = globalThis.localStorage?.getItem(QL_READER_THEME_STORAGE_KEY)
+    if (saved === 'dark' || saved === 'light') return saved
+  } catch {
+    // 无本地存储环境静默回退默认浅色
+  }
+  return 'light'
+}
+
+/** 持久化预览内容独立深浅色偏好。 */
+export function writeStoredReaderTheme(theme: QuickLookReaderTheme): void {
+  try {
+    globalThis.localStorage?.setItem(QL_READER_THEME_STORAGE_KEY, theme)
+  } catch {
+    // 忽略受限环境写入失败
+  }
 }
 
 /** 格式化文件体积（B / KiB / MiB）。 */
@@ -365,6 +494,7 @@ export async function createBrowserFilePreview(file: File): Promise<{ preview: F
       return {
         preview: {
           ...base,
+          text: file.size <= 2 * 1024 * 1024 ? text : null,
           sheets: [sheet],
           truncated: sheet.truncated,
           notice: sheet.truncated ? `数据量较大，仅预览前 ${MAX_PREVIEW_SHEET_ROWS} 行 × ${MAX_PREVIEW_SHEET_COLS} 列` : null

@@ -2076,12 +2076,26 @@ await test('任务三至八回归：展开态顶部零状态文案、三态宽�
 })
 
 await test('桌面端 Quick Look 权限配置、CSP 全格式放行与多窗口同步契约', () => {
-  // 1) Tauri v2 capabilities 必须覆盖 quick-look 窗口并开放事件监听与关闭权限
+  // 1) Tauri v2 capabilities 必须使用 quick-look* 放行全部多开预览窗，并开放无边框控制与置顶权限
   const capabilities = JSON.parse(
     fs.readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8')
   )
-  assert.ok(Array.isArray(capabilities.windows) && capabilities.windows.includes('quick-look'), 'capabilities 必须包含 quick-look 窗口')
-  for (const perm of ['core:default', 'core:window:allow-close', 'core:event:allow-listen', 'core:event:allow-unlisten']) {
+  assert.ok(
+    Array.isArray(capabilities.windows) && capabilities.windows.includes('quick-look*'),
+    'capabilities 必须包含 quick-look* 通配符放行全部多开预览窗'
+  )
+  for (const perm of [
+    'core:default',
+    'core:window:allow-start-dragging',
+    'core:window:allow-minimize',
+    'core:window:allow-toggle-maximize',
+    'core:window:allow-is-maximized',
+    'core:window:allow-close',
+    'core:window:allow-set-always-on-top',
+    'core:window:allow-is-always-on-top',
+    'core:event:allow-listen',
+    'core:event:allow-unlisten'
+  ]) {
     assert.ok(capabilities.permissions.includes(perm), `capabilities 缺少必要权限 ${perm}`)
   }
 
@@ -2100,16 +2114,26 @@ await test('桌面端 Quick Look 权限配置、CSP 全格式放行与多窗口�
     assert.ok(csp.includes(clause), `tauri.conf.json CSP 缺少放行策略：${clause}`)
   }
 
-  // 3) QuickLookWindow 源码契约：原子冷启动、主题同步、实时切换、加载态兜底
+  // 3) QuickLookWindow 源码契约：无边框自定义主题顶栏、唯一关闭按钮、置顶、多格分屏、多窗口与独立内容深浅色
   const qlWindowSource = fs.readFileSync(new URL('../src/windows/QuickLookWindow.vue', import.meta.url), 'utf8')
   assert.ok(qlWindowSource.includes('quick_look_get_initial'), 'QuickLookWindow 应调用 quick_look_get_initial 原子拉取目标与列表')
   assert.ok(qlWindowSource.includes("listenHost<string>('quick-look-select'"), 'QuickLookWindow 应监听 quick-look-select 实时切换')
   assert.ok(qlWindowSource.includes("listenHost('file-shelf-changed'"), 'QuickLookWindow 应监听 file-shelf-changed 同步中转列表')
   assert.ok(qlWindowSource.includes('onUiState(syncTheme)'), 'QuickLookWindow 应订阅 ui-state 实时同步主题')
   assert.ok(qlWindowSource.includes('<HubMotionConfig>'), 'QuickLookWindow 应包裹 HubMotionConfig')
-  assert.ok(qlWindowSource.includes('v-else-if="initializing"'), 'QuickLookWindow 冷启动期间不应闪现空状态')
+  assert.ok(qlWindowSource.includes('v-if="initializing"'), 'QuickLookWindow 冷启动期间不应闪现空状态')
+  assert.ok(qlWindowSource.includes('data-tauri-drag-region'), 'QuickLookWindow 无边框顶栏必须带 data-tauri-drag-region')
+  assert.ok(qlWindowSource.includes(':show-close-button="false"'), 'QuickLookWindow 内嵌视图不得渲染重复关闭按钮')
+  assert.ok(qlWindowSource.includes('setAlwaysOnTop'), 'QuickLookWindow 应支持置顶钉屏切换')
+  assert.ok(qlWindowSource.includes('newWindow: true'), 'QuickLookWindow 应支持拆出独立新窗口')
 
-  // 4) resolveQuickLookTarget 目标解析与缺失回退纯函数单测
+  // 4) main.ts 窗口路由与 Rust 无边框构建契约
+  const mainTsSource = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
+  const qlRustSource = fs.readFileSync(new URL('../src-tauri/src/quick_look.rs', import.meta.url), 'utf8')
+  assert.ok(mainTsSource.includes("windowLabel.startsWith('quick-look-')"), 'main.ts 路由必须匹配所有 quick-look-* 多开窗口')
+  assert.ok(qlRustSource.includes('.decorations(false)'), 'quick_look.rs 应以无边框模式构建预览窗')
+
+  // 5) resolveQuickLookTarget 目标解析与缺失回退纯函数单测
   const shelfTs = fs.readFileSync(new URL('../src/features/files/shelf.ts', import.meta.url), 'utf8')
   const shelfApi = subject(['resolveQuickLookTarget'], {}, '', shelfTs)
   const sampleEntries = [
@@ -2122,17 +2146,141 @@ await test('桌面端 Quick Look 权限配置、CSP 全格式放行与多窗口�
   assert.equal(shelfApi.resolveQuickLookTarget(sampleEntries, null)?.id, 'id-1')
   assert.equal(shelfApi.resolveQuickLookTarget([], 'id-1'), null)
 
-  // 5) 中文/空格/特殊字符文件名识别与 base64 解码单测
+  // 6) 中文/空格/特殊字符与点配置文件识别、可编辑判定、CSV 序列化与分屏格子分配单测
   const fmtSource = fs.readFileSync(new URL('../src/features/files/filePreviewFormat.ts', import.meta.url), 'utf8')
   const fmtMod = ts.transpileModule(fmtSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const fmtCtx = { exports: {}, atob: (s) => Buffer.from(s, 'base64').toString('binary') }
   vm.runInNewContext(fmtMod, fmtCtx)
   const fmtApi = fmtCtx.exports
   assert.equal(fmtApi.detectPreviewCategory('elder-ui_暂存区更改清单_2026-11-15 (终版).md').kind, 'text')
+  assert.equal(fmtApi.detectPreviewCategory('.editorconfig').kind, 'text')
   assert.equal(fmtApi.detectPreviewCategory('财务 报表 #2026.xlsx').kind, 'spreadsheet')
   assert.equal(fmtApi.detectPreviewCategory('规格 说明书 (v2).docx').kind, 'docx')
   assert.equal(fmtApi.detectPreviewCategory('合同 扫描件 #1.pdf').kind, 'pdf')
+  assert.equal(fmtApi.isTextEditableFile('.editorconfig'), true)
+  assert.equal(fmtApi.isTextEditableFile('notes.md'), true)
+  assert.equal(fmtApi.isTextEditableFile('metrics.csv'), true)
+  assert.equal(fmtApi.isTextEditableFile('report.xlsx'), false)
+  assert.equal(fmtApi.isTextEditableFile('spec.docx'), false)
+  assert.equal(fmtApi.isComplexReadonlyFormat('report.xlsx'), true)
+  assert.equal(fmtApi.isComplexReadonlyFormat('spec.docx'), true)
+  assert.equal(fmtApi.isComplexReadonlyFormat('manual.pdf'), true)
+  assert.equal(fmtApi.isComplexReadonlyFormat('metrics.csv'), false)
+
+  const serializedCsv = fmtApi.serializeCsvRows([['名称', '说明'], ['A,1', '含"引号"']])
+  assert.equal(serializedCsv, '名称,说明\n"A,1","含""引号"""')
+
+  assert.equal(fmtApi.getLayoutPaneCount('single'), 1)
+  assert.equal(fmtApi.getLayoutPaneCount('split-v'), 2)
+  assert.equal(fmtApi.getLayoutPaneCount('split-h'), 2)
+  assert.equal(fmtApi.getLayoutPaneCount('grid-4'), 4)
+  assert.deepEqual([...fmtApi.buildLayoutPaneIds(['a', 'b', 'c', 'd'], 'b', 'grid-4')], ['b', 'a', 'c', 'd'])
+  assert.deepEqual([...fmtApi.buildLayoutPaneIds(['a', 'b'], 'a', 'split-v')], ['a', 'b'])
+
   const decoded = new Uint8Array(fmtApi.base64DataUriToArrayBuffer('data:application/pdf;base64,JVBERi0xLjQ='))
   assert.equal(Buffer.from(decoded).toString('utf8'), '%PDF-1.4')
+})
+
+await test('任务一：文件中转站整行卡片悬停/选中/焦点环与全 8 套主题契约', () => {
+  const shelfVue = fs.readFileSync(new URL('../src/features/files/FileShelf.vue', import.meta.url), 'utf8')
+  assert.equal(/\nbutton:hover\s*\{/.test(shelfVue), false, 'FileShelf 不得再使用宽泛 button:hover 造成内部直角灰块')
+  assert.ok(shelfVue.includes('.shelf-list li.is-selected'), 'FileShelf 应将选中态统一做到整行卡片容器上')
+  assert.ok(shelfVue.includes('.shelf-list li:has(.file-main:focus-visible)'), 'FileShelf 键盘焦点环应贴合整行卡片')
+  assert.ok(shelfVue.includes("preview(item, true)"), 'FileShelf 应支持直接从列表新窗口打开预览')
+
+  const midnightCss = fs.readFileSync(new URL('../src/styles/midnight.css', import.meta.url), 'utf8')
+  const structuralCss = fs.readFileSync(new URL('../src/styles/structural-themes.css', import.meta.url), 'utf8')
+  const boldCss = fs.readFileSync(new URL('../src/styles/bold-themes.css', import.meta.url), 'utf8')
+  assert.ok(midnightCss.includes(".file-shelf .shelf-list li.is-selected"), '星舰主题应覆盖文件中转选中卡片态')
+  assert.ok(structuralCss.includes("[data-theme='mecha'] .file-shelf .shelf-list li.is-selected"), '琥珀重工主题应覆盖文件中转选中卡片态')
+  assert.ok(structuralCss.includes("[data-theme='pixel'] .file-shelf .shelf-list li.is-selected"), '像素掌机主题应覆盖文件中转选中卡片态')
+  assert.ok(boldCss.includes("[data-theme='blueprint'] .file-shelf .shelf-list li.is-selected"), '蓝晒图纸主题应覆盖文件中转选中卡片态')
+  assert.ok(boldCss.includes("[data-theme='neon'] .file-shelf .shelf-list li.is-selected"), '霓虹夜行主题应覆盖文件中转选中卡片态')
+})
+
+await test('任务四：多语言自动识别（外→中 / 中→英）与「翻译 ⇄ 通用 AI 快问」双模式分流', async () => {
+  // 1) 纯函数语言自动识别单测
+  const langSource = fs.readFileSync(new URL('../src/features/translation/languageDetect.ts', import.meta.url), 'utf8')
+  const langMod = ts.transpileModule(langSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const langCtx = { exports: {} }
+  vm.runInNewContext(langMod, langCtx)
+  const langApi = langCtx.exports
+
+  assert.equal(langApi.detectAutoTranslateTarget('Hello world'), 'zh')
+  assert.equal(langApi.detectAutoTranslateTarget('今日は東京電力の発表です'), 'zh')
+  assert.equal(langApi.detectAutoTranslateTarget('日本語翻訳テスト'), 'zh')
+  assert.equal(langApi.detectAutoTranslateTarget('안녕하세요'), 'zh')
+  assert.equal(langApi.detectAutoTranslateTarget('Bonjour tout le monde'), 'zh')
+  assert.equal(langApi.detectAutoTranslateTarget('Guten Morgen'), 'zh')
+  assert.equal(langApi.detectAutoTranslateTarget('Привет мир'), 'zh')
+  assert.equal(langApi.detectAutoTranslateTarget('今天天气很好，准备发版'), 'en')
+  assert.equal(langApi.detectAutoTranslateTarget('请帮我排查 React 渲染卡顿问题'), 'en')
+  assert.equal(langApi.resolveTranslateTarget('en-zh', '你好'), 'zh')
+  assert.equal(langApi.resolveTranslateTarget('zh-en', 'Hello'), 'en')
+
+  // 2) store 翻译与快问双模式调用契约
+  const calls = []
+  const state = {
+    translation: {
+      mode: 'translate',
+      source: 'Bonjour',
+      direction: 'auto',
+      status: 'idle',
+      result: null,
+      error: '',
+      requestSeq: 0,
+      filledFromClip: false,
+      askInput: '什么是 Rust 所有权？',
+      askStatus: 'idle',
+      askError: '',
+      askHistory: []
+    }
+  }
+  const api = subject(
+    ['setTranslationMode', 'submitTranslation', 'submitQuickAsk', 'clearAskConversation'],
+    {
+      state,
+      cancelTranslation() {},
+      invokeHost: async (cmd, args) => {
+        calls.push([cmd, args])
+        return {
+          text: args.mode === 'ask' ? '每个值有唯一所有者。' : '你好',
+          provider: 'deepseek',
+          model: 'deepseek-chat',
+          direction: args.mode === 'ask' ? 'auto' : 'en-zh',
+          mode: args.mode,
+          elapsedMs: 120
+        }
+      }
+    }
+  )
+  await api.submitTranslation()
+  assert.equal(calls[0][0], 'translate_text')
+  assert.equal(calls[0][1].mode, 'translate')
+  assert.equal(calls[0][1].direction, 'auto')
+  assert.equal(state.translation.result?.text, '你好')
+
+  api.setTranslationMode('ask')
+  assert.equal(state.translation.mode, 'ask')
+  await api.submitQuickAsk()
+  assert.equal(calls[1][1].mode, 'ask')
+  assert.equal(state.translation.askHistory.length, 1)
+  assert.equal(state.translation.askInput, '')
+
+  // 连续追问应携带历史对话轮次
+  state.translation.askInput = '能举个例子吗？'
+  await api.submitQuickAsk()
+  assert.equal(calls[2][1].mode, 'ask')
+  assert.equal(calls[2][1].history.length, 2)
+  assert.equal(state.translation.askHistory.length, 2)
+
+  api.clearAskConversation()
+  assert.equal(state.translation.askHistory.length, 0)
+  assert.equal(state.translation.askStatus, 'idle')
+
+  // 3) UI 源码契约：一键切换翻译/快问、保留自动默认与 Markdown 渲染
+  const panelVue = fs.readFileSync(new URL('../src/features/translation/TranslationPanel.vue', import.meta.url), 'utf8')
+  assert.ok(panelVue.includes("setTranslationMode('translate')") && panelVue.includes("setTranslationMode('ask')"), 'TranslationPanel 应提供翻译/快问一键切换')
+  assert.ok(panelVue.includes('renderSimpleMarkdownHtml'), '快问回答应支持 Markdown 排版渲染')
 })
 if(failed)process.exitCode=1

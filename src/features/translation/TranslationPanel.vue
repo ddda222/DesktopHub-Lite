@@ -1,76 +1,67 @@
 <script setup lang="ts">
 /**
- * 翻译面板（阶段 0 静态样稿）
- *
- * 安全与产品约束：
- * - 手动提交：输入、粘贴都不会自动发请求，只有点「翻译」或按 Ctrl/Cmd + Enter 才提交。
- * - 结果来自 MockHost，界面必须标「样稿模拟结果」，不能让人以为真实翻译成功。
- * - 密钥正文永不读取、永不显示。
+ * 翻译与通用 AI 快问一体化面板：
+ * - 顶部一键切换「翻译 ｜ 快问」，共用已配置的同一个大模型接口与密钥；
+ * - 翻译模式：支持任意语言自动识别（非中文默认译为中文，中文默认译为英文），提供极简目标覆盖；
+ * - 快问模式：不限定只能翻译，支持任意领域提问、Markdown 清晰排版渲染、一键复制与连续追问。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
-import { gsap, vGsapPress, vGsapPulse } from '@/lib/gsapMotion'
+import Icon from '@/components/Icon.vue'
+import { vGsapPress, vGsapPulse } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
-import Icon from '@/components/Icon.vue'
-import ThemedSelect from '@/components/ThemedSelect.vue'
+import type { TranslateDirection } from '@/lib/desktop/types'
+import { renderSimpleMarkdownHtml } from '@/features/files/filePreviewFormat'
+import { describeTranslateTarget } from './languageDetect'
 import {
-  closePanel,
   cancelTranslation,
+  clearAskConversation,
+  closePanel,
   copyTranslation,
+  copyTranslationText,
+  setAskInput,
   setTranslationDirection,
+  setTranslationMode,
   setTranslationSource,
   state,
+  submitQuickAsk,
   submitTranslation
 } from '@/store'
 
 const props = defineProps<{ standalone?: boolean }>()
-const swapIconEl = ref<HTMLElement | null>(null)
+const askThreadEl = ref<HTMLElement | null>(null)
+const lastAskQuestion = ref('')
+
+const MAX_CHARS = 5000
+const NEAR_LIMIT = 4500
+
+const TARGET_OVERRIDES: ReadonlyArray<{ value: TranslateDirection; label: string; title: string }> = [
+  { value: 'auto', label: '自动', title: '自动识别语言：任意外语→中文，中文→英文' },
+  { value: 'en-zh', label: '译中文', title: '将任意输入统一翻译为中文' },
+  { value: 'zh-en', label: '译英文', title: '将任意输入统一翻译为英文' }
+]
+
+const mode = computed(() => state.translation.mode)
+const isAskMode = computed(() => mode.value === 'ask')
+
 function dismiss(): void {
   if (props.standalone) {
     cancelTranslation()
     void invokeHost('close_translation_window')
-  } else closePanel()
+  } else {
+    closePanel()
+  }
 }
 
-const sourceLanguage = computed(() => state.translation.direction === 'auto' ? 'auto' : state.translation.direction === 'en-zh' ? 'en' : 'zh')
-watch(sourceLanguage, (lang) => {
-  if (!swapIconEl.value) return
-  const spec = state.ui.islandReducedMotion ? INSTANT_TRANSITION : activeMotionPreset.value.pill
-  gsap.to(swapIconEl.value, { rotation: lang === 'en' ? 180 : 0, duration: spec.duration, ease: spec.ease })
-})
-const targetLanguage = computed(() => state.translation.direction === 'auto' ? 'auto' : state.translation.direction === 'en-zh' ? 'zh' : 'en')
-const sourceLanguageOptions = [
-  { value: 'zh', label: '中文' },
-  { value: 'en', label: '英语' },
-  { value: 'auto', label: '自动检测' }
-] as const
-const targetLanguageOptions = computed(() => [
-  ...(targetLanguage.value === 'auto' ? [{ value: 'auto', label: '自动匹配', disabled: true }] : []),
-  { value: 'en', label: '英语' },
-  { value: 'zh', label: '中文' }
-])
-function chooseLanguage(value: string | number, source: boolean) {
-  const language = String(value)
-  if (language === 'auto') setTranslationDirection('auto')
-  else setTranslationDirection((language === 'zh') === source ? 'zh-en' : 'en-zh')
-}
-function swapLanguages() {
-  const direction = state.translation.direction === 'auto' ? state.translation.result?.direction : state.translation.direction
-  setTranslationDirection(direction === 'en-zh' ? 'zh-en' : 'en-zh')
-}
-
-/** 与 store 的截断长度保持一致：setTranslationSource 按 5000 截断 */
-const MAX_CHARS = 5000
-/** 接近上限的提示阈值 */
-const NEAR_LIMIT = 4500
-
+// 翻译模式派生状态
 const status = computed(() => state.translation.status)
 const isLoading = computed(() => state.translation.status === 'loading')
 const count = computed(() => state.translation.source.length)
 const hasSource = computed(() => state.translation.source.length > 0)
 const nearLimit = computed(() => count.value > NEAR_LIMIT)
 const atLimit = computed(() => count.value >= MAX_CHARS)
+const targetHint = computed(() => describeTranslateTarget(state.translation.direction, state.translation.source))
 const resultText = computed(() => state.translation.result?.text ?? '')
 const resultMeta = computed(() => {
   const result = state.translation.result
@@ -78,25 +69,47 @@ const resultMeta = computed(() => {
   return `${result.provider} · ${result.model} · 耗时 ${(result.elapsedMs / 1000).toFixed(1)}s`
 })
 
-/** 读屏播报用：只报状态，不把整段译文念出来 */
+// 快问模式派生状态
+const askStatus = computed(() => state.translation.askStatus)
+const askLoading = computed(() => askStatus.value === 'loading')
+const askCount = computed(() => state.translation.askInput.length)
+const askNearLimit = computed(() => askCount.value > NEAR_LIMIT)
+const askAtLimit = computed(() => askCount.value >= MAX_CHARS)
+const askHistory = computed(() => state.translation.askHistory)
+
+/** 读屏播报用：只报状态，不把整段输出念出来 */
 const liveStatus = computed(() => {
+  if (isAskMode.value) {
+    if (askStatus.value === 'loading') return '正在思考回答'
+    if (askStatus.value === 'error') return `提问失败：${state.translation.askError}`
+    if (askStatus.value === 'done') return '回答完成'
+    return ''
+  }
   if (status.value === 'loading') return '正在翻译'
   if (status.value === 'error') return `翻译失败：${state.translation.error}`
   if (status.value === 'done') return '翻译完成'
   return ''
 })
 
-/**
- * 输入只做「写入 store」，不使用 v-model：
- * store 会截断到 5000 字，截断后的值与输入框里的值可能不同，必须手动写回，
- * 否则界面会显示超出上限的内容，与真正提交的原文不一致。
- */
+const latestClipText = computed(() =>
+  state.clips.find(item => item.kind === 'text' && !!item.text?.trim())?.text ?? ''
+)
+
+watch(
+  () => askHistory.value.length,
+  async () => {
+    await nextTick()
+    if (askThreadEl.value) {
+      askThreadEl.value.scrollTop = askThreadEl.value.scrollHeight
+    }
+  }
+)
+
 function onSourceInput(event: Event): void {
   const el = event.target as HTMLTextAreaElement
   const typed = el.value
   const caret = el.selectionStart ?? typed.length
   setTranslationSource(typed)
-  // 只有被截断时才写回，避免正常输入时光标被重置到末尾
   if (typed !== state.translation.source) {
     el.value = state.translation.source
     const pos = Math.min(caret, state.translation.source.length)
@@ -104,12 +117,24 @@ function onSourceInput(event: Event): void {
   }
 }
 
-const latestClipText = computed(() =>
-  state.clips.find(item => item.kind === 'text' && !!item.text?.trim())?.text ?? ''
-)
+function onAskInput(event: Event): void {
+  const el = event.target as HTMLTextAreaElement
+  const typed = el.value
+  const caret = el.selectionStart ?? typed.length
+  setAskInput(typed)
+  if (typed !== state.translation.askInput) {
+    el.value = state.translation.askInput
+    const pos = Math.min(caret, state.translation.askInput.length)
+    el.setSelectionRange(pos, pos)
+  }
+}
 
 function fillFromLatestClip(): void {
   if (!latestClipText.value) return
+  if (isAskMode.value) {
+    setAskInput(latestClipText.value)
+    return
+  }
   setTranslationSource(latestClipText.value)
   state.translation.filledFromClip = true
 }
@@ -119,8 +144,21 @@ function onClear(): void {
 }
 
 function onSubmit(): void {
+  if (isAskMode.value) {
+    if (askLoading.value) return
+    const q = state.translation.askInput.trim()
+    if (q) lastAskQuestion.value = q
+    void submitQuickAsk()
+    return
+  }
   if (isLoading.value) return
   void submitTranslation()
+}
+
+function onRetryAsk(): void {
+  if (askLoading.value) return
+  const q = state.translation.askInput.trim() || lastAskQuestion.value
+  if (q) void submitQuickAsk(q)
 }
 
 function onRetry(): void {
@@ -131,19 +169,25 @@ function onCopy(): void {
   void copyTranslation()
 }
 
+function onCopyAsk(text: string): void {
+  void copyTranslationText(text, '回答已复制')
+}
+
 function useResultAsSource(): void {
   if (!resultText.value.trim()) return
   const text = resultText.value
-  const dir = state.translation.direction === 'auto' ? state.translation.result?.direction : state.translation.direction
-  if (dir === 'zh-en' || dir === 'en-zh') {
-    setTranslationDirection(dir === 'zh-en' ? 'en-zh' : 'zh-en')
+  if (state.translation.direction === 'zh-en' || state.translation.direction === 'en-zh') {
+    setTranslationDirection(state.translation.direction === 'zh-en' ? 'en-zh' : 'zh-en')
   }
   setTranslationSource(text)
 }
 
+function renderAskHtml(answer: string): string {
+  return renderSimpleMarkdownHtml(answer)
+}
+
 function onPanelKeydown(event: KeyboardEvent): void {
-  // 中文输入法候选确认期间（isComposing / keyCode 229），Enter 与 Escape 都属于输入法，
-  // 不能当成提交或关闭，否则会把候选词吞掉。
+  // 中文输入法候选确认期间（isComposing / keyCode 229），Enter 与 Escape 都属于输入法，不能吞掉。
   if (event.isComposing || event.keyCode === 229) return
 
   if (event.key === 'Escape') {
@@ -162,51 +206,55 @@ function onPanelKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <section class="panel translation-panel" aria-label="翻译面板" @keydown="onPanelKeydown">
+  <section class="panel translation-panel" :aria-label="isAskMode ? 'AI 快问面板' : '翻译面板'" @keydown="onPanelKeydown">
     <header class="head">
-      <h2 class="title">翻译</h2>
-      <button class="icon-btn" type="button" aria-label="关闭翻译面板" title="关闭" @click="dismiss()">
+      <div class="mode-switch" role="tablist" aria-label="翻译与快问模式切换">
+        <button
+          type="button"
+          role="tab"
+          class="mode-tab"
+          :class="{ 'is-active': !isAskMode }"
+          :aria-selected="!isAskMode"
+          @click="setTranslationMode('translate')"
+        >
+          <Icon name="translate" :size="13" />
+          <span>翻译</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="mode-tab"
+          :class="{ 'is-active': isAskMode }"
+          :aria-selected="isAskMode"
+          @click="setTranslationMode('ask')"
+        >
+          <Icon name="sparkles" :size="13" />
+          <span>快问</span>
+        </button>
+      </div>
+
+      <button class="icon-btn" type="button" aria-label="关闭面板" title="关闭" @click="dismiss()">
         <Icon name="close" :size="16" />
       </button>
     </header>
 
-    <div class="content">
-      <!-- 方向与快捷填充合一 -->
+    <!-- ===================== 模式一：智能多语翻译 ===================== -->
+    <div v-if="!isAskMode" class="content">
       <div class="top-bar">
-        <div class="languages" role="group" aria-label="翻译方向">
-          <ThemedSelect
-            class="lang-select"
-            size="xs"
-            variant="ghost"
-            aria-label="原文语言"
-            :model-value="sourceLanguage"
-            :options="sourceLanguageOptions"
-            @change="val => chooseLanguage(val, true)"
-          />
+        <div class="languages target-pills" role="radiogroup" aria-label="目标语言">
           <button
-            v-gsap-press="state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
-            class="swap"
+            v-for="opt in TARGET_OVERRIDES"
+            :key="opt.value"
             type="button"
-            title="交换翻译方向"
-            aria-label="交换翻译方向"
-            @click="swapLanguages"
+            role="radio"
+            class="target-pill"
+            :class="{ 'is-active': state.translation.direction === opt.value }"
+            :aria-checked="state.translation.direction === opt.value"
+            :title="opt.title"
+            @click="setTranslationDirection(opt.value)"
           >
-            <span
-              ref="swapIconEl"
-              class="swap-icon"
-            >
-              <Icon name="swap" :size="16" />
-            </span>
+            {{ opt.label }}
           </button>
-          <ThemedSelect
-            class="lang-select"
-            size="xs"
-            variant="ghost"
-            aria-label="译文语言"
-            :model-value="targetLanguage"
-            :options="targetLanguageOptions"
-            @change="val => chooseLanguage(val, false)"
-          />
         </div>
 
         <div class="source-head-actions">
@@ -214,27 +262,28 @@ function onPanelKeydown(event: KeyboardEvent): void {
             v-if="latestClipText"
             class="link-btn"
             type="button"
-            title="将最近一条文本剪贴板填入原文框（仍需手动点翻译）"
+            title="将最近一条文本剪贴板填入原文框（仍需手动提交）"
             @click="fillFromLatestClip"
-          >填入最新剪贴板</button>
+          >填入剪贴板</button>
           <button v-if="hasSource" class="link-btn" type="button" @click="onClear">清空</button>
         </div>
       </div>
 
-      <!-- 原文 -->
+      <!-- 原文输入 -->
       <div class="source">
         <div class="field">
           <textarea
             class="textarea"
             :value="state.translation.source"
             rows="3"
-            placeholder="粘贴或输入原文，然后点「翻译」"
+            placeholder="输入任意语言原文，自动译为中文（中文自动译为英文）"
             aria-label="要翻译的原文"
             spellcheck="false"
             @input="onSourceInput"
           />
-          <span v-if="atLimit" class="limit-note">已到 {{ MAX_CHARS }} 字上限，超出部分会被截断</span>
-          <span v-else-if="state.translation.filledFromClip" class="clip-note">来自剪贴板 · 需手动提交</span>
+          <span v-if="atLimit" class="limit-note">已到 {{ MAX_CHARS }} 字上限</span>
+          <span v-else-if="state.translation.filledFromClip" class="clip-note">来自剪贴板 · {{ targetHint }}</span>
+          <span v-else class="clip-note">{{ targetHint }}</span>
           <span class="counter" :class="{ 'is-near': nearLimit }">{{ count }} / {{ MAX_CHARS }}</span>
         </div>
       </div>
@@ -287,7 +336,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
               v-gsap-press="state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
               class="ghost"
               type="button"
-              title="将当前译文回填到原文框并反转方向，方便回译校验"
+              title="将当前译文回填到原文框，方便回译校验"
               @click="useResultAsSource"
             >
               回填原文
@@ -319,6 +368,104 @@ function onPanelKeydown(event: KeyboardEvent): void {
       </GsapPresence>
     </div>
 
+    <!-- ===================== 模式二：通用 AI 快问 ===================== -->
+    <div v-else class="content ask-content">
+      <div v-if="askHistory.length || latestClipText" class="top-bar">
+        <span class="label">{{ askHistory.length ? `已连续对话 ${askHistory.length} 轮` : '通用快问' }}</span>
+        <div class="source-head-actions">
+          <button
+            v-if="latestClipText"
+            class="link-btn"
+            type="button"
+            title="将最新剪贴板文本填入提问框"
+            @click="fillFromLatestClip"
+          >贴入剪贴板</button>
+          <button
+            v-if="askHistory.length || state.translation.askInput"
+            class="link-btn"
+            type="button"
+            @click="clearAskConversation"
+          >清空对话</button>
+        </div>
+      </div>
+
+      <!-- 对话记录与 Markdown 渲染结果 -->
+      <div v-if="askHistory.length || askStatus === 'loading' || askStatus === 'error'" ref="askThreadEl" class="ask-thread scroll-y">
+        <article v-for="turn in askHistory" :key="turn.id" class="result ask-turn">
+          <div class="ask-question">
+            <span class="ask-q-tag">问</span>
+            <p class="ask-q-text">{{ turn.question }}</p>
+          </div>
+          <div class="result-head">
+            <span class="label">答</span>
+            <span v-if="turn.simulated" class="badge">样稿模拟</span>
+            <span class="head-spacer" />
+            <button
+              v-gsap-press="state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
+              class="ghost copy"
+              type="button"
+              @click="onCopyAsk(turn.answer)"
+            >
+              <Icon name="copy" :size="12" />复制
+            </button>
+          </div>
+          <div class="ask-markdown model-response" v-html="renderAskHtml(turn.answer)" />
+          <footer class="result-foot">
+            <span class="meta">{{ turn.provider }} · {{ turn.model }} · 耗时 {{ (turn.elapsedMs / 1000).toFixed(1) }}s</span>
+          </footer>
+        </article>
+
+        <div v-if="askStatus === 'loading'" class="result ask-turn">
+          <p class="placeholder">正在思考回答，请稍候…</p>
+        </div>
+        <div v-else-if="askStatus === 'error'" class="result ask-turn">
+          <div class="error">
+            <p class="error-text">{{ state.translation.askError }}</p>
+            <button class="ghost" type="button" @click="onRetryAsk">重试</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 快问输入框 -->
+      <div class="source">
+        <div class="field">
+          <textarea
+            class="textarea"
+            :value="state.translation.askInput"
+            rows="3"
+            :placeholder="askHistory.length ? '继续追问…' : '问点什么（代码、概念、写作、日常问题均可）'"
+            aria-label="输入快问问题"
+            spellcheck="false"
+            @input="onAskInput"
+          />
+          <span v-if="askAtLimit" class="limit-note">已到 {{ MAX_CHARS }} 字上限</span>
+          <span class="counter" :class="{ 'is-near': askNearLimit }">{{ askCount }} / {{ MAX_CHARS }}</span>
+        </div>
+      </div>
+
+      <!-- 发送 / 追问 -->
+      <div class="actions">
+        <button
+          v-gsap-press="askLoading || state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
+          class="primary"
+          type="button"
+          :disabled="askLoading"
+          @click="onSubmit"
+        >
+          <span v-if="askLoading" class="pulse" aria-hidden="true">
+            <i
+              v-for="idx in 3"
+              :key="idx"
+              v-gsap-pulse="state.ui.islandReducedMotion ? null : { opacity: [0.3, 1], scale: [0.9, 1.15], duration: 1.05, delay: (idx - 1) * 0.14 }"
+              class="pulse-dot"
+            />
+          </span>
+          {{ askLoading ? '思考中…' : askHistory.length ? '追问' : '提问' }}
+        </button>
+        <span class="hint">Ctrl / ⌘ + Enter 发送</span>
+      </div>
+    </div>
+
     <p class="sr-only" aria-live="polite">{{ liveStatus }}</p>
   </section>
 </template>
@@ -338,23 +485,57 @@ function onPanelKeydown(event: KeyboardEvent): void {
   box-shadow: var(--pop-shadow);
 }
 
-/* 标题栏 */
+/* 标题栏与「翻译 ｜ 快问」分段切换 */
 .head {
   flex: none;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
   height: 44px;
-  padding: 0 var(--space-2) 0 var(--space-4);
+  padding: 0 var(--space-2) 0 var(--space-3);
   border-bottom: 1px solid var(--line);
 }
 
-.title {
-  flex: 1 1 auto;
-  margin: 0;
-  font-size: var(--text-md);
+.mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+}
+
+.mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r-chip);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: 0.2px;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.mode-tab:hover:not(.is-active) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.mode-tab.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.mode-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .icon-btn {
@@ -418,24 +599,45 @@ function onPanelKeydown(event: KeyboardEvent): void {
   min-width: 0;
 }
 
+/* 极简目标语言快速覆盖分段 */
 .languages {
   flex: none;
   display: inline-flex;
   align-items: center;
+  gap: 2px;
   padding: 2px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-card);
   background: var(--surface-2);
 }
-.languages :deep(.lang-select), .swap {
-  height: 28px; color: var(--text); background: transparent; border: 0; box-shadow: none;
-  border-radius: var(--r-chip); font: inherit; font-size: var(--text-sm); cursor: pointer;
+
+.target-pill {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-chip);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.languages :deep(.lang-select) { min-width: 6.4em; padding-inline: 7px; font-weight: 600; }
-.swap { width: 30px; display: grid; place-items: center; color: var(--accent); touch-action: manipulation; }
-.swap-icon { display: grid; place-items: center; }
-.languages :deep(.lang-select):hover, .languages .swap:hover { background: var(--hover); }
-.languages :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.target-pill:hover:not(.is-active) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.target-pill.is-active {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.target-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
 
 /* 原文 */
 .source {
@@ -444,17 +646,10 @@ function onPanelKeydown(event: KeyboardEvent): void {
   gap: var(--space-2);
 }
 
-.source-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 20px;
-}
-
 .source-head-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .label {
@@ -484,27 +679,6 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .link-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-
-.chip-row {
-  display: flex;
-  min-width: 0;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  height: 22px;
-  padding: 0 8px;
-  overflow: hidden;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-chip);
 }
 
 .field {
@@ -537,7 +711,6 @@ function onPanelKeydown(event: KeyboardEvent): void {
   border-color: var(--line-strong);
 }
 
-/* 键盘焦点：边框着色 + 全局 outline 收进边框内侧，避免出现双层焦点环 */
 .textarea:focus-visible {
   box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow);
   border-color: var(--accent);
@@ -604,7 +777,6 @@ function onPanelKeydown(event: KeyboardEvent): void {
   font-size: var(--text-sm);
   font-weight: 600;
   background: var(--accent);
-  /* 常态就留出 1px 透明边框，禁用态换成可见边框时按钮不会跳动 */
   border: 1px solid transparent;
   border-radius: var(--r-chip);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
@@ -637,7 +809,6 @@ function onPanelKeydown(event: KeyboardEvent): void {
   font-size: var(--text-xs);
 }
 
-/* 请求期间缓慢明暗变化。 */
 .pulse {
   display: inline-flex;
   align-items: center;
@@ -652,7 +823,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   border-radius: 50%;
 }
 
-/* 结果 */
+/* 结果与快问对话卡片 */
 .result {
   display: flex;
   flex-direction: column;
@@ -661,6 +832,104 @@ function onPanelKeydown(event: KeyboardEvent): void {
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-card);
+}
+
+.ask-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 224px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+}
+
+.ask-question {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ask-q-tag {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 5px;
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.ask-q-text {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ask-markdown {
+  color: var(--text);
+  font-size: var(--text-base);
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ask-markdown :deep(p) {
+  margin: 0 0 0.5em;
+}
+.ask-markdown :deep(p:last-child) {
+  margin-bottom: 0;
+}
+.ask-markdown :deep(ul),
+.ask-markdown :deep(ol) {
+  margin: 0.3em 0 0.5em;
+  padding-left: 1.35em;
+}
+.ask-markdown :deep(li) {
+  margin-bottom: 0.2em;
+}
+.ask-markdown :deep(h1),
+.ask-markdown :deep(h2),
+.ask-markdown :deep(h3),
+.ask-markdown :deep(h4) {
+  margin: 0.6em 0 0.3em;
+  font-size: 13px;
+  font-weight: 650;
+}
+.ask-markdown :deep(code) {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--well-bg);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.ask-markdown :deep(pre) {
+  margin: 0.45em 0;
+  padding: 8px 10px;
+  border-radius: var(--r-chip);
+  border: 1px solid var(--line);
+  background: var(--well-bg);
+  overflow-x: auto;
+}
+.ask-markdown :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+.ask-markdown :deep(blockquote) {
+  margin: 0.45em 0;
+  padding: 4px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--well-bg);
+  color: var(--text-2);
 }
 
 .result-head {
@@ -797,11 +1066,5 @@ function onPanelKeydown(event: KeyboardEvent): void {
   color: var(--accent-text);
   background: var(--accent);
   border-color: var(--accent);
-}
-
-.ghost.copy:active {
-  color: var(--accent-text);
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
 }
 </style>

@@ -107,9 +107,9 @@ async function reveal(item: ShelfItem): Promise<void> {
   catch (error) { shelf.error = String(error); await refreshShelf() }
 }
 
-function preview(item: ShelfItem): void {
+function preview(item: ShelfItem, newWindow = false): void {
   if (dragged || shelf.busy) return
-  void openQuickLook(item)
+  void openQuickLook(item, { newWindow })
 }
 
 async function undo(): Promise<void> {
@@ -269,8 +269,20 @@ onBeforeUnmount(() => {
     </div>
 
     <ul v-else class="shelf-list">
-      <li v-for="item in shelf.entries" :key="item.id" :class="{ missing: !item.available }">
-        <input v-model="selected" type="checkbox" :value="item.id" :aria-label="`选择 ${item.name}`" :disabled="shelf.busy" />
+      <li
+        v-for="item in shelf.entries"
+        :key="item.id"
+        class="shelf-row"
+        :class="{ missing: !item.available, 'is-selected': selected.includes(item.id) }"
+      >
+        <input
+          v-model="selected"
+          class="shelf-checkbox"
+          type="checkbox"
+          :value="item.id"
+          :aria-label="`选择 ${item.name}`"
+          :disabled="shelf.busy"
+        />
         <button
           class="file-main"
           type="button"
@@ -286,41 +298,54 @@ onBeforeUnmount(() => {
           @click="preview(item)"
         >
           <span class="file-ext-pill">{{ formatBadgeFor(item) }}</span>
-          <span>
+          <span class="file-meta">
             <strong>{{ item.name }}</strong>
             <small>{{ item.available ? item.path : '原文件已移动或删除，请重新添加' }}</small>
           </span>
         </button>
-        <button
-          class="row-action"
-          type="button"
-          :disabled="shelf.busy"
-          title="Quick Look 快速预览 (Space)"
-          :aria-label="`快速预览 ${item.name}`"
-          @click="preview(item)"
-        >
-          <Icon name="eye" :size="15" />
-        </button>
-        <button
-          class="row-action"
-          type="button"
-          :disabled="!item.available || shelf.busy"
-          title="打开所在位置"
-          :aria-label="`定位 ${item.name}`"
-          @click="reveal(item)"
-        >
-          <Icon name="external" :size="15" />
-        </button>
-        <button
-          class="row-action"
-          type="button"
-          :disabled="shelf.busy"
-          title="移出中转，保留原文件"
-          :aria-label="`移出 ${item.name}`"
-          @click="remove([item.id])"
-        >
-          <Icon name="close" :size="15" />
-        </button>
+        <div class="row-actions">
+          <button
+            class="row-action"
+            type="button"
+            :disabled="shelf.busy"
+            title="Quick Look 快速预览 (Space)"
+            :aria-label="`快速预览 ${item.name}`"
+            @click="preview(item)"
+          >
+            <Icon name="eye" :size="15" />
+          </button>
+          <button
+            v-if="isDesktop"
+            class="row-action"
+            type="button"
+            :disabled="!item.available || shelf.busy"
+            title="在新窗口打开快速预览（支持多窗口置顶对照）"
+            :aria-label="`在新窗口预览 ${item.name}`"
+            @click="preview(item, true)"
+          >
+            <Icon name="window-new" :size="14" />
+          </button>
+          <button
+            class="row-action"
+            type="button"
+            :disabled="!item.available || shelf.busy"
+            title="打开所在位置"
+            :aria-label="`定位 ${item.name}`"
+            @click="reveal(item)"
+          >
+            <Icon name="external" :size="15" />
+          </button>
+          <button
+            class="row-action"
+            type="button"
+            :disabled="shelf.busy"
+            title="移出中转，保留原文件"
+            :aria-label="`移出 ${item.name}`"
+            @click="remove([item.id])"
+          >
+            <Icon name="close" :size="15" />
+          </button>
+        </div>
       </li>
     </ul>
 
@@ -347,25 +372,75 @@ onBeforeUnmount(() => {
 }
 @keyframes shelf-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .shelf-tool-btns { display: flex; gap: 6px; flex: none; }
-.shelf-tools button { padding: 4px 10px; min-height: 26px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); font-size: 11.5px; transition: background 120ms ease, border-color 120ms ease; }
-.shelf-tools button:hover:not(:disabled) { border-color: var(--line-strong); }
+.shelf-tools button { padding: 4px 10px; min-height: 26px; border-radius: var(--r-chip, 8px); border: 1px solid var(--line); background: var(--surface-2); font-size: 11.5px; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+.shelf-tools button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
 .shelf-message, .shelf-error { font-size: 11.5px; line-height: 1.5; margin: 6px 0; color: var(--text-2); }
 .shelf-error { color: var(--danger, #fa8e8e); }
 .shelf-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; padding: 5px 8px 5px 10px; border-radius: 9px; border: 1px solid var(--accent-weak); background: var(--accent-weak); font-size: 11.5px; }
 .shelf-undo span { color: var(--text); }
-.undo-button { flex: none; font-weight: 600; color: var(--accent); min-height: 26px; padding: 3px 8px; border-radius: 7px; }
+.undo-button { flex: none; font-weight: 600; color: var(--accent); min-height: 26px; padding: 3px 8px; border-radius: 7px; transition: background-color 120ms ease; }
+.undo-button:hover:not(:disabled) { background: var(--hover); }
 .shelf-empty { min-height: 132px; display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center; margin-top: 8px; padding: 18px 14px; border-radius: var(--r-card, 12px); background: var(--surface-2); text-align: center; }
 .empty-guide-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 2px; border-radius: var(--r-chip, 8px); background: var(--surface-3); color: var(--text-3); }
 .empty-guide-title { font-size: 13px; font-weight: 600; color: var(--text); }
 .empty-guide-desc { margin: 0; max-width: 280px; font-size: 11.5px; line-height: 1.5; color: var(--text-2); }
 .empty-guide-cta { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 29px; margin-top: 6px; padding: 4px 12px; border: 1px solid var(--accent); border-radius: var(--r-chip, 8px); background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 600; cursor: pointer; transition: background 120ms ease-out, border-color 120ms ease-out; }
 .empty-guide-cta:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-.shelf-list { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0; max-height: 268px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
-.shelf-list li { display: flex; align-items: center; gap: 6px; padding: 5px 6px; min-width: 0; border-radius: 7px; border-top: 1px solid var(--line); transition: background 120ms ease; }
-.shelf-list li:first-child { border-top-color: transparent; }
-.shelf-list li:hover { background: var(--hover); }
-.shelf-list input { accent-color: var(--accent); flex: none; }
-.file-main { display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; text-align: left; cursor: pointer; padding: 3px 0; }
+.shelf-list { margin: 6px 0 0; padding: 2px 2px 4px; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 268px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+/* 整行卡片容器统一承接悬停、选中与焦点态，彻底消除内部按钮割裂的直角灰块 */
+.shelf-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  min-width: 0;
+  border-radius: var(--r-tile, 9px);
+  border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  background: color-mix(in srgb, var(--surface-2) 42%, transparent);
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.shelf-list li:hover {
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line-strong));
+}
+.shelf-list li.is-selected {
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 56%, var(--line-strong));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.shelf-list li.is-selected:hover {
+  background: color-mix(in srgb, var(--accent-weak) 82%, var(--hover));
+  border-color: var(--accent);
+}
+.shelf-list li:has(.file-main:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: var(--accent);
+  background: var(--hover);
+}
+.shelf-list li.is-selected:has(.file-main:focus-visible) {
+  background: var(--accent-weak);
+}
+.shelf-checkbox { accent-color: var(--accent); flex: none; margin: 0; cursor: pointer; }
+.file-main {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.file-main:hover,
+.file-main:active,
+.file-main:focus-visible {
+  background: transparent;
+  outline: none;
+}
 .file-ext-pill {
   flex: none;
   display: inline-flex;
@@ -383,14 +458,37 @@ onBeforeUnmount(() => {
   font-weight: 700;
   letter-spacing: 0.03em;
 }
-.file-main > span:last-child { display: block; min-width: 0; }
+.file-meta { display: block; min-width: 0; flex: 1; }
 .file-main strong, .file-main small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-main strong { font-size: 12.5px; font-weight: 550; color: var(--text); }
 .file-main small { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
-.row-action { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; flex: none; color: var(--text-2); opacity: 0.48; transition: opacity 120ms ease, background 120ms ease, color 120ms ease; }
-.shelf-list li:hover .row-action, .shelf-list li:focus-within .row-action { opacity: 1; }
-button:hover { background: var(--hover); }
+.row-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.row-action {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-chip, 6px);
+  flex: none;
+  color: var(--text-2);
+  background: transparent;
+  opacity: 0.56;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.shelf-list li:hover .row-action,
+.shelf-list li.is-selected .row-action,
+.shelf-list li:focus-within .row-action {
+  opacity: 1;
+}
+.row-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--active) 85%, transparent);
+  color: var(--text);
+}
 button:disabled { color: var(--text-3); cursor: default; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.shelf-tools button:focus-visible,
+.undo-button:focus-visible,
+.empty-guide-cta:focus-visible,
+.row-action:focus-visible,
+.shelf-checkbox:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .missing strong { color: var(--text-3); }
 </style>

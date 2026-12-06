@@ -136,8 +136,9 @@ const currentMotion = computed<MotionMode>(() =>
 )
 
 const directionOptions: { value: TranslateDirection; label: string }[] = [
-  { value: 'zh-en', label: '中 → 英' },
-  { value: 'en-zh', label: '英 → 中' }
+  { value: 'auto', label: '自动（外→中 / 中→英）' },
+  { value: 'en-zh', label: '译为中文' },
+  { value: 'zh-en', label: '译为英文' }
 ]
 
 const overlayEl = ref<HTMLElement | null>(null)

@@ -47,6 +47,7 @@ import type {
   ClipboardRecord,
   HubApp,
   HubSettings,
+  QuickAskTurn,
   SnippetCopyField,
   SnippetDraft,
   SnippetItem,
@@ -55,6 +56,7 @@ import type {
   Toast,
   ToastKind,
   TranslateDirection,
+  TranslationMode,
   TranslationResult,
   TranslationSettings
 } from '@/lib/desktop/types'
@@ -153,17 +155,30 @@ export const state = reactive({
     providerId: '',
     model: '',
     baseUrl: '',
-    direction: 'zh-en',
+    direction: 'auto',
     hasSecret: false
   } as TranslationSettings,
   translation: {
+    mode: 'translate' as TranslationMode,
     source: '',
-    direction: 'zh-en' as TranslateDirection,
+    direction: 'auto' as TranslateDirection,
     status: 'idle' as 'idle' | 'loading' | 'error' | 'done',
     result: null as TranslationResult | null,
     error: '',
     requestSeq: 0,
-    filledFromClip: false
+    filledFromClip: false,
+    askInput: '',
+    askStatus: 'idle' as 'idle' | 'loading' | 'error' | 'done',
+    askError: '',
+    askHistory: [] as Array<{
+      id: string
+      question: string
+      answer: string
+      provider: string
+      model: string
+      elapsedMs: number
+      simulated?: boolean
+    }>
   },
   toasts: [] as Toast[],
   discovery: {
@@ -1163,10 +1178,33 @@ export function openTranslation(source?: string, fromClipboard = false): void {
   }
 }
 
+export function setTranslationMode(mode: TranslationMode): void {
+  const next: TranslationMode = mode === 'ask' ? 'ask' : 'translate'
+  if (state.translation.mode === next) return
+  if (state.translation.status === 'loading' || state.translation.askStatus === 'loading') {
+    cancelTranslation()
+  }
+  state.translation.mode = next
+}
+
 export function setTranslationSource(value: string): void {
   cancelTranslation()
   state.translation.source = value.slice(0, 5000)
   state.translation.filledFromClip = false
+}
+
+export function setAskInput(value: string): void {
+  state.translation.askInput = value.slice(0, 5000)
+}
+
+export function clearAskConversation(): void {
+  if (state.translation.askStatus === 'loading') {
+    cancelTranslation()
+  }
+  state.translation.askHistory = []
+  state.translation.askInput = ''
+  state.translation.askStatus = 'idle'
+  state.translation.askError = ''
 }
 
 export function setTranslationDirection(direction: TranslateDirection): void {
@@ -1199,7 +1237,8 @@ export async function submitTranslation(): Promise<void> {
   try {
     const result = await invokeHost<TranslationResult>('translate_text', {
       text,
-      direction: state.translation.direction
+      direction: state.translation.direction,
+      mode: 'translate'
     })
     // 旧请求不能覆盖新输入的结果
     if (seq !== state.translation.requestSeq) return
@@ -1213,22 +1252,76 @@ export async function submitTranslation(): Promise<void> {
   }
 }
 
-export async function copyTranslation(): Promise<void> {
-  const result = state.translation.result
-  if (!result) return
+export async function submitQuickAsk(overrideQuestion?: string): Promise<void> {
+  const question = (overrideQuestion ?? state.translation.askInput).trim()
+  if (!question) {
+    pushToast('请先输入想问的问题', 'error')
+    return
+  }
   if (!isDesktop) {
-    pushToast('译文已复制（浏览器样稿）', 'success')
+    pushToast('AI 快问在桌面版接通（浏览器样稿不发送请求）', 'info')
+    return
+  }
+  const seq = ++state.translation.requestSeq
+  state.translation.askStatus = 'loading'
+  state.translation.askError = ''
+
+  const history: QuickAskTurn[] = []
+  for (const item of state.translation.askHistory.slice(-6)) {
+    history.push({ role: 'user', content: item.question })
+    history.push({ role: 'assistant', content: item.answer })
+  }
+
+  try {
+    const result = await invokeHost<TranslationResult>('translate_text', {
+      text: question,
+      direction: 'auto',
+      mode: 'ask',
+      history
+    })
+    if (seq !== state.translation.requestSeq) return
+    state.translation.askHistory = [
+      ...state.translation.askHistory,
+      {
+        id: `ask-${Date.now()}-${seq}`,
+        question,
+        answer: result.text,
+        provider: result.provider,
+        model: result.model,
+        elapsedMs: result.elapsedMs,
+        simulated: result.simulated
+      }
+    ]
+    state.translation.askInput = ''
+    state.translation.askStatus = 'done'
+  } catch (error) {
+    if (seq !== state.translation.requestSeq) return
+    state.translation.askStatus = 'error'
+    state.translation.askError = error instanceof Error ? error.message : String(error)
+  }
+}
+
+export async function copyTranslationText(text: string, successTip = '已复制'): Promise<void> {
+  if (!text) return
+  if (!isDesktop) {
+    pushToast(`${successTip}（浏览器样稿）`, 'success')
     return
   }
   try {
-    await invokeHost('copy_translation_result', { text: result.text })
+    await invokeHost('copy_translation_result', { text })
     // 独立翻译窗由自身底部轻提示条即时反馈，不依赖灵动岛跨窗广播。
     if (windowLabel === 'translation') {
-      pushToast('译文已复制', 'success')
+      pushToast(successTip, 'success')
     }
   } catch (error) {
     pushToast(error instanceof Error ? error.message : '复制失败', 'error')
   }
+}
+
+export async function copyTranslation(): Promise<void> {
+  const result = state.translation.result
+  if (!result) return
+  await copyTranslationText(result.text, '译文已复制')
 }
 
 /* ---------- 设置 ---------- */
@@ -1347,9 +1440,12 @@ prefersDark.addEventListener('change', () => {
 export const hostBridge = { host, newRequestId }
 
 export function cancelTranslation(): void {
-  const wasLoading = state.translation.status === 'loading'
+  const wasLoading = state.translation.status === 'loading' || state.translation.askStatus === 'loading'
   state.translation.requestSeq++
   if (state.translation.status === 'loading') state.translation.status = 'idle'
+  if (state.translation.askStatus === 'loading') {
+    state.translation.askStatus = state.translation.askHistory.length ? 'done' : 'idle'
+  }
   if (isDesktop && wasLoading) void invokeHost('cancel_translation').catch(() => {})
 }
 
