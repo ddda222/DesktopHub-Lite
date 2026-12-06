@@ -61,9 +61,9 @@ const NAV_COMPACT_BTN_WIDTH = 26 // 仅图标降级态按钮宽
 const NAV_SECTION_COUNT = 6
 const PIXEL_VARIANT_EXTRA = 10 // variant-pixel 额外视觉余量（粗边框+像素步进轮廓）
 
-const TOOLS_GROUP_GAP = 6 // .tools 内分组与分隔线之间的 gap
+const TOOLS_GROUP_GAP = 4 // .tools 内分组与分隔线之间的 gap
 const DIVIDER_WIDTH = 1 // .tool-divider 1px 细分隔线
-const CONTROL_SIZE = 28 // .round-action 统一 28×28 点击区
+const CONTROL_SIZE = 26 // .round-action 统一 26×26 点击区
 const CONTROL_GAP = 2 // .tool-group 组内统一 2px 间距
 const SIGNAL_PILL_COMPACT_SIZE = 24 // .is-compact .signal-pill 紧凑角标宽
 const SIGNAL_GAP = 2 // .tool-group.is-signals.is-compact gap
@@ -76,7 +76,7 @@ const TIGHT_NAV_PADDING_X2 = 6 // .toolbar.is-tight-pack .mode-nav padding: 2px 
 const TIGHT_NAV_GAP = 1 // .toolbar.is-tight-pack .mode-nav gap: 1px
 const TIGHT_NAV_BTN = 20 // .toolbar.is-tight-pack .mode-nav button 固定 20px
 const TIGHT_TOOLS_GROUP_GAP = 2 // .toolbar.is-tight-pack .tools 组间 gap: 2px
-const TIGHT_CONTROL_SIZE = 21 // .toolbar.is-tight-pack .round-action 21×21
+const TIGHT_CONTROL_SIZE = 19 // .toolbar.is-tight-pack .round-action 19×19
 const TIGHT_CONTROL_GAP = 1 // .toolbar.is-tight-pack .tool-group 组内 gap: 1px
 const TIGHT_SIGNAL_SIZE = 19 // .toolbar.is-tight-pack 信号/打包纯彩点角标钮 19×19
 const TIGHT_SIGNAL_GAP = 1 // .toolbar.is-tight-pack .tool-group.is-signals.is-compact gap: 1px
@@ -141,7 +141,7 @@ export function computeToolsWidth(input: ModeNavBudgetInput): number {
     width += dividerSlot
   }
 
-  const actionsCount = 1 + (showTranslateWindowButton ? 1 : 0) // 截图识字 + 独立翻译窗（常驻双快捷动作）
+  const actionsCount = 2 + (showTranslateWindowButton ? 1 : 0) // 便签/草稿纸 + 截图识字 + 独立翻译窗（常驻三快捷动作）
   width += actionsCount * CONTROL_SIZE + Math.max(0, actionsCount - 1) * CONTROL_GAP
   width += dividerSlot
 

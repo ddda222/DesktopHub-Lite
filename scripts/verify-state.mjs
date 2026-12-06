@@ -2372,4 +2372,56 @@ await test('阶段三：控制台内嵌本地端口哨兵筛选、地址构建�
   assert.ok(sentinelVue.includes('list_listening_ports') && sentinelVue.includes('kill_port_process'), 'PortSentinel 应接入扫描与安全结束命令')
   assert.ok(sentinelVue.includes('确认结束') && sentinelVue.includes('item.protected'), 'PortSentinel 应具备行内轻确认与受保护进程禁杀防护')
 })
+
+await test('阶段四：周期汇报便利贴周期计算、汇报格式化、历史筛选与独立钉屏窗契约', () => {
+  const cycleSrc = fs.readFileSync(new URL('../src/features/sticky/stickyCycle.ts', import.meta.url), 'utf8')
+  const cycleMod = ts.transpileModule(cycleSrc, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const cycleCtx = { exports: {} }
+  vm.runInNewContext(cycleMod, cycleCtx)
+  const sc = cycleCtx.exports
+
+  const seed = sc.createDefaultBrowserStickyStore(new Date(2026, 11, 1, 23, 0, 0).getTime()) // 2026-12-01 周二 23:00
+  const cat = seed.categories[0]
+  cat.periodStartedAt = new Date(2026, 11, 1, 23, 0, 0).getTime()
+  assert.equal(cat.name, '会议汇报')
+  assert.equal(cat.cycle.mode, 'weekly')
+  assert.equal(cat.cycle.archiveWeekday, 2)
+  assert.equal(cat.cycle.archiveTime, '22:00')
+
+  // 12/06 周日检查本期（12/01 周二 23:00 开启 → 截止 12/08 周二 22:00）：未超期且下一节点为周一 20:00 小会
+  const midWeek = sc.computeCycleStatus(cat, new Date(2026, 11, 6, 12, 0, 0))
+  assert.equal(midWeek.isOverdue, false)
+  assert.ok(midWeek.rangeLabel.includes('本周'), `周期范围应含本周：${midWeek.rangeLabel}`)
+  assert.ok(midWeek.nextMilestoneLabel.includes('周一') && midWeek.nextMilestoneLabel.includes('小会'), `下一节点应指向周一小会：${midWeek.nextMilestoneLabel}`)
+
+  // 12/08 周二 22:30 已过截止时间且有条目：应触发超期归档轻提示
+  const overdue = sc.computeCycleStatus(cat, new Date(2026, 11, 8, 22, 30, 0))
+  assert.equal(overdue.isOverdue, true, '超过周二 22:00 且有记录时应提示一键归档')
+
+  // 1. 2. 3. 汇报文本格式化
+  const report = sc.formatStickyReportText([
+    { id: '1', text: '完成功能 A', done: true, note: '', createdAt: 1, updatedAt: 1 },
+    { id: '2', text: '   ', done: false, note: '', createdAt: 1, updatedAt: 1 },
+    { id: '3', text: '联调功能 B', done: false, note: '周二演示', createdAt: 1, updatedAt: 1 }
+  ])
+  assert.equal(report, '1. 完成功能 A\n2. 联调功能 B\n   备注：周二演示')
+
+  // 历史归档关键词过滤
+  const filtered = sc.filterStickyArchives(
+    [
+      { id: 'a1', title: '第48周汇报', rangeLabel: '11/24–12/01', archivedAt: 100, items: [{ id: 'i1', text: '优化端口哨兵', done: true, note: '', createdAt: 1, updatedAt: 1 }] },
+      { id: 'a2', title: '第47周汇报', rangeLabel: '11/17–11/24', archivedAt: 50, items: [{ id: 'i2', text: '重构翻译页', done: true, note: '', createdAt: 1, updatedAt: 1 }] }
+    ],
+    '端口哨兵'
+  )
+  assert.equal(filtered.length, 1)
+  assert.equal(filtered[0].id, 'a1')
+
+  // 独立钉屏便利贴窗与灵动岛入口契约
+  const winVue = fs.readFileSync(new URL('../src/windows/StickyNoteWindow.vue', import.meta.url), 'utf8')
+  assert.ok(winVue.includes('useWindowCapturePrivacy') && winVue.includes('eye-off'), '独立便利贴窗应接入单窗级会议/录屏隐身按钮')
+  assert.ok(winVue.includes('setAlwaysOnTop') && winVue.includes('<AppLogo'), '独立便利贴窗应支持置顶与方案 A 顶栏 Logo')
+  const toolbarVue = fs.readFileSync(new URL('../src/features/island/components/IslandToolbar.vue', import.meta.url), 'utf8')
+  assert.ok(toolbarVue.includes('toggleSticky') && toolbarVue.includes('sticky-note'), '灵动岛顶栏快捷动作组应包含便签草稿纸入口')
+})
 if(failed)process.exitCode=1

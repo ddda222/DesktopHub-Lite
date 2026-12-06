@@ -70,7 +70,10 @@ body {
 :root[data-shell='capture'] #app,
 :root[data-shell='pin-image'],
 :root[data-shell='pin-image'] body,
-:root[data-shell='pin-image'] #app {
+:root[data-shell='pin-image'] #app,
+:root[data-shell='sticky-note'],
+:root[data-shell='sticky-note'] body,
+:root[data-shell='sticky-note'] #app {
   width: 100%;
   height: 100%;
   margin: 0;

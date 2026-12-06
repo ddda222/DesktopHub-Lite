@@ -25,6 +25,7 @@ const props = defineProps<{
   viewingMail: boolean
   viewingOrcaActivity: boolean
   ocrPanelOpen: boolean
+  stickyPanelOpen: boolean
   hasToolbarSignals: boolean
   runTaskStage: TaskState['stage']
   runTaskName: string
@@ -61,6 +62,7 @@ const emit = defineEmits<{
   toggleMail: []
   ocrClick: []
   ocrContextMenu: []
+  toggleSticky: []
   openSeparateTranslation: []
   toggleKeepCapsule: []
   togglePinned: []
@@ -108,14 +110,14 @@ function onChromeClick(event: MouseEvent): void {
           type="button"
           :title="`${section.label}（Alt+${idx + 1}）`"
           :aria-label="section.label"
-          :aria-pressed="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && page === section.value"
-          :class="{ selected: !viewingMail && !viewingOrcaActivity && !ocrPanelOpen && page === section.value }"
+          :aria-pressed="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && !stickyPanelOpen && page === section.value"
+          :class="{ selected: !viewingMail && !viewingOrcaActivity && !ocrPanelOpen && !stickyPanelOpen && page === section.value }"
           @mouseenter="emit('tabHoverEnter', section.value)"
           @mouseleave="emit('tabHoverCancel')"
           @click="emit('tabClick', section.value)"
         >
           <span
-            v-if="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && page === section.value"
+            v-if="!viewingMail && !viewingOrcaActivity && !ocrPanelOpen && !stickyPanelOpen && page === section.value"
             data-flip-id="island-nav-pill"
             class="mode-selection"
             aria-hidden="true"
@@ -192,8 +194,19 @@ function onChromeClick(event: MouseEvent): void {
           <span class="tool-divider" aria-hidden="true" />
         </template>
 
-        <!-- 分组 2：快捷动作组（截图识字合并缓存角标、常驻独立翻译窗，切页零位移） -->
+        <!-- 分组 2：快捷动作组（周期便签草稿纸、截图识字、独立翻译窗，常驻切页零位移） -->
         <div class="tool-group is-actions" role="group" aria-label="快捷动作">
+          <button
+            v-gsap-press="actionTapPose"
+            class="round-action"
+            type="button"
+            :title="stickyPanelOpen ? '关闭周期汇报便签' : '便签 / 周期汇报草稿纸'"
+            aria-label="便签草稿纸"
+            :aria-pressed="stickyPanelOpen"
+            @click="emit('toggleSticky')"
+          >
+            <Icon name="sticky-note" :size="14" :stroke="1.75" />
+          </button>
           <button
             v-gsap-press="actionTapPose"
             class="round-action"

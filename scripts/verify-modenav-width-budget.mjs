@@ -60,7 +60,7 @@ function computeActualToolsWidth(input, isTightPack) {
     width += Math.max(0, toolbarSignalCount - 1) * SIGNAL_GAP
     width += DIVIDER_SLOT + GROUP_GAP
   }
-  const actionsCount = 1 + (showTranslateWindowButton ? 1 : 0)
+  const actionsCount = 2 + (showTranslateWindowButton ? 1 : 0)
   width += actionsCount * CONTROL + Math.max(0, actionsCount - 1) * CONTROL_GAP
   width += DIVIDER_SLOT + GROUP_GAP
   width += 4 * CONTROL + 3 * CONTROL_GAP

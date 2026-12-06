@@ -37,6 +37,7 @@ mod peripherals;
 mod port_sentinel;
 mod snippets;
 mod state;
+mod sticky_notes;
 mod storage;
 mod system_apps;
 mod task_runner;
@@ -94,6 +95,7 @@ pub struct AppState {
     windows: WindowsHandle,
     clipboard: Mutex<ClipboardIndex>,
     snippets: Mutex<snippets::SnippetIndex>,
+    sticky_notes: Mutex<sticky_notes::StickyNotesStore>,
     file_shelf: Mutex<file_shelf::ShelfIndex>,
     translation: Mutex<TranslationSettings>,
     running: AtomicBool,
@@ -1413,6 +1415,10 @@ pub fn run() {
                 .unwrap_or_default();
             if snippets.schema_version != snippets::SCHEMA_VERSION { return Err("常用短语索引版本不兼容，原文件已保留".into()); }
             snippets.ensure_invariants();
+            let mut sticky_notes: sticky_notes::StickyNotesStore = store
+                .read(sticky_notes::STICKY_NOTES_FILE)
+                .unwrap_or_default();
+            sticky_notes.ensure_invariants();
             let translation: TranslationSettings = store
                 .read(translation::SETTINGS_FILE)
                 .unwrap_or_default();
@@ -1424,6 +1430,7 @@ pub fn run() {
             app.manage(image_preview::Previews::default());
             app.manage(pin_image::PinImageState::default());
             app.manage(quick_look::QuickLookState::default());
+            app.manage(sticky_notes::StickyWindowTargets::default());
             app.manage(task_runner::TaskRunner::default());
             app.manage(approvals::Approvals::default());
             app.manage(mail::Mail::load(&store));
@@ -1478,6 +1485,7 @@ pub fn run() {
                 windows: WindowsHandle::new(window_state),
                 clipboard: Mutex::new(clipboard),
                 snippets: Mutex::new(snippets),
+                sticky_notes: Mutex::new(sticky_notes),
                 file_shelf: Mutex::new(file_shelf),
                 translation: Mutex::new(translation),
                 running: AtomicBool::new(true),
@@ -1566,6 +1574,7 @@ pub fn run() {
                     if window.label().starts_with("image-preview-")
                         || quick_look::is_quick_look_label(window.label())
                         || pin_image::is_pin_image_label(window.label())
+                        || sticky_notes::is_sticky_note_label(window.label())
                     {
                         return;
                     }
@@ -1584,6 +1593,7 @@ pub fn run() {
                     image_preview::forget(app, window.label());
                     pin_image::forget(app, window.label());
                     quick_look::forget(app, window.label());
+                    sticky_notes::forget_window(app, window.label());
                     if window.label() == ocr::CAPTURE_WINDOW {
                         ocr::cleanup_capture_on_destroy(app);
                     }
@@ -1818,6 +1828,12 @@ pub fn run() {
             snippets::save_clip_as_snippet,
             snippets::copy_snippet,
             snippets::reveal_snippet_password,
+            sticky_notes::get_sticky_notes,
+            sticky_notes::save_sticky_notes,
+            sticky_notes::archive_sticky_category,
+            sticky_notes::delete_sticky_archive,
+            sticky_notes::open_sticky_note_window,
+            sticky_notes::get_sticky_note_window_target,
             get_translation_settings,
             save_translation_settings,
             translation::translate_text,

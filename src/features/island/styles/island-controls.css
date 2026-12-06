@@ -400,7 +400,7 @@
   min-width: 0; overflow: visible;
 }
 .island .tools {
-  display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; min-width: 0;
+  display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; min-width: 0;
 }
 .island .tool-group { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .island .tool-group.is-signals { min-width: 0; flex: 0 1 auto; }
@@ -479,8 +479,8 @@
 .island .toolbar.is-tight-pack .tool-group { gap: 1px; }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact { gap: 1px; }
 .island .toolbar.is-tight-pack .tool-divider { display: none; }
-.island .toolbar.is-tight-pack .round-action { width: 21px; height: 21px; }
-.island .toolbar.is-tight-pack .round-action svg { width: 13px; height: 13px; }
+.island .toolbar.is-tight-pack .round-action { width: 19px; height: 19px; }
+.island .toolbar.is-tight-pack .round-action svg { width: 12px; height: 12px; }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .signal-pill { width: 19px; min-width: 19px; height: 19px; }
 .island .toolbar.is-tight-pack .tool-group.is-signals.is-compact .toolbar-pack-pill {
   width: 19px; min-width: 19px; height: 19px; padding: 0; justify-content: center; gap: 0;
@@ -511,7 +511,7 @@
 }
 .island .round-action {
   position: relative;
-  display: grid; place-items: center; flex: none; width: 28px; height: 28px;
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px;
   border-radius: var(--r-tile, 8px); border: 1px solid transparent; background: transparent; color: var(--text-2);
   transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), opacity 150ms var(--ease-out);
 }
@@ -937,7 +937,7 @@
 .island-hit-area.narrow .toolbar.is-dense-signals .tool-divider { display: none; }
 .island-hit-area.narrow .round-action { width: 24px; height: 24px; }
 .island-hit-area.narrow .round-action svg { width: 14px; height: 14px; }
-.island-hit-area.narrow .toolbar.is-tight-pack .round-action { width: 21px; height: 21px; }
+.island-hit-area.narrow .toolbar.is-tight-pack .round-action { width: 19px; height: 19px; }
 .island-hit-area.narrow .tool-group.is-signals.is-compact .signal-pill { width: 21px; min-width: 21px; height: 21px; }
 .island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill { width: 21px; min-width: 21px; height: 21px; padding: 0; justify-content: center; gap: 0; }
 .island-hit-area.narrow .tool-group.is-signals.is-compact .toolbar-pack-pill .pill-text { display: none; }
