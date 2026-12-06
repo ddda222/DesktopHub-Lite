@@ -40,6 +40,8 @@ const props = defineProps<{
   isTightPack: boolean
   sections: ReadonlyArray<ToolbarSectionItem>
   page: IslandSectionValue
+  /** 当前指针悬停的主导航项（仅用于 dock 旁侧文字槽与 rail 顶部标题位原位轻预览）。 */
+  hoveredSection?: IslandSectionValue | null
   viewingMail: boolean
   viewingOrcaActivity: boolean
   ocrPanelOpen: boolean
@@ -72,6 +74,7 @@ const emit = defineEmits<{
   splitClick: [event: MouseEvent]
   tabHoverEnter: [page: IslandSectionValue]
   tabHoverCancel: []
+  navHoverChange: [page: IslandSectionValue | null]
   tabClick: [page: IslandSectionValue]
   openPackConsole: []
   openQuestionCard: []
@@ -107,6 +110,30 @@ const currentViewShortTitle = computed(() => {
   if (props.viewingMail) return '邮件'
   return props.sections.find(sec => sec.value === props.page)?.label ?? '应用'
 })
+
+/** 当前悬停项对应的导航元数据（仅 dock / rail 形态原位轻预览使用）。 */
+const hoveredSectionItem = computed(() => {
+  if (!props.hoveredSection || (props.navLayout !== 'dock' && props.navLayout !== 'rail')) return null
+  return props.sections.find(sec => sec.value === props.hoveredSection) ?? null
+})
+
+/** 悬停非当前项时启用轻微柔化色；悬停当前项时保持原样不变。 */
+const isNavHoverPreview = computed(() => {
+  if (!hoveredSectionItem.value) return false
+  return auxiliaryActive.value || hoveredSectionItem.value.value !== props.page
+})
+
+const displayViewTitle = computed(() =>
+  props.navLayout === 'rail' && hoveredSectionItem.value
+    ? hoveredSectionItem.value.label
+    : currentViewTitle.value
+)
+
+const displayDockTitle = computed(() =>
+  props.navLayout === 'dock' && hoveredSectionItem.value
+    ? hoveredSectionItem.value.label
+    : currentViewShortTitle.value
+)
 
 const sliderStyle = computed(() => {
   const idx = activeSectionIndex.value
@@ -156,21 +183,18 @@ function onChromeClick(event: MouseEvent): void {
             :ref="el => bindModeNavEl(el as HTMLElement | null)"
             class="mode-nav is-dock"
             aria-label="灵动岛功能"
-            @mouseleave="emit('tabHoverCancel')"
+            @mouseleave="emit('tabHoverCancel'); emit('navHoverChange', null)"
           >
             <span class="dock-slider" :style="sliderStyle" aria-hidden="true" />
             <button
-              v-for="(section, idx) in sections"
+              v-for="section in sections"
               :key="section.value"
               v-gsap-press="actionTapPose"
               type="button"
-              class="has-nav-tip"
-              :data-tip="section.label"
-              :title="`${section.label}（Alt+${idx + 1}）`"
               :aria-label="section.label"
               :aria-pressed="!auxiliaryActive && page === section.value"
               :class="{ selected: !auxiliaryActive && page === section.value }"
-              @mouseenter="emit('tabHoverEnter', section.value)"
+              @mouseenter="emit('tabHoverEnter', section.value); emit('navHoverChange', section.value)"
               @mouseleave="emit('tabHoverCancel')"
               @click="emit('tabClick', section.value)"
             >
@@ -180,9 +204,10 @@ function onChromeClick(event: MouseEvent): void {
           <span
             v-if="!compactModeNavLabels && !isTightPack"
             class="dock-current-pill"
+            :class="{ 'is-preview': isNavHoverPreview }"
             aria-hidden="true"
           >
-            {{ currentViewShortTitle }}
+            {{ displayDockTitle }}
           </span>
         </div>
 
@@ -325,9 +350,9 @@ function onChromeClick(event: MouseEvent): void {
       <!-- ==================== 方案 B（dual · 双层均分） & 方案 C（rail · 顶标题控制条） ==================== -->
       <template v-else>
         <div class="dual-top-row" :class="{ 'is-rail-topbar': navLayout === 'rail' }">
-          <div class="view-title-pill">
+          <div class="view-title-pill" :class="{ 'is-preview': navLayout === 'rail' && isNavHoverPreview }">
             <span class="view-title-dot" aria-hidden="true" />
-            <span class="view-title-text">{{ currentViewTitle }}</span>
+            <span class="view-title-text">{{ displayViewTitle }}</span>
           </div>
 
           <div class="tools">
@@ -473,11 +498,10 @@ function onChromeClick(event: MouseEvent): void {
         >
           <span class="dual-seg-thumb" :style="sliderStyle" aria-hidden="true" />
           <button
-            v-for="(section, idx) in sections"
+            v-for="section in sections"
             :key="section.value"
             v-gsap-press="actionTapPose"
             type="button"
-            :title="`${section.label}（Alt+${idx + 1}）`"
             :aria-label="section.label"
             :aria-pressed="!auxiliaryActive && page === section.value"
             :class="{ selected: !auxiliaryActive && page === section.value }"

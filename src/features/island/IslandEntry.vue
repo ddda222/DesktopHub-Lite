@@ -55,7 +55,7 @@ import { clearRestingLayerProps, useIslandGeometry } from './composables/useIsla
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
-import IslandToolbar from './components/IslandToolbar.vue'
+import IslandToolbar, { type IslandSectionValue } from './components/IslandToolbar.vue'
 import IslandNavRail from './components/IslandNavRail.vue'
 import IslandAppLauncher from './components/IslandAppLauncher.vue'
 import IslandContextMenu from './components/IslandContextMenu.vue'
@@ -343,6 +343,13 @@ const {
   cornerRadius, topEarMetrics, topShellWidth, floatingShellRadius
 } = layout
 const isRailLayout = computed(() => islandNavLayout.value === 'rail')
+/** 当前指针悬停的主导航项，供 dock 旁侧文字槽与 rail 顶部标题位做无气泡原位轻预览。 */
+const hoveredNavSection = ref<IslandSectionValue | null>(null)
+watch([expanded, islandNavLayout], ([isOpen]) => {
+  if (!isOpen || hoveredNavSection.value !== null) {
+    hoveredNavSection.value = null
+  }
+})
 
 const dodge = useCursorDodge({
   isDesktop, element, expanded, hostExpanded, tucked, suppressed, isDockedTop, isSplit, notchAnchor,
@@ -681,6 +688,7 @@ onBeforeUnmount(() => {
             :nav-layout="islandNavLayout"
             :compact-toolbar-signals="layout.compactToolbarSignals.value" :compact-mode-nav-labels="layout.compactModeNavLabels.value"
             :is-tight-pack="layout.isTightPack.value" :sections="layout.sections" :page="page"
+            :hovered-section="hoveredNavSection"
             :viewing-mail="viewingMail" :viewing-orca-activity="viewingOrcaActivity" :ocr-panel-open="ocrPanelOpen"
             :has-toolbar-signals="layout.hasToolbarSignals.value" :run-task-stage="runTask.stage" :run-task-name="runTask.name"
             :pack-highlight-tone="capsule.packHighlightTone.value" :pack-phase-label="capsule.packPhase.value.label"
@@ -692,7 +700,7 @@ onBeforeUnmount(() => {
             :action-tap-pose="layout.actionTapPose.value"
             :bind-chrome-el="el => (chrome = el)" :bind-mode-nav-el="el => (modeNav = el)"
             @split-pointer-down="windowDrag.begin" @split-click="windowDrag.consumeClick"
-            @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @tab-click="interaction.onTabClick($event)"
+            @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @nav-hover-change="hoveredNavSection = $event" @tab-click="interaction.onTabClick($event)"
             @open-pack-console="interaction.openPackConsoleFromCapsule()" @open-question-card="interaction.openQuestionCard()"
             @toggle-orca-activity="viewingOrcaActivity ? (orcaActivityOpen = false) : interaction.openOrcaActivityCard()"
             @toggle-mail="orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"
@@ -752,6 +760,7 @@ onBeforeUnmount(() => {
                 :bind-mode-nav-el="el => (modeNav = el)"
                 @tab-hover-enter="interaction.onTabHoverEnter"
                 @tab-hover-cancel="interaction.cancelTabHover"
+                @nav-hover-change="hoveredNavSection = $event"
                 @tab-click="interaction.onTabClick($event)"
               />
               <div class="island-body-main" :class="{ 'is-rail-main': isRailLayout && !blockingApproval }">
@@ -761,6 +770,7 @@ onBeforeUnmount(() => {
                   nav-layout="rail"
                   :compact-toolbar-signals="layout.compactToolbarSignals.value" :compact-mode-nav-labels="layout.compactModeNavLabels.value"
                   :is-tight-pack="layout.isTightPack.value" :sections="layout.sections" :page="page"
+                  :hovered-section="hoveredNavSection"
                   :viewing-mail="viewingMail" :viewing-orca-activity="viewingOrcaActivity" :ocr-panel-open="ocrPanelOpen"
                   :has-toolbar-signals="layout.hasToolbarSignals.value" :run-task-stage="runTask.stage" :run-task-name="runTask.name"
                   :pack-highlight-tone="capsule.packHighlightTone.value" :pack-phase-label="capsule.packPhase.value.label"
@@ -772,7 +782,7 @@ onBeforeUnmount(() => {
                   :action-tap-pose="layout.actionTapPose.value"
                   :bind-chrome-el="el => (chrome = el)" :bind-mode-nav-el="() => {}"
                   @split-pointer-down="windowDrag.begin" @split-click="windowDrag.consumeClick"
-                  @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @tab-click="interaction.onTabClick($event)"
+                  @tab-hover-enter="interaction.onTabHoverEnter" @tab-hover-cancel="interaction.cancelTabHover" @nav-hover-change="hoveredNavSection = $event" @tab-click="interaction.onTabClick($event)"
                   @open-pack-console="interaction.openPackConsoleFromCapsule()" @open-question-card="interaction.openQuestionCard()"
                   @toggle-orca-activity="viewingOrcaActivity ? (orcaActivityOpen = false) : interaction.openOrcaActivityCard()"
                   @toggle-mail="orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"

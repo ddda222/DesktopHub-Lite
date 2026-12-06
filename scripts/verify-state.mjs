@@ -2484,5 +2484,18 @@ await test('灵动岛导航形态 islandNavLayout 默认值、持久化乐观更
   assert.equal(state.ui.islandNavLayout, 'rail')
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(state.ui.islandNavLayout, 'dual')
+
+  // 导航按钮彻底移除自绘浮层气泡与重复 :title，改由原位既有标题槽轻预览
+  const toolbarVue = fs.readFileSync(new URL('../src/features/island/components/IslandToolbar.vue', import.meta.url), 'utf8')
+  const navRailVue = fs.readFileSync(new URL('../src/features/island/components/IslandNavRail.vue', import.meta.url), 'utf8')
+  const controlsCss = fs.readFileSync(new URL('../src/features/island/styles/island-controls.css', import.meta.url), 'utf8')
+  assert.ok(!toolbarVue.includes('has-nav-tip') && !toolbarVue.includes('data-tip'), 'IslandToolbar 不应保留导航自绘气泡类或 data-tip')
+  assert.ok(!navRailVue.includes('has-nav-tip') && !navRailVue.includes('data-tip'), 'IslandNavRail 不应保留导航自绘气泡类或 data-tip')
+  assert.ok(!controlsCss.includes('has-nav-tip') && !controlsCss.includes('attr(data-tip)'), 'island-controls.css 不应保留 .has-nav-tip 样式残留')
+  assert.ok(!toolbarVue.includes(':title="`${section.label}'), 'dock/dual 主导航按钮不应保留重复原生 :title')
+  assert.ok(!navRailVue.includes(':title="`${section.label}'), 'rail 主导航按钮不应保留重复原生 :title')
+  assert.ok(toolbarVue.includes(':aria-label="section.label"') && navRailVue.includes(':aria-label="section.label"'), '主导航按钮应保留无障碍 aria-label')
+  assert.ok(toolbarVue.includes('displayDockTitle') && toolbarVue.includes('displayViewTitle') && toolbarVue.includes('isNavHoverPreview'), 'dock 旁侧槽与 rail 顶标题应接入原位悬停轻预览')
+  assert.ok(controlsCss.includes('.dock-current-pill.is-preview') && controlsCss.includes('.view-title-pill.is-preview'), '原位轻预览态应具备轻微柔化色样式')
 })
 if(failed)process.exitCode=1
