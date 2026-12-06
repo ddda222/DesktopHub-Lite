@@ -9,6 +9,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import HubMotionConfig from '@/components/HubMotionConfig.vue'
+import AppLogo from '@/components/AppLogo.vue'
 import Icon from '@/components/Icon.vue'
 import { invokeHost, listenHost, onUiState, readUiState, type UiState } from '@/lib/desktop/desktop'
 import { isThemeMode, normalizeThemeMode } from '@/lib/themes'
@@ -377,7 +378,7 @@ onBeforeUnmount(() => {
           @dblclick="handleToggleMaximize"
         >
           <span class="ql-chrome-mark" aria-hidden="true">
-            <Icon name="eye" :size="13" />
+            <AppLogo :size="19" />
           </span>
           <span class="ql-chrome-title" data-tauri-drag-region :title="windowHeading">{{ windowHeading }}</span>
           <span v-if="alwaysOnTop" class="ql-pin-badge" data-tauri-drag-region>已置顶</span>
@@ -567,8 +568,7 @@ onBeforeUnmount(() => {
   width: 22px;
   height: 22px;
   border-radius: var(--r-chip, 6px);
-  background: var(--accent-weak);
-  color: var(--accent);
+  background: transparent;
   pointer-events: none;
 }
 

@@ -11,6 +11,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { version as appVersion } from '../../../package.json'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
+import AppLogo from '@/components/AppLogo.vue'
 import InlineToastBar from '@/components/InlineToastBar.vue'
 import MotionSaveButton from '@/components/MotionSaveButton.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
@@ -556,7 +557,9 @@ onBeforeUnmount(() => {
     <div ref="windowEl" class="win" role="dialog" :aria-modal="!props.standalone" aria-labelledby="settings-title">
       <header class="win-head" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
         <div class="window-brand">
-          <span class="brand-mark" aria-hidden="true">D</span>
+          <span class="brand-mark" aria-hidden="true">
+            <AppLogo :size="22" />
+          </span>
           <h2 id="settings-title" class="win-title">控制中台</h2>
           <span
             v-if="state.ui.islandAppearance.hideFromCapture"

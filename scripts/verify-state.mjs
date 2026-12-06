@@ -2283,4 +2283,33 @@ await test('任务四：多语言自动识别（外→中 / 中→英）与「�
   assert.ok(panelVue.includes("setTranslationMode('translate')") && panelVue.includes("setTranslationMode('ask')"), 'TranslationPanel 应提供翻译/快问一键切换')
   assert.ok(panelVue.includes('renderSimpleMarkdownHtml'), '快问回答应支持 Markdown 排版渲染')
 })
+
+await test('任务五：方案 A 灵动胶囊全套应用图标、多分辨率 ICO 与顶栏 Logo 契约', () => {
+  const iconSvg = fs.readFileSync(new URL('../src-tauri/icons/icon.svg', import.meta.url), 'utf8')
+  const faviconSvg = fs.readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8')
+  assert.ok(iconSvg.includes('#38bdf8') && iconSvg.includes('#3b82f6'), 'icon.svg 必须使用方案 A 灵动胶囊矢量底稿')
+  assert.equal(faviconSvg.trim(), iconSvg.trim(), 'public/favicon.svg 应与 icon.svg 保持一致')
+
+  const indexHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  assert.ok(indexHtml.includes('favicon.svg'), 'index.html 必须引用新应用 favicon.svg')
+
+  // 校验 icon.ico 头部的多分辨率帧列表（至少包含 16/24/32/48/64/128/256）
+  const icoBuf = fs.readFileSync(new URL('../src-tauri/icons/icon.ico', import.meta.url))
+  const frameCount = icoBuf.readUInt16LE(4)
+  const sizes = new Set()
+  for (let i = 0; i < frameCount; i += 1) {
+    const base = 6 + i * 16
+    const w = icoBuf.readUInt8(base) || 256
+    const h = icoBuf.readUInt8(base + 1) || 256
+    sizes.add(`${w}x${h}`)
+  }
+  for (const required of ['16x16', '24x24', '32x32', '48x48', '64x64', '128x128', '256x256']) {
+    assert.ok(sizes.has(required), `icon.ico 缺少 ${required} 清晰位图帧`)
+  }
+
+  const qlWin = fs.readFileSync(new URL('../src/windows/QuickLookWindow.vue', import.meta.url), 'utf8')
+  const settingsWin = fs.readFileSync(new URL('../src/features/settings/SettingsWindow.vue', import.meta.url), 'utf8')
+  assert.ok(qlWin.includes('<AppLogo'), 'QuickLookWindow 无边框顶栏应展示方案 A 新应用 Logo')
+  assert.ok(settingsWin.includes('<AppLogo'), 'SettingsWindow 顶栏应展示方案 A 新应用 Logo')
+})
 if(failed)process.exitCode=1
