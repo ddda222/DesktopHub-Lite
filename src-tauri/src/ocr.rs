@@ -256,6 +256,16 @@ pub fn format_ocr_lines(lines: &[String]) -> String {
         .join("\n")
 }
 
+/// 纯函数：判断给定 `requested_session_id` 是否应当触发原子显露。
+/// 仅当会话 ID 严格匹配当前活跃会话且尚未显露时返回 `true`，杜绝旧会话竞态与重复显露。
+pub fn should_reveal_capture_session(
+    active_session_id: Option<u64>,
+    already_revealed: bool,
+    requested_session_id: u64,
+) -> bool {
+    active_session_id == Some(requested_session_id) && !already_revealed
+}
+
 // === TAURI_COMMANDS ===
 
 use crate::AppState;
@@ -279,6 +289,11 @@ use tauri::{
 pub const CAPTURE_WINDOW: &str = "capture";
 pub const OCR_RESULT_EVENT: &str = "island-ocr-result";
 pub const OCR_ERROR_EVENT: &str = "island-ocr-error";
+pub const CAPTURE_SESSION_UPDATED_EVENT: &str = "capture-session-updated";
+pub const CAPTURE_SESSION_CLEAR_EVENT: &str = "capture-session-clear";
+
+/// 前端首帧就绪超时兜底时长：避免极端 WebView 异常导致窗口长期停留在隐身态。
+const CAPTURE_REVEAL_FALLBACK_MS: u64 = 1800;
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
@@ -292,11 +307,70 @@ struct ActiveCapture {
     data_uri: String,
     bar_was_visible: bool,
     bar_was_expanded: bool,
+    /// 当前会话是否已完成原子显露（用于幂等去重与兜底定时器判定）。
+    revealed: bool,
 }
 
 #[derive(Default)]
 pub struct OcrState {
     active: Mutex<Option<ActiveCapture>>,
+}
+
+#[cfg(windows)]
+const DWMWA_CLOAK: u32 = 13;
+
+#[cfg(windows)]
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(
+        hwnd: *mut std::ffi::c_void,
+        dw_attribute: u32,
+        pv_attribute: *const std::ffi::c_void,
+        cb_attribute: u32,
+    ) -> i32;
+}
+
+/// 通过 Win32 `DWMWA_CLOAK` 在桌面合成层原子隐藏或显露截图窗口：
+/// 处于 cloaked 状态时窗口可全速运行 WebView2 解码与双 rAF 渲染，同时屏幕完全不可见，
+/// 彻底避免首帧黑屏闪烁与关闭瞬间残影。
+#[cfg(windows)]
+fn set_window_cloaked(window: &WebviewWindow, cloaked: bool) -> bool {
+    let Ok(native) = window.hwnd() else {
+        return false;
+    };
+    let flag: i32 = if cloaked { 1 } else { 0 };
+    let hr = unsafe {
+        DwmSetWindowAttribute(
+            native.0,
+            DWMWA_CLOAK,
+            (&flag as *const i32).cast(),
+            std::mem::size_of::<i32>() as u32,
+        )
+    };
+    hr >= 0
+}
+
+#[cfg(not(windows))]
+fn set_window_cloaked(_window: &WebviewWindow, _cloaked: bool) -> bool {
+    false
+}
+
+/// 在已开启 DWM cloak 的前提下以不抢焦点方式唤醒窗口渲染（SW_SHOWNOACTIVATE），
+/// 保证 WebView2 正常执行图片解码和双 `requestAnimationFrame`，且不在屏幕上闪现。
+#[cfg(windows)]
+fn show_window_no_activate(window: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+    if let Ok(native) = window.hwnd() {
+        unsafe {
+            let _ = ShowWindow(HWND(native.0), SW_SHOWNOACTIVATE);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn show_window_no_activate(window: &WebviewWindow) {
+    let _ = window.show();
 }
 
 #[cfg(windows)]
@@ -554,13 +628,52 @@ fn restore_bar_after_capture(app: &AppHandle, show_result: bool, was_visible: bo
     }
 }
 
-fn close_capture_window(app: &AppHandle) {
+/// 先在 DWM 合成层隐身并隐藏窗口，再异步通知前端释放冻结帧缓冲，
+/// 彻底杜绝取消或完成截屏瞬间先清空图像导致的黑闪，同时支持下次复用无旧帧残留。
+fn hide_capture_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(CAPTURE_WINDOW) {
-        let _ = win.destroy();
+        let _ = set_window_cloaked(&win, true);
+        let _ = win.hide();
+        let _ = app.emit_to(CAPTURE_WINDOW, CAPTURE_SESSION_CLEAR_EVENT, ());
     }
 }
 
-/// 窗口被用户或系统意外关闭时释放截屏内存并恢复灵动岛显示。
+/// 原子显露截图选区窗口：校验会话 ID 匹配且未显露后解除 DWM cloak、确保可见并聚焦。
+fn reveal_capture_window_inner(app: &AppHandle, session_id: u64) -> bool {
+    let should_reveal = {
+        let Some(ocr_state) = app.try_state::<OcrState>() else {
+            return false;
+        };
+        let mut guard = ocr_state.active.lock().unwrap_or_else(|e| e.into_inner());
+        let active_id = guard.as_ref().map(|s| s.session_id);
+        let already_revealed = guard.as_ref().map(|s| s.revealed).unwrap_or(false);
+        if should_reveal_capture_session(active_id, already_revealed, session_id) {
+            if let Some(session) = guard.as_mut() {
+                session.revealed = true;
+            }
+            true
+        } else {
+            false
+        }
+    };
+    if !should_reveal {
+        return false;
+    }
+    if let Some(win) = app.get_webview_window(CAPTURE_WINDOW) {
+        let _ = win.show();
+        let _ = set_window_cloaked(&win, false);
+        let _ = win.set_focus();
+    }
+    true
+}
+
+/// 用户通过 Alt+F4 或系统关闭按钮关闭截图窗口时，按零黑闪顺序先隐身再恢复灵动岛。
+pub fn dismiss_capture_window(app: &AppHandle) {
+    hide_capture_window(app);
+    cleanup_capture_on_destroy(app);
+}
+
+/// 窗口被用户或系统意外销毁时释放截屏内存并恢复灵动岛显示。
 pub fn cleanup_capture_on_destroy(app: &AppHandle) {
     let Some(ocr_state) = app.try_state::<OcrState>() else {
         return;
@@ -582,9 +695,31 @@ pub fn cleanup_capture_on_destroy(app: &AppHandle) {
 
 #[tauri::command]
 pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
+    // 若当前已有进行中的截屏会话且窗口存活，已显露则直接聚焦，准备中则忽略重复触发。
+    {
+        let state = app.state::<OcrState>();
+        let active_info = state
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|s| s.revealed);
+        if let Some(revealed) = active_info {
+            if let Some(existing) = app.get_webview_window(CAPTURE_WINDOW) {
+                if revealed {
+                    let _ = existing.set_focus();
+                }
+                return Ok(());
+            }
+            // 窗口已意外销毁但状态残留，先清理再重新截屏。
+            cleanup_capture_on_destroy(&app);
+        }
+    }
+
+    // 若存在复用的截图窗口，截屏前务必确保其处于 cloaked + hidden 状态，避免被 BitBlt 拍入画面。
     if let Some(existing) = app.get_webview_window(CAPTURE_WINDOW) {
-        let _ = existing.set_focus();
-        return Ok(());
+        let _ = set_window_cloaked(&existing, true);
+        let _ = existing.hide();
     }
 
     let bar_was_visible = app
@@ -627,44 +762,90 @@ pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
             data_uri,
             bar_was_visible,
             bar_was_expanded,
+            revealed: false,
         });
     }
 
-    let build_res = WebviewWindowBuilder::new(&app, CAPTURE_WINDOW, WebviewUrl::App("index.html".into()))
-        .title("截图识字")
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .shadow(false)
-        .visible(false)
-        .focused(true)
-        .build();
+    let (window, reused) = if let Some(existing) = app.get_webview_window(CAPTURE_WINDOW) {
+        (existing, true)
+    } else {
+        let build_res =
+            WebviewWindowBuilder::new(&app, CAPTURE_WINDOW, WebviewUrl::App("index.html".into()))
+                .title("截图识字")
+                .decorations(false)
+                .transparent(true)
+                .background_color(tauri::window::Color(0, 0, 0, 0))
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .shadow(false)
+                .visible(false)
+                .focused(false)
+                .build();
 
-    let window = match build_res {
-        Ok(win) => win,
-        Err(error) => {
-            cleanup_capture_on_destroy(&app);
-            crate::log_warn!("创建截图选区窗口失败：{error}");
-            return Err("无法打开截图选区窗口".into());
+        match build_res {
+            Ok(win) => (win, false),
+            Err(error) => {
+                cleanup_capture_on_destroy(&app);
+                crate::log_warn!("创建截图选区窗口失败：{error}");
+                return Err("无法打开截图选区窗口".into());
+            }
         }
     };
 
-    // 显示截图选区窗口前先同步会议隐身状态；若同步失败则立即隐藏销毁窗口并中止显示。
+    // 显示截图选区窗口前先同步会议隐身状态；若同步失败则立即隐身销毁窗口并中止显示。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {
         crate::log_warn!("截图选区窗口同步屏幕共享隐藏失败，已中止显示：{error}");
+        let _ = set_window_cloaked(&window, true);
         let _ = window.hide();
         let _ = window.destroy();
         cleanup_capture_on_destroy(&app);
         return Err(format!("无法同步屏幕共享隐藏状态，已取消截图：{error}"));
     }
+
     let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(
         screen_x, screen_y,
     )));
     let _ = window.set_size(tauri::Size::Physical(PhysicalSize::new(width, height)));
-    let _ = window.show();
-    let _ = window.set_focus();
+
+    // 关键防黑闪机制：先通过 DWMWA_CLOAK 在合成层完全隐身，再以不抢焦点方式唤醒 WebView2 渲染；
+    // 窗口直到前端完成冻结帧解码与双 rAF 合成并调用 `confirm_capture_ready` 后才原子解除 cloak。
+    let cloaked = set_window_cloaked(&window, true);
+    if cloaked {
+        show_window_no_activate(&window);
+    }
+
+    if reused {
+        let _ = app.emit_to(
+            CAPTURE_WINDOW,
+            CAPTURE_SESSION_UPDATED_EVENT,
+            serde_json::json!({ "sessionId": session_id }),
+        );
+    }
+
+    // 安全超时兜底：若极端情况下前端未及时回报就绪，超时后自动显露，防止窗口卡死在不可见状态。
+    let fallback_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(CAPTURE_REVEAL_FALLBACK_MS)).await;
+        if reveal_capture_window_inner(&fallback_app, session_id) {
+            crate::log_warn!("截图选区窗口等待首帧就绪超时，已通过兜底机制显露（session={session_id}）");
+        }
+    });
+
     Ok(())
+}
+
+/// 前端完成冻结帧 `img.decode()` 与双 `requestAnimationFrame` GPU 合成后调用，原子显露截图窗口。
+#[tauri::command]
+pub fn confirm_capture_ready(
+    app: AppHandle,
+    window: WebviewWindow,
+    session_id: u64,
+) -> Result<bool, String> {
+    if window.label() != CAPTURE_WINDOW {
+        return Err("请在截图窗口确认就绪状态".into());
+    }
+    Ok(reveal_capture_window_inner(&app, session_id))
 }
 
 #[tauri::command]
@@ -692,8 +873,9 @@ pub fn cancel_screen_ocr(app: AppHandle, window: WebviewWindow) -> Result<(), St
     if window.label() != CAPTURE_WINDOW {
         return Err("请在截图窗口取消截图".into());
     }
+    // 必须先 cloak+hide 窗口再释放会话与恢复灵动岛，杜绝退出瞬间黑闪。
+    hide_capture_window(&app);
     cleanup_capture_on_destroy(&app);
-    close_capture_window(&app);
     Ok(())
 }
 
@@ -708,13 +890,14 @@ pub async fn run_screen_ocr(
         return Err("请在截图窗口发起识字".into());
     }
 
+    // 先原子隐身并隐藏截图窗口，再异步清空前端缓冲与执行裁剪识别，避免退出黑闪。
+    hide_capture_window(&app);
     let captured = app
         .state::<OcrState>()
         .active
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take();
-    close_capture_window(&app);
 
     let Some(session) = captured else {
         return Err("截图会话已关闭，请重新截图".into());
@@ -947,5 +1130,17 @@ mod tests {
         let (down, dw, dh) = prepare_bgra_for_ocr(&big, 3200, 1600);
         assert_eq!((dw, dh), (2500, 1250));
         assert_eq!(down.len(), 2500 * 1250 * 4);
+    }
+
+    #[test]
+    fn should_reveal_capture_session_enforces_exact_match_and_idempotency() {
+        // 无活跃会话时绝不显露
+        assert!(!should_reveal_capture_session(None, false, 1));
+        // 会话 ID 匹配且未显露时允许原子显露
+        assert!(should_reveal_capture_session(Some(7), false, 7));
+        // 已经显露过时幂等跳过，避免重复触发 focus/uncloak
+        assert!(!should_reveal_capture_session(Some(7), true, 7));
+        // 旧会话或错配会话 ID 必须拒绝，防止复用窗口竞态闪出旧帧
+        assert!(!should_reveal_capture_session(Some(8), false, 7));
     }
 }

@@ -1579,7 +1579,9 @@ pub fn run() {
                         return;
                     }
                     if window.label() == ocr::CAPTURE_WINDOW {
-                        ocr::cleanup_capture_on_destroy(app);
+                        // 拦截系统关闭（如 Alt+F4），先 cloak+hide 再清理并保留窗口复用，避免退出黑闪。
+                        api.prevent_close();
+                        ocr::dismiss_capture_window(app);
                         return;
                     }
                     // 关闭只隐藏，退出走托盘菜单。
@@ -1844,6 +1846,7 @@ pub fn run() {
             desktop_support::get_shortcuts,
             desktop_support::save_shortcuts,
             ocr::start_screen_ocr,
+            ocr::confirm_capture_ready,
             ocr::get_capture_session,
             ocr::cancel_screen_ocr,
             ocr::run_screen_ocr,

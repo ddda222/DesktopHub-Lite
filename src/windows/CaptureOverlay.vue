@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 
 interface CaptureSessionInfo {
   sessionId: number
@@ -12,10 +12,15 @@ interface CaptureSessionInfo {
 }
 
 const session = ref<CaptureSessionInfo | null>(null)
+const frameReady = ref(false)
 const errorText = ref('')
 const recognizing = ref(false)
 let cancelling = false
+let activeLoadToken = 0
+let unlistenUpdated: (() => void) | null = null
+let unlistenClear: (() => void) | null = null
 const canvasEl = ref<HTMLElement | null>(null)
+const frozenImgEl = ref<HTMLImageElement | null>(null)
 const drag = ref<{
   pointerId: number
   startX: number
@@ -118,7 +123,7 @@ function clampLocal(event: PointerEvent): { x: number; y: number; vw: number; vh
 }
 
 function beginDrag(event: PointerEvent): void {
-  if (recognizing.value || !session.value) return
+  if (recognizing.value || !session.value || !frameReady.value) return
   if (event.button === 2) {
     void cancel()
     return
@@ -184,6 +189,96 @@ function onKeyDown(event: KeyboardEvent): void {
   }
 }
 
+function waitTwoAnimationFrames(): Promise<void> {
+  return new Promise(resolve => {
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      clearTimeout(fallbackTimer)
+      resolve()
+    }
+    // 非 DWM 隐身兜底：若窗口处于隐藏态导致 rAF 被节流，90ms 后自动放行。
+    const fallbackTimer = setTimeout(finish, 90)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(finish)
+    })
+  })
+}
+
+async function decodeFrozenImage(img: HTMLImageElement | null, dataUri: string): Promise<void> {
+  if (img && typeof img.decode === 'function') {
+    try {
+      await img.decode()
+      return
+    } catch {
+      // 个别 WebView 时序下 DOM 节点尚未绑定完整源，回退到离屏 Image 解码。
+    }
+  }
+  await new Promise<void>(resolve => {
+    const probe = new Image()
+    probe.onload = () => resolve()
+    probe.onerror = () => resolve()
+    probe.src = dataUri
+  })
+}
+
+/**
+ * 窗口已在后端 cloak/hide 之后异步清空前端缓冲，防止下次复用闪现旧帧且释放大图内存。
+ */
+function clearSessionState(): void {
+  activeLoadToken += 1
+  frameReady.value = false
+  drag.value = null
+  recognizing.value = false
+  cancelling = false
+  errorText.value = ''
+  session.value = null
+}
+
+/**
+ * 拉取最新桌面冻结帧，完成 `img.decode()` 与双 `requestAnimationFrame` GPU 合成就绪后，
+ * 再显式通知 Rust 原子解除 `DWMWA_CLOAK` 并聚焦，彻底消除进入瞬间黑闪与旧帧残留。
+ */
+async function loadAndRevealSession(expectedSessionId?: number): Promise<void> {
+  const token = ++activeLoadToken
+  frameReady.value = false
+  drag.value = null
+  recognizing.value = false
+  cancelling = false
+  errorText.value = ''
+
+  let info: CaptureSessionInfo
+  try {
+    info = await invokeHost<CaptureSessionInfo>('get_capture_session')
+  } catch (error) {
+    if (token !== activeLoadToken) return
+    errorText.value = String(error)
+    return
+  }
+
+  if (token !== activeLoadToken) return
+  if (expectedSessionId !== undefined && info.sessionId !== expectedSessionId) return
+
+  session.value = info
+  await nextTick()
+  if (token !== activeLoadToken) return
+
+  await decodeFrozenImage(frozenImgEl.value, info.dataUri)
+  if (token !== activeLoadToken) return
+
+  frameReady.value = true
+  await nextTick()
+  await waitTwoAnimationFrames()
+  if (token !== activeLoadToken) return
+
+  try {
+    await invokeHost('confirm_capture_ready', { sessionId: info.sessionId })
+  } catch {
+    // 会话已取消或被新会话替代时忽略竞态错误
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', onKeyDown)
   if (!isDesktop) {
@@ -195,17 +290,26 @@ onMounted(async () => {
       screenX: 0,
       screenY: 0
     }
+    frameReady.value = true
     return
   }
-  try {
-    session.value = await invokeHost<CaptureSessionInfo>('get_capture_session')
-  } catch (error) {
-    errorText.value = String(error)
-  }
+
+  unlistenUpdated = await listenHost<{ sessionId?: number }>('capture-session-updated', (payload) => {
+    void loadAndRevealSession(payload?.sessionId)
+  })
+  unlistenClear = await listenHost<void>('capture-session-clear', () => {
+    clearSessionState()
+  })
+
+  await loadAndRevealSession()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
+  unlistenUpdated?.()
+  unlistenClear?.()
+  unlistenUpdated = null
+  unlistenClear = null
 })
 </script>
 
@@ -220,49 +324,58 @@ onBeforeUnmount(() => {
     @pointercancel="endDrag($event, true)"
     @contextmenu.prevent="cancel"
   >
-    <img v-if="session" class="frozen-screen" :src="session.dataUri" alt="" draggable="false" />
-    <div v-if="!maskRect" class="full-mask" aria-hidden="true" />
-    <!-- 4 块整数像素对齐矩形遮罩替代 9999px 大半径 box-shadow，避免超大阴影合成开销与小数缩放细缝 -->
-    <template v-else>
+    <img
+      v-if="session"
+      ref="frozenImgEl"
+      class="frozen-screen"
+      :src="session.dataUri"
+      alt=""
+      draggable="false"
+    />
+    <template v-if="frameReady">
+      <div v-if="!maskRect" class="full-mask" aria-hidden="true" />
+      <!-- 4 块整数像素对齐矩形遮罩替代 9999px 大半径 box-shadow，避免超大阴影合成开销与小数缩放细缝 -->
+      <template v-else>
+        <div
+          class="mask-part"
+          :style="{ left: '0px', top: '0px', right: '0px', height: `${maskRect.top}px` }"
+          aria-hidden="true"
+        />
+        <div
+          class="mask-part"
+          :style="{ left: '0px', top: `${maskRect.bottom}px`, right: '0px', bottom: '0px' }"
+          aria-hidden="true"
+        />
+        <div
+          class="mask-part"
+          :style="{ left: '0px', top: `${maskRect.top}px`, width: `${maskRect.left}px`, height: `${maskRect.height}px` }"
+          aria-hidden="true"
+        />
+        <div
+          class="mask-part"
+          :style="{ left: `${maskRect.right}px`, top: `${maskRect.top}px`, right: '0px', height: `${maskRect.height}px` }"
+          aria-hidden="true"
+        />
+      </template>
       <div
-        class="mask-part"
-        :style="{ left: '0px', top: '0px', right: '0px', height: `${maskRect.top}px` }"
-        aria-hidden="true"
-      />
-      <div
-        class="mask-part"
-        :style="{ left: '0px', top: `${maskRect.bottom}px`, right: '0px', bottom: '0px' }"
-        aria-hidden="true"
-      />
-      <div
-        class="mask-part"
-        :style="{ left: '0px', top: `${maskRect.top}px`, width: `${maskRect.left}px`, height: `${maskRect.height}px` }"
-        aria-hidden="true"
-      />
-      <div
-        class="mask-part"
-        :style="{ left: `${maskRect.right}px`, top: `${maskRect.top}px`, right: '0px', height: `${maskRect.height}px` }"
-        aria-hidden="true"
-      />
-    </template>
-    <div
-      v-if="boxRect"
-      class="selection-box"
-      :style="{
-        left: `${boxRect.left}px`,
-        top: `${boxRect.top}px`,
-        width: `${boxRect.width}px`,
-        height: `${boxRect.height}px`
-      }"
-    >
-      <span v-if="pixelBadge" class="size-badge" :class="badgePlacementClass">{{ pixelBadge }}</span>
-    </div>
+        v-if="boxRect"
+        class="selection-box"
+        :style="{
+          left: `${boxRect.left}px`,
+          top: `${boxRect.top}px`,
+          width: `${boxRect.width}px`,
+          height: `${boxRect.height}px`
+        }"
+      >
+        <span v-if="pixelBadge" class="size-badge" :class="badgePlacementClass">{{ pixelBadge }}</span>
+      </div>
 
-    <div class="hint-pill" role="status" aria-live="polite">
-      <template v-if="recognizing">正在识别框选区域的文字…</template>
-      <template v-else-if="errorText">{{ errorText }} · 右键或按 Esc 退出</template>
-      <template v-else>拖拉框选文字区域，松手即识字 · 右键或 Esc 取消</template>
-    </div>
+      <div class="hint-pill" role="status" aria-live="polite">
+        <template v-if="recognizing">正在识别框选区域的文字…</template>
+        <template v-else-if="errorText">{{ errorText }} · 右键或按 Esc 退出</template>
+        <template v-else>拖拉框选文字区域，松手即识字 · 右键或 Esc 取消</template>
+      </div>
+    </template>
   </main>
 </template>
 
@@ -274,7 +387,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   cursor: crosshair;
   user-select: none;
-  background: #000;
+  background: transparent;
 }
 .frozen-screen {
   display: block;
