@@ -530,6 +530,24 @@ test('设置页极简重构守护：无中二标题、无三重蓝框、外观�
   )
 })
 
+test('贴顶刘海 + 左侧竖轨下微信提醒条回归守护：强制归零 50% 偏移且不裁切右侧按钮', () => {
+  const controlsCss = readFileSync(new URL('../src/features/island/styles/island-controls.css', import.meta.url), 'utf8')
+  const notchRuleIdx = controlsCss.indexOf('.island.shape-notch .expanded-content .attention-strip {')
+  const railResetMatch = controlsCss.match(
+    /\.island\s+\.expanded-content\s+\.island-body-main\.is-rail-main\s*>\s*\.attention-strip,\s*\.island\.shape-notch\s+\.expanded-content\s+\.island-body-main\.is-rail-main\s*>\s*\.attention-strip\s*\{[\s\S]*?\}/
+  )
+  assert.ok(notchRuleIdx > 0, '应存在 shape-notch 微信提醒条基准规则')
+  assert.ok(railResetMatch, 'island-controls.css 必须显式包含竖轨模式下微信提醒条归零偏移规则')
+  assert.ok(
+    controlsCss.indexOf(railResetMatch[0]) > notchRuleIdx,
+    '竖轨归零偏移规则必须位于 shape-notch 规则之后，确保覆盖生效'
+  )
+  assert.ok(railResetMatch[0].includes('left: 0;'), '必须显式重置 left: 0')
+  assert.ok(railResetMatch[0].includes('margin-left: 0;'), '必须显式重置 margin-left: 0')
+  assert.ok(railResetMatch[0].includes('translate: none;'), '必须显式重置 translate: none')
+  assert.ok(railResetMatch[0].includes('width: 100%;'), '必须显式铺满 100% 宽度')
+})
+
 test('设置页「导航形态」极简控件：无搜索框、无说明文字、三档分段直连 setIslandNavLayout', () => {
   const desktopFeaturesSrc = readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
   const navBlockMatch = desktopFeaturesSrc.match(/data-setting-anchor="nav-layout-selector"[\s\S]*?<\/div>/)

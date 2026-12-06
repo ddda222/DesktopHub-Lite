@@ -368,6 +368,14 @@
 .island.shape-notch .expanded-content .attention-strip {
   left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2);
 }
+/* 贴顶刘海/标准形态 + 左侧竖轨模式下，微信提醒条已在 .is-rail-main 内流式排版，必须清除 50% 居中偏移防右侧按钮被裁切 */
+.island .expanded-content .island-body-main.is-rail-main > .attention-strip,
+.island.shape-notch .expanded-content .island-body-main.is-rail-main > .attention-strip {
+  left: 0;
+  margin-left: 0;
+  translate: none;
+  width: 100%;
+}
 .island.shape-split .is-split-card .expanded-content .attention-strip {
   left: 0; margin-left: 0; translate: none; width: 100%;
 }
@@ -1154,9 +1162,35 @@
 .island.shape-notch:not(.tucked) > .attention-dot,
 .island.shape-split:not(.tucked) .island-top-shell > .attention-dot { right: calc(var(--ear-right) + 12px); }
 .island.shape-notch.expanded > .attention-dot { right: calc(var(--ear-right) + 16px); }
-.island .attention-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 12px; border-radius: 12px; background: var(--surface-2); font-size: 12px; }
-.island .attention-strip > span { flex: 1; }
-.island .attention-strip button { padding: 5px 8px; border-radius: 8px; background: var(--hover); }
+.island .attention-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.island .attention-strip > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.island .attention-strip button {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--hover);
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
 
 /* 采用对称安全出血带保护全部功能页的按钮发光、状态蓝点光晕、聚焦环与像素 3D 硬阴影，底部预留空间避免分页条与底部拉条热区重叠。 */
 .island .feature-pane { max-height: 430px; padding: 4px 6px 14px; margin: -4px -6px -2px; overflow-y: auto; overflow-x: hidden; --r-chip: 8px; --r-tile: 10px; }
