@@ -145,6 +145,43 @@ fn normalize_process_name(name: &str) -> String {
     base.to_ascii_lowercase()
 }
 
+/// 提取进程名主体（忽略路径前缀、大小写以及可选 `.exe` 后缀）。
+fn process_name_stem(name: &str) -> String {
+    let normalized = normalize_process_name(name);
+    normalized
+        .strip_suffix(".exe")
+        .unwrap_or(&normalized)
+        .to_string()
+}
+
+/// 判断实际进程名与扫描记录的期望进程名是否一致（忽略大小写、路径前缀与可选 `.exe` 后缀差异）。
+pub fn process_names_match(actual_name: &str, expected_name: &str) -> bool {
+    let actual = process_name_stem(actual_name);
+    let expected = process_name_stem(expected_name);
+    !actual.is_empty() && !expected.is_empty() && actual == expected
+}
+
+/// 杀进程前二次核验进程名，防止原进程已退出且 PID 被系统复用给其他进程导致误杀。
+/// 未传入 `expected_process_name` 时保持向后兼容，直接放行。
+pub fn verify_expected_process_name(
+    pid: u32,
+    actual_name: &str,
+    expected_process_name: Option<&str>,
+) -> Result<(), String> {
+    let Some(expected) = expected_process_name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(());
+    };
+    if !process_names_match(actual_name, expected) {
+        return Err(format!(
+            "PID {pid} 当前进程为 {actual_name}，与扫描记录的 {expected} 不一致（PID 可能已被系统复用），已取消结束操作，请刷新列表后重试"
+        ));
+    }
+    Ok(())
+}
+
 /// 判断给定 PID 或进程名是否属于禁止误杀的系统核心进程 / 本应用自身进程。
 pub fn is_protected_process(pid: u32, process_name: &str, self_pid: u32) -> bool {
     if pid == 0 || pid == 4 || pid == self_pid {
@@ -567,14 +604,21 @@ fn lookup_process_name_by_pid(pid: u32) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn kill_port_process_sync(pid: u32) -> Result<String, String> {
+fn kill_port_process_sync(
+    pid: u32,
+    expected_process_name: Option<&str>,
+) -> Result<String, String> {
     let self_pid = std::process::id();
-    let process_name = lookup_process_name_by_pid(pid).unwrap_or_default();
-    check_kill_guard(pid, &process_name, self_pid)?;
-
-    if process_name.is_empty() {
-        return Err(format!("进程 PID {pid} 已不存在或已退出"));
+    if pid == 0 || pid == 4 || pid == self_pid {
+        check_kill_guard(pid, expected_process_name.unwrap_or_default(), self_pid)?;
     }
+    let Some(process_name) =
+        lookup_process_name_by_pid(pid).filter(|name| !name.trim().is_empty())
+    else {
+        return Err(format!("该进程已退出（PID {pid}）"));
+    };
+    check_kill_guard(pid, &process_name, self_pid)?;
+    verify_expected_process_name(pid, &process_name, expected_process_name)?;
 
     let taskkill = system32_exe("taskkill.exe");
     let args = vec!["/PID".into(), pid.to_string(), "/T".into(), "/F".into()];
@@ -599,7 +643,10 @@ fn kill_port_process_sync(pid: u32) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn kill_port_process_sync(_pid: u32) -> Result<String, String> {
+fn kill_port_process_sync(
+    _pid: u32,
+    _expected_process_name: Option<&str>,
+) -> Result<String, String> {
     Err("当前系统暂不支持本地端口结束操作".into())
 }
 
@@ -611,12 +658,17 @@ pub async fn list_listening_ports() -> Result<Vec<ListeningPortEntry>, String> {
         .map_err(|_| "端口扫描任务被中断".to_string())?
 }
 
-/// 安全结束指定监听端口对应的进程（内置系统核心进程与自身进程强保护）。
+/// 安全结束指定监听端口对应的进程（内置系统核心进程、自身进程强保护与进程名防 PID 复用二次核验）。
 #[tauri::command]
-pub async fn kill_port_process(pid: u32) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || kill_port_process_sync(pid))
-        .await
-        .map_err(|_| "结束进程任务被中断".to_string())?
+pub async fn kill_port_process(
+    pid: u32,
+    expected_process_name: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        kill_port_process_sync(pid, expected_process_name.as_deref())
+    })
+    .await
+    .map_err(|_| "结束进程任务被中断".to_string())?
 }
 
 #[cfg(test)]
@@ -746,5 +798,23 @@ Active Connections
         assert_eq!(entries[2].port, 135);
         assert!(!entries[2].is_dev_likely);
         assert!(entries[2].protected);
+    }
+
+    #[test]
+    fn verify_expected_process_name_matches_case_and_exe_suffix_and_blocks_pid_reuse() {
+        assert!(process_names_match("Node.EXE", "node"));
+        assert!(process_names_match("C:\\Program Files\\nodejs\\node.exe", "node.exe"));
+        assert!(process_names_match("python", "PYTHON.exe"));
+        assert!(!process_names_match("chrome.exe", "node.exe"));
+        assert!(!process_names_match("", "node.exe"));
+
+        // 匹配或未传期望进程名时放行
+        assert!(verify_expected_process_name(12345, "node.exe", Some("Node")).is_ok());
+        assert!(verify_expected_process_name(12345, "node.exe", None).is_ok());
+        assert!(verify_expected_process_name(12345, "node.exe", Some("   ")).is_ok());
+
+        // PID 复用为其他进程时必须拒绝强杀并给出中文安全提示
+        let err = verify_expected_process_name(12345, "postgres.exe", Some("node.exe")).unwrap_err();
+        assert!(err.contains("postgres.exe") && err.contains("node.exe") && err.contains("复用"));
     }
 }

@@ -28,6 +28,7 @@ const inlineStatus = ref<{ tone: 'info' | 'error'; text: string } | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let statusTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
+let pendingRefresh = false
 
 const devCount = computed(() => entries.value.filter(item => item.isDevLikely).length)
 const filteredPorts = computed(() => filterListeningPorts(entries.value, devOnly.value, query.value))
@@ -41,24 +42,39 @@ function setInlineStatus(text: string, tone: 'info' | 'error' = 'info'): void {
 }
 
 async function refreshPorts(): Promise<void> {
-  if (loading.value) return
+  if (loading.value) {
+    // 正在扫描时收到新的刷新请求（例如刚结束某进程），标记排队待本轮结束后立即补刷
+    pendingRefresh = true
+    return
+  }
   loading.value = true
   confirmKillPid.value = null
   try {
-    if (!isDesktop) {
-      entries.value = [...MOCK_LISTENING_PORTS]
-      return
-    }
-    const list = await invokeHost<ListeningPortEntry[]>('list_listening_ports')
-    if (!disposed) {
-      entries.value = list
-    }
+    do {
+      pendingRefresh = false
+      if (!isDesktop) {
+        entries.value = [...MOCK_LISTENING_PORTS]
+        continue
+      }
+      const list = await invokeHost<ListeningPortEntry[]>('list_listening_ports')
+      if (!disposed) {
+        entries.value = list
+      }
+    } while (pendingRefresh && !disposed)
   } catch (error) {
     if (!disposed) {
       setInlineStatus(error instanceof Error ? error.message : String(error), 'error')
     }
   } finally {
-    if (!disposed) loading.value = false
+    if (!disposed) {
+      loading.value = false
+      if (pendingRefresh) {
+        pendingRefresh = false
+        void refreshPorts()
+      }
+    } else {
+      pendingRefresh = false
+    }
   }
 }
 
@@ -113,7 +129,10 @@ async function confirmKill(entry: ListeningPortEntry): Promise<void> {
       setInlineStatus(`已模拟结束 ${entry.processName}（PID ${entry.pid}）`)
       return
     }
-    const msg = await invokeHost<string>('kill_port_process', { pid: entry.pid })
+    const msg = await invokeHost<string>('kill_port_process', {
+      pid: entry.pid,
+      expectedProcessName: entry.processName
+    })
     if (!disposed) {
       setInlineStatus(msg)
       await refreshPorts()
@@ -133,6 +152,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposed = true
+  pendingRefresh = false
   clearTimeout(copiedTimer)
   clearTimeout(statusTimer)
 })

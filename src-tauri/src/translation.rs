@@ -239,6 +239,29 @@ async fn completion_text(request: reqwest::RequestBuilder, result_name: &str) ->
     Ok(output.to_owned())
 }
 
+/// 构造发往主岛胶囊的反馈载荷：
+/// - 仅当请求来源于主岛窗口（`bar`）时发送反馈，独立翻译窗自身已有完整状态展示，不打扰主岛；
+/// - 翻译模式保持既有反馈码 `"translated"` / `"translation-error"` 兼容；
+/// - 快问模式利用前端支持的 `{ kind, label }` 对象载荷精准展示「回答完成」/「提问失败」。
+fn bar_feedback_payload(window_label: &str, is_ask: bool, succeeded: bool) -> Option<Value> {
+    if window_label != crate::windows::BAR {
+        return None;
+    }
+    if is_ask {
+        Some(if succeeded {
+            json!({ "kind": "translated", "label": "回答完成" })
+        } else {
+            json!({ "kind": "translation-error", "label": "提问失败" })
+        })
+    } else {
+        Some(if succeeded {
+            json!("translated")
+        } else {
+            json!("translation-error")
+        })
+    }
+}
+
 #[tauri::command]
 pub async fn translate_text(
     app: AppHandle,
@@ -287,10 +310,8 @@ pub async fn translate_text(
         is_current
     };
     if !is_current { return Err(cancel_msg.into()); }
-    if result.is_ok() {
-        let _ = app.emit_to(crate::windows::BAR, "island-feedback", "translated");
-    } else {
-        let _ = app.emit_to(crate::windows::BAR, "island-feedback", "translation-error");
+    if let Some(payload) = bar_feedback_payload(window.label(), is_ask, result.is_ok()) {
+        let _ = app.emit_to(crate::windows::BAR, "island-feedback", payload);
     }
     result
 }
@@ -398,5 +419,33 @@ mod tests {
         assert_eq!(ask_msgs[1]["role"], "user");
         assert_eq!(ask_msgs[2]["role"], "assistant");
         assert_eq!(ask_msgs[3]["content"], "能举个借用例子吗？");
+    }
+
+    #[test]
+    fn bar_feedback_isolates_independent_windows_and_distinguishes_quick_ask() {
+        // 独立翻译窗或悬浮窗发起的请求绝不向主岛发送胶囊提示
+        assert_eq!(bar_feedback_payload(crate::windows::TRANSLATE, false, true), None);
+        assert_eq!(bar_feedback_payload(crate::windows::TRANSLATE, true, false), None);
+        assert_eq!(bar_feedback_payload(crate::windows::POP, false, true), None);
+
+        // 主岛翻译模式沿用兼容反馈码
+        assert_eq!(
+            bar_feedback_payload(crate::windows::BAR, false, true),
+            Some(json!("translated"))
+        );
+        assert_eq!(
+            bar_feedback_payload(crate::windows::BAR, false, false),
+            Some(json!("translation-error"))
+        );
+
+        // 主岛快问模式精准区分回答完成与提问失败文案
+        assert_eq!(
+            bar_feedback_payload(crate::windows::BAR, true, true),
+            Some(json!({ "kind": "translated", "label": "回答完成" }))
+        );
+        assert_eq!(
+            bar_feedback_payload(crate::windows::BAR, true, false),
+            Some(json!({ "kind": "translation-error", "label": "提问失败" }))
+        );
     }
 }
