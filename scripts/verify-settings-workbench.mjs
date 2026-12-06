@@ -524,6 +524,10 @@ test('设置页极简重构守护：无中二标题、无三重蓝框、外观�
     /\.settings-ui\.is-standalone\s+\.win\s*\{[\s\S]*?border-radius:\s*0/.test(settingsCss),
     '独立设置窗根容器应归零 border-radius 防止双层圆角套壳'
   )
+  assert.ok(
+    /\.settings-ui\s+\.win\s*\{[\s\S]*?grid-template-rows:\s*minmax\(0,\s*1fr\)/.test(settingsCss),
+    '设置窗主网格应限定 grid-template-rows: minmax(0, 1fr) 确保仅右侧内容区内部滚动'
+  )
 })
 
 test('设置页「导航形态」极简控件：无搜索框、无说明文字、三档分段直连 setIslandNavLayout', () => {
