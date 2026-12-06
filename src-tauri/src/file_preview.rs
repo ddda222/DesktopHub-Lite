@@ -541,4 +541,49 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn reads_chinese_and_special_char_paths_across_formats() {
+        let dir = std::env::temp_dir().join(format!("dh-ql-中文 路径 (2026)-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let md_path = dir.join("elder-ui_暂存区更改清单_2026-11-15 (最终版).md");
+        std::fs::write(&md_path, "# 暂存区清单\n- [x] 修复快速预览\n").unwrap();
+        let md_preview = read_preview(&md_path).unwrap();
+        assert_eq!(md_preview.kind, "text");
+        assert!(md_preview.text.as_deref().unwrap_or("").contains("修复快速预览"));
+
+        let pdf_path = dir.join("说明 文档 #1.pdf");
+        std::fs::write(&pdf_path, b"%PDF-1.4\n%%EOF\n").unwrap();
+        let pdf_preview = read_preview(&pdf_path).unwrap();
+        assert_eq!(pdf_preview.kind, "pdf");
+        assert_eq!(pdf_preview.mime.as_deref(), Some("application/pdf"));
+        assert!(pdf_preview.data_uri.as_deref().unwrap_or("").starts_with("data:application/pdf;base64,"));
+
+        let docx_path = dir.join("需求 说明书.docx");
+        std::fs::write(&docx_path, b"PK\x03\x04dummy-docx").unwrap();
+        let docx_preview = read_preview(&docx_path).unwrap();
+        assert_eq!(docx_preview.kind, "docx");
+        assert!(docx_preview.data_uri.as_deref().unwrap_or("").starts_with("data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,"));
+
+        let png_path = dir.join("截图 预览.png");
+        std::fs::write(&png_path, b"\x89PNG\r\n\x1a\n").unwrap();
+        let png_preview = read_preview(&png_path).unwrap();
+        assert_eq!(png_preview.kind, "image");
+        assert!(png_preview.data_uri.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+
+        let audio_path = dir.join("语音 备忘.mp3");
+        std::fs::write(&audio_path, b"ID3dummy").unwrap();
+        let audio_preview = read_preview(&audio_path).unwrap();
+        assert_eq!(audio_preview.kind, "audio");
+        assert!(audio_preview.data_uri.as_deref().unwrap_or("").starts_with("data:audio/mpeg;base64,"));
+
+        let video_path = dir.join("录屏 演示.mp4");
+        std::fs::write(&video_path, b"\x00\x00\x00\x18ftypmp42").unwrap();
+        let video_preview = read_preview(&video_path).unwrap();
+        assert_eq!(video_preview.kind, "video");
+        assert!(video_preview.data_uri.as_deref().unwrap_or("").starts_with("data:video/mp4;base64,"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

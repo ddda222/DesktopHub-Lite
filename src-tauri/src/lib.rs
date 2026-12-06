@@ -1562,7 +1562,7 @@ pub fn run() {
             let app = window.app_handle();
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
-                    if window.label().starts_with("image-preview-") { return; }
+                    if window.label().starts_with("image-preview-") || window.label() == quick_look::QUICK_LOOK_LABEL { return; }
                     if window.label() == ocr::CAPTURE_WINDOW {
                         ocr::cleanup_capture_on_destroy(app);
                         return;
@@ -1674,6 +1674,7 @@ pub fn run() {
             file_preview::open_shelf_file,
             quick_look::open_quick_look,
             quick_look::quick_look_target,
+            quick_look::quick_look_get_initial,
             file_shelf::pick_shelf_files,
             file_shelf::reveal_shelf_file,
             file_shelf::drag_shelf_files,

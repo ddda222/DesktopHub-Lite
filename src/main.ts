@@ -9,7 +9,8 @@
  * 浏览器里没有这些窗口，`windowLabel` 是 'browser'，退回单页样稿。
  */
 import { createApp, type Component } from 'vue'
-import { isDesktop, windowLabel, resolveWindowLabel } from '@/lib/desktop/desktop'
+import { isDesktop, readUiState, windowLabel, resolveWindowLabel } from '@/lib/desktop/desktop'
+import { normalizeThemeMode } from '@/lib/themes'
 import * as store from './store'
 
 type RootLoader = () => Promise<{ default: Component }>
@@ -51,7 +52,14 @@ async function mountWindow(): Promise<void> {
     return module.default
   })
   try {
-    if (shell !== 'image-preview' && shell !== 'capture') await store.bootstrap()
+    if (shell === 'quick-look') {
+      // Quick Look 独立窗口只需同步主题与减少动画偏好，避免冷启动拉取剪贴板/应用全量数据造成延迟。
+      const ui = await readUiState()
+      store.state.settings.theme = normalizeThemeMode(ui.theme)
+      store.state.ui.islandReducedMotion = Boolean(ui.islandReducedMotion)
+    } else if (shell !== 'image-preview' && shell !== 'capture') {
+      await store.bootstrap()
+    }
   } finally {
     createApp(await loading).mount('#app')
   }

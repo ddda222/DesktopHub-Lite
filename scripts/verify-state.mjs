@@ -2074,4 +2074,65 @@ await test('任务三至八回归：展开态顶部零状态文案、三态宽�
   const mdHtml = fmtApi.renderSimpleMarkdownHtml('# 标题\n- [x] 已完成\n> 引用')
   assert.ok(mdHtml.includes('<h1>标题</h1>') && mdHtml.includes('☑ 已完成') && mdHtml.includes('<blockquote>引用</blockquote>'))
 })
+
+await test('桌面端 Quick Look 权限配置、CSP 全格式放行与多窗口同步契约', () => {
+  // 1) Tauri v2 capabilities 必须覆盖 quick-look 窗口并开放事件监听与关闭权限
+  const capabilities = JSON.parse(
+    fs.readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8')
+  )
+  assert.ok(Array.isArray(capabilities.windows) && capabilities.windows.includes('quick-look'), 'capabilities 必须包含 quick-look 窗口')
+  for (const perm of ['core:default', 'core:window:allow-close', 'core:event:allow-listen', 'core:event:allow-unlisten']) {
+    assert.ok(capabilities.permissions.includes(perm), `capabilities 缺少必要权限 ${perm}`)
+  }
+
+  // 2) Tauri CSP 必须放行 PDF (frame-src/object-src/child-src) 与音视频 (media-src) 及图片的 blob:/data:
+  const tauriConf = JSON.parse(
+    fs.readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8')
+  )
+  const csp = String(tauriConf?.app?.security?.csp ?? '')
+  for (const clause of [
+    "img-src 'self' data: blob:",
+    "media-src 'self' data: blob:",
+    "frame-src 'self' blob: data:",
+    "object-src 'self' blob: data:",
+    "child-src 'self' blob: data:"
+  ]) {
+    assert.ok(csp.includes(clause), `tauri.conf.json CSP 缺少放行策略：${clause}`)
+  }
+
+  // 3) QuickLookWindow 源码契约：原子冷启动、主题同步、实时切换、加载态兜底
+  const qlWindowSource = fs.readFileSync(new URL('../src/windows/QuickLookWindow.vue', import.meta.url), 'utf8')
+  assert.ok(qlWindowSource.includes('quick_look_get_initial'), 'QuickLookWindow 应调用 quick_look_get_initial 原子拉取目标与列表')
+  assert.ok(qlWindowSource.includes("listenHost<string>('quick-look-select'"), 'QuickLookWindow 应监听 quick-look-select 实时切换')
+  assert.ok(qlWindowSource.includes("listenHost('file-shelf-changed'"), 'QuickLookWindow 应监听 file-shelf-changed 同步中转列表')
+  assert.ok(qlWindowSource.includes('onUiState(syncTheme)'), 'QuickLookWindow 应订阅 ui-state 实时同步主题')
+  assert.ok(qlWindowSource.includes('<HubMotionConfig>'), 'QuickLookWindow 应包裹 HubMotionConfig')
+  assert.ok(qlWindowSource.includes('v-else-if="initializing"'), 'QuickLookWindow 冷启动期间不应闪现空状态')
+
+  // 4) resolveQuickLookTarget 目标解析与缺失回退纯函数单测
+  const shelfTs = fs.readFileSync(new URL('../src/features/files/shelf.ts', import.meta.url), 'utf8')
+  const shelfApi = subject(['resolveQuickLookTarget'], {}, '', shelfTs)
+  const sampleEntries = [
+    { id: 'id-1', path: 'C:\\测试\\elder-ui_暂存区更改清单_2026-11-15.md', name: 'elder-ui_暂存区更改清单_2026-11-15.md', isDir: false, available: true },
+    { id: 'id-2', path: 'C:\\测试\\说明 文档 #1.pdf', name: '说明 文档 #1.pdf', isDir: false, available: true }
+  ]
+  assert.equal(shelfApi.resolveQuickLookTarget(sampleEntries, 'id-2')?.id, 'id-2')
+  assert.equal(shelfApi.resolveQuickLookTarget(sampleEntries, '  id-1  ')?.id, 'id-1')
+  assert.equal(shelfApi.resolveQuickLookTarget(sampleEntries, 'missing-id')?.id, 'id-1')
+  assert.equal(shelfApi.resolveQuickLookTarget(sampleEntries, null)?.id, 'id-1')
+  assert.equal(shelfApi.resolveQuickLookTarget([], 'id-1'), null)
+
+  // 5) 中文/空格/特殊字符文件名识别与 base64 解码单测
+  const fmtSource = fs.readFileSync(new URL('../src/features/files/filePreviewFormat.ts', import.meta.url), 'utf8')
+  const fmtMod = ts.transpileModule(fmtSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const fmtCtx = { exports: {}, atob: (s) => Buffer.from(s, 'base64').toString('binary') }
+  vm.runInNewContext(fmtMod, fmtCtx)
+  const fmtApi = fmtCtx.exports
+  assert.equal(fmtApi.detectPreviewCategory('elder-ui_暂存区更改清单_2026-11-15 (终版).md').kind, 'text')
+  assert.equal(fmtApi.detectPreviewCategory('财务 报表 #2026.xlsx').kind, 'spreadsheet')
+  assert.equal(fmtApi.detectPreviewCategory('规格 说明书 (v2).docx').kind, 'docx')
+  assert.equal(fmtApi.detectPreviewCategory('合同 扫描件 #1.pdf').kind, 'pdf')
+  const decoded = new Uint8Array(fmtApi.base64DataUriToArrayBuffer('data:application/pdf;base64,JVBERi0xLjQ='))
+  assert.equal(Buffer.from(decoded).toString('utf8'), '%PDF-1.4')
+})
 if(failed)process.exitCode=1

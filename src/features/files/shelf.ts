@@ -10,7 +10,7 @@ import {
 
 export type { FilePreview, FilePreviewKind, SheetPreview }
 export interface ShelfItem { id: string; path: string; name: string; isDir: boolean; available: boolean }
-interface ShelfSnapshot { entries: ShelfItem[]; undoCount: number }
+export interface ShelfSnapshot { entries: ShelfItem[]; undoCount: number }
 
 export const shelf = reactive({
   entries: [] as ShelfItem[],
@@ -102,6 +102,24 @@ function applySnapshot(result: ShelfSnapshot): void {
   if (shelf.previewItem && !result.entries.some(item => item.id === shelf.previewItem?.id)) {
     closeShelfPreview()
   }
+}
+
+/** 直接灌入宿主返回的中转站快照（供 Quick Look 原子冷启动复用，避免重复 IPC 往返）。 */
+export function hydrateShelfSnapshot(result: ShelfSnapshot): void {
+  ++refreshSeq
+  shelf.error = ''
+  applySnapshot(result)
+}
+
+/** 按指定 ID 解析 Quick Look 应展示的中转条目，缺失时优雅回退至首项。 */
+export function resolveQuickLookTarget(entries: ShelfItem[], targetId: string | null): ShelfItem | null {
+  if (!entries.length) return null
+  const trimmed = targetId?.trim() ?? ''
+  if (trimmed) {
+    const exact = entries.find(item => item.id === trimmed)
+    if (exact) return exact
+  }
+  return entries[0] ?? null
 }
 
 export async function refreshShelf(): Promise<void> {

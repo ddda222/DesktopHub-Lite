@@ -55,6 +55,7 @@ const docxHtml = ref('')
 const docxLoading = ref(false)
 const docxError = ref('')
 const pdfBlobUrl = ref('')
+const mediaBlobUrl = ref('')
 const pdfZoom = ref(100)
 
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -66,6 +67,7 @@ function clearActiveBlobUrl(): void {
     activeBlobUrl = null
   }
   pdfBlobUrl.value = ''
+  mediaBlobUrl.value = ''
 }
 
 function flashCopied(label: string): void {
@@ -146,6 +148,8 @@ const pdfFrameSrc = computed(() => {
   return `${pdfBlobUrl.value}#zoom=${pdfZoom.value}`
 })
 
+const mediaSrc = computed(() => mediaBlobUrl.value || props.preview?.dataUri || undefined)
+
 watch(
   () => [props.item.id, props.preview?.kind, props.preview?.dataUri, props.preview?.html] as const,
   async ([_id, kind, dataUri, html]) => {
@@ -170,6 +174,20 @@ watch(
           pdfBlobUrl.value = activeBlobUrl
         } catch {
           pdfBlobUrl.value = dataUri
+        }
+      }
+      return
+    }
+
+    if ((kind === 'audio' || kind === 'video') && dataUri) {
+      if (dataUri.startsWith('blob:')) {
+        mediaBlobUrl.value = dataUri
+      } else if (dataUri.startsWith('data:')) {
+        try {
+          activeBlobUrl = base64DataUriToBlobUrl(dataUri, props.preview?.mime || 'application/octet-stream')
+          mediaBlobUrl.value = activeBlobUrl
+        } catch {
+          mediaBlobUrl.value = dataUri
         }
       }
       return
@@ -511,12 +529,12 @@ onBeforeUnmount(() => {
             class="ql-video"
             controls
             preload="metadata"
-            :src="preview.dataUri ?? undefined"
+            :src="mediaSrc"
           />
           <div v-else class="ql-audio-card">
             <span class="ql-audio-icon"><Icon name="volume" :size="28" /></span>
             <strong>{{ item.name }}</strong>
-            <audio class="ql-audio" controls preload="metadata" :src="preview.dataUri ?? undefined" />
+            <audio class="ql-audio" controls preload="metadata" :src="mediaSrc" />
           </div>
         </div>
 

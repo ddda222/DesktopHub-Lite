@@ -317,10 +317,12 @@ export function base64DataUriToBlobUrl(dataUri: string, fallbackMime = 'applicat
   return URL.createObjectURL(new Blob([buffer], { type: mime }))
 }
 
-/** 通过按需懒加载 mammoth 将 .docx ArrayBuffer 转为安全阅读 HTML。 */
+/** 通过按需懒加载 mammoth 将 .docx ArrayBuffer 转为安全阅读 HTML（兼容 ESM/CJS 与 UMD 全局挂载）。 */
 export async function convertDocxBufferToHtml(arrayBuffer: ArrayBuffer): Promise<string> {
-  const mammothMod = await import('mammoth/mammoth.browser.min.js')
-  const converter = mammothMod.convertToHtml ?? mammothMod.default?.convertToHtml
+  type MammothApi = { convertToHtml?: (input: { arrayBuffer: ArrayBuffer }) => Promise<{ value: string }> }
+  const mammothMod = (await import('mammoth/mammoth.browser.min.js')) as MammothApi & { default?: MammothApi }
+  const globalMammoth = (globalThis as { mammoth?: MammothApi }).mammoth
+  const converter = mammothMod.convertToHtml ?? mammothMod.default?.convertToHtml ?? globalMammoth?.convertToHtml
   if (typeof converter !== 'function') {
     throw new Error('Word 预览模块初始化失败')
   }

@@ -21,10 +21,17 @@ pub struct ShelfItem { id: String, path: String, name: String, is_dir: bool, ava
 pub struct AddResult { entries: Vec<ShelfItem>, added: usize }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ShelfSnapshot { entries: Vec<ShelfItem>, undo_count: usize }
+pub struct ShelfSnapshot { pub entries: Vec<ShelfItem>, pub undo_count: usize }
 
 fn snapshot(index: &ShelfIndex, history: &[Vec<(usize, ShelfEntry)>]) -> ShelfSnapshot {
     ShelfSnapshot { entries: items(index), undo_count: history.last().map_or(0, Vec::len) }
+}
+
+/// 供同进程其他窗口命令（如 Quick Look 初始拉取）复用完整中转站快照。
+pub(crate) fn current_snapshot(state: &AppState, history: &ShelfHistory) -> ShelfSnapshot {
+    let index = state.file_shelf.lock().unwrap_or_else(|e| e.into_inner());
+    let undo_history = history.0.lock().unwrap_or_else(|e| e.into_inner());
+    snapshot(&index, &undo_history)
 }
 
 fn items(index: &ShelfIndex) -> Vec<ShelfItem> {
@@ -38,8 +45,7 @@ fn items(index: &ShelfIndex) -> Vec<ShelfItem> {
 }
 #[tauri::command]
 pub fn list_shelf_files(state: State<'_, AppState>, history: State<'_, ShelfHistory>) -> ShelfSnapshot {
-    let index = state.file_shelf.lock().unwrap_or_else(|e| e.into_inner());
-    snapshot(&index, &history.0.lock().unwrap_or_else(|e| e.into_inner()))
+    current_snapshot(&state, &history)
 }
 #[tauri::command]
 pub fn add_shelf_files(app: AppHandle, paths: Vec<String>) -> Result<AddResult, String> {
