@@ -424,8 +424,8 @@ mod tests {
     #[test]
     fn bar_feedback_isolates_independent_windows_and_distinguishes_quick_ask() {
         // 独立翻译窗或悬浮窗发起的请求绝不向主岛发送胶囊提示
-        assert_eq!(bar_feedback_payload(crate::windows::TRANSLATE, false, true), None);
-        assert_eq!(bar_feedback_payload(crate::windows::TRANSLATE, true, false), None);
+        assert_eq!(bar_feedback_payload(crate::windows::TRANSLATION, false, true), None);
+        assert_eq!(bar_feedback_payload(crate::windows::TRANSLATION, true, false), None);
         assert_eq!(bar_feedback_payload(crate::windows::POP, false, true), None);
 
         // 主岛翻译模式沿用兼容反馈码
