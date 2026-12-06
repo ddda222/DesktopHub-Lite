@@ -116,6 +116,23 @@ const hasNonEmptyItems = computed(() =>
   Boolean(activeCategory.value?.items.some(item => item.text.trim().length > 0))
 )
 
+/** 精简头部周期元信息：去除冗余前缀并在星期与时刻间补齐留白（如「12/02–12/08 · 周一 20:00 小会」）。 */
+const compactCycleLine = computed(() => {
+  const status = cycleStatus.value
+  if (!status) return ''
+  const shortRange = status.rangeLabel.replace(/^(本周|双周|今日)\s*·\s*/, '')
+  const milestone = status.nextMilestoneLabel.replace(/^(周[一二三四五六日])(\d{2}:\d{2})/, '$1 $2')
+  return milestone ? `${shortRange} · ${milestone}` : shortRange
+})
+
+function countNonEmptyItems(cat: StickyCategory): number {
+  let total = 0
+  for (const item of cat.items) {
+    if (item.text.trim()) total += 1
+  }
+  return total
+}
+
 watch(
   () => [activeCategory.value?.name, lockedArchive.value?.title] as const,
   ([catName, arcTitle]) => {
@@ -237,7 +254,7 @@ function bindItemRef(id: string, el: HTMLTextAreaElement | null): void {
 
 function autoSizeTextarea(el: HTMLTextAreaElement): void {
   el.style.height = 'auto'
-  el.style.height = `${Math.max(24, Math.min(140, el.scrollHeight))}px`
+  el.style.height = `${Math.max(22, Math.min(160, el.scrollHeight))}px`
 }
 
 function focusItem(id: string): void {
@@ -481,71 +498,147 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
-      <!-- 顶部类别标签条 -->
-      <div class="cat-bar">
-        <div class="cat-tabs" role="tablist" aria-label="便签类别">
-          <button
-            v-for="cat in store.categories"
-            :key="cat.id"
-            type="button"
-            role="tab"
-            class="cat-tab"
-            :class="{ 'is-active': activeCategory?.id === cat.id }"
-            :aria-selected="activeCategory?.id === cat.id"
-            @click="selectCategory(cat.id)"
-            @dblclick="startRenameCategory"
-          >
-            <span>{{ cat.name }}</span>
-            <span v-if="cat.items.filter(i => i.text.trim()).length" class="cat-badge tnum">
-              {{ cat.items.filter(i => i.text.trim()).length }}
-            </span>
-          </button>
+      <!-- 精简两行低噪头部：顶行（类别 + 视图切换 + 钉屏/关闭）+ 次行（无外框发丝元信息 + 轻量动作） -->
+      <header class="sticky-header">
+        <div class="head-primary">
+          <div class="cat-tabs" role="tablist" aria-label="便签类别">
+            <button
+              v-for="cat in store.categories"
+              :key="cat.id"
+              type="button"
+              role="tab"
+              class="cat-tab"
+              :class="{ 'is-active': activeCategory?.id === cat.id }"
+              :aria-selected="activeCategory?.id === cat.id"
+              @click="selectCategory(cat.id)"
+              @dblclick="startRenameCategory"
+            >
+              <span class="cat-name">{{ cat.name }}</span>
+              <span v-if="countNonEmptyItems(cat)" class="cat-badge tnum">
+                {{ countNonEmptyItems(cat) }}
+              </span>
+            </button>
 
-          <form v-if="addingCategory" class="cat-add-form" @submit.prevent="commitAddCategory">
-            <input
-              v-model="newCategoryName"
-              class="sticky-cat-input"
-              type="text"
-              maxlength="30"
-              placeholder="类别名…"
-              @blur="commitAddCategory"
-              @keydown.esc="addingCategory = false"
+            <form v-if="addingCategory" class="cat-add-form" @submit.prevent="commitAddCategory">
+              <input
+                v-model="newCategoryName"
+                class="sticky-cat-input"
+                type="text"
+                maxlength="30"
+                placeholder="类别名…"
+                @blur="commitAddCategory"
+                @keydown.esc="addingCategory = false"
+              />
+            </form>
+            <button
+              v-else
+              type="button"
+              class="ghost-icon-btn cat-add-btn"
+              title="新建自定义便签类别"
+              aria-label="新建便签类别"
+              @click="startAddCategory"
+            >
+              <Icon name="plus" :size="12" />
+            </button>
+          </div>
+
+          <div class="head-controls">
+            <div v-if="activeCategory" class="view-seg" role="tablist" aria-label="便签视图">
+              <button
+                type="button"
+                role="tab"
+                class="seg-tab"
+                :class="{ 'is-active': viewTab === 'current' }"
+                :aria-selected="viewTab === 'current'"
+                @click="viewTab = 'current'"
+              >
+                当前
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="seg-tab"
+                :class="{ 'is-active': viewTab === 'history' }"
+                :aria-selected="viewTab === 'history'"
+                @click="viewTab = 'history'"
+              >
+                历史
+                <span v-if="activeCategory.archives.length" class="seg-count tnum">
+                  {{ activeCategory.archives.length }}
+                </span>
+              </button>
+            </div>
+
+            <template v-if="!standalone">
+              <span class="head-sep" aria-hidden="true" />
+              <button
+                type="button"
+                class="pin-action-btn"
+                title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
+                @click="handlePinCurrent"
+              >
+                <Icon name="pin" :size="11" />
+                <span>钉到屏幕</span>
+              </button>
+              <button
+                type="button"
+                class="ghost-icon-btn"
+                title="返回功能面板"
+                aria-label="关闭便签视图"
+                @click="emit('close')"
+              >
+                <Icon name="close" :size="13" />
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="activeCategory && cycleStatus" class="head-meta">
+          <div class="meta-info">
+            <span class="meta-text tnum">{{ compactCycleLine }}</span>
+            <span
+              v-if="cycleStatus.isOverdue"
+              class="meta-overdue-dot"
+              :title="`本期已过截止时间（${cycleStatus.deadlineLabel}）`"
             />
-          </form>
-          <button
-            v-else
-            type="button"
-            class="cat-add-btn"
-            title="新建自定义便签类别"
-            aria-label="新建便签类别"
-            @click="startAddCategory"
-          >
-            <Icon name="plus" :size="12" />
-          </button>
-        </div>
+            <button
+              type="button"
+              class="ghost-icon-btn meta-gear-btn"
+              :class="{ 'is-active': showCycleEditor }"
+              title="周期与类别设置"
+              aria-label="周期与类别设置"
+              @click="showCycleEditor = !showCycleEditor"
+            >
+              <Icon name="settings" :size="12" />
+            </button>
+            <span v-if="saving" class="save-dot">保存中…</span>
+          </div>
 
-        <div class="cat-actions">
-          <button
-            v-if="!standalone"
-            type="button"
-            class="sm-btn is-accent"
-            title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
-            @click="handlePinCurrent"
-          >
-            <Icon name="pin" :size="11" />钉到屏幕
-          </button>
-          <button
-            v-if="!standalone"
-            type="button"
-            class="icon-btn"
-            title="返回功能面板"
-            aria-label="关闭便签视图"
-            @click="emit('close')"
-          >
-            <Icon name="close" :size="13" />
-          </button>
+          <div v-if="viewTab === 'current'" class="meta-actions">
+            <button
+              type="button"
+              class="ghost-text-btn"
+              :class="{ 'is-ok': copiedNotice }"
+              :disabled="!hasNonEmptyItems"
+              title="整理为 1. 2. 3. 格式复制到剪贴板"
+              @click="copyItemsAsReport(activeCategory.items)"
+            >
+              <Icon :name="copiedNotice ? 'check' : 'copy'" :size="11" />
+              <span>{{ copiedNotice ? '已复制' : '复制' }}</span>
+            </button>
+            <button
+              type="button"
+              class="ghost-text-btn"
+              :disabled="!hasNonEmptyItems"
+              title="将本期要点存入历史记录并开启下一周期"
+              @click="openArchivePrompt"
+            >
+              <Icon name="bookmark" :size="11" />
+              <span>归档</span>
+            </button>
+          </div>
         </div>
-      </div>
+      </header>
 
       <!-- 类别重命名内联输入 -->
       <div v-if="renamingCategoryId && activeCategory" class="inline-bar">
@@ -562,39 +655,15 @@ onBeforeUnmount(() => {
         <button type="button" class="sm-btn" @click="renamingCategoryId = null">取消</button>
       </div>
 
-      <!-- 周期范围摘要 + 节点徽标 + 周期规则按钮 -->
-      <div v-if="activeCategory && cycleStatus" class="cycle-strip">
-        <div class="cycle-info">
-          <span class="cycle-range tnum">{{ cycleStatus.rangeLabel }}</span>
-          <span v-if="cycleStatus.nextMilestoneLabel" class="milestone-pill tnum" title="下一个会议节点">
-            {{ cycleStatus.nextMilestoneLabel }}
-          </span>
-          <span v-if="saving" class="save-dot">保存中…</span>
-        </div>
-
-        <div class="cycle-tools">
-          <button
-            type="button"
-            class="tiny-icon-btn"
-            :class="{ 'is-active': showCycleEditor }"
-            title="周期与类别设置"
-            aria-label="周期与类别设置"
-            @click="showCycleEditor = !showCycleEditor"
-          >
-            <Icon name="settings" :size="12" />
-          </button>
-        </div>
-      </div>
-
-      <!-- 超期归档轻提示 -->
+      <!-- 超期归档轻提示（仅超期时柔和显现） -->
       <div v-if="cycleStatus?.isOverdue" class="overdue-bar" role="status">
-        <span>本期会议已过（截止 {{ cycleStatus.deadlineLabel }}）</span>
-        <button type="button" class="sm-btn is-accent" @click="openArchivePrompt">
+        <span>本期已过截止（{{ cycleStatus.deadlineLabel }}）</span>
+        <button type="button" class="ghost-text-btn is-accent" @click="openArchivePrompt">
           一键归档并开启下期
         </button>
       </div>
 
-      <!-- 折叠式周期规则 & 类别管理区（极简克制，不堆长文） -->
+      <!-- 折叠式周期规则 & 类别管理区 -->
       <div v-if="showCycleEditor && activeCategory" class="cycle-editor">
         <div class="cycle-row">
           <span class="field-label">类别</span>
@@ -682,58 +751,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 当前 | 历史记录 分段栏 + 复制汇报 / 归档本期 -->
-      <div v-if="activeCategory" class="sub-toolbar">
-        <div class="view-tabs" role="tablist" aria-label="便签视图">
-          <button
-            type="button"
-            role="tab"
-            class="view-tab"
-            :class="{ 'is-active': viewTab === 'current' }"
-            :aria-selected="viewTab === 'current'"
-            @click="viewTab = 'current'"
-          >
-            当前
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="view-tab"
-            :class="{ 'is-active': viewTab === 'history' }"
-            :aria-selected="viewTab === 'history'"
-            @click="viewTab = 'history'"
-          >
-            历史记录
-            <span v-if="activeCategory.archives.length" class="tab-count tnum">
-              {{ activeCategory.archives.length }}
-            </span>
-          </button>
-        </div>
-
-        <div v-if="viewTab === 'current'" class="action-cluster">
-          <button
-            type="button"
-            class="sm-btn"
-            :class="{ 'is-ok': copiedNotice }"
-            :disabled="!hasNonEmptyItems"
-            title="整理为 1. 2. 3. 格式复制到剪贴板"
-            @click="copyItemsAsReport(activeCategory.items)"
-          >
-            <Icon :name="copiedNotice ? 'check' : 'copy'" :size="11" />
-            {{ copiedNotice ? '已复制' : '复制汇报' }}
-          </button>
-          <button
-            type="button"
-            class="sm-btn"
-            :disabled="!hasNonEmptyItems"
-            title="将本期要点存入历史记录并开启下一周期"
-            @click="openArchivePrompt"
-          >
-            <Icon name="bookmark" :size="11" />归档本期
-          </button>
-        </div>
-      </div>
-
       <!-- 内联归档确认条 -->
       <div v-if="showArchiveBar" class="archive-bar">
         <input
@@ -763,7 +780,7 @@ onBeforeUnmount(() => {
         <span>{{ syncError || inlineBanner }}</span>
       </div>
 
-      <!-- 主体：当前编号清单 -->
+      <!-- 主体：统一纸面 + 1px 发丝分隔流 -->
       <div v-if="activeCategory && viewTab === 'current'" class="items-stage scroll-y">
         <p v-if="loading && !activeCategory.items.length" class="empty-msg">读取中…</p>
 
@@ -788,7 +805,7 @@ onBeforeUnmount(() => {
                 :value="item.text"
                 rows="1"
                 class="item-input"
-                :placeholder="`输入第 ${idx + 1} 点内容（Enter 新增下一条，Shift+Enter 换行）`"
+                placeholder="记一条进展…"
                 @input="onItemInput(item, $event)"
                 @keydown="onItemKeydown($event, idx, item)"
                 @blur="persistNow()"
@@ -798,7 +815,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="tiny-icon-btn"
                   :class="{ 'is-active': openNoteItemIds.has(item.id) || !!item.note }"
-                  title="附加备注"
+                  title="备注"
                   aria-label="附加备注"
                   @click="toggleItemNote(item.id)"
                 >
@@ -827,7 +844,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="tiny-icon-btn is-danger"
-                  title="删除该条"
+                  title="删除"
                   aria-label="删除该条"
                   @click="removeItem(idx)"
                 >
@@ -841,7 +858,7 @@ onBeforeUnmount(() => {
                 :value="item.note"
                 type="text"
                 class="remark-input"
-                placeholder="补充备注（可选）…"
+                placeholder="添加备注…"
                 @input="onItemNoteInput(item, $event)"
                 @blur="persistNow()"
               />
@@ -851,7 +868,7 @@ onBeforeUnmount(() => {
 
         <button type="button" class="add-item-btn" @click="addNewItem()">
           <Icon name="plus" :size="12" />
-          <span class="tnum">添加第 {{ activeCategory.items.length + 1 }} 条</span>
+          <span>新建条目</span>
         </button>
       </div>
 
@@ -859,13 +876,13 @@ onBeforeUnmount(() => {
       <div v-else-if="activeCategory && viewTab === 'history'" class="history-stage">
         <label v-if="activeCategory.archives.length" class="history-search">
           <Icon name="search" :size="12" />
-          <input v-model="historyQuery" type="search" placeholder="搜索往期标题或要点关键词…" />
+          <input v-model="historyQuery" type="search" placeholder="搜索往期记录…" />
         </label>
 
         <p v-if="!activeCategory.archives.length" class="empty-msg">
-          暂无历史归档。开完会后点「归档本期」即可留档复查。
+          暂无历史归档
         </p>
-        <p v-else-if="!filteredArchives.length" class="empty-msg">没有匹配的往期归档</p>
+        <p v-else-if="!filteredArchives.length" class="empty-msg">没有匹配的记录</p>
 
         <ul v-else class="archive-list scroll-y">
           <li v-for="arc in filteredArchives" :key="arc.id" class="archive-card">
@@ -878,7 +895,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="tiny-icon-btn"
-                  title="复制该期 1. 2. 3. 汇报文本"
+                  title="复制该期要点"
                   @click="copyItemsAsReport(arc.items, `已复制「${arc.title}」`)"
                 >
                   <Icon name="copy" :size="11" />
@@ -887,7 +904,7 @@ onBeforeUnmount(() => {
                   v-if="isDesktop"
                   type="button"
                   class="tiny-icon-btn"
-                  title="在独立便利贴窗口中打开该期历史"
+                  title="在独立便利贴窗口中打开"
                   @click="handlePinArchive(arc.id)"
                 >
                   <Icon name="pin" :size="11" />
@@ -926,7 +943,7 @@ onBeforeUnmount(() => {
 .sticky-workspace {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-height: 0;
   color: var(--text);
 }
@@ -934,41 +951,56 @@ onBeforeUnmount(() => {
 .sticky-workspace.is-standalone {
   flex: 1 1 auto;
   height: 100%;
-  padding: 10px 12px 12px;
-  background: var(--surface);
+  padding: 10px 14px 14px;
+  background: var(--pane-surface, var(--surface));
 }
 
 .sticky-workspace.reader-light {
   --surface: #fbfbfc;
+  --pane-surface: #fbfbfc;
   --surface-2: #f1f5f9;
-  --hover: #e2e8f0;
+  --hover: rgba(15, 23, 42, 0.05);
   --text: #0f172a;
-  --text-2: #334155;
-  --text-3: #64748b;
-  --line: rgba(15, 23, 42, 0.12);
-  --line-strong: rgba(15, 23, 42, 0.22);
+  --text-2: #475569;
+  --text-3: #94a3b8;
+  --line: rgba(15, 23, 42, 0.09);
+  --line-strong: rgba(15, 23, 42, 0.18);
+  --accent-weak: rgba(37, 99, 235, 0.1);
   background: var(--surface);
   color: var(--text);
 }
 
 .sticky-workspace.reader-dark {
   --surface: #141820;
+  --pane-surface: #141820;
   --surface-2: #1c222d;
-  --hover: #262e3d;
+  --hover: rgba(255, 255, 255, 0.06);
   --text: #f1f5f9;
-  --text-2: #cbd5e1;
-  --text-3: #94a3b8;
-  --line: rgba(255, 255, 255, 0.1);
-  --line-strong: rgba(255, 255, 255, 0.2);
+  --text-2: #94a3b8;
+  --text-3: #64748b;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --accent-weak: rgba(96, 165, 250, 0.15);
   background: var(--surface);
   color: var(--text);
 }
 
-.cat-bar {
+/* ---------- 精简两行低噪头部 ---------- */
+.sticky-header {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+.head-primary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
+  min-height: 26px;
 }
 
 .cat-tabs {
@@ -976,7 +1008,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -989,49 +1021,33 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 25px;
-  padding: 0 9px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-chip, 6px);
+  border: 0;
+  background: transparent;
   color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 550;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .cat-tab:hover {
+  background: var(--hover);
   color: var(--text);
-  border-color: var(--line-strong);
 }
 
 .cat-tab.is-active {
   background: var(--accent-weak);
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
   color: var(--accent);
-  font-weight: 650;
+  font-weight: 620;
 }
 
 .cat-badge {
   font-size: 10px;
-  opacity: 0.8;
-}
-
-.cat-add-btn {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  border: 1px dashed var(--line-strong);
-  color: var(--text-2);
-}
-
-.cat-add-btn:hover {
-  color: var(--text);
-  border-color: var(--accent);
+  opacity: 0.72;
 }
 
 .cat-add-form {
@@ -1041,13 +1057,23 @@ onBeforeUnmount(() => {
 .sticky-cat-input,
 .sticky-rename-input {
   height: 24px;
-  width: 112px;
+  width: 108px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--r-chip, 6px);
   border: 1px solid var(--accent);
-  background: var(--surface);
+  background: transparent;
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
+  outline: none;
+  box-shadow: none;
+}
+
+.sticky-cat-input:focus,
+.sticky-cat-input:focus-visible,
+.sticky-rename-input:focus,
+.sticky-rename-input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .sticky-rename-input {
@@ -1055,74 +1081,224 @@ onBeforeUnmount(() => {
   width: auto;
 }
 
-.cat-actions {
+.head-controls {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.cycle-strip {
-  display: flex;
+.view-seg {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
+  gap: 2px;
 }
 
-.cycle-info {
-  display: flex;
+.seg-tab {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.cycle-range {
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-chip, 6px);
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.seg-tab:hover {
+  color: var(--text-2);
+  background: var(--hover);
+}
+
+.seg-tab.is-active {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text);
-}
-
-.milestone-pill {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--accent-weak);
-  color: var(--accent);
-  font-size: 10.5px;
   font-weight: 600;
 }
 
-.save-dot {
+.seg-count {
   font-size: 10px;
   color: var(--text-3);
 }
 
+.seg-tab.is-active .seg-count {
+  color: var(--accent);
+}
+
+.head-sep {
+  width: 1px;
+  height: 12px;
+  margin: 0 2px;
+  background: var(--line-strong);
+  opacity: 0.6;
+}
+
+.pin-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--r-chip, 6px);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 520;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.pin-action-btn:hover {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.ghost-icon-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-chip, 6px);
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ghost-icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ghost-icon-btn.is-active {
+  color: var(--accent);
+  background: var(--accent-weak);
+}
+
+/* 次行：无外框发丝元信息 + 零边框轻量动作 */
+.head-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  padding: 0 2px;
+}
+
+.meta-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.meta-text {
+  font-size: 11.5px;
+  font-weight: 450;
+  color: var(--text-3);
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-overdue-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning, #f59e0b);
+}
+
+.meta-gear-btn {
+  width: 20px;
+  height: 20px;
+}
+
+.save-dot {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--text-3);
+  opacity: 0.75;
+}
+
+.meta-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ghost-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-chip, 6px);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ghost-text-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ghost-text-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.ghost-text-btn.is-ok {
+  color: var(--success, #16a34a);
+}
+
+.ghost-text-btn.is-accent {
+  color: var(--accent);
+  font-weight: 560;
+}
+
+.ghost-text-btn.is-accent:hover:not(:disabled) {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+/* ---------- 折叠辅助条（超期提示 / 周期设置 / 归档确认 / 内联重命名） ---------- */
 .overdue-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 5px 8px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--warning, #f59e0b) 48%, var(--line));
-  background: color-mix(in srgb, var(--warning, #f59e0b) 12%, var(--surface));
-  font-size: 11px;
-  color: var(--text);
+  border-radius: var(--r-chip, 6px);
+  background: color-mix(in srgb, var(--warning, #f59e0b) 10%, transparent);
+  font-size: 11.5px;
+  color: var(--text-2);
 }
 
 .cycle-editor {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border-radius: 8px;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--r-tile, 8px);
   border: 1px solid var(--line);
-  background: var(--surface-2);
-  font-size: 11px;
+  background: color-mix(in srgb, var(--surface-2) 68%, transparent);
+  font-size: 11.5px;
 }
 
 .cycle-row {
@@ -1135,8 +1311,8 @@ onBeforeUnmount(() => {
 
 .field-label {
   flex: none;
-  color: var(--text-2);
-  font-weight: 600;
+  color: var(--text-3);
+  font-weight: 550;
 }
 
 .cat-manage-ops,
@@ -1151,15 +1327,20 @@ onBeforeUnmount(() => {
 .mode-pill {
   height: 22px;
   padding: 0 7px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border-radius: var(--r-chip, 6px);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-2);
   font-size: 11px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mode-pill:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .mode-pill.is-active {
-  border-color: var(--accent);
   background: var(--accent-weak);
   color: var(--accent);
   font-weight: 600;
@@ -1168,13 +1349,26 @@ onBeforeUnmount(() => {
 .mini-select,
 .mini-time,
 .mini-input {
-  height: 23px;
+  height: 24px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--pane-surface, var(--surface));
   color: var(--text);
   font-size: 11px;
+  outline: none;
+  box-shadow: none;
+}
+
+.mini-select:focus,
+.mini-select:focus-visible,
+.mini-time:focus,
+.mini-time:focus-visible,
+.mini-input:focus,
+.mini-input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: none;
 }
 
 .mini-input {
@@ -1198,10 +1392,10 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: transparent;
   color: var(--text-2);
   font-size: 10.5px;
 }
@@ -1222,63 +1416,18 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 
-.sub-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.view-tabs {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  gap: 2px;
-}
-
-.view-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 550;
-  color: var(--text-2);
-}
-
-.view-tab.is-active {
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 650;
-}
-
-.tab-count {
-  font-size: 10px;
-  color: var(--accent);
-}
-
-.action-cluster {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .sm-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 24px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text-2);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 520;
   white-space: nowrap;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -1289,13 +1438,13 @@ onBeforeUnmount(() => {
 }
 
 .sm-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.4;
   cursor: default;
 }
 
 .sm-btn.is-primary,
 .sm-btn.is-accent {
-  border-color: var(--accent);
+  border-color: transparent;
   background: var(--accent-weak);
   color: var(--accent);
   font-weight: 600;
@@ -1307,33 +1456,28 @@ onBeforeUnmount(() => {
   color: var(--accent-text, #fff);
 }
 
-.sm-btn.is-ok {
-  border-color: var(--success, #16a34a);
-  color: var(--success, #16a34a);
-}
-
 .sm-btn.is-danger {
-  border-color: color-mix(in srgb, var(--danger) 42%, var(--line));
+  border-color: transparent;
   color: var(--danger);
 }
 
-.icon-btn,
+.sm-btn.is-danger:hover:not(:disabled) {
+  background: var(--danger-weak, rgba(225, 29, 72, 0.12));
+}
+
 .tiny-icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  color: var(--text-2);
-  font-size: 11px;
-}
-
-.tiny-icon-btn {
   width: 20px;
   height: 20px;
+  border-radius: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.icon-btn:hover:not(:disabled),
 .tiny-icon-btn:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
@@ -1346,10 +1490,11 @@ onBeforeUnmount(() => {
 
 .tiny-icon-btn.is-danger:hover:not(:disabled) {
   color: var(--danger);
+  background: var(--danger-weak, rgba(225, 29, 72, 0.12));
 }
 
 .tiny-icon-btn:disabled {
-  opacity: 0.3;
+  opacity: 0.28;
   cursor: default;
 }
 
@@ -1358,10 +1503,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 7px 8px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: var(--surface-2);
+  padding: 8px 10px;
+  border-radius: var(--r-tile, 8px);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 68%, transparent);
 }
 
 .inline-bar {
@@ -1373,11 +1518,20 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 26px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--pane-surface, var(--surface));
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
+  outline: none;
+  box-shadow: none;
+}
+
+.archive-title-input:focus,
+.archive-title-input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: none;
 }
 
 .archive-bar-bottom {
@@ -1390,8 +1544,8 @@ onBeforeUnmount(() => {
 .keep-check {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
+  gap: 6px;
+  font-size: 11.5px;
   color: var(--text-2);
   cursor: pointer;
 }
@@ -1403,25 +1557,26 @@ onBeforeUnmount(() => {
 
 .banner-strip {
   padding: 4px 8px;
-  border-radius: 7px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
+  border-radius: var(--r-chip, 6px);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
   font-size: 11px;
   color: var(--text-2);
 }
 
 .banner-strip.is-error {
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: var(--danger-weak, rgba(225, 29, 72, 0.12));
   color: var(--danger);
 }
 
+/* ---------- 统一纸面 + 1px 发丝分隔流 ---------- */
 .items-stage {
   flex: 1 1 auto;
-  min-height: 160px;
-  max-height: 270px;
+  min-height: 176px;
+  max-height: 310px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
+  padding-top: 2px;
   padding-right: 2px;
 }
 
@@ -1438,57 +1593,119 @@ onBeforeUnmount(() => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 
 .note-row {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px 6px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  transition: border-color 120ms ease;
+  gap: 5px;
+  padding: 9px 6px 9px 10px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  border-radius: 0;
+  background: transparent;
+  transition: background-color 140ms ease;
 }
 
+.sticky-workspace.is-standalone .note-row {
+  padding: 10px 6px 10px 10px;
+}
+
+.note-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 140ms ease;
+  pointer-events: none;
+}
+
+.note-row:hover {
+  background: color-mix(in srgb, var(--hover) 68%, transparent);
+  border-radius: var(--r-chip, 6px);
+}
+
+/* 聚焦态克制柔和：仅极淡背景 + 左侧 2px 细强调线，彻底杜绝双重蓝框 */
 .note-row:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-radius: var(--r-chip, 6px);
+  border-bottom-color: transparent;
+}
+
+.note-row:focus-within::before {
+  opacity: 1;
 }
 
 .note-line {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
 }
 
 .item-index {
   flex: none;
-  min-width: 18px;
-  padding-top: 3px;
+  min-width: 20px;
+  padding-top: 2px;
   font-family: var(--font-mono);
   font-size: 11.5px;
-  font-weight: 700;
-  color: var(--accent);
+  font-weight: 550;
+  color: var(--text-3);
   text-align: right;
+  user-select: none;
+  transition: color 140ms ease;
+}
+
+.note-row:focus-within .item-index {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.note-row.is-done .item-index {
+  opacity: 0.55;
 }
 
 .item-check {
-  margin-top: 4px;
+  width: 14px !important;
+  height: 14px !important;
+  margin-top: 3px !important;
 }
 
 .item-input {
   flex: 1 1 auto;
   min-width: 0;
-  border: 0;
-  padding: 2px 0;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  padding: 1px 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.55;
   resize: none;
   overflow-y: hidden;
+}
+
+.sticky-workspace.is-standalone .item-input {
+  font-size: 13px;
+}
+
+.item-input:focus,
+.item-input:focus-visible {
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+
+.item-input::placeholder {
+  color: var(--text-3);
+  opacity: 0.68;
 }
 
 .note-row.is-done .item-input {
@@ -1496,82 +1713,132 @@ onBeforeUnmount(() => {
   color: var(--text-3);
 }
 
+/* 行操作按钮：平时隐藏不占宽度，悬停/聚焦时柔和渐显 */
 .row-tools {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 1px;
-  opacity: 0.45;
-  transition: opacity 120ms ease;
+  max-width: 0;
+  margin-left: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity 140ms ease, max-width 160ms var(--ease-out), margin-left 160ms var(--ease-out);
+}
+
+.note-row:focus-within .row-tools {
+  max-width: 92px;
+  margin-left: 4px;
+  opacity: 0.65;
+  pointer-events: auto;
 }
 
 .note-row:hover .row-tools,
-.note-row:focus-within .row-tools {
+.note-row:focus-within .row-tools:hover,
+.row-tools:focus-within {
+  max-width: 92px;
+  margin-left: 4px;
   opacity: 1;
+  pointer-events: auto;
 }
 
 .note-remark-row {
-  padding-left: 42px;
+  padding-left: 44px;
 }
 
 .remark-input {
   width: 100%;
   height: 22px;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px dashed var(--line);
-  background: var(--surface);
+  padding: 0 0 0 8px;
+  border: none;
+  border-left: 2px solid var(--line);
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: 11.5px;
+  transition: border-color 120ms ease;
+}
+
+.remark-input:focus,
+.remark-input:focus-visible {
+  border-left-color: var(--accent);
+  outline: none;
+  box-shadow: none;
+}
+
+.remark-input::placeholder {
+  color: var(--text-3);
+  opacity: 0.65;
 }
 
 .add-item-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px dashed var(--line-strong);
-  color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 550;
-  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+  justify-content: flex-start;
+  gap: 7px;
+  height: 32px;
+  margin-top: 2px;
+  padding: 0 10px 0 12px;
+  border-radius: var(--r-chip, 6px);
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 480;
+  transition: color 120ms ease, background-color 120ms ease;
 }
 
 .add-item-btn:hover {
-  border-color: var(--accent);
   color: var(--accent);
-  background: var(--accent-weak);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
+/* ---------- 历史归档浏览器 ---------- */
 .history-stage {
   flex: 1 1 auto;
-  min-height: 160px;
+  min-height: 176px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding-top: 2px;
 }
 
 .history-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
+  gap: 7px;
+  height: 28px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text-3);
+  transition: border-color 120ms ease;
+}
+
+.history-search:focus-within {
+  border-color: var(--accent);
 }
 
 .history-search input {
   flex: 1;
   min-width: 0;
-  border: 0;
+  border: none;
+  outline: none;
+  box-shadow: none;
   background: transparent;
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
+}
+
+.history-search input:focus,
+.history-search input:focus-visible {
+  border: none;
+  outline: none;
+  box-shadow: none;
 }
 
 .archive-list {
@@ -1580,15 +1847,15 @@ onBeforeUnmount(() => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: 240px;
+  max-height: 268px;
 }
 
 .archive-card {
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  overflow: hidden;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.archive-card:last-child {
+  border-bottom: 0;
 }
 
 .archive-head {
@@ -1596,8 +1863,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 8px;
+  padding: 9px 6px;
+  border-radius: var(--r-chip, 6px);
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
 .archive-head:hover {
@@ -1608,19 +1877,19 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
 .archive-meta strong {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 560;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .archive-meta span {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
 }
 
@@ -1628,25 +1897,31 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+  opacity: 0.72;
+  transition: opacity 120ms ease;
+}
+
+.archive-head:hover .archive-ops {
+  opacity: 1;
 }
 
 .archive-items {
   list-style: none;
-  margin: 0;
-  padding: 6px 10px 8px;
-  border-top: 1px solid var(--line);
+  margin: 0 0 8px;
+  padding: 4px 8px 4px 12px;
+  border-left: 2px solid var(--line);
+  margin-left: 6px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 11.5px;
-  background: var(--surface);
+  gap: 5px;
+  font-size: 12px;
 }
 
 .archive-items li {
   display: flex;
   gap: 6px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .archive-items .is-done,
@@ -1665,7 +1940,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -1673,14 +1948,16 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .locked-meta strong {
   font-size: 12.5px;
+  font-weight: 600;
 }
 
 .locked-meta span {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
 }
 
@@ -1693,36 +1970,37 @@ onBeforeUnmount(() => {
 .archive-readonly-list {
   list-style: none;
   margin: 0;
-  padding: 4px 0;
+  padding: 6px 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .readonly-item {
   display: flex;
-  gap: 6px;
-  font-size: 12.5px;
-  line-height: 1.5;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 .num-col {
   flex: none;
-  color: var(--accent);
-  font-weight: 700;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-weight: 600;
 }
 
 .readonly-note {
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-3);
 }
 
 .empty-msg {
   margin: 0;
-  padding: 18px 8px;
+  padding: 28px 8px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-3);
 }
 

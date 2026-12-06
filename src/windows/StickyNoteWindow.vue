@@ -180,12 +180,17 @@ onBeforeUnmount(() => {
 
 <template>
   <HubMotionConfig>
-    <main class="sticky-win-root" :style="rootStyle" aria-label="独立便利贴窗口">
-      <!-- 自定义无边框一体化顶栏（跟随全 8 套主题，唯一一套窗口控制键） -->
+    <main
+      class="sticky-win-root"
+      :class="readerTheme !== 'auto' ? `reader-${readerTheme}` : ''"
+      :style="rootStyle"
+      aria-label="独立便利贴窗口"
+    >
+      <!-- 自定义无边框一体化顶栏（跟随全 8 套主题与阅读浅/深色，极简零重边框） -->
       <header class="sn-chrome">
         <div class="sn-chrome-drag" data-tauri-drag-region>
           <span class="sn-chrome-mark" aria-hidden="true">
-            <AppLogo :size="18" />
+            <AppLogo :size="16" />
           </span>
           <span class="sn-chrome-title" data-tauri-drag-region :title="heading">{{ heading }}</span>
           <span
@@ -278,12 +283,38 @@ onBeforeUnmount(() => {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  border-radius: 10px;
-  background: var(--surface);
+  border-radius: var(--r-card, 10px);
+  background: var(--pane-surface, var(--surface));
   color: var(--text);
   border: 1px solid var(--line-strong);
   box-sizing: border-box;
   transition: opacity 140ms ease;
+}
+
+.sticky-win-root.reader-light {
+  --surface: #fbfbfc;
+  --pane-surface: #fbfbfc;
+  --surface-2: #f1f5f9;
+  --hover: rgba(15, 23, 42, 0.05);
+  --text: #0f172a;
+  --text-2: #475569;
+  --text-3: #94a3b8;
+  --line: rgba(15, 23, 42, 0.09);
+  --line-strong: rgba(15, 23, 42, 0.16);
+  --accent-weak: rgba(37, 99, 235, 0.1);
+}
+
+.sticky-win-root.reader-dark {
+  --surface: #141820;
+  --pane-surface: #141820;
+  --surface-2: #1c222d;
+  --hover: rgba(255, 255, 255, 0.06);
+  --text: #f1f5f9;
+  --text-2: #94a3b8;
+  --text-3: #64748b;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.15);
+  --accent-weak: rgba(96, 165, 250, 0.15);
 }
 
 .sn-chrome {
@@ -293,8 +324,8 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 6px;
   height: 36px;
-  padding: 0 4px 0 10px;
-  background: var(--surface-2);
+  padding: 0 6px 0 12px;
+  background: transparent;
   border-bottom: 1px solid var(--line);
   user-select: none;
 }
@@ -313,14 +344,14 @@ onBeforeUnmount(() => {
   flex: none;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   pointer-events: none;
 }
 
 .sn-chrome-title {
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -331,18 +362,17 @@ onBeforeUnmount(() => {
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--success, #16a34a) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--success, #16a34a) 45%, var(--line));
+  background: var(--success-weak, rgba(22, 163, 74, 0.14));
   color: var(--success, #16a34a);
-  font-size: 9.5px;
-  font-weight: 650;
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .sn-chrome-tools {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 
 .sn-tool-btn {
@@ -353,13 +383,13 @@ onBeforeUnmount(() => {
   height: 24px;
   padding: 0 5px;
   border-radius: var(--r-chip, 6px);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 550;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .sn-tool-btn:hover:not(:disabled) {
@@ -369,19 +399,21 @@ onBeforeUnmount(() => {
 
 .sn-tool-btn.is-active {
   background: var(--accent-weak);
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
   color: var(--accent);
 }
 
 .sn-pin-btn.is-pinned {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text, #fff);
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.sn-pin-btn.is-pinned:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
 }
 
 .sn-privacy-btn.is-privacy-on {
-  background: color-mix(in srgb, var(--success, #16a34a) 20%, var(--surface));
-  border-color: color-mix(in srgb, var(--success, #16a34a) 62%, var(--line));
+  background: var(--success-weak, rgba(22, 163, 74, 0.16));
   color: var(--success, #16a34a);
 }
 
@@ -395,17 +427,17 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   margin-left: 2px;
-  padding-left: 5px;
+  padding-left: 6px;
   border-left: 1px solid var(--line);
 }
 
 .sn-win-btn {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 26px;
+  width: 26px;
+  height: 24px;
   border-radius: var(--r-chip, 6px);
-  color: var(--text-2);
+  color: var(--text-3);
   transition: background-color 120ms ease, color 120ms ease;
 }
 
@@ -421,7 +453,7 @@ onBeforeUnmount(() => {
 
 .sn-error-bar {
   margin: 0;
-  padding: 5px 10px;
+  padding: 5px 12px;
   background: color-mix(in srgb, var(--danger) 12%, var(--surface));
   color: var(--danger);
   font-size: 11px;
