@@ -146,6 +146,24 @@
   --w-accent-hover: #f9a8d4;
   --w-accent-text: #16091e;
 }
+:root[data-theme='crystal'] .settings-ui {
+  --w-bg: #0c131d;
+  --w-sidebar: #080e16;
+  --w-surface: #111b28;
+  --w-well: #091019;
+  --w-thumb: #1a2a3d;
+  --w-hover: rgba(186, 230, 253, 0.07);
+  --w-active-nav: rgba(125, 211, 252, 0.14);
+  --w-line: rgba(186, 230, 253, 0.11);
+  --w-line-strong: rgba(186, 230, 253, 0.22);
+  --w-text: #f2f7fc;
+  --w-text-2: #a5bdd4;
+  --w-text-3: #6b859e;
+  --w-accent: #7dd3fc;
+  --w-accent-hover: #bae6fd;
+  --w-accent-text: #061420;
+  --w-thumb-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.2), 0 0 0 1px rgba(186, 230, 253, 0.18), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
 
 /* 窗口主壳：网页弹窗态保留圆角与阴影；桌面独立窗（is-standalone）单层铺满，零双层圆角重影 */
 .settings-ui .win {
@@ -721,7 +739,7 @@
   justify-content: center;
   height: 24px;
   min-height: 24px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 6px;
   font-size: 11.5px;
   font-weight: 500;

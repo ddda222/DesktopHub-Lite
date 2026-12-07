@@ -135,6 +135,7 @@ const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
 const dark = ref(isDarkTheme())
 const variant = ref<IslandVariant>(resolveVariant())
 const telemetry = computed(() => variant.value === 'telemetry')
+const isCrystal = computed(() => state.settings.theme === 'crystal')
 const glassPalette = computed(() => GLASS_PALETTE_MAP[variant.value])
 
 // 邮件、快捷动作、应用筛选与待答队列状态
@@ -589,7 +590,7 @@ onBeforeUnmount(() => {
           :reduced="motionReduced"
         />
         <GlassLight
-          v-if="!isSplit && materialReady && glassAvailable"
+          v-if="!isSplit && !isCrystal && materialReady && glassAvailable"
           :style="layout.notchGlassStyle.value"
           :light-surface="!dark"
           :signal="capsule.taskSignal.value"
@@ -750,7 +751,7 @@ onBeforeUnmount(() => {
             :reduced="motionReduced"
           />
           <GlassLight
-            v-if="isSplit && expanded && materialReady && glassAvailable"
+            v-if="isSplit && !isCrystal && expanded && materialReady && glassAvailable"
             :light-surface="!dark"
             :signal="capsule.taskSignal.value"
             :quality="quality"

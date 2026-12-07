@@ -120,16 +120,17 @@ const baseThemeOptions: SegmentedOption<ThemeMode>[] = BASE_THEME_MODES.map(valu
   label: THEME_LABELS[value]
 }))
 
-/** 特色主题紧凑短名与 6px 色点，保证 5 项单行整齐不折行。 */
+/** 特色主题紧凑短名与 6px 色点，保证 6 项在设置窗 760px 宽内单行齐整不折行。 */
 const STYLE_THEME_SHORT_LABELS: Record<StyleThemeMode, { label: string; swatch: string }> = {
   midnight: { label: '星舰', swatch: '#38bdf8' },
   mecha: { label: '琥珀', swatch: '#f59e0b' },
   pixel: { label: '像素', swatch: '#a3e635' },
   blueprint: { label: '蓝晒', swatch: '#60a5fa' },
-  neon: { label: '霓虹', swatch: '#f472b6' }
+  neon: { label: '霓虹', swatch: '#f472b6' },
+  crystal: { label: '流晶', swatch: '#bae6fd' }
 }
 
-/** 第二行：五套特色主题（与基础主题严格单选互斥）。 */
+/** 第二行：六套特色主题（与基础主题严格单选互斥）。 */
 const styleThemeOptions: SegmentedOption<ThemeMode>[] = STYLE_THEME_MODES.map(value => {
   const meta = THEME_META[value]
   const compact = STYLE_THEME_SHORT_LABELS[value]

@@ -151,6 +151,7 @@ await test('旧版已移除主题在状态同步时平滑降级为深色或浅�
   api.applyUiState({theme:'liquid'});assert.equal(state.settings.theme,'dark')
   api.applyUiState({theme:'scroll'});assert.equal(state.settings.theme,'light')
   api.applyUiState({theme:'neon'});assert.equal(state.settings.theme,'neon')
+  api.applyUiState({theme:'crystal'});assert.equal(state.settings.theme,'crystal')
 })
 await test('普通设置入口打开通用，应用管理入口打开指定页', () => {
   const requested = []
@@ -1483,9 +1484,9 @@ const themesApi = themesCtx.exports
 
 await test('主题注册顺序、标签、暗色归属与已删除主题平滑回退保持完整', () => {
   assert.deepEqual([...themesApi.THEME_MODES], [
-    'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon'
+    'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal'
   ])
-  for (const mode of ['midnight', 'mecha', 'pixel', 'blueprint', 'neon']) {
+  for (const mode of ['midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal']) {
     assert.equal(themesApi.isDarkThemeMode(mode), true)
     assert.equal(themesApi.isStyleThemeMode(mode), true)
     assert.equal(themesApi.THEME_META[mode].row, 'style')

@@ -52,10 +52,25 @@ const CRISP_STANDARD_MOTION: ThemeMotionOverride = {
   }
 }
 
+/** 流晶玻璃克制流体动效覆盖：平滑起落、无过冲晃动，与 WebGL2 透镜阻尼弹簧一致。 */
+const CRYSTAL_MOTION: ThemeMotionOverride = {
+  preset: {
+    tileHover: { scale: 1.01, y: -1 },
+    buttonTap: { scale: 0.975 },
+    tileTap: { scale: 0.975 }
+  },
+  threeStageSpring: {
+    expand: { duration: 0.24, ease: 'power3.out', overshoot: false },
+    collapse: { duration: 0.18, ease: 'power3.out', overshoot: false },
+    'direct-jump': { duration: 0.2, ease: 'power3.out', overshoot: false }
+  }
+}
+
 /** 主题级动效覆盖表：未列出的主题即「无覆盖」。 */
 export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {
   dark: CRISP_STANDARD_MOTION,
-  light: CRISP_STANDARD_MOTION
+  light: CRISP_STANDARD_MOTION,
+  crystal: CRYSTAL_MOTION
 }
 
 /**

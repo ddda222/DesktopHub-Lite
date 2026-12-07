@@ -1,6 +1,6 @@
 /** 主题清单的唯一来源：设置项、配置恢复、预览页与图片窗都从这里读取，避免各处列表漏改。 */
 export const THEME_MODES = [
-  'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon'
+  'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal'
 ] as const
 
 export type ThemeMode = typeof THEME_MODES[number]
@@ -11,7 +11,7 @@ export type BaseThemeMode = typeof BASE_THEME_MODES[number]
 
 /** 特色器物主题分组。 */
 export const STYLE_THEME_MODES = [
-  'midnight', 'mecha', 'pixel', 'blueprint', 'neon'
+  'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal'
 ] as const
 export type StyleThemeMode = typeof STYLE_THEME_MODES[number]
 
@@ -34,7 +34,8 @@ export const THEME_LABELS: Record<ThemeMode, string> = {
   mecha: '琥珀重工',
   pixel: '像素掌机',
   blueprint: '蓝晒图纸',
-  neon: '霓虹夜行'
+  neon: '霓虹夜行',
+  crystal: '流晶玻璃'
 }
 
 /** 主题语义元数据表：统一描述所属行与分类。 */
@@ -46,7 +47,8 @@ export const THEME_META: Record<ThemeMode, ThemeMeta> = {
   mecha: { value: 'mecha', label: THEME_LABELS.mecha, row: 'style', category: 'style' },
   pixel: { value: 'pixel', label: THEME_LABELS.pixel, row: 'style', category: 'style' },
   blueprint: { value: 'blueprint', label: THEME_LABELS.blueprint, row: 'style', category: 'style' },
-  neon: { value: 'neon', label: THEME_LABELS.neon, row: 'style', category: 'style' }
+  neon: { value: 'neon', label: THEME_LABELS.neon, row: 'style', category: 'style' },
+  crystal: { value: 'crystal', label: THEME_LABELS.crystal, row: 'style', category: 'style' }
 }
 
 /** 深色底的具体主题；「跟随系统」由调用方按系统偏好判断。 */
@@ -56,7 +58,8 @@ export const DARK_THEMES: ReadonlySet<ThemeMode> = new Set([
   'mecha',
   'pixel',
   'blueprint',
-  'neon'
+  'neon',
+  'crystal'
 ])
 
 const BASE_THEME_SET: ReadonlySet<string> = new Set(BASE_THEME_MODES)

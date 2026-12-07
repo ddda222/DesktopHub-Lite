@@ -58,7 +58,7 @@ test('BASE_THEME_MODES 与 STYLE_THEME_MODES 互不相交且并集严格等于 T
   }
   assert.deepEqual([...themes.BASE_THEME_MODES], ['system', 'light', 'dark'])
   assert.deepEqual([...themes.STYLE_THEME_MODES], [
-    'midnight', 'mecha', 'pixel', 'blueprint', 'neon'
+    'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal'
   ])
 })
 
@@ -79,7 +79,7 @@ test('已移除主题（liquid-glass / racing）不再属于有效白名单，�
   }
 })
 
-test('resolveActiveRowTheme 对全部 8 个保留主题严格单选互斥', () => {
+test('resolveActiveRowTheme 对全部 9 个保留主题严格单选互斥', () => {
   for (const mode of themes.THEME_MODES) {
     const baseVal = themes.resolveActiveRowTheme(mode, 'base')
     const styleVal = themes.resolveActiveRowTheme(mode, 'style')
@@ -98,14 +98,20 @@ test('resolveActiveRowTheme 对全部 8 个保留主题严格单选互斥', () =
   // 关键边界显式校验
   assert.equal(themes.resolveActiveRowTheme('neon', 'base'), null)
   assert.equal(themes.resolveActiveRowTheme('neon', 'style'), 'neon')
+  assert.equal(themes.resolveActiveRowTheme('crystal', 'base'), null)
+  assert.equal(themes.resolveActiveRowTheme('crystal', 'style'), 'crystal')
+  assert.equal(themes.isDarkThemeMode('crystal'), true)
+  assert.equal(themes.THEME_LABELS.crystal, '流晶玻璃')
   assert.equal(themes.resolveActiveRowTheme('system', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('light', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('dark', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('dark', 'base'), 'dark')
 })
 
-test('旧配置优雅回退：已删除主题 ID 平滑回退到有效默认主题', () => {
+test('旧配置优雅回退：已删除主题 ID 平滑回退到有效默认主题，新增 crystal 合法透传', () => {
   assert.equal(themes.isThemeMode('dark'), true)
+  assert.equal(themes.isThemeMode('crystal'), true)
+  assert.equal(themes.normalizeThemeMode('crystal'), 'crystal')
   assert.equal(themes.isThemeMode('liquid-glass'), false)
   assert.equal(themes.isThemeMode('racing'), false)
   assert.equal(themes.isThemeMode('unknown-theme'), false)
