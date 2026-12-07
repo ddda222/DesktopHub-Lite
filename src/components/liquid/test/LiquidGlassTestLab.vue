@@ -32,10 +32,15 @@ import GlassButtonGroupExact from './GlassButtonGroupExact.vue'
 import GlassButtonGroupItemExact from './GlassButtonGroupItemExact.vue'
 import GlassActionButtonExact from './GlassActionButtonExact.vue'
 import GlassSlideToConfirmExact from './GlassSlideToConfirmExact.vue'
+import CausticBackdropTest, { type CausticVariant } from './CausticBackdropTest.vue'
+import IslandLiquidChargeDemo from './IslandLiquidChargeDemo.vue'
 
-type StageBackdrop = 'light' | 'dark' | 'vivid'
+type StageBackdrop = 'light' | 'dark' | 'vivid' | 'caustic'
 
 const backdrop = shallowRef<StageBackdrop>('light')
+const causticIntensity = shallowRef(1.15)
+const previewCausticVariant = shallowRef<CausticVariant>('light')
+const previewCausticIntensity = shallowRef(1.2)
 const tunerOpen = shallowRef(false)
 const copied = shallowRef(false)
 let copyFeedbackTimer = 0
@@ -71,6 +76,7 @@ const BACKDROP_OPTIONS: readonly { value: StageBackdrop; label: string }[] = [
   { value: 'light', label: '浅底' },
   { value: 'dark', label: '深底' },
   { value: 'vivid', label: '渐变彩底' },
+  { value: 'caustic', label: '焦散水光' },
 ]
 
 const SIZE_OPTIONS: readonly { value: 'sm' | 'md' | 'lg'; label: string }[] = [
@@ -162,12 +168,25 @@ function resetSlideDemos() {
   slideEmeraldRef.value?.reset()
 }
 
-watch([backdrop, sizeTab], () => {
+watch([backdrop, sizeTab, causticIntensity], () => {
   void nextTick(() => {
     rangeTabsRef.value?.remeasure()
     sectionTabsRef.value?.remeasure()
   })
 })
+
+function onCausticIntensityInput(event: Event) {
+  causticIntensity.value = Number((event.target as HTMLInputElement).value)
+}
+
+function onPreviewCausticIntensityInput(event: Event) {
+  previewCausticIntensity.value = Number((event.target as HTMLInputElement).value)
+}
+
+function applyCausticToStage() {
+  causticIntensity.value = previewCausticIntensity.value
+  backdrop.value = 'caustic'
+}
 
 onBeforeUnmount(() => {
   clearTimeout(copyFeedbackTimer)
@@ -191,6 +210,20 @@ onBeforeUnmount(() => {
             {{ bg.label }}
           </button>
         </div>
+
+        <label v-if="backdrop === 'caustic'" class="lg-caustic-inline" title="调节丝纸水光焦散细丝与交汇高光强度">
+          <span>焦散强度</span>
+          <input
+            type="range"
+            class="lg-caustic-range"
+            min="0.4"
+            max="2.5"
+            step="0.05"
+            :value="causticIntensity"
+            @input="onCausticIntensityInput"
+          />
+          <span class="lg-caustic-val">{{ causticIntensity.toFixed(2) }}</span>
+        </label>
 
         <div class="lg-preset-bar" role="group" aria-label="光学预设切换">
           <button
@@ -256,8 +289,24 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <!-- 统一试验舞台：浅底 / 深底 / 渐变彩底实时联动全部 6 组原味组件 -->
+    <!-- 统一试验舞台：浅底 / 深底 / 渐变彩底 / 焦散水光实时联动全部组件 -->
     <div class="lg-stage" :class="`stage-${backdrop}`">
+      <div v-if="backdrop === 'caustic'" class="lg-stage-caustic-layer" aria-hidden="true">
+        <CausticBackdropTest variant="light" :intensity="causticIntensity" />
+      </div>
+
+      <!-- 00 · 灵动岛透明玻璃液态充能波浪进度预览 -->
+      <article class="lg-section lg-section-featured">
+        <div class="lg-section-head">
+          <div class="lg-section-title">
+            <span class="lg-badge">00</span>
+            <strong>灵动岛液态充能 · IslandLiquidCharge</strong>
+            <span class="lg-sub">透明玻璃胶囊 + 横向电池流波 / 纵向蓄水晃动 + 双层反色文字</span>
+          </div>
+        </div>
+        <IslandLiquidChargeDemo :appearance="appearance" />
+      </article>
+
       <!-- 01 · 分段导航 GlassTabs -->
       <article class="lg-section">
         <div class="lg-section-head">
@@ -505,6 +554,69 @@ onBeforeUnmount(() => {
             :appearance="appearance"
             size="md"
           />
+        </div>
+      </article>
+
+      <!-- 06 · 丝纸焦散水光背景独立预览窗 -->
+      <article class="lg-section">
+        <div class="lg-section-head">
+          <div class="lg-section-title">
+            <span class="lg-badge">06</span>
+            <strong>丝纸焦散水光背景 · CausticBackdrop</strong>
+            <span class="lg-sub">棉质纸纤基底 + 三族域扭曲水光焦散细丝 + 偶发冰蓝星芒交汇</span>
+          </div>
+          <div class="lg-mini-pills" role="group" aria-label="丝纸焦散预览控制">
+            <button
+              type="button"
+              class="lg-mini-btn"
+              :class="{ 'is-active': previewCausticVariant === 'light' }"
+              @click="previewCausticVariant = 'light'"
+            >
+              丝纸浅底
+            </button>
+            <button
+              type="button"
+              class="lg-mini-btn"
+              :class="{ 'is-active': previewCausticVariant === 'dark' }"
+              @click="previewCausticVariant = 'dark'"
+            >
+              深墨暗底
+            </button>
+            <button
+              type="button"
+              class="lg-mini-btn"
+              :class="{ 'is-active': backdrop === 'caustic' }"
+              @click="applyCausticToStage"
+            >
+              {{ backdrop === 'caustic' ? '已作为舞台背景' : '设为全场背景' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="lg-caustic-preview-box" :class="`is-${previewCausticVariant}`">
+          <CausticBackdropTest
+            :variant="previewCausticVariant"
+            :intensity="previewCausticIntensity"
+          />
+          <div class="lg-caustic-preview-overlay">
+            <div class="lg-caustic-preview-copy">
+              <strong>{{ previewCausticVariant === 'light' ? 'Silk Paper Caustic · 浅色棉纸焦散' : 'Deep Ink Caustic · 深墨水光焦散' }}</strong>
+              <span>0.75× 分辨率缩放 · DPR ≤ 2 · 离屏与减弱动效自动休眠</span>
+            </div>
+            <label class="lg-caustic-preview-slider">
+              <span>强度</span>
+              <input
+                type="range"
+                class="lg-caustic-range"
+                min="0.4"
+                max="2.5"
+                step="0.05"
+                :value="previewCausticIntensity"
+                @input="onPreviewCausticIntensityInput"
+              />
+              <span class="lg-caustic-val">{{ previewCausticIntensity.toFixed(2) }}</span>
+            </label>
+          </div>
         </div>
       </article>
     </div>
@@ -785,8 +897,53 @@ onBeforeUnmount(() => {
   border-color: rgba(99, 102, 241, 0.18);
 }
 
+.lg-stage.stage-caustic {
+  background-color: #f8f9fb;
+  color: #141923;
+  border-color: rgba(15, 23, 42, 0.09);
+}
+
+.lg-stage-caustic-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 17px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lg-caustic-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--well-bg);
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.lg-caustic-range {
+  width: 78px;
+  margin: 0;
+  accent-color: var(--accent, #3291ff);
+  cursor: pointer;
+}
+
+.lg-caustic-val {
+  min-width: 28px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
 .lg-section {
   position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -795,6 +952,86 @@ onBeforeUnmount(() => {
   border: 1px solid color-mix(in srgb, currentColor 9%, transparent);
   background: color-mix(in srgb, currentColor 2.5%, transparent);
   overflow: visible;
+}
+
+.lg-stage.stage-caustic .lg-section {
+  background: rgba(255, 255, 255, 0.44);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.lg-caustic-preview-box {
+  position: relative;
+  height: 178px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+.lg-caustic-preview-box.is-dark {
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f1f5f9;
+}
+
+.lg-caustic-preview-box.is-light {
+  color: #141923;
+}
+
+.lg-caustic-preview-overlay {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  padding: 16px 18px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.lg-caustic-preview-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.66);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.lg-caustic-preview-box.is-dark .lg-caustic-preview-copy {
+  background: rgba(11, 13, 18, 0.62);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.lg-caustic-preview-copy strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.lg-caustic-preview-copy span {
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+
+.lg-caustic-preview-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.lg-caustic-preview-box.is-dark .lg-caustic-preview-slider {
+  background: rgba(11, 13, 18, 0.68);
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 .lg-section-head {
