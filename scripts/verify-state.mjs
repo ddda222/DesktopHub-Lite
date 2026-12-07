@@ -2160,6 +2160,7 @@ await test('桌面端 Quick Look 权限配置、CSP 全格式放行与多窗口�
     'core:window:allow-toggle-maximize',
     'core:window:allow-is-maximized',
     'core:window:allow-close',
+    'core:window:allow-destroy',
     'core:window:allow-set-always-on-top',
     'core:window:allow-is-always-on-top',
     'core:event:allow-listen',

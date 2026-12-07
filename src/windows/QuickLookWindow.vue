@@ -521,7 +521,8 @@ async function forceCloseWindow(): Promise<void> {
   if (closing) return
   closing = true
   try {
-    await getCurrentWindow().close()
+    // 已完成未保存草稿校验，直接调用 destroy() 跳过 onCloseRequested 二次拦截并确保异常可正确复位 closing 状态
+    await getCurrentWindow().destroy()
   } catch (err) {
     closing = false
     initError.value = String(err)

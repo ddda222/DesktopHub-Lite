@@ -280,6 +280,7 @@ mod tests {
             "core:window:allow-toggle-maximize",
             "core:window:allow-is-maximized",
             "core:window:allow-close",
+            "core:window:allow-destroy",
             "core:window:allow-set-always-on-top",
             "core:window:allow-is-always-on-top",
         ] {

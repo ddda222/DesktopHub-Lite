@@ -138,7 +138,8 @@ async function closeSafely(force = false): Promise<void> {
         return
       }
     }
-    await getCurrentWindow().close()
+    // 落盘或强制关闭确认完成后直接调用 destroy()，跳过 onCloseRequested 二次拦截并确保异常可复位 closing 状态
+    await getCurrentWindow().destroy()
   } catch (err) {
     closing = false
     windowError.value = err instanceof Error ? err.message : String(err)
