@@ -1,15 +1,17 @@
 <script setup lang="ts">
 /**
- * LiquidGlassLens — 流晶主题主角机关 #1（Travel 透镜滑行）
+ * LiquidGlassLens — 流晶主题主角机关 #1（常驻清透液态玻璃透镜）
  *
- * 直连上游 `engine.ts` WebGL2 共享引擎与 `dom-snapshot.ts`，实现：
- * - 横向（dock / dual 导航条、设置页 SegmentedControl）与纵向 Y 轴（rail 左侧 36px 竖轨）双向透镜滑行；
- * - 静止为克制冰晶背板，切换瞬间隆起为清透放大透镜，沿弹簧物理掠过沿途选项并折射放大文字/图标，落位自然收实；
- * - 紧凑安全裁切：TRAVEL_H 收敛至 +16%~+18%（tightPack 75% 缩放下 <= +9%），严防撞破 28px/22px 顶栏槽被 Win32 HRGN 裁切；
- * - 仅在 `crystal` 主题激活且未开启减弱动效时挂载 WebGL2 视图，退出或卸载立即 `engine.remove(view)`。
+ * 与试验台 `GlassLensExact` 完全对齐：
+ * - 非紧凑态（设置页 SegmentedControl 等）常驻清透液态玻璃折射透镜（frost 随 opticsConfig），
+ *   WebGL2 渲染就绪后在宿主标记 `data-glass-ready` 彻底隐藏静态白块，静止自动 0% GPU 休眠；
+ * - 紧凑态 / 竖轨态（灵动岛 28px 顶栏槽、36px 左侧竖轨、75% tightPack）自动收敛外扩余量，
+ *   防止越界被 Win32 HRGN 裁切；
+ * - 接入 `drawDom` 实时捕获底层真实浅色渐变背景，并订阅全局 `glassOptics` 8 项光学参数，
+ *   滑块微调时走纹理复用快路径实现零开销实时预览。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
-import { drawAround } from '@/lib/liquidGlass/vendor/dom-snapshot'
+import { drawAround, drawDom } from '@/lib/liquidGlass/vendor/dom-snapshot'
 import {
   SPRINGS,
   clamp,
@@ -23,6 +25,7 @@ import {
   type Spring,
 } from '@/lib/liquidGlass/vendor/engine'
 import { isGlassReducedMotion } from '@/lib/liquidGlass/lifecycle'
+import { glassOptics, resolveGlassOptics, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
 import { useCrystalThemeActive, useGlassReducedMotion } from '@/lib/liquidGlass/useGlassHost'
 
 interface LensBox {
@@ -35,20 +38,22 @@ interface LensBox {
 
 const props = withDefaults(
   defineProps<{
-    /** 当前选中值（变化时触发透镜滑行）；为 null 时不显示高亮透镜。 */
+    /** 当前选中值（变化时触发透镜滑行）；为 null 时隐藏高亮透镜。 */
     value: string | number | null | undefined
-    /** 滑行轴向：horizontal 用于横向栏与分段器，vertical 用于 36px 左侧竖轨。 */
+    /** 滑行轴向：horizontal 用于横向分段器与导航栏，vertical 用于 36px 左侧竖轨。 */
     orientation?: 'horizontal' | 'vertical'
-    /** 紧凑模式（用于灵动岛 28px 顶栏槽与 36px 竖轨，进一步收紧外扩余量）。 */
+    /** 紧凑模式（用于灵动岛 28px 顶栏槽与 36px 竖轨，收紧外扩余量防 HRGN 裁切）。 */
     compact?: boolean
-    /** 75% 低缩放紧打包模式：膨胀幅度收敛至 <= 9%，杜绝 HRGN 裁切。 */
+    /** 75% 低缩放紧打包模式：膨胀幅度收敛至 <= 9%。 */
     tightPack?: boolean
     /** 显式禁用 WebGL2 透镜渲染。 */
     disabled?: boolean
     /** 选项元素选择器。 */
     itemSelector?: string
-    /** 静态高亮背板选择器（透镜静止时由其承接展示）。 */
+    /** 静态高亮背板选择器（WebGL2 就绪后作为测量锚点，降级时作为 CSS 兜底）。 */
     highlightSelector?: string
+    /** 可选局部光学覆盖，缺省自动跟随全局共享 glassOptics。 */
+    optics?: Partial<GlassOpticsConfig>
   }>(),
   {
     orientation: 'horizontal',
@@ -66,9 +71,8 @@ const reducedMotion = useGlassReducedMotion()
 const enabled = computed(() => isCrystal.value && !reducedMotion.value && !props.disabled)
 
 const OPTION_UNITS = 80
-const OPTICS = (OPTION_UNITS * 1.2) / 120
+const OPTICS = (OPTION_UNITS * 1.35) / 120
 const HOLD_MS = 100
-const GRACE_MS = 80
 
 const svgCache = new WeakMap<Element, Map<string, HTMLImageElement>>()
 
@@ -122,7 +126,13 @@ function paintOptions(
 ) {
   const origin = root.getBoundingClientRect()
   const walk = (el: Element) => {
-    if (el instanceof HTMLCanvasElement || el.hasAttribute('data-glass-highlight') || el.classList.contains('seg-thumb') || el.classList.contains('dock-slider') || el.classList.contains('dual-seg-thumb')) {
+    if (
+      el instanceof HTMLCanvasElement ||
+      el.hasAttribute('data-glass-highlight') ||
+      el.classList.contains('seg-thumb') ||
+      el.classList.contains('dock-slider') ||
+      el.classList.contains('dual-seg-thumb')
+    ) {
       return
     }
     const st = getComputedStyle(el)
@@ -185,6 +195,8 @@ function paintOptions(
 
 let teardown: (() => void) | null = null
 let syncFn: ((slide: boolean) => void) | null = null
+let refreshFn: (() => void) | null = null
+let repaintOpticsFn: (() => void) | null = null
 
 function mountLens() {
   unmountLens()
@@ -198,30 +210,34 @@ function mountLens() {
   const vertical = () => props.orientation === 'vertical'
   const travelW = () => {
     if (vertical()) return props.tightPack ? 0.05 : 0.08
-    return props.tightPack ? 0.06 : 0.1
+    if (props.tightPack) return 0.06
+    if (props.compact) return 0.1
+    return 0.12
   }
   const travelH = () => {
     if (props.tightPack) return 0.09
     if (props.compact) return 0.16
-    return 0.18
+    return 0.32
   }
 
   let target: LensBox | null = null
-  let active = false
+  let animating = false
   let pressed = false
   let finger = -1
   let byKey = false
   let dragX: number | null = null
   let dragY: number | null = null
-  let apart = false
-  let leaving = false
   let holdTimer = 0
-  let graceTimer = 0
-  let color: Rgb = [0.49, 0.83, 0.99]
-  let surface: Rgb = [0.05, 0.08, 0.12]
-  let track: Rgb = [0.04, 0.06, 0.1]
-  let selectedColor = '#f2f7fc'
+  let deferredRefreshTimer = 0
+  let color: Rgb = [1, 1, 1]
+  let surface: Rgb = [0.95, 0.96, 0.98]
+  let track: Rgb = [0.92, 0.94, 0.97]
+  let selectedColor = '#141923'
   let wasTraveling = false
+  let layersDirty = true
+  let lastPaintW = 0
+  let lastPaintH = 0
+  let lastMirror = resolveGlassOptics(props.optics).mirror
 
   const luminance = (c: readonly number[]) => {
     const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
@@ -241,7 +257,6 @@ function mountLens() {
   const mh: Spring = { x: 0, v: 0 }
   const mr: Spring = { x: 0, v: 0 }
   const press: Spring = { x: 0, v: 0 }
-  const bud: Spring = { x: 1, v: 0 }
 
   const place = (b: LensBox) => {
     mx.x = b.x
@@ -252,54 +267,63 @@ function mountLens() {
     mx.v = my.v = mw.v = mh.v = mr.v = 0
   }
 
-  const getOptionBoxes = () => {
-    const a = root.getBoundingClientRect()
-    return [...root.querySelectorAll<HTMLElement>(props.itemSelector)]
-      .filter((el) => el.offsetWidth >= 2 && el.offsetHeight >= 2)
-      .map((el) => {
-        const b = el.getBoundingClientRect()
-        return {
-          el,
-          x: b.left - a.left + b.width / 2,
-          y: b.top - a.top + b.height / 2,
-          w: b.width,
-          h: b.height,
-        }
-      })
-  }
+  const options = () =>
+    [...root.querySelectorAll<HTMLElement>(props.itemSelector)].map((el) => {
+      const a = root.getBoundingClientRect()
+      const b = el.getBoundingClientRect()
+      return { el, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: b.width, h: b.height }
+    })
 
-  const nearestOption = (x: number, y: number) => {
-    let best: ReturnType<typeof getOptionBoxes>[number] | null = null
-    let bestDist = Infinity
-    const isVert = vertical()
-    for (const opt of getOptionBoxes()) {
-      const dist = isVert
-        ? Math.abs(opt.y - y) + Math.abs(opt.x - x) * 4
-        : Math.abs(opt.x - x) + Math.abs(opt.y - y) * 4
-      if (dist < bestDist) {
-        bestDist = dist
-        best = opt
+  const nearest = (x: number, y: number) => {
+    let best: ReturnType<typeof options>[number] | null = null
+    let d = Infinity
+    for (const o of options()) {
+      const dd = vertical() ? Math.abs(o.y - y) + Math.abs(o.x - x) * 4 : Math.abs(o.x - x) + Math.abs(o.y - y) * 4
+      if (dd < d) {
+        d = dd
+        best = o
       }
     }
     return best
   }
 
-  const stop = () => {
-    active = false
+  const findActiveHost = (): { hl: HTMLElement; el: HTMLElement } | null => {
+    const hl = root.querySelector<HTMLElement>(props.highlightSelector)
+    if (hl) {
+      const isDockSlider = hl.classList.contains('dock-slider') || hl.classList.contains('dual-seg-thumb')
+      if (isDockSlider) {
+        const selectedBtn = root.querySelector<HTMLElement>('button.selected, button[aria-selected="true"], .seg-item.is-on')
+        if (selectedBtn) return { hl, el: selectedBtn }
+      }
+      const parent = hl.parentElement
+      if (parent && parent !== root) return { hl, el: parent }
+    }
+    const selected = root.querySelector<HTMLElement>('.seg-item.is-on, button.selected, [aria-selected="true"], [aria-checked="true"]')
+    if (selected) return { hl: selected, el: selected }
+    return null
+  }
+
+  const readSelectedInk = (el: HTMLElement) => {
+    const st = getComputedStyle(el)
+    const token = st.getPropertyValue('--w-text').trim() || st.getPropertyValue('--text').trim()
+    return token || st.color
+  }
+
+  const settle = () => {
+    animating = false
     press.x = press.v = 0
-    apart = leaving = false
-    bud.x = 1
-    bud.v = 0
     if (target) place(target)
     delete root.dataset.glassMoving
     delete root.dataset.glassTraveling
-    view.dirty = true
   }
 
-  const start = () => {
-    if (active || !target) return
-    place(target)
-    active = true
+  const startMotion = () => {
+    if (!target) return
+    if (!animating) {
+      place(target)
+      animating = true
+    }
+    root.dataset.glassMoving = ''
   }
 
   const view: GlassView = {
@@ -308,28 +332,39 @@ function mountLens() {
     dirty: false,
     visible: true,
     step: (dt, still) => {
-      if (!active || !target) return false
-      if (still) {
-        stop()
+      if (!target || !animating) return false
+      if (still || isGlassReducedMotion()) {
+        settle()
+        layersDirty = true
+        view.dirty = true
+        view.repaint = true
         return false
       }
       let goal: LensBox = target
       if (dragX !== null || dragY !== null) {
-        const all = getOptionBoxes()
-        const cx = dragX ?? mx.x
-        const cy = dragY ?? my.x
-        const near = nearestOption(cx, cy)
+        const all = options()
+        const near = nearest(dragX ?? mx.x, dragY ?? my.x)
         if (near && all.length) {
           if (vertical()) {
             const ys = all.map((o) => o.y)
-            goal = { x: near.x, y: clamp(cy, Math.min(...ys), Math.max(...ys)), w: near.w, h: near.h, r: target.r }
+            goal = {
+              x: near.x,
+              y: clamp(dragY ?? near.y, Math.min(...ys), Math.max(...ys)),
+              w: near.w,
+              h: near.h,
+              r: target.r,
+            }
           } else {
             const xs = all.map((o) => o.x)
-            goal = { x: clamp(cx, Math.min(...xs), Math.max(...xs)), y: near.y, w: near.w, h: near.h, r: target.r }
+            goal = {
+              x: clamp(dragX ?? near.x, Math.min(...xs), Math.max(...xs)),
+              y: near.y,
+              w: near.w,
+              h: near.h,
+              r: target.r,
+            }
           }
         }
-      } else if (apart) {
-        goal = { x: mx.x, y: my.x, w: mw.x, h: mh.x, r: target.r }
       }
       const spring = dragX !== null || dragY !== null ? SPRINGS.drag : SPRINGS.slide
       const a = stepSpring(mx, goal.x, spring, dt)
@@ -339,42 +374,48 @@ function mountLens() {
       const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt)
       const span = vertical() ? target.h : target.w
       const traveling = dragX === null && dragY === null && Math.hypot(mx.x - goal.x, my.x - goal.y) > span * 0.06
-      if (wasTraveling && !traveling && !pressed && !apart && !leaving) engine.light(view, { brief: true })
+      if (wasTraveling && !traveling && !pressed) engine.light(view, { brief: true })
       wasTraveling = traveling
-      const open = pressed || traveling || apart
-      if (!open || leaving) delete root.dataset.glassTraveling
-      else if ('glassMoving' in root.dataset) root.dataset.glassTraveling = ''
+      const open = pressed || traveling
+      if (!open) delete root.dataset.glassTraveling
+      else root.dataset.glassTraveling = ''
       const e = stepSpring(press, open ? 1 : 0, SPRINGS.press, dt)
-      const g = stepSpring(bud, leaving ? 0 : 1, SPRINGS.press, dt)
-      if (leaving && bud.x < 0.02) {
-        stop()
+      const moving = a || b || c || d || e || f
+      if (!moving && !pressed && !engine.lit(view)) {
+        settle()
+        view.repaint = true
         return false
       }
-      const moving = a || b || c || d || e || f || g
-      if (!moving && !pressed && !apart && !engine.lit(view)) stop()
-      return moving
+      return moving || pressed
     },
-    lens: () => {
-      if (!active || !target) return null
-      const s = clamp(bud.x, 0, 1.12)
-      if (s < 0.02) return null
-      const p = clamp(press.x, -0.1, 1.12)
+    lens: (refresh) => {
+      if (!target) return null
+      if (refresh) layersDirty = true
+      const opt = resolveGlassOptics(props.optics)
+      const p = clamp(press.x, -0.1, 1.15)
       const pc = clamp(press.x)
-      const frost = 1 - pc
-      // 严格约束紧凑槽外扩，防止灵动岛顶栏或 36px 竖轨越界触发 HRGN 裁切
-      const padX = props.compact ? (vertical() ? 4 : 8) : 12
+      const padX = props.compact ? 6 : 14
       const tall = Math.max(target.h, mh.x)
-      const padTop = props.compact ? Math.round(tall * 0.18 + 3) : Math.round(tall * 0.24 + 5)
-      const padBottom = props.compact ? Math.round(tall * 0.36 + 4) : Math.round(tall * 0.72 + 6)
+      const padTop = props.compact ? Math.round(tall * 0.14 + 3) : Math.round(tall * 0.3 + 6)
+      const padBottom = props.compact ? Math.round(tall * 0.24 + 4) : Math.round(tall * 0.85 + 6)
       const box = root.getBoundingClientRect()
-      const unit = (Math.max(12, mh.x) / OPTION_UNITS) * s
+      const unit = Math.max(8, mh.x) / OPTION_UNITS
       const swellH = 1 + travelH() * p
       const swellW = 1 + travelW() * p
-      const hx = (mw.x / 2) * swellW * s
-      const hy = (mh.x / 2) * swellH * s
-      const bevel = lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
+      const hx = (mw.x / 2) * swellW
+      const hy = (mh.x / 2) * swellH
+      const baseBevel = clamp(opt.bevel, 8, 80)
+      const bevel = lerp(baseBevel, Math.min(80, baseBevel * 1.14), pc) * OPTICS
       const pill = target.r === null
-      const radius = pill ? 999 : Math.min(mr.x * swellH * s, hx, hy)
+      const radius = pill ? 999 : Math.min(mr.x * Math.max(swellW, swellH), hx, hy)
+      const baseRefract = clamp(opt.refract, 0, 56)
+      const baseDispersion = clamp(opt.dispersion, 0, 0.4)
+      const baseMagnify = clamp(opt.magnify, 0, 0.28)
+      const baseFrost = clamp(opt.frost, 0, 0.6)
+      const specular = clamp(opt.specular, 0, 2.5)
+      const mirror = clamp(opt.mirror, 0, 2.5)
+      const caustic = clamp(opt.caustic, 0, 2.5)
+
       return {
         left: -padX,
         top: -padTop,
@@ -389,28 +430,69 @@ function mountLens() {
         bodyX: 0,
         bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
         band: pill ? undefined : bevel * 0.35,
-        shadow: 0.11 * lerp(0.55, 1, pc),
-        shadowSoftness: 28 * OPTICS * lerp(0.6, 1, pc),
-        shadowOffset: 16 * OPTICS * lerp(0.5, 1, pc),
-        strength: pc,
+        shadow: (props.compact ? 0.08 : 0.12) * lerp(0.72, 1, pc),
+        shadowSoftness: (props.compact ? 18 : 34) * OPTICS * lerp(0.76, 1, pc),
+        shadowOffset: (props.compact ? 10 : 20) * OPTICS * lerp(0.62, 1, pc),
+        strength: lerp(0.9, 1, pc),
         color,
         surface,
         edgeClear: 0,
         refraction: {
           paint: (back, front) => {
+            if (!layersDirty && lastPaintW === canvas.width && lastPaintH === canvas.height) {
+              return false
+            }
+            layersDirty = false
+            lastPaintW = canvas.width
+            lastPaintH = canvas.height
+            const paintBox = {
+              left: box.left - padX,
+              top: box.top - padTop,
+              width: root.offsetWidth + 2 * padX,
+              height: root.offsetHeight + padTop + padBottom,
+            }
+            // 先捕获宿主背后真实的浅色光学底板（含柔和微彩渐变），再叠绘选项文字与图标
+            drawDom(back, document.body, {
+              origin: paintBox,
+              region: {
+                left: paintBox.left,
+                top: paintBox.top,
+                right: paintBox.left + paintBox.width,
+                bottom: paintBox.top + paintBox.height,
+              },
+              skip: (el) => el === root || el === canvas || el.hasAttribute('data-glass-skip'),
+              onStale: () => {
+                layersDirty = true
+                view.dirty = true
+                engine.wake()
+              },
+            })
+            back.save()
             back.translate(padX, padTop)
             front.translate(padX, padTop)
             paintOptions(back, front, root, selectedColor, through, () => {
+              layersDirty = true
               view.dirty = true
               engine.wake()
             })
+            back.restore()
           },
-          refract: lerp(6, 32, pc) * OPTICS * lerp(0.06, 1, pc),
-          magnify: 0.1 * pc,
-          dispersion: 0.11 * pc,
-          blurCenter: lerp(0.35, 3.6, frost),
-          blurEdge: lerp(2.0, 3.6, frost),
-          frost,
+          refract: lerp(baseRefract, Math.min(56, baseRefract * 1.28), pc) * OPTICS,
+          magnify: lerp(baseMagnify, Math.min(0.32, baseMagnify * 1.65), pc),
+          dispersion: lerp(baseDispersion, Math.min(0.45, baseDispersion * 1.25), pc),
+          blurCenter: lerp(0.14, 0.32, pc),
+          blurEdge: lerp(1.65 + baseFrost * 2.2, 2.2 + baseFrost * 2.2, pc),
+          blur: baseFrost > 0.001 ? baseFrost * 5.2 : 0,
+          blurMix: baseFrost > 0.001 ? clamp(baseFrost * 1.55, 0, 0.85) : 0,
+          frost: baseFrost * 0.2,
+        },
+        tune: {
+          mirror,
+          rim: specular,
+          fresnel: specular,
+          reflection: specular,
+          caustic,
+          frostEdge: baseFrost > 0.001 ? 1.65 : 1,
         },
         cursorLight: true,
         pointerLight: true,
@@ -432,6 +514,7 @@ function mountLens() {
                   {
                     skip: (el) => el === canvas || el.hasAttribute('data-glass-skip'),
                     onStale: () => {
+                      layersDirty = true
                       view.dirty = true
                       engine.wake()
                     },
@@ -444,136 +527,170 @@ function mountLens() {
       }
     },
     drawn: () => {
-      if (!active || 'glassMoving' in root.dataset) return
-      root.dataset.glassMoving = ''
-      root.dataset.glassTraveling = ''
+      if (!target) return
+      if (!('glassReady' in root.dataset)) root.dataset.glassReady = ''
+      if (animating && !('glassMoving' in root.dataset)) root.dataset.glassMoving = ''
     },
     lost: () => {
       clearTimeout(holdTimer)
-      clearTimeout(graceTimer)
+      clearTimeout(deferredRefreshTimer)
       pressed = false
       finger = -1
       dragX = dragY = null
-      stop()
+      animating = false
+      delete root.dataset.glassReady
+      delete root.dataset.glassMoving
+      delete root.dataset.glassTraveling
     },
   }
 
   const measure = (): LensBox | null => {
-    const hl = root.querySelector<HTMLElement>(props.highlightSelector)
-    let el: HTMLElement | null = null
-    let radiusEl: HTMLElement | null = null
-    if (hl) {
-      el = hl.matches(props.itemSelector) ? hl : hl.parentElement
-      radiusEl = hl
-    } else {
-      el = root.querySelector<HTMLElement>('.selected, .is-on, [aria-selected="true"], [aria-checked="true"]')
-      radiusEl = el
-    }
-    if (!el || !radiusEl) return null
+    const found = findActiveHost()
+    if (!found) return null
+    const { hl, el } = found
     const a = root.getBoundingClientRect()
     const b = el.getBoundingClientRect()
     if (b.width < 2 || b.height < 2) return null
-    const hlBg = getComputedStyle(radiusEl).backgroundColor
-    const c = engine.resolveColor(isColorVisible(hlBg) ? hlBg : 'rgba(125, 211, 252, 0.24)')
+    const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
     color = [c[0], c[1], c[2]]
     const s = engine.resolveColor(surfaceColorOf(root.parentElement))
     surface = [s[0], s[1], s[2]]
     const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
     track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
+    selectedColor = readSelectedInk(el)
     const st = getComputedStyle(el)
-    if (!active) selectedColor = st.color
-    let r = cornerOf(radiusEl, b.width, b.height)
+    let r = cornerOf(hl, b.width, b.height)
     if (st.overflowX !== 'visible' || st.overflowY !== 'visible') r = Math.max(r, cornerOf(el, b.width, b.height))
-    return {
-      x: b.left - a.left + b.width / 2,
-      y: b.top - a.top + b.height / 2,
-      w: b.width,
-      h: b.height,
-      r: r >= Math.min(b.width, b.height) / 2 - 0.5 ? null : r,
+    const w = b.width
+    const h = b.height
+    return { x: b.left - a.left + w / 2, y: b.top - a.top + h / 2, w, h, r: r >= Math.min(w, h) / 2 - 0.5 ? null : r }
+  }
+
+  const refreshBackdrop = (withFollowUp = false) => {
+    const next = measure()
+    if (next) {
+      target = next
+      if (!animating) place(next)
+    } else {
+      target = null
+      delete root.dataset.glassReady
+    }
+    layersDirty = true
+    view.dirty = true
+    view.repaint = true
+    engine.wake()
+    if (withFollowUp) {
+      clearTimeout(deferredRefreshTimer)
+      deferredRefreshTimer = window.setTimeout(() => {
+        const latest = measure()
+        if (latest) {
+          target = latest
+          if (!animating) place(latest)
+        }
+        layersDirty = true
+        view.dirty = true
+        view.repaint = true
+        engine.wake()
+      }, 220)
     }
   }
 
+  const repaintOptics = () => {
+    const nextMirror = resolveGlassOptics(props.optics).mirror
+    const mirrorWoke = lastMirror <= 0.001 && nextMirror > 0.001
+    lastMirror = nextMirror
+    if (mirrorWoke) view.dirty = true
+    view.repaint = true
+    engine.wake()
+  }
+
   const sync = (slide: boolean) => {
-    const keepColor = selectedColor
     const old = target
     const next = measure()
+    if (!next) {
+      target = null
+      animating = false
+      delete root.dataset.glassReady
+      delete root.dataset.glassMoving
+      delete root.dataset.glassTraveling
+      layersDirty = true
+      view.dirty = true
+      engine.wake()
+      return
+    }
     const same =
-      !!next &&
       !!old &&
       Math.abs(next.x - old.x) < 0.5 &&
       Math.abs(next.y - old.y) < 0.5 &&
       Math.abs(next.w - old.w) < 0.5 &&
       Math.abs(next.h - old.h) < 0.5 &&
       next.r === old.r
-    if (same) return
-    if (apart) {
-      apart = leaving = false
-      clearTimeout(graceTimer)
-    }
-    if (!slide || byKey || !next || !old || !view.visible || isGlassReducedMotion()) {
-      target = next
-      if (active && !pressed) stop()
+    if (same) {
+      layersDirty = true
+      view.dirty = true
+      view.repaint = true
+      engine.wake()
       return
     }
-    selectedColor = keepColor
-    start()
+    if (!slide || byKey || !old || !view.visible || isGlassReducedMotion()) {
+      target = next
+      if (!pressed) {
+        place(next)
+        settle()
+      }
+      layersDirty = true
+      view.dirty = true
+      view.repaint = true
+      engine.wake()
+      return
+    }
+    startMotion()
     target = next
+    layersDirty = true
+    view.dirty = true
     engine.wake()
   }
 
   syncFn = sync
+  refreshFn = () => refreshBackdrop(true)
+  repaintOpticsFn = repaintOptics
   sync(false)
 
   let downX = 0
   let downY = 0
   let moved = false
-  const localPos = (e: PointerEvent) => {
+  const localCoord = (e: PointerEvent) => {
     const rect = root.getBoundingClientRect()
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }
-  const appear = () => {
+
+  const engageDrag = () => {
     holdTimer = 0
-    if (!pressed || active || !target || !view.visible) return
-    const cx = dragX ?? downX
-    const cy = dragY ?? downY
-    const near = nearestOption(cx, cy)
-    if (!near) return
-    const all = getOptionBoxes()
-    if (vertical()) {
-      const ys = all.map((o) => o.y)
-      place({ x: near.x, y: clamp(cy, Math.min(...ys), Math.max(...ys)), w: near.w, h: near.h, r: target.r })
-    } else {
-      const xs = all.map((o) => o.x)
-      place({ x: clamp(cx, Math.min(...xs), Math.max(...xs)), y: near.y, w: near.w, h: near.h, r: target.r })
-    }
-    bud.x = bud.v = 0
-    press.x = 1
-    press.v = 0
-    apart = active = true
-    dragX = cx
-    dragY = cy
+    if (!pressed || !target || !view.visible) return
+    dragX = dragX ?? downX
+    dragY = dragY ?? downY
+    startMotion()
+    root.dataset.glassTraveling = ''
     engine.wake()
   }
-  const leave = () => {
-    graceTimer = 0
-    if (!apart || pressed) return
-    leaving = true
-    engine.wake()
-  }
+
   const onMove = (e: PointerEvent) => {
     if (e.pointerId !== finger) return
-    const pos = localPos(e)
-    const delta = vertical() ? Math.abs(pos.y - downY) : Math.abs(pos.x - downX)
-    if (!moved && delta < 4) return
+    const pt = localCoord(e)
+    const dist = vertical() ? Math.abs(pt.y - downY) : Math.abs(pt.x - downX)
+    if (!moved && dist < 4) return
     moved = true
-    dragX = pos.x
-    dragY = pos.y
+    dragX = pt.x
+    dragY = pt.y
     if (holdTimer) {
       clearTimeout(holdTimer)
-      appear()
+      engageDrag()
+    } else if (!animating) {
+      startMotion()
     }
     engine.wake()
   }
+
   const onUp = (e: PointerEvent) => {
     if (e.pointerId !== finger) return
     finger = -1
@@ -584,81 +701,106 @@ function mountLens() {
     holdTimer = 0
     pressed = false
     if (moved && (dragX !== null || dragY !== null) && e.type === 'pointerup') {
-      const near = nearestOption(dragX ?? mx.x, dragY ?? my.x)
-      if (near && !near.el.classList.contains('selected') && !near.el.classList.contains('is-on')) {
-        near.el.click()
-      } else {
-        apart = false
+      const near = nearest(dragX ?? mx.x, dragY ?? my.x)
+      if (near && !near.el.classList.contains('is-on') && !near.el.classList.contains('selected')) {
+        const input = near.el.querySelector<HTMLInputElement>('input[type="radio"]')
+        if (input) input.click()
+        else near.el.click()
       }
     }
-    if (apart) {
-      if (e.type === 'pointercancel') leave()
-      else graceTimer = window.setTimeout(leave, GRACE_MS)
-    }
     dragX = dragY = null
-    engine.wake()
+    if (animating) engine.wake()
   }
+
   const onDown = (e: PointerEvent) => {
     byKey = false
     if (e.button !== 0 || finger !== -1 || isGlassReducedMotion() || !target || !view.visible) return
     const option = e.target instanceof Element ? e.target.closest<HTMLElement>(props.itemSelector) : null
-    if (!option || !root.contains(option)) return
+    if (!option) return
     clearTimeout(holdTimer)
-    clearTimeout(graceTimer)
-    if (leaving) stop()
+    const fresh = measure()
+    if (fresh && !animating) {
+      target = fresh
+      place(fresh)
+    }
     pressed = true
     finger = e.pointerId
     moved = false
-    const pos = localPos(e)
-    downX = pos.x
-    downY = pos.y
+    const pt = localCoord(e)
+    downX = pt.x
+    downY = pt.y
     const isCurrent =
-      option.classList.contains('selected') ||
       option.classList.contains('is-on') ||
+      option.classList.contains('selected') ||
       option.getAttribute('aria-selected') === 'true' ||
-      option.getAttribute('aria-checked') === 'true' ||
-      !!option.querySelector(props.highlightSelector)
-    if (!active && !isCurrent && !option.matches(':disabled, [aria-disabled="true"], [data-disabled]')) {
-      holdTimer = window.setTimeout(appear, HOLD_MS)
+      option.getAttribute('aria-checked') === 'true'
+    if (!isCurrent) {
+      holdTimer = window.setTimeout(engageDrag, HOLD_MS)
     } else {
-      start()
+      startMotion()
+      root.dataset.glassTraveling = ''
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
     engine.wake()
   }
+
   const onKey = () => {
     byKey = true
   }
 
+  const onResize = () => {
+    if (!animating) refreshBackdrop(false)
+  }
+
   root.addEventListener('pointerdown', onDown)
   root.addEventListener('keydown', onKey, { capture: true })
+  window.addEventListener('resize', onResize, { passive: true })
+
   const io = new IntersectionObserver(([entry]) => {
+    const becameVisible = !view.visible && entry.isIntersecting
     view.visible = entry.isIntersecting
+    if (becameVisible) refreshBackdrop(false)
   })
   io.observe(root)
+
   const ro = new ResizeObserver(() => {
-    if (!active) sync(false)
+    if (!animating) refreshBackdrop(false)
   })
   ro.observe(root)
+
+  const mo = new MutationObserver(() => {
+    refreshBackdrop(true)
+  })
+  mo.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'class', 'style'],
+  })
+
   engine.add(view)
+  refreshBackdrop(false)
 
   teardown = () => {
     engine.remove(view)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     io.disconnect()
     ro.disconnect()
+    mo.disconnect()
     root.removeEventListener('pointerdown', onDown)
     root.removeEventListener('keydown', onKey, { capture: true })
+    window.removeEventListener('resize', onResize)
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onUp)
     clearTimeout(holdTimer)
-    clearTimeout(graceTimer)
-    syncFn = null
+    clearTimeout(deferredRefreshTimer)
+    delete root.dataset.glassReady
     delete root.dataset.glassMoving
     delete root.dataset.glassTraveling
+    syncFn = null
+    refreshFn = null
+    repaintOpticsFn = null
   }
 }
 
@@ -669,23 +811,37 @@ function unmountLens() {
   }
 }
 
-watch(enabled, (on) => {
-  if (on) void nextTick(mountLens)
-  else unmountLens()
+watch(enabled, () => {
+  void nextTick(mountLens)
 })
 
 watch(
   () => props.value,
   () => {
-    if (!enabled.value) return
     void nextTick(() => {
       syncFn?.(true)
     })
   },
 )
 
+watch(
+  [() => props.optics, () => ({ ...glassOptics })],
+  () => {
+    repaintOpticsFn?.()
+  },
+  { deep: true },
+)
+
+defineExpose({
+  remeasure: () => {
+    void nextTick(() => {
+      refreshFn?.()
+    })
+  },
+})
+
 onMounted(() => {
-  if (enabled.value) void nextTick(mountLens)
+  void nextTick(mountLens)
 })
 
 onBeforeUnmount(unmountLens)

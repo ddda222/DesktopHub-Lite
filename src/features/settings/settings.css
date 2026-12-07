@@ -147,22 +147,22 @@
   --w-accent-text: #16091e;
 }
 :root[data-theme='crystal'] .settings-ui {
-  --w-bg: #0c131d;
-  --w-sidebar: #080e16;
-  --w-surface: #111b28;
-  --w-well: #091019;
-  --w-thumb: #1a2a3d;
-  --w-hover: rgba(186, 230, 253, 0.07);
-  --w-active-nav: rgba(125, 211, 252, 0.14);
-  --w-line: rgba(186, 230, 253, 0.11);
-  --w-line-strong: rgba(186, 230, 253, 0.22);
-  --w-text: #f2f7fc;
-  --w-text-2: #a5bdd4;
-  --w-text-3: #6b859e;
-  --w-accent: #7dd3fc;
-  --w-accent-hover: #bae6fd;
-  --w-accent-text: #061420;
-  --w-thumb-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.2), 0 0 0 1px rgba(186, 230, 253, 0.18), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --w-bg: #f2f5fb;
+  --w-sidebar: rgba(255, 255, 255, 0.56);
+  --w-surface: rgba(255, 255, 255, 0.68);
+  --w-well: rgba(15, 23, 42, 0.052);
+  --w-thumb: #ffffff;
+  --w-hover: rgba(15, 23, 42, 0.048);
+  --w-active-nav: rgba(50, 145, 255, 0.12);
+  --w-line: rgba(15, 23, 42, 0.08);
+  --w-line-strong: rgba(15, 23, 42, 0.14);
+  --w-text: #141923;
+  --w-text-2: #4b5565;
+  --w-text-3: #748094;
+  --w-accent: #3291ff;
+  --w-accent-hover: #1d7ff2;
+  --w-accent-text: #ffffff;
+  --w-thumb-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(15, 23, 42, 0.07), 0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
 /* 窗口主壳：网页弹窗态保留圆角与阴影；桌面独立窗（is-standalone）单层铺满，零双层圆角重影 */

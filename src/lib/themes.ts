@@ -51,15 +51,14 @@ export const THEME_META: Record<ThemeMode, ThemeMeta> = {
   crystal: { value: 'crystal', label: THEME_LABELS.crystal, row: 'style', category: 'style' }
 }
 
-/** 深色底的具体主题；「跟随系统」由调用方按系统偏好判断。 */
+/** 深色底的具体主题；「跟随系统」由调用方按系统偏好判断，「流晶玻璃」为明亮浅色光学基底。 */
 export const DARK_THEMES: ReadonlySet<ThemeMode> = new Set([
   'dark',
   'midnight',
   'mecha',
   'pixel',
   'blueprint',
-  'neon',
-  'crystal'
+  'neon'
 ])
 
 const BASE_THEME_SET: ReadonlySet<string> = new Set(BASE_THEME_MODES)

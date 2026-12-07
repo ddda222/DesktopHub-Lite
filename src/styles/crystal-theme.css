@@ -1,209 +1,213 @@
 /* ============================================================================
- * 流晶玻璃（crystal）专属光学样式表
+ * 流晶玻璃（crystal）专属光学样式表 — 明亮清透浅色光学基底
  *
  * 设计原则：
- * 1. 面板克制、控件通透、高可读性：深邃曜石冷晶暗底 + 1px 冰晶镜面内亮边 + 细腻冷青强调色；
- * 2. 灵动岛三形态（floating / notch / split）严格沿用 standard 的 LiquidSkin 几何与 8px 桥接，
+ * 1. 明亮清透、细腻冷彩呼吸感：极柔冷白与淡青/淡紫/浅粉光学微光基底 + 轻透白玻璃分层面板
+ *    + 1px 发丝线 + 高对比深炭黑字色，让上层清透 WebGL2 玻璃控件真正折射出柔和色彩过渡；
+ * 2. 严守设置页极简单列线性行骨架，并给予舒展得体的控件高度与呼吸留白，不压扁玻璃透镜；
+ * 3. 灵动岛三形态（floating / notch / split）严格沿用 standard 的 LiquidSkin 几何与 8px 桥接，
  *    绝不破坏耳翼、圆角与 Win32 HRGN 区域；
- * 3. 收起态胶囊采用静态菲涅尔冷晶微光（无永动循环动画）；
- * 4. 设置窗保持极简单列线性行骨架，不套壳、不堆卡片；
- * 5. 多开独立子窗（Quick Look 含 .ql-privacy-btn、便利贴、贴图窗、InlineToastBar）共享纯 CSS
- *    同源光学变量（零 WebGL 上下文开销，阅读区高对比无眩光）。
+ * 4. 多开独立子窗（Quick Look 含 .ql-privacy-btn、便利贴、贴图窗、InlineToastBar）共享纯 CSS
+ *    同源浅色光学变量（零 WebGL 上下文开销，阅读区高对比无眩光）。
  * ============================================================================ */
 
 :root[data-theme='crystal'] {
-  color-scheme: dark;
+  color-scheme: light;
   --r-bar: 14px;
   --r-pop: 14px;
-  --r-card: 11px;
-  --r-tile: 9px;
-  --r-chip: 7px;
+  --r-card: 12px;
+  --r-tile: 10px;
+  --r-chip: 8px;
   --dur-fast: 110ms;
   --dur: 155ms;
   --btn-press-transform: scale(0.975);
   --panel-enter-y: 4px;
   --panel-enter-dur: 145ms;
 
-  /* 曜石冷晶核心表面层级（高对比低眩光） */
-  --page-bg: #080d14;
-  --stage-1: #0d1520;
-  --stage-2: #070b12;
+  /* 明亮清透冷白光学基底（带细腻环境通透层级，绝不闷黑也不死白） */
+  --page-bg: #eef2f8;
+  --stage-1: #f5f8fc;
+  --stage-2: #e9eff8;
 
-  --bar-bg: rgba(13, 21, 32, 0.94);
-  --bar-border: rgba(186, 230, 253, 0.17);
+  --bar-bg: rgba(248, 251, 255, 0.86);
+  --bar-border: rgba(15, 23, 42, 0.09);
   --bar-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.22),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.14),
-    0 12px 32px rgba(2, 6, 14, 0.5),
-    0 2px 8px rgba(2, 6, 14, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.65),
+    0 10px 28px rgba(15, 23, 42, 0.1),
+    0 2px 6px rgba(15, 23, 42, 0.06);
 
-  --surface: #0e1622;
-  --surface-2: #152132;
-  --surface-3: #1d2e44;
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-2: rgba(255, 255, 255, 0.88);
+  --surface-3: rgba(241, 246, 253, 0.92);
 
-  --glass-backdrop: blur(22px) saturate(150%);
-  --surface-glass: rgba(13, 21, 32, 0.94);
-  --glass-surface: #0d1520;
-  --pane-surface: #0e1622;
-  --well-bg: #091019;
-  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.38);
+  --glass-backdrop: blur(22px) saturate(160%);
+  --surface-glass: rgba(249, 251, 255, 0.88);
+  --glass-surface: #f2f5fb;
+  --pane-surface: rgba(255, 255, 255, 0.76);
+  --well-bg: rgba(15, 23, 42, 0.048);
+  --well-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
 
   --card-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.14),
-    0 0 0 1px rgba(186, 230, 253, 0.13),
-    0 4px 12px rgba(2, 6, 14, 0.3);
-  --tile-rest-bg: rgba(21, 33, 50, 0.78);
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0 0 1px rgba(15, 23, 42, 0.07),
+    0 4px 14px rgba(15, 23, 42, 0.05);
+  --tile-rest-bg: rgba(255, 255, 255, 0.66);
   --tile-rest-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.08),
-    0 0 0 1px rgba(186, 230, 253, 0.09);
-  --tile-surface: #152132;
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    0 0 0 1px rgba(15, 23, 42, 0.065);
+  --tile-surface: rgba(255, 255, 255, 0.82);
   --tile-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.13),
-    0 0 0 1px rgba(186, 230, 253, 0.13),
-    0 3px 10px rgba(2, 6, 14, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 3px 10px rgba(15, 23, 42, 0.06);
   --tile-hover-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.22),
-    0 0 0 1px rgba(186, 230, 253, 0.24),
-    0 4px 14px rgba(2, 6, 14, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 0 0 1px rgba(50, 145, 255, 0.24),
+    0 6px 16px rgba(15, 23, 42, 0.09);
 
   --island-drop-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.24),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.16),
-    0 12px 32px rgba(2, 6, 14, 0.48),
-    0 2px 8px rgba(2, 6, 14, 0.32);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 12px 30px rgba(15, 23, 42, 0.12),
+    0 2px 8px rgba(15, 23, 42, 0.07);
 
-  --hover: rgba(186, 230, 253, 0.075);
-  --active: rgba(186, 230, 253, 0.13);
+  --hover: rgba(15, 23, 42, 0.048);
+  --active: rgba(50, 145, 255, 0.1);
 
-  /* 文本与边框（白字高对比，次要信息清透克制） */
-  --text: #f2f7fc;
-  --text-2: #a5bdd4;
-  --text-3: #6c86a0;
+  /* 高对比深炭黑字色 + 细腻冷灰层级 */
+  --text: #141923;
+  --text-2: #4b5565;
+  --text-3: #748094;
 
-  --line: rgba(186, 230, 253, 0.1);
-  --line-strong: rgba(186, 230, 253, 0.2);
+  --line: rgba(15, 23, 42, 0.08);
+  --line-strong: rgba(15, 23, 42, 0.15);
 
-  /* 细腻冰晶冷青强调色 */
-  --accent: #7dd3fc;
-  --accent-hover: #bae6fd;
-  --accent-ink: #a5f3fc;
-  --accent-weak: rgba(125, 211, 252, 0.16);
-  --accent-text: #061420;
+  /* 清澈流晶蓝强调色 */
+  --accent: #3291ff;
+  --accent-hover: #1d7ff2;
+  --accent-ink: #1d4ed8;
+  --accent-weak: rgba(50, 145, 255, 0.12);
+  --accent-text: #ffffff;
 
-  --danger: #fb7185;
-  --danger-weak: rgba(251, 113, 133, 0.16);
-  --danger-text: #1b060a;
-  --warning: #fbbf24;
-  --warning-weak: rgba(251, 191, 36, 0.15);
-  --success: #4ade80;
-  --success-weak: rgba(74, 222, 128, 0.15);
+  --danger: #e11d48;
+  --danger-weak: rgba(225, 29, 72, 0.1);
+  --danger-text: #ffffff;
+  --warning: #d97706;
+  --warning-weak: rgba(217, 119, 6, 0.12);
+  --success: #10b981;
+  --success-weak: rgba(16, 185, 129, 0.12);
 
-  --pop-bg: #0e1622;
-  --pop-border: rgba(186, 230, 253, 0.18);
+  --pop-bg: rgba(248, 251, 255, 0.94);
+  --pop-border: rgba(15, 23, 42, 0.1);
   --pop-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.2),
-    0 0 0 1px rgba(186, 230, 253, 0.16),
-    0 14px 36px rgba(2, 6, 14, 0.5),
-    0 3px 10px rgba(2, 6, 14, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 14px 36px rgba(15, 23, 42, 0.12),
+    0 3px 10px rgba(15, 23, 42, 0.06);
 
-  --thumb-bg: #1b2c40;
-  --island-rim: rgba(186, 230, 253, 0.22);
-  --island-top-sheen: rgba(224, 242, 254, 0.26);
+  --thumb-bg: #ffffff;
+  --island-rim: rgba(255, 255, 255, 0.85);
+  --island-top-sheen: rgba(255, 255, 255, 0.94);
   --island-surface-grad: linear-gradient(
     180deg,
-    rgba(224, 242, 254, 0.065) 0%,
-    rgba(125, 211, 252, 0.015) 42%,
-    rgba(13, 21, 32, 0) 100%
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(241, 246, 254, 0.45) 48%,
+    rgba(235, 242, 252, 0.25) 100%
   );
-  --island-hem-a: rgba(186, 230, 253, 0.18);
-  --island-hem-b: rgba(125, 211, 252, 0.52);
+  --island-hem-a: rgba(15, 23, 42, 0.08);
+  --island-hem-b: rgba(50, 145, 255, 0.42);
 
   --seg-thumb-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.22),
-    0 0 0 1px rgba(186, 230, 253, 0.2),
-    0 2px 8px rgba(2, 6, 14, 0.3);
-  --switch-knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 0 1px rgba(15, 23, 42, 0.07),
+    0 2px 6px rgba(15, 23, 42, 0.08);
+  --switch-knob-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
 
-  /* 供 WebGL2 controls/glass/tokens.ts 动态读取的同源冷晶色板 */
-  --crystal-glass-surface: #0d1520;
-  --crystal-glass-track: #1e2e42;
-  --crystal-glass-accent: #7dd3fc;
-  --crystal-glass-accent-deep: #0284c7;
-  --crystal-glass-frost-center: #20344b;
-  --crystal-glass-frost-edge: #101d2c;
-  --crystal-glass-text: #f2f7fc;
-  --crystal-glass-text-muted: #93acc4;
-  --crystal-glass-well: rgba(186, 230, 253, 0.09);
+  /* 供 WebGL2 controls/glass/tokens.ts 动态读取的浅色清透光学色板 */
+  --crystal-glass-surface: #f2f5fb;
+  --crystal-glass-track: #cfd7e3;
+  --crystal-glass-accent: #3291ff;
+  --crystal-glass-accent-deep: #1d4ed8;
+  --crystal-glass-frost-center: #ffffff;
+  --crystal-glass-frost-edge: #e9eef5;
+  --crystal-glass-text: #141923;
+  --crystal-glass-text-muted: #5a6577;
+  --crystal-glass-well: rgba(15, 23, 42, 0.055);
 }
 
 :root[data-theme='crystal'] ::selection {
-  background: rgba(125, 211, 252, 0.28);
-  color: #f8fcff;
+  background: rgba(50, 145, 255, 0.2);
+  color: #0f172a;
 }
 
-/* ==================== 1. 灵动岛冷晶外壳与静态菲涅尔微光（无永动循环） ==================== */
+/* ==================== 1. 灵动岛明亮浅色光学外壳（基础浅色同步，第 2 步深打磨） ==================== */
 :root[data-theme='crystal'] .island:not(.expanded):not(.tucked) {
   background-image:
-    linear-gradient(180deg, rgba(224, 242, 254, 0.11) 0%, rgba(186, 230, 253, 0.02) 48%, rgba(125, 211, 252, 0.05) 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(242, 247, 254, 0.72) 55%, rgba(235, 243, 255, 0.78) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.34),
-    inset 0 -1px 0 rgba(125, 211, 252, 0.16),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.22),
-    0 10px 28px rgba(2, 6, 14, 0.46);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(50, 145, 255, 0.14),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 10px 26px rgba(15, 23, 42, 0.12);
 }
 
 :root[data-theme='crystal'] .island.expanded {
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.22),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.16),
-    0 14px 36px rgba(2, 6, 14, 0.5);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 14px 36px rgba(15, 23, 42, 0.14);
 }
 
 :root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership {
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.26),
-    inset 0 -1px 0 rgba(125, 211, 252, 0.14),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.18);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(50, 145, 255, 0.14),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
 :root[data-theme='crystal'] .island.shape-split .split-card {
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.2),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.16),
-    0 14px 36px rgba(2, 6, 14, 0.48);
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 14px 34px rgba(15, 23, 42, 0.13);
 }
 
 :root[data-theme='crystal'] .island.tucked {
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.38),
-    0 0 0 1px rgba(125, 211, 252, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 0 1px rgba(50, 145, 255, 0.28);
 }
 
-/* 顶栏与导航凹槽冷晶内沿 */
+/* 顶栏与导航凹槽浅色光学内沿 */
 :root[data-theme='crystal'] .island .mode-nav {
-  background: rgba(9, 16, 25, 0.82);
-  border-color: rgba(186, 230, 253, 0.14);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.34);
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.075);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.045);
 }
 
 :root[data-theme='crystal'] .island .dock-slider,
 :root[data-theme='crystal'] .island .dual-seg-thumb {
-  background: rgba(125, 211, 252, 0.18);
+  background: rgba(255, 255, 255, 0.88);
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.28),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 1px rgba(15, 23, 42, 0.07),
+    0 2px 6px rgba(15, 23, 42, 0.07);
 }
 
 :root[data-theme='crystal'] .island .mode-nav.is-rail button.selected {
-  background: rgba(125, 211, 252, 0.18);
+  background: rgba(255, 255, 255, 0.88);
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.26),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.26);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 0 1px rgba(15, 23, 42, 0.07);
 }
 
-/* 流晶 WebGL2 透镜滑行期隐藏平面高亮背板，落位后无缝交接 */
+/* 流晶 WebGL2 透镜就绪/滑行期隐藏平面高亮背板，常驻清透液态玻璃透镜 */
+:root[data-theme='crystal'] .island .mode-nav[data-glass-ready] .dock-slider,
+:root[data-theme='crystal'] .island .mode-nav[data-glass-ready] .dual-seg-thumb,
 :root[data-theme='crystal'] .island .mode-nav[data-glass-moving] .dock-slider,
 :root[data-theme='crystal'] .island .mode-nav[data-glass-moving] .dual-seg-thumb,
+:root[data-theme='crystal'] .settings-ui .seg[data-glass-ready] .seg-thumb,
 :root[data-theme='crystal'] .settings-ui .seg[data-glass-moving] .seg-thumb {
   opacity: 0 !important;
 }
@@ -219,166 +223,249 @@
 
 :root[data-theme='crystal'] .island .round-action,
 :root[data-theme='crystal'] .island .signal-pill {
-  border-color: rgba(186, 230, 253, 0.12);
+  border-color: rgba(15, 23, 42, 0.08);
 }
 
 :root[data-theme='crystal'] .island .round-action:hover:not(:disabled),
 :root[data-theme='crystal'] .island .signal-pill:hover:not(:disabled) {
-  background: rgba(186, 230, 253, 0.1);
-  border-color: rgba(186, 230, 253, 0.24);
+  background: rgba(15, 23, 42, 0.055);
+  border-color: rgba(15, 23, 42, 0.14);
 }
 
 :root[data-theme='crystal'] .island .tools .round-action[aria-pressed='true'],
 :root[data-theme='crystal'] .island .tools .signal-pill[aria-pressed='true'] {
-  background: rgba(125, 211, 252, 0.2);
-  border-color: rgba(186, 230, 253, 0.38);
-  color: #e0f2fe;
+  background: rgba(50, 145, 255, 0.13);
+  border-color: rgba(50, 145, 255, 0.34);
+  color: #1d4ed8;
 }
 
 :root[data-theme='crystal'] .island .categories .selected {
-  background: rgba(125, 211, 252, 0.18);
-  color: #e0f2fe;
+  background: rgba(50, 145, 255, 0.12);
+  color: #1d4ed8;
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.24),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 0 0 1px rgba(50, 145, 255, 0.24);
 }
 
 :root[data-theme='crystal'] .island .app-tile:hover {
-  background: rgba(186, 230, 253, 0.09);
-  border-color: rgba(186, 230, 253, 0.2);
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(50, 145, 255, 0.22);
 }
 
 :root[data-theme='crystal'] .island .island-ctx-menu {
-  background: rgba(13, 21, 32, 0.96);
-  border-color: rgba(186, 230, 253, 0.22);
+  background: rgba(252, 253, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.22),
-    0 12px 30px rgba(2, 6, 14, 0.56);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 12px 28px rgba(15, 23, 42, 0.14);
 }
 
-/* ==================== 2. 面板与控件通用冷晶细边 ==================== */
+/* ==================== 2. 设置页与面板浅色清透层次与舒展玻璃控件空间 ==================== */
 :root[data-theme='crystal'] .audio-mixer .volume-control {
-  --volume-fill: #7dd3fc;
+  --volume-fill: #3291ff;
 }
 
 :root[data-theme='crystal'] .pop .btn-primary,
 :root[data-theme='crystal'] .translation-panel .primary,
 :root[data-theme='crystal'] .pack-console .btn-primary:not(:disabled),
 :root[data-theme='crystal'] .ocr-panel .ocr-btn-primary:not(:disabled) {
-  background: linear-gradient(180deg, rgba(125, 211, 252, 0.28) 0%, rgba(56, 189, 248, 0.2) 100%);
-  color: #f0f9ff;
-  border-color: rgba(186, 230, 253, 0.38);
-  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.3);
+  background: linear-gradient(180deg, #429bff 0%, #2482f6 100%);
+  color: #ffffff;
+  border-color: rgba(29, 78, 216, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(50, 145, 255, 0.24);
 }
 
 :root[data-theme='crystal'] .pop .btn-primary:hover:not(:disabled),
 :root[data-theme='crystal'] .translation-panel .primary:hover:not(:disabled),
 :root[data-theme='crystal'] .pack-console .btn-primary:hover:not(:disabled),
 :root[data-theme='crystal'] .ocr-panel .ocr-btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(186, 230, 253, 0.34) 0%, rgba(125, 211, 252, 0.24) 100%);
-  border-color: rgba(224, 242, 254, 0.48);
+  background: linear-gradient(180deg, #54a5ff 0%, #2e89f8 100%);
+  border-color: rgba(29, 78, 216, 0.3);
 }
 
-/* 设置窗保持极简线性行骨架，仅赋予细腻冷晶边线与通透按钮 */
+/* 设置窗明亮微彩光学画布 + 轻透白玻璃分层卡片 */
+:root[data-theme='crystal'] .settings-ui .win,
+:root[data-theme='crystal'] .settings-ui.is-standalone {
+  background-color: #f2f5fb;
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.16), transparent 44%),
+    radial-gradient(circle at 86% 16%, rgba(167, 139, 250, 0.14), transparent 46%),
+    radial-gradient(circle at 52% 92%, rgba(244, 114, 182, 0.1), transparent 48%),
+    linear-gradient(155deg, #f8fafd 0%, #edf2fa 100%);
+}
+
+:root[data-theme='crystal'] .settings-ui .win {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 18px 46px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme='crystal'] .settings-ui .sidebar {
+  background: rgba(255, 255, 255, 0.56);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+:root[data-theme='crystal'] .settings-ui .list-box,
+:root[data-theme='crystal'] .settings-ui .card {
+  background: rgba(255, 255, 255, 0.68);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 2px 10px rgba(15, 23, 42, 0.04);
+  /* 允许清透液态玻璃透镜与开关/滑块鼓胀完整展示，不被列表盒裁边 */
+  overflow: visible;
+}
+
+/* 流晶主题下为设置页行与胶囊分段器留足舒展呼吸高度（不压扁原味玻璃透镜） */
+:root[data-theme='crystal'] .settings-ui .set-row {
+  min-height: 48px;
+  padding: 9px 14px;
+}
+
+:root[data-theme='crystal'] .settings-ui .seg {
+  position: relative;
+  isolation: isolate;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.055);
+  border-color: rgba(15, 23, 42, 0.075);
+}
+
+:root[data-theme='crystal'] .settings-ui .seg-thumb {
+  border-radius: 9999px;
+  background: #ffffff;
+}
+
+:root[data-theme='crystal'] .settings-ui .seg-item {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 550;
+  color: #5a6577;
+}
+
+:root[data-theme='crystal'] .settings-ui .seg-item:hover:not(.is-on) {
+  color: #141923;
+}
+
+:root[data-theme='crystal'] .settings-ui .seg-item.is-on {
+  color: #141923;
+  font-weight: 600;
+}
+
+:root[data-theme='crystal'] .settings-ui .seg[data-glass-moving] .seg-item {
+  transition: none;
+}
+
+:root[data-theme='crystal'] .settings-ui .seg[data-glass-traveling] .seg-item.is-on {
+  color: #5a6577;
+}
+
 :root[data-theme='crystal'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent) {
-  border-color: rgba(186, 230, 253, 0.16);
-  background: rgba(21, 33, 50, 0.84);
-  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.1);
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.78);
+  color: #141923;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 :root[data-theme='crystal'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent):hover:not(:disabled) {
-  border-color: rgba(186, 230, 253, 0.28);
-  background: rgba(29, 46, 68, 0.9);
+  border-color: rgba(50, 145, 255, 0.28);
+  background: rgba(255, 255, 255, 0.94);
 }
 
-/* ==================== 3. 多开独立子窗与窗内提示条（纯 CSS 同源光学层，0 WebGL Context） ==================== */
-/* 窗内轻提示条（InlineToastBar） */
+/* ==================== 3. 多开独立子窗与窗内提示条（浅色清透同源光学层，0 WebGL Context） ==================== */
 :root[data-theme='crystal'] .inline-toast,
 :root[data-theme='crystal'] .toast {
-  background: rgba(14, 23, 35, 0.96);
-  border-color: rgba(186, 230, 253, 0.24);
-  color: #f2f7fc;
+  background: rgba(252, 253, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #141923;
   box-shadow:
     inset 3px 0 0 var(--accent),
-    inset 0 1px 0 rgba(224, 242, 254, 0.22),
-    0 10px 26px rgba(2, 6, 14, 0.48);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 10px 26px rgba(15, 23, 42, 0.12);
 }
 
 /* Quick Look 独立预览窗（含隐私防截屏按钮 .ql-privacy-btn） */
 :root[data-theme='crystal'] .ql-window-root {
-  background: #0c131d;
-  border-color: rgba(186, 230, 253, 0.22);
+  background: #f4f7fc;
+  border-color: rgba(15, 23, 42, 0.1);
 }
 
 :root[data-theme='crystal'] .ql-chrome {
-  background: linear-gradient(180deg, rgba(20, 32, 48, 0.96) 0%, rgba(12, 19, 29, 0.98) 100%);
-  border-bottom-color: rgba(186, 230, 253, 0.16);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 247, 252, 0.94) 100%);
+  border-bottom-color: rgba(15, 23, 42, 0.08);
 }
 
 :root[data-theme='crystal'] .ql-layout-group,
 :root[data-theme='crystal'] .ql-chrome-text-btn,
 :root[data-theme='crystal'] .ql-pin-btn,
 :root[data-theme='crystal'] .ql-privacy-btn {
-  border-color: rgba(186, 230, 253, 0.18);
-  background: rgba(17, 27, 41, 0.88);
-  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.14);
+  border-color: rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.82);
+  color: #141923;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
 :root[data-theme='crystal'] .ql-pin-btn.is-pinned,
 :root[data-theme='crystal'] .ql-privacy-btn.is-hidden-capture {
-  background: rgba(125, 211, 252, 0.22);
-  border-color: rgba(186, 230, 253, 0.42);
-  color: #e0f2fe;
+  background: rgba(50, 145, 255, 0.14);
+  border-color: rgba(50, 145, 255, 0.36);
+  color: #1d4ed8;
 }
 
-/* 独立便利贴窗（StickyNoteWindow，保持高对比阅读区无眩光） */
+/* 独立便利贴窗（StickyNoteWindow，明亮清透高对比阅读区） */
 :root[data-theme='crystal'] .sticky-win-root:not(.reader-light) {
-  background: #0c131d;
-  border-color: rgba(186, 230, 253, 0.22);
+  background: #f4f7fc;
+  border-color: rgba(15, 23, 42, 0.1);
 }
 
 :root[data-theme='crystal'] .sticky-win-root:not(.reader-light) .sn-chrome {
-  background: linear-gradient(180deg, rgba(20, 32, 48, 0.96) 0%, rgba(12, 19, 29, 0.98) 100%);
-  border-bottom-color: rgba(186, 230, 253, 0.15);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 247, 252, 0.94) 100%);
+  border-bottom-color: rgba(15, 23, 42, 0.08);
 }
 
 :root[data-theme='crystal'] .sticky-win-root:not(.reader-light) .sn-tool-btn {
-  border-color: rgba(186, 230, 253, 0.16);
-  background: rgba(17, 27, 41, 0.85);
+  border-color: rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.82);
+  color: #141923;
 }
 
 :root[data-theme='crystal'] .sticky-win-root:not(.reader-light) .sn-pin-btn.is-pinned,
 :root[data-theme='crystal'] .sticky-win-root:not(.reader-light) .sn-privacy-btn.is-privacy-on {
-  background: rgba(125, 211, 252, 0.22);
-  border-color: rgba(186, 230, 253, 0.4);
-  color: #e0f2fe;
+  background: rgba(50, 145, 255, 0.14);
+  border-color: rgba(50, 145, 255, 0.36);
+  color: #1d4ed8;
 }
 
 /* 贴图窗（PinImageWindow） */
 :root[data-theme='crystal'] .pin-frame {
-  border-color: rgba(186, 230, 253, 0.24);
+  border-color: rgba(15, 23, 42, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.2),
-    0 12px 30px rgba(2, 6, 14, 0.5);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 12px 28px rgba(15, 23, 42, 0.16);
 }
 
 :root[data-theme='crystal'] .pin-toolbar {
-  background: rgba(12, 19, 29, 0.92);
-  border-color: rgba(186, 230, 253, 0.22);
+  background: rgba(252, 253, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #141923;
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.2),
-    0 8px 22px rgba(2, 6, 14, 0.46);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 8px 20px rgba(15, 23, 42, 0.14);
 }
 
 :root[data-theme='crystal'] .pin-tool-btn.is-active,
 :root[data-theme='crystal'] .pin-tool-btn.is-privacy-on {
-  background: rgba(125, 211, 252, 0.22);
-  border-color: rgba(186, 230, 253, 0.4);
-  color: #e0f2fe;
+  background: rgba(50, 145, 255, 0.14);
+  border-color: rgba(50, 145, 255, 0.36);
+  color: #1d4ed8;
 }
 
 /* 设置页流晶高危滑轨容器宽度约束（保持单列线性行骨架紧凑不换行） */
 :root[data-theme='crystal'] .settings-ui .crystal-danger-slide {
-  width: 196px;
+  width: 212px;
   flex: none;
 }

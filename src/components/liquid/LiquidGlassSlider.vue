@@ -22,6 +22,7 @@ import {
   useGlassControlCanvas,
   useGlassReducedMotion,
 } from '@/lib/liquidGlass/useGlassHost'
+import { glassOptics, resolveGlassOptics, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +35,7 @@ const props = withDefaults(
     ariaValuetext?: string
     color?: string
     size?: 'sm' | 'md'
+    optics?: Partial<GlassOpticsConfig>
   }>(),
   {
     min: 0,
@@ -50,13 +52,13 @@ const emit = defineEmits<{
   change: [value: number]
 }>()
 
-// 沿用上游 hero slider 设计比例并针对桌面紧凑滑轨收紧安全画布外边距
+// 对齐试验台原味 RangeSlider 舒展比例与广角透镜折射
 const TRACK = 32
-const LENS = { w: 224, h: 110 }
-const REST = { w: 124, h: 64 }
-const PRESS_LEAD = 18
-const MARGIN = { x: 46, top: 44, bottom: 72 }
-const TRACK_HEIGHTS = { sm: 6, md: 8 } as const
+const LENS = { w: 245, h: 120 }
+const REST = { w: 132, h: 68 }
+const PRESS_LEAD = 22
+const MARGIN = { x: 70, top: 68, bottom: 150 }
+const TRACK_HEIGHTS = { sm: 10, md: 12 } as const
 
 const trackEl = useTemplateRef<HTMLDivElement>('track')
 const canvasRef = useTemplateRef<HTMLCanvasElement>('canvas')
@@ -81,12 +83,20 @@ const canvasStyle = computed(() => {
   }
 })
 
-const optics = {
-  ...sliderOptics,
-  refraction: 34,
-  dispersion: 0.12,
-  rimIntensity: 0.56,
-  magnification: 0,
+function buildSliderOptics() {
+  const cfg = resolveGlassOptics(props.optics)
+  return {
+    ...sliderOptics,
+    refraction: cfg.refract * 1.45,
+    dispersion: cfg.dispersion,
+    magnification: cfg.magnify,
+    bevelWidth: sliderOptics.bevelWidth * (cfg.bevel / 54),
+    rimIntensity: sliderOptics.rimIntensity * cfg.specular,
+    topReflection: sliderOptics.topReflection * cfg.specular,
+    causticStrength: sliderOptics.causticStrength * cfg.caustic,
+    blurCenter: sliderOptics.blurCenter + cfg.frost * 2.4,
+    blurEdge: sliderOptics.blurEdge + cfg.frost * 2.8,
+  }
 }
 
 const sim = {
@@ -100,7 +110,7 @@ let drag: { id: number; startX: number; startFraction: number; before: number; m
 let ro: ResizeObserver | null = null
 
 function glassCenter() {
-  const lens = pressedLens(sim.press.x, REST, LENS, 1, optics)
+  const lens = pressedLens(sim.press.x, REST, LENS, 1, buildSliderOptics())
   const pc = saturate(sim.press.x)
   const inset = lens.hx * (1 - 0.44 * pc)
   const len = lengthUnits.value
@@ -159,16 +169,20 @@ const { ready, invalidate } = useGlassControlCanvas({
           stretchY: 1 - Math.abs(sim.stretch) * 0.45,
           shiftX: sim.stretch * -60,
           frostCenter: '#ffffff',
-          frostEdge: '#e6edf5',
+          frostEdge: '#e9ebef',
         }
       },
     }
   },
 })
 
-watch([fraction, areaW], () => {
-  invalidate()
-})
+watch(
+  [fraction, areaW, () => props.color, () => props.size, () => props.optics, () => ({ ...glassOptics })],
+  () => {
+    invalidate()
+  },
+  { deep: true },
+)
 
 function quantize(val: number): number {
   const s = props.step > 0 ? props.step : 1

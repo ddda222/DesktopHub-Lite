@@ -1487,7 +1487,7 @@ await test('主题注册顺序、标签、暗色归属与已删除主题平滑�
     'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal'
   ])
   for (const mode of ['midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal']) {
-    assert.equal(themesApi.isDarkThemeMode(mode), true)
+    assert.equal(themesApi.isDarkThemeMode(mode), mode !== 'crystal')
     assert.equal(themesApi.isStyleThemeMode(mode), true)
     assert.equal(themesApi.THEME_META[mode].row, 'style')
     assert.equal(themesApi.THEME_META[mode].category, 'style')

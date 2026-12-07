@@ -129,7 +129,7 @@ const STYLE_THEME_SHORT_LABELS: Record<StyleThemeMode, { label: string; swatch: 
   pixel: { label: '像素', swatch: '#a3e635' },
   blueprint: { label: '蓝晒', swatch: '#60a5fa' },
   neon: { label: '霓虹', swatch: '#f472b6' },
-  crystal: { label: '流晶', swatch: '#bae6fd' }
+  crystal: { label: '流晶', swatch: '#38bdf8' }
 }
 
 /** 第二行：六套特色主题（与基础主题严格单选互斥）。 */

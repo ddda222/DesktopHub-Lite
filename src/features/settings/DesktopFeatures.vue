@@ -13,6 +13,17 @@ import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import SettingsDisclosure from './SettingsDisclosure.vue'
 import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
+import {
+  GLASS_OPTICS_PRESETS,
+  GLASS_OPTICS_SLIDERS,
+  activeGlassOpticsPreset,
+  applyGlassOpticsPreset,
+  glassOptics,
+  resetGlassOptics,
+  setGlassOpticValue,
+  type GlassOpticsPresetId,
+  type GlassOpticsSliderSpec,
+} from '@/lib/liquidGlass/opticsConfig'
 import type { InstrumentZoneId } from './settingsSections'
 import { normalizeTelemetryStyle, type TelemetryStyle } from '@/features/island/telemetryReadout'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -69,6 +80,31 @@ const emit = defineEmits<{
 }>()
 
 const isCrystal = useCrystalThemeActive()
+const crystalOpticsOpen = ref(false)
+
+/** 流晶光学质感快捷预设（仅流晶主题可见，精炼短名保证单行齐整）。 */
+const crystalOpticsPresetOptions: SegmentedOption<GlassOpticsPresetId>[] = GLASS_OPTICS_PRESETS.map(preset => ({
+  value: preset.id,
+  label: preset.id === 'locked' ? '定版默认' : preset.label
+}))
+
+const crystalOpticsSummary = computed(() => {
+  const active = crystalOpticsPresetOptions.find(item => item.value === activeGlassOpticsPreset.value)
+  return active ? active.label : '自定义'
+})
+
+function onCrystalOpticsPresetChange(id: GlassOpticsPresetId): void {
+  applyGlassOpticsPreset(id)
+}
+
+function onCrystalOpticInput(key: GlassOpticsSliderSpec['key'], event: Event): void {
+  const val = Number((event.target as HTMLInputElement).value)
+  setGlassOpticValue(key, val)
+}
+
+function formatCrystalOptic(spec: GlassOpticsSliderSpec): string {
+  return glassOptics[spec.key].toFixed(spec.digits)
+}
 
 function cloneAppearanceDraft() {
   const base = { ...defaultIslandAppearance(), ...state.ui.islandAppearance }
@@ -507,6 +543,16 @@ defineExpose({
       <div class="sec-title">主题与形态</div>
       <div class="list-box" data-setting-anchor="theme-selector">
         <slot />
+        <div v-if="isCrystal" data-setting-anchor="crystal-optics-preset" class="set-row">
+          <span class="set-label">光学质感</span>
+          <SegmentedControl
+            :model-value="activeGlassOpticsPreset"
+            :options="crystalOpticsPresetOptions"
+            name="crystal-optics-preset"
+            label="光学质感"
+            @update:model-value="onCrystalOpticsPresetChange"
+          />
+        </div>
         <div data-setting-anchor="shape-selector" class="set-row">
           <span class="set-label">外壳形态</span>
           <SegmentedControl
@@ -531,6 +577,36 @@ defineExpose({
       </div>
     </div>
 
+    <!-- 流晶专属折叠光学微调（默认收起，仅流晶主题显示） -->
+    <div v-if="isCrystal" data-setting-anchor="crystal-optics-tuning">
+      <SettingsDisclosure
+        v-model="crystalOpticsOpen"
+        title="光学微调"
+        :summary="crystalOpticsSummary"
+      >
+        <div class="crystal-optics-grid">
+          <label v-for="spec in GLASS_OPTICS_SLIDERS" :key="spec.key" class="crystal-optic-item">
+            <span class="crystal-optic-head">
+              <span class="crystal-optic-name">{{ spec.label }}</span>
+              <span class="mono-val crystal-optic-num">{{ formatCrystalOptic(spec) }}</span>
+            </span>
+            <input
+              type="range"
+              class="crystal-optic-range"
+              :min="spec.min"
+              :max="spec.max"
+              :step="spec.step"
+              :value="glassOptics[spec.key]"
+              @input="onCrystalOpticInput(spec.key, $event)"
+            />
+          </label>
+        </div>
+        <div class="crystal-optics-foot">
+          <button type="button" class="btn btn-sm" @click="resetGlassOptics">重置默认</button>
+        </div>
+      </SettingsDisclosure>
+    </div>
+
     <!-- 分组 2：停靠与行为 -->
     <div class="sec-group" role="region" aria-label="停靠与行为">
       <div class="sec-title">停靠与行为</div>
@@ -548,14 +624,14 @@ defineExpose({
 
         <div class="set-row">
           <label class="set-label" for="island-scale-range">显示缩放</label>
-          <div class="slider-wrap">
+          <div class="slider-wrap" :class="{ 'is-crystal-slider': isCrystal }">
             <LiquidGlassSlider
               v-if="isCrystal"
               v-model="appearance.scale"
               :min="75"
               :max="125"
               :step="5"
-              size="sm"
+              size="md"
               aria-label="显示缩放"
               :aria-valuetext="`${appearance.scale}%`"
             />
@@ -769,6 +845,59 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 10px;
+}
+
+.slider-wrap.is-crystal-slider {
+  width: 210px;
+}
+
+.crystal-optics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 2px 0 4px;
+}
+
+.crystal-optic-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.crystal-optic-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.crystal-optic-name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--w-text-2, var(--text-2));
+  white-space: nowrap;
+}
+
+.crystal-optic-num {
+  min-width: auto;
+  text-align: right;
+}
+
+.crystal-optic-range {
+  width: 100%;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--w-accent, var(--accent));
+  cursor: pointer;
+}
+
+.crystal-optics-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--w-line, var(--line));
 }
 
 .scale-range {

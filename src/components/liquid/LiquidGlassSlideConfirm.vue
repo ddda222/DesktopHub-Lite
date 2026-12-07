@@ -25,6 +25,7 @@ import {
   type Spring,
 } from '@/lib/liquidGlass/vendor/engine'
 import { isGlassReducedMotion } from '@/lib/liquidGlass/lifecycle'
+import { glassOptics, resolveGlassOptics } from '@/lib/liquidGlass/opticsConfig'
 import { useCrystalThemeActive, useGlassReducedMotion } from '@/lib/liquidGlass/useGlassHost'
 
 export type SlideConfirmState = 'idle' | 'pending' | 'success'
@@ -176,9 +177,9 @@ function mountSlide() {
   let travel = 1
   let margin = 6
   let rim = 6
-  let color: Rgb = [0.95, 0.98, 1]
-  let fillColor: Rgb = props.tone === 'danger' ? [0.98, 0.44, 0.52] : [0.49, 0.83, 0.99]
-  let surface: Rgb = [0.05, 0.08, 0.12]
+  let color: Rgb = [1, 1, 1]
+  let fillColor: Rgb = props.tone === 'danger' ? [0.94, 0.27, 0.37] : [0.2, 0.57, 1]
+  let surface: Rgb = [0.95, 0.96, 0.98]
 
   let input: 'none' | 'drag' | 'hold' | 'keys' = 'none'
   let locked = status.value !== 'idle'
@@ -439,9 +440,11 @@ function mountSlide() {
     lens: (refresh) => {
       if (!lensOn || !engine) return null
       if (refresh) measure()
+      const cfg = resolveGlassOptics()
       const p = clamp(press.x, -0.1, 1.12)
       const pc = clamp(press.x)
-      const frost = 1 - pc
+      const baseFrost = clamp(cfg.frost, 0, 0.6)
+      const frost = clamp(1 - pc + baseFrost * 0.2 * pc)
       // 收紧外扩画布安全边界，不向轨道外溢光晕，防止贴边被 HRGN 裁切
       const padX = Math.round(d * 0.45 + 8)
       const padTop = Math.round(d * 0.22 + 5)
@@ -449,6 +452,7 @@ function mountSlide() {
       const box = root.getBoundingClientRect()
       const cx = pad + shown + d / 2
       const gl = engine
+      const bevelScale = clamp(cfg.bevel / 54, 0.25, 1.6)
       return {
         left: -padX,
         top: -padTop,
@@ -461,11 +465,19 @@ function mountSlide() {
         hy: (d / 2) * (1 + SWELL * p) * stretchY,
         radius: 999,
         bodyX: 0,
-        bevel: lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc),
-        shadow: 0.1 * lerp(0.55, 1, pc),
+        bevel: lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc) * bevelScale,
+        shadow: 0.11 * lerp(0.55, 1, pc),
         shadowSoftness: 24 * OPTICS * lerp(0.6, 1, pc),
         shadowOffset: 14 * OPTICS * lerp(0.5, 1, pc),
         strength: 1,
+        tune: {
+          mirror: cfg.mirror,
+          rim: cfg.specular,
+          fresnel: cfg.specular,
+          reflection: cfg.specular,
+          caustic: cfg.caustic,
+          frostEdge: baseFrost > 0.001 ? 1.65 : 1,
+        },
         color: mixRgb(color, fillColor, clamp(dissolve.x)),
         surface,
         edgeClear: 0,
@@ -481,11 +493,13 @@ function mountSlide() {
               },
             })
           },
-          refract: lerp(6, 34, pc) * OPTICS * lerp(0.06, 1, pc),
-          magnify: 0.11 * pc,
-          dispersion: 0.11 * pc,
+          refract: lerp(6, cfg.refract * 1.32, pc) * OPTICS * lerp(0.06, 1, pc),
+          magnify: cfg.magnify * pc,
+          dispersion: cfg.dispersion * pc,
           blurCenter: lerp(0.35, 3.6, frost),
-          blurEdge: lerp(2.0, 3.6, frost),
+          blurEdge: lerp(2.0 + baseFrost * 2.0, 3.6, frost),
+          blur: baseFrost > 0.001 ? baseFrost * 4.5 * pc : 0,
+          blurMix: baseFrost > 0.001 ? clamp(baseFrost * 1.4, 0, 0.85) : 1,
           frost,
           part: true,
         },
@@ -659,6 +673,14 @@ watch(isCrystal, () => {
   void nextTick(mountSlide)
 })
 
+watch(
+  () => ({ ...glassOptics }),
+  () => {
+    wakeController?.()
+  },
+  { deep: true },
+)
+
 onMounted(() => {
   alive = true
   void nextTick(mountSlide)
@@ -741,17 +763,17 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .liquid-slide-confirm {
-  --slide-fill-bg: #fb7185;
+  --slide-fill-bg: #ef4444;
   --slide-fill-ink: #ffffff;
   position: relative;
   display: block;
   width: 100%;
   min-width: 156px;
-  height: 36px;
+  height: 38px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--text-2, #a5bdd4);
+  font-weight: 550;
+  color: var(--text-2, #4b5565);
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
@@ -760,13 +782,13 @@ onBeforeUnmount(() => {
 }
 
 .liquid-slide-confirm.is-compact {
-  height: 34px;
+  height: 36px;
   font-size: 11.5px;
 }
 
 .liquid-slide-confirm.is-accent {
-  --slide-fill-bg: #38bdf8;
-  --slide-fill-ink: #061420;
+  --slide-fill-bg: #3291ff;
+  --slide-fill-ink: #ffffff;
 }
 
 .liquid-slide-confirm.is-disabled {
@@ -800,8 +822,8 @@ onBeforeUnmount(() => {
   top: -6px;
   bottom: -6px;
   border-radius: 999px;
-  background: rgba(186, 230, 253, 0.09);
-  border: 1px solid rgba(186, 230, 253, 0.16);
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(15, 23, 42, 0.08);
 }
 
 .liquid-slide-done {
@@ -821,7 +843,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
-  color: var(--text, #f2f7fc);
+  color: var(--text, #141923);
   opacity: 0;
 }
 
@@ -840,8 +862,8 @@ onBeforeUnmount(() => {
   position: absolute;
   top: -2px;
   left: 4px;
-  width: 28px;
-  height: 40px;
+  width: 30px;
+  height: 42px;
   border-radius: 999px;
   background: var(--slide-fill-bg);
   color: var(--slide-fill-ink);
@@ -850,15 +872,15 @@ onBeforeUnmount(() => {
 }
 
 .liquid-slide-confirm.is-compact .liquid-slide-fill {
-  width: 26px;
-  height: 38px;
+  width: 28px;
+  height: 40px;
 }
 
 .liquid-slide-copy {
   position: absolute;
   top: 2px;
-  left: 30px;
-  height: 36px;
+  left: 32px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -867,27 +889,27 @@ onBeforeUnmount(() => {
 }
 
 .liquid-slide-confirm.is-compact .liquid-slide-copy {
-  height: 34px;
+  height: 36px;
 }
 
 .liquid-slide-thumb {
   position: absolute;
   top: 4px;
   left: 4px;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   z-index: 40;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #0b1622;
+  color: #141923;
   pointer-events: none;
   transition: color 140ms ease;
 }
 
 .liquid-slide-confirm.is-compact .liquid-slide-thumb {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
 }
 
 .liquid-slide-confirm[data-glass-traveling] .liquid-slide-thumb,
@@ -899,8 +921,8 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  background: #f8fbff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18), 0 3px 8px rgba(15, 23, 42, 0.1);
   transition: opacity 120ms ease;
 }
 

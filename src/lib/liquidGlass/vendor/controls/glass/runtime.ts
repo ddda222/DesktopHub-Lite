@@ -355,7 +355,7 @@ function makeLayer() {
   return canvas
 }
 
-const DARK_DATA_THEMES = new Set(['dark', 'crystal', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon'])
+const DARK_DATA_THEMES = new Set(['dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon'])
 
 function themeOf(el: HTMLElement): GlassThemeName {
   // 优先读取最近祖先的 data-theme（适配 DesktopHub-Lite 全量深色与流晶主题），否则回退 class="dark"。

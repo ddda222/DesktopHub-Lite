@@ -24,6 +24,7 @@ import {
   type Spring,
 } from '@/lib/liquidGlass/vendor/engine'
 import { isGlassReducedMotion } from '@/lib/liquidGlass/lifecycle'
+import { glassOptics, resolveGlassOptics } from '@/lib/liquidGlass/opticsConfig'
 import { useCrystalThemeActive, useGlassReducedMotion } from '@/lib/liquidGlass/useGlassHost'
 
 export type LiquidActionStatus = 'idle' | 'pending' | 'success'
@@ -111,9 +112,9 @@ function mountDropletGlass() {
   let pressed = false
   let closing = merged.value ? 1 : 0
   let settle = 0
-  let surface: Rgb = [0.05, 0.08, 0.12]
-  let color: Rgb = [0.16, 0.34, 0.48]
-  let border: Rgb = [0.68, 0.88, 0.99]
+  let surface: Rgb = [0.95, 0.96, 0.98]
+  let color: Rgb = [0.2, 0.57, 1]
+  let border: Rgb = [1, 1, 1]
 
   const press: Spring = { x: 0, v: 0 }
   const growX: Spring = { x: 0, v: 0 }
@@ -128,10 +129,10 @@ function mountDropletGlass() {
     h = host.offsetHeight
     const s = engine.resolveColor(surfaceColorOf(host.parentElement))
     surface = [s[0], s[1], s[2]]
-    const accentCss = getComputedStyle(host).getPropertyValue('--crystal-action-tint').trim() || '#38bdf8'
+    const accentCss = getComputedStyle(host).getPropertyValue('--crystal-action-tint').trim() || '#3291ff'
     const a = engine.resolveColor(accentCss)
-    color = mixRgb(surface, [a[0], a[1], a[2]], props.status === 'success' ? 0.42 : 0.3)
-    const rim = engine.resolveColor(props.status === 'success' ? '#86efac' : '#bae6fd')
+    color = mixRgb(surface, [a[0], a[1], a[2]], props.status === 'success' ? 0.92 : 0.9)
+    const rim = engine.resolveColor(props.status === 'success' ? '#a7f3d0' : '#ffffff')
     border = [rim[0], rim[1], rim[2]]
   }
 
@@ -185,9 +186,10 @@ function mountDropletGlass() {
       const padX = props.insideIsland ? 6 : 10
       const padTop = props.insideIsland ? 6 : 10
       const padBottom = props.insideIsland ? 10 : Math.round(h * 0.6 + 6)
+      const cfg = resolveGlassOptics()
       const rect = host.getBoundingClientRect()
       const unit = h / DESIGN_HEIGHT
-      const bevel = lerp(DESIGN_HEIGHT * 0.42, 62, pc)
+      const bevel = lerp(DESIGN_HEIGHT * 0.42, 62, pc) * clamp(cfg.bevel / 54, 0.25, 1.6)
       // 液滴分离/融汇时的粘滞 SDF 桥软度
       const bridge = h * 0.34 * smooth(0, 0.15, t) * (1 - smooth(0.8, 1, t))
       const dip = Math.hypot(hy, (pullDist * k) / 2) - hy
@@ -216,11 +218,18 @@ function mountDropletGlass() {
         shadowSoftness: props.insideIsland ? 18 : 30 * lerp(0.6, 1, pc),
         shadowOffset: props.insideIsland ? 10 : 18 * lerp(0.5, 1, pc),
         strength: 1,
+        tune: {
+          mirror: cfg.mirror,
+          rim: cfg.specular,
+          fresnel: cfg.specular,
+          reflection: cfg.specular,
+          caustic: cfg.caustic,
+        },
         color,
         border,
-        borderAlpha: 0.45,
+        borderAlpha: 0.42,
         surface,
-        edgeClear: 0.22,
+        edgeClear: 0.2,
         cursorLight: true,
         pointerLight: !props.insideIsland,
         screenX: rect.left + w / 2,
@@ -327,10 +336,11 @@ watch(isCrystal, (on) => {
 })
 
 watch(
-  () => [props.compact, props.insideIsland, props.disabled],
+  [() => props.compact, () => props.insideIsland, () => props.disabled, () => ({ ...glassOptics })],
   () => {
     wakeView?.()
   },
+  { deep: true },
 )
 
 onMounted(() => {
@@ -435,18 +445,18 @@ function onClick(e: MouseEvent) {
 
 <style scoped>
 .liquid-action-btn {
-  --crystal-action-tint: #38bdf8;
+  --crystal-action-tint: #3291ff;
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  height: 30px;
-  padding: 0 32px 0 13px;
+  height: 32px;
+  padding: 0 34px 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(186, 230, 253, 0.34);
-  background: linear-gradient(180deg, rgba(125, 211, 252, 0.28) 0%, rgba(56, 189, 248, 0.18) 100%);
-  color: #f0f9ff;
+  border: 1px solid rgba(29, 78, 216, 0.2);
+  background: linear-gradient(180deg, #429bff 0%, #2482f6 100%);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
@@ -458,15 +468,15 @@ function onClick(e: MouseEvent) {
 }
 
 .liquid-action-btn.is-compact {
-  height: 26px;
-  padding-left: 11px;
+  height: 28px;
+  padding-left: 12px;
   font-size: 11.5px;
 }
 
 .liquid-action-btn.is-success {
-  --crystal-action-tint: #4ade80;
-  border-color: rgba(134, 239, 172, 0.44);
-  background: linear-gradient(180deg, rgba(74, 222, 128, 0.28) 0%, rgba(34, 197, 94, 0.18) 100%);
+  --crystal-action-tint: #10b981;
+  border-color: rgba(5, 150, 105, 0.25);
+  background: linear-gradient(180deg, #34d399 0%, #10b981 100%);
 }
 
 .liquid-action-btn.is-glass-ready {

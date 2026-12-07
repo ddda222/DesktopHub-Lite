@@ -100,7 +100,7 @@ test('resolveActiveRowTheme 对全部 9 个保留主题严格单选互斥', () =
   assert.equal(themes.resolveActiveRowTheme('neon', 'style'), 'neon')
   assert.equal(themes.resolveActiveRowTheme('crystal', 'base'), null)
   assert.equal(themes.resolveActiveRowTheme('crystal', 'style'), 'crystal')
-  assert.equal(themes.isDarkThemeMode('crystal'), true)
+  assert.equal(themes.isDarkThemeMode('crystal'), false)
   assert.equal(themes.THEME_LABELS.crystal, '流晶玻璃')
   assert.equal(themes.resolveActiveRowTheme('system', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('light', 'style'), null)

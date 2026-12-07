@@ -9,7 +9,7 @@
  * - 不在这里拼接任意 Shell 或文件路径，命令名与实施方案保持一一对应。
  */
 import { invoke as tauriInvoke } from '@tauri-apps/api/core'
-import { listen as tauriListen } from '@tauri-apps/api/event'
+import { emit as tauriEmit, listen as tauriListen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { AppConfig, MixerVisibility } from '@/lib/desktop/types'
 import type { IslandShape } from '@/lib/islandShapes'
@@ -37,6 +37,12 @@ export async function listenHost<T>(
 ): Promise<() => void> {
   if (!isDesktop) return () => {}
   return tauriListen<T>(event, (e) => handler(e.payload))
+}
+
+/** 向同源多窗口广播轻量前端事件（仅桌面 Tauri 环境生效，浏览器预览下静默忽略）。 */
+export async function emitHost<T>(event: string, payload: T): Promise<void> {
+  if (!isDesktop) return
+  await tauriEmit(event, payload)
 }
 
 export interface IslandAppearance {

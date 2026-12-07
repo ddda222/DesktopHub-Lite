@@ -8,6 +8,7 @@
  * 3. 自动本地暂存至 localStorage，便于后续直接接入设置页供用户随时选预设或微调。
  */
 import { computed, reactive, watch } from 'vue'
+import { emitHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 import { clamp } from './vendor/engine'
 
 /** 可实时调节的 8 项核心液态玻璃光学参数（直观标量，可直接 JSON 导出锁定）。 */
@@ -50,6 +51,7 @@ export interface GlassOpticsSliderSpec {
 }
 
 const STORAGE_KEY = 'desktophub.liquidGlass.optics.v1'
+const OPTICS_SYNC_EVENT = 'crystal-optics-changed'
 
 /** 主人定版默认光学参数（兼作全局默认预设「默认 · 定版」）。 */
 export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
@@ -162,19 +164,54 @@ function loadStoredOptics(): GlassOpticsConfig {
 /** 全局共享的响应式光学参数状态，所有测试台与业务液态玻璃组件均可实时订阅。 */
 export const glassOptics = reactive<GlassOpticsConfig>(loadStoredOptics())
 
-/** 自动持久化至 localStorage（忽略无痕/受限环境异常）。 */
+let applyingRemoteSync = false
+
+function applyRemoteOptics(payload: Partial<GlassOpticsConfig> | null | undefined): void {
+  if (!payload) return
+  const next = sanitizeGlassOptics(payload)
+  const changed = GLASS_OPTICS_SLIDERS.some((spec) => Math.abs(glassOptics[spec.key] - next[spec.key]) > 1e-4)
+  if (!changed) return
+  applyingRemoteSync = true
+  Object.assign(glassOptics, next)
+  applyingRemoteSync = false
+}
+
+/** 自动持久化至 localStorage 并跨窗口同步（支持浏览器 storage 事件与 Tauri 多窗广播）。 */
 if (typeof window !== 'undefined') {
   watch(
     () => ({ ...glassOptics }),
     (next) => {
+      if (applyingRemoteSync) return
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
       } catch {
         // 忽略存储配额或隐私模式异常
       }
+      if (isDesktop) {
+        void emitHost(OPTICS_SYNC_EVENT, next).catch(() => {
+          // 多窗广播失败时不影响当前窗口实时渲染
+        })
+      }
     },
     { flush: 'post' },
   )
+
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY || !event.newValue) return
+    try {
+      applyRemoteOptics(JSON.parse(event.newValue) as Partial<GlassOpticsConfig>)
+    } catch {
+      // 忽略非法存储负载
+    }
+  })
+
+  if (isDesktop) {
+    void listenHost<Partial<GlassOpticsConfig>>(OPTICS_SYNC_EVENT, (payload) => {
+      applyRemoteOptics(payload)
+    }).catch(() => {
+      // 忽略桌面监听初始化异常
+    })
+  }
 }
 
 /** 当前精确命中的预设 ID；若经手动滑块微调偏离所有预设则为 null。 */

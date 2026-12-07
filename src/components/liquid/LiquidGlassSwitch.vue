@@ -23,6 +23,7 @@ import {
   useGlassControlCanvas,
   useGlassReducedMotion,
 } from '@/lib/liquidGlass/useGlassHost'
+import { glassOptics, resolveGlassOptics, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
 
 const props = withDefaults(
   defineProps<{
@@ -33,6 +34,7 @@ const props = withDefaults(
     ariaLabelledby?: string
     size?: 'sm' | 'md'
     color?: string
+    optics?: Partial<GlassOpticsConfig>
   }>(),
   {
     disabled: false,
@@ -46,16 +48,15 @@ const emit = defineEmits<{
   change: [value: boolean]
 }>()
 
-// 上游 iOS 比例设计单位：轨道 137x60，旋钮 81x51；收紧安全外边距避免贴边裁切
+// 对齐试验台原味 iOS 比例设计单位：轨道 137x60，旋钮 81x51；给予舒展 26px / 28px 高度与充裕折射画布空间
 const TRACK = { w: 137, h: 60 }
 const KNOB = { w: 81, h: 51 }
 const PAD = (TRACK.h - KNOB.h) / 2
-const MARGIN = { x: 26, top: 20, bottom: 34 }
-const HEIGHTS = { sm: 20, md: 24 } as const
+const MARGIN = { x: 46, top: 38, bottom: 86 }
+const HEIGHTS = { sm: 26, md: 28 } as const
 const FLICK = { speed: 0.11, window: 80 }
-const LENS_SCALE = 1.42
-const REFRACTION = 26
-const KNOB_BOUNCE = 0.28
+const LENS_SCALE = 1.55
+const KNOB_BOUNCE = 0.3
 
 const canvasRef = useTemplateRef<HTMLCanvasElement>('canvas')
 const isCrystal = useCrystalThemeActive()
@@ -134,8 +135,22 @@ const { ready, invalidate } = useGlassControlCanvas({
           accent: props.color ?? tokens.accent,
           fillOpacity: saturate(sim.pos.x),
         })
+        const cfg = resolveGlassOptics(props.optics)
         const k = (KNOB.h * LENS_SCALE) / 120
-        const o = { ...scaleOptics(sliderOptics, k), refraction: REFRACTION, cornerRadius: 999 }
+        const base = scaleOptics(sliderOptics, k)
+        const o = {
+          ...base,
+          refraction: cfg.refract * 1.3,
+          dispersion: cfg.dispersion,
+          magnification: cfg.magnify * 0.65,
+          bevelWidth: base.bevelWidth * (cfg.bevel / 54),
+          rimIntensity: base.rimIntensity * cfg.specular,
+          topReflection: base.topReflection * cfg.specular,
+          causticStrength: base.causticStrength * cfg.caustic,
+          blurCenter: base.blurCenter + cfg.frost * 2.4,
+          blurEdge: base.blurEdge + cfg.frost * 2.8,
+          cornerRadius: 999,
+        }
         const lens = pressedLens(sim.press.x, KNOB, { w: KNOB.w * LENS_SCALE, h: KNOB.h * LENS_SCALE }, 1, o)
         return {
           ...lens,
@@ -145,7 +160,7 @@ const { ready, invalidate } = useGlassControlCanvas({
           stretchY: 1,
           shiftX: 0,
           frostCenter: '#ffffff',
-          frostEdge: '#e6edf5',
+          frostEdge: '#e9ebef',
         }
       },
     }
@@ -153,10 +168,11 @@ const { ready, invalidate } = useGlassControlCanvas({
 })
 
 watch(
-  () => props.modelValue,
+  [() => props.modelValue, () => props.color, () => props.size, () => props.optics, () => ({ ...glassOptics })],
   () => {
     invalidate()
   },
+  { deep: true },
 )
 
 function commitValue(next: boolean) {
