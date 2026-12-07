@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import LiquidGlassActionButton from '@/components/liquid/LiquidGlassActionButton.vue'
+import LiquidGlassButton from '@/components/liquid/LiquidGlassButton.vue'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import { state } from '@/store'
 import { isThemeMode, normalizeThemeMode, THEME_LABELS } from '@/lib/themes'
 import { isMotionMode, LEGACY_MOTION_MAP, MOTION_LABELS, normalizeMotionMode } from '@/lib/motions'
 
 const props = defineProps<{ blocked: boolean }>()
+const isCrystal = useCrystalThemeActive()
 type Counts = { before: number; after: number; added: number; removed: number; changed: number; reordered: boolean }
 type Preview = { token: string; fileName: string; changes: { apps: Counts; categories: Counts; preferences: { label: string; before: string; after: string }[]; appDetails: string[]; categoryDetails: string[] }; warnings: string[] }
 const preview = ref<Preview | null>(null)
@@ -94,8 +98,26 @@ onBeforeUnmount(() => { ++sequence; if (preview.value && busy.value !== 'apply')
     <h4 id="configuration-title" class="sub-title">配置备份</h4>
     <p class="hint">仅含应用、分类与显示偏好</p>
     <div class="actions">
-      <button class="btn" :disabled="Boolean(busy) || !isDesktop" @click="exportConfig">{{ busy === 'export' ? '正在导出…' : '导出配置' }}</button>
-      <button ref="importButton" class="btn" :disabled="Boolean(busy) || blocked" @click="choose">{{ busy === 'preview' ? '正在读取…' : isDesktop ? '选择配置文件' : '演示恢复预览' }}</button>
+      <LiquidGlassButton
+        v-if="isCrystal"
+        tone="clear"
+        size="sm"
+        :disabled="Boolean(busy) || !isDesktop"
+        @click="exportConfig"
+      >
+        {{ busy === 'export' ? '正在导出…' : '导出配置' }}
+      </LiquidGlassButton>
+      <button v-else class="btn" :disabled="Boolean(busy) || !isDesktop" @click="exportConfig">{{ busy === 'export' ? '正在导出…' : '导出配置' }}</button>
+      <LiquidGlassButton
+        v-if="isCrystal"
+        tone="accent"
+        size="sm"
+        :disabled="Boolean(busy) || blocked"
+        @click="choose"
+      >
+        {{ busy === 'preview' ? '正在读取…' : isDesktop ? '选择配置文件' : '演示恢复预览' }}
+      </LiquidGlassButton>
+      <button v-else ref="importButton" class="btn" :disabled="Boolean(busy) || blocked" @click="choose">{{ busy === 'preview' ? '正在读取…' : isDesktop ? '选择配置文件' : '演示恢复预览' }}</button>
     </div>
     <p v-if="blocked" class="hint">有未保存修改，请先保存后再恢复</p>
     <div v-if="preview" class="restore-preview">
@@ -113,7 +135,17 @@ onBeforeUnmount(() => { ++sequence; if (preview.value && busy.value !== 'apply')
       <details v-if="preview.changes.categoryDetails.length"><summary>分类差异（{{ preview.changes.categoryDetails.length }}）</summary><ul class="change-list"><li v-for="(detail, index) in preview.changes.categoryDetails" :key="index">{{ detail }}</li></ul></details>
       <details v-if="preview.warnings.length" open><summary>需要检查的路径（{{ preview.warnings.length }}）</summary><ul class="change-list"><li v-for="(warning, index) in preview.warnings" :key="index">{{ warning }}</li></ul></details>
       <div class="actions restore-actions">
-        <button class="btn btn-primary" :disabled="Boolean(busy) || blocked" @click="apply">{{ busy === 'apply' ? '正在备份并恢复…' : isDesktop ? '备份并恢复' : '确认演示恢复' }}</button>
+        <LiquidGlassActionButton
+          v-if="isCrystal"
+          :status="busy === 'apply' ? 'pending' : 'idle'"
+          :label="isDesktop ? '备份并恢复' : '确认演示恢复'"
+          pending-label="恢复中…"
+          compact
+          :inside-island="false"
+          :disabled="Boolean(busy) || blocked"
+          @click="apply"
+        />
+        <button v-else class="btn btn-primary" :disabled="Boolean(busy) || blocked" @click="apply">{{ busy === 'apply' ? '正在备份并恢复…' : isDesktop ? '备份并恢复' : '确认演示恢复' }}</button>
         <button class="btn" :disabled="Boolean(busy)" @click="cancel">取消恢复</button>
       </div>
     </div>

@@ -37,6 +37,11 @@ const activeView = ref<PreviewView>('island')
 const demoDrawerOpen = ref(false)
 const keepOpen = ref(false)
 const fullscreenSim = ref(false)
+/** 流晶主题浏览器预览壁纸明暗对比开关（仅预览台生效，不改动主题本身）。 */
+const crystalWallpaperTone = ref<'light' | 'dark'>('light')
+const useDarkWallpaper = computed(() =>
+  state.settings.theme === 'crystal' ? crystalWallpaperTone.value === 'dark' : isDarkTheme()
+)
 
 const feedback = ref({ kind: '', sequence: 0 })
 const telemetryDemoSample = ref<TelemetrySnapshot | null>(null)
@@ -515,7 +520,7 @@ onBeforeUnmount(() => {
 
 <template>
   <HubMotionConfig>
-    <div class="preview" :class="{ dark: isDarkTheme(), 'is-motion-view': activeView === 'motion' }">
+    <div class="preview" :class="{ dark: useDarkWallpaper, 'is-motion-view': activeView === 'motion' }">
       <!-- 实机效果视图：与打包 EXE 保持一致的纯净桌面 + 顶部同源灵动岛 -->
       <main v-show="activeView === 'island'" class="preview-stage" :class="stageClass" aria-label="DesktopHub 实机效果">
         <IslandEntry
@@ -656,6 +661,27 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-if="activeView === 'island'">
+          <template v-if="state.settings.theme === 'crystal'">
+            <span class="dock-sep" aria-hidden="true" />
+            <div class="view-switch wallpaper-switch" role="group" aria-label="流晶预览壁纸明暗">
+              <button
+                type="button"
+                :aria-pressed="crystalWallpaperTone === 'light'"
+                :class="{ 'is-active': crystalWallpaperTone === 'light' }"
+                @click="crystalWallpaperTone = 'light'"
+              >
+                浅色壁纸
+              </button>
+              <button
+                type="button"
+                :aria-pressed="crystalWallpaperTone === 'dark'"
+                :class="{ 'is-active': crystalWallpaperTone === 'dark' }"
+                @click="crystalWallpaperTone = 'dark'"
+              >
+                深色壁纸
+              </button>
+            </div>
+          </template>
           <span class="dock-sep" aria-hidden="true" />
           <button
             type="button"

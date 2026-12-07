@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import LiquidGlassActionButton from '@/components/liquid/LiquidGlassActionButton.vue'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import { providerName, useMailList, type MailProvider, type MailAccount } from '@/features/mail/mail'
 import { pushToast } from '@/store'
 
 const providers: MailProvider[] = ['qq', 'gmail']
+const isCrystal = useCrystalThemeActive()
 const editing = ref<MailProvider | null>(null)
 const originalAddress = ref('')
 const address = ref('')
@@ -112,7 +115,17 @@ async function disconnect({ provider, address }: MailAccount) {
             <input v-model="secret" class="control" type="password" required autocomplete="new-password" :disabled="busy" />
           </label>
           <div class="mail-buttons">
-            <button class="btn btn-sm btn-primary" type="submit" :disabled="busy || !address.trim() || !secret.trim()">{{ busy ? '正在验证收信…' : '验证并绑定' }}</button>
+            <LiquidGlassActionButton
+              v-if="isCrystal"
+              type="submit"
+              :status="busy ? 'pending' : 'idle'"
+              label="验证并绑定"
+              pending-label="验证收信中…"
+              compact
+              :inside-island="false"
+              :disabled="busy || !address.trim() || !secret.trim()"
+            />
+            <button v-else class="btn btn-sm btn-primary" type="submit" :disabled="busy || !address.trim() || !secret.trim()">{{ busy ? '正在验证收信…' : '验证并绑定' }}</button>
             <button class="btn btn-sm" type="button" :disabled="busy" @click="edit(null)">取消</button>
           </div>
         </form>

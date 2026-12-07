@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
+import LiquidGlassActionButton from '@/components/liquid/LiquidGlassActionButton.vue'
+import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import { state } from '@/store'
 
 const props = defineProps<{ blocked: boolean }>()
+const isCrystal = useCrystalThemeActive()
 
 export interface DataDirSummary {
   exists: boolean
@@ -638,7 +642,16 @@ watch(() => state.ui.settingsOpen, open => {
           <strong>本机发现旧版数据</strong>
           <p class="hint">{{ bestCandidate.label }} · 应用 {{ bestCandidate.summary.appCount }} · 剪贴板 {{ bestCandidate.summary.clipCount }}</p>
         </div>
+        <LiquidGlassActionButton
+          v-if="isCrystal"
+          label="预览并搬入"
+          compact
+          :inside-island="false"
+          :disabled="Boolean(busy) || hasPendingRestart"
+          @click="previewImportFrom(bestCandidate.path)"
+        />
         <button
+          v-else
           class="btn btn-primary"
           type="button"
           :disabled="Boolean(busy) || hasPendingRestart"
@@ -653,7 +666,16 @@ watch(() => state.ui.settingsOpen, open => {
           <strong>当前为旧版随包目录</strong>
           <p class="hint">建议迁至 <code>{{ status.defaultSharedDir }}</code></p>
         </div>
+        <LiquidGlassActionButton
+          v-if="isCrystal"
+          label="迁移至共享目录"
+          compact
+          :inside-island="false"
+          :disabled="Boolean(busy) || hasPendingRestart"
+          @click="previewSwitchTo(status.defaultSharedDir)"
+        />
         <button
+          v-else
           class="btn btn-primary"
           type="button"
           :disabled="Boolean(busy) || hasPendingRestart"
@@ -730,16 +752,39 @@ watch(() => state.ui.settingsOpen, open => {
         </p>
         <p v-if="blocked && !switchHasCorruption" class="hint">有未保存草稿，重启后丢弃</p>
         <div class="actions">
+          <template v-if="switchPreview.targetHasData">
+            <LiquidGlassActionButton
+              v-if="isCrystal"
+              :status="busy === 'apply' ? 'pending' : 'idle'"
+              label="使用目标已有数据"
+              pending-label="处理中…"
+              compact
+              :inside-island="false"
+              :disabled="Boolean(busy) || switchPreview.targetSummary.corruptedFiles.length > 0"
+              @click="confirmSwitch('use_existing')"
+            />
+            <button
+              v-else
+              class="btn btn-primary"
+              type="button"
+              :disabled="Boolean(busy) || switchPreview.targetSummary.corruptedFiles.length > 0"
+              @click="confirmSwitch('use_existing')"
+            >
+              {{ busy === 'apply' ? '处理中…' : '直接使用目标已有数据（不覆盖）' }}
+            </button>
+          </template>
+          <LiquidGlassActionButton
+            v-if="isCrystal && !switchPreview.targetHasData"
+            :status="busy === 'apply' ? 'pending' : 'idle'"
+            label="复制并切换"
+            pending-label="迁移中…"
+            compact
+            :inside-island="false"
+            :disabled="Boolean(busy) || switchHasCorruption"
+            @click="confirmSwitch('copy_current')"
+          />
           <button
-            v-if="switchPreview.targetHasData"
-            class="btn btn-primary"
-            type="button"
-            :disabled="Boolean(busy) || switchPreview.targetSummary.corruptedFiles.length > 0"
-            @click="confirmSwitch('use_existing')"
-          >
-            {{ busy === 'apply' ? '处理中…' : '直接使用目标已有数据（不覆盖）' }}
-          </button>
-          <button
+            v-else
             class="btn"
             :class="{ 'btn-primary': !switchPreview.targetHasData }"
             type="button"
@@ -781,7 +826,18 @@ watch(() => state.ui.settingsOpen, open => {
         </p>
         <p v-if="blocked && !importHasCorruption" class="hint">有未保存草稿，重启后丢弃</p>
         <div class="actions">
+          <LiquidGlassActionButton
+            v-if="isCrystal"
+            :status="busy === 'apply' ? 'pending' : 'idle'"
+            label="备份并导入全部"
+            pending-label="导入中…"
+            compact
+            :inside-island="false"
+            :disabled="Boolean(busy) || importHasCorruption"
+            @click="confirmImport"
+          />
           <button
+            v-else
             class="btn btn-primary"
             type="button"
             :disabled="Boolean(busy) || importHasCorruption"
@@ -800,7 +856,18 @@ watch(() => state.ui.settingsOpen, open => {
         <strong>{{ restartInfo?.message || '已完成变更，请重启生效' }}</strong>
         <p v-if="restartInfo?.backupDir" class="hint">备份：<code>{{ restartInfo.backupDir }}</code></p>
       </div>
+      <LiquidGlassActionButton
+        v-if="isCrystal"
+        :status="busy === 'restart' ? 'pending' : 'idle'"
+        label="立即重启生效"
+        pending-label="正在重启…"
+        compact
+        :inside-island="false"
+        :disabled="busy === 'restart'"
+        @click="restartNow"
+      />
       <button
+        v-else
         class="btn btn-primary"
         type="button"
         :disabled="busy === 'restart'"
@@ -853,7 +920,19 @@ watch(() => state.ui.settingsOpen, open => {
           <div v-if="confirmDeleteOldPath === item.path" class="candidate-confirm" role="alert">
             <span>删除旧配置且不可恢复？</span>
             <div class="actions">
+              <LiquidGlassSlideConfirm
+                v-if="isCrystal"
+                class="crystal-danger-slide"
+                label="右滑删除旧配置"
+                pending-label="清理中…"
+                success-label="已清理"
+                tone="danger"
+                compact
+                :disabled="Boolean(busy)"
+                :on-confirm="() => confirmDeleteOldDir(item.path)"
+              />
               <button
+                v-else
                 class="btn btn-danger is-confirming"
                 type="button"
                 :disabled="Boolean(busy)"
@@ -883,7 +962,19 @@ watch(() => state.ui.settingsOpen, open => {
           清空全部备份
         </button>
         <div v-else class="actions" role="alert">
+          <LiquidGlassSlideConfirm
+            v-if="isCrystal"
+            class="crystal-danger-slide"
+            label="右滑清空全部备份"
+            pending-label="清空中…"
+            success-label="已清空"
+            tone="danger"
+            compact
+            :disabled="Boolean(busy)"
+            :on-confirm="confirmClearBackups"
+          />
           <button
+            v-else
             class="btn btn-danger is-confirming"
             type="button"
             :disabled="Boolean(busy)"
@@ -919,7 +1010,19 @@ watch(() => state.ui.settingsOpen, open => {
               删除
             </button>
             <template v-else>
+              <LiquidGlassSlideConfirm
+                v-if="isCrystal"
+                class="crystal-danger-slide"
+                label="右滑删除备份"
+                pending-label="删除中…"
+                success-label="已删除"
+                tone="danger"
+                compact
+                :disabled="Boolean(busy)"
+                :on-confirm="() => confirmDeleteBackup(bak.path)"
+              />
               <button
+                v-else
                 class="btn btn-danger is-confirming"
                 type="button"
                 :disabled="Boolean(busy)"

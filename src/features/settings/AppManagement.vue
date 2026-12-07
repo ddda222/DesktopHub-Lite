@@ -2,8 +2,11 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassActionButton from '@/components/liquid/LiquidGlassActionButton.vue'
+import LiquidGlassButton from '@/components/liquid/LiquidGlassButton.vue'
 import ThemedSelect from '@/components/ThemedSelect.vue'
 import SystemAppPicker from './SystemAppPicker.vue'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { captureFlipSnapshot, playFlipSnapshot } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { isDesktop } from '@/lib/desktop/desktop'
@@ -171,6 +174,7 @@ const dropTarget = ref<string | null>(null)
 const busy = ref(false)
 const feedback = ref('')
 const failed = ref(false)
+const isCrystal = useCrystalThemeActive()
 const adding = ref(false)
 const showSystemApps = ref(false)
 const systemAppsTrigger = ref<HTMLButtonElement | null>(null)
@@ -324,7 +328,17 @@ async function removeApp(id: string): Promise<void> {
         <button class="btn btn-sm" type="button" :disabled="busy || state.discovery.scanning || !isDesktop" @click="scanDiscoveredApps(true)">
           {{ state.discovery.scanning ? '检查中…' : '检查新装应用' }}
         </button>
-        <button class="btn btn-sm btn-primary" :disabled="busy" :aria-expanded="adding" aria-controls="add-app-options" @click="adding = !adding">{{ adding ? '收起添加' : '＋ 添加应用' }}</button>
+        <LiquidGlassButton
+          v-if="isCrystal"
+          tone="accent"
+          size="sm"
+          :disabled="busy"
+          :aria-label="adding ? '收起添加' : '添加应用'"
+          @click="adding = !adding"
+        >
+          {{ adding ? '收起添加' : '＋ 添加应用' }}
+        </LiquidGlassButton>
+        <button v-else class="btn btn-sm btn-primary" :disabled="busy" :aria-expanded="adding" aria-controls="add-app-options" @click="adding = !adding">{{ adding ? '收起添加' : '＋ 添加应用' }}</button>
       </div>
     </header>
 
@@ -592,7 +606,20 @@ async function removeApp(id: string): Promise<void> {
               <form v-else class="app-edit-form" @submit.prevent="submitEdit" @keydown.escape.stop.prevent="finishEdit">
                 <label class="field" for="app-edit-name"><span class="field-label">显示名称</span><input id="app-edit-name" v-model="editName" class="control" required /></label>
                 <label class="field"><span class="field-label">目标 · 文件、文件夹或网址</span><input v-model="editTarget" class="control" required /></label>
-                <div class="actions"><button class="btn btn-primary" :disabled="busy || !editName.trim() || !editTarget.trim()">{{ busy ? '保存中…' : '保存修改' }}</button><button type="button" class="btn" :disabled="busy" @click="finishEdit">取消</button></div>
+                <div class="actions">
+                  <LiquidGlassActionButton
+                    v-if="isCrystal"
+                    type="submit"
+                    :status="busy ? 'pending' : 'idle'"
+                    label="保存修改"
+                    pending-label="保存中…"
+                    compact
+                    :inside-island="false"
+                    :disabled="busy || !editName.trim() || !editTarget.trim()"
+                  />
+                  <button v-else class="btn btn-primary" :disabled="busy || !editName.trim() || !editTarget.trim()">{{ busy ? '保存中…' : '保存修改' }}</button>
+                  <button type="button" class="btn" :disabled="busy" @click="finishEdit">取消</button>
+                </div>
               </form>
             </div>
           </GsapPresence>
