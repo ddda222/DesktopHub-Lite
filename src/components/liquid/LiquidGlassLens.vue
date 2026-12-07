@@ -146,7 +146,13 @@ function paintOptions(
       drawSvgIcon(front, el, selectedColor, x, y, r.width, r.height, redraw)
       return
     }
-    if (st.display !== 'contents' && r.width > 1 && r.height > 1) {
+    // 跳过 root 外轨道与选中项自身的背景/边框重绘，避免被透镜折射放大形成「多层灰框套娃」
+    const isHostOrSelected =
+      el === root ||
+      el.classList.contains('is-on') ||
+      el.classList.contains('is-active') ||
+      el.classList.contains('selected')
+    if (!isHostOrSelected && st.display !== 'contents' && r.width > 1 && r.height > 1) {
       const radius = Math.min(parseFloat(st.borderTopLeftRadius) || 0, r.width / 2, r.height / 2)
       if (isColorVisible(st.backgroundColor)) {
         back.beginPath()
@@ -409,7 +415,8 @@ function mountLens() {
       const hx = (mw.x / 2) * swellW
       const hy = (mh.x / 2) * swellH
       const baseBevel = clamp(opt.bevel, 8, 80)
-      const bevel = lerp(baseBevel, Math.min(80, baseBevel * 1.14), pc) * OPTICS
+      // 静止态收敛斜面宽度与折射/阴影，呈现轻盈洁净薄透水晶片；按压拖移时再鼓胀增强折射
+      const bevel = lerp(baseBevel * 0.56, Math.min(80, baseBevel * 0.96), pc) * OPTICS
       const pill = target.r === null
       const radius = pill ? 999 : Math.min(mr.x * Math.max(swellW, swellH), hx, hy)
       const baseRefract = clamp(opt.refract, 0, 56)
@@ -432,15 +439,18 @@ function mountLens() {
         hy,
         radius,
         bodyX: 0,
-        bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
-        band: pill ? undefined : bevel * 0.35,
-        shadow: (props.compact ? 0.08 : 0.12) * lerp(0.72, 1, pc),
-        shadowSoftness: (props.compact ? 18 : 34) * OPTICS * lerp(0.76, 1, pc),
-        shadowOffset: (props.compact ? 10 : 20) * OPTICS * lerp(0.62, 1, pc),
-        strength: lerp(0.9, 1, pc),
-        color,
+        bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.1),
+        band: pill ? undefined : bevel * 0.32,
+        shadow: (props.compact ? 0.032 : 0.048) * lerp(0.55, 1, pc),
+        shadowSoftness: (props.compact ? 14 : 22) * OPTICS * lerp(0.72, 1, pc),
+        shadowOffset: (props.compact ? 4 : 7) * OPTICS * lerp(0.5, 1, pc),
+        strength: lerp(0.78, 1, pc),
+        color: [1, 1, 1],
         surface,
         edgeClear: 0,
+        border: [1, 1, 1],
+        borderAlpha: lerp(0.76, 0.92, pc),
+        borderWidth: 0.9,
         refraction: {
           paint: (back, front) => {
             if (!layersDirty && lastPaintW === canvas.width && lastPaintH === canvas.height) {
@@ -481,22 +491,23 @@ function mountLens() {
             })
             back.restore()
           },
-          refract: lerp(baseRefract, Math.min(56, baseRefract * 1.28), pc) * OPTICS,
-          magnify: lerp(baseMagnify, Math.min(0.32, baseMagnify * 1.65), pc),
-          dispersion: lerp(baseDispersion, Math.min(0.45, baseDispersion * 1.25), pc),
-          blurCenter: lerp(0.14, 0.32, pc),
-          blurEdge: lerp(1.65 + baseFrost * 2.2, 2.2 + baseFrost * 2.2, pc),
-          blur: baseFrost > 0.001 ? baseFrost * 5.2 : 0,
-          blurMix: baseFrost > 0.001 ? clamp(baseFrost * 1.55, 0, 0.85) : 0,
-          frost: baseFrost * 0.2,
+          refract: lerp(baseRefract * 0.52, Math.min(56, baseRefract * 1.15), pc) * OPTICS,
+          magnify: lerp(baseMagnify * 0.65, Math.min(0.32, baseMagnify * 1.45), pc),
+          dispersion: lerp(baseDispersion * 0.65, Math.min(0.45, baseDispersion * 1.15), pc),
+          blurCenter: lerp(0.08, 0.24, pc),
+          blurEdge: lerp(1.1 + baseFrost * 1.6, 1.8 + baseFrost * 2.0, pc),
+          blur: baseFrost > 0.001 ? baseFrost * 3.6 : 0,
+          blurMix: baseFrost > 0.001 ? clamp(baseFrost * 1.1, 0, 0.65) : 0,
+          frost: baseFrost * 0.14,
         },
         tune: {
-          mirror,
-          rim: specular,
-          fresnel: specular,
-          reflection: specular,
-          caustic,
-          frostEdge: baseFrost > 0.001 ? 1.65 : 1,
+          mirror: mirror * lerp(0.28, 0.85, pc),
+          rim: specular * lerp(0.82, 1.05, pc),
+          fresnel: specular * lerp(0.68, 0.96, pc),
+          inner: lerp(0.14, 0.32, pc),
+          reflection: specular * lerp(0.72, 1.0, pc),
+          caustic: caustic * lerp(0.52, 0.9, pc),
+          frostEdge: baseFrost > 0.001 ? 1.25 : 0.85,
         },
         cursorLight: true,
         pointerLight: true,
