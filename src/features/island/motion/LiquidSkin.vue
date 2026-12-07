@@ -39,6 +39,8 @@ const props = withDefaults(defineProps<{
   breathState?: BreathState
   /** 减弱动效模式开关 */
   reduced?: boolean
+  /** 流晶（crystal）主题专属通透水晶折光与镜面高光层 */
+  crystal?: boolean
 }>(), {
   variant: 'standard',
   moving: false,
@@ -46,7 +48,8 @@ const props = withDefaults(defineProps<{
   anchor: 'center',
   splitCard: false,
   breathState: 'idle',
-  reduced: false
+  reduced: false,
+  crystal: false
 })
 
 
@@ -282,6 +285,13 @@ const uid = useId().replace(/[^a-z0-9-]/gi, '')
 const gradient = 'island-hem-' + uid
 const gridPattern = 'island-grid-' + uid
 const neonGradient = 'island-neon-' + uid
+const crystalFillGrad = 'island-crystal-fill-' + uid
+const crystalRimGrad = 'island-crystal-rim-' + uid
+const crystalSpecGrad = 'island-crystal-spec-' + uid
+
+const showCrystalOptics = computed(() =>
+  props.crystal && props.variant === 'standard' && props.shape !== 'line'
+)
 
 /** 圆角矩形轮廓；霓虹灯管等圆角样式共用，半径按可用尺寸收紧。 */
 function roundedRect(x: number, y: number, w: number, h: number, r: number): string {
@@ -391,10 +401,22 @@ const contours = computed(() => {
       }
     }
 
+    const notchInner = buildNotchPath({
+      width: w,
+      height: h,
+      variant: v,
+      anchor: props.anchor,
+      expandRatio,
+      line,
+      earTension,
+      strokeInset: 1.65
+    })
     return {
       isNotch: true,
       fillPath: notch.fillPath,
       strokePath: notch.strokePath,
+      crystalInnerPath: notchInner.strokePath,
+      crystalSpecPath: '',
       face: '',
       facePath: '',
       sheen: '',
@@ -490,7 +512,25 @@ const contours = computed(() => {
   const rx1 = inset, ry1 = inset, rx2 = Math.max(inset + arm, w - inset), ry2 = Math.max(inset + arm, h - inset)
   const reticles = `M ${rx1} ${ry1 + arm} V ${ry1} H ${rx1 + arm} M ${rx2 - arm} ${ry1} H ${rx2} V ${ry1 + arm} M ${rx1} ${ry2 - arm} V ${ry2} H ${rx1 + arm} M ${rx2 - arm} ${ry2} H ${rx2} V ${ry2 - arm}`
   const ruler = `M 9 ${midY - 2} V ${midY + 2} M 14 ${midY} H ${Math.max(14, w - 14)} M ${Math.max(14, w - 9)} ${midY - 2} V ${midY + 2}`
-  return { isNotch: false, fillPath: '', strokePath: '', face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: reticles, ruler, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
+  // 流晶悬浮态内缩 1.65px 闭合亮白水晶折射环 + 顶部柔和镜面反光弧带
+  const innerInset = 1.65
+  const crystalInnerPath = roundedRect(
+    innerInset,
+    innerInset,
+    Math.max(2, w - innerInset * 2),
+    Math.max(2, h - innerInset * 2),
+    Math.max(0, radius - innerInset)
+  )
+  const specPadX = Math.max(8, Math.min(20, radius * 0.65))
+  const specH = Math.max(6, Math.min(expanded ? 22 : 16, h * 0.42))
+  const crystalSpecPath = roundedRect(
+    specPadX,
+    2,
+    Math.max(8, w - specPadX * 2),
+    specH,
+    Math.max(4, specH / 2)
+  )
+  return { isNotch: false, fillPath: '', strokePath: '', crystalInnerPath, crystalSpecPath, face: `path('${face}')`, facePath: face, sheen: `path('${sheen}')`, hem: `path('${hem}')`, extra: reticles, ruler, bodyMidX: w / 2, bodyX1: 0, bodyX2: w, showDim: false }
 })
 
 const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.strokePath : contours.value.facePath))
@@ -527,12 +567,39 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
         <stop offset="52%" stop-color="#a855f7" />
         <stop offset="100%" stop-color="#00f0ff" />
       </linearGradient>
+      <!-- 流晶主题专属：清透冷晶多层玻璃光梯度 + 水晶厚边折射内高光 + 顶部镜面弧光 -->
+      <linearGradient v-if="showCrystalOptics" :id="crystalFillGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff" :stop-opacity="props.shape === 'expanded' ? '0.80' : '0.72'" />
+        <stop offset="48%" stop-color="#f2f8ff" :stop-opacity="props.shape === 'expanded' ? '0.64' : '0.46'" />
+        <stop offset="100%" stop-color="#dceeff" :stop-opacity="props.shape === 'expanded' ? '0.72' : '0.58'" />
+      </linearGradient>
+      <linearGradient v-if="showCrystalOptics" :id="crystalRimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff" :stop-opacity="contours.isNotch ? '0.28' : '0.96'" />
+        <stop offset="42%" stop-color="#ffffff" stop-opacity="0.78" />
+        <stop offset="86%" stop-color="#e0f2fe" stop-opacity="0.88" />
+        <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.56" />
+      </linearGradient>
+      <linearGradient v-if="showCrystalOptics" :id="crystalSpecGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.62" />
+        <stop offset="55%" stop-color="#ffffff" stop-opacity="0.14" />
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+      </linearGradient>
     </defs>
 
     <!-- 贴顶单路径：底色填充与外描边共享同一数学连续曲线，顶边无描边，零接缝 -->
     <template v-if="contours.isNotch">
-      <path class="skin-fill" :d="contours.fillPath" />
+      <path
+        class="skin-fill"
+        :style="showCrystalOptics ? { fill: `url(#${crystalFillGrad})` } : undefined"
+        :d="contours.fillPath"
+      />
       <path v-if="props.variant === 'blueprint' && props.shape !== 'line'" class="bp-grid" :fill="`url(#${gridPattern})`" :d="contours.fillPath" />
+      <path
+        v-if="showCrystalOptics && contours.crystalInnerPath"
+        class="crystal-inner-rim"
+        :stroke="`url(#${crystalRimGrad})`"
+        :d="contours.crystalInnerPath"
+      />
       <path
         class="skin-stroke"
         :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : undefined"
@@ -541,12 +608,24 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
       <path v-if="contours.hem" class="hem" :stroke="`url(#${gradient})`" :d="contours.hem" />
     </template>
 
-    <!-- 悬浮形态（保持既有渲染零回归） -->
+    <!-- 悬浮形态（保持既有渲染零回归；流晶主题叠绘水晶内折射环与顶部镜面弧光） -->
     <template v-else>
       <path class="skin"
         :stroke="props.variant === 'neon' ? `url(#${neonGradient})` : undefined"
         :style="{ d: contours.face }" />
       <path v-if="props.variant === 'blueprint' && props.shape !== 'line'" class="bp-grid" :fill="`url(#${gridPattern})`" :style="{ d: contours.face }" />
+      <path
+        v-if="showCrystalOptics && contours.crystalSpecPath"
+        class="crystal-specular-arc"
+        :fill="`url(#${crystalSpecGrad})`"
+        :d="contours.crystalSpecPath"
+      />
+      <path
+        v-if="showCrystalOptics && contours.crystalInnerPath"
+        class="crystal-inner-rim"
+        :stroke="`url(#${crystalRimGrad})`"
+        :d="contours.crystalInnerPath"
+      />
       <path v-if="props.shape !== 'line' && props.variant !== 'blueprint' && props.variant !== 'neon'" class="sheen" :style="{ d: contours.sheen }" />
       <path v-if="props.shape !== 'line' && props.variant !== 'blueprint' && props.variant !== 'neon'" class="hem" :stroke="`url(#${gradient})`" :style="{ d: contours.hem }" />
     </template>
@@ -608,6 +687,8 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 .variant-neon .skin-stroke { stroke-width:1.8px; }
 .sheen { fill:none; stroke:var(--island-top-sheen); stroke-width:1px; opacity:.85; }
 .hem { fill:none; stroke-width:1.2px; }
+.crystal-inner-rim { fill:none; stroke-width:1.35px; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.crystal-specular-arc { stroke:none; pointer-events:none; }
 .reticles { fill:none; stroke:var(--accent); stroke-width:1.35px; opacity:.82; stroke-linecap:square; }
 .ruler { fill:none; stroke:var(--accent); stroke-width:1.25px; opacity:.9; stroke-linecap:round; }
 .mecha-rails { fill:none; stroke:var(--accent); stroke-width:2px; stroke-dasharray:5 4; opacity:.72; }

@@ -61,7 +61,10 @@ import IslandToolbar, { type IslandSectionValue } from './components/IslandToolb
 import IslandNavRail from './components/IslandNavRail.vue'
 import IslandAppLauncher from './components/IslandAppLauncher.vue'
 import IslandContextMenu from './components/IslandContextMenu.vue'
+import CrystalCausticBackdrop from '@/components/liquid/CrystalCausticBackdrop.vue'
 import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liquid/IslandLiquidChargeFill.vue'
+import { buildNotchPath } from './notchPath'
+import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 
 export interface IslandPreviewCharge {
   progress: number
@@ -146,6 +149,47 @@ const dark = ref(isDarkTheme())
 const variant = ref<IslandVariant>(resolveVariant())
 const telemetry = computed(() => variant.value === 'telemetry')
 const isCrystal = computed(() => state.settings.theme === 'crystal')
+/** 仅在流晶主题展开且未收线时挂载丝纸焦散水光微层；收起态/细线态彻底卸载，0% GPU 占用。 */
+const showCrystalExpandedCaustic = computed(() => isCrystal.value && expanded.value && !tucked.value)
+const crystalNotchClipPath = computed(() => {
+  if (!isNotch.value || !showCrystalExpandedCaustic.value) return ''
+  const w = Math.max(40, topShellWidth.value)
+  const h = Math.max(24, layout.visibleHeight.value)
+  const expandRatio = Math.max(0, Math.min(1, (h - 34) / 86))
+  return buildNotchPath({
+    width: w,
+    height: h,
+    variant: 'standard',
+    anchor: notchAnchor.value,
+    expandRatio,
+    strokeInset: 0.5,
+  }).fillPath
+})
+
+/** 流晶默认态克制游标追光（纯 CSS 径向光斑，0 WebGL Context，离开即隐）。 */
+const crystalPointer = ref({ x: 50, y: 24, lit: false })
+function onCrystalPointerMove(event: PointerEvent): void {
+  interaction.trackPointerSpeed(event)
+  if (!isCrystal.value || motionReduced.value || tucked.value) return
+  const host = (isSplit.value ? topShellEl.value : panel.value) ?? panel.value
+  if (!host) return
+  const rect = host.getBoundingClientRect()
+  if (rect.width < 8 || rect.height < 8) return
+  const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100))
+  const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100))
+  crystalPointer.value = { x, y, lit: true }
+}
+function onCrystalMouseLeave(): void {
+  if (crystalPointer.value.lit) {
+    crystalPointer.value = { ...crystalPointer.value, lit: false }
+  }
+  interaction.onMouseLeave()
+}
+const crystalSheenStyle = computed(() => ({
+  '--crystal-mx': `${crystalPointer.value.x.toFixed(1)}%`,
+  '--crystal-my': `${crystalPointer.value.y.toFixed(1)}%`,
+  opacity: crystalPointer.value.lit ? '1' : '0',
+}))
 const glassPalette = computed(() => GLASS_PALETTE_MAP[variant.value])
 
 // 邮件、快捷动作、应用筛选与待答队列状态
@@ -633,8 +677,8 @@ onBeforeUnmount(() => {
       :style="layout.rootStyle.value"
       aria-label="顶部灵动岛"
       @mouseenter="interaction.enter($event)"
-      @mouseleave="interaction.onMouseLeave"
-      @pointermove="interaction.trackPointerSpeed"
+      @mouseleave="onCrystalMouseLeave"
+      @pointermove="onCrystalPointerMove"
       @transitionend="onDodgeTransitionEnd"
       @focusout="interaction.focusout"
       @keydown="interaction.keydown"
@@ -671,6 +715,34 @@ onBeforeUnmount(() => {
           :moving="geometryMoving || pageSwitching"
           :breath-state="capsule.skinBreathState.value"
           :reduced="motionReduced"
+          :crystal="isCrystal"
+        />
+        <!-- 流晶展开态同源丝纸焦散水光微层（收起态/细线态彻底卸载 0% GPU；notch 态按 G1 耳翼严格裁切） -->
+        <svg v-if="!isSplit && isNotch && showCrystalExpandedCaustic && crystalNotchClipPath" class="crystal-notch-clip-defs" width="0" height="0" aria-hidden="true">
+          <defs>
+            <clipPath id="island-crystal-notch-caustic-clip" clipPathUnits="userSpaceOnUse">
+              <path :d="crystalNotchClipPath" />
+            </clipPath>
+          </defs>
+        </svg>
+        <div
+          v-if="!isSplit && showCrystalExpandedCaustic"
+          class="island-crystal-caustic"
+          :style="isNotch && crystalNotchClipPath ? { clipPath: 'url(#island-crystal-notch-caustic-clip)' } : undefined"
+          aria-hidden="true"
+        >
+          <CrystalCausticBackdrop
+            variant="light"
+            :intensity="glassOptics.causticIntensity * 0.88"
+            :speed="glassOptics.causticSpeed"
+          />
+        </div>
+        <!-- 流晶收起态克制游标追光高光膜（零 WebGL 上下文，仅悬浮态挂载） -->
+        <div
+          v-if="isCrystal && !isSplit && !isNotch && !expanded && !tucked && !liquidChargeActive"
+          class="crystal-pointer-sheen"
+          :style="crystalSheenStyle"
+          aria-hidden="true"
         />
         <IslandLiquidChargeFill
           v-if="!isSplit && liquidChargeActive && activeChargeProgress"
@@ -728,6 +800,7 @@ onBeforeUnmount(() => {
             :moving="geometryMoving || pageSwitching"
             :breath-state="capsule.skinBreathState.value"
             :reduced="motionReduced"
+            :crystal="isCrystal"
           />
           <IslandLiquidChargeFill
             v-if="isSplit && liquidChargeActive && activeChargeProgress"
@@ -863,7 +936,19 @@ onBeforeUnmount(() => {
             :moving="geometryMoving || pageSwitching"
             :breath-state="capsule.skinBreathState.value"
             :reduced="motionReduced"
+            :crystal="isCrystal"
           />
+          <div
+            v-if="isSplit && showCrystalExpandedCaustic && splitCardVisible"
+            class="island-crystal-caustic is-split-caustic"
+            aria-hidden="true"
+          >
+            <CrystalCausticBackdrop
+              variant="light"
+              :intensity="glassOptics.causticIntensity * 0.88"
+              :speed="glassOptics.causticSpeed"
+            />
+          </div>
           <GlassLight
             v-if="isSplit && !isCrystal && expanded && materialReady && glassAvailable"
             :light-surface="!dark"
