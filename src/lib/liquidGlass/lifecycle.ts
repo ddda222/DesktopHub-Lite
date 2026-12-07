@@ -20,6 +20,34 @@ import {
 export { disposeGlassEngine, disposeGlassRuntime }
 
 let globalPaused = false
+let testLabHolders = 0
+
+/**
+ * 测试实验室占用登记：在 Web 预览页「测试」栏目展示独立 Liquid Glass 组件时调用，
+ * 防止主界面非 crystal 主题下的自动休眠/销毁误中断测试组件的 WebGL2 透镜渲染。
+ */
+export function acquireGlassTestLab(): void {
+  testLabHolders++
+  setGlassEnginePaused(false)
+  setGlassRuntimePaused(false)
+}
+
+/** 释放测试实验室占用；最后一个测试组件卸载后自动恢复常规主题休眠/销毁契约。 */
+export function releaseGlassTestLab(): void {
+  testLabHolders = Math.max(0, testLabHolders - 1)
+  if (testLabHolders === 0) {
+    if (!isCrystalThemeDomActive()) {
+      setGlassEnginePaused(true)
+      setGlassRuntimePaused(true)
+      disposeGlassEngine()
+      disposeGlassRuntime()
+    } else {
+      const effective = globalPaused || (typeof document !== 'undefined' && document.hidden)
+      setGlassEnginePaused(effective)
+      setGlassRuntimePaused(effective)
+    }
+  }
+}
 
 /** 判断当前是否处于减弱动效模式（系统偏好或应用内设置任意一项开启即生效）。 */
 export function isGlassReducedMotion(): boolean {
@@ -43,6 +71,13 @@ export function isCrystalThemeDomActive(): boolean {
 export function setGlassPaused(paused: boolean): void {
   const effective = paused || (typeof document !== 'undefined' && document.hidden)
   globalPaused = effective
+  // 存在测试栏目组件挂载时保持引擎可唤醒（仅在标签页真正隐藏时休眠）
+  if (testLabHolders > 0) {
+    const hidden = typeof document !== 'undefined' && document.hidden
+    setGlassEnginePaused(hidden)
+    setGlassRuntimePaused(hidden)
+    return
+  }
   setGlassEnginePaused(effective)
   setGlassRuntimePaused(effective)
 }
@@ -57,6 +92,7 @@ export function isGlassPaused(): boolean {
  * 退出 `crystal` 主题时必须调用，保证其余 8 套主题零 WebGL2 残留与零监听开销。
  */
 export function disposeAllGlass(): void {
+  if (testLabHolders > 0) return
   disposeGlassEngine()
   disposeGlassRuntime()
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
+import GlassTabsDemo from '@/components/liquid/test/GlassTabsDemo.vue'
 import {
   Draggable,
   Flip,
@@ -13,6 +14,7 @@ import { state } from '@/store'
 
 const rootEl = ref<HTMLElement | null>(null)
 const reduced = computed(() => state.ui.islandReducedMotion)
+const activeSection = ref<'gsap' | 'test'>('gsap')
 
 // =========================================================================
 // 01 · Timeline 多轨分镜编排 + 实时 Scrub 进度条
@@ -474,11 +476,24 @@ function triggerMatrixRipple(fromIdx: number, event: MouseEvent): void {
 }
 
 onMounted(() => {
-  setupTimelineDemo()
-  triggerMorph('mic')
-  setupDraggableRail()
-  playTextFx(0, 'split')
-  setupOrbit()
+  if (activeSection.value === 'gsap') {
+    setupTimelineDemo()
+    triggerMorph('mic')
+    setupDraggableRail()
+    playTextFx(0, 'split')
+    setupOrbit()
+  }
+})
+
+watch(activeSection, (section) => {
+  if (section !== 'gsap') return
+  void nextTick(() => {
+    setupTimelineDemo()
+    triggerMorph(morphStateId.value)
+    setupDraggableRail()
+    playTextFx(textIndex.value, textFxMode.value)
+    setupOrbit()
+  })
 })
 
 onBeforeUnmount(() => {
@@ -495,13 +510,36 @@ onBeforeUnmount(() => {
   <section ref="rootEl" class="gsap-lab" aria-label="GSAP 3.15 项目动画包演示示例">
     <header class="lab-head">
       <div>
-        <span class="lab-eyebrow">GSAP 3.15 项目动画包演示示例（已全套内置并驱动整站）</span>
-        <h2>点击下方 8 项核心动效示例，交互体验项目内置动画包能力</h2>
+        <span class="lab-eyebrow">项目动画包演示示例</span>
+        <h2>{{ activeSection === 'test' ? 'Liquid Glass 官网组件 1:1 翻译测试' : '点击下方 8 项核心动效示例，交互体验项目内置动画包能力' }}</h2>
       </div>
-      <span class="lab-chip">Timeline · MorphSVG · Draggable+Inertia · Flip · SplitText · ScrambleText · CustomBounce/Wiggle · MotionPath · Physics2D</span>
+      <div class="lab-section-tabs" role="tablist" aria-label="动画示例包栏目">
+        <button
+          type="button"
+          role="tab"
+          class="lab-section-tab"
+          :aria-selected="activeSection === 'gsap'"
+          :class="{ 'is-active': activeSection === 'gsap' }"
+          @click="activeSection = 'gsap'"
+        >
+          GSAP 动效（8 项）
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="lab-section-tab"
+          :aria-selected="activeSection === 'test'"
+          :class="{ 'is-active': activeSection === 'test' }"
+          @click="activeSection = 'test'"
+        >
+          测试
+        </button>
+      </div>
     </header>
 
-    <div class="lab-grid">
+    <GlassTabsDemo v-if="activeSection === 'test'" />
+
+    <div v-else class="lab-grid">
       <!-- 01. Timeline 分镜编排 + 实时拖动 Scrub -->
       <article class="lab-card">
         <div class="card-head">
@@ -760,6 +798,39 @@ onBeforeUnmount(() => {
 .lab-chip {
   font-size: 10.5px;
   color: var(--text-3);
+}
+
+.lab-section-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--well-bg);
+}
+
+.lab-section-tab {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.lab-section-tab:hover {
+  color: var(--text);
+}
+
+.lab-section-tab.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
 }
 
 .lab-grid {
