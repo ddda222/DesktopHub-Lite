@@ -24,7 +24,7 @@ export interface GlassTabOption<T extends string = string> {
  */
 import { useTemplateRef } from 'vue'
 import Icon from '@/components/Icon.vue'
-import GlassLensExact from './GlassLensExact.vue'
+import GlassLensExact, { type GlassOpticsConfig } from './GlassLensExact.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -38,6 +38,8 @@ const props = withDefaults(
     highlightBg?: string
     /** 自定义选中文字色。 */
     selectedTextColor?: string
+    /** 实时光学参数覆盖（透传至底层 GlassLensExact）。 */
+    optics?: Partial<GlassOpticsConfig>
   }>(),
   {
     size: 'md',
@@ -89,7 +91,7 @@ defineExpose({
     class="glass-tabs-root"
     :class="[`is-${size}`, `is-${appearance}`]"
   >
-    <GlassLensExact ref="lens" :value="modelValue" />
+    <GlassLensExact ref="lens" :value="modelValue" :optics="optics" />
     <button
       v-for="(option, idx) in options"
       :key="option.value"

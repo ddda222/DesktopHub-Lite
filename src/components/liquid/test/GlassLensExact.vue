@@ -1,3 +1,37 @@
+<script lang="ts">
+/** 可实时调节的 GlassTabs 光学参数配置（均为直观标量，可直接 JSON 导出锁定）。 */
+export interface GlassOpticsConfig {
+  /** 边缘折射强度（设计单位，原版静止 28；0 = 无边缘折弯） */
+  refract: number
+  /** 彩虹色散强度（0 = 彻底消除 RGB 彩虹锯齿点；原版 0.09） */
+  dispersion: number
+  /** 边缘环境反光倍率（tune.mirror：0 = 关闭镜像，1 = 官网默认） */
+  mirror: number
+  /** 边缘高光与亮线倍率（同步控制 rim / fresnel / reflection：0~2，默认 1） */
+  specular: number
+  /** 斜面厚度 Bevel（设计单位，原版静止 54） */
+  bevel: number
+  /** 中心放大率（refraction.magnify：0 = 不放大，原版静止 0.04） */
+  magnify: number
+  /** 轻微磨砂（0 = 纯清透；>0 柔化边缘文字锯齿并带轻微磨砂柔焦） */
+  frost: number
+  /** 底部焦散倍率（tune.caustic：0 = 关闭，1 = 官网默认） */
+  caustic: number
+}
+
+/** 官网原版常驻清透透镜的默认光学参数。 */
+export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
+  refract: 28,
+  dispersion: 0.09,
+  mirror: 1,
+  specular: 1,
+  bevel: 54,
+  magnify: 0.04,
+  frost: 0,
+  caustic: 1,
+}
+</script>
+
 <script setup lang="ts">
 /**
  * GlassLensExact — 官网 bilalgursen/liquid-glass `glass-lens.tsx` 的 Vue 3 精调版（常驻通透玻璃态）。
@@ -31,11 +65,27 @@ const props = withDefaults(
     value: string | number | null
     /** 显式禁用透镜（默认 false）。 */
     disabled?: boolean
+    /** 可选实时光学覆盖参数（未传入的项回落至官网默认）。 */
+    optics?: Partial<GlassOpticsConfig>
   }>(),
   {
     disabled: false,
   },
 )
+
+function resolveOptics(): GlassOpticsConfig {
+  const o = props.optics
+  return {
+    refract: o?.refract ?? DEFAULT_GLASS_OPTICS.refract,
+    dispersion: o?.dispersion ?? DEFAULT_GLASS_OPTICS.dispersion,
+    mirror: o?.mirror ?? DEFAULT_GLASS_OPTICS.mirror,
+    specular: o?.specular ?? DEFAULT_GLASS_OPTICS.specular,
+    bevel: o?.bevel ?? DEFAULT_GLASS_OPTICS.bevel,
+    magnify: o?.magnify ?? DEFAULT_GLASS_OPTICS.magnify,
+    frost: o?.frost ?? DEFAULT_GLASS_OPTICS.frost,
+    caustic: o?.caustic ?? DEFAULT_GLASS_OPTICS.caustic,
+  }
+}
 
 /** 与官网 glass-lens.tsx 完全一致的光学与交互常数。 */
 const OPTION_UNITS = 80
@@ -174,6 +224,7 @@ function paintOptions(
 const canvasRef = useTemplateRef<HTMLCanvasElement>('canvas')
 let syncRef: ((slide: boolean) => void) | null = null
 let refreshRef: (() => void) | null = null
+let repaintOpticsRef: (() => void) | null = null
 let cleanup: (() => void) | null = null
 
 function setup() {
@@ -208,6 +259,11 @@ function setup() {
   let surface: Rgb = [1, 1, 1]
   let selectedColor = '#171717'
   let track: Rgb = [1, 1, 1]
+  /** 仅当 DOM/背景/文字/尺寸变化时才重跑 drawDom + paintOptions；纯调参滑动直接复用纹理实现零开销单帧重绘。 */
+  let layersDirty = true
+  let lastPaintW = 0
+  let lastPaintH = 0
+  let lastMirror = resolveOptics().mirror
 
   const luminance = (c: readonly number[]) => {
     const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
@@ -282,6 +338,7 @@ function setup() {
         const nextInk = readSelectedInk(el)
         if (nextInk !== selectedColor) {
           selectedColor = nextInk
+          layersDirty = true
           view.dirty = true
           view.repaint = true
           engine.wake()
@@ -345,8 +402,10 @@ function setup() {
       }
       return moving || pressed
     },
-    lens: () => {
+    lens: (refresh) => {
       if (!target) return null
+      if (refresh) layersDirty = true
+      const opt = resolveOptics()
       const p = clamp(press.x, -0.12, 1.15)
       const pc = clamp(press.x)
       const padX = 16
@@ -358,10 +417,18 @@ function setup() {
       const swell = 1 + TRAVEL_H * p
       const hx = (mw.x / 2) * (1 + TRAVEL_W * p)
       const hy = (mh.x / 2) * swell
-      // 静止态常驻清透玻璃倒角（54 * OPTICS），按下/拖动时升至原版满额（62 * OPTICS）
-      const bevel = lerp(54 * OPTICS, 62 * OPTICS, pc)
+      // 斜面厚度随用户调参实时更新，按下拖动时再柔和增厚
+      const baseBevel = clamp(opt.bevel, 8, 80)
+      const bevel = lerp(baseBevel, Math.min(80, baseBevel * 1.14), pc) * OPTICS
       const pill = target.r === null
       const radius = pill ? 999 : Math.min(mr.x * swell, hx, hy)
+      const baseRefract = clamp(opt.refract, 0, 56)
+      const baseDispersion = clamp(opt.dispersion, 0, 0.4)
+      const baseMagnify = clamp(opt.magnify, 0, 0.28)
+      const baseFrost = clamp(opt.frost, 0, 0.6)
+      const specular = clamp(opt.specular, 0, 2.5)
+      const mirror = clamp(opt.mirror, 0, 2.5)
+      const caustic = clamp(opt.caustic, 0, 2.5)
       return {
         left: -padX,
         top: -padTop,
@@ -386,6 +453,12 @@ function setup() {
         edgeClear: 0,
         refraction: {
           paint: (back, front) => {
+            if (!layersDirty && lastPaintW === canvas.width && lastPaintH === canvas.height) {
+              return false
+            }
+            layersDirty = false
+            lastPaintW = canvas.width
+            lastPaintH = canvas.height
             const paintBox = {
               left: box.left - padX,
               top: box.top - padTop,
@@ -403,6 +476,7 @@ function setup() {
               },
               skip: (el) => el === root || el === canvas || el.hasAttribute('data-glass-skip'),
               onStale: () => {
+                layersDirty = true
                 view.dirty = true
                 engine.wake()
               },
@@ -411,19 +485,30 @@ function setup() {
             back.translate(padX, padTop)
             front.translate(padX, padTop)
             paintOptions(back, front, root, selectedColor, through, () => {
+              layersDirty = true
               view.dirty = true
               engine.wake()
             })
             back.restore()
           },
-          // 静止态保持同款清透折射光学配方（中心文字锐利可读，边缘折射轮廓清晰），拖动时拉满膨胀放大
-          refract: lerp(28, 37, pc) * OPTICS,
-          magnify: lerp(0.035, 0.12, pc),
-          dispersion: lerp(0.09, 0.12, pc),
+          // 静止态直取当前光学参数，拖动时按比例动态放大增强层次
+          refract: lerp(baseRefract, Math.min(56, baseRefract * 1.28), pc) * OPTICS,
+          magnify: lerp(baseMagnify, Math.min(0.32, baseMagnify * 1.8), pc),
+          dispersion: lerp(baseDispersion, Math.min(0.45, baseDispersion * 1.25), pc),
           blurCenter: lerp(0.14, 0.35, pc),
-          blurEdge: lerp(1.65, 2.2, pc),
-          // 永远保持 frost = 0：不回退不透明实白底，常驻清透液态玻璃与环境反射
-          frost: 0,
+          blurEdge: lerp(1.65 + baseFrost * 2.2, 2.2 + baseFrost * 2.2, pc),
+          // 轻微磨砂：使用高斯柔化（blur/blurMix）柔和边缘折弯锯齿，同时保持清透玻璃感不发白
+          blur: baseFrost > 0.001 ? baseFrost * 5.2 : 0,
+          blurMix: baseFrost > 0.001 ? clamp(baseFrost * 1.55, 0, 0.85) : 0,
+          frost: baseFrost * 0.2,
+        },
+        tune: {
+          mirror,
+          rim: specular,
+          fresnel: specular,
+          reflection: specular,
+          caustic,
+          frostEdge: baseFrost > 0.001 ? 1.65 : 1,
         },
         cursorLight: true,
         pointerLight: true,
@@ -443,6 +528,7 @@ function setup() {
               {
                 skip: (el) => el === canvas || el.hasAttribute('data-glass-skip'),
                 onStale: () => {
+                  layersDirty = true
                   view.dirty = true
                   engine.wake()
                 },
@@ -506,6 +592,7 @@ function setup() {
       target = next
       if (!animating) place(next)
     }
+    layersDirty = true
     view.dirty = true
     view.repaint = true
     engine.wake()
@@ -518,11 +605,27 @@ function setup() {
           target = latest
           if (!animating) place(latest)
         }
+        layersDirty = true
         view.dirty = true
         view.repaint = true
         engine.wake()
       }, 240)
     }
+  }
+
+  /**
+   * 仅更新光学 uniform 重绘单帧（不重跑 DOM 快照），静止拖动滑块时丝滑实时预览且松手自动 0% 休眠。
+   */
+  const repaintOptics = () => {
+    const nextMirror = resolveOptics().mirror
+    const mirrorWoke = lastMirror <= 0.001 && nextMirror > 0.001
+    lastMirror = nextMirror
+    if (mirrorWoke) {
+      // 环境反光从 0 重新开启时触发一次 around 采集
+      view.dirty = true
+    }
+    view.repaint = true
+    engine.wake()
   }
 
   const sync = (slide: boolean) => {
@@ -547,6 +650,7 @@ function setup() {
       next.r === old.r
     if (same) {
       // 几何未变时也刷新底色/文字色并重绘一帧，避免主题或文字变更后画面陈旧
+      layersDirty = true
       view.dirty = true
       view.repaint = true
       engine.wake()
@@ -558,6 +662,7 @@ function setup() {
         place(next)
         settle()
       }
+      layersDirty = true
       view.dirty = true
       view.repaint = true
       engine.wake()
@@ -565,11 +670,13 @@ function setup() {
     }
     startMotion()
     target = next
+    layersDirty = true
     view.dirty = true
     engine.wake()
   }
   syncRef = sync
   refreshRef = () => refreshBackdrop(true)
+  repaintOpticsRef = repaintOptics
   sync(false)
 
   let downX = 0
@@ -723,6 +830,7 @@ function setup() {
     root.style.touchAction = touchAction
     syncRef = null
     refreshRef = null
+    repaintOpticsRef = null
     delete root.dataset.glassReady
     delete root.dataset.glassMoving
     delete root.dataset.glassTraveling
@@ -751,6 +859,14 @@ watch(
       syncRef?.(true)
     })
   },
+)
+
+watch(
+  () => props.optics,
+  () => {
+    repaintOpticsRef?.()
+  },
+  { deep: true },
 )
 
 /** 供父组件在切换测试背景明暗或尺寸时主动重拍背景并重绘静止清透透镜。 */
