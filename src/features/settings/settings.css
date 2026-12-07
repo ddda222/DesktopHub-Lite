@@ -177,7 +177,8 @@
   display: grid;
   grid-template-columns: 172px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  overflow: hidden;
+  /* 使用 clip 而非 hidden：保留圆角裁切且禁止创建隐式滚动容器，杜绝 focus .sr-only 将整窗滚飞 */
+  overflow: clip;
   container: settings / inline-size;
   background: var(--w-bg);
   color: var(--w-text);
@@ -398,6 +399,7 @@
 }
 
 .settings-ui .content {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -472,12 +474,19 @@
   padding: 14px;
 }
 .settings-ui .set-row {
+  position: relative;
   min-height: 44px;
   padding: 8px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+}
+.settings-ui .sr-only {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
 }
 .settings-ui .list-box > .set-row + .set-row,
 .settings-ui .card > .set-row + .set-row,

@@ -295,10 +295,14 @@ function mountLens() {
         const selectedBtn = root.querySelector<HTMLElement>('button.selected, button[aria-selected="true"], .seg-item.is-on')
         if (selectedBtn) return { hl, el: selectedBtn }
       }
+      // 当 highlightSelector 直接命中选项按钮本身（如 .nav-item.is-active / button.selected）时，不再向上误取分组容器
+      if (hl.matches(props.itemSelector)) return { hl, el: hl }
       const parent = hl.parentElement
       if (parent && parent !== root) return { hl, el: parent }
     }
-    const selected = root.querySelector<HTMLElement>('.seg-item.is-on, button.selected, [aria-selected="true"], [aria-checked="true"]')
+    const selected = root.querySelector<HTMLElement>(
+      '.seg-item.is-on, .nav-item.is-active, button.selected, [aria-current="page"], [aria-selected="true"], [aria-checked="true"]',
+    )
     if (selected) return { hl: selected, el: selected }
     return null
   }
@@ -552,7 +556,8 @@ function mountLens() {
     const b = el.getBoundingClientRect()
     if (b.width < 2 || b.height < 2) return null
     const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
-    color = [c[0], c[1], c[2]]
+    // 当选中项通过 transparent 隐藏静态高亮背板时，回落为纯净清透光学白，避免采样到透明黑底
+    color = c[3] > 0.05 ? [c[0], c[1], c[2]] : [1, 1, 1]
     const s = engine.resolveColor(surfaceColorOf(root.parentElement))
     surface = [s[0], s[1], s[2]]
     const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
@@ -731,7 +736,9 @@ function mountLens() {
     downY = pt.y
     const isCurrent =
       option.classList.contains('is-on') ||
+      option.classList.contains('is-active') ||
       option.classList.contains('selected') ||
+      option.getAttribute('aria-current') === 'page' ||
       option.getAttribute('aria-selected') === 'true' ||
       option.getAttribute('aria-checked') === 'true'
     if (!isCurrent) {
@@ -754,9 +761,30 @@ function mountLens() {
     if (!animating) refreshBackdrop(false)
   }
 
+  // 查找最近的可滚动祖先，在列表滚动或上方折叠条（如会议隐身提示条）引起纵向位移时同步重拍折射底图
+  const findScrollHost = (): HTMLElement | null => {
+    let cur = root.parentElement
+    while (cur && cur !== document.body) {
+      const ov = getComputedStyle(cur).overflowY
+      if (ov === 'auto' || ov === 'scroll' || ov === 'overlay') return cur
+      cur = cur.parentElement
+    }
+    return null
+  }
+  const scrollHost = findScrollHost()
+  let scrollRaf = 0
+  const onAncestorScroll = () => {
+    if (scrollRaf || animating) return
+    scrollRaf = window.requestAnimationFrame(() => {
+      scrollRaf = 0
+      if (!animating) refreshBackdrop(false)
+    })
+  }
+
   root.addEventListener('pointerdown', onDown)
   root.addEventListener('keydown', onKey, { capture: true })
   window.addEventListener('resize', onResize, { passive: true })
+  scrollHost?.addEventListener('scroll', onAncestorScroll, { passive: true })
 
   const io = new IntersectionObserver(([entry]) => {
     const becameVisible = !view.visible && entry.isIntersecting
@@ -765,10 +793,27 @@ function mountLens() {
   })
   io.observe(root)
 
+  let lastTop = root.getBoundingClientRect().top
   const ro = new ResizeObserver(() => {
-    if (!animating) refreshBackdrop(false)
+    if (!animating) {
+      lastTop = root.getBoundingClientRect().top
+      refreshBackdrop(false)
+    }
   })
   ro.observe(root)
+  // 观察内容面板高度变化（如上方插入 .privacy-thin-bar 或展开折叠组），位置偏移时及时重拍底层像素
+  const panelHost = root.closest<HTMLElement>('.panel, .list-box')
+  const layoutRo = panelHost && panelHost !== root
+    ? new ResizeObserver(() => {
+        if (animating) return
+        const nextTop = root.getBoundingClientRect().top
+        if (Math.abs(nextTop - lastTop) >= 1) {
+          lastTop = nextTop
+          refreshBackdrop(false)
+        }
+      })
+    : null
+  if (panelHost && layoutRo) layoutRo.observe(panelHost)
 
   const mo = new MutationObserver(() => {
     refreshBackdrop(true)
@@ -786,7 +831,13 @@ function mountLens() {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     io.disconnect()
     ro.disconnect()
+    layoutRo?.disconnect()
     mo.disconnect()
+    if (scrollRaf) {
+      window.cancelAnimationFrame(scrollRaf)
+      scrollRaf = 0
+    }
+    scrollHost?.removeEventListener('scroll', onAncestorScroll)
     root.removeEventListener('pointerdown', onDown)
     root.removeEventListener('keydown', onKey, { capture: true })
     window.removeEventListener('resize', onResize)

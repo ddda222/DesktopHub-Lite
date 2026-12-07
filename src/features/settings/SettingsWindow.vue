@@ -12,6 +12,7 @@ import AppLogo from '@/components/AppLogo.vue'
 import InlineToastBar from '@/components/InlineToastBar.vue'
 import MotionSaveButton from '@/components/MotionSaveButton.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
@@ -576,6 +577,14 @@ onBeforeUnmount(() => {
         </div>
 
         <nav ref="navEl" class="nav" aria-label="设置分区">
+          <LiquidGlassLens
+            v-if="isCrystal"
+            :value="activeSection"
+            orientation="vertical"
+            compact
+            item-selector=".nav-item"
+            highlight-selector=".nav-item.is-active"
+          />
           <div
             v-for="group in SETTINGS_NAV_GROUPS"
             :key="group.id"

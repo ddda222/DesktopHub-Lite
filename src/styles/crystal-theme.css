@@ -141,22 +141,51 @@
   color: #0f172a;
 }
 
-/* ==================== 1. 灵动岛明亮浅色光学外壳（基础浅色同步，第 2 步深打磨） ==================== */
+/* ==================== 1. 灵动岛明亮浅色光学外壳与收起胶囊（零几何回归） ==================== */
 :root[data-theme='crystal'] .island:not(.expanded):not(.tucked) {
+  background-color: rgba(248, 251, 255, 0.9);
   background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(242, 247, 254, 0.72) 55%, rgba(235, 243, 255, 0.78) 100%);
+    radial-gradient(circle at 18% 0%, rgba(56, 189, 248, 0.16), transparent 56%),
+    radial-gradient(circle at 86% 100%, rgba(167, 139, 250, 0.14), transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(242, 247, 254, 0.84) 58%, rgba(235, 243, 255, 0.88) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1px 0 rgba(50, 145, 255, 0.14),
-    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
-    0 10px 26px rgba(15, 23, 42, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(50, 145, 255, 0.18),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.1),
+    0 10px 26px rgba(15, 23, 42, 0.12),
+    0 2px 6px rgba(15, 23, 42, 0.06);
 }
 
-:root[data-theme='crystal'] .island.expanded {
+:root[data-theme='crystal'] .island.shape-floating.variant-standard.expanded {
+  background-color: rgba(247, 250, 255, 0.92);
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.13), transparent 44%),
+    radial-gradient(circle at 88% 12%, rgba(167, 139, 250, 0.11), transparent 46%),
+    radial-gradient(circle at 52% 96%, rgba(244, 114, 182, 0.08), transparent 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(243, 247, 254, 0.86) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
-    0 14px 36px rgba(15, 23, 42, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.09),
+    0 16px 38px rgba(15, 23, 42, 0.14),
+    0 3px 10px rgba(15, 23, 42, 0.06);
+}
+
+/* 贴顶刘海（notch）单路径 SVG 填充与冰晶描边，保持耳翼与圆角数学曲线完全不变 */
+:root[data-theme='crystal'] .island.shape-notch .liquid-skin .skin-fill {
+  fill: rgba(247, 250, 255, 0.93);
+}
+
+:root[data-theme='crystal'] .island.shape-notch .liquid-skin .skin-stroke {
+  stroke: rgba(15, 23, 42, 0.14);
+}
+
+/* 贴顶分层（split）母舰顶壳与下方悬浮卡片，严守 8px 指针桥接与 HRGN 边界 */
+:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership .liquid-skin .skin-fill {
+  fill: rgba(248, 251, 255, 0.93);
+}
+
+:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership .liquid-skin .skin-stroke {
+  stroke: rgba(15, 23, 42, 0.13);
 }
 
 :root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership {
@@ -166,40 +195,93 @@
     inset 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
+:root[data-theme='crystal'] .island.shape-split.variant-standard .is-split-card,
 :root[data-theme='crystal'] .island.shape-split .split-card {
+  background-color: rgba(247, 250, 255, 0.93);
+  background-image:
+    radial-gradient(circle at 14% 10%, rgba(56, 189, 248, 0.12), transparent 46%),
+    radial-gradient(circle at 88% 16%, rgba(167, 139, 250, 0.1), transparent 48%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(243, 247, 254, 0.88) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
-    0 14px 34px rgba(15, 23, 42, 0.13);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.09),
+    0 14px 34px rgba(15, 23, 42, 0.13),
+    0 2px 8px rgba(15, 23, 42, 0.06);
 }
 
 :root[data-theme='crystal'] .island.tucked {
+  background: linear-gradient(90deg, rgba(226, 240, 255, 0.92) 0%, rgba(255, 255, 255, 0.96) 50%, rgba(226, 240, 255, 0.92) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 0 0 1px rgba(50, 145, 255, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 0 0 1px rgba(50, 145, 255, 0.34),
+    0 2px 10px rgba(50, 145, 255, 0.16);
 }
 
-/* 顶栏与导航凹槽浅色光学内沿 */
+/* 收起胶囊读数、状态徽标与打包副条高对比清晰呈现 */
+:root[data-theme='crystal'] .island .capsule-text {
+  color: #141923;
+}
+
+:root[data-theme='crystal'] .island .capsule-badge {
+  background: rgba(255, 255, 255, 0.84);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #334155;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+:root[data-theme='crystal'] .island .capsule-pack-strip {
+  background: rgba(255, 255, 255, 0.84);
+  border-color: rgba(15, 23, 42, 0.09);
+  color: #334155;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+:root[data-theme='crystal'] .island .grip {
+  background: rgba(15, 23, 42, 0.22);
+}
+
+/* 顶栏与导航凹槽浅色光学内沿（dock / dual / rail 三形态零突变适配） */
 :root[data-theme='crystal'] .island .mode-nav {
   background: rgba(15, 23, 42, 0.05);
-  border-color: rgba(15, 23, 42, 0.075);
+  border-color: rgba(15, 23, 42, 0.08);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.045);
+}
+
+:root[data-theme='crystal'] .island .mode-nav button {
+  color: #475569;
+}
+
+:root[data-theme='crystal'] .island .mode-nav button:hover:not(.selected) {
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .mode-nav button.selected {
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .dock-current-pill {
+  color: #141923;
+}
+
+:root[data-theme='crystal'] .island .dock-current-pill.is-preview {
+  color: #475569;
 }
 
 :root[data-theme='crystal'] .island .dock-slider,
 :root[data-theme='crystal'] .island .dual-seg-thumb {
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.92);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 0 0 1px rgba(15, 23, 42, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 0 0 1px rgba(15, 23, 42, 0.08),
     0 2px 6px rgba(15, 23, 42, 0.07);
 }
 
 :root[data-theme='crystal'] .island .mode-nav.is-rail button.selected {
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.9);
+  color: #0f172a;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 0 0 1px rgba(15, 23, 42, 0.07);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
 /* 流晶 WebGL2 透镜就绪/滑行期隐藏平面高亮背板，常驻清透液态玻璃透镜 */
@@ -216,6 +298,7 @@
   position: relative;
 }
 
+:root[data-theme='crystal'] .island .mode-nav.is-rail[data-glass-ready] button.selected,
 :root[data-theme='crystal'] .island .mode-nav.is-rail[data-glass-moving] button.selected {
   background: transparent;
   box-shadow: none;
@@ -223,33 +306,70 @@
 
 :root[data-theme='crystal'] .island .round-action,
 :root[data-theme='crystal'] .island .signal-pill {
+  color: #334155;
   border-color: rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 :root[data-theme='crystal'] .island .round-action:hover:not(:disabled),
 :root[data-theme='crystal'] .island .signal-pill:hover:not(:disabled) {
-  background: rgba(15, 23, 42, 0.055);
-  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(50, 145, 255, 0.24);
+  color: #0f172a;
 }
 
 :root[data-theme='crystal'] .island .tools .round-action[aria-pressed='true'],
 :root[data-theme='crystal'] .island .tools .signal-pill[aria-pressed='true'] {
-  background: rgba(50, 145, 255, 0.13);
-  border-color: rgba(50, 145, 255, 0.34);
+  background: rgba(50, 145, 255, 0.14);
+  border-color: rgba(50, 145, 255, 0.36);
   color: #1d4ed8;
+}
+
+/* 应用网格、分类胶囊与右键菜单浅色光学层级 */
+:root[data-theme='crystal'] .island .categories button {
+  color: #475569;
+  background: rgba(255, 255, 255, 0.45);
+  border-color: rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme='crystal'] .island .categories button:hover:not(.selected) {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
 }
 
 :root[data-theme='crystal'] .island .categories .selected {
-  background: rgba(50, 145, 255, 0.12);
+  background: rgba(50, 145, 255, 0.14);
   color: #1d4ed8;
+  border-color: rgba(50, 145, 255, 0.3);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    inset 0 0 0 1px rgba(50, 145, 255, 0.24);
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    0 2px 6px rgba(50, 145, 255, 0.1);
+}
+
+:root[data-theme='crystal'] .island .app-tile {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(15, 23, 42, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 :root[data-theme='crystal'] .island .app-tile:hover {
-  background: rgba(255, 255, 255, 0.78);
-  border-color: rgba(50, 145, 255, 0.22);
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(50, 145, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme='crystal'] .island .app-tile .app-name {
+  color: #1e293b;
+}
+
+:root[data-theme='crystal'] .island .empty-guide-card {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 :root[data-theme='crystal'] .island .island-ctx-menu {
@@ -258,6 +378,137 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
     0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+/* ==================== 1B. 岛内全部功能面板浅色光学精修（剪贴板 / 翻译问答 / 文件 / 混音 / 打包 / 便签） ==================== */
+/* 通用特征面板输入框、芯片与列表行 */
+:root[data-theme='crystal'] .island .feature-pane .search,
+:root[data-theme='crystal'] .island .feature-pane .textarea,
+:root[data-theme='crystal'] .island .feature-pane input[type='text'],
+:root[data-theme='crystal'] .island .feature-pane input[type='search'] {
+  background: rgba(255, 255, 255, 0.84);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #141923;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+:root[data-theme='crystal'] .island .feature-pane .search:focus-within,
+:root[data-theme='crystal'] .island .feature-pane .textarea:focus-visible {
+  background: #ffffff;
+  border-color: rgba(50, 145, 255, 0.55);
+  box-shadow: 0 0 0 3px rgba(50, 145, 255, 0.12);
+}
+
+:root[data-theme='crystal'] .island .feature-pane .chip,
+:root[data-theme='crystal'] .island .feature-pane .pause {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(15, 23, 42, 0.085);
+  color: #334155;
+}
+
+:root[data-theme='crystal'] .island .feature-pane .chip.is-on {
+  background: rgba(50, 145, 255, 0.14);
+  border-color: rgba(50, 145, 255, 0.36);
+  color: #1d4ed8;
+}
+
+:root[data-theme='crystal'] .island .feature-pane .row {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(15, 23, 42, 0.065);
+  color: #141923;
+}
+
+:root[data-theme='crystal'] .island .feature-pane .row:hover {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(50, 145, 255, 0.22);
+}
+
+:root[data-theme='crystal'] .island .feature-pane .row.is-active {
+  background: rgba(50, 145, 255, 0.1);
+  border-color: rgba(50, 145, 255, 0.34);
+}
+
+/* 翻译 / AI 快问结果卡片 */
+:root[data-theme='crystal'] .translation-panel .result,
+:root[data-theme='crystal'] .translation-panel .ask-turn {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(15, 23, 42, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+/* 文件中转站：投放空态与文件列表行 */
+:root[data-theme='crystal'] .file-shelf .shelf-empty {
+  background: rgba(255, 255, 255, 0.66);
+  border: 1px dashed rgba(50, 145, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+:root[data-theme='crystal'] .file-shelf .shelf-row {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(15, 23, 42, 0.075);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+:root[data-theme='crystal'] .file-shelf .shelf-row:hover {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(50, 145, 255, 0.26);
+}
+
+/* 混音器：音频设备胶囊与会话声道卡片 */
+:root[data-theme='crystal'] .audio-mixer .device-chip {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(15, 23, 42, 0.09);
+  color: #334155;
+}
+
+:root[data-theme='crystal'] .audio-mixer .device-chip.is-active,
+:root[data-theme='crystal'] .audio-mixer .device-chip[aria-pressed='true'] {
+  background: rgba(50, 145, 255, 0.14);
+  border-color: rgba(50, 145, 255, 0.36);
+  color: #1d4ed8;
+}
+
+:root[data-theme='crystal'] .audio-mixer .sound-channel,
+:root[data-theme='crystal'] .audio-mixer .mixer-empty-card {
+  background: rgba(255, 255, 255, 0.74);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* 打包控制台 & 端口哨兵：明亮可读日志终端、摘要卡与高危确认滑轨条 */
+:root[data-theme='crystal'] .pack-console .console-subtabs {
+  background: rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.075);
+}
+
+:root[data-theme='crystal'] .pack-console .run-summary-card,
+:root[data-theme='crystal'] .pack-console .confirm-bar {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+:root[data-theme='crystal'] .pack-console .log-box {
+  background: rgba(248, 251, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme='crystal'] .pack-console .log-box .log {
+  background: rgba(255, 255, 255, 0.86);
+  color: #1e293b;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+/* 岛内便利贴（仅作用于非显式 reader-dark 状态） */
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) {
+  background: transparent;
+  color: #141923;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .note-card,
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .sticky-editor {
+  background: rgba(255, 255, 255, 0.76);
+  border-color: rgba(15, 23, 42, 0.085);
 }
 
 /* ==================== 2. 设置页与面板浅色清透层次与舒展玻璃控件空间 ==================== */
@@ -303,6 +554,79 @@
 :root[data-theme='crystal'] .settings-ui .sidebar {
   background: rgba(255, 255, 255, 0.56);
   backdrop-filter: blur(18px) saturate(140%);
+  border-right-color: rgba(15, 23, 42, 0.08);
+  /* 侧边栏横向允许清透液态玻璃透镜微膨胀展示，不被裁边 */
+  overflow-x: visible;
+  overflow-y: auto;
+}
+
+:root[data-theme='crystal'] .settings-ui .nav {
+  position: relative;
+  isolation: isolate;
+}
+
+:root[data-theme='crystal'] .settings-ui .nav-group-label {
+  color: #64748b;
+}
+
+:root[data-theme='crystal'] .settings-ui .nav-group.is-secondary {
+  border-top-color: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme='crystal'] .settings-ui .nav-item {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: #334155;
+  z-index: 1;
+}
+
+:root[data-theme='crystal'] .settings-ui .nav-item:hover:not(.is-active) {
+  background: rgba(255, 255, 255, 0.56);
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .settings-ui .nav-item.is-active {
+  background: rgba(255, 255, 255, 0.88);
+  color: #0f172a;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 0 0 1px rgba(15, 23, 42, 0.075),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme='crystal'] .settings-ui .nav-item.is-active .nav-item-icon {
+  color: #2563eb;
+  opacity: 1;
+}
+
+/* 左侧边栏垂直液态玻璃透镜就绪/滑行期隐藏静态白背板，保留清晰深炭黑图文供透镜实时折射 */
+:root[data-theme='crystal'] .settings-ui .nav[data-glass-ready] .nav-item.is-active,
+:root[data-theme='crystal'] .settings-ui .nav[data-glass-moving] .nav-item.is-active {
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .settings-ui .nav[data-glass-traveling] .nav-item.is-active {
+  color: #475569;
+}
+
+:root[data-theme='crystal'] .settings-ui .main {
+  background: transparent;
+}
+
+:root[data-theme='crystal'] .settings-ui .main-head {
+  background: rgba(255, 255, 255, 0.38);
+  backdrop-filter: blur(12px) saturate(135%);
+  border-bottom-color: rgba(15, 23, 42, 0.075);
+}
+
+:root[data-theme='crystal'] .settings-ui .capture-hidden-badge {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #047857;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 :root[data-theme='crystal'] .settings-ui .list-box,
@@ -314,6 +638,19 @@
     0 2px 10px rgba(15, 23, 42, 0.04);
   /* 允许清透液态玻璃透镜与开关/滑块鼓胀完整展示，不被列表盒裁边 */
   overflow: visible;
+}
+
+:root[data-theme='crystal'] .settings-ui .list-box > .row-block:last-child .privacy-thin-bar,
+:root[data-theme='crystal'] .settings-ui .list-box > .row-block:last-child .sub-drawer,
+:root[data-theme='crystal'] .settings-ui .list-box > .row-block:last-child .peripheral-settings-row {
+  border-bottom-left-radius: 9px;
+  border-bottom-right-radius: 9px;
+}
+
+:root[data-theme='crystal'] .settings-ui .privacy-thin-bar {
+  background: rgba(16, 185, 129, 0.09);
+  border-top-color: rgba(15, 23, 42, 0.07);
+  color: #065f46;
 }
 
 /* 流晶主题下为设置页行与胶囊分段器留足舒展呼吸高度（不压扁原味玻璃透镜） */
