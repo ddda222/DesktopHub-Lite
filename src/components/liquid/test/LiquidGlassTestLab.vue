@@ -37,10 +37,16 @@ import IslandLiquidChargeDemo from './IslandLiquidChargeDemo.vue'
 
 type StageBackdrop = 'light' | 'dark' | 'vivid' | 'caustic'
 
+const DEFAULT_CAUSTIC_INTENSITY = 1.15
+const DEFAULT_CAUSTIC_SPEED = 1.6
+const DEFAULT_PREVIEW_INTENSITY = 1.2
+
 const backdrop = shallowRef<StageBackdrop>('light')
-const causticIntensity = shallowRef(1.15)
+const causticIntensity = shallowRef(DEFAULT_CAUSTIC_INTENSITY)
+const causticSpeed = shallowRef(DEFAULT_CAUSTIC_SPEED)
 const previewCausticVariant = shallowRef<CausticVariant>('light')
-const previewCausticIntensity = shallowRef(1.2)
+const previewCausticIntensity = shallowRef(DEFAULT_PREVIEW_INTENSITY)
+const previewCausticSpeed = shallowRef(DEFAULT_CAUSTIC_SPEED)
 const tunerOpen = shallowRef(false)
 const copied = shallowRef(false)
 let copyFeedbackTimer = 0
@@ -179,12 +185,31 @@ function onCausticIntensityInput(event: Event) {
   causticIntensity.value = Number((event.target as HTMLInputElement).value)
 }
 
+function onCausticSpeedInput(event: Event) {
+  causticSpeed.value = Number((event.target as HTMLInputElement).value)
+}
+
+function resetStageCaustic() {
+  causticIntensity.value = DEFAULT_CAUSTIC_INTENSITY
+  causticSpeed.value = DEFAULT_CAUSTIC_SPEED
+}
+
 function onPreviewCausticIntensityInput(event: Event) {
   previewCausticIntensity.value = Number((event.target as HTMLInputElement).value)
 }
 
+function onPreviewCausticSpeedInput(event: Event) {
+  previewCausticSpeed.value = Number((event.target as HTMLInputElement).value)
+}
+
+function resetPreviewCaustic() {
+  previewCausticIntensity.value = DEFAULT_PREVIEW_INTENSITY
+  previewCausticSpeed.value = DEFAULT_CAUSTIC_SPEED
+}
+
 function applyCausticToStage() {
   causticIntensity.value = previewCausticIntensity.value
+  causticSpeed.value = previewCausticSpeed.value
   backdrop.value = 'caustic'
 }
 
@@ -211,19 +236,37 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <label v-if="backdrop === 'caustic'" class="lg-caustic-inline" title="调节丝纸水光焦散细丝与交汇高光强度">
-          <span>焦散强度</span>
-          <input
-            type="range"
-            class="lg-caustic-range"
-            min="0.4"
-            max="2.5"
-            step="0.05"
-            :value="causticIntensity"
-            @input="onCausticIntensityInput"
-          />
-          <span class="lg-caustic-val">{{ causticIntensity.toFixed(2) }}</span>
-        </label>
+        <div v-if="backdrop === 'caustic'" class="lg-caustic-controls" role="group" aria-label="焦散水光实时微调">
+          <label class="lg-caustic-inline" title="调节丝纸水光焦散细丝与交汇高光强度">
+            <span>强度</span>
+            <input
+              type="range"
+              class="lg-caustic-range"
+              min="0.4"
+              max="2.5"
+              step="0.05"
+              :value="causticIntensity"
+              @input="onCausticIntensityInput"
+            />
+            <span class="lg-caustic-val">{{ causticIntensity.toFixed(2) }}</span>
+          </label>
+          <label class="lg-caustic-inline" title="调节焦散水波流动速率（平滑变速）">
+            <span>流速</span>
+            <input
+              type="range"
+              class="lg-caustic-range"
+              min="0.3"
+              max="3.5"
+              step="0.05"
+              :value="causticSpeed"
+              @input="onCausticSpeedInput"
+            />
+            <span class="lg-caustic-val">{{ causticSpeed.toFixed(2) }}×</span>
+          </label>
+          <button type="button" class="lg-caustic-reset-btn" title="恢复默认强度与流速" @click="resetStageCaustic">
+            重置
+          </button>
+        </div>
 
         <div class="lg-preset-bar" role="group" aria-label="光学预设切换">
           <button
@@ -292,7 +335,7 @@ onBeforeUnmount(() => {
     <!-- 统一试验舞台：浅底 / 深底 / 渐变彩底 / 焦散水光实时联动全部组件 -->
     <div class="lg-stage" :class="`stage-${backdrop}`">
       <div v-if="backdrop === 'caustic'" class="lg-stage-caustic-layer" aria-hidden="true">
-        <CausticBackdropTest variant="light" :intensity="causticIntensity" />
+        <CausticBackdropTest variant="light" :intensity="causticIntensity" :speed="causticSpeed" />
       </div>
 
       <!-- 00 · 灵动岛透明玻璃液态充能波浪进度预览 -->
@@ -597,25 +640,49 @@ onBeforeUnmount(() => {
           <CausticBackdropTest
             :variant="previewCausticVariant"
             :intensity="previewCausticIntensity"
+            :speed="previewCausticSpeed"
           />
           <div class="lg-caustic-preview-overlay">
             <div class="lg-caustic-preview-copy">
               <strong>{{ previewCausticVariant === 'light' ? 'Silk Paper Caustic · 浅色棉纸焦散' : 'Deep Ink Caustic · 深墨水光焦散' }}</strong>
               <span>0.75× 分辨率缩放 · DPR ≤ 2 · 离屏与减弱动效自动休眠</span>
             </div>
-            <label class="lg-caustic-preview-slider">
-              <span>强度</span>
-              <input
-                type="range"
-                class="lg-caustic-range"
-                min="0.4"
-                max="2.5"
-                step="0.05"
-                :value="previewCausticIntensity"
-                @input="onPreviewCausticIntensityInput"
-              />
-              <span class="lg-caustic-val">{{ previewCausticIntensity.toFixed(2) }}</span>
-            </label>
+            <div class="lg-caustic-preview-sliders">
+              <label class="lg-caustic-preview-slider">
+                <span>强度</span>
+                <input
+                  type="range"
+                  class="lg-caustic-range"
+                  min="0.4"
+                  max="2.5"
+                  step="0.05"
+                  :value="previewCausticIntensity"
+                  @input="onPreviewCausticIntensityInput"
+                />
+                <span class="lg-caustic-val">{{ previewCausticIntensity.toFixed(2) }}</span>
+              </label>
+              <label class="lg-caustic-preview-slider">
+                <span>流速</span>
+                <input
+                  type="range"
+                  class="lg-caustic-range"
+                  min="0.3"
+                  max="3.5"
+                  step="0.05"
+                  :value="previewCausticSpeed"
+                  @input="onPreviewCausticSpeedInput"
+                />
+                <span class="lg-caustic-val">{{ previewCausticSpeed.toFixed(2) }}×</span>
+              </label>
+              <button
+                type="button"
+                class="lg-caustic-preview-reset"
+                title="恢复默认强度与流速"
+                @click="resetPreviewCaustic"
+              >
+                重置
+              </button>
+            </div>
           </div>
         </div>
       </article>
@@ -912,12 +979,19 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
+.lg-caustic-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .lg-caustic-inline {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--well-bg);
@@ -925,15 +999,32 @@ onBeforeUnmount(() => {
   color: var(--text-2);
 }
 
+.lg-caustic-reset-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lg-caustic-reset-btn:hover {
+  background: var(--well-bg);
+  color: var(--text);
+}
+
 .lg-caustic-range {
-  width: 78px;
+  width: 72px;
   margin: 0;
   accent-color: var(--accent, #3291ff);
   cursor: pointer;
 }
 
 .lg-caustic-val {
-  min-width: 28px;
+  min-width: 34px;
   text-align: right;
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -1016,11 +1107,18 @@ onBeforeUnmount(() => {
   opacity: 0.72;
 }
 
+.lg-caustic-preview-sliders {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .lg-caustic-preview-slider {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 11px;
+  gap: 7px;
+  padding: 6px 10px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(12px);
@@ -1029,7 +1127,25 @@ onBeforeUnmount(() => {
   font-weight: 550;
 }
 
-.lg-caustic-preview-box.is-dark .lg-caustic-preview-slider {
+.lg-caustic-preview-reset {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(12px);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.lg-caustic-preview-reset:hover {
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.lg-caustic-preview-box.is-dark .lg-caustic-preview-slider,
+.lg-caustic-preview-box.is-dark .lg-caustic-preview-reset {
   background: rgba(11, 13, 18, 0.68);
   border-color: rgba(255, 255, 255, 0.14);
 }

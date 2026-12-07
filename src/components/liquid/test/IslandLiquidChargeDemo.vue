@@ -10,7 +10,8 @@
  * - 支持 0%~100% 手动拖动、「模拟充能 0→100%」自动演示（满格柔和流光收平）、3 套配色（冰晶蓝 / 充能绿 / 构建琥珀）；
  * - 双层裁切反色进度文字（如「打包构建中 · 68%」），液面掠过文字时自动高对比切割，始终清晰可读。
  */
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { buildNotchPath } from '@/features/island/notchPath'
 
 type ShellMode = 'floating' | 'notch'
 type FillMode = 'horizontal' | 'vertical'
@@ -104,45 +105,43 @@ const stageLabel = computed(() => {
 
 const progressText = computed(() => `${stageLabel.value} · ${clampedProgress.value}%`)
 
-/** 贴顶刘海与悬浮胶囊统一画布尺寸（CSS px），贴顶刘海左右各留 16px 内凹耳翼 */
-const CAPSULE_W = computed(() => (shellMode.value === 'notch' ? 320 : 288))
-const CAPSULE_H = computed(() => (shellMode.value === 'notch' ? 50 : 48))
+/** 贴顶刘海与悬浮胶囊统一画布尺寸（CSS px）；刘海严格复用项目 notchPath G1 连续三次贝塞尔流体耳翼 */
+const CAPSULE_W = computed(() => (shellMode.value === 'notch' ? 316 : 288))
+const CAPSULE_H = computed(() => (shellMode.value === 'notch' ? 48 : 48))
 
-/** 贴顶刘海零接缝单路径 SVG（左右内凹 16px 耳翼 + 底部 22px 圆角） */
-const notchSvgPath = computed(() => {
+const uid = useId().replace(/[^a-z0-9-]/gi, '')
+const notchClipId = `island-charge-notch-clip-${uid}`
+const notchInnerGradId = `island-charge-inner-grad-${uid}`
+const notchHemGradId = `island-charge-hem-grad-${uid}`
+
+/** 贴顶刘海零接缝单路径几何（外轮廓、共线外描边、等距内缩玻璃折光高光边与底部弧形反射带） */
+const notchGeometry = computed(() => {
   const w = CAPSULE_W.value
   const h = CAPSULE_H.value
-  const ear = 16
-  const br = 22
-  return [
-    `M 0 0`,
-    `H ${w}`,
-    `C ${w - ear * 0.55} 0 ${w - ear} ${ear * 0.38} ${w - ear} ${ear}`,
-    `V ${h - br}`,
-    `Q ${w - ear} ${h} ${w - ear - br} ${h}`,
-    `H ${ear + br}`,
-    `Q ${ear} ${h} ${ear} ${h - br}`,
-    `V ${ear}`,
-    `C ${ear} ${ear * 0.38} ${ear * 0.55} 0 0 0`,
-    `Z`,
-  ].join(' ')
-})
-
-const notchStrokePath = computed(() => {
-  const w = CAPSULE_W.value
-  const h = CAPSULE_H.value
-  const ear = 16
-  const br = 22
-  return [
-    `M 0.5 0.5`,
-    `C ${ear * 0.55} 0.5 ${ear - 0.5} ${ear * 0.38} ${ear - 0.5} ${ear}`,
-    `V ${h - br}`,
-    `Q ${ear - 0.5} ${h - 0.5} ${ear + br} ${h - 0.5}`,
-    `H ${w - ear - br}`,
-    `Q ${w - ear + 0.5} ${h - 0.5} ${w - ear + 0.5} ${h - br}`,
-    `V ${ear}`,
-    `C ${w - ear + 0.5} ${ear * 0.38} ${w - ear * 0.55} 0.5 ${w - 0.5} 0.5`,
-  ].join(' ')
+  const outer = buildNotchPath({
+    width: w,
+    height: h,
+    variant: 'standard',
+    anchor: 'center',
+    expandRatio: 0.42,
+    earTension: 0.58,
+    strokeInset: 0.5,
+  })
+  const inner = buildNotchPath({
+    width: w,
+    height: h,
+    variant: 'standard',
+    anchor: 'center',
+    expandRatio: 0.42,
+    earTension: 0.58,
+    strokeInset: 1.75,
+  })
+  return {
+    fillPath: outer.fillPath,
+    strokePath: outer.strokePath,
+    innerHighlightPath: inner.strokePath,
+    hemPath: outer.hemPath,
+  }
 })
 
 /** 反色顶层文字裁切区域：与液面位置实时同步，确保液面穿越文字时依然高对比锐利 */
@@ -323,12 +322,12 @@ function drawLiquidFrame(dt: number): void {
       ctx.fillStyle = `rgba(255, 255, 255, ${b.alpha.toFixed(2)})`
       ctx.fill()
     }
-    // 顶部柔和流光反射带
-    const topBand = ctx.createLinearGradient(0, 0, 0, h * 0.48)
-    topBand.addColorStop(0, 'rgba(255, 255, 255, 0.36)')
+    // 顶部柔和流光反射带（贴顶刘海态放轻顶部白度，保持与耳翼无缝过渡）
+    const topBand = ctx.createLinearGradient(0, 0, 0, h * 0.46)
+    topBand.addColorStop(0, shellMode.value === 'notch' ? 'rgba(255, 255, 255, 0.20)' : 'rgba(255, 255, 255, 0.34)')
     topBand.addColorStop(1, 'rgba(255, 255, 255, 0)')
     ctx.fillStyle = topBand
-    ctx.fillRect(0, 0, w, h * 0.48)
+    ctx.fillRect(0, 0, w, h * 0.46)
     ctx.restore()
 
     // 前沿光亮液面弯月弧线（非满格时显示）
@@ -561,19 +560,19 @@ onBeforeUnmount(() => {
         aria-valuemax="100"
         :aria-label="progressText"
       >
-        <!-- 贴顶刘海使用内联 SVG clipPath 保证液面、玻璃高光与耳翼完全贴合零接缝 -->
+        <!-- 贴顶刘海使用内联 SVG clipPath（与 notchPath 同源 G1 贝塞尔耳翼），确保液面与轮廓零接缝 -->
         <svg v-if="shellMode === 'notch'" class="notch-defs" width="0" height="0" aria-hidden="true">
           <defs>
-            <clipPath id="island-charge-notch-clip" clipPathUnits="userSpaceOnUse">
-              <path :d="notchSvgPath" />
+            <clipPath :id="notchClipId" clipPathUnits="userSpaceOnUse">
+              <path :d="notchGeometry.fillPath" />
             </clipPath>
           </defs>
         </svg>
 
-        <!-- 玻璃内腔（被圆角或刘海轮廓裁切）：液态画布 + 双层反色文字 + 顶部折射高光 -->
+        <!-- 玻璃内腔（被圆角或刘海轮廓裁切）：液态画布 + 双层反色文字 + 匹配形态的玻璃高光层 -->
         <div
           class="island-glass-cavity"
-          :style="shellMode === 'notch' ? { clipPath: 'url(#island-charge-notch-clip)' } : undefined"
+          :style="shellMode === 'notch' ? { clipPath: `url(#${notchClipId})` } : undefined"
         >
           <canvas ref="canvasRef" class="island-liquid-canvas" aria-hidden="true" />
 
@@ -587,19 +586,37 @@ onBeforeUnmount(() => {
             <span class="island-status-copy">{{ progressText }}</span>
           </div>
 
-          <!-- 清透玻璃顶部镜面弧光与底部折射边缘 -->
-          <div class="island-specular-arc" aria-hidden="true" />
-          <div class="island-inner-refract" aria-hidden="true" />
+          <!-- 悬浮胶囊专属顶部镜面弧光与内折射边缘；贴顶刘海禁用矩形顶白边，彻底消除耳翼断层 -->
+          <template v-if="shellMode === 'floating'">
+            <div class="island-specular-arc" aria-hidden="true" />
+            <div class="island-inner-refract" aria-hidden="true" />
+          </template>
+          <div v-else class="notch-ambient-sheen" aria-hidden="true" />
         </div>
 
-        <!-- 贴顶刘海专属 1px 冰晶玻璃轮廓描边 -->
+        <!-- 贴顶刘海专属单路径连续光学描边层：顶沿自然开放，沿 G1 耳翼→侧壁→底角连续折射 -->
         <svg
           v-if="shellMode === 'notch'"
           class="notch-rim-svg"
           :viewBox="`0 0 ${CAPSULE_W} ${CAPSULE_H}`"
           aria-hidden="true"
         >
-          <path class="notch-rim-stroke" :d="notchStrokePath" />
+          <defs>
+            <linearGradient :id="notchInnerGradId" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16" />
+              <stop offset="38%" stop-color="#ffffff" stop-opacity="0.58" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.86" />
+            </linearGradient>
+            <linearGradient :id="notchHemGradId" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+              <stop offset="28%" stop-color="#ffffff" stop-opacity="0.68" />
+              <stop offset="72%" stop-color="#ffffff" stop-opacity="0.68" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path class="notch-inner-sheen" :stroke="`url(#${notchInnerGradId})`" :d="notchGeometry.innerHighlightPath" />
+          <path v-if="notchGeometry.hemPath" class="notch-hem-glow" :stroke="`url(#${notchHemGradId})`" :d="notchGeometry.hemPath" />
+          <path class="notch-rim-stroke" :d="notchGeometry.strokePath" />
         </svg>
       </div>
     </div>
@@ -806,12 +823,26 @@ onBeforeUnmount(() => {
 }
 
 .island-glass-shell.is-notch .island-glass-cavity {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(240, 246, 254, 0.56) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(244, 248, 255, 0.62) 60%, rgba(238, 245, 254, 0.56) 100%);
   backdrop-filter: blur(18px) saturate(160%);
 }
 
 .charge-demo.is-dark .island-glass-shell.is-notch .island-glass-cavity {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.07) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.08) 100%);
+}
+
+/* 贴顶刘海整宽无折角环境漫射柔光（铺满左右耳翼，绝无圆角断层） */
+.notch-ambient-sheen {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.05) 36%, rgba(255, 255, 255, 0) 64%, rgba(255, 255, 255, 0.14) 100%);
+  pointer-events: none;
+}
+
+.charge-demo.is-dark .notch-ambient-sheen {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 48%, rgba(255, 255, 255, 0.08) 100%);
 }
 
 .island-liquid-canvas {
@@ -902,12 +933,33 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  overflow: visible;
+}
+
+.notch-inner-sheen {
+  fill: none;
+  stroke-width: 1.35px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.charge-demo.is-dark .notch-inner-sheen {
+  opacity: 0.48;
+}
+
+.notch-hem-glow {
+  fill: none;
+  stroke-width: 1.6px;
+  stroke-linecap: round;
+  opacity: 0.75;
 }
 
 .notch-rim-stroke {
   fill: none;
-  stroke: rgba(15, 23, 42, 0.16);
+  stroke: rgba(15, 23, 42, 0.15);
   stroke-width: 1px;
+  stroke-linejoin: round;
+  stroke-linecap: butt;
 }
 
 .charge-demo.is-dark .notch-rim-stroke {

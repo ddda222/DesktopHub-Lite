@@ -18,12 +18,15 @@ const props = withDefaults(
     variant?: CausticVariant
     /** 焦散细丝与交汇高光强度倍率（0 ~ 4） */
     intensity?: number
+    /** 水波流动性倍率（0.3 ~ 3.5，默认 1.6，增量积分驱动平滑变速不跳帧） */
+    speed?: number
     /** 保留绘制缓冲，使上层 drawDom 液态玻璃控件可直接采样折射实时水光 */
     preserveBuffer?: boolean
   }>(),
   {
     variant: 'light',
     intensity: 1,
+    speed: 1.6,
     preserveBuffer: true,
   },
 )
@@ -85,53 +88,58 @@ float fbm(vec2 p) {
 }
 
 vec3 causticField(vec2 p, float t) {
-  vec2 drift = vec2(t * 0.042, t * 0.029);
+  // 增强双交错漂移水体流场：主斜流 + 反向轻旋流，清晰可感却依然克制优雅
+  vec2 driftA = vec2(t * 0.115, t * 0.072);
+  vec2 driftB = vec2(-t * 0.088, t * 0.064);
 
-  float n1 = fbm(p * 0.85 + drift);
-  float n2 = fbm(p * 0.85 + vec2(5.2, 1.3) - drift * 0.8);
-  vec2 q = p + (vec2(n1, n2) - 0.5) * 1.7;
+  float n1 = fbm(p * 0.85 + driftA);
+  float n2 = fbm(p * 0.85 + vec2(5.2, 1.3) + driftB);
+  vec2 q = p + (vec2(n1, n2) - 0.5) * 1.85;
 
+  // 二次正弦微扭曲随水流轻摆，赋予水光细丝真实的液面波动感
   vec2 r = q + vec2(
-    sin(q.y * 1.90 + t * 0.17),
-    cos(q.x * 1.55 - t * 0.13)
-  ) * 0.32;
+    sin(q.y * 1.95 + t * 0.44),
+    cos(q.x * 1.60 - t * 0.36)
+  ) * 0.36;
 
-  float s1 = sin(r.x * 3.05 + r.y * 1.20 + t * 0.150);
-  float s2 = sin(r.x * -1.35 + r.y * 3.35 - t * 0.120);
-  float s3 = sin((r.x + r.y) * 2.55 + 0.90 + t * 0.090);
+  // 三族非正交焦散脊线：交错流向（主斜流 + 反向轻旋 + 细微呼吸涟漪）
+  float ripple = sin(t * 0.48 + (q.x - q.y) * 0.9) * 0.28;
+  float s1 = sin(r.x * 3.05 + r.y * 1.20 + t * 0.42);
+  float s2 = sin(r.x * -1.35 + r.y * 3.35 - t * 0.34);
+  float s3 = sin((r.x + r.y) * 2.55 + 0.90 + t * 0.26 + ripple);
 
-  float ridge1 = pow(1.0 - abs(s1), 14.0);
-  float ridge2 = pow(1.0 - abs(s2), 14.0);
-  float ridge3 = pow(1.0 - abs(s3), 18.0);
+  float ridge1 = pow(1.0 - abs(s1), 13.0);
+  float ridge2 = pow(1.0 - abs(s2), 13.0);
+  float ridge3 = pow(1.0 - abs(s3), 17.0);
 
   float halo1 = pow(1.0 - abs(s1), 3.0);
   float halo2 = pow(1.0 - abs(s2), 3.0);
   float halo3 = pow(1.0 - abs(s3), 3.0);
 
-  float fade1 = 0.45 + 0.55 * smoothstep(0.15, 0.85, n1);
-  float fade2 = 0.45 + 0.55 * smoothstep(0.15, 0.85, n2);
-  float fade3 = 0.45 + 0.55 * smoothstep(0.15, 0.85, 1.0 - n1);
+  float fade1 = 0.46 + 0.54 * smoothstep(0.14, 0.84, n1);
+  float fade2 = 0.46 + 0.54 * smoothstep(0.14, 0.84, n2);
+  float fade3 = 0.46 + 0.54 * smoothstep(0.14, 0.84, 1.0 - n1);
 
-  float pool = fbm(p * 0.55 + drift * 0.6 + 11.2);
-  float poolMask = smoothstep(0.30, 0.82, pool);
+  float pool = fbm(p * 0.56 + driftA * 0.85 + 11.2);
+  float poolMask = smoothstep(0.28, 0.80, pool);
 
   float lines = (
-    ridge1 * 0.95 * fade1 +
-    ridge2 * 0.85 * fade2 +
-    ridge3 * 0.50 * fade3
-  ) * (0.55 + 0.45 * poolMask);
+    ridge1 * 0.96 * fade1 +
+    ridge2 * 0.88 * fade2 +
+    ridge3 * 0.54 * fade3
+  ) * (0.56 + 0.44 * poolMask);
   lines += (
-    halo1 * 0.100 * fade1 +
-    halo2 * 0.085 * fade2 +
-    halo3 * 0.050 * fade3
-  ) * (0.35 + 0.65 * poolMask);
+    halo1 * 0.120 * fade1 +
+    halo2 * 0.100 * fade2 +
+    halo3 * 0.062 * fade3
+  ) * (0.38 + 0.62 * poolMask);
 
-  float gate = smoothstep(0.50, 0.72, fbm(p * 0.45 + vec2(3.1, 7.4) + drift * 0.4));
+  float gate = smoothstep(0.46, 0.72, fbm(p * 0.48 + vec2(3.1, 7.4) + driftA * 0.95));
   float sparks = (
-    ridge1 * ridge2 * 1.80 +
-    ridge2 * ridge3 * 1.20 +
-    ridge1 * ridge3 * 1.00
-  ) * (0.30 + 0.70 * gate);
+    ridge1 * ridge2 * 1.90 +
+    ridge2 * ridge3 * 1.30 +
+    ridge1 * ridge3 * 1.10
+  ) * (0.32 + 0.68 * gate);
 
   return vec3(clamp(lines, 0.0, 1.0), clamp(sparks, 0.0, 1.0), pool);
 }
@@ -162,18 +170,18 @@ void main() {
 
   if (uVariant < 0.5) {
     vec3 paper = vec3(0.9725, 0.9765, 0.9843);
-    paper *= 0.982 + 0.030 * pool;
+    paper *= 0.978 + 0.036 * pool;
 
-    vec3 ink = vec3(0.4706, 0.6471, 0.8431);
-    vec3 ice = vec3(0.4902, 0.8275, 0.9882);
+    vec3 ink = vec3(0.4235, 0.6353, 0.8627);
+    vec3 ice = vec3(0.4510, 0.8235, 0.9922);
 
     col = paper;
-    col = mix(col, ink, clamp(lines * 0.22 * intensity, 0.0, 1.0));
-    col = mix(col, vec3(1.0), clamp(sparks * 0.38 * intensity, 0.0, 1.0));
-    col = mix(col, ice, clamp(sparks * 0.16 * intensity, 0.0, 1.0));
-    col += vec3(0.010, 0.016, 0.024) * sparks * intensity;
-    col += grain * 0.016 + fiber * 0.012;
-    col *= 1.0 - 0.040 * vig;
+    col = mix(col, ink, clamp(lines * 0.27 * intensity, 0.0, 1.0));
+    col = mix(col, vec3(1.0), clamp(sparks * 0.42 * intensity, 0.0, 1.0));
+    col = mix(col, ice, clamp(sparks * 0.20 * intensity, 0.0, 1.0));
+    col += vec3(0.012, 0.020, 0.030) * sparks * intensity;
+    col += grain * 0.014 + fiber * 0.010;
+    col *= 1.0 - 0.038 * vig;
   } else {
     vec3 base = vec3(0.0431, 0.0510, 0.0706);
     base *= 0.94 + 0.12 * pool;
@@ -222,6 +230,12 @@ function normalizeIntensity(value: number): number {
   const numeric = Number(value)
   if (!Number.isFinite(numeric)) return 1
   return Math.min(Math.max(numeric, 0), 4)
+}
+
+function normalizeSpeed(value: number): number {
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) return 1.6
+  return Math.min(Math.max(numeric, 0.3), 3.5)
 }
 
 function createShader(glCtx: WebGL2RenderingContext, type: number, source: string): WebGLShader | null {
@@ -394,7 +408,8 @@ function animate(timestamp: number): void {
   if (!lastTimestamp) lastTimestamp = timestamp
   const dt = Math.min(Math.max((timestamp - lastTimestamp) / 1000, 0), 0.1)
   lastTimestamp = timestamp
-  elapsed += dt
+  // 按 speed 对 dt 连续积分，拖动流速滑块时平滑变速，绝不相位跳变或倒流
+  elapsed += dt * normalizeSpeed(props.speed)
 
   draw(elapsed)
   animationFrame = window.requestAnimationFrame(animate)
