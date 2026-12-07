@@ -1,0 +1,232 @@
+/**
+ * 液态玻璃统一光学参数配置模块（独立响应式单例 + localStorage 持久化）。
+ *
+ * 职责：
+ * 1. 锁定主人定版默认光学参数，提供 4 套官方/精选预设；
+ * 2. 支持 8 项核心光学参数手动滑块实时微调，所有液态玻璃组件（GlassTabs、GlassButton、
+ *    GlassActionButton、GlassSlideToConfirm、GlassSwitch、GlassSlider）共用同一套配置；
+ * 3. 自动本地暂存至 localStorage，便于后续直接接入设置页供用户随时选预设或微调。
+ */
+import { computed, reactive, watch } from 'vue'
+import { clamp } from './vendor/engine'
+
+/** 可实时调节的 8 项核心液态玻璃光学参数（直观标量，可直接 JSON 导出锁定）。 */
+export interface GlassOpticsConfig {
+  /** 边缘折射强度（设计单位，定版默认 20；0 = 无边缘折弯） */
+  refract: number
+  /** 彩虹色散强度（0 = 彻底消除 RGB 彩虹锯齿点；定版默认 0.09） */
+  dispersion: number
+  /** 边缘环境反光倍率（tune.mirror：0 = 关闭镜像，1 = 默认） */
+  mirror: number
+  /** 边缘高光与亮线倍率（同步控制 rim / fresnel / reflection：0~2，默认 1） */
+  specular: number
+  /** 斜面厚度 Bevel（设计单位，定版默认 54） */
+  bevel: number
+  /** 中心放大率（refraction.magnify：0 = 不放大，定版默认 0.125） */
+  magnify: number
+  /** 轻微磨砂（0 = 纯清透；>0 柔化边缘文字锯齿并带轻微磨砂柔焦） */
+  frost: number
+  /** 底部焦散倍率（tune.caustic：0 = 关闭，1 = 默认） */
+  caustic: number
+}
+
+export type GlassOpticsPresetId = 'locked' | 'official' | 'pure' | 'soft'
+
+export interface GlassOpticsPreset {
+  id: GlassOpticsPresetId
+  label: string
+  description: string
+  values: Readonly<GlassOpticsConfig>
+}
+
+export interface GlassOpticsSliderSpec {
+  key: keyof GlassOpticsConfig
+  label: string
+  hint: string
+  min: number
+  max: number
+  step: number
+  digits: number
+}
+
+const STORAGE_KEY = 'desktophub.liquidGlass.optics.v1'
+
+/** 主人定版默认光学参数（兼作全局默认预设「默认 · 定版」）。 */
+export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
+  refract: 20,
+  dispersion: 0.09,
+  mirror: 1,
+  specular: 1,
+  bevel: 54,
+  magnify: 0.125,
+  frost: 0,
+  caustic: 1,
+}
+
+/** 内置 4 组快捷光学预设，供测试台与未来设置页直接消费。 */
+export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
+  {
+    id: 'locked',
+    label: '默认 · 定版',
+    description: '均衡通透折弯与清晰凸镜微放大，无多余发灰',
+    values: { ...DEFAULT_GLASS_OPTICS },
+  },
+  {
+    id: 'official',
+    label: '官网原版',
+    description: '贴近上游 liquid-glass 原始强边缘折弯比例',
+    values: {
+      refract: 28,
+      dispersion: 0.09,
+      mirror: 1,
+      specular: 1,
+      bevel: 54,
+      magnify: 0.04,
+      frost: 0,
+      caustic: 1,
+    },
+  },
+  {
+    id: 'pure',
+    label: '纯净无彩虹',
+    description: '色散归 0 并收敛边缘折弯与镜像，消除彩色边缘碎点',
+    values: {
+      refract: 14,
+      dispersion: 0,
+      mirror: 0.35,
+      specular: 1.05,
+      bevel: 42,
+      magnify: 0.03,
+      frost: 0,
+      caustic: 0.75,
+    },
+  },
+  {
+    id: 'soft',
+    label: '极柔通透',
+    description: '低折弯配轻微磨砂柔焦与干净镜面高光边',
+    values: {
+      refract: 10,
+      dispersion: 0,
+      mirror: 0.25,
+      specular: 1.15,
+      bevel: 36,
+      magnify: 0.02,
+      frost: 0.14,
+      caustic: 0.6,
+    },
+  },
+]
+
+/** 8 项手动滑块定义，统一约束上下限与展示精度。 */
+export const GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec[] = [
+  { key: 'refract', label: '边缘折射强度', hint: '调低减少上下边文字碎影', min: 0, max: 48, step: 1, digits: 0 },
+  { key: 'dispersion', label: '彩虹色散', hint: '归 0 彻底消除彩色锯齿点', min: 0, max: 0.3, step: 0.005, digits: 3 },
+  { key: 'mirror', label: '边缘环境反光', hint: '周围色彩与文字镜像强度', min: 0, max: 2, step: 0.05, digits: 2 },
+  { key: 'specular', label: '边缘高光 / 亮线', hint: '菲涅尔玻璃反光与描边', min: 0, max: 2, step: 0.05, digits: 2 },
+  { key: 'bevel', label: '斜面厚度（Bevel）', hint: '上下左右圆弧厚边宽窄', min: 16, max: 72, step: 1, digits: 0 },
+  { key: 'magnify', label: '中心放大率', hint: '中间凸透镜微放大倍率', min: 0, max: 0.2, step: 0.005, digits: 3 },
+  { key: 'frost', label: '轻微磨砂（Frost）', hint: '柔化边缘锯齿、保持通透', min: 0, max: 0.5, step: 0.01, digits: 2 },
+  { key: 'caustic', label: '底部焦散', hint: '底边暖光亮斑聚集强度', min: 0, max: 2.2, step: 0.05, digits: 2 },
+]
+
+/** 将任意外部输入安全裁剪至合法光学区间。 */
+export function sanitizeGlassOptics(input?: Partial<GlassOpticsConfig> | null): GlassOpticsConfig {
+  const src = input ?? {}
+  const num = (v: unknown, fallback: number, min: number, max: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? clamp(v, min, max) : fallback
+  return {
+    refract: num(src.refract, DEFAULT_GLASS_OPTICS.refract, 0, 56),
+    dispersion: num(src.dispersion, DEFAULT_GLASS_OPTICS.dispersion, 0, 0.4),
+    mirror: num(src.mirror, DEFAULT_GLASS_OPTICS.mirror, 0, 2.5),
+    specular: num(src.specular, DEFAULT_GLASS_OPTICS.specular, 0, 2.5),
+    bevel: num(src.bevel, DEFAULT_GLASS_OPTICS.bevel, 8, 80),
+    magnify: num(src.magnify, DEFAULT_GLASS_OPTICS.magnify, 0, 0.28),
+    frost: num(src.frost, DEFAULT_GLASS_OPTICS.frost, 0, 0.6),
+    caustic: num(src.caustic, DEFAULT_GLASS_OPTICS.caustic, 0, 2.5),
+  }
+}
+
+function loadStoredOptics(): GlassOpticsConfig {
+  if (typeof window === 'undefined') return { ...DEFAULT_GLASS_OPTICS }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return { ...DEFAULT_GLASS_OPTICS }
+    const parsed = JSON.parse(raw) as Partial<GlassOpticsConfig>
+    return sanitizeGlassOptics(parsed)
+  } catch {
+    return { ...DEFAULT_GLASS_OPTICS }
+  }
+}
+
+/** 全局共享的响应式光学参数状态，所有测试台与业务液态玻璃组件均可实时订阅。 */
+export const glassOptics = reactive<GlassOpticsConfig>(loadStoredOptics())
+
+/** 自动持久化至 localStorage（忽略无痕/受限环境异常）。 */
+if (typeof window !== 'undefined') {
+  watch(
+    () => ({ ...glassOptics }),
+    (next) => {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // 忽略存储配额或隐私模式异常
+      }
+    },
+    { flush: 'post' },
+  )
+}
+
+/** 当前精确命中的预设 ID；若经手动滑块微调偏离所有预设则为 null。 */
+export const activeGlassOpticsPreset = computed<GlassOpticsPresetId | null>(() => {
+  for (const preset of GLASS_OPTICS_PRESETS) {
+    const matched = GLASS_OPTICS_SLIDERS.every(
+      (spec) => Math.abs(glassOptics[spec.key] - preset.values[spec.key]) < 1e-4,
+    )
+    if (matched) return preset.id
+  }
+  return null
+})
+
+/** 一键应用指定光学预设。 */
+export function applyGlassOpticsPreset(id: GlassOpticsPresetId): void {
+  const preset = GLASS_OPTICS_PRESETS.find((item) => item.id === id)
+  if (!preset) return
+  Object.assign(glassOptics, preset.values)
+}
+
+/** 重置回主人定版默认参数。 */
+export function resetGlassOptics(): void {
+  Object.assign(glassOptics, DEFAULT_GLASS_OPTICS)
+}
+
+/** 更新单项光学参数并自动裁剪至合法范围。 */
+export function setGlassOpticValue(key: keyof GlassOpticsConfig, value: number): void {
+  const spec = GLASS_OPTICS_SLIDERS.find((item) => item.key === key)
+  if (!spec || !Number.isFinite(value)) return
+  glassOptics[key] = clamp(value, spec.min, spec.max)
+}
+
+/** 合并局部覆盖与全局共享状态，返回完整的 8 项光学参数对象。 */
+export function resolveGlassOptics(override?: Partial<GlassOpticsConfig>): GlassOpticsConfig {
+  if (!override) return { ...glassOptics }
+  return sanitizeGlassOptics({ ...glassOptics, ...override })
+}
+
+/** 将当前参数格式化为干净可读的 JSON 字符串，便于复制锁定。 */
+export function serializeGlassOptics(cfg: GlassOpticsConfig = glassOptics): string {
+  return JSON.stringify(
+    {
+      refract: Number(cfg.refract.toFixed(2)),
+      dispersion: Number(cfg.dispersion.toFixed(3)),
+      mirror: Number(cfg.mirror.toFixed(2)),
+      specular: Number(cfg.specular.toFixed(2)),
+      bevel: Number(cfg.bevel.toFixed(2)),
+      magnify: Number(cfg.magnify.toFixed(3)),
+      frost: Number(cfg.frost.toFixed(2)),
+      caustic: Number(cfg.caustic.toFixed(2)),
+    },
+    null,
+    2,
+  )
+}

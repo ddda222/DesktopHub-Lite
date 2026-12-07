@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
-import GlassTabsDemo from '@/components/liquid/test/GlassTabsDemo.vue'
+import LiquidGlassTestLab from '@/components/liquid/test/LiquidGlassTestLab.vue'
 import {
   Draggable,
   Flip,
@@ -537,7 +537,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <GlassTabsDemo v-if="activeSection === 'test'" />
+    <LiquidGlassTestLab v-if="activeSection === 'test'" />
 
     <div v-else class="lab-grid">
       <!-- 01. Timeline 分镜编排 + 实时拖动 Scrub -->

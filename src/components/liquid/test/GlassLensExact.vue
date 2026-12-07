@@ -1,35 +1,5 @@
 <script lang="ts">
-/** 可实时调节的 GlassTabs 光学参数配置（均为直观标量，可直接 JSON 导出锁定）。 */
-export interface GlassOpticsConfig {
-  /** 边缘折射强度（设计单位，原版静止 28；0 = 无边缘折弯） */
-  refract: number
-  /** 彩虹色散强度（0 = 彻底消除 RGB 彩虹锯齿点；原版 0.09） */
-  dispersion: number
-  /** 边缘环境反光倍率（tune.mirror：0 = 关闭镜像，1 = 官网默认） */
-  mirror: number
-  /** 边缘高光与亮线倍率（同步控制 rim / fresnel / reflection：0~2，默认 1） */
-  specular: number
-  /** 斜面厚度 Bevel（设计单位，原版静止 54） */
-  bevel: number
-  /** 中心放大率（refraction.magnify：0 = 不放大，原版静止 0.04） */
-  magnify: number
-  /** 轻微磨砂（0 = 纯清透；>0 柔化边缘文字锯齿并带轻微磨砂柔焦） */
-  frost: number
-  /** 底部焦散倍率（tune.caustic：0 = 关闭，1 = 官网默认） */
-  caustic: number
-}
-
-/** 官网原版常驻清透透镜的默认光学参数。 */
-export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
-  refract: 28,
-  dispersion: 0.09,
-  mirror: 1,
-  specular: 1,
-  bevel: 54,
-  magnify: 0.04,
-  frost: 0,
-  caustic: 1,
-}
+export { DEFAULT_GLASS_OPTICS, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
 </script>
 
 <script setup lang="ts">
@@ -58,6 +28,7 @@ import {
   type Spring,
 } from '@/lib/liquidGlass/vendor/engine'
 import { acquireGlassTestLab, releaseGlassTestLab } from '@/lib/liquidGlass/lifecycle'
+import { glassOptics, resolveGlassOptics, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
 
 const props = withDefaults(
   defineProps<{
@@ -65,7 +36,7 @@ const props = withDefaults(
     value: string | number | null
     /** 显式禁用透镜（默认 false）。 */
     disabled?: boolean
-    /** 可选实时光学覆盖参数（未传入的项回落至官网默认）。 */
+    /** 可选实时光学覆盖参数（未传入的项自动跟随全局共享 glassOptics）。 */
     optics?: Partial<GlassOpticsConfig>
   }>(),
   {
@@ -74,17 +45,7 @@ const props = withDefaults(
 )
 
 function resolveOptics(): GlassOpticsConfig {
-  const o = props.optics
-  return {
-    refract: o?.refract ?? DEFAULT_GLASS_OPTICS.refract,
-    dispersion: o?.dispersion ?? DEFAULT_GLASS_OPTICS.dispersion,
-    mirror: o?.mirror ?? DEFAULT_GLASS_OPTICS.mirror,
-    specular: o?.specular ?? DEFAULT_GLASS_OPTICS.specular,
-    bevel: o?.bevel ?? DEFAULT_GLASS_OPTICS.bevel,
-    magnify: o?.magnify ?? DEFAULT_GLASS_OPTICS.magnify,
-    frost: o?.frost ?? DEFAULT_GLASS_OPTICS.frost,
-    caustic: o?.caustic ?? DEFAULT_GLASS_OPTICS.caustic,
-  }
+  return resolveGlassOptics(props.optics)
 }
 
 /** 与官网 glass-lens.tsx 完全一致的光学与交互常数。 */
@@ -862,7 +823,7 @@ watch(
 )
 
 watch(
-  () => props.optics,
+  [() => props.optics, () => ({ ...glassOptics })],
   () => {
     repaintOpticsRef?.()
   },
