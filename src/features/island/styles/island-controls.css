@@ -163,6 +163,11 @@
   padding-left: var(--wing-pad-left, 0px);
   padding-right: var(--wing-pad-right, 0px);
 }
+.island .capsule-text.is-liquid-charge-hidden {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none;
+}
 .island.expanded .capsule-text {
   pointer-events: none;
 }

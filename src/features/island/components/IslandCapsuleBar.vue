@@ -21,6 +21,8 @@ defineProps<{
   telemetry: boolean
   variant: IslandVariant
   motionReduced: boolean
+  /** 收起态横向液态充能水波激活时隐藏默认胶囊文字，由液态层双层反色文字承接，避免重影 */
+  liquidChargeActive?: boolean
   isNoticeStatus: boolean
   capsuleStatus: CapsuleStatusView
   blockingApprovalTitle: string | null
@@ -90,7 +92,8 @@ const emit = defineEmits<{
         class="capsule-text"
         :class="{
           feedback: !expanded && isNoticeStatus,
-          'is-transient': !expanded && (capsuleStatus.kind === 'quick-ocr' || capsuleStatus.kind === 'feedback')
+          'is-transient': !expanded && (capsuleStatus.kind === 'quick-ocr' || capsuleStatus.kind === 'feedback'),
+          'is-liquid-charge-hidden': !expanded && liquidChargeActive
         }"
         aria-hidden="true"
       >

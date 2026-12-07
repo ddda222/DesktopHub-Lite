@@ -61,6 +61,14 @@ import IslandToolbar, { type IslandSectionValue } from './components/IslandToolb
 import IslandNavRail from './components/IslandNavRail.vue'
 import IslandAppLauncher from './components/IslandAppLauncher.vue'
 import IslandContextMenu from './components/IslandContextMenu.vue'
+import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liquid/IslandLiquidChargeFill.vue'
+
+export interface IslandPreviewCharge {
+  progress: number
+  label: string
+  tone: IslandChargeTone
+  complete?: boolean
+}
 
 const props = defineProps<{
   previewFeedback?: { kind: string; sequence: number }
@@ -72,6 +80,7 @@ const props = defineProps<{
   previewPeripherals?: import('@/lib/desktop/desktop').PeripheralBattery[] | null
   previewQuickOcr?: QuickImageOcrPayload | null
   previewOrcaActivities?: OrcaActivityRecord[] | null
+  previewCharge?: IslandPreviewCharge | null
 }>()
 
 // 壳层与子组件透传 DOM 引用
@@ -331,6 +340,57 @@ const orca = useOrcaAccounts({
 })
 
 /* ==================== 2. 布局、预算与方案 A 光标避让 Composables ==================== */
+/** 打包/联调任务刚完成时短暂保持 100% 满格翡翠绿柔光展示窗（2.8s 后自动退场停帧，零功耗）。 */
+const chargeDoneHold = ref(false)
+let chargeDoneTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(() => runTask.value.stage, (stage, prev) => {
+  clearTimeout(chargeDoneTimer)
+  if (stage === 'done' && prev === 'running') {
+    chargeDoneHold.value = true
+    chargeDoneTimer = setTimeout(() => {
+      chargeDoneHold.value = false
+    }, 2800)
+  } else {
+    chargeDoneHold.value = false
+  }
+})
+
+/** 归一化液态充能水波进度数据源：优先网页预览模拟，其次真实打包/命令任务运行与完成展示窗。 */
+const activeChargeProgress = computed<IslandPreviewCharge | null>(() => {
+  if (props.previewCharge) return props.previewCharge
+  if (runTask.value.stage === 'running') {
+    const raw = capsule.runProgress.value
+    const pct = raw !== null ? Math.min(99, Math.max(2, Math.round(raw * 100))) : 52
+    const phaseText = capsule.packPhase.value.label || (runTask.value.kind === 'pack' ? '打包构建中' : '执行中')
+    return {
+      progress: pct,
+      label: raw !== null ? `${phaseText} · ${pct}%` : `${phaseText}…`,
+      tone: runTask.value.kind === 'pack' ? 'amber' : 'ice',
+      complete: false,
+    }
+  }
+  if (chargeDoneHold.value && runTask.value.stage === 'done') {
+    const verb = runTask.value.kind === 'pack' ? '打包完成' : '执行完成'
+    return {
+      progress: 100,
+      label: `${verb} · 100%`,
+      tone: 'charge',
+      complete: true,
+    }
+  }
+  return null
+})
+
+/** 仅在收起态且存在真实/模拟进度任务时激活液态充能层，无进度时彻底卸载 0% 功耗。 */
+const liquidChargeActive = computed(() =>
+  !expanded.value &&
+  !tucked.value &&
+  !blockingApproval.value &&
+  !orca.orcaAccountCardOpen.value &&
+  activeChargeProgress.value !== null
+)
+
 /** 提前声明右键菜单展开标记，消除 useIslandLayout 与 useIslandContextMenu 间的初始化先后顺序依赖。 */
 const contextMenuOpen = ref(false)
 const layout = useIslandLayout({
@@ -340,6 +400,7 @@ const layout = useIslandLayout({
   blockingApproval, pendingPromptCount, questionCapsulePrompt,
   viewingMail, viewingOrcaActivity, ocrPanelOpen, mailNotices, orcaActivities, runTask,
   packHighlightTone: capsule.packHighlightTone, showPackStrip: capsule.showPackStrip,
+  chargeActive: liquidChargeActive,
   showOrcaAccountRing: orca.showOrcaAccountRing, orcaAccountCardOpen: orca.orcaAccountCardOpen,
   showQuickOcr: capsule.showQuickOcr, showQuickCode: capsule.showQuickCode,
   activePulseBanner: pulse.activePulseBanner, capsuleStatus: capsule.capsuleStatus,
@@ -364,6 +425,10 @@ watch([expanded, islandNavLayout], ([isOpen]) => {
   }
 })
 
+const chargeLabelHeight = computed(() =>
+  capsule.showPackStrip.value ? Math.round(34 * layout.scale.value) : undefined
+)
+
 const dodge = useCursorDodge({
   isDesktop, element, expanded, hostExpanded, tucked, suppressed, isDockedTop, isSplit, notchAnchor,
   availableWidth, topShellWidth, splitTopHeight: layout.splitTopHeight, visibleHeight: layout.visibleHeight,
@@ -374,6 +439,7 @@ const dodge = useCursorDodge({
   orcaAccountCardOpen: orca.orcaAccountCardOpen,
   blockingApproval, viewingOrcaActivity, activePulseBanner: pulse.activePulseBanner, questionCapsulePrompt,
   showQuickOcr: capsule.showQuickOcr, showQuickCode: capsule.showQuickCode, showPackStrip: capsule.showPackStrip,
+  chargeActive: liquidChargeActive,
   hasHoverTimer: () => interaction.hasHoverTimer(),
   cancelHover: () => interaction.cancelHover(),
   scheduleHoverOpen: () => interaction.scheduleHoverOpen(),
@@ -549,6 +615,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(chargeDoneTimer)
   clearDirectJumpHold()
   disposeAllGlass()
   stopIslandVisibility?.()
@@ -605,6 +672,21 @@ onBeforeUnmount(() => {
           :breath-state="capsule.skinBreathState.value"
           :reduced="motionReduced"
         />
+        <IslandLiquidChargeFill
+          v-if="!isSplit && liquidChargeActive && activeChargeProgress"
+          :progress="activeChargeProgress.progress"
+          :label="activeChargeProgress.label"
+          :tone="activeChargeProgress.tone"
+          :complete="activeChargeProgress.complete"
+          :contour-mode="isNotch ? 'notch' : 'floating'"
+          :anchor="notchAnchor"
+          :corner-radius="cornerRadius"
+          :width="topShellWidth"
+          :height="layout.visibleHeight.value"
+          :label-height="chargeLabelHeight"
+          :dark="dark"
+          :reduced="motionReduced"
+        />
         <GlassLight
           v-if="!isSplit && !isCrystal && materialReady && glassAvailable"
           :style="layout.notchGlassStyle.value"
@@ -647,6 +729,21 @@ onBeforeUnmount(() => {
             :breath-state="capsule.skinBreathState.value"
             :reduced="motionReduced"
           />
+          <IslandLiquidChargeFill
+            v-if="isSplit && liquidChargeActive && activeChargeProgress"
+            :progress="activeChargeProgress.progress"
+            :label="activeChargeProgress.label"
+            :tone="activeChargeProgress.tone"
+            :complete="activeChargeProgress.complete"
+            contour-mode="notch"
+            :anchor="notchAnchor"
+            :corner-radius="cornerRadius"
+            :width="topShellWidth"
+            :height="layout.topShellHeight.value"
+            :label-height="chargeLabelHeight"
+            :dark="dark"
+            :reduced="motionReduced"
+          />
           <CapsuleOrbitTrack
             v-if="isSplit"
             :width="topShellWidth"
@@ -662,6 +759,7 @@ onBeforeUnmount(() => {
 
           <IslandCapsuleBar
             :expanded="expanded" :revealed="revealed" :telemetry="telemetry" :variant="variant" :motion-reduced="motionReduced"
+            :liquid-charge-active="liquidChargeActive"
             :is-notice-status="capsule.isNoticeStatus.value" :capsule-status="capsule.capsuleStatus.value"
             :blocking-approval-title="blockingApproval ? blockingApproval.title : null"
             :telemetry-readout="capsule.telemetryReadout.value" :telemetry-style="capsule.telemetryStyle.value"

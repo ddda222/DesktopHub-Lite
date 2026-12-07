@@ -354,7 +354,7 @@ function ensureTicker(running: boolean): void {
     sharedNowMs.value = Date.now()
     sharedTicker = setInterval(() => {
       sharedNowMs.value = Date.now()
-    }, 500)
+    }, 200)
   } else if (!running && sharedTicker) {
     clearInterval(sharedTicker)
     sharedTicker = undefined

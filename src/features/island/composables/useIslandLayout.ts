@@ -148,6 +148,8 @@ export interface UseIslandLayoutOptions {
   packHighlightTone: Ref<'success' | 'error' | null>
   /** 是否显示收起态打包进度副条。 */
   showPackStrip: ComputedRef<boolean>
+  /** 收起态是否正在展示横向液态充能进度（为单层充能胶囊提供充裕舒展宽度）。 */
+  chargeActive?: ComputedRef<boolean>
   /** 是否显示 Orca 双账号同心环。 */
   showOrcaAccountRing: ComputedRef<boolean>
   /** Orca 双账号切号微卡是否打开。 */
@@ -215,6 +217,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     runTask,
     packHighlightTone,
     showPackStrip,
+    chargeActive,
     showOrcaAccountRing,
     orcaAccountCardOpen,
     showQuickOcr,
@@ -477,6 +480,10 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (runTask.value.stage === 'running') {
       const runningFloor = (variant.value === 'standard' ? 286 : variant.value === 'telemetry' ? 304 : 340) * scale.value
       baseWidth = Math.max(baseWidth, runningFloor)
+    }
+    if (chargeActive?.value) {
+      const chargeFloor = (variant.value === 'standard' ? 256 : 276) * scale.value
+      baseWidth = Math.max(baseWidth, chargeFloor)
     }
     if (showPackStrip.value) {
       baseWidth = Math.max(baseWidth, 392 * scale.value)

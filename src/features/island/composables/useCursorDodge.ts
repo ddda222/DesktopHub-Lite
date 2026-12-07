@@ -75,6 +75,8 @@ export interface UseCursorDodgeOptions {
   showQuickCode: ComputedRef<boolean>
   /** 收起态是否正在展示打包进度副条。 */
   showPackStrip: ComputedRef<boolean>
+  /** 收起态是否正在展示横向液态充能进度。 */
+  chargeActive?: ComputedRef<boolean>
   /** 当前是否已有悬停展开定时器在途。 */
   hasHoverTimer: () => boolean
   /** 取消主胶囊悬停展开定时器。 */
@@ -125,6 +127,7 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
     showQuickOcr,
     showQuickCode,
     showPackStrip,
+    chargeActive,
     hasHoverTimer,
     cancelHover,
     scheduleHoverOpen,
@@ -148,14 +151,15 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
   let lastDomPointer: LogicalPoint | null = null
   let lastDomApproach: ApproachSide = 'none'
 
-  /** 收起态可交互表面激活判定：脉冲横幅、待回答轻提示、识字/贴图浮钮、验证码浮钮或打包副条出现时暂停避让。 */
+  /** 收起态可交互表面激活判定：脉冲横幅、待回答轻提示、识字/贴图浮钮、验证码浮钮、打包副条或液态充能进度出现时暂停避让。 */
   const hasCollapsedInteractiveSurface = computed(() =>
     Boolean(
       activePulseBanner.value ||
       questionCapsulePrompt.value ||
       showQuickOcr.value ||
       showQuickCode.value ||
-      showPackStrip.value
+      showPackStrip.value ||
+      chargeActive?.value
     )
   )
 

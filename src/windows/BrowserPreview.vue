@@ -11,7 +11,7 @@ import HubMotionConfig from '@/components/HubMotionConfig.vue'
 import Icon from '@/components/Icon.vue'
 import { hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
-import IslandEntry from '@/features/island/IslandEntry.vue'
+import IslandEntry, { type IslandPreviewCharge } from '@/features/island/IslandEntry.vue'
 import type { TelemetrySnapshot } from '@/features/island/telemetryReadout'
 import type { MailNotice } from '@/features/mail/mail'
 import type { OrcaStatusSnapshot, PeripheralBattery } from '@/lib/desktop/desktop'
@@ -45,8 +45,11 @@ const demoOrcaStatus = ref<OrcaStatusSnapshot | null>(null)
 const demoPeripherals = ref<PeripheralBattery[] | null>(null)
 const demoQuickOcr = ref<QuickImageOcrPayload | null>(null)
 const demoOrcaActivities = ref<OrcaActivityRecord[] | null>(null)
+const demoLiquidCharge = ref<IslandPreviewCharge | null>(null)
 const demoNote = ref('可直接拖入本机 PDF/Excel/Word/图片 到灵动岛，或在下方一键触发 8 项验收场景。')
 let shelfBusyDemoTimer: ReturnType<typeof setTimeout> | undefined
+let chargeSimRaf = 0
+let chargeSimDoneTimer: ReturnType<typeof setTimeout> | undefined
 
 const imageDialog = ref<HTMLDialogElement | null>(null)
 const imageDemoHeader = ref<HTMLElement | null>(null)
@@ -108,8 +111,65 @@ watch(activeView, view => {
   }
 })
 
+function stopLiquidChargeDemo(): void {
+  if (chargeSimRaf) {
+    window.cancelAnimationFrame(chargeSimRaf)
+    chargeSimRaf = 0
+  }
+  clearTimeout(chargeSimDoneTimer)
+  chargeSimDoneTimer = undefined
+  demoLiquidCharge.value = null
+}
+
+function liquidChargeDemo(): void {
+  if (demoLiquidCharge.value) {
+    stopLiquidChargeDemo()
+    demoNote.value = '已停止灵动岛液态充能演示。'
+    return
+  }
+  clearTask()
+  closeShelfPreview()
+  closeSettings()
+  keepOpen.value = false
+  fullscreenSim.value = false
+  state.ui.islandExpanded = false
+  const durationMs = 4200
+  const startedAt = performance.now()
+  demoNote.value = '正在演示顶部真实灵动岛 0%→100% 横向液态水波充能（可在设置切换悬浮胶囊 / 贴顶刘海 / 贴顶分层对比）。'
+
+  const step = (now: number) => {
+    chargeSimRaf = 0
+    const raw = Math.min(1, (now - startedAt) / durationMs)
+    const eased = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2
+    const pct = Math.round(eased * 100)
+    if (raw < 1) {
+      const verb = pct < 30 ? '准备构建中' : pct < 85 ? '打包构建中' : '签名校验中'
+      demoLiquidCharge.value = {
+        progress: pct,
+        label: `${verb} · ${pct}%`,
+        tone: 'ice',
+        complete: false,
+      }
+      chargeSimRaf = window.requestAnimationFrame(step)
+    } else {
+      demoLiquidCharge.value = {
+        progress: 100,
+        label: '构建完成 · 100%',
+        tone: 'charge',
+        complete: true,
+      }
+      chargeSimDoneTimer = setTimeout(() => {
+        demoLiquidCharge.value = null
+        demoNote.value = '液态充能演示完成，已自动退场停帧（0% 功耗）。'
+      }, 2600)
+    }
+  }
+  chargeSimRaf = window.requestAnimationFrame(step)
+}
+
 function clearTask(): void {
   clearTimeout(shelfBusyDemoTimer)
+  stopLiquidChargeDemo()
   stopBrowserPackSimulation(true)
   state.ui.translationPending = 0
   state.translation.status = 'idle'
@@ -446,6 +506,7 @@ function keydown(event: KeyboardEvent): void {
 onMounted(() => window.addEventListener('keydown', keydown))
 onBeforeUnmount(() => {
   clearTimeout(shelfBusyDemoTimer)
+  stopLiquidChargeDemo()
   window.removeEventListener('keydown', keydown)
   stopBrowserPackSimulation(true)
   browserImagePreview.value = null
@@ -466,6 +527,7 @@ onBeforeUnmount(() => {
           :preview-peripherals="demoPeripherals"
           :preview-quick-ocr="demoQuickOcr"
           :preview-orca-activities="demoOrcaActivities"
+          :preview-charge="demoLiquidCharge"
         />
       </main>
 
@@ -537,6 +599,7 @@ onBeforeUnmount(() => {
               <button type="button" :aria-pressed="state.ui.translationPending > 0" @click="capsuleDemo('working')">翻译中</button>
               <button type="button" @click="capsuleDemo('translated')">翻译完成</button>
               <button type="button" @click="capsuleDemo('translation-error')">翻译失败</button>
+              <button type="button" :aria-pressed="demoLiquidCharge !== null" @click="liquidChargeDemo">液态充能 0→100%</button>
               <button type="button" @click="packDemo('pack')">模拟打包</button>
               <button type="button" @click="packDemo('error')">打包出错</button>
               <button type="button" @click="capsuleDemo('copied')">已复制</button>
