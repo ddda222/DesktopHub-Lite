@@ -8,6 +8,7 @@
  */
 import { computed } from 'vue'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassButtonGroup from '@/components/liquid/LiquidGlassButtonGroup.vue'
 import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import type { IconName } from '@/components/icon-data'
 import type { TaskState } from '@/features/pack/useTaskRunner'
@@ -324,7 +325,11 @@ function setDualModeNavRef(el: unknown): void {
           <span class="tool-divider" aria-hidden="true" />
 
           <!-- 分组 3：窗口控制组（常驻 / 钉住 / 设置 / 收起） -->
-          <div class="tool-group is-controls" role="group" aria-label="窗口控制">
+          <LiquidGlassButtonGroup
+            class="tool-group is-controls"
+            compact
+            aria-label="窗口控制"
+          >
             <button
               v-gsap-press="actionTapPose"
               class="round-action keep-capsule-action"
@@ -368,7 +373,7 @@ function setDualModeNavRef(el: unknown): void {
             >
               <Icon name="chevron-down" :size="14" :stroke="1.75" />
             </button>
-          </div>
+          </LiquidGlassButtonGroup>
         </div>
       </template>
 
@@ -465,7 +470,11 @@ function setDualModeNavRef(el: unknown): void {
             </div>
             <span class="tool-divider" aria-hidden="true" />
 
-            <div class="tool-group is-controls" role="group" aria-label="窗口控制">
+            <LiquidGlassButtonGroup
+              class="tool-group is-controls"
+              compact
+              aria-label="窗口控制"
+            >
               <button
                 v-gsap-press="actionTapPose"
                 class="round-action keep-capsule-action"
@@ -509,7 +518,7 @@ function setDualModeNavRef(el: unknown): void {
               >
                 <Icon name="chevron-down" :size="14" :stroke="1.75" />
               </button>
-            </div>
+            </LiquidGlassButtonGroup>
           </div>
         </div>
 

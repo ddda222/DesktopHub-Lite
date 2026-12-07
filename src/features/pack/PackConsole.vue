@@ -11,10 +11,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassActionButton from '@/components/liquid/LiquidGlassActionButton.vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import ThemedSelect from '@/components/ThemedSelect.vue'
 import PortSentinel from './PortSentinel.vue'
 import { gsap, vGsapPulse } from '@/lib/gsapMotion'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, isDesktop, listenHost, pickApplicationTarget } from '@/lib/desktop/desktop'
 import { openSettings, pushToast, state } from '@/store'
@@ -39,6 +42,7 @@ import {
   type PackSettings
 } from './types'
 
+const isCrystal = useCrystalThemeActive()
 const runner = useTaskRunner(message => pushToast(message, 'error'), { withLog: true })
 const { task, log, elapsedMs } = runner
 
@@ -459,6 +463,14 @@ function openPackSettings(): void {
   <div class="pack-console">
     <!-- 控制台内嵌二级视图切换：脚本任务 | 端口哨兵（不占用灵动岛顶栏 6 枚 84px 主导航槽宽） -->
     <div class="console-subtabs" role="tablist" aria-label="控制台视图">
+      <LiquidGlassLens
+        v-if="isCrystal"
+        :value="subTab"
+        orientation="horizontal"
+        compact
+        item-selector=".subtab-btn"
+        highlight-selector=".subtab-btn.is-active"
+      />
       <button
         type="button"
         role="tab"
@@ -817,7 +829,21 @@ function openPackSettings(): void {
                   <Icon name="trash" :size="12" />
                 </button>
               </div>
+              <LiquidGlassActionButton
+                v-if="isCrystal"
+                class="pack-glass-run"
+                :class="{ 'is-remote-glass': script.env === 'remote' }"
+                :status="running && task.scriptId === script.id ? 'pending' : task.stage === 'done' && task.scriptId === script.id ? 'success' : 'idle'"
+                label="运行"
+                pending-label="运行中"
+                success-label="完成"
+                compact
+                inside-island
+                :disabled="running"
+                @click="startScript(script)"
+              />
               <button
+                v-else
                 class="btn-run"
                 :class="{ 'is-remote': script.env === 'remote' }"
                 type="button"
@@ -868,7 +894,18 @@ function openPackSettings(): void {
                 >
                   去配置
                 </button>
-                <button class="btn-run is-remote" type="button" @click="doStart(script)">继续</button>
+                <LiquidGlassActionButton
+                  v-if="isCrystal"
+                  class="pack-glass-run is-remote-glass"
+                  :status="running && task.scriptId === script.id ? 'pending' : 'idle'"
+                  label="继续"
+                  pending-label="提交中"
+                  compact
+                  inside-island
+                  :disabled="running"
+                  @click="doStart(script)"
+                />
+                <button v-else class="btn-run is-remote" type="button" @click="doStart(script)">继续</button>
                 <button class="btn-inline" type="button" @click="confirmRun = null">取消</button>
               </div>
             </div>
@@ -918,6 +955,8 @@ function openPackSettings(): void {
 }
 
 .console-subtabs {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-self: flex-start;
   align-items: center;

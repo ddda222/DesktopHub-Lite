@@ -5,10 +5,13 @@
  * - 翻译模式：支持任意语言自动识别（非中文默认译为中文，中文默认译为英文），提供极简目标覆盖；
  * - 快问模式：不限定只能翻译，支持任意领域提问、Markdown 清晰排版渲染、一键复制与连续追问。
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassActionButton, { type LiquidActionStatus } from '@/components/liquid/LiquidGlassActionButton.vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import { vGsapPress, vGsapPulse } from '@/lib/gsapMotion'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import type { TranslateDirection } from '@/lib/desktop/types'
@@ -31,8 +34,63 @@ import {
 } from '@/store'
 
 const props = defineProps<{ standalone?: boolean }>()
+const isCrystal = useCrystalThemeActive()
+/** 独立翻译窗保持 0 WebGL Context，仅在灵动岛内启用流晶光学透镜与液滴按钮。 */
+const useCrystalGlass = computed(() => isCrystal.value && !props.standalone)
 const askThreadEl = ref<HTMLElement | null>(null)
 const lastAskQuestion = ref('')
+
+const translateSuccessPulse = ref(false)
+const askSuccessPulse = ref(false)
+let translatePulseTimer: ReturnType<typeof setTimeout> | null = null
+let askPulseTimer: ReturnType<typeof setTimeout> | null = null
+
+const translateActionStatus = computed<LiquidActionStatus>(() => {
+  if (isLoading.value) return 'pending'
+  if (translateSuccessPulse.value) return 'success'
+  return 'idle'
+})
+
+const askActionStatus = computed<LiquidActionStatus>(() => {
+  if (askLoading.value) return 'pending'
+  if (askSuccessPulse.value) return 'success'
+  return 'idle'
+})
+
+watch(
+  () => state.translation.status,
+  (next, prev) => {
+    if (prev === 'loading' && next === 'done') {
+      translateSuccessPulse.value = true
+      if (translatePulseTimer) clearTimeout(translatePulseTimer)
+      translatePulseTimer = setTimeout(() => {
+        translateSuccessPulse.value = false
+      }, 1400)
+    } else if (next !== 'done') {
+      translateSuccessPulse.value = false
+    }
+  }
+)
+
+watch(
+  () => state.translation.askStatus,
+  (next, prev) => {
+    if (prev === 'loading' && next === 'done') {
+      askSuccessPulse.value = true
+      if (askPulseTimer) clearTimeout(askPulseTimer)
+      askPulseTimer = setTimeout(() => {
+        askSuccessPulse.value = false
+      }, 1400)
+    } else if (next !== 'done') {
+      askSuccessPulse.value = false
+    }
+  }
+)
+
+onBeforeUnmount(() => {
+  if (translatePulseTimer) clearTimeout(translatePulseTimer)
+  if (askPulseTimer) clearTimeout(askPulseTimer)
+})
 
 const MAX_CHARS = 5000
 const NEAR_LIMIT = 4500
@@ -223,6 +281,14 @@ function onPanelKeydown(event: KeyboardEvent): void {
   <section class="panel translation-panel" :aria-label="isAskMode ? 'AI 快问面板' : '翻译面板'" @keydown="onPanelKeydown">
     <header class="head">
       <div class="mode-switch" role="tablist" aria-label="翻译与快问模式切换">
+        <LiquidGlassLens
+          v-if="useCrystalGlass"
+          :value="isAskMode ? 'ask' : 'translate'"
+          orientation="horizontal"
+          compact
+          item-selector=".mode-tab"
+          highlight-selector=".mode-tab.is-active"
+        />
         <button
           type="button"
           role="tab"
@@ -317,7 +383,19 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
       <!-- 提交 -->
       <div class="actions">
+        <LiquidGlassActionButton
+          v-if="useCrystalGlass"
+          :status="translateActionStatus"
+          label="翻译"
+          pending-label="翻译中…"
+          success-label="已译好"
+          compact
+          inside-island
+          :disabled="isLoading"
+          @click="onSubmit"
+        />
         <button
+          v-else
           v-gsap-press="isLoading || state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
           class="primary"
           type="button"
@@ -472,7 +550,19 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
       <!-- 发送 / 追问 -->
       <div class="actions">
+        <LiquidGlassActionButton
+          v-if="useCrystalGlass"
+          :status="askActionStatus"
+          :label="askHistory.length ? '追问' : '提问'"
+          pending-label="思考中…"
+          success-label="已回复"
+          compact
+          inside-island
+          :disabled="askLoading"
+          @click="onSubmit"
+        />
         <button
+          v-else
           v-gsap-press="askLoading || state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap"
           class="primary"
           type="button"
@@ -525,6 +615,8 @@ function onPanelKeydown(event: KeyboardEvent): void {
 }
 
 .mode-switch {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: 2px;

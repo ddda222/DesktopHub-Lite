@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassButtonGroup from '@/components/liquid/LiquidGlassButtonGroup.vue'
 import { vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
@@ -213,13 +214,13 @@ onBeforeUnmount(() => {
           <span>{{ shelf.activity }}</span>
         </span>
       </div>
-      <div class="shelf-tool-btns">
+      <LiquidGlassButtonGroup class="shelf-tool-btns" compact aria-label="文件暂存操作">
         <button ref="addButton" type="button" :disabled="shelf.busy" @click="pick">
           {{ shelf.busy && shelf.activity === '选择文件中' ? '选择文件中…' : '添加文件' }}
         </button>
         <button v-if="missingIds.length" type="button" :disabled="shelf.busy" @click="remove(missingIds)">清理失效 ({{ missingIds.length }})</button>
         <button v-if="selected.length" type="button" :disabled="shelf.busy" @click="remove(selected)">移出所选</button>
-      </div>
+      </LiquidGlassButtonGroup>
     </div>
 
     <GsapPresence

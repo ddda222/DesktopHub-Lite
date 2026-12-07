@@ -5,7 +5,9 @@ import { animateFlipFromState, captureFlipSnapshot, Flip, gsap, playFlipSnapshot
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import ThemedSelect from '@/components/ThemedSelect.vue'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { clipSummary, relativeTime } from '@/lib/format'
 import type { ClipItem, SnippetCopyField, SnippetDraft, SnippetItem, SnippetKind } from '@/lib/desktop/types'
 import { formatJson } from './format-json'
@@ -56,6 +58,7 @@ const snippetAccountEl = ref<HTMLInputElement | null>(null)
 const snippetBodyEl = ref<HTMLTextAreaElement | null>(null)
 
 const isHistoryView = computed(() => state.ui.clipboardView === 'history')
+const isCrystal = useCrystalThemeActive()
 const modeBarEl = ref<HTMLElement | null>(null)
 watch(
   isHistoryView,
@@ -1037,6 +1040,14 @@ function openDetectedUrl(url: string): void {
     <!-- 顶部双模式切换栏（详情与短语编辑态隐藏） -->
     <div v-if="!detailClip && !editingSnippet" ref="modeBarEl" class="mode-bar">
       <div class="seg mode-seg" role="tablist" aria-label="剪贴板功能切换">
+        <LiquidGlassLens
+          v-if="isCrystal"
+          :value="isHistoryView ? 'history' : 'snippets'"
+          orientation="horizontal"
+          compact
+          item-selector=".seg-btn"
+          highlight-selector=".seg-btn.is-active"
+        />
         <button
           class="seg-btn"
           type="button"
@@ -2132,6 +2143,8 @@ function openDetectedUrl(url: string): void {
 }
 
 .mode-seg {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px;

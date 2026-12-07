@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Icon from '@/components/Icon.vue'
+import LiquidGlassButtonGroup from '@/components/liquid/LiquidGlassButtonGroup.vue'
 import type { HubApp } from '@/lib/desktop/types'
 import type { IslandContextMenuState } from '../composables/useIslandContextMenu'
 
@@ -94,6 +95,26 @@ const emit = defineEmits<{
         <Icon name="refresh" :size="13" />
         <span>刷新</span>
       </button>
+    </template>
+    <template v-else-if="contextMenu.host === 'top'">
+      <LiquidGlassButtonGroup class="island-ctx-top-group" compact aria-label="灵动岛快捷操作">
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          class="island-ctx-item"
+          :class="{ 'is-active': keepCapsuleVisible }"
+          :aria-checked="keepCapsuleVisible"
+          :title="keepCapsuleVisible ? '点击恢复闲置自动缩成细线' : '点击让收起胶囊常驻顶部'"
+          @click="emit('toggleKeepCapsule')"
+        >
+          <Icon :name="keepCapsuleVisible ? 'check' : 'eye'" :size="13" />
+          <span>{{ keepCapsuleVisible ? '恢复自动隐藏' : '常驻胶囊' }}</span>
+        </button>
+        <button type="button" role="menuitem" class="island-ctx-item" @click="emit('refresh')">
+          <Icon name="refresh" :size="13" />
+          <span>刷新</span>
+        </button>
+      </LiquidGlassButtonGroup>
     </template>
     <template v-else>
       <button

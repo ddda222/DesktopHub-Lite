@@ -8,7 +8,9 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import {
   computeCycleStatus,
   CYCLE_MODE_OPTIONS,
@@ -38,6 +40,10 @@ const emit = defineEmits<{
   close: []
   'heading-change': [title: string]
 }>()
+
+const isCrystal = useCrystalThemeActive()
+/** 独立便利贴窗保持 0 WebGL Context，仅在灵动岛内启用流晶类别透镜。 */
+const useCrystalGlass = computed(() => isCrystal.value && !props.standalone)
 
 const {
   store,
@@ -536,6 +542,14 @@ onBeforeUnmount(() => {
       <header class="sticky-header">
         <div class="head-primary">
           <div class="cat-tabs" role="tablist" aria-label="便签类别">
+            <LiquidGlassLens
+              v-if="useCrystalGlass && !addingCategory"
+              :value="activeCategory?.id ?? null"
+              orientation="horizontal"
+              compact
+              item-selector=".cat-tab"
+              highlight-selector=".cat-tab.is-active"
+            />
             <button
               v-for="cat in store.categories"
               :key="cat.id"
@@ -1041,6 +1055,8 @@ onBeforeUnmount(() => {
 }
 
 .cat-tabs {
+  position: relative;
+  isolation: isolate;
   flex: 1 1 auto;
   min-width: 0;
   display: flex;

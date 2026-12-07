@@ -402,23 +402,28 @@
 /* 应用网格、分类胶囊与右键菜单浅色光学层级 */
 :root[data-theme='crystal'] .island .categories button {
   color: #475569;
-  background: rgba(255, 255, 255, 0.45);
-  border-color: rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.42);
+  border-color: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 180ms ease, color 140ms ease;
 }
 
 :root[data-theme='crystal'] .island .categories button:hover:not(.selected) {
-  background: rgba(255, 255, 255, 0.8);
-  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(50, 145, 255, 0.28);
   color: #0f172a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 8px rgba(50, 145, 255, 0.1);
 }
 
 :root[data-theme='crystal'] .island .categories .selected {
-  background: rgba(50, 145, 255, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(226, 241, 255, 0.78) 100%);
   color: #1d4ed8;
-  border-color: rgba(50, 145, 255, 0.3);
+  border-color: rgba(50, 145, 255, 0.36);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.86),
-    0 2px 6px rgba(50, 145, 255, 0.1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 3px 10px rgba(50, 145, 255, 0.14);
 }
 
 :root[data-theme='crystal'] .island .app-tile {
@@ -445,12 +450,296 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
+/* 右键浮层菜单：清透液态玻璃（替代死白 0.96 实底） */
 :root[data-theme='crystal'] .island .island-ctx-menu {
-  background: rgba(252, 253, 255, 0.96);
-  border-color: rgba(15, 23, 42, 0.12);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(242, 248, 255, 0.68) 100%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.84);
+  color: #141923;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.05),
+    0 0 0 1px rgba(15, 23, 42, 0.075),
     0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu.is-compact-top {
+  padding: 2px;
+  border-radius: 9999px;
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-top-group.lg-biz-group.is-crystal {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-item:hover,
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-cat-btn:hover {
+  background: rgba(50, 145, 255, 0.12);
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-cat-btn.is-current,
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-item.is-active {
+  background: rgba(50, 145, 255, 0.16);
+  color: #1d4ed8;
+}
+
+/* 灵动岛右侧工具组（LiquidGlassButtonGroup）紧凑保宽，绝不突破 75% tightPack 宽度预算 */
+:root[data-theme='crystal'] .island .toolbar .tool-group.is-controls.lg-biz-group.is-crystal {
+  padding: 1px;
+  border-color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 0 0 1px rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme='crystal'] .island .toolbar.is-tight-pack .tool-group.is-controls.lg-biz-group.is-crystal {
+  padding: 0.5px;
+}
+
+:root[data-theme='crystal'] .island .toolbar .tool-group.is-controls[data-glass-group-ready] .round-action {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .toolbar .tool-group.is-controls[data-glass-group-ready] .round-action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(50, 145, 255, 0.2);
+}
+
+:root[data-theme='crystal'] .island .toolbar .tool-group.is-controls[data-glass-group-ready] .round-action[aria-pressed='true'] {
+  background: rgba(50, 145, 255, 0.16);
+  border-color: rgba(50, 145, 255, 0.34);
+}
+
+/* 岛内四面板内部切换栏：清透托盘 + LiquidGlassLens 就绪时彻底隐藏静态底块 */
+:root[data-theme='crystal'] .island .pop .mode-seg {
+  background: rgba(255, 255, 255, 0.42);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 0 0 1px rgba(15, 23, 42, 0.055);
+}
+
+:root[data-theme='crystal'] .island .pop .mode-seg[data-glass-ready] .mode-seg-pill,
+:root[data-theme='crystal'] .island .pop .mode-seg[data-glass-moving] .mode-seg-pill {
+  opacity: 0 !important;
+}
+
+:root[data-theme='crystal'] .island .pop .mode-seg .seg-btn {
+  position: relative;
+  z-index: 2;
+  color: #475569;
+}
+
+:root[data-theme='crystal'] .island .pop .mode-seg .seg-btn.is-active {
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .translation-panel .mode-switch {
+  background: rgba(255, 255, 255, 0.44);
+  border-color: rgba(255, 255, 255, 0.76);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme='crystal'] .island .translation-panel .mode-switch .mode-tab {
+  position: relative;
+  z-index: 2;
+  color: #475569;
+}
+
+:root[data-theme='crystal'] .island .translation-panel .mode-switch .mode-tab.is-active {
+  background: rgba(255, 255, 255, 0.84);
+  color: #0f172a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme='crystal'] .island .translation-panel .mode-switch[data-glass-ready] .mode-tab.is-active,
+:root[data-theme='crystal'] .island .translation-panel .mode-switch[data-glass-moving] .mode-tab.is-active {
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .pack-console .console-subtabs {
+  background: rgba(255, 255, 255, 0.44);
+  border-color: rgba(255, 255, 255, 0.74);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    0 0 0 1px rgba(15, 23, 42, 0.055);
+}
+
+:root[data-theme='crystal'] .island .pack-console .console-subtabs .subtab-btn {
+  position: relative;
+  z-index: 2;
+  color: #475569;
+}
+
+:root[data-theme='crystal'] .island .pack-console .console-subtabs .subtab-btn.is-active {
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .pack-console .console-subtabs[data-glass-ready] .subtab-btn.is-active,
+:root[data-theme='crystal'] .island .pack-console .console-subtabs[data-glass-moving] .subtab-btn.is-active {
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .pack-console .pack-glass-run.is-remote-glass {
+  --crystal-action-tint: #4f46e5;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .cat-tabs {
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .cat-tabs .cat-tab {
+  position: relative;
+  z-index: 2;
+  color: #475569;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .cat-tabs .cat-tab.is-active {
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .cat-tabs[data-glass-ready] .cat-tab.is-active,
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .cat-tabs[data-glass-moving] .cat-tab.is-active {
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #0f172a;
+}
+
+/* 收起态快捷药丸（验证码 / 截图识字）与 Orca 无头双账号微卡清透流晶态 */
+:root[data-theme='crystal'] .island .capsule-code-btn,
+:root[data-theme='crystal'] .island .capsule-ocr-btn {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(235, 245, 255, 0.62) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  color: #0f172a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 0 0 1px rgba(50, 145, 255, 0.16),
+    0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme='crystal'] .island .capsule-code-btn:hover,
+:root[data-theme='crystal'] .island .capsule-ocr-btn:hover {
+  background: linear-gradient(180deg, rgba(64, 158, 255, 0.94) 0%, rgba(37, 128, 245, 0.92) 100%);
+  border-color: rgba(255, 255, 255, 0.72);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 4px 12px rgba(50, 145, 255, 0.28);
+}
+
+:root[data-theme='crystal'] .island .capsule-orca-accounts {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(242, 248, 255, 0.66) 100%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border-top: 1px solid rgba(255, 255, 255, 0.8);
+  color: #141923;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+:root[data-theme='crystal'] .island .capsule-orca-accounts .orca-account-chip {
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  color: #141923;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme='crystal'] .island .capsule-orca-accounts .orca-account-chip:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(50, 145, 255, 0.34);
+}
+
+:root[data-theme='crystal'] .island .capsule-orca-accounts .orca-account-chip.is-active {
+  background: linear-gradient(180deg, rgba(240, 248, 255, 0.86) 0%, rgba(224, 240, 255, 0.78) 100%);
+  border-color: rgba(50, 145, 255, 0.42);
+}
+
+/* 审批卡（ApprovalPrompt）与多轮提问直答表单（QuestionForm）清透玻璃态 */
+:root[data-theme='crystal'] .island .approval {
+  color: #141923;
+}
+
+:root[data-theme='crystal'] .island .approval .approval-body,
+:root[data-theme='crystal'] .island .approval .request-summary {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-radius: 12px;
+  color: #141923;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 0 0 1px rgba(15, 23, 42, 0.065);
+}
+
+:root[data-theme='crystal'] .island .approval footer button {
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  color: #141923;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 0 0 1px rgba(15, 23, 42, 0.075);
+}
+
+:root[data-theme='crystal'] .island .approval footer button.allow {
+  background: linear-gradient(180deg, rgba(64, 158, 255, 0.94) 0%, rgba(37, 128, 245, 0.92) 100%);
+  border-color: rgba(255, 255, 255, 0.56);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    0 4px 12px rgba(50, 145, 255, 0.24);
+}
+
+:root[data-theme='crystal'] .island .approval footer button.deny {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.34);
+  color: #b91c1c;
+}
+
+:root[data-theme='crystal'] .island .question-form .step-pill,
+:root[data-theme='crystal'] .island .question-form .option-btn,
+:root[data-theme='crystal'] .island .question-form .custom-input {
+  background: rgba(255, 255, 255, 0.66);
+  border-color: rgba(255, 255, 255, 0.82);
+  color: #141923;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 0 0 1px rgba(15, 23, 42, 0.065);
+}
+
+:root[data-theme='crystal'] .island .question-form .option-btn:hover:not(:disabled),
+:root[data-theme='crystal'] .island .question-form .step-pill.is-active,
+:root[data-theme='crystal'] .island .question-form .option-btn.is-selected {
+  background: linear-gradient(180deg, rgba(242, 249, 255, 0.88) 0%, rgba(224, 240, 255, 0.8) 100%);
+  border-color: rgba(50, 145, 255, 0.42);
+  color: #1d4ed8;
+}
+
+:root[data-theme='crystal'] .island .question-form .submit-btn {
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(64, 158, 255, 0.94) 0%, rgba(37, 128, 245, 0.92) 100%);
+  border-color: rgba(255, 255, 255, 0.52);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 4px 12px rgba(50, 145, 255, 0.24);
 }
 
 /* ==================== 1B. 岛内全部功能面板浅色光学精修（剪贴板 / 翻译问答 / 文件 / 混音 / 打包 / 便签） ==================== */
@@ -509,11 +798,54 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
-/* 文件中转站：投放空态与文件列表行 */
+/* 文件中转站：投放空态、工具按钮组与文件拖放冰晶外环高亮 */
+:root[data-theme='crystal'] .file-shelf .shelf-tool-btns.lg-biz-group.is-crystal {
+  padding: 2px;
+  border-color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.44);
+}
+
+:root[data-theme='crystal'] .file-shelf .shelf-tool-btns.lg-biz-group.is-crystal button {
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  color: #141923;
+}
+
+:root[data-theme='crystal'] .file-shelf .shelf-tool-btns.lg-biz-group.is-crystal button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(50, 145, 255, 0.34);
+  color: #1d4ed8;
+}
+
+:root[data-theme='crystal'] .file-shelf.receiving {
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(226, 243, 255, 0.56) 0%, rgba(242, 249, 255, 0.46) 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(50, 145, 255, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 22px rgba(50, 145, 255, 0.18);
+}
+
+:root[data-theme='crystal'] .file-shelf .shelf-drop-banner {
+  background: linear-gradient(180deg, rgba(235, 246, 255, 0.86) 0%, rgba(220, 239, 255, 0.78) 100%);
+  border: 1px solid rgba(50, 145, 255, 0.38);
+  color: #1d4ed8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+
 :root[data-theme='crystal'] .file-shelf .shelf-empty {
   background: rgba(255, 255, 255, 0.66);
   border: 1px dashed rgba(50, 145, 255, 0.28);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+:root[data-theme='crystal'] .file-shelf.receiving .shelf-empty {
+  background: rgba(235, 246, 255, 0.76);
+  border-color: rgba(50, 145, 255, 0.54);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 18px rgba(50, 145, 255, 0.18);
 }
 
 :root[data-theme='crystal'] .file-shelf .shelf-row {
@@ -941,14 +1273,34 @@
 }
 
 /* ==================== 3. 多开独立子窗与窗内提示条（浅色清透同源光学层，0 WebGL Context） ==================== */
+/* 窗内/岛内底部轻提示条（InlineToastBar）清透流晶玻璃态 */
 :root[data-theme='crystal'] .inline-toast,
 :root[data-theme='crystal'] .toast {
-  background: rgba(252, 253, 255, 0.96);
-  border-color: rgba(15, 23, 42, 0.1);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(244, 249, 255, 0.74) 100%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.88);
   color: #141923;
   box-shadow:
     inset 3px 0 0 var(--accent),
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 10px 26px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme='crystal'] .inline-toast.is-success {
+  box-shadow:
+    inset 3px 0 0 var(--success),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 1px rgba(16, 185, 129, 0.22),
+    0 10px 26px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme='crystal'] .inline-toast.is-error {
+  box-shadow:
+    inset 3px 0 0 var(--danger),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 1px rgba(239, 68, 68, 0.24),
     0 10px 26px rgba(15, 23, 42, 0.12);
 }
 
