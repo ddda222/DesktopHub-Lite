@@ -43,15 +43,19 @@ pub async fn open_image_preview(app: AppHandle, source: String, id: String) -> R
         _ => return Err("未知图片来源".into()),
     };
     let label = format!("image-preview-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let theme = app.state::<crate::AppState>().ui.snapshot().theme;
     app.state::<Previews>().0.lock().unwrap_or_else(|e| e.into_inner()).insert(label.clone(), preview);
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
-        .title("图片预览 · DesktopHub Lite").inner_size(640.0, 480.0)
+        .title("图片预览 · DesktopHub Lite")
+        .theme(crate::windows::native_window_theme(&theme))
+        .inner_size(640.0, 480.0)
         .min_inner_size(280.0, 180.0).resizable(true).focused(false).visible(false)
         .build()
         .map_err(|error| {
             forget(&app, &label);
             format!("无法打开图片预览：{error}")
         })?;
+    crate::windows::apply_native_window_theme(&window, &theme);
     // 先同步会议隐身亲和度再显示，防止创建瞬间泄露一帧；失败则销毁窗口并中止显示。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {
         crate::log_warn!("图片预览窗口同步屏幕共享隐藏失败，已中止显示：{error}");

@@ -506,6 +506,7 @@ async fn set_theme(app: AppHandle, theme: String) -> Result<UiState, String> {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let next = update_ui_preferences(&handle, |ui| ui.theme = theme)?;
+        windows::sync_all_native_window_themes(&handle, &next.theme);
         broadcast_ui(&handle);
         Ok(next)
     })

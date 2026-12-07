@@ -299,7 +299,7 @@ onBeforeUnmount(unmountGlass)
 
 .lg-biz-group.is-crystal {
   isolation: isolate;
-  padding: 2px;
+  padding: 2.5px;
   border-radius: 9999px;
   border: 1px solid rgba(15, 23, 42, 0.065);
   background: rgba(255, 255, 255, 0.46);
@@ -307,7 +307,13 @@ onBeforeUnmount(unmountGlass)
 }
 
 .lg-biz-group.is-crystal.is-compact {
-  padding: 1.5px;
+  padding: 2px;
+}
+
+/* 遵循 R_内 = R_外 - padding 数学同心圆角法则：大胶囊内全部子按钮及激活态统一全圆胶囊 */
+.lg-biz-group.is-crystal :deep(button),
+.lg-biz-group.is-crystal :deep(a) {
+  border-radius: 9999px;
 }
 
 .lg-biz-group.is-crystal[data-glass-group-ready] {

@@ -105,6 +105,7 @@ pub async fn apply_configuration_import(app: AppHandle, window: WebviewWindow, t
         drop(apps); drop(pending);
         if previous.island_page == crate::state::PANEL_TRANSLATION && ui.island_page != previous.island_page { crate::translation::cancel_for_window(&app, crate::windows::BAR); }
         if previous.island_anchor != ui.island_anchor || previous.island_shape != ui.island_shape { state.windows.set_bar_free_position(false); }
+        if previous.theme != ui.theme { crate::windows::sync_all_native_window_themes(&app, &ui.theme); }
         crate::windows::place_bar(&app, &state.windows);
         crate::cursor_dodge::force_reset(&app);
         crate::broadcast_apps(&app, &config); crate::broadcast_ui(&app);

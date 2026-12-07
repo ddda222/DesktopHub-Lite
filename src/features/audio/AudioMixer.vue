@@ -499,7 +499,7 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .mute-status { flex:none; color:var(--danger); font-size:10px; font-weight:600; }
 .device-name { flex:1; min-width:0; color:var(--text-3); font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mixer-error { color:var(--danger); font-size:11px; line-height:1.6; }
-.volume-control { --volume-fill:var(--accent); display:grid; grid-template-columns:minmax(0,1fr) 40px; align-items:center; gap:8px; }
+.volume-control { --volume-fill:var(--accent); display:grid; grid-template-columns:minmax(0,1fr) minmax(48px,auto); align-items:center; gap:8px; padding-right:4px; }
 .volume-slider { appearance:none; -webkit-appearance:none; display:block; min-width:0; width:100%; height:24px; margin:0; padding:0; border:0; background:transparent; cursor:pointer; accent-color:var(--accent); }
 .volume-slider::-webkit-slider-runnable-track { height:5px; border-radius:99px; box-shadow:inset 0 0 0 1px var(--line); background:linear-gradient(to right,var(--volume-fill) 0 var(--volume-progress),var(--surface-3) var(--volume-progress) 100%); }
 .volume-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; box-sizing:border-box; width:14px; height:14px; margin-top:-4.5px; border:2px solid var(--text); border-radius:50%; background:var(--surface); box-shadow:0 1px 3px rgb(0 0 0 / .24); transition:transform 120ms ease; }
@@ -508,7 +508,7 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .volume-slider:hover::-webkit-slider-thumb,.volume-slider:active::-webkit-slider-thumb { transform:scale(1.12); }
 .volume-slider:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
 .volume-slider:disabled { cursor:wait; opacity:.55; }
-.volume-readout { display:flex; align-items:baseline; justify-content:flex-end; gap:1px; color:var(--text-2); font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
+.volume-readout { display:flex; flex-shrink:0; align-items:baseline; justify-content:flex-end; gap:1px; min-width:46px; padding-right:2px; white-space:nowrap; color:var(--text-2); font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
 .volume-readout b { font-size:12.5px; font-weight:600; color:var(--text); }
 .volume-readout span { color:var(--text-3); font-size:10px; }
 .muted .volume-control { --volume-fill:var(--text-3); }

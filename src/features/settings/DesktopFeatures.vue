@@ -578,13 +578,26 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 流晶专属折叠光学微调（默认收起，仅流晶主题显示） -->
+    <!-- 流晶专属折叠光学微调（默认收起，仅流晶主题显示；内置 4 组预设快捷切换 + 双态透度与全量滑块） -->
     <div v-if="isCrystal" data-setting-anchor="crystal-optics-tuning">
       <SettingsDisclosure
         v-model="crystalOpticsOpen"
         title="光学微调"
         :summary="crystalOpticsSummary"
       >
+        <div class="crystal-optics-presets" role="group" aria-label="光学微调预设">
+          <button
+            v-for="opt in crystalOpticsPresetOptions"
+            :key="opt.value"
+            type="button"
+            class="crystal-preset-btn"
+            :class="{ 'is-active': activeGlassOpticsPreset === opt.value }"
+            :aria-pressed="activeGlassOpticsPreset === opt.value"
+            @click="onCrystalOpticsPresetChange(opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
         <div class="crystal-optics-grid">
           <label v-for="spec in ALL_GLASS_OPTICS_SLIDERS" :key="spec.key" class="crystal-optic-item">
             <span class="crystal-optic-head">
@@ -603,7 +616,7 @@ defineExpose({
           </label>
         </div>
         <div class="crystal-optics-foot">
-          <button type="button" class="btn btn-sm" @click="resetGlassOptics">重置默认</button>
+          <button type="button" class="btn btn-sm" @click="resetGlassOptics">重置定版</button>
         </div>
       </SettingsDisclosure>
     </div>
@@ -850,6 +863,44 @@ defineExpose({
 
 .slider-wrap.is-crystal-slider {
   width: 210px;
+}
+
+.crystal-optics-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 2px 0 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--w-line, var(--line));
+}
+
+.crystal-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--w-line, var(--line));
+  background: color-mix(in srgb, var(--w-surface, var(--surface)) 72%, transparent);
+  color: var(--w-text-2, var(--text-2));
+  font-size: 11.5px;
+  font-weight: 520;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.crystal-preset-btn:hover:not(.is-active) {
+  color: var(--w-text, var(--text));
+  border-color: var(--w-line-strong, var(--line-strong));
+}
+
+.crystal-preset-btn.is-active {
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
 }
 
 .crystal-optics-grid {

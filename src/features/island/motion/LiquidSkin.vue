@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { gsap } from '@/lib/gsapMotion'
+import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 
 
@@ -292,6 +293,32 @@ const showCrystalOptics = computed(() =>
   props.crystal && props.variant === 'standard' && props.shape !== 'line'
 )
 
+/** 流晶贴顶/母舰单路径渐变不透明度，实时联动收起态与展开态双底透度参数。 */
+const crystalFillStops = computed(() => {
+  const clampAlpha = (value: number, min: number, max: number) =>
+    Math.min(max, Math.max(min, value)).toFixed(3)
+  if (props.shape === 'expanded') {
+    const base = glassOptics.expandedAlpha
+    return {
+      topColor: '#ffffff',
+      midColor: '#f8fafe',
+      botColor: '#eef5fd',
+      top: clampAlpha(base + 0.02, 0.5, 0.99),
+      mid: clampAlpha(base - 0.01, 0.48, 0.99),
+      bot: clampAlpha(base, 0.5, 0.99),
+    }
+  }
+  const base = glassOptics.collapsedAlpha
+  return {
+    topColor: '#ffffff',
+    midColor: '#f6faff',
+    botColor: '#eaf4ff',
+    top: clampAlpha(base + 0.04, 0.15, 0.98),
+    mid: clampAlpha(base - 0.02, 0.12, 0.96),
+    bot: clampAlpha(base + 0.01, 0.14, 0.97),
+  }
+})
+
 /** 圆角矩形轮廓；霓虹灯管等圆角样式共用，半径按可用尺寸收紧。 */
 function roundedRect(x: number, y: number, w: number, h: number, r: number): string {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2))
@@ -557,11 +584,11 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
         <stop offset="52%" stop-color="#a855f7" />
         <stop offset="100%" stop-color="#00f0ff" />
       </linearGradient>
-      <!-- 流晶主题专属：真·清透水晶光梯度（收起态极低透明度透出背后斜线与壁纸）+ 锐利 1px 内折射亮边 -->
+      <!-- 流晶主题专属：双态可调亮冰白 / 丝纸白光梯度（收起与展开分别联动光学微调）+ 锐利 1px 内折射亮边 -->
       <linearGradient v-if="showCrystalOptics" :id="crystalFillGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stop-color="#ffffff" :stop-opacity="props.shape === 'expanded' ? '0.58' : '0.24'" />
-        <stop offset="48%" stop-color="#f2f8ff" :stop-opacity="props.shape === 'expanded' ? '0.42' : '0.10'" />
-        <stop offset="100%" stop-color="#dceeff" :stop-opacity="props.shape === 'expanded' ? '0.52' : '0.18'" />
+        <stop offset="0%" :stop-color="crystalFillStops.topColor" :stop-opacity="crystalFillStops.top" />
+        <stop offset="48%" :stop-color="crystalFillStops.midColor" :stop-opacity="crystalFillStops.mid" />
+        <stop offset="100%" :stop-color="crystalFillStops.botColor" :stop-opacity="crystalFillStops.bot" />
       </linearGradient>
       <linearGradient v-if="showCrystalOptics" :id="crystalRimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
         <stop offset="0%" stop-color="#ffffff" :stop-opacity="contours.isNotch ? '0.32' : '0.96'" />

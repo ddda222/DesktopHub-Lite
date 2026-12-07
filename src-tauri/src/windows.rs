@@ -819,15 +819,113 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
+#[cfg(windows)]
+const DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1: u32 = 19;
+#[cfg(windows)]
+const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+
+#[cfg(windows)]
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(
+        hwnd: *mut std::ffi::c_void,
+        dw_attribute: u32,
+        pv_attribute: *const std::ffi::c_void,
+        cb_attribute: u32,
+    ) -> i32;
+}
+
+/// 读取 Windows 当前系统应用深/浅色偏好（`AppsUseLightTheme == 0` 表示深色），用于 `system` 主题原生标题栏联动。
+#[cfg(windows)]
+fn system_prefers_dark_titlebar() -> bool {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let mut value: u32 = 1;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    status.0 == 0 && value == 0
+}
+
+/// 将应用主题映射为带系统原生标题栏窗口的 Tauri 主题枚举：
+/// - `light` / `crystal` 浅色主题返回 `Some(Theme::Light)`；
+/// - `system` 返回 `None` 跟随系统；
+/// - 其余暗色主题返回 `Some(Theme::Dark)`。
+pub fn native_window_theme(theme: &str) -> Option<tauri::Theme> {
+    match theme {
+        crate::state::THEME_LIGHT | crate::state::THEME_CRYSTAL => Some(tauri::Theme::Light),
+        crate::state::THEME_SYSTEM => None,
+        _ => Some(tauri::Theme::Dark),
+    }
+}
+
+/// 为单个带系统原生标题栏的窗口同步浅/深标题栏（无边框自定义窗口直接跳过，绝不干扰透明与 HRGN）。
+pub fn apply_native_window_theme(window: &WebviewWindow, theme: &str) {
+    if !window.is_decorated().unwrap_or(false) {
+        return;
+    }
+    let resolved = native_window_theme(theme);
+    let _ = window.set_theme(resolved);
+    #[cfg(windows)]
+    {
+        let use_dark = match resolved {
+            Some(tauri::Theme::Light) => 0_i32,
+            Some(tauri::Theme::Dark) => 1_i32,
+            None => i32::from(system_prefers_dark_titlebar()),
+            _ => 0_i32,
+        };
+        if let Ok(native) = window.hwnd() {
+            unsafe {
+                let hr = DwmSetWindowAttribute(
+                    native.0,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    (&use_dark as *const i32).cast(),
+                    std::mem::size_of::<i32>() as u32,
+                );
+                if hr < 0 {
+                    let _ = DwmSetWindowAttribute(
+                        native.0,
+                        DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1,
+                        (&use_dark as *const i32).cast(),
+                        std::mem::size_of::<i32>() as u32,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// 切换主题或恢复配置后，为全部已存在的原生标题栏窗口即时同步浅/深标题栏。
+pub fn sync_all_native_window_themes(app: &AppHandle, theme: &str) {
+    for window in app.webview_windows().values() {
+        apply_native_window_theme(window, theme);
+    }
+}
+
 pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
-    if let Some(window) = app.get_webview_window(TRANSLATION) { return Ok(window); }
+    let theme = app.state::<crate::AppState>().ui.snapshot().theme;
+    if let Some(window) = app.get_webview_window(TRANSLATION) {
+        apply_native_window_theme(&window, &theme);
+        return Ok(window);
+    }
     let window = WebviewWindowBuilder::new(app, TRANSLATION, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 翻译")
+        .theme(native_window_theme(&theme))
         .inner_size(520.0, 620.0)
         .min_inner_size(360.0, 420.0)
         .visible(false)
         .focused(false)
         .build().map_err(|error| format!("无法打开翻译窗口：{error}"))?;
+    apply_native_window_theme(&window, &theme);
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();
@@ -917,5 +1015,15 @@ mod tests {
         let sec_default = (-1360, -180);
         let sec_snapped = resolve_free_bar_position(-1340, -162, 800, 620, sec_area, sec_default, 1.5, true);
         assert_eq!(sec_snapped, ResolvedFreeBarPosition { x: -1360, y: -180, restore_docked: true });
+    }
+
+    #[test]
+    fn native_window_theme_maps_light_crystal_system_and_dark_themes() {
+        assert_eq!(native_window_theme("light"), Some(tauri::Theme::Light));
+        assert_eq!(native_window_theme("crystal"), Some(tauri::Theme::Light));
+        assert_eq!(native_window_theme("system"), None);
+        for dark_theme in ["dark", "midnight", "mecha", "pixel", "blueprint", "neon"] {
+            assert_eq!(native_window_theme(dark_theme), Some(tauri::Theme::Dark));
+        }
     }
 }

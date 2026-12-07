@@ -11,8 +11,12 @@ import { computed, reactive, watch } from 'vue'
 import { emitHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 import { clamp } from './vendor/engine'
 
-/** 可实时调节的 8 项核心液态玻璃光学参数（直观标量，可直接 JSON 导出锁定）。 */
+/** 可实时调节的液态玻璃光学参数（含收起/展开双态底透度 + 8 项核心光学 + 2 项丝纸焦散背景）。 */
 export interface GlassOpticsConfig {
+  /** 收起态胶囊亮冰白玻璃底透度（0.15 ~ 0.96，默认 0.78，兼顾通透与深色窗口前锐利可读） */
+  collapsedAlpha: number
+  /** 展开态面板丝纸水光底透度（0.50 ~ 0.99，默认 0.94，彻底隔绝背后窗口文字重影） */
+  expandedAlpha: number
   /** 边缘折射强度（设计单位，定版默认 20；0 = 无边缘折弯） */
   refract: number
   /** 彩虹色散强度（0 = 彻底消除 RGB 彩虹锯齿点；定版默认 0.09） */
@@ -61,6 +65,8 @@ const OPTICS_SYNC_EVENT = 'crystal-optics-changed'
 
 /** 主人定版默认光学参数（兼作全局默认预设「默认 · 定版」）。 */
 export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
+  collapsedAlpha: 0.78,
+  expandedAlpha: 0.94,
   refract: 20,
   dispersion: 0.09,
   mirror: 1,
@@ -73,8 +79,10 @@ export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
   causticSpeed: 1.6,
 }
 
-/** 8 项核心玻璃控件默认值（供预设比对与套用，切换质感预设时不打乱背景水光流速）。 */
-const CORE_DEFAULT_OPTICS: Readonly<Omit<GlassOpticsConfig, 'causticIntensity' | 'causticSpeed'>> = {
+/** 10 项核心质感默认值（2 项双态底透度 + 8 项玻璃光学，切换质感预设时不打乱背景水光流速）。 */
+const CORE_DEFAULT_OPTICS: Readonly<GlassCoreOpticsConfig> = {
+  collapsedAlpha: DEFAULT_GLASS_OPTICS.collapsedAlpha,
+  expandedAlpha: DEFAULT_GLASS_OPTICS.expandedAlpha,
   refract: DEFAULT_GLASS_OPTICS.refract,
   dispersion: DEFAULT_GLASS_OPTICS.dispersion,
   mirror: DEFAULT_GLASS_OPTICS.mirror,
@@ -85,19 +93,21 @@ const CORE_DEFAULT_OPTICS: Readonly<Omit<GlassOpticsConfig, 'causticIntensity' |
   caustic: DEFAULT_GLASS_OPTICS.caustic,
 }
 
-/** 内置 4 组快捷光学预设，供测试台与未来设置页直接消费。 */
+/** 内置 4 组快捷光学预设，供设置页与测试台直接消费（全组保证真机黑/白底高对比可读）。 */
 export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
   {
     id: 'locked',
     label: '默认 · 定版',
-    description: '均衡通透折弯与清晰凸镜微放大，无多余发灰',
+    description: '均衡通透折弯与亮冰白高对比双态底透度，无多余发灰与穿透重影',
     values: { ...CORE_DEFAULT_OPTICS },
   },
   {
     id: 'official',
     label: '官网原版',
-    description: '贴近上游 liquid-glass 原始强边缘折弯比例',
+    description: '贴近上游 liquid-glass 原始强边缘折弯比例，略增清透呼吸感',
     values: {
+      collapsedAlpha: 0.74,
+      expandedAlpha: 0.92,
       refract: 28,
       dispersion: 0.09,
       mirror: 1,
@@ -111,8 +121,10 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
   {
     id: 'pure',
     label: '纯净无彩虹',
-    description: '色散归 0 并收敛边缘折弯与镜像，消除彩色边缘碎点',
+    description: '色散归 0 并收敛边缘折弯，略提双态底透度呈现极净纸面对比',
     values: {
+      collapsedAlpha: 0.82,
+      expandedAlpha: 0.95,
       refract: 14,
       dispersion: 0,
       mirror: 0.35,
@@ -126,8 +138,10 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
   {
     id: 'soft',
     label: '极柔通透',
-    description: '低折弯配轻微磨砂柔焦与干净镜面高光边',
+    description: '低折弯配轻微磨砂柔焦与更通透的双态玻璃底',
     values: {
+      collapsedAlpha: 0.68,
+      expandedAlpha: 0.9,
       refract: 10,
       dispersion: 0,
       mirror: 0.25,
@@ -140,8 +154,14 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
   },
 ]
 
+/** 灵动岛收起态 / 展开态双态底透度滑块（置于设置页「光学微调」最上方，拖动毫秒级联动真机）。 */
+export const GLASS_SURFACE_SLIDERS: readonly GlassOpticsSliderSpec<'collapsedAlpha' | 'expandedAlpha'>[] = [
+  { key: 'collapsedAlpha', label: '收起底透度', hint: '收起胶囊亮冰白玻璃不透明度', min: 0.15, max: 0.96, step: 0.02, digits: 2 },
+  { key: 'expandedAlpha', label: '展开底透度', hint: '展开面板丝纸白底不透明度', min: 0.5, max: 0.99, step: 0.01, digits: 2 },
+]
+
 /** 8 项手动滑块定义，统一约束上下限与展示精度。 */
-export const GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec<keyof GlassCoreOpticsConfig>[] = [
+export const GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec<Exclude<keyof GlassCoreOpticsConfig, 'collapsedAlpha' | 'expandedAlpha'>>[] = [
   { key: 'refract', label: '边缘折射强度', hint: '调低减少上下边文字碎影', min: 0, max: 48, step: 1, digits: 0 },
   { key: 'dispersion', label: '彩虹色散', hint: '归 0 彻底消除彩色锯齿点', min: 0, max: 0.3, step: 0.005, digits: 3 },
   { key: 'mirror', label: '边缘环境反光', hint: '周围色彩与文字镜像强度', min: 0, max: 2, step: 0.05, digits: 2 },
@@ -152,16 +172,23 @@ export const GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec<keyof GlassCor
   { key: 'caustic', label: '底部焦散', hint: '底边暖光亮斑聚集强度', min: 0, max: 2.2, step: 0.05, digits: 2 },
 ]
 
-/** 设置窗丝纸焦散水光背景专属滑块（接在设置页「光学微调」末尾，短标签零冗余）。 */
-export const GLASS_BACKDROP_SLIDERS: readonly GlassOpticsSliderSpec[] = [
+/** 设置窗与灵动岛丝纸焦散水光背景专属滑块（短标签零冗余）。 */
+export const GLASS_BACKDROP_SLIDERS: readonly GlassOpticsSliderSpec<'causticIntensity' | 'causticSpeed'>[] = [
   { key: 'causticIntensity', label: '焦散强度', hint: '丝纸水光细丝与星芒明暗', min: 0.4, max: 2.5, step: 0.05, digits: 2 },
   { key: 'causticSpeed', label: '焦散流速', hint: '水波漂移与波动速率', min: 0.3, max: 3.5, step: 0.05, digits: 2 },
 ]
 
-/** 全量可调节光学滑块清单（8 项玻璃核心 + 2 项丝纸焦散背景）。 */
+/** 全量可调节光学滑块清单（2 项双态底透度置顶 + 2 项焦散水光 + 8 项玻璃光学）。 */
 export const ALL_GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec[] = [
-  ...GLASS_OPTICS_SLIDERS,
+  ...GLASS_SURFACE_SLIDERS,
   ...GLASS_BACKDROP_SLIDERS,
+  ...GLASS_OPTICS_SLIDERS,
+]
+
+/** 预设匹配检查清单（含双态底透度与 8 项核心玻璃光学）。 */
+const PRESET_MATCH_SLIDERS: readonly GlassOpticsSliderSpec<keyof GlassCoreOpticsConfig>[] = [
+  ...GLASS_SURFACE_SLIDERS,
+  ...GLASS_OPTICS_SLIDERS,
 ]
 
 /** 将任意外部输入安全裁剪至合法光学区间。 */
@@ -170,6 +197,8 @@ export function sanitizeGlassOptics(input?: Partial<GlassOpticsConfig> | null): 
   const num = (v: unknown, fallback: number, min: number, max: number) =>
     typeof v === 'number' && Number.isFinite(v) ? clamp(v, min, max) : fallback
   return {
+    collapsedAlpha: num(src.collapsedAlpha, DEFAULT_GLASS_OPTICS.collapsedAlpha, 0.15, 0.96),
+    expandedAlpha: num(src.expandedAlpha, DEFAULT_GLASS_OPTICS.expandedAlpha, 0.5, 0.99),
     refract: num(src.refract, DEFAULT_GLASS_OPTICS.refract, 0, 56),
     dispersion: num(src.dispersion, DEFAULT_GLASS_OPTICS.dispersion, 0, 0.4),
     mirror: num(src.mirror, DEFAULT_GLASS_OPTICS.mirror, 0, 2.5),
@@ -198,20 +227,41 @@ function loadStoredOptics(): GlassOpticsConfig {
 /** 全局共享的响应式光学参数状态，所有测试台与业务液态玻璃组件均可实时订阅。 */
 export const glassOptics = reactive<GlassOpticsConfig>(loadStoredOptics())
 
+/** 将收起态/展开态底透度同步写入 `:root` CSS 变量，确保真机灵动岛毫秒级实时响应。 */
+function syncCrystalSurfaceCssVars(cfg: Pick<GlassOpticsConfig, 'collapsedAlpha' | 'expandedAlpha'>): void {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  root.style.setProperty('--crystal-collapsed-alpha', cfg.collapsedAlpha.toFixed(2))
+  root.style.setProperty('--crystal-expanded-alpha', cfg.expandedAlpha.toFixed(2))
+}
+
 let applyingRemoteSync = false
 
 function applyRemoteOptics(payload: Partial<GlassOpticsConfig> | null | undefined): void {
   if (!payload) return
   const next = sanitizeGlassOptics(payload)
+  syncCrystalSurfaceCssVars(next)
   const changed = ALL_GLASS_OPTICS_SLIDERS.some((spec) => Math.abs(glassOptics[spec.key] - next[spec.key]) > 1e-4)
   if (!changed) return
   applyingRemoteSync = true
   Object.assign(glassOptics, next)
-  applyingRemoteSync = false
+  queueMicrotask(() => {
+    applyingRemoteSync = false
+  })
 }
 
-/** 自动持久化至 localStorage 并跨窗口同步（支持浏览器 storage 事件与 Tauri 多窗广播）。 */
+/** 自动同步 CSS 变量、持久化至 localStorage 并跨窗口广播（支持 storage 事件与 Tauri 多窗事件）。 */
 if (typeof window !== 'undefined') {
+  syncCrystalSurfaceCssVars(glassOptics)
+
+  watch(
+    () => [glassOptics.collapsedAlpha, glassOptics.expandedAlpha] as const,
+    ([collapsedAlpha, expandedAlpha]) => {
+      syncCrystalSurfaceCssVars({ collapsedAlpha, expandedAlpha })
+    },
+    { flush: 'sync' },
+  )
+
   watch(
     () => ({ ...glassOptics }),
     (next) => {
@@ -251,7 +301,7 @@ if (typeof window !== 'undefined') {
 /** 当前精确命中的预设 ID；若经手动滑块微调偏离所有预设则为 null。 */
 export const activeGlassOpticsPreset = computed<GlassOpticsPresetId | null>(() => {
   for (const preset of GLASS_OPTICS_PRESETS) {
-    const matched = GLASS_OPTICS_SLIDERS.every(
+    const matched = PRESET_MATCH_SLIDERS.every(
       (spec) => Math.abs(glassOptics[spec.key] - preset.values[spec.key]) < 1e-4,
     )
     if (matched) return preset.id
@@ -288,6 +338,8 @@ export function resolveGlassOptics(override?: Partial<GlassOpticsConfig>): Glass
 export function serializeGlassOptics(cfg: GlassOpticsConfig = glassOptics): string {
   return JSON.stringify(
     {
+      collapsedAlpha: Number(cfg.collapsedAlpha.toFixed(2)),
+      expandedAlpha: Number(cfg.expandedAlpha.toFixed(2)),
       refract: Number(cfg.refract.toFixed(2)),
       dispersion: Number(cfg.dispersion.toFixed(3)),
       mirror: Number(cfg.mirror.toFixed(2)),
