@@ -607,32 +607,50 @@ onBeforeUnmount(() => {
   border-color: rgba(0, 240, 255, 0.52);
 }
 :root[data-theme='crystal'] .themed-select-trigger:not(.is-ghost) {
-  border-color: rgba(186, 230, 253, 0.2);
-  background: rgba(11, 18, 28, 0.86);
-  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.12);
-  transition: border-color 200ms cubic-bezier(0.2, 0.8, 0.2, 1), background 200ms ease, box-shadow 200ms ease;
+  border-color: rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.68);
+  color: #141923;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: border-color 180ms cubic-bezier(0.2, 0.8, 0.2, 1), background 180ms ease, box-shadow 180ms ease;
 }
 :root[data-theme='crystal'] .themed-select-trigger:not(.is-ghost):hover:not(:disabled) {
-  border-color: rgba(186, 230, 253, 0.34);
+  border-color: rgba(50, 145, 255, 0.34);
+  background: rgba(255, 255, 255, 0.88);
+}
+:root[data-theme='crystal'] .themed-select-trigger:not(.is-ghost):focus-visible,
+:root[data-theme='crystal'] .themed-select-trigger.is-open:not(.is-ghost) {
+  border-color: rgba(50, 145, 255, 0.52);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 3px rgba(50, 145, 255, 0.14);
 }
 :root[data-theme='crystal'] .themed-select-menu {
   border-radius: 12px;
-  border-color: rgba(186, 230, 253, 0.24);
-  background: rgba(11, 19, 30, 0.94);
-  backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(15, 23, 42, 0.1);
+  background: rgba(250, 252, 255, 0.86);
+  color: #141923;
+  backdrop-filter: blur(18px) saturate(155%);
   box-shadow:
-    inset 0 1px 0 rgba(224, 242, 254, 0.26),
-    inset 0 0 0 1px rgba(186, 230, 253, 0.14),
-    0 16px 40px rgba(2, 6, 14, 0.62);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.62),
+    0 14px 36px rgba(15, 23, 42, 0.14),
+    0 2px 8px rgba(15, 23, 42, 0.06);
 }
 :root[data-theme='crystal'] .themed-option {
   border-radius: 7px;
-  transition: background 180ms ease, color 180ms ease, border-color 180ms ease;
+  color: #1e293b;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+:root[data-theme='crystal'] .themed-option:hover:not(:disabled),
+:root[data-theme='crystal'] .themed-option.is-highlighted:not(:disabled) {
+  background: rgba(50, 145, 255, 0.08);
+  color: #0f172a;
 }
 :root[data-theme='crystal'] .themed-option.is-selected {
-  background: rgba(125, 211, 252, 0.18);
-  color: #e0f2fe;
-  border-color: rgba(186, 230, 253, 0.32);
-  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.2);
+  background: rgba(50, 145, 255, 0.14);
+  color: #1d4ed8;
+  border-color: rgba(50, 145, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
 }
 </style>
