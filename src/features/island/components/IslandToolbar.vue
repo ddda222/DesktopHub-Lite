@@ -8,10 +8,12 @@
  */
 import { computed } from 'vue'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import type { IconName } from '@/components/icon-data'
 import type { TaskState } from '@/features/pack/useTaskRunner'
 import { vGsapPress } from '@/lib/gsapMotion'
 import type { IslandNavLayout } from '@/lib/islandNavLayouts'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import type { GsapPose } from '@/lib/motionPresets'
 
 export type IslandSectionValue =
@@ -88,6 +90,7 @@ const emit = defineEmits<{
   collapse: []
 }>()
 
+const isCrystal = useCrystalThemeActive()
 const auxiliaryActive = computed(
   () => props.viewingMail || props.viewingOrcaActivity || props.ocrPanelOpen
 )
@@ -198,6 +201,15 @@ function setDualModeNavRef(el: unknown): void {
             aria-label="灵动岛功能"
             @mouseleave="emit('tabHoverCancel'); emit('navHoverChange', null)"
           >
+            <LiquidGlassLens
+              v-if="isCrystal"
+              :value="auxiliaryActive ? null : page"
+              orientation="horizontal"
+              compact
+              :tight-pack="isTightPack"
+              item-selector="button"
+              highlight-selector="button.selected"
+            />
             <span class="dock-slider" :style="sliderStyle" aria-hidden="true" />
             <button
               v-for="section in sections"
@@ -509,6 +521,15 @@ function setDualModeNavRef(el: unknown): void {
           aria-label="灵动岛功能"
           @mouseleave="emit('tabHoverCancel')"
         >
+          <LiquidGlassLens
+            v-if="isCrystal"
+            :value="auxiliaryActive ? null : page"
+            orientation="horizontal"
+            compact
+            :tight-pack="isTightPack"
+            item-selector="button"
+            highlight-selector="button.selected"
+          />
           <span class="dual-seg-thumb" :style="sliderStyle" aria-hidden="true" />
           <button
             v-for="section in sections"

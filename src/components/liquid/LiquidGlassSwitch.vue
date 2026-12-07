@@ -28,6 +28,7 @@ const props = withDefaults(
   defineProps<{
     modelValue: boolean
     disabled?: boolean
+    decorative?: boolean
     ariaLabel?: string
     ariaLabelledby?: string
     size?: 'sm' | 'md'
@@ -35,6 +36,7 @@ const props = withDefaults(
   }>(),
   {
     disabled: false,
+    decorative: false,
     size: 'sm',
   },
 )
@@ -219,7 +221,26 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
+  <span
+    v-if="decorative"
+    class="liquid-glass-switch is-decorative"
+    :class="{ 'is-on': modelValue, 'is-canvas-ready': ready, 'is-disabled': disabled }"
+    :style="{ width: `${trackW}px`, height: `${trackH}px` }"
+    aria-hidden="true"
+  >
+    <span class="liquid-switch-fallback">
+      <span class="liquid-switch-knob" />
+    </span>
+    <canvas
+      v-if="useCanvas"
+      ref="canvas"
+      class="liquid-switch-canvas"
+      :style="canvasStyle"
+      aria-hidden="true"
+    />
+  </span>
   <button
+    v-else
     type="button"
     role="switch"
     class="liquid-glass-switch"
@@ -264,7 +285,8 @@ function onKeydown(e: KeyboardEvent) {
   -webkit-tap-highlight-color: transparent;
 }
 
-.liquid-glass-switch:disabled {
+.liquid-glass-switch:disabled,
+.liquid-glass-switch.is-disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

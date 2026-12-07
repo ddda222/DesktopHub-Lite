@@ -201,6 +201,22 @@
     inset 0 0 0 1px rgba(186, 230, 253, 0.26);
 }
 
+/* 流晶 WebGL2 透镜滑行期隐藏平面高亮背板，落位后无缝交接 */
+:root[data-theme='crystal'] .island .mode-nav[data-glass-moving] .dock-slider,
+:root[data-theme='crystal'] .island .mode-nav[data-glass-moving] .dual-seg-thumb,
+:root[data-theme='crystal'] .settings-ui .seg[data-glass-moving] .seg-thumb {
+  opacity: 0 !important;
+}
+
+:root[data-theme='crystal'] .island .mode-nav.is-rail {
+  position: relative;
+}
+
+:root[data-theme='crystal'] .island .mode-nav.is-rail[data-glass-moving] button.selected {
+  background: transparent;
+  box-shadow: none;
+}
+
 :root[data-theme='crystal'] .island .round-action,
 :root[data-theme='crystal'] .island .signal-pill {
   border-color: rgba(186, 230, 253, 0.12);
@@ -359,4 +375,10 @@
   background: rgba(125, 211, 252, 0.22);
   border-color: rgba(186, 230, 253, 0.4);
   color: #e0f2fe;
+}
+
+/* 设置页流晶高危滑轨容器宽度约束（保持单列线性行骨架紧凑不换行） */
+:root[data-theme='crystal'] .settings-ui .crystal-danger-slide {
+  width: 196px;
+  flex: none;
 }

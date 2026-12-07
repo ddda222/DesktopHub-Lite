@@ -11,7 +11,9 @@ export interface SegmentedOption<T extends string = string> {
 
 <script setup lang="ts" generic="T extends string">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import { Flip, animateFlipFromState } from '@/lib/gsapMotion'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { state } from '@/store'
 
@@ -30,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [T] }>()
 const uid = useId()
 const groupEl = ref<HTMLElement | null>(null)
+const isCrystal = useCrystalThemeActive()
 const flipId = `seg-thumb-${uid}`
 let thumbTween: gsap.core.Timeline | null = null
 
@@ -41,7 +44,8 @@ watch(
   () => props.modelValue,
   () => {
     const root = groupEl.value
-    if (!root || state.ui.islandReducedMotion) return
+    // 流晶主题启用 WebGL2 透镜滑行，交由 LiquidGlassLens 接管滑块物理
+    if (!root || state.ui.islandReducedMotion || isCrystal.value) return
     if (thumbTween) {
       thumbTween.progress(1).kill()
       thumbTween = null
@@ -69,6 +73,13 @@ onBeforeUnmount(() => {
 
 <template>
   <span ref="groupEl" class="seg has-thumb" role="radiogroup" :aria-label="label">
+    <LiquidGlassLens
+      v-if="isCrystal"
+      :value="modelValue ?? null"
+      orientation="horizontal"
+      item-selector=".seg-item"
+      highlight-selector=".seg-thumb"
+    />
     <template v-for="opt in options" :key="opt.value">
       <span v-if="opt.dividerBefore" class="seg-divider" aria-hidden="true" />
       <label

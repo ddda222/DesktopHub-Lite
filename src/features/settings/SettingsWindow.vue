@@ -12,8 +12,10 @@ import AppLogo from '@/components/AppLogo.vue'
 import InlineToastBar from '@/components/InlineToastBar.vue'
 import MotionSaveButton from '@/components/MotionSaveButton.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
+import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { gsap, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import DesktopFeatures from './DesktopFeatures.vue'
@@ -320,6 +322,7 @@ function onRemoveSnippetGroup(group: string): void {
 
 /** 清空需要二次确认，3 秒后自动回到初始文案 */
 const confirmingClear = ref(false)
+const isCrystal = useCrystalThemeActive()
 let clearTimer: number | null = null
 
 function stopClearTimer(): void {
@@ -878,7 +881,18 @@ onBeforeUnmount(() => {
                 <span class="set-label">全部历史记录</span>
                 <span class="set-desc">含收藏，清空后不可恢复</span>
               </span>
+              <div v-if="isCrystal" class="crystal-danger-slide">
+                <LiquidGlassSlideConfirm
+                  label="右滑清空记录"
+                  pending-label="清空中"
+                  success-label="已清空"
+                  tone="danger"
+                  compact
+                  :on-confirm="clearClips"
+                />
+              </div>
               <button
+                v-else
                 ref="clearBtnEl"
                 class="btn btn-sm btn-danger"
                 :class="{ 'is-confirming': confirmingClear }"

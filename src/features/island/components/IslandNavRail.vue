@@ -6,9 +6,13 @@
  * 切换任意右侧信号/识字视图时左轨外框 0px 偏移。
  */
 import Icon from '@/components/Icon.vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import { vGsapPress } from '@/lib/gsapMotion'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import type { GsapPose } from '@/lib/motionPresets'
 import type { IslandSectionValue, ToolbarSectionItem } from './IslandToolbar.vue'
+
+const isCrystal = useCrystalThemeActive()
 
 const props = defineProps<{
   sections: ReadonlyArray<ToolbarSectionItem>
@@ -41,6 +45,14 @@ function setRailModeNavRef(el: unknown): void {
     :inert="!expanded"
     @mouseleave="emit('tabHoverCancel'); emit('navHoverChange', null)"
   >
+    <LiquidGlassLens
+      v-if="isCrystal"
+      :value="auxiliaryActive ? null : page"
+      orientation="vertical"
+      compact
+      item-selector="button"
+      highlight-selector="button.selected"
+    />
     <template v-for="(section, idx) in sections" :key="section.value">
       <span v-if="idx === 6" class="rail-sep" aria-hidden="true" />
       <button

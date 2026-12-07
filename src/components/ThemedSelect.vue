@@ -160,11 +160,35 @@ function openMenu(): void {
     const activeItem = el.querySelector<HTMLElement>('.themed-option.is-highlighted')
     activeItem?.scrollIntoView({ block: 'nearest' })
     if (!isReducedMotion()) {
-      gsap.fromTo(
-        el,
-        { opacity: 0, y: placement.value === 'bottom' ? -5 : 5, scale: 0.985 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.14, ease: 'power2.out', clearProps: 'transform' }
-      )
+      const crystal = document.documentElement.dataset.theme === 'crystal'
+      if (crystal) {
+        // 流晶主题采用干脆的 quick（250ms）液态玻璃缩颈展开，严格保留 clampToIsland 边界
+        gsap.fromTo(
+          el,
+          {
+            opacity: 0,
+            y: placement.value === 'bottom' ? -6 : 6,
+            scaleX: 0.94,
+            scaleY: 0.88,
+            transformOrigin: placement.value === 'bottom' ? 'top center' : 'bottom center'
+          },
+          {
+            opacity: 1,
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
+            duration: 0.25,
+            ease: 'power3.out',
+            clearProps: 'transform,transformOrigin'
+          }
+        )
+      } else {
+        gsap.fromTo(
+          el,
+          { opacity: 0, y: placement.value === 'bottom' ? -5 : 5, scale: 0.985 },
+          { opacity: 1, y: 0, scale: 1, duration: 0.14, ease: 'power2.out', clearProps: 'transform' }
+        )
+      }
     }
   })
 }
@@ -581,5 +605,34 @@ onBeforeUnmount(() => {
   background: linear-gradient(90deg, rgba(255, 43, 214, 0.28), rgba(0, 240, 255, 0.22));
   color: #ffffff;
   border-color: rgba(0, 240, 255, 0.52);
+}
+:root[data-theme='crystal'] .themed-select-trigger:not(.is-ghost) {
+  border-color: rgba(186, 230, 253, 0.2);
+  background: rgba(11, 18, 28, 0.86);
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.12);
+  transition: border-color 200ms cubic-bezier(0.2, 0.8, 0.2, 1), background 200ms ease, box-shadow 200ms ease;
+}
+:root[data-theme='crystal'] .themed-select-trigger:not(.is-ghost):hover:not(:disabled) {
+  border-color: rgba(186, 230, 253, 0.34);
+}
+:root[data-theme='crystal'] .themed-select-menu {
+  border-radius: 12px;
+  border-color: rgba(186, 230, 253, 0.24);
+  background: rgba(11, 19, 30, 0.94);
+  backdrop-filter: blur(22px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 242, 254, 0.26),
+    inset 0 0 0 1px rgba(186, 230, 253, 0.14),
+    0 16px 40px rgba(2, 6, 14, 0.62);
+}
+:root[data-theme='crystal'] .themed-option {
+  border-radius: 7px;
+  transition: background 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+:root[data-theme='crystal'] .themed-option.is-selected {
+  background: rgba(125, 211, 252, 0.18);
+  color: #e0f2fe;
+  border-color: rgba(186, 230, 253, 0.32);
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.2);
 }
 </style>

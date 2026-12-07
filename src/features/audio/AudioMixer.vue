@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
+import LiquidGlassSlider from '@/components/liquid/LiquidGlassSlider.vue'
 import { vGsapPress, vGsapPulse } from '@/lib/gsapMotion'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { activeMotionPreset } from '@/lib/motionPresets'
 import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 import type { AudioDevice, AudioSession as Session, AudioSnapshot as Snapshot, MixerVisibility } from '@/lib/desktop/types'
@@ -14,6 +16,7 @@ import {
   type MixerVisibilityGroup
 } from './mixerVisibility'
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
+const isCrystal = useCrystalThemeActive()
 interface Setting { appKey: string; deviceId: string; volume: number; muted: boolean }
 interface Profile { name: string; settings: Setting[] }
 const devices = ref<AudioDevice[]>(isDesktop ? [] : mockDevices.map(d => ({ ...d })))
@@ -124,6 +127,7 @@ watch(visibleSessions, rows => {
 })
 const activeProfile = computed(() => profiles.value.find(p => p.settings.length && p.settings.every(s => { const rows = sessions.value.filter(row => row.appKey === s.appKey && row.deviceId === s.deviceId); return rows.length && rows.every(row => Math.abs(row.volume - s.volume) <= 1 && row.muted === s.muted) }))?.name)
 function draftVolume(id: string, event: Event): void { sequence++; draftVersions[id] = (draftVersions[id] ?? 0) + 1; drafts.value[id] = Number((event.target as HTMLInputElement).value) }
+function draftVolumeValue(id: string, value: number): void { sequence++; draftVersions[id] = (draftVersions[id] ?? 0) + 1; drafts.value[id] = value }
 function displayedVolume(session: Session): number { return Math.round(Math.max(0, Math.min(100, drafts.value[session.id] ?? session.volume))) }
 async function refresh(): Promise<void> {
   if (!isDesktop || busy.value || Object.keys(drafts.value).length || !props.active) return
@@ -424,7 +428,20 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
         <button v-gsap-press="busy || state.ui.islandReducedMotion ? undefined : activeMotionPreset.buttonTap" class="mute" :disabled="busy" :aria-pressed="session.muted" :aria-label="`${session.muted ? '取消' : ''}静音${session.name}`" @click="update(session, undefined, !session.muted)">{{ session.muted ? '恢复' : '静音' }}</button>
       </div>
       <div class="volume-control" :style="{ '--volume-progress': `${displayedVolume(session)}%` }">
-        <input class="volume-slider" :value="displayedVolume(session)" :disabled="exclusive" type="range" min="0" max="100" step="1" :aria-label="`${session.name}音量`" :aria-valuetext="`${displayedVolume(session)}%${session.muted ? '，已静音' : ''}`" @input="draftVolume(session.id, $event)" @change="update(session, Number(($event.target as HTMLInputElement).value))" />
+        <LiquidGlassSlider
+          v-if="isCrystal"
+          :model-value="displayedVolume(session)"
+          :min="0"
+          :max="100"
+          :step="1"
+          :disabled="exclusive"
+          size="sm"
+          :aria-label="`${session.name}音量`"
+          :aria-valuetext="`${displayedVolume(session)}%${session.muted ? '，已静音' : ''}`"
+          @input="draftVolumeValue(session.id, $event)"
+          @change="update(session, $event)"
+        />
+        <input v-else class="volume-slider" :value="displayedVolume(session)" :disabled="exclusive" type="range" min="0" max="100" step="1" :aria-label="`${session.name}音量`" :aria-valuetext="`${displayedVolume(session)}%${session.muted ? '，已静音' : ''}`" @input="draftVolume(session.id, $event)" @change="update(session, Number(($event.target as HTMLInputElement).value))" />
         <output class="volume-readout" aria-hidden="true"><b>{{ displayedVolume(session) }}</b><span>%</span></output>
       </div>
     </div>

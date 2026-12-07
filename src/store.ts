@@ -10,6 +10,7 @@ import { computed, reactive, watch } from 'vue'
 import { host, newRequestId } from '@/lib/desktop/host'
 import { isDarkThemeMode, normalizeThemeMode } from '@/lib/themes'
 import { activeThemeMode } from '@/lib/themeMotion'
+import { disposeAllGlass } from '@/lib/liquidGlass/lifecycle'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavLayouts'
 import { isMotionMode, normalizeMotionMode, type MotionMode } from '@/lib/motions'
@@ -1446,6 +1447,10 @@ function applyTheme(): void {
   document.documentElement.dataset.theme = resolved
   // 第十二轮：同步响应式主题源，让按主题覆盖的动效预设随主题切换重算。
   activeThemeMode.value = resolved
+  // 退出流晶主题时彻底释放共享 WebGL2 上下文与监听，确保其他 8 套主题零残留
+  if (resolved !== 'crystal') {
+    disposeAllGlass()
+  }
 }
 
 function applyMotion(): void {

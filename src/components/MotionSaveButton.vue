@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
+import LiquidGlassActionButton from '@/components/liquid/LiquidGlassActionButton.vue'
 import { gsap, vGsapPress } from '@/lib/gsapMotion'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { state } from '@/store'
 
@@ -11,16 +13,19 @@ const props = withDefaults(defineProps<{
   done?: boolean
   disabled?: boolean
   variant?: 'primary' | 'accent' | 'default'
+  insideIsland?: boolean
 }>(), {
   busy: false,
   done: false,
   disabled: false,
-  variant: 'primary'
+  variant: 'primary',
+  insideIsland: false
 })
 
 const emit = defineEmits<{ click: [MouseEvent] }>()
 
 const checkPathEl = ref<SVGPathElement | null>(null)
+const isCrystal = useCrystalThemeActive()
 const modeKey = computed(() => (props.busy ? 'busy' : props.done ? 'done' : 'idle'))
 
 watch(modeKey, (mode) => {
@@ -60,7 +65,18 @@ const stateExit = computed(() => {
 </script>
 
 <template>
+  <LiquidGlassActionButton
+    v-if="isCrystal"
+    :status="busy ? 'pending' : done ? 'success' : 'idle'"
+    :label="label"
+    :pending-label="label"
+    :success-label="label"
+    :disabled="disabled"
+    :inside-island="insideIsland"
+    @click="emit('click', $event)"
+  />
   <button
+    v-else
     v-gsap-press="pressPose"
     type="button"
     class="btn btn-motion-stateful"

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import LiquidGlassSwitch from '@/components/liquid/LiquidGlassSwitch.vue'
 import { Flip, animateFlipFromState, vGsapPress } from '@/lib/gsapMotion'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { state } from '@/store'
 
@@ -22,6 +24,7 @@ const emit = defineEmits<{
 }>()
 
 const knobEl = ref<HTMLElement | null>(null)
+const isCrystal = useCrystalThemeActive()
 
 const preserveGeometryTheme = computed(() => state.settings.theme === 'pixel')
 
@@ -52,8 +55,17 @@ watch(
 </script>
 
 <template>
+  <LiquidGlassSwitch
+    v-if="isCrystal"
+    :model-value="checked"
+    :disabled="disabled"
+    :decorative="asDecorative"
+    :aria-label="label"
+    size="sm"
+    @update:model-value="emit('toggle')"
+  />
   <span
-    v-if="asDecorative"
+    v-else-if="asDecorative"
     class="switch motion-switch"
     :class="[`size-${size}`, { 'is-on': checked }]"
     aria-hidden="true"

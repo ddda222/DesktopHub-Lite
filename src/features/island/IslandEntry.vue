@@ -32,6 +32,7 @@ import PackConsole from '@/features/pack/PackConsole.vue'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
+import { disposeAllGlass, setGlassPaused } from '@/lib/liquidGlass/lifecycle'
 import {
   closeOcrPanel,
   isDarkTheme,
@@ -519,6 +520,20 @@ function updateMotion(): void {
 }
 watch(() => state.settings.theme, updateTheme)
 
+// 统筹流晶主题的 WebGL2 休眠门控与退出清理：细线态、窗口隐藏或切离流晶主题时彻底停帧与回收显存
+watch(
+  [isCrystal, tucked, barWindowVisible],
+  ([crystal, isTucked, winVisible]) => {
+    if (!crystal) {
+      setGlassPaused(true)
+      disposeAllGlass()
+      return
+    }
+    setGlassPaused(isTucked || !winVisible)
+  },
+  { immediate: true }
+)
+
 onMounted(() => {
   if (isDesktop) {
     void listenHost<boolean>('island-visibility', visible => {
@@ -535,6 +550,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearDirectJumpHold()
+  disposeAllGlass()
   stopIslandVisibility?.()
   systemDark.removeEventListener('change', updateTheme)
   systemMotion.removeEventListener('change', updateMotion)

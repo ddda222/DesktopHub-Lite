@@ -7,7 +7,9 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
+import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import {
   buildLocalPortUrl,
   filterListeningPorts,
@@ -30,8 +32,10 @@ let statusTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let pendingRefresh = false
 
+const isCrystal = useCrystalThemeActive()
 const devCount = computed(() => entries.value.filter(item => item.isDevLikely).length)
 const filteredPorts = computed(() => filterListeningPorts(entries.value, devOnly.value, query.value))
+const confirmKillEntry = computed(() => entries.value.find(item => item.pid === confirmKillPid.value) ?? null)
 
 function setInlineStatus(text: string, tone: 'info' | 'error' = 'info'): void {
   inlineStatus.value = { text, tone }
@@ -264,6 +268,7 @@ onBeforeUnmount(() => {
         <div class="port-ops">
           <template v-if="confirmKillPid === item.pid">
             <button
+              v-if="!isCrystal"
               type="button"
               class="op-confirm-danger"
               :disabled="killingPid === item.pid"
@@ -313,6 +318,28 @@ onBeforeUnmount(() => {
         </div>
       </li>
     </ul>
+
+    <!-- 流晶主题：点击行内「结束」后仅在列表底部滑出单条高危滑动确认条，绝不塞进每一行 -->
+    <div v-if="isCrystal && confirmKillEntry" class="crystal-kill-bar">
+      <LiquidGlassSlideConfirm
+        :key="confirmKillEntry.pid"
+        class="crystal-kill-slider"
+        compact
+        tone="danger"
+        :label="`右滑结束 ${confirmKillEntry.processName} (:${confirmKillEntry.port})`"
+        pending-label="结束中"
+        success-label="已结束"
+        :disabled="killingPid === confirmKillEntry.pid"
+        :on-confirm="() => confirmKill(confirmKillEntry!)"
+      />
+      <button
+        type="button"
+        class="op-confirm-cancel crystal-kill-cancel"
+        @click="confirmKillPid = null"
+      >
+        取消
+      </button>
+    </div>
   </section>
 </template>
 
@@ -662,5 +689,27 @@ onBeforeUnmount(() => {
 
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+.crystal-kill-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 113, 133, 0.3);
+  background: rgba(12, 19, 29, 0.92);
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.14);
+}
+
+.crystal-kill-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.crystal-kill-cancel {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
 }
 </style>

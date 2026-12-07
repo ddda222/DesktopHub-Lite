@@ -8,8 +8,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
+import LiquidGlassSlider from '@/components/liquid/LiquidGlassSlider.vue'
+import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import SettingsDisclosure from './SettingsDisclosure.vue'
+import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import type { InstrumentZoneId } from './settingsSections'
 import { normalizeTelemetryStyle, type TelemetryStyle } from '@/features/island/telemetryReadout'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -64,6 +67,8 @@ const emit = defineEmits<{
   'update:activeZone': [zone: InstrumentZoneId]
   'update:tuningOpen': [open: boolean]
 }>()
+
+const isCrystal = useCrystalThemeActive()
 
 function cloneAppearanceDraft() {
   const base = { ...defaultIslandAppearance(), ...state.ui.islandAppearance }
@@ -544,7 +549,18 @@ defineExpose({
         <div class="set-row">
           <label class="set-label" for="island-scale-range">显示缩放</label>
           <div class="slider-wrap">
+            <LiquidGlassSlider
+              v-if="isCrystal"
+              v-model="appearance.scale"
+              :min="75"
+              :max="125"
+              :step="5"
+              size="sm"
+              aria-label="显示缩放"
+              :aria-valuetext="`${appearance.scale}%`"
+            />
             <input
+              v-else
               id="island-scale-range"
               v-model.number="appearance.scale"
               class="scale-range"
@@ -722,7 +738,18 @@ defineExpose({
 
         <div class="tuning-footer">
           <span v-if="failed && feedback" class="error-inline">{{ feedback }}</span>
-          <button type="button" class="btn btn-sm" :disabled="saving" @click="restore">
+          <div v-if="isCrystal" class="crystal-restore-slide">
+            <LiquidGlassSlideConfirm
+              label="右滑恢复默认"
+              pending-label="恢复中"
+              success-label="已恢复"
+              tone="accent"
+              compact
+              :disabled="saving"
+              @confirm="restore"
+            />
+          </div>
+          <button v-else type="button" class="btn btn-sm" :disabled="saving" @click="restore">
             恢复默认
           </button>
         </div>
@@ -864,6 +891,11 @@ defineExpose({
   margin-top: 8px;
   padding-top: 10px;
   border-top: 1px solid var(--w-line, var(--line));
+}
+
+.crystal-restore-slide {
+  width: 192px;
+  flex: none;
 }
 
 .error-inline {
