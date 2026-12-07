@@ -1,17 +1,17 @@
 <script setup lang="ts">
 /**
- * GlassLensExact — 官网 bilalgursen/liquid-glass `glass-lens.tsx` 的 1:1 Vue 3 忠实翻译版。
+ * GlassLensExact — 官网 bilalgursen/liquid-glass `glass-lens.tsx` 的 Vue 3 精调版（常驻通透玻璃态）。
  *
- * 完整保留原版全部物理常数、光学常数与完整交互：
+ * 在完整保留原版物理与光学常数的前提下，将选中静止态升级为常驻清透液态玻璃折射透镜：
  * - OPTION_UNITS = 80, OPTICS = (80 * 1.35) / 120 = 0.9
- * - TRAVEL_W = 0.12 (+12%), TRAVEL_H = 0.35 (+35%)
- * - HOLD = 100ms, GRACE = 80ms
- * - 完整支持：点击平滑穿越折射、原地按住打开透镜拖动选区、按住未选中项长按/拖动芽生玻璃透镜、
- *   松手归位微光（engine.light）、周边环境反射（drawAround）与对比度感知文字着墨（through）。
- * - 独立于应用主题门控，任意主题下始终 100% 启用真实 WebGL2 透镜渲染；卸载时彻底注销视图。
+ * - TRAVEL_W = 0.12 (+12%), TRAVEL_H = 0.35 (+35%), HOLD = 100ms
+ * - WebGL2 可用时常驻清透玻璃态（frost = 0），永不回退不透明实白底；仅在 WebGL2 不可用时交回 CSS 兜底。
+ * - 静止落位时自然贴合选中项并自动停帧（0% GPU 休眠），保持最后一帧清透玻璃画面不清空；
+ *   按下 / 拖动 / 点击切换时触发原版弹簧膨胀折射与归位微光，收敛后平滑回落到静止清透玻璃态。
+ * - 背景切换（浅底 / 深底 / 渐变彩底）、窗口 resize 或外部主题变化时自动重拍真实底层与周边环境并即时重绘。
  */
 import { nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
-import { drawAround } from '@/lib/liquidGlass/vendor/dom-snapshot'
+import { drawAround, drawDom } from '@/lib/liquidGlass/vendor/dom-snapshot'
 import {
   SPRINGS,
   clamp,
@@ -43,7 +43,6 @@ const OPTICS = (OPTION_UNITS * 1.35) / 120
 const TRAVEL_W = 0.12
 const TRAVEL_H = 0.35
 const HOLD = 100
-const GRACE = 80
 
 type Box = { x: number; y: number; w: number; h: number; r: number | null }
 
@@ -174,6 +173,7 @@ function paintOptions(
 
 const canvasRef = useTemplateRef<HTMLCanvasElement>('canvas')
 let syncRef: ((slide: boolean) => void) | null = null
+let refreshRef: (() => void) | null = null
 let cleanup: (() => void) | null = null
 
 function setup() {
@@ -194,17 +194,16 @@ function setup() {
   const isReduced = () => reduced.matches || document.documentElement.dataset.reducedMotion === '1'
 
   let target: Box | null = null
-  let active = false
+  /** 弹簧或手势是否处于活动状态（false 时 step 返回 false，实现静止 0% GPU 休眠但保留画布）。 */
+  let animating = false
   let pressed = false
   let finger = -1
   let byKey = false
   let dragX: number | null = null
   let dragY: number | null = null
-  let apart = false
-  let leaving = false
   let holdTimer = 0
-  let graceTimer = 0
-  let fade: Animation | null = null
+  let settleColorTimer = 0
+  let deferredRefreshTimer = 0
   let color: Rgb = [1, 1, 1]
   let surface: Rgb = [1, 1, 1]
   let selectedColor = '#171717'
@@ -228,7 +227,6 @@ function setup() {
   const mh: Spring = { x: 0, v: 0 }
   const mr: Spring = { x: 0, v: 0 }
   const press: Spring = { x: 0, v: 0 }
-  const bud: Spring = { x: 1, v: 0 }
 
   const place = (b: Box) => {
     mx.x = b.x
@@ -259,31 +257,47 @@ function setup() {
     return best
   }
 
-  let colorCheckTimer = 0
-  const stop = () => {
-    active = false
+  /** 读取当前选中项文字颜色（优先使用显式 CSS 变量，避免滑行态淡色干扰）。 */
+  const readSelectedInk = (el: Element) => {
+    const st = getComputedStyle(el)
+    const token = st.getPropertyValue('--gt-selected-ink').trim()
+    return token || st.color
+  }
+
+  /**
+   * 弹簧与交互全部收敛后进入静止休眠态：
+   * - 不清空 canvas、不移除 data-glass-ready，让最后一帧清透液态玻璃透镜常驻显示；
+   * - 将 animating 置为 false，使引擎不再继续调度 rAF（0% GPU 休眠）。
+   */
+  const settle = () => {
+    animating = false
     press.x = press.v = 0
-    apart = leaving = false
-    bud.x = 1
-    bud.v = 0
-    fade?.cancel()
-    fade = null
     if (target) place(target)
     delete root.dataset.glassMoving
     delete root.dataset.glassTraveling
-    view.dirty = true
-    clearTimeout(colorCheckTimer)
-    colorCheckTimer = window.setTimeout(() => {
+    clearTimeout(settleColorTimer)
+    settleColorTimer = window.setTimeout(() => {
       const el = root.querySelector('[data-glass-highlight]')?.parentElement
-      if (!active && el) selectedColor = getComputedStyle(el).color
-    }, 400)
+      if (!animating && el) {
+        const nextInk = readSelectedInk(el)
+        if (nextInk !== selectedColor) {
+          selectedColor = nextInk
+          view.dirty = true
+          view.repaint = true
+          engine.wake()
+        }
+      }
+    }, 120)
   }
 
   let wasTraveling = false
-  const start = () => {
-    if (active || !target) return
-    place(target)
-    active = true
+  const startMotion = () => {
+    if (!target) return
+    if (!animating) {
+      place(target)
+      animating = true
+    }
+    root.dataset.glassMoving = ''
   }
 
   const view: GlassView = {
@@ -292,9 +306,12 @@ function setup() {
     dirty: false,
     visible: true,
     step: (dt, still) => {
-      if (!active || !target) return false
+      if (!target) return false
+      if (!animating) return false
       if (still) {
-        stop()
+        settle()
+        view.dirty = true
+        view.repaint = true
         return false
       }
       let goal: Box = target
@@ -305,8 +322,6 @@ function setup() {
           const xs = all.map((o) => o.x)
           goal = { x: clamp(dragX, Math.min(...xs), Math.max(...xs)), y: near.y, w: near.w, h: near.h, r: target.r }
         }
-      } else if (apart) {
-        goal = { x: mx.x, y: my.x, w: mw.x, h: mh.x, r: target.r }
       }
       const spring = dragX !== null ? SPRINGS.drag : SPRINGS.slide
       const a = stepSpring(mx, goal.x, spring, dt)
@@ -315,40 +330,38 @@ function setup() {
       const d = stepSpring(mh, goal.h, spring, dt)
       const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt)
       const traveling = dragX === null && Math.hypot(mx.x - goal.x, my.x - goal.y) > target.w * 0.06
-      if (wasTraveling && !traveling && !pressed && !apart && !leaving) engine.light(view, { brief: true })
+      if (wasTraveling && !traveling && !pressed) engine.light(view, { brief: true })
       wasTraveling = traveling
-      const open = pressed || traveling || apart
-      if (!open || leaving) delete root.dataset.glassTraveling
-      else if ('glassMoving' in root.dataset) root.dataset.glassTraveling = ''
+      const open = pressed || traveling
+      if (!open) delete root.dataset.glassTraveling
+      else root.dataset.glassTraveling = ''
       const e = stepSpring(press, open ? 1 : 0, SPRINGS.press, dt)
-      const g = stepSpring(bud, leaving ? 0 : 1, SPRINGS.press, dt)
-      if (leaving && bud.x < 0.02) {
-        stop()
+      const moving = a || b || c || d || e || f
+      if (!moving && !pressed && !engine.lit(view)) {
+        settle()
+        // 再补一帧将最终静止对齐后的清透态定格在画布上，随后彻底休眠
+        view.repaint = true
         return false
       }
-      const moving = a || b || c || d || e || f || g
-      if (!moving && !pressed && !apart && !engine.lit(view)) stop()
-      return moving
+      return moving || pressed
     },
     lens: () => {
-      if (!active || !target) return null
-      const s = clamp(bud.x, 0, 1.15)
-      if (s < 0.02) return null
+      if (!target) return null
       const p = clamp(press.x, -0.12, 1.15)
       const pc = clamp(press.x)
-      const frost = 1 - pc
       const padX = 16
       const tall = Math.max(target.h, mh.x)
       const padTop = Math.round(tall * 0.3 + 6)
       const padBottom = Math.round(tall * 1.1 + 8)
       const box = root.getBoundingClientRect()
-      const unit = (mh.x / OPTION_UNITS) * s
+      const unit = mh.x / OPTION_UNITS
       const swell = 1 + TRAVEL_H * p
-      const hx = (mw.x / 2) * (1 + TRAVEL_W * p) * s
-      const hy = (mh.x / 2) * swell * s
-      const bevel = lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
+      const hx = (mw.x / 2) * (1 + TRAVEL_W * p)
+      const hy = (mh.x / 2) * swell
+      // 静止态常驻清透玻璃倒角（54 * OPTICS），按下/拖动时升至原版满额（62 * OPTICS）
+      const bevel = lerp(54 * OPTICS, 62 * OPTICS, pc)
       const pill = target.r === null
-      const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy)
+      const radius = pill ? 999 : Math.min(mr.x * swell, hx, hy)
       return {
         left: -padX,
         top: -padTop,
@@ -363,28 +376,54 @@ function setup() {
         bodyX: 0,
         bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
         band: pill ? undefined : bevel * 0.35,
-        shadow: 0.12 * lerp(0.55, 1, pc),
-        shadowSoftness: 34 * OPTICS * lerp(0.6, 1, pc),
-        shadowOffset: 22 * OPTICS * lerp(0.5, 1, pc),
-        strength: pc,
+        // 静止态保留轻盈悬浮阴影与完整镜面菲涅尔亮边，拖动时再抬升层次感
+        shadow: 0.12 * lerp(0.74, 1, pc),
+        shadowSoftness: 34 * OPTICS * lerp(0.78, 1, pc),
+        shadowOffset: 22 * OPTICS * lerp(0.62, 1, pc),
+        strength: lerp(0.9, 1, pc),
         color,
         surface,
         edgeClear: 0,
         refraction: {
           paint: (back, front) => {
+            const paintBox = {
+              left: box.left - padX,
+              top: box.top - padTop,
+              width: root.offsetWidth + 2 * padX,
+              height: root.offsetHeight + padTop + padBottom,
+            }
+            // 先捕获宿主背后的真实舞台底板（浅底 / 深底 / 渐变彩底），跳过自身避免重复绘制
+            drawDom(back, document.body, {
+              origin: paintBox,
+              region: {
+                left: paintBox.left,
+                top: paintBox.top,
+                right: paintBox.left + paintBox.width,
+                bottom: paintBox.top + paintBox.height,
+              },
+              skip: (el) => el === root || el === canvas || el.hasAttribute('data-glass-skip'),
+              onStale: () => {
+                view.dirty = true
+                engine.wake()
+              },
+            })
+            back.save()
             back.translate(padX, padTop)
             front.translate(padX, padTop)
             paintOptions(back, front, root, selectedColor, through, () => {
               view.dirty = true
               engine.wake()
             })
+            back.restore()
           },
-          refract: lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
-          magnify: 0.12 * pc,
-          dispersion: 0.12 * pc,
-          blurCenter: lerp(0.35, 4, frost),
-          blurEdge: lerp(2.2, 4, frost),
-          frost,
+          // 静止态保持同款清透折射光学配方（中心文字锐利可读，边缘折射轮廓清晰），拖动时拉满膨胀放大
+          refract: lerp(28, 37, pc) * OPTICS,
+          magnify: lerp(0.035, 0.12, pc),
+          dispersion: lerp(0.09, 0.12, pc),
+          blurCenter: lerp(0.14, 0.35, pc),
+          blurEdge: lerp(1.65, 2.2, pc),
+          // 永远保持 frost = 0：不回退不透明实白底，常驻清透液态玻璃与环境反射
+          frost: 0,
         },
         cursorLight: true,
         pointerLight: true,
@@ -416,17 +455,22 @@ function setup() {
       }
     },
     drawn: () => {
-      if (!active || 'glassMoving' in root.dataset) return
-      root.dataset.glassMoving = ''
-      root.dataset.glassTraveling = ''
+      if (!target) return
+      // 首帧真实清透透镜上屏后立刻隐藏静态白底兜底
+      if (!('glassReady' in root.dataset)) root.dataset.glassReady = ''
+      if (animating && !('glassMoving' in root.dataset)) root.dataset.glassMoving = ''
     },
     lost: () => {
       clearTimeout(holdTimer)
-      clearTimeout(graceTimer)
+      clearTimeout(settleColorTimer)
+      clearTimeout(deferredRefreshTimer)
       pressed = false
       finger = -1
       dragX = dragY = null
-      stop()
+      animating = false
+      delete root.dataset.glassReady
+      delete root.dataset.glassMoving
+      delete root.dataset.glassTraveling
     },
   }
 
@@ -444,7 +488,7 @@ function setup() {
     const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
     track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
     const st = getComputedStyle(el)
-    if (!active) selectedColor = st.color
+    selectedColor = readSelectedInk(el)
     let r = cornerOf(hl, b.width, b.height)
     if (st.overflowX !== 'visible' || st.overflowY !== 'visible') r = Math.max(r, cornerOf(el, b.width, b.height))
     const w = b.width
@@ -452,36 +496,80 @@ function setup() {
     return { x: b.left - a.left + w / 2, y: b.top - a.top + h / 2, w, h, r: r >= Math.min(w, h) / 2 - 0.5 ? null : r }
   }
 
+  /**
+   * 主动重测几何与底层配色，并强制重拍真实背景（drawDom）与周边反射（drawAround）后重绘一帧。
+   * 适用于测试台切换浅底/深底/彩底、窗口 resize 或外部全局主题切换。
+   */
+  const refreshBackdrop = (withFollowUp = false) => {
+    const next = measure()
+    if (next) {
+      target = next
+      if (!animating) place(next)
+    }
+    view.dirty = true
+    view.repaint = true
+    engine.wake()
+    if (withFollowUp) {
+      clearTimeout(deferredRefreshTimer)
+      // 兜底应对外部主题带 CSS 过渡的场景，过渡落定后再补采一次确保无旧底色残留
+      deferredRefreshTimer = window.setTimeout(() => {
+        const latest = measure()
+        if (latest) {
+          target = latest
+          if (!animating) place(latest)
+        }
+        view.dirty = true
+        view.repaint = true
+        engine.wake()
+      }, 240)
+    }
+  }
+
   const sync = (slide: boolean) => {
-    const keepColor = selectedColor
     const old = target
     const next = measure()
+    if (!next) {
+      target = null
+      animating = false
+      delete root.dataset.glassReady
+      delete root.dataset.glassMoving
+      delete root.dataset.glassTraveling
+      view.dirty = true
+      engine.wake()
+      return
+    }
     const same =
-      !!next &&
       !!old &&
       Math.abs(next.x - old.x) < 0.5 &&
       Math.abs(next.y - old.y) < 0.5 &&
       Math.abs(next.w - old.w) < 0.5 &&
       Math.abs(next.h - old.h) < 0.5 &&
       next.r === old.r
-    if (same) return
-    if (apart) {
-      apart = leaving = false
-      clearTimeout(graceTimer)
-      fade?.cancel()
-      fade = null
-    }
-    if (!slide || byKey || !next || !old || !view.visible || isReduced()) {
-      target = next
-      if (active && !pressed) stop()
+    if (same) {
+      // 几何未变时也刷新底色/文字色并重绘一帧，避免主题或文字变更后画面陈旧
+      view.dirty = true
+      view.repaint = true
+      engine.wake()
       return
     }
-    selectedColor = keepColor
-    start()
+    if (!slide || byKey || !old || !view.visible || isReduced()) {
+      target = next
+      if (!pressed) {
+        place(next)
+        settle()
+      }
+      view.dirty = true
+      view.repaint = true
+      engine.wake()
+      return
+    }
+    startMotion()
     target = next
+    view.dirty = true
     engine.wake()
   }
   syncRef = sync
+  refreshRef = () => refreshBackdrop(true)
   sync(false)
 
   let downX = 0
@@ -489,35 +577,15 @@ function setup() {
   let moved = false
   const localX = (e: PointerEvent) => e.clientX - root.getBoundingClientRect().left
 
-  const appear = () => {
+  /** 按住未选中项超时或产生拖拽时，直接将常驻清透透镜拉向指针并膨胀跟随。 */
+  const engageDrag = () => {
     holdTimer = 0
-    if (!pressed || active || !target || !view.visible) return
+    if (!pressed || !target || !view.visible) return
     const x = dragX ?? downX
-    const near = nearest(x, downY)
-    if (!near) return
-    const xs = options().map((o) => o.x)
-    place({ x: clamp(x, Math.min(...xs), Math.max(...xs)), y: near.y, w: near.w, h: near.h, r: target.r })
-    bud.x = bud.v = 0
-    press.x = 1
-    press.v = 0
-    apart = active = true
     dragX = x
     dragY = downY
-    const hl = root.querySelector('[data-glass-highlight]')
-    fade =
-      hl?.animate([{ opacity: getComputedStyle(hl).opacity }, { opacity: 0 }], {
-        duration: 140,
-        easing: 'ease-out',
-        fill: 'both',
-      }) ?? null
-    engine.wake()
-  }
-
-  const leave = () => {
-    graceTimer = 0
-    if (!apart || pressed) return
-    leaving = true
-    fade?.reverse()
+    startMotion()
+    root.dataset.glassTraveling = ''
     engine.wake()
   }
 
@@ -527,9 +595,12 @@ function setup() {
     if (!moved && Math.abs(x - downX) < 4) return
     moved = true
     dragX = x
+    dragY = e.clientY - root.getBoundingClientRect().top
     if (holdTimer) {
       clearTimeout(holdTimer)
-      appear()
+      engageDrag()
+    } else if (!animating) {
+      startMotion()
     }
     engine.wake()
   }
@@ -548,16 +619,10 @@ function setup() {
       if (near && !near.el.querySelector('[data-glass-highlight]')) {
         near.el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
         near.el.click()
-      } else {
-        apart = false
       }
     }
-    if (apart) {
-      if (e.type === 'pointercancel') leave()
-      else graceTimer = window.setTimeout(leave, GRACE)
-    }
     dragX = dragY = null
-    engine.wake()
+    if (animating) engine.wake()
   }
 
   const onDown = (e: PointerEvent) => {
@@ -566,22 +631,27 @@ function setup() {
     const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
     if (!option) return
     clearTimeout(holdTimer)
-    clearTimeout(graceTimer)
-    if (leaving) stop()
-    // 按下前实时重测表面与色板，兼容测试台背景色实时切换
+    // 按下前实时重测表面与色板，确保背景切换后交互即时准确
     const fresh = measure()
-    if (fresh && !active) target = fresh
+    if (fresh && !animating) {
+      target = fresh
+      place(fresh)
+    }
     pressed = true
     finger = e.pointerId
     moved = false
     downX = localX(e)
     downY = e.clientY - root.getBoundingClientRect().top
     const other =
-      !active &&
       !option.querySelector('[data-glass-highlight]') &&
       !option.matches(':disabled, [aria-disabled="true"], [data-disabled]')
-    if (other) holdTimer = window.setTimeout(appear, HOLD)
-    else start()
+    if (other) {
+      // 短按未选中项留给 click 触发完整飞跃滑行；长按超过 HOLD 或开始拖动则直接拉起透镜跟手
+      holdTimer = window.setTimeout(engageDrag, HOLD)
+    } else {
+      startMotion()
+      root.dataset.glassTraveling = ''
+    }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
@@ -592,36 +662,68 @@ function setup() {
     byKey = true
   }
 
+  const onViewportResize = () => {
+    if (!animating) refreshBackdrop(false)
+  }
+
   root.addEventListener('pointerdown', onDown)
   root.addEventListener('keydown', onKey, { capture: true })
+  window.addEventListener('resize', onViewportResize, { passive: true })
   const touchAction = root.style.touchAction
   root.style.touchAction = 'pan-y'
   const io = new IntersectionObserver(([entry]) => {
+    const becameVisible = !view.visible && entry.isIntersecting
     view.visible = entry.isIntersecting
+    if (becameVisible) refreshBackdrop(false)
   })
   io.observe(root)
   const ro = new ResizeObserver(() => {
-    if (!active) sync(false)
+    if (!animating) refreshBackdrop(false)
   })
   ro.observe(root)
+
+  // 自动感知外部全局主题或测试台背景类名变化，触发即时背景重拍与重绘
+  const stageEl = root.closest('.lg-stage') ?? root.parentElement
+  const mo = new MutationObserver(() => {
+    refreshBackdrop(true)
+  })
+  mo.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'class', 'style'],
+  })
+  mo.observe(root, {
+    attributes: true,
+    attributeFilter: ['class', 'style'],
+  })
+  if (stageEl && stageEl !== document.documentElement && stageEl !== root) {
+    mo.observe(stageEl, {
+      attributes: true,
+      attributeFilter: ['class', 'style'],
+    })
+  }
+
   engine.add(view)
+  refreshBackdrop(false)
 
   cleanup = () => {
     engine.remove(view)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     io.disconnect()
     ro.disconnect()
+    mo.disconnect()
     root.removeEventListener('pointerdown', onDown)
     root.removeEventListener('keydown', onKey, { capture: true })
+    window.removeEventListener('resize', onViewportResize)
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onUp)
     clearTimeout(holdTimer)
-    clearTimeout(graceTimer)
-    clearTimeout(colorCheckTimer)
-    fade?.cancel()
+    clearTimeout(settleColorTimer)
+    clearTimeout(deferredRefreshTimer)
     root.style.touchAction = touchAction
     syncRef = null
+    refreshRef = null
+    delete root.dataset.glassReady
     delete root.dataset.glassMoving
     delete root.dataset.glassTraveling
     releaseGlassTestLab()
@@ -651,10 +753,10 @@ watch(
   },
 )
 
-/** 供父组件在切换测试背景明暗时主动重采样轨道与表面颜色。 */
+/** 供父组件在切换测试背景明暗或尺寸时主动重拍背景并重绘静止清透透镜。 */
 function remeasure() {
   void nextTick(() => {
-    syncRef?.(false)
+    refreshRef?.()
   })
 }
 

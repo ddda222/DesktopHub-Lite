@@ -58,8 +58,8 @@ watch([backdrop, sizeTab], () => {
   <section class="lg-test-wrap" aria-label="Liquid Glass 官网组件 1:1 翻译测试">
     <div class="lg-test-header">
       <div class="lg-test-title">
-        <strong>GlassTabs · 官网 1:1 原版翻译</strong>
-        <span>点击切换，或按住滑块左右拖动穿越选项，观察原版 WebGL2 透镜折射放大与回弹</span>
+        <strong>GlassTabs · 常驻通透液态玻璃透镜</strong>
+        <span>选中态常驻清透折射玻璃透镜，点击或按住左右拖动触发果冻膨胀与折射穿越</span>
       </div>
       <div class="lg-test-controls">
         <div class="lg-pill-group" role="group" aria-label="控件尺寸">
@@ -206,7 +206,6 @@ watch([backdrop, sizeTab], () => {
   border-radius: 18px;
   border: 1px solid var(--line);
   overflow: visible;
-  transition: background-color 200ms ease, color 200ms ease;
 }
 
 .lg-stage.stage-light {

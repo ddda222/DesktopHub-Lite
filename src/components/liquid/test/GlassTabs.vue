@@ -220,6 +220,7 @@ defineExpose({
   pointer-events: none;
 }
 
+.glass-tabs-root[data-glass-ready] .glass-tabs-highlight,
 .glass-tabs-root[data-glass-moving] .glass-tabs-highlight {
   opacity: 0;
 }
