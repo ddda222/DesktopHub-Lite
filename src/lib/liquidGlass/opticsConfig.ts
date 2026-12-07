@@ -29,7 +29,13 @@ export interface GlassOpticsConfig {
   frost: number
   /** 底部焦散倍率（tune.caustic：0 = 关闭，1 = 默认） */
   caustic: number
+  /** 设置窗丝纸焦散水光背景强度（0.4 ~ 2.5，默认 1.1） */
+  causticIntensity: number
+  /** 设置窗丝纸焦散水光背景流速（0.3 ~ 3.5，默认 1.6） */
+  causticSpeed: number
 }
+
+export type GlassCoreOpticsConfig = Omit<GlassOpticsConfig, 'causticIntensity' | 'causticSpeed'>
 
 export type GlassOpticsPresetId = 'locked' | 'official' | 'pure' | 'soft'
 
@@ -37,11 +43,11 @@ export interface GlassOpticsPreset {
   id: GlassOpticsPresetId
   label: string
   description: string
-  values: Readonly<GlassOpticsConfig>
+  values: Readonly<GlassCoreOpticsConfig>
 }
 
-export interface GlassOpticsSliderSpec {
-  key: keyof GlassOpticsConfig
+export interface GlassOpticsSliderSpec<K extends keyof GlassOpticsConfig = keyof GlassOpticsConfig> {
+  key: K
   label: string
   hint: string
   min: number
@@ -63,6 +69,20 @@ export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
   magnify: 0.125,
   frost: 0,
   caustic: 1,
+  causticIntensity: 1.1,
+  causticSpeed: 1.6,
+}
+
+/** 8 项核心玻璃控件默认值（供预设比对与套用，切换质感预设时不打乱背景水光流速）。 */
+const CORE_DEFAULT_OPTICS: Readonly<Omit<GlassOpticsConfig, 'causticIntensity' | 'causticSpeed'>> = {
+  refract: DEFAULT_GLASS_OPTICS.refract,
+  dispersion: DEFAULT_GLASS_OPTICS.dispersion,
+  mirror: DEFAULT_GLASS_OPTICS.mirror,
+  specular: DEFAULT_GLASS_OPTICS.specular,
+  bevel: DEFAULT_GLASS_OPTICS.bevel,
+  magnify: DEFAULT_GLASS_OPTICS.magnify,
+  frost: DEFAULT_GLASS_OPTICS.frost,
+  caustic: DEFAULT_GLASS_OPTICS.caustic,
 }
 
 /** 内置 4 组快捷光学预设，供测试台与未来设置页直接消费。 */
@@ -71,7 +91,7 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
     id: 'locked',
     label: '默认 · 定版',
     description: '均衡通透折弯与清晰凸镜微放大，无多余发灰',
-    values: { ...DEFAULT_GLASS_OPTICS },
+    values: { ...CORE_DEFAULT_OPTICS },
   },
   {
     id: 'official',
@@ -121,7 +141,7 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
 ]
 
 /** 8 项手动滑块定义，统一约束上下限与展示精度。 */
-export const GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec[] = [
+export const GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec<keyof GlassCoreOpticsConfig>[] = [
   { key: 'refract', label: '边缘折射强度', hint: '调低减少上下边文字碎影', min: 0, max: 48, step: 1, digits: 0 },
   { key: 'dispersion', label: '彩虹色散', hint: '归 0 彻底消除彩色锯齿点', min: 0, max: 0.3, step: 0.005, digits: 3 },
   { key: 'mirror', label: '边缘环境反光', hint: '周围色彩与文字镜像强度', min: 0, max: 2, step: 0.05, digits: 2 },
@@ -130,6 +150,18 @@ export const GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec[] = [
   { key: 'magnify', label: '中心放大率', hint: '中间凸透镜微放大倍率', min: 0, max: 0.2, step: 0.005, digits: 3 },
   { key: 'frost', label: '轻微磨砂（Frost）', hint: '柔化边缘锯齿、保持通透', min: 0, max: 0.5, step: 0.01, digits: 2 },
   { key: 'caustic', label: '底部焦散', hint: '底边暖光亮斑聚集强度', min: 0, max: 2.2, step: 0.05, digits: 2 },
+]
+
+/** 设置窗丝纸焦散水光背景专属滑块（接在设置页「光学微调」末尾，短标签零冗余）。 */
+export const GLASS_BACKDROP_SLIDERS: readonly GlassOpticsSliderSpec[] = [
+  { key: 'causticIntensity', label: '焦散强度', hint: '丝纸水光细丝与星芒明暗', min: 0.4, max: 2.5, step: 0.05, digits: 2 },
+  { key: 'causticSpeed', label: '焦散流速', hint: '水波漂移与波动速率', min: 0.3, max: 3.5, step: 0.05, digits: 2 },
+]
+
+/** 全量可调节光学滑块清单（8 项玻璃核心 + 2 项丝纸焦散背景）。 */
+export const ALL_GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec[] = [
+  ...GLASS_OPTICS_SLIDERS,
+  ...GLASS_BACKDROP_SLIDERS,
 ]
 
 /** 将任意外部输入安全裁剪至合法光学区间。 */
@@ -146,6 +178,8 @@ export function sanitizeGlassOptics(input?: Partial<GlassOpticsConfig> | null): 
     magnify: num(src.magnify, DEFAULT_GLASS_OPTICS.magnify, 0, 0.28),
     frost: num(src.frost, DEFAULT_GLASS_OPTICS.frost, 0, 0.6),
     caustic: num(src.caustic, DEFAULT_GLASS_OPTICS.caustic, 0, 2.5),
+    causticIntensity: num(src.causticIntensity, DEFAULT_GLASS_OPTICS.causticIntensity, 0.4, 2.5),
+    causticSpeed: num(src.causticSpeed, DEFAULT_GLASS_OPTICS.causticSpeed, 0.3, 3.5),
   }
 }
 
@@ -169,7 +203,7 @@ let applyingRemoteSync = false
 function applyRemoteOptics(payload: Partial<GlassOpticsConfig> | null | undefined): void {
   if (!payload) return
   const next = sanitizeGlassOptics(payload)
-  const changed = GLASS_OPTICS_SLIDERS.some((spec) => Math.abs(glassOptics[spec.key] - next[spec.key]) > 1e-4)
+  const changed = ALL_GLASS_OPTICS_SLIDERS.some((spec) => Math.abs(glassOptics[spec.key] - next[spec.key]) > 1e-4)
   if (!changed) return
   applyingRemoteSync = true
   Object.assign(glassOptics, next)
@@ -239,7 +273,7 @@ export function resetGlassOptics(): void {
 
 /** 更新单项光学参数并自动裁剪至合法范围。 */
 export function setGlassOpticValue(key: keyof GlassOpticsConfig, value: number): void {
-  const spec = GLASS_OPTICS_SLIDERS.find((item) => item.key === key)
+  const spec = ALL_GLASS_OPTICS_SLIDERS.find((item) => item.key === key)
   if (!spec || !Number.isFinite(value)) return
   glassOptics[key] = clamp(value, spec.min, spec.max)
 }
@@ -262,6 +296,8 @@ export function serializeGlassOptics(cfg: GlassOpticsConfig = glassOptics): stri
       magnify: Number(cfg.magnify.toFixed(3)),
       frost: Number(cfg.frost.toFixed(2)),
       caustic: Number(cfg.caustic.toFixed(2)),
+      causticIntensity: Number(cfg.causticIntensity.toFixed(2)),
+      causticSpeed: Number(cfg.causticSpeed.toFixed(2)),
     },
     null,
     2,

@@ -12,10 +12,12 @@ import AppLogo from '@/components/AppLogo.vue'
 import InlineToastBar from '@/components/InlineToastBar.vue'
 import MotionSaveButton from '@/components/MotionSaveButton.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
+import CrystalCausticBackdrop from '@/components/liquid/CrystalCausticBackdrop.vue'
 import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
+import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { gsap, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -566,6 +568,15 @@ onBeforeUnmount(() => {
     @keydown="handleKeys"
   >
     <div ref="windowEl" class="win" role="dialog" :aria-modal="!props.standalone" aria-labelledby="settings-title">
+      <!-- 流晶主题全窗唯一连贯丝纸焦散水光底层画布（跨越侧边栏与右侧主区无缝流动） -->
+      <div v-if="isCrystal" class="crystal-win-caustic" aria-hidden="true">
+        <CrystalCausticBackdrop
+          variant="light"
+          :intensity="glassOptics.causticIntensity"
+          :speed="glassOptics.causticSpeed"
+        />
+      </div>
+
       <!-- 左侧边栏：清爽单层、柔和中性灰高亮 -->
       <aside class="sidebar">
         <div class="window-brand" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">

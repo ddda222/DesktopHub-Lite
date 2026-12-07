@@ -534,26 +534,37 @@
   border-color: rgba(29, 78, 216, 0.3);
 }
 
-/* 设置窗明亮微彩光学画布 + 轻透白玻璃分层卡片 */
+/* 设置窗全窗连贯丝纸焦散水光底层 + 侧边栏与主区无缝透光分层 */
 :root[data-theme='crystal'] .settings-ui .win,
 :root[data-theme='crystal'] .settings-ui.is-standalone {
-  background-color: #f2f5fb;
+  background-color: #f8f9fb;
   background-image:
-    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.16), transparent 44%),
-    radial-gradient(circle at 86% 16%, rgba(167, 139, 250, 0.14), transparent 46%),
-    radial-gradient(circle at 52% 92%, rgba(244, 114, 182, 0.1), transparent 48%),
-    linear-gradient(155deg, #f8fafd 0%, #edf2fa 100%);
+    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.1), transparent 44%),
+    radial-gradient(circle at 86% 16%, rgba(167, 139, 250, 0.08), transparent 46%),
+    linear-gradient(155deg, #f8f9fb 0%, #f1f5fb 100%);
 }
 
 :root[data-theme='crystal'] .settings-ui .win {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
     0 18px 46px rgba(15, 23, 42, 0.14);
 }
 
+:root[data-theme='crystal'] .settings-ui .crystal-win-caustic {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 :root[data-theme='crystal'] .settings-ui .sidebar {
-  background: rgba(255, 255, 255, 0.56);
-  backdrop-filter: blur(18px) saturate(140%);
+  position: relative;
+  z-index: 1;
+  /* 极清透微雾层且不加高斯糊化，让底层丝纸焦散光丝从左侧边栏无缝连贯流向右半屏 */
+  background: rgba(255, 255, 255, 0.24);
+  backdrop-filter: none;
   border-right-color: rgba(15, 23, 42, 0.08);
   /* 侧边栏横向允许清透液态玻璃透镜微膨胀展示，不被裁边 */
   overflow-x: visible;
@@ -613,13 +624,19 @@
 }
 
 :root[data-theme='crystal'] .settings-ui .main {
+  position: relative;
+  z-index: 1;
   background: transparent;
 }
 
 :root[data-theme='crystal'] .settings-ui .main-head {
-  background: rgba(255, 255, 255, 0.38);
-  backdrop-filter: blur(12px) saturate(135%);
+  background: rgba(255, 255, 255, 0.22);
+  backdrop-filter: none;
   border-bottom-color: rgba(15, 23, 42, 0.075);
+}
+
+:root[data-theme='crystal'] .settings-ui .content {
+  background: transparent;
 }
 
 :root[data-theme='crystal'] .settings-ui .capture-hidden-badge {
@@ -631,10 +648,10 @@
 
 :root[data-theme='crystal'] .settings-ui .list-box,
 :root[data-theme='crystal'] .settings-ui .card {
-  background: rgba(255, 255, 255, 0.68);
-  border-color: rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(15, 23, 42, 0.085);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
     0 2px 10px rgba(15, 23, 42, 0.04);
   /* 允许清透液态玻璃透镜与开关/滑块鼓胀完整展示，不被列表盒裁边 */
   overflow: visible;

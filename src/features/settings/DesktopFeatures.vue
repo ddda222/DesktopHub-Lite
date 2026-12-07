@@ -14,8 +14,8 @@ import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedCo
 import SettingsDisclosure from './SettingsDisclosure.vue'
 import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import {
+  ALL_GLASS_OPTICS_SLIDERS,
   GLASS_OPTICS_PRESETS,
-  GLASS_OPTICS_SLIDERS,
   activeGlassOpticsPreset,
   applyGlassOpticsPreset,
   glassOptics,
@@ -103,7 +103,8 @@ function onCrystalOpticInput(key: GlassOpticsSliderSpec['key'], event: Event): v
 }
 
 function formatCrystalOptic(spec: GlassOpticsSliderSpec): string {
-  return glassOptics[spec.key].toFixed(spec.digits)
+  const formatted = glassOptics[spec.key].toFixed(spec.digits)
+  return spec.key === 'causticSpeed' ? `${formatted}×` : formatted
 }
 
 function cloneAppearanceDraft() {
@@ -585,7 +586,7 @@ defineExpose({
         :summary="crystalOpticsSummary"
       >
         <div class="crystal-optics-grid">
-          <label v-for="spec in GLASS_OPTICS_SLIDERS" :key="spec.key" class="crystal-optic-item">
+          <label v-for="spec in ALL_GLASS_OPTICS_SLIDERS" :key="spec.key" class="crystal-optic-item">
             <span class="crystal-optic-head">
               <span class="crystal-optic-name">{{ spec.label }}</span>
               <span class="mono-val crystal-optic-num">{{ formatCrystalOptic(spec) }}</span>
