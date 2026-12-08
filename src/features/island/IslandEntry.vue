@@ -63,6 +63,7 @@ import IslandAppLauncher from './components/IslandAppLauncher.vue'
 import IslandContextMenu from './components/IslandContextMenu.vue'
 import CrystalCausticBackdrop from '@/components/liquid/CrystalCausticBackdrop.vue'
 import LiquidGlassCard from '@/components/liquid/LiquidGlassCard.vue'
+import IslandCrystalSplitStretch from '@/components/liquid/IslandCrystalSplitStretch.vue'
 import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liquid/IslandLiquidChargeFill.vue'
 import { buildNotchPath } from './notchPath'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
@@ -159,6 +160,15 @@ const crystalMainTint = computed(() =>
 const crystalExpandedTint = computed(() =>
   Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
 )
+/** 流晶 + split 贴顶分层形态启用官网 GlassSelect(stretch) 液态缩颈拉断展开物理。 */
+const crystalSplitStretchActive = computed(() =>
+  isCrystal.value && isSplit.value && !tucked.value && !motionReduced.value && motionMode.value !== 'flicker'
+)
+/** 缩颈拉断物理进行中时挂起上下两块静态 GlassCard，交由单一 SDF 融汇画布零重影绘制。 */
+const crystalSplitStretching = ref(false)
+watch(crystalSplitStretchActive, active => {
+  if (!active) crystalSplitStretching.value = false
+})
 /** 仅在流晶主题展开且未收线时挂载丝纸焦散水光微层；收起态/细线态彻底卸载，0% GPU 占用。 */
 const showCrystalExpandedCaustic = computed(() => isCrystal.value && expanded.value && !tucked.value)
 const crystalNotchClipPath = computed(() => {
@@ -565,6 +575,7 @@ const interaction = useIslandInteraction({
 const geometry = useIslandGeometry({
   isDesktop, viewport, element, panel, topShellEl, cardShellEl, attentionEl,
   capsuleTextEl, capsuleStatusLabelEl, quickCodeTextEl, chrome, content, ordinaryPaneEl, modeNav, appGridEl,
+  isCrystal, crystalSplitStretchActive,
   variant, islandShape, islandNavLayout, isFloating: layout.isFloating, isNotch, isSplit, isDockedTop, notchAnchor,
   expanded, tucked, suppressed, motionReduced, reducedMotion,
   motionMode, motionPreset: layout.motionPreset, expandMs: layout.expandMs, collapseMs: layout.collapseMs,
@@ -711,8 +722,20 @@ onBeforeUnmount(() => {
         :data-motion="motionMode"
         :data-shape="islandShape"
         :data-nav-layout="islandNavLayout"
-        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
+        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'is-crystal-split-stretching': crystalSplitStretching, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
       >
+        <!-- 流晶（crystal）贴顶分层（split）官网 GlassSelect stretch 液态缩颈拉断物理层 -->
+        <IslandCrystalSplitStretch
+          v-if="crystalSplitStretchActive"
+          :active="crystalSplitStretchActive"
+          :expanded="expanded"
+          :top-shell-el="topShellEl"
+          :card-shell-el="cardShellEl"
+          :card-radius="floatingShellRadius[variant]"
+          :motion-mode="motionMode"
+          @animating-change="crystalSplitStretching = $event"
+          @settled="geometry.onCrystalSplitStretchSettled($event)"
+        />
         <!-- 流晶（crystal）一体壳层真 WebGL2 GlassCard（radial 边缘折射 + 32-tap 螺旋磨砂 + 1.5x 饱和度） -->
         <LiquidGlassCard
           v-if="isCrystal && !isSplit && !tucked"
@@ -820,6 +843,7 @@ onBeforeUnmount(() => {
             :radius="topEarMetrics.bottomCorner"
             :notch-anchor="notchAnchor"
             :moving="geometryMoving || pageSwitching"
+            :suspended="crystalSplitStretching"
             :slack="48"
             except=".island-hit-area"
           />
@@ -966,6 +990,7 @@ onBeforeUnmount(() => {
             :tint="crystalExpandedTint"
             :radius="floatingShellRadius[variant]"
             :moving="geometryMoving || pageSwitching"
+            :suspended="crystalSplitStretching"
             :slack="64"
             except=".island-hit-area"
           />

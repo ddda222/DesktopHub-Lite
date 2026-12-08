@@ -27,6 +27,7 @@ import type { NotchAnchor } from '../notchPath'
 import type { CapsuleStatusView } from './useCapsuleTelemetry'
 import { CLEAR_RESTING_LAYER_PROPS, SPLIT_GAP } from './useIslandLayout'
 import { shouldHideCapsuleTopText } from '../capsuleLayoutRules'
+import { createCrystalMenuGrowController } from '@/lib/liquidGlass/crystalMenuGrow'
 
 export interface DismissDragSession {
   pointerId: number
@@ -77,6 +78,10 @@ export interface UseIslandGeometryOptions {
   modeNav: Ref<HTMLElement | null>
   /** 应用网格容器元素。 */
   appGridEl: Ref<HTMLElement | null>
+  /** 是否处于流晶（crystal）主题。 */
+  isCrystal?: ComputedRef<boolean>
+  /** 流晶贴顶分层（split）是否启用官网 GlassSelect stretch 缩颈拉断物理。 */
+  crystalSplitStretchActive?: ComputedRef<boolean>
   /** 当前外壳主题变体。 */
   variant: Ref<IslandVariant>
   /** 当前外壳形态。 */
@@ -241,6 +246,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     ordinaryPaneEl,
     modeNav,
     appGridEl,
+    isCrystal,
+    crystalSplitStretchActive,
     variant,
     islandShape,
     islandNavLayout,
@@ -340,6 +347,10 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   let contentTween: gsap.core.Tween | null = null
   let paneTween: gsap.core.Tween | null = null
   let navFlipTween: gsap.core.Timeline | null = null
+  /** 流晶一体形态（floating / notch）官网 GlassMenu(grow) 单轮廓单弹簧控制器。 */
+  const crystalMenuGrow = createCrystalMenuGrowController()
+  let lastShellExpanded = expanded.value
+  const lastCollapsedShell = { width: 168, height: 32, radius: 16 }
 
   let geometryTimer: ReturnType<typeof setTimeout> | undefined
   let observer: ResizeObserver | undefined
@@ -454,6 +465,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     geometryTimer = undefined
     const wasStaging = expandStaging
     cancelExpandStaging()
+    crystalMenuGrow.stop()
     geometryShrinking = false
     closingFromExpanded.value = false
     activeMotionEnvelope = null
@@ -573,9 +585,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       geometryShrinking = false
       viewportSize.value = { width: nextWidth, height: nextHeight }
     }
+    const isCrystalPopupMode = Boolean(
+      isCrystal?.value && !tucked.value && !motionReduced.value && motionMode.value !== 'flicker'
+    )
     const durationMs = Math.max(
       expanded.value ? expandMs.value : collapseMs.value,
-      pageSwitching.value ? pageSwitchDuration() : 0
+      pageSwitching.value ? pageSwitchDuration() : 0,
+      isCrystalPopupMode ? 1050 : 0
     )
     geometryTimer = setTimeout(settleGeometry, durationMs + 180)
   }
@@ -924,15 +940,24 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   let skipNextShellTween = false
 
   function runShellResize(): void {
+    const prevExpandedState = lastShellExpanded
+    lastShellExpanded = expanded.value
+    const expandToggled = expanded.value !== prevExpandedState
+
     if (expandStaging) return
     if (skipNextShellTween) {
       skipNextShellTween = false
+      crystalMenuGrow.stop()
       shellTween?.kill()
       shellTween = null
       splitCardTween?.kill()
       splitCardTween = null
       applyShellImmediate()
       return
+    }
+    if (!expandToggled && crystalMenuGrow.isActive()) {
+      // 单弹簧生长中途若仅因内容测量高度微调，直接收敛到最新目标，避免打断弹簧
+      crystalMenuGrow.stop()
     }
     shellTween?.kill()
     shellTween = null
@@ -961,6 +986,40 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         setDirectJumpActive(false)
         applyShellImmediate()
         onShellAnimationComplete()
+        return
+      }
+
+      // 流晶（crystal）+ split 形态：展开/收起交由官网 GlassSelect(stretch) WebGL2 缩颈拉断物理引擎驱动
+      const useCrystalStretch = Boolean(crystalSplitStretchActive?.value) && expandToggled
+      if (useCrystalStretch) {
+        if (expanded.value) {
+          splitCardVisible.value = true
+          if (cardEl) {
+            clearRestingLayerProps(cardEl, 1)
+            gsap.set(cardEl, { width: targetCardW, height: targetCardH })
+          }
+          shellTween = gsap.to(topEl, {
+            width: targetTopW,
+            height: targetTopH,
+            duration: motionMode.value === 'focus' ? 0.22 : 0.3,
+            ease: 'power3.out',
+            onComplete: () => {
+              shellTween = null
+            }
+          })
+        } else {
+          // 收起期保持 splitCardVisible=true 供 stretch 倒带拉丝吸回母舰，由 onCrystalSplitStretchSettled 收尾隐藏
+          shellTween = gsap.to(topEl, {
+            width: targetTopW,
+            height: targetTopH,
+            duration: motionMode.value === 'focus' ? 0.2 : 0.28,
+            delay: 0.1,
+            ease: 'power3.out',
+            onComplete: () => {
+              shellTween = null
+            }
+          })
+        }
         return
       }
 
@@ -1094,10 +1153,95 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       }
     }
     if (bypassMotion) {
+      crystalMenuGrow.stop()
       setDirectJumpActive(false)
       clearPanelTransform()
       gsap.set(el, { width: targetW, height: targetH, borderRadius: targetRadius })
       onShellAnimationComplete()
+      return
+    }
+
+    // 流晶（crystal）+ 一体形态（floating / notch）：展开与收起采用官网 GlassMenu(grow) 单轮廓单弹簧倾泻生长物理
+    const useCrystalGrow = Boolean(
+      isCrystal?.value &&
+      !isSplit.value &&
+      !tucked.value &&
+      motionMode.value !== 'flicker' &&
+      !pageSwitching.value &&
+      expandToggled
+    )
+    if (useCrystalGrow) {
+      if (expanded.value) {
+        // 捕获当前收起态胶囊真实几何作为单弹簧生长起点
+        if (!crystalMenuGrow.isActive()) {
+          const rect = el.getBoundingClientRect()
+          if (rect.width > 16 && rect.height > 12) {
+            lastCollapsedShell.width = Math.round(rect.width)
+            lastCollapsedShell.height = Math.round(rect.height)
+            lastCollapsedShell.radius = isNotch.value
+              ? 0
+              : Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 16, rect.height / 2)
+          }
+        }
+        capsuleTween?.kill()
+        chromeTween?.kill()
+        contentTween?.kill()
+        if (chrome.value) clearRestingLayerProps(chrome.value)
+        if (content.value) clearRestingLayerProps(content.value)
+        crystalMenuGrow.transitionTo({
+          expanded: true,
+          isNotch: isNotch.value,
+          mode: motionMode.value,
+          collapsedWidth: lastCollapsedShell.width,
+          collapsedHeight: lastCollapsedShell.height,
+          collapsedRadius: lastCollapsedShell.radius,
+          expandedWidth: topShellWidth.value,
+          expandedHeight: visibleHeight.value,
+          expandedRadius: isNotch.value ? 0 : cornerRadius.value,
+          panelEl: el,
+          capsuleTextEl: capsuleTextEl.value,
+          chromeEl: chrome.value,
+          contentEl: content.value,
+          onComplete: () => {
+            setDirectJumpActive(false)
+            clearPanelTransform()
+            if (chrome.value) clearRestingLayerProps(chrome.value, 1)
+            if (content.value) clearRestingLayerProps(content.value, 1)
+            onShellAnimationComplete()
+          }
+        })
+      } else {
+        const currentRect = el.getBoundingClientRect()
+        const fromW = crystalMenuGrow.isActive() ? lastCollapsedShell.width : Math.max(topShellWidth.value, Math.round(currentRect.width))
+        const fromH = crystalMenuGrow.isActive() ? lastCollapsedShell.height : Math.max(visibleHeight.value, Math.round(currentRect.height))
+        lastCollapsedShell.width = topShellWidth.value
+        lastCollapsedShell.height = visibleHeight.value
+        lastCollapsedShell.radius = isNotch.value ? 0 : cornerRadius.value
+        capsuleTween?.kill()
+        chromeTween?.kill()
+        contentTween?.kill()
+        crystalMenuGrow.transitionTo({
+          expanded: false,
+          isNotch: isNotch.value,
+          mode: motionMode.value,
+          collapsedWidth: topShellWidth.value,
+          collapsedHeight: visibleHeight.value,
+          collapsedRadius: isNotch.value ? 0 : cornerRadius.value,
+          expandedWidth: Math.max(topShellWidth.value + 16, fromW),
+          expandedHeight: Math.max(visibleHeight.value + 16, fromH),
+          expandedRadius: isNotch.value ? 0 : 14,
+          panelEl: el,
+          capsuleTextEl: capsuleTextEl.value,
+          chromeEl: chrome.value,
+          contentEl: content.value,
+          onComplete: () => {
+            setDirectJumpActive(false)
+            clearPanelTransform()
+            if (capsuleTextEl.value) clearRestingLayerProps(capsuleTextEl.value, 1)
+            onShellAnimationComplete()
+          }
+        })
+      }
       return
     }
 
@@ -1260,6 +1404,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
   watch(islandShape, () => {
     cancelExpandStaging()
+    crystalMenuGrow.stop()
     clearTimeout(geometryTimer)
     geometryTimer = undefined
     clearDismissVisual()
@@ -1342,6 +1487,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
   watch(() => state.ui.islandAnchor, () => {
     cancelExpandStaging()
+    crystalMenuGrow.stop()
     clearTimeout(geometryTimer)
     geometryTimer = undefined
     shellTween?.kill()
@@ -1417,6 +1563,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   }, { flush: 'post' })
 
   watch([expanded, isNoticeStatus, isSplit, () => !!blockingApproval.value], ([open]) => {
+    if (crystalMenuGrow.isActive()) return
     const el = capsuleTextEl.value
     if (!el) return
     capsuleTween?.kill()
@@ -1440,6 +1587,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   }, { flush: 'post' })
 
   watch(expanded, open => {
+    if (crystalMenuGrow.isActive()) return
     const ch = chrome.value
     const co = content.value
     chromeTween?.kill()
@@ -1667,6 +1815,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   onBeforeUnmount(() => {
     disposed = true
     cancelExpandStaging()
+    crystalMenuGrow.stop()
     shellTween?.kill()
     splitCardTween?.kill()
     capsuleTween?.kill()
@@ -1680,6 +1829,17 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     cancelAnimationFrame(measureFrame)
     clearTimeout(geometryTimer)
   })
+
+  /** 流晶 split 缩颈拉断物理结算回调：收起完毕隐藏悬浮卡，统一触发几何收口。 */
+  function onCrystalSplitStretchSettled(isOpen: boolean): void {
+    setDirectJumpActive(false)
+    if (!isOpen && !expanded.value) {
+      splitCardVisible.value = false
+    } else if (isOpen && cardShellEl.value && !dismissSession) {
+      clearRestingLayerProps(cardShellEl.value, 1)
+    }
+    onShellAnimationComplete()
+  }
 
   return {
     splitCardVisible,
@@ -1720,6 +1880,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     queueGeometry,
     sendGeometry,
     measureContent,
-    runShellResize
+    runShellResize,
+    onCrystalSplitStretchSettled
   }
 }

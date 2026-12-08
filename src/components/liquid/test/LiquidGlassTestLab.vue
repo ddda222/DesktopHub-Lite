@@ -34,6 +34,7 @@ import GlassActionButtonExact from './GlassActionButtonExact.vue'
 import GlassSlideToConfirmExact from './GlassSlideToConfirmExact.vue'
 import CausticBackdropTest, { type CausticVariant } from './CausticBackdropTest.vue'
 import IslandLiquidChargeDemo from './IslandLiquidChargeDemo.vue'
+import GlassCardPopupLab from './GlassCardPopupLab.vue'
 
 type StageBackdrop = 'light' | 'dark' | 'vivid' | 'caustic'
 
@@ -685,6 +686,17 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+      </article>
+      <!-- 07 · 官网原味 GlassCard / GlassSelect(stretch) / GlassMenu(grow) 物理对照 -->
+      <article class="lg-section">
+        <div class="lg-section-head">
+          <div class="lg-section-title">
+            <span class="lg-badge">07</span>
+            <strong>卡片与液态弹层 · GlassCard / Select(stretch) / Menu(grow)</strong>
+            <span class="lg-sub">与顶部「流晶」灵动岛三形态同源：贴顶分层缩颈拉断 + 悬浮/刘海单弹簧倾泻生长</span>
+          </div>
+        </div>
+        <GlassCardPopupLab :appearance="appearance" />
       </article>
     </div>
   </section>
