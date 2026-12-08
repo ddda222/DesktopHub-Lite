@@ -904,6 +904,15 @@ pub fn apply_native_window_theme(window: &WebviewWindow, theme: &str) {
     }
 }
 
+/// 跟踪灵动岛主窗口当前是否实际启用过 Windows 原生 DWM Acrylic，
+/// 避免在未启用过 Acrylic 时误调 `ACCENT_DISABLED` 干扰 WebView2 透明合成层。
+static BAR_ACRYLIC_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// 纯状态机判定：仅当准备开启 Acrylic，或此前确实开启过 Acrylic 需要关闭时，才需要调用 Win32 DWM 接口。
+pub fn should_invoke_bar_acrylic(was_active: bool, next_enabled: bool) -> bool {
+    next_enabled || was_active
+}
+
 /// 打包 Windows DWM Acrylic 所需的 `AABBGGRR` 颜色值（浅冷瓷白 RGB `#EEF2F6` → BGR `0x00F6_F2EE`）。
 /// Windows Acrylic 在 alpha = 0 时会退化失效或发黑，因此强制钳位至 `>= 1`。
 pub fn pack_acrylic_abgr(tint_alpha: u8) -> u32 {
@@ -983,11 +992,19 @@ fn apply_hwnd_acrylic_policy(
 }
 
 /// 为灵动岛主窗口（`bar`）按需开启或彻底关闭 Windows 原生 DWM Acrylic 毛玻璃；
-/// 切离 `crystal` 主题或切离「系统毛玻璃」模式时传入 `enabled = false`，立刻执行 `ACCENT_DISABLED` 零残留恢复。
+/// 若此前从未开启过 Acrylic 且本次传入 `enabled = false`，直接零调用跳过，绝不触碰 WebView2 默认透明合成层；
+/// 开启后切离 `crystal` 主题或切离「系统毛玻璃」模式时立刻执行 `ACCENT_DISABLED` 零残留恢复。
 pub fn apply_bar_acrylic_backdrop(app: &AppHandle, enabled: bool, tint_alpha: u8) -> Result<(), String> {
+    let was_active = BAR_ACRYLIC_ACTIVE.load(Ordering::SeqCst);
+    if !should_invoke_bar_acrylic(was_active, enabled) {
+        return Ok(());
+    }
     #[cfg(windows)]
     {
         let Some(window) = app.get_webview_window(BAR) else {
+            if !enabled {
+                BAR_ACRYLIC_ACTIVE.store(false, Ordering::SeqCst);
+            }
             return Ok(());
         };
         let native = window.hwnd().map_err(|error| format!("获取灵动岛窗口句柄失败：{error}"))?;
@@ -995,8 +1012,9 @@ pub fn apply_bar_acrylic_backdrop(app: &AppHandle, enabled: bool, tint_alpha: u8
     }
     #[cfg(not(windows))]
     {
-        let _ = (app, enabled, tint_alpha);
+        let _ = (app, tint_alpha);
     }
+    BAR_ACRYLIC_ACTIVE.store(enabled, Ordering::SeqCst);
     Ok(())
 }
 
@@ -1141,5 +1159,10 @@ mod tests {
         assert_eq!(pack_acrylic_abgr(96), 0x60F6_F2EE);
         assert_eq!(pack_acrylic_abgr(210), 0xD2F6_F2EE);
         assert_eq!(pack_acrylic_abgr(255), 0xFFF6_F2EE);
+        // 未开启过 Acrylic 时传入 false 不得调用 Win32 接口；已开启时传入 false 必须调用关闭
+        assert!(!should_invoke_bar_acrylic(false, false));
+        assert!(should_invoke_bar_acrylic(false, true));
+        assert!(should_invoke_bar_acrylic(true, true));
+        assert!(should_invoke_bar_acrylic(true, false));
     }
 }

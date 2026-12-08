@@ -156,70 +156,6 @@ const crystalBackdropMode = computed(() => glassOptics.glassBackdropMode)
 const isCrystalCaustic = computed(() => isCrystal.value && crystalBackdropMode.value === 'caustic')
 const isCrystalAurora = computed(() => isCrystal.value && crystalBackdropMode.value === 'aurora')
 const isCrystalAcrylic = computed(() => isCrystal.value && crystalBackdropMode.value === 'acrylic')
-/** 流晶 GlassCard 实时双态底透度（纯净丝纸维持高洁净亮冰白；彩光折射降低白雾让底层柔彩光斑透出折弯）。 */
-const crystalMainTint = computed(() => {
-  if (isCrystalAurora.value) {
-    return expanded.value ? 0.24 : 0.2
-  }
-  return expanded.value
-    ? Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
-    : Math.min(0.96, Math.max(0.14, glassOptics.collapsedAlpha * 0.88))
-})
-const crystalExpandedTint = computed(() =>
-  isCrystalAurora.value
-    ? 0.24
-    : Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
-)
-/** 流晶 + split 贴顶分层形态启用官网 GlassSelect(stretch) 液态缩颈拉断展开物理（系统毛玻璃模式关闭以免遮挡原生 Acrylic）。 */
-const crystalSplitStretchActive = computed(() =>
-  isCrystal.value && !isCrystalAcrylic.value && isSplit.value && !tucked.value && !motionReduced.value && motionMode.value !== 'flicker'
-)
-/** 缩颈拉断物理进行中时挂起上下两块静态 GlassCard，交由单一 SDF 融汇画布零重影绘制。 */
-const crystalSplitStretching = ref(false)
-watch(crystalSplitStretchActive, active => {
-  if (!active) crystalSplitStretching.value = false
-})
-/** 仅在流晶「纯净丝纸」模式展开且未收线时挂载丝纸焦散水光微层；收起态/细线态/其余模式彻底卸载，0% GPU 占用。 */
-const showCrystalExpandedCaustic = computed(() => isCrystalCaustic.value && expanded.value && !tucked.value)
-const crystalNotchClipPath = computed(() => {
-  if (!isNotch.value || !showCrystalExpandedCaustic.value) return ''
-  const w = Math.max(40, topShellWidth.value)
-  const h = Math.max(24, layout.visibleHeight.value)
-  const expandRatio = Math.max(0, Math.min(1, (h - 34) / 86))
-  return buildNotchPath({
-    width: w,
-    height: h,
-    variant: 'standard',
-    anchor: notchAnchor.value,
-    expandRatio,
-    strokeInset: 0.5,
-  }).fillPath
-})
-
-/** 流晶默认态克制游标追光（纯 CSS 径向光斑，0 WebGL Context，离开即隐）。 */
-const crystalPointer = ref({ x: 50, y: 24, lit: false })
-function onCrystalPointerMove(event: PointerEvent): void {
-  interaction.trackPointerSpeed(event)
-  if (!isCrystal.value || motionReduced.value || tucked.value) return
-  const host = (isSplit.value ? topShellEl.value : panel.value) ?? panel.value
-  if (!host) return
-  const rect = host.getBoundingClientRect()
-  if (rect.width < 8 || rect.height < 8) return
-  const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100))
-  const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100))
-  crystalPointer.value = { x, y, lit: true }
-}
-function onCrystalMouseLeave(): void {
-  if (crystalPointer.value.lit) {
-    crystalPointer.value = { ...crystalPointer.value, lit: false }
-  }
-  interaction.onMouseLeave()
-}
-const crystalSheenStyle = computed(() => ({
-  '--crystal-mx': `${crystalPointer.value.x.toFixed(1)}%`,
-  '--crystal-my': `${crystalPointer.value.y.toFixed(1)}%`,
-  opacity: crystalPointer.value.lit ? '1' : '0',
-}))
 const glassPalette = computed(() => GLASS_PALETTE_MAP[variant.value])
 
 // 邮件、快捷动作、应用筛选与待答队列状态
@@ -491,6 +427,71 @@ const {
   cornerRadius, topEarMetrics, topShellWidth, floatingShellRadius
 } = layout
 const isRailLayout = computed(() => islandNavLayout.value === 'rail')
+
+// 流晶专属派生信号统一置于 layout / expanded / tucked / motionReduced 之后声明，杜绝冷启动即处于 crystal 主题时触发 TDZ 引用崩溃。
+/** 流晶 GlassCard 实时双态底透度（纯净丝纸维持高洁净亮冰白；彩光折射降低白雾让底层柔彩光斑透出折弯）。 */
+const crystalMainTint = computed(() => {
+  if (isCrystalAurora.value) {
+    return expanded.value ? 0.24 : 0.2
+  }
+  return expanded.value
+    ? Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
+    : Math.min(0.96, Math.max(0.14, glassOptics.collapsedAlpha * 0.88))
+})
+const crystalExpandedTint = computed(() =>
+  isCrystalAurora.value
+    ? 0.24
+    : Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
+)
+/** 流晶 + split 贴顶分层形态启用官网 GlassSelect(stretch) 液态缩颈拉断展开物理（系统毛玻璃模式关闭以免遮挡原生 Acrylic）。 */
+const crystalSplitStretchActive = computed(() =>
+  isCrystal.value && !isCrystalAcrylic.value && isSplit.value && !tucked.value && !motionReduced.value && motionMode.value !== 'flicker'
+)
+/** 缩颈拉断物理进行中时挂起上下两块静态 GlassCard，交由单一 SDF 融汇画布零重影绘制。 */
+const crystalSplitStretching = ref(false)
+watch(crystalSplitStretchActive, active => {
+  if (!active) crystalSplitStretching.value = false
+})
+/** 仅在流晶「纯净丝纸」模式展开且未收线时挂载丝纸焦散水光微层；收起态/细线态/其余模式彻底卸载，0% GPU 占用。 */
+const showCrystalExpandedCaustic = computed(() => isCrystalCaustic.value && expanded.value && !tucked.value)
+const crystalNotchClipPath = computed(() => {
+  if (!isNotch.value || !showCrystalExpandedCaustic.value) return ''
+  const w = Math.max(40, topShellWidth.value)
+  const h = Math.max(24, layout.visibleHeight.value)
+  const expandRatio = Math.max(0, Math.min(1, (h - 34) / 86))
+  return buildNotchPath({
+    width: w,
+    height: h,
+    variant: 'standard',
+    anchor: notchAnchor.value,
+    expandRatio,
+    strokeInset: 0.5,
+  }).fillPath
+})
+/** 流晶默认态克制游标追光（纯 CSS 径向光斑，0 WebGL Context，离开即隐）。 */
+const crystalPointer = ref({ x: 50, y: 24, lit: false })
+function onCrystalPointerMove(event: PointerEvent): void {
+  interaction.trackPointerSpeed(event)
+  if (!isCrystal.value || motionReduced.value || tucked.value) return
+  const host = (isSplit.value ? topShellEl.value : panel.value) ?? panel.value
+  if (!host) return
+  const rect = host.getBoundingClientRect()
+  if (rect.width < 8 || rect.height < 8) return
+  const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100))
+  const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100))
+  crystalPointer.value = { x, y, lit: true }
+}
+function onCrystalMouseLeave(): void {
+  if (crystalPointer.value.lit) {
+    crystalPointer.value = { ...crystalPointer.value, lit: false }
+  }
+  interaction.onMouseLeave()
+}
+const crystalSheenStyle = computed(() => ({
+  '--crystal-mx': `${crystalPointer.value.x.toFixed(1)}%`,
+  '--crystal-my': `${crystalPointer.value.y.toFixed(1)}%`,
+  opacity: crystalPointer.value.lit ? '1' : '0',
+}))
 /** 当前指针悬停的主导航项，供 dock 旁侧文字槽与 rail 顶部标题位做无气泡原位轻预览。 */
 const hoveredNavSection = ref<IslandSectionValue | null>(null)
 watch([expanded, islandNavLayout], ([isOpen]) => {
@@ -676,12 +677,16 @@ watch(
 )
 
 // 仅在「流晶」主题且选择「系统毛玻璃」模式时启用 Windows 原生 DWM Acrylic；
-// 切离流晶主题、切离毛玻璃模式或进入细线态时立刻调用 Rust ACCENT_DISABLED 彻底清理，对其他 8 套主题 0 残留。
+// 默认纯净丝纸/彩光折射模式与其他 8 套主题绝不主动触发 SetWindowCompositionAttribute，
+// 仅在确实开启过 Acrylic 后切离流晶/毛玻璃/进入细线态或卸载时执行 ACCENT_DISABLED 彻底还原。
+let barAcrylicApplied = false
 watch(
   [isCrystal, () => glassOptics.glassBackdropMode, () => glassOptics.acrylicTintAlpha, tucked],
   ([crystal, mode, tintAlpha, isTucked]) => {
     if (!isDesktop) return
     const enabled = crystal && mode === 'acrylic' && !isTucked
+    if (!enabled && !barAcrylicApplied) return
+    barAcrylicApplied = enabled
     void invokeHost('set_bar_acrylic_backdrop', {
       enabled,
       tintAlpha: enabled ? Math.round(tintAlpha) : 0,
@@ -707,7 +712,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearTimeout(chargeDoneTimer)
   clearDirectJumpHold()
-  if (isDesktop) {
+  if (isDesktop && barAcrylicApplied) {
+    barAcrylicApplied = false
     void invokeHost('set_bar_acrylic_backdrop', { enabled: false, tintAlpha: 0 }).catch(() => {})
   }
   disposeAllGlass()
