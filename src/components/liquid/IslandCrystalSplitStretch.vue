@@ -73,56 +73,60 @@ const stretchTune = computed(() => {
   switch (props.motionMode) {
     case 'bounce':
       return {
-        openPace: 1.08,
-        closePace: 1.0,
-        openDamping: 0.74,
-        detachAt: 0.14,
-        snapSpeed: 5.2,
-        neckSoftness: 56,
-        neckPull: 14,
-        kick: 7.5,
-        panelJolt: 10,
-        triggerJolt: 3.5,
+        openPace: 1.24,
+        closePace: 1.18,
+        openDamping: 0.76,
+        detachAt: 0.16,
+        snapSpeed: 5.6,
+        neckSoftness: 52,
+        neckPull: 13,
+        kick: 6.2,
+        panelJolt: 8.5,
+        triggerJolt: 3.0,
+        maxDurationMs: 920,
       }
     case 'sweep':
       return {
-        openPace: 0.96,
-        closePace: 0.94,
-        openDamping: 0.84,
-        detachAt: 0.24,
-        snapSpeed: 4.1,
-        neckSoftness: 64,
-        neckPull: 16,
-        kick: 6.5,
-        panelJolt: 8,
-        triggerJolt: 3,
+        openPace: 1.12,
+        closePace: 1.12,
+        openDamping: 0.85,
+        detachAt: 0.22,
+        snapSpeed: 4.8,
+        neckSoftness: 58,
+        neckPull: 14,
+        kick: 5.5,
+        panelJolt: 7.0,
+        triggerJolt: 2.5,
+        maxDurationMs: 880,
       }
     case 'focus':
       return {
-        openPace: QUICK.stretch.open,
-        closePace: QUICK.stretch.close * 1.1,
+        openPace: Math.max(1.65, QUICK.stretch.open),
+        closePace: Math.max(1.45, QUICK.stretch.close * 1.15),
         openDamping: 0.96,
         detachAt: GOOEY.detachAt,
-        snapSpeed: 6.4,
-        neckSoftness: 46,
-        neckPull: 10,
-        kick: 5.5,
-        panelJolt: 5,
-        triggerJolt: 2,
+        snapSpeed: 6.8,
+        neckSoftness: 42,
+        neckPull: 9,
+        kick: 4.5,
+        panelJolt: 4.5,
+        triggerJolt: 1.8,
+        maxDurationMs: 650,
       }
     case 'glide':
     default:
       return {
-        openPace: 1.48,
-        closePace: 1.12,
-        openDamping: 0.9,
-        detachAt: 0.15,
-        snapSpeed: GOOEY.snapSpeed,
-        neckSoftness: GOOEY.neckSoftness,
-        neckPull: 12,
-        kick: GOOEY.kick,
-        panelJolt: 6.5,
-        triggerJolt: 2.5,
+        openPace: 1.56,
+        closePace: 1.32,
+        openDamping: 0.91,
+        detachAt: 0.16,
+        snapSpeed: Math.max(5.8, GOOEY.snapSpeed),
+        neckSoftness: 48,
+        neckPull: 11,
+        kick: 5.2,
+        panelJolt: 5.5,
+        triggerJolt: 2.2,
+        maxDurationMs: 760,
       }
   }
 })
@@ -154,6 +158,8 @@ function mountStretch(): void {
 
   let goal = props.expanded ? 1 : 0
   let running = false
+  let hasPainted = false
+  let safetyTimer: ReturnType<typeof setTimeout> | undefined
   let joined = false
   let wasJoined = false
   let pushed = props.expanded
@@ -183,12 +189,14 @@ function mountStretch(): void {
     }
   }
 
-  const clearCardContentVisual = (finalOpen: boolean) => {
+  /** 无论展开还是收起结束或卸载，一律彻底清空 `.expanded-content` 与卡片裁切内联样式，严禁残留污染其他主题与形态。 */
+  const clearCardContentVisual = () => {
     const card = props.cardShellEl
     if (!card) return
+    card.style.clipPath = ''
     const inner = card.querySelector<HTMLElement>('.expanded-content')
     if (inner) {
-      inner.style.opacity = finalOpen ? '' : '0'
+      inner.style.opacity = ''
       inner.style.transform = ''
       inner.style.filter = ''
     }
@@ -197,8 +205,17 @@ function mountStretch(): void {
     }
   }
 
+  const clearSafetyTimer = () => {
+    if (safetyTimer !== undefined) {
+      clearTimeout(safetyTimer)
+      safetyTimer = undefined
+    }
+  }
+
   const finishTransition = (finalOpen: boolean) => {
+    clearSafetyTimer()
     running = false
+    hasPainted = false
     rewind = null
     open.x = finalOpen ? 1 : 0
     open.v = 0
@@ -207,8 +224,9 @@ function mountStretch(): void {
     joined = wasJoined = false
     pushed = snapped = finalOpen
     contentOut = finalOpen ? 1 : 0
-    clearCardContentVisual(finalOpen)
+    clearCardContentVisual()
     setAnimating(false)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (view) {
       view.dirty = true
       e.wake()
@@ -315,24 +333,24 @@ function mountStretch(): void {
     let m3 = stepSpring(
       recoil,
       0,
-      { omega: Math.max(5.2, (GOOEY.recoilSpeed / Math.sqrt(weight)) * 3.2), zeta: Math.min(GOOEY.recoilDamping, 0.999) },
+      { omega: 14, zeta: 0.88 },
       scaledDt,
     )
-    if (m3 && Math.abs(recoil.x) < 0.015 && Math.abs(recoil.v) < 0.04) {
+    if (m3 && Math.abs(recoil.x) < 0.02 && Math.abs(recoil.v) < 0.06) {
       recoil.x = recoil.v = 0
       m3 = false
     }
 
-    // 内容在卡片跨过 8px 间隙后（open.x > 0.36）顺滑聚焦显现
+    // 内容在卡片跨过 8px 间隙且已充分伸展后（open.x > 0.42）顺滑聚焦显现，杜绝图标探出液态玻璃底沿
     if (goal === 1) {
-      contentOut = smooth(0.32, 0.88, clamp(open.x))
+      contentOut = smooth(0.42, 0.9, clamp(open.x))
     } else {
       contentOut = Math.max(0, contentOut - dt / LIST_OUT)
     }
-    const rideY = 0.75 * tune.panelJolt * recoil.x * smooth(0, 0.35, clamp(open.x))
-    syncCardContentVisual(contentOut, rideY, contentOut < 0.99 ? (1 - contentOut) * 3.5 : 0)
+    const rideY = 0.65 * tune.panelJolt * recoil.x * smooth(0, 0.35, clamp(open.x))
+    syncCardContentVisual(contentOut, rideY, contentOut < 0.99 ? (1 - contentOut) * 3.2 : 0)
 
-    const moving = m1 || m2 || m3 || (goal === 1 && contentOut < 0.995)
+    const moving = m1 || m2 || m3 || (goal === 1 && contentOut < 0.99)
     if (goal === 1 && rec.length < 1200) {
       recT += scaledDt
       rec.push({ t: recT, open: open.x, bridge: bridge.x, rc: recoil.x, snapped })
@@ -340,17 +358,17 @@ function mountStretch(): void {
 
     const landedOpen =
       goal === 1 &&
-      Math.abs(open.x - 1) < 0.012 &&
-      Math.abs(open.v) < 0.08 &&
-      bridge.x < 0.025 &&
-      Math.abs(recoil.x) < 0.025 &&
-      contentOut >= 0.995
+      Math.abs(open.x - 1) < 0.018 &&
+      Math.abs(open.v) < 0.16 &&
+      bridge.x < 0.03 &&
+      Math.abs(recoil.x) < 0.035 &&
+      contentOut >= 0.985
 
     if (!moving || landedOpen) {
       finishTransition(goal === 1)
       return false
     }
-    if (goal === 0 && open.x < 0.008) {
+    if (goal === 0 && open.x < 0.014) {
       finishTransition(false)
       return false
     }
@@ -374,7 +392,8 @@ function mountStretch(): void {
       const hostRect = host.getBoundingClientRect()
       if (refresh || page.stale) {
         const s = e.resolveColor(surfaceColorOf(host.parentElement))
-        surface = [s[0], s[1], s[2]]
+        const lum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
+        surface = lum < 0.25 ? [0.95, 0.97, 0.99] : [s[0], s[1], s[2]]
       }
 
       const tune = stretchTune.value
@@ -405,6 +424,16 @@ function mountStretch(): void {
       const stickOut = Math.max(0, far - edge)
       const k = Math.max(tune.neckSoftness * b * smooth(0, 90, stickOut), 0.05)
       joined = k > 2 * Math.max(near - (bodyCy + bodyHy), 0)
+
+      // 将卡片 DOM（含正文与底部收起拉条）严格裁切在实时伸展的液态玻璃轮廓之内，杜绝任意中间帧图标或拉条探出壳外
+      const cardEl = props.cardShellEl
+      if (cardEl) {
+        const clipTop = clamp(near - c.top, 0, c.height)
+        const clipRight = clamp(c.right - (blobCx + blobHx), 0, c.width)
+        const clipBottom = clamp(c.bottom - far, 0, c.height)
+        const clipLeft = clamp(blobCx - blobHx - c.left, 0, c.width)
+        cardEl.style.clipPath = `inset(${clipTop.toFixed(1)}px ${clipRight.toFixed(1)}px ${clipBottom.toFixed(1)}px ${clipLeft.toFixed(1)}px round ${blobR.toFixed(1)}px)`
+      }
 
       // 更新紧贴拉出中玻璃轮廓的柔和 CSS 阴影
       if (shadowRef.value) {
@@ -474,9 +503,9 @@ function mountStretch(): void {
         surface,
         edgeClear: 0.2,
         border: [1, 1, 1],
-        borderAlpha: clamp(0.76 * specular, 0.1, 0.95),
-        borderWidth: 0.95,
-        outline: { color: [15 / 255, 23 / 255, 42 / 255], alpha: 0.11, width: 0.85 },
+        borderAlpha: clamp(0.78 * specular, 0.12, 0.96),
+        borderWidth: 1.0,
+        outline: { color: [15 / 255, 23 / 255, 42 / 255], alpha: 0.14, width: 1.0 },
         cursorLight: false,
         pointerLight: false,
         tune: {
@@ -559,6 +588,13 @@ function mountStretch(): void {
         screenY: bodyCy,
       }
     },
+    drawn: () => {
+      // 仅在统一 SDF 画布真正绘出首帧后再隐藏上下静态壳体，彻底杜绝 WebGL2 异常时壳体凭空消失
+      if (running && !hasPainted) {
+        hasPainted = true
+        setAnimating(true)
+      }
+    },
     lost: () => {
       finishTransition(goal === 1)
     },
@@ -570,6 +606,7 @@ function mountStretch(): void {
   triggerGoalFn = (openGoal: boolean) => {
     const nextGoal = openGoal ? 1 : 0
     if (nextGoal === goal && !running) return
+    clearSafetyTimer()
     goal = nextGoal
     if (openGoal) {
       if (!running) {
@@ -583,6 +620,10 @@ function mountStretch(): void {
         rec = []
         recT = 0
         rewind = null
+        if (props.cardShellEl) {
+          props.cardShellEl.style.clipPath = `inset(0px 0px 100% 0px round ${props.cardRadius}px)`
+        }
+        syncCardContentVisual(0, 0, 3.2)
       }
       page.stale = true
     } else if (!running) {
@@ -593,15 +634,21 @@ function mountStretch(): void {
       contentOut = 1
     }
     running = true
-    setAnimating(true)
+    hasPainted = false
     glassView.dirty = true
     glassView.repaint = true
     e.wake()
+    // 安全兜底超时：即便 WebGL2 暂停或引擎未唤醒，也保证在规定时限内干净结算不卡死
+    const limitMs = stretchTune.value.maxDurationMs
+    safetyTimer = setTimeout(() => {
+      if (running) finishTransition(goal === 1)
+    }, limitMs)
   }
 
   teardown = () => {
+    clearSafetyTimer()
     triggerGoalFn = null
-    clearCardContentVisual(props.expanded)
+    clearCardContentVisual()
     setAnimating(false)
     e.remove(glassView)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -627,7 +674,11 @@ watch(
   (next) => {
     if (!props.active) return
     if (!triggerGoalFn) mountStretch()
-    triggerGoalFn?.(next)
+    if (triggerGoalFn) {
+      triggerGoalFn(next)
+    } else {
+      emit('settled', next)
+    }
   },
   { flush: 'post' },
 )

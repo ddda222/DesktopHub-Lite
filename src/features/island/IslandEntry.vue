@@ -449,6 +449,8 @@ const crystalSplitStretchActive = computed(() =>
 )
 /** 缩颈拉断物理进行中时挂起上下两块静态 GlassCard，交由单一 SDF 融汇画布零重影绘制。 */
 const crystalSplitStretching = ref(false)
+/** 流晶一体壳层主 WebGL2 LiquidGlassCard 实例引用，供单弹簧倾泻生长逐帧零滞后同步。 */
+const mainGlassCardRef = ref<{ repaint: (forceSnapshot?: boolean) => void; syncFrame: () => void } | null>(null)
 watch(crystalSplitStretchActive, active => {
   if (!active) crystalSplitStretching.value = false
 })
@@ -587,6 +589,7 @@ const geometry = useIslandGeometry({
   isDesktop, viewport, element, panel, topShellEl, cardShellEl, attentionEl,
   capsuleTextEl, capsuleStatusLabelEl, quickCodeTextEl, chrome, content, ordinaryPaneEl, modeNav, appGridEl,
   isCrystal, crystalSplitStretchActive,
+  onCrystalGrowFrame: () => mainGlassCardRef.value?.syncFrame(),
   variant, islandShape, islandNavLayout, isFloating: layout.isFloating, isNotch, isSplit, isDockedTop, notchAnchor,
   expanded, tucked, suppressed, motionReduced, reducedMotion,
   motionMode, motionPreset: layout.motionPreset, expandMs: layout.expandMs, collapseMs: layout.collapseMs,
@@ -757,7 +760,7 @@ onBeforeUnmount(() => {
         :data-shape="islandShape"
         :data-nav-layout="islandNavLayout"
         :data-crystal-backdrop="isCrystal ? crystalBackdropMode : undefined"
-        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'is-crystal-split-stretching': crystalSplitStretching, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
+        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'has-split-card': isSplit && splitCardVisible, 'is-crystal-split-stretching': crystalSplitStretching, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
       >
         <!-- 流晶（crystal）贴顶分层（split）官网 GlassSelect stretch 液态缩颈拉断物理层 -->
         <IslandCrystalSplitStretch
@@ -771,16 +774,17 @@ onBeforeUnmount(() => {
           @animating-change="crystalSplitStretching = $event"
           @settled="geometry.onCrystalSplitStretchSettled($event)"
         />
-        <!-- 流晶（crystal）一体壳层真 WebGL2 GlassCard（radial 边缘折射 + 32-tap 螺旋磨砂 + 1.5x 饱和度；系统毛玻璃模式卸载让位原生 DWM） -->
+        <!-- 流晶（crystal）一体壳层真 WebGL2 GlassCard（radial 边缘折射 + 32-tap 螺旋磨砂 + 1.5x 饱和度；floating 态实时追踪动态液态圆角） -->
         <LiquidGlassCard
           v-if="isCrystal && !isCrystalAcrylic && !isSplit && !tucked"
+          ref="mainGlassCardRef"
           surface-only
           tone="light"
           :tint="crystalMainTint"
           :aurora-mode="isCrystalAurora"
           :aurora-intensity="glassOptics.auroraIntensity"
           :live="isCrystalAurora && expanded && !motionReduced"
-          :radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"
+          :radius="isNotch ? topEarMetrics.bottomCorner : undefined"
           :notch-anchor="isNotch ? notchAnchor : null"
           :moving="geometryMoving || pageSwitching"
           :slack="64"

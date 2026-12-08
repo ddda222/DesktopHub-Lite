@@ -381,7 +381,9 @@ function mountCard(): void {
       corners = corner !== null && four.some((r) => Math.abs(r - tl) > 0.01) ? four : null
     }
     const s = engine.resolveColor(surfaceColorOf(host.parentElement))
-    surface = [s[0], s[1], s[2]]
+    const rawLum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
+    // 桌面透明窗口在深色系统下若无不透明祖先底色，浅色流晶卡片统一回退至亮冰白光学底，防黑灰穿透
+    surface = props.tone === 'light' && rawLum < 0.25 ? [0.95, 0.97, 0.99] : [s[0], s[1], s[2]]
     const lum = 0.2126 * surface[0] + 0.7152 * surface[1] + 0.0722 * surface[2]
     darkGlass = props.tone === 'dark' ? true : props.tone === 'light' ? false : lum <= 0.45
     const toneVal = darkGlass ? 'dark' : 'light'
@@ -402,7 +404,9 @@ function mountCard(): void {
     },
     lens: (refresh): GlassLens | null => {
       if (props.suspended) return null
-      if (refresh || props.moving || w < 2 || h < 2) {
+      const liveW = host.offsetWidth
+      const liveH = host.offsetHeight
+      if (refresh || props.moving || liveW !== w || liveH !== h || w < 2 || h < 2) {
         readHostGeometry()
       }
       if (w < 2 || h < 2) return null
@@ -667,13 +671,22 @@ function mountCard(): void {
       webglReady.value = false
       delete host.dataset.glassCardReady
       emit('ready', false)
+      // 若上下文丢失或冷启动曾发生引擎重建，但组件仍处于启用态，自动延迟重挂自愈
+      if (enabled.value) {
+        window.setTimeout(() => {
+          if (enabled.value && !webglReady.value && !disposed) {
+            mountCard()
+          }
+        }, 120)
+      }
     },
   }
 
+  let disposed = false
   const repaint = (forceSnapshot = false) => {
     if (forceSnapshot) page.stale = true
     view.dirty = true
-    view.repaint = true
+    if (forceSnapshot) view.repaint = true
     engine.wake()
   }
   repaintFn = repaint
@@ -684,14 +697,19 @@ function mountCard(): void {
   })
   ro.observe(host)
 
-  const io = new IntersectionObserver(([entry]) => {
-    view.visible = entry?.isIntersecting ?? true
-    if (view.visible) {
-      view.dirty = true
-      engine.wake()
-    }
-  })
-  io.observe(host)
+  // surfaceOnly 专用于顶部常驻灵动岛壳体（已由 v-if="!tucked" 与 setGlassPaused 严格管控休眠）；
+  // 在 WebView2 透明窗口冷启动缩放（140×14→452×32→504×522）时跳过 IntersectionObserver，杜绝误判不可见导致尺寸卡死 128×32。
+  let io: IntersectionObserver | null = null
+  if (!props.surfaceOnly) {
+    io = new IntersectionObserver(([entry]) => {
+      view.visible = entry?.isIntersecting ?? true
+      if (view.visible) {
+        view.dirty = true
+        engine.wake()
+      }
+    })
+    io.observe(host)
+  }
 
   const onScroll = () => {
     page.stale = true
@@ -717,9 +735,10 @@ function mountCard(): void {
   engine.wake()
 
   teardown = () => {
+    disposed = true
     clearTimeout(page.settleTimer)
     ro.disconnect()
-    io.disconnect()
+    io?.disconnect()
     previewMo?.disconnect()
     window.removeEventListener('scroll', onScroll, { capture: true })
     engine.remove(view)
@@ -797,6 +816,7 @@ onBeforeUnmount(unmountCard)
 
 defineExpose({
   repaint: (forceSnapshot = true) => repaintFn?.(forceSnapshot),
+  syncFrame: () => repaintFn?.(false),
   ready: webglReady,
 })
 </script>

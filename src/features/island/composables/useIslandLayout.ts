@@ -761,6 +761,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--split-gap': `${SPLIT_GAP}px`,
       '--split-card-height': `${splitCardHeight.value}px`,
       '--split-outer-width': `${Math.max(topShellWidth.value, expanded.value ? splitCardWidth.value : 0)}px`,
+      '--split-expanded-outer-width': `${Math.max(topShellWidth.value, splitCardWidth.value)}px`,
       '--page-index': Math.max(0, sections.findIndex(section => section.value === page.value)),
       '--section-count': sections.length,
       ...dodgeStyle

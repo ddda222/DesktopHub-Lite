@@ -1,14 +1,16 @@
 /**
  * 流晶主题一体形态（floating / notch）专属的官网 `GlassMenu`（`opening: 'grow'`）单轮廓单弹簧倾泻生长物理控制器。
  *
- * 物理公式与默认常数 100% 忠实移植自官网 `engine.ts` (`MENU`, `QUICK.menu`, `stepSpring`) 与 `glass-popup.tsx` (`opening: 'grow'`)：
+ * 物理公式忠实移植自官网 `engine.ts` (`MENU`, `QUICK.menu`, `stepSpring`) 与 `glass-popup.tsx` (`opening: 'grow'`)：
  * - 单弹簧 `open: Spring` 驱动展开（0→1）与收起（1→0），半途中止/反向时保留当前位移与速度无缝掉头；
+ * - 展开中途若内容测量高度微调，通过 `updateTargetSize` 原位平滑衔接目标尺寸，绝不截断弹簧或遗弃正文透明度；
+ * - 主驱动采用独立 `requestAnimationFrame` 并带硬上限安全兜底，每帧经 `onFrame` 通知 WebGL2 玻璃卡同帧刷新，
+ *   确保即便 WebGL2 引擎休眠或重建上下文，灵动岛展开/收起也 100% 流畅完成、绝不卡死；
  * - 向下倾泻领先边公式：纵向 `py = p >= 1 ? p : 1 - (1 - max(p, 0))^lead`，横向 `px = p >= 1 ? p : max(p, 0)^follow`；
- * - 液态动态圆角：`round = min(half, max(own, 2 * MENU.round * half))`，展开前半程维持液滴饱满圆角，末段收敛为面板精准圆角；
- * - 胶囊文案在 `MENU.labelFrom..labelTo` 柔焦淡出，展开内容在 `MENU.contentFrom..contentTo` 顺着玻璃容器由轻微模糊对焦显现，
- *   收起时内容在 `MENU.closeFade` 内率先干净淡出，杜绝内容溢出与双壳重影。
+ * - 胶囊文案在 `MENU.labelFrom..labelTo` 柔焦淡出，顶栏/左轨/正文同步对焦显现，收起时在 `MENU.closeFade` 内率先干净淡出。
  */
 import { MENU, QUICK, clamp, getGlassEngine, lerp, smooth, stepSpring, type Spring } from './vendor/engine'
+import { isGlassPaused } from './lifecycle'
 import type { MotionMode } from '@/lib/motions'
 
 export interface CrystalGrowParams {
@@ -22,67 +24,72 @@ export interface CrystalGrowParams {
   roundFrom: number
   roundUntil: number
   contentBlur: number
+  maxDurationMs: number
 }
 
-/** 根据用户选择的「动效节奏」映射官网 `MENU` / `QUICK.menu` 解析弹簧参数，保证节奏切换清晰可感。 */
+/** 根据用户选择的「动效节奏」映射官网 `MENU` / `QUICK.menu` 解析弹簧参数，保证节奏切换清晰可感且干脆落稳。 */
 export function resolveCrystalMenuGrowParams(mode: MotionMode): CrystalGrowParams {
   switch (mode) {
     case 'bounce':
-      // 果冻弹簧：还原官网原味慢弹倾泻并略增过冲弹性
+      // 果冻弹簧：保留清晰可感的过冲回弹，并在 ~550ms 内干脆落稳
       return {
-        openPeriod: MENU.open * 0.92,
-        openBounce: 0.28,
-        closePeriod: MENU.close * 0.88,
-        closeBounce: 0.14,
+        openPeriod: 0.56,
+        openBounce: 0.24,
+        closePeriod: 0.34,
+        closeBounce: 0.08,
         lead: MENU.lead,
         follow: MENU.follow,
-        round: MENU.round,
+        round: 0.36,
         roundFrom: MENU.roundFrom,
         roundUntil: MENU.roundUntil,
         contentBlur: MENU.contentBlur,
+        maxDurationMs: 920,
       }
     case 'sweep':
       // 粘液蠕虫：更强的纵横错峰倾泻与温润液滴大圆角
       return {
-        openPeriod: MENU.open * 0.86,
-        openBounce: 0.22,
-        closePeriod: MENU.close * 0.9,
-        closeBounce: 0.1,
-        lead: 2.05,
-        follow: 1.75,
-        round: 0.42,
+        openPeriod: 0.52,
+        openBounce: 0.18,
+        closePeriod: 0.34,
+        closeBounce: 0.06,
+        lead: 1.95,
+        follow: 1.65,
+        round: 0.38,
         roundFrom: 0.42,
-        roundUntil: 0.86,
+        roundUntil: 0.84,
         contentBlur: MENU.contentBlur,
+        maxDurationMs: 880,
       }
     case 'focus':
-      // 景深聚拢：严格采用官网 QUICK.menu 极速节奏（open 0.40s / close 0.27s）+ 光学微焦显现
+      // 景深聚拢：严格采用官网 QUICK.menu 极速节奏（open 0.36s / close 0.24s）+ 光学微焦显现
       return {
-        openPeriod: QUICK.menu.open,
-        openBounce: 0.12,
-        closePeriod: QUICK.menu.close,
-        closeBounce: 0.05,
-        lead: 1.45,
-        follow: 1.3,
-        round: MENU.round,
+        openPeriod: Math.min(0.36, QUICK.menu.open),
+        openBounce: 0.08,
+        closePeriod: Math.min(0.24, QUICK.menu.close),
+        closeBounce: 0.03,
+        lead: 1.42,
+        follow: 1.28,
+        round: 0.32,
         roundFrom: MENU.roundFrom,
         roundUntil: MENU.roundUntil,
-        contentBlur: 7,
+        contentBlur: 6,
+        maxDurationMs: 680,
       }
     case 'glide':
     default:
-      // 丝滑流体：轻快清透倾泻（介于官网 default 与 quick 之间，干脆又保留完整液态流动感）
+      // 丝滑流体：清透敏捷倾泻，展开 ~400ms、收起 ~260ms 干脆收口，无尾段亚像素久拖
       return {
-        openPeriod: 0.62,
-        openBounce: MENU.openBounce,
-        closePeriod: 0.38,
-        closeBounce: MENU.closeBounce,
+        openPeriod: 0.44,
+        openBounce: 0.14,
+        closePeriod: 0.28,
+        closeBounce: 0.04,
         lead: MENU.lead,
         follow: MENU.follow,
-        round: MENU.round,
+        round: 0.34,
         roundFrom: MENU.roundFrom,
         roundUntil: MENU.roundUntil,
-        contentBlur: 4.5,
+        contentBlur: 4,
+        maxDurationMs: 760,
       }
   }
 }
@@ -101,6 +108,7 @@ export interface CrystalMenuGrowTarget {
   capsuleTextEl: HTMLElement | null
   chromeEl: HTMLElement | null
   contentEl: HTMLElement | null
+  railEl?: HTMLElement | null
   onFrame?: () => void
   onComplete: () => void
 }
@@ -108,10 +116,14 @@ export interface CrystalMenuGrowTarget {
 export interface CrystalMenuGrowController {
   /** 启动或平滑打断反向一次单轮廓单弹簧倾泻生长/收拢。 */
   transitionTo: (target: CrystalMenuGrowTarget) => void
+  /** 在单弹簧生长/收拢进行中无缝更新目标展开尺寸（供内容测量回调使用，绝不截断弹簧）。 */
+  updateTargetSize: (expandedWidth: number, expandedHeight: number, expandedRadius?: number) => void
   /** 立即停止动画并清理内联临时滤镜。 */
   stop: () => void
   /** 当前单弹簧是否正在运动。 */
   isActive: () => boolean
+  /** 当前单弹簧目标方向（true = 展开中，false = 收起中）。 */
+  isExpanding: () => boolean
 }
 
 /** 创建流晶一体形态（floating / notch）的 `GlassMenu(grow)` 单轮廓单弹簧控制器。 */
@@ -121,8 +133,11 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
   let goal = 0
   let contentOut = 0
   let cancelDrive: (() => void) | null = null
-  let fallbackRaf = 0
+  let watchdogTimer: ReturnType<typeof setTimeout> | undefined
+  let rafId = 0
   let lastTime = 0
+  let lastTickAt = 0
+  let startedAt = 0
   let currentTarget: CrystalMenuGrowTarget | null = null
 
   const clearTempStyles = (t: CrystalMenuGrowTarget) => {
@@ -136,18 +151,75 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     if (t.contentEl) {
       t.contentEl.style.filter = ''
     }
+    if (t.railEl) {
+      t.railEl.style.filter = ''
+    }
   }
 
   const cancelLoop = () => {
     cancelDrive?.()
     cancelDrive = null
-    if (fallbackRaf) {
-      cancelAnimationFrame(fallbackRaf)
-      fallbackRaf = 0
+    if (watchdogTimer !== undefined) {
+      clearTimeout(watchdogTimer)
+      watchdogTimer = undefined
+    }
+    if (rafId) {
+      cancelAnimationFrame(rafId)
+      rafId = 0
     }
   }
 
-  const applyFrame = (t: CrystalMenuGrowTarget, dt: number): boolean => {
+  const startFallbackRaf = () => {
+    if (rafId || !active || !currentTarget) return
+    cancelDrive?.()
+    cancelDrive = null
+    lastTime = performance.now()
+    const tick = (now: number) => {
+      rafId = 0
+      if (!active || !currentTarget) return
+      const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.04)
+      lastTime = now
+      lastTickAt = now
+      if (applyFrame(currentTarget, dt, now)) {
+        rafId = requestAnimationFrame(tick)
+      }
+    }
+    rafId = requestAnimationFrame(tick)
+  }
+
+  const finishFrame = (t: CrystalMenuGrowTarget) => {
+    spring.x = goal
+    spring.v = 0
+    contentOut = goal
+    t.panelEl.style.width = `${(goal === 1 ? t.expandedWidth : t.collapsedWidth).toFixed(0)}px`
+    t.panelEl.style.height = `${(goal === 1 ? t.expandedHeight : t.collapsedHeight).toFixed(0)}px`
+    t.panelEl.style.borderRadius = t.isNotch ? '0px' : `${(goal === 1 ? t.expandedRadius : t.collapsedRadius).toFixed(0)}px`
+    if (t.capsuleTextEl) {
+      t.capsuleTextEl.style.opacity = goal === 1 ? '0' : '1'
+      t.capsuleTextEl.style.filter = ''
+    }
+    if (t.chromeEl) {
+      t.chromeEl.style.opacity = goal === 1 ? '1' : '0'
+      t.chromeEl.style.filter = ''
+    }
+    if (t.contentEl) {
+      t.contentEl.style.opacity = goal === 1 ? '1' : '0'
+      t.contentEl.style.filter = ''
+    }
+    if (t.railEl) {
+      t.railEl.style.opacity = goal === 1 ? '' : '0'
+      t.railEl.style.filter = ''
+    }
+    t.onFrame?.()
+    clearTempStyles(t)
+    active = false
+    cancelLoop()
+    const done = t.onComplete
+    currentTarget = null
+    done()
+  }
+
+  const applyFrame = (t: CrystalMenuGrowTarget, dt: number, now: number): boolean => {
     const cfg = resolveCrystalMenuGrowParams(t.mode)
     const spec =
       goal === 1
@@ -169,7 +241,8 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
 
     const half = Math.min(w, h) / 2
     const ownR = lerp(t.collapsedRadius, Math.min(t.expandedRadius, half), far)
-    const liquidR = Math.min(half, Math.max(ownR, 2 * cfg.round * half))
+    // 将液滴过渡圆角收敛在 34px 以内，保留液态温润感且绝不裁切展开角落按钮
+    const liquidR = Math.min(half, Math.max(ownR, Math.min(34, 2 * cfg.round * half)))
     const r = t.isNotch
       ? 0
       : Math.min(half, lerp(ownR, liquidR, 1 - smooth(cfg.roundFrom, Math.max(cfg.roundUntil, cfg.roundFrom + 0.01), far)))
@@ -187,9 +260,9 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
       t.capsuleTextEl.style.filter = capBlur >= 0.35 ? `blur(${capBlur.toFixed(2)}px)` : ''
     }
 
-    // 内容容器按官网 MENU.contentFrom..contentTo 顺着玻璃容器展开显现；收起按 MENU.closeFade (0.12s) 率先淡出
+    // 顶栏/左轨/正文容器按官网 MENU.contentFrom..contentTo 顺着玻璃容器对焦显现；收起在 0.09s 内率先淡出
     const follows = smooth(MENU.contentFrom, Math.max(MENU.contentTo, MENU.contentFrom + 0.01), far)
-    contentOut = goal === 0 ? Math.min(follows, Math.max(0, contentOut - dt / Math.max(MENU.closeFade, 0.01))) : follows
+    contentOut = goal === 0 ? Math.min(follows, Math.max(0, contentOut - dt / 0.09)) : follows
     const contentBlur = contentOut > 0 && contentOut < 0.995 ? cfg.contentBlur * (1 - contentOut) : 0
     const blurCss = contentBlur >= 0.6 ? `blur(${contentBlur.toFixed(1)}px)` : ''
 
@@ -201,36 +274,20 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
       t.contentEl.style.opacity = contentOut.toFixed(3)
       t.contentEl.style.filter = blurCss
     }
+    if (t.railEl) {
+      t.railEl.style.opacity = contentOut.toFixed(3)
+      t.railEl.style.filter = blurCss
+    }
 
     t.onFrame?.()
 
-    // 收拢与展开归位判据（严格对齐 glass-popup.tsx:1071，同时避免展开尾段亚像素久拖）
-    const landedClose = goal === 0 && spring.x <= 0.012 && Math.abs(spring.v) <= 0.15
+    // 收拢与展开归位判据（含硬上限超时兜底，确保绝不卡死在过渡态）
+    const timedOut = now - startedAt >= cfg.maxDurationMs
+    const landedClose = goal === 0 && spring.x <= 0.016 && Math.abs(spring.v) <= 0.2
     const landedOpen =
-      goal === 1 && (!stillMoving || (Math.abs(spring.x - 1) < 0.008 && Math.abs(spring.v) < 0.08))
-    if (landedClose || landedOpen) {
-      spring.x = goal
-      spring.v = 0
-      contentOut = goal
-      t.panelEl.style.width = `${(goal === 1 ? t.expandedWidth : t.collapsedWidth).toFixed(0)}px`
-      t.panelEl.style.height = `${(goal === 1 ? t.expandedHeight : t.collapsedHeight).toFixed(0)}px`
-      t.panelEl.style.borderRadius = t.isNotch ? '0px' : `${(goal === 1 ? t.expandedRadius : t.collapsedRadius).toFixed(0)}px`
-      if (t.capsuleTextEl) {
-        t.capsuleTextEl.style.opacity = goal === 1 ? '0' : '1'
-        t.capsuleTextEl.style.filter = ''
-      }
-      if (t.chromeEl) {
-        t.chromeEl.style.opacity = goal === 1 ? '1' : '0'
-        t.chromeEl.style.filter = ''
-      }
-      if (t.contentEl) {
-        t.contentEl.style.opacity = goal === 1 ? '1' : '0'
-        t.contentEl.style.filter = ''
-      }
-      clearTempStyles(t)
-      active = false
-      cancelLoop()
-      t.onComplete()
+      goal === 1 && (!stillMoving || (Math.abs(spring.x - 1) < 0.015 && Math.abs(spring.v) < 0.18))
+    if (timedOut || landedClose || landedOpen) {
+      finishFrame(t)
       return false
     }
 
@@ -251,32 +308,48 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     }
     goal = nextGoal
     active = true
+    startedAt = performance.now()
     target.panelEl.classList.add('is-crystal-grow-animating')
     cancelLoop()
 
-    // 优先挂入 engine.drive，与 WebGL2 LiquidGlassCard 渲染严格同帧执行，杜绝 1 帧滞后
-    const engine = getGlassEngine()
+    // 同步首帧立即将目标起始透明度落地，消除启动首帧闪烁或残影
+    if (nextGoal === 1 && spring.x <= 0.001) {
+      if (target.chromeEl) target.chromeEl.style.opacity = '0'
+      if (target.contentEl) target.contentEl.style.opacity = '0'
+      if (target.railEl) target.railEl.style.opacity = '0'
+    }
+
+    // 优先挂入 engine.drive，在 WebGL2 LiquidGlassCard 同帧绘制前更新 DOM 几何（彻底消除 1 帧滞后透明边）；
+    // 同时挂接 64ms 看门狗：若引擎因休眠/遮挡/上下文丢失未按时步进，立即无缝切回原生 rAF，绝不卡死。
+    const engine = !isGlassPaused() && !document.hidden ? getGlassEngine() : null
     if (engine) {
+      lastTickAt = startedAt
       cancelDrive = engine.drive((dt) => {
         if (!active || !currentTarget) return false
-        return applyFrame(currentTarget, Math.min(dt, 0.05))
+        const now = performance.now()
+        lastTickAt = now
+        return applyFrame(currentTarget, Math.min(Math.max(dt, 0.001), 0.04), now)
       })
       engine.wake()
+      watchdogTimer = setTimeout(() => {
+        watchdogTimer = undefined
+        if (active && currentTarget && lastTickAt === startedAt) {
+          startFallbackRaf()
+        }
+      }, 64)
       return
     }
 
-    // 降级兜底：无 WebGL2 引擎时走原生 rAF
-    lastTime = performance.now()
-    const tick = (now: number) => {
-      fallbackRaf = 0
-      if (!active || !currentTarget) return
-      const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05)
-      lastTime = now
-      if (applyFrame(currentTarget, dt)) {
-        fallbackRaf = requestAnimationFrame(tick)
-      }
+    startFallbackRaf()
+  }
+
+  function updateTargetSize(expandedWidth: number, expandedHeight: number, expandedRadius?: number): void {
+    if (!active || !currentTarget) return
+    currentTarget.expandedWidth = expandedWidth
+    currentTarget.expandedHeight = expandedHeight
+    if (typeof expandedRadius === 'number' && Number.isFinite(expandedRadius)) {
+      currentTarget.expandedRadius = currentTarget.isNotch ? 0 : expandedRadius
     }
-    fallbackRaf = requestAnimationFrame(tick)
   }
 
   function stop(): void {
@@ -291,7 +364,9 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
 
   return {
     transitionTo,
+    updateTargetSize,
     stop,
     isActive: () => active,
+    isExpanding: () => active && goal === 1,
   }
 }

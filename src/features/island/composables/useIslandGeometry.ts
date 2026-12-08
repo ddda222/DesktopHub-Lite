@@ -82,6 +82,8 @@ export interface UseIslandGeometryOptions {
   isCrystal?: ComputedRef<boolean>
   /** 流晶贴顶分层（split）是否启用官网 GlassSelect stretch 缩颈拉断物理。 */
   crystalSplitStretchActive?: ComputedRef<boolean>
+  /** 流晶一体形态（floating / notch）单弹簧倾泻每帧同步回调，用于零滞后驱动 WebGL2 玻璃卡重绘。 */
+  onCrystalGrowFrame?: () => void
   /** 当前外壳主题变体。 */
   variant: Ref<IslandVariant>
   /** 当前外壳形态。 */
@@ -248,6 +250,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     appGridEl,
     isCrystal,
     crystalSplitStretchActive,
+    onCrystalGrowFrame,
     variant,
     islandShape,
     islandNavLayout,
@@ -351,6 +354,74 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   const crystalMenuGrow = createCrystalMenuGrowController()
   let lastShellExpanded = expanded.value
   const lastCollapsedShell = { width: 168, height: 32, radius: 16 }
+  const lastExpandedShell = { width: 504, height: 310, radius: 14 }
+
+  /** 获取当前挂载的左侧竖轨元素（rail 导航形态），便于展开/收起同步显隐与清理。 */
+  function getRailEl(): HTMLElement | null {
+    return panel.value?.querySelector<HTMLElement>('.mode-nav.is-rail') ?? null
+  }
+
+  /** 清理内容区磁贴与分类按钮可能因中断而残留的内联透明度/变换，杜绝图标永久隐身。 */
+  function clearContentTileProps(root?: HTMLElement | null): void {
+    const host = root ?? content.value
+    if (!host) return
+    const tiles = host.querySelectorAll<HTMLElement>('.app-tile, .categories button')
+    if (tiles.length) {
+      gsap.killTweensOf(tiles)
+      gsap.set(tiles, { clearProps: 'transform,opacity,translate,rotate,scale' })
+    }
+  }
+
+  /** 清理 `.expanded-content` 上可能残留的内联显隐样式（如 split 缩颈中断或跨形态切换）。 */
+  function clearExpandedContentInline(): void {
+    const inner = cardShellEl.value?.querySelector<HTMLElement>('.expanded-content')
+    if (!inner) return
+    inner.style.opacity = ''
+    inner.style.transform = ''
+    inner.style.filter = ''
+  }
+
+  /** 将顶栏、左轨、正文与胶囊文本立即收敛到与当前 `expanded` 状态一致的稳态可见性。 */
+  function syncRestingVisibilityForCurrentState(): void {
+    clearExpandedContentInline()
+    clearContentTileProps(content.value)
+    const railEl = getRailEl()
+    if (capsuleTextEl.value) {
+      const hide = shouldHideCapsuleTopText(expanded.value)
+      if (hide) gsap.set(capsuleTextEl.value, { opacity: 0, y: -3, scale: 0.96, clearProps: 'filter' })
+      else {
+        clearRestingLayerProps(capsuleTextEl.value, 1)
+        capsuleTextEl.value.style.filter = ''
+      }
+    }
+    if (chrome.value) {
+      if (expanded.value) {
+        clearRestingLayerProps(chrome.value, 1)
+        chrome.value.style.filter = ''
+      } else {
+        gsap.set(chrome.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+        gsap.set(chrome.value, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+      }
+    }
+    if (content.value) {
+      if (expanded.value || isSplit.value) {
+        clearRestingLayerProps(content.value, 1)
+        content.value.style.filter = ''
+      } else {
+        gsap.set(content.value, { clearProps: CLEAR_RESTING_LAYER_PROPS })
+        gsap.set(content.value, contentHiddenPose.value)
+      }
+    }
+    if (railEl) {
+      if (expanded.value || isSplit.value) {
+        railEl.style.opacity = ''
+        railEl.style.filter = ''
+      } else {
+        railEl.style.opacity = '0'
+        railEl.style.filter = ''
+      }
+    }
+  }
 
   let geometryTimer: ReturnType<typeof setTimeout> | undefined
   let observer: ResizeObserver | undefined
@@ -464,18 +535,22 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     clearTimeout(geometryTimer)
     geometryTimer = undefined
     const wasStaging = expandStaging
+    const wasCrystalGrowing = crystalMenuGrow.isActive()
     cancelExpandStaging()
     crystalMenuGrow.stop()
     geometryShrinking = false
     closingFromExpanded.value = false
     activeMotionEnvelope = null
     // 若两阶段扩容被打断或定时器兜底触发，确保外壳尺寸与最新目标严丝合缝后再测量 HRGN。
-    if ((wasStaging || (!shellTween && !splitCardTween)) && panel.value) {
+    if ((wasStaging || wasCrystalGrowing || (!shellTween && !splitCardTween)) && panel.value) {
       shellTween?.kill()
       shellTween = null
       splitCardTween?.kill()
       splitCardTween = null
       applyShellImmediate()
+    }
+    if (wasCrystalGrowing) {
+      syncRestingVisibilityForCurrentState()
     }
     const hasStaleDismissOffset = Math.abs(dismissProxy.y) > 0.05 || Math.abs(dismissProxy.scaleY - 1) > 0.001
     if ((pendingDismissReset || (expanded.value && hasStaleDismissOffset)) && !dismissSession) {
@@ -484,13 +559,22 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
     if (expanded.value && !dismissSession) {
       // 动画结算兜底：确保展开稳态下卡片与内容容器完全退出 GPU 离屏合成层，保持像素级文字与图片锐利度。
+      clearExpandedContentInline()
       if (isSplit.value && !shellTween && !splitCardTween && cardShellEl.value) {
         clearRestingLayerProps(cardShellEl.value, 1)
       } else if (!isSplit.value && !shellTween && panel.value && Math.abs(dismissProxy.y) <= 0.05 && Math.abs(dismissProxy.scaleY - 1) <= 0.001) {
         clearRestingLayerProps(panel.value)
       }
-      if (!contentTween && content.value) clearRestingLayerProps(content.value, 1)
+      if (!contentTween && content.value) {
+        clearRestingLayerProps(content.value, 1)
+        clearContentTileProps(content.value)
+      }
       if (!chromeTween && chrome.value) clearRestingLayerProps(chrome.value, 1)
+      const railEl = getRailEl()
+      if (railEl) {
+        railEl.style.opacity = ''
+        railEl.style.filter = ''
+      }
     }
     if (pendingMailClose) {
       pendingMailClose = false
@@ -940,11 +1024,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   let skipNextShellTween = false
 
   function runShellResize(): void {
+    // 两阶段桌面扩容暂锁期绝不提前消费 lastShellExpanded，确保放开后 expandToggled 保持准确
+    if (expandStaging) return
+
     const prevExpandedState = lastShellExpanded
     lastShellExpanded = expanded.value
     const expandToggled = expanded.value !== prevExpandedState
 
-    if (expandStaging) return
     if (skipNextShellTween) {
       skipNextShellTween = false
       crystalMenuGrow.stop()
@@ -953,11 +1039,20 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       splitCardTween?.kill()
       splitCardTween = null
       applyShellImmediate()
+      syncRestingVisibilityForCurrentState()
       return
     }
     if (!expandToggled && crystalMenuGrow.isActive()) {
-      // 单弹簧生长中途若仅因内容测量高度微调，直接收敛到最新目标，避免打断弹簧
+      // 单弹簧展开中途若因 ResizeObserver 内容测量更新了最终宽高，原位平滑重定向目标尺寸，绝不截断弹簧导致内容卡在 opacity: 0
+      if (expanded.value && crystalMenuGrow.isExpanding() && !isSplit.value) {
+        lastExpandedShell.width = topShellWidth.value
+        lastExpandedShell.height = visibleHeight.value
+        lastExpandedShell.radius = isNotch.value ? 0 : cornerRadius.value
+        crystalMenuGrow.updateTargetSize(topShellWidth.value, visibleHeight.value, isNotch.value ? 0 : cornerRadius.value)
+        return
+      }
       crystalMenuGrow.stop()
+      syncRestingVisibilityForCurrentState()
     }
     shellTween?.kill()
     shellTween = null
@@ -1008,12 +1103,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             }
           })
         } else {
-          // 收起期保持 splitCardVisible=true 供 stretch 倒带拉丝吸回母舰，由 onCrystalSplitStretchSettled 收尾隐藏
+          // 收起期保持 splitCardVisible=true 供 stretch 倒带拉丝吸回母舰；母舰延后 140ms 再收窄至胶囊宽，避免卡片尚在半空时母舰提前缩成细胶囊
           shellTween = gsap.to(topEl, {
             width: targetTopW,
             height: targetTopH,
-            duration: motionMode.value === 'focus' ? 0.2 : 0.28,
-            delay: 0.1,
+            duration: motionMode.value === 'focus' ? 0.18 : 0.24,
+            delay: motionMode.value === 'focus' ? 0.1 : 0.14,
             ease: 'power3.out',
             onComplete: () => {
               shellTween = null
@@ -1171,8 +1266,9 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       expandToggled
     )
     if (useCrystalGrow) {
+      const railEl = getRailEl()
       if (expanded.value) {
-        // 捕获当前收起态胶囊真实几何作为单弹簧生长起点
+        // 捕获当前收起态胶囊真实几何作为单弹簧生长起点，同时登记最新展开目标供半途反向收起使用
         if (!crystalMenuGrow.isActive()) {
           const rect = el.getBoundingClientRect()
           if (rect.width > 16 && rect.height > 12) {
@@ -1183,9 +1279,16 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
               : Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 16, rect.height / 2)
           }
         }
+        lastExpandedShell.width = topShellWidth.value
+        lastExpandedShell.height = visibleHeight.value
+        lastExpandedShell.radius = isNotch.value ? 0 : cornerRadius.value
         capsuleTween?.kill()
         chromeTween?.kill()
+        chromeTween = null
         contentTween?.kill()
+        contentTween = null
+        clearExpandedContentInline()
+        clearContentTileProps(content.value)
         if (chrome.value) clearRestingLayerProps(chrome.value)
         if (content.value) clearRestingLayerProps(content.value)
         crystalMenuGrow.transitionTo({
@@ -1202,24 +1305,40 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           capsuleTextEl: capsuleTextEl.value,
           chromeEl: chrome.value,
           contentEl: content.value,
+          railEl,
+          onFrame: onCrystalGrowFrame,
           onComplete: () => {
             setDirectJumpActive(false)
             clearPanelTransform()
+            clearExpandedContentInline()
+            clearContentTileProps(content.value)
             if (chrome.value) clearRestingLayerProps(chrome.value, 1)
             if (content.value) clearRestingLayerProps(content.value, 1)
+            const settledRail = getRailEl()
+            if (settledRail) {
+              settledRail.style.opacity = ''
+              settledRail.style.filter = ''
+            }
+            onCrystalGrowFrame?.()
             onShellAnimationComplete()
           }
         })
       } else {
         const currentRect = el.getBoundingClientRect()
-        const fromW = crystalMenuGrow.isActive() ? lastCollapsedShell.width : Math.max(topShellWidth.value, Math.round(currentRect.width))
-        const fromH = crystalMenuGrow.isActive() ? lastCollapsedShell.height : Math.max(visibleHeight.value, Math.round(currentRect.height))
+        const fromW = crystalMenuGrow.isActive()
+          ? Math.max(topShellWidth.value + 16, lastExpandedShell.width)
+          : Math.max(topShellWidth.value, Math.round(currentRect.width))
+        const fromH = crystalMenuGrow.isActive()
+          ? Math.max(visibleHeight.value + 16, lastExpandedShell.height)
+          : Math.max(visibleHeight.value, Math.round(currentRect.height))
         lastCollapsedShell.width = topShellWidth.value
         lastCollapsedShell.height = visibleHeight.value
         lastCollapsedShell.radius = isNotch.value ? 0 : cornerRadius.value
         capsuleTween?.kill()
         chromeTween?.kill()
+        chromeTween = null
         contentTween?.kill()
+        contentTween = null
         crystalMenuGrow.transitionTo({
           expanded: false,
           isNotch: isNotch.value,
@@ -1229,15 +1348,18 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           collapsedRadius: isNotch.value ? 0 : cornerRadius.value,
           expandedWidth: Math.max(topShellWidth.value + 16, fromW),
           expandedHeight: Math.max(visibleHeight.value + 16, fromH),
-          expandedRadius: isNotch.value ? 0 : 14,
+          expandedRadius: isNotch.value ? 0 : lastExpandedShell.radius,
           panelEl: el,
           capsuleTextEl: capsuleTextEl.value,
           chromeEl: chrome.value,
           contentEl: content.value,
+          railEl,
+          onFrame: onCrystalGrowFrame,
           onComplete: () => {
             setDirectJumpActive(false)
             clearPanelTransform()
             if (capsuleTextEl.value) clearRestingLayerProps(capsuleTextEl.value, 1)
+            onCrystalGrowFrame?.()
             onShellAnimationComplete()
           }
         })
@@ -1413,8 +1535,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     splitCardTween?.kill()
     splitCardTween = null
     chromeTween?.kill()
+    chromeTween = null
     contentTween?.kill()
+    contentTween = null
     capsuleTween?.kill()
+    clearExpandedContentInline()
+    clearContentTileProps(content.value)
     geometryMoving.value = false
     geometryShrinking = false
     closingFromExpanded.value = false
@@ -1460,8 +1586,11 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
   watch(islandNavLayout, () => {
     void nextTick(() => {
+      clearExpandedContentInline()
+      clearContentTileProps(content.value)
       measureContent()
       applyShellImmediate()
+      syncRestingVisibilityForCurrentState()
       viewportSize.value = isDesktop
         ? computeDesktopStageSize(bounds.value, viewportSize.value.height, viewportSize.value.width)
         : { ...bounds.value }
@@ -1557,7 +1686,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
   watch([topShellWidth, topShellHeight, splitCardWidth, splitCardHeight, expanded], runShellResize, { flush: 'post' })
   watch(cornerRadius, radius => {
-    if (!shellTween && panel.value && isFloating.value) {
+    if (!shellTween && !crystalMenuGrow.isActive() && panel.value && isFloating.value) {
       gsap.set(panel.value, { borderRadius: `${radius}px` })
     }
   }, { flush: 'post' })
@@ -1575,12 +1704,16 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       else clearRestingLayerProps(el, 1)
       return
     }
+    // 流晶 split 收起时等悬浮主卡基本吸回母舰后再浮现胶囊读数，避免“窄遥测条下挂缩回白块”
+    const splitStretchCloseDelay = !hide && Boolean(crystalSplitStretchActive?.value)
+      ? (motionMode.value === 'focus' ? 0.14 : 0.18)
+      : (spec.delay ?? 0)
     capsuleTween = gsap.to(el, {
       opacity: hide ? 0 : 1,
       y: hide ? -3 : 0,
       scale: hide ? 0.96 : 1,
       duration: Math.max(0.001, spec.duration),
-      delay: spec.delay ?? 0,
+      delay: splitStretchCloseDelay,
       ease: spec.ease,
       ...(hide ? {} : { clearProps: CLEAR_RESTING_LAYER_PROPS })
     })
@@ -1590,8 +1723,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (crystalMenuGrow.isActive()) return
     const ch = chrome.value
     const co = content.value
+    const railEl = getRailEl()
     chromeTween?.kill()
+    chromeTween = null
     contentTween?.kill()
+    contentTween = null
+    clearContentTileProps(co)
+    if (open) clearExpandedContentInline()
     const spec = contentRevealTransition.value
     const hidden = contentHiddenPose.value
     if (motionReduced.value) {
@@ -1603,11 +1741,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         if (open || isSplit.value) clearRestingLayerProps(co, 1)
         else gsap.set(co, hidden)
       }
+      if (railEl) railEl.style.opacity = (open || isSplit.value) ? '' : '0'
       return
     }
 
     if (isSplit.value) {
-      // split 模式下悬浮卡片整体执行错峰滑出与收叠，这里仅负责母舰顶栏导航的淡入淡出及应用磁贴轻错峰。
+      // split 模式下悬浮卡片整体执行错峰滑出与收叠，这里仅负责母舰顶栏导航的淡入淡出及非流晶模式应用磁贴轻错峰。
       if (open) {
         if (ch) {
           chromeTween = gsap.to(ch, {
@@ -1624,24 +1763,29 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         }
         if (co) {
           clearRestingLayerProps(co, 1)
-          const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
-          if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
-            contentTween = gsap.fromTo(
-              tiles,
-              { opacity: 0, y: 6, scale: 0.96 },
-              {
-                opacity: 1,
-                y: 0,
-                scale: 1,
-                duration: 0.2,
-                stagger: 0.01,
-                delay: 0.08,
-                ease: spec.ease,
-                clearProps: 'transform,opacity',
-                onComplete: () => { contentTween = null }
-              }
-            )
+          if (!crystalSplitStretchActive?.value) {
+            const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
+            if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
+              contentTween = gsap.fromTo(
+                tiles,
+                { y: 5, scale: 0.97 },
+                {
+                  y: 0,
+                  scale: 1,
+                  duration: 0.18,
+                  stagger: 0.008,
+                  delay: 0.04,
+                  ease: spec.ease,
+                  clearProps: 'transform,translate,x,y,scale,scaleX,scaleY',
+                  onComplete: () => { contentTween = null }
+                }
+              )
+            }
           }
+        }
+        if (railEl) {
+          railEl.style.opacity = ''
+          railEl.style.filter = ''
         }
       } else if (ch) {
         if (motionMode.value === 'flicker') {
@@ -1653,7 +1797,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             scaleX: 0.98,
             scaleY: 0.98,
             duration: Math.max(0.001, Math.min(0.09, spec.duration * 0.75)),
-            delay: 0.04,
+            delay: 0.02,
             ease: 'power2.out',
             onComplete: () => { chromeTween = null }
           })
@@ -1664,7 +1808,10 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
     if (open) {
       const tl = gsap.timeline({
-        onComplete: () => { contentTween = null }
+        onComplete: () => {
+          contentTween = null
+          clearContentTileProps(co)
+        }
       })
       const useRevealBlur = (isNotch.value && motionMode.value !== 'flicker') || motionPreset.value.contentBlurPx > 0
       const revealBlur = isNotch.value && motionMode.value !== 'flicker'
@@ -1680,6 +1827,15 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           delay: spec.delay ?? 0,
           ease: spec.ease,
           clearProps: CLEAR_RESTING_LAYER_PROPS
+        }, 0)
+      }
+      if (railEl) {
+        tl.to(railEl, {
+          opacity: 1,
+          duration: Math.max(0.001, spec.duration),
+          delay: spec.delay ?? 0,
+          ease: spec.ease,
+          clearProps: 'opacity,filter'
         }, 0)
       }
       if (co) {
@@ -1702,9 +1858,9 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         if (tiles.length && tiles.length <= 28 && motionMode.value !== 'flicker') {
           tl.fromTo(
             tiles,
-            { opacity: 0, y: 6, scale: 0.95 },
-            { opacity: 1, y: 0, scale: 1, duration: 0.22, stagger: 0.012, ease: spec.ease, clearProps: 'transform,opacity' },
-            (spec.delay ?? 0) + 0.03
+            { y: 5, scale: 0.97 },
+            { y: 0, scale: 1, duration: 0.18, stagger: 0.008, ease: spec.ease, clearProps: 'transform,translate,x,y,scale,scaleX,scaleY' },
+            (spec.delay ?? 0) + 0.02
           )
         }
       }
@@ -1722,6 +1878,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         duration: Math.max(0.001, spec.duration * 0.72),
         ease: 'power2.out',
         onComplete: () => { chromeTween = null }
+      })
+    }
+    if (railEl) {
+      gsap.to(railEl, {
+        opacity: 0,
+        duration: Math.max(0.001, spec.duration * 0.72),
+        ease: 'power2.out'
       })
     }
     if (co) {

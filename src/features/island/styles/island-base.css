@@ -135,6 +135,9 @@
   flex-direction: column;
   align-items: center;
 }
+.island.shape-split.has-split-card {
+  width: var(--split-expanded-outer-width, var(--split-outer-width));
+}
 .island-viewport.anchor-left .island.shape-split { align-items: flex-start; }
 .island-viewport.anchor-right .island.shape-split { align-items: flex-end; }
 .island .island-top-shell {
