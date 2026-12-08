@@ -597,12 +597,17 @@
   transform: scale(0.97);
 }
 
-/* 展开态快节奏微错峰入场：backwards 填充确保结束后完全退出 transform，杜绝文字发糊 */
+/* 展开态快节奏微错峰入场：backwards 填充确保结束后完全退出 transform，杜绝文字发糊；
+   流晶主题由单弹簧/缩颈物理引擎统一编排透明度，禁止 CSS keyframes 覆盖内联 opacity 导致展开首帧 0.01 纯白空板。 */
 .island-hit-area:not(.reduced) .island.expanded:not(.reduced) .choreo-tier-1 {
   animation: islandChoreoEnter 160ms cubic-bezier(0.23, 1, 0.32, 1) 0ms backwards;
 }
 .island-hit-area:not(.reduced) .island.expanded:not(.reduced) .choreo-tier-2 {
   animation: islandChoreoEnter 180ms cubic-bezier(0.23, 1, 0.32, 1) 26ms backwards;
+}
+:root[data-theme='crystal'] .island-hit-area .island .choreo-tier-1,
+:root[data-theme='crystal'] .island-hit-area .island .choreo-tier-2 {
+  animation: none !important;
 }
 
 /* 减弱动效模式：彻底关闭位移、按压缩放与错峰入场 */

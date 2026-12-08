@@ -164,6 +164,7 @@ function mountStretch(): void {
   let pushed = props.expanded
   let snapped = props.expanded
   let contentOut = props.expanded ? 1 : 0
+  let lastStickOutPx = props.expanded ? 240 : 0
   let surface: Rgb = [0.95, 0.96, 0.98]
 
   const page = {
@@ -256,10 +257,10 @@ function mountStretch(): void {
     const scaledDt = Math.min(dt, 0.04) * (goal === 1 ? tune.openPace : tune.closePace)
 
     // 关闭阶段直接启动即时连续回吸（零尾部停顿、零纯白白舌）：
-    // 卡片从第 1 帧立即向上紧贴母舰并连续压收回吸；在高度 100%→35% 期间内容保持 1.0→0.52 清晰可见
-    // 随卡片裁切自然压缩收起，仅在最后 35%→0% 即将没入顶栏时才平滑落至 0。
+    // 卡片从第 1 帧立即向上紧贴母舰并连续压收回吸；内容可见度直接锁定真实探出高度 lastStickOutPx，
+    // 只要卡片仍在母舰底沿下方探出 >18px 就保持 1.0→0.68 清晰可见，探出 <=2.5px 立即干净收口。
     if (goal === 0) {
-      const closeOmega = props.motionMode === 'focus' ? 17.5 : props.motionMode === 'bounce' ? 13.5 : 15.0
+      const closeOmega = props.motionMode === 'focus' ? 18.5 : props.motionMode === 'bounce' ? 14.2 : 16.0
       const m1 = stepSpring(open, 0, { omega: closeOmega, zeta: 0.96 }, scaledDt)
       const reattach = open.x < 0.88 && open.x > 0.04
       const m2 = stepSpring(
@@ -274,16 +275,7 @@ function mountStretch(): void {
       }
       wasJoined = joined
 
-      const clampedOpen = clamp(open.x)
-      contentOut =
-        clampedOpen >= 0.35
-          ? 0.52 + 0.48 * smooth(0.35, 1.0, clampedOpen)
-          : 0.52 * smooth(0.04, 0.35, clampedOpen)
-      const cardH = props.cardShellEl?.offsetHeight || 240
-      const rideY = -(1 - clampedOpen) * Math.min(36, cardH * 0.18)
-      syncCardContentVisual(contentOut, rideY, contentOut < 0.95 ? (1 - contentOut) * 1.8 : 0)
-
-      if ((!m1 && !m2 && !m3) || open.x <= 0.022) {
+      if ((!m1 && !m2 && !m3) || open.x <= 0.012 || (hasPainted && lastStickOutPx <= 2.5)) {
         finishTransition(false)
         return false
       }
@@ -327,10 +319,10 @@ function mountStretch(): void {
       m3 = false
     }
 
-    // 展开时内容随卡片一探出母舰底沿即保持 0.38→1.0 清晰可见（被 cardEl.style.clipPath 严格裁在玻璃内，杜绝展开中段白舌）
-    contentOut = 0.38 + 0.62 * smooth(0.08, 0.55, clamp(open.x))
+    // 展开时内容随卡片一探出母舰底沿即保持 0.55→1.0 清晰可见（被 cardEl.style.clipPath 严格裁在玻璃内，杜绝展开中段白舌）
+    contentOut = 0.55 + 0.45 * smooth(0.0, 0.32, clamp(open.x))
     const rideY = 0.65 * tune.panelJolt * recoil.x * smooth(0, 0.35, clamp(open.x))
-    syncCardContentVisual(contentOut, rideY, contentOut < 0.99 ? (1 - contentOut) * 2.2 : 0)
+    syncCardContentVisual(contentOut, rideY, contentOut < 0.99 ? (1 - contentOut) * 1.8 : 0)
 
     const moving = m1 || m2 || m3 || contentOut < 0.99
     const landedOpen =
@@ -397,8 +389,19 @@ function mountStretch(): void {
 
       // 精确计算 SDF 融合半径 k 与是否仍处于粘连桥接态（glass-popup.tsx:604-606）
       const stickOut = Math.max(0, far - edge)
+      lastStickOutPx = stickOut
       const k = Math.max(tune.neckSoftness * b * smooth(0, 90, stickOut), 0.05)
       joined = k > 2 * Math.max(near - (bodyCy + bodyHy), 0)
+
+      // 关闭期同帧按真实探出高度 stickOut 锁死卡片内容透明度：只要玻璃仍在母舰下方探出 >18px，内容必 >=0.68，绝不留纯白空舌
+      if (goal === 0) {
+        contentOut =
+          stickOut >= 18
+            ? 0.68 + 0.32 * smooth(18, 160, stickOut)
+            : 0.68 * smooth(2, 18, stickOut)
+        const rideY = -(1 - t) * 10
+        syncCardContentVisual(contentOut, rideY, contentOut < 0.96 ? (1 - contentOut) * 1.6 : 0)
+      }
 
       // 将卡片 DOM（含正文与底部收起拉条）严格裁切在实时伸展的液态玻璃轮廓之内，杜绝任意中间帧图标或拉条探出壳外
       const cardEl = props.cardShellEl
@@ -591,17 +594,19 @@ function mountStretch(): void {
         bridge.v = 0
         recoil.x = recoil.v = 0
         pushed = snapped = joined = wasJoined = false
-        contentOut = 0.38
+        contentOut = 0.55
+        lastStickOutPx = 0
         if (props.cardShellEl) {
           props.cardShellEl.style.clipPath = `inset(0px 0px 100% 0px round ${props.cardRadius}px)`
         }
-        syncCardContentVisual(0.38, 0, 1.4)
+        syncCardContentVisual(0.55, 0, 1.0)
       }
       page.stale = true
     } else if (!running) {
       open.x = 1
+      lastStickOutPx = props.cardShellEl?.offsetHeight || 240
       // 给关闭首帧注入清晰向上初速度，确保第 1 帧立即启动连续压收回吸，零滞留白板
-      open.v = -2.8
+      open.v = -3.0
       bridge.x = 0.15
       bridge.v = 0
       recoil.x = recoil.v = 0

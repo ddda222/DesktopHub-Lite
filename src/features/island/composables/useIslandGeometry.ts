@@ -1103,13 +1103,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             }
           })
         } else {
-          // 收起期保持 splitCardVisible=true 供 stretch 连续回吸进母舰；顶栏与卡片同步连续缩窄（仅 35ms 轻错峰），彻底消除满宽纯白空横条
+          // 收起期保持 splitCardVisible=true 供 stretch 连续回吸进母舰；顶栏零死延迟即刻与卡片同步缩窄，彻底消除宽白翼条滞留
           shellTween = gsap.to(topEl, {
             width: targetTopW,
             height: targetTopH,
-            duration: motionMode.value === 'focus' ? 0.18 : 0.24,
-            delay: motionMode.value === 'focus' ? 0.02 : 0.035,
-            ease: 'power2.inOut',
+            duration: motionMode.value === 'focus' ? 0.15 : 0.2,
+            delay: 0,
+            ease: 'power3.out',
             onComplete: () => {
               shellTween = null
             }
@@ -1704,13 +1704,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       else clearRestingLayerProps(el, 1)
       return
     }
-    // 流晶 split 收起时让胶囊读数在顶栏按钮淡出中段（85ms）即无缝交叉淡入，杜绝顶栏出现全空白横条空窗
+    // 流晶 split 收起时在顶栏按钮淡出尾段（85ms）精准接力浮现胶囊读数，既无纯白空条空窗也无文字叠字冲突
     const isCrystalSplitClose = !hide && Boolean(crystalSplitStretchActive?.value)
     const splitStretchCloseDelay = isCrystalSplitClose
-      ? (motionMode.value === 'focus' ? 0.06 : 0.085)
+      ? (motionMode.value === 'focus' ? 0.065 : 0.085)
       : (spec.delay ?? 0)
     const splitStretchCloseDur = isCrystalSplitClose
-      ? (motionMode.value === 'focus' ? 0.12 : 0.16)
+      ? (motionMode.value === 'focus' ? 0.085 : 0.1)
       : Math.max(0.001, spec.duration)
     capsuleTween = gsap.to(el, {
       opacity: hide ? 0 : 1,
@@ -1753,14 +1753,17 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       // split 模式下悬浮卡片整体执行错峰滑出与收叠，这里仅负责母舰顶栏导航的淡入淡出及非流晶模式应用磁贴轻错峰。
       if (open) {
         if (ch) {
+          const isCrystalSplitOpen = Boolean(crystalSplitStretchActive?.value)
           chromeTween = gsap.to(ch, {
             opacity: 1,
             y: 0,
             scaleX: 1,
             scaleY: 1,
-            duration: Math.max(0.001, Math.min(0.2, spec.duration)),
-            delay: 0.04,
-            ease: spec.ease,
+            duration: isCrystalSplitOpen
+              ? (motionMode.value === 'focus' ? 0.1 : 0.14)
+              : Math.max(0.001, Math.min(0.2, spec.duration)),
+            delay: isCrystalSplitOpen ? 0 : 0.04,
+            ease: isCrystalSplitOpen ? 'power2.out' : spec.ease,
             clearProps: CLEAR_RESTING_LAYER_PROPS,
             onComplete: () => { chromeTween = null }
           })
@@ -1795,15 +1798,15 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         if (motionMode.value === 'flicker') {
           gsap.set(ch, { opacity: 0, y: -3, scaleX: 0.98, scaleY: 0.98 })
         } else if (crystalSplitStretchActive?.value) {
-          // 流晶 split 收起：顶栏按钮前半段保持高可见度并在 85~180ms 与胶囊遥测无缝交叉淡化，彻底杜绝纯白空横条
+          // 流晶 split 收起：顶栏按钮前半段保持高可见度（power1.in）并在 85~105ms 干脆让位给胶囊遥测，零白横条、零叠字
           chromeTween = gsap.to(ch, {
             opacity: 0,
             y: -2,
             scaleX: 0.98,
             scaleY: 0.98,
-            duration: motionMode.value === 'focus' ? 0.12 : 0.16,
-            delay: 0.02,
-            ease: 'power2.in',
+            duration: motionMode.value === 'focus' ? 0.08 : 0.105,
+            delay: 0,
+            ease: 'power1.in',
             onComplete: () => { chromeTween = null }
           })
         } else {

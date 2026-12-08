@@ -98,20 +98,24 @@
   box-shadow: inset 0 1px 0 var(--island-top-sheen);
 }
 .island-hit-area.narrow .island { --content-gutter: 14px; }
-.island.expanded:not(.shape-split) {
+.island.expanded:not(.shape-split),
+.island.is-crystal-grow-animating:not(.shape-split) {
   display: flex;
   flex-direction: column;
 }
-.island.expanded:not(.shape-split) > .island-top-shell {
+.island.expanded:not(.shape-split) > .island-top-shell,
+.island.is-crystal-grow-animating:not(.shape-split) > .island-top-shell {
   flex: none;
 }
-.island.expanded:not(.shape-split) > .island-body-shell {
+.island.expanded:not(.shape-split) > .island-body-shell,
+.island.is-crystal-grow-animating:not(.shape-split) > .island-body-shell {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-.island.expanded:not(.shape-split) > .island-body-shell > .expanded-content {
+.island.expanded:not(.shape-split) > .island-body-shell > .expanded-content,
+.island.is-crystal-grow-animating:not(.shape-split) > .island-body-shell > .expanded-content {
   flex: 1 1 auto;
   min-height: 0;
   max-height: 100%;
