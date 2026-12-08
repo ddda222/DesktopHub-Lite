@@ -245,6 +245,10 @@ function mountLens() {
   let layersDirty = true
   let lastPaintW = 0
   let lastPaintH = 0
+  let lastBoxL = Number.NaN
+  let lastBoxT = Number.NaN
+  let lastBoxW = 0
+  let lastBoxH = 0
   let lastMirror = resolveGlassOptics(props.optics).mirror
 
   const luminance = (c: readonly number[]) => {
@@ -443,35 +447,42 @@ function mountLens() {
         bodyX: 0,
         bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.1),
         band: pill ? undefined : bevel * 0.32,
-        shadow: (props.compact ? 0.032 : 0.048) * lerp(0.55, 1, pc),
-        shadowSoftness: (props.compact ? 14 : 22) * OPTICS * lerp(0.72, 1, pc),
-        shadowOffset: (props.compact ? 4 : 7) * OPTICS * lerp(0.5, 1, pc),
-        strength: lerp(0.78, 1, pc),
+        shadow: (props.compact ? 0.014 : 0.04) * lerp(0.55, 1, pc),
+        shadowSoftness: (props.compact ? 9 : 19) * OPTICS * lerp(0.72, 1, pc),
+        shadowOffset: (props.compact ? 2.5 : 6) * OPTICS * lerp(0.5, 1, pc),
+        strength: (props.compact ? lerp(0.7, 0.97, pc) : lerp(0.78, 1, pc)),
         color: darkBackdrop ? [0.28, 0.35, 0.46] : [1, 1, 1],
         surface,
         edgeClear: 0,
         border: [1, 1, 1],
-        borderAlpha: darkBackdrop ? lerp(0.56, 0.82, pc) : lerp(0.76, 0.92, pc),
+        borderAlpha: darkBackdrop ? lerp(0.42, 0.78, pc) : lerp(0.6, 0.9, pc),
         borderWidth: 0.9,
         refraction: {
           paint: (back, front) => {
-            if (!layersDirty && lastPaintW === canvas.width && lastPaintH === canvas.height) {
+            const moved =
+              Number.isNaN(lastBoxL) ||
+              Math.abs(box.left - lastBoxL) > 0.5 ||
+              Math.abs(box.top - lastBoxT) > 0.5 ||
+              box.width !== lastBoxW ||
+              box.height !== lastBoxH
+            if (!layersDirty && !moved && lastPaintW === canvas.width && lastPaintH === canvas.height) {
               return false
             }
             layersDirty = false
             lastPaintW = canvas.width
             lastPaintH = canvas.height
+            lastBoxL = box.left
+            lastBoxT = box.top
+            lastBoxW = box.width
+            lastBoxH = box.height
             const paintBox = {
               left: box.left - padX,
               top: box.top - padTop,
               width: root.offsetWidth + 2 * padX,
               height: root.offsetHeight + padTop + padBottom,
             }
-            if (darkBackdrop) {
-              back.fillStyle = 'rgba(26, 32, 44, 0.74)'
-              back.fillRect(0, 0, paintBox.width, paintBox.height)
-            }
-            // 先捕获宿主背后真实的光学底板，再叠绘选项文字与图标
+            // 深底不再铺实心暗块，避免选中图标周围出现一整块发灰方底；
+            // 直接捕获岛体玻璃作为透镜底板，让边缘亮环与色散自己立起来。
             drawDom(back, document.body, {
               origin: paintBox,
               region: {
@@ -583,7 +594,8 @@ function mountLens() {
       // 当选中项通过 transparent 隐藏静态高亮背板时，回落为纯净清透光学白，避免采样到透明黑底
       color = c[3] > 0.05 ? [c[0], c[1], c[2]] : [1, 1, 1]
       const s = engine.resolveColor(surfaceColorOf(root.parentElement))
-      surface = [s[0], s[1], s[2]]
+      const rawLum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
+      surface = rawLum < 0.25 ? [0.95, 0.97, 0.99] : [s[0], s[1], s[2]]
       const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
       track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
       selectedColor = readSelectedInk(el)

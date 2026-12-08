@@ -2476,3 +2476,350 @@
   width: 212px;
   flex: none;
 }
+
+/* ==================== 2C. 真琉璃底座与内部控件去实心化（仅 crystal，纯视觉减法） ==================== */
+/*
+ * 目标：把「灰白毛玻璃 + 32 个实心方块/白药丸」收敛为真正的琉璃质感：
+ * 1) 顶栏、导航托盘、窗口控制组不再有嵌套实心框，仅由 LiquidGlassLens / ButtonGroup 的透镜提供悬停光晕；
+ * 2) 应用方块默认完全透明，只有 hover/focus 才浮现一圈极薄玻璃；分类仅选中项保留浅玻璃药丸；
+ * 3) 搜索框与业务面板输入/列表行降至薄雾层级，正文对比度依靠深墨字色与 WebGL 折射保证。
+ * 注：只改颜色与阴影，不改 border 宽度 / padding / 尺寸，严守 75% tightPack 与右侧零裁切红线。
+ */
+
+/* —— 顶栏：去除工具栏底部分隔线与导航凹槽的实心底板 —— */
+:root[data-theme='crystal'] .island .toolbar {
+  border-bottom-color: transparent;
+}
+
+:root[data-theme='crystal'] .island .mode-nav {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .mode-nav.is-rail button.selected {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 窗口控制组：静息无底座，悬停时仅由共享透镜浮现一层薄玻璃 */
+:root[data-theme='crystal'] .island .toolbar .tool-group.is-controls.lg-biz-group.is-crystal,
+:root[data-theme='crystal'] .island .toolbar .tool-group.is-controls.lg-biz-group.is-crystal[data-glass-group-ready] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .file-shelf .shelf-tool-btns.lg-biz-group.is-crystal {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .file-shelf .shelf-tool-btns.lg-biz-group.is-crystal button {
+  background: transparent;
+  border-color: transparent;
+  color: #334155;
+}
+
+:root[data-theme='crystal'] .island .file-shelf .shelf-tool-btns.lg-biz-group.is-crystal button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(50, 145, 255, 0.3);
+  color: #1d4ed8;
+}
+
+/* —— 应用方块：默认透明，悬停/聚焦才浮现薄玻璃光晕（移除整片实心方块） —— */
+:root[data-theme='crystal'] .island .app-tile {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .app-tile:hover,
+:root[data-theme='crystal'] .island .app-tile:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.46);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 4px 14px rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme='crystal'] .island .app-tile:focus-visible {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 0 0 2px rgba(50, 145, 255, 0.42),
+    0 4px 14px rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme='crystal'] .island .app-tile .app-name {
+  color: var(--text);
+}
+
+/* —— 分类：未选中完全透明，仅选中项保留一枚浅玻璃药丸 —— */
+:root[data-theme='crystal'] .island .categories button {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+:root[data-theme='crystal'] .island .categories button:hover:not(.selected) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  color: var(--text);
+}
+
+:root[data-theme='crystal'] .island .categories .selected {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, rgba(226, 241, 255, 0.2) 100%);
+  border-color: rgba(255, 255, 255, 0.54);
+  color: var(--accent-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+/* —— 应用搜索框：从实心白底降为薄雾凹槽，聚焦时才聚起一层清透玻璃 —— */
+:root[data-theme='crystal'] .island .app-search-box {
+  background: rgba(15, 23, 42, 0.035);
+  border-color: rgba(15, 23, 42, 0.06);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+:root[data-theme='crystal'] .island .app-search-box:focus-within {
+  background: rgba(255, 255, 255, 0.46);
+  border-color: rgba(50, 145, 255, 0.4);
+  box-shadow: 0 0 0 3px rgba(50, 145, 255, 0.1);
+}
+
+/* —— 业务功能页：输入、芯片、列表行与结果卡统一减负，保留清晰墨字与悬停反馈 —— */
+:root[data-theme='crystal'] .island .feature-pane .search,
+:root[data-theme='crystal'] .island .feature-pane .textarea,
+:root[data-theme='crystal'] .island .feature-pane input[type='text'],
+:root[data-theme='crystal'] .island .feature-pane input[type='search'] {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(15, 23, 42, 0.07);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+:root[data-theme='crystal'] .island .feature-pane .search:focus-within,
+:root[data-theme='crystal'] .island .feature-pane .textarea:focus-visible {
+  background: rgba(255, 255, 255, 0.5);
+  border-color: rgba(50, 145, 255, 0.42);
+  box-shadow: 0 0 0 3px rgba(50, 145, 255, 0.1);
+}
+
+:root[data-theme='crystal'] .island .feature-pane .chip,
+:root[data-theme='crystal'] .island .feature-pane .pause,
+:root[data-theme='crystal'] .island .audio-mixer .device-chip {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.38);
+  color: #334155;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+:root[data-theme='crystal'] .island .feature-pane .row {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme='crystal'] .island .feature-pane .row:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(50, 145, 255, 0.16);
+}
+
+:root[data-theme='crystal'] .island .feature-pane .row.is-active {
+  background: rgba(50, 145, 255, 0.1);
+  border-color: rgba(50, 145, 255, 0.28);
+}
+
+:root[data-theme='crystal'] .translation-panel .result,
+:root[data-theme='crystal'] .translation-panel .ask-turn,
+:root[data-theme='crystal'] .file-shelf .shelf-row,
+:root[data-theme='crystal'] .file-shelf .shelf-empty,
+:root[data-theme='crystal'] .audio-mixer .sound-channel,
+:root[data-theme='crystal'] .audio-mixer .mixer-empty-card,
+:root[data-theme='crystal'] .pack-console .run-summary-card,
+:root[data-theme='crystal'] .pack-console .confirm-bar,
+:root[data-theme='crystal'] .island .approval .approval-body,
+:root[data-theme='crystal'] .island .approval .request-summary,
+:root[data-theme='crystal'] .island .question-form .step-pill,
+:root[data-theme='crystal'] .island .question-form .option-btn,
+:root[data-theme='crystal'] .island .question-form .custom-input,
+:root[data-theme='crystal'] .island .empty-guide-card {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+/* —— 顶栏独立圆形动作钮：静息掏空白色小方块，仅保留图标与悬停薄光 —— */
+:root[data-theme='crystal'] .island .toolbar .tool-group :is(.round-action, .signal-pill):not([aria-pressed='true']) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .toolbar .tool-group :is(.round-action, .signal-pill):not([aria-pressed='true']):hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
+) .toolbar .tool-group :is(.round-action, .signal-pill):not([aria-pressed='true']) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
+) .toolbar .tool-group :is(.round-action, .signal-pill):not([aria-pressed='true']):hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* —— 深底烟熏玻璃：同一套减法，以低浓度白光替代实心白底 —— */
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .toolbar {
+  border-bottom-color: transparent;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .mode-nav {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .mode-nav.is-rail button.selected {
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
+) .toolbar .tool-group.is-controls.lg-biz-group.is-crystal,
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
+) .toolbar .tool-group.is-controls.lg-biz-group.is-crystal[data-glass-group-ready] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .app-tile {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .app-tile:hover,
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .app-tile:focus-visible {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .categories button {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: rgba(248, 250, 252, 0.76);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .categories button:hover:not(.selected) {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .categories .selected {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(147, 197, 253, 0.12) 100%);
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .app-search-box {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .app-search-box:focus-within {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(147, 197, 253, 0.6);
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.18);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) :is(.feature-pane .search, .feature-pane .textarea, .feature-pane input[type='text'], .feature-pane input[type='search']) {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) :is(.feature-pane .row, .translation-panel .result, .translation-panel .ask-turn, .file-shelf .shelf-row, .file-shelf .shelf-empty, .audio-mixer .sound-channel, .audio-mixer .mixer-empty-card, .pack-console .run-summary-card, .pack-console .confirm-bar, .approval .approval-body, .approval .request-summary, .question-form .step-pill, .question-form .option-btn, .question-form .custom-input, .empty-guide-card) {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) :is(.feature-pane .row:hover, .file-shelf .shelf-row:hover) {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(147, 197, 253, 0.34);
+}

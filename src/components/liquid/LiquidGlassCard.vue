@@ -530,35 +530,46 @@ function mountCard(): void {
       const unit = sh / DESIGN_HEIGHT
       const radius = corner === null ? 999 : corner
 
+      // 真琉璃光学：桌面折射模式下强化真实边缘透镜折弯、斜面厚度与棱镜色散，
+      // 并按时辰桌面极性分流 —— 暗底深烟熏、亮底清透水晶，而非统一灰白毛玻璃。
+      const desk = props.desktopBackdropMode
       const refractScale =
         props.refractionScale !== undefined
           ? Math.max(0, props.refractionScale)
-          : clamp(opt.refract / 20, 0, 2.4)
+          : clamp((opt.refract / 20) * (desk ? 1.26 : 1), 0, 2.6)
       const radialStrength = CARD_DEFAULTS.radialBase * refractScale
       const bendCurve = props.bendCurve ?? CARD_DEFAULTS.bendCurve
-      const bendDepth = props.bendDepth ?? clamp(CARD_DEFAULTS.bendDepth * (opt.bevel / 54), 0.35, 1.15)
+      const bendDepth =
+        props.bendDepth ??
+        clamp(CARD_DEFAULTS.bendDepth * (opt.bevel / 54) * (desk ? 1.12 : 1), 0.35, 1.25)
+      // 官网/桌面折射底板保持 1.30~1.45 的克制饱和增强，色散与折弯靠光学而非艳色堆叠。
       const saturation =
         props.saturation ??
-        (props.auroraMode || props.desktopBackdropMode ? 1.56 : CARD_DEFAULTS.saturation)
+        (props.auroraMode || desk ? 1.4 : CARD_DEFAULTS.saturation)
       const blurPx =
         props.blur !== undefined
           ? Math.max(0, props.blur)
-          : props.desktopBackdropMode
-            ? clamp(1.6 + opt.cardFrost * 9.5 + opt.frost * 8, 0.5, 14)
+          : desk
+            ? clamp(1.9 + opt.cardFrost * 12 + opt.frost * 9, 0.8, 18)
             : Math.max(0, opt.cardFrost * 14 + opt.frost * 10)
       const auroraLevel = clamp(props.auroraIntensity ?? opt.auroraIntensity, 0, 1)
-      const tintCover = clamp(
+      const requestedTint = clamp(
         props.tint ??
-          (props.desktopBackdropMode
-            ? clamp(0.18 + (opt.acrylicTintAlpha / 210) * 0.5, 0.16, 0.74)
-            : props.auroraMode
-              ? 0.18 + (1 - auroraLevel) * 0.22 + opt.cardFrost * 0.14
-              : darkGlass
-                ? CARD_DEFAULTS.tintDark
-                : CARD_DEFAULTS.tintLight),
+          (props.auroraMode
+            ? 0.18 + (1 - auroraLevel) * 0.22 + opt.cardFrost * 0.14
+            : darkGlass
+              ? CARD_DEFAULTS.tintDark
+              : CARD_DEFAULTS.tintLight),
         0.04,
         0.99,
       )
+      // 双极性玻璃基底：暗底加深烟熏遮罩托住亮白前景；亮底压到薄水晶清透层，
+      // 让桌面真实色彩与边缘色散透上来。滑块仍按比例联动两种极性。
+      const tintCover = desk
+        ? darkGlass
+          ? clamp(0.32 + requestedTint * 0.42, 0.36, 0.66)
+          : clamp(requestedTint * 0.26, 0.05, 0.22)
+        : requestedTint
       const specular = clamp(opt.specular, 0, 2.2)
       const mirror = clamp(opt.mirror, 0, 2)
       const caustic = clamp(opt.caustic, 0, 2.2)
@@ -566,15 +577,15 @@ function mountCard(): void {
         ? (props.desktopBackdropMode ? CARD_DEFAULTS.darkDesktopColor : CARD_DEFAULTS.darkColor)
         : [1, 1, 1]
 
-      // 细微内亮边与外描边：保证白色壁纸与深色壁纸上均有干净克制的物理玻璃边界；贴顶刘海保留轻盈内高光环以响应 specular
+      // 真玻璃外沿：桌面折射线更亮更实，斜面更宽，棱镜分光更鲜明；暗底以更强镜面边收束烟熏体。
       const borderCol: Rgb = [1, 1, 1]
       const borderAlpha = props.notchAnchor
         ? clamp((darkGlass ? 0.42 : 0.28) * specular, 0, 0.68)
         : darkGlass
-          ? clamp(0.54 * specular, 0, 0.92)
-          : clamp(0.76 * specular, 0, 0.96)
+          ? clamp(0.54 * specular * (desk ? 1.1 : 1), 0, 0.92)
+          : clamp(0.76 * specular * (desk ? 1.06 : 1), 0, 0.96)
       const outlineCol: Rgb = darkGlass ? [255 / 255, 255 / 255, 255 / 255] : [15 / 255, 23 / 255, 42 / 255]
-      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? 0.16 : 0.11
+      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? (desk ? 0.19 : 0.16) : desk ? 0.12 : 0.11
 
       // 当极柔通透调低收起底透度时，在安全高对比区间（0.82~1.0）内同步轻柔调节玻璃面通透感；
       // 桌面折射模式已由 WebGL2 真实穿透纹理 + tintCover 合成透明质感，保持 layerEl 不透明度为 1 以确保锐利内高光边。
@@ -601,15 +612,15 @@ function mountCard(): void {
         radius,
         corners: corners ?? undefined,
         bodyX: 0,
-        bevel: Math.min(DESIGN_HEIGHT * 0.42, (Math.min(radius, w / 2, h / 2) / Math.max(unit, 0.05)) * 1.15),
+        bevel: Math.min(DESIGN_HEIGHT * (desk ? 0.46 : 0.42), (Math.min(radius, w / 2, h / 2) / Math.max(unit, 0.05)) * (desk ? 1.32 : 1.15)),
         band: DESIGN_HEIGHT * 0.16 * bendDepth,
         shadow: 0,
         shadowSoftness: 18,
         shadowOffset: 8,
-        strength: Math.max(0.16 * specular, 0.01),
+        strength: Math.max(0.16 * specular * (desk ? 1.12 : 1), 0.01),
         color: tintColor,
         surface,
-        edgeClear: 0.18,
+        edgeClear: desk ? 0.22 : 0.18,
         border: borderCol,
         borderAlpha,
         borderWidth: CARD_DEFAULTS.borderWidth,
@@ -617,11 +628,11 @@ function mountCard(): void {
         cursorLight: false,
         pointerLight: !props.surfaceOnly,
         tune: {
-          rim: 0.92 * specular,
+          rim: 0.92 * specular * (desk ? 1.16 : 1),
           rimWidth: 1,
-          fresnel: 0.56 * specular,
+          fresnel: 0.56 * specular * (desk ? 1.1 : 1),
           inner: 0.16,
-          reflection: 0.54 * specular,
+          reflection: 0.54 * specular * (desk ? 1.08 : 1),
           caustic: 0.28 * caustic,
           mirror: 0.45 * mirror,
           bendCurve,
@@ -800,11 +811,11 @@ function mountCard(): void {
             page.read = read
             return again || recoloured || shifted
           },
-          refract: clamp(opt.refract, 0, 56),
+          refract: clamp(opt.refract * (desk ? 1.24 : 1), 0, 56),
           magnify: clamp(opt.magnify * 0.4, 0, 0.12),
-          dispersion: clamp(opt.dispersion * 0.45, 0, 0.25),
-          blurCenter: 0.25,
-          blurEdge: 1.6,
+          dispersion: clamp(opt.dispersion * 0.45 * (desk ? 1.7 : 1), 0, 0.3),
+          blurCenter: desk ? 0.28 : 0.25,
+          blurEdge: desk ? 1.7 : 1.6,
           frost: tintCover,
           blur: blurPx,
           blurMix: CARD_DEFAULTS.frostMix,

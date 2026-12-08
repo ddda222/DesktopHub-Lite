@@ -47,7 +47,6 @@ const enabled = computed(() => isCrystal.value && !reducedMotion.value && !props
 
 let teardown: (() => void) | null = null
 let repaintOpticsFn: (() => void) | null = null
-let refreshSurfaceFn: (() => void) | null = null
 
 function mountGlass() {
   unmountGlass()
@@ -63,6 +62,10 @@ function mountGlass() {
   let layersDirty = true
   let lastW = 0
   let lastH = 0
+  let lastL = Number.NaN
+  let lastT = Number.NaN
+  let lastRW = 0
+  let lastRH = 0
   const hxSpring: Spring = { x: 0, v: 0 }
   const hySpring: Spring = { x: 0, v: 0 }
   const pSpring: Spring = { x: 0, v: 0 }
@@ -75,7 +78,9 @@ function mountGlass() {
       surface = [0.16, 0.19, 0.24]
     } else {
       const s = engine.resolveColor(surfaceColorOf(host.parentElement))
-      surface = [s[0], s[1], s[2]]
+      const rawLum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
+      // 亮底透明壳体下取不到有效底色时，回退到亮冰白，杜绝控制组透镜发黑成脏药丸
+      surface = rawLum < 0.25 ? [0.95, 0.97, 0.99] : [s[0], s[1], s[2]]
     }
     layersDirty = true
     view.dirty = true
@@ -111,6 +116,8 @@ function mountGlass() {
       const sy = 1 + swellScale * clamp(hySpring.x, -0.2, 1.25) + 0.022 * clamp(pSpring.x, -0.1, 1.15)
       const pc = clamp(pSpring.x)
       const baseBevel = clamp(opt.bevel, 8, 80)
+      // 静止时几乎隐形，仅悬停/按压时浮现一层薄玻璃光晕，避免右上窗口控制组出现嵌套实心药丸。
+      const lit = hovered || pressed ? 1 : 0
 
       return {
         left: -pad,
@@ -124,33 +131,43 @@ function mountGlass() {
         hy: (rect.height / 2) * sy,
         radius: 999,
         bodyX: 0,
-        bevel: lerp(baseBevel * 0.46, baseBevel * 0.78, pc) * 0.58,
-        shadow: (props.compact ? 0.024 : 0.036) * lerp(0.6, 1, pc),
-        shadowSoftness: (props.compact ? 10 : 14) * 0.65,
+        bevel: lerp(baseBevel * 0.42, baseBevel * 0.78, pc) * 0.58,
+        shadow: (props.compact ? 0.024 : 0.036) * lerp(0.6, 1, pc) * lerp(0.08, 1, lit),
+        shadowSoftness: (props.compact ? 9 : 13) * 0.65,
         shadowOffset: (props.compact ? 3 : 4) * 0.65,
-        strength: lerp(0.72, 0.94, pc),
+        strength: lerp(0.46, 0.94, pc) * lerp(0.5, 1, lit),
         color: darkBackdrop ? [0.22, 0.27, 0.36] : [1, 1, 1],
         surface,
         edgeClear: 0,
         border: [1, 1, 1],
-        borderAlpha: darkBackdrop ? lerp(0.46, 0.72, pc) : lerp(0.72, 0.9, pc),
+        borderAlpha: (darkBackdrop ? lerp(0.26, 0.72, pc) : lerp(0.38, 0.9, pc)) * lerp(0.2, 1, lit),
         borderWidth: 0.85,
         refraction: {
           paint: (back) => {
-            if (!layersDirty && lastW === canvas.width && lastH === canvas.height) return false
+            // 形态切换/工具栏重排时宿主会整体位移，仅比较画布尺寸会留下上一布局的信号胶囊残影，
+            // 因此把宿主矩形位移也纳入脏检查，位置一变立刻重新捕获背后的岛体玻璃。
+            const now = host.getBoundingClientRect()
+            const moved =
+              Number.isNaN(lastL) ||
+              Math.abs(now.left - lastL) > 0.5 ||
+              Math.abs(now.top - lastT) > 0.5 ||
+              now.width !== lastRW ||
+              now.height !== lastRH
+            if (!layersDirty && !moved && lastW === canvas.width && lastH === canvas.height) return false
             layersDirty = false
             lastW = canvas.width
             lastH = canvas.height
+            lastL = now.left
+            lastT = now.top
+            lastRW = now.width
+            lastRH = now.height
             const paintBox = {
-              left: rect.left - pad,
-              top: rect.top - pad,
-              width: rect.width + pad * 2,
-              height: rect.height + pad * 2,
+              left: now.left - pad,
+              top: now.top - pad,
+              width: now.width + pad * 2,
+              height: now.height + pad * 2,
             }
-            if (darkBackdrop) {
-              back.fillStyle = 'rgba(24, 30, 42, 0.68)'
-              back.fillRect(0, 0, paintBox.width, paintBox.height)
-            }
+            // 不再铺深色实底：静息直接透出岛体玻璃，仅悬停/按压时由透镜本身折射出薄光。
             drawDom(back, document.body, {
               origin: paintBox,
               region: {
@@ -236,12 +253,31 @@ function mountGlass() {
   const ro = new ResizeObserver(() => refreshSurface())
   ro.observe(host)
 
+  // 信号胶囊显隐 / 工具栏重排时宿主自身尺寸未必变化，画布会保留上一布局的残影；
+  // 监听同级工具的增删与类名变化，下一帧强制重新捕获底板。
+  let mo: MutationObserver | null = null
+  let refreshTimer = 0
+  const scheduleRefresh = () => {
+    refreshSurface()
+    // 展开/收起动画期间胶囊仍会短暂掠过控制组位置，动画结束后再补一帧，彻底清掉残影。
+    clearTimeout(refreshTimer)
+    refreshTimer = window.setTimeout(refreshSurface, 900)
+  }
+  const tools = host.parentElement
+  const island = host.closest('.island')
+  if (tools || island) {
+    mo = new MutationObserver(() => {
+      requestAnimationFrame(scheduleRefresh)
+    })
+    if (tools) mo.observe(tools, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
+    if (island) mo.observe(island, { attributes: true, attributeFilter: ['class', 'style', 'data-crystal-backdrop-tone'] })
+  }
+
   repaintOpticsFn = () => {
     view.dirty = true
     view.repaint = true
     engine.wake()
   }
-  refreshSurfaceFn = refreshSurface
 
   engine.add(view)
   refreshSurface()
@@ -251,6 +287,8 @@ function mountGlass() {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     io.disconnect()
     ro.disconnect()
+    mo?.disconnect()
+    clearTimeout(refreshTimer)
     host.removeEventListener('pointerenter', onEnter)
     host.removeEventListener('pointerleave', onLeave)
     host.removeEventListener('pointerdown', onDown)
@@ -258,7 +296,6 @@ function mountGlass() {
     window.removeEventListener('pointercancel', onUp)
     delete host.dataset.glassGroupReady
     repaintOpticsFn = null
-    refreshSurfaceFn = null
   }
 }
 
@@ -283,7 +320,9 @@ watch(
 
 watch(desktopBackdropToneRevision, () => {
   void nextTick(() => {
-    refreshSurfaceFn?.()
+    // 明暗极性翻转时整套重建透镜，确保画布不再残留上一极性的大块深底
+    unmountGlass()
+    mountGlass()
   })
 })
 
@@ -317,13 +356,14 @@ onBeforeUnmount(unmountGlass)
   flex: none;
 }
 
+/* 去实心化：静息不绘制任何独立底板，仅保留圆角几何与悬停时的透镜光晕。 */
 .lg-biz-group.is-crystal {
   isolation: isolate;
   padding: 2.5px;
   border-radius: 9999px;
-  border: 1px solid rgba(15, 23, 42, 0.065);
-  background: rgba(255, 255, 255, 0.46);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
 }
 
 .lg-biz-group.is-crystal.is-compact {
