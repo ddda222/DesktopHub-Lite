@@ -122,7 +122,7 @@ export interface UseIslandGeometryOptions {
   /** 正文隐藏初始姿态。 */
   contentHiddenPose: ComputedRef<{ opacity: number; y: number; scaleX: number; scaleY: number; filter?: string }>
   /** 常规页切换入场姿态。 */
-  paneInitial: ComputedRef<false | { opacity: number; x: number; y: number; scaleX: number; scaleY: number }>
+  paneInitial: ComputedRef<false | { opacity: number; x: number; y: number; scaleX: number; scaleY: number; filter?: string }>
   /** 胶囊文案过渡规格。 */
   capsuleTextTransition: ComputedRef<GsapTransitionSpec>
   /** 几何过渡进行中标记。 */
@@ -987,17 +987,19 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         const expandEase = directSpec
           ? directSpec.ease
           : motionMode.value === 'bounce'
-            ? 'back.out(1.16)'
-            : motionMode.value === 'focus'
-              ? 'expo.out'
-              : 'power3.out'
+            ? 'back.out(1.42)'
+            : motionMode.value === 'sweep'
+              ? 'back.out(1.28)'
+              : motionMode.value === 'focus'
+                ? 'expo.out'
+                : 'power3.out'
         const topDur = directSpec
           ? Math.max(0.16, directSpec.duration * 0.82)
-          : Math.max(0.18, Math.min(0.32, (expandMs.value / 1000) * 0.78))
+          : Math.max(0.18, Math.min(0.44, (expandMs.value / 1000) * 0.8))
         const cardDur = directSpec
           ? directSpec.duration
-          : Math.max(0.22, Math.min(0.36, (expandMs.value / 1000) * 0.88))
-        const cardDelay = directSpec ? 0.025 : 0.055
+          : Math.max(0.22, Math.min(0.5, (expandMs.value / 1000) * 0.92))
+        const cardDelay = directSpec ? 0.025 : motionMode.value === 'sweep' ? 0.08 : 0.055
         // 1) 母舰顶栏先顺滑扩宽并切换为紧凑导航栏
         tl.to(topEl, { width: targetTopW, height: targetTopH, duration: topDur, ease: expandEase }, 0)
         if (cardEl) {
@@ -1116,28 +1118,28 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         const widthEase = directSpec
           ? directSpec.ease
           : motionMode.value === 'bounce'
-            ? 'back.out(1.14)'
+            ? 'back.out(1.38)'
             : motionMode.value === 'sweep'
-              ? 'back.out(1.2)'
+              ? 'back.out(1.28)'
               : motionMode.value === 'focus'
                 ? 'expo.out'
                 : 'power3.out'
         const heightEase = directSpec
           ? directSpec.ease
           : motionMode.value === 'bounce'
-            ? 'back.out(1.1)'
+            ? 'back.out(1.32)'
             : motionMode.value === 'sweep'
-              ? 'back.out(1.16)'
+              ? 'back.out(1.24)'
               : motionMode.value === 'focus'
                 ? 'expo.out'
                 : 'power3.out'
         const wDur = directSpec
           ? Math.max(0.18, directSpec.duration * 0.82)
-          : Math.max(0.22, Math.min(0.34, (expandMs.value / 1000) * 0.78))
+          : Math.max(0.22, Math.min(0.44, (expandMs.value / 1000) * 0.82))
         const hDur = directSpec
           ? directSpec.duration
-          : Math.max(0.26, Math.min(0.42, (expandMs.value / 1000) * 0.96))
-        const hDelay = directSpec ? 0.02 : (motionMode.value === 'sweep' ? 0.075 : 0.035)
+          : Math.max(0.26, Math.min(0.52, (expandMs.value / 1000) * 0.96))
+        const hDelay = directSpec ? 0.02 : (motionMode.value === 'sweep' ? 0.085 : 0.035)
         tl.to(el, { width: targetW, borderRadius: '0px', y: 0, scaleY: 1, duration: wDur, ease: widthEase }, 0)
           .to(el, { height: targetH, duration: hDur, ease: heightEase }, hDelay)
       } else {
@@ -1389,24 +1391,22 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (!prevPage || nextPage === prevPage || motionReduced.value || !paneInitial.value) return
     const target = ordinaryPaneEl.value?.firstElementChild as HTMLElement | null
     if (!target) return
-    paneTween = gsap.fromTo(
-      target,
-      paneInitial.value,
-      {
-        opacity: 1,
-        x: 0,
-        y: 0,
-        scaleX: 1,
-        scaleY: 1,
-        duration: Math.max(0.001, Math.min(0.18, paneTransition.value.duration)),
-        ease: paneTransition.value.ease,
-        clearProps: 'transform,opacity',
-        onComplete: () => {
-          paneTween = null
-          measureContent()
-        }
+    const toVars: gsap.TweenVars = {
+      opacity: 1,
+      x: 0,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      duration: Math.max(0.001, Math.min(0.32, paneTransition.value.duration)),
+      ease: paneTransition.value.ease,
+      clearProps: 'transform,opacity,filter',
+      onComplete: () => {
+        paneTween = null
+        measureContent()
       }
-    )
+    }
+    if (paneInitial.value.filter) toVars.filter = 'blur(0px)'
+    paneTween = gsap.fromTo(target, paneInitial.value, toVars)
   }, { flush: 'post' })
 
   watch([topShellWidth, topShellHeight, splitCardWidth, splitCardHeight, expanded], runShellResize, { flush: 'post' })

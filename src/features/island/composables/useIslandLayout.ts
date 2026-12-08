@@ -306,13 +306,22 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const paneInitial = computed(() => {
     if (motionReduced.value) return false
     const preset = motionPreset.value
-    return {
+    const pose: {
+      opacity: number
+      x: number
+      y: number
+      scaleX: number
+      scaleY: number
+      filter?: string
+    } = {
       opacity: motionMode.value === 'flicker' ? 0.18 : 0,
       x: paneDir.value * preset.paneOffsetX,
       y: preset.paneOffsetY,
       scaleX: preset.paneScaleX,
       scaleY: preset.paneScaleY
     }
+    if (preset.paneBlurPx > 0) pose.filter = `blur(${preset.paneBlurPx}px)`
+    return pose
   })
   const capsuleTextTransition = computed(() => {
     if (motionReduced.value) return INSTANT_TRANSITION

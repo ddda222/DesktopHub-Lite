@@ -143,8 +143,9 @@ export function resolveThreeStageSpring(
 ): ThreeStageSpringSpec {
   // 先按 motionMode 算出基准，再按当前主题覆盖（第十二轮；无覆盖时与原来完全一致）。
   const base = resolveThreeStageSpringByMode(motionMode, stage, reducedMotion)
-  // 「减弱动效」与「极速瞬切」下不套主题覆盖：主题不能凌驾于用户的动效偏好之上。
-  if (reducedMotion || motionMode === 'flicker') return base
+  // 仅默认节奏（glide）套用主题克制覆盖；用户主动选了弹簧/粘液/聚拢/瞬切或开启减弱动效时，
+  // 主题绝不能凌驾于用户明确选择的动效节奏之上。
+  if (reducedMotion || motionMode !== 'glide') return base
   const override = readThemeThreeStageSpring(stage, readActiveThemeMotionOverride())
   return override ? { ...base, ...override } : base
 }
@@ -163,36 +164,36 @@ function resolveThreeStageSpringByMode(
     }
   }
   if (stage === 'collapse') {
-    const duration = motionMode === 'focus' ? 0.18 : motionMode === 'bounce' ? 0.24 : 0.18
-    return { stage, duration, ease: 'power3.out', overshoot: false }
+    const duration = motionMode === 'focus' ? 0.19 : motionMode === 'bounce' ? 0.26 : motionMode === 'sweep' ? 0.24 : 0.18
+    return { stage, duration, ease: motionMode === 'sweep' ? 'power3.inOut' : 'power3.out', overshoot: false }
   }
   if (stage === 'pulse') {
     return {
       stage,
-      duration: 0.22,
-      ease: motionMode === 'focus' ? 'expo.out' : 'back.out(1.04)',
+      duration: motionMode === 'bounce' ? 0.28 : 0.22,
+      ease: motionMode === 'focus' ? 'expo.out' : motionMode === 'bounce' ? 'back.out(1.24)' : 'back.out(1.04)',
       overshoot: motionMode !== 'focus'
     }
   }
   if (stage === 'direct-jump') {
     return {
       stage,
-      duration: motionMode === 'focus' ? 0.2 : 0.2,
-      ease: motionMode === 'focus' ? 'expo.out' : 'back.out(1.03)',
+      duration: motionMode === 'bounce' ? 0.34 : motionMode === 'sweep' ? 0.3 : 0.2,
+      ease: motionMode === 'focus' ? 'expo.out' : motionMode === 'bounce' ? 'back.out(1.32)' : 'back.out(1.03)',
       overshoot: motionMode !== 'focus'
     }
   }
-  // expand 阶段：按动效预设提供克制利落展开，避免明显过冲晃动
+  // expand 阶段：按动效预设提供肉眼清晰可辨的节奏曲线
   if (motionMode === 'focus') {
-    return { stage, duration: 0.22, ease: 'expo.out', overshoot: false }
+    return { stage, duration: 0.28, ease: 'expo.out', overshoot: false }
   }
   if (motionMode === 'bounce') {
-    return { stage, duration: 0.34, ease: 'back.out(1.16)', overshoot: true }
+    return { stage, duration: 0.44, ease: 'back.out(1.42)', overshoot: true }
   }
   if (motionMode === 'sweep') {
-    return { stage, duration: 0.32, ease: 'back.out(1.18)', overshoot: true }
+    return { stage, duration: 0.38, ease: 'back.out(1.26)', overshoot: true }
   }
-  return { stage, duration: 0.22, ease: 'back.out(1.03)', overshoot: true }
+  return { stage, duration: 0.24, ease: 'back.out(1.03)', overshoot: true }
 }
 
 export interface DirectJumpInput {

@@ -94,9 +94,14 @@ export function readActiveThemeMotionOverride(): ThemeMotionOverride | undefined
   return theme ? THEME_MOTION_OVERRIDES[theme as ThemeMode] : undefined
 }
 
-/** 把主题覆盖合并到 motionMode 预设上（浅合并，主题字段优先；mode 恒为用户所选 motionMode）。 */
+/**
+ * 把主题覆盖合并到 motionMode 预设上。
+ * 仅在默认节奏（glide）下套用主题的克制基准覆盖；用户主动切换到弹簧/粘液/聚拢/瞬切时，
+ * 必须完整保留所选动效节奏的按钮按压、悬停抬升与弹跳特征，绝不让主题覆写压死动效切换。
+ */
 export function applyThemeMotionPreset(base: MotionPreset, override?: ThemeMotionOverride): MotionPreset {
-  return override?.preset ? { ...base, ...override.preset } : base
+  if (!override?.preset || base.mode !== 'glide') return base
+  return { ...base, ...override.preset }
 }
 
 /** 取某阶段的主题弹簧覆盖（无覆盖返回 undefined，调用方沿用 motionMode 结果）。 */
