@@ -1103,12 +1103,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             }
           })
         } else {
-          // 收起期保持 splitCardVisible=true 供 stretch 倒带拉丝吸回母舰；母舰延后 140ms 再收窄至胶囊宽，避免卡片尚在半空时母舰提前缩成细胶囊
+          // 收起期保持 splitCardVisible=true 供 stretch 连续回吸进母舰；母舰延后至卡片基本融合（170ms）后再平顺收窄至胶囊宽，杜绝顶栏抢先缩成窄胶囊留下悬吊白块
           shellTween = gsap.to(topEl, {
             width: targetTopW,
             height: targetTopH,
-            duration: motionMode.value === 'focus' ? 0.18 : 0.24,
-            delay: motionMode.value === 'focus' ? 0.1 : 0.14,
+            duration: motionMode.value === 'focus' ? 0.17 : 0.21,
+            delay: motionMode.value === 'focus' ? 0.12 : 0.17,
             ease: 'power3.out',
             onComplete: () => {
               shellTween = null
@@ -1706,7 +1706,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
     // 流晶 split 收起时等悬浮主卡基本吸回母舰后再浮现胶囊读数，避免“窄遥测条下挂缩回白块”
     const splitStretchCloseDelay = !hide && Boolean(crystalSplitStretchActive?.value)
-      ? (motionMode.value === 'focus' ? 0.14 : 0.18)
+      ? (motionMode.value === 'focus' ? 0.17 : 0.23)
       : (spec.delay ?? 0)
     capsuleTween = gsap.to(el, {
       opacity: hide ? 0 : 1,

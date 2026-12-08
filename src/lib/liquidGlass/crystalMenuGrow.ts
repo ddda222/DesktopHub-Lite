@@ -260,11 +260,14 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
       t.capsuleTextEl.style.filter = capBlur >= 0.35 ? `blur(${capBlur.toFixed(2)}px)` : ''
     }
 
-    // 顶栏/左轨/正文容器按官网 MENU.contentFrom..contentTo 顺着玻璃容器对焦显现；收起在 0.09s 内率先淡出
-    const follows = smooth(MENU.contentFrom, Math.max(MENU.contentTo, MENU.contentFrom + 0.01), far)
-    contentOut = goal === 0 ? Math.min(follows, Math.max(0, contentOut - dt / 0.09)) : follows
-    const contentBlur = contentOut > 0 && contentOut < 0.995 ? cfg.contentBlur * (1 - contentOut) : 0
-    const blurCss = contentBlur >= 0.6 ? `blur(${contentBlur.toFixed(1)}px)` : ''
+    // 展开期按官网 MENU.contentFrom..contentTo 顺着玻璃容器对焦显现；
+    // 收起期将内容淡出严格贴合壳体收缩进度（far: 0.88→0.18，最慢 180ms 柔滑收口），彻底消除早期变白空卡闪烁。
+    const openFollows = smooth(MENU.contentFrom, Math.max(MENU.contentTo, MENU.contentFrom + 0.01), far)
+    const closeFollows = smooth(0.18, 0.88, far)
+    contentOut = goal === 0 ? Math.min(closeFollows, Math.max(0, contentOut - dt / 0.18)) : openFollows
+    const blurScale = goal === 0 ? Math.min(2.8, cfg.contentBlur * 0.7) : cfg.contentBlur
+    const contentBlur = contentOut > 0 && contentOut < 0.995 ? blurScale * (1 - contentOut) : 0
+    const blurCss = contentBlur >= 0.5 ? `blur(${contentBlur.toFixed(1)}px)` : ''
 
     if (t.chromeEl) {
       t.chromeEl.style.opacity = contentOut.toFixed(3)

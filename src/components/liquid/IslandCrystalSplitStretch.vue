@@ -37,7 +37,6 @@ import type { MotionMode } from '@/lib/motions'
 const ATTACH = { omega: 28, zeta: 1 }
 const LET_GO = { omega: 16, zeta: 1 }
 const NEAR_EDGE = 0.3
-const LIST_OUT = 0.07
 const PAD_X = 28
 const PAD_TOP = 16
 const PAD_BOTTOM = 44
@@ -165,9 +164,6 @@ function mountStretch(): void {
   let pushed = props.expanded
   let snapped = props.expanded
   let contentOut = props.expanded ? 1 : 0
-  let rec: { t: number; open: number; bridge: number; rc: number; snapped: boolean }[] = []
-  let recT = 0
-  let rewind: number | null = null
   let surface: Rgb = [0.95, 0.96, 0.98]
 
   const page = {
@@ -216,7 +212,6 @@ function mountStretch(): void {
     clearSafetyTimer()
     running = false
     hasPainted = false
-    rewind = null
     open.x = finalOpen ? 1 : 0
     open.v = 0
     bridge.x = bridge.v = 0
@@ -258,45 +253,36 @@ function mountStretch(): void {
     }
 
     const tune = stretchTune.value
-    const scaledDt = Math.min(dt, 0.05) * (goal === 1 ? tune.openPace : tune.closePace)
+    const scaledDt = Math.min(dt, 0.04) * (goal === 1 ? tune.openPace : tune.closePace)
 
-    // 收起触发精确倒带回放（忠实还原 glass-popup.tsx:1097-1146，让卡片反向拉丝融合吸回母舰）
-    if (goal === 0 && rewind === null && rec.length > 1 && open.x > 0.01) {
-      let i = rec.length - 1
-      while (i > 0 && rec[i].open >= 0.992 && rec[i].bridge <= 0.025 && Math.abs(rec[i].rc) < 0.015) i--
-      rewind = rec[Math.min(i + 1, rec.length - 1)].t
-    }
-    if (goal === 1 && rewind !== null) {
-      // 倒带中途再次展开：从当前帧无跳变续演
-      const at = rewind
-      rec = rec.filter((f) => f.t <= at)
-      recT = at
-      rewind = null
-      open.v = bridge.v = recoil.v = 0
-      pushed = open.x > 0.02
-    }
+    // 关闭阶段直接启动即时连续回吸（零尾部空转停顿，绝不出现“内容已清空但全尺寸白板悬吊再骤消失”）：
+    // 卡片从第 1 帧立即向上收缩并重新拉出粘滞液态颈部融回母舰，内容透明度与位移严格锁定 open.x 同步随玻璃上滑淡出。
+    if (goal === 0) {
+      const closeOmega = props.motionMode === 'focus' ? 16.5 : props.motionMode === 'bounce' ? 12.2 : 13.8
+      const m1 = stepSpring(open, 0, { omega: closeOmega, zeta: 0.96 }, scaledDt)
+      const reattach = open.x < 0.86 && open.x > 0.04
+      const m2 = stepSpring(
+        bridge,
+        reattach ? 1 : 0,
+        reattach ? { omega: 24, zeta: 1 } : LET_GO,
+        scaledDt,
+      )
+      const m3 = stepSpring(recoil, 0, { omega: 16, zeta: 0.95 }, scaledDt)
+      if (!wasJoined && joined) {
+        recoil.v += 1.6
+      }
+      wasJoined = joined
 
-    if (rewind !== null) {
-      const ratio = GOOEY.closeSpeed / Math.max(GOOEY.openSpeed, 0.1)
-      rewind -= scaledDt * ratio
-      contentOut = Math.max(0, contentOut - dt / LIST_OUT)
-      if (rewind <= 0) {
-        rec = []
+      const clampedOpen = clamp(open.x)
+      contentOut = smooth(0.24, 0.96, clampedOpen)
+      const cardH = props.cardShellEl?.offsetHeight || 240
+      const rideY = -(1 - clampedOpen) * Math.min(48, cardH * 0.26)
+      syncCardContentVisual(contentOut, rideY, contentOut < 0.98 ? (1 - contentOut) * 2.8 : 0)
+
+      if ((!m1 && !m2 && !m3) || open.x <= 0.022) {
         finishTransition(false)
         return false
       }
-      let j = rec.length - 2
-      while (j > 0 && rec[j].t > rewind) j--
-      const f0 = rec[j]
-      const f1 = rec[j + 1]
-      const u = clamp((rewind - f0.t) / Math.max(f1.t - f0.t, 1e-4))
-      open.x = lerp(f0.open, f1.open, u)
-      bridge.x = lerp(f0.bridge, f1.bridge, u)
-      recoil.x = lerp(f0.rc, f1.rc, u)
-      open.v = bridge.v = recoil.v = 0
-      snapped = f0.snapped
-      wasJoined = joined
-      syncCardContentVisual(contentOut, 0.75 * tune.panelJolt * recoil.x * smooth(0, 0.35, clamp(open.x)), (1 - contentOut) * 3.5)
       return true
     }
 
@@ -305,28 +291,24 @@ function mountStretch(): void {
     const m1 = stepSpring(
       open,
       goal,
-      goal === 1 ? { omega: GOOEY.openSpeed, zeta: tune.openDamping } : { omega: GOOEY.closeSpeed, zeta: 0.75 },
+      { omega: GOOEY.openSpeed, zeta: tune.openDamping },
       scaledDt,
     )
-    const attached = goal === 1 ? open.x < tune.detachAt : true
+    const attached = open.x < tune.detachAt
     const m2 = stepSpring(
       bridge,
       attached ? 1 : 0,
-      attached || goal === 0 ? ATTACH : snapped ? LET_GO : { omega: tune.snapSpeed, zeta: 1 },
+      attached ? ATTACH : snapped ? LET_GO : { omega: tune.snapSpeed, zeta: 1 },
       scaledDt,
     )
 
-    if (goal === 1 && !pushed && open.x > 0.02) {
+    if (!pushed && open.x > 0.02) {
       pushed = true
       recoil.v += kick * 0.5
     }
-    if (goal === 0) pushed = snapped = false
-    if (wasJoined && !joined && goal === 1 && !snapped) {
+    if (wasJoined && !joined && !snapped) {
       snapped = true
       recoil.v += kick
-    }
-    if (!wasJoined && joined && goal === 0) {
-      recoil.v += kick * 0.5
     }
     wasJoined = joined
 
@@ -342,22 +324,12 @@ function mountStretch(): void {
     }
 
     // 内容在卡片跨过 8px 间隙且已充分伸展后（open.x > 0.42）顺滑聚焦显现，杜绝图标探出液态玻璃底沿
-    if (goal === 1) {
-      contentOut = smooth(0.42, 0.9, clamp(open.x))
-    } else {
-      contentOut = Math.max(0, contentOut - dt / LIST_OUT)
-    }
+    contentOut = smooth(0.42, 0.9, clamp(open.x))
     const rideY = 0.65 * tune.panelJolt * recoil.x * smooth(0, 0.35, clamp(open.x))
     syncCardContentVisual(contentOut, rideY, contentOut < 0.99 ? (1 - contentOut) * 3.2 : 0)
 
-    const moving = m1 || m2 || m3 || (goal === 1 && contentOut < 0.99)
-    if (goal === 1 && rec.length < 1200) {
-      recT += scaledDt
-      rec.push({ t: recT, open: open.x, bridge: bridge.x, rc: recoil.x, snapped })
-    }
-
+    const moving = m1 || m2 || m3 || contentOut < 0.99
     const landedOpen =
-      goal === 1 &&
       Math.abs(open.x - 1) < 0.018 &&
       Math.abs(open.v) < 0.16 &&
       bridge.x < 0.03 &&
@@ -365,11 +337,7 @@ function mountStretch(): void {
       contentOut >= 0.985
 
     if (!moving || landedOpen) {
-      finishTransition(goal === 1)
-      return false
-    }
-    if (goal === 0 && open.x < 0.014) {
-      finishTransition(false)
+      finishTransition(true)
       return false
     }
     return true
@@ -617,9 +585,6 @@ function mountStretch(): void {
         recoil.x = recoil.v = 0
         pushed = snapped = joined = wasJoined = false
         contentOut = 0
-        rec = []
-        recT = 0
-        rewind = null
         if (props.cardShellEl) {
           props.cardShellEl.style.clipPath = `inset(0px 0px 100% 0px round ${props.cardRadius}px)`
         }
@@ -628,10 +593,16 @@ function mountStretch(): void {
       page.stale = true
     } else if (!running) {
       open.x = 1
-      open.v = 0
-      bridge.x = 0
+      // 给关闭首帧注入温和向上初速度，确保第 1 帧立即启动可见的平滑回吸，零滞留白板
+      open.v = -2.4
+      bridge.x = 0.15
       bridge.v = 0
+      recoil.x = recoil.v = 0
+      pushed = snapped = joined = wasJoined = false
       contentOut = 1
+    } else {
+      // 展开中途直接反向关闭：立即施加柔和反向初速平滑折返
+      open.v = Math.min(open.v, -1.6)
     }
     running = true
     hasPainted = false
