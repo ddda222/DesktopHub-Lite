@@ -904,126 +904,6 @@ pub fn apply_native_window_theme(window: &WebviewWindow, theme: &str) {
     }
 }
 
-/// 跟踪灵动岛主窗口当前是否实际启用过 Windows 原生 DWM Acrylic，
-/// 避免在未启用过 Acrylic 时误调 `ACCENT_DISABLED` 干扰 WebView2 透明合成层。
-static BAR_ACRYLIC_ACTIVE: AtomicBool = AtomicBool::new(false);
-
-/// 纯状态机判定：仅当准备开启 Acrylic，或此前确实开启过 Acrylic 需要关闭时，才需要调用 Win32 DWM 接口。
-pub fn should_invoke_bar_acrylic(was_active: bool, next_enabled: bool) -> bool {
-    next_enabled || was_active
-}
-
-/// 打包 Windows DWM Acrylic 所需的 `AABBGGRR` 颜色值（浅冷瓷白 RGB `#EEF2F6` → BGR `0x00F6_F2EE`）。
-/// Windows Acrylic 在 alpha = 0 时会退化失效或发黑，因此强制钳位至 `>= 1`。
-pub fn pack_acrylic_abgr(tint_alpha: u8) -> u32 {
-    let safe_alpha = tint_alpha.max(1) as u32;
-    (safe_alpha << 24) | 0x00F6_F2EE
-}
-
-#[cfg(windows)]
-const WCA_ACCENT_POLICY: u32 = 19;
-#[cfg(windows)]
-const ACCENT_DISABLED: u32 = 0;
-#[cfg(windows)]
-const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
-
-#[cfg(windows)]
-#[repr(C)]
-struct AccentPolicy {
-    accent_state: u32,
-    accent_flags: u32,
-    gradient_color: u32,
-    animation_id: u32,
-}
-
-#[cfg(windows)]
-#[repr(C)]
-struct WindowCompositionAttribData {
-    attrib: u32,
-    pv_data: *mut std::ffi::c_void,
-    cb_data: usize,
-}
-
-#[cfg(windows)]
-fn apply_hwnd_acrylic_policy(
-    hwnd: *mut std::ffi::c_void,
-    enabled: bool,
-    tint_alpha: u8,
-) -> Result<(), String> {
-    use windows::core::{s, w};
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
-
-    type SetWindowCompositionAttributeFn =
-        unsafe extern "system" fn(*mut std::ffi::c_void, *mut WindowCompositionAttribData) -> i32;
-
-    let module = unsafe { GetModuleHandleW(w!("user32.dll")) }
-        .or_else(|_| unsafe { LoadLibraryW(w!("user32.dll")) })
-        .map_err(|error| format!("无法加载 user32.dll：{error}"))?;
-
-    let proc = unsafe { GetProcAddress(module, s!("SetWindowCompositionAttribute")) }
-        .ok_or_else(|| "当前系统缺少 SetWindowCompositionAttribute 入口".to_string())?;
-
-    let func: SetWindowCompositionAttributeFn = unsafe { std::mem::transmute(proc) };
-    let mut policy = if enabled {
-        AccentPolicy {
-            accent_state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
-            accent_flags: 2,
-            gradient_color: pack_acrylic_abgr(tint_alpha),
-            animation_id: 0,
-        }
-    } else {
-        AccentPolicy {
-            accent_state: ACCENT_DISABLED,
-            accent_flags: 0,
-            gradient_color: 0,
-            animation_id: 0,
-        }
-    };
-    let mut data = WindowCompositionAttribData {
-        attrib: WCA_ACCENT_POLICY,
-        pv_data: (&mut policy as *mut AccentPolicy).cast(),
-        cb_data: std::mem::size_of::<AccentPolicy>(),
-    };
-    let ok = unsafe { func(hwnd, &mut data) };
-    if ok == 0 {
-        return Err("SetWindowCompositionAttribute 调用失败".to_string());
-    }
-    Ok(())
-}
-
-/// 为灵动岛主窗口（`bar`）按需开启或彻底关闭 Windows 原生 DWM Acrylic 毛玻璃；
-/// 若此前从未开启过 Acrylic 且本次传入 `enabled = false`，直接零调用跳过，绝不触碰 WebView2 默认透明合成层；
-/// 开启后切离 `crystal` 主题或切离「系统毛玻璃」模式时立刻执行 `ACCENT_DISABLED` 零残留恢复。
-pub fn apply_bar_acrylic_backdrop(app: &AppHandle, enabled: bool, tint_alpha: u8) -> Result<(), String> {
-    let was_active = BAR_ACRYLIC_ACTIVE.load(Ordering::SeqCst);
-    if !should_invoke_bar_acrylic(was_active, enabled) {
-        return Ok(());
-    }
-    #[cfg(windows)]
-    {
-        let Some(window) = app.get_webview_window(BAR) else {
-            if !enabled {
-                BAR_ACRYLIC_ACTIVE.store(false, Ordering::SeqCst);
-            }
-            return Ok(());
-        };
-        let native = window.hwnd().map_err(|error| format!("获取灵动岛窗口句柄失败：{error}"))?;
-        apply_hwnd_acrylic_policy(native.0, enabled, tint_alpha)?;
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (app, tint_alpha);
-    }
-    BAR_ACRYLIC_ACTIVE.store(enabled, Ordering::SeqCst);
-    Ok(())
-}
-
-/// 前端调用入口：按流晶设置页「系统毛玻璃」模式启停灵动岛原生 DWM Acrylic（仅 `crystal` 主题调用）。
-#[tauri::command]
-pub fn set_bar_acrylic_backdrop(app: AppHandle, enabled: bool, tint_alpha: u8) -> Result<(), String> {
-    apply_bar_acrylic_backdrop(&app, enabled, tint_alpha)
-}
-
 /// 跨窗口广播流晶光学质感与底板参数：经 Rust 宿主统一派发至全部 WebView2 窗口（灵动岛/设置/浮层等），
 /// 彻底规避多独立 WebView2 下前端 `storage` 事件或直发事件偶发漏达的问题。
 #[tauri::command]
@@ -1033,13 +913,13 @@ pub fn broadcast_crystal_optics(app: AppHandle, payload: serde_json::Value) -> R
 }
 
 /// 切换主题或恢复配置后，为全部已存在的原生标题栏窗口即时同步浅/深标题栏；
-/// 若目标主题非 `crystal`，同时在 Rust 端强制关闭灵动岛原生 Acrylic，确保其余 8 套主题 0 残留。
+/// 若目标主题非 `crystal`，同时停机流晶「桌面折射」放大镜后台线程，确保其余 8 套主题 0 资源占用。
 pub fn sync_all_native_window_themes(app: &AppHandle, theme: &str) {
     for window in app.webview_windows().values() {
         apply_native_window_theme(window, theme);
     }
     if theme != crate::state::THEME_CRYSTAL {
-        let _ = apply_bar_acrylic_backdrop(app, false, 0);
+        crate::crystal_backdrop::stop_backdrop_capture();
     }
 }
 
@@ -1157,20 +1037,5 @@ mod tests {
         for dark_theme in ["dark", "midnight", "mecha", "pixel", "blueprint", "neon"] {
             assert_eq!(native_window_theme(dark_theme), Some(tauri::Theme::Dark));
         }
-    }
-
-    #[test]
-    fn pack_acrylic_abgr_clamps_zero_alpha_and_preserves_cool_white_bgr() {
-        // alpha=0 会导致 Windows Acrylic 退化或发黑，必须强制钳位至 >= 1
-        assert_eq!(pack_acrylic_abgr(0), 0x01F6_F2EE);
-        assert_eq!(pack_acrylic_abgr(1), 0x01F6_F2EE);
-        assert_eq!(pack_acrylic_abgr(96), 0x60F6_F2EE);
-        assert_eq!(pack_acrylic_abgr(210), 0xD2F6_F2EE);
-        assert_eq!(pack_acrylic_abgr(255), 0xFFF6_F2EE);
-        // 未开启过 Acrylic 时传入 false 不得调用 Win32 接口；已开启时传入 false 必须调用关闭
-        assert!(!should_invoke_bar_acrylic(false, false));
-        assert!(should_invoke_bar_acrylic(false, true));
-        assert!(should_invoke_bar_acrylic(true, true));
-        assert!(should_invoke_bar_acrylic(true, false));
     }
 }

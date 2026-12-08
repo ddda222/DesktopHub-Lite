@@ -16,6 +16,7 @@ mod bar_drop;
 mod clipboard;
 mod clipboard_service;
 mod capture_privacy;
+mod crystal_backdrop;
 mod cursor_dodge;
 mod desktop_support;
 mod desktop_features;
@@ -138,6 +139,7 @@ pub(crate) fn hide_window(app: &AppHandle, label: &str) {
         if window.hide().is_ok() && label == windows::BAR {
             cursor_dodge::force_reset(app);
             approvals::visibility(app, false);
+            crystal_backdrop::stop_backdrop_capture();
             let _ = window.emit_to(label, "island-visibility", false);
         }
     }
@@ -1802,7 +1804,9 @@ pub fn run() {
             open_settings,
             close_settings,
             set_bar_size,
-            windows::set_bar_acrylic_backdrop,
+            crystal_backdrop::set_crystal_backdrop_capture,
+            crystal_backdrop::capture_crystal_backdrop,
+            crystal_backdrop::crystal_backdrop_status,
             windows::broadcast_crystal_optics,
             set_pop_size,
             start_bar_drag,
@@ -1905,6 +1909,7 @@ pub fn run() {
                 }
                 #[cfg(windows)]
                 bar_drop::cleanup_bar_drop_targets();
+                crystal_backdrop::stop_backdrop_capture();
                 cursor_dodge::shutdown(app);
             }
         });

@@ -94,13 +94,13 @@ const crystalOpticsPresetOptions: SegmentedOption<GlassOpticsPresetId>[] = GLASS
   label: preset.id === 'locked' ? '定版默认' : preset.label
 }))
 
-/** 灵动岛玻璃底板三模式选项（纯净丝纸 / 彩光折射 / 系统毛玻璃）。 */
+/** 灵动岛玻璃底板三模式选项（纯净丝纸 / 彩光折射 / 桌面折射）。 */
 const crystalBackdropModeOptions: SegmentedOption<GlassBackdropMode>[] = GLASS_BACKDROP_MODES.map(mode => ({
   value: mode.id,
   label: mode.label
 }))
 
-/** 光学微调当前可见滑块：卡片磨砂常显 + 彩光浓度/毛玻璃浓淡按模式条件展示 + 其余光学滑块。 */
+/** 光学微调当前可见滑块：卡片磨砂常显 + 彩光浓度/薄霜浓度按模式条件展示 + 其余光学滑块。 */
 const visibleCrystalOpticsSliders = computed<readonly GlassOpticsSliderSpec[]>(() => {
   const modeSliders: GlassOpticsSliderSpec[] = [GLASS_CARD_FROST_SLIDER]
   if (glassOptics.glassBackdropMode === 'aurora') {

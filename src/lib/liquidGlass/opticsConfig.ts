@@ -11,14 +11,14 @@ import { computed, reactive, watch } from 'vue'
 import { emitHost, invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 import { clamp } from './vendor/engine'
 
-/** 流晶灵动岛玻璃背景三模式：纯净丝纸 / 彩光折射 / 系统毛玻璃。 */
+/** 流晶灵动岛玻璃背景三模式：纯净丝纸 / 彩光折射 / 桌面折射（兼容旧持久化键值 `acrylic`）。 */
 export type GlassBackdropMode = 'caustic' | 'aurora' | 'acrylic'
 
-/** 玻璃底板模式选项清单（短标签零冗余，供设置页分段控件消费）。 */
+/** 玻璃底板模式选项清单（极简 4 字短标签，供设置页分段控件消费）。 */
 export const GLASS_BACKDROP_MODES: readonly { id: GlassBackdropMode; label: string }[] = [
   { id: 'caustic', label: '纯净丝纸' },
   { id: 'aurora', label: '彩光折射' },
-  { id: 'acrylic', label: '系统毛玻璃' },
+  { id: 'acrylic', label: '桌面折射' },
 ]
 
 export function isGlassBackdropMode(value: unknown): value is GlassBackdropMode {
@@ -27,13 +27,13 @@ export function isGlassBackdropMode(value: unknown): value is GlassBackdropMode 
 
 /** 可实时调节的液态玻璃光学参数（含底板三模式、卡片磨砂/彩光/毛玻璃参数、双态底透度、8 项核心光学与丝纸焦散）。 */
 export interface GlassOpticsConfig {
-  /** 灵动岛玻璃背景模式：纯净丝纸（默认） / 彩光折射 / 系统毛玻璃 */
+  /** 灵动岛玻璃背景模式：纯净丝纸（默认） / 彩光折射 / 桌面折射 */
   glassBackdropMode: GlassBackdropMode
-  /** 卡片 32-tap 螺旋磨砂强度（0.0 ~ 1.0，默认 0.38） */
+  /** 卡片 32-tap 螺旋磨砂强度（0.0 ~ 1.0，默认 0.36） */
   cardFrost: number
-  /** 彩光折射模式底层柔彩光斑浓度（0.0 ~ 1.0，默认 0.72） */
+  /** 彩光折射模式底层柔彩光斑浓度（0.0 ~ 1.0，默认 0.68） */
   auroraIntensity: number
-  /** 系统毛玻璃模式 DWM Acrylic 遮罩浓淡（0 ~ 210，默认 96） */
+  /** 桌面折射模式浅色薄霜白雾浓度（0 ~ 210，默认 92；调低更通透、调高更护眼易读） */
   acrylicTintAlpha: number
   /** 收起态胶囊亮冰白玻璃底透度（0.15 ~ 0.96，默认 0.78，兼顾通透与深色窗口前锐利可读） */
   collapsedAlpha: number
@@ -95,13 +95,13 @@ export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
   glassBackdropMode: 'caustic',
   cardFrost: 0.36,
   auroraIntensity: 0.68,
-  acrylicTintAlpha: 96,
+  acrylicTintAlpha: 92,
   collapsedAlpha: 0.78,
   expandedAlpha: 0.94,
-  refract: 20,
-  dispersion: 0.09,
+  refract: 22,
+  dispersion: 0.1,
   mirror: 1,
-  specular: 1,
+  specular: 1.05,
   bevel: 54,
   magnify: 0.125,
   frost: 0,
@@ -128,7 +128,7 @@ const CORE_DEFAULT_OPTICS: Readonly<GlassCoreOpticsConfig> = {
   caustic: DEFAULT_GLASS_OPTICS.caustic,
 }
 
-/** 内置 4 组快捷光学预设，在纯净丝纸 / 彩光折射 / 系统毛玻璃三底板下均呈现鲜明可辨的质感层次。 */
+/** 内置 4 组快捷光学预设，在纯净丝纸 / 彩光折射 / 桌面折射三底板下均呈现鲜明可辨的质感层次。 */
 export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
   {
     id: 'locked',
@@ -141,9 +141,9 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
     label: '官网原版',
     description: '高折弯棱镜炫彩边缘、清透低雾面与明亮水光焦散',
     values: {
-      cardFrost: 0.16,
+      cardFrost: 0.24,
       auroraIntensity: 0.96,
-      acrylicTintAlpha: 64,
+      acrylicTintAlpha: 44,
       causticIntensity: 1.85,
       collapsedAlpha: 0.72,
       expandedAlpha: 0.91,
@@ -162,16 +162,16 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
     label: '纯净无彩虹',
     description: '色散归 0、收敛彩光与水光，呈现高对比洁净瓷纸质感',
     values: {
-      cardFrost: 0.62,
+      cardFrost: 0.56,
       auroraIntensity: 0.14,
-      acrylicTintAlpha: 164,
+      acrylicTintAlpha: 148,
       causticIntensity: 0.45,
       collapsedAlpha: 0.92,
       expandedAlpha: 0.98,
       refract: 12,
       dispersion: 0,
       mirror: 0.25,
-      specular: 0.78,
+      specular: 0.8,
       bevel: 38,
       magnify: 0.02,
       frost: 0.04,
@@ -185,11 +185,11 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
     values: {
       cardFrost: 0.78,
       auroraIntensity: 0.46,
-      acrylicTintAlpha: 32,
+      acrylicTintAlpha: 64,
       causticIntensity: 0.78,
       collapsedAlpha: 0.56,
       expandedAlpha: 0.84,
-      refract: 8,
+      refract: 10,
       dispersion: 0,
       mirror: 0.2,
       specular: 1.25,
@@ -224,8 +224,8 @@ export const GLASS_AURORA_SLIDER: GlassOpticsSliderSpec<'auroraIntensity'> = {
 
 export const GLASS_ACRYLIC_SLIDER: GlassOpticsSliderSpec<'acrylicTintAlpha'> = {
   key: 'acrylicTintAlpha',
-  label: '毛玻璃浓淡',
-  hint: 'Windows 原生 DWM Acrylic 遮罩深度',
+  label: '薄霜浓度',
+  hint: '桌面折射浅色薄霜白雾遮罩浓淡',
   min: 0,
   max: 210,
   step: 4,
@@ -455,7 +455,7 @@ export function resetGlassOptics(): void {
   Object.assign(glassOptics, DEFAULT_GLASS_OPTICS)
 }
 
-/** 切换灵动岛玻璃背景三模式（纯净丝纸 / 彩光折射 / 系统毛玻璃）。 */
+/** 切换灵动岛玻璃背景三模式（纯净丝纸 / 彩光折射 / 桌面折射）。 */
 export function setGlassBackdropMode(mode: GlassBackdropMode): void {
   if (!isGlassBackdropMode(mode) || glassOptics.glassBackdropMode === mode) return
   glassOptics.glassBackdropMode = mode

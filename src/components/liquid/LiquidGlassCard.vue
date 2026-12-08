@@ -29,6 +29,11 @@ import {
   type Rgb,
 } from '@/lib/liquidGlass/vendor/engine'
 import { acquireGlassTestLab, releaseGlassTestLab } from '@/lib/liquidGlass/lifecycle'
+import { isDesktop } from '@/lib/desktop/desktop'
+import {
+  desktopBackdropRevision,
+  paintDesktopBackdropRegion,
+} from '@/lib/liquidGlass/desktopBackdrop'
 import { glassOptics, resolveGlassOptics, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
 import { useCrystalThemeActive, useGlassReducedMotion } from '@/lib/liquidGlass/useGlassHost'
 
@@ -96,6 +101,8 @@ const props = withDefaults(
     auroraMode?: boolean
     /** 覆盖彩光折射光斑浓度（0~1），缺省联动全局 `glassOptics.auroraIntensity`。 */
     auroraIntensity?: number
+    /** 启用路线 1B 真实桌面穿透折射毛玻璃（桌面端采样 Magnification 捕获帧；Web 预览折射模拟桌面背景）。 */
+    desktopBackdropMode?: boolean
   }>(),
   {
     surfaceOnly: false,
@@ -119,6 +126,7 @@ const props = withDefaults(
     backdropRevision: 0,
     auroraMode: false,
     auroraIntensity: undefined,
+    desktopBackdropMode: false,
   },
 )
 
@@ -523,19 +531,25 @@ function mountCard(): void {
       const radialStrength = CARD_DEFAULTS.radialBase * refractScale
       const bendCurve = props.bendCurve ?? CARD_DEFAULTS.bendCurve
       const bendDepth = props.bendDepth ?? clamp(CARD_DEFAULTS.bendDepth * (opt.bevel / 54), 0.35, 1.15)
-      const saturation = props.saturation ?? (props.auroraMode ? 1.56 : CARD_DEFAULTS.saturation)
+      const saturation =
+        props.saturation ??
+        (props.auroraMode || props.desktopBackdropMode ? 1.56 : CARD_DEFAULTS.saturation)
       const blurPx =
         props.blur !== undefined
           ? Math.max(0, props.blur)
-          : Math.max(0, opt.cardFrost * 14 + opt.frost * 10)
+          : props.desktopBackdropMode
+            ? clamp(1.6 + opt.cardFrost * 9.5 + opt.frost * 8, 0.5, 14)
+            : Math.max(0, opt.cardFrost * 14 + opt.frost * 10)
       const auroraLevel = clamp(props.auroraIntensity ?? opt.auroraIntensity, 0, 1)
       const tintCover = clamp(
         props.tint ??
-          (props.auroraMode
-            ? 0.18 + (1 - auroraLevel) * 0.22 + opt.cardFrost * 0.14
-            : darkGlass
-              ? CARD_DEFAULTS.tintDark
-              : CARD_DEFAULTS.tintLight),
+          (props.desktopBackdropMode
+            ? clamp(0.18 + (opt.acrylicTintAlpha / 210) * 0.5, 0.16, 0.74)
+            : props.auroraMode
+              ? 0.18 + (1 - auroraLevel) * 0.22 + opt.cardFrost * 0.14
+              : darkGlass
+                ? CARD_DEFAULTS.tintDark
+                : CARD_DEFAULTS.tintLight),
         0.04,
         0.99,
       )
@@ -554,11 +568,16 @@ function mountCard(): void {
       const outlineCol: Rgb = darkGlass ? [0, 0, 0] : [15 / 255, 23 / 255, 42 / 255]
       const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? 0.2 : 0.11
 
-      // 当极柔通透调低收起底透度时，在安全高对比区间（0.82~1.0）内同步轻柔调节玻璃面通透感，兼顾通透与深色窗口前锐利可读
+      // 当极柔通透调低收起底透度时，在安全高对比区间（0.82~1.0）内同步轻柔调节玻璃面通透感；
+      // 桌面折射模式已由 WebGL2 真实穿透纹理 + tintCover 合成透明质感，保持 layerEl 不透明度为 1 以确保锐利内高光边。
       if (layerEl && props.surfaceOnly && props.tone === 'light') {
-        const refAlpha = h <= 56 ? opt.collapsedAlpha : opt.expandedAlpha
-        const surfaceOpacity = clamp(0.62 + refAlpha * 0.46, 0.82, 1)
-        layerEl.style.opacity = surfaceOpacity < 0.995 ? surfaceOpacity.toFixed(3) : ''
+        if (props.desktopBackdropMode) {
+          layerEl.style.opacity = ''
+        } else {
+          const refAlpha = h <= 56 ? opt.collapsedAlpha : opt.expandedAlpha
+          const surfaceOpacity = clamp(0.62 + refAlpha * 0.46, 0.82, 1)
+          layerEl.style.opacity = surfaceOpacity < 0.995 ? surfaceOpacity.toFixed(3) : ''
+        }
       }
 
       return {
@@ -641,7 +660,29 @@ function mountCard(): void {
               return changed
             }
 
-            if (props.surfaceOnly && props.tone === 'light') {
+            if (props.desktopBackdropMode && isDesktop) {
+              const r = host.getBoundingClientRect()
+              const lx = r.left + (r.width - w) / 2
+              const ly = r.top + (r.height - h) / 2
+              const target = back.canvas
+              const rev = desktopBackdropRevision.value
+              const deskKey = `desktop1b:${rev}:${target.width}:${target.height}:${Math.round(lx)}:${Math.round(ly)}:${w}:${h}:${opt.acrylicTintAlpha}:${opt.cardFrost.toFixed(2)}:${opt.refract.toFixed(1)}:${opt.dispersion.toFixed(3)}`
+              paintDesktopBackdropRegion(
+                back,
+                { left: lx, top: ly, width: w, height: h },
+                padX,
+                effPadTop,
+                w,
+                h,
+                spareX,
+                padBottom,
+              )
+              const changed = deskKey !== page.read
+              page.read = deskKey
+              return changed
+            }
+
+            if (props.surfaceOnly && props.tone === 'light' && !props.desktopBackdropMode) {
               const target = back.canvas
               const silkKey = `silk:${target.width}:${target.height}:${w}:${h}:${opt.refract.toFixed(1)}:${opt.dispersion.toFixed(3)}:${opt.cardFrost.toFixed(2)}:${opt.caustic.toFixed(2)}:${opt.causticIntensity.toFixed(2)}:${tintCover.toFixed(3)}`
               paintSilkPaperBackdrop(back, padX, effPadTop, w, h, spareX, padBottom, opt)
@@ -881,6 +922,7 @@ watch(
     glassOptics.glassBackdropMode,
     glassOptics.cardFrost,
     glassOptics.auroraIntensity,
+    glassOptics.acrylicTintAlpha,
     glassOptics.collapsedAlpha,
     glassOptics.expandedAlpha,
     glassOptics.refract,
@@ -905,12 +947,19 @@ watch(
     props.moving,
     props.auroraMode,
     props.auroraIntensity,
+    props.desktopBackdropMode,
     props.live,
   ],
   () => {
     repaintFn?.(true)
   },
 )
+
+watch(desktopBackdropRevision, () => {
+  if (props.desktopBackdropMode && isDesktop && !props.suspended) {
+    repaintFn?.(true)
+  }
+})
 
 watch(
   () => props.backdropRevision,

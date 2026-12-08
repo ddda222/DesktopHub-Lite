@@ -30,6 +30,8 @@ import {
   type Rgb,
   type Spring,
 } from '@/lib/liquidGlass/vendor/engine'
+import { isDesktop } from '@/lib/desktop/desktop'
+import { hasDesktopBackdropFrame, paintDesktopBackdropRegion } from '@/lib/liquidGlass/desktopBackdrop'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 import type { MotionMode } from '@/lib/motions'
 
@@ -58,6 +60,8 @@ const props = defineProps<{
   auroraMode?: boolean
   /** 彩光折射光斑浓度（0~1）。 */
   auroraIntensity?: number
+  /** 是否开启路线 1B 桌面折射底板（动画期间直接复用最新桌面穿透帧，零白闪衔接）。 */
+  desktopBackdropMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -437,10 +441,22 @@ function mountStretch(): void {
       const H = Math.max(32, B - T)
 
       const isAurora = Boolean(props.auroraMode)
-      const collapsedTint = isAurora ? 0.2 : clamp(glassOptics.collapsedAlpha * 0.88, 0.14, 0.96)
-      const expandedTint = isAurora ? 0.24 : clamp(glassOptics.expandedAlpha * 0.96, 0.5, 0.99)
+      const isDesktopRefract = Boolean(props.desktopBackdropMode)
+      const desktopTint = clamp(0.18 + (glassOptics.acrylicTintAlpha / 210) * 0.5, 0.16, 0.74)
+      const collapsedTint = isDesktopRefract
+        ? desktopTint
+        : isAurora
+          ? 0.2
+          : clamp(glassOptics.collapsedAlpha * 0.88, 0.14, 0.96)
+      const expandedTint = isDesktopRefract
+        ? clamp(desktopTint + 0.04, 0.2, 0.78)
+        : isAurora
+          ? 0.24
+          : clamp(glassOptics.expandedAlpha * 0.96, 0.5, 0.99)
       const specular = clamp(glassOptics.specular, 0, 2.2)
-      const blurPx = Math.max(0, 3.5 + glassOptics.frost * 14)
+      const blurPx = isDesktopRefract
+        ? clamp(1.6 + glassOptics.cardFrost * 9.5 + glassOptics.frost * 8, 0.5, 14)
+        : Math.max(0, 3.5 + glassOptics.frost * 14)
       const refractPx = clamp(glassOptics.refract * 1.45, 8, 56)
 
       return {
@@ -521,6 +537,19 @@ function mountStretch(): void {
             : undefined,
         refraction: {
           paint: (back) => {
+            if (isDesktopRefract && isDesktop && hasDesktopBackdropFrame()) {
+              paintDesktopBackdropRegion(
+                back,
+                { left: L, top: T, width: W, height: H },
+                0,
+                0,
+                W,
+                H,
+                0,
+                0,
+              )
+              return true
+            }
             if (isAurora) {
               // 彩光折射模式同源底层柔彩光斑：与静态 LiquidGlassCard 完全无缝衔接，彻底消除收起态胶囊先闪纯白再切回彩光流晶的跳变
               const alpha = clamp(props.auroraIntensity ?? glassOptics.auroraIntensity, 0, 1)
