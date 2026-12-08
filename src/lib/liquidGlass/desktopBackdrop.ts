@@ -16,6 +16,13 @@ const HEADER_BYTES = 28
 const DEFAULT_PAD_CSS = 24
 const DEFAULT_MAX_EDGE = 560
 
+/** 流晶桌面折射自适应前景极性：light = 浅底深墨字；dark = 深底高对比亮白字。 */
+export type CrystalBackdropTone = 'light' | 'dark'
+
+/** 滞回判定阈值：避免中灰桌面窗口边缘引起明暗高频闪烁。 */
+export const BACKDROP_TONE_DARK_THRESHOLD = 0.48
+export const BACKDROP_TONE_LIGHT_THRESHOLD = 0.56
+
 export interface DesktopBackdropRect {
   left: number
   top: number
@@ -54,6 +61,126 @@ export const desktopBackdropRevision = ref(0)
 
 /** 最近一帧端到端 IPC + 解码耗时（ms，供调试/实机验收查询）。 */
 export const desktopBackdropLastFrameMs = ref(0)
+
+/** 桌面折射自适应明暗极性切换版本号，用于零开销唤醒岛内 LiquidGlassLens / ButtonGroup 刷新底色。 */
+export const desktopBackdropToneRevision = ref(0)
+
+export function notifyDesktopBackdropToneChanged(): void {
+  desktopBackdropToneRevision.value += 1
+}
+
+/** 判定元素当前是否位于桌面折射深底自适应作用域内（支持 split 顶栏与下卡独立极性）。 */
+export function isHostInDarkBackdrop(el: Element | null | undefined): boolean {
+  if (!el) return false
+  const host = el.closest<HTMLElement>('[data-crystal-backdrop-tone]')
+  return host?.dataset.crystalBackdropTone === 'dark'
+}
+
+/**
+ * 纯函数：从 RGBA 像素缓冲区中按轻量均匀网格采样目标 CSS 矩形区域的平均相对亮度（0..1）。
+ * 避开最外圈 8% 边缘，固定最多采样 10×6 = 60 个像素点，耗时 < 0.01ms，零内存分配。
+ */
+export function computeRegionLumaFromRgba(
+  rgba: Uint8Array | Uint8ClampedArray,
+  pixelWidth: number,
+  pixelHeight: number,
+  originCssX: number,
+  originCssY: number,
+  cssWidth: number,
+  cssHeight: number,
+  rect: DesktopBackdropRect,
+): number | null {
+  if (
+    pixelWidth <= 0 ||
+    pixelHeight <= 0 ||
+    cssWidth <= 0 ||
+    cssHeight <= 0 ||
+    rect.width <= 0 ||
+    rect.height <= 0 ||
+    rgba.length < pixelWidth * pixelHeight * 4
+  ) {
+    return null
+  }
+
+  const scaleX = pixelWidth / cssWidth
+  const scaleY = pixelHeight / cssHeight
+
+  const rawX0 = (rect.left - originCssX) * scaleX
+  const rawY0 = (rect.top - originCssY) * scaleY
+  const rawX1 = (rect.left + rect.width - originCssX) * scaleX
+  const rawY1 = (rect.top + rect.height - originCssY) * scaleY
+
+  const clampedX0 = Math.max(0, Math.min(pixelWidth - 1, rawX0))
+  const clampedY0 = Math.max(0, Math.min(pixelHeight - 1, rawY0))
+  const clampedX1 = Math.max(0, Math.min(pixelWidth - 1, rawX1))
+  const clampedY1 = Math.max(0, Math.min(pixelHeight - 1, rawY1))
+
+  const spanX = clampedX1 - clampedX0
+  const spanY = clampedY1 - clampedY0
+  if (spanX < 1 || spanY < 1) return null
+
+  const insetX = spanX * 0.08
+  const insetY = spanY * 0.08
+  const startX = clampedX0 + insetX
+  const startY = clampedY0 + insetY
+  const sampleW = Math.max(1, spanX - insetX * 2)
+  const sampleH = Math.max(1, spanY - insetY * 2)
+
+  const cols = 10
+  const rows = 6
+  let sum = 0
+  let count = 0
+
+  for (let row = 0; row < rows; row++) {
+    const py = Math.min(pixelHeight - 1, Math.max(0, Math.round(startY + ((row + 0.5) / rows) * sampleH)))
+    const rowOffset = py * pixelWidth
+    for (let col = 0; col < cols; col++) {
+      const px = Math.min(pixelWidth - 1, Math.max(0, Math.round(startX + ((col + 0.5) / cols) * sampleW)))
+      const idx = (rowOffset + px) * 4
+      const r = rgba[idx] / 255
+      const g = rgba[idx + 1] / 255
+      const b = rgba[idx + 2] / 255
+      sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+      count += 1
+    }
+  }
+
+  return count > 0 ? sum / count : null
+}
+
+/** 对当前共享桌面穿透帧中的指定客户端 CSS 矩形采样平均相对亮度（0..1）。 */
+export function sampleDesktopBackdropLuma(rect: DesktopBackdropRect): number | null {
+  if (!hasDesktopBackdropFrame() || !frameState.imageData) return null
+  return computeRegionLumaFromRgba(
+    frameState.imageData.data,
+    frameState.pixelWidth,
+    frameState.pixelHeight,
+    frameState.originCssX,
+    frameState.originCssY,
+    frameState.cssWidth,
+    frameState.cssHeight,
+    rect,
+  )
+}
+
+/**
+ * 带滞回区间的明暗极性判定（防中灰背景抖动）：
+ * - 非桌面折射模式一律返回 `light`；
+ * - `light` 下当 `luma < 0.48` 切入 `dark`；
+ * - `dark` 下当 `luma > 0.56` 切回 `light`。
+ */
+export function resolveBackdropToneWithHysteresis(
+  luma: number | null,
+  currentTone: CrystalBackdropTone,
+  enabled: boolean,
+): CrystalBackdropTone {
+  if (!enabled) return 'light'
+  if (luma === null || !Number.isFinite(luma)) return currentTone
+  if (currentTone === 'dark') {
+    return luma > BACKDROP_TONE_LIGHT_THRESHOLD ? 'light' : 'dark'
+  }
+  return luma < BACKDROP_TONE_DARK_THRESHOLD ? 'dark' : 'light'
+}
 
 export function hasDesktopBackdropFrame(): boolean {
   return frameState.hasFrame && !!frameState.canvas && frameState.pixelWidth > 0 && frameState.pixelHeight > 0

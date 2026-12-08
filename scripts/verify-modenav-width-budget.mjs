@@ -68,12 +68,16 @@ for (const navLayout of LAYOUTS) {
             const gutter = expandedWidth < 440 ? 14 : 18
             const input = { expandedWidth, isSplit, gutter, variant, navLayout, ...stateCase }
             const result = computeModeNavBudget(input)
-            const actualTools = computeToolsWidth(input, result.isTightPack)
+            const c = MODE_NAV_BUDGET_CONSTANTS
+            const mainGap = result.isTightPack
+              ? c.TIGHT_TOOLBAR_MAIN_GAP
+              : (result.compactToolbarSignals ? c.DENSE_TOOLBAR_MAIN_GAP : c.TOOLBAR_MAIN_GAP)
+            const actualTools = computeToolsWidth(input, result.isTightPack, result.compactToolbarSignals)
             const actualLeft = computeActualLeftWidth(input, result)
-            const remaining = result.toolbarBudget - actualTools
+            const remaining = result.toolbarBudget - actualTools - mainGap
             const fits = remaining >= actualLeft
             if (!fits) {
-              risks.push(`${label} isSplit=${isSplit}：真实几何溢出（预算=${result.toolbarBudget}, 实际tools=${actualTools}, 实际left=${actualLeft}, 短缺=${actualLeft - remaining}px）`)
+              risks.push(`${label} isSplit=${isSplit}：真实几何溢出（预算=${result.toolbarBudget}, 实际tools=${actualTools}, gap=${mainGap}, 实际left=${actualLeft}, 短缺=${actualLeft - remaining}px）`)
             }
             assert.ok(fits, `${label} isSplit=${isSplit}：真实几何溢出（remaining=${remaining}, leftNeed=${actualLeft}）`)
 
@@ -143,6 +147,37 @@ test('7 项主导航 + 右侧识字/Orca/邮件来回切换时三种形态外框
         r.toolbarBudget === results[0].toolbarBudget
       ), `layout=${navLayout} variant=${variant} 切换后降级决策不一致`)
     }
+  }
+})
+
+test('防溢出回归：dock 7 图标 + 标题 + Orca 徽标 + 截图按钮 + 4 枚窗口控制按钮（含流晶胶囊外框）三形态 0px 溢出', () => {
+  const c = MODE_NAV_BUDGET_CONSTANTS
+  for (const isSplit of [false, true]) {
+    const input = {
+      expandedWidth: 528,
+      isSplit,
+      gutter: 18,
+      toolbarSignalCount: 1,
+      hasLongPackSignal: false,
+      selectedSectionLabel: '应用',
+      variant: 'standard',
+      navLayout: 'dock'
+    }
+    const result = computeModeNavBudget(input)
+    // 100% 缩放下（528px）含 1 枚展开 Orca 药丸（• 🤖 1）与流晶窗口控制胶囊外框（+6px）时必须收敛信号钮，
+    // 确保标题「应用」完整保留且右上角 [👁 📌 ⚙ ∧] 胶囊右侧 0px 溢出、留白对称。
+    assert.equal(result.compactToolbarSignals, true, `isSplit=${isSplit} 应自动收敛 Orca 信号药丸防止顶穿右边界`)
+    assert.equal(result.compactModeNavLabels, false, `isSplit=${isSplit} 收敛信号后应继续保留模块标题`)
+    assert.equal(result.isTightPack, false, `isSplit=${isSplit} 常规 100% 缩放不应误入 tight-pack`)
+
+    const actualLeft = computeActualLeftWidth(input, result)
+    const actualTools = computeToolsWidth(input, result.isTightPack, result.compactToolbarSignals)
+    const mainGap = c.DENSE_TOOLBAR_MAIN_GAP
+    const totalUsed = actualLeft + mainGap + actualTools
+    assert.ok(
+      totalUsed <= result.toolbarBudget,
+      `isSplit=${isSplit} 顶栏真实总宽(${totalUsed}px) 超出预算(${result.toolbarBudget}px)，会导致右上角窗口控制胶囊右半圆被裁切`
+    )
   }
 })
 

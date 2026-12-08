@@ -24,6 +24,7 @@ import {
   type Rgb,
   type Spring,
 } from '@/lib/liquidGlass/vendor/engine'
+import { desktopBackdropToneRevision, isHostInDarkBackdrop } from '@/lib/liquidGlass/desktopBackdrop'
 import { isGlassReducedMotion } from '@/lib/liquidGlass/lifecycle'
 import { glassOptics, resolveGlassOptics, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
 import { useCrystalThemeActive, useGlassReducedMotion } from '@/lib/liquidGlass/useGlassHost'
@@ -239,6 +240,7 @@ function mountLens() {
   let surface: Rgb = [0.95, 0.96, 0.98]
   let track: Rgb = [0.92, 0.94, 0.97]
   let selectedColor = '#141923'
+  let darkBackdrop = false
   let wasTraveling = false
   let layersDirty = true
   let lastPaintW = 0
@@ -445,11 +447,11 @@ function mountLens() {
         shadowSoftness: (props.compact ? 14 : 22) * OPTICS * lerp(0.72, 1, pc),
         shadowOffset: (props.compact ? 4 : 7) * OPTICS * lerp(0.5, 1, pc),
         strength: lerp(0.78, 1, pc),
-        color: [1, 1, 1],
+        color: darkBackdrop ? [0.28, 0.35, 0.46] : [1, 1, 1],
         surface,
         edgeClear: 0,
         border: [1, 1, 1],
-        borderAlpha: lerp(0.76, 0.92, pc),
+        borderAlpha: darkBackdrop ? lerp(0.56, 0.82, pc) : lerp(0.76, 0.92, pc),
         borderWidth: 0.9,
         refraction: {
           paint: (back, front) => {
@@ -465,7 +467,11 @@ function mountLens() {
               width: root.offsetWidth + 2 * padX,
               height: root.offsetHeight + padTop + padBottom,
             }
-            // 先捕获宿主背后真实的浅色光学底板（含柔和微彩渐变），再叠绘选项文字与图标
+            if (darkBackdrop) {
+              back.fillStyle = 'rgba(26, 32, 44, 0.74)'
+              back.fillRect(0, 0, paintBox.width, paintBox.height)
+            }
+            // 先捕获宿主背后真实的光学底板，再叠绘选项文字与图标
             drawDom(back, document.body, {
               origin: paintBox,
               region: {
@@ -566,14 +572,22 @@ function mountLens() {
     const a = root.getBoundingClientRect()
     const b = el.getBoundingClientRect()
     if (b.width < 2 || b.height < 2) return null
+    darkBackdrop = isHostInDarkBackdrop(root)
     const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
-    // 当选中项通过 transparent 隐藏静态高亮背板时，回落为纯净清透光学白，避免采样到透明黑底
-    color = c[3] > 0.05 ? [c[0], c[1], c[2]] : [1, 1, 1]
-    const s = engine.resolveColor(surfaceColorOf(root.parentElement))
-    surface = [s[0], s[1], s[2]]
-    const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
-    track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
-    selectedColor = readSelectedInk(el)
+    if (darkBackdrop) {
+      color = [0.28, 0.35, 0.46]
+      surface = [0.16, 0.19, 0.24]
+      track = [0.18, 0.22, 0.28]
+      selectedColor = '#ffffff'
+    } else {
+      // 当选中项通过 transparent 隐藏静态高亮背板时，回落为纯净清透光学白，避免采样到透明黑底
+      color = c[3] > 0.05 ? [c[0], c[1], c[2]] : [1, 1, 1]
+      const s = engine.resolveColor(surfaceColorOf(root.parentElement))
+      surface = [s[0], s[1], s[2]]
+      const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
+      track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
+      selectedColor = readSelectedInk(el)
+    }
     const st = getComputedStyle(el)
     let r = cornerOf(hl, b.width, b.height)
     if (st.overflowX !== 'visible' || st.overflowY !== 'visible') r = Math.max(r, cornerOf(el, b.width, b.height))
@@ -893,6 +907,12 @@ watch(
   },
   { deep: true },
 )
+
+watch(desktopBackdropToneRevision, () => {
+  void nextTick(() => {
+    refreshFn?.()
+  })
+})
 
 defineExpose({
   remeasure: () => {

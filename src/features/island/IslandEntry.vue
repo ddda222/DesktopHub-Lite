@@ -68,9 +68,14 @@ import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liqu
 import { buildNotchPath } from './notchPath'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 import {
+  desktopBackdropRevision,
   kickDesktopBackdropCapture,
+  notifyDesktopBackdropToneChanged,
+  resolveBackdropToneWithHysteresis,
+  sampleDesktopBackdropLuma,
   startDesktopBackdropLoop,
   stopDesktopBackdropLoop,
+  type CrystalBackdropTone,
   type DesktopBackdropRect,
 } from '@/lib/liquidGlass/desktopBackdrop'
 
@@ -162,6 +167,9 @@ const crystalBackdropMode = computed(() => glassOptics.glassBackdropMode)
 const isCrystalCaustic = computed(() => isCrystal.value && crystalBackdropMode.value === 'caustic')
 const isCrystalAurora = computed(() => isCrystal.value && crystalBackdropMode.value === 'aurora')
 const isCrystalAcrylic = computed(() => isCrystal.value && crystalBackdropMode.value === 'acrylic')
+/** 桌面折射自适应背景明暗极性（floating/notch 共用 topTone；split 顶栏与下卡独立采样，跨亮暗交界双双清晰）。 */
+const crystalTopBackdropTone = ref<CrystalBackdropTone>('light')
+const crystalCardBackdropTone = ref<CrystalBackdropTone>('light')
 const glassPalette = computed(() => GLASS_PALETTE_MAP[variant.value])
 
 // 邮件、快捷动作、应用筛选与待答队列状态
@@ -742,6 +750,53 @@ watch(
   { immediate: true }
 )
 
+/** 采样当前桌面折射帧背后区域亮度并按滞回阈值更新顶栏/下卡各自明暗极性（耗时 < 0.02ms）。 */
+function syncCrystalBackdropTone(): void {
+  const enabled = isDesktop && isCrystalAcrylic.value && !tucked.value && barWindowVisible.value
+  let nextTop: CrystalBackdropTone = 'light'
+  let nextCard: CrystalBackdropTone = 'light'
+
+  if (enabled) {
+    if (isSplit.value) {
+      const topRect = topShellEl.value?.getBoundingClientRect()
+      const topLuma = topRect && topRect.width >= 8 && topRect.height >= 8
+        ? sampleDesktopBackdropLuma(topRect)
+        : null
+      nextTop = resolveBackdropToneWithHysteresis(topLuma, crystalTopBackdropTone.value, true)
+
+      const cardVisible = splitCardVisible.value && cardShellEl.value && !cardShellEl.value.classList.contains('is-split-hidden')
+      const cardRect = cardVisible ? cardShellEl.value?.getBoundingClientRect() : null
+      if (cardRect && cardRect.width >= 8 && cardRect.height >= 8) {
+        const cardLuma = sampleDesktopBackdropLuma(cardRect)
+        nextCard = resolveBackdropToneWithHysteresis(cardLuma, crystalCardBackdropTone.value, true)
+      } else {
+        nextCard = nextTop
+      }
+    } else {
+      const mainRect = panel.value?.getBoundingClientRect()
+      const mainLuma = mainRect && mainRect.width >= 8 && mainRect.height >= 8
+        ? sampleDesktopBackdropLuma(mainRect)
+        : null
+      nextTop = resolveBackdropToneWithHysteresis(mainLuma, crystalTopBackdropTone.value, true)
+      nextCard = nextTop
+    }
+  }
+
+  if (nextTop !== crystalTopBackdropTone.value || nextCard !== crystalCardBackdropTone.value) {
+    crystalTopBackdropTone.value = nextTop
+    crystalCardBackdropTone.value = nextCard
+    notifyDesktopBackdropToneChanged()
+  }
+}
+
+watch(
+  [desktopBackdropRevision, isCrystalAcrylic, isSplit, expanded, splitCardVisible, tucked, barWindowVisible],
+  () => {
+    syncCrystalBackdropTone()
+  },
+  { flush: 'post', immediate: true }
+)
+
 watch([expanded, isSplit, splitCardVisible], () => {
   if (isDesktop && isCrystalAcrylic.value && !tucked.value && barWindowVisible.value) {
     kickDesktopBackdropCapture()
@@ -807,6 +862,7 @@ onBeforeUnmount(() => {
         :data-shape="islandShape"
         :data-nav-layout="islandNavLayout"
         :data-crystal-backdrop="isCrystal ? crystalBackdropMode : undefined"
+        :data-crystal-backdrop-tone="isCrystal ? crystalTopBackdropTone : undefined"
         :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'has-split-card': isSplit && splitCardVisible, 'is-crystal-split-stretching': crystalSplitStretching, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
       >
         <!-- 流晶（crystal）贴顶分层（split）官网 GlassSelect stretch 液态缩颈拉断物理层 -->
@@ -821,6 +877,8 @@ onBeforeUnmount(() => {
           :aurora-mode="isCrystalAurora"
           :aurora-intensity="glassOptics.auroraIntensity"
           :desktop-backdrop-mode="isCrystalAcrylic"
+          :top-tone="isCrystalAcrylic ? crystalTopBackdropTone : 'light'"
+          :card-tone="isCrystalAcrylic ? crystalCardBackdropTone : 'light'"
           @animating-change="crystalSplitStretching = $event"
           @settled="geometry.onCrystalSplitStretchSettled($event)"
         />
@@ -829,7 +887,7 @@ onBeforeUnmount(() => {
           v-if="isCrystal && !isSplit && !tucked"
           ref="mainGlassCardRef"
           surface-only
-          tone="light"
+          :tone="isCrystalAcrylic ? crystalTopBackdropTone : 'light'"
           :tint="crystalMainTint"
           :aurora-mode="isCrystalAurora"
           :aurora-intensity="glassOptics.auroraIntensity"
@@ -925,13 +983,14 @@ onBeforeUnmount(() => {
         <div
           ref="topShellEl"
           class="island-top-shell"
+          :data-crystal-backdrop-tone="isCrystal && isSplit ? crystalTopBackdropTone : undefined"
           :class="{ 'is-mothership': isSplit, 'is-mothership-expanded': isSplit && expanded && !blockingApproval }"
         >
           <!-- 流晶（crystal）贴顶分层母舰真 WebGL2 GlassCard（按实时 G1 耳翼精确裁切） -->
           <LiquidGlassCard
             v-if="isCrystal && isSplit && !tucked"
             surface-only
-            tone="light"
+            :tone="isCrystalAcrylic ? crystalTopBackdropTone : 'light'"
             :tint="crystalMainTint"
             :aurora-mode="isCrystalAurora"
             :aurora-intensity="glassOptics.auroraIntensity"
@@ -1077,13 +1136,14 @@ onBeforeUnmount(() => {
         <div
           ref="cardShellEl"
           class="island-body-shell"
+          :data-crystal-backdrop-tone="isCrystal && isSplit ? crystalCardBackdropTone : undefined"
           :class="{ 'is-split-card': isSplit, 'is-split-hidden': isSplit && !splitCardVisible }"
         >
           <!-- 流晶（crystal）贴顶分层下方独立悬浮主卡真 WebGL2 GlassCard -->
           <LiquidGlassCard
             v-if="isCrystal && isSplit && splitCardVisible && !tucked"
             surface-only
-            tone="light"
+            :tone="isCrystalAcrylic ? crystalCardBackdropTone : 'light'"
             :tint="crystalExpandedTint"
             :aurora-mode="isCrystalAurora"
             :aurora-intensity="glassOptics.auroraIntensity"

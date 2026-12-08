@@ -49,6 +49,7 @@ const CARD_DEFAULTS = {
   tintLight: 0.85,
   tintDark: 0.62,
   darkColor: [40 / 255, 40 / 255, 40 / 255] as Rgb,
+  darkDesktopColor: [26 / 255, 31 / 255, 42 / 255] as Rgb,
   borderWidth: 0.95,
   outlineWidth: 0.85,
 } as const
@@ -481,8 +482,13 @@ function mountCard(): void {
     }
     const s = engine.resolveColor(surfaceColorOf(host.parentElement))
     const rawLum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
-    // 桌面透明窗口在深色系统下若无不透明祖先底色，浅色流晶卡片统一回退至亮冰白光学底，防黑灰穿透
-    surface = props.tone === 'light' && rawLum < 0.25 ? [0.95, 0.97, 0.99] : [s[0], s[1], s[2]]
+    // 桌面透明窗口：浅底模式回退亮冰白防黑灰穿透；深底自适应模式采用深烟熏基底衬托亮白高光与纯白前景
+    surface =
+      props.tone === 'dark'
+        ? [0.14, 0.16, 0.21]
+        : props.tone === 'light' && rawLum < 0.25
+          ? [0.95, 0.97, 0.99]
+          : [s[0], s[1], s[2]]
     const lum = 0.2126 * surface[0] + 0.7152 * surface[1] + 0.0722 * surface[2]
     darkGlass = props.tone === 'dark' ? true : props.tone === 'light' ? false : lum <= 0.45
     const toneVal = darkGlass ? 'dark' : 'light'
@@ -556,22 +562,24 @@ function mountCard(): void {
       const specular = clamp(opt.specular, 0, 2.2)
       const mirror = clamp(opt.mirror, 0, 2)
       const caustic = clamp(opt.caustic, 0, 2.2)
-      const tintColor: Rgb = darkGlass ? CARD_DEFAULTS.darkColor : [1, 1, 1]
+      const tintColor: Rgb = darkGlass
+        ? (props.desktopBackdropMode ? CARD_DEFAULTS.darkDesktopColor : CARD_DEFAULTS.darkColor)
+        : [1, 1, 1]
 
       // 细微内亮边与外描边：保证白色壁纸与深色壁纸上均有干净克制的物理玻璃边界；贴顶刘海保留轻盈内高光环以响应 specular
       const borderCol: Rgb = [1, 1, 1]
       const borderAlpha = props.notchAnchor
-        ? clamp(0.28 * specular, 0, 0.58)
+        ? clamp((darkGlass ? 0.42 : 0.28) * specular, 0, 0.68)
         : darkGlass
-          ? clamp(0.45 * specular, 0, 0.9)
+          ? clamp(0.54 * specular, 0, 0.92)
           : clamp(0.76 * specular, 0, 0.96)
-      const outlineCol: Rgb = darkGlass ? [0, 0, 0] : [15 / 255, 23 / 255, 42 / 255]
-      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? 0.2 : 0.11
+      const outlineCol: Rgb = darkGlass ? [255 / 255, 255 / 255, 255 / 255] : [15 / 255, 23 / 255, 42 / 255]
+      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? 0.16 : 0.11
 
       // 当极柔通透调低收起底透度时，在安全高对比区间（0.82~1.0）内同步轻柔调节玻璃面通透感；
       // 桌面折射模式已由 WebGL2 真实穿透纹理 + tintCover 合成透明质感，保持 layerEl 不透明度为 1 以确保锐利内高光边。
-      if (layerEl && props.surfaceOnly && props.tone === 'light') {
-        if (props.desktopBackdropMode) {
+      if (layerEl && props.surfaceOnly) {
+        if (props.desktopBackdropMode || props.tone !== 'light') {
           layerEl.style.opacity = ''
         } else {
           const refAlpha = h <= 56 ? opt.collapsedAlpha : opt.expandedAlpha
@@ -666,7 +674,7 @@ function mountCard(): void {
               const ly = r.top + (r.height - h) / 2
               const target = back.canvas
               const rev = desktopBackdropRevision.value
-              const deskKey = `desktop1b:${rev}:${target.width}:${target.height}:${Math.round(lx)}:${Math.round(ly)}:${w}:${h}:${opt.acrylicTintAlpha}:${opt.cardFrost.toFixed(2)}:${opt.refract.toFixed(1)}:${opt.dispersion.toFixed(3)}`
+              const deskKey = `desktop1b:${rev}:${darkGlass ? 'd' : 'l'}:${target.width}:${target.height}:${Math.round(lx)}:${Math.round(ly)}:${w}:${h}:${opt.acrylicTintAlpha}:${opt.cardFrost.toFixed(2)}:${opt.refract.toFixed(1)}:${opt.dispersion.toFixed(3)}`
               paintDesktopBackdropRegion(
                 back,
                 { left: lx, top: ly, width: w, height: h },

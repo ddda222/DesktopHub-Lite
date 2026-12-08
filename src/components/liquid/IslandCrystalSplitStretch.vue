@@ -62,6 +62,10 @@ const props = defineProps<{
   auroraIntensity?: number
   /** 是否开启路线 1B 桌面折射底板（动画期间直接复用最新桌面穿透帧，零白闪衔接）。 */
   desktopBackdropMode?: boolean
+  /** 顶栏母舰自适应背景极性（深色桌面背后采用暗烟熏折射色，杜绝展开/收起瞬间闪白）。 */
+  topTone?: 'light' | 'dark'
+  /** 下方悬浮卡自适应背景极性（支持跨亮暗交界分别着色）。 */
+  cardTone?: 'light' | 'dark'
 }>()
 
 const emit = defineEmits<{
@@ -442,6 +446,14 @@ function mountStretch(): void {
 
       const isAurora = Boolean(props.auroraMode)
       const isDesktopRefract = Boolean(props.desktopBackdropMode)
+      const topDark = isDesktopRefract && props.topTone === 'dark'
+      const cardDark = isDesktopRefract && props.cardTone === 'dark'
+      const darkTintRgb: Rgb = [26 / 255, 31 / 255, 42 / 255]
+      const topTintColor: Rgb = topDark ? darkTintRgb : [1, 1, 1]
+      const cardTintColor: Rgb = cardDark ? darkTintRgb : [1, 1, 1]
+      if (topDark || cardDark) {
+        surface = [0.14, 0.16, 0.21]
+      }
       const desktopTint = clamp(0.18 + (glassOptics.acrylicTintAlpha / 210) * 0.5, 0.16, 0.74)
       const collapsedTint = isDesktopRefract
         ? desktopTint
@@ -486,9 +498,9 @@ function mountStretch(): void {
             blur: blurPx,
             bendCurve: 12,
             bendDepth: 0.7,
-            borderAlpha: clamp(0.74 * specular, 0.1, 0.95),
+            borderAlpha: clamp((cardDark ? 0.56 : 0.74) * specular, 0.1, 0.95),
             borderWidth: 0.95,
-            color: [1, 1, 1],
+            color: cardTintColor,
             saturation: 1.5,
             borderShade: 1,
           },
@@ -498,13 +510,17 @@ function mountStretch(): void {
         shadowSoftness: 24,
         shadowOffset: 10,
         strength: Math.max(0.28 * specular, 0.05),
-        color: [1, 1, 1],
+        color: topTintColor,
         surface,
         edgeClear: 0.2,
         border: [1, 1, 1],
-        borderAlpha: clamp(0.78 * specular, 0.12, 0.96),
+        borderAlpha: clamp((topDark ? 0.56 : 0.78) * specular, 0.12, 0.96),
         borderWidth: 1.0,
-        outline: { color: [15 / 255, 23 / 255, 42 / 255], alpha: 0.14, width: 1.0 },
+        outline: {
+          color: topDark ? [1, 1, 1] : [15 / 255, 23 / 255, 42 / 255],
+          alpha: topDark ? 0.16 : 0.14,
+          width: 1.0,
+        },
         cursorLight: false,
         pointerLight: false,
         tune: {

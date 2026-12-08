@@ -51,7 +51,7 @@ const NAV_SECTION_COUNT = 7
 const NAV_PADDING_X2 = 8 // .mode-nav padding: 3px + 1px 边框左右合计
 const NAV_BUTTON_GAP = 2 // .mode-nav 内按钮间统一 gap
 const DOCK_BTN_WIDTH = 28 // 方案 A 图标坞单槽固定宽（28×24）
-const DOCK_CURRENT_LABEL_SLOT = 62 // 图标坞紧邻右侧 6px 间距 + 56px 定宽当前视图短名
+const DOCK_CURRENT_LABEL_SLOT = 58 // 图标坞紧邻右侧 6px 间距 + 52px 定宽当前视图短名（完整容纳 4 字「文件中转」）
 const DOCK_COMPACT_BTN_WIDTH = 24 // 窄态（无短名、非 tight-pack）图标坞单槽宽
 const PIXEL_VARIANT_EXTRA = 10 // variant-pixel 粗边框与 3D 阴影额外视觉余量
 
@@ -62,12 +62,17 @@ const DUAL_TOP_TITLE_MIN = 64 // 方案 B/C 顶部标题区最低安全宽
 const RAIL_WIDTH = 36 // 方案 C 左侧竖轨固定宽
 const RAIL_GAP = 10 // 方案 C 竖轨与右侧主栏间距
 
+const TOOLBAR_MAIN_GAP = 8 // .toolbar 左右主区域常规 gap
+const DENSE_TOOLBAR_MAIN_GAP = 4 // .toolbar.is-dense-signals 主 gap
+const TIGHT_TOOLBAR_MAIN_GAP = 2 // .toolbar.is-tight-pack 主 gap
 const TOOLS_GROUP_GAP = 4 // .tools 内分组与分隔线之间的 gap
 const DIVIDER_WIDTH = 1 // .tool-divider 1px 细分隔线
 const CONTROL_SIZE = 26 // .round-action 统一 26×26 点击区
 const CONTROL_GAP = 2 // .tool-group 组内统一 2px 间距
+const CONTROLS_GROUP_SHELL_EXTRA = 6 // 流晶 LiquidGlassButtonGroup(compact) 左右 padding(2×2) + border(1×2)
+const SIGNAL_PILL_EXPANDED_WIDTH = 58 // 非紧凑状态信号药丸（如 • 🤖 9+ / • ✉ 9+）完整宽度上限
 const SIGNAL_PILL_COMPACT_SIZE = 24 // .is-compact .signal-pill 紧凑角标宽
-const SIGNAL_GAP = 2 // .tool-group.is-signals.is-compact gap
+const SIGNAL_GAP = 2 // .tool-group.is-signals gap
 const PACK_PILL_LONG_WIDTH = 66 // 打包信号携带文件名+倒计时时的角标钮估算宽度上限
 
 const ACTIONS_GROUP_COUNT = 1 // 仅保留「截图识字」（便签已并入主导航第 7 项，独立翻译窗已迁回翻译页）
@@ -80,6 +85,7 @@ const TIGHT_NAV_BTN = 20 // .toolbar.is-tight-pack .mode-nav.is-dock button 固�
 const TIGHT_TOOLS_GROUP_GAP = 2 // .toolbar.is-tight-pack .tools 组间 gap: 2px
 const TIGHT_CONTROL_SIZE = 19 // .toolbar.is-tight-pack .round-action 19×19
 const TIGHT_CONTROL_GAP = 1 // .toolbar.is-tight-pack .tool-group 组内 gap: 1px
+const TIGHT_CONTROLS_GROUP_SHELL_EXTRA = 5 // 流晶 tight-pack 胶囊外框 padding(1.5×2) + border(1×2)
 const TIGHT_SIGNAL_SIZE = 19 // .toolbar.is-tight-pack 信号/打包纯彩点角标钮 19×19
 const TIGHT_SIGNAL_GAP = 1 // .toolbar.is-tight-pack .tool-group.is-signals.is-compact gap: 1px
 const TIGHT_PIXEL_EXTRA = 6 // variant-pixel 在紧打包 1px 边框下的额外余量
@@ -98,10 +104,15 @@ export const MODE_NAV_BUDGET_CONSTANTS = {
   DUAL_TOP_TITLE_MIN,
   RAIL_WIDTH,
   RAIL_GAP,
+  TOOLBAR_MAIN_GAP,
+  DENSE_TOOLBAR_MAIN_GAP,
+  TIGHT_TOOLBAR_MAIN_GAP,
   TOOLS_GROUP_GAP,
   DIVIDER_WIDTH,
   CONTROL_SIZE,
   CONTROL_GAP,
+  CONTROLS_GROUP_SHELL_EXTRA,
+  SIGNAL_PILL_EXPANDED_WIDTH,
   SIGNAL_PILL_COMPACT_SIZE,
   SIGNAL_GAP,
   PACK_PILL_LONG_WIDTH,
@@ -113,6 +124,7 @@ export const MODE_NAV_BUDGET_CONSTANTS = {
   TIGHT_TOOLS_GROUP_GAP,
   TIGHT_CONTROL_SIZE,
   TIGHT_CONTROL_GAP,
+  TIGHT_CONTROLS_GROUP_SHELL_EXTRA,
   TIGHT_SIGNAL_SIZE,
   TIGHT_SIGNAL_GAP,
   TIGHT_PIXEL_EXTRA
@@ -147,15 +159,25 @@ export function computeNavExpandedNeed(
 }
 
 /** 计算右侧 .tools 区域（状态信号组 + 截图识字 + 窗口控制组）的实际占用宽度。 */
-export function computeToolsWidth(input: ModeNavBudgetInput, tight = false): number {
-  const { toolbarSignalCount, hasLongPackSignal } = input
+export function computeToolsWidth(
+  input: ModeNavBudgetInput,
+  tight = false,
+  compactSignals = true
+): number {
+  const { toolbarSignalCount, hasLongPackSignal, variant } = input
   const dividerSlot = tight ? 0 : (DIVIDER_WIDTH + TOOLS_GROUP_GAP * 2)
   const groupGap = tight ? TIGHT_TOOLS_GROUP_GAP : 0
   const ctrl = tight ? TIGHT_CONTROL_SIZE : CONTROL_SIZE
   const ctrlGap = tight ? TIGHT_CONTROL_GAP : CONTROL_GAP
-  const sig = tight ? TIGHT_SIGNAL_SIZE : SIGNAL_PILL_COMPACT_SIZE
+  const sig = tight
+    ? TIGHT_SIGNAL_SIZE
+    : (compactSignals ? SIGNAL_PILL_COMPACT_SIZE : SIGNAL_PILL_EXPANDED_WIDTH)
   const sigGap = tight ? TIGHT_SIGNAL_GAP : SIGNAL_GAP
   const packLong = tight ? TIGHT_SIGNAL_SIZE : PACK_PILL_LONG_WIDTH
+  // 流晶主题归属 standard 外壳变体，右侧窗口控制组包裹于 LiquidGlassButtonGroup 胶囊外框内，必须如实计入外框冗余
+  const controlsShellExtra = variant === 'standard'
+    ? (tight ? TIGHT_CONTROLS_GROUP_SHELL_EXTRA : CONTROLS_GROUP_SHELL_EXTRA)
+    : 0
 
   let width = 0
   if (toolbarSignalCount > 0) {
@@ -169,7 +191,7 @@ export function computeToolsWidth(input: ModeNavBudgetInput, tight = false): num
 
   width += ACTIONS_GROUP_COUNT * ctrl + Math.max(0, ACTIONS_GROUP_COUNT - 1) * ctrlGap
   width += dividerSlot + groupGap
-  width += CONTROLS_GROUP_COUNT * ctrl + (CONTROLS_GROUP_COUNT - 1) * ctrlGap
+  width += CONTROLS_GROUP_COUNT * ctrl + (CONTROLS_GROUP_COUNT - 1) * ctrlGap + controlsShellExtra
 
   return width
 }
@@ -187,16 +209,21 @@ export function computeModeNavBudget(input: ModeNavBudgetInput): ModeNavBudgetRe
     ? Math.max(160, baseToolbarBudget - RAIL_WIDTH - RAIL_GAP)
     : baseToolbarBudget
 
-  const toolsWidth = computeToolsWidth(input, false)
-  const remainingAfterTools = toolbarBudget - toolsWidth
+  const expandedToolsWidth = computeToolsWidth(input, false, false)
+  const compactToolsWidth = computeToolsWidth(input, false, true)
+  const remainingAfterExpandedTools = toolbarBudget - expandedToolsWidth - TOOLBAR_MAIN_GAP
+  const remainingAfterCompactTools = toolbarBudget - compactToolsWidth - DENSE_TOOLBAR_MAIN_GAP
   const navExpandedNeed = computeNavExpandedNeed(input.selectedSectionLabel ?? '', variant, navLayout)
 
   if (navLayout === 'dual') {
     const compactToolbarSignals =
       toolbarSignalCount >= 2 ||
       hasLongPackSignal ||
-      remainingAfterTools < DUAL_TOP_TITLE_MIN + 12
-    const isTightPack = remainingAfterTools < DUAL_TOP_TITLE_MIN + 6
+      (toolbarSignalCount > 0 && remainingAfterExpandedTools < DUAL_TOP_TITLE_MIN + 8)
+    const remainingAfterActive = compactToolbarSignals
+      ? remainingAfterCompactTools
+      : remainingAfterExpandedTools
+    const isTightPack = remainingAfterActive < DUAL_TOP_TITLE_MIN + 4
     // 第二层 7 等分栏在极窄 75% 缩放下自动隐藏 2 字短名，保留纯图标居中零溢出
     const compactModeNavLabels = toolbarBudget < navExpandedNeed + 4
     return {
@@ -212,8 +239,11 @@ export function computeModeNavBudget(input: ModeNavBudgetInput): ModeNavBudgetRe
     const compactToolbarSignals =
       toolbarSignalCount >= 2 ||
       hasLongPackSignal ||
-      remainingAfterTools < DUAL_TOP_TITLE_MIN + 16
-    const isTightPack = remainingAfterTools < DUAL_TOP_TITLE_MIN + 8
+      (toolbarSignalCount > 0 && remainingAfterExpandedTools < DUAL_TOP_TITLE_MIN + 8)
+    const remainingAfterActive = compactToolbarSignals
+      ? remainingAfterCompactTools
+      : remainingAfterExpandedTools
+    const isTightPack = remainingAfterActive < DUAL_TOP_TITLE_MIN + 6
     return {
       compactToolbarSignals,
       compactModeNavLabels: false,
@@ -223,18 +253,23 @@ export function computeModeNavBudget(input: ModeNavBudgetInput): ModeNavBudgetRe
     }
   }
 
-  // 方案 A（dock）：左侧 7 枚等宽图标槽恒定宽度，空间充裕时右侧轻附 56px 定宽短名，受压时优雅隐去短名而不改变图标坞宽
+  // 方案 A（dock）：左侧 7 枚等宽图标槽恒定宽度，空间充裕时右侧轻附 52px 定宽短名；
+  // 优先收敛右侧展开信号药丸（保留短名且 0px 溢出），仍受压时优雅隐去短名，极窄态再进 tight-pack。
+  const narrow = expandedWidth < 440
   const dockFullWithLabel = navExpandedNeed
-  const dockFullIconsOnly = computeDockNavBoxWidth(variant, false, false)
-  const dockCompactIconsOnly = computeDockNavBoxWidth(variant, true, false)
+  const dockIconsNeed = computeDockNavBoxWidth(variant, narrow, false)
 
   const compactToolbarSignals =
     toolbarSignalCount >= 2 ||
     hasLongPackSignal ||
-    remainingAfterTools < dockFullWithLabel + 8
+    (toolbarSignalCount > 0 && remainingAfterExpandedTools < dockFullWithLabel + 2)
 
-  const compactModeNavLabels = remainingAfterTools < dockFullWithLabel + 8
-  const isTightPack = remainingAfterTools < dockFullIconsOnly + 6 && remainingAfterTools < dockCompactIconsOnly + 6
+  const remainingAfterActive = compactToolbarSignals
+    ? remainingAfterCompactTools
+    : remainingAfterExpandedTools
+
+  const compactModeNavLabels = remainingAfterActive < dockFullWithLabel + 2
+  const isTightPack = remainingAfterActive < dockIconsNeed + 2
 
   return {
     compactToolbarSignals,

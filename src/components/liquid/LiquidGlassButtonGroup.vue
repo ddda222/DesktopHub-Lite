@@ -21,6 +21,7 @@ import {
   type Rgb,
   type Spring,
 } from '@/lib/liquidGlass/vendor/engine'
+import { desktopBackdropToneRevision, isHostInDarkBackdrop } from '@/lib/liquidGlass/desktopBackdrop'
 import { glassOptics, resolveGlassOptics, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
 import { useCrystalThemeActive, useGlassReducedMotion } from '@/lib/liquidGlass/useGlassHost'
 
@@ -46,6 +47,7 @@ const enabled = computed(() => isCrystal.value && !reducedMotion.value && !props
 
 let teardown: (() => void) | null = null
 let repaintOpticsFn: (() => void) | null = null
+let refreshSurfaceFn: (() => void) | null = null
 
 function mountGlass() {
   unmountGlass()
@@ -65,10 +67,16 @@ function mountGlass() {
   const hySpring: Spring = { x: 0, v: 0 }
   const pSpring: Spring = { x: 0, v: 0 }
   let surface: Rgb = [0.96, 0.97, 0.99]
+  let darkBackdrop = false
 
   const refreshSurface = () => {
-    const s = engine.resolveColor(surfaceColorOf(host.parentElement))
-    surface = [s[0], s[1], s[2]]
+    darkBackdrop = isHostInDarkBackdrop(host)
+    if (darkBackdrop) {
+      surface = [0.16, 0.19, 0.24]
+    } else {
+      const s = engine.resolveColor(surfaceColorOf(host.parentElement))
+      surface = [s[0], s[1], s[2]]
+    }
     layersDirty = true
     view.dirty = true
     view.repaint = true
@@ -121,11 +129,11 @@ function mountGlass() {
         shadowSoftness: (props.compact ? 10 : 14) * 0.65,
         shadowOffset: (props.compact ? 3 : 4) * 0.65,
         strength: lerp(0.72, 0.94, pc),
-        color: [1, 1, 1],
+        color: darkBackdrop ? [0.22, 0.27, 0.36] : [1, 1, 1],
         surface,
         edgeClear: 0,
         border: [1, 1, 1],
-        borderAlpha: lerp(0.72, 0.9, pc),
+        borderAlpha: darkBackdrop ? lerp(0.46, 0.72, pc) : lerp(0.72, 0.9, pc),
         borderWidth: 0.85,
         refraction: {
           paint: (back) => {
@@ -138,6 +146,10 @@ function mountGlass() {
               top: rect.top - pad,
               width: rect.width + pad * 2,
               height: rect.height + pad * 2,
+            }
+            if (darkBackdrop) {
+              back.fillStyle = 'rgba(24, 30, 42, 0.68)'
+              back.fillRect(0, 0, paintBox.width, paintBox.height)
             }
             drawDom(back, document.body, {
               origin: paintBox,
@@ -229,6 +241,7 @@ function mountGlass() {
     view.repaint = true
     engine.wake()
   }
+  refreshSurfaceFn = refreshSurface
 
   engine.add(view)
   refreshSurface()
@@ -245,6 +258,7 @@ function mountGlass() {
     window.removeEventListener('pointercancel', onUp)
     delete host.dataset.glassGroupReady
     repaintOpticsFn = null
+    refreshSurfaceFn = null
   }
 }
 
@@ -266,6 +280,12 @@ watch(
   },
   { deep: true },
 )
+
+watch(desktopBackdropToneRevision, () => {
+  void nextTick(() => {
+    refreshSurfaceFn?.()
+  })
+})
 
 onMounted(() => {
   void nextTick(mountGlass)
