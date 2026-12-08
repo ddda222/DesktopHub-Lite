@@ -251,35 +251,46 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     t.panelEl.style.height = `${h.toFixed(2)}px`
     t.panelEl.style.borderRadius = t.isNotch ? '0px' : `${r.toFixed(2)}px`
 
-    // 胶囊文字按官网 MENU.labelFrom..labelTo 柔焦淡出/归位
+    // 胶囊文字在展开起步（far: 0→0.18）快速柔焦让位，在收起尾段（far: 0.28→0）与淡出的正文无缝交叉衔接
     if (t.capsuleTextEl) {
-      const away = smooth(MENU.labelFrom, Math.max(MENU.labelTo, MENU.labelFrom + 0.01), far)
+      const away =
+        goal === 1
+          ? smooth(0.0, 0.18, far)
+          : smooth(0.0, 0.28, far)
       const capOpacity = clamp(1 - away)
-      const capBlur = MENU.labelBlur * away
+      const capBlur = Math.min(2.6, MENU.labelBlur * 0.65) * away
       t.capsuleTextEl.style.opacity = capOpacity.toFixed(3)
       t.capsuleTextEl.style.filter = capBlur >= 0.35 ? `blur(${capBlur.toFixed(2)}px)` : ''
     }
 
-    // 展开期按官网 MENU.contentFrom..contentTo 顺着玻璃容器对焦显现；
-    // 收起期将内容淡出严格贴合壳体收缩进度（far: 0.88→0.18，最慢 180ms 柔滑收口），彻底消除早期变白空卡闪烁。
-    const openFollows = smooth(MENU.contentFrom, Math.max(MENU.contentTo, MENU.contentFrom + 0.01), far)
-    const closeFollows = smooth(0.18, 0.88, far)
-    contentOut = goal === 0 ? Math.min(closeFollows, Math.max(0, contentOut - dt / 0.18)) : openFollows
-    const blurScale = goal === 0 ? Math.min(2.8, cfg.contentBlur * 0.7) : cfg.contentBlur
+    // 核心视觉铁律：只要壳体处于大/中尺寸，内部绝不允许变纯白空板。
+    // - 展开（goal=1）：从起步即以 0.35 起显，在 far 0→0.34 内迅速清晰至 1.0（外壳自带圆角+overflow:hidden自然裁切）；
+    // - 收起（goal=0）：在关闭前半/中段（far 1.0→0.35，壳体仍较大）保持 1.0→0.56 高可见度随壳体收拢，
+    //   仅在最后 far 0.35→0.06 壳体缩至接近胶囊尺寸时才平滑淡出到 0 并与胶囊读数交叉淡化。
+    const openFollows = 0.35 + 0.65 * smooth(0.0, 0.34, far)
+    const closeFollows =
+      far >= 0.35
+        ? 0.56 + 0.44 * smooth(0.35, 1.0, far)
+        : 0.56 * smooth(0.06, 0.35, far)
+    contentOut = goal === 0 ? closeFollows : openFollows
+    const blurScale = goal === 0 ? Math.min(2.2, cfg.contentBlur * 0.55) : Math.min(2.6, cfg.contentBlur * 0.65)
     const contentBlur = contentOut > 0 && contentOut < 0.995 ? blurScale * (1 - contentOut) : 0
     const blurCss = contentBlur >= 0.5 ? `blur(${contentBlur.toFixed(1)}px)` : ''
 
+    const chromeNested = Boolean(t.contentEl && t.chromeEl && t.contentEl.contains(t.chromeEl))
+    const railNested = Boolean(t.contentEl && t.railEl && t.contentEl.contains(t.railEl))
+
     if (t.chromeEl) {
-      t.chromeEl.style.opacity = contentOut.toFixed(3)
-      t.chromeEl.style.filter = blurCss
+      t.chromeEl.style.opacity = chromeNested ? '' : contentOut.toFixed(3)
+      t.chromeEl.style.filter = chromeNested ? '' : blurCss
     }
     if (t.contentEl) {
       t.contentEl.style.opacity = contentOut.toFixed(3)
       t.contentEl.style.filter = blurCss
     }
     if (t.railEl) {
-      t.railEl.style.opacity = contentOut.toFixed(3)
-      t.railEl.style.filter = blurCss
+      t.railEl.style.opacity = railNested ? '' : contentOut.toFixed(3)
+      t.railEl.style.filter = railNested ? '' : blurCss
     }
 
     t.onFrame?.()
@@ -315,11 +326,14 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     target.panelEl.classList.add('is-crystal-grow-animating')
     cancelLoop()
 
-    // 同步首帧立即将目标起始透明度落地，消除启动首帧闪烁或残影
+    // 同步首帧立即将展开内容置为 0.35 起显态（绝不置 0 导致首帧拍出纯白空板）
     if (nextGoal === 1 && spring.x <= 0.001) {
-      if (target.chromeEl) target.chromeEl.style.opacity = '0'
-      if (target.contentEl) target.contentEl.style.opacity = '0'
-      if (target.railEl) target.railEl.style.opacity = '0'
+      contentOut = 0.35
+      const chromeNested = Boolean(target.contentEl && target.chromeEl && target.contentEl.contains(target.chromeEl))
+      const railNested = Boolean(target.contentEl && target.railEl && target.contentEl.contains(target.railEl))
+      if (target.chromeEl) target.chromeEl.style.opacity = chromeNested ? '' : '0.35'
+      if (target.contentEl) target.contentEl.style.opacity = '0.35'
+      if (target.railEl) target.railEl.style.opacity = railNested ? '' : '0.35'
     }
 
     // 优先挂入 engine.drive，在 WebGL2 LiquidGlassCard 同帧绘制前更新 DOM 几何（彻底消除 1 帧滞后透明边）；

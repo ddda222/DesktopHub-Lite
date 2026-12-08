@@ -255,12 +255,13 @@ function mountStretch(): void {
     const tune = stretchTune.value
     const scaledDt = Math.min(dt, 0.04) * (goal === 1 ? tune.openPace : tune.closePace)
 
-    // 关闭阶段直接启动即时连续回吸（零尾部空转停顿，绝不出现“内容已清空但全尺寸白板悬吊再骤消失”）：
-    // 卡片从第 1 帧立即向上收缩并重新拉出粘滞液态颈部融回母舰，内容透明度与位移严格锁定 open.x 同步随玻璃上滑淡出。
+    // 关闭阶段直接启动即时连续回吸（零尾部停顿、零纯白白舌）：
+    // 卡片从第 1 帧立即向上紧贴母舰并连续压收回吸；在高度 100%→35% 期间内容保持 1.0→0.52 清晰可见
+    // 随卡片裁切自然压缩收起，仅在最后 35%→0% 即将没入顶栏时才平滑落至 0。
     if (goal === 0) {
-      const closeOmega = props.motionMode === 'focus' ? 16.5 : props.motionMode === 'bounce' ? 12.2 : 13.8
+      const closeOmega = props.motionMode === 'focus' ? 17.5 : props.motionMode === 'bounce' ? 13.5 : 15.0
       const m1 = stepSpring(open, 0, { omega: closeOmega, zeta: 0.96 }, scaledDt)
-      const reattach = open.x < 0.86 && open.x > 0.04
+      const reattach = open.x < 0.88 && open.x > 0.04
       const m2 = stepSpring(
         bridge,
         reattach ? 1 : 0,
@@ -274,10 +275,13 @@ function mountStretch(): void {
       wasJoined = joined
 
       const clampedOpen = clamp(open.x)
-      contentOut = smooth(0.24, 0.96, clampedOpen)
+      contentOut =
+        clampedOpen >= 0.35
+          ? 0.52 + 0.48 * smooth(0.35, 1.0, clampedOpen)
+          : 0.52 * smooth(0.04, 0.35, clampedOpen)
       const cardH = props.cardShellEl?.offsetHeight || 240
-      const rideY = -(1 - clampedOpen) * Math.min(48, cardH * 0.26)
-      syncCardContentVisual(contentOut, rideY, contentOut < 0.98 ? (1 - contentOut) * 2.8 : 0)
+      const rideY = -(1 - clampedOpen) * Math.min(36, cardH * 0.18)
+      syncCardContentVisual(contentOut, rideY, contentOut < 0.95 ? (1 - contentOut) * 1.8 : 0)
 
       if ((!m1 && !m2 && !m3) || open.x <= 0.022) {
         finishTransition(false)
@@ -323,10 +327,10 @@ function mountStretch(): void {
       m3 = false
     }
 
-    // 内容在卡片跨过 8px 间隙且已充分伸展后（open.x > 0.42）顺滑聚焦显现，杜绝图标探出液态玻璃底沿
-    contentOut = smooth(0.42, 0.9, clamp(open.x))
+    // 展开时内容随卡片一探出母舰底沿即保持 0.38→1.0 清晰可见（被 cardEl.style.clipPath 严格裁在玻璃内，杜绝展开中段白舌）
+    contentOut = 0.38 + 0.62 * smooth(0.08, 0.55, clamp(open.x))
     const rideY = 0.65 * tune.panelJolt * recoil.x * smooth(0, 0.35, clamp(open.x))
-    syncCardContentVisual(contentOut, rideY, contentOut < 0.99 ? (1 - contentOut) * 3.2 : 0)
+    syncCardContentVisual(contentOut, rideY, contentOut < 0.99 ? (1 - contentOut) * 2.2 : 0)
 
     const moving = m1 || m2 || m3 || contentOut < 0.99
     const landedOpen =
@@ -377,10 +381,13 @@ function mountStretch(): void {
       const bodyHx = a.width / 2 - 1.5 * hold + 2.4 * rc
       const bodyHy = a.height / 2 + 0.85 * hold - 1.4 * rc
 
-      // 下方悬浮主卡几何（从母舰底沿内部拉出，带粘滞颈部牵引与断裂微弹）
+      // 下方悬浮主卡几何：展开期从母舰底沿内部拉出并保持粘滞颈部；收起期顶边立即向上贴紧母舰底沿避免悬吊空档
       const edge = a.bottom
       const jolt = tune.panelJolt * rc * smooth(0, 0.35, t)
-      const near = lerp(edge - 6, c.top - tune.neckPull * b, smooth(0, NEAR_EDGE, t)) + jolt
+      const near =
+        goal === 0
+          ? lerp(edge - 4, c.top, smooth(0.05, 0.92, t)) + jolt
+          : lerp(edge - 6, c.top - tune.neckPull * b, smooth(0, NEAR_EDGE, t)) + jolt
       const far = lerp(edge - 1, c.bottom, y) + jolt * 0.5
       const blobHx = Math.max(24, lerp(a.width * 0.34, c.width / 2, y) * (1 - 0.012 * rc))
       const blobHy = Math.max(Math.abs(far - near) / 2, 1)
@@ -584,17 +591,17 @@ function mountStretch(): void {
         bridge.v = 0
         recoil.x = recoil.v = 0
         pushed = snapped = joined = wasJoined = false
-        contentOut = 0
+        contentOut = 0.38
         if (props.cardShellEl) {
           props.cardShellEl.style.clipPath = `inset(0px 0px 100% 0px round ${props.cardRadius}px)`
         }
-        syncCardContentVisual(0, 0, 3.2)
+        syncCardContentVisual(0.38, 0, 1.4)
       }
       page.stale = true
     } else if (!running) {
       open.x = 1
-      // 给关闭首帧注入温和向上初速度，确保第 1 帧立即启动可见的平滑回吸，零滞留白板
-      open.v = -2.4
+      // 给关闭首帧注入清晰向上初速度，确保第 1 帧立即启动连续压收回吸，零滞留白板
+      open.v = -2.8
       bridge.x = 0.15
       bridge.v = 0
       recoil.x = recoil.v = 0

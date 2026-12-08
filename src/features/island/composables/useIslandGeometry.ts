@@ -1103,13 +1103,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             }
           })
         } else {
-          // 收起期保持 splitCardVisible=true 供 stretch 连续回吸进母舰；母舰延后至卡片基本融合（170ms）后再平顺收窄至胶囊宽，杜绝顶栏抢先缩成窄胶囊留下悬吊白块
+          // 收起期保持 splitCardVisible=true 供 stretch 连续回吸进母舰；顶栏与卡片同步连续缩窄（仅 35ms 轻错峰），彻底消除满宽纯白空横条
           shellTween = gsap.to(topEl, {
             width: targetTopW,
             height: targetTopH,
-            duration: motionMode.value === 'focus' ? 0.17 : 0.21,
-            delay: motionMode.value === 'focus' ? 0.12 : 0.17,
-            ease: 'power3.out',
+            duration: motionMode.value === 'focus' ? 0.18 : 0.24,
+            delay: motionMode.value === 'focus' ? 0.02 : 0.035,
+            ease: 'power2.inOut',
             onComplete: () => {
               shellTween = null
             }
@@ -1704,17 +1704,21 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       else clearRestingLayerProps(el, 1)
       return
     }
-    // 流晶 split 收起时等悬浮主卡基本吸回母舰后再浮现胶囊读数，避免“窄遥测条下挂缩回白块”
-    const splitStretchCloseDelay = !hide && Boolean(crystalSplitStretchActive?.value)
-      ? (motionMode.value === 'focus' ? 0.17 : 0.23)
+    // 流晶 split 收起时让胶囊读数在顶栏按钮淡出中段（85ms）即无缝交叉淡入，杜绝顶栏出现全空白横条空窗
+    const isCrystalSplitClose = !hide && Boolean(crystalSplitStretchActive?.value)
+    const splitStretchCloseDelay = isCrystalSplitClose
+      ? (motionMode.value === 'focus' ? 0.06 : 0.085)
       : (spec.delay ?? 0)
+    const splitStretchCloseDur = isCrystalSplitClose
+      ? (motionMode.value === 'focus' ? 0.12 : 0.16)
+      : Math.max(0.001, spec.duration)
     capsuleTween = gsap.to(el, {
       opacity: hide ? 0 : 1,
       y: hide ? -3 : 0,
       scale: hide ? 0.96 : 1,
-      duration: Math.max(0.001, spec.duration),
+      duration: splitStretchCloseDur,
       delay: splitStretchCloseDelay,
-      ease: spec.ease,
+      ease: isCrystalSplitClose ? 'power2.out' : spec.ease,
       ...(hide ? {} : { clearProps: CLEAR_RESTING_LAYER_PROPS })
     })
   }, { flush: 'post' })
@@ -1790,6 +1794,18 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       } else if (ch) {
         if (motionMode.value === 'flicker') {
           gsap.set(ch, { opacity: 0, y: -3, scaleX: 0.98, scaleY: 0.98 })
+        } else if (crystalSplitStretchActive?.value) {
+          // 流晶 split 收起：顶栏按钮前半段保持高可见度并在 85~180ms 与胶囊遥测无缝交叉淡化，彻底杜绝纯白空横条
+          chromeTween = gsap.to(ch, {
+            opacity: 0,
+            y: -2,
+            scaleX: 0.98,
+            scaleY: 0.98,
+            duration: motionMode.value === 'focus' ? 0.12 : 0.16,
+            delay: 0.02,
+            ease: 'power2.in',
+            onComplete: () => { chromeTween = null }
+          })
         } else {
           chromeTween = gsap.to(ch, {
             opacity: 0,
