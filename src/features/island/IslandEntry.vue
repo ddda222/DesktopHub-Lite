@@ -429,20 +429,24 @@ const {
 const isRailLayout = computed(() => islandNavLayout.value === 'rail')
 
 // 流晶专属派生信号统一置于 layout / expanded / tucked / motionReduced 之后声明，杜绝冷启动即处于 crystal 主题时触发 TDZ 引用崩溃。
-/** 流晶 GlassCard 实时双态底透度（纯净丝纸维持高洁净亮冰白；彩光折射降低白雾让底层柔彩光斑透出折弯）。 */
+/** 流晶 GlassCard 实时双态底透度（彩光折射与纯净丝纸均实时联动光学质感预设与双态透度滑块，杜绝写死常量）。 */
 const crystalMainTint = computed(() => {
+  const baseAlpha = expanded.value ? glassOptics.expandedAlpha : glassOptics.collapsedAlpha
   if (isCrystalAurora.value) {
-    return expanded.value ? 0.24 : 0.2
+    const aurora = Math.min(1, Math.max(0, glassOptics.auroraIntensity))
+    return Math.min(0.88, Math.max(0.08, 0.1 + (1 - aurora) * 0.62 + (baseAlpha - 0.72) * 0.42))
   }
   return expanded.value
-    ? Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
-    : Math.min(0.96, Math.max(0.14, glassOptics.collapsedAlpha * 0.88))
+    ? Math.min(0.99, Math.max(0.5, baseAlpha * 0.96))
+    : Math.min(0.96, Math.max(0.14, baseAlpha * 0.88))
 })
-const crystalExpandedTint = computed(() =>
-  isCrystalAurora.value
-    ? 0.24
-    : Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
-)
+const crystalExpandedTint = computed(() => {
+  if (isCrystalAurora.value) {
+    const aurora = Math.min(1, Math.max(0, glassOptics.auroraIntensity))
+    return Math.min(0.9, Math.max(0.1, 0.12 + (1 - aurora) * 0.62 + (glassOptics.expandedAlpha - 0.78) * 0.4))
+  }
+  return Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
+})
 /** 流晶 + split 贴顶分层形态启用官网 GlassSelect(stretch) 液态缩颈拉断展开物理（系统毛玻璃模式关闭以免遮挡原生 Acrylic）。 */
 const crystalSplitStretchActive = computed(() =>
   isCrystal.value && !isCrystalAcrylic.value && isSplit.value && !tucked.value && !motionReduced.value && motionMode.value !== 'flicker'

@@ -275,6 +275,97 @@ function paintAuroraBackdrop(
   }
 }
 
+/**
+ * 绘制「纯净丝纸（caustic）」模式专属底层丝纸光学折射场（仅用于透明桌面灵动岛壳体）：
+ * 彻底替代死板的纯平单色填充，在保持 100% 亮瓷白高对比不透黑底的同时，
+ * 让 4 组「光学质感」预设（色散/折射/焦散/柔雾）产生清晰可辨的棱镜珠光与丝纸肌理差异。
+ */
+function paintSilkPaperBackdrop(
+  back: CanvasRenderingContext2D,
+  padX: number,
+  effPadTop: number,
+  w: number,
+  h: number,
+  spareX: number,
+  padBottom: number,
+  opt: GlassOpticsConfig,
+): void {
+  const totalW = w + 2 * padX + spareX
+  const totalH = h + effPadTop + padBottom
+  const prism = clamp(opt.dispersion / 0.18, 0, 1.3) * clamp(opt.refract / 24, 0.35, 1.5)
+  const frostLevel = clamp(opt.cardFrost, 0, 1)
+  const causticLevel = clamp(opt.caustic * 0.6 + (opt.causticIntensity - 0.4) * 0.35, 0, 1.6)
+
+  // 1. 丝纸珠光主基底：纯净无彩虹偏高对比暖瓷白，极柔通透偏清凉冰蓝雾白
+  const baseGrad = back.createLinearGradient(-padX, -effPadTop, w + padX, h + padBottom)
+  if (prism >= 0.7) {
+    baseGrad.addColorStop(0, '#eef5ff')
+    baseGrad.addColorStop(0.5, '#f7f9ff')
+    baseGrad.addColorStop(1, '#f3ecff')
+  } else if (frostLevel >= 0.7) {
+    baseGrad.addColorStop(0, '#e8f3ff')
+    baseGrad.addColorStop(0.55, '#eef6ff')
+    baseGrad.addColorStop(1, '#e6f0fc')
+  } else if (prism <= 0.05) {
+    baseGrad.addColorStop(0, '#ffffff')
+    baseGrad.addColorStop(1, '#f9fafc')
+  } else {
+    baseGrad.addColorStop(0, '#f5f9ff')
+    baseGrad.addColorStop(0.5, '#f9fbff')
+    baseGrad.addColorStop(1, '#f2f6fd')
+  }
+  back.fillStyle = baseGrad
+  back.fillRect(-padX, -effPadTop, totalW, totalH)
+
+  // 2. 棱镜色散光带（受 dispersion + refract 控制：纯净无彩虹归 0 彻底消失，官网原版晶莹鲜明）
+  if (prism > 0.04) {
+    const pAlpha = clamp(0.16 + prism * 0.34, 0, 0.62)
+    back.save()
+    back.lineCap = 'round'
+    back.lineWidth = Math.max(7, Math.min(18, h * 0.28))
+
+    const topPrism = back.createLinearGradient(0, 0, w, 0)
+    topPrism.addColorStop(0, `rgba(56, 189, 248, ${(pAlpha * 0.85).toFixed(3)})`)
+    topPrism.addColorStop(0.35, `rgba(129, 140, 248, ${(pAlpha * 0.75).toFixed(3)})`)
+    topPrism.addColorStop(0.7, `rgba(251, 191, 36, ${(pAlpha * 0.65).toFixed(3)})`)
+    topPrism.addColorStop(1, `rgba(192, 132, 252, ${(pAlpha * 0.8).toFixed(3)})`)
+    back.strokeStyle = topPrism
+    back.beginPath()
+    back.moveTo(w * 0.04, Math.min(9, h * 0.15))
+    back.lineTo(w * 0.96, Math.min(9, h * 0.15))
+    back.stroke()
+
+    const bottomPrism = back.createLinearGradient(0, h, w, h)
+    bottomPrism.addColorStop(0, `rgba(125, 211, 252, ${(pAlpha * 0.72).toFixed(3)})`)
+    bottomPrism.addColorStop(0.5, `rgba(167, 139, 250, ${(pAlpha * 0.68).toFixed(3)})`)
+    bottomPrism.addColorStop(1, `rgba(251, 146, 60, ${(pAlpha * 0.58).toFixed(3)})`)
+    back.strokeStyle = bottomPrism
+    back.beginPath()
+    back.moveTo(w * 0.06, h - Math.min(9, h * 0.15))
+    back.lineTo(w * 0.94, h - Math.min(9, h * 0.15))
+    back.stroke()
+    back.restore()
+  }
+
+  // 3. 底部柔焦散水光微晕（受 caustic + causticIntensity 控制）
+  if (causticLevel > 0.15) {
+    const cAlpha = clamp(causticLevel * 0.22, 0.04, 0.36)
+    const sheen = back.createRadialGradient(
+      w * 0.5,
+      h * 0.92,
+      Math.min(w, h) * 0.06,
+      w * 0.5,
+      h * 0.92,
+      Math.max(w, h) * 0.52,
+    )
+    sheen.addColorStop(0, `rgba(147, 197, 253, ${cAlpha.toFixed(3)})`)
+    sheen.addColorStop(0.55, `rgba(224, 242, 254, ${(cAlpha * 0.45).toFixed(3)})`)
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    back.fillStyle = sheen
+    back.fillRect(-padX, -effPadTop, totalW, totalH)
+  }
+}
+
 function mountCard(): void {
   unmountCard()
   if (!enabled.value) return
@@ -453,15 +544,22 @@ function mountCard(): void {
       const caustic = clamp(opt.caustic, 0, 2.2)
       const tintColor: Rgb = darkGlass ? CARD_DEFAULTS.darkColor : [1, 1, 1]
 
-      // 细微内亮边与外描边：保证白色壁纸与深色壁纸上均有干净克制的物理玻璃边界；贴顶耳翼由 LiquidSkin 描外边防重复
+      // 细微内亮边与外描边：保证白色壁纸与深色壁纸上均有干净克制的物理玻璃边界；贴顶刘海保留轻盈内高光环以响应 specular
       const borderCol: Rgb = [1, 1, 1]
       const borderAlpha = props.notchAnchor
-        ? 0
+        ? clamp(0.28 * specular, 0, 0.58)
         : darkGlass
           ? clamp(0.45 * specular, 0, 0.9)
           : clamp(0.76 * specular, 0, 0.96)
       const outlineCol: Rgb = darkGlass ? [0, 0, 0] : [15 / 255, 23 / 255, 42 / 255]
       const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? 0.2 : 0.11
+
+      // 当极柔通透调低收起底透度时，在安全高对比区间（0.82~1.0）内同步轻柔调节玻璃面通透感，兼顾通透与深色窗口前锐利可读
+      if (layerEl && props.surfaceOnly && props.tone === 'light') {
+        const refAlpha = h <= 56 ? opt.collapsedAlpha : opt.expandedAlpha
+        const surfaceOpacity = clamp(0.62 + refAlpha * 0.46, 0.82, 1)
+        layerEl.style.opacity = surfaceOpacity < 0.995 ? surfaceOpacity.toFixed(3) : ''
+      }
 
       return {
         left: -padX - (props.surfaceOnly ? 0 : host.clientLeft),
@@ -536,10 +634,19 @@ function mountCard(): void {
               const phaseBucket =
                 props.live && !reducedMotion.value ? Math.floor(performance.now() / 42) : 0
               const phase = props.live && !reducedMotion.value ? phaseBucket * 0.018 : 0.65
-              const auroraKey = `aurora:${target.width}:${target.height}:${w}:${h}:${auroraLevel.toFixed(3)}:${phaseBucket}`
+              const auroraKey = `aurora:${target.width}:${target.height}:${w}:${h}:${auroraLevel.toFixed(3)}:${tintCover.toFixed(3)}:${opt.refract.toFixed(1)}:${opt.dispersion.toFixed(3)}:${opt.cardFrost.toFixed(2)}:${phaseBucket}`
               paintAuroraBackdrop(back, padX, effPadTop, w, h, spareX, padBottom, auroraLevel, phase)
               const changed = auroraKey !== page.read
               page.read = auroraKey
+              return changed
+            }
+
+            if (props.surfaceOnly && props.tone === 'light') {
+              const target = back.canvas
+              const silkKey = `silk:${target.width}:${target.height}:${w}:${h}:${opt.refract.toFixed(1)}:${opt.dispersion.toFixed(3)}:${opt.cardFrost.toFixed(2)}:${opt.caustic.toFixed(2)}:${opt.causticIntensity.toFixed(2)}:${tintCover.toFixed(3)}`
+              paintSilkPaperBackdrop(back, padX, effPadTop, w, h, spareX, padBottom, opt)
+              const changed = silkKey !== page.read
+              page.read = silkKey
               return changed
             }
 
@@ -743,7 +850,10 @@ function mountCard(): void {
     window.removeEventListener('scroll', onScroll, { capture: true })
     engine.remove(view)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (layerEl) layerEl.style.clipPath = ''
+    if (layerEl) {
+      layerEl.style.clipPath = ''
+      layerEl.style.opacity = ''
+    }
     delete host.dataset.glassCardReady
     delete host.dataset.glassTone
     webglReady.value = false
@@ -781,6 +891,7 @@ watch(
     glassOptics.magnify,
     glassOptics.frost,
     glassOptics.caustic,
+    glassOptics.causticIntensity,
     props.tint,
     props.blur,
     props.refractionScale,

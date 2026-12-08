@@ -8,7 +8,7 @@
  * 3. 自动本地暂存至 localStorage，便于后续直接接入设置页供用户随时选预设或微调。
  */
 import { computed, reactive, watch } from 'vue'
-import { emitHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
+import { emitHost, invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 import { clamp } from './vendor/engine'
 
 /** 流晶灵动岛玻璃背景三模式：纯净丝纸 / 彩光折射 / 系统毛玻璃。 */
@@ -65,7 +65,7 @@ export type GlassOpticsNumericKey = Exclude<keyof GlassOpticsConfig, 'glassBackd
 
 export type GlassCoreOpticsConfig = Omit<
   GlassOpticsConfig,
-  'glassBackdropMode' | 'cardFrost' | 'auroraIntensity' | 'acrylicTintAlpha' | 'causticIntensity' | 'causticSpeed'
+  'glassBackdropMode' | 'causticSpeed'
 >
 
 export type GlassOpticsPresetId = 'locked' | 'official' | 'pure' | 'soft'
@@ -93,8 +93,8 @@ const OPTICS_SYNC_EVENT = 'crystal-optics-changed'
 /** 主人定版默认光学参数（兼作全局默认预设「默认 · 定版」）。 */
 export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
   glassBackdropMode: 'caustic',
-  cardFrost: 0.38,
-  auroraIntensity: 0.72,
+  cardFrost: 0.36,
+  auroraIntensity: 0.68,
   acrylicTintAlpha: 96,
   collapsedAlpha: 0.78,
   expandedAlpha: 0.94,
@@ -110,8 +110,12 @@ export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
   causticSpeed: 1.6,
 }
 
-/** 10 项核心质感默认值（2 项双态底透度 + 8 项玻璃光学，切换质感预设时不打乱背景水光流速）。 */
+/** 14 项核心质感默认值（联动双态底透度、磨砂/彩光/毛玻璃/焦散与 8 项光学，切换质感预设时不打乱玻璃底板模式与水光流速）。 */
 const CORE_DEFAULT_OPTICS: Readonly<GlassCoreOpticsConfig> = {
+  cardFrost: DEFAULT_GLASS_OPTICS.cardFrost,
+  auroraIntensity: DEFAULT_GLASS_OPTICS.auroraIntensity,
+  acrylicTintAlpha: DEFAULT_GLASS_OPTICS.acrylicTintAlpha,
+  causticIntensity: DEFAULT_GLASS_OPTICS.causticIntensity,
   collapsedAlpha: DEFAULT_GLASS_OPTICS.collapsedAlpha,
   expandedAlpha: DEFAULT_GLASS_OPTICS.expandedAlpha,
   refract: DEFAULT_GLASS_OPTICS.refract,
@@ -124,7 +128,7 @@ const CORE_DEFAULT_OPTICS: Readonly<GlassCoreOpticsConfig> = {
   caustic: DEFAULT_GLASS_OPTICS.caustic,
 }
 
-/** 内置 4 组快捷光学预设，供设置页与测试台直接消费（全组保证真机黑/白底高对比可读）。 */
+/** 内置 4 组快捷光学预设，在纯净丝纸 / 彩光折射 / 系统毛玻璃三底板下均呈现鲜明可辨的质感层次。 */
 export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
   {
     id: 'locked',
@@ -135,52 +139,64 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
   {
     id: 'official',
     label: '官网原版',
-    description: '贴近上游 liquid-glass 原始强边缘折弯比例，略增清透呼吸感',
+    description: '高折弯棱镜炫彩边缘、清透低雾面与明亮水光焦散',
     values: {
-      collapsedAlpha: 0.74,
-      expandedAlpha: 0.92,
-      refract: 28,
-      dispersion: 0.09,
-      mirror: 1,
-      specular: 1,
-      bevel: 54,
-      magnify: 0.04,
+      cardFrost: 0.16,
+      auroraIntensity: 0.96,
+      acrylicTintAlpha: 64,
+      causticIntensity: 1.85,
+      collapsedAlpha: 0.72,
+      expandedAlpha: 0.91,
+      refract: 34,
+      dispersion: 0.18,
+      mirror: 1.25,
+      specular: 1.45,
+      bevel: 60,
+      magnify: 0.05,
       frost: 0,
-      caustic: 1,
+      caustic: 1.55,
     },
   },
   {
     id: 'pure',
     label: '纯净无彩虹',
-    description: '色散归 0 并收敛边缘折弯，略提双态底透度呈现极净纸面对比',
+    description: '色散归 0、收敛彩光与水光，呈现高对比洁净瓷纸质感',
     values: {
-      collapsedAlpha: 0.82,
-      expandedAlpha: 0.95,
-      refract: 14,
+      cardFrost: 0.62,
+      auroraIntensity: 0.14,
+      acrylicTintAlpha: 164,
+      causticIntensity: 0.45,
+      collapsedAlpha: 0.92,
+      expandedAlpha: 0.98,
+      refract: 12,
       dispersion: 0,
-      mirror: 0.35,
-      specular: 1.05,
-      bevel: 42,
-      magnify: 0.03,
-      frost: 0,
-      caustic: 0.75,
+      mirror: 0.25,
+      specular: 0.78,
+      bevel: 38,
+      magnify: 0.02,
+      frost: 0.04,
+      caustic: 0.35,
     },
   },
   {
     id: 'soft',
     label: '极柔通透',
-    description: '低折弯配轻微磨砂柔焦与更通透的双态玻璃底',
+    description: '高柔焦雾化配合轻盈通透玻璃底，呈现柔和呼吸感',
     values: {
-      collapsedAlpha: 0.68,
-      expandedAlpha: 0.9,
-      refract: 10,
+      cardFrost: 0.78,
+      auroraIntensity: 0.46,
+      acrylicTintAlpha: 32,
+      causticIntensity: 0.78,
+      collapsedAlpha: 0.56,
+      expandedAlpha: 0.84,
+      refract: 8,
       dispersion: 0,
-      mirror: 0.25,
-      specular: 1.15,
-      bevel: 36,
-      magnify: 0.02,
-      frost: 0.14,
-      caustic: 0.6,
+      mirror: 0.2,
+      specular: 1.25,
+      bevel: 34,
+      magnify: 0.015,
+      frost: 0.22,
+      caustic: 0.55,
     },
   },
 ]
@@ -239,8 +255,18 @@ export const GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec<Exclude<keyof 
 ]
 
 /** 设置窗与灵动岛丝纸焦散水光背景专属滑块（短标签零冗余）。 */
+export const GLASS_CAUSTIC_INTENSITY_SLIDER: GlassOpticsSliderSpec<'causticIntensity'> = {
+  key: 'causticIntensity',
+  label: '焦散强度',
+  hint: '丝纸水光细丝与星芒明暗',
+  min: 0.4,
+  max: 2.5,
+  step: 0.05,
+  digits: 2,
+}
+
 export const GLASS_BACKDROP_SLIDERS: readonly GlassOpticsSliderSpec<'causticIntensity' | 'causticSpeed'>[] = [
-  { key: 'causticIntensity', label: '焦散强度', hint: '丝纸水光细丝与星芒明暗', min: 0.4, max: 2.5, step: 0.05, digits: 2 },
+  GLASS_CAUSTIC_INTENSITY_SLIDER,
   { key: 'causticSpeed', label: '焦散流速', hint: '水波漂移与波动速率', min: 0.3, max: 3.5, step: 0.05, digits: 2 },
 ]
 
@@ -257,9 +283,11 @@ const ALL_NUMERIC_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec[] = [
   ...ALL_GLASS_OPTICS_SLIDERS,
 ]
 
-/** 预设匹配检查清单（含双态底透度与 8 项核心玻璃光学）。 */
+/** 预设匹配检查清单（含底板质感参数、双态底透度、焦散强度与 8 项核心玻璃光学）。 */
 const PRESET_MATCH_SLIDERS: readonly GlassOpticsSliderSpec<keyof GlassCoreOpticsConfig>[] = [
+  ...GLASS_BACKDROP_MODE_SLIDERS,
   ...GLASS_SURFACE_SLIDERS,
+  GLASS_CAUSTIC_INTENSITY_SLIDER,
   ...GLASS_OPTICS_SLIDERS,
 ]
 
@@ -307,7 +335,10 @@ export const glassOptics = reactive<GlassOpticsConfig>(loadStoredOptics())
 
 /** 将双态底透度与底板模式关联变量同步写入 `:root` CSS 变量，确保真机灵动岛毫秒级实时响应。 */
 function syncCrystalSurfaceCssVars(
-  cfg: Pick<GlassOpticsConfig, 'collapsedAlpha' | 'expandedAlpha' | 'cardFrost' | 'auroraIntensity' | 'acrylicTintAlpha'>,
+  cfg: Pick<
+    GlassOpticsConfig,
+    'collapsedAlpha' | 'expandedAlpha' | 'cardFrost' | 'auroraIntensity' | 'acrylicTintAlpha' | 'causticIntensity'
+  >,
 ): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
@@ -316,6 +347,7 @@ function syncCrystalSurfaceCssVars(
   root.style.setProperty('--crystal-card-frost', cfg.cardFrost.toFixed(2))
   root.style.setProperty('--crystal-aurora-intensity', cfg.auroraIntensity.toFixed(2))
   root.style.setProperty('--crystal-acrylic-alpha', (cfg.acrylicTintAlpha / 255).toFixed(3))
+  root.style.setProperty('--crystal-caustic-intensity', cfg.causticIntensity.toFixed(2))
 }
 
 let applyingRemoteSync = false
@@ -348,9 +380,17 @@ if (typeof window !== 'undefined') {
         glassOptics.cardFrost,
         glassOptics.auroraIntensity,
         glassOptics.acrylicTintAlpha,
+        glassOptics.causticIntensity,
       ] as const,
-    ([collapsedAlpha, expandedAlpha, cardFrost, auroraIntensity, acrylicTintAlpha]) => {
-      syncCrystalSurfaceCssVars({ collapsedAlpha, expandedAlpha, cardFrost, auroraIntensity, acrylicTintAlpha })
+    ([collapsedAlpha, expandedAlpha, cardFrost, auroraIntensity, acrylicTintAlpha, causticIntensity]) => {
+      syncCrystalSurfaceCssVars({
+        collapsedAlpha,
+        expandedAlpha,
+        cardFrost,
+        auroraIntensity,
+        acrylicTintAlpha,
+        causticIntensity,
+      })
     },
     { flush: 'sync' },
   )
@@ -365,8 +405,9 @@ if (typeof window !== 'undefined') {
         // 忽略存储配额或隐私模式异常
       }
       if (isDesktop) {
-        void emitHost(OPTICS_SYNC_EVENT, next).catch(() => {
-          // 多窗广播失败时不影响当前窗口实时渲染
+        // 优先经 Rust 宿主全局派发至全部独立 WebView2 窗口，失败时再回退前端事件广播
+        void invokeHost('broadcast_crystal_optics', { payload: next }).catch(() => {
+          void emitHost(OPTICS_SYNC_EVENT, next).catch(() => {})
         })
       }
     },

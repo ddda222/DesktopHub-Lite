@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 
@@ -1022,6 +1022,14 @@ pub fn apply_bar_acrylic_backdrop(app: &AppHandle, enabled: bool, tint_alpha: u8
 #[tauri::command]
 pub fn set_bar_acrylic_backdrop(app: AppHandle, enabled: bool, tint_alpha: u8) -> Result<(), String> {
     apply_bar_acrylic_backdrop(&app, enabled, tint_alpha)
+}
+
+/// 跨窗口广播流晶光学质感与底板参数：经 Rust 宿主统一派发至全部 WebView2 窗口（灵动岛/设置/浮层等），
+/// 彻底规避多独立 WebView2 下前端 `storage` 事件或直发事件偶发漏达的问题。
+#[tauri::command]
+pub fn broadcast_crystal_optics(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
+    app.emit("crystal-optics-changed", &payload)
+        .map_err(|error| format!("广播流晶光学参数失败：{error}"))
 }
 
 /// 切换主题或恢复配置后，为全部已存在的原生标题栏窗口即时同步浅/深标题栏；

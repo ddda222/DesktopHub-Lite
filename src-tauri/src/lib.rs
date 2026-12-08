@@ -1803,6 +1803,7 @@ pub fn run() {
             close_settings,
             set_bar_size,
             windows::set_bar_acrylic_backdrop,
+            windows::broadcast_crystal_optics,
             set_pop_size,
             start_bar_drag,
             set_category,
