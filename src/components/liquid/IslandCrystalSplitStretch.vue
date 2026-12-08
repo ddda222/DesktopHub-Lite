@@ -170,6 +170,7 @@ function mountStretch(): void {
   let goal = props.expanded ? 1 : 0
   let running = false
   let hasPainted = false
+  let transitionGen = 0
   let safetyTimer: ReturnType<typeof setTimeout> | undefined
   let joined = false
   let wasJoined = false
@@ -233,12 +234,20 @@ function mountStretch(): void {
     pushed = snapped = finalOpen
     contentOut = finalOpen ? 1 : 0
     clearCardContentVisual()
+    const gen = ++transitionGen
+    // 先恢复上下静态 LiquidGlassCard（suspended=false 触发重绘），再隔两帧清空拉伸画布：
+    // 上一版同帧 clearRect 会在静态卡尚未出图时留下 2~3 帧「顶卡残影/空窗」，此顺序保证无缝交接。
     setAnimating(false)
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    if (view) {
-      view.dirty = true
-      e.wake()
-    }
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (gen !== transitionGen || running) return
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        if (view) {
+          view.dirty = true
+          e.wake()
+        }
+      })
+    })
     emit('settled', finalOpen)
   }
 
@@ -287,7 +296,7 @@ function mountStretch(): void {
       }
       wasJoined = joined
 
-      if ((!m1 && !m2 && !m3) || open.x <= 0.018 || (hasPainted && lastStickOutPx <= 4.5)) {
+      if ((!m1 && !m2 && !m3) || open.x <= 0.004 || (hasPainted && lastStickOutPx <= 2)) {
         finishTransition(false)
         return false
       }
@@ -338,11 +347,11 @@ function mountStretch(): void {
 
     const moving = m1 || m2 || m3 || contentOut < 0.99
     const landedOpen =
-      Math.abs(open.x - 1) < 0.018 &&
-      Math.abs(open.v) < 0.16 &&
-      bridge.x < 0.03 &&
-      Math.abs(recoil.x) < 0.035 &&
-      contentOut >= 0.985
+      Math.abs(open.x - 1) < 0.004 &&
+      Math.abs(open.v) < 0.06 &&
+      bridge.x < 0.02 &&
+      Math.abs(recoil.x) < 0.02 &&
+      contentOut >= 0.99
 
     if (!moving || landedOpen) {
       finishTransition(true)
@@ -405,12 +414,10 @@ function mountStretch(): void {
       const k = Math.max(tune.neckSoftness * b * smooth(0, 90, stickOut), 0.05)
       joined = k > 2 * Math.max(near - (bodyCy + bodyHy), 0)
 
-      // 关闭期同帧按真实探出高度 stickOut 锁死卡片内容透明度：只要玻璃仍在母舰下方探出 >18px，内容必 >=0.68，绝不留纯白空舌
+      // 关闭期按真实探出高度 stickOut 连续收束内容：72px→4px 提前干净淡出，
+      // 避免壳体只剩窄条时仍残留半截列表/文字形成“锯齿拖影”，玻璃本体由拉伸画布完整承接。
       if (goal === 0) {
-        contentOut =
-          stickOut >= 18
-            ? 0.68 + 0.32 * smooth(18, 160, stickOut)
-            : 0.68 * smooth(2, 18, stickOut)
+        contentOut = smooth(4, 72, stickOut)
         const rideY = -(1 - t) * 10
         syncCardContentVisual(contentOut, rideY, contentOut < 0.96 ? (1 - contentOut) * 1.6 : 0)
       }
@@ -663,6 +670,7 @@ function mountStretch(): void {
     const nextGoal = openGoal ? 1 : 0
     if (nextGoal === goal && !running) return
     clearSafetyTimer()
+    transitionGen++
     goal = nextGoal
     if (openGoal) {
       if (!running) {
@@ -681,19 +689,18 @@ function mountStretch(): void {
       }
       page.stale = true
     } else if (!running) {
+      // 收起从真实静止态（完全展开、速度 0）起步，绝不注入人为初速度或颈部位移：
+      // 弹簧自然加速回吸，既保留 Apple 流体的连续感，也避免首帧卡片/颈部硬跳。
       open.x = 1
-      lastStickOutPx = props.cardShellEl?.offsetHeight || 240
-      // 给关闭首帧注入清晰向上初速度，确保卡片在 ~105ms 前完全没入母舰，杜绝 125~140ms 底部白舌残留
-      open.v = -5.2
-      bridge.x = 0.15
+      open.v = 0
+      bridge.x = 0
       bridge.v = 0
       recoil.x = recoil.v = 0
       pushed = snapped = joined = wasJoined = false
       contentOut = 1
-    } else {
-      // 展开中途直接反向关闭：立即施加柔和反向初速平滑折返
-      open.v = Math.min(open.v, -1.6)
+      lastStickOutPx = props.cardShellEl?.offsetHeight || 240
     }
+    // 半途反向：完整继承当前位移与速度，由同一弹簧自然掉头，绝不硬改速度。
     running = true
     hasPainted = false
     glassView.dirty = true

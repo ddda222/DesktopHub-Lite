@@ -79,8 +79,11 @@ function mountGlass() {
     } else {
       const s = engine.resolveColor(surfaceColorOf(host.parentElement))
       const rawLum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
-      // 亮底透明壳体下取不到有效底色时，回退到亮冰白，杜绝控制组透镜发黑成脏药丸
-      surface = rawLum < 0.25 ? [0.95, 0.97, 0.99] : [s[0], s[1], s[2]]
+      // 亮底一律向冰白收敛：蓝色桌面直接采样会让控制组透镜发青、选中态呈实心青块，
+      // 保留 35% 桌面色仅作环境暗示，主体回到低饱和、高透明度的冰晶光晕。
+      surface = rawLum < 0.25
+        ? [0.95, 0.97, 0.99]
+        : [lerp(s[0], 0.96, 0.65), lerp(s[1], 0.97, 0.65), lerp(s[2], 0.99, 0.65)]
     }
     layersDirty = true
     view.dirty = true

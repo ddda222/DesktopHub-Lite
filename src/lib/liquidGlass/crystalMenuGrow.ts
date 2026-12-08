@@ -77,14 +77,15 @@ export function resolveCrystalMenuGrowParams(mode: MotionMode): CrystalGrowParam
       }
     case 'glide':
     default:
-      // 丝滑流体：清透敏捷倾泻，展开 ~400ms、收起 ~260ms 干脆收口，无尾段亚像素久拖
+      // 丝滑流体（默认档）：Apple 原生流体弹簧，临界阻尼（bounce=0）、横纵同相（lead=follow=1），
+      // 展开 ~440ms、收起 ~280ms 干脆落稳；几何完全由单一进度 p 决定，半途反向绝无方向曲线跳变。
       return {
         openPeriod: 0.44,
-        openBounce: 0.14,
+        openBounce: 0,
         closePeriod: 0.28,
-        closeBounce: 0.04,
-        lead: MENU.lead,
-        follow: MENU.follow,
+        closeBounce: 0,
+        lead: 1,
+        follow: 1,
         round: 0.34,
         roundFrom: MENU.roundFrom,
         roundUntil: MENU.roundUntil,
@@ -139,6 +140,11 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
   let lastTickAt = 0
   let startedAt = 0
   let currentTarget: CrystalMenuGrowTarget | null = null
+  /** 上一帧实际呈现的横向/纵向进度，用于半途反向时从真实几何连续过渡。 */
+  let lastPx = 0
+  let lastPy = 0
+  /** 非 glide 节奏反向打断时的几何桥接（110ms 内从上一帧几何连续收敛到新方向曲线）。 */
+  let geomBlend: { px: number; py: number; start: number; dur: number } | null = null
 
   const clearTempStyles = (t: CrystalMenuGrowTarget) => {
     t.panelEl.classList.remove('is-crystal-grow-animating')
@@ -191,9 +197,12 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     spring.x = goal
     spring.v = 0
     contentOut = goal
-    t.panelEl.style.width = `${(goal === 1 ? t.expandedWidth : t.collapsedWidth).toFixed(0)}px`
-    t.panelEl.style.height = `${(goal === 1 ? t.expandedHeight : t.collapsedHeight).toFixed(0)}px`
-    t.panelEl.style.borderRadius = t.isNotch ? '0px' : `${(goal === 1 ? t.expandedRadius : t.collapsedRadius).toFixed(0)}px`
+    lastPx = lastPy = goal
+    geomBlend = null
+    // 收尾直接写入精确目标值，不做整数取整：避免 0.5~1px 的端点跳变与高 DPI 亚像素抖动。
+    t.panelEl.style.width = `${goal === 1 ? t.expandedWidth : t.collapsedWidth}px`
+    t.panelEl.style.height = `${goal === 1 ? t.expandedHeight : t.collapsedHeight}px`
+    t.panelEl.style.borderRadius = t.isNotch ? '0px' : `${goal === 1 ? t.expandedRadius : t.collapsedRadius}px`
     if (t.capsuleTextEl) {
       t.capsuleTextEl.style.opacity = goal === 1 ? '0' : '1'
       t.capsuleTextEl.style.filter = ''
@@ -229,12 +238,16 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     const stillMoving = stepSpring(spring, goal, spec, dt)
     const p = spring.x
     const far = clamp(p)
+    // glide 默认档：横纵完全同相（px = py = p），单一进度驱动，反向打断时几何天然连续。
+    const uniform = cfg.lead === 1 && cfg.follow === 1
 
     // 展开期纵向领先倾泻、横向跟进（rail 竖轨布局加快横向起步，确保左轨在第 1~2 帧即进入可视壳体）；
     // 收起期采用对称上提曲线（高度率先收回、宽度柔和跟进），彻底消除“宽度先缩而高度拖着纯白肚皮”。
     let py: number
     let px: number
-    if (goal === 1) {
+    if (uniform) {
+      px = py = p >= 1 ? p : far
+    } else if (goal === 1) {
       py = p >= 1 ? p : 1 - (1 - Math.max(p, 0)) ** cfg.lead
       px =
         p >= 1
@@ -247,6 +260,18 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
       py = clampedP ** Math.min(1.5, Math.max(1.35, cfg.lead * 0.85))
       px = clampedP ** 0.92
     }
+
+    // 非 glide 节奏半途反向：方向相关曲线在切换瞬间会给出不同几何（旧版可达 60px 单帧跳变），
+    // 因此从上一帧真实 px/py 出发做 110ms 平滑桥接，保留各节奏的开合性格且绝无硬切。
+    if (geomBlend && !uniform) {
+      const k = clamp((now - geomBlend.start) / geomBlend.dur)
+      const e = k * k * (3 - 2 * k)
+      px = lerp(geomBlend.px, px, e)
+      py = lerp(geomBlend.py, py, e)
+      if (k >= 1) geomBlend = null
+    }
+    lastPx = px
+    lastPy = py
 
     const w = Math.max(24, lerp(t.collapsedWidth, t.expandedWidth, px))
     const h = Math.max(16, lerp(t.collapsedHeight, t.expandedHeight, py))
@@ -264,30 +289,16 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     t.panelEl.style.height = `${h.toFixed(2)}px`
     t.panelEl.style.borderRadius = t.isNotch ? '0px' : `${r.toFixed(2)}px`
 
-    // 胶囊文字单一几何状态机：
-    // - 展开起步（far: 0→0.14）快速让位；
-    // - 收起期间在 extraH 54px→12px 区间平滑淡入并在 extraH<=12px 达 1.0，与内容退场（40px→8px）无死区交叉衔接，
-    //   彻底消除 height=55~70px（125~187ms）时的无字浅白盒与无字白条。
+    // 胶囊文字与展开内容共用同一条几何交叉淡化曲线（只依赖 extraH，不依赖方向）：
+    // 展开时内容随壳体增高淡入、胶囊同步淡出；收起时内容在 extraH 120px→8px 区间提前干净退场，
+    // 胶囊同步淡入，半途反向时两者天然连续，绝不出现单帧跳变或中段无字浅白盒。
+    contentOut = smooth(8, 120, extraH)
     if (t.capsuleTextEl) {
-      const capOpacity =
-        goal === 1
-          ? clamp(1 - smooth(0.0, 0.14, far))
-          : clamp(1 - smooth(12, 54, extraH))
+      const capOpacity = clamp(1 - contentOut)
       const capBlur = Math.min(2.0, MENU.labelBlur * 0.5) * (1 - capOpacity)
       t.capsuleTextEl.style.opacity = capOpacity.toFixed(3)
       t.capsuleTextEl.style.filter = capBlur >= 0.35 ? `blur(${capBlur.toFixed(2)}px)` : ''
     }
-
-    // 核心视觉铁律：只要壳体仍明显高于收起胶囊，展开内容绝不允许变透明留下纯白空板。
-    // - 展开（goal=1）：从起步即以 0.50 起显，在 far 0→0.26 内迅速清晰至 1.0（外壳自带圆角+overflow:hidden自然裁切）；
-    // - 收起（goal=0）：严格锁定 extraH：当 extraH >= 40px 时保持 1.0→0.68 高可见度随壳体收拢，
-    //   在 extraH 40px→8px 区间平滑淡出至 0，与 54px→12px 淡入的收起胶囊形成无空窗交叉淡化。
-    const openFollows = 0.5 + 0.5 * smooth(0.0, 0.26, far)
-    const closeFollows =
-      extraH >= 40
-        ? 0.68 + 0.32 * smooth(40, 200, extraH)
-        : 0.68 * smooth(8, 40, extraH)
-    contentOut = goal === 0 ? closeFollows : openFollows
     const blurScale = Math.min(1.8, cfg.contentBlur * 0.45)
     const contentBlur = contentOut > 0 && contentOut < 0.995 ? blurScale * (1 - contentOut) : 0
     const blurCss = contentBlur >= 0.5 ? `blur(${contentBlur.toFixed(1)}px)` : ''
@@ -310,12 +321,10 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
 
     t.onFrame?.()
 
-    // 收拢与展开归位判据（含硬上限超时兜底，确保绝不卡死在过渡态）
+    // 归位判据：弹簧内部阈值已把 x 精确吸附到 0/1（位移 <5e-4、速度 <5e-3）后才允许收尾，
+    // 因此 finishFrame 写入目标尺寸时不会产生 1~11px 的端点跳变；硬上限仅作异常兜底。
     const timedOut = now - startedAt >= cfg.maxDurationMs
-    const landedClose = goal === 0 && spring.x <= 0.016 && Math.abs(spring.v) <= 0.2
-    const landedOpen =
-      goal === 1 && (!stillMoving || (Math.abs(spring.x - 1) < 0.015 && Math.abs(spring.v) < 0.18))
-    if (timedOut || landedClose || landedOpen) {
+    if (timedOut || !stillMoving) {
       finishFrame(t)
       return false
     }
@@ -327,12 +336,25 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     const prevTarget = currentTarget
     currentTarget = target
     const nextGoal = target.expanded ? 1 : 0
+    const reversing = active && goal !== nextGoal
     if (!active) {
-      // 从当前静止态启动（若此前未在运动，初值按反向起点初始化）
-      spring.x = nextGoal === 1 ? 0 : 1
+      // 从实时 DOM 几何推导当前进度，绝不以 0/1 硬重置（形态切换/主题重建后仍从眼前真实尺寸起步）。
+      const rect = target.panelEl.getBoundingClientRect()
+      const spanH = Math.max(1, target.expandedHeight - target.collapsedHeight)
+      const live = clamp((rect.height - target.collapsedHeight) / spanH)
+      spring.x = nextGoal === 1 ? Math.min(live, 0.999) : Math.max(live, 0.001)
       spring.v = 0
-      contentOut = spring.x
-    } else if (prevTarget && prevTarget.panelEl !== target.panelEl) {
+      lastPx = lastPy = spring.x
+      geomBlend = null
+    } else if (reversing) {
+      // 半途反向：完整保留当前位移与速度，由同一弹簧自然减速掉头；
+      // 非 glide 节奏再叠加 110ms 几何桥接，避免方向相关曲线在切换帧产生硬跳。
+      const cfg = resolveCrystalMenuGrowParams(target.mode)
+      if (!(cfg.lead === 1 && cfg.follow === 1)) {
+        geomBlend = { px: lastPx, py: lastPy, start: performance.now(), dur: 110 }
+      }
+    }
+    if (prevTarget && prevTarget.panelEl !== target.panelEl) {
       clearTempStyles(prevTarget)
     }
     goal = nextGoal
@@ -340,16 +362,6 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     startedAt = performance.now()
     target.panelEl.classList.add('is-crystal-grow-animating')
     cancelLoop()
-
-    // 同步首帧立即将展开内容置为 0.50 起显态（绝不置 0 导致首帧拍出纯白空板）
-    if (nextGoal === 1 && spring.x <= 0.001) {
-      contentOut = 0.5
-      const chromeNested = Boolean(target.contentEl && target.chromeEl && target.contentEl.contains(target.chromeEl))
-      const railNested = Boolean(target.contentEl && target.railEl && target.contentEl.contains(target.railEl))
-      if (target.chromeEl) target.chromeEl.style.opacity = chromeNested ? '' : '0.5'
-      if (target.contentEl) target.contentEl.style.opacity = '0.5'
-      if (target.railEl) target.railEl.style.opacity = railNested ? '' : '0.5'
-    }
 
     // 优先挂入 engine.drive，在 WebGL2 LiquidGlassCard 同帧绘制前更新 DOM 几何（彻底消除 1 帧滞后透明边）；
     // 同时挂接 64ms 看门狗：若引擎因休眠/遮挡/上下文丢失未按时步进，立即无缝切回原生 rAF，绝不卡死。

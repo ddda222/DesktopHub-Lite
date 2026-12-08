@@ -50,6 +50,8 @@ function setRailModeNavRef(el: unknown): void {
       :value="auxiliaryActive ? null : page"
       orientation="vertical"
       compact
+      ice
+      restrained
       item-selector="button"
       highlight-selector="button.selected"
     />

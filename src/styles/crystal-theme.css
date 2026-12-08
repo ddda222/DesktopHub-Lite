@@ -568,9 +568,13 @@
 
 :root[data-theme='crystal'] .island .tools .round-action[aria-pressed='true'],
 :root[data-theme='crystal'] .island .tools .signal-pill[aria-pressed='true'] {
-  background: rgba(50, 145, 255, 0.14);
-  border-color: rgba(50, 145, 255, 0.36);
-  color: #1d4ed8;
+  /* 低饱和冰晶光晕：不再用高浓度青蓝实心块，改为高透明冰白 + 极轻冷光。 */
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(120, 180, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.66),
+    0 0 10px rgba(120, 180, 255, 0.1);
+  color: #2563eb;
 }
 
 /* 应用网格、分类胶囊与右键菜单浅色光学层级 */
@@ -706,8 +710,12 @@
 :root[data-theme='crystal'] .island .toolbar .tool-group.is-controls[data-glass-group-ready] .round-action[aria-pressed='true'],
 :root[data-theme='crystal'] .island .toolbar .tool-group.is-controls.lg-biz-group.is-crystal .round-action[aria-pressed='true'] {
   border-radius: 9999px;
-  background: rgba(50, 145, 255, 0.16);
-  border-color: rgba(50, 145, 255, 0.34);
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(120, 180, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.64),
+    0 0 10px rgba(120, 180, 255, 0.1);
+  color: #2563eb;
 }
 
 /* 岛内四面板内部切换栏：清透托盘 + LiquidGlassLens 就绪时彻底隐藏静态底块 */
@@ -2822,4 +2830,34 @@
 ) :is(.feature-pane .row:hover, .file-shelf .shelf-row:hover) {
   background: rgba(255, 255, 255, 0.11);
   border-color: rgba(147, 197, 253, 0.34);
+}
+
+/* ==================== 2D. 顶栏左右内边距绝对对称 + 分类共享滑行药丸 ==================== */
+/*
+ * 顶栏：左侧首个导航按钮距内边缘 4px，右侧控制组透镜画布却贴边甚至外溢 0.7px。
+ * 给控制组让出 4px 右内距，并额外拉开 2px 与截图识字圆钮的间距；左缘则由导航内距补齐，
+ * 使 Lens 选中圆点（含 6px 外扩）与右侧控制胶囊拥有完全对称的视觉内边距。
+ */
+:root[data-theme='crystal'] .island .toolbar .tools {
+  margin-right: 4px;
+}
+
+:root[data-theme='crystal'] .island .toolbar .tool-group.is-controls.lg-biz-group.is-crystal {
+  margin-left: 2px;
+}
+
+/* 导航透镜外扩 6px 会越过 4px 内距；仅在透镜真实挂载时把导航左右内距补到 9px。
+   透镜未挂载（减弱动效/WebGL2 降级）时保持 3px，静态滑块继续精确对齐。 */
+:root[data-theme='crystal'] .island .mode-nav.is-dock:has(.liquid-glass-lens-canvas),
+:root[data-theme='crystal'] .island .mode-nav.is-dual:has(.liquid-glass-lens-canvas) {
+  padding-left: 9px;
+  padding-right: 9px;
+}
+
+/* 分类：共享药丸接管选中背景后，按钮本体彻底透明，避免双层叠加发实。 */
+:root[data-theme='crystal'] .island .categories.is-glide-ready .selected {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--accent-ink);
 }

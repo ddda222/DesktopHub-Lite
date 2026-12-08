@@ -1268,6 +1268,7 @@ onBeforeUnmount(() => {
                       :filtered-apps="filteredApps" :show-app-names="showAppNames"
                       :can-drag-apps="drag.canDragApps.value" :app-drag="drag.appDrag.value"
                       :expanded="expanded" :ghost-target="cardShellEl"
+                      :crystal="isCrystal" :reduced-motion="motionReduced"
                       :action-tap-pose="layout.actionTapPose.value" :action-hover-pose="layout.actionHoverPose.value" :tile-tap-pose="layout.tileTapPose.value"
                       :get-dismiss-surface="geometry.dismissSurfaceEl"
                       :bind-app-search-el="el => (appSearchEl = el)" :bind-app-grid-el="el => (appGridEl = el)"

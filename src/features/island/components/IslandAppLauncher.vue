@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import type { HubApp } from '@/lib/desktop/types'
 import { vGsapHover, vGsapPress } from '@/lib/gsapMotion'
@@ -32,6 +32,10 @@ const props = defineProps<{
   bindAppSearchEl: (el: HTMLInputElement | null) => void
   /** 同步绑定应用网格 DOM 引用，供拖拽排序与 Flip 动画使用。 */
   bindAppGridEl: (el: HTMLElement | null) => void
+  /** 当前是否为流晶主题（分类共享滑行药丸仅在流晶下启用）。 */
+  crystal?: boolean
+  /** 是否减弱动效（药丸改为即时定位，不做滑行）。 */
+  reducedMotion?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -46,6 +50,41 @@ const emit = defineEmits<{
 }>()
 
 const appNameTip = ref<{ text: string; x: number; y: number } | null>(null)
+
+const categoriesNav = ref<HTMLElement | null>(null)
+/** 分类共享滑行药丸：translate3d + 宽高插值，240ms 强缓出，纯 GPU 合成。 */
+const glide = ref({ x: 0, y: 0, w: 0, h: 0, ready: false })
+let glideRaf = 0
+let glideRo: ResizeObserver | null = null
+
+function measureGlide(): void {
+  const nav = categoriesNav.value
+  if (!nav) return
+  const selected = nav.querySelector<HTMLElement>('button.selected')
+  if (!selected) {
+    if (glide.value.ready) glide.value = { ...glide.value, ready: false }
+    return
+  }
+  const a = nav.getBoundingClientRect()
+  const b = selected.getBoundingClientRect()
+  glide.value = {
+    x: b.left - a.left + nav.scrollLeft,
+    y: b.top - a.top + nav.scrollTop,
+    w: b.width,
+    h: b.height,
+    ready: true
+  }
+}
+
+function scheduleGlide(): void {
+  if (typeof requestAnimationFrame !== 'function') return
+  cancelAnimationFrame(glideRaf)
+  glideRaf = requestAnimationFrame(measureGlide)
+}
+
+watch(() => props.activeCategoryId, () => nextTick(scheduleGlide))
+watch(() => props.categories, () => nextTick(scheduleGlide))
+watch(() => props.expanded, visible => { if (visible) nextTick(scheduleGlide) })
 
 function showAppNameTip(app: HubApp, event: MouseEvent | FocusEvent): void {
   if (props.showAppNames) return
@@ -99,8 +138,22 @@ function onGridScroll(): void {
   hideAppNameTip()
 }
 
+onMounted(() => {
+  if (typeof document === 'undefined') return
+  nextTick(scheduleGlide)
+  // 字体/分类文案变化会改变按钮宽度，尺寸观察器保证药丸始终贴合真实选中项。
+  if (categoriesNav.value && typeof ResizeObserver !== 'undefined') {
+    glideRo = new ResizeObserver(scheduleGlide)
+    glideRo.observe(categoriesNav.value)
+  }
+  void document.fonts?.ready.then(scheduleGlide)
+})
+
 onBeforeUnmount(() => {
   hideAppNameTip()
+  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(glideRaf)
+  glideRo?.disconnect()
+  glideRo = null
 })
 
 defineExpose({ hideAppNameTip })
@@ -133,7 +186,19 @@ defineExpose({ hideAppNameTip })
         </button>
       </div>
     </div>
-    <nav class="categories" aria-label="应用分类">
+    <nav
+      ref="categoriesNav"
+      class="categories"
+      :class="{ 'is-glide-ready': crystal && glide.ready && !reducedMotion }"
+      aria-label="应用分类"
+    >
+      <span
+        v-if="crystal && glide.ready && !reducedMotion"
+        class="categories-glide"
+        :class="{ 'is-ready': glide.ready }"
+        :style="{ transform: `translate3d(${glide.x}px, ${glide.y}px, 0)`, width: `${glide.w}px`, height: `${glide.h}px` }"
+        aria-hidden="true"
+      />
       <button
         v-for="category in categories"
         :key="category.id"
@@ -223,3 +288,47 @@ defineExpose({ hideAppNameTip })
     >{{ appNameTip.text }}</div>
   </Teleport>
 </template>
+
+<style scoped>
+.categories {
+  position: relative;
+}
+
+.categories button {
+  position: relative;
+  z-index: 1;
+}
+
+/* 分类共享滑行药丸：仅 transform/width/height 变化，240ms 强缓出，GPU 合成不触发重绘。 */
+.categories-glide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  box-sizing: border-box;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, rgba(226, 241, 255, 0.2) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.54);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    0 2px 8px rgba(15, 23, 42, 0.05);
+  transition:
+    transform 240ms cubic-bezier(0.23, 1, 0.32, 1),
+    width 240ms cubic-bezier(0.23, 1, 0.32, 1),
+    height 240ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 140ms ease-out;
+  will-change: transform, width, height;
+}
+
+.categories-glide.is-ready {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .categories-glide {
+    transition: opacity 120ms ease-out;
+  }
+}
+</style>

@@ -631,7 +631,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       queueGeometry()
       return
     }
-    const headroom = expanded.value && !pageSwitching.value ? motionPreset.value.bounceHeadroom : 0
+    const headroom = expanded.value && !pageSwitching.value && !pageMorphActive ? motionPreset.value.bounceHeadroom : 0
     if (isDesktop) {
       const live = measureLiveShellEnvelope()
       const envelopeStep = advanceMotionEnvelope({
@@ -675,6 +675,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     const durationMs = Math.max(
       expanded.value ? expandMs.value : collapseMs.value,
       pageSwitching.value ? pageSwitchDuration() : 0,
+      pageMorphActive ? 420 : 0,
       isCrystalPopupMode ? 1050 : 0
     )
     geometryTimer = setTimeout(settleGeometry, durationMs + 180)
@@ -1007,10 +1008,37 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     return task
   }
 
-  function measureContent(): void {
-    // offsetHeight 读取布局高度，不受父级动画的亚像素位移影响，避免 ceil 把 188 算成 189。
+  function measureContent(natural = false): void {
     const el = content.value as HTMLElement | null
-    const height = el?.offsetHeight
+    // 切页形变锁定期：新页尚未挂载完成前绝不回写任何高度；就绪后只接受自然 scrollHeight，
+    // 因为此时 .expanded-content 正被旧面板高度裁切，offsetHeight 会读出偏矮的假高度并引发反向塌陷。
+    if (pageMorphActive && !pageMorphMeasureReady && !natural) return
+    let height: number | undefined
+    if (pageMorphActive && pageMorphMeasureReady) {
+      // 增高立即采纳；变矮须连续两帧读数一致才放行——新页列表/字体异步铺满时先矮后高，
+      // 若首帧矮值立刻下探壳体就会形成「下塌→回弹」橡皮筋，稳定门槛把这类瞬时矮值全部过滤。
+      const naturalH = Math.ceil(el?.scrollHeight ?? 0)
+      if (naturalH > 0) {
+        if (naturalH >= contentHeight.value) {
+          height = naturalH
+          pageMorphStableFrames = 0
+        } else if (pageMorphLastNatural > 0 && Math.abs(naturalH - pageMorphLastNatural) <= 2) {
+          if (++pageMorphStableFrames >= 1) height = naturalH
+        } else {
+          pageMorphStableFrames = 0
+          // 被拒的矮值下一帧再测一次：真变矮会在 1 帧内稳定放行，加载中的抖动则持续被过滤。
+          if (!pageMorphRemeasure) {
+            pageMorphRemeasure = requestAnimationFrame(() => {
+              pageMorphRemeasure = 0
+              if (pageMorphActive) measureContent(true)
+            })
+          }
+        }
+        pageMorphLastNatural = naturalH
+      }
+    } else {
+      height = el?.offsetHeight
+    }
     // 保留内容真实布局高度（不再硬封顶 478px），交由 useIslandLayout 的面板上限与 needsOuterScroll 协同判定滚动。
     if (height) contentHeight.value = height
     const hdr = chrome.value as HTMLElement | null
@@ -1023,9 +1051,93 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   /** 运行时切换 islandShape/islandAnchor 同轮由立即定位收敛，跳过同轮 post-flush 的 runShellResize 补间防第 0 帧误采 HRGN。 */
   let skipNextShellTween = false
 
+  // 切页高度形变锁：新页挂载后先量自然 scrollHeight，再以 180~300ms 连续补间直达目标高度。
+  // 锁定期内拒绝一切被父级高度裁切后的 offsetHeight 回写，彻底消除「量矮→面板塌→内容更矮」的反馈回路。
+  let pageMorphActive = false
+  let pageMorphMeasureReady = false
+  let pageMorphLastNatural = 0
+  let pageMorphStableFrames = 0
+  let pageMorphTimer: ReturnType<typeof setTimeout> | undefined
+  let pageMorphRafA = 0
+  let pageMorphRafB = 0
+  let pageMorphRafC = 0
+  let pageMorphRemeasure = 0
+
+  function cancelPageMorph(): void {
+    if (pageMorphTimer !== undefined) {
+      clearTimeout(pageMorphTimer)
+      pageMorphTimer = undefined
+    }
+    if (pageMorphRafA) {
+      cancelAnimationFrame(pageMorphRafA)
+      pageMorphRafA = 0
+    }
+    if (pageMorphRafB) {
+      cancelAnimationFrame(pageMorphRafB)
+      pageMorphRafB = 0
+    }
+    if (pageMorphRafC) {
+      cancelAnimationFrame(pageMorphRafC)
+      pageMorphRafC = 0
+    }
+    if (pageMorphRemeasure) {
+      cancelAnimationFrame(pageMorphRemeasure)
+      pageMorphRemeasure = 0
+    }
+    pageMorphActive = false
+    pageMorphMeasureReady = false
+    pageMorphLastNatural = 0
+    pageMorphStableFrames = 0
+  }
+
+  /** 切页高度形变：等新页完成挂载与首轮布局后量自然高度，并保持形变锁 420ms（补间上限 300ms + 余量）。 */
+  function beginPageMorph(): void {
+    cancelPageMorph()
+    pageMorphActive = true
+    pageMorphMeasureReady = false
+    pageMorphLastNatural = 0
+    pageMorphStableFrames = 0
+    pageMorphRafA = requestAnimationFrame(() => {
+      pageMorphRafA = 0
+      pageMorphRafB = requestAnimationFrame(() => {
+        pageMorphRafB = 0
+        if (!pageMorphActive) return
+        // 新页首帧布局往往尚未铺满（列表/字体异步就位），再等一帧取更稳定的自然高度，
+        // 把「先量矮→壳体下探→再长高」的残留回弹压到 1~2px。
+        pageMorphRafC = requestAnimationFrame(() => {
+          pageMorphRafC = 0
+          if (!pageMorphActive) return
+          pageMorphMeasureReady = true
+          measureContent(true)
+          queueGeometry()
+          pageMorphTimer = setTimeout(() => {
+            pageMorphTimer = undefined
+            pageMorphActive = false
+            pageMorphMeasureReady = false
+            pageMorphLastNatural = 0
+            pageMorphStableFrames = 0
+            measureContent()
+            queueGeometry()
+          }, 420)
+        })
+      })
+    })
+  }
+
+  /** 切页高度补间规格：clamp(180ms, Δh / 500, 300ms)，强缓出曲线，连续形变不跳步。 */
+  function pageMorphSpec(fromHeight: number, toHeight: number): { duration: number; ease: string } {
+    const delta = Math.abs(toHeight - fromHeight)
+    return {
+      duration: Math.max(0.18, Math.min(0.3, delta / 500)),
+      ease: 'cubic-bezier(0.23, 1, 0.32, 1)'
+    }
+  }
+
   function runShellResize(): void {
     // 两阶段桌面扩容暂锁期绝不提前消费 lastShellExpanded，确保放开后 expandToggled 保持准确
     if (expandStaging) return
+    // 收起时立即终止切页形变锁，避免其 420ms 计时器在面板已收起后回写高度/排几何。
+    if (!expanded.value) cancelPageMorph()
 
     const prevExpandedState = lastShellExpanded
     lastShellExpanded = expanded.value
@@ -1180,8 +1292,20 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             // 已展开稳态切页仅过渡布局尺寸，不触碰 transform/filter 避免切页瞬间触发离屏重采样；
             // 若从收起中途打断重入（残留 transform/filter/低不透明度），则补回满态并在尾帧清空层属性。
             const alreadyResting = !cardEl.style.transform && !cardEl.style.filter && (cardEl.style.opacity === '' || cardEl.style.opacity === '1')
-            const resizeDur = pageSwitching.value ? Math.max(0.16, motionPreset.value.shellResize.duration) : cardDur
-            const resizeEase = pageSwitching.value ? motionPreset.value.shellResize.ease : expandEase
+            const splitMorph = pageMorphActive && !expandToggled
+            const morphSpec = splitMorph
+              ? pageMorphSpec(cardEl?.getBoundingClientRect().height ?? splitCardHeight.value, splitCardHeight.value)
+              : null
+            const resizeDur = morphSpec
+              ? morphSpec.duration
+              : pageSwitching.value
+                ? Math.max(0.16, motionPreset.value.shellResize.duration)
+                : cardDur
+            const resizeEase = morphSpec
+              ? morphSpec.ease
+              : pageSwitching.value
+                ? motionPreset.value.shellResize.ease
+                : expandEase
             if (alreadyResting) {
               tl.to(cardEl, {
                 width: targetCardW,
@@ -1263,6 +1387,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       !tucked.value &&
       motionMode.value !== 'flicker' &&
       !pageSwitching.value &&
+      !pageMorphActive &&
       expandToggled
     )
     if (useCrystalGrow) {
@@ -1324,11 +1449,14 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           }
         })
       } else {
+        // 静止态收起：展开端取当前实时 DOM 矩形，控制器据此反推 p=1，首帧尺寸零回跳。
+        // 半途反向：必须沿用最初展开目标端，保持既有弹簧进度 p 的几何映射一致，绝不以中途尺寸重算。
         const currentRect = el.getBoundingClientRect()
-        const fromW = crystalMenuGrow.isActive()
+        const wasGrowing = crystalMenuGrow.isActive()
+        const fromW = wasGrowing
           ? Math.max(topShellWidth.value + 16, lastExpandedShell.width)
           : Math.max(topShellWidth.value, Math.round(currentRect.width))
-        const fromH = crystalMenuGrow.isActive()
+        const fromH = wasGrowing
           ? Math.max(visibleHeight.value + 16, lastExpandedShell.height)
           : Math.max(visibleHeight.value, Math.round(currentRect.height))
         lastCollapsedShell.width = topShellWidth.value
@@ -1346,8 +1474,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           collapsedWidth: topShellWidth.value,
           collapsedHeight: visibleHeight.value,
           collapsedRadius: isNotch.value ? 0 : cornerRadius.value,
-          expandedWidth: Math.max(topShellWidth.value + 16, fromW),
-          expandedHeight: Math.max(visibleHeight.value + 16, fromH),
+          expandedWidth: fromW,
+          expandedHeight: fromH,
           expandedRadius: isNotch.value ? 0 : lastExpandedShell.radius,
           panelEl: el,
           capsuleTextEl: capsuleTextEl.value,
@@ -1368,7 +1496,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
 
     // notch 模式：宽/高解耦平滑过渡（展开宽度先行、高度紧随垂展；闭合更快、高度先收且零回弹）
-    if (isNotch.value && !pageSwitching.value && motionMode.value !== 'flicker') {
+    if (isNotch.value && !pageSwitching.value && !pageMorphActive && motionMode.value !== 'flicker') {
       const tl = gsap.timeline({
         onComplete: () => {
           shellTween = null
@@ -1418,7 +1546,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       return
     }
 
-    if (motionMode.value === 'sweep' && !pageSwitching.value) {
+    if (motionMode.value === 'sweep' && !pageSwitching.value && !pageMorphActive) {
       const tl = gsap.timeline({
         onComplete: () => {
           shellTween = null
@@ -1452,10 +1580,16 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         ? 'pulse'
         : 'collapse'
     const threeStageSpec = resolveThreeStageSpring(motionMode.value, stage, motionReduced.value)
-    const spec = pageSwitching.value && expanded.value ? shellTransition.value : {
-      duration: threeStageSpec.duration,
-      ease: threeStageSpec.ease
-    }
+    // 切页高度形变优先：从当前实时面板高度直达新页目标高度，时长随 Δh 自适应（180~300ms）。
+    const pageMorphing = pageMorphActive && expanded.value && !expandToggled
+    const spec = pageMorphing
+      ? pageMorphSpec(el.getBoundingClientRect().height, visibleHeight.value)
+      : pageSwitching.value && expanded.value
+        ? shellTransition.value
+        : {
+            duration: threeStageSpec.duration,
+            ease: threeStageSpec.ease
+          }
     shellTween = gsap.to(el, {
       width: targetW,
       height: targetH,
@@ -1659,7 +1793,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   })
 
   watch(page, (nextPage, prevPage) => {
-    measureContent()
+    // 普通功能页切换走连续高度形变；审批/邮件/OCR/Orca 动态等特殊视图保持原有即时测量。
+    if (expanded.value && !blockingApproval.value && !viewingOrcaActivity.value && !ocrPanelOpen.value && !viewingMail.value) {
+      beginPageMorph()
+    } else {
+      measureContent()
+    }
     paneTween?.kill()
     paneTween = null
     if (!expanded.value || blockingApproval.value || viewingOrcaActivity.value || ocrPanelOpen.value || viewingMail.value) return
@@ -1997,6 +2136,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   onBeforeUnmount(() => {
     disposed = true
     cancelExpandStaging()
+    cancelPageMorph()
     crystalMenuGrow.stop()
     shellTween?.kill()
     splitCardTween?.kill()

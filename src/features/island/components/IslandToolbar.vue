@@ -207,6 +207,8 @@ function setDualModeNavRef(el: unknown): void {
               :value="auxiliaryActive ? null : page"
               orientation="horizontal"
               compact
+              ice
+              restrained
               :tight-pack="isTightPack"
               item-selector="button"
               highlight-selector="button.selected"
@@ -535,6 +537,8 @@ function setDualModeNavRef(el: unknown): void {
             :value="auxiliaryActive ? null : page"
             orientation="horizontal"
             compact
+            ice
+            restrained
             :tight-pack="isTightPack"
             item-selector="button"
             highlight-selector="button.selected"

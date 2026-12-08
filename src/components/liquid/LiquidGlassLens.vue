@@ -49,6 +49,10 @@ const props = withDefaults(
     tightPack?: boolean
     /** 显式禁用 WebGL2 透镜渲染。 */
     disabled?: boolean
+    /** 冰晶高光模式：亮底强制低饱和冰白表面并收敛透镜强度，避免蓝色桌面把选中态染成实心青块。 */
+    ice?: boolean
+    /** 克制滑行：临界阻尼弹簧（约 240ms 落稳），用于灵动岛顶栏导航，禁止过冲回晃。 */
+    restrained?: boolean
     /** 选项元素选择器。 */
     itemSelector?: string
     /** 静态高亮背板选择器（WebGL2 就绪后作为测量锚点，降级时作为 CSS 兜底）。 */
@@ -61,6 +65,8 @@ const props = withDefaults(
     compact: false,
     tightPack: false,
     disabled: false,
+    ice: false,
+    restrained: false,
     itemSelector: '[role="radio"], [role="tab"], button, .seg-item',
     highlightSelector: '[data-glass-highlight], .seg-thumb',
   },
@@ -74,6 +80,8 @@ const enabled = computed(() => isCrystal.value && !reducedMotion.value && !props
 const OPTION_UNITS = 80
 const OPTICS = (OPTION_UNITS * 1.35) / 120
 const HOLD_MS = 100
+/** 顶栏导航专用临界阻尼滑行：约 240ms 落稳，无过冲、无尾段回晃。 */
+const RESTRAINED_SLIDE = { omega: 18, zeta: 1 }
 
 const svgCache = new WeakMap<Element, Map<string, HTMLImageElement>>()
 
@@ -382,7 +390,11 @@ function mountLens() {
           }
         }
       }
-      const spring = dragX !== null || dragY !== null ? SPRINGS.drag : SPRINGS.slide
+      const spring = dragX !== null || dragY !== null
+        ? SPRINGS.drag
+        : props.restrained
+          ? RESTRAINED_SLIDE
+          : SPRINGS.slide
       const a = stepSpring(mx, goal.x, spring, dt)
       const b = stepSpring(my, goal.y, spring, dt)
       const c = stepSpring(mw, goal.w, spring, dt)
@@ -450,12 +462,18 @@ function mountLens() {
         shadow: (props.compact ? 0.014 : 0.04) * lerp(0.55, 1, pc),
         shadowSoftness: (props.compact ? 9 : 19) * OPTICS * lerp(0.72, 1, pc),
         shadowOffset: (props.compact ? 2.5 : 6) * OPTICS * lerp(0.5, 1, pc),
-        strength: (props.compact ? lerp(0.7, 0.97, pc) : lerp(0.78, 1, pc)),
+        strength: props.ice
+          ? (props.compact ? lerp(0.48, 0.8, pc) : lerp(0.58, 0.88, pc))
+          : (props.compact ? lerp(0.7, 0.97, pc) : lerp(0.78, 1, pc)),
         color: darkBackdrop ? [0.28, 0.35, 0.46] : [1, 1, 1],
         surface,
         edgeClear: 0,
         border: [1, 1, 1],
-        borderAlpha: darkBackdrop ? lerp(0.42, 0.78, pc) : lerp(0.6, 0.9, pc),
+        borderAlpha: darkBackdrop
+          ? lerp(0.42, 0.78, pc)
+          : props.ice
+            ? lerp(0.4, 0.68, pc)
+            : lerp(0.6, 0.9, pc),
         borderWidth: 0.9,
         refraction: {
           paint: (back, front) => {
@@ -591,11 +609,16 @@ function mountLens() {
       track = [0.18, 0.22, 0.28]
       selectedColor = '#ffffff'
     } else {
-      // 当选中项通过 transparent 隐藏静态高亮背板时，回落为纯净清透光学白，避免采样到透明黑底
-      color = c[3] > 0.05 ? [c[0], c[1], c[2]] : [1, 1, 1]
+      // 当选中项通过 transparent 隐藏静态高亮背板时，回落为纯净清透光学白，避免采样到透明黑底；
+      // 冰晶模式下不再采样选中态蓝色底，统一纯白高光，杜绝蓝色桌面把导航圆点染成实心青块。
+      color = props.ice ? [1, 1, 1] : c[3] > 0.05 ? [c[0], c[1], c[2]] : [1, 1, 1]
       const s = engine.resolveColor(surfaceColorOf(root.parentElement))
       const rawLum = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]
-      surface = rawLum < 0.25 ? [0.95, 0.97, 0.99] : [s[0], s[1], s[2]]
+      surface = rawLum < 0.25
+        ? [0.95, 0.97, 0.99]
+        : props.ice
+          ? [lerp(s[0], 0.96, 0.7), lerp(s[1], 0.97, 0.7), lerp(s[2], 0.99, 0.7)]
+          : [s[0], s[1], s[2]]
       const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
       track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
       selectedColor = readSelectedInk(el)
