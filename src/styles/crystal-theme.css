@@ -292,14 +292,18 @@
   box-shadow: none;
 }
 
-/* 贴顶刘海与母舰就绪后由 LiquidGlassCard 承担底层折射与底色，LiquidSkin 仅保留 G1 连续外描边与内折射亮环 */
+/* 贴顶刘海、母舰、悬浮壳体与分体下卡就绪后由 LiquidGlassCard 承担底层折射与底色，LiquidSkin 仅保留 G1 连续外描边与内折射亮环 */
+:root[data-theme='crystal'] .island.shape-floating[data-glass-card-ready] > .liquid-skin,
 :root[data-theme='crystal'] .island.shape-notch[data-glass-card-ready] > .liquid-skin,
-:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-glass-card-ready] > .liquid-skin {
+:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-glass-card-ready] > .liquid-skin,
+:root[data-theme='crystal'] .island.shape-split .is-split-card[data-glass-card-ready] > .liquid-skin {
   z-index: 1;
 }
 
+:root[data-theme='crystal'] .island.shape-floating[data-glass-card-ready] > .liquid-skin .skin-fill,
 :root[data-theme='crystal'] .island.shape-notch[data-glass-card-ready] > .liquid-skin .skin-fill,
-:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-glass-card-ready] > .liquid-skin .skin-fill {
+:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-glass-card-ready] > .liquid-skin .skin-fill,
+:root[data-theme='crystal'] .island.shape-split .is-split-card[data-glass-card-ready] > .liquid-skin .skin-fill {
   fill: transparent !important;
   fill-opacity: 0 !important;
 }
