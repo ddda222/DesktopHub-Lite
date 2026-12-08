@@ -11,8 +11,30 @@ import { computed, reactive, watch } from 'vue'
 import { emitHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
 import { clamp } from './vendor/engine'
 
-/** 可实时调节的液态玻璃光学参数（含收起/展开双态底透度 + 8 项核心光学 + 2 项丝纸焦散背景）。 */
+/** 流晶灵动岛玻璃背景三模式：纯净丝纸 / 彩光折射 / 系统毛玻璃。 */
+export type GlassBackdropMode = 'caustic' | 'aurora' | 'acrylic'
+
+/** 玻璃底板模式选项清单（短标签零冗余，供设置页分段控件消费）。 */
+export const GLASS_BACKDROP_MODES: readonly { id: GlassBackdropMode; label: string }[] = [
+  { id: 'caustic', label: '纯净丝纸' },
+  { id: 'aurora', label: '彩光折射' },
+  { id: 'acrylic', label: '系统毛玻璃' },
+]
+
+export function isGlassBackdropMode(value: unknown): value is GlassBackdropMode {
+  return value === 'caustic' || value === 'aurora' || value === 'acrylic'
+}
+
+/** 可实时调节的液态玻璃光学参数（含底板三模式、卡片磨砂/彩光/毛玻璃参数、双态底透度、8 项核心光学与丝纸焦散）。 */
 export interface GlassOpticsConfig {
+  /** 灵动岛玻璃背景模式：纯净丝纸（默认） / 彩光折射 / 系统毛玻璃 */
+  glassBackdropMode: GlassBackdropMode
+  /** 卡片 32-tap 螺旋磨砂强度（0.0 ~ 1.0，默认 0.38） */
+  cardFrost: number
+  /** 彩光折射模式底层柔彩光斑浓度（0.0 ~ 1.0，默认 0.72） */
+  auroraIntensity: number
+  /** 系统毛玻璃模式 DWM Acrylic 遮罩浓淡（0 ~ 210，默认 96） */
+  acrylicTintAlpha: number
   /** 收起态胶囊亮冰白玻璃底透度（0.15 ~ 0.96，默认 0.78，兼顾通透与深色窗口前锐利可读） */
   collapsedAlpha: number
   /** 展开态面板丝纸水光底透度（0.50 ~ 0.99，默认 0.94，彻底隔绝背后窗口文字重影） */
@@ -39,7 +61,12 @@ export interface GlassOpticsConfig {
   causticSpeed: number
 }
 
-export type GlassCoreOpticsConfig = Omit<GlassOpticsConfig, 'causticIntensity' | 'causticSpeed'>
+export type GlassOpticsNumericKey = Exclude<keyof GlassOpticsConfig, 'glassBackdropMode'>
+
+export type GlassCoreOpticsConfig = Omit<
+  GlassOpticsConfig,
+  'glassBackdropMode' | 'cardFrost' | 'auroraIntensity' | 'acrylicTintAlpha' | 'causticIntensity' | 'causticSpeed'
+>
 
 export type GlassOpticsPresetId = 'locked' | 'official' | 'pure' | 'soft'
 
@@ -50,7 +77,7 @@ export interface GlassOpticsPreset {
   values: Readonly<GlassCoreOpticsConfig>
 }
 
-export interface GlassOpticsSliderSpec<K extends keyof GlassOpticsConfig = keyof GlassOpticsConfig> {
+export interface GlassOpticsSliderSpec<K extends GlassOpticsNumericKey = GlassOpticsNumericKey> {
   key: K
   label: string
   hint: string
@@ -65,6 +92,10 @@ const OPTICS_SYNC_EVENT = 'crystal-optics-changed'
 
 /** 主人定版默认光学参数（兼作全局默认预设「默认 · 定版」）。 */
 export const DEFAULT_GLASS_OPTICS: Readonly<GlassOpticsConfig> = {
+  glassBackdropMode: 'caustic',
+  cardFrost: 0.38,
+  auroraIntensity: 0.72,
+  acrylicTintAlpha: 96,
   collapsedAlpha: 0.78,
   expandedAlpha: 0.94,
   refract: 20,
@@ -154,6 +185,41 @@ export const GLASS_OPTICS_PRESETS: readonly GlassOpticsPreset[] = [
   },
 ]
 
+/** 灵动岛玻璃底板关联滑块定义（卡片磨砂常显；彩光浓度/毛玻璃浓淡按模式条件展示）。 */
+export const GLASS_CARD_FROST_SLIDER: GlassOpticsSliderSpec<'cardFrost'> = {
+  key: 'cardFrost',
+  label: '卡片磨砂',
+  hint: 'GlassCard 32-tap 螺旋磨砂强度',
+  min: 0,
+  max: 1,
+  step: 0.02,
+  digits: 2,
+}
+
+export const GLASS_AURORA_SLIDER: GlassOpticsSliderSpec<'auroraIntensity'> = {
+  key: 'auroraIntensity',
+  label: '彩光浓度',
+  hint: '彩光折射模式柔彩光斑饱和与明度',
+  min: 0,
+  max: 1,
+  step: 0.02,
+  digits: 2,
+}
+
+export const GLASS_ACRYLIC_SLIDER: GlassOpticsSliderSpec<'acrylicTintAlpha'> = {
+  key: 'acrylicTintAlpha',
+  label: '毛玻璃浓淡',
+  hint: 'Windows 原生 DWM Acrylic 遮罩深度',
+  min: 0,
+  max: 210,
+  step: 4,
+  digits: 0,
+}
+
+export const GLASS_BACKDROP_MODE_SLIDERS: readonly GlassOpticsSliderSpec<
+  'cardFrost' | 'auroraIntensity' | 'acrylicTintAlpha'
+>[] = [GLASS_CARD_FROST_SLIDER, GLASS_AURORA_SLIDER, GLASS_ACRYLIC_SLIDER]
+
 /** 灵动岛收起态 / 展开态双态底透度滑块（置于设置页「光学微调」最上方，拖动毫秒级联动真机）。 */
 export const GLASS_SURFACE_SLIDERS: readonly GlassOpticsSliderSpec<'collapsedAlpha' | 'expandedAlpha'>[] = [
   { key: 'collapsedAlpha', label: '收起底透度', hint: '收起胶囊亮冰白玻璃不透明度', min: 0.15, max: 0.96, step: 0.02, digits: 2 },
@@ -185,6 +251,12 @@ export const ALL_GLASS_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec[] = [
   ...GLASS_OPTICS_SLIDERS,
 ]
 
+/** 全部数值型滑块（含底板三模式关联滑块，用于安全边界校验与跨窗差异比对）。 */
+const ALL_NUMERIC_OPTICS_SLIDERS: readonly GlassOpticsSliderSpec[] = [
+  ...GLASS_BACKDROP_MODE_SLIDERS,
+  ...ALL_GLASS_OPTICS_SLIDERS,
+]
+
 /** 预设匹配检查清单（含双态底透度与 8 项核心玻璃光学）。 */
 const PRESET_MATCH_SLIDERS: readonly GlassOpticsSliderSpec<keyof GlassCoreOpticsConfig>[] = [
   ...GLASS_SURFACE_SLIDERS,
@@ -197,6 +269,12 @@ export function sanitizeGlassOptics(input?: Partial<GlassOpticsConfig> | null): 
   const num = (v: unknown, fallback: number, min: number, max: number) =>
     typeof v === 'number' && Number.isFinite(v) ? clamp(v, min, max) : fallback
   return {
+    glassBackdropMode: isGlassBackdropMode(src.glassBackdropMode)
+      ? src.glassBackdropMode
+      : DEFAULT_GLASS_OPTICS.glassBackdropMode,
+    cardFrost: num(src.cardFrost, DEFAULT_GLASS_OPTICS.cardFrost, 0, 1),
+    auroraIntensity: num(src.auroraIntensity, DEFAULT_GLASS_OPTICS.auroraIntensity, 0, 1),
+    acrylicTintAlpha: num(src.acrylicTintAlpha, DEFAULT_GLASS_OPTICS.acrylicTintAlpha, 0, 210),
     collapsedAlpha: num(src.collapsedAlpha, DEFAULT_GLASS_OPTICS.collapsedAlpha, 0.15, 0.96),
     expandedAlpha: num(src.expandedAlpha, DEFAULT_GLASS_OPTICS.expandedAlpha, 0.5, 0.99),
     refract: num(src.refract, DEFAULT_GLASS_OPTICS.refract, 0, 56),
@@ -227,12 +305,17 @@ function loadStoredOptics(): GlassOpticsConfig {
 /** 全局共享的响应式光学参数状态，所有测试台与业务液态玻璃组件均可实时订阅。 */
 export const glassOptics = reactive<GlassOpticsConfig>(loadStoredOptics())
 
-/** 将收起态/展开态底透度同步写入 `:root` CSS 变量，确保真机灵动岛毫秒级实时响应。 */
-function syncCrystalSurfaceCssVars(cfg: Pick<GlassOpticsConfig, 'collapsedAlpha' | 'expandedAlpha'>): void {
+/** 将双态底透度与底板模式关联变量同步写入 `:root` CSS 变量，确保真机灵动岛毫秒级实时响应。 */
+function syncCrystalSurfaceCssVars(
+  cfg: Pick<GlassOpticsConfig, 'collapsedAlpha' | 'expandedAlpha' | 'cardFrost' | 'auroraIntensity' | 'acrylicTintAlpha'>,
+): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
   root.style.setProperty('--crystal-collapsed-alpha', cfg.collapsedAlpha.toFixed(2))
   root.style.setProperty('--crystal-expanded-alpha', cfg.expandedAlpha.toFixed(2))
+  root.style.setProperty('--crystal-card-frost', cfg.cardFrost.toFixed(2))
+  root.style.setProperty('--crystal-aurora-intensity', cfg.auroraIntensity.toFixed(2))
+  root.style.setProperty('--crystal-acrylic-alpha', (cfg.acrylicTintAlpha / 255).toFixed(3))
 }
 
 let applyingRemoteSync = false
@@ -241,7 +324,10 @@ function applyRemoteOptics(payload: Partial<GlassOpticsConfig> | null | undefine
   if (!payload) return
   const next = sanitizeGlassOptics(payload)
   syncCrystalSurfaceCssVars(next)
-  const changed = ALL_GLASS_OPTICS_SLIDERS.some((spec) => Math.abs(glassOptics[spec.key] - next[spec.key]) > 1e-4)
+  const modeChanged = glassOptics.glassBackdropMode !== next.glassBackdropMode
+  const changed =
+    modeChanged ||
+    ALL_NUMERIC_OPTICS_SLIDERS.some((spec) => Math.abs(glassOptics[spec.key] - next[spec.key]) > 1e-4)
   if (!changed) return
   applyingRemoteSync = true
   Object.assign(glassOptics, next)
@@ -255,9 +341,16 @@ if (typeof window !== 'undefined') {
   syncCrystalSurfaceCssVars(glassOptics)
 
   watch(
-    () => [glassOptics.collapsedAlpha, glassOptics.expandedAlpha] as const,
-    ([collapsedAlpha, expandedAlpha]) => {
-      syncCrystalSurfaceCssVars({ collapsedAlpha, expandedAlpha })
+    () =>
+      [
+        glassOptics.collapsedAlpha,
+        glassOptics.expandedAlpha,
+        glassOptics.cardFrost,
+        glassOptics.auroraIntensity,
+        glassOptics.acrylicTintAlpha,
+      ] as const,
+    ([collapsedAlpha, expandedAlpha, cardFrost, auroraIntensity, acrylicTintAlpha]) => {
+      syncCrystalSurfaceCssVars({ collapsedAlpha, expandedAlpha, cardFrost, auroraIntensity, acrylicTintAlpha })
     },
     { flush: 'sync' },
   )
@@ -321,14 +414,20 @@ export function resetGlassOptics(): void {
   Object.assign(glassOptics, DEFAULT_GLASS_OPTICS)
 }
 
-/** 更新单项光学参数并自动裁剪至合法范围。 */
-export function setGlassOpticValue(key: keyof GlassOpticsConfig, value: number): void {
-  const spec = ALL_GLASS_OPTICS_SLIDERS.find((item) => item.key === key)
+/** 切换灵动岛玻璃背景三模式（纯净丝纸 / 彩光折射 / 系统毛玻璃）。 */
+export function setGlassBackdropMode(mode: GlassBackdropMode): void {
+  if (!isGlassBackdropMode(mode) || glassOptics.glassBackdropMode === mode) return
+  glassOptics.glassBackdropMode = mode
+}
+
+/** 更新单项数值光学参数并自动裁剪至合法范围。 */
+export function setGlassOpticValue(key: GlassOpticsNumericKey, value: number): void {
+  const spec = ALL_NUMERIC_OPTICS_SLIDERS.find((item) => item.key === key)
   if (!spec || !Number.isFinite(value)) return
   glassOptics[key] = clamp(value, spec.min, spec.max)
 }
 
-/** 合并局部覆盖与全局共享状态，返回完整的 8 项光学参数对象。 */
+/** 合并局部覆盖与全局共享状态，返回完整的光学参数对象。 */
 export function resolveGlassOptics(override?: Partial<GlassOpticsConfig>): GlassOpticsConfig {
   if (!override) return { ...glassOptics }
   return sanitizeGlassOptics({ ...glassOptics, ...override })
@@ -338,6 +437,10 @@ export function resolveGlassOptics(override?: Partial<GlassOpticsConfig>): Glass
 export function serializeGlassOptics(cfg: GlassOpticsConfig = glassOptics): string {
   return JSON.stringify(
     {
+      glassBackdropMode: cfg.glassBackdropMode,
+      cardFrost: Number(cfg.cardFrost.toFixed(2)),
+      auroraIntensity: Number(cfg.auroraIntensity.toFixed(2)),
+      acrylicTintAlpha: Math.round(cfg.acrylicTintAlpha),
       collapsedAlpha: Number(cfg.collapsedAlpha.toFixed(2)),
       expandedAlpha: Number(cfg.expandedAlpha.toFixed(2)),
       refract: Number(cfg.refract.toFixed(2)),

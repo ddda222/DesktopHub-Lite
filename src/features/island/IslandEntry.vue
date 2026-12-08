@@ -151,26 +151,36 @@ const dark = ref(isDarkTheme())
 const variant = ref<IslandVariant>(resolveVariant())
 const telemetry = computed(() => variant.value === 'telemetry')
 const isCrystal = computed(() => state.settings.theme === 'crystal')
-/** 流晶 GlassCard 实时双态底透度（收起态轻盈显折弯，展开态高对比保可读，毫秒级联动设置页光学微调）。 */
-const crystalMainTint = computed(() =>
-  expanded.value
+/** 流晶灵动岛玻璃背景三模式（纯净丝纸 / 彩光折射 / 系统毛玻璃），严格限定仅 crystal 主题消费。 */
+const crystalBackdropMode = computed(() => glassOptics.glassBackdropMode)
+const isCrystalCaustic = computed(() => isCrystal.value && crystalBackdropMode.value === 'caustic')
+const isCrystalAurora = computed(() => isCrystal.value && crystalBackdropMode.value === 'aurora')
+const isCrystalAcrylic = computed(() => isCrystal.value && crystalBackdropMode.value === 'acrylic')
+/** 流晶 GlassCard 实时双态底透度（纯净丝纸维持高洁净亮冰白；彩光折射降低白雾让底层柔彩光斑透出折弯）。 */
+const crystalMainTint = computed(() => {
+  if (isCrystalAurora.value) {
+    return expanded.value ? 0.24 : 0.2
+  }
+  return expanded.value
     ? Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
     : Math.min(0.96, Math.max(0.14, glassOptics.collapsedAlpha * 0.88))
-)
+})
 const crystalExpandedTint = computed(() =>
-  Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
+  isCrystalAurora.value
+    ? 0.24
+    : Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
 )
-/** 流晶 + split 贴顶分层形态启用官网 GlassSelect(stretch) 液态缩颈拉断展开物理。 */
+/** 流晶 + split 贴顶分层形态启用官网 GlassSelect(stretch) 液态缩颈拉断展开物理（系统毛玻璃模式关闭以免遮挡原生 Acrylic）。 */
 const crystalSplitStretchActive = computed(() =>
-  isCrystal.value && isSplit.value && !tucked.value && !motionReduced.value && motionMode.value !== 'flicker'
+  isCrystal.value && !isCrystalAcrylic.value && isSplit.value && !tucked.value && !motionReduced.value && motionMode.value !== 'flicker'
 )
 /** 缩颈拉断物理进行中时挂起上下两块静态 GlassCard，交由单一 SDF 融汇画布零重影绘制。 */
 const crystalSplitStretching = ref(false)
 watch(crystalSplitStretchActive, active => {
   if (!active) crystalSplitStretching.value = false
 })
-/** 仅在流晶主题展开且未收线时挂载丝纸焦散水光微层；收起态/细线态彻底卸载，0% GPU 占用。 */
-const showCrystalExpandedCaustic = computed(() => isCrystal.value && expanded.value && !tucked.value)
+/** 仅在流晶「纯净丝纸」模式展开且未收线时挂载丝纸焦散水光微层；收起态/细线态/其余模式彻底卸载，0% GPU 占用。 */
+const showCrystalExpandedCaustic = computed(() => isCrystalCaustic.value && expanded.value && !tucked.value)
 const crystalNotchClipPath = computed(() => {
   if (!isNotch.value || !showCrystalExpandedCaustic.value) return ''
   const w = Math.max(40, topShellWidth.value)
@@ -665,6 +675,21 @@ watch(
   { immediate: true }
 )
 
+// 仅在「流晶」主题且选择「系统毛玻璃」模式时启用 Windows 原生 DWM Acrylic；
+// 切离流晶主题、切离毛玻璃模式或进入细线态时立刻调用 Rust ACCENT_DISABLED 彻底清理，对其他 8 套主题 0 残留。
+watch(
+  [isCrystal, () => glassOptics.glassBackdropMode, () => glassOptics.acrylicTintAlpha, tucked],
+  ([crystal, mode, tintAlpha, isTucked]) => {
+    if (!isDesktop) return
+    const enabled = crystal && mode === 'acrylic' && !isTucked
+    void invokeHost('set_bar_acrylic_backdrop', {
+      enabled,
+      tintAlpha: enabled ? Math.round(tintAlpha) : 0,
+    }).catch(() => {})
+  },
+  { immediate: true }
+)
+
 onMounted(() => {
   if (isDesktop) {
     void listenHost<boolean>('island-visibility', visible => {
@@ -682,6 +707,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearTimeout(chargeDoneTimer)
   clearDirectJumpHold()
+  if (isDesktop) {
+    void invokeHost('set_bar_acrylic_backdrop', { enabled: false, tintAlpha: 0 }).catch(() => {})
+  }
   disposeAllGlass()
   stopIslandVisibility?.()
   systemDark.removeEventListener('change', updateTheme)
@@ -722,6 +750,7 @@ onBeforeUnmount(() => {
         :data-motion="motionMode"
         :data-shape="islandShape"
         :data-nav-layout="islandNavLayout"
+        :data-crystal-backdrop="isCrystal ? crystalBackdropMode : undefined"
         :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'is-crystal-split-stretching': crystalSplitStretching, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
       >
         <!-- 流晶（crystal）贴顶分层（split）官网 GlassSelect stretch 液态缩颈拉断物理层 -->
@@ -736,12 +765,15 @@ onBeforeUnmount(() => {
           @animating-change="crystalSplitStretching = $event"
           @settled="geometry.onCrystalSplitStretchSettled($event)"
         />
-        <!-- 流晶（crystal）一体壳层真 WebGL2 GlassCard（radial 边缘折射 + 32-tap 螺旋磨砂 + 1.5x 饱和度） -->
+        <!-- 流晶（crystal）一体壳层真 WebGL2 GlassCard（radial 边缘折射 + 32-tap 螺旋磨砂 + 1.5x 饱和度；系统毛玻璃模式卸载让位原生 DWM） -->
         <LiquidGlassCard
-          v-if="isCrystal && !isSplit && !tucked"
+          v-if="isCrystal && !isCrystalAcrylic && !isSplit && !tucked"
           surface-only
           tone="light"
           :tint="crystalMainTint"
+          :aurora-mode="isCrystalAurora"
+          :aurora-intensity="glassOptics.auroraIntensity"
+          :live="isCrystalAurora && expanded && !motionReduced"
           :radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"
           :notch-anchor="isNotch ? notchAnchor : null"
           :moving="geometryMoving || pageSwitching"
@@ -836,10 +868,13 @@ onBeforeUnmount(() => {
         >
           <!-- 流晶（crystal）贴顶分层母舰真 WebGL2 GlassCard（按实时 G1 耳翼精确裁切） -->
           <LiquidGlassCard
-            v-if="isCrystal && isSplit && !tucked"
+            v-if="isCrystal && !isCrystalAcrylic && isSplit && !tucked"
             surface-only
             tone="light"
             :tint="crystalMainTint"
+            :aurora-mode="isCrystalAurora"
+            :aurora-intensity="glassOptics.auroraIntensity"
+            :live="isCrystalAurora && expanded && !motionReduced"
             :radius="topEarMetrics.bottomCorner"
             :notch-anchor="notchAnchor"
             :moving="geometryMoving || pageSwitching"
@@ -984,10 +1019,13 @@ onBeforeUnmount(() => {
         >
           <!-- 流晶（crystal）贴顶分层下方独立悬浮主卡真 WebGL2 GlassCard -->
           <LiquidGlassCard
-            v-if="isCrystal && isSplit && splitCardVisible && !tucked"
+            v-if="isCrystal && !isCrystalAcrylic && isSplit && splitCardVisible && !tucked"
             surface-only
             tone="light"
             :tint="crystalExpandedTint"
+            :aurora-mode="isCrystalAurora"
+            :aurora-intensity="glassOptics.auroraIntensity"
+            :live="isCrystalAurora && expanded && !motionReduced"
             :radius="floatingShellRadius[variant]"
             :moving="geometryMoving || pageSwitching"
             :suspended="crystalSplitStretching"

@@ -15,12 +15,18 @@ import SettingsDisclosure from './SettingsDisclosure.vue'
 import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import {
   ALL_GLASS_OPTICS_SLIDERS,
+  GLASS_ACRYLIC_SLIDER,
+  GLASS_AURORA_SLIDER,
+  GLASS_BACKDROP_MODES,
+  GLASS_CARD_FROST_SLIDER,
   GLASS_OPTICS_PRESETS,
   activeGlassOpticsPreset,
   applyGlassOpticsPreset,
   glassOptics,
   resetGlassOptics,
+  setGlassBackdropMode,
   setGlassOpticValue,
+  type GlassBackdropMode,
   type GlassOpticsPresetId,
   type GlassOpticsSliderSpec,
 } from '@/lib/liquidGlass/opticsConfig'
@@ -88,13 +94,35 @@ const crystalOpticsPresetOptions: SegmentedOption<GlassOpticsPresetId>[] = GLASS
   label: preset.id === 'locked' ? '定版默认' : preset.label
 }))
 
+/** 灵动岛玻璃底板三模式选项（纯净丝纸 / 彩光折射 / 系统毛玻璃）。 */
+const crystalBackdropModeOptions: SegmentedOption<GlassBackdropMode>[] = GLASS_BACKDROP_MODES.map(mode => ({
+  value: mode.id,
+  label: mode.label
+}))
+
+/** 光学微调当前可见滑块：卡片磨砂常显 + 彩光浓度/毛玻璃浓淡按模式条件展示 + 其余光学滑块。 */
+const visibleCrystalOpticsSliders = computed<readonly GlassOpticsSliderSpec[]>(() => {
+  const modeSliders: GlassOpticsSliderSpec[] = [GLASS_CARD_FROST_SLIDER]
+  if (glassOptics.glassBackdropMode === 'aurora') {
+    modeSliders.push(GLASS_AURORA_SLIDER)
+  } else if (glassOptics.glassBackdropMode === 'acrylic') {
+    modeSliders.push(GLASS_ACRYLIC_SLIDER)
+  }
+  return [...modeSliders, ...ALL_GLASS_OPTICS_SLIDERS]
+})
+
 const crystalOpticsSummary = computed(() => {
+  const mode = crystalBackdropModeOptions.find(item => item.value === glassOptics.glassBackdropMode)?.label ?? '纯净丝纸'
   const active = crystalOpticsPresetOptions.find(item => item.value === activeGlassOpticsPreset.value)
-  return active ? active.label : '自定义'
+  return `${mode} · ${active ? active.label : '自定义'}`
 })
 
 function onCrystalOpticsPresetChange(id: GlassOpticsPresetId): void {
   applyGlassOpticsPreset(id)
+}
+
+function onCrystalBackdropModeChange(mode: GlassBackdropMode): void {
+  setGlassBackdropMode(mode)
 }
 
 function onCrystalOpticInput(key: GlassOpticsSliderSpec['key'], event: Event): void {
@@ -598,8 +626,18 @@ defineExpose({
             {{ opt.label }}
           </button>
         </div>
+        <div class="crystal-backdrop-row" data-setting-anchor="crystal-backdrop-mode">
+          <span class="crystal-backdrop-label">玻璃底板</span>
+          <SegmentedControl
+            :model-value="glassOptics.glassBackdropMode"
+            :options="crystalBackdropModeOptions"
+            name="crystal-backdrop-mode"
+            label="玻璃底板"
+            @update:model-value="onCrystalBackdropModeChange"
+          />
+        </div>
         <div class="crystal-optics-grid">
-          <label v-for="spec in ALL_GLASS_OPTICS_SLIDERS" :key="spec.key" class="crystal-optic-item">
+          <label v-for="spec in visibleCrystalOpticsSliders" :key="spec.key" class="crystal-optic-item">
             <span class="crystal-optic-head">
               <span class="crystal-optic-name">{{ spec.label }}</span>
               <span class="mono-val crystal-optic-num">{{ formatCrystalOptic(spec) }}</span>
@@ -901,6 +939,23 @@ defineExpose({
   border-color: color-mix(in srgb, var(--accent) 44%, transparent);
   color: var(--accent-ink, var(--accent));
   font-weight: 600;
+}
+
+.crystal-backdrop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--w-line, var(--line));
+}
+
+.crystal-backdrop-label {
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--w-text, var(--text));
+  white-space: nowrap;
 }
 
 .crystal-optics-grid {

@@ -92,6 +92,10 @@ const props = withDefaults(
     suspended?: boolean
     /** 外部背景版本号（如切换预览壁纸明暗时递增，立即刷新底层折射图）。 */
     backdropRevision?: number
+    /** 启用彩光折射底板（官网图 1 柔彩光斑胶囊 + 实底遮蔽底层杂乱窗口文字）。 */
+    auroraMode?: boolean
+    /** 覆盖彩光折射光斑浓度（0~1），缺省联动全局 `glassOptics.auroraIntensity`。 */
+    auroraIntensity?: number
   }>(),
   {
     surfaceOnly: false,
@@ -113,6 +117,8 @@ const props = withDefaults(
     optics: undefined,
     suspended: false,
     backdropRevision: 0,
+    auroraMode: false,
+    auroraIntensity: undefined,
   },
 )
 
@@ -136,12 +142,138 @@ let labHeld = false
 
 const fallbackStyle = computed(() => {
   const t = clamp(props.tint ?? CARD_DEFAULTS.tintLight, 0.05, 0.99)
-  const b = Math.max(0, props.blur ?? CARD_DEFAULTS.blur)
+  const b = Math.max(0, props.blur ?? glassOptics.cardFrost * 14)
   return {
     '--lg-card-tint': `${(t * 100).toFixed(1)}%`,
-    '--lg-card-blur': `${b}px`,
+    '--lg-card-blur': `${b.toFixed(1)}px`,
   }
 })
+
+/**
+ * 绘制「彩光折射」模式专属底层画布：
+ * - 100% 不透明亮瓷白底色彻底隔绝底层杂乱桌面与第三方窗口文字；
+ * - 叠加柔蓝紫 / 柔暖琥珀 / 柔青白 / 柔薰衣草光斑与贴边柔彩胶囊，
+ *   交由 WebGL2 径向边缘折弯 + 32-tap 螺旋磨砂 + 1.5× 饱和度真实折射出官网图 1 质感；
+ * - 中央叠柔白明净罩层，确保暗墨正文在任意彩光浓度下均保持高对比度锐利可读。
+ */
+function paintAuroraBackdrop(
+  back: CanvasRenderingContext2D,
+  padX: number,
+  effPadTop: number,
+  w: number,
+  h: number,
+  spareX: number,
+  padBottom: number,
+  intensity: number,
+  phase: number,
+): void {
+  const totalW = w + 2 * padX + spareX
+  const totalH = h + effPadTop + padBottom
+  const a = clamp(intensity, 0, 1)
+
+  // 1. 100% 实底亮瓷白基底（杜绝背后窗口文字穿透重影）
+  const baseGrad = back.createLinearGradient(-padX, -effPadTop, w + padX, h + padBottom)
+  baseGrad.addColorStop(0, '#f7faff')
+  baseGrad.addColorStop(0.5, '#f3f6fc')
+  baseGrad.addColorStop(1, '#f8f5fb')
+  back.fillStyle = baseGrad
+  back.fillRect(-padX, -effPadTop, totalW, totalH)
+
+  if (a > 0.01) {
+    const dx1 = Math.sin(phase) * w * 0.045
+    const dy1 = Math.cos(phase * 0.82) * h * 0.06
+    const dx2 = Math.cos(phase * 0.68) * w * 0.05
+    const dy2 = Math.sin(phase * 0.92) * h * 0.05
+    const maxSpan = Math.max(w, h)
+
+    const blobs: Array<{ x: number; y: number; r: number; c0: string; c1: string }> = [
+      // 左上柔蓝紫光斑
+      {
+        x: w * 0.14 + dx1,
+        y: h * 0.18 + dy1,
+        r: maxSpan * 0.58,
+        c0: `rgba(96, 165, 250, ${(0.58 * a).toFixed(3)})`,
+        c1: `rgba(129, 140, 248, ${(0.28 * a).toFixed(3)})`,
+      },
+      // 右上柔暖琥珀光斑
+      {
+        x: w * 0.86 - dx2,
+        y: h * 0.16 + dy2,
+        r: maxSpan * 0.54,
+        c0: `rgba(251, 191, 36, ${(0.46 * a).toFixed(3)})`,
+        c1: `rgba(251, 146, 60, ${(0.22 * a).toFixed(3)})`,
+      },
+      // 左下柔青白光斑
+      {
+        x: w * 0.26 - dx1,
+        y: h * 0.9 - dy2,
+        r: maxSpan * 0.56,
+        c0: `rgba(56, 189, 248, ${(0.5 * a).toFixed(3)})`,
+        c1: `rgba(45, 212, 191, ${(0.22 * a).toFixed(3)})`,
+      },
+      // 右下柔薰衣草光斑
+      {
+        x: w * 0.82 + dx2,
+        y: h * 0.88 - dy1,
+        r: maxSpan * 0.56,
+        c0: `rgba(167, 139, 250, ${(0.52 * a).toFixed(3)})`,
+        c1: `rgba(232, 121, 249, ${(0.24 * a).toFixed(3)})`,
+      },
+    ]
+
+    for (const blob of blobs) {
+      const grad = back.createRadialGradient(blob.x, blob.y, 0, blob.x, blob.y, Math.max(24, blob.r))
+      grad.addColorStop(0, blob.c0)
+      grad.addColorStop(0.52, blob.c1)
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      back.fillStyle = grad
+      back.fillRect(-padX, -effPadTop, totalW, totalH)
+    }
+
+    // 2. 贴近边缘的柔彩渐变胶囊带：让 WebGL2 径向斜面与轻微色散在上下左右边缘折射出通透流光
+    back.save()
+    back.lineCap = 'round'
+    const ribbonW = Math.max(8, Math.min(20, h * 0.3))
+    back.lineWidth = ribbonW
+
+    const topRibbon = back.createLinearGradient(0, 0, w, 0)
+    topRibbon.addColorStop(0, `rgba(99, 102, 241, ${(0.34 * a).toFixed(3)})`)
+    topRibbon.addColorStop(0.42, `rgba(56, 189, 248, ${(0.32 * a).toFixed(3)})`)
+    topRibbon.addColorStop(0.78, `rgba(251, 191, 36, ${(0.32 * a).toFixed(3)})`)
+    topRibbon.addColorStop(1, `rgba(192, 132, 252, ${(0.3 * a).toFixed(3)})`)
+    back.strokeStyle = topRibbon
+    back.beginPath()
+    back.moveTo(w * 0.06, Math.min(10, h * 0.14))
+    back.lineTo(w * 0.94, Math.min(10, h * 0.14))
+    back.stroke()
+
+    const bottomRibbon = back.createLinearGradient(0, h, w, h)
+    bottomRibbon.addColorStop(0, `rgba(56, 189, 248, ${(0.32 * a).toFixed(3)})`)
+    bottomRibbon.addColorStop(0.5, `rgba(167, 139, 250, ${(0.34 * a).toFixed(3)})`)
+    bottomRibbon.addColorStop(1, `rgba(251, 146, 60, ${(0.3 * a).toFixed(3)})`)
+    back.strokeStyle = bottomRibbon
+    back.beginPath()
+    back.moveTo(w * 0.08, h - Math.min(10, h * 0.14))
+    back.lineTo(w * 0.92, h - Math.min(10, h * 0.14))
+    back.stroke()
+    back.restore()
+
+    // 3. 中央洁净柔白保护晕：保证收起胶囊与展开列表正文锐利可读
+    const centerVeil = back.createRadialGradient(
+      w * 0.5,
+      h * 0.5,
+      Math.min(w, h) * 0.08,
+      w * 0.5,
+      h * 0.5,
+      Math.max(w, h) * 0.56,
+    )
+    centerVeil.addColorStop(0, 'rgba(255, 255, 255, 0.44)')
+    centerVeil.addColorStop(0.62, 'rgba(255, 255, 255, 0.16)')
+    centerVeil.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    back.fillStyle = centerVeil
+    back.fillRect(-padX, -effPadTop, totalW, totalH)
+  }
+}
 
 function mountCard(): void {
   unmountCard()
@@ -296,11 +428,19 @@ function mountCard(): void {
       const radialStrength = CARD_DEFAULTS.radialBase * refractScale
       const bendCurve = props.bendCurve ?? CARD_DEFAULTS.bendCurve
       const bendDepth = props.bendDepth ?? clamp(CARD_DEFAULTS.bendDepth * (opt.bevel / 54), 0.35, 1.15)
-      const saturation = props.saturation ?? CARD_DEFAULTS.saturation
+      const saturation = props.saturation ?? (props.auroraMode ? 1.56 : CARD_DEFAULTS.saturation)
       const blurPx =
-        props.blur !== undefined ? Math.max(0, props.blur) : Math.max(0, CARD_DEFAULTS.blur + opt.frost * 14)
+        props.blur !== undefined
+          ? Math.max(0, props.blur)
+          : Math.max(0, opt.cardFrost * 14 + opt.frost * 10)
+      const auroraLevel = clamp(props.auroraIntensity ?? opt.auroraIntensity, 0, 1)
       const tintCover = clamp(
-        props.tint ?? (darkGlass ? CARD_DEFAULTS.tintDark : CARD_DEFAULTS.tintLight),
+        props.tint ??
+          (props.auroraMode
+            ? 0.18 + (1 - auroraLevel) * 0.22 + opt.cardFrost * 0.14
+            : darkGlass
+              ? CARD_DEFAULTS.tintDark
+              : CARD_DEFAULTS.tintLight),
         0.04,
         0.99,
       )
@@ -387,6 +527,18 @@ function mountCard(): void {
         refraction: {
           paint: (back) => {
             back.translate(padX, effPadTop)
+            if (props.auroraMode) {
+              const target = back.canvas
+              const phaseBucket =
+                props.live && !reducedMotion.value ? Math.floor(performance.now() / 42) : 0
+              const phase = props.live && !reducedMotion.value ? phaseBucket * 0.018 : 0.65
+              const auroraKey = `aurora:${target.width}:${target.height}:${w}:${h}:${auroraLevel.toFixed(3)}:${phaseBucket}`
+              paintAuroraBackdrop(back, padX, effPadTop, w, h, spareX, padBottom, auroraLevel, phase)
+              const changed = auroraKey !== page.read
+              page.read = auroraKey
+              return changed
+            }
+
             const fill = rgbCss(surface)
             const recoloured = fill !== page.fill
             page.fill = fill
@@ -597,6 +749,9 @@ watch(enabled, (on) => {
 
 watch(
   () => [
+    glassOptics.glassBackdropMode,
+    glassOptics.cardFrost,
+    glassOptics.auroraIntensity,
     glassOptics.collapsedAlpha,
     glassOptics.expandedAlpha,
     glassOptics.refract,
@@ -618,9 +773,12 @@ watch(
     props.tone,
     props.suspended,
     props.moving,
+    props.auroraMode,
+    props.auroraIntensity,
+    props.live,
   ],
   () => {
-    repaintFn?.(false)
+    repaintFn?.(true)
   },
 )
 

@@ -1802,6 +1802,7 @@ pub fn run() {
             open_settings,
             close_settings,
             set_bar_size,
+            windows::set_bar_acrylic_backdrop,
             set_pop_size,
             start_bar_drag,
             set_category,

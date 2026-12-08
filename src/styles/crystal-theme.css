@@ -327,6 +327,64 @@
   opacity: calc(var(--crystal-expanded-alpha, 0.94) * 0.34);
 }
 
+/* ==================== 1b. 灵动岛玻璃底板「系统毛玻璃（acrylic）」通透覆盖（仅 crystal 主题） ==================== */
+/* Web 端用强毛玻璃滤镜实时预览浓淡；桌面端用极薄亮白雾层让位给 Windows 原生 DWM Acrylic，并保留 1px 高亮玻璃边缘与锐利深色文字 */
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'].shape-floating:not(.tucked),
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'].shape-floating.variant-standard.expanded,
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'].shape-split.variant-standard .is-split-card,
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'].shape-split .split-card {
+  background-color: rgba(248, 251, 255, calc(0.14 + var(--crystal-acrylic-alpha, 0.376) * 0.34));
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(246, 250, 255, 0.08) 54%,
+    rgba(226, 240, 255, 0.2) 100%
+  );
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.72),
+    0 0 0 1px rgba(15, 23, 42, 0.14),
+    0 12px 30px rgba(15, 23, 42, 0.11);
+}
+
+:root[data-theme='crystal'] .island-hit-area.desktop .island[data-crystal-backdrop='acrylic'].shape-floating:not(.tucked),
+:root[data-theme='crystal'] .island-hit-area.desktop .island[data-crystal-backdrop='acrylic'].shape-floating.variant-standard.expanded,
+:root[data-theme='crystal'] .island-hit-area.desktop .island[data-crystal-backdrop='acrylic'].shape-split.variant-standard .is-split-card,
+:root[data-theme='crystal'] .island-hit-area.desktop .island[data-crystal-backdrop='acrylic'].shape-split .split-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: rgba(248, 251, 255, 0.14);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.06) 54%,
+    rgba(232, 242, 255, 0.14) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.14),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.94),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.74);
+}
+
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'].shape-notch .liquid-skin .skin-fill,
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'].shape-split .island-top-shell.is-mothership .liquid-skin .skin-fill {
+  fill: rgba(248, 251, 255, calc(0.14 + var(--crystal-acrylic-alpha, 0.376) * 0.28));
+}
+
+:root[data-theme='crystal'] .island-hit-area.desktop .island[data-crystal-backdrop='acrylic'].shape-notch .liquid-skin .skin-fill,
+:root[data-theme='crystal'] .island-hit-area.desktop .island[data-crystal-backdrop='acrylic'].shape-split .island-top-shell.is-mothership .liquid-skin .skin-fill {
+  fill: rgba(248, 251, 255, 0.14);
+}
+
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .capsule-title,
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .capsule-sub,
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .mode-nav-btn,
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .app-label {
+  text-shadow: 0 0.5px 1px rgba(255, 255, 255, 0.55);
+}
+
 /* 流晶 split 缩颈拉断（stretch）过渡期间，隐藏上下各自阴影与 SVG 壳体，交由统一 SDF 画布无缝绘制液态颈部融汇 */
 :root[data-theme='crystal'] .island.shape-split.is-crystal-split-stretching .island-top-shell.is-mothership > .liquid-skin,
 :root[data-theme='crystal'] .island.shape-split.is-crystal-split-stretching .is-split-card > .liquid-skin,
