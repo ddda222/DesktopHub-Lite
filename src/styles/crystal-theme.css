@@ -271,6 +271,62 @@
 }
 
 /* 展开态同源丝纸焦散水光微层与收起态指针追光高光 */
+/* WebGL2 LiquidGlassCard 就绪后清除重复 CSS 背景与双层内描边，仅保留官网柔和双层外投影，避免脏灰叠影 */
+:root[data-theme='crystal'] .island.shape-floating[data-glass-card-ready]:not(.tucked) {
+  background-color: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow:
+    0 10px 26px rgba(15, 23, 42, 0.09),
+    0 20px 44px rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme='crystal'] .island.shape-floating.expanded[data-glass-card-ready]:not(.tucked) {
+  box-shadow:
+    0 16.5px 36px rgba(0, 0, 0, 0.09),
+    0 26.4px 55.9px rgba(0, 0, 0, 0.08);
+}
+
+:root[data-theme='crystal'] .island-hit-area.desktop .island.shape-floating[data-glass-card-ready]:not(.tucked) {
+  box-shadow: none;
+}
+
+/* 贴顶刘海与母舰就绪后由 LiquidGlassCard 承担底层折射与底色，LiquidSkin 仅保留 G1 连续外描边与内折射亮环 */
+:root[data-theme='crystal'] .island.shape-notch[data-glass-card-ready] > .liquid-skin,
+:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-glass-card-ready] > .liquid-skin {
+  z-index: 1;
+}
+
+:root[data-theme='crystal'] .island.shape-notch[data-glass-card-ready] > .liquid-skin .skin-fill,
+:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-glass-card-ready] > .liquid-skin .skin-fill {
+  fill: transparent !important;
+  fill-opacity: 0 !important;
+}
+
+/* 贴顶分层悬浮主卡就绪后卸除重复 CSS 背景，由 LiquidGlassCard 接管径向折射玻璃与轻盈柔影 */
+:root[data-theme='crystal'] .island.shape-split.variant-standard .is-split-card[data-glass-card-ready],
+:root[data-theme='crystal'] .island.shape-split .split-card[data-glass-card-ready] {
+  background-color: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow:
+    0 16.5px 36px rgba(0, 0, 0, 0.085),
+    0 26.4px 55.9px rgba(0, 0, 0, 0.075);
+}
+
+:root[data-theme='crystal'] .island-hit-area.desktop .island.shape-split.variant-standard .is-split-card[data-glass-card-ready],
+:root[data-theme='crystal'] .island-hit-area.desktop .island.shape-split .split-card[data-glass-card-ready] {
+  box-shadow: none;
+}
+
+/* GlassCard 就绪时丝纸焦散水光保持通透轻盈，与 WebGL2 边缘折射和谐共存 */
+:root[data-theme='crystal'] .island[data-glass-card-ready] > .island-crystal-caustic,
+:root[data-theme='crystal'] .island .is-split-card[data-glass-card-ready] > .island-crystal-caustic {
+  opacity: calc(var(--crystal-expanded-alpha, 0.94) * 0.34);
+}
+
 :root[data-theme='crystal'] .crystal-notch-clip-defs {
   position: absolute;
   width: 0;

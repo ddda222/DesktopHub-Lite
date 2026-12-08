@@ -1,0 +1,737 @@
+<script setup lang="ts">
+/**
+ * LiquidGlassCard — 忠实移植自官网 `glass-card.tsx` + `glass-layer.tsx` + `engine.ts` 的 Vue 3 液态玻璃卡片。
+ *
+ * 核心光学特性（严格对齐上游源码常数）：
+ * 1. 径向边缘折射（`bendMode: 'radial'` → `refraction.radial = 0.065 * scale`），
+ *    折射随 `(1 - d / (bendDepth * half))^bendCurve`（默认 `bendDepth: 0.7`, `bendCurve: 12`）向内衰减，
+ *    将边缘折射严格收束在玻璃轮廓附近，保证卡片中央文字始终锐利无重影；
+ * 2. 32-tap 螺旋磨砂（`engine.ts` 的 `frostedRadial` + FBO 降采样优化，默认 `blur = 3px`）+ `1.5×` 鲜活饱和度；
+ * 3. 与全局 `glassOptics`（收起底透度 / 展开底透度 / 8 项核心光学参数）实时联动；
+ * 4. 共享全局唯一 WebGL2 上下文（`getGlassEngine()`），静止自动停帧 0% GPU 休眠；
+ * 5. 支持双形态使用：
+ *    - 默认模式（`surfaceOnly = false`）：作为完整 `<LiquidGlassCard>` 容器渲染包裹层、CSS 柔影与插槽；
+ *    - 表面层模式（`surfaceOnly = true`）：直接作为宿主壳体（灵动岛 `.island` / `.island-top-shell` / `.is-split-card`）
+ *      的底层 WebGL2 玻璃膜，支持按实时宽高动态生成贴顶 G1 耳翼裁切路径，不改变宿主 DOM 布局。
+ */
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { buildNotchPath, type NotchAnchor } from '@/features/island/notchPath'
+import { drawAround, drawDom } from '@/lib/liquidGlass/vendor/dom-snapshot'
+import {
+  DESIGN_HEIGHT,
+  clamp,
+  getGlassEngine,
+  rgbCss,
+  surfaceColorOf,
+  type GlassEngine,
+  type GlassLens,
+  type GlassView,
+  type Rgb,
+} from '@/lib/liquidGlass/vendor/engine'
+import { acquireGlassTestLab, releaseGlassTestLab } from '@/lib/liquidGlass/lifecycle'
+import { glassOptics, resolveGlassOptics, type GlassOpticsConfig } from '@/lib/liquidGlass/opticsConfig'
+import { useCrystalThemeActive, useGlassReducedMotion } from '@/lib/liquidGlass/useGlassHost'
+
+/** 官网 `glass-card.tsx` 原始核心光学常数（作为基准倍率，支持外部与 opticsConfig 联动）。 */
+const CARD_DEFAULTS = {
+  radialBase: 0.065,
+  bendDepth: 0.7,
+  bendCurve: 12,
+  blur: 3,
+  frostMix: 1,
+  frostEdge: 1,
+  saturation: 1.5,
+  tintLight: 0.85,
+  tintDark: 0.62,
+  darkColor: [40 / 255, 40 / 255, 40 / 255] as Rgb,
+  borderWidth: 0.95,
+  outlineWidth: 0.85,
+} as const
+
+/** 画布尺寸步进增长单位，避免连续缩放期间每帧重建纹理。 */
+const GROW_STEP_Y = 24
+const GROW_STEP_X = 64
+
+const props = withDefaults(
+  defineProps<{
+    /** 仅作为宿主元素的 WebGL2 表面膜（挂载到父级壳体，不额外包裹内容）。 */
+    surfaceOnly?: boolean
+    /** 是否强制启用（例如在试验台非 crystal 主题下演示原味 GlassCard）。 */
+    forceEnable?: boolean
+    /** 显式禁用 WebGL2 玻璃渲染，保留宿主 CSS 样式。 */
+    disabled?: boolean
+    /** 覆盖透明底色遮罩比例（0~1）；缺省按浅/深色自动采用 0.85 / 0.62。 */
+    tint?: number
+    /** 覆盖背景磨砂半径（CSS px，默认 3；0 为纯清透无磨砂）。 */
+    blur?: number
+    /** 覆盖径向边缘折射倍率（默认跟随 `glassOptics.refract / 20`）。 */
+    refractionScale?: number
+    /** 覆盖边缘衰减曲线指数（默认 12）。 */
+    bendCurve?: number
+    /** 覆盖折射渗透深度比例（默认 0.7）。 */
+    bendDepth?: number
+    /** 覆盖透过玻璃的色彩饱和度（默认 1.5）。 */
+    saturation?: number
+    /** 背景元素持续动画时置为 true，每帧刷新背景快照。 */
+    live?: boolean
+    /** 跳过背景快照采样的 CSS 选择器（例如 `.island-hit-area` 防止灵动岛自采样重影）。 */
+    except?: string
+    /** 贴顶 G1 耳翼停靠锚点；传入时按实时尺寸生成零滞后 G1 耳翼裁切路径。 */
+    notchAnchor?: NotchAnchor | null
+    /** 显式圆角半径（px）；未传时自动读取宿主计算样式 `borderTopLeftRadius`。 */
+    radius?: number
+    /** 强制指定浅色/深色玻璃色调（auto 时自动检测背景亮度）。 */
+    tone?: 'auto' | 'light' | 'dark'
+    /** 为宿主尺寸补间预留快照余量（px），确保展开/收起过渡期间零重拍不卡顿。 */
+    slack?: number
+    /** 外部提示宿主正在执行几何动画，放宽快照重采样节流并追踪每帧尺寸。 */
+    moving?: boolean
+    /** 局部光学覆盖参数，缺省自动订阅全局 `glassOptics`。 */
+    optics?: Partial<GlassOpticsConfig>
+    /** 是否暂时挂起绘制（例如由 Popup 展开动画接管绘制期间，杜绝双层重叠）。 */
+    suspended?: boolean
+    /** 外部背景版本号（如切换预览壁纸明暗时递增，立即刷新底层折射图）。 */
+    backdropRevision?: number
+  }>(),
+  {
+    surfaceOnly: false,
+    forceEnable: false,
+    disabled: false,
+    tint: undefined,
+    blur: undefined,
+    refractionScale: undefined,
+    bendCurve: undefined,
+    bendDepth: undefined,
+    saturation: undefined,
+    live: false,
+    except: undefined,
+    notchAnchor: null,
+    radius: undefined,
+    tone: 'auto',
+    slack: 48,
+    moving: false,
+    optics: undefined,
+    suspended: false,
+    backdropRevision: 0,
+  },
+)
+
+const emit = defineEmits<{
+  ready: [value: boolean]
+}>()
+
+const rootRef = useTemplateRef<HTMLElement>('rootEl')
+const surfaceLayerRef = useTemplateRef<HTMLElement>('surfaceLayerEl')
+const canvasRef = useTemplateRef<HTMLCanvasElement>('canvasEl')
+const isCrystal = useCrystalThemeActive()
+const reducedMotion = useGlassReducedMotion()
+const webglReady = ref(false)
+
+/** 静态玻璃卡片即使开启「减弱动效」也保持清晰的静态折射，仅停止动态帧循环。 */
+const enabled = computed(() => (props.forceEnable || isCrystal.value) && !props.disabled)
+
+let teardown: (() => void) | null = null
+let repaintFn: ((forceSnapshot?: boolean) => void) | null = null
+let labHeld = false
+
+const fallbackStyle = computed(() => {
+  const t = clamp(props.tint ?? CARD_DEFAULTS.tintLight, 0.05, 0.99)
+  const b = Math.max(0, props.blur ?? CARD_DEFAULTS.blur)
+  return {
+    '--lg-card-tint': `${(t * 100).toFixed(1)}%`,
+    '--lg-card-blur': `${b}px`,
+  }
+})
+
+function mountCard(): void {
+  unmountCard()
+  if (!enabled.value) return
+  const canvas = canvasRef.value
+  const layerEl = surfaceLayerRef.value
+  const host = props.surfaceOnly ? layerEl?.parentElement ?? null : rootRef.value
+  const ctx = canvas?.getContext('2d')
+  if (!canvas || !host || !ctx) return
+
+  if (props.forceEnable && !labHeld) {
+    acquireGlassTestLab()
+    labHeld = true
+  }
+
+  const engine: GlassEngine | null = getGlassEngine()
+  if (!engine) return
+
+  let w = 0
+  let h = 0
+  let corner: number | null = null
+  let corners: [number, number, number, number] | null = null
+  let surface: Rgb = [0.95, 0.96, 0.98]
+  let darkGlass = false
+  let ready = false
+  let lastClipKey = ''
+
+  /** 背景 DOM 快照缓存（对齐上游 glass-layer.tsx 的 page 缓存策略，静止零开销、缩放零重绘）。 */
+  const page = {
+    canvas: document.createElement('canvas'),
+    ctx: null as CanvasRenderingContext2D | null,
+    key: '',
+    at: 0,
+    stale: true,
+    fill: '',
+    lx: 0,
+    ly: 0,
+    sx: 0,
+    sy: 0,
+    ex: 0,
+    ey: 0,
+    a: 1,
+    d: 1,
+    e: 0,
+    f: 0,
+    box: { left: 0, top: 0, right: 0, bottom: 0 },
+    read: '',
+    settleTimer: 0,
+  }
+
+  const shouldSkipEl = (el: Element): boolean => {
+    if (el === host || el === canvas || el === layerEl || el.hasAttribute('data-glass-skip')) return true
+    if (props.except && el.matches(props.except)) return true
+    return false
+  }
+
+  const syncNotchClip = (width: number, height: number) => {
+    if (!layerEl) return
+    if (!props.notchAnchor || width < 8 || height < 8) {
+      if (lastClipKey) {
+        lastClipKey = ''
+        layerEl.style.clipPath = ''
+      }
+      return
+    }
+    const key = `${props.notchAnchor}:${width.toFixed(1)}:${height.toFixed(1)}`
+    if (key === lastClipKey) return
+    lastClipKey = key
+    const expandRatio = clamp((height - 34) / 86, 0, 1)
+    const { fillPath } = buildNotchPath({
+      width,
+      height,
+      variant: 'standard',
+      anchor: props.notchAnchor,
+      expandRatio,
+      strokeInset: 0,
+    })
+    layerEl.style.clipPath = `path('${fillPath}')`
+  }
+
+  const readHostGeometry = () => {
+    w = host.offsetWidth
+    h = host.offsetHeight
+    syncNotchClip(w, h)
+    if (props.notchAnchor) {
+      // 贴顶 G1 轮廓由外层精确裁切，内部 WebGL2 玻璃底部维持自然圆角径向折射
+      const bottomR = Math.min(props.radius ?? (h > 64 ? 14 : 12), w / 2, h / 2)
+      corner = bottomR
+      corners = [0, 0, bottomR, bottomR]
+    } else if (typeof props.radius === 'number' && Number.isFinite(props.radius)) {
+      const clampedR = Math.max(0, props.radius)
+      corner = clampedR >= Math.min(w, h) / 2 - 0.5 ? null : clampedR
+      corners = null
+    } else {
+      const style = getComputedStyle(host)
+      const pxOf = (raw: string) => (raw.endsWith('%') ? (Math.min(w, h) * parseFloat(raw)) / 100 : parseFloat(raw) || 0)
+      const tl = pxOf(style.borderTopLeftRadius)
+      corner = tl >= Math.min(w, h) / 2 - 0.5 ? null : tl
+      const four: [number, number, number, number] = [
+        tl,
+        pxOf(style.borderTopRightRadius),
+        pxOf(style.borderBottomRightRadius),
+        pxOf(style.borderBottomLeftRadius),
+      ]
+      corners = corner !== null && four.some((r) => Math.abs(r - tl) > 0.01) ? four : null
+    }
+    const s = engine.resolveColor(surfaceColorOf(host.parentElement))
+    surface = [s[0], s[1], s[2]]
+    const lum = 0.2126 * surface[0] + 0.7152 * surface[1] + 0.0722 * surface[2]
+    darkGlass = props.tone === 'dark' ? true : props.tone === 'light' ? false : lum <= 0.45
+    const toneVal = darkGlass ? 'dark' : 'light'
+    if (host.dataset.glassTone !== toneVal) host.dataset.glassTone = toneVal
+  }
+
+  const view: GlassView = {
+    canvas,
+    ctx,
+    dirty: true,
+    visible: true,
+    button: false,
+    pull: false,
+    grow: 1,
+    step: () => {
+      if (props.suspended) return false
+      return (props.live || props.moving) && view.visible && !reducedMotion.value
+    },
+    lens: (refresh): GlassLens | null => {
+      if (props.suspended) return null
+      if (refresh || props.moving || w < 2 || h < 2) {
+        readHostGeometry()
+      }
+      if (w < 2 || h < 2) return null
+
+      const opt = resolveGlassOptics(props.optics)
+      const padX = 8
+      const padTop = 8
+      const padBottom = 8
+      const room = Math.max(0, props.slack)
+      const spareY = room > 0 ? (GROW_STEP_Y - ((Math.ceil(h) + padTop + padBottom) % GROW_STEP_Y)) % GROW_STEP_Y : 0
+      const spareX = room > 0 ? (GROW_STEP_X - ((Math.ceil(w) + 2 * padX) % GROW_STEP_X)) % GROW_STEP_X : 0
+      const effPadTop = padTop + spareY
+
+      const rect = host.getBoundingClientRect()
+      const sh = Math.max(24, h)
+      const unit = sh / DESIGN_HEIGHT
+      const radius = corner === null ? 999 : corner
+
+      const refractScale =
+        props.refractionScale !== undefined
+          ? Math.max(0, props.refractionScale)
+          : clamp(opt.refract / 20, 0, 2.4)
+      const radialStrength = CARD_DEFAULTS.radialBase * refractScale
+      const bendCurve = props.bendCurve ?? CARD_DEFAULTS.bendCurve
+      const bendDepth = props.bendDepth ?? clamp(CARD_DEFAULTS.bendDepth * (opt.bevel / 54), 0.35, 1.15)
+      const saturation = props.saturation ?? CARD_DEFAULTS.saturation
+      const blurPx =
+        props.blur !== undefined ? Math.max(0, props.blur) : Math.max(0, CARD_DEFAULTS.blur + opt.frost * 14)
+      const tintCover = clamp(
+        props.tint ?? (darkGlass ? CARD_DEFAULTS.tintDark : CARD_DEFAULTS.tintLight),
+        0.04,
+        0.99,
+      )
+      const specular = clamp(opt.specular, 0, 2.2)
+      const mirror = clamp(opt.mirror, 0, 2)
+      const caustic = clamp(opt.caustic, 0, 2.2)
+      const tintColor: Rgb = darkGlass ? CARD_DEFAULTS.darkColor : [1, 1, 1]
+
+      // 细微内亮边与外描边：保证白色壁纸与深色壁纸上均有干净克制的物理玻璃边界；贴顶耳翼由 LiquidSkin 描外边防重复
+      const borderCol: Rgb = [1, 1, 1]
+      const borderAlpha = props.notchAnchor
+        ? 0
+        : darkGlass
+          ? clamp(0.45 * specular, 0, 0.9)
+          : clamp(0.76 * specular, 0, 0.96)
+      const outlineCol: Rgb = darkGlass ? [0, 0, 0] : [15 / 255, 23 / 255, 42 / 255]
+      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? 0.2 : 0.11
+
+      return {
+        left: -padX - (props.surfaceOnly ? 0 : host.clientLeft),
+        top: -effPadTop - (props.surfaceOnly ? 0 : host.clientTop),
+        width: w + 2 * padX + spareX,
+        height: h + effPadTop + padBottom,
+        unit,
+        cx: padX + w / 2,
+        cy: effPadTop + h / 2,
+        hx: w / 2,
+        hy: h / 2,
+        radius,
+        corners: corners ?? undefined,
+        bodyX: 0,
+        bevel: Math.min(DESIGN_HEIGHT * 0.42, (Math.min(radius, w / 2, h / 2) / Math.max(unit, 0.05)) * 1.15),
+        band: DESIGN_HEIGHT * 0.16 * bendDepth,
+        shadow: 0,
+        shadowSoftness: 18,
+        shadowOffset: 8,
+        strength: Math.max(0.16 * specular, 0.01),
+        color: tintColor,
+        surface,
+        edgeClear: 0.18,
+        border: borderCol,
+        borderAlpha,
+        borderWidth: CARD_DEFAULTS.borderWidth,
+        outline: outlineAlpha > 0 ? { color: outlineCol, alpha: outlineAlpha, width: CARD_DEFAULTS.outlineWidth } : undefined,
+        cursorLight: false,
+        pointerLight: !props.surfaceOnly,
+        tune: {
+          rim: 0.92 * specular,
+          rimWidth: 1,
+          fresnel: 0.56 * specular,
+          inner: 0.16,
+          reflection: 0.54 * specular,
+          caustic: 0.28 * caustic,
+          mirror: 0.45 * mirror,
+          bendCurve,
+          bendDepth,
+          saturation,
+          frostEdge: CARD_DEFAULTS.frostEdge,
+        },
+        reflection:
+          mirror > 0.02
+            ? {
+                height: sh,
+                live: props.live,
+                paint: (around, reach) => {
+                  const r = host.getBoundingClientRect()
+                  const box = {
+                    left: r.left + (r.width - w) / 2 - padX,
+                    top: r.top + (r.height - h) / 2 - effPadTop,
+                    width: w + 2 * padX + spareX,
+                    height: h + effPadTop + padBottom,
+                  }
+                  drawAround(around, document.body, box, reach, {
+                    skip: shouldSkipEl,
+                    onStale: () => {
+                      page.stale = true
+                      view.dirty = true
+                      engine.wake()
+                    },
+                  })
+                },
+              }
+            : undefined,
+        refraction: {
+          paint: (back) => {
+            back.translate(padX, effPadTop)
+            const fill = rgbCss(surface)
+            const recoloured = fill !== page.fill
+            page.fill = fill
+            back.fillStyle = fill
+            back.fillRect(-padX, -effPadTop, w + 2 * padX + spareX, h + effPadTop + padBottom)
+
+            const r = host.getBoundingClientRect()
+            const lx = r.left + (r.width - w) / 2
+            const ly = r.top + (r.height - h) / 2
+            const target = back.canvas
+            const key = `${target.width}:${target.height}:${Math.round(lx * 2)}:${Math.round(ly * 2)}:${Math.round(scrollX)}:${Math.round(scrollY)}`
+            const now = performance.now()
+            if (!page.ctx) page.ctx = page.canvas.getContext('2d')
+
+            const region = {
+              left: lx - padX,
+              top: ly - effPadTop,
+              right: lx + w + padX + spareX,
+              bottom: ly + h + padBottom,
+            }
+            const dx = lx - page.lx + scrollX - page.sx
+            const dy = ly - page.ly + scrollY - page.sy
+            const at = back.getTransform()
+            const holds =
+              !props.live &&
+              page.ex + page.ey > 0 &&
+              at.a === page.a &&
+              at.d === page.d &&
+              dx - padX > page.box.left - 0.5 &&
+              dy - effPadTop > page.box.top - 0.5 &&
+              dx + w + padX + spareX < page.box.right + 0.5 &&
+              dy + h + padBottom < page.box.bottom + 0.5
+
+            const aged = now - page.at > (props.live ? 16 : 220)
+            const moved = key !== page.key
+            const again = !!page.ctx && (page.stale || (holds ? recoloured : moved || (!props.moving && aged)))
+
+            if (page.ctx && again) {
+              page.stale = false
+              page.key = key
+              page.at = now
+              page.lx = lx
+              page.ly = ly
+              page.sx = scrollX
+              page.sy = scrollY
+              const rx = props.live ? 0 : room
+              const ry = props.live ? 0 : room
+              const ex = Math.round(rx * at.a)
+              const ey = Math.round(ry * at.d)
+              page.ex = ex
+              page.ey = ey
+              page.a = at.a
+              page.d = at.d
+              page.e = at.e
+              page.f = at.f
+              page.box = {
+                left: -padX - rx,
+                top: -effPadTop - ry,
+                right: w + padX + spareX + rx,
+                bottom: h + padBottom + ry,
+              }
+              const reach = {
+                left: region.left - rx,
+                top: region.top - ry,
+                right: region.right + rx,
+                bottom: region.bottom + ry,
+              }
+              if (page.canvas.width !== target.width + 2 * ex || page.canvas.height !== target.height + 2 * ey) {
+                page.canvas.width = target.width + 2 * ex
+                page.canvas.height = target.height + 2 * ey
+              }
+              const pc = page.ctx
+              pc.setTransform(1, 0, 0, 1, 0, 0)
+              pc.clearRect(0, 0, page.canvas.width, page.canvas.height)
+              pc.setTransform(at.a, at.b, at.c, at.d, at.e + ex, at.f + ey)
+              drawDom(pc, document.body, {
+                origin: { left: lx, top: ly },
+                region: reach,
+                pinnedIn: region,
+                skip: shouldSkipEl,
+                onStale: () => {
+                  page.stale = true
+                  view.dirty = true
+                  engine.wake()
+                },
+              })
+            }
+
+            back.save()
+            back.setTransform(1, 0, 0, 1, 0, 0)
+            const kept = holds && !again
+            const ox = kept ? -Math.round(page.ex + page.a * dx + page.e - at.e) : -page.ex
+            const oy = kept ? -Math.round(page.ey + page.d * dy + page.f - at.f) : -page.ey
+            back.drawImage(page.canvas, ox, oy)
+            back.restore()
+
+            const read = `${target.width}:${target.height}:${ox}:${oy}`
+            const shifted = read !== page.read
+            page.read = read
+            return again || recoloured || shifted
+          },
+          refract: clamp(opt.refract, 0, 56),
+          magnify: clamp(opt.magnify * 0.4, 0, 0.12),
+          dispersion: clamp(opt.dispersion * 0.45, 0, 0.25),
+          blurCenter: 0.25,
+          blurEdge: 1.6,
+          frost: tintCover,
+          blur: blurPx,
+          blurMix: CARD_DEFAULTS.frostMix,
+          radial: radialStrength > 0.0005 ? radialStrength : undefined,
+        },
+        screenX: rect.left + rect.width / 2,
+        screenY: rect.top + rect.height / 2,
+      }
+    },
+    drawn: () => {
+      if (!ready) {
+        ready = true
+        webglReady.value = true
+        host.dataset.glassCardReady = ''
+        emit('ready', true)
+      }
+    },
+    lost: () => {
+      ready = false
+      webglReady.value = false
+      delete host.dataset.glassCardReady
+      emit('ready', false)
+    },
+  }
+
+  const repaint = (forceSnapshot = false) => {
+    if (forceSnapshot) page.stale = true
+    view.dirty = true
+    view.repaint = true
+    engine.wake()
+  }
+  repaintFn = repaint
+
+  const ro = new ResizeObserver(() => {
+    view.dirty = true
+    engine.wake()
+  })
+  ro.observe(host)
+
+  const io = new IntersectionObserver(([entry]) => {
+    view.visible = entry?.isIntersecting ?? true
+    if (view.visible) {
+      view.dirty = true
+      engine.wake()
+    }
+  })
+  io.observe(host)
+
+  const onScroll = () => {
+    page.stale = true
+    view.repaint = true
+    engine.wake()
+  }
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true })
+
+  // 监听预览台深浅壁纸切换（`.preview.dark` 类变化），毫秒级刷新背景折射图
+  const previewRoot = host.closest('.preview')
+  let previewMo: MutationObserver | null = null
+  if (previewRoot) {
+    previewMo = new MutationObserver(() => {
+      page.stale = true
+      view.dirty = true
+      view.repaint = true
+      engine.wake()
+    })
+    previewMo.observe(previewRoot, { attributes: true, attributeFilter: ['class'] })
+  }
+
+  engine.add(view)
+  engine.wake()
+
+  teardown = () => {
+    clearTimeout(page.settleTimer)
+    ro.disconnect()
+    io.disconnect()
+    previewMo?.disconnect()
+    window.removeEventListener('scroll', onScroll, { capture: true })
+    engine.remove(view)
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    if (layerEl) layerEl.style.clipPath = ''
+    delete host.dataset.glassCardReady
+    delete host.dataset.glassTone
+    webglReady.value = false
+    emit('ready', false)
+    repaintFn = null
+  }
+}
+
+function unmountCard(): void {
+  teardown?.()
+  teardown = null
+  if (labHeld) {
+    releaseGlassTestLab()
+    labHeld = false
+  }
+}
+
+watch(enabled, (on) => {
+  if (on) mountCard()
+  else unmountCard()
+})
+
+watch(
+  () => [
+    glassOptics.collapsedAlpha,
+    glassOptics.expandedAlpha,
+    glassOptics.refract,
+    glassOptics.dispersion,
+    glassOptics.mirror,
+    glassOptics.specular,
+    glassOptics.bevel,
+    glassOptics.magnify,
+    glassOptics.frost,
+    glassOptics.caustic,
+    props.tint,
+    props.blur,
+    props.refractionScale,
+    props.bendCurve,
+    props.bendDepth,
+    props.saturation,
+    props.radius,
+    props.notchAnchor,
+    props.tone,
+    props.suspended,
+    props.moving,
+  ],
+  () => {
+    repaintFn?.(false)
+  },
+)
+
+watch(
+  () => props.backdropRevision,
+  () => {
+    repaintFn?.(true)
+  },
+)
+
+onMounted(() => {
+  if (enabled.value) mountCard()
+})
+
+onBeforeUnmount(unmountCard)
+
+defineExpose({
+  repaint: (forceSnapshot = true) => repaintFn?.(forceSnapshot),
+  ready: webglReady,
+})
+</script>
+
+<template>
+  <div
+    v-if="surfaceOnly"
+    ref="surfaceLayerEl"
+    class="lg-card-surface-layer"
+    :class="{ 'is-suspended': suspended }"
+    aria-hidden="true"
+  >
+    <canvas ref="canvasEl" class="lg-card-canvas is-surface-only" aria-hidden="true" />
+  </div>
+  <div
+    v-else
+    ref="rootEl"
+    class="lg-card"
+    :class="{ 'is-ready': webglReady }"
+    :style="fallbackStyle"
+    data-glass-host=""
+  >
+    <canvas ref="canvasEl" class="lg-card-canvas" aria-hidden="true" />
+    <span class="lg-card-shadow" aria-hidden="true" />
+    <div class="lg-card-content">
+      <slot />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.lg-card {
+  position: relative;
+  isolation: isolate;
+  border-radius: 24px;
+  background: color-mix(in srgb, #ffffff var(--lg-card-tint, 85%), transparent);
+  backdrop-filter: blur(var(--lg-card-blur, 3px)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--lg-card-blur, 3px)) saturate(150%);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  color: #141923;
+}
+
+.lg-card[data-glass-tone='dark'] {
+  background: color-mix(in srgb, #282828 var(--lg-card-tint, 62%), transparent);
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #f8fafc;
+}
+
+.lg-card.is-ready,
+.lg-card[data-glass-card-ready] {
+  background: transparent !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.lg-card-surface-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  overflow: hidden;
+  transition: opacity 80ms ease;
+}
+
+.lg-card-surface-layer.is-suspended {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.lg-card-canvas {
+  position: absolute;
+  z-index: 0;
+  max-width: none;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+}
+
+.lg-card-shadow {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    0 16.5px 36px rgba(0, 0, 0, 0.08),
+    0 26.4px 55.9px rgba(0, 0, 0, 0.08);
+}
+
+.lg-card-content {
+  position: relative;
+  z-index: 1;
+}
+</style>

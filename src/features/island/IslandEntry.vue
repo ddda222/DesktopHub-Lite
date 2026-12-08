@@ -62,6 +62,7 @@ import IslandNavRail from './components/IslandNavRail.vue'
 import IslandAppLauncher from './components/IslandAppLauncher.vue'
 import IslandContextMenu from './components/IslandContextMenu.vue'
 import CrystalCausticBackdrop from '@/components/liquid/CrystalCausticBackdrop.vue'
+import LiquidGlassCard from '@/components/liquid/LiquidGlassCard.vue'
 import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liquid/IslandLiquidChargeFill.vue'
 import { buildNotchPath } from './notchPath'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
@@ -149,6 +150,15 @@ const dark = ref(isDarkTheme())
 const variant = ref<IslandVariant>(resolveVariant())
 const telemetry = computed(() => variant.value === 'telemetry')
 const isCrystal = computed(() => state.settings.theme === 'crystal')
+/** 流晶 GlassCard 实时双态底透度（收起态轻盈显折弯，展开态高对比保可读，毫秒级联动设置页光学微调）。 */
+const crystalMainTint = computed(() =>
+  expanded.value
+    ? Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
+    : Math.min(0.96, Math.max(0.14, glassOptics.collapsedAlpha * 0.88))
+)
+const crystalExpandedTint = computed(() =>
+  Math.min(0.99, Math.max(0.5, glassOptics.expandedAlpha * 0.96))
+)
 /** 仅在流晶主题展开且未收线时挂载丝纸焦散水光微层；收起态/细线态彻底卸载，0% GPU 占用。 */
 const showCrystalExpandedCaustic = computed(() => isCrystal.value && expanded.value && !tucked.value)
 const crystalNotchClipPath = computed(() => {
@@ -703,6 +713,18 @@ onBeforeUnmount(() => {
         :data-nav-layout="islandNavLayout"
         :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
       >
+        <!-- 流晶（crystal）一体壳层真 WebGL2 GlassCard（radial 边缘折射 + 32-tap 螺旋磨砂 + 1.5x 饱和度） -->
+        <LiquidGlassCard
+          v-if="isCrystal && !isSplit && !tucked"
+          surface-only
+          tone="light"
+          :tint="crystalMainTint"
+          :radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"
+          :notch-anchor="isNotch ? notchAnchor : null"
+          :moving="geometryMoving || pageSwitching"
+          :slack="64"
+          except=".island-hit-area"
+        />
         <LiquidSkin
           v-if="!isSplit"
           :width="topShellWidth"
@@ -789,6 +811,18 @@ onBeforeUnmount(() => {
           class="island-top-shell"
           :class="{ 'is-mothership': isSplit, 'is-mothership-expanded': isSplit && expanded && !blockingApproval }"
         >
+          <!-- 流晶（crystal）贴顶分层母舰真 WebGL2 GlassCard（按实时 G1 耳翼精确裁切） -->
+          <LiquidGlassCard
+            v-if="isCrystal && isSplit && !tucked"
+            surface-only
+            tone="light"
+            :tint="crystalMainTint"
+            :radius="topEarMetrics.bottomCorner"
+            :notch-anchor="notchAnchor"
+            :moving="geometryMoving || pageSwitching"
+            :slack="48"
+            except=".island-hit-area"
+          />
           <LiquidSkin
             v-if="isSplit"
             :width="topShellWidth"
@@ -924,6 +958,17 @@ onBeforeUnmount(() => {
           class="island-body-shell"
           :class="{ 'is-split-card': isSplit, 'is-split-hidden': isSplit && !splitCardVisible }"
         >
+          <!-- 流晶（crystal）贴顶分层下方独立悬浮主卡真 WebGL2 GlassCard -->
+          <LiquidGlassCard
+            v-if="isCrystal && isSplit && splitCardVisible && !tucked"
+            surface-only
+            tone="light"
+            :tint="crystalExpandedTint"
+            :radius="floatingShellRadius[variant]"
+            :moving="geometryMoving || pageSwitching"
+            :slack="64"
+            except=".island-hit-area"
+          />
           <LiquidSkin
             v-if="isSplit"
             :width="layout.splitCardWidth.value"
