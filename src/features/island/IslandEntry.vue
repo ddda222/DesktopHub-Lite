@@ -771,6 +771,8 @@ onBeforeUnmount(() => {
           :card-shell-el="cardShellEl"
           :card-radius="floatingShellRadius[variant]"
           :motion-mode="motionMode"
+          :aurora-mode="isCrystalAurora"
+          :aurora-intensity="glassOptics.auroraIntensity"
           @animating-change="crystalSplitStretching = $event"
           @settled="geometry.onCrystalSplitStretchSettled($event)"
         />

@@ -230,13 +230,18 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
     const p = spring.x
     const far = clamp(p)
 
-    // 展开期纵向领先倾泻、横向跟进；收起期采用对称上提曲线（高度率先收回、宽度柔和跟进），
-    // 彻底消除收起中段“宽度先缩而高度拖着纯白肚皮”的几何错拍。
+    // 展开期纵向领先倾泻、横向跟进（rail 竖轨布局加快横向起步，确保左轨在第 1~2 帧即进入可视壳体）；
+    // 收起期采用对称上提曲线（高度率先收回、宽度柔和跟进），彻底消除“宽度先缩而高度拖着纯白肚皮”。
     let py: number
     let px: number
     if (goal === 1) {
       py = p >= 1 ? p : 1 - (1 - Math.max(p, 0)) ** cfg.lead
-      px = p >= 1 ? p : Math.max(p, 0) ** cfg.follow
+      px =
+        p >= 1
+          ? p
+          : t.railEl
+            ? 1 - (1 - Math.max(p, 0)) ** 1.18
+            : Math.max(p, 0) ** cfg.follow
     } else {
       const clampedP = Math.max(p, 0)
       py = clampedP ** Math.min(1.5, Math.max(1.35, cfg.lead * 0.85))
@@ -261,27 +266,27 @@ export function createCrystalMenuGrowController(): CrystalMenuGrowController {
 
     // 胶囊文字单一几何状态机：
     // - 展开起步（far: 0→0.14）快速让位；
-    // - 收起期间严格锁定真实剩余高度 extraH：只要壳体比收起胶囊高出 >18px 就绝对不提前露黑胶囊，
-    //   仅在最后 extraH 18px→0px 壳体已紧贴胶囊高度时平滑浮现，杜绝“顶黑胶囊下挂纯白空卡”。
+    // - 收起期间在 extraH 54px→12px 区间平滑淡入并在 extraH<=12px 达 1.0，与内容退场（40px→8px）无死区交叉衔接，
+    //   彻底消除 height=55~70px（125~187ms）时的无字浅白盒与无字白条。
     if (t.capsuleTextEl) {
       const capOpacity =
         goal === 1
           ? clamp(1 - smooth(0.0, 0.14, far))
-          : clamp(1 - smooth(0, 18, extraH))
-      const capBlur = Math.min(2.2, MENU.labelBlur * 0.55) * (1 - capOpacity)
+          : clamp(1 - smooth(12, 54, extraH))
+      const capBlur = Math.min(2.0, MENU.labelBlur * 0.5) * (1 - capOpacity)
       t.capsuleTextEl.style.opacity = capOpacity.toFixed(3)
       t.capsuleTextEl.style.filter = capBlur >= 0.35 ? `blur(${capBlur.toFixed(2)}px)` : ''
     }
 
     // 核心视觉铁律：只要壳体仍明显高于收起胶囊，展开内容绝不允许变透明留下纯白空板。
     // - 展开（goal=1）：从起步即以 0.50 起显，在 far 0→0.26 内迅速清晰至 1.0（外壳自带圆角+overflow:hidden自然裁切）；
-    // - 收起（goal=0）：严格锁定 extraH：当 extraH >= 26px 时保持 1.0→0.68 高可见度随壳体收拢，
-    //   仅在最后 extraH 26px→4px 壳体已收拢接近胶囊高度时才平滑淡出至 0 并与胶囊交接。
+    // - 收起（goal=0）：严格锁定 extraH：当 extraH >= 40px 时保持 1.0→0.68 高可见度随壳体收拢，
+    //   在 extraH 40px→8px 区间平滑淡出至 0，与 54px→12px 淡入的收起胶囊形成无空窗交叉淡化。
     const openFollows = 0.5 + 0.5 * smooth(0.0, 0.26, far)
     const closeFollows =
-      extraH >= 26
-        ? 0.68 + 0.32 * smooth(26, 200, extraH)
-        : 0.68 * smooth(4, 26, extraH)
+      extraH >= 40
+        ? 0.68 + 0.32 * smooth(40, 200, extraH)
+        : 0.68 * smooth(8, 40, extraH)
     contentOut = goal === 0 ? closeFollows : openFollows
     const blurScale = Math.min(1.8, cfg.contentBlur * 0.45)
     const contentBlur = contentOut > 0 && contentOut < 0.995 ? blurScale * (1 - contentOut) : 0

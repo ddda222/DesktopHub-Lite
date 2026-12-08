@@ -54,6 +54,10 @@ const props = defineProps<{
   cardRadius: number
   /** 当前动效节奏（与设置页 5 项动效节奏联动）。 */
   motionMode: MotionMode
+  /** 是否开启彩光折射底板（与静态 LiquidGlassCard 保持一致，消除收起态先闪白再切回彩光流晶的底色跳变）。 */
+  auroraMode?: boolean
+  /** 彩光折射光斑浓度（0~1）。 */
+  auroraIntensity?: number
 }>()
 
 const emit = defineEmits<{
@@ -256,26 +260,26 @@ function mountStretch(): void {
     const tune = stretchTune.value
     const scaledDt = Math.min(dt, 0.04) * (goal === 1 ? tune.openPace : tune.closePace)
 
-    // 关闭阶段直接启动即时连续回吸（零尾部停顿、零纯白白舌）：
+    // 关闭阶段直接启动干脆利落的连续回吸（~105ms 前完全没入母舰，彻底消除 F2 125~140ms 底部 15~20px 残留白舌）：
     // 卡片从第 1 帧立即向上紧贴母舰并连续压收回吸；内容可见度直接锁定真实探出高度 lastStickOutPx，
-    // 只要卡片仍在母舰底沿下方探出 >18px 就保持 1.0→0.68 清晰可见，探出 <=2.5px 立即干净收口。
+    // 只要卡片仍在母舰底沿下方探出 >18px 就保持 1.0→0.68 清晰可见，探出 <=4.5px 立即干净收口交回静态 GlassCard。
     if (goal === 0) {
-      const closeOmega = props.motionMode === 'focus' ? 18.5 : props.motionMode === 'bounce' ? 14.2 : 16.0
-      const m1 = stepSpring(open, 0, { omega: closeOmega, zeta: 0.96 }, scaledDt)
-      const reattach = open.x < 0.88 && open.x > 0.04
+      const closeOmega = props.motionMode === 'focus' ? 28 : props.motionMode === 'bounce' ? 22 : 25
+      const m1 = stepSpring(open, 0, { omega: closeOmega, zeta: 0.98 }, scaledDt)
+      const reattach = open.x < 0.88 && open.x > 0.05
       const m2 = stepSpring(
         bridge,
         reattach ? 1 : 0,
-        reattach ? { omega: 24, zeta: 1 } : LET_GO,
+        reattach ? { omega: 26, zeta: 1 } : LET_GO,
         scaledDt,
       )
-      const m3 = stepSpring(recoil, 0, { omega: 16, zeta: 0.95 }, scaledDt)
+      const m3 = stepSpring(recoil, 0, { omega: 18, zeta: 0.96 }, scaledDt)
       if (!wasJoined && joined) {
-        recoil.v += 1.6
+        recoil.v += 1.2
       }
       wasJoined = joined
 
-      if ((!m1 && !m2 && !m3) || open.x <= 0.012 || (hasPainted && lastStickOutPx <= 2.5)) {
+      if ((!m1 && !m2 && !m3) || open.x <= 0.018 || (hasPainted && lastStickOutPx <= 4.5)) {
         finishTransition(false)
         return false
       }
@@ -432,8 +436,9 @@ function mountStretch(): void {
       const W = Math.max(32, R - L)
       const H = Math.max(32, B - T)
 
-      const collapsedTint = clamp(glassOptics.collapsedAlpha * 0.88, 0.14, 0.96)
-      const expandedTint = clamp(glassOptics.expandedAlpha * 0.96, 0.5, 0.99)
+      const isAurora = Boolean(props.auroraMode)
+      const collapsedTint = isAurora ? 0.2 : clamp(glassOptics.collapsedAlpha * 0.88, 0.14, 0.96)
+      const expandedTint = isAurora ? 0.24 : clamp(glassOptics.expandedAlpha * 0.96, 0.5, 0.99)
       const specular = clamp(glassOptics.specular, 0, 2.2)
       const blurPx = Math.max(0, 3.5 + glassOptics.frost * 14)
       const refractPx = clamp(glassOptics.refract * 1.45, 8, 56)
@@ -516,6 +521,34 @@ function mountStretch(): void {
             : undefined,
         refraction: {
           paint: (back) => {
+            if (isAurora) {
+              // 彩光折射模式同源底层柔彩光斑：与静态 LiquidGlassCard 完全无缝衔接，彻底消除收起态胶囊先闪纯白再切回彩光流晶的跳变
+              const alpha = clamp(props.auroraIntensity ?? glassOptics.auroraIntensity, 0, 1)
+              const baseGrad = back.createLinearGradient(0, 0, W, H)
+              baseGrad.addColorStop(0, '#f7faff')
+              baseGrad.addColorStop(0.5, '#f3f6fc')
+              baseGrad.addColorStop(1, '#f8f5fb')
+              back.fillStyle = baseGrad
+              back.fillRect(0, 0, W, H)
+              if (alpha > 0.01) {
+                const span = Math.max(W, H)
+                const blobs = [
+                  { x: W * 0.18, y: H * 0.22, r: span * 0.45, c0: `rgba(96, 165, 250, ${(0.52 * alpha).toFixed(3)})`, c1: `rgba(129, 140, 248, ${(0.24 * alpha).toFixed(3)})` },
+                  { x: W * 0.84, y: H * 0.2, r: span * 0.42, c0: `rgba(251, 191, 36, ${(0.42 * alpha).toFixed(3)})`, c1: `rgba(251, 146, 60, ${(0.2 * alpha).toFixed(3)})` },
+                  { x: W * 0.28, y: H * 0.84, r: span * 0.44, c0: `rgba(56, 189, 248, ${(0.45 * alpha).toFixed(3)})`, c1: `rgba(45, 212, 191, ${(0.2 * alpha).toFixed(3)})` },
+                  { x: W * 0.8, y: H * 0.82, r: span * 0.44, c0: `rgba(167, 139, 250, ${(0.46 * alpha).toFixed(3)})`, c1: `rgba(232, 121, 249, ${(0.22 * alpha).toFixed(3)})` },
+                ]
+                for (const bl of blobs) {
+                  const g = back.createRadialGradient(bl.x, bl.y, 0, bl.x, bl.y, Math.max(24, bl.r))
+                  g.addColorStop(0, bl.c0)
+                  g.addColorStop(0.55, bl.c1)
+                  g.addColorStop(1, 'rgba(255, 255, 255, 0)')
+                  back.fillStyle = g
+                  back.fillRect(0, 0, W, H)
+                }
+              }
+              return true
+            }
             const fill = rgbCss(surface)
             const recoloured = fill !== page.fill
             page.fill = fill
@@ -605,8 +638,8 @@ function mountStretch(): void {
     } else if (!running) {
       open.x = 1
       lastStickOutPx = props.cardShellEl?.offsetHeight || 240
-      // 给关闭首帧注入清晰向上初速度，确保第 1 帧立即启动连续压收回吸，零滞留白板
-      open.v = -3.0
+      // 给关闭首帧注入清晰向上初速度，确保卡片在 ~105ms 前完全没入母舰，杜绝 125~140ms 底部白舌残留
+      open.v = -5.2
       bridge.x = 0.15
       bridge.v = 0
       recoil.x = recoil.v = 0

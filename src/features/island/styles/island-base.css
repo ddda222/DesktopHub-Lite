@@ -126,6 +126,11 @@
   box-shadow: none !important;
   clip-path: none !important;
 }
+/* 贴顶刘海展开/收起过渡期间，将内部顶栏与正文层严格裁切在左右融合耳翼内侧，杜绝右侧 × 按钮探出刘海耳缘轮廓外。 */
+.island.shape-notch.is-crystal-grow-animating > .island-top-shell,
+.island.shape-notch.is-crystal-grow-animating > .island-body-shell {
+  clip-path: inset(0px var(--ear-right) 0px var(--ear-left) round 0px 0px 14px 14px);
+}
 .island.shape-split {
   width: var(--split-outer-width);
   height: auto;

@@ -14,6 +14,9 @@
   cursor: grab; touch-action: none; user-select: none;
   transition: height var(--geometry-time) var(--height-ease, var(--geometry-ease)), opacity 110ms ease-out 40ms;
 }
+.island.is-crystal-grow-animating .capsule {
+  transition: none;
+}
 .island .capsule-bar.has-quick-code .capsule { flex: 1; width: auto; margin: 0; justify-content: flex-start; min-width: 0; overflow: hidden; }
 .island .capsule:active { transform: none; }
 /* 胶囊焦点环限制在胶囊自身：圆角内描边，避免展开后被画成横贯面板的方框。 */
@@ -1082,9 +1085,12 @@
   z-index: 14;
   transition: opacity 120ms ease;
 }
-.island:not(.expanded) .mode-nav.is-rail {
+.island:not(.expanded):not(.is-crystal-grow-animating):not(.is-crystal-split-stretching) .mode-nav.is-rail {
   opacity: 0;
   pointer-events: none;
+}
+:root[data-theme='crystal'] .island .mode-nav.is-rail {
+  transition: none;
 }
 .island .mode-nav.is-rail button {
   position: relative;
