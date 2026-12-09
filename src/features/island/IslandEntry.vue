@@ -68,11 +68,13 @@ import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liqu
 import { buildNotchPath } from './notchPath'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 import {
+  CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
   clampBackdropToneSampleRect,
   desktopBackdropRevision,
   kickDesktopBackdropCapture,
   notifyDesktopBackdropToneChanged,
   resolveBackdropToneWithHysteresis,
+  stabilizeBackdropCaptureRect,
   sampleDesktopBackdropLuma,
   startDesktopBackdropLoop,
   stopDesktopBackdropLoop,
@@ -729,7 +731,13 @@ function resolveCrystalCaptureRegion(): DesktopBackdropRect | null {
     if (r.bottom > bottom) bottom = r.bottom
   }
   if (!Number.isFinite(left) || right - left < 8 || bottom - top < 8) return null
-  return { left, top, width: right - left, height: bottom - top }
+  // 抓帧高度恒定覆盖展开态最大包络（不随矮页收缩），切高页时底部像素早已在帧内就绪，
+  // 避免新撑出的底部区域在等下一帧 Rust 回传的 100~250ms 里露出宿主浅色底。
+  return stabilizeBackdropCaptureRect(
+    { left, top, width: right - left, height: bottom - top },
+    CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
+    window.screen?.availHeight ?? Number.POSITIVE_INFINITY,
+  )
 }
 
 // 仅在「流晶」主题且选择「桌面折射」模式、且灵动岛可见未收线时启动路线 1B Magnification API 穿透抓帧；

@@ -14,7 +14,7 @@ import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 
 const HEADER_BYTES = 28
 const DEFAULT_PAD_CSS = 24
-const DEFAULT_MAX_EDGE = 560
+const DEFAULT_MAX_EDGE = 768
 
 /** 流晶桌面折射自适应前景极性：light = 浅底深墨字；dark = 深底高对比亮白字。 */
 export type CrystalBackdropTone = 'light' | 'dark'
@@ -51,6 +51,134 @@ export interface DesktopBackdropRect {
   top: number
   width: number
   height: number
+}
+
+/**
+ * 桌面折射抓帧的稳定最小高度（CSS px）。
+ *
+ * 灵动岛各页展开态最大包络实测约 522 CSS（应用 375 / 剪贴板 522）。
+ * 若抓帧区域高度跟随当前页收缩，从矮页切到高页的瞬间，卡片向下新撑出的
+ * 底部像素不在上一帧纹理内：WebGL 底图该区域仍为透明，会露出宿主的浅色
+ * 玻璃底，形成 100~250ms 的白色底块/白晕，直到下一次 Rust 抓帧回传。
+ * 因此抓帧高度恒定取「展开态最大高度 + 余量」，矮页时不收缩，高页增长
+ * 始终落在已就绪的桌面像素内。
+ */
+export const CRYSTAL_CAPTURE_MIN_HEIGHT_CSS = 640
+
+/** 将抓帧矩形的高度抬升到稳定下限（不缩小当前高度，且不越过屏幕底沿）。 */
+export function stabilizeBackdropCaptureRect(
+  rect: DesktopBackdropRect,
+  minHeight: number = CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
+  maxBottom: number = Number.POSITIVE_INFINITY,
+): DesktopBackdropRect {
+  if (!(rect.width > 0) || !(rect.height > 0) || !(minHeight > 0)) return rect
+  const room = maxBottom - rect.top
+  const target = Number.isFinite(room) && room > 0 ? Math.min(minHeight, room) : minHeight
+  if (rect.height >= target) return rect
+  return { ...rect, height: target }
+}
+
+/** 纹理边缘延展的一次绘制：把帧的最外行/列拉伸到未覆盖区域，严禁露白或回绕。 */
+export interface BackdropEdgeFill {
+  sx: number
+  sy: number
+  sw: number
+  sh: number
+  dx: number
+  dy: number
+  dw: number
+  dh: number
+}
+
+export interface BackdropPaintFrame {
+  destX: number
+  destY: number
+  destW: number
+  destH: number
+  pixelWidth: number
+  pixelHeight: number
+}
+
+export interface BackdropPaintCanvas {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/**
+ * 纯函数：计算「帧未覆盖的画布区域」如何用帧的最外行/列（CLAMP_TO_EDGE 语义）补齐。
+ * 卡片高度瞬增超过旧帧高度时，底部缺口会用帧底行真实桌面像素延展，而不是透明/白色。
+ */
+export function computeBackdropEdgeFills(
+  frame: BackdropPaintFrame,
+  canvas: BackdropPaintCanvas,
+): BackdropEdgeFill[] {
+  const fills: BackdropEdgeFill[] = []
+  if (
+    !(frame.destW > 0) ||
+    !(frame.destH > 0) ||
+    frame.pixelWidth < 1 ||
+    frame.pixelHeight < 1 ||
+    !(canvas.right > canvas.left) ||
+    !(canvas.bottom > canvas.top)
+  ) {
+    return fills
+  }
+  const frameRight = frame.destX + frame.destW
+  const frameBottom = frame.destY + frame.destH
+  if (frame.destY > canvas.top) {
+    const dh = Math.ceil(frame.destY - canvas.top) + 1
+    fills.push({
+      sx: 0,
+      sy: 0,
+      sw: frame.pixelWidth,
+      sh: Math.max(1, Math.min(2, frame.pixelHeight)),
+      dx: frame.destX,
+      dy: canvas.top,
+      dw: frame.destW,
+      dh,
+    })
+  }
+  if (frameBottom < canvas.bottom) {
+    const sy = Math.max(0, frame.pixelHeight - 2)
+    fills.push({
+      sx: 0,
+      sy,
+      sw: frame.pixelWidth,
+      sh: frame.pixelHeight - sy,
+      dx: frame.destX,
+      dy: frameBottom,
+      dw: frame.destW,
+      dh: canvas.bottom - frameBottom,
+    })
+  }
+  if (frame.destX > canvas.left) {
+    fills.push({
+      sx: 0,
+      sy: 0,
+      sw: Math.max(1, Math.min(2, frame.pixelWidth)),
+      sh: frame.pixelHeight,
+      dx: canvas.left,
+      dy: canvas.top,
+      dw: frame.destX - canvas.left,
+      dh: canvas.bottom - canvas.top,
+    })
+  }
+  if (frameRight < canvas.right) {
+    const sx = Math.max(0, frame.pixelWidth - 2)
+    fills.push({
+      sx,
+      sy: 0,
+      sw: frame.pixelWidth - sx,
+      sh: frame.pixelHeight,
+      dx: frameRight,
+      dy: canvas.top,
+      dw: canvas.right - frameRight,
+      dh: canvas.bottom - canvas.top,
+    })
+  }
+  return fills
 }
 
 /**
@@ -403,24 +531,26 @@ export function paintDesktopBackdropRegion(
   const destW = frame.cssWidth
   const destH = frame.cssHeight
 
-  // 先用边缘拉伸填充整个外扩余量区域，避免屏幕顶沿 y=0 处 padTop 超出捕获框留下透明边
+  // 帧未覆盖的外扩余量（卡片瞬增高时的底部缺口、贴顶时的顶部余量、左右余量）
+  // 一律用帧最外行/列延展补齐，等价 CLAMP_TO_EDGE；绝不留透明/白底，也绝不回绕采样。
   back.save()
   back.imageSmoothingEnabled = true
   back.imageSmoothingQuality = 'medium'
-
-  // 顶部外扩拉伸（贴顶形态 y=0 时，把最顶行 2px 向上延展填充 effPadTop，彻底杜绝顶部折射黑边）
-  if (destY > -effPadTop) {
-    const fillTopH = Math.ceil(destY + effPadTop) + 1
+  const fills = computeBackdropEdgeFills(
+    { destX, destY, destW, destH, pixelWidth: frame.pixelWidth, pixelHeight: frame.pixelHeight },
+    { left: -padX, top: -effPadTop, right: w + padX + spareX, bottom: h + padBottom },
+  )
+  for (const fill of fills) {
     back.drawImage(
       frameCanvas,
-      0,
-      0,
-      frame.pixelWidth,
-      Math.max(1, Math.min(2, frame.pixelHeight)),
-      destX,
-      -effPadTop,
-      destW,
-      fillTopH,
+      fill.sx,
+      fill.sy,
+      fill.sw,
+      fill.sh,
+      fill.dx,
+      fill.dy,
+      fill.dw,
+      fill.dh,
     )
   }
 

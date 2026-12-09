@@ -26,6 +26,9 @@ const {
   clampBackdropToneSampleRect,
   computeTopBandLumaFromRgba,
   shouldDropBackdropFrame,
+  stabilizeBackdropCaptureRect,
+  computeBackdropEdgeFills,
+  CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
   BACKDROP_TONE_DARK_THRESHOLD,
   BACKDROP_TONE_LIGHT_THRESHOLD,
   BACKDROP_TONE_SAMPLE_BAND_CSS,
@@ -195,6 +198,93 @@ test('抓帧坏帧序列：亮帧后插入纯黑顶带帧会被丢弃，随后�
   }
   assert.deepEqual(accepted, [brightTop, brightTop])
   assert.equal(prev, brightTop)
+})
+
+test('抓帧高度稳定：矮页抬升到展开态最大包络，高页与近屏底按屏幕余量处理', () => {
+  const short = { left: 12, top: 0, width: 536, height: 375 }
+  const stabilized = stabilizeBackdropCaptureRect(short, CRYSTAL_CAPTURE_MIN_HEIGHT_CSS, 1080)
+  assert.equal(stabilized.left, 12)
+  assert.equal(stabilized.top, 0)
+  assert.equal(stabilized.width, 536)
+  assert.equal(stabilized.height, CRYSTAL_CAPTURE_MIN_HEIGHT_CSS)
+  assert.equal(short.height, 375, '不得修改入参')
+
+  // 高页已超过下限：保持原高度，绝不缩小
+  const tall = { left: 12, top: 0, width: 536, height: 700 }
+  assert.equal(stabilizeBackdropCaptureRect(tall, CRYSTAL_CAPTURE_MIN_HEIGHT_CSS, 1080), tall)
+
+  // 靠近屏幕底沿：只补到屏幕底，不越界
+  const nearBottom = stabilizeBackdropCaptureRect(
+    { left: 12, top: 500, width: 536, height: 375 },
+    CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
+    1080,
+  )
+  assert.equal(nearBottom.height, 580)
+
+  // 当前高度已超出屏幕余量：不缩小
+  const clipped = { left: 12, top: 1000, width: 536, height: 200 }
+  assert.equal(stabilizeBackdropCaptureRect(clipped, CRYSTAL_CAPTURE_MIN_HEIGHT_CSS, 1080), clipped)
+
+  // 非法尺寸原样返回
+  const invalid = { left: 12, top: 0, width: 536, height: 0 }
+  assert.equal(stabilizeBackdropCaptureRect(invalid, CRYSTAL_CAPTURE_MIN_HEIGHT_CSS, 1080), invalid)
+})
+
+test('切高页超出旧帧：底部缺口用帧底行延展覆盖，不留透明/白底', () => {
+  // 旧帧：捕获时卡片高 375 + 上下 24 余量，帧在 host 局部坐标中覆盖 -24..399
+  const frame = { destX: -24, destY: -24, destW: 584, destH: 423, pixelWidth: 584, pixelHeight: 423 }
+  // 新画布：卡片已长到 522 + 24 余量
+  const canvas = { left: -24, top: -24, right: 560, bottom: 546 }
+  const fills = computeBackdropEdgeFills(frame, canvas)
+  const bottom = fills.find(f => f.dy >= frame.destY + frame.destH - 0.001 && f.dh > 0 && f.dx === frame.destX)
+  assert.ok(bottom, '必须产生底部延展')
+  assert.equal(bottom.dy, 399)
+  assert.equal(bottom.dh, 546 - 399)
+  assert.equal(bottom.dw, frame.destW)
+  // 源像素取自帧的最底两行
+  assert.equal(bottom.sy, frame.pixelHeight - 2)
+  assert.equal(bottom.sy + bottom.sh, frame.pixelHeight)
+})
+
+test('帧已覆盖整个画布时不产生任何延展，避免多余重绘', () => {
+  const fills = computeBackdropEdgeFills(
+    { destX: -24, destY: -24, destW: 700, destH: 700, pixelWidth: 700, pixelHeight: 700 },
+    { left: -24, top: -24, right: 560, bottom: 546 },
+  )
+  assert.equal(fills.length, 0)
+})
+
+test('左右未覆盖区域同样按首/末列延展（CLAMP_TO_EDGE，不回绕）', () => {
+  const fills = computeBackdropEdgeFills(
+    { destX: 0, destY: 0, destW: 400, destH: 300, pixelWidth: 400, pixelHeight: 300 },
+    { left: -20, top: 0, right: 460, bottom: 300 },
+  )
+  const left = fills.find(f => f.dx === -20)
+  const right = fills.find(f => f.dx === 400)
+  assert.ok(left && right, '左右两侧都必须补齐')
+  assert.equal(left.dw, 20)
+  assert.equal(right.dw, 60)
+  assert.equal(left.sx, 0)
+  assert.equal(right.sx, 398)
+})
+
+test('混合亮暗交界切高页：延展像素取自帧底行（黑），不会把白顶带拖到底部', () => {
+  // 帧：顶部 220px 纯白，其下纯黑（与 mixed220 实拍背景一致）
+  const width = 100
+  const height = 300
+  const rgba = new Uint8Array(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    const v = y < 73 ? 255 : 0
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      rgba[i] = v; rgba[i + 1] = v; rgba[i + 2] = v; rgba[i + 3] = 255
+    }
+  }
+  const lastRow = rgba.subarray((height - 1) * width * 4)
+  const lastRowLuma = computeTopBandLumaFromRgba(lastRow, width, 1)
+  assert.ok(lastRowLuma !== null && lastRowLuma < 0.03, `延展源必须为黑底：${lastRowLuma}`)
+  const topLuma = computeTopBandLumaFromRgba(rgba, width, height)
+  assert.ok(topLuma !== null && topLuma > 0.2, '顶部采样带仍为亮区')
 })
 
 if (failed > 0) {
