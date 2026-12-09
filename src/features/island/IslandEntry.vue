@@ -68,6 +68,7 @@ import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liqu
 import { buildNotchPath } from './notchPath'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 import {
+  clampBackdropToneSampleRect,
   desktopBackdropRevision,
   kickDesktopBackdropCapture,
   notifyDesktopBackdropToneChanged,
@@ -760,14 +761,14 @@ function syncCrystalBackdropTone(): void {
     if (isSplit.value) {
       const topRect = topShellEl.value?.getBoundingClientRect()
       const topLuma = topRect && topRect.width >= 8 && topRect.height >= 8
-        ? sampleDesktopBackdropLuma(topRect)
+        ? sampleDesktopBackdropLuma(clampBackdropToneSampleRect(topRect))
         : null
       nextTop = resolveBackdropToneWithHysteresis(topLuma, crystalTopBackdropTone.value, true)
 
       const cardVisible = splitCardVisible.value && cardShellEl.value && !cardShellEl.value.classList.contains('is-split-hidden')
       const cardRect = cardVisible ? cardShellEl.value?.getBoundingClientRect() : null
       if (cardRect && cardRect.width >= 8 && cardRect.height >= 8) {
-        const cardLuma = sampleDesktopBackdropLuma(cardRect)
+        const cardLuma = sampleDesktopBackdropLuma(clampBackdropToneSampleRect(cardRect))
         nextCard = resolveBackdropToneWithHysteresis(cardLuma, crystalCardBackdropTone.value, true)
       } else {
         nextCard = nextTop
@@ -775,7 +776,7 @@ function syncCrystalBackdropTone(): void {
     } else {
       const mainRect = panel.value?.getBoundingClientRect()
       const mainLuma = mainRect && mainRect.width >= 8 && mainRect.height >= 8
-        ? sampleDesktopBackdropLuma(mainRect)
+        ? sampleDesktopBackdropLuma(clampBackdropToneSampleRect(mainRect))
         : null
       nextTop = resolveBackdropToneWithHysteresis(mainLuma, crystalTopBackdropTone.value, true)
       nextCard = nextTop

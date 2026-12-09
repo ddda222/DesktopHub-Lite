@@ -47,6 +47,7 @@ const enabled = computed(() => isCrystal.value && !reducedMotion.value && !props
 
 let teardown: (() => void) | null = null
 let repaintOpticsFn: (() => void) | null = null
+let refreshSurfaceFn: (() => void) | null = null
 
 function mountGlass() {
   unmountGlass()
@@ -281,6 +282,7 @@ function mountGlass() {
     view.repaint = true
     engine.wake()
   }
+  refreshSurfaceFn = refreshSurface
 
   engine.add(view)
   refreshSurface()
@@ -299,6 +301,7 @@ function mountGlass() {
     window.removeEventListener('pointercancel', onUp)
     delete host.dataset.glassGroupReady
     repaintOpticsFn = null
+    refreshSurfaceFn = null
   }
 }
 
@@ -322,11 +325,10 @@ watch(
 )
 
 watch(desktopBackdropToneRevision, () => {
-  void nextTick(() => {
-    // 明暗极性翻转时整套重建透镜，确保画布不再残留上一极性的大块深底
-    unmountGlass()
-    mountGlass()
-  })
+  // 明暗极性翻转时原地重算底色并标记底板脏帧即可：
+  // 透镜颜色/折射底板都在下一帧由 lens() 从最新 darkBackdrop 重建，
+  // 不再 unmount→mount 把画布清成透明（那会在切换瞬间闪出 1~2 帧空洞）。
+  refreshSurfaceFn?.()
 })
 
 onMounted(() => {

@@ -23,11 +23,81 @@ export type CrystalBackdropTone = 'light' | 'dark'
 export const BACKDROP_TONE_DARK_THRESHOLD = 0.48
 export const BACKDROP_TONE_LIGHT_THRESHOLD = 0.56
 
+/**
+ * 明暗极性采样带的最大高度（CSS px）。
+ *
+ * 灵动岛/下卡的高度会随页面内容做弹簧流形变化（例如「应用」较高、「剪贴板」较矮）。
+ * 若按整个宿主矩形取平均亮度，跨亮暗交界桌面时页面长高会瞬间把亮区占比压下去，
+ * 极性被误判为 dark，顶部玻璃立刻压成近黑块；切回矮页又翻回 light——即高频闪黑。
+ * 因此极性只采样锚定在宿主顶部的固定高度带：顶栏/卡头所在的区域才是用户视线落点，
+ * 且该带不随页面高度变化，彻底消除「高度→亮度→极性」的耦合。
+ */
+export const BACKDROP_TONE_SAMPLE_BAND_CSS = 96
+
+/** 将极性采样矩形裁剪为锚定顶部、最多 {@link BACKDROP_TONE_SAMPLE_BAND_CSS} 高的稳定带。 */
+export function clampBackdropToneSampleRect(rect: DesktopBackdropRect): DesktopBackdropRect {
+  if (!(rect.width > 0) || !(rect.height > 0)) return rect
+  if (rect.height <= BACKDROP_TONE_SAMPLE_BAND_CSS) return rect
+  return {
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: BACKDROP_TONE_SAMPLE_BAND_CSS,
+  }
+}
+
 export interface DesktopBackdropRect {
   left: number
   top: number
   width: number
   height: number
+}
+
+/**
+ * 抓帧异常保护：Magnifier 在窗口尺寸/源矩形突变后的极少数帧会把顶部一段渲染成
+ * 纯黑（实测整宽、约 100px，桌面本身仍是亮色）。若直接应用，玻璃顶部会瞬间压黑、
+ * 明暗极性也会被误翻转。这里用「上一帧顶部很亮 + 新帧顶部纯黑」的突变特征识别
+ * 这类瞬时坏帧并丢弃，保留上一帧继续显示；连续丢弃超过上限后强制接受，
+ * 保证真实切换到黑底桌面时不会永久卡住。
+ */
+export const BACKDROP_TOP_BAND_RATIO = 0.1
+export const BACKDROP_TOP_BAND_BRIGHT_LUMA = 0.25
+export const BACKDROP_TOP_BAND_BLACK_LUMA = 0.03
+export const BACKDROP_TOP_BAND_MAX_DROPS = 8
+
+/** 采样 RGBA 帧顶部 {@link BACKDROP_TOP_BAND_RATIO} 区域的平均相对亮度（0..1）。 */
+export function computeTopBandLumaFromRgba(
+  rgba: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+): number | null {
+  if (width <= 0 || height <= 0 || rgba.length < width * height * 4) return null
+  const bandRows = Math.max(1, Math.floor(height * BACKDROP_TOP_BAND_RATIO))
+  const cols = Math.min(width, 16)
+  const stepX = Math.max(1, Math.floor(width / cols))
+  const stepY = Math.max(1, Math.floor(bandRows / 8))
+  let sum = 0
+  let count = 0
+  for (let row = 0; row < bandRows; row += stepY) {
+    const offset = row * width
+    for (let col = 0; col < width; col += stepX) {
+      const i = (offset + col) * 4
+      sum += 0.2126 * (rgba[i] / 255) + 0.7152 * (rgba[i + 1] / 255) + 0.0722 * (rgba[i + 2] / 255)
+      count += 1
+    }
+  }
+  return count > 0 ? sum / count : null
+}
+
+/** 纯函数：判断新帧是否为「亮→纯黑」的瞬时抓帧坏帧。 */
+export function shouldDropBackdropFrame(
+  previousTopLuma: number | null,
+  nextTopLuma: number | null,
+  consecutiveDrops: number,
+): boolean {
+  if (previousTopLuma === null || nextTopLuma === null) return false
+  if (consecutiveDrops >= BACKDROP_TOP_BAND_MAX_DROPS) return false
+  return previousTopLuma > BACKDROP_TOP_BAND_BRIGHT_LUMA && nextTopLuma < BACKDROP_TOP_BAND_BLACK_LUMA
 }
 
 export interface DesktopBackdropFrameState {
@@ -41,6 +111,10 @@ export interface DesktopBackdropFrameState {
   cssWidth: number
   cssHeight: number
   hasFrame: boolean
+  /** 最近一帧顶部采样带的平均亮度，用于识别「亮→纯黑」的瞬时坏帧。 */
+  topBandLuma: number | null
+  /** 连续丢弃的疑似坏帧数量。 */
+  suspectDrops: number
 }
 
 const frameState: DesktopBackdropFrameState = {
@@ -54,6 +128,8 @@ const frameState: DesktopBackdropFrameState = {
   cssWidth: 0,
   cssHeight: 0,
   hasFrame: false,
+  topBandLuma: null,
+  suspectDrops: 0,
 }
 
 /** 仅当 Rust 返回 `changed = 1` 的新像素帧时自增，驱动挂载的 WebGL2 玻璃卡刷新底图。 */
@@ -227,6 +303,19 @@ export function applyDesktopBackdropPacket(raw: unknown): boolean {
   const expectedPayload = width * height * 4
   if (bytes.byteLength < HEADER_BYTES + expectedPayload) return false
 
+  const pixels = bytes.subarray(HEADER_BYTES, HEADER_BYTES + expectedPayload)
+  const nextTopLuma = computeTopBandLumaFromRgba(pixels, width, height)
+  if (
+    frameState.hasFrame &&
+    shouldDropBackdropFrame(frameState.topBandLuma, nextTopLuma, frameState.suspectDrops)
+  ) {
+    // 顶部整段纯黑的瞬时坏帧：保留上一帧像素，绝不写帧/自增版本号，
+    // 避免玻璃顶部闪黑与明暗极性误翻转。
+    frameState.suspectDrops += 1
+    return false
+  }
+  frameState.suspectDrops = 0
+
   if (typeof document === 'undefined') return false
   if (!frameState.canvas) {
     frameState.canvas = document.createElement('canvas')
@@ -248,7 +337,6 @@ export function applyDesktopBackdropPacket(raw: unknown): boolean {
     frameState.imageData = ctx.createImageData(width, height)
   }
 
-  const pixels = bytes.subarray(HEADER_BYTES, HEADER_BYTES + expectedPayload)
   frameState.imageData.data.set(pixels)
   ctx.putImageData(frameState.imageData, 0, 0)
 
@@ -258,6 +346,7 @@ export function applyDesktopBackdropPacket(raw: unknown): boolean {
   frameState.originCssY = originCssY
   frameState.cssWidth = cssWidth
   frameState.cssHeight = cssHeight
+  frameState.topBandLuma = nextTopLuma
   frameState.hasFrame = true
   desktopBackdropRevision.value += 1
   return true
@@ -269,6 +358,8 @@ export function clearDesktopBackdropFrame(): void {
   frameState.pixelWidth = 0
   frameState.pixelHeight = 0
   frameState.imageData = null
+  frameState.topBandLuma = null
+  frameState.suspectDrops = 0
   if (frameState.canvas) {
     frameState.canvas.width = 1
     frameState.canvas.height = 1

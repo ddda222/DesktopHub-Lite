@@ -632,6 +632,11 @@ mod win_impl {
 
                 let mut last_filtered_bar: usize = 0;
                 let mut last_hash: Option<u64> = None;
+                // 上一次成功应用的抓帧几何（物理左上角 + 尺寸）。
+                // Magnifier 在放大表面尺寸变化后需要重建过滤/源状态，几何变化时重设一次，
+                // 尽量降低「灵动岛自身窗口被纳入放大」这类坏帧的出现概率；
+                // 前端另有顶部纯黑带坏帧保护作为最终兜底。
+                let mut last_geometry: Option<(i32, i32, u32, u32)> = None;
 
                 while let Ok(msg) = rx.recv() {
                     match msg {
@@ -645,6 +650,8 @@ mod win_impl {
                         } => {
                             let target_w = rect.phys_width as i32;
                             let target_h = rect.phys_height as i32;
+                            let geometry = (rect.phys_left, rect.phys_top, rect.phys_width, rect.phys_height);
+                            let geometry_changed = last_geometry != Some(geometry);
 
                             if target_w != cur_w || target_h != cur_h {
                                 cur_w = target_w;
@@ -668,10 +675,16 @@ mod win_impl {
                                         cur_h,
                                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE,
                                     );
+                                    // 先让窗口尺寸消息落地，再做过滤重设与源更新
+                                    let _ = UpdateWindow(host_hwnd);
+                                    let _ = UpdateWindow(mag_hwnd);
                                 }
+                                pump_messages();
                             }
 
-                            if bar_hwnd_raw != last_filtered_bar {
+                            // 几何变化后重设窗口过滤，避免放大表面重建期间把灵动岛自身窗口
+                            // 纳入放大（其透明头部会被渲染成约 100px 的纯黑带）。
+                            if bar_hwnd_raw != last_filtered_bar || geometry_changed {
                                 let mut excludes = [HWND(bar_hwnd_raw as *mut c_void), host_hwnd];
                                 let ok = unsafe {
                                     (api.set_window_filter_list)(
@@ -703,6 +716,9 @@ mod win_impl {
                                 }
                                 pump_messages();
                                 cur_seq = LATEST_MAG_FRAME.with(|c| c.borrow().seq);
+                            }
+                            if ok {
+                                last_geometry = Some(geometry);
                             }
 
                             let packet = if ok && cur_seq > 0 {
