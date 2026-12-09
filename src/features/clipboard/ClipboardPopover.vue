@@ -2552,7 +2552,7 @@ function openDetectedUrl(url: string): void {
   font-variant-numeric: tabular-nums;
   line-height: 11px;
   text-align: center;
-  opacity: 0.78;
+  opacity: 0.94;
 }
 
 .smart-tag {
@@ -3404,7 +3404,7 @@ function openDetectedUrl(url: string): void {
   font-weight: 600;
 }
 .pager-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.62;
   cursor: not-allowed;
 }
 .snippet-select-wrap {
@@ -3419,6 +3419,5 @@ function openDetectedUrl(url: string): void {
   border-top: 1px solid var(--line);
   font-size: 10.5px;
   color: var(--text-3);
-  opacity: 0.82;
 }
 </style>

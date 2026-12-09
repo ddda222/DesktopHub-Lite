@@ -1312,7 +1312,7 @@ onBeforeUnmount(() => {
 }
 
 .ghost-text-btn:disabled {
-  opacity: 0.36;
+  opacity: 0.56;
   cursor: default;
 }
 
@@ -1491,7 +1491,7 @@ onBeforeUnmount(() => {
 }
 
 .sm-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.56;
   cursor: default;
 }
 
@@ -1547,7 +1547,7 @@ onBeforeUnmount(() => {
 }
 
 .tiny-icon-btn:disabled {
-  opacity: 0.28;
+  opacity: 0.48;
   cursor: default;
 }
 
@@ -1758,7 +1758,7 @@ onBeforeUnmount(() => {
 
 .item-input::placeholder {
   color: var(--text-3);
-  opacity: 0.68;
+  opacity: 0.92;
 }
 
 .note-row.is-done .item-input {
@@ -1824,7 +1824,7 @@ onBeforeUnmount(() => {
 
 .remark-input::placeholder {
   color: var(--text-3);
-  opacity: 0.65;
+  opacity: 0.92;
 }
 
 .add-item-btn {

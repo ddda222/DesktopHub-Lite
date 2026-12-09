@@ -645,7 +645,7 @@ onBeforeUnmount(() => {
 }
 
 .op-icon:disabled {
-  opacity: 0.34;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 

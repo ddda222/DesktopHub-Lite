@@ -1050,7 +1050,7 @@ function openPackSettings(): void {
 .btn-run:disabled,
 .icon-action:disabled,
 .text-action:disabled {
-  opacity: .42;
+  opacity: .56;
   cursor: not-allowed;
 }
 .btn-inline:active:not(:disabled),
@@ -1635,7 +1635,7 @@ function openPackSettings(): void {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  opacity: 0.42;
+  opacity: 0.72;
   transition: opacity 120ms ease;
 }
 .script-row:hover .script-secondary,

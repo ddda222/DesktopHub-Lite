@@ -327,7 +327,7 @@ onBeforeUnmount(() => {
 .tel-sep {
   font-style: normal;
   line-height: 1;
-  opacity: 0.5;
+  opacity: 0.7;
   margin: 0;
 }
 .tel-seg {

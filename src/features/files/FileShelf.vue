@@ -473,7 +473,7 @@ onBeforeUnmount(() => {
   flex: none;
   color: var(--text-2);
   background: transparent;
-  opacity: 0.56;
+  opacity: 0.72;
   transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 .shelf-list li:hover .row-action,
