@@ -182,6 +182,7 @@ function clearTask(): void {
   state.settings.recordClipboard = true
   shelf.busy = false
   shelf.activity = ''
+  stopTelemetryDemoLoop()
   telemetryDemoSample.value = null
   demoMailNotices.value = []
   demoOrcaStatus.value = null
@@ -208,6 +209,36 @@ const DEMO_PERIPHERALS: PeripheralBattery[] = [
   { id: 'kb-1', name: '无线机械键盘', kind: 'keyboard', percent: 85, charging: false, stale: false, transport: 'vgn-24g', updatedAtMs: Date.now() },
   { id: 'ms-1', name: '无线鼠标', kind: 'mouse', percent: 53, charging: false, stale: false, transport: 'logitech-hidpp', updatedAtMs: Date.now() }
 ]
+
+/** 演示微读数低频起伏：让波形折线等样式能看到真实采样序列，而非一条平线。 */
+let telemetryDemoTimer: ReturnType<typeof setInterval> | undefined
+let telemetryDemoTick = 0
+function stopTelemetryDemoLoop(): void {
+  if (telemetryDemoTimer !== undefined) {
+    clearInterval(telemetryDemoTimer)
+    telemetryDemoTimer = undefined
+  }
+}
+function startTelemetryDemoLoop(): void {
+  stopTelemetryDemoLoop()
+  telemetryDemoTick = 0
+  telemetryDemoTimer = setInterval(() => {
+    const base = telemetryDemoSample.value
+    if (!base) {
+      stopTelemetryDemoLoop()
+      return
+    }
+    telemetryDemoTick += 1
+    const t = telemetryDemoTick
+    telemetryDemoSample.value = {
+      ...base,
+      cpuPercent: Math.round(42 + 17 * Math.sin(t / 1.6)),
+      gpuPercent: Math.round(30 + 15 * Math.sin(t / 2.1 + 1.1)),
+      memoryPercent: Math.round(66 + 7 * Math.sin(t / 3 + 2.1)),
+      downBps: Math.round(9_200_000 + 5_600_000 * (0.5 + 0.5 * Math.sin(t / 1.2)))
+    }
+  }, 600)
+}
 
 function orcaWorkingDemo(): void {
   const active = demoOrcaStatus.value?.phase === 'working'
@@ -430,8 +461,10 @@ async function capsuleDemo(kind: string): Promise<void> {
         gpuVramPercent: 30,
         memoryPercent: 68
       }
+      startTelemetryDemoLoop()
       demoNote.value = '正在显示合成微读数样本；再次点击或点结束任务可关闭。'
     } else {
+      stopTelemetryDemoLoop()
       demoNote.value = '已关闭合成微读数演示，胶囊恢复默认时间显示。'
     }
   } else if (kind) {
@@ -511,6 +544,7 @@ function keydown(event: KeyboardEvent): void {
 onMounted(() => window.addEventListener('keydown', keydown))
 onBeforeUnmount(() => {
   clearTimeout(shelfBusyDemoTimer)
+  stopTelemetryDemoLoop()
   stopLiquidChargeDemo()
   window.removeEventListener('keydown', keydown)
   stopBrowserPackSimulation(true)

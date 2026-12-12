@@ -3,7 +3,11 @@
  */
 
 export type TelemetryMode = 'off' | 'smart' | 'always'
-export type TelemetryStyle = 'text' | 'bar' | 'ring' | 'pulse'
+export type TelemetryStyle = 'text' | 'bar' | 'ring' | 'pulse' | 'wave' | 'dots' | 'gauge' | 'tick'
+
+export const TELEMETRY_STYLES: readonly TelemetryStyle[] = [
+  'bar', 'ring', 'pulse', 'text', 'wave', 'dots', 'gauge', 'tick'
+]
 
 export interface TelemetryPrefs {
   telemetryMode: TelemetryMode
@@ -41,7 +45,9 @@ export interface TelemetrySegment {
 }
 
 export function normalizeTelemetryStyle(style: unknown): TelemetryStyle {
-  return style === 'text' || style === 'bar' || style === 'ring' || style === 'pulse' ? style : 'bar'
+  return typeof style === 'string' && (TELEMETRY_STYLES as readonly string[]).includes(style)
+    ? (style as TelemetryStyle)
+    : 'bar'
 }
 
 export interface TelemetryReadout {

@@ -27,6 +27,8 @@ const props = defineProps<{
   modelValue?: T | null
   name: string
   label: string
+  /** 选项较多时允许换行（缩窄后仍保持滑块与选中态完整）。 */
+  wrap?: boolean
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [T] }>()
@@ -72,7 +74,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <span ref="groupEl" class="seg has-thumb" role="radiogroup" :aria-label="label">
+  <span ref="groupEl" class="seg has-thumb" :class="{ 'seg-wrap': wrap }" role="radiogroup" :aria-label="label">
     <LiquidGlassLens
       v-if="isCrystal"
       :value="modelValue ?? null"
@@ -104,6 +106,7 @@ onBeforeUnmount(() => {
         />
         <span class="seg-text">
           <span v-if="opt.swatch" class="seg-swatch" :style="{ background: opt.swatch }" aria-hidden="true" />
+          <slot v-if="$slots.preview" name="preview" :option="opt" :active="modelValue === opt.value" />
           <span class="seg-label-text">{{ opt.label }}</span>
           <span v-if="opt.badge" class="seg-badge">{{ opt.badge }}</span>
         </span>
@@ -111,3 +114,12 @@ onBeforeUnmount(() => {
     </template>
   </span>
 </template>
+
+<style scoped>
+/* 带图形预览的选项：图形与文案水平居中对齐 */
+.seg-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+</style>

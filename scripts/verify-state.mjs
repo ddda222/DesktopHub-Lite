@@ -143,7 +143,13 @@ await test('胶囊微读数按勾选指标数量格式化单行文案且诚实�
   assert.equal(api.normalizeTelemetryStyle('bar'),'bar')
   assert.equal(api.normalizeTelemetryStyle('ring'),'ring')
   assert.equal(api.normalizeTelemetryStyle('pulse'),'pulse')
+  assert.equal(api.normalizeTelemetryStyle('wave'),'wave')
+  assert.equal(api.normalizeTelemetryStyle('dots'),'dots')
+  assert.equal(api.normalizeTelemetryStyle('gauge'),'gauge')
+  assert.equal(api.normalizeTelemetryStyle('tick'),'tick')
   assert.equal(api.normalizeTelemetryStyle('unknown'),'bar')
+  // 新增样式与旧样式共存，顺序稳定供设置页按序渲染（跨 vm 域数组用字符串比较，避免原型不相等）
+  assert.equal(api.TELEMETRY_STYLES.join(','),'bar,ring,pulse,text,wave,dots,gauge,tick')
 })
 await test('旧版已移除主题在状态同步时平滑降级为深色或浅色主题',()=>{
   const state={ui:{},settings:{}}

@@ -466,7 +466,18 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         Number(telemetryPrefs.value.telemetryGpu) +
         Number(telemetryPrefs.value.telemetryMemory)
       const barUnit = count >= 4 ? 27 : 34
-      const stylePerMetric = telemetryStyle.value === 'bar' ? barUnit : telemetryStyle.value === 'ring' ? 18 : telemetryStyle.value === 'pulse' ? 20 : 0
+      // 各样式单个指标的预留宽度：新样式均不超过能量微条（bar）的占位，避免撑宽收起胶囊。
+      const styleWidths: Record<TelemetryStyle, number> = {
+        text: 0,
+        bar: barUnit,
+        ring: 18,
+        pulse: 20,
+        wave: 24,
+        dots: 14,
+        gauge: 22,
+        tick: 22
+      }
+      const stylePerMetric = styleWidths[telemetryStyle.value]
       const styleExtra = visualCount * stylePerMetric * scale.value
       // 4 项遥测叠加 Orca 与无线键鼠电量徽标时允许收起胶囊按内容平滑拓宽，避免右侧徽标溢出裁切。
       const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))

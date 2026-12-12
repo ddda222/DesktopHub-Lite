@@ -31,7 +31,8 @@ import {
   type GlassOpticsSliderSpec,
 } from '@/lib/liquidGlass/opticsConfig'
 import type { InstrumentZoneId } from './settingsSections'
-import { normalizeTelemetryStyle, type TelemetryStyle } from '@/features/island/telemetryReadout'
+import { normalizeTelemetryStyle, TELEMETRY_STYLES, type TelemetryStyle } from '@/features/island/telemetryReadout'
+import TelemetryStyleGlyph from './TelemetryStyleGlyph.vue'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import {
   ISLAND_SHAPE_LABELS,
@@ -183,7 +184,7 @@ const validTiming = computed(() =>
 
 const validTelemetry = computed(() =>
   ['off', 'smart', 'always'].includes(appearance.value.telemetryMode) &&
-  ['text', 'bar', 'ring', 'pulse'].includes(normalizeTelemetryStyle(appearance.value.telemetryStyle)) &&
+  TELEMETRY_STYLES.includes(normalizeTelemetryStyle(appearance.value.telemetryStyle)) &&
   (appearance.value.telemetryMode === 'off' ||
     appearance.value.telemetryNet ||
     appearance.value.telemetryCpu ||
@@ -447,6 +448,10 @@ const telemetryStyleOptions: SegmentedOption<TelemetryStyle>[] = [
   { value: 'bar', label: '能量微条' },
   { value: 'ring', label: '双环仪表' },
   { value: 'pulse', label: '律动格栅' },
+  { value: 'wave', label: '波形折线' },
+  { value: 'dots', label: '点阵格' },
+  { value: 'gauge', label: '半圆仪表' },
+  { value: 'tick', label: '刻度游标' },
   { value: 'text', label: '跳字精简' }
 ]
 
@@ -789,8 +794,13 @@ defineExpose({
                   :options="telemetryStyleOptions"
                   name="telemetry-style"
                   label="仪表样式"
+                  wrap
                   @update:model-value="val => (appearance.telemetryStyle = normalizeTelemetryStyle(val))"
-                />
+                >
+                  <template #preview="{ option }">
+                    <TelemetryStyleGlyph :style="option.value as TelemetryStyle" />
+                  </template>
+                </SegmentedControl>
               </div>
             </div>
           </GsapPresence>

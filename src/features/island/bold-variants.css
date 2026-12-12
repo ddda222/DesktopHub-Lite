@@ -27,7 +27,8 @@
 .island.variant-blueprint:not(.expanded) .capsule-prompt-tail { color: #fde047; }
 .island.variant-blueprint:not(.expanded) .capsule-prompt-dot { background: #fde047; }
 .island.variant-blueprint:not(.expanded) .tel-bar-track,
-.island.variant-blueprint:not(.expanded) .tel-pulse-bar { border-radius: 0; }
+.island.variant-blueprint:not(.expanded) .tel-pulse-bar,
+.island.variant-blueprint:not(.expanded) .tel-tick-cell { border-radius: 0; }
 .island.variant-blueprint .capsule-badge {
   border-radius: 1px;
   border-style: dashed;

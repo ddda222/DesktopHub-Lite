@@ -87,7 +87,10 @@ impl IslandAppearance {
     }
 
     pub fn valid_telemetry_style(style: &str) -> bool {
-        matches!(style, "text" | "bar" | "ring" | "pulse")
+        matches!(
+            style,
+            "text" | "bar" | "ring" | "pulse" | "wave" | "dots" | "gauge" | "tick"
+        )
     }
 
     pub fn valid_motion_mode(mode: &str) -> bool {
