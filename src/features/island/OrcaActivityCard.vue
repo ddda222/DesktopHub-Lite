@@ -298,10 +298,10 @@ button {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   color: var(--text);
-  background: transparent;
+  background: var(--fill-2);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
@@ -394,7 +394,7 @@ button:focus-visible,
   display: grid;
   gap: 8px;
   padding: 12px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-card, 12px);
   background: var(--surface-2);
   box-shadow: var(--card-shadow);
@@ -562,7 +562,7 @@ button:focus-visible,
   align-items: center;
   padding: 1px 4px;
   border-radius: var(--r-chip, 6px);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-3);
   color: var(--text-2);
   font-family: var(--font-mono);

@@ -958,8 +958,8 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 4px;
   border-radius: var(--r-chip, 7px);
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
 }
 
 .ql-chrome-btn {
@@ -1106,8 +1106,8 @@ onBeforeUnmount(() => {
   height: 24px;
   padding: 0 8px;
   border-radius: var(--r-chip, 6px);
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
   color: var(--text);
   font-size: 12px;
   font-weight: 500;
@@ -1203,7 +1203,7 @@ onBeforeUnmount(() => {
 .ql-window-empty button {
   padding: 4px 12px;
   border-radius: var(--r-chip, 7px);
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text);
   cursor: pointer;

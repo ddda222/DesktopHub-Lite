@@ -79,7 +79,7 @@ onMounted(() => {
 .system-search-clear { grid-column: 2; grid-row: 1; justify-self: end; margin-right: 4px; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--text-3); }
 .system-search-clear:hover { background: var(--hover); color: var(--text); }
 .result-count { grid-column: 3; grid-row: 1; color: var(--text-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.system-list { max-height: 216px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-chip); }
+.system-list { max-height: 216px; padding: 4px; background: var(--fill-2); border: 1px solid transparent; border-radius: var(--r-chip); }
 .system-row { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 4px 8px; border-radius: 6px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .system-row:has(input:enabled:not(:checked)):hover { background: var(--hover); }
 .system-row:has(input:checked) { background: var(--accent-weak); }

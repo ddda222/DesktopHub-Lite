@@ -362,7 +362,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   gap: 4px;
 }
@@ -434,7 +434,7 @@ onBeforeUnmount(() => {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text-2);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -453,7 +453,7 @@ onBeforeUnmount(() => {
   padding: 4px 8px;
   border-radius: 8px;
   font-size: 11px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text-2);
 }
@@ -525,7 +525,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 4px 8px;
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
@@ -548,8 +548,8 @@ onBeforeUnmount(() => {
   min-width: 52px;
   padding: 4px 4px;
   border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -594,8 +594,8 @@ onBeforeUnmount(() => {
   flex: none;
   padding: 0 4px;
   border-radius: 4px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
   color: var(--text-3);
   font-size: 11px;
   font-weight: 600;
@@ -670,8 +670,8 @@ onBeforeUnmount(() => {
 }
 
 .op-confirm-cancel {
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
   color: var(--text-2);
 }
 

@@ -963,7 +963,7 @@ function openPackSettings(): void {
   gap: 4px;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
 }
 
@@ -996,8 +996,8 @@ function openPackSettings(): void {
   height: 24px;
   padding: 0 8px;
   border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
   color: var(--text-2);
   font-size: 11px;
   font-weight: 500;
@@ -1255,7 +1255,7 @@ function openPackSettings(): void {
   padding: 4px 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--text) 4.5%, transparent);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   font-size: 11px;
   color: var(--text-2);
 }
@@ -1459,7 +1459,7 @@ function openPackSettings(): void {
   height: 24px;
   padding: 0 4px;
   border-radius: 6px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text-3);
   font-size: 11px;

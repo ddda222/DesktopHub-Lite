@@ -635,7 +635,7 @@ async function removeApp(id: string): Promise<void> {
   margin: 16px 0 4px;
   padding: 12px 12px;
   border-radius: 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   background: var(--surface-2);
   display: flex;
   flex-direction: column;
@@ -654,7 +654,7 @@ async function removeApp(id: string): Promise<void> {
 .discovery-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .discovery-row {
   display: flex; align-items: center; gap: 8px; padding: 8px 8px;
-  border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+  border-radius: 8px; border: 1px solid transparent; background: var(--fill-2);
   flex-wrap: wrap;
 }
 .discovery-icon { width: 26px; height: 26px; flex: none; object-fit: contain; font-size: 12px; }
@@ -671,7 +671,7 @@ async function removeApp(id: string): Promise<void> {
   margin: 12px 0 4px;
   padding: 12px 12px;
   border-radius: 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   background: var(--surface-2);
   display: flex;
   flex-direction: column;
@@ -685,7 +685,7 @@ async function removeApp(id: string): Promise<void> {
 .hidden-apps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .hidden-apps-row {
   display: flex; align-items: center; gap: 8px; padding: 8px 8px;
-  border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+  border-radius: 8px; border: 1px solid transparent; background: var(--fill-2);
   flex-wrap: wrap;
 }
 .hidden-apps-icon { width: 26px; height: 26px; flex: none; object-fit: contain; font-size: 12px; }
@@ -718,7 +718,7 @@ async function removeApp(id: string): Promise<void> {
 .app-summary { display: flex; align-items: center; gap: 12px; padding: 12px 8px; min-height: 60px; width: 100%; text-align: left; border-radius: 8px; transition: background var(--dur-fast) var(--ease); }
 .app-summary:hover { background: var(--hover); }
 .app-summary > img, .app-initials { flex: none; width: 32px; height: 32px; object-fit: contain; }
-.app-initials { display: grid; place-items: center; background: var(--surface-3); color: var(--text); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.app-initials { display: grid; place-items: center; background: var(--surface-3); color: var(--text); border: 1px solid transparent; border-radius: 8px; font-size: 13px; }
 .app-summary-text { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .app-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .managed-name { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -198,7 +198,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .zoom-value input { width: 42px; padding: 4px 0; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: right; font-size: 12px; appearance: textfield; }
 .zoom-value input::-webkit-inner-spin-button, .zoom-value input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .zoom-value span { color: var(--text-2); }
-.fit-button { border: 1px solid var(--line); }
+.fit-button { border: 1px solid transparent;
+  background: var(--fill-2);
+}
 .action-error { flex: none; margin: 0; padding: 8px 16px; color: var(--danger); font-size: 12px; background: var(--surface-2); }
 @container (max-width: 500px) { .move-hint { display: none; } .viewer-tools { width: 100%; justify-content: space-between; } }
 @container (max-width: 360px) { .image-mark { display: none; } .viewer-header { gap: 8px; padding-inline: 12px; } .viewer-footer { padding-inline: 12px; } }

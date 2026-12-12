@@ -1047,7 +1047,7 @@ watch(() => state.ui.settingsOpen, open => {
 .data-storage { margin-bottom: 12px; }
 .storage-card {
   padding: 12px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: 8px;
   background: var(--surface-2);
 }
@@ -1081,8 +1081,8 @@ watch(() => state.ui.settingsOpen, open => {
   margin: 8px 0 0;
   padding: 4px 8px;
   border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--fill-2);
+  border: 1px solid transparent;
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-2);
@@ -1097,8 +1097,8 @@ watch(() => state.ui.settingsOpen, open => {
   margin-top: 12px;
   padding: 12px;
   border-radius: 8px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1125,7 +1125,7 @@ watch(() => state.ui.settingsOpen, open => {
 }
 .candidate-item {
   padding: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 8px;
   background: var(--surface-2);
   display: flex;
@@ -1162,9 +1162,9 @@ watch(() => state.ui.settingsOpen, open => {
 .migration-preview {
   margin-top: 12px;
   padding: 16px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--fill-2);
   min-width: 0;
   overflow-wrap: anywhere;
 }

@@ -373,7 +373,7 @@ onBeforeUnmount(() => {
 }
 @keyframes shelf-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .shelf-tool-btns { display: flex; gap: 4px; flex: none; }
-.shelf-tools button { padding: 4px 8px; min-height: 26px; border-radius: var(--r-chip, 8px); border: 1px solid var(--line); background: var(--surface-2); font-size: 12px; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.shelf-tools button { padding: 4px 8px; min-height: 26px; border-radius: var(--r-chip, 8px); border: 1px solid transparent; background: var(--surface-2); font-size: 12px; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .shelf-tools button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
 .shelf-message, .shelf-error { font-size: 12px; line-height: 1.5; margin: 4px 0; color: var(--text-2); }
 .shelf-error { color: var(--danger, #fa8e8e); }

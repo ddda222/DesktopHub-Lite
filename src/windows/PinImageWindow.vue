@@ -541,7 +541,7 @@ onBeforeUnmount(() => {
 .pin-fallback-btn {
   padding: 4px 12px;
   border-radius: 6px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text);
   font-size: 12px;

@@ -468,7 +468,7 @@
 .settings-ui .list-box,
 .settings-ui .card {
   background: var(--w-surface);
-  border: 1px solid var(--w-line);
+  border: 1px solid transparent;
   border-radius: var(--bench-radius, 10px);
   overflow: hidden;
 }
@@ -537,7 +537,7 @@
   font: inherit;
   font-size: 12px;
   font-weight: 500;
-  border: 1px solid var(--w-line-strong);
+  border: 1px solid transparent;
   border-radius: var(--ctrl-radius, 8px);
   background: var(--w-surface);
   box-shadow: none;
@@ -727,7 +727,7 @@
   padding: 4px;
   border-radius: var(--ctrl-radius, 8px);
   background: var(--w-well);
-  border: 1px solid var(--w-line);
+  border: 1px solid transparent;
   box-shadow: none;
 }
 .settings-ui .seg-wrap {
@@ -792,7 +792,7 @@
   text-align: right;
 }
 .settings-ui .tag {
-  border: 1px solid var(--w-line-strong);
+  border: 1px solid transparent;
   border-radius: 999px;
   padding: 4px 8px;
   flex: none;
@@ -838,7 +838,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 12px;
-  border: 1px solid var(--w-line);
+  border: 1px solid transparent;
   border-radius: var(--bench-radius, 10px);
   background: var(--w-surface);
 }
@@ -874,14 +874,14 @@
   padding: 12px 12px;
   margin: 8px 0;
   background: var(--w-surface);
-  border: 1px solid var(--w-line);
+  border: 1px solid transparent;
   border-radius: var(--bench-radius, 10px);
 }
 .settings-ui .inline-feedback {
   margin: 8px 0;
   padding: 8px 12px;
   background: var(--w-surface);
-  border: 1px solid var(--w-line);
+  border: 1px solid transparent;
   border-left: 2px solid currentColor;
   border-radius: 6px;
   font-size: 12px;

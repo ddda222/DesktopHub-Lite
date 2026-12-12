@@ -1432,8 +1432,8 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 4px 8px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: transparent;
+  border: 1px solid transparent;
+  background: var(--fill-2);
   color: var(--text-2);
   font-size: 11px;
 }
@@ -1461,8 +1461,8 @@ onBeforeUnmount(() => {
   height: 24px;
   padding: 0 8px;
   border-radius: var(--r-chip, 6px);
-  border: 1px solid var(--line);
-  background: transparent;
+  border: 1px solid transparent;
+  background: var(--fill-2);
   color: var(--text-2);
   font-size: 11px;
   font-weight: 500;
@@ -1540,7 +1540,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 8px 8px;
   border-radius: var(--r-tile, 8px);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: color-mix(in srgb, var(--surface-2) 68%, transparent);
 }
 

@@ -298,7 +298,7 @@ const showFooterPrimarySubmit = computed(() => {
   gap: 4px;
   min-height: 24px;
   padding: 4px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   background: var(--surface-2);
   color: var(--text-2);
@@ -350,7 +350,7 @@ const showFooterPrimarySubmit = computed(() => {
   align-items: center;
   padding: 1px 4px;
   border-radius: var(--r-chip);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text-3);
   font-size: 11px;
@@ -358,10 +358,11 @@ const showFooterPrimarySubmit = computed(() => {
 
 .skip-inline-btn {
   padding: 4px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   font-size: 11px;
   color: var(--text-2);
+  background: var(--fill-2);
 }
 
 .skip-inline-btn.is-active {
@@ -402,7 +403,7 @@ const showFooterPrimarySubmit = computed(() => {
   gap: 8px;
   width: 100%;
   padding: 8px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-tile);
   background: var(--surface-2);
   color: var(--text);

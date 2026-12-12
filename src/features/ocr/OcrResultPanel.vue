@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
 .ocr-state-box {
   padding: 16px 12px;
   border-radius: var(--r-card, 12px);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   font-size: 13px;
   color: var(--text-2);
@@ -285,7 +285,7 @@ onBeforeUnmount(() => {
   min-height: 32px;
   padding: 0 12px;
   border-radius: 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text);
   font-size: 13px;

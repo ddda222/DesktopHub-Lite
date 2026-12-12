@@ -668,7 +668,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   height: 26px;
   padding: 0 8px;
   border-radius: var(--r-chip);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text-2);
   font-size: var(--text-xs);
@@ -757,7 +757,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   align-items: center;
   gap: 4px;
   padding: 4px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-card);
   background: var(--surface-2);
 }
@@ -948,7 +948,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .primary:disabled {
   color: var(--text-3);
   background: var(--hover);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   cursor: not-allowed;
 }
 
@@ -978,7 +978,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   gap: var(--space-2);
   padding: 8px 8px;
   background: var(--surface-2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-card);
 }
 
@@ -1104,7 +1104,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   font-weight: 600;
   white-space: nowrap;
   background: var(--accent-weak);
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: 8px;
 }
 
@@ -1180,7 +1180,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   white-space: nowrap;
   background: var(--tile-surface);
   box-shadow: var(--tile-shadow);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);

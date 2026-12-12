@@ -110,7 +110,7 @@ header, footer, footer > div { display: flex; align-items: center; gap: 8px; }
 header { padding-bottom: 12px; }
 header > span { margin-left: auto; font-size: 11px; color: var(--text-2); }
 kbd { font: inherit; font-size: 11px; color: var(--text-2); border: 1px solid var(--line); border-radius: var(--r-chip); padding: 4px 4px; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; padding: 4px 8px; border-radius: var(--r-chip); border: 1px solid var(--line); background: var(--surface-2); font-size: 12px; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; padding: 4px 8px; border-radius: var(--r-chip); border: 1px solid transparent; background: var(--surface-2); font-size: 12px; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .back { padding-left: 4px; }
 button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
 button:focus-visible, pre:focus-visible, .image-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

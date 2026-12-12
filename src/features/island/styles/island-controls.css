@@ -31,7 +31,7 @@
   display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 4px;
   border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1;
   font-variant-numeric: tabular-nums;
-  background: var(--surface-3); color: var(--text); border: 1px solid var(--line);
+  background: var(--surface-3); color: var(--text); border: 1px solid transparent;
 }
 .island.variant-standard .capsule-badge { border-radius: var(--r-chip, 6px); }
 .island .capsule-badge.tone-accent { background: var(--accent-weak); color: var(--accent); border-color: var(--accent); }
@@ -101,7 +101,7 @@
 .island .capsule-pack-strip {
   position: relative; z-index: 3; display: flex; align-items: center; gap: 4px;
   height: 28px; margin: 0 8px 4px; padding: 0 8px;
-  border-radius: 8px; border: 1px solid var(--line);
+  border-radius: 8px; border: 1px solid transparent;
   background: var(--surface-2); color: var(--text-2);
   font-size: 11px; cursor: pointer; overflow: hidden;
   transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
@@ -150,7 +150,7 @@
 .island .capsule-ocr-btn { font-family: var(--font-sans); letter-spacing: 0; }
 .island .capsule-ocr-dismiss {
   flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
-  border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+  border-radius: 999px; border: 1px solid transparent; background: var(--surface-2); color: var(--text-2);
   cursor: pointer;
 }
 .island .capsule-ocr-dismiss:hover { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
@@ -293,7 +293,7 @@
   gap: 4px;
   padding: 4px 8px;
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text);
   text-align: left;
@@ -471,7 +471,7 @@
   position: relative;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
   height: 28px; min-width: 28px; padding: 0 8px;
-  border-radius: 999px; border: 1px solid var(--line);
+  border-radius: 999px; border: 1px solid transparent;
   background: var(--surface-2); color: var(--text-2);
   font-size: 11px; font-weight: 600;
   cursor: pointer;
@@ -1229,7 +1229,7 @@
 .island .feature-pane .search { height: 32px; border-radius: 8px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .island .feature-pane .search:hover { border-color: var(--line-strong); }
 .island .feature-pane .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow); }
-.island .feature-pane .pause { height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--tile-surface); box-shadow: var(--tile-shadow); }
+.island .feature-pane .pause { height: 32px; border-radius: 8px; border: 1px solid transparent; background: var(--tile-surface); box-shadow: var(--tile-shadow); }
 .island.variant-standard .feature-pane .pause:hover { box-shadow: var(--tile-hover-shadow); }
 .island .feature-pane .filter-bar { padding: 0 0 4px; }
 .island .feature-pane .chips { gap: 4px; padding: 1px; }
@@ -1242,7 +1242,7 @@
 .island .feature-pane .list { padding-left: 0; padding-right: 0; }
 .island .feature-pane .row { padding: 8px 8px; border-radius: 8px; border-bottom: 1px solid var(--line); }
 .island .feature-pane .row.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
-.island .feature-pane .seg { padding: 4px; border-radius: 12px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); }
+.island .feature-pane .seg { padding: 4px; border-radius: 12px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid transparent; }
 .island .feature-pane .seg-btn { height: 26px; border-radius: 12px; }
 .island .feature-pane .seg-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island .feature-pane .textarea { border-radius: 12px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }

@@ -1322,8 +1322,8 @@ defineExpose({
   gap: 4px;
   padding: 4px;
   border-radius: var(--r-chip, 7px);
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
 }
 
 .ql-counter {
@@ -1342,8 +1342,8 @@ defineExpose({
   justify-content: center;
   gap: 4px;
   border-radius: var(--r-chip, 7px);
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: var(--fill-2);
   color: var(--text-2);
   font-size: 12px;
   font-weight: 500;

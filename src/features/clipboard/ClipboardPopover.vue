@@ -2150,7 +2150,7 @@ function openDetectedUrl(url: string): void {
   gap: 4px;
   padding: 4px;
   background: var(--well-bg);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   box-shadow: var(--well-shadow);
   border-radius: var(--r-tile, 8px);
 }
@@ -2297,7 +2297,7 @@ function openDetectedUrl(url: string): void {
   padding: 0 8px;
   background: var(--tile-surface);
   box-shadow: var(--tile-shadow);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   font-size: var(--text-sm);
   color: var(--text-2);
@@ -2339,7 +2339,7 @@ function openDetectedUrl(url: string): void {
   margin: 0 8px 8px;
   padding: 4px 8px;
   background: var(--surface-2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   font-size: var(--text-xs);
   color: var(--text-2);
@@ -2350,12 +2350,13 @@ function openDetectedUrl(url: string): void {
   flex: none;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: 6px;
   font-size: var(--text-xs);
   color: var(--text);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
+  background: var(--fill-2);
 }
 
 .banner-btn:hover {
@@ -2411,13 +2412,14 @@ function openDetectedUrl(url: string): void {
   flex: none;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   font-size: var(--text-xs);
   color: var(--text-2);
   white-space: nowrap;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
+  background: var(--fill-2);
 }
 
 .chip:hover {
@@ -2790,7 +2792,7 @@ function openDetectedUrl(url: string): void {
   overflow-x: hidden;
   scrollbar-gutter: stable;
   background: var(--surface-2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-card);
 }
 
@@ -3097,11 +3099,12 @@ function openDetectedUrl(url: string): void {
   white-space: nowrap;
   height: 28px;
   padding: 0 12px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   font-size: var(--text-sm);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
+  background: var(--fill-2);
 }
 
 .btn-ghost {
@@ -3197,7 +3200,7 @@ function openDetectedUrl(url: string): void {
   gap: 4px;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   background: var(--surface-2);
   font-size: 11px;
@@ -3323,7 +3326,7 @@ function openDetectedUrl(url: string): void {
   margin: 0;
   padding: 4px 8px;
   background: var(--surface-2);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   font-size: 11px;
   line-height: 1.5;

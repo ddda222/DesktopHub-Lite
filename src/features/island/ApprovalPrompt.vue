@@ -399,7 +399,7 @@ async function openOrcaAndDismiss(): Promise<void> {
 }
 
 .role-badge {
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   background: var(--surface-2);
   color: var(--text-2);
 }
@@ -436,7 +436,7 @@ async function openOrcaAndDismiss(): Promise<void> {
   align-items: center;
   gap: 4px;
   padding: 1px 4px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   background: var(--surface-2);
 }
@@ -520,7 +520,7 @@ h2 + .context {
   max-height: 210px;
   margin: 0;
   padding: 8px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-tile);
   background: var(--surface-2);
   white-space: pre-wrap;
@@ -549,10 +549,11 @@ footer button {
   justify-content: center;
   min-height: 30px;
   padding: 4px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-chip);
   font-size: 12px;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  background: var(--fill-2);
 }
 
 button:hover:enabled {

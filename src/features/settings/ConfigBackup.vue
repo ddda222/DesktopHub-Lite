@@ -154,7 +154,7 @@ onBeforeUnmount(() => { ++sequence; if (preview.value && busy.value !== 'apply')
 </template>
 
 <style scoped>
-.restore-preview { margin-top: 16px; padding: 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); min-width: 0; overflow-wrap: anywhere; }
+.restore-preview { margin-top: 16px; padding: 16px; border: 1px solid transparent; border-radius: 8px; background: var(--fill-2); min-width: 0; overflow-wrap: anywhere; }
 h5 { margin: 0 0 8px; font-size: 14px; }
 h5:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
 .change-counts { margin: 16px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; font-size: 13px; }

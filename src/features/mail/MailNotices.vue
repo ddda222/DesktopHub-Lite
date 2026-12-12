@@ -137,7 +137,7 @@ h3 { font-size: 13px; line-height: 1.35; font-weight: 600; color: var(--text); o
 .mail-meta { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.45; color: var(--text-2); user-select: text; }
 .mail-meta span + span { margin-left: 4px; }
 h3, .link-target { user-select: text; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; padding: 4px 8px; color: var(--text-2); font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-chip); transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; padding: 4px 8px; color: var(--text-2); font-size: 12px; background: var(--surface-2); border: 1px solid transparent; border-radius: var(--r-chip); transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 button:hover:enabled { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 button:disabled { cursor: wait; }
