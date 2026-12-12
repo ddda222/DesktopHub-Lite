@@ -563,12 +563,17 @@ function mountCard(): void {
         0.04,
         0.99,
       )
-      // 双极性玻璃基底：暗底加深烟熏遮罩托住亮白前景；亮底压到薄水晶清透层，
-      // 让桌面真实色彩与边缘色散透上来。滑块仍按比例联动两种极性。
+      // 双极性玻璃基底：暗底加深烟熏遮罩托住亮白前景；亮底用乳白托底保证正文可读。
+      //
+      // 亮色桌面折射原先压到 `requestedTint * 0.26`（极柔通透下仅 ≈0.10）的清透层，
+      // 实测深色正文压在深色窗口/模糊灰带上对比度只有 1.8~2.5:1（剪贴板、便签、音频面板
+      // 下半区几乎不可读）。玻璃覆盖度必须给文字一个与背景无关的亮度地板：
+      // 白色覆盖 a 与背景 sRGB 合成后，a=0.52 时最差（纯黑背景）仍有 ≈5:1，浅灰/亮壁纸更高。
+      // 因此亮色覆盖度直接由 acrylicTintAlpha 联动到 0.34~0.70，滑块仍能调节通透度。
       const tintCover = desk
         ? darkGlass
           ? clamp(0.32 + requestedTint * 0.42, 0.36, 0.66)
-          : clamp(requestedTint * 0.26, 0.05, 0.22)
+          : clamp(0.34 + requestedTint * 0.5, 0.34, 0.7)
         : requestedTint
       const specular = clamp(opt.specular, 0, 2.2)
       const mirror = clamp(opt.mirror, 0, 2)

@@ -46,6 +46,33 @@ export function clampBackdropToneSampleRect(rect: DesktopBackdropRect): DesktopB
   }
 }
 
+/** 正文带起点（CSS px）：顶带之下、列表/正文真正落笔的区域。 */
+export const BACKDROP_TONE_CONTENT_BAND_TOP_CSS = 96
+
+/** 正文带高度（CSS px）：覆盖剪贴板/便签/音频等面板的主要文字行。 */
+export const BACKDROP_TONE_CONTENT_BAND_HEIGHT_CSS = 240
+
+/**
+ * 正文带采样矩形：与顶带一样**锚定宿主顶部**（96~336px 固定区间），
+ * 因此不会像整矩形取平均那样随页面高度变化而抖动极性。
+ *
+ * 背景：只采样顶带时，面板顶部落在亮桌面/亮壁纸、正文区落在深色窗口上（真实桌面
+ * 剪贴板实测：顶带亮青色壁纸 + 下半屏深色终端），极性被判成 light，深色正文压在
+ * 深色玻璃上几乎不可读。正文带用于把「文字真正所在区域」的亮度纳入判定。
+ */
+export function clampBackdropToneContentRect(rect: DesktopBackdropRect): DesktopBackdropRect {
+  if (!(rect.width > 0) || !(rect.height > 0)) return rect
+  const top = rect.top + BACKDROP_TONE_CONTENT_BAND_TOP_CSS
+  const available = rect.top + rect.height - top
+  if (available < 48) return clampBackdropToneSampleRect(rect)
+  return {
+    left: rect.left,
+    top,
+    width: rect.width,
+    height: Math.min(BACKDROP_TONE_CONTENT_BAND_HEIGHT_CSS, available),
+  }
+}
+
 export interface DesktopBackdropRect {
   left: number
   top: number

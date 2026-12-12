@@ -24,6 +24,7 @@ const {
   computeRegionLumaFromRgba,
   resolveBackdropToneWithHysteresis,
   clampBackdropToneSampleRect,
+  clampBackdropToneContentRect,
   computeTopBandLumaFromRgba,
   shouldDropBackdropFrame,
   stabilizeBackdropCaptureRect,
@@ -32,6 +33,8 @@ const {
   BACKDROP_TONE_DARK_THRESHOLD,
   BACKDROP_TONE_LIGHT_THRESHOLD,
   BACKDROP_TONE_SAMPLE_BAND_CSS,
+  BACKDROP_TONE_CONTENT_BAND_TOP_CSS,
+  BACKDROP_TONE_CONTENT_BAND_HEIGHT_CSS,
   BACKDROP_TOP_BAND_MAX_DROPS
 } = ctx.exports
 
@@ -105,6 +108,42 @@ test('极性采样带裁剪：矮宿主原样返回，高宿主锚定顶部截�
 
   const invalid = { left: 20, top: 40, width: 460, height: 0 }
   assert.equal(clampBackdropToneSampleRect(invalid), invalid)
+})
+
+test('正文带裁剪：高宿主取 96~336 固定区间，矮宿主退回顶部采样带', () => {
+  const tall = { left: 20, top: 40, width: 460, height: 520 }
+  const content = clampBackdropToneContentRect(tall)
+  assert.equal(content.left, 20)
+  assert.equal(content.top, 40 + BACKDROP_TONE_CONTENT_BAND_TOP_CSS)
+  assert.equal(content.width, 460)
+  assert.equal(content.height, BACKDROP_TONE_CONTENT_BAND_HEIGHT_CSS)
+
+  // 宿主不够高（正文带不足 48px）时退回顶部采样带，避免采到宿主以外的区域
+  const short = { left: 20, top: 40, width: 460, height: 120 }
+  assert.deepEqual(clampBackdropToneContentRect(short), clampBackdropToneSampleRect(short))
+
+  // 正文带被宿主底边截断时不越界
+  const medium = { left: 0, top: 0, width: 400, height: 200 }
+  const clipped = clampBackdropToneContentRect(medium)
+  assert.equal(clipped.height, 200 - BACKDROP_TONE_CONTENT_BAND_TOP_CSS)
+})
+
+test('正文带修正：顶带压亮壁纸、正文区压深色终端时极性判为 dark（旧顶带采样会误判 light）', () => {
+  // 100x100 帧映射到 480x520 宿主：上方 20% 亮壁纸、下方深色窗口
+  const rgba = new Uint8Array(100 * 100 * 4)
+  for (let y = 0; y < 100; y++) {
+    const v = y < 20 ? 235 : 24
+    for (let x = 0; x < 100; x++) {
+      const idx = (y * 100 + x) * 4
+      rgba[idx] = v; rgba[idx + 1] = v; rgba[idx + 2] = v; rgba[idx + 3] = 255
+    }
+  }
+  const origin = [0, 0, 480, 520]
+  const host = { left: 0, top: 0, width: 480, height: 520 }
+  const topLuma = computeRegionLumaFromRgba(rgba, 100, 100, ...origin, clampBackdropToneSampleRect(host))
+  const contentLuma = computeRegionLumaFromRgba(rgba, 100, 100, ...origin, clampBackdropToneContentRect(host))
+  assert.equal(resolveBackdropToneWithHysteresis(topLuma, 'light', true), 'light', `顶带应判 light：${topLuma}`)
+  assert.equal(resolveBackdropToneWithHysteresis(contentLuma, 'light', true), 'dark', `正文带应判 dark：${contentLuma}`)
 })
 
 test('页面高度流形不改变极性：混合桌面下整岛平均会翻 dark，顶部采样带恒为 light', () => {

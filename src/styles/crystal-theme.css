@@ -364,6 +364,13 @@
   fill: transparent;
 }
 
+/* 桌面折射（acrylic）下玻璃覆盖度只有 ~0.5，正文区背后可能是深色窗口/模糊灰带；
+   次级与三级文字必须加深到能在该覆盖度上达到 4.5:1，其余主题/底板保持原本轻盈的冷灰层级。 */
+:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] {
+  --text-2: #2a3344;
+  --text-3: #333d4f;
+}
+
 :root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .capsule-title,
 :root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .capsule-sub,
 :root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .mode-nav-btn,

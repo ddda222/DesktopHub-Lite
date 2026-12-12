@@ -69,6 +69,7 @@ import { buildNotchPath } from './notchPath'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 import {
   CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
+  clampBackdropToneContentRect,
   clampBackdropToneSampleRect,
   desktopBackdropRevision,
   kickDesktopBackdropCapture,
@@ -759,6 +760,20 @@ watch(
   { immediate: true }
 )
 
+/**
+ * 宿主矩形 → 极性亮度：优先采样「正文带」，宿主太矮（顶栏母舰）时退回「顶带」。
+ *
+ * 顶带只覆盖面板头部。真实桌面剪贴板出现过「顶部压在亮青壁纸上、正文区压在深色终端上」，
+ * 只按顶带判定会得到 light 极性，深色正文压在深色玻璃上几乎不可读。两条带都锚定宿主顶部
+ * 的固定区间（0~96 / 96~336），页面高度变化不会把新的明暗区域拉进采样，极性依旧稳定。
+ */
+function sampleToneLuma(rect: DOMRect | null | undefined): number | null {
+  if (!rect || rect.width < 8 || rect.height < 8) return null
+  const contentLuma = sampleDesktopBackdropLuma(clampBackdropToneContentRect(rect))
+  if (contentLuma !== null) return contentLuma
+  return sampleDesktopBackdropLuma(clampBackdropToneSampleRect(rect))
+}
+
 /** 采样当前桌面折射帧背后区域亮度并按滞回阈值更新顶栏/下卡各自明暗极性（耗时 < 0.02ms）。 */
 function syncCrystalBackdropTone(): void {
   const enabled = isDesktop && isCrystalAcrylic.value && !tucked.value && barWindowVisible.value
@@ -767,25 +782,19 @@ function syncCrystalBackdropTone(): void {
 
   if (enabled) {
     if (isSplit.value) {
-      const topRect = topShellEl.value?.getBoundingClientRect()
-      const topLuma = topRect && topRect.width >= 8 && topRect.height >= 8
-        ? sampleDesktopBackdropLuma(clampBackdropToneSampleRect(topRect))
-        : null
+      const topLuma = sampleToneLuma(topShellEl.value?.getBoundingClientRect())
       nextTop = resolveBackdropToneWithHysteresis(topLuma, crystalTopBackdropTone.value, true)
 
       const cardVisible = splitCardVisible.value && cardShellEl.value && !cardShellEl.value.classList.contains('is-split-hidden')
       const cardRect = cardVisible ? cardShellEl.value?.getBoundingClientRect() : null
       if (cardRect && cardRect.width >= 8 && cardRect.height >= 8) {
-        const cardLuma = sampleDesktopBackdropLuma(clampBackdropToneSampleRect(cardRect))
+        const cardLuma = sampleToneLuma(cardRect)
         nextCard = resolveBackdropToneWithHysteresis(cardLuma, crystalCardBackdropTone.value, true)
       } else {
         nextCard = nextTop
       }
     } else {
-      const mainRect = panel.value?.getBoundingClientRect()
-      const mainLuma = mainRect && mainRect.width >= 8 && mainRect.height >= 8
-        ? sampleDesktopBackdropLuma(clampBackdropToneSampleRect(mainRect))
-        : null
+      const mainLuma = sampleToneLuma(panel.value?.getBoundingClientRect())
       nextTop = resolveBackdropToneWithHysteresis(mainLuma, crystalTopBackdropTone.value, true)
       nextCard = nextTop
     }
