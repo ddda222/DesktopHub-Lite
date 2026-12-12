@@ -43,7 +43,14 @@ try {
     # Tauri 先按 URL 解析 frontendDist；D:/... 会变成外部地址，必须传相对路径。
     $relativeDist = [System.IO.Path]::GetRelativePath($nativeDirectory, $distDirectory).Replace('\', '/')
     if ([System.IO.Path]::IsPathRooted($relativeDist)) { throw '前端产物和项目必须位于同一磁盘' }
+    $embeddedDist = [System.IO.Path]::GetFullPath((Join-Path $nativeDirectory $relativeDist))
+    if ($embeddedDist -ne $distDirectory) { throw "TAURI_CONFIG 相对路径解析结果与产物目录不一致：$embeddedDist" }
+    # 先注入 TAURI_CONFIG 再校验：校验器会确认覆盖目录与实际产物一致，
+    # 且不会把静态 frontendDist 指向共享目录误报成 worktree 打包异常。
     $env:TAURI_CONFIG = @{ build = @{ frontendDist = $relativeDist } } | ConvertTo-Json -Compress
+    # 校验 pnpm build 实际写入的目录就是打包要嵌入的目录，且 index.html 引用的资源齐全、产物不比源码旧。
+    & node (Join-Path $projectRoot 'scripts\verify-build-artifacts.mjs') --dist $distDirectory --require-dist --check-freshness
+    if ($LASTEXITCODE -ne 0) { throw '前端构建产物校验失败：请确认 pnpm build 输出目录与打包目录一致' }
     & $cargoExe build --release --offline --locked --manifest-path (Join-Path $nativeDirectory 'Cargo.toml')
     if ($LASTEXITCODE -ne 0) { throw '桌面程序编译失败' }
     $packageName = "DesktopHub-Lite-$version-win-x64-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
