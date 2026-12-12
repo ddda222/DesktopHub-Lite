@@ -90,6 +90,10 @@ const newMsWeekday = ref<number>(3)
 const newMsTime = ref('15:00')
 const newMsLabel = ref('')
 
+// 列表底部就地新增（回车即加）
+const quickAddDraft = ref('')
+const quickAddInputRef = ref<HTMLInputElement | null>(null)
+
 // 轻反馈（绝不弹阻塞弹窗或外部 Toast）
 const copiedNotice = ref(false)
 const inlineBanner = ref('')
@@ -119,7 +123,7 @@ watchEffect(() => {
   if (props.standalone) return
   const items = activeCategory.value?.items.filter(item => item.text.trim().length > 0) ?? []
   const done = items.filter(item => item.done).length
-  setIslandPageStatus('sticky', items.length ? `${items.length} 条 · 已完成 ${done}` : '')
+  setIslandPageStatus('sticky', items.length ? `${items.length} 条 · 已完成 ${done}` : '', `${done}/${items.length}`)
 })
 
 const lockedArchive = computed<StickyArchiveRecord | null>(() => {
@@ -302,7 +306,7 @@ function bindItemRef(id: string, el: HTMLTextAreaElement | null): void {
 
 function autoSizeTextarea(el: HTMLTextAreaElement): void {
   el.style.height = 'auto'
-  el.style.height = `${Math.max(22, Math.min(160, el.scrollHeight))}px`
+  el.style.height = `${Math.max(22, el.scrollHeight)}px`
 }
 
 function focusItem(id: string): void {
@@ -327,6 +331,25 @@ function addNewItem(afterIndex?: number): void {
   }
   scheduleSave({ categoryId: cat.id })
   focusItem(created.id)
+}
+
+/** 列表底部就地新增：回车即以输入内容建条，复用新增条目与自动保存逻辑。 */
+function onQuickAddKeydown(event: KeyboardEvent): void {
+  // 输入法组字期间绝不截断回车
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key !== 'Enter') return
+  event.preventDefault()
+  commitQuickAdd()
+}
+
+function commitQuickAdd(): void {
+  const cat = activeCategory.value
+  const text = quickAddDraft.value.trim()
+  if (!cat || !text) return
+  cat.items.push(makeItem(text))
+  quickAddDraft.value = ''
+  scheduleSave({ categoryId: cat.id })
+  void nextTick(() => quickAddInputRef.value?.focus())
 }
 
 function onItemInput(item: StickyNoteItem, event: Event): void {
@@ -383,9 +406,22 @@ function toggleItemNote(id: string): void {
   openNoteItemIds.value = next
 }
 
+const remarkInputRefs = new Map<string, HTMLTextAreaElement>()
+
+function bindRemarkRef(id: string, el: HTMLTextAreaElement | null): void {
+  if (el) {
+    remarkInputRefs.set(id, el)
+    autoSizeTextarea(el)
+  } else {
+    remarkInputRefs.delete(id)
+  }
+}
+
 function onItemNoteInput(item: StickyNoteItem, event: Event): void {
-  item.note = (event.target as HTMLInputElement).value
+  const el = event.target as HTMLTextAreaElement
+  item.note = el.value
   item.updatedAt = Date.now()
+  autoSizeTextarea(el)
   scheduleSave({ categoryId: activeCategory.value?.id })
 }
 
@@ -546,7 +582,7 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
-      <!-- 精简两行低噪头部：顶行（类别 + 视图切换 + 钉屏/关闭）+ 次行（无外框发丝元信息 + 轻量动作） -->
+      <!-- 精简两行低噪头部：顶行（类别 chips + 视图分段 + 钉屏/关闭）+ 次行（日期 + 图标动作） -->
       <header class="sticky-header">
         <div class="head-primary">
           <div class="cat-tabs" role="tablist" aria-label="便签类别">
@@ -594,12 +630,21 @@ onBeforeUnmount(() => {
               aria-label="新建便签类别"
               @click="startAddCategory"
             >
-              <Icon name="plus" :size="12" />
+              <Icon name="plus" :size="13" />
             </button>
           </div>
 
           <div class="head-controls">
             <div v-if="activeCategory" class="view-seg" role="tablist" aria-label="便签视图">
+              <LiquidGlassLens
+                v-if="useCrystalGlass"
+                :value="viewTab"
+                orientation="horizontal"
+                compact
+                tint
+                item-selector=".seg-tab"
+                highlight-selector=".seg-tab.is-active"
+              />
               <button
                 type="button"
                 role="tab"
@@ -626,15 +671,14 @@ onBeforeUnmount(() => {
             </div>
 
             <template v-if="!standalone">
-              <span class="head-sep" aria-hidden="true" />
               <button
                 type="button"
                 class="pin-action-btn"
                 title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
+                aria-label="钉到屏幕"
                 @click="handlePinCurrent"
               >
-                <Icon name="pin" :size="11" />
-                <span>钉到屏幕</span>
+                <Icon name="pin" :size="14" />
               </button>
               <button
                 v-if="!embedded"
@@ -658,40 +702,42 @@ onBeforeUnmount(() => {
               class="meta-overdue-dot"
               :title="`本期已过截止时间（${cycleStatus.deadlineLabel}）`"
             />
+            <span v-if="saving" class="save-dot">保存中…</span>
+          </div>
+
+          <div class="meta-actions">
+            <template v-if="viewTab === 'current'">
+              <button
+                type="button"
+                class="ghost-icon-btn"
+                :class="{ 'is-ok': copiedNotice }"
+                :disabled="!hasNonEmptyItems"
+                title="整理为 1. 2. 3. 格式复制到剪贴板"
+                aria-label="复制汇报要点"
+                @click="copyItemsAsReport(activeCategory.items)"
+              >
+                <Icon :name="copiedNotice ? 'check' : 'copy'" :size="14" />
+              </button>
+              <button
+                type="button"
+                class="ghost-icon-btn"
+                :disabled="!hasNonEmptyItems"
+                title="将本期要点存入历史记录并开启下一周期"
+                aria-label="归档本期"
+                @click="openArchivePrompt"
+              >
+                <Icon name="bookmark" :size="14" />
+              </button>
+            </template>
             <button
               type="button"
-              class="ghost-icon-btn meta-gear-btn"
+              class="ghost-icon-btn"
               :class="{ 'is-active': showCycleEditor }"
               title="周期与类别设置"
               aria-label="周期与类别设置"
               @click="showCycleEditor = !showCycleEditor"
             >
-              <Icon name="settings" :size="12" />
-            </button>
-            <span v-if="saving" class="save-dot">保存中…</span>
-          </div>
-
-          <div v-if="viewTab === 'current'" class="meta-actions">
-            <button
-              type="button"
-              class="ghost-text-btn"
-              :class="{ 'is-ok': copiedNotice }"
-              :disabled="!hasNonEmptyItems"
-              title="整理为 1. 2. 3. 格式复制到剪贴板"
-              @click="copyItemsAsReport(activeCategory.items)"
-            >
-              <Icon :name="copiedNotice ? 'check' : 'copy'" :size="11" />
-              <span>{{ copiedNotice ? '已复制' : '复制' }}</span>
-            </button>
-            <button
-              type="button"
-              class="ghost-text-btn"
-              :disabled="!hasNonEmptyItems"
-              title="将本期要点存入历史记录并开启下一周期"
-              @click="openArchivePrompt"
-            >
-              <Icon name="bookmark" :size="11" />
-              <span>归档</span>
+              <Icon name="settings" :size="14" />
             </button>
           </div>
         </div>
@@ -841,94 +887,106 @@ onBeforeUnmount(() => {
       <p v-if="!activeCategory && loading" class="empty-msg">读取中…</p>
 
       <div v-else-if="activeCategory && viewTab === 'current'" class="items-stage scroll-y">
-        <p v-if="loading && !activeCategory.items.length" class="empty-msg">读取中…</p>
+        <div class="items-card">
+          <p v-if="loading && !activeCategory.items.length" class="empty-msg">读取中…</p>
 
-        <ol v-else class="numbered-list">
-          <li
-            v-for="(item, idx) in activeCategory.items"
-            :key="item.id"
-            class="note-row"
-            :class="{ 'is-done': item.done }"
-          >
-            <div class="note-line">
-              <span class="item-index tnum">{{ idx + 1 }}.</span>
-              <input
-                type="checkbox"
-                class="item-check"
-                :checked="item.done"
-                :aria-label="`标记第 ${idx + 1} 条完成`"
-                @change="toggleItemDone(item)"
-              />
-              <textarea
-                :ref="el => bindItemRef(item.id, el as HTMLTextAreaElement | null)"
-                :value="item.text"
-                rows="1"
-                class="item-input"
-                placeholder="记一条进展…"
-                @input="onItemInput(item, $event)"
-                @keydown="onItemKeydown($event, idx, item)"
-                @blur="persistNow()"
-              />
-              <div class="row-tools">
-                <button
-                  type="button"
-                  class="tiny-icon-btn"
-                  :class="{ 'is-active': openNoteItemIds.has(item.id) || !!item.note }"
-                  title="备注"
-                  aria-label="附加备注"
-                  @click="toggleItemNote(item.id)"
-                >
-                  <Icon name="edit" :size="11" />
-                </button>
-                <button
-                  type="button"
-                  class="tiny-icon-btn"
-                  :disabled="idx === 0"
-                  title="上移"
-                  aria-label="上移一条"
-                  @click="moveItem(idx, -1)"
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  class="tiny-icon-btn"
-                  :disabled="idx === activeCategory.items.length - 1"
-                  title="下移"
-                  aria-label="下移一条"
-                  @click="moveItem(idx, 1)"
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  class="tiny-icon-btn is-danger"
-                  title="删除"
-                  aria-label="删除该条"
-                  @click="removeItem(idx)"
-                >
-                  <Icon name="close" :size="11" />
-                </button>
+          <ol v-else class="numbered-list">
+            <li
+              v-for="(item, idx) in activeCategory.items"
+              :key="item.id"
+              class="note-row"
+              :class="{ 'is-done': item.done }"
+            >
+              <div class="note-line">
+                <span class="item-index tnum">{{ idx + 1 }}</span>
+                <input
+                  type="checkbox"
+                  class="item-check"
+                  :checked="item.done"
+                  :aria-label="`标记第 ${idx + 1} 条完成`"
+                  @change="toggleItemDone(item)"
+                />
+                <textarea
+                  :ref="el => bindItemRef(item.id, el as HTMLTextAreaElement | null)"
+                  :value="item.text"
+                  rows="1"
+                  class="item-input"
+                  placeholder="记一条进展…"
+                  @input="onItemInput(item, $event)"
+                  @keydown="onItemKeydown($event, idx, item)"
+                  @blur="persistNow()"
+                />
+                <div class="row-tools">
+                  <button
+                    type="button"
+                    class="tiny-icon-btn"
+                    :class="{ 'is-active': openNoteItemIds.has(item.id) || !!item.note }"
+                    title="备注"
+                    aria-label="附加备注"
+                    @click="toggleItemNote(item.id)"
+                  >
+                    <Icon name="edit" :size="11" />
+                  </button>
+                  <button
+                    type="button"
+                    class="tiny-icon-btn"
+                    :disabled="idx === 0"
+                    title="上移"
+                    aria-label="上移一条"
+                    @click="moveItem(idx, -1)"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    class="tiny-icon-btn"
+                    :disabled="idx === activeCategory.items.length - 1"
+                    title="下移"
+                    aria-label="下移一条"
+                    @click="moveItem(idx, 1)"
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    class="tiny-icon-btn is-danger"
+                    title="删除"
+                    aria-label="删除该条"
+                    @click="removeItem(idx)"
+                  >
+                    <Icon name="close" :size="11" />
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div v-if="openNoteItemIds.has(item.id) || item.note" class="note-remark-row">
-              <input
-                :value="item.note"
-                type="text"
-                class="remark-input"
-                placeholder="添加备注…"
-                @input="onItemNoteInput(item, $event)"
-                @blur="persistNow()"
-              />
-            </div>
-          </li>
-        </ol>
+              <div v-if="openNoteItemIds.has(item.id) || item.note" class="note-remark-row">
+                <textarea
+                  :ref="el => bindRemarkRef(item.id, el as HTMLTextAreaElement | null)"
+                  :value="item.note"
+                  rows="1"
+                  class="remark-input"
+                  placeholder="添加备注…"
+                  @input="onItemNoteInput(item, $event)"
+                  @blur="persistNow()"
+                />
+              </div>
+            </li>
+          </ol>
 
-        <button type="button" class="add-item-btn" @click="addNewItem()">
-          <Icon name="plus" :size="12" />
-          <span>新建条目</span>
-        </button>
+          <form class="addrow" @submit.prevent="commitQuickAdd">
+            <span aria-hidden="true" />
+            <Icon name="plus" :size="13" />
+            <input
+              ref="quickAddInputRef"
+              v-model="quickAddDraft"
+              class="addin"
+              type="text"
+              placeholder="新建条目，回车添加"
+              aria-label="新建条目"
+              @keydown="onQuickAddKeydown"
+            />
+          </form>
+        </div>
       </div>
 
       <!-- 主体：历史归档浏览器 -->
@@ -1050,8 +1108,8 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+  border-bottom: 0;
 }
 
 .head-primary {
@@ -1082,10 +1140,10 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-chip, 6px);
+  padding: 0 10px;
+  border-radius: 999px;
   border: 0;
   background: transparent;
   color: var(--text-2);
@@ -1096,7 +1154,7 @@ onBeforeUnmount(() => {
 }
 
 .cat-tab:hover {
-  background: var(--hover);
+  background: var(--fill-1);
   color: var(--text);
 }
 
@@ -1104,7 +1162,15 @@ onBeforeUnmount(() => {
 
 .cat-badge {
   font-size: 11px;
-  opacity: 0.72;
+  font-weight: 500;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.cat-tab.is-active .cat-badge {
+  color: inherit;
+  opacity: 0.75;
 }
 
 .cat-add-form {
@@ -1146,21 +1212,26 @@ onBeforeUnmount(() => {
 }
 
 .view-seg {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--fill-1);
 }
 
 .seg-tab {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 6px;
   height: 22px;
-  padding: 0 8px;
-  border-radius: var(--r-chip, 6px);
+  padding: 0 10px;
+  border-radius: 7px;
   border: 0;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -1168,57 +1239,54 @@ onBeforeUnmount(() => {
 }
 
 .seg-tab:hover {
-  color: var(--text-2);
-  background: var(--hover);
+  color: var(--text);
 }
 
 .seg-tab.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
+/* 流晶透镜就绪/滑行期：静态淡强调底交给 LiquidGlassLens（tint）接管，避免双层叠色 */
+.view-seg[data-glass-ready] .seg-tab.is-active,
+.view-seg[data-glass-moving] .seg-tab.is-active {
+  background: transparent;
+}
+
 .seg-count {
   font-size: 11px;
+  font-weight: 500;
   color: var(--text-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .seg-tab.is-active .seg-count {
-  color: var(--accent);
-}
-
-.head-sep {
-  width: 1px;
-  height: 12px;
-  margin: 0 4px;
-  background: var(--line-strong);
-  opacity: 0.6;
+  color: inherit;
+  opacity: 0.75;
 }
 
 .pin-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
   height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-chip, 6px);
+  padding: 0;
+  border-radius: 6px;
   border: 0;
   background: transparent;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
+  color: var(--text-3);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .pin-action-btn:hover {
-  background: var(--accent-weak);
-  color: var(--accent);
+  background: var(--fill-2);
+  color: var(--text);
 }
 
 .ghost-icon-btn {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r-chip, 6px);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   border: 0;
   background: transparent;
   color: var(--text-3);
@@ -1226,11 +1294,18 @@ onBeforeUnmount(() => {
 }
 
 .ghost-icon-btn:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--fill-2);
   color: var(--text);
 }
 
+.ghost-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .ghost-icon-btn.is-active { color: var(--accent-ink, var(--accent)); background: var(--accent-weak); }
+
+.ghost-icon-btn.is-ok { color: var(--success, #16a34a); }
 
 /* 次行：无外框发丝元信息 + 零边框轻量动作 */
 .head-meta {
@@ -1238,7 +1313,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 22px;
+  min-height: 28px;
   padding: 0 4px;
 }
 
@@ -1251,7 +1326,7 @@ onBeforeUnmount(() => {
 }
 
 .meta-text {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
   color: var(--text-3);
   letter-spacing: 0.01em;
@@ -1266,11 +1341,6 @@ onBeforeUnmount(() => {
   height: 6px;
   border-radius: 50%;
   background: var(--warning, #f59e0b);
-}
-
-.meta-gear-btn {
-  width: 20px;
-  height: 20px;
 }
 
 .save-dot {
@@ -1611,7 +1681,7 @@ onBeforeUnmount(() => {
   color: var(--danger);
 }
 
-/* ---------- 统一纸面 + 1px 发丝分隔流 ---------- */
+/* ---------- fill-1 底卡 + 无框条目流 ---------- */
 .items-stage {
   flex: 1 1 auto;
   min-height: 176px;
@@ -1621,6 +1691,12 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding-top: 4px;
   padding-right: 4px;
+}
+
+.items-card {
+  border-radius: 12px;
+  background: var(--fill-1);
+  padding: 4px;
 }
 
 .sticky-workspace.is-standalone .items-stage,
@@ -1639,48 +1715,24 @@ onBeforeUnmount(() => {
 }
 
 .note-row {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 4px 8px 8px;
+  padding: 8px;
   border: 0;
-  border-radius: var(--r-chip, 8px);
+  border-radius: 8px;
   background: transparent;
   transition: background-color var(--dur-fast) var(--ease);
 }
 
 .sticky-workspace.is-standalone .note-row {
-  padding: 8px 4px 8px 8px;
+  padding: 8px;
 }
 
-.note-row::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  border-radius: 4px;
-  background: var(--accent);
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease);
-  pointer-events: none;
-}
-
-.note-row:hover {
-  background: color-mix(in srgb, var(--hover) 68%, transparent);
-  border-radius: var(--r-chip, 6px);
-}
-
-/* 聚焦态克制柔和：仅极淡背景 + 左侧 2px 细强调线，彻底杜绝双重蓝框 */
+.note-row:hover,
 .note-row:focus-within {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-  border-radius: var(--r-chip, 8px);
-}
-
-.note-row:focus-within::before {
-  opacity: 1;
+  background: var(--fill-1);
+  border-radius: 8px;
 }
 
 .note-line {
@@ -1691,20 +1743,15 @@ onBeforeUnmount(() => {
 
 .item-index {
   flex: none;
-  min-width: 20px;
-  padding-top: 4px;
+  width: 16px;
+  min-width: 16px;
+  padding-top: 3px;
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 400;
   color: var(--text-3);
-  text-align: right;
+  text-align: center;
   user-select: none;
-  transition: color var(--dur-fast) var(--ease);
-}
-
-.note-row:focus-within .item-index {
-  color: var(--accent);
-  font-weight: 600;
 }
 
 .note-row.is-done .item-index {
@@ -1719,7 +1766,7 @@ onBeforeUnmount(() => {
   place-items: center;
   width: 16px;
   height: 16px;
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   border: 1.5px solid var(--text-3);
   border-radius: 50%;
   background: transparent;
@@ -1745,12 +1792,12 @@ onBeforeUnmount(() => {
   border: none;
   outline: none;
   box-shadow: none;
-  padding: 1px 0;
+  padding: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 20px;
   resize: none;
   overflow-y: hidden;
 }
@@ -1807,27 +1854,30 @@ onBeforeUnmount(() => {
 }
 
 .note-remark-row {
-  padding-left: 44px;
+  padding-left: 48px;
 }
 
 .remark-input {
+  display: block;
   width: 100%;
-  height: 22px;
-  padding: 0 0 0 8px;
+  min-height: 20px;
+  padding: 0;
   border: none;
-  border-left: 2px solid var(--line);
   border-radius: 0;
   outline: none;
   box-shadow: none;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
+  font: inherit;
   font-size: 12px;
-  transition: border-color var(--dur-fast) var(--ease);
+  line-height: 20px;
+  resize: none;
+  overflow-y: hidden;
 }
 
 .remark-input:focus,
 .remark-input:focus-visible {
-  border-left-color: var(--accent);
+  border: none;
   outline: none;
   box-shadow: none;
 }
@@ -1837,26 +1887,44 @@ onBeforeUnmount(() => {
   opacity: 0.92;
 }
 
-.add-item-btn {
-  display: inline-flex;
+.addrow {
+  display: grid;
+  grid-template-columns: 16px 16px 1fr;
   align-items: center;
-  justify-content: flex-start;
   gap: 8px;
-  height: 32px;
-  margin-top: 4px;
-  padding: 0 8px 0 12px;
-  border-radius: var(--r-chip, 6px);
-  border: 0;
-  background: transparent;
+  padding: 8px;
+  border-radius: 8px;
   color: var(--text-3);
-  font-size: 12px;
-  font-weight: 400;
-  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 
-.add-item-btn:hover {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+.addrow svg {
+  width: 13px;
+  height: 13px;
+}
+
+.addin {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.addin:focus,
+.addin:focus-visible {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.addin::placeholder {
+  color: var(--text-3);
 }
 
 /* ---------- 历史归档浏览器 ---------- */
@@ -1884,6 +1952,13 @@ onBeforeUnmount(() => {
 
 .history-search:focus-within {
   border-color: var(--accent);
+}
+/* light / dark / midnight：聚焦不出强调色实线，仅加 2px accent-weak 外环 */
+:root[data-theme='light'] .history-search:focus-within,
+:root[data-theme='dark'] .history-search:focus-within,
+:root[data-theme='midnight'] .history-search:focus-within {
+  border-color: var(--line);
+  box-shadow: 0 0 0 2px var(--accent-weak);
 }
 
 .history-search input {

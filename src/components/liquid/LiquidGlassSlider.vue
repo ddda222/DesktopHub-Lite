@@ -6,17 +6,25 @@
  * - 平时呈现极简纯白胶囊；
  * - 按住拖动瞬间张开为广角透镜实时折弯下方彩色进度条，并随拖动速度产生流体拉伸，松手弹簧回弹；
  * - 完整支持指针点击定位、拖拽、键盘微调（方向键 / PageUp / PageDown / Home / End）与无障碍 role="slider"。
+ *
+ * variant：
+ * - `default`（默认）：原有外观（size=sm 10px / md 12px 画布轨道 + 白色胶囊），旧调用保持原样；
+ * - `spec`：compare-v2 统一规格——轨道静止 4px / 悬停 6px，14px 圆点，填充从起点连续到圆点中心，
+ *   不发光；悬停 120ms、改值位移 200ms，缓动 cubic-bezier(.23,1,.32,1)；按住拖动仍张开同一枚广角透镜。
+ *   画布按 devicePixelRatio 1:1 分配并对齐整数设备像素，轨道与填充共用同一矩形，高 DPI / 缩放下不出断口。
  */
 import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { drawTrack } from '@/lib/liquidGlass/vendor/controls/glass/draw'
+import { drawTrack, roundRect } from '@/lib/liquidGlass/vendor/controls/glass/draw'
 import {
   PRESS,
+  lerp,
   pressedLens,
   saturate,
   sliderOptics,
   stepSpring,
   type Spring,
 } from '@/lib/liquidGlass/vendor/controls/glass/physics'
+import type { GlassViewSpec } from '@/lib/liquidGlass/vendor/controls/glass/runtime'
 import {
   useCrystalThemeActive,
   useGlassControlCanvas,
@@ -33,8 +41,11 @@ const props = withDefaults(
     disabled?: boolean
     ariaLabel?: string
     ariaValuetext?: string
+    /** 填充色。spec 变体下可传 `var(--x)`，会经探针解析成实际颜色再交给画布。 */
     color?: string
     size?: 'sm' | 'md'
+    /** `default` 保持原外观；`spec` 开启 compare-v2 统一规格尺寸。 */
+    variant?: 'default' | 'spec'
     optics?: Partial<GlassOpticsConfig>
   }>(),
   {
@@ -43,6 +54,7 @@ const props = withDefaults(
     step: 1,
     disabled: false,
     size: 'sm',
+    variant: 'default',
   },
 )
 
@@ -60,20 +72,61 @@ const PRESS_LEAD = 22
 const MARGIN = { x: 70, top: 68, bottom: 150 }
 const TRACK_HEIGHTS = { sm: 10, md: 12 } as const
 
+/** compare-v2 统一规格（CSS px / 秒）。 */
+const SPEC = { height: 24, track: 4, trackHover: 6, thumb: 14, hoverSec: 0.12, moveSec: 0.2 } as const
+/** spec 透镜沿用 sm 的设计单位：按住张开的广角透镜与设置页同款大小与折射。 */
+const SPEC_UNIT = TRACK_HEIGHTS.sm / TRACK
+/** 静止形态 = 14px 正圆点（设计单位）。 */
+const SPEC_REST = { w: SPEC.thumb / SPEC_UNIT, h: SPEC.thumb / SPEC_UNIT }
+/** 静止圆点只带 0 1px 3px 级别的暗色投影（设计单位），不发光；按住时过渡回透镜原投影。 */
+const SPEC_REST_SHADOW = { opacity: 0.22, softness: 3 / SPEC_UNIT, offset: 1 / SPEC_UNIT }
+const SPEC_EASE = cubicBezier(0.23, 1, 0.32, 1)
+
 const trackEl = useTemplateRef<HTMLDivElement>('track')
 const canvasRef = useTemplateRef<HTMLCanvasElement>('canvas')
+const probeEl = useTemplateRef<HTMLSpanElement>('probe')
 const areaW = shallowRef(140)
+const hovered = shallowRef(false)
+const pressed = shallowRef(false)
+/** spec：画布对齐整数设备像素所需的 dpr 与宿主左上角的设备像素小数部分。 */
+const align = shallowRef({ dpr: 1, fx: 0, fy: 0 })
 const isCrystal = useCrystalThemeActive()
 const reducedMotion = useGlassReducedMotion()
 const webglFailed = shallowRef(false)
 const useCanvas = computed(() => isCrystal.value && !webglFailed.value)
+const isSpec = computed(() => props.variant === 'spec')
 
-const unit = computed(() => TRACK_HEIGHTS[props.size] / TRACK)
-const areaH = computed(() => Math.max(20, Math.round(REST.h * unit.value + 8)))
+const unit = computed(() => (isSpec.value ? SPEC_UNIT : TRACK_HEIGHTS[props.size] / TRACK))
+const areaH = computed(() => (isSpec.value ? SPEC.height : Math.max(20, Math.round(REST.h * unit.value + 8))))
 const lengthUnits = computed(() => Math.max(areaW.value / unit.value, 1))
 const fraction = computed(() => (props.max > props.min ? saturate((props.modelValue - props.min) / (props.max - props.min)) : 0))
 
+/**
+ * spec 画布布局（CSS px，画布坐标系）：四边留白取整到设备像素，再补上宿主自身的设备像素小数偏移，
+ * 让画布左上角落在整数设备像素上，且 width/height × dpr 恰为整数，runtime 分配的位图与屏幕 1:1。
+ */
+const specLayout = computed(() => {
+  const { dpr, fx, fy } = align.value
+  const mx = Math.ceil(MARGIN.x * SPEC_UNIT * dpr)
+  const mt = Math.ceil((MARGIN.top * SPEC_UNIT - SPEC.height / 2) * dpr)
+  const mb = Math.ceil((MARGIN.bottom * SPEC_UNIT - SPEC.height / 2) * dpr)
+  const ox = (mx + fx) / dpr
+  const oy = (mt + fy) / dpr
+  const devW = Math.ceil((ox + areaW.value) * dpr) + mx
+  const devH = Math.ceil((oy + SPEC.height) * dpr) + mb
+  return { dpr, ox, oy, width: devW / dpr, height: devH / dpr }
+})
+
 const canvasStyle = computed(() => {
+  if (isSpec.value) {
+    const L = specLayout.value
+    return {
+      left: `${-L.ox}px`,
+      top: `${-L.oy}px`,
+      width: `${L.width}px`,
+      height: `${L.height}px`,
+    }
+  }
   const u = unit.value
   return {
     left: `${-MARGIN.x * u}px`,
@@ -82,6 +135,24 @@ const canvasStyle = computed(() => {
     height: `${(MARGIN.top + MARGIN.bottom) * u}px`,
   }
 })
+
+/** spec 下圆点中心在 [r, W - r] 内线性移动，填充恰好止于圆点中心。 */
+function specThumbCalc(f: number) {
+  return `calc(${SPEC.thumb / 2}px + ${f} * (100% - ${SPEC.thumb}px))`
+}
+
+const fallbackFillStyle = computed(() => {
+  if (!isSpec.value) return { width: `${fraction.value * 100}%` }
+  const f = fraction.value
+  return {
+    width: f > 0 ? specThumbCalc(f) : '0px',
+    ...(props.color ? { background: props.color } : {}),
+  }
+})
+
+const fallbackThumbStyle = computed(() =>
+  isSpec.value ? { left: specThumbCalc(fraction.value) } : { left: `${fraction.value * 100}%` },
+)
 
 function buildSliderOptics() {
   const cfg = resolveGlassOptics(props.optics)
@@ -99,15 +170,112 @@ function buildSliderOptics() {
   }
 }
 
+type Tween = { x: number; from: number; to: number; t: number }
+type MoveTween = { active: boolean; from: number; to: number; t: number }
+
 const sim = {
   value: { x: fraction.value, v: 0 } as Spring,
   press: { x: 0, v: 0 } as Spring,
   stretch: 0,
   pressed: false,
+  /** spec：轨道 4→6px 的悬停进度（0…1）。 */
+  hover: { x: 0, from: 0, to: 0, t: 1 } as Tween,
+  /** spec：非拖动改值（点击跳转 / 键盘 / 外部回写）时圆点的 200ms 缓动位移。 */
+  move: { active: false, from: 0, to: 0, t: 1 } as MoveTween,
 }
 
 let drag: { id: number; startX: number; startFraction: number; before: number; moved: boolean } | null = null
 let ro: ResizeObserver | null = null
+let listening = false
+let measureRaf = 0
+
+/** CSS cubic-bezier 求值（牛顿迭代 + 二分兜底）。 */
+function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const cx = 3 * x1
+  const bx = 3 * (x2 - x1) - cx
+  const ax = 1 - cx - bx
+  const cy = 3 * y1
+  const by = 3 * (y2 - y1) - cy
+  const ay = 1 - cy - by
+  const sx = (t: number) => ((ax * t + bx) * t + cx) * t
+  const sy = (t: number) => ((ay * t + by) * t + cy) * t
+  const dsx = (t: number) => (3 * ax * t + 2 * bx) * t + cx
+  return (x: number) => {
+    if (x <= 0) return 0
+    if (x >= 1) return 1
+    let t = x
+    for (let i = 0; i < 8; i++) {
+      const err = sx(t) - x
+      if (Math.abs(err) < 1e-6) return sy(t)
+      const d = dsx(t)
+      if (Math.abs(d) < 1e-6) break
+      t -= err / d
+    }
+    let lo = 0
+    let hi = 1
+    t = x
+    for (let i = 0; i < 24; i++) {
+      if (sx(t) < x) lo = t
+      else hi = t
+      t = (lo + hi) / 2
+    }
+    return sy(t)
+  }
+}
+
+function stepTween(tw: Tween, target: number, dt: number, dur: number) {
+  if (tw.to !== target) {
+    tw.from = tw.x
+    tw.to = target
+    tw.t = 0
+  }
+  if (tw.t >= 1) {
+    tw.x = tw.to
+    return false
+  }
+  tw.t = Math.min(1, tw.t + dt / dur)
+  tw.x = lerp(tw.from, tw.to, SPEC_EASE(tw.t))
+  return tw.t < 1
+}
+
+function snapTween(tw: Tween, target: number) {
+  tw.x = tw.from = tw.to = target
+  tw.t = 1
+}
+
+function stepMove(target: number, dt: number) {
+  const m = sim.move
+  if (!m.active || m.to !== target) {
+    if (Math.abs(sim.value.x - target) < 1e-5) {
+      sim.value.x = target
+      sim.value.v = 0
+      m.active = false
+      m.to = target
+      return false
+    }
+    m.active = true
+    m.from = sim.value.x
+    m.to = target
+    m.t = 0
+  }
+  m.t = Math.min(1, m.t + dt / SPEC.moveSec)
+  sim.value.x = lerp(m.from, m.to, SPEC_EASE(m.t))
+  sim.value.v = 0
+  if (m.t >= 1) {
+    m.active = false
+    return false
+  }
+  return true
+}
+
+/** spec 填充色：`color` 经隐藏探针解析（支持 var()），解析失败则保留主题强调色。 */
+function applyFill(ctx: CanvasRenderingContext2D, fallback: string) {
+  ctx.fillStyle = fallback
+  if (!props.color) return
+  const probe = probeEl.value
+  const resolved = probe ? getComputedStyle(probe).color : props.color
+  if (resolved) ctx.fillStyle = resolved
+}
 
 function glassCenter() {
   const lens = pressedLens(sim.press.x, REST, LENS, 1, buildSliderOptics())
@@ -120,69 +288,187 @@ function glassCenter() {
   }
 }
 
+function defaultViewSpec(): GlassViewSpec {
+  const u = unit.value
+  const w = areaW.value
+  return {
+    width: w + MARGIN.x * 2 * u,
+    height: (MARGIN.top + MARGIN.bottom) * u,
+    unit: u,
+    cursorLight: true,
+    step(dt, reduced) {
+      const target = fraction.value
+      const pressTarget = sim.pressed ? 1 : 0
+      if (reduced || reducedMotion.value) {
+        sim.value = { x: target, v: 0 }
+        sim.press = { x: pressTarget, v: 0 }
+        sim.stretch = 0
+        return false
+      }
+      const moving = stepSpring(sim.value, target, 30, 1, dt)
+      const speed = sim.value.v * lengthUnits.value
+      const stretch = Math.max(-0.04, Math.min(0.04, speed * 3e-5 * 3))
+      sim.stretch += (stretch - sim.stretch) * Math.min(1, dt * 18)
+      const pressing = stepSpring(sim.press, pressTarget, PRESS.omega, PRESS.zeta, dt)
+      return moving || pressing || Math.abs(sim.stretch) > 1e-4
+    },
+    draw(bg, _fg, tokens) {
+      drawTrack(bg, {
+        x: MARGIN.x * u,
+        y: MARGIN.top * u,
+        length: w,
+        height: TRACK * u,
+        fillEnd: (MARGIN.x + sim.value.x * lengthUnits.value) * u,
+        track: tokens.track,
+        accent: props.color ?? tokens.accent,
+      })
+      const { lens, x } = glassCenter()
+      return {
+        ...lens,
+        x: MARGIN.x + x,
+        y: MARGIN.top,
+        stretchX: 1 + Math.abs(sim.stretch),
+        stretchY: 1 - Math.abs(sim.stretch) * 0.45,
+        shiftX: sim.stretch * -60,
+        frostCenter: '#ffffff',
+        frostEdge: '#e9ebef',
+      }
+    },
+  }
+}
+
+function specViewSpec(): GlassViewSpec {
+  const L = specLayout.value
+  const u = SPEC_UNIT
+  return {
+    width: L.width,
+    height: L.height,
+    unit: u,
+    cursorLight: true,
+    step(dt, reduced) {
+      const target = fraction.value
+      const pressTarget = sim.pressed ? 1 : 0
+      const hoverTarget = !props.disabled && (hovered.value || sim.pressed) ? 1 : 0
+      if (reduced || reducedMotion.value) {
+        sim.value = { x: target, v: 0 }
+        sim.press = { x: pressTarget, v: 0 }
+        sim.stretch = 0
+        sim.move.active = false
+        snapTween(sim.hover, hoverTarget)
+        return false
+      }
+      let moving: boolean
+      if (sim.pressed) {
+        // 拖动中保留原透镜的弹簧跟手与流体拉伸
+        sim.move.active = false
+        moving = stepSpring(sim.value, target, 30, 1, dt)
+      } else {
+        moving = stepMove(target, dt)
+      }
+      const speed = sim.value.v * lengthUnits.value
+      const stretch = Math.max(-0.04, Math.min(0.04, speed * 3e-5 * 3))
+      sim.stretch += (stretch - sim.stretch) * Math.min(1, dt * 18)
+      const pressing = stepSpring(sim.press, pressTarget, PRESS.omega, PRESS.zeta, dt)
+      const hovering = stepTween(sim.hover, hoverTarget, dt, SPEC.hoverSec)
+      return moving || pressing || hovering || Math.abs(sim.stretch) > 1e-4
+    },
+    draw(bg, _fg, tokens) {
+      const lay = specLayout.value
+      const snap = (v: number) => Math.round(v * lay.dpr) / lay.dpr
+      // 轨道端点、上下沿全部落在整数设备像素上；填充与轨道共用同一圆角矩形（裁剪后填充），
+      // 填充右端直接画到圆点中心，被圆点 / 透镜盖住，任何 dpr 下都不会露出断口。
+      const x0 = snap(lay.ox)
+      const x1 = Math.max(x0 + 1, snap(lay.ox + areaW.value))
+      const len = x1 - x0
+      const th = Math.max(1 / lay.dpr, snap(lerp(SPEC.track, SPEC.trackHover, sim.hover.x)))
+      const ty = snap(lay.oy + SPEC.height / 2 - th / 2)
+      const cy = ty + th / 2
+      const r = SPEC.thumb / 2
+      const thumbX = x0 + r + sim.value.x * Math.max(len - 2 * r, 0)
+
+      roundRect(bg, x0, ty, len, th, th / 2)
+      bg.fillStyle = tokens.track
+      bg.fill()
+      if (sim.value.x > 1e-4) {
+        bg.save()
+        bg.clip()
+        applyFill(bg, tokens.accent)
+        bg.fillRect(x0, ty, thumbX - x0, th)
+        bg.restore()
+      }
+
+      const pc = saturate(sim.press.x)
+      const lens = pressedLens(sim.press.x, SPEC_REST, LENS, 1, buildSliderOptics())
+      const inset = lens.hx * u * (1 - 0.44 * pc)
+      const lensX = Math.min(x1 - inset, Math.max(x0 + inset, thumbX - PRESS_LEAD * pc * u))
+      return {
+        ...lens,
+        radius: lerp(SPEC_REST.h / 2, lens.radius, pc),
+        shadowOpacity: lerp(SPEC_REST_SHADOW.opacity, lens.shadowOpacity, pc),
+        shadowSoftness: lerp(SPEC_REST_SHADOW.softness, lens.shadowSoftness, pc),
+        shadowOffset: lerp(SPEC_REST_SHADOW.offset, lens.shadowOffset, pc),
+        x: lensX / u,
+        y: cy / u,
+        stretchX: 1 + Math.abs(sim.stretch),
+        stretchY: 1 - Math.abs(sim.stretch) * 0.45,
+        shiftX: sim.stretch * -60,
+        frostCenter: '#ffffff',
+        frostEdge: '#e9ebef',
+      }
+    },
+  }
+}
+
 const { ready, invalidate } = useGlassControlCanvas({
   canvasRef,
   enabled: useCanvas,
   onError: () => {
     webglFailed.value = true
   },
-  spec: () => {
-    const u = unit.value
-    const w = areaW.value
-    return {
-      width: w + MARGIN.x * 2 * u,
-      height: (MARGIN.top + MARGIN.bottom) * u,
-      unit: u,
-      cursorLight: true,
-      step(dt, reduced) {
-        const target = fraction.value
-        const pressTarget = sim.pressed ? 1 : 0
-        if (reduced || reducedMotion.value) {
-          sim.value = { x: target, v: 0 }
-          sim.press = { x: pressTarget, v: 0 }
-          sim.stretch = 0
-          return false
-        }
-        const moving = stepSpring(sim.value, target, 30, 1, dt)
-        const speed = sim.value.v * lengthUnits.value
-        const stretch = Math.max(-0.04, Math.min(0.04, speed * 3e-5 * 3))
-        sim.stretch += (stretch - sim.stretch) * Math.min(1, dt * 18)
-        const pressing = stepSpring(sim.press, pressTarget, PRESS.omega, PRESS.zeta, dt)
-        return moving || pressing || Math.abs(sim.stretch) > 1e-4
-      },
-      draw(bg, _fg, tokens) {
-        drawTrack(bg, {
-          x: MARGIN.x * u,
-          y: MARGIN.top * u,
-          length: w,
-          height: TRACK * u,
-          fillEnd: (MARGIN.x + sim.value.x * lengthUnits.value) * u,
-          track: tokens.track,
-          accent: props.color ?? tokens.accent,
-        })
-        const { lens, x } = glassCenter()
-        return {
-          ...lens,
-          x: MARGIN.x + x,
-          y: MARGIN.top,
-          stretchX: 1 + Math.abs(sim.stretch),
-          stretchY: 1 - Math.abs(sim.stretch) * 0.45,
-          shiftX: sim.stretch * -60,
-          frostCenter: '#ffffff',
-          frostEdge: '#e9ebef',
-        }
-      },
-    }
-  },
+  spec: () => (isSpec.value ? specViewSpec() : defaultViewSpec()),
 })
 
 watch(
-  [fraction, areaW, () => props.color, () => props.size, () => props.optics, () => ({ ...glassOptics })],
+  [fraction, areaW, () => props.color, () => props.size, () => props.variant, align, () => props.optics, () => ({ ...glassOptics })],
   () => {
     invalidate()
   },
   { deep: true },
 )
+
+watch(hovered, () => {
+  if (isSpec.value) invalidate()
+})
+
+function fracPx(v: number) {
+  const f = v - Math.floor(v)
+  return f < 0.001 || f > 0.999 ? 0 : f
+}
+
+/** spec：量取 dpr 与宿主位置的设备像素小数部分，供画布整数像素对齐。 */
+function measure() {
+  const el = trackEl.value
+  if (!el || !isSpec.value) return
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const rect = el.getBoundingClientRect()
+  // 祖先带 transform 缩放时位图本就会被重采样，只保留 1/dpr 网格对齐，不做小数补偿。
+  const scale = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1
+  const exact = Math.abs(scale - 1) < 0.01
+  const fx = exact ? fracPx(rect.left * dpr) : 0
+  const fy = exact ? fracPx(rect.top * dpr) : 0
+  const cur = align.value
+  if (cur.dpr !== dpr || Math.abs(cur.fx - fx) > 1e-3 || Math.abs(cur.fy - fy) > 1e-3) {
+    align.value = { dpr, fx, fy }
+  }
+}
+
+function scheduleMeasure() {
+  if (measureRaf) return
+  measureRaf = requestAnimationFrame(() => {
+    measureRaf = 0
+    measure()
+  })
+}
 
 function quantize(val: number): number {
   const s = props.step > 0 ? props.step : 1
@@ -206,17 +492,42 @@ function localX(e: PointerEvent) {
   return e.clientX - el.getBoundingClientRect().left
 }
 
+/** 指针位移 → 比例换算所用的行程长度。 */
+function travelPx() {
+  return isSpec.value ? Math.max(areaW.value - SPEC.thumb, 1) : areaW.value
+}
+
+function onPointerEnter() {
+  hovered.value = true
+}
+
+function onPointerLeave() {
+  hovered.value = false
+}
+
 function onPointerDown(e: PointerEvent) {
   if (props.disabled || e.button !== 0 || drag) return
   const el = e.currentTarget as HTMLElement
   el.setPointerCapture(e.pointerId)
   sim.pressed = true
+  pressed.value = true
   const x = localX(e)
-  const { lens, x: gx } = glassCenter()
   let start = fraction.value
-  if (Math.abs(x / unit.value - gx) > lens.hx + 8 && areaW.value > 0) {
-    start = saturate(x / areaW.value)
-    setFromFraction(start)
+  if (isSpec.value) {
+    measure()
+    const r = SPEC.thumb / 2
+    const travel = travelPx()
+    const thumb = r + fraction.value * travel
+    if (Math.abs(x - thumb) > r + 4 && areaW.value > 0) {
+      start = saturate((x - r) / travel)
+      setFromFraction(start)
+    }
+  } else {
+    const { lens, x: gx } = glassCenter()
+    if (Math.abs(x / unit.value - gx) > lens.hx + 8 && areaW.value > 0) {
+      start = saturate(x / areaW.value)
+      setFromFraction(start)
+    }
   }
   drag = { id: e.pointerId, startX: x, startFraction: start, before: props.modelValue, moved: false }
   e.preventDefault()
@@ -227,7 +538,7 @@ function onPointerMove(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.id || areaW.value <= 0) return
   const dx = localX(e) - drag.startX
   if (Math.abs(dx) > 2) drag.moved = true
-  setFromFraction(drag.startFraction + dx / areaW.value)
+  setFromFraction(drag.startFraction + dx / travelPx())
 }
 
 function onPointerUp(e: PointerEvent) {
@@ -235,6 +546,7 @@ function onPointerUp(e: PointerEvent) {
   const current = drag
   drag = null
   sim.pressed = false
+  pressed.value = false
   if (current) {
     if (e.type === 'pointercancel' && !current.moved) {
       emit('update:modelValue', current.before)
@@ -272,15 +584,28 @@ onMounted(() => {
   const updateWidth = () => {
     const w = el.clientWidth
     if (w > 4) areaW.value = w
+    measure()
   }
   updateWidth()
   ro = new ResizeObserver(updateWidth)
   ro.observe(el)
+  if (isSpec.value) {
+    listening = true
+    window.addEventListener('resize', scheduleMeasure, { passive: true })
+    window.addEventListener('scroll', scheduleMeasure, { passive: true, capture: true })
+  }
 })
 
 onBeforeUnmount(() => {
   ro?.disconnect()
   ro = null
+  if (listening) {
+    window.removeEventListener('resize', scheduleMeasure)
+    window.removeEventListener('scroll', scheduleMeasure, { capture: true })
+    listening = false
+  }
+  if (measureRaf) cancelAnimationFrame(measureRaf)
+  measureRaf = 0
 })
 </script>
 
@@ -289,7 +614,7 @@ onBeforeUnmount(() => {
     ref="track"
     role="slider"
     class="liquid-glass-slider"
-    :class="{ 'is-disabled': disabled, 'is-canvas-ready': ready }"
+    :class="{ 'is-disabled': disabled, 'is-canvas-ready': ready, 'is-spec': isSpec, 'is-pressed': pressed }"
     :style="{ height: `${areaH}px` }"
     :tabindex="disabled ? -1 : 0"
     :aria-label="ariaLabel"
@@ -298,6 +623,8 @@ onBeforeUnmount(() => {
     :aria-valuenow="modelValue"
     :aria-valuetext="ariaValuetext"
     :aria-disabled="disabled || undefined"
+    @pointerenter="onPointerEnter"
+    @pointerleave="onPointerLeave"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
@@ -305,9 +632,10 @@ onBeforeUnmount(() => {
     @keydown="onKeydown"
   >
     <span class="liquid-slider-fallback" aria-hidden="true">
-      <span class="liquid-slider-fill" :style="{ width: `${fraction * 100}%` }" />
-      <span class="liquid-slider-thumb" :style="{ left: `${fraction * 100}%` }" />
+      <span class="liquid-slider-fill" :style="fallbackFillStyle" />
+      <span class="liquid-slider-thumb" :style="fallbackThumbStyle" />
     </span>
+    <span v-if="isSpec && color" ref="probe" class="liquid-slider-probe" :style="{ color }" aria-hidden="true" />
     <canvas
       v-if="useCanvas"
       ref="canvas"
@@ -383,5 +711,60 @@ onBeforeUnmount(() => {
   position: absolute;
   pointer-events: none;
   z-index: 2;
+}
+
+/* ---- variant="spec"：compare-v2 统一规格（仅新尺寸调用生效，default 不受影响） ---- */
+.liquid-glass-slider.is-spec {
+  --lgs-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  min-width: 0;
+  cursor: pointer;
+}
+
+.liquid-glass-slider.is-spec.is-disabled {
+  opacity: 0.55;
+}
+
+.liquid-glass-slider.is-spec:focus-visible {
+  outline: none;
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--accent-weak, rgba(50, 145, 255, 0.18));
+}
+
+.liquid-glass-slider.is-spec .liquid-slider-fallback {
+  height: 4px;
+  background: var(--crystal-glass-track, var(--fill-2, rgba(127, 127, 127, 0.22)));
+  transition:
+    height 120ms var(--lgs-ease),
+    opacity 200ms var(--lgs-ease);
+}
+
+.liquid-glass-slider.is-spec:is(:hover, .is-pressed):not(.is-disabled) .liquid-slider-fallback {
+  height: 6px;
+}
+
+.liquid-glass-slider.is-spec .liquid-slider-fill {
+  background: var(--crystal-glass-accent, var(--accent, #3291ff));
+}
+
+.liquid-glass-slider.is-spec .liquid-slider-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+
+.liquid-slider-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-glass-slider.is-spec .liquid-slider-fallback {
+    transition: none;
+  }
 }
 </style>

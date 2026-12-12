@@ -2514,6 +2514,7 @@ await test('灵动岛导航形态 islandNavLayout 默认值、持久化乐观更
   assert.equal(navLayoutApi.normalizeIslandNavLayout('legacy-layout'), 'dock')
   assert.equal(navLayoutApi.normalizeIslandNavLayout('dual'), 'dual')
   assert.equal(navLayoutApi.normalizeIslandNavLayout('rail'), 'rail')
+  assert.equal(navLayoutApi.normalizeIslandNavLayout('segment'), 'segment')
 
   const state = { ui: { islandNavLayout: 'dock', islandPage: 'applications' }, settings: {} }
   const calls = []
@@ -2540,6 +2541,8 @@ await test('灵动岛导航形态 islandNavLayout 默认值、持久化乐观更
   assert.equal(state.ui.islandNavLayout, 'dual')
   api.applyUiState({ islandNavLayout: 'rail', islandPage: 'applications' })
   assert.equal(state.ui.islandNavLayout, 'rail')
+  api.applyUiState({ islandNavLayout: 'segment', islandPage: 'applications' })
+  assert.equal(state.ui.islandNavLayout, 'segment')
   api.applyUiState({ islandNavLayout: 'unknown', islandPage: 'applications' })
   assert.equal(state.ui.islandNavLayout, 'dock')
 
@@ -2547,14 +2550,17 @@ await test('灵动岛导航形态 islandNavLayout 默认值、持久化乐观更
   api.setIslandNavLayout('dual')
   assert.equal(state.ui.islandNavLayout, 'dual')
   await Promise.resolve()
-  assert.deepEqual(calls, ['dual'])
+  api.setIslandNavLayout('segment')
+  assert.equal(state.ui.islandNavLayout, 'segment')
+  await Promise.resolve()
+  assert.deepEqual(calls, ['dual', 'segment'])
 
   // 持久化失败时自动回滚
   failNext = true
   api.setIslandNavLayout('rail')
   assert.equal(state.ui.islandNavLayout, 'rail')
   await new Promise(resolve => setTimeout(resolve, 0))
-  assert.equal(state.ui.islandNavLayout, 'dual')
+  assert.equal(state.ui.islandNavLayout, 'segment')
 
   // 导航按钮彻底移除自绘浮层气泡与重复 :title，改由原位既有标题槽轻预览
   const toolbarVue = fs.readFileSync(new URL('../src/features/island/components/IslandToolbar.vue', import.meta.url), 'utf8')

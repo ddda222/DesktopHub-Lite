@@ -81,11 +81,15 @@ fn default_island_shape() -> String {
 pub const ISLAND_NAV_LAYOUT_DOCK: &str = "dock";
 pub const ISLAND_NAV_LAYOUT_DUAL: &str = "dual";
 pub const ISLAND_NAV_LAYOUT_RAIL: &str = "rail";
+pub const ISLAND_NAV_LAYOUT_SEGMENT: &str = "segment";
 
 pub fn valid_island_nav_layout(layout: &str) -> bool {
     matches!(
         layout,
-        ISLAND_NAV_LAYOUT_DOCK | ISLAND_NAV_LAYOUT_DUAL | ISLAND_NAV_LAYOUT_RAIL
+        ISLAND_NAV_LAYOUT_DOCK
+            | ISLAND_NAV_LAYOUT_DUAL
+            | ISLAND_NAV_LAYOUT_RAIL
+            | ISLAND_NAV_LAYOUT_SEGMENT
     )
 }
 
@@ -427,6 +431,7 @@ mod tests {
             ISLAND_NAV_LAYOUT_DOCK,
             ISLAND_NAV_LAYOUT_DUAL,
             ISLAND_NAV_LAYOUT_RAIL,
+            ISLAND_NAV_LAYOUT_SEGMENT,
         ] {
             assert!(valid_island_nav_layout(layout));
             assert_eq!(normalize_island_nav_layout(layout), layout);

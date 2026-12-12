@@ -644,21 +644,21 @@
   border-radius: 999px;
 }
 
-/* 调音台与设置页：品红→电光青流光灯管轨道 + 霓虹发光滑块 */
+/* 调音台与设置页：纯色电光青填充轨道（无渐变、无发光），已填充段 = 霓虹自身 accent（调音台为 --volume-fill，静音时转灰） */
 :root[data-theme='neon'] .audio-mixer .volume-control { --volume-fill: #00f0ff; }
 :root[data-theme='neon'] .audio-mixer .volume-slider::-webkit-slider-runnable-track,
 :root[data-theme='neon'] .settings-ui .features .size-slider::-webkit-slider-runnable-track {
   height: 7px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #ff2bd6 0%, #00f0ff var(--volume-progress, 70%), rgba(39, 21, 76, 0.85) var(--volume-progress, 70%) 100%);
-  box-shadow: 0 0 10px rgba(255, 43, 214, 0.35);
+  background: linear-gradient(to right, var(--volume-fill, var(--accent)) 0 var(--volume-progress, 70%), rgba(39, 21, 76, 0.85) var(--volume-progress, 70%) 100%);
+  box-shadow: none;
 }
 :root[data-theme='neon'] .audio-mixer .volume-slider::-moz-range-track,
 :root[data-theme='neon'] .settings-ui .features .size-slider::-moz-range-track {
   height: 7px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #ff2bd6 0%, #00f0ff var(--volume-progress, 70%), rgba(39, 21, 76, 0.85) var(--volume-progress, 70%) 100%);
-  box-shadow: 0 0 10px rgba(255, 43, 214, 0.35);
+  background: linear-gradient(to right, var(--volume-fill, var(--accent)) 0 var(--volume-progress, 70%), rgba(39, 21, 76, 0.85) var(--volume-progress, 70%) 100%);
+  box-shadow: none;
 }
 :root[data-theme='neon'] .audio-mixer .volume-slider::-webkit-slider-thumb,
 :root[data-theme='neon'] .settings-ui .features .size-slider::-webkit-slider-thumb {
@@ -669,8 +669,8 @@
   margin-top: -4.5px;
   border-radius: 50%;
   background: #090414;
-  border: 2px solid #00f0ff;
-  box-shadow: 0 0 10px #00f0ff, inset 0 0 4px #ff2bd6;
+  border: 2px solid var(--accent);
+  box-shadow: none;
 }
 :root[data-theme='neon'] .audio-mixer .volume-slider::-moz-range-thumb,
 :root[data-theme='neon'] .settings-ui .features .size-slider::-moz-range-thumb {
@@ -678,8 +678,8 @@
   height: 16px;
   border-radius: 50%;
   background: #090414;
-  border: 2px solid #00f0ff;
-  box-shadow: 0 0 10px #00f0ff, inset 0 0 4px #ff2bd6;
+  border: 2px solid var(--accent);
+  box-shadow: none;
 }
 :root[data-theme='neon'] .audio-mixer .volume-readout {
   border-radius: 6px;
@@ -873,7 +873,6 @@
   background: rgba(22, 10, 42, 0.82);
 }
 :root[data-theme='neon'] .pack-console .btn-primary:not(:disabled),
-:root[data-theme='neon'] .pack-console .btn-run:not(.is-remote):not(:disabled),
 :root[data-theme='neon'] .ocr-panel .ocr-btn-primary:not(:disabled),
 :root[data-theme='neon'] .approval .allow:not(:disabled),
 :root[data-theme='neon'] .question-form .submit:not(:disabled) {
@@ -882,11 +881,20 @@
   border-color: #00f0ff;
   box-shadow: 0 0 12px rgba(255, 43, 214, 0.42);
 }
-/* 控制台运行/主按钮保留霓虹渐变特色，但按统一规格不发光 */
-:root[data-theme='neon'] .pack-console .btn-primary:not(:disabled),
-:root[data-theme='neon'] .pack-console .btn-run:not(.is-remote):not(:disabled) {
+/* 控制台主按钮保留霓虹渐变特色，但按统一规格不发光 */
+:root[data-theme='neon'] .pack-console .btn-primary:not(:disabled) {
   border-color: transparent;
   box-shadow: none;
+}
+/* 本地脚本运行按钮：与其他主题统一 .btn-run（accent-weak 底 + accent-ink 字，取霓虹自身电光青），无渐变、无发光；正式脚本仍走 .is-remote 淡红 danger */
+:root[data-theme='neon'] .pack-console .btn-run:not(.is-remote) {
+  border-color: transparent;
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--accent));
+  box-shadow: none;
+}
+:root[data-theme='neon'] .pack-console .btn-run:not(.is-remote):hover:not(:disabled) {
+  background: color-mix(in oklch, var(--accent) 26%, transparent);
 }
 :root[data-theme='neon'] .mail-panel .code {
   border-color: #00f0ff;
@@ -917,4 +925,147 @@
   color: #ffffff;
   border-color: #00f0ff;
   box-shadow: 0 0 12px rgba(255, 43, 214, 0.48);
+}
+
+/* == audio v2 == */
+:root[data-theme='blueprint'] .audio-mixer .output-devices .device-chip,
+:root[data-theme='blueprint'] .audio-mixer .sound-profiles .profile-apply,
+:root[data-theme='blueprint'] .audio-mixer .mute,
+:root[data-theme='blueprint'] .audio-mixer .save-profile button {
+  height: 24px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root[data-theme='blueprint'] .audio-mixer .save-profile button {
+  background: color-mix(in srgb, #fde047 18%, transparent);
+  color: #fde047;
+  border: 1px dashed rgba(224, 242, 254, 0.55);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+/* webkit / moz 伪元素分开写：合并在同一选择器列表里 Chromium 会因不认识 ::-moz-* 丢弃整条规则，此前 4px 高与去描边都没生效。
+   保留 blueprint 自身的刻度尺底纹与直角结构 */
+:root[data-theme='blueprint'] .audio-mixer .volume-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-theme='blueprint'] .audio-mixer .volume-slider::-moz-range-track {
+  height: 4px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='blueprint'] .audio-mixer .volume-slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 1.5px solid #08203e;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='blueprint'] .audio-mixer .volume-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid #08203e;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='blueprint'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-runnable-track {
+  height: 6px;
+}
+:root[data-theme='blueprint'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-moz-range-track {
+  height: 6px;
+}
+
+:root[data-theme='blueprint'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+:root[data-theme='neon'] .audio-mixer .output-devices .device-chip,
+:root[data-theme='neon'] .audio-mixer .sound-profiles .profile-apply,
+:root[data-theme='neon'] .audio-mixer .sound-profiles .profile-del,
+:root[data-theme='neon'] .audio-mixer .mute {
+  border: 0;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root[data-theme='neon'] .audio-mixer .output-devices .device-chip.active,
+:root[data-theme='neon'] .audio-mixer .sound-profiles .profile-apply[aria-pressed='true'],
+:root[data-theme='neon'] .audio-mixer .muted .mute {
+  border: 0;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+:root[data-theme='neon'] .audio-mixer .sound-profiles .profile-del.is-confirm {
+  box-shadow: none;
+}
+
+:root[data-theme='neon'] .audio-mixer .save-profile button {
+  background: rgba(0, 240, 255, 0.14);
+  color: #00f0ff;
+  border: 0;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+:root[data-theme='neon'] .audio-mixer .save-profile button:hover:not(:disabled) {
+  background: rgba(0, 240, 255, 0.22);
+  color: #00f0ff;
+}
+
+/* 音量条：纯色填充（去掉品红→青渐变与外发光，硬分界双色停点 = 纯色已填充段 + 底槽）。
+   webkit / moz 伪元素必须分开写：合并在同一选择器列表里，Chromium 会因不认识 ::-moz-* 把整条规则丢弃，此前发光就是这样残留的 */
+:root[data-theme='neon'] .audio-mixer .volume-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  background: linear-gradient(to right, var(--volume-fill) 0 var(--volume-progress, 70%), rgba(39, 21, 76, 0.85) var(--volume-progress, 70%) 100%);
+  box-shadow: none;
+}
+:root[data-theme='neon'] .audio-mixer .volume-slider::-moz-range-track {
+  height: 4px;
+  background: linear-gradient(to right, var(--volume-fill) 0 var(--volume-progress, 70%), rgba(39, 21, 76, 0.85) var(--volume-progress, 70%) 100%);
+  box-shadow: none;
+}
+:root[data-theme='neon'] .audio-mixer .muted .volume-control { --volume-fill: var(--text-3); }
+
+:root[data-theme='neon'] .audio-mixer .volume-slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid #00f0ff;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+:root[data-theme='neon'] .audio-mixer .volume-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #00f0ff;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+:root[data-theme='neon'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-runnable-track {
+  height: 6px;
+}
+:root[data-theme='neon'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-moz-range-track {
+  height: 6px;
+}
+
+:root[data-theme='neon'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+:root[data-theme='neon'] .audio-mixer .volume-readout {
+  border: 0;
+  text-shadow: none;
 }

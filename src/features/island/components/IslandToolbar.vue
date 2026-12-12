@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { islandPageStatus } from '../pageStatus'
+import { islandPageStatus, islandPageStatusShort } from '../pageStatus'
 /**
  * 灵动岛顶栏组件（统一承载三种零突变导航形态）：
  * - dock（默认 · 图标坞）：左 7 枚等宽 28px 图标槽 + 滑动背板与底部 10px 强调灯 + 定宽当前视图短名，右精简工具区；
@@ -69,8 +69,8 @@ const props = defineProps<{
   actionTapPose?: GsapPose
   /** 同步绑定顶栏容器 DOM 引用，供尺寸观察器与展开过渡动画使用。 */
   bindChromeEl: (el: HTMLElement | null) => void
-  /** 同步绑定导航栏容器 DOM 引用（dock / dual 形态使用，携带槽位标识避免切形态卸载误清零）。 */
-  bindModeNavEl: (el: HTMLElement | null, slot?: 'dock' | 'dual') => void
+  /** 同步绑定导航栏容器 DOM 引用（dock / dual / segment 形态使用，携带槽位标识避免切形态卸载误清零）。 */
+  bindModeNavEl: (el: HTMLElement | null, slot?: 'dock' | 'dual' | 'segment') => void
 }>()
 
 const emit = defineEmits<{
@@ -102,12 +102,24 @@ const activeSectionIndex = computed(() => {
   return props.sections.findIndex(sec => sec.value === props.page)
 })
 
+/**
+ * 当前页实时状态：full 为完整句子（dual / rail 顶标题 + 悬停提示），short 为最短状态（dock 52px 定宽槽）。
+ * 辅助面板（截图识字 / Orca 动态 / 邮件）打开时不显示页面状态。
+ */
+const liveStatusFull = computed(() =>
+  auxiliaryActive.value ? '' : (islandPageStatus as Record<string, string>)[props.page] || ''
+)
+const liveStatusShort = computed(() =>
+  auxiliaryActive.value
+    ? ''
+    : (islandPageStatusShort as Record<string, string>)[props.page] || liveStatusFull.value
+)
+
 const currentViewTitle = computed(() => {
   if (props.ocrPanelOpen) return '截图识字'
   if (props.viewingOrcaActivity) return 'Orca 动态'
   if (props.viewingMail) return '最近邮件'
-  const live = (islandPageStatus as Record<string, string>)[props.page]
-  if (live) return live
+  if (liveStatusFull.value) return liveStatusFull.value
   return props.sections.find(sec => sec.value === props.page)?.label ?? '应用'
 })
 
@@ -115,6 +127,7 @@ const currentViewShortTitle = computed(() => {
   if (props.ocrPanelOpen) return '识字'
   if (props.viewingOrcaActivity) return '动态'
   if (props.viewingMail) return '邮件'
+  if (liveStatusShort.value) return liveStatusShort.value
   return props.sections.find(sec => sec.value === props.page)?.label ?? '应用'
 })
 
@@ -141,6 +154,12 @@ const displayDockTitle = computed(() =>
     ? hoveredSectionItem.value.label
     : currentViewShortTitle.value
 )
+
+/** dock：有实时状态时前置状态点 + 最短状态（悬停预览其他分类名时隐藏状态点）；完整句子放原生 title 悬停提示。 */
+const dockShowsStatusDot = computed(
+  () => !!liveStatusShort.value && !(props.navLayout === 'dock' && hoveredSectionItem.value)
+)
+const statusTooltip = computed(() => liveStatusFull.value || undefined)
 
 const sliderStyle = computed(() => {
   const idx = activeSectionIndex.value
@@ -169,6 +188,10 @@ function setDockModeNavRef(el: unknown): void {
 
 function setDualModeNavRef(el: unknown): void {
   props.bindModeNavEl(el as HTMLElement | null, 'dual')
+}
+
+function setSegmentModeNavRef(el: unknown): void {
+  props.bindModeNavEl(el as HTMLElement | null, 'segment')
 }
 </script>
 
@@ -235,10 +258,12 @@ function setDualModeNavRef(el: unknown): void {
           <span
             v-if="!compactModeNavLabels && !isTightPack"
             class="dock-current-pill"
-            :class="{ 'is-preview': isNavHoverPreview }"
+            :class="{ 'is-preview': isNavHoverPreview, 'has-status': dockShowsStatusDot }"
+            :title="dockShowsStatusDot ? statusTooltip : undefined"
             aria-hidden="true"
           >
-            {{ displayDockTitle }}
+            <span v-if="dockShowsStatusDot" class="view-title-dot" aria-hidden="true" />
+            <span class="dock-current-text">{{ displayDockTitle }}</span>
           </span>
         </div>
 
@@ -385,7 +410,11 @@ function setDualModeNavRef(el: unknown): void {
       <!-- ==================== 方案 B（dual · 双层均分） & 方案 C（rail · 顶标题控制条） ==================== -->
       <template v-else>
         <div class="dual-top-row" :class="{ 'is-rail-topbar': navLayout === 'rail' }">
-          <div class="view-title-pill" :class="{ 'is-preview': navLayout === 'rail' && isNavHoverPreview }">
+          <div
+            class="view-title-pill"
+            :class="{ 'is-preview': navLayout === 'rail' && isNavHoverPreview }"
+            :title="navLayout === 'rail' && hoveredSectionItem ? undefined : statusTooltip"
+          >
             <span class="view-title-dot" aria-hidden="true" />
             <span class="view-title-text">{{ displayViewTitle }}</span>
           </div>
@@ -561,6 +590,42 @@ function setDualModeNavRef(el: unknown): void {
           >
             <Icon :name="section.icon" :size="13" :stroke="1.75" />
             <span class="dual-short-label">{{ section.shortLabel }}</span>
+          </button>
+        </nav>
+
+        <!-- 方案 D：segment 文字分段（复用 dual 第二层的同一外壳高度，仅文字、7 列等分、零描边零发光） -->
+        <nav
+          v-else-if="navLayout === 'segment'"
+          :ref="setSegmentModeNavRef"
+          class="mode-nav is-segment"
+          aria-label="灵动岛功能"
+          @mouseleave="emit('tabHoverCancel')"
+        >
+          <LiquidGlassLens
+            v-if="isCrystal"
+            :value="auxiliaryActive ? null : page"
+            orientation="horizontal"
+            compact
+            restrained
+            tint
+            :tight-pack="isTightPack"
+            item-selector="button"
+            highlight-selector="button.selected"
+          />
+          <span class="segment-thumb" :style="sliderStyle" aria-hidden="true" />
+          <button
+            v-for="section in sections"
+            :key="section.value"
+            v-gsap-press="actionTapPose"
+            type="button"
+            :aria-label="section.label"
+            :aria-pressed="!auxiliaryActive && page === section.value"
+            :class="{ selected: !auxiliaryActive && page === section.value }"
+            @mouseenter="emit('tabHoverEnter', section.value)"
+            @mouseleave="emit('tabHoverCancel')"
+            @click="emit('tabClick', section.value)"
+          >
+            <span class="segment-label">{{ section.shortLabel }}</span>
           </button>
         </nav>
       </template>

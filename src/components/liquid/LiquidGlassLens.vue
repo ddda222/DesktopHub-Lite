@@ -51,6 +51,8 @@ const props = withDefaults(
     disabled?: boolean
     /** 冰晶高光模式：亮底强制低饱和冰白表面并收敛透镜强度，避免蓝色桌面把选中态染成实心青块。 */
     ice?: boolean
+    /** 淡强调色调：把宿主 --accent-weak 按其自身透明度叠到透镜本体色上，选中墨色取 --accent-ink（v2 分段统一规格）。 */
+    tint?: boolean
     /** 克制滑行：临界阻尼弹簧（约 240ms 落稳），用于灵动岛顶栏导航，禁止过冲回晃。 */
     restrained?: boolean
     /** 选项元素选择器。 */
@@ -66,6 +68,7 @@ const props = withDefaults(
     tightPack: false,
     disabled: false,
     ice: false,
+    tint: false,
     restrained: false,
     itemSelector: '[role="radio"], [role="tab"], button, .seg-item',
     highlightSelector: '[data-glass-highlight], .seg-thumb',
@@ -622,6 +625,14 @@ function mountLens() {
       const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
       track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
       selectedColor = readSelectedInk(el)
+    }
+    if (props.tint) {
+      // 直接读 token 而非静态背板背景：背板在 data-glass-ready 后被置透明，仍需保持同一淡强调色调
+      const hostStyle = getComputedStyle(el)
+      const weak = engine.resolveColor(hostStyle.getPropertyValue('--accent-weak').trim() || 'transparent')
+      const a = Math.min(1, Math.max(0, weak[3]))
+      color = [lerp(color[0], weak[0], a), lerp(color[1], weak[1], a), lerp(color[2], weak[2], a)]
+      if (!darkBackdrop) selectedColor = hostStyle.getPropertyValue('--accent-ink').trim() || selectedColor
     }
     const st = getComputedStyle(el)
     let r = cornerOf(hl, b.width, b.height)

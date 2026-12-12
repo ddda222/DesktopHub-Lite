@@ -5,7 +5,7 @@
  * - 等宽数字展示端口、进程名、PID、内存占用，悬停可查完整命令行；
  * - 每行提供浏览器打开、复制地址、安全结束进程（行内轻确认，绝不弹阻塞弹窗或独立 Toast）。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import Icon from '@/components/Icon.vue'
 import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
@@ -36,6 +36,13 @@ const isCrystal = useCrystalThemeActive()
 const devCount = computed(() => entries.value.filter(item => item.isDevLikely).length)
 const filteredPorts = computed(() => filterListeningPorts(entries.value, devOnly.value, query.value))
 const confirmKillEntry = computed(() => entries.value.find(item => item.pid === confirmKillPid.value) ?? null)
+
+/** 向控制台回传一句摘要，用作灵动岛左上角实时状态（「端口哨兵 · N 个开发服务」）。 */
+const emit = defineEmits<{ summary: [text: string] }>()
+watchEffect(() => {
+  if (loading.value && !entries.value.length) return emit('summary', '扫描中…')
+  emit('summary', devOnly.value ? `${devCount.value} 个开发服务` : `${entries.value.length} 个监听端口`)
+})
 
 function setInlineStatus(text: string, tone: 'info' | 'error' = 'info'): void {
   inlineStatus.value = { text, tone }
@@ -416,6 +423,13 @@ onBeforeUnmount(() => {
 
 .search-box:focus-within {
   border-color: var(--accent);
+}
+/* light / dark / midnight：聚焦不出强调色实线，描边保持静态淡色，仅加 2px accent-weak 外环（粗主题与流晶不受影响） */
+:root[data-theme='light'] .search-box:focus-within,
+:root[data-theme='dark'] .search-box:focus-within,
+:root[data-theme='midnight'] .search-box:focus-within {
+  border-color: var(--line);
+  box-shadow: 0 0 0 2px var(--accent-weak);
 }
 
 .search-box input {

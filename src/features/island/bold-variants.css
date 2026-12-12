@@ -386,7 +386,7 @@
 }
 .island.variant-neon .view-title-dot {
   background: #00f0ff;
-  box-shadow: 0 0 7px #00f0ff;
+  box-shadow: none;
 }
 .island.variant-neon .round-action {
   border-radius: 9px;

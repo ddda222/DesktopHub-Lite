@@ -856,3 +856,111 @@
 :root[data-theme='midnight'] .ql-pin-btn.is-pinned {
   box-shadow: 0 0 10px rgba(109, 182, 255, 0.34);
 }
+
+/* == audio v2 == */
+:root[data-theme='midnight'] .audio-mixer .device-chip,
+:root[data-theme='midnight'] .audio-mixer .mute,
+:root[data-theme='midnight'] .audio-mixer .sound-profiles .profile-apply,
+:root[data-theme='midnight'] .audio-mixer .sound-profiles .profile-del,
+:root[data-theme='midnight'] .audio-mixer .save-profile input {
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .device-chip,
+:root[data-theme='midnight'] .audio-mixer .mute {
+  height: 24px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root[data-theme='midnight'] .audio-mixer .sound-profiles .profile-apply {
+  border-radius: 999px 0 0 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root[data-theme='midnight'] .audio-mixer .sound-profiles .profile-del {
+  border-radius: 0 999px 999px 0;
+}
+
+:root[data-theme='midnight'] .audio-mixer .device-chip.active,
+:root[data-theme='midnight'] .audio-mixer .sound-profiles .profile-apply[aria-pressed='true'] {
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .muted .mute {
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .sound-profiles .profile-del.is-confirm {
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .volume-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .volume-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .volume-slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .volume-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-runnable-track,
+:root[data-theme='midnight'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-moz-range-track {
+  height: 6px;
+}
+
+:root[data-theme='midnight'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+:root[data-theme='midnight'] .audio-mixer .volume-readout {
+  border: 0;
+}
+
+:root[data-theme='midnight'] .audio-mixer .save-profile input {
+  height: 32px;
+  border-radius: 10px;
+  background: var(--fill-1);
+}
+
+:root[data-theme='midnight'] .audio-mixer .save-profile button {
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--accent));
+  font-weight: 500;
+  box-shadow: none;
+}
+
+:root[data-theme='midnight'] .audio-mixer .save-profile button:hover {
+  background: color-mix(in oklch, var(--accent) 26%, transparent);
+  color: var(--accent-ink, var(--accent));
+}

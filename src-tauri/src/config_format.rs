@@ -316,7 +316,7 @@ mod tests {
             assert_eq!(backup.fingerprint().unwrap(), restored.fingerprint().unwrap());
             assert_eq!(restored.preferences.island_shape, shape);
         }
-        for nav_layout in ["dock", "dual", "rail"] {
+        for nav_layout in ["dock", "dual", "rail", "segment"] {
             let mut backup = sample();
             backup.preferences.island_nav_layout = nav_layout.into();
             let restored = parse(&bytes(&backup)).unwrap();

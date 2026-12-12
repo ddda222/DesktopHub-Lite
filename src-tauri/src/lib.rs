@@ -564,7 +564,7 @@ async fn set_island_shape(app: AppHandle, shape: String) -> Result<UiState, Stri
     .map_err(|_| "灵动岛形态保存中断".to_string())?
 }
 
-/// 切换灵动岛顶栏导航形态（图标坞 / 双层均分 / 左侧竖轨），即时落盘并广播到所有窗口。
+/// 切换灵动岛顶栏导航形态（图标坞 / 双层均分 / 左侧竖轨 / 文字分段），即时落盘并广播到所有窗口。
 #[tauri::command]
 async fn set_island_nav_layout(app: AppHandle, layout: String) -> Result<UiState, String> {
     if !state::valid_island_nav_layout(&layout) {

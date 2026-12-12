@@ -225,6 +225,11 @@
 :root[data-theme='mecha'] .motion-switch .switch-knob { border-radius: 1px; }
 :root[data-theme='mecha'] .motion-switch.is-on { background: var(--accent); border-color: var(--accent); box-shadow: none; }
 :root[data-theme='mecha'] .motion-switch.is-on .switch-knob { background: #111318; }
+/* 控制台「未连接设备」状态条：mecha 全局 --warning 是炽橙红（留给高负载预警），此处局部回到与其他主题同色相的琥珀，结构不变 */
+:root[data-theme='mecha'] .pack-console .adb-strip:not(.is-ok) {
+  --warning: #fbbf24;
+  --warning-weak: rgba(251, 191, 36, 0.16);
+}
 :root[data-theme='mecha'] .pop .pager-btn {
   border-radius: 2px; border-color: rgba(245, 158, 11, 0.18); background: var(--tile-surface); font-family: var(--font-mono);
   clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px);
@@ -897,4 +902,114 @@
   background: var(--accent);
   color: #0f0d1a;
   border-color: #0f0d1a;
+}
+
+/* == audio v2 == */
+:root[data-theme='mecha'] .audio-mixer .output-devices .device-chip,
+:root[data-theme='mecha'] .audio-mixer .sound-profiles .profile-apply,
+:root[data-theme='mecha'] .audio-mixer .sound-profiles .profile-del,
+:root[data-theme='mecha'] .audio-mixer .mute {
+  border: 0;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root[data-theme='mecha'] .audio-mixer .output-devices .device-chip.active,
+:root[data-theme='mecha'] .audio-mixer .sound-profiles .profile-apply[aria-pressed='true'],
+:root[data-theme='mecha'] .audio-mixer .muted .mute {
+  background: var(--accent);
+  color: var(--accent-text);
+  border: 0;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+:root[data-theme='mecha'] .audio-mixer .save-profile button {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  border: 0;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+:root[data-theme='mecha'] .audio-mixer .volume-slider::-webkit-slider-runnable-track,
+:root[data-theme='mecha'] .audio-mixer .volume-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='mecha'] .audio-mixer .volume-slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 1px;
+  box-shadow: none;
+}
+
+:root[data-theme='mecha'] .audio-mixer .volume-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 1px;
+  box-shadow: none;
+}
+
+:root[data-theme='mecha'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-runnable-track,
+:root[data-theme='mecha'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-moz-range-track {
+  height: 6px;
+}
+
+:root[data-theme='mecha'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+:root[data-theme='pixel'] .audio-mixer .output-devices .device-chip,
+:root[data-theme='pixel'] .audio-mixer .sound-profiles .profile-apply,
+:root[data-theme='pixel'] .audio-mixer .mute,
+:root[data-theme='pixel'] .audio-mixer .save-profile button {
+  height: 24px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root[data-theme='pixel'] .audio-mixer .save-profile button {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+:root[data-theme='pixel'] .audio-mixer .volume-slider::-webkit-slider-runnable-track,
+:root[data-theme='pixel'] .audio-mixer .volume-slider::-moz-range-track {
+  height: 4px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 5px, #1c221e 5px 6px),
+    linear-gradient(to right, var(--volume-fill) 0 var(--volume-progress), #2b352e var(--volume-progress) 100%);
+}
+
+:root[data-theme='pixel'] .audio-mixer .volume-slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 0;
+}
+
+:root[data-theme='pixel'] .audio-mixer .volume-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+}
+
+:root[data-theme='pixel'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-runnable-track,
+:root[data-theme='pixel'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-moz-range-track {
+  height: 6px;
+}
+
+:root[data-theme='pixel'] .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-thumb {
+  margin-top: -4px;
 }

@@ -28,7 +28,7 @@ function test(name, run) {
   try { run(); console.log('通过：' + name) } catch (e) { failed++; console.error('失败：' + name + ' — ' + e.message) }
 }
 
-const LAYOUTS = ['dock', 'dual', 'rail']
+const LAYOUTS = ['dock', 'dual', 'rail', 'segment']
 const VARIANTS = ['standard', 'telemetry', 'mecha', 'pixel', 'blueprint', 'neon']
 const ZOOM_WIDTHS = [0.75, 0.85, 1, 1.15, 1.25].map(z => Math.round(528 * z))
 
@@ -45,7 +45,7 @@ const REQUIRED_STATES = [
 function computeActualLeftWidth(input, result) {
   const c = MODE_NAV_BUDGET_CONSTANTS
   const navLayout = input.navLayout
-  if (navLayout === 'dual' || navLayout === 'rail') {
+  if (navLayout === 'dual' || navLayout === 'rail' || navLayout === 'segment') {
     return c.DUAL_TOP_TITLE_MIN
   }
   const narrow = input.expandedWidth < 440
@@ -90,6 +90,13 @@ for (const navLayout of LAYOUTS) {
               } else {
                 assert.ok(colWidth >= 24, `${label} dual 仅图标模式单格列宽 ${colWidth.toFixed(1)}px 过窄`)
               }
+            }
+            // 方案 D：文字分段始终保留 2 字短名，极窄下由按钮内省略号兜底，单格需容纳文字与内距
+            if (navLayout === 'segment') {
+              const pixelExtra = variant === 'pixel' ? MODE_NAV_BUDGET_CONSTANTS.PIXEL_VARIANT_EXTRA : 0
+              const colWidth = (result.toolbarBudget - MODE_NAV_BUDGET_CONSTANTS.DUAL_GRID_OVERHEAD - pixelExtra) / 7
+              assert.equal(result.compactModeNavLabels, false, `${label} segment 不应隐藏文字标签`)
+              assert.ok(colWidth >= 40, `${label} segment 单格列宽 ${colWidth.toFixed(1)}px 不足以显示 2 字短名`)
             }
           }
         })
@@ -179,6 +186,21 @@ test('防溢出回归：dock 7 图标 + 标题 + Orca 徽标 + 截图按钮 + 4 
       `isSplit=${isSplit} 顶栏真实总宽(${totalUsed}px) 超出预算(${result.toolbarBudget}px)，会导致右上角窗口控制胶囊右半圆被裁切`
     )
   }
+})
+
+test('segment 与 dual 共用同一第二层高度预算（导航所需宽度一致，split 顶栏 +28px 路径一致）', () => {
+  for (const variant of VARIANTS) {
+    assert.equal(
+      computeNavExpandedNeed('', variant, 'segment'),
+      computeNavExpandedNeed('', variant, 'dual'),
+      `variant=${variant} segment 与 dual 的导航展开宽度预算不一致`
+    )
+  }
+  const layoutSource = fs.readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
+  assert.ok(
+    layoutSource.includes("islandNavLayout.value === 'dual' || islandNavLayout.value === 'segment' ? 28 : 0"),
+    'split 展开高度必须让 segment 与 dual 共用同一 +28px 计算'
+  )
 })
 
 if (risks.length) {

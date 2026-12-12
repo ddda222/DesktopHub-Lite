@@ -124,7 +124,7 @@ const chromeRefBinder = createOwnedElementBinder(chrome)
 const modeNavRefBinder = createOwnedElementBinder(modeNav)
 const bindTopChromeEl = chromeRefBinder.bind('top-toolbar')
 const bindBodyChromeEl = chromeRefBinder.bind('body-toolbar')
-const bindTopModeNavEl = (el: HTMLElement | null, slot: 'dock' | 'dual' = 'dock') => {
+const bindTopModeNavEl = (el: HTMLElement | null, slot: 'dock' | 'dual' | 'segment' = 'dock') => {
   modeNavRefBinder.set(`top-${slot}`, el)
 }
 const bindRailModeNavEl = modeNavRefBinder.bind('nav-rail')

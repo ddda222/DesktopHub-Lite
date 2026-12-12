@@ -309,7 +309,8 @@
   cursor: grab;
   pointer-events: none;
 }
-.island .island-chrome.nav-layout-dual.is-split-chrome {
+.island .island-chrome.nav-layout-dual.is-split-chrome,
+.island .island-chrome.nav-layout-segment.is-split-chrome {
   padding: 5px calc(var(--ear-right) + 12px) 5px calc(var(--ear-left) + 12px);
 }
 .island .is-mothership-expanded .island-chrome.is-split-chrome {
@@ -323,7 +324,8 @@
   border-bottom: 0;
   background: transparent;
 }
-.island .island-chrome.nav-layout-dual.is-split-chrome .toolbar.layout-dual {
+.island .island-chrome.nav-layout-dual.is-split-chrome .toolbar.layout-dual,
+.island .island-chrome.nav-layout-segment.is-split-chrome .toolbar.layout-segment {
   gap: 5px;
 }
 

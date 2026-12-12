@@ -411,7 +411,8 @@
   gap: 8px; margin-bottom: 8px; padding: 0 0 8px; border-bottom: 1px solid var(--line);
   min-width: 0; overflow: visible;
 }
-.island .toolbar.layout-dual {
+.island .toolbar.layout-dual,
+.island .toolbar.layout-segment {
   flex-direction: column; align-items: stretch; justify-content: flex-start;
   gap: 4px; padding-bottom: 8px;
 }
@@ -448,12 +449,21 @@
   display: inline-flex; align-items: center; gap: 4px; flex: none; min-width: 0;
 }
 .island .dock-current-pill {
+  display: inline-flex; align-items: center; gap: 4px;
   flex: 0 1 52px; width: 52px; max-width: 52px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--text);
-  padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* 6px 点 + 4px 间距 + 3 个汉字 36px + 左右 2px = 50px，三字短状态（记录中/未连接/输出中）在 52px 槽内完整显示 */
+  padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: color var(--dur) var(--ease);
+}
+/* dock 定宽槽：状态点 + 最短状态，文字自身负责省略号截断（52px 槽宽不变，宽度预算无需同步） */
+.island .dock-current-text {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .island .dock-current-pill.is-preview {
   color: var(--text-2);
+}
+.island .dock-current-pill.is-preview .view-title-dot {
+  opacity: 0.55;
 }
 .island .tools {
   display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; min-width: 0;
@@ -1058,6 +1068,68 @@
   padding: 0;
 }
 
+/* 方案 D：segment 文字分段（与 dual 第二层同高 32px 外壳：2px 内距 + 28px 按钮，7 列等分零描边零发光） */
+.island .mode-nav.is-segment {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  height: 32px;
+  padding: 2px;
+  border: 0;
+  overflow: hidden;
+}
+.island .segment-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  z-index: 0;
+  width: calc((100% - 4px - 24px) / 7);
+  border-radius: var(--r-tile, 7px);
+  background: var(--accent-weak);
+  box-shadow: none;
+  transform: translateX(calc(var(--active-idx, 0) * (100% + 4px)));
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), opacity var(--dur-fast) var(--ease);
+  pointer-events: none;
+}
+/* 流晶 LiquidGlassLens（tint）就绪/滑行期接管选中高亮，隐藏静态淡强调块 */
+.island .mode-nav.is-segment[data-glass-ready] .segment-thumb,
+.island .mode-nav.is-segment[data-glass-moving] .segment-thumb {
+  opacity: 0;
+}
+.island .mode-nav.is-segment button {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-tile, 7px);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  transition: color var(--dur-fast) var(--ease);
+}
+.island .mode-nav.is-segment .segment-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1;
+}
+.island .mode-nav.is-segment button:hover { color: var(--text); }
+.island .mode-nav.is-segment button.selected {
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
+}
+
 /* 方案 C：rail 左侧 36px 固定宽竖向图标轨（6 主功能 + 细横线 + 便签，选中带 2.5px 左强调条） */
 .island .mode-nav.is-rail {
   width: 36px;
@@ -1255,9 +1327,10 @@
   border-color: var(--line);
   box-shadow: var(--well-shadow);
 }
+/* 聚焦态对齐 v2 / 流晶：描边保持静态淡色不变成强调色实线，仅加 2px accent-weak 外环 */
 .island.variant-standard .app-search-box:focus-within {
   background: var(--tile-surface);
-  border-color: var(--accent);
+  border-color: var(--line);
   box-shadow: 0 0 0 2px var(--accent-weak);
 }
 .island.variant-standard .signal-pill {
@@ -1301,7 +1374,7 @@
 }
 .island.variant-standard .feature-pane .search:focus-within {
   background: var(--tile-surface);
-  border-color: var(--accent);
+  border-color: var(--line);
   box-shadow: 0 0 0 2px var(--accent-weak);
 }
 .island.variant-standard .feature-pane .pause:not(.is-paused):not(.create-snippet-btn) {

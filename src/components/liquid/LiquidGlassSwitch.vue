@@ -32,7 +32,8 @@ const props = withDefaults(
     decorative?: boolean
     ariaLabel?: string
     ariaLabelledby?: string
-    size?: 'sm' | 'md'
+    /** sm 26px / md 28px 为原有药丸旋钮外观；compact 为 32×18 紧凑轨道 + 正圆旋钮。 */
+    size?: 'sm' | 'md' | 'compact'
     color?: string
     optics?: Partial<GlassOpticsConfig>
   }>(),
@@ -49,11 +50,14 @@ const emit = defineEmits<{
 }>()
 
 // 对齐试验台原味 iOS 比例设计单位：轨道 137x60，旋钮 81x51；给予舒展 26px / 28px 高度与充裕折射画布空间
-const TRACK = { w: 137, h: 60 }
-const KNOB = { w: 81, h: 51 }
-const PAD = (TRACK.h - KNOB.h) / 2
+// compact：32x18 紧凑轨道（设计单位 106.7x60）+ 51x51 正圆旋钮，整体等比缩放，旋钮不会被压成椭圆。
+interface GlassBox { w: number; h: number }
+const TRACK_H = 60
+const PILL_GEOMETRY: { track: GlassBox; knob: GlassBox } = { track: { w: 137, h: TRACK_H }, knob: { w: 81, h: 51 } }
+const ROUND_GEOMETRY: { track: GlassBox; knob: GlassBox } = { track: { w: (TRACK_H * 32) / 18, h: TRACK_H }, knob: { w: 51, h: 51 } }
+const PAD = (TRACK_H - 51) / 2
 const MARGIN = { x: 46, top: 38, bottom: 86 }
-const HEIGHTS = { sm: 26, md: 28 } as const
+const HEIGHTS = { sm: 26, md: 28, compact: 18 } as const
 const FLICK = { speed: 0.11, window: 80 }
 const LENS_SCALE = 1.55
 const KNOB_BOUNCE = 0.3
@@ -64,18 +68,19 @@ const reducedMotion = useGlassReducedMotion()
 const webglFailed = shallowRef(false)
 const useCanvas = computed(() => isCrystal.value && !webglFailed.value)
 
-const unit = computed(() => HEIGHTS[props.size] / TRACK.h)
-const trackW = computed(() => Math.round(TRACK.w * unit.value))
+const geometry = computed(() => (props.size === 'compact' ? ROUND_GEOMETRY : PILL_GEOMETRY))
+const unit = computed(() => HEIGHTS[props.size] / TRACK_H)
+const trackW = computed(() => Math.round(geometry.value.track.w * unit.value))
 const trackH = computed(() => HEIGHTS[props.size])
-const travel = TRACK.w - KNOB.w - PAD * 2
+const travel = computed(() => geometry.value.track.w - geometry.value.knob.w - PAD * 2)
 
 const canvasStyle = computed(() => {
   const u = unit.value
   return {
     left: `${-MARGIN.x * u}px`,
     top: `${-MARGIN.top * u}px`,
-    width: `${(TRACK.w + MARGIN.x * 2) * u}px`,
-    height: `${(TRACK.h + MARGIN.top + MARGIN.bottom) * u}px`,
+    width: `${(geometry.value.track.w + MARGIN.x * 2) * u}px`,
+    height: `${(TRACK_H + MARGIN.top + MARGIN.bottom) * u}px`,
   }
 })
 
@@ -102,6 +107,8 @@ const { ready, invalidate } = useGlassControlCanvas({
   },
   spec: () => {
     const u = unit.value
+    const TRACK = geometry.value.track
+    const KNOB = geometry.value.knob
     const w = TRACK.w * u
     const h = TRACK.h * u
     return {
@@ -154,7 +161,7 @@ const { ready, invalidate } = useGlassControlCanvas({
         const lens = pressedLens(sim.press.x, KNOB, { w: KNOB.w * LENS_SCALE, h: KNOB.h * LENS_SCALE }, 1, o)
         return {
           ...lens,
-          x: MARGIN.x + PAD + KNOB.w / 2 + sim.pos.x * travel,
+          x: MARGIN.x + PAD + KNOB.w / 2 + sim.pos.x * travel.value,
           y: MARGIN.top + TRACK.h / 2,
           stretchX: 1,
           stretchY: 1,
@@ -204,7 +211,7 @@ function onPointerMove(e: PointerEvent) {
   const dx = x - drag.startX
   if (!drag.moved && Math.abs(dx) < 3) return
   drag.moved = true
-  sim.dragPos = saturate(drag.startPos + dx / (travel * unit.value))
+  sim.dragPos = saturate(drag.startPos + dx / (travel.value * unit.value))
   invalidate()
 }
 
@@ -240,7 +247,7 @@ function onKeydown(e: KeyboardEvent) {
   <span
     v-if="decorative"
     class="liquid-glass-switch is-decorative"
-    :class="{ 'is-on': modelValue, 'is-canvas-ready': ready, 'is-disabled': disabled }"
+    :class="{ 'is-on': modelValue, 'is-canvas-ready': ready, 'is-disabled': disabled, 'is-compact': size === 'compact' }"
     :style="{ width: `${trackW}px`, height: `${trackH}px` }"
     aria-hidden="true"
   >
@@ -260,7 +267,7 @@ function onKeydown(e: KeyboardEvent) {
     type="button"
     role="switch"
     class="liquid-glass-switch"
-    :class="{ 'is-on': modelValue, 'is-canvas-ready': ready }"
+    :class="{ 'is-on': modelValue, 'is-canvas-ready': ready, 'is-compact': size === 'compact' }"
     :style="{ width: `${trackW}px`, height: `${trackH}px` }"
     :aria-checked="modelValue"
     :aria-label="ariaLabel"
@@ -342,6 +349,18 @@ function onKeydown(e: KeyboardEvent) {
 
 .liquid-glass-switch.is-on .liquid-switch-knob {
   transform: translateX(76%);
+}
+
+/* compact 32×18：降级兜底同样为 14×14 正圆旋钮，行程 14px */
+.liquid-glass-switch.is-compact .liquid-switch-knob {
+  top: 1px;
+  left: 1px;
+  width: 14px;
+  height: 14px;
+}
+
+.liquid-glass-switch.is-compact.is-on .liquid-switch-knob {
+  transform: translateX(14px);
 }
 
 .liquid-glass-switch.is-canvas-ready .liquid-switch-fallback {

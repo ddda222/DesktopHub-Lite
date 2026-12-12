@@ -35,7 +35,7 @@
   background: rgba(109, 182, 255, .16);
   box-shadow: inset 0 0 0 1px rgba(109, 182, 255, .38);
 }
-.island.telemetry .view-title-dot { box-shadow: 0 0 7px var(--accent); }
+.island.telemetry .view-title-dot { box-shadow: none; }
 .island.telemetry .round-action { border-radius: 6px; border: 1px solid rgba(145, 180, 235, .14); }
 .island.telemetry .tools .round-action[aria-pressed='true'] {
   color: var(--accent);
@@ -69,9 +69,14 @@
   border-radius: 6px;
   border: 1px solid rgba(109, 182, 255, .2);
 }
+/* 午夜（telemetry）搜索框聚焦：描边保持静态淡蓝，不变强调色实线、不发光，仅加 2px accent-weak 外环 */
 .island.telemetry .feature-pane .search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(109, 182, 255, .36), 0 0 12px rgba(109, 182, 255, .14);
+  border-color: rgba(109, 182, 255, .2);
+  box-shadow: 0 0 0 2px var(--accent-weak);
+}
+.island.telemetry .app-search-box:focus-within {
+  border-color: var(--line);
+  box-shadow: 0 0 0 2px var(--accent-weak);
 }
 .island.telemetry .feature-pane .chip { border-radius: 5px; }
 .island.telemetry .feature-pane .chip.is-on {
@@ -504,4 +509,32 @@
   color: #facc15;
   box-shadow: 3px 3px 0 #0f0d1a;
   font-family: var(--font-mono);
+}
+
+/* == nav segment v2 == */
+/* 文字分段沿用像素主题的黄/紫配色，但保持零描边零发光，并与 dual 同为 32px 外壳高度。 */
+.island.variant-pixel .mode-nav.is-segment {
+  gap: 4px;
+  padding: 2px;
+  height: 32px;
+  overflow: hidden;
+}
+.island.variant-pixel .mode-nav.is-segment button {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: #cbd5e1;
+}
+.island.variant-pixel .mode-nav.is-segment button:hover {
+  background: transparent;
+  color: #ffffff;
+}
+.island.variant-pixel .mode-nav.is-segment button.selected {
+  background: transparent;
+  color: #facc15;
+}
+.island.variant-pixel .segment-thumb {
+  border-radius: 0;
+  background: rgb(250 204 21 / .18);
+  box-shadow: none;
 }

@@ -462,7 +462,7 @@ function applyUiState(ui: UiState): void {
   if (!navLayoutBusy) {
     const rawLayout = ui.islandNavLayout
     state.ui.islandNavLayout = (
-      rawLayout === 'dock' || rawLayout === 'dual' || rawLayout === 'rail'
+      rawLayout === 'dock' || rawLayout === 'dual' || rawLayout === 'rail' || rawLayout === 'segment'
         ? rawLayout
         : 'dock'
     ) as IslandNavLayout

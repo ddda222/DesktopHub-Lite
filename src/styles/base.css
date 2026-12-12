@@ -405,6 +405,17 @@ textarea::placeholder {
 .motion-switch.size-sm.is-on .switch-knob {
   left: 14px;
 }
+/* compact（控制台「自动装机」）关闭态：轨道给可见底色（fill-3，比 fill-2 再亮一档），
+   避免 dark / mecha / pixel / blueprint 下深色凹槽与背景融为一体只剩旋钮；:root 前缀用于压过各主题 .motion-switch 底色。
+   sm / default 尺寸与开启态均不受影响。 */
+:root .motion-switch.size-compact:not(.is-on) {
+  background: var(--fill-3);
+}
+/* 标准主题不加描边；粗主题沿用各自的结构边框 */
+:root:is([data-theme='light'], [data-theme='dark'], [data-theme='midnight']) .motion-switch.size-compact:not(.is-on) {
+  border-color: transparent;
+  box-shadow: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,

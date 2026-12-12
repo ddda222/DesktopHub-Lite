@@ -75,53 +75,42 @@ watch(
   { flush: 'pre' }
 )
 const CLIP_PAGE_SIZE = 20
-const clipPage = ref(1)
-const totalClipPages = computed(() => Math.max(1, Math.ceil(filteredClips.value.length / CLIP_PAGE_SIZE)))
-const pageOffset = computed(() => (clipPage.value - 1) * CLIP_PAGE_SIZE)
-const pagedClips = computed(() =>
-  filteredClips.value.slice(pageOffset.value, pageOffset.value + CLIP_PAGE_SIZE)
-)
-const visiblePageNumbers = computed<number[]>(() => {
-  const total = totalClipPages.value
-  const current = clipPage.value
-  if (total <= 5) return Array.from({ length: total }, (_, idx) => idx + 1)
-  const start = Math.max(1, Math.min(current - 2, total - 4))
-  return Array.from({ length: 5 }, (_, idx) => start + idx)
-})
+const visibleCount = ref(CLIP_PAGE_SIZE)
+const pagedClips = computed(() => filteredClips.value.slice(0, visibleCount.value))
+const hasMoreClips = computed(() => visibleCount.value < filteredClips.value.length)
 
-function setClipPage(nextPage: number): void {
-  const target = Math.max(1, Math.min(totalClipPages.value, nextPage))
-  if (target === clipPage.value) return
-  clipPage.value = target
-  const minIdx = (target - 1) * CLIP_PAGE_SIZE
-  const maxIdx = Math.min(filteredClips.value.length - 1, minIdx + CLIP_PAGE_SIZE - 1)
-  if (filteredClips.value.length > 0 && (state.ui.activeIndex < minIdx || state.ui.activeIndex > maxIdx)) {
-    state.ui.activeIndex = minIdx
-  }
-  void nextTick(() => {
-    listEl.value?.scrollTo({ top: 0 })
-  })
+function loadMoreClips(): void {
+  if (!hasMoreClips.value) return
+  visibleCount.value = Math.min(
+    filteredClips.value.length,
+    visibleCount.value + CLIP_PAGE_SIZE
+  )
+}
+
+function onListScroll(): void {
+  const el = listEl.value
+  if (!el || !hasMoreClips.value) return
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) loadMoreClips()
 }
 
 watch(
   [() => state.ui.query, () => state.ui.group, () => state.ui.favoritesOnly],
   () => {
-    clipPage.value = 1
+    visibleCount.value = CLIP_PAGE_SIZE
     void nextTick(() => listEl.value?.scrollTo({ top: 0 }))
   }
 )
-
-watch(totalClipPages, total => {
-  if (clipPage.value > total) clipPage.value = total
-})
 
 watch(
   () => state.ui.activeIndex,
   idx => {
     if (!isHistoryView.value || !filteredClips.value.length) return
-    const targetPage = Math.floor(Math.max(0, idx) / CLIP_PAGE_SIZE) + 1
-    if (targetPage >= 1 && targetPage <= totalClipPages.value && targetPage !== clipPage.value) {
-      clipPage.value = targetPage
+    const target = Math.max(0, idx) + 1
+    if (target > visibleCount.value) {
+      visibleCount.value = Math.min(
+        filteredClips.value.length,
+        Math.ceil(target / CLIP_PAGE_SIZE) * CLIP_PAGE_SIZE
+      )
     }
   }
 )
@@ -142,15 +131,9 @@ const snippetGroupOptions = computed(() =>
   state.snippetGroups.map(group => ({ value: group, label: group }))
 )
 
-let lastFlippedPage = clipPage.value
 watch(
   () => pagedClips.value.map(item => item.id).join('|'),
   () => {
-    // 翻页时直接切页避免跨页全量 DOM 测量闪烁，同页内部删减记录时保留平滑补位。
-    if (lastFlippedPage !== clipPage.value) {
-      lastFlippedPage = clipPage.value
-      return
-    }
     const snap = captureFlipSnapshot(listEl.value, '.row', state.ui.islandReducedMotion, 24)
     if (!snap) return
     void nextTick(() => playFlipSnapshot(snap, listEl.value, '.row', activeMotionPreset.value.pill, { stagger: 0.01, maxItems: 24 }))
@@ -886,10 +869,11 @@ function onKeydown(event: KeyboardEvent): void {
   }
 
   if (isHistoryView.value && (event.key === 'PageDown' || event.key === 'PageUp')) {
-    if (totalClipPages.value > 1) {
-      event.preventDefault()
-      setClipPage(clipPage.value + (event.key === 'PageDown' ? 1 : -1))
-    }
+    event.preventDefault()
+    const el = listEl.value
+    if (!el) return
+    el.scrollBy({ top: (event.key === 'PageDown' ? 1 : -1) * el.clientHeight * 0.9 })
+    if (event.key === 'PageDown') loadMoreClips()
     return
   }
 
@@ -1019,6 +1003,12 @@ function inspectClipKind(clip: ClipItem): ClipBadgeInfo | null {
   return info
 }
 
+/** 类型小标签并入灰色元信息行，例如「代码 · 未分组 · 12 分钟前」 */
+function clipMetaText(clip: ClipItem): string {
+  const typeLabel = inspectClipKind(clip)?.label
+  return `${typeLabel ? `${typeLabel} · ` : ''}${clip.group} · ${relativeTime(clip.copiedAt)}`
+}
+
 function openDetectedUrl(url: string): void {
   if (!URL_RE.test(url)) return
   if (isDesktop) {
@@ -1032,7 +1022,11 @@ function openDetectedUrl(url: string): void {
 
 // 灵动岛左上角实时状态：正在记录 / 已暂停
 watchEffect(() => {
-  setIslandPageStatus('clipboard', state.ui.paused ? '已暂停记录' : `正在记录 · ${state.clips.length} 条`)
+  setIslandPageStatus(
+    'clipboard',
+    state.ui.paused ? '已暂停记录' : `正在记录 · ${state.clips.length} 条`,
+    state.ui.paused ? '已暂停' : '记录中'
+  )
 })
 </script>
 
@@ -1051,6 +1045,7 @@ watchEffect(() => {
           :value="isHistoryView ? 'history' : 'snippets'"
           orientation="horizontal"
           compact
+          tint
           item-selector=".seg-btn"
           highlight-selector=".seg-btn.is-active"
         />
@@ -1114,22 +1109,21 @@ watchEffect(() => {
         >
           <Icon name="close" :size="13" />
         </button>
+        <button
+          v-if="isHistoryView"
+          class="field-btn"
+          type="button"
+          :class="{ 'is-on': state.ui.paused }"
+          :aria-pressed="state.ui.paused"
+          :aria-label="state.ui.paused ? '已暂停记录，点击恢复' : '暂停记录剪贴板'"
+          @click="onTogglePause"
+        >
+          <Icon :name="state.ui.paused ? 'play' : 'pause'" :size="14" />
+        </button>
       </div>
 
       <button
-        v-if="isHistoryView"
-        class="pause"
-        type="button"
-        :class="{ 'is-paused': state.ui.paused }"
-        :aria-pressed="state.ui.paused"
-        :aria-label="state.ui.paused ? '已暂停记录，点击恢复' : '暂停记录剪贴板'"
-        @click="onTogglePause"
-      >
-        <Icon :name="state.ui.paused ? 'play' : 'pause'" :size="14" />
-        <span v-if="state.ui.paused">已暂停</span>
-      </button>
-      <button
-        v-else
+        v-if="!isHistoryView"
         class="pause create-snippet-btn"
         type="button"
         aria-label="新建常用短语"
@@ -1143,7 +1137,7 @@ watchEffect(() => {
     <!-- ==================== 分支一：历史记录模式 ==================== -->
     <template v-if="isHistoryView">
       <div v-if="!detailClip" class="filter-bar">
-        <div class="chips" role="group" aria-label="按分组筛选">
+        <div class="chips" role="group" aria-label="筛选记录">
           <button
             v-for="group in groupFilters"
             :key="group"
@@ -1155,8 +1149,6 @@ watchEffect(() => {
           >
             {{ group }}
           </button>
-        </div>
-        <div class="filter-actions" role="group" aria-label="收藏与管理">
           <button
             class="chip"
             type="button"
@@ -1164,16 +1156,18 @@ watchEffect(() => {
             :class="{ 'is-on': state.ui.favoritesOnly }"
             @click="state.ui.favoritesOnly = !state.ui.favoritesOnly"
           >
-            只看收藏
+            收藏
           </button>
+          <span class="spacer" />
           <button
-            class="chip"
+            class="more-btn"
             type="button"
-            :aria-pressed="selecting"
             :class="{ 'is-on': selecting }"
+            :aria-pressed="selecting"
+            :aria-label="selecting ? '退出批量管理' : '批量管理'"
             @click="selecting ? stopSelecting() : (selecting = true)"
           >
-            {{ selecting ? '退出管理' : '批量管理' }}
+            <Icon name="more" :size="16" />
           </button>
         </div>
       </div>
@@ -1191,7 +1185,7 @@ watchEffect(() => {
           role="group"
           aria-label="批量选择操作"
         >
-          <button class="chip" type="button" @click="selectCurrentPage">全选本页</button>
+          <button class="chip" type="button" @click="selectCurrentPage">全选已加载（{{ pagedClips.length }}）</button>
           <button class="chip" type="button" @click="selectVisible">全选筛选（{{ filteredClips.length }}）</button>
           <button class="chip" type="button" @click="stopSelecting">取消选择</button>
           <button
@@ -1448,14 +1442,15 @@ watchEffect(() => {
           class="list scroll-y"
           role="group"
           aria-label="剪贴板记录"
+          @scroll.passive="onListScroll"
         >
           <div
             v-for="(clip, localIdx) in pagedClips"
             :key="clip.id"
             class="row"
-            :data-index="pageOffset + localIdx"
-            :class="{ 'is-active': pageOffset + localIdx === state.ui.activeIndex }"
-            @mouseenter="setActive(pageOffset + localIdx)"
+            :data-index="localIdx"
+            :class="{ 'is-active': localIdx === state.ui.activeIndex }"
+            @mouseenter="setActive(localIdx)"
           >
             <input
               v-if="selecting"
@@ -1471,25 +1466,17 @@ watchEffect(() => {
               :aria-label="`${clipSummary(clip)}，${clip.group}，${relativeTime(clip.copiedAt)}`"
               @click="selecting ? toggleSelected(clip.id) : onCopy(clip)"
             >
-              <div class="thumb" :class="{ 'is-broken': isImageBroken(clip) }">
-                <img v-if="clip.kind === 'image' && !isImageBroken(clip)" :src="clip.imageUrl" alt="" />
-                <span
-                  v-else-if="inspectClipKind(clip)?.type === 'color'"
-                  class="color-swatch"
-                  :style="{ background: inspectClipKind(clip)?.color }"
-                  :title="`颜色预览：${inspectClipKind(clip)?.color}`"
-                />
-                <Icon v-else-if="clip.kind === 'image'" name="image" :size="16" />
-                <Icon v-else name="text" :size="16" />
-                <span v-if="!selecting && localIdx < 9" class="index-kbd" :title="`按 Alt+${localIdx + 1} 快捷复制`">{{ localIdx + 1 }}</span>
-              </div>
+              <span
+                class="row-index"
+                :title="localIdx < 9 ? `按 Alt+${localIdx + 1} 快捷复制` : undefined"
+                aria-hidden="true"
+              >{{ localIdx + 1 }}</span>
 
               <div class="row-main">
                 <div class="row-title">{{ clip.favorite ? '★ ' : '' }}{{ clipSummary(clip) }}</div>
                 <div class="row-meta">
-                  <span v-if="inspectClipKind(clip)" class="smart-tag" :class="`is-${inspectClipKind(clip)?.type}`">{{ inspectClipKind(clip)?.label }}</span>
                   <span class="row-meta-text">
-                    {{ clip.group }} · {{ relativeTime(clip.copiedAt) }}
+                    {{ clipMetaText(clip) }}
                   </span>
                   <span v-if="clip.note" class="row-meta-text" :title="clip.note">
                     {{ clip.note }}
@@ -1510,18 +1497,27 @@ watchEffect(() => {
               >
                 <Icon name="external" :size="14" />
               </button>
-              <button v-if="clip.kind === 'text'" class="chip" type="button" :disabled="!isDesktop || !clip.text?.trim()"
-                title="用已配置的模型解读这段文字" @click.stop="explainClip(clip)">AI 解读</button>
+              <button
+                v-if="clip.kind === 'text'"
+                class="icon-btn"
+                type="button"
+                title="AI 解读"
+                :disabled="!isDesktop || !clip.text?.trim()"
+                :aria-label="`AI 解读：${clipSummary(clip)}`"
+                @click.stop="explainClip(clip)"
+              >
+                <Icon name="sparkles" :size="14" />
+              </button>
               <button
                 v-if="clip.kind === 'image'"
-                class="chip"
+                class="icon-btn"
                 type="button"
                 title="贴图到屏幕最前（Snipaste 置顶浮图）"
                 :disabled="isImageBroken(clip)"
                 :aria-label="`贴图：${clipSummary(clip)}`"
                 @click.stop="pinImage(clip.id)"
               >
-                贴图
+                <Icon name="pin" :size="14" />
               </button>
               <button
                 v-if="clip.kind === 'image'"
@@ -1581,40 +1577,6 @@ watchEffect(() => {
           </p>
         </div>
 
-        <nav v-if="totalClipPages > 1" class="clip-pager" aria-label="剪贴板分页">
-          <span class="pager-summary">共 {{ filteredClips.length }} 条 · {{ clipPage }}/{{ totalClipPages }} 页</span>
-          <div class="pager-controls">
-            <button
-              class="pager-btn"
-              type="button"
-              :disabled="clipPage <= 1"
-              aria-label="上一页"
-              @click="setClipPage(clipPage - 1)"
-            >
-              ‹
-            </button>
-            <button
-              v-for="num in visiblePageNumbers"
-              :key="num"
-              class="pager-btn"
-              type="button"
-              :class="{ 'is-on': num === clipPage }"
-              :aria-current="num === clipPage ? 'page' : undefined"
-              @click="setClipPage(num)"
-            >
-              {{ num }}
-            </button>
-            <button
-              class="pager-btn"
-              type="button"
-              :disabled="clipPage >= totalClipPages"
-              aria-label="下一页"
-              @click="setClipPage(clipPage + 1)"
-            >
-              ›
-            </button>
-          </div>
-        </nav>
       </template>
     </template>
 
@@ -2100,7 +2062,15 @@ watchEffect(() => {
       </template>
     </template>
 
-    <footer class="foot">{{ footerHint }}</footer>
+    <footer v-if="isHistoryView && !detailClip && !editingSnippet" class="foot foot-clip">
+      <span class="foot-msg">
+        {{ filteredClips.length }} 条<template v-if="hasMoreClips"> · 向下滚动继续加载</template>
+      </span>
+      <span class="foot-keys">
+        <kbd>↑↓</kbd>选择 <kbd>Enter</kbd>复制 <kbd>Alt+1~9</kbd>直接复制
+      </span>
+    </footer>
+    <footer v-else class="foot">{{ footerHint }}</footer>
   </div>
 </template>
 
@@ -2153,12 +2123,12 @@ watchEffect(() => {
   isolation: isolate;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 4px;
-  background: var(--well-bg);
-  border: 1px solid transparent;
-  box-shadow: var(--well-shadow);
-  border-radius: var(--r-tile, 8px);
+  gap: 0;
+  padding: 3px;
+  background: var(--fill-1);
+  border: 0;
+  box-shadow: none;
+  border-radius: 10px;
 }
 
 .seg-btn {
@@ -2166,11 +2136,11 @@ watchEffect(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-chip, 6px);
-  font-size: var(--text-xs);
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -2180,10 +2150,10 @@ watchEffect(() => {
   position: absolute;
   inset: 0;
   z-index: 0;
-  border-radius: var(--r-chip, 6px);
-  background: var(--tile-surface);
-  box-shadow: var(--seg-thumb-shadow, inset 0 1px 0 var(--island-top-sheen), var(--tile-shadow));
-  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--accent-weak);
+  box-shadow: none;
+  border: 0;
   pointer-events: none;
 }
 
@@ -2197,21 +2167,23 @@ watchEffect(() => {
   color: var(--text);
 }
 
-.seg-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
+.seg-btn.is-active {
+  background: transparent;
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
+}
 
 .seg-count {
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--hover);
   color: var(--text-3);
   font-size: 11px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
 }
 
 .seg-btn.is-active .seg-count {
-  background: var(--accent-weak);
-  color: var(--accent-ink, var(--accent));
+  color: inherit;
+  opacity: 0.75;
 }
 
 /* 顶部：搜索与动作按钮 */
@@ -2219,34 +2191,32 @@ watchEffect(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: 4px 8px;
+  gap: 6px;
+  padding: 8px 8px 0;
 }
 
 .search {
-  /* 2.2：静止态即呈递归内凹「well」质感，而非仅聚焦态才切换底色 */
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 8px;
-  background: var(--well-bg);
-  border: 1px solid transparent;
-  border-radius: var(--r-chip, 8px);
-  box-shadow: var(--well-shadow);
-  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  gap: 6px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  background: var(--fill-1);
+  border: 0;
+  border-radius: 10px;
+  box-shadow: none;
+  transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .search:hover {
-  border-color: var(--line);
+  background: var(--fill-2);
 }
 
 .search:focus-within {
-  background: var(--well-bg);
-  box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow);
-  border-color: var(--accent);
+  background: var(--fill-2);
+  box-shadow: 0 0 0 2px var(--accent-weak);
 }
 
 .search-icon {
@@ -2286,12 +2256,38 @@ watchEffect(() => {
 }
 
 .clear:hover {
-  background: var(--hover);
+  background: var(--fill-2);
   color: var(--text);
 }
 
 .clear:active {
-  background: var(--active);
+  background: var(--fill-3);
+}
+
+/* 搜索框内嵌动作（暂停记录）：只用图标，提示交给 aria-label。 */
+.field-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.field-btn:hover {
+  background: var(--fill-2);
+  color: var(--text);
+}
+
+.field-btn:active {
+  background: var(--fill-3);
+}
+
+.field-btn.is-on {
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--accent));
 }
 
 .pause {
@@ -2375,35 +2371,21 @@ watchEffect(() => {
   background: var(--active);
 }
 
-/* 筛选与管理共用一行；分组独立滚动，操作按钮保持可见。 */
+/* 筛选收成一行轻量标签；批量管理收进右侧 ⋯。 */
 .filter-bar {
   flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 0 8px 4px;
+  padding: 8px 8px 0;
 }
 
 .chips {
   flex: 1 1 140px;
   min-width: 0;
   display: flex;
-  gap: 4px;
-  padding: 1px;
+  align-items: center;
+  gap: 2px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-}
-
-.filter-actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  padding-left: 8px;
-  border-left: 1px solid var(--line-strong);
 }
 
 .selection-actions {
@@ -2416,37 +2398,60 @@ watchEffect(() => {
 
 .chip {
   flex: none;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r-chip);
-  font-size: var(--text-xs);
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
-  background: var(--fill-2);
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .chip:hover {
-  background: var(--hover);
-  border-color: var(--line-strong);
+  background: var(--fill-1);
   color: var(--text);
 }
 
 .chip:active {
-  background: var(--active);
+  background: var(--fill-2);
 }
 
-.chip.is-on { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
+.chip.is-on { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; }
 
-.chip.is-on:hover { border-color: transparent; background: color-mix(in oklch, var(--accent-weak) 80%, var(--hover)); }
+.chip.is-on:hover { background: color-mix(in oklch, var(--accent-weak) 88%, var(--fill-2)); }
 
-/* 列表 */
+.more-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.more-btn:hover {
+  background: var(--fill-2);
+  color: var(--text);
+}
+
+.more-btn.is-on {
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--accent));
+}
+
+/* 列表：统一放进 fill-1 底卡，行与行之间不再单独画卡片边框。 */
 .list {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0 8px 8px;
+  margin: 8px 8px 0;
+  padding: 4px;
+  background: var(--fill-1);
+  border-radius: 12px;
   overflow-x: hidden;
   scrollbar-gutter: stable;
 }
@@ -2456,8 +2461,9 @@ watchEffect(() => {
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 4px 8px;
-  border-radius: var(--r-chip, 8px);
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: 8px;
   user-select: none;
   transition: background var(--dur-fast) var(--ease);
 }
@@ -2493,16 +2499,12 @@ watchEffect(() => {
   padding-left: 36px;
 }
 
-.row + .row {
-  margin-top: 1px;
-}
-
 .row:hover {
-  background: var(--hover);
+  background: var(--fill-2);
 }
 
 .row:active {
-  background: var(--active);
+  background: var(--fill-2);
 }
 
 .row.is-active {
@@ -2510,7 +2512,19 @@ watchEffect(() => {
 }
 
 .row.is-active:active {
-  background: var(--active);
+  background: color-mix(in oklch, var(--accent-weak) 80%, var(--fill-3));
+}
+
+/* 左侧浅灰序号，直接对应 Alt+1~9。 */
+.row-index {
+  flex: none;
+  width: 20px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--text-3);
 }
 
 .thumb {
@@ -2600,8 +2614,9 @@ watchEffect(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-base);
+  font-size: 13px;
   font-weight: 400;
+  line-height: 1.35;
   color: var(--text);
 }
 
@@ -2631,16 +2646,16 @@ watchEffect(() => {
 .row-meta {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 .row-meta-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-xs);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
@@ -2658,7 +2673,7 @@ watchEffect(() => {
 .row-actions {
   flex: none;
   display: flex;
-  gap: 4px;
+  gap: 2px;
   opacity: 0;
   visibility: hidden;
   transition: opacity var(--dur-fast) var(--ease);
@@ -2672,22 +2687,27 @@ watchEffect(() => {
 }
 
 .icon-btn {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  color: var(--text-2);
+  border-radius: 6px;
+  color: var(--text-3);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .icon-btn:hover {
-  background: var(--active);
+  background: var(--fill-2);
   color: var(--text);
 }
 
 .icon-btn:active {
-  background: var(--line-strong);
+  background: var(--fill-3);
+}
+
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .icon-btn.is-pinned-btn {
@@ -3354,61 +3374,47 @@ watchEffect(() => {
   }
 }
 
-/* 分页器 */
-.clip-pager {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px;
-  border-top: 1px solid var(--line);
-  background: var(--pane-surface, var(--surface));
-}
-.pager-summary {
-  font-size: 11px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-.pager-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.pager-btn {
-  min-width: 22px;
-  height: 22px;
-  padding: 0 4px;
-  border-radius: var(--r-chip);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-.pager-btn:hover:not(:disabled):not(.is-on) {
-  background: var(--hover);
-  border-color: var(--line-strong);
-  color: var(--text);
-}
-.pager-btn.is-on { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
-.pager-btn:disabled {
-  opacity: 0.62;
-  cursor: not-allowed;
-}
 .snippet-select-wrap {
   min-width: 98px;
   width: auto;
 }
 
-/* 底部提示 */
+/* 底部：滚动加载状态 + 弱化键帽提示 */
 .foot {
   flex: none;
-  padding: 4px 8px;
-  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  margin-top: 8px;
+  padding: 0 12px 0 8px;
   font-size: 11px;
   color: var(--text-3);
+}
+
+.foot-clip {
+  font-variant-numeric: tabular-nums;
+}
+
+.foot-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.foot kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  margin: 0 2px;
+  border-radius: 4px;
+  background: var(--fill-2);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  line-height: 1;
 }
 </style>

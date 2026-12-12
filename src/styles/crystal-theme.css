@@ -719,12 +719,13 @@
 }
 
 /* 岛内四面板内部切换栏：清透托盘 + LiquidGlassLens 就绪时彻底隐藏静态底块 */
-:root[data-theme='crystal'] .island .pop .mode-seg {
+/* 分段托盘统一（剪贴板 / 控制台 / 便签视图）：磨砂玻璃底 + 内高光，无外描边、无发光 */
+:root[data-theme='crystal'] .island .pop .mode-seg,
+:root[data-theme='crystal'] .island .pack-console .console-subtabs,
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .view-seg {
   background: rgba(255, 255, 255, 0.42);
-  border-color: rgba(255, 255, 255, 0.72);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 0 0 1px rgba(15, 23, 42, 0.055);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 :root[data-theme='crystal'] .island .pop .mode-seg[data-glass-ready] .mode-seg-pill,
@@ -739,7 +740,7 @@
 }
 
 :root[data-theme='crystal'] .island .pop .mode-seg .seg-btn.is-active {
-  color: #0f172a;
+  color: var(--accent-ink);
 }
 
 :root[data-theme='crystal'] .island .translation-panel .mode-switch {
@@ -769,14 +770,6 @@
   color: #0f172a;
 }
 
-:root[data-theme='crystal'] .island .pack-console .console-subtabs {
-  background: rgba(255, 255, 255, 0.44);
-  border-color: rgba(255, 255, 255, 0.74);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.86),
-    0 0 0 1px rgba(15, 23, 42, 0.055);
-}
-
 :root[data-theme='crystal'] .island .pack-console .console-subtabs .subtab-btn {
   position: relative;
   z-index: 2;
@@ -784,14 +777,14 @@
 }
 
 :root[data-theme='crystal'] .island .pack-console .console-subtabs .subtab-btn.is-active {
-  color: #0f172a;
+  color: var(--accent-ink);
 }
 
 :root[data-theme='crystal'] .island .pack-console .console-subtabs[data-glass-ready] .subtab-btn.is-active,
 :root[data-theme='crystal'] .island .pack-console .console-subtabs[data-glass-moving] .subtab-btn.is-active {
   background: transparent !important;
   box-shadow: none !important;
-  color: #0f172a;
+  color: var(--accent-ink);
 }
 
 :root[data-theme='crystal'] .island .pack-console .pack-glass-run.is-remote-glass {
@@ -943,8 +936,7 @@
 }
 
 /* ==================== 1B. 岛内全部功能面板浅色光学精修（剪贴板 / 翻译问答 / 文件 / 混音 / 打包 / 便签） ==================== */
-/* 通用特征面板输入框、芯片与列表行 */
-:root[data-theme='crystal'] .island .feature-pane .search,
+/* 通用特征面板输入框、芯片与列表行（剪贴板 .search 单独在下方「业务功能页减负」段处理） */
 :root[data-theme='crystal'] .island .feature-pane .textarea,
 :root[data-theme='crystal'] .island .feature-pane input[type='text'],
 :root[data-theme='crystal'] .island .feature-pane input[type='search'] {
@@ -954,7 +946,6 @@
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-:root[data-theme='crystal'] .island .feature-pane .search:focus-within,
 :root[data-theme='crystal'] .island .feature-pane .textarea:focus-visible {
   background: #ffffff;
   border-color: rgba(50, 145, 255, 0.55);
@@ -1609,7 +1600,7 @@
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) :is(.feature-pane .search, .feature-pane .textarea, .feature-pane input[type='text'], .feature-pane input[type='search']) {
+) :is(.feature-pane .textarea, .feature-pane input[type='text'], .feature-pane input[type='search']) {
   background: rgba(15, 23, 42, 0.38);
   border-color: rgba(255, 255, 255, 0.22);
   color: #f8fafc;
@@ -1626,7 +1617,7 @@
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) :is(.feature-pane .search:focus-within, .feature-pane .textarea:focus-visible) {
+) :is(.feature-pane .textarea:focus-visible) {
   background: rgba(15, 23, 42, 0.54);
   border-color: rgba(147, 197, 253, 0.7);
   box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.26);
@@ -2602,7 +2593,6 @@
 }
 
 /* —— 业务功能页：输入、芯片、列表行与结果卡统一减负，保留清晰墨字与悬停反馈 —— */
-:root[data-theme='crystal'] .island .feature-pane .search,
 :root[data-theme='crystal'] .island .feature-pane .textarea,
 :root[data-theme='crystal'] .island .feature-pane input[type='text'],
 :root[data-theme='crystal'] .island .feature-pane input[type='search'] {
@@ -2611,11 +2601,31 @@
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-:root[data-theme='crystal'] .island .feature-pane .search:focus-within,
 :root[data-theme='crystal'] .island .feature-pane .textarea:focus-visible {
   background: rgba(255, 255, 255, 0.5);
   border-color: rgba(50, 145, 255, 0.42);
   box-shadow: 0 0 0 3px rgba(50, 145, 255, 0.1);
+}
+
+/* 剪贴板搜索框：只保留玻璃填充，不叠装饰描边 / 内阴影；焦点统一为 2px --accent-weak 软环 */
+:root[data-theme='crystal'] .island .feature-pane .search {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: transparent;
+  color: #141923;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .feature-pane .search:focus-within {
+  background: rgba(255, 255, 255, 0.5);
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--accent-weak);
+}
+
+/* 框内 input 不再吃通用 input[type='text'] 的第二层填充与内阴影 */
+:root[data-theme='crystal'] .island .feature-pane .search input {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 :root[data-theme='crystal'] .island .feature-pane .chip,
@@ -2810,10 +2820,39 @@
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) :is(.feature-pane .search, .feature-pane .textarea, .feature-pane input[type='text'], .feature-pane input[type='search']) {
+) :is(.feature-pane .textarea, .feature-pane input[type='text'], .feature-pane input[type='search']) {
   background: rgba(255, 255, 255, 0.07);
   border-color: rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+/* 深色背景下的剪贴板搜索框：同样只保留玻璃填充 + 2px accent-weak 焦点软环 */
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .feature-pane .search {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: transparent;
+  color: #f8fafc;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .feature-pane .search:focus-within {
+  background: rgba(15, 23, 42, 0.54);
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--accent-weak);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .feature-pane .search input {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 :root[data-theme='crystal'] :is(
@@ -2861,4 +2900,144 @@
   border-color: transparent;
   box-shadow: none;
   color: var(--accent-ink);
+}
+
+/* == audio v2 == */
+:root[data-theme='crystal'] .island .audio-mixer .device-chip,
+:root[data-theme='crystal'] .island .audio-mixer .sound-profiles .profile-apply,
+:root[data-theme='crystal'] .island .audio-mixer .sound-profiles .profile-del,
+:root[data-theme='crystal'] .island .audio-mixer .refresh-btn,
+:root[data-theme='crystal'] .island .audio-mixer .mute,
+:root[data-theme='crystal'] .island .audio-mixer .drawer-close {
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .audio-mixer .device-chip,
+:root[data-theme='crystal'] .island .audio-mixer .sound-profiles .profile-apply,
+:root[data-theme='crystal'] .island .audio-mixer .sound-profiles .profile-del,
+:root[data-theme='crystal'] .island .audio-mixer .refresh-btn,
+:root[data-theme='crystal'] .island .audio-mixer .mute {
+  background: rgba(255, 255, 255, 0.2);
+  color: #334155;
+}
+
+:root[data-theme='crystal'] .island .audio-mixer .device-chip:hover:not(.active):not(:disabled),
+:root[data-theme='crystal'] .island .audio-mixer .sound-profiles .profile-apply:hover:not([aria-pressed='true']):not(:disabled),
+:root[data-theme='crystal'] .island .audio-mixer .mute:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.34);
+  color: var(--text);
+}
+
+:root[data-theme='crystal'] .island .audio-mixer .device-chip.active,
+:root[data-theme='crystal'] .island .audio-mixer .device-chip[aria-pressed='true'],
+:root[data-theme='crystal'] .island .audio-mixer .sound-profiles .profile-apply[aria-pressed='true'],
+:root[data-theme='crystal'] .island .audio-mixer .muted .mute,
+:root[data-theme='crystal'] .island .audio-mixer .save-profile button {
+  background: rgba(50, 145, 255, 0.18);
+  color: #1d4ed8;
+  border: 0;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+/* 音频列表底卡：与浅色同结构（r12 / pad 4 / fill-1 级别），玻璃式半透明薄色层 + 顶部内高光，无描边。
+   旧值为 20% 白，叠在明亮磨砂玻璃上几乎不可见 */
+:root[data-theme='crystal'] .island .audio-mixer .sound-list {
+  padding: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.045);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .audio-mixer .sound-list {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme='crystal'] .island .audio-mixer .sound-channel {
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .audio-mixer .sound-channel:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+:root[data-theme='crystal'] .island .audio-mixer .mixer-empty-card {
+  background: rgba(255, 255, 255, 0.2);
+  border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+:root[data-theme='crystal'] .island .audio-mixer .save-profile input {
+  background: rgba(255, 255, 255, 0.28);
+  border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+:root[data-theme='crystal'] .island .audio-mixer .save-profile input:focus-visible {
+  box-shadow: 0 0 0 2px rgba(50, 145, 255, 0.22);
+}
+
+/* == sticky v2 == */
+/* 便签条目与备注在流晶下也去掉带框输入，保留玻璃底层的文字对比与卡片质感 */
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .note-row {
+  padding: 8px;
+  border-radius: 8px;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .item-input {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .item-input:focus,
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .item-input:focus-visible {
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .note-remark-row {
+  padding: 0 4px 0 48px;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .remark-input {
+  height: auto;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+  overflow-y: hidden;
+}
+
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .remark-input:focus,
+:root[data-theme='crystal'] .island .sticky-workspace:not(.reader-dark) .remark-input:focus-visible {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .sticky-workspace:not(.reader-dark) :is(.item-input, .remark-input) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }

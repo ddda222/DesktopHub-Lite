@@ -1,5 +1,5 @@
 /**
- * 顶栏工具区与三种导航形态（dock / dual / rail）的确定性宽度预算公式：
+ * 顶栏工具区与四种导航形态（dock / dual / rail / segment）的确定性宽度预算公式：
  * - 主导航统一为 7 项（应用 / 剪贴板 / 翻译 / 文件中转 / 音频 / 控制台 / 便签）；
  * - 右侧工具区极简克制：状态信号组（0–4 枚，按需显示）+ 1 枚截图识字 + 4 枚窗口控制钮；
  * - 无论点击主导航 7 项还是右侧信号/识字，导航外框与按钮位置 0px 突变、0px 溢出；
@@ -149,7 +149,7 @@ export function computeNavExpandedNeed(
   navLayout: IslandNavLayout = 'dock'
 ): number {
   const pixelExtra = variant === 'pixel' ? PIXEL_VARIANT_EXTRA : 0
-  if (navLayout === 'dual') {
+  if (navLayout === 'dual' || navLayout === 'segment') {
     return NAV_SECTION_COUNT * DUAL_MIN_COL_WITH_LABEL + DUAL_GRID_OVERHEAD + pixelExtra
   }
   if (navLayout === 'rail') {
@@ -215,7 +215,7 @@ export function computeModeNavBudget(input: ModeNavBudgetInput): ModeNavBudgetRe
   const remainingAfterCompactTools = toolbarBudget - compactToolsWidth - DENSE_TOOLBAR_MAIN_GAP
   const navExpandedNeed = computeNavExpandedNeed(input.selectedSectionLabel ?? '', variant, navLayout)
 
-  if (navLayout === 'dual') {
+  if (navLayout === 'dual' || navLayout === 'segment') {
     const compactToolbarSignals =
       toolbarSignalCount >= 2 ||
       hasLongPackSignal ||
@@ -224,8 +224,9 @@ export function computeModeNavBudget(input: ModeNavBudgetInput): ModeNavBudgetRe
       ? remainingAfterCompactTools
       : remainingAfterExpandedTools
     const isTightPack = remainingAfterActive < DUAL_TOP_TITLE_MIN + 4
-    // 第二层 7 等分栏在极窄 75% 缩放下自动隐藏 2 字短名，保留纯图标居中零溢出
-    const compactModeNavLabels = toolbarBudget < navExpandedNeed + 4
+    // 第二层 7 等分栏在极窄 75% 缩放下自动隐藏 2 字短名，保留纯图标居中零溢出；
+    // 文字分段形态没有图标兜底，短名始终保留并由按钮内省略号截断，绝不清空导航文字。
+    const compactModeNavLabels = navLayout === 'dual' && toolbarBudget < navExpandedNeed + 4
     return {
       compactToolbarSignals,
       compactModeNavLabels,

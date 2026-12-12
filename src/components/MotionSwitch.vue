@@ -11,7 +11,8 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   label?: string
   asDecorative?: boolean
-  size?: 'default' | 'sm'
+  /** compact：流晶下渲染 32×18 正圆旋钮玻璃开关；其他主题与 default 同尺寸（32×18）。 */
+  size?: 'default' | 'sm' | 'compact'
 }>(), {
   disabled: false,
   label: undefined,
@@ -61,7 +62,7 @@ watch(
     :disabled="disabled"
     :decorative="asDecorative"
     :aria-label="label"
-    size="sm"
+    :size="size === 'compact' ? 'compact' : 'sm'"
     @update:model-value="emit('toggle')"
   />
   <span

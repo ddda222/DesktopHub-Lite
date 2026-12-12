@@ -12,9 +12,8 @@ import { setIslandPageStatus } from '../island/pageStatus'
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
-import LiquidGlassActionButton from '@/components/liquid/LiquidGlassActionButton.vue'
-import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
+import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import ThemedSelect from '@/components/ThemedSelect.vue'
 import PortSentinel from './PortSentinel.vue'
 import { gsap, vGsapPulse } from '@/lib/gsapMotion'
@@ -44,6 +43,7 @@ import {
 } from './types'
 
 const isCrystal = useCrystalThemeActive()
+const isPixelTheme = computed(() => state.settings.theme === 'pixel')
 const runner = useTaskRunner(message => pushToast(message, 'error'), { withLog: true })
 const { task, log, elapsedMs } = runner
 
@@ -135,11 +135,37 @@ const adbStateTone = computed(() => {
   if (adb.value?.error && !adb.value.devices.length) return 'is-err'
   return ''
 })
-watchEffect(() => {
-  if (!adb.value) return setIslandPageStatus('pack', '')
-  const dev = adb.value.devices.find(d => d.serial === adb.value?.serial)
-  setIslandPageStatus('pack', adbReady.value ? `已连接 · ${dev?.model || adb.value.serial}` : '设备未连接')
+const connectedDeviceLabel = computed(() => {
+  const dev = adb.value?.devices.find(d => d.serial === adb.value?.serial)
+  return dev?.model || adb.value?.serial || '已连接'
 })
+const statusNote = computed(() => {
+  if (!adbReady.value) return '用数据线连接手机，并在手机上允许 USB 调试'
+  if (adb.value?.error) return adb.value.error
+  if (adb.value?.reverse.length) return `已映射：${adb.value.reverse.join(' · ')}`
+  return ''
+})
+/** 端口哨兵子视图回传的摘要（如「3 个开发服务」），供顶栏实时状态使用。 */
+const portSummary = ref('')
+/**
+ * 灵动岛左上角实时状态（对齐 v2「脚本任务 · 设备未连接」）：随二级视图与任务状态切换。
+ * 旧实现在 adb 为空（浏览器预览 / 首次读取中 / 读取失败）时写入空串，工具栏因此回退显示分类名「控制台」。
+ */
+const packIslandStatus = computed(() => {
+  if (subTab.value === 'ports') return portSummary.value ? `端口哨兵 · ${portSummary.value}` : '端口哨兵'
+  if (running.value) return `脚本任务 · 运行中${task.value.name ? ` · ${task.value.name}` : ''}`
+  if (!adb.value && (adbBusy.value || loading.value)) return '脚本任务 · 检测设备…'
+  if (adbReady.value) return `脚本任务 · ${connectedDeviceLabel.value} 已连接`
+  return '脚本任务 · 设备未连接'
+})
+/** dock 定宽槽只放最短状态，完整句子由工具栏放入 title 悬停提示。 */
+const packIslandStatusShort = computed(() => {
+  if (subTab.value === 'ports') return '端口'
+  if (running.value) return '运行中'
+  if (!adb.value && (adbBusy.value || loading.value)) return '检测中'
+  return adbReady.value ? '已连接' : '未连接'
+})
+watchEffect(() => setIslandPageStatus('pack', packIslandStatus.value, packIslandStatusShort.value))
 const autoInstall = computed(() => settings.value?.autoInstall ?? false)
 const displayPort = computed(() => {
   const port = Math.trunc(Number(reversePort.value))
@@ -248,6 +274,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   stopSettingsListener?.()
   stopSettingsListener = null
+  // 离开控制台时清空实时状态，工具栏按约定回退到分类名，避免下次进入前残留旧文案
+  setIslandPageStatus('pack', '')
 })
 
 /* ---------- ADB ---------- */
@@ -474,6 +502,7 @@ function openPackSettings(): void {
         :value="subTab"
         orientation="horizontal"
         compact
+        tint
         item-selector=".subtab-btn"
         highlight-selector=".subtab-btn.is-active"
       />
@@ -485,8 +514,7 @@ function openPackSettings(): void {
         :aria-selected="subTab === 'scripts'"
         @click="subTab = 'scripts'"
       >
-        <Icon name="terminal" :size="12" />
-        <span>脚本任务</span>
+        脚本任务
       </button>
       <button
         type="button"
@@ -496,12 +524,11 @@ function openPackSettings(): void {
         :aria-selected="subTab === 'ports'"
         @click="subTab = 'ports'"
       >
-        <Icon name="swap" :size="12" />
-        <span>端口哨兵</span>
+        端口哨兵
       </button>
     </div>
 
-    <PortSentinel v-if="subTab === 'ports'" />
+    <PortSentinel v-if="subTab === 'ports'" @summary="portSummary = $event" />
 
     <template v-else>
     <!-- P0 活动任务三层焦点区（L1 核心状态与流水线 · L2 单条关键摘要 · L3 默认折叠的完整日志抽屉） -->
@@ -621,13 +648,13 @@ function openPackSettings(): void {
       </div>
     </section>
 
-    <!-- P2 紧凑 ADB 环境条 -->
-    <section class="adb-strip" aria-label="ADB 联调">
-      <div class="adb-main">
-        <div class="adb-device">
-          <span class="status-dot" :class="adbStateTone" aria-hidden="true" />
+    <!-- P2 设备连接状态条（未连接为琥珀提示，连上后转为绿色并展开端口转发） -->
+    <section class="adb-strip" :class="{ 'is-ok': adbReady }" aria-label="设备连接状态">
+      <div class="status-bar">
+        <span class="status-dot" :class="adbStateTone" aria-hidden="true" />
+        <div class="status-copy">
           <ThemedSelect
-            v-if="(adb?.devices.length ?? 0) > 1"
+            v-if="adbReady && (adb?.devices.length ?? 0) > 1"
             class="device-select"
             size="sm"
             :model-value="adb?.serial ?? ''"
@@ -635,24 +662,13 @@ function openPackSettings(): void {
             aria-label="选择调试设备"
             @change="val => chooseDevice(String(val))"
           />
-          <span v-else-if="adb?.serial" class="device-text" :title="adb.serial">
-            {{ adb.devices[0]?.model || '已连接' }} · <code>{{ adb.serial }}</code>
-          </span>
-          <span v-else class="device-text is-off">未连接设备</span>
-
-          <button
-            class="icon-action"
-            type="button"
-            :disabled="adbBusy || !isDesktop"
-            title="刷新 ADB 设备与端口映射"
-            aria-label="刷新 ADB 状态"
-            @click="loadAdb"
-          >
-            <Icon name="refresh" :size="12" :class="{ spin: adbBusy }" />
-          </button>
+          <b v-else class="status-title" :title="adbReady ? adb?.serial : undefined">
+            {{ adbReady ? connectedDeviceLabel : '未连接设备' }}
+          </b>
+          <small v-if="statusNote" class="status-note">{{ statusNote }}</small>
         </div>
 
-        <div class="adb-port">
+        <div v-if="adbReady" class="adb-port">
           <label class="port-box" title="本地反向转发端口（1～65535）">
             <span class="port-prefix">:</span>
             <input
@@ -669,28 +685,39 @@ function openPackSettings(): void {
           <button
             class="btn-inline"
             type="button"
-            :disabled="!adbReady || adbBusy || !isDesktop"
+            :disabled="adbBusy || !isDesktop"
             @click="reversePortNow"
           >
-            <Icon name="download" :size="11" />转发
+            转发
           </button>
         </div>
-      </div>
 
-      <p v-if="adb?.error" class="adb-note" :class="{ 'is-err': !adb.devices.length }">
-        {{ adb.error }}
-      </p>
-      <p v-else-if="adb?.reverse.length" class="adb-note is-mono" :title="adb.reverse.join('\n')">
-        已映射：{{ adb.reverse.join(' · ') }}
-      </p>
+        <button
+          class="icon-action status-refresh"
+          type="button"
+          :disabled="adbBusy || !isDesktop"
+          title="重新检测设备"
+          aria-label="重新检测设备"
+          @click="loadAdb"
+        >
+          <Icon name="refresh" :size="13" :class="{ spin: adbBusy }" />
+        </button>
+      </div>
     </section>
 
     <!-- P1 脚本主列表 -->
     <section class="scripts-section" aria-label="脚本">
       <header class="section-head">
         <h3>脚本</h3>
-        <button class="text-action" type="button" :disabled="!isDesktop" @click="newScript">
-          <Icon name="plus" :size="12" />新增
+        <button
+          class="icon-action add-script"
+          type="button"
+          :disabled="!isDesktop"
+          title="新增脚本"
+          aria-label="新增脚本"
+          @click="newScript"
+        >
+          <Icon name="plus" :size="14" />
         </button>
       </header>
 
@@ -835,29 +862,20 @@ function openPackSettings(): void {
                   <Icon name="trash" :size="12" />
                 </button>
               </div>
-              <LiquidGlassActionButton
-                v-if="isCrystal"
-                class="pack-glass-run"
-                :class="{ 'is-remote-glass': script.env === 'remote' }"
-                :status="running && task.scriptId === script.id ? 'pending' : task.stage === 'done' && task.scriptId === script.id ? 'success' : 'idle'"
-                label="运行"
-                pending-label="运行中"
-                success-label="完成"
-                compact
-                inside-island
-                :disabled="running"
-                @click="startScript(script)"
-              />
               <button
-                v-else
                 class="btn-run"
                 :class="{ 'is-remote': script.env === 'remote' }"
                 type="button"
                 :disabled="running"
                 @click="startScript(script)"
               >
-                <Icon name="play" :size="11" />运行
+                运行
               </button>
+              <span class="run-arrow" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </span>
             </div>
           </div>
 
@@ -900,18 +918,7 @@ function openPackSettings(): void {
                 >
                   去配置
                 </button>
-                <LiquidGlassActionButton
-                  v-if="isCrystal"
-                  class="pack-glass-run is-remote-glass"
-                  :status="running && task.scriptId === script.id ? 'pending' : 'idle'"
-                  label="继续"
-                  pending-label="提交中"
-                  compact
-                  inside-island
-                  :disabled="running"
-                  @click="doStart(script)"
-                />
-                <button v-else class="btn-run is-remote" type="button" @click="doStart(script)">继续</button>
+                <button class="btn-run is-remote" type="button" :disabled="running" @click="doStart(script)">继续</button>
                 <button class="btn-inline" type="button" @click="confirmRun = null">取消</button>
               </div>
             </div>
@@ -921,7 +928,7 @@ function openPackSettings(): void {
     </section>
 
     <!-- P3 单行配置页脚 -->
-    <footer class="pack-footer" aria-label="打包配置摘要">
+    <footer class="pack-footer" :class="{ 'is-crystal': isCrystal, 'is-pixel': isPixelTheme }" aria-label="打包配置摘要">
       <button
         class="toggle"
         type="button"
@@ -930,7 +937,7 @@ function openPackSettings(): void {
         title="关闭时只保存 APK 到输出目录，不覆盖手机上已安装的应用"
         @click="toggleAutoInstall"
       >
-        <MotionSwitch :checked="autoInstall" size="sm" as-decorative />
+        <MotionSwitch :checked="autoInstall" as-decorative size="compact" />
         <span>自动装机</span>
       </button>
 
@@ -966,31 +973,32 @@ function openPackSettings(): void {
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: var(--surface-2);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--fill-1);
 }
 
 .subtab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 8px;
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .subtab-btn:hover {
   color: var(--text);
 }
 
-.subtab-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
+.subtab-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; box-shadow: none; }
 
 /* ---------- 通用微按钮 ---------- */
 .btn-inline,
@@ -1047,6 +1055,35 @@ function openPackSettings(): void {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 22%, transparent);
 }
+/* 流晶：沿用统一 .btn-run 结构，改为磨砂玻璃底（半透明 + 背景模糊 + 内高光），无外发光、无描边；正式脚本保留淡红 danger */
+:root[data-theme='crystal'] .btn-run {
+  --run-sheen: rgba(255, 255, 255, 0.46);
+  --run-sheen-hover: rgba(255, 255, 255, 0.34);
+  --run-highlight: rgba(255, 255, 255, 0.82);
+  border-color: transparent;
+  background: linear-gradient(var(--run-sheen), var(--run-sheen)), var(--accent-weak);
+  -webkit-backdrop-filter: blur(10px) saturate(1.5);
+  backdrop-filter: blur(10px) saturate(1.5);
+  box-shadow: inset 0 1px 0 var(--run-highlight);
+}
+:root[data-theme='crystal'] .btn-run:hover:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(var(--run-sheen-hover), var(--run-sheen-hover)), color-mix(in oklch, var(--accent) 22%, transparent);
+}
+:root[data-theme='crystal'] .btn-run.is-remote {
+  background: linear-gradient(var(--run-sheen), var(--run-sheen)), color-mix(in srgb, var(--danger) 12%, transparent);
+}
+:root[data-theme='crystal'] .btn-run.is-remote:hover:not(:disabled) {
+  background: linear-gradient(var(--run-sheen-hover), var(--run-sheen-hover)), color-mix(in srgb, var(--danger) 22%, transparent);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .btn-run {
+  --run-sheen: rgba(255, 255, 255, 0.08);
+  --run-sheen-hover: rgba(255, 255, 255, 0.12);
+  --run-highlight: rgba(255, 255, 255, 0.16);
+}
 .btn-inline:disabled,
 .btn-primary:disabled,
 .btn-run:disabled,
@@ -1094,21 +1131,27 @@ function openPackSettings(): void {
 }
 
 .risk-tag {
-  padding: 0 4px;
-  height: 16px;
+  padding: 0 6px;
+  height: 18px;
   display: inline-flex;
   align-items: center;
+  border: 0;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 600;
-  color: var(--danger);
+  font-weight: 500;
+  color: color-mix(in srgb, var(--danger) 72%, var(--text-2));
   background: color-mix(in srgb, var(--danger) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
 }
 .kind-tag {
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
-  color: var(--text-3);
+  color: var(--text-2);
+  background: var(--fill-2);
 }
 .tnum {
   font-variant-numeric: tabular-nums;
@@ -1401,53 +1444,64 @@ function openPackSettings(): void {
   word-break: break-all;
 }
 
-/* ---------- P2 紧凑 ADB 环境条 ---------- */
+/* ---------- P2 设备连接状态条 ---------- */
 .adb-strip {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 4px 0 8px;
-  border-bottom: 1px solid var(--line);
+  padding: 0;
+  margin-bottom: 4px;
+  border-bottom: 0 !important;
 }
-.adb-main {
+.status-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 10px;
+  background: var(--warning-weak);
+  transition: background-color var(--dur-base) var(--ease);
 }
-.adb-device {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
+.adb-strip.is-ok .status-bar {
+  background: var(--success-weak);
 }
 .status-dot {
   flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--text-3);
+  background: var(--warning);
 }
 .status-dot.is-on {
   background: var(--success);
 }
 .status-dot.is-err {
-  background: var(--danger);
+  background: var(--warning);
 }
-.device-text {
+.status-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.status-title {
   font-size: 12px;
-  color: var(--text-2);
+  font-weight: 600;
+  color: var(--warning);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
-.device-text.is-off {
-  color: var(--text-3);
+.adb-strip.is-ok .status-title {
+  color: var(--success);
 }
-.device-text code {
+.status-note {
   font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .device-select {
   flex: 1;
@@ -1463,52 +1517,26 @@ function openPackSettings(): void {
 .port-box {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 4px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: var(--surface-2);
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--fill-2);
   color: var(--text-3);
-  font-size: 11px;
-}
-.port-box:focus-within {
-  border-color: var(--accent);
+  font-size: 12px;
 }
 .port-prefix {
   user-select: none;
   margin-right: 1px;
 }
 .port-box input {
-  width: 54px;
+  width: 52px;
   border: 0;
   padding: 0 4px;
   background: transparent;
   color: var(--text);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   outline: none;
-}
-.adb-note {
-  margin: 0;
-  padding-left: 12px;
-  font-size: 11px;
-  color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.adb-note.is-err {
-  margin: 0 4px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: var(--warning-weak);
-  color: var(--warning);
-  white-space: normal;
-}
-.adb-note.is-mono {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
-  color: var(--text-2);
 }
 .spin {
   animation: spin 0.9s linear infinite;
@@ -1527,14 +1555,21 @@ function openPackSettings(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 4px 4px;
+  height: 28px;
+  padding: 0 4px;
+  margin-bottom: 4px;
 }
 .section-head h3 {
   margin: 0;
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-2);
+  color: var(--text-3);
   letter-spacing: 0.02em;
+}
+.add-script {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 .text-action {
   display: inline-flex;
@@ -1562,24 +1597,28 @@ function openPackSettings(): void {
 }
 
 .script-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
-  padding: 0;
+  padding: 4px;
   list-style: none;
+  border-radius: 12px;
+  background: var(--fill-1);
 }
 .script-row {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 4px;
-  padding: 8px;
-  border-top: 1px solid transparent;
+  min-height: 52px;
+  padding: 4px 6px 4px 12px;
+  border-top: 0 !important;
   border-radius: 8px;
   transition: background-color var(--dur-fast) var(--ease);
 }
-.script-row:first-child {
-  border-top-color: transparent;
-}
 .script-row:hover {
-  background: color-mix(in srgb, var(--hover) 70%, transparent);
+  background: var(--fill-2);
 }
 .script-line {
   display: flex;
@@ -1637,6 +1676,18 @@ function openPackSettings(): void {
   align-items: center;
   gap: 4px;
   flex: none;
+}
+.run-arrow {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--text-3);
+}
+.run-arrow svg {
+  width: 14px;
+  height: 14px;
 }
 .script-secondary {
   display: inline-flex;
@@ -1765,21 +1816,36 @@ function openPackSettings(): void {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 4px;
-  padding: 8px 4px 0;
-  border-top: 1px solid var(--line);
+  min-height: 40px;
+  margin-top: 8px;
+  padding: 0 6px 0 12px;
+  border-top: 0 !important;
 }
 .toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   border: 0;
   padding: 0;
   background: transparent;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
+}
+/* 开关统一 32×18；像素主题保留方形，流晶保留玻璃但按统一尺寸缩放 */
+.pack-footer.is-pixel :deep(.motion-switch) {
+  width: 32px;
+  height: 18px;
+}
+.pack-footer.is-pixel :deep(.motion-switch .switch-knob) {
+  width: 12px;
+  height: 12px;
+  top: 2px;
+  left: 2px;
+}
+.pack-footer.is-pixel :deep(.motion-switch.is-on .switch-knob) {
+  left: 14px;
 }
 .toggle:hover:not(:disabled) {
   color: var(--text);

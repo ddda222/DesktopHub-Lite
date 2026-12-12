@@ -546,9 +546,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const activeAttentionHeight = computed(() =>
     state.ui.wechatAttention && !blockingApproval.value ? attentionHeight.value : 0
   )
-  /** split 模式下展开态母舰顶栏高度：dual 双层导航增加 28px（保持 4px 倍数，确保高 DPI 整数物理像素对齐）。 */
+  /** split 模式下展开态母舰顶栏高度：dual 双层与 segment 文字分段共用同一第二层导航高度，统一增加 28px（保持 4px 倍数，确保高 DPI 整数物理像素对齐）。 */
   const activeSplitTopExpandedHeight = computed(() =>
-    splitTopExpandedHeights[variant.value] + (islandNavLayout.value === 'dual' ? 28 : 0)
+    splitTopExpandedHeights[variant.value] + (islandNavLayout.value === 'dual' || islandNavLayout.value === 'segment' ? 28 : 0)
   )
   /** 方案 C（左侧竖轨）最小高度预算：pixel 主题含 3px 硬阴影需 224px 防底部裁切，其余主题 218px。 */
   const railMinHeight = computed(() => (variant.value === 'pixel' ? 224 : 218))
