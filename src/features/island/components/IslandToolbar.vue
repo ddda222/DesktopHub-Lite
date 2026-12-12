@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { islandPageStatus, islandPageStatusShort } from '../pageStatus'
+import { islandPageStatus } from '../pageStatus'
 /**
  * 灵动岛顶栏组件（统一承载三种零突变导航形态）：
  * - dock（默认 · 图标坞）：左 7 枚等宽 28px 图标槽 + 滑动背板与底部 10px 强调灯 + 定宽当前视图短名，右精简工具区；
@@ -103,16 +103,12 @@ const activeSectionIndex = computed(() => {
 })
 
 /**
- * 当前页实时状态：full 为完整句子（dual / rail 顶标题 + 悬停提示），short 为最短状态（dock 52px 定宽槽）。
+ * 当前页实时状态完整句子：仅 dual / rail / segment 顶标题与悬停提示使用。
+ * dock（图标坞）顶部不显示实时状态，52px 定宽槽只显示当前分类名。
  * 辅助面板（截图识字 / Orca 动态 / 邮件）打开时不显示页面状态。
  */
 const liveStatusFull = computed(() =>
   auxiliaryActive.value ? '' : (islandPageStatus as Record<string, string>)[props.page] || ''
-)
-const liveStatusShort = computed(() =>
-  auxiliaryActive.value
-    ? ''
-    : (islandPageStatusShort as Record<string, string>)[props.page] || liveStatusFull.value
 )
 
 const currentViewTitle = computed(() => {
@@ -127,7 +123,6 @@ const currentViewShortTitle = computed(() => {
   if (props.ocrPanelOpen) return '识字'
   if (props.viewingOrcaActivity) return '动态'
   if (props.viewingMail) return '邮件'
-  if (liveStatusShort.value) return liveStatusShort.value
   return props.sections.find(sec => sec.value === props.page)?.label ?? '应用'
 })
 
@@ -155,9 +150,11 @@ const displayDockTitle = computed(() =>
     : currentViewShortTitle.value
 )
 
-/** dock：有实时状态时前置状态点 + 最短状态（悬停预览其他分类名时隐藏状态点）；完整句子放原生 title 悬停提示。 */
-const dockShowsStatusDot = computed(
-  () => !!liveStatusShort.value && !(props.navLayout === 'dock' && hoveredSectionItem.value)
+/** dock 顶部不显示实时状态：不显示状态点（非 dock 形态不消费此值）。 */
+const dockShowsStatusDot = computed(() => props.navLayout !== 'dock' && !!liveStatusFull.value)
+/** dock 定宽槽悬停提示只给分类名，不放状态句子；悬停预览其他分类时不放提示。 */
+const dockPillTooltip = computed(() =>
+  props.navLayout === 'dock' && hoveredSectionItem.value ? undefined : currentViewShortTitle.value
 )
 const statusTooltip = computed(() => liveStatusFull.value || undefined)
 
@@ -259,7 +256,7 @@ function setSegmentModeNavRef(el: unknown): void {
             v-if="!compactModeNavLabels && !isTightPack"
             class="dock-current-pill"
             :class="{ 'is-preview': isNavHoverPreview, 'has-status': dockShowsStatusDot }"
-            :title="dockShowsStatusDot ? statusTooltip : undefined"
+            :title="dockPillTooltip"
             aria-hidden="true"
           >
             <span v-if="dockShowsStatusDot" class="view-title-dot" aria-hidden="true" />

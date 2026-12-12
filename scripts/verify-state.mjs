@@ -2677,4 +2677,46 @@ await test('P2-10/P2-11：Orca 首次空列表刷新失败仍反馈错误，且�
   assert.equal(typesSrc.includes('launchAtLogin'), false)
   assert.equal(source.includes('launchAtLogin'), false)
 })
+await test('图标坞导航下顶部不显示实时状态：dock 显示分类名且无状态点，dual 显示完整状态', () => {
+  const vue = fs.readFileSync(new URL('../src/features/island/components/IslandToolbar.vue', import.meta.url), 'utf8')
+  const open = '<script setup lang="ts">'
+  const script = vue.slice(vue.indexOf(open) + open.length, vue.indexOf('</script>'))
+  const names = ['auxiliaryActive', 'liveStatusFull', 'currentViewTitle', 'currentViewShortTitle', 'hoveredSectionItem', 'displayViewTitle', 'displayDockTitle', 'dockShowsStatusDot', 'dockPillTooltip', 'statusTooltip']
+  const file = ts.createSourceFile('toolbar.ts', script, ts.ScriptTarget.Latest, true)
+  const decls = new Map()
+  for (const stmt of file.statements) {
+    if (!ts.isVariableStatement(stmt)) continue
+    for (const d of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(d.name) && names.includes(d.name.text)) decls.set(d.name.text, stmt.getText(file))
+    }
+  }
+  assert.equal(names.filter(n => !decls.has(n)).join(','), '')
+  const out = ts.transpileModule(names.map(n => decls.get(n)).join('\n') + '\nexports.t = { ' + names.join(',') + ' }', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const props = { navLayout: 'dock', page: 'clipboard', hoveredSection: null, viewingMail: false, viewingOrcaActivity: false, ocrPanelOpen: false, sections: [{ value: 'clipboard', label: '剪贴板', shortLabel: '剪贴' }, { value: 'audio', label: '音频', shortLabel: '音频' }] }
+  const status = '正在记录 · 共 12 条'
+  const ctx = { exports: {}, props, computed: fn => ({ get value() { return fn() } }), islandPageStatus: { clipboard: status } }
+  vm.runInNewContext(out, ctx)
+  const t = ctx.exports.t
+  // dock：定宽槽显示分类名、无状态点、悬停提示为分类名
+  assert.equal(t.displayDockTitle.value, '剪贴板')
+  assert.equal(t.dockShowsStatusDot.value, false)
+  assert.equal(t.dockPillTooltip.value, '剪贴板')
+  // dock：辅助面板打开时仍显示 识字 / 动态 / 邮件
+  props.ocrPanelOpen = true
+  assert.equal(t.displayDockTitle.value, '识字')
+  props.ocrPanelOpen = false
+  props.viewingOrcaActivity = true
+  assert.equal(t.displayDockTitle.value, '动态')
+  props.viewingOrcaActivity = false
+  props.viewingMail = true
+  assert.equal(t.displayDockTitle.value, '邮件')
+  props.viewingMail = false
+  // dual：继续显示完整状态句子与悬停提示
+  props.navLayout = 'dual'
+  assert.equal(t.displayViewTitle.value, status)
+  assert.equal(t.statusTooltip.value, status)
+  // 模板：dock 槽 title 绑定分类名，不再放状态句子
+  assert.ok(vue.includes(':title="dockPillTooltip"'), 'dock 定宽槽 title 应绑定分类名')
+  assert.ok(!vue.includes('dockShowsStatusDot ? statusTooltip'), 'dock 定宽槽 title 不应再放状态句子')
+})
 if(failed)process.exitCode=1
