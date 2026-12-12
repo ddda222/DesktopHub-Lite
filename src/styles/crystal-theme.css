@@ -75,10 +75,12 @@
   --hover: rgba(15, 23, 42, 0.048);
   --active: rgba(50, 145, 255, 0.1);
 
-  /* 高对比深炭黑字色 + 细腻冷灰层级（浅底毛玻璃/桌面折射下同样清晰易读） */
+  /* 高对比深炭黑字色 + 细腻冷灰层级（浅底毛玻璃/桌面折射下同样清晰易读）
+     次级/三级色按「玻璃覆盖度 ~0.52、背后可能是深色窗口模糊带」的实测下限取值：
+     正文带背后压深色窗口时背景亮度仍有 ~0.28，次级色需 ≤ #1f2937 才能守住 4.5:1。 */
   --text: #141923;
-  --text-2: #3b4658;
-  --text-3: #5b677b;
+  --text-2: #1f2937;
+  --text-3: #2b3648;
 
   --line: rgba(15, 23, 42, 0.08);
   --line-strong: rgba(15, 23, 42, 0.15);
@@ -364,12 +366,9 @@
   fill: transparent;
 }
 
-/* 桌面折射（acrylic）下玻璃覆盖度只有 ~0.5，正文区背后可能是深色窗口/模糊灰带；
-   次级与三级文字必须加深到能在该覆盖度上达到 4.5:1，其余主题/底板保持原本轻盈的冷灰层级。 */
-:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] {
-  --text-2: #2a3344;
-  --text-3: #333d4f;
-}
+/* 次级/三级文字色已在上面的 token 层统一加深：玻璃覆盖度 ~0.52 时正文区背后仍可能
+   压着深色窗口的模糊灰带（实测背景亮度 ~0.28），按 acrylic 单独覆写会漏掉拿不到
+   data-crystal-backdrop 的容器，所以直接在 token 层守住对比度。 */
 
 :root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .capsule-title,
 :root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'] .capsule-sub,
