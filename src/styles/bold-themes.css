@@ -882,6 +882,12 @@
   border-color: #00f0ff;
   box-shadow: 0 0 12px rgba(255, 43, 214, 0.42);
 }
+/* 控制台运行/主按钮保留霓虹渐变特色，但按统一规格不发光 */
+:root[data-theme='neon'] .pack-console .btn-primary:not(:disabled),
+:root[data-theme='neon'] .pack-console .btn-run:not(.is-remote):not(:disabled) {
+  border-color: transparent;
+  box-shadow: none;
+}
 :root[data-theme='neon'] .mail-panel .code {
   border-color: #00f0ff;
   background: rgba(0, 240, 255, 0.14);

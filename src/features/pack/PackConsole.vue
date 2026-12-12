@@ -1025,8 +1025,7 @@ function openPackSettings(): void {
   border-color: var(--danger);
 }
 .btn-primary,
-.btn-run,
-.btn-run.is-remote {
+.btn-run {
   border-color: transparent;
   color: var(--accent-ink, var(--accent));
   background: var(--accent-weak);
@@ -1034,11 +1033,19 @@ function openPackSettings(): void {
   box-shadow: none;
 }
 .btn-primary:hover:not(:disabled),
-.btn-run:hover:not(:disabled),
-.btn-run.is-remote:hover:not(:disabled) {
+.btn-run:hover:not(:disabled) {
   border-color: transparent;
   background: color-mix(in oklch, var(--accent) 26%, transparent);
   color: var(--accent-ink, var(--accent));
+}
+/* 正式（远程）脚本保留危险语义：淡红底 + 红字，不加描边、不发光 */
+.btn-run.is-remote {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.btn-run.is-remote:hover:not(:disabled) {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
 }
 .btn-inline:disabled,
 .btn-primary:disabled,

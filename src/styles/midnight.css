@@ -646,7 +646,7 @@
 }
 :root[data-theme='midnight'] .pack-console .btn-primary:hover:not(:disabled),
 :root[data-theme='midnight'] .pack-console .btn-run:not(.is-remote):hover:not(:disabled) {
-  box-shadow: 0 0 12px rgba(109, 182, 255, 0.34);
+  box-shadow: none;
 }
 :root[data-theme='midnight'] .pack-console .btn-inline:disabled,
 :root[data-theme='midnight'] .pack-console .btn-primary:disabled,
