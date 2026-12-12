@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { setIslandPageStatus } from '../island/pageStatus'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import { animateFlipFromState, captureFlipSnapshot, Flip, gsap, playFlipSnapshot, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -1028,6 +1029,11 @@ function openDetectedUrl(url: string): void {
   }
   window.open(url, '_blank', 'noopener,noreferrer')
 }
+
+// 灵动岛左上角实时状态：正在记录 / 已暂停
+watchEffect(() => {
+  setIslandPageStatus('clipboard', state.ui.paused ? '已暂停记录' : `正在记录 · ${state.clips.length} 条`)
+})
 </script>
 
 <template>

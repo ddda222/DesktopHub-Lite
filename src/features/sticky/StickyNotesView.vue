@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { setIslandPageStatus } from '../island/pageStatus'
 /**
  * 灵动草稿纸 / 周期汇报便利贴核心工作区（灵动岛内视图与独立钉屏便利贴窗共用）：
  * - 自定义类别切换/新建/重命名/删除（首次默认预置「会议汇报」）；
@@ -6,7 +7,7 @@
  * - 极顺手的 `1. 2. 3. 4. 5. 6.` 编号清单编辑（Enter 自动新增下一条编号、可勾选完成、上下挪序、附加备注、自动保存）；
  * - 一键「复制汇报」、归档本期（可选顺延未完成项）、历史记录倒序检索与独立窗口钉屏。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import Icon from '@/components/Icon.vue'
 import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
@@ -112,6 +113,13 @@ watch(
 const activeCategory = computed<StickyCategory | null>(() => {
   const cats = store.value.categories
   return cats.find(c => c.id === selectedCategoryId.value) ?? cats[0] ?? null
+})
+
+watchEffect(() => {
+  if (props.standalone) return
+  const items = activeCategory.value?.items.filter(item => item.text.trim().length > 0) ?? []
+  const done = items.filter(item => item.done).length
+  setIslandPageStatus('sticky', items.length ? `${items.length} 条 · 已完成 ${done}` : '')
 })
 
 const lockedArchive = computed<StickyArchiveRecord | null>(() => {

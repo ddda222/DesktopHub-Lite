@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { setIslandPageStatus } from '../island/pageStatus'
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import Icon from '@/components/Icon.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import LiquidGlassSlider from '@/components/liquid/LiquidGlassSlider.vue'
@@ -26,6 +27,10 @@ const visibleDevices = computed(() => {
   const hidden = state.ui.mixerVisibility.devices
   // 隐藏设备不出现在切换栏，但当前系统默认设备始终保留以免丢失出口状态。
   return devices.value.filter(dev => dev.isDefault || !Object.hasOwn(hidden, dev.id))
+})
+watchEffect(() => {
+  const def = devices.value.find(d => d.isDefault)
+  setIslandPageStatus('audio', def ? def.name : '')
 })
 const visibleSessions = computed(() => {
   const hidden = state.ui.mixerVisibility

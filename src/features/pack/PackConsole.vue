@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { setIslandPageStatus } from '../island/pageStatus'
 /**
  * 打包 / 联调台。
  *
@@ -8,7 +9,7 @@
  * P2 ADB 环境条（轻量单行状态 + 端口映射）
  * P3 底部配置页脚（自动装机开关 + 摘要直达「设置 → 打包与联调」）
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
 import LiquidGlassActionButton from '@/components/liquid/LiquidGlassActionButton.vue'
@@ -133,6 +134,11 @@ const adbStateTone = computed(() => {
   if (adbReady.value) return 'is-on'
   if (adb.value?.error && !adb.value.devices.length) return 'is-err'
   return ''
+})
+watchEffect(() => {
+  if (!adb.value) return setIslandPageStatus('pack', '')
+  const dev = adb.value.devices.find(d => d.serial === adb.value?.serial)
+  setIslandPageStatus('pack', adbReady.value ? `已连接 · ${dev?.model || adb.value.serial}` : '设备未连接')
 })
 const autoInstall = computed(() => settings.value?.autoInstall ?? false)
 const displayPort = computed(() => {

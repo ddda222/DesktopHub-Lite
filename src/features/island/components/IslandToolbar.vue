@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { islandPageStatus } from '../pageStatus'
 /**
  * 灵动岛顶栏组件（统一承载三种零突变导航形态）：
  * - dock（默认 · 图标坞）：左 7 枚等宽 28px 图标槽 + 滑动背板与底部 10px 强调灯 + 定宽当前视图短名，右精简工具区；
@@ -105,6 +106,8 @@ const currentViewTitle = computed(() => {
   if (props.ocrPanelOpen) return '截图识字'
   if (props.viewingOrcaActivity) return 'Orca 动态'
   if (props.viewingMail) return '最近邮件'
+  const live = (islandPageStatus as Record<string, string>)[props.page]
+  if (live) return live
   return props.sections.find(sec => sec.value === props.page)?.label ?? '应用'
 })
 
