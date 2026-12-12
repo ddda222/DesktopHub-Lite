@@ -1025,26 +1025,20 @@ function openPackSettings(): void {
   border-color: var(--danger);
 }
 .btn-primary,
-.btn-run {
-  border-color: var(--accent);
-  color: var(--accent);
+.btn-run,
+.btn-run.is-remote {
+  border-color: transparent;
+  color: var(--accent-ink, var(--accent));
   background: var(--accent-weak);
   font-weight: 600;
+  box-shadow: none;
 }
 .btn-primary:hover:not(:disabled),
-.btn-run:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-.btn-run.is-remote {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-}
+.btn-run:hover:not(:disabled),
 .btn-run.is-remote:hover:not(:disabled) {
-  background: var(--danger);
-  color: var(--danger-text);
-  border-color: var(--danger);
+  border-color: transparent;
+  background: color-mix(in oklch, var(--accent) 26%, transparent);
+  color: var(--accent-ink, var(--accent));
 }
 .btn-inline:disabled,
 .btn-primary:disabled,
@@ -1497,7 +1491,12 @@ function openPackSettings(): void {
   white-space: nowrap;
 }
 .adb-note.is-err {
-  color: var(--danger);
+  margin: 0 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--warning-weak);
+  color: var(--warning);
+  white-space: normal;
 }
 .adb-note.is-mono {
   font-family: var(--font-mono, ui-monospace, monospace);
@@ -1564,9 +1563,9 @@ function openPackSettings(): void {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 4px;
-  border-top: 1px solid var(--line);
-  border-radius: 6px;
+  padding: 8px;
+  border-top: 1px solid transparent;
+  border-radius: 8px;
   transition: background-color var(--dur-fast) var(--ease);
 }
 .script-row:first-child {
@@ -1636,7 +1635,7 @@ function openPackSettings(): void {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  opacity: 0.72;
+  opacity: 0;
   transition: opacity var(--dur-fast) var(--ease);
 }
 .script-row:hover .script-secondary,

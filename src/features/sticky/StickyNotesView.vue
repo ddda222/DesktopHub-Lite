@@ -1645,8 +1645,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 8px 4px 8px 8px;
   border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-  border-radius: 0;
+  border-radius: var(--r-chip, 8px);
   background: transparent;
   transition: background-color var(--dur-fast) var(--ease);
 }
@@ -1677,8 +1676,7 @@ onBeforeUnmount(() => {
 /* 聚焦态克制柔和：仅极淡背景 + 左侧 2px 细强调线，彻底杜绝双重蓝框 */
 .note-row:focus-within {
   background: color-mix(in srgb, var(--accent) 6%, transparent);
-  border-radius: var(--r-chip, 6px);
-  border-bottom-color: transparent;
+  border-radius: var(--r-chip, 8px);
 }
 
 .note-row:focus-within::before {
@@ -1713,11 +1711,33 @@ onBeforeUnmount(() => {
   opacity: 0.55;
 }
 
-.item-check {
-  width: 14px !important;
-  height: 14px !important;
-  margin-top: 4px !important;
+.note-line .item-check {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 4px 0 0;
+  border: 1.5px solid var(--text-3);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
+.note-line .item-check:hover { border-color: var(--text-2); }
+.note-line .item-check:checked { background: var(--accent); border-color: var(--accent); }
+.note-line .item-check:checked::after {
+  content: '';
+  width: 6px;
+  height: 3px;
+  margin-top: -2px;
+  border-left: 1.5px solid var(--accent-text);
+  border-bottom: 1.5px solid var(--accent-text);
+  transform: rotate(-45deg);
+}
+.note-line .item-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .item-input {
   flex: 1 1 auto;

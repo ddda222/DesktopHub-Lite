@@ -2455,8 +2455,9 @@ watchEffect(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
   padding: 4px 8px;
-  border-radius: var(--r-tile);
+  border-radius: var(--r-chip, 8px);
   user-select: none;
   transition: background var(--dur-fast) var(--ease);
 }
@@ -2600,7 +2601,7 @@ watchEffect(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-base);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--text);
 }
 
