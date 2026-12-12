@@ -569,37 +569,42 @@ fn settle_bar_after_drag(app: &AppHandle) {
     crate::cursor_dodge::notify(app);
 }
 
-/// 展开开始时把灵动岛提升到 topmost 组最前，避免其它 `WS_EX_TOPMOST` 窗口
-/// 盖住面板导致按钮不可点。使用 `SWP_NOACTIVATE` 保证绝不抢焦点，也不移动/缩放窗口。
-/// 该命令不触碰几何状态与 `AppState` 锁，可安全地与 `sendGeometry` 并发调用。
+/// 把灵动岛窗口提升到 topmost 组最前，避免其它 `WS_EX_TOPMOST` 窗口盖住面板。
+/// 使用 `SWP_NOACTIVATE` 保证绝不抢焦点，也不移动/缩放窗口；不触碰几何状态与
+/// `AppState` 锁，可安全地与 `sendGeometry` 并发调用。
+#[cfg(windows)]
+pub fn raise_bar_topmost(app: &AppHandle, reason: &str) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    };
+    let Some(window) = app.get_webview_window(BAR) else { return; };
+    let Ok(native) = window.hwnd() else { return; };
+    if let Err(error) = unsafe {
+        SetWindowPos(
+            HWND(native.0),
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    } {
+        crate::log_warn!("提升灵动岛置顶层级失败（{reason}）：{error}");
+    } else {
+        crate::log_info!("提升灵动岛置顶层级：{reason}");
+    }
+}
+
+#[cfg(not(windows))]
+pub fn raise_bar_topmost(_app: &AppHandle, _reason: &str) {}
+
+/// 前端在展开动画开始前主动置顶；悬停、点击等路径最终也会由宿主
+/// `set_island_expanded` / `select_island_page_sync` 兜底置顶。
 #[tauri::command]
 pub fn raise_island_topmost(app: AppHandle) {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        };
-        let Some(window) = app.get_webview_window(BAR) else { return; };
-        let Ok(native) = window.hwnd() else { return; };
-        if let Err(error) = unsafe {
-            SetWindowPos(
-                HWND(native.0),
-                Some(HWND_TOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            )
-        } {
-            crate::log_warn!("提升灵动岛置顶层级失败：{error}");
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = app;
-    }
+    raise_bar_topmost(&app, "frontend-expand");
 }
 
 /// 清除 HWND 在应用安装消息处理之前已有的系统装饰。

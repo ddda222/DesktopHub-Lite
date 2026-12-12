@@ -243,6 +243,9 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
         cursor_dodge::force_reset(&app);
         state.windows.mark_pop_shown();
         state.windows.mark_bar_expanded();
+        // 宿主侧兜底置顶：悬停展开不经过前端 `raise_island_topmost`、待回答项
+        // 自动展开等路径也必须压在其它 topmost 窗口之上。
+        windows::raise_bar_topmost(&app, "island-expanded");
     } else {
         cursor_dodge::notify(&app);
         state.windows.clear_pop_shown();
@@ -276,6 +279,7 @@ fn select_island_page_sync(app: &AppHandle, page: String, focus: Option<bool>) -
     // LG-05：切离翻译页或收起灵动岛时保留在途翻译请求，切回翻译页可直接查看已完成译文。
     cursor_dodge::force_reset(app);
     state.windows.mark_bar_expanded();
+    windows::raise_bar_topmost(app, "island-page");
     if focus.unwrap_or(true) { show_window(app, windows::BAR); }
     hide_window(app, windows::POP);
     broadcast_ui(app);
