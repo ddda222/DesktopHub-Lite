@@ -1151,7 +1151,7 @@ function openPackSettings(): void {
 }
 .run-dot.is-running {
   background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
+  box-shadow: none;
 }
 .run-dot.is-done {
   background: var(--success);
@@ -1231,13 +1231,13 @@ function openPackSettings(): void {
   opacity: 1;
 }
 .step-item.is-current {
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   font-weight: 600;
   background: var(--accent-weak);
 }
 .step-item.is-current .step-dot {
   background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
+  box-shadow: none;
   opacity: 1;
 }
 .step-item.is-error {
