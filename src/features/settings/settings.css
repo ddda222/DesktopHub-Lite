@@ -588,7 +588,7 @@
 .settings-ui .btn-danger:hover:not(:disabled),
 .settings-ui .btn-danger.is-confirming {
   background: var(--danger-weak);
-  border-color: var(--danger);
+  border-color: transparent;
   color: var(--danger);
 }
 /* 保持 midnight 主题对普通按钮显式选择器契约，避免压制语义按钮 */

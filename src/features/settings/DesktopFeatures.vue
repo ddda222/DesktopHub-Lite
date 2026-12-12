@@ -649,6 +649,7 @@ defineExpose({
               :max="spec.max"
               :step="spec.step"
               :value="glassOptics[spec.key]"
+              :style="{ '--range-progress': `${((glassOptics[spec.key] - spec.min) / (spec.max - spec.min)) * 100}%` }"
               @input="onCrystalOpticInput(spec.key, $event)"
             />
           </label>
@@ -692,6 +693,7 @@ defineExpose({
               id="island-scale-range"
               v-model.number="appearance.scale"
               class="scale-range"
+              :style="{ '--range-progress': `${(appearance.scale - 75) * 2}%` }"
               type="range"
               min="75"
               max="125"
@@ -919,8 +921,8 @@ defineExpose({
   height: 28px;
   padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid var(--w-line, var(--line));
-  background: color-mix(in srgb, var(--w-surface, var(--surface)) 72%, transparent);
+  border: 1px solid transparent;
+  background: var(--fill, color-mix(in srgb, var(--w-surface, var(--surface)) 72%, transparent));
   color: var(--w-text-2, var(--text-2));
   font-size: 12px;
   font-weight: 500;
@@ -931,12 +933,12 @@ defineExpose({
 
 .crystal-preset-btn:hover:not(.is-active) {
   color: var(--w-text, var(--text));
-  border-color: var(--w-line-strong, var(--line-strong));
+  background: var(--w-hover, var(--hover));
 }
 
 .crystal-preset-btn.is-active {
   background: var(--accent-weak);
-  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  border-color: transparent;
   color: var(--accent-ink, var(--accent));
   font-weight: 600;
 }
@@ -991,12 +993,85 @@ defineExpose({
   text-align: right;
 }
 
-.crystal-optic-range {
-  width: 100%;
-  height: 15px;
+/* 设置页原生滑块：与灵动岛音量同规格（4px 轨道 / 14px 圆点 / 悬停轨道 6px，无外发光） */
+.crystal-optic-range,
+.scale-range {
+  --range-fill: var(--w-accent, var(--accent));
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  height: 20px;
   margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   accent-color: var(--w-accent, var(--accent));
   cursor: pointer;
+}
+.crystal-optic-range { width: 100%; }
+.crystal-optic-range::-webkit-slider-runnable-track,
+.scale-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  box-shadow: none;
+  transition: height var(--dur-fast) var(--ease);
+  background: linear-gradient(to right, var(--range-fill) 0 var(--range-progress, 50%), var(--surface-3) var(--range-progress, 50%) 100%);
+}
+.crystal-optic-range::-moz-range-track,
+.scale-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  box-shadow: none;
+  transition: height var(--dur-fast) var(--ease);
+  background: linear-gradient(to right, var(--range-fill) 0 var(--range-progress, 50%), var(--surface-3) var(--range-progress, 50%) 100%);
+}
+.crystal-optic-range::-webkit-slider-thumb,
+.scale-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.24);
+  transition: margin-top var(--dur-fast) var(--ease);
+}
+.crystal-optic-range::-moz-range-thumb,
+.scale-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.24);
+}
+.crystal-optic-range:hover::-webkit-slider-runnable-track,
+.crystal-optic-range:active::-webkit-slider-runnable-track,
+.scale-range:hover::-webkit-slider-runnable-track,
+.scale-range:active::-webkit-slider-runnable-track { height: 6px; }
+.crystal-optic-range:hover::-moz-range-track,
+.crystal-optic-range:active::-moz-range-track,
+.scale-range:hover::-moz-range-track,
+.scale-range:active::-moz-range-track { height: 6px; }
+.crystal-optic-range:hover::-webkit-slider-thumb,
+.crystal-optic-range:active::-webkit-slider-thumb,
+.scale-range:hover::-webkit-slider-thumb,
+.scale-range:active::-webkit-slider-thumb { margin-top: -4px; }
+.crystal-optic-range:focus-visible,
+.scale-range:focus-visible {
+  outline: 2px solid var(--w-accent, var(--accent));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .crystal-optic-range::-webkit-slider-thumb,
+  .scale-range::-webkit-slider-thumb,
+  .crystal-optic-range::-webkit-slider-runnable-track,
+  .scale-range::-webkit-slider-runnable-track { transition: none; }
 }
 
 .crystal-optics-foot {
@@ -1007,11 +1082,7 @@ defineExpose({
   border-top: 1px solid var(--w-line, var(--line));
 }
 
-.scale-range {
-  width: 120px;
-  accent-color: var(--w-accent, var(--accent));
-  cursor: pointer;
-}
+.scale-range { width: 120px; }
 
 .privacy-thin-bar {
   display: flex;
