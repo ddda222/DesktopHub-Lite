@@ -2124,7 +2124,7 @@ watchEffect(() => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0;
-  padding: 3px;
+  padding: 4px;
   background: var(--fill-1);
   border: 0;
   box-shadow: none;
@@ -2137,7 +2137,7 @@ watchEffect(() => {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
   border-radius: 7px;
   font-size: 12px;
@@ -2461,7 +2461,7 @@ watchEffect(() => {
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 4px 0 8px;
+  padding: 0 6px 0 8px;
   border: 0;
   border-radius: 8px;
   user-select: none;
@@ -3386,9 +3386,9 @@ watchEffect(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 28px;
-  margin-top: 8px;
-  padding: 0 12px 0 8px;
+  min-height: 32px;
+  margin-top: 6px;
+  padding: 6px 12px;
   font-size: 11px;
   color: var(--text-3);
 }

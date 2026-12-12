@@ -1435,3 +1435,44 @@
 .island-hit-area.narrow .categories { gap: 4px; }
 .island-hit-area.narrow .categories button { padding: 0 8px; }
 .island-hit-area.narrow .feature-pane .filter-bar .chip { padding: 0 4px; font-size: 11px; }
+
+/* —— 剪贴板弹层（.pop）：8px 呼吸网格。仅命中剪贴板 .pop，不影响其它功能页 ——
+   顶部分段 / 搜索 / 筛选三者间距 8px，分段内选中块 28px 高；
+   列表恢复 4px 内边距、行距 2px；底栏上下 7px、左右与列表内容对齐（12px）。
+   行去卡片化只作用于 variant-standard（light/dark/crystal），
+   粗主题（telemetry/mecha/pixel/blueprint/neon）的行结构保留，仅共享间距。 */
+.island .feature-pane .pop > .mode-bar { padding-top: 4px; }
+.island .feature-pane .pop .mode-seg .seg-btn { height: 28px; }
+.island .feature-pane .pop .filter-bar { padding: 8px 0 0; }
+.island .feature-pane .pop .list { padding: 4px; }
+.island .feature-pane .pop .list .row + .row { margin-top: 2px; }
+.island .feature-pane .pop .list .row .row-actions { gap: 4px; }
+.island .feature-pane .pop > .foot.foot-clip {
+  height: auto;
+  min-height: 34px;
+  margin-top: 6px;
+  padding: 7px 12px;
+}
+
+/* 标准主题：列表行去白色卡片底 / 边框 / 阴影，行高 44，只留选中与悬停底色 */
+.island.variant-standard .feature-pane .pop .list .row {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+.island.variant-standard .feature-pane .pop .list .row:hover {
+  background: var(--fill-2);
+  border: 0;
+  box-shadow: none;
+}
+.island.variant-standard .feature-pane .pop .list .row.is-active {
+  background: var(--accent-weak);
+  border: 0;
+  box-shadow: none;
+  color: var(--accent-ink, var(--accent));
+}
+.island.variant-standard .feature-pane .pop .list .row + .row { margin-top: 2px; }
