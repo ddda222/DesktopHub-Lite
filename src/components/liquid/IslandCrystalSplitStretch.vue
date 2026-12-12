@@ -223,20 +223,32 @@ function mountStretch(): void {
   }
 
   /**
-   * 过渡结算后把 SDF 画布淡出的交接时长（ms）。
+   * 结算交接分两段：先让静止玻璃在画布底下淡入（HANDOFF_HOLD_MS），再把画布淡出（HANDOFF_FADE_MS）。
    * 过渡材质（SDF blob）与静止材质（LiquidGlassCard 的 WebGL 玻璃）是两套独立渲染，
-   * 通透度/高光不可能逐像素一致；同帧换材质会整壳跳一档亮度（实测掉 43 luma），
-   * 这里用 200ms 交叉淡出把差值摊成逐帧 <5 的单调过渡。
+   * 通透度/高光不可能逐像素一致；同帧换材质会整壳跳一档亮度（实测掉 43 luma）。
+   * 若两层同时淡入淡出，两个半透明层叠在同一个背景上会「中间塌陷」：
+   * 合成亮度 = 背景 + 差值 ×((1-t)+t²)，t=0.5 时只剩 75%，实测顶栏在结算瞬间掉 29 luma。
+   * 因此改成先让静止玻璃在仍完全不透明的画布底下淡入，再单独淡出画布。
+   *
+   * HOLD 必须盖住静止玻璃自己的 200ms 淡入（它解除挂起后还要 ~90ms 重抓桌面背景才收敛，
+   * 见 LiquidGlassCard 的 watch(() => props.suspended)），否则画布先淡出、静止玻璃还没成形，
+   * 中间会露出裸桌面。实测 hold 130ms 时结算段仍有 +5.7 的单帧跳变，故取 210ms。
    */
-  const HANDOFF_MS = 200
-  let handoffTimer: ReturnType<typeof setTimeout> | undefined
+  const HANDOFF_HOLD_MS = 210
+  const HANDOFF_FADE_MS = 120
+  let handoffHoldTimer: ReturnType<typeof setTimeout> | undefined
+  let handoffFadeTimer: ReturnType<typeof setTimeout> | undefined
   let handoffGen = 0
 
   /** 取消正在进行的交接淡出（新过渡开始/组件卸载时调用），并立即恢复画布不透明度。 */
   const cancelHandoff = () => {
-    if (handoffTimer !== undefined) {
-      clearTimeout(handoffTimer)
-      handoffTimer = undefined
+    if (handoffHoldTimer !== undefined) {
+      clearTimeout(handoffHoldTimer)
+      handoffHoldTimer = undefined
+    }
+    if (handoffFadeTimer !== undefined) {
+      clearTimeout(handoffFadeTimer)
+      handoffFadeTimer = undefined
     }
     handoffGen++
     const canvas = canvasRef.value
@@ -246,25 +258,31 @@ function mountStretch(): void {
     }
   }
 
-  /** 结算交接：画布不透明度 1→0（静止玻璃由宿主的 is-suspended 同步 0→1 淡入），淡出结束后再清空画布。 */
+  /** 结算交接：先等静止玻璃淡入到位（画布仍全不透明），再线性淡出画布，淡出结束后清空画布。 */
   const beginHandoff = (gen: number) => {
     cancelHandoff()
     const myGen = handoffGen
-    canvas.style.transition = `opacity ${HANDOFF_MS}ms cubic-bezier(0.33, 0, 0.2, 1)`
-    canvas.style.opacity = '0'
-    handoffTimer = setTimeout(() => {
-      handoffTimer = undefined
+    handoffHoldTimer = setTimeout(() => {
+      handoffHoldTimer = undefined
       if (myGen !== handoffGen) return
-      canvas.style.transition = ''
-      canvas.style.opacity = ''
-      // 淡出期间若又开始了新过渡，画布已被引擎接管，不能清空。
-      if (gen !== transitionGen || running) return
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      if (view) {
-        view.dirty = true
-        e.wake()
-      }
-    }, HANDOFF_MS + 40)
+      const canvas = canvasRef.value
+      if (!canvas) return
+      canvas.style.transition = `opacity ${HANDOFF_FADE_MS}ms cubic-bezier(0.33, 0, 0.2, 1)`
+      canvas.style.opacity = '0'
+      handoffFadeTimer = setTimeout(() => {
+        handoffFadeTimer = undefined
+        if (myGen !== handoffGen) return
+        canvas.style.transition = ''
+        canvas.style.opacity = ''
+        // 淡出期间若又开始了新过渡，画布已被引擎接管，不能清空。
+        if (gen !== transitionGen || running) return
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        if (view) {
+          view.dirty = true
+          e.wake()
+        }
+      }, HANDOFF_FADE_MS + 40)
+    }, HANDOFF_HOLD_MS)
   }
 
   const finishTransition = (finalOpen: boolean) => {
@@ -280,10 +298,11 @@ function mountStretch(): void {
     contentOut = finalOpen ? 1 : 0
     clearCardContentVisual()
     const gen = ++transitionGen
-    // 先恢复上下静态 LiquidGlassCard（suspended=false 触发重绘），再把过渡画布淡出、静止玻璃同步淡入：
+    // 先恢复上下静态 LiquidGlassCard（suspended=false 触发重绘），再按 beginHandoff 的两段式淡出画布：
     // 上一版同帧 clearRect 会留下 2~3 帧「顶卡残影/空窗」，再上一版直接把过渡材质瞬间换成静止材质，
-    // 会造成单帧整壳掉档（实测卡片亮度 146.9→103.6、顶栏 170.6→142.4 且不再回弹）。
-    // 这里改为 HANDOFF_MS 交叉淡出，亮度全程单调过渡，无单帧掉档。
+    // 会造成单帧整壳掉档（实测卡片亮度 146.9→103.6、顶栏 170.6→142.4 且不再回弹）；
+    // 上一版 200ms 同时交叉淡化会因两层半透明叠加在结算瞬间「塌陷」（顶栏掉 29 luma）。
+    // 现在先让静止玻璃在画布底下淡入、再单独淡出画布，亮度全程单调，无单帧掉档。
     setAnimating(false)
     beginHandoff(gen)
     emit('settled', finalOpen)

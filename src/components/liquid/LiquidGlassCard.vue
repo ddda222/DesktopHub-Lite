@@ -985,6 +985,59 @@ watch(desktopBackdropRevision, () => {
   }
 })
 
+/**
+ * 解除挂起时的显式淡入。
+ *
+ * 流晶 split 结算交接会把静止玻璃从挂起状态放出来，但它重绘要重新抓取桌面背景（acrylic，
+ * 实测 ~90ms 才收敛），第一帧是又暗又饱和的错误材质。而 `visibility: hidden` → 可见 时
+ * 浏览器不会补 opacity 过渡（元素此前从未参与渲染，没有起始值），CSS 里的 transition 因此
+ * 不生效，材质会硬切 —— 整壳掉一档亮度。
+ *
+ * 所以这里自己走两步：先以 opacity: 0 渲染两帧建立起始值，再用 200ms 淡入，让那 90ms 的
+ * 收敛期只占很低的不透明度，视觉上是连续爬升而不是塌陷。
+ */
+let unsuspendRaf = 0
+let unsuspendTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearUnsuspendFade() {
+  if (unsuspendRaf) {
+    cancelAnimationFrame(unsuspendRaf)
+    unsuspendRaf = 0
+  }
+  if (unsuspendTimer) {
+    clearTimeout(unsuspendTimer)
+    unsuspendTimer = null
+  }
+  const el = surfaceLayerRef.value
+  if (!el) return
+  el.style.transition = ''
+  el.style.opacity = ''
+  el.style.visibility = ''
+}
+
+watch(
+  () => props.suspended,
+  (suspended, wasSuspended) => {
+    clearUnsuspendFade()
+    if (suspended || !wasSuspended) return
+    const el = surfaceLayerRef.value
+    if (!el) return
+    el.style.transition = 'none'
+    el.style.opacity = '0'
+    el.style.visibility = 'visible'
+    unsuspendRaf = requestAnimationFrame(() => {
+      unsuspendRaf = requestAnimationFrame(() => {
+        unsuspendRaf = 0
+        el.style.transition = 'opacity 200ms cubic-bezier(0.33, 0, 0.2, 1)'
+        el.style.opacity = '1'
+        unsuspendTimer = setTimeout(() => {
+          clearUnsuspendFade()
+        }, 260)
+      })
+    })
+  },
+)
+
 watch(
   () => props.backdropRevision,
   () => {
@@ -996,7 +1049,10 @@ onMounted(() => {
   if (enabled.value) mountCard()
 })
 
-onBeforeUnmount(unmountCard)
+onBeforeUnmount(() => {
+  clearUnsuspendFade()
+  unmountCard()
+})
 
 defineExpose({
   repaint: (forceSnapshot = true) => repaintFn?.(forceSnapshot),
