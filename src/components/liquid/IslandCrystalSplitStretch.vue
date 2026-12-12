@@ -66,6 +66,10 @@ const props = defineProps<{
   topTone?: 'light' | 'dark'
   /** 下方悬浮卡自适应背景极性（支持跨亮暗交界分别着色）。 */
   cardTone?: 'light' | 'dark'
+  /** 静止态顶栏玻璃的 tint（与静态 LiquidGlassCard 同一参数，用于让过渡材质承接结算参数）。 */
+  topTint?: number
+  /** 静止态下卡玻璃的 tint（同上）。 */
+  cardTint?: number
 }>()
 
 const emit = defineEmits<{
@@ -529,6 +533,17 @@ function mountStretch(): void {
         : isAurora
           ? 0.24
           : clamp(glassOptics.expandedAlpha * 0.96, 0.5, 0.99)
+      // 桌面折射下过渡材质必须与静止玻璃同覆盖度：结算瞬间画布让位给静态 LiquidGlassCard，
+      // 两者覆盖度不同就会在单帧里整壳跳一档亮度（旧实现过渡 0.37 / 静止 0.70，掉档 33 或回弹 21）。
+      // 公式与 LiquidGlassCard 的 tintCover 一字不差，改那边必须同步这里。
+      const staticCover = (tint: number | undefined, dark: boolean) => {
+        const requested = clamp(tint ?? (isAurora ? 0.42 : dark ? 0.62 : 0.85), 0.04, 0.99)
+        return dark
+          ? clamp(0.32 + requested * 0.42, 0.36, 0.66)
+          : clamp(0.34 + requested * 0.5, 0.34, 0.7)
+      }
+      const topFrost = isDesktopRefract ? staticCover(props.topTint, topDark) : collapsedTint
+      const cardFrost = isDesktopRefract ? staticCover(props.cardTint, cardDark) : expandedTint
       const specular = clamp(glassOptics.specular, 0, 2.2)
       const blurPx = isDesktopRefract
         ? clamp(1.6 + glassOptics.cardFrost * 9.5 + glassOptics.frost * 8, 0.5, 14)
@@ -558,7 +573,7 @@ function mountStretch(): void {
           // 官网核心：将桥接融汇收拢到中轴形成真实缩颈（uBlobNeck），随后拉断分裂
           neck: { x: 0, w: Math.max(36, a.width * lerp(0.2, 0.6, clamp(b))) },
           material: {
-            frost: expandedTint,
+            frost: cardFrost,
             blur: blurPx,
             bendCurve: 12,
             bendDepth: 0.7,
@@ -700,7 +715,7 @@ function mountStretch(): void {
           dispersion: clamp(glassOptics.dispersion * 0.45, 0, 0.25),
           blurCenter: 0.28,
           blurEdge: 1.8,
-          frost: collapsedTint,
+          frost: topFrost,
           blur: blurPx,
           blurMix: 0.92,
         },

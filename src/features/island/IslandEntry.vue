@@ -897,6 +897,8 @@ onBeforeUnmount(() => {
           :desktop-backdrop-mode="isCrystalAcrylic"
           :top-tone="isCrystalAcrylic ? crystalTopBackdropTone : 'light'"
           :card-tone="isCrystalAcrylic ? crystalCardBackdropTone : 'light'"
+          :top-tint="crystalMainTint"
+          :card-tint="crystalExpandedTint"
           @animating-change="crystalSplitStretching = $event"
           @settled="geometry.onCrystalSplitStretchSettled($event)"
         />
