@@ -712,6 +712,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
   function expand(value: boolean, focus = false): void {
     if (value) {
+      // 展开开始即把灵动岛提到 topmost 组最前，避免其它置顶窗口盖住面板（不抢焦点，不阻塞几何）。
+      if (isDesktop) void invokeHost('raise_island_topmost').catch(() => {})
       const skipIntermediate = directJumpActive || shouldSkipIntermediateHide({
         targetExpanded: true,
         fromPulse: !!activePulseBanner.value,
@@ -1028,11 +1030,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   function startHoverClose(): void {
     clearPostDropCollapseTimer()
     if (!hostExpanded.value || hoverClosing.value || editing()) return
-    if (state.ui.islandReducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      expand(false)
-      return
-    }
 
+    // 减少动画只允许把收起补间缩短为瞬时，绝不能把「离开即收起」提前成行为门控：
+    // 瞬时收起会与重新进入的 hover 展开赛跑（hostExpanded 尚未回执时不再排展开计时器），
+    // 让小幅抖动永久压掉悬停展开。这里统一走延时收起，视觉时长仍由 motion 层决定。
     // 先收起视觉外壳。鼠标有机会在实际关闭（会取消翻译）之前反向展开。
     hoverClosing.value = true
     closeTimer = setTimeout(() => {

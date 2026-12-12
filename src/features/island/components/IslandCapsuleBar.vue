@@ -80,7 +80,7 @@ const emit = defineEmits<{
       :class="{ 'has-feedback': !expanded && isNoticeStatus }"
       type="button"
       :aria-expanded="expanded"
-      :title="expanded ? '单击收起 · 按住拖动位置' : (capsuleStatus.tooltip || '单击展开 · 滚轮调音')"
+      :title="expanded ? undefined : (capsuleStatus.kind === 'telemetry' ? '单击展开 · 滚轮调音' : (capsuleStatus.tooltip || '单击展开 · 滚轮调音'))"
       :aria-label="blockingApprovalTitle !== null ? blockingApprovalTitle : `${capsuleStatus.ariaText || capsuleStatus.text}，${expanded ? '收起面板' : '展开面板'}`"
       :inert="!revealed"
       aria-description="按住拖动位置，单击展开或收起"

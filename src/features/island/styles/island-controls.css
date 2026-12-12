@@ -6,7 +6,10 @@
 /* 收起态胶囊栏、徽标、打包进度副条与一键验证码/OCR 浮钮 */
 .island .capsule-bar {
   position: relative; z-index: 3; display: flex; align-items: center; justify-content: center; width: 100%;
+  transition: opacity 180ms cubic-bezier(.23, 1, .32, 1);
 }
+/* 收起延时内的预收起提示：仅降低胶囊栏透明度，不改几何；指针回返时移除类即平滑复原。 */
+.island-hit-area.pre-collapse .capsule-bar { opacity: .82; }
 .island .capsule-bar.has-quick-code { justify-content: space-between; padding: 0 8px 0 8px; gap: 4px; }
 .island .capsule {
   position: relative; z-index: 3; display: flex; align-items: center; justify-content: center;

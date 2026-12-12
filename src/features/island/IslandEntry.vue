@@ -842,7 +842,7 @@ onBeforeUnmount(() => {
     <section
       ref="element"
       class="island-hit-area"
-      :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, desktop: isDesktop, dark, telemetry, compact: layout.expandedWidth.value < 620, narrow: layout.expandedWidth.value < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'dodge-sliding': dodge.dodgeVisualActive.value || dodge.effectiveDodgeOffsetPx.value !== 0, 'dodge-passthrough': dodge.dodgePassthrough.value }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
+      :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, 'pre-collapse': hoverClosing, desktop: isDesktop, dark, telemetry, compact: layout.expandedWidth.value < 620, narrow: layout.expandedWidth.value < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'dodge-sliding': dodge.dodgeVisualActive.value || dodge.effectiveDodgeOffsetPx.value !== 0, 'dodge-passthrough': dodge.dodgePassthrough.value }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
       :style="layout.rootStyle.value"
       aria-label="顶部灵动岛"
       @mouseenter="interaction.enter($event)"
