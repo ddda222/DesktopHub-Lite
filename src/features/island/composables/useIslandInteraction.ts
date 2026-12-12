@@ -712,6 +712,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
   function expand(value: boolean, focus = false): void {
     if (value) {
+      // 展开开始即把灵动岛提到 topmost 组最前，避免其它置顶窗口盖住面板（不抢焦点，不阻塞几何）。
+      if (isDesktop) void invokeHost('raise_island_topmost').catch(() => {})
       const skipIntermediate = directJumpActive || shouldSkipIntermediateHide({
         targetExpanded: true,
         fromPulse: !!activePulseBanner.value,

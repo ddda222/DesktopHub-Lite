@@ -1783,6 +1783,7 @@ pub fn run() {
             app_info,
             ui_state,
             set_island_expanded,
+            windows::raise_island_topmost,
             set_island_reading_explanation,
             set_island_anchor,
             select_island_page,
