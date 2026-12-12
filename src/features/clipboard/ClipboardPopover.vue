@@ -2191,10 +2191,7 @@ function openDetectedUrl(url: string): void {
   color: var(--text);
 }
 
-.seg-btn.is-active {
-  color: var(--text);
-  font-weight: 600;
-}
+.seg-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 .seg-count {
   padding: 0 4px;
@@ -2433,15 +2430,9 @@ function openDetectedUrl(url: string): void {
   background: var(--active);
 }
 
-.chip.is-on {
-  background: var(--accent-weak);
-  border-color: var(--accent-weak);
-  color: var(--accent);
-}
+.chip.is-on { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
-.chip.is-on:hover {
-  border-color: var(--accent);
-}
+.chip.is-on:hover { border-color: transparent; background: color-mix(in oklch, var(--accent-weak) 80%, var(--hover)); }
 
 /* 列表 */
 .list {
@@ -3276,12 +3267,7 @@ function openDetectedUrl(url: string): void {
   color: var(--text);
 }
 
-.kind-switch-btn.is-active {
-  background: var(--surface-3);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
+.kind-switch-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 .kind-switch-btn:active:not(:disabled) {
   transform: scale(0.965);
@@ -3397,12 +3383,7 @@ function openDetectedUrl(url: string): void {
   border-color: var(--line-strong);
   color: var(--text);
 }
-.pager-btn.is-on {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-  font-weight: 600;
-}
+.pager-btn.is-on { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .pager-btn:disabled {
   opacity: 0.62;
   cursor: not-allowed;

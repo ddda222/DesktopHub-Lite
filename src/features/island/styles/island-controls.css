@@ -305,11 +305,7 @@
   background: var(--hover);
   border-color: var(--accent);
 }
-.island .orca-account-chip.is-active {
-  background: var(--accent-weak);
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  cursor: default;
-}
+.island .orca-account-chip.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; cursor: default; }
 .island .orca-account-chip.is-limited {
   border-color: color-mix(in srgb, var(--warning, #f59e0b) 55%, var(--line));
 }
@@ -482,10 +478,7 @@
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .island .signal-pill:hover { background: var(--surface-3); border-color: var(--line-strong); color: var(--text); }
-.island .signal-pill[aria-pressed='true'] {
-  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
-  background: var(--accent-weak);
-}
+.island .signal-pill[aria-pressed='true'] { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island .signal-dot {
   width: 6px; height: 6px; border-radius: 50%; flex: none;
 }
@@ -595,12 +588,12 @@
 }
 .island .collapse-action svg { transform: rotate(180deg); }
 .island .round-action:hover { background: var(--hover); border-color: var(--line); color: var(--text); }
-.island .tools .round-action[aria-pressed='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); background: var(--accent-weak); }
+.island .tools .round-action[aria-pressed='true'] { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 /* 应用分类、搜索、网格与 Pointer 拖拽 */
 .island .categories { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; max-height: 84px; overflow-y: auto; overflow-x: hidden; margin: 0 0 8px; padding: 4px 4px 4px; }
 .island .categories button { flex: none; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; border: 1px solid transparent; min-height: 32px; font-size: 12px; color: var(--text-2); transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
-.island .categories .selected { color: var(--accent); background: var(--accent-weak); font-weight: 600; border-color: color-mix(in srgb, var(--accent) 42%, transparent); box-shadow: none; }
+.island .categories .selected { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island .categories button:hover:not(.selected) { color: var(--text); background: var(--hover); border-color: var(--line); }
 .island .app-toolbar {
   display: flex; align-items: center; gap: 4px; margin-bottom: 4px;
@@ -857,12 +850,7 @@
   border-color: var(--line);
 }
 .island .island-ctx-menu .island-ctx-cat-btn.is-current,
-.island .island-ctx-menu .island-ctx-item.is-active {
-  background: var(--accent-weak);
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
-  font-weight: 600;
-}
+.island .island-ctx-menu .island-ctx-item.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island .island-ctx-menu .island-ctx-cat-btn.is-current svg,
 .island .island-ctx-menu .island-ctx-item.is-active svg {
   flex: none;
@@ -1111,11 +1099,7 @@
   background: var(--hover);
   color: var(--text);
 }
-.island .mode-nav.is-rail button.selected {
-  background: var(--tile-surface);
-  color: var(--accent-ink, var(--accent));
-  box-shadow: var(--seg-thumb-shadow, 0 1px 2px rgb(0 0 0 / .22), 0 0 0 1px var(--line));
-}
+.island .mode-nav.is-rail button.selected { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island .mode-nav.is-rail button.selected::before {
   content: '';
   position: absolute;
@@ -1254,22 +1238,17 @@
 .island .feature-pane .var-bar .chip { height: 22px; padding: 0 8px; }
 .island .feature-pane .chips .chip:not(.is-on) { border-color: transparent; background: var(--surface-2); }
 .island .feature-pane .chips .chip:not(.is-on):hover { background: var(--hover); border-color: var(--line); }
-.island .feature-pane .chips .chip.is-on { box-shadow: inset 0 0 0 1px var(--accent-weak); }
+.island .feature-pane .chips .chip.is-on { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island .feature-pane .list { padding-left: 0; padding-right: 0; }
 .island .feature-pane .row { padding: 8px 8px; border-radius: 8px; border-bottom: 1px solid var(--line); }
-.island .feature-pane .row.is-active { background: var(--accent-weak); box-shadow: inset 2px 0 0 var(--accent); }
+.island .feature-pane .row.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island .feature-pane .seg { padding: 4px; border-radius: 12px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); }
 .island .feature-pane .seg-btn { height: 26px; border-radius: 12px; }
-.island .feature-pane .seg-btn.is-active { box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 2px rgb(0 0 0 / .06); }
+.island .feature-pane .seg-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island .feature-pane .textarea { border-radius: 12px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .island .feature-pane .textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak), var(--well-shadow); }
 .island.variant-standard .categories button { min-height: 27px; padding: 0 8px; border-radius: var(--r-chip, 6px); }
-.island.variant-standard .categories .selected {
-  color: var(--text);
-  background: var(--tile-surface);
-  border-color: transparent;
-  box-shadow: var(--seg-thumb-shadow);
-}
+.island.variant-standard .categories .selected { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island.variant-standard .app-search-box {
   border-radius: var(--r-tile, 8px);
   background: var(--well-bg);
@@ -1292,12 +1271,7 @@
   border-color: transparent;
   box-shadow: var(--tile-hover-shadow);
 }
-.island.variant-standard .signal-pill[aria-pressed='true'] {
-  color: var(--accent-ink, var(--accent));
-  background: var(--accent-weak);
-  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
-  box-shadow: none;
-}
+.island.variant-standard .signal-pill[aria-pressed='true'] { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island.variant-standard .island-ctx-menu {
   border-radius: var(--r-card, 10px);
   background: var(--tile-surface);
@@ -1364,10 +1338,7 @@
   background: var(--tile-surface);
   box-shadow: var(--tile-hover-shadow);
 }
-.island.variant-standard .feature-pane .row.is-active {
-  background: var(--accent-weak);
-  box-shadow: inset 2px 0 0 var(--accent), 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
-}
+.island.variant-standard .feature-pane .row.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island.variant-standard .feature-pane .seg {
   border-radius: var(--r-card, 10px);
   background: var(--well-bg);
@@ -1375,10 +1346,7 @@
   border-color: transparent;
 }
 .island.variant-standard .feature-pane .seg-btn { border-radius: var(--r-tile, 8px); }
-.island.variant-standard .feature-pane .seg-btn.is-active {
-  background: var(--tile-surface);
-  box-shadow: var(--seg-thumb-shadow);
-}
+.island.variant-standard .feature-pane .seg-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island.variant-standard .feature-pane .textarea {
   border-radius: var(--r-card, 10px);
   background: var(--well-bg);

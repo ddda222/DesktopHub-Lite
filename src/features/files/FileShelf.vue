@@ -404,15 +404,8 @@ onBeforeUnmount(() => {
   background: var(--hover);
   border-color: color-mix(in srgb, var(--accent) 30%, var(--line-strong));
 }
-.shelf-list li.is-selected {
-  background: var(--accent-weak);
-  border-color: color-mix(in srgb, var(--accent) 56%, var(--line-strong));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.shelf-list li.is-selected:hover {
-  background: color-mix(in srgb, var(--accent-weak) 82%, var(--hover));
-  border-color: var(--accent);
-}
+.shelf-list li.is-selected { background: var(--accent-weak); border-color: transparent; box-shadow: none; }
+.shelf-list li.is-selected:hover { background: color-mix(in oklch, var(--accent-weak) 82%, var(--hover)); border-color: transparent; }
 .shelf-list li:has(.file-main:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -1px;

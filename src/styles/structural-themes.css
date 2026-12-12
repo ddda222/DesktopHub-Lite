@@ -625,7 +625,7 @@
 }
 /* 像素掌机：通用开关、剪贴板分页条与近期面板统一 0px 硬边框与 3D 实体按键 */
 :root[data-theme='pixel'] .motion-switch {
-  border-radius: 0; border: 2px solid #0f0d1a; background: #141915; height: 24px; box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.45);
+  width: 38px; border-radius: 0; border: 2px solid #0f0d1a; background: #141915; height: 24px; box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 :root[data-theme='pixel'] .motion-switch .switch-knob {
   border-radius: 0; top: 2px; left: 2px; width: 16px; height: 16px; background: #94a3b8; border: 2px solid #0f0d1a; box-shadow: none;

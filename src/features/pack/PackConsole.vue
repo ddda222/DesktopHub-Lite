@@ -984,12 +984,7 @@ function openPackSettings(): void {
   color: var(--text);
 }
 
-.subtab-btn.is-active {
-  background: var(--surface);
-  color: var(--accent);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
-}
+.subtab-btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 /* ---------- 通用微按钮 ---------- */
 .btn-inline,

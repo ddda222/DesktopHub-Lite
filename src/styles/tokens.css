@@ -59,6 +59,9 @@
   --switch-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
   --island-drop-shadow: inset 0 0 0 1px var(--island-rim, var(--island-outline)), inset 0 1px 0 var(--island-top-sheen);
   --accent-ink: var(--accent);
+  --fill-1: color-mix(in oklch, var(--text) 4%, transparent);
+  --fill-2: color-mix(in oklch, var(--text) 7%, transparent);
+  --fill-3: color-mix(in oklch, var(--text) 11%, transparent);
   --warning: #f59e0b;
   --warning-weak: rgba(245, 158, 11, 0.16);
   --success-weak: rgba(95, 210, 138, 0.16);

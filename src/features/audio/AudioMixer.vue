@@ -478,8 +478,8 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .device-chip span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .device-chip .dev-dot { flex:none; width:6px; height:6px; border-radius:50%; background:var(--text-3); opacity:.5; }
 .device-chip:hover:not(.active):not(:disabled) { background:var(--hover); border-color:var(--line-strong); color:var(--text); }
-.device-chip.active { background:var(--accent-weak); color:var(--accent); border-color:var(--accent); font-weight:600; }
-.device-chip.active .dev-dot { background:var(--accent); box-shadow:0 0 6px var(--accent); opacity:1; }
+.device-chip.active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
+.device-chip.active .dev-dot { background: var(--accent); box-shadow: none; opacity: 1; }
 .device-chip.switching { opacity:.65; cursor:wait; }
 .sound-profiles { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; }
 .profile-chip { display:inline-flex; align-items:stretch; }
@@ -494,7 +494,7 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .channel-top { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
 .channel-info { display:flex; align-items:center; gap:4px; flex:1; min-width:0; padding-left:4px; }
 .state-dot { flex:none; width:6px; height:6px; border-radius:50%; background:var(--text-3); opacity:.65; }
-.state-dot.active { background:var(--accent); box-shadow:0 0 6px var(--accent); opacity:1; }
+.state-dot.active { background: var(--accent); box-shadow: none; opacity: 1; }
 .channel-info strong { font-size:13px; font-weight:600; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mute-status { flex:none; color:var(--danger); font-size:11px; font-weight:600; }
 .device-name { flex:1; min-width:0; color:var(--text-3); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

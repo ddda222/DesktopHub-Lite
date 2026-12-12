@@ -681,10 +681,7 @@ async function removeApp(id: string): Promise<void> {
 .hidden-apps-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .hidden-apps-title strong { font-size: 13px; color: var(--text); }
 .hidden-apps-actions { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.hidden-apps-actions .btn.is-active {
-  border-color: var(--accent);
-  color: var(--accent);
-}
+.hidden-apps-actions .btn.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .hidden-apps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .hidden-apps-row {
   display: flex; align-items: center; gap: 8px; padding: 8px 8px;
@@ -707,7 +704,7 @@ async function removeApp(id: string): Promise<void> {
 .category-filter { display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 28px; padding: 4px 8px; border: 1px solid var(--w-line, var(--line)); background: var(--w-well, var(--surface-2)); border-radius: 8px; font-size: 12px; color: var(--w-text-2, var(--text-2)); transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .category-filter > span:first-child { overflow-wrap: anywhere; text-align: left; }
 .category-filter:hover:not(.selected) { background: var(--w-hover, var(--hover)); color: var(--w-text, var(--text)); }
-.category-filter.selected { background: var(--w-thumb, var(--surface-2)); color: var(--w-text, var(--text)); border-color: var(--w-line-strong, var(--line-strong)); box-shadow: var(--w-thumb-shadow); font-weight: 600; }
+.category-filter.selected { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .category-filter.selected .count { color: inherit; background: transparent; }
 .result-summary { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 20px 0 8px; }
 .result-summary p { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -717,7 +714,7 @@ async function removeApp(id: string): Promise<void> {
 .app-group-heading { margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
 .managed-apps { list-style: none; padding: 0; margin: 0; }
 .managed-app { border-bottom: 1px solid var(--line); }
-.managed-app.selected { background: var(--surface-2); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.managed-app.selected { background: var(--accent-weak); border-radius: 8px; box-shadow: none; }
 .app-summary { display: flex; align-items: center; gap: 12px; padding: 12px 8px; min-height: 60px; width: 100%; text-align: left; border-radius: 8px; transition: background var(--dur-fast) var(--ease); }
 .app-summary:hover { background: var(--hover); }
 .app-summary > img, .app-initials { flex: none; width: 32px; height: 32px; object-fit: contain; }

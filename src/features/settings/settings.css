@@ -16,6 +16,8 @@
   --w-accent-hover: #649dff;
   --w-accent-text: #ffffff;
   --w-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.26), 0 0 0 1px var(--w-line-strong);
+  --w-accent-weak: color-mix(in oklch, var(--w-accent) 16%, transparent);
+  --w-accent-ink: color-mix(in oklch, var(--w-accent) 72%, var(--w-text));
   --ctrl-radius: 8px;
   --bench-radius: 10px;
 
@@ -336,8 +338,8 @@
   color: var(--w-text);
 }
 .settings-ui .nav-item.is-active {
-  background: var(--w-active-nav);
-  color: var(--w-text);
+  background: var(--w-accent-weak);
+  color: var(--w-accent-ink);
   font-weight: 600;
 }
 .settings-ui .nav-item.is-active .nav-item-icon {
@@ -665,13 +667,13 @@
 .settings-ui .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .settings-ui .field-wide { grid-column: 1 / -1; }
 
-/* 精致克制开关（34x19，开启态使用柔和强调色 + 纯白圆点，统一压过主题对 .motion-switch 的旧覆盖） */
+/* 精致克制开关（32x18，开启态使用柔和强调色 + 纯白圆点，统一压过主题对 .motion-switch 的旧覆盖） */
 :root[data-theme] .settings-ui .switch,
 :root[data-theme] .settings-ui .motion-switch.switch {
   position: relative;
   flex: none;
-  width: 34px;
-  height: 19px;
+  width: 32px;
+  height: 18px;
   border: 1px solid var(--w-line-strong);
   border-radius: 999px;
   background: var(--w-well);
@@ -689,8 +691,8 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   border: 0;
   background: var(--w-text-2);
@@ -705,7 +707,7 @@
 }
 :root[data-theme] .settings-ui .switch.is-on .switch-knob,
 :root[data-theme] .settings-ui .motion-switch.switch.is-on .switch-knob {
-  left: 17px;
+  left: 16px;
   background: #ffffff;
   box-shadow: none;
 }
@@ -736,8 +738,8 @@
   inset: 0;
   z-index: 0;
   border-radius: 6px;
-  background: var(--w-thumb);
-  box-shadow: var(--w-thumb-shadow);
+  background: var(--w-accent-weak);
+  box-shadow: none;
   pointer-events: none;
 }
 .settings-ui .seg-item {
@@ -765,14 +767,14 @@
   color: var(--w-text);
 }
 .settings-ui .seg-item.is-on {
-  background: var(--w-thumb);
-  color: var(--w-text);
+  background: var(--w-accent-weak);
+  color: var(--w-accent-ink);
   font-weight: 600;
-  box-shadow: var(--w-thumb-shadow);
+  box-shadow: none;
 }
 .settings-ui .seg.has-thumb .seg-item.is-on {
   background: transparent;
-  color: var(--w-text);
+  color: var(--w-accent-ink);
   box-shadow: none;
 }
 .settings-ui .seg-item:has(input:focus-visible) {

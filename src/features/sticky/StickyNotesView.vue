@@ -1092,11 +1092,7 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-.cat-tab.is-active {
-  background: var(--accent-weak);
-  color: var(--accent);
-  font-weight: 600;
-}
+.cat-tab.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 .cat-badge {
   font-size: 11px;
@@ -1168,11 +1164,7 @@ onBeforeUnmount(() => {
   background: var(--hover);
 }
 
-.seg-tab.is-active {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text);
-  font-weight: 600;
-}
+.seg-tab.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 .seg-count {
   font-size: 11px;
@@ -1230,10 +1222,7 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-.ghost-icon-btn.is-active {
-  color: var(--accent);
-  background: var(--accent-weak);
-}
+.ghost-icon-btn.is-active { color: var(--accent-ink, var(--accent)); background: var(--accent-weak); }
 
 /* 次行：无外框发丝元信息 + 零边框轻量动作 */
 .head-meta {
@@ -1393,11 +1382,7 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-.mode-pill.is-active {
-  background: var(--accent-weak);
-  color: var(--accent);
-  font-weight: 600;
-}
+.mode-pill.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 .mini-select,
 .mini-time,
@@ -1536,10 +1521,7 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-.tiny-icon-btn.is-active {
-  color: var(--accent);
-  background: var(--accent-weak);
-}
+.tiny-icon-btn.is-active { color: var(--accent-ink, var(--accent)); background: var(--accent-weak); }
 
 .tiny-icon-btn.is-danger:hover:not(:disabled) {
   color: var(--danger);

@@ -647,10 +647,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   color: var(--text);
 }
 
-.mode-tab.is-active {
-  background: var(--accent);
-  color: var(--accent-text);
-}
+.mode-tab.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 .mode-tab:focus-visible {
   outline: 2px solid var(--accent);
@@ -783,10 +780,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   color: var(--text);
 }
 
-.target-pill.is-active {
-  background: var(--accent-weak);
-  color: var(--accent);
-}
+.target-pill.is-active { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 
 .target-pill:focus-visible {
   outline: 2px solid var(--accent);
