@@ -222,6 +222,51 @@ function mountStretch(): void {
     }
   }
 
+  /**
+   * 过渡结算后把 SDF 画布淡出的交接时长（ms）。
+   * 过渡材质（SDF blob）与静止材质（LiquidGlassCard 的 WebGL 玻璃）是两套独立渲染，
+   * 通透度/高光不可能逐像素一致；同帧换材质会整壳跳一档亮度（实测掉 43 luma），
+   * 这里用 200ms 交叉淡出把差值摊成逐帧 <5 的单调过渡。
+   */
+  const HANDOFF_MS = 200
+  let handoffTimer: ReturnType<typeof setTimeout> | undefined
+  let handoffGen = 0
+
+  /** 取消正在进行的交接淡出（新过渡开始/组件卸载时调用），并立即恢复画布不透明度。 */
+  const cancelHandoff = () => {
+    if (handoffTimer !== undefined) {
+      clearTimeout(handoffTimer)
+      handoffTimer = undefined
+    }
+    handoffGen++
+    const canvas = canvasRef.value
+    if (canvas) {
+      canvas.style.transition = ''
+      canvas.style.opacity = ''
+    }
+  }
+
+  /** 结算交接：画布不透明度 1→0（静止玻璃由宿主的 is-suspended 同步 0→1 淡入），淡出结束后再清空画布。 */
+  const beginHandoff = (gen: number) => {
+    cancelHandoff()
+    const myGen = handoffGen
+    canvas.style.transition = `opacity ${HANDOFF_MS}ms cubic-bezier(0.33, 0, 0.2, 1)`
+    canvas.style.opacity = '0'
+    handoffTimer = setTimeout(() => {
+      handoffTimer = undefined
+      if (myGen !== handoffGen) return
+      canvas.style.transition = ''
+      canvas.style.opacity = ''
+      // 淡出期间若又开始了新过渡，画布已被引擎接管，不能清空。
+      if (gen !== transitionGen || running) return
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      if (view) {
+        view.dirty = true
+        e.wake()
+      }
+    }, HANDOFF_MS + 40)
+  }
+
   const finishTransition = (finalOpen: boolean) => {
     clearSafetyTimer()
     running = false
@@ -235,19 +280,12 @@ function mountStretch(): void {
     contentOut = finalOpen ? 1 : 0
     clearCardContentVisual()
     const gen = ++transitionGen
-    // 先恢复上下静态 LiquidGlassCard（suspended=false 触发重绘），再隔两帧清空拉伸画布：
-    // 上一版同帧 clearRect 会在静态卡尚未出图时留下 2~3 帧「顶卡残影/空窗」，此顺序保证无缝交接。
+    // 先恢复上下静态 LiquidGlassCard（suspended=false 触发重绘），再把过渡画布淡出、静止玻璃同步淡入：
+    // 上一版同帧 clearRect 会留下 2~3 帧「顶卡残影/空窗」，再上一版直接把过渡材质瞬间换成静止材质，
+    // 会造成单帧整壳掉档（实测卡片亮度 146.9→103.6、顶栏 170.6→142.4 且不再回弹）。
+    // 这里改为 HANDOFF_MS 交叉淡出，亮度全程单调过渡，无单帧掉档。
     setAnimating(false)
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (gen !== transitionGen || running) return
-        ctx.clearRect(0, 0, canvas.width, canvas.height)
-        if (view) {
-          view.dirty = true
-          e.wake()
-        }
-      })
-    })
+    beginHandoff(gen)
     emit('settled', finalOpen)
   }
 
@@ -670,6 +708,8 @@ function mountStretch(): void {
     const nextGoal = openGoal ? 1 : 0
     if (nextGoal === goal && !running) return
     clearSafetyTimer()
+    // 新过渡立即接管画布：取消上一轮结算的淡出，恢复不透明度 1 由引擎重新绘制。
+    cancelHandoff()
     transitionGen++
     goal = nextGoal
     if (openGoal) {
@@ -715,6 +755,7 @@ function mountStretch(): void {
 
   teardown = () => {
     clearSafetyTimer()
+    cancelHandoff()
     triggerGoalFn = null
     clearCardContentVisual()
     setAnimating(false)
