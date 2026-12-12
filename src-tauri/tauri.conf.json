@@ -4,7 +4,6 @@
   "version": "0.1.4",
   "identifier": "com.desktophub.lite",
   "build": {
-    "frontendDist": "../../DesktopHub-work/desktophub-lite-dist",
     "devUrl": "http://localhost:4317",
     "beforeDevCommand": "",
     "beforeBuildCommand": ""

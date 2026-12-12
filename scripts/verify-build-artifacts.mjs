@@ -11,7 +11,8 @@
  * 1. vite.config.ts、package.ps1 与 build.rs 的默认输出目录一致；
  * 2. build.rs 监听同一目录、按项目根解析相对 HUB_LITE_OUT_DIR，并响应环境变量；
  * 3. TAURI_CONFIG 覆盖（若已注入）与 tauri.conf.json 静态 frontendDist 是否指向当前
- *    输出目录；存在有效覆盖时不再对静态配置的不一致重复告警；
+ *    输出目录；静态 frontendDist 可省略（跨盘 worktree 由打包脚本注入），存在有效
+ *    覆盖时不再对静态配置的不一致重复告警；
  * 4. 指定/默认输出目录中 index.html 引用的资源是否全部存在且非空；
  * 5. 可选：产物是否比源码新，用于确认 pnpm build 确实写到了打包读取的目录。
  *
@@ -163,8 +164,18 @@ if (tauriConfigOverride) {
 }
 
 let resolvedStaticDist = null
-if (typeof staticDist !== 'string' || !staticDist.trim()) {
-  fail('tauri.conf.json 缺少 build.frontendDist')
+if (staticDist === undefined) {
+  // 跨盘 worktree 无法用相对路径指向共享产物目录（Tauri 会把 "D:/..." 解析成 URL），
+  // 所以静态配置不固定 frontendDist，改由 scripts/package.ps1 在打包前注入 TAURI_CONFIG。
+  // 这样不会再有“静态配置指向旧目录”的告警；直接 tauri build 也会因为缺少
+  // frontendDist 而显式失败，而不是静默嵌入上一轮产物。
+  ok(
+    overrideDist
+      ? `tauri.conf.json 未固定静态 frontendDist，已由 TAURI_CONFIG 注入：${overrideDist}`
+      : 'tauri.conf.json 未固定静态 frontendDist，打包时由 scripts/package.ps1 注入'
+  )
+} else if (typeof staticDist !== 'string' || !staticDist.trim()) {
+  fail('tauri.conf.json build.frontendDist 必须是非空字符串或省略')
 } else if (/^[a-z]+:/i.test(staticDist)) {
   fail(`tauri.conf.json frontendDist 不能是 URL/盘符绝对地址：${staticDist}`)
 } else {
