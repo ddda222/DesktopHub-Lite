@@ -1059,12 +1059,14 @@ defineExpose({
   border-radius: inherit;
   pointer-events: none;
   overflow: hidden;
-  transition: opacity 80ms ease;
 }
 
 .lg-card-surface-layer.is-suspended {
   opacity: 0;
   visibility: hidden;
+  /* 只保留挂起方向的 80ms 淡出（visibility 同时隐藏，肉眼不可见）；解除挂起时必须原子恢复，
+     否则流晶 split 展开收尾时拉伸画布已清空、静态玻璃仍从 0 淡入，整壳会暗闪 1~2 帧。 */
+  transition: opacity 80ms ease;
 }
 
 .lg-card-canvas {
