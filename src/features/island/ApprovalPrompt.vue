@@ -353,7 +353,7 @@ async function openOrcaAndDismiss(): Promise<void> {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  padding-bottom: 5px;
+  padding-bottom: 4px;
   color: var(--text);
 }
 
@@ -370,14 +370,14 @@ async function openOrcaAndDismiss(): Promise<void> {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   flex: 1;
 }
 
 .project-name {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
   max-width: 160px;
   overflow: hidden;
@@ -390,9 +390,9 @@ async function openOrcaAndDismiss(): Promise<void> {
   display: inline-flex;
   align-items: center;
   height: 19px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: var(--r-chip);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   flex: none;
@@ -434,8 +434,8 @@ async function openOrcaAndDismiss(): Promise<void> {
 .queue-nav {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 1px 3px;
+  gap: 4px;
+  padding: 1px 4px;
   border: 1px solid var(--line);
   border-radius: var(--r-chip);
   background: var(--surface-2);
@@ -475,8 +475,8 @@ async function openOrcaAndDismiss(): Promise<void> {
 .inline-feedback {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
+  gap: 4px;
+  padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--success) 45%, var(--line));
   border-radius: var(--r-chip);
   background: var(--success-weak, var(--surface-2));
@@ -489,7 +489,7 @@ footer,
 button {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .request-summary {
@@ -500,14 +500,14 @@ button {
 
 h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 13px;
   line-height: 1.4;
   font-weight: 600;
 }
 
 .context {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
   white-space: pre-wrap;
 }
@@ -519,7 +519,7 @@ h2 + .context {
 .approval-body {
   max-height: 210px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border: 1px solid var(--line);
   border-radius: var(--r-tile);
   background: var(--surface-2);
@@ -534,7 +534,7 @@ pre {
 }
 
 .notice {
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -548,11 +548,11 @@ footer {
 footer button {
   justify-content: center;
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-chip);
   font-size: 12px;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 button:hover:enabled {
@@ -592,8 +592,8 @@ button:focus-visible,
   margin-inline-end: auto;
   border-color: transparent;
   color: var(--text-3);
-  font-size: 11.5px;
-  padding-inline: 6px;
+  font-size: 12px;
+  padding-inline: 4px;
 }
 
 .delegate:hover:enabled {

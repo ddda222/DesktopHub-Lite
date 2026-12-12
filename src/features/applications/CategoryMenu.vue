@@ -69,7 +69,7 @@ function openAppsSettings(): void {
 .menu {
   /* 弹层窗口按内容收缩，没有最小宽度会把「应用管理与设置…」裁掉 */
   min-width: 208px;
-  padding: 6px;
+  padding: 4px;
   background: var(--pop-bg);
   border: 1px solid var(--pop-border);
   border-radius: var(--r-card);
@@ -77,7 +77,7 @@ function openAppsSettings(): void {
 }
 
 .menu-head {
-  padding: 2px 9px 6px;
+  padding: 4px 8px 4px;
   font-size: var(--text-xs);
   color: var(--text-3);
 }
@@ -87,11 +87,11 @@ function openAppsSettings(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   height: 32px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-2);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -108,7 +108,7 @@ function openAppsSettings(): void {
 .menu-line {
   display: block;
   height: 1px;
-  margin: 5px 4px;
+  margin: 4px 4px;
   background: var(--line);
 }
 </style>

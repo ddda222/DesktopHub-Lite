@@ -619,8 +619,8 @@ function onPanelKeydown(event: KeyboardEvent): void {
   isolation: isolate;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 4px;
   border-radius: var(--r-card);
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
@@ -629,9 +629,9 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .mode-tab {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 26px;
-  padding: 0 11px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--r-chip);
   background: transparent;
@@ -660,7 +660,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .head-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
 }
 
@@ -675,7 +675,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   background: var(--surface-2);
   color: var(--text-2);
   font-size: var(--text-xs);
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -738,7 +738,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
 .content::-webkit-scrollbar-thumb {
   background: var(--line-strong);
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 .content::-webkit-scrollbar-track {
@@ -758,8 +758,8 @@ function onPanelKeydown(event: KeyboardEvent): void {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 4px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-card);
   background: var(--surface-2);
@@ -767,7 +767,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
 .target-pill {
   height: 24px;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--r-chip);
   background: transparent;
@@ -803,7 +803,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .source-head-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .label {
@@ -814,7 +814,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
 .link-btn {
   height: 20px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: 6px;
   color: var(--text-3);
   font-size: var(--text-xs);
@@ -843,7 +843,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   display: block;
   width: 100%;
   height: 76px;
-  padding: 9px 10px 24px;
+  padding: 8px 8px 24px;
   color: var(--text);
   font: inherit;
   line-height: 1.55;
@@ -877,7 +877,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
 .textarea::-webkit-scrollbar-thumb {
   background: var(--line-strong);
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 .counter {
@@ -923,7 +923,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 96px;
   height: 32px;
   padding: 0 16px;
@@ -966,7 +966,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .pulse {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .pulse-dot {
@@ -982,7 +982,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: 8px 10px;
+  padding: 8px 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-card);
@@ -995,14 +995,14 @@ function onPanelKeydown(event: KeyboardEvent): void {
   max-height: 224px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 2px;
+  padding-right: 4px;
 }
 
 .ask-question {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  padding-bottom: 6px;
+  gap: 4px;
+  padding-bottom: 4px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -1013,11 +1013,11 @@ function onPanelKeydown(event: KeyboardEvent): void {
   width: 18px;
   height: 18px;
   margin-top: 1px;
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--accent-weak);
   color: var(--accent);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .ask-q-text {
@@ -1057,18 +1057,18 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .ask-markdown :deep(h4) {
   margin: 0.6em 0 0.3em;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .ask-markdown :deep(code) {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--well-bg);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .ask-markdown :deep(pre) {
   margin: 0.45em 0;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border-radius: var(--r-chip);
   border: 1px solid var(--line);
   background: var(--well-bg);
@@ -1080,7 +1080,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 }
 .ask-markdown :deep(blockquote) {
   margin: 0.45em 0;
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-left: 3px solid var(--accent);
   background: var(--well-bg);
   color: var(--text-2);
@@ -1104,14 +1104,14 @@ function onPanelKeydown(event: KeyboardEvent): void {
   display: inline-flex;
   align-items: center;
   height: 18px;
-  padding: 0 7px;
+  padding: 0 8px;
   color: var(--accent);
   font-size: var(--text-xs);
   font-weight: 600;
   white-space: nowrap;
   background: var(--accent-weak);
   border: 1px solid var(--line-strong);
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 .placeholder {
@@ -1145,7 +1145,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
 .result-text::-webkit-scrollbar-thumb {
   background: var(--line-strong);
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 .error {
@@ -1153,7 +1153,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 28px;
 }
 
@@ -1178,9 +1178,9 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .ghost {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 24px;
-  padding: 0 9px;
+  padding: 0 8px;
   color: var(--text-2);
   font-size: var(--text-xs);
   white-space: nowrap;

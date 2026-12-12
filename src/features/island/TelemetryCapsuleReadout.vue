@@ -351,13 +351,13 @@ onBeforeUnmount(() => {
 }
 .tel-pre.accent {
   color: var(--accent);
-  font-weight: 700;
+  font-weight: 600;
 }
 .tel-val {
   color: var(--text);
   font-weight: 600;
   line-height: 1;
-  transition: color 180ms ease;
+  transition: color var(--dur) var(--ease);
 }
 .tel-seg.level-warm .tel-val,
 .tel-seg.level-hot .tel-val {
@@ -365,7 +365,7 @@ onBeforeUnmount(() => {
 }
 .tel-seg.is-thermal-alert .tel-pre {
   color: var(--tel-color);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* 能量微条 */
@@ -387,7 +387,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: var(--tel-color);
   transform-origin: left center;
-  transition: background-color 220ms ease;
+  transition: background-color var(--dur) var(--ease);
 }
 
 /* 双环仪表 */
@@ -409,7 +409,7 @@ onBeforeUnmount(() => {
   stroke: var(--tel-color);
   stroke-width: 2.5;
   stroke-linecap: round;
-  transition: stroke 220ms ease;
+  transition: stroke var(--dur) var(--ease);
 }
 
 /* 律动格栅 */
@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
   border-radius: 1px;
   background: color-mix(in srgb, var(--text) 18%, transparent);
   transform-origin: bottom center;
-  transition: background-color 180ms ease;
+  transition: background-color var(--dur) var(--ease);
 }
 .tel-pulse-bar.is-lit {
   background: var(--tel-color);

@@ -146,7 +146,7 @@ const innerDashoffset = computed(() => (INNER_C * (1 - innerProgress.value)).toF
   opacity: 0.32;
 }
 .ring-arc {
-  transition: stroke-dashoffset 260ms ease, stroke 180ms ease;
+  transition: stroke-dashoffset var(--dur) var(--ease), stroke var(--dur) var(--ease);
 }
 .ring-arc.tone-accent {
   stroke: var(--accent);

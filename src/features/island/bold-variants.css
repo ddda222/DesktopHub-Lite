@@ -17,7 +17,7 @@
 }
 .island.variant-blueprint:not(.expanded) .capsule-label.is-telemetry {
   padding: 1px 6px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .island.variant-blueprint:not(.expanded) .tel-seg:not(.is-thermal-alert) .tel-pre { color: #bae6fd; }
 .island.variant-blueprint:not(.expanded) .tel-pre.accent { color: #fde047; }
@@ -39,8 +39,8 @@
 }
 .island .bp-tag {
   padding: 1px 5px;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   letter-spacing: .05em;
   color: #0b2545;
   background: #fde047;
@@ -48,8 +48,8 @@
 }
 .island .bp-scale {
   padding: 0 5px;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   color: #fde047;
   border: 1px dashed rgba(253, 224, 71, .65);
 }
@@ -258,7 +258,7 @@
   border: 1px solid #fef08a;
   background: #fde047;
   color: #08203e;
-  font-weight: 700;
+  font-weight: 600;
 }
 .island.variant-blueprint .island-ctx-menu .island-ctx-item.is-active svg { color: #08203e; }
 .island.variant-blueprint .island-ctx-menu .island-ctx-item svg { color: #bae6fd; }
@@ -307,7 +307,7 @@
 }
 .island.variant-neon:not(.expanded) .capsule-label.is-telemetry {
   padding: 1px 6px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .island.variant-neon:not(.expanded) .tel-pre { color: #00f0ff; }
 .island.variant-neon:not(.expanded) .tel-pre.accent { color: #ff2bd6; }
@@ -319,8 +319,8 @@
 .island .neon-sign {
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 600;
   letter-spacing: .04em;
   color: #fff5fd;
   background: rgba(255, 43, 214, .22);
@@ -330,8 +330,8 @@
 .island .neon-hours {
   padding: 0 5px;
   border-radius: 4px;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 600;
   color: #00f0ff;
   border: 1px solid rgba(0, 240, 255, .62);
   text-shadow: 0 0 6px rgba(0, 240, 255, .75);

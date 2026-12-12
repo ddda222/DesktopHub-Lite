@@ -360,9 +360,9 @@ onBeforeUnmount(() => {
 .bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 56px;
-  padding: 0 10px 0 6px;
+  padding: 0 8px 0 4px;
   background: var(--bar-bg);
   border: 1px solid var(--bar-border);
   border-radius: var(--r-bar);
@@ -396,10 +396,10 @@ onBeforeUnmount(() => {
 .cat {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 32px;
   padding: 0 8px;
-  border-radius: 9px;
+  border-radius: 8px;
   font-size: var(--text-sm);
   color: var(--text-2);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -456,7 +456,7 @@ onBeforeUnmount(() => {
   top: 5px;
   bottom: 5px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--accent);
 }
 
@@ -465,9 +465,9 @@ onBeforeUnmount(() => {
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 7px;
+  border-radius: 8px;
   color: #fff;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.1px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.24);
@@ -508,7 +508,7 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 36px;
   padding: 0 8px;
   border-radius: var(--r-tile);
@@ -539,7 +539,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: var(--accent);
   color: #fff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
 }
@@ -547,7 +547,7 @@ onBeforeUnmount(() => {
 .badge-paused {
   background: var(--surface-2);
   color: var(--text-3);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 /* 浏览器样稿的内联菜单定位 */
@@ -573,8 +573,8 @@ onBeforeUnmount(() => {
 .tip {
   position: fixed;
   transform: translate(-50%, 0);
-  padding: 4px 9px;
-  border-radius: 7px;
+  padding: 4px 8px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text);
   font-size: var(--text-xs);

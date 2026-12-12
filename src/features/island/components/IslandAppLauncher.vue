@@ -318,7 +318,7 @@ defineExpose({ hideAppNameTip })
     transform 240ms cubic-bezier(0.23, 1, 0.32, 1),
     width 240ms cubic-bezier(0.23, 1, 0.32, 1),
     height 240ms cubic-bezier(0.23, 1, 0.32, 1),
-    opacity 140ms ease-out;
+    opacity var(--dur-fast) var(--ease);
   will-change: transform, width, height;
 }
 
@@ -328,7 +328,7 @@ defineExpose({ hideAppNameTip })
 
 @media (prefers-reduced-motion: reduce) {
   .categories-glide {
-    transition: opacity 120ms ease-out;
+    transition: opacity var(--dur-fast) var(--ease);
   }
 }
 </style>

@@ -253,21 +253,21 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 6px;
+  padding-bottom: 4px;
   border-bottom: 1px solid var(--line);
 }
 
 .topbar-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   font-size: 13px;
   color: var(--text);
 }
 
 .topbar-title strong {
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -277,12 +277,12 @@ onMounted(() => {
   justify-content: center;
   min-width: 18px;
   height: 18px;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-text);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -297,12 +297,12 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-chip);
   color: var(--text);
   background: transparent;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 button:hover:enabled {
@@ -322,9 +322,9 @@ button:focus-visible,
 
 .ghost-btn {
   min-height: 24px;
-  padding: 2px 7px;
+  padding: 4px 8px;
   border-color: transparent;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
 }
 
@@ -354,8 +354,8 @@ button:focus-visible,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 22px 16px;
+  gap: 4px;
+  padding: 20px 16px;
   border-radius: var(--r-card, 12px);
   background: var(--surface-2);
   text-align: center;
@@ -366,7 +366,7 @@ button:focus-visible,
   place-items: center;
   width: 36px;
   height: 36px;
-  margin-bottom: 2px;
+  margin-bottom: 4px;
   border-radius: var(--r-chip, 8px);
   background: var(--surface-3);
   color: var(--text-3);
@@ -381,19 +381,19 @@ button:focus-visible,
 .empty-guide-desc {
   margin: 0;
   max-width: 280px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--text-2);
 }
 
 .empty-guide-cta {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .activity-hero {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 12px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-card, 12px);
   background: var(--surface-2);
@@ -419,7 +419,7 @@ button:focus-visible,
 
 .activity-history-section {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 
 .history-section-head {
@@ -437,29 +437,29 @@ button:focus-visible,
 
 .history-section-count {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
 .activity-list {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   max-height: 136px;
-  padding-right: 2px;
+  padding-right: 4px;
 }
 
 .activity-row {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 3px;
+  gap: 4px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 8px;
   border: 1px solid transparent;
   border-radius: var(--r-tile, 8px);
   background: transparent;
   text-align: left;
-  transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 :global(:root[data-theme='dark']) .activity-row,
@@ -497,7 +497,7 @@ button:focus-visible,
 .row-title-group {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   flex: 1;
 }
@@ -510,7 +510,7 @@ button:focus-visible,
 .row-meta-right {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
 }
 
@@ -527,8 +527,8 @@ button:focus-visible,
 }
 
 .row-project {
-  font-size: 12.5px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -537,9 +537,9 @@ button:focus-visible,
 
 .row-summary {
   margin: 0;
-  padding-left: 11px;
+  padding-left: 12px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
   color: var(--text-2);
   display: -webkit-box;
@@ -551,7 +551,7 @@ button:focus-visible,
 .row-time,
 .detail-time {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   flex: none;
@@ -560,13 +560,13 @@ button:focus-visible,
 .status-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 1px 4px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
   background: var(--surface-3);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -601,14 +601,14 @@ button:focus-visible,
 .detail-titles {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
   overflow: hidden;
 }
 
 .detail-project {
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -617,7 +617,7 @@ button:focus-visible,
 
 .detail-workspace {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -627,15 +627,15 @@ button:focus-visible,
 .detail-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
 }
 
 .activity-body {
   max-height: 176px;
-  padding: 2px 2px 2px 0;
+  padding: 4px 4px 4px 0;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -646,14 +646,14 @@ button:focus-visible,
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 4px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 
 .primary-btn {
   min-height: 30px;
-  padding: 4px 11px;
+  padding: 4px 12px;
   font-size: 12px;
   font-weight: 600;
   background: var(--accent);

@@ -1132,8 +1132,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .general-quick-banner {
-  padding: 10px 14px;
-  border-radius: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
   border: 1px solid var(--w-line-strong, var(--line-strong));
   background: var(--w-surface, var(--surface));
   display: flex;
@@ -1148,16 +1148,16 @@ onBeforeUnmount(() => {
   min-width: 180px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
-.general-quick-copy strong { font-size: 12.5px; }
+.general-quick-copy strong { font-size: 13px; }
 .general-quick-copy .hint { margin: 0; }
 
 .capture-hidden-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 20px;
   padding: 0 8px;
   border-radius: 999px;
@@ -1165,7 +1165,7 @@ onBeforeUnmount(() => {
   background: var(--success-weak);
   color: var(--success);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   flex: none;
 }
@@ -1210,7 +1210,7 @@ onBeforeUnmount(() => {
 }
 
 .row-feedback {
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-top: 1px solid var(--w-line, var(--line));
   background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
 }
@@ -1219,14 +1219,14 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .disclosure-stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .group-add-bar {
@@ -1249,11 +1249,11 @@ onBeforeUnmount(() => {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 10px;
+  padding: 8px 8px;
   border-radius: var(--ctrl-radius, 8px);
   border: 1px dashed var(--w-line-strong, var(--line-strong));
   background: var(--w-well, var(--well-bg));
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -1264,7 +1264,7 @@ onBeforeUnmount(() => {
 
 .preset-endpoint-text code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--w-text, var(--text));
 }
 
@@ -1274,7 +1274,7 @@ onBeforeUnmount(() => {
   padding: 0;
   background: transparent;
   color: var(--w-accent, var(--accent));
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   text-decoration: underline;
 }
@@ -1282,7 +1282,7 @@ onBeforeUnmount(() => {
 .secret-inline-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 

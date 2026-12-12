@@ -102,7 +102,7 @@ onBeforeUnmount(() => { disposed = true; stop?.() })
 
 <style scoped>
 .row-note {
-  padding: 6px 14px;
+  padding: 4px 12px;
   border-top: 1px solid var(--w-line, var(--line));
 }
 .agent-title-line {

@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   min-height: 36px;
-  padding: 6px 10px 6px 12px;
+  padding: 4px 8px 4px 12px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-chip, 9px);
   background: var(--well-bg, var(--surface-2));
@@ -390,12 +390,12 @@ onBeforeUnmount(() => {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .themed-select-trigger.size-sm {
   min-height: 30px;
   height: 30px;
-  padding: 0 8px 0 10px;
+  padding: 0 8px 0 8px;
   font-size: 12px;
   border-color: var(--line);
 }
@@ -403,8 +403,8 @@ onBeforeUnmount(() => {
   width: auto;
   min-height: 24px;
   height: 26px;
-  padding: 0 7px 0 9px;
-  gap: 5px;
+  padding: 0 8px 0 8px;
+  gap: 4px;
   font-size: 12px;
   border-color: var(--line);
 }
@@ -450,7 +450,7 @@ onBeforeUnmount(() => {
 .themed-select-chev {
   flex: none;
   color: var(--text-2);
-  transition: transform 150ms var(--ease-out, ease);
+  transition: transform var(--dur-fast) var(--ease-out var(--ease), var(--ease));
 }
 .themed-select-trigger.is-open .themed-select-chev {
   transform: rotate(180deg);
@@ -463,8 +463,8 @@ onBeforeUnmount(() => {
   z-index: 120;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 5px;
+  gap: 4px;
+  padding: 4px;
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--pane-surface, var(--surface));
@@ -485,7 +485,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 9px;
+  padding: 8px 8px;
   border-radius: calc(var(--r-chip, 8px) - 1px);
   border: 1px solid transparent;
   background: transparent;
@@ -495,11 +495,11 @@ onBeforeUnmount(() => {
   line-height: 1.35;
   text-align: left;
   cursor: pointer;
-  transition: background 95ms ease, color 95ms ease, border-color 95ms ease;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .themed-select-menu.size-sm .themed-option,
 .themed-select-menu.size-xs .themed-option {
-  padding: 5px 8px;
+  padding: 4px 8px;
   font-size: 12px;
 }
 .themed-option-label {
@@ -542,7 +542,7 @@ onBeforeUnmount(() => {
 }
 :root[data-theme='mecha'] .themed-select-trigger:not(.is-ghost),
 :root[data-theme='mecha'] .themed-select-menu {
-  border-radius: 3px;
+  border-radius: 4px;
   border-color: rgba(245, 158, 11, 0.36);
 }
 :root[data-theme='mecha'] .themed-option.is-selected {
@@ -577,7 +577,7 @@ onBeforeUnmount(() => {
 :root[data-theme='blueprint'] .themed-select-trigger:not(.is-ghost),
 :root[data-theme='blueprint'] .themed-select-menu,
 :root[data-theme='blueprint'] .themed-option {
-  border-radius: 2px;
+  border-radius: 4px;
   font-family: var(--font-mono);
 }
 :root[data-theme='blueprint'] .themed-select-trigger.is-ghost {
@@ -611,7 +611,7 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.68);
   color: #141923;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 3px rgba(15, 23, 42, 0.04);
-  transition: border-color 180ms cubic-bezier(0.2, 0.8, 0.2, 1), background 180ms ease, box-shadow 180ms ease;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 :root[data-theme='crystal'] .themed-select-trigger:not(.is-ghost):hover:not(:disabled) {
   border-color: rgba(50, 145, 255, 0.34);
@@ -638,9 +638,9 @@ onBeforeUnmount(() => {
     0 2px 8px rgba(15, 23, 42, 0.06);
 }
 :root[data-theme='crystal'] .themed-option {
-  border-radius: 7px;
+  border-radius: 8px;
   color: #1e293b;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 :root[data-theme='crystal'] .themed-option:hover:not(:disabled),
 :root[data-theme='crystal'] .themed-option.is-highlighted:not(:disabled) {

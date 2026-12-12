@@ -313,7 +313,7 @@ defineExpose({
 
 .deck-row {
   flex-wrap: wrap;
-  transition: background 140ms ease;
+  transition: background var(--dur-fast) var(--ease);
 }
 
 .deck-row.is-recording {
@@ -332,14 +332,14 @@ defineExpose({
 .deck-title-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .deck-tag {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 1px 6px;
+  padding: 1px 4px;
   border-radius: 999px;
 }
 
@@ -356,15 +356,15 @@ defineExpose({
 .deck-controls {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
 .keycap-stage {
   min-width: 140px;
   min-height: 28px;
-  padding: 3px 8px;
-  border-radius: 7px;
+  padding: 4px 8px;
+  border-radius: 8px;
   border: 1px solid var(--w-line-strong, var(--line-strong));
   background: var(--w-well, var(--well-bg));
   display: inline-flex;
@@ -372,7 +372,7 @@ defineExpose({
   justify-content: center;
   gap: 4px;
   cursor: pointer;
-  transition: border-color 140ms ease;
+  transition: border-color var(--dur-fast) var(--ease);
 }
 
 .keycap-stage:hover:not(:disabled) {
@@ -381,13 +381,13 @@ defineExpose({
 
 .keycap {
   min-width: 22px;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
   border: 1px solid var(--w-line-strong, var(--line-strong));
   background: var(--w-thumb, var(--surface-2));
   color: var(--w-text, var(--text));
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -399,7 +399,7 @@ defineExpose({
 .listen-placeholder {
   font-size: 11px;
   color: var(--w-accent, var(--accent));
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .listen-placeholder.is-empty {
@@ -411,6 +411,6 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 </style>

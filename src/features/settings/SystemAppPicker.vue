@@ -74,13 +74,13 @@ onMounted(() => {
 <style scoped>
 .system-picker { display: grid; gap: var(--space-2); margin-block: var(--space-3); padding-block: var(--space-3); border-block: 1px solid var(--line); }
 .system-search { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
-.system-search > svg { grid-column: 1; grid-row: 1; margin-left: 10px; z-index: 1; color: var(--text-3); pointer-events: none; }
+.system-search > svg { grid-column: 1; grid-row: 1; margin-left: 8px; z-index: 1; color: var(--text-3); pointer-events: none; }
 .system-search .control { grid-column: 1 / 3; grid-row: 1; padding-inline-start: 32px; padding-inline-end: 28px; }
-.system-search-clear { grid-column: 2; grid-row: 1; justify-self: end; margin-right: 6px; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--text-3); }
+.system-search-clear { grid-column: 2; grid-row: 1; justify-self: end; margin-right: 4px; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--text-3); }
 .system-search-clear:hover { background: var(--hover); color: var(--text); }
 .result-count { grid-column: 3; grid-row: 1; color: var(--text-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.system-list { max-height: 216px; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-chip); }
-.system-row { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 4px 8px; border-radius: 5px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.system-list { max-height: 216px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-chip); }
+.system-row { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 4px 8px; border-radius: 6px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .system-row:has(input:enabled:not(:checked)):hover { background: var(--hover); }
 .system-row:has(input:checked) { background: var(--accent-weak); }
 .system-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }

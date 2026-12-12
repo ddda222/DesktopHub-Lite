@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
   color: var(--text);
   border: 1px solid var(--line-strong);
   box-sizing: border-box;
-  transition: opacity 140ms ease;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 
 .sticky-win-root.reader-light {
@@ -364,9 +364,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   height: 36px;
-  padding: 0 6px 0 12px;
+  padding: 0 4px 0 12px;
   background: transparent;
   border-bottom: 1px solid var(--line);
   user-select: none;
@@ -378,7 +378,7 @@ onBeforeUnmount(() => {
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   cursor: default;
 }
 
@@ -392,7 +392,7 @@ onBeforeUnmount(() => {
 }
 
 .sn-chrome-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -402,11 +402,11 @@ onBeforeUnmount(() => {
 
 .sn-privacy-pill {
   flex: none;
-  padding: 1px 6px;
+  padding: 1px 4px;
   border-radius: 999px;
   background: var(--success-weak, rgba(22, 163, 74, 0.14));
   color: var(--success, #16a34a);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .sn-tool-btn {
@@ -423,15 +423,15 @@ onBeforeUnmount(() => {
   justify-content: center;
   min-width: 24px;
   height: 24px;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: var(--r-chip, 6px);
   border: 0;
   background: transparent;
   color: var(--text-3);
-  font-size: 10.5px;
-  font-weight: 550;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .sn-tool-btn:hover:not(:disabled) {
@@ -467,9 +467,9 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  margin-left: 2px;
-  padding-left: 6px;
+  gap: 4px;
+  margin-left: 4px;
+  padding-left: 4px;
   border-left: 1px solid var(--line);
 }
 
@@ -480,7 +480,7 @@ onBeforeUnmount(() => {
   height: 24px;
   border-radius: var(--r-chip, 6px);
   color: var(--text-3);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .sn-win-btn:hover {
@@ -498,9 +498,9 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   margin: 0;
-  padding: 6px 12px;
+  padding: 4px 12px;
   background: color-mix(in srgb, var(--danger) 12%, var(--surface));
   border-bottom: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line));
   color: var(--danger);
@@ -515,7 +515,7 @@ onBeforeUnmount(() => {
 
 .sn-err-btn {
   height: 22px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: var(--r-chip, 5px);
   border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
   background: var(--surface);

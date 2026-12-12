@@ -182,8 +182,8 @@ onBeforeUnmount(() => {
 .ocr-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-bottom: 5px;
+  gap: 8px;
+  padding-bottom: 4px;
   color: var(--text);
 }
 .ocr-head {
@@ -196,12 +196,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 .ocr-title-row h3 {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 .ocr-meta-stats {
@@ -219,7 +219,7 @@ onBeforeUnmount(() => {
   border: 1px solid transparent;
   color: var(--text-2);
   touch-action: manipulation;
-  transition: transform 150ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .ocr-close-btn:active {
   transform: scale(.965);
@@ -231,7 +231,7 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 .ocr-state-box {
-  padding: 18px 12px;
+  padding: 16px 12px;
   border-radius: var(--r-card, 12px);
   border: 1px solid var(--line);
   background: var(--surface-2);
@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
   min-height: 148px;
   max-height: 260px;
   resize: vertical;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: 12px;
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
@@ -281,17 +281,17 @@ onBeforeUnmount(() => {
 .ocr-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-height: 32px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   touch-action: manipulation;
-  transition: transform 150ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .ocr-btn:active:not(:disabled) {
   transform: scale(.965);

@@ -70,7 +70,7 @@ withDefaults(defineProps<{
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   max-width: 100%;
 }
 
@@ -87,9 +87,9 @@ withDefaults(defineProps<{
 .inline-toast {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   max-width: 100%;
-  padding: 7px 13px;
+  padding: 8px 12px;
   border-radius: var(--r-chip, 10px);
   background: var(--surface);
   color: var(--text);
@@ -97,15 +97,15 @@ withDefaults(defineProps<{
   box-shadow:
     inset 3px 0 0 var(--accent),
     0 8px 24px rgb(0 0 0 / 0.28);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
   pointer-events: none;
 }
 
 .inline-toast-stack.is-compact .inline-toast {
-  padding: 5px 11px;
-  font-size: 11.5px;
-  gap: 6px;
+  padding: 4px 12px;
+  font-size: 12px;
+  gap: 4px;
 }
 
 .inline-toast svg {

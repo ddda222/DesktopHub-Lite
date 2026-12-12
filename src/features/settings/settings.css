@@ -214,10 +214,10 @@
 .settings-ui .sidebar {
   background: var(--w-sidebar);
   border-right: 1px solid var(--w-line);
-  padding: 12px 10px;
+  padding: 12px 8px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   height: 100%;
   min-height: 0;
   overflow-y: auto;
@@ -226,7 +226,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 6px 6px;
+  padding: 4px 4px 4px;
   min-width: 0;
   cursor: grab;
   touch-action: none;
@@ -248,13 +248,13 @@
 .settings-ui .win-title {
   margin: 0;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--w-text);
   white-space: nowrap;
 }
 .settings-ui .preview-tag {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--w-text-3);
   margin-left: auto;
   white-space: nowrap;
@@ -265,12 +265,12 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 .settings-ui .nav-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .settings-ui .nav-group.is-secondary {
   margin-top: auto;
@@ -278,7 +278,7 @@
   border-top: 1px solid var(--w-line);
 }
 .settings-ui .nav-group-label {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--w-text-3);
   padding: 0 8px 4px;
@@ -291,22 +291,22 @@
   background: transparent;
   color: var(--w-text-2);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   height: 30px;
-  padding: 0 9px;
-  border-radius: 7px;
+  padding: 0 8px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
   text-align: left;
-  transition: background 130ms ease, color 130ms ease;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .settings-ui .nav-item-icon {
   flex: none;
   opacity: 0.78;
-  transition: opacity 130ms ease;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 .settings-ui .nav-label {
   flex: 1;
@@ -319,15 +319,15 @@
   flex: none;
   min-width: 17px;
   height: 17px;
-  padding: 0 5px;
+  padding: 0 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 999px;
   background: var(--w-accent);
   color: var(--w-accent-text);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -357,7 +357,7 @@
 .settings-ui .main-head {
   flex: none;
   height: 44px;
-  padding: 0 18px 0 22px;
+  padding: 0 16px 0 20px;
   border-bottom: 1px solid var(--w-line);
   display: flex;
   align-items: center;
@@ -370,13 +370,13 @@
 .settings-ui .main-head-title-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .settings-ui .main-head h2 {
   margin: 0;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--w-text);
   white-space: nowrap;
@@ -391,7 +391,7 @@
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .settings-ui .close-btn:hover {
   background: var(--w-hover);
@@ -407,10 +407,10 @@
   overflow-y: auto;
 }
 .settings-ui .panel {
-  padding: 18px 22px 24px;
+  padding: 16px 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 /* 统一分区小标题与单层列表盒 */
@@ -424,16 +424,16 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--w-text-3);
-  margin: 0 0 7px 2px;
+  margin: 0 0 8px 4px;
   letter-spacing: 0.01em;
 }
 .settings-ui .panel-title {
   margin: 0 0 8px;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--w-text);
 }
 .settings-ui .page-heading {
@@ -448,8 +448,8 @@
   font-weight: 400;
 }
 .settings-ui .hint {
-  margin: 6px 0;
-  font-size: 11.5px;
+  margin: 4px 0;
+  font-size: 12px;
   color: var(--w-text-3);
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -471,16 +471,16 @@
   overflow: hidden;
 }
 .settings-ui .list-box-padded {
-  padding: 14px;
+  padding: 12px;
 }
 .settings-ui .set-row {
   position: relative;
   min-height: 44px;
-  padding: 8px 14px;
+  padding: 8px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 .settings-ui .sr-only {
   position: absolute;
@@ -509,7 +509,7 @@
   gap: 1px;
 }
 .settings-ui .set-label {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--w-text);
   white-space: nowrap;
@@ -529,7 +529,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
   color: var(--w-text);
   font: inherit;
@@ -540,10 +540,10 @@
   background: var(--w-surface);
   box-shadow: none;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms ease;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
-.settings-ui .btn { padding: 4px 11px; }
-.settings-ui .btn-sm { min-height: 26px; padding: 2px 9px; font-size: 11.5px; border-radius: 6px; }
+.settings-ui .btn { padding: 4px 12px; }
+.settings-ui .btn-sm { min-height: 26px; padding: 4px 8px; font-size: 12px; border-radius: 6px; }
 .settings-ui .icon-btn {
   width: 28px;
   min-height: 28px;
@@ -600,10 +600,10 @@
 }
 
 .settings-ui .btn-motion-stateful { position: relative; overflow: hidden; }
-.settings-ui .btn-label-sizer { display: inline-flex; align-items: center; gap: 6px; opacity: 0; pointer-events: none; }
-.settings-ui .btn-state-layer { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
+.settings-ui .btn-label-sizer { display: inline-flex; align-items: center; gap: 4px; opacity: 0; pointer-events: none; }
+.settings-ui .btn-state-layer { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; pointer-events: none; }
 .settings-ui .btn-spinner { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: btn-spin 0.68s linear infinite; }
-.settings-ui .btn-check { font-size: 13px; font-weight: 700; line-height: 1; }
+.settings-ui .btn-check { font-size: 13px; font-weight: 600; line-height: 1; }
 @keyframes btn-spin { to { rotate: 1turn; } }
 .settings-ui .loading-inline { display: inline-flex; align-items: center; gap: 8px; }
 .settings-ui .bars-loader { display: inline-flex; align-items: center; gap: 2.5px; height: 12px; }
@@ -623,29 +623,29 @@
 }
 
 /* 表单输入框与布局 */
-.settings-ui .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.settings-ui .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .settings-ui .field-label { font-size: 12px; font-weight: 500; color: var(--w-text-2); overflow-wrap: anywhere; }
 .settings-ui .control {
   width: 100%;
   min-width: 0;
   min-height: 32px;
-  padding: 5px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--w-line-strong);
   border-radius: var(--ctrl-radius, 8px);
   background: var(--w-well);
   color: var(--w-text);
   font: inherit;
-  font-size: 12.5px;
-  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+  font-size: 13px;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 .settings-ui .control-sm {
   min-height: 28px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   font-size: 12px;
 }
 .settings-ui .control-textarea {
   min-height: 72px;
-  padding: 8px 10px;
+  padding: 8px 8px;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
@@ -678,7 +678,7 @@
   box-shadow: none;
   padding: 0;
   cursor: pointer;
-  transition: background 160ms ease, border-color 160ms ease;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 :root[data-theme] .settings-ui .switch:hover:not(:disabled):not(.is-on),
 :root[data-theme] .settings-ui .motion-switch.switch:hover:not(:disabled):not(.is-on) { border-color: var(--w-text-3); }
@@ -695,7 +695,7 @@
   border: 0;
   background: var(--w-text-2);
   box-shadow: none;
-  transition: background 160ms ease;
+  transition: background var(--dur-fast) var(--ease);
 }
 :root[data-theme] .settings-ui .switch.is-on,
 :root[data-theme] .settings-ui .motion-switch.switch.is-on {
@@ -721,8 +721,8 @@
   flex-wrap: nowrap;
   max-width: 100%;
   flex: none;
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 4px;
   border-radius: var(--ctrl-radius, 8px);
   background: var(--w-well);
   border: 1px solid var(--w-line);
@@ -748,14 +748,14 @@
   justify-content: center;
   height: 24px;
   min-height: 24px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--w-text-2);
   white-space: nowrap;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .settings-ui .seg-text {
   position: relative;
@@ -783,7 +783,7 @@
 /* 等宽数字与柔和状态胶囊 */
 .settings-ui .mono-val {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--w-text-2);
   min-width: 36px;
@@ -792,10 +792,10 @@
 .settings-ui .tag {
   border: 1px solid var(--w-line-strong);
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 4px 8px;
   flex: none;
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--w-text-2);
   background: var(--w-well);
@@ -813,12 +813,12 @@
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 6px 14px;
+  padding: 4px 12px;
 }
 .settings-ui .group-name {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--w-text);
   overflow-wrap: anywhere;
 }
@@ -826,7 +826,7 @@
   flex: none;
   min-width: 20px;
   padding: 0 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--w-text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -834,8 +834,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 10px 14px;
+  gap: 12px;
+  padding: 8px 12px;
   border: 1px solid var(--w-line);
   border-radius: var(--bench-radius, 10px);
   background: var(--w-surface);
@@ -846,7 +846,7 @@
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 8px 12px;
 }
 .settings-ui .secret-edit > .control,
 .settings-ui .secret-edit > .field { flex: 1; min-width: 140px; }
@@ -855,21 +855,21 @@
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   margin-top: 8px;
 }
-.settings-ui .save-row p { margin: 0; font-size: 11.5px; color: var(--w-text-3); }
+.settings-ui .save-row p { margin: 0; font-size: 12px; color: var(--w-text-3); }
 .settings-ui .save-row p.error { color: var(--danger); }
-.settings-ui .shortcut-fields { display: grid; gap: 10px; }
+.settings-ui .shortcut-fields { display: grid; gap: 8px; }
 .settings-ui .about {
   margin: 4px 0 0;
   padding-top: 12px;
   border-top: 1px solid var(--w-line);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--w-text-3);
 }
 .settings-ui .disclosure-body {
-  padding: 12px 14px;
+  padding: 12px 12px;
   margin: 8px 0;
   background: var(--w-surface);
   border: 1px solid var(--w-line);
@@ -882,7 +882,7 @@
   border: 1px solid var(--w-line);
   border-left: 2px solid currentColor;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--w-text-2);
   overflow-wrap: anywhere;
 }
@@ -891,10 +891,10 @@
   text-align: center;
   border-top: 1px solid var(--w-line);
 }
-.settings-ui .empty-state p { color: var(--w-text-3); font-size: 12.5px; }
+.settings-ui .empty-state p { color: var(--w-text-3); font-size: 13px; }
 .settings-ui details {
   border-top: 1px solid var(--w-line);
-  padding: 8px 14px;
+  padding: 8px 12px;
 }
 .settings-ui summary {
   cursor: pointer;
@@ -906,15 +906,15 @@
 
 @container settings (max-width: 640px) {
   .settings-ui .win { grid-template-columns: 140px minmax(0, 1fr); }
-  .settings-ui .panel { padding: 14px 16px 20px; }
-  .settings-ui .set-row { flex-wrap: wrap; gap: 10px; }
+  .settings-ui .panel { padding: 12px 16px 20px; }
+  .settings-ui .set-row { flex-wrap: wrap; gap: 8px; }
   .settings-ui .seg { flex-wrap: wrap; }
   .settings-ui .seg-divider { display: none; }
   .settings-ui .danger-row { flex-wrap: wrap; }
 }
 @container settings (max-width: 480px) {
   .settings-ui .win { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .settings-ui .sidebar { border-right: 0; border-bottom: 1px solid var(--w-line); padding: 8px 10px; gap: 8px; }
+  .settings-ui .sidebar { border-right: 0; border-bottom: 1px solid var(--w-line); padding: 8px 8px; gap: 8px; }
   .settings-ui .nav { flex-direction: row; flex-wrap: wrap; gap: 4px; }
   .settings-ui .nav-group { display: contents; }
   .settings-ui .nav-group-label { display: none; }

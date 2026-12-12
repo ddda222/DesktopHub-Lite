@@ -207,7 +207,7 @@ watch(() => state.ui.settingsOpen, open => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   margin-top: 8px;
 }

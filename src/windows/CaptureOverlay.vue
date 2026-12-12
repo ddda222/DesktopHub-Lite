@@ -418,7 +418,7 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 0;
   top: -26px;
-  padding: 2px 8px;
+  padding: 4px 8px;
   border-radius: 6px;
   background: rgb(15 23 42 / .88);
   color: #f8fafc;
@@ -448,12 +448,12 @@ onBeforeUnmount(() => {
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
-  padding: 7px 14px;
+  padding: 8px 12px;
   border-radius: 999px;
   background: rgb(15 23 42 / .84);
   color: #f8fafc;
   border: 1px solid rgb(255 255 255 / .18);
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
   pointer-events: none;
   box-shadow: 0 6px 20px rgb(0 0 0 / .32);

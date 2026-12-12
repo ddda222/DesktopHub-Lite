@@ -108,7 +108,7 @@
   border-color: var(--danger);
   background: var(--danger);
   color: var(--danger-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 :root[data-theme='blueprint'] .audio-mixer .output-devices .device-chip {
   background: rgba(14, 52, 96, 0.65);
@@ -126,7 +126,7 @@
   background: #fde047;
   color: #08203e;
   border: 1px solid #fef08a;
-  font-weight: 700;
+  font-weight: 600;
 }
 :root[data-theme='blueprint'] .audio-mixer .output-devices .device-chip.active .dev-dot {
   border-radius: 0;
@@ -295,7 +295,7 @@
   background: #fde047;
   color: #08203e;
   border: 1px solid #fef08a;
-  font-weight: 700;
+  font-weight: 600;
 }
 :root[data-theme='blueprint'] .pop .pager-btn:disabled {
   background: rgba(8, 32, 62, 0.42);
@@ -455,7 +455,7 @@
   background: #fde047;
   color: #08203e;
   border: 1px solid #fef08a;
-  font-weight: 700;
+  font-weight: 600;
 }
 :root[data-theme='blueprint'] .ocr-panel .ocr-btn-primary:hover:not(:disabled) {
   background: #fef08a;
@@ -510,7 +510,7 @@
   border: 1px solid #fef08a;
   background: #fde047;
   color: #08203e;
-  font-weight: 700;
+  font-weight: 600;
 }
 :root[data-theme='blueprint'] .mail-panel button:disabled {
   opacity: 0.48;
@@ -555,7 +555,7 @@
   background: #fde047;
   color: #08203e;
   border: 1px solid #fef08a;
-  font-weight: 700;
+  font-weight: 600;
 }
 :root[data-theme='blueprint'] .approval .allow:hover:enabled,
 :root[data-theme='blueprint'] .question-form .submit:hover:enabled {
@@ -695,7 +695,7 @@
   color: #ffffff;
   border-color: #00f0ff;
   box-shadow: 0 0 14px rgba(255, 43, 214, 0.45);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* 设置中心（霓虹夜行：克制深紫暗底 + 柔和中性控件，移除刺眼渐变边框与发光堆砌） */

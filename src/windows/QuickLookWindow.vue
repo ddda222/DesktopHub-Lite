@@ -920,7 +920,7 @@ onBeforeUnmount(() => {
 }
 
 .ql-chrome-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -931,13 +931,13 @@ onBeforeUnmount(() => {
 .ql-pin-badge,
 .ql-privacy-badge {
   flex: none;
-  padding: 1px 6px;
+  padding: 1px 4px;
   border-radius: 999px;
   background: var(--accent-weak);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
   color: var(--accent);
-  font-size: 10px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
 }
 .ql-privacy-badge {
   background: color-mix(in srgb, var(--success, #16a34a) 16%, transparent);
@@ -949,14 +949,14 @@ onBeforeUnmount(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .ql-layout-group {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 4px;
   border-radius: var(--r-chip, 7px);
   border: 1px solid var(--line);
   background: var(--surface);
@@ -969,15 +969,15 @@ onBeforeUnmount(() => {
   gap: 4px;
   height: 24px;
   min-width: 24px;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: calc(var(--r-chip, 6px) - 1px);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-2);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .ql-chrome-text-btn,
@@ -1004,7 +1004,7 @@ onBeforeUnmount(() => {
   background: var(--accent-weak);
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
   color: var(--accent);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ql-pin-btn.is-pinned {
@@ -1038,9 +1038,9 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   margin-left: 4px;
-  padding-left: 6px;
+  padding-left: 4px;
   border-left: 1px solid var(--line);
 }
 
@@ -1054,7 +1054,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .ql-win-btn:hover {
@@ -1082,7 +1082,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 8px 12px;
   background: color-mix(in srgb, var(--warn, #d97706) 14%, var(--surface));
   border-bottom: 1px solid color-mix(in srgb, var(--warn, #d97706) 38%, var(--line));
   color: var(--text);
@@ -1092,25 +1092,25 @@ onBeforeUnmount(() => {
 .ql-guard-text {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-weight: 550;
+  gap: 4px;
+  font-weight: 500;
 }
 
 .ql-guard-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ql-guard-btn {
   height: 24px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -1138,7 +1138,7 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  gap: 2px;
+  gap: 4px;
   background: var(--line);
 }
 .ql-pane-grid.layout-single {
@@ -1201,7 +1201,7 @@ onBeforeUnmount(() => {
 }
 
 .ql-window-empty button {
-  padding: 6px 14px;
+  padding: 4px 12px;
   border-radius: var(--r-chip, 7px);
   border: 1px solid var(--line-strong);
   background: var(--surface-2);

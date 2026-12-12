@@ -135,11 +135,11 @@ async function disconnect({ provider, address }: MailAccount) {
 </template>
 
 <style scoped>
-.mail-provider-stack { display: flex; flex-direction: column; gap: 10px; }
+.mail-provider-stack { display: flex; flex-direction: column; gap: 8px; }
 .mail-row { flex-wrap: wrap; }
 .mail-address { overflow-wrap: anywhere; }
-.mail-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.mail-guide ol { margin: 4px 0 10px; padding-inline-start: 20px; list-style: decimal; font-size: 12px; line-height: 1.55; color: var(--w-text-2, var(--text-2)); }
+.mail-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.mail-guide ol { margin: 4px 0 8px; padding-inline-start: 20px; list-style: decimal; font-size: 12px; line-height: 1.55; color: var(--w-text-2, var(--text-2)); }
 .mail-guide li + li { margin-top: 4px; }
-.mail-form { display: grid; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--w-line, var(--line)); }
+.mail-form { display: grid; gap: 8px; padding: 12px 12px 12px; border-top: 1px solid var(--w-line, var(--line)); }
 </style>

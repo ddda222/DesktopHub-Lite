@@ -994,7 +994,7 @@ onBeforeUnmount(() => {
 .sticky-workspace {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-height: 0;
   color: var(--text);
 }
@@ -1002,7 +1002,7 @@ onBeforeUnmount(() => {
 .sticky-workspace.is-standalone {
   flex: 1 1 auto;
   height: 100%;
-  padding: 10px 14px 14px;
+  padding: 8px 12px 12px;
   background: var(--pane-surface, var(--surface));
 }
 
@@ -1042,7 +1042,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-bottom: 7px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -1061,7 +1061,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1084,7 +1084,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .cat-tab:hover {
@@ -1095,11 +1095,11 @@ onBeforeUnmount(() => {
 .cat-tab.is-active {
   background: var(--accent-weak);
   color: var(--accent);
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .cat-badge {
-  font-size: 10px;
+  font-size: 11px;
   opacity: 0.72;
 }
 
@@ -1111,7 +1111,7 @@ onBeforeUnmount(() => {
 .sticky-rename-input {
   height: 24px;
   width: 108px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid var(--accent);
   background: transparent;
@@ -1144,23 +1144,23 @@ onBeforeUnmount(() => {
 .view-seg {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .seg-tab {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   height: 22px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   border: 0;
   background: transparent;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .seg-tab:hover {
@@ -1175,7 +1175,7 @@ onBeforeUnmount(() => {
 }
 
 .seg-count {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-3);
 }
 
@@ -1186,7 +1186,7 @@ onBeforeUnmount(() => {
 .head-sep {
   width: 1px;
   height: 12px;
-  margin: 0 2px;
+  margin: 0 4px;
   background: var(--line-strong);
   opacity: 0.6;
 }
@@ -1196,15 +1196,15 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   height: 24px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   border: 0;
   background: transparent;
   color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 520;
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .pin-action-btn:hover {
@@ -1222,7 +1222,7 @@ onBeforeUnmount(() => {
   border: 0;
   background: transparent;
   color: var(--text-3);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .ghost-icon-btn:hover:not(:disabled) {
@@ -1242,7 +1242,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   min-height: 22px;
-  padding: 0 2px;
+  padding: 0 4px;
 }
 
 .meta-info {
@@ -1250,12 +1250,12 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .meta-text {
-  font-size: 11.5px;
-  font-weight: 450;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--text-3);
   letter-spacing: 0.01em;
   overflow: hidden;
@@ -1278,7 +1278,7 @@ onBeforeUnmount(() => {
 
 .save-dot {
   flex: none;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
   opacity: 0.75;
 }
@@ -1287,7 +1287,7 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .ghost-text-btn {
@@ -1295,15 +1295,15 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   height: 22px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   border: 0;
   background: transparent;
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .ghost-text-btn:hover:not(:disabled) {
@@ -1322,7 +1322,7 @@ onBeforeUnmount(() => {
 
 .ghost-text-btn.is-accent {
   color: var(--accent);
-  font-weight: 560;
+  font-weight: 500;
 }
 
 .ghost-text-btn.is-accent:hover:not(:disabled) {
@@ -1336,22 +1336,22 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: var(--r-chip, 6px);
   background: color-mix(in srgb, var(--warning, #f59e0b) 10%, transparent);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
 }
 
 .cycle-editor {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 8px 8px;
   border-radius: var(--r-tile, 8px);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface-2) 68%, transparent);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .cycle-row {
@@ -1365,7 +1365,7 @@ onBeforeUnmount(() => {
 .field-label {
   flex: none;
   color: var(--text-3);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .cat-manage-ops,
@@ -1379,13 +1379,13 @@ onBeforeUnmount(() => {
 
 .mode-pill {
   height: 22px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-2);
   font-size: 11px;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .mode-pill:hover {
@@ -1403,7 +1403,7 @@ onBeforeUnmount(() => {
 .mini-time,
 .mini-input {
   height: 24px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
   background: var(--pane-surface, var(--surface));
@@ -1432,7 +1432,7 @@ onBeforeUnmount(() => {
 .cycle-milestones {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .ms-list {
@@ -1445,12 +1445,12 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
+  padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: transparent;
   color: var(--text-2);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .ms-del {
@@ -1480,9 +1480,9 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--text-2);
   font-size: 11px;
-  font-weight: 520;
+  font-weight: 500;
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .sm-btn:hover:not(:disabled) {
@@ -1523,12 +1523,12 @@ onBeforeUnmount(() => {
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 0;
   background: transparent;
   color: var(--text-3);
   font-size: 11px;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .tiny-icon-btn:hover:not(:disabled) {
@@ -1555,8 +1555,8 @@ onBeforeUnmount(() => {
 .archive-bar {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 4px;
+  padding: 8px 8px;
   border-radius: var(--r-tile, 8px);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface-2) 68%, transparent);
@@ -1597,8 +1597,8 @@ onBeforeUnmount(() => {
 .keep-check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
+  gap: 4px;
+  font-size: 12px;
   color: var(--text-2);
   cursor: pointer;
 }
@@ -1628,9 +1628,9 @@ onBeforeUnmount(() => {
   max-height: 310px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-top: 2px;
-  padding-right: 2px;
+  gap: 4px;
+  padding-top: 4px;
+  padding-right: 4px;
 }
 
 .sticky-workspace.is-standalone .items-stage,
@@ -1652,17 +1652,17 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 9px 6px 9px 10px;
+  gap: 4px;
+  padding: 8px 4px 8px 8px;
   border: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
   border-radius: 0;
   background: transparent;
-  transition: background-color 140ms ease;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .sticky-workspace.is-standalone .note-row {
-  padding: 10px 6px 10px 10px;
+  padding: 8px 4px 8px 8px;
 }
 
 .note-row::before {
@@ -1672,10 +1672,10 @@ onBeforeUnmount(() => {
   top: 8px;
   bottom: 8px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--accent);
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity var(--dur-fast) var(--ease);
   pointer-events: none;
 }
 
@@ -1704,19 +1704,19 @@ onBeforeUnmount(() => {
 .item-index {
   flex: none;
   min-width: 20px;
-  padding-top: 2px;
+  padding-top: 4px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-3);
   text-align: right;
   user-select: none;
-  transition: color 140ms ease;
+  transition: color var(--dur-fast) var(--ease);
 }
 
 .note-row:focus-within .item-index {
   color: var(--accent);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .note-row.is-done .item-index {
@@ -1726,7 +1726,7 @@ onBeforeUnmount(() => {
 .item-check {
   width: 14px !important;
   height: 14px !important;
-  margin-top: 3px !important;
+  margin-top: 4px !important;
 }
 
 .item-input {
@@ -1739,7 +1739,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   resize: none;
   overflow-y: hidden;
@@ -1777,7 +1777,7 @@ onBeforeUnmount(() => {
   opacity: 0;
   overflow: hidden;
   pointer-events: none;
-  transition: opacity 140ms ease, max-width 160ms var(--ease-out), margin-left 160ms var(--ease-out);
+  transition: opacity var(--dur-fast) var(--ease), max-width var(--dur-fast) var(--ease-out), margin-left var(--dur-fast) var(--ease-out);
 }
 
 .note-row:focus-within .row-tools {
@@ -1811,8 +1811,8 @@ onBeforeUnmount(() => {
   box-shadow: none;
   background: transparent;
   color: var(--text-2);
-  font-size: 11.5px;
-  transition: border-color 120ms ease;
+  font-size: 12px;
+  transition: border-color var(--dur-fast) var(--ease);
 }
 
 .remark-input:focus,
@@ -1831,17 +1831,17 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 7px;
+  gap: 8px;
   height: 32px;
-  margin-top: 2px;
-  padding: 0 10px 0 12px;
+  margin-top: 4px;
+  padding: 0 8px 0 12px;
   border-radius: var(--r-chip, 6px);
   border: 0;
   background: transparent;
   color: var(--text-3);
   font-size: 12px;
-  font-weight: 480;
-  transition: color 120ms ease, background-color 120ms ease;
+  font-weight: 400;
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 
 .add-item-btn:hover {
@@ -1855,21 +1855,21 @@ onBeforeUnmount(() => {
   min-height: 176px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 2px;
+  gap: 4px;
+  padding-top: 4px;
 }
 
 .history-search {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   height: 28px;
   padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
   background: transparent;
   color: var(--text-3);
-  transition: border-color 120ms ease;
+  transition: border-color var(--dur-fast) var(--ease);
 }
 
 .history-search:focus-within {
@@ -1916,10 +1916,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 6px;
+  padding: 8px 4px;
   border-radius: var(--r-chip, 6px);
   cursor: pointer;
-  transition: background-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .archive-head:hover {
@@ -1930,12 +1930,12 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .archive-meta strong {
-  font-size: 12.5px;
-  font-weight: 560;
+  font-size: 13px;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1950,9 +1950,9 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   opacity: 0.72;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 
 .archive-head:hover .archive-ops {
@@ -1964,10 +1964,10 @@ onBeforeUnmount(() => {
   margin: 0 0 8px;
   padding: 4px 8px 4px 12px;
   border-left: 2px solid var(--line);
-  margin-left: 6px;
+  margin-left: 4px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   font-size: 12px;
   user-select: text;
   -webkit-user-select: text;
@@ -1976,7 +1976,7 @@ onBeforeUnmount(() => {
 
 .archive-items li {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   line-height: 1.5;
 }
 
@@ -2004,11 +2004,11 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .locked-meta strong {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -2026,7 +2026,7 @@ onBeforeUnmount(() => {
 .archive-readonly-list {
   list-style: none;
   margin: 0;
-  padding: 6px 0;
+  padding: 4px 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2050,8 +2050,8 @@ onBeforeUnmount(() => {
 }
 
 .readonly-note {
-  margin: 2px 0 0;
-  font-size: 11.5px;
+  margin: 4px 0 0;
+  font-size: 12px;
   color: var(--text-3);
 }
 

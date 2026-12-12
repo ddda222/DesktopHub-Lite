@@ -1046,9 +1046,9 @@ watch(() => state.ui.settingsOpen, open => {
 <style scoped>
 .data-storage { margin-bottom: 12px; }
 .storage-card {
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
 }
 .storage-head {
@@ -1063,13 +1063,13 @@ watch(() => state.ui.settingsOpen, open => {
   min-width: 180px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .data-path-box,
 .candidate-path {
   display: block;
-  padding: 7px 10px;
-  border-radius: 7px;
+  padding: 8px 8px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--surface);
   font-family: var(--font-mono);
@@ -1078,9 +1078,9 @@ watch(() => state.ui.settingsOpen, open => {
   overflow-wrap: anywhere;
 }
 .summary-line {
-  margin: 10px 0 0;
-  padding: 6px 10px;
-  border-radius: 7px;
+  margin: 8px 0 0;
+  padding: 4px 8px;
+  border-radius: 8px;
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: 12px;
@@ -1096,7 +1096,7 @@ watch(() => state.ui.settingsOpen, open => {
 .auto-migrated-banner {
   margin-top: 12px;
   padding: 12px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
   display: flex;
@@ -1114,7 +1114,7 @@ watch(() => state.ui.settingsOpen, open => {
 .upgrade-text strong { font-size: 13px; }
 .upgrade-text .hint { margin: 4px 0 0; }
 .storage-actions { margin-top: 12px; }
-.candidate-block { margin-top: 14px; }
+.candidate-block { margin-top: 12px; }
 .candidate-list {
   list-style: none;
   margin: 8px 0 0;
@@ -1126,7 +1126,7 @@ watch(() => state.ui.settingsOpen, open => {
 .candidate-item {
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--surface-2);
   display: flex;
   align-items: center;
@@ -1135,8 +1135,8 @@ watch(() => state.ui.settingsOpen, open => {
   flex-wrap: wrap;
 }
 .candidate-meta { flex: 1; min-width: 200px; }
-.candidate-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; font-size: 13px; }
-.candidate-counts { margin: 6px 0 0; }
+.candidate-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; font-size: 13px; }
+.candidate-counts { margin: 4px 0 0; }
 .candidate-confirm {
   flex: 1 0 100%;
   display: flex;
@@ -1144,8 +1144,8 @@ watch(() => state.ui.settingsOpen, open => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 8px 10px;
-  border-radius: 7px;
+  padding: 8px 8px;
+  border-radius: 8px;
   background: var(--danger-weak);
   border: 1px solid var(--danger);
   font-size: 12px;
@@ -1155,15 +1155,15 @@ watch(() => state.ui.settingsOpen, open => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .backup-head .field-label { margin: 0; }
 .migration-preview {
-  margin-top: 14px;
+  margin-top: 12px;
   padding: 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1171,9 +1171,9 @@ watch(() => state.ui.settingsOpen, open => {
 .migration-preview h5 { margin: 0 0 8px; font-size: 14px; }
 .migration-preview h5:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
 .restart-banner {
-  margin-top: 14px;
-  padding: 14px;
-  border-radius: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
   border: 1px solid var(--text);
   background: var(--surface-3);
   display: flex;

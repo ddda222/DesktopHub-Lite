@@ -148,7 +148,7 @@
 .island.variant-mecha.tucked { clip-path: none; }
 .island.variant-mecha:not(.expanded) .capsule-text { width: 100%; justify-content: space-between; padding: 0 calc(12px + var(--wing-pad-right, 0px)) 0 calc(12px + var(--wing-pad-left, 0px)); font-family: var(--font-mono); font-size: 12px; }
 .island .mecha-badge {
-  padding: 1px 5px; font-size: 10px; font-weight: 800; letter-spacing: .04em;
+  padding: 1px 5px; font-size: 11px; font-weight: 600; letter-spacing: .04em;
   background: var(--accent); color: #111318;
   clip-path: polygon(4px 0, 100% 0, 100% 100%, 0 100%, 0 4px);
 }
@@ -291,7 +291,7 @@
   background: var(--accent);
   color: #111318;
   border-color: var(--accent);
-  font-weight: 700;
+  font-weight: 600;
 }
 .island.variant-mecha .island-ctx-menu .island-ctx-item.is-active svg { color: #111318; }
 .island.variant-mecha .island-ctx-menu .island-ctx-item:focus-visible,
@@ -323,20 +323,20 @@
 .island.variant-pixel.tucked { clip-path: none; }
 .island.variant-pixel:not(.expanded) .capsule-text { width: 100%; justify-content: space-between; padding: 0 calc(11px + var(--wing-pad-right, 0px)) 0 calc(11px + var(--wing-pad-left, 0px)); font-family: var(--font-mono); font-size: 12px; }
 .island.variant-pixel:not(.expanded) .capsule-label {
-  padding: 1px 7px; background: #1c221e; border: 2px solid #0f0d1a; color: #bef264; font-weight: 700;
+  padding: 1px 7px; background: #1c221e; border: 2px solid #0f0d1a; color: #bef264; font-weight: 600;
 }
 .island.variant-pixel:not(.expanded) .capsule-project-name { color: #fef08a; }
 .island.variant-pixel:not(.expanded) .capsule-pulse-status { color: #86efac; }
 .island.variant-pixel:not(.expanded) .capsule-pulse-summary { color: #bef264; }
 .island.variant-pixel:not(.expanded) .capsule-prompt-tail { color: #fde047; }
-.island.variant-pixel:not(.expanded) .capsule-label.is-telemetry { padding: 1px 6px; font-size: 11.5px; }
+.island.variant-pixel:not(.expanded) .capsule-label.is-telemetry { padding: 1px 6px; font-size: 12px; }
 .island.variant-pixel:not(.expanded) .tel-seg:not(.is-thermal-alert) .tel-pre { color: #86efac; }
 .island.variant-pixel:not(.expanded) .tel-pre.accent { color: #facc15; }
 .island.variant-pixel:not(.expanded) .tel-seg:not(.level-warm):not(.level-hot) .tel-val { color: #bef264; }
 .island.variant-pixel:not(.expanded) .tel-bar-track,
 .island.variant-pixel:not(.expanded) .tel-pulse-bar { border-radius: 0; }
-.island .pixel-hp { color: #a3e635; font-size: 11px; font-weight: 700; }
-.island .pixel-lv { color: #facc15; font-size: 10px; font-weight: 700; }
+.island .pixel-hp { color: #a3e635; font-size: 11px; font-weight: 600; }
+.island .pixel-lv { color: #facc15; font-size: 11px; font-weight: 600; }
 .island.variant-pixel .grip {
   width: 34px; height: 4px; border-radius: 0;
   background: repeating-linear-gradient(90deg, #0f0d1a 0 6px, transparent 6px 10px); opacity: .75;
@@ -492,7 +492,7 @@
   background: #facc15;
   color: #0f0d1a;
   border-color: #0f0d1a;
-  font-weight: 700;
+  font-weight: 600;
 }
 .island.variant-pixel .island-ctx-menu .island-ctx-item svg { color: #a3e635; }
 .island.variant-pixel .island-ctx-menu .island-ctx-item:hover svg { color: #ffffff; }

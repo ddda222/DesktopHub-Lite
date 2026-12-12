@@ -2103,8 +2103,8 @@ function openDetectedUrl(url: string): void {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 4px;
+  padding: 4px 12px;
 }
 
 .management input:not([type]) {
@@ -2113,8 +2113,8 @@ function openDetectedUrl(url: string): void {
   color: var(--text);
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 5px;
-  padding: 5px 8px;
+  border-radius: 6px;
+  padding: 4px 8px;
 }
 
 .pop {
@@ -2139,7 +2139,7 @@ function openDetectedUrl(url: string): void {
 /* 顶部模式切换栏 */
 .mode-bar {
   flex: none;
-  padding: 6px 10px 0;
+  padding: 4px 8px 0;
 }
 
 .mode-seg {
@@ -2147,8 +2147,8 @@ function openDetectedUrl(url: string): void {
   isolation: isolate;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 3px;
+  gap: 4px;
+  padding: 4px;
   background: var(--well-bg);
   border: 1px solid var(--line);
   box-shadow: var(--well-shadow);
@@ -2160,9 +2160,9 @@ function openDetectedUrl(url: string): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   height: 24px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: var(--r-chip, 6px);
   font-size: var(--text-xs);
   font-weight: 500;
@@ -2197,7 +2197,7 @@ function openDetectedUrl(url: string): void {
 }
 
 .seg-count {
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 999px;
   background: var(--hover);
   color: var(--text-3);
@@ -2217,7 +2217,7 @@ function openDetectedUrl(url: string): void {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 
 .search {
@@ -2226,9 +2226,9 @@ function openDetectedUrl(url: string): void {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 30px;
-  padding: 0 9px;
+  padding: 0 8px;
   background: var(--well-bg);
   border: 1px solid transparent;
   border-radius: var(--r-chip, 8px);
@@ -2295,9 +2295,9 @@ function openDetectedUrl(url: string): void {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 30px;
-  padding: 0 9px;
+  padding: 0 8px;
   background: var(--tile-surface);
   box-shadow: var(--tile-shadow);
   border: 1px solid var(--line);
@@ -2338,9 +2338,9 @@ function openDetectedUrl(url: string): void {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 10px 8px;
-  padding: 6px 8px;
+  gap: 4px;
+  margin: 0 8px 8px;
+  padding: 4px 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-chip);
@@ -2377,8 +2377,8 @@ function openDetectedUrl(url: string): void {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
-  padding: 0 10px 6px;
+  gap: 4px 8px;
+  padding: 0 8px 4px;
 }
 
 .chips {
@@ -2456,7 +2456,7 @@ function openDetectedUrl(url: string): void {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-radius: var(--r-tile);
   user-select: none;
   transition: background var(--dur-fast) var(--ease);
@@ -2523,14 +2523,14 @@ function openDetectedUrl(url: string): void {
   overflow: hidden;
   background: var(--thumb-bg);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--text-2);
 }
 
 .color-swatch {
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.35);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
@@ -2541,14 +2541,14 @@ function openDetectedUrl(url: string): void {
   bottom: 1px;
   min-width: 13px;
   height: 13px;
-  padding: 0 3px;
+  padding: 0 4px;
   border-radius: 4px;
   background: var(--surface);
   border: 1px solid var(--line-strong);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 11px;
   text-align: center;
@@ -2557,13 +2557,13 @@ function openDetectedUrl(url: string): void {
 
 .smart-tag {
   flex: none;
-  padding: 0 5px;
+  padding: 0 4px;
   height: 16px;
   line-height: 16px;
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
   background: var(--accent-weak);
   color: var(--accent);
 }
@@ -2608,7 +2608,7 @@ function openDetectedUrl(url: string): void {
 .snippet-title-line {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .snippet-title-text {
@@ -2620,7 +2620,7 @@ function openDetectedUrl(url: string): void {
 
 .tag-dynamic {
   flex: none;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 4px;
   background: var(--accent-weak);
   color: var(--accent);
@@ -2631,9 +2631,9 @@ function openDetectedUrl(url: string): void {
 .row-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .row-meta-text {
@@ -2647,7 +2647,7 @@ function openDetectedUrl(url: string): void {
 
 .tag-missing {
   flex: none;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 4px;
   background: var(--danger-weak);
   color: var(--danger);
@@ -2658,7 +2658,7 @@ function openDetectedUrl(url: string): void {
 .row-actions {
   flex: none;
   display: flex;
-  gap: 2px;
+  gap: 4px;
   opacity: 0;
   visibility: hidden;
   transition: opacity var(--dur-fast) var(--ease);
@@ -2676,7 +2676,7 @@ function openDetectedUrl(url: string): void {
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--text-2);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -2739,7 +2739,7 @@ function openDetectedUrl(url: string): void {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 8px 10px 10px;
+  padding: 8px 8px 8px;
 }
 
 .detail-head {
@@ -2767,8 +2767,8 @@ function openDetectedUrl(url: string): void {
   align-items: center;
   gap: 4px;
   height: 26px;
-  padding: 0 8px 0 5px;
-  border-radius: 7px;
+  padding: 0 8px 0 4px;
+  border-radius: 8px;
   font-size: var(--text-sm);
   color: var(--text-2);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -2795,7 +2795,7 @@ function openDetectedUrl(url: string): void {
 .detail-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px;
+  padding: 8px;
   overflow-x: hidden;
   scrollbar-gutter: stable;
   background: var(--surface-2);
@@ -2809,8 +2809,8 @@ function openDetectedUrl(url: string): void {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding-right: 2px;
+  gap: 8px;
+  padding-right: 4px;
 }
 
 .snippet-field {
@@ -2833,7 +2833,7 @@ function openDetectedUrl(url: string): void {
 .snippet-input,
 .snippet-select {
   height: 30px;
-  padding: 0 9px;
+  padding: 0 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-chip);
@@ -2867,13 +2867,13 @@ function openDetectedUrl(url: string): void {
 .snippet-group-picker {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .pin-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: var(--text-xs);
   color: var(--text-2);
   cursor: pointer;
@@ -2895,12 +2895,12 @@ function openDetectedUrl(url: string): void {
 .var-hint {
   font-size: var(--text-xs);
   color: var(--text-3);
-  margin-right: 2px;
+  margin-right: 4px;
 }
 
 .var-chip {
   height: 22px;
-  padding: 0 7px;
+  padding: 0 8px;
   font-family: var(--font-mono);
   font-size: 11px;
 }
@@ -2910,7 +2910,7 @@ function openDetectedUrl(url: string): void {
   min-height: 74px;
   flex: 1 1 auto;
   resize: vertical;
-  padding: 8px 10px;
+  padding: 8px 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-card);
@@ -2931,8 +2931,8 @@ function openDetectedUrl(url: string): void {
 
 .var-preview {
   flex: none;
-  margin-top: 2px;
-  padding: 7px 9px;
+  margin-top: 4px;
+  padding: 8px 8px;
   background: var(--surface-2);
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-chip);
@@ -2941,7 +2941,7 @@ function openDetectedUrl(url: string): void {
 .var-preview-head {
   font-size: 11px;
   color: var(--accent);
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 
 .var-preview-body {
@@ -2963,7 +2963,7 @@ function openDetectedUrl(url: string): void {
 
 .preview-modes {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   margin-right: auto;
 }
 
@@ -2994,7 +2994,7 @@ function openDetectedUrl(url: string): void {
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;
-  padding: 10px 8px;
+  padding: 8px 8px;
 }
 .detail-body.code-body.no-wrap {
   overflow: auto;
@@ -3068,7 +3068,7 @@ function openDetectedUrl(url: string): void {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 26px 12px;
+  padding: 24px 12px;
   text-align: center;
   color: var(--text-3);
 }
@@ -3094,8 +3094,8 @@ function openDetectedUrl(url: string): void {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-top: 10px;
+  gap: 4px;
+  padding-top: 8px;
 }
 
 .spacer {
@@ -3181,7 +3181,7 @@ function openDetectedUrl(url: string): void {
   display: inline-flex;
   align-items: center;
   height: 18px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: 4px;
   background: var(--accent-weak);
   border: 1px solid var(--accent-weak);
@@ -3195,8 +3195,8 @@ function openDetectedUrl(url: string): void {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  margin-top: 5px;
+  gap: 4px;
+  margin-top: 4px;
 }
 
 .cred-copy-btn {
@@ -3214,7 +3214,7 @@ function openDetectedUrl(url: string): void {
   white-space: nowrap;
   touch-action: manipulation;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease), transform 140ms var(--ease-out);
+    color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
 }
 
 .cred-copy-btn:hover {
@@ -3248,8 +3248,8 @@ function openDetectedUrl(url: string): void {
 .kind-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 4px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-chip);
@@ -3261,7 +3261,7 @@ function openDetectedUrl(url: string): void {
   justify-content: center;
   gap: 4px;
   height: 24px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: calc(var(--r-chip) - 2px);
   font-size: var(--text-xs);
   font-weight: 500;
@@ -3269,7 +3269,7 @@ function openDetectedUrl(url: string): void {
   white-space: nowrap;
   touch-action: manipulation;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    transform 140ms var(--ease-out);
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .kind-switch-btn:hover {
@@ -3288,7 +3288,7 @@ function openDetectedUrl(url: string): void {
 }
 
 .snippet-inline-note {
-  margin-left: 6px;
+  margin-left: 4px;
   font-size: 11px;
   color: var(--accent);
 }
@@ -3301,7 +3301,7 @@ function openDetectedUrl(url: string): void {
 
 .password-input {
   width: 100%;
-  padding-right: 34px;
+  padding-right: 32px;
 }
 
 .pw-toggle {
@@ -3315,7 +3315,7 @@ function openDetectedUrl(url: string): void {
   color: var(--text-2);
   touch-action: manipulation;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    transform 140ms var(--ease-out);
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .pw-toggle:hover {
@@ -3335,7 +3335,7 @@ function openDetectedUrl(url: string): void {
 
 .cred-security-hint {
   margin: 0;
-  padding: 6px 8px;
+  padding: 4px 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-chip);
@@ -3365,7 +3365,7 @@ function openDetectedUrl(url: string): void {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 10px;
+  padding: 4px 8px;
   border-top: 1px solid var(--line);
   background: var(--pane-surface, var(--surface));
 }
@@ -3377,12 +3377,12 @@ function openDetectedUrl(url: string): void {
 .pager-controls {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 .pager-btn {
   min-width: 22px;
   height: 22px;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: var(--r-chip);
   border: 1px solid var(--line);
   background: var(--surface-2);
@@ -3415,9 +3415,9 @@ function openDetectedUrl(url: string): void {
 /* 底部提示 */
 .foot {
   flex: none;
-  padding: 5px 10px;
+  padding: 4px 8px;
   border-top: 1px solid var(--line);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
 }
 </style>

@@ -890,13 +890,13 @@ defineExpose({
 .appearance-clean {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .slider-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .slider-wrap.is-crystal-slider {
@@ -906,8 +906,8 @@ defineExpose({
 .crystal-optics-presets {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  padding: 2px 0 10px;
+  gap: 4px;
+  padding: 4px 0 8px;
   margin-bottom: 8px;
   border-bottom: 1px solid var(--w-line, var(--line));
 }
@@ -922,11 +922,11 @@ defineExpose({
   border: 1px solid var(--w-line, var(--line));
   background: color-mix(in srgb, var(--w-surface, var(--surface)) 72%, transparent);
   color: var(--w-text-2, var(--text-2));
-  font-size: 11.5px;
-  font-weight: 520;
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .crystal-preset-btn:hover:not(.is-active) {
@@ -946,14 +946,14 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 2px 0 10px;
+  padding: 4px 0 8px;
   margin-bottom: 8px;
   border-bottom: 1px solid var(--w-line, var(--line));
 }
 
 .crystal-backdrop-label {
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
   color: var(--w-text, var(--text));
   white-space: nowrap;
 }
@@ -961,8 +961,8 @@ defineExpose({
 .crystal-optics-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 16px;
-  padding: 2px 0 4px;
+  gap: 8px 16px;
+  padding: 4px 0 4px;
 }
 
 .crystal-optic-item {
@@ -980,7 +980,7 @@ defineExpose({
 }
 
 .crystal-optic-name {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--w-text-2, var(--text-2));
   white-space: nowrap;
@@ -1016,8 +1016,8 @@ defineExpose({
 .privacy-thin-bar {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 14px 8px;
+  gap: 8px;
+  padding: 4px 12px 8px;
   border-top: 1px solid var(--w-line, var(--line));
   background: color-mix(in srgb, var(--success) 7%, transparent);
   font-size: 11px;
@@ -1033,7 +1033,7 @@ defineExpose({
 }
 
 .sub-drawer {
-  padding: 8px 14px 10px;
+  padding: 8px 12px 8px;
   border-top: 1px solid var(--w-line, var(--line));
   background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
   display: flex;
@@ -1050,7 +1050,7 @@ defineExpose({
 }
 
 .sub-drawer-label {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--w-text-3, var(--text-3));
   white-space: nowrap;
 }
@@ -1059,11 +1059,11 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-top: 1px solid var(--w-line, var(--line));
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--danger);
 }
 
@@ -1071,8 +1071,8 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 14px 10px;
+  gap: 8px;
+  padding: 8px 12px 8px;
   border-top: 1px solid var(--w-line, var(--line));
   background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
   flex-wrap: wrap;
@@ -1081,7 +1081,7 @@ defineExpose({
 .peripheral-settings-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   flex: 1;
   min-width: 160px;
 }
@@ -1090,7 +1090,7 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid var(--w-line, var(--line));
   background: var(--w-surface, var(--surface));
@@ -1123,9 +1123,9 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   margin-top: 8px;
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--w-line, var(--line));
 }
 
@@ -1136,7 +1136,7 @@ defineExpose({
 
 .error-inline {
   margin-right: auto;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--danger);
 }
 

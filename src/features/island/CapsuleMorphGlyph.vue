@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
 .capsule-morph-glyph {
   flex: none;
   display: block;
-  transition: color 220ms ease;
+  transition: color var(--dur) var(--ease);
 }
 .glyph-stroke {
   opacity: 0;

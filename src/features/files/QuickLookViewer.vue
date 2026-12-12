@@ -1204,13 +1204,13 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
 }
 .ql-shell.is-compact .ql-header {
-  padding: 6px 10px;
+  padding: 4px 8px;
   gap: 8px;
 }
 
@@ -1229,14 +1229,14 @@ defineExpose({
   justify-content: center;
   min-width: 38px;
   height: 22px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
   background: var(--accent-weak);
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   letter-spacing: 0.04em;
 }
 
@@ -1248,14 +1248,14 @@ defineExpose({
 .ql-title-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
 .ql-filename {
   margin: 0;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.3;
   color: var(--text);
   overflow: hidden;
@@ -1267,13 +1267,13 @@ defineExpose({
   max-width: 100%;
   min-width: 0;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: var(--r-chip, 6px);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   text-overflow: ellipsis;
@@ -1290,20 +1290,20 @@ defineExpose({
   flex: none;
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 1px 4px;
   border-radius: 999px;
   background: var(--warning-weak, rgba(245, 158, 11, 0.16));
   color: var(--warning, #f59e0b);
-  font-size: 10.5px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .ql-submeta {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px 8px;
   font-size: 11px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
@@ -1313,14 +1313,14 @@ defineExpose({
   flex: none;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .ql-nav-group {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px;
+  padding: 4px;
   border-radius: var(--r-chip, 7px);
   border: 1px solid var(--line);
   background: var(--surface);
@@ -1340,20 +1340,20 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   border-radius: var(--r-chip, 7px);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text-2);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .ql-btn {
   height: 26px;
-  padding: 0 9px;
+  padding: 0 8px;
   white-space: nowrap;
 }
 .ql-btn:disabled {
@@ -1407,14 +1407,14 @@ defineExpose({
   background: var(--accent-weak);
   border-color: var(--accent);
   color: var(--accent);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ql-chip-danger {
   border-color: var(--danger);
   background: var(--danger-weak, rgba(239, 68, 68, 0.14));
   color: var(--danger);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ql-banner-row {
@@ -1423,7 +1423,7 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 12px;
+  padding: 4px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   font-size: 11px;
@@ -1441,7 +1441,7 @@ defineExpose({
 .ql-banner-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
 }
 
@@ -1449,7 +1449,7 @@ defineExpose({
 .ql-copied-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .ql-notice-pill {
@@ -1516,20 +1516,20 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   border-radius: 6px;
   border: 1px solid var(--ql-line-strong);
   background: var(--ql-bg);
   color: var(--ql-text-2);
   font-family: var(--font-sans);
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .ql-reader-btn {
   height: 28px;
-  padding: 0 11px;
+  padding: 0 12px;
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .ql-reader-btn-primary {
   background: var(--ql-accent);
@@ -1541,7 +1541,7 @@ defineExpose({
   height: 23px;
   padding: 0 8px;
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .ql-reader-chip:hover:not(:disabled),
 .ql-reader-btn:hover:not(:disabled):not(.ql-reader-btn-primary) {
@@ -1552,7 +1552,7 @@ defineExpose({
   background: var(--ql-accent-weak);
   border-color: var(--ql-accent);
   color: var(--ql-accent);
-  font-weight: 650;
+  font-weight: 600;
 }
 .ql-reader-chip:disabled {
   opacity: 0.45;
@@ -1564,14 +1564,14 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: 8px;
+  padding: 4px 12px;
   border-bottom: 1px solid var(--ql-line);
   background: var(--ql-surface);
 }
 
 .ql-subbar-label {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ql-text-2);
   font-variant-numeric: tabular-nums;
@@ -1589,7 +1589,7 @@ defineExpose({
 .ql-subbar-tools {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex: none;
 }
 
@@ -1637,14 +1637,14 @@ defineExpose({
   width: 100%;
   min-height: 0;
   margin: 0;
-  padding: 14px 18px;
+  padding: 12px 16px;
   border: 0;
   outline: none;
   resize: none;
   background: var(--ql-bg);
   color: var(--ql-text);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.68;
   tab-size: 2;
   user-select: text;
@@ -1663,13 +1663,13 @@ defineExpose({
 .ql-sheet-tab {
   flex: none;
   height: 23px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--ql-line-strong);
   background: var(--ql-bg);
   color: var(--ql-text-2);
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -1677,14 +1677,14 @@ defineExpose({
   background: var(--ql-accent-weak);
   border-color: var(--ql-accent);
   color: var(--ql-accent);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ql-sheet-search-box {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
@@ -1699,11 +1699,11 @@ defineExpose({
   outline: none;
   background: transparent;
   color: var(--ql-text);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .ql-match-count {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ql-accent);
   font-weight: 600;
   white-space: nowrap;
@@ -1726,7 +1726,7 @@ defineExpose({
 
 .ql-table th,
 .ql-table td {
-  padding: 6px 10px;
+  padding: 4px 8px;
   border-right: 1px solid var(--ql-line);
   border-bottom: 1px solid var(--ql-line);
   text-align: left;
@@ -1755,7 +1755,7 @@ defineExpose({
   z-index: 2;
   background: var(--ql-surface);
   color: var(--ql-text);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ql-table tr.is-header-row .ql-row-idx {
@@ -1768,7 +1768,7 @@ defineExpose({
 .ql-cell {
   cursor: pointer;
   color: var(--ql-text);
-  transition: background-color 100ms ease;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .ql-cell:hover {
@@ -1778,11 +1778,11 @@ defineExpose({
 .ql-cell.is-match {
   background: var(--ql-accent-weak);
   color: var(--ql-accent);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ql-cell.is-editing {
-  padding: 2px 4px;
+  padding: 4px 4px;
   background: var(--ql-bg);
 }
 
@@ -1790,7 +1790,7 @@ defineExpose({
   width: 100%;
   min-width: 80px;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 4px;
   border: 1.5px solid var(--ql-accent);
   border-radius: 4px;
   outline: none;
@@ -1806,7 +1806,7 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 12px;
+  padding: 4px 12px;
   border-top: 1px solid var(--ql-line);
   background: var(--ql-surface);
   font-size: 11px;
@@ -1819,15 +1819,15 @@ defineExpose({
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 22px 28px;
+  padding: 20px 28px;
   line-height: 1.75;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--ql-text);
   background: var(--ql-bg);
   user-select: text;
 }
 .ql-shell.is-compact .ql-doc-paper {
-  padding: 14px 16px;
+  padding: 12px 16px;
   font-size: 13px;
 }
 
@@ -1867,7 +1867,7 @@ defineExpose({
 
 .ql-doc-paper :deep(blockquote) {
   margin: 0.8em 0;
-  padding: 6px 12px;
+  padding: 4px 12px;
   border-left: 3px solid var(--ql-accent);
   background: var(--ql-surface);
   color: var(--ql-text-2);
@@ -1875,7 +1875,7 @@ defineExpose({
 }
 
 .ql-doc-paper :deep(code) {
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
   background: var(--ql-surface);
   color: var(--ql-text);
@@ -1900,19 +1900,19 @@ defineExpose({
   width: 100%;
   border-collapse: collapse;
   margin: 0.9em 0;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .ql-doc-paper :deep(th),
 .ql-doc-paper :deep(td) {
-  padding: 7px 10px;
+  padding: 8px 8px;
   border: 1px solid var(--ql-line-strong);
   text-align: left;
 }
 
 .ql-doc-paper :deep(th) {
   background: var(--ql-surface);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ql-doc-paper :deep(img) {
@@ -1926,7 +1926,7 @@ defineExpose({
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 10px 0;
+  padding: 8px 0;
   background: var(--ql-bg);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -1943,7 +1943,7 @@ defineExpose({
 .ql-code-lines li {
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr);
-  padding: 0 14px 0 6px;
+  padding: 0 12px 0 4px;
 }
 
 .ql-code-lines li:hover {
@@ -2043,7 +2043,7 @@ defineExpose({
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   padding: 28px 24px;
   text-align: center;
   color: var(--ql-text-2);
@@ -2051,14 +2051,14 @@ defineExpose({
 }
 
 .ql-empty-state strong {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--ql-text);
 }
 
 .ql-empty-state p {
   margin: 0;
   max-width: 440px;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -2078,31 +2078,31 @@ defineExpose({
 }
 
 .ql-meta-ext {
-  padding: 2px 8px;
+  padding: 4px 8px;
   border-radius: 6px;
   background: var(--ql-accent-weak);
   color: var(--ql-accent);
   font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .ql-meta-dl {
-  margin: 6px 0 4px;
+  margin: 4px 0 4px;
   width: min(440px, 100%);
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--ql-line);
   background: var(--ql-surface);
   text-align: left;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .ql-meta-dl > div {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
   gap: 8px;
-  padding: 3px 0;
+  padding: 4px 0;
 }
 
 .ql-meta-dl dt {
@@ -2121,7 +2121,7 @@ defineExpose({
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .ql-spinner {
@@ -2143,7 +2143,7 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 12px;
+  padding: 4px 12px;
   border-top: 1px solid var(--line);
   background: var(--surface-2);
   font-size: 11px;
@@ -2166,13 +2166,13 @@ defineExpose({
 
 .ql-kbd-hints kbd {
   display: inline-block;
-  padding: 1px 5px;
-  margin: 0 2px;
+  padding: 1px 4px;
+  margin: 0 4px;
   border-radius: 4px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 </style>

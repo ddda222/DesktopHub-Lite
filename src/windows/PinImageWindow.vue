@@ -507,7 +507,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(148, 163, 184, 0.42);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(0, 0, 0, 0.16);
   background: rgba(15, 23, 42, 0.08);
-  transition: opacity 140ms ease, border-color 140ms ease;
+  transition: opacity var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 
 .pin-frame.is-hovered {
@@ -566,7 +566,7 @@ onBeforeUnmount(() => {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -584,9 +584,9 @@ onBeforeUnmount(() => {
   transform: translateX(-50%) translateY(-4px);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   max-width: calc(100% - 28px);
-  padding: 3px 5px;
+  padding: 4px 4px;
   border-radius: 999px;
   background: rgba(15, 20, 28, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -596,7 +596,7 @@ onBeforeUnmount(() => {
   opacity: 0;
   pointer-events: none;
   cursor: default;
-  transition: opacity 150ms ease, transform 150ms ease;
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
 .pin-toolbar.is-visible {
@@ -616,7 +616,7 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .pin-tool-btn:hover:not(:disabled) {
@@ -631,7 +631,7 @@ onBeforeUnmount(() => {
 
 .pin-text-btn {
   width: auto;
-  padding: 0 7px;
+  padding: 0 8px;
 }
 
 .pin-tool-btn.is-active {
@@ -669,13 +669,13 @@ onBeforeUnmount(() => {
 
 .pin-op-btn {
   height: 20px;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 999px;
   color: #cbd5e1;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .pin-op-btn:hover {
@@ -701,9 +701,9 @@ onBeforeUnmount(() => {
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   max-width: calc(100% - 28px);
-  padding: 4px 8px 4px 10px;
+  padding: 4px 8px 4px 8px;
   border-radius: 999px;
   background: rgba(127, 29, 29, 0.88);
   border: 1px solid rgba(252, 165, 165, 0.35);

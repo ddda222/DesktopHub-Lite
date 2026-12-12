@@ -18,8 +18,8 @@
   --r-card: 12px;
   --r-tile: 10px;
   --r-chip: 8px;
-  --dur-fast: 110ms;
-  --dur: 155ms;
+  --dur-fast: 120ms;
+  --dur: 200ms;
   --btn-press-transform: scale(0.975);
   --panel-enter-y: 4px;
   --panel-enter-dur: 145ms;
@@ -2007,7 +2007,7 @@
   border: 0;
   border-radius: 9999px;
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
   color: #5b6678;
 }
 

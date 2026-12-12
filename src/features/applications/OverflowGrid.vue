@@ -75,7 +75,7 @@ async function launch(id: string): Promise<void> {
   max-height: 460px;
   display: flex;
   flex-direction: column;
-  padding: 10px;
+  padding: 8px;
   background: var(--pop-bg);
   border: 1px solid var(--pop-border);
   border-radius: var(--r-card);
@@ -84,7 +84,7 @@ async function launch(id: string): Promise<void> {
 
 .menu-title {
   flex: none;
-  padding: 2px 4px 8px;
+  padding: 4px 4px 8px;
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
@@ -100,13 +100,13 @@ async function launch(id: string): Promise<void> {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   align-content: start;
-  gap: 5px;
+  gap: 4px;
 }
 
 .ov-grid.is-icon-only {
   grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
   grid-auto-rows: 40px;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ov-grid::-webkit-scrollbar {
@@ -115,7 +115,7 @@ async function launch(id: string): Promise<void> {
 
 .ov-grid::-webkit-scrollbar-thumb {
   background: var(--line-strong);
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 .ov-grid::-webkit-scrollbar-track {
@@ -129,9 +129,9 @@ async function launch(id: string): Promise<void> {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 6px 4px;
+  padding: 4px 4px;
   border-radius: var(--r-tile, 8px);
-  transition: background var(--dur, 150ms) var(--ease);
+  transition: background var(--dur var(--ease), var(--dur-fast)) var(--ease);
 }
 
 .ov-grid.is-icon-only .ov-item {
@@ -164,7 +164,7 @@ async function launch(id: string): Promise<void> {
   place-items: center;
   border-radius: var(--r-chip, 6px);
   color: #fff;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
@@ -177,7 +177,7 @@ async function launch(id: string): Promise<void> {
 }
 
 .ov-broken {
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 1.2;
   color: var(--danger, #e23b3b);
 }
@@ -201,7 +201,7 @@ async function launch(id: string): Promise<void> {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 18px 0 12px;
+  padding: 16px 0 12px;
   font-size: var(--text-sm);
   color: var(--text-3);
 }

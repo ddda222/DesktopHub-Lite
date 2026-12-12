@@ -951,7 +951,7 @@ function openPackSettings(): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 2px 0 4px;
+  padding: 4px 0 4px;
 }
 
 .console-subtabs {
@@ -960,9 +960,9 @@ function openPackSettings(): void {
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 9px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--surface-2);
 }
@@ -970,14 +970,14 @@ function openPackSettings(): void {
 .subtab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 24px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 11.5px;
-  font-weight: 550;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-2);
-  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .subtab-btn:hover {
@@ -987,7 +987,7 @@ function openPackSettings(): void {
 .subtab-btn.is-active {
   background: var(--surface);
   color: var(--accent);
-  font-weight: 650;
+  font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
@@ -1000,15 +1000,15 @@ function openPackSettings(): void {
   gap: 4px;
   height: 24px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text-2);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .btn-inline:hover:not(:disabled) {
   background: var(--hover);
@@ -1070,7 +1070,7 @@ function openPackSettings(): void {
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
 .icon-action:hover:not(:disabled) {
   background: var(--hover);
@@ -1092,19 +1092,19 @@ function openPackSettings(): void {
 }
 
 .risk-tag {
-  padding: 0 5px;
+  padding: 0 4px;
   height: 16px;
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
 }
 .kind-tag {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--text-3);
 }
@@ -1116,9 +1116,9 @@ function openPackSettings(): void {
 .run-focus {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 9px 10px;
-  border-radius: 10px;
+  gap: 4px;
+  padding: 8px 8px;
+  border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
 }
@@ -1130,17 +1130,17 @@ function openPackSettings(): void {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 8px;
+  gap: 4px 8px;
 }
 .run-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: 1 1 160px;
   min-width: 0;
 }
 .run-title strong {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -1167,11 +1167,11 @@ function openPackSettings(): void {
 .run-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
 }
 .run-time {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1181,10 +1181,10 @@ function openPackSettings(): void {
   display: inline-flex;
   align-items: center;
   height: 18px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
   background: var(--accent-weak);
   color: var(--accent);
 }
@@ -1203,21 +1203,21 @@ function openPackSettings(): void {
 .pack-stepper {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin: 2px 0;
+  gap: 4px;
+  margin: 4px 0;
   padding: 0;
   list-style: none;
 }
 .step-item {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 6px;
+  gap: 4px;
+  padding: 4px 4px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--text) 4%, transparent);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .step-dot {
   width: 6px;
@@ -1256,9 +1256,9 @@ function openPackSettings(): void {
 .run-summary-card {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 8px;
-  border-radius: 7px;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--text) 4.5%, transparent);
   border: 1px solid var(--line);
   font-size: 11px;
@@ -1275,11 +1275,11 @@ function openPackSettings(): void {
 }
 .summary-badge {
   flex: none;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   background: var(--accent-weak);
   color: var(--accent);
 }
@@ -1343,7 +1343,7 @@ function openPackSettings(): void {
 .log-box {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 .log-toggle {
   display: flex;
@@ -1351,12 +1351,12 @@ function openPackSettings(): void {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 4px 6px;
+  padding: 4px 4px;
   border: 0;
   border-radius: 6px;
   background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--text-3);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
   text-align: left;
 }
@@ -1376,23 +1376,23 @@ function openPackSettings(): void {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
 }
 .log-count svg {
-  transition: transform 150ms ease;
+  transition: transform var(--dur-fast) var(--ease);
 }
 .log-count svg.rotated {
   transform: rotate(180deg);
 }
 .log {
   margin: 0;
-  padding: 6px 7px;
+  padding: 4px 8px;
   max-height: 120px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--text) 6%, transparent);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--text-2);
   white-space: pre-wrap;
@@ -1404,7 +1404,7 @@ function openPackSettings(): void {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 4px 0 10px;
+  padding: 4px 0 8px;
   border-bottom: 1px solid var(--line);
 }
 .adb-main {
@@ -1416,7 +1416,7 @@ function openPackSettings(): void {
 .adb-device {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
 }
@@ -1434,7 +1434,7 @@ function openPackSettings(): void {
   background: var(--danger);
 }
 .device-text {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1445,7 +1445,7 @@ function openPackSettings(): void {
   color: var(--text-3);
 }
 .device-text code {
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .device-select {
   flex: 1;
@@ -1462,7 +1462,7 @@ function openPackSettings(): void {
   display: inline-flex;
   align-items: center;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--surface-2);
@@ -1479,7 +1479,7 @@ function openPackSettings(): void {
 .port-box input {
   width: 54px;
   border: 0;
-  padding: 0 2px;
+  padding: 0 4px;
   background: transparent;
   color: var(--text);
   font-size: 11px;
@@ -1489,7 +1489,7 @@ function openPackSettings(): void {
 .adb-note {
   margin: 0;
   padding-left: 12px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1500,7 +1500,7 @@ function openPackSettings(): void {
 }
 .adb-note.is-mono {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-2);
 }
 .spin {
@@ -1520,7 +1520,7 @@ function openPackSettings(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 2px 4px;
+  padding: 4px 4px 4px;
 }
 .section-head h3 {
   margin: 0;
@@ -1532,15 +1532,15 @@ function openPackSettings(): void {
 .text-action {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   height: 22px;
-  padding: 0 6px;
+  padding: 0 4px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--text-2);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   cursor: pointer;
 }
 .text-action:hover:not(:disabled) {
@@ -1549,7 +1549,7 @@ function openPackSettings(): void {
 }
 
 .empty-hint {
-  margin: 6px 2px;
+  margin: 4px 4px;
   font-size: 11px;
   color: var(--text-3);
 }
@@ -1562,11 +1562,11 @@ function openPackSettings(): void {
 .script-row {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 7px 4px;
+  gap: 4px;
+  padding: 8px 4px;
   border-top: 1px solid var(--line);
   border-radius: 6px;
-  transition: background-color 120ms ease;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 .script-row:first-child {
   border-top-color: transparent;
@@ -1578,7 +1578,7 @@ function openPackSettings(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .script-info {
@@ -1586,16 +1586,16 @@ function openPackSettings(): void {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .script-name-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 .script-name-row strong {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
@@ -1607,7 +1607,7 @@ function openPackSettings(): void {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
   min-width: 0;
   overflow: hidden;
@@ -1619,7 +1619,7 @@ function openPackSettings(): void {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px;
+  font-size: 11px;
 }
 .pre-frag {
   flex: none;
@@ -1628,15 +1628,15 @@ function openPackSettings(): void {
 .script-ops {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
 }
 .script-secondary {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   opacity: 0.72;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 .script-row:hover .script-secondary,
 .script-row:focus-within .script-secondary {
@@ -1649,8 +1649,8 @@ function openPackSettings(): void {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 5px 8px;
-  border-radius: 7px;
+  padding: 4px 8px;
+  border-radius: 8px;
   background: var(--surface-2);
   font-size: 11px;
   color: var(--text-2);
@@ -1663,11 +1663,11 @@ function openPackSettings(): void {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .confirm-files {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1684,10 +1684,10 @@ function openPackSettings(): void {
 .editor {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 9px 10px;
-  margin-bottom: 6px;
-  border-radius: 9px;
+  gap: 8px;
+  padding: 8px 8px;
+  margin-bottom: 4px;
+  border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
 }
@@ -1704,13 +1704,13 @@ function openPackSettings(): void {
 .editor .field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 10.5px;
+  gap: 4px;
+  font-size: 11px;
   color: var(--text-2);
 }
 .field-row {
   display: flex;
-  gap: 6px;
+  gap: 4px;
 }
 .field-row .field {
   flex: 1;
@@ -1719,7 +1719,7 @@ function openPackSettings(): void {
 .editor input,
 .editor select {
   height: 26px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -1742,14 +1742,14 @@ function openPackSettings(): void {
 }
 .editor-note {
   margin: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.45;
   color: var(--text-3);
 }
 .editor-actions {
   display: flex;
-  gap: 6px;
-  padding-top: 2px;
+  gap: 4px;
+  padding-top: 4px;
 }
 
 /* ---------- P3 底部单行页脚 ---------- */
@@ -1757,15 +1757,15 @@ function openPackSettings(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   margin-top: 4px;
-  padding: 8px 2px 0;
+  padding: 8px 4px 0;
   border-top: 1px solid var(--line);
 }
 .toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   border: 0;
   padding: 0;
   background: transparent;
@@ -1784,10 +1784,10 @@ function openPackSettings(): void {
 .config-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   max-width: 65%;
-  padding: 3px 6px;
+  padding: 4px 4px;
   border: 0;
   border-radius: 6px;
   background: transparent;

@@ -107,26 +107,26 @@ function keydown(event: KeyboardEvent): void {
 <style scoped>
 .file-preview { color: var(--text); padding: 4px 0; }
 header, footer, footer > div { display: flex; align-items: center; gap: 8px; }
-header { padding-bottom: 14px; }
+header { padding-bottom: 12px; }
 header > span { margin-left: auto; font-size: 11px; color: var(--text-2); }
-kbd { font: inherit; font-size: 10px; color: var(--text-2); border: 1px solid var(--line); border-radius: var(--r-chip); padding: 2px 4px; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; padding: 6px 9px; border-radius: var(--r-chip); border: 1px solid var(--line); background: var(--surface-2); font-size: 12px; transition: background 120ms ease, border-color 120ms ease; }
-.back { padding-left: 5px; }
+kbd { font: inherit; font-size: 11px; color: var(--text-2); border: 1px solid var(--line); border-radius: var(--r-chip); padding: 4px 4px; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; padding: 4px 8px; border-radius: var(--r-chip); border: 1px solid var(--line); background: var(--surface-2); font-size: 12px; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.back { padding-left: 4px; }
 button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
 button:focus-visible, pre:focus-visible, .image-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .image-canvas:focus-visible { outline-offset: -2px; }
-.file-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 12px; }
+.file-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .file-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: var(--r-tile); background: var(--surface-2); color: var(--accent); }
 .file-heading > div { min-width: 0; }
-h2 { font-size: 14px; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
-.file-heading p { font-size: 11px; color: var(--text-2); margin: 3px 0 0; }
+h2 { font-size: 13px; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+.file-heading p { font-size: 11px; color: var(--text-2); margin: 4px 0 0; }
 .text-content, .preview-placeholder { border: 1px solid var(--line); border-radius: var(--r-tile); background: var(--surface-2); }
-.text-content { max-height: 220px; min-height: 100px; overflow: auto; margin: 0; padding: 14px; font: 12px/1.75 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.text-content { max-height: 220px; min-height: 100px; overflow: auto; margin: 0; padding: 12px; font: 12px/1.75 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .image-header { gap: 12px; padding: 0 0 12px; min-height: 52px; }
 .image-header .back { width: 32px; height: 32px; flex: none; padding: 0; }
 .image-heading { flex: 1; min-width: 0; }
 .image-heading h2 { font-weight: 600; user-select: text; }
-.image-heading p { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 3px 0 0; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.image-heading p { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0 0; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .image-heading p span + span::before { content: '·'; margin-right: 8px; color: var(--text-3); }
 .image-header kbd { flex: none; }
 .image-viewer { border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; background: var(--surface-2); }
@@ -137,11 +137,11 @@ h2 { font-size: 14px; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
 .actual-size img { max-width: none; max-height: none; }
 .image-toolbar { min-height: 40px; padding: 4px 8px 4px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); background: var(--surface-2); }
 .image-toolbar > span { font-size: 11px; color: var(--text-2); }
-.view-modes { display: flex; gap: 2px; }
-.view-modes button { min-height: 28px; padding: 4px 10px; color: var(--text-2); background: transparent; font-size: 11px; }
+.view-modes { display: flex; gap: 4px; }
+.view-modes button { min-height: 28px; padding: 4px 8px; color: var(--text-2); background: transparent; font-size: 11px; }
 .view-modes button[aria-pressed='true'] { background: var(--accent-weak); border-color: var(--accent); color: var(--text); font-weight: 600; }
 .image-actions { margin-top: 12px; padding: 0; border: 0; gap: 8px; }
-.image-actions button { min-height: 34px; padding: 6px 10px; white-space: nowrap; }
+.image-actions button { min-height: 34px; padding: 4px 8px; white-space: nowrap; }
 .image-actions .info-toggle { padding-left: 0; background: transparent; color: var(--text-2); }
 .image-actions .info-toggle[aria-expanded='true'] { color: var(--text); }
 .image-actions .location-action { background: var(--surface-2); }
@@ -155,13 +155,13 @@ h2 { font-size: 14px; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
 .image-details p { margin: 8px 0 0; }
 .image-error { min-height: 252px; padding: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; font-size: 12px; color: var(--text-2); }
 .image-error strong { font-size: 13px; color: var(--text); }
-.preview-placeholder { min-height: 140px; padding: 18px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; text-align: center; font-size: 12px; color: var(--text-2); }
+.preview-placeholder { min-height: 140px; padding: 16px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; text-align: center; font-size: 12px; color: var(--text-2); }
 .preview-placeholder p { margin: 0; line-height: 1.7; }
 .preview-error { color: var(--danger); }
 .notice, .file-location { color: var(--text-2); font-size: 11px; line-height: 1.6; margin: 8px 0; }
 .file-location { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; }
 .file-path { margin: 0; max-height: 6.4em; overflow-wrap: anywhere; user-select: text; color: var(--text); }
-footer { flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+footer { flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
 footer > span { color: var(--text-2); font-size: 11px; }
 footer > div { flex-wrap: wrap; margin-left: auto; }
 </style>

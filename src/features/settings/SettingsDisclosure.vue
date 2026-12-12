@@ -75,7 +75,7 @@ function toggle(): void {
   border-radius: var(--bench-radius, 10px);
   background: var(--w-surface, var(--surface));
   overflow: hidden;
-  transition: border-color 140ms ease;
+  transition: border-color var(--dur-fast) var(--ease);
 }
 
 .settings-disclosure.is-open {
@@ -85,7 +85,7 @@ function toggle(): void {
 .disclosure-trigger {
   width: 100%;
   min-height: 44px;
-  padding: 8px 14px;
+  padding: 8px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -95,7 +95,7 @@ function toggle(): void {
   cursor: pointer;
   background: transparent;
   border: 0;
-  transition: background 120ms ease;
+  transition: background var(--dur-fast) var(--ease);
 }
 
 .disclosure-trigger:hover {
@@ -113,20 +113,20 @@ function toggle(): void {
 .disclosure-title-row {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
 
 .disclosure-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--w-text, var(--text));
 }
 
 .disclosure-badge {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 1px 6px;
+  padding: 1px 4px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--w-accent, var(--accent)) 32%, transparent);
   background: color-mix(in srgb, var(--w-accent, var(--accent)) 12%, transparent);
@@ -153,7 +153,7 @@ function toggle(): void {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--w-text-2, var(--text-2));
-  padding: 2px 7px;
+  padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid var(--w-line, var(--line));
   background: var(--w-well, var(--well-bg));
@@ -169,7 +169,7 @@ function toggle(): void {
   width: 20px;
   height: 20px;
   color: var(--w-text-3, var(--text-3));
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms ease;
+  transition: transform var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .disclosure-chevron.is-rotated {
@@ -178,7 +178,7 @@ function toggle(): void {
 }
 
 .disclosure-panel {
-  padding: 10px 14px 12px;
+  padding: 8px 12px 12px;
   border-top: 1px solid var(--w-line, var(--line));
 }
 

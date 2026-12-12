@@ -418,10 +418,10 @@ defineExpose({
 
 <style scoped>
 .orca-sync-err {
-  margin: 0 14px 10px;
+  margin: 0 12px 8px;
 }
 .orca-accounts-panel {
-  padding: 10px 14px 12px;
+  padding: 8px 12px 12px;
   border-top: 1px solid var(--w-line, var(--line));
   background: color-mix(in srgb, var(--w-well, var(--well-bg)) 50%, transparent);
   display: flex;
@@ -437,17 +437,17 @@ defineExpose({
 }
 .orca-accounts-toolbar > .hint { flex: 1; min-width: 180px; }
 .orca-accounts-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
-.orca-accounts-list { display: flex; flex-direction: column; gap: 6px; }
+.orca-accounts-list { display: flex; flex-direction: column; gap: 4px; }
 .orca-account-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 11px;
+  gap: 8px;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--w-line, var(--line));
   background: var(--w-surface, var(--surface));
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 .orca-account-row:hover { border-color: var(--w-line-strong, var(--line-strong)); }
 .orca-account-row.is-tracked {
@@ -462,11 +462,11 @@ defineExpose({
   accent-color: var(--w-accent, var(--accent));
   cursor: pointer;
 }
-.orca-account-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.orca-account-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.orca-account-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.orca-account-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .orca-account-email {
-  font-size: 12.5px;
-  font-weight: 550;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--w-text, var(--text));
   overflow-wrap: anywhere;
 }
@@ -485,7 +485,7 @@ defineExpose({
   font-variant-numeric: tabular-nums;
 }
 .orca-accounts-empty {
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px dashed var(--w-line-strong, var(--line-strong));
   background: var(--w-surface, var(--surface));

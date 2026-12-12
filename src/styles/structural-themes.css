@@ -86,7 +86,7 @@
   background: var(--danger);
   border-color: var(--danger);
   color: var(--danger-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 /* 琥珀重工所有带 clip-path 切角的交互控件统一用内描边呈现无障碍焦点环，防止 outline 被斜角裁掉 */
 :root[data-theme='mecha'] .audio-mixer .output-devices .device-chip:focus-visible,
@@ -347,7 +347,7 @@
 }
 :root[data-theme='mecha'] .mail-panel button.copied,
 :root[data-theme='mecha'] .mail-panel button.copied:hover:enabled {
-  background: var(--accent); color: #111318; border-color: var(--accent); font-weight: 700;
+  background: var(--accent); color: #111318; border-color: var(--accent); font-weight: 600;
 }
 :root[data-theme='mecha'] .mail-panel button:disabled {
   opacity: 0.5;
@@ -499,7 +499,7 @@
   background: #7f1d1d; color: #fee2e2; border-color: #0f0d1a;
 }
 :root[data-theme='pixel'] .audio-mixer .sound-profiles .profile-del.is-confirm {
-  background: #ef4444; color: #ffffff; border-color: #0f0d1a; font-weight: 700;
+  background: #ef4444; color: #ffffff; border-color: #0f0d1a; font-weight: 600;
 }
 :root[data-theme='pixel'] .audio-mixer .output-devices .device-chip:hover:not(.active):not(:disabled) {
   background: #5b5282; color: #ffffff;
@@ -509,7 +509,7 @@
 :root[data-theme='pixel'] .audio-mixer .muted .mute,
 :root[data-theme='pixel'] .audio-mixer .save-profile button,
 :root[data-theme='pixel'] .translation-panel .primary {
-  background: var(--accent); color: #0f0d1a; font-weight: 700;
+  background: var(--accent); color: #0f0d1a; font-weight: 600;
 }
 :root[data-theme='pixel'] .audio-mixer .output-devices .device-chip.active .dev-dot {
   border-radius: 0; background: #0f0d1a; box-shadow: none;
@@ -610,7 +610,7 @@
 }
 :root[data-theme='pixel'] .pop .btn-primary:not(:disabled),
 :root[data-theme='pixel'] .pop .create-snippet-btn:not(:disabled) {
-  background: var(--accent); color: #0f0d1a; font-weight: 700;
+  background: var(--accent); color: #0f0d1a; font-weight: 600;
 }
 :root[data-theme='pixel'] .pop .btn:disabled,
 :root[data-theme='pixel'] .pop .btn-primary:disabled,
@@ -621,7 +621,7 @@
   border-radius: 0; border: 2px dashed #0f0d1a; background: #141915;
 }
 :root[data-theme='pixel'] .pop .tag-dynamic {
-  border-radius: 0; background: #facc15; color: #0f0d1a; font-weight: 700;
+  border-radius: 0; background: #facc15; color: #0f0d1a; font-weight: 600;
 }
 /* 像素掌机：通用开关、剪贴板分页条与近期面板统一 0px 硬边框与 3D 实体按键 */
 :root[data-theme='pixel'] .motion-switch {
@@ -654,7 +654,7 @@
   background: #5b5282; color: #ffffff;
 }
 :root[data-theme='pixel'] .pop .pager-btn.is-on:not(:disabled) {
-  background: var(--accent); color: #0f0d1a; border-color: #0f0d1a; font-weight: 700; box-shadow: 0 1px 0 #0f0d1a;
+  background: var(--accent); color: #0f0d1a; border-color: #0f0d1a; font-weight: 600; box-shadow: 0 1px 0 #0f0d1a;
 }
 :root[data-theme='pixel'] .pop .pager-btn:disabled {
   background: #232036; color: #7e8a80; border-color: #161426; box-shadow: none; opacity: 0.56; cursor: not-allowed; transform: none;
@@ -724,7 +724,7 @@
 }
 :root[data-theme='pixel'] .pack-console .btn-primary,
 :root[data-theme='pixel'] .pack-console .btn-run {
-  border-radius: 0; border: 2px solid #0f0d1a; font-weight: 700;
+  border-radius: 0; border: 2px solid #0f0d1a; font-weight: 600;
 }
 :root[data-theme='pixel'] .pack-console .btn-primary:not(:disabled),
 :root[data-theme='pixel'] .pack-console .btn-run:not(.is-remote):not(:disabled) {
@@ -787,7 +787,7 @@
   background: #5b5282; color: #ffffff;
 }
 :root[data-theme='pixel'] .ocr-panel .ocr-btn-primary:not(:disabled) {
-  background: var(--accent); color: #0f0d1a; font-weight: 700;
+  background: var(--accent); color: #0f0d1a; font-weight: 600;
 }
 :root[data-theme='pixel'] .ocr-panel .ocr-btn-primary:hover:not(:disabled) {
   background: var(--accent-hover); color: #0f0d1a; border-color: #0f0d1a;
@@ -816,7 +816,7 @@
 }
 :root[data-theme='pixel'] .mail-panel button.copied,
 :root[data-theme='pixel'] .mail-panel button.copied:hover:enabled {
-  background: var(--accent); color: #0f0d1a; border-color: #0f0d1a; font-weight: 700; box-shadow: 0 2px 0 #0f0d1a;
+  background: var(--accent); color: #0f0d1a; border-color: #0f0d1a; font-weight: 600; box-shadow: 0 2px 0 #0f0d1a;
 }
 :root[data-theme='pixel'] .mail-panel button:disabled {
   background: #232036; color: #7e8a80; border-color: #161426; box-shadow: none; opacity: 0.56;
@@ -848,7 +848,7 @@
 }
 :root[data-theme='pixel'] .approval .allow:not(:disabled),
 :root[data-theme='pixel'] .question-form .submit:not(:disabled) {
-  background: var(--accent); color: #0f0d1a; font-weight: 700;
+  background: var(--accent); color: #0f0d1a; font-weight: 600;
 }
 :root[data-theme='pixel'] .approval .allow:hover:enabled,
 :root[data-theme='pixel'] .question-form .submit:hover:enabled {

@@ -282,7 +282,7 @@ const showFooterPrimarySubmit = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
 }
 
 .step-pills {
@@ -297,12 +297,12 @@ const showFooterPrimarySubmit = computed(() => {
   align-items: center;
   gap: 4px;
   min-height: 24px;
-  padding: 2px 8px;
+  padding: 4px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-chip);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .step-pill.is-done {
@@ -326,16 +326,16 @@ const showFooterPrimarySubmit = computed(() => {
 
 .question-stage {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   max-height: 260px;
-  padding-right: 2px;
+  padding-right: 4px;
 }
 
 .question-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
 }
 
 .question-tags {
@@ -348,7 +348,7 @@ const showFooterPrimarySubmit = computed(() => {
 .q-tag {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 1px 4px;
   border-radius: var(--r-chip);
   border: 1px solid var(--line);
   background: var(--surface-2);
@@ -357,7 +357,7 @@ const showFooterPrimarySubmit = computed(() => {
 }
 
 .skip-inline-btn {
-  padding: 2px 7px;
+  padding: 4px 8px;
   border: 1px solid var(--line);
   border-radius: var(--r-chip);
   font-size: 11px;
@@ -372,9 +372,9 @@ const showFooterPrimarySubmit = computed(() => {
 
 .question-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.45;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--text);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -383,7 +383,7 @@ const showFooterPrimarySubmit = computed(() => {
 
 .question-detail {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--text-2);
   overflow-wrap: anywhere;
@@ -393,7 +393,7 @@ const showFooterPrimarySubmit = computed(() => {
 
 .options-list {
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 
 .option-btn {
@@ -401,13 +401,13 @@ const showFooterPrimarySubmit = computed(() => {
   align-items: flex-start;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-tile);
   background: var(--surface-2);
   color: var(--text);
   text-align: left;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .option-btn:hover:enabled {
@@ -431,7 +431,7 @@ const showFooterPrimarySubmit = computed(() => {
   flex: none;
   width: 16px;
   height: 16px;
-  margin-top: 2px;
+  margin-top: 4px;
   border: 1.5px solid var(--line-strong);
   border-radius: 50%;
   background: var(--surface-3);
@@ -450,7 +450,7 @@ const showFooterPrimarySubmit = computed(() => {
 
 .option-content {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   flex: 1;
 }
@@ -459,7 +459,7 @@ const showFooterPrimarySubmit = computed(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
 }
 
 .option-label {
@@ -472,19 +472,19 @@ const showFooterPrimarySubmit = computed(() => {
 .rec-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0 6px;
+  padding: 0 4px;
   height: 17px;
   border-radius: var(--r-chip);
   background: var(--accent);
   color: var(--accent-text);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   flex: none;
 }
 
 .option-desc {
   display: block;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.4;
   color: var(--text-2);
   overflow-wrap: anywhere;
@@ -494,19 +494,19 @@ const showFooterPrimarySubmit = computed(() => {
 .custom-reply-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .custom-input {
   flex: 1;
   min-width: 0;
   height: 32px;
-  padding: 4px 9px;
+  padding: 4px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-chip);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .custom-input:focus-visible {
@@ -524,7 +524,7 @@ const showFooterPrimarySubmit = computed(() => {
   background: var(--accent);
   color: var(--accent-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .inline-send-btn:hover:enabled {
@@ -536,7 +536,7 @@ const showFooterPrimarySubmit = computed(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
@@ -544,11 +544,11 @@ const showFooterPrimarySubmit = computed(() => {
 .delegate-btn {
   margin-inline-end: auto;
   min-height: 28px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: var(--r-chip);
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .delegate-btn:hover:enabled {
@@ -557,7 +557,7 @@ const showFooterPrimarySubmit = computed(() => {
 }
 
 .progress-text {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -570,7 +570,7 @@ const showFooterPrimarySubmit = computed(() => {
   background: var(--accent);
   color: var(--accent-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .submit-btn:hover:enabled {

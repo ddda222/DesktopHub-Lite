@@ -702,7 +702,7 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
 .bp-marks { fill:none; stroke:#fde047; stroke-width:1.1px; opacity:.88; }
 .bp-ruler { fill:none; stroke:rgba(224, 242, 254, .62); stroke-width:1px; }
 .bp-ruler.is-line { stroke:#fde047; stroke-dasharray:4 3; stroke-width:1.2px; }
-.bp-dim { fill:#fde047; font-family:var(--font-mono); font-size:9px; font-weight:700; letter-spacing:.08em; }
+.bp-dim { fill:#fde047; font-family:var(--font-mono); font-size:11px; font-weight:600; letter-spacing:.08em; }
 .neon-tube { fill:none; stroke-width:1.1px; stroke-dasharray:18 6; opacity:.72; }
 .neon-line { fill:none; stroke-width:2.2px; stroke-linecap:round; }
 /* 单路径边缘微呼吸高光：按主题语义色适配，仅驱动 stroke-dashoffset 与 opacity */

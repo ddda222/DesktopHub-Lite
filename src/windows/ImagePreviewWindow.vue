@@ -170,11 +170,11 @@ function keydown(event: KeyboardEvent): void {
 .image-preview-window { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); color: var(--text); container-type: inline-size; }
 .viewer-header, .viewer-footer { display: flex; flex: none; align-items: center; gap: 12px; padding: 12px 16px; }
 .viewer-header { min-height: 64px; border-bottom: 1px solid var(--line); user-select: none; }
-.image-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); }
+.image-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 8px; background: var(--surface-2); color: var(--text-2); }
 .image-heading { flex: 1; min-width: 0; }
 .image-heading h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 1.5; }
-.image-heading p { margin: 2px 0 0; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+.image-heading p { margin: 4px 0 0; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; border-radius: 8px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: .45; cursor: default; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -192,9 +192,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .viewer-footer { min-height: 56px; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); }
 .move-hint { font-size: 11px; color: var(--text-2); }
 .viewer-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.zoom-control { display: flex; align-items: center; padding: 2px; border-radius: 10px; background: var(--surface-2); }
+.zoom-control { display: flex; align-items: center; padding: 4px; border-radius: 8px; background: var(--surface-2); }
 .zoom-control button { width: 28px; min-height: 28px; padding: 0; font-size: 16px; }
-.zoom-value { display: flex; align-items: center; gap: 2px; padding-right: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.zoom-value { display: flex; align-items: center; gap: 4px; padding-right: 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .zoom-value input { width: 42px; padding: 4px 0; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: right; font-size: 12px; appearance: textfield; }
 .zoom-value input::-webkit-inner-spin-button, .zoom-value input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .zoom-value span { color: var(--text-2); }
