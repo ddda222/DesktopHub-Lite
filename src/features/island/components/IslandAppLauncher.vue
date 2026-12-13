@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import type { HubApp } from '@/lib/desktop/types'
 import { vGsapHover, vGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import { iconFor } from '@/store'
 import type { AppDragState } from '../composables/useAppDragReorder'
+
+// 延迟加载桌面文件视图，既保持应用页首帧轻量化，也兼容离线单测的隔离编译沙盒。
+const DesktopFilesTab = defineAsyncComponent(() => import('./DesktopFilesTab.vue'))
 
 export interface AppCategoryItem {
   id: string
@@ -36,6 +39,10 @@ const props = defineProps<{
   crystal?: boolean
   /** 是否减弱动效（药丸改为即时定位，不做滑行）。 */
   reducedMotion?: boolean
+  /** 跨分类搜索命中的优先推荐分类 ID（供分类条高亮引导）。 */
+  matchedCategoryId?: string | null
+  /** 当前是否处于应用搜索激活态（用于按需显示跨分类高亮与原分类角标）。 */
+  searchActive?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -49,7 +56,53 @@ const emit = defineEmits<{
   tileClick: [appId: string, event: MouseEvent]
 }>()
 
+const activeTab = ref<'apps' | 'files'>('apps')
 const appNameTip = ref<{ text: string; x: number; y: number } | null>(null)
+
+const isSearchActive = computed(() =>
+  props.searchActive !== undefined ? props.searchActive : Boolean(props.modelValue.trim())
+)
+
+const categoryNameMap = computed(() => {
+  const map = new Map<string, string>()
+  for (const cat of props.categories) {
+    map.set(cat.id, cat.name)
+  }
+  return map
+})
+
+const searchMatchedCategoryIds = computed(() => {
+  const set = new Set<string>()
+  if (!isSearchActive.value) return set
+  if (props.matchedCategoryId) set.add(props.matchedCategoryId)
+  for (const app of props.filteredApps) {
+    if (app.categoryId) set.add(app.categoryId)
+  }
+  return set
+})
+
+function isCategorySearchMatched(categoryId: string): boolean {
+  if (!isSearchActive.value || categoryId === props.activeCategoryId) return false
+  if (props.matchedCategoryId === categoryId) return true
+  if (categoryId === 'all') return false
+  return searchMatchedCategoryIds.value.has(categoryId)
+}
+
+function isPrimaryMatchedCategory(categoryId: string): boolean {
+  return isSearchActive.value && categoryId !== props.activeCategoryId && props.matchedCategoryId === categoryId
+}
+
+function cardCategoryLabel(app: HubApp): string {
+  if (!isSearchActive.value) return ''
+  if (!app.categoryId || app.categoryId === 'all') return ''
+  if (app.categoryId === props.activeCategoryId) return ''
+  return categoryNameMap.value.get(app.categoryId) ?? ''
+}
+
+function switchTab(tab: 'apps' | 'files'): void {
+  if (activeTab.value === tab) return
+  activeTab.value = tab
+}
 
 const categoriesNav = ref<HTMLElement | null>(null)
 /** 分类共享滑行药丸：translate3d + 宽高插值，240ms 强缓出，纯 GPU 合成。 */
@@ -84,7 +137,17 @@ function scheduleGlide(): void {
 
 watch(() => props.activeCategoryId, () => nextTick(scheduleGlide))
 watch(() => props.categories, () => nextTick(scheduleGlide))
-watch(() => props.expanded, visible => { if (visible) nextTick(scheduleGlide) })
+watch(() => props.expanded, visible => { if (visible && activeTab.value === 'apps') nextTick(scheduleGlide) })
+watch(activeTab, tab => {
+  if (tab === 'files') {
+    hideAppNameTip()
+    emit('closeContextMenu')
+    props.bindAppSearchEl(null)
+    props.bindAppGridEl(null)
+  } else {
+    nextTick(scheduleGlide)
+  }
+})
 
 function showAppNameTip(app: HubApp, event: MouseEvent | FocusEvent): void {
   if (props.showAppNames) return
@@ -162,7 +225,28 @@ defineExpose({ hideAppNameTip })
 <template>
   <div class="applications">
     <div class="app-toolbar">
-      <div class="app-search-box">
+      <div class="launcher-mode-seg" role="tablist" aria-label="应用面板视图切换">
+        <button
+          v-gsap-press="actionTapPose"
+          type="button"
+          role="tab"
+          class="launcher-mode-btn"
+          :class="{ 'is-active': activeTab === 'apps' }"
+          :aria-selected="activeTab === 'apps'"
+          @click="switchTab('apps')"
+        >应用</button>
+        <button
+          v-gsap-press="actionTapPose"
+          type="button"
+          role="tab"
+          class="launcher-mode-btn"
+          :class="{ 'is-active': activeTab === 'files' }"
+          :aria-selected="activeTab === 'files'"
+          @click="switchTab('files')"
+        >桌面文件</button>
+      </div>
+
+      <div v-if="activeTab === 'apps'" class="app-search-box">
         <Icon name="search" :size="13" />
         <input
           :ref="el => bindAppSearchEl(el as HTMLInputElement | null)"
@@ -170,7 +254,7 @@ defineExpose({ hideAppNameTip })
           type="text"
           spellcheck="false"
           autocomplete="off"
-          placeholder="打字筛选应用，回车启动首项…"
+          placeholder="筛选应用 / 拼音，回车启动…"
           aria-label="筛选应用"
           @input="onSearchInput"
           @keydown.enter.prevent="emit('launchFirst')"
@@ -185,91 +269,110 @@ defineExpose({ hideAppNameTip })
           <Icon name="close" :size="12" />
         </button>
       </div>
+      <div v-else class="launcher-files-hint">
+        <span>当前用户桌面 · 自动过滤快捷方式</span>
+      </div>
     </div>
-    <nav
-      ref="categoriesNav"
-      class="categories"
-      :class="{ 'is-glide-ready': crystal && glide.ready && !reducedMotion }"
-      aria-label="应用分类"
-    >
-      <span
-        v-if="crystal && glide.ready && !reducedMotion"
-        class="categories-glide"
-        :class="{ 'is-ready': glide.ready }"
-        :style="{ transform: `translate3d(${glide.x}px, ${glide.y}px, 0)`, width: `${glide.w}px`, height: `${glide.h}px` }"
-        aria-hidden="true"
-      />
-      <button
-        v-for="category in categories"
-        :key="category.id"
-        v-gsap-press="actionTapPose"
-        type="button"
-        :class="{ selected: activeCategoryId === category.id }"
-        :aria-pressed="activeCategoryId === category.id"
-        @click="emit('selectCategory', category.id)"
-      >{{ category.name }}</button>
-    </nav>
-    <div v-if="!filteredApps.length" class="empty-guide-card" role="status">
-      <span class="empty-guide-icon" aria-hidden="true">
-        <Icon :name="modelValue ? 'search' : 'grid'" :size="20" />
-      </span>
-      <strong class="empty-guide-title">{{ modelValue ? '未找到匹配的应用' : '当前分类暂无应用' }}</strong>
-      <p class="empty-guide-desc">
-        {{ modelValue ? '尝试缩短搜索关键词，或清空筛选查看全部分类。' : '在应用管理中添加常用软件、目录或网址，展开灵动岛即可一键启动。' }}
-      </p>
-      <button
-        v-gsap-press="actionTapPose"
-        type="button"
-        class="empty-guide-cta"
-        @click="modelValue ? emit('update:modelValue', '') : emit('openAppsSettings')"
+
+    <template v-if="activeTab === 'apps'">
+      <nav
+        ref="categoriesNav"
+        class="categories"
+        :class="{ 'is-glide-ready': crystal && glide.ready && !reducedMotion }"
+        aria-label="应用分类"
       >
-        <Icon :name="modelValue ? 'close' : 'plus'" :size="13" />
-        <span>{{ modelValue ? '清空筛选' : '添加常用应用' }}</span>
-      </button>
-    </div>
-    <div
+        <span
+          v-if="crystal && glide.ready && !reducedMotion"
+          class="categories-glide"
+          :class="{ 'is-ready': glide.ready }"
+          :style="{ transform: `translate3d(${glide.x}px, ${glide.y}px, 0)`, width: `${glide.w}px`, height: `${glide.h}px` }"
+          aria-hidden="true"
+        />
+        <button
+          v-for="category in categories"
+          :key="category.id"
+          v-gsap-press="actionTapPose"
+          type="button"
+          :class="{
+            selected: activeCategoryId === category.id,
+            'is-search-match': isCategorySearchMatched(category.id),
+            'is-primary-match': isPrimaryMatchedCategory(category.id)
+          }"
+          :aria-pressed="activeCategoryId === category.id"
+          @click="emit('selectCategory', category.id)"
+        >
+          <span v-if="isCategorySearchMatched(category.id)" class="category-match-dot" aria-hidden="true" />
+          <span>{{ category.name }}</span>
+        </button>
+      </nav>
+      <div v-if="!filteredApps.length" class="empty-guide-card" role="status">
+        <span class="empty-guide-icon" aria-hidden="true">
+          <Icon :name="modelValue ? 'search' : 'grid'" :size="20" />
+        </span>
+        <strong class="empty-guide-title">{{ modelValue ? '未找到匹配的应用' : '当前分类暂无应用' }}</strong>
+        <p class="empty-guide-desc">
+          {{ modelValue ? '尝试缩短搜索关键词或拼音首字母，或清空筛选查看全部分类。' : '在应用管理中添加常用软件、目录或网址，展开灵动岛即可一键启动。' }}
+        </p>
+        <button
+          v-gsap-press="actionTapPose"
+          type="button"
+          class="empty-guide-cta"
+          @click="modelValue ? emit('update:modelValue', '') : emit('openAppsSettings')"
+        >
+          <Icon :name="modelValue ? 'close' : 'plus'" :size="13" />
+          <span>{{ modelValue ? '清空筛选' : '添加常用应用' }}</span>
+        </button>
+      </div>
+      <div
+        v-else
+        :ref="el => bindAppGridEl(el as HTMLElement | null)"
+        class="app-grid scroll-y"
+        :class="{ 'with-names': showAppNames, 'is-reordering': appDrag.active }"
+        @scroll.passive="onGridScroll"
+      >
+        <button
+          v-for="app in filteredApps"
+          :key="app.id"
+          v-gsap-hover="appDrag.active ? undefined : actionHoverPose"
+          v-gsap-press="appDrag.active ? undefined : tileTapPose"
+          :data-app-id="app.id"
+          draggable="false"
+          class="app-tile"
+          :class="{
+            'is-broken': !!app.broken,
+            'is-draggable': canDragApps,
+            'is-drag-source': appDrag.active && appDrag.appId === app.id,
+            'is-drag-over-before': appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'before',
+            'is-drag-over-after': appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'after'
+          }"
+          type="button"
+          :aria-label="app.broken ? `${app.name}（目标已失效）` : app.name"
+          @pointerdown="emit('tilePointerDown', $event, app)"
+          @lostpointercapture="emit('tileLostPointerCapture', $event)"
+          @mouseenter="showAppNameTip(app, $event)"
+          @mouseleave="hideAppNameTip"
+          @focus="showAppNameTip(app, $event)"
+          @blur="hideAppNameTip"
+          @dragstart.prevent
+          @click="emit('tileClick', app.id, $event)"
+        >
+          <span v-if="cardCategoryLabel(app)" class="app-cat-badge" aria-hidden="true">{{ cardCategoryLabel(app) }}</span>
+          <span v-if="app.broken" class="broken-dot" aria-hidden="true" />
+          <img v-if="iconFor(app.target)" :src="iconFor(app.target)" alt="" draggable="false" />
+          <span v-else class="fallback" :style="{ background: app.color }">{{ app.initials }}</span>
+          <span v-if="showAppNames" class="app-name is-inline">{{ app.name }}</span>
+        </button>
+      </div>
+    </template>
+    <DesktopFilesTab
       v-else
-      :ref="el => bindAppGridEl(el as HTMLElement | null)"
-      class="app-grid scroll-y"
-      :class="{ 'with-names': showAppNames, 'is-reordering': appDrag.active }"
-      @scroll.passive="onGridScroll"
-    >
-      <button
-        v-for="app in filteredApps"
-        :key="app.id"
-        v-gsap-hover="appDrag.active ? undefined : actionHoverPose"
-        v-gsap-press="appDrag.active ? undefined : tileTapPose"
-        :data-app-id="app.id"
-        draggable="false"
-        class="app-tile"
-        :class="{
-          'is-broken': !!app.broken,
-          'is-draggable': canDragApps,
-          'is-drag-source': appDrag.active && appDrag.appId === app.id,
-          'is-drag-over-before': appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'before',
-          'is-drag-over-after': appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'after'
-        }"
-        type="button"
-        :aria-label="app.broken ? `${app.name}（目标已失效）` : app.name"
-        @pointerdown="emit('tilePointerDown', $event, app)"
-        @lostpointercapture="emit('tileLostPointerCapture', $event)"
-        @mouseenter="showAppNameTip(app, $event)"
-        @mouseleave="hideAppNameTip"
-        @focus="showAppNameTip(app, $event)"
-        @blur="hideAppNameTip"
-        @dragstart.prevent
-        @click="emit('tileClick', app.id, $event)"
-      >
-        <span v-if="app.broken" class="broken-dot" aria-hidden="true" />
-        <img v-if="iconFor(app.target)" :src="iconFor(app.target)" alt="" draggable="false" />
-        <span v-else class="fallback" :style="{ background: app.color }">{{ app.initials }}</span>
-        <span v-if="showAppNames" class="app-name is-inline">{{ app.name }}</span>
-      </button>
-    </div>
+      :action-tap-pose="actionTapPose"
+      :reduced-motion="reducedMotion"
+    />
   </div>
   <Teleport v-if="ghostTarget" :to="ghostTarget">
     <div
-      v-if="expanded && appDrag.active"
+      v-if="expanded && activeTab === 'apps' && appDrag.active"
       class="app-drag-ghost"
       :style="{ left: `${appDrag.ghostX}px`, top: `${appDrag.ghostY}px` }"
       aria-hidden="true"
@@ -281,7 +384,7 @@ defineExpose({ hideAppNameTip })
   </Teleport>
   <Teleport to="body">
     <div
-      v-if="appNameTip && !showAppNames"
+      v-if="appNameTip && !showAppNames && activeTab === 'apps'"
       class="app-name-tip"
       :style="{ left: `${appNameTip.x}px`, top: `${appNameTip.y}px` }"
       aria-hidden="true"
@@ -290,6 +393,79 @@ defineExpose({ hideAppNameTip })
 </template>
 
 <style scoped>
+.app-toolbar {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.launcher-mode-seg {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 3px;
+  border-radius: var(--r-tile, 8px);
+  background: var(--well-bg);
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
+}
+
+.launcher-mode-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--r-chip, 6px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.launcher-mode-btn:hover:not(.is-active) {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.launcher-mode-btn.is-active {
+  background: var(--tile-surface);
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  box-shadow: var(--seg-thumb-shadow, 0 1px 2px rgb(0 0 0 / 0.14));
+}
+
+.launcher-mode-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.launcher-files-hint {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 32px;
+  padding: 0 4px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.launcher-files-hint span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .categories {
   position: relative;
 }
@@ -297,6 +473,164 @@ defineExpose({ hideAppNameTip })
 .categories button {
   position: relative;
   z-index: 1;
+  gap: 5px;
+}
+
+:global(.island) .categories button.is-search-match {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text);
+}
+
+:global(.island) .categories button.is-primary-match {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--line));
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-weight: 600;
+}
+
+:global(:root[data-theme='crystal']) :global(.island) .categories button.is-search-match {
+  border-color: rgba(50, 145, 255, 0.42);
+  background: rgba(50, 145, 255, 0.12);
+  color: var(--text);
+}
+
+:global(:root[data-theme='crystal']) :global(.island) .categories button.is-primary-match {
+  border-color: rgba(50, 145, 255, 0.65);
+  background: rgba(50, 145, 255, 0.2);
+  color: var(--accent-ink, #1d4ed8);
+  font-weight: 600;
+}
+
+:global(.island.variant-pixel) .categories button.is-search-match {
+  border-color: #facc15;
+  color: #fef08a;
+}
+
+:global(.island.variant-blueprint) .categories button.is-search-match {
+  border-style: solid;
+  border-color: #fde047;
+  color: #fde047;
+}
+
+:global(.island.variant-neon) .categories button.is-search-match {
+  border-color: #00f0ff;
+  color: #00f0ff;
+}
+
+.category-match-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+}
+
+.app-cat-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 2;
+  max-width: calc(100% - 10px);
+  height: 12px;
+  padding: 0 3px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line-strong));
+  background: var(--surface);
+  color: var(--accent-ink, var(--accent));
+  font-size: 8.5px;
+  font-weight: 600;
+  line-height: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
+}
+
+/* ==================== 特色主题细分适配（8 主题对比度与线条质感） ==================== */
+:global(.island.variant-pixel) .launcher-mode-seg {
+  border-radius: 0;
+  border: 2px solid #0f0d1a;
+  background: #252e27;
+}
+
+:global(.island.variant-pixel) .launcher-mode-btn {
+  border-radius: 0;
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+}
+
+:global(.island.variant-pixel) .launcher-mode-btn.is-active {
+  background: #facc15;
+  color: #0f0d1a;
+  border-color: #0f0d1a;
+  box-shadow: none;
+}
+
+:global(.island.variant-pixel) .app-cat-badge {
+  border-radius: 0;
+  background: #0f0d1a;
+  color: #facc15;
+  border-color: #facc15;
+}
+
+:global(.island.variant-blueprint) .launcher-mode-seg {
+  border-radius: 1px;
+  border: 1px dashed rgba(186, 230, 253, 0.45);
+  background: rgba(8, 33, 63, 0.65);
+}
+
+:global(.island.variant-blueprint) .launcher-mode-btn {
+  border-radius: 1px;
+  font-family: var(--font-mono);
+}
+
+:global(.island.variant-blueprint) .launcher-mode-btn.is-active {
+  background: #fde047;
+  color: #092241;
+  border-color: #fef08a;
+  box-shadow: none;
+}
+
+:global(.island.variant-blueprint) .app-cat-badge {
+  border-radius: 1px;
+  background: #08203e;
+  color: #fde047;
+  border-color: rgba(253, 224, 71, 0.72);
+}
+
+:global(.island.variant-mecha) .launcher-mode-seg {
+  border-radius: 3px;
+}
+
+:global(.island.variant-mecha) .launcher-mode-btn {
+  border-radius: 2px;
+  font-family: var(--font-mono);
+}
+
+:global(.island.variant-mecha) .launcher-mode-btn.is-active {
+  background: var(--accent);
+  color: #111318;
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+:global(.island.variant-neon) .launcher-mode-seg {
+  border-radius: 9px;
+  border-color: rgba(255, 43, 214, 0.34);
+  background: rgba(16, 8, 30, 0.78);
+}
+
+:global(.island.variant-neon) .launcher-mode-btn.is-active {
+  background: linear-gradient(90deg, rgba(255, 43, 214, 0.36), rgba(0, 240, 255, 0.24));
+  color: #ffffff;
+  border-color: #00f0ff;
+}
+
+:global(:root[data-theme='crystal']) .launcher-mode-btn.is-active {
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--accent-ink, #1d4ed8);
+  border-color: rgba(50, 145, 255, 0.34);
 }
 
 /* 分类共享滑行药丸：仅 transform/width/height 变化，240ms 强缓出，GPU 合成不触发重绘。 */

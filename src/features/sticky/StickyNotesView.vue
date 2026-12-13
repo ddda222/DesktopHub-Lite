@@ -74,8 +74,14 @@ const keepUnfinished = ref(false)
 const archiving = ref(false)
 const historyQuery = ref('')
 const expandedArchiveIds = ref<Set<string>>(new Set())
+const expandedHistoryNoteIds = ref<Set<string>>(new Set())
 const confirmDeleteArchiveId = ref<string | null>(null)
 const openNoteItemIds = ref<Set<string>>(new Set())
+
+// 根容器与列表 DOM 引用，用于浮层菜单边界自适应及拖拽排序命中检测
+const workspaceRef = ref<HTMLElement | null>(null)
+const numberedListRef = ref<HTMLOListElement | null>(null)
+const rowMenuRef = ref<HTMLElement | null>(null)
 
 // 类别管理内联状态
 const addingCategory = ref(false)
@@ -406,6 +412,298 @@ function toggleItemNote(id: string): void {
   openNoteItemIds.value = next
 }
 
+function toggleHistoryNoteExpand(key: string): void {
+  const next = new Set(expandedHistoryNoteIds.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedHistoryNoteIds.value = next
+}
+
+/** 格式化历史便签条目的紧凑时间戳（MM/DD HH:MM）。 */
+function formatItemTimestamp(item: StickyNoteItem): string {
+  const ts = item.updatedAt || item.createdAt
+  if (!ts || ts <= 0) return ''
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return ''
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${m}/${day} ${hh}:${mm}`
+}
+
+/* ---------- 条目行菜单（⋯ 按钮 + 右键菜单，自适应边界） ---------- */
+
+interface StickyRowMenuState {
+  itemId: string
+  index: number
+  left: number
+  top: number
+  fromButton: boolean
+}
+
+const rowMenu = ref<StickyRowMenuState | null>(null)
+
+const activeRowMenuIndex = computed<number>(() => {
+  if (!rowMenu.value || !activeCategory.value) return -1
+  return activeCategory.value.items.findIndex(it => it.id === rowMenu.value?.itemId)
+})
+
+const activeRowMenuItem = computed<StickyNoteItem | null>(() => {
+  if (activeRowMenuIndex.value < 0 || !activeCategory.value) return null
+  return activeCategory.value.items[activeRowMenuIndex.value] ?? null
+})
+
+function closeRowMenu(): void {
+  rowMenu.value = null
+}
+
+function openRowMenuAt(
+  idx: number,
+  item: StickyNoteItem,
+  clientX: number,
+  clientY: number,
+  anchorBtn: HTMLElement | null
+): void {
+  const wsEl = workspaceRef.value
+  if (!wsEl) return
+  const wsRect = wsEl.getBoundingClientRect()
+  const btnRect = anchorBtn?.getBoundingClientRect() ?? null
+  const estWidth = 136
+  const estHeight = 148
+  const rawLeft = btnRect ? btnRect.right - wsRect.left - estWidth : clientX - wsRect.left + 2
+  const rawTop = btnRect ? btnRect.bottom - wsRect.top + 4 : clientY - wsRect.top + 2
+
+  rowMenu.value = {
+    itemId: item.id,
+    index: idx,
+    left: Math.max(6, Math.min(rawLeft, Math.max(6, wsRect.width - estWidth - 6))),
+    top: Math.max(6, Math.min(rawTop, Math.max(6, wsRect.height - estHeight - 6))),
+    fromButton: Boolean(anchorBtn)
+  }
+
+  void nextTick(() => {
+    const menuEl = rowMenuRef.value
+    const curWs = workspaceRef.value
+    if (!menuEl || !curWs || !rowMenu.value) return
+    const curWsRect = curWs.getBoundingClientRect()
+    const menuRect = menuEl.getBoundingClientRect()
+    const paneRect = curWs.closest('.feature-pane')?.getBoundingClientRect() ?? null
+    const menuW = menuRect.width || estWidth
+    const menuH = menuRect.height || estHeight
+
+    // 水平边界夹紧（右边缘对齐按钮或跟随光标，不超出工作区左右边界）
+    const preferredLeft = btnRect
+      ? btnRect.right - curWsRect.left - menuW
+      : clientX - curWsRect.left + 2
+    const clampedLeft = Math.max(6, Math.min(preferredLeft, Math.max(6, curWsRect.width - menuW - 6)))
+
+    // 垂直边界夹紧：同时受工作区、外层滚动面板与窗口视口底边约束，确保绝不超出面板底部
+    const visibleTop = Math.max(6, (paneRect ? paneRect.top : 0) - curWsRect.top + 6)
+    const visibleBottom =
+      Math.min(
+        curWsRect.bottom,
+        paneRect ? paneRect.bottom : window.innerHeight,
+        window.innerHeight
+      ) -
+      curWsRect.top -
+      6
+
+    const belowTop = btnRect ? btnRect.bottom - curWsRect.top + 4 : clientY - curWsRect.top + 2
+    let nextTop = belowTop
+    if (belowTop + menuH > visibleBottom) {
+      const aboveTop = btnRect
+        ? btnRect.top - curWsRect.top - menuH - 4
+        : clientY - curWsRect.top - menuH - 2
+      nextTop = aboveTop >= visibleTop ? aboveTop : Math.max(visibleTop, visibleBottom - menuH)
+    }
+    const clampedTop = Math.max(visibleTop, Math.min(nextTop, Math.max(visibleTop, visibleBottom - menuH)))
+
+    rowMenu.value = {
+      ...rowMenu.value,
+      left: clampedLeft,
+      top: clampedTop
+    }
+  })
+}
+
+function toggleRowMoreMenu(event: MouseEvent, idx: number, item: StickyNoteItem): void {
+  if (rowMenu.value?.itemId === item.id && rowMenu.value.fromButton) {
+    closeRowMenu()
+    return
+  }
+  openRowMenuAt(idx, item, event.clientX, event.clientY, event.currentTarget as HTMLElement)
+}
+
+function openRowContextMenu(event: MouseEvent, idx: number, item: StickyNoteItem): void {
+  openRowMenuAt(idx, item, event.clientX, event.clientY, null)
+}
+
+function getMenuRemarkActionLabel(item: StickyNoteItem): string {
+  if (openNoteItemIds.value.has(item.id) && !item.note.trim()) return '收起备注'
+  if (item.note.trim()) return '编辑备注'
+  return '添加备注'
+}
+
+function handleMenuToggleRemark(): void {
+  const item = activeRowMenuItem.value
+  if (!item) return
+  if (openNoteItemIds.value.has(item.id) && !item.note.trim()) {
+    toggleItemNote(item.id)
+    closeRowMenu()
+    return
+  }
+  if (!openNoteItemIds.value.has(item.id)) {
+    const next = new Set(openNoteItemIds.value)
+    next.add(item.id)
+    openNoteItemIds.value = next
+  }
+  const targetId = item.id
+  closeRowMenu()
+  void nextTick(() => {
+    const remarkEl = remarkInputRefs.get(targetId)
+    if (remarkEl) {
+      remarkEl.focus()
+      remarkEl.setSelectionRange(remarkEl.value.length, remarkEl.value.length)
+      autoSizeTextarea(remarkEl)
+    }
+  })
+}
+
+function handleMenuMove(delta: -1 | 1): void {
+  const idx = activeRowMenuIndex.value
+  if (idx < 0) return
+  moveItem(idx, delta)
+  closeRowMenu()
+}
+
+function handleMenuRemove(): void {
+  const idx = activeRowMenuIndex.value
+  if (idx < 0) return
+  removeItem(idx)
+  closeRowMenu()
+}
+
+function onGlobalPointerDown(event: PointerEvent): void {
+  if (!rowMenu.value) return
+  const target = event.target as HTMLElement | null
+  if (target && (rowMenuRef.value?.contains(target) || target.closest('.row-more-btn'))) return
+  closeRowMenu()
+}
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && rowMenu.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    closeRowMenu()
+  }
+}
+
+watch([selectedCategoryId, viewTab, lockedArchiveId], () => {
+  closeRowMenu()
+})
+
+watch(
+  () => Boolean(rowMenu.value),
+  open => {
+    if (open) {
+      document.addEventListener('pointerdown', onGlobalPointerDown, true)
+      document.addEventListener('keydown', onGlobalKeydown, true)
+    } else {
+      document.removeEventListener('pointerdown', onGlobalPointerDown, true)
+      document.removeEventListener('keydown', onGlobalKeydown, true)
+    }
+  }
+)
+
+/* ---------- 左侧手柄 Pointer 拖拽排序（不干扰勾选与正文点击） ---------- */
+
+const draggingItemIdx = ref<number | null>(null)
+const dragOverIdx = ref<number | null>(null)
+const dragInsertPos = ref<'before' | 'after' | null>(null)
+
+function cleanupDragListeners(): void {
+  window.removeEventListener('pointermove', onDragPointerMove)
+  window.removeEventListener('pointerup', onDragPointerUp)
+  window.removeEventListener('pointercancel', onDragPointerCancel)
+}
+
+function resetDragState(): void {
+  draggingItemIdx.value = null
+  dragOverIdx.value = null
+  dragInsertPos.value = null
+  cleanupDragListeners()
+}
+
+function onDragHandlePointerDown(event: PointerEvent, idx: number): void {
+  if (event.button !== 0 || !activeCategory.value || activeCategory.value.items.length <= 1) return
+  event.preventDefault()
+  event.stopPropagation()
+  closeRowMenu()
+  draggingItemIdx.value = idx
+  dragOverIdx.value = idx
+  dragInsertPos.value = null
+  try {
+    ;(event.currentTarget as HTMLElement | null)?.setPointerCapture?.(event.pointerId)
+  } catch {
+    // 忽略部分环境下指针捕获异常
+  }
+  window.addEventListener('pointermove', onDragPointerMove)
+  window.addEventListener('pointerup', onDragPointerUp)
+  window.addEventListener('pointercancel', onDragPointerCancel)
+}
+
+function onDragPointerMove(event: PointerEvent): void {
+  const fromIdx = draggingItemIdx.value
+  const listEl = numberedListRef.value
+  if (fromIdx === null || !listEl) return
+  const rows = Array.from(listEl.querySelectorAll<HTMLElement>(':scope > .note-row'))
+  if (!rows.length) return
+
+  let targetIdx = rows.length - 1
+  let pos: 'before' | 'after' = 'after'
+  for (let i = 0; i < rows.length; i += 1) {
+    const rect = rows[i].getBoundingClientRect()
+    const midY = rect.top + rect.height / 2
+    if (event.clientY < midY) {
+      targetIdx = i
+      pos = 'before'
+      break
+    }
+  }
+
+  // 计算实际落点是否与原位等价，等价时不显示落点指示线
+  const rawInsertSlot = pos === 'before' ? targetIdx : targetIdx + 1
+  if (rawInsertSlot === fromIdx || rawInsertSlot === fromIdx + 1) {
+    dragOverIdx.value = fromIdx
+    dragInsertPos.value = null
+  } else {
+    dragOverIdx.value = targetIdx
+    dragInsertPos.value = pos
+  }
+}
+
+function onDragPointerUp(): void {
+  const fromIdx = draggingItemIdx.value
+  const overIdx = dragOverIdx.value
+  const pos = dragInsertPos.value
+  const cat = activeCategory.value
+  resetDragState()
+
+  if (fromIdx === null || overIdx === null || !pos || !cat) return
+  const rawInsertSlot = pos === 'before' ? overIdx : overIdx + 1
+  const toIdx = rawInsertSlot > fromIdx ? rawInsertSlot - 1 : rawInsertSlot
+  if (toIdx < 0 || toIdx >= cat.items.length || toIdx === fromIdx) return
+
+  const [moved] = cat.items.splice(fromIdx, 1)
+  cat.items.splice(toIdx, 0, moved)
+  scheduleSave({ immediate: true, categoryId: cat.id })
+}
+
+function onDragPointerCancel(): void {
+  resetDragState()
+}
+
 const remarkInputRefs = new Map<string, HTMLTextAreaElement>()
 
 function bindRemarkRef(id: string, el: HTMLTextAreaElement | null): void {
@@ -540,11 +838,15 @@ async function handlePinArchive(archiveId: string): Promise<void> {
 onBeforeUnmount(() => {
   clearTimeout(copiedTimer)
   clearTimeout(bannerTimer)
+  document.removeEventListener('pointerdown', onGlobalPointerDown, true)
+  document.removeEventListener('keydown', onGlobalKeydown, true)
+  cleanupDragListeners()
 })
 </script>
 
 <template>
   <section
+    ref="workspaceRef"
     class="sticky-workspace"
     :class="[
       { 'is-standalone': standalone },
@@ -571,12 +873,30 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <ol class="archive-readonly-list scroll-y">
-        <li v-for="(item, idx) in lockedArchive.items" :key="item.id" class="readonly-item">
-          <span class="num-col tnum">{{ idx + 1 }}.</span>
-          <div class="readonly-body">
-            <span :class="{ 'is-done': item.done }">{{ item.text }}</span>
-            <p v-if="item.note" class="readonly-note">备注：{{ item.note }}</p>
+        <li v-for="(item, idx) in lockedArchive.items" :key="item.id" class="history-item-card is-readonly">
+          <div class="history-item-head">
+            <span class="history-item-num tnum">{{ idx + 1 }}.</span>
+            <strong class="history-item-title" :class="{ 'is-done': item.done }">
+              {{ item.text || '（空条目）' }}
+            </strong>
+            <span v-if="item.done || formatItemTimestamp(item)" class="history-item-meta tnum">
+              <span v-if="item.done" class="history-status-pill">已完成</span>
+              <span v-if="formatItemTimestamp(item)" class="history-time-text">{{ formatItemTimestamp(item) }}</span>
+            </span>
           </div>
+          <p
+            v-if="item.note && item.note.trim()"
+            class="history-item-note"
+            :class="{ 'is-expanded': expandedHistoryNoteIds.has(`ro:${lockedArchive.id}:${item.id}`) }"
+            role="button"
+            tabindex="0"
+            :aria-expanded="expandedHistoryNoteIds.has(`ro:${lockedArchive.id}:${item.id}`)"
+            @click="toggleHistoryNoteExpand(`ro:${lockedArchive.id}:${item.id}`)"
+            @keydown.enter.prevent="toggleHistoryNoteExpand(`ro:${lockedArchive.id}:${item.id}`)"
+            @keydown.space.prevent="toggleHistoryNoteExpand(`ro:${lockedArchive.id}:${item.id}`)"
+          >
+            {{ item.note }}
+          </p>
         </li>
       </ol>
     </template>
@@ -886,18 +1206,35 @@ onBeforeUnmount(() => {
       <!-- 主体：统一纸面 + 1px 发丝分隔流 -->
       <p v-if="!activeCategory && loading" class="empty-msg">读取中…</p>
 
-      <div v-else-if="activeCategory && viewTab === 'current'" class="items-stage scroll-y">
+      <div v-else-if="activeCategory && viewTab === 'current'" class="items-stage scroll-y" @scroll.passive="closeRowMenu">
         <div class="items-card">
           <p v-if="loading && !activeCategory.items.length" class="empty-msg">读取中…</p>
 
-          <ol v-else class="numbered-list">
+          <ol v-else ref="numberedListRef" class="numbered-list">
             <li
               v-for="(item, idx) in activeCategory.items"
               :key="item.id"
               class="note-row"
-              :class="{ 'is-done': item.done }"
+              :class="{
+                'is-done': item.done,
+                'is-dragging': draggingItemIdx === idx,
+                'is-drop-before': dragOverIdx === idx && dragInsertPos === 'before',
+                'is-drop-after': dragOverIdx === idx && dragInsertPos === 'after',
+                'is-menu-open': rowMenu?.itemId === item.id
+              }"
+              @contextmenu.prevent="openRowContextMenu($event, idx, item)"
             >
               <div class="note-line">
+                <button
+                  type="button"
+                  class="drag-handle"
+                  :disabled="activeCategory.items.length <= 1"
+                  aria-label="拖拽排序"
+                  @pointerdown="onDragHandlePointerDown($event, idx)"
+                  @click.stop.prevent
+                >
+                  <Icon name="grip" :size="12" />
+                </button>
                 <span class="item-index tnum">{{ idx + 1 }}</span>
                 <input
                   type="checkbox"
@@ -916,47 +1253,17 @@ onBeforeUnmount(() => {
                   @keydown="onItemKeydown($event, idx, item)"
                   @blur="persistNow()"
                 />
-                <div class="row-tools">
-                  <button
-                    type="button"
-                    class="tiny-icon-btn"
-                    :class="{ 'is-active': openNoteItemIds.has(item.id) || !!item.note }"
-                    title="备注"
-                    aria-label="附加备注"
-                    @click="toggleItemNote(item.id)"
-                  >
-                    <Icon name="edit" :size="11" />
-                  </button>
-                  <button
-                    type="button"
-                    class="tiny-icon-btn"
-                    :disabled="idx === 0"
-                    title="上移"
-                    aria-label="上移一条"
-                    @click="moveItem(idx, -1)"
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    class="tiny-icon-btn"
-                    :disabled="idx === activeCategory.items.length - 1"
-                    title="下移"
-                    aria-label="下移一条"
-                    @click="moveItem(idx, 1)"
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    class="tiny-icon-btn is-danger"
-                    title="删除"
-                    aria-label="删除该条"
-                    @click="removeItem(idx)"
-                  >
-                    <Icon name="close" :size="11" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  class="row-more-btn"
+                  :class="{ 'is-open': rowMenu?.itemId === item.id }"
+                  aria-label="更多操作"
+                  aria-haspopup="menu"
+                  :aria-expanded="rowMenu?.itemId === item.id"
+                  @click.stop="toggleRowMoreMenu($event, idx, item)"
+                >
+                  <Icon name="more" :size="13" />
+                </button>
               </div>
 
               <div v-if="openNoteItemIds.has(item.id) || item.note" class="note-remark-row">
@@ -974,6 +1281,7 @@ onBeforeUnmount(() => {
           </ol>
 
           <form class="addrow" @submit.prevent="commitQuickAdd">
+            <span aria-hidden="true" />
             <span aria-hidden="true" />
             <Icon name="plus" :size="13" />
             <input
@@ -1043,14 +1351,76 @@ onBeforeUnmount(() => {
             </div>
 
             <ol v-if="expandedArchiveIds.has(arc.id)" class="archive-items">
-              <li v-for="(item, i) in arc.items" :key="item.id">
-                <span class="tnum">{{ i + 1 }}.</span>
-                <span :class="{ 'is-done': item.done }">{{ item.text }}</span>
-                <span v-if="item.note" class="arc-note">（{{ item.note }}）</span>
+              <li v-for="(item, i) in arc.items" :key="item.id" class="history-item-card">
+                <div class="history-item-head">
+                  <span class="history-item-num tnum">{{ i + 1 }}.</span>
+                  <strong class="history-item-title" :class="{ 'is-done': item.done }">
+                    {{ item.text || '（空条目）' }}
+                  </strong>
+                  <span v-if="item.done || formatItemTimestamp(item)" class="history-item-meta tnum">
+                    <span v-if="item.done" class="history-status-pill">已完成</span>
+                    <span v-if="formatItemTimestamp(item)" class="history-time-text">{{ formatItemTimestamp(item) }}</span>
+                  </span>
+                </div>
+                <p
+                  v-if="item.note && item.note.trim()"
+                  class="history-item-note"
+                  :class="{ 'is-expanded': expandedHistoryNoteIds.has(`arc:${arc.id}:${item.id}`) }"
+                  role="button"
+                  tabindex="0"
+                  :aria-expanded="expandedHistoryNoteIds.has(`arc:${arc.id}:${item.id}`)"
+                  @click="toggleHistoryNoteExpand(`arc:${arc.id}:${item.id}`)"
+                  @keydown.enter.prevent="toggleHistoryNoteExpand(`arc:${arc.id}:${item.id}`)"
+                  @keydown.space.prevent="toggleHistoryNoteExpand(`arc:${arc.id}:${item.id}`)"
+                >
+                  {{ item.note }}
+                </p>
               </li>
             </ol>
           </li>
         </ul>
+      </div>
+
+      <!-- 轻量行浮层菜单（⋯ 按钮或右键触发，自适应面板底部防裁切） -->
+      <div
+        v-if="rowMenu && activeRowMenuItem && activeCategory"
+        ref="rowMenuRef"
+        class="row-ctx-menu"
+        role="menu"
+        aria-label="便签条目操作菜单"
+        :style="{ left: `${rowMenu.left}px`, top: `${rowMenu.top}px` }"
+        @pointerdown.stop
+        @contextmenu.prevent.stop
+      >
+        <button type="button" role="menuitem" class="row-ctx-item" @click="handleMenuToggleRemark">
+          <Icon name="edit" :size="12" />
+          <span>{{ getMenuRemarkActionLabel(activeRowMenuItem) }}</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          class="row-ctx-item"
+          :disabled="activeRowMenuIndex <= 0"
+          @click="handleMenuMove(-1)"
+        >
+          <span class="row-ctx-arrow" aria-hidden="true">↑</span>
+          <span>上移</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          class="row-ctx-item"
+          :disabled="activeRowMenuIndex < 0 || activeRowMenuIndex >= activeCategory.items.length - 1"
+          @click="handleMenuMove(1)"
+        >
+          <span class="row-ctx-arrow" aria-hidden="true">↓</span>
+          <span>下移</span>
+        </button>
+        <div class="row-ctx-sep" aria-hidden="true" />
+        <button type="button" role="menuitem" class="row-ctx-item is-danger" @click="handleMenuRemove">
+          <Icon name="trash" :size="12" />
+          <span>删除</span>
+        </button>
       </div>
     </template>
   </section>
@@ -1058,6 +1428,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .sticky-workspace {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1718,27 +2089,75 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px;
+  padding: 7px 6px;
   border: 0;
   border-radius: 8px;
   background: transparent;
-  transition: background-color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
 
 .sticky-workspace.is-standalone .note-row {
-  padding: 8px;
+  padding: 7px 6px;
 }
 
 .note-row:hover,
-.note-row:focus-within {
+.note-row:focus-within,
+.note-row.is-menu-open {
   background: var(--fill-1);
   border-radius: 8px;
+}
+
+.note-row.is-dragging {
+  opacity: 0.48;
+  background: var(--fill-2);
+}
+
+.note-row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.note-row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .note-line {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
+}
+
+/* 左侧固定拖拽手柄位：窄宽度常驻占位，绝不挤压正文与勾选框 */
+.drag-handle {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  opacity: 0.3;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.note-row:hover .drag-handle:not(:disabled),
+.drag-handle:focus-visible:not(:disabled),
+.drag-handle:hover:not(:disabled) {
+  opacity: 0.85;
+  color: var(--text-2);
+}
+
+.drag-handle:active:not(:disabled) {
+  cursor: grabbing;
+}
+
+.drag-handle:disabled {
+  opacity: 0.14;
+  cursor: default;
 }
 
 .item-index {
@@ -1823,38 +2242,115 @@ onBeforeUnmount(() => {
   color: var(--text-3);
 }
 
-/* 行操作按钮：平时隐藏不占宽度，悬停/聚焦时柔和渐显 */
-.row-tools {
+/* 右侧固定克制 ⋯ 按钮：独立占宽不挤压正文，悬停或菜单展开时高亮 */
+.row-more-btn {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  max-width: 0;
-  margin-left: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-  transition: opacity var(--dur-fast) var(--ease), max-width var(--dur-fast) var(--ease-out), margin-left var(--dur-fast) var(--ease-out);
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  opacity: 0.42;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
-.note-row:focus-within .row-tools {
-  max-width: 92px;
-  margin-left: 4px;
-  opacity: 0.65;
-  pointer-events: auto;
-}
-
-.note-row:hover .row-tools,
-.note-row:focus-within .row-tools:hover,
-.row-tools:focus-within {
-  max-width: 92px;
-  margin-left: 4px;
+.note-row:hover .row-more-btn,
+.note-row:focus-within .row-more-btn,
+.row-more-btn:hover,
+.row-more-btn:focus-visible,
+.row-more-btn.is-open {
   opacity: 1;
-  pointer-events: auto;
+}
+
+.row-more-btn:hover,
+.row-more-btn.is-open {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* 轻量条目标记浮层菜单（8 主题高对比自适应） */
+.row-ctx-menu {
+  position: absolute;
+  z-index: 40;
+  min-width: 128px;
+  width: max-content;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 0.24), inset 0 1px 0 var(--island-top-sheen, transparent);
+}
+
+:root[data-theme='crystal'] .row-ctx-menu {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+}
+
+:root[data-theme='crystal'] [data-crystal-backdrop-tone='dark'] .row-ctx-menu {
+  background: rgba(24, 30, 42, 0.9);
+}
+
+.row-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.row-ctx-item:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.row-ctx-item:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.row-ctx-item.is-danger:hover:not(:disabled) {
+  background: var(--danger-weak, rgba(225, 29, 72, 0.12));
+  color: var(--danger);
+}
+
+.row-ctx-arrow {
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.row-ctx-sep {
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--line);
 }
 
 .note-remark-row {
-  padding-left: 48px;
+  padding-left: 64px;
+  padding-right: 28px;
 }
 
 .remark-input {
@@ -1889,10 +2385,10 @@ onBeforeUnmount(() => {
 
 .addrow {
   display: grid;
-  grid-template-columns: 16px 16px 1fr;
+  grid-template-columns: 14px 16px 16px 1fr;
   align-items: center;
-  gap: 8px;
-  padding: 8px;
+  gap: 6px;
+  padding: 7px 6px;
   border-radius: 8px;
   color: var(--text-3);
 }
@@ -2047,33 +2543,129 @@ onBeforeUnmount(() => {
 .archive-items {
   list-style: none;
   margin: 0 0 8px;
-  padding: 4px 8px 4px 12px;
+  padding: 4px 8px 4px 10px;
   border-left: 2px solid var(--line);
   margin-left: 4px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   font-size: 12px;
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
 }
 
-.archive-items li {
+/* 历史归档 & 只读归档统一两层纵向条目布局：第一行要点+状态/时间，第二行独立备注（最多 2 行，点击展开） */
+.history-item-card {
+  flex-shrink: 0;
   display: flex;
-  gap: 4px;
-  line-height: 1.5;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
-.archive-items .is-done,
-.readonly-body .is-done {
+.history-item-card:hover {
+  background: var(--fill-1);
+}
+
+.history-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.history-item-num {
+  flex: none;
+  min-width: 18px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.history-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.history-item-card.is-readonly .history-item-title {
+  font-size: 13px;
+}
+
+.history-item-title.is-done {
   text-decoration: line-through;
   color: var(--text-3);
+  font-weight: 500;
 }
 
-.arc-note {
+.history-item-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 1.2;
+}
+
+.history-status-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.history-time-text {
   color: var(--text-3);
   font-size: 11px;
+}
+
+.history-item-note {
+  margin: 0;
+  padding-left: 24px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+  opacity: 0.86;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.history-item-note:hover {
+  opacity: 1;
+}
+
+.history-item-note:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.history-item-note.is-expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+  white-space: pre-wrap;
 }
 
 .locked-archive-bar {
@@ -2109,35 +2701,17 @@ onBeforeUnmount(() => {
 }
 
 .archive-readonly-list {
+  flex: 1 1 auto;
+  min-height: 0;
   list-style: none;
   margin: 0;
   padding: 4px 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
-}
-
-.readonly-item {
-  display: flex;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.num-col {
-  flex: none;
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-weight: 600;
-}
-
-.readonly-note {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--text-3);
 }
 
 .empty-msg {

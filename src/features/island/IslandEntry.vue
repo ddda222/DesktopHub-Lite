@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import InlineToastBar from '@/components/InlineToastBar.vue'
+import GsapPresence from '@/components/GsapPresence.vue'
 import GlassLight from '@/components/GlassLight.vue'
 import LiquidSkin, { type IslandVariant } from './motion/LiquidSkin.vue'
 import CapsuleOrbitTrack from './motion/CapsuleOrbitTrack.vue'
@@ -19,7 +19,6 @@ import {
 } from './orcaActivity'
 import { useIslandEffects, type IslandCue } from './motion/useIslandEffects'
 import { shouldKeepTranslationOpen } from './dismissGesture'
-import { resolveCapsuleTucked } from './capsuleVisibility'
 import { resolveEffectiveExpanded } from './motionEnvelope'
 import { shouldRevealCapsuleForPulse } from './notificationPulse'
 import type { TelemetrySnapshot } from './telemetryReadout'
@@ -32,6 +31,7 @@ import PackConsole from '@/features/pack/PackConsole.vue'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
+import { matchAppQuery } from '../../lib/pinyinMatch'
 import { disposeAllGlass, setGlassPaused } from '@/lib/liquidGlass/lifecycle'
 import {
   closeOcrPanel,
@@ -55,6 +55,7 @@ import { useIslandInteraction, type QuickImageOcrPayload } from './composables/u
 import { clearRestingLayerProps, useIslandGeometry } from './composables/useIslandGeometry'
 import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
+import IslandDropZoneMorph from './components/IslandDropZoneMorph.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
 import IslandToolbar, { type IslandSectionValue } from './components/IslandToolbar.vue'
@@ -65,7 +66,8 @@ import CrystalCausticBackdrop from '@/components/liquid/CrystalCausticBackdrop.v
 import LiquidGlassCard from '@/components/liquid/LiquidGlassCard.vue'
 import IslandCrystalSplitStretch from '@/components/liquid/IslandCrystalSplitStretch.vue'
 import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liquid/IslandLiquidChargeFill.vue'
-import { buildNotchPath } from './notchPath'
+import { buildNotchPath, computeNotchEarMetrics } from './notchPath'
+import { computeTopShellWidth, resolveCapsuleTucked } from './capsuleVisibility'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
 import {
   CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
@@ -191,11 +193,76 @@ const hoveringQuickAction = ref(false)
 const pinned = ref(false)
 const appSearch = ref('')
 const showAppNames = computed(() => state.ui.islandAppearance.showAppNames !== false)
-const filteredApps = computed(() => {
-  const q = appSearch.value.trim().toLowerCase()
-  if (!q) return visibleApps.value
-  return visibleApps.value.filter(app => app.name.toLowerCase().includes(q) || app.target.toLowerCase().includes(q))
+const appSearchQuery = computed(() => appSearch.value.trim())
+const appSearchMatches = computed(() => {
+  const query = appSearchQuery.value
+  if (!query) return []
+  const activeCat = state.ui.activeCategoryId
+  const hits: Array<{ app: (typeof state.apps)[number]; score: number; index: number }> = []
+  let index = 0
+  for (const app of state.apps) {
+    if (app.hidden) continue
+    const match = matchAppQuery(app, query)
+    if (match.matched) {
+      hits.push({ app, score: match.score, index })
+    }
+    index++
+  }
+  // 按相关性得分降序排列；同分时优先当前分类，再保持配置原序
+  hits.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    const aInActive = a.app.categoryId === activeCat ? 1 : 0
+    const bInActive = b.app.categoryId === activeCat ? 1 : 0
+    if (bInActive !== aInActive) return bInActive - aInActive
+    return a.index - b.index
+  })
+  return hits
 })
+const filteredApps = computed(() => {
+  if (!appSearchQuery.value) return visibleApps.value
+  return appSearchMatches.value.map(hit => hit.app)
+})
+const matchedCategoryId = computed<string | null>(() => {
+  if (!appSearchQuery.value) return null
+  const topApp = appSearchMatches.value[0]?.app
+  if (!topApp?.categoryId || topApp.categoryId === 'all') return null
+  return state.categories.some(cat => cat.id === topApp.categoryId) ? topApp.categoryId : null
+})
+/** 进入搜索前所在的分类 ID，用于清空搜索时恢复原分类（手动点击分类后清除记忆）。 */
+const preSearchCategoryId = ref<string | null>(null)
+
+watch(
+  [() => Boolean(appSearchQuery.value), matchedCategoryId],
+  ([active, nextMatchedCategoryId], [wasActive]) => {
+    if (active && !wasActive) {
+      // 仅在从空搜索进入搜索态时记录一次原分类
+      preSearchCategoryId.value = state.ui.activeCategoryId
+    }
+    if (active) {
+      if (nextMatchedCategoryId && nextMatchedCategoryId !== state.ui.activeCategoryId) {
+        setCategory(nextMatchedCategoryId)
+      }
+      return
+    }
+    if (wasActive && preSearchCategoryId.value) {
+      const restoreId = preSearchCategoryId.value
+      preSearchCategoryId.value = null
+      const restoreExists =
+        restoreId === 'all' || state.categories.some(cat => cat.id === restoreId)
+      if (restoreExists && restoreId !== state.ui.activeCategoryId) {
+        setCategory(restoreId)
+      }
+    } else {
+      preSearchCategoryId.value = null
+    }
+  }
+)
+
+function handleSelectCategory(categoryId: string): void {
+  // 用户手动点击分类芯片时清除搜索前分类记忆，尊重显式选择
+  preSearchCategoryId.value = null
+  setCategory(categoryId)
+}
 const mailSummary = computed(() => {
   const [first] = newMail.value
   if (!first) return ''
@@ -309,8 +376,15 @@ const pulse = useNotificationPulse({
   approvalItems, answerApproval, orcaActivities, selectedOrcaActivityId, isDisposed: () => disposed
 })
 
-// 避让只决定收起形态；细线也能悬停展开，紧急提醒、6.18s 黄金通知脉冲或待回答轻提示期间临时轻柔浮出胶囊。
-const tucked = computed(() =>
+// 避让只决定收起形态；细线也能悬停展开，拖拽靠近张口、紧急提醒、6.18s 黄金通知脉冲或待回答轻提示期间临时浮出胶囊。
+const dropZoneProximityActive = ref(false)
+const dropZoneOleActive = ref(false)
+const dropZoneMorphActive = computed(() =>
+  !expanded.value &&
+  !blockingApproval.value &&
+  (dropZoneProximityActive.value || dropZoneOleActive.value || (!isDesktop && receivingFiles.value))
+)
+const rawTucked = computed(() =>
   resolveCapsuleTucked({
     fullscreenSuppressed: suppressed.value,
     keepCapsuleVisible: keepCapsuleVisible.value,
@@ -320,6 +394,7 @@ const tucked = computed(() =>
     promptRevealing: !!questionCapsulePrompt.value
   })
 )
+const tucked = computed(() => rawTucked.value && !dropZoneMorphActive.value)
 const revealed = computed(() => !tucked.value)
 const materialRequested = computed(() => state.ui.islandAppearance.webgl !== false)
 const { active: effectsActive, quality, plainMaterial } = useIslandEffects(panel, tucked, motionReduced, materialRequested)
@@ -366,6 +441,39 @@ const orca = useOrcaAccounts({
   showFeedback: (...args) => capsule.showFeedback(...args),
   isDisposed: () => disposed
 })
+
+/** 胶囊瞬态回执同步：收起态驱动胶囊平滑形变与 HRGN 扩展，展开态直接在顶壳呈现药丸回执。 */
+const activeReceipt = computed(() => state.capsuleReceipt)
+const hasExpandedReceipt = computed(() => expanded.value && Boolean(activeReceipt.value))
+let receiptFeedbackOwned = false
+
+watch(
+  activeReceipt,
+  (receipt) => {
+    if (!receipt) {
+      if (receiptFeedbackOwned && !expanded.value) {
+        receiptFeedbackOwned = false
+        capsule.clearFeedback()
+        capsule.urgentFeedback.value = false
+      } else {
+        receiptFeedbackOwned = false
+      }
+      return
+    }
+    if (!expanded.value) {
+      if (tucked.value && receipt.kind !== 'error') return
+      receiptFeedbackOwned = true
+      const feedbackKind =
+        receipt.kind === 'error'
+          ? 'app-error'
+          : receipt.kind === 'success'
+            ? 'copied'
+            : 'app-launched'
+      capsule.showFeedback(feedbackKind, receipt.text, receipt.text, receipt.kind === 'error')
+    }
+  },
+  { flush: 'sync' }
+)
 
 /* ==================== 2. 布局、预算与方案 A 光标避让 Composables ==================== */
 /** 打包/联调任务刚完成时短暂保持 100% 满格翡翠绿柔光展示窗（2.8s 后自动退场停帧，零功耗）。 */
@@ -414,6 +522,7 @@ const activeChargeProgress = computed<IslandPreviewCharge | null>(() => {
 const liquidChargeActive = computed(() =>
   !expanded.value &&
   !tucked.value &&
+  !dropZoneMorphActive.value &&
   !blockingApproval.value &&
   !orca.orcaAccountCardOpen.value &&
   activeChargeProgress.value !== null
@@ -442,9 +551,69 @@ const layout = useIslandLayout({
 })
 const {
   islandShape, islandNavLayout, isNotch, isSplit, isDockedTop, notchAnchor, pageSwitching, motionMode,
-  cornerRadius, topEarMetrics, topShellWidth, floatingShellRadius
+  cornerRadius: baseCornerRadius, topEarMetrics: baseTopEarMetrics, topShellWidth: baseTopShellWidth, floatingShellRadius
 } = layout
 const isRailLayout = computed(() => islandNavLayout.value === 'rail')
+
+// 拖拽靠近自动张口投放舱尺寸覆盖（约 300×76，保持双通道零裁切且适配全部形态与 DPI）
+const dropZoneWidth = computed(() => {
+  const base = Math.round(300 * layout.scale.value)
+  return Math.min(availableWidth.value - 24, Math.max(248, Math.ceil(base / 2) * 2))
+})
+const dropZoneHeight = computed(() => Math.max(68, Math.round(76 * layout.scale.value)))
+const dropZoneCornerRadius = computed(() => {
+  if (variant.value === 'mecha' || variant.value === 'pixel') return 4
+  if (variant.value === 'blueprint') return 2
+  const base = telemetry.value ? 12 : variant.value === 'neon' ? 20 : 18
+  return Math.min(base, dropZoneHeight.value / 2, dropZoneWidth.value / 2)
+})
+const effectiveVisibleWidth = computed(() => (dropZoneMorphActive.value ? dropZoneWidth.value : layout.visibleWidth.value))
+const effectiveVisibleHeight = computed(() => (dropZoneMorphActive.value ? dropZoneHeight.value : layout.visibleHeight.value))
+const effectiveTopShellHeight = computed(() =>
+  isSplit.value ? (dropZoneMorphActive.value ? dropZoneHeight.value : layout.topShellHeight.value) : effectiveVisibleHeight.value
+)
+const cornerRadius = computed(() => (dropZoneMorphActive.value ? dropZoneCornerRadius.value : baseCornerRadius.value))
+const topEarMetrics = computed(() => {
+  if (!dropZoneMorphActive.value) return baseTopEarMetrics.value
+  if (layout.isFloating.value) {
+    return { earLeft: 0, earRight: 0, earHeight: 0, bottomCorner: cornerRadius.value }
+  }
+  const expandRatio = Math.max(0, Math.min(1, (effectiveTopShellHeight.value - 34) / 86))
+  return computeNotchEarMetrics(effectiveTopShellHeight.value, variant.value, notchAnchor.value, expandRatio, false)
+})
+const topShellWidth = computed(() => {
+  if (!dropZoneMorphActive.value) return baseTopShellWidth.value
+  return computeTopShellWidth({
+    shape: islandShape.value,
+    anchor: notchAnchor.value,
+    expanded: false,
+    visibleWidth: effectiveVisibleWidth.value,
+    earLeft: topEarMetrics.value.earLeft,
+    earRight: topEarMetrics.value.earRight,
+    availableWidth: availableWidth.value
+  })
+})
+const effectiveTopOrbitPath = computed(() => (dropZoneMorphActive.value ? '' : layout.topOrbitPath.value))
+const effectiveBounds = computed(() => {
+  if (!dropZoneMorphActive.value) return layout.bounds.value
+  const outerW = layout.isFloating.value ? effectiveVisibleWidth.value : topShellWidth.value
+  return {
+    width: Math.max(140, Math.ceil((outerW + 4) / 2) * 2),
+    height: Math.max(14, Math.ceil(effectiveVisibleHeight.value) + 4)
+  }
+})
+const effectiveRootStyle = computed(() => {
+  if (!dropZoneMorphActive.value) return layout.rootStyle.value
+  return {
+    ...layout.rootStyle.value,
+    width: `${effectiveBounds.value.width}px`,
+    height: `${effectiveBounds.value.height}px`,
+    '--ear-left': `${topEarMetrics.value.earLeft}px`,
+    '--ear-right': `${topEarMetrics.value.earRight}px`,
+    '--capsule-height': `${effectiveVisibleHeight.value}px`,
+    '--split-outer-width': `${topShellWidth.value}px`
+  }
+})
 
 // 流晶专属派生信号统一置于 layout / expanded / tucked / motionReduced 之后声明，杜绝冷启动即处于 crystal 主题时触发 TDZ 引用崩溃。
 /** 流晶 GlassCard 实时双态底透度（纯净丝纸 / 彩光折射 / 桌面折射三底板均实时联动光学预设与滑块）。 */
@@ -537,7 +706,7 @@ const chargeLabelHeight = computed(() =>
 
 const dodge = useCursorDodge({
   isDesktop, element, expanded, hostExpanded, tucked, suppressed, isDockedTop, isSplit, notchAnchor,
-  availableWidth, topShellWidth, splitTopHeight: layout.splitTopHeight, visibleHeight: layout.visibleHeight,
+  availableWidth, topShellWidth: baseTopShellWidth, splitTopHeight: layout.splitTopHeight, visibleHeight: layout.visibleHeight,
   getViewportSize: () => layout.viewportSize.value,
   motionReduced, hovering, hoveringQuickAction, windowDragging, receivingFiles, barWindowVisible,
   isAppDragging: () => drag.appDrag.value.active,
@@ -561,7 +730,7 @@ layout.initViewportSize()
 const ctx = useIslandContextMenu({
   isDesktop, element, panel, topShellEl, cardShellEl, expanded, tucked, hovering, keepCapsuleVisible,
   isNotch, isSplit, islandShape, topEarMetrics,
-  visibleHeight: layout.visibleHeight, splitCardHeight: layout.splitCardHeight, topShellWidth: layout.topShellWidth,
+  visibleHeight: effectiveVisibleHeight, splitCardHeight: layout.splitCardHeight, topShellWidth,
   page, appSearch,
   blockingApproval, viewingMail, viewingOrcaActivity, ocrPanelOpen,
   peripheralDevices: capsule.peripheralDevices, orcaStatus: capsule.orcaStatus,
@@ -592,7 +761,8 @@ const interaction = useIslandInteraction({
   isDesktop, viewport, element, panel, cardShellEl, dismissHandle, contextMenuEl: ctx.contextMenuEl, appSearchEl,
   sections: layout.sections, windowDrag, windowDragging, availableWidth, expanded, hostExpanded, tucked, suppressed, isSplit,
   hoverClosing, directJumpHold, clearDirectJumpHold, armDirectJumpHold,
-  pinned, hovering, hoveringQuickAction, composing, pressed, receivingFiles, geometryMoving, closingFromExpanded,
+  pinned, hovering, hoveringQuickAction, composing, pressed,
+  dropZoneProximityActive, dropZoneOleActive, dropZoneMorphActive, receivingFiles, geometryMoving, closingFromExpanded,
   pageSwitching, pageSwitchDuration: layout.pageSwitchDuration, paneDir, page,
   motionReduced, collapseMs: layout.collapseMs, motionPreset: layout.motionPreset,
   previewKeepOpen: () => props.previewKeepOpen, keepTaskOpen,
@@ -620,17 +790,17 @@ const geometry = useIslandGeometry({
   isCrystal, crystalSplitStretchActive,
   onCrystalGrowFrame: () => mainGlassCardRef.value?.syncFrame(),
   variant, islandShape, islandNavLayout, isFloating: layout.isFloating, isNotch, isSplit, isDockedTop, notchAnchor,
-  expanded, tucked, suppressed, motionReduced, reducedMotion,
+  expanded, tucked, dropZoneMorphActive, suppressed, motionReduced, reducedMotion,
   motionMode, motionPreset: layout.motionPreset, expandMs: layout.expandMs, collapseMs: layout.collapseMs,
   shellTransition: layout.shellTransition, pillTransition: layout.pillTransition,
   paneTransition: layout.paneTransition, contentRevealTransition: layout.contentRevealTransition,
   contentHiddenPose: layout.contentHiddenPose, paneInitial: layout.paneInitial,
   capsuleTextTransition: layout.capsuleTextTransition,
   geometryMoving, closingFromExpanded, pageSwitching, pageSwitchDuration: layout.pageSwitchDuration,
-  topShellWidth, topShellHeight: layout.topShellHeight,
+  topShellWidth, topShellHeight: effectiveTopShellHeight,
   splitCardWidth: layout.splitCardWidth, splitCardHeight: layout.splitCardHeight,
-  visibleHeight: layout.visibleHeight, cornerRadius, topEarMetrics,
-  expandedOuterWidth: layout.expandedOuterWidth, bounds: layout.bounds,
+  visibleHeight: effectiveVisibleHeight, cornerRadius, topEarMetrics,
+  expandedOuterWidth: layout.expandedOuterWidth, bounds: effectiveBounds,
   computeDesktopStageSize: layout.computeDesktopStageSize, viewportSize: layout.viewportSize,
   contentHeight, chromeHeight, attentionHeight, page,
   blockingApproval, viewingMail, mailSelected, viewingOrcaActivity, orcaActivityOpen, ocrPanelOpen,
@@ -658,10 +828,7 @@ function onWebIslandDragOver(event: DragEvent): void {
   event.preventDefault()
   event.dataTransfer.dropEffect = 'copy'
   receivingFiles.value = true
-  if (!expanded.value) {
-    void selectIslandPage('files', false)
-    interaction.expand(true, true)
-  } else if (page.value !== 'files') {
+  if (expanded.value && page.value !== 'files') {
     void selectIslandPage('files', false)
   }
 }
@@ -675,14 +842,21 @@ function onWebIslandDragLeave(event: DragEvent): void {
 
 function onWebIslandDrop(event: DragEvent): void {
   if (isDesktop) return
-  receivingFiles.value = false
   const files = event.dataTransfer?.files
-  if (!files?.length) return
+  if (!files?.length) {
+    receivingFiles.value = false
+    return
+  }
   event.preventDefault()
   event.stopPropagation()
-  void selectIslandPage('files', false)
-  if (!expanded.value) interaction.expand(true, true)
-  addBrowserLocalFiles(files)
+  const wasCollapsed = !expanded.value
+  receivingFiles.value = false
+  const added = addBrowserLocalFiles(files)
+  if (wasCollapsed) {
+    if (added > 0) pushToast(`已收入 ${added} 个文件`, 'success')
+  } else {
+    void selectIslandPage('files', false)
+  }
 }
 
 function updateTheme(): void {
@@ -851,8 +1025,8 @@ onBeforeUnmount(() => {
     <section
       ref="element"
       class="island-hit-area"
-      :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, 'pre-collapse': hoverClosing, desktop: isDesktop, dark, telemetry, compact: layout.expandedWidth.value < 620, narrow: layout.expandedWidth.value < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'dodge-sliding': dodge.dodgeVisualActive.value || dodge.effectiveDodgeOffsetPx.value !== 0, 'dodge-passthrough': dodge.dodgePassthrough.value }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
-      :style="layout.rootStyle.value"
+      :class="[{ expanded, 'page-switching': pageSwitching, moving: geometryMoving, 'pre-collapse': hoverClosing, 'drop-zone-morph-active': dropZoneMorphActive, desktop: isDesktop, dark, telemetry, compact: layout.expandedWidth.value < 620, narrow: layout.expandedWidth.value < 440, tucked: !revealed, reduced: state.ui.islandReducedMotion || reducedMotion, suppressed: tucked, avoiding: suppressed, 'dodge-sliding': dodge.dodgeVisualActive.value || dodge.effectiveDodgeOffsetPx.value !== 0, 'dodge-passthrough': dodge.dodgePassthrough.value }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`]"
+      :style="effectiveRootStyle"
       aria-label="顶部灵动岛"
       @mouseenter="interaction.enter($event)"
       @mouseleave="onCrystalMouseLeave"
@@ -881,7 +1055,7 @@ onBeforeUnmount(() => {
         :data-nav-layout="islandNavLayout"
         :data-crystal-backdrop="isCrystal ? crystalBackdropMode : undefined"
         :data-crystal-backdrop-tone="isCrystal ? crystalTopBackdropTone : undefined"
-        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, telemetry, 'has-split-card': isSplit && splitCardVisible, 'is-crystal-split-stretching': crystalSplitStretching, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
+        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, 'is-drop-zone-active': dropZoneMorphActive, telemetry, 'has-split-card': isSplit && splitCardVisible, 'is-crystal-split-stretching': crystalSplitStretching, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
       >
         <!-- 流晶（crystal）贴顶分层（split）官网 GlassSelect stretch 液态缩颈拉断物理层 -->
         <IslandCrystalSplitStretch
@@ -922,7 +1096,7 @@ onBeforeUnmount(() => {
         <LiquidSkin
           v-if="!isSplit"
           :width="topShellWidth"
-          :height="layout.visibleHeight.value"
+          :height="effectiveVisibleHeight"
           :shape="shape"
           :variant="variant"
           :contour-mode="isNotch ? 'notch' : 'floating'"
@@ -955,7 +1129,7 @@ onBeforeUnmount(() => {
         </div>
         <!-- 流晶收起态克制游标追光高光膜（零 WebGL 上下文，仅悬浮态挂载） -->
         <div
-          v-if="isCrystal && !isSplit && !isNotch && !expanded && !tucked && !liquidChargeActive"
+          v-if="isCrystal && !isSplit && !isNotch && !expanded && !tucked && !liquidChargeActive && !dropZoneMorphActive"
           class="crystal-pointer-sheen"
           :style="crystalSheenStyle"
           aria-hidden="true"
@@ -990,21 +1164,21 @@ onBeforeUnmount(() => {
         <CapsuleOrbitTrack
           v-if="!isSplit"
           :width="topShellWidth"
-          :height="layout.visibleHeight.value"
+          :height="effectiveVisibleHeight"
           :corner-radius="cornerRadius"
-          :custom-path="isNotch ? layout.topOrbitPath.value : ''"
-          :active="capsule.orbitActive.value"
+          :custom-path="isNotch ? effectiveTopOrbitPath : ''"
+          :active="capsule.orbitActive.value && !dropZoneMorphActive"
           :tone="capsule.orbitTone.value"
           :speed="capsule.orbitSpeed.value"
           :reduced="motionReduced"
         />
-        <span v-if="state.ui.wechatEnabled && state.ui.wechatAttention && !tucked && !isSplit" class="attention-dot" role="img" title="微信有待关注提醒" aria-label="微信有待关注提醒" />
+        <span v-if="state.ui.wechatEnabled && state.ui.wechatAttention && !tucked && !isSplit && !dropZoneMorphActive" class="attention-dot" role="img" title="微信有待关注提醒" aria-label="微信有待关注提醒" />
 
         <div
           ref="topShellEl"
           class="island-top-shell"
           :data-crystal-backdrop-tone="isCrystal && isSplit ? crystalTopBackdropTone : undefined"
-          :class="{ 'is-mothership': isSplit, 'is-mothership-expanded': isSplit && expanded && !blockingApproval }"
+          :class="{ 'is-mothership': isSplit, 'is-mothership-expanded': isSplit && expanded && !blockingApproval, 'is-drop-zone-active': dropZoneMorphActive }"
         >
           <!-- 流晶（crystal）贴顶分层母舰真 WebGL2 GlassCard（按实时 G1 耳翼精确裁切） -->
           <LiquidGlassCard
@@ -1026,7 +1200,7 @@ onBeforeUnmount(() => {
           <LiquidSkin
             v-if="isSplit"
             :width="topShellWidth"
-            :height="layout.topShellHeight.value"
+            :height="effectiveTopShellHeight"
             :shape="shape"
             :variant="variant"
             contour-mode="notch"
@@ -1046,7 +1220,7 @@ onBeforeUnmount(() => {
             :anchor="notchAnchor"
             :corner-radius="cornerRadius"
             :width="topShellWidth"
-            :height="layout.topShellHeight.value"
+            :height="effectiveTopShellHeight"
             :label-height="chargeLabelHeight"
             :dark="dark"
             :reduced="motionReduced"
@@ -1054,19 +1228,20 @@ onBeforeUnmount(() => {
           <CapsuleOrbitTrack
             v-if="isSplit"
             :width="topShellWidth"
-            :height="layout.topShellHeight.value"
+            :height="effectiveTopShellHeight"
             :corner-radius="cornerRadius"
-            :custom-path="layout.topOrbitPath.value"
-            :active="capsule.orbitActive.value"
+            :custom-path="effectiveTopOrbitPath"
+            :active="capsule.orbitActive.value && !dropZoneMorphActive"
             :tone="capsule.orbitTone.value"
             :speed="capsule.orbitSpeed.value"
             :reduced="motionReduced"
           />
-          <span v-if="state.ui.wechatEnabled && state.ui.wechatAttention && !tucked && isSplit" class="attention-dot" role="img" title="微信有待关注提醒" aria-label="微信有待关注提醒" />
+          <span v-if="state.ui.wechatEnabled && state.ui.wechatAttention && !tucked && isSplit && !dropZoneMorphActive" class="attention-dot" role="img" title="微信有待关注提醒" aria-label="微信有待关注提醒" />
 
           <IslandCapsuleBar
             :expanded="expanded" :revealed="revealed" :telemetry="telemetry" :variant="variant" :motion-reduced="motionReduced"
             :liquid-charge-active="liquidChargeActive"
+            :capsule-receipt="activeReceipt" :has-expanded-receipt="hasExpandedReceipt"
             :is-notice-status="capsule.isNoticeStatus.value" :capsule-status="capsule.capsuleStatus.value"
             :blocking-approval-title="blockingApproval ? blockingApproval.title : null"
             :telemetry-readout="capsule.telemetryReadout.value" :telemetry-style="capsule.telemetryStyle.value"
@@ -1094,6 +1269,66 @@ onBeforeUnmount(() => {
             @clear-quick-ocr="interaction.clearQuickOcr"
             @copy-quick-mail-code="interaction.copyQuickMailCode"
           />
+
+          <IslandDropZoneMorph
+            :active="dropZoneMorphActive"
+            :receiving="receivingFiles || dropZoneOleActive"
+            :variant="variant"
+            :motion-reduced="motionReduced"
+            :crystal-tone="isCrystalAcrylic ? crystalTopBackdropTone : 'light'"
+          />
+
+          <!-- 展开态顶部原生胶囊回执药丸（不置于底栏下方，1.6s/2.8s 后丝滑淡出） -->
+          <GsapPresence
+            :initial="motionReduced ? false : { opacity: 0, y: -4, scale: 0.92 }"
+            :animate="{ opacity: 1, y: 0, scale: 1 }"
+            :exit="motionReduced ? { opacity: 0 } : { opacity: 0, y: -3, scale: 0.94 }"
+            :transition="layout.pillTransition.value"
+          >
+            <div
+              v-if="hasExpandedReceipt && activeReceipt"
+              :key="activeReceipt.id"
+              class="capsule-receipt-stage"
+              :class="{
+                'is-split-expanded': isSplit,
+                'is-split-dual': isSplit && (islandNavLayout === 'dual' || islandNavLayout === 'segment')
+              }"
+              role="status"
+              aria-live="polite"
+            >
+              <div class="capsule-receipt-pill" :class="`is-${activeReceipt.kind}`">
+                <svg
+                  class="capsule-receipt-svg"
+                  :class="[`is-${activeReceipt.kind}`, { 'is-reduced': motionReduced }]"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <template v-if="activeReceipt.kind === 'success'">
+                    <circle class="receipt-ring" cx="12" cy="12" r="9" />
+                    <path class="receipt-mark" d="M8 12.4 L10.8 15.2 L16.4 9.2" />
+                  </template>
+                  <template v-else-if="activeReceipt.kind === 'error'">
+                    <circle class="receipt-ring" cx="12" cy="12" r="9" />
+                    <path class="receipt-mark" d="M12 8.2 V12.8" />
+                    <circle cx="12" cy="16.2" r="0.9" fill="currentColor" stroke="none" />
+                  </template>
+                  <template v-else>
+                    <circle class="receipt-ring" cx="12" cy="12" r="9" />
+                    <path class="receipt-mark" d="M12 11.2 V16" />
+                    <circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none" />
+                  </template>
+                </svg>
+                <span class="capsule-receipt-text">{{ activeReceipt.text }}</span>
+              </div>
+            </div>
+          </GsapPresence>
 
           <IslandPackStrip
             :show="capsule.showPackStrip.value" :motion-reduced="motionReduced" :pill-transition="layout.pillTransition.value"
@@ -1211,7 +1446,7 @@ onBeforeUnmount(() => {
             :palette="glassPalette"
             @unavailable="glassAvailable = false"
           />
-          <div class="expanded-content choreo-tier-2" :class="{ 'can-scroll': layout.needsOuterScroll.value, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId, 'has-left-rail': isRailLayout && !blockingApproval }" :inert="!expanded" @scroll.passive="ctx.closeContextMenu">
+          <div class="expanded-content choreo-tier-2" :class="{ 'can-scroll': layout.needsOuterScroll.value, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId, 'has-audio-pane': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'audio', 'has-left-rail': isRailLayout && !blockingApproval }" :inert="!expanded" @scroll.passive="ctx.closeContextMenu">
             <div class="island-body-frame" :class="{ 'is-rail-frame': isRailLayout && !blockingApproval }">
               <IslandNavRail
                 v-if="isRailLayout && !blockingApproval"
@@ -1289,17 +1524,19 @@ onBeforeUnmount(() => {
                       :can-drag-apps="drag.canDragApps.value" :app-drag="drag.appDrag.value"
                       :expanded="expanded" :ghost-target="cardShellEl"
                       :crystal="isCrystal" :reduced-motion="motionReduced"
+                      :search-active="Boolean(appSearch.trim())" :matched-category-id="matchedCategoryId"
                       :action-tap-pose="layout.actionTapPose.value" :action-hover-pose="layout.actionHoverPose.value" :tile-tap-pose="layout.tileTapPose.value"
                       :get-dismiss-surface="geometry.dismissSurfaceEl"
                       :bind-app-search-el="el => (appSearchEl = el)" :bind-app-grid-el="el => (appGridEl = el)"
-                      @launch-first="interaction.launchFirstFilteredApp" @select-category="setCategory"
+                      @launch-first="interaction.launchFirstFilteredApp" @select-category="handleSelectCategory"
                       @open-apps-settings="openSettings('apps')" @close-context-menu="ctx.closeContextMenu"
                       @tile-pointer-down="drag.onAppTilePointerDown" @tile-lost-pointer-capture="drag.onAppTileLostPointerCapture" @tile-click="drag.onAppTileClick"
                     />
                     <div
                       v-else
                       :key="page"
-                      class="feature-pane scroll-y"
+                      class="feature-pane"
+                      :class="page === 'audio' ? 'feature-pane--audio' : 'scroll-y'"
                       @scroll.passive="ctx.closeContextMenu"
                     >
                       <ClipboardPopover v-if="page === 'clipboard'" @reading-explanation="setReadingExplanation" />
@@ -1314,7 +1551,6 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
-          <InlineToastBar v-if="expanded && !state.ui.settingsOpen" compact :items="state.toasts" />
           <button
             v-if="expanded && !blockingApproval"
             ref="dismissHandle"
@@ -1351,3 +1587,209 @@ onBeforeUnmount(() => {
 <style src="./styles/island-controls.css"></style>
 <style src="./styles/island-variants.css"></style>
 <style src="./bold-variants.css"></style>
+
+<style scoped>
+/* 音频面板外层 flex 高度传递：固定顶栏与底栏，仅内部 .sound-list 独立滚动 */
+.island .expanded-content.has-audio-pane {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+.island .expanded-content.has-audio-pane .island-chrome {
+  flex: none;
+}
+.island .expanded-content.has-audio-pane .island-body-frame.is-rail-frame {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}
+.island .expanded-content.has-audio-pane .island-body-main.is-rail-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+}
+.island .expanded-content.has-audio-pane .island-content {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.island .expanded-content.has-audio-pane .ordinary-pane {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.island .feature-pane.feature-pane--audio {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  max-height: min(430px, 100%);
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  display: flex;
+  flex-direction: column;
+}
+.island .feature-pane.feature-pane--audio > :deep(.audio-mixer) {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 展开态顶部原生胶囊内联回执药丸 */
+.island .capsule-receipt-stage {
+  position: absolute;
+  top: 2px;
+  left: calc(var(--ear-left, 0px) + 12px);
+  right: calc(var(--ear-right, 0px) + 12px);
+  height: 20px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.island .capsule-receipt-stage.is-split-expanded {
+  top: 0;
+  bottom: 0;
+  height: auto;
+}
+.island .capsule-receipt-stage.is-split-expanded.is-split-dual {
+  top: 5px;
+  bottom: auto;
+  height: 24px;
+}
+
+.island .capsule-receipt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(280px, 100%);
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+.island .capsule-receipt-pill.is-success {
+  border-color: color-mix(in srgb, var(--success) 52%, var(--line-strong));
+}
+.island .capsule-receipt-pill.is-error {
+  border-color: color-mix(in srgb, var(--danger) 56%, var(--line-strong));
+}
+.island .capsule-receipt-pill.is-info {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line-strong));
+}
+.island .capsule-receipt-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.island .capsule-receipt-svg {
+  flex: none;
+  display: block;
+}
+.island .capsule-receipt-svg.is-success { color: var(--success); }
+.island .capsule-receipt-svg.is-error { color: var(--danger); }
+.island .capsule-receipt-svg.is-info { color: var(--accent); }
+
+.island .capsule-receipt-svg:not(.is-reduced) .receipt-ring {
+  stroke-dasharray: 60;
+  stroke-dashoffset: 60;
+  animation: island-receipt-draw 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.island .capsule-receipt-svg:not(.is-reduced) .receipt-mark {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: island-receipt-draw 0.22s cubic-bezier(0.22, 1, 0.36, 1) 0.07s forwards;
+}
+
+@keyframes island-receipt-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* 特色器物主题与流晶双极性清晰可读覆盖 */
+.island.variant-pixel .capsule-receipt-pill {
+  border-radius: 0;
+  background: #1c221e;
+  color: #f1f5f9;
+  border: 2px solid #0f0d1a;
+  box-shadow: 2px 2px 0 #0f0d1a;
+  font-family: var(--font-mono);
+}
+.island.variant-mecha .capsule-receipt-pill {
+  border-radius: 2px;
+  background: #1d212c;
+  color: #f5f7fa;
+  border-color: rgba(245, 158, 11, 0.48);
+  font-family: var(--font-mono);
+}
+.island.variant-blueprint .capsule-receipt-pill {
+  border-radius: 1px;
+  background: #0d2b4e;
+  color: #f0f9ff;
+  border: 1px dashed #fde047;
+  font-family: var(--font-mono);
+}
+.island.variant-neon .capsule-receipt-pill {
+  background: #180c2e;
+  color: #fdf4ff;
+  border-color: rgba(0, 240, 255, 0.65);
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.24);
+}
+:global(:root[data-theme='crystal']) .island .capsule-receipt-pill {
+  background: rgba(255, 255, 255, 0.9);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 4px 12px rgba(15, 23, 42, 0.12);
+}
+:global(:root[data-theme='crystal']) :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
+) .capsule-receipt-pill {
+  background: rgba(20, 26, 38, 0.88);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 4px 14px rgba(0, 0, 0, 0.34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island .capsule-receipt-svg .receipt-ring,
+  .island .capsule-receipt-svg .receipt-mark {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+}
+
+/* 拖拽靠近自动张口投放舱期间让顶壳铺满并柔隐原有胶囊内容，零形状跳变 */
+.island.is-drop-zone-active:not(.shape-split) > .island-top-shell {
+  height: 100%;
+}
+.island .island-top-shell.is-drop-zone-active :deep(.capsule-bar),
+.island .island-top-shell.is-drop-zone-active :deep(.capsule-pack-strip),
+.island .island-top-shell.is-drop-zone-active :deep(.orca-account-card),
+.island .island-top-shell.is-drop-zone-active > .capsule-announcement {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 90ms ease;
+}
+</style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
 import type { MailNotice } from '@/features/mail/mail'
@@ -6,16 +7,24 @@ import type { TaskState } from '@/features/pack/useTaskRunner'
 import type { OrcaAccountItem } from '@/lib/desktop/desktop'
 import { vGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose, GsapTransitionSpec } from '@/lib/motionPresets'
+import { activeThemeMode } from '@/lib/themeMotion'
+import { state, type CapsuleReceipt } from '@/store'
 import CapsuleMorphGlyph from '../CapsuleMorphGlyph.vue'
 import OrcaAccountRing from '../OrcaAccountRing.vue'
 import TelemetryCapsuleReadout from '../TelemetryCapsuleReadout.vue'
+import {
+  resolveEdgeProgress,
+  resolveEdgeProgressTheme,
+  type EdgeProgressExplicitInput
+} from '../edgeProgress'
 import type { IslandVariant } from '../motion/LiquidSkin.vue'
-import type { NotificationPulseItem } from '../notificationPulse'
+import { GOLDEN_PULSE_MS, type NotificationPulseItem } from '../notificationPulse'
 import type { TelemetryReadout, TelemetryStyle } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from '../composables/useCapsuleTelemetry'
 import type { QuickImageOcrPayload } from '../composables/useIslandInteraction'
+import CapsuleEdgeProgress from './CapsuleEdgeProgress.vue'
 
-defineProps<{
+const props = defineProps<{
   expanded: boolean
   revealed: boolean
   telemetry: boolean
@@ -23,6 +32,10 @@ defineProps<{
   motionReduced: boolean
   /** 收起态横向液态充能水波激活时隐藏默认胶囊文字，由液态层双层反色文字承接，避免重影 */
   liquidChargeActive?: boolean
+  /** 胶囊瞬态回执（普通/成功 1600ms，错误 2800ms），供收起态区分布局与信息图标描边动画 */
+  capsuleReceipt?: CapsuleReceipt | null
+  /** 展开态顶部内联回执激活时隐去抓手横线，避免重叠 */
+  hasExpandedReceipt?: boolean
   isNoticeStatus: boolean
   capsuleStatus: CapsuleStatusView
   blockingApprovalTitle: string | null
@@ -54,6 +67,8 @@ defineProps<{
   bindCapsuleStatusLabelEl: (el: HTMLElement | null) => void
   /** 同步绑定验证码文本 DOM 引用，供 ScrambleText 动效使用。 */
   bindQuickCodeTextEl: (el: HTMLElement | null) => void
+  /** 可选外部显式进度源扩展口（供番茄钟/下载/媒体进度接入）。 */
+  explicitProgress?: EdgeProgressExplicitInput | null
 }>()
 
 const emit = defineEmits<{
@@ -71,13 +86,236 @@ const emit = defineEmits<{
   clearQuickOcr: []
   copyQuickMailCode: []
 }>()
+
+interface ReceiptCountdownAnchor {
+  key: string
+  kind: 'info' | 'success' | 'error'
+  startedAt: number
+  durationMs: number
+}
+
+interface PulseCountdownAnchor {
+  remainingMs: number
+  syncedAt: number
+  paused: boolean
+}
+
+function nowStamp(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now()
+}
+
+const receiptAnchor = shallowRef<ReceiptCountdownAnchor | null>(null)
+const pulseAnchor = shallowRef<PulseCountdownAnchor | null>(null)
+const nowMs = shallowRef(nowStamp())
+
+let countdownRafId = 0
+
+const resolvedTheme = computed(() => {
+  const prefersDark =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  return resolveEdgeProgressTheme(activeThemeMode.value || state.settings.theme, props.variant, prefersDark)
+})
+
+const translationLoading = computed(() => {
+  const tr = state.translation as typeof state.translation & { loading?: boolean }
+  return Boolean(
+    tr.loading ||
+    tr.status === 'loading' ||
+    tr.askStatus === 'loading' ||
+    state.ui.translationPending > 0
+  )
+})
+
+// 同步跟踪瞬态回执与胶囊反馈倒计时起止时刻
+watch(
+  [
+    () => props.capsuleReceipt ?? state.capsuleReceipt,
+    () => props.capsuleStatus.kind,
+    () => props.capsuleStatus.text,
+    () => props.capsuleStatus.icon
+  ],
+  ([receipt, statusKind, statusText, statusIcon]) => {
+    const stamp = nowStamp()
+    if (receipt) {
+      const key = `receipt:${receipt.id}:${receipt.kind}:${receipt.text}`
+      if (receiptAnchor.value?.key !== key) {
+        nowMs.value = stamp
+        receiptAnchor.value = {
+          key,
+          kind: receipt.kind,
+          startedAt: stamp,
+          durationMs: receipt.kind === 'error' ? 2800 : 1600
+        }
+      }
+      return
+    }
+    if (statusKind === 'feedback') {
+      const kind: 'error' | 'success' = statusIcon === 'info' ? 'error' : 'success'
+      const key = `feedback:${kind}:${statusText}`
+      if (receiptAnchor.value?.key !== key) {
+        nowMs.value = stamp
+        receiptAnchor.value = {
+          key,
+          kind,
+          startedAt: stamp,
+          durationMs: kind === 'error' ? 3400 : 2400
+        }
+      }
+      return
+    }
+    receiptAnchor.value = null
+  },
+  { immediate: true, flush: 'sync' }
+)
+
+// 同步跟踪 6.18 秒黄金通知脉冲剩余倒计时，悬停暂停期间保持静态不走表
+watch(
+  [
+    () => props.activePulseBanner?.id,
+    () => props.activePulseBanner?.updatedAt,
+    () => props.activePulseBanner?.remainingMs,
+    () => props.activePulseBanner?.paused,
+    () => props.activePulseBanner?.phase
+  ],
+  () => {
+    const banner = props.activePulseBanner
+    if (!banner || banner.phase !== 'pulse') {
+      pulseAnchor.value = null
+      return
+    }
+    const stamp = nowStamp()
+    nowMs.value = stamp
+    pulseAnchor.value = {
+      remainingMs: banner.remainingMs,
+      syncedAt: stamp,
+      paused: banner.paused
+    }
+  },
+  { immediate: true, flush: 'sync' }
+)
+
+const needsCountdownRaf = computed(() => {
+  if (props.expanded || !props.revealed || props.liquidChargeActive || props.motionReduced) {
+    return false
+  }
+  if (receiptAnchor.value) return true
+  if (!translationLoading.value && pulseAnchor.value && !pulseAnchor.value.paused) {
+    return true
+  }
+  return false
+})
+
+function stopCountdownRaf(): void {
+  if (countdownRafId && typeof window !== 'undefined') {
+    window.cancelAnimationFrame(countdownRafId)
+  }
+  countdownRafId = 0
+}
+
+function tickCountdown(): void {
+  countdownRafId = 0
+  if (!needsCountdownRaf.value || (typeof document !== 'undefined' && document.hidden)) {
+    return
+  }
+  const stamp = nowStamp()
+  nowMs.value = stamp
+  const receipt = receiptAnchor.value
+  const receiptAlive = receipt ? stamp - receipt.startedAt < receipt.durationMs : false
+  const pulse = pulseAnchor.value
+  const pulseAlive = pulse && !pulse.paused ? stamp - pulse.syncedAt < pulse.remainingMs : false
+  if (receiptAlive || (!translationLoading.value && pulseAlive)) {
+    countdownRafId = window.requestAnimationFrame(tickCountdown)
+  }
+}
+
+function syncCountdownLoop(): void {
+  if (!needsCountdownRaf.value || (typeof document !== 'undefined' && document.hidden)) {
+    stopCountdownRaf()
+    return
+  }
+  if (!countdownRafId && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    nowMs.value = nowStamp()
+    countdownRafId = window.requestAnimationFrame(tickCountdown)
+  }
+}
+
+watch(needsCountdownRaf, syncCountdownLoop, { immediate: true, flush: 'post' })
+
+const edgeProgressState = computed(() => {
+  const now = nowMs.value
+  const rAnchor = receiptAnchor.value
+  const receipt = rAnchor
+    ? {
+        active: true,
+        kind: rAnchor.kind,
+        remainingMs: props.motionReduced
+          ? rAnchor.durationMs
+          : Math.max(0, rAnchor.durationMs - Math.max(0, now - rAnchor.startedAt)),
+        durationMs: rAnchor.durationMs
+      }
+    : null
+
+  const pAnchor = pulseAnchor.value
+  const banner = props.activePulseBanner
+  const notificationPulse =
+    pAnchor && banner
+      ? {
+          active: true,
+          phase: banner.phase,
+          tone: banner.tone,
+          paused: pAnchor.paused,
+          remainingMs:
+            pAnchor.paused || props.motionReduced
+              ? pAnchor.remainingMs
+              : Math.max(0, pAnchor.remainingMs - Math.max(0, now - pAnchor.syncedAt)),
+          totalMs: GOLDEN_PULSE_MS
+        }
+      : null
+
+  return resolveEdgeProgress({
+    expanded: props.expanded,
+    revealed: props.revealed,
+    liquidChargeActive: props.liquidChargeActive,
+    receipt,
+    translation: {
+      loading: translationLoading.value,
+      status: state.translation.status,
+      askStatus: state.translation.askStatus,
+      pendingCount: state.ui.translationPending
+    },
+    notificationPulse,
+    explicitProgress: props.explicitProgress
+  })
+})
+
+onMounted(() => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', syncCountdownLoop)
+  }
+  syncCountdownLoop()
+})
+
+onBeforeUnmount(() => {
+  stopCountdownRaf()
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', syncCountdownLoop)
+  }
+})
 </script>
 
 <template>
-  <div class="capsule-bar" :class="{ 'has-quick-code': showQuickOcr || showQuickCode }">
+  <div
+    class="capsule-bar"
+    :class="{
+      'has-quick-code': showQuickOcr || showQuickCode,
+      'has-expanded-receipt': expanded && hasExpandedReceipt
+    }"
+  >
     <button
       class="capsule"
-      :class="{ 'has-feedback': !expanded && isNoticeStatus }"
+      :class="[`edge-theme-${resolvedTheme}`, { 'has-feedback': !expanded && isNoticeStatus }]"
       type="button"
       :aria-expanded="expanded"
       :title="expanded ? undefined : (capsuleStatus.kind === 'telemetry' ? '单击展开 · 滚轮调音' : (capsuleStatus.tooltip || '单击展开 · 滚轮调音'))"
@@ -87,6 +325,12 @@ const emit = defineEmits<{
       @pointerdown.stop="emit('beginWindowDrag', $event)"
       @click="emit('activateCapsule', $event)"
     >
+      <CapsuleEdgeProgress
+        :state="edgeProgressState"
+        :theme="resolvedTheme"
+        :reduced="motionReduced"
+        :visible="!expanded && revealed"
+      />
       <span
         :ref="el => bindCapsuleTextEl(el as HTMLElement | null)"
         class="capsule-text"
@@ -141,8 +385,26 @@ const emit = defineEmits<{
             </template>
           </template>
           <template v-else>
+            <svg
+              v-if="capsuleStatus.kind === 'feedback' && capsuleReceipt?.kind === 'info' && capsuleReceipt.text === capsuleStatus.text"
+              class="capsule-receipt-info-svg"
+              :class="{ 'is-reduced': motionReduced }"
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle class="receipt-info-ring" cx="12" cy="12" r="9.2" />
+              <path class="receipt-info-stem" d="M12 11.2 V16" />
+              <circle cx="12" cy="8" r="1" fill="currentColor" stroke="none" />
+            </svg>
             <CapsuleMorphGlyph
-              v-if="capsuleStatus.kind !== 'idle'"
+              v-else-if="capsuleStatus.kind !== 'idle'"
               :kind="capsuleStatus.kind"
               :error="capsuleStatus.icon === 'info'"
               :progress="runTaskStage === 'running' ? runProgress : null"
@@ -279,3 +541,64 @@ const emit = defineEmits<{
     </GsapPresence>
   </div>
 </template>
+
+<style scoped>
+/* 统一收起态胶囊圆角基线，供 CapsuleEdgeProgress 精确同步 8 套主题外轮廓而不影响焦点环 */
+.capsule:not(:focus-visible) {
+  position: relative;
+  border-radius: 999px;
+}
+
+.capsule.edge-theme-midnight:not(:focus-visible) {
+  border-radius: 10px;
+}
+
+.capsule.edge-theme-mecha:not(:focus-visible) {
+  border-radius: 4px;
+}
+
+.capsule.edge-theme-blueprint:not(:focus-visible) {
+  border-radius: 2px;
+}
+
+.capsule.edge-theme-pixel:not(:focus-visible) {
+  border-radius: 0px;
+}
+
+.capsule-bar.has-expanded-receipt .grip {
+  opacity: 0 !important;
+}
+
+.capsule-receipt-info-svg {
+  flex: none;
+  display: block;
+  color: var(--accent);
+}
+
+.capsule-receipt-info-svg:not(.is-reduced) .receipt-info-ring {
+  stroke-dasharray: 60;
+  stroke-dashoffset: 60;
+  animation: capsule-receipt-draw 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.capsule-receipt-info-svg:not(.is-reduced) .receipt-info-stem {
+  stroke-dasharray: 10;
+  stroke-dashoffset: 10;
+  animation: capsule-receipt-draw 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+@keyframes capsule-receipt-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capsule-receipt-info-svg .receipt-info-ring,
+  .capsule-receipt-info-svg .receipt-info-stem {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+}
+</style>

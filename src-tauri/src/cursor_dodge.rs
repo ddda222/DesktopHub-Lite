@@ -14,6 +14,22 @@ use serde::{Deserialize, Serialize};
 
 /// 广播给前端灵动岛窗口的避让状态事件名。
 pub const DODGE_STATE_EVENT: &str = "island-dodge-state";
+/// 广播给前端灵动岛窗口的拖拽靠近自动张口事件名。
+pub const ISLAND_DRAG_PROXIMITY_EVENT: &str = "island-drag-proximity";
+/// 拖拽靠近扩大热区的水平单侧外扩边距（逻辑像素）。
+pub const DRAG_PROXIMITY_MARGIN_X_LOGICAL: f64 = 90.0;
+/// 拖拽靠近扩大热区的顶部垂直检测高度（逻辑像素，覆盖浮空与贴顶投放区）。
+pub const DRAG_PROXIMITY_TOP_BAND_LOGICAL: f64 = 96.0;
+/// 尚未同步或回退几何时的默认胶囊参考宽度（逻辑像素）。
+pub const DRAG_PROXIMITY_FALLBACK_WIDTH_LOGICAL: f64 = 240.0;
+
+/// 拖拽靠近热区事件载荷。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DragProximityPayload {
+    pub active: bool,
+    pub source: &'static str,
+}
 
 /// 左右预备感知区外扩距离（逻辑像素）。
 pub const APPROACH_MARGIN_LOGICAL: f64 = 36.0;
@@ -228,6 +244,102 @@ pub fn should_suspend_dodge_for_pointer_drag(
     file_drag_active: bool,
 ) -> bool {
     pointer_button_down || file_drag_active
+}
+
+/// 计算拖拽靠近自动张口的扩大热区（物理坐标）：胶囊水平左右各外扩 `90` 逻辑像素，垂直覆盖顶部 `0..=96` 逻辑像素。
+pub fn compute_drag_proximity_zone(
+    ctx_opt: Option<&DodgeContext>,
+    bar_origin: PhysPoint,
+    bar_size: (u32, u32),
+    work_area: PhysRect,
+    scale_factor: f64,
+) -> Option<PhysRect> {
+    let work_w = work_area.right.saturating_sub(work_area.left);
+    let work_h = work_area.bottom.saturating_sub(work_area.top);
+    if !scale_factor.is_finite() || scale_factor <= 0.0 || work_w <= 0 || work_h <= 0 {
+        return None;
+    }
+    let margin_x = logical_to_phys(DRAG_PROXIMITY_MARGIN_X_LOGICAL, scale_factor);
+    let top_band = logical_to_phys(DRAG_PROXIMITY_TOP_BAND_LOGICAL, scale_factor).max(1);
+    let (base_left, base_right) = if let Some(geom) =
+        ctx_opt.and_then(|ctx| build_screen_geometry(ctx, bar_origin, bar_size, work_area, scale_factor))
+    {
+        (geom.capsule.left, geom.capsule.right)
+    } else {
+        let w_i32 = i32::try_from(bar_size.0).ok().unwrap_or(0);
+        let fallback_half = logical_to_phys(DRAG_PROXIMITY_FALLBACK_WIDTH_LOGICAL * 0.5, scale_factor);
+        let center_x = if w_i32 > 0 {
+            bar_origin.x.saturating_add(w_i32 / 2)
+        } else {
+            work_area.left.saturating_add(work_w / 2)
+        };
+        (
+            center_x.saturating_sub(fallback_half),
+            center_x.saturating_add(fallback_half),
+        )
+    };
+    let left = base_left.saturating_sub(margin_x).max(work_area.left);
+    let right = base_right.saturating_add(margin_x).min(work_area.right);
+    let top = work_area.top;
+    let bottom = work_area.top.saturating_add(top_band).min(work_area.bottom);
+    Some(PhysRect {
+        left,
+        top,
+        right: right.max(left),
+        bottom: bottom.max(top),
+    })
+}
+
+/// 外部拖拽靠近顶部热区状态机（防内部点击误触，离开热区或松开左键即立即退出）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DragProximityTracker {
+    prev_lbutton_down: bool,
+    drag_started_outside: bool,
+    active: bool,
+}
+
+impl DragProximityTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// 推进一次轮询采样；仅当激活态发生切换时返回 `Some(next_active)`。
+    pub fn step(&mut self, eligible: bool, lbutton_down: bool, in_zone: bool) -> Option<bool> {
+        if !lbutton_down {
+            self.prev_lbutton_down = false;
+            self.drag_started_outside = false;
+            if self.active {
+                self.active = false;
+                return Some(false);
+            }
+            return None;
+        }
+        if !eligible {
+            self.prev_lbutton_down = true;
+            self.drag_started_outside = false;
+            if self.active {
+                self.active = false;
+                return Some(false);
+            }
+            return None;
+        }
+        if !self.prev_lbutton_down {
+            // 仅当左键在扩大热区外部按下再拖入时才激活张口，彻底避免内部点击/拖窗误触。
+            self.drag_started_outside = !in_zone;
+            self.prev_lbutton_down = true;
+            return None;
+        }
+        let next_active = self.drag_started_outside && in_zone;
+        if next_active != self.active {
+            self.active = next_active;
+            return Some(next_active);
+        }
+        None
+    }
 }
 
 /// 将逻辑上下文与 `BAR` 窗口物理位置/尺寸、工作区及 DPI 缩放合成为屏幕物理几何。
@@ -785,6 +897,7 @@ struct Inner {
     last_dispatched_seq: u64,
     /// 连续采样失败计数（用于锁屏/UAC/热插拔异常态自动释放穿透与偏移）。
     consecutive_sample_failures: u8,
+    drag_proximity: DragProximityTracker,
     wake_epoch: u64,
     stopped: bool,
     worker_started: bool,
@@ -802,6 +915,7 @@ impl Default for Inner {
             state_seq: 0,
             last_dispatched_seq: 0,
             consecutive_sample_failures: 0,
+            drag_proximity: DragProximityTracker::new(),
             wake_epoch: 0,
             stopped: false,
             worker_started: false,
@@ -847,14 +961,43 @@ fn cursor_pos() -> Option<PhysPoint> {
 fn pointer_button_down() -> bool {
     use ::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     unsafe {
-        ((GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16) & 0x8000) != 0
-            || ((GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16) & 0x8000) != 0
+        GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0
     }
 }
 
 #[cfg(not(windows))]
 fn pointer_button_down() -> bool {
     false
+}
+
+#[cfg(windows)]
+fn lbutton_down() -> bool {
+    use ::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 }
+}
+
+#[cfg(not(windows))]
+fn lbutton_down() -> bool {
+    false
+}
+
+/// 在当前主线程直接向灵动岛前端广播拖拽靠近事件（供 `bar_drop` OLE 主线程回调使用，保证严密有序）。
+pub(crate) fn emit_drag_proximity_sync(app: &AppHandle, active: bool, source: &'static str) {
+    let payload = DragProximityPayload { active, source };
+    let _ = app.emit_to(crate::windows::BAR, ISLAND_DRAG_PROXIMITY_EVENT, &payload);
+}
+
+/// 将拖拽靠近事件串行派发至主线程广播，激活张口时同步解除鼠标点击穿透以确保可接收拖放。
+fn emit_drag_proximity(app: &AppHandle, active: bool, source: &'static str) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if active {
+            if let Some(bar) = handle.get_webview_window(crate::windows::BAR) {
+                let _ = bar.set_ignore_cursor_events(false);
+            }
+        }
+        emit_drag_proximity_sync(&handle, active, source);
+    });
 }
 
 /// 在主线程串行同步窗口鼠标穿透属性，并始终持锁读取最新权威状态向 `bar` 窗口广播，
@@ -1070,8 +1213,62 @@ fn run_watch_loop(app: AppHandle) {
             (guard.stopped, guard.context.clone(), guard.wake_epoch)
         };
         if stopped {
+            let deactivate = {
+                let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                guard.drag_proximity.step(false, false, false)
+            };
+            if let Some(false) = deactivate {
+                emit_drag_proximity(&app, false, "proximity");
+            }
             force_reset(&app);
             break;
+        }
+
+        // 在任意折叠收起态（即使启用全屏避让或暂关闭光标避让）独立检测外部拖拽靠近顶部热区。
+        let proximity_eligible = bar_visible
+            && !ui.island_expanded
+            && !app_state.windows.is_bar_native_dragging()
+            && !crate::file_shelf::is_dragging_out()
+            && !app_state.windows.is_bar_shelf_dragging_out();
+        let lbutton_held = lbutton_down();
+        let in_proximity_zone = if proximity_eligible && lbutton_held {
+            (|| -> Option<bool> {
+                let bar_win = bar.as_ref()?;
+                let cursor = cursor_pos()?;
+                let pos = bar_win.outer_position().ok()?;
+                let size = bar_win.inner_size().ok()?;
+                let scale = bar_win.scale_factor().ok()?;
+                let (ax, ay, aw, ah) = crate::windows::work_area(&app)?;
+                let aw_i32 = i32::try_from(aw).ok()?;
+                let ah_i32 = i32::try_from(ah).ok()?;
+                let work_area = PhysRect {
+                    left: ax,
+                    top: ay,
+                    right: ax.saturating_add(aw_i32),
+                    bottom: ay.saturating_add(ah_i32),
+                };
+                let zone = compute_drag_proximity_zone(
+                    ctx_opt.as_ref(),
+                    PhysPoint { x: pos.x, y: pos.y },
+                    (size.width, size.height),
+                    work_area,
+                    scale,
+                )?;
+                Some(zone.contains(cursor))
+            })()
+            .unwrap_or(false)
+        } else {
+            false
+        };
+        let (proximity_transition, proximity_active) = {
+            let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let transition = guard
+                .drag_proximity
+                .step(proximity_eligible, lbutton_held, in_proximity_zone);
+            (transition, guard.drag_proximity.is_active())
+        };
+        if let Some(next_active) = proximity_transition {
+            emit_drag_proximity(&app, next_active, "proximity");
         }
 
         let ctx_enabled = ctx_opt.as_ref().map(|c| c.enabled).unwrap_or(false)
@@ -1116,7 +1313,18 @@ fn run_watch_loop(app: AppHandle) {
                 break;
             }
             if guard.wake_epoch == before_reset_epoch && guard.wake_epoch == sleep_epoch {
-                drop(dodge_state.wake.wait(guard));
+                if proximity_eligible || proximity_active {
+                    let wait_ms = if lbutton_held || proximity_active {
+                        POLL_FAST_MS
+                    } else {
+                        POLL_IDLE_FAR_MS
+                    };
+                    let _ = dodge_state
+                        .wake
+                        .wait_timeout(guard, Duration::from_millis(wait_ms));
+                } else {
+                    drop(dodge_state.wake.wait(guard));
+                }
             }
             continue;
         }
@@ -1126,11 +1334,11 @@ fn run_watch_loop(app: AppHandle) {
             None => continue,
         };
 
-        // 当用户正按住鼠标键从外部拖拽文件靠近灵动岛，或已触发原生文件拖入时，
-        // 立即暂停光标避让并取消点击穿透（WS_EX_TRANSPARENT），避免灵动岛躲开或吞掉 OLE 拖放事件。
+        // 当用户正按住鼠标键从外部拖拽文件靠近灵动岛，或已触发靠近张口/原生文件拖入时，
+        // 立即暂停光标避让并取消点击穿透（WS_EX_TRANSPARENT），避免灵动岛躲开或吞掉拖放事件。
         if should_suspend_dodge_for_pointer_drag(
-            pointer_button_down(),
-            app_state.windows.is_bar_file_drag_active(),
+            pointer_button_down() || proximity_active,
+            app_state.windows.is_bar_file_drag_active() || proximity_active,
         ) {
             let (need_emit_idle, need_clear_ignore, epoch_snapshot) = {
                 let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -1162,9 +1370,14 @@ fn run_watch_loop(app: AppHandle) {
                 break;
             }
             if guard.wake_epoch == epoch_snapshot {
+                let wait_ms = if lbutton_held || proximity_active {
+                    POLL_FAST_MS
+                } else {
+                    POLL_IDLE_FAR_MS
+                };
                 let _ = dodge_state
                     .wake
-                    .wait_timeout(guard, Duration::from_millis(POLL_IDLE_FAR_MS));
+                    .wait_timeout(guard, Duration::from_millis(wait_ms));
             }
             continue;
         }
@@ -2010,5 +2223,71 @@ mod tests {
         let clamped = machine.step(PhysPoint { x: 630 + 230, y: 18 }, &widened, 132);
         assert_eq!(clamped.mode, DodgeMode::SlideAway);
         assert_eq!(clamped.offset_px, 190);
+    }
+
+    #[test]
+    fn drag_proximity_requires_drag_started_outside_and_ignores_internal_clicks() {
+        let mut tracker = DragProximityTracker::new();
+        // 热区内直接按下左键（如点击胶囊/内部拖拽）：禁止张口，即使拖动也不触发。
+        assert_eq!(tracker.step(true, true, true), None);
+        assert!(!tracker.is_active());
+        assert_eq!(tracker.step(true, true, false), None);
+        assert_eq!(tracker.step(true, true, true), None);
+        assert!(!tracker.is_active());
+
+        // 松开左键后在热区外重新抓起文件拖入：进入热区立刻触发张口。
+        assert_eq!(tracker.step(true, false, false), None);
+        assert_eq!(tracker.step(true, true, false), None);
+        assert_eq!(tracker.step(true, true, true), Some(true));
+        assert!(tracker.is_active());
+        // 持续悬停于热区内不重复发送。
+        assert_eq!(tracker.step(true, true, true), None);
+    }
+
+    #[test]
+    fn drag_proximity_retracts_on_exit_release_or_ineligible() {
+        let mut tracker = DragProximityTracker::new();
+        assert_eq!(tracker.step(true, true, false), None);
+        assert_eq!(tracker.step(true, true, true), Some(true));
+
+        // 移出热区：立即收回，再次回到热区重新张口。
+        assert_eq!(tracker.step(true, true, false), Some(false));
+        assert_eq!(tracker.step(true, true, true), Some(true));
+
+        // 应用向外拖出或面板展开导致 ineligible：立即关闭且本轮按住不再误张口。
+        assert_eq!(tracker.step(false, true, true), Some(false));
+        assert_eq!(tracker.step(true, true, true), None);
+        assert!(!tracker.is_active());
+
+        // 重新从外部拖入后松手：立即收回。
+        assert_eq!(tracker.step(true, false, false), None);
+        assert_eq!(tracker.step(true, true, false), None);
+        assert_eq!(tracker.step(true, true, true), Some(true));
+        assert_eq!(tracker.step(true, false, true), Some(false));
+    }
+
+    #[test]
+    fn drag_proximity_zone_expands_horizontally_and_covers_top_band() {
+        let work_area = PhysRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let zone = compute_drag_proximity_zone(
+            None,
+            PhysPoint { x: 850, y: 8 },
+            (220, 36),
+            work_area,
+            1.0,
+        )
+        .expect("应成功构造默认兜底热区");
+        // 中心 960，默认宽度 240（[840..1080]），左右各扩 90 -> [750..1170]，垂直 [0..96]。
+        assert_eq!(zone.left, 750);
+        assert_eq!(zone.right, 1170);
+        assert_eq!(zone.top, 0);
+        assert_eq!(zone.bottom, 96);
+        assert!(zone.contains(PhysPoint { x: 755, y: 80 }));
+        assert!(!zone.contains(PhysPoint { x: 960, y: 120 }));
     }
 }

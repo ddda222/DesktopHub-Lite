@@ -1,9 +1,11 @@
 //! 翻译请求：按窗口取消，广播运行期任务数量，仅对仍有效的请求发送结果提示。
 
+use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, State};
+use crate::storage::Store;
 use crate::AppState;
 
 pub struct PendingTranslation { pub id: u64, pub sender: tokio::sync::oneshot::Sender<()> }
@@ -16,6 +18,10 @@ fn publish_pending(app: &AppHandle, count: usize) {
 }
 
 pub const SETTINGS_FILE: &str = "translation.json";
+pub const HISTORY_FILE: &str = "translation-history.json";
+const MAX_HISTORY_ITEMS: usize = 80;
+/// 序列化保护翻译历史 JSON 读改写，避免并发请求或双窗口交叉覆盖。
+static HISTORY_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +62,209 @@ pub struct TranslationResult {
 pub struct QuickAskTurn {
     pub role: String,
     pub content: String,
+}
+
+/// 快问历史记录中的单条对话消息（仅保留 user / assistant）。
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AskHistoryMessage {
+    pub role: String,
+    pub content: String,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+/// 翻译与快问统一持久化历史条目。
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslationHistoryItem {
+    pub id: String,
+    pub mode: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub source_text: String,
+    #[serde(default)]
+    pub result_text: String,
+    #[serde(default)]
+    pub direction: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub messages: Vec<AskHistoryMessage>,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn derive_history_title(
+    raw_title: &str,
+    source_text: &str,
+    messages: &[AskHistoryMessage],
+) -> String {
+    let trimmed = raw_title.trim();
+    let candidate = if !trimmed.is_empty() {
+        trimmed
+    } else if !source_text.trim().is_empty() {
+        source_text.trim()
+    } else {
+        messages
+            .iter()
+            .find(|m| m.role == "user" && !m.content.trim().is_empty())
+            .map(|m| m.content.trim())
+            .unwrap_or("未命名记录")
+    };
+    let single_line: String = candidate
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut chars = single_line.chars();
+    let preview: String = chars.by_ref().take(32).collect();
+    if chars.next().is_some() {
+        format!("{preview}…")
+    } else if preview.is_empty() {
+        "未命名记录".into()
+    } else {
+        preview
+    }
+}
+
+fn normalize_history_entry(
+    mut entry: TranslationHistoryItem,
+    existing_created_at: Option<u64>,
+) -> Result<TranslationHistoryItem, String> {
+    let mode = entry.mode.trim();
+    if mode != "translate" && mode != "ask" {
+        return Err("历史记录模式无效".into());
+    }
+    entry.mode = mode.to_owned();
+
+    let id = entry.id.trim().to_owned();
+    entry.id = if id.is_empty() {
+        format!("tr-{}", uuid::Uuid::new_v4().simple())
+    } else {
+        id
+    };
+
+    let now = now_epoch_ms();
+    if entry.updated_at == 0 {
+        entry.updated_at = now;
+    }
+    entry.created_at = match existing_created_at {
+        Some(ts) if ts > 0 => ts,
+        _ if entry.created_at > 0 => entry.created_at,
+        _ => entry.updated_at,
+    };
+
+    entry.messages.retain(|m| {
+        matches!(m.role.as_str(), "user" | "assistant") && !m.content.trim().is_empty()
+    });
+    for msg in &mut entry.messages {
+        if msg.created_at == 0 {
+            msg.created_at = entry.updated_at;
+        }
+    }
+
+    entry.title = derive_history_title(&entry.title, &entry.source_text, &entry.messages);
+    Ok(entry)
+}
+
+fn sort_and_cap_history(items: &mut Vec<TranslationHistoryItem>, priority_id: Option<&str>) {
+    items.sort_by(|a, b| {
+        b.updated_at.cmp(&a.updated_at).then_with(|| {
+            let a_prio = priority_id == Some(a.id.as_str());
+            let b_prio = priority_id == Some(b.id.as_str());
+            b_prio.cmp(&a_prio)
+        })
+    });
+    items.truncate(MAX_HISTORY_ITEMS);
+}
+
+pub(crate) fn load_history_from_store(store: &Store) -> Result<Vec<TranslationHistoryItem>, String> {
+    let _guard = HISTORY_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut items: Vec<TranslationHistoryItem> = store.read(HISTORY_FILE).unwrap_or_default();
+    sort_and_cap_history(&mut items, None);
+    Ok(items)
+}
+
+pub(crate) fn save_history_entry_in_store(
+    store: &Store,
+    entry: TranslationHistoryItem,
+) -> Result<Vec<TranslationHistoryItem>, String> {
+    let _guard = HISTORY_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut items: Vec<TranslationHistoryItem> = store.read(HISTORY_FILE).unwrap_or_default();
+    let existing_idx = items.iter().position(|item| item.id == entry.id.trim());
+    let existing_created_at = existing_idx.map(|idx| items[idx].created_at);
+    let normalized = normalize_history_entry(entry, existing_created_at)?;
+    let saved_id = normalized.id.clone();
+
+    if let Some(idx) = existing_idx {
+        items[idx] = normalized;
+    } else {
+        items.insert(0, normalized);
+    }
+    sort_and_cap_history(&mut items, Some(&saved_id));
+    store.write(HISTORY_FILE, &items)?;
+    Ok(items)
+}
+
+pub(crate) fn delete_history_entry_in_store(
+    store: &Store,
+    id: &str,
+) -> Result<Vec<TranslationHistoryItem>, String> {
+    let _guard = HISTORY_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut items: Vec<TranslationHistoryItem> = store.read(HISTORY_FILE).unwrap_or_default();
+    let target_id = id.trim();
+    let before = items.len();
+    items.retain(|item| item.id != target_id);
+    sort_and_cap_history(&mut items, None);
+    if items.len() != before {
+        store.write(HISTORY_FILE, &items)?;
+    }
+    Ok(items)
+}
+
+pub(crate) fn clear_history_in_store(store: &Store) -> Result<(), String> {
+    let _guard = HISTORY_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    store.write(HISTORY_FILE, &Vec::<TranslationHistoryItem>::new())
+}
+
+/// 读取持久化翻译与快问历史（按更新时间倒序，最多 80 条）。
+#[tauri::command]
+pub fn get_translation_history(state: State<'_, AppState>) -> Result<Vec<TranslationHistoryItem>, String> {
+    load_history_from_store(&state.store)
+}
+
+/// 保存或更新单条翻译/快问历史（同 ID 原地更新并置顶，超出 80 条自动淘汰最旧记录）。
+#[tauri::command]
+pub fn save_translation_history_entry(
+    state: State<'_, AppState>,
+    entry: TranslationHistoryItem,
+) -> Result<Vec<TranslationHistoryItem>, String> {
+    save_history_entry_in_store(&state.store, entry)
+}
+
+/// 删除指定 ID 的翻译/快问历史记录并返回更新后的列表。
+#[tauri::command]
+pub fn delete_translation_history_entry(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<TranslationHistoryItem>, String> {
+    delete_history_entry_in_store(&state.store, &id)
+}
+
+/// 清空全部翻译与快问历史记录。
+#[tauri::command]
+pub fn clear_translation_history(state: State<'_, AppState>) -> Result<(), String> {
+    clear_history_in_store(&state.store)
 }
 
 /// 简短克制的翻译系统提示词（中文目标 / 英文目标），绝不堆砌冗长说明。
@@ -447,5 +656,117 @@ mod tests {
             bar_feedback_payload(crate::windows::BAR, true, false),
             Some(json!({ "kind": "translation-error", "label": "提问失败" }))
         );
+    }
+
+    #[test]
+    fn translation_history_persists_updates_in_place_and_caps_at_80() {
+        let test_dir = std::env::temp_dir().join(format!(
+            "deskhub-tr-hist-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let store = Store::new(test_dir.clone()).unwrap();
+
+        // 1) 写入 82 条翻译记录，应按 updated_at 倒序仅保留最近 80 条
+        for idx in 1..=82u64 {
+            let saved = save_history_entry_in_store(
+                &store,
+                TranslationHistoryItem {
+                    id: format!("tr-{idx}"),
+                    mode: "translate".into(),
+                    title: format!("原文 {idx}"),
+                    source_text: format!("source {idx}"),
+                    result_text: format!("译文 {idx}"),
+                    direction: Some("en-zh".into()),
+                    model: Some("deepseek-chat".into()),
+                    messages: vec![],
+                    created_at: idx * 100,
+                    updated_at: idx * 100,
+                },
+            )
+            .unwrap();
+            assert!(saved.len() <= MAX_HISTORY_ITEMS);
+        }
+        let listed = load_history_from_store(&store).unwrap();
+        assert_eq!(listed.len(), 80);
+        assert_eq!(listed[0].id, "tr-82");
+        assert_eq!(listed[79].id, "tr-3");
+
+        // 2) 保存快问条目后以同 ID 更新多轮追问，应原地更新并提到顶部且保留原 created_at
+        save_history_entry_in_store(
+            &store,
+            TranslationHistoryItem {
+                id: "ask-1".into(),
+                mode: "ask".into(),
+                title: String::new(),
+                source_text: "什么是所有权".into(),
+                result_text: "每个值有唯一所有者".into(),
+                direction: None,
+                model: Some("deepseek-chat".into()),
+                messages: vec![
+                    AskHistoryMessage {
+                        role: "user".into(),
+                        content: "什么是所有权".into(),
+                        created_at: 9000,
+                    },
+                    AskHistoryMessage {
+                        role: "assistant".into(),
+                        content: "每个值有唯一所有者".into(),
+                        created_at: 9001,
+                    },
+                ],
+                created_at: 9000,
+                updated_at: 9001,
+            },
+        )
+        .unwrap();
+
+        let updated = save_history_entry_in_store(
+            &store,
+            TranslationHistoryItem {
+                id: "ask-1".into(),
+                mode: "ask".into(),
+                title: "什么是所有权".into(),
+                source_text: "什么是所有权".into(),
+                result_text: "借用允许临时引用".into(),
+                direction: None,
+                model: Some("deepseek-chat".into()),
+                messages: vec![
+                    AskHistoryMessage {
+                        role: "user".into(),
+                        content: "什么是所有权".into(),
+                        created_at: 9000,
+                    },
+                    AskHistoryMessage {
+                        role: "assistant".into(),
+                        content: "每个值有唯一所有者".into(),
+                        created_at: 9001,
+                    },
+                    AskHistoryMessage {
+                        role: "user".into(),
+                        content: "那借用呢？".into(),
+                        created_at: 10000,
+                    },
+                    AskHistoryMessage {
+                        role: "assistant".into(),
+                        content: "借用允许临时引用".into(),
+                        created_at: 10001,
+                    },
+                ],
+                created_at: 0,
+                updated_at: 10001,
+            },
+        )
+        .unwrap();
+        assert_eq!(updated[0].id, "ask-1");
+        assert_eq!(updated[0].created_at, 9000);
+        assert_eq!(updated[0].messages.len(), 4);
+
+        // 3) 单条删除与清空校验
+        let after_del = delete_history_entry_in_store(&store, "ask-1").unwrap();
+        assert!(!after_del.iter().any(|item| item.id == "ask-1"));
+        clear_history_in_store(&store).unwrap();
+        assert!(load_history_from_store(&store).unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(test_dir);
     }
 }

@@ -104,6 +104,8 @@ export interface UseIslandGeometryOptions {
   expanded: ComputedRef<boolean>
   /** 当前是否处于细线态。 */
   tucked: ComputedRef<boolean>
+  /** 当前是否处于拖拽靠近张口投放舱态（收起态专用）。 */
+  dropZoneMorphActive?: ComputedRef<boolean>
   /** 当前是否处于全屏抑制态。 */
   suppressed: ComputedRef<boolean>
   /** 当前是否处于减弱动效模式。 */
@@ -261,6 +263,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     notchAnchor,
     expanded,
     tucked,
+    dropZoneMorphActive,
     suppressed,
     motionReduced,
     reducedMotion,
@@ -874,7 +877,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           const height = Math.min(Math.ceil(hit.height), rectH - y)
           if (width > 0 && height > 0) regions.push({ x, y, width, height, radius: 0 })
         }
-      } else if (!expanded.value && effectiveDodgeOffsetPx.value !== 0) {
+      } else if (!expanded.value && effectiveDodgeOffsetPx.value !== 0 && !dropZoneMorphActive?.value) {
         // 光标避让滑开态：滑出动画进行中（0..180ms）使用起止水平并集包络防止滑行前半程被 HRGN 硬裁切；
         // 滑开落地后立即收紧为滑开目标位轮廓（纯收缩零闪烁），彻底释放原胶囊位置供底层窗口直接点击。
         const base = capsuleBaseRect.value
@@ -907,7 +910,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             pushSafeRegion(regions, rectW, rectH, targetX, targetY, targetW, targetH, radius)
           }
         }
-      } else if (!expanded.value && dodgeVisualActive.value && getLastDodgeOffsetPx() !== 0) {
+      } else if (!expanded.value && dodgeVisualActive.value && getLastDodgeOffsetPx() !== 0 && !dropZoneMorphActive?.value) {
         // 回弹过渡期间（SlideAway -> Idle 180ms）：禁止采样半途 getBoundingClientRect()，
         // 使用原位与前次偏移位的确定性水平并集包络作为临时 HRGN，确保滑回全程 0px 裁切。
         const lastDodgeOffsetPx = getLastDodgeOffsetPx()
@@ -1606,6 +1609,14 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       }
     })
   }
+
+  watch(
+    () => dropZoneMorphActive?.value,
+    () => {
+      void nextTick(queueGeometry)
+    },
+    { flush: 'post' }
+  )
 
   watch(geometryMoving, () => queueGeometry(), { flush: 'post' })
 

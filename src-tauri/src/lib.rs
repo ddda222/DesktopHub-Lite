@@ -18,6 +18,7 @@ mod clipboard_service;
 mod capture_privacy;
 mod crystal_backdrop;
 mod cursor_dodge;
+mod desktop_files;
 mod desktop_support;
 mod desktop_features;
 mod exec;
@@ -1727,6 +1728,11 @@ pub fn run() {
             file_preview::read_shelf_file_text,
             file_preview::read_shelf_file_edit_snapshot,
             file_preview::save_shelf_file_text,
+            desktop_files::list_desktop_files,
+            desktop_files::read_desktop_file_preview,
+            desktop_files::open_desktop_file,
+            desktop_files::reveal_desktop_file,
+            desktop_files::drag_desktop_file,
             quick_look::open_quick_look,
             quick_look::quick_look_target,
             quick_look::quick_look_get_initial,
@@ -1882,6 +1888,10 @@ pub fn run() {
             translation::save_translation_secret,
             translation::delete_translation_secret,
             translation::cancel_translation,
+            translation::get_translation_history,
+            translation::save_translation_history_entry,
+            translation::delete_translation_history_entry,
+            translation::clear_translation_history,
             desktop_support::get_shortcuts,
             desktop_support::save_shortcuts,
             ocr::start_screen_ocr,

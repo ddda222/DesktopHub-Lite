@@ -133,6 +133,10 @@ export interface UseIslandInteractionOptions {
   composing: Ref<boolean>
   /** 鼠标按压标记。 */
   pressed: Ref<boolean>
+  /** 外部拖拽靠近自动张口状态通道（Rust 轮询靠近 / OLE 进入 / 合并开关） */
+  dropZoneProximityActive?: Ref<boolean>
+  dropZoneOleActive?: Ref<boolean>
+  dropZoneMorphActive?: ComputedRef<boolean>
   /** 文件拖入中标记。 */
   receivingFiles: Ref<boolean>
   /** 几何过渡进行中标记。 */
@@ -270,6 +274,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     hoveringQuickAction,
     composing,
     pressed,
+    dropZoneProximityActive,
+    dropZoneOleActive,
+    dropZoneMorphActive,
     receivingFiles,
     geometryMoving,
     closingFromExpanded,
@@ -349,6 +356,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
   let stopFileDrop: (() => void) | undefined
   let stopNativeFileDrop: (() => void) | undefined
+  let stopDragProximity: (() => void) | undefined
   let stopShelf: (() => void) | undefined
   let lastDropRecord: LastDropRecord | null = null
   let fileDropSwitchInFlight = false
@@ -1070,7 +1078,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   }
 
   function scheduleHoverOpen(): void {
-    if (orcaAccountCardOpen.value || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
+    if (dropZoneMorphActive?.value || receivingFiles.value || orcaAccountCardOpen.value || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
     if (!shouldAllowHoverExpand({
       avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
       expanded: expanded.value,
@@ -1100,7 +1108,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         dodgeMode: dodge.dodgeState.value.mode,
         domApproach: dodge.lastDomApproach
       })) return
-      if (!pressed.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
+      if (!dropZoneMorphActive?.value && !receivingFiles.value && !pressed.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
         hoverExpanding = true
         expand(true)
       }
@@ -1141,7 +1149,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       return
     }
     if (hoverClosing.value) cancelHoverClose()
-    if (!hostExpanded.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
+    if (!hostExpanded.value && !dropZoneMorphActive?.value && !receivingFiles.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
   }
 
   function onMouseLeave(): void {
@@ -1499,6 +1507,23 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     orcaAccountCardOpen.value = false
   })
 
+  watch(
+    () => dropZoneMorphActive?.value,
+    active => {
+      if (active) {
+        cancelHover()
+        clearTimeout(leaveTimer)
+      }
+    }
+  )
+
+  watch(hostExpanded, value => {
+    if (value) {
+      if (dropZoneProximityActive) dropZoneProximityActive.value = false
+      if (dropZoneOleActive) dropZoneOleActive.value = false
+    }
+  })
+
   /** 统一处理来自 Win32 自愈原生通道与 Tauri Webview 兜底通道的外部文件拖放事件。 */
   async function handleExternalFileDrop(event: FileDropEventPayload): Promise<void> {
     if (!canAcceptFileDrop({ shelfBusy: shelf.busy, blockingApproval: !!blockingApproval.value })) return
@@ -1507,6 +1532,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       const now = performance.now()
       if (shouldIgnoreDuplicateDrop(lastDropRecord, event.paths ?? [], now)) {
         receivingFiles.value = false
+        if (dropZoneProximityActive) dropZoneProximityActive.value = false
+        if (dropZoneOleActive) dropZoneOleActive.value = false
         return
       }
     }
@@ -1521,6 +1548,57 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       },
       event
     )
+
+    // 收起态（未展开面板）被外部文件拖拽靠近/进入：保持克制张口投放舱，落盘后就地胶囊回执，不强弹大面板。
+    const useDropZonePod = Boolean(
+      dropZoneMorphActive?.value || (!hostExpanded.value && !expanded.value && !blockingApproval.value)
+    )
+    if (useDropZonePod) {
+      if (event.kind === 'enter' || event.kind === 'over') {
+        receivingFiles.value = true
+        if (event.kind === 'enter' && dropZoneOleActive) dropZoneOleActive.value = true
+        cancelHover()
+        clearTimeout(leaveTimer)
+        clearPostDropCollapseTimer()
+        cancelHoverClose()
+        closeCommitted = false
+        reenterAfterClose = false
+        hoverExpanding = false
+        leftAfterExpand = false
+        manualCollapseUntil = 0
+        mailSelected.value = false
+        orcaActivityOpen.value = false
+        orcaAccountCardOpen.value = false
+        closeOcrPanel()
+        closeContextMenu()
+        cancelAppDrag(true)
+        closeShelfPreview()
+        return
+      }
+      if (event.kind === 'leave') {
+        receivingFiles.value = false
+        if (dropZoneOleActive) dropZoneOleActive.value = false
+        return
+      }
+      receivingFiles.value = false
+      if (dropZoneProximityActive) dropZoneProximityActive.value = false
+      if (dropZoneOleActive) dropZoneOleActive.value = false
+      if (decision.pathsToAdd.length) {
+        lastDropRecord = {
+          signature: buildDropSignature(decision.pathsToAdd),
+          atMs: performance.now()
+        }
+        closeShelfPreview()
+        await addShelfFiles(decision.pathsToAdd)
+        if (isDisposed()) return
+        if (shelf.error) {
+          pushToast(shelf.error, 'error')
+        } else {
+          pushToast(`已收入 ${decision.pathsToAdd.length} 个文件`, 'success')
+        }
+      }
+      return
+    }
 
     receivingFiles.value = decision.nextReceivingFiles
 
@@ -1604,6 +1682,14 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         void handleExternalFileDrop({ kind: payload.kind, paths: payload.paths })
       }).then(off => { if (isDisposed()) off(); else stopNativeFileDrop = off })
         .catch(() => {})
+      void listenHost<{ active: boolean; source?: string }>('island-drag-proximity', payload => {
+        if (payload.source === 'ole') {
+          if (dropZoneOleActive) dropZoneOleActive.value = Boolean(payload.active)
+        } else if (dropZoneProximityActive) {
+          dropZoneProximityActive.value = Boolean(payload.active)
+        }
+      }).then(off => { if (isDisposed()) off(); else stopDragProximity = off })
+        .catch(() => {})
       void getCurrentWebview().onDragDropEvent(async ({ payload }) => {
         if (payload.type === 'enter') {
           await handleExternalFileDrop({ kind: 'enter', paths: payload.paths })
@@ -1659,6 +1745,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     stopQuickImageOcr?.()
     stopWindowBlur?.()
     stopNativeFileDrop?.()
+    stopDragProximity?.()
     stopFileDrop?.()
     stopShelf?.()
     clearDismissVisual()

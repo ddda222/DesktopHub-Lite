@@ -1,7 +1,8 @@
 //! 本机文件中转：仅持久化路径引用，移除条目不触碰原文件。
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use crate::AppState;
 
@@ -167,16 +168,52 @@ pub fn reveal_shelf_file(state: State<'_, AppState>, id: String) -> Result<(), S
     let paths = selected_paths(&state, &[id])?;
     crate::launcher::reveal(&paths[0])
 }
+/// 全局原子标记：标识应用当前是否正处于向外部原生 OLE 拖出文件的过程中。
+static DRAGGING_OUT: AtomicBool = AtomicBool::new(false);
+
+/// 查询当前是否正处于本应用向外原生拖出文件的过程中（供拖拽靠近检测与自拖防呆调用）。
+pub(crate) fn is_dragging_out() -> bool {
+    DRAGGING_OUT.load(Ordering::Acquire)
+}
+
+/// 作用域守卫：确保无论原生拖出成功、取消还是异常退出，都能自动复位拖出状态标志。
+struct DragOutGuard;
+
+impl DragOutGuard {
+    fn enter() -> Self {
+        DRAGGING_OUT.store(true, Ordering::Release);
+        Self
+    }
+}
+
+impl Drop for DragOutGuard {
+    fn drop(&mut self) {
+        DRAGGING_OUT.store(false, Ordering::Release);
+    }
+}
+
+/// 将指定本地文件/文件夹列表通过 Win32 OLE/Shell 原生拖放到外部应用（内部自动维护防自拖守卫）。
+pub(crate) fn drag_paths_native(paths: &[PathBuf]) -> Result<bool, String> {
+    if paths.is_empty() {
+        return Err("请先选择文件".into());
+    }
+    let _guard = DragOutGuard::enter();
+    native_drag(paths)
+}
+
 #[tauri::command]
 pub async fn drag_shelf_files(app: AppHandle, window: WebviewWindow, ids: Vec<String>) -> Result<bool, String> {
     if ids.is_empty() { return Err("请先选择文件".into()); }
-    let paths = selected_paths(&app.state::<AppState>(), &ids)?;
+    let paths: Vec<PathBuf> = selected_paths(&app.state::<AppState>(), &ids)?
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let app_for_drag = app.clone();
     window.run_on_main_thread(move || {
         // 对外拖出期间打标，确保灵动岛自身的 IDropTarget 拒绝接收自拖文件。
-        struct DragOutGuard(AppHandle);
-        impl Drop for DragOutGuard {
+        struct WindowDragOutGuard(AppHandle);
+        impl Drop for WindowDragOutGuard {
             fn drop(&mut self) {
                 if let Some(state) = self.0.try_state::<AppState>() {
                     state.windows.set_bar_shelf_dragging_out(false);
@@ -186,20 +223,44 @@ pub async fn drag_shelf_files(app: AppHandle, window: WebviewWindow, ids: Vec<St
         if let Some(state) = app_for_drag.try_state::<AppState>() {
             state.windows.set_bar_shelf_dragging_out(true);
         }
-        let _guard = DragOutGuard(app_for_drag);
-        let _ = tx.send(native_drag(&paths));
+        let _window_guard = WindowDragOutGuard(app_for_drag);
+        let _ = tx.send(drag_paths_native(&paths));
     })
         .map_err(|_| "无法启动文件拖出".to_string())?;
     rx.await.map_err(|_| "文件拖出未完成".to_string())?
 }
 
-fn native_drag(paths: &[String]) -> Result<bool, String> {
-    use windows::{core::HSTRING, Win32::{System::{Com::IDataObject, Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY}},
-        UI::Shell::{ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, BHID_DataObject}}};
+fn native_drag(paths: &[PathBuf]) -> Result<bool, String> {
+    use windows::{
+        core::HSTRING,
+        Win32::{
+            Foundation::RPC_E_CHANGED_MODE,
+            System::{
+                Com::IDataObject,
+                Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY},
+            },
+            UI::Shell::{
+                ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
+                BHID_DataObject,
+            },
+        },
+    };
     unsafe {
-        OleInitialize(None).map_err(|_| "Windows 拖放暂不可用".to_string())?;
+        if let Err(err) = OleInitialize(None) {
+            if err.code() == RPC_E_CHANGED_MODE {
+                // 若调用线程已处于 MTA 模式（如非 UI 线程池同步命令），转到独立 STA 线程执行 OLE 拖放。
+                let owned_paths = paths.to_vec();
+                return std::thread::spawn(move || native_drag(&owned_paths))
+                    .join()
+                    .map_err(|_| "文件拖出线程异常结束".to_string())?;
+            }
+            return Err("Windows 拖放暂不可用".to_string());
+        }
         let result = (|| {
-            let pidls: Vec<_> = paths.iter().map(|p| ILCreateFromPathW(&HSTRING::from(p))).collect();
+            let pidls: Vec<_> = paths
+                .iter()
+                .map(|p| ILCreateFromPathW(&HSTRING::from(p.as_os_str())))
+                .collect();
             let array = if pidls.iter().any(|p| p.is_null()) { Err("无法读取文件拖放信息".to_string()) }
                 else { SHCreateShellItemArrayFromIDLists(&pidls.iter().map(|p| *p as *const _).collect::<Vec<_>>())
                     .map_err(|_| "无法创建文件拖放对象".to_string()) };

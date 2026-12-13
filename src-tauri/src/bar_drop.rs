@@ -133,9 +133,11 @@ mod imp {
     }
 
     fn is_dragging_out(app: &AppHandle) -> bool {
-        app.try_state::<crate::AppState>()
-            .map(|state| state.windows.is_bar_shelf_dragging_out())
-            .unwrap_or(false)
+        crate::file_shelf::is_dragging_out()
+            || app
+                .try_state::<crate::AppState>()
+                .map(|state| state.windows.is_bar_shelf_dragging_out())
+                .unwrap_or(false)
     }
 
     fn set_drag_active(app: &AppHandle, active: bool) {
@@ -314,6 +316,7 @@ mod imp {
                 let _ = bar.set_ignore_cursor_events(false);
             }
             if should_emit_enter {
+                crate::cursor_dodge::emit_drag_proximity_sync(&obj.app, true, "ole");
                 emit_drop(&obj.app, "enter", paths);
             }
             S_OK
@@ -374,6 +377,7 @@ mod imp {
                     if should_leave {
                         set_drag_active(&handle, false);
                         crate::cursor_dodge::notify(&handle);
+                        crate::cursor_dodge::emit_drag_proximity_sync(&handle, false, "ole");
                         emit_drop(&handle, "leave", Vec::new());
                     }
                 });
@@ -412,6 +416,7 @@ mod imp {
 
             set_drag_active(&obj.app, false);
             crate::cursor_dodge::notify(&obj.app);
+            crate::cursor_dodge::emit_drag_proximity_sync(&obj.app, false, "ole");
 
             if !paths.is_empty() {
                 if !pdweffect.is_null() {

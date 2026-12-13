@@ -87,6 +87,93 @@ export interface DiscoverySnapshot {
   dismissed: DismissedAppItem[]
 }
 
+export interface AskHistoryMessage {
+  role: 'user' | 'assistant'
+  content: string
+  createdAt: number
+}
+
+export interface TranslationHistoryItem {
+  id: string
+  mode: TranslationMode
+  title: string
+  sourceText: string
+  resultText: string
+  direction?: TranslateDirection | null
+  model?: string | null
+  messages: AskHistoryMessage[]
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CapsuleReceipt {
+  id: number
+  text: string
+  kind: ToastKind
+}
+
+const TRANSLATION_HISTORY_STORAGE_KEY = 'desktophub-lite-translation-history-v1'
+const MAX_TRANSLATION_HISTORY_ITEMS = 80
+
+/** 按更新时间倒序排列并裁剪至 80 条上限；同时间戳时优先保留刚刚更新的条目在顶部。 */
+function sortAndCapTranslationHistory(
+  items: TranslationHistoryItem[],
+  priorityId?: string
+): TranslationHistoryItem[] {
+  return [...items]
+    .sort((a, b) => {
+      if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt
+      if (priorityId) {
+        if (a.id === priorityId && b.id !== priorityId) return -1
+        if (b.id === priorityId && a.id !== priorityId) return 1
+      }
+      return 0
+    })
+    .slice(0, MAX_TRANSLATION_HISTORY_ITEMS)
+}
+
+/** 浏览器预览态从 localStorage 读取翻译与快问历史（桌面端由 Rust 落盘）。 */
+function readBrowserTranslationHistory(): TranslationHistoryItem[] {
+  if (isDesktop || typeof localStorage === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(TRANSLATION_HISTORY_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    const valid = parsed.filter(
+      (item): item is TranslationHistoryItem =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as TranslationHistoryItem).id === 'string' &&
+        ((item as TranslationHistoryItem).mode === 'translate' ||
+          (item as TranslationHistoryItem).mode === 'ask')
+    )
+    return sortAndCapTranslationHistory(valid)
+  } catch {
+    return []
+  }
+}
+
+/** 浏览器预览态将翻译与快问历史写入 localStorage，保证刷新页面后不丢失。 */
+function writeBrowserTranslationHistory(items: TranslationHistoryItem[]): void {
+  if (isDesktop || typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(
+      TRANSLATION_HISTORY_STORAGE_KEY,
+      JSON.stringify(sortAndCapTranslationHistory(items))
+    )
+  } catch {
+    // 受限存储环境静默跳过，不阻断内存态功能
+  }
+}
+
+function deriveTranslationHistoryTitle(raw: string): string {
+  const clean = raw.replace(/^原文：/, '').replace(/\s+/g, ' ').trim()
+  if (!clean) return '未命名记录'
+  const chars = [...clean]
+  return chars.length > 32 ? `${chars.slice(0, 32).join('')}…` : clean
+}
+
 const BROWSER_APPEARANCE_STORAGE_KEY = 'desktophub-lite:preview-appearance'
 
 /** 浏览器预览态从 localStorage 恢复持久化的外观偏好（仅用于无宿主的网页预览，桌面端由 Rust 落盘）。 */
@@ -180,9 +267,14 @@ export const state = reactive({
       model: string
       elapsedMs: number
       simulated?: boolean
-    }>
+      createdAt?: number
+    }>,
+    history: [] as TranslationHistoryItem[],
+    activeAskHistoryId: null as string | null,
+    historyLoaded: false
   },
   toasts: [] as Toast[],
+  capsuleReceipt: null as CapsuleReceipt | null,
   discovery: {
     initialized: false,
     lastScanMs: 0,
@@ -396,6 +488,10 @@ export async function bootstrap(force = false): Promise<void> {
         mockPasswordVault.set(id, pw)
       }
       state.translationSettings = { ...mock.defaultTranslationSettings }
+      if (state.translation && typeof readBrowserTranslationHistory === 'function') {
+        state.translation.history = readBrowserTranslationHistory()
+        state.translation.historyLoaded = true
+      }
       state.ready = true
       return
     }
@@ -411,6 +507,9 @@ export async function bootstrap(force = false): Promise<void> {
       await refreshTranslationSettings()
       const ui = await invokeHost<UiState>('ui_state')
       applyUiState(ui)
+      if (typeof loadTranslationHistory === 'function') {
+        void loadTranslationHistory()
+      }
       state.ready = true
       state.loadError = ''
     } catch (error) {
@@ -600,11 +699,33 @@ export async function subscribeHostEvents(): Promise<() => void> {
 /* ---------- 窗内与岛内轻提示 ---------- */
 
 let toastSeq = 0
+let receiptSeq = 0
+let receiptTimer: number | undefined
 const toastTimers = new Map<number, number>()
+
+/** 更新灵动岛胶囊内瞬态回执（普通/成功 1600ms，错误 2800ms；新回执覆盖旧回执并重设计时器）。 */
+function setCapsuleReceipt(text: string, kind: ToastKind = 'info'): void {
+  if (receiptTimer !== undefined) {
+    window.clearTimeout(receiptTimer)
+    receiptTimer = undefined
+  }
+  const receipt: CapsuleReceipt = { id: ++receiptSeq, text, kind }
+  state.capsuleReceipt = receipt
+  const receiptDuration = kind === 'error' ? 2800 : 1600
+  receiptTimer = window.setTimeout(() => {
+    receiptTimer = undefined
+    if (state.capsuleReceipt?.id === receipt.id) {
+      state.capsuleReceipt = null
+    }
+  }, receiptDuration)
+}
 
 export function pushToast(text: string, kind: ToastKind = 'info'): void {
   const clean = text.trim()
   if (!clean) return
+  if (typeof setCapsuleReceipt === 'function') {
+    setCapsuleReceipt(clean, kind)
+  }
   // 同文案防抖去重，避免短时间连点把提示条堆叠得过高。
   const dupIdx = state.toasts.findIndex((item) => item.text === clean && item.kind === kind)
   if (dupIdx >= 0) {
@@ -1220,6 +1341,191 @@ export function clearAskConversation(): void {
   state.translation.askInput = ''
   state.translation.askStatus = 'idle'
   state.translation.askError = ''
+  state.translation.activeAskHistoryId = null
+}
+
+/** 持久化单条翻译或快问历史：桌面端经 Rust 原子落盘，浏览器预览回退到 localStorage。 */
+async function persistTranslationHistoryEntry(entry: TranslationHistoryItem): Promise<void> {
+  if (!isDesktop) {
+    const idx = state.translation.history.findIndex((item) => item.id === entry.id)
+    const nextList = [...state.translation.history]
+    if (idx >= 0) {
+      const existing = nextList[idx]!
+      nextList[idx] = {
+        ...entry,
+        createdAt: existing.createdAt > 0 ? existing.createdAt : entry.createdAt
+      }
+    } else {
+      nextList.unshift(entry)
+    }
+    const sorted = sortAndCapTranslationHistory(nextList, entry.id)
+    state.translation.history = sorted
+    state.translation.historyLoaded = true
+    writeBrowserTranslationHistory(sorted)
+    return
+  }
+  try {
+    const list = await invokeHost<TranslationHistoryItem[]>('save_translation_history_entry', { entry })
+    if (Array.isArray(list)) {
+      state.translation.history = list
+      state.translation.historyLoaded = true
+    }
+  } catch {
+    // 落盘失败时保留本地内存镜像，不阻断当次翻译或快问结果展示
+  }
+}
+
+/** 加载翻译与快问持久化历史列表（默认命中缓存后跳过重复请求，传 force=true 可强制刷新）。 */
+export async function loadTranslationHistory(force = false): Promise<void> {
+  if (state.translation.historyLoaded && !force) return
+  if (!isDesktop) {
+    state.translation.history = readBrowserTranslationHistory()
+    state.translation.historyLoaded = true
+    return
+  }
+  try {
+    const list = await invokeHost<TranslationHistoryItem[]>('get_translation_history')
+    state.translation.history = Array.isArray(list) ? list : []
+    state.translation.historyLoaded = true
+  } catch {
+    // 静默兜底，避免命令未就绪或读取异常打断面板启动
+  }
+}
+
+/** 打开一条翻译或快问历史记录，恢复上下文到对应面板继续查看或追问。 */
+export function openHistoryItem(item: TranslationHistoryItem): void {
+  if (state.translation.status === 'loading' || state.translation.askStatus === 'loading') {
+    cancelTranslation()
+  }
+  if (item.mode === 'ask') {
+    state.translation.mode = 'ask'
+    state.translation.activeAskHistoryId = item.id
+    const turns: typeof state.translation.askHistory = []
+    const msgs = Array.isArray(item.messages) ? item.messages : []
+    let trailingInput = ''
+    for (let i = 0; i < msgs.length; i += 1) {
+      const current = msgs[i]!
+      if (current.role === 'user') {
+        const next = msgs[i + 1]
+        if (next && next.role === 'assistant') {
+          turns.push({
+            id: `${item.id}-turn-${turns.length + 1}`,
+            question: current.content,
+            answer: next.content,
+            provider: state.translationSettings.providerId || '历史记录',
+            model: item.model || state.translationSettings.model || '',
+            elapsedMs: 0,
+            createdAt: current.createdAt || item.createdAt
+          })
+          i += 1
+        } else if (i === msgs.length - 1) {
+          trailingInput = current.content
+        }
+      }
+    }
+    if (!turns.length && item.sourceText.trim() && item.resultText.trim()) {
+      turns.push({
+        id: `${item.id}-turn-1`,
+        question: item.sourceText,
+        answer: item.resultText,
+        provider: state.translationSettings.providerId || '历史记录',
+        model: item.model || state.translationSettings.model || '',
+        elapsedMs: 0,
+        createdAt: item.createdAt
+      })
+    }
+    state.translation.askHistory = turns
+    state.translation.askInput = trailingInput
+    state.translation.askError = ''
+    state.translation.askStatus = turns.length ? 'done' : 'idle'
+    return
+  }
+
+  state.translation.mode = 'translate'
+  state.translation.source = item.sourceText.slice(0, 5000)
+  const dir: TranslateDirection =
+    item.direction === 'zh-en' || item.direction === 'en-zh' || item.direction === 'auto'
+      ? item.direction
+      : 'auto'
+  state.translation.direction = dir
+  state.translation.filledFromClip = false
+  state.translation.error = ''
+  state.translation.result = item.resultText
+    ? {
+        text: item.resultText,
+        provider: state.translationSettings.providerId || '历史记录',
+        model: item.model || state.translationSettings.model || '',
+        direction: dir,
+        mode: 'translate',
+        elapsedMs: 0
+      }
+    : null
+  state.translation.status = item.resultText ? 'done' : 'idle'
+}
+
+/** 从翻译历史一键转入快问追问：将原文与译文带入作为首轮上下文，新建独立快问会话不覆写原翻译记录。 */
+export function continueAskFromTranslation(item: TranslationHistoryItem): void {
+  if (state.translation.status === 'loading' || state.translation.askStatus === 'loading') {
+    cancelTranslation()
+  }
+  const now = Date.now()
+  state.translation.mode = 'ask'
+  state.translation.activeAskHistoryId = null
+  state.translation.askInput = ''
+  state.translation.askError = ''
+  state.translation.askHistory = [
+    {
+      id: `ask-ctx-${now.toString(36)}`,
+      question: `原文：${item.sourceText}`,
+      answer: `译文：${item.resultText}`,
+      provider: state.translationSettings.providerId || '翻译上下文',
+      model: item.model || state.translationSettings.model || 'translate',
+      elapsedMs: 0,
+      createdAt: now
+    }
+  ]
+  state.translation.askStatus = 'done'
+}
+
+/** 删除单条翻译/快问历史记录。 */
+export async function deleteTranslationHistoryItem(id: string): Promise<void> {
+  if (state.translation.activeAskHistoryId === id) {
+    state.translation.activeAskHistoryId = null
+  }
+  if (!isDesktop) {
+    const next = state.translation.history.filter((item) => item.id !== id)
+    state.translation.history = next
+    writeBrowserTranslationHistory(next)
+    return
+  }
+  try {
+    const list = await invokeHost<TranslationHistoryItem[]>('delete_translation_history_entry', { id })
+    if (Array.isArray(list)) state.translation.history = list
+  } catch (error) {
+    pushToast(error instanceof Error ? error.message : String(error), 'error')
+  }
+}
+
+/** 清空全部翻译与快问历史记录。 */
+export async function clearTranslationHistory(): Promise<void> {
+  state.translation.activeAskHistoryId = null
+  if (!isDesktop) {
+    state.translation.history = []
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(TRANSLATION_HISTORY_STORAGE_KEY)
+      } catch {
+        // 忽略受限存储异常
+      }
+    }
+    return
+  }
+  try {
+    await invokeHost('clear_translation_history')
+    state.translation.history = []
+  } catch (error) {
+    pushToast(error instanceof Error ? error.message : String(error), 'error')
+  }
 }
 
 export function setTranslationDirection(direction: TranslateDirection): void {
@@ -1259,6 +1565,21 @@ export async function submitTranslation(): Promise<void> {
     if (seq !== state.translation.requestSeq) return
     state.translation.result = result
     state.translation.status = 'done'
+    if (typeof persistTranslationHistoryEntry === 'function') {
+      const now = Date.now()
+      void persistTranslationHistoryEntry({
+        id: `tr-${now.toString(36)}-${seq}`,
+        mode: 'translate',
+        title: typeof deriveTranslationHistoryTitle === 'function' ? deriveTranslationHistoryTitle(text) : text.slice(0, 32),
+        sourceText: text,
+        resultText: result.text,
+        direction: result.direction ?? state.translation.direction,
+        model: result.model || state.translationSettings?.model || null,
+        messages: [],
+        createdAt: now,
+        updatedAt: now
+      })
+    }
   } catch (error) {
     if (seq !== state.translation.requestSeq) return
     state.translation.result = null
@@ -1295,20 +1616,49 @@ export async function submitQuickAsk(overrideQuestion?: string): Promise<void> {
       history
     })
     if (seq !== state.translation.requestSeq) return
+    const now = Date.now()
     state.translation.askHistory = [
       ...state.translation.askHistory,
       {
-        id: `ask-${Date.now()}-${seq}`,
+        id: `ask-${now}-${seq}`,
         question,
         answer: result.text,
         provider: result.provider,
         model: result.model,
         elapsedMs: result.elapsedMs,
-        simulated: result.simulated
+        simulated: result.simulated,
+        createdAt: now
       }
     ]
     state.translation.askInput = ''
     state.translation.askStatus = 'done'
+    if (typeof persistTranslationHistoryEntry === 'function') {
+      const existingId = state.translation.activeAskHistoryId
+      const existingItem = existingId
+        ? state.translation.history?.find((h) => h.id === existingId)
+        : undefined
+      const entryId = existingId || `ask-${now.toString(36)}-${seq}`
+      state.translation.activeAskHistoryId = entryId
+      const messages: AskHistoryMessage[] = []
+      for (const turn of state.translation.askHistory) {
+        const turnTs = turn.createdAt ?? now
+        messages.push({ role: 'user', content: turn.question, createdAt: turnTs })
+        messages.push({ role: 'assistant', content: turn.answer, createdAt: turnTs })
+      }
+      const firstQuestion = state.translation.askHistory[0]?.question || question
+      void persistTranslationHistoryEntry({
+        id: entryId,
+        mode: 'ask',
+        title: typeof deriveTranslationHistoryTitle === 'function' ? deriveTranslationHistoryTitle(firstQuestion) : firstQuestion.slice(0, 32),
+        sourceText: firstQuestion,
+        resultText: result.text,
+        direction: null,
+        model: result.model || state.translationSettings?.model || null,
+        messages,
+        createdAt: existingItem?.createdAt ?? now,
+        updatedAt: now
+      })
+    }
   } catch (error) {
     if (seq !== state.translation.requestSeq) return
     state.translation.askStatus = 'error'
@@ -1982,6 +2332,8 @@ watch(() => state.ui.panel, (panel) => {
   if (panel === 'clipboard') {
     void refreshClipboard().catch(() => pushToast('读取剪贴板历史失败', 'error'))
     void refreshSnippets().catch(() => pushToast('读取常用短语失败', 'error'))
+  } else if (panel === 'translation') {
+    void loadTranslationHistory(true)
   }
 })
 
