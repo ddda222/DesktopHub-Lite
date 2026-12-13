@@ -755,10 +755,10 @@ onBeforeUnmount(() => {
             class="routing-row"
             :class="{ 'is-busy': busyKey === `dom:${item.domain}` }"
           >
-            <div class="routing-row-main">
+            <div class="routing-row-top">
               <div class="routing-row-title-line">
                 <span class="routing-row-name">{{ item.label || item.domain }}</span>
-                <span v-if="item.label" class="routing-row-sub">{{ item.domain }}</span>
+                <span v-if="item.label" class="routing-row-sub is-mono">{{ item.domain }}</span>
                 <span v-if="item.presetExtraCount > 0" class="routing-mini-badge">
                   +{{ item.presetExtraCount }} 关联
                 </span>
@@ -766,36 +766,40 @@ onBeforeUnmount(() => {
               <div class="routing-row-meta">
                 <span>{{ item.connectionCount }} 连接</span>
                 <span v-if="item.processes.length">· {{ item.processes[0] }}</span>
-                <span>· 当前 {{ formatTargetLabel(item.currentTarget) }}</span>
               </div>
             </div>
 
-            <div class="routing-quick-targets">
-              <button
-                v-for="grp in quickTargets"
-                :key="grp.name"
-                type="button"
-                class="routing-target-btn"
-                :class="{
-                  'is-selected': (item.configuredTarget || item.currentTarget) === grp.name,
-                  'is-direct': grp.name === 'DIRECT',
-                  'is-reject': grp.name === 'REJECT'
-                }"
-                :disabled="busyKey === `dom:${item.domain}`"
-                @click="quickAssignDomain(item, grp.name)"
-              >
-                {{ formatTargetLabel(grp.name) }}
-              </button>
-              <ThemedSelect
-                v-if="extraTargets.length"
-                :model-value="extraTargets.some(o => o.value === (item.configuredTarget || item.currentTarget)) ? (item.configuredTarget || item.currentTarget) : ''"
-                :options="extraTargets"
-                size="xs"
-                variant="ghost"
-                placeholder="更多"
-                :aria-label="`为 ${item.domain} 选择更多出口`"
-                @update:model-value="onDomainExtraSelect(item, $event)"
-              />
+            <div class="routing-row-bottom">
+              <div class="routing-quick-targets">
+                <button
+                  v-for="grp in quickTargets"
+                  :key="grp.name"
+                  type="button"
+                  class="routing-target-btn"
+                  :class="{
+                    'is-selected': (item.configuredTarget || item.currentTarget) === grp.name,
+                    'is-direct': grp.name === 'DIRECT',
+                    'is-reject': grp.name === 'REJECT'
+                  }"
+                  :disabled="busyKey === `dom:${item.domain}`"
+                  @click="quickAssignDomain(item, grp.name)"
+                >
+                  {{ formatTargetLabel(grp.name) }}
+                </button>
+                <ThemedSelect
+                  v-if="extraTargets.length"
+                  :model-value="extraTargets.some(o => o.value === (item.configuredTarget || item.currentTarget)) ? (item.configuredTarget || item.currentTarget) : ''"
+                  :options="extraTargets"
+                  size="xs"
+                  variant="ghost"
+                  placeholder="更多"
+                  :aria-label="`为 ${item.domain} 选择更多出口`"
+                  @update:model-value="onDomainExtraSelect(item, $event)"
+                />
+              </div>
+              <span class="routing-current-tag">
+                当前 {{ formatTargetLabel(item.currentTarget) }}
+              </span>
             </div>
           </div>
         </div>
@@ -816,43 +820,47 @@ onBeforeUnmount(() => {
             class="routing-row"
             :class="{ 'is-busy': busyKey === `app:${item.processName}` }"
           >
-            <div class="routing-row-main">
+            <div class="routing-row-top">
               <div class="routing-row-title-line">
                 <span class="routing-row-name is-mono">{{ item.processName }}</span>
                 <span v-if="item.isRecentForeground" class="routing-mini-badge is-accent">刚用</span>
               </div>
               <div class="routing-row-meta">
                 <span>{{ item.connectionCount > 0 ? `${item.connectionCount} 连接` : '最近前台' }}</span>
-                <span>· 当前 {{ formatTargetLabel(item.currentTarget) }}</span>
               </div>
             </div>
 
-            <div class="routing-quick-targets">
-              <button
-                v-for="grp in quickTargets"
-                :key="grp.name"
-                type="button"
-                class="routing-target-btn"
-                :class="{
-                  'is-selected': (item.configuredTarget || item.currentTarget) === grp.name,
-                  'is-direct': grp.name === 'DIRECT',
-                  'is-reject': grp.name === 'REJECT'
-                }"
-                :disabled="busyKey === `app:${item.processName}`"
-                @click="quickAssignApp(item, grp.name)"
-              >
-                {{ formatTargetLabel(grp.name) }}
-              </button>
-              <ThemedSelect
-                v-if="extraTargets.length"
-                :model-value="extraTargets.some(o => o.value === (item.configuredTarget || item.currentTarget)) ? (item.configuredTarget || item.currentTarget) : ''"
-                :options="extraTargets"
-                size="xs"
-                variant="ghost"
-                placeholder="更多"
-                :aria-label="`为 ${item.processName} 选择更多出口`"
-                @update:model-value="onAppExtraSelect(item, $event)"
-              />
+            <div class="routing-row-bottom">
+              <div class="routing-quick-targets">
+                <button
+                  v-for="grp in quickTargets"
+                  :key="grp.name"
+                  type="button"
+                  class="routing-target-btn"
+                  :class="{
+                    'is-selected': (item.configuredTarget || item.currentTarget) === grp.name,
+                    'is-direct': grp.name === 'DIRECT',
+                    'is-reject': grp.name === 'REJECT'
+                  }"
+                  :disabled="busyKey === `app:${item.processName}`"
+                  @click="quickAssignApp(item, grp.name)"
+                >
+                  {{ formatTargetLabel(grp.name) }}
+                </button>
+                <ThemedSelect
+                  v-if="extraTargets.length"
+                  :model-value="extraTargets.some(o => o.value === (item.configuredTarget || item.currentTarget)) ? (item.configuredTarget || item.currentTarget) : ''"
+                  :options="extraTargets"
+                  size="xs"
+                  variant="ghost"
+                  placeholder="更多"
+                  :aria-label="`为 ${item.processName} 选择更多出口`"
+                  @update:model-value="onAppExtraSelect(item, $event)"
+                />
+              </div>
+              <span class="routing-current-tag">
+                当前 {{ formatTargetLabel(item.currentTarget) }}
+              </span>
             </div>
           </div>
         </div>
@@ -957,12 +965,12 @@ onBeforeUnmount(() => {
             >
               <div class="routing-row-title-line">
                 <span class="routing-row-name">{{ rule.label || rule.pattern }}</span>
-                <span v-if="rule.label" class="routing-row-sub is-mono">{{ rule.pattern }}</span>
                 <span class="routing-mini-badge">{{ rule.matchType === 'DOMAIN' ? '精确' : '后缀' }}</span>
                 <span v-if="rule.extraDomains.length" class="routing-mini-badge">
                   +{{ rule.extraDomains.length }} 关联
                 </span>
               </div>
+              <div v-if="rule.label" class="routing-rule-subline is-mono">{{ rule.pattern }}</div>
             </button>
 
             <div class="routing-rule-controls">
@@ -1439,10 +1447,10 @@ onBeforeUnmount(() => {
 
 .routing-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 9px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 10px;
   border-radius: var(--r-tile, 8px);
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -1456,19 +1464,28 @@ onBeforeUnmount(() => {
   opacity: 0.7;
 }
 
-.routing-row-main {
+.routing-row-top {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
-  flex: 1;
+}
+
+.routing-row-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 .routing-row-title-line {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
+  flex: 1;
 }
 
 .routing-row-name {
@@ -1476,8 +1493,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 
 .routing-row-sub {
@@ -1486,17 +1502,24 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .routing-row-meta {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex: none;
   font-size: 11px;
   color: var(--text-2);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.routing-current-tag {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
 .routing-mini-badge {
@@ -1517,8 +1540,9 @@ onBeforeUnmount(() => {
 .routing-quick-targets {
   display: flex;
   align-items: center;
-  gap: 3px;
-  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
 }
 
 .routing-target-btn {
@@ -1664,8 +1688,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: 2px;
   min-width: 0;
   flex: 1;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1675,6 +1701,15 @@ onBeforeUnmount(() => {
 }
 .routing-rule-info.is-static {
   cursor: default;
+}
+
+.routing-rule-subline {
+  width: 100%;
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .routing-rule-controls {

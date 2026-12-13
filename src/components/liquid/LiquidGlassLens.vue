@@ -425,7 +425,7 @@ function mountLens() {
       const opt = resolveGlassOptics(props.optics)
       const p = clamp(press.x, -0.1, 1.15)
       const pc = clamp(press.x)
-      const padX = props.compact ? 6 : 14
+      const padX = props.compact ? 4 : 14
       const tall = Math.max(target.h, mh.x)
       const padTop = props.compact ? Math.round(tall * 0.14 + 3) : Math.round(tall * 0.3 + 6)
       const padBottom = props.compact ? Math.round(tall * 0.24 + 4) : Math.round(tall * 0.85 + 6)

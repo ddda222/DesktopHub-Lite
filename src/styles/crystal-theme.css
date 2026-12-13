@@ -531,8 +531,8 @@
 :root[data-theme='crystal'] .island .mode-nav[data-glass-ready] .dual-seg-thumb,
 :root[data-theme='crystal'] .island .mode-nav[data-glass-moving] .dock-slider,
 :root[data-theme='crystal'] .island .mode-nav[data-glass-moving] .dual-seg-thumb,
-:root[data-theme='crystal'] .settings-ui .seg[data-glass-ready] .seg-thumb,
-:root[data-theme='crystal'] .settings-ui .seg[data-glass-moving] .seg-thumb {
+:root[data-theme='crystal'] .seg[data-glass-ready] .seg-thumb,
+:root[data-theme='crystal'] .seg[data-glass-moving] .seg-thumb {
   opacity: 0 !important;
 }
 
@@ -3141,12 +3141,155 @@
   margin-left: 2px;
 }
 
-/* 导航透镜外扩 6px 会越过 4px 内距；仅在透镜真实挂载时把导航左右内距补到 9px。
-   透镜未挂载（减弱动效/WebGL2 降级）时保持 3px，静态滑块继续精确对齐。 */
-:root[data-theme='crystal'] .island .mode-nav.is-dock:has(.liquid-glass-lens-canvas),
+/* 导航透镜外扩 4px；在流晶 8 图标坞下收紧单槽至 22×22px、拉开 3px 槽距、左右内距 6px，
+   既确保选中圆形透镜边缘与相邻图标保留克制呼吸感，又严格维持顶栏 0px 水平溢出。 */
+:root[data-theme='crystal'] .island .mode-nav.is-dock:has(.liquid-glass-lens-canvas) {
+  --dock-btn-w: 22px;
+  --dock-btn-h: 22px;
+  --dock-btn-gap: 3px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
 :root[data-theme='crystal'] .island .mode-nav.is-dual:has(.liquid-glass-lens-canvas) {
-  padding-left: 9px;
-  padding-right: 9px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+/* ==================== 2E. 岛内通用分段器与 FlClash 分流面板流晶亮/暗双底适配 ==================== */
+:root[data-theme='crystal'] .island .seg {
+  position: relative;
+  isolation: isolate;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+:root[data-theme='crystal'] .island .seg-thumb {
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+:root[data-theme='crystal'] .island .seg-item {
+  border-radius: 9999px;
+  color: #475569;
+}
+:root[data-theme='crystal'] .island .seg-item:hover:not(.is-on) {
+  color: #0f172a;
+}
+:root[data-theme='crystal'] .island .seg-item.is-on {
+  color: #0f172a;
+  font-weight: 600;
+}
+:root[data-theme='crystal'] .island .seg[data-glass-ready] .seg-item.is-on,
+:root[data-theme='crystal'] .island .seg[data-glass-moving] .seg-item.is-on {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .seg {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .seg-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .seg-item {
+  color: rgba(241, 245, 249, 0.8);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .seg-item:hover:not(.is-on),
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .seg-item.is-on {
+  color: #ffffff;
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .seg-badge {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f1f5f9;
+}
+
+/* FlClash 分流面板搜索框：外层容器统一承载玻璃底，内部 input 保持完全透明杜绝黑底补丁 */
+:root[data-theme='crystal'] .island .routing-panel .routing-search-box {
+  background: rgba(255, 255, 255, 0.44);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+:root[data-theme='crystal'] .island .routing-panel .routing-search-box:focus-within {
+  border-color: rgba(29, 111, 230, 0.5);
+  box-shadow: 0 0 0 2px rgba(29, 111, 230, 0.14);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .routing-panel .routing-search-box {
+  background: rgba(15, 23, 42, 0.36);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: rgba(241, 245, 249, 0.84);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .routing-panel .routing-search-box:focus-within {
+  background: rgba(15, 23, 42, 0.48);
+  border-color: rgba(147, 197, 253, 0.65);
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.22);
+}
+:root[data-theme='crystal'] .island .routing-panel .routing-search-box input.routing-search-input,
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .routing-panel .routing-search-box input.routing-search-input {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+/* FlClash 分流面板主 CTA 按钮：流晶浅/暗双底统一采用沉稳强调玻璃底配纯白高对比文字 */
+:root[data-theme='crystal'] .island .routing-panel .routing-cta-btn {
+  background: rgba(29, 78, 216, 0.94);
+  border-color: rgba(29, 78, 216, 0.98);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .routing-panel .routing-cta-btn {
+  background: rgba(29, 78, 216, 0.86);
+  border-color: rgba(147, 197, 253, 0.48);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .routing-panel .routing-cta-btn:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.96);
+  border-color: rgba(191, 219, 254, 0.62);
 }
 
 /* 分类：共享药丸接管选中背景后，按钮本体在亮/暗双底色下都彻底透明，杜绝双层叠加圆角错位。 */

@@ -116,10 +116,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 带图形预览的选项：图形与文案水平居中对齐 */
+/* 带图形预览的选项：图形、文案与徽标保持清晰间距并水平居中对齐 */
 .seg-text {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 </style>

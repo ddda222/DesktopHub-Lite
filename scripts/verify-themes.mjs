@@ -824,6 +824,85 @@ const PAGE_AUDIT_HELPERS = `(() => {
       }
     }
 
+    // 6.4b 灵动岛展开态顶栏严禁水平溢出（覆盖 8 图标坞与流晶透镜）
+    const toolbarEl = root.querySelector('.toolbar')
+    if (toolbarEl && isVisiblyRendered(toolbarEl)) {
+      const tbOverflow = Math.round(toolbarEl.scrollWidth - toolbarEl.clientWidth)
+      if (tbOverflow > 1) {
+        overflowIssues.push({
+          kind: 'toolbar-horizontal-overflow',
+          selector: shortSelector(toolbarEl),
+          overflowPx: tbOverflow,
+          scrollWidth: Math.round(toolbarEl.scrollWidth),
+          clientWidth: Math.round(toolbarEl.clientWidth)
+        })
+      }
+    }
+
+    // 6.4c FlClash 分流面板专项断言（分段器样式与间距、长站点名不截断、域名搜索框无黑底补丁）
+    if (options.isRouting || options.isRoutingDomains) {
+      const seg = root.querySelector('.routing-panel .seg')
+      if (!seg || !isVisiblyRendered(seg)) {
+        redlineIssues.push({ kind: 'routing-missing-segmented-control' })
+      } else {
+        const segItems = Array.from(seg.querySelectorAll('.seg-item')).filter(isVisiblyRendered)
+        const activeItem = seg.querySelector('.seg-item.is-on')
+        const thumb = seg.querySelector('.seg-thumb')
+        const glassReady = seg.hasAttribute('data-glass-ready')
+        if (segItems.length < 3) {
+          redlineIssues.push({ kind: 'routing-seg-items-incomplete', count: segItems.length })
+        }
+        if (!activeItem || (!thumb && !glassReady)) {
+          redlineIssues.push({ kind: 'routing-seg-missing-active-indicator' })
+        }
+        const segBg = parseCssColor(getComputedStyle(seg).backgroundColor)
+        if (segBg[3] < 0.02) {
+          redlineIssues.push({ kind: 'routing-seg-missing-track-background' })
+        }
+        for (let i = 0; i < segItems.length - 1; i++) {
+          const r1 = segItems[i].getBoundingClientRect()
+          const r2 = segItems[i + 1].getBoundingClientRect()
+          if (r2.left - r1.right < 1) {
+            geometryIssues.push({
+              kind: 'routing-seg-items-glued',
+              selector: shortSelector(seg),
+              gapPx: Number((r2.left - r1.right).toFixed(1))
+            })
+          }
+        }
+      }
+    }
+    if (options.isRouting) {
+      const siteNames = root.querySelectorAll('.routing-panel .routing-row-name')
+      for (const node of siteNames) {
+        if (!isVisiblyRendered(node)) continue
+        const ov = Math.round(node.scrollWidth - node.clientWidth)
+        if (ov > 1) {
+          overflowIssues.push({
+            kind: 'routing-site-name-truncated',
+            selector: shortSelector(node),
+            text: (node.textContent || '').trim(),
+            overflowPx: ov
+          })
+        }
+      }
+    }
+    if (options.isRoutingDomains) {
+      const searchInput = root.querySelector('.routing-panel input.routing-search-input')
+      if (!searchInput || !isVisiblyRendered(searchInput)) {
+        redlineIssues.push({ kind: 'routing-missing-domain-search-input' })
+      } else {
+        const inputBg = parseCssColor(getComputedStyle(searchInput).backgroundColor)
+        if (inputBg[3] > 0.03) {
+          redlineIssues.push({
+            kind: 'routing-search-input-opaque-patch',
+            selector: shortSelector(searchInput),
+            bg: getComputedStyle(searchInput).backgroundColor
+          })
+        }
+      }
+    }
+
     // 6.5 根节点 <html> 严禁被组件样式污染出非预期边框（防止 Vue <style scoped> :global() 截断外溢）
     const htmlStyle = getComputedStyle(document.documentElement)
     const htmlBorderTop = parseFloat(htmlStyle.borderTopWidth) || 0
@@ -1442,8 +1521,9 @@ const VIEW_DEFINITIONS = [
   },
   {
     id: '10b-flclash-routing',
-    title: '10b 展开态 · FlClash 分流管理（快捷切换与规则列表）',
+    title: '10b 展开态 · FlClash 分流管理（快捷切换与分段器）',
     selector: '.island',
+    auditOptions: { isRouting: true },
     prepare: async (cdp) => {
       await setKeepOpenCheckbox(cdp, true)
       await cdp.evalJs(`(async () => {
@@ -1453,6 +1533,30 @@ const VIEW_DEFINITIONS = [
         hub.state.ui.islandPage = 'routing'
         hub.state.ui.islandExpanded = true
         await new Promise(r => setTimeout(r, 150))
+        const quickRadio = document.querySelector('.routing-panel input[type="radio"][value="quick"]')
+        if (quickRadio && !quickRadio.checked) quickRadio.click()
+        await new Promise(r => setTimeout(r, 120))
+      })()`)
+      await sleep(160)
+    }
+  },
+  {
+    id: '10c-flclash-routing-domains',
+    title: '10c 展开态 · FlClash 分流管理（域名规则搜索框与 CTA）',
+    selector: '.island',
+    auditOptions: { isRoutingDomains: true },
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'routing'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 150))
+        const domRadio = document.querySelector('.routing-panel input[type="radio"][value="domains"]')
+        if (domRadio && !domRadio.checked) domRadio.click()
+        await new Promise(r => setTimeout(r, 160))
       })()`)
       await sleep(160)
     }
