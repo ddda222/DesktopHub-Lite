@@ -1,0 +1,1678 @@
+/**
+ * DesktopHub-Lite 全主题自动化样式、对比度、布局与红线审计套件
+ *
+ * 覆盖范围：
+ * - 全部 9 套内置主题模式（含跟随系统亮/暗态 = 10 渲染态；流晶另含浅/深壁纸对比）
+ * - 收起态双形态（悬浮胶囊 floating + 贴顶刘海 notch）与微读数、多徽标、瞬态回执、沿边进度环
+ * - 展开态全部 7 大功能分类（应用/拼音搜索/桌面文件与预览、剪贴、翻译/快问/历史追问、中转叠卡/拖入态、音频横向音量条、控制、便签）
+ * - 底栏图标坞悬停原位预览、Orca 提问浮卡、设置窗口全部 7 个页签
+ * - 真实合成背景对比度断言、几何溢出/裁切/重叠断言、项目红线断言、主题切换完整性与防硬编码静态检查
+ * - 自动导出全主题 3×3 对比拼图到 worktree 外部目录（默认 os.tmpdir()/dhl-theme-audit）
+ */
+
+import fs from 'node:fs/promises'
+import fsSync from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import net from 'node:net'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const ROOT_DIR = path.resolve(__dirname, '..')
+
+const THEME_SPECS = [
+  { id: 'light', theme: 'light', label: '浅色 light', darkWallpaper: false },
+  { id: 'dark', theme: 'dark', label: '深色 dark', darkWallpaper: true },
+  { id: 'midnight', theme: 'midnight', label: '星舰仪表 midnight', darkWallpaper: true },
+  { id: 'mecha', theme: 'mecha', label: '琥珀重工 mecha', darkWallpaper: true },
+  { id: 'pixel', theme: 'pixel', label: '像素掌机 pixel', darkWallpaper: true },
+  { id: 'blueprint', theme: 'blueprint', label: '蓝晒图纸 blueprint', darkWallpaper: true },
+  { id: 'neon', theme: 'neon', label: '霓虹夜行 neon', darkWallpaper: true },
+  { id: 'crystal', theme: 'crystal', label: '流晶玻璃(浅底) crystal', darkWallpaper: false, crystalTone: 'light' },
+  { id: 'crystal-dark', theme: 'crystal', label: '流晶玻璃(深底) crystal', darkWallpaper: true, crystalTone: 'dark' }
+]
+
+const ALL_THEME_MODES = ['system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal']
+const SETTINGS_SECTIONS = ['appearance', 'notifications', 'apps', 'clipboard', 'translation', 'system', 'pack']
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+function parseArgs(argv) {
+  const opts = {
+    outDir: process.env.THEME_AUDIT_OUT_DIR || path.join(os.tmpdir(), 'dhl-theme-audit'),
+    screenshots: true,
+    themes: null,
+    onlyViews: null,
+    skipStatic: false
+  }
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--out-dir' && argv[i + 1]) {
+      opts.outDir = path.resolve(argv[++i])
+    } else if (arg === '--no-screenshots') {
+      opts.screenshots = false
+    } else if (arg === '--themes' && argv[i + 1]) {
+      opts.themes = new Set(argv[++i].split(',').map(s => s.trim()).filter(Boolean))
+    } else if (arg === '--views' && argv[i + 1]) {
+      opts.onlyViews = new Set(argv[++i].split(',').map(s => s.trim()).filter(Boolean))
+    } else if (arg === '--skip-static') {
+      opts.skipStatic = true
+    }
+  }
+  // 严禁把截图或报告输出到 git worktree 内部
+  const rel = path.relative(ROOT_DIR, opts.outDir)
+  if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
+    throw new Error(`输出目录必须位于仓库外部，当前路径落在 worktree 内：${opts.outDir}`)
+  }
+  return opts
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.unref()
+    srv.on('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address()
+      srv.close(() => resolve(port))
+    })
+  })
+}
+
+async function findBrowserExecutable() {
+  const candidates = []
+  const pwRoot = path.join(os.homedir(), 'AppData', 'Local', 'ms-playwright')
+  if (fsSync.existsSync(pwRoot)) {
+    try {
+      const entries = await fs.readdir(pwRoot)
+      for (const name of entries.sort().reverse()) {
+        if (name.startsWith('chromium-')) {
+          candidates.push(path.join(pwRoot, name, 'chrome-win64', 'chrome.exe'))
+          candidates.push(path.join(pwRoot, name, 'chrome-win', 'chrome.exe'))
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  candidates.push(
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'
+  )
+  for (const exe of candidates) {
+    if (fsSync.existsSync(exe)) return exe
+  }
+  throw new Error('未找到可用的 Chromium / Chrome / Edge 可执行文件')
+}
+
+async function waitForHttp(url, timeoutMs = 20000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url)
+      if (res.ok) return
+    } catch { /* wait */ }
+    await sleep(200)
+  }
+  throw new Error(`等待服务就绪超时：${url}`)
+}
+
+async function startViteServer(port) {
+  const viteBin = path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js')
+  const child = spawn(process.execPath, [viteBin, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: ROOT_DIR,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true
+  })
+  let stderr = ''
+  child.stderr.on('data', chunk => { stderr += chunk.toString() })
+  try {
+    await waitForHttp(`http://127.0.0.1:${port}/`, 25000)
+  } catch (err) {
+    child.kill()
+    throw new Error(`Vite 启动失败：${err.message}\n${stderr}`)
+  }
+  return child
+}
+
+async function startHeadlessBrowser(exePath, debugPort, userDataDir) {
+  const args = [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-extensions',
+    '--disable-sync',
+    '--disable-features=TranslateUI',
+    '--mute-audio',
+    '--window-size=1280,860',
+    '--force-device-scale-factor=1',
+    `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${userDataDir}`,
+    'about:blank'
+  ]
+  const child = spawn(exePath, args, {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true
+  })
+  const listUrl = `http://127.0.0.1:${debugPort}/json/list`
+  await waitForHttp(listUrl, 15000)
+  let target = null
+  for (let i = 0; i < 30; i++) {
+    const targets = await fetch(listUrl).then(r => r.json())
+    target = targets.find(t => t.type === 'page' && t.webSocketDebuggerUrl)
+    if (target) break
+    await sleep(150)
+  }
+  if (!target) {
+    child.kill()
+    throw new Error('无头浏览器未返回可用 page target')
+  }
+  return { child, wsUrl: target.webSocketDebuggerUrl }
+}
+
+async function createCdpClient(wsUrl) {
+  const ws = new WebSocket(wsUrl)
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve
+    ws.onerror = reject
+  })
+  let seq = 0
+  const pending = new Map()
+  ws.onmessage = event => {
+    const msg = JSON.parse(event.data)
+    if (!msg.id) return
+    const req = pending.get(msg.id)
+    if (!req) return
+    pending.delete(msg.id)
+    clearTimeout(req.timer)
+    if (msg.error) req.reject(new Error(`CDP ${req.method} error: ${JSON.stringify(msg.error)}`))
+    else req.resolve(msg.result)
+  }
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++seq
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error(`CDP ${method} 超时`))
+    }, 25000)
+    pending.set(id, { resolve, reject, timer, method })
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  const evalJs = async (expression) => {
+    const res = await send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true
+    })
+    if (res.exceptionDetails) {
+      const desc = res.exceptionDetails.exception?.description || res.exceptionDetails.text
+      throw new Error(`页面执行异常: ${desc}`)
+    }
+    return res.result?.value
+  }
+  return { ws, send, evalJs }
+}
+
+/**
+ * 静态源码防高风险硬编码色值回归检查：
+ * 检查业务组件通用样式中（非 :root[data-theme=...] 主题块内）直接写死的纯白/纯黑文本色或纯白/纯黑不透明背景，
+ * 避免再次出现浅色主题白字或深色主题黑字回归。
+ */
+async function runStaticHardcodeAudit() {
+  const scanDirs = [
+    path.join(ROOT_DIR, 'src', 'features'),
+    path.join(ROOT_DIR, 'src', 'components')
+  ]
+  // 允许白名单：明确用于主题覆写的文件、纯流晶光学组件与测试实验室目录、SVG 图标数据、纯粒子/画布装饰
+  const ignoredPathRe = /(?:bold-variants\.css|island-variants\.css|settings\.css|components[\\/]liquid[\\/]|icon-data\.ts|AppLogo\.vue|GsapShowcase\.vue|TelemetryStyleGlyph\.vue|CapsuleMorphGlyph\.vue|OrcaAccountRing\.vue|CapsuleOrbitTrack\.vue|LiquidSkin\.vue|particleFlow\.ts|edgeProgress\.ts)$/i
+
+  const findings = []
+
+  async function walk(dir) {
+    const entries = await fs.readdir(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name)
+      const normalizedFull = full.replace(/\\/g, '/')
+      if (entry.isDirectory()) {
+        if (/\/components\/liquid$/i.test(normalizedFull)) continue
+        await walk(full)
+      } else if (/\.(vue|css)$/.test(entry.name) && !ignoredPathRe.test(normalizedFull)) {
+        const content = await fs.readFile(full, 'utf8')
+        const rel = path.relative(ROOT_DIR, full).replace(/\\/g, '/')
+        // 提取 <style> 块（.css 全文检查）
+        let styleBlocks = []
+        if (full.endsWith('.css')) {
+          styleBlocks.push({ text: content, baseLine: 1 })
+        } else {
+          const styleRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+          let m
+          while ((m = styleRe.exec(content))) {
+            const before = content.slice(0, m.index)
+            const baseLine = before.split('\n').length
+            styleBlocks.push({ text: m[1], baseLine })
+          }
+        }
+        for (const block of styleBlocks) {
+          const lines = block.text.split('\n')
+          let selectorBuf = ''
+          let braceDepth = 0
+          let inThemeRule = false
+          let themeRuleDepth = -1
+          let inComment = false
+          for (let idx = 0; idx < lines.length; idx++) {
+            let line = lines[idx]
+            if (inComment) {
+              const endIdx = line.indexOf('*/')
+              if (endIdx === -1) continue
+              line = line.slice(endIdx + 2)
+              inComment = false
+            }
+            line = line.replace(/\/\*[\s\S]*?\*\//g, '')
+            const openComment = line.indexOf('/*')
+            if (openComment !== -1) {
+              line = line.slice(0, openComment)
+              inComment = true
+            }
+            const trimmed = line.trim()
+            if (!trimmed) continue
+
+            if (trimmed.includes('{')) {
+              const selPart = trimmed.slice(0, trimmed.indexOf('{'))
+              selectorBuf = (selectorBuf + ' ' + selPart).trim()
+              const opens = (trimmed.match(/\{/g) || []).length
+              const closes = (trimmed.match(/\}/g) || []).length
+              if (!inThemeRule && /data-theme\s*=/.test(selectorBuf)) {
+                inThemeRule = true
+                themeRuleDepth = braceDepth
+              }
+              braceDepth += opens - closes
+              if (inThemeRule && braceDepth <= themeRuleDepth) {
+                inThemeRule = false
+                themeRuleDepth = -1
+              }
+              if (closes >= opens) selectorBuf = ''
+            } else if (trimmed.includes('}')) {
+              const closes = (trimmed.match(/\}/g) || []).length
+              braceDepth = Math.max(0, braceDepth - closes)
+              if (inThemeRule && braceDepth <= themeRuleDepth) {
+                inThemeRule = false
+                themeRuleDepth = -1
+              }
+              selectorBuf = ''
+            } else if (braceDepth === 0 || (!trimmed.includes(':') && !trimmed.endsWith(';'))) {
+              selectorBuf = (selectorBuf + ' ' + trimmed).trim()
+            }
+
+            // 在非主题限定规则内检查高风险裸色值（排除 var(--xxx, #fallback) 兜底与 --var 定义）
+            if (!inThemeRule && !trimmed.startsWith('--')) {
+              const withoutVarFallback = trimmed.replace(/var\([^)]*\)/g, 'var()')
+              // 1) 裸纯白/纯黑文字色（排除强调按钮 accent-text 等已走变量的）
+              if (/(?:^|[;\s])color\s*:\s*(#fff(?:fff)?|#000(?:000)?|white|black|rgb\(\s*(?:255\s*,\s*255\s*,\s*255|0\s*,\s*0\s*,\s*0)\s*\)|rgba\(\s*(?:255\s*,\s*255\s*,\s*255|0\s*,\s*0\s*,\s*0)\s*,\s*0?\.[5-9]\d*|1\s*\))/i.test(withoutVarFallback)) {
+                // 排除明确标注了 theme-safe 注释的行
+                if (!/theme-safe/i.test(lines[idx])) {
+                  findings.push({
+                    file: rel,
+                    line: block.baseLine + idx,
+                    kind: 'hardcoded-text-color',
+                    snippet: trimmed.slice(0, 140)
+                  })
+                }
+              }
+              // 2) 裸高不透明纯黑/纯白背景（极易导致浅色主题发黑或深色主题刺眼发白）
+              if (/(?:^|[;\s])background(?:-color)?\s*:\s*(#fff(?:fff)?|#000(?:000)?|white|black|rgba\(\s*(?:255\s*,\s*255\s*,\s*255|0\s*,\s*0\s*,\s*0)\s*,\s*(?:0?\.[6-9]\d*|1(?:\.0+)?)\s*\))/i.test(withoutVarFallback)) {
+                if (!/theme-safe/i.test(lines[idx])) {
+                  findings.push({
+                    file: rel,
+                    line: block.baseLine + idx,
+                    kind: 'hardcoded-bg-color',
+                    snippet: trimmed.slice(0, 140)
+                  })
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const dir of scanDirs) {
+    if (fsSync.existsSync(dir)) await walk(dir)
+  }
+  return findings
+}
+
+/**
+ * 注入到浏览器页面的完整样式、对比度、几何、溢出与红线检测器。
+ */
+const PAGE_AUDIT_HELPERS = `(() => {
+  if (window.__dhlThemeAudit) return true
+
+  const colorCanvas = document.createElement('canvas')
+  colorCanvas.width = 1
+  colorCanvas.height = 1
+  const colorCtx = colorCanvas.getContext('2d', { willReadFrequently: true })
+
+  function parseCssColor(raw) {
+    if (!raw || raw === 'none' || raw === 'transparent') return [0, 0, 0, 0]
+    colorCtx.clearRect(0, 0, 1, 1)
+    colorCtx.fillStyle = 'rgba(0, 0, 0, 0)'
+    colorCtx.fillStyle = raw
+    colorCtx.fillRect(0, 0, 1, 1)
+    const d = colorCtx.getImageData(0, 0, 1, 1).data
+    return [d[0], d[1], d[2], d[3] / 255]
+  }
+
+  function extractGradientRepresentativeColor(bgImage) {
+    if (!bgImage || bgImage === 'none' || !bgImage.includes('gradient(')) return null
+    // 抓取线性/径向渐变中的所有合法颜色词，取中位色作为近似背景层
+    const matches = bgImage.match(/(?:rgba?|hsla?|oklch|oklab|color)\([^)]*\)|#[0-9a-fA-F]{3,8}\b/g)
+    if (!matches || !matches.length) return null
+    let r = 0, g = 0, b = 0, a = 0, count = 0
+    for (const token of matches) {
+      const c = parseCssColor(token)
+      if (c[3] > 0.01) {
+        r += c[0]; g += c[1]; b += c[2]; a += c[3]; count++
+      }
+    }
+    if (!count) return null
+    return [Math.round(r / count), Math.round(g / count), Math.round(b / count), Math.min(1, a / count)]
+  }
+
+  function alphaOver(src, dst) {
+    const a = src[3]
+    if (a <= 0.001) return dst
+    const outA = a + dst[3] * (1 - a)
+    if (outA <= 0.001) return [0, 0, 0, 0]
+    return [
+      (src[0] * a + dst[0] * dst[3] * (1 - a)) / outA,
+      (src[1] * a + dst[1] * dst[3] * (1 - a)) / outA,
+      (src[2] * a + dst[2] * dst[3] * (1 - a)) / outA,
+      outA
+    ]
+  }
+
+  function relativeLuminance(rgb) {
+    const [r, g, b] = rgb.slice(0, 3).map(v => {
+      const s = v / 255
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+
+  function contrastRatio(fg, bg) {
+    const l1 = relativeLuminance(fg)
+    const l2 = relativeLuminance(bg)
+    const hi = Math.max(l1, l2)
+    const lo = Math.min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+  }
+
+  function rgbHex(rgba) {
+    const h = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')
+    return '#' + h(rgba[0]) + h(rgba[1]) + h(rgba[2]) + (rgba[3] < 0.995 ? '@' + rgba[3].toFixed(2) : '')
+  }
+
+  function shortSelector(el) {
+    if (!el || el.nodeType !== 1) return ''
+    const tag = el.tagName.toLowerCase()
+    const id = el.id ? '#' + el.id : ''
+    const cls = typeof el.className === 'string'
+      ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 3).map(c => '.' + c).join('')
+      : ''
+    return tag + id + cls
+  }
+
+  function getWallpaperBaseColor() {
+    const preview = document.querySelector('.preview')
+    const isDarkWall = preview ? preview.classList.contains('dark') : false
+    // 对应 liquid-wallpaper.svg 在亮/暗壁纸下的真实视觉平均基底色
+    return isDarkWall ? [22, 33, 58, 1] : [224, 234, 246, 1]
+  }
+
+  function getEffectiveBackground(el) {
+    const chain = []
+    let cur = el
+    while (cur && cur.nodeType === 1) {
+      chain.push(cur)
+      cur = cur.parentElement
+    }
+    chain.reverse()
+    let bg = getWallpaperBaseColor()
+    const theme = document.documentElement.dataset.theme
+    for (const node of chain) {
+      if (node.classList?.contains('preview') || node === document.documentElement || node === document.body) {
+        continue
+      }
+      const style = getComputedStyle(node)
+      const op = parseFloat(style.opacity)
+      const nodeOpacity = Number.isFinite(op) ? op : 1
+      let bgCol = parseCssColor(style.backgroundColor)
+      if (bgCol[3] > 0.005) {
+        bg = alphaOver([bgCol[0], bgCol[1], bgCol[2], bgCol[3] * nodeOpacity], bg)
+      }
+      const gradCol = extractGradientRepresentativeColor(style.backgroundImage)
+      if (gradCol && gradCol[3] > 0.005) {
+        bg = alphaOver([gradCol[0], gradCol[1], gradCol[2], gradCol[3] * nodeOpacity], bg)
+      }
+      // 流晶主题壳体实际带高乳白光学折射层（backdrop-filter + 折射叠加），真实底色偏浅灰白
+      if (theme === 'crystal' && (node.classList?.contains('island') || node.classList?.contains('win') || node.classList?.contains('panel'))) {
+        if (bgCol[3] < 0.72) {
+          bg = alphaOver([242, 246, 252, 0.72 * nodeOpacity], bg)
+        }
+      }
+      // 检测同一容器下绝对定位的选中滑块背板（如 SegmentedControl .thumb / .seg-thumb / .mode-seg-pill / .dock-slider / .tab-glide）
+      // 这些元素通过兄弟节点定位在激活按钮文字正下方提供背景色
+      if (node !== el) {
+        const sliders = node.querySelectorAll(':scope > .thumb, :scope > .seg-thumb, :scope > .seg-slider, :scope > .mode-seg-pill, :scope > .dock-slider, :scope > .tab-glide, :scope > .mode-slider, :scope > .nav-slider')
+        if (sliders.length > 0) {
+          const er = el.getBoundingClientRect()
+          const cx = er.left + er.width / 2
+          const cy = er.top + er.height / 2
+          for (const sl of sliders) {
+            const ss = getComputedStyle(sl)
+            if (ss.display === 'none' || ss.visibility === 'hidden' || parseFloat(ss.opacity) < 0.05) continue
+            const sr = sl.getBoundingClientRect()
+            if (cx >= sr.left && cx <= sr.right && cy >= sr.top && cy <= sr.bottom) {
+              const sOp = Number.isFinite(parseFloat(ss.opacity)) ? parseFloat(ss.opacity) : 1
+              const sBg = parseCssColor(ss.backgroundColor)
+              if (sBg[3] > 0.005) bg = alphaOver([sBg[0], sBg[1], sBg[2], sBg[3] * sOp], bg)
+              const sGrad = extractGradientRepresentativeColor(ss.backgroundImage)
+              if (sGrad && sGrad[3] > 0.005) bg = alphaOver([sGrad[0], sGrad[1], sGrad[2], sGrad[3] * sOp], bg)
+            }
+          }
+        }
+      }
+    }
+    return bg
+  }
+
+  function getAccumulatedOpacity(el) {
+    let op = 1
+    let cur = el
+    while (cur && cur.nodeType === 1) {
+      const v = parseFloat(getComputedStyle(cur).opacity)
+      if (Number.isFinite(v)) op *= v
+      cur = cur.parentElement
+    }
+    return op
+  }
+
+  function isVisiblyRendered(el) {
+    if (!el || el.nodeType !== 1) return false
+    if (el.closest('.corner-dock, .demo-drawer, .preview-lab, .preview-tools, [aria-hidden="true"]')) return false
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+    if (parseFloat(style.opacity) < 0.05) return false
+    const rect = el.getBoundingClientRect()
+    if (rect.width < 1 || rect.height < 1) return false
+    // 排除被裁剪到不可见的 sr-only 元素
+    if (rect.width <= 2 && rect.height <= 2 && style.overflow === 'hidden') return false
+    // 排除位于祖先 overflow 裁剪区完全之外的元素
+    let parent = el.parentElement
+    while (parent && parent !== document.body) {
+      const ps = getComputedStyle(parent)
+      if (ps.opacity === '0' || ps.visibility === 'hidden' || ps.display === 'none') return false
+      if (ps.overflow === 'hidden' || ps.overflowY === 'auto' || ps.overflowY === 'scroll' || ps.overflowX === 'auto' || ps.overflowX === 'scroll') {
+        const pr = parent.getBoundingClientRect()
+        if (rect.bottom < pr.top + 1 || rect.top > pr.bottom - 1 || rect.right < pr.left + 1 || rect.left > pr.right - 1) {
+          return false
+        }
+      }
+      parent = parent.parentElement
+    }
+    return true
+  }
+
+  function hasDirectText(el) {
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3 && node.textContent && node.textContent.trim().length > 0) {
+        return node.textContent.trim()
+      }
+    }
+    return ''
+  }
+
+  function auditRoot(rootSelector, options = {}) {
+    const root = document.querySelector(rootSelector)
+    if (!root) {
+      return { ok: false, missingRoot: rootSelector, contrastIssues: [], overflowIssues: [], geometryIssues: [], redlineIssues: [], stats: {} }
+    }
+    const rootRect = root.getBoundingClientRect()
+    const contrastIssues = []
+    const overflowIssues = []
+    const geometryIssues = []
+    const redlineIssues = []
+    let checkedText = 0
+    let checkedPlaceholders = 0
+    let checkedBoxes = 0
+
+    const all = [root, ...root.querySelectorAll('*')]
+    for (const el of all) {
+      if (!isVisiblyRendered(el)) continue
+      const style = getComputedStyle(el)
+      const rect = el.getBoundingClientRect()
+      const tag = el.tagName.toLowerCase()
+      const disabled = Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true' || el.closest('[disabled],[aria-disabled="true"]'))
+      const accOpacity = getAccumulatedOpacity(el)
+      if (accOpacity < 0.08) continue
+
+      // 1) 直接文本节点对比度检查（跳过被顶卡遮挡的后排非活跃叠卡装饰文字）
+      const directText = hasDirectText(el)
+      const valueText = (tag === 'input' || tag === 'textarea') && el.type !== 'checkbox' && el.type !== 'radio' && el.type !== 'range'
+        ? (el.value || '').trim()
+        : ''
+      const sampleText = directText || valueText
+      const isBackStackCard = Boolean(el.closest('.shelf-stack-card:not(.is-top)'))
+      if (sampleText && sampleText.length > 0 && !isBackStackCard && !/^[·•|\\/\\-—–_=]+$/.test(sampleText)) {
+        checkedText++
+        const bg = getEffectiveBackground(el)
+        const rawFg = parseCssColor(style.color)
+        const fg = alphaOver([rawFg[0], rawFg[1], rawFg[2], rawFg[3] * accOpacity], bg)
+        const ratio = contrastRatio(fg, bg)
+        const fontSize = parseFloat(style.fontSize) || 12
+        const fontWeight = parseInt(style.fontWeight, 10) || 400
+        const isLarge = fontSize >= 18 || (fontSize >= 14 && fontWeight >= 700)
+        const cls = typeof el.className === 'string' ? el.className : ''
+        const isSecondary = /(?:sub|meta|hint|muted|desc|time|stamp|count|badge|unit|sep|label-muted|empty|placeholder|caption|note|secondary|dim|kicker|group-label)/i.test(cls)
+          || tag === 'small'
+        // 严格但合理的阈值：主要文字 >= 4.2（大号 >= 3.0），次级文字/徽标 >= 3.0，禁用态 >= 1.8
+        const minRatio = disabled ? 1.8 : (isLarge || isSecondary ? 3.0 : 4.2)
+        if (ratio < minRatio) {
+          contrastIssues.push({
+            selector: shortSelector(el),
+            text: sampleText.slice(0, 36),
+            ratio: Number(ratio.toFixed(2)),
+            minRatio,
+            fg: rgbHex(fg),
+            bg: rgbHex(bg),
+            fontSize,
+            disabled
+          })
+        }
+      }
+
+      // 2) Placeholder 对比度检查
+      if ((tag === 'input' || tag === 'textarea') && el.placeholder && !(el.value || '').trim() && el.type !== 'range' && el.type !== 'checkbox') {
+        checkedPlaceholders++
+        const phStyle = getComputedStyle(el, '::placeholder')
+        const bg = getEffectiveBackground(el)
+        const rawPh = parseCssColor(phStyle.color)
+        const phOp = parseFloat(phStyle.opacity)
+        const phEffOp = (Number.isFinite(phOp) ? phOp : 1) * accOpacity
+        const fg = alphaOver([rawPh[0], rawPh[1], rawPh[2], rawPh[3] * phEffOp], bg)
+        const ratio = contrastRatio(fg, bg)
+        const minRatio = 2.6
+        if (ratio < minRatio) {
+          contrastIssues.push({
+            selector: shortSelector(el) + '::placeholder',
+            text: el.placeholder.slice(0, 36),
+            ratio: Number(ratio.toFixed(2)),
+            minRatio,
+            fg: rgbHex(fg),
+            bg: rgbHex(bg),
+            fontSize: parseFloat(style.fontSize) || 12,
+            disabled
+          })
+        }
+      }
+
+      // 3) 水平溢出检查（收起态壳体内部保留了 inert 预测量 .island-chrome 供展开前测宽，收起态仅查可见胶囊自身）
+      checkedBoxes++
+      const allowsXScroll = style.overflowX === 'auto' || style.overflowX === 'scroll'
+      const isTruncatedText = style.textOverflow === 'ellipsis' && style.whiteSpace === 'nowrap'
+      const isCollapsedShellWithInertChrome = (el.classList?.contains('island') && !el.classList.contains('expanded'))
+        || (el.classList?.contains('island-top-shell') && Boolean(el.closest('.island:not(.expanded)')))
+      const isDecorative = tag === 'svg' || tag === 'canvas' || isCollapsedShellWithInertChrome || el.classList?.contains('shelf-stack-deck') || el.classList?.contains('shelf-stack-stage') || el.classList?.contains('capsule-edge-progress')
+      if (!allowsXScroll && !isTruncatedText && !isDecorative && el.clientWidth > 20) {
+        const overflowPx = Math.round(el.scrollWidth - el.clientWidth)
+        if (overflowPx > 4) {
+          // 忽略子元素是刻意缩放/悬浮叠卡的容器
+          if (!el.closest('.shelf-stack-stage, .capsule-edge-progress')) {
+            overflowIssues.push({
+              selector: shortSelector(el),
+              scrollWidth: el.scrollWidth,
+              clientWidth: el.clientWidth,
+              overflowPx
+            })
+          }
+        }
+      }
+
+      // 4) 交互控件挤扁或越界裁切检查
+      const isInteractive = tag === 'button' || tag === 'input' || tag === 'select' || tag === 'textarea' || el.getAttribute('role') === 'tab'
+      if (isInteractive && !el.closest('.shelf-stack-card:not(.is-top)')) {
+        if (el.type !== 'checkbox' && el.type !== 'radio' && el.type !== 'range' && el.type !== 'file') {
+          if (rect.width < 14 || rect.height < 14) {
+            geometryIssues.push({
+              kind: 'squished-control',
+              selector: shortSelector(el),
+              text: (el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 24),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height)
+            })
+          }
+          // 超出主容器左右边界
+          if (rect.left < rootRect.left - 4 || rect.right > rootRect.right + 4) {
+            geometryIssues.push({
+              kind: 'clipped-horizontal',
+              selector: shortSelector(el),
+              text: (el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 24),
+              elLeft: Math.round(rect.left),
+              elRight: Math.round(rect.right),
+              rootLeft: Math.round(rootRect.left),
+              rootRight: Math.round(rootRect.right)
+            })
+          }
+        }
+      }
+    }
+
+    // 5) 工具栏 / 导航栏 / 分段器相邻按钮非预期重叠检查
+    const barGroups = root.querySelectorAll('.toolbar, .mode-nav, .seg-group, [role="tablist"], .settings-nav')
+    for (const group of barGroups) {
+      if (!isVisiblyRendered(group)) continue
+      const btns = Array.from(group.querySelectorAll(':scope > button, :scope > .seg-btn, :scope > label')).filter(isVisiblyRendered)
+      for (let i = 0; i < btns.length - 1; i++) {
+        const a = btns[i].getBoundingClientRect()
+        const b = btns[i + 1].getBoundingClientRect()
+        const ox = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left))
+        const oy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+        const overlapArea = ox * oy
+        const minArea = Math.min(a.width * a.height, b.width * b.height)
+        if (minArea > 0 && overlapArea / minArea > 0.18) {
+          geometryIssues.push({
+            kind: 'control-overlap',
+            group: shortSelector(group),
+            first: shortSelector(btns[i]),
+            second: shortSelector(btns[i + 1]),
+            overlapRatio: Number((overlapArea / minArea).toFixed(2))
+          })
+        }
+      }
+    }
+
+    // 6) 项目红线专项断言
+    // 6.1 导航图标严禁 CSS ::after 文本浮层 Tooltip 气泡，严禁重复 title 属性
+    const navButtons = root.querySelectorAll('.mode-nav button')
+    for (const btn of navButtons) {
+      if (!isVisiblyRendered(btn)) continue
+      if (btn.hasAttribute('title') && btn.getAttribute('title').trim()) {
+        redlineIssues.push({ kind: 'nav-has-title-attr', selector: shortSelector(btn), title: btn.getAttribute('title') })
+      }
+      if (!btn.getAttribute('aria-label')) {
+        redlineIssues.push({ kind: 'nav-missing-aria-label', selector: shortSelector(btn) })
+      }
+      const afterContent = getComputedStyle(btn, '::after').content
+      if (afterContent && afterContent !== 'none' && afterContent !== 'normal' && afterContent !== '""' && afterContent !== "''") {
+        redlineIssues.push({ kind: 'nav-has-after-tooltip', selector: shortSelector(btn), content: afterContent })
+      }
+    }
+    // 6.2 展开态底栏图标坞下方不显示状态/徽标
+    const dockNav = root.querySelector('.mode-nav.is-dock')
+    if (dockNav && isVisiblyRendered(dockNav)) {
+      const dockBadges = dockNav.querySelectorAll('.badge, .status-dot, .view-title-dot')
+      for (const b of dockBadges) {
+        if (isVisiblyRendered(b)) {
+          redlineIssues.push({ kind: 'dock-has-status-badge', selector: shortSelector(b) })
+        }
+      }
+    }
+    // 6.3 设置页严禁全局设置搜索框（不误伤「应用管理」分页内筛选用户应用列表的 #app-search）
+    if (options.isSettings) {
+      const searchInput = root.querySelector('.settings-search, input[placeholder*="搜索设置"], .sidebar input[type="search"], .main-head input[type="search"]')
+      if (searchInput && isVisiblyRendered(searchInput)) {
+        redlineIssues.push({ kind: 'settings-has-search-box', selector: shortSelector(searchInput) })
+      }
+    }
+    // 6.4 音频面板保持横向音量条（兼容原生 range 与流晶 LiquidGlassSlider role="slider"）
+    if (options.isAudio) {
+      const sliders = root.querySelectorAll('input[type="range"], [role="slider"]')
+      if (sliders.length === 0) {
+        redlineIssues.push({ kind: 'audio-missing-sliders' })
+      }
+      for (const s of sliders) {
+        if (!isVisiblyRendered(s)) continue
+        const r = s.getBoundingClientRect()
+        if (r.height >= r.width) {
+          redlineIssues.push({ kind: 'audio-slider-not-horizontal', width: Math.round(r.width), height: Math.round(r.height) })
+        }
+      }
+    }
+
+    // 去重压缩，避免同一组件 20 条重复刷屏，但保留完整统计
+    const dedupe = (arr, keyFn) => {
+      const seen = new Set()
+      return arr.filter(item => {
+        const k = keyFn(item)
+        if (seen.has(k)) return false
+        seen.add(k)
+        return true
+      })
+    }
+
+    return {
+      ok: contrastIssues.length === 0 && overflowIssues.length === 0 && geometryIssues.length === 0 && redlineIssues.length === 0,
+      contrastIssues: dedupe(contrastIssues, x => x.selector + '|' + x.fg + '|' + x.bg),
+      overflowIssues: dedupe(overflowIssues, x => x.selector + '|' + x.overflowPx),
+      geometryIssues: dedupe(geometryIssues, x => x.kind + '|' + (x.selector || x.group)),
+      redlineIssues,
+      stats: {
+        checkedText,
+        checkedPlaceholders,
+        checkedBoxes,
+        totalContrastIssues: contrastIssues.length,
+        totalOverflowIssues: overflowIssues.length,
+        totalGeometryIssues: geometryIssues.length
+      }
+    }
+  }
+
+  async function stitchGridPng(tiles, title) {
+    // 3 列布局拼图，每格顶部带主题标注条，零外部依赖
+    const cols = Math.min(3, tiles.length)
+    const rows = Math.ceil(tiles.length / cols)
+    const pad = 16
+    const headerH = 44
+    const tileHeaderH = 28
+
+    const imgs = await Promise.all(tiles.map(t => new Promise((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => resolve({ ...t, img })
+      img.onerror = reject
+      img.src = 'data:image/png;base64,' + t.base64
+    })))
+
+    const cellW = Math.max(...imgs.map(t => t.img.width), 320)
+    const cellH = Math.max(...imgs.map(t => t.img.height), 100)
+    const canvas = document.createElement('canvas')
+    canvas.width = pad + cols * (cellW + pad)
+    canvas.height = headerH + pad + rows * (cellH + tileHeaderH + pad)
+    const ctx = canvas.getContext('2d')
+
+    // 整体棋盘暗灰底，避免纯白或纯黑隐藏边界瑕疵
+    ctx.fillStyle = '#181c24'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+    // 顶部大标题
+    ctx.fillStyle = '#f1f5f9'
+    ctx.font = 'bold 16px "Segoe UI", "Microsoft YaHei UI", sans-serif'
+    ctx.fillText(title, pad, 28)
+
+    imgs.forEach((tile, idx) => {
+      const col = idx % cols
+      const row = Math.floor(idx / cols)
+      const x = pad + col * (cellW + pad)
+      const y = headerH + pad + row * (cellH + tileHeaderH + pad)
+
+      // 格子标题栏
+      ctx.fillStyle = tile.issueCount > 0 ? '#3b1d26' : '#242a36'
+      ctx.fillRect(x, y, cellW, tileHeaderH)
+      ctx.fillStyle = '#f8fafc'
+      ctx.font = '600 12px "Segoe UI", "Microsoft YaHei UI", sans-serif'
+      const badge = tile.issueCount > 0 ? ' [异常 ' + tile.issueCount + ']' : ' [PASS]'
+      ctx.fillText(tile.label + badge, x + 8, y + 18)
+
+      // 格子背景与图像居中绘制
+      ctx.fillStyle = tile.darkWallpaper ? '#0e1628' : '#dce6f2'
+      ctx.fillRect(x, y + tileHeaderH, cellW, cellH)
+      const dx = x + Math.round((cellW - tile.img.width) / 2)
+      const dy = y + tileHeaderH + Math.round((cellH - tile.img.height) / 2)
+      ctx.drawImage(tile.img, dx, dy)
+
+      // 边框
+      ctx.strokeStyle = tile.issueCount > 0 ? '#f87171' : '#3a4254'
+      ctx.lineWidth = 1
+      ctx.strokeRect(x + 0.5, y + 0.5, cellW - 1, cellH + tileHeaderH - 1)
+    })
+
+    return canvas.toDataURL('image/png').replace(/^data:image\\/png;base64,/, '')
+  }
+
+  window.__dhlThemeAudit = { auditRoot, stitchGridPng }
+  return true
+})()`
+
+/** 统一注入丰富的跨功能测试数据（确保历史、追问、剪贴、便签、中转等全部饱满可测）。 */
+async function seedRichPreviewData(cdp) {
+  await cdp.evalJs(`(() => {
+    const hub = window.__hub
+    if (!hub) throw new Error('window.__hub 未暴露（需在 Vite dev 模式运行）')
+    const now = Date.now()
+
+    // 1) 减少动画便于瞬间稳定截图和检测，不干扰最终真实样式
+    hub.state.ui.islandReducedMotion = true
+
+    // 2) 注入翻译与快问历史记录 + 当前快问多轮追问对话
+    hub.state.translation.source = 'DesktopHub Lite supports multi-theme visual verification.'
+    hub.state.translation.status = 'done'
+    hub.state.translation.result = {
+      text: 'DesktopHub Lite 支持全主题自动化视觉校验。',
+      provider: 'OpenAI',
+      model: 'gpt-4.1-mini',
+      direction: 'en-zh',
+      elapsedMs: 620
+    }
+    hub.state.translation.askInput = '请对比流晶与蓝晒图纸的主题变量差异'
+    hub.state.translation.askStatus = 'done'
+    hub.state.translation.askHistory = [
+      {
+        id: 'ask-turn-1',
+        question: '为什么浅色主题容易出现文字发白不可见？',
+        answer: '因为组件里直接写死了 #fff 或高透明白字，未通过语义变量 --text / --text-2 随主题切换。',
+        provider: 'OpenAI',
+        model: 'gpt-4.1-mini',
+        elapsedMs: 540,
+        createdAt: now - 120_000
+      },
+      {
+        id: 'ask-turn-2',
+        question: '那深色特色主题还需要注意哪些细节？',
+        answer: '重点关注边框层次、输入框 placeholder 对比度、激活按钮文字反色（--accent-text）以及悬停底色。',
+        provider: 'OpenAI',
+        model: 'gpt-4.1-mini',
+        elapsedMs: 480,
+        createdAt: now - 45_000
+      }
+    ]
+    hub.state.translation.history = [
+      {
+        id: 'hist-ask-1',
+        mode: 'ask',
+        title: '为什么浅色主题容易出现文字发白不可见？',
+        sourceText: '为什么浅色主题容易出现文字发白不可见？',
+        resultText: '因为组件里直接写死了 #fff 或高透明白字，未通过语义变量 --text / --text-2 随主题切换。',
+        model: 'gpt-4.1-mini',
+        messages: [
+          { role: 'user', content: '为什么浅色主题容易出现文字发白不可见？', createdAt: now - 120_000 },
+          { role: 'assistant', content: '因为组件里直接写死了 #fff 或高透明白字，未通过语义变量 --text / --text-2 随主题切换。', createdAt: now - 118_000 }
+        ],
+        createdAt: now - 120_000,
+        updatedAt: now - 45_000
+      },
+      {
+        id: 'hist-tr-1',
+        mode: 'translate',
+        title: 'DesktopHub Lite supports multi-theme...',
+        sourceText: 'DesktopHub Lite supports multi-theme visual verification.',
+        resultText: 'DesktopHub Lite 支持全主题自动化视觉校验。',
+        direction: 'en-zh',
+        model: 'gpt-4.1-mini',
+        messages: [],
+        createdAt: now - 300_000,
+        updatedAt: now - 300_000
+      }
+    ]
+    hub.state.translation.historyLoaded = true
+
+    // 3) 预置便签本地存储，确保便签页有分类、待办、备注与历史记录
+    const stickyKey = 'desktophub-lite-sticky-notes-v2'
+    if (!localStorage.getItem(stickyKey)) {
+      localStorage.setItem(stickyKey, JSON.stringify({
+        version: 2,
+        activeCategoryId: 'cat-audit',
+        categories: [
+          {
+            id: 'cat-audit',
+            name: '今日待办',
+            cycle: { mode: 'daily', weekStartDay: 1, lastRolloverDate: '2026-12-13' },
+            items: [
+              { id: 'st-1', text: '全主题收起态与展开态对比度复查', done: false, note: '重点核对浅色、蓝晒与流晶玻璃', createdAt: now - 3600_000, updatedAt: now - 1200_000 },
+              { id: 'st-2', text: '检查中转叠卡与拖拽高亮层次', done: true, note: '', createdAt: now - 7200_000, updatedAt: now - 600_000 },
+              { id: 'st-3', text: '确认音频横向音量条与局部滚动不裁切', done: false, note: '', createdAt: now - 1800_000, updatedAt: now - 300_000 }
+            ],
+            archives: []
+          },
+          {
+            id: 'cat-ideas',
+            name: '灵感摘记',
+            cycle: { mode: 'none', weekStartDay: 1, lastRolloverDate: '2026-12-13' },
+            items: [
+              { id: 'st-4', text: '特色主题保留独立轮廓与微交互节奏', done: false, note: '', createdAt: now - 5000_000, updatedAt: now - 5000_000 }
+            ],
+            archives: []
+          }
+        ]
+      }))
+    }
+    return true
+  })()`)
+}
+
+async function applyThemeSpec(cdp, spec) {
+  await cdp.evalJs(`(async () => {
+    const hub = window.__hub
+    hub.setTheme(${JSON.stringify(spec.theme)})
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    // 切换流晶预览壁纸明暗
+    if (${JSON.stringify(spec.theme)} === 'crystal') {
+      const targetText = ${JSON.stringify(spec.crystalTone === 'dark' ? '深色壁纸' : '浅色壁纸')}
+      const btn = Array.from(document.querySelectorAll('.wallpaper-switch button')).find(b => b.textContent?.trim() === targetText)
+      if (btn) btn.click()
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    }
+    return document.documentElement.dataset.theme
+  })()`)
+  await sleep(160)
+}
+
+async function clickDemoButton(cdp, label) {
+  return cdp.evalJs(`(async () => {
+    const toggle = document.querySelector('.trigger-toggle')
+    if (toggle && toggle.getAttribute('aria-expanded') !== 'true') {
+      toggle.click()
+      await new Promise(r => setTimeout(r, 80))
+    }
+    const btn = Array.from(document.querySelectorAll('.demo-drawer button')).find(b => b.textContent?.trim() === ${JSON.stringify(label)})
+    if (!btn) return false
+    btn.click()
+    await new Promise(r => setTimeout(r, 120))
+    const closeBtn = Array.from(document.querySelectorAll('.demo-drawer .drawer-link')).find(b => b.textContent?.trim() === '收起')
+    if (closeBtn) closeBtn.click()
+    await new Promise(r => setTimeout(r, 80))
+    return true
+  })()`)
+}
+
+async function setKeepOpenCheckbox(cdp, checked) {
+  await cdp.evalJs(`(async () => {
+    const toggle = document.querySelector('.trigger-toggle')
+    if (toggle && toggle.getAttribute('aria-expanded') !== 'true') {
+      toggle.click()
+      await new Promise(r => setTimeout(r, 60))
+    }
+    const label = Array.from(document.querySelectorAll('.drawer-check')).find(l => l.textContent?.includes('保持展开'))
+    const input = label?.querySelector('input[type="checkbox"]')
+    if (input && input.checked !== ${JSON.stringify(checked)}) {
+      input.click()
+    }
+    const closeBtn = Array.from(document.querySelectorAll('.demo-drawer .drawer-link')).find(b => b.textContent?.trim() === '收起')
+    if (closeBtn) closeBtn.click()
+    await new Promise(r => setTimeout(r, 60))
+  })()`)
+}
+
+async function captureElementPng(cdp, selector, padding = 14) {
+  const clip = await cdp.evalJs(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)})
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const pad = ${padding}
+    const x = Math.max(0, Math.floor(r.left - pad))
+    const y = Math.max(0, Math.floor(r.top - pad))
+    const width = Math.min(window.innerWidth - x, Math.ceil(r.width + pad * 2))
+    const height = Math.min(window.innerHeight - y, Math.ceil(r.height + pad * 2))
+    if (width < 4 || height < 4) return null
+    return { x, y, width, height, scale: 1 }
+  })()`)
+  if (!clip) return null
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png', clip })
+  return shot.data
+}
+
+/** 校验全部 9 主题（含 system 亮/暗 2 态）切换完整性、变量差异和流晶退出零残留。 */
+async function verifyThemeSwitchingIntegrity(cdp) {
+  const issues = []
+  const snapshots = {}
+
+  async function readRootVars() {
+    return cdp.evalJs(`(() => {
+      const root = document.documentElement
+      const s = getComputedStyle(root)
+      return {
+        dataTheme: root.dataset.theme,
+        surface: s.getPropertyValue('--surface').trim(),
+        text: s.getPropertyValue('--text').trim(),
+        text2: s.getPropertyValue('--text-2').trim(),
+        accent: s.getPropertyValue('--accent').trim(),
+        line: s.getPropertyValue('--line').trim(),
+        barBg: s.getPropertyValue('--bar-bg').trim(),
+        hasCrystalBackdrop: Boolean(document.querySelector('.crystal-caustic-canvas, canvas.crystal-caustic, .crystal-backdrop'))
+      }
+    })()`)
+  }
+
+  // 1) system 浅色偏好与深色偏好
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
+  await cdp.evalJs(`window.__hub.setTheme('system')`)
+  await sleep(120)
+  const sysLight = await readRootVars()
+  if (sysLight.dataTheme !== 'light') {
+    issues.push(`system 浅色偏好未映射到 light，实际为 ${sysLight.dataTheme}`)
+  }
+
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
+  await cdp.evalJs(`window.__hub.setTheme('system')`)
+  await sleep(120)
+  const sysDark = await readRootVars()
+  if (sysDark.dataTheme !== 'dark') {
+    issues.push(`system 深色偏好未映射到 dark，实际为 ${sysDark.dataTheme}`)
+  }
+  if (sysLight.surface === sysDark.surface || sysLight.text === sysDark.text) {
+    issues.push('system 亮/暗切换后核心变量 --surface / --text 未变化')
+  }
+
+  // 恢复默认深色媒体偏好
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
+
+  // 2) 遍历其余 8 个显式主题，先切 crystal 再切出验证无残留
+  const ordered = ['light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'light']
+  for (const mode of ordered) {
+    await cdp.evalJs(`window.__hub.setTheme(${JSON.stringify(mode)})`)
+    await sleep(120)
+    const snap = await readRootVars()
+    if (snap.dataTheme !== mode) {
+      issues.push(`切换到 ${mode} 后 data-theme 异常：${snap.dataTheme}`)
+    }
+    for (const k of ['surface', 'text', 'text2', 'accent', 'line', 'barBg']) {
+      if (!snap[k]) issues.push(`主题 ${mode} 缺少核心变量 ${k}`)
+    }
+    if (mode !== 'crystal' && snap.hasCrystalBackdrop) {
+      issues.push(`退出 crystal 切到 ${mode} 后仍残留流晶背景/Canvas`)
+    }
+    snapshots[mode] = snap
+  }
+
+  // 校验 8 套显式主题具备独立视觉令牌（不雷同）
+  const uniqueSurfaces = new Set(Object.values(snapshots).map(s => s.surface + '|' + s.accent))
+  if (uniqueSurfaces.size < 7) {
+    issues.push(`主题核心令牌区分度异常偏低，仅发现 ${uniqueSurfaces.size} 组不同 surface/accent`)
+  }
+
+  return { ok: issues.length === 0, issues, snapshots }
+}
+
+const VIEW_DEFINITIONS = [
+  {
+    id: '01-collapsed-floating',
+    title: '01 收起态 · 悬浮胶囊（微读数 + 徽标 + 沿边发丝进度环）',
+    selector: '.island-shell, .island',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, false)
+      await cdp.evalJs(`(() => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandExpanded = false
+        hub.state.ui.islandAppearance.keepCapsuleVisible = true
+        hub.state.capsuleReceipt = null
+      })()`)
+      await clickDemoButton(cdp, 'Orca 工作中图标')
+      await clickDemoButton(cdp, '模拟打包')
+      await sleep(220)
+    }
+  },
+  {
+    id: '02-collapsed-notch',
+    title: '02 收起态 · 贴顶刘海（轮廓 + 耳翼 + 微读数）',
+    selector: '.island-shell, .island',
+    prepare: async (cdp) => {
+      await clickDemoButton(cdp, '结束任务')
+      await setKeepOpenCheckbox(cdp, false)
+      await cdp.evalJs(`(() => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'notch'
+        hub.state.ui.islandExpanded = false
+        hub.state.ui.islandAppearance.keepCapsuleVisible = true
+        hub.state.capsuleReceipt = null
+      })()`)
+      await clickDemoButton(cdp, 'Orca 工作中图标')
+      await sleep(200)
+    }
+  },
+  {
+    id: '03-collapsed-receipt',
+    title: '03 收起态 · 瞬态回执（胶囊提示反馈）',
+    selector: '.island-shell, .island',
+    prepare: async (cdp) => {
+      await clickDemoButton(cdp, '结束任务')
+      await setKeepOpenCheckbox(cdp, false)
+      await cdp.evalJs(`(() => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandExpanded = false
+        hub.state.ui.islandAppearance.keepCapsuleVisible = true
+        hub.state.capsuleReceipt = { id: Date.now(), text: '已复制到剪贴板', kind: 'success' }
+      })()`)
+      await sleep(200)
+    }
+  },
+  {
+    id: '04-apps-search',
+    title: '04 展开态 · 应用（拼音搜索结果与分类）',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await clickDemoButton(cdp, '结束任务')
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.capsuleReceipt = null
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'applications'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 120))
+        // 确保在应用子 Tab
+        const appTab = Array.from(document.querySelectorAll('.island [role="tab"]')).find(t => t.textContent?.includes('应用'))
+        if (appTab) appTab.click()
+        await new Promise(r => setTimeout(r, 80))
+        // 输入拼音搜索 wx（命中微信）
+        const input = document.querySelector('.island .app-search-box input, .island input[type="search"], .island .search-input')
+        if (input) {
+          input.value = 'wx'
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+      })()`)
+      await sleep(180)
+    }
+  },
+  {
+    id: '05-apps-desktop-files',
+    title: '05 展开态 · 应用 -> 桌面文件子 Tab 与预览',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'applications'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 100))
+        // 清空搜索词
+        const input = document.querySelector('.island .app-search-box input, .island input[type="search"], .island .search-input')
+        if (input && input.value) {
+          input.value = ''
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        const desktopTab = Array.from(document.querySelectorAll('.island [role="tab"]')).find(t => t.textContent?.includes('桌面文件'))
+        if (desktopTab) desktopTab.click()
+        await new Promise(r => setTimeout(r, 180))
+      })()`)
+      await sleep(180)
+    }
+  },
+  {
+    id: '06-clipboard',
+    title: '06 展开态 · 剪贴板（历史列表、搜索与筛选）',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.clipboardView = 'history'
+        hub.state.ui.query = ''
+        hub.state.ui.islandPage = 'clipboard'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 150))
+      })()`)
+      await sleep(160)
+    }
+  },
+  {
+    id: '07-translation-ask',
+    title: '07 展开态 · 翻译与快问（追问气泡与历史按钮）',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.translation.mode = 'ask'
+        hub.state.ui.islandPage = 'translation'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 150))
+      })()`)
+      await sleep(160)
+    }
+  },
+  {
+    id: '08-files-shelf',
+    title: '08 展开态 · 文件中转（叠卡视觉层次与操作按钮）',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await clickDemoButton(cdp, '载入多格式示例')
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'files'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 150))
+      })()`)
+      await sleep(180)
+    }
+  },
+  {
+    id: '09-audio-mixer',
+    title: '09 展开态 · 音频混音（横向音量条与局部滚动）',
+    selector: '.island',
+    auditOptions: { isAudio: true },
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'audio'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 150))
+      })()`)
+      await sleep(160)
+    }
+  },
+  {
+    id: '10-pack-console',
+    title: '10 展开态 · 控制（打包控制台与端口哨兵）',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'pack'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 150))
+      })()`)
+      await sleep(160)
+    }
+  },
+  {
+    id: '11-sticky-notes',
+    title: '11 展开态 · 便签（重构编辑区、分类与工具栏）',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'sticky'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 150))
+      })()`)
+      await sleep(160)
+    }
+  },
+  {
+    id: '12-orca-question-and-dock-hover',
+    title: '12 展开态 · Orca 提问浮卡 + 图标坞悬停标题位预览',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await clickDemoButton(cdp, 'Orca 待确认提问')
+      await sleep(160)
+      // 点击收起态胶囊上的提问提醒展开直答浮卡
+      await cdp.evalJs(`(async () => {
+        const btn = document.querySelector('.capsule-prompt-pill, .approval-pill, .capsule-orca-prompt, .island button[aria-label*="提问"], .island button[aria-label*="回答"]')
+        if (btn) btn.click()
+        else {
+          const cap = document.querySelector('.island-capsule, .capsule-body')
+          if (cap) cap.click()
+        }
+        await new Promise(r => setTimeout(r, 180))
+      })()`)
+      await sleep(180)
+    }
+  },
+  {
+    id: '13-settings-appearance',
+    title: '13 设置窗口 · 外观（双行主题选择器、分段器、滑块、开关）',
+    selector: '.settings-ui .win',
+    auditOptions: { isSettings: true },
+    prepare: async (cdp) => {
+      await clickDemoButton(cdp, '结束任务')
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.state.ui.islandExpanded = false
+        hub.state.ui.settingsSection = 'appearance'
+        hub.state.ui.settingsOpen = true
+        await new Promise(r => setTimeout(r, 180))
+      })()`)
+      await sleep(180)
+    }
+  },
+  {
+    id: '14-settings-all-tabs',
+    title: '14 设置窗口 · 全部 7 页签巡检（截图展示：模型与翻译）',
+    selector: '.settings-ui .win',
+    auditOptions: { isSettings: true },
+    multiSettingsTabs: true,
+    prepare: async (cdp) => {
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.state.ui.islandExpanded = false
+        hub.state.ui.settingsOpen = true
+        hub.state.ui.settingsSection = 'translation'
+        await new Promise(r => setTimeout(r, 160))
+      })()`)
+      await sleep(160)
+    }
+  }
+]
+
+/** 专门测试底栏图标坞悬停触发顶部标题位原位预览且无 Tooltip 气泡。 */
+async function verifyDockHoverPreview(cdp) {
+  await setKeepOpenCheckbox(cdp, true)
+  await cdp.evalJs(`(async () => {
+    const hub = window.__hub
+    hub.closeSettings()
+    hub.state.ui.islandShape = 'floating'
+    hub.state.ui.islandNavLayout = 'dock'
+    hub.state.ui.islandPage = 'applications'
+    hub.state.ui.islandExpanded = true
+    await new Promise(r => setTimeout(r, 150))
+  })()`)
+  await sleep(120)
+
+  const targetInfo = await cdp.evalJs(`(() => {
+    const btns = Array.from(document.querySelectorAll('.mode-nav.is-dock button'))
+    const clipBtn = btns.find(b => b.getAttribute('aria-label')?.includes('剪贴'))
+    const pill = document.querySelector('.dock-current-text')
+    if (!clipBtn || !pill) return null
+    const r = clipBtn.getBoundingClientRect()
+    return {
+      beforeTitle: pill.textContent?.trim() || '',
+      label: clipBtn.getAttribute('aria-label') || '',
+      x: Math.round(r.left + r.width / 2),
+      y: Math.round(r.top + r.height / 2)
+    }
+  })()`)
+
+  if (!targetInfo) {
+    return { ok: false, reason: '未找到图标坞按钮或顶部标题位 .dock-current-text' }
+  }
+
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: targetInfo.x, y: targetInfo.y })
+  await sleep(120)
+  const afterInfo = await cdp.evalJs(`(() => {
+    const pill = document.querySelector('.dock-current-text')
+    const pillWrap = document.querySelector('.dock-current-pill')
+    return {
+      afterTitle: pill?.textContent?.trim() || '',
+      isPreview: Boolean(pillWrap?.classList.contains('is-preview'))
+    }
+  })()`)
+  // 移开鼠标恢复常态
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 10 })
+  await sleep(80)
+
+  const ok = afterInfo.isPreview && afterInfo.afterTitle.includes('剪贴')
+  return {
+    ok,
+    beforeTitle: targetInfo.beforeTitle,
+    afterTitle: afterInfo.afterTitle,
+    isPreview: afterInfo.isPreview,
+    reason: ok ? '' : `悬停剪贴图标后标题位未原位预览（before=${targetInfo.beforeTitle}, after=${afterInfo.afterTitle}, isPreview=${afterInfo.isPreview}）`
+  }
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2))
+  await fs.mkdir(opts.outDir, { recursive: true })
+
+  const activeThemes = opts.themes
+    ? THEME_SPECS.filter(t => opts.themes.has(t.id) || opts.themes.has(t.theme))
+    : THEME_SPECS
+  const activeViews = opts.onlyViews
+    ? VIEW_DEFINITIONS.filter(v => opts.onlyViews.has(v.id))
+    : VIEW_DEFINITIONS
+
+  console.log(`[主题审计] 输出目录：${opts.outDir}`)
+  console.log(`[主题审计] 覆盖主题：${activeThemes.map(t => t.id).join(', ')}（共 ${activeThemes.length} 组 + system 亮/暗切换校验）`)
+  console.log(`[主题审计] 覆盖视图：${activeViews.length} 个核心视图（含设置窗全 7 页签）`)
+
+  // 1) 静态硬编码回归扫描
+  const staticFindings = opts.skipStatic ? [] : await runStaticHardcodeAudit()
+  console.log(`[静态检查] 高风险裸硬编码色值：${staticFindings.length} 处`)
+
+  // 2) 启动 Vite 与无头浏览器
+  const vitePort = await getFreePort()
+  const cdpPort = await getFreePort()
+  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dhl-theme-chrome-'))
+  const browserExe = await findBrowserExecutable()
+
+  let viteProc = null
+  let browserProc = null
+  let cdp = null
+
+  const report = {
+    generatedAt: new Date().toISOString(),
+    outDir: opts.outDir,
+    staticHardcodeFindings: staticFindings,
+    themeSwitchIntegrity: null,
+    dockHoverPreview: null,
+    views: {},
+    totals: {
+      contrastIssues: 0,
+      overflowIssues: 0,
+      geometryIssues: 0,
+      redlineIssues: 0,
+      staticIssues: staticFindings.length,
+      switchIssues: 0
+    }
+  }
+
+  try {
+    viteProc = await startViteServer(vitePort)
+    const launched = await startHeadlessBrowser(browserExe, cdpPort, userDataDir)
+    browserProc = launched.child
+    cdp = await createCdpClient(launched.wsUrl)
+
+    await cdp.send('Page.enable')
+    await cdp.send('Runtime.enable')
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 860,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${vitePort}/` })
+    // 等待应用挂载与 __hub 就绪
+    for (let i = 0; i < 60; i++) {
+      const ready = await cdp.evalJs(`Boolean(window.__hub && document.querySelector('.island'))`)
+      if (ready) break
+      await sleep(150)
+    }
+    await cdp.evalJs(PAGE_AUDIT_HELPERS)
+    await seedRichPreviewData(cdp)
+
+    // 3) 主题切换完整性与残留验证（含 system 亮/暗）
+    const switchResult = await verifyThemeSwitchingIntegrity(cdp)
+    report.themeSwitchIntegrity = switchResult
+    report.totals.switchIssues = switchResult.issues.length
+    console.log(`[切换完整性] ${switchResult.ok ? 'PASS' : 'FAIL (' + switchResult.issues.length + ' 项)'}`)
+    for (const msg of switchResult.issues) console.log('  - ' + msg)
+
+    // 4) 底栏图标坞悬停原位预览验证
+    await applyThemeSpec(cdp, THEME_SPECS[1]) // dark
+    const dockHover = await verifyDockHoverPreview(cdp)
+    report.dockHoverPreview = dockHover
+    if (!dockHover.ok) report.totals.redlineIssues++
+    console.log(`[图标坞悬停预览] ${dockHover.ok ? 'PASS' : 'FAIL: ' + dockHover.reason}`)
+
+    // 5) 全视图 × 全主题审计与拼图采集
+    for (const view of activeViews) {
+      report.views[view.id] = { title: view.title, byTheme: {} }
+      const gridTiles = []
+      let viewIssues = 0
+
+      for (const spec of activeThemes) {
+        await applyThemeSpec(cdp, spec)
+        await view.prepare(cdp)
+
+        let combinedAudit
+        if (view.multiSettingsTabs) {
+          // 巡检设置窗口全部 7 个页签
+          const tabResults = {}
+          const merged = {
+            ok: true,
+            contrastIssues: [],
+            overflowIssues: [],
+            geometryIssues: [],
+            redlineIssues: [],
+            tabs: tabResults
+          }
+          for (const sec of SETTINGS_SECTIONS) {
+            await cdp.evalJs(`(async () => {
+              window.__hub.state.ui.settingsSection = ${JSON.stringify(sec)}
+              await new Promise(r => setTimeout(r, 110))
+            })()`)
+            const res = await cdp.evalJs(`window.__dhlThemeAudit.auditRoot(${JSON.stringify(view.selector)}, ${JSON.stringify(view.auditOptions || {})})`)
+            tabResults[sec] = {
+              ok: res.ok,
+              contrast: res.contrastIssues.length,
+              overflow: res.overflowIssues.length,
+              geometry: res.geometryIssues.length,
+              redline: res.redlineIssues.length
+            }
+            if (!res.ok) merged.ok = false
+            for (const item of res.contrastIssues) merged.contrastIssues.push({ tab: sec, ...item })
+            for (const item of res.overflowIssues) merged.overflowIssues.push({ tab: sec, ...item })
+            for (const item of res.geometryIssues) merged.geometryIssues.push({ tab: sec, ...item })
+            for (const item of res.redlineIssues) merged.redlineIssues.push({ tab: sec, ...item })
+          }
+          // 截图停留在「模型与翻译」页签，直观展示输入框、分段/下拉、开关与提示条
+          await cdp.evalJs(`(async () => {
+            window.__hub.state.ui.settingsSection = 'translation'
+            await new Promise(r => setTimeout(r, 110))
+          })()`)
+          combinedAudit = merged
+        } else {
+          combinedAudit = await cdp.evalJs(`window.__dhlThemeAudit.auditRoot(${JSON.stringify(view.selector)}, ${JSON.stringify(view.auditOptions || {})})`)
+        }
+
+        // 若是翻译视图，也额外切到历史视图跑一遍审计再切回快问视图截图
+        if (view.id === '07-translation-ask') {
+          const histAudit = await cdp.evalJs(`(async () => {
+            const btn = document.querySelector('.history-toggle-btn')
+            if (!btn) return null
+            btn.click()
+            await new Promise(r => setTimeout(r, 120))
+            const res = window.__dhlThemeAudit.auditRoot('.island', {})
+            btn.click()
+            await new Promise(r => setTimeout(r, 100))
+            return res
+          })()`)
+          if (histAudit) {
+            for (const item of histAudit.contrastIssues) combinedAudit.contrastIssues.push({ subview: 'history', ...item })
+            for (const item of histAudit.overflowIssues) combinedAudit.overflowIssues.push({ subview: 'history', ...item })
+            for (const item of histAudit.geometryIssues) combinedAudit.geometryIssues.push({ subview: 'history', ...item })
+            for (const item of histAudit.redlineIssues) combinedAudit.redlineIssues.push({ subview: 'history', ...item })
+            if (!histAudit.ok) combinedAudit.ok = false
+          }
+        }
+
+        // 若是桌面文件视图，额外点开第一项文本预览检查预览区对比度，再截图
+        if (view.id === '05-apps-desktop-files') {
+          const previewAudit = await cdp.evalJs(`(async () => {
+            const firstItem = document.querySelector('.desktop-file-row, .df-row, .df-card, .desktop-files-list button')
+            if (!firstItem) return null
+            firstItem.click()
+            await new Promise(r => setTimeout(r, 160))
+            return window.__dhlThemeAudit.auditRoot('.island', {})
+          })()`)
+          if (previewAudit) {
+            for (const item of previewAudit.contrastIssues) combinedAudit.contrastIssues.push({ subview: 'preview', ...item })
+            for (const item of previewAudit.overflowIssues) combinedAudit.overflowIssues.push({ subview: 'preview', ...item })
+            for (const item of previewAudit.geometryIssues) combinedAudit.geometryIssues.push({ subview: 'preview', ...item })
+            if (!previewAudit.ok) combinedAudit.ok = false
+          }
+        }
+
+        if (combinedAudit.missingRoot) {
+          combinedAudit.geometryIssues.push({
+            kind: 'missing-root',
+            selector: combinedAudit.missingRoot
+          })
+        }
+
+        const issueCount =
+          combinedAudit.contrastIssues.length +
+          combinedAudit.overflowIssues.length +
+          combinedAudit.geometryIssues.length +
+          combinedAudit.redlineIssues.length
+
+        report.views[view.id].byTheme[spec.id] = combinedAudit
+        report.totals.contrastIssues += combinedAudit.contrastIssues.length
+        report.totals.overflowIssues += combinedAudit.overflowIssues.length
+        report.totals.geometryIssues += combinedAudit.geometryIssues.length
+        report.totals.redlineIssues += combinedAudit.redlineIssues.length
+        viewIssues += issueCount
+
+        if (opts.screenshots) {
+          const pngBase64 = await captureElementPng(cdp, view.selector, 14)
+          if (pngBase64) {
+            gridTiles.push({
+              id: spec.id,
+              label: spec.label,
+              darkWallpaper: spec.darkWallpaper,
+              issueCount,
+              base64: pngBase64
+            })
+          }
+        }
+      }
+
+      if (opts.screenshots && gridTiles.length > 0) {
+        const stitchedBase64 = await cdp.evalJs(
+          `window.__dhlThemeAudit.stitchGridPng(${JSON.stringify(gridTiles)}, ${JSON.stringify(view.title)})`
+        )
+        const outPng = path.join(opts.outDir, `${view.id}.png`)
+        await fs.writeFile(outPng, Buffer.from(stitchedBase64, 'base64'))
+      }
+
+      console.log(`[视图] ${view.id} — ${viewIssues === 0 ? 'PASS' : `发现 ${viewIssues} 处问题`}`)
+    }
+
+    // 写入结构化报告与可读摘要
+    await fs.writeFile(path.join(opts.outDir, 'report.json'), JSON.stringify(report, null, 2), 'utf8')
+
+    const totalIssues =
+      report.totals.contrastIssues +
+      report.totals.overflowIssues +
+      report.totals.geometryIssues +
+      report.totals.redlineIssues +
+      report.totals.staticIssues +
+      report.totals.switchIssues
+
+    console.log('\n========== 全主题审计汇总 ==========')
+    console.log(`对比度异常：${report.totals.contrastIssues}`)
+    console.log(`水平溢出：  ${report.totals.overflowIssues}`)
+    console.log(`几何/重叠： ${report.totals.geometryIssues}`)
+    console.log(`红线违规：  ${report.totals.redlineIssues}`)
+    console.log(`切换完整性：${report.totals.switchIssues}`)
+    console.log(`静态硬编码：${report.totals.staticIssues}`)
+    console.log(`报告路径：  ${path.join(opts.outDir, 'report.json')}`)
+
+    if (totalIssues > 0) {
+      process.exitCode = 1
+    }
+  } finally {
+    if (cdp?.ws) {
+      try { cdp.ws.close() } catch { /* ignore */ }
+    }
+    if (browserProc) {
+      try { browserProc.kill() } catch { /* ignore */ }
+    }
+    if (viteProc) {
+      try { viteProc.kill() } catch { /* ignore */ }
+    }
+    await sleep(300)
+    await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+main().catch(err => {
+  console.error('[主题审计致命错误]', err)
+  process.exitCode = 1
+})
