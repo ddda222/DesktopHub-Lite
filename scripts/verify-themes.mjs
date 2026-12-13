@@ -244,18 +244,33 @@ async function runStaticHardcodeAudit() {
         // 提取 <style> 块（.css 全文检查）
         let styleBlocks = []
         if (full.endsWith('.css')) {
-          styleBlocks.push({ text: content, baseLine: 1 })
+          styleBlocks.push({ text: content, baseLine: 1, scoped: false })
         } else {
-          const styleRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
+          const styleRe = /<style\b([^>]*)>([\s\S]*?)<\/style>/gi
           let m
           while ((m = styleRe.exec(content))) {
+            const attrs = m[1] || ''
             const before = content.slice(0, m.index)
             const baseLine = before.split('\n').length
-            styleBlocks.push({ text: m[1], baseLine })
+            styleBlocks.push({ text: m[2], baseLine, scoped: /\bscoped\b/i.test(attrs) })
           }
         }
         for (const block of styleBlocks) {
           const lines = block.text.split('\n')
+          // Vue 3 <style scoped> 中 :global(A) B 会被 @vue/compiler-sfc 截断为裸选择器 A，极易污染 html 根节点或外壳
+          if (block.scoped) {
+            for (let idx = 0; idx < lines.length; idx++) {
+              const trimmed = lines[idx].trim()
+              if (/:global\([^)]+\)\s+[^\s{,]/.test(trimmed)) {
+                findings.push({
+                  file: rel,
+                  line: block.baseLine + idx,
+                  kind: 'scoped-global-truncation',
+                  snippet: trimmed.slice(0, 140)
+                })
+              }
+            }
+          }
           let selectorBuf = ''
           let braceDepth = 0
           let inThemeRule = false
@@ -457,10 +472,13 @@ const PAGE_AUDIT_HELPERS = `(() => {
       if (gradCol && gradCol[3] > 0.005) {
         bg = alphaOver([gradCol[0], gradCol[1], gradCol[2], gradCol[3] * nodeOpacity], bg)
       }
-      // 流晶主题壳体实际带高乳白光学折射层（backdrop-filter + 折射叠加），真实底色偏浅灰白
+      // 流晶主题壳体按亮/暗桌面极性区分光学底色：暗底为深烟熏玻璃，亮底为高乳白折射层
       if (theme === 'crystal' && (node.classList?.contains('island') || node.classList?.contains('win') || node.classList?.contains('panel'))) {
         if (bgCol[3] < 0.72) {
-          bg = alphaOver([242, 246, 252, 0.72 * nodeOpacity], bg)
+          const isDarkTone = Boolean(node.closest?.('[data-crystal-backdrop-tone="dark"]'))
+          bg = isDarkTone
+            ? alphaOver([24, 30, 42, 0.78 * nodeOpacity], bg)
+            : alphaOver([242, 246, 252, 0.72 * nodeOpacity], bg)
         }
       }
       // 检测同一容器下绝对定位的选中滑块背板（如 SegmentedControl .thumb / .seg-thumb / .mode-seg-pill / .dock-slider / .tab-glide）
@@ -619,6 +637,70 @@ const PAGE_AUDIT_HELPERS = `(() => {
         }
       }
 
+      // 2.5) 图标按钮与图标坞 SVG 图标对比度校验（含带 aria-hidden="true" 的语义图标，杜绝绿底绿图标隐身）
+      if ((tag === 'button' || el.getAttribute('role') === 'tab') && !el.closest('.shelf-stack-card:not(.is-top)')) {
+        const svgs = el.querySelectorAll('svg')
+        for (const svg of svgs) {
+          // 跳过沿边进度环等装饰性背景描边容器
+          if (svg.closest('.capsule-edge-progress, .liquid-skin, .orbit-track')) continue
+          const svStyle = getComputedStyle(svg)
+          if (svStyle.display === 'none' || svStyle.visibility === 'hidden') continue
+          const svOp = getAccumulatedOpacity(svg)
+          if (svOp < 0.08) continue
+          const sr = svg.getBoundingClientRect()
+          if (sr.width < 8 || sr.height < 8) continue
+          // 提取可见前景图形节点实际渲染的描边/填充色（跳过背景底轨 .ring-track/.edge-track）
+          let rawIconColor = null
+          const shapes = svg.querySelectorAll('path, rect, circle, line, polyline, polygon')
+          for (const sh of shapes) {
+            if (sh.classList?.contains('ring-track') || sh.classList?.contains('edge-track') || sh.classList?.contains('tel-gauge-track')) continue
+            const shs = getComputedStyle(sh)
+            if (shs.display === 'none' || shs.visibility === 'hidden' || parseFloat(shs.opacity) < 0.05) continue
+            const st = parseCssColor(shs.stroke)
+            if (shs.stroke && shs.stroke !== 'none' && st[3] > 0.05) {
+              rawIconColor = st
+              break
+            }
+            const fl = parseCssColor(shs.fill)
+            if (shs.fill && shs.fill !== 'none' && fl[3] > 0.05) {
+              rawIconColor = fl
+              break
+            }
+          }
+          if (!rawIconColor) rawIconColor = parseCssColor(svStyle.color)
+          if (rawIconColor[3] <= 0.05) continue
+          const bg = getEffectiveBackground(svg)
+          const fg = alphaOver([rawIconColor[0], rawIconColor[1], rawIconColor[2], rawIconColor[3] * svOp], bg)
+          const ratio = contrastRatio(fg, bg)
+          const minRatio = disabled ? 1.8 : 3.0
+          if (ratio < minRatio) {
+            contrastIssues.push({
+              selector: shortSelector(el) + ' > svg',
+              text: (el.getAttribute('aria-label') || el.innerText || 'icon').trim().slice(0, 28),
+              ratio: Number(ratio.toFixed(2)),
+              minRatio,
+              fg: rgbHex(fg),
+              bg: rgbHex(bg),
+              fontSize: Math.round(sr.width),
+              disabled
+            })
+          }
+        }
+      }
+
+      // 2.6) 自动撑高 textarea（如便签条目）纵向裁切检查：防止宽字体折行后因未重算高度而被 overflow-y: hidden 硬切
+      if (tag === 'textarea' && style.overflowY === 'hidden' && (el.value || '').trim().length > 0) {
+        if (el.scrollHeight > el.clientHeight + 3) {
+          geometryIssues.push({
+            kind: 'textarea-clipped-vertical',
+            selector: shortSelector(el),
+            text: (el.value || '').trim().slice(0, 28),
+            scrollHeight: el.scrollHeight,
+            clientHeight: el.clientHeight
+          })
+        }
+      }
+
       // 3) 水平溢出检查（收起态壳体内部保留了 inert 预测量 .island-chrome 供展开前测宽，收起态仅查可见胶囊自身）
       checkedBoxes++
       const allowsXScroll = style.overflowX === 'auto' || style.overflowX === 'scroll'
@@ -740,6 +822,20 @@ const PAGE_AUDIT_HELPERS = `(() => {
           redlineIssues.push({ kind: 'audio-slider-not-horizontal', width: Math.round(r.width), height: Math.round(r.height) })
         }
       }
+    }
+
+    // 6.5 根节点 <html> 严禁被组件样式污染出非预期边框（防止 Vue <style scoped> :global() 截断外溢）
+    const htmlStyle = getComputedStyle(document.documentElement)
+    const htmlBorderTop = parseFloat(htmlStyle.borderTopWidth) || 0
+    const htmlBorderRight = parseFloat(htmlStyle.borderRightWidth) || 0
+    const htmlBorderBottom = parseFloat(htmlStyle.borderBottomWidth) || 0
+    const htmlBorderLeft = parseFloat(htmlStyle.borderLeftWidth) || 0
+    if (htmlBorderTop > 0 || htmlBorderRight > 0 || htmlBorderBottom > 0 || htmlBorderLeft > 0) {
+      geometryIssues.push({
+        kind: 'html-root-border-leak',
+        selector: 'html',
+        border: htmlBorderTop + '/' + htmlBorderRight + '/' + htmlBorderBottom + '/' + htmlBorderLeft + 'px ' + htmlStyle.borderTopStyle + ' ' + htmlStyle.borderTopColor
+      })
     }
 
     // 去重压缩，避免同一组件 20 条重复刷屏，但保留完整统计
@@ -946,12 +1042,20 @@ async function applyThemeSpec(cdp, spec) {
     const hub = window.__hub
     hub.setTheme(${JSON.stringify(spec.theme)})
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-    // 切换流晶预览壁纸明暗
+    // 切换流晶预览壁纸明暗，并同步桌面深/浅极性属性 data-crystal-backdrop-tone（与 Tauri 真机一致）
     if (${JSON.stringify(spec.theme)} === 'crystal') {
-      const targetText = ${JSON.stringify(spec.crystalTone === 'dark' ? '深色壁纸' : '浅色壁纸')}
+      const tone = ${JSON.stringify(spec.crystalTone === 'dark' ? 'dark' : 'light')}
+      const targetText = tone === 'dark' ? '深色壁纸' : '浅色壁纸'
       const btn = Array.from(document.querySelectorAll('.wallpaper-switch button')).find(b => b.textContent?.trim() === targetText)
       if (btn) btn.click()
+      document.querySelectorAll('.island, .island-top-shell, .is-split-card').forEach(el => {
+        el.setAttribute('data-crystal-backdrop-tone', tone)
+      })
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    } else {
+      document.querySelectorAll('[data-crystal-backdrop-tone]').forEach(el => {
+        el.removeAttribute('data-crystal-backdrop-tone')
+      })
     }
     return document.documentElement.dataset.theme
   })()`)
