@@ -1,27 +1,22 @@
-//! 桌面临时文件速览与轻量预览模块。
+//! 桌面临时文件速览与 Quick Look 复用模块。
 //!
 //! 职责边界：
 //! - 仅扫描当前用户桌面目录的真实文件与文件夹，自动跳过 `.lnk`/`.url` 快捷方式、
 //!   `desktop.ini`、`thumbs.db`、点开头隐藏文件及 Windows 隐藏/系统属性条目；
-//! - 严格限定按需只读预览（图片 ≤ 6 MiB 直读 / PNG 超限生成 640px 缩略图、
-//!   文本前 16 KiB 有损 UTF-8 解码、PDF ≤ 8 MiB 内嵌、其余仅返回元信息）；
-//! - 提供安全路径校验（规范化 + 桌面目录边界检查）与系统打开 / 资源管理器定位。
+//! - 文件内容预览与纯文本/CSV 原位编辑写回直接复用 `crate::file_preview` 引擎，
+//!   与文件中转站共享同一套多格式能力（图片/PDF/Excel/CSV/Word/音视频/代码/Markdown）；
+//! - 全部桌面文件命令均强制经过规范化与桌面目录边界校验，并支持系统打开、资源管理器定位与 OLE 拖出。
 
 use std::{
-    fs::{self, File},
-    io::{Cursor, Read},
+    fs,
     path::{Component, Path, PathBuf},
     time::UNIX_EPOCH,
 };
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
+use tauri::{AppHandle, Emitter};
 
 const MAX_DESKTOP_ITEMS: usize = 200;
-const TEXT_PREVIEW_LIMIT: usize = 16 * 1024;
-const IMAGE_DIRECT_LIMIT: u64 = 6 * 1024 * 1024;
-const IMAGE_THUMB_READ_LIMIT: u64 = 24 * 1024 * 1024;
-const PDF_PREVIEW_LIMIT: u64 = 8 * 1024 * 1024;
 
 #[cfg(windows)]
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x0000_0002;
@@ -39,23 +34,6 @@ pub struct DesktopFileItem {
     pub modified_ms: u64,
     pub is_dir: bool,
     pub preview_kind: String,
-}
-
-/// 桌面文件轻量预览结果。
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopFilePreview {
-    pub name: String,
-    pub path: String,
-    pub ext: String,
-    pub kind: String,
-    pub size: u64,
-    pub modified_ms: u64,
-    pub data_url: Option<String>,
-    pub text: Option<String>,
-    pub truncated: bool,
-    pub total_bytes: u64,
-    pub notice: Option<String>,
 }
 
 /// 获取当前用户桌面目录（Windows 优先使用 `SHGetKnownFolderPath(FOLDERID_Desktop)`，兼容重定向与 OneDrive 桌面）。
@@ -246,7 +224,7 @@ fn is_path_within_desktop(candidate: &Path, desktop_dir: &Path) -> bool {
 }
 
 /// 校验并规范化桌面内目标路径（拒绝空路径、越界路径与失效路径），返回 `(规范路径, 展示路径)`。
-fn validate_desktop_target(raw_path: &str, require_file: bool) -> Result<(PathBuf, String), String> {
+pub(crate) fn validate_desktop_target(raw_path: &str, require_file: bool) -> Result<(PathBuf, String), String> {
     let trimmed = raw_path.trim();
     if trimmed.is_empty() {
         return Err("文件路径不能为空".into());
@@ -272,54 +250,6 @@ fn validate_desktop_target(raw_path: &str, require_file: bool) -> Result<(PathBu
         }
     }
     Ok((canonical, display_path))
-}
-
-/// 将截断后的 UTF-8 字节流尾部不完整多字节序列裁齐，再执行有损解码。
-fn decode_utf8_lossy_bounded(bytes: &[u8], truncated: bool) -> String {
-    let slice = if truncated && !bytes.is_empty() {
-        // 从末尾回溯最多 3 字节，剔除在 16KiB 截断点被劈开的半个 UTF-8 字符
-        let len = bytes.len();
-        let mut cut = len;
-        let check_start = len.saturating_sub(3);
-        for idx in (check_start..len).rev() {
-            let b = bytes[idx];
-            if b & 0b1000_0000 == 0 {
-                break;
-            }
-            if b & 0b1100_0000 == 0b1100_0000 {
-                let expected_len = if b & 0b1111_1000 == 0b1111_0000 {
-                    4
-                } else if b & 0b1111_0000 == 0b1110_0000 {
-                    3
-                } else {
-                    2
-                };
-                if idx + expected_len > len {
-                    cut = idx;
-                }
-                break;
-            }
-        }
-        &bytes[..cut]
-    } else {
-        bytes
-    };
-
-    let decoded = String::from_utf8_lossy(slice);
-    decoded.strip_prefix('\u{feff}').unwrap_or(&decoded).to_string()
-}
-
-fn read_bounded_bytes(path: &Path, limit: u64, label: &str) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    File::open(path)
-        .map_err(|_| format!("无法读取{label}"))?
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| format!("读取{label}失败"))?;
-    if bytes.len() as u64 > limit {
-        return Err(format!("{label}体积超出预览限制"));
-    }
-    Ok(bytes)
 }
 
 fn read_desktop_dir_items(dir: &Path) -> Result<Vec<DesktopFileItem>, String> {
@@ -377,165 +307,26 @@ fn read_desktop_dir_items(dir: &Path) -> Result<Vec<DesktopFileItem>, String> {
     Ok(items)
 }
 
-fn read_preview_from_path(canonical_path: &Path, display_path: &str) -> Result<DesktopFilePreview, String> {
-    let meta = fs::metadata(canonical_path).map_err(|_| "无法读取文件信息".to_string())?;
-    if meta.is_dir() {
-        return Err("不支持直接预览文件夹内容".into());
-    }
-    if !meta.is_file() {
-        return Err("目标不是有效文件".into());
-    }
+/// 将桌面文件条目列表适配为 Quick Look 通用 `ShelfItem` 列表（自动过滤文件夹，避免切页误入目录预览）。
+pub(crate) fn desktop_items_to_shelf_items(items: Vec<DesktopFileItem>) -> Vec<crate::file_shelf::ShelfItem> {
+    items
+        .into_iter()
+        .filter(|item| !item.is_dir)
+        .map(|item| crate::file_shelf::ShelfItem {
+            id: item.path.clone(),
+            path: item.path,
+            name: item.name,
+            is_dir: false,
+            available: true,
+        })
+        .collect()
+}
 
-    let name = Path::new(display_path)
-        .file_name()
-        .or_else(|| canonical_path.file_name())
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| display_path.to_string());
-    let ext = extract_ext_lower(canonical_path, false);
-    let size = meta.len();
-    let modified_ms = metadata_modified_ms(&meta);
-
-    // 1. 图片预览
-    if let Some(mime) = image_mime_for_ext(&ext) {
-        if size <= IMAGE_DIRECT_LIMIT {
-            let bytes = read_bounded_bytes(canonical_path, IMAGE_DIRECT_LIMIT, "图片")?;
-            return Ok(DesktopFilePreview {
-                name,
-                path: display_path.to_string(),
-                ext,
-                kind: "image".into(),
-                size,
-                modified_ms,
-                data_url: Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes))),
-                text: None,
-                truncated: false,
-                total_bytes: size,
-                notice: None,
-            });
-        }
-
-        // 大于 6 MiB 时：若为 PNG 且在安全内存限度内，用现有 image crate 生成最大边 640px 缩略图
-        if ext == "png" && size <= IMAGE_THUMB_READ_LIMIT {
-            if let Ok(bytes) = read_bounded_bytes(canonical_path, IMAGE_THUMB_READ_LIMIT, "大图") {
-                if let Ok(decoded) = image::load_from_memory(&bytes) {
-                    let thumb = decoded.thumbnail(640, 640);
-                    let mut out = Cursor::new(Vec::new());
-                    if thumb.write_to(&mut out, image::ImageFormat::Png).is_ok() {
-                        return Ok(DesktopFilePreview {
-                            name,
-                            path: display_path.to_string(),
-                            ext,
-                            kind: "image".into(),
-                            size,
-                            modified_ms,
-                            data_url: Some(format!(
-                                "data:image/png;base64,{}",
-                                STANDARD.encode(out.into_inner())
-                            )),
-                            text: None,
-                            truncated: true,
-                            total_bytes: size,
-                            notice: Some("原图超过 6 MiB，已生成 640px 缩略图预览".into()),
-                        });
-                    }
-                }
-            }
-        }
-
-        return Ok(DesktopFilePreview {
-            name,
-            path: display_path.to_string(),
-            ext,
-            kind: "image".into(),
-            size,
-            modified_ms,
-            data_url: None,
-            text: None,
-            truncated: false,
-            total_bytes: size,
-            notice: Some("图片超过 6 MiB 预览上限，请点击用系统默认程序查看大图".into()),
-        });
-    }
-
-    // 2. 文本 / 代码 / 配置预览（最多前 16 KiB）
-    if is_text_preview_ext(&ext) {
-        let mut bytes = Vec::new();
-        File::open(canonical_path)
-            .map_err(|_| "无法读取文本文件".to_string())?
-            .take((TEXT_PREVIEW_LIMIT + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "读取文本文件失败".to_string())?;
-        let truncated = bytes.len() > TEXT_PREVIEW_LIMIT;
-        if truncated {
-            bytes.truncate(TEXT_PREVIEW_LIMIT);
-        }
-        let decoded = decode_utf8_lossy_bounded(&bytes, truncated);
-        return Ok(DesktopFilePreview {
-            name,
-            path: display_path.to_string(),
-            ext,
-            kind: "text".into(),
-            size,
-            modified_ms,
-            data_url: None,
-            text: Some(decoded),
-            truncated,
-            total_bytes: size,
-            notice: if truncated {
-                Some("仅预览前 16 KiB 内容，完整文件请用默认程序打开".into())
-            } else {
-                None
-            },
-        });
-    }
-
-    // 3. PDF 预览（≤ 8 MiB 内嵌 base64，超限提示用系统默认程序打开）
-    if ext == "pdf" {
-        if size <= PDF_PREVIEW_LIMIT {
-            let bytes = read_bounded_bytes(canonical_path, PDF_PREVIEW_LIMIT, "PDF 文件")?;
-            return Ok(DesktopFilePreview {
-                name,
-                path: display_path.to_string(),
-                ext,
-                kind: "pdf".into(),
-                size,
-                modified_ms,
-                data_url: Some(format!("data:application/pdf;base64,{}", STANDARD.encode(bytes))),
-                text: None,
-                truncated: false,
-                total_bytes: size,
-                notice: None,
-            });
-        }
-        return Ok(DesktopFilePreview {
-            name,
-            path: display_path.to_string(),
-            ext,
-            kind: "pdf".into(),
-            size,
-            modified_ms,
-            data_url: None,
-            text: None,
-            truncated: false,
-            total_bytes: size,
-            notice: Some("PDF 文件超过 8 MiB，请点击用系统默认程序打开查看".into()),
-        });
-    }
-
-    // 4. 其他文件（Office、压缩包、音视频、可执行程序等）：仅返回轻量元信息
-    Ok(DesktopFilePreview {
-        name,
-        path: display_path.to_string(),
-        ext,
-        kind: "other".into(),
-        size,
-        modified_ms,
-        data_url: None,
-        text: None,
-        truncated: false,
-        total_bytes: size,
-        notice: Some("此文件类型暂不支持内嵌预览，可用系统默认程序打开或定位所在目录".into()),
-    })
+/// 读取当前桌面可预览文件并适配为 Quick Look 列表（供独立 Quick Look 窗口冷启动使用）。
+pub(crate) fn list_desktop_as_shelf_items() -> Vec<crate::file_shelf::ShelfItem> {
+    list_desktop_files()
+        .map(desktop_items_to_shelf_items)
+        .unwrap_or_default()
 }
 
 /// 列出当前用户桌面目录的真实文件与文件夹（按修改时间倒序，最多 200 条）。
@@ -545,11 +336,58 @@ pub fn list_desktop_files() -> Result<Vec<DesktopFileItem>, String> {
     read_desktop_dir_items(&desktop_dir)
 }
 
-/// 读取桌面指定文件的轻量只读预览载荷（安全校验路径并严格限制读取体积）。
+/// 复用 `file_preview` 引擎读取桌面文件的完整 Quick Look 多格式预览载荷。
 #[tauri::command]
-pub fn read_desktop_file_preview(path: String) -> Result<DesktopFilePreview, String> {
-    let (canonical, display_path) = validate_desktop_target(&path, true)?;
-    read_preview_from_path(&canonical, &display_path)
+pub async fn preview_desktop_file(path: String) -> Result<crate::file_preview::FilePreview, String> {
+    let (canonical, _display_path) = validate_desktop_target(&path, true)?;
+    tauri::async_runtime::spawn_blocking(move || crate::file_preview::read_preview(&canonical))
+        .await
+        .map_err(|_| "文件预览未完成，请重试".to_string())?
+}
+
+/// 复用 `file_preview` 引擎读取桌面文本/CSV 文件的最新完整正文及磁盘修改时间戳（供 Quick Look 编辑模式使用）。
+#[tauri::command]
+pub async fn read_desktop_file_edit_snapshot(
+    path: String,
+) -> Result<crate::file_preview::EditableTextSnapshot, String> {
+    let (canonical, _display_path) = validate_desktop_target(&path, true)?;
+    tauri::async_runtime::spawn_blocking(move || crate::file_preview::read_editable_snapshot(&canonical))
+        .await
+        .map_err(|_| "读取编辑文本未完成，请重试".to_string())?
+}
+
+/// 复用 `file_preview` 引擎将 Quick Look 编辑后的桌面纯文本/CSV 内容安全写回原路径，并广播保存事件。
+#[tauri::command]
+pub async fn save_desktop_file_text(
+    app: AppHandle,
+    path: String,
+    content: String,
+    expected_modified_ms: Option<u64>,
+    force: Option<bool>,
+) -> Result<crate::file_preview::SaveShelfTextResult, String> {
+    let (canonical, clean_path) = validate_desktop_target(&path, true)?;
+    let force_write = force.unwrap_or(false);
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        crate::file_preview::write_text_atomic_in_place_checked(
+            &canonical,
+            &content,
+            expected_modified_ms,
+            force_write,
+        )
+    })
+    .await
+    .map_err(|_| "保存文件未完成，请重试".to_string())??;
+
+    let _ = app.emit(
+        crate::file_preview::QUICK_LOOK_FILE_SAVED_EVENT,
+        crate::file_preview::QuickLookFileSavedEvent {
+            id: clean_path.clone(),
+            path: clean_path,
+            size: saved.size,
+            modified_ms: saved.modified_ms,
+        },
+    );
+    Ok(saved)
 }
 
 /// 使用 Windows 系统默认程序打开桌面文件或文件夹。
@@ -669,24 +507,30 @@ mod tests {
         assert!(!names.contains(&"Thumbs.db"));
         assert!(!names.contains(&".hidden"));
 
+        // 适配为 Quick Look 条目时应过滤掉文件夹，避免误把目录喂给文件内容预览
+        let shelf_items = desktop_items_to_shelf_items(list);
+        assert_eq!(shelf_items.len(), 1);
+        assert_eq!(shelf_items[0].name, "note.md");
+        assert!(!shelf_items[0].is_dir);
+
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn truncates_large_text_safely_on_utf8_boundary() {
-        let dir = temp_dir("text-limit");
-        let file = dir.join("big.txt");
-        // 每个汉字 3 字节，构造略超 16KiB 的文本触发中途截断
-        let content = "桌面文件".repeat(1500);
+    fn reuses_file_preview_engine_for_desktop_files() {
+        let dir = temp_dir("reuse-preview");
+        let file = dir.join("big.md");
+        // 每个汉字 3 字节，构造超过 64KiB 的文本触发 file_preview 安全截断
+        let content = "桌面文件预览".repeat(5000);
         fs::write(&file, content.as_bytes()).unwrap();
 
-        let display = file.to_string_lossy().into_owned();
-        let preview = read_preview_from_path(&file, &display).unwrap();
-        assert_eq!(preview.kind, "text");
-        assert!(preview.truncated);
-        assert_eq!(preview.total_bytes, content.len() as u64);
-        let text = preview.text.unwrap();
-        assert!(text.len() <= TEXT_PREVIEW_LIMIT);
+        let preview = crate::file_preview::read_preview(&file).unwrap();
+        let val = serde_json::to_value(&preview).unwrap();
+        assert_eq!(val["kind"], "text");
+        assert_eq!(val["truncated"], true);
+        assert_eq!(val["size"], content.len() as u64);
+        let text = val["text"].as_str().unwrap();
+        assert!(!text.is_empty());
         assert!(!text.ends_with('\u{fffd}'));
 
         let _ = fs::remove_dir_all(&dir);

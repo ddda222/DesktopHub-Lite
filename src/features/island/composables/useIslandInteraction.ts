@@ -1284,6 +1284,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (event.isComposing || event.keyCode === 229) return
     const onApplicationsPage = page.value === 'applications' && !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value
     if (event.key === 'Escape') {
+      // Quick Look 浮层打开时把 Esc 完全交给 QuickLookViewer 处理，关闭预览后停留在当前 Tab 不误收起灵动岛
+      if (shelf.quickLookOpen) return
       event.stopPropagation()
       if (isAppDragActive()) { event.preventDefault(); cancelAppDrag(true); return }
       if (isContextMenuOpen()) { closeContextMenu(); return }

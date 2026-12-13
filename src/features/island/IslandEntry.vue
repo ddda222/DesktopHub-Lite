@@ -25,6 +25,7 @@ import type { TelemetrySnapshot } from './telemetryReadout'
 import ClipboardPopover from '@/features/clipboard/ClipboardPopover.vue'
 import TranslationPanel from '@/features/translation/TranslationPanel.vue'
 import FileShelf from '@/features/files/FileShelf.vue'
+import QuickLookModal from '@/features/files/QuickLookModal.vue'
 import { addBrowserLocalFiles } from '@/features/files/shelf'
 import AudioMixer from '@/features/audio/AudioMixer.vue'
 import PackConsole from '@/features/pack/PackConsole.vue'
@@ -1628,6 +1629,7 @@ onBeforeUnmount(() => {
         />
       </div>
     </section>
+    <QuickLookModal v-if="!isDesktop" />
   </div>
 </template>
 

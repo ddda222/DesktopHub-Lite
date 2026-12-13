@@ -292,7 +292,7 @@ fn replace_file_atomic(tmp_path: &Path, target_path: &Path) -> Result<(), String
     fs::rename(tmp_path, target_path).map_err(|e| format!("无法安全替换原文件：{e}"))
 }
 
-fn read_editable_snapshot(path: &Path) -> Result<EditableTextSnapshot, String> {
+pub(crate) fn read_editable_snapshot(path: &Path) -> Result<EditableTextSnapshot, String> {
     let meta = path
         .metadata()
         .map_err(|_| "原文件已移动、删除或无法访问")?;
@@ -539,7 +539,7 @@ fn read_bounded_bytes(path: &Path, limit: u64, label: &str) -> Result<Vec<u8>, S
     Ok(bytes)
 }
 
-fn read_preview(path: &Path) -> Result<FilePreview, String> {
+pub(crate) fn read_preview(path: &Path) -> Result<FilePreview, String> {
     let metadata = path.metadata().map_err(|_| "原文件已移动、删除或无法访问")?;
     let extension = path
         .extension()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * 网页预览态 Quick Look 居中轻量模态层：
- * - 通过 Teleport 挂到 body，独立居中浮于舞台上方，完全不撑大顶部紧凑灵动岛；
+ * 网页预览态 Quick Look 居中模态层（与桌面端独立 QuickLookWindow 共享同一套 QuickLookViewer）：
+ * - 同时承接「文件中转」与「桌面文件」两个来源的快速预览，绝不撑大灵动岛或被面板裁切；
  * - 复用 QuickLookViewer 全格式渲染器与独立内容浅/深色切换，保留浮层唯一关闭按钮。
  */
 import { computed, ref } from 'vue'
@@ -17,18 +17,21 @@ import {
 } from './filePreviewFormat'
 import {
   closeShelfPreview,
+  getActiveQuickLookEntries,
   openShelfFileWithSystem,
   openShelfPreview,
+  revealQuickLookFile,
   shelf,
   stepQuickLook,
   type QuickLookSavedPayload
 } from './shelf'
 
 const visible = computed(() => shelf.quickLookOpen && !!shelf.previewItem)
+const activeEntries = computed(() => getActiveQuickLookEntries())
 const readerTheme = ref<QuickLookReaderTheme>(readStoredReaderTheme())
 const currentIndex = computed(() => {
   if (!shelf.previewItem) return 0
-  const idx = shelf.entries.findIndex(item => item.id === shelf.previewItem?.id)
+  const idx = activeEntries.value.findIndex(item => item.id === shelf.previewItem?.id)
   return idx >= 0 ? idx : 0
 })
 
@@ -38,7 +41,7 @@ function toggleReaderTheme(): void {
 }
 
 function handleSelectItem(id: string): void {
-  const next = shelf.entries.find(item => item.id === id)
+  const next = activeEntries.value.find(item => item.id === id)
   if (next) void openShelfPreview(next)
 }
 
@@ -52,8 +55,14 @@ async function handleOpenSystem(): Promise<void> {
   }
 }
 
-function handleReveal(): void {
-  pushToast('打开所在文件夹请在桌面版中使用', 'info')
+async function handleReveal(): Promise<void> {
+  if (!shelf.previewItem) return
+  try {
+    const notice = await revealQuickLookFile(shelf.previewItem)
+    if (notice) pushToast(notice, 'info')
+  } catch (err) {
+    pushToast(String(err), 'error')
+  }
 }
 
 function handleRetry(): void {
@@ -91,6 +100,7 @@ function handleSaved(payload: QuickLookSavedPayload): void {
     <div
       v-if="visible && shelf.previewItem"
       class="ql-modal-backdrop"
+      :data-ql-source="shelf.previewSource"
       role="dialog"
       aria-modal="true"
       :aria-label="`快速预览：${shelf.previewItem.name}`"
@@ -109,13 +119,13 @@ function handleSaved(payload: QuickLookSavedPayload): void {
           </button>
         </div>
         <QuickLookViewer
-          :entries="shelf.entries"
+          :entries="activeEntries"
           :item="shelf.previewItem"
           :preview="shelf.preview"
           :loading="shelf.previewLoading"
           :error="shelf.previewError"
           :current-index="currentIndex"
-          :total-count="shelf.entries.length"
+          :total-count="activeEntries.length"
           :reader-theme="readerTheme"
           :show-close-button="true"
           @close="closeShelfPreview"

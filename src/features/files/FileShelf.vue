@@ -7,7 +7,6 @@ import { vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import { pushToast, state } from '@/store'
-import QuickLookModal from './QuickLookModal.vue'
 import { detectPreviewCategory, extractFileExtension } from './filePreviewFormat'
 import {
   addBrowserLocalFiles,
@@ -596,7 +595,6 @@ onBeforeUnmount(() => {
       </li>
     </ul>
 
-    <QuickLookModal v-if="!isDesktop" />
   </section>
 </template>
 

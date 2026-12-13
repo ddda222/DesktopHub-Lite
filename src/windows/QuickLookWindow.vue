@@ -28,18 +28,23 @@ import {
 } from '@/features/files/filePreviewFormat'
 import {
   closeShelfPreview,
+  desktopFilesToShelfItems,
   hydrateShelfSnapshot,
   loadShelfPreview,
   openQuickLook,
   openShelfFileWithSystem,
   refreshShelf,
   resolveQuickLookTarget,
+  revealQuickLookFile,
   shelf,
+  type DesktopFileLike,
   type QuickLookSavedPayload,
+  type QuickLookSource,
   type ShelfItem
 } from '@/features/files/shelf'
 
 interface QuickLookInitial {
+  source?: QuickLookSource
   targetId: string | null
   entries: ShelfItem[]
   undoCount: number
@@ -68,6 +73,7 @@ interface PaneState {
 
 const initializing = ref(true)
 const initError = ref('')
+const windowSource = ref<QuickLookSource>(readQuerySource())
 const alwaysOnTop = ref(false)
 const togglingPin = ref(false)
 const isMaximized = ref(false)
@@ -175,6 +181,27 @@ function syncTheme(ui: UiState): void {
   state.settings.theme = isThemeMode(ui.theme) ? ui.theme : normalizeThemeMode(ui.theme)
   state.ui.islandReducedMotion = Boolean(ui.islandReducedMotion)
   syncPrivacyFromUi(ui)
+}
+
+function readQuerySource(): QuickLookSource {
+  if (typeof location === 'undefined') return 'shelf'
+  return new URLSearchParams(location.search).get('ql_source') === 'desktop' ? 'desktop' : 'shelf'
+}
+
+function tagEntriesWithSource(entries: ShelfItem[], source: QuickLookSource): ShelfItem[] {
+  return entries.map(item => ({ ...item, source }))
+}
+
+async function refreshCurrentEntries(): Promise<void> {
+  if (windowSource.value === 'desktop') {
+    const list = await invokeHost<DesktopFileLike[]>('list_desktop_files')
+    hydrateShelfSnapshot({
+      entries: desktopFilesToShelfItems(Array.isArray(list) ? list : []),
+      undoCount: 0
+    })
+    return
+  }
+  await refreshShelf()
 }
 
 function readQueryTarget(): string | null {
@@ -289,7 +316,7 @@ async function selectForFocusedPaneInternal(
   const cleanId = id?.trim() || null
   const missingTarget = Boolean(cleanId && !shelf.entries.some(item => item.id === cleanId))
   if (forceRefresh || !shelf.entries.length || missingTarget) {
-    await refreshShelf()
+    await refreshCurrentEntries()
     if (disposed) return
   }
   const target = resolveQuickLookTarget(shelf.entries, cleanId)
@@ -324,6 +351,8 @@ async function selectForFocusedPane(id: string | null, forceRefresh = false, byp
 }
 
 async function handleShelfChanged(): Promise<void> {
+  // 桌面文件来源的独立预览窗不响应中转站列表变化，避免列表互相串扰
+  if (windowSource.value !== 'shelf') return
   await refreshShelf()
   if (disposed) return
   const validIds = new Set(shelf.entries.map(item => item.id))
@@ -571,7 +600,7 @@ async function handleOpenSystem(item: ShelfItem): Promise<void> {
 
 async function handleReveal(item: ShelfItem): Promise<void> {
   try {
-    await invokeHost('reveal_shelf_file', { id: item.id })
+    await revealQuickLookFile(item)
   } catch (err) {
     initError.value = String(err)
   }
@@ -583,7 +612,9 @@ async function bootstrapQuickLook(): Promise<void> {
   try {
     const initial = await invokeHost<QuickLookInitial>('quick_look_get_initial')
     if (disposed) return
-    hydrateShelfSnapshot({ entries: initial.entries, undoCount: initial.undoCount })
+    const source: QuickLookSource = initial.source === 'desktop' ? 'desktop' : readQuerySource()
+    windowSource.value = source
+    hydrateShelfSnapshot({ entries: tagEntriesWithSource(initial.entries, source), undoCount: initial.undoCount })
     await applyLayout('single', initial.targetId ?? readQueryTarget())
   } catch (err) {
     if (disposed) return

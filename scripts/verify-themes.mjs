@@ -1285,11 +1285,15 @@ const VIEW_DEFINITIONS = [
   },
   {
     id: '05-apps-desktop-files',
-    title: '05 展开态 · 应用 -> 桌面文件子 Tab 与预览',
+    title: '05 展开态 · 应用 -> 桌面文件子 Tab 列表',
     selector: '.island',
     prepare: async (cdp) => {
       await setKeepOpenCheckbox(cdp, true)
       await cdp.evalJs(`(async () => {
+        if (document.querySelector('.ql-modal-dialog')) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+          await new Promise(r => setTimeout(r, 80))
+        }
         const hub = window.__hub
         hub.closeSettings()
         hub.state.ui.islandShape = 'floating'
@@ -1307,6 +1311,43 @@ const VIEW_DEFINITIONS = [
         await new Promise(r => setTimeout(r, 180))
       })()`)
       await sleep(180)
+    }
+  },
+  {
+    id: '05b-apps-desktop-files-quicklook',
+    title: '05b 桌面文件复用文件中转 QuickLookViewer 预览态',
+    selector: '.ql-modal-dialog',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        if (document.querySelector('.ql-modal-dialog')) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+          await new Promise(r => setTimeout(r, 80))
+        }
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'applications'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 100))
+        const desktopTab = Array.from(document.querySelectorAll('.island [role="tab"]')).find(t => t.textContent?.includes('桌面文件'))
+        if (desktopTab) desktopTab.click()
+        await new Promise(r => setTimeout(r, 180))
+        // 点击 Markdown 文档项触发复用 QuickLookViewer（带格式渲染/源码/编辑/切换/系统打开/关闭完整控件）
+        const items = Array.from(document.querySelectorAll('.desktop-files .df-item:not(.is-dir)'))
+        const mdItem = items.find(el => el.textContent?.includes('.md')) || items[0]
+        if (mdItem) mdItem.click()
+        await new Promise(r => setTimeout(r, 220))
+      })()`)
+      await sleep(180)
+    },
+    cleanup: async (cdp) => {
+      await cdp.evalJs(`(async () => {
+        if (document.querySelector('.ql-modal-dialog')) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+          await new Promise(r => setTimeout(r, 120))
+        }
+      })()`)
     }
   },
   {
@@ -2081,20 +2122,48 @@ async function main() {
           }
         }
 
-        // 若是桌面文件视图，额外点开第一项文本预览检查预览区对比度，再截图
+        // 若是桌面文件视图，点开首个可预览文件核验复用的 QuickLookViewer 模态层对比度与 Esc 关闭回归行为
         if (view.id === '05-apps-desktop-files') {
-          const previewAudit = await cdp.evalJs(`(async () => {
-            const firstItem = document.querySelector('.desktop-file-row, .df-row, .df-card, .desktop-files-list button')
-            if (!firstItem) return null
-            firstItem.click()
-            await new Promise(r => setTimeout(r, 160))
-            return window.__dhlThemeAudit.auditRoot('.island', {})
+          const previewCheck = await cdp.evalJs(`(async () => {
+            const firstFile = document.querySelector('.desktop-files .df-item:not(.is-dir)')
+            if (!firstFile) return { error: 'missing-desktop-file-item' }
+            firstFile.click()
+            await new Promise(r => setTimeout(r, 200))
+            const backdrop = document.querySelector('.ql-modal-backdrop[data-ql-source="desktop"]')
+            const shell = document.querySelector('.ql-modal-dialog .ql-shell')
+            if (!backdrop || !shell) return { error: 'quicklook-modal-not-opened' }
+            const audit = window.__dhlThemeAudit.auditRoot('.ql-modal-dialog', {})
+            // 按 Esc 关闭预览后，必须回到桌面文件列表且灵动岛不误收起、不跳回应用 Tab
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+            await new Promise(r => setTimeout(r, 140))
+            const closedCleanly = !document.querySelector('.ql-modal-dialog')
+            const stillExpanded = Boolean(window.__hub?.state?.ui?.islandExpanded)
+            const stillDesktopTab = Boolean(document.querySelector('.desktop-files .df-list'))
+            return { audit, closedCleanly, stillExpanded, stillDesktopTab }
           })()`)
-          if (previewAudit) {
-            for (const item of previewAudit.contrastIssues) combinedAudit.contrastIssues.push({ subview: 'preview', ...item })
-            for (const item of previewAudit.overflowIssues) combinedAudit.overflowIssues.push({ subview: 'preview', ...item })
-            for (const item of previewAudit.geometryIssues) combinedAudit.geometryIssues.push({ subview: 'preview', ...item })
-            if (!previewAudit.ok) combinedAudit.ok = false
+          if (!previewCheck || previewCheck.error) {
+            combinedAudit.geometryIssues.push({ subview: 'quicklook-preview', kind: previewCheck?.error || 'preview-check-failed' })
+            combinedAudit.ok = false
+          } else {
+            const previewAudit = previewCheck.audit
+            if (previewAudit) {
+              for (const item of previewAudit.contrastIssues) combinedAudit.contrastIssues.push({ subview: 'quicklook-preview', ...item })
+              for (const item of previewAudit.overflowIssues) combinedAudit.overflowIssues.push({ subview: 'quicklook-preview', ...item })
+              for (const item of previewAudit.geometryIssues) combinedAudit.geometryIssues.push({ subview: 'quicklook-preview', ...item })
+              if (!previewAudit.ok) combinedAudit.ok = false
+            }
+            if (!previewCheck.closedCleanly) {
+              combinedAudit.geometryIssues.push({ subview: 'quicklook-preview', kind: 'esc-did-not-close-quicklook' })
+              combinedAudit.ok = false
+            }
+            if (!previewCheck.stillExpanded) {
+              combinedAudit.geometryIssues.push({ subview: 'quicklook-preview', kind: 'esc-collapsed-island-by-mistake' })
+              combinedAudit.ok = false
+            }
+            if (!previewCheck.stillDesktopTab) {
+              combinedAudit.geometryIssues.push({ subview: 'quicklook-preview', kind: 'esc-lost-desktop-files-tab' })
+              combinedAudit.ok = false
+            }
           }
         }
 
@@ -2129,6 +2198,10 @@ async function main() {
               base64: pngBase64
             })
           }
+        }
+
+        if (typeof view.cleanup === 'function') {
+          await view.cleanup(cdp)
         }
       }
 

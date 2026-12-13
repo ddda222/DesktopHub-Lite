@@ -1477,9 +1477,9 @@ defineExpose({
   --ql-text-3: #768390;
   --ql-line: #e2e0d8;
   --ql-line-strong: #cfccc2;
-  --ql-accent: #2563eb;
+  --ql-accent: #1d4ed8;
   --ql-accent-text: #ffffff;
-  --ql-accent-weak: rgba(37, 99, 235, 0.12);
+  --ql-accent-weak: rgba(29, 78, 216, 0.11);
   --ql-hover: rgba(31, 35, 40, 0.05);
   --ql-danger: #dc2626;
   color-scheme: light;

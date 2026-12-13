@@ -2780,4 +2780,50 @@ await test('灵动岛收起首帧防掉高平滑对齐与 AudioMixer 滚动边�
   assert.ok(audioVue.includes('padding:6px 3px 6px 4px'), 'AudioMixer 列表顶部应保留 2px 安全内距')
   assert.ok(!audioVue.includes('orient="vertical"') && !audioVue.includes('writing-mode: vertical'), '音量条必须保持横向交互')
 })
+await test('桌面文件预览彻底复用文件中转 QuickLookViewer 与安全适配器契约', async () => {
+  const shelfTs = fs.readFileSync(new URL('../src/features/files/shelf.ts', import.meta.url), 'utf8')
+  const adapterApi = subject(
+    ['desktopFileToShelfItem', 'desktopFilesToShelfItems'],
+    {},
+    '',
+    shelfTs
+  )
+  const rawDesktopItems = [
+    { name: '工作纪要.md', path: 'C:\\Users\\Demo\\Desktop\\工作纪要.md', isDir: false, size: 1200 },
+    { name: '临时素材', path: 'C:\\Users\\Demo\\Desktop\\临时素材', isDir: true, size: 0 },
+    { name: '报表.csv', path: 'C:\\Users\\Demo\\Desktop\\报表.csv', isDir: false, size: 800 }
+  ]
+  const single = adapterApi.desktopFileToShelfItem(rawDesktopItems[0])
+  assert.equal(single.id, rawDesktopItems[0].path)
+  assert.equal(single.path, rawDesktopItems[0].path)
+  assert.equal(single.name, '工作纪要.md')
+  assert.equal(single.isDir, false)
+  assert.equal(single.available, true)
+  assert.equal(single.source, 'desktop')
+
+  const adaptedList = adapterApi.desktopFilesToShelfItems(rawDesktopItems)
+  assert.equal(adaptedList.length, 2, '桌面文件适配 Quick Look 列表时应自动过滤文件夹')
+  assert.equal(adaptedList.every(item => item.source === 'desktop' && !item.isDir), true)
+
+  const desktopTabSrc = fs.readFileSync(new URL('../src/features/island/components/DesktopFilesTab.vue', import.meta.url), 'utf8')
+  assert.ok(desktopTabSrc.includes('openDesktopQuickLook'), 'DesktopFilesTab 必须复用 openDesktopQuickLook')
+  assert.equal(desktopTabSrc.includes('read_desktop_file_preview'), false, 'DesktopFilesTab 不得残留旧简陋预览接口调用')
+  assert.equal(desktopTabSrc.includes('df-preview-head'), false, 'DesktopFilesTab 不得残留旧自写预览 DOM/CSS')
+
+  const entrySrc = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  assert.ok(entrySrc.includes('<QuickLookModal v-if="!isDesktop" />'), 'IslandEntry 应全局挂载 QuickLookModal 以共享给文件中转与桌面文件')
+
+  const fileShelfSrc = fs.readFileSync(new URL('../src/features/files/FileShelf.vue', import.meta.url), 'utf8')
+  assert.equal(fileShelfSrc.includes('<QuickLookModal'), false, 'FileShelf 不应重复挂载局部 QuickLookModal')
+
+  const interactionSrc = fs.readFileSync(new URL('../src/features/island/composables/useIslandInteraction.ts', import.meta.url), 'utf8')
+  assert.ok(interactionSrc.includes('if (shelf.quickLookOpen) return'), '按 Esc 关闭 QuickLookModal 时不得误收起灵动岛')
+
+  const qlWindowSrc = fs.readFileSync(new URL('../src/windows/QuickLookWindow.vue', import.meta.url), 'utf8')
+  assert.ok(qlWindowSrc.includes("windowSource.value === 'desktop'"), 'QuickLookWindow 应支持桌面文件来源')
+
+  const rustDesktopSrc = fs.readFileSync(new URL('../src-tauri/src/desktop_files.rs', import.meta.url), 'utf8')
+  assert.ok(rustDesktopSrc.includes('pub async fn preview_desktop_file'), 'desktop_files.rs 应复用 file_preview 引擎提供 preview_desktop_file')
+  assert.equal(rustDesktopSrc.includes('pub fn read_desktop_file_preview'), false, 'desktop_files.rs 应清理旧的低配 read_desktop_file_preview 命令')
+})
 if(failed)process.exitCode=1

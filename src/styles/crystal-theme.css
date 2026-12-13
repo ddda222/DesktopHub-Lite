@@ -2420,6 +2420,26 @@
 }
 
 /* Quick Look 独立预览窗（含 4 布局切换器与隐私防截屏按钮，纯 CSS 清透光学层，0 WebGL Context） */
+:root[data-theme='crystal'] .ql-modal-dialog .ql-shell {
+  background: #f5f8fc;
+  color: #141923;
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow: 0 20px 54px rgba(15, 23, 42, 0.28);
+}
+:root[data-theme='crystal'] .ql-modal-dialog .ql-header,
+:root[data-theme='crystal'] .ql-modal-dialog .ql-footer {
+  background: #eef3fa;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+:root[data-theme='crystal'] .ql-modal-theme-btn {
+  background: #f5f8fc;
+  color: #141923;
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+}
+:root[data-theme='crystal'] .ql-modal-theme-btn:hover {
+  background: #ffffff;
+}
 :root[data-theme='crystal'] .ql-window-root {
   background: linear-gradient(180deg, #f7faff 0%, #eff5fc 100%);
   border-color: rgba(255, 255, 255, 0.85);

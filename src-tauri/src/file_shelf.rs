@@ -17,7 +17,7 @@ pub struct ShelfIndex { pub entries: Vec<ShelfEntry> }
 pub struct ShelfEntry { pub id: String, pub path: String }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ShelfItem { id: String, path: String, name: String, is_dir: bool, available: bool }
+pub struct ShelfItem { pub(crate) id: String, pub(crate) path: String, pub(crate) name: String, pub(crate) is_dir: bool, pub(crate) available: bool }
 #[derive(Serialize)]
 pub struct AddResult { entries: Vec<ShelfItem>, added: usize }
 #[derive(Serialize)]

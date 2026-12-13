@@ -11,7 +11,24 @@ import {
 } from './filePreviewFormat'
 
 export type { FilePreview, FilePreviewKind, SheetPreview }
-export interface ShelfItem { id: string; path: string; name: string; isDir: boolean; available: boolean }
+export type QuickLookSource = 'shelf' | 'desktop'
+export interface ShelfItem {
+  id: string
+  path: string
+  name: string
+  isDir: boolean
+  available: boolean
+  /** 预览条目数据来源：默认文件中转站（shelf），桌面文件复用时为 desktop。 */
+  source?: QuickLookSource
+}
+export interface DesktopFileLike {
+  name: string
+  path: string
+  isDir: boolean
+  size?: number
+  modifiedMs?: number
+  ext?: string
+}
 export interface ShelfSnapshot { entries: ShelfItem[]; undoCount: number }
 
 export const shelf = reactive({
@@ -25,7 +42,11 @@ export const shelf = reactive({
   preview: null as FilePreview | null,
   previewLoading: false,
   previewError: '',
-  /** 网页端 Quick Look 居中浮层当前预览条目 ID（桌面端走独立 quick-look 窗口，不撑大灵动岛） */
+  /** 网页端 Quick Look 当前预览来源（shelf 文件中转 / desktop 桌面文件） */
+  previewSource: 'shelf' as QuickLookSource,
+  /** 网页端桌面文件预览时的候选条目列表（用于上下切换与文件下拉切换） */
+  previewEntries: null as ShelfItem[] | null,
+  /** 网页端 Quick Look 居中浮层开关（桌面端走独立 quick-look 窗口，不撑大灵动岛） */
   quickLookOpen: false
 })
 
@@ -36,6 +57,7 @@ let previewSeq = 0
 const sampleHistory: { index: number; item: ShelfItem }[][] = []
 export interface ShelfPreviewSample { item: ShelfItem; preview: FilePreview }
 const samplePreviews = new Map<string, FilePreview>()
+const desktopSamplePreviews = new Map<string, FilePreview>()
 const browserLocalFiles = new Map<string, File>()
 const createdObjectUrls = new Map<string, string>()
 
@@ -52,6 +74,37 @@ function revokeAllObjectUrls(): void {
     URL.revokeObjectURL(url)
   }
   createdObjectUrls.clear()
+}
+
+/** 将桌面文件条目适配为 Quick Look 通用的 ShelfItem 结构。 */
+export function desktopFileToShelfItem(item: DesktopFileLike): ShelfItem {
+  return {
+    id: item.path,
+    path: item.path,
+    name: item.name,
+    isDir: Boolean(item.isDir),
+    available: true,
+    source: 'desktop'
+  }
+}
+
+/** 将桌面文件列表批量适配为可预览的 ShelfItem 列表（自动排除文件夹，避免切页误入目录预览）。 */
+export function desktopFilesToShelfItems(items: ReadonlyArray<DesktopFileLike>): ShelfItem[] {
+  return items.filter(item => !item.isDir).map(desktopFileToShelfItem)
+}
+
+/** 注册网页预览态桌面文件样稿（仅在非桌面宿主环境生效）。 */
+export function registerDesktopPreviewSamples(previews: Record<string, FilePreview>): void {
+  if (isDesktop) return
+  desktopSamplePreviews.clear()
+  for (const [key, value] of Object.entries(previews)) {
+    desktopSamplePreviews.set(key, value)
+  }
+}
+
+/** 获取当前网页端 Quick Look 对应的候选切换列表。 */
+export function getActiveQuickLookEntries(): ShelfItem[] {
+  return shelf.previewSource === 'desktop' ? (shelf.previewEntries ?? []) : shelf.entries
 }
 
 export function loadBrowserShelfSamples(samples: ShelfPreviewSample[]): void {
@@ -101,7 +154,11 @@ export function addBrowserLocalFiles(fileList: FileList | File[]): number {
 function applySnapshot(result: ShelfSnapshot): void {
   shelf.entries = result.entries
   shelf.undoCount = result.undoCount
-  if (shelf.previewItem && !result.entries.some(item => item.id === shelf.previewItem?.id)) {
+  if (
+    shelf.previewSource === 'shelf' &&
+    shelf.previewItem &&
+    !result.entries.some(item => item.id === shelf.previewItem?.id)
+  ) {
     closeShelfPreview()
   }
 }
@@ -113,7 +170,7 @@ export function hydrateShelfSnapshot(result: ShelfSnapshot): void {
   applySnapshot(result)
 }
 
-/** 按指定 ID 解析 Quick Look 应展示的中转条目，缺失时优雅回退至首项。 */
+/** 按指定 ID 解析 Quick Look 应展示的目标条目，缺失时优雅回退至首项。 */
 export function resolveQuickLookTarget(entries: ShelfItem[], targetId: string | null): ShelfItem | null {
   if (!entries.length) return null
   const trimmed = targetId?.trim() ?? ''
@@ -143,38 +200,42 @@ export async function subscribeShelf(): Promise<() => void> {
 
 export async function addShelfFiles(paths: string[]): Promise<void> {
   if (!paths.length || !isDesktop || shelf.busy) return
-  shelf.error = ''; shelf.busy = true; shelf.activity = '正在暂存'
+  shelf.error = ''; shelf.message = ''; shelf.busy = true; shelf.activity = '加入中转中'
   try {
     const result = await invokeHost<{ entries: ShelfItem[]; added: number }>('add_shelf_files', { paths })
     ++refreshSeq
-    shelf.entries = result.entries
-    shelf.message = result.added ? `已暂存 ${result.added} 项` : '这些文件已在中转中'
+    applySnapshot({ entries: result.entries, undoCount: shelf.undoCount })
+    shelf.message = result.added ? `已放入 ${result.added} 个文件，拖出到其他应用即可发送` : '这些文件已经在中转里'
   } catch (error) { shelf.error = String(error) }
   finally { shelf.busy = false; shelf.activity = '' }
 }
 
 export async function removeShelfFiles(ids: string[]): Promise<void> {
-  if (shelf.busy || !ids.length) return
-  shelf.error = ''; shelf.busy = true; shelf.activity = '正在移出'
+  if (!ids.length || shelf.busy) return
+  shelf.error = ''; shelf.message = ''; shelf.busy = true; shelf.activity = '移出中'
   try {
     let result: ShelfSnapshot
     if (isDesktop) result = await invokeHost<ShelfSnapshot>('remove_shelf_files', { ids })
     else {
-      const removed = shelf.entries.flatMap((item, index) => ids.includes(item.id) ? [{ item, index }] : [])
+      const removed: { index: number; item: ShelfItem }[] = []
+      const entries = shelf.entries.filter((item, index) => {
+        if (!ids.includes(item.id)) return true
+        removed.push({ index, item })
+        return false
+      })
       if (removed.length) sampleHistory.push(removed)
-      if (sampleHistory.length > 10) sampleHistory.shift()
-      result = { entries: shelf.entries.filter(item => !ids.includes(item.id)), undoCount: sampleHistory.at(-1)?.length ?? 0 }
+      result = { entries, undoCount: sampleHistory.at(-1)?.length ?? 0 }
     }
     ++refreshSeq
     applySnapshot(result)
-    shelf.message = '已移出中转，原文件保留'
+    shelf.message = '已移出中转（原文件仍在原位置），可撤销'
   } catch (error) { shelf.error = String(error) }
   finally { shelf.busy = false; shelf.activity = '' }
 }
 
 export async function undoShelfRemove(): Promise<void> {
-  if (shelf.busy || !shelf.undoCount) return
-  shelf.error = ''; shelf.busy = true; shelf.activity = '正在恢复'
+  if (!shelf.undoCount || shelf.busy) return
+  shelf.error = ''; shelf.message = ''; shelf.busy = true; shelf.activity = '恢复中'
   try {
     let result: ShelfSnapshot
     if (isDesktop) result = await invokeHost<ShelfSnapshot>('undo_shelf_remove')
@@ -192,11 +253,28 @@ export async function undoShelfRemove(): Promise<void> {
   finally { shelf.busy = false; shelf.activity = '' }
 }
 
-/** 读取指定中转条目的预览载荷（无副作用，供单栏与多文件分屏各自独立加载）。 */
+function isDesktopSourceItem(item: ShelfItem): boolean {
+  return item.source === 'desktop'
+}
+
+/** 读取指定条目的预览载荷（同时支持文件中转与桌面文件，无副作用，供单栏与多文件分屏各自独立加载）。 */
 export async function loadShelfPreview(item: ShelfItem): Promise<FilePreview> {
   if (!isDesktop && !item.available) throw new Error('原文件已移动或删除（模拟状态）')
   if (isDesktop) {
+    if (isDesktopSourceItem(item)) {
+      return await invokeHost<FilePreview>('preview_desktop_file', { path: item.path })
+    }
     return await invokeHost<FilePreview>('preview_shelf_file', { id: item.id })
+  }
+  if (isDesktopSourceItem(item)) {
+    return desktopSamplePreviews.get(item.id) ?? {
+      kind: item.isDir ? 'folder' : 'info',
+      size: null,
+      modifiedMs: null,
+      text: null,
+      dataUri: null,
+      notice: '浏览器预览样稿暂无该文件内容'
+    }
   }
   if (browserLocalFiles.has(item.id)) {
     const cached = samplePreviews.get(item.id)
@@ -244,7 +322,21 @@ export interface QuickLookSavedPayload {
 /** 读取可编辑纯文本/CSV 的完整 UTF-8 文本与磁盘修改时间戳（供进入编辑模式与保存乐观锁校验使用）。 */
 export async function readShelfEditableSnapshot(item: ShelfItem): Promise<EditableTextSnapshot> {
   if (isDesktop) {
+    if (isDesktopSourceItem(item)) {
+      return await invokeHost<EditableTextSnapshot>('read_desktop_file_edit_snapshot', { path: item.path })
+    }
     return await invokeHost<EditableTextSnapshot>('read_shelf_file_edit_snapshot', { id: item.id })
+  }
+  if (isDesktopSourceItem(item)) {
+    const cached = desktopSamplePreviews.get(item.id)
+    if (cached?.text != null) {
+      return {
+        text: cached.text,
+        size: cached.size ?? new TextEncoder().encode(cached.text).byteLength,
+        modifiedMs: cached.modifiedMs ?? null
+      }
+    }
+    throw new Error('当前样稿条目暂无可编辑文本内容')
   }
   const file = browserLocalFiles.get(item.id)
   if (file) {
@@ -284,6 +376,14 @@ export async function saveShelfEditableText(
   options?: SaveShelfTextOptions
 ): Promise<SaveShelfTextResult> {
   if (isDesktop) {
+    if (isDesktopSourceItem(item)) {
+      return await invokeHost<SaveShelfTextResult>('save_desktop_file_text', {
+        path: item.path,
+        content,
+        expectedModifiedMs: options?.expectedModifiedMs ?? null,
+        force: Boolean(options?.force)
+      })
+    }
     return await invokeHost<SaveShelfTextResult>('save_shelf_file_text', {
       id: item.id,
       content,
@@ -291,7 +391,8 @@ export async function saveShelfEditableText(
       force: Boolean(options?.force)
     })
   }
-  const existing = samplePreviews.get(item.id)
+  const targetMap = isDesktopSourceItem(item) ? desktopSamplePreviews : samplePreviews
+  const existing = targetMap.get(item.id)
   if (
     !options?.force &&
     options?.expectedModifiedMs != null &&
@@ -305,7 +406,7 @@ export async function saveShelfEditableText(
   if (isCsvFile(item.name, item.isDir)) {
     const sheetName = item.name.replace(/\.[^.]+$/, '') || 'Sheet1'
     const sheet = parseCsvText(content, sheetName)
-    samplePreviews.set(item.id, {
+    targetMap.set(item.id, {
       ...(existing ?? { kind: 'spreadsheet', extension: 'CSV', mime: 'text/csv', dataUri: null, notice: null }),
       kind: 'spreadsheet',
       size: bytes,
@@ -315,7 +416,7 @@ export async function saveShelfEditableText(
       truncated: sheet.truncated
     })
   } else {
-    samplePreviews.set(item.id, {
+    targetMap.set(item.id, {
       ...(existing ?? { kind: 'text', dataUri: null, notice: null }),
       kind: 'text',
       size: bytes,
@@ -325,7 +426,7 @@ export async function saveShelfEditableText(
       notice: null
     })
   }
-  if (browserLocalFiles.has(item.id)) {
+  if (!isDesktopSourceItem(item) && browserLocalFiles.has(item.id)) {
     browserLocalFiles.set(item.id, new File([content], item.name, { type: 'text/plain', lastModified: now }))
   }
   return { size: bytes, modifiedMs: now }
@@ -351,33 +452,73 @@ export async function openShelfPreview(item: ShelfItem): Promise<void> {
 export async function openQuickLook(item: ShelfItem, options?: { newWindow?: boolean }): Promise<void> {
   if (isDesktop) {
     try {
-      await invokeHost('open_quick_look', {
-        id: item.id,
-        newWindow: Boolean(options?.newWindow)
-      })
+      if (isDesktopSourceItem(item)) {
+        await invokeHost('open_desktop_quick_look', {
+          path: item.path,
+          newWindow: Boolean(options?.newWindow)
+        })
+      } else {
+        await invokeHost('open_quick_look', {
+          id: item.id,
+          newWindow: Boolean(options?.newWindow)
+        })
+      }
     } catch (error) {
       shelf.error = String(error)
     }
     return
   }
+  shelf.previewSource = item.source ?? 'shelf'
+  if (shelf.previewSource === 'shelf') {
+    shelf.previewEntries = null
+  }
   shelf.quickLookOpen = true
   await openShelfPreview(item)
 }
 
-/** 切换到中转列表中的上一个/下一个条目进行 Quick Look 预览。 */
+/** 从「桌面文件」Tab 触发 Quick Look 预览：与文件中转完全复用同一套 QuickLookViewer / QuickLookWindow。 */
+export async function openDesktopQuickLook(
+  item: DesktopFileLike,
+  allItems: ReadonlyArray<DesktopFileLike>,
+  options?: { newWindow?: boolean }
+): Promise<void> {
+  if (item.isDir) return
+  const target = desktopFileToShelfItem(item)
+  if (isDesktop) {
+    await invokeHost('open_desktop_quick_look', {
+      path: target.path,
+      newWindow: Boolean(options?.newWindow)
+    })
+    return
+  }
+  const adaptedList = desktopFilesToShelfItems(allItems)
+  shelf.previewSource = 'desktop'
+  shelf.previewEntries = adaptedList.some(entry => entry.id === target.id)
+    ? adaptedList
+    : [target, ...adaptedList]
+  shelf.quickLookOpen = true
+  await openShelfPreview(target)
+}
+
+/** 切换到当前预览列表中的上一个/下一个条目进行 Quick Look 预览。 */
 export async function stepQuickLook(delta: 1 | -1): Promise<void> {
-  if (!shelf.entries.length || !shelf.previewItem) return
-  const idx = shelf.entries.findIndex(item => item.id === shelf.previewItem?.id)
+  const entries = getActiveQuickLookEntries()
+  if (!entries.length || !shelf.previewItem) return
+  const idx = entries.findIndex(item => item.id === shelf.previewItem?.id)
   if (idx < 0) return
-  const nextIdx = (idx + delta + shelf.entries.length) % shelf.entries.length
-  const nextItem = shelf.entries[nextIdx]
+  const nextIdx = (idx + delta + entries.length) % entries.length
+  const nextItem = entries[nextIdx]
   if (nextItem) await openShelfPreview(nextItem)
 }
 
-/** 用系统默认程序打开中转条目（网页端优雅降级提示或触发下载）。 */
+/** 用系统默认程序打开中转或桌面条目（网页端优雅降级提示或触发下载）。 */
 export async function openShelfFileWithSystem(item: ShelfItem): Promise<string | null> {
   if (isDesktop) {
-    await invokeHost('open_shelf_file', { id: item.id })
+    if (isDesktopSourceItem(item)) {
+      await invokeHost('open_desktop_file', { path: item.path })
+    } else {
+      await invokeHost('open_shelf_file', { id: item.id })
+    }
     return null
   }
   const file = browserLocalFiles.get(item.id)
@@ -393,6 +534,19 @@ export async function openShelfFileWithSystem(item: ShelfItem): Promise<string |
   return '系统默认程序打开仅在桌面版可用；当前为网页预览模式'
 }
 
+/** 在系统资源管理器中定位并选中中转或桌面条目。 */
+export async function revealQuickLookFile(item: ShelfItem): Promise<string | null> {
+  if (isDesktop) {
+    if (isDesktopSourceItem(item)) {
+      await invokeHost('reveal_desktop_file', { path: item.path })
+    } else {
+      await invokeHost('reveal_shelf_file', { id: item.id })
+    }
+    return null
+  }
+  return '打开所在文件夹请在桌面版中使用'
+}
+
 export function closeShelfPreview(): void {
   ++previewSeq
   shelf.quickLookOpen = false
@@ -400,4 +554,6 @@ export function closeShelfPreview(): void {
   shelf.preview = null
   shelf.previewLoading = false
   shelf.previewError = ''
+  shelf.previewSource = 'shelf'
+  shelf.previewEntries = null
 }
