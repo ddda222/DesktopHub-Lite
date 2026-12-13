@@ -31,7 +31,7 @@ import PackConsole from '@/features/pack/PackConsole.vue'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
-import { matchAppQuery } from '../../lib/pinyinMatch'
+import { resolveMatchedCategoryId, searchAppsAcrossCategories } from './appSearch'
 import { disposeAllGlass, setGlassPaused } from '@/lib/liquidGlass/lifecycle'
 import {
   closeOcrPanel,
@@ -197,54 +197,37 @@ const appSearchQuery = computed(() => appSearch.value.trim())
 const appSearchMatches = computed(() => {
   const query = appSearchQuery.value
   if (!query) return []
-  const activeCat = state.ui.activeCategoryId
-  const hits: Array<{ app: (typeof state.apps)[number]; score: number; index: number }> = []
-  let index = 0
-  for (const app of state.apps) {
-    if (app.hidden) continue
-    const match = matchAppQuery(app, query)
-    if (match.matched) {
-      hits.push({ app, score: match.score, index })
-    }
-    index++
-  }
-  // 按相关性得分降序排列；同分时优先当前分类，再保持配置原序
-  hits.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score
-    const aInActive = a.app.categoryId === activeCat ? 1 : 0
-    const bInActive = b.app.categoryId === activeCat ? 1 : 0
-    if (bInActive !== aInActive) return bInActive - aInActive
-    return a.index - b.index
-  })
-  return hits
+  return searchAppsAcrossCategories(state.apps, query, state.ui.activeCategoryId)
 })
 const filteredApps = computed(() => {
   if (!appSearchQuery.value) return visibleApps.value
   return appSearchMatches.value.map(hit => hit.app)
 })
 const matchedCategoryId = computed<string | null>(() => {
-  if (!appSearchQuery.value) return null
-  const topApp = appSearchMatches.value[0]?.app
-  if (!topApp?.categoryId || topApp.categoryId === 'all') return null
-  return state.categories.some(cat => cat.id === topApp.categoryId) ? topApp.categoryId : null
+  return resolveMatchedCategoryId(appSearchQuery.value, appSearchMatches.value, state.categories)
 })
 /** 进入搜索前所在的分类 ID，用于清空搜索时恢复原分类（手动点击分类后清除记忆）。 */
 const preSearchCategoryId = ref<string | null>(null)
+/** 搜索期间用户是否手动切换过分类芯片；为 true 时保留用户手动选择且不再自动改切分类。 */
+const manualCategoryDuringSearch = ref(false)
 
 watch(
   [() => Boolean(appSearchQuery.value), matchedCategoryId],
   ([active, nextMatchedCategoryId], [wasActive]) => {
     if (active && !wasActive) {
-      // 仅在从空搜索进入搜索态时记录一次原分类
+      // 仅在从空搜索进入搜索态时记录一次原分类，并重置本次搜索的手动锁
       preSearchCategoryId.value = state.ui.activeCategoryId
+      manualCategoryDuringSearch.value = false
     }
     if (active) {
-      if (nextMatchedCategoryId && nextMatchedCategoryId !== state.ui.activeCategoryId) {
+      if (!manualCategoryDuringSearch.value && nextMatchedCategoryId && nextMatchedCategoryId !== state.ui.activeCategoryId) {
         setCategory(nextMatchedCategoryId)
       }
       return
     }
-    if (wasActive && preSearchCategoryId.value) {
+    const hadManualOverride = manualCategoryDuringSearch.value
+    manualCategoryDuringSearch.value = false
+    if (!hadManualOverride && wasActive && preSearchCategoryId.value) {
       const restoreId = preSearchCategoryId.value
       preSearchCategoryId.value = null
       const restoreExists =
@@ -259,8 +242,11 @@ watch(
 )
 
 function handleSelectCategory(categoryId: string): void {
-  // 用户手动点击分类芯片时清除搜索前分类记忆，尊重显式选择
+  // 用户手动点击分类芯片时清除搜索前分类记忆；若仍在搜索态则锁定以保留手动选择
   preSearchCategoryId.value = null
+  if (appSearchQuery.value) {
+    manualCategoryDuringSearch.value = true
+  }
   setCategory(categoryId)
 }
 const mailSummary = computed(() => {

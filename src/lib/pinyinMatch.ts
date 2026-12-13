@@ -492,10 +492,28 @@ function resolveAppAliases(name: string, target: string): string[] {
 }
 
 /**
+ * 归一化用户输入搜索串：将全角 ASCII 与全角空格转为半角小写，避免中文输入法全角状态导致匹配失败。
+ */
+function normalizeSearchQuery(raw: string): string {
+  let out = ''
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code === 0x3000) {
+      out += ' '
+    } else if (code >= 0xff01 && code <= 0xff5e) {
+      out += String.fromCharCode(code - 0xfee0)
+    } else {
+      out += raw[i]
+    }
+  }
+  return out.trim().toLowerCase()
+}
+
+/**
  * 评估单条应用是否匹配搜索词并返回相关性得分（分数越高越靠前）。
  */
 export function matchAppQuery(app: MatchAppInput, query: string): MatchAppResult {
-  const rawQuery = query.trim().toLowerCase()
+  const rawQuery = normalizeSearchQuery(query)
   if (!rawQuery) {
     return { matched: true, score: 0 }
   }
@@ -504,7 +522,8 @@ export function matchAppQuery(app: MatchAppInput, query: string): MatchAppResult
   const target = app.target ?? ''
   const nameLower = name.toLowerCase()
   const targetLower = target.toLowerCase()
-  const qCompact = rawQuery.replace(/[\s\-_.]+/g, '')
+  // 同步剔除 Windows 拼音输入法组字期常见音节分隔符（如 w'x / wei'xin）
+  const qCompact = rawQuery.replace(/[\s\-_.'’‘·]+/g, '')
 
   let bestScore = -1
   const bump = (score: number) => {
@@ -615,7 +634,7 @@ function matchSingleTextToken(text: string, token: string): boolean {
   const lowerText = text.toLowerCase()
   if (lowerText.includes(token)) return true
 
-  const compact = token.replace(/[\s\-_.]+/g, '')
+  const compact = token.replace(/[\s\-_.'’‘·]+/g, '')
   if (!compact || !/^[a-z0-9]+$/.test(compact)) return false
 
   const primary = getPinyinInitials(text)
@@ -633,7 +652,7 @@ function matchSingleTextToken(text: string, token: string): boolean {
  * 轻量文本匹配（供桌面文件搜索及通用列表过滤复用，支持中英文子串、空格分词与拼音首字母）。
  */
 export function matchTextQuery(text: string, query: string): boolean {
-  const trimmed = query.trim().toLowerCase()
+  const trimmed = normalizeSearchQuery(query)
   if (!trimmed) return true
   if (text.toLowerCase().includes(trimmed)) return true
 

@@ -347,6 +347,35 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   let pendingOrcaActivityClose = false
 
   let shellTween: gsap.core.Tween | gsap.core.Timeline | null = null
+  let pendingShellPlayRaf = 0
+
+  function cancelPendingShellPlay(): void {
+    if (pendingShellPlayRaf) {
+      cancelAnimationFrame(pendingShellPlayRaf)
+      pendingShellPlayRaf = 0
+    }
+  }
+
+  function killShellTween(): void {
+    cancelPendingShellPlay()
+    shellTween?.kill()
+    shellTween = null
+  }
+
+  /** 将收起外壳补间对齐到下一渲染帧从 progress=0 起步，防止 GSAP 把 DOM 提交耗时计入首帧进度造成掉高跳变。 */
+  function scheduleShellTweenPlay(tween: gsap.core.Tween | gsap.core.Timeline): void {
+    cancelPendingShellPlay()
+    if (typeof requestAnimationFrame !== 'function') {
+      tween.play(0)
+      return
+    }
+    pendingShellPlayRaf = requestAnimationFrame(() => {
+      pendingShellPlayRaf = 0
+      if (!disposed && shellTween === tween) {
+        tween.play(0)
+      }
+    })
+  }
   let splitCardTween: gsap.core.Tween | gsap.core.Timeline | null = null
   let capsuleTween: gsap.core.Tween | null = null
   let chromeTween: gsap.core.Tween | null = null
@@ -546,8 +575,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     activeMotionEnvelope = null
     // 若两阶段扩容被打断或定时器兜底触发，确保外壳尺寸与最新目标严丝合缝后再测量 HRGN。
     if ((wasStaging || wasCrystalGrowing || (!shellTween && !splitCardTween)) && panel.value) {
-      shellTween?.kill()
-      shellTween = null
+      killShellTween()
       splitCardTween?.kill()
       splitCardTween = null
       applyShellImmediate()
@@ -792,8 +820,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     const gen = ++expandStageGen
     expandStaging = true
     // 先终止旧外壳补间，避免旧动画 onComplete 在两阶段扩容期间提前触发 settleGeometry 打断展开。
-    shellTween?.kill()
-    shellTween = null
+    killShellTween()
     queued = { width: w, height: h, regions: [locked] }
     void sendGeometry().then(() => {
       if (gen !== expandStageGen || disposed) return
@@ -1149,8 +1176,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (skipNextShellTween) {
       skipNextShellTween = false
       crystalMenuGrow.stop()
-      shellTween?.kill()
-      shellTween = null
+      killShellTween()
       splitCardTween?.kill()
       splitCardTween = null
       applyShellImmediate()
@@ -1169,8 +1195,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       crystalMenuGrow.stop()
       syncRestingVisibilityForCurrentState()
     }
-    shellTween?.kill()
-    shellTween = null
+    killShellTween()
     splitCardTween?.kill()
     splitCardTween = null
 
@@ -1498,17 +1523,24 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       return
     }
 
-    // notch 模式：宽/高解耦平滑过渡（展开宽度先行、高度紧随垂展；闭合更快、高度先收且零回弹）
+    const lockStartShellEnvelope = () => {
+      const fromRect = el.getBoundingClientRect()
+      const startW = el.style.width || (fromRect.width > 0 ? `${Math.round(fromRect.width)}px` : targetW)
+      const startH = el.style.height || (fromRect.height > 0 ? `${Math.round(fromRect.height)}px` : targetH)
+      gsap.set(el, { width: startW, height: startH })
+    }
+
+    // notch 模式：宽/高解耦平滑过渡（展开宽度先行、高度紧随垂展；闭合从当前高度连续缓入缓出，杜绝首帧掉高）
     if (isNotch.value && !pageSwitching.value && !pageMorphActive && motionMode.value !== 'flicker') {
-      const tl = gsap.timeline({
-        onComplete: () => {
-          shellTween = null
-          setDirectJumpActive(false)
-          clearPanelTransform()
-          onShellAnimationComplete()
-        }
-      })
       if (expanded.value) {
+        const tl = gsap.timeline({
+          onComplete: () => {
+            shellTween = null
+            setDirectJumpActive(false)
+            clearPanelTransform()
+            onShellAnimationComplete()
+          }
+        })
         const directSpec = isDirectJumpActive()
           ? resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
           : null
@@ -1539,26 +1571,38 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         const hDelay = directSpec ? 0.02 : (motionMode.value === 'sweep' ? 0.085 : 0.035)
         tl.to(el, { width: targetW, borderRadius: '0px', y: 0, scaleY: 1, duration: wDur, ease: widthEase }, 0)
           .to(el, { height: targetH, duration: hDur, ease: heightEase }, hDelay)
+        shellTween = tl
       } else {
-        const hDur = Math.max(0.15, Math.min(0.22, (collapseMs.value / 1000) * 0.78))
-        const wDur = Math.max(0.17, Math.min(0.25, (collapseMs.value / 1000) * 0.92))
-        tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: hDur, ease: 'power3.out' }, 0)
-          .to(el, { width: targetW, borderRadius: '0px', duration: wDur, ease: 'power3.out' }, 0.04)
+        lockStartShellEnvelope()
+        const hDur = Math.max(0.2, Math.min(0.26, (collapseMs.value / 1000) * 1.0))
+        const wDur = Math.max(0.21, Math.min(0.27, (collapseMs.value / 1000) * 1.05))
+        const tl = gsap.timeline({
+          paused: true,
+          onComplete: () => {
+            shellTween = null
+            setDirectJumpActive(false)
+            clearPanelTransform()
+            onShellAnimationComplete()
+          }
+        })
+        tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: hDur, ease: 'power2.inOut' }, 0)
+          .to(el, { width: targetW, borderRadius: '0px', duration: wDur, ease: 'power2.inOut' }, 0.03)
+        shellTween = tl
+        scheduleShellTweenPlay(tl)
       }
-      shellTween = tl
       return
     }
 
     if (motionMode.value === 'sweep' && !pageSwitching.value && !pageMorphActive) {
-      const tl = gsap.timeline({
-        onComplete: () => {
-          shellTween = null
-          setDirectJumpActive(false)
-          clearPanelTransform()
-          onShellAnimationComplete()
-        }
-      })
       if (expanded.value) {
+        const tl = gsap.timeline({
+          onComplete: () => {
+            shellTween = null
+            setDirectJumpActive(false)
+            clearPanelTransform()
+            onShellAnimationComplete()
+          }
+        })
         if (isDirectJumpActive()) {
           const directSpec = resolveThreeStageSpring(motionMode.value, 'direct-jump', motionReduced.value)
           tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: Math.max(0.18, directSpec.duration * 0.85), ease: directSpec.ease }, 0)
@@ -1568,12 +1612,24 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           tl.to(el, { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: 0.28, ease: 'back.out(1.25)' }, 0)
             .to(el, { height: targetH, duration: 0.36, ease: 'back.out(1.2)' }, 0.085)
         }
+        shellTween = tl
       } else {
-        // 收起先压扁，再缩窄
-        tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: 0.16, ease: 'power3.inOut' }, 0)
-          .to(el, { width: targetW, borderRadius: targetRadius, duration: 0.22, ease: 'power3.out' }, 0.065)
+        // 收起先压扁，再缩窄，对齐下一帧从零起动避免首帧跳变
+        lockStartShellEnvelope()
+        const tl = gsap.timeline({
+          paused: true,
+          onComplete: () => {
+            shellTween = null
+            setDirectJumpActive(false)
+            clearPanelTransform()
+            onShellAnimationComplete()
+          }
+        })
+        tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: 0.2, ease: 'power2.inOut' }, 0)
+          .to(el, { width: targetW, borderRadius: targetRadius, duration: 0.23, ease: 'power2.inOut' }, 0.04)
+        shellTween = tl
+        scheduleShellTweenPlay(tl)
       }
-      shellTween = tl
       return
     }
 
@@ -1585,20 +1641,31 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     const threeStageSpec = resolveThreeStageSpring(motionMode.value, stage, motionReduced.value)
     // 切页高度形变优先：从当前实时面板高度直达新页目标高度，时长随 Δh 自适应（180~300ms）。
     const pageMorphing = pageMorphActive && expanded.value && !expandToggled
+    const smoothFloatingCollapse =
+      !expanded.value && !activePulseBanner.value && expandToggled && !motionReduced.value && motionMode.value !== 'flicker'
     const spec = pageMorphing
       ? pageMorphSpec(el.getBoundingClientRect().height, visibleHeight.value)
       : pageSwitching.value && expanded.value
         ? shellTransition.value
-        : {
-            duration: threeStageSpec.duration,
-            ease: threeStageSpec.ease
-          }
-    shellTween = gsap.to(el, {
+        : smoothFloatingCollapse
+          ? {
+              duration: Math.max(0.2, threeStageSpec.duration),
+              ease: 'power2.inOut'
+            }
+          : {
+              duration: threeStageSpec.duration,
+              ease: threeStageSpec.ease
+            }
+    if (smoothFloatingCollapse) {
+      lockStartShellEnvelope()
+    }
+    const nextTween = gsap.to(el, {
       width: targetW,
       height: targetH,
       borderRadius: targetRadius,
       y: 0,
       scaleY: 1,
+      paused: smoothFloatingCollapse,
       duration: Math.max(0.001, spec.duration),
       ease: spec.ease,
       onComplete: () => {
@@ -1608,6 +1675,10 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         onShellAnimationComplete()
       }
     })
+    shellTween = nextTween
+    if (smoothFloatingCollapse) {
+      scheduleShellTweenPlay(nextTween)
+    }
   }
 
   watch(
@@ -1675,8 +1746,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     clearTimeout(geometryTimer)
     geometryTimer = undefined
     clearDismissVisual()
-    shellTween?.kill()
-    shellTween = null
+    killShellTween()
     splitCardTween?.kill()
     splitCardTween = null
     chromeTween?.kill()
@@ -1764,8 +1834,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     crystalMenuGrow.stop()
     clearTimeout(geometryTimer)
     geometryTimer = undefined
-    shellTween?.kill()
-    shellTween = null
+    killShellTween()
     splitCardTween?.kill()
     splitCardTween = null
     geometryMoving.value = false
@@ -2149,7 +2218,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     cancelExpandStaging()
     cancelPageMorph()
     crystalMenuGrow.stop()
-    shellTween?.kill()
+    killShellTween()
     splitCardTween?.kill()
     capsuleTween?.kill()
     chromeTween?.kill()

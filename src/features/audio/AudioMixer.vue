@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { setIslandPageStatus } from '../island/pageStatus'
-import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import Icon from '@/components/Icon.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import LiquidGlassSlider from '@/components/liquid/LiquidGlassSlider.vue'
@@ -36,6 +36,37 @@ const visibleSessions = computed(() => {
   const hidden = state.ui.mixerVisibility
   return sessions.value.filter(row => !Object.hasOwn(hidden.devices, row.deviceId) &&
     (row.appKey === null || !Object.hasOwn(hidden.apps, row.appKey)))
+})
+/** 声音列表滚动状态：仅在列表滚动离开首/尾边缘时启用轻柔遮罩渐隐，防止中途露出被硬截断的半行音量条。 */
+const soundListEl = ref<HTMLElement | null>(null)
+const hasScrollTop = ref(false)
+const hasScrollBottom = ref(false)
+
+function syncSoundListScroll(): void {
+  const el = soundListEl.value
+  if (!el || el.clientHeight <= 0 || el.scrollHeight <= el.clientHeight + 2) {
+    hasScrollTop.value = false
+    hasScrollBottom.value = false
+    return
+  }
+  hasScrollTop.value = el.scrollTop > 2
+  hasScrollBottom.value = el.scrollTop + el.clientHeight < el.scrollHeight - 2
+}
+
+watch(
+  soundListEl,
+  (el, _, onCleanup) => {
+    syncSoundListScroll()
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => syncSoundListScroll())
+    observer.observe(el)
+    onCleanup(() => observer.disconnect())
+  },
+  { flush: 'post' }
+)
+
+watch(() => visibleSessions.value.length, () => {
+  void nextTick(syncSoundListScroll)
 })
 /** 右上角「管理显示项」抽屉状态（原独立设置 Tab 下沉到灵动岛原面板内部，用在哪就在哪管）。 */
 const visibilityDrawerOpen = ref(false)
@@ -270,7 +301,12 @@ async function save(): Promise<void> {
   finally { busy.value = false; exclusive.value = false }
 }
 function poll(): void { if (!document.hidden) void refresh(); timer = setTimeout(poll, 2500) }
-watch(() => props.active, active => { if (active) void refresh() })
+watch(() => props.active, active => {
+  if (active) {
+    void refresh()
+    void nextTick(syncSoundListScroll)
+  }
+})
 onMounted(async () => {
   if (isDesktop) {
     try { const rows = await invokeHost<Profile[]>('list_audio_profiles'); if (!disposed) profiles.value = rows } catch (e) { error.value = String(e) }
@@ -417,7 +453,13 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
         <span>打开管理显示项</span>
       </button>
     </div>
-    <div v-else class="sound-list scroll-y">
+    <div
+      v-else
+      ref="soundListEl"
+      class="sound-list scroll-y"
+      :class="{ 'has-scroll-top': hasScrollTop, 'has-scroll-bottom': hasScrollBottom }"
+      @scroll.passive="syncSoundListScroll"
+    >
     <div v-for="session in visibleSessions" :key="session.id" class="sound-channel" :class="{ muted: session.muted }">
       <div class="channel-top">
         <div class="channel-info">
@@ -485,8 +527,12 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .sound-profiles .profile-del:hover:not(:disabled) { background:var(--danger-weak); color:var(--danger); }
 .sound-profiles .profile-del.is-confirm { background:var(--danger); color:var(--danger-text); font-weight:600; }
 .mixer-feedback { flex-shrink:0; font-size:11px; color:var(--accent-ink, var(--accent)); line-height:1.55; margin:4px 0 0; }
-/* 仅声音列表承担纵向滚动，通道条目禁止压缩，并沿用细腻细轨滚动条 */
-.sound-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--line-strong) transparent; display:flex; flex-direction:column; gap:2px; padding:4px 3px 4px 4px; margin-bottom:8px; border-radius:12px; background:var(--fill-1); }
+/* 仅声音列表承担纵向滚动，通道条目禁止压缩，并沿用细腻细轨滚动条；顶部保留安全内距 */
+.sound-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--line-strong) transparent; display:flex; flex-direction:column; gap:2px; padding:6px 3px 6px 4px; margin-bottom:8px; border-radius:12px; background:var(--fill-1); }
+/* 仅当列表离开顶/底端时施加 16px 极轻柔和渐隐，静止到顶时不虚化首条文字与控件 */
+.sound-list.has-scroll-top { -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 16px, #000 100%); mask-image:linear-gradient(to bottom, transparent 0, #000 16px, #000 100%); }
+.sound-list.has-scroll-bottom { -webkit-mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%); mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%); }
+.sound-list.has-scroll-top.has-scroll-bottom { -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); mask-image:linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
 .sound-list::-webkit-scrollbar,
 .visibility-drawer::-webkit-scrollbar { width:6px; }
 .sound-list::-webkit-scrollbar-track,

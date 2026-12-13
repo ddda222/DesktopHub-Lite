@@ -2719,4 +2719,63 @@ await test('图标坞导航下顶部不显示实时状态：dock 显示分类名
   assert.ok(vue.includes(':title="dockPillTooltip"'), 'dock 定宽槽 title 应绑定分类名')
   assert.ok(!vue.includes('dockShowsStatusDot ? statusTooltip'), 'dock 定宽槽 title 不应再放状态句子')
 })
+
+await test('跨分类应用搜索不受当前分类限制：games 下输入 wx 必命中微信并输出 matchedCategoryId', async () => {
+  const pinyinSrc = fs.readFileSync(new URL('../src/lib/pinyinMatch.ts', import.meta.url), 'utf8')
+  const appSearchSrc = fs.readFileSync(new URL('../src/features/island/appSearch.ts', import.meta.url), 'utf8')
+  const pinyinOut = ts.transpileModule(pinyinSrc, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const pinyinCtx = { exports: {} }
+  vm.runInNewContext(pinyinOut, pinyinCtx)
+  const appSearchOut = ts.transpileModule(appSearchSrc, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const appSearchCtx = {
+    exports: {},
+    require: id => {
+      if (id.includes('pinyinMatch')) return pinyinCtx.exports
+      throw new Error('Unexpected require: ' + id)
+    }
+  }
+  vm.runInNewContext(appSearchOut, appSearchCtx)
+  const { searchAppsAcrossCategories, resolveMatchedCategoryId } = appSearchCtx.exports
+
+  const categories = [
+    { id: 'all', name: '全部' },
+    { id: 'social', name: '社交' },
+    { id: 'dev', name: '开发' },
+    { id: 'games', name: '游戏' }
+  ]
+  const apps = [
+    { id: 'steam', name: 'Steam', target: 'steam.exe', categoryId: 'games', hidden: false },
+    { id: 'devtools', name: '微信开发者工具', target: 'devtools.exe', categoryId: 'dev', hidden: false },
+    { id: 'wechat', name: '微信', target: 'Weixin.exe', categoryId: 'social', hidden: false },
+    { id: 'hidden-wx', name: '卸载微信', target: 'Uninstall.exe', categoryId: 'social', hidden: true }
+  ]
+
+  // 在游戏分类下检索 wx / w'x / ｗｘ / weixin 均必须跨分类命中微信，且不返回隐藏项
+  for (const query of ['wx', "w'x", 'ｗｘ', 'weixin']) {
+    const matches = searchAppsAcrossCategories(apps, query, 'games')
+    const matchedCategoryId = resolveMatchedCategoryId(query, matches, categories)
+    assert.ok(matches.length >= 1, `query=${query} 必须命中结果`)
+    assert.equal(matches[0].app.name, '微信', `query=${query} 首项应为微信`)
+    assert.equal(matchedCategoryId, 'social', `query=${query} 应输出 matchedCategoryId=social`)
+    assert.equal(matches.some(item => item.app.id === 'hidden-wx'), false, '隐藏应用不得出现在跨分类搜索结果')
+  }
+
+  // IslandEntry.vue 手动切换分类芯片保护与清空恢复逻辑校验
+  const entryVue = fs.readFileSync(new URL('../src/features/island/IslandEntry.vue', import.meta.url), 'utf8')
+  assert.ok(entryVue.includes('manualCategoryDuringSearch'), 'IslandEntry 应记录搜索期间手动点击分类标志')
+  assert.ok(entryVue.includes('preSearchCategoryId'), 'IslandEntry 应保留清空搜索后恢复原分类的逻辑')
+})
+
+await test('灵动岛收起首帧防掉高平滑对齐与 AudioMixer 滚动边缘渐隐', async () => {
+  const geomSrc = fs.readFileSync(new URL('../src/features/island/composables/useIslandGeometry.ts', import.meta.url), 'utf8')
+  assert.ok(geomSrc.includes('scheduleShellTweenPlay'), '收起外壳动画应对齐到下一渲染帧从 progress=0 起步')
+  assert.ok(geomSrc.includes('killShellTween'), '所有中止壳补间入口必须同步清理待播放帧回调')
+  assert.ok(geomSrc.includes("ease: 'power2.inOut'"), '收起动画应采用柔和缓入缓出曲线避免首帧陡降')
+
+  const audioVue = fs.readFileSync(new URL('../src/features/audio/AudioMixer.vue', import.meta.url), 'utf8')
+  assert.ok(audioVue.includes('has-scroll-top') && audioVue.includes('has-scroll-bottom'), 'AudioMixer 应按滚动位置动态开关顶/底渐隐状态类')
+  assert.ok(audioVue.includes('mask-image:linear-gradient') && audioVue.includes('16px'), 'AudioMixer 滚动边缘应启用 16px 柔和 mask-image 渐隐')
+  assert.ok(audioVue.includes('padding:6px 3px 6px 4px'), 'AudioMixer 列表顶部应保留 2px 安全内距')
+  assert.ok(!audioVue.includes('orient="vertical"') && !audioVue.includes('writing-mode: vertical'), '音量条必须保持横向交互')
+})
 if(failed)process.exitCode=1
