@@ -13,6 +13,7 @@ pub const PANEL_CLIPBOARD: &str = "clipboard";
 pub const PANEL_TRANSLATION: &str = "translation";
 pub const PANEL_FILES: &str = "files";
 pub const PANEL_PACK: &str = "pack";
+pub const PANEL_ROUTING: &str = "routing";
 pub const PANEL_STICKY: &str = "sticky";
 pub const PANEL_CATEGORY: &str = "category";
 pub const PANEL_OVERFLOW: &str = "overflow";
@@ -302,6 +303,7 @@ pub fn valid_island_page(page: &str) -> bool {
             | PANEL_FILES
             | "audio"
             | PANEL_PACK
+            | PANEL_ROUTING
             | PANEL_STICKY
     )
 }
@@ -439,5 +441,6 @@ mod tests {
         assert!(!valid_island_nav_layout("legacy-bar"));
         assert_eq!(normalize_island_nav_layout("legacy-bar"), ISLAND_NAV_LAYOUT_DOCK);
         assert!(valid_island_page(PANEL_STICKY));
+        assert!(valid_island_page(PANEL_ROUTING));
     }
 }

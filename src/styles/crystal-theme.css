@@ -1502,6 +1502,24 @@
   background: rgba(248, 250, 252, 0.54);
 }
 
+/* 流晶暗底下自定义下拉框触发器改用深玻璃底与亮色文字，杜绝浅白底配浅字对比度不足 */
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .themed-select-trigger:not(.is-ghost) {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .themed-select-trigger:not(.is-ghost):hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.18);
+}
+
 /* 顶栏三导航（dock / dual / rail）、居中/旁侧模块标题与右上角工具组 */
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],

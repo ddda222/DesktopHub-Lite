@@ -64,7 +64,7 @@ import type {
   TranslationSettings
 } from '@/lib/desktop/types'
 
-export type PanelName = 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky' | 'category' | 'overflow' | null
+export type PanelName = 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky' | 'category' | 'overflow' | null
 export type { SettingsSection } from '@/lib/desktop/desktop'
 
 export interface DiscoveredAppItem {
@@ -567,7 +567,7 @@ function applyUiState(ui: UiState): void {
     ) as IslandNavLayout
   }
   if (!pageBusy) {
-    state.ui.islandPage = ['applications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'sticky'].includes(ui.islandPage) ? ui.islandPage : 'applications'
+    state.ui.islandPage = ['applications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky'].includes(ui.islandPage) ? ui.islandPage : 'applications'
   }
   state.ui.islandHoverMs = ui.islandHoverMs
   state.ui.islandLeaveMs = ui.islandLeaveMs
@@ -613,7 +613,7 @@ function applyUiState(ui: UiState): void {
   state.ui.wechatAttention = ui.wechatAttention
   state.ui.wechatEvent = ui.wechatEvent
   if (!pageBusy) {
-    state.ui.panel = ['clipboard', 'translation', 'files', 'audio', 'pack', 'sticky', 'category', 'overflow'].includes(ui.panel ?? '') ? ui.panel : null
+    state.ui.panel = ['clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky', 'category', 'overflow'].includes(ui.panel ?? '') ? ui.panel : null
   }
   state.ui.settingsOpen = ui.settingsOpen
   if (ui.settingsOpen && ui.settingsRequest && ui.settingsRequest[0] > lastSettingsRequest) {

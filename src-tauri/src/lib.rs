@@ -23,6 +23,7 @@ mod desktop_support;
 mod desktop_features;
 mod exec;
 mod file_shelf;
+mod flclash;
 mod icons;
 mod image_preview;
 mod audio;
@@ -1465,6 +1466,7 @@ pub fn run() {
             app.manage(task_runner::TaskRunner::default());
             app.manage(approvals::Approvals::default());
             app.manage(mail::Mail::load(&store));
+            app.manage(flclash::FlClashState::load(&store));
             app.manage(audio::AudioState::default());
             app.manage(app_discovery::DiscoveryManager::default());
             app.manage(ocr::OcrState::default());
@@ -1547,6 +1549,7 @@ pub fn run() {
             mail::start(handle.clone());
             audio::start_device_watch(handle.clone());
             app_discovery::start(handle.clone());
+            flclash::start(handle.clone());
             {
                 let audit_app = handle.clone();
                 let _ = std::thread::Builder::new().name("app-health-audit".into()).spawn(move || {
@@ -1904,6 +1907,17 @@ pub fn run() {
             ocr::run_screen_ocr,
             ocr::ocr_clipboard_image,
             ocr::copy_ocr_text,
+            flclash::flclash_get_snapshot,
+            flclash::flclash_upsert_domain_rule,
+            flclash::flclash_delete_domain_rule,
+            flclash::flclash_upsert_app_rule,
+            flclash::flclash_delete_app_rule,
+            flclash::flclash_quick_assign_domain,
+            flclash::flclash_quick_assign_app,
+            flclash::flclash_reload_all_providers,
+            flclash::flclash_preview_script_import,
+            flclash::flclash_apply_script_hook,
+            flclash::flclash_restore_script_backup,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DesktopHub Lite")

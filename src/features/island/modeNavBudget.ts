@@ -47,16 +47,16 @@ export interface ModeNavBudgetResult {
 }
 
 // ---- 顶栏固定几何常量（与 IslandToolbar.vue / island-controls.css 100% 一致，修改任一侧务必同步） ----
-const NAV_SECTION_COUNT = 7
+const NAV_SECTION_COUNT = 8
 const NAV_PADDING_X2 = 8 // .mode-nav padding: 3px + 1px 边框左右合计
 const NAV_BUTTON_GAP = 2 // .mode-nav 内按钮间统一 gap
-const DOCK_BTN_WIDTH = 28 // 方案 A 图标坞单槽固定宽（28×24）
+const DOCK_BTN_WIDTH = 24 // 方案 A 图标坞单槽固定宽（24×24）
 const DOCK_CURRENT_LABEL_SLOT = 58 // 图标坞紧邻右侧 6px 间距 + 52px 定宽当前视图短名（完整容纳 4 字「文件中转」）
-const DOCK_COMPACT_BTN_WIDTH = 24 // 窄态（无短名、非 tight-pack）图标坞单槽宽
+const DOCK_COMPACT_BTN_WIDTH = 22 // 窄态（无短名、非 tight-pack）图标坞单槽宽
 const PIXEL_VARIANT_EXTRA = 10 // variant-pixel 粗边框与 3D 阴影额外视觉余量
 
-const DUAL_MIN_COL_WITH_LABEL = 48 // 方案 B 双层 7 等分单格容纳图标+2字短名的最小列宽
-const DUAL_GRID_OVERHEAD = 18 // 方案 B padding(3*2) + gap(2*6)
+const DUAL_MIN_COL_WITH_LABEL = 44 // 方案 B 双层 8 等分单格容纳图标+2字短名的最小列宽
+const DUAL_GRID_OVERHEAD = 20 // 方案 B padding(3*2) + gap(2*7)
 const DUAL_TOP_TITLE_MIN = 64 // 方案 B/C 顶部标题区最低安全宽
 
 const RAIL_WIDTH = 36 // 方案 C 左侧竖轨固定宽
@@ -81,7 +81,7 @@ const CONTROLS_GROUP_COUNT = 4 // 常驻 / 钉住 / 设置 / 收起
 // ---- 极窄紧打包（.toolbar.is-tight-pack）固定几何常量（与 island-controls.css 100% 一致） ----
 const TIGHT_NAV_PADDING_X2 = 6 // .toolbar.is-tight-pack .mode-nav padding: 2px + 1px 边框左右合计
 const TIGHT_NAV_GAP = 1 // .toolbar.is-tight-pack .mode-nav gap: 1px
-const TIGHT_NAV_BTN = 20 // .toolbar.is-tight-pack .mode-nav.is-dock button 固定 20px
+const TIGHT_NAV_BTN = 17 // .toolbar.is-tight-pack .mode-nav.is-dock button 固定 17px
 const TIGHT_TOOLS_GROUP_GAP = 2 // .toolbar.is-tight-pack .tools 组间 gap: 2px
 const TIGHT_CONTROL_SIZE = 19 // .toolbar.is-tight-pack .round-action 19×19
 const TIGHT_CONTROL_GAP = 1 // .toolbar.is-tight-pack .tool-group 组内 gap: 1px

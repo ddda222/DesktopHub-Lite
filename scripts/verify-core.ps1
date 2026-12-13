@@ -42,7 +42,10 @@ if (Test-Path (Join-Path $project 'src-tauri\src\config_format.rs')) {
     $barDrop = Get-Content (Join-Path $project 'src-tauri\src\bar_drop.rs') -Raw
     $barDropCore = (Section $barDrop '// === CORE_START ===' '// === CORE_END ===') + "`n" + (Section $barDrop '// === TESTS ===' '')
     $barDropCore | Set-Content (Join-Path $target 'src\bar_drop.rs') -Encoding utf8
-    $source += "mod state; mod config_format; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher; mod orca_accounts; mod cursor_dodge; mod bar_drop;`n"
+    $flclash = Get-Content (Join-Path $project 'src-tauri\src\flclash.rs') -Raw
+    $flclashCore = (Section $flclash '// === CORE_START ===' '// === TAURI_COMMANDS ===') + "`n" + (Section $flclash '// === TESTS ===' '')
+    $flclashCore | Set-Content (Join-Path $target 'src\flclash.rs') -Encoding utf8
+    $source += "mod state; mod config_format; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher; mod orca_accounts; mod cursor_dodge; mod bar_drop; mod flclash;`n"
 }
 $source | Set-Content (Join-Path $target 'src\lib.rs') -Encoding utf8
 @'

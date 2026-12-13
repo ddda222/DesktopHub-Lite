@@ -47,9 +47,9 @@ export const COMPACT_CONTEXT_MENU_MIN_HEIGHT = 40
 /** 展开态启动台应用右键菜单激活期间的最小正文高度预算（确保 1~2 行矮应用卡片下 3 行双列分类仍完整展开、零滚动腰斩）。 */
 export const APP_CONTEXT_MENU_MIN_BODY_HEIGHT = 208
 
-/** 顶栏功能分区元数据（统一 7 项主导航，与 Alt+1~7 快捷键顺序一致）。 */
+/** 顶栏功能分区元数据（统一 8 项主导航，与 Alt+1~8 快捷键顺序一致）。 */
 export const ISLAND_SECTIONS: ReadonlyArray<{
-  readonly value: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky'
+  readonly value: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky'
   readonly label: string
   readonly shortLabel: string
   readonly icon: IconName
@@ -60,6 +60,7 @@ export const ISLAND_SECTIONS: ReadonlyArray<{
   { value: 'files', label: '文件中转', shortLabel: '中转', icon: 'folder' },
   { value: 'audio', label: '音频', shortLabel: '音频', icon: 'volume' },
   { value: 'pack', label: '控制台', shortLabel: '控制', icon: 'terminal' },
+  { value: 'routing', label: '分流', shortLabel: '分流', icon: 'route' },
   { value: 'sticky', label: '便签', shortLabel: '便签', icon: 'sticky-note' }
 ] as const
 

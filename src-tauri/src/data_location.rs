@@ -20,7 +20,7 @@ pub const LEGACY_APPLY_DATA_DIR: &str = r"D:\apply\DesktopHub-Lite\data";
 pub const ISOLATED_FLAG: &str = "portable-isolated.flag";
 pub const LEGACY_PORTABLE_FLAG: &str = "portable.flag";
 
-pub const USER_JSON_FILES: [&str; 14] = [
+pub const USER_JSON_FILES: [&str; 15] = [
     "applications.json",
     "ui-preferences.json",
     "clipboard-index.json",
@@ -35,6 +35,7 @@ pub const USER_JSON_FILES: [&str; 14] = [
     "pack-scripts.json",
     "sticky-notes.json",
     "app-discovery.json",
+    "flclash_routing.json",
 ];
 
 pub const USER_SUBDIRS: [&str; 2] = ["clipboard-images", "icons"];

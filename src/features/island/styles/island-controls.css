@@ -959,16 +959,16 @@
 }
 .island .mode-nav::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 
-/* 方案 A：dock 图标坞（7 枚恒定等宽槽 + 滑动背板 + 底部 10×2px 强调灯，0px 突变） */
+/* 方案 A：dock 图标坞（8 枚恒定等宽槽 + 滑动背板 + 底部 10×2px 强调灯，0px 突变） */
 .island .mode-nav.is-dock {
-  --dock-btn-w: 28px;
+  --dock-btn-w: 24px;
   --dock-btn-h: 24px;
   --dock-btn-gap: 2px;
   display: inline-flex;
   align-items: center;
   gap: var(--dock-btn-gap);
   height: 32px;
-  padding: 4px;
+  padding: 3px;
 }
 .island .dock-slider {
   position: absolute;
@@ -1031,15 +1031,15 @@
 .island .mode-nav.is-dock button.selected { color: var(--text); }
 .island .mode-nav.is-dock button.selected svg { color: var(--accent-ink, var(--accent)); }
 
-/* 方案 B：dual 双层全宽 7 等分分段栏（零突变，极窄 75% 自动隐字保图标） */
+/* 方案 B：dual 双层全宽 8 等分分段栏（零突变，极窄 75% 自动隐字保图标） */
 .island .mode-nav.is-dual {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
   width: 100%;
   height: 32px;
-  padding: 4px;
+  padding: 3px;
   overflow: hidden;
 }
 .island .dual-seg-thumb {
@@ -1048,7 +1048,7 @@
   bottom: 3px;
   left: 3px;
   z-index: 0;
-  width: calc((100% - 6px - 12px) / 7);
+  width: calc((100% - 6px - 14px) / 8);
   border-radius: var(--r-tile, 7px);
   background: var(--tile-surface);
   box-shadow: var(--seg-thumb-shadow, 0 1px 3px rgb(0 0 0 / .22), 0 0 0 1px var(--line));
@@ -1093,12 +1093,12 @@
   padding: 0;
 }
 
-/* 方案 D：segment 文字分段（与 dual 第二层同高 32px 外壳：2px 内距 + 28px 按钮，7 列等分零描边零发光） */
+/* 方案 D：segment 文字分段（与 dual 第二层同高 32px 外壳：2px 内距 + 28px 按钮，8 列等分零描边零发光） */
 .island .mode-nav.is-segment {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
   width: 100%;
   height: 32px;
   padding: 2px;
@@ -1111,11 +1111,11 @@
   bottom: 2px;
   left: 2px;
   z-index: 0;
-  width: calc((100% - 4px - 24px) / 7);
+  width: calc((100% - 4px - 14px) / 8);
   border-radius: var(--r-tile, 7px);
   background: var(--accent-weak);
   box-shadow: none;
-  transform: translateX(calc(var(--active-idx, 0) * (100% + 4px)));
+  transform: translateX(calc(var(--active-idx, 0) * (100% + 2px)));
   transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), opacity var(--dur-fast) var(--ease);
   pointer-events: none;
 }
@@ -1219,17 +1219,17 @@
 /* 极窄 / 紧打包响应式降级（dock 槽均匀收缩，0px 溢出、0px 突变） */
 .island-hit-area.narrow .toolbar { gap: 4px; }
 .island-hit-area.narrow .mode-nav.is-dock {
-  --dock-btn-w: 24px;
+  --dock-btn-w: 22px;
   --dock-btn-h: 22px;
   height: 30px;
 }
 .island .toolbar.is-tight-pack .mode-nav.is-dock,
 .island-hit-area.narrow .toolbar.is-tight-pack .mode-nav.is-dock {
-  --dock-btn-w: 20px;
+  --dock-btn-w: 17px;
   --dock-btn-h: 20px;
   --dock-btn-gap: 1px;
   height: 26px;
-  padding: 4px;
+  padding: 2px;
 }
 .island .toolbar.is-tight-pack .mode-nav.is-dock .dock-slider,
 .island-hit-area.narrow .toolbar.is-tight-pack .mode-nav.is-dock .dock-slider {

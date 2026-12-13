@@ -25,6 +25,7 @@ export type IslandSectionValue =
   | 'files'
   | 'audio'
   | 'pack'
+  | 'routing'
   | 'sticky'
 
 export interface ToolbarSectionItem {

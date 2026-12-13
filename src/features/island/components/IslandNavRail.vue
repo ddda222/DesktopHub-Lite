@@ -56,7 +56,7 @@ function setRailModeNavRef(el: unknown): void {
       highlight-selector="button.selected"
     />
     <template v-for="(section, idx) in sections" :key="section.value">
-      <span v-if="idx === 6" class="rail-sep" aria-hidden="true" />
+      <span v-if="idx === 7" class="rail-sep" aria-hidden="true" />
       <button
         v-gsap-press="actionTapPose"
         type="button"

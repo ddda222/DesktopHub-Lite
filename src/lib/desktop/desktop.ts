@@ -214,7 +214,7 @@ export interface UiState {
   islandAnchor: string
   islandShape: IslandShape
   islandNavLayout: IslandNavLayout
-  islandPage: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky'
+  islandPage: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky'
   islandHoverMs: number
   islandLeaveMs: number
   islandReducedMotion: boolean
@@ -227,7 +227,7 @@ export interface UiState {
   wechatStatus: string
   wechatAttention: boolean
   wechatEvent: number
-  panel: 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'sticky' | 'category' | 'overflow' | null
+  panel: 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky' | 'category' | 'overflow' | null
   settingsOpen: boolean
   settingsRequest: [number, SettingsSection] | null
   paused: boolean

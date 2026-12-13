@@ -29,6 +29,7 @@ import QuickLookModal from '@/features/files/QuickLookModal.vue'
 import { addBrowserLocalFiles } from '@/features/files/shelf'
 import AudioMixer from '@/features/audio/AudioMixer.vue'
 import PackConsole from '@/features/pack/PackConsole.vue'
+import FlClashRoutingPanel from '@/features/routing/FlClashRoutingPanel.vue'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import { invokeHost, isDesktop, listenHost } from '@/lib/desktop/desktop'
@@ -1593,6 +1594,7 @@ onBeforeUnmount(() => {
                       <FileShelf v-else-if="page === 'files'" :drag-over="receivingFiles" />
                       <AudioMixer v-else-if="page === 'audio'" :active="expanded" />
                       <PackConsole v-else-if="page === 'pack'" />
+                      <FlClashRoutingPanel v-else-if="page === 'routing'" :active="expanded" />
                       <StickyNotesView v-else-if="page === 'sticky'" :embedded="true" />
                     </div>
                   </div>

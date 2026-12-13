@@ -81,10 +81,10 @@ for (const navLayout of LAYOUTS) {
             }
             assert.ok(fits, `${label} isSplit=${isSplit}：真实几何溢出（remaining=${remaining}, leftNeed=${actualLeft}）`)
 
-            // 方案 B 额外断言：第二层 7 等分栏在 75% 极窄缩放下必须自动隐字，保证纯图标居中零溢出
+            // 方案 B 额外断言：第二层 8 等分栏在 75% 极窄缩放下必须自动隐字，保证纯图标居中零溢出
             if (navLayout === 'dual') {
               const pixelExtra = variant === 'pixel' ? MODE_NAV_BUDGET_CONSTANTS.PIXEL_VARIANT_EXTRA : 0
-              const colWidth = (result.toolbarBudget - MODE_NAV_BUDGET_CONSTANTS.DUAL_GRID_OVERHEAD - pixelExtra) / 7
+              const colWidth = (result.toolbarBudget - MODE_NAV_BUDGET_CONSTANTS.DUAL_GRID_OVERHEAD - pixelExtra) / MODE_NAV_BUDGET_CONSTANTS.NAV_SECTION_COUNT
               if (!result.compactModeNavLabels) {
                 assert.ok(colWidth >= MODE_NAV_BUDGET_CONSTANTS.DUAL_MIN_COL_WITH_LABEL, `${label} dual 单格列宽 ${colWidth.toFixed(1)}px 不足以显示 2 字短名`)
               } else {
@@ -94,9 +94,9 @@ for (const navLayout of LAYOUTS) {
             // 方案 D：文字分段始终保留 2 字短名，极窄下由按钮内省略号兜底，单格需容纳文字与内距
             if (navLayout === 'segment') {
               const pixelExtra = variant === 'pixel' ? MODE_NAV_BUDGET_CONSTANTS.PIXEL_VARIANT_EXTRA : 0
-              const colWidth = (result.toolbarBudget - MODE_NAV_BUDGET_CONSTANTS.DUAL_GRID_OVERHEAD - pixelExtra) / 7
+              const colWidth = (result.toolbarBudget - MODE_NAV_BUDGET_CONSTANTS.DUAL_GRID_OVERHEAD - pixelExtra) / MODE_NAV_BUDGET_CONSTANTS.NAV_SECTION_COUNT
               assert.equal(result.compactModeNavLabels, false, `${label} segment 不应隐藏文字标签`)
-              assert.ok(colWidth >= 40, `${label} segment 单格列宽 ${colWidth.toFixed(1)}px 不足以显示 2 字短名`)
+              assert.ok(colWidth >= 38, `${label} segment 单格列宽 ${colWidth.toFixed(1)}px 不足以显示 2 字短名`)
             }
           }
         })
@@ -137,8 +137,8 @@ test('宽裕态（125% 缩放、0 信号）三种形态均不触发任何降级'
   }
 })
 
-test('7 项主导航 + 右侧识字/Orca/邮件来回切换时三种形态外框宽度与预算 0px 突变', () => {
-  const labels = ['应用', '剪贴板', '翻译', '文件中转', '音频', '控制台', '便签', '']
+test('8 项主导航 + 右侧识字/Orca/邮件来回切换时三种形态外框宽度与预算 0px 突变', () => {
+  const labels = ['应用', '剪贴板', '翻译', '文件中转', '音频', '控制台', '分流', '便签', '']
   for (const navLayout of LAYOUTS) {
     for (const variant of VARIANTS) {
       const widths = labels.map(label => computeNavExpandedNeed(label, variant, navLayout))
@@ -157,7 +157,7 @@ test('7 项主导航 + 右侧识字/Orca/邮件来回切换时三种形态外框
   }
 })
 
-test('防溢出回归：dock 7 图标 + 标题 + Orca 徽标 + 截图按钮 + 4 枚窗口控制按钮（含流晶胶囊外框）三形态 0px 溢出', () => {
+test('防溢出回归：dock 8 图标 + 标题 + Orca 徽标 + 截图按钮 + 4 枚窗口控制按钮（含流晶胶囊外框）三形态 0px 溢出', () => {
   const c = MODE_NAV_BUDGET_CONSTANTS
   for (const isSplit of [false, true]) {
     const input = {

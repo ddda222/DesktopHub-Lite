@@ -1441,6 +1441,23 @@ const VIEW_DEFINITIONS = [
     }
   },
   {
+    id: '10b-flclash-routing',
+    title: '10b 展开态 · FlClash 分流管理（快捷切换与规则列表）',
+    selector: '.island',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, true)
+      await cdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandPage = 'routing'
+        hub.state.ui.islandExpanded = true
+        await new Promise(r => setTimeout(r, 150))
+      })()`)
+      await sleep(160)
+    }
+  },
+  {
     id: '11-sticky-notes',
     title: '11 展开态 · 便签（重构编辑区、分类与工具栏）',
     selector: '.island',
