@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   border-radius: 8px;
-  color: #fff;
+  color: #fff; /* theme-safe: 饱和彩色应用色块白字 */
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.1px;
@@ -538,7 +538,7 @@ onBeforeUnmount(() => {
   place-items: center;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-text);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;

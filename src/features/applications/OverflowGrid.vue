@@ -163,7 +163,7 @@ async function launch(id: string): Promise<void> {
   display: grid;
   place-items: center;
   border-radius: var(--r-chip, 6px);
-  color: #fff;
+  color: #fff; /* theme-safe: 饱和彩色应用色块白字 */
   font-size: 11px;
   font-weight: 600;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);

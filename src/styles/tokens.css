@@ -57,6 +57,7 @@
   --tile-hover-shadow: none;
   --seg-thumb-shadow: none;
   --switch-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --slider-knob-bg: #ffffff;
   --island-drop-shadow: inset 0 0 0 1px var(--island-rim, var(--island-outline)), inset 0 1px 0 var(--island-top-sheen);
   --accent-ink: var(--accent);
   --fill-1: color-mix(in oklch, var(--text) 4%, transparent);
@@ -131,7 +132,7 @@
 
   --accent: oklch(68% 0.173 253.3);
   --accent-hover: oklch(73.5% 0.165 253.3);
-  --accent-ink: oklch(74% 0.155 253.3);
+  --accent-ink: oklch(78% 0.145 253.3);
   --accent-weak: oklch(68% 0.173 253.3 / 0.16);
   --accent-text: oklch(15% 0.018 258);
 
@@ -207,24 +208,24 @@
   --active: oklch(0% 0 0 / 0.076);
 
   --text: oklch(23.5% 0.006 258);
-  --text-2: oklch(49.2% 0.01 264);
-  --text-3: oklch(58% 0.009 264);
+  --text-2: oklch(45.5% 0.01 264);
+  --text-3: oklch(49.5% 0.01 264);
 
   --line: oklch(90.6% 0.0045 258);
   --line-strong: oklch(86.4% 0.006 258);
 
-  --accent: oklch(62.6% 0.205 254.9);
-  --accent-hover: oklch(56.5% 0.205 254.9);
-  --accent-ink: oklch(54% 0.187 255.6);
+  --accent: oklch(54% 0.195 255);
+  --accent-hover: oklch(48.5% 0.195 255);
+  --accent-ink: oklch(44.5% 0.188 255.6);
   --accent-weak: oklch(95.2% 0.022 252.9);
   --accent-text: #ffffff;
 
-  --danger: oklch(55% 0.19 24);
+  --danger: oklch(50.5% 0.195 22);
   --danger-weak: oklch(55% 0.19 24 / 0.11);
   --danger-text: #ffffff;
-  --warning: oklch(60% 0.16 68);
+  --warning: oklch(50.5% 0.155 62);
   --warning-weak: oklch(60% 0.16 68 / 0.12);
-  --success: #0f7657;
+  --success: #0b6e4f;
   --success-weak: oklch(50.5% 0.115 162 / 0.11);
   --pane-surface: var(--surface);
 

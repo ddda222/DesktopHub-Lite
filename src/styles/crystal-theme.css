@@ -85,20 +85,20 @@
   --line: rgba(15, 23, 42, 0.08);
   --line-strong: rgba(15, 23, 42, 0.15);
 
-  /* 清澈流晶蓝强调色 */
-  --accent: #3291ff;
-  --accent-hover: #1d7ff2;
-  --accent-ink: #1d4ed8;
-  --accent-weak: rgba(50, 145, 255, 0.12);
+  /* 清澈流晶蓝强调色（浅色光学底上白字/浅蓝底均保持 ≥4.5:1 高对比度） */
+  --accent: #1d6fe6;
+  --accent-hover: #155bc4;
+  --accent-ink: #1746b3;
+  --accent-weak: rgba(29, 111, 230, 0.11);
   --accent-text: #ffffff;
 
-  --danger: #e11d48;
-  --danger-weak: rgba(225, 29, 72, 0.1);
+  --danger: #be123c;
+  --danger-weak: rgba(190, 18, 60, 0.1);
   --danger-text: #ffffff;
-  --warning: #d97706;
-  --warning-weak: rgba(217, 119, 6, 0.12);
-  --success: #10b981;
-  --success-weak: rgba(16, 185, 129, 0.12);
+  --warning: #a15206;
+  --warning-weak: rgba(161, 82, 6, 0.12);
+  --success: #047857;
+  --success-weak: rgba(4, 120, 87, 0.11);
 
   --pop-bg: rgba(248, 251, 255, 0.94);
   --pop-border: rgba(15, 23, 42, 0.1);

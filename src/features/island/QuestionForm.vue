@@ -580,8 +580,17 @@ const showFooterPrimarySubmit = computed(() => {
 }
 
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.55;
   cursor: default;
+}
+
+.inline-send-btn:disabled,
+.submit-btn:disabled {
+  opacity: 1;
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+  color: var(--text-3);
+  cursor: not-allowed;
 }
 
 button:focus-visible {

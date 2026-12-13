@@ -691,7 +691,7 @@
 :root[data-theme='neon'] .audio-mixer .muted .mute,
 :root[data-theme='neon'] .audio-mixer .save-profile button,
 :root[data-theme='neon'] .translation-panel .primary {
-  background: linear-gradient(90deg, #ff2bd6, #7c3aed, #00f0ff);
+  background: linear-gradient(90deg, #b8199b, #6d28d9, #0e7490);
   color: #ffffff;
   border-color: #00f0ff;
   box-shadow: 0 0 14px rgba(255, 43, 214, 0.45);
@@ -876,7 +876,7 @@
 :root[data-theme='neon'] .ocr-panel .ocr-btn-primary:not(:disabled),
 :root[data-theme='neon'] .approval .allow:not(:disabled),
 :root[data-theme='neon'] .question-form .submit:not(:disabled) {
-  background: linear-gradient(90deg, #ff2bd6, #7c3aed, #00f0ff);
+  background: linear-gradient(90deg, #b8199b, #6d28d9, #0e7490);
   color: #ffffff;
   border-color: #00f0ff;
   box-shadow: 0 0 12px rgba(255, 43, 214, 0.42);

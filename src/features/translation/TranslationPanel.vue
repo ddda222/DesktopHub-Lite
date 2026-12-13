@@ -1482,7 +1482,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
   margin-top: 1px;
   border-radius: 6px;
   background: var(--accent-weak);
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   font-size: 11px;
   font-weight: 600;
 }
@@ -1677,7 +1677,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
 .ghost.copy {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   font-weight: 600;
   background: var(--accent-weak);
   border-color: var(--line-strong);

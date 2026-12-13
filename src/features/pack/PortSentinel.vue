@@ -680,7 +680,7 @@ onBeforeUnmount(() => {
 
 .op-confirm-danger:hover:not(:disabled) {
   background: var(--danger);
-  color: #ffffff;
+  color: var(--danger-text);
 }
 
 .op-confirm-cancel {

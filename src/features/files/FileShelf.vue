@@ -969,7 +969,7 @@ button:disabled { color: var(--text-3); cursor: default; }
   border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
   background: var(--accent-weak);
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
@@ -1068,21 +1068,21 @@ button:disabled { color: var(--text-3); cursor: default; }
 }
 
 .stack-glyph-box.kind-pdf {
-  background: color-mix(in srgb, var(--danger, #ef4444) 11%, var(--surface-3));
+  background: color-mix(in srgb, var(--danger, #ef4444) 8%, var(--surface-2));
   color: var(--danger, #ef4444);
 }
 .stack-glyph-box.kind-spreadsheet {
-  background: color-mix(in srgb, var(--success, #10b981) 11%, var(--surface-3));
+  background: color-mix(in srgb, var(--success, #10b981) 8%, var(--surface-2));
   color: var(--success, #10b981);
 }
 .stack-glyph-box.kind-docx,
 .stack-glyph-box.kind-text {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface-3));
-  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+  color: var(--accent-ink, var(--accent));
 }
 .stack-glyph-box.kind-archive,
 .stack-glyph-box.kind-folder {
-  background: color-mix(in srgb, var(--warning, #f59e0b) 13%, var(--surface-3));
+  background: color-mix(in srgb, var(--warning, #f59e0b) 9%, var(--surface-2));
   color: var(--warning, #f59e0b);
 }
 

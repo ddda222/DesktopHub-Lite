@@ -2007,7 +2007,7 @@ defineExpose({
   max-width: 100%;
   max-height: 100%;
   border-radius: 8px;
-  background: #000;
+  background: #000; /* theme-safe: 视频播放画布黑底 */
 }
 
 .ql-audio-card {

@@ -1874,7 +1874,7 @@ function openPackSettings(): void {
   color: var(--text);
 }
 .config-link.is-missing {
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
 }
 .config-summary {
   overflow: hidden;

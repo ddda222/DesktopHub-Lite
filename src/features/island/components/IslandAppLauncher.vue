@@ -623,7 +623,7 @@ defineExpose({ hideAppNameTip })
 
 :global(.island.variant-neon) .launcher-mode-btn.is-active {
   background: linear-gradient(90deg, rgba(255, 43, 214, 0.36), rgba(0, 240, 255, 0.24));
-  color: #ffffff;
+  color: var(--text);
   border-color: #00f0ff;
 }
 

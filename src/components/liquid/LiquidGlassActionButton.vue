@@ -454,8 +454,8 @@ function onClick(e: MouseEvent) {
   height: 32px;
   padding: 0 34px 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(29, 78, 216, 0.2);
-  background: linear-gradient(180deg, #429bff 0%, #2482f6 100%);
+  border: 1px solid rgba(29, 78, 216, 0.24);
+  background: linear-gradient(180deg, #2778eb 0%, #165ecc 100%);
   color: #ffffff;
   font-size: 12px;
   font-weight: 600;
@@ -486,7 +486,10 @@ function onClick(e: MouseEvent) {
 }
 
 .liquid-action-btn:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #4b576d;
   cursor: not-allowed;
 }
 

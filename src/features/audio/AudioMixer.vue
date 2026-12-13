@@ -554,9 +554,9 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .volume-control { --volume-fill:var(--accent); display:grid; grid-template-columns:minmax(0,1fr) minmax(48px,auto); align-items:center; gap:8px; padding-right:4px; }
 .volume-slider { appearance:none; -webkit-appearance:none; display:block; min-width:0; width:100%; height:24px; margin:0; padding:0; border:0; background:transparent; cursor:pointer; accent-color:var(--accent); }
 .volume-slider::-webkit-slider-runnable-track { height:4px; border-radius:999px; box-shadow:none; transition:height var(--dur-fast) var(--ease); background:linear-gradient(to right,var(--volume-fill) 0 var(--volume-progress),var(--fill-1) var(--volume-progress) 100%); }
-.volume-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; box-sizing:border-box; width:14px; height:14px; margin-top:-5px; border:0; transition:margin-top var(--dur-fast) var(--ease); border-radius:50%; background:#fff; box-shadow:0 1px 3px rgb(0 0 0 / .24); }
+.volume-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; box-sizing:border-box; width:14px; height:14px; margin-top:-5px; border:1px solid var(--line-strong); transition:margin-top var(--dur-fast) var(--ease); border-radius:50%; background:var(--slider-knob-bg); box-shadow:var(--switch-knob-shadow, 0 1px 3px rgb(0 0 0 / .24)); }
 .volume-slider::-moz-range-track { height:4px; border-radius:999px; box-shadow:none; transition:height var(--dur-fast) var(--ease); background:linear-gradient(to right,var(--volume-fill) 0 var(--volume-progress),var(--fill-1) var(--volume-progress) 100%); }
-.volume-slider::-moz-range-thumb { box-sizing:border-box; width:14px; height:14px; border:0; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgb(0 0 0 / .24); }
+.volume-slider::-moz-range-thumb { box-sizing:border-box; width:14px; height:14px; border:1px solid var(--line-strong); border-radius:50%; background:var(--slider-knob-bg); box-shadow:var(--switch-knob-shadow, 0 1px 3px rgb(0 0 0 / .24)); }
 .volume-slider:is(:hover,:active):not(:disabled)::-webkit-slider-runnable-track { height:6px; }
 .volume-slider:is(:hover,:active):not(:disabled)::-moz-range-track { height:6px; }
 .volume-slider:is(:hover,:active):not(:disabled)::-webkit-slider-thumb { margin-top:-4px; }

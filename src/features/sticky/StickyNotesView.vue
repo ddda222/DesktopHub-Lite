@@ -2167,14 +2167,14 @@ onBeforeUnmount(() => {
   padding-top: 3px;
   font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 400;
-  color: var(--text-3);
+  font-weight: 500;
+  color: var(--text-2);
   text-align: center;
   user-select: none;
 }
 
 .note-row.is-done .item-index {
-  opacity: 0.55;
+  color: var(--text-3);
 }
 
 .note-line .item-check {

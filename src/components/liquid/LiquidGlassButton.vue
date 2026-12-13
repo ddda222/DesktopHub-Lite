@@ -337,8 +337,8 @@ onBeforeUnmount(unmountGlass)
 }
 
 .lg-biz-btn.is-accent {
-  background: linear-gradient(180deg, #429bff 0%, #2482f6 100%);
-  border-color: rgba(29, 78, 216, 0.24);
+  background: linear-gradient(180deg, #2778eb 0%, #165ecc 100%);
+  border-color: rgba(29, 78, 216, 0.28);
   color: #ffffff;
 }
 
@@ -353,7 +353,10 @@ onBeforeUnmount(unmountGlass)
 }
 
 .lg-biz-btn:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #4b576d;
   cursor: not-allowed;
 }
 

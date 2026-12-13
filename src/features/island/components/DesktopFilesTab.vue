@@ -1501,7 +1501,7 @@ defineExpose({ refresh: loadDesktopFiles, closePreview })
   width: 100%;
   height: 264px;
   border: 0;
-  background: #ffffff;
+  background: #ffffff; /* theme-safe: PDF 纸张画布白底 */
 }
 
 .df-preview-state {

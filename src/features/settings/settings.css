@@ -10,10 +10,10 @@
   --w-line: rgba(255, 255, 255, 0.075);
   --w-line-strong: rgba(255, 255, 255, 0.13);
   --w-text: #eef0f4;
-  --w-text-2: #9ca3b0;
-  --w-text-3: #666d7c;
-  --w-accent: #4c8dff;
-  --w-accent-hover: #649dff;
+  --w-text-2: #a8b0be;
+  --w-text-3: #8a92a3;
+  --w-accent: #2563eb;
+  --w-accent-hover: #3b82f6;
   --w-accent-text: #ffffff;
   --w-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.26), 0 0 0 1px var(--w-line-strong);
   --w-accent-weak: color-mix(in oklch, var(--w-accent) 16%, transparent);
@@ -48,8 +48,8 @@
   --w-line: rgba(15, 23, 42, 0.075);
   --w-line-strong: rgba(15, 23, 42, 0.13);
   --w-text: #111827;
-  --w-text-2: #4b5563;
-  --w-text-3: #7d8594;
+  --w-text-2: #434d5d;
+  --w-text-3: #576071;
   --w-accent: #2563eb;
   --w-accent-hover: #1d4ed8;
   --w-accent-text: #ffffff;
@@ -85,8 +85,8 @@
   --w-line: rgba(255, 255, 255, 0.08);
   --w-line-strong: rgba(245, 158, 11, 0.22);
   --w-text: #f1f3f7;
-  --w-text-2: #a2aab8;
-  --w-text-3: #6c7484;
+  --w-text-2: #b0b8c7;
+  --w-text-3: #8b94a8;
   --w-accent: #f59e0b;
   --w-accent-hover: #fbbf24;
   --w-accent-text: #111318;
@@ -104,8 +104,8 @@
   --w-line: rgba(255, 255, 255, 0.09);
   --w-line-strong: rgba(255, 255, 255, 0.16);
   --w-text: #f1f5f2;
-  --w-text-2: #a5b4a9;
-  --w-text-3: #718176;
+  --w-text-2: #b2c2b6;
+  --w-text-3: #8fa396;
   --w-accent: #a3e635;
   --w-accent-hover: #bef264;
   --w-accent-text: #0f0d1a;
@@ -142,8 +142,8 @@
   --w-line: rgba(255, 255, 255, 0.085);
   --w-line-strong: rgba(244, 114, 182, 0.24);
   --w-text: #f5f2ff;
-  --w-text-2: #b5adc9;
-  --w-text-3: #7c7394;
+  --w-text-2: #c0b7d8;
+  --w-text-3: #9a8fb8;
   --w-accent: #f472b6;
   --w-accent-hover: #f9a8d4;
   --w-accent-text: #16091e;
@@ -159,10 +159,10 @@
   --w-line: rgba(15, 23, 42, 0.08);
   --w-line-strong: rgba(15, 23, 42, 0.14);
   --w-text: #141923;
-  --w-text-2: #4b5565;
-  --w-text-3: #748094;
-  --w-accent: #3291ff;
-  --w-accent-hover: #1d7ff2;
+  --w-text-2: #3d4757;
+  --w-text-3: #4b576d;
+  --w-accent: #1d6fe6;
+  --w-accent-hover: #155bc4;
   --w-accent-text: #ffffff;
   --w-thumb-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(15, 23, 42, 0.07), 0 2px 6px rgba(15, 23, 42, 0.08);
 }
@@ -614,7 +614,14 @@
 .settings-ui :is(button, input, select, summary) { touch-action: manipulation; }
 .settings-ui button:disabled,
 .settings-ui input:disabled,
-.settings-ui select:disabled { opacity: .5; cursor: not-allowed; }
+.settings-ui select:disabled { opacity: .62; cursor: not-allowed; }
+.settings-ui .btn-primary:disabled,
+.settings-ui .btn-accent:disabled {
+  opacity: 1;
+  background: var(--w-well);
+  color: var(--w-text-3);
+  border-color: var(--w-line-strong);
+}
 .settings-ui[data-input-modality='pointer'] :is(button, input, select, summary):focus-visible {
   outline: none;
   box-shadow: none;

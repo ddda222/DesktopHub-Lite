@@ -130,7 +130,7 @@ function toggle(): void {
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--w-accent, var(--accent)) 32%, transparent);
   background: color-mix(in srgb, var(--w-accent, var(--accent)) 12%, transparent);
-  color: var(--w-accent, var(--accent));
+  color: var(--accent-ink, var(--w-accent, var(--accent)));
   white-space: nowrap;
 }
 
