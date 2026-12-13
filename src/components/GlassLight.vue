@@ -37,10 +37,9 @@ onMounted(() => {
   let corner = parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
   let trim = true
-  let pointer: { clientX: number; clientY: number } | null = null
-  let pressPending = false
-  let targetX = .31, targetY = 1, targetEnergy = .34
-  let lightX = targetX, lightY = targetY, energy = targetEnergy
+  // 移除指针跟随边缘发光：静息能量保持 0（零常驻白边、零鼠标手电筒光斑），仅响应外部任务 signal 轻涟漪
+  let targetX = .5, targetY = 1, targetEnergy = 0
+  let lightX = targetX, lightY = targetY, energy = 0
   let tone = Number(props.lightSurface)
   let originX = .5, originY = 1
   let rippleStart = -Infinity
@@ -56,13 +55,15 @@ onMounted(() => {
     frame = previous = 0
     latestPaint = rippleStart = -Infinity
     trim = true
-    pressPending = false
-    pointer = null
-    targetEnergy = energy = .34
+    targetEnergy = energy = 0
     if (gl && !gl.isContextLost()) {
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
     }
+  }
+
+  function rippleAgeDone(now: number, start: number): boolean {
+    return (now - start) / 680 >= 1
   }
 
   function draw(now: number): void {
@@ -80,14 +81,12 @@ onMounted(() => {
     if (nextWidth !== element!.width) element!.width = nextWidth
     if (nextHeight !== element!.height) element!.height = nextHeight
     trim = false
-    if (pointer) {
-      const box = surface!.getBoundingClientRect()
-      if (box.width && box.height) {
-        targetX = Math.min(1, Math.max(0, (pointer.clientX - box.left) / box.width))
-        targetY = 1 - Math.min(1, Math.max(0, (pointer.clientY - box.top) / box.height))
-      }
-      pointer = null
-      if (pressPending) { originX = targetX; originY = targetY; rippleStart = now; pressPending = false }
+    if (rippleAgeDone(now, rippleStart) && targetEnergy === 0 && energy < .004) {
+      energy = 0
+      gl!.clearColor(0, 0, 0, 0)
+      gl!.clear(gl!.COLOR_BUFFER_BIT)
+      previous = 0
+      return
     }
     const follow = 1 - Math.exp(-Math.min(previous ? now - previous : 16, 64) / 52)
     lightX += (targetX - lightX) * follow
@@ -113,19 +112,6 @@ onMounted(() => {
   }
 
   const sync = () => { if (enabled()) schedule(); else pause() }
-  const follow = (event: PointerEvent) => {
-    if (!enabled() || !event.isPrimary) return
-    pointer = { clientX: event.clientX, clientY: event.clientY }
-    targetEnergy = 1
-    schedule()
-  }
-  const press = (event: PointerEvent) => {
-    if (!enabled() || !event.isPrimary || event.button !== 0) return
-    if (event.target instanceof Element && event.target.closest('.capsule, .collapse-action')) return
-    pressPending = true
-    follow(event)
-  }
-  const leave = () => { targetEnergy = .34; pointer = null; pressPending = false; schedule() }
   const restore = () => {
     if (disposed) return
     pass = createGlassPass(gl)
@@ -164,9 +150,6 @@ onMounted(() => {
   intersection.observe(element)
   media.addEventListener('change', sync)
   document.addEventListener('visibilitychange', sync)
-  surface.addEventListener('pointermove', follow, { passive: true })
-  surface.addEventListener('pointerdown', press, { passive: true, capture: true })
-  surface.addEventListener('pointerleave', leave)
   element.addEventListener('webglcontextlost', lost)
   element.addEventListener('webglcontextrestored', restore)
   dispose = () => {
@@ -176,9 +159,6 @@ onMounted(() => {
     stopActive(); stopTone(); stopQuality(); stopSignal()
     media.removeEventListener('change', sync)
     document.removeEventListener('visibilitychange', sync)
-    surface.removeEventListener('pointermove', follow)
-    surface.removeEventListener('pointerdown', press, true)
-    surface.removeEventListener('pointerleave', leave)
     element.removeEventListener('webglcontextlost', lost)
     element.removeEventListener('webglcontextrestored', restore)
     if (!gl.isContextLost()) {

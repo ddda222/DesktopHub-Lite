@@ -60,6 +60,8 @@ export interface UseIslandContextMenuOptions {
   topEarMetrics: ComputedRef<{ earLeft: number; earRight: number }>
   /** 面板目标高度（用于展开动画途中兜底，防止测到过渡瞬间极矮高度而压扁菜单）。 */
   visibleHeight: ComputedRef<number>
+  /** 顶壳目标高度（覆盖 floating / notch / split 三形态收起态扩高后的真实目标高度）。 */
+  topShellHeight: ComputedRef<number>
   /** split 卡片目标高度。 */
   splitCardHeight: ComputedRef<number>
   /** 顶壳目标宽度（用于收起态水平菜单随胶囊拓宽实时重定位）。 */
@@ -88,6 +90,8 @@ export interface UseIslandContextMenuOptions {
   cancelAppDrag: (clearLayers?: boolean) => void
   /** 展开后指针是否已离开过灵动岛。 */
   isLeftAfterExpand: () => boolean
+  /** 取消悬停自动展开定时器（防止收起态右键唤出菜单后被延迟悬停展开抢杀关闭）。 */
+  cancelHover: () => void
   /** 清除延迟离开计时器。 */
   clearLeaveTimer: () => void
   /** 当前是否处于编辑/锁定态。 */
@@ -120,6 +124,7 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     islandShape,
     topEarMetrics,
     visibleHeight,
+    topShellHeight,
     splitCardHeight,
     topShellWidth,
     page,
@@ -134,6 +139,7 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     isAppDragTracking,
     cancelAppDrag,
     isLeftAfterExpand,
+    cancelHover,
     clearLeaveTimer,
     editing,
     leave,
@@ -197,37 +203,51 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     const earL = (isNotch.value || (isSplit.value && host === 'top')) ? Math.ceil(topEarMetrics.value.earLeft) : 0
     const earR = (isNotch.value || (isSplit.value && host === 'top')) ? Math.ceil(topEarMetrics.value.earRight) : 0
     if (host === 'top') {
+      // floating 收起胶囊圆角较大，左右预留 10px 避开半圆弧顶；贴顶形态按实时耳翼内缩 8px
+      const sidePad = (!isNotch.value && !isSplit.value) ? 10 : 8
       return {
         top: 2,
-        right: earR + 6,
+        right: earR + sidePad,
         bottom: 2,
-        left: earL + 6
+        left: earL + sidePad
       }
     }
     return {
       top: host === 'panel' ? 6 : 8,
       right: earR + 8,
-      bottom: 22,
+      bottom: 16,
       left: earL + 8
     }
   }
 
-  function expectedHostDimensions(host: 'panel' | 'card' | 'top', hostRect: DOMRect): { width: number; height: number } {
+  function expectedHostDimensions(
+    host: 'panel' | 'card' | 'top',
+    hostRect: DOMRect,
+    mode: 'general' | 'app' = contextMenu.value.mode
+  ): { width: number; height: number } {
     if (host === 'top') {
+      if (!expanded.value) {
+        return {
+          width: topShellWidth.value,
+          height: topShellHeight.value
+        }
+      }
       return {
         width: Math.max(hostRect.width, topShellWidth.value),
-        height: Math.max(hostRect.height, expanded.value ? hostRect.height : visibleHeight.value)
+        height: hostRect.height
       }
     }
     if (host === 'card') {
+      const appMinCardH = mode === 'app' ? 240 : 0
       return {
         width: hostRect.width,
-        height: Math.max(hostRect.height, splitCardHeight.value)
+        height: Math.max(hostRect.height, splitCardHeight.value, appMinCardH)
       }
     }
+    const appMinPanelH = mode === 'app' && expanded.value ? 260 : 0
     return {
       width: Math.max(hostRect.width, topShellWidth.value),
-      height: Math.max(hostRect.height, expanded.value ? visibleHeight.value : hostRect.height)
+      height: Math.max(hostRect.height, expanded.value ? visibleHeight.value : hostRect.height, appMinPanelH)
     }
   }
 
@@ -239,7 +259,7 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     const panelRect = panelEl.getBoundingClientRect()
     const hostRect = hostEl.getBoundingClientRect()
     if (hostRect.width <= 0 || hostRect.height <= 0) return
-    const dims = expectedHostDimensions(contextMenu.value.host, hostRect)
+    const dims = expectedHostDimensions(contextMenu.value.host, hostRect, contextMenu.value.mode)
     const estimated = estimateContextMenuSize(contextMenu.value.mode, contextMenu.value.host)
     const measuredW = contextMenuEl.value?.offsetWidth || estimated.width
     const measuredH = contextMenuEl.value?.offsetHeight || estimated.height
@@ -252,14 +272,16 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
       menuHeight: measuredH,
       padding: contextMenuSafePadding(contextMenu.value.host)
     })
-    contextMenu.value.left = Math.round((hostRect.left - panelRect.left) + pos.left)
-    // 收起态水平紧凑菜单垂直居中落入胶囊内部，杜绝被 32–44px 胶囊裁切或挤出滚动条。
+    // 收起态全形态（floating / notch / split）下 topShell 目标宽度均与 panel 等宽（offset = 0），
+    // 禁止混入扩容瞬间旧窄胶囊在 split flex-center 容器中的瞬时居中差值，杜绝菜单偏右出界。
     if (contextMenu.value.host === 'top') {
-      const centeredTop = Math.max(2, Math.round((dims.height - measuredH) / 2))
-      contextMenu.value.top = Math.round((hostRect.top - panelRect.top) + centeredTop)
+      const centeredTop = Math.max(2, Math.floor((dims.height - measuredH) / 2))
+      contextMenu.value.left = Math.round(pos.left)
+      contextMenu.value.top = centeredTop
       contextMenu.value.maxWidth = pos.maxWidth
-      contextMenu.value.maxHeight = Math.max(32, Math.round(hostRect.height))
+      contextMenu.value.maxHeight = Math.max(36, Math.round(dims.height))
     } else {
+      contextMenu.value.left = Math.round((hostRect.left - panelRect.left) + pos.left)
       contextMenu.value.top = Math.round((hostRect.top - panelRect.top) + pos.top)
       contextMenu.value.maxWidth = pos.maxWidth
       contextMenu.value.maxHeight = pos.maxHeight
@@ -283,6 +305,8 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     }
     event.preventDefault()
     event.stopPropagation()
+    cancelHover()
+    clearLeaveTimer()
 
     const panelEl = panel.value
     if (!panelEl) return
@@ -312,8 +336,7 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     if (!hostEl) return
     const panelRect = panelEl.getBoundingClientRect()
     const hostRect = hostEl.getBoundingClientRect()
-    const dims = expectedHostDimensions(host, hostRect)
-    const anchorX = event.clientX - hostRect.left
+    const rawAnchorX = event.clientX - hostRect.left
     const anchorY = forcedAnchorY ?? (event.clientY - hostRect.top)
 
     const onAppsPage = expanded.value && host !== 'top' && page.value === 'applications' && !viewingMail.value && !viewingOrcaActivity.value && !ocrPanelOpen.value && !blockingApproval.value
@@ -323,6 +346,14 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
     const appId = tileEl?.dataset.appId ?? null
     const targetApp = appId ? state.apps.find(item => item.id === appId) ?? null : null
     const mode: 'general' | 'app' = targetApp ? 'app' : 'general'
+
+    // 先开启菜单标记使 useIslandLayout 立即计入 COMPACT_CONTEXT_MENU_MIN_WIDTH/HEIGHT 目标几何
+    contextMenu.value.open = true
+    const dims = expectedHostDimensions(host, hostRect, mode)
+    // 若收起胶囊因唤出菜单而对称拓宽，将点击锚点同步平移至新宽度坐标系，使菜单精准落在指针处
+    const anchorX = host === 'top' && dims.width > hostRect.width
+      ? rawAnchorX + (dims.width - hostRect.width) / 2
+      : rawAnchorX
 
     const estimated = estimateContextMenuSize(mode, host)
     const pos = computeContextMenuPosition({
@@ -334,8 +365,11 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
       menuHeight: estimated.height,
       padding: contextMenuSafePadding(host)
     })
+    const initialLeft = host === 'top'
+      ? Math.round(pos.left)
+      : Math.round((hostRect.left - panelRect.left) + pos.left)
     const initialTop = host === 'top'
-      ? Math.round((hostRect.top - panelRect.top) + Math.max(2, Math.round((hostRect.height - estimated.height) / 2)))
+      ? Math.max(2, Math.floor((dims.height - estimated.height) / 2))
       : Math.round((hostRect.top - panelRect.top) + pos.top)
     contextMenu.value = {
       open: true,
@@ -344,12 +378,15 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
       appId: targetApp?.id ?? null,
       anchorX,
       anchorY,
-      left: Math.round((hostRect.left - panelRect.left) + pos.left),
+      left: initialLeft,
       top: initialTop,
       maxWidth: pos.maxWidth,
-      maxHeight: host === 'top' ? Math.max(32, Math.round(hostRect.height)) : pos.maxHeight
+      maxHeight: host === 'top' ? Math.max(36, Math.round(dims.height)) : pos.maxHeight
     }
-    void nextTick(repositionContextMenu)
+    void nextTick(() => {
+      repositionContextMenu()
+      requestAnimationFrame(repositionContextMenu)
+    })
   }
 
   function handleContextOutsidePointerDown(event: PointerEvent): void {
@@ -468,7 +505,7 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
   watch(tucked, value => {
     if (value) closeContextMenu()
   })
-  watch([visibleHeight, splitCardHeight, topShellWidth], () => {
+  watch([visibleHeight, topShellHeight, splitCardHeight, topShellWidth], () => {
     if (contextMenu.value.open) {
       void nextTick(repositionContextMenu)
     }

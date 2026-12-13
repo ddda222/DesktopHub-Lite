@@ -168,10 +168,9 @@
   backdrop-filter: none;
   background-color: rgba(246, 250, 255, var(--crystal-collapsed-alpha, 0.78));
   box-shadow:
-    inset 0 0 0 1px rgba(15, 23, 42, 0.14),
-    inset 0 2px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -2px 0 rgba(125, 211, 252, 0.38),
-    inset 0 0 0 2px rgba(255, 255, 255, 0.82);
+    inset 0 0 0 1px rgba(15, 23, 42, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.68),
+    inset 0 -1px 0 rgba(125, 211, 252, 0.24);
 }
 
 :root[data-theme='crystal'] .island.shape-notch,
@@ -202,10 +201,9 @@
   backdrop-filter: none;
   background-color: rgba(248, 250, 254, var(--crystal-expanded-alpha, 0.94));
   box-shadow:
-    inset 0 0 0 1px rgba(15, 23, 42, 0.13),
-    inset 0 2px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -2px 0 rgba(125, 211, 252, 0.34),
-    inset 0 0 0 2px rgba(255, 255, 255, 0.78);
+    inset 0 0 0 1px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.64),
+    inset 0 -1px 0 rgba(125, 211, 252, 0.22);
 }
 
 /* 贴顶刘海（notch）外描边与双态底透度 SVG 填充（内折射亮边与实时光梯度由 LiquidSkin.vue 连续绘制） */
@@ -266,10 +264,9 @@
   backdrop-filter: none;
   background-color: rgba(248, 250, 254, var(--crystal-expanded-alpha, 0.94));
   box-shadow:
-    inset 0 0 0 1px rgba(15, 23, 42, 0.13),
-    inset 0 2px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -2px 0 rgba(125, 211, 252, 0.34),
-    inset 0 0 0 2px rgba(255, 255, 255, 0.78);
+    inset 0 0 0 1px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.64),
+    inset 0 -1px 0 rgba(125, 211, 252, 0.22);
 }
 
 /*
@@ -378,7 +375,13 @@
   text-shadow: 0 0.5px 2px rgba(255, 255, 255, 0.68);
 }
 
-/* 流晶 split 缩颈拉断（stretch）过渡期间，隐藏上下各自阴影与 SVG 壳体，交由统一 SDF 画布无缝绘制液态颈部融汇 */
+/* 流晶 split 缩颈拉断（stretch）与交接覆盖（covering）期间，隐藏上下各自阴影与 CSS 降级底，交由统一 SDF 画布无缝绘制，杜绝任何交接帧白闪 */
+:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership > .liquid-skin,
+:root[data-theme='crystal'] .island.shape-split .is-split-card > .liquid-skin,
+:root[data-theme='crystal'] .island.shape-split .is-split-card > .island-crystal-caustic {
+  transition: opacity 180ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+
 :root[data-theme='crystal'] .island.shape-split.is-crystal-split-stretching .island-top-shell.is-mothership > .liquid-skin,
 :root[data-theme='crystal'] .island.shape-split.is-crystal-split-stretching .is-split-card > .liquid-skin,
 :root[data-theme='crystal'] .island.shape-split.is-crystal-split-stretching .is-split-card > .island-crystal-caustic {
@@ -386,9 +389,10 @@
   transition: none !important;
 }
 
-:root[data-theme='crystal'] .island.shape-split.is-crystal-split-stretching .is-split-card,
-:root[data-theme='crystal'] .island.shape-split.is-crystal-split-stretching .island-top-shell.is-mothership {
+:root[data-theme='crystal'] .island.shape-split:is(.is-crystal-split-stretching, .is-crystal-split-covering) .is-split-card,
+:root[data-theme='crystal'] .island.shape-split:is(.is-crystal-split-stretching, .is-crystal-split-covering) .island-top-shell.is-mothership {
   background: transparent !important;
+  background-image: none !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -416,19 +420,10 @@
   opacity: calc(var(--crystal-expanded-alpha, 0.94) * 0.56);
 }
 
-:root[data-theme='crystal'] .island .crystal-pointer-sheen {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(
-    96px 52px at var(--crystal-mx, 50%) var(--crystal-my, 24%),
-    rgba(255, 255, 255, 0.58) 0%,
-    rgba(186, 230, 253, 0.2) 48%,
-    transparent 76%
-  );
-  transition: opacity 220ms ease;
+/* 暗底下收敛丝纸焦散层不透明度，避免亮白高光压底或展开瞬间亮度跳变 */
+:root[data-theme='crystal'] .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] > .island-crystal-caustic,
+:root[data-theme='crystal'] .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark'] > .island-crystal-caustic {
+  opacity: 0.22 !important;
 }
 
 :root[data-theme='crystal'] .island.tucked {
@@ -649,18 +644,37 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
-/* 右键浮层菜单：清透液态玻璃（替代死白 0.96 实底） */
+/* 右键浮层菜单：亮底采用柔和清透浅底配深墨高对比字；暗底采用沉稳深烟熏底配柔和浅字，彻底根治暗底闪白与白字叠浅灰底 */
 :root[data-theme='crystal'] .island .island-ctx-menu {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(242, 248, 255, 0.68) 100%);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border-color: rgba(255, 255, 255, 0.84);
-  color: #141923;
+  background: linear-gradient(180deg, rgba(248, 251, 255, 0.94) 0%, rgba(238, 245, 255, 0.92) 100%);
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1px 0 rgba(15, 23, 42, 0.05),
-    0 0 0 1px rgba(15, 23, 42, 0.075),
-    0 12px 28px rgba(15, 23, 42, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 10px 26px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-head {
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-section-label {
+  color: #475569;
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-sep {
+  background: rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-item,
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-cat-btn {
+  color: #1e293b;
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-item svg {
+  color: #475569;
 }
 
 :root[data-theme='crystal'] .island .island-ctx-menu.is-compact-top {
@@ -672,7 +686,7 @@
   background: transparent;
   border: 0;
   box-shadow: none;
-  padding: 2px;
+  padding: 1px;
 }
 
 :root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-top-group.lg-biz-group.is-crystal .island-ctx-item {
@@ -682,6 +696,11 @@
 :root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-item:hover,
 :root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-cat-btn:hover {
   background: rgba(50, 145, 255, 0.12);
+  border-color: rgba(50, 145, 255, 0.22);
+  color: #0f172a;
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-item:hover svg {
   color: #0f172a;
 }
 
@@ -689,6 +708,91 @@
 :root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-item.is-active {
   background: rgba(50, 145, 255, 0.16);
   color: #1d4ed8;
+}
+
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-cat-btn.is-current svg,
+:root[data-theme='crystal'] .island .island-ctx-menu .island-ctx-item.is-active svg {
+  color: #1d4ed8;
+}
+
+/* 流晶暗底右键菜单（覆盖收起态紧凑胶囊与展开态面板/应用菜单，沉稳深色底 + 1px 微光暗边 + 高对比柔和文字图标） */
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) {
+  background: linear-gradient(180deg, rgba(22, 27, 38, 0.96) 0%, rgba(16, 20, 30, 0.97) 100%);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f1f5f9;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 28px rgba(0, 0, 0, 0.48);
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) .island-ctx-head {
+  color: #f8fafc;
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) .island-ctx-section-label {
+  color: #94a3b8;
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) .island-ctx-sep {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) :is(.island-ctx-item, .island-ctx-cat-btn) {
+  color: #e2e8f0;
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) .island-ctx-item svg {
+  color: #94a3b8;
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) :is(.island-ctx-item:hover, .island-ctx-cat-btn:hover) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) .island-ctx-item:hover svg {
+  color: #f8fafc;
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) :is(.island-ctx-cat-btn.is-current, .island-ctx-item.is-active) {
+  background: rgba(59, 130, 246, 0.26);
+  border-color: rgba(96, 165, 250, 0.32);
+  color: #bfdbfe;
+}
+
+:root[data-theme='crystal'] :is(
+  .island .island-ctx-menu[data-crystal-backdrop-tone='dark'],
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'] .island-ctx-menu
+) :is(.island-ctx-cat-btn.is-current svg, .island-ctx-item.is-active svg) {
+  color: #93c5fd;
 }
 
 /* 灵动岛右侧工具组（LiquidGlassButtonGroup）数学同心全圆胶囊按钮 + 紧凑保宽（严守 75% tightPack 预算） */
@@ -1272,40 +1376,57 @@
   --success: #34d399;
   --success-weak: rgba(52, 211, 153, 0.22);
 
-  --pop-bg: rgba(22, 28, 40, 0.92);
-  --pop-border: rgba(255, 255, 255, 0.2);
-  --island-rim: rgba(255, 255, 255, 0.3);
-  --island-top-sheen: rgba(255, 255, 255, 0.34);
+  --pop-bg: rgba(20, 25, 36, 0.96);
+  --pop-border: rgba(255, 255, 255, 0.14);
+  --island-rim: rgba(255, 255, 255, 0.14);
+  --island-top-sheen: rgba(255, 255, 255, 0.12);
   --seg-thumb-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    0 0 0 1px rgba(255, 255, 255, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 0 0 1px rgba(255, 255, 255, 0.16),
     0 2px 8px rgba(0, 0, 0, 0.26);
 
   color: #f8fafc;
-  transition: color 180ms ease;
 }
 
-/* 壳体 SVG 外描边与 WebGL 降级深烟熏底 */
+/* 壳体 SVG 外描边与内折射环：暗底下彻底关闭第二道亮白内环，外边降为 1px 低透明度细微暗边 */
 :root[data-theme='crystal'] .island.shape-notch[data-crystal-backdrop-tone='dark'] .liquid-skin .skin-stroke,
 :root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-crystal-backdrop-tone='dark'] .liquid-skin .skin-stroke,
 :root[data-theme='crystal'] .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark'] .liquid-skin .skin-stroke {
-  stroke: rgba(255, 255, 255, 0.28);
+  stroke: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) > .liquid-skin .crystal-inner-rim {
+  opacity: 0 !important;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) > .liquid-skin .sheen {
+  opacity: 0.16;
 }
 
 :root[data-theme='crystal'] .island.shape-notch[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]) .liquid-skin .skin-fill,
 :root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]) .liquid-skin .skin-fill {
-  fill: rgba(22, 28, 40, 0.86) !important;
+  fill: rgba(20, 25, 36, 0.9) !important;
 }
 
 :root[data-theme='crystal'] .island[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]).shape-floating:not(.tucked),
+:root[data-theme='crystal'] .island-hit-area.desktop .island[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]).shape-floating:not(.tucked),
 :root[data-theme='crystal'] .island.shape-floating.variant-standard.expanded[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]),
-:root[data-theme='crystal'] .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]) {
-  background-color: rgba(22, 28, 40, calc(0.56 + var(--crystal-acrylic-alpha, 0.36) * 0.36));
-  background-image: linear-gradient(180deg, rgba(36, 46, 66, 0.36) 0%, rgba(16, 22, 34, 0.28) 100%);
+:root[data-theme='crystal'] .island-hit-area.desktop .island.shape-floating.variant-standard.expanded[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]),
+:root[data-theme='crystal'] .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]),
+:root[data-theme='crystal'] .island-hit-area.desktop .island.shape-split.variant-standard .is-split-card[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]) {
+  background-color: rgba(20, 25, 36, calc(0.64 + var(--crystal-acrylic-alpha, 0.36) * 0.28));
+  background-image: linear-gradient(180deg, rgba(30, 38, 54, 0.32) 0%, rgba(15, 20, 30, 0.28) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
-    0 12px 28px rgba(0, 0, 0, 0.34);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 12px 28px rgba(0, 0, 0, 0.36);
 }
 
 :root[data-theme='crystal'] :is(
@@ -1367,10 +1488,10 @@
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
 ) .capsule-orca-accounts .orca-account-chip {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
   color: #f8fafc;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: none;
 }
 
 :root[data-theme='crystal'] :is(
@@ -2613,7 +2734,18 @@
   color: #1d4ed8;
 }
 
-/* —— 应用方块：默认透明，悬停/聚焦才浮现薄玻璃光晕（移除整片实心方块） —— */
+/* —— 应用方块：默认透明，利用图标间富余横向空间合理放宽文本标签可用宽度，解决 4 字过早硬截断 —— */
+:root[data-theme='crystal'] .island .app-grid.with-names {
+  --app-cell-size: 68px;
+  --app-gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  grid-auto-rows: 56px;
+}
+
+:root[data-theme='crystal'] .island .app-grid.with-names .app-tile {
+  padding: 4px 2px;
+}
+
 :root[data-theme='crystal'] .island .app-tile {
   background: transparent;
   border-color: transparent;

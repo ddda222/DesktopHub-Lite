@@ -591,10 +591,10 @@ const breathRimPath = computed(() => (contours.value.isNotch ? contours.value.st
         <stop offset="100%" :stop-color="crystalFillStops.botColor" :stop-opacity="crystalFillStops.bot" />
       </linearGradient>
       <linearGradient v-if="showCrystalOptics" :id="crystalRimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stop-color="#ffffff" :stop-opacity="contours.isNotch ? '0.32' : '0.96'" />
-        <stop offset="45%" stop-color="#ffffff" stop-opacity="0.72" />
-        <stop offset="86%" stop-color="#e0f2fe" stop-opacity="0.82" />
-        <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.54" />
+        <stop offset="0%" stop-color="#ffffff" :stop-opacity="contours.isNotch ? '0.22' : '0.52'" />
+        <stop offset="45%" stop-color="#ffffff" stop-opacity="0.38" />
+        <stop offset="86%" stop-color="#e0f2fe" stop-opacity="0.44" />
+        <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.32" />
       </linearGradient>
     </defs>
 

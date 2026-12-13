@@ -226,6 +226,8 @@ export interface UseIslandGeometryOptions {
   resetDismissStateAfterMotion: () => void
   /** 立即清理拉条视觉状态。 */
   clearDismissVisual: () => void
+  /** 查询右键菜单是否打开（收起态或矮面板弹出右键菜单引起外壳保底扩容时立即同步到位，杜绝过渡期菜单被 overflow:hidden 裁切）。 */
+  isContextMenuOpen?: () => boolean
 }
 
 /**
@@ -324,7 +326,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     setDirectJumpActive,
     expand,
     resetDismissStateAfterMotion,
-    clearDismissVisual
+    clearDismissVisual,
+    isContextMenuOpen
   } = options
 
   /** split 模式闭合动画期间保持悬浮卡片可见，待滑回母舰下方后再隐藏。 */
@@ -1199,14 +1202,16 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     splitCardTween?.kill()
     splitCardTween = null
 
-    const bypassMotion = shouldBypassShellMotion({
-      isDesktop,
-      tucked: tucked.value,
-      reducedMotion: motionReduced.value,
-      wasExpanded: false,
-      expanded: expanded.value,
-      closingFromExpanded: closingFromExpanded.value
-    })
+    const bypassMotion =
+      (!expandToggled && !tucked.value && Boolean(isContextMenuOpen?.())) ||
+      shouldBypassShellMotion({
+        isDesktop,
+        tucked: tucked.value,
+        reducedMotion: motionReduced.value,
+        wasExpanded: false,
+        expanded: expanded.value,
+        closingFromExpanded: closingFromExpanded.value
+      })
 
     if (isSplit.value) {
       const topEl = topShellEl.value

@@ -75,6 +75,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 过渡进行中状态变化（true 时宿主挂起上下两块静态 LiquidGlassCard，由本统一 SDF 画布绘制）。 */
   'animating-change': [value: boolean]
+  /** 拉伸画布托底覆盖期（含物理运动期 + 结算交接淡出期），期间宿主压制 CSS 降级底色杜绝交接闪白。 */
+  'covering-change': [value: boolean]
   /** 展开或收起物理过程彻底结算完成（收起完成时宿主据此隐藏 splitCardVisible）。 */
   settled: [expanded: boolean]
 }>()
@@ -82,6 +84,7 @@ const emit = defineEmits<{
 const canvasRef = useTemplateRef<HTMLCanvasElement>('canvasEl')
 const shadowRef = useTemplateRef<HTMLElement>('shadowEl')
 const isAnimating = ref(false)
+const isCovering = ref(false)
 
 /** 根据动效节奏微调官网 `GOOEY` 参数，既保留原味缩颈拉断物理，又清晰区分 5 套节奏。 */
 const stretchTune = computed(() => {
@@ -155,6 +158,12 @@ function setAnimating(next: boolean): void {
   if (isAnimating.value === next) return
   isAnimating.value = next
   emit('animating-change', next)
+}
+
+function setCovering(next: boolean): void {
+  if (isCovering.value === next) return
+  isCovering.value = next
+  emit('covering-change', next)
 }
 
 function mountStretch(): void {
@@ -280,6 +289,7 @@ function mountStretch(): void {
         canvas.style.opacity = ''
         // 淡出期间若又开始了新过渡，画布已被引擎接管，不能清空。
         if (gen !== transitionGen || running) return
+        setCovering(false)
         ctx.clearRect(0, 0, canvas.width, canvas.height)
         if (view) {
           view.dirty = true
@@ -300,16 +310,17 @@ function mountStretch(): void {
     joined = wasJoined = false
     pushed = snapped = finalOpen
     contentOut = finalOpen ? 1 : 0
-    clearCardContentVisual()
     const gen = ++transitionGen
-    // 先恢复上下静态 LiquidGlassCard（suspended=false 触发重绘），再按 beginHandoff 的两段式淡出画布：
-    // 上一版同帧 clearRect 会留下 2~3 帧「顶卡残影/空窗」，再上一版直接把过渡材质瞬间换成静止材质，
-    // 会造成单帧整壳掉档（实测卡片亮度 146.9→103.6、顶栏 170.6→142.4 且不再回弹）；
-    // 上一版 200ms 同时交叉淡化会因两层半透明叠加在结算瞬间「塌陷」（顶栏掉 29 luma）。
-    // 现在先让静止玻璃在画布底下淡入、再单独淡出画布，亮度全程单调，无单帧掉档。
+    // 收起完成时先通知宿主将 splitCardVisible 置 false（加上 .is-split-hidden），再清理卡片 clipPath 与恢复静态顶卡，杜绝收尾帧卡片裸露闪现
+    if (!finalOpen) {
+      emit('settled', false)
+    }
+    clearCardContentVisual()
     setAnimating(false)
     beginHandoff(gen)
-    emit('settled', finalOpen)
+    if (finalOpen) {
+      emit('settled', true)
+    }
   }
 
   const shouldSkipEl = (el: Element): boolean => {
@@ -514,8 +525,8 @@ function mountStretch(): void {
 
       const isAurora = Boolean(props.auroraMode)
       const isDesktopRefract = Boolean(props.desktopBackdropMode)
-      const topDark = isDesktopRefract && props.topTone === 'dark'
-      const cardDark = isDesktopRefract && props.cardTone === 'dark'
+      const topDark = props.topTone === 'dark'
+      const cardDark = props.cardTone === 'dark'
       const darkTintRgb: Rgb = [26 / 255, 31 / 255, 42 / 255]
       const topTintColor: Rgb = topDark ? darkTintRgb : [1, 1, 1]
       const cardTintColor: Rgb = cardDark ? darkTintRgb : [1, 1, 1]
@@ -577,7 +588,7 @@ function mountStretch(): void {
             blur: blurPx,
             bendCurve: 12,
             bendDepth: 0.7,
-            borderAlpha: clamp((cardDark ? 0.56 : 0.74) * specular, 0.1, 0.95),
+            borderAlpha: cardDark ? clamp(0.16 * specular, 0.06, 0.24) : clamp(0.56 * specular, 0.1, 0.78),
             borderWidth: 0.95,
             color: cardTintColor,
             saturation: 1.5,
@@ -588,25 +599,25 @@ function mountStretch(): void {
         shadow: 0.04,
         shadowSoftness: 24,
         shadowOffset: 10,
-        strength: Math.max(0.28 * specular, 0.05),
+        strength: Math.max(0.22 * specular, 0.04),
         color: topTintColor,
         surface,
         edgeClear: 0.2,
         border: [1, 1, 1],
-        borderAlpha: clamp((topDark ? 0.56 : 0.78) * specular, 0.12, 0.96),
+        borderAlpha: topDark ? clamp(0.16 * specular, 0.06, 0.24) : clamp(0.56 * specular, 0.12, 0.78),
         borderWidth: 1.0,
         outline: {
           color: topDark ? [1, 1, 1] : [15 / 255, 23 / 255, 42 / 255],
-          alpha: topDark ? 0.16 : 0.14,
+          alpha: topDark ? 0.07 : 0.12,
           width: 1.0,
         },
         cursorLight: false,
         pointerLight: false,
         tune: {
-          rim: 0.92 * specular,
-          fresnel: 0.56 * specular,
-          inner: 0.16,
-          reflection: 0.52 * specular,
+          rim: (topDark || cardDark ? 0.24 : 0.72) * specular,
+          fresnel: (topDark || cardDark ? 0.18 : 0.46) * specular,
+          inner: topDark || cardDark ? 0.08 : 0.14,
+          reflection: (topDark || cardDark ? 0.2 : 0.48) * specular,
           caustic: 0.28 * clamp(glassOptics.caustic, 0, 2.2),
           mirror: 0.42 * clamp(glassOptics.mirror, 0, 2),
           bendCurve: 10,
@@ -632,26 +643,47 @@ function mountStretch(): void {
             : undefined,
         refraction: {
           paint: (back) => {
-            if (isDesktopRefract && isDesktop && hasDesktopBackdropFrame()) {
-              paintDesktopBackdropRegion(
-                back,
-                { left: L, top: T, width: W, height: H },
-                0,
-                0,
-                W,
-                H,
-                0,
-                0,
-              )
+            if (isDesktopRefract && (isDesktop || topDark || cardDark)) {
+              if (isDesktop && hasDesktopBackdropFrame()) {
+                paintDesktopBackdropRegion(
+                  back,
+                  { left: L, top: T, width: W, height: H },
+                  0,
+                  0,
+                  W,
+                  H,
+                  0,
+                  0,
+                  topDark || cardDark,
+                )
+              } else {
+                paintDesktopBackdropRegion(
+                  back,
+                  { left: L, top: T, width: W, height: H },
+                  0,
+                  0,
+                  W,
+                  H,
+                  0,
+                  0,
+                  topDark || cardDark,
+                )
+              }
               return true
             }
             if (isAurora) {
-              // 彩光折射模式同源底层柔彩光斑：与静态 LiquidGlassCard 完全无缝衔接，彻底消除收起态胶囊先闪纯白再切回彩光流晶的跳变
+              // 彩光折射模式同源底层柔彩光斑（支持深/浅双极性基底）：与静态 LiquidGlassCard 完全无缝衔接，零闪白跳变
               const alpha = clamp(props.auroraIntensity ?? glassOptics.auroraIntensity, 0, 1)
               const baseGrad = back.createLinearGradient(0, 0, W, H)
-              baseGrad.addColorStop(0, '#f7faff')
-              baseGrad.addColorStop(0.5, '#f3f6fc')
-              baseGrad.addColorStop(1, '#f8f5fb')
+              if (topDark || cardDark) {
+                baseGrad.addColorStop(0, '#121723')
+                baseGrad.addColorStop(0.5, '#0f1420')
+                baseGrad.addColorStop(1, '#141322')
+              } else {
+                baseGrad.addColorStop(0, '#f7faff')
+                baseGrad.addColorStop(0.5, '#f3f6fc')
+                baseGrad.addColorStop(1, '#f8f5fb')
+              }
               back.fillStyle = baseGrad
               back.fillRect(0, 0, W, H)
               if (alpha > 0.01) {
@@ -774,9 +806,11 @@ function mountStretch(): void {
       contentOut = 1
       lastStickOutPx = props.cardShellEl?.offsetHeight || 240
     }
-    // 半途反向：完整继承当前位移与速度，由同一弹簧自然掉头，绝不硬改速度。
+    // 半途反向：完整继承当前位移与速度，由同一弹簧自然掉头；第 0 帧即刻挂起静态壳体并进入托底覆盖，消除等待首次 rAF drawn() 的空窗闪白帧
     running = true
     hasPainted = false
+    setCovering(true)
+    setAnimating(true)
     glassView.dirty = true
     glassView.repaint = true
     e.wake()
@@ -793,6 +827,7 @@ function mountStretch(): void {
     triggerGoalFn = null
     clearCardContentVisual()
     setAnimating(false)
+    setCovering(false)
     e.remove(glassView)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     view = null

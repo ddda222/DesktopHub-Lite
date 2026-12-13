@@ -40,9 +40,12 @@ export const MAX_EXPANDED_PANEL_HEIGHT = 604
 /** 打包副条（.capsule-pack-strip）真实固定 CSS 占用高度（28px + 4px 下边距），低缩放下严禁低于此值。 */
 export const PACK_STRIP_MIN_HEIGHT = 32
 
-/** 收起态水平紧凑右键菜单的最小容纳宽高（含左右 6px 安全边距与上下 2px 安全边距）。 */
-export const COMPACT_CONTEXT_MENU_MIN_WIDTH = 244
-export const COMPACT_CONTEXT_MENU_MIN_HEIGHT = 34
+/** 收起态水平紧凑右键菜单的最小容纳宽高（含悬浮胶囊半圆弧安全内边距与全主题边框余量，确保零裁边零裁角）。 */
+export const COMPACT_CONTEXT_MENU_MIN_WIDTH = 264
+export const COMPACT_CONTEXT_MENU_MIN_HEIGHT = 40
+
+/** 展开态启动台应用右键菜单激活期间的最小正文高度预算（确保 1~2 行矮应用卡片下 3 行双列分类仍完整展开、零滚动腰斩）。 */
+export const APP_CONTEXT_MENU_MIN_BODY_HEIGHT = 208
 
 /** 顶栏功能分区元数据（统一 7 项主导航，与 Alt+1~7 快捷键顺序一致）。 */
 export const ISLAND_SECTIONS: ReadonlyArray<{
@@ -176,6 +179,8 @@ export interface UseIslandLayoutOptions {
   orbitActive: ComputedRef<boolean>
   /** 灵动岛右键菜单是否打开（用于收起态水平菜单宽度兜底，避免 HRGN 裁切）。 */
   isContextMenuOpen?: () => boolean
+  /** 展开态应用右键菜单是否打开（用于矮应用面板按分类菜单最小高度保底扩容，防止末行分类被滚动边缘腰斩）。 */
+  isAppContextMenuOpen?: () => boolean
   /** 获取方案 A 避让滑行舞台最小宽度（通过 getter 解耦 useCursorDodge 初始化顺序）。 */
   getDodgeStageMinWidth: () => number
   /** 获取方案 A 当前有效避让偏移量。 */
@@ -231,6 +236,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     telemetryStyle,
     orbitActive,
     isContextMenuOpen,
+    isAppContextMenuOpen,
     getDodgeStageMinWidth,
     getEffectiveDodgeOffsetPx,
     isDodgeVisualActive
@@ -571,10 +577,14 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const collapsedContextMenuMinHeight = computed(() =>
     !expanded.value && !tucked.value && isContextMenuOpen?.() ? COMPACT_CONTEXT_MENU_MIN_HEIGHT : 0
   )
+  /** 展开态应用右键菜单正文最小高度：保证矮应用面板弹出分类菜单时不挤压分类网格导致末行腰斩。 */
+  const appContextMenuMinBodyHeight = computed(() =>
+    expanded.value && !blockingApproval.value && isAppContextMenuOpen?.() ? APP_CONTEXT_MENU_MIN_BODY_HEIGHT : 0
+  )
   const rawExpandedHeight = computed(() => {
     // pixel 主题 .island-content 自带 2px 边框 + 10px 内边距（纵向共 +24px），剪贴板固定 420px 时需计入防止底部翻页栏被裁切。
     const clipboardExtra = onClipboardList.value && variant.value === 'pixel' ? 24 : 0
-    const bodyHeight = onClipboardList.value ? 420 + clipboardExtra : contentHeight.value
+    const bodyHeight = Math.max(onClipboardList.value ? 420 + clipboardExtra : contentHeight.value, appContextMenuMinBodyHeight.value)
     const headerHeight = blockingApproval.value ? 0 : chromeHeight.value
     const effectiveMainHeight = islandNavLayout.value === 'rail' && !blockingApproval.value
       ? Math.max(headerHeight + activeAttentionHeight.value + bodyHeight, railMinHeight.value)
@@ -595,7 +605,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const topPad = variant.value === 'pixel' ? 10 : 12
     // blueprint 底部需为尺寸标注线（h - 22）与收起拉条（h - 15）留足 32px，其余主题留 22px 保证拉条与剪贴板分页零重叠。
     const bottomPad = variant.value === 'blueprint' ? 32 : 22
-    const bodyHeight = onClipboardList.value ? 420 : contentHeight.value
+    const bodyHeight = Math.max(onClipboardList.value ? 420 : contentHeight.value, appContextMenuMinBodyHeight.value)
     const effectiveBodyHeight = islandNavLayout.value === 'rail' && !blockingApproval.value
       ? Math.max(activeAttentionHeight.value + bodyHeight, railMinHeight.value)
       : activeAttentionHeight.value + bodyHeight

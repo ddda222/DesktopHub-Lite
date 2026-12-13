@@ -17,6 +17,8 @@ defineProps<{
   contextMenuCategories: ReadonlyArray<ContextMenuCategoryItem>
   keepCapsuleVisible: boolean
   normalizedAppCategoryId: (app: HubApp) => string
+  /** 流晶主题当前菜单所处宿主的自适应背景明暗极性（确保 split 分离态与暗底 100% 精准着色）。 */
+  crystalBackdropTone?: 'light' | 'dark'
   /** 同步绑定自绘右键菜单 DOM 引用，供边界夹紧、外部点击与滚轮关闭检测使用。 */
   bindContextMenuEl: (el: HTMLElement | null) => void
 }>()
@@ -35,6 +37,7 @@ const emit = defineEmits<{
     v-if="!tucked && contextMenu.open"
     :ref="el => bindContextMenuEl(el as HTMLElement | null)"
     class="island-ctx-menu"
+    :data-crystal-backdrop-tone="crystalBackdropTone"
     :class="{
       'is-app-menu': contextMenu.mode === 'app' && !!contextMenuApp,
       'is-compact-top': contextMenu.host === 'top'

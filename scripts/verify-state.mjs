@@ -2589,10 +2589,12 @@ await test('P1-3/P1-4/P1-10/P2-1/P2-11：长卡片可滚动、75% 缩放下限�
   assert.ok(!geomSrc.includes('Math.min(478, height)'), 'measureContent 不应硬封顶 478px 阻断 needsOuterScroll')
   assert.ok(geomSrc.includes('if (height) contentHeight.value = height'), 'measureContent 应保留真实内容高度')
   assert.ok(layoutSrc.includes('MAX_EXPANDED_PANEL_HEIGHT') && layoutSrc.includes('Math.min(MAX_EXPANDED_PANEL_HEIGHT, window.screen.availHeight - 60)'))
-  // P1-4：75% 缩放下 PackStrip 高度下限 >= 32px，收起态紧凑右键菜单宽高下限 >= 244x34px
+  // P1-4：75% 缩放下 PackStrip 高度下限 >= 32px，收起态紧凑右键菜单宽高下限 >= 264x40px（防半圆角裁角与上下裁边）
   assert.ok(layoutSrc.includes('PACK_STRIP_MIN_HEIGHT = 32'))
-  assert.ok(layoutSrc.includes('COMPACT_CONTEXT_MENU_MIN_WIDTH = 244'))
-  assert.ok(layoutSrc.includes('COMPACT_CONTEXT_MENU_MIN_HEIGHT = 34'))
+  const minWMatch = layoutSrc.match(/COMPACT_CONTEXT_MENU_MIN_WIDTH\s*=\s*(\d+)/)
+  const minHMatch = layoutSrc.match(/COMPACT_CONTEXT_MENU_MIN_HEIGHT\s*=\s*(\d+)/)
+  assert.ok(minWMatch && Number(minWMatch[1]) >= 264, 'COMPACT_CONTEXT_MENU_MIN_WIDTH 应 >= 264')
+  assert.ok(minHMatch && Number(minHMatch[1]) >= 40, 'COMPACT_CONTEXT_MENU_MIN_HEIGHT 应 >= 40')
   assert.ok(layoutSrc.includes('Math.max(PACK_STRIP_MIN_HEIGHT, Math.round(PACK_STRIP_MIN_HEIGHT * scale.value))'))
   // P1-10：watch(islandShape) 与 runShellResize 通过 skipNextShellTween 协同避免同轮冲突补间误采 HRGN
   assert.ok(geomSrc.includes('let skipNextShellTween = false'))

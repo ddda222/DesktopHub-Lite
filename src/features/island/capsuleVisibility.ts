@@ -88,10 +88,10 @@ export function estimateContextMenuSize(
   host: 'panel' | 'card' | 'top'
 ): { width: number; height: number } {
   if (mode === 'app') {
-    return { width: 204, height: 248 }
+    return { width: 196, height: 204 }
   }
   if (host === 'top') {
-    return { width: 196, height: 32 }
+    return { width: 196, height: 30 }
   }
   return { width: 152, height: 74 }
 }

@@ -175,16 +175,23 @@ function paintAuroraBackdrop(
   padBottom: number,
   intensity: number,
   phase: number,
+  darkMode = false,
 ): void {
   const totalW = w + 2 * padX + spareX
   const totalH = h + effPadTop + padBottom
   const a = clamp(intensity, 0, 1)
 
-  // 1. 100% 实底亮瓷白基底（杜绝背后窗口文字穿透重影）
+  // 1. 按当前明暗极性选择实底基底（暗底深邃烟熏，亮底洁净瓷白，杜绝背后窗口穿透重影或暗底闪白）
   const baseGrad = back.createLinearGradient(-padX, -effPadTop, w + padX, h + padBottom)
-  baseGrad.addColorStop(0, '#f7faff')
-  baseGrad.addColorStop(0.5, '#f3f6fc')
-  baseGrad.addColorStop(1, '#f8f5fb')
+  if (darkMode) {
+    baseGrad.addColorStop(0, '#121723')
+    baseGrad.addColorStop(0.5, '#0f1420')
+    baseGrad.addColorStop(1, '#141322')
+  } else {
+    baseGrad.addColorStop(0, '#f7faff')
+    baseGrad.addColorStop(0.5, '#f3f6fc')
+    baseGrad.addColorStop(1, '#f8f5fb')
+  }
   back.fillStyle = baseGrad
   back.fillRect(-padX, -effPadTop, totalW, totalH)
 
@@ -267,20 +274,22 @@ function paintAuroraBackdrop(
     back.stroke()
     back.restore()
 
-    // 3. 中央洁净柔白保护晕：保证收起胶囊与展开列表正文锐利可读
-    const centerVeil = back.createRadialGradient(
-      w * 0.5,
-      h * 0.5,
-      Math.min(w, h) * 0.08,
-      w * 0.5,
-      h * 0.5,
-      Math.max(w, h) * 0.56,
-    )
-    centerVeil.addColorStop(0, 'rgba(255, 255, 255, 0.44)')
-    centerVeil.addColorStop(0.62, 'rgba(255, 255, 255, 0.16)')
-    centerVeil.addColorStop(1, 'rgba(255, 255, 255, 0)')
-    back.fillStyle = centerVeil
-    back.fillRect(-padX, -effPadTop, totalW, totalH)
+    // 3. 中央洁净保护晕：仅在亮底叠加柔白晕，暗底绝不加中央白光斑
+    if (!darkMode) {
+      const centerVeil = back.createRadialGradient(
+        w * 0.5,
+        h * 0.5,
+        Math.min(w, h) * 0.08,
+        w * 0.5,
+        h * 0.5,
+        Math.max(w, h) * 0.56,
+      )
+      centerVeil.addColorStop(0, 'rgba(255, 255, 255, 0.44)')
+      centerVeil.addColorStop(0.62, 'rgba(255, 255, 255, 0.16)')
+      centerVeil.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      back.fillStyle = centerVeil
+      back.fillRect(-padX, -effPadTop, totalW, totalH)
+    }
   }
 }
 
@@ -391,6 +400,9 @@ function mountCard(): void {
 
   const engine: GlassEngine | null = getGlassEngine()
   if (!engine) return
+
+  // WebGL2 引擎可用时挂载第 0 帧即标记宿主就绪，杜绝等待异步 rAF drawn() 期间闪现 CSS 降级亮白实底
+  host.dataset.glassCardReady = ''
 
   let w = 0
   let h = 0
@@ -585,15 +597,15 @@ function mountCard(): void {
         ? (props.desktopBackdropMode ? CARD_DEFAULTS.darkDesktopColor : CARD_DEFAULTS.darkColor)
         : [1, 1, 1]
 
-      // 真玻璃外沿：贴顶刘海关闭 WebGL 矩形四周白边，避免在 y = 0 留下一条贯穿顶部的白线（由 LiquidSkin 开放顶边单路径描绘）。
+      // 真玻璃外沿：贴顶刘海关闭 WebGL 矩形四周白边；暗底收敛为 1px 低透明度细微暗边，严禁在黑底上产生刺眼粗亮大白框。
       const borderCol: Rgb = [1, 1, 1]
       const borderAlpha = props.notchAnchor
         ? 0
         : darkGlass
-          ? clamp(0.54 * specular * (desk ? 1.1 : 1), 0, 0.92)
-          : clamp(0.76 * specular * (desk ? 1.06 : 1), 0, 0.96)
+          ? clamp(0.16 * specular, 0.06, 0.24)
+          : clamp(0.56 * specular * (desk ? 1.04 : 1), 0, 0.78)
       const outlineCol: Rgb = darkGlass ? [255 / 255, 255 / 255, 255 / 255] : [15 / 255, 23 / 255, 42 / 255]
-      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? (desk ? 0.19 : 16 / 100) : desk ? 0.12 : 0.11
+      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? 0.07 : desk ? 0.12 : 0.11
 
       // 当极柔通透调低收起底透度时，在安全高对比区间（0.82~1.0）内同步轻柔调节玻璃面通透感；
       // 桌面折射模式已由 WebGL2 真实穿透纹理 + tintCover 合成透明质感，保持 layerEl 不透明度为 1 以确保锐利内高光边。
@@ -636,11 +648,11 @@ function mountCard(): void {
         cursorLight: false,
         pointerLight: !props.surfaceOnly,
         tune: {
-          rim: 0.92 * specular * (desk ? 1.16 : 1),
+          rim: (darkGlass ? 0.24 : 0.72) * specular,
           rimWidth: 1,
-          fresnel: 0.56 * specular * (desk ? 1.1 : 1),
-          inner: 0.16,
-          reflection: 0.54 * specular * (desk ? 1.08 : 1),
+          fresnel: (darkGlass ? 0.18 : 0.46) * specular,
+          inner: darkGlass ? 0.08 : 0.14,
+          reflection: (darkGlass ? 0.2 : 0.48) * specular,
           caustic: 0.28 * caustic,
           mirror: 0.45 * mirror,
           bendCurve,
@@ -680,8 +692,8 @@ function mountCard(): void {
               const phaseBucket =
                 props.live && !reducedMotion.value ? Math.floor(performance.now() / 42) : 0
               const phase = props.live && !reducedMotion.value ? phaseBucket * 0.018 : 0.65
-              const auroraKey = `aurora:${target.width}:${target.height}:${w}:${h}:${auroraLevel.toFixed(3)}:${tintCover.toFixed(3)}:${opt.refract.toFixed(1)}:${opt.dispersion.toFixed(3)}:${opt.cardFrost.toFixed(2)}:${phaseBucket}`
-              paintAuroraBackdrop(back, padX, effPadTop, w, h, spareX, padBottom, auroraLevel, phase)
+              const auroraKey = `aurora:${darkGlass ? 'd' : 'l'}:${target.width}:${target.height}:${w}:${h}:${auroraLevel.toFixed(3)}:${tintCover.toFixed(3)}:${opt.refract.toFixed(1)}:${opt.dispersion.toFixed(3)}:${opt.cardFrost.toFixed(2)}:${phaseBucket}`
+              paintAuroraBackdrop(back, padX, effPadTop, w, h, spareX, padBottom, auroraLevel, phase, darkGlass)
               const changed = auroraKey !== page.read
               page.read = auroraKey
               return changed
@@ -703,6 +715,7 @@ function mountCard(): void {
                 h,
                 spareX,
                 padBottom,
+                darkGlass,
               )
               const changed = deskKey !== page.read
               page.read = deskKey

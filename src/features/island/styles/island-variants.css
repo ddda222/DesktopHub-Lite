@@ -115,7 +115,8 @@
   border-radius: 5px;
 }
 .island.telemetry .orca-account-chip { border-radius: 6px; font-family: var(--font-mono); }
-.island.telemetry .island-ctx-menu {
+.island.telemetry .island-ctx-menu,
+.island.telemetry .island-ctx-menu.is-compact-top {
   border-radius: 7px;
   border-color: rgba(109, 182, 255, .34);
   background: var(--surface);
@@ -277,7 +278,8 @@
   border-color: rgba(245, 158, 11, .28);
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
 }
-.island.variant-mecha .island-ctx-menu {
+.island.variant-mecha .island-ctx-menu,
+.island.variant-mecha .island-ctx-menu.is-compact-top {
   border-radius: 2px;
   border: 1px solid rgba(245, 158, 11, .52);
   background: #14171f;
@@ -489,6 +491,11 @@
   background: #2b2742;
   box-shadow: 3px 3px 0 #0f0d1a;
   font-family: var(--font-mono);
+}
+.island.variant-pixel .island-ctx-menu.is-compact-top {
+  border-radius: 0;
+  padding: 2px;
+  box-shadow: none;
 }
 .island.variant-pixel .island-ctx-head { color: #facc15; }
 .island.variant-pixel .island-ctx-section-label { color: #a3e635; }

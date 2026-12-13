@@ -534,15 +534,21 @@ export function paintDesktopBackdropRegion(
   h: number,
   spareX: number,
   padBottom: number,
+  darkFallback = false,
 ): boolean {
   const totalW = w + 2 * padX + spareX
   const totalH = h + effPadTop + padBottom
   const frameCanvas = frameState.canvas
   if (!hasDesktopBackdropFrame() || !frameCanvas) {
-    // 首帧尚未到达或平台降级时，绘制温和亮冰雾底保底，绝不闪黑或刺眼白块
+    // 首帧尚未到达或平台降级时，严格按当前明暗极性保底：暗底绘深烟熏基底，绝不在暗色桌面上闪出亮白块
     const grad = back.createLinearGradient(-padX, -effPadTop, w + padX, h + padBottom)
-    grad.addColorStop(0, '#eef4fb')
-    grad.addColorStop(1, '#e6eef8')
+    if (darkFallback) {
+      grad.addColorStop(0, '#141924')
+      grad.addColorStop(1, '#0f141e')
+    } else {
+      grad.addColorStop(0, '#eef4fb')
+      grad.addColorStop(1, '#e6eef8')
+    }
     back.fillStyle = grad
     back.fillRect(-padX, -effPadTop, totalW, totalH)
     return false
@@ -683,7 +689,22 @@ export function kickDesktopBackdropCapture(): void {
   }
 }
 
-/** 彻底停止穿透抓帧循环并释放 Rust 放大镜后台线程（CPU 归 0%）。 */
+/** 暂停穿透抓帧轮询并释放放大镜后台线程（CPU 归 0%），但保留最后一帧桌面缓存供细线唤醒零白闪复用。 */
+export function pauseDesktopBackdropLoop(): void {
+  const wasActive = loopActive
+  loopActive = false
+  loopSessionId += 1
+  activeOptions = null
+  if (loopTimer !== null) {
+    clearTimeout(loopTimer)
+    loopTimer = null
+  }
+  if (isDesktop && wasActive) {
+    void invokeHost<boolean>('set_crystal_backdrop_capture', { enabled: false }).catch(() => {})
+  }
+}
+
+/** 彻底停止穿透抓帧循环、清空帧缓存并释放 Rust 放大镜后台线程（CPU 归 0%）。 */
 export function stopDesktopBackdropLoop(): void {
   const wasActive = loopActive
   loopActive = false

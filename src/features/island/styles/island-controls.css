@@ -760,7 +760,7 @@
   padding: 4px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   overflow: visible;
   border-radius: 12px;
   border: 1px solid var(--line-strong);
@@ -768,10 +768,12 @@
   color: var(--text);
   box-shadow: 0 10px 28px rgb(0 0 0 / .34), inset 0 1px 0 var(--island-top-sheen);
 }
+/* 应用右键菜单外层严禁产生滚动条，仅由内层分类区按可用高度弹性承接，彻底消除双竖滚动条与末尾分类项半行腰斩 */
 .island .island-ctx-menu.is-app-menu {
   min-width: 184px;
   width: 196px;
-  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-y: hidden;
   overscroll-behavior: contain;
 }
 .island .island-ctx-menu.is-compact-top {
@@ -780,24 +782,26 @@
   flex-direction: row;
   flex-wrap: nowrap;
   align-items: center;
-  padding: 4px 4px;
-  gap: 4px;
+  padding: 2px 3px;
+  gap: 2px;
   overflow: visible;
-  border-radius: 8px;
+  border-radius: 999px;
 }
 .island .island-ctx-menu.is-compact-top .island-ctx-item {
   width: auto;
   min-height: 24px;
-  padding: 4px 8px;
+  padding: 3px 8px;
   gap: 4px;
+  border-radius: 999px;
   font-size: 12px;
   line-height: 1;
   white-space: nowrap;
 }
 .island .island-ctx-head {
   flex: none;
-  padding: 4px 8px 4px;
+  padding: 2px 6px 1px;
   font-size: 12px;
+  line-height: 1.25;
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
@@ -806,17 +810,21 @@
 }
 .island .island-ctx-section-label {
   flex: none;
-  padding: 4px 8px 4px;
+  padding: 1px 6px;
   font-size: 11px;
+  line-height: 1.2;
   font-weight: 600;
   color: var(--text-3);
 }
 .island .island-ctx-cats {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 112px;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 2px 3px;
+  padding-block: 0;
+  scroll-padding-block: 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -824,7 +832,7 @@
 }
 .island .island-ctx-sep {
   height: 1px;
-  margin: 4px 4px;
+  margin: 1px 4px;
   background: var(--line);
   flex: none;
 }
@@ -835,8 +843,8 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
+  min-height: 26px;
+  padding: 3px 8px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
@@ -848,10 +856,18 @@
   box-shadow: none;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
+.island .island-ctx-menu.is-app-menu .island-ctx-item {
+  min-height: 24px;
+  padding: 2px 8px;
+  line-height: 1.2;
+}
 .island .island-ctx-menu .island-ctx-cat-btn {
   justify-content: space-between;
-  min-height: 26px;
+  min-height: 22px;
+  padding: 2px 6px;
+  gap: 4px;
   font-size: 12px;
+  line-height: 1.2;
 }
 .island .island-ctx-cat-name {
   min-width: 0;
@@ -880,6 +896,9 @@
   color: var(--text);
 }
 .island .app-grid:hover, .island .app-grid:focus-within { scrollbar-color: var(--line-strong) transparent; }
+/* 右键菜单激活期间隐去底层应用网格滚动条，杜绝菜单与背后网格同时亮出双竖滚动条 */
+.island.has-ctx-menu .app-grid { scrollbar-color: transparent transparent !important; }
+.island.has-ctx-menu .app-grid::-webkit-scrollbar-thumb { background: transparent !important; }
 .island .app-tile img, .island .fallback { flex: none; width: var(--app-icon-size); height: var(--app-icon-size); object-fit: contain; }
 .island .app-tile img {
   border-radius: var(--r-chip, 6px);
@@ -1353,11 +1372,14 @@
 .island.variant-standard .signal-pill[aria-pressed='true'] { background: var(--accent-weak); color: var(--accent-ink, var(--accent)); font-weight: 600; border-color: transparent; box-shadow: none; }
 .island.variant-standard .island-ctx-menu {
   border-radius: var(--r-card, 10px);
-  background: var(--tile-surface);
-  border-color: transparent;
-  box-shadow: var(--card-shadow);
+  background: var(--pop-bg, var(--surface));
+  border-color: var(--line-strong);
+  box-shadow: var(--pop-shadow, 0 10px 28px rgb(0 0 0 / 0.28));
 }
-.island.variant-standard .island-ctx-menu .island-ctx-item,
+.island.variant-standard .island-ctx-menu.is-compact-top {
+  border-radius: 999px;
+}
+.island.variant-standard .island-ctx-menu:not(.is-compact-top) .island-ctx-item,
 .island.variant-standard .island-ctx-menu .island-ctx-cat-btn {
   border-radius: var(--r-chip, 6px);
 }

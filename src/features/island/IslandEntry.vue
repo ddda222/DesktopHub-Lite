@@ -47,7 +47,7 @@ import {
 import { useNotificationPulse } from './composables/useNotificationPulse'
 import { useCapsuleTelemetry } from './composables/useCapsuleTelemetry'
 import { useOrcaAccounts } from './composables/useOrcaAccounts'
-import { CLEAR_RESTING_LAYER_PROPS, useIslandLayout } from './composables/useIslandLayout'
+import { CLEAR_RESTING_LAYER_PROPS, SPLIT_GAP, useIslandLayout } from './composables/useIslandLayout'
 import { useCursorDodge } from './composables/useCursorDodge'
 import { useIslandContextMenu } from './composables/useIslandContextMenu'
 import { useAppDragReorder } from './composables/useAppDragReorder'
@@ -74,8 +74,10 @@ import {
   clampBackdropToneContentRect,
   clampBackdropToneSampleRect,
   desktopBackdropRevision,
+  hasDesktopBackdropFrame,
   kickDesktopBackdropCapture,
   notifyDesktopBackdropToneChanged,
+  pauseDesktopBackdropLoop,
   resolveBackdropToneWithHysteresis,
   stabilizeBackdropCaptureRect,
   sampleDesktopBackdropLuma,
@@ -173,9 +175,10 @@ const crystalBackdropMode = computed(() => glassOptics.glassBackdropMode)
 const isCrystalCaustic = computed(() => isCrystal.value && crystalBackdropMode.value === 'caustic')
 const isCrystalAurora = computed(() => isCrystal.value && crystalBackdropMode.value === 'aurora')
 const isCrystalAcrylic = computed(() => isCrystal.value && crystalBackdropMode.value === 'acrylic')
-/** 桌面折射自适应背景明暗极性（floating/notch 共用 topTone；split 顶栏与下卡独立采样，跨亮暗交界双双清晰）。 */
-const crystalTopBackdropTone = ref<CrystalBackdropTone>('light')
-const crystalCardBackdropTone = ref<CrystalBackdropTone>('light')
+/** 桌面折射自适应背景明暗极性（冷启动无抓帧缓存时若系统为暗色则默认以 dark 起步，杜绝首帧闪白）。 */
+const initialCrystalTone: CrystalBackdropTone = isDesktop && systemDark.matches ? 'dark' : 'light'
+const crystalTopBackdropTone = ref<CrystalBackdropTone>(initialCrystalTone)
+const crystalCardBackdropTone = ref<CrystalBackdropTone>(initialCrystalTone)
 const glassPalette = computed(() => GLASS_PALETTE_MAP[variant.value])
 
 // 邮件、快捷动作、应用筛选与待答队列状态
@@ -516,6 +519,7 @@ const liquidChargeActive = computed(() =>
 
 /** 提前声明右键菜单展开标记，消除 useIslandLayout 与 useIslandContextMenu 间的初始化先后顺序依赖。 */
 const contextMenuOpen = ref(false)
+const appContextMenuOpen = ref(false)
 const layout = useIslandLayout({
   isDesktop, variant, telemetry, appearance: capsule.appearance,
   expanded, tucked, motionReduced, geometryMoving, closingFromExpanded, availableWidth, page, paneDir,
@@ -531,6 +535,7 @@ const layout = useIslandLayout({
   telemetryPrefs: capsule.telemetryPrefs, telemetryReadout: capsule.telemetryReadout,
   telemetryStyle: capsule.telemetryStyle, orbitActive: capsule.orbitActive,
   isContextMenuOpen: () => contextMenuOpen.value,
+  isAppContextMenuOpen: () => appContextMenuOpen.value,
   getDodgeStageMinWidth: () => dodgeStageMinWidth.value,
   getEffectiveDodgeOffsetPx: () => dodge.effectiveDodgeOffsetPx.value,
   isDodgeVisualActive: () => dodge.dodgeVisualActive.value
@@ -633,10 +638,15 @@ const crystalSplitStretchActive = computed(() =>
 )
 /** 缩颈拉断物理进行中时挂起上下两块静态 GlassCard，交由单一 SDF 融汇画布零重影绘制。 */
 const crystalSplitStretching = ref(false)
+/** 缩颈拉断画布托底覆盖期（含物理运动期 + 结算交接淡出期），期间压制壳体 CSS 降级底色防闪白。 */
+const crystalSplitCovering = ref(false)
 /** 流晶一体壳层主 WebGL2 LiquidGlassCard 实例引用，供单弹簧倾泻生长逐帧零滞后同步。 */
 const mainGlassCardRef = ref<{ repaint: (forceSnapshot?: boolean) => void; syncFrame: () => void } | null>(null)
 watch(crystalSplitStretchActive, active => {
-  if (!active) crystalSplitStretching.value = false
+  if (!active) {
+    crystalSplitStretching.value = false
+    crystalSplitCovering.value = false
+  }
 })
 /** 仅在流晶「纯净丝纸」模式展开且未收线时挂载丝纸焦散水光微层；收起态/细线态/其余模式彻底卸载，0% GPU 占用。 */
 const showCrystalExpandedCaustic = computed(() => isCrystalCaustic.value && expanded.value && !tucked.value)
@@ -654,30 +664,7 @@ const crystalNotchClipPath = computed(() => {
     strokeInset: 0.5,
   }).fillPath
 })
-/** 流晶默认态克制游标追光（纯 CSS 径向光斑，0 WebGL Context，离开即隐）。 */
-const crystalPointer = ref({ x: 50, y: 24, lit: false })
-function onCrystalPointerMove(event: PointerEvent): void {
-  interaction.trackPointerSpeed(event)
-  if (!isCrystal.value || motionReduced.value || tucked.value) return
-  const host = (isSplit.value ? topShellEl.value : panel.value) ?? panel.value
-  if (!host) return
-  const rect = host.getBoundingClientRect()
-  if (rect.width < 8 || rect.height < 8) return
-  const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100))
-  const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100))
-  crystalPointer.value = { x, y, lit: true }
-}
-function onCrystalMouseLeave(): void {
-  if (crystalPointer.value.lit) {
-    crystalPointer.value = { ...crystalPointer.value, lit: false }
-  }
-  interaction.onMouseLeave()
-}
-const crystalSheenStyle = computed(() => ({
-  '--crystal-mx': `${crystalPointer.value.x.toFixed(1)}%`,
-  '--crystal-my': `${crystalPointer.value.y.toFixed(1)}%`,
-  opacity: crystalPointer.value.lit ? '1' : '0',
-}))
+// 已按视觉规范彻底拔除未经要求的鼠标跟随径向发光光斑（crystal-pointer-sheen），保持面板纯净克制。
 /** 当前指针悬停的主导航项，供 dock 旁侧文字槽与 rail 顶部标题位做无气泡原位轻预览。 */
 const hoveredNavSection = ref<IslandSectionValue | null>(null)
 watch([expanded, islandNavLayout], ([isOpen]) => {
@@ -716,7 +703,7 @@ layout.initViewportSize()
 const ctx = useIslandContextMenu({
   isDesktop, element, panel, topShellEl, cardShellEl, expanded, tucked, hovering, keepCapsuleVisible,
   isNotch, isSplit, islandShape, topEarMetrics,
-  visibleHeight: effectiveVisibleHeight, splitCardHeight: layout.splitCardHeight, topShellWidth,
+  visibleHeight: effectiveVisibleHeight, topShellHeight: effectiveTopShellHeight, splitCardHeight: layout.splitCardHeight, topShellWidth,
   page, appSearch,
   blockingApproval, viewingMail, viewingOrcaActivity, ocrPanelOpen,
   peripheralDevices: capsule.peripheralDevices, orcaStatus: capsule.orcaStatus,
@@ -724,15 +711,21 @@ const ctx = useIslandContextMenu({
   isAppDragTracking: () => drag.appDrag.value.tracking,
   cancelAppDrag: clearLayers => drag.cancelAppDrag(clearLayers),
   isLeftAfterExpand: () => interaction.leftAfterExpand,
+  cancelHover: () => interaction.cancelHover(),
   clearLeaveTimer: () => interaction.clearLeaveTimer(),
   editing: () => interaction.editing(),
   leave: () => interaction.leave(),
   showFeedback: (...args) => capsule.showFeedback(...args),
   isDisposed: () => disposed
 })
-watch(() => ctx.contextMenu.value.open, open => {
-  contextMenuOpen.value = open
-}, { immediate: true })
+watch(
+  () => [ctx.contextMenu.value.open, ctx.contextMenu.value.mode] as const,
+  ([open, mode]) => {
+    contextMenuOpen.value = open
+    appContextMenuOpen.value = open && mode === 'app'
+  },
+  { immediate: true, flush: 'sync' }
+)
 
 const drag = useAppDragReorder({
   appGridEl, cardShellEl, expanded, page, viewingMail, viewingOrcaActivity, ocrPanelOpen, blockingApproval,
@@ -803,7 +796,8 @@ const geometry = useIslandGeometry({
   setDirectJumpActive: value => { interaction.directJumpActive = value },
   expand: interaction.expand,
   resetDismissStateAfterMotion: interaction.resetDismissStateAfterMotion,
-  clearDismissVisual: interaction.clearDismissVisual
+  clearDismissVisual: interaction.clearDismissVisual,
+  isContextMenuOpen: () => ctx.contextMenu.value.open
 })
 const { splitCardVisible } = geometry
 dodge.startDodgeContextSync()
@@ -892,29 +886,39 @@ function resolveCrystalCaptureRegion(): DesktopBackdropRect | null {
     if (r.bottom > bottom) bottom = r.bottom
   }
   if (!Number.isFinite(left) || right - left < 8 || bottom - top < 8) return null
-  // 抓帧高度恒定覆盖展开态最大包络（不随矮页收缩），切高页时底部像素早已在帧内就绪，
-  // 避免新撑出的底部区域在等下一帧 Rust 回传的 100~250ms 里露出宿主浅色底。
+  // 横向同时预包络展开态目标宽度（居中扩展），使从窄胶囊展开瞬间左右新扩区域的桌面像素与极性早已就绪
+  const rawW = right - left
+  const targetW = Math.max(rawW, layout.expandedOuterWidth.value)
+  const centerX = (left + right) / 2
+  const availW = window.innerWidth > 0 ? window.innerWidth : (window.screen?.availWidth ?? Number.POSITIVE_INFINITY)
+  const paddedLeft = Math.max(0, Math.min(left, centerX - targetW / 2))
+  const paddedRight = Math.min(availW, Math.max(right, centerX + targetW / 2))
+  // 抓帧高度恒定覆盖展开态最大包络（不随矮页收缩），切高页或分体下拉时底部像素早已在帧内就绪
   return stabilizeBackdropCaptureRect(
-    { left, top, width: right - left, height: bottom - top },
+    { left: paddedLeft, top, width: Math.max(8, paddedRight - paddedLeft), height: bottom - top },
     CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
     window.screen?.availHeight ?? Number.POSITIVE_INFINITY,
   )
 }
 
 // 仅在「流晶」主题且选择「桌面折射」模式、且灵动岛可见未收线时启动路线 1B Magnification API 穿透抓帧；
-// 切离主题/模式、收线隐藏或卸载时立即释放放大镜后台线程（0% CPU，绝不调用旧版整窗 DWM Acrylic）。
+// 细线休眠仅暂停轮询保留最后一帧（杜绝唤醒展开首帧闪白），切离主题/模式或卸载时彻底清空并释放后台线程。
 watch(
   [isCrystal, () => glassOptics.glassBackdropMode, tucked, barWindowVisible],
   ([crystal, mode, isTucked, winVisible]) => {
     if (!isDesktop) return
-    const active = crystal && mode === 'acrylic' && !isTucked && winVisible
-    if (active) {
+    const wantsAcrylic = crystal && mode === 'acrylic'
+    if (!wantsAcrylic) {
+      stopDesktopBackdropLoop()
+      return
+    }
+    if (!isTucked && winVisible) {
       startDesktopBackdropLoop({
         getRegion: resolveCrystalCaptureRegion,
         isHighRate: () => expanded.value || geometryMoving.value || pageSwitching.value || crystalSplitStretching.value,
       })
     } else {
-      stopDesktopBackdropLoop()
+      pauseDesktopBackdropLoop()
     }
   },
   { immediate: true }
@@ -927,7 +931,7 @@ watch(
  * 只按顶带判定会得到 light 极性，深色正文压在深色玻璃上几乎不可读。两条带都锚定宿主顶部
  * 的固定区间（0~96 / 96~336），页面高度变化不会把新的明暗区域拉进采样，极性依旧稳定。
  */
-function sampleToneLuma(rect: DOMRect | null | undefined): number | null {
+function sampleToneLuma(rect: DesktopBackdropRect | DOMRect | null | undefined): number | null {
   if (!rect || rect.width < 8 || rect.height < 8) return null
   const contentLuma = sampleDesktopBackdropLuma(clampBackdropToneContentRect(rect))
   if (contentLuma !== null) return contentLuma
@@ -936,28 +940,77 @@ function sampleToneLuma(rect: DOMRect | null | undefined): number | null {
 
 /** 采样当前桌面折射帧背后区域亮度并按滞回阈值更新顶栏/下卡各自明暗极性（耗时 < 0.02ms）。 */
 function syncCrystalBackdropTone(): void {
-  const enabled = isDesktop && isCrystalAcrylic.value && !tucked.value && barWindowVisible.value
-  let nextTop: CrystalBackdropTone = 'light'
-  let nextCard: CrystalBackdropTone = 'light'
+  if (!isCrystal.value) return
+  const rootOverride = document.documentElement.dataset.crystalPreviewTone
+  if (rootOverride === 'dark' || rootOverride === 'light') {
+    if (rootOverride !== crystalTopBackdropTone.value || rootOverride !== crystalCardBackdropTone.value) {
+      crystalTopBackdropTone.value = rootOverride
+      crystalCardBackdropTone.value = rootOverride
+      notifyDesktopBackdropToneChanged()
+    }
+    return
+  }
 
-  if (enabled) {
-    if (isSplit.value) {
-      const topLuma = sampleToneLuma(topShellEl.value?.getBoundingClientRect())
-      nextTop = resolveBackdropToneWithHysteresis(topLuma, crystalTopBackdropTone.value, true)
+  if (!isDesktop) {
+    const previewDark = isCrystalAcrylic.value && Boolean(panel.value?.closest('.preview.dark'))
+    const webTone: CrystalBackdropTone = previewDark ? 'dark' : 'light'
+    if (webTone !== crystalTopBackdropTone.value || webTone !== crystalCardBackdropTone.value) {
+      crystalTopBackdropTone.value = webTone
+      crystalCardBackdropTone.value = webTone
+      notifyDesktopBackdropToneChanged()
+    }
+    return
+  }
 
-      const cardVisible = splitCardVisible.value && cardShellEl.value && !cardShellEl.value.classList.contains('is-split-hidden')
-      const cardRect = cardVisible ? cardShellEl.value?.getBoundingClientRect() : null
-      if (cardRect && cardRect.width >= 8 && cardRect.height >= 8) {
-        const cardLuma = sampleToneLuma(cardRect)
-        nextCard = resolveBackdropToneWithHysteresis(cardLuma, crystalCardBackdropTone.value, true)
-      } else {
-        nextCard = nextTop
+  if (!isCrystalAcrylic.value) {
+    if (crystalTopBackdropTone.value !== 'light' || crystalCardBackdropTone.value !== 'light') {
+      crystalTopBackdropTone.value = 'light'
+      crystalCardBackdropTone.value = 'light'
+      notifyDesktopBackdropToneChanged()
+    }
+    return
+  }
+
+  // 细线休眠或尚未回传首帧期间保留上一已知明暗极性，严禁回退 light 造成唤醒展开首帧白闪
+  if (tucked.value || !barWindowVisible.value || !hasDesktopBackdropFrame()) {
+    return
+  }
+
+  let nextTop: CrystalBackdropTone = crystalTopBackdropTone.value
+  let nextCard: CrystalBackdropTone = crystalCardBackdropTone.value
+
+  if (isSplit.value) {
+    const topRect = topShellEl.value?.getBoundingClientRect() ?? null
+    const topLuma = sampleToneLuma(topRect)
+    nextTop = resolveBackdropToneWithHysteresis(topLuma, crystalTopBackdropTone.value, true)
+
+    const cardVisible = splitCardVisible.value && cardShellEl.value && !cardShellEl.value.classList.contains('is-split-hidden')
+    const liveCardRect = cardVisible ? cardShellEl.value?.getBoundingClientRect() : null
+    if (liveCardRect && liveCardRect.width >= 8 && liveCardRect.height >= 8) {
+      const cardLuma = sampleToneLuma(liveCardRect)
+      nextCard = resolveBackdropToneWithHysteresis(cardLuma, crystalCardBackdropTone.value, true)
+    } else if (topRect && topRect.width >= 8) {
+      // 收起态及展开第 0 帧即提前预采样下方悬浮卡落点区域亮度，保证 .is-split-card 挂载第 0 帧直出准确极性
+      const cardW = Math.max(120, layout.splitCardWidth.value)
+      const cardH = Math.max(120, layout.splitCardHeight.value)
+      const centerX = topRect.left + topRect.width / 2
+      const predictedRect: DesktopBackdropRect = {
+        left: centerX - cardW / 2,
+        top: topRect.bottom + SPLIT_GAP,
+        width: cardW,
+        height: cardH,
       }
+      const predictedLuma = sampleToneLuma(predictedRect)
+      nextCard = predictedLuma !== null
+        ? resolveBackdropToneWithHysteresis(predictedLuma, crystalCardBackdropTone.value, true)
+        : nextTop
     } else {
-      const mainLuma = sampleToneLuma(panel.value?.getBoundingClientRect())
-      nextTop = resolveBackdropToneWithHysteresis(mainLuma, crystalTopBackdropTone.value, true)
       nextCard = nextTop
     }
+  } else {
+    const mainLuma = sampleToneLuma(panel.value?.getBoundingClientRect())
+    nextTop = resolveBackdropToneWithHysteresis(mainLuma, crystalTopBackdropTone.value, true)
+    nextCard = nextTop
   }
 
   if (nextTop !== crystalTopBackdropTone.value || nextCard !== crystalCardBackdropTone.value) {
@@ -968,7 +1021,7 @@ function syncCrystalBackdropTone(): void {
 }
 
 watch(
-  [desktopBackdropRevision, isCrystalAcrylic, isSplit, expanded, splitCardVisible, tucked, barWindowVisible],
+  [desktopBackdropRevision, isCrystal, isCrystalAcrylic, isSplit, expanded, splitCardVisible, tucked, barWindowVisible],
   () => {
     syncCrystalBackdropTone()
   },
@@ -981,6 +1034,8 @@ watch([expanded, isSplit, splitCardVisible], () => {
   }
 })
 
+let previewToneMo: MutationObserver | null = null
+
 onMounted(() => {
   if (isDesktop) {
     void listenHost<boolean>('island-visibility', visible => {
@@ -989,15 +1044,28 @@ onMounted(() => {
       if (disposed) off()
       else stopIslandVisibility = off
     }).catch(() => {})
+  } else {
+    previewToneMo = new MutationObserver(() => syncCrystalBackdropTone())
+    previewToneMo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-crystal-preview-tone', 'data-theme'],
+    })
+    const previewRoot = panel.value?.closest('.preview')
+    if (previewRoot) {
+      previewToneMo.observe(previewRoot, { attributes: true, attributeFilter: ['class'] })
+    }
   }
   systemDark.addEventListener('change', updateTheme)
   systemMotion.addEventListener('change', updateMotion)
   updateTheme()
+  syncCrystalBackdropTone()
 })
 
 onBeforeUnmount(() => {
   clearTimeout(chargeDoneTimer)
   clearDirectJumpHold()
+  previewToneMo?.disconnect()
+  previewToneMo = null
   stopDesktopBackdropLoop()
   disposeAllGlass()
   stopIslandVisibility?.()
@@ -1015,14 +1083,14 @@ onBeforeUnmount(() => {
       :style="effectiveRootStyle"
       aria-label="顶部灵动岛"
       @mouseenter="interaction.enter($event)"
-      @mouseleave="onCrystalMouseLeave"
-      @pointermove="onCrystalPointerMove"
+      @mouseleave="interaction.onMouseLeave"
+      @pointermove="interaction.trackPointerSpeed"
       @transitionend="onDodgeTransitionEnd"
       @focusout="interaction.focusout"
       @keydown="interaction.keydown"
       @wheel="interaction.scrollWheel"
       @contextmenu="ctx.onIslandContextMenu"
-      @pointerdown="pressed = true"
+      @pointerdown="$event.button === 0 && (pressed = true)"
       @compositionstart="composing = true"
       @compositionend="composing = false"
       @dragover="onWebIslandDragOver"
@@ -1041,7 +1109,7 @@ onBeforeUnmount(() => {
         :data-nav-layout="islandNavLayout"
         :data-crystal-backdrop="isCrystal ? crystalBackdropMode : undefined"
         :data-crystal-backdrop-tone="isCrystal ? crystalTopBackdropTone : undefined"
-        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, 'is-drop-zone-active': dropZoneMorphActive, telemetry, 'has-split-card': isSplit && splitCardVisible, 'is-crystal-split-stretching': crystalSplitStretching, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}`]"
+        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, 'is-drop-zone-active': dropZoneMorphActive, telemetry, 'has-split-card': isSplit && splitCardVisible, 'has-ctx-menu': ctx.contextMenu.value.open, 'is-crystal-split-stretching': crystalSplitStretching, 'is-crystal-split-covering': crystalSplitCovering, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}` ]"
       >
         <!-- 流晶（crystal）贴顶分层（split）官网 GlassSelect stretch 液态缩颈拉断物理层 -->
         <IslandCrystalSplitStretch
@@ -1055,11 +1123,12 @@ onBeforeUnmount(() => {
           :aurora-mode="isCrystalAurora"
           :aurora-intensity="glassOptics.auroraIntensity"
           :desktop-backdrop-mode="isCrystalAcrylic"
-          :top-tone="isCrystalAcrylic ? crystalTopBackdropTone : 'light'"
-          :card-tone="isCrystalAcrylic ? crystalCardBackdropTone : 'light'"
+          :top-tone="crystalTopBackdropTone"
+          :card-tone="crystalCardBackdropTone"
           :top-tint="crystalMainTint"
           :card-tint="crystalExpandedTint"
           @animating-change="crystalSplitStretching = $event"
+          @covering-change="crystalSplitCovering = $event"
           @settled="geometry.onCrystalSplitStretchSettled($event)"
         />
         <!-- 流晶（crystal）一体壳层真 WebGL2 GlassCard（radial 边缘折射 + 32-tap 螺旋磨砂 + 1.5x 饱和度；三底板均由 WebGL2 承载） -->
@@ -1067,7 +1136,7 @@ onBeforeUnmount(() => {
           v-if="isCrystal && !isSplit && !tucked"
           ref="mainGlassCardRef"
           surface-only
-          :tone="isCrystalAcrylic ? crystalTopBackdropTone : 'light'"
+          :tone="crystalTopBackdropTone"
           :tint="crystalMainTint"
           :aurora-mode="isCrystalAurora"
           :aurora-intensity="glassOptics.auroraIntensity"
@@ -1108,18 +1177,11 @@ onBeforeUnmount(() => {
           aria-hidden="true"
         >
           <CrystalCausticBackdrop
-            variant="light"
+            :variant="crystalTopBackdropTone"
             :intensity="glassOptics.causticIntensity * 0.88"
             :speed="glassOptics.causticSpeed"
           />
         </div>
-        <!-- 流晶收起态克制游标追光高光膜（零 WebGL 上下文，仅悬浮态挂载） -->
-        <div
-          v-if="isCrystal && !isSplit && !isNotch && !expanded && !tucked && !liquidChargeActive && !dropZoneMorphActive"
-          class="crystal-pointer-sheen"
-          :style="crystalSheenStyle"
-          aria-hidden="true"
-        />
         <IslandLiquidChargeFill
           v-if="!isSplit && liquidChargeActive && activeChargeProgress"
           :progress="activeChargeProgress.progress"
@@ -1170,7 +1232,7 @@ onBeforeUnmount(() => {
           <LiquidGlassCard
             v-if="isCrystal && isSplit && !tucked"
             surface-only
-            :tone="isCrystalAcrylic ? crystalTopBackdropTone : 'light'"
+            :tone="crystalTopBackdropTone"
             :tint="crystalMainTint"
             :aurora-mode="isCrystalAurora"
             :aurora-intensity="glassOptics.auroraIntensity"
@@ -1380,11 +1442,11 @@ onBeforeUnmount(() => {
           :data-crystal-backdrop-tone="isCrystal && isSplit ? crystalCardBackdropTone : undefined"
           :class="{ 'is-split-card': isSplit, 'is-split-hidden': isSplit && !splitCardVisible }"
         >
-          <!-- 流晶（crystal）贴顶分层下方独立悬浮主卡真 WebGL2 GlassCard -->
+          <!-- 流晶（crystal）贴顶分层下方独立悬浮主卡真 WebGL2 GlassCard（常驻预热、收起态 suspended 零功耗休眠，杜绝展开/收起交接帧闪现 CSS 白底） -->
           <LiquidGlassCard
-            v-if="isCrystal && isSplit && splitCardVisible && !tucked"
+            v-if="isCrystal && isSplit && !tucked"
             surface-only
-            :tone="isCrystalAcrylic ? crystalCardBackdropTone : 'light'"
+            :tone="crystalCardBackdropTone"
             :tint="crystalExpandedTint"
             :aurora-mode="isCrystalAurora"
             :aurora-intensity="glassOptics.auroraIntensity"
@@ -1392,7 +1454,7 @@ onBeforeUnmount(() => {
             :live="isCrystalAurora && expanded && !motionReduced"
             :radius="floatingShellRadius[variant]"
             :moving="geometryMoving || pageSwitching"
-            :suspended="crystalSplitStretching"
+            :suspended="!splitCardVisible || crystalSplitStretching"
             :slack="64"
             except=".island-hit-area"
           />
@@ -1416,7 +1478,7 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           >
             <CrystalCausticBackdrop
-              variant="light"
+              :variant="crystalCardBackdropTone"
               :intensity="glassOptics.causticIntensity * 0.88"
               :speed="glassOptics.causticSpeed"
             />
@@ -1559,6 +1621,7 @@ onBeforeUnmount(() => {
           :expanded="expanded" :tucked="tucked" :context-menu="ctx.contextMenu.value"
           :context-menu-app="ctx.contextMenuApp.value" :context-menu-categories="ctx.contextMenuCategories.value"
           :keep-capsule-visible="keepCapsuleVisible" :normalized-app-category-id="ctx.normalizedAppCategoryId"
+          :crystal-backdrop-tone="isCrystal ? (ctx.contextMenu.value.host === 'card' ? crystalCardBackdropTone : crystalTopBackdropTone) : undefined"
           :bind-context-menu-el="el => (ctx.contextMenuEl.value = el)"
           @set-category="ctx.handleContextSetCategory" @hide-app="ctx.handleContextHideApp"
           @toggle-keep-capsule="ctx.handleContextToggleKeepCapsule" @refresh="ctx.handleContextRefresh"

@@ -237,7 +237,8 @@
   background: rgba(253, 224, 71, .16);
   box-shadow: inset 3px 0 0 #fde047, inset 0 0 0 1px rgba(253, 224, 71, .42);
 }
-.island.variant-blueprint .island-ctx-menu {
+.island.variant-blueprint .island-ctx-menu,
+.island.variant-blueprint .island-ctx-menu.is-compact-top {
   border-radius: 1px;
   border: 1px dashed rgba(224, 242, 254, .72);
   background: #0a2a4f;

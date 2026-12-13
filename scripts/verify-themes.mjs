@@ -927,7 +927,17 @@ const PAGE_AUDIT_HELPERS = `(() => {
     return canvas.toDataURL('image/png').replace(/^data:image\\/png;base64,/, '')
   }
 
-  window.__dhlThemeAudit = { auditRoot, stitchGridPng }
+  window.__dhlThemeAudit = {
+    auditRoot,
+    stitchGridPng,
+    parseCssColor,
+    extractGradientRepresentativeColor,
+    alphaOver,
+    relativeLuminance,
+    contrastRatio,
+    getEffectiveBackground,
+    rgbHex
+  }
   return true
 })()`
 
@@ -1042,17 +1052,16 @@ async function applyThemeSpec(cdp, spec) {
     const hub = window.__hub
     hub.setTheme(${JSON.stringify(spec.theme)})
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-    // 切换流晶预览壁纸明暗，并同步桌面深/浅极性属性 data-crystal-backdrop-tone（与 Tauri 真机一致）
+    // 切换流晶预览壁纸明暗，并通过根级 data-crystal-backdrop-tone 驱动 IslandEntry 真实响应式极性（切形态/重渲染永不丢失）
     if (${JSON.stringify(spec.theme)} === 'crystal') {
       const tone = ${JSON.stringify(spec.crystalTone === 'dark' ? 'dark' : 'light')}
       const targetText = tone === 'dark' ? '深色壁纸' : '浅色壁纸'
       const btn = Array.from(document.querySelectorAll('.wallpaper-switch button')).find(b => b.textContent?.trim() === targetText)
       if (btn) btn.click()
-      document.querySelectorAll('.island, .island-top-shell, .is-split-card').forEach(el => {
-        el.setAttribute('data-crystal-backdrop-tone', tone)
-      })
+      document.documentElement.setAttribute('data-crystal-preview-tone', tone)
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
     } else {
+      document.documentElement.removeAttribute('data-crystal-preview-tone')
       document.querySelectorAll('[data-crystal-backdrop-tone]').forEach(el => {
         el.removeAttribute('data-crystal-backdrop-tone')
       })
@@ -1519,6 +1528,375 @@ async function verifyDockHoverPreview(cdp) {
   }
 }
 
+/**
+ * 专项回归 1：全 3 种形态（floating / notch / split）× 全主题「收起态右键菜单」可见性、
+ * elementFromPoint 可点击性、暗底亮度上限（防惨白闪瞎眼）、文字图标对比度，
+ * 以及展开态应用右键菜单零双滚动条/零腰斩 + 流晶应用名称放宽防 4 字早截断断言。
+ */
+async function verifyContextMenusAndCrystalAppLabels(cdp, activeThemes) {
+  const issues = []
+  const shapes = ['floating', 'notch', 'split']
+  await setKeepOpenCheckbox(cdp, false)
+
+  const pageCollapsedMenuTest = async ({ shape, isDarkScene }) => {
+    const hub = window.__hub
+    const audit = window.__dhlThemeAudit
+    hub.closeSettings()
+    hub.state.ui.islandExpanded = false
+    hub.state.ui.islandShape = shape
+    await new Promise(r => setTimeout(r, 120))
+
+    const target = document.querySelector('.island-top-shell') || document.querySelector('.island')
+    if (!target) return { ok: false, reason: '未找到顶壳 .island-top-shell' }
+    const tr = target.getBoundingClientRect()
+    const cx = Math.round(tr.left + tr.width / 2)
+    const cy = Math.round(tr.top + tr.height / 2)
+    target.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: cx,
+      clientY: cy,
+      button: 2
+    }))
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+
+    const menu = document.querySelector('.island-ctx-menu.is-compact-top')
+    if (!menu) return { ok: false, reason: '右键未唤出 .island-ctx-menu.is-compact-top' }
+    const mr = menu.getBoundingClientRect()
+    const hostEl = shape === 'split'
+      ? document.querySelector('.island-top-shell')
+      : document.querySelector('.island')
+    const hr = hostEl.getBoundingClientRect()
+
+    if (mr.width < 120 || mr.height < 22) {
+      return { ok: false, reason: '菜单尺寸异常过小 ' + Math.round(mr.width) + 'x' + Math.round(mr.height) }
+    }
+    if (mr.top < hr.top - 1 || mr.bottom > hr.bottom + 1 || mr.left < hr.left - 1 || mr.right > hr.right + 1) {
+      return {
+        ok: false,
+        reason: '收起态菜单超出宿主被裁切 menu=(' + Math.round(mr.left) + ',' + Math.round(mr.top) + ',' + Math.round(mr.right) + ',' + Math.round(mr.bottom) + ') host=(' + Math.round(hr.left) + ',' + Math.round(hr.top) + ',' + Math.round(hr.right) + ',' + Math.round(hr.bottom) + ')'
+      }
+    }
+
+    const items = Array.from(menu.querySelectorAll('.island-ctx-item'))
+    if (items.length < 2) return { ok: false, reason: '菜单按钮不足 2 项' }
+    for (const btn of items) {
+      const br = btn.getBoundingClientRect()
+      const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2)
+      if (!hit || (!btn.contains(hit) && hit !== btn)) {
+        return { ok: false, reason: '菜单按钮「' + (btn.textContent || '').trim() + '」中心点被遮挡或裁切' }
+      }
+    }
+
+    const menuBg = audit.getEffectiveBackground(menu)
+    const bgLuma = audit.relativeLuminance(menuBg)
+    if (isDarkScene && bgLuma > 0.16) {
+      return { ok: false, reason: '暗底右键菜单底板过亮刺眼 bg=' + audit.rgbHex(menuBg) + ' luma=' + bgLuma.toFixed(3) }
+    }
+    if (!isDarkScene && bgLuma < 0.65) {
+      return { ok: false, reason: '亮底右键菜单底板过暗 bg=' + audit.rgbHex(menuBg) + ' luma=' + bgLuma.toFixed(3) }
+    }
+    for (const btn of items) {
+      const itemBg = audit.getEffectiveBackground(btn)
+      const fg = audit.parseCssColor(getComputedStyle(btn).color)
+      const ratio = audit.contrastRatio(fg, itemBg)
+      if (ratio < 4.5) {
+        return { ok: false, reason: '菜单文字「' + (btn.textContent || '').trim() + '」对比度不足 ' + ratio.toFixed(2) + ' (fg=' + audit.rgbHex(fg) + ', bg=' + audit.rgbHex(itemBg) + ')' }
+      }
+      const svg = btn.querySelector('svg')
+      if (svg) {
+        const svgFg = audit.parseCssColor(getComputedStyle(svg).color)
+        const svgRatio = audit.contrastRatio(svgFg, itemBg)
+        if (svgRatio < 3.0) {
+          return { ok: false, reason: '菜单图标对比度不足 ' + svgRatio.toFixed(2) + ' (fg=' + audit.rgbHex(svgFg) + ', bg=' + audit.rgbHex(itemBg) + ')' }
+        }
+      }
+    }
+
+    document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 2, clientY: 2 }))
+    return { ok: true }
+  }
+
+  for (const spec of activeThemes) {
+    await applyThemeSpec(cdp, spec)
+    for (const shape of shapes) {
+      const res = await cdp.evalJs(`(${pageCollapsedMenuTest.toString()})(${JSON.stringify({ shape, isDarkScene: Boolean(spec.darkWallpaper) })})`)
+      if (!res?.ok) {
+        issues.push(`[${spec.id} / ${shape}] ${res?.reason || '未知错误'}`)
+      }
+    }
+  }
+
+  const pageAppMenuAndLabelsTest = async () => {
+    const hub = window.__hub
+    hub.state.ui.islandShape = 'split'
+    hub.state.ui.islandPage = 'applications'
+    hub.state.ui.activeCategoryId = 'all'
+    hub.state.ui.islandAppearance.showAppNames = true
+    hub.state.ui.islandExpanded = true
+    await new Promise(r => setTimeout(r, 280))
+
+    if (!hub.state.apps.some(a => a.name === '任务管理器')) {
+      hub.state.apps.unshift(
+        { id: 'a-audit-taskmgr', name: '任务管理器', target: 'C:\\Windows\\System32\\Taskmgr.exe', categoryId: 'c-dev', color: '#E0A33E', initials: '任', hidden: false },
+        { id: 'a-audit-pwsh', name: 'PowerShell', target: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', categoryId: 'c-dev', color: '#3B82F6', initials: 'PS', hidden: false }
+      )
+      await new Promise(r => setTimeout(r, 80))
+    }
+    const labels = Array.from(document.querySelectorAll('.app-grid.with-names .app-tile .app-name'))
+    for (const targetName of ['任务管理器', 'PowerShell']) {
+      const lbl = labels.find(el => el.textContent?.trim() === targetName)
+      if (!lbl) return { ok: false, reason: '未渲染出测试应用标签：' + targetName }
+      if (lbl.scrollWidth > lbl.clientWidth + 1) {
+        return { ok: false, reason: '流晶应用面板「' + targetName + '」仍被过早截断 (' + lbl.scrollWidth + ' > ' + lbl.clientWidth + ')' }
+      }
+    }
+
+    const tile = document.querySelector('.app-tile[data-app-id]')
+    if (!tile) return { ok: false, reason: '未找到应用图标 .app-tile' }
+    const tr = tile.getBoundingClientRect()
+    tile.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: Math.round(tr.left + tr.width / 2),
+      clientY: Math.round(tr.top + tr.height / 2),
+      button: 2
+    }))
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+
+    const menu = document.querySelector('.island-ctx-menu.is-app-menu')
+    const cats = menu?.querySelector('.island-ctx-cats')
+    const grid = document.querySelector('.app-grid')
+    if (!menu || !cats || !grid) return { ok: false, reason: '未找到应用右键菜单或分类容器' }
+
+    const menuStyle = getComputedStyle(menu)
+    if (menuStyle.overflowY !== 'hidden' && menu.scrollHeight > menu.clientHeight + 1) {
+      return { ok: false, reason: '应用右键菜单外层产生了冗余滚动条 overflowY=' + menuStyle.overflowY }
+    }
+    const gridScrollbar = getComputedStyle(grid).scrollbarColor
+    if (gridScrollbar && !gridScrollbar.includes('rgba(0, 0, 0, 0)') && !gridScrollbar.includes('transparent')) {
+      return { ok: false, reason: '右键菜单打开期间底层应用网格未隐藏滚动条 scrollbarColor=' + gridScrollbar }
+    }
+    const catBtns = Array.from(cats.querySelectorAll('.island-ctx-cat-btn'))
+    const cr = cats.getBoundingClientRect()
+    if (catBtns.length <= 5) {
+      for (const btn of catBtns) {
+        const br = btn.getBoundingClientRect()
+        if (br.top < cr.top - 1 || br.bottom > cr.bottom + 1) {
+          return { ok: false, reason: '分类项「' + (btn.textContent || '').trim() + '」被滚动边缘腰斩' }
+        }
+      }
+    }
+    document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 2, clientY: 2 }))
+    return { ok: true }
+  }
+
+  await applyThemeSpec(cdp, THEME_SPECS.find(t => t.id === 'crystal') || activeThemes[0])
+  await setKeepOpenCheckbox(cdp, true)
+  const appMenuCheck = await cdp.evalJs(`(${pageAppMenuAndLabelsTest.toString()})()`)
+  if (!appMenuCheck?.ok) {
+    issues.push(`[app-ctx-menu / crystal-labels] ${appMenuCheck?.reason || '未知错误'}`)
+  }
+  return { ok: issues.length === 0, issues }
+}
+
+/**
+ * 专项回归 2：流晶暗底（crystal-dark）× 全 3 种形态（split / notch / floating）
+ * 展开与收起动画全周期 requestAnimationFrame 逐帧采样无闪白断言。
+ */
+async function verifyCrystalDarkTransitionNoFlash(cdp) {
+  const issues = []
+  const crystalDarkSpec = THEME_SPECS.find(t => t.id === 'crystal-dark')
+  if (!crystalDarkSpec) return { ok: true, issues }
+  await applyThemeSpec(cdp, crystalDarkSpec)
+  await setKeepOpenCheckbox(cdp, false)
+
+  const pageTransitionSampler = async (shape) => {
+    const hub = window.__hub
+    const audit = window.__dhlThemeAudit
+    hub.closeSettings()
+    hub.state.ui.islandExpanded = false
+    hub.state.ui.islandShape = shape
+    hub.state.ui.islandPage = 'applications'
+    await new Promise(r => setTimeout(r, 180))
+
+    const badFrames = []
+    let frameIndex = 0
+    let tracking = true
+    let currentPhase = 'expand'
+
+    function sampleFrame() {
+      frameIndex++
+      const island = document.querySelector('.island')
+      const topShell = document.querySelector('.island-top-shell')
+      const splitCard = document.querySelector('.is-split-card')
+      if (!island) return
+
+      if (island.getAttribute('data-crystal-backdrop-tone') !== 'dark') {
+        badFrames.push('F' + frameIndex + '(' + currentPhase + '): .island 极性丢失=' + island.getAttribute('data-crystal-backdrop-tone'))
+      }
+      if (shape === 'split') {
+        if (topShell && topShell.getAttribute('data-crystal-backdrop-tone') !== 'dark') {
+          badFrames.push('F' + frameIndex + '(' + currentPhase + '): .island-top-shell 极性丢失')
+        }
+        if (splitCard && !splitCard.classList.contains('is-split-hidden') && splitCard.getAttribute('data-crystal-backdrop-tone') !== 'dark') {
+          badFrames.push('F' + frameIndex + '(' + currentPhase + '): .is-split-card 极性丢失')
+        }
+      }
+
+      const checkNodes = [island, topShell, splitCard, ...document.querySelectorAll('.crystal-caustic-backdrop')].filter(Boolean)
+      for (const el of checkNodes) {
+        if (el.classList?.contains('is-split-hidden')) continue
+        const st = getComputedStyle(el)
+        if (st.visibility === 'hidden' || st.display === 'none' || parseFloat(st.opacity) < 0.05) continue
+        const r = el.getBoundingClientRect()
+        if (r.width < 8 || r.height < 8) continue
+        const bg = audit.parseCssColor(st.backgroundColor)
+        if (bg[3] > 0.15) {
+          const luma = audit.relativeLuminance(bg)
+          if (luma > 0.25) {
+            badFrames.push('F' + frameIndex + '(' + currentPhase + '): ' + el.className + ' 闪现亮色背景 ' + audit.rgbHex(bg) + ' luma=' + luma.toFixed(3))
+          }
+        }
+      }
+
+      for (const fillEl of document.querySelectorAll('.island .liquid-skin .skin-fill')) {
+        const svg = fillEl.closest('svg')
+        if (!svg || getComputedStyle(svg).visibility === 'hidden' || parseFloat(getComputedStyle(svg).opacity) < 0.05) continue
+        if (svg.closest('.is-split-hidden')) continue
+        const st = getComputedStyle(fillEl)
+        const fillOp = parseFloat(st.fillOpacity)
+        if (Number.isFinite(fillOp) && fillOp < 0.05) continue
+        if (st.fill && !st.fill.startsWith('url(') && st.fill !== 'none') {
+          const fc = audit.parseCssColor(st.fill)
+          if (fc[3] > 0.15 && audit.relativeLuminance(fc) > 0.25) {
+            badFrames.push('F' + frameIndex + '(' + currentPhase + '): skin-fill 闪白 ' + audit.rgbHex(fc))
+          }
+        }
+      }
+
+      for (const cvs of document.querySelectorAll('.lg-card-canvas, .crystal-split-stretch-canvas')) {
+        if (cvs.width < 16 || cvs.height < 16) continue
+        if (cvs.closest('.is-split-hidden')) continue
+        const wrap = cvs.parentElement
+        if (wrap) {
+          const ws = getComputedStyle(wrap)
+          if (ws.visibility === 'hidden' || parseFloat(ws.opacity) < 0.08) continue
+        }
+        const cs = getComputedStyle(cvs)
+        if (cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.08) continue
+        const ctx2d = cvs.getContext('2d')
+        if (!ctx2d) continue
+        try {
+          const px = ctx2d.getImageData(Math.floor(cvs.width / 2), Math.floor(cvs.height / 2), 1, 1).data
+          if (px[3] > 38) {
+            const luma = audit.relativeLuminance([px[0], px[1], px[2]])
+            if (luma > 0.30) {
+              badFrames.push('F' + frameIndex + '(' + currentPhase + '): ' + cvs.className + ' 中心像素闪白 luma=' + luma.toFixed(3))
+            }
+          }
+        } catch { /* ignore */ }
+      }
+    }
+
+    function loop() {
+      if (!tracking) return
+      sampleFrame()
+      requestAnimationFrame(loop)
+    }
+    requestAnimationFrame(loop)
+
+    hub.state.ui.islandExpanded = true
+    await new Promise(r => setTimeout(r, 820))
+
+    currentPhase = 'collapse'
+    hub.state.ui.islandExpanded = false
+    await new Promise(r => setTimeout(r, 680))
+
+    tracking = false
+    return { ok: badFrames.length === 0, sampledFrames: frameIndex, badFrames: badFrames.slice(0, 6) }
+  }
+
+  for (const shape of ['split', 'notch', 'floating']) {
+    const res = await cdp.evalJs(`(${pageTransitionSampler.toString()})(${JSON.stringify(shape)})`)
+    if (!res?.ok) {
+      issues.push(`[crystal-dark / ${shape}] ${(res?.badFrames || ['未知异常']).join(' | ')}`)
+    }
+  }
+  return { ok: issues.length === 0, issues }
+}
+
+/**
+ * 专项回归 3：Orca 无头双账号面板及主面板鼠标悬停无白色径向手电筒发光层、无刺眼粗亮白框断言。
+ */
+async function verifyNoMouseSpotlightAndHarshRim(cdp) {
+  const issues = []
+  const pagePrepareHoverTarget = async () => {
+    const hub = window.__hub
+    hub.closeSettings()
+    hub.state.ui.islandShape = 'floating'
+    hub.state.ui.islandExpanded = false
+    await new Promise(r => setTimeout(r, 120))
+    const el = document.querySelector('.island')
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return { x: Math.round(r.left + r.width * 0.36), y: Math.round(r.top + r.height * 0.5) }
+  }
+
+  const pageCheckNoGlowOrRim = () => {
+    const audit = window.__dhlThemeAudit
+    const island = document.querySelector('.island')
+    if (!island) return { ok: false, reason: '未找到 .island' }
+
+    if (document.querySelector('.crystal-pointer-sheen')) {
+      return { ok: false, reason: '仍残留 .crystal-pointer-sheen 鼠标径向发光层' }
+    }
+    for (const node of island.querySelectorAll('*')) {
+      const bgImg = getComputedStyle(node).backgroundImage
+      if (bgImg && bgImg.includes('radial-gradient') && (bgImg.includes('--crystal-mx') || bgImg.includes('--mouse') || bgImg.includes('--pointer'))) {
+        return { ok: false, reason: '检测到鼠标跟随径向发光渐变：' + node.className }
+      }
+    }
+
+    const innerRim = island.querySelector('.liquid-skin .crystal-inner-rim')
+    if (innerRim && parseFloat(getComputedStyle(innerRim).opacity) > 0.05) {
+      return { ok: false, reason: '暗底下 .crystal-inner-rim 未关闭 opacity=' + getComputedStyle(innerRim).opacity }
+    }
+    const boxShadow = getComputedStyle(island).boxShadow
+    if (boxShadow && boxShadow !== 'none') {
+      const colors = boxShadow.match(/rgba?([^)]+)/g) || []
+      for (const raw of colors) {
+        const c = audit.parseCssColor(raw)
+        if (c[3] > 0.35 && audit.relativeLuminance(c) > 0.7) {
+          return { ok: false, reason: '暗底外壳存在刺眼高亮白边 box-shadow 颜色 ' + raw }
+        }
+      }
+    }
+    return { ok: true }
+  }
+
+  for (const themeId of ['crystal-dark', 'dark', 'midnight']) {
+    const spec = THEME_SPECS.find(t => t.id === themeId)
+    if (!spec) continue
+    await applyThemeSpec(cdp, spec)
+    await setKeepOpenCheckbox(cdp, false)
+
+    const box = await cdp.evalJs(`(${pagePrepareHoverTarget.toString()})()`)
+    if (box) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y })
+      await sleep(90)
+    }
+
+    const check = await cdp.evalJs(`(${pageCheckNoGlowOrRim.toString()})()`)
+    if (!check?.ok) {
+      issues.push(`[${themeId}] ${check?.reason || '未知错误'}`)
+    }
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 })
+  }
+  return { ok: issues.length === 0, issues }
+}
+
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
   await fs.mkdir(opts.outDir, { recursive: true })
@@ -1603,6 +1981,33 @@ async function main() {
     report.dockHoverPreview = dockHover
     if (!dockHover.ok) report.totals.redlineIssues++
     console.log(`[图标坞悬停预览] ${dockHover.ok ? 'PASS' : 'FAIL: ' + dockHover.reason}`)
+
+    // 4b) 全 3 种形态 × 全主题收起态右键菜单 & 应用右键菜单无双滚动条/无腰斩 & 流晶名称不早截断验证
+    const ctxMenuAudit = await verifyContextMenusAndCrystalAppLabels(cdp, activeThemes)
+    report.contextMenuAndAppLabels = ctxMenuAudit
+    if (!ctxMenuAudit.ok) {
+      report.totals.geometryIssues += ctxMenuAudit.issues.length
+      for (const msg of ctxMenuAudit.issues) console.log('  - ' + msg)
+    }
+    console.log(`[右键菜单与流晶应用标签] ${ctxMenuAudit.ok ? 'PASS' : 'FAIL (' + ctxMenuAudit.issues.length + ' 项)'}`)
+
+    // 4c) 流晶暗底 × 全 3 种形态（split / notch / floating）展开与收起逐帧无闪白验证
+    const flashAudit = await verifyCrystalDarkTransitionNoFlash(cdp)
+    report.crystalDarkTransitionNoFlash = flashAudit
+    if (!flashAudit.ok) {
+      report.totals.contrastIssues += flashAudit.issues.length
+      for (const msg of flashAudit.issues) console.log('  - ' + msg)
+    }
+    console.log(`[流晶暗底开合逐帧无闪白] ${flashAudit.ok ? 'PASS' : 'FAIL (' + flashAudit.issues.length + ' 项)'}`)
+
+    // 4d) 无鼠标跟随手电筒白光斑 & 无暗底刺眼粗白框验证
+    const spotlightAudit = await verifyNoMouseSpotlightAndHarshRim(cdp)
+    report.noMouseSpotlightAndHarshRim = spotlightAudit
+    if (!spotlightAudit.ok) {
+      report.totals.redlineIssues += spotlightAudit.issues.length
+      for (const msg of spotlightAudit.issues) console.log('  - ' + msg)
+    }
+    console.log(`[无鼠标发光光斑与刺眼白边] ${spotlightAudit.ok ? 'PASS' : 'FAIL (' + spotlightAudit.issues.length + ' 项)'}`)
 
     // 5) 全视图 × 全主题审计与拼图采集
     for (const view of activeViews) {
