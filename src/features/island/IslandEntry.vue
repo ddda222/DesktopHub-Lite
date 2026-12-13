@@ -1496,7 +1496,7 @@ onBeforeUnmount(() => {
             :palette="glassPalette"
             @unavailable="glassAvailable = false"
           />
-          <div class="expanded-content choreo-tier-2" :class="{ 'can-scroll': layout.needsOuterScroll.value, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId, 'has-audio-pane': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'audio', 'has-left-rail': isRailLayout && !blockingApproval }" :inert="!expanded" @scroll.passive="ctx.closeContextMenu">
+          <div class="expanded-content choreo-tier-2" :class="{ 'can-scroll': layout.needsOuterScroll.value, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId, 'has-audio-pane': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'audio', 'has-routing-pane': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'routing', 'has-left-rail': isRailLayout && !blockingApproval }" :inert="!expanded" @scroll.passive="ctx.closeContextMenu">
             <div class="island-body-frame" :class="{ 'is-rail-frame': isRailLayout && !blockingApproval }">
               <IslandNavRail
                 v-if="isRailLayout && !blockingApproval"
@@ -1586,7 +1586,7 @@ onBeforeUnmount(() => {
                       v-else
                       :key="page"
                       class="feature-pane"
-                      :class="page === 'audio' ? 'feature-pane--audio' : 'scroll-y'"
+                      :class="page === 'audio' ? 'feature-pane--audio' : page === 'routing' ? 'feature-pane--routing' : 'scroll-y'"
                       @scroll.passive="ctx.closeContextMenu"
                     >
                       <ClipboardPopover v-if="page === 'clipboard'" @reading-explanation="setReadingExplanation" />
@@ -1642,31 +1642,37 @@ onBeforeUnmount(() => {
 <style src="./bold-variants.css"></style>
 
 <style scoped>
-/* 音频面板高度锁死为内容自然上限（禁止 height:100% 与 ResizeObserver 互相拉长形成无限伸展回路），仅内部 .sound-list 独立滚动 */
-.island .expanded-content.has-audio-pane {
+/* 音频与分流面板高度锁死为内容自然上限（禁止 height:100% 与 ResizeObserver 互相拉长形成无限伸展回路），仅内部列表独立滚动、杜绝双滚动条 */
+.island .expanded-content.has-audio-pane,
+.island .expanded-content.has-routing-pane {
   display: flex;
   flex-direction: column;
   overflow: hidden !important;
 }
-.island .expanded-content.has-audio-pane .island-chrome {
+.island .expanded-content.has-audio-pane .island-chrome,
+.island .expanded-content.has-routing-pane .island-chrome {
   flex: none;
 }
-.island .expanded-content.has-audio-pane .island-body-frame.is-rail-frame {
+.island .expanded-content.has-audio-pane .island-body-frame.is-rail-frame,
+.island .expanded-content.has-routing-pane .island-body-frame.is-rail-frame {
   flex: 0 0 auto;
   min-height: 0;
 }
-.island .expanded-content.has-audio-pane .island-body-main.is-rail-main {
+.island .expanded-content.has-audio-pane .island-body-main.is-rail-main,
+.island .expanded-content.has-routing-pane .island-body-main.is-rail-main {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
 }
-.island .expanded-content.has-audio-pane .island-content {
+.island .expanded-content.has-audio-pane .island-content,
+.island .expanded-content.has-routing-pane .island-content {
   flex: 0 0 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-.island .expanded-content.has-audio-pane .ordinary-pane {
+.island .expanded-content.has-audio-pane .ordinary-pane,
+.island .expanded-content.has-routing-pane .ordinary-pane {
   flex: 0 0 auto;
   min-height: 0;
   display: flex;
@@ -1686,6 +1692,25 @@ onBeforeUnmount(() => {
   flex: 0 1 auto;
   min-height: 0;
   max-height: 368px;
+  display: flex;
+  flex-direction: column;
+}
+.island .feature-pane.feature-pane--routing {
+  flex: 0 0 auto;
+  min-height: 0;
+  height: auto;
+  max-height: 416px;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  display: flex;
+  flex-direction: column;
+}
+.island .feature-pane.feature-pane--routing > :deep(.routing-panel) {
+  flex: 0 1 auto;
+  min-height: 0;
+  height: auto;
+  max-height: 416px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }

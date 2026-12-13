@@ -65,36 +65,129 @@ pub struct ResolvedFreeBarPosition {
     pub restore_docked: bool,
 }
 
-/// 结算自由拖动后的灵动岛窗口物理位置（供松手结算与 `place_bar_inner` 双重复用）：
-/// - 将 `(raw_x, raw_y)` 安全钳制在当前显示器工作区范围内；
-/// - 贴顶形态（notch / split）只要进入顶边磁吸区（含推过顶沿或残留数像素缝隙），立即将 `y` 精确归零至 `work_top`；
-/// - 当贴顶回归且横坐标落入默认停靠槽位磁吸区时，同步对齐 `default_x` 并标记 `restore_docked = true` 恢复原生停靠态。
+/// 自由拖动后持久化的自定义可见轮廓锚点（物理像素）：
+/// 以可见灵动岛中心横坐标 `center_x` 与窗口顶边 `y` 为基准，后续尺寸/舞台宽度变化时
+/// 始终围绕该自定义中心缩放并对显示器可视工作区做 clamp，绝不闪回屏幕正中央。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CustomBarAnchor {
+    pub center_x: i32,
+    pub y: i32,
+}
+
+/// 窗口内部真实可见轮廓相对窗口左上角的物理像素范围 `(left, top, right, bottom)`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VisibleBarSpan {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl VisibleBarSpan {
+    pub fn full(target_w: i32, target_h: i32) -> Self {
+        Self {
+            left: 0,
+            top: 0,
+            right: target_w.max(1),
+            bottom: target_h.max(1),
+        }
+    }
+
+    pub fn center_offset_x(&self) -> i32 {
+        (self.left.saturating_add(self.right)) / 2
+    }
+}
+
+/// 根据已上报的 HRGN 区域计算窗口内部真实可见轮廓范围（物理像素）。
+/// 当未上报 `regions` 时回退为整窗范围 `[0..target_w, 0..target_h]`。
+pub fn visible_bar_span_px(
+    regions: &[BarRegion],
+    target_w: i32,
+    target_h: i32,
+    scale: f64,
+) -> VisibleBarSpan {
+    let full = VisibleBarSpan::full(target_w, target_h);
+    if regions.is_empty() {
+        return full;
+    }
+    let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for r in regions {
+        if r.width > 0.0
+            && r.height > 0.0
+            && r.x.is_finite()
+            && r.y.is_finite()
+            && r.width.is_finite()
+            && r.height.is_finite()
+        {
+            min_x = min_x.min(r.x);
+            min_y = min_y.min(r.y);
+            max_x = max_x.max(r.x + r.width);
+            max_y = max_y.max(r.y + r.height);
+        }
+    }
+    if !min_x.is_finite() || !max_x.is_finite() || max_x <= min_x || max_y <= min_y {
+        return full;
+    }
+    let left = (min_x * safe_scale).floor().clamp(0.0, full.right as f64) as i32;
+    let right = (max_x * safe_scale).ceil().clamp(left as f64, full.right as f64) as i32;
+    let top = (min_y * safe_scale).floor().clamp(0.0, full.bottom as f64) as i32;
+    let bottom = (max_y * safe_scale).ceil().clamp(top as f64, full.bottom as f64) as i32;
+    if right <= left || bottom <= top {
+        full
+    } else {
+        VisibleBarSpan { left, top, right, bottom }
+    }
+}
+
+/// 结算自由拖动后的灵动岛窗口物理位置（支持基于真实可见轮廓的屏幕工作区钳制）：
+/// - 透明避让舞台的左右透明翼允许探出屏外，仅钳制真实可见灵动岛轮廓留在工作区内，
+///   彻底修复宽舞台下拖离中央后一松手或切页就闪回同高度屏幕正中央的 Bug；
+/// - 仅当 `allow_restore_docked == true`（原生拖动松手结算）时才判定是否吸附回归默认停靠槽位；
+///   普通几何刷新（`place_bar_inner`）传 `false`，严禁擅自把自定义位置重置回中央。
 #[allow(clippy::too_many_arguments)]
-pub fn resolve_free_bar_position(
+pub fn resolve_free_bar_position_with_span(
     raw_x: i32,
     raw_y: i32,
     target_w: i32,
     target_h: i32,
+    visible_span: VisibleBarSpan,
     work_area: (i32, i32, u32, u32),
     default_pos: (i32, i32),
     scale: f64,
     docked_top: bool,
+    allow_restore_docked: bool,
 ) -> ResolvedFreeBarPosition {
     let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let (ax, ay, aw, ah) = work_area;
-    let max_x = ax.saturating_add((aw as i32 - target_w).max(0));
-    let max_y = ay.saturating_add((ah as i32 - target_h).max(0));
-    let clamped_x = raw_x.clamp(ax, max_x);
-    let clamped_y = raw_y.clamp(ay, max_y);
+    let _ = (target_w, target_h);
+
+    // 基于可见轮廓边界做安全钳制：确保可见岛体始终完整留在工作区 [ax..ax+aw, ay..ay+ah] 内
+    let min_x = ax.saturating_sub(visible_span.left);
+    let max_x = ax
+        .saturating_add(aw as i32)
+        .saturating_sub(visible_span.right)
+        .max(min_x);
+    let min_y = ay.saturating_sub(visible_span.top);
+    let max_y = ay
+        .saturating_add(ah as i32)
+        .saturating_sub(visible_span.bottom)
+        .max(min_y);
+
+    let clamped_x = raw_x.clamp(min_x, max_x);
+    let clamped_y = raw_y.clamp(min_y, max_y);
     let top_snap_px = (TOP_DOCK_SNAP_LOGICAL * safe_scale).round() as i32;
     let anchor_x_snap_px = (ANCHOR_X_SNAP_LOGICAL * safe_scale).round() as i32;
     let near_top = raw_y <= ay.saturating_add(top_snap_px);
     let near_default_x = clamped_x.saturating_sub(default_pos.0).abs() <= anchor_x_snap_px;
 
     if docked_top && near_top {
-        if near_default_x {
+        if allow_restore_docked && near_default_x {
             return ResolvedFreeBarPosition {
-                x: default_pos.0.clamp(ax, max_x),
+                x: default_pos.0.clamp(min_x, max_x),
                 y: ay,
                 restore_docked: true,
             };
@@ -106,10 +199,10 @@ pub fn resolve_free_bar_position(
         };
     }
 
-    if !docked_top && near_top && near_default_x {
+    if allow_restore_docked && !docked_top && near_top && near_default_x {
         return ResolvedFreeBarPosition {
-            x: default_pos.0.clamp(ax, max_x),
-            y: default_pos.1.clamp(ay, max_y),
+            x: default_pos.0.clamp(min_x, max_x),
+            y: default_pos.1.clamp(min_y, max_y),
             restore_docked: true,
         };
     }
@@ -119,6 +212,32 @@ pub fn resolve_free_bar_position(
         y: clamped_y,
         restore_docked: false,
     }
+}
+
+/// 兼容旧签名的自由位置结算入口（以整窗范围作为可见轮廓，用于原生拖动松手结算及旧单测）。
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_free_bar_position(
+    raw_x: i32,
+    raw_y: i32,
+    target_w: i32,
+    target_h: i32,
+    work_area: (i32, i32, u32, u32),
+    default_pos: (i32, i32),
+    scale: f64,
+    docked_top: bool,
+) -> ResolvedFreeBarPosition {
+    resolve_free_bar_position_with_span(
+        raw_x,
+        raw_y,
+        target_w,
+        target_h,
+        VisibleBarSpan::full(target_w, target_h),
+        work_area,
+        default_pos,
+        scale,
+        docked_top,
+        true,
+    )
 }
 
 
@@ -143,6 +262,8 @@ pub struct WindowsHandle {
     state: Mutex<WindowState>,
     /// 用户本轮拖动后，开合沿用当前窗口中心，不再按顶部停靠重新定位。
     bar_free_position: AtomicBool,
+    /// 用户自由拖动落定后的自定义可见中心水平锚点与顶边坐标。
+    custom_bar_anchor: Mutex<Option<CustomBarAnchor>>,
     /// Win32 原生模态拖动循环（WM_ENTERSIZEMOVE..WM_EXITSIZEMOVE）是否正在进行。
     bar_native_dragging: AtomicBool,
     /// 外部文件是否正拖入悬停在灵动岛主窗上（用于挂起光标避让与全屏自动收起）。
@@ -194,6 +315,7 @@ impl WindowsHandle {
         Self {
             state: Mutex::new(state),
             bar_free_position: AtomicBool::new(false),
+            custom_bar_anchor: Mutex::new(None),
             bar_native_dragging: AtomicBool::new(false),
             bar_file_drag_active: AtomicBool::new(false),
             bar_shelf_dragging_out: AtomicBool::new(false),
@@ -277,7 +399,22 @@ impl WindowsHandle {
     }
 
     pub fn set_bar_free_position(&self, free: bool) -> bool {
+        if !free {
+            *self.custom_bar_anchor.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         self.bar_free_position.swap(free, Ordering::Relaxed)
+    }
+
+    pub fn set_custom_bar_anchor(&self, anchor: Option<CustomBarAnchor>) {
+        *self.custom_bar_anchor.lock().unwrap_or_else(|e| e.into_inner()) = anchor;
+    }
+
+    pub fn custom_bar_anchor(&self) -> Option<CustomBarAnchor> {
+        *self.custom_bar_anchor.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn bar_regions_snapshot(&self) -> Vec<BarRegion> {
+        self.bar_regions.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn set_bar_native_dragging(&self, dragging: bool) {
@@ -530,18 +667,27 @@ fn settle_bar_after_drag(app: &AppHandle) {
             let (width, height) = state.windows.bar_size();
             let default_pos = default_bar_position(app, width, height);
             let docked_top = is_top_docked_shape(&state.ui.snapshot().island_shape);
-            let resolved = resolve_free_bar_position(
+            let regions = state.windows.bar_regions_snapshot();
+            let span = visible_bar_span_px(&regions, size.width as i32, size.height as i32, scale);
+            let resolved = resolve_free_bar_position_with_span(
                 position.x,
                 position.y,
                 size.width as i32,
                 size.height as i32,
+                span,
                 area,
                 default_pos,
                 scale,
                 docked_top,
+                true,
             );
             if resolved.restore_docked {
                 state.windows.set_bar_free_position(false);
+            } else {
+                state.windows.set_custom_bar_anchor(Some(CustomBarAnchor {
+                    center_x: resolved.x.saturating_add(span.center_offset_x()),
+                    y: resolved.y,
+                }));
             }
             if resolved.x != position.x || resolved.y != position.y {
                 if let Ok(native) = window.hwnd() {
@@ -647,6 +793,10 @@ pub fn place_bar(app: &AppHandle, handle: &WindowsHandle) {
 }
 
 fn place_bar_inner(app: &AppHandle, handle: &WindowsHandle, force_redraw: bool) {
+    // 原生拖拽模态循环期间严禁由异步几何回调抢夺窗口位置，避免拖到一半闪回旧位。
+    if handle.is_bar_native_dragging() {
+        return;
+    }
     #[cfg(windows)]
     enforce_bar_frameless(app);
     let Some(window) = app.get_webview_window(BAR) else {
@@ -658,29 +808,38 @@ fn place_bar_inner(app: &AppHandle, handle: &WindowsHandle, force_redraw: bool) 
     let scale = window.scale_factor().unwrap_or(1.0);
     let target = PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32);
     if handle.bar_free_position.load(Ordering::Relaxed) {
-        if let (Ok(position), Ok(previous)) = (window.outer_position(), window.inner_size()) {
-            let raw_x = position.x + (previous.width as i32 - target.width as i32) / 2;
-            let raw_y = position.y;
+        let regions = handle.bar_regions_snapshot();
+        let span = visible_bar_span_px(&regions, target.width as i32, target.height as i32, scale);
+        let raw_opt = if let Some(anchor) = handle.custom_bar_anchor() {
+            Some((anchor.center_x.saturating_sub(span.center_offset_x()), anchor.y))
+        } else if let (Ok(position), Ok(previous)) = (window.outer_position(), window.inner_size()) {
+            let prev_span = visible_bar_span_px(&regions, previous.width as i32, previous.height as i32, scale);
+            let center_x = position.x.saturating_add(prev_span.center_offset_x());
+            Some((center_x.saturating_sub(span.center_offset_x()), position.y))
+        } else {
+            None
+        };
+        if let Some((raw_x, raw_y)) = raw_opt {
             if let Some(area) = work_area(app) {
                 let docked_top = app
                     .try_state::<crate::AppState>()
                     .map(|s| is_top_docked_shape(&s.ui.snapshot().island_shape))
                     .unwrap_or(false);
-                let resolved = resolve_free_bar_position(
+                // 普通几何同步阶段（切 Tab、展开/收起、列表高度变化）严禁误触 restore_docked 闪回屏幕正中央。
+                let resolved = resolve_free_bar_position_with_span(
                     raw_x,
                     raw_y,
                     target.width as i32,
                     target.height as i32,
+                    span,
                     area,
                     default_pos,
                     scale,
                     docked_top,
+                    false,
                 );
                 x = resolved.x;
                 y = resolved.y;
-                if resolved.restore_docked {
-                    handle.set_bar_free_position(false);
-                }
             } else {
                 x = raw_x;
                 y = raw_y;
@@ -1065,6 +1224,66 @@ mod tests {
         let sec_default = (-1360, -180);
         let sec_snapped = resolve_free_bar_position(-1340, -162, 800, 620, sec_area, sec_default, 1.5, true);
         assert_eq!(sec_snapped, ResolvedFreeBarPosition { x: -1360, y: -180, restore_docked: true });
+    }
+
+    #[test]
+    fn pinned_custom_drag_position_survives_wide_stage_resize_without_snapping_to_center() {
+        // 1920x1040 主屏，宽透明避让舞台 1488x620，实际可见 528x440 面板居中在 [480..1008]
+        let work_area = (0, 0, 1920, 1040);
+        let default_pos = (216, 0);
+        let wide_w = 1488;
+        let wide_h = 620;
+        let expanded_region = vec![BarRegion {
+            x: 480.0,
+            y: 2.0,
+            width: 528.0,
+            height: 440.0,
+            radius: 14.0,
+        }];
+        let span = visible_bar_span_px(&expanded_region, wide_w, wide_h, 1.0);
+        assert_eq!(span, VisibleBarSpan { left: 480, top: 2, right: 1008, bottom: 442 });
+
+        // 用户钉住面板后拖到屏幕左侧偏中下：可见面板左缘落在 screen x = 60（此时透明窗口左缘为 60 - 480 = -420），y = 180
+        let dragged = resolve_free_bar_position_with_span(
+            -420, 180, wide_w, wide_h, span, work_area, default_pos, 1.0, false, true,
+        );
+        // 关键断言：不得因为透明左翼为负就被钳制回 x=0（那会让可见面板闪回屏幕中央 x=480）！
+        assert_eq!(dragged.x, -420);
+        assert_eq!(dragged.y, 180);
+        assert!(!dragged.restore_docked);
+
+        // 记录自定义可见中心锚点（60 + 528/2 = 324）
+        let anchor = CustomBarAnchor {
+            center_x: dragged.x + span.center_offset_x(),
+            y: dragged.y,
+        };
+        assert_eq!(anchor.center_x, 324);
+
+        // 随后切 Tab 导致舞台高度从 620 变为 680、面板高度从 440 变为 540（或舞台宽度变化到 1600）
+        let next_w = 1600;
+        let next_h = 680;
+        let next_region = vec![BarRegion {
+            x: 536.0,
+            y: 2.0,
+            width: 528.0,
+            height: 540.0,
+            radius: 14.0,
+        }];
+        let next_span = visible_bar_span_px(&next_region, next_w, next_h, 1.0);
+        let raw_x = anchor.center_x - next_span.center_offset_x();
+        let after_tab_switch = resolve_free_bar_position_with_span(
+            raw_x, anchor.y, next_w, next_h, next_span, work_area, (160, 0), 1.0, false, false,
+        );
+        // 切页后可见面板中心必须严格保持在 324，绝不闪回屏幕中央 960
+        assert_eq!(after_tab_switch.x + next_span.center_offset_x(), 324);
+        assert_eq!(after_tab_switch.y, 180);
+        assert!(!after_tab_switch.restore_docked);
+
+        // 拖出右屏边界时应仅把可见面板右沿贴住工作区右沿 1920，不跑出屏幕外
+        let clamped_right = resolve_free_bar_position_with_span(
+            1200, 180, wide_w, wide_h, span, work_area, default_pos, 1.0, false, false,
+        );
+        assert_eq!(clamped_right.x + span.right, 1920);
     }
 
     #[test]

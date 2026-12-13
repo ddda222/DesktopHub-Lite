@@ -58,6 +58,12 @@ export interface FlClashActiveDomain {
   presetExtraCount: number
 }
 
+export interface FlClashAppDomainSummary {
+  domain: string
+  connectionCount: number
+  currentTarget: string
+}
+
 export interface FlClashActiveApp {
   processName: string
   connectionCount: number
@@ -66,6 +72,7 @@ export interface FlClashActiveApp {
   configuredTarget?: string | null
   isRecentForeground: boolean
   isBrowser: boolean
+  domains: FlClashAppDomainSummary[]
 }
 
 export interface FlClashSnapshot {
@@ -83,7 +90,13 @@ export interface FlClashSnapshot {
   ruleServerError?: string | null
   recentForegroundApp?: string | null
   proxyGroups: FlClashProxyGroup[]
+  /** 仅浏览器进程访问的有效非噪声网站列表。 */
+  browserSites: FlClashActiveDomain[]
+  /** 全部非浏览器进程按「一应用一行」聚合的活跃应用列表（含默认折叠的子域名摘要）。 */
+  otherApps: FlClashActiveApp[]
+  /** 向后兼容别名（等同 browserSites）。 */
   activeDomains: FlClashActiveDomain[]
+  /** 全部活跃进程（含浏览器，供「应用规则 → 添加应用」一键点选）。 */
   activeApps: FlClashActiveApp[]
   config: FlClashRoutingConfig
   presets: SitePreset[]
@@ -132,6 +145,106 @@ export function formatTargetLabel(target: string): string {
 
 /** 浏览器预览与全主题视觉审计用样例快照（绝不访问本机真实服务）。 */
 export function createBrowserMockFlClashSnapshot(): FlClashSnapshot {
+  const browserSites: FlClashActiveDomain[] = [
+    {
+      domain: 'x.com',
+      label: 'X / Twitter',
+      connectionCount: 5,
+      processes: ['msedge.exe'],
+      fromBrowser: true,
+      fromForeground: true,
+      currentTarget: '鹿',
+      matchedRule: 'RuleSet(dhl_dom_lu)',
+      configuredTarget: '鹿',
+      presetId: 'x-twitter',
+      presetExtraCount: 3
+    },
+    {
+      domain: 'github.com',
+      label: 'GitHub',
+      connectionCount: 3,
+      processes: ['msedge.exe'],
+      fromBrowser: true,
+      fromForeground: true,
+      currentTarget: '鹿',
+      matchedRule: 'RuleSet(dhl_dom_lu)',
+      configuredTarget: '鹿',
+      presetId: 'github',
+      presetExtraCount: 2
+    },
+    {
+      domain: 'gemini.google.com',
+      label: 'Gemini / Google AI',
+      connectionCount: 4,
+      processes: ['msedge.exe'],
+      fromBrowser: true,
+      fromForeground: false,
+      currentTarget: '三毛',
+      matchedRule: 'RuleSet(dhl_dom_sm)',
+      configuredTarget: '三毛',
+      presetId: 'gemini',
+      presetExtraCount: 2
+    }
+  ]
+
+  const otherApps: FlClashActiveApp[] = [
+    {
+      processName: 'agy.exe',
+      connectionCount: 8,
+      currentTarget: '三毛',
+      matchedRule: 'RuleSet(dhl_app_sm)',
+      configuredTarget: '三毛',
+      isRecentForeground: true,
+      isBrowser: false,
+      domains: [
+        { domain: 'aicode.googleapis.com', connectionCount: 5, currentTarget: '三毛' },
+        { domain: 'daily-cloudcode-pa.googleapis.com', connectionCount: 3, currentTarget: '三毛' }
+      ]
+    },
+    {
+      processName: 'Orca.exe',
+      connectionCount: 4,
+      currentTarget: '三毛',
+      matchedRule: 'ProcessName(Orca.exe)',
+      configuredTarget: null,
+      isRecentForeground: false,
+      isBrowser: false,
+      domains: [
+        { domain: 'api.github.com', connectionCount: 2, currentTarget: '鹿' },
+        { domain: 'registry.npmjs.org', connectionCount: 2, currentTarget: '三毛' }
+      ]
+    },
+    {
+      processName: 'WeChat.exe',
+      connectionCount: 2,
+      currentTarget: 'DIRECT',
+      matchedRule: 'RuleSet(dhl_app_direct)',
+      configuredTarget: 'DIRECT',
+      isRecentForeground: false,
+      isBrowser: false,
+      domains: [
+        { domain: 'szshort.weixin.qq.com', connectionCount: 2, currentTarget: 'DIRECT' }
+      ]
+    }
+  ]
+
+  const activeApps: FlClashActiveApp[] = [
+    {
+      processName: 'msedge.exe',
+      connectionCount: 14,
+      currentTarget: '三毛',
+      matchedRule: 'RuleSet(dhl_app_sm)',
+      configuredTarget: '三毛',
+      isRecentForeground: false,
+      isBrowser: true,
+      domains: [
+        { domain: 'x.com', connectionCount: 5, currentTarget: '鹿' },
+        { domain: 'github.com', connectionCount: 3, currentTarget: '鹿' }
+      ]
+    },
+    ...otherApps
+  ]
+
   return {
     connected: true,
     mihomoVersion: 'v1.19.33',
@@ -145,7 +258,7 @@ export function createBrowserMockFlClashSnapshot(): FlClashSnapshot {
     ruleServerRunning: true,
     ruleServerPort: 47891,
     ruleServerError: null,
-    recentForegroundApp: 'msedge.exe',
+    recentForegroundApp: 'agy.exe',
     proxyGroups: [
       { name: '三毛', groupType: 'Selector', now: '美国 凤凰城 04', isBuiltin: false, isPreferred: true },
       { name: '鹿', groupType: 'Selector', now: '[B] 美国 01', isBuiltin: false, isPreferred: true },
@@ -153,76 +266,10 @@ export function createBrowserMockFlClashSnapshot(): FlClashSnapshot {
       { name: 'REJECT', groupType: 'Reject', now: '拒绝', isBuiltin: true, isPreferred: true },
       { name: '三毛机场2.0', groupType: 'Selector', now: '美国 凤凰城 04', isBuiltin: false, isPreferred: false }
     ],
-    activeDomains: [
-      {
-        domain: 'x.com',
-        label: 'X / Twitter',
-        connectionCount: 5,
-        processes: ['msedge.exe'],
-        fromBrowser: true,
-        fromForeground: true,
-        currentTarget: '鹿',
-        matchedRule: 'RuleSet(dhl_dom_lu)',
-        configuredTarget: '鹿',
-        presetId: 'x-twitter',
-        presetExtraCount: 3
-      },
-      {
-        domain: 'github.com',
-        label: 'GitHub',
-        connectionCount: 3,
-        processes: ['msedge.exe'],
-        fromBrowser: true,
-        fromForeground: true,
-        currentTarget: '鹿',
-        matchedRule: 'RuleSet(dhl_dom_lu)',
-        configuredTarget: '鹿',
-        presetId: 'github',
-        presetExtraCount: 2
-      },
-      {
-        domain: 'gemini.google.com',
-        label: 'Gemini / Google AI',
-        connectionCount: 4,
-        processes: ['agy.exe', 'msedge.exe'],
-        fromBrowser: true,
-        fromForeground: false,
-        currentTarget: '三毛',
-        matchedRule: 'RuleSet(dhl_dom_sm)',
-        configuredTarget: '三毛',
-        presetId: 'gemini',
-        presetExtraCount: 2
-      }
-    ],
-    activeApps: [
-      {
-        processName: 'msedge.exe',
-        connectionCount: 14,
-        currentTarget: '三毛',
-        matchedRule: 'RuleSet(dhl_app_sm)',
-        configuredTarget: '三毛',
-        isRecentForeground: true,
-        isBrowser: true
-      },
-      {
-        processName: 'agy.exe',
-        connectionCount: 8,
-        currentTarget: '三毛',
-        matchedRule: 'RuleSet(dhl_app_sm)',
-        configuredTarget: '三毛',
-        isRecentForeground: false,
-        isBrowser: false
-      },
-      {
-        processName: 'WeChat.exe',
-        connectionCount: 2,
-        currentTarget: 'DIRECT',
-        matchedRule: 'RuleSet(dhl_app_direct)',
-        configuredTarget: 'DIRECT',
-        isRecentForeground: false,
-        isBrowser: false
-      }
-    ],
+    browserSites,
+    otherApps,
+    activeDomains: browserSites,
+    activeApps,
     config: {
       schemaVersion: 1,
       listenPort: 47891,

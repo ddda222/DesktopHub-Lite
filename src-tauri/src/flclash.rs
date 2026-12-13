@@ -1663,6 +1663,388 @@ pub fn restore_script_from_backup(script_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 主流浏览器进程名白名单（大小写无关匹配），仅这些进程的连接会提取为「浏览器网站」。
+pub const BROWSER_PROCESSES: &[&str] = &[
+    "msedge.exe",
+    "edge.exe",
+    "chrome.exe",
+    "firefox.exe",
+    "brave.exe",
+    "arc.exe",
+    "vivaldi.exe",
+    "opera.exe",
+    "chromium.exe",
+    "waterfox.exe",
+    "floorp.exe",
+    "zen.exe",
+    "360chrome.exe",
+    "qqbrowser.exe",
+];
+
+/// 常见浏览器后台遥测、更新、安全检查及系统证书吊销噪声域名（过滤出真正的用户浏览网站）。
+const BROWSER_NOISE_DOMAINS: &[&str] = &[
+    "edgeservices.bing.com",
+    "edge.microsoft.com",
+    "config.edge.skype.com",
+    "nav-edge.smartscreen.microsoft.com",
+    "events.data.microsoft.com",
+    "browser.events.data.msn.com",
+    "ntp.msn.com",
+    "assets.msn.com",
+    "clients2.google.com",
+    "clients4.google.com",
+    "clientservices.googleapis.com",
+    "update.googleapis.com",
+    "safebrowsing.googleapis.com",
+    "optimizationguide-pa.googleapis.com",
+    "telemetry.mozilla.org",
+    "firefox.settings.services.mozilla.com",
+    "push.services.mozilla.com",
+    "ocsp.digicert.com",
+    "ocsp.pki.goog",
+    "ctldl.windowsupdate.com",
+];
+
+/// 原始 Mihomo 活跃连接条目（核心聚合层与 Tauri 命令共享）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawConnection {
+    pub id: String,
+    pub host: String,
+    pub process: String,
+    pub rule: String,
+    pub rule_payload: String,
+    pub target: String,
+}
+
+/// 活跃网站（仅由浏览器进程发出、按站点/域名聚合）。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FlClashActiveDomain {
+    pub domain: String,
+    pub label: String,
+    pub connection_count: usize,
+    pub processes: Vec<String>,
+    pub from_browser: bool,
+    pub from_foreground: bool,
+    pub current_target: String,
+    pub matched_rule: String,
+    pub configured_target: Option<String>,
+    pub preset_id: Option<String>,
+    pub preset_extra_count: usize,
+}
+
+/// 非浏览器应用下默认折叠展示的子域名摘要项。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FlClashAppDomainSummary {
+    pub domain: String,
+    pub connection_count: usize,
+    pub current_target: String,
+}
+
+/// 活跃应用（按进程名「一应用一行」聚合，附带默认折叠的子域名摘要数组）。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FlClashActiveApp {
+    pub process_name: String,
+    pub connection_count: usize,
+    pub current_target: String,
+    pub matched_rule: String,
+    pub configured_target: Option<String>,
+    pub is_recent_foreground: bool,
+    pub is_browser: bool,
+    #[serde(default)]
+    pub domains: Vec<FlClashAppDomainSummary>,
+}
+
+/// 活跃连接分层聚合结果：
+/// - `browser_sites`：仅浏览器进程的有效非噪声访问网站；
+/// - `other_apps`：所有非浏览器进程「一应用一行」，含默认折叠的 `domains`；
+/// - `all_apps`：全部活跃进程（含浏览器），供「应用规则」页一键点选进程使用。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AggregatedConnections {
+    pub browser_sites: Vec<FlClashActiveDomain>,
+    pub other_apps: Vec<FlClashActiveApp>,
+    pub all_apps: Vec<FlClashActiveApp>,
+}
+
+pub fn is_browser_process(name: &str) -> bool {
+    let lower = normalize_process_name(name).to_ascii_lowercase();
+    !lower.is_empty() && BROWSER_PROCESSES.iter().any(|b| *b == lower)
+}
+
+/// 判断主机名是否属于无效/本地/局域网或浏览器后台遥测噪声。
+pub fn is_browser_noise_host(host: &str) -> bool {
+    let norm = normalize_domain(host);
+    if norm.is_empty() || !norm.contains('.') || norm.parse::<std::net::IpAddr>().is_ok() {
+        return true;
+    }
+    if norm == "localhost"
+        || norm.ends_with(".localhost")
+        || norm.ends_with(".local")
+        || norm.ends_with(".lan")
+        || norm.ends_with(".internal")
+        || norm.ends_with(".home.arpa")
+        || norm.ends_with(".localdomain")
+    {
+        return true;
+    }
+    BROWSER_NOISE_DOMAINS
+        .iter()
+        .any(|noise| norm == *noise || norm.ends_with(&format!(".{noise}")))
+}
+
+fn format_matched_rule(rule: &str, payload: &str) -> String {
+    if rule.is_empty() {
+        return "默认".into();
+    }
+    if payload.is_empty() {
+        rule.to_string()
+    } else {
+        format!("{rule}({payload})")
+    }
+}
+
+/// 将 Mihomo 实时连接分层聚合为「浏览器网站」与「其他应用（按进程一应用一行）」：
+/// - 仅浏览器进程提取网站域名并过滤遥测/本地噪声；
+/// - 非浏览器进程绝不摊开域名到顶层，一律归入对应应用进程行，并附带前 8 个最活跃子域名摘要供按需展开。
+pub fn aggregate_connections(
+    conns: &[RawConnection],
+    config: &FlClashRoutingConfig,
+    recent_foreground: &[String],
+) -> AggregatedConnections {
+    let fg_primary = recent_foreground.first().map(|s| s.to_ascii_lowercase());
+    let fg_non_browser = recent_foreground
+        .iter()
+        .find(|p| !is_browser_process(p))
+        .map(|s| s.to_ascii_lowercase());
+
+    // 1. 仅从浏览器进程提取「浏览器网站」
+    struct DomAcc {
+        domain: String,
+        label: String,
+        count: usize,
+        processes: Vec<String>,
+        from_foreground: bool,
+        current_target: String,
+        matched_rule: String,
+        preset_id: Option<String>,
+        preset_extra_count: usize,
+    }
+    let mut dom_map: HashMap<String, DomAcc> = HashMap::new();
+
+    for c in conns {
+        if c.process.is_empty() || !is_browser_process(&c.process) {
+            continue;
+        }
+        if is_browser_noise_host(&c.host) {
+            continue;
+        }
+        // 已配置域名规则命中时优先归入该规则主域名
+        let matched_cfg = config.domain_rules.iter().find(|r| {
+            host_matches_domain(&c.host, &r.pattern, &r.match_type)
+                || r.extra_domains
+                    .iter()
+                    .any(|e| host_matches_domain(&c.host, e, "DOMAIN-SUFFIX"))
+        });
+
+        let site_domain = matched_cfg
+            .map(|r| normalize_domain(&r.pattern))
+            .unwrap_or_else(|| canonical_site_domain(&c.host));
+        if site_domain.is_empty() || is_browser_noise_host(&site_domain) {
+            continue;
+        }
+
+        let preset = find_site_preset_for_domain(&site_domain);
+        let from_fg = fg_primary
+            .as_deref()
+            .map(|fg| c.process.eq_ignore_ascii_case(fg))
+            .unwrap_or(false);
+
+        let entry = dom_map.entry(site_domain.clone()).or_insert_with(|| DomAcc {
+            domain: site_domain.clone(),
+            label: matched_cfg
+                .map(|r| r.label.clone())
+                .filter(|l| !l.is_empty())
+                .or_else(|| preset.as_ref().map(|p| p.label.clone()))
+                .unwrap_or_default(),
+            count: 0,
+            processes: Vec::new(),
+            from_foreground: false,
+            current_target: c.target.clone(),
+            matched_rule: format_matched_rule(&c.rule, &c.rule_payload),
+            preset_id: preset.as_ref().map(|p| p.id.clone()),
+            preset_extra_count: preset.as_ref().map(|p| p.extra_domains.len()).unwrap_or(0),
+        });
+        entry.count += 1;
+        entry.from_foreground |= from_fg;
+        if !entry.processes.iter().any(|p| p.eq_ignore_ascii_case(&c.process)) {
+            entry.processes.push(c.process.clone());
+        }
+    }
+
+    let mut browser_sites: Vec<FlClashActiveDomain> = dom_map
+        .into_values()
+        .map(|acc| {
+            let configured_target = config
+                .domain_rules
+                .iter()
+                .find(|r| {
+                    r.enabled
+                        && (host_matches_domain(&acc.domain, &r.pattern, &r.match_type)
+                            || r.extra_domains
+                                .iter()
+                                .any(|e| host_matches_domain(&acc.domain, e, "DOMAIN-SUFFIX")))
+                })
+                .map(|r| r.target.clone());
+            FlClashActiveDomain {
+                domain: acc.domain,
+                label: acc.label,
+                connection_count: acc.count,
+                processes: acc.processes,
+                from_browser: true,
+                from_foreground: acc.from_foreground,
+                current_target: acc.current_target,
+                matched_rule: acc.matched_rule,
+                configured_target,
+                preset_id: acc.preset_id,
+                preset_extra_count: acc.preset_extra_count,
+            }
+        })
+        .collect();
+
+    browser_sites.sort_by(|a, b| {
+        b.from_foreground
+            .cmp(&a.from_foreground)
+            .then_with(|| b.preset_id.is_some().cmp(&a.preset_id.is_some()))
+            .then_with(|| b.connection_count.cmp(&a.connection_count))
+            .then_with(|| a.domain.cmp(&b.domain))
+    });
+    browser_sites.truncate(20);
+
+    // 2. 按进程聚合应用，并收集各进程下最活跃的前 8 个子域名摘要
+    struct AppAcc {
+        process_name: String,
+        count: usize,
+        current_target: String,
+        matched_rule: String,
+        domain_counts: HashMap<String, (usize, String)>,
+    }
+    let mut app_map: HashMap<String, AppAcc> = HashMap::new();
+    for c in conns {
+        if c.process.is_empty() {
+            continue;
+        }
+        let key = c.process.to_ascii_lowercase();
+        let entry = app_map.entry(key).or_insert_with(|| AppAcc {
+            process_name: c.process.clone(),
+            count: 0,
+            current_target: c.target.clone(),
+            matched_rule: format_matched_rule(&c.rule, &c.rule_payload),
+            domain_counts: HashMap::new(),
+        });
+        entry.count += 1;
+        let norm_host = normalize_domain(&c.host);
+        if !norm_host.is_empty()
+            && norm_host.contains('.')
+            && norm_host.parse::<std::net::IpAddr>().is_err()
+        {
+            let dom_entry = entry
+                .domain_counts
+                .entry(norm_host)
+                .or_insert_with(|| (0, c.target.clone()));
+            dom_entry.0 += 1;
+        }
+    }
+
+    // 把最近前台应用（含最近非浏览器前台应用）纳入进程表，即使当前 0 连接也便于一键分流
+    for candidate in recent_foreground.iter().take(2) {
+        let key = candidate.to_ascii_lowercase();
+        app_map.entry(key).or_insert_with(|| AppAcc {
+            process_name: candidate.clone(),
+            count: 0,
+            current_target: config
+                .app_rules
+                .iter()
+                .find(|r| r.enabled && r.process_name.eq_ignore_ascii_case(candidate))
+                .map(|r| r.target.clone())
+                .unwrap_or_else(|| "默认".into()),
+            matched_rule: "最近前台应用".into(),
+            domain_counts: HashMap::new(),
+        });
+    }
+
+    let mut all_apps: Vec<FlClashActiveApp> = app_map
+        .into_values()
+        .map(|acc| {
+            let configured_target = config
+                .app_rules
+                .iter()
+                .find(|r| r.enabled && r.process_name.eq_ignore_ascii_case(&acc.process_name))
+                .map(|r| r.target.clone());
+            let is_browser = is_browser_process(&acc.process_name);
+            let is_recent_foreground = if is_browser {
+                fg_primary
+                    .as_deref()
+                    .map(|fg| acc.process_name.eq_ignore_ascii_case(fg))
+                    .unwrap_or(false)
+            } else {
+                fg_non_browser
+                    .as_deref()
+                    .map(|fg| acc.process_name.eq_ignore_ascii_case(fg))
+                    .unwrap_or(false)
+            };
+            let mut domains: Vec<FlClashAppDomainSummary> = acc
+                .domain_counts
+                .into_iter()
+                .map(|(domain, (connection_count, current_target))| FlClashAppDomainSummary {
+                    domain,
+                    connection_count,
+                    current_target,
+                })
+                .collect();
+            domains.sort_by(|a, b| {
+                b.connection_count
+                    .cmp(&a.connection_count)
+                    .then_with(|| a.domain.cmp(&b.domain))
+            });
+            domains.truncate(8);
+
+            FlClashActiveApp {
+                is_browser,
+                process_name: acc.process_name,
+                connection_count: acc.count,
+                current_target: acc.current_target,
+                matched_rule: acc.matched_rule,
+                configured_target,
+                is_recent_foreground,
+                domains,
+            }
+        })
+        .collect();
+
+    all_apps.sort_by(|a, b| {
+        b.is_recent_foreground
+            .cmp(&a.is_recent_foreground)
+            .then_with(|| b.connection_count.cmp(&a.connection_count))
+            .then_with(|| a.process_name.cmp(&b.process_name))
+    });
+    all_apps.truncate(24);
+
+    let mut other_apps: Vec<FlClashActiveApp> = all_apps
+        .iter()
+        .filter(|app| !app.is_browser)
+        .cloned()
+        .collect();
+    other_apps.truncate(20);
+
+    AggregatedConnections {
+        browser_sites,
+        other_apps,
+        all_apps,
+    }
+}
+
 // === TAURI_COMMANDS ===
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -1671,19 +2053,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use crate::AppState;
-
-const BROWSER_PROCESSES: &[&str] = &[
-    "msedge.exe",
-    "chrome.exe",
-    "firefox.exe",
-    "brave.exe",
-    "vivaldi.exe",
-    "opera.exe",
-    "arc.exe",
-    "chromium.exe",
-    "360chrome.exe",
-    "qqbrowser.exe",
-];
 
 /// 运行期共享状态：持有配置镜像、规则源监听状态与最近前台应用进程记录。
 pub struct FlClashState {
@@ -1775,36 +2144,6 @@ pub struct FlClashProxyGroup {
     pub is_preferred: bool,
 }
 
-/// 活跃网站（按域名聚合）。
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FlClashActiveDomain {
-    pub domain: String,
-    pub label: String,
-    pub connection_count: usize,
-    pub processes: Vec<String>,
-    pub from_browser: bool,
-    pub from_foreground: bool,
-    pub current_target: String,
-    pub matched_rule: String,
-    pub configured_target: Option<String>,
-    pub preset_id: Option<String>,
-    pub preset_extra_count: usize,
-}
-
-/// 活跃应用（按进程名聚合）。
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FlClashActiveApp {
-    pub process_name: String,
-    pub connection_count: usize,
-    pub current_target: String,
-    pub matched_rule: String,
-    pub configured_target: Option<String>,
-    pub is_recent_foreground: bool,
-    pub is_browser: bool,
-}
-
 /// 前端完整快照 DTO（严禁包含 Mihomo secret）。
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1823,6 +2162,8 @@ pub struct FlClashSnapshot {
     pub rule_server_error: Option<String>,
     pub recent_foreground_app: Option<String>,
     pub proxy_groups: Vec<FlClashProxyGroup>,
+    pub browser_sites: Vec<FlClashActiveDomain>,
+    pub other_apps: Vec<FlClashActiveApp>,
     pub active_domains: Vec<FlClashActiveDomain>,
     pub active_apps: Vec<FlClashActiveApp>,
     pub config: FlClashRoutingConfig,
@@ -2200,16 +2541,6 @@ async fn fetch_mounted_dhl_providers(
     Ok(names)
 }
 
-#[derive(Clone, Debug)]
-struct RawConnection {
-    id: String,
-    host: String,
-    process: String,
-    rule: String,
-    rule_payload: String,
-    target: String,
-}
-
 async fn fetch_raw_connections(
     client: &reqwest::Client,
     discovery: &FlClashDiscovery,
@@ -2310,208 +2641,6 @@ async fn close_connection(
         Ok(resp) => resp.status().is_success(),
         Err(_) => false,
     }
-}
-
-fn is_browser_process(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    BROWSER_PROCESSES.iter().any(|b| *b == lower)
-}
-
-fn format_matched_rule(rule: &str, payload: &str) -> String {
-    if rule.is_empty() {
-        return "默认".into();
-    }
-    if payload.is_empty() {
-        rule.to_string()
-    } else {
-        format!("{rule}({payload})")
-    }
-}
-
-fn aggregate_connections(
-    conns: &[RawConnection],
-    config: &FlClashRoutingConfig,
-    recent_foreground: &[String],
-) -> (Vec<FlClashActiveDomain>, Vec<FlClashActiveApp>) {
-    let fg_primary = recent_foreground.first().map(|s| s.to_ascii_lowercase());
-
-    // 1. 聚合活跃网站（域名）
-    struct DomAcc {
-        domain: String,
-        label: String,
-        count: usize,
-        processes: Vec<String>,
-        from_browser: bool,
-        from_foreground: bool,
-        current_target: String,
-        matched_rule: String,
-        preset_id: Option<String>,
-        preset_extra_count: usize,
-    }
-    let mut dom_map: HashMap<String, DomAcc> = HashMap::new();
-
-    for c in conns {
-        if c.host.is_empty() || c.host.parse::<std::net::IpAddr>().is_ok() {
-            continue;
-        }
-        // 如果已配置域名规则命中该 host，优先归入规则主域名
-        let matched_cfg = config.domain_rules.iter().find(|r| {
-            host_matches_domain(&c.host, &r.pattern, &r.match_type)
-                || r.extra_domains
-                    .iter()
-                    .any(|e| host_matches_domain(&c.host, e, "DOMAIN-SUFFIX"))
-        });
-
-        let site_domain = matched_cfg
-            .map(|r| normalize_domain(&r.pattern))
-            .unwrap_or_else(|| canonical_site_domain(&c.host));
-        if site_domain.is_empty() {
-            continue;
-        }
-
-        let preset = find_site_preset_for_domain(&site_domain);
-        let from_browser = !c.process.is_empty() && is_browser_process(&c.process);
-        let from_fg = fg_primary
-            .as_deref()
-            .map(|fg| !c.process.is_empty() && c.process.eq_ignore_ascii_case(fg))
-            .unwrap_or(false);
-
-        let entry = dom_map.entry(site_domain.clone()).or_insert_with(|| DomAcc {
-            domain: site_domain.clone(),
-            label: matched_cfg
-                .map(|r| r.label.clone())
-                .filter(|l| !l.is_empty())
-                .or_else(|| preset.as_ref().map(|p| p.label.clone()))
-                .unwrap_or_default(),
-            count: 0,
-            processes: Vec::new(),
-            from_browser: false,
-            from_foreground: false,
-            current_target: c.target.clone(),
-            matched_rule: format_matched_rule(&c.rule, &c.rule_payload),
-            preset_id: preset.as_ref().map(|p| p.id.clone()),
-            preset_extra_count: preset.as_ref().map(|p| p.extra_domains.len()).unwrap_or(0),
-        });
-        entry.count += 1;
-        entry.from_browser |= from_browser;
-        entry.from_foreground |= from_fg;
-        if !c.process.is_empty() && !entry.processes.iter().any(|p| p.eq_ignore_ascii_case(&c.process)) {
-            entry.processes.push(c.process.clone());
-        }
-    }
-
-    let mut active_domains: Vec<FlClashActiveDomain> = dom_map
-        .into_values()
-        .map(|acc| {
-            let configured_target = config
-                .domain_rules
-                .iter()
-                .find(|r| {
-                    r.enabled
-                        && (host_matches_domain(&acc.domain, &r.pattern, &r.match_type)
-                            || r.extra_domains
-                                .iter()
-                                .any(|e| host_matches_domain(&acc.domain, e, "DOMAIN-SUFFIX")))
-                })
-                .map(|r| r.target.clone());
-            FlClashActiveDomain {
-                domain: acc.domain,
-                label: acc.label,
-                connection_count: acc.count,
-                processes: acc.processes,
-                from_browser: acc.from_browser,
-                from_foreground: acc.from_foreground,
-                current_target: acc.current_target,
-                matched_rule: acc.matched_rule,
-                configured_target,
-                preset_id: acc.preset_id,
-                preset_extra_count: acc.preset_extra_count,
-            }
-        })
-        .collect();
-
-    // 排序：浏览器/前台访问优先，其次命中预设或已配置，再次按连接数倒序
-    active_domains.sort_by(|a, b| {
-        b.from_foreground
-            .cmp(&a.from_foreground)
-            .then_with(|| b.from_browser.cmp(&a.from_browser))
-            .then_with(|| b.preset_id.is_some().cmp(&a.preset_id.is_some()))
-            .then_with(|| b.connection_count.cmp(&a.connection_count))
-            .then_with(|| a.domain.cmp(&b.domain))
-    });
-    active_domains.truncate(24);
-
-    // 2. 聚合活跃应用（进程）
-    struct AppAcc {
-        process_name: String,
-        count: usize,
-        current_target: String,
-        matched_rule: String,
-    }
-    let mut app_map: HashMap<String, AppAcc> = HashMap::new();
-    for c in conns {
-        if c.process.is_empty() {
-            continue;
-        }
-        let key = c.process.to_ascii_lowercase();
-        let entry = app_map.entry(key).or_insert_with(|| AppAcc {
-            process_name: c.process.clone(),
-            count: 0,
-            current_target: c.target.clone(),
-            matched_rule: format_matched_rule(&c.rule, &c.rule_payload),
-        });
-        entry.count += 1;
-    }
-
-    // 把最近前台应用也纳入列表（即使此刻刚空闲没有活跃连接，方便一键分流）
-    if let Some(fg) = recent_foreground.first() {
-        let key = fg.to_ascii_lowercase();
-        app_map.entry(key).or_insert_with(|| AppAcc {
-            process_name: fg.clone(),
-            count: 0,
-            current_target: config
-                .app_rules
-                .iter()
-                .find(|r| r.enabled && r.process_name.eq_ignore_ascii_case(fg))
-                .map(|r| r.target.clone())
-                .unwrap_or_else(|| "默认".into()),
-            matched_rule: "最近前台应用".into(),
-        });
-    }
-
-    let mut active_apps: Vec<FlClashActiveApp> = app_map
-        .into_values()
-        .map(|acc| {
-            let configured_target = config
-                .app_rules
-                .iter()
-                .find(|r| r.enabled && r.process_name.eq_ignore_ascii_case(&acc.process_name))
-                .map(|r| r.target.clone());
-            let is_recent_foreground = fg_primary
-                .as_deref()
-                .map(|fg| acc.process_name.eq_ignore_ascii_case(fg))
-                .unwrap_or(false);
-            FlClashActiveApp {
-                is_browser: is_browser_process(&acc.process_name),
-                process_name: acc.process_name,
-                connection_count: acc.count,
-                current_target: acc.current_target,
-                matched_rule: acc.matched_rule,
-                configured_target,
-                is_recent_foreground,
-            }
-        })
-        .collect();
-
-    active_apps.sort_by(|a, b| {
-        b.is_recent_foreground
-            .cmp(&a.is_recent_foreground)
-            .then_with(|| b.connection_count.cmp(&a.connection_count))
-            .then_with(|| a.process_name.cmp(&b.process_name))
-    });
-    active_apps.truncate(20);
-
-    (active_domains, active_apps)
 }
 
 /// 持久化配置 + 通知受影响出口对应的 rule-provider 热重载 + 断开匹配的活跃连接。
@@ -2623,7 +2752,7 @@ pub async fn flclash_get_snapshot(
 
     let mounted = providers_res.unwrap_or_default();
     let raw_conns = conns_res.unwrap_or_default();
-    let (active_domains, active_apps) = aggregate_connections(&raw_conns, &config, &recent_fg);
+    let agg = aggregate_connections(&raw_conns, &config, &recent_fg);
 
     Ok(FlClashSnapshot {
         connected,
@@ -2643,8 +2772,10 @@ pub async fn flclash_get_snapshot(
         rule_server_error: server_error,
         recent_foreground_app: recent_fg.first().cloned(),
         proxy_groups,
-        active_domains,
-        active_apps,
+        browser_sites: agg.browser_sites.clone(),
+        other_apps: agg.other_apps,
+        active_domains: agg.browser_sites,
+        active_apps: agg.all_apps,
         config,
         presets: builtin_site_presets(),
         error,
@@ -3342,6 +3473,52 @@ console.log("JS_HOOK_OK");
             );
             assert!(String::from_utf8_lossy(&res.stdout).contains("JS_HOOK_OK"));
         }
+    }
+
+    #[test]
+    fn browser_vs_non_browser_connection_aggregation_filters_noise_and_nests_app_domains() {
+        let cfg = FlClashRoutingConfig::default();
+        let conns = vec![
+            // 浏览器正常浏览（大小写混合进程名 + 站点预设自动归并）
+            RawConnection { id: "1".into(), host: "x.com".into(), process: "MsEdge.exe".into(), rule: "RuleSet".into(), rule_payload: "dhl_dom_lu".into(), target: "鹿".into() },
+            RawConnection { id: "2".into(), host: "pbs.twimg.com".into(), process: "msedge.exe".into(), rule: "RuleSet".into(), rule_payload: "dhl_dom_lu".into(), target: "鹿".into() },
+            RawConnection { id: "3".into(), host: "github.com".into(), process: "chrome.exe".into(), rule: "RuleSet".into(), rule_payload: "dhl_dom_lu".into(), target: "鹿".into() },
+            // 浏览器遥测噪声、纯 IP、localhost 必须被过滤
+            RawConnection { id: "4".into(), host: "edgeservices.bing.com".into(), process: "msedge.exe".into(), rule: "Match".into(), rule_payload: "".into(), target: "DIRECT".into() },
+            RawConnection { id: "5".into(), host: "edge.microsoft.com".into(), process: "msedge.exe".into(), rule: "Match".into(), rule_payload: "".into(), target: "DIRECT".into() },
+            RawConnection { id: "6".into(), host: "clients2.google.com".into(), process: "chrome.exe".into(), rule: "Match".into(), rule_payload: "".into(), target: "三毛".into() },
+            RawConnection { id: "7".into(), host: "127.0.0.1".into(), process: "msedge.exe".into(), rule: "Match".into(), rule_payload: "".into(), target: "DIRECT".into() },
+            RawConnection { id: "8".into(), host: "localhost".into(), process: "msedge.exe".into(), rule: "Match".into(), rule_payload: "".into(), target: "DIRECT".into() },
+            // 非浏览器进程请求不得泄露到 browser_sites，而是聚合成 other_apps 一应用一行
+            RawConnection { id: "9".into(), host: "daily-cloudcode-pa.googleapis.com".into(), process: "agy.exe".into(), rule: "ProcessName".into(), rule_payload: "agy.exe".into(), target: "三毛".into() },
+            RawConnection { id: "10".into(), host: "aicode.googleapis.com".into(), process: "agy.exe".into(), rule: "ProcessName".into(), rule_payload: "agy.exe".into(), target: "三毛".into() },
+            RawConnection { id: "11".into(), host: "aicode.googleapis.com".into(), process: "agy.exe".into(), rule: "ProcessName".into(), rule_payload: "agy.exe".into(), target: "三毛".into() },
+            RawConnection { id: "12".into(), host: "api.nrd.nie.163.com".into(), process: "WeChat.exe".into(), rule: "ProcessName".into(), rule_payload: "WeChat.exe".into(), target: "DIRECT".into() },
+        ];
+
+        let agg = aggregate_connections(&conns, &cfg, &["msedge.exe".into(), "agy.exe".into()]);
+
+        // 1. browser_sites 仅含 x.com（合并了 twimg.com）与 github.com，不含 agy.exe/WeChat.exe 或遥测噪声
+        assert_eq!(agg.browser_sites.len(), 2);
+        let x_site = agg.browser_sites.iter().find(|s| s.domain == "x.com").unwrap();
+        assert_eq!(x_site.label, "X / Twitter");
+        assert_eq!(x_site.connection_count, 2);
+        assert!(x_site.from_browser);
+        assert!(agg.browser_sites.iter().any(|s| s.domain == "github.com"));
+        assert!(!agg.browser_sites.iter().any(|s| s.domain.contains("bing") || s.domain.contains("aicode") || s.domain.contains("163")));
+
+        // 2. other_apps 仅含非浏览器进程（agy.exe 置顶因为它是最近非浏览器前台应用，WeChat.exe 在后）
+        assert_eq!(agg.other_apps.len(), 2);
+        assert_eq!(agg.other_apps[0].process_name, "agy.exe");
+        assert!(agg.other_apps[0].is_recent_foreground);
+        assert_eq!(agg.other_apps[0].connection_count, 3);
+        assert_eq!(agg.other_apps[0].domains.len(), 2);
+        assert_eq!(agg.other_apps[0].domains[0].domain, "aicode.googleapis.com");
+        assert_eq!(agg.other_apps[0].domains[0].connection_count, 2);
+        assert_eq!(agg.other_apps[1].process_name, "WeChat.exe");
+
+        // 3. all_apps 保留浏览器进程供「应用规则」页一键点选
+        assert!(agg.all_apps.iter().any(|a| a.process_name.eq_ignore_ascii_case("msedge.exe")));
     }
 
     #[test]

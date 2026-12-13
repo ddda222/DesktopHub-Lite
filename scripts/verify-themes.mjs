@@ -839,8 +839,28 @@ const PAGE_AUDIT_HELPERS = `(() => {
       }
     }
 
-    // 6.4c FlClash 分流面板专项断言（分段器样式与间距、长站点名不截断、域名搜索框无黑底补丁）
+    // 6.4c FlClash 分流面板专项断言（分段器样式与间距、吸顶与唯一内部滚动区、浏览器网站/其他应用分层、每行 <=3 直达钮、域名搜索框透明）
     if (options.isRouting || options.isRoutingDomains) {
+      const expandedContent = root.querySelector('.expanded-content')
+      const featurePane = root.querySelector('.feature-pane')
+      const stickyHeader = root.querySelector('.routing-panel .routing-sticky-header')
+      const scrollArea = root.querySelector('.routing-panel .routing-scroll-area')
+      if (!stickyHeader || !scrollArea) {
+        redlineIssues.push({ kind: 'routing-missing-sticky-or-scroll-structure' })
+      } else {
+        const expOvY = expandedContent ? getComputedStyle(expandedContent).overflowY : ''
+        const paneOvY = featurePane ? getComputedStyle(featurePane).overflowY : ''
+        const scrollOvY = getComputedStyle(scrollArea).overflowY
+        if (expOvY !== 'hidden' || paneOvY !== 'hidden') {
+          redlineIssues.push({ kind: 'routing-double-scrollbar-risk', expOvY, paneOvY })
+        }
+        if (scrollOvY !== 'auto' && scrollOvY !== 'scroll') {
+          redlineIssues.push({ kind: 'routing-scroll-area-not-scrollable', scrollOvY })
+        }
+        if (getComputedStyle(stickyHeader).flexShrink !== '0') {
+          redlineIssues.push({ kind: 'routing-sticky-header-shrinkable' })
+        }
+      }
       const seg = root.querySelector('.routing-panel .seg')
       if (!seg || !isVisiblyRendered(seg)) {
         redlineIssues.push({ kind: 'routing-missing-segmented-control' })
@@ -873,6 +893,21 @@ const PAGE_AUDIT_HELPERS = `(() => {
       }
     }
     if (options.isRouting) {
+      const groupTitles = Array.from(root.querySelectorAll('.routing-panel .routing-group-title')).map(el => (el.textContent || '').trim())
+      if (!groupTitles.includes('浏览器网站') || !groupTitles.includes('其他应用')) {
+        redlineIssues.push({ kind: 'routing-missing-browser-and-app-groups', groupTitles })
+      }
+      const targetGroups = root.querySelectorAll('.routing-panel .routing-quick-targets')
+      for (const tg of targetGroups) {
+        const directBtns = Array.from(tg.querySelectorAll(':scope > .routing-target-btn')).filter(isVisiblyRendered)
+        if (directBtns.length > 3) {
+          redlineIssues.push({ kind: 'routing-too-many-direct-targets', count: directBtns.length })
+        }
+      }
+      const expandedDomains = root.querySelectorAll('.routing-panel .routing-app-domains')
+      if (expandedDomains.length > 0) {
+        redlineIssues.push({ kind: 'routing-app-domains-not-collapsed-by-default', count: expandedDomains.length })
+      }
       const siteNames = root.querySelectorAll('.routing-panel .routing-row-name')
       for (const node of siteNames) {
         if (!isVisiblyRendered(node)) continue

@@ -168,11 +168,12 @@ const sliderStyle = computed(() => {
 })
 
 function onChromePointerDown(event: PointerEvent): void {
-  if (props.isSplit) emit('splitPointerDown', event)
+  // 全形态展开态按住顶栏空白区均可拖动窗口（useWindowDrag 内部会自动放行所有按钮与输入控件）
+  emit('splitPointerDown', event)
 }
 
 function onChromeClick(event: MouseEvent): void {
-  if (props.isSplit) emit('splitClick', event)
+  emit('splitClick', event)
 }
 
 /** 稳定的模板 ref 回调，避免重渲染期 inline 匿名函数触发冗余 null 抖动。 */
