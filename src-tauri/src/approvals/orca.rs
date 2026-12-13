@@ -923,7 +923,50 @@ fn is_unread_flag(val: Option<&Value>) -> bool {
     }
 }
 
-/// 解析 `orca orchestration inbox --full --json --limit 30`，筛选未读的 `question` 消息。
+/// 判断是否为 Orca 编排内部投递失败/系统状态通知（非人类可回复的真实提问）。
+fn is_orchestration_system_notice(
+    msg_type: &str,
+    from_handle: Option<&str>,
+    subject: &str,
+    body: &str,
+    has_structured_questions: bool,
+) -> bool {
+    if has_structured_questions {
+        return false;
+    }
+    let subj = subject.trim().to_ascii_lowercase();
+    let content = body.trim().to_ascii_lowercase();
+
+    // 投递失败退信 / 已停止 worker 的排队提示 / 额度耗尽自动回执均不是需要用户回答的问题
+    let is_delivery_bounce = subj.contains("mail did not reach")
+        || subj.contains("undelivered")
+        || subj.contains("delivery failed")
+        || content.contains("stopped before reading")
+        || content.contains("the mail is kept for your next send");
+    if is_delivery_bounce {
+        return true;
+    }
+
+    let is_usage_or_lifecycle_notice = subj.contains("worker hit its usage limit")
+        || subj.starts_with("re: worker hit its usage limit")
+        || subj.contains("did not reach the stopped worker");
+    if is_usage_or_lifecycle_notice {
+        return true;
+    }
+
+    // dispatch: 机器信箱发出的无结构化问题 escalation 属于编排内部告警，不弹作人类提问卡
+    if msg_type.eq_ignore_ascii_case("escalation")
+        && from_handle
+            .map(str::trim)
+            .is_some_and(|h| h.starts_with("dispatch:"))
+    {
+        return true;
+    }
+
+    false
+}
+
+/// 解析 `orca orchestration inbox --full --json --limit 30`，筛选未读的真实 `question` / 有效 `escalation` 消息。
 pub(crate) fn parse_orchestration_inbox_questions(bytes: &[u8]) -> Option<Vec<OrcaInboxQuestion>> {
     let val: Value = serde_json::from_slice(strip_bom(bytes)).ok()?;
     if val.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -942,18 +985,35 @@ pub(crate) fn parse_orchestration_inbox_questions(bytes: &[u8]) -> Option<Vec<Or
         let Some(id) = json_id_string(msg.get("id")) else {
             continue;
         };
+        let from_handle = non_empty_str(msg.get("from_handle")).or_else(|| non_empty_str(msg.get("fromHandle")));
+        let subject = non_empty_str(msg.get("subject")).unwrap_or_default();
+        let body = non_empty_str(msg.get("body")).unwrap_or_default();
         let payload = match msg.get("payload") {
             Some(Value::String(s)) => serde_json::from_str::<Value>(s).ok(),
             Some(other) if !other.is_null() => Some(other.clone()),
             _ => None,
         };
+        let has_structured_questions = payload
+            .as_ref()
+            .and_then(|p| p.get("questions"))
+            .and_then(Value::as_array)
+            .is_some_and(|arr| !arr.is_empty());
+        if is_orchestration_system_notice(
+            msg_type,
+            from_handle.as_deref(),
+            &subject,
+            &body,
+            has_structured_questions,
+        ) {
+            continue;
+        }
         out.push(OrcaInboxQuestion {
             id,
             run_id: non_empty_str(msg.get("run_id")).or_else(|| non_empty_str(msg.get("runId"))),
-            from_handle: non_empty_str(msg.get("from_handle")).or_else(|| non_empty_str(msg.get("fromHandle"))),
+            from_handle,
             to_handle: non_empty_str(msg.get("to_handle")).or_else(|| non_empty_str(msg.get("toHandle"))),
-            subject: non_empty_str(msg.get("subject")).unwrap_or_default(),
-            body: non_empty_str(msg.get("body")).unwrap_or_default(),
+            subject,
+            body,
             payload,
             sender_pane_key: non_empty_str(msg.get("sender_pane_key"))
                 .or_else(|| non_empty_str(msg.get("senderPaneKey"))),
@@ -1341,6 +1401,7 @@ fn is_machine_handle(handle: &str) -> bool {
         || h.starts_with("structured-agent-session-")
         || h.starts_with("run:")
         || h.starts_with("orca:")
+        || h.starts_with("dispatch:")
 }
 
 fn find_session_by_pane_or_id<'a>(
@@ -2641,5 +2702,46 @@ mod tests {
         );
         assert!(!args.contains(&"--from".to_string()));
         assert!(args.contains(&"--run".to_string()));
+    }
+
+    #[test]
+    fn filters_out_stopped_worker_bounce_and_dispatch_system_notices() {
+        let inbox_raw = r#"{
+          "ok": true,
+          "result": {
+            "messages": [
+              {
+                "id": "msg_bounce_1",
+                "type": "question",
+                "read": false,
+                "from_handle": "dispatch:ctx_c99bb036e383",
+                "to_handle": "coordinator",
+                "subject": "Mail did not reach the stopped worker",
+                "body": "The worker of \"task\" (task_08b2644c5391) stopped before reading 1 queued message (latest: \"Re: Worker hit its usage limit\"). The mail is kept for your next send to dispatch:ctx_c99bb036e383."
+              },
+              {
+                "id": "msg_dispatch_esc",
+                "type": "escalation",
+                "read": false,
+                "from_handle": "dispatch:ctx_abc123",
+                "to_handle": "coordinator",
+                "subject": "Worker status update",
+                "body": "Internal dispatch notification"
+              },
+              {
+                "id": "msg_real_q",
+                "type": "question",
+                "read": false,
+                "from_handle": "worker-ui",
+                "to_handle": "coordinator",
+                "subject": "确认发版版本号",
+                "body": "本次是否直接打 0.1.5？"
+              }
+            ]
+          }
+        }"#;
+        let qs = parse_orchestration_inbox_questions(inbox_raw.as_bytes()).unwrap();
+        assert_eq!(qs.len(), 1);
+        assert_eq!(qs[0].id, "msg_real_q");
     }
 }

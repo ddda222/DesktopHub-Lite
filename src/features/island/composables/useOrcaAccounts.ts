@@ -15,37 +15,37 @@ import type { TelemetryPrefs } from '../telemetryReadout'
 const PREVIEW_ORCA_ACCOUNTS: OrcaAccountItem[] = [
   {
     id: 'preview-orca-1',
-    email: 'zhengdong2524@gmail.com',
-    shortLabel: 'zhengd',
+    email: 'arufuburu958@gmail.com',
+    shortLabel: 'arufu…58',
     authMethod: 'consumer',
     active: true,
     selected: true,
     quota: {
-      source: 'local',
-      fiveHourPercent: 34,
-      sevenDayPercent: 52,
+      source: 'official',
+      fiveHourPercent: 31,
+      sevenDayPercent: 8,
       localFiveHourSteps: 14,
       localSevenDaySteps: 86,
       resetAtMs: null,
-      resetLabel: '本地统计',
+      resetLabel: '3h 40m 后重置',
       rateLimited: false
     }
   },
   {
     id: 'preview-orca-2',
     email: 'potirafgag@gmail.com',
-    shortLabel: 'potira',
+    shortLabel: 'potir…ag',
     authMethod: 'consumer',
     active: false,
     selected: false,
     quota: {
-      source: 'local',
-      fiveHourPercent: 12,
-      sevenDayPercent: 24,
+      source: 'official',
+      fiveHourPercent: 82,
+      sevenDayPercent: 20,
       localFiveHourSteps: 3,
       localSevenDaySteps: 22,
       resetAtMs: null,
-      resetLabel: '本地统计 · 备用可用',
+      resetLabel: '1h 12m 后重置',
       rateLimited: false
     }
   }
@@ -171,8 +171,11 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
     const q = account.quota
     if (q.rateLimited) return q.resetLabel || '限额冷却中'
     if (q.source === 'official' && q.fiveHourPercent !== null) {
-      const seven = q.sevenDayPercent !== null ? ` · 7d ${q.sevenDayPercent}%` : ''
-      return `5h ${q.fiveHourPercent}%${seven}`
+      const fiveRem = Math.max(0, Math.min(100, Math.round(100 - q.fiveHourPercent)))
+      const seven = q.sevenDayPercent !== null
+        ? ` · 7d 剩 ${Math.max(0, Math.min(100, Math.round(100 - q.sevenDayPercent)))}%`
+        : ''
+      return `5h 剩 ${fiveRem}%${seven}`
     }
     if (q.localFiveHourSteps > 0 || q.localSevenDaySteps > 0) {
       return `本地 5h:${q.localFiveHourSteps} · 7d:${q.localSevenDaySteps}`

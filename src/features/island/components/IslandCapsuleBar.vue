@@ -414,14 +414,14 @@ onBeforeUnmount(() => {
             <span v-if="runTaskStage === 'running' && runPercentText" class="capsule-pct">{{ runPercentText }}</span>
           </template>
         </span>
-        <!-- 纯 Orca 无头双账号双层微缩同心环：点击/悬停展开岛内双账号一键切号微卡 -->
+        <!-- 纯 Orca 无头双账号剩余额度直读徽章：微环 + 清晰剩余百分比，点击/悬停展开岛内切号微卡 -->
         <span
           v-if="showOrcaAccountRing"
           class="orca-ring-trigger"
           :class="{ 'is-open': orcaAccountCardOpen }"
           role="button"
           tabindex="-1"
-          :title="`Orca 账号：${activeOrcaAccount?.email || '托管账号'}（点击或悬停快速无头切号）`"
+          :title="`Orca 账号：${activeOrcaAccount?.email || '托管账号'}${activeOrcaAccount?.quota.fiveHourPercent != null ? ` · 5h 剩 ${Math.max(0, Math.round(100 - activeOrcaAccount.quota.fiveHourPercent))}%` : ''}${activeOrcaAccount?.quota.sevenDayPercent != null ? ` · 7d 剩 ${Math.max(0, Math.round(100 - activeOrcaAccount.quota.sevenDayPercent))}%` : ''}（点击或悬停快速切号）`"
           @pointerdown.stop
           @pointerenter.stop="emit('orcaRingHoverEnter')"
           @pointerleave.stop="emit('orcaRingHoverLeave')"
@@ -432,6 +432,7 @@ onBeforeUnmount(() => {
             :secondary="standbyOrcaAccount"
             :switching="!!switchingOrcaAccountId"
             :active="orcaAccountCardOpen"
+            show-percent
           />
         </span>
         <!-- 右侧副舱微徽标：与时钟/微读数和平并存 -->

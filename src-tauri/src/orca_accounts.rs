@@ -339,7 +339,7 @@ fn match_rate_limit_entry<'a>(
 }
 
 fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccountQuota {
-    let Some(item) = entry else {
+    let Some(raw_item) = entry else {
         return OrcaAccountQuota {
             source: "local".to_string(),
             five_hour_percent: None,
@@ -351,6 +351,13 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
             rate_limited: false,
         };
     };
+
+    // 真实 `orca account list --json` 的 `antigravityAccounts[]` 将 `session`/`weekly`/`status`/`error`
+    // 嵌套在子对象 `rateLimits` 内，同时也兼容顶层扁平结构（单测或旧版 CLI 输出）。
+    let item = raw_item
+        .get("rateLimits")
+        .filter(|v| v.is_object())
+        .unwrap_or(raw_item);
 
     let (five_hour_percent, five_reset) = extract_window_info(
         item,
@@ -366,27 +373,31 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
     );
 
     let mut top_reset: Option<(u64, String)> = None;
-    for rkey in ["resetAtMs", "resetsAtMs", "reset_at_ms", "resetAt", "resetsAt", "reset_at"] {
-        if top_reset.is_none() {
-            if let Some(v) = item.get(rkey) {
-                top_reset = parse_reset_field(v, now_ms);
+    for candidate in [item, raw_item] {
+        for rkey in ["resetAtMs", "resetsAtMs", "reset_at_ms", "resetAt", "resetsAt", "reset_at"] {
+            if top_reset.is_none() {
+                if let Some(v) = candidate.get(rkey) {
+                    top_reset = parse_reset_field(v, now_ms);
+                }
             }
         }
-    }
-    for after_key in ["resetAfterMs", "reset_after_ms"] {
-        if top_reset.is_none() {
-            if let Some(after_ms) = item.get(after_key).and_then(Value::as_u64) {
-                let ts = now_ms.saturating_add(after_ms);
-                top_reset = Some((ts, format_reset_countdown(ts, now_ms)));
+        for after_key in ["resetAfterMs", "reset_after_ms"] {
+            if top_reset.is_none() {
+                if let Some(after_ms) = candidate.get(after_key).and_then(Value::as_u64) {
+                    let ts = now_ms.saturating_add(after_ms);
+                    top_reset = Some((ts, format_reset_countdown(ts, now_ms)));
+                }
             }
         }
     }
 
     let mut cooldown_hint: Option<(u64, String)> = None;
-    for tkey in ["error", "message", "resetText", "reset_text", "status"] {
-        if cooldown_hint.is_none() {
-            if let Some(s) = item.get(tkey).and_then(Value::as_str) {
-                cooldown_hint = parse_cooldown_reset_hint(s, now_ms);
+    for candidate in [item, raw_item] {
+        for tkey in ["error", "message", "resetText", "reset_text", "status"] {
+            if cooldown_hint.is_none() {
+                if let Some(s) = candidate.get(tkey).and_then(Value::as_str) {
+                    cooldown_hint = parse_cooldown_reset_hint(s, now_ms);
+                }
             }
         }
     }
@@ -486,6 +497,9 @@ pub fn parse_orca_account_list(bytes: &[u8], now_ms: u64) -> Option<OrcaAccounts
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
+    let active_top_rate_limit = val
+        .pointer("/result/rateLimits/antigravity")
+        .filter(|v| v.is_object());
 
     let mut accounts = Vec::with_capacity(raw_accounts.len());
     for item in raw_accounts {
@@ -516,7 +530,18 @@ pub fn parse_orca_account_list(bytes: &[u8], now_ms: u64) -> Option<OrcaAccounts
             .to_string();
         let active = active_account_id.as_deref() == Some(id);
         let selected = selected_account_id.as_deref() == Some(id);
-        let rate_entry = match_rate_limit_entry(rate_limits, id, &email);
+        let rate_entry = match_rate_limit_entry(rate_limits, id, &email).or_else(|| {
+            let top = active_top_rate_limit?;
+            let meta_id = top.pointer("/usageMetadata/account/id").and_then(Value::as_str);
+            let meta_email = top.pointer("/usageMetadata/account/email").and_then(Value::as_str);
+            let matches_meta = meta_id.is_some_and(|s| s == id)
+                || (!email.is_empty() && meta_email.is_some_and(|s| s.eq_ignore_ascii_case(&email)));
+            if matches_meta || (active && meta_id.is_none() && meta_email.is_none()) {
+                Some(top)
+            } else {
+                None
+            }
+        });
         let quota = build_quota_from_rate_limit(rate_entry, now_ms);
 
         accounts.push(OrcaAccountItem {
@@ -1316,6 +1341,65 @@ mod tests {
         assert_eq!(snap2.accounts[1].quota.source, "cooldown");
         assert!(snap2.accounts[1].quota.rate_limited);
         assert_eq!(snap2.accounts[1].quota.reset_label, "2h 15m 后重置");
+
+        // 真实 Orca CLI 结构：每个 antigravityAccounts 条目把 session/weekly 嵌套在 rateLimits 子对象内
+        let real_nested_limits = r#"{
+          "ok": true,
+          "result": {
+            "rateLimits": {
+              "antigravity": {
+                "provider": "antigravity",
+                "session": { "usedPercent": 31, "windowMinutes": 300, "resetsAt": 1795926000000 },
+                "weekly": { "usedPercent": 8, "windowMinutes": 10080, "resetsAt": 1796500000000 },
+                "status": "ok",
+                "usageMetadata": { "account": { "id": "acc-3", "email": "arufuburu958@gmail.com" } }
+              },
+              "antigravityAccounts": [
+                {
+                  "accountId": "acc-1",
+                  "email": "potirafgag@gmail.com",
+                  "active": false,
+                  "rateLimits": {
+                    "provider": "antigravity",
+                    "session": { "usedPercent": 82, "windowMinutes": 300, "resetsAt": 1795924750000 },
+                    "weekly": { "usedPercent": 20, "windowMinutes": 10080, "resetsAt": 1796500000000 },
+                    "status": "ok"
+                  }
+                },
+                {
+                  "accountId": "acc-2",
+                  "email": "zhengdong2524@gmail.com",
+                  "active": false,
+                  "rateLimits": {
+                    "provider": "antigravity",
+                    "session": { "usedPercent": 0, "windowMinutes": 300, "resetsAt": 1795924750000 },
+                    "weekly": { "usedPercent": 95, "windowMinutes": 10080, "resetsAt": 1796500000000 },
+                    "status": "ok"
+                  }
+                }
+              ]
+            },
+            "antigravity": {
+              "accounts": [
+                { "id": "acc-1", "email": "potirafgag@gmail.com", "authMethod": "consumer" },
+                { "id": "acc-2", "email": "zhengdong2524@gmail.com", "authMethod": "consumer" },
+                { "id": "acc-3", "email": "arufuburu958@gmail.com", "authMethod": "consumer" }
+              ],
+              "activeAccountId": "acc-3",
+              "selectedAccountId": "acc-3"
+            }
+          }
+        }"#;
+        let snap3 = parse_orca_account_list(real_nested_limits.as_bytes(), now).unwrap();
+        assert_eq!(snap3.accounts[0].quota.source, "official");
+        assert_eq!(snap3.accounts[0].quota.five_hour_percent, Some(82));
+        assert_eq!(snap3.accounts[0].quota.seven_day_percent, Some(20));
+        assert_eq!(snap3.accounts[1].quota.source, "official");
+        assert_eq!(snap3.accounts[1].quota.five_hour_percent, Some(0));
+        assert_eq!(snap3.accounts[1].quota.seven_day_percent, Some(95));
+        assert_eq!(snap3.accounts[2].quota.source, "official");
+        assert_eq!(snap3.accounts[2].quota.five_hour_percent, Some(31));
+        assert_eq!(snap3.accounts[2].quota.seven_day_percent, Some(8));
     }
 
     #[test]

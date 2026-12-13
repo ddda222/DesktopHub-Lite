@@ -393,7 +393,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   /** 计算居中收起态两翼不对称视觉居中补偿（保持偶数像素，防 0.5px 亚像素发虚）。 */
   const wingCompensation = computed(() => {
     const leftWingPx = leftWingWidths[variant.value]
-    const ringPx = showOrcaAccountRing.value ? 26 : 0
+    const ringPx = showOrcaAccountRing.value ? 58 : 0
     const badgesPx = capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item), 0)
     return computeAsymmetricCenterCompensation({
       anchor: notchAnchor.value,
@@ -412,7 +412,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const expandedInner = expandedWidth.value - 24
     if (expanded.value) return expandedInner
     if (tucked.value) return tuckedWidth.value
-    const orcaRingExtra = showOrcaAccountRing.value ? 28 * scale.value : 0
+    const orcaRingExtra = showOrcaAccountRing.value ? 60 * scale.value : 0
     const badgeExtra = showQuickOcr.value
       ? 172 * scale.value
       : showQuickCode.value

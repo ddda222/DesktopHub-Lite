@@ -121,13 +121,18 @@ const wechatStatus = computed(() => {
   }
 })
 
-/** 将单个 Orca 账号的配额来源与数值格式化为诚实的可读标签。 */
+/** 将单个 Orca 账号的配额来源与数值格式化为诚实的剩余额度标签。 */
 function formatOrcaQuotaLabel(quota: OrcaAccountQuota): string {
   switch (quota.source) {
     case 'official': {
-      const fiveHour = quota.fiveHourPercent !== null ? `${Math.round(quota.fiveHourPercent)}%` : '--'
-      const sevenDay = quota.sevenDayPercent !== null ? ` · 7d ${Math.round(quota.sevenDayPercent)}%` : ''
-      return `官方 5h ${fiveHour}${sevenDay}`
+      const fiveRem = quota.fiveHourPercent !== null
+        ? `${Math.max(0, Math.min(100, Math.round(100 - quota.fiveHourPercent)))}%`
+        : '--'
+      const sevenRem = quota.sevenDayPercent !== null
+        ? ` · 7d 剩 ${Math.max(0, Math.min(100, Math.round(100 - quota.sevenDayPercent)))}%`
+        : ''
+      const resetSuffix = quota.resetLabel && quota.resetLabel !== '官方配额' ? ` · ${quota.resetLabel}` : ''
+      return `官方 · 5h 剩 ${fiveRem}${sevenRem}${resetSuffix}`
     }
     case 'cooldown':
       return quota.resetLabel ? `冷却中 · ${quota.resetLabel}` : '限流冷却中'
