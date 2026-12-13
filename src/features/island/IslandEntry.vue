@@ -1575,7 +1575,7 @@ onBeforeUnmount(() => {
 <style src="./bold-variants.css"></style>
 
 <style scoped>
-/* 音频面板外层 flex 高度传递：固定顶栏与底栏，仅内部 .sound-list 独立滚动 */
+/* 音频面板高度锁死为内容自然上限（禁止 height:100% 与 ResizeObserver 互相拉长形成无限伸展回路），仅内部 .sound-list 独立滚动 */
 .island .expanded-content.has-audio-pane {
   display: flex;
   flex-direction: column;
@@ -1585,44 +1585,40 @@ onBeforeUnmount(() => {
   flex: none;
 }
 .island .expanded-content.has-audio-pane .island-body-frame.is-rail-frame {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
-  max-height: 100%;
 }
 .island .expanded-content.has-audio-pane .island-body-main.is-rail-main {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
-  max-height: 100%;
 }
 .island .expanded-content.has-audio-pane .island-content {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
-  max-height: 100%;
   display: flex;
   flex-direction: column;
 }
 .island .expanded-content.has-audio-pane .ordinary-pane {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
-  max-height: 100%;
   display: flex;
   flex-direction: column;
 }
 .island .feature-pane.feature-pane--audio {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
-  height: 100%;
-  max-height: min(430px, 100%);
+  height: auto;
+  max-height: 368px;
   overflow: hidden;
   scrollbar-gutter: auto;
   display: flex;
   flex-direction: column;
 }
 .island .feature-pane.feature-pane--audio > :deep(.audio-mixer) {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
-  max-height: 100%;
+  max-height: 368px;
   display: flex;
   flex-direction: column;
 }
@@ -1737,26 +1733,6 @@ onBeforeUnmount(() => {
   border-color: rgba(0, 240, 255, 0.65);
   box-shadow: 0 0 10px rgba(0, 240, 255, 0.24);
 }
-:global(:root[data-theme='crystal']) .island .capsule-receipt-pill {
-  background: rgba(255, 255, 255, 0.9);
-  color: #0f172a;
-  border-color: rgba(15, 23, 42, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 4px 12px rgba(15, 23, 42, 0.12);
-}
-:global(:root[data-theme='crystal']) :is(
-  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
-  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
-) .capsule-receipt-pill {
-  background: rgba(20, 26, 38, 0.88);
-  color: #f8fafc;
-  border-color: rgba(255, 255, 255, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 4px 14px rgba(0, 0, 0, 0.34);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .island .capsule-receipt-svg .receipt-ring,
   .island .capsule-receipt-svg .receipt-mark {
@@ -1777,5 +1753,27 @@ onBeforeUnmount(() => {
   opacity: 0 !important;
   pointer-events: none !important;
   transition: opacity 90ms ease;
+}
+</style>
+
+<style>
+:root[data-theme='crystal'] .island .capsule-receipt-pill {
+  background: rgba(255, 255, 255, 0.9);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 4px 12px rgba(15, 23, 42, 0.12);
+}
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
+) .capsule-receipt-pill {
+  background: rgba(20, 26, 38, 0.88);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 4px 14px rgba(0, 0, 0, 0.34);
 }
 </style>

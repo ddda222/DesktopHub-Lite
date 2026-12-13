@@ -458,7 +458,8 @@
   text-shadow: none;
 }
 
-:root[data-theme='crystal'] .island .capsule-badge {
+:root[data-theme='crystal'] .island .capsule-badge,
+:root[data-theme='crystal'] .island .orca-ring-trigger {
   background: rgba(255, 255, 255, 0.66);
   border-color: rgba(15, 23, 42, 0.1);
   color: #1e293b;
@@ -476,11 +477,20 @@
   background: rgba(15, 23, 42, 0.22);
 }
 
-/* 顶栏与导航凹槽浅色光学内沿（dock / dual / rail 三形态零突变适配） */
+/* 顶栏与导航凹槽浅色光学内沿（dock / dual / rail 三形态零突变适配）；dock 与右侧控制胶囊统一同心全圆胶囊圆角 */
 :root[data-theme='crystal'] .island .mode-nav {
   background: rgba(15, 23, 42, 0.05);
   border-color: rgba(15, 23, 42, 0.08);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.045);
+}
+
+:root[data-theme='crystal'] .island .mode-nav.is-dock {
+  border-radius: 9999px;
+}
+
+:root[data-theme='crystal'] .island .mode-nav.is-dock .dock-slider,
+:root[data-theme='crystal'] .island .mode-nav.is-dock button {
+  border-radius: 9999px;
 }
 
 :root[data-theme='crystal'] .island .mode-nav button {
@@ -755,16 +765,17 @@
 }
 
 :root[data-theme='crystal'] .island .translation-panel .mode-switch {
+  padding: 3px;
+  border-radius: 9999px;
   background: rgba(255, 255, 255, 0.44);
-  border-color: rgba(255, 255, 255, 0.76);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.88),
-    0 0 0 1px rgba(15, 23, 42, 0.06);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 :root[data-theme='crystal'] .island .translation-panel .mode-switch .mode-tab {
   position: relative;
   z-index: 2;
+  border-radius: 9999px;
   color: #475569;
 }
 
@@ -777,6 +788,7 @@
 :root[data-theme='crystal'] .island .translation-panel .mode-switch[data-glass-ready] .mode-tab.is-active,
 :root[data-theme='crystal'] .island .translation-panel .mode-switch[data-glass-moving] .mode-tab.is-active {
   background: transparent !important;
+  border-color: transparent !important;
   box-shadow: none !important;
   color: #0f172a;
 }
@@ -849,12 +861,12 @@
 }
 
 :root[data-theme='crystal'] .island .capsule-orca-accounts {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(242, 248, 255, 0.66) 100%);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border-top: 1px solid rgba(255, 255, 255, 0.8);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-top: 1px solid rgba(15, 23, 42, 0.1);
   color: #141923;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  box-shadow: none;
 }
 
 :root[data-theme='crystal'] .island .capsule-orca-accounts .orca-account-chip {
@@ -1251,7 +1263,7 @@
   --accent-hover: #93c5fd;
   --accent-ink: #bae6fd;
   --accent-weak: rgba(96, 165, 250, 0.24);
-  --accent-text: #ffffff;
+  --accent-text: #09111f;
 
   --danger: #fb7185;
   --danger-weak: rgba(251, 113, 133, 0.22);
@@ -1280,9 +1292,16 @@
   stroke: rgba(255, 255, 255, 0.28);
 }
 
-:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'][data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]).shape-floating:not(.tucked),
-:root[data-theme='crystal'] .island[data-crystal-backdrop='acrylic'].shape-split .is-split-card[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]) {
-  background-color: rgba(22, 28, 40, calc(0.42 + var(--crystal-acrylic-alpha, 0.36) * 0.38));
+:root[data-theme='crystal'] .island.shape-notch[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]) .liquid-skin .skin-fill,
+:root[data-theme='crystal'] .island.shape-split .island-top-shell.is-mothership[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]) .liquid-skin .skin-fill {
+  fill: rgba(22, 28, 40, 0.86) !important;
+}
+
+:root[data-theme='crystal'] .island[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]).shape-floating:not(.tucked),
+:root[data-theme='crystal'] .island.shape-floating.variant-standard.expanded[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]),
+:root[data-theme='crystal'] .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']:not([data-glass-card-ready]) {
+  background-color: rgba(22, 28, 40, calc(0.56 + var(--crystal-acrylic-alpha, 0.36) * 0.36));
+  background-image: linear-gradient(180deg, rgba(36, 46, 66, 0.36) 0%, rgba(16, 22, 34, 0.28) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.32),
     inset 0 0 0 1px rgba(255, 255, 255, 0.22),
@@ -1317,7 +1336,7 @@
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
-) :is(.capsule-badge, .capsule-pack-strip) {
+) :is(.capsule-badge, .capsule-pack-strip, .orca-ring-trigger) {
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.24);
   color: #f8fafc;
@@ -1338,10 +1357,10 @@
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']
 ) .capsule-orca-accounts {
-  background: rgba(20, 26, 38, 0.78);
-  border-top-color: rgba(255, 255, 255, 0.18);
+  background: transparent;
+  border-top-color: rgba(255, 255, 255, 0.14);
   color: #f8fafc;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: none;
 }
 
 :root[data-theme='crystal'] :is(
@@ -1697,24 +1716,65 @@
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) :is(.pop .mode-seg, .translation-panel .mode-switch, .pack-console .console-subtabs, .sticky-workspace:not(.reader-dark) .cat-tabs) {
+) :is(.pop .mode-seg, .translation-panel .mode-switch, .pack-console .console-subtabs, .sticky-workspace:not(.reader-dark) .cat-tabs, .sticky-workspace:not(.reader-dark) .view-seg) {
   background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: transparent;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) :is(.pop .mode-seg .seg-btn, .translation-panel .mode-switch .mode-tab, .pack-console .console-subtabs .subtab-btn, .sticky-workspace:not(.reader-dark) .cat-tabs .cat-tab) {
-  color: rgba(241, 245, 249, 0.82);
+) :is(.pop .mode-seg .seg-btn, .translation-panel .mode-switch .mode-tab, .pack-console .console-subtabs .subtab-btn, .sticky-workspace:not(.reader-dark) .cat-tabs .cat-tab, .sticky-workspace:not(.reader-dark) .view-seg .seg-tab) {
+  color: rgba(241, 245, 249, 0.86);
 }
 
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) :is(.pop .mode-seg .seg-btn.is-active, .translation-panel .mode-switch .mode-tab.is-active, .pack-console .console-subtabs .subtab-btn.is-active, .sticky-workspace:not(.reader-dark) .cat-tabs .cat-tab.is-active) {
+) :is(.pop .mode-seg .seg-btn.is-active, .translation-panel .mode-switch .mode-tab.is-active, .pack-console .console-subtabs .subtab-btn.is-active, .sticky-workspace:not(.reader-dark) .cat-tabs .cat-tab.is-active, .sticky-workspace:not(.reader-dark) .view-seg .seg-tab.is-active) {
   color: #ffffff;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .df-item-badge {
+  background: rgba(15, 23, 42, 0.56);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .df-item-badge.kind-pdf {
+  background: rgba(136, 19, 55, 0.56);
+  color: #fecdd3;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .df-item-badge.kind-text {
+  background: rgba(6, 78, 59, 0.56);
+  color: #a7f3d0;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .df-item-badge.kind-dir {
+  background: rgba(120, 53, 15, 0.56);
+  color: #fde68a;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .pack-console .btn-run.is-remote {
+  background: rgba(159, 18, 57, 0.42);
+  border-color: rgba(251, 113, 133, 0.52);
+  color: #ffe4e6;
 }
 
 :root[data-theme='crystal'] :is(
@@ -1723,6 +1783,20 @@
 ) .translation-panel .mode-switch:not([data-glass-ready]):not([data-glass-moving]) .mode-tab.is-active {
   background: rgba(255, 255, 255, 0.22);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .translation-panel .mode-switch[data-glass-ready] .mode-tab.is-active,
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .translation-panel .mode-switch[data-glass-moving] .mode-tab.is-active {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: #ffffff;
 }
 
 :root[data-theme='crystal'] :is(
@@ -2905,12 +2979,22 @@
   padding-right: 9px;
 }
 
-/* 分类：共享药丸接管选中背景后，按钮本体彻底透明，避免双层叠加发实。 */
+/* 分类：共享药丸接管选中背景后，按钮本体在亮/暗双底色下都彻底透明，杜绝双层叠加圆角错位。 */
 :root[data-theme='crystal'] .island .categories.is-glide-ready .selected {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
   color: var(--accent-ink);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .categories.is-glide-ready .selected {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: #ffffff;
 }
 
 /* == audio v2 == */
@@ -2950,6 +3034,38 @@
   border: 0;
   box-shadow: none;
   font-weight: 600;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .audio-mixer :is(.device-chip, .sound-profiles .profile-apply, .sound-profiles .profile-del, .refresh-btn, .mute) {
+  background: rgba(255, 255, 255, 0.13);
+  color: #f1f5f9;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .audio-mixer :is(.device-chip:hover:not(.active):not(:disabled), .sound-profiles .profile-apply:hover:not([aria-pressed='true']):not(:disabled), .refresh-btn:hover:not(:disabled), .mute:hover:not(:disabled)) {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .audio-mixer :is(.device-chip.active, .device-chip[aria-pressed='true'], .sound-profiles .profile-apply[aria-pressed='true'], .muted .mute, .save-profile button) {
+  background: rgba(96, 165, 250, 0.3);
+  color: #ffffff;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .audio-mixer .save-profile input {
+  background: rgba(15, 23, 42, 0.42);
+  color: #f8fafc;
 }
 
 /* 音频列表底卡：与浅色同结构（r12 / pad 4 / fill-1 级别），玻璃式半透明薄色层 + 顶部内高光，无描边。

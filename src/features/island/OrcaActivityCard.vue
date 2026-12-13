@@ -462,22 +462,9 @@ button:focus-visible,
   transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
-:global(:root[data-theme='dark']) .activity-row,
-:global(:root[data-theme='light']) .activity-row {
-  background: var(--tile-rest-bg);
-  box-shadow: var(--tile-rest-shadow);
-}
-
 .activity-row:hover {
   background: var(--hover);
   border-color: var(--line);
-}
-
-:global(:root[data-theme='dark']) .activity-row:hover,
-:global(:root[data-theme='light']) .activity-row:hover {
-  background: var(--tile-surface);
-  border-color: transparent;
-  box-shadow: var(--tile-hover-shadow);
 }
 
 .activity-row.is-selected {
@@ -664,5 +651,20 @@ button:focus-visible,
 .primary-btn:hover:enabled {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+}
+</style>
+
+<style>
+:root[data-theme='dark'] .orca-activity-card .activity-row,
+:root[data-theme='light'] .orca-activity-card .activity-row {
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+}
+
+:root[data-theme='dark'] .orca-activity-card .activity-row:hover,
+:root[data-theme='light'] .orca-activity-card .activity-row:hover {
+  background: var(--tile-surface);
+  border-color: transparent;
+  box-shadow: var(--tile-hover-shadow);
 }
 </style>

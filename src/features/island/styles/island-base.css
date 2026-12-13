@@ -158,6 +158,7 @@
   flex: none;
   overflow: hidden;
   isolation: isolate;
+  box-shadow: none !important;
 }
 .island .island-top-shell.is-mothership.is-mothership-expanded .capsule-bar {
   position: absolute;

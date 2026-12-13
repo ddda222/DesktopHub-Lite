@@ -518,7 +518,10 @@ function mountCard(): void {
 
       const opt = resolveGlassOptics(props.optics)
       const padX = 8
-      const padTop = 8
+      // 贴顶刘海形态：把 SDF 矩形顶边向 y = 0 之上延伸 topExtend，使顶沿完全处于玻璃内部（零顶部白线与水平折痕），
+      // 外轮廓仅由 LiquidSkin 开放顶边的 G1 连续描边承接。
+      const topExtend = props.notchAnchor ? 22 : 0
+      const padTop = 8 + topExtend
       const padBottom = 8
       const room = Math.max(0, props.slack)
       const spareY = room > 0 ? (GROW_STEP_Y - ((Math.ceil(h) + padTop + padBottom) % GROW_STEP_Y)) % GROW_STEP_Y : 0
@@ -582,15 +585,15 @@ function mountCard(): void {
         ? (props.desktopBackdropMode ? CARD_DEFAULTS.darkDesktopColor : CARD_DEFAULTS.darkColor)
         : [1, 1, 1]
 
-      // 真玻璃外沿：桌面折射线更亮更实，斜面更宽，棱镜分光更鲜明；暗底以更强镜面边收束烟熏体。
+      // 真玻璃外沿：贴顶刘海关闭 WebGL 矩形四周白边，避免在 y = 0 留下一条贯穿顶部的白线（由 LiquidSkin 开放顶边单路径描绘）。
       const borderCol: Rgb = [1, 1, 1]
       const borderAlpha = props.notchAnchor
-        ? clamp((darkGlass ? 0.42 : 0.28) * specular, 0, 0.68)
+        ? 0
         : darkGlass
           ? clamp(0.54 * specular * (desk ? 1.1 : 1), 0, 0.92)
           : clamp(0.76 * specular * (desk ? 1.06 : 1), 0, 0.96)
       const outlineCol: Rgb = darkGlass ? [255 / 255, 255 / 255, 255 / 255] : [15 / 255, 23 / 255, 42 / 255]
-      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? (desk ? 0.19 : 0.16) : desk ? 0.12 : 0.11
+      const outlineAlpha = props.notchAnchor ? 0 : darkGlass ? (desk ? 0.19 : 16 / 100) : desk ? 0.12 : 0.11
 
       // 当极柔通透调低收起底透度时，在安全高对比区间（0.82~1.0）内同步轻柔调节玻璃面通透感；
       // 桌面折射模式已由 WebGL2 真实穿透纹理 + tintCover 合成透明质感，保持 layerEl 不透明度为 1 以确保锐利内高光边。
@@ -611,9 +614,9 @@ function mountCard(): void {
         height: h + effPadTop + padBottom,
         unit,
         cx: padX + w / 2,
-        cy: effPadTop + h / 2,
+        cy: effPadTop + (h - topExtend) / 2,
         hx: w / 2,
-        hy: h / 2,
+        hy: (h + topExtend) / 2,
         radius,
         corners: corners ?? undefined,
         bodyX: 0,

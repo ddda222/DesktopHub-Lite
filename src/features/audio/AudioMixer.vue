@@ -489,7 +489,7 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 </template>
 
 <style scoped>
-.audio-mixer { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; color:var(--text); font-size:12px; }
+.audio-mixer { display:flex; flex-direction:column; height:auto; max-height:368px; min-height:0; overflow:hidden; color:var(--text); font-size:12px; }
 .mixer-heading { flex-shrink:0; display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
 .mixer-title-wrap { display:inline-flex; align-items:center; gap:6px; font-weight:600; font-size:12px; color:var(--text); }
 .mixer-heading-actions { display:inline-flex; align-items:center; gap:4px; }
@@ -510,7 +510,11 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .drawer-empty { margin:4px 0 0; font-size:11px; color:var(--text-3); }
 .inline-manage-link { border:0; padding:0 4px; background:transparent; color:var(--accent-ink, var(--accent)); font:inherit; font-weight:600; cursor:pointer; text-decoration:underline; }
 .simulation { display:inline-flex; align-items:center; height:20px; padding:0 8px; border:0; border-radius:999px; background:var(--fill-2); color:var(--text-3); font-size:11px; font-weight:500; }
-.output-devices { flex-shrink:0; display:flex; flex-wrap:wrap; gap:4px; padding:0 0 8px; }
+/* 输出设备列表最多展示两行并启用局部细轨滚动，防止多设备（8~10 个）把下方音量列表挤扁或拉高面板 */
+.output-devices { flex-shrink:0; display:flex; flex-wrap:wrap; align-content:flex-start; gap:4px; max-height:60px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--line-strong) transparent; padding:0 2px 6px 0; margin-bottom:2px; }
+.output-devices::-webkit-scrollbar { width:5px; }
+.output-devices::-webkit-scrollbar-track { background:transparent; }
+.output-devices::-webkit-scrollbar-thumb { background:var(--line-strong); border-radius:99px; }
 .device-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; height:24px; padding:0 10px; border:0; border-radius:999px; background:var(--fill-1); color:var(--text-2); font-size:12px; font-weight:500; cursor:pointer; transition:background-color var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease),transform var(--dur-fast) var(--ease); }
 .device-chip span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .device-chip .dev-dot { flex:none; width:6px; height:6px; border-radius:50%; background:var(--text-3); opacity:.5; }
@@ -527,8 +531,8 @@ onBeforeUnmount(() => { disposed = true; sequence++; queuedUpdates.clear(); clea
 .sound-profiles .profile-del:hover:not(:disabled) { background:var(--danger-weak); color:var(--danger); }
 .sound-profiles .profile-del.is-confirm { background:var(--danger); color:var(--danger-text); font-weight:600; }
 .mixer-feedback { flex-shrink:0; font-size:11px; color:var(--accent-ink, var(--accent)); line-height:1.55; margin:4px 0 0; }
-/* 仅声音列表承担纵向滚动，通道条目禁止压缩，并沿用细腻细轨滚动条；顶部保留安全内距 */
-.sound-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--line-strong) transparent; display:flex; flex-direction:column; gap:2px; padding:6px 3px 6px 4px; margin-bottom:8px; border-radius:12px; background:var(--fill-1); }
+/* 仅声音列表承担纵向滚动，上限固定防止撑爆外层高度；通道条目禁止压缩，沿用细腻细轨滚动条 */
+.sound-list { flex:0 1 auto; min-height:0; max-height:208px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--line-strong) transparent; display:flex; flex-direction:column; gap:2px; padding:6px 3px 6px 4px; margin-bottom:8px; border-radius:12px; background:var(--fill-1); }
 /* 仅当列表离开顶/底端时施加 16px 极轻柔和渐隐，静止到顶时不虚化首条文字与控件 */
 .sound-list.has-scroll-top { -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 16px, #000 100%); mask-image:linear-gradient(to bottom, transparent 0, #000 16px, #000 100%); }
 .sound-list.has-scroll-bottom { -webkit-mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%); mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%); }

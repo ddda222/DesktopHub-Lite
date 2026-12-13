@@ -397,6 +397,11 @@
 .island.variant-neon .round-action {
   border-radius: 9px;
   border: 1px solid rgba(255, 43, 214, .32);
+  color: #e9d5ff;
+}
+.island.variant-neon .tool-group.is-controls .round-action {
+  color: #f3e8ff;
+  opacity: 0.96;
 }
 .island.variant-neon .round-action:hover {
   border-color: #00f0ff;

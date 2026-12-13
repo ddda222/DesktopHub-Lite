@@ -217,16 +217,17 @@
   50% { opacity: 0.32; }
 }
 
-/* Orca 双账号同心环与切号微卡 */
+/* Orca 双账号剩余额度直读徽章与切号微卡 */
 .island .orca-ring-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  height: 20px;
+  padding: 0 7px 0 4px;
   border-radius: 999px;
-  border: 1px solid transparent;
-  background: transparent;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  color: var(--text);
   cursor: pointer;
   flex: none;
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
@@ -242,7 +243,9 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 4px 8px 8px;
+  padding: 6px 8px 8px;
+  background: transparent;
+  box-shadow: none;
   border-top: 1px solid var(--line);
   transform-origin: top center;
 }

@@ -482,6 +482,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
             :value="isAskMode ? 'ask' : 'translate'"
             orientation="horizontal"
             compact
+            tint
             item-selector=".mode-tab"
             highlight-selector=".mode-tab.is-active"
           />

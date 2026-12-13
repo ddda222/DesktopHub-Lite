@@ -1662,51 +1662,54 @@ defineExpose({ refresh: loadDesktopFiles, closePreview })
   padding: 0 14px;
 }
 
-/* ==================== 特色器物主题适配收口（不破坏圆角与对比度） ==================== */
-:global(.island.variant-pixel) .df-item,
-:global(.island.variant-pixel) .df-refresh-btn,
-:global(.island.variant-pixel) .df-count,
-:global(.island.variant-pixel) .df-item-badge,
-:global(.island.variant-pixel) .df-back-btn,
-:global(.island.variant-pixel) .df-icon-btn,
-:global(.island.variant-pixel) .df-chip-btn,
-:global(.island.variant-pixel) .df-btn,
-:global(.island.variant-pixel) .df-text-scroll,
-:global(.island.variant-pixel) .df-image-canvas,
-:global(.island.variant-pixel) .df-pdf-wrap,
-:global(.island.variant-pixel) .df-other-pane {
+</style>
+
+<style>
+/* ==================== 特色器物主题适配收口（非 scoped 块防 Vue :global 后置截断） ==================== */
+.island.variant-pixel .desktop-files .df-item,
+.island.variant-pixel .desktop-files .df-refresh-btn,
+.island.variant-pixel .desktop-files .df-count,
+.island.variant-pixel .desktop-files .df-item-badge,
+.island.variant-pixel .desktop-files .df-back-btn,
+.island.variant-pixel .desktop-files .df-icon-btn,
+.island.variant-pixel .desktop-files .df-chip-btn,
+.island.variant-pixel .desktop-files .df-btn,
+.island.variant-pixel .desktop-files .df-text-scroll,
+.island.variant-pixel .desktop-files .df-image-canvas,
+.island.variant-pixel .desktop-files .df-pdf-wrap,
+.island.variant-pixel .desktop-files .df-other-pane {
   border-radius: 0;
   border-width: 2px;
   border-color: #0f0d1a;
 }
 
-:global(.island.variant-blueprint) .df-item,
-:global(.island.variant-blueprint) .df-refresh-btn,
-:global(.island.variant-blueprint) .df-count,
-:global(.island.variant-blueprint) .df-back-btn,
-:global(.island.variant-blueprint) .df-icon-btn,
-:global(.island.variant-blueprint) .df-chip-btn,
-:global(.island.variant-blueprint) .df-text-scroll,
-:global(.island.variant-blueprint) .df-image-canvas,
-:global(.island.variant-blueprint) .df-other-pane {
+.island.variant-blueprint .desktop-files .df-item,
+.island.variant-blueprint .desktop-files .df-refresh-btn,
+.island.variant-blueprint .desktop-files .df-count,
+.island.variant-blueprint .desktop-files .df-back-btn,
+.island.variant-blueprint .desktop-files .df-icon-btn,
+.island.variant-blueprint .desktop-files .df-chip-btn,
+.island.variant-blueprint .desktop-files .df-text-scroll,
+.island.variant-blueprint .desktop-files .df-image-canvas,
+.island.variant-blueprint .desktop-files .df-other-pane {
   border-radius: 1px;
   border-style: dashed;
 }
 
-:global(.island.variant-mecha) .df-item,
-:global(.island.variant-mecha) .df-refresh-btn,
-:global(.island.variant-mecha) .df-back-btn,
-:global(.island.variant-mecha) .df-icon-btn,
-:global(.island.variant-mecha) .df-chip-btn,
-:global(.island.variant-mecha) .df-btn {
+.island.variant-mecha .desktop-files .df-item,
+.island.variant-mecha .desktop-files .df-refresh-btn,
+.island.variant-mecha .desktop-files .df-back-btn,
+.island.variant-mecha .desktop-files .df-icon-btn,
+.island.variant-mecha .desktop-files .df-chip-btn,
+.island.variant-mecha .desktop-files .df-btn {
   border-radius: 2px;
 }
 
-:global(:root[data-theme='crystal']) .df-item {
+:root[data-theme='crystal'] .desktop-files .df-item {
   background: var(--tile-rest-bg);
 }
 
-:global(:root[data-theme='crystal']) .df-item:hover {
+:root[data-theme='crystal'] .desktop-files .df-item:hover {
   background: var(--tile-surface);
 }
 </style>

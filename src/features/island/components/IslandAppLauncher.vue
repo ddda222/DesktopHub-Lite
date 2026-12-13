@@ -476,47 +476,6 @@ defineExpose({ hideAppNameTip })
   gap: 5px;
 }
 
-:global(.island) .categories button.is-search-match {
-  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--text);
-}
-
-:global(.island) .categories button.is-primary-match {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--line));
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  font-weight: 600;
-}
-
-:global(:root[data-theme='crystal']) :global(.island) .categories button.is-search-match {
-  border-color: rgba(50, 145, 255, 0.42);
-  background: rgba(50, 145, 255, 0.12);
-  color: var(--text);
-}
-
-:global(:root[data-theme='crystal']) :global(.island) .categories button.is-primary-match {
-  border-color: rgba(50, 145, 255, 0.65);
-  background: rgba(50, 145, 255, 0.2);
-  color: var(--accent-ink, #1d4ed8);
-  font-weight: 600;
-}
-
-:global(.island.variant-pixel) .categories button.is-search-match {
-  border-color: #facc15;
-  color: #fef08a;
-}
-
-:global(.island.variant-blueprint) .categories button.is-search-match {
-  border-style: solid;
-  border-color: #fde047;
-  color: #fde047;
-}
-
-:global(.island.variant-neon) .categories button.is-search-match {
-  border-color: #00f0ff;
-  color: #00f0ff;
-}
-
 .category-match-dot {
   width: 5px;
   height: 5px;
@@ -545,92 +504,6 @@ defineExpose({ hideAppNameTip })
   text-overflow: ellipsis;
   pointer-events: none;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
-}
-
-/* ==================== 特色主题细分适配（8 主题对比度与线条质感） ==================== */
-:global(.island.variant-pixel) .launcher-mode-seg {
-  border-radius: 0;
-  border: 2px solid #0f0d1a;
-  background: #252e27;
-}
-
-:global(.island.variant-pixel) .launcher-mode-btn {
-  border-radius: 0;
-  color: #cbd5e1;
-  font-family: var(--font-mono);
-}
-
-:global(.island.variant-pixel) .launcher-mode-btn.is-active {
-  background: #facc15;
-  color: #0f0d1a;
-  border-color: #0f0d1a;
-  box-shadow: none;
-}
-
-:global(.island.variant-pixel) .app-cat-badge {
-  border-radius: 0;
-  background: #0f0d1a;
-  color: #facc15;
-  border-color: #facc15;
-}
-
-:global(.island.variant-blueprint) .launcher-mode-seg {
-  border-radius: 1px;
-  border: 1px dashed rgba(186, 230, 253, 0.45);
-  background: rgba(8, 33, 63, 0.65);
-}
-
-:global(.island.variant-blueprint) .launcher-mode-btn {
-  border-radius: 1px;
-  font-family: var(--font-mono);
-}
-
-:global(.island.variant-blueprint) .launcher-mode-btn.is-active {
-  background: #fde047;
-  color: #092241;
-  border-color: #fef08a;
-  box-shadow: none;
-}
-
-:global(.island.variant-blueprint) .app-cat-badge {
-  border-radius: 1px;
-  background: #08203e;
-  color: #fde047;
-  border-color: rgba(253, 224, 71, 0.72);
-}
-
-:global(.island.variant-mecha) .launcher-mode-seg {
-  border-radius: 3px;
-}
-
-:global(.island.variant-mecha) .launcher-mode-btn {
-  border-radius: 2px;
-  font-family: var(--font-mono);
-}
-
-:global(.island.variant-mecha) .launcher-mode-btn.is-active {
-  background: var(--accent);
-  color: #111318;
-  border-color: var(--accent);
-  box-shadow: none;
-}
-
-:global(.island.variant-neon) .launcher-mode-seg {
-  border-radius: 9px;
-  border-color: rgba(255, 43, 214, 0.34);
-  background: rgba(16, 8, 30, 0.78);
-}
-
-:global(.island.variant-neon) .launcher-mode-btn.is-active {
-  background: linear-gradient(90deg, rgba(255, 43, 214, 0.36), rgba(0, 240, 255, 0.24));
-  color: var(--text);
-  border-color: #00f0ff;
-}
-
-:global(:root[data-theme='crystal']) .launcher-mode-btn.is-active {
-  background: rgba(255, 255, 255, 0.88);
-  color: var(--accent-ink, #1d4ed8);
-  border-color: rgba(50, 145, 255, 0.34);
 }
 
 /* 分类共享滑行药丸：仅 transform/width/height 变化，240ms 强缓出，GPU 合成不触发重绘。 */
@@ -664,5 +537,177 @@ defineExpose({ hideAppNameTip })
   .categories-glide {
     transition: opacity var(--dur-fast) var(--ease);
   }
+}
+</style>
+
+<style>
+/* ==================== 特色主题细分适配（非 scoped 块防 Vue :global 后置截断） ==================== */
+.island .applications .categories button.is-search-match {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text);
+}
+
+.island .applications .categories button.is-primary-match {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--line));
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-weight: 600;
+}
+
+:root[data-theme='crystal'] .island .applications .categories button.is-search-match {
+  border-color: rgba(29, 111, 230, 0.42);
+  background: rgba(29, 111, 230, 0.12);
+  color: var(--text);
+}
+
+:root[data-theme='crystal'] .island .applications .categories button.is-primary-match {
+  border-color: rgba(29, 111, 230, 0.65);
+  background: rgba(29, 111, 230, 0.18);
+  color: var(--accent-ink, #1746b3);
+  font-weight: 600;
+}
+
+.island.variant-pixel .applications .categories button.is-search-match {
+  border-color: #facc15;
+  color: #fef08a;
+}
+
+.island.variant-blueprint .applications .categories button.is-search-match {
+  border-style: solid;
+  border-color: #fde047;
+  color: #fde047;
+}
+
+.island.variant-neon .applications .categories button.is-search-match {
+  border-color: #00f0ff;
+  color: #00f0ff;
+}
+
+.island.variant-pixel .applications .launcher-mode-seg {
+  border-radius: 0;
+  border: 2px solid #0f0d1a;
+  background: #252e27;
+}
+
+.island.variant-pixel .applications .launcher-mode-btn {
+  border-radius: 0;
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+}
+
+.island.variant-pixel .applications .launcher-mode-btn.is-active {
+  background: #facc15;
+  color: #0f0d1a;
+  border-color: #0f0d1a;
+  box-shadow: none;
+}
+
+.island.variant-pixel .applications .app-cat-badge {
+  border-radius: 0;
+  background: #0f0d1a;
+  color: #facc15;
+  border-color: #facc15;
+}
+
+.island.variant-blueprint .applications .launcher-mode-seg {
+  border-radius: 1px;
+  border: 1px dashed rgba(186, 230, 253, 0.45);
+  background: rgba(8, 33, 63, 0.65);
+}
+
+.island.variant-blueprint .applications .launcher-mode-btn {
+  border-radius: 1px;
+  font-family: var(--font-mono);
+}
+
+.island.variant-blueprint .applications .launcher-mode-btn.is-active {
+  background: #fde047;
+  color: #092241;
+  border-color: #fef08a;
+  box-shadow: none;
+}
+
+.island.variant-blueprint .applications .app-cat-badge {
+  border-radius: 1px;
+  background: #08203e;
+  color: #fde047;
+  border-color: rgba(253, 224, 71, 0.72);
+}
+
+.island.variant-mecha .applications .launcher-mode-seg {
+  border-radius: 3px;
+}
+
+.island.variant-mecha .applications .launcher-mode-btn {
+  border-radius: 2px;
+  font-family: var(--font-mono);
+}
+
+.island.variant-mecha .applications .launcher-mode-btn.is-active {
+  background: var(--accent);
+  color: #111318;
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+.island.variant-neon .applications .launcher-mode-seg {
+  border-radius: 9px;
+  border-color: rgba(255, 43, 214, 0.34);
+  background: rgba(16, 8, 30, 0.78);
+}
+
+.island.variant-neon .applications .launcher-mode-btn.is-active {
+  background: linear-gradient(90deg, rgba(255, 43, 214, 0.36), rgba(0, 240, 255, 0.24));
+  color: var(--text);
+  border-color: #00f0ff;
+}
+
+:root[data-theme='crystal'] .applications .launcher-mode-btn.is-active {
+  background: rgba(255, 255, 255, 0.9);
+  color: #1d4ed8;
+  border-color: rgba(29, 111, 230, 0.34);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .applications .launcher-mode-seg {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .applications .launcher-mode-btn {
+  color: rgba(241, 245, 249, 0.84);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .applications .launcher-mode-btn:hover:not(.is-active) {
+  color: #ffffff;
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .applications .launcher-mode-btn.is-active {
+  background: rgba(96, 165, 250, 0.32);
+  color: #ffffff;
+  border-color: rgba(147, 197, 253, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+:root[data-theme='crystal'] :is(
+  .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+) .applications .categories-glide {
+  background: linear-gradient(180deg, rgba(96, 165, 250, 0.34) 0%, rgba(59, 130, 246, 0.26) 100%);
+  border-color: rgba(147, 197, 253, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 2px 8px rgba(0, 0, 0, 0.24);
 }
 </style>

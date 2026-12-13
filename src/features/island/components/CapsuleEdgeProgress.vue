@@ -479,31 +479,6 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 流晶主题桌面暗底折射适配：确保深色背景下的冷青冰光与语义色维持高对比 */
-:global(:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'])) .capsule-edge-progress {
-  --edge-track: rgba(165, 243, 252, 0.2);
-}
-
-:global(:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'])) .capsule-edge-progress.tone-accent {
-  --edge-stroke: #38bdf8;
-  --edge-grad-a: #38bdf8;
-  --edge-grad-b: #a5f3fc;
-}
-
-:global(:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'])) .capsule-edge-progress.tone-info {
-  --edge-stroke: #67e8f9;
-  --edge-grad-a: #67e8f9;
-  --edge-grad-b: #38bdf8;
-}
-
-:global(:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'])) .capsule-edge-progress.tone-success {
-  --edge-stroke: #34d399;
-}
-
-:global(:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'])) .capsule-edge-progress.tone-error {
-  --edge-stroke: #fb7185;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .capsule-edge-progress {
     transition: none;
@@ -512,5 +487,32 @@ onBeforeUnmount(() => {
     animation: none;
     stroke-dashoffset: 0;
   }
+}
+</style>
+
+<style>
+/* 流晶主题桌面暗底折射适配（非 scoped 块防 Vue :global 后置截断） */
+:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']) .capsule-edge-progress {
+  --edge-track: rgba(165, 243, 252, 0.2);
+}
+
+:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']) .capsule-edge-progress.tone-accent {
+  --edge-stroke: #38bdf8;
+  --edge-grad-a: #38bdf8;
+  --edge-grad-b: #a5f3fc;
+}
+
+:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']) .capsule-edge-progress.tone-info {
+  --edge-stroke: #67e8f9;
+  --edge-grad-a: #67e8f9;
+  --edge-grad-b: #38bdf8;
+}
+
+:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']) .capsule-edge-progress.tone-success {
+  --edge-stroke: #34d399;
+}
+
+:root[data-theme='crystal'] :is(.island:not(.shape-split)[data-crystal-backdrop-tone='dark'], .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark']) .capsule-edge-progress.tone-error {
+  --edge-stroke: #fb7185;
 }
 </style>

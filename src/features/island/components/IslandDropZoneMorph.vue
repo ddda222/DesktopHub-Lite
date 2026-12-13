@@ -204,40 +204,6 @@ defineProps<{
 .drop-zone-morph.variant-neon .drop-zone-title { color: #fdf4ff; }
 .drop-zone-morph.variant-neon .drop-zone-sub { color: rgba(224, 247, 255, 0.86); }
 
-:global(:root[data-theme='crystal']) .drop-zone-morph .drop-zone-morph-frame {
-  border-color: rgba(15, 23, 42, 0.34);
-  background: rgba(255, 255, 255, 0.62);
-  color: #0f172a;
-}
-:global(:root[data-theme='crystal']) .drop-zone-morph.is-receiving .drop-zone-morph-frame {
-  border-color: #0284c7;
-  background: rgba(224, 242, 254, 0.78);
-}
-:global(:root[data-theme='crystal']) .drop-zone-morph .drop-zone-icon {
-  background: rgba(14, 165, 233, 0.14);
-  border-color: rgba(2, 132, 199, 0.34);
-  color: #0369a1;
-}
-:global(:root[data-theme='crystal']) .drop-zone-morph .drop-zone-title { color: #0f172a; }
-:global(:root[data-theme='crystal']) .drop-zone-morph .drop-zone-sub { color: #334155; }
-
-:global(:root[data-theme='crystal']) .drop-zone-morph.is-crystal-dark .drop-zone-morph-frame {
-  border-color: rgba(255, 255, 255, 0.44);
-  background: rgba(20, 26, 38, 0.68);
-  color: #f8fafc;
-}
-:global(:root[data-theme='crystal']) .drop-zone-morph.is-crystal-dark.is-receiving .drop-zone-morph-frame {
-  border-color: #38bdf8;
-  background: rgba(14, 116, 144, 0.34);
-}
-:global(:root[data-theme='crystal']) .drop-zone-morph.is-crystal-dark .drop-zone-icon {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: rgba(56, 189, 248, 0.45);
-  color: #7dd3fc;
-}
-:global(:root[data-theme='crystal']) .drop-zone-morph.is-crystal-dark .drop-zone-title { color: #f8fafc; }
-:global(:root[data-theme='crystal']) .drop-zone-morph.is-crystal-dark .drop-zone-sub { color: rgba(226, 232, 240, 0.88); }
-
 /* 平滑显现/渐退过渡，零跳变 */
 .drop-pod-fade-enter-active,
 .drop-pod-fade-leave-active {
@@ -260,4 +226,40 @@ defineProps<{
     transition: none;
   }
 }
+</style>
+
+<style>
+:root[data-theme='crystal'] .drop-zone-morph .drop-zone-morph-frame {
+  border-color: rgba(15, 23, 42, 0.34);
+  background: rgba(255, 255, 255, 0.62);
+  color: #0f172a;
+}
+:root[data-theme='crystal'] .drop-zone-morph.is-receiving .drop-zone-morph-frame {
+  border-color: #0284c7;
+  background: rgba(224, 242, 254, 0.78);
+}
+:root[data-theme='crystal'] .drop-zone-morph .drop-zone-icon {
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(2, 132, 199, 0.34);
+  color: #0369a1;
+}
+:root[data-theme='crystal'] .drop-zone-morph .drop-zone-title { color: #0f172a; }
+:root[data-theme='crystal'] .drop-zone-morph .drop-zone-sub { color: #334155; }
+
+:root[data-theme='crystal'] .drop-zone-morph.is-crystal-dark .drop-zone-morph-frame {
+  border-color: rgba(255, 255, 255, 0.44);
+  background: rgba(20, 26, 38, 0.68);
+  color: #f8fafc;
+}
+:root[data-theme='crystal'] .drop-zone-morph.is-crystal-dark.is-receiving .drop-zone-morph-frame {
+  border-color: #38bdf8;
+  background: rgba(14, 116, 144, 0.34);
+}
+:root[data-theme='crystal'] .drop-zone-morph.is-crystal-dark .drop-zone-icon {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+:root[data-theme='crystal'] .drop-zone-morph.is-crystal-dark .drop-zone-title { color: #f8fafc; }
+:root[data-theme='crystal'] .drop-zone-morph.is-crystal-dark .drop-zone-sub { color: rgba(226, 232, 240, 0.88); }
 </style>

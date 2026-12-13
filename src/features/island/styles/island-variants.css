@@ -396,11 +396,14 @@
   background: #fde047;
   color: #0f0d1a;
 }
-.island.variant-pixel .mode-nav .selected {
+.island.variant-pixel .mode-nav .selected,
+.island.variant-pixel .mode-nav.is-dock button.selected {
   background: var(--accent); color: #0f0d1a;
   box-shadow: 0 2px 0 #0f0d1a;
 }
-.island.variant-pixel .mode-nav .selected svg { color: #0f0d1a; }
+.island.variant-pixel .mode-nav .selected svg,
+.island.variant-pixel .mode-nav button.selected svg,
+.island.variant-pixel .mode-nav.is-dock button.selected svg { color: #0f0d1a; }
 .island.variant-pixel .mode-nav button:active,
 .island.variant-pixel .round-action:active { box-shadow: none; }
 .island.variant-pixel .island-content {
@@ -467,7 +470,7 @@
 .island.variant-pixel .capsule-badge.is-orca-indicator .orca-pulse-ring {
   border-radius: 0;
 }
-.island.variant-pixel .capsule-orca-accounts { border-top: 2px solid #0f0d1a; background: #2b2742; }
+.island.variant-pixel .capsule-orca-accounts { border-top: 2px solid #0f0d1a; background: transparent; }
 .island.variant-pixel .orca-account-chip {
   border-radius: 0;
   border: 2px solid #0f0d1a;

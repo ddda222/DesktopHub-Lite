@@ -23,11 +23,10 @@ import {
 } from './shelf'
 
 const ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso'])
-const MAX_VISIBLE_STACK = 5
+const MAX_PREVIEW_PREFETCH = 24
 
 const props = defineProps<{ dragOver: boolean }>()
 const viewMode = ref<'stack' | 'list'>('stack')
-const stackStart = ref(0)
 const selected = ref<string[]>([])
 const cardMetaCache = reactive<Record<string, { thumb: string | null; size: number | null; loaded: boolean }>>({})
 const availableSelected = computed(() => selected.value.filter(id => shelf.entries.some(e => e.id === id && e.available)))
@@ -38,8 +37,7 @@ const webFileInput = ref<HTMLInputElement | null>(null)
 const webDragDepth = ref(0)
 const effectiveDragOver = computed(() => props.dragOver || (!isDesktop && webDragDepth.value > 0))
 
-const maxStackStart = computed(() => Math.max(0, shelf.entries.length - MAX_VISIBLE_STACK))
-const visibleStackCards = computed(() => shelf.entries.slice(stackStart.value, stackStart.value + MAX_VISIBLE_STACK))
+const visibleGridCards = computed(() => shelf.entries)
 
 let dragged = false
 let pointer: { id: string; x: number; y: number } | undefined
@@ -47,19 +45,16 @@ let pointer: { id: string; x: number; y: number } | undefined
 watch(() => shelf.entries, entries => {
   const validIds = new Set(entries.map(e => e.id))
   selected.value = selected.value.filter(id => validIds.has(id))
-  if (stackStart.value > maxStackStart.value) {
-    stackStart.value = maxStackStart.value
-  }
   for (const cachedId of Object.keys(cardMetaCache)) {
     if (!validIds.has(cachedId)) delete cardMetaCache[cachedId]
   }
 })
 
 watch(
-  [visibleStackCards, viewMode],
+  [visibleGridCards, viewMode],
   ([cards, mode]) => {
     if (mode !== 'stack') return
-    for (const item of cards) {
+    for (const item of cards.slice(0, MAX_PREVIEW_PREFETCH)) {
       if (!item.available || cardMetaCache[item.id]?.loaded) continue
       const detected = detectPreviewCategory(item.name, item.isDir)
       if (detected.kind !== 'image') continue
@@ -145,47 +140,6 @@ function describeStackCard(item: ShelfItem): {
     thumb: cached?.thumb ?? null,
     metaLine
   }
-}
-
-function stackCardStyle(index: number, total: number): Record<string, string | number> {
-  const sign = index % 2 === 1 ? -1 : 1
-  const restX = index === 0 ? 0 : sign * Math.min(18, Math.round(index * 5.5))
-  const restY = Math.round(index * 4.5)
-  const restR = index === 0 ? 0 : Number((sign * (1.8 + index * 0.85)).toFixed(2))
-  const restS = Number((1 - index * 0.036).toFixed(3))
-  const restO = Number((1 - index * 0.08).toFixed(2))
-
-  const spread = total <= 1 ? 0 : total === 2 ? 78 : total === 3 ? 64 : total === 4 ? 52 : 44
-  const centered = index - (total - 1) / 2
-  const fanX = Math.round(centered * spread)
-  const fanY = Math.round(Math.abs(centered) * 4.5)
-  const fanR = Number((centered * 3.8).toFixed(2))
-  const fanS = index === 0 ? 1 : Number((0.975 - Math.abs(centered) * 0.015).toFixed(3))
-
-  return {
-    '--rest-x': `${restX}px`,
-    '--rest-y': `${restY}px`,
-    '--rest-r': `${restR}deg`,
-    '--rest-s': restS,
-    '--rest-o': restO,
-    '--fan-x': `${fanX}px`,
-    '--fan-y': `${fanY}px`,
-    '--fan-r': `${fanR}deg`,
-    '--fan-s': fanS,
-    '--card-z': 20 - index
-  }
-}
-
-function shiftStack(delta: number): void {
-  stackStart.value = Math.max(0, Math.min(maxStackStart.value, stackStart.value + delta))
-}
-
-function onStackWheel(event: WheelEvent): void {
-  if (maxStackStart.value <= 0) return
-  if (Math.abs(event.deltaY) < 4 && Math.abs(event.deltaX) < 4) return
-  event.preventDefault()
-  const dir = (event.deltaY || event.deltaX) > 0 ? 1 : -1
-  shiftStack(dir)
 }
 
 function toggleSelectCard(id: string): void {
@@ -283,7 +237,7 @@ function keydown(event: KeyboardEvent): void {
     const item = selected.value.length > 0
       ? shelf.entries.find(e => e.id === selected.value[0])
       : viewMode.value === 'stack'
-        ? visibleStackCards.value[0]
+        ? visibleGridCards.value[0]
         : undefined
     if (item) {
       event.preventDefault()
@@ -379,7 +333,7 @@ onBeforeUnmount(() => {
             :aria-pressed="viewMode === 'stack'"
             @click="viewMode = 'stack'"
           >
-            叠卡
+            网格
           </button>
           <button
             type="button"
@@ -451,22 +405,19 @@ onBeforeUnmount(() => {
       v-else-if="viewMode === 'stack'"
       class="shelf-stack-wrap"
       :class="{ 'is-reduced': state.ui.islandReducedMotion }"
-      @wheel="onStackWheel"
     >
-      <div class="shelf-stack-stage" role="list" aria-label="中转站实体叠卡堆叠（悬停展开手牌，拖动卡片超过 6 像素可拖出）">
+      <div class="shelf-stack-stage scroll-y" role="list" aria-label="中转站平铺卡片网格（单击快速预览，拖动卡片超过 6 像素可拖出）">
         <TransitionGroup name="stack-card" tag="div" class="shelf-stack-deck">
           <article
-            v-for="(item, idx) in visibleStackCards"
+            v-for="item in visibleGridCards"
             :key="item.id"
             role="listitem"
             class="shelf-stack-card"
             :class="{
-              'is-top': idx === 0,
               'is-selected': selected.includes(item.id),
               'is-missing': !item.available,
               [`kind-${describeStackCard(item).kindClass}`]: true
             }"
-            :style="stackCardStyle(idx, visibleStackCards.length)"
           >
             <div class="stack-card-head">
               <button
@@ -560,28 +511,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="shelf-stack-footer">
-        <span class="shelf-stack-hint">悬停展牌，拖动卡片可拖出到外部软件</span>
-        <div v-if="shelf.entries.length > MAX_VISIBLE_STACK" class="shelf-stack-pager">
-          <button
-            type="button"
-            class="stack-page-btn"
-            :disabled="stackStart <= 0"
-            aria-label="上一叠卡片"
-            @click="shiftStack(-1)"
-          >
-            上一叠
-          </button>
-          <span class="stack-page-num">{{ stackStart + 1 }}–{{ Math.min(shelf.entries.length, stackStart + visibleStackCards.length) }} / {{ shelf.entries.length }}</span>
-          <button
-            type="button"
-            class="stack-page-btn"
-            :disabled="stackStart >= maxStackStart"
-            aria-label="下一叠卡片"
-            @click="shiftStack(1)"
-          >
-            下一叠
-          </button>
-        </div>
+        <span class="shelf-stack-hint">单击快速预览，按住拖动卡片可拖出到外部软件</span>
       </div>
     </div>
 
@@ -823,7 +753,7 @@ button:disabled { color: var(--text-3); cursor: default; }
 .stack-page-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .missing strong { color: var(--text-3); }
 
-/* ==================== 实体叠卡堆叠（Card Stack） ==================== */
+/* ==================== 平铺卡片网格（Card Grid，所有文件一目了然、不遮挡不重叠） ==================== */
 .shelf-stack-wrap {
   display: flex;
   flex-direction: column;
@@ -833,33 +763,32 @@ button:disabled { color: var(--text-3); cursor: default; }
 
 .shelf-stack-stage {
   position: relative;
-  height: 176px;
-  padding: 12px 10px 8px;
+  max-height: 256px;
+  padding: 8px;
   border-radius: var(--r-card, 12px);
   border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
   background: color-mix(in srgb, var(--surface-2) 48%, transparent);
-  overflow: visible;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
   box-sizing: border-box;
 }
 
 .shelf-stack-deck {
-  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 8px;
   width: 100%;
-  height: 100%;
+  box-sizing: border-box;
 }
 
 .shelf-stack-card {
-  --card-x: var(--rest-x, 0px);
-  --card-y: var(--rest-y, 0px);
-  --card-r: var(--rest-r, 0deg);
-  --card-s: var(--rest-s, 1);
-  --card-o: var(--rest-o, 1);
-  position: absolute;
-  top: 2px;
-  left: 50%;
-  width: 204px;
-  height: 144px;
-  margin-left: -102px;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 124px;
   padding: 7px 8px 8px;
   display: flex;
   flex-direction: column;
@@ -869,42 +798,25 @@ button:disabled { color: var(--text-3); cursor: default; }
   background: var(--surface-2);
   color: var(--text);
   box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  z-index: var(--card-z, 1);
-  transform-origin: 50% 80%;
-  transform: translate3d(var(--card-x), var(--card-y), 0) rotate(var(--card-r)) scale(var(--card-s));
-  opacity: var(--card-o);
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition:
-    transform 230ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
     border-color 140ms ease,
     background-color 140ms ease,
-    box-shadow 180ms ease;
+    box-shadow 160ms ease;
   box-sizing: border-box;
   user-select: none;
 }
 
-/* 悬停叠卡区或键盘聚焦任一卡片时，手牌扇形展开 */
-.shelf-stack-stage:hover .shelf-stack-card,
-.shelf-stack-stage:focus-within .shelf-stack-card {
-  --card-x: var(--fan-x, 0px);
-  --card-y: var(--fan-y, 0px);
-  --card-r: var(--fan-r, 0deg);
-  --card-s: var(--fan-s, 1);
-  --card-o: 1;
-}
-
 .shelf-stack-card:hover,
 .shelf-stack-card:focus-within {
-  --card-y: calc(var(--fan-y, 0px) - 8px);
-  --card-r: 0deg;
-  --card-s: 1.03;
-  z-index: 34 !important;
+  transform: translateY(-1px);
   border-color: var(--accent);
   box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 6px 14px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .shelf-stack-card.is-selected {
@@ -919,14 +831,14 @@ button:disabled { color: var(--text-3); cursor: default; }
 .stack-card-enter-active,
 .stack-card-leave-active {
   transition:
-    transform 230ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease;
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease;
 }
 
 .stack-card-enter-from,
 .stack-card-leave-to {
   opacity: 0 !important;
-  transform: translate3d(var(--card-x), calc(var(--card-y) - 14px), 0) scale(0.92) !important;
+  transform: translateY(6px) scale(0.96) !important;
 }
 
 .shelf-stack-wrap.is-reduced .shelf-stack-card,
@@ -981,14 +893,13 @@ button:disabled { color: var(--text-3); cursor: default; }
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  opacity: 0.35;
+  opacity: 0.76;
   transition: opacity 140ms ease;
 }
 
 .shelf-stack-card:hover .stack-card-actions,
 .shelf-stack-card:focus-within .stack-card-actions,
-.shelf-stack-card.is-selected .stack-card-actions,
-.shelf-stack-card.is-top .stack-card-actions {
+.shelf-stack-card.is-selected .stack-card-actions {
   opacity: 1;
 }
 
@@ -1159,8 +1070,11 @@ button:disabled { color: var(--text-3); cursor: default; }
   color: var(--text-2);
 }
 
-/* ==================== 8 套主题叠卡高对比度适配 ==================== */
-:global(:root[data-theme='crystal']) .shelf-stack-card {
+</style>
+
+<style>
+/* ==================== 8 套主题叠卡高对比度适配（非 scoped 块防 Vue :global 后置截断污染根节点） ==================== */
+:root[data-theme='crystal'] .file-shelf .shelf-stack-card {
   background: rgba(255, 255, 255, 0.92);
   color: #0f172a;
   border-color: rgba(15, 23, 42, 0.16);
@@ -1168,94 +1082,94 @@ button:disabled { color: var(--text-3); cursor: default; }
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
     0 6px 16px rgba(15, 23, 42, 0.12);
 }
-:global(:root[data-theme='crystal']) .shelf-stack-card.is-selected {
+:root[data-theme='crystal'] .file-shelf .shelf-stack-card.is-selected {
   background: rgba(224, 242, 254, 0.96);
   border-color: #0284c7;
 }
-:global(:root[data-theme='crystal']) .stack-card-name { color: #0f172a; }
-:global(:root[data-theme='crystal']) .stack-card-sub { color: #475569; }
-:global(:root[data-theme='crystal']) .shelf-stack-hint { color: #475569; }
-:global(:root[data-theme='crystal']) :is(
+:root[data-theme='crystal'] .file-shelf .stack-card-name { color: #0f172a; }
+:root[data-theme='crystal'] .file-shelf .stack-card-sub { color: #475569; }
+:root[data-theme='crystal'] .file-shelf .shelf-stack-hint { color: #475569; }
+:root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) .shelf-stack-card {
+) .file-shelf .shelf-stack-card {
   background: rgba(22, 28, 42, 0.92);
   color: #f8fafc;
   border-color: rgba(255, 255, 255, 0.24);
 }
-:global(:root[data-theme='crystal']) :is(
+:root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) .stack-card-name { color: #f8fafc; }
-:global(:root[data-theme='crystal']) :is(
+) .file-shelf .stack-card-name { color: #f8fafc; }
+:root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) .stack-card-sub,
-:global(:root[data-theme='crystal']) :is(
+) .file-shelf .stack-card-sub,
+:root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
-) .shelf-stack-hint { color: #cbd5e1; }
+) .file-shelf .shelf-stack-hint { color: #cbd5e1; }
 
-:global([data-theme='midnight']) .shelf-stack-card {
+:root[data-theme='midnight'] .file-shelf .shelf-stack-card {
   background: #131c2e;
   border-color: rgba(56, 189, 248, 0.28);
 }
 
-:global([data-theme='mecha']) .shelf-stack-card,
-:global([data-theme='mecha']) .shelf-stack-stage,
-:global([data-theme='mecha']) .stack-thumb-box,
-:global([data-theme='mecha']) .stack-glyph-box {
+:root[data-theme='mecha'] .file-shelf .shelf-stack-card,
+:root[data-theme='mecha'] .file-shelf .shelf-stack-stage,
+:root[data-theme='mecha'] .file-shelf .stack-thumb-box,
+:root[data-theme='mecha'] .file-shelf .stack-glyph-box {
   border-radius: 2px;
 }
-:global([data-theme='mecha']) .shelf-stack-card {
+:root[data-theme='mecha'] .file-shelf .shelf-stack-card {
   background: #1b1f29;
   color: #f5f7fa;
   border-color: rgba(245, 158, 11, 0.45);
 }
 
-:global([data-theme='pixel']) .shelf-stack-card,
-:global([data-theme='pixel']) .shelf-stack-stage,
-:global([data-theme='pixel']) .stack-thumb-box,
-:global([data-theme='pixel']) .stack-glyph-box,
-:global([data-theme='pixel']) .stack-select-chip,
-:global([data-theme='pixel']) .stack-ext-badge {
+:root[data-theme='pixel'] .file-shelf .shelf-stack-card,
+:root[data-theme='pixel'] .file-shelf .shelf-stack-stage,
+:root[data-theme='pixel'] .file-shelf .stack-thumb-box,
+:root[data-theme='pixel'] .file-shelf .stack-glyph-box,
+:root[data-theme='pixel'] .file-shelf .stack-select-chip,
+:root[data-theme='pixel'] .file-shelf .stack-ext-badge {
   border-radius: 0;
 }
-:global([data-theme='pixel']) .shelf-stack-card {
+:root[data-theme='pixel'] .file-shelf .shelf-stack-card {
   background: #1c221e;
   color: #f1f5f9;
   border: 2px solid #0f0d1a;
   box-shadow: 2px 2px 0 #0f0d1a;
 }
-:global([data-theme='pixel']) .stack-card-name { color: #f8fafc; }
-:global([data-theme='pixel']) .stack-card-sub { color: #cbd5e1; }
+:root[data-theme='pixel'] .file-shelf .stack-card-name { color: #f8fafc; }
+:root[data-theme='pixel'] .file-shelf .stack-card-sub { color: #cbd5e1; }
 
-:global([data-theme='blueprint']) .shelf-stack-card,
-:global([data-theme='blueprint']) .shelf-stack-stage,
-:global([data-theme='blueprint']) .stack-thumb-box,
-:global([data-theme='blueprint']) .stack-glyph-box {
+:root[data-theme='blueprint'] .file-shelf .shelf-stack-card,
+:root[data-theme='blueprint'] .file-shelf .shelf-stack-stage,
+:root[data-theme='blueprint'] .file-shelf .stack-thumb-box,
+:root[data-theme='blueprint'] .file-shelf .stack-glyph-box {
   border-radius: 1px;
   border-style: dashed;
 }
-:global([data-theme='blueprint']) .shelf-stack-card {
+:root[data-theme='blueprint'] .file-shelf .shelf-stack-card {
   background: #0d2b4e;
   color: #f0f9ff;
   border-color: rgba(125, 211, 252, 0.65);
 }
-:global([data-theme='blueprint']) .shelf-stack-card.is-selected {
+:root[data-theme='blueprint'] .file-shelf .shelf-stack-card.is-selected {
   border-color: #fde047;
 }
-:global([data-theme='blueprint']) .stack-card-name { color: #f8fafc; }
-:global([data-theme='blueprint']) .stack-card-sub { color: #bae6fd; }
+:root[data-theme='blueprint'] .file-shelf .stack-card-name { color: #f8fafc; }
+:root[data-theme='blueprint'] .file-shelf .stack-card-sub { color: #bae6fd; }
 
-:global([data-theme='neon']) .shelf-stack-card {
+:root[data-theme='neon'] .file-shelf .shelf-stack-card {
   background: #160b2b;
   color: #fdf4ff;
   border-color: rgba(255, 43, 214, 0.56);
 }
-:global([data-theme='neon']) .shelf-stack-card:hover {
+:root[data-theme='neon'] .file-shelf .shelf-stack-card:hover {
   border-color: rgba(0, 240, 255, 0.85);
 }
-:global([data-theme='neon']) .stack-card-name { color: #fdf4ff; }
-:global([data-theme='neon']) .stack-card-sub { color: rgba(224, 247, 255, 0.84); }
+:root[data-theme='neon'] .file-shelf .stack-card-name { color: #fdf4ff; }
+:root[data-theme='neon'] .file-shelf .stack-card-sub { color: rgba(224, 247, 255, 0.84); }
 </style>

@@ -7,11 +7,12 @@ import { setIslandPageStatus } from '../island/pageStatus'
  * - 极顺手的 `1. 2. 3. 4. 5. 6.` 编号清单编辑（Enter 自动新增下一条编号、可勾选完成、上下挪序、附加备注、自动保存）；
  * - 一键「复制汇报」、归档本期（可选顺延未完成项）、历史记录倒序检索与独立窗口钉屏。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import Icon from '@/components/Icon.vue'
 import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
+import { activeThemeMode } from '@/lib/themeMotion'
 import {
   computeCycleStatus,
   CYCLE_MODE_OPTIONS,
@@ -314,6 +315,42 @@ function autoSizeTextarea(el: HTMLTextAreaElement): void {
   el.style.height = 'auto'
   el.style.height = `${Math.max(22, el.scrollHeight)}px`
 }
+
+let resizeRafId = 0
+let workspaceResizeObserver: ResizeObserver | null = null
+
+/** 主题/字体/容器宽度变化后批量重算全部条目与备注 textarea 高度，避免宽字体下文本折行被截断。 */
+function scheduleAutoSizeAll(): void {
+  if (resizeRafId) cancelAnimationFrame(resizeRafId)
+  void nextTick(() => {
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = 0
+      for (const el of itemInputRefs.values()) autoSizeTextarea(el)
+      for (const el of remarkInputRefs.values()) autoSizeTextarea(el)
+    })
+  })
+}
+
+watch(activeThemeMode, () => {
+  scheduleAutoSizeAll()
+})
+
+watch(
+  () => activeCategory.value?.id,
+  () => {
+    scheduleAutoSizeAll()
+  }
+)
+
+onMounted(() => {
+  scheduleAutoSizeAll()
+  if (typeof ResizeObserver !== 'undefined' && workspaceRef.value) {
+    workspaceResizeObserver = new ResizeObserver(() => {
+      scheduleAutoSizeAll()
+    })
+    workspaceResizeObserver.observe(workspaceRef.value)
+  }
+})
 
 function focusItem(id: string): void {
   void nextTick(() => {
@@ -836,6 +873,9 @@ async function handlePinArchive(archiveId: string): Promise<void> {
 }
 
 onBeforeUnmount(() => {
+  if (resizeRafId) cancelAnimationFrame(resizeRafId)
+  workspaceResizeObserver?.disconnect()
+  workspaceResizeObserver = null
   clearTimeout(copiedTimer)
   clearTimeout(bannerTimer)
   document.removeEventListener('pointerdown', onGlobalPointerDown, true)
@@ -1281,8 +1321,6 @@ onBeforeUnmount(() => {
           </ol>
 
           <form class="addrow" @submit.prevent="commitQuickAdd">
-            <span aria-hidden="true" />
-            <span aria-hidden="true" />
             <Icon name="plus" :size="13" />
             <input
               ref="quickAddInputRef"
@@ -1678,14 +1716,14 @@ onBeforeUnmount(() => {
 
 .ghost-icon-btn.is-ok { color: var(--success, #16a34a); }
 
-/* 次行：无外框发丝元信息 + 零边框轻量动作 */
+/* 次行：无外框发丝元信息 + 零边框轻量动作，与顶行和下方条目卡片左右严格对齐 */
 .head-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-height: 28px;
-  padding: 0 4px;
+  padding: 0;
 }
 
 .meta-info {
@@ -2061,7 +2099,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   padding-top: 4px;
-  padding-right: 4px;
+  padding-right: 0;
 }
 
 .items-card {
@@ -2137,8 +2175,8 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-3);
-  opacity: 0.3;
+  color: var(--text-2);
+  opacity: 0.72;
   cursor: grab;
   touch-action: none;
   transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
@@ -2253,8 +2291,8 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-3);
-  opacity: 0.42;
+  color: var(--text-2);
+  opacity: 0.78;
   cursor: pointer;
   transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -2384,11 +2422,10 @@ onBeforeUnmount(() => {
 }
 
 .addrow {
-  display: grid;
-  grid-template-columns: 14px 16px 16px 1fr;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 6px;
+  gap: 8px;
+  padding: 7px 8px;
   border-radius: 8px;
   color: var(--text-3);
 }
