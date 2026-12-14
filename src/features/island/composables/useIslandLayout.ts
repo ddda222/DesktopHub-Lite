@@ -24,7 +24,7 @@ import type { IslandVariant } from '../motion/LiquidSkin.vue'
 import type { formatQuestionCapsulePrompt, OrcaActivityRecord } from '../orcaActivity'
 import type { TelemetryPrefs, TelemetryReadout, TelemetryStyle } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from './useCapsuleTelemetry'
-import type { LivingReceipt } from '../livingMotion'
+import type { LivingReceipt, ResolvedLivingState } from '../livingMotion'
 
 /** split 模式下底部悬浮卡片与顶部母舰之间的视觉透明缝隙（8px 偶数像素，避免高 DPI 亚像素重采样发虚）。 */
 export const SPLIT_GAP = 8
@@ -159,16 +159,12 @@ export interface UseIslandLayoutOptions {
   showOrcaAccountRing: ComputedRef<boolean>
   /** Orca 双账号切号微卡是否打开。 */
   orcaAccountCardOpen: Ref<boolean>
-  /** 四维日常生命感：Orca 任务速览微卡是否打开（getter 解耦初始化顺序）。 */
-  isOrcaQuickCardOpen?: () => boolean
-  /** 四维日常生命感：当前收起态原地微回执（getter 解耦初始化顺序）。 */
-  getLivingReceipt?: () => LivingReceipt | null
-  /** 四维日常生命感：当前是否处于 Orca 实时活动胶囊让位态。 */
-  isOrcaLiveCapsuleActive?: () => boolean
-  /** 四维日常生命感：是否显示浏览器重点站点出口标签。 */
-  isSiteExitChipVisible?: () => boolean
-  /** 四维日常生命感：左右分裂小圆岛各自额外水平包络（px）。 */
-  getSatelliteSpanPx?: () => { left: number; right: number }
+  /** 四维日常生命感：Orca 任务速览微卡是否打开（单一响应式 Ref，杜绝初始化竞态漏依赖）。 */
+  orcaQuickCardOpen?: Ref<boolean>
+  /** 四维日常生命感：当前收起态原地微回执（单一响应式 Ref）。 */
+  livingReceipt?: Ref<LivingReceipt | null>
+  /** 四维日常生命感：已归并的收起态生命感状态（单一响应式 ComputedRef）。 */
+  livingState?: ComputedRef<ResolvedLivingState>
   /** 是否显示收起态一键 OCR 浮钮。 */
   showQuickOcr: ComputedRef<boolean>
   /** 是否显示收起态一键验证码浮钮。 */
@@ -237,11 +233,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     chargeActive,
     showOrcaAccountRing,
     orcaAccountCardOpen,
-    isOrcaQuickCardOpen,
-    getLivingReceipt,
-    isOrcaLiveCapsuleActive,
-    isSiteExitChipVisible,
-    getSatelliteSpanPx,
+    orcaQuickCardOpen,
+    livingReceipt,
+    livingState,
     showQuickOcr,
     showQuickCode,
     activePulseBanner,
@@ -436,7 +430,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (expanded.value) return expandedInner
     if (tucked.value) return tuckedWidth.value
     const orcaRingExtra = showOrcaAccountRing.value ? 60 * scale.value : 0
-    const siteExitExtra = isSiteExitChipVisible?.() ? 94 * scale.value : 0
+    const siteExitExtra = livingState?.value.showSiteExitChip ? 94 * scale.value : 0
     const badgeExtra = showQuickOcr.value
       ? 172 * scale.value
       : showQuickCode.value
@@ -446,12 +440,12 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const ctxMenuFloor = isContextMenuOpen?.()
       ? Math.max(COMPACT_CONTEXT_MENU_MIN_WIDTH, Math.round(COMPACT_CONTEXT_MENU_MIN_WIDTH * scale.value))
       : 0
-    const quickCardFloor = isOrcaQuickCardOpen?.() ? Math.round(358 * scale.value) : 0
+    const quickCardFloor = orcaQuickCardOpen?.value ? Math.round(358 * scale.value) : 0
     const menuFloor = Math.max(orcaAccountCardOpen.value ? 344 * scale.value : 0, quickCardFloor, ctxMenuFloor)
     const centerExtra = wingCompensation.value.totalExtraWidthPx
 
     // 四维日常生命感：收起态原地瞬态微回执精准宽度自适应
-    const activeLivingReceipt = getLivingReceipt?.() ?? null
+    const activeLivingReceipt = livingReceipt?.value ?? null
     if (activeLivingReceipt) {
       const capMax = Math.min(availableWidth.value - 24, expandedInner, Math.round(440 * scale.value))
       let receiptNeeded = 276 * scale.value
@@ -471,7 +465,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     }
 
     // 四维日常生命感：Orca 忙碌实时读数（「Orca 跑着 N 项 01:42」/「等你拍板 · N 项」）替代普通遥测，保持胶囊修长克制
-    if (isOrcaLiveCapsuleActive?.()) {
+    if (livingState?.value.orcaLiveCapsuleActive) {
       const baseLive = (variant.value === 'standard' ? 174 : variant.value === 'telemetry' ? 190 : 212) * scale.value
       const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(540 * scale.value)))
       return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(baseLive + badgeExtra + centerExtra))))
@@ -643,7 +637,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : activeSplitTopExpandedHeight.value
     }
     const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
-    const orcaQuickExtra = isOrcaQuickCardOpen?.() ? (variant.value === 'pixel' ? 156 : 150) : 0
+    const orcaQuickExtra = orcaQuickCardOpen?.value ? (variant.value === 'pixel' ? 156 : 150) : 0
     const baseCompactH = Math.max(Math.round(compactHeights[variant.value] * scale.value), collapsedContextMenuMinHeight.value)
     return baseCompactH + Math.max(orcaCardExtra, orcaQuickExtra) + packStripHeightBudget.value
   })
@@ -674,7 +668,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     }
     if (tucked.value) return lineHeights[variant.value] * scale.value
     const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
-    const orcaQuickExtra = isOrcaQuickCardOpen?.() ? (variant.value === 'pixel' ? 156 : 150) : 0
+    const orcaQuickExtra = orcaQuickCardOpen?.value ? (variant.value === 'pixel' ? 156 : 150) : 0
     const baseCompactH = Math.max(compactHeights[variant.value] * scale.value, collapsedContextMenuMinHeight.value)
     return baseCompactH + Math.max(orcaCardExtra, orcaQuickExtra) + packStripHeightBudget.value
   })
@@ -763,7 +757,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     return Math.min(availableWidth.value, Math.ceil(expandedWidth.value + maxEars.earLeft + maxEars.earRight))
   })
   const bounds = computed(() => {
-    const sat = !expanded.value && !tucked.value ? (getSatelliteSpanPx?.() ?? { left: 0, right: 0 }) : { left: 0, right: 0 }
+    const sat = !expanded.value && !tucked.value && livingState
+      ? { left: livingState.value.satelliteSpanLeftPx, right: livingState.value.satelliteSpanRightPx }
+      : { left: 0, right: 0 }
     // 居中停靠时左右对称留出最大侧翼宽度，保证主胶囊始终绝对居中且左右小圆岛 0px 裁切；
     // 左/右停靠时两翼集中在内侧一端，直接累加总宽度。
     const satExtraW = notchAnchor.value === 'center'

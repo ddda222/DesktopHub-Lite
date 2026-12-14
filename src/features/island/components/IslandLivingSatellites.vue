@@ -105,6 +105,7 @@ const sharedBotStyle = computed(() => {
 <template>
   <div
     class="living-satellites-layer"
+    :data-crystal-backdrop-tone="isCrystal ? crystalTone : undefined"
     :class="{
       'is-crystal': isCrystal,
       'is-crystal-dark': isCrystal && crystalTone === 'dark',
@@ -209,16 +210,6 @@ const sharedBotStyle = computed(() => {
 
 .living-sat-orca.is-waiting {
   border-color: color-mix(in srgb, var(--warning, #fbbf24) 68%, transparent);
-}
-
-.living-satellites-layer.is-crystal.is-crystal-dark .living-sat {
-  background: color-mix(in srgb, var(--surface, #0f172a) 78%, transparent);
-  border-color: color-mix(in srgb, var(--accent, #38bdf8) 28%, transparent);
-}
-
-.living-satellites-layer.is-crystal.is-crystal-light .living-sat {
-  background: color-mix(in srgb, var(--surface, #f8fafc) 82%, transparent);
-  border-color: color-mix(in srgb, var(--text, #0f172a) 16%, transparent);
 }
 
 .living-eq {

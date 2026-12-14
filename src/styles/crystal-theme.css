@@ -1328,7 +1328,8 @@
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .island-top-shell[data-crystal-backdrop-tone='dark'],
-  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
+  .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark'],
+  .living-satellites-layer[data-crystal-backdrop-tone='dark']
 ) {
   color-scheme: dark;
   --text: #f8fafc;
@@ -1386,6 +1387,29 @@
     0 2px 8px rgba(0, 0, 0, 0.26);
 
   color: #f8fafc;
+}
+
+/* 流晶主题下侧翼液态分裂小圆岛：暗底严格采用深炭色光学玻璃（禁止继承浅底亮灰白底），浅底保持通透浅玻璃 */
+:root[data-theme='crystal'] .living-satellites-layer[data-crystal-backdrop-tone='dark'] .living-sat {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 65%), rgba(18, 24, 36, 0.84);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.36);
+  color: #f8fafc;
+}
+
+:root[data-theme='crystal'] .living-satellites-layer[data-crystal-backdrop-tone='dark'] .living-sat:hover {
+  border-color: rgba(147, 197, 253, 0.42);
+}
+
+:root[data-theme='crystal'] .living-satellites-layer[data-crystal-backdrop-tone='dark'] .living-sat-orca.is-waiting {
+  border-color: rgba(251, 191, 36, 0.56);
+}
+
+:root[data-theme='crystal'] .living-satellites-layer[data-crystal-backdrop-tone='light'] .living-sat {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(244, 249, 255, 0.72) 100%);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 4px 12px rgba(15, 23, 42, 0.1);
+  color: #0f172a;
 }
 
 /* 壳体 SVG 外描边与内折射环：暗底下彻底关闭第二道亮白内环，外边降为 1px 低透明度细微暗边 */

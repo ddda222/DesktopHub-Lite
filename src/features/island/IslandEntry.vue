@@ -56,6 +56,7 @@ import { useAppDragReorder } from './composables/useAppDragReorder'
 import { useIslandInteraction, type QuickImageOcrPayload } from './composables/useIslandInteraction'
 import { clearRestingLayerProps, useIslandGeometry } from './composables/useIslandGeometry'
 import { useIslandLivingMotion } from './composables/useIslandLivingMotion'
+import { resolveLivingState, type ActiveSiteExitContext, type LivingReceipt } from './livingMotion'
 import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph.vue'
@@ -366,6 +367,12 @@ const keepTaskOpen = computed(() =>
 /* ==================== 1. 通知脉冲、遥测与 Orca 双账号 Composables ==================== */
 const urgentFeedback = ref(false)
 const orcaAccountCardOpen = ref(false)
+// 四维日常生命感单一响应式源：提前于 useCapsuleTelemetry / useIslandLayout 声明，彻底杜绝闭包初始化竞态漏依赖
+const orcaQuickCardOpen = ref(false)
+const livingReceipt = ref<LivingReceipt | null>(null)
+const audioPlaying = ref(false)
+const activeSiteExit = ref<ActiveSiteExitContext | null>(null)
+const previewDownloadBps = ref(0)
 const pulse = useNotificationPulse({
   isDesktop, expanded, isTucked: () => tucked.value, hovering, blockingApproval,
   mailNotices, newMail, viewingMail, mailSelected, seenMail, mailSummary,
@@ -403,7 +410,6 @@ watch([effectsActive, materialAllowed], ([active, allowed]) => {
   else if (active) materialReady.value = true
 }, { immediate: true })
 
-let livingMotionApi: ReturnType<typeof useIslandLivingMotion> | undefined
 let geometryApi: ReturnType<typeof useIslandGeometry> | undefined
 let interactionApi: ReturnType<typeof useIslandInteraction> | undefined
 
@@ -415,7 +421,7 @@ const capsule = useCapsuleTelemetry({
   motionReduced, geometryMoving, previewFeedback: () => props.previewFeedback, previewTelemetry: () => props.previewTelemetry,
   previewOrcaStatus: () => props.previewOrcaStatus,
   previewPeripherals: () => props.previewPeripherals,
-  isOrcaSatelliteActive: () => Boolean(livingMotionApi?.living.value.showRightOrcaSatellite || livingMotionApi?.orcaQuickCardOpen.value),
+  isOrcaSatelliteActive: () => Boolean(livingState.value.showRightOrcaSatellite || orcaQuickCardOpen.value),
   isDisposed: () => disposed
 })
 
@@ -532,6 +538,33 @@ const liquidChargeActive = computed(() =>
 /** 提前声明右键菜单展开标记，消除 useIslandLayout 与 useIslandContextMenu 间的初始化先后顺序依赖。 */
 const contextMenuOpen = ref(false)
 const appContextMenuOpen = ref(false)
+
+/** 四维日常生命感归并态（提前于 useIslandLayout 声明，确保 layout.visibleWidth/visibleHeight/bounds 100% 响应式追踪）。 */
+const livingState = computed(() =>
+  resolveLivingState({
+    enabled: state.ui.islandAppearance.livingMotion !== false,
+    expanded: expanded.value,
+    tucked: tucked.value,
+    blockingApproval: Boolean(blockingApproval.value),
+    hasQuestionPrompt: Boolean(questionCapsulePrompt.value),
+    dropZoneMorphActive: dropZoneMorphActive.value,
+    liquidChargeActive: liquidChargeActive.value,
+    showQuickOcr: capsule.showQuickOcr.value,
+    showQuickCode: capsule.showQuickCode.value,
+    orcaAccountCardOpen: orcaAccountCardOpen.value,
+    orcaQuickCardOpen: orcaQuickCardOpen.value,
+    hasActivePulseBanner: Boolean(pulse.activePulseBanner.value),
+    hasLegacyFeedback: Boolean(capsule.feedbackText.value),
+    livingReceipt: livingReceipt.value,
+    audioPlaying: audioPlaying.value,
+    orcaStatus: capsule.orcaStatus.value,
+    pendingPromptCount: pendingPromptCount.value,
+    downBps: Math.max(capsule.telemetrySample.value?.downBps ?? 0, previewDownloadBps.value),
+    activeSiteExit: activeSiteExit.value,
+    scale: state.ui.islandAppearance.scale / 100
+  })
+)
+
 const layout = useIslandLayout({
   isDesktop, variant, telemetry, appearance: capsule.appearance,
   expanded, tucked, motionReduced, geometryMoving, closingFromExpanded, availableWidth, page, paneDir,
@@ -541,13 +574,9 @@ const layout = useIslandLayout({
   packHighlightTone: capsule.packHighlightTone, showPackStrip: capsule.showPackStrip,
   chargeActive: liquidChargeActive,
   showOrcaAccountRing: orca.showOrcaAccountRing, orcaAccountCardOpen: orca.orcaAccountCardOpen,
-  isOrcaQuickCardOpen: () => Boolean(livingMotionApi?.orcaQuickCardOpen.value),
-  getLivingReceipt: () => livingMotionApi?.livingReceipt.value ?? null,
-  isOrcaLiveCapsuleActive: () => Boolean(livingMotionApi?.living.value.orcaLiveCapsuleActive),
-  isSiteExitChipVisible: () => Boolean(livingMotionApi?.living.value.showSiteExitChip),
-  getSatelliteSpanPx: () => livingMotionApi
-    ? { left: livingMotionApi.living.value.satelliteSpanLeftPx, right: livingMotionApi.living.value.satelliteSpanRightPx }
-    : { left: 0, right: 0 },
+  orcaQuickCardOpen,
+  livingReceipt,
+  livingState,
   showQuickOcr: capsule.showQuickOcr, showQuickCode: capsule.showQuickCode,
   activePulseBanner: pulse.activePulseBanner, capsuleStatus: capsule.capsuleStatus,
   capsuleBadges: capsule.capsuleBadges, feedbackText: capsule.feedbackText,
@@ -567,23 +596,23 @@ const isRailLayout = computed(() => islandNavLayout.value === 'rail')
 
 const livingMotion = useIslandLivingMotion({
   isDesktop,
+  elementEl: element,
+  panelEl: panel,
+  variant,
   expanded,
   tucked,
   barWindowVisible,
   motionReduced,
-  blockingApproval,
-  hasQuestionPrompt: computed(() => Boolean(questionCapsulePrompt.value)),
-  pendingPromptCount,
-  dropZoneMorphActive,
-  liquidChargeActive,
   showQuickOcr: capsule.showQuickOcr,
   quickOcrClip,
-  showQuickCode: capsule.showQuickCode,
   orcaAccountCardOpen: orca.orcaAccountCardOpen,
-  hasActivePulseBanner: computed(() => Boolean(pulse.activePulseBanner.value)),
-  hasLegacyFeedback: computed(() => Boolean(capsule.feedbackText.value)),
+  orcaQuickCardOpen,
+  livingReceipt,
+  audioPlaying,
+  activeSiteExit,
+  previewDownloadBps,
+  livingState,
   orcaStatus: capsule.orcaStatus,
-  telemetrySample: capsule.telemetrySample,
   scale: layout.scale,
   topShellWidth: baseTopShellWidth,
   topShellHeight: layout.topShellHeight,
@@ -600,7 +629,6 @@ const livingMotion = useIslandLivingMotion({
   onApplyPreviewTelemetry: sample => capsule.applyTelemetrySample(sample),
   isDisposed: () => disposed
 })
-livingMotionApi = livingMotion
 
 // 拖拽靠近自动张口投放舱尺寸覆盖（约 300×76，保持双通道零裁切且适配全部形态与 DPI）
 const dropZoneWidth = computed(() => {
@@ -1199,13 +1227,12 @@ onBeforeUnmount(() => {
       <div
         ref="panel"
         class="island solid-surface"
-        :style="livingMotion.mainMotionStyle.value"
         :data-motion="motionMode"
         :data-shape="islandShape"
         :data-nav-layout="islandNavLayout"
         :data-crystal-backdrop="isCrystal ? crystalBackdropMode : undefined"
         :data-crystal-backdrop-tone="isCrystal ? crystalTopBackdropTone : undefined"
-        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, 'is-drop-zone-active': dropZoneMorphActive, 'has-orca-quick-card': !expanded && livingMotion.orcaQuickCardOpen.value, telemetry, 'has-split-card': isSplit && splitCardVisible, 'has-ctx-menu': ctx.contextMenu.value.open, 'is-crystal-split-stretching': crystalSplitStretching, 'is-crystal-split-covering': crystalSplitCovering, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}` ]"
+        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, 'is-drop-zone-active': dropZoneMorphActive, 'has-orca-quick-card': !expanded && orcaQuickCardOpen, 'has-living-motion': livingMotion.hasMainMotion.value, telemetry, 'has-split-card': isSplit && splitCardVisible, 'has-ctx-menu': ctx.contextMenu.value.open, 'is-crystal-split-stretching': crystalSplitStretching, 'is-crystal-split-covering': crystalSplitCovering, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}` ]"
       >
         <!-- 流晶（crystal）贴顶分层（split）官网 GlassSelect stretch 液态缩颈拉断物理层 -->
         <IslandCrystalSplitStretch

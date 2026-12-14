@@ -97,6 +97,11 @@
   overflow: hidden; border-radius: 24px; color: var(--text); contain: layout;
   box-shadow: inset 0 1px 0 var(--island-top-sheen);
 }
+/* 动量守恒后坐力与音量橡皮筋拉伸仅通过独立 CSS 自定义变量作用，绝不通过 Vue :style 覆盖 GSAP 托管的内联 width/height */
+.island-hit-area:not(.expanded):not(.tucked):not(.moving) > .island.has-living-motion {
+  transform: translate3d(var(--living-shift-x, 0px), 0, 0) scale(var(--living-scale-x, 1), var(--living-scale-y, 1));
+  will-change: transform;
+}
 .island-hit-area.narrow .island { --content-gutter: 14px; }
 .island.expanded:not(.shape-split),
 .island.is-crystal-grow-animating:not(.shape-split) {

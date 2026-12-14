@@ -2332,6 +2332,130 @@ async function main() {
           combinedAudit = await cdp.evalJs(`window.__dhlThemeAudit.auditRoot(${JSON.stringify(view.selector)}, ${JSON.stringify(view.auditOptions || {})})`)
         }
 
+        // 生命感防回归硬断言 1：音量回执后弹簧归零不得擦除 GSAP 内联宽高导致灵动岛爆框
+        if (view.id === '03-collapsed-receipt') {
+          await sleep(520)
+          const volCheck = await cdp.evalJs(`(() => {
+            const island = document.querySelector('.island')
+            if (!island) return { error: 'missing-island' }
+            const r = island.getBoundingClientRect()
+            return { width: Math.round(r.width), height: Math.round(r.height) }
+          })()`)
+          if (volCheck?.error || volCheck.height > 44 || volCheck.width > 620) {
+            combinedAudit.geometryIssues.push({
+              subview: 'living-volume-receipt-bounds',
+              kind: 'island-shell-exploded-after-spring-settle',
+              ...volCheck
+            })
+            combinedAudit.ok = false
+          }
+        }
+
+        // 生命感防回归硬断言 2：双侧液态分裂（含 notch 形态）尺寸防爆、共享机器人零滞后、crystal-dark 小圆岛必为深色玻璃底
+        if (view.id === '03b-collapsed-living-split') {
+          await sleep(420)
+          const splitCheck = await cdp.evalJs(`(async () => {
+            const issues = []
+            const island = document.querySelector('.island')
+            if (!island) return [{ kind: 'missing-island' }]
+            const r = island.getBoundingClientRect()
+            if (r.height > 44 || r.width > 620) {
+              issues.push({ kind: 'floating-split-shell-exploded', width: Math.round(r.width), height: Math.round(r.height) })
+            }
+            const rightSat = document.querySelector('.living-sat-orca')
+            const sharedBot = document.querySelector('.living-shared-bot')
+            if (rightSat && sharedBot) {
+              const sr = rightSat.getBoundingClientRect()
+              const br = sharedBot.getBoundingClientRect()
+              const dx = Math.abs((br.left + br.width / 2) - (sr.left + sr.width / 2))
+              const dy = Math.abs((br.top + br.height / 2) - (sr.top + sr.height / 2))
+              if (dx > 2.5 || dy > 2.5) {
+                issues.push({ kind: 'shared-bot-satellite-lag', dx: Number(dx.toFixed(2)), dy: Number(dy.toFixed(2)) })
+              }
+            }
+            if (${JSON.stringify(spec.id)} === 'crystal-dark') {
+              for (const sel of ['.living-sat-audio', '.living-sat-orca']) {
+                const sat = document.querySelector(sel)
+                if (!sat) {
+                  issues.push({ kind: 'missing-crystal-dark-satellite', selector: sel })
+                  continue
+                }
+                const bg = getComputedStyle(sat).backgroundColor
+                const m = bg.match(/rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i)
+                if (!m) {
+                  issues.push({ kind: 'unparsed-satellite-bg', selector: sel, bg })
+                } else {
+                  const luma = (0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3])) / 255
+                  if (luma >= 0.22) {
+                    issues.push({ kind: 'crystal-dark-satellite-too-bright', selector: sel, bg, luma: Number(luma.toFixed(3)) })
+                  }
+                }
+              }
+            }
+            // 同场验证 notch 形态下分裂收敛后外壳亦不爆框
+            window.__hub.state.ui.islandShape = 'notch'
+            await new Promise(res => setTimeout(res, 380))
+            const nr = island.getBoundingClientRect()
+            if (nr.height > 44 || nr.width > 620) {
+              issues.push({ kind: 'notch-split-shell-exploded', width: Math.round(nr.width), height: Math.round(nr.height) })
+            }
+            window.__hub.state.ui.islandShape = 'floating'
+            await new Promise(res => setTimeout(res, 160))
+            return issues
+          })()`)
+          if (Array.isArray(splitCheck) && splitCheck.length) {
+            for (const item of splitCheck) {
+              if (item.kind === 'crystal-dark-satellite-too-bright') {
+                combinedAudit.contrastIssues.push({ subview: 'living-split', ...item })
+              } else {
+                combinedAudit.geometryIssues.push({ subview: 'living-split', ...item })
+              }
+            }
+            combinedAudit.ok = false
+          }
+        }
+
+        // 生命感防回归硬断言 3：OrcaQuickCard 展开时外壳高度 >= 100px、微卡真实可见不遭裁切、共享机器人垂直对齐标题中心
+        if (view.id === '03c-collapsed-orca-quick-card') {
+          await sleep(420)
+          const cardCheck = await cdp.evalJs(`(() => {
+            const issues = []
+            const island = document.querySelector('.island')
+            const card = document.querySelector('.orca-quick-card')
+            if (!island || !card) return [{ kind: 'missing-orca-quick-card-or-island' }]
+            const ir = island.getBoundingClientRect()
+            const cr = card.getBoundingClientRect()
+            if (ir.height < 100) {
+              issues.push({ kind: 'orca-quick-card-island-height-stuck', islandHeight: Math.round(ir.height) })
+            }
+            if (cr.height < 60 || cr.bottom > ir.bottom + 2) {
+              issues.push({
+                kind: 'orca-quick-card-clipped',
+                cardHeight: Math.round(cr.height),
+                cardBottom: Math.round(cr.bottom),
+                islandBottom: Math.round(ir.bottom)
+              })
+            }
+            const titleEl = card.querySelector('.orca-quick-title')
+            const sharedBot = document.querySelector('.living-shared-bot')
+            if (titleEl && sharedBot) {
+              const tr = titleEl.getBoundingClientRect()
+              const br = sharedBot.getBoundingClientRect()
+              const dy = Math.abs((br.top + br.height / 2) - (tr.top + tr.height / 2))
+              if (dy > 2.0) {
+                issues.push({ kind: 'orca-quick-card-bot-misaligned', dy: Number(dy.toFixed(2)) })
+              }
+            }
+            return issues
+          })()`)
+          if (Array.isArray(cardCheck) && cardCheck.length) {
+            for (const item of cardCheck) {
+              combinedAudit.geometryIssues.push({ subview: 'orca-quick-card', ...item })
+            }
+            combinedAudit.ok = false
+          }
+        }
+
         // 若是翻译视图，也额外切到历史视图跑一遍审计再切回快问视图截图
         if (view.id === '07-translation-ask') {
           const histAudit = await cdp.evalJs(`(async () => {
