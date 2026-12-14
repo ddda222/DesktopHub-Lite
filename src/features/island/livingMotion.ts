@@ -45,6 +45,8 @@ export interface ResolveLivingStateInput {
   orcaQuickCardOpen: boolean
   hasActivePulseBanner: boolean
   hasLegacyFeedback: boolean
+  /** 是否有进行中的打包/翻译/拖入处理等高优工作任务（高优主角期间严格互斥让位） */
+  hasWorkingTask?: boolean
   livingReceipt: LivingReceipt | null
   audioPlaying: boolean
   orcaStatus: OrcaStatusSnapshot | null
@@ -113,10 +115,12 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
   // 1) Orca 任务速览微卡展开期间保持胶囊顶栏内的声波/机器人/出口按钮原地挂载不卸载，
   //    彻底杜绝点击小机器人后邻近双账号环左移到静止光标下触发悬停劫持，并支持再点小机器人直接收起微卡；
   // 2) 瞬态回执（livingReceipt）激活期间，常驻层作为完整整体向纵深模糊退场、回执结束时同步对焦回归，
-  //    因此不在回执瞬间卸载常驻层内的声波/机器人/站点出口按钮，避免退场前“啪”地消失造成断层。
+  //    因此不在回执瞬间卸载常驻层内的声波/机器人/站点出口按钮，避免退场前“啪”地消失造成断层；
+  // 3) 任何高优单主角（审批/提问/打包/翻译/拖入/6.18s脉冲/传统反馈/快捷识字或验证码）激活时严格互斥让位。
   const canShowInlineLiving =
     input.enabled &&
     !highPriorityBlocked &&
+    !input.hasWorkingTask &&
     !input.hasLegacyFeedback &&
     !input.orcaAccountCardOpen &&
     !input.hasQuestionPrompt &&
@@ -128,24 +132,8 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
   const showInlineOrcaBot = canShowInlineLiving && orca.busy
   const showSiteExitChip = canShowInlineLiving && Boolean(input.activeSiteExit?.domain)
 
-  // 余光可读性：安静日常态严格熄灭；瞬态回执/微卡展开/全屏细线期间自动暂隐，避免冷暖混色
-  let rimGlowMode: RimGlowMode = 'none'
-  if (
-    input.enabled &&
-    !highPriorityBlocked &&
-    !hasAnyReceipt &&
-    !input.orcaQuickCardOpen &&
-    !input.orcaAccountCardOpen &&
-    !input.hasActivePulseBanner
-  ) {
-    if (orca.waiting || input.pendingPromptCount > 0) {
-      rimGlowMode = 'amber'
-    } else if (Number.isFinite(input.downBps) && input.downBps >= HIGH_SPEED_DOWNLOAD_BPS) {
-      rimGlowMode = 'download'
-    } else if (orca.busy) {
-      rimGlowMode = 'working'
-    }
-  }
+  // 已彻底移除收起态底缘 2px 蓝线/余光渲染：Orca 工作中仅保留干干净净的岛内眨眼小机器人图标
+  const rimGlowMode: RimGlowMode = 'none'
 
   return {
     orcaBusy: orca.busy,

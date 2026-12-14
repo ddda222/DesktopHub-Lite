@@ -18,7 +18,7 @@ import {
   setAppleSpringTarget,
   stepAppleSpring
 } from '@/lib/appleSpring'
-import { invokeHost, listenHost, type OrcaStatusSnapshot } from '@/lib/desktop/desktop'
+import { invokeHost, listenHost, type OrcaStatusSnapshot, type PeripheralBattery } from '@/lib/desktop/desktop'
 import { livingMotion as livingMotionRegistry, state } from '@/store'
 import {
   cycleNextSiteTarget,
@@ -65,6 +65,10 @@ export interface LivingPreviewPatch {
   activeSiteExit?: ActiveSiteExitContext | null
   downloading?: boolean
   telemetry?: TelemetrySnapshot | null
+  peripherals?: PeripheralBattery[] | null
+  quickOcr?: boolean
+  wechatAttention?: boolean
+  triggerWechatPulse?: boolean
 }
 
 export interface UseIslandLivingMotionOptions {
@@ -94,6 +98,7 @@ export interface UseIslandLivingMotionOptions {
   onFocusOrca: () => void
   onOpenQuestionCard: () => void
   onApplyPreviewTelemetry?: (sample: TelemetrySnapshot | null) => void
+  onApplyPreviewPeripherals?: (devices: PeripheralBattery[] | null) => void
   isDisposed: () => boolean
 }
 
@@ -122,6 +127,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     onFocusOrca,
     onOpenQuestionCard,
     onApplyPreviewTelemetry,
+    onApplyPreviewPeripherals,
     isDisposed
   } = options
 
@@ -784,6 +790,23 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
           : null
       )
     }
+    if (patch.peripherals !== undefined) {
+      onApplyPreviewPeripherals?.(patch.peripherals)
+    }
+    if (typeof patch.quickOcr === 'boolean') {
+      quickOcrClip.value = patch.quickOcr
+        ? { clipId: `preview-ocr-${Date.now()}`, width: 1280, height: 720 }
+        : null
+    }
+    if (typeof patch.wechatAttention === 'boolean') {
+      state.ui.wechatEnabled = true
+      state.ui.wechatAttention = patch.wechatAttention
+    }
+    if (patch.triggerWechatPulse) {
+      state.ui.wechatEnabled = true
+      state.ui.wechatAttention = true
+      state.ui.wechatEvent = (state.ui.wechatEvent || 0) + 1
+    }
     ensurePhysicsRaf()
     onRequestQueueGeometry()
   }
@@ -817,7 +840,10 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     shiftX.value = 0
     stretchX.value = 1
     syncMainMotionVars(0)
+    quickOcrClip.value = null
+    state.ui.wechatAttention = false
     onApplyPreviewTelemetry?.(null)
+    onApplyPreviewPeripherals?.(null)
     onRequestQueueGeometry()
   }
 

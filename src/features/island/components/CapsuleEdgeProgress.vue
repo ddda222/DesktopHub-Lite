@@ -17,7 +17,6 @@ import {
   type EdgeProgressThemeId,
   type EdgeProgressTone
 } from '../edgeProgress'
-import type { RimGlowMode } from '../livingMotion'
 
 const props = withDefaults(
   defineProps<{
@@ -25,14 +24,23 @@ const props = withDefaults(
     theme?: EdgeProgressThemeId
     reduced?: boolean
     visible?: boolean
-    /** 底缘极细余光可读性模式（安静日常态与瞬态回执期自动熄灭为 'none'） */
-    rimGlowMode?: RimGlowMode
+    /** 贴顶形态（notch / split）整岛单路径外轮廓，与 LiquidSkin 共享 buildNotchPath().strokePath */
+    customPath?: string
+    /** 宿主外框逻辑宽度（px） */
+    width?: number
+    /** 宿主外框逻辑高度（px） */
+    height?: number
+    /** 悬浮形态外框圆角半径（px） */
+    cornerRadius?: number
   }>(),
   {
     theme: 'dark',
     reduced: false,
     visible: true,
-    rimGlowMode: 'none'
+    customPath: '',
+    width: 0,
+    height: 0,
+    cornerRadius: -1
   }
 )
 
@@ -57,10 +65,10 @@ const systemReduced = shallowRef(
 
 const themeStyle = computed(() => getEdgeProgressThemeStyle(props.theme))
 const box = shallowRef<HostBox>({
-  w: 160,
-  h: 32,
-  rx: themeStyle.value.fallbackRadius,
-  ry: themeStyle.value.fallbackRadius
+  w: props.width > 2 ? props.width : 160,
+  h: props.height > 2 ? props.height : 32,
+  rx: props.cornerRadius >= 0 ? props.cornerRadius : themeStyle.value.fallbackRadius,
+  ry: props.cornerRadius >= 0 ? props.cornerRadius : themeStyle.value.fallbackRadius
 })
 
 // 保留最后一次活跃状态用于请求结束瞬间平滑淡出收尾
@@ -76,8 +84,13 @@ let reducedMedia: MediaQueryList | null = null
 
 const effectiveReduced = computed(() => props.reduced || systemReduced.value)
 const effectiveActive = computed(() => props.visible && props.state.active)
-const effectiveRimGlow = computed<RimGlowMode>(() =>
-  props.visible && !props.state.active ? props.rimGlowMode : 'none'
+const trimmedCustomPath = computed(() => props.customPath.trim())
+const isCustomContour = computed(() => trimmedCustomPath.value.length > 0)
+const viewBoxWidth = computed(() =>
+  isCustomContour.value && props.width > 2 ? roundCoord(props.width) : roundCoord(Math.max(4, box.value.w))
+)
+const viewBoxHeight = computed(() =>
+  isCustomContour.value && props.height > 2 ? roundCoord(props.height) : roundCoord(Math.max(4, box.value.h))
 )
 
 const activeTone = computed<EdgeProgressTone>(() =>
@@ -97,8 +110,10 @@ const rectGeometry = computed(() => {
   const rectW = Math.max(1, w - inset * 2)
   const rectH = Math.max(1, h - inset * 2)
   const maxInnerR = Math.max(0, Math.min(rectW, rectH) / 2)
-  const rx = box.value.rx <= 0 ? 0 : Math.max(0, Math.min(box.value.rx - inset, maxInnerR))
-  const ry = box.value.ry <= 0 ? 0 : Math.max(0, Math.min(box.value.ry - inset, maxInnerR))
+  const rawRx = props.cornerRadius >= 0 ? props.cornerRadius : box.value.rx
+  const rawRy = props.cornerRadius >= 0 ? props.cornerRadius : box.value.ry
+  const rx = rawRx <= 0 ? 0 : Math.max(0, Math.min(rawRx - inset, maxInnerR))
+  const ry = rawRy <= 0 ? 0 : Math.max(0, Math.min(rawRy - inset, maxInnerR))
   return {
     x: roundCoord(inset),
     y: roundCoord(inset),
@@ -346,10 +361,15 @@ watch(
 )
 
 watch(
-  () => props.theme,
-  () => {
+  () => [props.theme, props.width, props.height, props.cornerRadius] as const,
+  ([, w, h, cr]) => {
     const host = svgEl.value?.parentElement
-    if (host) syncBoxFromHost(host)
+    if (host) {
+      syncBoxFromHost(host)
+    } else if (w > 2 && h > 2) {
+      const r = cr >= 0 ? cr : themeStyle.value.fallbackRadius
+      box.value = { w, h, rx: r, ry: r }
+    }
   },
   { flush: 'post' }
 )
@@ -377,13 +397,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 底缘极细余光（余光可读性）：安静日常与瞬态回执期严格不渲染，零冷暖混色、零功耗 -->
-  <span
-    v-if="effectiveRimGlow !== 'none'"
-    class="capsule-rim-glow"
-    :class="[`is-${effectiveRimGlow}`, `theme-${theme}`, { 'is-reduced': effectiveReduced }]"
-    aria-hidden="true"
-  />
   <svg
     v-if="shouldRender"
     ref="svgEl"
@@ -392,13 +405,14 @@ onBeforeUnmount(() => {
       `theme-${theme}`,
       `tone-${activeTone}`,
       {
+        'is-custom-contour': isCustomContour,
         'is-indeterminate': activeIndeterminate && !effectiveReduced,
         'is-reduced': effectiveReduced,
         'is-closing': isClosing
       }
     ]"
     :style="rootStyle"
-    :viewBox="`0 0 ${box.w} ${box.h}`"
+    :viewBox="`0 0 ${viewBoxWidth} ${viewBoxHeight}`"
     preserveAspectRatio="none"
     aria-hidden="true"
   >
@@ -409,39 +423,64 @@ onBeforeUnmount(() => {
       </linearGradient>
     </defs>
 
-    <!-- 极轻内侧轨道槽，与胶囊外轮廓同心贴合 -->
-    <rect
-      class="edge-track"
-      :x="rectGeometry.x"
-      :y="rectGeometry.y"
-      :width="rectGeometry.w"
-      :height="rectGeometry.h"
-      :rx="rectGeometry.rx"
-      :ry="rectGeometry.ry"
-      fill="none"
-      :stroke-width="themeStyle.strokeWidth"
-      :shape-rendering="themeStyle.shapeRendering"
-    />
+    <!-- 贴顶形态（notch / split）：直接沿用与 LiquidSkin 同源的整岛单路径外轮廓（左右 G1 耳翼弯弧 + 整条底边，顶边贴屏不画多余顶线） -->
+    <template v-if="isCustomContour">
+      <path
+        class="edge-track"
+        :d="trimmedCustomPath"
+        fill="none"
+        :stroke-width="themeStyle.strokeWidth"
+        :stroke-linecap="themeStyle.linecap"
+        :shape-rendering="themeStyle.shapeRendering"
+      />
+      <path
+        class="edge-arc"
+        :d="trimmedCustomPath"
+        pathLength="100"
+        fill="none"
+        :stroke="useGradient ? `url(#${gradientId})` : undefined"
+        :stroke-width="themeStyle.strokeWidth"
+        :stroke-linecap="themeStyle.linecap"
+        :stroke-dasharray="arcStrokeAttrs.dasharray"
+        :stroke-dashoffset="arcStrokeAttrs.dashoffset"
+        :stroke-opacity="arcStrokeAttrs.opacity"
+        :shape-rendering="themeStyle.shapeRendering"
+      />
+    </template>
 
-    <!-- 发丝主进度弧：pathLength=100 精确驱动 dasharray/dashoffset -->
-    <rect
-      class="edge-arc"
-      :x="rectGeometry.x"
-      :y="rectGeometry.y"
-      :width="rectGeometry.w"
-      :height="rectGeometry.h"
-      :rx="rectGeometry.rx"
-      :ry="rectGeometry.ry"
-      pathLength="100"
-      fill="none"
-      :stroke="useGradient ? `url(#${gradientId})` : undefined"
-      :stroke-width="themeStyle.strokeWidth"
-      :stroke-linecap="themeStyle.linecap"
-      :stroke-dasharray="arcStrokeAttrs.dasharray"
-      :stroke-dashoffset="arcStrokeAttrs.dashoffset"
-      :stroke-opacity="arcStrokeAttrs.opacity"
-      :shape-rendering="themeStyle.shapeRendering"
-    />
+    <!-- 悬浮形态（floating）：贴合整颗 .island 真实外框宽高与圆角绘制，严守内缩 inset 不被 Win32 HRGN 裁切 -->
+    <template v-else>
+      <rect
+        class="edge-track"
+        :x="rectGeometry.x"
+        :y="rectGeometry.y"
+        :width="rectGeometry.w"
+        :height="rectGeometry.h"
+        :rx="rectGeometry.rx"
+        :ry="rectGeometry.ry"
+        fill="none"
+        :stroke-width="themeStyle.strokeWidth"
+        :shape-rendering="themeStyle.shapeRendering"
+      />
+      <rect
+        class="edge-arc"
+        :x="rectGeometry.x"
+        :y="rectGeometry.y"
+        :width="rectGeometry.w"
+        :height="rectGeometry.h"
+        :rx="rectGeometry.rx"
+        :ry="rectGeometry.ry"
+        pathLength="100"
+        fill="none"
+        :stroke="useGradient ? `url(#${gradientId})` : undefined"
+        :stroke-width="themeStyle.strokeWidth"
+        :stroke-linecap="themeStyle.linecap"
+        :stroke-dasharray="arcStrokeAttrs.dasharray"
+        :stroke-dashoffset="arcStrokeAttrs.dashoffset"
+        :stroke-opacity="arcStrokeAttrs.opacity"
+        :shape-rendering="themeStyle.shapeRendering"
+      />
+    </template>
   </svg>
 </template>
 
@@ -451,11 +490,15 @@ onBeforeUnmount(() => {
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 0;
+  z-index: 4;
   pointer-events: none;
-  overflow: hidden;
+  overflow: visible;
   opacity: 1;
   transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.capsule-edge-progress:not(.is-custom-contour) {
+  overflow: hidden;
 }
 
 .capsule-edge-progress.is-closing {
@@ -484,85 +527,6 @@ onBeforeUnmount(() => {
   animation: capsule-edge-cruise var(--edge-indeterminate-dur, 1650ms) linear infinite;
 }
 
-/* 底缘极细微光（余光可读性）：严格收在胶囊底部 2px 内侧，零外溢，全主题清晰可辨 */
-.capsule-rim-glow {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 999px;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.capsule-rim-glow.is-working {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--accent, #60a5fa) 86%, transparent) 50%,
-    transparent 100%
-  );
-  background-size: 200% 100%;
-  animation: capsule-rim-sweep 2.8s ease-in-out infinite;
-}
-
-.capsule-rim-glow.is-amber {
-  background: linear-gradient(
-    90deg,
-    transparent 6%,
-    color-mix(in srgb, var(--warning, #fbbf24) 90%, transparent) 50%,
-    transparent 94%
-  );
-  animation: capsule-rim-pulse 1.9s ease-in-out infinite;
-}
-
-.capsule-rim-glow.is-download {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--success, #34d399) 90%, transparent) 42%,
-    color-mix(in srgb, var(--accent, #38bdf8) 90%, transparent) 64%,
-    transparent 100%
-  );
-  background-size: 180% 100%;
-  animation: capsule-rim-flow 1.3s linear infinite;
-}
-
-.capsule-rim-glow.is-reduced {
-  animation: none !important;
-  opacity: 0.78;
-}
-
-@keyframes capsule-rim-sweep {
-  0%, 100% {
-    background-position: 0% 50%;
-    opacity: 0.42;
-  }
-  50% {
-    background-position: 100% 50%;
-    opacity: 0.94;
-  }
-}
-
-@keyframes capsule-rim-pulse {
-  0%, 100% {
-    opacity: 0.3;
-  }
-  50% {
-    opacity: 0.95;
-  }
-}
-
-@keyframes capsule-rim-flow {
-  0% {
-    background-position: 180% 50%;
-  }
-  100% {
-    background-position: -80% 50%;
-  }
-}
-
 @keyframes capsule-edge-cruise {
   from {
     stroke-dashoffset: 0;
@@ -579,10 +543,6 @@ onBeforeUnmount(() => {
   .capsule-edge-progress.is-indeterminate .edge-arc {
     animation: none;
     stroke-dashoffset: 0;
-  }
-  .capsule-rim-glow {
-    animation: none !important;
-    opacity: 0.75;
   }
 }
 </style>

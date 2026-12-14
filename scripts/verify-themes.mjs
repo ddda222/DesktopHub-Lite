@@ -1396,6 +1396,11 @@ const VIEW_DEFINITIONS = [
             gpuPercent: 12,
             memoryPercent: 52
           },
+          peripherals: [
+            { id: 'kb-preview', name: 'Keychron K2', kind: 'keyboard', percent: 69, charging: false, transport: 'bluetooth', stale: false },
+            { id: 'ms-preview', name: 'GPW 3', kind: 'mouse', percent: 74, charging: false, transport: 'logitech-hidpp', stale: false }
+          ],
+          wechatAttention: true,
           orcaStatus: {
             enabled: true,
             running: true,
@@ -2372,10 +2377,36 @@ async function main() {
             if (r.height > 44 || r.width > 760) {
               issues.push({ kind: 'floating-inline-shell-exploded', width: Math.round(r.width), height: Math.round(r.height) })
             }
-            // 1. 断言绝不渲染任何外置分裂小圆球或独立飞行机器人
+            // 1. 断言绝不渲染任何外置分裂小圆球、底缘 2px 蓝线、裸绿点 .attention-dot 或文件中转数量角标
             const externalSats = document.querySelectorAll('.living-sat, .living-satellites-layer, .living-shared-bot')
             if (externalSats.length > 0) {
               issues.push({ kind: 'unexpected-external-satellite-dom', count: externalSats.length })
+            }
+            if (document.querySelector('.capsule-rim-glow')) {
+              issues.push({ kind: 'forbidden-capsule-rim-glow-present' })
+            }
+            if (document.querySelector('.attention-dot')) {
+              issues.push({ kind: 'forbidden-attention-dot-present' })
+            }
+            const fileBadges = Array.from(island.querySelectorAll('.capsule-badge')).filter(el => (el.getAttribute('title') || '').includes('暂存'))
+            if (fileBadges.length > 0) {
+              issues.push({ kind: 'forbidden-files-shelf-badge-present', count: fileBadges.length })
+            }
+            // 1b. 断言新键鼠微电槽 .periph-battery-chip 正确渲染且无溢出，同时收起常态存在紧凑翠绿微信 wx 按钮
+            const periphChips = island.querySelectorAll('.periph-battery-chip')
+            if (periphChips.length < 2) {
+              issues.push({ kind: 'missing-periph-battery-chips', count: periphChips.length })
+            } else {
+              for (const chip of periphChips) {
+                const pcr = chip.getBoundingClientRect()
+                if (pcr.width < 20 || pcr.right > r.right + 1.5 || pcr.left < r.left - 1.5) {
+                  issues.push({ kind: 'periph-battery-chip-out-of-bounds', width: Math.round(pcr.width) })
+                }
+              }
+            }
+            const inlineWechatBtn = island.querySelector('.living-inline-wechat-btn')
+            if (!inlineWechatBtn) {
+              issues.push({ kind: 'missing-inline-wechat-btn' })
             }
             // 2. 断言主胶囊内部紧凑声波小图标、紧凑 Orca 小机器人与原有 CPU/内存遥测三者共存且无溢出，绝不出现「跑着」遮挡文案
             const eqBtn = island.querySelector('.living-inline-eq-btn')
@@ -2426,21 +2457,25 @@ async function main() {
               availableTargets: ['鹿', '三毛', 'DIRECT']
             }
             const wFull = island.getBoundingClientRect().width
-            // 3a. 切回安静日常（停音乐、Orca 空闲、无站点出口，并清掉 Orca 归零自动回执）测基准宽 baseW
-            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: false, orcaStatus: null, activeSiteExit: null })
+            // 3a. 切回安静日常（停音乐、Orca 空闲、无站点出口、无微信待关注，并清掉 Orca 归零自动回执）测基准宽 baseW
+            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: false, orcaStatus: null, activeSiteExit: null, wechatAttention: false })
             await new Promise(res => setTimeout(res, 40))
             window.__hub.livingMotion?.clearLivingReceipt?.()
             await new Promise(res => setTimeout(res, 220))
             const baseW = island.getBoundingClientRect().width
             // 3b. 仅音乐播放
-            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: true, orcaStatus: null, activeSiteExit: null })
+            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: true, orcaStatus: null, activeSiteExit: null, wechatAttention: false })
             await new Promise(res => setTimeout(res, 180))
             const wMusic = island.getBoundingClientRect().width
-            // 3c. 恢复 Orca 工作 + 音乐 + 站点出口
-            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: true, orcaStatus: fullOrcaSnap, activeSiteExit: fullSiteExit })
+            // 3c. 仅微信 wx 常驻待关注图标
+            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: false, orcaStatus: null, activeSiteExit: null, wechatAttention: true })
+            await new Promise(res => setTimeout(res, 180))
+            const wWechatWx = island.getBoundingClientRect().width
+            // 3d. 恢复 Orca 工作 + 音乐 + 站点出口 + 微信 wx
+            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: true, orcaStatus: fullOrcaSnap, activeSiteExit: fullSiteExit, wechatAttention: true })
             await new Promise(res => setTimeout(res, 180))
             const wOrca = island.getBoundingClientRect().width
-            // 3d. Ctrl+C 复制回执 + 双层景深结构校验
+            // 3e. Ctrl+C 复制回执 + 双层景深结构校验
             window.__hub.livingMotion?.triggerCopyReceipt('流体物理与纵深景深双层重叠切场测试文案，验证零跳宽与零溢出')
             await new Promise(res => setTimeout(res, 220))
             const afterCopyRect = island.getBoundingClientRect()
@@ -2465,7 +2500,7 @@ async function main() {
                 issues.push({ kind: 'copy-receipt-overflow-island', rowWidth: Math.round(cr.width), islandWidth: Math.round(afterCopyRect.width) })
               }
             }
-            // 3e. 系统音量回执锁宽校验
+            // 3f. 系统音量回执锁宽校验
             window.__hub.livingMotion?.triggerVolumeReceipt(68, false, 1)
             await new Promise(res => setTimeout(res, 220))
             const afterVolRect = island.getBoundingClientRect()
@@ -2477,8 +2512,27 @@ async function main() {
                 issues.push({ kind: 'volume-receipt-overflow-island', rowWidth: Math.round(vr.width), islandWidth: Math.round(afterVolRect.width) })
               }
             }
-            // 汇总核验五态宽度相对 baseW 严格 <= 1px
-            for (const [label, w] of [['full', wFull], ['music', wMusic], ['orca', wOrca], ['copy', wCopy], ['volume', wVol]]) {
+            window.__hub.livingMotion?.clearLivingReceipt?.()
+            await new Promise(res => setTimeout(res, 320))
+            if (island.querySelector('.capsule-receipt-layer') || island.querySelector('.capsule-resting-layer.is-recessed')) {
+              issues.push({ kind: 'depth-crossfade-ghost-remained-after-exit' })
+            }
+            // 3g. 多态单主角互斥 + 微信专属翠绿图标 + 微信脉冲锁宽 + 整岛外轮廓进度线（notch 形态覆盖 >= 92% 顶壳宽）
+            window.__hub.livingMotion?.setLivingPreview({ quickOcr: true, triggerWechatPulse: true, wechatAttention: true })
+            await new Promise(res => setTimeout(res, 220))
+            const wWechatPulse = island.getBoundingClientRect().width
+            if (island.querySelector('.capsule-ocr-actions')) {
+              issues.push({ kind: 'quick-ocr-not-suppressed-during-wechat-pulse' })
+            }
+            if (document.querySelector('.attention-dot')) {
+              issues.push({ kind: 'attention-dot-present-during-wechat-pulse' })
+            }
+            const wechatPulseGlyph = island.querySelector('.capsule-wechat-pulse-glyph[data-pulse-icon="wechat"]')
+            if (!wechatPulseGlyph) {
+              issues.push({ kind: 'missing-wechat-pulse-icon' })
+            }
+            // 汇总核验 7 态全场景宽度相对 baseW 严格 <= 1px
+            for (const [label, w] of [['full', wFull], ['music', wMusic], ['wechat-wx', wWechatWx], ['orca', wOrca], ['copy', wCopy], ['volume', wVol], ['wechat-pulse', wWechatPulse]]) {
               const delta = Math.abs(w - baseW)
               if (delta > 1) {
                 issues.push({
@@ -2490,21 +2544,32 @@ async function main() {
                 })
               }
             }
-            // 退回日常后断言回执层彻底退场零重影残留、常驻层恢复对焦
-            window.__hub.livingMotion?.clearLivingReceipt?.()
-            await new Promise(res => setTimeout(res, 320))
-            if (island.querySelector('.capsule-receipt-layer') || island.querySelector('.capsule-resting-layer.is-recessed')) {
-              issues.push({ kind: 'depth-crossfade-ghost-remained-after-exit' })
-            }
-            // 4. 同场验证 notch 形态下亦不爆框
+            // 4. 在微信脉冲激活期间切至 notch 形态：断言不爆框，且外移后的 CapsuleEdgeProgress 贴合整岛外轮廓（渲染 <path> 且宽 >= 92% 顶壳宽）
             window.__hub.state.ui.islandShape = 'notch'
-            await new Promise(res => setTimeout(res, 320))
+            await new Promise(res => setTimeout(res, 340))
             const nr = island.getBoundingClientRect()
             if (nr.height > 44 || nr.width > 760) {
               issues.push({ kind: 'notch-inline-shell-exploded', width: Math.round(nr.width), height: Math.round(nr.height) })
             }
+            const edgeSvg = island.querySelector(':scope > .capsule-edge-progress')
+            const edgePath = edgeSvg?.querySelector('path.edge-arc')
+            if (!edgeSvg || !edgePath) {
+              issues.push({ kind: 'missing-outer-notch-edge-progress-path', hasSvg: Boolean(edgeSvg), hasPath: Boolean(edgePath) })
+            } else {
+              const er = edgeSvg.getBoundingClientRect()
+              if (er.width < nr.width * 0.92) {
+                issues.push({ kind: 'notch-edge-progress-not-full-island', edgeWidth: Math.round(er.width), islandWidth: Math.round(nr.width) })
+              }
+            }
+            if (island.querySelector('.capsule .capsule-edge-progress')) {
+              issues.push({ kind: 'edge-progress-still-inside-inner-capsule' })
+            }
+            // 清理脉冲与 QuickOcr，恢复 03b 常态（floating + wechatAttention + peripherals）
+            window.__hub.livingMotion?.setLivingPreview({ quickOcr: false, wechatAttention: false })
+            await new Promise(res => setTimeout(res, 60))
             window.__hub.state.ui.islandShape = 'floating'
-            await new Promise(res => setTimeout(res, 140))
+            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: true, orcaStatus: fullOrcaSnap, activeSiteExit: fullSiteExit, wechatAttention: true })
+            await new Promise(res => setTimeout(res, 220))
             // 5. 防真实指针交互劫持回归：点击胶囊内小机器人后，小机器人与声波不卸载、不左移，且即使触发邻近双账号环 pointerenter 260ms 后仍稳态保持 OrcaQuickCard（绝不被双账号卡反向顶掉）
             const botBeforeEl = island.querySelector('.living-inline-orca-btn')
             if (botBeforeEl) {

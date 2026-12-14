@@ -1263,13 +1263,6 @@
   transform: scale(.98);
 }
 .island-hit-area button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.island .attention-dot { position: absolute; right: 8px; top: 0; width: 5px; height: 5px; z-index: 4; background: var(--success); border-radius: 50%; }
-.island:not(.tucked) > .attention-dot,
-.island:not(.tucked) .island-top-shell > .attention-dot { right: 16px; top: 50%; transform: translateY(-50%); background: var(--success); }
-.island.expanded > .attention-dot { right: 20px; top: 12px; transform: none; }
-.island.shape-notch:not(.tucked) > .attention-dot,
-.island.shape-split:not(.tucked) .island-top-shell > .attention-dot { right: calc(var(--ear-right) + 12px); }
-.island.shape-notch.expanded > .attention-dot { right: calc(var(--ear-right) + 16px); }
 .island .attention-strip {
   display: flex;
   flex-wrap: wrap;

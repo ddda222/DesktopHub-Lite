@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
+import { computed } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
 import type { MailNotice } from '@/features/mail/mail'
@@ -12,20 +12,16 @@ import { state, type CapsuleReceipt } from '@/store'
 import CapsuleMorphGlyph from '../CapsuleMorphGlyph.vue'
 import OrcaAccountRing from '../OrcaAccountRing.vue'
 import TelemetryCapsuleReadout from '../TelemetryCapsuleReadout.vue'
-import {
-  resolveEdgeProgress,
-  resolveEdgeProgressTheme,
-  type EdgeProgressExplicitInput
-} from '../edgeProgress'
+import { resolveEdgeProgressTheme } from '../edgeProgress'
 import type { IslandVariant } from '../motion/LiquidSkin.vue'
-import { GOLDEN_PULSE_MS, type NotificationPulseItem } from '../notificationPulse'
+import type { NotificationPulseItem } from '../notificationPulse'
 import type { TelemetryReadout, TelemetryStyle } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from '../composables/useCapsuleTelemetry'
 import type { QuickImageOcrPayload } from '../composables/useIslandInteraction'
-import type { ActiveSiteExitContext, LivingReceipt, RimGlowMode } from '../livingMotion'
-import CapsuleEdgeProgress from './CapsuleEdgeProgress.vue'
+import type { ActiveSiteExitContext, LivingReceipt } from '../livingMotion'
 import MorphIconSwap from './MorphIconSwap.vue'
 import OdometerText from './OdometerText.vue'
+import PeripheralBatteryChip from './PeripheralBatteryChip.vue'
 
 const props = defineProps<{
   expanded: boolean
@@ -70,8 +66,6 @@ const props = defineProps<{
   bindCapsuleStatusLabelEl: (el: HTMLElement | null) => void
   /** 同步绑定验证码文本 DOM 引用，供 ScrambleText 动效使用。 */
   bindQuickCodeTextEl: (el: HTMLElement | null) => void
-  /** 可选外部显式进度源扩展口（供番茄钟/下载/媒体进度接入）。 */
-  explicitProgress?: EdgeProgressExplicitInput | null
   /** 四维日常生命感：收起态原地瞬态微回执（音量/复制/分流/任务完成/外设） */
   livingReceipt?: LivingReceipt | null
   /** 当前收起态锁定的胶囊逻辑宽度（用于窄胶囊内自适应隐藏辅助标签防溢出） */
@@ -95,8 +89,8 @@ const props = defineProps<{
   showInlineAudioEqualizer?: boolean
   audioMuted?: boolean
   eqScales?: readonly [number, number, number, number]
-  /** 底缘余光模式 */
-  rimGlowMode?: RimGlowMode
+  /** 收起常态下岛内紧凑微信翠绿 wx 待关注微图标按钮 */
+  showInlineWechatAttention?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -119,30 +113,8 @@ const emit = defineEmits<{
   toggleAudioMute: []
   cycleSiteExit: []
   openOrcaQuickCard: []
+  openWechat: []
 }>()
-
-interface ReceiptCountdownAnchor {
-  key: string
-  kind: 'info' | 'success' | 'error'
-  startedAt: number
-  durationMs: number
-}
-
-interface PulseCountdownAnchor {
-  remainingMs: number
-  syncedAt: number
-  paused: boolean
-}
-
-function nowStamp(): number {
-  return typeof performance !== 'undefined' ? performance.now() : Date.now()
-}
-
-const receiptAnchor = shallowRef<ReceiptCountdownAnchor | null>(null)
-const pulseAnchor = shallowRef<PulseCountdownAnchor | null>(null)
-const nowMs = shallowRef(nowStamp())
-
-let countdownRafId = 0
 
 const resolvedTheme = computed(() => {
   const prefersDark =
@@ -155,6 +127,9 @@ const resolvedTheme = computed(() => {
 const hasLivingReceipt = computed(() => !props.expanded && Boolean(props.livingReceipt))
 const compactVolumeReceipt = computed(() => (props.capsuleWidth ?? 280) < 252)
 const showCopyPreview = computed(() => (props.capsuleWidth ?? 280) >= 204)
+const isWechatPulse = computed(() =>
+  props.capsuleStatus.kind === 'pulse' && props.activePulseBanner?.source === 'wechat'
+)
 const isSpreadVariant = computed(() =>
   props.variant === 'mecha' ||
   props.variant === 'pixel' ||
@@ -166,192 +141,6 @@ const livingTimerKey = computed(() => {
   if (!r) return 'none'
   if (r.kind === 'volume') return `vol-${r.muted ? 'm' : r.volume}`
   return r.key
-})
-
-const translationLoading = computed(() => {
-  const tr = state.translation as typeof state.translation & { loading?: boolean }
-  return Boolean(
-    tr.loading ||
-    tr.status === 'loading' ||
-    tr.askStatus === 'loading' ||
-    state.ui.translationPending > 0
-  )
-})
-
-// 同步跟踪瞬态回执与胶囊反馈倒计时起止时刻
-watch(
-  [
-    () => props.capsuleReceipt ?? state.capsuleReceipt,
-    () => props.capsuleStatus.kind,
-    () => props.capsuleStatus.text,
-    () => props.capsuleStatus.icon
-  ],
-  ([receipt, statusKind, statusText, statusIcon]) => {
-    const stamp = nowStamp()
-    if (receipt) {
-      const key = `receipt:${receipt.id}:${receipt.kind}:${receipt.text}`
-      if (receiptAnchor.value?.key !== key) {
-        nowMs.value = stamp
-        receiptAnchor.value = {
-          key,
-          kind: receipt.kind,
-          startedAt: stamp,
-          durationMs: receipt.kind === 'error' ? 2800 : 1600
-        }
-      }
-      return
-    }
-    if (statusKind === 'feedback') {
-      const kind: 'error' | 'success' = statusIcon === 'info' ? 'error' : 'success'
-      const key = `feedback:${kind}:${statusText}`
-      if (receiptAnchor.value?.key !== key) {
-        nowMs.value = stamp
-        receiptAnchor.value = {
-          key,
-          kind,
-          startedAt: stamp,
-          durationMs: kind === 'error' ? 3400 : 2400
-        }
-      }
-      return
-    }
-    receiptAnchor.value = null
-  },
-  { immediate: true, flush: 'sync' }
-)
-
-// 同步跟踪 6.18 秒黄金通知脉冲剩余倒计时，悬停暂停期间保持静态不走表
-watch(
-  [
-    () => props.activePulseBanner?.id,
-    () => props.activePulseBanner?.updatedAt,
-    () => props.activePulseBanner?.remainingMs,
-    () => props.activePulseBanner?.paused,
-    () => props.activePulseBanner?.phase
-  ],
-  () => {
-    const banner = props.activePulseBanner
-    if (!banner || banner.phase !== 'pulse') {
-      pulseAnchor.value = null
-      return
-    }
-    const stamp = nowStamp()
-    nowMs.value = stamp
-    pulseAnchor.value = {
-      remainingMs: banner.remainingMs,
-      syncedAt: stamp,
-      paused: banner.paused
-    }
-  },
-  { immediate: true, flush: 'sync' }
-)
-
-const needsCountdownRaf = computed(() => {
-  if (props.expanded || !props.revealed || props.liquidChargeActive || props.motionReduced) {
-    return false
-  }
-  if (receiptAnchor.value) return true
-  if (!translationLoading.value && pulseAnchor.value && !pulseAnchor.value.paused) {
-    return true
-  }
-  return false
-})
-
-function stopCountdownRaf(): void {
-  if (countdownRafId && typeof window !== 'undefined') {
-    window.cancelAnimationFrame(countdownRafId)
-  }
-  countdownRafId = 0
-}
-
-function tickCountdown(): void {
-  countdownRafId = 0
-  if (!needsCountdownRaf.value || (typeof document !== 'undefined' && document.hidden)) {
-    return
-  }
-  const stamp = nowStamp()
-  nowMs.value = stamp
-  const receipt = receiptAnchor.value
-  const receiptAlive = receipt ? stamp - receipt.startedAt < receipt.durationMs : false
-  const pulse = pulseAnchor.value
-  const pulseAlive = pulse && !pulse.paused ? stamp - pulse.syncedAt < pulse.remainingMs : false
-  if (receiptAlive || (!translationLoading.value && pulseAlive)) {
-    countdownRafId = window.requestAnimationFrame(tickCountdown)
-  }
-}
-
-function syncCountdownLoop(): void {
-  if (!needsCountdownRaf.value || (typeof document !== 'undefined' && document.hidden)) {
-    stopCountdownRaf()
-    return
-  }
-  if (!countdownRafId && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-    nowMs.value = nowStamp()
-    countdownRafId = window.requestAnimationFrame(tickCountdown)
-  }
-}
-
-watch(needsCountdownRaf, syncCountdownLoop, { immediate: true, flush: 'post' })
-
-const edgeProgressState = computed(() => {
-  const now = nowMs.value
-  const rAnchor = receiptAnchor.value
-  const receipt = rAnchor
-    ? {
-        active: true,
-        kind: rAnchor.kind,
-        remainingMs: props.motionReduced
-          ? rAnchor.durationMs
-          : Math.max(0, rAnchor.durationMs - Math.max(0, now - rAnchor.startedAt)),
-        durationMs: rAnchor.durationMs
-      }
-    : null
-
-  const pAnchor = pulseAnchor.value
-  const banner = props.activePulseBanner
-  const notificationPulse =
-    pAnchor && banner
-      ? {
-          active: true,
-          phase: banner.phase,
-          tone: banner.tone,
-          paused: pAnchor.paused,
-          remainingMs:
-            pAnchor.paused || props.motionReduced
-              ? pAnchor.remainingMs
-              : Math.max(0, pAnchor.remainingMs - Math.max(0, now - pAnchor.syncedAt)),
-          totalMs: GOLDEN_PULSE_MS
-        }
-      : null
-
-  return resolveEdgeProgress({
-    expanded: props.expanded,
-    revealed: props.revealed,
-    liquidChargeActive: props.liquidChargeActive,
-    receipt,
-    translation: {
-      loading: translationLoading.value,
-      status: state.translation.status,
-      askStatus: state.translation.askStatus,
-      pendingCount: state.ui.translationPending
-    },
-    notificationPulse,
-    explicitProgress: props.explicitProgress
-  })
-})
-
-onMounted(() => {
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', syncCountdownLoop)
-  }
-  syncCountdownLoop()
-})
-
-onBeforeUnmount(() => {
-  stopCountdownRaf()
-  if (typeof document !== 'undefined') {
-    document.removeEventListener('visibilitychange', syncCountdownLoop)
-  }
 })
 </script>
 
@@ -375,13 +164,6 @@ onBeforeUnmount(() => {
       @pointerdown.stop="emit('beginWindowDrag', $event)"
       @click="emit('activateCapsule', $event)"
     >
-      <CapsuleEdgeProgress
-        :state="edgeProgressState"
-        :theme="resolvedTheme"
-        :reduced="motionReduced"
-        :visible="!expanded && revealed"
-        :rim-glow-mode="rimGlowMode ?? 'none'"
-      />
       <!-- 瞬态回执入场柔和掠光微扫：14% 语义柔光，360ms 丝滑掠过，零闪白 -->
       <span
         v-if="hasLivingReceipt && revealed && !motionReduced && livingReceipt"
@@ -498,8 +280,16 @@ onBeforeUnmount(() => {
                 </template>
               </template>
               <template v-else>
+                <span
+                  v-if="isWechatPulse"
+                  class="capsule-wechat-pulse-glyph"
+                  data-pulse-icon="wechat"
+                  aria-hidden="true"
+                >
+                  <Icon name="wechat" :size="14" :stroke="1.75" />
+                </span>
                 <svg
-                  v-if="capsuleStatus.kind === 'feedback' && capsuleReceipt?.kind === 'info' && capsuleReceipt.text === capsuleStatus.text"
+                  v-else-if="capsuleStatus.kind === 'feedback' && capsuleReceipt?.kind === 'info' && capsuleReceipt.text === capsuleStatus.text"
                   class="capsule-receipt-info-svg"
                   :class="{ 'is-reduced': motionReduced }"
                   width="15"
@@ -519,7 +309,7 @@ onBeforeUnmount(() => {
                 <CapsuleMorphGlyph
                   v-else-if="capsuleStatus.kind !== 'idle'"
                   :kind="capsuleStatus.kind"
-                  :error="capsuleStatus.icon === 'info'"
+                  :error="capsuleStatus.kind === 'feedback' && capsuleStatus.icon === 'info'"
                   :progress="runTaskStage === 'running' ? runProgress : null"
                   :reduced="motionReduced"
                 />
@@ -527,6 +317,22 @@ onBeforeUnmount(() => {
                 <span v-if="runTaskStage === 'running' && runPercentText" class="capsule-pct">{{ runPercentText }}</span>
               </template>
             </span>
+            <!-- 收起常态下岛内紧凑翠绿 wx 微信待关注微图标按钮：点击切回微信并清除待关注 -->
+            <button
+              v-if="!expanded && showInlineWechatAttention"
+              type="button"
+              class="living-inline-wechat-btn"
+              :class="{ 'is-reduced': motionReduced }"
+              title="微信有待关注提醒 · 点击切回微信查看"
+              aria-label="微信有待关注提醒，点击切回微信查看"
+              @pointerdown.stop
+              @click.stop="emit('openWechat')"
+            >
+              <span class="wechat-inline-core" aria-hidden="true">
+                <Icon name="wechat" :size="13" :stroke="1.75" />
+                <span class="wechat-pulse-ring" />
+              </span>
+            </button>
             <!-- 主胶囊内紧凑动态 Orca 小机器人图标：与 CPU/GPU/内存遥测和平共存绝不遮挡，点击展开/收起速览微卡 -->
             <button
               v-if="!expanded && showInlineOrcaBot"
@@ -581,36 +387,46 @@ onBeforeUnmount(() => {
                 show-percent
               />
             </span>
-            <!-- 右侧副舱微徽标：与时钟/微读数和平并存 -->
+            <!-- 右侧副舱微徽标：外设采用轻盈透明微电槽，其余与时钟/微读数和平并存 -->
             <span v-if="capsuleBadges.length && !expanded" class="capsule-badges">
-              <span
-                v-for="badge in capsuleBadges"
-                :key="badge.id"
-                class="capsule-badge"
-                :class="[
-                  badge.tone ? `tone-${badge.tone}` : '',
-                  {
-                    'is-clickable': badge.action === 'focus-orca' || badge.action === 'pulse-badge',
-                    'is-orca-indicator': !!badge.compactIndicator,
-                    'is-reduced': motionReduced
-                  }
-                ]"
-                :title="badge.title"
-                :aria-label="badge.ariaLabel || badge.title"
-                @pointerdown="badge.action ? $event.stopPropagation() : undefined"
-                @click="badge.action === 'focus-orca' ? ($event.stopPropagation(), emit('focusOrcaFromBadge')) : badge.action === 'pulse-badge' ? ($event.stopPropagation(), emit('pulseBadgeAction')) : undefined"
-              >
-                <template v-if="badge.compactIndicator">
-                  <span class="orca-indicator-core" aria-hidden="true">
-                    <Icon :name="badge.icon" :size="12" />
-                    <span class="orca-pulse-ring" />
-                  </span>
-                  <span v-if="badge.count && badge.count > 1" class="orca-indicator-count">{{ badge.count > 99 ? '99+' : badge.count }}</span>
-                </template>
-                <template v-else>
-                  <Icon :name="badge.icon" :size="11" />{{ badge.text }}
-                </template>
-              </span>
+              <template v-for="badge in capsuleBadges" :key="badge.id">
+                <PeripheralBatteryChip
+                  v-if="badge.peripheral"
+                  :kind="badge.peripheral.kind"
+                  :percent="badge.peripheral.percent"
+                  :charging="badge.peripheral.charging"
+                  :low="badge.peripheral.low"
+                  :title="badge.title"
+                  :reduced="motionReduced"
+                />
+                <span
+                  v-else
+                  class="capsule-badge"
+                  :class="[
+                    badge.tone ? `tone-${badge.tone}` : '',
+                    {
+                      'is-clickable': badge.action === 'focus-orca' || badge.action === 'pulse-badge',
+                      'is-orca-indicator': !!badge.compactIndicator,
+                      'is-reduced': motionReduced
+                    }
+                  ]"
+                  :title="badge.title"
+                  :aria-label="badge.ariaLabel || badge.title"
+                  @pointerdown="badge.action ? $event.stopPropagation() : undefined"
+                  @click="badge.action === 'focus-orca' ? ($event.stopPropagation(), emit('focusOrcaFromBadge')) : badge.action === 'pulse-badge' ? ($event.stopPropagation(), emit('pulseBadgeAction')) : undefined"
+                >
+                  <template v-if="badge.compactIndicator">
+                    <span class="orca-indicator-core" aria-hidden="true">
+                      <Icon :name="badge.icon" :size="12" />
+                      <span class="orca-pulse-ring" />
+                    </span>
+                    <span v-if="badge.count && badge.count > 1" class="orca-indicator-count">{{ badge.count > 99 ? '99+' : badge.count }}</span>
+                  </template>
+                  <template v-else>
+                    <Icon :name="badge.icon" :size="11" />{{ badge.text }}
+                  </template>
+                </span>
+              </template>
             </span>
             <span v-if="variant === 'mecha' && !expanded && !capsuleBadges.length" class="mecha-ribs"><i /><i /><i /></span>
             <span v-else-if="variant === 'pixel' && !expanded && !capsuleBadges.length" class="pixel-lv">1UP</span>
@@ -1249,5 +1065,89 @@ onBeforeUnmount(() => {
   color: var(--accent-ink, var(--accent));
   font-weight: 600;
   flex-shrink: 0;
+}
+
+/* 微信新消息脉冲专属翠绿双气泡图标（彻底根除红圈错色） */
+.capsule-wechat-pulse-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--wechat-brand);
+}
+
+/* 收起常态岛内紧凑翠绿 wx 待关注微图标按钮 + 克制 2.2s 翠绿呼吸微环 */
+.living-inline-wechat-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wechat-brand) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wechat-brand) 42%, transparent);
+  color: var(--wechat-brand);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease-out;
+}
+
+.living-inline-wechat-btn:hover {
+  background: color-mix(in srgb, var(--wechat-brand) 22%, transparent);
+  border-color: var(--wechat-brand);
+}
+
+.living-inline-wechat-btn:active {
+  transform: scale(0.94);
+}
+
+.wechat-inline-core {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+
+.wechat-pulse-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1.25px solid color-mix(in srgb, var(--wechat-brand) 78%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: wechat-breathe-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.living-inline-wechat-btn.is-reduced .wechat-pulse-ring {
+  animation: none;
+  opacity: 0;
+}
+
+@keyframes wechat-breathe-ring {
+  0% {
+    opacity: 0.56;
+    transform: scale(0.76);
+  }
+  72% {
+    opacity: 0;
+    transform: scale(1.26);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.26);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wechat-pulse-ring {
+    animation: none !important;
+    opacity: 0;
+  }
 }
 </style>

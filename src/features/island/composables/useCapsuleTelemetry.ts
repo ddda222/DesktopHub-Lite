@@ -43,6 +43,13 @@ export interface CapsuleBadgeItem {
   compactIndicator?: boolean
   /** 多并发任务计数角标（>1 时在图标旁极简展示数字） */
   count?: number
+  /** 外设电量轻盈微电槽元数据（键盘/鼠标专属渲染） */
+  peripheral?: {
+    kind: 'keyboard' | 'mouse'
+    percent: number
+    charging: boolean
+    low: boolean
+  }
   tone?: 'accent' | 'paused' | 'warn' | 'charging' | 'orca-working' | 'orca-waiting' | 'orca-blocked'
   action?: 'focus-orca' | 'pulse-badge'
 }
@@ -109,6 +116,8 @@ export interface UseCapsuleTelemetryOptions {
   previewPeripherals?: () => PeripheralBattery[] | null | undefined
   /** 四维日常生命感：是否由右侧小圆岛接管 Orca 指示器（接管时隐藏冗余内联徽标）。 */
   isOrcaSatelliteActive?: () => boolean
+  /** 四维日常生命感：当前是否正在播放瞬态生命回执（复制/音量/分流/任务完成）。 */
+  hasLivingReceipt?: () => boolean
   /** 组件是否已卸载。 */
   isDisposed: () => boolean
 }
@@ -160,6 +169,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     previewOrcaStatus,
     previewPeripherals,
     isOrcaSatelliteActive,
+    hasLivingReceipt,
     isDisposed
   } = options
 
@@ -340,8 +350,33 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     telemetryActive.value ? buildTelemetryReadout(telemetrySample.value, telemetryPrefs.value) : null
   )
   const telemetryStyle = computed(() => normalizeTelemetryStyle(appearance.value.telemetryStyle))
+  // 收起态「单主角」严格互斥优先级：
+  // 阻断审批/待回答提问 > 打包/翻译/拖入处理中 > 6.18s 通知脉冲 > 瞬态生命回执 > 传统反馈提示 > 截图快捷[识字][贴图]/验证码直拷 > 常态遥测/时钟
+  const translationBusy = computed(() =>
+    Math.max(state.ui.translationPending, state.translation.status === 'loading' ? 1 : 0) > 0
+  )
+  const hasWorkingTask = computed(() =>
+    runTask.value.stage === 'running' ||
+    receivingFiles.value ||
+    shelf.busy ||
+    translationBusy.value
+  )
+  const hasHighPriorityCapsuleHero = computed(() =>
+    Boolean(
+      blockingApproval.value ||
+      questionCapsulePrompt.value ||
+      hasWorkingTask.value ||
+      activePulseBanner.value ||
+      hasLivingReceipt?.() ||
+      feedbackText.value
+    )
+  )
   const showQuickOcr = computed(() =>
-    !expanded.value && !isTucked() && !blockingApproval.value && !questionCapsulePrompt.value && !isOrcaAccountCardOpen() && !!quickOcrClip.value
+    !expanded.value &&
+    !isTucked() &&
+    !isOrcaAccountCardOpen() &&
+    !hasHighPriorityCapsuleHero.value &&
+    !!quickOcrClip.value
   )
 
   const capsuleStatus = computed<CapsuleStatusView>(() => {
@@ -367,7 +402,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     if (pending) return { text: pending > 1 ? `翻译中 · ${pending}` : '翻译中', icon: 'translate', kind: 'working' }
     if (activePulseBanner.value) {
       const p = activePulseBanner.value
-      const icon: IconName = p.source === 'orca' ? 'bot' : p.source === 'mail' ? 'mail' : p.source === 'wechat' ? 'info' : 'check'
+      const icon: IconName = p.source === 'orca' ? 'bot' : p.source === 'mail' ? 'mail' : p.source === 'wechat' ? 'wechat' : 'check'
       return {
         text: p.summary,
         projectName: p.projectName,
@@ -457,20 +492,25 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       }
     }
     for (const dev of visiblePeripherals.value.slice(0, 2)) {
-      const tone = dev.charging ? 'charging' : dev.percent <= 20 ? 'paused' : dev.percent <= 35 ? 'warn' : undefined
+      const pct = Math.max(0, Math.min(100, Math.round(dev.percent)))
+      const low = !dev.charging && pct <= 20
+      const tone = dev.charging ? 'charging' : low ? 'paused' : pct <= 35 ? 'warn' : undefined
       list.push({
         id: `periph-${dev.id}`,
         icon: dev.kind === 'keyboard' ? 'keyboard' : 'mouse',
-        text: `${dev.percent}%${dev.charging ? '⚡' : ''}`,
+        text: `${pct}%${dev.charging ? '⚡' : ''}`,
         title: peripheralTooltip(dev),
-        tone
+        tone,
+        peripheral: {
+          kind: dev.kind,
+          percent: pct,
+          charging: Boolean(dev.charging),
+          low
+        }
       })
     }
     if (newMail.value.length && !quickMailCode.value) {
       list.push({ id: 'mail', icon: 'mail', text: String(newMail.value.length), title: mailSummary.value || '未读邮件', tone: 'accent' })
-    }
-    if (shelf.entries.length) {
-      list.push({ id: 'files', icon: 'folder', text: shelf.entries.length > 99 ? '99+' : String(shelf.entries.length), title: `暂存 ${shelf.entries.length} 个文件` })
     }
     if (state.ui.paused) {
       list.push({ id: 'paused', icon: 'pause', text: '暂停', title: '剪贴板已暂停记录', tone: 'paused' })
@@ -479,11 +519,12 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       const p = silentPulseBadge.value
       const alreadyCovered =
         (p.source === 'mail' && list.some(item => item.id === 'mail')) ||
-        (p.source === 'orca' && list.some(item => item.id === 'orca-status'))
+        (p.source === 'orca' && list.some(item => item.id === 'orca-status')) ||
+        (p.source === 'wechat' && state.ui.wechatEnabled && state.ui.wechatAttention)
       if (!alreadyCovered) {
         list.push({
           id: `pulse-badge-${p.source}`,
-          icon: p.source === 'orca' ? 'bot' : p.source === 'mail' ? 'mail' : 'info',
+          icon: p.source === 'orca' ? 'bot' : p.source === 'mail' ? 'mail' : p.source === 'wechat' ? 'wechat' : 'info',
           text: p.count > 1 ? String(p.count) : '•',
           title: `${p.tooltip || p.summary}（点击查看）`,
           tone: p.tone === 'warning' ? 'orca-blocked' : p.tone === 'success' ? 'charging' : 'accent',
@@ -495,7 +536,12 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   })
 
   const showQuickCode = computed(() =>
-    !expanded.value && !isTucked() && !blockingApproval.value && !questionCapsulePrompt.value && !feedbackText.value && !showQuickOcr.value && !activePulseBanner.value && !!quickMailCode.value
+    !expanded.value &&
+    !isTucked() &&
+    !isOrcaAccountCardOpen() &&
+    !hasHighPriorityCapsuleHero.value &&
+    !showQuickOcr.value &&
+    !!quickMailCode.value
   )
   const showPackStrip = computed(() =>
     !expanded.value &&
@@ -684,6 +730,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     showQuickOcr,
     showQuickCode,
     showPackStrip,
+    hasWorkingTask,
+    hasHighPriorityCapsuleHero,
     capsuleStatus,
     neonSign,
     capsuleBadges,

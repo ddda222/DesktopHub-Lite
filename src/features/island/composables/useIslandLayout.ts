@@ -470,6 +470,11 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       return ceilEven(Math.min(promptCap, Math.max(menuFloor, transientFloor, promptW)))
     }
     if (capsuleStatus.value.kind === 'pulse' && activePulseBanner.value) {
+      // 开启日常生命感且存在常态收起宽时，通知脉冲（含微信提醒脉冲）严格锁定 0px 宽度不跳动
+      if (livingEnabled.value && lastRestingCapsuleWidth.value > 0) {
+        const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))
+        return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(lastRestingCapsuleWidth.value))))
+      }
       const variantExtra = variant.value === 'standard' ? 84 : variant.value === 'telemetry' ? 96 : 126
       const pulseW = estimatePulseCapsuleWidth(activePulseBanner.value.summary, scale.value, variantExtra)
       const transientFloor = computeTransientCapsuleFloor({
@@ -511,8 +516,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       }
       const stylePerMetric = styleWidths[telemetryStyle.value]
       const styleExtra = visualCount * stylePerMetric * scale.value
-      // 开启日常生命感时在静态基准宽度中预留恒定内置微槽余量，确保声波/机器人/站点标签与全部回执出现/消失时 0px 跳宽且 0 溢出。
-      const livingReserve = livingEnabled.value ? (count >= 3 ? 104 : 72) * scale.value : 0
+      // 开启日常生命感时在静态基准宽度中预留恒定内置微槽余量，确保声波/微信wx/机器人/站点标签与全部回执出现/消失时 0px 跳宽且 0 溢出。
+      const livingReserve = livingEnabled.value ? (count >= 3 ? 116 : 76) * scale.value : 0
       // 4 项遥测叠加 Orca 与无线键鼠电量徽标时允许收起胶囊按内容平滑拓宽，避免右侧徽标溢出裁切。
       const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))
       return ceilEven(Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + badgeExtra + styleExtra + centerExtra + livingReserve))))
@@ -568,7 +573,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         kind: 'working'
       })
     }
-    const livingReserve = livingEnabled.value ? 60 * scale.value : 0
+    const livingReserve = livingEnabled.value ? 64 * scale.value : 0
     const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(580 * scale.value)))
     return ceilEven(Math.min(capMax, Math.max(menuFloor, transientFloor, Math.round(baseWidth + badgeExtra + centerExtra + livingReserve))))
   })
@@ -716,6 +721,24 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       earTension: resolveAutoEarTension({
         line: tucked.value,
         expanded: expanded.value,
+        moving: geometryMoving.value || pageSwitching.value,
+        expandRatio: topExpandRatio.value
+      })
+    }).strokePath
+  })
+  /** 贴顶形态整岛外轮廓沿边进度线专用路径（不依赖 orbitActive，与 LiquidSkin 100% 同源）。 */
+  const topEdgeContourPath = computed(() => {
+    if (isFloating.value || expanded.value || tucked.value) return ''
+    return buildNotchPath({
+      width: topShellWidth.value,
+      height: topShellHeight.value,
+      variant: variant.value,
+      anchor: notchAnchor.value,
+      expandRatio: topExpandRatio.value,
+      line: false,
+      earTension: resolveAutoEarTension({
+        line: false,
+        expanded: false,
         moving: geometryMoving.value || pageSwitching.value,
         expandRatio: topExpandRatio.value
       })
@@ -906,6 +929,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     topShellWidth,
     totalVisibleHeight,
     topOrbitPath,
+    topEdgeContourPath,
     notchGlassStyle,
     glassLightRadius,
     floatingShellRadius,

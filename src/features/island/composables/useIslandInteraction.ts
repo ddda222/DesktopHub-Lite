@@ -1257,6 +1257,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   }
 
   async function openWechat(): Promise<void> {
+    state.ui.wechatAttention = false
     if (!isDesktop) { pushToast('浏览器样稿不打开微信', 'info'); return }
     try { await invokeHost('open_existing_wechat') }
     catch (error) { pushToast(String(error), 'error') }

@@ -4,6 +4,7 @@ import GsapPresence from '@/components/GsapPresence.vue'
 import GlassLight from '@/components/GlassLight.vue'
 import LiquidSkin, { type IslandVariant } from './motion/LiquidSkin.vue'
 import CapsuleOrbitTrack from './motion/CapsuleOrbitTrack.vue'
+import CapsuleEdgeProgress from './components/CapsuleEdgeProgress.vue'
 import ApprovalPrompt from './ApprovalPrompt.vue'
 import OrcaActivityCard from './OrcaActivityCard.vue'
 import OcrResultPanel from '@/features/ocr/OcrResultPanel.vue'
@@ -48,6 +49,7 @@ import {
 } from '@/store'
 import { useNotificationPulse } from './composables/useNotificationPulse'
 import { useCapsuleTelemetry } from './composables/useCapsuleTelemetry'
+import { useCapsuleEdgeProgress } from './composables/useCapsuleEdgeProgress'
 import { useOrcaAccounts } from './composables/useOrcaAccounts'
 import { CLEAR_RESTING_LAYER_PROPS, SPLIT_GAP, useIslandLayout } from './composables/useIslandLayout'
 import { useCursorDodge } from './composables/useCursorDodge'
@@ -419,6 +421,7 @@ const capsule = useCapsuleTelemetry({
   previewOrcaStatus: () => props.previewOrcaStatus,
   previewPeripherals: () => props.previewPeripherals,
   isOrcaSatelliteActive: () => state.ui.islandAppearance.livingMotion !== false,
+  hasLivingReceipt: () => Boolean(livingReceipt.value),
   isDisposed: () => disposed
 })
 
@@ -554,6 +557,7 @@ const livingState = computed(() =>
     orcaQuickCardOpen: orcaQuickCardOpen.value,
     hasActivePulseBanner: Boolean(pulse.activePulseBanner.value),
     hasLegacyFeedback: Boolean(capsule.feedbackText.value),
+    hasWorkingTask: capsule.hasWorkingTask.value,
     livingReceipt: livingReceipt.value,
     audioPlaying: audioPlaying.value,
     orcaStatus: capsule.orcaStatus.value,
@@ -592,6 +596,36 @@ const {
 } = layout
 const isRailLayout = computed(() => islandNavLayout.value === 'rail')
 
+/** 收起常态下岛内紧凑微信翠绿 wx 微图标显隐（严格服从单主角互斥，彻底取代旧版绝对定位裸绿点）。 */
+const showInlineWechatAttention = computed(() =>
+  !expanded.value &&
+  !tucked.value &&
+  state.ui.wechatEnabled &&
+  state.ui.wechatAttention &&
+  !dropZoneMorphActive.value &&
+  !liquidChargeActive.value &&
+  !orcaAccountCardOpen.value &&
+  !capsule.hasWorkingTask.value &&
+  !blockingApproval.value &&
+  !questionCapsulePrompt.value &&
+  !pulse.activePulseBanner.value &&
+  !capsule.feedbackText.value &&
+  !capsule.showQuickOcr.value &&
+  !capsule.showQuickCode.value
+)
+
+/** 整岛外轮廓沿边倒计时进度环状态与倒计时循环（挂载于 .island / .island-top-shell 同级，贴合整岛外轮廓）。 */
+const edgeProgress = useCapsuleEdgeProgress({
+  expanded,
+  revealed,
+  variant,
+  motionReduced,
+  liquidChargeActive,
+  capsuleReceipt: activeReceipt,
+  capsuleStatus: capsule.capsuleStatus,
+  activePulseBanner: pulse.activePulseBanner
+})
+
 const livingMotion = useIslandLivingMotion({
   isDesktop,
   panelEl: panel,
@@ -619,6 +653,9 @@ const livingMotion = useIslandLivingMotion({
   onFocusOrca: () => interactionApi?.focusOrcaFromBadge(),
   onOpenQuestionCard: () => interactionApi?.openQuestionCard(),
   onApplyPreviewTelemetry: sample => capsule.applyTelemetrySample(sample),
+  onApplyPreviewPeripherals: devices => {
+    capsule.peripheralDevices.value = devices ? [...devices] : []
+  },
   isDisposed: () => disposed
 })
 
@@ -661,6 +698,7 @@ const topShellWidth = computed(() => {
   })
 })
 const effectiveTopOrbitPath = computed(() => (dropZoneMorphActive.value ? '' : layout.topOrbitPath.value))
+const effectiveTopEdgeContourPath = computed(() => (dropZoneMorphActive.value ? '' : layout.topEdgeContourPath.value))
 const effectiveBounds = computed(() => {
   if (!dropZoneMorphActive.value) return layout.bounds.value
   const outerW = layout.isFloating.value ? effectiveVisibleWidth.value : topShellWidth.value
@@ -1302,7 +1340,17 @@ onBeforeUnmount(() => {
           :speed="capsule.orbitSpeed.value"
           :reduced="motionReduced"
         />
-        <span v-if="state.ui.wechatEnabled && state.ui.wechatAttention && !tucked && !isSplit && !dropZoneMorphActive" class="attention-dot" role="img" title="微信有待关注提醒" aria-label="微信有待关注提醒" />
+        <CapsuleEdgeProgress
+          v-if="!isSplit"
+          :state="edgeProgress.edgeProgressState.value"
+          :theme="edgeProgress.resolvedTheme.value"
+          :reduced="motionReduced"
+          :visible="!expanded && revealed && !dropZoneMorphActive"
+          :width="topShellWidth"
+          :height="effectiveVisibleHeight"
+          :corner-radius="cornerRadius"
+          :custom-path="isNotch ? effectiveTopEdgeContourPath : ''"
+        />
 
         <div
           ref="topShellEl"
@@ -1366,7 +1414,17 @@ onBeforeUnmount(() => {
             :speed="capsule.orbitSpeed.value"
             :reduced="motionReduced"
           />
-          <span v-if="state.ui.wechatEnabled && state.ui.wechatAttention && !tucked && isSplit && !dropZoneMorphActive" class="attention-dot" role="img" title="微信有待关注提醒" aria-label="微信有待关注提醒" />
+          <CapsuleEdgeProgress
+            v-if="isSplit"
+            :state="edgeProgress.edgeProgressState.value"
+            :theme="edgeProgress.resolvedTheme.value"
+            :reduced="motionReduced"
+            :visible="!expanded && revealed && !dropZoneMorphActive"
+            :width="topShellWidth"
+            :height="effectiveTopShellHeight"
+            :corner-radius="cornerRadius"
+            :custom-path="effectiveTopEdgeContourPath"
+          />
 
           <IslandCapsuleBar
             :expanded="expanded" :revealed="revealed" :telemetry="telemetry" :variant="variant" :motion-reduced="motionReduced"
@@ -1398,7 +1456,7 @@ onBeforeUnmount(() => {
             :show-inline-audio-equalizer="livingMotion.living.value.showInlineAudioEqualizer"
             :audio-muted="livingMotion.audioMuted.value"
             :eq-scales="livingMotion.eqScales.value"
-            :rim-glow-mode="livingMotion.living.value.rimGlowMode"
+            :show-inline-wechat-attention="showInlineWechatAttention"
             :pill-transition="layout.pillTransition.value" :action-tap-pose="layout.actionTapPose.value"
             :bind-capsule-text-el="el => (capsuleTextEl = el)"
             :bind-capsule-status-label-el="el => (capsuleStatusLabelEl = el)"
@@ -1419,6 +1477,7 @@ onBeforeUnmount(() => {
             @toggle-audio-mute="livingMotion.handleToggleAudioMute"
             @cycle-site-exit="livingMotion.handleCycleSiteExit"
             @open-orca-quick-card="livingMotion.toggleOrcaQuickCard"
+            @open-wechat="interaction.openWechat"
           />
 
           <IslandDropZoneMorph
