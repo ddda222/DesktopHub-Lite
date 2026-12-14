@@ -1,21 +1,19 @@
 <script setup lang="ts">
 /**
- * DecayNeuroBackdrop — 「墨融（ink）」核心引擎：Paper Shaders Neuro Noise × 原版 Vue Bits DecayCard。
+ * DecayNeuroBackdrop — 「墨融（ink）」核心引擎：Paper Shaders Neuro Noise × 原版 Vue Bits DecayCard 透明老鼠啃毛边。
  *
- * 双引擎深度融合架构：
- * 1. Paper Shaders 官方原版 `neuroNoiseFragmentShader`（Apache 2.0 License）：
- *    15 层旋转正弦累加 `neuroShape`、`pow(noise, 0.7 + 6.0 * uContrast)`、前/中/底三色预乘混合与
- *    `colorBandingFix`，全部开放 `colorFront / colorMid / colorBack / speed / scale / brightness / contrast / edgeDecay / scrimOpacity / backdropOpacity` 实时驱动；
- * 2. Vue Bits 官方原版 `DecayCard.vue`（MIT License）真实 SVG 物理位移滤镜管线：
- *    `<feTurbulence type="turbulence" baseFrequency numOctaves />` + `<feDisplacementMap in="SourceGraphic" in2="turbulence" scale xChannelSelector="R" yChannelSelector="G" />`；
- *    监听鼠标瞬时移动距离 `distance = Math.hypot(dx, dy)`，映射目标位移
- *    `target = clamp(restDecay + map(distance * mouseSensitivity, 0, 100, 0, decayScale), 0, decayScale + restDecay)`，
- *    经帧率无关 `lerpSpeed` 平滑阻尼回弹，并附带内收式轻微液态惯性漂移；
- * 3. 真机 Win32 HRGN 防裁切与零糊字铁律：
- *    - 内层舞台向内过扫 `-8px` 避免 `feDisplacementMap` 边缘拉出透明黑缝，外层在 `floating` 靠 `overflow: hidden; border-radius: inherit`、
- *      在 `notch` 靠 `buildNotchPath` 同源 G1 `<clipPath>` 严格锁在宿主几何内，顶边 `y <= 0` 绝不裂开、绝不越界破 HRGN；
- *    - 静止且 `currentDisplacement < 0.25 && restDecay <= 0` 时自动将 `filter` 置为 `none`；
- *    - 同步提供克制的瞬态 `shell-filter-change` 通道（仅 `decayTarget === 'shell'` 且瞬态超额位移 `>= 0.35` 时启用，静止 100% `none` 零糊字）。
+ * 核心视觉与物理机制：
+ * 1. 真正的透明 Alpha 有机啃边（Ragged Nibbled Edge + 飞墨碎点）：
+ *    - 彻底取消光滑圆角硬切，在片元着色器内基于 C1 连续零接缝外轮廓距离场 `distIn`（含贴顶刘海 G1 凹弧耳翼，
+ *      数学上在 x = earLeft 处无任何分段接缝，彻底根绝竖直灰白线）向内安全收缩 `bleedPx`；
+ *    - 通过三频分形噪点（低频大口啃咬凹口 + 中频撕裂锯齿 + 高频纸纤维毛刺）配合 1.7px 极窄锐利 `smoothstep`
+ *      切割真实透明 Alpha 轮廓，并在咬边外侧安全带内生成离散飞墨碎点与 2px 浸墨深缘，静止态即肉眼一眼可见；
+ *    - `distIn <= 0` 处强制 `alpha = 0`，100% 收在 Win32 HRGN / 宿主边界内，绝不被硬切成方框或裁切耳朵；
+ *    - 贴顶刘海 / 贴顶分层顶边 `y < 3px` 自动锁定 `topLock = 0` 严丝合缝贴屏，左右弧边与底边全力呈现啃毛边；
+ * 2. 原版 Vue Bits `DecayCard.vue` SVG `feTurbulence` + `feDisplacementMap` 鼠标速度驱动与阻尼回弹物理引擎：
+ *    - 鼠标滑过时实时计算位移距离 `Math.hypot(dx, dy)` 与指针近场位置 `uMouse`，同时驱动 SVG `feDisplacementMap`
+ *      液态扭曲与边缘啃咬动态波动，停手后按 `lerpSpeed` 平滑阻尼回弹；
+ * 3. Paper Shaders 官方原版 `neuroNoiseFragmentShader`（Apache 2.0）15 层旋转正弦墨脉 + 全部 20 项参数实时驱动。
  */
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { isDesktop } from '@/lib/desktop/desktop'
@@ -28,11 +26,11 @@ import {
 } from '@/lib/inkDecayConfig'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '@/features/island/notchPath'
 
-export type InkContourMode = 'notch' | 'floating' | 'window'
+export type InkContourMode = 'notch' | 'floating' | 'card' | 'window'
 
 const props = withDefaults(
   defineProps<{
-    /** 宿主轮廓模式：notch（贴顶刘海/分体顶栏）、floating（悬浮胶囊/展开卡）、window（设置整窗） */
+    /** 宿主轮廓模式：notch（贴顶刘海/分体顶栏）、floating（悬浮胶囊/展开卡）、card（设置预览卡）、window（设置整窗） */
     contourMode?: InkContourMode
     /** 贴顶模式停靠方位（决定左右 G1 耳翼是否靠边平直） */
     anchor?: NotchAnchor
@@ -44,7 +42,7 @@ const props = withDefaults(
     earHeight?: number
     /** 当前是否处于展开态 */
     expanded?: boolean
-    /** 几何动画进行中（与 LiquidSkin 共享同源 resolveAutoEarTension，杜绝耳翼曲率微差） */
+    /** 几何动画进行中（与 LiquidSkin 共享同源 resolveAutoEarTension） */
     moving?: boolean
     /** 变化时自动触发一次液态爆发脉冲的键值 */
     activeBurstKey?: number | string
@@ -81,7 +79,7 @@ const shellFilterId = `ink-decay-shell-${uid}`
 const notchClipId = `ink-notch-clip-${uid}`
 
 const MAX_DPR = 2
-const RENDER_SCALE = 0.8
+const RENDER_SCALE = 0.85
 
 const VERTEX_SRC = `#version 300 es
 precision highp float;
@@ -111,12 +109,20 @@ uniform float uBrightness;
 uniform float uContrast;
 uniform float uScale;
 uniform float uEdgeDecay;
-uniform float uBurstEnergy;
+uniform float uEdgeJagged;
+uniform float uDynamicBoost;
+uniform float uOuterGuard;
 uniform float uScrimOpacity;
 uniform float uBackdropOpacity;
 uniform float uContourMode;
+uniform float uRadius;
+uniform float uEarLeft;
+uniform float uEarRight;
+uniform float uEarHeight;
 uniform float uExpanded;
 uniform float uIsDark;
+uniform vec2 uMouse;
+uniform float uMouseActive;
 
 out vec4 fragColor;
 
@@ -148,7 +154,7 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
-/* ---- 3D Simplex Noise 辅助边缘内缩液态消融场 ---- */
+/* ---- 3D Simplex Noise（用于三频老鼠啃毛边与飞墨碎点） ---- */
 vec4 permute(vec4 x) {
   return mod(((x * 34.0) + 1.0) * x, 289.0);
 }
@@ -206,16 +212,55 @@ float snoise(vec3 v) {
   return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
 }
 
-float turbulence4(vec3 p) {
+float fbm3(vec3 p) {
   float sum = 0.0;
   float amp = 0.54;
   float freq = 1.0;
-  for (int i = 0; i < 4; i++) {
-    sum += abs(snoise(p * freq)) * amp;
-    freq *= 2.02;
+  for (int i = 0; i < 3; i++) {
+    sum += (0.5 + 0.5 * snoise(p * freq)) * amp;
+    freq *= 2.05;
     amp *= 0.5;
   }
-  return clamp(sum, 0.0, 1.0);
+  return clamp(sum / 0.945, 0.0, 1.0);
+}
+
+/* ---- C1 连续零接缝外轮廓内向距离场（正值在宿主内部，0 在外轮廓边界，负值在外部） ---- */
+float sdRoundedBoxInward(vec2 p, vec2 size, float r) {
+  vec2 halfS = size * 0.5;
+  float cr = min(r, min(halfS.x, halfS.y));
+  vec2 q = abs(p - halfS) - (halfS - vec2(cr));
+  float sd = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - cr;
+  return -sd;
+}
+
+// 梯度归一化四分之一椭圆凹弧耳翼距离：x = earLeft 处无任何分段接缝，y = earHeight 处 C1 切线连续！
+float evalNotchWallDist(float coordX, float coordY, float earW, float earH) {
+  if (earW < 0.5) return coordX;
+  if (coordX <= 0.0) return coordX;
+  float b = max(earH, 1.0);
+  float vy = max(b - coordY, 0.0);
+  vec2 normQ = vec2(coordX / earW, vy / b);
+  float lenQ = length(normQ);
+  float f = lenQ - 1.0;
+  vec2 gradF = vec2(coordX / (earW * earW), vy / (b * b)) / max(lenQ, 1e-4);
+  return f / max(length(gradF), 1e-4);
+}
+
+float evalNotchInwardDist(vec2 p, vec2 size) {
+  float earL = clamp(uEarLeft, 0.0, size.x * 0.25);
+  float earR = clamp(uEarRight, 0.0, size.x * 0.25);
+  float earH = clamp(uEarHeight, 0.0, size.y * 0.85);
+  float dLeft = evalNotchWallDist(p.x, p.y, earL, earH);
+  float dRight = evalNotchWallDist(size.x - p.x, p.y, earR, earH);
+  float dHoriz = min(dLeft, dRight);
+  float dBottom = size.y - p.y;
+  float bodyW = max(8.0, size.x - earL - earR);
+  float r = min(uRadius, min(bodyW * 0.5, size.y * 0.5));
+  vec2 cornerQ = vec2(max(0.0, r - dHoriz), max(0.0, r - dBottom));
+  float dShape = (cornerQ.x > 0.0 && cornerQ.y > 0.0)
+    ? (r - length(cornerQ))
+    : min(dHoriz, dBottom);
+  return min(dShape, p.y);
 }
 
 void main() {
@@ -223,36 +268,54 @@ void main() {
   vec2 safeSize = max(uSize, vec2(1.0));
   vec2 p = vec2(gl_FragCoord.x, safeRes.y - gl_FragCoord.y) / safeRes * safeSize;
 
-  // 到四边距离（notch 模式下顶边锁定不参与边缘消融，确保 y <= 0 绝不裂开）
-  float dLeft = p.x;
-  float dRight = safeSize.x - p.x;
-  float dBottom = safeSize.y - p.y;
-  float dTop = uContourMode > 0.5 && uContourMode < 1.5 ? 999.0 : p.y;
-  float edgeDist = max(0.0, min(min(dLeft, dRight), min(dTop, dBottom)));
+  bool isNotch = uContourMode > 0.5 && uContourMode < 1.5;
+  bool isCard = uContourMode > 1.5 && uContourMode < 2.5;
+  bool isWindow = uContourMode > 2.5;
 
-  float bandSpan = uContourMode > 1.5 ? 115.0 : (uExpanded > 0.5 ? 58.0 : 24.0);
-  float edgeBand = 1.0 - smoothstep(0.0, bandSpan, edgeDist);
+  float distIn;
+  if (isNotch) {
+    distIn = evalNotchInwardDist(p, safeSize);
+  } else if (isWindow) {
+    distIn = min(min(p.x, safeSize.x - p.x), min(p.y, safeSize.y - p.y));
+  } else {
+    float r = isCard ? min(uRadius, 12.0) : uRadius;
+    distIn = sdRoundedBoxInward(p, safeSize, r);
+  }
 
-  float turbFreq = uContourMode > 1.5 ? 0.011 : (uExpanded > 0.5 ? 0.017 : 0.032);
-  float tA = turbulence4(vec3(p * turbFreq, uTime * 0.26));
-  float tB = turbulence4(vec3(p * (turbFreq * 1.45) + vec2(7.3, 13.1), uTime * 0.32));
+  // 贴顶刘海 / 分体顶栏顶边 y < 3px 严丝合缝贴屏不啃缺，左右耳弧与整条底边全力呈现老鼠啃毛边
+  float topLock = isNotch ? smoothstep(1.2, 6.8, p.y) : 1.0;
 
-  float normRef = uContourMode > 1.5
+  // 鼠标近场活跃度（指针经过边缘附近时局部啃边动态起伏更灵敏）
+  float mouseProx = uMouseActive * (1.0 - smoothstep(18.0, 130.0, length(p - uMouse)));
+  float dynBoost = clamp(uDynamicBoost + mouseProx * 0.65, 0.0, 1.8);
+
+  // Paper Shaders Neuro Noise 墨脉计算
+  float normRef = isWindow
     ? min(safeSize.x, safeSize.y) * 0.78
-    : max(min(safeSize.x, safeSize.y), uExpanded > 0.5 ? 190.0 : 92.0);
+    : max(min(safeSize.x, safeSize.y), uExpanded > 0.5 ? 190.0 : 90.0);
   vec2 neuroUv = (p - 0.5 * safeSize) / max(normRef, 1.0);
   neuroUv *= max(uScale, 0.25);
 
-  // 将边缘液态消融与爆发能量叠加到 Neuro Noise UV 场，与上层 SVG feDisplacementMap 形成双层液态呼应
-  float warpAmp = (0.04 + uEdgeDecay * 0.24) * (0.45 + uBurstEnergy * 0.95);
-  neuroUv += (vec2(tA, tB) - 0.5) * edgeBand * warpAmp;
+  float bandSpan = isWindow ? 90.0 : (uExpanded > 0.5 || isCard ? 42.0 : 18.0);
+  float edgeBand = 1.0 - smoothstep(0.0, bandSpan, max(0.0, distIn));
+  float animZ = uTime * 0.16 + dynBoost * 0.35;
+  float j = clamp(uEdgeJagged, 0.0, 1.0);
+
+  // 三频分形老鼠啃边噪声（低频大口啃咬 + 中频撕裂锯齿 + 高频宣纸纤维毛刺）
+  float freqScale = (uExpanded > 0.5 || isCard || isWindow) ? 1.0 : 1.55;
+  float nLow = fbm3(vec3(p * (0.044 + j * 0.024) * freqScale, animZ * 0.55));
+  float nMid = fbm3(vec3(p * (0.125 + j * 0.088) * freqScale + vec2(17.4, 9.2), animZ * 0.82));
+  float nHigh = abs(snoise(vec3(p * (0.31 + j * 0.24) * freqScale + vec2(31.7, 53.1), animZ * 1.05)));
+
+  // 将轻度边缘扭曲叠加进墨脉 UV，令墨脉与啃边走势自然咬合
+  neuroUv += (vec2(nLow, nMid) - 0.5) * edgeBand * topLock * (0.04 + uEdgeDecay * 0.18) * (0.65 + dynBoost * 0.45);
 
   float noise = neuroShape(neuroUv, uTime * 0.72);
   noise = (1.0 + uBrightness) * noise * noise;
   noise = pow(max(noise, 0.0001), 0.7 + 6.0 * uContrast);
   noise = min(1.9, noise);
 
-  // Paper Shaders 双色预乘融合
+  // Paper Shaders 前景 / 墨丝 / 基底预乘融合
   float blend = smoothstep(0.7, 1.4, noise);
   vec4 frontC = vec4(uColorFront.rgb * uColorFront.a, uColorFront.a);
   vec4 midC = vec4(uColorMid.rgb * uColorMid.a, uColorMid.a);
@@ -260,29 +323,89 @@ void main() {
 
   vec3 col = frontC.rgb * blend;
   float op = frontC.a * blend;
-
   float midWeight = clamp(noise, 0.0, 1.0) * (1.0 - blend);
   col += midC.rgb * midWeight;
   op += midC.a * midWeight;
-
   col += backC.rgb * (1.0 - op);
 
-  // 边缘内缩消融墨晕（仅向宿主内部渐隐柔化，绝不外溢破 HRGN）
-  float edgeWash = edgeBand * uEdgeDecay * (0.25 + uBurstEnergy * 0.65) * (tA * 0.62 + tB * 0.38);
-  col = mix(col, mix(uColorMid.rgb, uColorBack.rgb, 0.48), clamp(edgeWash * 0.34, 0.0, 0.38));
-
-  // 中心护眼衬底（可由用户通过 scrimOpacity 0.00 ~ 0.90 实时自由调节）
-  float scrimFeather = uContourMode > 1.5 ? 72.0 : (uExpanded > 0.5 ? 40.0 : 12.0);
-  float scrimZone = smoothstep(0.0, scrimFeather, edgeDist);
-  float scrimAmt = clamp(uScrimOpacity, 0.0, 0.9) * mix(0.32, 1.0, scrimZone);
+  // 中心护眼衬底（可由用户通过 scrimOpacity 0.00 ~ 0.90 自由调节）
+  float scrimFeather = isWindow ? 64.0 : (uExpanded > 0.5 || isCard ? 38.0 : 12.0);
+  float scrimZone = smoothstep(0.0, scrimFeather, max(0.0, distIn));
+  float scrimAmt = clamp(uScrimOpacity, 0.0, 0.9) * mix(0.28, 1.0, scrimZone);
   col = mix(col, uScrim, scrimAmt);
+
+  // ===== 真正透明 Alpha 老鼠啃毛边 + 离散飞墨碎点（核心视觉！） =====
+  float finalAlpha = 1.0;
+  float decayAmt = clamp(uEdgeDecay, 0.0, 1.0);
+
+  if (isWindow) {
+    // 设置整窗模式：在四边内缘叠加一层清晰的宣纸撕裂/水墨啃边边框质感，保持整窗不透底且四周极具辨识度
+    float maxFrameBite = mix(0.0, 16.0, decayAmt);
+    float biteFrac = clamp(nLow * 0.50 + nMid * (0.30 + 0.16 * j) + nHigh * (0.14 + 0.22 * j), 0.0, 1.0);
+    float frameThresh = 2.0 + biteFrac * maxFrameBite * (0.85 + 0.25 * dynBoost);
+    float innerMask = smoothstep(frameThresh - 0.9, frameThresh + 0.9, distIn);
+    float speckA = snoise(vec3(p * (0.26 + 0.20 * j) + vec2(43.2, 19.8), animZ * 0.45));
+    float speckB = snoise(vec3(p * (0.54 + 0.28 * j) + vec2(88.1, 11.3), animZ * 0.35));
+    float speckMask = smoothstep(mix(0.62, 0.38, j), mix(0.71, 0.47, j), speckA * 0.62 + speckB * 0.38)
+      * (1.0 - innerMask) * smoothstep(0.05, 0.25, decayAmt);
+    vec3 rimInk = mix(uColorMid.rgb, uColorBack.rgb, uIsDark > 0.5 ? 0.28 : 0.45);
+    col = mix(rimInk, col, clamp(max(innerMask, speckMask * 0.72), 0.0, 1.0));
+    finalAlpha = clamp(uBackdropOpacity, 0.15, 1.0);
+  } else {
+    // 灵动岛收起态 / 展开态 / 贴顶刘海 / 贴顶分层 / 设置预览卡：真正的透明 Alpha 老鼠啃毛边！
+    float maxBitePx = isCard
+      ? mix(0.0, 13.0, decayAmt)
+      : (uExpanded > 0.5 ? mix(0.0, 12.0, decayAmt) : mix(0.0, 5.8, decayAmt));
+
+    float biteFrac = clamp(
+      nLow * 0.52 +
+      nMid * (0.28 + 0.18 * j) +
+      nHigh * (0.12 + 0.24 * j),
+      0.0,
+      1.0
+    );
+    // 增强大口咬痕凹凸对比，让咬边像真实被老鼠啃过一样凹凸分明
+    biteFrac = smoothstep(0.14, 0.88, biteFrac);
+
+    float guardPx = decayAmt > 0.01 ? uOuterGuard * topLock : 0.0;
+    float activeBite = maxBitePx * topLock * (0.82 + 0.28 * dynBoost);
+    float threshold = guardPx + biteFrac * activeBite;
+
+    // 极窄 1.7px 锐利抗锯齿切割（绝不软绵绵雾化！）
+    float bodyAlpha = smoothstep(threshold - 0.85, threshold + 0.85, distIn);
+
+    // 咬边外侧安全带内点缀离散飞墨碎点（严格留在 distIn > 0.8 内，绝不被 HRGN 硬切！）
+    float splatterSpan = (uExpanded > 0.5 || isCard ? 7.5 : 3.8) * (0.45 + 0.55 * j);
+    float splatterZone =
+      smoothstep(0.8, 2.2, distIn) *
+      (1.0 - smoothstep(threshold - splatterSpan, threshold + 0.4, distIn)) *
+      topLock *
+      smoothstep(0.06, 0.24, decayAmt);
+    float speckA = snoise(vec3(p * (0.27 + 0.24 * j) * freqScale + vec2(43.2, 19.8), animZ * 0.45));
+    float speckB = snoise(vec3(p * (0.58 + 0.32 * j) * freqScale + vec2(88.1, 11.3), animZ * 0.35));
+    float speckVal = speckA * 0.6 + speckB * 0.4;
+    float speckThresh = mix(0.64, 0.36, j);
+    float splatterAlpha = smoothstep(speckThresh, speckThresh + 0.08, speckVal) * splatterZone;
+
+    // 紧贴被啃缘 2px 内缘做微妙浸墨深边，使浅底宣白在浅壁纸上同样一眼看出清晰老鼠啃毛边
+    float inkLip = smoothstep(threshold + 2.8, threshold - 0.4, distIn) * bodyAlpha * topLock * smoothstep(0.05, 0.25, decayAmt);
+    vec3 lipCol = mix(uColorMid.rgb, uIsDark > 0.5 ? uColorFront.rgb : uColorMid.rgb, 0.25);
+    col = mix(col, lipCol, inkLip * (uIsDark > 0.5 ? 0.36 : 0.42));
+    // 飞墨碎点使用高辨识度墨丝色
+    col = mix(col, lipCol, splatterAlpha * (1.0 - bodyAlpha) * 0.85);
+
+    float edgeAlpha = clamp(max(bodyAlpha, splatterAlpha), 0.0, 1.0);
+    // 严格收束在宿主外轮廓之内（distIn <= 0 强制透明，永不越界 HRGN）
+    edgeAlpha *= smoothstep(-0.3, 0.75, distIn);
+
+    finalAlpha = edgeAlpha * clamp(uBackdropOpacity, 0.15, 1.0);
+  }
 
   // Paper Shaders colorBandingFix 轻微抖动去色带
   float dither = (hash21(gl_FragCoord.xy + fract(uTime) * 19.3) - 0.5) * (1.0 / 255.0);
   col = clamp(col + dither, 0.0, 1.0);
 
-  float outAlpha = clamp(uBackdropOpacity, 0.15, 1.0);
-  fragColor = vec4(col * outAlpha, outAlpha);
+  fragColor = vec4(col * finalAlpha, finalAlpha);
 }
 `
 
@@ -317,12 +440,20 @@ let uBrightness: WebGLUniformLocation | null = null
 let uContrast: WebGLUniformLocation | null = null
 let uScale: WebGLUniformLocation | null = null
 let uEdgeDecay: WebGLUniformLocation | null = null
-let uBurstEnergy: WebGLUniformLocation | null = null
+let uEdgeJagged: WebGLUniformLocation | null = null
+let uDynamicBoost: WebGLUniformLocation | null = null
+let uOuterGuard: WebGLUniformLocation | null = null
 let uScrimOpacity: WebGLUniformLocation | null = null
 let uBackdropOpacity: WebGLUniformLocation | null = null
 let uContourMode: WebGLUniformLocation | null = null
+let uRadius: WebGLUniformLocation | null = null
+let uEarLeft: WebGLUniformLocation | null = null
+let uEarRight: WebGLUniformLocation | null = null
+let uEarHeight: WebGLUniformLocation | null = null
 let uExpanded: WebGLUniformLocation | null = null
 let uIsDark: WebGLUniformLocation | null = null
+let uMouse: WebGLUniformLocation | null = null
+let uMouseActive: WebGLUniformLocation | null = null
 
 let resizeObserver: ResizeObserver | null = null
 let intersectionObserver: IntersectionObserver | null = null
@@ -348,6 +479,9 @@ let pendingPointerDist = 0
 let lastPointerX = 0
 let lastPointerY = 0
 let hasPointerOrigin = false
+let localMouseX = 160
+let localMouseY = 18
+let mouseActiveLevel = 0
 let inertiaTargetX = 0
 let inertiaTargetY = 0
 let inertiaX = 0
@@ -372,9 +506,21 @@ function readReducedMotion(): boolean {
 }
 
 function resolveContourCode(mode: InkContourMode): number {
-  if (mode === 'window') return 2
+  if (mode === 'window') return 3
+  if (mode === 'card') return 2
   if (mode === 'notch') return 1
   return 0
+}
+
+function resolveEarMetrics(): { left: number; right: number; height: number } {
+  if (props.contourMode !== 'notch') return { left: 0, right: 0, height: 0 }
+  const baseW = props.earWidth > 0 ? props.earWidth : 10
+  const baseH = props.earHeight > 0 ? props.earHeight : Math.min(Math.max(10, baseW), cssHeight * 0.6)
+  return {
+    left: props.anchor === 'left' ? 0 : baseW,
+    right: props.anchor === 'right' ? 0 : baseW,
+    height: baseH,
+  }
 }
 
 function updateNotchClipPath(): void {
@@ -385,7 +531,6 @@ function updateNotchClipPath(): void {
   const w = Math.max(4, cssWidth)
   const h = Math.max(4, cssHeight)
   const expandRatio = clamp((h - 34) / 86, 0, 1)
-  // 与 LiquidSkin.vue 完全同源的耳翼张力与单路径轮廓，确保 0px 错位、彻底杜绝耳翼交界竖直叠加缝
   const earTension = resolveAutoEarTension({
     line: false,
     expanded: props.expanded,
@@ -427,7 +572,9 @@ function applyDecayFilterFrame(): void {
     return
   }
 
-  const activeScale = currentDisplacement
+  // 在透明边缘载体上限制 SVG feDisplacementMap 位移幅度不越出安全留白，与着色器老鼠啃边强强联手
+  const dispMultiplier = props.contourMode === 'window' ? 1.0 : props.expanded || props.contourMode === 'card' ? 0.55 : 0.34
+  const activeScale = currentDisplacement * dispMultiplier
   const shouldDisableBackdrop = activeScale < 0.25 && p.restDecay <= 0
 
   if (shouldDisableBackdrop) {
@@ -457,7 +604,7 @@ function applyDecayFilterFrame(): void {
 
   // 可选界面壳层瞬态联动：仅在 decayTarget === 'shell' 且瞬态超额位移 >= 0.35 时施加克制液态波，静止 100% none 绝不糊字
   if (props.emitShellFilter && p.decayTarget === 'shell') {
-    const transientExcess = Math.max(0, activeScale - p.restDecay)
+    const transientExcess = Math.max(0, currentDisplacement - p.restDecay)
     const shellScale = clamp(transientExcess * 0.22, 0, 12)
     if (shellScale >= 0.35) {
       if (shellDispEl.value) shellDispEl.value.setAttribute('scale', shellScale.toFixed(2))
@@ -494,7 +641,6 @@ function onPointerMove(event: PointerEvent | MouseEvent): void {
   const dist = Math.hypot(dx, dy)
   if (dist < 0.25) return
 
-  // 独立桌面窗口内任意指针移动直接作用于当前载体；浏览器单页预览内按载体外扩 64px 感应区精准触发
   const rect = rootEl.getBoundingClientRect()
   const margin = isDesktop ? 96 : 64
   const inZone =
@@ -505,12 +651,16 @@ function onPointerMove(event: PointerEvent | MouseEvent): void {
   if (!inZone) return
 
   pendingPointerDist = Math.min(260, pendingPointerDist + dist)
+  localMouseX = clamp(x - rect.left, 0, Math.max(1, rect.width))
+  localMouseY = clamp(y - rect.top, 0, Math.max(1, rect.height))
+  mouseActiveLevel = 1
+
   if (rect.width > 0 && rect.height > 0) {
     const nx = clamp((x - (rect.left + rect.width * 0.5)) / (rect.width * 0.5), -1, 1)
     const ny = clamp((y - (rect.top + rect.height * 0.5)) / (rect.height * 0.5), -1, 1)
-    const maxShift = props.contourMode === 'window' ? 4.5 : props.expanded ? 3.5 : 2.2
+    const maxShift = props.contourMode === 'window' ? 4.0 : props.expanded || props.contourMode === 'card' ? 2.4 : 1.2
     inertiaTargetX = nx * maxShift
-    inertiaTargetY = ny * maxShift
+    inertiaTargetY = props.contourMode === 'notch' ? Math.max(0, ny * maxShift * 0.5) : ny * maxShift
   }
 }
 
@@ -561,6 +711,7 @@ function syncStaticUniforms(): void {
   const mid = hexToRgba01(p.colorMid, [0, 0, 0, 1])
   const back = hexToRgba01(p.colorBack, [1, 1, 1, 1])
   const isDark = resolveInkTone(p) === 'dark'
+  const ear = resolveEarMetrics()
 
   gl.useProgram(program)
   gl.uniform4f(uColorFront, front[0], front[1], front[2], 1)
@@ -571,9 +722,14 @@ function syncStaticUniforms(): void {
   gl.uniform1f(uContrast, p.contrast)
   gl.uniform1f(uScale, p.scale)
   gl.uniform1f(uEdgeDecay, p.edgeDecay)
+  gl.uniform1f(uEdgeJagged, p.edgeJagged)
   gl.uniform1f(uScrimOpacity, p.scrimOpacity)
   gl.uniform1f(uBackdropOpacity, p.backdropOpacity)
   gl.uniform1f(uContourMode, resolveContourCode(props.contourMode))
+  gl.uniform1f(uRadius, Math.max(0, props.radius))
+  gl.uniform1f(uEarLeft, ear.left)
+  gl.uniform1f(uEarRight, ear.right)
+  gl.uniform1f(uEarHeight, ear.height)
   gl.uniform1f(uExpanded, props.expanded ? 1 : 0)
   gl.uniform1f(uIsDark, isDark ? 1 : 0)
 }
@@ -594,12 +750,20 @@ function buildPipeline(): boolean {
   uContrast = gl.getUniformLocation(program, 'uContrast')
   uScale = gl.getUniformLocation(program, 'uScale')
   uEdgeDecay = gl.getUniformLocation(program, 'uEdgeDecay')
-  uBurstEnergy = gl.getUniformLocation(program, 'uBurstEnergy')
+  uEdgeJagged = gl.getUniformLocation(program, 'uEdgeJagged')
+  uDynamicBoost = gl.getUniformLocation(program, 'uDynamicBoost')
+  uOuterGuard = gl.getUniformLocation(program, 'uOuterGuard')
   uScrimOpacity = gl.getUniformLocation(program, 'uScrimOpacity')
   uBackdropOpacity = gl.getUniformLocation(program, 'uBackdropOpacity')
   uContourMode = gl.getUniformLocation(program, 'uContourMode')
+  uRadius = gl.getUniformLocation(program, 'uRadius')
+  uEarLeft = gl.getUniformLocation(program, 'uEarLeft')
+  uEarRight = gl.getUniformLocation(program, 'uEarRight')
+  uEarHeight = gl.getUniformLocation(program, 'uEarHeight')
   uExpanded = gl.getUniformLocation(program, 'uExpanded')
   uIsDark = gl.getUniformLocation(program, 'uIsDark')
+  uMouse = gl.getUniformLocation(program, 'uMouse')
+  uMouseActive = gl.getUniformLocation(program, 'uMouseActive')
 
   vao = gl.createVertexArray()
   if (!vao) {
@@ -633,12 +797,20 @@ function destroyPipeline(): void {
   uContrast = null
   uScale = null
   uEdgeDecay = null
-  uBurstEnergy = null
+  uEdgeJagged = null
+  uDynamicBoost = null
+  uOuterGuard = null
   uScrimOpacity = null
   uBackdropOpacity = null
   uContourMode = null
+  uRadius = null
+  uEarLeft = null
+  uEarRight = null
+  uEarHeight = null
   uExpanded = null
   uIsDark = null
+  uMouse = null
+  uMouseActive = null
 }
 
 function releaseGL(): void {
@@ -685,15 +857,22 @@ function initGL(): boolean {
 function draw(): void {
   if (!gl || !program || !vao || isContextLost || isDisposed) return
   const p = liveParams.value
-  const burstNorm = clamp(
+  const dynamicNorm = clamp(
     (currentDisplacement - p.restDecay) / Math.max(p.decayScale, 12),
     0,
     1.6,
   )
+  // 动态保护边距：随 SVG 位移幅度微增，确保飞墨碎点与咬边始终落在 HRGN 安全框内绝不被一刀切平
+  const baseGuard = props.expanded || props.contourMode === 'card' ? 2.4 : 1.4
+  const outerGuard = clamp(baseGuard + currentDisplacement * 0.08, baseGuard, props.expanded || props.contourMode === 'card' ? 7.0 : 3.2)
+
   gl.useProgram(program)
   gl.bindVertexArray(vao)
   gl.uniform1f(uTime, elapsed)
-  gl.uniform1f(uBurstEnergy, reducedMotion ? 0 : burstNorm)
+  gl.uniform1f(uDynamicBoost, reducedMotion ? 0 : dynamicNorm)
+  gl.uniform1f(uOuterGuard, outerGuard)
+  gl.uniform2f(uMouse, localMouseX, localMouseY)
+  gl.uniform1f(uMouseActive, reducedMotion ? 0 : mouseActiveLevel)
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   gl.bindVertexArray(null)
 }
@@ -710,13 +889,9 @@ function resize(): void {
 
   if (!gl || !program || !canvasEl || isContextLost) return
 
-  const stageRect = stageRef.value?.getBoundingClientRect()
-  const renderCssW = Math.max(1, stageRect?.width || cssWidth)
-  const renderCssH = Math.max(1, stageRect?.height || cssHeight)
   const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), MAX_DPR)
-
-  let width = Math.max(1, Math.round(renderCssW * dpr * RENDER_SCALE))
-  let height = Math.max(1, Math.round(renderCssH * dpr * RENDER_SCALE))
+  let width = Math.max(1, Math.round(cssWidth * dpr * RENDER_SCALE))
+  let height = Math.max(1, Math.round(cssHeight * dpr * RENDER_SCALE))
 
   const maxSize = (gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number) || 8192
   const limit = Math.min(1, maxSize / width, maxSize / height)
@@ -733,7 +908,7 @@ function resize(): void {
   gl.viewport(0, 0, width, height)
   gl.useProgram(program)
   gl.uniform2f(uResolution, width, height)
-  gl.uniform2f(uSize, renderCssW, renderCssH)
+  gl.uniform2f(uSize, cssWidth, cssHeight)
   syncStaticUniforms()
   draw()
 }
@@ -761,7 +936,6 @@ function animate(timestamp: number): void {
   const p = liveParams.value
   elapsed += dt * p.speed
 
-  // Vue Bits DecayCard 物理步进：鼠标瞬时位移距离 + 过渡爆发脉冲 -> 帧率无关阻尼回弹
   const frameDist = pendingPointerDist
   pendingPointerDist = 0
   const mouseContribution = mapRange(
@@ -779,13 +953,15 @@ function animate(timestamp: number): void {
   const lerpAlpha = 1 - Math.pow(1 - clamp(p.lerpSpeed, 0.03, 0.35), dt * 60)
   currentDisplacement += (targetDisplacement - currentDisplacement) * lerpAlpha
 
-  // 爆发脉冲指数衰减凝结
   if (burstScale > 0.05) {
-    burstScale *= Math.exp(-dt / 0.34)
+    burstScale *= Math.exp(-dt / 0.24)
     if (burstScale < 0.05) burstScale = 0
   }
+  if (mouseActiveLevel > 0.01) {
+    mouseActiveLevel *= Math.exp(-dt / 0.45)
+    if (mouseActiveLevel < 0.01) mouseActiveLevel = 0
+  }
 
-  // 液态微惯性位移平滑跟手并自动回中
   inertiaX += (inertiaTargetX - inertiaX) * lerpAlpha
   inertiaY += (inertiaTargetY - inertiaY) * lerpAlpha
   inertiaTargetX *= Math.exp(-dt / 0.28)
@@ -836,6 +1012,7 @@ function syncReducedMotion(): void {
   if (reducedMotion) {
     currentDisplacement = 0
     burstScale = 0
+    mouseActiveLevel = 0
     inertiaX = 0
     inertiaY = 0
     stopAnimation()
@@ -1097,8 +1274,12 @@ onBeforeUnmount(() => {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  border-radius: inherit;
+  border-radius: 0;
   background: transparent;
+}
+
+.decay-neuro-backdrop--window {
+  border-radius: inherit;
 }
 
 .decay-svg-defs {
@@ -1108,10 +1289,10 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-/* 轻微向内过扫 -8px，防止 feDisplacementMap 液态撕裂边缘拉出透明空缝；外层严格按圆角或 G1 轮廓裁切不越 HRGN */
+/* 严格与宿主外框 1:1 对齐，真实透明 Alpha 老鼠啃毛边在片元着色器内向内安全收缩，绝不破 HRGN 也绝不被外层切平 */
 .decay-neuro-backdrop__stage {
   position: absolute;
-  inset: -8px;
+  inset: 0;
   pointer-events: none;
   will-change: transform, filter;
 }

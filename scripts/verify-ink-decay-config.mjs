@@ -79,6 +79,7 @@ const mod = await import(toDataUrl(transpiled))
     mouseSensitivity: 10,
     transitionBurst: 10,
     edgeDecay: 5,
+    edgeJagged: 5,
     decayTarget: 'invalid-target',
     backdropOpacity: 5,
     scrimOpacity: 5,
@@ -99,6 +100,7 @@ const mod = await import(toDataUrl(transpiled))
   assert.equal(clampedHigh.mouseSensitivity, 3.0)
   assert.equal(clampedHigh.transitionBurst, 2.0)
   assert.equal(clampedHigh.edgeDecay, 1.0)
+  assert.equal(clampedHigh.edgeJagged, 1.0)
   assert.equal(clampedHigh.decayTarget, 'shell')
   assert.equal(clampedHigh.backdropOpacity, 1.0)
   assert.equal(clampedHigh.scrimOpacity, 0.9)
@@ -118,6 +120,7 @@ const mod = await import(toDataUrl(transpiled))
     mouseSensitivity: 0.01,
     transitionBurst: -2,
     edgeDecay: -1,
+    edgeJagged: -1,
     decayTarget: 'backdrop',
     backdropOpacity: 0.01,
     scrimOpacity: -0.5,
@@ -136,6 +139,7 @@ const mod = await import(toDataUrl(transpiled))
   assert.equal(clampedLow.mouseSensitivity, 0.2)
   assert.equal(clampedLow.transitionBurst, 0)
   assert.equal(clampedLow.edgeDecay, 0)
+  assert.equal(clampedLow.edgeJagged, 0)
   assert.equal(clampedLow.decayTarget, 'backdrop')
   assert.equal(clampedLow.backdropOpacity, 0.15)
   assert.equal(clampedLow.scrimOpacity, 0)

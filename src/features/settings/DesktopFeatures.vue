@@ -799,14 +799,16 @@ defineExpose({
           @click="inkPreviewBackdropRef?.burst(1.15)"
           @keydown.enter.prevent="inkPreviewBackdropRef?.burst(1.15)"
         >
-          <DecayNeuroBackdrop
-            ref="inkPreviewBackdropRef"
-            contour-mode="floating"
-            :radius="8"
-            :reduced="state.ui.islandReducedMotion"
-          />
-          <span class="ink-live-preview-title">墨融实时预览</span>
-          <span class="mono-val ink-live-preview-meta">{{ activeInkTemplate.name }}</span>
+          <div class="ink-live-preview-card">
+            <DecayNeuroBackdrop
+              ref="inkPreviewBackdropRef"
+              contour-mode="card"
+              :radius="10"
+              :reduced="state.ui.islandReducedMotion"
+            />
+            <span class="ink-live-preview-title">墨融实时预览</span>
+            <span class="mono-val ink-live-preview-meta">{{ activeInkTemplate.name }}</span>
+          </div>
         </div>
 
         <div class="ink-color-bar">
@@ -1386,6 +1388,7 @@ defineExpose({
 }
 
 .ink-template-head {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1400,6 +1403,7 @@ defineExpose({
 }
 
 .ink-template-chips {
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -1467,6 +1471,7 @@ defineExpose({
 }
 
 .ink-pin-bar {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1482,17 +1487,26 @@ defineExpose({
 .ink-live-preview {
   position: relative;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 54px;
-  padding: 0 12px;
+  align-items: stretch;
+  justify-content: stretch;
+  height: 86px;
+  padding: 6px;
   margin-bottom: 10px;
-  border-radius: 8px;
-  border: 1px solid var(--w-line-strong, var(--line-strong));
+  border-radius: 10px;
   overflow: hidden;
   cursor: pointer;
   user-select: none;
+}
+
+.ink-live-preview-card {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 22px;
+  background: transparent;
 }
 
 .ink-live-preview-title,

@@ -50,8 +50,10 @@ export interface InkDecayParams {
   mouseSensitivity: number
   /** 展开/收起/切分类液态冲击倍率（0.00 ~ 2.00） */
   transitionBurst: number
-  /** 边缘内缩液态消融范围（0.00 ~ 1.00） */
+  /** 啃边范围/深度（0.00 ~ 1.00，0 恢复光滑边缘，越高啃咬越深） */
   edgeDecay: number
+  /** 毛边碎度/锯齿细密度与飞墨碎点（0.00 ~ 1.00） */
+  edgeJagged: number
   /** 作用范围：backdrop 仅底纹 / shell 底纹+瞬态过渡联动 */
   decayTarget: InkDecayTarget
   /** 底纹浓度不透明度（0.15 ~ 1.00） */
@@ -73,6 +75,7 @@ export type InkDecayNumericKey =
   | 'mouseSensitivity'
   | 'transitionBurst'
   | 'edgeDecay'
+  | 'edgeJagged'
   | 'backdropOpacity'
   | 'scrimOpacity'
 
@@ -128,13 +131,14 @@ export const INK_DECAY_SLIDERS: readonly InkDecaySliderSpec[] = [
   { key: 'contrast', label: '对比度', min: 0.0, max: 1.0, step: 0.02, digits: 2, group: 'neuro' },
   // Vue Bits DecayCard 引擎（8 项）
   { key: 'decayScale', label: '扭曲幅度', min: 0, max: 120, step: 1, digits: 0, group: 'decay' },
-  { key: 'restDecay', label: '静息消融', min: 0, max: 40, step: 1, digits: 0, group: 'decay' },
+  { key: 'restDecay', label: '静息啃边', min: 0, max: 40, step: 1, digits: 0, group: 'decay' },
   { key: 'turbulenceFreq', label: '噪点频率', min: 0.005, max: 0.08, step: 0.001, digits: 3, group: 'decay' },
   { key: 'turbulenceOctaves', label: '噪点层级', min: 1, max: 8, step: 1, digits: 0, integer: true, group: 'decay' },
   { key: 'lerpSpeed', label: '回弹阻尼', min: 0.03, max: 0.35, step: 0.01, digits: 2, group: 'decay' },
   { key: 'mouseSensitivity', label: '鼠标灵敏', min: 0.2, max: 3.0, step: 0.05, digits: 2, unit: '×', group: 'decay' },
   { key: 'transitionBurst', label: '开合冲击', min: 0.0, max: 2.0, step: 0.05, digits: 2, unit: '×', group: 'decay' },
-  { key: 'edgeDecay', label: '边缘消融', min: 0.0, max: 1.0, step: 0.02, digits: 2, group: 'decay' },
+  { key: 'edgeDecay', label: '啃边范围', min: 0.0, max: 1.0, step: 0.02, digits: 2, group: 'decay' },
+  { key: 'edgeJagged', label: '毛边碎度', min: 0.0, max: 1.0, step: 0.02, digits: 2, group: 'decay' },
   // 可读性与层次（2 项）
   { key: 'backdropOpacity', label: '底纹浓度', min: 0.15, max: 1.0, step: 0.02, digits: 2, group: 'readability' },
   { key: 'scrimOpacity', label: '护眼衬底', min: 0.0, max: 0.9, step: 0.02, digits: 2, group: 'readability' },
@@ -202,17 +206,18 @@ const BUILTIN_PARAMS: Readonly<Record<BuiltinInkPresetId, InkDecayParams>> = {
     scale: 0.55,
     brightness: 0.0,
     contrast: 1.0,
-    decayScale: 48,
-    restDecay: 6,
-    turbulenceFreq: 0.018,
+    decayScale: 52,
+    restDecay: 10,
+    turbulenceFreq: 0.022,
     turbulenceOctaves: 4,
     lerpSpeed: 0.11,
     mouseSensitivity: 1.35,
     transitionBurst: 1.15,
-    edgeDecay: 0.48,
+    edgeDecay: 0.64,
+    edgeJagged: 0.68,
     decayTarget: 'shell',
     backdropOpacity: 1.0,
-    scrimOpacity: 0.46,
+    scrimOpacity: 0.44,
   },
   ivory: {
     colorFront: '#fffdf9',
@@ -223,17 +228,18 @@ const BUILTIN_PARAMS: Readonly<Record<BuiltinInkPresetId, InkDecayParams>> = {
     scale: 0.65,
     brightness: 0.02,
     contrast: 0.78,
-    decayScale: 46,
-    restDecay: 5,
-    turbulenceFreq: 0.017,
+    decayScale: 50,
+    restDecay: 9,
+    turbulenceFreq: 0.021,
     turbulenceOctaves: 4,
     lerpSpeed: 0.11,
     mouseSensitivity: 1.3,
     transitionBurst: 1.1,
-    edgeDecay: 0.46,
+    edgeDecay: 0.62,
+    edgeJagged: 0.66,
     decayTarget: 'shell',
     backdropOpacity: 1.0,
-    scrimOpacity: 0.46,
+    scrimOpacity: 0.44,
   },
   silver: {
     colorFront: '#ffffff',
@@ -244,17 +250,18 @@ const BUILTIN_PARAMS: Readonly<Record<BuiltinInkPresetId, InkDecayParams>> = {
     scale: 0.85,
     brightness: 0.04,
     contrast: 0.45,
-    decayScale: 52,
-    restDecay: 6,
-    turbulenceFreq: 0.019,
+    decayScale: 56,
+    restDecay: 10,
+    turbulenceFreq: 0.023,
     turbulenceOctaves: 4,
     lerpSpeed: 0.11,
     mouseSensitivity: 1.35,
     transitionBurst: 1.15,
-    edgeDecay: 0.5,
+    edgeDecay: 0.66,
+    edgeJagged: 0.7,
     decayTarget: 'shell',
     backdropOpacity: 1.0,
-    scrimOpacity: 0.44,
+    scrimOpacity: 0.42,
   },
   amber: {
     colorFront: '#fff5e6',
@@ -265,17 +272,18 @@ const BUILTIN_PARAMS: Readonly<Record<BuiltinInkPresetId, InkDecayParams>> = {
     scale: 0.88,
     brightness: 0.04,
     contrast: 0.48,
-    decayScale: 52,
-    restDecay: 6,
-    turbulenceFreq: 0.019,
+    decayScale: 56,
+    restDecay: 10,
+    turbulenceFreq: 0.023,
     turbulenceOctaves: 4,
     lerpSpeed: 0.11,
     mouseSensitivity: 1.35,
     transitionBurst: 1.15,
-    edgeDecay: 0.5,
+    edgeDecay: 0.66,
+    edgeJagged: 0.7,
     decayTarget: 'shell',
     backdropOpacity: 1.0,
-    scrimOpacity: 0.44,
+    scrimOpacity: 0.42,
   },
 }
 
@@ -391,6 +399,7 @@ export function sanitizeInkDecayParams(
     mouseSensitivity: num('mouseSensitivity'),
     transitionBurst: num('transitionBurst'),
     edgeDecay: num('edgeDecay'),
+    edgeJagged: num('edgeJagged'),
     decayTarget,
     backdropOpacity: num('backdropOpacity'),
     scrimOpacity: num('scrimOpacity'),

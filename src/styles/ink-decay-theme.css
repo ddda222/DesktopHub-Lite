@@ -25,9 +25,9 @@
   --panel-enter-y: 4px;
   --panel-enter-dur: 145ms;
 
-  --page-bg: #f4f4f5;
-  --stage-1: #fafafa;
-  --stage-2: #ececee;
+  --page-bg: #e2e2e6;
+  --stage-1: #e9e9ed;
+  --stage-2: #d8d8de;
 
   --bar-bg: rgba(255, 255, 255, 0.92);
   --bar-border: rgba(24, 24, 27, 0.12);
@@ -166,9 +166,9 @@
   --panel-enter-y: 4px;
   --panel-enter-dur: 145ms;
 
-  --page-bg: #09090b;
-  --stage-1: #111114;
-  --stage-2: #070709;
+  --page-bg: #1c1c21;
+  --stage-1: #232329;
+  --stage-2: #16161b;
 
   --bar-bg: rgba(15, 15, 18, 0.92);
   --bar-border: rgba(255, 255, 255, 0.13);
@@ -311,19 +311,26 @@
   pointer-events: none;
 }
 
-/* 当墨融 WebGL2 画布在壳体内就绪时，让静态底色与 SVG 填色退让为透明，仅保留精致轮廓线 */
-:root[data-theme='ink'] .island.shape-floating:not(.tucked):has(> .island-ink-backdrop.is-webgl-ready),
+/* 当墨融 WebGL2 透明啃边画布在壳体内就绪时，彻底卸除容器与 SVG 的光滑实心底、硬圆角、硬描边与硬阴影，
+   让片元着色器生成的真实透明 Alpha 老鼠啃毛边 + 飞墨碎点完整透出（严守 0px 锁宽与 Win32 HRGN 不越界） */
+:root[data-theme='ink'] .island:not(.tucked):has(> .island-ink-backdrop.is-webgl-ready),
+:root[data-theme='ink'] .island.shape-split .island-top-shell:has(> .island-ink-backdrop.is-webgl-ready),
 :root[data-theme='ink'] .island.shape-split .is-split-card:has(> .island-ink-backdrop.is-webgl-ready) {
-  background: transparent;
-  background-image: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
-:root[data-theme='ink'] .island:not(.shape-split):has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin .skin-fill,
-:root[data-theme='ink'] .island.shape-split .island-top-shell:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin .skin-fill,
-:root[data-theme='ink'] .island.shape-split .is-split-card:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin .skin-fill {
-  fill: transparent;
+:root[data-theme='ink'] .island:not(.shape-split):has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem),
+:root[data-theme='ink'] .island.shape-split .island-top-shell:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem),
+:root[data-theme='ink'] .island.shape-split .is-split-card:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem) {
+  fill: transparent !important;
+  stroke: none !important;
+  opacity: 0 !important;
 }
 
 :root[data-theme='ink'] .island .liquid-skin {
@@ -472,8 +479,38 @@
 
 :root[data-theme='ink'] .settings-ui .list-box,
 :root[data-theme='ink'] .settings-ui .card {
+  position: relative;
+  background: transparent;
+  border-color: transparent;
+  isolation: isolate;
+}
+
+/* 设置窗口分组卡：底层伪元素施加同源 SVG 老鼠啃毛边滤镜，上层文字与滑块保持 100% 锐利零糊字 */
+:root[data-theme='ink'] .settings-ui .list-box::before,
+:root[data-theme='ink'] .settings-ui .card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 10px;
   background: var(--w-surface);
-  border-color: var(--w-line);
+  border: 1px solid var(--w-line-strong);
+  filter: url(#ink-settings-card-edge);
+  pointer-events: none;
+}
+
+:root[data-theme='ink'] .settings-ui .list-box > *,
+:root[data-theme='ink'] .settings-ui .card > * {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-theme='ink'] .settings-ui .ink-live-preview {
+  background: #d4d4d8;
+}
+
+:root[data-theme='ink'][data-ink-tone='dark'] .settings-ui .ink-live-preview {
+  background: #1f1f25;
 }
 
 :root[data-theme='ink'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent) {
@@ -492,8 +529,4 @@
 
 :root[data-theme='ink'][data-ink-tone='dark'] .settings-ui .win {
   box-shadow: 0 20px 52px rgba(0, 0, 0, 0.6);
-}
-
-:root[data-theme='ink'] .settings-ui .ink-live-preview {
-  background: var(--w-bg);
 }
