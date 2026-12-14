@@ -493,3 +493,7 @@
 :root[data-theme='ink'][data-ink-tone='dark'] .settings-ui .win {
   box-shadow: 0 20px 52px rgba(0, 0, 0, 0.6);
 }
+
+:root[data-theme='ink'] .settings-ui .ink-live-preview {
+  background: var(--w-bg);
+}

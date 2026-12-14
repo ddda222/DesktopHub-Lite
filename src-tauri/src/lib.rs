@@ -87,6 +87,8 @@ pub const APPLICATIONS_EVENT: &str = "applications-changed";
 pub const ISLAND_WINDOW_BLUR_EVENT: &str = "island-window-blur";
 /// 需要跨重启保留的界面偏好。
 pub const UI_PREFS_FILE: &str = "ui-preferences.json";
+/// 墨融（ink）主题完整参数与自定义模板持久化文件。
+pub const INK_DECAY_FILE: &str = "ink-decay-config.json";
 
 /// 应用运行期共享状态。
 pub struct AppState {
@@ -497,6 +499,24 @@ fn selftest_windows(app: AppHandle) -> Vec<String> {
         report.push(format!("{label}: visible={visible} size={size} pos={pos}"));
     }
     report
+}
+
+/// 读取持久化的墨融（ink）主题完整参数与自定义模板列表。
+#[tauri::command]
+fn read_ink_decay_config(state: State<'_, AppState>) -> Result<Option<serde_json::Value>, String> {
+    Ok(state.store.read::<serde_json::Value>(INK_DECAY_FILE))
+}
+
+/// 原子持久化墨融（ink）主题完整参数与自定义模板，并即时广播到所有 WebView2 窗口。
+#[tauri::command]
+fn save_ink_decay_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    state.store.write(INK_DECAY_FILE, &payload)?;
+    let _ = app.emit("ink-decay-changed", &payload);
+    Ok(())
 }
 
 /// 切换主题。system 交给前端按系统偏好解析，Rust 只记录用户选择。
@@ -1829,6 +1849,8 @@ pub fn run() {
             crystal_backdrop::crystal_backdrop_status,
             windows::broadcast_crystal_optics,
             windows::broadcast_ink_decay,
+            read_ink_decay_config,
+            save_ink_decay_config,
             set_pop_size,
             start_bar_drag,
             set_category,

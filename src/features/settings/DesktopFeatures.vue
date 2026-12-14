@@ -12,17 +12,24 @@ import LiquidGlassSlider from '@/components/liquid/LiquidGlassSlider.vue'
 import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import SettingsDisclosure from './SettingsDisclosure.vue'
+import DecayNeuroBackdrop from '@/components/surface/DecayNeuroBackdrop.vue'
 import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import {
-  INK_DECAY_INTENSITY_RANGE,
-  INK_DECAY_PRESETS,
-  INK_DECAY_SPEED_RANGE,
-  inkDecayConfig,
-  setInkDecayIntensity,
-  setInkDecayPreset,
-  setInkDecaySpeed,
+  INK_DECAY_SLIDERS,
+  activeInkTemplate,
+  allInkDecayTemplates,
+  applyInkDecayTemplate,
+  deleteInkDecayTemplate,
+  inkDecayState,
+  isActiveInkTemplateDirty,
+  pinInkDecayTemplate,
+  resetActiveInkTemplate,
+  setInkDecayParam,
+  updateInkDecayTemplate,
   useInkThemeActive,
-  type InkDecayPresetId,
+  type InkDecaySliderSpec,
+  type InkDecayTarget,
+  type InkDecayToneMode,
 } from '@/lib/inkDecayConfig'
 import {
   ALL_GLASS_OPTICS_SLIDERS,
@@ -100,26 +107,84 @@ const emit = defineEmits<{
 const isCrystal = useCrystalThemeActive()
 const isInk = useInkThemeActive()
 const crystalOpticsOpen = ref(false)
+const inkTuningOpen = ref(true)
+const inkPinningOpen = ref(false)
+const inkPinName = ref('')
+const inkPinInputEl = ref<HTMLInputElement | null>(null)
+const inkPreviewBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
 
-/** 墨融（ink）主题四套零蓝调墨色预设（极简 4 字短标签）。 */
-const inkPresetOptions: SegmentedOption<InkDecayPresetId>[] = INK_DECAY_PRESETS.map(preset => ({
-  value: preset.id,
-  label: preset.label,
-  swatch: preset.swatch,
-}))
+const inkToneModeOptions: SegmentedOption<InkDecayToneMode>[] = [
+  { value: 'auto', label: '自动' },
+  { value: 'light', label: '浅底' },
+  { value: 'dark', label: '深底' },
+]
 
-function onInkPresetChange(preset: InkDecayPresetId): void {
-  setInkDecayPreset(preset)
+const inkTargetOptions: SegmentedOption<InkDecayTarget>[] = [
+  { value: 'backdrop', label: '仅底纹' },
+  { value: 'shell', label: '过渡联动' },
+]
+
+const inkTuningSummary = computed(() =>
+  `${activeInkTemplate.value.name} · 幅度 ${inkDecayState.params.decayScale}`,
+)
+
+function onInkTemplateSelect(id: string): void {
+  applyInkDecayTemplate(id)
+  inkPreviewBackdropRef.value?.burst(1.0)
 }
 
-function onInkDecayIntensityInput(event: Event): void {
-  const val = Number((event.target as HTMLInputElement).value)
-  setInkDecayIntensity(val)
+function openInkPinInput(): void {
+  inkPinName.value = ''
+  inkPinningOpen.value = true
+  void nextTick(() => {
+    inkPinInputEl.value?.focus()
+  })
 }
 
-function onInkSpeedInput(event: Event): void {
+function confirmPinInkTemplate(): void {
+  const created = pinInkDecayTemplate(inkPinName.value)
+  inkPinningOpen.value = false
+  inkPinName.value = ''
+  if (created) {
+    pushToast(`已固定模板「${created.name}」`, 'success')
+    inkPreviewBackdropRef.value?.burst(1.1)
+  } else {
+    pushToast('自定义模板数量已达上限', 'info')
+  }
+}
+
+function cancelPinInkTemplate(): void {
+  inkPinningOpen.value = false
+  inkPinName.value = ''
+}
+
+function onUpdateCustomInkTemplate(): void {
+  if (updateInkDecayTemplate()) {
+    pushToast(`已更新模板「${activeInkTemplate.value.name}」`, 'success')
+    inkPreviewBackdropRef.value?.burst(0.95)
+  }
+}
+
+function onDeleteCustomInkTemplate(id: string, name: string): void {
+  if (deleteInkDecayTemplate(id)) {
+    pushToast(`已删除模板「${name}」`, 'info')
+  }
+}
+
+function onInkColorInput(key: 'colorFront' | 'colorMid' | 'colorBack', event: Event): void {
+  const val = (event.target as HTMLInputElement).value
+  setInkDecayParam(key, val)
+}
+
+function onInkSliderInput(spec: InkDecaySliderSpec, event: Event): void {
   const val = Number((event.target as HTMLInputElement).value)
-  setInkDecaySpeed(val)
+  setInkDecayParam(spec.key, val)
+}
+
+function formatInkSliderValue(spec: InkDecaySliderSpec): string {
+  const raw = inkDecayState.params[spec.key]
+  const formatted = spec.digits === 0 ? String(Math.round(raw)) : raw.toFixed(spec.digits)
+  return spec.unit ? `${formatted}${spec.unit}` : formatted
 }
 
 /** 流晶光学质感快捷预设（仅流晶主题可见，精炼短名保证单行齐整）。 */
@@ -621,47 +686,79 @@ defineExpose({
             @update:model-value="onCrystalOpticsPresetChange"
           />
         </div>
-        <div v-if="isInk" data-setting-anchor="ink-preset" class="set-row">
-          <span class="set-label">墨色</span>
-          <SegmentedControl
-            :model-value="inkDecayConfig.preset"
-            :options="inkPresetOptions"
-            name="ink-decay-preset"
-            label="墨色"
-            @update:model-value="onInkPresetChange"
-          />
-        </div>
-        <div v-if="isInk" data-setting-anchor="ink-tuning" class="set-row ink-tuning-row">
-          <label class="ink-slider-pair">
-            <span class="set-label">消融</span>
+        <div v-if="isInk" data-setting-anchor="ink-preset" class="set-row ink-template-row">
+          <div class="ink-template-head">
+            <span class="set-label">墨色模板</span>
+            <div class="ink-template-actions">
+              <button
+                v-if="!activeInkTemplate.builtin && isActiveInkTemplateDirty"
+                type="button"
+                class="btn btn-sm"
+                @click="onUpdateCustomInkTemplate"
+              >
+                更新模板
+              </button>
+              <button
+                v-if="isActiveInkTemplateDirty"
+                type="button"
+                class="btn btn-sm"
+                @click="resetActiveInkTemplate"
+              >
+                重置
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                @click="openInkPinInput"
+              >
+                固定为模板
+              </button>
+            </div>
+          </div>
+          <div class="ink-template-chips" role="radiogroup" aria-label="墨色模板">
+            <div
+              v-for="tpl in allInkDecayTemplates"
+              :key="tpl.id"
+              class="ink-tpl-chip"
+              :class="{ 'is-active': inkDecayState.activeTemplateId === tpl.id }"
+            >
+              <button
+                type="button"
+                class="ink-tpl-select"
+                role="radio"
+                :aria-checked="inkDecayState.activeTemplateId === tpl.id"
+                @click="onInkTemplateSelect(tpl.id)"
+              >
+                <span class="seg-swatch ink-tpl-swatch" :style="{ background: tpl.swatch }" aria-hidden="true" />
+                <span class="ink-tpl-name">{{ tpl.name }}</span>
+              </button>
+              <button
+                v-if="!tpl.builtin"
+                type="button"
+                class="ink-tpl-del"
+                :aria-label="`删除模板 ${tpl.name}`"
+                title="删除模板"
+                @click.stop="onDeleteCustomInkTemplate(tpl.id, tpl.name)"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+          <div v-if="inkPinningOpen" class="ink-pin-bar">
             <input
-              type="range"
-              class="scale-range ink-mini-range"
-              aria-label="消融"
-              :min="INK_DECAY_INTENSITY_RANGE.min"
-              :max="INK_DECAY_INTENSITY_RANGE.max"
-              :step="INK_DECAY_INTENSITY_RANGE.step"
-              :value="inkDecayConfig.decayIntensity"
-              :style="{ '--range-progress': `${((inkDecayConfig.decayIntensity - INK_DECAY_INTENSITY_RANGE.min) / (INK_DECAY_INTENSITY_RANGE.max - INK_DECAY_INTENSITY_RANGE.min)) * 100}%` }"
-              @input="onInkDecayIntensityInput"
+              ref="inkPinInputEl"
+              v-model="inkPinName"
+              type="text"
+              class="input ink-pin-input"
+              maxlength="24"
+              placeholder="输入模板名（留空自动命名）"
+              aria-label="模板名称"
+              @keydown.enter.prevent="confirmPinInkTemplate"
+              @keydown.esc.prevent="cancelPinInkTemplate"
             />
-            <span class="mono-val">{{ inkDecayConfig.decayIntensity.toFixed(2) }}</span>
-          </label>
-          <label class="ink-slider-pair">
-            <span class="set-label">流速</span>
-            <input
-              type="range"
-              class="scale-range ink-mini-range"
-              aria-label="流速"
-              :min="INK_DECAY_SPEED_RANGE.min"
-              :max="INK_DECAY_SPEED_RANGE.max"
-              :step="INK_DECAY_SPEED_RANGE.step"
-              :value="inkDecayConfig.speed"
-              :style="{ '--range-progress': `${((inkDecayConfig.speed - INK_DECAY_SPEED_RANGE.min) / (INK_DECAY_SPEED_RANGE.max - INK_DECAY_SPEED_RANGE.min)) * 100}%` }"
-              @input="onInkSpeedInput"
-            />
-            <span class="mono-val">{{ inkDecayConfig.speed.toFixed(2) }}×</span>
-          </label>
+            <button type="button" class="btn btn-primary btn-sm" @click="confirmPinInkTemplate">保存</button>
+            <button type="button" class="btn btn-sm" @click="cancelPinInkTemplate">取消</button>
+          </div>
         </div>
         <div data-setting-anchor="shape-selector" class="set-row">
           <span class="set-label">外壳形态</span>
@@ -685,6 +782,112 @@ defineExpose({
         </div>
         <slot name="motion" />
       </div>
+    </div>
+
+    <!-- 墨融全套参数面板（仅墨融主题显示：实时液态预览 + 配色极性 + 14 项全开放参数两列网格） -->
+    <div v-if="isInk" data-setting-anchor="ink-tuning">
+      <SettingsDisclosure
+        v-model="inkTuningOpen"
+        title="墨融调参"
+        :summary="inkTuningSummary"
+      >
+        <div
+          class="ink-live-preview"
+          role="button"
+          tabindex="0"
+          aria-label="墨融实时预览，点击触发液态消融"
+          @click="inkPreviewBackdropRef?.burst(1.15)"
+          @keydown.enter.prevent="inkPreviewBackdropRef?.burst(1.15)"
+        >
+          <DecayNeuroBackdrop
+            ref="inkPreviewBackdropRef"
+            contour-mode="floating"
+            :radius="8"
+            :reduced="state.ui.islandReducedMotion"
+          />
+          <span class="ink-live-preview-title">墨融实时预览</span>
+          <span class="mono-val ink-live-preview-meta">{{ activeInkTemplate.name }}</span>
+        </div>
+
+        <div class="ink-color-bar">
+          <label class="ink-color-chip">
+            <span class="ink-color-label">前景</span>
+            <input
+              type="color"
+              class="ink-color-input"
+              aria-label="前景色"
+              :value="inkDecayState.params.colorFront"
+              @input="onInkColorInput('colorFront', $event)"
+            />
+            <span class="mono-val ink-hex-val">{{ inkDecayState.params.colorFront }}</span>
+          </label>
+          <label class="ink-color-chip">
+            <span class="ink-color-label">墨丝</span>
+            <input
+              type="color"
+              class="ink-color-input"
+              aria-label="墨丝色"
+              :value="inkDecayState.params.colorMid"
+              @input="onInkColorInput('colorMid', $event)"
+            />
+            <span class="mono-val ink-hex-val">{{ inkDecayState.params.colorMid }}</span>
+          </label>
+          <label class="ink-color-chip">
+            <span class="ink-color-label">底色</span>
+            <input
+              type="color"
+              class="ink-color-input"
+              aria-label="画布底色"
+              :value="inkDecayState.params.colorBack"
+              @input="onInkColorInput('colorBack', $event)"
+            />
+            <span class="mono-val ink-hex-val">{{ inkDecayState.params.colorBack }}</span>
+          </label>
+        </div>
+
+        <div class="ink-mode-bar">
+          <div class="ink-mode-item">
+            <span class="ink-color-label">字色</span>
+            <SegmentedControl
+              :model-value="inkDecayState.params.toneMode"
+              :options="inkToneModeOptions"
+              name="ink-tone-mode"
+              label="明暗字色"
+              @update:model-value="setInkDecayParam('toneMode', $event)"
+            />
+          </div>
+          <div class="ink-mode-item">
+            <span class="ink-color-label">作用范围</span>
+            <SegmentedControl
+              :model-value="inkDecayState.params.decayTarget"
+              :options="inkTargetOptions"
+              name="ink-decay-target"
+              label="作用范围"
+              @update:model-value="setInkDecayParam('decayTarget', $event)"
+            />
+          </div>
+        </div>
+
+        <div class="crystal-optics-grid ink-params-grid">
+          <label v-for="spec in INK_DECAY_SLIDERS" :key="spec.key" class="crystal-optic-item">
+            <span class="crystal-optic-head">
+              <span class="crystal-optic-name">{{ spec.label }}</span>
+              <span class="mono-val crystal-optic-num">{{ formatInkSliderValue(spec) }}</span>
+            </span>
+            <input
+              type="range"
+              class="crystal-optic-range"
+              :aria-label="spec.label"
+              :min="spec.min"
+              :max="spec.max"
+              :step="spec.step"
+              :value="inkDecayState.params[spec.key]"
+              :style="{ '--range-progress': `${((inkDecayState.params[spec.key] - spec.min) / (spec.max - spec.min)) * 100}%` }"
+              @input="onInkSliderInput(spec, $event)"
+            />
+          </label>
+        </div>
+      </SettingsDisclosure>
     </div>
 
     <!-- 流晶专属折叠光学微调（默认收起，仅流晶主题显示；内置 4 组预设快捷切换 + 双态透度与全量滑块） -->
@@ -1176,22 +1379,196 @@ defineExpose({
 
 .scale-range { width: 120px; }
 
-.ink-tuning-row {
-  gap: 16px;
+.ink-template-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
 }
 
-.ink-slider-pair {
+.ink-template-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ink-template-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ink-template-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ink-tpl-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 7px;
+  border: 1px solid var(--w-line, var(--line));
+  background: var(--w-well, var(--well-bg));
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.ink-tpl-chip.is-active {
+  border-color: var(--w-accent, var(--accent));
+  background: var(--w-accent-weak, var(--accent-weak));
+}
+
+.ink-tpl-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--w-text-2, var(--text-2));
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ink-tpl-chip.is-active .ink-tpl-select {
+  color: var(--w-accent-ink, var(--text));
+  font-weight: 600;
+}
+
+.ink-tpl-swatch {
+  box-sizing: border-box;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+}
+
+.ink-tpl-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--w-line, var(--line));
+  background: transparent;
+  color: var(--w-text-3, var(--text-3));
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ink-tpl-del:hover {
+  color: var(--danger);
+  background: var(--w-hover, var(--hover));
+}
+
+.ink-pin-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.ink-pin-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 28px;
+}
+
+.ink-live-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 54px;
+  padding: 0 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--w-line-strong, var(--line-strong));
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ink-live-preview-title,
+.ink-live-preview-meta {
+  position: relative;
+  z-index: 1;
+  color: var(--w-text, var(--text));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ink-live-preview-meta {
+  font-weight: 500;
+  color: var(--w-text-2, var(--text-2));
+}
+
+.ink-color-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ink-color-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--w-line, var(--line));
+  background: var(--w-well, var(--well-bg));
+  cursor: pointer;
+}
+
+.ink-color-label {
+  font-size: 12px;
+  color: var(--w-text-2, var(--text-2));
+  white-space: nowrap;
+}
+
+.ink-color-input {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+}
+
+.ink-hex-val {
+  min-width: 0;
+  margin-left: auto;
+  font-size: 11px;
+  text-transform: lowercase;
+}
+
+.ink-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.ink-mode-item {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  flex: 1 1 0;
 }
 
-.ink-mini-range {
-  width: 96px;
-  flex: 1 1 76px;
-  min-width: 68px;
+.ink-params-grid {
+  margin-top: 2px;
 }
 
 .privacy-thin-bar {

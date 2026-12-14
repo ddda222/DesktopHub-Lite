@@ -222,6 +222,9 @@ const notificationsVisited = ref(activeSection.value === 'notifications')
 let sectionTl: gsap.core.Timeline | null = null
 
 watch(activeSection, (next, prev) => {
+  if (prev && next !== prev && isInk.value && !state.ui.islandReducedMotion) {
+    settingsInkBackdropRef.value?.burst(0.92)
+  }
   if (prev === 'apps' && next !== 'apps') {
     shortcutDeckRef.value?.stopRecording()
   }
@@ -330,6 +333,7 @@ function onRemoveSnippetGroup(group: string): void {
 const confirmingClear = ref(false)
 const isCrystal = useCrystalThemeActive()
 const isInk = useInkThemeActive()
+const settingsInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
 let clearTimer: number | null = null
 
 function stopClearTimer(): void {
@@ -583,6 +587,7 @@ onBeforeUnmount(() => {
       <!-- 墨融主题全窗唯一连贯 Paper Shaders Neuro Noise × Vue Bits DecayCard 底层画布 -->
       <div v-if="isInk" class="ink-win-backdrop" aria-hidden="true">
         <DecayNeuroBackdrop
+          ref="settingsInkBackdropRef"
           contour-mode="window"
           :reduced="state.ui.islandReducedMotion"
         />

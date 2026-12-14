@@ -1,27 +1,32 @@
 <script setup lang="ts">
 /**
- * DecayNeuroBackdrop — 「墨融（ink）」主题核心 WebGL2 双算法融合背景组件。
+ * DecayNeuroBackdrop — 「墨融（ink）」核心引擎：Paper Shaders Neuro Noise × 原版 Vue Bits DecayCard。
  *
- * 算法来源与融合说明：
+ * 双引擎深度融合架构：
  * 1. Paper Shaders 官方原版 `neuroNoiseFragmentShader`（Apache 2.0 License）：
- *    完整保留 15 层旋转正弦累加 `neuroShape`、`pow(noise, 0.7 + 6.0 * uContrast)` 非线性对比塑形、
- *    前景/中调/基底预乘混合与 `colorBandingFix` 抖动去色带算法，零黑蓝调；
- * 2. Vue Bits 官方原版 `DecayCard.vue`（MIT License）：
- *    在同一次 Fragment Pass 中接入 3D Simplex Noise 5-Octave `turbulence` 边缘液态消融场与
- *    非对称时间常数物理衰减（触发 `tau = 0.075s` / 凝结复原 `tau = 0.54s`）；
- * 3. 真机 Win32 HRGN 防裁切与三载体形态适配：
- *    支持 `notch`（顶边 y<=0 严格贴屏锁死 + 左右 G1 凹弧耳翼）、`floating`、`window` 三种轮廓；
- *    消融位移严格收在当前宿主绘制框（d <= 0）内向内波浪消融并带柔和外微边，绝不越界被 HRGN 硬切；
- *    中心区域内置柔和 `scrim` 保护层，保证收起态读数/图标与展开态 30+ 彩色图标锐利易读。
+ *    15 层旋转正弦累加 `neuroShape`、`pow(noise, 0.7 + 6.0 * uContrast)`、前/中/底三色预乘混合与
+ *    `colorBandingFix`，全部开放 `colorFront / colorMid / colorBack / speed / scale / brightness / contrast / edgeDecay / scrimOpacity / backdropOpacity` 实时驱动；
+ * 2. Vue Bits 官方原版 `DecayCard.vue`（MIT License）真实 SVG 物理位移滤镜管线：
+ *    `<feTurbulence type="turbulence" baseFrequency numOctaves />` + `<feDisplacementMap in="SourceGraphic" in2="turbulence" scale xChannelSelector="R" yChannelSelector="G" />`；
+ *    监听鼠标瞬时移动距离 `distance = Math.hypot(dx, dy)`，映射目标位移
+ *    `target = clamp(restDecay + map(distance * mouseSensitivity, 0, 100, 0, decayScale), 0, decayScale + restDecay)`，
+ *    经帧率无关 `lerpSpeed` 平滑阻尼回弹，并附带内收式轻微液态惯性漂移；
+ * 3. 真机 Win32 HRGN 防裁切与零糊字铁律：
+ *    - 内层舞台向内过扫 `-8px` 避免 `feDisplacementMap` 边缘拉出透明黑缝，外层在 `floating` 靠 `overflow: hidden; border-radius: inherit`、
+ *      在 `notch` 靠 `buildNotchPath` 同源 G1 `<clipPath>` 严格锁在宿主几何内，顶边 `y <= 0` 绝不裂开、绝不越界破 HRGN；
+ *    - 静止且 `currentDisplacement < 0.25 && restDecay <= 0` 时自动将 `filter` 置为 `none`；
+ *    - 同步提供克制的瞬态 `shell-filter-change` 通道（仅 `decayTarget === 'shell'` 且瞬态超额位移 `>= 0.35` 时启用，静止 100% `none` 零糊字）。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { isDesktop } from '@/lib/desktop/desktop'
 import {
-  getInkDecayPresetSpec,
-  inkDecayConfig,
+  hexToRgba01,
+  inkDecayState,
   inkPresetBurstSeq,
-  type InkDecayPresetId,
+  resolveInkTone,
+  type InkDecayParams,
 } from '@/lib/inkDecayConfig'
-import type { NotchAnchor } from '@/features/island/notchPath'
+import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '@/features/island/notchPath'
 
 export type InkContourMode = 'notch' | 'floating' | 'window'
 
@@ -37,20 +42,20 @@ const props = withDefaults(
     earWidth?: number
     /** 贴顶模式耳翼垂直过渡高度（CSS 像素） */
     earHeight?: number
-    /** 当前是否处于展开态（调整中心可读性 scrim 与边缘消融幅度） */
+    /** 当前是否处于展开态 */
     expanded?: boolean
-    /** 变化时自动触发一次液态消融脉冲的键值 */
+    /** 几何动画进行中（与 LiquidSkin 共享同源 resolveAutoEarTension，杜绝耳翼曲率微差） */
+    moving?: boolean
+    /** 变化时自动触发一次液态爆发脉冲的键值 */
     activeBurstKey?: number | string
     /** 减弱动效开关 */
     reduced?: boolean
-    /** 暂停渲染（如细线收起态或窗口隐藏时 0% GPU） */
+    /** 暂停渲染（细线收起态或窗口隐藏时 0% GPU） */
     paused?: boolean
-    /** 可选覆盖预设（默认订阅全局 inkDecayConfig.preset） */
-    preset?: InkDecayPresetId
-    /** 可选覆盖消融强度（默认订阅全局 inkDecayConfig.decayIntensity） */
-    decayIntensity?: number
-    /** 可选覆盖流动速率（默认订阅全局 inkDecayConfig.speed） */
-    speed?: number
+    /** 可选局部参数覆盖（缺省直接消费全局响应式 inkDecayState.params） */
+    paramsOverride?: Partial<InkDecayParams>
+    /** 是否向父级输出瞬态界面联动滤镜（用于 decayTarget === 'shell'） */
+    emitShellFilter?: boolean
   }>(),
   {
     contourMode: 'floating',
@@ -59,15 +64,24 @@ const props = withDefaults(
     earWidth: 0,
     earHeight: 0,
     expanded: false,
+    moving: false,
     reduced: false,
     paused: false,
+    emitShellFilter: false,
   },
 )
 
+const emit = defineEmits<{
+  'shell-filter-change': [filterCss: string]
+}>()
+
+const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+const backdropFilterId = `ink-decay-bg-${uid}`
+const shellFilterId = `ink-decay-shell-${uid}`
+const notchClipId = `ink-notch-clip-${uid}`
+
 const MAX_DPR = 2
 const RENDER_SCALE = 0.8
-const TAU_ATTACK = 0.075
-const TAU_RELEASE = 0.54
 
 const VERTEX_SRC = `#version 300 es
 precision highp float;
@@ -96,13 +110,11 @@ uniform vec3 uScrim;
 uniform float uBrightness;
 uniform float uContrast;
 uniform float uScale;
-uniform float uDecay;
-uniform float uDecayIntensity;
+uniform float uEdgeDecay;
+uniform float uBurstEnergy;
+uniform float uScrimOpacity;
+uniform float uBackdropOpacity;
 uniform float uContourMode;
-uniform float uRadius;
-uniform float uEarLeft;
-uniform float uEarRight;
-uniform float uEarHeight;
 uniform float uExpanded;
 uniform float uIsDark;
 
@@ -136,7 +148,7 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
-/* ---- Vue Bits 官方原版 DecayCard 3D Simplex Noise 5-Octave Turbulence ---- */
+/* ---- 3D Simplex Noise 辅助边缘内缩液态消融场 ---- */
 vec4 permute(vec4 x) {
   return mod(((x * 34.0) + 1.0) * x, 289.0);
 }
@@ -148,19 +160,15 @@ vec4 taylorInvSqrt(vec4 r) {
 float snoise(vec3 v) {
   const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
   const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
-
   vec3 i  = floor(v + dot(v, C.yyy));
   vec3 x0 = v - i + dot(i, C.xxx);
-
   vec3 g = step(x0.yzx, x0.xyz);
   vec3 l = 1.0 - g;
   vec3 i1 = min(g.xyz, l.zxy);
   vec3 i2 = max(g.xyz, l.zxy);
-
   vec3 x1 = x0 - i1 + C.xxx;
   vec3 x2 = x0 - i2 + C.yyy;
   vec3 x3 = x0 - D.yyy;
-
   i = mod(i, 289.0);
   vec4 p = permute(
     permute(
@@ -169,155 +177,82 @@ float snoise(vec3 v) {
     )
     + i.x + vec4(0.0, i1.x, i2.x, 1.0)
   );
-
   float n_ = 1.0 / 7.0;
   vec3 ns = n_ * D.wyz - D.xzx;
-
   vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
-
   vec4 x_ = floor(j * ns.z);
   vec4 y_ = floor(j - 7.0 * x_);
-
   vec4 x = x_ * ns.x + ns.yyyy;
   vec4 y = y_ * ns.x + ns.yyyy;
   vec4 h = 1.0 - abs(x) - abs(y);
-
   vec4 b0 = vec4(x.xy, y.xy);
   vec4 b1 = vec4(x.zw, y.zw);
-
   vec4 s0 = floor(b0) * 2.0 + 1.0;
   vec4 s1 = floor(b1) * 2.0 + 1.0;
   vec4 sh = -step(h, vec4(0.0));
-
   vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
   vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
-
   vec3 p0 = vec3(a0.xy, h.x);
   vec3 p1 = vec3(a0.zw, h.y);
   vec3 p2 = vec3(a1.xy, h.z);
   vec3 p3 = vec3(a1.zw, h.w);
-
   vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
   p0 *= norm.x;
   p1 *= norm.y;
   p2 *= norm.z;
   p3 *= norm.w;
-
   vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
   m = m * m;
   return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
 }
 
-float turbulence5(vec3 p) {
+float turbulence4(vec3 p) {
   float sum = 0.0;
-  float amp = 0.52;
+  float amp = 0.54;
   float freq = 1.0;
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 4; i++) {
     sum += abs(snoise(p * freq)) * amp;
-    freq *= 2.03;
+    freq *= 2.02;
     amp *= 0.5;
   }
   return clamp(sum, 0.0, 1.0);
 }
 
-/* ---- 三载体 SDF（floating / notch G1 融合耳翼 / window） ---- */
-float sdRoundedBox(vec2 p, vec2 b, float r) {
-  vec2 q = abs(p) - b + vec2(r);
-  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-}
-
-float sdNotchContour(vec2 p) {
-  float earL = clamp(uEarLeft, 0.0, uSize.x * 0.25);
-  float earR = clamp(uEarRight, 0.0, uSize.x * 0.25);
-  float earH = clamp(uEarHeight, 0.0, uSize.y * 0.85);
-  float bodyLeft = earL;
-  float bodyRight = max(earL + 4.0, uSize.x - earR);
-  float bodyW = bodyRight - bodyLeft;
-  float r = min(uRadius, min(bodyW * 0.5, uSize.y * 0.5));
-
-  // 主体顶部延伸至负无穷，确保 y <= 0 顶边牢牢贴屏无裂纹
-  float halfW = bodyW * 0.5;
-  float centerX = bodyLeft + halfW;
-  float yExt = max(p.y, uSize.y * 0.25);
-  vec2 bCenter = vec2(centerX, uSize.y * 0.5);
-  vec2 rel = vec2(abs(p.x - bCenter.x), yExt - (uSize.y - r));
-  vec2 q = vec2(rel.x - (halfW - r), rel.y);
-  float dBody = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-  // 顶边之外裁剪回 y >= 0
-  dBody = max(dBody, -p.y);
-
-  float d = dBody;
-
-  if (earL > 0.5 && earH > 0.5) {
-    vec2 qL = vec2(max(0.0, p.x) / earL, max(0.0, earH - p.y) / earH);
-    float dConcaveL = (1.0 - length(qL)) * min(earL, earH);
-    float dBoxL = max(max(-p.x, -p.y), max(p.x - earL, p.y - earH));
-    d = min(d, max(dBoxL, dConcaveL));
-  }
-
-  if (earR > 0.5 && earH > 0.5) {
-    float rx = uSize.x - p.x;
-    vec2 qR = vec2(max(0.0, rx) / earR, max(0.0, earH - p.y) / earH);
-    float dConcaveR = (1.0 - length(qR)) * min(earR, earH);
-    float dBoxR = max(max(-rx, -p.y), max(rx - earR, p.y - earH));
-    d = min(d, max(dBoxR, dConcaveR));
-  }
-
-  return d;
-}
-
 void main() {
   vec2 safeRes = max(uResolution, vec2(1.0));
   vec2 safeSize = max(uSize, vec2(1.0));
-  // 转换为 CSS 左上角原点坐标（y = 0 为顶部）
   vec2 p = vec2(gl_FragCoord.x, safeRes.y - gl_FragCoord.y) / safeRes * safeSize;
 
-  float d;
-  if (uContourMode > 1.5) {
-    d = -100.0;
-  } else if (uContourMode > 0.5) {
-    d = sdNotchContour(p);
-  } else {
-    float r = min(uRadius, min(safeSize.x, safeSize.y) * 0.5);
-    d = sdRoundedBox(p - 0.5 * safeSize, 0.5 * safeSize, r);
-  }
+  // 到四边距离（notch 模式下顶边锁定不参与边缘消融，确保 y <= 0 绝不裂开）
+  float dLeft = p.x;
+  float dRight = safeSize.x - p.x;
+  float dBottom = safeSize.y - p.y;
+  float dTop = uContourMode > 0.5 && uContourMode < 1.5 ? 999.0 : p.y;
+  float edgeDist = max(0.0, min(min(dLeft, dRight), min(dTop, dBottom)));
 
-  // notch 模式下顶边 y <= 0 锁死不裂
-  float topLock = (uContourMode > 0.5 && uContourMode < 1.5)
-    ? smoothstep(0.0, max(6.0, uEarHeight * 0.72), p.y)
-    : 1.0;
-
-  float edgeDist = uContourMode > 1.5
-    ? min(min(p.x, safeSize.x - p.x), min(p.y, safeSize.y - p.y))
-    : max(0.0, -d);
-
-  float bandSpan = uContourMode > 1.5 ? 110.0 : (uExpanded > 0.5 ? 58.0 : 22.0);
+  float bandSpan = uContourMode > 1.5 ? 115.0 : (uExpanded > 0.5 ? 58.0 : 24.0);
   float edgeBand = 1.0 - smoothstep(0.0, bandSpan, edgeDist);
 
-  float energy = clamp(uDecay * uDecayIntensity, 0.0, 2.1);
-
-  // Vue Bits 3D Simplex 5-Octave 液态消融场
   float turbFreq = uContourMode > 1.5 ? 0.011 : (uExpanded > 0.5 ? 0.017 : 0.032);
-  float tA = turbulence5(vec3(p * turbFreq, uTime * 0.28));
-  float tB = turbulence5(vec3(p * (turbFreq * 1.45) + vec2(7.3, 13.1), uTime * 0.34));
+  float tA = turbulence4(vec3(p * turbFreq, uTime * 0.26));
+  float tB = turbulence4(vec3(p * (turbFreq * 1.45) + vec2(7.3, 13.1), uTime * 0.32));
 
-  // Paper Shaders Neuro Noise 标准化画布坐标
   float normRef = uContourMode > 1.5
     ? min(safeSize.x, safeSize.y) * 0.78
-    : max(min(safeSize.x, safeSize.y), uExpanded > 0.5 ? 190.0 : 96.0);
+    : max(min(safeSize.x, safeSize.y), uExpanded > 0.5 ? 190.0 : 92.0);
   vec2 neuroUv = (p - 0.5 * safeSize) / max(normRef, 1.0);
   neuroUv *= max(uScale, 0.25);
 
-  // 消融液态扭曲叠加到神经墨脉 UV 上，脉冲时边缘水墨化开流动
-  vec2 warp = (vec2(tA, tB) - 0.5) * edgeBand * topLock * (0.04 + energy * 0.28);
-  neuroUv += warp;
+  // 将边缘液态消融与爆发能量叠加到 Neuro Noise UV 场，与上层 SVG feDisplacementMap 形成双层液态呼应
+  float warpAmp = (0.04 + uEdgeDecay * 0.24) * (0.45 + uBurstEnergy * 0.95);
+  neuroUv += (vec2(tA, tB) - 0.5) * edgeBand * warpAmp;
 
   float noise = neuroShape(neuroUv, uTime * 0.72);
   noise = (1.0 + uBrightness) * noise * noise;
   noise = pow(max(noise, 0.0001), 0.7 + 6.0 * uContrast);
   noise = min(1.9, noise);
 
-  // Paper Shaders 双色预乘融合（front 高光 + mid 墨脉 + back 基底）
+  // Paper Shaders 双色预乘融合
   float blend = smoothstep(0.7, 1.4, noise);
   vec4 frontC = vec4(uColorFront.rgb * uColorFront.a, uColorFront.a);
   vec4 midC = vec4(uColorMid.rgb * uColorMid.a, uColorMid.a);
@@ -332,51 +267,40 @@ void main() {
 
   col += backC.rgb * (1.0 - op);
 
-  // 脉冲期间在消融带注入柔和墨晕微光，增强液态边缘层次感（纯无彩/暖金，严格零蓝调）
-  float inkRipple = edgeBand * energy * topLock * (tA * 0.65 + tB * 0.35);
-  col = mix(col, mix(uColorMid.rgb, uColorFront.rgb, 0.38), clamp(inkRipple * 0.22, 0.0, 0.28));
+  // 边缘内缩消融墨晕（仅向宿主内部渐隐柔化，绝不外溢破 HRGN）
+  float edgeWash = edgeBand * uEdgeDecay * (0.25 + uBurstEnergy * 0.65) * (tA * 0.62 + tB * 0.38);
+  col = mix(col, mix(uColorMid.rgb, uColorBack.rgb, 0.48), clamp(edgeWash * 0.34, 0.0, 0.38));
 
-  // 中心区柔和 scrim 保护：确保读数、wx 图标、键鼠电槽及 30+ 彩色应用图标高对比清晰锐利
-  float scrimFeather = uContourMode > 1.5 ? 88.0 : (uExpanded > 0.5 ? 44.0 : 14.0);
+  // 中心护眼衬底（可由用户通过 scrimOpacity 0.00 ~ 0.90 实时自由调节）
+  float scrimFeather = uContourMode > 1.5 ? 72.0 : (uExpanded > 0.5 ? 40.0 : 12.0);
   float scrimZone = smoothstep(0.0, scrimFeather, edgeDist);
-  float scrimAmt = uContourMode > 1.5
-    ? mix(0.40, 0.68, scrimZone)
-    : (uExpanded > 0.5 ? mix(0.24, 0.74, scrimZone) : mix(0.22, 0.70, scrimZone));
+  float scrimAmt = clamp(uScrimOpacity, 0.0, 0.9) * mix(0.32, 1.0, scrimZone);
   col = mix(col, uScrim, scrimAmt);
 
-  // Paper Shaders colorBandingFix 轻微抖动防渐变色带
+  // Paper Shaders colorBandingFix 轻微抖动去色带
   float dither = (hash21(gl_FragCoord.xy + fract(uTime) * 19.3) - 0.5) * (1.0 / 255.0);
   col = clamp(col + dither, 0.0, 1.0);
 
-  // 严格宿主内轮廓 alpha：静止干净贴合边框，脉冲时向内波浪消融 + 柔和外微边，绝不越出 Win32 HRGN
-  float alpha = 1.0;
-  if (uContourMode <= 1.5) {
-    float hostMask = smoothstep(0.65, -0.65, d);
-    float maxErode = uExpanded > 0.5 ? 11.5 : 5.5;
-    float erodePx = (tA * 0.68 + tB * 0.32) * maxErode * energy * topLock;
-    float coreMask = smoothstep(0.65, -1.35, d + erodePx);
-    // 柔和外微边与向内液态碎晶融合，外沿严格在 d = 0 收束为 0
-    float dissolvedEdge = hostMask * (0.42 + 0.52 * smoothstep(0.22, 0.85, tB));
-    alpha = mix(dissolvedEdge, hostMask, coreMask);
-
-    // 贴边 1px 柔和内勾线，在浅/深壁纸前均清晰定义胶囊与刘海轮廓
-    float rimLine = smoothstep(1.5, 0.0, abs(d + 0.65)) * hostMask * topLock;
-    vec3 rimCol = uIsDark > 0.5 ? mix(uColorMid.rgb, vec3(1.0), 0.35) : mix(uColorMid.rgb, vec3(0.08), 0.25);
-    col = mix(col, rimCol, rimLine * (uIsDark > 0.5 ? 0.24 : 0.16));
-  }
-
-  fragColor = vec4(col * alpha, alpha);
+  float outAlpha = clamp(uBackdropOpacity, 0.15, 1.0);
+  fragColor = vec4(col * outAlpha, outAlpha);
 }
 `
 
 const rootRef = ref<HTMLDivElement | null>(null)
+const stageRef = ref<HTMLDivElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
+const backdropDispEl = ref<SVGFEDisplacementMapElement | null>(null)
+const shellDispEl = ref<SVGFEDisplacementMapElement | null>(null)
 const supported = ref(true)
+const notchClipPath = ref('')
 
-const activePresetId = computed<InkDecayPresetId>(() => props.preset ?? inkDecayConfig.preset)
-const activePreset = computed(() => getInkDecayPresetSpec(activePresetId.value))
-const activeDecayIntensity = computed(() => props.decayIntensity ?? inkDecayConfig.decayIntensity)
-const activeSpeed = computed(() => props.speed ?? inkDecayConfig.speed)
+const liveParams = computed<InkDecayParams>(() => {
+  if (!props.paramsOverride) return inkDecayState.params
+  return { ...inkDecayState.params, ...props.paramsOverride }
+})
+
+const activeTone = computed(() => resolveInkTone(liveParams.value))
+const activePresetTag = computed(() => inkDecayState.activeTemplateId)
 
 let gl: WebGL2RenderingContext | null = null
 let program: WebGLProgram | null = null
@@ -392,13 +316,11 @@ let uScrim: WebGLUniformLocation | null = null
 let uBrightness: WebGLUniformLocation | null = null
 let uContrast: WebGLUniformLocation | null = null
 let uScale: WebGLUniformLocation | null = null
-let uDecay: WebGLUniformLocation | null = null
-let uDecayIntensity: WebGLUniformLocation | null = null
+let uEdgeDecay: WebGLUniformLocation | null = null
+let uBurstEnergy: WebGLUniformLocation | null = null
+let uScrimOpacity: WebGLUniformLocation | null = null
+let uBackdropOpacity: WebGLUniformLocation | null = null
 let uContourMode: WebGLUniformLocation | null = null
-let uRadius: WebGLUniformLocation | null = null
-let uEarLeft: WebGLUniformLocation | null = null
-let uEarRight: WebGLUniformLocation | null = null
-let uEarHeight: WebGLUniformLocation | null = null
 let uExpanded: WebGLUniformLocation | null = null
 let uIsDark: WebGLUniformLocation | null = null
 
@@ -412,14 +334,35 @@ let dprMediaHandler: (() => void) | null = null
 let animationFrame = 0
 let lastTimestamp = 0
 let elapsed = 0.65
-let decayEnergy = 0.04
-let decayImpulse = 0
 let isContextLost = false
 let isDisposed = false
 let isInViewport = true
 let reducedMotion = false
 let cssWidth = 320
 let cssHeight = 36
+
+/* ---- Vue Bits DecayCard 鼠标速度驱动与阻尼回弹物理状态 ---- */
+let currentDisplacement = 0
+let burstScale = 0
+let pendingPointerDist = 0
+let lastPointerX = 0
+let lastPointerY = 0
+let hasPointerOrigin = false
+let inertiaTargetX = 0
+let inertiaTargetY = 0
+let inertiaX = 0
+let inertiaY = 0
+let lastAppliedStageFilter = ''
+let lastEmittedShellFilter = 'none'
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, v))
+}
+
+function mapRange(value: number, inMin: number, inMax: number, outMin: number, outMax: number): number {
+  const t = clamp((value - inMin) / Math.max(inMax - inMin, 1e-6), 0, 1)
+  return outMin + t * (outMax - outMin)
+}
 
 function readReducedMotion(): boolean {
   if (props.reduced) return true
@@ -434,14 +377,140 @@ function resolveContourCode(mode: InkContourMode): number {
   return 0
 }
 
-function resolveEarMetrics(): { left: number; right: number; height: number } {
-  if (props.contourMode !== 'notch') return { left: 0, right: 0, height: 0 }
-  const baseW = props.earWidth > 0 ? props.earWidth : 10
-  const baseH = props.earHeight > 0 ? props.earHeight : Math.min(Math.max(10, baseW), cssHeight * 0.6)
-  return {
-    left: props.anchor === 'left' ? 0 : baseW,
-    right: props.anchor === 'right' ? 0 : baseW,
-    height: baseH,
+function updateNotchClipPath(): void {
+  if (props.contourMode !== 'notch') {
+    notchClipPath.value = ''
+    return
+  }
+  const w = Math.max(4, cssWidth)
+  const h = Math.max(4, cssHeight)
+  const expandRatio = clamp((h - 34) / 86, 0, 1)
+  // 与 LiquidSkin.vue 完全同源的耳翼张力与单路径轮廓，确保 0px 错位、彻底杜绝耳翼交界竖直叠加缝
+  const earTension = resolveAutoEarTension({
+    line: false,
+    expanded: props.expanded,
+    moving: props.moving,
+    expandRatio,
+  })
+  notchClipPath.value = buildNotchPath({
+    width: w,
+    height: h,
+    variant: 'standard',
+    anchor: props.anchor,
+    expandRatio,
+    line: false,
+    earTension,
+    strokeInset: 0,
+  }).fillPath
+}
+
+function setShellFilterCss(next: string): void {
+  if (!props.emitShellFilter) return
+  if (next === lastEmittedShellFilter) return
+  lastEmittedShellFilter = next
+  emit('shell-filter-change', next)
+}
+
+/** 将当前 Vue Bits DecayCard 物理位移量写入 SVG feDisplacementMap（静止 <0.25 且 restDecay<=0 时自动置 none）。 */
+function applyDecayFilterFrame(): void {
+  const stageEl = stageRef.value
+  const p = liveParams.value
+  if (reducedMotion || props.paused) {
+    if (backdropDispEl.value) backdropDispEl.value.setAttribute('scale', '0')
+    if (shellDispEl.value) shellDispEl.value.setAttribute('scale', '0')
+    if (stageEl && lastAppliedStageFilter !== 'none') {
+      stageEl.style.filter = 'none'
+      stageEl.style.transform = ''
+      lastAppliedStageFilter = 'none'
+    }
+    setShellFilterCss('none')
+    return
+  }
+
+  const activeScale = currentDisplacement
+  const shouldDisableBackdrop = activeScale < 0.25 && p.restDecay <= 0
+
+  if (shouldDisableBackdrop) {
+    if (backdropDispEl.value) backdropDispEl.value.setAttribute('scale', '0')
+    if (stageEl && lastAppliedStageFilter !== 'none') {
+      stageEl.style.filter = 'none'
+      stageEl.style.transform = ''
+      lastAppliedStageFilter = 'none'
+    }
+  } else {
+    if (backdropDispEl.value) {
+      backdropDispEl.value.setAttribute('scale', activeScale.toFixed(2))
+    }
+    const urlCss = `url(#${backdropFilterId})`
+    if (stageEl) {
+      if (lastAppliedStageFilter !== urlCss) {
+        stageEl.style.filter = urlCss
+        lastAppliedStageFilter = urlCss
+      }
+      if (Math.abs(inertiaX) > 0.04 || Math.abs(inertiaY) > 0.04) {
+        stageEl.style.transform = `translate3d(${inertiaX.toFixed(2)}px, ${inertiaY.toFixed(2)}px, 0)`
+      } else if (stageEl.style.transform) {
+        stageEl.style.transform = ''
+      }
+    }
+  }
+
+  // 可选界面壳层瞬态联动：仅在 decayTarget === 'shell' 且瞬态超额位移 >= 0.35 时施加克制液态波，静止 100% none 绝不糊字
+  if (props.emitShellFilter && p.decayTarget === 'shell') {
+    const transientExcess = Math.max(0, activeScale - p.restDecay)
+    const shellScale = clamp(transientExcess * 0.22, 0, 12)
+    if (shellScale >= 0.35) {
+      if (shellDispEl.value) shellDispEl.value.setAttribute('scale', shellScale.toFixed(2))
+      setShellFilterCss(`url(#${shellFilterId})`)
+    } else {
+      if (shellDispEl.value) shellDispEl.value.setAttribute('scale', '0')
+      setShellFilterCss('none')
+    }
+  } else {
+    if (shellDispEl.value) shellDispEl.value.setAttribute('scale', '0')
+    setShellFilterCss('none')
+  }
+}
+
+function onPointerMove(event: PointerEvent | MouseEvent): void {
+  if (isDisposed || reducedMotion || props.paused || !isInViewport || document.hidden) return
+  const rootEl = rootRef.value
+  if (!rootEl) return
+
+  const x = event.clientX
+  const y = event.clientY
+  if (!hasPointerOrigin) {
+    lastPointerX = x
+    lastPointerY = y
+    hasPointerOrigin = true
+    return
+  }
+
+  const dx = x - lastPointerX
+  const dy = y - lastPointerY
+  lastPointerX = x
+  lastPointerY = y
+
+  const dist = Math.hypot(dx, dy)
+  if (dist < 0.25) return
+
+  // 独立桌面窗口内任意指针移动直接作用于当前载体；浏览器单页预览内按载体外扩 64px 感应区精准触发
+  const rect = rootEl.getBoundingClientRect()
+  const margin = isDesktop ? 96 : 64
+  const inZone =
+    x >= rect.left - margin &&
+    x <= rect.right + margin &&
+    y >= rect.top - margin &&
+    y <= rect.bottom + margin
+  if (!inZone) return
+
+  pendingPointerDist = Math.min(260, pendingPointerDist + dist)
+  if (rect.width > 0 && rect.height > 0) {
+    const nx = clamp((x - (rect.left + rect.width * 0.5)) / (rect.width * 0.5), -1, 1)
+    const ny = clamp((y - (rect.top + rect.height * 0.5)) / (rect.height * 0.5), -1, 1)
+    const maxShift = props.contourMode === 'window' ? 4.5 : props.expanded ? 3.5 : 2.2
+    inertiaTargetX = nx * maxShift
+    inertiaTargetY = ny * maxShift
   }
 }
 
@@ -466,20 +535,17 @@ function createProgram(glCtx: WebGL2RenderingContext, vsSource: string, fsSource
     if (fs) glCtx.deleteShader(fs)
     return null
   }
-
   const prog = glCtx.createProgram()
   if (!prog) {
     glCtx.deleteShader(vs)
     glCtx.deleteShader(fs)
     return null
   }
-
   glCtx.attachShader(prog, vs)
   glCtx.attachShader(prog, fs)
   glCtx.linkProgram(prog)
   glCtx.deleteShader(vs)
   glCtx.deleteShader(fs)
-
   if (!glCtx.getProgramParameter(prog, glCtx.LINK_STATUS)) {
     console.warn('[DecayNeuroBackdrop] 着色程序链接失败:', glCtx.getProgramInfoLog(prog))
     glCtx.deleteProgram(prog)
@@ -490,24 +556,26 @@ function createProgram(glCtx: WebGL2RenderingContext, vsSource: string, fsSource
 
 function syncStaticUniforms(): void {
   if (!gl || !program || isContextLost || isDisposed) return
-  const spec = activePreset.value
-  const ear = resolveEarMetrics()
+  const p = liveParams.value
+  const front = hexToRgba01(p.colorFront, [1, 1, 1, 1])
+  const mid = hexToRgba01(p.colorMid, [0, 0, 0, 1])
+  const back = hexToRgba01(p.colorBack, [1, 1, 1, 1])
+  const isDark = resolveInkTone(p) === 'dark'
+
   gl.useProgram(program)
-  gl.uniform4f(uColorFront, spec.front[0], spec.front[1], spec.front[2], spec.front[3])
-  gl.uniform4f(uColorMid, spec.mid[0], spec.mid[1], spec.mid[2], spec.mid[3])
-  gl.uniform4f(uColorBack, spec.back[0], spec.back[1], spec.back[2], spec.back[3])
-  gl.uniform3f(uScrim, spec.scrim[0], spec.scrim[1], spec.scrim[2])
-  gl.uniform1f(uBrightness, spec.bright)
-  gl.uniform1f(uContrast, spec.contrast)
-  gl.uniform1f(uScale, spec.scale)
-  gl.uniform1f(uDecayIntensity, activeDecayIntensity.value)
+  gl.uniform4f(uColorFront, front[0], front[1], front[2], 1)
+  gl.uniform4f(uColorMid, mid[0], mid[1], mid[2], 1)
+  gl.uniform4f(uColorBack, back[0], back[1], back[2], 1)
+  gl.uniform3f(uScrim, back[0], back[1], back[2])
+  gl.uniform1f(uBrightness, p.brightness)
+  gl.uniform1f(uContrast, p.contrast)
+  gl.uniform1f(uScale, p.scale)
+  gl.uniform1f(uEdgeDecay, p.edgeDecay)
+  gl.uniform1f(uScrimOpacity, p.scrimOpacity)
+  gl.uniform1f(uBackdropOpacity, p.backdropOpacity)
   gl.uniform1f(uContourMode, resolveContourCode(props.contourMode))
-  gl.uniform1f(uRadius, Math.max(0, props.radius))
-  gl.uniform1f(uEarLeft, ear.left)
-  gl.uniform1f(uEarRight, ear.right)
-  gl.uniform1f(uEarHeight, ear.height)
   gl.uniform1f(uExpanded, props.expanded ? 1 : 0)
-  gl.uniform1f(uIsDark, spec.tone === 'dark' ? 1 : 0)
+  gl.uniform1f(uIsDark, isDark ? 1 : 0)
 }
 
 function buildPipeline(): boolean {
@@ -525,13 +593,11 @@ function buildPipeline(): boolean {
   uBrightness = gl.getUniformLocation(program, 'uBrightness')
   uContrast = gl.getUniformLocation(program, 'uContrast')
   uScale = gl.getUniformLocation(program, 'uScale')
-  uDecay = gl.getUniformLocation(program, 'uDecay')
-  uDecayIntensity = gl.getUniformLocation(program, 'uDecayIntensity')
+  uEdgeDecay = gl.getUniformLocation(program, 'uEdgeDecay')
+  uBurstEnergy = gl.getUniformLocation(program, 'uBurstEnergy')
+  uScrimOpacity = gl.getUniformLocation(program, 'uScrimOpacity')
+  uBackdropOpacity = gl.getUniformLocation(program, 'uBackdropOpacity')
   uContourMode = gl.getUniformLocation(program, 'uContourMode')
-  uRadius = gl.getUniformLocation(program, 'uRadius')
-  uEarLeft = gl.getUniformLocation(program, 'uEarLeft')
-  uEarRight = gl.getUniformLocation(program, 'uEarRight')
-  uEarHeight = gl.getUniformLocation(program, 'uEarHeight')
   uExpanded = gl.getUniformLocation(program, 'uExpanded')
   uIsDark = gl.getUniformLocation(program, 'uIsDark')
 
@@ -566,13 +632,11 @@ function destroyPipeline(): void {
   uBrightness = null
   uContrast = null
   uScale = null
-  uDecay = null
-  uDecayIntensity = null
+  uEdgeDecay = null
+  uBurstEnergy = null
+  uScrimOpacity = null
+  uBackdropOpacity = null
   uContourMode = null
-  uRadius = null
-  uEarLeft = null
-  uEarRight = null
-  uEarHeight = null
   uExpanded = null
   uIsDark = null
 }
@@ -620,10 +684,16 @@ function initGL(): boolean {
 
 function draw(): void {
   if (!gl || !program || !vao || isContextLost || isDisposed) return
+  const p = liveParams.value
+  const burstNorm = clamp(
+    (currentDisplacement - p.restDecay) / Math.max(p.decayScale, 12),
+    0,
+    1.6,
+  )
   gl.useProgram(program)
   gl.bindVertexArray(vao)
   gl.uniform1f(uTime, elapsed)
-  gl.uniform1f(uDecay, reducedMotion ? 0 : decayEnergy)
+  gl.uniform1f(uBurstEnergy, reducedMotion ? 0 : burstNorm)
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   gl.bindVertexArray(null)
 }
@@ -631,15 +701,22 @@ function draw(): void {
 function resize(): void {
   const canvasEl = canvasRef.value
   const rootEl = rootRef.value
-  if (!gl || !program || !canvasEl || !rootEl || isContextLost || isDisposed) return
+  if (!rootEl || isDisposed) return
 
   const rect = rootEl.getBoundingClientRect()
   cssWidth = Math.max(1, rect.width)
   cssHeight = Math.max(1, rect.height)
+  updateNotchClipPath()
+
+  if (!gl || !program || !canvasEl || isContextLost) return
+
+  const stageRect = stageRef.value?.getBoundingClientRect()
+  const renderCssW = Math.max(1, stageRect?.width || cssWidth)
+  const renderCssH = Math.max(1, stageRect?.height || cssHeight)
   const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), MAX_DPR)
 
-  let width = Math.max(1, Math.round(cssWidth * dpr * RENDER_SCALE))
-  let height = Math.max(1, Math.round(cssHeight * dpr * RENDER_SCALE))
+  let width = Math.max(1, Math.round(renderCssW * dpr * RENDER_SCALE))
+  let height = Math.max(1, Math.round(renderCssH * dpr * RENDER_SCALE))
 
   const maxSize = (gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number) || 8192
   const limit = Math.min(1, maxSize / width, maxSize / height)
@@ -656,13 +733,21 @@ function resize(): void {
   gl.viewport(0, 0, width, height)
   gl.useProgram(program)
   gl.uniform2f(uResolution, width, height)
-  gl.uniform2f(uSize, cssWidth, cssHeight)
+  gl.uniform2f(uSize, renderCssW, renderCssH)
   syncStaticUniforms()
   draw()
 }
 
 function shouldRunLoop(): boolean {
-  return !isDisposed && !isContextLost && isInViewport && !reducedMotion && !props.paused && !document.hidden && Boolean(gl && program)
+  return (
+    !isDisposed &&
+    !isContextLost &&
+    isInViewport &&
+    !reducedMotion &&
+    !props.paused &&
+    !document.hidden &&
+    (Boolean(gl && program) || !supported.value)
+  )
 }
 
 function animate(timestamp: number): void {
@@ -670,30 +755,51 @@ function animate(timestamp: number): void {
   if (!shouldRunLoop()) return
 
   if (!lastTimestamp) lastTimestamp = timestamp
-  const dt = Math.min(Math.max((timestamp - lastTimestamp) / 1000, 0), 0.1)
+  const dt = Math.min(Math.max((timestamp - lastTimestamp) / 1000, 0.001), 0.1)
   lastTimestamp = timestamp
 
-  elapsed += dt * activeSpeed.value
+  const p = liveParams.value
+  elapsed += dt * p.speed
 
-  // Vue Bits DecayCard 非对称速度物理衰减（tau = 0.075s 触发 / tau = 0.54s 凝结复原）
-  const ambientRest = 0.035
-  if (decayImpulse > ambientRest) {
-    const attackAlpha = 1 - Math.exp(-dt / TAU_ATTACK)
-    decayEnergy += (decayImpulse - decayEnergy) * attackAlpha
-    decayImpulse *= Math.exp(-dt / (TAU_RELEASE * 0.55))
-    if (decayImpulse < ambientRest) decayImpulse = ambientRest
-  } else {
-    const releaseAlpha = 1 - Math.exp(-dt / TAU_RELEASE)
-    decayEnergy += (ambientRest - decayEnergy) * releaseAlpha
+  // Vue Bits DecayCard 物理步进：鼠标瞬时位移距离 + 过渡爆发脉冲 -> 帧率无关阻尼回弹
+  const frameDist = pendingPointerDist
+  pendingPointerDist = 0
+  const mouseContribution = mapRange(
+    frameDist * p.mouseSensitivity,
+    0,
+    100,
+    0,
+    p.decayScale,
+  )
+  const targetDisplacement = clamp(
+    p.restDecay + Math.max(mouseContribution, burstScale),
+    0,
+    p.decayScale + p.restDecay,
+  )
+  const lerpAlpha = 1 - Math.pow(1 - clamp(p.lerpSpeed, 0.03, 0.35), dt * 60)
+  currentDisplacement += (targetDisplacement - currentDisplacement) * lerpAlpha
+
+  // 爆发脉冲指数衰减凝结
+  if (burstScale > 0.05) {
+    burstScale *= Math.exp(-dt / 0.34)
+    if (burstScale < 0.05) burstScale = 0
   }
 
+  // 液态微惯性位移平滑跟手并自动回中
+  inertiaX += (inertiaTargetX - inertiaX) * lerpAlpha
+  inertiaY += (inertiaTargetY - inertiaY) * lerpAlpha
+  inertiaTargetX *= Math.exp(-dt / 0.28)
+  inertiaTargetY *= Math.exp(-dt / 0.28)
+
+  applyDecayFilterFrame()
   draw()
   animationFrame = window.requestAnimationFrame(animate)
 }
 
 function startAnimation(): void {
-  if (!gl || !program || isDisposed || isContextLost) return
+  if (isDisposed || isContextLost) return
   if (reducedMotion || props.paused || !isInViewport || document.hidden) {
+    applyDecayFilterFrame()
     draw()
     return
   }
@@ -710,12 +816,14 @@ function stopAnimation(): void {
   lastTimestamp = 0
 }
 
-/** 外部调用：在展开/收起切换或切换墨色预设瞬间注入液态消融脉冲。 */
-function burst(strength = 0.88): void {
+/** 外部调用：在展开/收起、切换分类或切换墨色模板瞬间向 DecayCard 引擎注入液态爆发脉冲。 */
+function burst(strength = 1.0): void {
   if (isDisposed || reducedMotion || props.paused) return
-  const clamped = Math.min(1.4, Math.max(0.15, Number.isFinite(strength) ? strength : 0.88))
-  decayImpulse = Math.max(decayImpulse, clamped)
-  decayEnergy = Math.max(decayEnergy, clamped * 0.36)
+  const p = liveParams.value
+  const safeStrength = clamp(Number.isFinite(strength) ? strength : 1.0, 0.1, 2.0)
+  const peak = clamp(p.decayScale * p.transitionBurst * safeStrength, 0, p.decayScale * 1.65)
+  burstScale = Math.max(burstScale, peak)
+  currentDisplacement = Math.max(currentDisplacement, p.restDecay + peak * 0.42)
   startAnimation()
 }
 
@@ -726,11 +834,15 @@ function syncReducedMotion(): void {
   if (next === reducedMotion) return
   reducedMotion = next
   if (reducedMotion) {
-    decayEnergy = 0
-    decayImpulse = 0
+    currentDisplacement = 0
+    burstScale = 0
+    inertiaX = 0
+    inertiaY = 0
     stopAnimation()
+    applyDecayFilterFrame()
     draw()
   } else {
+    currentDisplacement = liveParams.value.restDecay
     startAnimation()
   }
 }
@@ -785,38 +897,45 @@ function onContextRestored(): void {
 
 watch(
   [
-    activePresetId,
-    activeDecayIntensity,
+    liveParams,
     () => props.contourMode,
     () => props.anchor,
     () => props.radius,
     () => props.earWidth,
     () => props.earHeight,
     () => props.expanded,
+    () => props.moving,
   ],
   () => {
+    updateNotchClipPath()
     syncStaticUniforms()
+    applyDecayFilterFrame()
     if (!animationFrame) draw()
   },
+  { deep: true },
 )
 
 watch(
   () => props.activeBurstKey,
   (next, prev) => {
-    if (next !== undefined && next !== prev) burst(0.88)
+    if (next !== undefined && next !== prev) burst(1.0)
   },
 )
 
 watch(inkPresetBurstSeq, (next, prev) => {
-  if (next > prev) burst(0.92)
+  if (next > prev) burst(1.1)
 })
 
 watch(
   () => [props.reduced, props.paused] as const,
   ([, isPaused]) => {
     syncReducedMotion()
-    if (isPaused) stopAnimation()
-    else startAnimation()
+    if (isPaused) {
+      stopAnimation()
+      applyDecayFilterFrame()
+    } else {
+      startAnimation()
+    }
   },
 )
 
@@ -830,6 +949,7 @@ onMounted(() => {
     motionMediaQuery.addEventListener('change', syncReducedMotion)
   }
   reducedMotion = readReducedMotion()
+  currentDisplacement = reducedMotion ? 0 : liveParams.value.restDecay
 
   htmlMutationObserver = new MutationObserver(syncReducedMotion)
   htmlMutationObserver.observe(document.documentElement, {
@@ -837,8 +957,9 @@ onMounted(() => {
     attributeFilter: ['data-reduced-motion'],
   })
 
-  if (!initGL()) return
+  initGL()
   resize()
+  applyDecayFilterFrame()
 
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => resize())
@@ -853,6 +974,7 @@ onMounted(() => {
     intersectionObserver.observe(rootEl)
   }
 
+  window.addEventListener('pointermove', onPointerMove, { passive: true })
   window.addEventListener('resize', onWindowResize)
   document.addEventListener('visibilitychange', onVisibilityChange)
   canvasEl.addEventListener('webglcontextlost', onContextLost, false)
@@ -864,6 +986,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   isDisposed = true
   stopAnimation()
+  setShellFilterCss('none')
   resizeObserver?.disconnect()
   resizeObserver = null
   intersectionObserver?.disconnect()
@@ -872,6 +995,7 @@ onBeforeUnmount(() => {
   htmlMutationObserver = null
   motionMediaQuery?.removeEventListener('change', syncReducedMotion)
   motionMediaQuery = null
+  window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('resize', onWindowResize)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   disarmDprListener()
@@ -891,15 +1015,78 @@ onBeforeUnmount(() => {
     class="decay-neuro-backdrop"
     :class="[
       `decay-neuro-backdrop--${contourMode}`,
-      `decay-neuro-backdrop--${activePreset.tone}`,
+      `decay-neuro-backdrop--${activeTone}`,
       { 'is-webgl-ready': supported },
     ]"
-    :data-ink-preset="activePresetId"
-    :data-ink-tone="activePreset.tone"
+    :style="contourMode === 'notch' && notchClipPath ? { clipPath: `url(#${notchClipId})` } : undefined"
+    :data-ink-preset="activePresetTag"
+    :data-ink-tone="activeTone"
     aria-hidden="true"
   >
-    <canvas ref="canvasRef" class="decay-neuro-backdrop__canvas" />
-    <div v-if="!supported" class="decay-neuro-backdrop__fallback" />
+    <!-- 原版 Vue Bits DecayCard 同源 SVG feTurbulence + feDisplacementMap 实时液态位移滤镜管线 -->
+    <svg class="decay-svg-defs" width="0" height="0" aria-hidden="true">
+      <defs>
+        <filter
+          :id="backdropFilterId"
+          x="-12%"
+          y="-12%"
+          width="124%"
+          height="124%"
+          filterUnits="objectBoundingBox"
+          color-interpolation-filters="sRGB"
+        >
+          <feTurbulence
+            type="turbulence"
+            :baseFrequency="liveParams.turbulenceFreq"
+            :numOctaves="liveParams.turbulenceOctaves"
+            seed="2"
+            result="turbulence"
+          />
+          <feDisplacementMap
+            ref="backdropDispEl"
+            in="SourceGraphic"
+            in2="turbulence"
+            scale="0"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+        <filter
+          v-if="emitShellFilter"
+          :id="shellFilterId"
+          x="-12%"
+          y="-12%"
+          width="124%"
+          height="124%"
+          filterUnits="objectBoundingBox"
+          color-interpolation-filters="sRGB"
+        >
+          <feTurbulence
+            type="turbulence"
+            :baseFrequency="liveParams.turbulenceFreq"
+            :numOctaves="liveParams.turbulenceOctaves"
+            seed="7"
+            result="turbulence"
+          />
+          <feDisplacementMap
+            ref="shellDispEl"
+            in="SourceGraphic"
+            in2="turbulence"
+            scale="0"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+        <clipPath v-if="contourMode === 'notch' && notchClipPath" :id="notchClipId" clipPathUnits="userSpaceOnUse">
+          <path :d="notchClipPath" />
+        </clipPath>
+      </defs>
+    </svg>
+
+    <div ref="stageRef" class="decay-neuro-backdrop__stage">
+      <canvas ref="canvasRef" class="decay-neuro-backdrop__canvas" />
+      <div v-if="!supported" class="decay-neuro-backdrop__fallback" />
+    </div>
   </div>
 </template>
 
@@ -912,6 +1099,21 @@ onBeforeUnmount(() => {
   pointer-events: none;
   border-radius: inherit;
   background: transparent;
+}
+
+.decay-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+/* 轻微向内过扫 -8px，防止 feDisplacementMap 液态撕裂边缘拉出透明空缝；外层严格按圆角或 G1 轮廓裁切不越 HRGN */
+.decay-neuro-backdrop__stage {
+  position: absolute;
+  inset: -8px;
+  pointer-events: none;
+  will-change: transform, filter;
 }
 
 .decay-neuro-backdrop__canvas {

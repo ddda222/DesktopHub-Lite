@@ -1423,6 +1423,10 @@ async function verifyInkThemeHealth(browserExe, vitePort) {
         }
         const islandCanvas = document.querySelector('.island .decay-neuro-backdrop.is-webgl-ready canvas.decay-neuro-backdrop__canvas')
         const winCanvas = document.querySelector('.settings-ui .win .decay-neuro-backdrop.is-webgl-ready canvas.decay-neuro-backdrop__canvas')
+        const islandDisp = document.querySelector('.island .decay-neuro-backdrop feDisplacementMap')
+        const winDisp = document.querySelector('.settings-ui .win .decay-neuro-backdrop feDisplacementMap')
+        const islandTurb = document.querySelector('.island .decay-neuro-backdrop feTurbulence')
+        const winTurb = document.querySelector('.settings-ui .win .decay-neuro-backdrop feTurbulence')
         const styleSegItems = Array.from(document.querySelectorAll('.style-theme-row .seg-item'))
         const styleSegTops = new Set(styleSegItems.map(el => Math.round(el.getBoundingClientRect().top)))
         const styleSeg = document.querySelector('.style-theme-row .seg')
@@ -1436,6 +1440,7 @@ async function verifyInkThemeHealth(browserExe, vitePort) {
           blueViolations,
           islandWebglOk: Boolean(islandCanvas && islandCanvas.width > 0 && islandCanvas.height > 0),
           winWebglOk: Boolean(winCanvas && winCanvas.width > 0 && winCanvas.height > 0),
+          decaySvgFilterOk: Boolean(islandDisp && winDisp && islandTurb && winTurb),
           styleThemeCount: styleSegItems.length,
           styleThemeRows: styleSegTops.size,
           segOverflow
@@ -1450,6 +1455,9 @@ async function verifyInkThemeHealth(browserExe, vitePort) {
       if (!check.winWebglOk) {
         issues.push(`墨融预设 ${preset.id} 设置窗口 WebGL2 画布未成功挂载`)
       }
+      if (!check.decaySvgFilterOk) {
+        issues.push(`墨融预设 ${preset.id} 未挂载 Vue Bits DecayCard SVG feTurbulence/feDisplacementMap 滤镜`)
+      }
       if (check.blueViolations.length > 0) {
         issues.push(`墨融预设 ${preset.id} 检测到黑蓝/蓝调污染：${check.blueViolations.join(', ')}`)
       }
@@ -1458,23 +1466,46 @@ async function verifyInkThemeHealth(browserExe, vitePort) {
       }
     }
 
-    // 校验展开态与贴顶分层（split）双画布挂载
-    const splitCheck = await glCdp.evalJs(`(async () => {
+    // 校验贴顶刘海（notch）统一 buildNotchPath clipPath（根除耳翼竖直交界缝）与贴顶分层（split）双画布挂载
+    const notchAndSplitCheck = await glCdp.evalJs(`(async () => {
       const hub = window.__hub
       hub.closeSettings()
       hub.inkDecay.setPreset('ghost')
+      hub.state.ui.islandShape = 'notch'
+      hub.state.ui.islandExpanded = false
+      await new Promise(r => setTimeout(r, 220))
+      const notchRoot = document.querySelector('.island .decay-neuro-backdrop--notch.is-webgl-ready')
+      const notchClipD = notchRoot?.querySelector('clipPath path')?.getAttribute('d') || ''
+      const notchClipStyle = notchRoot ? getComputedStyle(notchRoot).clipPath : ''
+      const notchDisp = notchRoot?.querySelector('feDisplacementMap')
+
+      hub.state.ui.islandExpanded = true
+      await new Promise(r => setTimeout(r, 240))
+      const notchExpandedClipD = document.querySelector('.island .decay-neuro-backdrop--notch clipPath path')?.getAttribute('d') || ''
+      const burstScale = parseFloat(notchDisp?.getAttribute('scale') || '0')
+
       hub.state.ui.islandShape = 'split'
       hub.state.ui.islandExpanded = true
       await new Promise(r => setTimeout(r, 240))
       const topCanvas = document.querySelector('.island-top-shell .decay-neuro-backdrop.is-webgl-ready canvas')
+      const topClipD = document.querySelector('.island-top-shell .decay-neuro-backdrop--notch clipPath path')?.getAttribute('d') || ''
       const cardCanvas = document.querySelector('.island-body-shell .decay-neuro-backdrop.is-webgl-ready canvas')
       return {
-        topOk: Boolean(topCanvas && topCanvas.width > 0 && topCanvas.height > 0),
+        notchCollapsedOk: Boolean(notchRoot && notchClipD.length > 20 && notchClipStyle.includes('url(')),
+        notchExpandedOk: notchExpandedClipD.length > 20 && notchExpandedClipD !== notchClipD,
+        burstActiveOk: Number.isFinite(burstScale) && burstScale > 0,
+        topOk: Boolean(topCanvas && topCanvas.width > 0 && topCanvas.height > 0 && topClipD.length > 20),
         cardOk: Boolean(cardCanvas && cardCanvas.width > 0 && cardCanvas.height > 0)
       }
     })()`)
-    if (!splitCheck.topOk || !splitCheck.cardOk) {
-      issues.push(`墨融贴顶分层（split）双 WebGL2 画布挂载异常：top=${splitCheck.topOk}, card=${splitCheck.cardOk}`)
+    if (!notchAndSplitCheck.notchCollapsedOk || !notchAndSplitCheck.notchExpandedOk) {
+      issues.push(`墨融贴顶刘海（notch）统一 buildNotchPath clipPath 异常：${JSON.stringify(notchAndSplitCheck)}`)
+    }
+    if (!notchAndSplitCheck.burstActiveOk) {
+      issues.push('墨融展开切换未触发 Vue Bits DecayCard feDisplacementMap 液态爆发')
+    }
+    if (!notchAndSplitCheck.topOk || !notchAndSplitCheck.cardOk) {
+      issues.push(`墨融贴顶分层（split）双 WebGL2 画布或顶栏 clipPath 异常：top=${notchAndSplitCheck.topOk}, card=${notchAndSplitCheck.cardOk}`)
     }
     if (consoleErrors.length > 0) {
       issues.push(`墨融 WebGL2 控制台报错/警告：${consoleErrors.join(' | ')}`)

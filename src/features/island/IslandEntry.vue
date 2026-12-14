@@ -77,7 +77,7 @@ import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liqu
 import { buildNotchPath, computeNotchEarMetrics } from './notchPath'
 import { computeTopShellWidth, resolveCapsuleTucked } from './capsuleVisibility'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
-import { inkDecayConfig } from '@/lib/inkDecayConfig'
+import { inkDecayState } from '@/lib/inkDecayConfig'
 import {
   CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
   clampBackdropToneContentRect,
@@ -183,6 +183,8 @@ const isInk = computed(() => state.settings.theme === 'ink')
 const mainInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
 const splitTopInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
 const splitCardInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
+/** 墨融「底纹+过渡联动」瞬态壳层滤镜（仅爆发/快速划过瞬态非 none，静止 100% none 零糊字）。 */
+const inkShellFilter = ref('none')
 /** 流晶灵动岛玻璃背景三模式（纯净丝纸 / 彩光折射 / 桌面折射），严格限定仅 crystal 主题消费。 */
 const crystalBackdropMode = computed(() => glassOptics.glassBackdropMode)
 const isCrystalCaustic = computed(() => isCrystal.value && crystalBackdropMode.value === 'caustic')
@@ -972,18 +974,40 @@ function updateTheme(): void {
 function updateMotion(): void {
   reducedMotion.value = systemMotion.matches
 }
-watch([() => state.settings.theme, () => inkDecayConfig.preset], updateTheme)
+watch(
+  [
+    () => state.settings.theme,
+    () => inkDecayState.activeTemplateId,
+    () => inkDecayState.params.colorBack,
+    () => inkDecayState.params.toneMode,
+  ],
+  updateTheme,
+)
 
-watch(expanded, () => {
+function triggerInkTransitionBurst(strength = 1.0): void {
   if (!isInk.value || tucked.value || motionReduced.value) return
   if (!isSplit.value) {
-    mainInkBackdropRef.value?.burst(0.88)
+    mainInkBackdropRef.value?.burst(strength)
   } else {
-    splitTopInkBackdropRef.value?.burst(0.84)
+    splitTopInkBackdropRef.value?.burst(strength * 0.92)
     void nextTick(() => {
-      splitCardInkBackdropRef.value?.burst(0.92)
+      splitCardInkBackdropRef.value?.burst(strength * 1.05)
     })
   }
+}
+
+watch(expanded, () => {
+  triggerInkTransitionBurst(1.0)
+})
+
+watch(page, (nextPage, prevPage) => {
+  if (expanded.value && nextPage !== prevPage) {
+    triggerInkTransitionBurst(0.82)
+  }
+})
+
+watch(isInk, (active) => {
+  if (!active) inkShellFilter.value = 'none'
 })
 
 // 统筹流晶主题的 WebGL2 休眠门控与退出清理：细线态、窗口隐藏或切离流晶主题时彻底停帧与回收显存
@@ -1297,8 +1321,11 @@ onBeforeUnmount(() => {
           :ear-width="isNotch ? Math.max(topEarMetrics.earLeft, topEarMetrics.earRight) : 0"
           :ear-height="isNotch ? topEarMetrics.earHeight : 0"
           :expanded="expanded"
+          :moving="geometryMoving || pageSwitching"
           :reduced="motionReduced"
           :paused="tucked || !barWindowVisible"
+          :emit-shell-filter="true"
+          @shell-filter-change="inkShellFilter = $event"
         />
         <LiquidSkin
           v-if="!isSplit"
@@ -1418,6 +1445,7 @@ onBeforeUnmount(() => {
             :ear-width="Math.max(topEarMetrics.earLeft, topEarMetrics.earRight)"
             :ear-height="topEarMetrics.earHeight"
             :expanded="expanded"
+            :moving="geometryMoving || pageSwitching"
             :reduced="motionReduced"
             :paused="tucked || !barWindowVisible"
           />
@@ -1700,6 +1728,8 @@ onBeforeUnmount(() => {
             :expanded="true"
             :reduced="motionReduced"
             :paused="!splitCardVisible || tucked || !barWindowVisible"
+            :emit-shell-filter="true"
+            @shell-filter-change="inkShellFilter = $event"
           />
           <LiquidSkin
             v-if="isSplit"
@@ -1737,7 +1767,7 @@ onBeforeUnmount(() => {
             :palette="glassPalette"
             @unavailable="glassAvailable = false"
           />
-          <div class="expanded-content choreo-tier-2" :class="{ 'can-scroll': layout.needsOuterScroll.value, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId, 'has-audio-pane': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'audio', 'has-routing-pane': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'routing', 'has-left-rail': isRailLayout && !blockingApproval }" :inert="!expanded" @scroll.passive="ctx.closeContextMenu">
+          <div class="expanded-content choreo-tier-2" :style="isInk && inkShellFilter !== 'none' ? { filter: inkShellFilter } : undefined" :class="{ 'can-scroll': layout.needsOuterScroll.value, 'fixed-search': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'clipboard' && !state.ui.detailId, 'has-audio-pane': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'audio', 'has-routing-pane': !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'routing', 'has-left-rail': isRailLayout && !blockingApproval }" :inert="!expanded" @scroll.passive="ctx.closeContextMenu">
             <div class="island-body-frame" :class="{ 'is-rail-frame': isRailLayout && !blockingApproval }">
               <IslandNavRail
                 v-if="isRailLayout && !blockingApproval"
