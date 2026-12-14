@@ -179,10 +179,10 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const orcaStopwatchText = computed(() => formatStopwatch(orcaElapsedSeconds.value))
   const volumePercentText = computed(() => formatVolumePercent(systemVolume.value, audioMuted.value))
 
-  /** 仅通过独立 CSS 自定义变量同步动量冲量与橡皮筋伸缩，绝不碰 GSAP 托管的内联 width/height/borderRadius。 */
-  function syncMainMotionVars(sx: number, scx: number): void {
+  /** 仅通过独立 CSS 自定义变量同步超界拖拽橡皮筋横向位移，绝不缩放宽度、绝不碰 GSAP 托管的内联宽高。 */
+  function syncMainMotionVars(sx: number): void {
     const el = panelEl.value
-    const active = !motionReduced.value && !expanded.value && !tucked.value && (Math.abs(sx) >= 0.08 || Math.abs(scx - 1) >= 0.002)
+    const active = !motionReduced.value && !expanded.value && !tucked.value && Math.abs(sx) >= 0.08
     if (!active) {
       if (hasMainMotion.value || el?.style.getPropertyValue('--living-shift-x')) {
         el?.style.removeProperty('--living-shift-x')
@@ -193,18 +193,17 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       return
     }
     if (el) {
-      const scy = 1 / Math.sqrt(Math.max(0.88, scx))
       el.style.setProperty('--living-shift-x', `${sx.toFixed(2)}px`)
-      el.style.setProperty('--living-scale-x', scx.toFixed(4))
-      el.style.setProperty('--living-scale-y', scy.toFixed(4))
+      el.style.setProperty('--living-scale-x', '1')
+      el.style.setProperty('--living-scale-y', '1')
       hasMainMotion.value = true
     }
   }
 
   function kickImpulse(dir: number, strength = 1): void {
     if (motionReduced.value) return
-    impulseAppleSpring(spShiftX, dir * 180 * strength, motionReduced.value)
-    impulseAppleSpring(spStretchX, 0.85 * strength, motionReduced.value)
+    // 收起态严格锁定 0px 宽度变化：仅保留极轻横向动量微位移，绝不拉伸胶囊宽度。
+    impulseAppleSpring(spShiftX, dir * 120 * strength, motionReduced.value)
     ensurePhysicsRaf()
   }
 
@@ -220,7 +219,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
   function showLivingReceipt(receipt: LivingReceipt, durationMs: number): void {
     if (!livingEnabled.value || expanded.value || tucked.value) return
-    livingReceipt.value = receipt
+    livingReceipt.value = { ...receipt, durationMs }
     orcaQuickCardOpen.value = false
     clearReceiptTimer()
     if (!volumeDragging.value) {
@@ -404,7 +403,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       muted: audioMuted.value
     }
     setAppleSpringTarget(spShiftX, rubberX, motionReduced.value)
-    setAppleSpringTarget(spStretchX, 1 + Math.abs(rubberX) * 0.004, motionReduced.value)
+    setAppleSpringTarget(spStretchX, 1, motionReduced.value)
     setAppleSpringTarget(spVolFill, audioMuted.value ? 0 : systemVolume.value, motionReduced.value)
     commitDesktopVolume(systemVolume.value, audioMuted.value, false)
     ensurePhysicsRaf()
@@ -619,12 +618,12 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     const m3 = stepAppleSpring(spVolFill, dt, { reduced, positionEpsilon: 0.08, velocityEpsilon: 0.1 })
 
     shiftX.value = spShiftX.x
-    stretchX.value = spStretchX.x
-    syncMainMotionVars(spShiftX.x, spStretchX.x)
+    stretchX.value = 1
+    syncMainMotionVars(spShiftX.x)
     volFill.value = Math.max(0, Math.min(100, spVolFill.x))
 
-    // 有机 4 柱声波仅在胶囊内声波图标可见、未静音且未开减弱动效时推进
-    const eqRunning = !reduced && living.value.showInlineAudioEqualizer && audioPlaying.value && !audioMuted.value
+    // 有机 4 柱声波仅在胶囊内声波图标可见、非回执遮盖、未静音且未开减弱动效时推进
+    const eqRunning = !reduced && !livingReceipt.value && living.value.showInlineAudioEqualizer && audioPlaying.value && !audioMuted.value
     if (eqRunning) {
       wavePhase += dt * 7.8
       eqScales.value = [
@@ -658,9 +657,9 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     }
   }
 
-  // 监听胶囊内声波显隐、静音与减弱动效，按需启停 rAF
+  // 监听胶囊内声波显隐、回执态、静音与减弱动效，按需启停 rAF
   watch(
-    () => [living.value.showInlineAudioEqualizer, audioPlaying.value, audioMuted.value, motionReduced.value] as const,
+    () => [living.value.showInlineAudioEqualizer, Boolean(livingReceipt.value), audioPlaying.value, audioMuted.value, motionReduced.value] as const,
     () => {
       ensurePhysicsRaf()
     },
@@ -703,7 +702,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     if (isExp || isTuck) {
       orcaQuickCardOpen.value = false
       clearLivingReceipt()
-      syncMainMotionVars(0, 1)
+      syncMainMotionVars(0)
     } else if (accOpen) {
       orcaQuickCardOpen.value = false
     }
@@ -817,7 +816,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     setAppleSpringTarget(spStretchX, 1, true)
     shiftX.value = 0
     stretchX.value = 1
-    syncMainMotionVars(0, 1)
+    syncMainMotionVars(0)
     onApplyPreviewTelemetry?.(null)
     onRequestQueueGeometry()
   }
@@ -918,7 +917,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     stopVolumeListen?.()
     stopPlaybackListen?.()
     stopCopyListen?.()
-    syncMainMotionVars(0, 1)
+    syncMainMotionVars(0)
   })
 
   return {

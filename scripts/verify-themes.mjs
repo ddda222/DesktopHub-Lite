@@ -2404,26 +2404,98 @@ async function main() {
             if (capsuleText.includes('跑着')) {
               issues.push({ kind: 'forbidden-orca-running-text-in-capsule', text: capsuleText })
             }
-            // 3. 断言 Ctrl+C 复制回执触发前后主胶囊宽度变化 <= 1px（锁定宽度不跳动），且复制图标与文案清晰无水平溢出
-            const widthBeforeCopy = island.getBoundingClientRect().width
-            window.__hub.livingMotion?.triggerCopyReceipt('流体物理与复制锁宽回执测试文案，验证截断与零跳动')
-            await new Promise(res => setTimeout(res, 260))
-            const afterRect = island.getBoundingClientRect()
-            const copyDelta = Math.abs(afterRect.width - widthBeforeCopy)
-            if (copyDelta > 1.5) {
-              issues.push({ kind: 'copy-receipt-width-changed', before: Number(widthBeforeCopy.toFixed(1)), after: Number(afterRect.width.toFixed(1)), delta: Number(copyDelta.toFixed(1)) })
+            // 3. 断言全场景收起态严格 0px 锁宽：安静日常 / 音乐播放 / Orca 工作+站点出口 / 复制回执 / 音量回执 五态宽度差均 <= 1px，
+            //    并验证复制回执启用同槽双层重叠景深过渡（.capsule-resting-layer.is-recessed + .capsule-receipt-layer + .living-receipt-timer）且退场零重影残留
+            const fullOrcaSnap = {
+              enabled: true,
+              running: true,
+              workingCount: 2,
+              blockedCount: 0,
+              waitingCount: 0,
+              phase: 'working',
+              label: 'Orca 思考中·2',
+              tooltip: 'DesktopHub-Lite · 后台构建'
+            }
+            const fullSiteExit = {
+              domain: 'x.com',
+              label: 'X',
+              currentTarget: '鹿',
+              configuredTarget: '鹿',
+              connectionCount: 4,
+              browser: 'msedge.exe',
+              availableTargets: ['鹿', '三毛', 'DIRECT']
+            }
+            const wFull = island.getBoundingClientRect().width
+            // 3a. 切回安静日常（停音乐、Orca 空闲、无站点出口，并清掉 Orca 归零自动回执）测基准宽 baseW
+            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: false, orcaStatus: null, activeSiteExit: null })
+            await new Promise(res => setTimeout(res, 40))
+            window.__hub.livingMotion?.clearLivingReceipt?.()
+            await new Promise(res => setTimeout(res, 220))
+            const baseW = island.getBoundingClientRect().width
+            // 3b. 仅音乐播放
+            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: true, orcaStatus: null, activeSiteExit: null })
+            await new Promise(res => setTimeout(res, 180))
+            const wMusic = island.getBoundingClientRect().width
+            // 3c. 恢复 Orca 工作 + 音乐 + 站点出口
+            window.__hub.livingMotion?.setLivingPreview({ audioPlaying: true, orcaStatus: fullOrcaSnap, activeSiteExit: fullSiteExit })
+            await new Promise(res => setTimeout(res, 180))
+            const wOrca = island.getBoundingClientRect().width
+            // 3d. Ctrl+C 复制回执 + 双层景深结构校验
+            window.__hub.livingMotion?.triggerCopyReceipt('流体物理与纵深景深双层重叠切场测试文案，验证零跳宽与零溢出')
+            await new Promise(res => setTimeout(res, 220))
+            const afterCopyRect = island.getBoundingClientRect()
+            const wCopy = afterCopyRect.width
+            const restingRecessed = island.querySelector('.capsule-resting-layer.is-recessed')
+            const receiptLayer = island.querySelector('.capsule-receipt-layer.kind-copy')
+            const receiptTimer = island.querySelector('.living-receipt-timer.kind-copy')
+            if (!restingRecessed || !receiptLayer || !receiptTimer) {
+              issues.push({
+                kind: 'missing-depth-crossfade-layers',
+                hasRestingRecessed: Boolean(restingRecessed),
+                hasReceiptLayer: Boolean(receiptLayer),
+                hasReceiptTimer: Boolean(receiptTimer)
+              })
             }
             const copyRow = island.querySelector('.living-receipt-row.kind-copy')
             if (!copyRow) {
               issues.push({ kind: 'missing-copy-receipt-row' })
             } else {
               const cr = copyRow.getBoundingClientRect()
-              if (cr.right > afterRect.right + 1.5 || cr.left < afterRect.left - 1.5) {
-                issues.push({ kind: 'copy-receipt-overflow-island', rowWidth: Math.round(cr.width), islandWidth: Math.round(afterRect.width) })
+              if (cr.right > afterCopyRect.right + 1.5 || cr.left < afterCopyRect.left - 1.5) {
+                issues.push({ kind: 'copy-receipt-overflow-island', rowWidth: Math.round(cr.width), islandWidth: Math.round(afterCopyRect.width) })
               }
             }
+            // 3e. 系统音量回执锁宽校验
+            window.__hub.livingMotion?.triggerVolumeReceipt(68, false, 1)
+            await new Promise(res => setTimeout(res, 220))
+            const afterVolRect = island.getBoundingClientRect()
+            const wVol = afterVolRect.width
+            const volRow = island.querySelector('.living-receipt-row.kind-volume')
+            if (volRow) {
+              const vr = volRow.getBoundingClientRect()
+              if (vr.right > afterVolRect.right + 1.5 || vr.left < afterVolRect.left - 1.5) {
+                issues.push({ kind: 'volume-receipt-overflow-island', rowWidth: Math.round(vr.width), islandWidth: Math.round(afterVolRect.width) })
+              }
+            }
+            // 汇总核验五态宽度相对 baseW 严格 <= 1px
+            for (const [label, w] of [['full', wFull], ['music', wMusic], ['orca', wOrca], ['copy', wCopy], ['volume', wVol]]) {
+              const delta = Math.abs(w - baseW)
+              if (delta > 1) {
+                issues.push({
+                  kind: 'collapsed-width-changed',
+                  state: label,
+                  baseW: Number(baseW.toFixed(1)),
+                  width: Number(w.toFixed(1)),
+                  delta: Number(delta.toFixed(1))
+                })
+              }
+            }
+            // 退回日常后断言回执层彻底退场零重影残留、常驻层恢复对焦
             window.__hub.livingMotion?.clearLivingReceipt?.()
-            await new Promise(res => setTimeout(res, 120))
+            await new Promise(res => setTimeout(res, 320))
+            if (island.querySelector('.capsule-receipt-layer') || island.querySelector('.capsule-resting-layer.is-recessed')) {
+              issues.push({ kind: 'depth-crossfade-ghost-remained-after-exit' })
+            }
             // 4. 同场验证 notch 形态下亦不爆框
             window.__hub.state.ui.islandShape = 'notch'
             await new Promise(res => setTimeout(res, 320))

@@ -13,11 +13,11 @@ import type { OrcaStatusSnapshot } from '@/lib/desktop/desktop'
 export const HIGH_SPEED_DOWNLOAD_BPS = 5_000_000
 
 export type LivingReceipt =
-  | { kind: 'volume'; key: string; volume: number; muted: boolean }
-  | { kind: 'copy'; key: string; charCount: number; isUrl: boolean; preview: string; lockedWidth?: number }
-  | { kind: 'route'; key: string; domain: string; target: string; closedCount: number }
-  | { kind: 'done'; key: string; title: string; subtitle: string }
-  | { kind: 'peripheral'; key: string; title: string; subtitle: string }
+  | { kind: 'volume'; key: string; volume: number; muted: boolean; durationMs?: number }
+  | { kind: 'copy'; key: string; charCount: number; isUrl: boolean; preview: string; lockedWidth?: number; durationMs?: number }
+  | { kind: 'route'; key: string; domain: string; target: string; closedCount: number; durationMs?: number }
+  | { kind: 'done'; key: string; title: string; subtitle: string; durationMs?: number }
+  | { kind: 'peripheral'; key: string; title: string; subtitle: string; durationMs?: number }
 
 export interface ActiveSiteExitContext {
   domain: string
@@ -109,12 +109,15 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     input.dropZoneMorphActive ||
     input.liquidChargeActive
 
-  // 注意：Orca 任务速览微卡展开期间保持胶囊顶栏内的声波/机器人/出口按钮原地挂载不卸载，
-  // 彻底杜绝点击小机器人后胶囊骤缩导致邻近双账号环左移到静止光标下触发悬停劫持，并支持再点小机器人直接收起微卡。
+  // 注意：
+  // 1) Orca 任务速览微卡展开期间保持胶囊顶栏内的声波/机器人/出口按钮原地挂载不卸载，
+  //    彻底杜绝点击小机器人后邻近双账号环左移到静止光标下触发悬停劫持，并支持再点小机器人直接收起微卡；
+  // 2) 瞬态回执（livingReceipt）激活期间，常驻层作为完整整体向纵深模糊退场、回执结束时同步对焦回归，
+  //    因此不在回执瞬间卸载常驻层内的声波/机器人/站点出口按钮，避免退场前“啪”地消失造成断层。
   const canShowInlineLiving =
     input.enabled &&
     !highPriorityBlocked &&
-    !hasAnyReceipt &&
+    !input.hasLegacyFeedback &&
     !input.orcaAccountCardOpen &&
     !input.hasQuestionPrompt &&
     !input.hasActivePulseBanner &&

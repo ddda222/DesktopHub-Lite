@@ -109,12 +109,23 @@ assert.equal(
   assert.ok(odoSrc.includes('tabular-nums'), 'OdometerText 必须启用等宽数字防水平抖动')
 
   const layoutSrc = readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
-  assert.ok(layoutSrc.includes("activeLivingReceipt.kind === 'copy'") && layoutSrc.includes('activeLivingReceipt.lockedWidth'), 'useIslandLayout 必须在复制回执期间锁定当前主胶囊宽度')
+  assert.equal(layoutSrc.includes('siteExitExtra'), false, 'useIslandLayout 不得因浏览器站点出口出现/消失改变收起态宽度')
+  assert.equal(layoutSrc.includes('inlineAudioExtra'), false, 'useIslandLayout 不得因音频声波出现/消失改变收起态宽度')
+  assert.equal(layoutSrc.includes('inlineOrcaExtra'), false, 'useIslandLayout 不得因 Orca 小机器人出现/消失改变收起态宽度')
+  assert.equal(layoutSrc.includes('receiptNeeded'), false, 'useIslandLayout 不得因音量/复制/完成/切出口等瞬态回执动态改变收起态宽度')
 
   const barSrc = readFileSync(new URL('../src/features/island/components/IslandCapsuleBar.vue', import.meta.url), 'utf8')
   assert.equal(barSrc.includes('Orca 跑着'), false, '主胶囊不得再渲染「Orca 跑着 N 项」文字遮挡 CPU/GPU/内存遥测')
   assert.ok(barSrc.includes('living-inline-orca-btn'), '主胶囊应保留极简紧凑动态小机器人图标供点击展开速览微卡')
   assert.ok(barSrc.includes("'is-active': orcaQuickCardOpen"), '展开速览微卡时小机器人按钮应保持克制激活态供再次点击收起')
+  assert.ok(
+    barSrc.includes('capsule-depth-stage') &&
+    barSrc.includes('capsule-resting-layer') &&
+    barSrc.includes('capsule-receipt-layer') &&
+    barSrc.includes('living-receipt-sheen') &&
+    barSrc.includes('living-receipt-timer'),
+    'IslandCapsuleBar 必须提供同槽双层重叠景深切场、柔和掠光微扫与底缘 1.5px 静默倒计时微线'
+  )
 
   const accountsSrc = readFileSync(new URL('../src/features/island/composables/useOrcaAccounts.ts', import.meta.url), 'utf8')
   assert.ok(accountsSrc.includes('isOrcaQuickCardOpen?.()'), 'useOrcaAccounts 必须在悬停入口与定时器回调中拦截对 OrcaQuickCard 的劫持')
@@ -187,7 +198,7 @@ const baseInput = {
   assert.equal(res.rimGlowMode, 'working')
 }
 
-// 4c. 瞬态音量 / 复制回执期间：自动暂隐底缘余光与胶囊内微图标（彻底避免冷暖混色与拥挤）
+// 4c. 瞬态音量 / 复制回执期间：自动暂隐底缘余光（彻底避免冷暖混色），同时常驻层整层景深退场不撕裂内部图标
 {
   const res = resolveLivingState({
     ...baseInput,
@@ -205,8 +216,8 @@ const baseInput = {
     livingReceipt: { kind: 'copy', key: 'copy-1', charCount: 24, isUrl: false, preview: '测试复制文本', lockedWidth: 220 }
   })
   assert.equal(res.rimGlowMode, 'none', '瞬态回执期间必须暂隐底缘余光防冷暖混色')
-  assert.equal(res.showInlineAudioEqualizer, false)
-  assert.equal(res.showInlineOrcaBot, false)
+  assert.equal(res.showInlineAudioEqualizer, true, '回执期间常驻层整体虚化退场，内部声波按钮保持挂载避免退场前瞬消断层')
+  assert.equal(res.showInlineOrcaBot, true, '回执期间常驻层整体虚化退场，内部机器人按钮保持挂载避免退场前瞬消断层')
 }
 
 // 4d. 高速下载 >= 5MB/s 触发青绿流光；Orca 等你拍板优先琥珀脉冲

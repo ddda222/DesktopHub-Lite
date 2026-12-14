@@ -418,7 +418,7 @@ const capsule = useCapsuleTelemetry({
   motionReduced, geometryMoving, previewFeedback: () => props.previewFeedback, previewTelemetry: () => props.previewTelemetry,
   previewOrcaStatus: () => props.previewOrcaStatus,
   previewPeripherals: () => props.previewPeripherals,
-  isOrcaSatelliteActive: () => Boolean(livingState.value.showInlineOrcaBot || orcaQuickCardOpen.value),
+  isOrcaSatelliteActive: () => state.ui.islandAppearance.livingMotion !== false,
   isDisposed: () => disposed
 })
 
@@ -1385,6 +1385,8 @@ onBeforeUnmount(() => {
             :show-quick-ocr="capsule.showQuickOcr.value" :quick-ocr-clip="quickOcrClip"
             :show-quick-code="capsule.showQuickCode.value" :quick-mail-code="quickMailCode" :copying-quick-code="copyingQuickCode"
             :living-receipt="livingMotion.livingReceipt.value"
+            :capsule-width="layout.visibleWidth.value"
+            :volume-dragging="livingMotion.volumeDragging.value"
             :volume-fill-percent="livingMotion.volFill.value"
             :volume-percent-text="livingMotion.volumePercentText.value"
             :show-inline-orca-bot="livingMotion.living.value.showInlineOrcaBot"

@@ -422,22 +422,22 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     })
   })
 
-  // 记录最近一次常态收起/遥测胶囊宽度，使「已截屏」/ 操作反馈等瞬态提示锚定比例而不发生剧烈骤缩。
+  // 记录最近一次常态收起/遥测胶囊宽度，使常规瞬态提示锚定常态宽度而不发生任何跳宽。
   const lastRestingCapsuleWidth = ref(0)
+  const livingEnabled = computed(() => appearance.value.livingMotion !== false)
 
   const visibleWidth = computed(() => {
     const expandedInner = expandedWidth.value - 24
     if (expanded.value) return expandedInner
     if (tucked.value) return tuckedWidth.value
     const orcaRingExtra = showOrcaAccountRing.value ? 60 * scale.value : 0
-    const siteExitExtra = livingState?.value.showSiteExitChip ? 94 * scale.value : 0
-    const inlineAudioExtra = livingState?.value.showInlineAudioEqualizer ? 28 * scale.value : 0
-    const inlineOrcaExtra = livingState?.value.showInlineOrcaBot ? 28 * scale.value : 0
+    // 收起态宽度严格 0px 锁定：音乐播放声波、Orca 小机器人、浏览器站点出口与所有瞬态微回执
+    // 均不再动态撑宽或缩窄主胶囊，仅由静态偏好设置决定恒定基准宽度，确保日常全链路纹丝不动。
     const badgeExtra = showQuickOcr.value
       ? 172 * scale.value
       : showQuickCode.value
         ? 124 * scale.value
-        : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra + siteExitExtra + inlineAudioExtra + inlineOrcaExtra
+        : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra
     // 快捷操作条 / Orca 双账号切号微卡 / Orca 速览微卡 / 收起态水平右键菜单的宽度下限（低缩放下不低于紧凑菜单真实像素宽 + 安全边距）。
     const ctxMenuFloor = isContextMenuOpen?.()
       ? Math.max(COMPACT_CONTEXT_MENU_MIN_WIDTH, Math.round(COMPACT_CONTEXT_MENU_MIN_WIDTH * scale.value))
@@ -446,36 +446,15 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const menuFloor = Math.max(orcaAccountCardOpen.value ? 344 * scale.value : 0, quickCardFloor, ctxMenuFloor)
     const centerExtra = wingCompensation.value.totalExtraWidthPx
 
-    // 四维日常生命感：收起态原地瞬态微回执精准宽度控制（复制回执严格锁定当前主胶囊宽度不跳动，兼容 4 项遥测宽胶囊）
-    const activeLivingReceipt = livingReceipt?.value ?? null
-    if (activeLivingReceipt) {
-      if (activeLivingReceipt.kind === 'copy') {
-        const locked =
-          typeof activeLivingReceipt.lockedWidth === 'number' &&
-          Number.isFinite(activeLivingReceipt.lockedWidth) &&
-          activeLivingReceipt.lockedWidth > 0
-            ? activeLivingReceipt.lockedWidth
-            : lastRestingCapsuleWidth.value
-        if (locked > 0) {
-          const copyCapMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))
-          return ceilEven(Math.min(copyCapMax, Math.max(menuFloor, Math.round(locked))))
-        }
-      }
-      const capMax = Math.min(availableWidth.value - 24, expandedInner, Math.round(440 * scale.value))
-      let receiptNeeded = 276 * scale.value
-      if (activeLivingReceipt.kind === 'volume') {
-        receiptNeeded = 292 * scale.value
-      } else if (activeLivingReceipt.kind === 'copy') {
-        const previewChars = Array.from(activeLivingReceipt.preview || '').length
-        receiptNeeded = Math.min(370, 178 + previewChars * 10) * scale.value
-      } else if (activeLivingReceipt.kind === 'route') {
-        const textChars = Array.from(`${activeLivingReceipt.domain}${activeLivingReceipt.target}`).length
-        receiptNeeded = Math.min(368, 174 + textChars * 9) * scale.value
-      } else {
-        const textChars = Array.from(`${activeLivingReceipt.title}${activeLivingReceipt.subtitle}`).length
-        receiptNeeded = Math.min(368, 138 + textChars * 10) * scale.value
-      }
-      return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(receiptNeeded))))
+    // 传统反馈回执亦优先锁定在常态收起宽度内，避免收起态胶囊横向跳动。
+    if (
+      livingEnabled.value &&
+      capsuleStatus.value.kind === 'feedback' &&
+      !livingReceipt?.value &&
+      lastRestingCapsuleWidth.value > 0
+    ) {
+      const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))
+      return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(lastRestingCapsuleWidth.value))))
     }
     if (capsuleStatus.value.kind === 'question' && questionCapsulePrompt.value) {
       const variantExtra = variant.value === 'standard' ? 96 : variant.value === 'telemetry' ? 108 : 138
@@ -532,9 +511,11 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       }
       const stylePerMetric = styleWidths[telemetryStyle.value]
       const styleExtra = visualCount * stylePerMetric * scale.value
+      // 开启日常生命感时在静态基准宽度中预留恒定内置微槽余量，确保声波/机器人/站点标签与全部回执出现/消失时 0px 跳宽且 0 溢出。
+      const livingReserve = livingEnabled.value ? (count >= 3 ? 104 : 72) * scale.value : 0
       // 4 项遥测叠加 Orca 与无线键鼠电量徽标时允许收起胶囊按内容平滑拓宽，避免右侧徽标溢出裁切。
       const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))
-      return ceilEven(Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + badgeExtra + styleExtra + centerExtra))))
+      return ceilEven(Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + badgeExtra + styleExtra + centerExtra + livingReserve))))
     }
     const idle = capsuleStatus.value.kind === 'idle'
     let baseWidth = (idle ? 128 : 176) * scale.value
@@ -587,8 +568,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         kind: 'working'
       })
     }
+    const livingReserve = livingEnabled.value ? 60 * scale.value : 0
     const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(580 * scale.value)))
-    return ceilEven(Math.min(capMax, Math.max(menuFloor, transientFloor, Math.round(baseWidth + badgeExtra + centerExtra))))
+    return ceilEven(Math.min(capMax, Math.max(menuFloor, transientFloor, Math.round(baseWidth + badgeExtra + centerExtra + livingReserve))))
   })
 
   watch(
