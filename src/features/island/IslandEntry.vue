@@ -1506,6 +1506,7 @@ onBeforeUnmount(() => {
             :capsule-receipt="activeReceipt" :has-expanded-receipt="hasExpandedReceipt"
             :is-notice-status="capsule.isNoticeStatus.value" :capsule-status="capsule.capsuleStatus.value"
             :blocking-approval-title="blockingApproval ? blockingApproval.title : null"
+            :clock-text="capsule.clockText.value"
             :telemetry-readout="capsule.telemetryReadout.value" :telemetry-style="capsule.telemetryStyle.value"
             :question-prompt-count="questionCapsulePrompt?.count ?? pendingPromptCount"
             :active-pulse-banner="pulse.activePulseBanner.value" :silent-pulse-badge="pulse.silentPulseBadge.value"

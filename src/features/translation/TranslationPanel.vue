@@ -1459,11 +1459,19 @@ function onPanelKeydown(event: KeyboardEvent): void {
 .ask-thread {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 8px;
   max-height: 224px;
   overflow-y: auto;
   overflow-x: hidden;
   padding-right: 4px;
+}
+
+.ask-content > .source,
+.ask-content > .actions,
+.ask-content > .top-bar {
+  flex: none;
 }
 
 .ask-question {

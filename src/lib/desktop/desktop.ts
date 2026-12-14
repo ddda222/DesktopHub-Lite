@@ -111,6 +111,17 @@ export interface OrcaAccountQuota {
   resetAtMs: number | null
   resetLabel: string
   rateLimited: boolean
+  /** Antigravity 细分桶已用百分比（前端按 100 - usedPercent 展示剩余额度） */
+  geminiFiveHourPercent?: number | null
+  geminiWeeklyPercent?: number | null
+  thirdPartyFiveHourPercent?: number | null
+  thirdPartyWeeklyPercent?: number | null
+  geminiFiveHourResetAtMs?: number | null
+  geminiWeeklyResetAtMs?: number | null
+  thirdPartyFiveHourResetAtMs?: number | null
+  thirdPartyWeeklyResetAtMs?: number | null
+  /** 官方 rateLimits 快照更新时间戳（毫秒） */
+  updatedAtMs?: number | null
 }
 
 /** Orca 托管账号条目 */

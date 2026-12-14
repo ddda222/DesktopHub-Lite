@@ -28,7 +28,7 @@
 .island:not(.expanded) .capsule { height: var(--capsule-height); width: 100%; }
 .island:not(.expanded) .capsule-bar.has-quick-code .capsule { width: auto; }
 .island .capsule-badges {
-  display: inline-flex; align-items: center; gap: 4px; margin-left: 4px;
+  display: inline-flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 4px; margin-left: 4px; white-space: nowrap;
 }
 .island .capsule-badge {
   display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 4px;
@@ -1298,6 +1298,12 @@
 .island .feature-pane .pop, .island .feature-pane .panel { width: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: visible; }
 .island .feature-pane .panel > .head { display: none; }
 /* 翻译面板保留紧凑头部以承载「翻译 ｜ 快问」模式切换与迁回的「独立窗」入口，仅隐藏岛内冗余关闭钮。 */
+/* 固定翻译与快问等高（356px），切换子页签零高度跳动，溢出内容各自在内部平滑滚动。 */
+.island .feature-pane .translation-panel {
+  height: 356px;
+  max-height: 356px;
+  overflow: hidden;
+}
 .island .feature-pane .translation-panel > .head {
   display: flex;
   height: auto;
@@ -1315,6 +1321,15 @@
 .island .feature-pane .pop > .foot,
 .island .feature-pane .panel > .content { padding-left: 0; padding-right: 0; }
 .island .feature-pane .panel > .content { overflow: visible; scrollbar-gutter: auto; }
+.island .feature-pane .translation-panel > .content {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  padding-top: 6px;
+  padding-bottom: 4px;
+}
 .island .feature-pane .pop > .mode-bar { padding-top: 0; }
 .island .feature-pane .search { height: 32px; border-radius: 8px; background: var(--well-bg); box-shadow: var(--well-shadow); border: 1px solid var(--line); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .island .feature-pane .search:hover { border-color: var(--line-strong); }

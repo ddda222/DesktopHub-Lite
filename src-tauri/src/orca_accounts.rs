@@ -24,6 +24,26 @@ pub struct OrcaAccountQuota {
     pub reset_at_ms: Option<u64>,
     pub reset_label: String,
     pub rate_limited: bool,
+    /// Antigravity 细分额度桶已用百分比（gemini-5h / gemini-weekly / 3p-5h / 3p-weekly）
+    #[serde(default)]
+    pub gemini_five_hour_percent: Option<u8>,
+    #[serde(default)]
+    pub gemini_weekly_percent: Option<u8>,
+    #[serde(default)]
+    pub third_party_five_hour_percent: Option<u8>,
+    #[serde(default)]
+    pub third_party_weekly_percent: Option<u8>,
+    #[serde(default)]
+    pub gemini_five_hour_reset_at_ms: Option<u64>,
+    #[serde(default)]
+    pub gemini_weekly_reset_at_ms: Option<u64>,
+    #[serde(default)]
+    pub third_party_five_hour_reset_at_ms: Option<u64>,
+    #[serde(default)]
+    pub third_party_weekly_reset_at_ms: Option<u64>,
+    /// 官方 rateLimits 快照更新时间戳（毫秒）
+    #[serde(default)]
+    pub updated_at_ms: Option<u64>,
 }
 
 /// 单个 Orca 托管账号条目。
@@ -338,39 +358,77 @@ fn match_rate_limit_entry<'a>(
     })
 }
 
+fn extract_bucket_quota(buckets: &[Value], bucket_id: &str, now_ms: u64) -> (Option<u8>, Option<u64>) {
+    let Some(bucket) = buckets.iter().find(|entry| {
+        entry
+            .get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.eq_ignore_ascii_case(bucket_id))
+    }) else {
+        return (None, None);
+    };
+    let used = bucket
+        .get("usedPercent")
+        .or_else(|| bucket.get("used_percent"))
+        .and_then(parse_percent_value);
+    let reset_at = bucket
+        .get("resetsAt")
+        .or_else(|| bucket.get("resetAt"))
+        .and_then(|v| parse_reset_field(v, now_ms))
+        .map(|(ts, _)| ts);
+    (used, reset_at)
+}
+
 fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccountQuota {
     let Some(raw_item) = entry else {
         return OrcaAccountQuota {
             source: "local".to_string(),
-            five_hour_percent: None,
-            seven_day_percent: None,
-            local_five_hour_steps: 0,
-            local_seven_day_steps: 0,
-            reset_at_ms: None,
             reset_label: "本地统计".to_string(),
-            rate_limited: false,
+            ..OrcaAccountQuota::default()
         };
     };
 
-    // 真实 `orca account list --json` 的 `antigravityAccounts[]` 将 `session`/`weekly`/`status`/`error`
+    // 真实 `orca account list --json` 的 `antigravityAccounts[]` 将 `session`/`weekly`/`buckets`/`updatedAt`/`status`/`error`
     // 嵌套在子对象 `rateLimits` 内，同时也兼容顶层扁平结构（单测或旧版 CLI 输出）。
     let item = raw_item
         .get("rateLimits")
         .filter(|v| v.is_object())
         .unwrap_or(raw_item);
 
-    let (five_hour_percent, five_reset) = extract_window_info(
+    let buckets = item
+        .get("buckets")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let (gemini_five_hour_percent, gemini_five_hour_reset_at_ms) =
+        extract_bucket_quota(buckets, "gemini-5h", now_ms);
+    let (gemini_weekly_percent, gemini_weekly_reset_at_ms) =
+        extract_bucket_quota(buckets, "gemini-weekly", now_ms);
+    let (third_party_five_hour_percent, third_party_five_hour_reset_at_ms) =
+        extract_bucket_quota(buckets, "3p-5h", now_ms);
+    let (third_party_weekly_percent, third_party_weekly_reset_at_ms) =
+        extract_bucket_quota(buckets, "3p-weekly", now_ms);
+    let updated_at_ms = item
+        .get("updatedAt")
+        .or_else(|| item.get("updated_at"))
+        .or_else(|| raw_item.get("updatedAt"))
+        .and_then(Value::as_u64)
+        .filter(|&ts| ts > 0);
+
+    let (raw_five_hour, five_reset) = extract_window_info(
         item,
         &["session", "fiveHour", "five_hour"],
         &["fiveHourPercent", "five_hour_percent", "sessionPercent"],
         now_ms,
     );
-    let (seven_day_percent, seven_reset) = extract_window_info(
+    let (raw_seven_day, seven_reset) = extract_window_info(
         item,
         &["weekly", "sevenDay", "seven_day"],
         &["sevenDayPercent", "seven_day_percent", "weeklyPercent"],
         now_ms,
     );
+    let five_hour_percent = raw_five_hour.or(gemini_five_hour_percent);
+    let seven_day_percent = raw_seven_day.or(gemini_weekly_percent);
 
     let mut top_reset: Option<(u64, String)> = None;
     for candidate in [item, raw_item] {
@@ -418,7 +476,11 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
 
     let chosen_reset = five_reset.or(seven_reset).or(top_reset).or(cooldown_hint);
 
-    if five_hour_percent.is_some() || seven_day_percent.is_some() {
+    if five_hour_percent.is_some()
+        || seven_day_percent.is_some()
+        || third_party_five_hour_percent.is_some()
+        || third_party_weekly_percent.is_some()
+    {
         let (reset_at_ms, reset_label) = match chosen_reset {
             Some((ts, label)) => (if ts > now_ms { Some(ts) } else { None }, label),
             None => (
@@ -439,6 +501,15 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
             reset_at_ms,
             reset_label,
             rate_limited,
+            gemini_five_hour_percent,
+            gemini_weekly_percent,
+            third_party_five_hour_percent,
+            third_party_weekly_percent,
+            gemini_five_hour_reset_at_ms,
+            gemini_weekly_reset_at_ms,
+            third_party_five_hour_reset_at_ms,
+            third_party_weekly_reset_at_ms,
+            updated_at_ms,
         };
     }
 
@@ -449,25 +520,19 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
         };
         return OrcaAccountQuota {
             source: "cooldown".to_string(),
-            five_hour_percent: None,
-            seven_day_percent: None,
-            local_five_hour_steps: 0,
-            local_seven_day_steps: 0,
             reset_at_ms,
             reset_label,
             rate_limited: true,
+            updated_at_ms,
+            ..OrcaAccountQuota::default()
         };
     }
 
     OrcaAccountQuota {
         source: "local".to_string(),
-        five_hour_percent: None,
-        seven_day_percent: None,
-        local_five_hour_steps: 0,
-        local_seven_day_steps: 0,
-        reset_at_ms: None,
         reset_label: "本地统计".to_string(),
-        rate_limited: false,
+        updated_at_ms,
+        ..OrcaAccountQuota::default()
     }
 }
 
@@ -1461,6 +1526,85 @@ mod tests {
         let manual_2 = advance_account_epoch(&epoch);
         assert!(!is_account_epoch_current(&epoch, manual_1));
         assert!(is_account_epoch_current(&epoch, manual_2));
+    }
+
+    #[test]
+    fn parses_antigravity_buckets_and_updated_at_for_three_accounts() {
+        let now = 1_797_265_500_000u64;
+        let payload = r#"{
+          "ok": true,
+          "result": {
+            "rateLimits": {
+              "antigravityAccounts": [
+                {
+                  "accountId": "a1",
+                  "email": "alpha@gmail.com",
+                  "active": false,
+                  "rateLimits": {
+                    "status": "ok",
+                    "updatedAt": 1797264757580,
+                    "buckets": [
+                      { "id": "gemini-5h", "usedPercent": 72, "resetsAt": 1797273819000 },
+                      { "id": "gemini-weekly", "usedPercent": 60, "resetsAt": 1797741439000 },
+                      { "id": "3p-5h", "usedPercent": 0, "resetsAt": null },
+                      { "id": "3p-weekly", "usedPercent": 75, "resetsAt": 1797332890000 }
+                    ]
+                  }
+                },
+                {
+                  "accountId": "a2",
+                  "email": "beta@gmail.com",
+                  "active": true,
+                  "rateLimits": {
+                    "status": "ok",
+                    "updatedAt": 1797265449898,
+                    "buckets": [
+                      { "id": "gemini-5h", "usedPercent": 0, "resetsAt": 1797283457000 },
+                      { "id": "gemini-weekly", "usedPercent": 48, "resetsAt": 1797741439000 },
+                      { "id": "3p-5h", "usedPercent": 0, "resetsAt": null },
+                      { "id": "3p-weekly", "usedPercent": 16, "resetsAt": 1797602849000 }
+                    ]
+                  }
+                },
+                {
+                  "accountId": "a3",
+                  "email": "gamma@gmail.com",
+                  "active": false,
+                  "rateLimits": {
+                    "status": "ok",
+                    "updatedAt": 1797265100000,
+                    "buckets": [
+                      { "id": "gemini-5h", "usedPercent": 20 },
+                      { "id": "gemini-weekly", "usedPercent": 15 },
+                      { "id": "3p-5h", "usedPercent": 5 },
+                      { "id": "3p-weekly", "usedPercent": 10 }
+                    ]
+                  }
+                }
+              ]
+            },
+            "antigravity": {
+              "accounts": [
+                { "id": "a1", "email": "alpha@gmail.com", "authMethod": "consumer" },
+                { "id": "a2", "email": "beta@gmail.com", "authMethod": "consumer" },
+                { "id": "a3", "email": "gamma@gmail.com", "authMethod": "consumer" }
+              ],
+              "activeAccountId": "a2",
+              "selectedAccountId": "a2"
+            }
+          }
+        }"#;
+        let snap = parse_orca_account_list(payload.as_bytes(), now).unwrap();
+        assert_eq!(snap.accounts.len(), 3);
+        assert_eq!(snap.accounts[0].quota.gemini_five_hour_percent, Some(72));
+        assert_eq!(snap.accounts[0].quota.gemini_weekly_percent, Some(60));
+        assert_eq!(snap.accounts[0].quota.third_party_five_hour_percent, Some(0));
+        assert_eq!(snap.accounts[0].quota.third_party_weekly_percent, Some(75));
+        assert_eq!(snap.accounts[0].quota.updated_at_ms, Some(1_797_264_757_580));
+        assert!(snap.accounts[1].active);
+        assert_eq!(snap.accounts[1].quota.gemini_weekly_percent, Some(48));
+        assert_eq!(snap.accounts[1].quota.third_party_weekly_percent, Some(16));
+        assert_eq!(snap.accounts[2].quota.gemini_five_hour_percent, Some(20));
     }
 
     #[test]

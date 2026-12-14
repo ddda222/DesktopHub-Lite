@@ -58,6 +58,7 @@ export type IconName =
   | 'bell'
   | 'route'
   | 'wechat'
+  | 'globe'
 
 export const iconPaths: Record<IconName, string> = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
@@ -122,5 +123,6 @@ export const iconPaths: Record<IconName, string> = {
   appearance: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 8h7"/><path d="M12 16h7"/>',
   bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   route: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 18H15.5M6 15.5V9a3 3 0 0 1 3-3h6.5"/>',
-  wechat: '<path d="M9.4 4.2c-3.85 0-6.9 2.55-6.9 5.7 0 1.76.96 3.34 2.48 4.4l-.63 1.98 2.24-1.12c.88.28 1.82.44 2.81.44.4 0 .79-.03 1.18-.08"/><circle cx="7.1" cy="9.2" r="0.85" fill="currentColor" stroke="none"/><circle cx="11.5" cy="9.2" r="0.85" fill="currentColor" stroke="none"/><path d="M15.4 10.3c3.25 0 5.9 2.15 5.9 4.8 0 1.48-.82 2.8-2.1 3.7l.54 1.68-1.9-.95c-.75.23-1.56.37-2.44.37-3.25 0-5.9-2.15-5.9-4.8s2.65-4.8 5.9-4.8z"/><circle cx="13.5" cy="14.5" r="0.75" fill="currentColor" stroke="none"/><circle cx="17.2" cy="14.5" r="0.75" fill="currentColor" stroke="none"/>'
+  wechat: '<path d="M9.4 4.2c-3.85 0-6.9 2.55-6.9 5.7 0 1.76.96 3.34 2.48 4.4l-.63 1.98 2.24-1.12c.88.28 1.82.44 2.81.44.4 0 .79-.03 1.18-.08"/><circle cx="7.1" cy="9.2" r="0.85" fill="currentColor" stroke="none"/><circle cx="11.5" cy="9.2" r="0.85" fill="currentColor" stroke="none"/><path d="M15.4 10.3c3.25 0 5.9 2.15 5.9 4.8 0 1.48-.82 2.8-2.1 3.7l.54 1.68-1.9-.95c-.75.23-1.56.37-2.44.37-3.25 0-5.9-2.15-5.9-4.8s2.65-4.8 5.9-4.8z"/><circle cx="13.5" cy="14.5" r="0.75" fill="currentColor" stroke="none"/><circle cx="17.2" cy="14.5" r="0.75" fill="currentColor" stroke="none"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18"/>'
 }

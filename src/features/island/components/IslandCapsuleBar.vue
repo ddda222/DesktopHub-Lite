@@ -38,6 +38,8 @@ const props = defineProps<{
   isNoticeStatus: boolean
   capsuleStatus: CapsuleStatusView
   blockingApprovalTitle: string | null
+  /** 收起态常驻时钟文本（HH:mm），与遥测及外设微电槽并排常驻，仅被瞬态高优回执临时替换 */
+  clockText?: string
   telemetryReadout: TelemetryReadout | null
   telemetryStyle: TelemetryStyle
   questionPromptCount: number
@@ -249,12 +251,15 @@ const livingTimerKey = computed(() => {
                 'is-question': capsuleStatus.kind === 'question'
               }"
             >
-              <TelemetryCapsuleReadout
-                v-if="capsuleStatus.kind === 'telemetry' && telemetryReadout"
-                :readout="telemetryReadout"
-                :style-mode="telemetryStyle"
-                :reduced="motionReduced"
-              />
+              <template v-if="capsuleStatus.kind === 'telemetry' && telemetryReadout">
+                <span v-if="clockText" class="capsule-pinned-clock tnum">{{ clockText }}</span>
+                <span v-if="clockText" class="capsule-clock-sep" aria-hidden="true">·</span>
+                <TelemetryCapsuleReadout
+                  :readout="telemetryReadout"
+                  :style-mode="telemetryStyle"
+                  :reduced="motionReduced"
+                />
+              </template>
               <template v-else-if="capsuleStatus.kind === 'question' && capsuleStatus.projectName">
                 <CapsuleMorphGlyph
                   kind="question"
@@ -1059,6 +1064,23 @@ const livingTimerKey = computed(() => {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.capsule-pinned-clock {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.capsule-clock-sep {
+  flex-shrink: 0;
+  opacity: 0.55;
+  line-height: 1;
 }
 
 .living-site-exit {

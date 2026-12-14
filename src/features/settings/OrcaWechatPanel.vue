@@ -7,6 +7,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
+import Icon from '@/components/Icon.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import {
@@ -27,45 +28,78 @@ import {
 } from '@/features/settings/orcaAccountSelection'
 import { pushToast, setOrcaTrackedAccounts, state } from '@/store'
 
-// 非桌面浏览器预览态使用的模拟托管账号示例（绝不触发网络请求）
-const PREVIEW_ORCA_ACCOUNTS: OrcaAccountItem[] = [
+// 非桌面浏览器预览态使用的 3 个模拟 Antigravity 账号示例（绝不触发网络请求）
+const previewAccountsRef = ref<OrcaAccountItem[]>([
   {
     id: 'preview-primary',
-    email: 'studio-main@example.dev',
-    shortLabel: '主号',
-    authMethod: 'oauth',
+    email: 'arufuburu958@gmail.com',
+    shortLabel: 'aruf…58',
+    authMethod: 'consumer',
     active: true,
     selected: true,
     quota: {
       source: 'official',
-      fiveHourPercent: 28,
-      sevenDayPercent: 42,
+      fiveHourPercent: 0,
+      sevenDayPercent: 48,
       localFiveHourSteps: 14,
       localSevenDaySteps: 48,
       resetAtMs: null,
       resetLabel: '2 小时后重置',
-      rateLimited: false
+      rateLimited: false,
+      geminiFiveHourPercent: 0,
+      geminiWeeklyPercent: 48,
+      thirdPartyFiveHourPercent: 0,
+      thirdPartyWeeklyPercent: 16,
+      updatedAtMs: Date.now() - 2 * 60_000
     }
   },
   {
-    id: 'preview-backup',
-    email: 'backup-node@example.dev',
-    shortLabel: '备号',
-    authMethod: 'oauth',
+    id: 'preview-second',
+    email: 'zhengdong2524@gmail.com',
+    shortLabel: 'zhen…24',
+    authMethod: 'consumer',
     active: false,
     selected: false,
     quota: {
-      source: 'local',
-      fiveHourPercent: null,
-      sevenDayPercent: null,
+      source: 'official',
+      fiveHourPercent: 72,
+      sevenDayPercent: 60,
       localFiveHourSteps: 7,
       localSevenDaySteps: 21,
       resetAtMs: null,
-      resetLabel: '本地统计',
-      rateLimited: false
+      resetLabel: '2 小时后重置',
+      rateLimited: false,
+      geminiFiveHourPercent: 72,
+      geminiWeeklyPercent: 60,
+      thirdPartyFiveHourPercent: 0,
+      thirdPartyWeeklyPercent: 75,
+      updatedAtMs: Date.now() - 14 * 60_000
+    }
+  },
+  {
+    id: 'preview-third',
+    email: 'potirafgag@gmail.com',
+    shortLabel: 'poti…ag',
+    authMethod: 'consumer',
+    active: false,
+    selected: false,
+    quota: {
+      source: 'official',
+      fiveHourPercent: 12,
+      sevenDayPercent: 25,
+      localFiveHourSteps: 3,
+      localSevenDaySteps: 9,
+      resetAtMs: null,
+      resetLabel: '4 小时后重置',
+      rateLimited: false,
+      geminiFiveHourPercent: 12,
+      geminiWeeklyPercent: 25,
+      thirdPartyFiveHourPercent: 5,
+      thirdPartyWeeklyPercent: 18,
+      updatedAtMs: Date.now() - 28 * 60_000
     }
   }
-]
+])
 
 const showOrcaAccounts = ref(state.ui.islandAppearance.showOrcaAccounts ?? true)
 const trackedAccountIds = ref<string[]>(
@@ -102,8 +136,37 @@ watch(
 )
 
 const orcaAccounts = computed<OrcaAccountItem[]>(() =>
-  isDesktop ? (orcaSnapshot.value?.accounts ?? []) : PREVIEW_ORCA_ACCOUNTS
+  isDesktop ? (orcaSnapshot.value?.accounts ?? []) : previewAccountsRef.value
 )
+
+function accountPrefix(acc: OrcaAccountItem): string {
+  const email = (acc.email || '').trim()
+  if (email.includes('@')) return email.split('@')[0]
+  return email || acc.shortLabel || acc.id
+}
+
+function formatRemainingPct(used: number | null | undefined): string {
+  if (typeof used !== 'number' || !Number.isFinite(used)) return '--'
+  return `${Math.max(0, Math.min(100, Math.round(100 - used)))}%`
+}
+
+function remainingToneClass(used: number | null | undefined): string {
+  if (typeof used !== 'number' || !Number.isFinite(used)) return ''
+  const rem = Math.max(0, Math.min(100, Math.round(100 - used)))
+  if (rem <= 15) return 'is-danger'
+  if (rem <= 35) return 'is-warn'
+  return 'is-ok'
+}
+
+function formatUpdatedAge(ms: number | null | undefined, fallbackMs?: number | null): string {
+  const ts = typeof ms === 'number' && ms > 0 ? ms : (typeof fallbackMs === 'number' && fallbackMs > 0 ? fallbackMs : 0)
+  if (!ts) return '--'
+  const diff = Math.max(0, Date.now() - ts)
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}小时前`
+  return `${Math.floor(diff / 86_400_000)}天前`
+}
 const displayedOrcaIds = computed<Set<string>>(() => {
   const displayed = resolveDisplayedOrcaAccounts(orcaAccounts.value, trackedAccountIds.value)
   return new Set(displayed.map(item => item.id))
@@ -237,12 +300,20 @@ async function loadOrcaAccounts(): Promise<void> {
 
 async function onRefreshOrcaAccounts(): Promise<void> {
   if (orcaBusy.value) return
-  if (!isDesktop) {
-    orcaReplaceHint.value = '网页预览模式仅展示模拟示例账号'
-    return
-  }
   orcaBusy.value = true
   try {
+    if (!isDesktop) {
+      await new Promise(resolve => window.setTimeout(resolve, 260))
+      const now = Date.now()
+      previewAccountsRef.value = previewAccountsRef.value.map(acc => ({
+        ...acc,
+        quota: {
+          ...acc.quota,
+          updatedAtMs: now
+        }
+      }))
+      return
+    }
     const snap = await refreshOrcaAccounts()
     if (snap) {
       orcaSnapshot.value = snap
@@ -282,8 +353,8 @@ onMounted(() => {
   window.addEventListener('pagehide', handlePageHideOrUnload)
   window.addEventListener('beforeunload', handlePageHideOrUnload)
   document.addEventListener('visibilitychange', handleVisibilityChange)
-  if (showOrcaAccounts.value) void loadOrcaAccounts()
   if (isDesktop) {
+    void loadOrcaAccounts()
     void listenHost<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
       if (!disposed) orcaSnapshot.value = snap
     }).then(off => {
@@ -317,6 +388,64 @@ defineExpose({
 </script>
 
 <template>
+  <section data-setting-anchor="antigravity-quota" class="sec-group agy-quota-section" aria-label="Antigravity 额度">
+    <div class="sec-title">
+      <span>Antigravity 额度</span>
+      <button
+        type="button"
+        class="btn btn-sm agy-refresh-btn"
+        :class="{ 'is-spinning': (orcaBusy || orcaLoading) && !state.ui.islandReducedMotion }"
+        :disabled="orcaBusy || orcaLoading"
+        aria-label="刷新 Antigravity 账号额度"
+        @click="onRefreshOrcaAccounts"
+      >
+        <Icon name="refresh" :size="12" />
+        <span>{{ orcaBusy || orcaLoading ? '刷新中' : '刷新' }}</span>
+      </button>
+    </div>
+    <div class="list-box agy-quota-box">
+      <div v-if="orcaAccounts.length" class="agy-quota-list">
+        <div
+          v-for="acc in orcaAccounts"
+          :key="`agy-${acc.id}`"
+          class="agy-quota-row"
+          :class="{ 'is-active': acc.active }"
+        >
+          <div class="agy-account-col" :title="acc.email || acc.id">
+            <span class="agy-account-name">{{ accountPrefix(acc) }}</span>
+            <span v-if="acc.active" class="tag orca-tag-active">当前</span>
+          </div>
+          <div class="agy-buckets-col tnum">
+            <span class="agy-bucket-group">
+              <span class="agy-bucket-label">Gemini</span>
+              <span class="agy-bucket-val" :class="remainingToneClass(acc.quota.geminiFiveHourPercent ?? acc.quota.fiveHourPercent)">
+                5h {{ formatRemainingPct(acc.quota.geminiFiveHourPercent ?? acc.quota.fiveHourPercent) }}
+              </span>
+              <span class="agy-bucket-sep">/</span>
+              <span class="agy-bucket-val" :class="remainingToneClass(acc.quota.geminiWeeklyPercent ?? acc.quota.sevenDayPercent)">
+                周 {{ formatRemainingPct(acc.quota.geminiWeeklyPercent ?? acc.quota.sevenDayPercent) }}
+              </span>
+            </span>
+            <span class="agy-bucket-group">
+              <span class="agy-bucket-label">Claude/GPT</span>
+              <span class="agy-bucket-val" :class="remainingToneClass(acc.quota.thirdPartyFiveHourPercent)">
+                5h {{ formatRemainingPct(acc.quota.thirdPartyFiveHourPercent) }}
+              </span>
+              <span class="agy-bucket-sep">/</span>
+              <span class="agy-bucket-val" :class="remainingToneClass(acc.quota.thirdPartyWeeklyPercent)">
+                周 {{ formatRemainingPct(acc.quota.thirdPartyWeeklyPercent) }}
+              </span>
+            </span>
+          </div>
+          <span class="agy-updated-col tnum">{{ formatUpdatedAge(acc.quota.updatedAtMs, orcaSnapshot?.checkedAtMs) }}</span>
+        </div>
+      </div>
+      <div v-else class="agy-quota-empty" role="status">
+        <span class="hint hint-flush">{{ orcaLoading ? '读取中…' : '暂无账号' }}</span>
+      </div>
+    </div>
+  </section>
+
   <section data-setting-anchor="orca-accounts" class="sec-group orca-section" aria-label="Orca 双账号看板">
     <div class="sec-title">
       <span>Orca 双账号同屏看板</span>
@@ -499,4 +628,102 @@ defineExpose({
   gap: 4px;
 }
 .orca-error-hint { margin: 0; font-size: 11px; color: var(--w-text-3, var(--text-3)); }
+
+.agy-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+}
+.agy-refresh-btn.is-spinning svg {
+  animation: agy-spin 0.85s linear infinite;
+}
+@keyframes agy-spin {
+  to { transform: rotate(360deg); }
+}
+.agy-quota-list {
+  display: flex;
+  flex-direction: column;
+}
+.agy-quota-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  min-width: 0;
+  border-bottom: 1px solid var(--w-line, var(--line));
+}
+.agy-quota-row:last-child {
+  border-bottom: 0;
+}
+.agy-quota-row.is-active {
+  background: color-mix(in srgb, var(--success) 7%, transparent);
+}
+.agy-account-col {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 1 132px;
+  min-width: 0;
+}
+.agy-account-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--w-text, var(--text));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agy-buckets-col {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.agy-bucket-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.agy-bucket-label {
+  color: var(--w-text-3, var(--text-3));
+  font-size: 11px;
+  font-weight: 500;
+}
+.agy-bucket-val {
+  color: var(--w-text, var(--text));
+  font-weight: 600;
+}
+.agy-bucket-val.is-ok {
+  color: var(--success);
+}
+.agy-bucket-val.is-warn {
+  color: var(--warning);
+}
+.agy-bucket-val.is-danger {
+  color: var(--danger);
+}
+.agy-bucket-sep {
+  color: var(--w-text-3, var(--text-3));
+  opacity: 0.65;
+}
+.agy-updated-col {
+  flex: none;
+  min-width: 44px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--w-text-3, var(--text-3));
+  white-space: nowrap;
+}
+.agy-quota-empty {
+  padding: 10px 12px;
+}
 </style>

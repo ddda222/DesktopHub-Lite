@@ -1759,6 +1759,7 @@ pub fn run() {
             desktop_files::read_desktop_file_edit_snapshot,
             desktop_files::save_desktop_file_text,
             desktop_files::open_desktop_file,
+            desktop_files::open_desktop_html_in_browser,
             desktop_files::reveal_desktop_file,
             desktop_files::drag_desktop_file,
             quick_look::open_quick_look,

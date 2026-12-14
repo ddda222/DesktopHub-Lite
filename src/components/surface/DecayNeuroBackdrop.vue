@@ -298,11 +298,10 @@ void main() {
   float mouseProx = uMouseActive * (1.0 - smoothstep(18.0, 130.0, length(p - uMouse)));
   float dynBoost = clamp(uDynamicBoost + mouseProx * 0.65, 0.0, 1.8);
 
-  // Paper Shaders Neuro Noise 墨脉计算
-  float normRef = isWindow
-    ? min(safeSize.x, safeSize.y) * 0.78
-    : max(min(safeSize.x, safeSize.y), uExpanded > 0.5 ? 190.0 : 90.0);
-  vec2 neuroUv = (p - 0.5 * safeSize) / max(normRef, 1.0);
+  // Paper Shaders Neuro Noise 墨脉计算：严格以画布顶部水平中心 (safeSize.x * 0.5, 0.0) 为锚点、
+  // 除以恒定逻辑像素基准 320px，彻底解耦窗口/面板高度 safeSize.y 变化，展开收起或切页高度改变时背景纹丝不动零缩放变形
+  const float NEURO_PIXEL_BASE = 320.0;
+  vec2 neuroUv = (p - vec2(safeSize.x * 0.5, 0.0)) / NEURO_PIXEL_BASE;
   neuroUv *= max(uScale, 0.25);
 
   float bandSpan = isWindow ? 90.0 : (uExpanded > 0.5 || isCard ? 42.0 : 18.0);
@@ -310,11 +309,12 @@ void main() {
   float animZ = uTime * 0.16 + dynBoost * 0.35;
   float j = clamp(uEdgeJagged, 0.0, 1.0);
 
-  // 三频分形老鼠啃边噪声（低频大口啃咬 + 中频撕裂锯齿 + 高频宣纸纤维毛刺）
-  float freqScale = (uExpanded > 0.5 || isCard || isWindow) ? 1.0 : 1.55;
-  float nLow = fbm3(vec3(p * (0.044 + j * 0.024) * freqScale, animZ * 0.55));
-  float nMid = fbm3(vec3(p * (0.125 + j * 0.088) * freqScale + vec2(17.4, 9.2), animZ * 0.82));
-  float nHigh = abs(snoise(vec3(p * (0.31 + j * 0.24) * freqScale + vec2(31.7, 53.1), animZ * 1.05)));
+  // 三频分形老鼠啃边噪声（以顶部水平中心逻辑像素锚定，不随高度变化而缩放拉伸）
+  vec2 noiseP = vec2(p.x - safeSize.x * 0.5, p.y);
+  float freqScale = (uExpanded > 0.5 || isCard || isWindow) ? 1.0 : 1.38;
+  float nLow = fbm3(vec3(noiseP * (0.044 + j * 0.024) * freqScale, animZ * 0.55));
+  float nMid = fbm3(vec3(noiseP * (0.125 + j * 0.088) * freqScale + vec2(17.4, 9.2), animZ * 0.82));
+  float nHigh = abs(snoise(vec3(noiseP * (0.31 + j * 0.24) * freqScale + vec2(31.7, 53.1), animZ * 1.05)));
 
   // 将轻度边缘扭曲叠加进墨脉 UV，令墨脉与啃边走势自然咬合
   neuroUv += (vec2(nLow, nMid) - 0.5) * edgeBand * topLock * (0.04 + uEdgeDecay * 0.18) * (0.65 + dynBoost * 0.45);

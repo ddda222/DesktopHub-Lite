@@ -9,6 +9,7 @@ export interface CapsuleBadgeMeasureLike {
   text: string
   compactIndicator?: boolean
   count?: number
+  peripheral?: unknown
 }
 
 export interface TransientCapsuleFloorInput {
@@ -73,5 +74,6 @@ export function estimateCapsuleBadgeWidth(badge: CapsuleBadgeMeasureLike): numbe
   }
   let textPx = 0
   for (const ch of badge.text) textPx += ch.charCodeAt(0) > 127 ? 11.5 : 6.8
-  return Math.ceil(textPx + 34)
+  // 单行横向外设微电槽额外包含 12px 水平微能量条，预留充足宽度防右侧裁切
+  return Math.ceil(textPx + (badge.peripheral ? 44 : 34))
 }

@@ -516,11 +516,13 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       }
       const stylePerMetric = styleWidths[telemetryStyle.value]
       const styleExtra = visualCount * stylePerMetric * scale.value
+      // 常驻时钟（HH:mm ·）静态预留宽度，确保时钟与遥测、键鼠微电槽同行不溢出且严守 0px 锁宽
+      const clockExtra = 48 * scale.value
       // 开启日常生命感时在静态基准宽度中预留恒定内置微槽余量，确保声波/微信wx/机器人/站点标签与全部回执出现/消失时 0px 跳宽且 0 溢出。
       const livingReserve = livingEnabled.value ? (count >= 3 ? 116 : 76) * scale.value : 0
       // 4 项遥测叠加 Orca 与无线键鼠电量徽标时允许收起胶囊按内容平滑拓宽，避免右侧徽标溢出裁切。
       const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))
-      return ceilEven(Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + badgeExtra + styleExtra + centerExtra + livingReserve))))
+      return ceilEven(Math.min(capMax, Math.max(floor, menuFloor, Math.round(base * scale.value + clockExtra + badgeExtra + styleExtra + centerExtra + livingReserve))))
     }
     const idle = capsuleStatus.value.kind === 'idle'
     let baseWidth = (idle ? 128 : 176) * scale.value

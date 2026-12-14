@@ -20,6 +20,12 @@ import {
   openDesktopQuickLook,
   registerDesktopPreviewSamples
 } from '@/features/files/shelf'
+import {
+  DESKTOP_FILES_VIEW_STORAGE_KEY,
+  isHtmlDesktopFile,
+  normalizeDesktopFilesViewMode,
+  type DesktopFilesViewMode
+} from '@/features/island/desktopFileUtils'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import { vGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
@@ -48,6 +54,24 @@ const loadError = ref('')
 const inlineNotice = ref('')
 const searchQuery = ref('')
 const searchInputEl = ref<HTMLInputElement | null>(null)
+const viewMode = ref<DesktopFilesViewMode>(readSavedViewMode())
+
+function readSavedViewMode(): DesktopFilesViewMode {
+  try {
+    return normalizeDesktopFilesViewMode(window.localStorage.getItem(DESKTOP_FILES_VIEW_STORAGE_KEY))
+  } catch {
+    return 'list'
+  }
+}
+
+function setViewMode(mode: DesktopFilesViewMode): void {
+  viewMode.value = mode
+  try {
+    window.localStorage.setItem(DESKTOP_FILES_VIEW_STORAGE_KEY, mode)
+  } catch {
+    // 隐私模式或受限环境静默忽略
+  }
+}
 
 let listReqSeq = 0
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
@@ -112,6 +136,15 @@ function createBrowserMocks(): { items: DesktopFileItem[]; previews: Record<stri
       ext: 'json',
       size: 1248,
       modifiedMs: now - 2 * 3_600_000,
+      isDir: false,
+      previewKind: 'text'
+    },
+    {
+      name: '交互原型预览.html',
+      path: 'C:\\Users\\Demo\\Desktop\\交互原型预览.html',
+      ext: 'html',
+      size: 6420,
+      modifiedMs: now - 3 * 3_600_000,
       isDir: false,
       previewKind: 'text'
     },
@@ -222,22 +255,33 @@ function createBrowserMocks(): { items: DesktopFileItem[]; previews: Record<stri
       notice: null
     },
     [items[4].path]: {
+      kind: 'text',
+      extension: 'HTML',
+      mime: 'text/html',
+      size: items[4].size,
+      modifiedMs: items[4].modifiedMs,
+      dataUri: null,
+      text: '<!doctype html>\n<html lang="zh-CN">\n<head><meta charset="utf-8"><title>交互原型预览</title></head>\n<body><h1>DesktopHub Lite HTML 快捷预览</h1></body>\n</html>',
+      truncated: false,
+      notice: null
+    },
+    [items[5].path]: {
       kind: 'pdf',
       extension: 'PDF',
       mime: 'application/pdf',
-      size: items[4].size,
-      modifiedMs: items[4].modifiedMs,
+      size: items[5].size,
+      modifiedMs: items[5].modifiedMs,
       dataUri: MOCK_PDF_DATA_URL,
       text: null,
       truncated: false,
       notice: null
     },
-    [items[5].path]: {
+    [items[6].path]: {
       kind: 'legacy-office',
       extension: 'DOCX',
       mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      size: items[5].size,
-      modifiedMs: items[5].modifiedMs,
+      size: items[6].size,
+      modifiedMs: items[6].modifiedMs,
       dataUri: null,
       text: null,
       truncated: false,
@@ -327,6 +371,7 @@ function onItemClick(item: DesktopFileItem): void {
 
 function iconForItem(item: DesktopFileItem): IconName {
   if (item.isDir || item.previewKind === 'dir') return 'folder'
+  if (isHtmlDesktopFile(item)) return 'globe'
   const detected = detectPreviewCategory(item.name, false)
   if (detected.kind === 'image') return 'image'
   if (detected.kind === 'pdf' || detected.kind === 'docx' || detected.kind === 'legacy-office') return 'sticky-note'
@@ -405,6 +450,20 @@ async function openPreview(item: DesktopFileItem, newWindow = false): Promise<vo
   }
   try {
     await openDesktopQuickLook(item, filteredFiles.value, { newWindow })
+  } catch (err) {
+    showInlineNotice(err instanceof Error ? err.message : String(err))
+  }
+}
+
+async function openHtmlInBrowser(item: DesktopFileItem): Promise<void> {
+  if (!isHtmlDesktopFile(item)) return
+  if (!isDesktop) {
+    showInlineNotice(`浏览器预览模式：桌面版将用默认浏览器打开「${item.name}」`)
+    window.dispatchEvent(new CustomEvent('dhl-desktop-html-open', { detail: { path: item.path, name: item.name } }))
+    return
+  }
+  try {
+    await invokeHost('open_desktop_html_in_browser', { path: item.path })
   } catch (err) {
     showInlineNotice(err instanceof Error ? err.message : String(err))
   }
@@ -498,6 +557,27 @@ defineExpose({ refresh: loadDesktopFiles })
 
       <span class="df-count" :title="`桌面条目：${countText}`">{{ countText }}</span>
 
+      <div class="df-view-toggle" role="group" aria-label="桌面文件视图切换">
+        <button
+          type="button"
+          class="df-view-btn"
+          :class="{ 'is-active': viewMode === 'list' }"
+          :aria-pressed="viewMode === 'list'"
+          @click="setViewMode('list')"
+        >
+          列表
+        </button>
+        <button
+          type="button"
+          class="df-view-btn"
+          :class="{ 'is-active': viewMode === 'grid' }"
+          :aria-pressed="viewMode === 'grid'"
+          @click="setViewMode('grid')"
+        >
+          网格
+        </button>
+      </div>
+
       <button
         v-gsap-press="actionTapPose"
         type="button"
@@ -555,12 +635,17 @@ defineExpose({ refresh: loadDesktopFiles })
       </button>
     </div>
 
-    <ul v-else class="df-list scroll-y" aria-label="桌面临时文件列表">
+    <ul
+      v-else
+      class="df-list scroll-y"
+      :class="{ 'is-grid': viewMode === 'grid' }"
+      :aria-label="viewMode === 'grid' ? '桌面临时文件网格' : '桌面临时文件列表'"
+    >
       <li
         v-for="item in filteredFiles"
         :key="item.path"
         class="df-item"
-        :class="{ 'is-dir': item.isDir }"
+        :class="{ 'is-dir': item.isDir, 'is-grid-card': viewMode === 'grid', 'is-html': isHtmlDesktopFile(item) }"
         tabindex="0"
         role="button"
         :aria-label="
@@ -574,8 +659,8 @@ defineExpose({ refresh: loadDesktopFiles })
         @keydown.enter.prevent="itemDragged = false; onItemClick(item)"
         @keydown.space.prevent="itemDragged = false; onItemClick(item)"
       >
-        <span class="df-item-badge" :class="`kind-${item.previewKind}`">
-          <Icon :name="iconForItem(item)" :size="14" />
+        <span class="df-item-badge" :class="[`kind-${item.previewKind}`, { 'kind-html': isHtmlDesktopFile(item) }]">
+          <Icon :name="iconForItem(item)" :size="viewMode === 'grid' ? 16 : 14" />
           <span class="df-item-ext">{{ badgeForItem(item) }}</span>
         </span>
 
@@ -589,6 +674,17 @@ defineExpose({ refresh: loadDesktopFiles })
         </div>
 
         <div class="df-item-actions" @click.stop>
+          <button
+            v-if="isHtmlDesktopFile(item)"
+            v-gsap-press="actionTapPose"
+            type="button"
+            class="df-row-btn df-browser-btn"
+            title="用默认浏览器打开"
+            aria-label="用默认浏览器打开"
+            @click="openHtmlInBrowser(item)"
+          >
+            <Icon name="globe" :size="13" />
+          </button>
           <button
             v-if="!item.isDir"
             v-gsap-press="actionTapPose"
@@ -675,6 +771,49 @@ defineExpose({ refresh: loadDesktopFiles })
   white-space: nowrap;
 }
 
+.df-view-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  height: 30px;
+  box-sizing: border-box;
+  border-radius: var(--r-chip, 6px);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.df-view-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--r-chip, 6px) - 2px);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.df-view-btn:hover:not(.is-active) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.df-view-btn.is-active {
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
+}
+
+.df-view-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .df-refresh-btn {
   flex: none;
   display: grid;
@@ -730,6 +869,12 @@ defineExpose({ refresh: loadDesktopFiles })
   overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
+}
+
+.df-list.is-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .df-list:hover,
@@ -882,6 +1027,52 @@ defineExpose({ refresh: loadDesktopFiles })
   background: var(--hover);
   border-color: var(--line);
   color: var(--text);
+}
+
+.df-browser-btn {
+  color: var(--accent-ink, var(--accent));
+}
+
+.df-browser-btn:hover {
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+  color: var(--accent-ink, var(--accent));
+}
+
+.df-item-badge.kind-html {
+  color: var(--accent-ink, var(--accent));
+  background: var(--accent-weak);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+}
+
+.df-item.is-grid-card {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px;
+}
+
+.df-item.is-grid-card .df-item-badge {
+  width: 100%;
+  height: 44px;
+  flex-direction: row;
+  gap: 6px;
+}
+
+.df-item.is-grid-card .df-item-ext {
+  font-size: 10px;
+}
+
+.df-item.is-grid-card .df-item-main {
+  gap: 3px;
+}
+
+.df-item.is-grid-card .df-item-actions {
+  justify-content: flex-end;
+  padding-top: 2px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  opacity: 0.88;
 }
 </style>
 

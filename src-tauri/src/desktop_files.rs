@@ -427,6 +427,118 @@ pub fn open_desktop_file(path: String) -> Result<(), String> {
     }
 }
 
+/// 使用 Windows 系统默认浏览器直接打开桌面 `.html` / `.htm` 文件（即使 `.html` 默认关联到编辑器也优先调起默认浏览器）。
+#[tauri::command]
+pub fn open_desktop_html_in_browser(path: String) -> Result<(), String> {
+    let (canonical, clean_path) = validate_desktop_target(&path, true)?;
+    let ext = canonical
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if ext != "html" && ext != "htm" {
+        return Err("仅支持用默认浏览器打开 .html / .htm 文件".into());
+    }
+
+    #[cfg(windows)]
+    {
+        if let Some(browser_exe) = resolve_default_https_browser_exe() {
+            if std::process::Command::new(&browser_exe)
+                .arg(&clean_path)
+                .spawn()
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        // 回退至系统 Shell 默认打开
+        open_desktop_file(clean_path)
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = clean_path;
+        Err("当前平台不支持用浏览器打开桌面 HTML 文件".into())
+    }
+}
+
+#[cfg(windows)]
+fn resolve_default_https_browser_exe() -> Option<String> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER,
+        KEY_READ, REG_VALUE_TYPE,
+    };
+
+    unsafe fn read_reg_string(root: HKEY, subkey: &str, value_name: Option<&str>) -> Option<String> {
+        let mut hkey = HKEY::default();
+        let sub = HSTRING::from(subkey);
+        if RegOpenKeyExW(root, &sub, Some(0), KEY_READ, &mut hkey).is_err() {
+            return None;
+        }
+        let val_hstring = value_name.map(HSTRING::from);
+        let val_ptr = val_hstring
+            .as_ref()
+            .map(|h| PCWSTR::from_raw(h.as_ptr()))
+            .unwrap_or(PCWSTR::null());
+        let mut data_type = REG_VALUE_TYPE(0);
+        let mut buf_len: u32 = 0;
+        let query_len = RegQueryValueExW(hkey, val_ptr, None, Some(&mut data_type), None, Some(&mut buf_len));
+        if query_len.is_err() || buf_len < 2 {
+            let _ = RegCloseKey(hkey);
+            return None;
+        }
+        let mut buf = vec![0u8; buf_len as usize];
+        let query_data = RegQueryValueExW(
+            hkey,
+            val_ptr,
+            None,
+            Some(&mut data_type),
+            Some(buf.as_mut_ptr()),
+            Some(&mut buf_len),
+        );
+        let _ = RegCloseKey(hkey);
+        if query_data.is_err() {
+            return None;
+        }
+        let wide: Vec<u16> = buf
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let nul = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
+        let text = String::from_utf16_lossy(&wide[..nul]).trim().to_string();
+        if text.is_empty() { None } else { Some(text) }
+    }
+
+    fn extract_exe_from_command(cmd: &str) -> Option<String> {
+        let trimmed = cmd.trim();
+        let candidate = if let Some(rest) = trimmed.strip_prefix('"') {
+            rest.split('"').next().unwrap_or_default().trim()
+        } else {
+            trimmed.split_whitespace().next().unwrap_or_default().trim()
+        };
+        if candidate.is_empty() || !Path::new(candidate).is_file() {
+            None
+        } else {
+            Some(candidate.to_string())
+        }
+    }
+
+    unsafe {
+        let prog_id = read_reg_string(
+            HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+            Some("ProgId"),
+        )?;
+        let cmd = read_reg_string(
+            HKEY_CLASSES_ROOT,
+            &format!(r"{prog_id}\shell\open\command"),
+            None,
+        )?;
+        extract_exe_from_command(&cmd)
+    }
+}
+
 /// 调用资源管理器定位并选中指定桌面文件/文件夹。
 #[tauri::command]
 pub fn reveal_desktop_file(path: String) -> Result<(), String> {

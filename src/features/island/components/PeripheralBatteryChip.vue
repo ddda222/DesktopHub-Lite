@@ -1,11 +1,10 @@
 <script setup lang="ts">
 /**
- * PeripheralBatteryChip — 收起态键盘/鼠标轻盈透明微电槽组件。
+ * PeripheralBatteryChip — 收起态键盘/鼠标单行横向透明微电槽组件。
  *
  * 视觉语言：
- * - 彻底摒弃厚重灰底药丸，采用极轻透明微卡无缝融入遥测胶囊；
- * - 上排为细线条键盘/鼠标图标 + 等宽百分比数字，紧贴底部为 2px 实时微能量条；
- * - 常规呈主题协调冷灰/微蓝，<=20% 切琥珀警告，充电中呈翠绿微光，兼容全 9 套主题与减弱动效。
+ * - 彻底摒弃两行上下堆叠结构，采用单行水平排布（图标 + 微能量条 + 等宽百分比 + 可选充电闪电）；
+ * - 常规呈主题协调冷灰/微蓝，<=20% 切琥珀警告，充电中呈翠绿微光，兼容全 11 套主题与减弱动效。
  */
 import { computed } from 'vue'
 import Icon from '@/components/Icon.vue'
@@ -47,14 +46,12 @@ const isLow = computed(() => !props.charging && (props.low || clampedPercent.val
     :title="title || undefined"
     :aria-label="title || `${kind === 'keyboard' ? '键盘' : '鼠标'}电量 ${clampedPercent}%`"
   >
-    <span class="periph-chip-top">
-      <Icon class="periph-chip-icon" :name="kind" :size="11" :stroke="1.65" />
-      <span class="periph-chip-pct">{{ clampedPercent }}%</span>
-      <span v-if="charging" class="periph-chip-bolt" aria-hidden="true">⚡</span>
-    </span>
+    <Icon class="periph-chip-icon" :name="kind" :size="11" :stroke="1.65" />
     <span class="periph-bar-track" aria-hidden="true">
       <span class="periph-bar-fill" :style="{ width: `${fillPercent}%` }" />
     </span>
+    <span class="periph-chip-pct">{{ clampedPercent }}%</span>
+    <span v-if="charging" class="periph-chip-bolt" aria-hidden="true">⚡</span>
   </span>
 </template>
 
@@ -62,16 +59,18 @@ const isLow = computed(() => !props.charging && (props.low || clampedPercent.val
 .periph-battery-chip {
   position: relative;
   display: inline-flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3.5px;
   height: 19px;
-  padding: 1px 5px 2px;
+  padding: 0 5px;
   border-radius: 5px;
   background: transparent;
   border: 1px solid color-mix(in srgb, var(--line) 68%, transparent);
   color: var(--text);
   flex-shrink: 0;
+  white-space: nowrap;
   box-sizing: border-box;
   line-height: 1;
 }
@@ -120,9 +119,10 @@ const isLow = computed(() => !props.charging && (props.low || clampedPercent.val
 }
 
 .periph-bar-track {
-  display: block;
-  width: 100%;
-  height: 2px;
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 3px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--text) 16%, transparent);
   overflow: hidden;
