@@ -101,7 +101,7 @@ const mod = await import(toDataUrl(transpiled))
   assert.equal(clampedHigh.transitionBurst, 2.0)
   assert.equal(clampedHigh.edgeDecay, 1.0)
   assert.equal(clampedHigh.edgeJagged, 1.0)
-  assert.equal(clampedHigh.decayTarget, 'shell')
+  assert.equal(clampedHigh.decayTarget, 'backdrop')
   assert.equal(clampedHigh.backdropOpacity, 1.0)
   assert.equal(clampedHigh.scrimOpacity, 0.9)
 
@@ -121,7 +121,7 @@ const mod = await import(toDataUrl(transpiled))
     transitionBurst: -2,
     edgeDecay: -1,
     edgeJagged: -1,
-    decayTarget: 'backdrop',
+    decayTarget: 'shell',
     backdropOpacity: 0.01,
     scrimOpacity: -0.5,
   })
@@ -140,7 +140,7 @@ const mod = await import(toDataUrl(transpiled))
   assert.equal(clampedLow.transitionBurst, 0)
   assert.equal(clampedLow.edgeDecay, 0)
   assert.equal(clampedLow.edgeJagged, 0)
-  assert.equal(clampedLow.decayTarget, 'backdrop')
+  assert.equal(clampedLow.decayTarget, 'shell')
   assert.equal(clampedLow.backdropOpacity, 0.15)
   assert.equal(clampedLow.scrimOpacity, 0)
 }

@@ -80,6 +80,7 @@ const notchClipId = `ink-notch-clip-${uid}`
 
 const MAX_DPR = 2
 const RENDER_SCALE = 0.85
+const NOTCH_TOP_BLEED = 24
 
 const VERTEX_SRC = `#version 300 es
 precision highp float;
@@ -100,6 +101,7 @@ precision highp float;
 
 uniform vec2 uResolution;
 uniform vec2 uSize;
+uniform float uTopBleed;
 uniform float uTime;
 uniform vec4 uColorFront;
 uniform vec4 uColorMid;
@@ -250,23 +252,26 @@ float evalNotchInwardDist(vec2 p, vec2 size) {
   float earL = clamp(uEarLeft, 0.0, size.x * 0.25);
   float earR = clamp(uEarRight, 0.0, size.x * 0.25);
   float earH = clamp(uEarHeight, 0.0, size.y * 0.85);
-  float dLeft = evalNotchWallDist(p.x, p.y, earL, earH);
-  float dRight = evalNotchWallDist(size.x - p.x, p.y, earR, earH);
+  // 顶边上扩过扫带（p.y < 0）沿顶沿水平延展为实心底纹，防止 feDisplacementMap 向下拉扯透明像素造成顶沿豁口
+  float py = max(0.0, p.y);
+  float dLeft = evalNotchWallDist(p.x, py, earL, earH);
+  float dRight = evalNotchWallDist(size.x - p.x, py, earR, earH);
   float dHoriz = min(dLeft, dRight);
-  float dBottom = size.y - p.y;
+  float dBottom = size.y - py;
   float bodyW = max(8.0, size.x - earL - earR);
   float r = min(uRadius, min(bodyW * 0.5, size.y * 0.5));
   vec2 cornerQ = vec2(max(0.0, r - dHoriz), max(0.0, r - dBottom));
   float dShape = (cornerQ.x > 0.0 && cornerQ.y > 0.0)
     ? (r - length(cornerQ))
     : min(dHoriz, dBottom);
-  return min(dShape, p.y);
+  return dShape;
 }
 
 void main() {
   vec2 safeRes = max(uResolution, vec2(1.0));
   vec2 safeSize = max(uSize, vec2(1.0));
-  vec2 p = vec2(gl_FragCoord.x, safeRes.y - gl_FragCoord.y) / safeRes * safeSize;
+  vec2 pFull = vec2(gl_FragCoord.x, safeRes.y - gl_FragCoord.y) / safeRes * vec2(safeSize.x, safeSize.y + uTopBleed);
+  vec2 p = vec2(pFull.x, pFull.y - uTopBleed);
 
   bool isNotch = uContourMode > 0.5 && uContourMode < 1.5;
   bool isCard = uContourMode > 1.5 && uContourMode < 2.5;
@@ -282,8 +287,12 @@ void main() {
     distIn = sdRoundedBoxInward(p, safeSize, r);
   }
 
-  // 贴顶刘海 / 分体顶栏顶边 y < 3px 严丝合缝贴屏不啃缺，左右耳弧与整条底边全力呈现老鼠啃毛边
-  float topLock = isNotch ? smoothstep(1.2, 6.8, p.y) : 1.0;
+  // 贴顶刘海 / 分体顶栏顶边平顺锁顶：宽缓过渡覆盖整段耳翼高度（消除耳翼最顶沿水平尖刺触角），
+  // 并在上肩首枚按钮安全带适度收敛啃边深度，中下侧边与整条底边仍全力呈现老鼠啃毛边与飞墨碎点（全程零竖直耳翼缝）
+  float earZoneY = max(uEarHeight * 1.18, 16.0);
+  float topLock = isNotch ? smoothstep(2.0, earZoneY, p.y) : 1.0;
+  float upperSideEase = isNotch ? mix(0.42, 1.0, smoothstep(earZoneY, earZoneY + 34.0, p.y)) : 1.0;
+  float notchEdgeWeight = topLock * upperSideEase;
 
   // 鼠标近场活跃度（指针经过边缘附近时局部啃边动态起伏更灵敏）
   float mouseProx = uMouseActive * (1.0 - smoothstep(18.0, 130.0, length(p - uMouse)));
@@ -368,7 +377,7 @@ void main() {
     biteFrac = smoothstep(0.14, 0.88, biteFrac);
 
     float guardPx = decayAmt > 0.01 ? uOuterGuard * topLock : 0.0;
-    float activeBite = maxBitePx * topLock * (0.82 + 0.28 * dynBoost);
+    float activeBite = maxBitePx * notchEdgeWeight * (0.82 + 0.28 * dynBoost);
     float threshold = guardPx + biteFrac * activeBite;
 
     // 极窄 1.7px 锐利抗锯齿切割（绝不软绵绵雾化！）
@@ -379,7 +388,7 @@ void main() {
     float splatterZone =
       smoothstep(0.8, 2.2, distIn) *
       (1.0 - smoothstep(threshold - splatterSpan, threshold + 0.4, distIn)) *
-      topLock *
+      notchEdgeWeight *
       smoothstep(0.06, 0.24, decayAmt);
     float speckA = snoise(vec3(p * (0.27 + 0.24 * j) * freqScale + vec2(43.2, 19.8), animZ * 0.45));
     float speckB = snoise(vec3(p * (0.58 + 0.32 * j) * freqScale + vec2(88.1, 11.3), animZ * 0.35));
@@ -431,6 +440,7 @@ let vao: WebGLVertexArrayObject | null = null
 
 let uResolution: WebGLUniformLocation | null = null
 let uSize: WebGLUniformLocation | null = null
+let uTopBleed: WebGLUniformLocation | null = null
 let uTime: WebGLUniformLocation | null = null
 let uColorFront: WebGLUniformLocation | null = null
 let uColorMid: WebGLUniformLocation | null = null
@@ -741,6 +751,7 @@ function buildPipeline(): boolean {
 
   uResolution = gl.getUniformLocation(program, 'uResolution')
   uSize = gl.getUniformLocation(program, 'uSize')
+  uTopBleed = gl.getUniformLocation(program, 'uTopBleed')
   uTime = gl.getUniformLocation(program, 'uTime')
   uColorFront = gl.getUniformLocation(program, 'uColorFront')
   uColorMid = gl.getUniformLocation(program, 'uColorMid')
@@ -788,6 +799,7 @@ function destroyPipeline(): void {
   }
   uResolution = null
   uSize = null
+  uTopBleed = null
   uTime = null
   uColorFront = null
   uColorMid = null
@@ -890,8 +902,9 @@ function resize(): void {
   if (!gl || !program || !canvasEl || isContextLost) return
 
   const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), MAX_DPR)
+  const topBleed = props.contourMode === 'notch' ? NOTCH_TOP_BLEED : 0
   let width = Math.max(1, Math.round(cssWidth * dpr * RENDER_SCALE))
-  let height = Math.max(1, Math.round(cssHeight * dpr * RENDER_SCALE))
+  let height = Math.max(1, Math.round((cssHeight + topBleed) * dpr * RENDER_SCALE))
 
   const maxSize = (gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number) || 8192
   const limit = Math.min(1, maxSize / width, maxSize / height)
@@ -909,6 +922,7 @@ function resize(): void {
   gl.useProgram(program)
   gl.uniform2f(uResolution, width, height)
   gl.uniform2f(uSize, cssWidth, cssHeight)
+  gl.uniform1f(uTopBleed, topBleed)
   syncStaticUniforms()
   draw()
 }
@@ -1090,6 +1104,13 @@ watch(
     if (!animationFrame) draw()
   },
   { deep: true },
+)
+
+watch(
+  () => props.contourMode,
+  () => {
+    resize()
+  },
 )
 
 watch(
@@ -1295,6 +1316,11 @@ onBeforeUnmount(() => {
   inset: 0;
   pointer-events: none;
   will-change: transform, filter;
+}
+
+/* 贴顶刘海态向上延展 24px 实心过扫带，供 feDisplacementMap 向下采样而顶沿绝不出现透明豁口 */
+.decay-neuro-backdrop--notch .decay-neuro-backdrop__stage {
+  top: -24px;
 }
 
 .decay-neuro-backdrop__canvas {

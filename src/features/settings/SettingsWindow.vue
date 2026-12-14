@@ -335,11 +335,12 @@ const isCrystal = useCrystalThemeActive()
 const isInk = useInkThemeActive()
 const settingsInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
 const inkCardEdgeScale = computed(() =>
-  state.ui.islandReducedMotion ? 0 : Math.round(inkDecayState.params.edgeDecay * 11 * 10) / 10
+  state.ui.islandReducedMotion ? 0 : Math.round(inkDecayState.params.edgeDecay * 18 * 10) / 10
 )
 const inkCardTurbFreq = computed(() =>
-  Number((0.032 + inkDecayState.params.edgeJagged * 0.048).toFixed(3))
+  Number((0.042 + inkDecayState.params.edgeJagged * 0.052).toFixed(3))
 )
+const inkCardOctaves = computed(() => Math.max(4, inkDecayState.params.turbulenceOctaves))
 let clearTimer: number | null = null
 
 function stopClearTimer(): void {
@@ -594,11 +595,11 @@ onBeforeUnmount(() => {
       <div v-if="isInk" class="ink-win-backdrop" aria-hidden="true">
         <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
           <defs>
-            <filter id="ink-settings-card-edge" x="-4%" y="-6%" width="108%" height="112%" filterUnits="objectBoundingBox" color-interpolation-filters="sRGB">
+            <filter id="ink-settings-card-edge" x="-5%" y="-8%" width="110%" height="116%" filterUnits="objectBoundingBox" color-interpolation-filters="sRGB">
               <feTurbulence
                 type="turbulence"
                 :baseFrequency="inkCardTurbFreq"
-                :numOctaves="inkDecayState.params.turbulenceOctaves"
+                :numOctaves="inkCardOctaves"
                 seed="5"
                 result="turb"
               />

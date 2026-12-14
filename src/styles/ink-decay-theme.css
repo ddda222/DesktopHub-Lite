@@ -325,12 +325,33 @@
   -webkit-backdrop-filter: none !important;
 }
 
-:root[data-theme='ink'] .island:not(.shape-split):has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem),
-:root[data-theme='ink'] .island.shape-split .island-top-shell:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem),
-:root[data-theme='ink'] .island.shape-split .is-split-card:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem) {
+:root[data-theme='ink'] .island:not(.shape-split):has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin,
+:root[data-theme='ink'] .island.shape-split .island-top-shell:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin,
+:root[data-theme='ink'] .island.shape-split .is-split-card:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+:root[data-theme='ink'] .island:not(.shape-split):has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem, .breath-rim, .crystal-inner-rim),
+:root[data-theme='ink'] .island.shape-split .island-top-shell:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem, .breath-rim, .crystal-inner-rim),
+:root[data-theme='ink'] .island.shape-split .is-split-card:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin :is(.skin-fill, .skin-stroke, .skin, .sheen, .hem, .breath-rim, .crystal-inner-rim) {
   fill: transparent !important;
   stroke: none !important;
   opacity: 0 !important;
+}
+
+/* 彻底移除收起/展开胶囊 2px 硬椭圆焦点环，防止戳出啃毛边外或在展开后残留压在顶栏上 */
+:root[data-theme='ink'] .island .capsule:focus-visible,
+:root[data-theme='ink'] .island.expanded .capsule:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme='ink'] .island:not(.expanded) .capsule:focus-visible .capsule-text,
+:root[data-theme='ink'] .island:not(.expanded) .capsule:focus-visible .telemetry-readout-wrap {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
 }
 
 :root[data-theme='ink'] .island .liquid-skin {
@@ -485,16 +506,16 @@
   isolation: isolate;
 }
 
-/* 设置窗口分组卡：底层伪元素施加同源 SVG 老鼠啃毛边滤镜，上层文字与滑块保持 100% 锐利零糊字 */
+/* 设置窗口分组卡：底层伪元素施加增强同源 SVG 老鼠啃毛边滤镜，上层文字与滑块保持 100% 锐利零糊字 */
 :root[data-theme='ink'] .settings-ui .list-box::before,
 :root[data-theme='ink'] .settings-ui .card::before {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 1px 2px;
   z-index: 0;
   border-radius: 10px;
   background: var(--w-surface);
-  border: 1px solid var(--w-line-strong);
+  border: 1.5px solid var(--w-line-strong);
   filter: url(#ink-settings-card-edge);
   pointer-events: none;
 }
