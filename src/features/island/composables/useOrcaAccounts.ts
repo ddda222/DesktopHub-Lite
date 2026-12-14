@@ -58,6 +58,8 @@ export interface UseOrcaAccountsOptions {
   expanded: ComputedRef<boolean>
   /** Orca 双账号切号微卡开关（由宿主共享，避免与遥测 composable 初始化时序环）。 */
   orcaAccountCardOpen: Ref<boolean>
+  /** 获取当前 Orca 任务速览微卡是否展开（展开期间禁止悬停双账号环劫持关闭速览微卡）。 */
+  isOrcaQuickCardOpen?: () => boolean
   /** 获取当前是否处于细线态（通过 getter 解耦初始化顺序）。 */
   isTucked: () => boolean
   /** 当前阻塞直答/审批卡片。 */
@@ -90,6 +92,7 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
     isDesktop,
     expanded,
     orcaAccountCardOpen,
+    isOrcaQuickCardOpen,
     isTucked,
     blockingApproval,
     isShowQuickOcr,
@@ -150,13 +153,25 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
   }
 
   function onOrcaRingHoverEnter(): void {
+    // 若用户刚主动展开 Orca 任务速览微卡，严禁邻近双账号环悬停定时器劫持接管
+    if (isOrcaQuickCardOpen?.()) {
+      cancelHover()
+      cancelOrcaRingHover()
+      return
+    }
     hoveringQuickAction.value = true
     cancelHover()
     if (orcaAccountCardOpen.value || expanded.value || isTucked()) return
     cancelOrcaRingHover()
     orcaRingHoverTimer = setTimeout(() => {
       orcaRingHoverTimer = undefined
-      if (!expanded.value && !isTucked() && hoveringQuickAction.value && trackedOrcaAccounts.value.length) {
+      if (
+        !isOrcaQuickCardOpen?.() &&
+        !expanded.value &&
+        !isTucked() &&
+        hoveringQuickAction.value &&
+        trackedOrcaAccounts.value.length
+      ) {
         orcaAccountCardOpen.value = true
       }
     }, 180)

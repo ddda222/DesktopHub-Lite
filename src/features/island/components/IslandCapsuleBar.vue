@@ -80,6 +80,8 @@ const props = defineProps<{
   volumePercentText?: string
   /** 主胶囊内紧凑眨眼 Orca 小机器人图标（不遮挡原有 CPU/GPU/内存遥测，点击展开任务速览微卡） */
   showInlineOrcaBot?: boolean
+  /** Orca 任务速览微卡当前是否展开（用于给小机器人按钮提供克制激活态与再次点击收起语义） */
+  orcaQuickCardOpen?: boolean
   orcaWaiting?: boolean
   orcaCount?: number
   /** 浏览器重点站点出口标签（联动 FlClash 分流） */
@@ -540,14 +542,15 @@ onBeforeUnmount(() => {
             <span v-if="runTaskStage === 'running' && runPercentText" class="capsule-pct">{{ runPercentText }}</span>
           </template>
         </span>
-        <!-- 主胶囊内紧凑动态 Orca 小机器人图标：与 CPU/GPU/内存遥测和平共存绝不遮挡，点击展开速览微卡 -->
+        <!-- 主胶囊内紧凑动态 Orca 小机器人图标：与 CPU/GPU/内存遥测和平共存绝不遮挡，点击展开/收起速览微卡 -->
         <button
           v-if="!expanded && !livingReceipt && showInlineOrcaBot"
           type="button"
           class="living-inline-orca-btn"
-          :class="{ 'is-waiting': orcaWaiting }"
-          :title="orcaWaiting ? `Orca 等你拍板 (${orcaCount || 1}) · 点击展开任务速览` : `Orca 正在后台运行 (${orcaCount || 1}) · 点击展开任务速览`"
-          :aria-label="orcaWaiting ? 'Orca 等待确认，点击展开任务速览' : 'Orca 后台运行中，点击展开任务速览'"
+          :class="{ 'is-waiting': orcaWaiting, 'is-active': orcaQuickCardOpen }"
+          :aria-expanded="Boolean(orcaQuickCardOpen)"
+          :title="orcaQuickCardOpen ? 'Orca 任务速览已展开 · 再次点击收起' : (orcaWaiting ? `Orca 等你拍板 (${orcaCount || 1}) · 点击展开任务速览` : `Orca 正在后台运行 (${orcaCount || 1}) · 点击展开任务速览`)"
+          :aria-label="orcaQuickCardOpen ? '收起 Orca 任务速览' : (orcaWaiting ? 'Orca 等待确认，点击展开任务速览' : 'Orca 后台运行中，点击展开任务速览')"
           @pointerdown.stop
           @click.stop="emit('openOrcaQuickCard')"
         >
@@ -914,6 +917,18 @@ onBeforeUnmount(() => {
 .living-inline-orca-btn.is-waiting {
   background: var(--warning-weak);
   border-color: color-mix(in srgb, var(--warning) 48%, transparent);
+}
+
+.living-inline-orca-btn.is-active {
+  background: var(--fill-2);
+  border-color: var(--accent, var(--line-strong));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, var(--line-strong)) 28%, transparent);
+}
+
+.living-inline-orca-btn.is-waiting.is-active {
+  background: var(--warning-weak);
+  border-color: var(--warning);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 32%, transparent);
 }
 
 .living-site-chip {

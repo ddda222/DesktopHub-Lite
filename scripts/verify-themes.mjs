@@ -2433,6 +2433,48 @@ async function main() {
             }
             window.__hub.state.ui.islandShape = 'floating'
             await new Promise(res => setTimeout(res, 140))
+            // 5. 防真实指针交互劫持回归：点击胶囊内小机器人后，小机器人与声波不卸载、不左移，且即使触发邻近双账号环 pointerenter 260ms 后仍稳态保持 OrcaQuickCard（绝不被双账号卡反向顶掉）
+            const botBeforeEl = island.querySelector('.living-inline-orca-btn')
+            if (botBeforeEl) {
+              const botBeforeRect = botBeforeEl.getBoundingClientRect()
+              botBeforeEl.click()
+              await new Promise(res => setTimeout(res, 40))
+              const ringTrigger = island.querySelector('.orca-ring-trigger')
+              if (ringTrigger) {
+                ringTrigger.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, pointerType: 'mouse' }))
+              }
+              await new Promise(res => setTimeout(res, 260))
+              const botAfterEl = island.querySelector('.living-inline-orca-btn')
+              const eqAfterEl = island.querySelector('.living-inline-eq-btn')
+              const quickCardEl = island.querySelector('.orca-quick-card')
+              const accountCardEl = island.querySelector('.capsule-orca-accounts')
+              if (!botAfterEl || !botAfterEl.classList.contains('is-active')) {
+                issues.push({ kind: 'inline-orca-bot-unmounted-or-inactive-on-quick-card' })
+              } else {
+                const shiftX = Math.abs(botAfterEl.getBoundingClientRect().left - botBeforeRect.left)
+                if (shiftX > 4) {
+                  issues.push({ kind: 'inline-orca-bot-shifted-under-cursor', shiftPx: Number(shiftX.toFixed(1)) })
+                }
+              }
+              if (!eqAfterEl) {
+                issues.push({ kind: 'inline-eq-unmounted-on-quick-card' })
+              }
+              if (!quickCardEl) {
+                issues.push({ kind: 'orca-quick-card-hijacked-after-click' })
+              }
+              if (accountCardEl) {
+                issues.push({ kind: 'orca-account-card-hijacked-quick-card' })
+              }
+              if (ringTrigger) {
+                ringTrigger.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false, pointerType: 'mouse' }))
+              }
+              // 再次点击小机器人应干净收起微卡，恢复 03b 截图常态
+              botAfterEl?.click()
+              await new Promise(res => setTimeout(res, 180))
+              if (island.querySelector('.orca-quick-card')) {
+                issues.push({ kind: 'orca-quick-card-failed-to-close-on-second-click' })
+              }
+            }
             return issues
           })()`)
           if (Array.isArray(inlineCheck) && inlineCheck.length) {

@@ -109,11 +109,12 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     input.dropZoneMorphActive ||
     input.liquidChargeActive
 
+  // 注意：Orca 任务速览微卡展开期间保持胶囊顶栏内的声波/机器人/出口按钮原地挂载不卸载，
+  // 彻底杜绝点击小机器人后胶囊骤缩导致邻近双账号环左移到静止光标下触发悬停劫持，并支持再点小机器人直接收起微卡。
   const canShowInlineLiving =
     input.enabled &&
     !highPriorityBlocked &&
     !hasAnyReceipt &&
-    !input.orcaQuickCardOpen &&
     !input.orcaAccountCardOpen &&
     !input.hasQuestionPrompt &&
     !input.hasActivePulseBanner &&

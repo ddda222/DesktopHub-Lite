@@ -114,6 +114,13 @@ assert.equal(
   const barSrc = readFileSync(new URL('../src/features/island/components/IslandCapsuleBar.vue', import.meta.url), 'utf8')
   assert.equal(barSrc.includes('Orca 跑着'), false, '主胶囊不得再渲染「Orca 跑着 N 项」文字遮挡 CPU/GPU/内存遥测')
   assert.ok(barSrc.includes('living-inline-orca-btn'), '主胶囊应保留极简紧凑动态小机器人图标供点击展开速览微卡')
+  assert.ok(barSrc.includes("'is-active': orcaQuickCardOpen"), '展开速览微卡时小机器人按钮应保持克制激活态供再次点击收起')
+
+  const accountsSrc = readFileSync(new URL('../src/features/island/composables/useOrcaAccounts.ts', import.meta.url), 'utf8')
+  assert.ok(accountsSrc.includes('isOrcaQuickCardOpen?.()'), 'useOrcaAccounts 必须在悬停入口与定时器回调中拦截对 OrcaQuickCard 的劫持')
+
+  const motionSrc = readFileSync(new URL('../src/features/island/composables/useIslandLivingMotion.ts', import.meta.url), 'utf8')
+  assert.ok(motionSrc.includes('onCancelOrcaRingHover?.()'), 'toggleOrcaQuickCard 开启时必须主动取消双账号环悬停计时器')
 }
 
 // 4. 四维日常体验优先级仲裁（resolveLivingState）
@@ -224,7 +231,7 @@ const baseInput = {
   assert.equal(wait.rimGlowMode, 'amber')
 }
 
-// 4e. Orca 速览微卡展开时：暂隐底缘余光与胶囊内声波，保持卡片纯净
+// 4e. Orca 速览微卡展开时：底缘余光暂隐保持卡片纯净，但胶囊内声波与小机器人按钮原地保留防鼠标下滑移触发双账号环悬停劫持
 {
   const card = resolveLivingState({
     ...baseInput,
@@ -241,8 +248,8 @@ const baseInput = {
       tooltip: ''
     }
   })
-  assert.equal(card.showInlineAudioEqualizer, false)
-  assert.equal(card.showInlineOrcaBot, false)
+  assert.equal(card.showInlineAudioEqualizer, true, '速览微卡展开期间应保留胶囊内声波按钮避免顶栏骤缩移位')
+  assert.equal(card.showInlineOrcaBot, true, '速览微卡展开期间应保留小机器人按钮原位激活，防止邻近双账号环滑入光标下并支持再点收起')
   assert.equal(card.rimGlowMode, 'none')
 }
 

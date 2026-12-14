@@ -87,6 +87,8 @@ export interface UseIslandLivingMotionOptions {
   orcaStatus: Ref<OrcaStatusSnapshot>
   /** 获取当前收起态胶囊宽度（供 Ctrl+C 复制回执锁定当前宽度不变）。 */
   getCurrentCapsuleWidth: () => number
+  /** 取消 Orca 双账号环悬停计时器（打开速览微卡时双保险防劫持）。 */
+  onCancelOrcaRingHover?: () => void
   onRequestQueueGeometry: () => void
   onOpenRoutingPanel: () => void
   onFocusOrca: () => void
@@ -114,6 +116,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     livingState: living,
     orcaStatus,
     getCurrentCapsuleWidth,
+    onCancelOrcaRingHover,
     onRequestQueueGeometry,
     onOpenRoutingPanel,
     onFocusOrca,
@@ -480,6 +483,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     if (!living.value.orcaBusy) return
     clearTimeout(hoverLeaveQuickCardTimer)
     if (!orcaQuickCardOpen.value) {
+      onCancelOrcaRingHover?.()
       orcaAccountCardOpen.value = false
       clearLivingReceipt()
       orcaQuickCardOpen.value = true
@@ -755,6 +759,10 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       }
     }
     if (typeof patch.orcaQuickCardOpen === 'boolean') {
+      if (patch.orcaQuickCardOpen) {
+        onCancelOrcaRingHover?.()
+        orcaAccountCardOpen.value = false
+      }
       orcaQuickCardOpen.value = patch.orcaQuickCardOpen
     }
     if (patch.activeSiteExit !== undefined) {

@@ -435,7 +435,9 @@ if (!isDesktop) {
 }
 
 const orca = useOrcaAccounts({
-  isDesktop, expanded, orcaAccountCardOpen, isTucked: () => tucked.value, blockingApproval,
+  isDesktop, expanded, orcaAccountCardOpen,
+  isOrcaQuickCardOpen: () => orcaQuickCardOpen.value,
+  isTucked: () => tucked.value, blockingApproval,
   isShowQuickOcr: () => capsule.showQuickOcr.value,
   isActivePulseBanner: () => !!pulse.activePulseBanner.value,
   hoveringQuickAction, barWindowVisible,
@@ -608,6 +610,7 @@ const livingMotion = useIslandLivingMotion({
   livingState,
   orcaStatus: capsule.orcaStatus,
   getCurrentCapsuleWidth: () => layout.visibleWidth.value,
+  onCancelOrcaRingHover: () => orca.cancelOrcaRingHover(),
   onRequestQueueGeometry: () => { geometryApi?.queueGeometry() },
   onOpenRoutingPanel: () => {
     void selectIslandPage('routing', false)
@@ -1385,6 +1388,7 @@ onBeforeUnmount(() => {
             :volume-fill-percent="livingMotion.volFill.value"
             :volume-percent-text="livingMotion.volumePercentText.value"
             :show-inline-orca-bot="livingMotion.living.value.showInlineOrcaBot"
+            :orca-quick-card-open="orcaQuickCardOpen"
             :orca-waiting="livingMotion.living.value.orcaWaiting"
             :orca-count="livingMotion.living.value.orcaCount"
             :show-site-exit-chip="livingMotion.living.value.showSiteExitChip"
