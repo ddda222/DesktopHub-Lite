@@ -2,12 +2,12 @@
  * 灵动岛日常生命感（Item #77）离线单元测试套件：
  * - Apple WWDC 2023 (duration, bounce) 阻尼弹簧模型：收敛、中断速度继承、减弱动效瞬落；
  * - Apple 对数橡皮筋函数 rubberBand 与速度投影 projectVelocity；
- * - 四维日常体验优先级仲裁（resolveLivingState）：侧翼分裂、Orca 让位、瞬态回执屏蔽余光、
- *   高速下载流光、高优先级交互不冲突、减弱/关闭优雅降级；
- * - OdometerText.vue 与 MorphIconSwap.vue 关键视觉/无障碍不变量静态核查。
+ * - 四维日常体验优先级仲裁（resolveLivingState）：主胶囊内紧凑声波、Orca 让位、瞬态回执屏蔽余光、
+ *   高速下载流光、高优先级交互不冲突、无外置分裂小圆球；
+ * - OdometerText.vue 与复制锁宽策略不变量核查。
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
@@ -42,6 +42,13 @@ const {
   cycleNextSiteTarget
 } = livingMod
 
+// 0. 确认已彻底移除外置分裂小圆球组件
+assert.equal(
+  existsSync(new URL('../src/features/island/components/IslandLivingSatellites.vue', import.meta.url)),
+  false,
+  '外置左右分裂小圆球组件应已彻底移除'
+)
+
 // 1. Apple 弹簧：正常收敛 + 可随时中断并继承速度 + reduced 瞬落
 {
   const s = createAppleSpring(0, 0.44, 0.18)
@@ -54,7 +61,6 @@ const {
   assert.ok(midX > 0 && midX < 100, `弹簧中段应平滑前进: ${midX}`)
   assert.ok(midV > 0, `弹簧中段应持有正向速度: ${midV}`)
 
-  // 半途反转目标：必须保留当前位置与速度，不瞬移不卡顿
   setAppleSpringTarget(s, 0)
   assert.equal(s.x, midX)
   assert.equal(s.v, midV)
@@ -71,7 +77,6 @@ const {
   assert.equal(s.v, 0)
   assert.equal(isAppleSpringSettled(s), true)
 
-  // 冲量与 reduced 模式
   impulseAppleSpring(s, 180, false)
   assert.equal(s.v, 180)
   assert.equal(stepAppleSpring(s, 1 / 60, { reduced: true }), false)
@@ -90,7 +95,7 @@ const {
   assert.equal(projectVelocity(10, 200, 0.15), 40)
 }
 
-// 3. OdometerText / 格式化与静态不变量
+// 3. OdometerText / 格式化与复制锁宽不变量
 {
   assert.equal(formatStopwatch(0), '00:00')
   assert.equal(formatStopwatch(102), '01:42')
@@ -102,6 +107,13 @@ const {
   const odoSrc = readFileSync(new URL('../src/features/island/components/OdometerText.vue', import.meta.url), 'utf8')
   assert.ok(odoSrc.includes('height: 1.2em') && odoSrc.includes('overflow: hidden'), 'OdometerText 必须严格锁定 1.2em 滚轮槽避免半截裁切')
   assert.ok(odoSrc.includes('tabular-nums'), 'OdometerText 必须启用等宽数字防水平抖动')
+
+  const layoutSrc = readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
+  assert.ok(layoutSrc.includes("activeLivingReceipt.kind === 'copy'") && layoutSrc.includes('activeLivingReceipt.lockedWidth'), 'useIslandLayout 必须在复制回执期间锁定当前主胶囊宽度')
+
+  const barSrc = readFileSync(new URL('../src/features/island/components/IslandCapsuleBar.vue', import.meta.url), 'utf8')
+  assert.equal(barSrc.includes('Orca 跑着'), false, '主胶囊不得再渲染「Orca 跑着 N 项」文字遮挡 CPU/GPU/内存遥测')
+  assert.ok(barSrc.includes('living-inline-orca-btn'), '主胶囊应保留极简紧凑动态小机器人图标供点击展开速览微卡')
 }
 
 // 4. 四维日常体验优先级仲裁（resolveLivingState）
@@ -124,22 +136,20 @@ const baseInput = {
   orcaStatus: null,
   pendingPromptCount: 0,
   downBps: 0,
-  activeSiteExit: null,
-  scale: 1
+  activeSiteExit: null
 }
 
-// 4a. 安静日常态：底缘余光彻底熄灭，零侧翼小圆岛
+// 4a. 安静日常态：底缘余光彻底熄灭，零胶囊内声波、零 Orca 小机器人
 {
   const res = resolveLivingState(baseInput)
   assert.equal(res.rimGlowMode, 'none')
-  assert.equal(res.showLeftAudioSatellite, false)
-  assert.equal(res.showRightOrcaSatellite, false)
-  assert.equal(res.orcaLiveCapsuleActive, false)
-  assert.equal(res.satelliteSpanLeftPx, 0)
-  assert.equal(res.satelliteSpanRightPx, 0)
+  assert.equal(res.showInlineAudioEqualizer, false)
+  assert.equal(res.showInlineOrcaBot, false)
+  assert.equal('showLeftAudioSatellite' in res, false)
+  assert.equal('showRightOrcaSatellite' in res, false)
 }
 
-// 4b. Orca 工作中 + 播放音频 + 前台站点：双侧分裂 + 蓝青底缘扫光 + Orca 主胶囊让位 + 站点芯片
+// 4b. Orca 工作中 + 播放音频 + 前台站点：胶囊内紧凑声波 + 紧凑眨眼小机器人（不遮挡遥测）+ 站点出口 + 蓝青底缘扫光
 {
   const res = resolveLivingState({
     ...baseInput,
@@ -164,16 +174,13 @@ const baseInput = {
       availableTargets: ['鹿', '三毛', 'DIRECT']
     }
   })
-  assert.equal(res.showLeftAudioSatellite, true)
-  assert.equal(res.showRightOrcaSatellite, true)
-  assert.equal(res.showSharedBot, true)
-  assert.equal(res.orcaLiveCapsuleActive, true)
+  assert.equal(res.showInlineAudioEqualizer, true)
+  assert.equal(res.showInlineOrcaBot, true)
   assert.equal(res.showSiteExitChip, true)
   assert.equal(res.rimGlowMode, 'working')
-  assert.ok(res.satelliteSpanLeftPx > 40 && res.satelliteSpanRightPx > 40)
 }
 
-// 4c. 瞬态音量回执期间：自动暂隐底缘余光与侧翼（彻底避免冷暖混色）
+// 4c. 瞬态音量 / 复制回执期间：自动暂隐底缘余光与胶囊内微图标（彻底避免冷暖混色与拥挤）
 {
   const res = resolveLivingState({
     ...baseInput,
@@ -188,11 +195,11 @@ const baseInput = {
       label: '等你拍板',
       tooltip: 'waiting'
     },
-    livingReceipt: { kind: 'volume', key: 'volume', volume: 68, muted: false }
+    livingReceipt: { kind: 'copy', key: 'copy-1', charCount: 24, isUrl: false, preview: '测试复制文本', lockedWidth: 220 }
   })
   assert.equal(res.rimGlowMode, 'none', '瞬态回执期间必须暂隐底缘余光防冷暖混色')
-  assert.equal(res.showLeftAudioSatellite, false)
-  assert.equal(res.showRightOrcaSatellite, false)
+  assert.equal(res.showInlineAudioEqualizer, false)
+  assert.equal(res.showInlineOrcaBot, false)
 }
 
 // 4d. 高速下载 >= 5MB/s 触发青绿流光；Orca 等你拍板优先琥珀脉冲
@@ -217,7 +224,7 @@ const baseInput = {
   assert.equal(wait.rimGlowMode, 'amber')
 }
 
-// 4e. Orca 速览微卡展开时：两侧圆岛吸回，共享机器人保持可见以直飞标题位
+// 4e. Orca 速览微卡展开时：暂隐底缘余光与胶囊内声波，保持卡片纯净
 {
   const card = resolveLivingState({
     ...baseInput,
@@ -234,9 +241,8 @@ const baseInput = {
       tooltip: ''
     }
   })
-  assert.equal(card.showLeftAudioSatellite, false)
-  assert.equal(card.showRightOrcaSatellite, false)
-  assert.equal(card.showSharedBot, true, '速览微卡展开时共享元素机器人必须保持可见')
+  assert.equal(card.showInlineAudioEqualizer, false)
+  assert.equal(card.showInlineOrcaBot, false)
   assert.equal(card.rimGlowMode, 'none')
 }
 
@@ -254,4 +260,4 @@ const baseInput = {
   assert.equal(next1, '三毛')
 }
 
-console.log('通过：Apple 弹簧物理、对数橡皮筋、滚轮槽不变量与四维日常生命感优先级仲裁全部通过')
+console.log('通过：无外置小圆球、Apple 弹簧与橡皮筋、滚轮槽、复制锁宽与四维日常生命感仲裁全部通过')

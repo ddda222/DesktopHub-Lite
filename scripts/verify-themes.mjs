@@ -1372,7 +1372,7 @@ const VIEW_DEFINITIONS = [
   },
   {
     id: '03b-collapsed-living-split',
-    title: '03b 收起态 · 四维生命感（两侧液态小圆岛 + Orca 实时活动 + 站点出口）',
+    title: '03b 收起态 · 胶囊内声波 + 紧凑 Orca 机器人（保留 CPU/内存遥测）+ 站点出口',
     selector: '.island-hit-area',
     prepare: async (cdp) => {
       await setKeepOpenCheckbox(cdp, false)
@@ -1382,11 +1382,20 @@ const VIEW_DEFINITIONS = [
         hub.state.ui.islandShape = 'floating'
         hub.state.ui.islandExpanded = false
         hub.state.ui.islandAppearance.keepCapsuleVisible = true
+        hub.state.ui.islandAppearance.telemetryMode = 'always'
         hub.state.capsuleReceipt = null
         hub.livingMotion?.setLivingPreview({
           audioPlaying: true,
           audioMuted: false,
           orcaQuickCardOpen: false,
+          telemetry: {
+            netState: 'ready',
+            downBps: 128000,
+            upBps: 42000,
+            cpuPercent: 28,
+            gpuPercent: 12,
+            memoryPercent: 52
+          },
           orcaStatus: {
             enabled: true,
             running: true,
@@ -1394,7 +1403,7 @@ const VIEW_DEFINITIONS = [
             blockedCount: 0,
             waitingCount: 0,
             phase: 'working',
-            label: 'Orca 跑着 2 项',
+            label: 'Orca 思考中·2',
             tooltip: 'DesktopHub-Lite · 后台构建'
           },
           activeSiteExit: {
@@ -1413,7 +1422,7 @@ const VIEW_DEFINITIONS = [
   },
   {
     id: '03c-collapsed-orca-quick-card',
-    title: '03c 收起态 · Orca 任务速览微卡（共享元素机器人 + 操作按钮）',
+    title: '03c 收起态 · Orca 任务速览微卡（内嵌机器人图标 + 操作按钮）',
     selector: '.island-hit-area',
     prepare: async (cdp) => {
       await setKeepOpenCheckbox(cdp, false)
@@ -1423,6 +1432,7 @@ const VIEW_DEFINITIONS = [
         hub.state.ui.islandShape = 'floating'
         hub.state.ui.islandExpanded = false
         hub.state.ui.islandAppearance.keepCapsuleVisible = true
+        hub.state.ui.islandAppearance.telemetryMode = 'smart'
         hub.state.capsuleReceipt = null
         hub.livingMotion?.setLivingPreview({
           audioPlaying: false,
@@ -2351,73 +2361,91 @@ async function main() {
           }
         }
 
-        // 生命感防回归硬断言 2：双侧液态分裂（含 notch 形态）尺寸防爆、共享机器人零滞后、crystal-dark 小圆岛必为深色玻璃底
+        // 生命感防回归硬断言 2：零外置小圆球 + 胶囊内紧凑声波无溢出 + Ctrl+C 复制锁宽不跳动（<= 1px）+ notch 收敛不爆框
         if (view.id === '03b-collapsed-living-split') {
-          await sleep(420)
-          const splitCheck = await cdp.evalJs(`(async () => {
+          await sleep(320)
+          const inlineCheck = await cdp.evalJs(`(async () => {
             const issues = []
             const island = document.querySelector('.island')
             if (!island) return [{ kind: 'missing-island' }]
             const r = island.getBoundingClientRect()
-            if (r.height > 44 || r.width > 620) {
-              issues.push({ kind: 'floating-split-shell-exploded', width: Math.round(r.width), height: Math.round(r.height) })
+            if (r.height > 44 || r.width > 760) {
+              issues.push({ kind: 'floating-inline-shell-exploded', width: Math.round(r.width), height: Math.round(r.height) })
             }
-            const rightSat = document.querySelector('.living-sat-orca')
-            const sharedBot = document.querySelector('.living-shared-bot')
-            if (rightSat && sharedBot) {
-              const sr = rightSat.getBoundingClientRect()
-              const br = sharedBot.getBoundingClientRect()
-              const dx = Math.abs((br.left + br.width / 2) - (sr.left + sr.width / 2))
-              const dy = Math.abs((br.top + br.height / 2) - (sr.top + sr.height / 2))
-              if (dx > 2.5 || dy > 2.5) {
-                issues.push({ kind: 'shared-bot-satellite-lag', dx: Number(dx.toFixed(2)), dy: Number(dy.toFixed(2)) })
+            // 1. 断言绝不渲染任何外置分裂小圆球或独立飞行机器人
+            const externalSats = document.querySelectorAll('.living-sat, .living-satellites-layer, .living-shared-bot')
+            if (externalSats.length > 0) {
+              issues.push({ kind: 'unexpected-external-satellite-dom', count: externalSats.length })
+            }
+            // 2. 断言主胶囊内部紧凑声波小图标、紧凑 Orca 小机器人与原有 CPU/内存遥测三者共存且无溢出，绝不出现「跑着」遮挡文案
+            const eqBtn = island.querySelector('.living-inline-eq-btn')
+            if (!eqBtn) {
+              issues.push({ kind: 'missing-inline-audio-eq' })
+            } else {
+              const er = eqBtn.getBoundingClientRect()
+              if (er.width < 12 || er.height < 12 || er.left < r.left - 1 || er.right > r.right + 1 || er.top < r.top - 1 || er.bottom > r.bottom + 1) {
+                issues.push({ kind: 'inline-audio-eq-out-of-bounds', eq: { w: Math.round(er.width), h: Math.round(er.height) }, island: { w: Math.round(r.width), h: Math.round(r.height) } })
               }
             }
-            if (${JSON.stringify(spec.id)} === 'crystal-dark') {
-              for (const sel of ['.living-sat-audio', '.living-sat-orca']) {
-                const sat = document.querySelector(sel)
-                if (!sat) {
-                  issues.push({ kind: 'missing-crystal-dark-satellite', selector: sel })
-                  continue
-                }
-                const bg = getComputedStyle(sat).backgroundColor
-                const m = bg.match(/rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i)
-                if (!m) {
-                  issues.push({ kind: 'unparsed-satellite-bg', selector: sel, bg })
-                } else {
-                  const luma = (0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3])) / 255
-                  if (luma >= 0.22) {
-                    issues.push({ kind: 'crystal-dark-satellite-too-bright', selector: sel, bg, luma: Number(luma.toFixed(3)) })
-                  }
-                }
+            const orcaBtn = island.querySelector('.living-inline-orca-btn')
+            if (!orcaBtn) {
+              issues.push({ kind: 'missing-inline-orca-bot' })
+            } else {
+              const obr = orcaBtn.getBoundingClientRect()
+              if (obr.width < 14 || obr.height < 14 || obr.left < r.left - 1 || obr.right > r.right + 1) {
+                issues.push({ kind: 'inline-orca-bot-out-of-bounds', bot: { w: Math.round(obr.width), h: Math.round(obr.height) } })
               }
             }
-            // 同场验证 notch 形态下分裂收敛后外壳亦不爆框
+            const telWrap = island.querySelector('.telemetry-readout-wrap')
+            if (!telWrap || telWrap.getBoundingClientRect().width < 30) {
+              issues.push({ kind: 'telemetry-hidden-during-orca-working' })
+            }
+            const capsuleText = island.querySelector('.capsule-text')?.textContent || ''
+            if (capsuleText.includes('跑着')) {
+              issues.push({ kind: 'forbidden-orca-running-text-in-capsule', text: capsuleText })
+            }
+            // 3. 断言 Ctrl+C 复制回执触发前后主胶囊宽度变化 <= 1px（锁定宽度不跳动），且复制图标与文案清晰无水平溢出
+            const widthBeforeCopy = island.getBoundingClientRect().width
+            window.__hub.livingMotion?.triggerCopyReceipt('流体物理与复制锁宽回执测试文案，验证截断与零跳动')
+            await new Promise(res => setTimeout(res, 260))
+            const afterRect = island.getBoundingClientRect()
+            const copyDelta = Math.abs(afterRect.width - widthBeforeCopy)
+            if (copyDelta > 1.5) {
+              issues.push({ kind: 'copy-receipt-width-changed', before: Number(widthBeforeCopy.toFixed(1)), after: Number(afterRect.width.toFixed(1)), delta: Number(copyDelta.toFixed(1)) })
+            }
+            const copyRow = island.querySelector('.living-receipt-row.kind-copy')
+            if (!copyRow) {
+              issues.push({ kind: 'missing-copy-receipt-row' })
+            } else {
+              const cr = copyRow.getBoundingClientRect()
+              if (cr.right > afterRect.right + 1.5 || cr.left < afterRect.left - 1.5) {
+                issues.push({ kind: 'copy-receipt-overflow-island', rowWidth: Math.round(cr.width), islandWidth: Math.round(afterRect.width) })
+              }
+            }
+            window.__hub.livingMotion?.clearLivingReceipt?.()
+            await new Promise(res => setTimeout(res, 120))
+            // 4. 同场验证 notch 形态下亦不爆框
             window.__hub.state.ui.islandShape = 'notch'
-            await new Promise(res => setTimeout(res, 380))
+            await new Promise(res => setTimeout(res, 320))
             const nr = island.getBoundingClientRect()
-            if (nr.height > 44 || nr.width > 620) {
-              issues.push({ kind: 'notch-split-shell-exploded', width: Math.round(nr.width), height: Math.round(nr.height) })
+            if (nr.height > 44 || nr.width > 760) {
+              issues.push({ kind: 'notch-inline-shell-exploded', width: Math.round(nr.width), height: Math.round(nr.height) })
             }
             window.__hub.state.ui.islandShape = 'floating'
-            await new Promise(res => setTimeout(res, 160))
+            await new Promise(res => setTimeout(res, 140))
             return issues
           })()`)
-          if (Array.isArray(splitCheck) && splitCheck.length) {
-            for (const item of splitCheck) {
-              if (item.kind === 'crystal-dark-satellite-too-bright') {
-                combinedAudit.contrastIssues.push({ subview: 'living-split', ...item })
-              } else {
-                combinedAudit.geometryIssues.push({ subview: 'living-split', ...item })
-              }
+          if (Array.isArray(inlineCheck) && inlineCheck.length) {
+            for (const item of inlineCheck) {
+              combinedAudit.geometryIssues.push({ subview: 'living-inline', ...item })
             }
             combinedAudit.ok = false
           }
         }
 
-        // 生命感防回归硬断言 3：OrcaQuickCard 展开时外壳高度 >= 100px、微卡真实可见不遭裁切、共享机器人垂直对齐标题中心
+        // 生命感防回归硬断言 3：OrcaQuickCard 展开时外壳高度 >= 100px、微卡真实可见不遭裁切、标题内嵌机器人对齐
         if (view.id === '03c-collapsed-orca-quick-card') {
-          await sleep(420)
+          await sleep(360)
           const cardCheck = await cdp.evalJs(`(() => {
             const issues = []
             const island = document.querySelector('.island')
@@ -2437,10 +2465,12 @@ async function main() {
               })
             }
             const titleEl = card.querySelector('.orca-quick-title')
-            const sharedBot = document.querySelector('.living-shared-bot')
-            if (titleEl && sharedBot) {
+            const botIcon = titleEl?.querySelector('.morph-icon-slot')
+            if (!titleEl || !botIcon) {
+              issues.push({ kind: 'missing-orca-quick-card-inline-bot' })
+            } else {
               const tr = titleEl.getBoundingClientRect()
-              const br = sharedBot.getBoundingClientRect()
+              const br = botIcon.getBoundingClientRect()
               const dy = Math.abs((br.top + br.height / 2) - (tr.top + tr.height / 2))
               if (dy > 2.0) {
                 issues.push({ kind: 'orca-quick-card-bot-misaligned', dy: Number(dy.toFixed(2)) })

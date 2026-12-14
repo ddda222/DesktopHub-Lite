@@ -60,7 +60,6 @@ import { resolveLivingState, type ActiveSiteExitContext, type LivingReceipt } fr
 import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph.vue'
-import IslandLivingSatellites from './components/IslandLivingSatellites.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
 import OrcaQuickCard from './components/OrcaQuickCard.vue'
@@ -118,8 +117,6 @@ const element = ref<HTMLElement | null>(null)
 const viewport = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const topShellEl = ref<HTMLElement | null>(null)
-const leftSatEl = ref<HTMLElement | null>(null)
-const rightSatEl = ref<HTMLElement | null>(null)
 const splitBridgeEl = ref<HTMLElement | null>(null)
 const cardShellEl = ref<HTMLElement | null>(null)
 const attentionEl = ref<HTMLElement | null>(null)
@@ -421,7 +418,7 @@ const capsule = useCapsuleTelemetry({
   motionReduced, geometryMoving, previewFeedback: () => props.previewFeedback, previewTelemetry: () => props.previewTelemetry,
   previewOrcaStatus: () => props.previewOrcaStatus,
   previewPeripherals: () => props.previewPeripherals,
-  isOrcaSatelliteActive: () => Boolean(livingState.value.showRightOrcaSatellite || orcaQuickCardOpen.value),
+  isOrcaSatelliteActive: () => Boolean(livingState.value.showInlineOrcaBot || orcaQuickCardOpen.value),
   isDisposed: () => disposed
 })
 
@@ -560,8 +557,7 @@ const livingState = computed(() =>
     orcaStatus: capsule.orcaStatus.value,
     pendingPromptCount: pendingPromptCount.value,
     downBps: Math.max(capsule.telemetrySample.value?.downBps ?? 0, previewDownloadBps.value),
-    activeSiteExit: activeSiteExit.value,
-    scale: state.ui.islandAppearance.scale / 100
+    activeSiteExit: activeSiteExit.value
   })
 )
 
@@ -596,9 +592,7 @@ const isRailLayout = computed(() => islandNavLayout.value === 'rail')
 
 const livingMotion = useIslandLivingMotion({
   isDesktop,
-  elementEl: element,
   panelEl: panel,
-  variant,
   expanded,
   tucked,
   barWindowVisible,
@@ -613,12 +607,7 @@ const livingMotion = useIslandLivingMotion({
   previewDownloadBps,
   livingState,
   orcaStatus: capsule.orcaStatus,
-  scale: layout.scale,
-  topShellWidth: baseTopShellWidth,
-  topShellHeight: layout.topShellHeight,
-  isNotch,
-  isSplit,
-  notchAnchor,
+  getCurrentCapsuleWidth: () => layout.visibleWidth.value,
   onRequestQueueGeometry: () => { geometryApi?.queueGeometry() },
   onOpenRoutingPanel: () => {
     void selectIslandPage('routing', false)
@@ -886,9 +875,7 @@ const geometry = useIslandGeometry({
   expand: interaction.expand,
   resetDismissStateAfterMotion: interaction.resetDismissStateAfterMotion,
   clearDismissVisual: interaction.clearDismissVisual,
-  isContextMenuOpen: () => ctx.contextMenu.value.open,
-  leftSatEl,
-  rightSatEl
+  isContextMenuOpen: () => ctx.contextMenu.value.open
 })
 geometryApi = geometry
 const { splitCardVisible } = geometry
@@ -1193,37 +1180,6 @@ onBeforeUnmount(() => {
         <span v-if="pulse.hasHairlinePulseDot.value" class="tuck-pulse-dot" :class="pulse.silentPulseBadge.value ? `tone-${pulse.silentPulseBadge.value.tone}` : 'tone-success'" aria-hidden="true" />
       </button>
 
-      <IslandLivingSatellites
-        :show-left="livingMotion.living.value.showLeftAudioSatellite"
-        :show-right="livingMotion.living.value.showRightOrcaSatellite"
-        :show-shared-bot="livingMotion.living.value.showSharedBot"
-        :left-sep="livingMotion.leftSep.value"
-        :right-sep="livingMotion.rightSep.value"
-        :shift-x="livingMotion.shiftX.value"
-        :bot-x="livingMotion.botX.value"
-        :bot-y="livingMotion.botY.value"
-        :bot-opacity="livingMotion.botOpacity.value"
-        :eq-scales="livingMotion.eqScales.value"
-        :audio-muted="livingMotion.audioMuted.value"
-        :orca-waiting="livingMotion.living.value.orcaWaiting"
-        :orca-count="livingMotion.living.value.orcaCount"
-        :orca-quick-card-open="livingMotion.orcaQuickCardOpen.value"
-        :top-shell-width="topShellWidth"
-        :scale="layout.scale.value"
-        :is-notch="isNotch"
-        :is-split="isSplit"
-        :is-crystal="isCrystal"
-        :crystal-tone="crystalTopBackdropTone"
-        :anchor="notchAnchor"
-        :reduced="motionReduced"
-        :bind-left-sat-el="el => (leftSatEl = el)"
-        :bind-right-sat-el="el => (rightSatEl = el)"
-        @toggle-mute="livingMotion.handleToggleAudioMute"
-        @toggle-orca-card="livingMotion.toggleOrcaQuickCard"
-        @orca-sat-hover-enter="hoveringQuickAction = true; interaction.cancelHover(); livingMotion.onOrcaSatHoverEnter()"
-        @orca-sat-hover-leave="hoveringQuickAction = false; livingMotion.onOrcaSatHoverLeave()"
-      />
-
       <div
         ref="panel"
         class="island solid-surface"
@@ -1428,12 +1384,14 @@ onBeforeUnmount(() => {
             :living-receipt="livingMotion.livingReceipt.value"
             :volume-fill-percent="livingMotion.volFill.value"
             :volume-percent-text="livingMotion.volumePercentText.value"
-            :orca-live-capsule-active="livingMotion.living.value.orcaLiveCapsuleActive"
+            :show-inline-orca-bot="livingMotion.living.value.showInlineOrcaBot"
             :orca-waiting="livingMotion.living.value.orcaWaiting"
             :orca-count="livingMotion.living.value.orcaCount"
-            :orca-stopwatch-text="livingMotion.orcaStopwatchText.value"
             :show-site-exit-chip="livingMotion.living.value.showSiteExitChip"
             :active-site-exit="livingMotion.activeSiteExit.value"
+            :show-inline-audio-equalizer="livingMotion.living.value.showInlineAudioEqualizer"
+            :audio-muted="livingMotion.audioMuted.value"
+            :eq-scales="livingMotion.eqScales.value"
             :rim-glow-mode="livingMotion.living.value.rimGlowMode"
             :pill-transition="layout.pillTransition.value" :action-tap-pose="layout.actionTapPose.value"
             :bind-capsule-text-el="el => (capsuleTextEl = el)"
@@ -1452,6 +1410,7 @@ onBeforeUnmount(() => {
             @volume-track-pointer-down="hoveringQuickAction = true; interaction.cancelHover(); livingMotion.onVolumeTrackPointerDown($event)"
             @volume-track-pointer-move="livingMotion.onVolumeTrackPointerMove($event)"
             @volume-track-pointer-up="hoveringQuickAction = false; livingMotion.onVolumeTrackPointerUp($event)"
+            @toggle-audio-mute="livingMotion.handleToggleAudioMute"
             @cycle-site-exit="livingMotion.handleCycleSiteExit"
             @open-orca-quick-card="livingMotion.toggleOrcaQuickCard"
           />

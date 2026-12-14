@@ -431,11 +431,13 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (tucked.value) return tuckedWidth.value
     const orcaRingExtra = showOrcaAccountRing.value ? 60 * scale.value : 0
     const siteExitExtra = livingState?.value.showSiteExitChip ? 94 * scale.value : 0
+    const inlineAudioExtra = livingState?.value.showInlineAudioEqualizer ? 28 * scale.value : 0
+    const inlineOrcaExtra = livingState?.value.showInlineOrcaBot ? 28 * scale.value : 0
     const badgeExtra = showQuickOcr.value
       ? 172 * scale.value
       : showQuickCode.value
         ? 124 * scale.value
-        : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra + siteExitExtra
+        : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra + siteExitExtra + inlineAudioExtra + inlineOrcaExtra
     // 快捷操作条 / Orca 双账号切号微卡 / Orca 速览微卡 / 收起态水平右键菜单的宽度下限（低缩放下不低于紧凑菜单真实像素宽 + 安全边距）。
     const ctxMenuFloor = isContextMenuOpen?.()
       ? Math.max(COMPACT_CONTEXT_MENU_MIN_WIDTH, Math.round(COMPACT_CONTEXT_MENU_MIN_WIDTH * scale.value))
@@ -444,9 +446,21 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const menuFloor = Math.max(orcaAccountCardOpen.value ? 344 * scale.value : 0, quickCardFloor, ctxMenuFloor)
     const centerExtra = wingCompensation.value.totalExtraWidthPx
 
-    // 四维日常生命感：收起态原地瞬态微回执精准宽度自适应
+    // 四维日常生命感：收起态原地瞬态微回执精准宽度控制（复制回执严格锁定当前主胶囊宽度不跳动，兼容 4 项遥测宽胶囊）
     const activeLivingReceipt = livingReceipt?.value ?? null
     if (activeLivingReceipt) {
+      if (activeLivingReceipt.kind === 'copy') {
+        const locked =
+          typeof activeLivingReceipt.lockedWidth === 'number' &&
+          Number.isFinite(activeLivingReceipt.lockedWidth) &&
+          activeLivingReceipt.lockedWidth > 0
+            ? activeLivingReceipt.lockedWidth
+            : lastRestingCapsuleWidth.value
+        if (locked > 0) {
+          const copyCapMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(700 * scale.value)))
+          return ceilEven(Math.min(copyCapMax, Math.max(menuFloor, Math.round(locked))))
+        }
+      }
       const capMax = Math.min(availableWidth.value - 24, expandedInner, Math.round(440 * scale.value))
       let receiptNeeded = 276 * scale.value
       if (activeLivingReceipt.kind === 'volume') {
@@ -462,13 +476,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         receiptNeeded = Math.min(368, 138 + textChars * 10) * scale.value
       }
       return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(receiptNeeded))))
-    }
-
-    // 四维日常生命感：Orca 忙碌实时读数（「Orca 跑着 N 项 01:42」/「等你拍板 · N 项」）替代普通遥测，保持胶囊修长克制
-    if (livingState?.value.orcaLiveCapsuleActive) {
-      const baseLive = (variant.value === 'standard' ? 174 : variant.value === 'telemetry' ? 190 : 212) * scale.value
-      const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(540 * scale.value)))
-      return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(baseLive + badgeExtra + centerExtra))))
     }
     if (capsuleStatus.value.kind === 'question' && questionCapsulePrompt.value) {
       const variantExtra = variant.value === 'standard' ? 96 : variant.value === 'telemetry' ? 108 : 138
@@ -757,24 +764,16 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     return Math.min(availableWidth.value, Math.ceil(expandedWidth.value + maxEars.earLeft + maxEars.earRight))
   })
   const bounds = computed(() => {
-    const sat = !expanded.value && !tucked.value && livingState
-      ? { left: livingState.value.satelliteSpanLeftPx, right: livingState.value.satelliteSpanRightPx }
-      : { left: 0, right: 0 }
-    // 居中停靠时左右对称留出最大侧翼宽度，保证主胶囊始终绝对居中且左右小圆岛 0px 裁切；
-    // 左/右停靠时两翼集中在内侧一端，直接累加总宽度。
-    const satExtraW = notchAnchor.value === 'center'
-      ? Math.max(sat.left, sat.right) * 2
-      : sat.left + sat.right
     if (isFloating.value) {
       return {
-        width: Math.max(140, ceilEven((expanded.value ? expandedWidth.value : visibleWidth.value + (tucked.value ? 0 : 4)) + satExtraW)),
+        width: Math.max(140, ceilEven(expanded.value ? expandedWidth.value : visibleWidth.value + (tucked.value ? 0 : 4))),
         // 展开态与收起态共用 2px 顶部边距，底部保留 14px 余量以容纳弹性微过冲，开合零上下跳动。
         height: Math.max(14, Math.ceil(visibleHeight.value) + (expanded.value ? 16 : tucked.value ? 0 : 4))
       }
     }
     const outerW = Math.max(topShellWidth.value, isSplit.value && expanded.value ? splitCardWidth.value : 0)
     return {
-      width: Math.max(140, ceilEven(outerW + (tucked.value ? 0 : 4) + satExtraW)),
+      width: Math.max(140, ceilEven(outerW + (tucked.value ? 0 : 4))),
       height: Math.max(14, Math.ceil(totalVisibleHeight.value) + (expanded.value ? 14 : tucked.value ? 0 : 4))
     }
   })

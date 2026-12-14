@@ -14,6 +14,7 @@ import type { OrcaStatusSnapshot } from '@/lib/desktop/desktop'
 import type { GsapTransitionSpec } from '@/lib/motionPresets'
 import type { OrcaActivityRecord } from '../orcaActivity'
 import type { ApprovalCard } from '../useApprovals'
+import MorphIconSwap from './MorphIconSwap.vue'
 import OdometerText from './OdometerText.vue'
 
 const props = defineProps<{
@@ -119,6 +120,13 @@ function handleRowAction(action: 'question' | 'focus' | 'activity'): void {
     >
       <div class="orca-quick-hd">
         <span class="orca-quick-title">
+          <MorphIconSwap
+            kind="bot"
+            :waiting="orcaWaiting"
+            :size="20"
+            bare
+            :reduced="motionReduced"
+          />
           <span>{{ headline }}</span>
           <span v-if="!orcaWaiting" class="orca-quick-timer">
             <OdometerText :value="stopwatchText" :reduced="motionReduced" />
@@ -191,8 +199,7 @@ function handleRowAction(action: 'question' | 'focus' | 'activity'): void {
 .orca-quick-title {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding-left: 24px;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
   color: var(--text);

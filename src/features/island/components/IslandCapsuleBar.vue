@@ -78,14 +78,17 @@ const props = defineProps<{
   volumeFillPercent?: number
   /** 音量等宽滚轮显示字符串（如 64%） */
   volumePercentText?: string
-  /** 是否处于 Orca 实时活动胶囊让位态（显示跑着 N 项 + 秒表，或等你拍板） */
-  orcaLiveCapsuleActive?: boolean
+  /** 主胶囊内紧凑眨眼 Orca 小机器人图标（不遮挡原有 CPU/GPU/内存遥测，点击展开任务速览微卡） */
+  showInlineOrcaBot?: boolean
   orcaWaiting?: boolean
   orcaCount?: number
-  orcaStopwatchText?: string
   /** 浏览器重点站点出口标签（联动 FlClash 分流） */
   showSiteExitChip?: boolean
   activeSiteExit?: ActiveSiteExitContext | null
+  /** 主胶囊内紧凑 4 柱音频声波小图标 */
+  showInlineAudioEqualizer?: boolean
+  audioMuted?: boolean
+  eqScales?: readonly [number, number, number, number]
   /** 底缘余光模式 */
   rimGlowMode?: RimGlowMode
 }>()
@@ -107,6 +110,7 @@ const emit = defineEmits<{
   volumeTrackPointerDown: [event: PointerEvent]
   volumeTrackPointerMove: [event: PointerEvent]
   volumeTrackPointerUp: [event: PointerEvent]
+  toggleAudioMute: []
   cycleSiteExit: []
   openOrcaQuickCard: []
 }>()
@@ -362,10 +366,39 @@ onBeforeUnmount(() => {
         :class="{
           feedback: !expanded && (isNoticeStatus || Boolean(livingReceipt)),
           'is-transient': !expanded && (capsuleStatus.kind === 'quick-ocr' || capsuleStatus.kind === 'feedback' || Boolean(livingReceipt)),
+          'is-copy-locked': !expanded && livingReceipt?.kind === 'copy',
           'is-liquid-charge-hidden': !expanded && liquidChargeActive
         }"
         aria-hidden="true"
       >
+        <!-- 主胶囊内紧凑 4 柱动态声波图标：播放音频时平滑浮现，点击静音，停播 ~2.5s 自动收回 -->
+        <GsapPresence
+          :initial="motionReduced ? false : { opacity: 0, scale: 0.72 }"
+          :animate="{ opacity: 1, scale: 1 }"
+          :exit="motionReduced ? { opacity: 0 } : { opacity: 0, scale: 0.72 }"
+          :transition="pillTransition"
+        >
+          <button
+            v-if="!expanded && !livingReceipt && showInlineAudioEqualizer"
+            key="inline-audio-eq"
+            type="button"
+            class="living-inline-eq-btn"
+            :class="{ 'is-muted': audioMuted }"
+            :title="audioMuted ? '已静音 · 点击恢复系统声音' : '正在播放音频 · 点击快速静音'"
+            :aria-label="audioMuted ? '恢复系统音量' : '快速静音'"
+            @pointerdown.stop
+            @click.stop="emit('toggleAudioMute')"
+          >
+            <span class="living-inline-eq" :class="{ 'is-muted': audioMuted }" aria-hidden="true">
+              <span
+                v-for="(sc, idx) in (eqScales ?? [0.35, 0.72, 0.54, 0.42])"
+                :key="idx"
+                class="living-inline-eq-col"
+                :style="{ transform: `scaleY(${sc.toFixed(3)})` }"
+              />
+            </span>
+          </button>
+        </GsapPresence>
         <span v-if="telemetry && !expanded && !livingReceipt" class="telemetry-led" :class="capsuleStatus.kind" />
         <span v-else-if="variant === 'mecha' && !expanded && !livingReceipt" class="mecha-badge">U·06</span>
         <span v-else-if="variant === 'pixel' && !expanded && !livingReceipt" class="pixel-hp">♥HP</span>
@@ -415,7 +448,12 @@ onBeforeUnmount(() => {
             <span class="living-receipt-main">
               {{ livingReceipt.isUrl ? '已复制链接' : `已复制 · ${livingReceipt.charCount} 字` }}
             </span>
-            <span v-if="livingReceipt.preview" class="living-receipt-sub">“{{ livingReceipt.preview }}”</span>
+            <span
+              v-if="livingReceipt.preview && (!livingReceipt.lockedWidth || livingReceipt.lockedWidth >= 188)"
+              class="living-receipt-sub"
+            >
+              “{{ livingReceipt.preview }}”
+            </span>
           </template>
           <template v-else-if="livingReceipt.kind === 'route'">
             <MorphIconSwap kind="route" :size="20" :reduced="motionReduced" />
@@ -431,22 +469,6 @@ onBeforeUnmount(() => {
             <MorphIconSwap kind="peripheral" :size="20" :reduced="motionReduced" />
             <span class="living-receipt-main">{{ livingReceipt.title }}</span>
             <span v-if="livingReceipt.subtitle" class="living-receipt-sub">{{ livingReceipt.subtitle }}</span>
-          </template>
-        </span>
-        <!-- 四维日常生命感：Orca 实时活动主胶囊读数（普通 CPU/内存自动让位防撑胖胶囊） -->
-        <span
-          v-else-if="!expanded && orcaLiveCapsuleActive"
-          class="living-orca-row"
-          :class="{ 'is-waiting': orcaWaiting }"
-          @pointerdown.stop
-          @click.stop="emit('openOrcaQuickCard')"
-        >
-          <span v-if="orcaWaiting" class="living-orca-waiting">等你拍板 · {{ orcaCount || 1 }} 项</span>
-          <template v-else>
-            <span class="living-orca-working">Orca 跑着 {{ orcaCount || 1 }} 项</span>
-            <span class="living-orca-timer">
-              <OdometerText :value="orcaStopwatchText || '00:00'" :reduced="motionReduced" />
-            </span>
           </template>
         </span>
         <span
@@ -518,6 +540,25 @@ onBeforeUnmount(() => {
             <span v-if="runTaskStage === 'running' && runPercentText" class="capsule-pct">{{ runPercentText }}</span>
           </template>
         </span>
+        <!-- 主胶囊内紧凑动态 Orca 小机器人图标：与 CPU/GPU/内存遥测和平共存绝不遮挡，点击展开速览微卡 -->
+        <button
+          v-if="!expanded && !livingReceipt && showInlineOrcaBot"
+          type="button"
+          class="living-inline-orca-btn"
+          :class="{ 'is-waiting': orcaWaiting }"
+          :title="orcaWaiting ? `Orca 等你拍板 (${orcaCount || 1}) · 点击展开任务速览` : `Orca 正在后台运行 (${orcaCount || 1}) · 点击展开任务速览`"
+          :aria-label="orcaWaiting ? 'Orca 等待确认，点击展开任务速览' : 'Orca 后台运行中，点击展开任务速览'"
+          @pointerdown.stop
+          @click.stop="emit('openOrcaQuickCard')"
+        >
+          <MorphIconSwap
+            kind="bot"
+            :waiting="orcaWaiting"
+            :size="18"
+            bare
+            :reduced="motionReduced"
+          />
+        </button>
         <!-- 浏览器重点站点出口轻标签（联动 FlClash 分流，点击快捷切出口并弹路径绘制回执） -->
         <button
           v-if="!expanded && !livingReceipt && showSiteExitChip && activeSiteExit"
@@ -720,13 +761,69 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 四维日常生命感：原地微回执、横向音量轨道、Orca 实时行与站点出口轻标签 */
+/* 四维日常生命感：原地微回执、复制锁宽弹性截断、胶囊内紧凑声波图标、Orca 实时行与站点出口轻标签 */
+.capsule-text.is-copy-locked {
+  max-width: calc(100% - 8px);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.living-inline-eq-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--fill-1);
+  border: 1px solid var(--line);
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease-out;
+}
+
+.living-inline-eq-btn:hover {
+  background: var(--fill-2);
+  border-color: var(--line-strong);
+}
+
+.living-inline-eq-btn:active {
+  transform: scale(0.94);
+}
+
+.living-inline-eq {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+
+.living-inline-eq-col {
+  width: 2px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--success, #34d399);
+  transform-origin: center;
+  will-change: transform;
+}
+
+.living-inline-eq.is-muted .living-inline-eq-col {
+  background: var(--text-3, #94a3b8);
+}
+
 .living-receipt-row {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
+}
+
+.living-receipt-row.kind-copy {
+  overflow: hidden;
+  justify-content: center;
 }
 
 .living-receipt-main {
@@ -734,15 +831,25 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .living-receipt-sub {
   font-size: 11px;
   color: var(--text-2);
   white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 148px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.living-receipt-row.kind-copy .living-receipt-sub {
+  max-width: none;
 }
 
 .living-receipt-val {
@@ -780,30 +887,33 @@ onBeforeUnmount(() => {
   background: var(--text-3, #64748b);
 }
 
-.living-orca-row {
+.living-inline-orca-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  white-space: nowrap;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--fill-1);
+  border: 1px solid var(--line);
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease-out;
 }
 
-.living-orca-working {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text);
+.living-inline-orca-btn:hover {
+  background: var(--fill-2);
+  border-color: var(--accent, var(--line-strong));
 }
 
-.living-orca-timer {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--accent-ink, var(--accent));
+.living-inline-orca-btn:active {
+  transform: scale(0.94);
 }
 
-.living-orca-waiting {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--warning);
+.living-inline-orca-btn.is-waiting {
+  background: var(--warning-weak);
+  border-color: color-mix(in srgb, var(--warning) 48%, transparent);
 }
 
 .living-site-chip {

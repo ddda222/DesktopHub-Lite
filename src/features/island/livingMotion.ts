@@ -1,21 +1,20 @@
 /**
- * 灵动岛日常生命感（Living Motion）纯状态仲裁、优先级裁决与几何预算模块。
+ * 灵动岛日常生命感（Living Motion）纯状态仲裁、优先级裁决与复制宽度锁定模块。
  *
  * 设计要点：
- * - 统一仲裁收起态四维日常体验（实时活动 Orca / 场景自适应声波与站点出口 / 原地瞬态微回执 / 底缘余光）；
- * - 严格守护现有高优先级状态（待审批、待回答提问、拖入投放舱、液态充能、截图识字、验证码）；
+ * - 统一仲裁收起态四维日常体验（胶囊内紧凑声波小图标 / 胶囊内 Orca 眨眼机器人与秒表 / 原地瞬态微回执 / 底缘余光）；
+ * - 不再分裂外置左右小圆球，所有微信号克制收拢于主胶囊内部，视觉干净稳定；
+ * - 复制回执（`copy`）携带触发瞬间锁定的胶囊宽度 `lockedWidth`，保证 Ctrl+C 回执不撑宽也不骤缩胶囊；
  * - 瞬态回执激活期间自动暂隐底缘余光，彻底杜绝冷暖混色冲突；
- * - 全部纯函数，供 Vitest / Node 单元测试直接覆盖边界条件。
+ * - 全部纯函数，供 Node 单元测试直接覆盖边界条件。
  */
 import type { OrcaStatusSnapshot } from '@/lib/desktop/desktop'
 
 export const HIGH_SPEED_DOWNLOAD_BPS = 5_000_000
-export const SATELLITE_DIAMETER_PX = 34
-export const SATELLITE_GAP_PX = 10
 
 export type LivingReceipt =
   | { kind: 'volume'; key: string; volume: number; muted: boolean }
-  | { kind: 'copy'; key: string; charCount: number; isUrl: boolean; preview: string }
+  | { kind: 'copy'; key: string; charCount: number; isUrl: boolean; preview: string; lockedWidth?: number }
   | { kind: 'route'; key: string; domain: string; target: string; closedCount: number }
   | { kind: 'done'; key: string; title: string; subtitle: string }
   | { kind: 'peripheral'; key: string; title: string; subtitle: string }
@@ -52,7 +51,6 @@ export interface ResolveLivingStateInput {
   pendingPromptCount: number
   downBps: number
   activeSiteExit: ActiveSiteExitContext | null
-  scale?: number
 }
 
 export interface ResolvedLivingState {
@@ -60,15 +58,14 @@ export interface ResolvedLivingState {
   orcaWaiting: boolean
   orcaCount: number
   hasAnyReceipt: boolean
-  showLeftAudioSatellite: boolean
-  showRightOrcaSatellite: boolean
-  showSharedBot: boolean
-  orcaLiveCapsuleActive: boolean
+  /** 收起态主胶囊内部紧凑 4 柱动态声波图标（播放音频时显现，停播 2.5s 后淡出收回） */
+  showInlineAudioEqualizer: boolean
+  /** 收起态主胶囊内部紧凑眨眼 Orca 机器人小图标（绝不替换/遮挡原有 CPU/GPU/内存遥测，点击展开速览微卡） */
+  showInlineOrcaBot: boolean
+  /** 浏览器前台重点站点出口轻标签 */
   showSiteExitChip: boolean
+  /** 底缘极细余光模式（安静日常与瞬态回执期间严格熄灭） */
   rimGlowMode: RimGlowMode
-  /** 为左右侧翼圆岛预留的水平包络增量（px，供 layout.bounds 与 HRGN 不裁切） */
-  satelliteSpanLeftPx: number
-  satelliteSpanRightPx: number
 }
 
 /** 将秒数格式化为等宽 `MM:SS` 秒表文本。 */
@@ -101,7 +98,7 @@ export function resolveOrcaActivitySummary(status: OrcaStatusSnapshot | null | u
   return { busy: true, waiting, count }
 }
 
-/** 仲裁收起态日常生命感全部显隐、让位、底缘余光与侧翼包络预算。 */
+/** 仲裁收起态日常生命感全部显隐、让位与底缘余光状态。 */
 export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivingState {
   const orca = resolveOrcaActivitySummary(input.orcaStatus)
   const hasAnyReceipt = Boolean(input.livingReceipt || input.hasLegacyFeedback)
@@ -112,7 +109,7 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     input.dropZoneMorphActive ||
     input.liquidChargeActive
 
-  const canShowSatellites =
+  const canShowInlineLiving =
     input.enabled &&
     !highPriorityBlocked &&
     !hasAnyReceipt &&
@@ -123,39 +120,9 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     !input.showQuickOcr &&
     !input.showQuickCode
 
-  const showLeftAudioSatellite = canShowSatellites && input.audioPlaying
-  const showRightOrcaSatellite = canShowSatellites && orca.busy
-  const showSharedBot =
-    input.enabled &&
-    !highPriorityBlocked &&
-    !hasAnyReceipt &&
-    orca.busy &&
-    (showRightOrcaSatellite || input.orcaQuickCardOpen)
-
-  // Orca 忙碌时主胶囊内实时显示「跑着 N 项 + 秒表」或「等你拍板 · N 项」，普通 CPU/内存读数自动让位
-  const orcaLiveCapsuleActive =
-    input.enabled &&
-    !highPriorityBlocked &&
-    !hasAnyReceipt &&
-    !input.orcaQuickCardOpen &&
-    !input.orcaAccountCardOpen &&
-    !input.hasQuestionPrompt &&
-    !input.hasActivePulseBanner &&
-    !input.showQuickOcr &&
-    !input.showQuickCode &&
-    orca.busy
-
-  const showSiteExitChip =
-    input.enabled &&
-    !highPriorityBlocked &&
-    !hasAnyReceipt &&
-    !input.orcaQuickCardOpen &&
-    !input.orcaAccountCardOpen &&
-    !input.hasQuestionPrompt &&
-    !input.hasActivePulseBanner &&
-    !input.showQuickOcr &&
-    !input.showQuickCode &&
-    Boolean(input.activeSiteExit?.domain)
+  const showInlineAudioEqualizer = canShowInlineLiving && input.audioPlaying
+  const showInlineOrcaBot = canShowInlineLiving && orca.busy
+  const showSiteExitChip = canShowInlineLiving && Boolean(input.activeSiteExit?.domain)
 
   // 余光可读性：安静日常态严格熄灭；瞬态回执/微卡展开/全屏细线期间自动暂隐，避免冷暖混色
   let rimGlowMode: RimGlowMode = 'none'
@@ -176,28 +143,19 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     }
   }
 
-  const safeScale = typeof input.scale === 'number' && Number.isFinite(input.scale) && input.scale > 0
-    ? input.scale
-    : 1
-  const satUnit = Math.ceil((SATELLITE_DIAMETER_PX + SATELLITE_GAP_PX + 4) * safeScale)
-
   return {
     orcaBusy: orca.busy,
     orcaWaiting: orca.waiting,
     orcaCount: orca.count,
     hasAnyReceipt,
-    showLeftAudioSatellite,
-    showRightOrcaSatellite,
-    showSharedBot,
-    orcaLiveCapsuleActive,
+    showInlineAudioEqualizer,
+    showInlineOrcaBot,
     showSiteExitChip,
-    rimGlowMode,
-    satelliteSpanLeftPx: showLeftAudioSatellite ? satUnit : 0,
-    satelliteSpanRightPx: showRightOrcaSatellite ? satUnit : 0
+    rimGlowMode
   }
 }
 
-/** 快捷循环下一个可用代理出口（跳过当前出口，无候选时在 鹿/三毛/DIRECT 间切换）。 */
+/** 快捷循环下一个可用代理出口（跳过当前出口，无候选时在可用代理组与 DIRECT 间切换）。 */
 export function cycleNextSiteTarget(ctx: ActiveSiteExitContext): string {
   const pool = ctx.availableTargets.length >= 2
     ? ctx.availableTargets

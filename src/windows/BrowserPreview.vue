@@ -550,10 +550,19 @@ function livingDemo(scene: 'split' | 'quick-card' | 'volume' | 'copy' | 'route' 
     return
   }
   if (scene === 'split') {
+    state.ui.islandAppearance.telemetryMode = 'always'
     api.setLivingPreview({
       audioPlaying: true,
       audioMuted: false,
       orcaQuickCardOpen: false,
+      telemetry: {
+        netState: 'ready',
+        downBps: 128000,
+        upBps: 42000,
+        cpuPercent: 28,
+        gpuPercent: 12,
+        memoryPercent: 52
+      },
       orcaStatus: {
         enabled: true,
         running: true,
@@ -561,8 +570,8 @@ function livingDemo(scene: 'split' | 'quick-card' | 'volume' | 'copy' | 'route' 
         blockedCount: 0,
         waitingCount: 0,
         phase: 'working',
-        label: 'Orca 跑着 2 项',
-        tooltip: 'DesktopHub-Lite · 流体物理构建与视觉复验'
+        label: 'Orca 思考中·2',
+        tooltip: 'DesktopHub-Lite · 后台构建与视觉复验'
       },
       activeSiteExit: {
         domain: 'x.com',
@@ -574,7 +583,7 @@ function livingDemo(scene: 'split' | 'quick-card' | 'volume' | 'copy' | 'route' 
         availableTargets: ['鹿', '三毛', 'DIRECT']
       }
     })
-    demoNote.value = '已触发左右液态分裂（左侧声波 + 右侧 Orca 机器人 + 站点出口标签）。'
+    demoNote.value = '已触发主胶囊内紧凑声波 + 眨眼小机器人图标（不遮挡 CPU/内存遥测）+ 站点出口标签。'
   } else if (scene === 'quick-card') {
     api.setLivingPreview({
       audioPlaying: false,
@@ -590,7 +599,7 @@ function livingDemo(scene: 'split' | 'quick-card' | 'volume' | 'copy' | 'route' 
       },
       orcaQuickCardOpen: true
     })
-    demoNote.value = '已展开 Orca 任务速览微卡（机器人直飞标题位，可向上轻拽收起）。'
+    demoNote.value = '已展开 Orca 任务速览微卡（可向上轻拽收起）。'
   } else if (scene === 'volume') {
     api.triggerVolumeReceipt(68, false, 1)
     demoNote.value = '已触发横向音量条 + 机械滚轮翻字（可左右拖过 0%/100% 感受橡皮筋）。'
@@ -732,7 +741,7 @@ onBeforeUnmount(() => {
           <fieldset>
             <legend>日常生命感与流体物理</legend>
             <div class="demo-buttons">
-              <button type="button" @click="livingDemo('split')">两侧液态分裂</button>
+              <button type="button" @click="livingDemo('split')">胶囊内声波+Orca</button>
               <button type="button" @click="livingDemo('quick-card')">Orca 速览微卡</button>
               <button type="button" @click="livingDemo('volume')">横向音量回执</button>
               <button type="button" @click="livingDemo('copy')">复制绿勾回执</button>

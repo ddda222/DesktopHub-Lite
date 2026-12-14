@@ -1,15 +1,15 @@
 /**
- * useIslandLivingMotion — 灵动岛四维日常生命感与 v3 Apple 流体物理驱动 Composable。
+ * useIslandLivingMotion — 灵动岛四维日常生命感与克制物理驱动 Composable。
  *
  * 职责：
  * - 桌面真实数据源接入：系统主音量外部变化 (`island-volume-feedback`)、活跃音频播放态 (`island-audio-playback`)、
  *   文本复制微回执 (`island-copy-feedback`)、浏览器重点站点出口低频同步 (`flclash_get_active_site_context`)；
- * - Orca 实时活动追踪：忙碌秒表计数、任务归零完成 2.2s 绿勾互换回执、Orca 任务速览微卡开关与 1:1 轻拽收起；
- * - Apple 阻尼弹簧按需 rAF 引擎（静止时自动停帧 0% CPU）：驱动左右液态分裂、动量守恒后坐力、
- *   共享元素机器人直飞、横向音量条填充与 Apple 对数橡皮筋拉扯回弹；
- * - 浏览器无头预览调试钩子：支持 `window.__hub` 一键触发全 5 项招牌场景供视觉门禁与逐帧审计。
+ * - 主胶囊内部紧凑 4 柱有机声波图标（播放时显现、点击静音、停播 ~2.5s 后平滑淡出收回），无任何外置小圆球；
+ * - 主胶囊内部 Orca 实时状态（眨眼小机器人 + 秒表 / 等你拍板）、任务归零 2.2s 完成回执与紧凑 Orca 任务速览微卡；
+ * - Ctrl+C 复制回执自动锁定触发瞬间的主胶囊宽度，内容区弹性截断，零宽度跳动；
+ * - 横向音量条 1:1 左右拖拽 + Apple 对数橡皮筋回弹（仅写独立 CSS 自定义变量，绝不覆盖 GSAP 内联宽高）。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import {
   createAppleSpring,
   impulseAppleSpring,
@@ -20,15 +20,11 @@ import {
 } from '@/lib/appleSpring'
 import { invokeHost, listenHost, type OrcaStatusSnapshot } from '@/lib/desktop/desktop'
 import { livingMotion as livingMotionRegistry, state } from '@/store'
-import type { IslandVariant } from '../motion/LiquidSkin.vue'
-import { compactHeights } from './useIslandLayout'
 import {
   cycleNextSiteTarget,
   formatStopwatch,
   formatVolumePercent,
   resolveOrcaActivitySummary,
-  SATELLITE_DIAMETER_PX,
-  SATELLITE_GAP_PX,
   type ActiveSiteExitContext,
   type LivingReceipt,
   type ResolvedLivingState
@@ -68,13 +64,12 @@ export interface LivingPreviewPatch {
   orcaQuickCardOpen?: boolean
   activeSiteExit?: ActiveSiteExitContext | null
   downloading?: boolean
+  telemetry?: TelemetrySnapshot | null
 }
 
 export interface UseIslandLivingMotionOptions {
   isDesktop: boolean
-  elementEl: Ref<HTMLElement | null>
   panelEl: Ref<HTMLElement | null>
-  variant: Ref<IslandVariant>
   expanded: ComputedRef<boolean>
   tucked: ComputedRef<boolean>
   barWindowVisible: Ref<boolean>
@@ -90,12 +85,8 @@ export interface UseIslandLivingMotionOptions {
   previewDownloadBps: Ref<number>
   livingState: ComputedRef<ResolvedLivingState>
   orcaStatus: Ref<OrcaStatusSnapshot>
-  scale: ComputedRef<number>
-  topShellWidth: ComputedRef<number>
-  topShellHeight: ComputedRef<number>
-  isNotch: ComputedRef<boolean>
-  isSplit: ComputedRef<boolean>
-  notchAnchor: ComputedRef<'left' | 'center' | 'right'>
+  /** 获取当前收起态胶囊宽度（供 Ctrl+C 复制回执锁定当前宽度不变）。 */
+  getCurrentCapsuleWidth: () => number
   onRequestQueueGeometry: () => void
   onOpenRoutingPanel: () => void
   onFocusOrca: () => void
@@ -107,9 +98,7 @@ export interface UseIslandLivingMotionOptions {
 export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const {
     isDesktop,
-    elementEl,
     panelEl,
-    variant,
     expanded,
     tucked,
     barWindowVisible,
@@ -124,12 +113,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     previewDownloadBps,
     livingState: living,
     orcaStatus,
-    scale,
-    topShellWidth,
-    topShellHeight,
-    isNotch,
-    isSplit,
-    notchAnchor,
+    getCurrentCapsuleWidth,
     onRequestQueueGeometry,
     onOpenRoutingPanel,
     onFocusOrca,
@@ -148,24 +132,14 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const hasMainMotion = ref(false)
 
   // 物理弹簧（WWDC duration/bounce 标定，支持中断与速度继承）
-  const spLeftSep = createAppleSpring(0, 0.48, 0.22)
-  const spRightSep = createAppleSpring(0, 0.48, 0.22)
   const spShiftX = createAppleSpring(0, 0.38, 0.28)
   const spStretchX = createAppleSpring(1, 0.36, 0.26)
   const spVolFill = createAppleSpring(64, 0.26, 0.08)
-  const spBotX = createAppleSpring(0, 0.46, 0.18)
-  const spBotY = createAppleSpring(18, 0.46, 0.18)
-  const spBotOp = createAppleSpring(0, 0.26, 0.05)
 
   // 响应式物理帧投影（仅在物理活动时更新，静止时 0 触发）
-  const leftSep = ref(0)
-  const rightSep = ref(0)
   const shiftX = ref(0)
   const stretchX = ref(1)
   const volFill = ref(64)
-  const botX = ref(0)
-  const botY = ref(18)
-  const botOpacity = ref(0)
   const eqScales = ref<[number, number, number, number]>([0.35, 0.72, 0.54, 0.42])
 
   // 音量胶囊 1:1 拖拽状态
@@ -188,18 +162,12 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   let receiptTimer: ReturnType<typeof setTimeout> | undefined
   let orcaStopwatchTimer: ReturnType<typeof setInterval> | undefined
   let sitePollTimer: ReturnType<typeof setInterval> | undefined
-  let hoverQuickCardTimer: ReturnType<typeof setTimeout> | undefined
   let hoverLeaveQuickCardTimer: ReturnType<typeof setTimeout> | undefined
-  let quickCardBotAlignTimer: ReturnType<typeof setTimeout> | undefined
   let physicsRaf = 0
   let lastFrameTs = 0
   let wavePhase = 0
-  let prevLeftTarget = 0
-  let prevRightTarget = 0
   let prevOrcaBusy = false
   let lastKnownOrcaCount = 0
-  /** 仅在「右侧小圆岛 <-> 展开速览微卡」切换瞬间启用共享元素直飞弹簧，收起分裂态 1:1 紧锁圆心零滞后。 */
-  let botFlying = false
 
   let stopVolumeListen: (() => void) | undefined
   let stopPlaybackListen: (() => void) | undefined
@@ -228,51 +196,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       el.style.setProperty('--living-scale-y', scy.toFixed(4))
       hasMainMotion.value = true
     }
-  }
-
-  /** 计算右侧小圆岛实时圆心坐标（与 IslandLivingSatellites 严格同源，0px 偏差）。 */
-  function computeRightSatCenter(): { x: number; y: number } {
-    const sc = scale.value
-    const topY = isNotch.value || isSplit.value ? 0 : 2
-    const mw = Math.max(140, topShellWidth.value)
-    const satD = Math.round(SATELLITE_DIAMETER_PX * sc)
-    const gap = Math.round(SATELLITE_GAP_PX * sc)
-    const dist = mw / 2 + gap + satD / 2
-    const x = notchAnchor.value === 'right'
-      ? -(dist + (living.value.showLeftAudioSatellite ? satD + gap : 0)) * spRightSep.x
-      : dist * spRightSep.x
-    return {
-      x,
-      y: topY + satD / 2
-    }
-  }
-
-  /** 计算展开态 Orca 任务速览微卡左上角标题图标精确落点（优先实测 DOM 标题中心，误差 <= 1px）。 */
-  function computeQuickCardBotTarget(): { x: number; y: number } {
-    const host = elementEl.value
-    const titleEl = host?.querySelector<HTMLElement>('.orca-quick-title')
-    if (host && titleEl) {
-      const hostRect = host.getBoundingClientRect()
-      const titleRect = titleEl.getBoundingClientRect()
-      if (hostRect.width > 40 && titleRect.height > 8) {
-        return {
-          x: titleRect.left + 10 - (hostRect.left + hostRect.width / 2),
-          y: titleRect.top + titleRect.height / 2 - hostRect.top
-        }
-      }
-    }
-    const sc = scale.value
-    const topY = isNotch.value || isSplit.value ? 0 : 2
-    const mw = Math.max(140, topShellWidth.value)
-    const compactH = Math.round(compactHeights[variant.value] * sc)
-    return {
-      x: -mw / 2 + 23,
-      y: topY + compactH + 17
-    }
-  }
-
-  function computeSharedBotTarget(): { x: number; y: number } {
-    return orcaQuickCardOpen.value ? computeQuickCardBotTarget() : computeRightSatCenter()
   }
 
   function kickImpulse(dir: number, strength = 1): void {
@@ -313,6 +236,16 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     onRequestQueueGeometry()
   }
 
+  /** 解析复制回执应锁定的收起态主胶囊宽度：连续复制沿用既有锁宽，首次触发锁定当前实测/布局宽度。 */
+  function resolveCopyLockedWidth(): number {
+    const existing = livingReceipt.value
+    if (existing?.kind === 'copy' && typeof existing.lockedWidth === 'number' && existing.lockedWidth > 0) {
+      return existing.lockedWidth
+    }
+    const width = getCurrentCapsuleWidth()
+    return Number.isFinite(width) && width > 0 ? Math.round(width) : 0
+  }
+
   function triggerVolumeReceipt(volume: number, muted = false, dir = 0): void {
     const clamped = Math.max(0, Math.min(100, Math.round(volume)))
     systemVolume.value = clamped
@@ -341,13 +274,15 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     const collapsed = trimmed.replace(/\s+/g, ' ')
     const chars = Array.from(collapsed)
     const preview = chars.length > 16 ? `${chars.slice(0, 16).join('')}…` : collapsed
+    const lockedWidth = resolveCopyLockedWidth()
     showLivingReceipt(
       {
         kind: 'copy',
         key: `copy-${Date.now()}`,
         charCount,
         isUrl,
-        preview
+        preview,
+        lockedWidth
       },
       1650
     )
@@ -423,7 +358,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     } catch {
       // 忽略无捕获权限场景
     }
-    // 点击轨道直接定位到对应百分比
     if (target) {
       const rect = target.getBoundingClientRect()
       if (rect.width > 12) {
@@ -520,7 +454,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     }
   }
 
-  /** 点击左侧声波小圆岛：一键切换系统静音并弹出横向音量回执。 */
+  /** 点击主胶囊内声波小图标：一键切换系统静音并弹出横向音量回执。 */
   async function handleToggleAudioMute(): Promise<void> {
     const nextMuted = !audioMuted.value
     audioMuted.value = nextMuted
@@ -541,10 +475,9 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     }
   }
 
-  /** 点击或悬停右侧 Orca 小圆岛：展开/收起紧凑 Orca 任务速览微卡。 */
+  /** 点击胶囊内 Orca 状态块：展开/收起紧凑 Orca 任务速览微卡。 */
   function toggleOrcaQuickCard(): void {
     if (!living.value.orcaBusy) return
-    clearTimeout(hoverQuickCardTimer)
     clearTimeout(hoverLeaveQuickCardTimer)
     if (!orcaQuickCardOpen.value) {
       orcaAccountCardOpen.value = false
@@ -557,31 +490,11 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   }
 
   function closeOrcaQuickCard(): void {
-    clearTimeout(hoverQuickCardTimer)
     clearTimeout(hoverLeaveQuickCardTimer)
     if (!orcaQuickCardOpen.value) return
     orcaQuickCardOpen.value = false
     quickCardPullY.value = 0
     onRequestQueueGeometry()
-  }
-
-  function onOrcaSatHoverEnter(): void {
-    clearTimeout(hoverLeaveQuickCardTimer)
-    if (orcaQuickCardOpen.value || !living.value.orcaBusy) return
-    clearTimeout(hoverQuickCardTimer)
-    hoverQuickCardTimer = setTimeout(() => {
-      hoverQuickCardTimer = undefined
-      if (!expanded.value && !tucked.value && living.value.orcaBusy && !livingReceipt.value) {
-        orcaAccountCardOpen.value = false
-        orcaQuickCardOpen.value = true
-        onRequestQueueGeometry()
-      }
-    }, 260)
-  }
-
-  function onOrcaSatHoverLeave(): void {
-    clearTimeout(hoverQuickCardTimer)
-    hoverQuickCardTimer = undefined
   }
 
   function onQuickCardHoverEnter(): void {
@@ -650,7 +563,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     }
   }
 
-  /** 点击收起态浏览器站点出口标签：快捷切出口并弹出路径绘制回执（右键或无候选则打开分流面板）。 */
+  /** 点击收起态浏览器站点出口标签：快捷切出口并弹出路径绘制回执（无候选则打开分流面板）。 */
   async function handleCycleSiteExit(): Promise<void> {
     const ctx = activeSiteExit.value
     if (!ctx || cyclingSiteExit.value) return
@@ -697,57 +610,30 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     lastFrameTs = now
     const reduced = motionReduced.value
 
-    const m1 = stepAppleSpring(spLeftSep, dt, { reduced, positionEpsilon: 0.004, velocityEpsilon: 0.008 })
-    const m2 = stepAppleSpring(spRightSep, dt, { reduced, positionEpsilon: 0.004, velocityEpsilon: 0.008 })
-    const m3 = stepAppleSpring(spShiftX, dt, { reduced, positionEpsilon: 0.05, velocityEpsilon: 0.08 })
-    const m4 = stepAppleSpring(spStretchX, dt, { reduced, positionEpsilon: 0.002, velocityEpsilon: 0.005 })
-    const m5 = stepAppleSpring(spVolFill, dt, { reduced, positionEpsilon: 0.08, velocityEpsilon: 0.1 })
-    const m6 = stepAppleSpring(spBotOp, dt, { reduced, positionEpsilon: 0.008, velocityEpsilon: 0.01 })
+    const m1 = stepAppleSpring(spShiftX, dt, { reduced, positionEpsilon: 0.05, velocityEpsilon: 0.08 })
+    const m2 = stepAppleSpring(spStretchX, dt, { reduced, positionEpsilon: 0.002, velocityEpsilon: 0.005 })
+    const m3 = stepAppleSpring(spVolFill, dt, { reduced, positionEpsilon: 0.08, velocityEpsilon: 0.1 })
 
-    const botTarget = computeSharedBotTarget()
-    let m7 = false
-    let m8 = false
-    if (!orcaQuickCardOpen.value && !botFlying) {
-      // 收起态 1:1 紧锁右侧小圆岛实时圆心，彻底消除二阶弹簧水平滞后
-      spBotX.x = spBotX.target = botTarget.x
-      spBotX.v = 0
-      spBotY.x = spBotY.target = botTarget.y
-      spBotY.v = 0
-    } else {
-      setAppleSpringTarget(spBotX, botTarget.x, reduced)
-      setAppleSpringTarget(spBotY, botTarget.y, reduced)
-      m7 = stepAppleSpring(spBotX, dt, { reduced, positionEpsilon: 0.12, velocityEpsilon: 0.2 })
-      m8 = stepAppleSpring(spBotY, dt, { reduced, positionEpsilon: 0.12, velocityEpsilon: 0.2 })
-      if (!m7 && !m8) {
-        botFlying = false
-      }
-    }
-
-    leftSep.value = spLeftSep.x
-    rightSep.value = spRightSep.x
     shiftX.value = spShiftX.x
     stretchX.value = spStretchX.x
     syncMainMotionVars(spShiftX.x, spStretchX.x)
     volFill.value = Math.max(0, Math.min(100, spVolFill.x))
-    botX.value = spBotX.x
-    botY.value = spBotY.x
-    botOpacity.value = Math.max(0, Math.min(1, spBotOp.x))
 
-    // 有机 4 柱声波仅在左侧声波岛可见、未静音且未开减弱动效时推进
-    const eqRunning = !reduced && spLeftSep.x > 0.05 && audioPlaying.value && !audioMuted.value
+    // 有机 4 柱声波仅在胶囊内声波图标可见、未静音且未开减弱动效时推进
+    const eqRunning = !reduced && living.value.showInlineAudioEqualizer && audioPlaying.value && !audioMuted.value
     if (eqRunning) {
       wavePhase += dt * 7.8
       eqScales.value = [
-        0.24 + 0.76 * (0.5 + 0.5 * Math.sin(wavePhase * 1.0)),
-        0.24 + 0.76 * (0.5 + 0.5 * Math.sin(wavePhase * 1.22 + 1.4)),
-        0.24 + 0.76 * (0.5 + 0.5 * Math.sin(wavePhase * 1.44 + 2.8)),
-        0.24 + 0.76 * (0.5 + 0.5 * Math.sin(wavePhase * 1.66 + 4.2))
+        0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wavePhase * 1.0)),
+        0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wavePhase * 1.22 + 1.4)),
+        0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wavePhase * 1.44 + 2.8)),
+        0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wavePhase * 1.66 + 4.2))
       ]
     } else if (audioMuted.value || reduced) {
-      eqScales.value = [0.24, 0.42, 0.34, 0.24]
+      eqScales.value = [0.28, 0.48, 0.38, 0.28]
     }
 
-    const stillActive = m1 || m2 || m3 || m4 || m5 || m6 || m7 || m8 || eqRunning
+    const stillActive = m1 || m2 || m3 || eqRunning
     if (stillActive && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
       physicsRaf = window.requestAnimationFrame(stepPhysicsFrame)
     } else {
@@ -759,7 +645,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   function ensurePhysicsRaf(): void {
     if (isDisposed()) return
     if (motionReduced.value) {
-      // 减弱动效直接同步到目标位置
       stepPhysicsFrame(performance.now())
       return
     }
@@ -769,74 +654,11 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     }
   }
 
-  // 仅在「右侧小圆岛 <-> 展开速览微卡」切换瞬间启用共享元素直飞弹簧，并在 DOM 挂载与卡片入场稳态后校准标题精确落点
-  watch(orcaQuickCardOpen, (isOpen, wasOpen) => {
-    if (isOpen === wasOpen) return
-    clearTimeout(quickCardBotAlignTimer)
-    quickCardBotAlignTimer = undefined
-    botFlying = !motionReduced.value
-    if (isOpen) {
-      const refineTarget = () => {
-        if (isDisposed() || !orcaQuickCardOpen.value) return
-        const target = computeQuickCardBotTarget()
-        setAppleSpringTarget(spBotX, target.x, motionReduced.value)
-        setAppleSpringTarget(spBotY, target.y, motionReduced.value)
-        ensurePhysicsRaf()
-      }
-      void nextTick(refineTarget)
-      quickCardBotAlignTimer = setTimeout(() => {
-        quickCardBotAlignTimer = undefined
-        botFlying = !motionReduced.value
-        refineTarget()
-      }, 220)
-    }
-    ensurePhysicsRaf()
-  })
-
-  // 监听左右分裂目标、动量守恒微冲量与共享机器人落点
+  // 监听胶囊内声波显隐、静音与减弱动效，按需启停 rAF
   watch(
-    () => [
-      living.value.showLeftAudioSatellite,
-      living.value.showRightOrcaSatellite,
-      living.value.showSharedBot,
-      orcaQuickCardOpen.value,
-      topShellWidth.value,
-      topShellHeight.value,
-      audioPlaying.value,
-      audioMuted.value,
-      motionReduced.value
-    ] as const,
-    ([showL, showR, showBot]) => {
-      const nextL = showL ? 1 : 0
-      const nextR = showR ? 1 : 0
-      const reduced = motionReduced.value
-
-      // 动量守恒：挤出小圆岛时主胶囊轻度反向微后坐力，吞回融合时主胶囊轻度吞咽微弹
-      if (nextL !== prevLeftTarget) {
-        if (!reduced) {
-          impulseAppleSpring(spShiftX, nextL === 1 ? 56 : -48, reduced)
-          impulseAppleSpring(spStretchX, nextL === 1 ? -0.28 : 0.36, reduced)
-        }
-        prevLeftTarget = nextL
-      }
-      if (nextR !== prevRightTarget) {
-        if (!reduced) {
-          impulseAppleSpring(spShiftX, nextR === 1 ? -56 : 48, reduced)
-          impulseAppleSpring(spStretchX, nextR === 1 ? -0.28 : 0.36, reduced)
-        }
-        prevRightTarget = nextR
-      }
-
-      setAppleSpringTarget(spLeftSep, nextL, reduced)
-      setAppleSpringTarget(spRightSep, nextR, reduced)
-      setAppleSpringTarget(spBotOp, showBot ? 1 : 0, reduced)
-
-      const botTarget = computeSharedBotTarget()
-      setAppleSpringTarget(spBotX, botTarget.x, reduced)
-      setAppleSpringTarget(spBotY, botTarget.y, reduced)
-
+    () => [living.value.showInlineAudioEqualizer, audioPlaying.value, audioMuted.value, motionReduced.value] as const,
+    () => {
       ensurePhysicsRaf()
-      onRequestQueueGeometry()
     },
     { immediate: true }
   )
@@ -877,6 +699,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     if (isExp || isTuck) {
       orcaQuickCardOpen.value = false
       clearLivingReceipt()
+      syncMainMotionVars(0, 1)
     } else if (accOpen) {
       orcaQuickCardOpen.value = false
     }
@@ -937,7 +760,9 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     if (patch.activeSiteExit !== undefined) {
       activeSiteExit.value = patch.activeSiteExit
     }
-    if (typeof patch.downloading === 'boolean') {
+    if (patch.telemetry !== undefined) {
+      onApplyPreviewTelemetry?.(patch.telemetry)
+    } else if (typeof patch.downloading === 'boolean') {
       previewDownloadBps.value = patch.downloading ? 18_400_000 : 0
       onApplyPreviewTelemetry?.(
         patch.downloading
@@ -957,10 +782,8 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   }
 
   function resetLivingPreview(): void {
-    // 同步复位 prevOrcaBusy，防止从 Orca 忙碌态复位预览时误触发 2.2s「任务已完成」回执
     prevOrcaBusy = false
     lastKnownOrcaCount = 0
-    botFlying = false
     clearLivingReceipt()
     if (orcaStopwatchTimer) {
       clearInterval(orcaStopwatchTimer)
@@ -984,16 +807,8 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     }
     setAppleSpringTarget(spShiftX, 0, true)
     setAppleSpringTarget(spStretchX, 1, true)
-    setAppleSpringTarget(spLeftSep, 0, true)
-    setAppleSpringTarget(spRightSep, 0, true)
-    setAppleSpringTarget(spBotOp, 0, true)
-    prevLeftTarget = 0
-    prevRightTarget = 0
     shiftX.value = 0
     stretchX.value = 1
-    leftSep.value = 0
-    rightSep.value = 0
-    botOpacity.value = 0
     syncMainMotionVars(0, 1)
     onApplyPreviewTelemetry?.(null)
     onRequestQueueGeometry()
@@ -1038,13 +853,15 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       void listenHost<CopyFeedbackPayload>('island-copy-feedback', payload => {
         if (isDisposed() || !livingEnabled.value) return
         if (quickOcrClip.value || showQuickOcr.value) return
+        const lockedWidth = resolveCopyLockedWidth()
         showLivingReceipt(
           {
             kind: 'copy',
             key: `copy-${Date.now()}`,
             charCount: payload.charCount,
             isUrl: payload.isUrl,
-            preview: payload.preview
+            preview: payload.preview,
+            lockedWidth
           },
           1650
         )
@@ -1056,7 +873,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
         .catch(() => {})
     }
 
-    // 注册浏览器/测试控制钩子到 store.livingMotion（window.__hub.livingMotion 可直接访问，不修改只读 ESM 模块命名空间）
+    // 注册浏览器/测试控制钩子到 store.livingMotion（window.__hub.livingMotion 可直接访问）
     Object.assign(livingMotionRegistry, {
       setLivingPreview,
       triggerVolumeReceipt,
@@ -1064,6 +881,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       triggerRouteReceipt,
       triggerOrcaDoneReceipt,
       triggerPeripheralReceipt,
+      clearLivingReceipt,
       resetLivingPreview,
       toggleOrcaQuickCard,
       closeOrcaQuickCard,
@@ -1074,9 +892,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
         systemVolume: systemVolume.value,
         orcaQuickCardOpen: orcaQuickCardOpen.value,
         livingReceipt: livingReceipt.value,
-        activeSiteExit: activeSiteExit.value,
-        leftSep: leftSep.value,
-        rightSep: rightSep.value
+        activeSiteExit: activeSiteExit.value
       })
     })
   })
@@ -1084,9 +900,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   onBeforeUnmount(() => {
     clearReceiptTimer()
     clearTimeout(volPendingInvokeTimer)
-    clearTimeout(hoverQuickCardTimer)
     clearTimeout(hoverLeaveQuickCardTimer)
-    clearTimeout(quickCardBotAlignTimer)
     clearInterval(orcaStopwatchTimer)
     clearInterval(sitePollTimer)
     if (physicsRaf && typeof window !== 'undefined') {
@@ -1112,14 +926,9 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     volumePercentText,
     activeSiteExit,
     cyclingSiteExit,
-    leftSep,
-    rightSep,
     shiftX,
     stretchX,
     volFill,
-    botX,
-    botY,
-    botOpacity,
     eqScales,
     hasMainMotion,
     volumeDragging,
@@ -1138,8 +947,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     handleToggleAudioMute,
     toggleOrcaQuickCard,
     closeOrcaQuickCard,
-    onOrcaSatHoverEnter,
-    onOrcaSatHoverLeave,
     onQuickCardHoverEnter,
     onQuickCardHoverLeave,
     onQuickCardDragStart,
