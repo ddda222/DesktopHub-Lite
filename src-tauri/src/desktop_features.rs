@@ -40,6 +40,9 @@ pub struct IslandAppearance {
     pub orca_tracked_account_ids: Vec<String>,
     #[serde(default = "IslandAppearance::default_show_orca_accounts")]
     pub show_orca_accounts: bool,
+    /// 开启灵动岛日常生命感（侧翼液态分裂、原地微回执与底缘余光），默认开启。
+    #[serde(default = "IslandAppearance::default_living_motion")]
+    pub living_motion: bool,
 }
 impl Default for IslandAppearance {
     fn default() -> Self {
@@ -64,6 +67,7 @@ impl Default for IslandAppearance {
             show_app_names: true,
             orca_tracked_account_ids: Vec::new(),
             show_orca_accounts: true,
+            living_motion: true,
         }
     }
 }
@@ -71,6 +75,11 @@ impl Default for IslandAppearance {
 impl IslandAppearance {
     /// 灵动岛默认开启 Orca 多账号状态展示。
     pub fn default_show_orca_accounts() -> bool {
+        true
+    }
+
+    /// 灵动岛默认开启日常生命感与流体动效。
+    pub fn default_living_motion() -> bool {
         true
     }
 

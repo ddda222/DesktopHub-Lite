@@ -17,6 +17,7 @@ import {
   type EdgeProgressThemeId,
   type EdgeProgressTone
 } from '../edgeProgress'
+import type { RimGlowMode } from '../livingMotion'
 
 const props = withDefaults(
   defineProps<{
@@ -24,11 +25,14 @@ const props = withDefaults(
     theme?: EdgeProgressThemeId
     reduced?: boolean
     visible?: boolean
+    /** 底缘极细余光可读性模式（安静日常态与瞬态回执期自动熄灭为 'none'） */
+    rimGlowMode?: RimGlowMode
   }>(),
   {
     theme: 'dark',
     reduced: false,
-    visible: true
+    visible: true,
+    rimGlowMode: 'none'
   }
 )
 
@@ -72,6 +76,9 @@ let reducedMedia: MediaQueryList | null = null
 
 const effectiveReduced = computed(() => props.reduced || systemReduced.value)
 const effectiveActive = computed(() => props.visible && props.state.active)
+const effectiveRimGlow = computed<RimGlowMode>(() =>
+  props.visible && !props.state.active ? props.rimGlowMode : 'none'
+)
 
 const activeTone = computed<EdgeProgressTone>(() =>
   effectiveActive.value ? props.state.tone : snapshotState.value.tone
@@ -370,6 +377,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- 底缘极细余光（余光可读性）：安静日常与瞬态回执期严格不渲染，零冷暖混色、零功耗 -->
+  <span
+    v-if="effectiveRimGlow !== 'none'"
+    class="capsule-rim-glow"
+    :class="[`is-${effectiveRimGlow}`, `theme-${theme}`, { 'is-reduced': effectiveReduced }]"
+    aria-hidden="true"
+  />
   <svg
     v-if="shouldRender"
     ref="svgEl"
@@ -470,6 +484,85 @@ onBeforeUnmount(() => {
   animation: capsule-edge-cruise var(--edge-indeterminate-dur, 1650ms) linear infinite;
 }
 
+/* 底缘极细微光（余光可读性）：严格收在胶囊底部 2px 内侧，零外溢，全主题清晰可辨 */
+.capsule-rim-glow {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.capsule-rim-glow.is-working {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent, #60a5fa) 86%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: capsule-rim-sweep 2.8s ease-in-out infinite;
+}
+
+.capsule-rim-glow.is-amber {
+  background: linear-gradient(
+    90deg,
+    transparent 6%,
+    color-mix(in srgb, var(--warning, #fbbf24) 90%, transparent) 50%,
+    transparent 94%
+  );
+  animation: capsule-rim-pulse 1.9s ease-in-out infinite;
+}
+
+.capsule-rim-glow.is-download {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--success, #34d399) 90%, transparent) 42%,
+    color-mix(in srgb, var(--accent, #38bdf8) 90%, transparent) 64%,
+    transparent 100%
+  );
+  background-size: 180% 100%;
+  animation: capsule-rim-flow 1.3s linear infinite;
+}
+
+.capsule-rim-glow.is-reduced {
+  animation: none !important;
+  opacity: 0.78;
+}
+
+@keyframes capsule-rim-sweep {
+  0%, 100% {
+    background-position: 0% 50%;
+    opacity: 0.42;
+  }
+  50% {
+    background-position: 100% 50%;
+    opacity: 0.94;
+  }
+}
+
+@keyframes capsule-rim-pulse {
+  0%, 100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes capsule-rim-flow {
+  0% {
+    background-position: 180% 50%;
+  }
+  100% {
+    background-position: -80% 50%;
+  }
+}
+
 @keyframes capsule-edge-cruise {
   from {
     stroke-dashoffset: 0;
@@ -486,6 +579,10 @@ onBeforeUnmount(() => {
   .capsule-edge-progress.is-indeterminate .edge-arc {
     animation: none;
     stroke-dashoffset: 0;
+  }
+  .capsule-rim-glow {
+    animation: none !important;
+    opacity: 0.75;
   }
 }
 </style>

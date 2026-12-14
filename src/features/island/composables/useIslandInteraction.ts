@@ -183,6 +183,13 @@ export interface UseIslandInteractionOptions {
   viewingOrcaActivity: ComputedRef<boolean>
   /** Orca 双账号切号微卡开关。 */
   orcaAccountCardOpen: Ref<boolean>
+  /** 四维日常生命感：Orca 任务速览微卡是否打开（getter 解耦初始化顺序）。 */
+  isOrcaQuickCardOpen?: () => boolean
+  closeOrcaQuickCard?: () => void
+  /** 四维日常生命感：收起态是否存在原地微回执（音量条/复制回执等）。 */
+  hasLivingReceipt?: () => boolean
+  /** 四维日常生命感：收起态滚轮快调系统主音量处理（启用生命感时接管滚轮弹出横向音量条）。 */
+  onLivingWheelVolume?: (deltaY: number) => Promise<void> | void
   /** Orca 正在切换中的账号 ID。 */
   switchingOrcaAccountId: Ref<string>
   /** 取消 Orca 同心环悬停计时。 */
@@ -300,6 +307,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     orcaActivityOpen,
     viewingOrcaActivity,
     orcaAccountCardOpen,
+    isOrcaQuickCardOpen,
+    closeOrcaQuickCard,
+    hasLivingReceipt,
+    onLivingWheelVolume,
     switchingOrcaAccountId,
     cancelOrcaRingHover,
     mailSelected,
@@ -1069,7 +1080,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       const velocity = dist / dt
       const threshold = tucked.value ? 0.45 : 0.9
       // 仅在移动期间顺延倒计时；细线模式下光标路过时不立即触发，停稳后必定按时展开
-      if (velocity > threshold && hovering.value && !hostExpanded.value && !orcaAccountCardOpen.value && !hoveringQuickAction.value) {
+      if (velocity > threshold && hovering.value && !hostExpanded.value && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hoveringQuickAction.value) {
         cancelHover()
         scheduleHoverOpen()
       }
@@ -1078,7 +1089,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   }
 
   function scheduleHoverOpen(): void {
-    if (dropZoneMorphActive?.value || receivingFiles.value || orcaAccountCardOpen.value || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
+    if (dropZoneMorphActive?.value || receivingFiles.value || orcaAccountCardOpen.value || isOrcaQuickCardOpen?.() || hasLivingReceipt?.() || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
     if (!shouldAllowHoverExpand({
       avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
       expanded: expanded.value,
@@ -1108,7 +1119,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         dodgeMode: dodge.dodgeState.value.mode,
         domApproach: dodge.lastDomApproach
       })) return
-      if (!dropZoneMorphActive?.value && !receivingFiles.value && !pressed.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
+      if (!dropZoneMorphActive?.value && !receivingFiles.value && !pressed.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hasLivingReceipt?.() && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
         hoverExpanding = true
         expand(true)
       }
@@ -1149,7 +1160,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       return
     }
     if (hoverClosing.value) cancelHoverClose()
-    if (!hostExpanded.value && !dropZoneMorphActive?.value && !receivingFiles.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
+    if (!hostExpanded.value && !dropZoneMorphActive?.value && !receivingFiles.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hasLivingReceipt?.() && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
   }
 
   function onMouseLeave(): void {
@@ -1213,6 +1224,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     leaveTimer = setTimeout(() => {
       // 正在执行无头切号期间保留账号浮卡，避免移开鼠标 450ms 后在切号结果返回前被提前关闭。
       if (!hovering.value && orcaAccountCardOpen.value && !switchingOrcaAccountId.value) orcaAccountCardOpen.value = false
+      if (!hovering.value && isOrcaQuickCardOpen?.()) closeOrcaQuickCard?.()
       if (hovering.value || editing()) return
       startHoverClose()
     }, state.ui.islandLeaveMs)
@@ -1290,6 +1302,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       if (isAppDragActive()) { event.preventDefault(); cancelAppDrag(true); return }
       if (isContextMenuOpen()) { closeContextMenu(); return }
       if (orcaAccountCardOpen.value) { orcaAccountCardOpen.value = false; return }
+      if (isOrcaQuickCardOpen?.()) { closeOrcaQuickCard?.(); return }
       if (viewingOrcaActivity.value) { orcaActivityOpen.value = false; return }
       if (onApplicationsPage && appSearch.value) { appSearch.value = ''; return }
       collapseNow(true)
@@ -1347,7 +1360,11 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (!expanded.value) {
       if (!tucked.value && !blockingApproval.value && Math.abs(event.deltaY) > 0) {
         event.preventDefault()
-        void adjustCapsuleVolume(event.deltaY)
+        if (state.ui.islandAppearance.livingMotion !== false && onLivingWheelVolume) {
+          void onLivingWheelVolume(event.deltaY)
+        } else {
+          void adjustCapsuleVolume(event.deltaY)
+        }
       }
       return
     }

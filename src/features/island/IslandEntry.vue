@@ -55,11 +55,14 @@ import { useIslandContextMenu } from './composables/useIslandContextMenu'
 import { useAppDragReorder } from './composables/useAppDragReorder'
 import { useIslandInteraction, type QuickImageOcrPayload } from './composables/useIslandInteraction'
 import { clearRestingLayerProps, useIslandGeometry } from './composables/useIslandGeometry'
+import { useIslandLivingMotion } from './composables/useIslandLivingMotion'
 import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph.vue'
+import IslandLivingSatellites from './components/IslandLivingSatellites.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
+import OrcaQuickCard from './components/OrcaQuickCard.vue'
 import IslandToolbar, { type IslandSectionValue } from './components/IslandToolbar.vue'
 import IslandNavRail from './components/IslandNavRail.vue'
 import IslandAppLauncher from './components/IslandAppLauncher.vue'
@@ -114,6 +117,8 @@ const element = ref<HTMLElement | null>(null)
 const viewport = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const topShellEl = ref<HTMLElement | null>(null)
+const leftSatEl = ref<HTMLElement | null>(null)
+const rightSatEl = ref<HTMLElement | null>(null)
 const splitBridgeEl = ref<HTMLElement | null>(null)
 const cardShellEl = ref<HTMLElement | null>(null)
 const attentionEl = ref<HTMLElement | null>(null)
@@ -398,6 +403,10 @@ watch([effectsActive, materialAllowed], ([active, allowed]) => {
   else if (active) materialReady.value = true
 }, { immediate: true })
 
+let livingMotionApi: ReturnType<typeof useIslandLivingMotion> | undefined
+let geometryApi: ReturnType<typeof useIslandGeometry> | undefined
+let interactionApi: ReturnType<typeof useIslandInteraction> | undefined
+
 const capsule = useCapsuleTelemetry({
   isDesktop, expanded, urgentFeedback, isTucked: () => tucked.value, blockingApproval, questionCapsulePrompt, pendingPromptCount,
   activePulseBanner: pulse.activePulseBanner, silentPulseBadge: pulse.silentPulseBadge,
@@ -406,6 +415,7 @@ const capsule = useCapsuleTelemetry({
   motionReduced, geometryMoving, previewFeedback: () => props.previewFeedback, previewTelemetry: () => props.previewTelemetry,
   previewOrcaStatus: () => props.previewOrcaStatus,
   previewPeripherals: () => props.previewPeripherals,
+  isOrcaSatelliteActive: () => Boolean(livingMotionApi?.living.value.showRightOrcaSatellite || livingMotionApi?.orcaQuickCardOpen.value),
   isDisposed: () => disposed
 })
 
@@ -531,6 +541,13 @@ const layout = useIslandLayout({
   packHighlightTone: capsule.packHighlightTone, showPackStrip: capsule.showPackStrip,
   chargeActive: liquidChargeActive,
   showOrcaAccountRing: orca.showOrcaAccountRing, orcaAccountCardOpen: orca.orcaAccountCardOpen,
+  isOrcaQuickCardOpen: () => Boolean(livingMotionApi?.orcaQuickCardOpen.value),
+  getLivingReceipt: () => livingMotionApi?.livingReceipt.value ?? null,
+  isOrcaLiveCapsuleActive: () => Boolean(livingMotionApi?.living.value.orcaLiveCapsuleActive),
+  isSiteExitChipVisible: () => Boolean(livingMotionApi?.living.value.showSiteExitChip),
+  getSatelliteSpanPx: () => livingMotionApi
+    ? { left: livingMotionApi.living.value.satelliteSpanLeftPx, right: livingMotionApi.living.value.satelliteSpanRightPx }
+    : { left: 0, right: 0 },
   showQuickOcr: capsule.showQuickOcr, showQuickCode: capsule.showQuickCode,
   activePulseBanner: pulse.activePulseBanner, capsuleStatus: capsule.capsuleStatus,
   capsuleBadges: capsule.capsuleBadges, feedbackText: capsule.feedbackText,
@@ -547,6 +564,43 @@ const {
   cornerRadius: baseCornerRadius, topEarMetrics: baseTopEarMetrics, topShellWidth: baseTopShellWidth, floatingShellRadius
 } = layout
 const isRailLayout = computed(() => islandNavLayout.value === 'rail')
+
+const livingMotion = useIslandLivingMotion({
+  isDesktop,
+  expanded,
+  tucked,
+  barWindowVisible,
+  motionReduced,
+  blockingApproval,
+  hasQuestionPrompt: computed(() => Boolean(questionCapsulePrompt.value)),
+  pendingPromptCount,
+  dropZoneMorphActive,
+  liquidChargeActive,
+  showQuickOcr: capsule.showQuickOcr,
+  quickOcrClip,
+  showQuickCode: capsule.showQuickCode,
+  orcaAccountCardOpen: orca.orcaAccountCardOpen,
+  hasActivePulseBanner: computed(() => Boolean(pulse.activePulseBanner.value)),
+  hasLegacyFeedback: computed(() => Boolean(capsule.feedbackText.value)),
+  orcaStatus: capsule.orcaStatus,
+  telemetrySample: capsule.telemetrySample,
+  scale: layout.scale,
+  topShellWidth: baseTopShellWidth,
+  topShellHeight: layout.topShellHeight,
+  isNotch,
+  isSplit,
+  notchAnchor,
+  onRequestQueueGeometry: () => { geometryApi?.queueGeometry() },
+  onOpenRoutingPanel: () => {
+    void selectIslandPage('routing', false)
+    interactionApi?.expand(true, true)
+  },
+  onFocusOrca: () => interactionApi?.focusOrcaFromBadge(),
+  onOpenQuestionCard: () => interactionApi?.openQuestionCard(),
+  onApplyPreviewTelemetry: sample => capsule.applyTelemetrySample(sample),
+  isDisposed: () => disposed
+})
+livingMotionApi = livingMotion
 
 // 拖拽靠近自动张口投放舱尺寸覆盖（约 300×76，保持双通道零裁切且适配全部形态与 DPI）
 const dropZoneWidth = computed(() => {
@@ -750,6 +804,10 @@ const interaction = useIslandInteraction({
   blockingApproval, pendingPrompts, pendingPromptCount, questionCapsulePrompt, questionCardOpen, answerApproval,
   orcaActivities, selectedOrcaActivityId, orcaActivityOpen, viewingOrcaActivity,
   orcaAccountCardOpen: orca.orcaAccountCardOpen, switchingOrcaAccountId: orca.switchingOrcaAccountId,
+  isOrcaQuickCardOpen: () => livingMotion.orcaQuickCardOpen.value,
+  closeOrcaQuickCard: () => livingMotion.closeOrcaQuickCard(),
+  hasLivingReceipt: () => Boolean(livingMotion.livingReceipt.value),
+  onLivingWheelVolume: deltaY => livingMotion.adjustMasterVolumeByStep(deltaY),
   cancelOrcaRingHover: orca.cancelOrcaRingHover,
   mailSelected, viewingMail, seenMail, newMail, quickMailCode, copyingQuickCode,
   quickOcrClip, showQuickOcr: capsule.showQuickOcr, ocrPanelOpen, hasOcrCache,
@@ -764,6 +822,7 @@ const interaction = useIslandInteraction({
   cancelAppDrag: drag.cancelAppDrag,
   dodge, getGeometry: () => geometry, isDisposed: () => disposed
 })
+interactionApi = interaction
 
 const geometry = useIslandGeometry({
   isDesktop, viewport, element, panel, topShellEl, cardShellEl, attentionEl,
@@ -799,8 +858,11 @@ const geometry = useIslandGeometry({
   expand: interaction.expand,
   resetDismissStateAfterMotion: interaction.resetDismissStateAfterMotion,
   clearDismissVisual: interaction.clearDismissVisual,
-  isContextMenuOpen: () => ctx.contextMenu.value.open
+  isContextMenuOpen: () => ctx.contextMenu.value.open,
+  leftSatEl,
+  rightSatEl
 })
+geometryApi = geometry
 const { splitCardVisible } = geometry
 dodge.startDodgeContextSync()
 
@@ -1103,15 +1165,47 @@ onBeforeUnmount(() => {
         <span v-if="pulse.hasHairlinePulseDot.value" class="tuck-pulse-dot" :class="pulse.silentPulseBadge.value ? `tone-${pulse.silentPulseBadge.value.tone}` : 'tone-success'" aria-hidden="true" />
       </button>
 
+      <IslandLivingSatellites
+        :show-left="livingMotion.living.value.showLeftAudioSatellite"
+        :show-right="livingMotion.living.value.showRightOrcaSatellite"
+        :show-shared-bot="livingMotion.living.value.showSharedBot"
+        :left-sep="livingMotion.leftSep.value"
+        :right-sep="livingMotion.rightSep.value"
+        :shift-x="livingMotion.shiftX.value"
+        :bot-x="livingMotion.botX.value"
+        :bot-y="livingMotion.botY.value"
+        :bot-opacity="livingMotion.botOpacity.value"
+        :eq-scales="livingMotion.eqScales.value"
+        :audio-muted="livingMotion.audioMuted.value"
+        :orca-waiting="livingMotion.living.value.orcaWaiting"
+        :orca-count="livingMotion.living.value.orcaCount"
+        :orca-quick-card-open="livingMotion.orcaQuickCardOpen.value"
+        :top-shell-width="topShellWidth"
+        :scale="layout.scale.value"
+        :is-notch="isNotch"
+        :is-split="isSplit"
+        :is-crystal="isCrystal"
+        :crystal-tone="crystalTopBackdropTone"
+        :anchor="notchAnchor"
+        :reduced="motionReduced"
+        :bind-left-sat-el="el => (leftSatEl = el)"
+        :bind-right-sat-el="el => (rightSatEl = el)"
+        @toggle-mute="livingMotion.handleToggleAudioMute"
+        @toggle-orca-card="livingMotion.toggleOrcaQuickCard"
+        @orca-sat-hover-enter="hoveringQuickAction = true; interaction.cancelHover(); livingMotion.onOrcaSatHoverEnter()"
+        @orca-sat-hover-leave="hoveringQuickAction = false; livingMotion.onOrcaSatHoverLeave()"
+      />
+
       <div
         ref="panel"
         class="island solid-surface"
+        :style="livingMotion.mainMotionStyle.value"
         :data-motion="motionMode"
         :data-shape="islandShape"
         :data-nav-layout="islandNavLayout"
         :data-crystal-backdrop="isCrystal ? crystalBackdropMode : undefined"
         :data-crystal-backdrop-tone="isCrystal ? crystalTopBackdropTone : undefined"
-        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, 'is-drop-zone-active': dropZoneMorphActive, telemetry, 'has-split-card': isSplit && splitCardVisible, 'has-ctx-menu': ctx.contextMenu.value.open, 'is-crystal-split-stretching': crystalSplitStretching, 'is-crystal-split-covering': crystalSplitCovering, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}` ]"
+        :class="[{ expanded, 'page-switching': pageSwitching, tucked: !revealed, 'is-drop-zone-active': dropZoneMorphActive, 'has-orca-quick-card': !expanded && livingMotion.orcaQuickCardOpen.value, telemetry, 'has-split-card': isSplit && splitCardVisible, 'has-ctx-menu': ctx.contextMenu.value.open, 'is-crystal-split-stretching': crystalSplitStretching, 'is-crystal-split-covering': crystalSplitCovering, 'no-physics': !(effectsActive && quality === 'full') && !motionReduced }, `variant-${variant}`, `motion-${motionMode}`, `shape-${islandShape}`, `nav-layout-${islandNavLayout}` ]"
       >
         <!-- 流晶（crystal）贴顶分层（split）官网 GlassSelect stretch 液态缩颈拉断物理层 -->
         <IslandCrystalSplitStretch
@@ -1304,6 +1398,16 @@ onBeforeUnmount(() => {
             :switching-orca-account-id="orca.switchingOrcaAccountId.value"
             :show-quick-ocr="capsule.showQuickOcr.value" :quick-ocr-clip="quickOcrClip"
             :show-quick-code="capsule.showQuickCode.value" :quick-mail-code="quickMailCode" :copying-quick-code="copyingQuickCode"
+            :living-receipt="livingMotion.livingReceipt.value"
+            :volume-fill-percent="livingMotion.volFill.value"
+            :volume-percent-text="livingMotion.volumePercentText.value"
+            :orca-live-capsule-active="livingMotion.living.value.orcaLiveCapsuleActive"
+            :orca-waiting="livingMotion.living.value.orcaWaiting"
+            :orca-count="livingMotion.living.value.orcaCount"
+            :orca-stopwatch-text="livingMotion.orcaStopwatchText.value"
+            :show-site-exit-chip="livingMotion.living.value.showSiteExitChip"
+            :active-site-exit="livingMotion.activeSiteExit.value"
+            :rim-glow-mode="livingMotion.living.value.rimGlowMode"
             :pill-transition="layout.pillTransition.value" :action-tap-pose="layout.actionTapPose.value"
             :bind-capsule-text-el="el => (capsuleTextEl = el)"
             :bind-capsule-status-label-el="el => (capsuleStatusLabelEl = el)"
@@ -1318,6 +1422,11 @@ onBeforeUnmount(() => {
             @trigger-quick-image-pin="interaction.triggerQuickImagePin"
             @clear-quick-ocr="interaction.clearQuickOcr"
             @copy-quick-mail-code="interaction.copyQuickMailCode"
+            @volume-track-pointer-down="hoveringQuickAction = true; interaction.cancelHover(); livingMotion.onVolumeTrackPointerDown($event)"
+            @volume-track-pointer-move="livingMotion.onVolumeTrackPointerMove($event)"
+            @volume-track-pointer-up="hoveringQuickAction = false; livingMotion.onVolumeTrackPointerUp($event)"
+            @cycle-site-exit="livingMotion.handleCycleSiteExit"
+            @open-orca-quick-card="livingMotion.toggleOrcaQuickCard"
           />
 
           <IslandDropZoneMorph
@@ -1397,6 +1506,30 @@ onBeforeUnmount(() => {
             @hover-enter="hoveringQuickAction = true; interaction.cancelHover()" @hover-leave="hoveringQuickAction = false"
             @refresh="orca.handleRefreshOrcaAccounts" @close="orca.orcaAccountCardOpen.value = false"
             @switch-account="orca.handleSwitchOrcaAccount"
+          />
+
+          <OrcaQuickCard
+            :open="livingMotion.orcaQuickCardOpen.value"
+            :expanded="expanded"
+            :tucked="tucked"
+            :motion-reduced="motionReduced"
+            :pill-transition="layout.pillTransition.value"
+            :orca-status="capsule.orcaStatus.value"
+            :orca-waiting="livingMotion.living.value.orcaWaiting"
+            :orca-count="livingMotion.living.value.orcaCount"
+            :stopwatch-text="livingMotion.orcaStopwatchText.value"
+            :pending-prompts="pendingPrompts"
+            :recent-activities="orcaActivities"
+            :pull-y="livingMotion.quickCardPullY.value"
+            @hover-enter="hoveringQuickAction = true; interaction.cancelHover(); livingMotion.onQuickCardHoverEnter()"
+            @hover-leave="hoveringQuickAction = false; livingMotion.onQuickCardHoverLeave()"
+            @close="livingMotion.closeOrcaQuickCard"
+            @focus-orca="livingMotion.closeOrcaQuickCard(); interaction.focusOrcaFromBadge()"
+            @open-question-card="livingMotion.closeOrcaQuickCard(); interaction.openQuestionCard()"
+            @open-activity-card="livingMotion.closeOrcaQuickCard(); interaction.openOrcaActivityCard()"
+            @drag-start="livingMotion.onQuickCardDragStart"
+            @drag-move="livingMotion.onQuickCardDragMove"
+            @drag-end="livingMotion.onQuickCardDragEnd"
           />
 
           <span class="capsule-announcement" role="status" aria-atomic="true">{{ !tucked && capsule.isNoticeStatus.value ? capsule.capsuleStatus.value.text : '' }}</span>

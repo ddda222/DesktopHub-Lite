@@ -1352,8 +1352,8 @@ const VIEW_DEFINITIONS = [
   },
   {
     id: '03-collapsed-receipt',
-    title: '03 收起态 · 瞬态回执（胶囊提示反馈）',
-    selector: '.island-shell, .island',
+    title: '03 收起态 · 瞬态回执（横向音量条 + 滚轮翻字 + 图标互换）',
+    selector: '.island-hit-area, .island',
     prepare: async (cdp) => {
       await clickDemoButton(cdp, '结束任务')
       await setKeepOpenCheckbox(cdp, false)
@@ -1363,9 +1363,83 @@ const VIEW_DEFINITIONS = [
         hub.state.ui.islandShape = 'floating'
         hub.state.ui.islandExpanded = false
         hub.state.ui.islandAppearance.keepCapsuleVisible = true
-        hub.state.capsuleReceipt = { id: Date.now(), text: '已复制到剪贴板', kind: 'success' }
+        hub.state.capsuleReceipt = null
+        hub.livingMotion?.resetLivingPreview()
+        hub.livingMotion?.triggerVolumeReceipt(68, false, 1)
       })()`)
-      await sleep(200)
+      await sleep(220)
+    }
+  },
+  {
+    id: '03b-collapsed-living-split',
+    title: '03b 收起态 · 四维生命感（两侧液态小圆岛 + Orca 实时活动 + 站点出口）',
+    selector: '.island-hit-area',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, false)
+      await cdp.evalJs(`(() => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandExpanded = false
+        hub.state.ui.islandAppearance.keepCapsuleVisible = true
+        hub.state.capsuleReceipt = null
+        hub.livingMotion?.setLivingPreview({
+          audioPlaying: true,
+          audioMuted: false,
+          orcaQuickCardOpen: false,
+          orcaStatus: {
+            enabled: true,
+            running: true,
+            workingCount: 2,
+            blockedCount: 0,
+            waitingCount: 0,
+            phase: 'working',
+            label: 'Orca 跑着 2 项',
+            tooltip: 'DesktopHub-Lite · 后台构建'
+          },
+          activeSiteExit: {
+            domain: 'x.com',
+            label: 'X',
+            currentTarget: '鹿',
+            configuredTarget: '鹿',
+            connectionCount: 4,
+            browser: 'msedge.exe',
+            availableTargets: ['鹿', '三毛', 'DIRECT']
+          }
+        })
+      })()`)
+      await sleep(260)
+    }
+  },
+  {
+    id: '03c-collapsed-orca-quick-card',
+    title: '03c 收起态 · Orca 任务速览微卡（共享元素机器人 + 操作按钮）',
+    selector: '.island-hit-area',
+    prepare: async (cdp) => {
+      await setKeepOpenCheckbox(cdp, false)
+      await cdp.evalJs(`(() => {
+        const hub = window.__hub
+        hub.closeSettings()
+        hub.state.ui.islandShape = 'floating'
+        hub.state.ui.islandExpanded = false
+        hub.state.ui.islandAppearance.keepCapsuleVisible = true
+        hub.state.capsuleReceipt = null
+        hub.livingMotion?.setLivingPreview({
+          audioPlaying: false,
+          orcaQuickCardOpen: true,
+          orcaStatus: {
+            enabled: true,
+            running: true,
+            workingCount: 2,
+            blockedCount: 0,
+            waitingCount: 0,
+            phase: 'working',
+            label: 'DesktopHub-Lite · 后台干活中',
+            tooltip: '正在执行多主题逐图复验与核心编译'
+          }
+        })
+      })()`)
+      await sleep(260)
     }
   },
   {
@@ -1374,6 +1448,7 @@ const VIEW_DEFINITIONS = [
     selector: '.island',
     prepare: async (cdp) => {
       await clickDemoButton(cdp, '结束任务')
+      await cdp.evalJs(`(() => { window.__hub?.livingMotion?.resetLivingPreview() })()`)
       await setKeepOpenCheckbox(cdp, true)
       await cdp.evalJs(`(async () => {
         const hub = window.__hub

@@ -107,6 +107,8 @@ export interface UseCapsuleTelemetryOptions {
   previewOrcaStatus?: () => OrcaStatusSnapshot | null | undefined
   /** 预览页传入的模拟外设电量列表。 */
   previewPeripherals?: () => PeripheralBattery[] | null | undefined
+  /** 四维日常生命感：是否由右侧小圆岛接管 Orca 指示器（接管时隐藏冗余内联徽标）。 */
+  isOrcaSatelliteActive?: () => boolean
   /** 组件是否已卸载。 */
   isDisposed: () => boolean
 }
@@ -157,6 +159,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     previewTelemetry,
     previewOrcaStatus,
     previewPeripherals,
+    isOrcaSatelliteActive,
     isDisposed
   } = options
 
@@ -416,6 +419,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     if (expanded.value || isTucked() || blockingApproval.value || questionCapsulePrompt.value || receivingFiles.value || shelf.busy || feedbackText.value || showQuickOcr.value || activePulseBanner.value) return []
     const list: CapsuleBadgeItem[] = []
     if (
+      !isOrcaSatelliteActive?.() &&
       orcaStatus.value.enabled &&
       orcaStatus.value.running &&
       orcaStatus.value.phase !== 'idle' &&

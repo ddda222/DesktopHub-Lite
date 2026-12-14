@@ -2045,6 +2045,61 @@ pub fn aggregate_connections(
     }
 }
 
+/// 灵动岛收起态「浏览器重点站点出口」轻量上下文快照。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FlClashActiveSiteContext {
+    pub domain: String,
+    pub label: String,
+    pub current_target: String,
+    pub configured_target: Option<String>,
+    pub connection_count: usize,
+    pub browser: String,
+    pub available_targets: Vec<String>,
+}
+
+/// 纯函数：从已聚合的浏览器连接中选出前台浏览器最值得展示的重点站点（优先命中已配置规则或内置重点站点预设）。
+pub fn pick_active_browser_site_context(
+    agg: &AggregatedConnections,
+    recent_foreground: &[String],
+    proxy_group_names: &[String],
+) -> Option<FlClashActiveSiteContext> {
+    let fg = recent_foreground.first()?;
+    if !is_browser_process(fg) {
+        return None;
+    }
+    let site = agg
+        .browser_sites
+        .iter()
+        .find(|s| s.from_foreground && (s.configured_target.is_some() || s.preset_id.is_some()))
+        .or_else(|| {
+            agg.browser_sites
+                .iter()
+                .find(|s| s.configured_target.is_some() || s.preset_id.is_some())
+        })?;
+    let mut available_targets: Vec<String> = proxy_group_names
+        .iter()
+        .filter(|name| name.as_str() != "REJECT")
+        .cloned()
+        .collect();
+    if !available_targets.iter().any(|t| t == "DIRECT") {
+        available_targets.push("DIRECT".into());
+    }
+    available_targets.truncate(6);
+    Some(FlClashActiveSiteContext {
+        domain: site.domain.clone(),
+        label: site.label.clone(),
+        current_target: site
+            .configured_target
+            .clone()
+            .unwrap_or_else(|| site.current_target.clone()),
+        configured_target: site.configured_target.clone(),
+        connection_count: site.connection_count,
+        browser: fg.clone(),
+        available_targets,
+    })
+}
+
 // === TAURI_COMMANDS ===
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -2701,6 +2756,37 @@ fn persist_routing_config(
     app_state.store.write(ROUTING_FILE, &next)?;
     *fc.config.lock().unwrap_or_else(|e| e.into_inner()) = next.clone();
     Ok(next)
+}
+
+#[tauri::command]
+pub async fn flclash_get_active_site_context(
+    fc: State<'_, FlClashState>,
+) -> Result<Option<FlClashActiveSiteContext>, String> {
+    let recent_fg = fc.recent_foreground_snapshot();
+    // 非浏览器前台时 0 次 HTTP 查询直接返回，零额外开销
+    let Some(first_fg) = recent_fg.first() else {
+        return Ok(None);
+    };
+    if !is_browser_process(first_fg) {
+        return Ok(None);
+    }
+    let config = fc.config_snapshot();
+    let discovery =
+        discover_flclash_in_dir(&resolve_flclash_data_dir(config.flclash_data_dir.as_deref()));
+    let (groups_res, conns_res) = tokio::join!(
+        fetch_proxy_groups(&fc.http, &discovery),
+        fetch_raw_connections(&fc.http, &discovery)
+    );
+    let Ok(raw_conns) = conns_res else {
+        return Ok(None);
+    };
+    let group_names: Vec<String> = groups_res
+        .unwrap_or_default()
+        .into_iter()
+        .map(|g| g.name)
+        .collect();
+    let agg = aggregate_connections(&raw_conns, &config, &recent_fg);
+    Ok(pick_active_browser_site_context(&agg, &recent_fg, &group_names))
 }
 
 #[tauri::command]
@@ -3519,6 +3605,44 @@ console.log("JS_HOOK_OK");
 
         // 3. all_apps 保留浏览器进程供「应用规则」页一键点选
         assert!(agg.all_apps.iter().any(|a| a.process_name.eq_ignore_ascii_case("msedge.exe")));
+    }
+
+    #[test]
+    fn active_browser_site_context_requires_browser_foreground() {
+        let cfg = FlClashRoutingConfig {
+            domain_rules: vec![FlClashDomainRule {
+                id: "r1".into(),
+                pattern: "x.com".into(),
+                match_type: "DOMAIN-SUFFIX".into(),
+                target: "鹿".into(),
+                label: "X".into(),
+                enabled: true,
+                extra_domains: vec![],
+            }],
+            ..FlClashRoutingConfig::default()
+        };
+        let raw = vec![RawConnection {
+            id: "1".into(),
+            host: "api.x.com".into(),
+            process: "msedge.exe".into(),
+            target: "鹿".into(),
+            rule: "RULE-SET".into(),
+            rule_payload: "dhl_dom_1".into(),
+        }];
+        let groups = vec!["鹿".to_string(), "三毛".to_string()];
+        // 非浏览器前台时不显示站点出口芯片
+        let non_browser_fg = vec!["Code.exe".into()];
+        let agg_non = aggregate_connections(&raw, &cfg, &non_browser_fg);
+        assert!(pick_active_browser_site_context(&agg_non, &non_browser_fg, &groups).is_none());
+
+        // 浏览器前台时准确返回 x.com -> 鹿
+        let browser_fg = vec!["msedge.exe".into()];
+        let agg_br = aggregate_connections(&raw, &cfg, &browser_fg);
+        let ctx = pick_active_browser_site_context(&agg_br, &browser_fg, &groups)
+            .expect("浏览器前台应命中 x.com");
+        assert_eq!(ctx.domain, "x.com");
+        assert_eq!(ctx.current_target, "鹿");
+        assert!(ctx.available_targets.contains(&"DIRECT".to_string()));
     }
 
     #[test]

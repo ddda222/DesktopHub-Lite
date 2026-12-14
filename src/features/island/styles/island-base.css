@@ -184,6 +184,10 @@
   z-index: 3;
   width: 100%;
 }
+/* 收起态展开紧凑 Orca 任务速览微卡时彻底隐藏下方未展开正文槽，防止像素等宽主题被隐形滚动区误判横向溢出 */
+.island:not(.expanded).has-orca-quick-card > .island-body-shell {
+  display: none;
+}
 .island .island-body-shell.is-split-card {
   flex: none;
   width: var(--content-width);

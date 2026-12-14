@@ -1,10 +1,87 @@
 //! 应用播放会话控制。所有 COM 接口只在创建它们的 MTA 线程内使用，不记录进程路径或会话内容。
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const PROFILES_FILE: &str = "audio-profiles.json";
 pub const AUDIO_DEVICES_CHANGED_EVENT: &str = "audio-devices-changed";
+pub const VOLUME_FEEDBACK_EVENT: &str = "island-volume-feedback";
+pub const AUDIO_PLAYBACK_STATE_EVENT: &str = "island-audio-playback";
+/// 播放停止后的余韵保持时长（毫秒），避免歌单切歌瞬间左侧声波小圆岛频繁抖动抽缩。
+pub const PLAYBACK_PAUSE_HOLD_MS: u64 = 2500;
+/// 灵动岛自身写入系统音量后的外部变化静默窗口（毫秒），避免回环重触发外部回执。
+const SELF_VOLUME_SUPPRESS_MS: u64 = 450;
+static LAST_SELF_VOLUME_WRITE_MS: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemVolumeFeedback {
+    pub volume: u8,
+    pub muted: bool,
+    pub source: String,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioPlaybackState {
+    pub playing: bool,
+    pub muted: bool,
+    pub peak: f32,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemAudioOverview {
+    pub volume: u8,
+    pub muted: bool,
+    pub playing: bool,
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+/// 将 Windows COM 标量音量 `0.0..=1.0` 安全规整为 `0..=100` 整数百分比。
+pub fn normalize_volume_scalar(scalar: f32) -> u8 {
+    if !scalar.is_finite() {
+        return 0;
+    }
+    (scalar.clamp(0.0, 1.0) * 100.0).round() as u8
+}
+
+/// 判定外部主音量或静音状态是否发生有效变化（首帧基线不触发弹窗回执）。
+pub fn should_emit_volume_change(prev: Option<(u8, bool)>, next: (u8, bool)) -> bool {
+    match prev {
+        Some(old) => old != next,
+        None => false,
+    }
+}
+
+/// 基于实时电平峰值与活跃会话计算播放态，暂停后保留 2.5s 平滑余韵窗口防闪动。
+pub fn resolve_playback_playing(
+    raw_playing: bool,
+    hold_until_ms: Option<u64>,
+    now_ms: u64,
+) -> (bool, Option<u64>) {
+    if raw_playing {
+        (true, Some(now_ms.saturating_add(PLAYBACK_PAUSE_HOLD_MS)))
+    } else if let Some(until) = hold_until_ms {
+        if now_ms < until {
+            (true, Some(until))
+        } else {
+            (false, None)
+        }
+    } else {
+        (false, None)
+    }
+}
 #[derive(Default)]
 pub struct AudioState {
     operations: tokio::sync::Mutex<()>,
@@ -181,7 +258,53 @@ pub async fn apply_audio_profile(app: AppHandle, audio: State<'_, AudioState>, n
     }).await
 }
 
-/// 轻量监测 Windows 默认输出设备切换或热插拔变化，及时推送给灵动岛与调音台同步选中态。
+#[tauri::command]
+pub async fn get_system_audio_state(state: State<'_, AudioState>) -> Result<SystemAudioOverview, String> {
+    let _guard = state.operations.lock().await;
+    run(platform::read_system_audio_overview).await
+}
+
+#[tauri::command]
+pub async fn set_system_volume(
+    state: State<'_, AudioState>,
+    volume: Option<f32>,
+    muted: Option<bool>,
+) -> Result<SystemVolumeFeedback, String> {
+    if volume.is_some_and(|v| !v.is_finite() || !(0.0..=100.0).contains(&v)) {
+        return Err("音量必须在 0～100 之间".into());
+    }
+    if volume.is_none() && muted.is_none() {
+        return Err("没有指定音量操作".into());
+    }
+    LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    let _guard = state.operations.lock().await;
+    let (actual_vol, actual_muted) = run(move || platform::set_master_volume(volume, muted)).await?;
+    LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    Ok(SystemVolumeFeedback {
+        volume: actual_vol,
+        muted: actual_muted,
+        source: "island".into(),
+    })
+}
+
+#[tauri::command]
+pub async fn toggle_system_mute(state: State<'_, AudioState>) -> Result<SystemVolumeFeedback, String> {
+    LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    let _guard = state.operations.lock().await;
+    let (actual_vol, actual_muted) = run(|| {
+        let (_, muted) = platform::read_master_volume()?;
+        platform::set_master_volume(None, Some(!muted))
+    })
+    .await?;
+    LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    Ok(SystemVolumeFeedback {
+        volume: actual_vol,
+        muted: actual_muted,
+        source: "island".into(),
+    })
+}
+
+/// 轻量监测 Windows 默认输出设备、主音量变化与活跃音频播放态，按需推送给灵动岛与调音台。
 pub fn start_device_watch(app: AppHandle) {
     #[cfg(windows)]
     {
@@ -191,22 +314,69 @@ pub fn start_device_watch(app: AppHandle) {
                 let state = app.state::<crate::AppState>();
                 let _: Result<(), String> = platform::with_com(|| {
                     let mut last_sig: Option<String> = None;
+                    let mut last_vol: Option<(u8, bool)> = None;
+                    let mut last_playback: Option<(bool, bool)> = None;
+                    let mut playback_hold_until: Option<u64> = None;
+                    let mut tick: u64 = 0;
+
                     while state.running.load(std::sync::atomic::Ordering::Relaxed) {
-                        if let Ok(sig) = platform::device_signature() {
-                            if let Some(ref prev) = last_sig {
-                                if prev != &sig {
-                                    let _ = app.emit(AUDIO_DEVICES_CHANGED_EVENT, ());
+                        let now_ms = now_epoch_ms();
+
+                        // 1. 每 ~180ms 极轻读取主音量/静音，外部快捷键调节时即时触发胶囊横向音量条回执
+                        if let Ok(cur_vol) = platform::read_master_volume() {
+                            if should_emit_volume_change(last_vol, cur_vol) {
+                                let last_self = LAST_SELF_VOLUME_WRITE_MS.load(Ordering::SeqCst);
+                                if now_ms.saturating_sub(last_self) > SELF_VOLUME_SUPPRESS_MS {
+                                    let _ = app.emit_to(
+                                        crate::windows::BAR,
+                                        VOLUME_FEEDBACK_EVENT,
+                                        SystemVolumeFeedback {
+                                            volume: cur_vol.0,
+                                            muted: cur_vol.1,
+                                            source: "external".into(),
+                                        },
+                                    );
                                 }
                             }
-                            last_sig = Some(sig);
+                            last_vol = Some(cur_vol);
                         }
-                        // 拆分为短间隔轮询退出标志，确保应用退出时快速结束线程并释放 COM。
-                        for _ in 0..9 {
-                            if !state.running.load(std::sync::atomic::Ordering::Relaxed) {
-                                break;
+
+                        // 2. 每 ~360ms 轻量读取默认端点电平峰值，判断当前是否正在播放音频（暂停后 2.5s 余韵吸回）
+                        if tick % 2 == 0 {
+                            if let Ok((raw_playing, muted, peak)) = platform::read_playback_peak() {
+                                let (effective_playing, next_hold) =
+                                    resolve_playback_playing(raw_playing, playback_hold_until, now_ms);
+                                playback_hold_until = next_hold;
+                                let next_pair = (effective_playing, muted);
+                                if last_playback != Some(next_pair) {
+                                    last_playback = Some(next_pair);
+                                    let _ = app.emit_to(
+                                        crate::windows::BAR,
+                                        AUDIO_PLAYBACK_STATE_EVENT,
+                                        AudioPlaybackState {
+                                            playing: effective_playing,
+                                            muted,
+                                            peak,
+                                        },
+                                    );
+                                }
                             }
-                            std::thread::sleep(std::time::Duration::from_millis(200));
                         }
+
+                        // 3. 每 ~1.8s 检视默认输出设备热插拔变化
+                        if tick % 10 == 0 {
+                            if let Ok(sig) = platform::device_signature() {
+                                if let Some(ref prev) = last_sig {
+                                    if prev != &sig {
+                                        let _ = app.emit(AUDIO_DEVICES_CHANGED_EVENT, ());
+                                    }
+                                }
+                                last_sig = Some(sig);
+                            }
+                        }
+
+                        tick = tick.wrapping_add(1);
+                        std::thread::sleep(std::time::Duration::from_millis(180));
                     }
                     Ok(())
                 });
@@ -224,7 +394,7 @@ mod platform {
     use sha2::{Digest, Sha256};
     use windows::{core::{Interface, PWSTR}, Win32::{
         Foundation::{CloseHandle, PROPERTYKEY},
-        Media::Audio::*,
+        Media::Audio::{Endpoints::{IAudioEndpointVolume, IAudioMeterInformation}, *},
         System::{Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ, StructuredStorage::{PropVariantClear, PropVariantToStringAlloc}}, Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_NAME_WIN32}},
     }};
     struct ComGuard;
@@ -326,6 +496,97 @@ mod platform {
             devices: result.devices,
             sessions: result.entries.into_iter().map(|e| e.info).collect(),
             warnings: result.warnings,
+        })
+    }
+
+    /// 读取默认输出设备系统主音量（0..=100）与静音状态。
+    pub fn read_master_volume() -> Result<(u8, bool), String> {
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(|_| "Windows 音频服务不可用")?;
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .map_err(|_| "暂无默认播放设备")?;
+            let endpoint: IAudioEndpointVolume = device
+                .Activate(CLSCTX_ALL, None)
+                .map_err(|_| "无法读取主音量接口")?;
+            let scalar = endpoint
+                .GetMasterVolumeLevelScalar()
+                .map_err(|_| "无法读取系统主音量")?;
+            let muted = endpoint
+                .GetMute()
+                .map_err(|_| "无法读取系统静音状态")?
+                .as_bool();
+            Ok((normalize_volume_scalar(scalar), muted))
+        }
+    }
+
+    /// 写入默认输出设备系统主音量（0..=100）或静音状态，并返回系统读回值。
+    pub fn set_master_volume(volume: Option<f32>, muted: Option<bool>) -> Result<(u8, bool), String> {
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(|_| "Windows 音频服务不可用")?;
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .map_err(|_| "暂无默认播放设备")?;
+            let endpoint: IAudioEndpointVolume = device
+                .Activate(CLSCTX_ALL, None)
+                .map_err(|_| "无法访问主音量接口")?;
+            if let Some(value) = volume {
+                endpoint
+                    .SetMasterVolumeLevelScalar((value / 100.0).clamp(0.0, 1.0), std::ptr::null())
+                    .map_err(|_| "系统音量设置失败")?;
+            }
+            if let Some(value) = muted {
+                endpoint
+                    .SetMute(value, std::ptr::null())
+                    .map_err(|_| "系统静音设置失败")?;
+            }
+            let scalar = endpoint
+                .GetMasterVolumeLevelScalar()
+                .map_err(|_| "无法读回系统音量")?;
+            let actual_muted = endpoint
+                .GetMute()
+                .map_err(|_| "无法读回系统静音状态")?
+                .as_bool();
+            Ok((normalize_volume_scalar(scalar), actual_muted))
+        }
+    }
+
+    /// 轻量读取默认输出设备实时电平峰值（零会话遍历，极低 CPU 开销），判定是否正在发声。
+    pub fn read_playback_peak() -> Result<(bool, bool, f32), String> {
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(|_| "Windows 音频服务不可用")?;
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .map_err(|_| "暂无默认播放设备")?;
+            let muted = device
+                .Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+                .ok()
+                .and_then(|ep| ep.GetMute().ok())
+                .map(|m| m.as_bool())
+                .unwrap_or(false);
+            let peak = device
+                .Activate::<IAudioMeterInformation>(CLSCTX_ALL, None)
+                .ok()
+                .and_then(|meter| meter.GetPeakValue().ok())
+                .unwrap_or(0.0);
+            let raw_playing = peak.is_finite() && peak > 0.0025;
+            Ok((raw_playing, muted, if peak.is_finite() { peak } else { 0.0 }))
+        }
+    }
+
+    pub fn read_system_audio_overview() -> Result<SystemAudioOverview, String> {
+        let (volume, muted) = read_master_volume()?;
+        let (playing, _, _) = read_playback_peak().unwrap_or((false, muted, 0.0));
+        Ok(SystemAudioOverview {
+            volume,
+            muted,
+            playing,
         })
     }
 
@@ -459,6 +720,10 @@ mod platform {
     pub fn snapshot() -> Result<Snapshot, String> { Err("当前系统不支持 Windows 应用声音调节".into()) }
     pub fn update(_: &str, _: Option<f32>, _: Option<bool>) -> Result<Session, String> { Err("当前系统不支持 Windows 应用声音调节".into()) }
     pub fn set_default_device(_: &str) -> Result<Snapshot, String> { Err("当前系统不支持 Windows 音频设备切换".into()) }
+    pub fn read_master_volume() -> Result<(u8, bool), String> { Err("当前系统不支持系统音量读取".into()) }
+    pub fn set_master_volume(_: Option<f32>, _: Option<bool>) -> Result<(u8, bool), String> { Err("当前系统不支持系统音量调节".into()) }
+    pub fn read_playback_peak() -> Result<(bool, bool, f32), String> { Ok((false, false, 0.0)) }
+    pub fn read_system_audio_overview() -> Result<SystemAudioOverview, String> { Err("当前系统不支持系统音频概览".into()) }
 }
 
 #[cfg(test)]
@@ -483,5 +748,39 @@ mod tests {
         p.settings.push(p.settings[0].clone()); assert!(validate_profile(&mut p).is_err());
         p.settings[1].device_id = "headphones".into(); assert!(validate_profile(&mut p).is_ok());
         p.settings[1].app_key.clear(); assert!(validate_profile(&mut p).is_err());
+    }
+
+    #[test]
+    fn volume_scalar_and_change_detection() {
+        assert_eq!(normalize_volume_scalar(0.0), 0);
+        assert_eq!(normalize_volume_scalar(0.644), 64);
+        assert_eq!(normalize_volume_scalar(1.0), 100);
+        assert_eq!(normalize_volume_scalar(1.5), 100);
+        assert_eq!(normalize_volume_scalar(-0.2), 0);
+        assert_eq!(normalize_volume_scalar(f32::NAN), 0);
+
+        // 首帧采样不误报外部音量弹窗
+        assert!(!should_emit_volume_change(None, (64, false)));
+        assert!(!should_emit_volume_change(Some((64, false)), (64, false)));
+        assert!(should_emit_volume_change(Some((64, false)), (68, false)));
+        assert!(should_emit_volume_change(Some((64, false)), (64, true)));
+    }
+
+    #[test]
+    fn playback_hold_window_prevents_jitter() {
+        let (playing, hold) = resolve_playback_playing(true, None, 10_000);
+        assert!(playing);
+        assert_eq!(hold, Some(10_000 + PLAYBACK_PAUSE_HOLD_MS));
+
+        // 暂停后 1.2s 仍保持声波可见，避免切歌闪烁
+        let (playing_mid, hold_mid) = resolve_playback_playing(false, hold, 11_200);
+        assert!(playing_mid);
+        assert_eq!(hold_mid, hold);
+
+        // 超过 2.5s 后平滑收起
+        let (playing_after, hold_after) =
+            resolve_playback_playing(false, hold_mid, 10_000 + PLAYBACK_PAUSE_HOLD_MS);
+        assert!(!playing_after);
+        assert_eq!(hold_after, None);
     }
 }

@@ -141,6 +141,7 @@ function cloneAppearanceDraft() {
   base.orcaTrackedAccountIds = normalizeTrackedAccountIds(base.orcaTrackedAccountIds)
   base.showOrcaAccounts = base.showOrcaAccounts ?? true
   base.showAppNames = base.showAppNames !== false
+  base.livingMotion = base.livingMotion !== false
   return base
 }
 
@@ -718,6 +719,12 @@ defineExpose({
             @toggle="onToggleKeepCapsuleVisible"
           />
         </div>
+
+        <label class="set-row switch-row">
+          <span class="set-label">灵动生命感</span>
+          <input v-model="appearance.livingMotion" class="sr-only" type="checkbox" />
+          <MotionSwitch :checked="appearance.livingMotion" as-decorative />
+        </label>
 
         <label class="set-row switch-row">
           <span class="set-text">

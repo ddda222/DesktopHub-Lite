@@ -1791,16 +1791,36 @@ export function isDarkTheme(theme: HubSettings['theme'] = state.settings.theme):
   return isDarkThemeMode(theme)
 }
 
+let themeInitialized = false
+let themeSmearRaf = 0
+
 function applyTheme(): void {
   const mode = normalizeThemeMode(state.settings.theme)
   const resolved = mode === 'system' ? (prefersDark.matches ? 'dark' : 'light') : mode
-  document.documentElement.dataset.theme = resolved
+  const root = document.documentElement
+  const isSwitch = themeInitialized && root.dataset.theme !== resolved
+  if (isSwitch) {
+    if (themeSmearRaf) {
+      window.cancelAnimationFrame(themeSmearRaf)
+      themeSmearRaf = 0
+    }
+    root.classList.add('no-theme-smear')
+  }
+  root.dataset.theme = resolved
   // 第十二轮：同步响应式主题源，让按主题覆盖的动效预设随主题切换重算。
   activeThemeMode.value = resolved
   // 退出流晶主题时彻底释放共享 WebGL2 上下文与监听，确保其他 8 套主题零残留
   if (resolved !== 'crystal') {
     disposeAllGlass()
   }
+  if (isSwitch) {
+    void root.offsetHeight
+    themeSmearRaf = window.requestAnimationFrame(() => {
+      themeSmearRaf = 0
+      root.classList.remove('no-theme-smear')
+    })
+  }
+  themeInitialized = true
 }
 
 function applyMotion(): void {
@@ -1830,6 +1850,9 @@ prefersDark.addEventListener('change', () => {
 
 /** 供调试与未使用的宿主接口占位，避免打包器警告。 */
 export const hostBridge = { host, newRequestId }
+
+/** 供无头预览与自动化测试读取/触发灵动岛四维日常生命感状态的只读注册表（由 IslandEntry 挂载时注入实现）。 */
+export const livingMotion: Record<string, unknown> = {}
 
 export function cancelTranslation(): void {
   const wasLoading = state.translation.status === 'loading' || state.translation.askStatus === 'loading'

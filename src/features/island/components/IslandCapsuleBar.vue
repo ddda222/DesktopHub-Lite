@@ -22,7 +22,10 @@ import { GOLDEN_PULSE_MS, type NotificationPulseItem } from '../notificationPuls
 import type { TelemetryReadout, TelemetryStyle } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from '../composables/useCapsuleTelemetry'
 import type { QuickImageOcrPayload } from '../composables/useIslandInteraction'
+import type { ActiveSiteExitContext, LivingReceipt, RimGlowMode } from '../livingMotion'
 import CapsuleEdgeProgress from './CapsuleEdgeProgress.vue'
+import MorphIconSwap from './MorphIconSwap.vue'
+import OdometerText from './OdometerText.vue'
 
 const props = defineProps<{
   expanded: boolean
@@ -69,6 +72,22 @@ const props = defineProps<{
   bindQuickCodeTextEl: (el: HTMLElement | null) => void
   /** 可选外部显式进度源扩展口（供番茄钟/下载/媒体进度接入）。 */
   explicitProgress?: EdgeProgressExplicitInput | null
+  /** 四维日常生命感：收起态原地瞬态微回执（音量/复制/分流/任务完成/外设） */
+  livingReceipt?: LivingReceipt | null
+  /** 音量条弹簧填充值 0..100 */
+  volumeFillPercent?: number
+  /** 音量等宽滚轮显示字符串（如 64%） */
+  volumePercentText?: string
+  /** 是否处于 Orca 实时活动胶囊让位态（显示跑着 N 项 + 秒表，或等你拍板） */
+  orcaLiveCapsuleActive?: boolean
+  orcaWaiting?: boolean
+  orcaCount?: number
+  orcaStopwatchText?: string
+  /** 浏览器重点站点出口标签（联动 FlClash 分流） */
+  showSiteExitChip?: boolean
+  activeSiteExit?: ActiveSiteExitContext | null
+  /** 底缘余光模式 */
+  rimGlowMode?: RimGlowMode
 }>()
 
 const emit = defineEmits<{
@@ -85,6 +104,11 @@ const emit = defineEmits<{
   triggerQuickImagePin: []
   clearQuickOcr: []
   copyQuickMailCode: []
+  volumeTrackPointerDown: [event: PointerEvent]
+  volumeTrackPointerMove: [event: PointerEvent]
+  volumeTrackPointerUp: [event: PointerEvent]
+  cycleSiteExit: []
+  openOrcaQuickCard: []
 }>()
 
 interface ReceiptCountdownAnchor {
@@ -330,23 +354,103 @@ onBeforeUnmount(() => {
         :theme="resolvedTheme"
         :reduced="motionReduced"
         :visible="!expanded && revealed"
+        :rim-glow-mode="rimGlowMode ?? 'none'"
       />
       <span
         :ref="el => bindCapsuleTextEl(el as HTMLElement | null)"
         class="capsule-text"
         :class="{
-          feedback: !expanded && isNoticeStatus,
-          'is-transient': !expanded && (capsuleStatus.kind === 'quick-ocr' || capsuleStatus.kind === 'feedback'),
+          feedback: !expanded && (isNoticeStatus || Boolean(livingReceipt)),
+          'is-transient': !expanded && (capsuleStatus.kind === 'quick-ocr' || capsuleStatus.kind === 'feedback' || Boolean(livingReceipt)),
           'is-liquid-charge-hidden': !expanded && liquidChargeActive
         }"
         aria-hidden="true"
       >
-        <span v-if="telemetry && !expanded" class="telemetry-led" :class="capsuleStatus.kind" />
-        <span v-else-if="variant === 'mecha' && !expanded" class="mecha-badge">U·06</span>
-        <span v-else-if="variant === 'pixel' && !expanded" class="pixel-hp">♥HP</span>
-        <span v-else-if="variant === 'blueprint' && !expanded" class="bp-tag">图 01</span>
-        <span v-else-if="variant === 'neon' && !expanded" class="neon-sign">{{ neonSign }}</span>
+        <span v-if="telemetry && !expanded && !livingReceipt" class="telemetry-led" :class="capsuleStatus.kind" />
+        <span v-else-if="variant === 'mecha' && !expanded && !livingReceipt" class="mecha-badge">U·06</span>
+        <span v-else-if="variant === 'pixel' && !expanded && !livingReceipt" class="pixel-hp">♥HP</span>
+        <span v-else-if="variant === 'blueprint' && !expanded && !livingReceipt" class="bp-tag">图 01</span>
+        <span v-else-if="variant === 'neon' && !expanded && !livingReceipt" class="neon-sign">{{ neonSign }}</span>
+        <!-- 四维日常生命感：原地瞬态微回执（零悬浮 Toast，严格横向音量条 + 滚轮翻字 + 图标缩微互换） -->
         <span
+          v-if="!expanded && livingReceipt"
+          :key="livingReceipt.key"
+          class="living-receipt-row"
+          :class="`kind-${livingReceipt.kind}`"
+        >
+          <template v-if="livingReceipt.kind === 'volume'">
+            <MorphIconSwap
+              kind="speaker"
+              :volume="livingReceipt.volume"
+              :muted="livingReceipt.muted"
+              :size="20"
+              :reduced="motionReduced"
+            />
+            <span class="living-receipt-main">{{ livingReceipt.muted ? '已静音' : '系统音量' }}</span>
+            <span
+              class="living-vol-track"
+              role="slider"
+              aria-label="系统音量调节"
+              :aria-valuenow="livingReceipt.muted ? 0 : livingReceipt.volume"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              @pointerdown.stop="emit('volumeTrackPointerDown', $event)"
+              @pointermove.stop="emit('volumeTrackPointerMove', $event)"
+              @pointerup.stop="emit('volumeTrackPointerUp', $event)"
+              @pointercancel.stop="emit('volumeTrackPointerUp', $event)"
+              @click.stop
+            >
+              <span
+                class="living-vol-fill"
+                :class="{ 'is-muted': livingReceipt.muted }"
+                :style="{ width: `${Math.max(0, Math.min(100, volumeFillPercent ?? (livingReceipt.muted ? 0 : livingReceipt.volume))).toFixed(2)}%` }"
+              />
+            </span>
+            <strong class="living-receipt-val">
+              <OdometerText :value="volumePercentText || '00%'" :reduced="motionReduced" />
+            </strong>
+          </template>
+          <template v-else-if="livingReceipt.kind === 'copy'">
+            <MorphIconSwap kind="copy-done" :size="20" :reduced="motionReduced" />
+            <span class="living-receipt-main">
+              {{ livingReceipt.isUrl ? '已复制链接' : `已复制 · ${livingReceipt.charCount} 字` }}
+            </span>
+            <span v-if="livingReceipt.preview" class="living-receipt-sub">“{{ livingReceipt.preview }}”</span>
+          </template>
+          <template v-else-if="livingReceipt.kind === 'route'">
+            <MorphIconSwap kind="route" :size="20" :reduced="motionReduced" />
+            <span class="living-receipt-main">{{ livingReceipt.domain }} → {{ livingReceipt.target }}</span>
+            <span v-if="livingReceipt.closedCount > 0" class="living-receipt-sub">重连 {{ livingReceipt.closedCount }} 条</span>
+          </template>
+          <template v-else-if="livingReceipt.kind === 'done'">
+            <MorphIconSwap kind="task-done" :size="20" :reduced="motionReduced" />
+            <span class="living-receipt-main">{{ livingReceipt.title }}</span>
+            <span v-if="livingReceipt.subtitle" class="living-receipt-sub">{{ livingReceipt.subtitle }}</span>
+          </template>
+          <template v-else>
+            <MorphIconSwap kind="peripheral" :size="20" :reduced="motionReduced" />
+            <span class="living-receipt-main">{{ livingReceipt.title }}</span>
+            <span v-if="livingReceipt.subtitle" class="living-receipt-sub">{{ livingReceipt.subtitle }}</span>
+          </template>
+        </span>
+        <!-- 四维日常生命感：Orca 实时活动主胶囊读数（普通 CPU/内存自动让位防撑胖胶囊） -->
+        <span
+          v-else-if="!expanded && orcaLiveCapsuleActive"
+          class="living-orca-row"
+          :class="{ 'is-waiting': orcaWaiting }"
+          @pointerdown.stop
+          @click.stop="emit('openOrcaQuickCard')"
+        >
+          <span v-if="orcaWaiting" class="living-orca-waiting">等你拍板 · {{ orcaCount || 1 }} 项</span>
+          <template v-else>
+            <span class="living-orca-working">Orca 跑着 {{ orcaCount || 1 }} 项</span>
+            <span class="living-orca-timer">
+              <OdometerText :value="orcaStopwatchText || '00:00'" :reduced="motionReduced" />
+            </span>
+          </template>
+        </span>
+        <span
+          v-else
           class="capsule-label"
           :class="{
             'is-telemetry': capsuleStatus.kind === 'telemetry',
@@ -414,9 +518,21 @@ onBeforeUnmount(() => {
             <span v-if="runTaskStage === 'running' && runPercentText" class="capsule-pct">{{ runPercentText }}</span>
           </template>
         </span>
+        <!-- 浏览器重点站点出口轻标签（联动 FlClash 分流，点击快捷切出口并弹路径绘制回执） -->
+        <button
+          v-if="!expanded && !livingReceipt && showSiteExitChip && activeSiteExit"
+          type="button"
+          class="living-site-chip"
+          :title="`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`"
+          @pointerdown.stop
+          @click.stop="emit('cycleSiteExit')"
+        >
+          <span class="living-site-domain">{{ activeSiteExit.domain }}</span>
+          <span class="living-site-exit">{{ activeSiteExit.currentTarget }}</span>
+        </button>
         <!-- 纯 Orca 无头双账号剩余额度直读徽章：微环 + 清晰剩余百分比，点击/悬停展开岛内切号微卡 -->
         <span
-          v-if="showOrcaAccountRing"
+          v-if="showOrcaAccountRing && !livingReceipt"
           class="orca-ring-trigger"
           :class="{ 'is-open': orcaAccountCardOpen }"
           role="button"
@@ -432,11 +548,12 @@ onBeforeUnmount(() => {
             :secondary="standbyOrcaAccount"
             :switching="!!switchingOrcaAccountId"
             :active="orcaAccountCardOpen"
+            :reduced="motionReduced"
             show-percent
           />
         </span>
         <!-- 右侧副舱微徽标：与时钟/微读数和平并存 -->
-        <span v-if="capsuleBadges.length && !expanded" class="capsule-badges">
+        <span v-if="capsuleBadges.length && !expanded && !livingReceipt" class="capsule-badges">
           <span
             v-for="badge in capsuleBadges"
             :key="badge.id"
@@ -601,5 +718,124 @@ onBeforeUnmount(() => {
     stroke-dashoffset: 0;
     animation: none;
   }
+}
+
+/* 四维日常生命感：原地微回执、横向音量轨道、Orca 实时行与站点出口轻标签 */
+.living-receipt-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.living-receipt-main {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.living-receipt-sub {
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.living-receipt-val {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.living-vol-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 112px;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  overflow: hidden;
+  cursor: ew-resize;
+  touch-action: none;
+  flex-shrink: 0;
+}
+
+.living-vol-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent, #60a5fa), var(--success, #34d399));
+  will-change: width;
+}
+
+.living-vol-fill.is-muted {
+  background: var(--text-3, #64748b);
+}
+
+.living-orca-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.living-orca-working {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.living-orca-timer {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-ink, var(--accent));
+}
+
+.living-orca-waiting {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning);
+}
+
+.living-site-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--text);
+  white-space: nowrap;
+  transition: background-color 140ms ease, transform 90ms ease-out;
+  flex-shrink: 0;
+}
+
+.living-site-chip:hover {
+  background: var(--fill-3);
+}
+
+.living-site-chip:active {
+  transform: scale(0.95);
+}
+
+.living-site-domain {
+  color: var(--text-2);
+}
+
+.living-site-exit {
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
 }
 </style>

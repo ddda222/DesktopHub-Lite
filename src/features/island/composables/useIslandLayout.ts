@@ -24,6 +24,7 @@ import type { IslandVariant } from '../motion/LiquidSkin.vue'
 import type { formatQuestionCapsulePrompt, OrcaActivityRecord } from '../orcaActivity'
 import type { TelemetryPrefs, TelemetryReadout, TelemetryStyle } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from './useCapsuleTelemetry'
+import type { LivingReceipt } from '../livingMotion'
 
 /** split 模式下底部悬浮卡片与顶部母舰之间的视觉透明缝隙（8px 偶数像素，避免高 DPI 亚像素重采样发虚）。 */
 export const SPLIT_GAP = 8
@@ -158,6 +159,16 @@ export interface UseIslandLayoutOptions {
   showOrcaAccountRing: ComputedRef<boolean>
   /** Orca 双账号切号微卡是否打开。 */
   orcaAccountCardOpen: Ref<boolean>
+  /** 四维日常生命感：Orca 任务速览微卡是否打开（getter 解耦初始化顺序）。 */
+  isOrcaQuickCardOpen?: () => boolean
+  /** 四维日常生命感：当前收起态原地微回执（getter 解耦初始化顺序）。 */
+  getLivingReceipt?: () => LivingReceipt | null
+  /** 四维日常生命感：当前是否处于 Orca 实时活动胶囊让位态。 */
+  isOrcaLiveCapsuleActive?: () => boolean
+  /** 四维日常生命感：是否显示浏览器重点站点出口标签。 */
+  isSiteExitChipVisible?: () => boolean
+  /** 四维日常生命感：左右分裂小圆岛各自额外水平包络（px）。 */
+  getSatelliteSpanPx?: () => { left: number; right: number }
   /** 是否显示收起态一键 OCR 浮钮。 */
   showQuickOcr: ComputedRef<boolean>
   /** 是否显示收起态一键验证码浮钮。 */
@@ -226,6 +237,11 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     chargeActive,
     showOrcaAccountRing,
     orcaAccountCardOpen,
+    isOrcaQuickCardOpen,
+    getLivingReceipt,
+    isOrcaLiveCapsuleActive,
+    isSiteExitChipVisible,
+    getSatelliteSpanPx,
     showQuickOcr,
     showQuickCode,
     activePulseBanner,
@@ -420,17 +436,46 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (expanded.value) return expandedInner
     if (tucked.value) return tuckedWidth.value
     const orcaRingExtra = showOrcaAccountRing.value ? 60 * scale.value : 0
+    const siteExitExtra = isSiteExitChipVisible?.() ? 94 * scale.value : 0
     const badgeExtra = showQuickOcr.value
       ? 172 * scale.value
       : showQuickCode.value
         ? 124 * scale.value
-        : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra
-    // 快捷操作条 / Orca 双账号切号微卡 / 收起态水平右键菜单的宽度下限（低缩放下不低于紧凑菜单真实像素宽 + 安全边距）。
+        : capsuleBadges.value.reduce((acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale.value, 0) + orcaRingExtra + siteExitExtra
+    // 快捷操作条 / Orca 双账号切号微卡 / Orca 速览微卡 / 收起态水平右键菜单的宽度下限（低缩放下不低于紧凑菜单真实像素宽 + 安全边距）。
     const ctxMenuFloor = isContextMenuOpen?.()
       ? Math.max(COMPACT_CONTEXT_MENU_MIN_WIDTH, Math.round(COMPACT_CONTEXT_MENU_MIN_WIDTH * scale.value))
       : 0
-    const menuFloor = Math.max(orcaAccountCardOpen.value ? 344 * scale.value : 0, ctxMenuFloor)
+    const quickCardFloor = isOrcaQuickCardOpen?.() ? Math.round(358 * scale.value) : 0
+    const menuFloor = Math.max(orcaAccountCardOpen.value ? 344 * scale.value : 0, quickCardFloor, ctxMenuFloor)
     const centerExtra = wingCompensation.value.totalExtraWidthPx
+
+    // 四维日常生命感：收起态原地瞬态微回执精准宽度自适应
+    const activeLivingReceipt = getLivingReceipt?.() ?? null
+    if (activeLivingReceipt) {
+      const capMax = Math.min(availableWidth.value - 24, expandedInner, Math.round(440 * scale.value))
+      let receiptNeeded = 276 * scale.value
+      if (activeLivingReceipt.kind === 'volume') {
+        receiptNeeded = 292 * scale.value
+      } else if (activeLivingReceipt.kind === 'copy') {
+        const previewChars = Array.from(activeLivingReceipt.preview || '').length
+        receiptNeeded = Math.min(370, 178 + previewChars * 10) * scale.value
+      } else if (activeLivingReceipt.kind === 'route') {
+        const textChars = Array.from(`${activeLivingReceipt.domain}${activeLivingReceipt.target}`).length
+        receiptNeeded = Math.min(368, 174 + textChars * 9) * scale.value
+      } else {
+        const textChars = Array.from(`${activeLivingReceipt.title}${activeLivingReceipt.subtitle}`).length
+        receiptNeeded = Math.min(368, 138 + textChars * 10) * scale.value
+      }
+      return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(receiptNeeded))))
+    }
+
+    // 四维日常生命感：Orca 忙碌实时读数（「Orca 跑着 N 项 01:42」/「等你拍板 · N 项」）替代普通遥测，保持胶囊修长克制
+    if (isOrcaLiveCapsuleActive?.()) {
+      const baseLive = (variant.value === 'standard' ? 174 : variant.value === 'telemetry' ? 190 : 212) * scale.value
+      const capMax = Math.min(availableWidth.value - 24, Math.max(expandedInner, Math.round(540 * scale.value)))
+      return ceilEven(Math.min(capMax, Math.max(menuFloor, Math.round(baseLive + badgeExtra + centerExtra))))
+    }
     if (capsuleStatus.value.kind === 'question' && questionCapsulePrompt.value) {
       const variantExtra = variant.value === 'standard' ? 96 : variant.value === 'telemetry' ? 108 : 138
       const promptW = estimatePulseCapsuleWidth(questionCapsulePrompt.value.label, scale.value, variantExtra)
@@ -598,8 +643,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       return blockingApproval.value ? roundEven(compactHeights[variant.value] * scale.value) : activeSplitTopExpandedHeight.value
     }
     const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
+    const orcaQuickExtra = isOrcaQuickCardOpen?.() ? (variant.value === 'pixel' ? 156 : 150) : 0
     const baseCompactH = Math.max(Math.round(compactHeights[variant.value] * scale.value), collapsedContextMenuMinHeight.value)
-    return baseCompactH + orcaCardExtra + packStripHeightBudget.value
+    return baseCompactH + Math.max(orcaCardExtra, orcaQuickExtra) + packStripHeightBudget.value
   })
   const splitCardWidth = computed(() => expandedWidth.value - 24)
   const rawSplitCardHeight = computed(() => {
@@ -628,8 +674,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     }
     if (tucked.value) return lineHeights[variant.value] * scale.value
     const orcaCardExtra = orcaAccountCardOpen.value ? (variant.value === 'pixel' ? 96 : 94) : 0
+    const orcaQuickExtra = isOrcaQuickCardOpen?.() ? (variant.value === 'pixel' ? 156 : 150) : 0
     const baseCompactH = Math.max(compactHeights[variant.value] * scale.value, collapsedContextMenuMinHeight.value)
-    return baseCompactH + orcaCardExtra + packStripHeightBudget.value
+    return baseCompactH + Math.max(orcaCardExtra, orcaQuickExtra) + packStripHeightBudget.value
   })
   const topShellHeight = computed(() => (isSplit.value ? splitTopHeight.value : visibleHeight.value))
   const topExpandRatio = computed(() => {
@@ -716,16 +763,22 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     return Math.min(availableWidth.value, Math.ceil(expandedWidth.value + maxEars.earLeft + maxEars.earRight))
   })
   const bounds = computed(() => {
+    const sat = !expanded.value && !tucked.value ? (getSatelliteSpanPx?.() ?? { left: 0, right: 0 }) : { left: 0, right: 0 }
+    // 居中停靠时左右对称留出最大侧翼宽度，保证主胶囊始终绝对居中且左右小圆岛 0px 裁切；
+    // 左/右停靠时两翼集中在内侧一端，直接累加总宽度。
+    const satExtraW = notchAnchor.value === 'center'
+      ? Math.max(sat.left, sat.right) * 2
+      : sat.left + sat.right
     if (isFloating.value) {
       return {
-        width: Math.max(140, ceilEven(expanded.value ? expandedWidth.value : visibleWidth.value + (tucked.value ? 0 : 4))),
+        width: Math.max(140, ceilEven((expanded.value ? expandedWidth.value : visibleWidth.value + (tucked.value ? 0 : 4)) + satExtraW)),
         // 展开态与收起态共用 2px 顶部边距，底部保留 14px 余量以容纳弹性微过冲，开合零上下跳动。
         height: Math.max(14, Math.ceil(visibleHeight.value) + (expanded.value ? 16 : tucked.value ? 0 : 4))
       }
     }
     const outerW = Math.max(topShellWidth.value, isSplit.value && expanded.value ? splitCardWidth.value : 0)
     return {
-      width: Math.max(140, ceilEven(outerW + (tucked.value ? 0 : 4))),
+      width: Math.max(140, ceilEven(outerW + (tucked.value ? 0 : 4) + satExtraW)),
       height: Math.max(14, Math.ceil(totalVisibleHeight.value) + (expanded.value ? 14 : tucked.value ? 0 : 4))
     }
   })

@@ -4,6 +4,14 @@
   box-sizing: border-box;
 }
 
+/* 切换主题时 1 帧屏蔽全页颜色过渡涂抹，切主题干脆利落 */
+.no-theme-smear,
+.no-theme-smear *,
+.no-theme-smear *::before,
+.no-theme-smear *::after {
+  transition: none !important;
+}
+
 /*
  * html / body / #app 默认撑满视口，供浏览器样稿使用；
  * 桌面外壳下由下面的 data-shell 规则改成按内容收缩。

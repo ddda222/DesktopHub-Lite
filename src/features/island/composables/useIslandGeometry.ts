@@ -228,6 +228,9 @@ export interface UseIslandGeometryOptions {
   clearDismissVisual: () => void
   /** 查询右键菜单是否打开（收起态或矮面板弹出右键菜单引起外壳保底扩容时立即同步到位，杜绝过渡期菜单被 overflow:hidden 裁切）。 */
   isContextMenuOpen?: () => boolean
+  /** 四维日常生命感：左右液态分裂小圆岛 DOM 引用，精准纳入 Win32 HRGN 绝不裁切。 */
+  leftSatEl?: Ref<HTMLElement | null>
+  rightSatEl?: Ref<HTMLElement | null>
 }
 
 /**
@@ -327,7 +330,9 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     expand,
     resetDismissStateAfterMotion,
     clearDismissVisual,
-    isContextMenuOpen
+    isContextMenuOpen,
+    leftSatEl,
+    rightSatEl
   } = options
 
   /** split 模式闭合动画期间保持悬浮卡片可见，待滑回母舰下方后再隐藏。 */
@@ -1002,6 +1007,23 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
               height,
               radius: Math.min(parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0, width / 2, height / 2)
             })
+          }
+        }
+      }
+      // 将收起态可见的左右液态小圆岛精准纳入 Win32 HRGN，杜绝 DWM 透明窗口裁切并保证 100% 悬停/点击命中
+      if (!expanded.value && !tucked.value && !geometryMoving.value) {
+        for (const satEl of [leftSatEl?.value, rightSatEl?.value]) {
+          if (!satEl || satEl.classList.contains('is-hidden')) continue
+          const satBox = satEl.getBoundingClientRect()
+          if (satBox.width < 8 || satBox.height < 8) continue
+          // 为右上角任务数字角标留出 4px 安全外框，避免圆角裁掉角标边缘
+          const pad = 4
+          const sx = Math.max(0, Math.floor(satBox.left - rect.left) - pad)
+          const sy = Math.max(0, Math.floor(satBox.top - rect.top) - pad)
+          const sw = Math.min(Math.ceil(satBox.width) + pad * 2, rectW - sx)
+          const sh = Math.min(Math.ceil(satBox.height) + pad * 2, rectH - sy)
+          if (sw > 0 && sh > 0) {
+            pushSafeRegion(regions, rectW, rectH, sx, sy, sw, sh, Math.min(sw, sh) / 2)
           }
         }
       }

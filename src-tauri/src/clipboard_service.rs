@@ -34,6 +34,34 @@ pub struct ClipboardStatus {
     default_history_limit: usize,
 }
 pub const QUICK_IMAGE_OCR_EVENT: &str = "island-quick-image-ocr";
+pub const COPY_FEEDBACK_EVENT: &str = "island-copy-feedback";
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyFeedbackEvent {
+    pub char_count: usize,
+    pub is_url: bool,
+    pub preview: String,
+}
+
+/// 构造文本复制微回执载荷：折叠空白、截断超短预览（<= 16 字），绝不泄露长段敏感全文。
+pub fn build_copy_feedback_event(text: &str) -> CopyFeedbackEvent {
+    let trimmed = text.trim();
+    let char_count = trimmed.chars().count();
+    let is_url = trimmed.starts_with("http://") || trimmed.starts_with("https://");
+    let collapsed = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+    let preview = if collapsed.chars().count() > 16 {
+        let head: String = collapsed.chars().take(16).collect();
+        format!("{head}…")
+    } else {
+        collapsed
+    };
+    CopyFeedbackEvent {
+        char_count,
+        is_url,
+        preview,
+    }
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,8 +74,13 @@ pub struct QuickImageOcrEvent {
 pub fn changed(app: &AppHandle) {
     let _ = app.emit("clipboard-changed", ());
 }
-fn copied(app: &AppHandle) {
-    // 仅传递动作类型，不把剪贴板内容交给提示界面。
+fn copied(app: &AppHandle, text: Option<&str>) {
+    if let Some(raw) = text.filter(|s| !s.trim().is_empty()) {
+        let payload = build_copy_feedback_event(raw);
+        let _ = app.emit_to(crate::windows::BAR, COPY_FEEDBACK_EVENT, &payload);
+        return;
+    }
+    // 无正文时回退轻量通用反馈
     let _ = app.emit_to(crate::windows::BAR, "island-feedback", "copied");
 }
 fn now() -> i64 {
@@ -179,7 +212,7 @@ fn write_text(text: &str) -> Result<(), String> {
 /// 将纯文本写入系统剪贴板，并通知灵动岛展示“已复制”反馈（不自动粘贴或发送）。
 pub(crate) fn copy_plain_text(app: &AppHandle, text: &str) -> Result<(), String> {
     write_text(text)?;
-    copied(app);
+    copied(app, Some(text));
     Ok(())
 }
 
@@ -273,6 +306,11 @@ pub fn start(app: AppHandle) {
                     } else {
                         None
                     };
+                    let text_preview_source = if entry.kind == "text" {
+                        entry.text.clone()
+                    } else {
+                        None
+                    };
                     let result = (|| -> Result<bool, String> {
                         let mut index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
                         if index.paused || (image.is_some() && !index.capture_images) {
@@ -299,7 +337,7 @@ pub fn start(app: AppHandle) {
                                         &payload,
                                     );
                                 } else {
-                                    copied(&app);
+                                    copied(&app, text_preview_source.as_deref());
                                 }
                             }
                         }
@@ -351,8 +389,9 @@ pub fn copy_clipboard_entry(app: AppHandle, state: State<'_, AppState>, id: Stri
         .ok_or("记录已不存在")?;
     if entry.kind == "text" {
         let original = entry.text.as_deref().ok_or("文字记录无效")?;
-        write_text(formatted_text.as_deref().unwrap_or(original))?;
-        copied(&app);
+        let to_copy = formatted_text.as_deref().unwrap_or(original);
+        write_text(to_copy)?;
+        copied(&app, Some(to_copy));
         return Ok(());
     }
     if formatted_text.is_some() { return Err("图片记录不支持文字格式化".into()); }
@@ -375,7 +414,7 @@ pub fn copy_clipboard_entry(app: AppHandle, state: State<'_, AppState>, id: Stri
         })
         .map_err(|_| "剪贴板被占用，请重试")?;
     SELF_SEQUENCE.store(unsafe { GetClipboardSequenceNumber() }, Ordering::SeqCst);
-    copied(&app);
+    copied(&app, None);
     Ok(())
 }
 #[tauri::command]
@@ -387,7 +426,7 @@ pub fn copy_translation_result(
     write_text(&text)?;
     // 仅当由灵动岛发起复制时触发胶囊/岛内反馈；独立翻译窗由自身底部轻提示条反馈，避免跨窗重复提示。
     if window.label() == crate::windows::BAR {
-        copied(&app);
+        copied(&app, Some(&text));
     }
     Ok(())
 }
@@ -641,4 +680,22 @@ pub fn assign_clipboard_group(app: AppHandle, id: String, group: String) -> Resu
             .group = group;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_feedback_truncates_and_detects_url() {
+        let short = build_copy_feedback_event("  hello   world  ");
+        assert_eq!(short.char_count, 13);
+        assert!(!short.is_url);
+        assert_eq!(short.preview, "hello world");
+
+        let url = build_copy_feedback_event("https://github.com/example/desktophub-lite/pulls");
+        assert!(url.is_url);
+        assert!(url.preview.ends_with('…'));
+        assert!(url.preview.chars().count() <= 17);
+    }
 }

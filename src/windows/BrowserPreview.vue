@@ -524,6 +524,88 @@ async function resetDemo(): Promise<void> {
   demoNote.value = '示例状态已重置，当前主题与外观设置保持不变。'
 }
 
+function livingMotionApi(): {
+  setLivingPreview: (patch: Record<string, unknown>) => void
+  triggerVolumeReceipt: (volume: number, muted?: boolean, dir?: number) => void
+  triggerCopyReceipt: (text: string) => void
+  triggerRouteReceipt: (domain: string, target: string, closedCount?: number) => void
+  triggerOrcaDoneReceipt: (subtitle?: string) => void
+  resetLivingPreview: () => void
+} | null {
+  const hub = (window as unknown as { __hub?: { livingMotion?: unknown } }).__hub
+  return (hub?.livingMotion as ReturnType<typeof livingMotionApi>) ?? null
+}
+
+function livingDemo(scene: 'split' | 'quick-card' | 'volume' | 'copy' | 'route' | 'done' | 'reset'): void {
+  const api = livingMotionApi()
+  if (!api) return
+  closeShelfPreview()
+  closeSettings()
+  keepOpen.value = false
+  fullscreenSim.value = false
+  state.ui.islandExpanded = false
+  if (scene === 'reset') {
+    api.resetLivingPreview()
+    demoNote.value = '已恢复安静日常态（零余光、零侧翼）。'
+    return
+  }
+  if (scene === 'split') {
+    api.setLivingPreview({
+      audioPlaying: true,
+      audioMuted: false,
+      orcaQuickCardOpen: false,
+      orcaStatus: {
+        enabled: true,
+        running: true,
+        workingCount: 2,
+        blockedCount: 0,
+        waitingCount: 0,
+        phase: 'working',
+        label: 'Orca 跑着 2 项',
+        tooltip: 'DesktopHub-Lite · 流体物理构建与视觉复验'
+      },
+      activeSiteExit: {
+        domain: 'x.com',
+        label: 'X',
+        currentTarget: '鹿',
+        configuredTarget: '鹿',
+        connectionCount: 4,
+        browser: 'msedge.exe',
+        availableTargets: ['鹿', '三毛', 'DIRECT']
+      }
+    })
+    demoNote.value = '已触发左右液态分裂（左侧声波 + 右侧 Orca 机器人 + 站点出口标签）。'
+  } else if (scene === 'quick-card') {
+    api.setLivingPreview({
+      audioPlaying: false,
+      orcaStatus: {
+        enabled: true,
+        running: true,
+        workingCount: 2,
+        blockedCount: 0,
+        waitingCount: 0,
+        phase: 'working',
+        label: 'DesktopHub-Lite · 后台干活中',
+        tooltip: '正在执行多主题逐图复验与核心编译'
+      },
+      orcaQuickCardOpen: true
+    })
+    demoNote.value = '已展开 Orca 任务速览微卡（机器人直飞标题位，可向上轻拽收起）。'
+  } else if (scene === 'volume') {
+    api.triggerVolumeReceipt(68, false, 1)
+    demoNote.value = '已触发横向音量条 + 机械滚轮翻字（可左右拖过 0%/100% 感受橡皮筋）。'
+  } else if (scene === 'copy') {
+    api.triggerCopyReceipt('流体物理与共享元素转场已就绪，点击查看详情')
+    demoNote.value = '已触发 Ctrl+C 复制→绿勾缩微互换回执。'
+  } else if (scene === 'route') {
+    api.triggerRouteReceipt('x.com', '鹿', 4)
+    demoNote.value = '已触发分流出口路径绘制回执。'
+  } else if (scene === 'done') {
+    api.triggerOrcaDoneReceipt('2 项后台任务已收工')
+    demoNote.value = '已触发 Orca 任务完成绿勾回执。'
+  }
+}
+
 function openRealSettings(): void {
   demoDrawerOpen.value = false
   state.ui.settingsOpen = true
@@ -644,6 +726,19 @@ onBeforeUnmount(() => {
               <button type="button" @click="capsuleDemo('copied')">已复制</button>
               <button type="button" :aria-pressed="state.ui.paused" @click="capsuleDemo('paused')">{{ state.ui.paused ? '恢复记录' : '暂停记录' }}</button>
               <button type="button" @click="capsuleDemo('')">结束任务</button>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>日常生命感与流体物理</legend>
+            <div class="demo-buttons">
+              <button type="button" @click="livingDemo('split')">两侧液态分裂</button>
+              <button type="button" @click="livingDemo('quick-card')">Orca 速览微卡</button>
+              <button type="button" @click="livingDemo('volume')">横向音量回执</button>
+              <button type="button" @click="livingDemo('copy')">复制绿勾回执</button>
+              <button type="button" @click="livingDemo('route')">切出口路径</button>
+              <button type="button" @click="livingDemo('done')">任务完成回执</button>
+              <button type="button" @click="livingDemo('reset')">恢复安静态</button>
             </div>
           </fieldset>
 

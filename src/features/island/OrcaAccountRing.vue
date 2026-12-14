@@ -7,6 +7,7 @@
  * - 零外网请求、纯 SVG 矢量，适配全部内置主题。
  */
 import { computed } from 'vue'
+import OdometerText from './components/OdometerText.vue'
 
 export interface ConcentricRingAccount {
   id: string
@@ -28,6 +29,8 @@ const props = defineProps<{
   active?: boolean
   /** 在胶囊栏中并排显示一眼可读的剩余百分比数字 */
   showPercent?: boolean
+  /** 减弱动效模式（供机械滚轮数字优雅降级） */
+  reduced?: boolean
 }>()
 
 const OUTER_R = 6.2
@@ -145,7 +148,9 @@ const innerDashoffset = computed(() => (INNER_C * (1 - innerProgress.value)).toF
         transform="rotate(-90 8 8)"
       />
     </svg>
-    <span v-if="showPercent" class="orca-ring-pct tnum" :class="`tone-${outerTone}`">{{ percentText }}</span>
+    <span v-if="showPercent" class="orca-ring-pct tnum" :class="`tone-${outerTone}`">
+      <OdometerText :value="percentText" :reduced="reduced" />
+    </span>
   </span>
 </template>
 

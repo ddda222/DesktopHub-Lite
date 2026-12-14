@@ -68,6 +68,8 @@ export interface IslandAppearance {
   orcaTrackedAccountIds: string[]
   /** 是否在灵动岛胶囊中显示 Orca 双账号状态环 */
   showOrcaAccounts: boolean
+  /** 开启灵动岛日常生命感（侧翼液态分裂、原地微回执与底缘余光） */
+  livingMotion: boolean
 }
 
 export interface PeripheralBattery {
@@ -191,7 +193,8 @@ export function defaultIslandAppearance(): IslandAppearance {
     telemetryPeripherals: true,
     showAppNames: true,
     orcaTrackedAccountIds: [],
-    showOrcaAccounts: true
+    showOrcaAccounts: true,
+    livingMotion: true
   }
 }
 
