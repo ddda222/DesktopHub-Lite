@@ -80,6 +80,10 @@ const mod = await import(toDataUrl(transpiled))
     transitionBurst: 10,
     edgeDecay: 5,
     edgeJagged: 5,
+    edgeSharpness: 5,
+    edgeInkRim: 5,
+    splatterDensity: 5,
+    splatterSize: 5,
     decayTarget: 'invalid-target',
     backdropOpacity: 5,
     scrimOpacity: 5,
@@ -99,8 +103,12 @@ const mod = await import(toDataUrl(transpiled))
   assert.equal(clampedHigh.lerpSpeed, 0.35)
   assert.equal(clampedHigh.mouseSensitivity, 3.0)
   assert.equal(clampedHigh.transitionBurst, 2.0)
-  assert.equal(clampedHigh.edgeDecay, 1.0)
-  assert.equal(clampedHigh.edgeJagged, 1.0)
+  assert.equal(clampedHigh.edgeDecay, 2.0)
+  assert.equal(clampedHigh.edgeJagged, 2.0)
+  assert.equal(clampedHigh.edgeSharpness, 1.0)
+  assert.equal(clampedHigh.edgeInkRim, 1.0)
+  assert.equal(clampedHigh.splatterDensity, 1.0)
+  assert.equal(clampedHigh.splatterSize, 2.0)
   assert.equal(clampedHigh.decayTarget, 'backdrop')
   assert.equal(clampedHigh.backdropOpacity, 1.0)
   assert.equal(clampedHigh.scrimOpacity, 0.9)
@@ -121,6 +129,10 @@ const mod = await import(toDataUrl(transpiled))
     transitionBurst: -2,
     edgeDecay: -1,
     edgeJagged: -1,
+    edgeSharpness: 0.01,
+    edgeInkRim: -1,
+    splatterDensity: -1,
+    splatterSize: 0.01,
     decayTarget: 'shell',
     backdropOpacity: 0.01,
     scrimOpacity: -0.5,
@@ -140,7 +152,23 @@ const mod = await import(toDataUrl(transpiled))
   assert.equal(clampedLow.transitionBurst, 0)
   assert.equal(clampedLow.edgeDecay, 0)
   assert.equal(clampedLow.edgeJagged, 0)
+  assert.equal(clampedLow.edgeSharpness, 0.2)
+  assert.equal(clampedLow.edgeInkRim, 0)
+  assert.equal(clampedLow.splatterDensity, 0)
+  assert.equal(clampedLow.splatterSize, 0.3)
   assert.equal(clampedLow.decayTarget, 'shell')
+
+  // 兼容旧版 ink-decay-config.json（缺少新增 4 项毛边参数时平滑回退默认值不报错）
+  const legacyRecovered = mod.sanitizeInkDecayState({
+    version: 2,
+    activeTemplateId: 'silver',
+    params: { edgeDecay: 0.72, edgeJagged: 0.65 },
+    templates: [{ id: 'custom-old', name: '旧模板', params: { edgeDecay: 0.8 } }],
+  })
+  assert.equal(legacyRecovered.params.edgeDecay, 0.72)
+  assert.equal(legacyRecovered.params.edgeSharpness, mod.BUILTIN_INK_TEMPLATES[2].params.edgeSharpness)
+  assert.equal(legacyRecovered.params.splatterDensity, mod.BUILTIN_INK_TEMPLATES[2].params.splatterDensity)
+  assert.equal(legacyRecovered.templates[0].params.splatterSize, mod.DEFAULT_INK_DECAY_PARAMS.splatterSize)
   assert.equal(clampedLow.backdropOpacity, 0.15)
   assert.equal(clampedLow.scrimOpacity, 0)
 }

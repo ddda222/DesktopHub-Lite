@@ -2772,9 +2772,15 @@ async function main() {
             if (nr.height > 44 || nr.width > 760) {
               issues.push({ kind: 'notch-inline-shell-exploded', width: Math.round(nr.width), height: Math.round(nr.height) })
             }
+            const isInkTheme = document.documentElement.dataset.theme === 'ink'
             const edgeSvg = island.querySelector(':scope > .capsule-edge-progress')
             const edgePath = edgeSvg?.querySelector('path.edge-arc')
-            if (!edgeSvg || !edgePath) {
+            if (isInkTheme) {
+              // 墨融主题严禁在老鼠啃毛边外侧绘制光滑亮灰轮廓描边或贴边白条
+              if (edgeSvg) {
+                issues.push({ kind: 'ink-should-not-render-smooth-edge-progress-outline' })
+              }
+            } else if (!edgeSvg || !edgePath) {
               issues.push({ kind: 'missing-outer-notch-edge-progress-path', hasSvg: Boolean(edgeSvg), hasPath: Boolean(edgePath) })
             } else {
               const er = edgeSvg.getBoundingClientRect()

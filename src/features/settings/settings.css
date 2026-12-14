@@ -191,25 +191,28 @@
 :root[data-theme='light'] .settings-ui .win {
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
 }
+/* 方案 A 透明无边框设置窗：外层留出 14px 透明边距，非墨融 10 套主题完好保留精致圆角、细描边与柔和阴影 */
 .settings-ui.is-standalone {
-  padding: 0;
-  background: var(--w-bg);
+  padding: 14px;
+  background: transparent;
 }
 .settings-ui.is-standalone .win {
   width: 100%;
   height: 100%;
   max-width: none;
   max-height: none;
-  border-radius: 0 !important;
-  border: 0 !important;
-  outline: none !important;
-  box-shadow: none !important;
-  clip-path: none !important;
-  backdrop-filter: none;
+  border-radius: 12px;
+  border: 1px solid var(--w-line-strong);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
 }
-.settings-ui.is-standalone .win::before,
-.settings-ui.is-standalone .win::after {
-  display: none !important;
+:root[data-theme='light'] .settings-ui.is-standalone .win {
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+}
+.settings-ui .win-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
 }
 
 /* 左侧边栏：从顶到底一整条，无油腻标题、无三重蓝框 */

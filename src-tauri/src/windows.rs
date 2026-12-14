@@ -26,8 +26,8 @@ pub const WINDOW_STATE_FILE: &str = "window-state.json";
 
 /// 弹层与图标条之间的间距（逻辑像素）。
 const POP_GAP: f64 = 10.0;
-/// 图标条离工作区边缘的默认距离（逻辑像素）。
-const SETTINGS_SIZE: (f64, f64) = (760.0, 600.0);
+/// 设置窗口默认尺寸（逻辑像素：内含四周 14px 透明边距，保证内层内容框仍为宽敞 760×600）。
+const SETTINGS_SIZE: (f64, f64) = (788.0, 628.0);
 /// 贴顶形态（notch / split）拖回屏幕顶沿时的顶边磁吸阈值（逻辑像素）。
 pub const TOP_DOCK_SNAP_LOGICAL: f64 = 24.0;
 /// 拖回屏幕顶沿且接近默认停靠横坐标时的水平归锚阈值（逻辑像素）。
@@ -999,14 +999,17 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
         .title("DesktopHub Lite 设置")
         .disable_drag_drop_handler()
         .inner_size(SETTINGS_SIZE.0, SETTINGS_SIZE.1)
+        .min_inner_size(700.0, 520.0)
         .decorations(false)
-        .transparent(false)
-        .resizable(false)
-        .shadow(true)
+        .transparent(true)
+        .resizable(true)
+        .shadow(false)
         .visible(false)
         .focused(false)
         .build()
         .map_err(|error| format!("创建设置窗口失败：{error}"))?;
+    #[cfg(windows)]
+    disable_transparent_window_dwm_frame(&window);
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();
@@ -1020,6 +1023,38 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
 const DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1: u32 = 19;
 #[cfg(windows)]
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+#[cfg(windows)]
+const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+#[cfg(windows)]
+const DWMWA_BORDER_COLOR: u32 = 34;
+#[cfg(windows)]
+const DWMWCP_DONOTROUND: i32 = 1;
+#[cfg(windows)]
+const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+
+/// 为方案 A 全透明无边框设置窗禁用 Windows 11 DWM 强制圆角裁切与 1px 系统灰边，
+/// 确保墨融老鼠啃毛边与飞墨碎点直接悬空叠加于桌面之上，零方盒外框穿帮。
+#[cfg(windows)]
+fn disable_transparent_window_dwm_frame(window: &WebviewWindow) {
+    if let Ok(native) = window.hwnd() {
+        unsafe {
+            let corner_pref = DWMWCP_DONOTROUND;
+            let _ = DwmSetWindowAttribute(
+                native.0,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&corner_pref as *const i32).cast(),
+                std::mem::size_of::<i32>() as u32,
+            );
+            let border_none = DWMWA_COLOR_NONE;
+            let _ = DwmSetWindowAttribute(
+                native.0,
+                DWMWA_BORDER_COLOR,
+                (&border_none as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
 
 #[cfg(windows)]
 #[link(name = "dwmapi")]

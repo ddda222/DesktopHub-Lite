@@ -75,6 +75,7 @@ import {
 } from '@/lib/themes'
 import { MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { translationProviderPresets } from '@/lib/desktop/providers'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isDesktop } from '@/lib/desktop/desktop'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 
@@ -335,12 +336,23 @@ const isCrystal = useCrystalThemeActive()
 const isInk = useInkThemeActive()
 const settingsInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
 const inkCardEdgeScale = computed(() =>
-  state.ui.islandReducedMotion ? 0 : Math.round(inkDecayState.params.edgeDecay * 18 * 10) / 10
+  state.ui.islandReducedMotion
+    ? 0
+    : Math.round(Math.min(26, inkDecayState.params.edgeDecay * 14.5) * 10) / 10
 )
 const inkCardTurbFreq = computed(() =>
-  Number((0.042 + inkDecayState.params.edgeJagged * 0.052).toFixed(3))
+  Number((0.036 + Math.min(2, inkDecayState.params.edgeJagged) * 0.036).toFixed(3))
 )
 const inkCardOctaves = computed(() => Math.max(4, inkDecayState.params.turbulenceOctaves))
+
+async function minimizeSettingsWindow(): Promise<void> {
+  if (!isDesktop) return
+  try {
+    await getCurrentWindow().minimize()
+  } catch {
+    // 忽略窗口已关闭等偶发异常
+  }
+}
 let clearTimer: number | null = null
 
 function stopClearTimer(): void {
@@ -622,7 +634,7 @@ onBeforeUnmount(() => {
 
       <!-- 左侧边栏：清爽单层、柔和中性灰高亮 -->
       <aside class="sidebar">
-        <div class="window-brand" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
+        <div class="window-brand" data-tauri-drag-region @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
           <span class="brand-mark" aria-hidden="true">
             <AppLogo :size="20" />
           </span>
@@ -670,7 +682,7 @@ onBeforeUnmount(() => {
 
       <!-- 右侧主内容区 -->
       <main class="main">
-        <header class="main-head" @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
+        <header class="main-head" data-tauri-drag-region @pointerdown="windowDrag.begin" @click="windowDrag.consumeClick">
           <div class="main-head-title-wrap">
             <h2>{{ currentSectionLabel }}</h2>
             <span
@@ -684,16 +696,29 @@ onBeforeUnmount(() => {
             </span>
           </div>
 
-          <button
-            class="close-btn"
-            type="button"
-            aria-label="关闭设置"
-            title="关闭设置"
-            @pointerdown.stop
-            @click="handleCloseSettings()"
-          >
-            <Icon name="close" :size="14" />
-          </button>
+          <div class="win-head-actions">
+            <button
+              v-if="props.standalone && isDesktop"
+              class="close-btn"
+              type="button"
+              aria-label="最小化设置"
+              title="最小化设置"
+              @pointerdown.stop
+              @click="minimizeSettingsWindow()"
+            >
+              <Icon name="minimize" :size="13" />
+            </button>
+            <button
+              class="close-btn"
+              type="button"
+              aria-label="关闭设置"
+              title="关闭设置"
+              @pointerdown.stop
+              @click="handleCloseSettings()"
+            >
+              <Icon name="close" :size="14" />
+            </button>
+          </div>
         </header>
 
         <section ref="contentEl" class="content scroll-y" :aria-label="currentSectionLabel">

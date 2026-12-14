@@ -50,10 +50,18 @@ export interface InkDecayParams {
   mouseSensitivity: number
   /** 展开/收起/切分类液态冲击倍率（0.00 ~ 2.00） */
   transitionBurst: number
-  /** 啃边范围/深度（0.00 ~ 1.00，0 恢复光滑边缘，越高啃咬越深） */
+  /** 啃边范围/深度（0.00 ~ 2.00，0 恢复光滑边缘，越高啃咬越深邃大胆） */
   edgeDecay: number
-  /** 毛边碎度/锯齿细密度与飞墨碎点（0.00 ~ 1.00） */
+  /** 毛边碎度/锯齿细密度（0.00 ~ 2.00） */
   edgeJagged: number
+  /** 咬边锐利度（0.20 ~ 1.00，低值柔墨晕染、高值硬朗老鼠咬痕） */
+  edgeSharpness: number
+  /** 浸墨边宽（0.00 ~ 1.00，控制咬痕内缘浸墨深边宽度与浓度） */
+  edgeInkRim: number
+  /** 飞墨密度（0.00 ~ 1.00，控制咬边外侧离散碎墨飞溅疏密） */
+  splatterDensity: number
+  /** 飞墨大小（0.30 ~ 2.00，控制离散飞墨颗粒粗细） */
+  splatterSize: number
   /** 作用范围：backdrop 仅底纹 / shell 底纹+瞬态过渡联动 */
   decayTarget: InkDecayTarget
   /** 底纹浓度不透明度（0.15 ~ 1.00） */
@@ -76,6 +84,10 @@ export type InkDecayNumericKey =
   | 'transitionBurst'
   | 'edgeDecay'
   | 'edgeJagged'
+  | 'edgeSharpness'
+  | 'edgeInkRim'
+  | 'splatterDensity'
+  | 'splatterSize'
   | 'backdropOpacity'
   | 'scrimOpacity'
 
@@ -137,8 +149,12 @@ export const INK_DECAY_SLIDERS: readonly InkDecaySliderSpec[] = [
   { key: 'lerpSpeed', label: '回弹阻尼', min: 0.03, max: 0.35, step: 0.01, digits: 2, group: 'decay' },
   { key: 'mouseSensitivity', label: '鼠标灵敏', min: 0.2, max: 3.0, step: 0.05, digits: 2, unit: '×', group: 'decay' },
   { key: 'transitionBurst', label: '开合冲击', min: 0.0, max: 2.0, step: 0.05, digits: 2, unit: '×', group: 'decay' },
-  { key: 'edgeDecay', label: '啃边范围', min: 0.0, max: 1.0, step: 0.02, digits: 2, group: 'decay' },
-  { key: 'edgeJagged', label: '毛边碎度', min: 0.0, max: 1.0, step: 0.02, digits: 2, group: 'decay' },
+  { key: 'edgeDecay', label: '啃边深度', min: 0.0, max: 2.0, step: 0.05, digits: 2, group: 'decay' },
+  { key: 'edgeJagged', label: '毛边碎度', min: 0.0, max: 2.0, step: 0.05, digits: 2, group: 'decay' },
+  { key: 'edgeSharpness', label: '咬边锐度', min: 0.2, max: 1.0, step: 0.02, digits: 2, group: 'decay' },
+  { key: 'edgeInkRim', label: '浸墨边宽', min: 0.0, max: 1.0, step: 0.02, digits: 2, group: 'decay' },
+  { key: 'splatterDensity', label: '飞墨密度', min: 0.0, max: 1.0, step: 0.02, digits: 2, group: 'decay' },
+  { key: 'splatterSize', label: '飞墨大小', min: 0.3, max: 2.0, step: 0.05, digits: 2, group: 'decay' },
   // 可读性与层次（2 项）
   { key: 'backdropOpacity', label: '底纹浓度', min: 0.15, max: 1.0, step: 0.02, digits: 2, group: 'readability' },
   { key: 'scrimOpacity', label: '护眼衬底', min: 0.0, max: 0.9, step: 0.02, digits: 2, group: 'readability' },
@@ -213,8 +229,12 @@ const BUILTIN_PARAMS: Readonly<Record<BuiltinInkPresetId, InkDecayParams>> = {
     lerpSpeed: 0.11,
     mouseSensitivity: 1.35,
     transitionBurst: 1.15,
-    edgeDecay: 0.64,
-    edgeJagged: 0.68,
+    edgeDecay: 0.96,
+    edgeJagged: 0.96,
+    edgeSharpness: 0.84,
+    edgeInkRim: 0.58,
+    splatterDensity: 0.66,
+    splatterSize: 1.05,
     decayTarget: 'backdrop',
     backdropOpacity: 1.0,
     scrimOpacity: 0.44,
@@ -235,8 +255,12 @@ const BUILTIN_PARAMS: Readonly<Record<BuiltinInkPresetId, InkDecayParams>> = {
     lerpSpeed: 0.11,
     mouseSensitivity: 1.3,
     transitionBurst: 1.1,
-    edgeDecay: 0.62,
-    edgeJagged: 0.66,
+    edgeDecay: 0.92,
+    edgeJagged: 0.92,
+    edgeSharpness: 0.82,
+    edgeInkRim: 0.56,
+    splatterDensity: 0.62,
+    splatterSize: 1.0,
     decayTarget: 'backdrop',
     backdropOpacity: 1.0,
     scrimOpacity: 0.44,
@@ -257,8 +281,12 @@ const BUILTIN_PARAMS: Readonly<Record<BuiltinInkPresetId, InkDecayParams>> = {
     lerpSpeed: 0.11,
     mouseSensitivity: 1.35,
     transitionBurst: 1.15,
-    edgeDecay: 0.66,
-    edgeJagged: 0.7,
+    edgeDecay: 1.02,
+    edgeJagged: 1.0,
+    edgeSharpness: 0.86,
+    edgeInkRim: 0.6,
+    splatterDensity: 0.7,
+    splatterSize: 1.08,
     decayTarget: 'backdrop',
     backdropOpacity: 1.0,
     scrimOpacity: 0.42,
@@ -279,8 +307,12 @@ const BUILTIN_PARAMS: Readonly<Record<BuiltinInkPresetId, InkDecayParams>> = {
     lerpSpeed: 0.11,
     mouseSensitivity: 1.35,
     transitionBurst: 1.15,
-    edgeDecay: 0.66,
-    edgeJagged: 0.7,
+    edgeDecay: 1.0,
+    edgeJagged: 0.98,
+    edgeSharpness: 0.85,
+    edgeInkRim: 0.6,
+    splatterDensity: 0.68,
+    splatterSize: 1.08,
     decayTarget: 'backdrop',
     backdropOpacity: 1.0,
     scrimOpacity: 0.42,
@@ -400,6 +432,10 @@ export function sanitizeInkDecayParams(
     transitionBurst: num('transitionBurst'),
     edgeDecay: num('edgeDecay'),
     edgeJagged: num('edgeJagged'),
+    edgeSharpness: num('edgeSharpness'),
+    edgeInkRim: num('edgeInkRim'),
+    splatterDensity: num('splatterDensity'),
+    splatterSize: num('splatterSize'),
     decayTarget,
     backdropOpacity: num('backdropOpacity'),
     scrimOpacity: num('scrimOpacity'),

@@ -112,6 +112,10 @@ uniform float uContrast;
 uniform float uScale;
 uniform float uEdgeDecay;
 uniform float uEdgeJagged;
+uniform float uEdgeSharpness;
+uniform float uEdgeInkRim;
+uniform float uSplatterDensity;
+uniform float uSplatterSize;
 uniform float uDynamicBoost;
 uniform float uOuterGuard;
 uniform float uScrimOpacity;
@@ -307,17 +311,18 @@ void main() {
   float bandSpan = isWindow ? 90.0 : (uExpanded > 0.5 || isCard ? 42.0 : 18.0);
   float edgeBand = 1.0 - smoothstep(0.0, bandSpan, max(0.0, distIn));
   float animZ = uTime * 0.16 + dynBoost * 0.35;
-  float j = clamp(uEdgeJagged, 0.0, 1.0);
+  float j = clamp(uEdgeJagged, 0.0, 2.0);
+  float jNorm = clamp(j * 0.5, 0.0, 1.0);
 
-  // 三频分形老鼠啃边噪声（以顶部水平中心逻辑像素锚定，不随高度变化而缩放拉伸）
+  // 三频分形老鼠啃边噪声（以顶部水平中心逻辑像素锚定，支持 0~2.0 大跨度碎度）
   vec2 noiseP = vec2(p.x - safeSize.x * 0.5, p.y);
   float freqScale = (uExpanded > 0.5 || isCard || isWindow) ? 1.0 : 1.38;
-  float nLow = fbm3(vec3(noiseP * (0.044 + j * 0.024) * freqScale, animZ * 0.55));
-  float nMid = fbm3(vec3(noiseP * (0.125 + j * 0.088) * freqScale + vec2(17.4, 9.2), animZ * 0.82));
-  float nHigh = abs(snoise(vec3(noiseP * (0.31 + j * 0.24) * freqScale + vec2(31.7, 53.1), animZ * 1.05)));
+  float nLow = fbm3(vec3(noiseP * (0.036 + j * 0.026) * freqScale, animZ * 0.55));
+  float nMid = fbm3(vec3(noiseP * (0.105 + j * 0.082) * freqScale + vec2(17.4, 9.2), animZ * 0.82));
+  float nHigh = abs(snoise(vec3(noiseP * (0.28 + j * 0.22) * freqScale + vec2(31.7, 53.1), animZ * 1.05)));
 
   // 将轻度边缘扭曲叠加进墨脉 UV，令墨脉与啃边走势自然咬合
-  neuroUv += (vec2(nLow, nMid) - 0.5) * edgeBand * topLock * (0.04 + uEdgeDecay * 0.18) * (0.65 + dynBoost * 0.45);
+  neuroUv += (vec2(nLow, nMid) - 0.5) * edgeBand * topLock * (0.04 + min(uEdgeDecay, 2.0) * 0.14) * (0.65 + dynBoost * 0.45);
 
   float noise = neuroShape(neuroUv, uTime * 0.72);
   noise = (1.0 + uBrightness) * noise * noise;
@@ -343,72 +348,68 @@ void main() {
   float scrimAmt = clamp(uScrimOpacity, 0.0, 0.9) * mix(0.28, 1.0, scrimZone);
   col = mix(col, uScrim, scrimAmt);
 
-  // ===== 真正透明 Alpha 老鼠啃毛边 + 离散飞墨碎点（核心视觉！） =====
-  float finalAlpha = 1.0;
-  float decayAmt = clamp(uEdgeDecay, 0.0, 1.0);
+  // ===== 真正透明 Alpha 老鼠啃毛边 + 离散飞墨碎点（含方案 A 全透明设置窗 + 6 项全放开参数） =====
+  float decayAmt = clamp(uEdgeDecay, 0.0, 2.0);
+  float decayNorm = decayAmt * 0.5;
+  float sharp = clamp(uEdgeSharpness, 0.2, 1.0);
+  float rimAmt = clamp(uEdgeInkRim, 0.0, 1.0);
+  float splatDens = clamp(uSplatterDensity, 0.0, 1.0);
+  float splatSize = clamp(uSplatterSize, 0.3, 2.0);
 
-  if (isWindow) {
-    // 设置整窗模式：在四边内缘叠加一层清晰的宣纸撕裂/水墨啃边边框质感，保持整窗不透底且四周极具辨识度
-    float maxFrameBite = mix(0.0, 16.0, decayAmt);
-    float biteFrac = clamp(nLow * 0.50 + nMid * (0.30 + 0.16 * j) + nHigh * (0.14 + 0.22 * j), 0.0, 1.0);
-    float frameThresh = 2.0 + biteFrac * maxFrameBite * (0.85 + 0.25 * dynBoost);
-    float innerMask = smoothstep(frameThresh - 0.9, frameThresh + 0.9, distIn);
-    float speckA = snoise(vec3(p * (0.26 + 0.20 * j) + vec2(43.2, 19.8), animZ * 0.45));
-    float speckB = snoise(vec3(p * (0.54 + 0.28 * j) + vec2(88.1, 11.3), animZ * 0.35));
-    float speckMask = smoothstep(mix(0.62, 0.38, j), mix(0.71, 0.47, j), speckA * 0.62 + speckB * 0.38)
-      * (1.0 - innerMask) * smoothstep(0.05, 0.25, decayAmt);
-    vec3 rimInk = mix(uColorMid.rgb, uColorBack.rgb, uIsDark > 0.5 ? 0.28 : 0.45);
-    col = mix(rimInk, col, clamp(max(innerMask, speckMask * 0.72), 0.0, 1.0));
-    finalAlpha = clamp(uBackdropOpacity, 0.15, 1.0);
-  } else {
-    // 灵动岛收起态 / 展开态 / 贴顶刘海 / 贴顶分层 / 设置预览卡：真正的透明 Alpha 老鼠啃毛边！
-    float maxBitePx = isCard
-      ? mix(0.0, 13.0, decayAmt)
-      : (uExpanded > 0.5 ? mix(0.0, 12.0, decayAmt) : mix(0.0, 5.8, decayAmt));
+  // 统一全载体透明 Alpha 老鼠啃毛边（收起态 / 展开态 / 贴顶刘海 / 预览卡 / 方案 A 透明设置窗）
+  // 拉满 edgeDecay=2.0 时可咬出深邃大胆的有机缺口，同时安全守在透明画布与前景交互区之间
+  float maxBitePx = isWindow
+    ? mix(0.0, 24.0, decayNorm)
+    : (isCard
+      ? mix(0.0, 22.0, decayNorm)
+      : (uExpanded > 0.5 ? mix(0.0, 24.0, decayNorm) : mix(0.0, 9.2, decayNorm)));
 
-    float biteFrac = clamp(
-      nLow * 0.52 +
-      nMid * (0.28 + 0.18 * j) +
-      nHigh * (0.12 + 0.24 * j),
-      0.0,
-      1.0
-    );
-    // 增强大口咬痕凹凸对比，让咬边像真实被老鼠啃过一样凹凸分明
-    biteFrac = smoothstep(0.14, 0.88, biteFrac);
+  float biteFrac = clamp(
+    nLow * mix(0.62, 0.44, jNorm) +
+    nMid * mix(0.24, 0.38, jNorm) +
+    nHigh * mix(0.10, 0.30, jNorm),
+    0.0,
+    1.0
+  );
+  // 强化大口啃咬凹凸对比，默认即有清晰张力
+  biteFrac = smoothstep(0.12, 0.86, biteFrac);
 
-    float guardPx = decayAmt > 0.01 ? uOuterGuard * topLock : 0.0;
-    float activeBite = maxBitePx * notchEdgeWeight * (0.82 + 0.28 * dynBoost);
-    float threshold = guardPx + biteFrac * activeBite;
+  float guardPx = decayAmt > 0.01 ? uOuterGuard * topLock : 0.0;
+  float activeBite = maxBitePx * notchEdgeWeight * (0.86 + 0.24 * dynBoost);
+  float threshold = guardPx + biteFrac * activeBite;
 
-    // 极窄 1.7px 锐利抗锯齿切割（绝不软绵绵雾化！）
-    float bodyAlpha = smoothstep(threshold - 0.85, threshold + 0.85, distIn);
+  // 咬边锐利度可控：高值（0.8~1.0）呈硬朗老鼠咬痕，低值（0.2~0.4）呈柔和宣纸晕墨
+  float aaHalf = mix(3.6, 0.55, (sharp - 0.2) / 0.8);
+  float bodyAlpha = smoothstep(threshold - aaHalf, threshold + aaHalf, distIn);
 
-    // 咬边外侧安全带内点缀离散飞墨碎点（严格留在 distIn > 0.8 内，绝不被 HRGN 硬切！）
-    float splatterSpan = (uExpanded > 0.5 || isCard ? 7.5 : 3.8) * (0.45 + 0.55 * j);
-    float splatterZone =
-      smoothstep(0.8, 2.2, distIn) *
-      (1.0 - smoothstep(threshold - splatterSpan, threshold + 0.4, distIn)) *
-      notchEdgeWeight *
-      smoothstep(0.06, 0.24, decayAmt);
-    float speckA = snoise(vec3(p * (0.27 + 0.24 * j) * freqScale + vec2(43.2, 19.8), animZ * 0.45));
-    float speckB = snoise(vec3(p * (0.58 + 0.32 * j) * freqScale + vec2(88.1, 11.3), animZ * 0.35));
-    float speckVal = speckA * 0.6 + speckB * 0.4;
-    float speckThresh = mix(0.64, 0.36, j);
-    float splatterAlpha = smoothstep(speckThresh, speckThresh + 0.08, speckVal) * splatterZone;
+  // 咬边外侧安全带内离散飞墨碎点（受 splatterDensity / splatterSize 独立控制，且永不越出 distIn <= 0.6）
+  float splatterSpan = (isWindow || uExpanded > 0.5 || isCard ? 12.0 : 4.8) * (0.45 + 0.55 * splatDens) * (0.7 + 0.3 * decayNorm);
+  float splatterZone =
+    smoothstep(0.6, 2.0, distIn) *
+    (1.0 - smoothstep(threshold - splatterSpan, threshold + 0.5, distIn)) *
+    notchEdgeWeight *
+    smoothstep(0.03, 0.16, decayAmt) *
+    smoothstep(0.02, 0.14, splatDens);
+  float invSplatSize = 1.0 / max(splatSize, 0.25);
+  float speckA = snoise(vec3(noiseP * (0.24 + 0.18 * jNorm) * invSplatSize * freqScale + vec2(43.2, 19.8), animZ * 0.45));
+  float speckB = snoise(vec3(noiseP * (0.52 + 0.24 * jNorm) * invSplatSize * freqScale + vec2(88.1, 11.3), animZ * 0.35));
+  float speckVal = speckA * 0.6 + speckB * 0.4;
+  float speckThresh = mix(0.74, 0.22, splatDens);
+  float splatterAlpha = smoothstep(speckThresh, speckThresh + mix(0.14, 0.05, sharp), speckVal) * splatterZone;
 
-    // 紧贴被啃缘 2px 内缘做微妙浸墨深边，使浅底宣白在浅壁纸上同样一眼看出清晰老鼠啃毛边
-    float inkLip = smoothstep(threshold + 2.8, threshold - 0.4, distIn) * bodyAlpha * topLock * smoothstep(0.05, 0.25, decayAmt);
-    vec3 lipCol = mix(uColorMid.rgb, uIsDark > 0.5 ? uColorFront.rgb : uColorMid.rgb, 0.25);
-    col = mix(col, lipCol, inkLip * (uIsDark > 0.5 ? 0.36 : 0.42));
-    // 飞墨碎点使用高辨识度墨丝色
-    col = mix(col, lipCol, splatterAlpha * (1.0 - bodyAlpha) * 0.85);
+  // 紧贴咬边内缘的浸墨深边（受 edgeInkRim 独立控制）
+  float rimSpan = mix(0.6, 4.6, rimAmt);
+  float inkLip = smoothstep(threshold + rimSpan, threshold - 0.35, distIn) * bodyAlpha * topLock * smoothstep(0.04, 0.2, decayAmt) * rimAmt;
+  vec3 lipCol = mix(uColorMid.rgb, uIsDark > 0.5 ? uColorFront.rgb : uColorMid.rgb, 0.25);
+  col = mix(col, lipCol, inkLip * (uIsDark > 0.5 ? 0.58 : 0.64));
+  // 飞墨碎点采用高辨识度墨丝色
+  col = mix(col, lipCol, splatterAlpha * (1.0 - bodyAlpha) * 0.88);
 
-    float edgeAlpha = clamp(max(bodyAlpha, splatterAlpha), 0.0, 1.0);
-    // 严格收束在宿主外轮廓之内（distIn <= 0 强制透明，永不越界 HRGN）
-    edgeAlpha *= smoothstep(-0.3, 0.75, distIn);
+  float edgeAlpha = clamp(max(bodyAlpha, splatterAlpha), 0.0, 1.0);
+  // 严格收束在宿主透明画布边界之内（distIn <= 0 强制透明，永不破 HRGN 或出现硬矩形裁边）
+  edgeAlpha *= smoothstep(-0.3, 0.75, distIn);
 
-    finalAlpha = edgeAlpha * clamp(uBackdropOpacity, 0.15, 1.0);
-  }
+  float finalAlpha = edgeAlpha * clamp(uBackdropOpacity, 0.15, 1.0);
 
   // Paper Shaders colorBandingFix 轻微抖动去色带
   float dither = (hash21(gl_FragCoord.xy + fract(uTime) * 19.3) - 0.5) * (1.0 / 255.0);
@@ -451,6 +452,10 @@ let uContrast: WebGLUniformLocation | null = null
 let uScale: WebGLUniformLocation | null = null
 let uEdgeDecay: WebGLUniformLocation | null = null
 let uEdgeJagged: WebGLUniformLocation | null = null
+let uEdgeSharpness: WebGLUniformLocation | null = null
+let uEdgeInkRim: WebGLUniformLocation | null = null
+let uSplatterDensity: WebGLUniformLocation | null = null
+let uSplatterSize: WebGLUniformLocation | null = null
 let uDynamicBoost: WebGLUniformLocation | null = null
 let uOuterGuard: WebGLUniformLocation | null = null
 let uScrimOpacity: WebGLUniformLocation | null = null
@@ -733,6 +738,10 @@ function syncStaticUniforms(): void {
   gl.uniform1f(uScale, p.scale)
   gl.uniform1f(uEdgeDecay, p.edgeDecay)
   gl.uniform1f(uEdgeJagged, p.edgeJagged)
+  gl.uniform1f(uEdgeSharpness, p.edgeSharpness)
+  gl.uniform1f(uEdgeInkRim, p.edgeInkRim)
+  gl.uniform1f(uSplatterDensity, p.splatterDensity)
+  gl.uniform1f(uSplatterSize, p.splatterSize)
   gl.uniform1f(uScrimOpacity, p.scrimOpacity)
   gl.uniform1f(uBackdropOpacity, p.backdropOpacity)
   gl.uniform1f(uContourMode, resolveContourCode(props.contourMode))
@@ -762,6 +771,10 @@ function buildPipeline(): boolean {
   uScale = gl.getUniformLocation(program, 'uScale')
   uEdgeDecay = gl.getUniformLocation(program, 'uEdgeDecay')
   uEdgeJagged = gl.getUniformLocation(program, 'uEdgeJagged')
+  uEdgeSharpness = gl.getUniformLocation(program, 'uEdgeSharpness')
+  uEdgeInkRim = gl.getUniformLocation(program, 'uEdgeInkRim')
+  uSplatterDensity = gl.getUniformLocation(program, 'uSplatterDensity')
+  uSplatterSize = gl.getUniformLocation(program, 'uSplatterSize')
   uDynamicBoost = gl.getUniformLocation(program, 'uDynamicBoost')
   uOuterGuard = gl.getUniformLocation(program, 'uOuterGuard')
   uScrimOpacity = gl.getUniformLocation(program, 'uScrimOpacity')
@@ -810,6 +823,10 @@ function destroyPipeline(): void {
   uScale = null
   uEdgeDecay = null
   uEdgeJagged = null
+  uEdgeSharpness = null
+  uEdgeInkRim = null
+  uSplatterDensity = null
+  uSplatterSize = null
   uDynamicBoost = null
   uOuterGuard = null
   uScrimOpacity = null
@@ -874,9 +891,10 @@ function draw(): void {
     0,
     1.6,
   )
-  // 动态保护边距：随 SVG 位移幅度微增，确保飞墨碎点与咬边始终落在 HRGN 安全框内绝不被一刀切平
-  const baseGuard = props.expanded || props.contourMode === 'card' ? 2.4 : 1.4
-  const outerGuard = clamp(baseGuard + currentDisplacement * 0.08, baseGuard, props.expanded || props.contourMode === 'card' ? 7.0 : 3.2)
+  // 动态保护边距：随 SVG 位移幅度与飞墨密度微增，确保飞墨碎点与咬边始终落在透明安全框内绝不被硬切
+  const isLargeHost = props.expanded || props.contourMode === 'card' || props.contourMode === 'window'
+  const baseGuard = props.contourMode === 'window' ? 4.2 : isLargeHost ? 3.2 : 1.6
+  const outerGuard = clamp(baseGuard + currentDisplacement * 0.08 + p.splatterDensity * (isLargeHost ? 2.6 : 0.8), baseGuard, isLargeHost ? 10.5 : 4.2)
 
   gl.useProgram(program)
   gl.bindVertexArray(vao)

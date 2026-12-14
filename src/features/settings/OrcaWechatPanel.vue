@@ -694,7 +694,7 @@ defineExpose({
   white-space: nowrap;
 }
 .agy-bucket-label {
-  color: var(--w-text-3, var(--text-3));
+  color: var(--w-text-2, var(--text-2));
   font-size: 11px;
   font-weight: 500;
 }
@@ -712,15 +712,15 @@ defineExpose({
   color: var(--danger);
 }
 .agy-bucket-sep {
-  color: var(--w-text-3, var(--text-3));
-  opacity: 0.65;
+  color: var(--w-text-2, var(--text-2));
+  opacity: 0.72;
 }
 .agy-updated-col {
   flex: none;
   min-width: 44px;
   text-align: right;
   font-size: 11px;
-  color: var(--w-text-3, var(--text-3));
+  color: var(--w-text-2, var(--text-2));
   white-space: nowrap;
 }
 .agy-quota-empty {

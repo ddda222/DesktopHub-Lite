@@ -516,14 +516,20 @@ test('设置页极简重构守护：无中二标题、无三重蓝框、外观�
   assert.equal(desktopFeaturesSrc.includes('前往通知与智能体'), false, '外观页不应重复出现 Orca 跳转卡片')
   assert.ok(orcaPanelSrc.includes('胶囊显示 Orca 双账号状态环'), 'Orca 状态环开关应唯一保留在通知与智能体页')
 
-  // 独立设置窗单层干净边缘守护
+  // 方案 A 透明无边框设置窗守护：透明 HWND + 禁用 DWM 强制圆角与 1px 边框 + 非墨融保留圆角与投影
   assert.ok(
-    /pub fn ensure_settings[\s\S]*?\.transparent\(false\)/.test(windowsRs),
-    'Rust 独立设置窗应使用 transparent(false) 避免 DWM 双层圆角重影'
+    /pub fn ensure_settings[\s\S]*?\.transparent\(true\)[\s\S]*?\.shadow\(false\)/.test(windowsRs),
+    'Rust 独立设置窗应采用方案 A transparent(true) + shadow(false) 消除系统方盒边框'
   )
   assert.ok(
-    /\.settings-ui\.is-standalone\s+\.win\s*\{[\s\S]*?border-radius:\s*0/.test(settingsCss),
-    '独立设置窗根容器应归零 border-radius 防止双层圆角套壳'
+    windowsRs.includes('disable_transparent_window_dwm_frame') &&
+      windowsRs.includes('DWMWA_WINDOW_CORNER_PREFERENCE') &&
+      windowsRs.includes('DWMWA_BORDER_COLOR'),
+    'Rust 独立设置窗应禁用 Windows 11 DWM 强制圆角与 1px 灰框'
+  )
+  assert.ok(
+    /\.settings-ui\.is-standalone\s*\{[\s\S]*?background:\s*transparent/.test(settingsCss),
+    '独立设置窗外层容器应保持透明底以承载方案 A 无边框圆角与墨融啃毛边'
   )
   assert.ok(
     /\.settings-ui\s+\.win\s*\{[\s\S]*?grid-template-rows:\s*minmax\(0,\s*1fr\)/.test(settingsCss),
