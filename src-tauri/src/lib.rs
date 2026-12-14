@@ -1828,6 +1828,7 @@ pub fn run() {
             crystal_backdrop::capture_crystal_backdrop,
             crystal_backdrop::crystal_backdrop_status,
             windows::broadcast_crystal_optics,
+            windows::broadcast_ink_decay,
             set_pop_size,
             start_bar_drag,
             set_category,

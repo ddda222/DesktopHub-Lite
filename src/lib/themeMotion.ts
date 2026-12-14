@@ -66,11 +66,26 @@ const CRYSTAL_MOTION: ThemeMotionOverride = {
   }
 }
 
+/** 墨融（ink）克制水墨流动动效覆盖：平滑无过冲，与边缘液态消融脉冲和谐呼应。 */
+const INK_MOTION: ThemeMotionOverride = {
+  preset: {
+    tileHover: { scale: 1.008, y: -0.8 },
+    buttonTap: { scale: 0.978 },
+    tileTap: { scale: 0.978 }
+  },
+  threeStageSpring: {
+    expand: { duration: 0.24, ease: 'power3.out', overshoot: false },
+    collapse: { duration: 0.18, ease: 'power3.out', overshoot: false },
+    'direct-jump': { duration: 0.2, ease: 'power3.out', overshoot: false }
+  }
+}
+
 /** 主题级动效覆盖表：未列出的主题即「无覆盖」。 */
 export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {
   dark: CRISP_STANDARD_MOTION,
   light: CRISP_STANDARD_MOTION,
-  crystal: CRYSTAL_MOTION
+  crystal: CRYSTAL_MOTION,
+  ink: INK_MOTION
 }
 
 /**

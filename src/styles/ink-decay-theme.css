@@ -1,0 +1,495 @@
+/* ============================================================================
+ * 墨融（ink）主题专属样式表 — Paper Shaders Neuro Noise × Vue Bits DecayCard
+ *
+ * 视觉与工程红线：
+ * 1. 彻底零黑蓝调：全套 4 组预设严格限定宣白水墨（ghost）、暖素米金（ivory）、
+ *    纯黑银丝（silver）、黑曜暖金（amber），绝不使用科技蓝/极光蓝强调或边框；
+ * 2. 自动明暗双色调令牌：通过根元素 `[data-ink-tone='light' | 'dark']` 与
+ *    `[data-ink-preset='...']` 无缝驱动灵动岛、8 大展开面板、设置窗口与独立子窗，
+ *    正文/次级文本/控件全部保持 >= 4.5:1 高对比；
+ * 3. 收起态严格 0px 锁宽，绝不覆盖任何 geometry/width/height 布局规则，也不触碰右键菜单。
+ * ============================================================================ */
+
+/* ==================== 1. 浅色基线：宣白水墨（ghost 默认） ==================== */
+:root[data-theme='ink'],
+:root[data-theme='ink'][data-ink-tone='light'] {
+  color-scheme: light;
+  --r-bar: 14px;
+  --r-pop: 14px;
+  --r-card: 11px;
+  --r-tile: 9px;
+  --r-chip: 7px;
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --btn-press-transform: scale(0.978);
+  --panel-enter-y: 4px;
+  --panel-enter-dur: 145ms;
+
+  --page-bg: #f4f4f5;
+  --stage-1: #fafafa;
+  --stage-2: #ececee;
+
+  --bar-bg: rgba(255, 255, 255, 0.92);
+  --bar-border: rgba(24, 24, 27, 0.12);
+  --bar-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 0 0 1px rgba(24, 24, 27, 0.12),
+    0 12px 30px rgba(0, 0, 0, 0.09),
+    0 2px 6px rgba(0, 0, 0, 0.05);
+
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --surface-3: #e7e7ea;
+
+  --glass-backdrop: blur(18px) saturate(110%);
+  --surface-glass: rgba(255, 255, 255, 0.9);
+  --pane-surface: rgba(255, 255, 255, 0.88);
+  --well-bg: rgba(24, 24, 27, 0.055);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.045);
+
+  --card-shadow:
+    0 0 0 1px rgba(24, 24, 27, 0.09),
+    0 4px 12px rgba(0, 0, 0, 0.045);
+  --tile-rest-bg: rgba(255, 255, 255, 0.84);
+  --tile-rest-shadow: 0 0 0 1px rgba(24, 24, 27, 0.085);
+  --tile-surface: rgba(255, 255, 255, 0.94);
+  --tile-shadow:
+    0 0 0 1px rgba(24, 24, 27, 0.1),
+    0 3px 10px rgba(0, 0, 0, 0.05);
+  --tile-hover-shadow:
+    0 0 0 1px rgba(24, 24, 27, 0.2),
+    0 6px 14px rgba(0, 0, 0, 0.08);
+  --island-drop-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 0 0 1px rgba(24, 24, 27, 0.12),
+    0 12px 32px rgba(0, 0, 0, 0.1),
+    0 2px 8px rgba(0, 0, 0, 0.06);
+
+  --hover: rgba(24, 24, 27, 0.055);
+  --active: rgba(24, 24, 27, 0.105);
+
+  --text: #111113;
+  --text-2: #3b3b40;
+  --text-3: #525258;
+
+  --line: rgba(24, 24, 27, 0.1);
+  --line-strong: rgba(24, 24, 27, 0.18);
+
+  --accent: #18181b;
+  --accent-hover: #27272a;
+  --accent-ink: #18181b;
+  --accent-weak: rgba(24, 24, 27, 0.1);
+  --accent-text: #ffffff;
+
+  --danger: #b91c1c;
+  --danger-weak: rgba(185, 28, 28, 0.1);
+  --danger-text: #ffffff;
+  --warning: #92400e;
+  --warning-weak: rgba(146, 64, 14, 0.12);
+  --success: #047857;
+  --success-weak: rgba(4, 120, 87, 0.11);
+  --wechat-brand: #058240;
+
+  --pop-bg: #ffffff;
+  --pop-border: rgba(24, 24, 27, 0.14);
+  --pop-shadow:
+    0 0 0 1px rgba(24, 24, 27, 0.1),
+    0 16px 36px rgba(0, 0, 0, 0.11),
+    0 3px 10px rgba(0, 0, 0, 0.06);
+
+  --thumb-bg: #ffffff;
+  --island-rim: rgba(24, 24, 27, 0.14);
+  --island-top-sheen: rgba(255, 255, 255, 0.92);
+  --island-surface-grad: none;
+  --island-hem-a: rgba(24, 24, 27, 0.08);
+  --island-hem-b: rgba(24, 24, 27, 0.28);
+
+  --seg-thumb-shadow:
+    0 0 0 1px rgba(24, 24, 27, 0.1),
+    0 2px 6px rgba(0, 0, 0, 0.07);
+  --switch-knob-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.2);
+}
+
+/* 暖素米金（ivory）：温润宣纸与暖褐金墨强调，彻底零蓝调 */
+:root[data-theme='ink'][data-ink-preset='ivory'] {
+  --page-bg: #f3ede2;
+  --stage-1: #faf6ef;
+  --stage-2: #eae1d2;
+
+  --bar-bg: rgba(252, 248, 240, 0.92);
+  --bar-border: rgba(96, 69, 41, 0.15);
+  --surface: #fcf8f0;
+  --surface-2: #f4ece0;
+  --surface-3: #e8dcc9;
+  --surface-glass: rgba(252, 248, 240, 0.9);
+  --pane-surface: rgba(252, 248, 240, 0.88);
+  --well-bg: rgba(96, 69, 41, 0.065);
+  --tile-rest-bg: rgba(255, 252, 246, 0.84);
+  --tile-rest-shadow: 0 0 0 1px rgba(96, 69, 41, 0.1);
+  --tile-surface: rgba(255, 252, 246, 0.94);
+
+  --hover: rgba(96, 69, 41, 0.06);
+  --active: rgba(96, 69, 41, 0.11);
+
+  --text: #1c150e;
+  --text-2: #4a3b2c;
+  --text-3: #604e3d;
+
+  --line: rgba(96, 69, 41, 0.12);
+  --line-strong: rgba(96, 69, 41, 0.22);
+
+  --accent: #6e4c2b;
+  --accent-hover: #583b1f;
+  --accent-ink: #5a3c1f;
+  --accent-weak: rgba(110, 76, 43, 0.12);
+  --accent-text: #ffffff;
+
+  --pop-bg: #fcf8f0;
+  --pop-border: rgba(96, 69, 41, 0.16);
+  --thumb-bg: #fffdf9;
+  --island-rim: rgba(96, 69, 41, 0.16);
+  --island-hem-a: rgba(110, 76, 43, 0.1);
+  --island-hem-b: rgba(110, 76, 43, 0.34);
+}
+
+/* ==================== 2. 深色基线：纯黑银丝（silver） ==================== */
+:root[data-theme='ink'][data-ink-tone='dark'] {
+  color-scheme: dark;
+  --r-bar: 14px;
+  --r-pop: 14px;
+  --r-card: 11px;
+  --r-tile: 9px;
+  --r-chip: 7px;
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --btn-press-transform: scale(0.978);
+  --panel-enter-y: 4px;
+  --panel-enter-dur: 145ms;
+
+  --page-bg: #09090b;
+  --stage-1: #111114;
+  --stage-2: #070709;
+
+  --bar-bg: rgba(15, 15, 18, 0.92);
+  --bar-border: rgba(255, 255, 255, 0.13);
+  --bar-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 14px 34px rgba(0, 0, 0, 0.52),
+    0 2px 8px rgba(0, 0, 0, 0.34);
+
+  --surface: #121215;
+  --surface-2: #1c1c20;
+  --surface-3: #27272c;
+
+  --glass-backdrop: blur(18px) saturate(110%);
+  --surface-glass: rgba(18, 18, 21, 0.88);
+  --pane-surface: rgba(18, 18, 21, 0.88);
+  --well-bg: rgba(255, 255, 255, 0.065);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
+
+  --card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 4px 14px rgba(0, 0, 0, 0.32);
+  --tile-rest-bg: rgba(28, 28, 32, 0.84);
+  --tile-rest-shadow: 0 0 0 1px rgba(255, 255, 255, 0.085);
+  --tile-surface: rgba(34, 34, 39, 0.92);
+  --tile-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 0 0 1px rgba(255, 255, 255, 0.11),
+    0 3px 10px rgba(0, 0, 0, 0.3);
+  --tile-hover-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 5px 14px rgba(0, 0, 0, 0.38);
+  --island-drop-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.13),
+    0 14px 36px rgba(0, 0, 0, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.36);
+
+  --hover: rgba(255, 255, 255, 0.075);
+  --active: rgba(255, 255, 255, 0.13);
+
+  --text: #f4f4f5;
+  --text-2: #c4c4ca;
+  --text-3: #a1a1aa;
+
+  --line: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(255, 255, 255, 0.19);
+
+  --accent: #e4e4e7;
+  --accent-hover: #ffffff;
+  --accent-ink: #f4f4f5;
+  --accent-weak: rgba(255, 255, 255, 0.13);
+  --accent-text: #111113;
+
+  --danger: #f87171;
+  --danger-weak: rgba(248, 113, 113, 0.16);
+  --danger-text: #1c080b;
+  --warning: #fbbf24;
+  --warning-weak: rgba(251, 191, 36, 0.16);
+  --success: #4ade80;
+  --success-weak: rgba(74, 222, 128, 0.16);
+  --wechat-brand: #22c55e;
+
+  --pop-bg: #141418;
+  --pop-border: rgba(255, 255, 255, 0.15);
+  --pop-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 18px 42px rgba(0, 0, 0, 0.56);
+
+  --thumb-bg: #27272c;
+  --island-rim: rgba(255, 255, 255, 0.15);
+  --island-top-sheen: rgba(255, 255, 255, 0.09);
+  --island-surface-grad: none;
+  --island-hem-a: rgba(255, 255, 255, 0.1);
+  --island-hem-b: rgba(228, 228, 231, 0.36);
+
+  --seg-thumb-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(255, 255, 255, 0.13),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+  --switch-knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.44);
+}
+
+/* 黑曜暖金（amber）：深邃暖黑曜底 + 琥珀暖金高对比，彻底零蓝调 */
+:root[data-theme='ink'][data-ink-preset='amber'] {
+  --page-bg: #0c0a08;
+  --stage-1: #14100d;
+  --stage-2: #080705;
+
+  --bar-bg: rgba(19, 15, 12, 0.92);
+  --bar-border: rgba(217, 155, 82, 0.22);
+  --surface: #15110e;
+  --surface-2: #211b15;
+  --surface-3: #2e251d;
+  --surface-glass: rgba(21, 17, 14, 0.88);
+  --pane-surface: rgba(21, 17, 14, 0.88);
+  --well-bg: rgba(255, 238, 214, 0.065);
+  --tile-rest-bg: rgba(33, 27, 21, 0.84);
+  --tile-rest-shadow: 0 0 0 1px rgba(217, 155, 82, 0.14);
+  --tile-surface: rgba(39, 32, 25, 0.92);
+
+  --hover: rgba(217, 155, 82, 0.1);
+  --active: rgba(217, 155, 82, 0.17);
+
+  --text: #f7f0e6;
+  --text-2: #d5c5b2;
+  --text-3: #ae9b86;
+
+  --line: rgba(217, 155, 82, 0.14);
+  --line-strong: rgba(217, 155, 82, 0.24);
+
+  --accent: #d99b52;
+  --accent-hover: #e6b170;
+  --accent-ink: #f0c285;
+  --accent-weak: rgba(217, 155, 82, 0.18);
+  --accent-text: #140e08;
+
+  --pop-bg: #17120e;
+  --pop-border: rgba(217, 155, 82, 0.22);
+  --thumb-bg: #2d241b;
+  --island-rim: rgba(217, 155, 82, 0.22);
+  --island-hem-a: rgba(217, 155, 82, 0.14);
+  --island-hem-b: rgba(217, 155, 82, 0.44);
+}
+
+:root[data-theme='ink'] ::selection {
+  background: var(--accent-weak);
+  color: var(--text);
+}
+
+/* ==================== 3. 灵动岛三形态（floating / notch / split）WebGL2 画布分层 ==================== */
+:root[data-theme='ink'] .island .island-ink-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* 当墨融 WebGL2 画布在壳体内就绪时，让静态底色与 SVG 填色退让为透明，仅保留精致轮廓线 */
+:root[data-theme='ink'] .island.shape-floating:not(.tucked):has(> .island-ink-backdrop.is-webgl-ready),
+:root[data-theme='ink'] .island.shape-split .is-split-card:has(> .island-ink-backdrop.is-webgl-ready) {
+  background: transparent;
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme='ink'] .island:not(.shape-split):has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin .skin-fill,
+:root[data-theme='ink'] .island.shape-split .island-top-shell:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin .skin-fill,
+:root[data-theme='ink'] .island.shape-split .is-split-card:has(> .island-ink-backdrop.is-webgl-ready) > .liquid-skin .skin-fill {
+  fill: transparent;
+}
+
+:root[data-theme='ink'] .island .liquid-skin {
+  z-index: 1;
+}
+
+:root[data-theme='ink'] .island .liquid-skin .skin-stroke {
+  stroke: var(--island-rim);
+}
+
+/* 收起态细线避让条（纯中性墨灰，绝无蓝光） */
+:root[data-theme='ink'][data-ink-tone='light'] .island.tucked {
+  background: linear-gradient(90deg, rgba(228, 228, 231, 0.94) 0%, rgba(255, 255, 255, 0.98) 50%, rgba(228, 228, 231, 0.94) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 1px rgba(24, 24, 27, 0.22);
+}
+
+:root[data-theme='ink'][data-ink-tone='dark'] .island.tucked {
+  background: linear-gradient(90deg, rgba(39, 39, 44, 0.94) 0%, rgba(72, 72, 80, 0.96) 50%, rgba(39, 39, 44, 0.94) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+/* 展开面板内容卡片在墨融画布之上保持适度通透与高对比易读 */
+:root[data-theme='ink'] .island .capsule-text,
+:root[data-theme='ink'] .island .capsule-status-text,
+:root[data-theme='ink'] .island .telemetry-readout-wrap {
+  color: var(--text);
+  text-shadow: none;
+}
+
+:root[data-theme='ink'] .island .telemetry-readout-wrap .tel-pre {
+  color: var(--text-2);
+  text-shadow: none;
+}
+
+/* ==================== 4. 设置窗口（全窗连贯 Neuro × Decay 底层 + 高对比双色调令牌） ==================== */
+:root[data-theme='ink'] .settings-ui,
+:root[data-theme='ink'][data-ink-tone='light'] .settings-ui {
+  --w-bg: #fafafa;
+  --w-sidebar: rgba(255, 255, 255, 0.56);
+  --w-surface: rgba(255, 255, 255, 0.86);
+  --w-well: rgba(24, 24, 27, 0.06);
+  --w-thumb: #ffffff;
+  --w-hover: rgba(24, 24, 27, 0.055);
+  --w-active-nav: rgba(24, 24, 27, 0.09);
+  --w-line: rgba(24, 24, 27, 0.1);
+  --w-line-strong: rgba(24, 24, 27, 0.18);
+  --w-text: #111113;
+  --w-text-2: #3b3b40;
+  --w-text-3: #525258;
+  --w-accent: #18181b;
+  --w-accent-hover: #27272a;
+  --w-accent-text: #ffffff;
+  --w-accent-weak: rgba(24, 24, 27, 0.11);
+  --w-accent-ink: #111113;
+  --w-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.09), 0 0 0 1px rgba(24, 24, 27, 0.12);
+}
+
+:root[data-theme='ink'][data-ink-preset='ivory'] .settings-ui {
+  --w-bg: #faf6ef;
+  --w-sidebar: rgba(252, 248, 240, 0.6);
+  --w-surface: rgba(255, 252, 246, 0.88);
+  --w-well: rgba(96, 69, 41, 0.075);
+  --w-thumb: #fffdf9;
+  --w-hover: rgba(96, 69, 41, 0.065);
+  --w-active-nav: rgba(96, 69, 41, 0.11);
+  --w-line: rgba(96, 69, 41, 0.12);
+  --w-line-strong: rgba(96, 69, 41, 0.22);
+  --w-text: #1c150e;
+  --w-text-2: #4a3b2c;
+  --w-text-3: #604e3d;
+  --w-accent: #6e4c2b;
+  --w-accent-hover: #583b1f;
+  --w-accent-text: #ffffff;
+  --w-accent-weak: rgba(110, 76, 43, 0.13);
+  --w-accent-ink: #4a3118;
+}
+
+:root[data-theme='ink'][data-ink-tone='dark'] .settings-ui {
+  --w-bg: #0c0c0e;
+  --w-sidebar: rgba(16, 16, 19, 0.62);
+  --w-surface: rgba(22, 22, 26, 0.86);
+  --w-well: rgba(255, 255, 255, 0.075);
+  --w-thumb: #2b2b31;
+  --w-hover: rgba(255, 255, 255, 0.075);
+  --w-active-nav: rgba(255, 255, 255, 0.13);
+  --w-line: rgba(255, 255, 255, 0.11);
+  --w-line-strong: rgba(255, 255, 255, 0.19);
+  --w-text: #f4f4f5;
+  --w-text-2: #c4c4ca;
+  --w-text-3: #a1a1aa;
+  --w-accent: #e4e4e7;
+  --w-accent-hover: #ffffff;
+  --w-accent-text: #111113;
+  --w-accent-weak: rgba(255, 255, 255, 0.15);
+  --w-accent-ink: #ffffff;
+  --w-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme='ink'][data-ink-preset='amber'] .settings-ui {
+  --w-bg: #0e0b09;
+  --w-sidebar: rgba(20, 16, 13, 0.64);
+  --w-surface: rgba(26, 21, 17, 0.88);
+  --w-well: rgba(255, 238, 214, 0.075);
+  --w-thumb: #332920;
+  --w-hover: rgba(217, 155, 82, 0.1);
+  --w-active-nav: rgba(217, 155, 82, 0.17);
+  --w-line: rgba(217, 155, 82, 0.15);
+  --w-line-strong: rgba(217, 155, 82, 0.25);
+  --w-text: #f7f0e6;
+  --w-text-2: #d5c5b2;
+  --w-text-3: #ae9b86;
+  --w-accent: #d99b52;
+  --w-accent-hover: #e6b170;
+  --w-accent-text: #140e08;
+  --w-accent-weak: rgba(217, 155, 82, 0.2);
+  --w-accent-ink: #f5cd98;
+}
+
+:root[data-theme='ink'] .settings-ui .ink-win-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+:root[data-theme='ink'] .settings-ui .sidebar,
+:root[data-theme='ink'] .settings-ui .main {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-theme='ink'] .settings-ui .main {
+  background: transparent;
+}
+
+:root[data-theme='ink'] .settings-ui .main-head {
+  background: var(--w-sidebar);
+  border-bottom-color: var(--w-line);
+}
+
+:root[data-theme='ink'] .settings-ui .list-box,
+:root[data-theme='ink'] .settings-ui .card {
+  background: var(--w-surface);
+  border-color: var(--w-line);
+}
+
+:root[data-theme='ink'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent) {
+  background: var(--w-surface);
+  color: var(--w-text);
+  border-color: var(--w-line-strong);
+}
+
+:root[data-theme='ink'] .settings-ui .btn:not(.btn-danger):not(.btn-quiet-danger):not(.btn-primary):not(.btn-accent):hover {
+  background: var(--w-hover);
+}
+
+:root[data-theme='ink'][data-ink-tone='light'] .settings-ui .win {
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.15);
+}
+
+:root[data-theme='ink'][data-ink-tone='dark'] .settings-ui .win {
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.6);
+}

@@ -26,6 +26,7 @@ pub const THEME_PIXEL: &str = "pixel";
 pub const THEME_BLUEPRINT: &str = "blueprint";
 pub const THEME_NEON: &str = "neon";
 pub const THEME_CRYSTAL: &str = "crystal";
+pub const THEME_INK: &str = "ink";
 pub const THEME_SYSTEM: &str = "system";
 
 pub fn valid_theme(theme: &str) -> bool {
@@ -39,6 +40,7 @@ pub fn valid_theme(theme: &str) -> bool {
             | THEME_BLUEPRINT
             | THEME_NEON
             | THEME_CRYSTAL
+            | THEME_INK
             | THEME_SYSTEM
     )
 }
@@ -413,6 +415,7 @@ mod tests {
             THEME_BLUEPRINT,
             THEME_NEON,
             THEME_CRYSTAL,
+            THEME_INK,
         ] {
             assert!(valid_theme(valid), "保留主题应有效：{valid}");
             assert_eq!(normalize_theme(valid), valid);

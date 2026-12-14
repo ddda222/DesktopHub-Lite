@@ -766,6 +766,14 @@
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
+/* 7 项特色主题行略收紧左右内边距与项间距，确保 760px 设置窗单行齐整不折行不溢出 */
+.settings-ui .style-theme-row .seg {
+  gap: 3px;
+  padding: 3px;
+}
+.settings-ui .style-theme-row .seg-item {
+  padding: 0 7px;
+}
 .settings-ui .seg-text {
   position: relative;
   z-index: 1;

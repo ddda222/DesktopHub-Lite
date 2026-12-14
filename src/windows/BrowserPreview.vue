@@ -23,6 +23,7 @@ import ImagePreviewWindow from './ImagePreviewWindow.vue'
 import { browserImagePreview } from '@/mock/image-preview'
 import { startBrowserPackSimulation, stopBrowserPackSimulation } from '@/features/pack/useTaskRunner'
 import { closeSettings, isDarkTheme, setTheme, state } from '@/store'
+import { INK_DECAY_PRESETS, inkDecayConfig, setInkDecayPreset } from '@/lib/inkDecayConfig'
 import { normalizeIslandShape } from '@/lib/islandShapes'
 import { previewApps, previewIcons } from '@/mock/preview-icons'
 import { makeShelfSamples } from '@/mock/shelf-samples'
@@ -817,6 +818,21 @@ onBeforeUnmount(() => {
                 @click="crystalWallpaperTone = 'dark'"
               >
                 深色壁纸
+              </button>
+            </div>
+          </template>
+          <template v-else-if="state.settings.theme === 'ink'">
+            <span class="dock-sep" aria-hidden="true" />
+            <div class="view-switch ink-preset-switch" role="group" aria-label="墨融预设预览切换">
+              <button
+                v-for="preset in INK_DECAY_PRESETS"
+                :key="preset.id"
+                type="button"
+                :aria-pressed="inkDecayConfig.preset === preset.id"
+                :class="{ 'is-active': inkDecayConfig.preset === preset.id }"
+                @click="setInkDecayPreset(preset.id)"
+              >
+                {{ preset.label }}
               </button>
             </div>
           </template>

@@ -31,6 +31,7 @@ export type EdgeProgressThemeId =
   | 'blueprint'
   | 'neon'
   | 'crystal'
+  | 'ink'
 
 export interface EdgeProgressReceiptInput {
   /** 是否激活（缺省时只要传入非空对象即视为激活，除非剩余时间为 0） */
@@ -299,6 +300,7 @@ export function resolveEdgeProgressTheme(
   if (variant === 'neon') return 'neon'
 
   if (theme === 'crystal') return 'crystal'
+  if (theme === 'ink') return 'ink'
   if (theme === 'light') return 'light'
   if (theme === 'dark') return 'dark'
   if (theme === 'midnight') return 'midnight'
@@ -453,6 +455,41 @@ const EDGE_PROGRESS_THEME_STYLES: Record<EdgeProgressThemeId, EdgeProgressThemeS
       info: 'var(--accent-ink, #1d4ed8)',
       success: 'var(--success, #0f7657)',
       error: 'var(--danger, #dc2626)'
+    },
+    indeterminateDurationMs: 1650,
+    fallbackRadius: 16
+  },
+
+  // 墨融（ink）：彻底零蓝调，浅底宣白水墨炭黑发丝弧 + 深底黑曜银丝高对比发丝弧
+  ink: {
+    theme: 'ink',
+    strokeWidth: 1.35,
+    inset: 0.9,
+    linecap: 'round',
+    shapeRendering: 'auto',
+    trackStroke: 'rgba(24, 24, 27, 0.12)',
+    strokes: {
+      accent: '#18181b',
+      info: '#3f3f46',
+      success: '#047857',
+      error: '#b91c1c'
+    },
+    gradientStops: {
+      accent: ['#18181b', '#52525b'],
+      info: ['#27272a', '#71717a']
+    },
+    darkBackdropOverrides: {
+      trackStroke: 'rgba(244, 244, 245, 0.16)',
+      strokes: {
+        accent: '#f4f4f5',
+        info: '#d4d4d8',
+        success: '#34d399',
+        error: '#f87171'
+      },
+      gradientStops: {
+        accent: ['#ffffff', '#a1a1aa'],
+        info: ['#e4e4e7', '#a1a1aa']
+      }
     },
     indeterminateDurationMs: 1650,
     fallbackRadius: 16

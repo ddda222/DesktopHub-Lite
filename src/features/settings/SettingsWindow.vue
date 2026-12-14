@@ -13,11 +13,13 @@ import InlineToastBar from '@/components/InlineToastBar.vue'
 import MotionSaveButton from '@/components/MotionSaveButton.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
 import CrystalCausticBackdrop from '@/components/liquid/CrystalCausticBackdrop.vue'
+import DecayNeuroBackdrop from '@/components/surface/DecayNeuroBackdrop.vue'
 import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
 import LiquidGlassSlideConfirm from '@/components/liquid/LiquidGlassSlideConfirm.vue'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect.vue'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
+import { useInkThemeActive } from '@/lib/inkDecayConfig'
 import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import { gsap, vGsapPress } from '@/lib/gsapMotion'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -125,14 +127,15 @@ const baseThemeOptions: SegmentedOption<ThemeMode>[] = BASE_THEME_MODES.map(valu
   label: THEME_LABELS[value]
 }))
 
-/** 特色主题紧凑短名与 6px 色点，保证 6 项在设置窗 760px 宽内单行齐整不折行。 */
+/** 特色主题紧凑短名与 6px 色点，保证 7 项在设置窗 760px 宽内单行齐整不折行。 */
 const STYLE_THEME_SHORT_LABELS: Record<StyleThemeMode, { label: string; swatch: string }> = {
   midnight: { label: '星舰', swatch: '#38bdf8' },
   mecha: { label: '琥珀', swatch: '#f59e0b' },
   pixel: { label: '像素', swatch: '#a3e635' },
   blueprint: { label: '蓝晒', swatch: '#60a5fa' },
   neon: { label: '霓虹', swatch: '#f472b6' },
-  crystal: { label: '流晶', swatch: '#38bdf8' }
+  crystal: { label: '流晶', swatch: '#38bdf8' },
+  ink: { label: '墨融', swatch: '#18181b' }
 }
 
 /** 第二行：六套特色主题（与基础主题严格单选互斥）。 */
@@ -326,6 +329,7 @@ function onRemoveSnippetGroup(group: string): void {
 /** 清空需要二次确认，3 秒后自动回到初始文案 */
 const confirmingClear = ref(false)
 const isCrystal = useCrystalThemeActive()
+const isInk = useInkThemeActive()
 let clearTimer: number | null = null
 
 function stopClearTimer(): void {
@@ -576,6 +580,13 @@ onBeforeUnmount(() => {
           :speed="glassOptics.causticSpeed"
         />
       </div>
+      <!-- 墨融主题全窗唯一连贯 Paper Shaders Neuro Noise × Vue Bits DecayCard 底层画布 -->
+      <div v-if="isInk" class="ink-win-backdrop" aria-hidden="true">
+        <DecayNeuroBackdrop
+          contour-mode="window"
+          :reduced="state.ui.islandReducedMotion"
+        />
+      </div>
 
       <!-- 左侧边栏：清爽单层、柔和中性灰高亮 -->
       <aside class="sidebar">
@@ -695,7 +706,7 @@ onBeforeUnmount(() => {
                   @update:model-value="onThemeChange"
                 />
               </div>
-              <div class="set-row">
+              <div class="set-row style-theme-row">
                 <span class="set-label">特色主题</span>
                 <SegmentedControl
                   :model-value="resolveActiveRowTheme(state.settings.theme, 'style')"

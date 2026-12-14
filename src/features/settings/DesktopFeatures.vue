@@ -14,6 +14,17 @@ import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedCo
 import SettingsDisclosure from './SettingsDisclosure.vue'
 import { useCrystalThemeActive } from '@/lib/liquidGlass/useGlassHost'
 import {
+  INK_DECAY_INTENSITY_RANGE,
+  INK_DECAY_PRESETS,
+  INK_DECAY_SPEED_RANGE,
+  inkDecayConfig,
+  setInkDecayIntensity,
+  setInkDecayPreset,
+  setInkDecaySpeed,
+  useInkThemeActive,
+  type InkDecayPresetId,
+} from '@/lib/inkDecayConfig'
+import {
   ALL_GLASS_OPTICS_SLIDERS,
   GLASS_ACRYLIC_SLIDER,
   GLASS_AURORA_SLIDER,
@@ -87,7 +98,29 @@ const emit = defineEmits<{
 }>()
 
 const isCrystal = useCrystalThemeActive()
+const isInk = useInkThemeActive()
 const crystalOpticsOpen = ref(false)
+
+/** 墨融（ink）主题四套零蓝调墨色预设（极简 4 字短标签）。 */
+const inkPresetOptions: SegmentedOption<InkDecayPresetId>[] = INK_DECAY_PRESETS.map(preset => ({
+  value: preset.id,
+  label: preset.label,
+  swatch: preset.swatch,
+}))
+
+function onInkPresetChange(preset: InkDecayPresetId): void {
+  setInkDecayPreset(preset)
+}
+
+function onInkDecayIntensityInput(event: Event): void {
+  const val = Number((event.target as HTMLInputElement).value)
+  setInkDecayIntensity(val)
+}
+
+function onInkSpeedInput(event: Event): void {
+  const val = Number((event.target as HTMLInputElement).value)
+  setInkDecaySpeed(val)
+}
 
 /** 流晶光学质感快捷预设（仅流晶主题可见，精炼短名保证单行齐整）。 */
 const crystalOpticsPresetOptions: SegmentedOption<GlassOpticsPresetId>[] = GLASS_OPTICS_PRESETS.map(preset => ({
@@ -587,6 +620,48 @@ defineExpose({
             label="光学质感"
             @update:model-value="onCrystalOpticsPresetChange"
           />
+        </div>
+        <div v-if="isInk" data-setting-anchor="ink-preset" class="set-row">
+          <span class="set-label">墨色</span>
+          <SegmentedControl
+            :model-value="inkDecayConfig.preset"
+            :options="inkPresetOptions"
+            name="ink-decay-preset"
+            label="墨色"
+            @update:model-value="onInkPresetChange"
+          />
+        </div>
+        <div v-if="isInk" data-setting-anchor="ink-tuning" class="set-row ink-tuning-row">
+          <label class="ink-slider-pair">
+            <span class="set-label">消融</span>
+            <input
+              type="range"
+              class="scale-range ink-mini-range"
+              aria-label="消融"
+              :min="INK_DECAY_INTENSITY_RANGE.min"
+              :max="INK_DECAY_INTENSITY_RANGE.max"
+              :step="INK_DECAY_INTENSITY_RANGE.step"
+              :value="inkDecayConfig.decayIntensity"
+              :style="{ '--range-progress': `${((inkDecayConfig.decayIntensity - INK_DECAY_INTENSITY_RANGE.min) / (INK_DECAY_INTENSITY_RANGE.max - INK_DECAY_INTENSITY_RANGE.min)) * 100}%` }"
+              @input="onInkDecayIntensityInput"
+            />
+            <span class="mono-val">{{ inkDecayConfig.decayIntensity.toFixed(2) }}</span>
+          </label>
+          <label class="ink-slider-pair">
+            <span class="set-label">流速</span>
+            <input
+              type="range"
+              class="scale-range ink-mini-range"
+              aria-label="流速"
+              :min="INK_DECAY_SPEED_RANGE.min"
+              :max="INK_DECAY_SPEED_RANGE.max"
+              :step="INK_DECAY_SPEED_RANGE.step"
+              :value="inkDecayConfig.speed"
+              :style="{ '--range-progress': `${((inkDecayConfig.speed - INK_DECAY_SPEED_RANGE.min) / (INK_DECAY_SPEED_RANGE.max - INK_DECAY_SPEED_RANGE.min)) * 100}%` }"
+              @input="onInkSpeedInput"
+            />
+            <span class="mono-val">{{ inkDecayConfig.speed.toFixed(2) }}×</span>
+          </label>
         </div>
         <div data-setting-anchor="shape-selector" class="set-row">
           <span class="set-label">外壳形态</span>
@@ -1100,6 +1175,24 @@ defineExpose({
 }
 
 .scale-range { width: 120px; }
+
+.ink-tuning-row {
+  gap: 16px;
+}
+
+.ink-slider-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.ink-mini-range {
+  width: 96px;
+  flex: 1 1 76px;
+  min-width: 68px;
+}
 
 .privacy-thin-bar {
   display: flex;

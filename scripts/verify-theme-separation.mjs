@@ -58,7 +58,7 @@ test('BASE_THEME_MODES 与 STYLE_THEME_MODES 互不相交且并集严格等于 T
   }
   assert.deepEqual([...themes.BASE_THEME_MODES], ['system', 'light', 'dark'])
   assert.deepEqual([...themes.STYLE_THEME_MODES], [
-    'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal'
+    'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'ink'
   ])
 })
 
@@ -102,6 +102,10 @@ test('resolveActiveRowTheme 对全部 9 个保留主题严格单选互斥', () =
   assert.equal(themes.resolveActiveRowTheme('crystal', 'style'), 'crystal')
   assert.equal(themes.isDarkThemeMode('crystal'), false)
   assert.equal(themes.THEME_LABELS.crystal, '流晶玻璃')
+  assert.equal(themes.resolveActiveRowTheme('ink', 'base'), null)
+  assert.equal(themes.resolveActiveRowTheme('ink', 'style'), 'ink')
+  assert.equal(themes.isDarkThemeMode('ink'), false)
+  assert.equal(themes.THEME_LABELS.ink, '墨融')
   assert.equal(themes.resolveActiveRowTheme('system', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('light', 'style'), null)
   assert.equal(themes.resolveActiveRowTheme('dark', 'style'), null)
@@ -112,6 +116,8 @@ test('旧配置优雅回退：已删除主题 ID 平滑回退到有效默认主�
   assert.equal(themes.isThemeMode('dark'), true)
   assert.equal(themes.isThemeMode('crystal'), true)
   assert.equal(themes.normalizeThemeMode('crystal'), 'crystal')
+  assert.equal(themes.isThemeMode('ink'), true)
+  assert.equal(themes.normalizeThemeMode('ink'), 'ink')
   assert.equal(themes.isThemeMode('liquid-glass'), false)
   assert.equal(themes.isThemeMode('racing'), false)
   assert.equal(themes.isThemeMode('unknown-theme'), false)

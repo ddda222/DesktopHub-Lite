@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import GlassLight from '@/components/GlassLight.vue'
 import LiquidSkin, { type IslandVariant } from './motion/LiquidSkin.vue'
@@ -70,12 +70,14 @@ import IslandNavRail from './components/IslandNavRail.vue'
 import IslandAppLauncher from './components/IslandAppLauncher.vue'
 import IslandContextMenu from './components/IslandContextMenu.vue'
 import CrystalCausticBackdrop from '@/components/liquid/CrystalCausticBackdrop.vue'
+import DecayNeuroBackdrop from '@/components/surface/DecayNeuroBackdrop.vue'
 import LiquidGlassCard from '@/components/liquid/LiquidGlassCard.vue'
 import IslandCrystalSplitStretch from '@/components/liquid/IslandCrystalSplitStretch.vue'
 import IslandLiquidChargeFill, { type IslandChargeTone } from '@/components/liquid/IslandLiquidChargeFill.vue'
 import { buildNotchPath, computeNotchEarMetrics } from './notchPath'
 import { computeTopShellWidth, resolveCapsuleTucked } from './capsuleVisibility'
 import { glassOptics } from '@/lib/liquidGlass/opticsConfig'
+import { inkDecayConfig } from '@/lib/inkDecayConfig'
 import {
   CRYSTAL_CAPTURE_MIN_HEIGHT_CSS,
   clampBackdropToneContentRect,
@@ -177,6 +179,10 @@ const dark = ref(isDarkTheme())
 const variant = ref<IslandVariant>(resolveVariant())
 const telemetry = computed(() => variant.value === 'telemetry')
 const isCrystal = computed(() => state.settings.theme === 'crystal')
+const isInk = computed(() => state.settings.theme === 'ink')
+const mainInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
+const splitTopInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
+const splitCardInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
 /** 流晶灵动岛玻璃背景三模式（纯净丝纸 / 彩光折射 / 桌面折射），严格限定仅 crystal 主题消费。 */
 const crystalBackdropMode = computed(() => glassOptics.glassBackdropMode)
 const isCrystalCaustic = computed(() => isCrystal.value && crystalBackdropMode.value === 'caustic')
@@ -966,7 +972,19 @@ function updateTheme(): void {
 function updateMotion(): void {
   reducedMotion.value = systemMotion.matches
 }
-watch(() => state.settings.theme, updateTheme)
+watch([() => state.settings.theme, () => inkDecayConfig.preset], updateTheme)
+
+watch(expanded, () => {
+  if (!isInk.value || tucked.value || motionReduced.value) return
+  if (!isSplit.value) {
+    mainInkBackdropRef.value?.burst(0.88)
+  } else {
+    splitTopInkBackdropRef.value?.burst(0.84)
+    void nextTick(() => {
+      splitCardInkBackdropRef.value?.burst(0.92)
+    })
+  }
+})
 
 // 统筹流晶主题的 WebGL2 休眠门控与退出清理：细线态、窗口隐藏或切离流晶主题时彻底停帧与回收显存
 watch(
@@ -1268,6 +1286,20 @@ onBeforeUnmount(() => {
           :slack="64"
           except=".island-hit-area"
         />
+        <!-- 墨融（ink）一体壳层 Paper Shaders Neuro Noise × Vue Bits DecayCard 双算法 WebGL2 画布 -->
+        <DecayNeuroBackdrop
+          v-if="!isSplit && isInk && !tucked"
+          ref="mainInkBackdropRef"
+          class="island-ink-backdrop"
+          :contour-mode="isNotch ? 'notch' : 'floating'"
+          :anchor="notchAnchor"
+          :radius="isNotch ? topEarMetrics.bottomCorner : cornerRadius"
+          :ear-width="isNotch ? Math.max(topEarMetrics.earLeft, topEarMetrics.earRight) : 0"
+          :ear-height="isNotch ? topEarMetrics.earHeight : 0"
+          :expanded="expanded"
+          :reduced="motionReduced"
+          :paused="tucked || !barWindowVisible"
+        />
         <LiquidSkin
           v-if="!isSplit"
           :width="topShellWidth"
@@ -1318,7 +1350,7 @@ onBeforeUnmount(() => {
           :reduced="motionReduced"
         />
         <GlassLight
-          v-if="!isSplit && !isCrystal && materialReady && glassAvailable"
+          v-if="!isSplit && !isCrystal && !isInk && materialReady && glassAvailable"
           :style="layout.notchGlassStyle.value"
           :light-surface="!dark"
           :signal="capsule.taskSignal.value"
@@ -1374,6 +1406,20 @@ onBeforeUnmount(() => {
             :suspended="crystalSplitStretching"
             :slack="48"
             except=".island-hit-area"
+          />
+          <!-- 墨融（ink）贴顶分层顶栏 WebGL2 Neuro × Decay 画布（顶边锁死 + G1 耳翼） -->
+          <DecayNeuroBackdrop
+            v-if="isSplit && isInk && !tucked"
+            ref="splitTopInkBackdropRef"
+            class="island-ink-backdrop is-split-top"
+            contour-mode="notch"
+            :anchor="notchAnchor"
+            :radius="topEarMetrics.bottomCorner"
+            :ear-width="Math.max(topEarMetrics.earLeft, topEarMetrics.earRight)"
+            :ear-height="topEarMetrics.earHeight"
+            :expanded="expanded"
+            :reduced="motionReduced"
+            :paused="tucked || !barWindowVisible"
           />
           <LiquidSkin
             v-if="isSplit"
@@ -1644,6 +1690,17 @@ onBeforeUnmount(() => {
             :slack="64"
             except=".island-hit-area"
           />
+          <!-- 墨融（ink）贴顶分层下方独立悬浮展开卡 WebGL2 Neuro × Decay 画布 -->
+          <DecayNeuroBackdrop
+            v-if="isSplit && isInk && !tucked && splitCardVisible"
+            ref="splitCardInkBackdropRef"
+            class="island-ink-backdrop is-split-card-bg"
+            contour-mode="floating"
+            :radius="floatingShellRadius[variant]"
+            :expanded="true"
+            :reduced="motionReduced"
+            :paused="!splitCardVisible || tucked || !barWindowVisible"
+          />
           <LiquidSkin
             v-if="isSplit"
             :width="layout.splitCardWidth.value"
@@ -1670,7 +1727,7 @@ onBeforeUnmount(() => {
             />
           </div>
           <GlassLight
-            v-if="isSplit && !isCrystal && expanded && materialReady && glassAvailable"
+            v-if="isSplit && !isCrystal && !isInk && expanded && materialReady && glassAvailable"
             :light-surface="!dark"
             :signal="capsule.taskSignal.value"
             :quality="quality"

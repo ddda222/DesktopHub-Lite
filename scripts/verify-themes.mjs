@@ -30,10 +30,12 @@ const THEME_SPECS = [
   { id: 'blueprint', theme: 'blueprint', label: '蓝晒图纸 blueprint', darkWallpaper: true },
   { id: 'neon', theme: 'neon', label: '霓虹夜行 neon', darkWallpaper: true },
   { id: 'crystal', theme: 'crystal', label: '流晶玻璃(浅底) crystal', darkWallpaper: false, crystalTone: 'light' },
-  { id: 'crystal-dark', theme: 'crystal', label: '流晶玻璃(深底) crystal', darkWallpaper: true, crystalTone: 'dark' }
+  { id: 'crystal-dark', theme: 'crystal', label: '流晶玻璃(深底) crystal', darkWallpaper: true, crystalTone: 'dark' },
+  { id: 'ink-ghost', theme: 'ink', label: '墨融(宣白水墨) ink', darkWallpaper: false, inkPreset: 'ghost', inkTone: 'light' },
+  { id: 'ink-silver', theme: 'ink', label: '墨融(纯黑银丝) ink', darkWallpaper: true, inkPreset: 'silver', inkTone: 'dark' }
 ]
 
-const ALL_THEME_MODES = ['system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal']
+const ALL_THEME_MODES = ['system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'ink']
 const SETTINGS_SECTIONS = ['appearance', 'notifications', 'apps', 'clipboard', 'translation', 'system', 'pack']
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -136,10 +138,12 @@ async function startViteServer(port) {
   return child
 }
 
-async function startHeadlessBrowser(exePath, debugPort, userDataDir) {
+async function startHeadlessBrowser(exePath, debugPort, userDataDir, { enableSwiftShader = false } = {}) {
   const args = [
     '--headless=new',
-    '--disable-gpu',
+    ...(enableSwiftShader
+      ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+      : ['--disable-gpu']),
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-background-networking',
@@ -479,6 +483,15 @@ const PAGE_AUDIT_HELPERS = `(() => {
           bg = isDarkTone
             ? alphaOver([24, 30, 42, 0.78 * nodeOpacity], bg)
             : alphaOver([242, 246, 252, 0.72 * nodeOpacity], bg)
+        }
+      }
+      // 墨融主题壳体底色由同级 WebGL2 DecayNeuroBackdrop 承载（带中心可读性 scrim 保护），按 data-ink-tone 合成真实底色
+      if (theme === 'ink' && (node.classList?.contains('island') || node.classList?.contains('island-top-shell') || node.classList?.contains('is-split-card') || node.classList?.contains('win') || node.classList?.contains('panel'))) {
+        if (bgCol[3] < 0.72) {
+          const isInkDark = document.documentElement.dataset.inkTone === 'dark'
+          bg = isInkDark
+            ? alphaOver([15, 15, 17, 0.92 * nodeOpacity], bg)
+            : alphaOver([250, 250, 250, 0.92 * nodeOpacity], bg)
         }
       }
       // 检测同一容器下绝对定位的选中滑块背板（如 SegmentedControl .thumb / .seg-thumb / .mode-seg-pill / .dock-slider / .tab-glide）
@@ -1180,6 +1193,10 @@ async function applyThemeSpec(cdp, spec) {
         el.removeAttribute('data-crystal-backdrop-tone')
       })
     }
+    if (${JSON.stringify(spec.theme)} === 'ink' && hub.inkDecay?.setPreset) {
+      hub.inkDecay.setPreset(${JSON.stringify(spec.inkPreset || 'ghost')})
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    }
     return document.documentElement.dataset.theme
   })()`)
   await sleep(160)
@@ -1256,7 +1273,8 @@ async function verifyThemeSwitchingIntegrity(cdp) {
         accent: s.getPropertyValue('--accent').trim(),
         line: s.getPropertyValue('--line').trim(),
         barBg: s.getPropertyValue('--bar-bg').trim(),
-        hasCrystalBackdrop: Boolean(document.querySelector('.crystal-caustic-canvas, canvas.crystal-caustic, .crystal-backdrop'))
+        hasCrystalBackdrop: Boolean(document.querySelector('.crystal-caustic-canvas, canvas.crystal-caustic, .crystal-backdrop')),
+        hasInkBackdrop: Boolean(document.querySelector('.decay-neuro-backdrop canvas.decay-neuro-backdrop__canvas'))
       }
     })()`)
   }
@@ -1264,7 +1282,8 @@ async function verifyThemeSwitchingIntegrity(cdp) {
   // 1) system 浅色偏好与深色偏好
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
   await cdp.evalJs(`window.__hub.setTheme('system')`)
-  await sleep(120)
+  await cdp.evalJs(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`)
+  await sleep(200)
   const sysLight = await readRootVars()
   if (sysLight.dataTheme !== 'light') {
     issues.push(`system 浅色偏好未映射到 light，实际为 ${sysLight.dataTheme}`)
@@ -1272,7 +1291,8 @@ async function verifyThemeSwitchingIntegrity(cdp) {
 
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
   await cdp.evalJs(`window.__hub.setTheme('system')`)
-  await sleep(120)
+  await cdp.evalJs(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`)
+  await sleep(200)
   const sysDark = await readRootVars()
   if (sysDark.dataTheme !== 'dark') {
     issues.push(`system 深色偏好未映射到 dark，实际为 ${sysDark.dataTheme}`)
@@ -1284,11 +1304,11 @@ async function verifyThemeSwitchingIntegrity(cdp) {
   // 恢复默认深色媒体偏好
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
 
-  // 2) 遍历其余 8 个显式主题，先切 crystal 再切出验证无残留
-  const ordered = ['light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'light']
+  // 2) 遍历其余显式主题，切入并切出 crystal / ink 验证无残留
+  const ordered = ['light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'ink', 'light']
   for (const mode of ordered) {
     await cdp.evalJs(`window.__hub.setTheme(${JSON.stringify(mode)})`)
-    await sleep(120)
+    await sleep(140)
     const snap = await readRootVars()
     if (snap.dataTheme !== mode) {
       issues.push(`切换到 ${mode} 后 data-theme 异常：${snap.dataTheme}`)
@@ -1299,16 +1319,177 @@ async function verifyThemeSwitchingIntegrity(cdp) {
     if (mode !== 'crystal' && snap.hasCrystalBackdrop) {
       issues.push(`退出 crystal 切到 ${mode} 后仍残留流晶背景/Canvas`)
     }
+    if (mode === 'ink' && !snap.hasInkBackdrop) {
+      issues.push('进入 ink 主题后未挂载 DecayNeuroBackdrop WebGL2 画布')
+    }
+    if (mode !== 'ink' && snap.hasInkBackdrop) {
+      issues.push(`退出 ink 切到 ${mode} 后仍残留墨融 WebGL2 背景画布`)
+    }
     snapshots[mode] = snap
   }
 
-  // 校验 8 套显式主题具备独立视觉令牌（不雷同）
+  // 校验全部显式主题具备独立视觉令牌（不雷同）
   const uniqueSurfaces = new Set(Object.values(snapshots).map(s => s.surface + '|' + s.accent))
-  if (uniqueSurfaces.size < 7) {
+  if (uniqueSurfaces.size < 8) {
     issues.push(`主题核心令牌区分度异常偏低，仅发现 ${uniqueSurfaces.size} 组不同 surface/accent`)
   }
 
   return { ok: issues.length === 0, issues, snapshots }
+}
+
+/** 墨融（ink）主题专项校验：独立启用 SwiftShader WebGL2 实例，验证三载体真实着色器编译挂载、零报错、4 预设零黑蓝调与 7 项特色主题单行不折行。 */
+async function verifyInkThemeHealth(browserExe, vitePort) {
+  const issues = []
+  const glCdpPort = await getFreePort()
+  const glUserDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dhl-ink-webgl-'))
+  let glProc = null
+  let glCdp = null
+  try {
+    const launched = await startHeadlessBrowser(browserExe, glCdpPort, glUserDataDir, { enableSwiftShader: true })
+    glProc = launched.child
+    glCdp = await createCdpClient(launched.wsUrl)
+    const consoleErrors = []
+    glCdp.ws.addEventListener('message', event => {
+      try {
+        const msg = JSON.parse(event.data)
+        if (msg.method === 'Runtime.consoleAPICalled') {
+          const type = msg.params?.type
+          if (type === 'error' || type === 'warning') {
+            const text = (msg.params?.args || []).map(a => a.value ?? a.description ?? '').join(' ')
+            if (text.includes('DecayNeuroBackdrop') || type === 'error') {
+              consoleErrors.push(`${type}: ${text}`)
+            }
+          }
+        }
+      } catch { /* ignore */ }
+    })
+
+    await glCdp.send('Page.enable')
+    await glCdp.send('Runtime.enable')
+    await glCdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 860,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    await glCdp.send('Page.navigate', { url: `http://127.0.0.1:${vitePort}/` })
+    for (let i = 0; i < 60; i++) {
+      const ready = await glCdp.evalJs(`Boolean(window.__hub && document.querySelector('.island'))`)
+      if (ready) break
+      await sleep(150)
+    }
+    await glCdp.evalJs(PAGE_AUDIT_HELPERS)
+
+    await glCdp.evalJs(`(async () => {
+      const hub = window.__hub
+      hub.setTheme('ink')
+      hub.state.ui.islandShape = 'floating'
+      hub.state.ui.islandExpanded = false
+      hub.openSettings('appearance')
+      await new Promise(r => setTimeout(r, 240))
+    })()`)
+
+    const presets = [
+      { id: 'ghost', tone: 'light' },
+      { id: 'ivory', tone: 'light' },
+      { id: 'silver', tone: 'dark' },
+      { id: 'amber', tone: 'dark' }
+    ]
+    for (const preset of presets) {
+      const check = await glCdp.evalJs(`(async () => {
+        const hub = window.__hub
+        hub.inkDecay.setPreset(${JSON.stringify(preset.id)})
+        await new Promise(r => setTimeout(r, 140))
+        const root = document.documentElement
+        const s = getComputedStyle(root)
+        const win = document.querySelector('.settings-ui .win')
+        const winStyle = win ? getComputedStyle(win) : null
+        const parse = window.__dhlThemeAudit.parseCssColor
+        const tokens = [
+          ['--accent', s.getPropertyValue('--accent').trim()],
+          ['--bar-border', s.getPropertyValue('--bar-border').trim()],
+          ['--island-rim', s.getPropertyValue('--island-rim').trim()],
+          ['--page-bg', s.getPropertyValue('--page-bg').trim()],
+          ['--surface', s.getPropertyValue('--surface').trim()],
+          ['--w-accent', winStyle ? winStyle.getPropertyValue('--w-accent').trim() : '']
+        ]
+        const blueViolations = []
+        for (const [name, raw] of tokens) {
+          if (!raw) continue
+          const rgba = parse(raw)
+          if (rgba[3] > 0.05 && rgba[2] - Math.max(rgba[0], rgba[1]) > 18) {
+            blueViolations.push(name + '=' + raw)
+          }
+        }
+        const islandCanvas = document.querySelector('.island .decay-neuro-backdrop.is-webgl-ready canvas.decay-neuro-backdrop__canvas')
+        const winCanvas = document.querySelector('.settings-ui .win .decay-neuro-backdrop.is-webgl-ready canvas.decay-neuro-backdrop__canvas')
+        const styleSegItems = Array.from(document.querySelectorAll('.style-theme-row .seg-item'))
+        const styleSegTops = new Set(styleSegItems.map(el => Math.round(el.getBoundingClientRect().top)))
+        const styleSeg = document.querySelector('.style-theme-row .seg')
+        const styleRow = document.querySelector('.style-theme-row')
+        const segOverflow = styleSeg && styleRow
+          ? styleSeg.getBoundingClientRect().right > styleRow.getBoundingClientRect().right + 2
+          : false
+        return {
+          inkPreset: root.dataset.inkPreset,
+          inkTone: root.dataset.inkTone,
+          blueViolations,
+          islandWebglOk: Boolean(islandCanvas && islandCanvas.width > 0 && islandCanvas.height > 0),
+          winWebglOk: Boolean(winCanvas && winCanvas.width > 0 && winCanvas.height > 0),
+          styleThemeCount: styleSegItems.length,
+          styleThemeRows: styleSegTops.size,
+          segOverflow
+        }
+      })()`)
+      if (check.inkPreset !== preset.id || check.inkTone !== preset.tone) {
+        issues.push(`墨融预设 ${preset.id} 根节点属性异常：preset=${check.inkPreset}, tone=${check.inkTone}`)
+      }
+      if (!check.islandWebglOk) {
+        issues.push(`墨融预设 ${preset.id} 灵动岛 WebGL2 画布未成功挂载`)
+      }
+      if (!check.winWebglOk) {
+        issues.push(`墨融预设 ${preset.id} 设置窗口 WebGL2 画布未成功挂载`)
+      }
+      if (check.blueViolations.length > 0) {
+        issues.push(`墨融预设 ${preset.id} 检测到黑蓝/蓝调污染：${check.blueViolations.join(', ')}`)
+      }
+      if (check.styleThemeCount !== 7 || check.styleThemeRows !== 1 || check.segOverflow) {
+        issues.push(`特色主题行 7 项布局异常：count=${check.styleThemeCount}, rows=${check.styleThemeRows}, overflow=${check.segOverflow}`)
+      }
+    }
+
+    // 校验展开态与贴顶分层（split）双画布挂载
+    const splitCheck = await glCdp.evalJs(`(async () => {
+      const hub = window.__hub
+      hub.closeSettings()
+      hub.inkDecay.setPreset('ghost')
+      hub.state.ui.islandShape = 'split'
+      hub.state.ui.islandExpanded = true
+      await new Promise(r => setTimeout(r, 240))
+      const topCanvas = document.querySelector('.island-top-shell .decay-neuro-backdrop.is-webgl-ready canvas')
+      const cardCanvas = document.querySelector('.island-body-shell .decay-neuro-backdrop.is-webgl-ready canvas')
+      return {
+        topOk: Boolean(topCanvas && topCanvas.width > 0 && topCanvas.height > 0),
+        cardOk: Boolean(cardCanvas && cardCanvas.width > 0 && cardCanvas.height > 0)
+      }
+    })()`)
+    if (!splitCheck.topOk || !splitCheck.cardOk) {
+      issues.push(`墨融贴顶分层（split）双 WebGL2 画布挂载异常：top=${splitCheck.topOk}, card=${splitCheck.cardOk}`)
+    }
+    if (consoleErrors.length > 0) {
+      issues.push(`墨融 WebGL2 控制台报错/警告：${consoleErrors.join(' | ')}`)
+    }
+  } finally {
+    if (glCdp?.ws) {
+      try { glCdp.ws.close() } catch { /* ignore */ }
+    }
+    if (glProc) {
+      try { glProc.kill() } catch { /* ignore */ }
+    }
+    await sleep(250)
+    await fs.rm(glUserDataDir, { recursive: true, force: true }).catch(() => {})
+  }
+  return { ok: issues.length === 0, issues }
 }
 
 const VIEW_DEFINITIONS = [
@@ -2295,6 +2476,15 @@ async function main() {
       for (const msg of spotlightAudit.issues) console.log('  - ' + msg)
     }
     console.log(`[无鼠标发光光斑与刺眼白边] ${spotlightAudit.ok ? 'PASS' : 'FAIL (' + spotlightAudit.issues.length + ' 项)'}`)
+
+    // 4e) 墨融（ink）主题专项校验：WebGL2 画布挂载、4 预设零黑蓝调与 7 项特色主题单行不折行
+    const inkAudit = await verifyInkThemeHealth(browserExe, vitePort)
+    report.inkThemeHealth = inkAudit
+    if (!inkAudit.ok) {
+      report.totals.redlineIssues += inkAudit.issues.length
+      for (const msg of inkAudit.issues) console.log('  - ' + msg)
+    }
+    console.log(`[墨融 WebGL2 与零蓝调校验] ${inkAudit.ok ? 'PASS' : 'FAIL (' + inkAudit.issues.length + ' 项)'}`)
 
     // 5) 全视图 × 全主题审计与拼图采集
     for (const view of activeViews) {

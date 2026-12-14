@@ -1,6 +1,6 @@
 /** 主题清单的唯一来源：设置项、配置恢复、预览页与图片窗都从这里读取，避免各处列表漏改。 */
 export const THEME_MODES = [
-  'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal'
+  'system', 'light', 'dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'ink'
 ] as const
 
 export type ThemeMode = typeof THEME_MODES[number]
@@ -11,7 +11,7 @@ export type BaseThemeMode = typeof BASE_THEME_MODES[number]
 
 /** 特色器物主题分组。 */
 export const STYLE_THEME_MODES = [
-  'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal'
+  'midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'ink'
 ] as const
 export type StyleThemeMode = typeof STYLE_THEME_MODES[number]
 
@@ -35,7 +35,8 @@ export const THEME_LABELS: Record<ThemeMode, string> = {
   pixel: '像素掌机',
   blueprint: '蓝晒图纸',
   neon: '霓虹夜行',
-  crystal: '流晶玻璃'
+  crystal: '流晶玻璃',
+  ink: '墨融'
 }
 
 /** 主题语义元数据表：统一描述所属行与分类。 */
@@ -48,10 +49,11 @@ export const THEME_META: Record<ThemeMode, ThemeMeta> = {
   pixel: { value: 'pixel', label: THEME_LABELS.pixel, row: 'style', category: 'style' },
   blueprint: { value: 'blueprint', label: THEME_LABELS.blueprint, row: 'style', category: 'style' },
   neon: { value: 'neon', label: THEME_LABELS.neon, row: 'style', category: 'style' },
-  crystal: { value: 'crystal', label: THEME_LABELS.crystal, row: 'style', category: 'style' }
+  crystal: { value: 'crystal', label: THEME_LABELS.crystal, row: 'style', category: 'style' },
+  ink: { value: 'ink', label: THEME_LABELS.ink, row: 'style', category: 'style' }
 }
 
-/** 深色底的具体主题；「跟随系统」由调用方按系统偏好判断，「流晶玻璃」为明亮浅色光学基底。 */
+/** 深色底的具体主题；「跟随系统」由调用方按系统偏好判断，「流晶玻璃」与默认「墨融（宣白水墨）」为明亮浅色基底。 */
 export const DARK_THEMES: ReadonlySet<ThemeMode> = new Set([
   'dark',
   'midnight',

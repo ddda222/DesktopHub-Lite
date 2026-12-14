@@ -1054,12 +1054,14 @@ fn system_prefers_dark_titlebar() -> bool {
 }
 
 /// 将应用主题映射为带系统原生标题栏窗口的 Tauri 主题枚举：
-/// - `light` / `crystal` 浅色主题返回 `Some(Theme::Light)`；
+/// - `light` / `crystal` / `ink`（默认宣白水墨）浅色主题返回 `Some(Theme::Light)`；
 /// - `system` 返回 `None` 跟随系统；
 /// - 其余暗色主题返回 `Some(Theme::Dark)`。
 pub fn native_window_theme(theme: &str) -> Option<tauri::Theme> {
     match theme {
-        crate::state::THEME_LIGHT | crate::state::THEME_CRYSTAL => Some(tauri::Theme::Light),
+        crate::state::THEME_LIGHT | crate::state::THEME_CRYSTAL | crate::state::THEME_INK => {
+            Some(tauri::Theme::Light)
+        }
         crate::state::THEME_SYSTEM => None,
         _ => Some(tauri::Theme::Dark),
     }
@@ -1107,6 +1109,13 @@ pub fn apply_native_window_theme(window: &WebviewWindow, theme: &str) {
 pub fn broadcast_crystal_optics(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
     app.emit("crystal-optics-changed", &payload)
         .map_err(|error| format!("广播流晶光学参数失败：{error}"))
+}
+
+/// 跨窗口广播墨融（ink）主题预设与消融流速参数，确保灵动岛、设置窗口与独立子窗毫秒级同步。
+#[tauri::command]
+pub fn broadcast_ink_decay(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
+    app.emit("ink-decay-changed", &payload)
+        .map_err(|error| format!("广播墨融主题参数失败：{error}"))
 }
 
 /// 切换主题或恢复配置后，为全部已存在的原生标题栏窗口即时同步浅/深标题栏；
