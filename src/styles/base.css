@@ -53,7 +53,8 @@ body {
 
 :root[data-shell='settings'],
 :root[data-shell='settings'] body {
-  background: var(--surface, #121316) !important;
+  /* 设置窗由内部圆角 .win 自绘底色，页面层必须透明，避免圆角/透明边距外露出不透明底板 */
+  background: transparent !important;
   box-shadow: none !important;
   border: 0 !important;
   clip-path: none !important;
