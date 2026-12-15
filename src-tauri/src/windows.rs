@@ -21,11 +21,15 @@ pub const BAR: &str = "bar";
 pub const POP: &str = "pop";
 pub const SETTINGS: &str = "settings";
 pub const TRANSLATION: &str = "translation";
+/// 灵动岛正下方滑出的通知气泡专用窗口（不抢焦点、不激活、不占任务栏）。
+pub const NOTICE: &str = "notice";
 
 pub const WINDOW_STATE_FILE: &str = "window-state.json";
 
 /// 弹层与图标条之间的间距（逻辑像素）。
 const POP_GAP: f64 = 10.0;
+/// 通知气泡与灵动岛之间的间距（逻辑像素）。
+const NOTICE_GAP: f64 = 8.0;
 /// 设置窗口默认尺寸（逻辑像素：内含四周 14px 透明边距，保证内层内容框仍为宽敞 760×600）。
 const SETTINGS_SIZE: (f64, f64) = (788.0, 628.0);
 /// 贴顶形态（notch / split）拖回屏幕顶沿时的顶边磁吸阈值（逻辑像素）。
@@ -275,8 +279,12 @@ pub struct WindowsHandle {
     bar_regions_changed: Mutex<bool>,
     bar_regions_expanded: Mutex<bool>,
     pop_size: Mutex<(f64, f64)>,
-    /// 弹层相对图标条的水平对齐：center / left / right
+    /// 弹层相对图标条的水平对齐：center / left / right / end（贴齐右缘，供系统舱抽屉使用）
     pop_align: Mutex<String>,
+    /// 弹层相对图标条的垂直方向：auto（上方优先，放不下转下方）/ above / below
+    pop_placement: Mutex<String>,
+    /// 通知气泡窗口的逻辑尺寸。
+    notice_size: Mutex<(f64, f64)>,
     /// 弹层窗口显示的时刻。刚显示时系统会给它一次焦点，
     /// 之后紧接着的失焦并不代表用户点了别处，需要忽略这一小段。
     pop_shown_at: Mutex<Option<Instant>>,
@@ -325,6 +333,8 @@ impl WindowsHandle {
             bar_regions_expanded: Mutex::new(false),
             pop_size: Mutex::new((384.0, 480.0)),
             pop_align: Mutex::new("center".to_string()),
+            pop_placement: Mutex::new("auto".to_string()),
+            notice_size: Mutex::new((360.0, 84.0)),
             pop_shown_at: Mutex::new(None),
             bar_expanded_at: Mutex::new(None),
             last_auto_close: Mutex::new(None),
@@ -391,6 +401,38 @@ impl WindowsHandle {
 
     pub fn pop_align(&self) -> String {
         self.pop_align.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_pop_align(&self, align: &str) {
+        let normalized = match align {
+            "left" => "left",
+            "right" => "right",
+            "end" => "end",
+            _ => "center",
+        };
+        *self.pop_align.lock().unwrap_or_else(|e| e.into_inner()) = normalized.to_string();
+    }
+
+    pub fn pop_placement(&self) -> String {
+        self.pop_placement.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_pop_placement(&self, placement: &str) {
+        let normalized = match placement {
+            "below" => "below",
+            "above" => "above",
+            _ => "auto",
+        };
+        *self.pop_placement.lock().unwrap_or_else(|e| e.into_inner()) = normalized.to_string();
+    }
+
+    pub fn notice_size(&self) -> (f64, f64) {
+        *self.notice_size.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_notice_size(&self, width: f64, height: f64) {
+        let mut size = self.notice_size.lock().unwrap_or_else(|e| e.into_inner());
+        *size = (width.clamp(200.0, 1200.0), height.clamp(40.0, 400.0));
     }
 
 
@@ -922,7 +964,84 @@ fn place_bar_inner(app: &AppHandle, handle: &WindowsHandle, force_redraw: bool) 
     let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(x, y)));
 }
 
+/// 计算弹层物理坐标（所有尺寸与坐标均为物理像素，纯函数便于单测）。
+/// - `align`: left（贴左留缝）/ right（贴右留缝）/ end（贴齐右缘）/ 其余居中
+/// - `placement`: below（强制下方）/ above（强制上方）/ 其余 auto（上方优先，放不下转下方）
+pub fn compute_pop_position(
+    bar_pos: (i32, i32),
+    bar_px: (i32, i32),
+    pop_px: (i32, i32),
+    gap: i32,
+    align: &str,
+    placement: &str,
+    work: Option<(i32, i32, u32, u32)>,
+) -> (i32, i32) {
+    let (bx, by) = bar_pos;
+    let (bw, bh) = bar_px;
+    let (pw, ph) = pop_px;
+    let mut x = match align {
+        // 分类菜单贴图标条左侧，溢出网格贴右侧，end 贴齐右缘（系统舱抽屉），其余居中
+        "left" => bx + gap,
+        "right" => bx + bw - pw - gap,
+        "end" => bx + bw - pw,
+        _ => bx + (bw - pw) / 2,
+    };
+    let above = by - ph - gap;
+    let below = by + bh + gap;
+    let mut y = match placement {
+        "below" => below,
+        "above" => above,
+        _ => above,
+    };
+
+    if let Some((ax, ay, aw, ah)) = work {
+        let (ax2, ay2) = (ax + aw as i32, ay + ah as i32);
+        if placement != "below" && placement != "above" && y < ay {
+            // auto：上方放不下就转到下方，下方也放不下则夹到工作区内。
+            y = if below + ph <= ay2 {
+                below
+            } else {
+                (ay2 - ph).max(ay)
+            };
+        }
+        x = x.clamp(ax, (ax2 - pw).max(ax));
+        y = y.clamp(ay, (ay2 - ph).max(ay));
+    }
+    (x, y)
+}
+
+/// 计算通知气泡的物理坐标：灵动岛正下方居中；下方空间不足时翻到上方，再夹回工作区。
+pub fn compute_notice_position(
+    bar_pos: (i32, i32),
+    bar_px: (i32, i32),
+    notice_px: (i32, i32),
+    gap: i32,
+    work: Option<(i32, i32, u32, u32)>,
+) -> (i32, i32) {
+    let (bx, by) = bar_pos;
+    let (bw, bh) = bar_px;
+    let (nw, nh) = notice_px;
+    let mut x = bx + (bw - nw) / 2;
+    let below = by + bh + gap;
+    let above = by - nh - gap;
+    let mut y = below;
+    if let Some((ax, ay, aw, ah)) = work {
+        let (ax2, ay2) = (ax + aw as i32, ay + ah as i32);
+        if below + nh > ay2 {
+            y = if above >= ay {
+                above
+            } else {
+                (ay2 - nh).max(ay)
+            };
+        }
+        x = x.clamp(ax, (ax2 - nw).max(ax));
+        y = y.clamp(ay, (ay2 - nh).max(ay));
+    }
+    (x, y)
+}
+
 /// 把弹层放到图标条正上方（上方放不下时放到下方），并水平对齐图标条。
+/// 支持按 `pop_placement` 强制下方展开（系统舱抽屉），`pop_align = end` 贴齐图标条右缘。
 pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
     let Some(pop) = app.get_webview_window(POP) else {
         return;
@@ -942,26 +1061,15 @@ pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
     let pop_h = (pop_h * scale).round() as i32;
     let gap = (POP_GAP * scale).round() as i32;
 
-    let mut x = match handle.pop_align().as_str() {
-        // 分类菜单贴图标条左侧，溢出网格贴右侧，其余居中
-        "left" => bar_pos.x + (POP_GAP * scale).round() as i32,
-        "right" => bar_pos.x + bar_w - pop_w - (POP_GAP * scale).round() as i32,
-        _ => bar_pos.x + (bar_w - pop_w) / 2,
-    };
-    let mut y = bar_pos.y - pop_h - gap;
-
-    if let Some((ax, ay, aw, ah)) = work_area(app) {
-        if y < ay {
-            let below = bar_pos.y + bar_h + gap;
-            y = if below + pop_h <= ay + ah as i32 {
-                below
-            } else {
-                (ay + ah as i32 - pop_h).max(ay)
-            };
-        }
-        x = x.clamp(ax, (ax + aw as i32 - pop_w).max(ax));
-        y = y.clamp(ay, (ay + ah as i32 - pop_h).max(ay));
-    }
+    let (x, y) = compute_pop_position(
+        (bar_pos.x, bar_pos.y),
+        (bar_w, bar_h),
+        (pop_w, pop_h),
+        gap,
+        handle.pop_align().as_str(),
+        handle.pop_placement().as_str(),
+        work_area(app),
+    );
 
     let _ = pop.set_position(tauri::Position::Physical(PhysicalPosition::new(x, y)));
 }
@@ -989,6 +1097,131 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
         return Err(format!("无法同步屏幕共享隐藏状态，已取消创建弹层窗口：{error}"));
     }
     Ok(window)
+}
+
+/// 通知气泡窗口：透明、置顶、不抢焦点、不激活、不占任务栏。
+pub fn ensure_notice(app: &AppHandle) -> Result<WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window(NOTICE) {
+        return Ok(window);
+    }
+    let window = WebviewWindowBuilder::new(app, NOTICE, WebviewUrl::App("index.html".into()))
+        .title("DesktopHub Lite 通知气泡")
+        .inner_size(360.0, 84.0)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .visible(false)
+        .focused(false)
+        .build()
+        .map_err(|error| format!("创建通知气泡窗口失败：{error}"))?;
+    #[cfg(windows)]
+    apply_notice_ex_style(&window);
+    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
+        let _ = window.hide();
+        let _ = window.destroy();
+        return Err(format!("无法同步屏幕共享隐藏状态，已取消创建通知气泡窗口：{error}"));
+    }
+    Ok(window)
+}
+
+/// 给通知气泡窗口加上 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`：显示/点击都不抢前台焦点。
+#[cfg(windows)]
+fn apply_notice_ex_style(window: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    };
+    let Ok(native) = window.hwnd() else { return; };
+    let hwnd = HWND(native.0);
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let next = style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize;
+        if next != style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+        }
+    }
+}
+
+/// 计算通知气泡的物理目标矩形 `(x, y, w, h)`；图标条窗口不可用时返回 None。
+pub fn notice_target(app: &AppHandle, handle: &WindowsHandle) -> Option<(i32, i32, i32, i32)> {
+    let bar = app.get_webview_window(BAR)?;
+    let bar_pos = bar.outer_position().ok()?;
+    let scale = bar.scale_factor().unwrap_or(1.0);
+    let (bar_w, bar_h) = handle.bar_size();
+    let (notice_w, notice_h) = handle.notice_size();
+    let bar_w = (bar_w * scale).round() as i32;
+    let bar_h = (bar_h * scale).round() as i32;
+    let nw = (notice_w * scale).round() as i32;
+    let nh = (notice_h * scale).round() as i32;
+    let gap = (NOTICE_GAP * scale).round() as i32;
+    let (x, y) = compute_notice_position(
+        (bar_pos.x, bar_pos.y),
+        (bar_w, bar_h),
+        (nw, nh),
+        gap,
+        work_area(app),
+    );
+    Some((x, y, nw, nh))
+}
+
+/// 以不激活、不抢焦点的方式显示通知气泡（物理像素定位 + 置顶 + 显示）。
+#[cfg(windows)]
+fn show_notice_hwnd(app: &AppHandle, handle: &WindowsHandle) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    };
+    let Some(window) = app.get_webview_window(NOTICE) else { return false; };
+    let Some((x, y, w, h)) = notice_target(app, handle) else { return false; };
+    let Ok(native) = window.hwnd() else { return false; };
+    unsafe {
+        SetWindowPos(
+            HWND(native.0),
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+        .is_ok()
+    }
+}
+
+pub fn show_notice_bubble(app: &AppHandle, handle: &WindowsHandle) {
+    #[cfg(windows)]
+    {
+        show_notice_hwnd(app, handle);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, handle);
+    }
+}
+
+pub fn hide_notice_bubble(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(NOTICE) {
+        let _ = window.hide();
+    }
+}
+
+/// 灵动岛移动/尺寸变化时，若通知气泡正在显示则同步跟随到正下方。
+pub fn reposition_notice(app: &AppHandle, handle: &WindowsHandle) {
+    let Some(window) = app.get_webview_window(NOTICE) else { return; };
+    if !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        show_notice_hwnd(app, handle);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, handle);
+    }
 }
 
 pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
@@ -1338,5 +1571,40 @@ mod tests {
         for dark_theme in ["dark", "midnight", "mecha", "pixel", "blueprint", "neon"] {
             assert_eq!(native_window_theme(dark_theme), Some(tauri::Theme::Dark));
         }
+    }
+
+    #[test]
+    fn pop_position_supports_end_align_and_below_placement() {
+        // 工作区 1920x1080；图标条顶左 (740,0) 宽 440 高 40；弹层 360x420
+        let work = Some((0, 0, 1920, 1080));
+        // 默认居中、上方优先（上方放不下转下方）
+        let (x, y) = compute_pop_position((740, 0), (440, 40), (360, 420), 10, "center", "auto", work);
+        assert_eq!(x, 740 + (440 - 360) / 2);
+        assert_eq!(y, 0 + 40 + 10);
+        // 系统舱抽屉：贴右缘对齐、强制下方
+        let (x, y) = compute_pop_position((740, 0), (440, 40), (360, 420), 10, "end", "below", work);
+        assert_eq!(x, 740 + 440 - 360);
+        assert_eq!(y, 50);
+        // 图标条悬在屏幕中部时，下方放置不会被翻到上方
+        let (_, y) = compute_pop_position((740, 300), (440, 40), (360, 420), 10, "end", "below", Some((0, 0, 1920, 800)));
+        assert_eq!(y, 350);
+        // 无工作区信息时保持同样的相对位置
+        let (x, y) = compute_pop_position((100, 200), (300, 30), (200, 100), 10, "left", "above", None);
+        assert_eq!((x, y), (110, 90));
+    }
+
+    #[test]
+    fn notice_position_prefers_below_and_flips_when_no_room() {
+        let work = Some((0, 0, 1920, 1080));
+        // 灵动岛居中在顶：气泡在正下方居中
+        let (x, y) = compute_notice_position((760, 0), (400, 48), (360, 84), 8, work);
+        assert_eq!(x, 760 + (400 - 360) / 2);
+        assert_eq!(y, 56);
+        // 灵动岛拖到屏幕底部：下方放不下则翻到上方
+        let (_, y) = compute_notice_position((760, 1000), (400, 48), (360, 84), 8, work);
+        assert_eq!(y, 1000 - 84 - 8);
+        // 靠右边缘时水平夹回工作区
+        let (x, _) = compute_notice_position((1880, 0), (400, 48), (360, 84), 8, work);
+        assert_eq!(x, 1920 - 360);
     }
 }

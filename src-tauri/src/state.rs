@@ -156,6 +156,9 @@ pub struct UiState {
     /// 用户显式设置的开机自启意图（`None` 表示尚未记录或由旧版本升级而来）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_at_login: Option<bool>,
+    /// 收起态右侧一体式系统舱总开关（默认开启）
+    #[serde(default = "default_show_system_bay")]
+    pub show_system_bay: bool,
 }
 
 impl Default for UiState {
@@ -185,6 +188,7 @@ impl Default for UiState {
             active_category_id: CATEGORY_ALL.to_string(),
             theme: THEME_DARK.to_string(),
             launch_at_login: None,
+            show_system_bay: default_show_system_bay(),
         }
     }
 }
@@ -240,6 +244,8 @@ pub struct UiPreferences {
     pub theme: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_at_login: Option<bool>,
+    #[serde(default = "default_show_system_bay")]
+    pub show_system_bay: bool,
 }
 
 impl Default for UiPreferences {
@@ -258,6 +264,7 @@ impl Default for UiPreferences {
             active_category_id: CATEGORY_ALL.to_string(),
             theme: THEME_DARK.to_string(),
             launch_at_login: None,
+            show_system_bay: default_show_system_bay(),
         }
     }
 }
@@ -278,6 +285,7 @@ impl UiPreferences {
             active_category_id: state.active_category_id.clone(),
             theme: state.theme.clone(),
             launch_at_login: state.launch_at_login,
+            show_system_bay: state.show_system_bay,
         }
     }
 }
@@ -294,6 +302,9 @@ fn default_hover() -> u32 {
 }
 fn default_leave() -> u32 {
     450
+}
+fn default_show_system_bay() -> bool {
+    true
 }
 
 pub fn valid_island_page(page: &str) -> bool {
@@ -445,5 +456,25 @@ mod tests {
         assert_eq!(normalize_island_nav_layout("legacy-bar"), ISLAND_NAV_LAYOUT_DOCK);
         assert!(valid_island_page(PANEL_STICKY));
         assert!(valid_island_page(PANEL_ROUTING));
+    }
+
+    #[test]
+    fn show_system_bay_defaults_true_and_roundtrips() {
+        assert!(UiState::default().show_system_bay);
+        assert!(UiPreferences::default().show_system_bay);
+        // 旧偏好文件缺字段时保持默认开启
+        let prefs: UiPreferences =
+            serde_json::from_str(r#"{"activeCategoryId":"all","theme":"dark"}"#).unwrap();
+        assert!(prefs.show_system_bay);
+        let prefs: UiPreferences = serde_json::from_str(
+            r#"{"activeCategoryId":"all","theme":"dark","showSystemBay":false}"#,
+        )
+        .unwrap();
+        assert!(!prefs.show_system_bay);
+        let mut state = UiState::default();
+        state.show_system_bay = false;
+        assert!(!UiPreferences::from_state(&state).show_system_bay);
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(json.contains(r#""showSystemBay":false"#));
     }
 }
