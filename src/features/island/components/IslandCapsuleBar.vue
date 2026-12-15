@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
 import type { MailNotice } from '@/features/mail/mail'
@@ -8,7 +8,7 @@ import type { OrcaAccountItem } from '@/lib/desktop/desktop'
 import { vGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose, GsapTransitionSpec } from '@/lib/motionPresets'
 import { activeThemeMode } from '@/lib/themeMotion'
-import { state, type CapsuleReceipt } from '@/store'
+import { state, toggleTrayDrawer, type CapsuleReceipt } from '@/store'
 import CapsuleMorphGlyph from '../CapsuleMorphGlyph.vue'
 import OrcaAccountRing from '../OrcaAccountRing.vue'
 import TelemetryCapsuleReadout from '../TelemetryCapsuleReadout.vue'
@@ -22,6 +22,7 @@ import type { ActiveSiteExitContext, LivingReceipt } from '../livingMotion'
 import MorphIconSwap from './MorphIconSwap.vue'
 import OdometerText from './OdometerText.vue'
 import PeripheralBatteryChip from './PeripheralBatteryChip.vue'
+import { ensureSystemBayReady, systemBay, toggleImeMode } from '@/features/systemBay/systemBayStore'
 
 const props = defineProps<{
   expanded: boolean
@@ -40,6 +41,8 @@ const props = defineProps<{
   blockingApprovalTitle: string | null
   /** 收起态常驻时钟文本（HH:mm），与遥测及外设微电槽并排常驻，仅被瞬态高优回执临时替换 */
   clockText?: string
+  /** 方案 A 一体式系统舱：收起态右侧接出固定宽度系统舱（时间 / 中英印章 / 通知铃铛），左侧不再重复显示时间 */
+  systemBay?: boolean
   telemetryReadout: TelemetryReadout | null
   telemetryStyle: TelemetryStyle
   questionPromptCount: number
@@ -118,6 +121,31 @@ const emit = defineEmits<{
   openWechat: []
 }>()
 
+const bellPulseOn = ref(false)
+let bellPulseTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 新通知到达时让铃铛轻摆一下（先复位再触发，确保连续通知也能重新摆动）。 */
+watch(
+  () => systemBay.bellPulse,
+  async () => {
+    if (bellPulseTimer !== null) {
+      clearTimeout(bellPulseTimer)
+      bellPulseTimer = null
+    }
+    bellPulseOn.value = false
+    await nextTick()
+    bellPulseOn.value = true
+    bellPulseTimer = setTimeout(() => {
+      bellPulseOn.value = false
+      bellPulseTimer = null
+    }, 700)
+  }
+)
+
+onMounted(() => {
+  ensureSystemBayReady()
+})
+
 const resolvedTheme = computed(() => {
   const prefersDark =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -151,7 +179,8 @@ const livingTimerKey = computed(() => {
     class="capsule-bar"
     :class="{
       'has-quick-code': showQuickOcr || showQuickCode,
-      'has-expanded-receipt': expanded && hasExpandedReceipt
+      'has-expanded-receipt': expanded && hasExpandedReceipt,
+      'has-system-bay': systemBay && !expanded
     }"
   >
     <button
@@ -318,7 +347,7 @@ const livingTimerKey = computed(() => {
                   :progress="runTaskStage === 'running' ? runProgress : null"
                   :reduced="motionReduced"
                 />
-                <span :ref="el => bindCapsuleStatusLabelEl(el as HTMLElement | null)" class="capsule-status-text">{{ capsuleStatus.text }}</span>
+                <span :ref="el => bindCapsuleStatusLabelEl(el as HTMLElement | null)" class="capsule-status-text">{{ systemBay && capsuleStatus.kind === 'idle' ? '就绪' : capsuleStatus.text }}</span>
                 <span v-if="runTaskStage === 'running' && runPercentText" class="capsule-pct">{{ runPercentText }}</span>
               </template>
             </span>
@@ -581,6 +610,42 @@ const livingTimerKey = computed(() => {
         <span :ref="el => bindQuickCodeTextEl(el as HTMLElement | null)">{{ quickMailCode.code }}</span>
       </button>
     </GsapPresence>
+    <!-- 方案 A 一体式系统舱：收起态右侧固定宽度系统舱（1px 发丝线 + 时间 + 中/英印章 + 通知铃铛） -->
+    <template v-if="systemBay && !expanded">
+      <span class="sb-divider" aria-hidden="true"></span>
+      <div class="sb-bay">
+        <button
+          type="button"
+          class="sb-time tnum"
+          aria-label="打开系统舱"
+          @pointerdown.stop
+          @click.stop="toggleTrayDrawer()"
+        >{{ systemBay.clockText }}</button>
+        <button
+          type="button"
+          class="sb-ime"
+          :class="{ 'is-en': !systemBay.ime.zh }"
+          :aria-label="systemBay.ime.zh ? '输入法中文，点击切到英文' : '输入法英文，点击切到中文'"
+          @pointerdown.stop
+          @click.stop="toggleImeMode()"
+        >{{ systemBay.ime.zh ? '中' : '英' }}</button>
+        <button
+          type="button"
+          class="sb-bell"
+          :class="{ 'has-unread': systemBay.unread, pulse: bellPulseOn }"
+          aria-label="打开通知托盘"
+          @pointerdown.stop
+          @click.stop="toggleTrayDrawer()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.5 16.5h11c-.9-1.1-1.3-2.3-1.3-4.1 0-2.8-1.7-4.8-4.2-4.8s-4.2 2-4.2 4.8c0 1.8-.4 3-1.3 4.1Z" />
+            <path d="M10 19a2.2 2.2 0 0 0 4 0" />
+            <path d="M12 5.8V4.5" />
+          </svg>
+          <span class="sb-dot" aria-hidden="true"></span>
+        </button>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -1172,4 +1237,142 @@ const livingTimerKey = computed(() => {
     opacity: 0;
   }
 }
+
+/* ── 方案 A 一体式系统舱（收起态右侧固定舱体） ── */
+.capsule-bar.has-system-bay,
+.capsule-bar.has-system-bay.has-quick-code {
+  justify-content: flex-start;
+  gap: 0;
+}
+
+.capsule-bar.has-system-bay .capsule {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+.capsule-bar.has-system-bay .capsule-resting-layer {
+  padding: 0 8px;
+}
+
+.sb-divider {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: var(--sb-divider, var(--line-strong, rgba(255, 255, 255, 0.14)));
+}
+
+.sb-bay {
+  flex: 0 0 135px;
+  width: 135px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0 7px 0 5px;
+  cursor: pointer;
+}
+
+.sb-time {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  border-radius: var(--sb-chip-radius, var(--r-chip, 6px));
+  color: currentColor;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 180ms ease;
+}
+
+.sb-time:hover {
+  background: var(--sb-tile-hover, var(--hover, rgba(255, 255, 255, 0.08)));
+}
+
+.sb-ime {
+  flex: none;
+  min-width: 27px;
+  height: 27px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: var(--sb-chip-radius, var(--r-chip, 6px));
+  background: var(--sb-ime-bg);
+  border: 1px solid var(--sb-ime-border);
+  color: var(--sb-ime-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 200ms ease, color 200ms ease, transform 120ms ease;
+}
+
+.sb-ime:active {
+  transform: scale(0.94);
+}
+
+.sb-bell {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  border-radius: var(--sb-chip-radius, var(--r-chip, 6px));
+  color: currentColor;
+  opacity: 0.92;
+  cursor: pointer;
+  transition: background 180ms ease;
+}
+
+.sb-bell:hover {
+  background: var(--sb-tile-hover, var(--hover, rgba(255, 255, 255, 0.08)));
+}
+
+.sb-bell svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.sb-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sb-badge, var(--danger, #ff4d4f));
+  border: 1.5px solid var(--sb-dot-ring, var(--surface, #1a1a1f));
+  display: none;
+  pointer-events: none;
+}
+
+.sb-bell.has-unread .sb-dot {
+  display: block;
+}
+
+.sb-bell.pulse svg {
+  animation: sbBellSwing 650ms var(--ease, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
 </style>

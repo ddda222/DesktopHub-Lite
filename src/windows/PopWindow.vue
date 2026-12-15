@@ -16,6 +16,7 @@ import ClipboardPopover from '@/features/clipboard/ClipboardPopover.vue'
 import TranslationPanel from '@/features/translation/TranslationPanel.vue'
 import CategoryMenu from '@/features/applications/CategoryMenu.vue'
 import OverflowGrid from '@/features/applications/OverflowGrid.vue'
+import TrayDrawer from '@/features/systemBay/TrayDrawer.vue'
 import { activeMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { resizePop } from '@/lib/desktop/desktop'
 import { state, subscribeHostEvents } from '@/store'
@@ -76,6 +77,9 @@ watch(panel, async () => {
           </div>
           <div v-else-if="panel === 'overflow'" class="pop-shell">
             <OverflowGrid />
+          </div>
+          <div v-else-if="panel === 'tray'" class="pop-shell">
+            <TrayDrawer />
           </div>
         </div>
       </GsapPresence>

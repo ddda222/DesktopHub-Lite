@@ -87,6 +87,7 @@ import {
   setIslandNavLayout,
   setIslandShape,
   setKeepCapsuleVisible,
+  setShowSystemBay,
   state
 } from '@/store'
 
@@ -460,6 +461,11 @@ async function onToggleKeepCapsuleVisible(): Promise<void> {
   if (!ok) {
     appearance.value.keepCapsuleVisible = Boolean(state.ui.islandAppearance.keepCapsuleVisible)
   }
+}
+
+/** 即时切换一体式系统舱总开关（乐观更新，失败由 setShowSystemBay 回滚并提示）。 */
+async function onToggleSystemBay(): Promise<void> {
+  await setShowSystemBay(state.ui.showSystemBay === false)
 }
 
 let latestShowAppNamesReq = 0

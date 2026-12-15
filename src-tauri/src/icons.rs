@@ -103,7 +103,7 @@ pub fn icon_data_uri(cache_root: &Path, target: &str, size: u32) -> Result<Strin
     Ok(format!("data:image/png;base64,{encoded}"))
 }
 
-fn extract_png(target: &str, size: u32) -> Result<Vec<u8>, String> {
+pub(crate) fn extract_png(target: &str, size: u32) -> Result<Vec<u8>, String> {
     let _com = ComGuard::new()?;
     let bitmap = unsafe { shell_bitmap(target, size)? };
     let rgba = unsafe { bitmap_to_rgba(bitmap) };

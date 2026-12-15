@@ -50,6 +50,8 @@ import {
   readAppIcons,
   requestCategory,
   requestIslandShape,
+  requestShowSystemBay,
+  setPopAnchor,
   requestIslandNavLayout,
   requestKeepCapsuleVisible,
   requestMotion,
@@ -82,7 +84,7 @@ import type {
   TranslationSettings
 } from '@/lib/desktop/types'
 
-export type PanelName = 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky' | 'category' | 'overflow' | null
+export type PanelName = 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky' | 'category' | 'overflow' | 'tray' | null
 export type { SettingsSection } from '@/lib/desktop/desktop'
 
 export interface DiscoveredAppItem {
@@ -322,6 +324,7 @@ export const state = reactive({
     wechatEvent: 0,
     activeCategoryId: 'all',
     panel: null as PanelName,
+    showSystemBay: true,
     settingsOpen: false,
     settingsSection: 'general' as SettingsSection,
     clipboardView: 'history' as 'history' | 'snippets',
@@ -555,6 +558,8 @@ let pendingNavLayoutOps = 0
 let latestNavLayoutReq = 0
 let pendingCategoryOps = 0
 let latestCategoryReq = 0
+let pendingShowSystemBayOps = 0
+let latestShowSystemBayReq = 0
 
 function applyUiState(ui: UiState): void {
   const pageBusy = typeof pendingPageOps !== 'undefined' && pendingPageOps > 0
@@ -564,6 +569,7 @@ function applyUiState(ui: UiState): void {
   const shapeBusy = typeof pendingShapeOps !== 'undefined' && pendingShapeOps > 0
   const navLayoutBusy = typeof pendingNavLayoutOps !== 'undefined' && pendingNavLayoutOps > 0
   const categoryBusy = typeof pendingCategoryOps !== 'undefined' && pendingCategoryOps > 0
+  const showSystemBayBusy = typeof pendingShowSystemBayOps !== 'undefined' && pendingShowSystemBayOps > 0
   const themeBusy = typeof pendingThemeOps !== 'undefined' && pendingThemeOps > 0
 
   state.ui.islandExpanded = ui.islandExpanded
@@ -630,9 +636,12 @@ function applyUiState(ui: UiState): void {
   state.ui.wechatStatus = ui.wechatStatus
   state.ui.wechatAttention = ui.wechatAttention
   state.ui.wechatEvent = ui.wechatEvent
+  const panelBeforeApply = state.ui.panel
   if (!pageBusy) {
-    state.ui.panel = ['clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky', 'category', 'overflow'].includes(ui.panel ?? '') ? ui.panel : null
+    state.ui.panel = ['clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky', 'category', 'overflow', 'tray'].includes(ui.panel ?? '') ? ui.panel : null
   }
+  if (panelBeforeApply === 'tray' && state.ui.panel !== 'tray') restoreDefaultPopAnchor()
+  if (!showSystemBayBusy) state.ui.showSystemBay = ui.showSystemBay !== false
   state.ui.settingsOpen = ui.settingsOpen
   if (ui.settingsOpen && ui.settingsRequest && ui.settingsRequest[0] > lastSettingsRequest) {
     lastSettingsRequest = ui.settingsRequest[0]
@@ -655,6 +664,7 @@ export async function selectIslandPage(page: UiState['islandPage'], focus: boole
   state.ui.islandPage = page
   state.ui.panel = page === 'applications' ? null : page
   if (!isDesktop) return
+  if (previousPanel === 'tray') restoreDefaultPopAnchor()
   const reqId = ++latestPageReq
   pendingPageOps++
   try {
@@ -833,10 +843,62 @@ export function togglePanel(panel: Exclude<PanelName, null>): void {
   state.ui.activeIndex = 0
   state.ui.snippetActiveIndex = 0
   if (isDesktop) {
-    void requestPanel(panel)
+    if (panel === 'tray') {
+      void openTrayDrawer()
+      return
+    }
+    const leavingTray = state.ui.panel === 'tray'
+    if (!leavingTray) {
+      void requestPanel(panel)
+      return
+    }
+    void (async () => {
+      try {
+        await setPopAnchor('center', 'auto')
+      } catch {
+        /* 锚点恢复失败不阻塞面板切换 */
+      }
+      await requestPanel(panel)
+    })()
+    return
+  }
+  if (panel === 'tray') {
+    state.ui.panel = state.ui.panel === 'tray' ? null : 'tray'
     return
   }
   state.ui.panel = state.ui.panel === panel ? null : panel
+}
+
+/** 恢复默认弹层锚点（系统舱抽屉借用了右侧下方锚点，切走其它面板前必须复位）。 */
+function restoreDefaultPopAnchor(): void {
+  if (!isDesktop) return
+  void setPopAnchor('center', 'auto').catch(() => {
+    /* 锚点恢复失败不影响关闭 */
+  })
+}
+
+/** 打开右侧一体式系统舱下方的托盘 / 通知抽屉（仅在点击系统舱时触发）。 */
+export async function openTrayDrawer(): Promise<void> {
+  if (state.ui.panel === 'tray') return
+  if (!isDesktop) {
+    state.ui.panel = 'tray'
+    return
+  }
+  try {
+    await setPopAnchor('end', 'below')
+    await requestPanel('tray')
+  } catch (error) {
+    pushToast(`打开系统舱失败：${String(error)}`, 'error')
+  }
+}
+
+/** 点击系统舱：展开 / 收起下方抽屉。 */
+export async function toggleTrayDrawer(): Promise<void> {
+  if (state.ui.panel === 'tray') {
+    closePanel()
+    return
+  }
+  await openTrayDrawer()
 }
 
 export function closePanel(): void {
@@ -846,7 +908,9 @@ export function closePanel(): void {
   }
   state.ui.query = ''
   state.ui.snippetQuery = ''
+  const leavingTray = state.ui.panel === 'tray'
   if (isDesktop) {
+    if (leavingTray) restoreDefaultPopAnchor()
     void dismissPanel()
     return
   }
@@ -856,6 +920,7 @@ export function closePanel(): void {
 export function openSettings(section: SettingsSection = 'general'): void {
   state.ui.settingsSection = section
   if (isDesktop) {
+    if (state.ui.panel === 'tray') restoreDefaultPopAnchor()
     void requestSettings(section)
     return
   }
@@ -1797,6 +1862,27 @@ export async function setKeepCapsuleVisible(keepVisible: boolean): Promise<boole
     return false
   } finally {
     pendingKeepCapsuleOps--
+  }
+}
+
+/** 切换收起态一体式系统舱（乐观更新并即时落盘；失败时回滚）。 */
+export async function setShowSystemBay(enabled: boolean): Promise<boolean> {
+  const next = Boolean(enabled)
+  const previous = state.ui.showSystemBay !== false
+  state.ui.showSystemBay = next
+  if (!isDesktop) return true
+  const reqId = ++latestShowSystemBayReq
+  pendingShowSystemBayOps++
+  try {
+    const ui = await requestShowSystemBay(next)
+    if (reqId === latestShowSystemBayReq && ui) applyUiState(ui)
+    return true
+  } catch (error) {
+    if (reqId === latestShowSystemBayReq) state.ui.showSystemBay = previous
+    pushToast(`保存系统舱设置失败：${String(error)}`, 'error')
+    return false
+  } finally {
+    pendingShowSystemBayOps--
   }
 }
 

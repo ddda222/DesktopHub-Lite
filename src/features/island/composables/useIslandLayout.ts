@@ -11,6 +11,7 @@ import { state } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
 import { computeTransientCapsuleFloor, estimateCapsuleBadgeWidth } from '../capsuleLayoutRules'
 import { computeModeNavBudget } from '../modeNavBudget'
+import { systemBayLockedWidth } from '../systemBayMetrics'
 import { computeAsymmetricCenterCompensation, selectShellTransition } from '../motionEnvelope'
 import { estimatePulseCapsuleWidth, type NotificationPulseItem } from '../notificationPulse'
 import {
@@ -446,6 +447,13 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const menuFloor = Math.max(orcaAccountCardOpen.value ? 344 * scale.value : 0, quickCardFloor, ctxMenuFloor)
     const centerExtra = wingCompensation.value.totalExtraWidthPx
 
+    // 方案 A 一体式系统舱：收起态总宽全程锁死（本次主区基准 + 右侧系统舱），
+    // 遥测/回执/声波/复制预览等瞬态内容只做原地纵深切场，绝不横向撑宽或缩窄；
+    // 仅保留右键菜单 / Orca 微卡等交互浮层下限，原有浮层不受影响。
+    if (state.ui.showSystemBay !== false) {
+      return systemBayLockedWidth(variant.value, scale.value, menuFloor)
+    }
+
     // 传统反馈回执亦优先锁定在常态收起宽度内，避免收起态胶囊横向跳动。
     if (
       livingEnabled.value &&
@@ -583,7 +591,10 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   watch(
     [expanded, tucked, () => capsuleStatus.value.kind, visibleWidth],
     ([isExp, isTuck, kind, width]) => {
-      if (!isExp && !isTuck && (kind === 'telemetry' || kind === 'idle')) {
+      if (!isExp && !isTuck && state.ui.showSystemBay !== false) {
+        // 系统舱开启时锁定宽度与常态基准解耦，避免关闭系统舱后把舱体宽度误当作常态基准。
+        lastRestingCapsuleWidth.value = 0
+      } else if (!isExp && !isTuck && (kind === 'telemetry' || kind === 'idle')) {
         lastRestingCapsuleWidth.value = width
       }
     },

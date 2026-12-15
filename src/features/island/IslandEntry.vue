@@ -61,6 +61,7 @@ import { useIslandLivingMotion } from './composables/useIslandLivingMotion'
 import { resolveLivingState, type ActiveSiteExitContext, type LivingReceipt } from './livingMotion'
 import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
+import { SYSTEM_BAY_WIDTH } from './systemBayMetrics'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
@@ -405,6 +406,9 @@ const rawTucked = computed(() =>
   })
 )
 const tucked = computed(() => rawTucked.value && !dropZoneMorphActive.value)
+
+/** 方案 A 一体式系统舱仅在收起态（非展开、非细线态）接出，开启后左侧不再重复显示时间。 */
+const systemBayActive = computed(() => state.ui.showSystemBay !== false && !expanded.value && !tucked.value)
 const revealed = computed(() => !tucked.value)
 const materialRequested = computed(() => state.ui.islandAppearance.webgl !== false)
 const { active: effectsActive, quality, plainMaterial } = useIslandEffects(panel, tucked, motionReduced, materialRequested)
@@ -1506,7 +1510,7 @@ onBeforeUnmount(() => {
             :capsule-receipt="activeReceipt" :has-expanded-receipt="hasExpandedReceipt"
             :is-notice-status="capsule.isNoticeStatus.value" :capsule-status="capsule.capsuleStatus.value"
             :blocking-approval-title="blockingApproval ? blockingApproval.title : null"
-            :clock-text="capsule.clockText.value"
+            :system-bay="systemBayActive" :clock-text="systemBayActive ? '' : capsule.clockText.value"
             :telemetry-readout="capsule.telemetryReadout.value" :telemetry-style="capsule.telemetryStyle.value"
             :question-prompt-count="questionCapsulePrompt?.count ?? pendingPromptCount"
             :active-pulse-banner="pulse.activePulseBanner.value" :silent-pulse-badge="pulse.silentPulseBadge.value"
@@ -1518,7 +1522,7 @@ onBeforeUnmount(() => {
             :show-quick-ocr="capsule.showQuickOcr.value" :quick-ocr-clip="quickOcrClip"
             :show-quick-code="capsule.showQuickCode.value" :quick-mail-code="quickMailCode" :copying-quick-code="copyingQuickCode"
             :living-receipt="livingMotion.livingReceipt.value"
-            :capsule-width="layout.visibleWidth.value"
+            :capsule-width="layout.visibleWidth.value - (systemBayActive ? SYSTEM_BAY_WIDTH : 0)"
             :volume-dragging="livingMotion.volumeDragging.value"
             :volume-fill-percent="livingMotion.volFill.value"
             :volume-percent-text="livingMotion.volumePercentText.value"

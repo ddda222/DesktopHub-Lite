@@ -1,0 +1,139 @@
+/*
+ * 方案 A 一体式系统舱 · 托盘抽屉 · 通知气泡 的跨主题令牌与主题细节。
+ *
+ * 组件样式（IslandCapsuleBar / TrayDrawer / NoticeBubble）只消费 --sb-* 与既有应用令牌，
+ * 这里按 7 套主题 + crystal / ink 映射出各自的强调色、印章底色与边角形制。
+ */
+
+:root {
+  --sb-badge: var(--danger, #ff4d4f);
+  --sb-dot-ring: var(--surface, #1a1a1f);
+  --sb-ime-bg: var(--accent-weak, rgba(29, 111, 230, 0.14));
+  --sb-ime-ink: var(--accent-ink, #7fb0ff);
+  --sb-ime-border: color-mix(in oklab, var(--accent, #4c8dff) 32%, transparent);
+  --sb-chip-radius: var(--r-chip, 6px);
+  --sb-divider: var(--line-strong, rgba(255, 255, 255, 0.12));
+  --sb-tile-hover: var(--hover, rgba(255, 255, 255, 0.07));
+  --sb-card: var(--surface-2, rgba(255, 255, 255, 0.05));
+  --sb-card-border: var(--line, rgba(255, 255, 255, 0.08));
+  --sb-card-hover: var(--hover, rgba(255, 255, 255, 0.07));
+  --sb-hidden-border-style: dashed;
+  --sb-hidden-border-width: 1px;
+  --sb-title-font: var(--font-sans, system-ui, sans-serif);
+  --sb-title-letter-spacing: 0.1em;
+  --sb-clear-ink: var(--accent-ink, var(--accent, #7fb0ff));
+}
+
+:root[data-theme='light'] {
+  --sb-badge: #e5484d;
+  --sb-dot-ring: #ffffff;
+}
+
+:root[data-theme='midnight'] {
+  --sb-badge: #ff6b7a;
+  --sb-dot-ring: #0f1c31;
+  --sb-ime-bg: rgba(122, 190, 255, 0.14);
+  --sb-ime-ink: #a6d4ff;
+  --sb-ime-border: rgba(122, 190, 255, 0.32);
+}
+
+:root[data-theme='mecha'] {
+  --sb-badge: #f59e0b;
+  --sb-chip-radius: 2px;
+  --sb-ime-bg: rgba(245, 158, 11, 0.16);
+  --sb-ime-ink: #fbbf24;
+  --sb-ime-border: rgba(245, 158, 11, 0.36);
+  --sb-hidden-border-style: solid;
+  --sb-clear-ink: #fbbf24;
+}
+
+:root[data-theme='pixel'] {
+  --sb-badge: #f87171;
+  --sb-dot-ring: #1c221e;
+  --sb-chip-radius: 2px;
+  --sb-ime-bg: #a3e635;
+  --sb-ime-ink: #1a211a;
+  --sb-ime-border: rgba(163, 230, 53, 0.85);
+  --sb-hidden-border-style: solid;
+  --sb-hidden-border-width: 2px;
+  --sb-clear-ink: #a3e635;
+}
+
+:root[data-theme='blueprint'] {
+  --sb-badge: #fde047;
+  --sb-chip-radius: 2px;
+  --sb-ime-bg: rgba(253, 224, 71, 0.14);
+  --sb-ime-ink: #fde047;
+  --sb-ime-border: rgba(253, 224, 71, 0.42);
+  --sb-hidden-border-style: dashed;
+  --sb-title-font: 'Cascadia Mono', Consolas, var(--font-mono, monospace);
+  --sb-title-letter-spacing: 0.12em;
+  --sb-clear-ink: #fde047;
+}
+
+:root[data-theme='neon'] {
+  --sb-badge: #ff2bd6;
+  --sb-ime-bg: linear-gradient(135deg, rgba(255, 43, 214, 0.3), rgba(0, 240, 255, 0.18));
+  --sb-ime-ink: #ffffff;
+  --sb-ime-border: rgba(255, 255, 255, 0.2);
+  --sb-clear-ink: #ff2bd6;
+}
+
+:root[data-theme='crystal'] {
+  --sb-badge: #ff4d4f;
+  --sb-ime-bg: rgba(29, 111, 230, 0.12);
+  --sb-ime-ink: #1559c2;
+  --sb-ime-border: rgba(29, 111, 230, 0.26);
+}
+
+:root[data-theme='ink'] {
+  --sb-badge: #18181b;
+  --sb-dot-ring: #f2efe8;
+  --sb-ime-bg: rgba(24, 24, 27, 0.06);
+  --sb-ime-ink: #1b1b1d;
+  --sb-ime-border: rgba(24, 24, 27, 0.2);
+}
+
+@keyframes sbBellSwing {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(11deg);
+  }
+  45% {
+    transform: rotate(-9deg);
+  }
+  70% {
+    transform: rotate(5deg);
+  }
+}
+
+/* 霓虹：未读红点带辉光（对齐原型） */
+:root[data-theme='neon'] .sb-bell .sb-dot {
+  box-shadow: 0 0 10px var(--sb-badge);
+}
+
+/* 琥珀：分区标题前置 5x5 强调方块 */
+:root[data-theme='mecha'] .sb-sec-title::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  background: var(--accent, #f59e0b);
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+/* 像素：无位移悬停 */
+:root[data-theme='pixel'] .sb-tile:hover,
+:root[data-theme='pixel'] .sb-tile:focus-visible,
+:root[data-theme='pixel'] .sb-note:hover {
+  transform: none;
+}
+
+/* 蓝晒：等宽标题 + 虚线通知卡 */
+:root[data-theme='blueprint'] .sb-note {
+  border-style: dashed;
+}

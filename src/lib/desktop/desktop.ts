@@ -247,7 +247,20 @@ export interface UiState {
   wechatStatus: string
   wechatAttention: boolean
   wechatEvent: number
-  panel: 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky' | 'category' | 'overflow' | null
+  panel:
+    | 'clipboard'
+    | 'translation'
+    | 'files'
+    | 'audio'
+    | 'pack'
+    | 'routing'
+    | 'sticky'
+    | 'category'
+    | 'overflow'
+    | 'tray'
+    | null
+  /** 方案 A 一体式系统舱总开关（默认开启） */
+  showSystemBay: boolean
   settingsOpen: boolean
   settingsRequest: [number, SettingsSection] | null
   paused: boolean
@@ -278,6 +291,7 @@ const EMPTY_UI: UiState = {
   wechatAttention: false,
   wechatEvent: 0,
   panel: null,
+  showSystemBay: true,
   settingsOpen: false,
   settingsRequest: null,
   paused: false,
@@ -570,4 +584,218 @@ export async function copyIslandText(text: string): Promise<void> {
       // 浏览器预览未授予剪贴板权限时静默降级，避免抛出未捕获异常
     }
   }
+}
+
+
+// ───────────────────────────── 一体式系统舱 / 托盘 / 通知 / 输入法 ─────────────────────────────
+
+export interface TrayItem {
+  id: string
+  name: string
+  icon: string
+  kind: 'app' | 'system'
+  hidden: boolean
+  tooltip: string
+}
+
+export interface TrayList {
+  items: TrayItem[]
+  cached: boolean
+  autoHideTaskbar: boolean
+}
+
+export interface ImeStatus {
+  zh: boolean
+  language: 'zh' | 'en'
+}
+
+export interface NotificationItem {
+  id: number
+  appId: string
+  appName: string
+  title: string
+  body: string
+  createdAt: number
+}
+
+export interface NotificationsSnapshot {
+  access: 'allowed' | 'denied' | 'unspecified' | 'unavailable'
+  dnd: boolean
+  dndSupported: boolean
+  items: NotificationItem[]
+}
+
+export interface DndStatus {
+  active: boolean
+  supported: boolean
+}
+
+const EMPTY_TRAY: TrayList = { items: [], cached: false, autoHideTaskbar: false }
+const EMPTY_IME: ImeStatus = { zh: true, language: 'zh' }
+const EMPTY_NOTIFICATIONS: NotificationsSnapshot = {
+  access: 'unspecified',
+  dnd: false,
+  dndSupported: false,
+  items: []
+}
+
+/** 切换一体式系统舱总开关；返回最新 UiState。 */
+export async function requestShowSystemBay(enabled: boolean): Promise<UiState | null> {
+  if (!isDesktop) return null
+  return invokeHost<UiState>('set_show_system_bay', { enabled })
+}
+
+/** 设置弹层锚点与展开方向（托盘抽屉用 align "end" + placement "below"）。 */
+export async function setPopAnchor(
+  align?: 'left' | 'center' | 'right' | 'end' | null,
+  placement?: 'auto' | 'above' | 'below' | null
+): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('set_pop_anchor', { align: align ?? null, placement: placement ?? null })
+}
+
+export async function listTrayItems(): Promise<TrayList> {
+  if (!isDesktop) return { ...EMPTY_TRAY }
+  try {
+    return await invokeHost<TrayList>('list_tray_items')
+  } catch {
+    return { ...EMPTY_TRAY }
+  }
+}
+
+export async function listHiddenTrayItems(force = false): Promise<TrayList> {
+  if (!isDesktop) return { ...EMPTY_TRAY }
+  try {
+    return await invokeHost<TrayList>('list_hidden_tray_items', { force })
+  } catch {
+    return { ...EMPTY_TRAY }
+  }
+}
+
+export async function invokeTrayItem(id: string): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('invoke_tray_item', { id })
+}
+
+export async function getImeStatus(): Promise<ImeStatus> {
+  if (!isDesktop) return { ...EMPTY_IME }
+  try {
+    return await invokeHost<ImeStatus>('get_ime_status')
+  } catch {
+    return { ...EMPTY_IME }
+  }
+}
+
+export async function setImeMode(language: 'zh' | 'en'): Promise<ImeStatus | null> {
+  if (!isDesktop) return null
+  try {
+    return await invokeHost<ImeStatus>('set_ime_mode', { language })
+  } catch {
+    return null
+  }
+}
+
+export async function toggleIme(): Promise<ImeStatus | null> {
+  if (!isDesktop) return null
+  try {
+    return await invokeHost<ImeStatus>('toggle_ime')
+  } catch {
+    return null
+  }
+}
+
+export async function onImeChanged(handler: (status: ImeStatus) => void): Promise<() => void> {
+  return listenHost<ImeStatus>('ime-changed', handler)
+}
+
+export async function getNotifications(): Promise<NotificationsSnapshot> {
+  if (!isDesktop) return { ...EMPTY_NOTIFICATIONS }
+  try {
+    return await invokeHost<NotificationsSnapshot>('get_notifications')
+  } catch {
+    return { ...EMPTY_NOTIFICATIONS }
+  }
+}
+
+export async function refreshNotifications(): Promise<NotificationsSnapshot> {
+  if (!isDesktop) return { ...EMPTY_NOTIFICATIONS }
+  try {
+    return await invokeHost<NotificationsSnapshot>('refresh_notifications')
+  } catch {
+    return { ...EMPTY_NOTIFICATIONS }
+  }
+}
+
+export async function takePendingToast(): Promise<NotificationItem | null> {
+  if (!isDesktop) return null
+  try {
+    return (await invokeHost<NotificationItem | null>('take_pending_toast')) ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function getDndStatus(): Promise<DndStatus> {
+  if (!isDesktop) return { active: false, supported: false }
+  try {
+    return await invokeHost<DndStatus>('get_dnd_status')
+  } catch {
+    return { active: false, supported: false }
+  }
+}
+
+export async function openNotification(id: number): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('open_notification', { id })
+}
+
+export async function dismissNotification(id: number): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('dismiss_notification', { id })
+}
+
+export async function clearNotifications(): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('clear_notifications')
+}
+
+export async function requestNotificationAccess(): Promise<NotificationsSnapshot | null> {
+  if (!isDesktop) return null
+  try {
+    return await invokeHost<NotificationsSnapshot>('request_notification_access')
+  } catch {
+    return null
+  }
+}
+
+export async function openNotificationSettings(): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('open_notification_settings')
+}
+
+export async function showNoticeBubble(): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('show_notice_bubble')
+}
+
+export async function hideNoticeBubble(): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('hide_notice_bubble')
+}
+
+export async function setNoticeSize(width: number, height: number): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('set_notice_size', { width: Math.round(width), height: Math.round(height) })
+}
+
+export async function onNotificationsChanged(
+  handler: (snapshot: NotificationsSnapshot) => void
+): Promise<() => void> {
+  return listenHost<NotificationsSnapshot>('notifications-changed', handler)
+}
+
+export async function onNotificationToast(
+  handler: (item: NotificationItem) => void
+): Promise<() => void> {
+  return listenHost<NotificationItem>('notification-toast', handler)
 }

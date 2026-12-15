@@ -1,0 +1,758 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { test } from 'node:test'
+import { compileScript, parse } from 'vue/compiler-sfc'
+import ts from 'typescript'
+import { createRenderer, h, nextTick, reactive } from 'vue'
+
+const require = createRequire(import.meta.url)
+
+function read(rel) {
+  return readFileSync(new URL(rel, import.meta.url), 'utf8')
+}
+
+/** 把纯 TS 模块转成 CommonJS 并在隔离上下文里执行（可用 mocks 替换依赖）。 */
+function loadTs(rel, mocks = {}, globals = {}) {
+  const source = read(rel)
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  return runCjs(outputText, mocks, globals)
+}
+
+/** 在主 realm 内执行 CommonJS 产物，避免跨 realm 原型导致结构与引用比较失真。 */
+function runCjs(outputText, mocks = {}, globals = {}) {
+  const exports = {}
+  const keys = Object.keys(globals)
+  const fn = new Function('exports', 'require', ...keys, outputText)
+  fn(exports, id => (id in mocks ? mocks[id] : require(id)), ...keys.map(key => globals[key]))
+  return exports
+}
+
+/** 压缩编译 SFC（<script setup> + 内联模板）为可执行组件。 */
+function compileSfc(rel, id, mocks = {}, globals = {}) {
+  const source = read(rel)
+  const script = compileScript(parse(source).descriptor, { id, inlineTemplate: true })
+  const { outputText } = ts.transpileModule(script.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  return runCjs(outputText, mocks, globals).default
+}
+
+/* ---------- 内存 DOM 渲染器（与 verify-agent-settings.mjs 同一套做法） ---------- */
+
+function node(type, text = '') {
+  return {
+    __v_skip: true,
+    type,
+    text,
+    props: {},
+    children: [],
+    parent: null,
+    getBoundingClientRect: () => ({ width: 352.4, height: 86.2 }),
+    contains(target) {
+      return target === this
+    },
+  }
+}
+function remove(child) {
+  if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1)
+  child.parent = null
+}
+function insert(child, parent, anchor = null) {
+  remove(child)
+  const index = anchor ? parent.children.indexOf(anchor) : parent.children.length
+  parent.children.splice(index, 0, child)
+  child.parent = parent
+}
+const renderer = createRenderer({
+  createElement: tag => node(tag),
+  createText: text => node('text', text),
+  createComment: () => node('comment'),
+  remove,
+  insert,
+  setText: (n, text) => { n.text = text },
+  setElementText: (n, text) => { n.text = text; n.children = [] },
+  parentNode: n => n.parent,
+  nextSibling: n => n.parent?.children[n.parent.children.indexOf(n) + 1],
+  patchProp: (n, key, _previous, value) => { n.props[key] = value },
+  insertStaticContent(content, parent, anchor) {
+    const n = node('static', content)
+    insert(n, parent, anchor)
+    return [n, n]
+  },
+})
+function descendants(n) {
+  return [n, ...n.children.flatMap(descendants)]
+}
+function classOf(n) {
+  const raw = n.props.class
+  if (!raw) return ''
+  if (typeof raw === 'string') return raw
+  if (Array.isArray(raw)) return raw.map(item => (typeof item === 'string' ? item : classOf({ props: { class: item } }))).join(' ')
+  return Object.keys(raw).filter(key => raw[key]).join(' ')
+}
+function hasClass(n, name) {
+  return classOf(n).split(/\s+/).includes(name)
+}
+function textOf(n) {
+  if (n.type === 'text') return n.text
+  return `${n.text || ''}${n.children.map(textOf).join('')}`
+}
+const settle = async () => {
+  await new Promise(resolve => setImmediate(resolve))
+  await nextTick()
+  await new Promise(resolve => setImmediate(resolve))
+  await nextTick()
+}
+
+/** 可控虚拟时钟（同时接管 setTimeout / setInterval）。 */
+function createTimers() {
+  let now = 0
+  let seq = 1
+  const tasks = new Map()
+  return {
+    setTimeout(fn, ms = 0) {
+      const id = seq++
+      tasks.set(id, { at: now + Math.max(0, Number(ms) || 0), fn })
+      return id
+    },
+    clearTimeout(id) { tasks.delete(id) },
+    setInterval(fn, ms = 1) {
+      const id = seq++
+      const interval = Math.max(1, Number(ms) || 1)
+      tasks.set(id, { at: now + interval, fn, interval })
+      return id
+    },
+    clearInterval(id) { tasks.delete(id) },
+    advance(ms) {
+      const end = now + ms
+      for (;;) {
+        let nextId = null
+        let nextTask = null
+        for (const [id, task] of tasks) {
+          if (task.at > end) continue
+          if (!nextTask || task.at < nextTask.at || (task.at === nextTask.at && id < nextId)) {
+            nextId = id
+            nextTask = task
+          }
+        }
+        if (!nextTask) break
+        now = nextTask.at
+        if (nextTask.interval) nextTask.at = now + nextTask.interval
+        else tasks.delete(nextId)
+        nextTask.fn()
+      }
+      now = end
+    },
+  }
+}
+
+const trayFormat = loadTs('../src/features/systemBay/trayFormat.ts')
+const metrics = loadTs('../src/features/island/systemBayMetrics.ts')
+
+/* ============================ 纯函数契约 ============================ */
+
+test('系统舱宽度契约：全部变体锁宽且不超过展开态内宽，menuFloor 保留浮层余量', () => {
+  assert.equal(metrics.SYSTEM_BAY_WIDTH, 136)
+  assert.equal(metrics.SYSTEM_BAY_BAY_WIDTH, 135)
+  assert.equal(metrics.SYSTEM_BAY_DIVIDER_WIDTH, 1)
+  const variants = ['standard', 'telemetry', 'mecha', 'pixel', 'blueprint', 'neon']
+  const widths = variants.map(v => metrics.systemBayLockedWidth(v, 1, 0))
+  for (const w of widths) {
+    assert.equal(w % 2, 0, '锁宽必须为偶数')
+    assert.ok(w <= 504, `scale=1 锁宽 ${w} 不得超过展开态内宽 504`)
+  }
+  // 不同状态（遥测/复制/声波/Orca 状态）不会传入不同宽度：同一变体恒定。
+  for (const v of variants) {
+    assert.equal(metrics.systemBayLockedWidth(v, 1, 0), metrics.systemBayLockedWidth(v, 1, 0))
+  }
+  assert.equal(metrics.systemBayLockedWidth('standard', 1, 0), 488)
+  assert.equal(metrics.systemBayLockedWidth('telemetry', 1, 0), 500)
+  assert.equal(metrics.systemBayLockedWidth('mecha', 1, 0), 504)
+  // 右键菜单 / Orca 微卡等交互浮层的宽度下限仍然生效。
+  assert.equal(metrics.systemBayLockedWidth('standard', 1, 600), 600)
+  assert.equal(metrics.systemBayLockedWidth('standard', 1, 601), 602)
+  assert.equal(metrics.systemBayLockedWidth('standard', 1, 100), 488)
+  // 缩放下取整为偶数并单调递增；未知变体回退 standard。
+  assert.equal(metrics.systemBayLockedWidth('standard', 0.75, 0), 400)
+  assert.equal(metrics.systemBayLockedWidth('unknown', 1, 0), metrics.systemBayLockedWidth('standard', 1, 0))
+  assert.ok(metrics.systemBayLockedWidth('standard', 1.25, 0) > metrics.systemBayLockedWidth('standard', 1, 0))
+})
+
+test('时间与日期文案：24 小时制时钟、M月D日 星期X', () => {
+  const morning = new Date(2026, 11, 16, 9, 5, 0)
+  assert.equal(trayFormat.formatBayClock(morning), '09:05')
+  assert.equal(trayFormat.formatBayDate(morning), '12月16日 星期三')
+  assert.equal(trayFormat.formatBayClock(new Date(2026, 0, 1, 23, 59)), '23:59')
+  assert.equal(trayFormat.formatBayDate(new Date(2026, 0, 4, 12, 0)), '1月4日 星期日')
+})
+
+test('相对时间：刚刚 / 分钟 / 小时 / 昨天 / 日期', () => {
+  const now = new Date(2026, 11, 16, 12, 0, 0).getTime()
+  assert.equal(trayFormat.formatRelativeTime(now - 10_000, now), '刚刚')
+  assert.equal(trayFormat.formatRelativeTime(now - 60_000, now), '1分钟前')
+  assert.equal(trayFormat.formatRelativeTime(now - 59 * 60_000, now), '59分钟前')
+  assert.equal(trayFormat.formatRelativeTime(now - 60 * 60_000, now), '1小时前')
+  assert.equal(trayFormat.formatRelativeTime(now - 23 * 3600_000, now), '23小时前')
+  assert.equal(trayFormat.formatRelativeTime(now - 25 * 3600_000, now), '昨天')
+  assert.equal(trayFormat.formatRelativeTime(new Date(2026, 11, 10).getTime(), now), '12月10日')
+  assert.equal(trayFormat.formatRelativeTime(0, now), '')
+  assert.equal(trayFormat.formatRelativeTime(now + 5000, now), '刚刚')
+})
+
+test('托盘首字兜底、正文清洗与通知气泡视图回落', () => {
+  assert.equal(trayFormat.formatTrayGlyph('微信'), '微')
+  assert.equal(trayFormat.formatTrayGlyph('Clash Verge'), 'CL')
+  assert.equal(trayFormat.formatTrayGlyph('obs64'), 'OB')
+  assert.equal(trayFormat.formatTrayGlyph('  '), '?')
+  assert.equal(trayFormat.sanitizePreview('  第一行\n\n第二行   '), '第一行 第二行')
+  assert.ok(trayFormat.sanitizePreview('x'.repeat(300)).length <= 240)
+  const item = { id: 1, appId: 'a', appName: '  ', title: '', body: ' 正文 ', createdAt: 1 }
+  assert.deepEqual(trayFormat.resolveNoticeView(item), { appName: '通知', title: '通知', body: '正文' })
+  const dup = { id: 2, appId: 'a', appName: '微信', title: '你好', body: '你好', createdAt: 1 }
+  assert.deepEqual(trayFormat.resolveNoticeView(dup), { appName: '微信', title: '你好', body: '' })
+})
+
+test('气泡尺寸钳制与 Rust set_notice_size 区间一致', () => {
+  assert.deepEqual(trayFormat.clampNoticeSize(352.4, 86.2), { width: 353, height: 87 })
+  assert.deepEqual(trayFormat.clampNoticeSize(10, 10), { width: 200, height: 40 })
+  assert.deepEqual(trayFormat.clampNoticeSize(5000, 900), { width: 1200, height: 400 })
+  assert.deepEqual(trayFormat.clampNoticeSize(Number.NaN, Number.NaN), { width: 200, height: 40 })
+})
+
+test('勿扰提示、授权行、未读与列表规则', () => {
+  const base = { access: 'allowed', dnd: false, dndSupported: true, items: [] }
+  assert.equal(trayFormat.shouldShowDndHint(base), true)
+  assert.equal(trayFormat.shouldShowDndHint({ ...base, dnd: true }), false)
+  assert.equal(trayFormat.shouldShowDndHint({ ...base, dndSupported: false }), false)
+  assert.equal(trayFormat.shouldShowDndHint({ ...base, access: 'denied' }), false)
+  assert.equal(trayFormat.shouldRequestAccess({ ...base, access: 'unspecified' }), true)
+  assert.equal(trayFormat.shouldRequestAccess({ ...base, access: 'denied' }), true)
+  assert.equal(trayFormat.shouldRequestAccess(base), false)
+  assert.equal(trayFormat.shouldRequestAccess({ ...base, access: 'unavailable' }), false)
+  assert.equal(trayFormat.accessButtonLabel('unspecified'), '允许读取系统通知')
+  assert.equal(trayFormat.accessButtonLabel('denied'), '重新授权读取通知')
+  assert.equal(trayFormat.accessButtonLabel('allowed'), '')
+
+  assert.equal(trayFormat.unreadAfterToast(false), true)
+  assert.equal(trayFormat.unreadAfterToast(true), false)
+  assert.equal(trayFormat.unreadAfterSnapshot(true, 3, false), true)
+  assert.equal(trayFormat.unreadAfterSnapshot(true, 0, false), false)
+  assert.equal(trayFormat.unreadAfterSnapshot(true, 3, true), false)
+  assert.equal(trayFormat.unreadAfterSnapshot(false, 3, false), false)
+
+  const items = [{ id: 1 }, { id: 2 }, { id: 3 }]
+  assert.deepEqual(trayFormat.removeNotificationById(items, 2).map(i => i.id), [1, 3])
+  assert.equal(items.length, 3)
+
+  assert.equal(trayFormat.hiddenEmptyHint(true, true, 0), true)
+  assert.equal(trayFormat.hiddenEmptyHint(false, true, 0), false)
+  assert.equal(trayFormat.hiddenEmptyHint(true, false, 0), false)
+  assert.equal(trayFormat.hiddenEmptyHint(true, true, 2), false)
+  assert.deepEqual(trayFormat.visibleHiddenItems(false, items), [])
+  assert.deepEqual(trayFormat.visibleHiddenItems(true, items).length, 3)
+
+  assert.equal(trayFormat.resolveTrayCaption('  焦点项 ', '悬停项'), '焦点项')
+  assert.equal(trayFormat.resolveTrayCaption('', '悬停项'), '悬停项')
+  assert.equal(trayFormat.resolveTrayCaption('', ''), '')
+  assert.equal(trayFormat.systemGlyphName('sys:network'), 'network')
+  assert.equal(trayFormat.systemGlyphName('sys:volume'), 'volume')
+  assert.equal(trayFormat.systemGlyphName('sys:bluetooth'), 'bluetooth')
+  assert.equal(trayFormat.systemGlyphName('tray:v:abc:0'), 'tray')
+})
+
+/* ============================ systemBayStore 交互 ============================ */
+
+test('systemBayStore：输入法/托盘/隐藏区/通知快照/未读红点与清除动作', async () => {
+  const calls = []
+  const handlers = {}
+  const storeState = reactive({ ui: { panel: null } })
+  const host = {
+    isDesktop: true,
+    async onImeChanged(handler) { handlers.ime = handler; return () => { handlers.ime = null } },
+    async onNotificationsChanged(handler) { handlers.snapshot = handler; return () => { handlers.snapshot = null } },
+    async onNotificationToast(handler) { handlers.toast = handler; return () => { handlers.toast = null } },
+    async getImeStatus() { return { zh: true, language: 'zh' } },
+    async getNotifications() {
+      return { access: 'allowed', dnd: false, dndSupported: true, items: [{ id: 1, appId: 'a', appName: '微信', title: 't', body: 'b', createdAt: 1 }] }
+    },
+    async listTrayItems() {
+      return { items: [{ id: 'tray:v:1', name: '微信', icon: '', kind: 'app', hidden: false, tooltip: '' }], cached: false, autoHideTaskbar: false }
+    },
+    async listHiddenTrayItems(force) {
+      calls.push(['listHidden', force])
+      return { items: [{ id: 'tray:h:1', name: 'OBS', icon: '', kind: 'app', hidden: true, tooltip: '' }], cached: false, autoHideTaskbar: false }
+    },
+    async invokeTrayItem(id) { calls.push(['invoke', id]) },
+    async toggleIme() { calls.push('toggleIme'); return { zh: false, language: 'en' } },
+    async setImeMode(language) { calls.push(['setIme', language]); return { zh: language === 'zh', language } },
+    async refreshNotifications() {
+      return { access: 'allowed', dnd: true, dndSupported: true, items: [{ id: 2, appId: 'b', appName: '钉钉', title: 't2', body: 'b2', createdAt: 2 }] }
+    },
+    async getDndStatus() { return { active: true, supported: true } },
+    async requestNotificationAccess() {
+      calls.push('requestAccess')
+      return { access: 'allowed', dnd: false, dndSupported: true, items: [] }
+    },
+    async openNotificationSettings() { calls.push('openSettings') },
+    async openNotification(id) { calls.push(['open', id]) },
+    async dismissNotification(id) { calls.push(['dismiss', id]) },
+    async clearNotifications() { calls.push('clearAll') },
+  }
+  const mod = loadTs('../src/features/systemBay/systemBayStore.ts', {
+    '@/lib/desktop/desktop': host,
+    '@/store': { state: storeState },
+    './trayFormat': trayFormat,
+  })
+  const { systemBay } = mod
+
+  mod.ensureSystemBayReady()
+  await settle()
+  assert.ok(handlers.ime && handlers.snapshot && handlers.toast)
+  assert.deepEqual(systemBay.ime, { zh: true, language: 'zh' })
+  assert.equal(systemBay.notifications.items.length, 1)
+  assert.equal(systemBay.unread, false)
+
+  // 抽屉关闭时来新通知 → 未读点亮 + 铃铛摆动计数 + 广播气泡事件。
+  const toast = { id: 9, appId: 'wx', appName: '微信', title: '新消息', body: '你好', createdAt: Date.now() }
+  handlers.toast(toast)
+  assert.equal(systemBay.lastToast.id, 9)
+  assert.equal(systemBay.toastSeq, 1)
+  assert.equal(systemBay.unread, true)
+  assert.equal(systemBay.bellPulse, 1)
+
+  // 抽屉已打开时来新通知 → 不点亮未读、不再摆动。
+  storeState.ui.panel = 'tray'
+  await settle()
+  assert.equal(systemBay.unread, false)
+  handlers.toast({ ...toast, id: 10 })
+  assert.equal(systemBay.unread, false)
+  assert.equal(systemBay.bellPulse, 1)
+  assert.equal(systemBay.toastSeq, 2)
+  storeState.ui.panel = null
+
+  // 快照更新：列表清空清除未读，列表非空保持原未读。
+  handlers.toast({ ...toast, id: 11 })
+  assert.equal(systemBay.unread, true)
+  handlers.snapshot({ access: 'allowed', dnd: false, dndSupported: true, items: [{ id: 1, appId: 'a', appName: '微信', title: 't', body: 'b', createdAt: 1 }] })
+  assert.equal(systemBay.unread, true)
+  handlers.snapshot({ access: 'allowed', dnd: false, dndSupported: true, items: [] })
+  assert.equal(systemBay.unread, false)
+
+  // 托盘枚举与隐藏溢出区按需读取。
+  await mod.refreshTray()
+  assert.equal(systemBay.trayLoaded, true)
+  assert.deepEqual(systemBay.trayItems.map(i => i.name), ['微信'])
+  mod.toggleHiddenTray()
+  assert.equal(systemBay.hiddenOpen, true)
+  await settle()
+  assert.deepEqual(calls.filter(c => Array.isArray(c) && c[0] === 'listHidden'), [['listHidden', false]])
+  assert.deepEqual(systemBay.hiddenItems.map(i => i.name), ['OBS'])
+  mod.toggleHiddenTray()
+  assert.equal(systemBay.hiddenOpen, false)
+
+  await mod.invokeTray('tray:v:1')
+  assert.deepEqual(calls.filter(c => Array.isArray(c) && c[0] === 'invoke'), [['invoke', 'tray:v:1']])
+
+  // 输入法切换：直接切换、指定语言（同态不重复调用）、事件回推。
+  await mod.toggleImeMode()
+  assert.deepEqual(systemBay.ime, { zh: false, language: 'en' })
+  handlers.ime({ zh: true, language: 'zh' })
+  assert.deepEqual(systemBay.ime, { zh: true, language: 'zh' })
+  await mod.setImeLanguage('zh')
+  assert.equal(calls.filter(c => Array.isArray(c) && c[0] === 'setIme').length, 0)
+  await mod.setImeLanguage('en')
+  assert.deepEqual(calls.filter(c => Array.isArray(c) && c[0] === 'setIme'), [['setIme', 'en']])
+  assert.equal(systemBay.ime.language, 'en')
+
+  // 通知列表刷新、勿扰刷新、授权、设置入口。
+  await mod.refreshNotificationList()
+  assert.deepEqual(systemBay.notifications.items.map(i => i.id), [2])
+  await mod.refreshDnd()
+  assert.equal(systemBay.notifications.dnd, true)
+  assert.equal(systemBay.notifications.dndSupported, true)
+  await mod.requestNotifyAccess()
+  assert.deepEqual(systemBay.notifications.items, [])
+  mod.openNotifySettings()
+  await settle()
+  assert.ok(calls.includes('requestAccess'))
+  assert.ok(calls.includes('openSettings'))
+
+  // 单条清除 / 打开 / 全部清除：本地乐观移除并调用后端。
+  systemBay.notifications = { ...systemBay.notifications, items: [
+    { id: 21, appId: 'a', appName: 'A', title: 'a', body: '', createdAt: 1 },
+    { id: 22, appId: 'b', appName: 'B', title: 'b', body: '', createdAt: 2 },
+    { id: 23, appId: 'c', appName: 'C', title: 'c', body: '', createdAt: 3 },
+  ] }
+  await mod.dismissNotifyItem(21)
+  assert.deepEqual(systemBay.notifications.items.map(i => i.id), [22, 23])
+  await mod.openNotifyItem(22)
+  assert.deepEqual(systemBay.notifications.items.map(i => i.id), [23])
+  systemBay.unread = true
+  await mod.clearAllNotifyItems()
+  assert.deepEqual(systemBay.notifications.items, [])
+  assert.equal(systemBay.unread, false)
+  assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'dismiss' && c[1] === 21))
+  assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'open' && c[1] === 22))
+  assert.ok(calls.includes('clearAll'))
+  mod.disposeSystemBay()
+})
+
+/* ============================ NoticeBubble 生命周期 ============================ */
+
+test('NoticeBubble：测量上报→显示→4s 自动淡出；悬停暂停、移出 1.5s 收起；连续通知重置计时；点击唤起/清除', async () => {
+  const timers = createTimers()
+  const calls = []
+  let pending = null
+  const host = {
+    async setNoticeSize(width, height) { calls.push(['size', width, height]) },
+    async showNoticeBubble() { calls.push('show') },
+    async hideNoticeBubble() { calls.push('hide') },
+    async takePendingToast() { calls.push('take'); return pending },
+  }
+  const bay = reactive({ lastToast: null, toastSeq: 0 })
+  const storeMock = {
+    systemBay: bay,
+    ensureSystemBayReady() { calls.push('ready') },
+    async openNotifyItem(id) { calls.push(['open', id]) },
+    async dismissNotifyItem(id) { calls.push(['dismiss', id]) },
+  }
+  const NoticeBubble = compileSfc('../src/features/systemBay/NoticeBubble.vue', 'notice-bubble', {
+    '@/lib/desktop/desktop': host,
+    './trayFormat': trayFormat,
+    './systemBayStore': storeMock,
+  }, {
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+  })
+  const root = node('root')
+  const nodes = () => descendants(root)
+  const app = renderer.createApp({ render: () => h(NoticeBubble) })
+  app.mount(root)
+  try {
+    await settle()
+    assert.ok(calls.includes('ready'))
+    assert.ok(calls.includes('take'))
+    assert.equal(nodes().filter(n => hasClass(n, 'sb-notice-root')).length, 0)
+    const show = (id, title) => {
+      bay.lastToast = { id, appId: 'wx', appName: '微信', title, body: `正文${id}`, createdAt: Date.now() }
+      bay.toastSeq += 1
+      return settle()
+    }
+    const noticeRoot = () => nodes().find(n => hasClass(n, 'sb-notice-root'))
+    const card = () => nodes().find(n => hasClass(n, 'sb-notice-card'))
+
+    // 1) 首次通知：测宽高 → 上报 → 显示。
+    await show(1, '第一条')
+    assert.ok(noticeRoot())
+    const sizeCall = calls.find(c => Array.isArray(c) && c[0] === 'size')
+    assert.deepEqual(sizeCall, ['size', 353, 87])
+    assert.ok(calls.includes('show'))
+    assert.ok(textOf(noticeRoot()).includes('微信'))
+    assert.ok(textOf(noticeRoot()).includes('第一条'))
+    assert.ok(textOf(noticeRoot()).includes('正文1'))
+    assert.ok(!classOf(noticeRoot()).includes('is-leaving'))
+
+    // 2) 悬停暂停：3 秒后悬停，再等 10 秒也不收起；移出后 1.5 秒开始淡出，200ms 后隐藏窗口。
+    timers.advance(3000)
+    card().props.onMouseenter()
+    timers.advance(10_000)
+    await settle()
+    assert.ok(noticeRoot())
+    assert.ok(!calls.includes('hide'))
+    card().props.onMouseleave()
+    timers.advance(1499)
+    await settle()
+    assert.ok(!classOf(noticeRoot()).includes('is-leaving'))
+    timers.advance(1)
+    await settle()
+    assert.ok(classOf(noticeRoot()).includes('is-leaving'))
+    assert.ok(!calls.includes('hide'))
+    timers.advance(200)
+    await settle()
+    assert.equal(calls.filter(c => c === 'hide').length, 1)
+    assert.equal(noticeRoot(), undefined)
+
+    // 3) 连续新通知：直接更新内容并重置 4 秒计时，不提前收起。
+    await show(2, '第二条')
+    timers.advance(3000)
+    await show(3, '第三条')
+    assert.ok(textOf(noticeRoot()).includes('第三条'))
+    assert.ok(!textOf(noticeRoot()).includes('第二条'))
+    timers.advance(3999)
+    await settle()
+    assert.ok(!classOf(noticeRoot()).includes('is-leaving'))
+    timers.advance(1)
+    await settle()
+    assert.ok(classOf(noticeRoot()).includes('is-leaving'))
+    timers.advance(200)
+    await settle()
+    assert.equal(noticeRoot(), undefined)
+
+    // 4) 点击整卡：唤起应用并双端清除，立即隐藏。
+    await show(4, '第四条')
+    const hideBefore = calls.filter(c => c === 'hide').length
+    card().props.onClick()
+    await settle()
+    assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'open' && c[1] === 4))
+    assert.equal(calls.filter(c => c === 'hide').length, hideBefore + 1)
+    assert.equal(noticeRoot(), undefined)
+    timers.advance(5000)
+    await settle()
+    assert.equal(calls.filter(c => c === 'hide').length, hideBefore + 1, '点击后不应再触发二次隐藏')
+
+    // 5) 点击 ×：单条清除并立即隐藏。
+    await show(5, '第五条')
+    const closeBtn = nodes().find(n => hasClass(n, 'sb-notice-close'))
+    closeBtn.props.onClick({ stopPropagation() {} })
+    await settle()
+    assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'dismiss' && c[1] === 5))
+    assert.equal(noticeRoot(), undefined)
+  } finally {
+    app.unmount()
+  }
+
+  // 6) 挂载时 take_pending_toast 竞态兜底：待弹通知直接呈现。
+  pending = { id: 6, appId: 'ding', appName: '钉钉', title: '待弹通知', body: '', createdAt: Date.now() }
+  const root2 = node('root')
+  const app2 = renderer.createApp({ render: () => h(NoticeBubble) })
+  app2.mount(root2)
+  try {
+    await settle()
+    const presented = descendants(root2).find(n => hasClass(n, 'sb-notice-root'))
+    assert.ok(presented)
+    assert.ok(textOf(presented).includes('待弹通知'))
+    timers.advance(4000)
+    await settle()
+    assert.ok(classOf(descendants(root2).find(n => hasClass(n, 'sb-notice-root'))).includes('is-leaving'))
+    timers.advance(200)
+    await settle()
+    assert.equal(descendants(root2).find(n => hasClass(n, 'sb-notice-root')), undefined)
+  } finally {
+    app2.unmount()
+  }
+})
+
+/* ============================ TrayDrawer 交互 ============================ */
+
+test('TrayDrawer：时间/输入法/托盘网格/标题行提示/隐藏区/勿扰提示/授权/通知卡片与清除/Esc 与外部点击', async () => {
+  const calls = []
+  const timers = createTimers()
+  const winListeners = {}
+  const docListeners = {}
+  const windowMock = {
+    addEventListener(type, handler) { winListeners[type] = handler },
+    removeEventListener(type, handler) { if (winListeners[type] === handler) delete winListeners[type] },
+  }
+  const documentMock = {
+    addEventListener(type, handler) { docListeners[type] = handler },
+    removeEventListener(type, handler) { if (docListeners[type] === handler) delete docListeners[type] },
+  }
+  const bay = reactive({
+    clockText: '09:41',
+    clockDate: '12月16日 星期三',
+    ime: { zh: true, language: 'zh' },
+    trayItems: [
+      { id: 'tray:v:1', name: '微信', icon: 'data:image/png;base64,AA', kind: 'app', hidden: false, tooltip: '微信' },
+      { id: 'tray:v:2', name: 'Clash Verge', icon: '', kind: 'app', hidden: false, tooltip: '' },
+      { id: 'sys:network', name: '网络', icon: '', kind: 'system', hidden: false, tooltip: '' },
+    ],
+    trayLoaded: true,
+    trayLoading: false,
+    trayCached: false,
+    trayAutoHideTaskbar: false,
+    hiddenItems: [{ id: 'tray:h:1', name: 'OBS', icon: '', kind: 'app', hidden: true, tooltip: '' }],
+    hiddenLoaded: true,
+    hiddenLoading: false,
+    hiddenOpen: false,
+    hiddenCached: false,
+    hiddenAutoHideTaskbar: false,
+    notifications: {
+      access: 'allowed',
+      dnd: false,
+      dndSupported: true,
+      items: [
+        { id: 11, appId: 'wx', appName: '微信', title: '新消息', body: '你好呀', createdAt: Date.now() - 120_000 },
+        { id: 12, appId: 'ding', appName: '钉钉', title: '会议提醒', body: '10 点开会', createdAt: Date.now() - 10_000 },
+      ],
+    },
+    unread: true,
+    bellPulse: 2,
+    lastToast: null,
+    toastSeq: 0,
+  })
+  const storeMock = { closePanel() { calls.push('close') }, state: reactive({ ui: { panel: 'tray' } }) }
+  const bayMock = {
+    systemBay: bay,
+    ensureSystemBayReady() { calls.push('ready') },
+    refreshTray() { calls.push('refreshTray') },
+    refreshNotificationList() { calls.push('refreshNotifications') },
+    refreshDnd() { calls.push('refreshDnd') },
+    toggleHiddenTray() { bay.hiddenOpen = !bay.hiddenOpen; calls.push(['toggleHidden', bay.hiddenOpen]) },
+    invokeTray(id) { calls.push(['invoke', id]) },
+    openNotifyItem(id) { calls.push(['open', id]) },
+    dismissNotifyItem(id) { calls.push(['dismiss', id]) },
+    clearAllNotifyItems() { calls.push('clearAll') },
+    requestNotifyAccess() { calls.push('requestAccess') },
+    openNotifySettings() { calls.push('openSettings') },
+    setImeLanguage(lang) { calls.push(['ime', lang]) },
+  }
+  const TrayDrawer = compileSfc('../src/features/systemBay/TrayDrawer.vue', 'tray-drawer', {
+    '@/store': storeMock,
+    '@/lib/desktop/desktop': {},
+    './trayFormat': trayFormat,
+    './systemBayStore': bayMock,
+  }, {
+    window: windowMock,
+    document: documentMock,
+    setInterval: timers.setInterval,
+    clearInterval: timers.clearInterval,
+  })
+  const root = node('root')
+  const nodes = () => descendants(root)
+  const findText = text => nodes().find(n => n.text === text)
+  const byClass = name => nodes().filter(n => hasClass(n, name))
+  const app = renderer.createApp({ render: () => h(TrayDrawer) })
+  app.mount(root)
+  try {
+    await settle()
+    assert.ok(calls.includes('ready'))
+    assert.ok(calls.includes('refreshTray'))
+    assert.ok(calls.includes('refreshNotifications'))
+    assert.ok(calls.includes('refreshDnd'))
+
+    // 顶区：大号时间 / 日期 / 中英切换。
+    assert.ok(findText('09:41'))
+    assert.ok(findText('12月16日 星期三'))
+    const imeOpts = byClass('sb-ime-opt')
+    assert.equal(imeOpts.length, 2)
+    assert.ok(classOf(imeOpts[0]).includes('active'))
+    imeOpts[1].props.onClick()
+    assert.deepEqual(calls.find(c => Array.isArray(c) && c[0] === 'ime'), ['ime', 'en'])
+
+    // 托盘网格：真实图标优先，无图标用首字/系统矢量图标；不在图标上挂 title，不产生 ::after 浮层标记。
+    const tiles = () => nodes().filter(n => hasClass(n, 'sb-tile'))
+    assert.equal(tiles().length, 3)
+    assert.equal(byClass('sb-app-icon').length, 1)
+    assert.ok(nodes().every(n => n.props.title === undefined))
+    const texts = nodes().map(n => n.text).filter(Boolean)
+    assert.ok(texts.includes('CL'))
+    assert.equal(byClass('sb-glyph').length, 2, '无图标项用首字/系统矢量图标兜底')
+    const glyphSvgs = byClass('sb-glyph').flatMap(descendants).filter(n => n.type === 'svg' && n.props.innerHTML)
+    assert.equal(glyphSvgs.length, 1, '系统项使用内置矢量图标')
+
+    // 悬停 / 键盘聚焦仅在「托盘」右侧固定标题行显示完整名称。
+    const caption = () => {
+      const host = byClass('sb-tray-caption')[0]
+      return host ? textOf(host) : ''
+    }
+    assert.equal(caption(), '')
+    tiles()[0].props.onMouseenter()
+    await settle()
+    assert.equal(caption(), '微信')
+    tiles()[0].props.onMouseleave()
+    await settle()
+    assert.equal(caption(), '')
+    tiles()[1].props.onFocus()
+    await settle()
+    assert.equal(caption(), 'Clash Verge')
+    tiles()[1].props.onBlur()
+    await settle()
+    assert.equal(caption(), '')
+
+    // 点击托盘项调用 invoke_tray_item；⋯ 展开 / 收起隐藏溢出区。
+    tiles()[2].props.onClick()
+    assert.deepEqual(calls.find(c => Array.isArray(c) && c[0] === 'invoke'), ['invoke', 'sys:network'])
+    byClass('sb-more-btn')[0].props.onClick()
+    await settle()
+    assert.deepEqual(calls.find(c => Array.isArray(c) && c[0] === 'toggleHidden'), ['toggleHidden', true])
+    assert.equal(nodes().filter(n => hasClass(n, 'sb-tile-sm')).length, 1)
+    assert.ok(classOf(byClass('sb-hidden-wrap')[0]).includes('open'))
+    byClass('sb-more-btn')[0].props.onClick()
+    await settle()
+
+    // 未开勿扰：极简一行提示 + 去开启；开启勿扰后提示消失。
+    const dndRow = () => nodes().find(n => (n.text || '').includes('未开勿扰'))
+    assert.ok(dndRow())
+    assert.ok(byClass('sb-inline-row').some(row => textOf(row).includes('去开启')))
+    byClass('sb-inline-action').find(btn => textOf(btn) === '去开启').props.onClick()
+    assert.ok(calls.includes('openSettings'))
+    bay.notifications = { ...bay.notifications, dnd: true }
+    await settle()
+    assert.equal(dndRow(), undefined)
+    bay.notifications = { ...bay.notifications, dndSupported: false }
+    await settle()
+    assert.equal(dndRow(), undefined, '系统不支持勿扰检测时不显示提示')
+    bay.notifications = { ...bay.notifications, dnd: false, dndSupported: true }
+    await settle()
+
+    // 通知卡片列表：应用名、标题、正文、相对时间、单条 × 与整卡点击。
+    const noteCards = () => byClass('sb-note')
+    assert.equal(noteCards().length, 2)
+    assert.ok(textOf(noteCards()[0]).includes('微信'))
+    assert.ok(textOf(noteCards()[0]).includes('新消息'))
+    assert.ok(textOf(noteCards()[0]).includes('2分钟前'))
+    assert.ok(textOf(noteCards()[1]).includes('刚刚'))
+    noteCards()[0].props.onClick()
+    assert.deepEqual(calls.find(c => Array.isArray(c) && c[0] === 'open'), ['open', 11])
+    const closeBtn = byClass('sb-note-close')[1]
+    closeBtn.props.onClick({ stopPropagation() {} })
+    assert.deepEqual(calls.find(c => Array.isArray(c) && c[0] === 'dismiss'), ['dismiss', 12])
+    const clearBtn = byClass('sb-clear-all')[0]
+    assert.equal(clearBtn.props.disabled, false)
+    clearBtn.props.onClick()
+    assert.ok(calls.includes('clearAll'))
+
+    // 未授权：仅显示一行授权按钮，不显示勿扰提示。
+    bay.notifications = { access: 'unspecified', dnd: false, dndSupported: true, items: [] }
+    await settle()
+    assert.ok(nodes().some(n => n.text === '尚未授权读取系统通知'))
+    const authBtn = byClass('sb-inline-action').find(btn => textOf(btn) === '允许读取系统通知')
+    assert.ok(authBtn)
+    authBtn.props.onClick()
+    assert.ok(calls.includes('requestAccess'))
+    assert.equal(byClass('sb-tray-caption').length, 1)
+
+    // Esc 与点击抽屉外部关闭。
+    assert.ok(typeof winListeners.keydown === 'function')
+    winListeners.keydown({ key: 'Escape', preventDefault() {} })
+    assert.equal(calls.filter(c => c === 'close').length, 1)
+    assert.ok(typeof docListeners.pointerdown === 'function')
+    docListeners.pointerdown({ target: {} })
+    assert.equal(calls.filter(c => c === 'close').length, 2)
+    // 点击抽屉内部不关闭。
+    docListeners.pointerdown({ target: byClass('sb-drawer')[0] })
+    assert.equal(calls.filter(c => c === 'close').length, 2)
+  } finally {
+    app.unmount()
+  }
+  // 卸载后清理监听与计时器。
+  assert.equal(winListeners.keydown, undefined)
+  assert.equal(docListeners.pointerdown, undefined)
+})
+
+/* ============================ 源码契约回归 ============================ */
+
+test('源码红线：系统舱组件不叠加 ::after 浮层 Tooltip、不写重复 title；设置页为极简开关', () => {
+  const drawer = read('../src/features/systemBay/TrayDrawer.vue')
+  const drawerStyle = drawer.slice(drawer.indexOf('<style'))
+  const drawerTemplate = drawer.slice(drawer.indexOf('<template>'), drawer.indexOf('</template>'))
+  assert.ok(!/::after/.test(drawerStyle), '托盘图标严禁叠加 ::after 浮层 Tooltip')
+  assert.ok(!/\s:title=|\stitle="/.test(drawerTemplate), '托盘项不得使用重复 title 属性')
+  const bar = read('../src/features/island/components/IslandCapsuleBar.vue')
+  assert.ok(bar.includes('sb-bell') && bar.includes('has-unread') && bar.includes('sb-ime'))
+  assert.ok(bar.includes('toggleTrayDrawer') && bar.includes('toggleImeMode'))
+  const settings = read('../src/features/settings/DesktopFeatures.vue')
+  assert.ok(settings.includes('一体式系统舱'))
+  assert.ok(settings.includes('setShowSystemBay'))
+  const layout = read('../src/features/island/composables/useIslandLayout.ts')
+  assert.ok(layout.includes('systemBayLockedWidth'))
+  const main = read('../src/main.ts')
+  assert.ok(main.includes("case 'notice'") && main.includes('NoticeWindow.vue'))
+  const css = read('../src/styles/system-bay.css')
+  for (const theme of ['midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'ink']) {
+    assert.ok(css.includes(`data-theme='${theme}'`) || css.includes(`data-theme="${theme}"`), `缺少主题 ${theme} 的系统舱变量`)
+  }
+})

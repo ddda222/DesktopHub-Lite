@@ -38,6 +38,8 @@ function pickRoot(): { load: RootLoader; shell: string } {
       return { load: () => import('./windows/TranslationWindow.vue'), shell: 'translation' }
     case 'capture':
       return { load: () => import('./windows/CaptureOverlay.vue'), shell: 'capture' }
+    case 'notice':
+      return { load: () => import('./windows/NoticeWindow.vue'), shell: 'notice' }
     default:
       return { load: () => import('./windows/BrowserPreview.vue'), shell: 'browser' }
   }

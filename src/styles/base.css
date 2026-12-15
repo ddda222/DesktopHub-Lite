@@ -43,8 +43,10 @@ body {
  */
 :root[data-shell='bar'],
 :root[data-shell='pop'],
+:root[data-shell='notice'],
 :root[data-shell='bar'] body,
-:root[data-shell='pop'] body {
+:root[data-shell='pop'] body,
+:root[data-shell='notice'] body {
   background: transparent !important;
   box-shadow: none !important;
   border: 0 !important;
@@ -61,7 +63,8 @@ body {
 }
 
 :root[data-shell='bar'] #app,
-:root[data-shell='pop'] #app {
+:root[data-shell='pop'] #app,
+:root[data-shell='notice'] #app {
   display: inline-block;
   height: auto;
   background: transparent;

@@ -5,8 +5,9 @@
 //! - 隐藏溢出区：通过 UIA Invoke 折叠箭头（“显示隐藏的图标”）展开
 //!   `TopLevelWindowForOverflowXamlIsland` 弹窗读取后立即再点一次收起，结果缓存 20 秒；
 //!   任务栏开启「自动隐藏」时打开溢出区会让任务栏闪现，此时不主动展开、只返回已有缓存；
-//! - 图标：UIA 的托盘按钮都属于 explorer.exe，拿不到所属程序路径，因此直接从屏幕
-//!   抓取按钮中心 75% 正方形区域作为图标（缓存），抓取失败返回空串由前端首字兜底；
+//! - 图标：优先按托盘项名称匹配运行中进程/顶层窗口对应的 `.exe`，经 Shell 抽取透明
+//!   原生图标（48px PNG data URL，内存缓存），在任务栏自动隐藏或窗口被遮挡时依然干净；
+//!   匹配不到时回退为抓取按钮中心 75% 正方形屏幕区域（旧方案），仍失败返回空串由前端首字兜底；
 //! - 触发：UIA `InvokePattern.Invoke`（等价左键单击），失败时按名称匹配窗口激活兜底。
 //!   系统快捷项：网络/音量走任务栏按钮 UIA 触发，蓝牙打开系统蓝牙设置页。
 
@@ -176,6 +177,104 @@ pub fn system_items() -> Vec<TrayItem> {
     ]
 }
 
+/// 归一化进程名/托盘名：转小写并去掉空白与标点，仅保留字母/数字/汉字。
+pub fn normalize_exe_key(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// 常见中文托盘名 → 进程名别名表（进程名均为归一化小写）。
+const TRAY_EXE_ALIASES: &[(&str, &[&str])] = &[
+    ("微信", &["weixin", "wechat"]),
+    ("wechat", &["weixin", "wechat"]),
+    ("企业微信", &["wxwork"]),
+    ("钉钉", &["dingtalk"]),
+    ("qq", &["qq"]),
+    ("迅雷", &["thunder"]),
+    ("网易云音乐", &["cloudmusic"]),
+    ("qq音乐", &["qqmusic"]),
+    ("百度网盘", &["baidunetdisk"]),
+    ("夸克", &["quark"]),
+    ("clash verge", &["clashverge"]),
+    ("clash", &["clash", "clashverge", "vergemihomo", "mihomo"]),
+    ("steam", &["steam"]),
+    ("onedrive", &["onedrive"]),
+    ("docker", &["docker desktop", "dockerd"]),
+    ("telegram", &["telegram"]),
+    ("discord", &["discord"]),
+    ("spotify", &["spotify"]),
+    ("bluetooth", &["bluetooth"]),
+    ("蓝牙", &["bluetooth"]),
+    ("nvidia", &["nvcontainer", "nvidia share", "nvsphelper64"]),
+    ("translucenttb", &["translucenttb"]),
+    ("everything", &["everything"]),
+    ("snipaste", &["snipaste"]),
+    ("tim", &["tim"]),
+    ("feishu", &["feishu", "lark"]),
+    ("飞书", &["feishu", "lark"]),
+    ("lark", &["feishu", "lark"]),
+];
+
+/// 强匹配：托盘名归一化后与 `.exe` 词干完全相同，或命中别名表中的进程名。
+pub fn exe_strong_match(tray_name: &str, exe_stem: &str) -> bool {
+    let name = normalize_exe_key(tray_name);
+    let stem = normalize_exe_key(exe_stem);
+    if name.is_empty() || stem.is_empty() {
+        return false;
+    }
+    if name == stem {
+        return true;
+    }
+    for (alias, stems) in TRAY_EXE_ALIASES {
+        if normalize_exe_key(alias) == name {
+            if stems.iter().any(|s| normalize_exe_key(s) == stem) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 综合匹配：强匹配命中，或可见窗口标题包含托盘名（名称至少 2 个字符，避免单字误配）。
+pub fn exe_name_matches(tray_name: &str, exe_stem: &str, window_title: &str) -> bool {
+    if exe_strong_match(tray_name, exe_stem) {
+        return true;
+    }
+    let name = normalize_exe_key(tray_name);
+    let title = normalize_exe_key(window_title);
+    if name.chars().count() < 2 || title.is_empty() {
+        return false;
+    }
+    if title.contains(&name) {
+        return true;
+    }
+    for (alias, stems) in TRAY_EXE_ALIASES {
+        let key = normalize_exe_key(alias);
+        if key == name {
+            let stem = normalize_exe_key(exe_stem);
+            if stems.iter().any(|s| normalize_exe_key(s) == stem) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 清洗托盘项展示名：优先 UIA Name；为空则退回 tooltip 首个非空行；仍为空返回 None（由调用方决定跳过或安全命名）。
+pub fn sanitize_tray_name(name: &str, tooltip: &str) -> Option<String> {
+    let clean = crate::notifications::clean_notification_text(name);
+    if !clean.is_empty() {
+        return Some(clean);
+    }
+    let from_tip = tooltip
+        .split(['\n', '\r'])
+        .map(crate::notifications::clean_notification_text)
+        .find(|line| !line.is_empty());
+    from_tip.filter(|s| !s.is_empty())
+}
+
 // ───────────────────────────── Windows 实现 ─────────────────────────────
 
 #[cfg(windows)]
@@ -201,6 +300,11 @@ mod platform {
         CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
         TreeScope_Descendants, UIA_ButtonControlTypeId, UIA_InvokePatternId,
     };
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowTextLengthW,
@@ -624,6 +728,117 @@ mod platform {
         false
     }
 
+    /// `.exe` 原生透明图标（Shell `IShellItemImageFactory`，48px）→ PNG data URL。
+    pub fn exe_icon_data_url(exe: &str) -> Option<String> {
+        use base64::Engine as _;
+        let png = crate::icons::extract_png(exe, 48).ok()?;
+        if png.is_empty() {
+            return None;
+        }
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
+        Some(format!("data:image/png;base64,{encoded}"))
+    }
+
+    struct ExeScanCtx {
+        needles: Vec<String>,
+        strict: Option<String>,
+        loose: Option<String>,
+    }
+
+    unsafe extern "system" fn exe_scan_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let ctx = &mut *(lparam.0 as *mut ExeScanCtx);
+        let title = window_title(hwnd);
+        if title.is_empty() {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return BOOL(1);
+        }
+        let Some(path) = process_image_path(pid) else { return BOOL(1); };
+        let stem = std::path::Path::new(&path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        for needle in &ctx.needles {
+            if ctx.strict.is_none() && exe_strong_match(needle, &stem) {
+                ctx.strict = Some(path.clone());
+            }
+            if ctx.loose.is_none() && exe_name_matches(needle, &stem, &title) {
+                ctx.loose = Some(path.clone());
+            }
+        }
+        if ctx.strict.is_some() {
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+
+    /// 依据托盘项名称/Tooltip 查找对应运行中进程的 `.exe` 路径：
+    /// 1. 可见顶层窗口（强匹配 exe 词干 / 别名，或窗口标题包含托盘名）；
+    /// 2. Toolhelp 进程快照兜底（后台常驻托盘程序没有可见窗口时按 exe 词干/别名匹配）。
+    pub fn find_exe_for_tray_item(name: &str, tooltip: &str) -> Option<String> {
+        let mut needles: Vec<String> = Vec::new();
+        for raw in [name, tooltip] {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && !needles.iter().any(|n| n == trimmed) {
+                needles.push(trimmed.to_string());
+            }
+        }
+        if needles.is_empty() {
+            return None;
+        }
+        let mut ctx = ExeScanCtx { needles: needles.clone(), strict: None, loose: None };
+        unsafe {
+            let _ = EnumWindows(Some(exe_scan_cb), LPARAM(&mut ctx as *mut ExeScanCtx as isize));
+        }
+        if let Some(path) = ctx.strict.or(ctx.loose) {
+            return Some(path);
+        }
+        // Toolhelp 进程快照兜底（仅强匹配 exe 词干/别名，避免误认）。
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+            let mut entry = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut found: Option<String> = None;
+            if Process32FirstW(snapshot, &mut entry).is_ok() {
+                loop {
+                    let end = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                    let exe_name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                    let stem = exe_name.strip_suffix(".exe").unwrap_or(&exe_name).to_string();
+                    if !stem.is_empty() && needles.iter().any(|n| exe_strong_match(n, &stem)) {
+                        if let Some(path) = process_image_path(entry.th32ProcessID) {
+                            found = Some(path);
+                            break;
+                        }
+                    }
+                    if Process32NextW(snapshot, &mut entry).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snapshot);
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
+    }
+
+    /// 解析单个托盘按钮图标：优先 `.exe` 原生透明图标，失败回退屏幕抓取。
+    pub fn resolve_button_icon(name: &str, tooltip: &str, rect: (i32, i32, i32, i32)) -> Option<String> {
+        find_exe_for_tray_item(name, tooltip)
+            .and_then(|exe| exe_icon_data_url(&exe))
+            .or_else(|| capture_button_icon(rect))
+    }
+
     fn open_uri(uri: &str) -> Result<(), String> {
         let wide: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
@@ -725,10 +940,15 @@ pub fn read_visible_list(state: &TrayState) -> Result<TrayList, String> {
         for (index, button) in buttons.iter().enumerate() {
             let id = tray_item_id(false, &button.name, index);
             let rect = button.rect;
-            let icon = state.icon_for(&id, || platform::capture_button_icon(rect));
+            let icon = state.icon_for(&id, || platform::resolve_button_icon(&button.name, &button.tooltip, rect));
+            let name = match sanitize_tray_name(&button.name, &button.tooltip) {
+                Some(name) => name,
+                None if icon.is_empty() => continue,
+                None => "未命名".to_string(),
+            };
             items.push(TrayItem {
                 id,
-                name: button.name.clone(),
+                name,
                 icon,
                 kind: "app".into(),
                 hidden: false,
@@ -775,10 +995,15 @@ pub fn read_hidden_list(state: &TrayState, force: bool) -> Result<TrayList, Stri
         for (index, button) in buttons.iter().enumerate() {
             let id = tray_item_id(true, &button.name, index);
             let rect = button.rect;
-            let icon = state.icon_for(&id, || platform::capture_button_icon(rect));
+            let icon = state.icon_for(&id, || platform::resolve_button_icon(&button.name, &button.tooltip, rect));
+            let name = match sanitize_tray_name(&button.name, &button.tooltip) {
+                Some(name) => name,
+                None if icon.is_empty() => continue,
+                None => "未命名".to_string(),
+            };
             items.push(TrayItem {
                 id,
-                name: button.name.clone(),
+                name,
                 icon,
                 kind: "app".into(),
                 hidden: true,
@@ -993,5 +1218,22 @@ mod tests {
         let list = TrayList { items: vec![item], cached: false, auto_hide_taskbar: false };
         let json = serde_json::to_string(&list).unwrap();
         assert!(json.contains(r#""autoHideTaskbar":false"#));
+    }
+
+    #[test]
+    fn tray_exe_matching() {
+        assert!(exe_strong_match("微信", "Weixin"));
+        assert!(exe_strong_match("WeChat", "WeChat"));
+        assert!(exe_strong_match("Clash Verge", "clash-verge"));
+        assert!(exe_strong_match("Steam", "steam"));
+        assert!(!exe_strong_match("微信", "explorer"));
+        assert!(exe_name_matches("网易云音乐", "cloudmusic", "网易云音乐"));
+        assert!(exe_name_matches("SomeApp", "unknown", "SomeApp Settings Window"));
+        assert!(!exe_name_matches("微", "explorer", "微信"));
+        assert!(!exe_name_matches("Steam", "explorer", "File Explorer"));
+        assert_eq!(normalize_exe_key("Clash Verge!"), "clashverge");
+        assert_eq!(sanitize_tray_name(" 微信 ", "微信\nWeChat"), Some("微信".to_string()));
+        assert_eq!(sanitize_tray_name("", "  \n  网络连接  \nmore"), Some("网络连接".to_string()));
+        assert_eq!(sanitize_tray_name("", "   "), None);
     }
 }

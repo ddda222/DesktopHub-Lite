@@ -143,6 +143,71 @@ pub fn is_dnd_from_quiet_state(state: i32) -> bool {
     state == 6 // QUNS_QUIET_TIME
 }
 
+/// 从 Win11 CloudStore `windows.data.donotdisturb.quiethourssettings` 的二进制 Data 块中
+/// 提取当前生效的勿扰配置名（形如 `Microsoft.QuietHoursProfile.<Name>`）。
+pub fn quiet_profile_from_cloud_blob(blob: &[u8]) -> Option<String> {
+    // 字符串在二进制块里按 UTF-16LE 存放，起始偏移可能是奇数（前面是变长前缀），
+    // 所以直接在原始字节里按 UTF-16LE 字节序列定位，不能按 2 字节对齐整块解码。
+    let marker = "Microsoft.QuietHoursProfile.";
+    let needle: Vec<u8> = marker
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    let pos = blob.windows(needle.len()).position(|w| w == needle.as_slice())?;
+    let mut idx = pos + needle.len();
+    let mut name = String::new();
+    while idx + 1 < blob.len() {
+        let ch = u16::from_le_bytes([blob[idx], blob[idx + 1]]);
+        if ch > 0x7f || !(ch as u8 as char).is_ascii_alphanumeric() {
+            break;
+        }
+        name.push(ch as u8 as char);
+        idx += 2;
+    }
+    if name.is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+/// 生效的勿扰配置名是否代表「勿扰开启」：`Unrestricted`（不限制）以外均视为勿扰态
+/// （如 `PriorityOnly` / `AlarmsOnly` / 专注会话配置）。
+pub fn is_dnd_profile_name(name: &str) -> bool {
+    !name.is_empty() && !name.eq_ignore_ascii_case("Unrestricted")
+}
+
+/// 联合勿扰判定（任一命中即视为勿扰）：
+/// - `focus_active`：`FocusSessionManager.IsFocusActive`（Win11 勿扰/专注开关）；
+/// - `quiet_state`：`SHQueryUserNotificationState` 返回 `QUNS_QUIET_TIME`；
+/// - `legacy_quiet_enabled`：Win10 `Notifications\Settings\QuietHours\Enabled`；
+/// - `cloud_profile_active`：Win11 CloudStore 生效勿扰配置非 `Unrestricted`。
+/// 普通全屏应用/游戏（`QUNS_BUSY` / `QUNS_PRESENTATION_MODE`）不视为勿扰。
+pub fn is_dnd_active(
+    focus_active: Option<bool>,
+    quiet_state: Option<i32>,
+    legacy_quiet_enabled: Option<u32>,
+    cloud_profile_active: Option<bool>,
+) -> bool {
+    focus_active == Some(true)
+        || quiet_state.map(is_dnd_from_quiet_state).unwrap_or(false)
+        || legacy_quiet_enabled.map(|v| v != 0).unwrap_or(false)
+        || cloud_profile_active == Some(true)
+}
+
+/// 是否存在任意可用的勿扰检测来源（用于 `DndStatus.supported`）。
+pub fn dnd_supported(
+    focus_active: Option<bool>,
+    quiet_state: Option<i32>,
+    legacy_quiet_enabled: Option<u32>,
+    cloud_profile_active: Option<bool>,
+) -> bool {
+    focus_active.is_some()
+        || quiet_state.is_some()
+        || legacy_quiet_enabled.is_some()
+        || cloud_profile_active.is_some()
+}
+
 /// 判断 AUMID 是否可能属于给定 exe 路径：比较去扩展名的进程名与 AUMID 的包名/应用段。
 pub fn aumid_matches_exe(aumid: &str, exe_path: &str) -> bool {
     let stem = std::path::Path::new(exe_path)
@@ -225,6 +290,10 @@ mod platform {
     use windows::Win32::UI::Shell::{
         IApplicationActivationManager, ShellExecuteW, SHQueryUserNotificationState,
         ApplicationActivationManager, ACTIVATEOPTIONS,
+    };
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
@@ -358,21 +427,122 @@ mod platform {
         Ok(items)
     }
 
-    /// 勿扰检测：优先 `Windows.UI.Shell.FocusSessionManager`，失败时退回 `SHQueryUserNotificationState`。
-    pub fn query_dnd() -> DndStatus {
-        if let Ok(manager) = FocusSessionManager::GetDefault() {
-            let supported = FocusSessionManager::IsSupported().unwrap_or(true);
-            if supported {
-                if let Ok(active) = manager.IsFocusActive() {
-                    return DndStatus { active, supported: true };
-                }
-            } else {
-                return DndStatus { active: false, supported: false };
+    fn reg_read_dword(subkey: &str, value: &str) -> Option<u32> {
+        let mut data: u32 = 0;
+        let mut len: u32 = 4;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &windows::core::HSTRING::from(subkey),
+                &windows::core::HSTRING::from(value),
+                RRF_RT_REG_DWORD,
+                None,
+                Some(&mut data as *mut u32 as *mut std::ffi::c_void),
+                Some(&mut len),
+            )
+        };
+        if status.0 == 0 && len >= 4 {
+            Some(data)
+        } else {
+            None
+        }
+    }
+
+    fn reg_read_binary(subkey: &str, value: &str) -> Option<Vec<u8>> {
+        let sub = windows::core::HSTRING::from(subkey);
+        let val = windows::core::HSTRING::from(value);
+        let mut len: u32 = 0;
+        let query = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &sub,
+                &val,
+                RRF_RT_REG_BINARY,
+                None,
+                None,
+                Some(&mut len),
+            )
+        };
+        if query.0 != 0 || len == 0 || len > 64 * 1024 {
+            return None;
+        }
+        let mut buf = vec![0u8; len as usize];
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &sub,
+                &val,
+                RRF_RT_REG_BINARY,
+                None,
+                Some(buf.as_mut_ptr() as *mut std::ffi::c_void),
+                Some(&mut len),
+            )
+        };
+        if status.0 == 0 {
+            buf.truncate(len as usize);
+            Some(buf)
+        } else {
+            None
+        }
+    }
+
+    /// Win11 CloudStore：读取当前生效的勿扰配置（`...$windows.data.donotdisturb.quiethourssettings`）。
+    /// 通过枚举 `Current` 下的子键匹配后缀，避免硬编码系统 GUID；读取失败返回 `None`。
+    fn cloud_quiet_profile_active() -> Option<bool> {
+        const BASE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current";
+        const SUFFIX: &str = "$windows.data.donotdisturb.quiethourssettings";
+        let mut root = HKEY::default();
+        let base = windows::core::HSTRING::from(BASE);
+        if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &base, Some(0), KEY_READ, &mut root) }.is_err() {
+            return None;
+        }
+        let mut found: Option<String> = None;
+        let mut index: u32 = 0;
+        loop {
+            let mut buf = [0u16; 256];
+            let mut len = buf.len() as u32;
+            let res = unsafe {
+                RegEnumKeyExW(root, index, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len, None, None, None, None)
+            };
+            if res.0 != 0 {
+                break;
+            }
+            index += 1;
+            let name = String::from_utf16_lossy(&buf[..len as usize]);
+            if name.ends_with(SUFFIX) {
+                found = Some(name);
+                break;
             }
         }
-        match unsafe { SHQueryUserNotificationState() } {
-            Ok(state) => DndStatus { active: is_dnd_from_quiet_state(state.0), supported: false },
-            Err(_) => DndStatus { active: false, supported: false },
+        let _ = unsafe { RegCloseKey(root) };
+        let parent = found?;
+        let data_key = format!("{BASE}\\{parent}\\windows.data.donotdisturb.quiethourssettings");
+        let blob = reg_read_binary(&data_key, "Data")?;
+        let profile = quiet_profile_from_cloud_blob(&blob)?;
+        Some(is_dnd_profile_name(&profile))
+    }
+
+    /// 勿扰联合检测：FocusSessionManager（Win11 勿扰/专注开关）+ SHQueryUserNotificationState
+    /// + Win10 QuietHours 注册表 + Win11 CloudStore 生效勿扰配置，任一命中即返回 true。
+    pub fn query_dnd() -> DndStatus {
+        let focus_active = FocusSessionManager::GetDefault()
+            .ok()
+            .and_then(|manager| {
+                if FocusSessionManager::IsSupported().unwrap_or(true) {
+                    manager.IsFocusActive().ok()
+                } else {
+                    None
+                }
+            });
+        let quiet_state = unsafe { SHQueryUserNotificationState() }.ok().map(|s| s.0);
+        let legacy_quiet = reg_read_dword(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\QuietHours",
+            "Enabled",
+        );
+        let cloud_active = cloud_quiet_profile_active();
+        DndStatus {
+            active: is_dnd_active(focus_active, quiet_state, legacy_quiet, cloud_active),
+            supported: dnd_supported(focus_active, quiet_state, legacy_quiet, cloud_active),
         }
     }
 
@@ -950,5 +1120,36 @@ mod tests {
         assert!(json.contains(r#""appName":"Ab""#));
         assert!(json.contains(r#""createdAt":42"#));
         assert!(json.contains(r#""dndSupported":true"#));
+    }
+
+    #[test]
+    fn cloud_quiet_profile_parsing() {
+        // 真实本机样本（关闭勿扰时生效配置为 Unrestricted）
+        let hex = "434201000a0201002a0699a191d4062a2b0e5e43420100c20a01d214284d006900630072006f0073006f00660074002e005100750069006500740048006f00750072007300500072006f00660069006c0065002e0055006e007200650073007400720069006300740065006400ca280000000000";
+        let bytes: Vec<u8> = (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap())
+            .collect();
+        let profile = quiet_profile_from_cloud_blob(&bytes).expect("应解析出生效配置名");
+        assert_eq!(profile, "Unrestricted");
+        assert!(!is_dnd_profile_name(&profile));
+        assert!(is_dnd_profile_name("PriorityOnly"));
+        assert!(is_dnd_profile_name("AlarmsOnly"));
+        assert!(!is_dnd_profile_name(""));
+        assert_eq!(quiet_profile_from_cloud_blob(&[0u8; 8]), None);
+    }
+
+    #[test]
+    fn dnd_combined_signals() {
+        assert!(!is_dnd_active(Some(false), Some(1), Some(0), Some(false)));
+        assert!(!is_dnd_active(None, None, None, None));
+        assert!(is_dnd_active(Some(true), Some(1), Some(0), Some(false)));
+        assert!(is_dnd_active(Some(false), Some(6), Some(0), Some(false)));
+        assert!(is_dnd_active(Some(false), Some(4), Some(1), Some(false)));
+        assert!(is_dnd_active(Some(false), Some(2), Some(0), Some(true)));
+        // 普通全屏/演示态不误判为勿扰
+        assert!(!is_dnd_active(Some(false), Some(2), Some(0), Some(false)));
+        assert!(!is_dnd_active(Some(false), Some(4), Some(0), Some(false)));
+        assert!(dnd_supported(None, Some(1), None, None));
+        assert!(!dnd_supported(None, None, None, None));
     }
 }
