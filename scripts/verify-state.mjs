@@ -2449,6 +2449,10 @@ await test('阶段三：控制台内嵌本地端口哨兵筛选、地址构建�
   const sentinelVue = fs.readFileSync(new URL('../src/features/pack/PortSentinel.vue', import.meta.url), 'utf8')
   assert.ok(sentinelVue.includes('list_listening_ports') && sentinelVue.includes('kill_port_process'), 'PortSentinel 应接入扫描与安全结束命令')
   assert.ok(sentinelVue.includes('确认结束') && sentinelVue.includes('item.protected'), 'PortSentinel 应具备行内轻确认与受保护进程禁杀防护')
+  assert.ok(sentinelVue.includes('requiresElevation') && sentinelVue.includes('管理员授权'), 'PortSentinel 应对需要提权的后台服务给出管理员授权提示')
+  assert.ok(sentinelVue.includes('confirmKillFromSlider') && sentinelVue.includes(':on-confirm="confirmKillFromSlider"'), '流晶滑动确认应透传结束结果，失败时不误显示已结束')
+  assert.ok(sentinelVue.includes("'error', 6000") && sentinelVue.includes('await refreshPorts()'), '结束失败应在原面板内保留原因并刷新列表')
+  assert.ok(p.MOCK_LISTENING_PORTS.every(item => item.requiresElevation === false), '模拟数据应显式携带 requiresElevation 字段')
 })
 
 await test('阶段四：周期汇报便利贴周期计算、汇报格式化、历史筛选与独立钉屏窗契约', () => {

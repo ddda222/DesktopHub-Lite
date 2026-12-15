@@ -44,12 +44,14 @@ watchEffect(() => {
   emit('summary', devOnly.value ? `${devCount.value} 个开发服务` : `${entries.value.length} 个监听端口`)
 })
 
-function setInlineStatus(text: string, tone: 'info' | 'error' = 'info'): void {
+function setInlineStatus(text: string, tone: 'info' | 'error' = 'info', ttlMs = 3600): void {
   inlineStatus.value = { text, tone }
   clearTimeout(statusTimer)
-  statusTimer = setTimeout(() => {
-    inlineStatus.value = null
-  }, 3600)
+  if (ttlMs > 0) {
+    statusTimer = setTimeout(() => {
+      inlineStatus.value = null
+    }, ttlMs)
+  }
 }
 
 async function refreshPorts(): Promise<void> {
@@ -130,31 +132,56 @@ function requestKill(entry: ListeningPortEntry): void {
   confirmKillPid.value = confirmKillPid.value === entry.pid ? null : entry.pid
 }
 
-async function confirmKill(entry: ListeningPortEntry): Promise<void> {
-  if (killingPid.value !== null) return
+async function confirmKill(entry: ListeningPortEntry): Promise<boolean> {
+  if (killingPid.value !== null) return false
   killingPid.value = entry.pid
   confirmKillPid.value = null
+  let ok = false
   try {
     if (!isDesktop) {
       entries.value = entries.value.filter(item => item.pid !== entry.pid)
       setInlineStatus(`已模拟结束 ${entry.processName}（PID ${entry.pid}）`)
-      return
+      ok = true
+      return ok
     }
-    const msg = await invokeHost<string>('kill_port_process', {
-      pid: entry.pid,
-      expectedProcessName: entry.processName
-    })
-    if (!disposed) {
-      setInlineStatus(msg)
-      await refreshPorts()
+    const label = `${entry.processName}（PID ${entry.pid}）`
+    // 高权限 / 跨账户目标会触发系统管理员授权（UAC），先提示正在等待授权
+    setInlineStatus(
+      entry.requiresElevation ? `正在请求管理员授权结束 ${label}…` : `正在结束 ${label}…`,
+      'info',
+      0
+    )
+    try {
+      const msg = await invokeHost<string>('kill_port_process', {
+        pid: entry.pid,
+        expectedProcessName: entry.processName
+      })
+      ok = true
+      if (!disposed) {
+        setInlineStatus(msg || `已结束 ${label}`)
+        await refreshPorts()
+      }
+    } catch (error) {
+      if (!disposed) {
+        // 失败也刷新列表（目标可能已自行退出），并在原面板内保留失败原因
+        await refreshPorts()
+        if (!disposed) {
+          setInlineStatus(error instanceof Error ? error.message : String(error), 'error', 6000)
+        }
+      }
     }
-  } catch (error) {
-    if (!disposed) {
-      setInlineStatus(error instanceof Error ? error.message : String(error), 'error')
-    }
+    return ok
   } finally {
     if (!disposed) killingPid.value = null
   }
+}
+
+/** 流晶主题滑动确认：失败时抛出，让滑条复位而不是误显示「已结束」。 */
+async function confirmKillFromSlider(): Promise<void> {
+  const entry = confirmKillEntry.value
+  if (!entry) return
+  const ok = await confirmKill(entry)
+  if (!ok) throw new Error('kill failed')
 }
 
 onMounted(() => {
@@ -265,6 +292,11 @@ onBeforeUnmount(() => {
               <span class="proc-meta tnum">PID {{ item.pid }}</span>
               <span class="proc-meta tnum">{{ formatMemoryMb(item.memoryMb) }}</span>
               <span v-if="item.protected" class="prot-tag" title="系统核心进程受保护，禁止误杀">系统</span>
+              <span
+                v-else-if="item.requiresElevation"
+                class="prot-tag is-admin"
+                title="当前为普通权限，结束后台服务进程时会请求管理员授权"
+              >需授权</span>
             </div>
             <p class="proc-cmd" :title="item.commandLine || `${item.addr}:${item.port}`">
               {{ item.commandLine || `${item.addr}:${item.port}` }}
@@ -314,8 +346,8 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="op-icon op-kill"
-              :disabled="item.protected || killingPid === item.pid"
-              :title="item.protected ? '系统核心进程受保护，不允许结束' : `结束进程 ${item.processName} (PID ${item.pid})`"
+              :disabled="killingPid === item.pid"
+              :title="item.protected ? '系统核心进程受保护，不允许结束' : item.requiresElevation ? `结束进程 ${item.processName} (PID ${item.pid})，需要管理员授权` : `结束进程 ${item.processName} (PID ${item.pid})`"
               :aria-label="item.protected ? '受保护系统进程' : `结束进程 ${item.processName}`"
               @click="requestKill(item)"
             >
@@ -337,7 +369,7 @@ onBeforeUnmount(() => {
         pending-label="结束中"
         success-label="已结束"
         :disabled="killingPid === confirmKillEntry.pid"
-        :on-confirm="() => confirmKill(confirmKillEntry!)"
+        :on-confirm="confirmKillFromSlider"
       />
       <button
         type="button"
@@ -613,6 +645,11 @@ onBeforeUnmount(() => {
   color: var(--text-3);
   font-size: 11px;
   font-weight: 600;
+}
+
+.prot-tag.is-admin {
+  background: var(--warning-weak, var(--fill-2));
+  color: var(--warning, #b45309);
 }
 
 .proc-cmd {

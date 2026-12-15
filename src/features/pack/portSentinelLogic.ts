@@ -10,6 +10,8 @@ export interface ListeningPortEntry {
   commandLine: string
   isDevLikely: boolean
   protected: boolean
+  /** 当前权限无法直接结束（如其他账户的 SYSTEM 服务），点击结束时将请求管理员授权 */
+  requiresElevation: boolean
 }
 
 export const MOCK_LISTENING_PORTS: ListeningPortEntry[] = [
@@ -21,7 +23,8 @@ export const MOCK_LISTENING_PORTS: ListeningPortEntry[] = [
     memoryMb: 126.4,
     commandLine: 'node.exe ./node_modules/vite/bin/vite.js --port 4317',
     isDevLikely: true,
-    protected: false
+    protected: false,
+    requiresElevation: false
   },
   {
     port: 8080,
@@ -31,7 +34,8 @@ export const MOCK_LISTENING_PORTS: ListeningPortEntry[] = [
     memoryMb: 74.2,
     commandLine: 'python.exe -m uvicorn app.main:app --reload --port 8080',
     isDevLikely: true,
-    protected: false
+    protected: false,
+    requiresElevation: false
   },
   {
     port: 135,
@@ -41,7 +45,8 @@ export const MOCK_LISTENING_PORTS: ListeningPortEntry[] = [
     memoryMb: 19.5,
     commandLine: 'C:\\Windows\\system32\\svchost.exe -k rpcss',
     isDevLikely: false,
-    protected: true
+    protected: true,
+    requiresElevation: false
   }
 ]
 
