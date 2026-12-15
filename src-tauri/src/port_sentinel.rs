@@ -22,6 +22,9 @@ pub struct ListeningPortEntry {
     pub command_line: String,
     pub is_dev_likely: bool,
     pub protected: bool,
+    /// 当前权限无法直接结束该进程（如其他账户的 SYSTEM 服务），结束时会触发管理员授权。
+    #[serde(default)]
+    pub requires_elevation: bool,
 }
 
 /// 解析 `netstat -ano -p TCP` 得到的原始监听行。
@@ -174,12 +177,26 @@ pub fn verify_expected_process_name(
     else {
         return Ok(());
     };
+    if is_placeholder_process_name(expected) {
+        // 扫描时未取到进程名（tasklist/WMI 缺失）产生的占位名不可用于防 PID 复用比较。
+        return Ok(());
+    }
     if !process_names_match(actual_name, expected) {
         return Err(format!(
             "PID {pid} 当前进程为 {actual_name}，与扫描记录的 {expected} 不一致（PID 可能已被系统复用），已取消结束操作，请刷新列表后重试"
         ));
     }
     Ok(())
+}
+
+/// 扫描阶段在拿不到进程名时会回退为 `PID {pid}` 占位名，这类占位名不代表真实进程身份。
+pub fn is_placeholder_process_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    let Some(rest) = trimmed.get(..4).filter(|head| head.eq_ignore_ascii_case("pid ")) else {
+        return false;
+    };
+    let digits = trimmed[rest.len()..].trim();
+    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
 }
 
 /// 判断给定 PID 或进程名是否属于禁止误杀的系统核心进程 / 本应用自身进程。
@@ -425,6 +442,21 @@ fn addr_priority(addr: &str) -> u8 {
     }
 }
 
+/// 判断某监听进程是否需要管理员权限才能结束（受保护进程不提示）。
+fn entry_requires_elevation(pid: u32, protected: bool, self_pid: u32) -> bool {
+    if protected || pid == 0 || pid == self_pid {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        !win32_kill::can_terminate_directly(pid)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// 合并监听套接字与进程元数据：按 `(port, pid)` 去重，标注开发服务与系统保护态，并按开发服务优先 + 端口升序排列。
 pub fn build_listening_port_entries(
     sockets: Vec<RawListeningSocket>,
@@ -463,6 +495,7 @@ pub fn build_listening_port_entries(
             let protected = is_protected_process(sock.pid, &process_name, self_pid);
             let is_dev_likely =
                 is_dev_likely_process(sock.port, &process_name, &command_line, protected);
+            let requires_elevation = entry_requires_elevation(sock.pid, protected, self_pid);
             ListeningPortEntry {
                 port: sock.port,
                 addr: sock.addr,
@@ -472,6 +505,7 @@ pub fn build_listening_port_entries(
                 command_line,
                 is_dev_likely,
                 protected,
+                requires_elevation,
             }
         })
         .collect();
@@ -603,6 +637,229 @@ fn lookup_process_name_by_pid(pid: u32) -> Option<String> {
     parse_tasklist_csv(&out.text).remove(&pid).map(|m| m.name)
 }
 
+/// 结束高权限 / 跨账户进程所需的 Win32 补充能力：
+/// - 直接 `TerminateProcess`：同用户普通/高完整性进程，不依赖 taskkill 内部申请的权限组合；
+/// - 必要时经 UAC「runas」以管理员身份运行 `taskkill /PID /T /F`（隐藏控制台，仅针对已核验的单个 PID 树）。
+#[cfg(windows)]
+mod win32_kill {
+    use std::{os::windows::ffi::OsStrExt, time::Duration};
+
+    use windows::{
+        core::{w, PCWSTR},
+        Win32::{
+            Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
+            System::Threading::{
+                GetExitCodeProcess, OpenProcess, TerminateProcess, WaitForSingleObject,
+                PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+            },
+            UI::Shell::{
+                IsUserAnAdmin, ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS,
+                SHELLEXECUTEINFOW,
+            },
+            UI::WindowsAndMessaging::SW_HIDE,
+        },
+    };
+
+    use super::system32_exe;
+
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    const ERROR_CANCELLED: u32 = 1223;
+
+    fn error_code(error: &windows::core::Error) -> u32 {
+        (error.code().0 as u32) & 0xFFFF
+    }
+
+    fn close(handle: HANDLE) {
+        if !handle.0.is_null() {
+            let _ = unsafe { CloseHandle(handle) };
+        }
+    }
+
+    /// 打开「仅等待退出」句柄：目标退出后等待立即返回，之后即使 PID 被复用也不会误判为已结束。
+    pub(super) fn open_exit_watch(pid: u32) -> Option<HANDLE> {
+        match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+            Ok(handle) if !handle.0.is_null() => Some(handle),
+            Ok(handle) => {
+                close(handle);
+                None
+            }
+            Err(_) => None,
+        }
+    }
+
+    pub(super) fn close_exit_watch(handle: Option<HANDLE>) {
+        if let Some(handle) = handle {
+            close(handle);
+        }
+    }
+
+    /// 等待目标退出（最多 `timeout`）。
+    pub(super) fn wait_exit(handle: HANDLE, timeout: Duration) -> bool {
+        let millis = timeout.as_millis().clamp(1, 30_000) as u32;
+        unsafe { WaitForSingleObject(handle, millis) == WAIT_OBJECT_0 }
+    }
+
+    /// 当前权限能否直接打开目标进程并结束（用于扫描时预判是否需要在界面提示「需授权」）。
+    pub(super) fn can_terminate_directly(pid: u32) -> bool {
+        match unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) } {
+            Ok(handle) => {
+                close(handle);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    #[derive(Debug)]
+    pub(super) enum DirectKill {
+        Killed,
+        AlreadyGone,
+        AccessDenied,
+        Failed(String),
+    }
+
+    /// 直接 `OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE)` + `TerminateProcess`，并等待退出确认。
+    pub(super) fn terminate_directly(pid: u32, wait: Duration) -> DirectKill {
+        let handle = match unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) }
+        {
+            Ok(handle) if !handle.0.is_null() => handle,
+            Ok(handle) => {
+                close(handle);
+                return DirectKill::Failed("打开进程失败".into());
+            }
+            Err(error) => {
+                return match error_code(&error) {
+                    ERROR_ACCESS_DENIED => DirectKill::AccessDenied,
+                    ERROR_INVALID_PARAMETER => DirectKill::AlreadyGone,
+                    code => DirectKill::Failed(format!("打开进程失败（Win32 错误码 {code}）")),
+                };
+            }
+        };
+        if let Err(error) = unsafe { TerminateProcess(handle, 1) } {
+            let code = error_code(&error);
+            close(handle);
+            return match code {
+                ERROR_ACCESS_DENIED => DirectKill::AccessDenied,
+                ERROR_INVALID_PARAMETER => DirectKill::AlreadyGone,
+                _ => DirectKill::Failed(format!("TerminateProcess 失败（Win32 错误码 {code}）")),
+            };
+        }
+        let exited = wait_exit(handle, wait);
+        close(handle);
+        if exited {
+            DirectKill::Killed
+        } else {
+            DirectKill::Failed("已发送结束请求，但进程未在预期时间内退出".into())
+        }
+    }
+
+    /// 当前应用是否已以管理员身份运行（已提权则无需再走 UAC）。
+    pub(super) fn is_current_process_elevated() -> bool {
+        unsafe { IsUserAnAdmin().as_bool() }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum ElevatedKill {
+        Finished { code: u32 },
+        TimedOut,
+    }
+
+    /// 经 UAC「runas」以管理员身份运行 `taskkill /PID {pid} /T /F`（隐藏控制台，只结束这一个 PID 树）。
+    pub(super) fn run_elevated_taskkill(pid: u32, wait: Duration) -> Result<ElevatedKill, String> {
+        let _com =
+            crate::icons::ComGuard::new().map_err(|_| "无法准备用户授权环境".to_string())?;
+        let exe = system32_exe("taskkill.exe");
+        let exe_wide: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        let params = format!("/PID {pid} /T /F");
+        let params_wide: Vec<u16> = params.encode_utf16().chain(Some(0)).collect();
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("runas"),
+            lpFile: PCWSTR(exe_wide.as_ptr()),
+            lpParameters: PCWSTR(params_wide.as_ptr()),
+            nShow: SW_HIDE.0,
+            ..Default::default()
+        };
+        if let Err(error) = unsafe { ShellExecuteExW(&mut info) } {
+            let code = error_code(&error);
+            return Err(match code {
+                ERROR_CANCELLED => "需要管理员授权，已取消授权请求".into(),
+                ERROR_ACCESS_DENIED => "管理员授权被拒绝".into(),
+                _ => format!("无法请求管理员授权（Win32 错误码 {code}）"),
+            });
+        }
+        if info.hProcess.0.is_null() {
+            return Ok(ElevatedKill::Finished { code: 0 });
+        }
+        let millis = wait.as_millis().clamp(1, 120_000) as u32;
+        let waited = unsafe { WaitForSingleObject(info.hProcess, millis) };
+        let mut exit_code: u32 = u32::MAX;
+        if waited == WAIT_OBJECT_0 {
+            let _ = unsafe { GetExitCodeProcess(info.hProcess, &mut exit_code) };
+        }
+        close(info.hProcess);
+        if waited != WAIT_OBJECT_0 {
+            return Ok(ElevatedKill::TimedOut);
+        }
+        Ok(ElevatedKill::Finished { code: exit_code })
+    }
+}
+
+/// 确认目标进程已真正退出：优先用退出监视句柄等待；拿不到句柄（如系统服务）时轮询进程表。
+#[cfg(windows)]
+fn wait_until_gone(
+    watch: &mut Option<windows::Win32::Foundation::HANDLE>,
+    pid: u32,
+    timeout: Duration,
+) -> bool {
+    if let Some(handle) = *watch {
+        if win32_kill::wait_exit(handle, timeout) {
+            win32_kill::close_exit_watch(watch.take());
+            return true;
+        }
+        return lookup_process_name_by_pid(pid).is_none();
+    }
+    let started = std::time::Instant::now();
+    loop {
+        if lookup_process_name_by_pid(pid).is_none() {
+            return true;
+        }
+        if started.elapsed() >= timeout {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(120));
+    }
+}
+
+#[cfg(windows)]
+fn finish_kill_success(
+    process_name: &str,
+    pid: u32,
+    watch: &mut Option<windows::Win32::Foundation::HANDLE>,
+) -> String {
+    win32_kill::close_exit_watch(watch.take());
+    crate::log_info!("端口哨兵已结束进程：{process_name}（PID {pid}）");
+    format!("已结束 {process_name}（PID {pid}）")
+}
+
+/// 把 `taskkill` 的多行本地化输出压成单行短句，便于在原面板内展示。
+fn compact_error_text(raw: &str) -> String {
+    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut limited: String = collapsed.chars().take(180).collect();
+    if collapsed.chars().count() > 180 {
+        limited.push('…');
+    }
+    limited
+}
+
+/// 识别 `taskkill` 的拒绝访问输出（中英文系统）。
+fn is_access_denied_text(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    text.contains("拒绝访问") || lower.contains("access is denied") || lower.contains("access denied")
+}
+
 #[cfg(windows)]
 fn kill_port_process_sync(
     pid: u32,
@@ -620,26 +877,89 @@ fn kill_port_process_sync(
     check_kill_guard(pid, &process_name, self_pid)?;
     verify_expected_process_name(pid, &process_name, expected_process_name)?;
 
+    let mut watch = win32_kill::open_exit_watch(pid);
+    let mut failure_notes: Vec<String> = Vec::new();
+    let mut access_denied = false;
+
+    // 1) 常规路径：taskkill /PID /T /F（顺带清理子进程树）。
     let taskkill = system32_exe("taskkill.exe");
     let args = vec!["/PID".into(), pid.to_string(), "/T".into(), "/F".into()];
-    let out = exec::capture(
+    match exec::capture(
         &taskkill,
         &args,
         None,
         exec::Options::quiet(Duration::from_secs(5)),
-    )
-    .map_err(|e| format!("结束进程失败：{}", e.text()))?;
-
-    if out.code != 0 {
-        let detail = out.text.trim();
-        if detail.is_empty() {
-            return Err(format!("无法结束进程 {process_name}（PID {pid}），可能需要管理员权限"));
+    ) {
+        Ok(out) if out.code == 0 => {
+            if wait_until_gone(&mut watch, pid, Duration::from_secs(2)) {
+                return Ok(finish_kill_success(&process_name, pid, &mut watch));
+            }
+            failure_notes.push("taskkill 返回成功但进程仍未退出".into());
         }
-        return Err(format!("无法结束进程 {process_name}（PID {pid}）：{detail}"));
+        Ok(out) => {
+            if is_access_denied_text(&out.text) {
+                access_denied = true;
+            } else {
+                let detail = compact_error_text(&out.text);
+                failure_notes.push(if detail.is_empty() {
+                    "taskkill 未能结束进程".into()
+                } else {
+                    format!("taskkill 未能结束进程：{detail}")
+                });
+            }
+            if lookup_process_name_by_pid(pid).is_none() {
+                win32_kill::close_exit_watch(watch.take());
+                return Ok(format!("{process_name}（PID {pid}）已退出"));
+            }
+        }
+        Err(error) => failure_notes.push(format!("taskkill 未能完成：{}", error.text())),
     }
 
-    crate::log_info!("端口哨兵已结束进程：{process_name}（PID {pid}）");
-    Ok(format!("已结束 {process_name}（PID {pid}）"))
+    // 2) 直接 Win32 TerminateProcess：同用户高完整性进程可能被 taskkill 的权限组合挡住，直接结束可绕过。
+    match win32_kill::terminate_directly(pid, Duration::from_secs(3)) {
+        win32_kill::DirectKill::Killed => {
+            return Ok(finish_kill_success(&process_name, pid, &mut watch));
+        }
+        win32_kill::DirectKill::AlreadyGone => {
+            win32_kill::close_exit_watch(watch.take());
+            return Ok(format!("{process_name}（PID {pid}）已退出"));
+        }
+        win32_kill::DirectKill::AccessDenied => access_denied = true,
+        win32_kill::DirectKill::Failed(note) => failure_notes.push(note),
+    }
+
+    // 3) 普通权限不足（其他账户的 SYSTEM 服务等）：经 UAC 以管理员身份再次执行 taskkill。
+    if access_denied && !win32_kill::is_current_process_elevated() {
+        match win32_kill::run_elevated_taskkill(pid, Duration::from_secs(45)) {
+            Ok(win32_kill::ElevatedKill::Finished { code: 0 }) => {
+                if wait_until_gone(&mut watch, pid, Duration::from_secs(3)) {
+                    return Ok(finish_kill_success(&process_name, pid, &mut watch));
+                }
+                failure_notes.push("管理员权限下进程仍未退出".into());
+            }
+            // taskkill 退出码 128：进程已不存在。
+            Ok(win32_kill::ElevatedKill::Finished { code: 128 }) => {
+                win32_kill::close_exit_watch(watch.take());
+                return Ok(format!("{process_name}（PID {pid}）已退出"));
+            }
+            Ok(win32_kill::ElevatedKill::Finished { code }) => {
+                failure_notes
+                    .push(format!("管理员权限下仍无法结束进程（taskkill 退出码 {code}）"));
+            }
+            Ok(win32_kill::ElevatedKill::TimedOut) => {
+                failure_notes.push("等待管理员授权或结束操作超时".into());
+            }
+            Err(reason) => failure_notes.push(reason),
+        }
+    }
+
+    win32_kill::close_exit_watch(watch.take());
+    let reason = if failure_notes.is_empty() {
+        "权限不足，需要管理员授权（目标可能属于其他账户或系统服务）".into()
+    } else {
+        failure_notes.join("；")
+    };
+    Err(format!("无法结束进程 {process_name}（PID {pid}）：{reason}"))
 }
 
 #[cfg(not(windows))]
@@ -816,5 +1136,43 @@ Active Connections
         // PID 复用为其他进程时必须拒绝强杀并给出中文安全提示
         let err = verify_expected_process_name(12345, "postgres.exe", Some("node.exe")).unwrap_err();
         assert!(err.contains("postgres.exe") && err.contains("node.exe") && err.contains("复用"));
+    }
+
+    #[test]
+    fn placeholder_process_name_is_ignored_for_pid_reuse_check() {
+        assert!(is_placeholder_process_name("PID 6048"));
+        assert!(is_placeholder_process_name("pid 12345"));
+        assert!(is_placeholder_process_name("  PID 7  "));
+        assert!(!is_placeholder_process_name("node.exe"));
+        assert!(!is_placeholder_process_name("PID "));
+        assert!(!is_placeholder_process_name("PID abc"));
+        assert!(!is_placeholder_process_name("PID 12x"));
+        assert!(!is_placeholder_process_name("myPID 12"));
+        assert!(!is_placeholder_process_name(""));
+
+        // 扫描未取到进程名产生的占位符不应把真实进程误判成 PID 复用而拒绝结束。
+        assert!(verify_expected_process_name(6048, "mysqld.exe", Some("PID 6048")).is_ok());
+        // 真实进程名仍必须参与校验。
+        assert!(verify_expected_process_name(6048, "mysqld.exe", Some("node.exe")).is_err());
+    }
+
+    #[test]
+    fn protected_and_self_entries_never_require_elevation() {
+        assert!(!entry_requires_elevation(4, true, 9999));
+        assert!(!entry_requires_elevation(9999, false, 9999));
+        assert!(!entry_requires_elevation(0, false, 9999));
+    }
+
+    #[test]
+    fn taskkill_failures_are_compacted_and_access_denied_is_recognized() {
+        let raw = "错误: 无法终止 PID 5636 (属于 PID 6048 子进程)的进程。\n原因: 拒绝访问。\n错误: 无法终止 PID 6048 的进程。";
+        assert!(is_access_denied_text(raw));
+        assert!(is_access_denied_text("ERROR: The process could not be terminated.\nAccess is denied."));
+        assert!(!is_access_denied_text("ERROR: Invalid argument/option"));
+
+        let compact = compact_error_text(raw);
+        assert!(!compact.contains('\n'));
+        assert!(compact.contains("拒绝访问"));
+        assert!(compact_error_text(&"很长".repeat(200)).chars().count() <= 181);
     }
 }
