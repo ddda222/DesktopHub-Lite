@@ -11,7 +11,7 @@ import { state } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
 import { computeTransientCapsuleFloor, estimateCapsuleBadgeWidth } from '../capsuleLayoutRules'
 import { computeModeNavBudget } from '../modeNavBudget'
-import { systemBayLockedWidth } from '../systemBayMetrics'
+import { systemBayLockedWidth, systemBayWidthFor } from '../systemBayMetrics'
 import { computeAsymmetricCenterCompensation, selectShellTransition } from '../motionEnvelope'
 import { estimatePulseCapsuleWidth, type NotificationPulseItem } from '../notificationPulse'
 import {
@@ -451,7 +451,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     // 遥测/回执/声波/复制预览等瞬态内容只做原地纵深切场，绝不横向撑宽或缩窄；
     // 仅保留右键菜单 / Orca 微卡等交互浮层下限，原有浮层不受影响。
     if (state.ui.showSystemBay !== false) {
-      return systemBayLockedWidth(variant.value, scale.value, menuFloor)
+      return systemBayLockedWidth(variant.value, scale.value, menuFloor, availableWidth.value)
     }
 
     // 传统反馈回执亦优先锁定在常态收起宽度内，避免收起态胶囊横向跳动。
@@ -841,6 +841,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--collapse-time': `${collapseMs.value}ms`,
       '--expand-time': `${expandMs.value}ms`,
       '--content-width': `${expandedWidth.value - 24}px`,
+      '--sb-bay-w': `${systemBayWidthFor(scale.value)}px`,
+      '--sb-bay-scale': `${scale.value}`,
       '--capsule-height': `${compactHeights[variant.value] * scale.value}px`,
       '--ear-left': `${topEarMetrics.value.earLeft}px`,
       '--ear-right': `${topEarMetrics.value.earRight}px`,

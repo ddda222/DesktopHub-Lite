@@ -23,28 +23,57 @@ import { state, subscribeHostEvents } from '@/store'
 
 const rootEl = ref<HTMLElement | null>(null)
 let unsubscribe: (() => void) | null = null
+let resizeObserver: ResizeObserver | null = null
+let resizeRaf = 0
+let lastReported = { w: 0, h: 0 }
 
 const panel = computed(() => state.ui.panel)
 const popTransition = computed(() =>
   state.ui.islandReducedMotion ? INSTANT_TRANSITION : activeMotionPreset.value.popTransition
 )
 
+/** 量当前内容真实尺寸并去重上报给 Rust，窗口与位置随之修正。 */
+function reportSize(): void {
+  const rect = rootEl.value?.getBoundingClientRect()
+  if (!rect) return
+  const w = Math.ceil(rect.width)
+  const h = Math.ceil(rect.height)
+  if (w < 1 || h < 1) return
+  if (w === lastReported.w && h === lastReported.h) return
+  lastReported = { w, h }
+  void resizePop(w, h)
+}
+
 /** 把内容真实尺寸报给 Rust，窗口与位置随之修正。 */
 async function syncSize(): Promise<void> {
   await nextTick()
   // 等一帧，避免量到还没排版完的尺寸
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-  const rect = rootEl.value?.getBoundingClientRect()
-  if (!rect || rect.width < 1 || rect.height < 1) return
-  void resizePop(Math.ceil(rect.width), Math.ceil(rect.height))
+  reportSize()
 }
 
 onMounted(async () => {
   unsubscribe = await subscribeHostEvents()
+  // 托盘/通知异步加载、折叠隐藏区展开、清除通知等都会改变内容高度：
+  // 监听根节点尺寸变化（rAF 节流 + 宽高去重），确保 POP 窗口始终完整包住内容不被裁切。
+  if (typeof ResizeObserver !== 'undefined' && rootEl.value) {
+    resizeObserver = new ResizeObserver(() => {
+      if (resizeRaf) return
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0
+        reportSize()
+      })
+    })
+    resizeObserver.observe(rootEl.value)
+  }
   void syncSize()
 })
 
 onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  if (resizeRaf) cancelAnimationFrame(resizeRaf)
+  resizeRaf = 0
   unsubscribe?.()
 })
 

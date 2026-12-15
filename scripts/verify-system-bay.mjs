@@ -175,10 +175,31 @@ test('系统舱宽度契约：全部变体锁宽且不超过展开态内宽，me
   assert.equal(metrics.systemBayLockedWidth('standard', 1, 600), 600)
   assert.equal(metrics.systemBayLockedWidth('standard', 1, 601), 602)
   assert.equal(metrics.systemBayLockedWidth('standard', 1, 100), 488)
-  // 缩放下取整为偶数并单调递增；未知变体回退 standard。
-  assert.equal(metrics.systemBayLockedWidth('standard', 0.75, 0), 400)
+  // 缩放下取整为偶数并单调递增；系统舱宽度随 scale 缩放；未知变体回退 standard。
+  assert.equal(metrics.systemBayLockedWidth('standard', 0.75, 0), 366)
   assert.equal(metrics.systemBayLockedWidth('unknown', 1, 0), metrics.systemBayLockedWidth('standard', 1, 0))
   assert.ok(metrics.systemBayLockedWidth('standard', 1.25, 0) > metrics.systemBayLockedWidth('standard', 1, 0))
+  // 系统舱实际宽度随 scale 缩放（含 1px 分隔线，偶数取整）。
+  assert.deepEqual(
+    [0.75, 0.9, 1.0, 1.15, 1.25].map(s => metrics.systemBayWidthFor(s)),
+    [102, 124, 136, 158, 170]
+  )
+  // 多档缩放下：锁宽恒为偶数、恒不超过展开态内壳宽与可用宽度 - 24（收起态绝不反超展开态）。
+  for (const scale of [0.75, 0.9, 1.0, 1.15, 1.25]) {
+    const inner = metrics.systemBayExpandedInner(scale, 1920)
+    for (const variant of ['standard', 'telemetry', 'mecha', 'pixel', 'blueprint', 'neon']) {
+      const w = metrics.systemBayLockedWidth(variant, scale, 0, 1920)
+      assert.equal(w % 2, 0, `${variant}@${scale} 锁宽必须为偶数`)
+      assert.ok(w <= inner, `${variant}@${scale} 锁宽 ${w} 不得超过展开态内壳 ${inner}`)
+      assert.ok(w <= 1920 - 24)
+      const narrow = metrics.systemBayLockedWidth(variant, scale, 0, 360)
+      assert.equal(narrow % 2, 0)
+      assert.ok(narrow <= Math.min(inner, 360 - 24) + 1e-9 || narrow <= 360 - 24, `${variant}@${scale} 窄屏锁宽不得超出可用宽度`)
+    }
+  }
+  // 窄可用宽度下强制夹紧到 min(展开内壳, 可用宽度 - 24)。
+  assert.equal(metrics.systemBayLockedWidth('standard', 1, 0, 360), 312)
+  assert.equal(metrics.systemBayLockedWidth('mecha', 1.25, 0, 1920), 630)
 })
 
 test('时间与日期文案：24 小时制时钟、M月D日 星期X', () => {
@@ -733,6 +754,166 @@ test('TrayDrawer：时间/输入法/托盘网格/标题行提示/隐藏区/勿�
   assert.equal(docListeners.pointerdown, undefined)
 })
 
+/* ============================ systemBayStore 初始化顺序 / 系统舱门控 ============================ */
+
+test('systemBayStore：ensureSystemBayReady 先注册 toast 监听再 resolve；关闭系统舱后不再触发气泡与未读（P1-5/P1-3）', async () => {
+  const order = []
+  let toastHandler = null
+  const storeState = reactive({ ui: { panel: null, showSystemBay: true } })
+  const host = {
+    isDesktop: true,
+    async onImeChanged() { order.push('ime'); return () => {} },
+    async onNotificationsChanged() { order.push('snapshot'); return () => {} },
+    async onNotificationToast(handler) {
+      await new Promise(resolve => setImmediate(resolve))
+      toastHandler = handler
+      order.push('toast')
+      return () => { toastHandler = null }
+    },
+    async getImeStatus() { return { zh: true, language: 'zh' } },
+    async getNotifications() { return { access: 'allowed', dnd: false, dndSupported: true, items: [] } },
+  }
+  const mod = loadTs('../src/features/systemBay/systemBayStore.ts', {
+    '@/lib/desktop/desktop': host,
+    '@/store': { state: storeState },
+    './trayFormat': trayFormat,
+  })
+  const ready = mod.ensureSystemBayReady()
+  assert.ok(ready && typeof ready.then === 'function', 'ensureSystemBayReady 必须返回 Promise')
+  assert.equal(toastHandler, null, 'resolve 之前尚未完成注册')
+  await ready
+  assert.ok(order.includes('toast'), 'toast 监听注册完成后 Promise 才 resolve')
+  assert.ok(toastHandler, 'resolve 时 notification-toast 监听已就绪，随后 takePendingToast 不会漏弹')
+  assert.equal(mod.systemBay.showSystemBay, true)
+
+  toastHandler({ id: 1, appId: 'a', appName: '微信', title: 't', body: 'b', createdAt: 1 })
+  assert.equal(mod.systemBay.toastSeq, 1)
+  assert.equal(mod.systemBay.unread, true)
+  assert.equal(mod.systemBay.bellPulse, 1)
+
+  storeState.ui.showSystemBay = false
+  await settle()
+  assert.equal(mod.systemBay.showSystemBay, false)
+  toastHandler({ id: 2, appId: 'a', appName: '微信', title: 't2', body: 'b', createdAt: 2 })
+  assert.equal(mod.systemBay.toastSeq, 1, '关闭系统舱后不再广播气泡事件')
+  assert.equal(mod.systemBay.bellPulse, 1)
+
+  storeState.ui.showSystemBay = true
+  await settle()
+  toastHandler({ id: 3, appId: 'a', appName: '微信', title: 't3', body: 'b', createdAt: 3 })
+  assert.equal(mod.systemBay.toastSeq, 2)
+  mod.disposeSystemBay()
+})
+
+/* ============================ IslandCapsuleBar 渲染（P0-6） ============================ */
+
+test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复左侧原时间；开启时时间收口到系统舱（P0-6）', async () => {
+  const bayState = reactive({
+    bellPulse: 0,
+    clockText: '09:41',
+    ime: { zh: true, language: 'zh' },
+    unread: false,
+  })
+  const storeState = reactive({ settings: { theme: 'midnight' }, ui: { showSystemBay: true, panel: null, islandReducedMotion: false } })
+  const Null = { name: 'Null', render() { return null } }
+  const bayMock = {
+    ensureSystemBayReady() {},
+    systemBay: bayState,
+    toggleImeMode() {},
+  }
+  const storeMock = { state: storeState, toggleTrayDrawer() {} }
+  const Bar = compileSfc('../src/features/island/components/IslandCapsuleBar.vue', 'island-capsule-bar', {
+    '@/components/GsapPresence.vue': { default: Null },
+    '@/components/Icon.vue': { default: Null },
+    '@/lib/gsapMotion': { vGsapPress: {} },
+    '@/lib/themeMotion': { activeThemeMode: { value: '' } },
+    '@/store': storeMock,
+    '../CapsuleMorphGlyph.vue': { default: Null },
+    '../OrcaAccountRing.vue': { default: Null },
+    '../TelemetryCapsuleReadout.vue': { default: Null },
+    '../edgeProgress': { resolveEdgeProgressTheme: () => 'midnight' },
+    './MorphIconSwap.vue': { default: Null },
+    './OdometerText.vue': { default: Null },
+    './PeripheralBatteryChip.vue': { default: Null },
+    '@/features/systemBay/systemBayStore': bayMock,
+  })
+  const baseProps = (overrides = {}) => ({
+    expanded: false,
+    revealed: true,
+    telemetry: false,
+    variant: 'standard',
+    motionReduced: false,
+    liquidChargeActive: false,
+    capsuleReceipt: null,
+    hasExpandedReceipt: false,
+    isNoticeStatus: false,
+    capsuleStatus: { kind: 'idle', text: '就绪', tooltip: '', ariaText: '就绪' },
+    blockingApprovalTitle: null,
+    clockText: '',
+    systemBay: true,
+    telemetryReadout: null,
+    telemetryStyle: 'text',
+    questionPromptCount: 0,
+    activePulseBanner: null,
+    silentPulseBadge: null,
+    runTaskStage: 'idle',
+    runProgress: null,
+    runPercentText: '',
+    neonSign: '',
+    showOrcaAccountRing: false,
+    orcaAccountCardOpen: false,
+    activeOrcaAccount: null,
+    standbyOrcaAccount: null,
+    switchingOrcaAccountId: null,
+    capsuleBadges: [],
+    showQuickOcr: false,
+    quickOcrClip: null,
+    showQuickCode: false,
+    quickMailCode: null,
+    copyingQuickCode: false,
+    pillTransition: { duration: 0.2, ease: 'power2.out' },
+    bindCapsuleTextEl() {},
+    bindCapsuleStatusLabelEl() {},
+    bindQuickCodeTextEl() {},
+    livingReceipt: null,
+    capsuleWidth: 352,
+    ...overrides,
+  })
+  // 1) 开启系统舱：右侧渲染 .sb-divider + .sb-bay（时间/中英/铃铛），左侧不再显示原时间。
+  const root = node('root')
+  const telemetryProps = { capsuleStatus: { kind: 'telemetry', text: '', tooltip: '', ariaText: '' }, telemetryReadout: { metricCount: 1 }, telemetry: true }
+  const app = renderer.createApp({ render: () => h(Bar, baseProps({ ...telemetryProps, systemBay: true, clockText: '' })) })
+  app.mount(root)
+  try {
+    await settle()
+    const nodes = () => descendants(root)
+    assert.equal(nodes().filter(n => hasClass(n, 'sb-bay')).length, 1)
+    assert.equal(nodes().filter(n => hasClass(n, 'sb-divider')).length, 1)
+    assert.ok(textOf(nodes().find(n => hasClass(n, 'sb-time'))).includes('09:41'))
+    assert.equal(nodes().find(n => hasClass(n, 'sb-ime')) !== undefined, true)
+    assert.equal(nodes().find(n => hasClass(n, 'sb-bell')) !== undefined, true)
+    assert.equal(nodes().find(n => hasClass(n, 'capsule-pinned-clock')), undefined)
+  } finally {
+    app.unmount()
+  }
+  // 2) 关闭系统舱（showSystemBay=false）：.sb-bay / .sb-divider 完全卸载，左侧原时间恢复显示。
+  const root2 = node('root')
+  const app2 = renderer.createApp({ render: () => h(Bar, baseProps({ ...telemetryProps, systemBay: false, clockText: '09:41' })) })
+  app2.mount(root2)
+  try {
+    await settle()
+    const nodes = () => descendants(root2)
+    assert.equal(nodes().filter(n => hasClass(n, 'sb-bay')).length, 0, '关闭系统舱后 .sb-bay 必须完全卸载')
+    assert.equal(nodes().filter(n => hasClass(n, 'sb-divider')).length, 0)
+    assert.equal(nodes().filter(n => hasClass(n, 'sb-time')).length, 0)
+    const clock = nodes().find(n => hasClass(n, 'capsule-pinned-clock'))
+    assert.ok(clock, '关闭系统舱后恢复左侧原时间')
+    assert.equal(textOf(clock), '09:41')
+  } finally {
+    app2.unmount()
+  }
+})
+
 /* ============================ 源码契约回归 ============================ */
 
 test('源码红线：系统舱组件不叠加 ::after 浮层 Tooltip、不写重复 title；设置页为极简开关', () => {
@@ -744,15 +925,34 @@ test('源码红线：系统舱组件不叠加 ::after 浮层 Tooltip、不写重
   const bar = read('../src/features/island/components/IslandCapsuleBar.vue')
   assert.ok(bar.includes('sb-bell') && bar.includes('has-unread') && bar.includes('sb-ime'))
   assert.ok(bar.includes('toggleTrayDrawer') && bar.includes('toggleImeMode'))
+  // 变量名不再遮蔽：store 别名 systemBayState，prop systemBay 保持布尔。
+  assert.ok(bar.includes('systemBay as systemBayState'))
+  assert.ok(!/\bsystemBay\.(clockText|ime|unread)\b/.test(bar), 'store 访问必须走 systemBayState，禁止与 prop 同名遮蔽')
+  assert.ok(bar.includes('--sb-bay-w') && bar.includes('--sb-bay-scale'), '系统舱宽度/内部尺寸必须随 scale 缩放')
+  assert.ok(bar.includes('onCapsuleMouseDown') && bar.includes('onCapsuleContextMenu'), '右键不得给左半胶囊留下焦点框')
   const settings = read('../src/features/settings/DesktopFeatures.vue')
-  assert.ok(settings.includes('一体式系统舱'))
-  assert.ok(settings.includes('setShowSystemBay'))
+  const settingsTpl = settings.slice(settings.indexOf('<template>'), settings.lastIndexOf('</template>'))
+  assert.ok(settingsTpl.includes('<span class="set-label">一体式系统舱</span>'), '设置页模板必须渲染「一体式系统舱」标签（不能只出现在注释里）')
+  assert.ok(/<MotionSwitch\s+:checked="state\.ui\.showSystemBay !== false"\s+label="一体式系统舱"\s+@toggle="onToggleSystemBay"\s*\/>/.test(settingsTpl), '设置页模板必须真实渲染绑定 showSystemBay 的开关控件')
+  assert.ok(!/<input[^>]*type="search"/.test(settingsTpl), '设置页严禁搜索框')
   const layout = read('../src/features/island/composables/useIslandLayout.ts')
   assert.ok(layout.includes('systemBayLockedWidth'))
+  assert.ok(layout.includes("'--sb-bay-w'") && layout.includes("'--sb-bay-scale'"))
   const main = read('../src/main.ts')
   assert.ok(main.includes("case 'notice'") && main.includes('NoticeWindow.vue'))
+  assert.ok(main.includes("shell === 'notice'"), 'notice 壳必须走轻量初始化，不阻塞全量 bootstrap')
+  const pop = read('../src/windows/PopWindow.vue')
+  assert.ok(pop.includes('ResizeObserver') && pop.includes('disconnect()'), 'PopWindow 必须随内容尺寸变化自动上报高度')
+  const noticeSrc = read('../src/features/systemBay/NoticeBubble.vue')
+  assert.ok(!noticeSrc.includes('--sb-panel') && !noticeSrc.includes('--sb-muted'), '通知气泡不得引用未定义变量')
+  assert.ok(noticeSrc.includes('presentSeq'), '通知气泡 present 必须有单调序号守卫')
+  assert.ok(noticeSrc.includes('await ensureSystemBayReady()'), '必须先 await 监听注册再取待弹通知')
+  const storeSrc = read('../src/store.ts')
+  assert.ok(!storeSrc.includes('restoreDefaultPopAnchor') && !storeSrc.includes("setPopAnchor('end'"), '前端不得并发发 set_pop_anchor，锚点由 Rust 状态机收口')
   const css = read('../src/styles/system-bay.css')
   for (const theme of ['midnight', 'mecha', 'pixel', 'blueprint', 'neon', 'crystal', 'ink']) {
     assert.ok(css.includes(`data-theme='${theme}'`) || css.includes(`data-theme="${theme}"`), `缺少主题 ${theme} 的系统舱变量`)
   }
+  assert.ok(css.includes("data-theme='ink'][data-ink-tone='dark'"), '墨融暗色预设缺少亮色系统舱令牌')
+  assert.ok(css.includes("data-crystal-backdrop-tone='dark'"), '流晶暗底缺少亮冰蓝印章令牌')
 })

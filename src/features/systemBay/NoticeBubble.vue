@@ -39,6 +39,10 @@ let hideTimer: ReturnType<typeof setTimeout> | null = null
 let leaveTimer: ReturnType<typeof setTimeout> | null = null
 let activeId: number | null = null
 let lastAccepted = { id: -1, at: 0 }
+/** 单调呈现序号：任何关闭/新呈现都会自增，await 期间序号过期即放弃，防止把已关闭的空白窗重新弹出。 */
+let presentSeq = 0
+let resizeObserver: ResizeObserver | null = null
+let resizeRaf = 0
 
 const view = computed(() => (current.value ? resolveNoticeView(current.value) : null))
 
@@ -65,6 +69,7 @@ function scheduleHide(delay: number): void {
 function beginLeave(): void {
   if (!current.value || leaving.value) return
   leaving.value = true
+  presentSeq += 1
   if (leaveTimer !== null) clearTimeout(leaveTimer)
   leaveTimer = setTimeout(() => {
     leaveTimer = null
@@ -77,6 +82,7 @@ function beginLeave(): void {
 
 /** 立即隐藏（点击气泡 / 点击 ×）。 */
 function hideNow(): void {
+  presentSeq += 1
   clearTimers()
   void hideNoticeBubble().catch(() => {})
   current.value = null
@@ -95,6 +101,7 @@ async function reportSize(): Promise<void> {
 
 async function present(item: NotificationItem): Promise<void> {
   if (!item) return
+  if (systemBay.showSystemBay === false) return
   const now = Date.now()
   // 事件与 take_pending_toast 可能命中同一条通知：短时间内按 id 去重，但刷新计时。
   if (item.id === lastAccepted.id && now - lastAccepted.at < 600 && item.id === activeId) {
@@ -110,8 +117,11 @@ async function present(item: NotificationItem): Promise<void> {
   leaving.value = false
   current.value = item
   activeId = item.id
+  const seq = ++presentSeq
   await reportSize()
+  if (seq !== presentSeq) return
   await showNoticeBubble().catch(() => {})
+  if (seq !== presentSeq) return
   clearTimers()
   if (!hovered.value) scheduleHide(NOTICE_AUTO_HIDE_MS)
 }
@@ -123,6 +133,29 @@ function onToastEvent(): void {
 }
 
 watch(() => systemBay.toastSeq, onToastEvent)
+
+// 关闭系统舱总开关时立刻收起正在显示的气泡，并不再呈现后续通知。
+watch(
+  () => systemBay.showSystemBay,
+  (enabled) => {
+    if (enabled === false && current.value) hideNow()
+  }
+)
+
+// 内容偶发重排（字体回退、长标题换行）时重新量高上报，避免气泡窗口裁切。
+watch(rootEl, (el) => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  if (!el || typeof ResizeObserver === 'undefined') return
+  resizeObserver = new ResizeObserver(() => {
+    if (resizeRaf) return
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0
+      if (current.value && !leaving.value) void reportSize()
+    })
+  })
+  resizeObserver.observe(el)
+})
 
 function onCardClick(): void {
   const id = current.value?.id
@@ -152,12 +185,20 @@ function onLeave(): void {
 }
 
 onMounted(async () => {
-  ensureSystemBayReady()
+  // 严格先等所有事件监听注册完成，再兜底取待弹通知，避免两者之间到达的通知漏弹。
+  await ensureSystemBayReady()
   const pending = await takePendingToast().catch(() => null)
   if (pending) void present(pending)
 })
 
-onBeforeUnmount(clearTimers)
+onBeforeUnmount(() => {
+  presentSeq += 1
+  clearTimers()
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  if (resizeRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(resizeRaf)
+  resizeRaf = 0
+})
 </script>
 
 <template>
@@ -202,9 +243,9 @@ onBeforeUnmount(clearTimers)
   gap: 9px;
   padding: 10px 10px 10px 12px;
   border-radius: var(--r-card, 14px);
-  background: var(--sb-panel, var(--pop-bg, var(--surface, #161b22)));
-  border: 1px solid var(--sb-panel-border, var(--pop-border, var(--island-rim, rgba(255, 255, 255, 0.12))));
-  box-shadow: var(--sb-panel-shadow, var(--pop-shadow, 0 10px 28px rgba(0, 0, 0, 0.28)));
+  background: var(--pop-bg, var(--surface, #161b22));
+  border: 1px solid var(--pop-border, var(--island-rim, rgba(255, 255, 255, 0.12)));
+  box-shadow: var(--pop-shadow, 0 10px 28px rgba(0, 0, 0, 0.28));
   color: var(--text, #eef2f7);
   cursor: pointer;
   position: relative;
@@ -213,7 +254,7 @@ onBeforeUnmount(clearTimers)
 }
 
 .sb-notice-card:hover {
-  background: var(--sb-panel-hover, var(--hover, rgba(255, 255, 255, 0.06)));
+  background: var(--hover, rgba(255, 255, 255, 0.06));
   border-color: var(--line-strong, rgba(255, 255, 255, 0.2));
 }
 
@@ -222,7 +263,7 @@ onBeforeUnmount(clearTimers)
   width: 3px;
   align-self: stretch;
   border-radius: 2px;
-  background: var(--sb-badge, var(--accent, #4c8dff));
+  background: var(--sb-notice-accent, var(--sb-badge, var(--accent, #4c8dff)));
 }
 
 .sb-notice-body {
@@ -246,7 +287,7 @@ onBeforeUnmount(clearTimers)
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.04em;
-  color: var(--sb-muted, var(--text-2, #9aa7b8));
+  color: var(--text-2, #9aa7b8);
 }
 
 .sb-notice-title {
@@ -264,7 +305,7 @@ onBeforeUnmount(clearTimers)
   margin-top: 2px;
   font-size: 11.5px;
   line-height: 1.45;
-  color: var(--sb-muted, var(--text-2, #9aa7b8));
+  color: var(--text-2, #9aa7b8);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -283,7 +324,7 @@ onBeforeUnmount(clearTimers)
   border: none;
   background: transparent;
   border-radius: 6px;
-  color: var(--sb-muted, var(--text-2, #9aa7b8));
+  color: var(--text-2, #9aa7b8);
   font-size: 15px;
   line-height: 1;
   cursor: pointer;

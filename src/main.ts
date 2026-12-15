@@ -57,11 +57,13 @@ async function mountWindow(): Promise<void> {
     return module.default
   })
   try {
-    if (shell === 'quick-look' || shell === 'pin-image' || shell === 'sticky-note') {
-      // 独立预览/贴图/便利贴窗口只需同步主题与减少动画偏好，避免冷启动拉取全量数据造成延迟。
+    if (shell === 'quick-look' || shell === 'pin-image' || shell === 'sticky-note' || shell === 'notice') {
+      // 独立预览/贴图/便利贴/通知气泡窗口只需同步主题、减少动画偏好与系统舱开关，
+      // 避免通知气泡冷启动等待全量 bootstrap 拉取而造成首个气泡延迟或漏弹。
       const ui = await readUiState()
       store.state.settings.theme = normalizeThemeMode(ui.theme)
       store.state.ui.islandReducedMotion = Boolean(ui.islandReducedMotion)
+      store.state.ui.showSystemBay = ui.showSystemBay !== false
     } else if (shell !== 'image-preview' && shell !== 'capture') {
       await store.bootstrap()
     }

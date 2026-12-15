@@ -61,7 +61,7 @@ import { useIslandLivingMotion } from './composables/useIslandLivingMotion'
 import { resolveLivingState, type ActiveSiteExitContext, type LivingReceipt } from './livingMotion'
 import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
-import { SYSTEM_BAY_WIDTH } from './systemBayMetrics'
+import { systemBayWidthFor } from './systemBayMetrics'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
@@ -1522,7 +1522,7 @@ onBeforeUnmount(() => {
             :show-quick-ocr="capsule.showQuickOcr.value" :quick-ocr-clip="quickOcrClip"
             :show-quick-code="capsule.showQuickCode.value" :quick-mail-code="quickMailCode" :copying-quick-code="copyingQuickCode"
             :living-receipt="livingMotion.livingReceipt.value"
-            :capsule-width="layout.visibleWidth.value - (systemBayActive ? SYSTEM_BAY_WIDTH : 0)"
+            :capsule-width="layout.visibleWidth.value - (systemBayActive ? systemBayWidthFor(layout.scale.value) : 0)"
             :volume-dragging="livingMotion.volumeDragging.value"
             :volume-fill-percent="livingMotion.volFill.value"
             :volume-percent-text="livingMotion.volumePercentText.value"

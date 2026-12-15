@@ -3,7 +3,8 @@
  *
  * 收起态开启系统舱后，灵动岛总宽必须全程锁死 0px 抖动：
  * 主区采用固定基准宽（覆盖 4 项遥测 + 行内 Orca 机器人 + 变体装饰），
- * 右侧系统舱固定宽（1px 发丝线 + 135px 舱体：时间 + 中/英印章 + 通知铃铛）。
+ * 右侧系统舱宽度随外观缩放（1px 发丝线 + 135px 舱体 @ scale=1：时间 + 中/英印章 + 通知铃铛），
+ * 且锁宽永远不超过展开态内壳宽与可用宽度，任何缩放档位下收起态都不会反超展开态。
  */
 export const SYSTEM_BAY_BAY_WIDTH = 135
 export const SYSTEM_BAY_DIVIDER_WIDTH = 1
@@ -19,8 +20,35 @@ export const SYSTEM_BAY_MAIN_LOCK: Readonly<Record<string, number>> = {
   neon: 368
 }
 
+function normalizeScale(scale: number): number {
+  return Number.isFinite(scale) && scale > 0 ? scale : 1
+}
+
 function ceilEvenPx(value: number): number {
   return Math.ceil(value / 2) * 2
+}
+
+function floorEvenPx(value: number): number {
+  return Math.floor(value / 2) * 2
+}
+
+function roundEvenPx(value: number): number {
+  return Math.round(value / 2) * 2
+}
+
+/** 系统舱随外观缩放后的实际逻辑宽度（偶数 px，含 1px 分隔线）。 */
+export function systemBayWidthFor(scale: number): number {
+  const s = normalizeScale(scale)
+  return ceilEvenPx(SYSTEM_BAY_WIDTH * s)
+}
+
+/** 与 useIslandLayout 展开态一致的展开内壳宽度（锁宽上限）。 */
+export function systemBayExpandedInner(scale: number, availableWidth = 1920): number {
+  const s = normalizeScale(scale)
+  const avail = Number.isFinite(availableWidth) && availableWidth > 0 ? availableWidth : 1920
+  const maxAvail = Math.max(280, Math.floor((avail - 24) / 2) * 2)
+  const expandedWidth = Math.max(280, Math.min(roundEvenPx(528 * s), maxAvail))
+  return Math.max(0, expandedWidth - 24)
 }
 
 /**
@@ -28,11 +56,21 @@ function ceilEvenPx(value: number): number {
  * @param variant 当前外壳变体
  * @param scale 外观缩放（appearance.scale / 100）
  * @param menuFloor 交互浮层宽度下限（右键菜单 / Orca 微卡等），保证原有浮层不裁切
+ * @param availableWidth 当前屏幕可用逻辑宽度；传入时锁宽强制 <= min(展开内壳, 可用宽度 - 24)
  */
-export function systemBayLockedWidth(variant: string, scale: number, menuFloor = 0): number {
+export function systemBayLockedWidth(
+  variant: string,
+  scale: number,
+  menuFloor = 0,
+  availableWidth = Infinity
+): number {
   const lock = SYSTEM_BAY_MAIN_LOCK[variant] ?? SYSTEM_BAY_MAIN_LOCK.standard
-  const s = Number.isFinite(scale) && scale > 0 ? scale : 1
-  const base = Math.round(lock * s) + SYSTEM_BAY_WIDTH
+  const s = normalizeScale(scale)
+  const base = Math.round(lock * s) + systemBayWidthFor(s)
   const floor = Number.isFinite(menuFloor) && menuFloor > 0 ? menuFloor : 0
-  return ceilEvenPx(Math.max(base, floor))
+  const desired = ceilEvenPx(Math.max(base, floor))
+  if (!Number.isFinite(availableWidth)) return desired
+  const cap = floorEvenPx(Math.min(systemBayExpandedInner(s, availableWidth), Math.max(0, availableWidth - 24)))
+  if (cap < 40) return desired
+  return Math.max(2, Math.min(desired, cap))
 }

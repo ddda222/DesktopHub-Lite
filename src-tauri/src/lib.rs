@@ -139,6 +139,19 @@ fn broadcast_apps(app: &AppHandle, config: &AppConfig) {
     let _ = app.emit(APPLICATIONS_EVENT, config);
 }
 
+/// 弹层关闭时统一复位锚点为默认（居中 / auto），避免系统舱的 end/below 锚点泄漏到其它面板。
+pub(crate) fn reset_pop_anchor(handle: &windows::WindowsHandle) {
+    handle.set_pop_align("center");
+    handle.set_pop_placement("auto");
+}
+
+/// 关闭 POP 弹层并复位锚点与显示时刻记录（唯一收口入口，由 Rust 状态机维护）。
+pub(crate) fn close_pop_window(app: &AppHandle, handle: &windows::WindowsHandle) {
+    hide_window(app, windows::POP);
+    reset_pop_anchor(handle);
+    handle.clear_pop_shown();
+}
+
 pub(crate) fn hide_window(app: &AppHandle, label: &str) {
     if let Some(window) = app.get_webview_window(label) {
         if label == windows::POP && !window.is_visible().unwrap_or(false) {
@@ -249,6 +262,8 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
     if expanded {
         bar_drop::ensure_bar_drop_targets(&app);
         cursor_dodge::force_reset(&app);
+        // 主岛展开态统一隐藏 POP（系统舱抽屉与主岛互斥），并复位锚点。
+        close_pop_window(&app, &state.windows);
         state.windows.mark_pop_shown();
         state.windows.mark_bar_expanded();
         // 宿主侧兜底置顶：悬停展开不经过前端 `raise_island_topmost`、待回答项
@@ -256,7 +271,7 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
         windows::raise_bar_topmost(&app, "island-expanded");
     } else {
         cursor_dodge::notify(&app);
-        state.windows.clear_pop_shown();
+        close_pop_window(&app, &state.windows);
         state.windows.clear_bar_expanded();
     }
     if focus.unwrap_or(false) { show_window(&app, windows::BAR); }
@@ -289,7 +304,7 @@ fn select_island_page_sync(app: &AppHandle, page: String, focus: Option<bool>) -
     state.windows.mark_bar_expanded();
     windows::raise_bar_topmost(app, "island-page");
     if focus.unwrap_or(true) { show_window(app, windows::BAR); }
-    hide_window(app, windows::POP);
+    close_pop_window(app, &state.windows);
     broadcast_ui(app);
     Ok(next)
 }
@@ -347,6 +362,36 @@ fn toggle_panel(app: AppHandle, panel: String) -> Result<UiState, String> {
         broadcast_ui(&app);
         return Ok(state.ui.snapshot());
     }
+
+    // 方案 A 一体式系统舱：托盘抽屉独立走 POP 弹层，自系统舱正下方贴右缘展开；
+    // 绝不展开主岛（主岛若正展开则同步收起），与主面板互斥。
+    if panel == "tray" {
+        let opening = state.ui.snapshot().panel.as_deref() != Some("tray");
+        if opening {
+            let next = state.ui.update(|ui| {
+                ui.panel = Some("tray".to_string());
+                ui.island_expanded = false;
+            });
+            cursor_dodge::notify(&app);
+            state.windows.clear_bar_expanded();
+            state.windows.set_pop_align("end");
+            state.windows.set_pop_placement("below");
+            if let Err(error) = windows::ensure_pop(&app) {
+                log_warn!("{error}");
+            }
+            // 先定位再显示，避免弹层先在旧位置闪一帧。
+            windows::place_pop(&app, &state.windows);
+            state.windows.mark_pop_shown();
+            show_window(&app, windows::POP);
+            broadcast_ui(&app);
+            return Ok(next);
+        }
+        let next = state.ui.update(|ui| ui.panel = None);
+        close_pop_window(&app, &state.windows);
+        broadcast_ui(&app);
+        return Ok(next);
+    }
+
     let next = state.ui.update(|ui| {
         ui.panel = if ui.panel.as_deref() == Some(panel.as_str()) {
             None
@@ -358,10 +403,12 @@ fn toggle_panel(app: AppHandle, panel: String) -> Result<UiState, String> {
     if next.panel.is_some() {
         state.ui.update(|ui| ui.island_expanded = true);
         cursor_dodge::force_reset(&app);
-        state.windows.mark_pop_shown();
         show_window(&app, windows::BAR);
     }
-    hide_window(&app, windows::POP);
+    close_pop_window(&app, &state.windows);
+    if next.panel.is_some() {
+        state.windows.mark_pop_shown();
+    }
     broadcast_ui(&app);
     Ok(next)
 }
@@ -374,7 +421,8 @@ fn close_panel(app: AppHandle) -> Result<UiState, String> {
         }
         ui.panel = None;
     })?;
-    hide_window(&app, windows::POP);
+    let state = app.state::<AppState>();
+    close_pop_window(&app, &state.windows);
     broadcast_ui(&app);
     Ok(next)
 }
@@ -390,7 +438,7 @@ fn open_settings(app: AppHandle, section: Option<String>) -> Result<UiState, Str
         ui.settings_request = Some((next_request, section.unwrap_or_else(|| "general".into())));
         ui.island_expanded = false;
     });
-    hide_window(&app, windows::POP);
+    close_pop_window(&app, &state.windows);
     show_window(&app, windows::SETTINGS);
     cursor_dodge::force_reset(&app);
     broadcast_ui(&app);
@@ -672,6 +720,17 @@ async fn set_show_system_bay(app: AppHandle, enabled: bool) -> Result<UiState, S
         let next = update_ui_preferences(&handle, |ui| {
             ui.show_system_bay = enabled;
         })?;
+        if !enabled {
+            // 关闭系统舱：联动收起正开的托盘抽屉、复位锚点、隐藏通知气泡并清空待弹缓存。
+            let state = handle.state::<AppState>();
+            let tray_open = state.ui.snapshot().panel.as_deref() == Some("tray");
+            if tray_open {
+                state.ui.update(|ui| ui.panel = None);
+            }
+            close_pop_window(&handle, &state.windows);
+            windows::hide_notice_bubble(&handle, &state.windows);
+            handle.state::<notifications::NotificationsState>().clear_pending();
+        }
         broadcast_ui(&handle);
         Ok(next)
     })
@@ -1767,7 +1826,7 @@ pub fn run() {
                             .unwrap_or_default();
                         state.windows.mark_auto_closed(&closed);
                         state.ui.update(|ui| ui.panel = None);
-                        hide_window(app, windows::POP);
+                        close_pop_window(app, &state.windows);
                         broadcast_ui(app);
                     }
                 }

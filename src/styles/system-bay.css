@@ -22,6 +22,7 @@
   --sb-title-font: var(--font-sans, system-ui, sans-serif);
   --sb-title-letter-spacing: 0.1em;
   --sb-clear-ink: var(--accent-ink, var(--accent, #7fb0ff));
+  --sb-notice-accent: var(--sb-badge, var(--accent, #4c8dff));
 }
 
 :root[data-theme='light'] {
@@ -92,6 +93,32 @@
   --sb-ime-bg: rgba(24, 24, 27, 0.06);
   --sb-ime-ink: #1b1b1d;
   --sb-ime-border: rgba(24, 24, 27, 0.2);
+}
+
+/* 墨融暗色预设（墨银 / 墨琥珀）：亮白字 + 亮印章底 + 高对比红点与亮色通知竖条，杜绝黑底黑字 */
+:root[data-theme='ink'][data-ink-tone='dark'] {
+  --sb-badge: #ff6b6b;
+  --sb-dot-ring: #121215;
+  --sb-ime-bg: rgba(244, 244, 245, 0.14);
+  --sb-ime-ink: #f4f4f5;
+  --sb-ime-border: rgba(244, 244, 245, 0.42);
+  --sb-divider: rgba(255, 255, 255, 0.22);
+  --sb-tile-hover: rgba(255, 255, 255, 0.1);
+  --sb-card: rgba(255, 255, 255, 0.07);
+  --sb-card-border: rgba(255, 255, 255, 0.16);
+  --sb-card-hover: rgba(255, 255, 255, 0.11);
+  --sb-clear-ink: #f4f4f5;
+  --sb-notice-accent: #f4f4f5;
+}
+
+/* 流晶暗底：收起态胶囊落在深色内容上时中/英印章改用亮冰蓝与高对比边框 */
+.island[data-crystal-backdrop-tone='dark'],
+.island-top-shell[data-crystal-backdrop-tone='dark'],
+.is-split-card[data-crystal-backdrop-tone='dark'] {
+  --sb-ime-bg: rgba(147, 197, 253, 0.22);
+  --sb-ime-ink: #e0f2fe;
+  --sb-ime-border: rgba(191, 219, 254, 0.6);
+  --sb-divider: rgba(226, 240, 255, 0.3);
 }
 
 @keyframes sbBellSwing {

@@ -22,7 +22,7 @@ import type { ActiveSiteExitContext, LivingReceipt } from '../livingMotion'
 import MorphIconSwap from './MorphIconSwap.vue'
 import OdometerText from './OdometerText.vue'
 import PeripheralBatteryChip from './PeripheralBatteryChip.vue'
-import { ensureSystemBayReady, systemBay, toggleImeMode } from '@/features/systemBay/systemBayStore'
+import { ensureSystemBayReady, systemBay as systemBayState, toggleImeMode } from '@/features/systemBay/systemBayStore'
 
 const props = defineProps<{
   expanded: boolean
@@ -126,7 +126,7 @@ let bellPulseTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 新通知到达时让铃铛轻摆一下（先复位再触发，确保连续通知也能重新摆动）。 */
 watch(
-  () => systemBay.bellPulse,
+  () => systemBayState.bellPulse,
   async () => {
     if (bellPulseTimer !== null) {
       clearTimeout(bellPulseTimer)
@@ -172,6 +172,22 @@ const livingTimerKey = computed(() => {
   if (r.kind === 'volume') return `vol-${r.muted ? 'm' : r.volume}`
   return r.key
 })
+
+/**
+ * 右键/中键按下时不让左半胶囊抢到焦点：避免触发右键菜单时 `.capsule` 留下被系统舱分隔线截断的粗焦点框；
+ * 键盘 Tab 仍保留原生 `:focus-visible` 焦点环。
+ */
+function onCapsuleMouseDown(event: MouseEvent): void {
+  if (event.button === 0) return
+  event.preventDefault()
+  const el = event.currentTarget as HTMLElement | null
+  el?.blur()
+}
+
+function onCapsuleContextMenu(event: MouseEvent): void {
+  const el = event.currentTarget as HTMLElement | null
+  if (el && typeof document !== 'undefined' && document.activeElement === el) el.blur()
+}
 </script>
 
 <template>
@@ -193,6 +209,8 @@ const livingTimerKey = computed(() => {
       :inert="!revealed"
       aria-description="按住拖动位置，单击展开或收起"
       @pointerdown.stop="emit('beginWindowDrag', $event)"
+      @mousedown="onCapsuleMouseDown"
+      @contextmenu="onCapsuleContextMenu"
       @click="emit('activateCapsule', $event)"
     >
       <!-- 瞬态回执入场柔和掠光微扫：14% 语义柔光，360ms 丝滑掠过，零闪白 -->
@@ -620,19 +638,19 @@ const livingTimerKey = computed(() => {
           aria-label="打开系统舱"
           @pointerdown.stop
           @click.stop="toggleTrayDrawer()"
-        >{{ systemBay.clockText }}</button>
+        >{{ systemBayState.clockText }}</button>
         <button
           type="button"
           class="sb-ime"
-          :class="{ 'is-en': !systemBay.ime.zh }"
-          :aria-label="systemBay.ime.zh ? '输入法中文，点击切到英文' : '输入法英文，点击切到中文'"
+          :class="{ 'is-en': !systemBayState.ime.zh }"
+          :aria-label="systemBayState.ime.zh ? '输入法中文，点击切到英文' : '输入法英文，点击切到中文'"
           @pointerdown.stop
           @click.stop="toggleImeMode()"
-        >{{ systemBay.ime.zh ? '中' : '英' }}</button>
+        >{{ systemBayState.ime.zh ? '中' : '英' }}</button>
         <button
           type="button"
           class="sb-bell"
-          :class="{ 'has-unread': systemBay.unread, pulse: bellPulseOn }"
+          :class="{ 'has-unread': systemBayState.unread, pulse: bellPulseOn }"
           aria-label="打开通知托盘"
           @pointerdown.stop
           @click.stop="toggleTrayDrawer()"
@@ -1264,23 +1282,27 @@ const livingTimerKey = computed(() => {
   background: var(--sb-divider, var(--line-strong, rgba(255, 255, 255, 0.14)));
 }
 
+.capsule:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .sb-bay {
-  flex: 0 0 135px;
-  width: 135px;
+  flex: 0 0 calc(var(--sb-bay-w, 136px) - 1px);
+  width: calc(var(--sb-bay-w, 136px) - 1px);
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: calc(2px * var(--sb-bay-scale, 1));
   height: 100%;
-  padding: 0 7px 0 5px;
+  padding: 0 calc(7px * var(--sb-bay-scale, 1)) 0 calc(5px * var(--sb-bay-scale, 1));
   cursor: pointer;
 }
 
 .sb-time {
   flex: 1 1 auto;
   min-width: 0;
-  height: 32px;
-  padding: 0 4px;
+  height: calc(32px * var(--sb-bay-scale, 1));
+  padding: 0 calc(4px * var(--sb-bay-scale, 1));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1289,7 +1311,7 @@ const livingTimerKey = computed(() => {
   border-radius: var(--sb-chip-radius, var(--r-chip, 6px));
   color: currentColor;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--sb-bay-scale, 1));
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -1304,9 +1326,9 @@ const livingTimerKey = computed(() => {
 
 .sb-ime {
   flex: none;
-  min-width: 27px;
-  height: 27px;
-  padding: 0 6px;
+  min-width: calc(27px * var(--sb-bay-scale, 1));
+  height: calc(27px * var(--sb-bay-scale, 1));
+  padding: 0 calc(6px * var(--sb-bay-scale, 1));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1316,7 +1338,7 @@ const livingTimerKey = computed(() => {
   border: 1px solid var(--sb-ime-border);
   color: var(--sb-ime-ink);
   font-family: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--sb-bay-scale, 1));
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -1330,8 +1352,8 @@ const livingTimerKey = computed(() => {
 .sb-bell {
   position: relative;
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: calc(32px * var(--sb-bay-scale, 1));
+  height: calc(32px * var(--sb-bay-scale, 1));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1349,17 +1371,17 @@ const livingTimerKey = computed(() => {
 }
 
 .sb-bell svg {
-  width: 17px;
-  height: 17px;
+  width: calc(17px * var(--sb-bay-scale, 1));
+  height: calc(17px * var(--sb-bay-scale, 1));
   display: block;
 }
 
 .sb-dot {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 7px;
-  height: 7px;
+  top: calc(6px * var(--sb-bay-scale, 1));
+  right: calc(6px * var(--sb-bay-scale, 1));
+  width: calc(7px * var(--sb-bay-scale, 1));
+  height: calc(7px * var(--sb-bay-scale, 1));
   border-radius: 50%;
   background: var(--sb-badge, var(--danger, #ff4d4f));
   border: 1.5px solid var(--sb-dot-ring, var(--surface, #1a1a1f));

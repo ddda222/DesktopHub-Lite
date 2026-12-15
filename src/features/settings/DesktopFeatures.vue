@@ -1006,6 +1006,15 @@ defineExpose({
           />
         </div>
 
+        <div class="set-row">
+          <span class="set-label">一体式系统舱</span>
+          <MotionSwitch
+            :checked="state.ui.showSystemBay !== false"
+            label="一体式系统舱"
+            @toggle="onToggleSystemBay"
+          />
+        </div>
+
         <label class="set-row switch-row">
           <span class="set-label">灵动生命感</span>
           <input v-model="appearance.livingMotion" class="sr-only" type="checkbox" />

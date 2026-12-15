@@ -58,18 +58,27 @@ pub fn is_chinese_lang_id(lang: u16) -> bool {
 
 #[derive(Default)]
 pub struct ImeState {
-    /// 最近一个非本进程的前台窗口（用户点击灵动岛后前台会切到本程序，需要记住它）。
-    last_external: Mutex<Option<isize>>,
+    /// 最近一个非本进程的前台窗口及其线程 ID（用户点击灵动岛后前台会切到本程序，需要记住它）。
+    last_external: Mutex<Option<(isize, u32)>>,
     last_status: Mutex<ImeStatus>,
 }
 
 impl ImeState {
-    fn remember_external(&self, hwnd: isize) {
-        *self.last_external.lock().unwrap_or_else(|e| e.into_inner()) = Some(hwnd);
+    fn remember_external(&self, hwnd: isize, tid: u32) {
+        *self.last_external.lock().unwrap_or_else(|e| e.into_inner()) = Some((hwnd, tid));
     }
 
-    fn external_target(&self) -> Option<isize> {
-        *self.last_external.lock().unwrap_or_else(|e| e.into_inner())
+    /// 取缓存的外部窗口；每次使用前先校验 `IsWindow`，失效立即清除。
+    fn external_target(&self) -> Option<(isize, u32)> {
+        let mut guard = self.last_external.lock().unwrap_or_else(|e| e.into_inner());
+        match *guard {
+            Some((hwnd, tid)) if window_is_valid(hwnd) => Some((hwnd, tid)),
+            Some(_) => {
+                *guard = None;
+                None
+            }
+            None => None,
+        }
     }
 
     fn status(&self) -> ImeStatus {
@@ -95,12 +104,16 @@ mod platform {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, HKL};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, SendMessageTimeoutW, SMTO_ABORTIFHUNG,
+        GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SendMessageTimeoutW, SMTO_ABORTIFHUNG,
     };
 
     pub const WM_IME_CONTROL: u32 = super::WM_IME_CONTROL;
     pub const IMC_GETCONVERSIONMODE: usize = super::IMC_GETCONVERSIONMODE;
     pub const IMC_SETCONVERSIONMODE: usize = super::IMC_SETCONVERSIONMODE;
+
+    pub fn is_window(hwnd: isize) -> bool {
+        unsafe { IsWindow(Some(HWND(hwnd as *mut core::ffi::c_void))).as_bool() }
+    }
 
     pub fn foreground_window() -> Option<(isize, u32, u32)> {
         // 返回 (hwnd, pid, tid)
@@ -195,6 +208,18 @@ mod platform {
     }
 }
 
+fn window_is_valid(hwnd: isize) -> bool {
+    #[cfg(windows)]
+    {
+        platform::is_window(hwnd)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        false
+    }
+}
+
 /// 读取指定外部窗口的输入法状态；不可读时返回 None。
 fn probe_hwnd(hwnd: isize, tid: u32) -> Option<ImeStatus> {
     #[cfg(windows)]
@@ -225,8 +250,8 @@ fn current_status(state: &ImeState) -> ImeStatus {
                 }
             }
         }
-        if let Some(hwnd) = state.external_target() {
-            if let Some(status) = probe_hwnd(hwnd, 0) {
+        if let Some((hwnd, tid)) = state.external_target() {
+            if let Some(status) = probe_hwnd(hwnd, tid) {
                 return status;
             }
         }
@@ -241,18 +266,34 @@ pub fn start_watcher(app: tauri::AppHandle) {
         .spawn(move || {
             use tauri::{Emitter, Manager};
             loop {
+                // 退出即停；系统舱关闭时休眠不轮询。
+                let active = match app.try_state::<crate::AppState>() {
+                    Some(app_state) => {
+                        if !app_state.running.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
+                        }
+                        app_state.ui.snapshot().show_system_bay
+                    }
+                    None => true,
+                };
+                if !active {
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
                 let state = app.state::<ImeState>();
                 let mut next: Option<ImeStatus> = None;
                 #[cfg(windows)]
                 {
                     if let Some((hwnd, pid, tid)) = platform::foreground_window() {
                         if pid != std::process::id() {
-                            state.remember_external(hwnd);
+                            state.remember_external(hwnd, tid);
                             next = probe_hwnd(hwnd, tid);
-                        } else if let Some(prev) = state.external_target() {
-                            // 前台是本程序（用户点了灵动岛）：沿用最近的外部窗口状态。
-                            next = probe_hwnd(prev, 0);
+                        } else if let Some((prev, prev_tid)) = state.external_target() {
+                            // 前台是本程序（用户点了灵动岛）：复用有效缓存窗口与线程 ID 做兜底判定。
+                            next = probe_hwnd(prev, prev_tid);
                         }
+                    } else if let Some((prev, prev_tid)) = state.external_target() {
+                        next = probe_hwnd(prev, prev_tid);
                     }
                 }
                 if let Some(status) = next {
@@ -279,13 +320,13 @@ fn apply_mode(state: &ImeState, zh: bool) -> Result<ImeStatus, String> {
         let mut target: Option<(isize, u32)> = None;
         if let Some((hwnd, pid, tid)) = platform::foreground_window() {
             if pid != std::process::id() {
-                state.remember_external(hwnd);
+                state.remember_external(hwnd, tid);
                 target = Some((hwnd, tid));
             }
         }
         let (hwnd, tid) = match target {
             Some(found) => found,
-            None => (state.external_target().ok_or_else(|| "未找到可切换输入法的前台窗口".to_string())?, 0),
+            None => state.external_target().ok_or_else(|| "未找到可切换输入法的前台窗口".to_string())?,
         };
         let Some(mode) = platform::read_conversion_mode(hwnd) else {
             return Err("当前窗口不支持输入法状态切换".into());

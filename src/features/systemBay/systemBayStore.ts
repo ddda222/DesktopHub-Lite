@@ -72,10 +72,13 @@ export const systemBay = reactive({
   bellPulse: 0,
   /** 最近一条通知气泡事件（用于 notice 窗口）。 */
   lastToast: null as NotificationItem | null,
-  toastSeq: 0
+  toastSeq: 0,
+  /** 一体式系统舱总开关镜像（关闭时不弹气泡、不点未读）。 */
+  showSystemBay: true
 })
 
 let started = false
+let readyPromise: Promise<void> | null = null
 let unlisteners: Array<() => void> = []
 let clockTimer: ReturnType<typeof setInterval> | null = null
 
@@ -90,6 +93,7 @@ function applyIme(status: ImeStatus | null): void {
 }
 
 function handleToast(item: NotificationItem): void {
+  if (state.ui.showSystemBay === false) return
   systemBay.lastToast = item
   systemBay.toastSeq += 1
   systemBay.unread = unreadAfterToast(state.ui.panel === 'tray')
@@ -114,23 +118,41 @@ function startPanelWatcher(): void {
       if (panel === 'tray') systemBay.unread = false
     }
   )
+  watch(
+    () => state.ui.showSystemBay,
+    (enabled) => {
+      systemBay.showSystemBay = enabled !== false
+    },
+    { immediate: true }
+  )
 }
 
-/** 初始化系统舱状态（幂等；可在 bar / pop / notice 各窗口内分别调用）。 */
-export function ensureSystemBayReady(): void {
+/**
+ * 初始化系统舱状态（幂等；可在 bar / pop / notice 各窗口内分别调用）。
+ * 返回的 Promise 在所有实时事件监听（含 `notification-toast`）真正注册完成、且初始快照拉取结束后才 resolve，
+ * 调用方须先 `await ensureSystemBayReady()` 再调用 `takePendingToast()`，杜绝事件订阅竞态漏弹。
+ */
+export function ensureSystemBayReady(): Promise<void> {
   startPanelWatcher()
-  if (started) return
+  if (readyPromise) return readyPromise
   started = true
   tickClock()
   if (clockTimer === null && typeof window !== 'undefined') {
     clockTimer = setInterval(tickClock, 1000)
   }
-  if (!isDesktop) return
-  void onImeChanged((status) => applyIme(status)).then((off) => unlisteners.push(off)).catch(() => {})
-  void onNotificationsChanged((snapshot) => applySnapshot(snapshot)).then((off) => unlisteners.push(off)).catch(() => {})
-  void onNotificationToast((item) => handleToast(item)).then((off) => unlisteners.push(off)).catch(() => {})
-  void getImeStatus().then(applyIme).catch(() => {})
-  void getNotifications().then(applySnapshot).catch(() => {})
+  if (!isDesktop) {
+    readyPromise = Promise.resolve()
+    return readyPromise
+  }
+  readyPromise = (async () => {
+    await Promise.allSettled([
+      onImeChanged((status) => applyIme(status)).then((off) => unlisteners.push(off)),
+      onNotificationsChanged((snapshot) => applySnapshot(snapshot)).then((off) => unlisteners.push(off)),
+      onNotificationToast((item) => handleToast(item)).then((off) => unlisteners.push(off))
+    ])
+    await Promise.allSettled([getImeStatus().then(applyIme), getNotifications().then(applySnapshot)])
+  })().catch(() => {})
+  return readyPromise
 }
 
 /** 释放监听（仅测试 / 热重载使用）。 */
@@ -144,6 +166,7 @@ export function disposeSystemBay(): void {
   }
   unlisteners = []
   started = false
+  readyPromise = null
 }
 
 export async function refreshTray(): Promise<void> {

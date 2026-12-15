@@ -285,6 +285,8 @@ pub struct WindowsHandle {
     pop_placement: Mutex<String>,
     /// 通知气泡窗口的逻辑尺寸。
     notice_size: Mutex<(f64, f64)>,
+    /// 通知气泡是否处于「已请求显示」状态：隐藏期间移动灵动岛只重定位，绝不带 SWP_SHOWWINDOW 把它顶出来。
+    notice_visible: AtomicBool,
     /// 弹层窗口显示的时刻。刚显示时系统会给它一次焦点，
     /// 之后紧接着的失焦并不代表用户点了别处，需要忽略这一小段。
     pop_shown_at: Mutex<Option<Instant>>,
@@ -335,6 +337,7 @@ impl WindowsHandle {
             pop_align: Mutex::new("center".to_string()),
             pop_placement: Mutex::new("auto".to_string()),
             notice_size: Mutex::new((360.0, 84.0)),
+            notice_visible: AtomicBool::new(false),
             pop_shown_at: Mutex::new(None),
             bar_expanded_at: Mutex::new(None),
             last_auto_close: Mutex::new(None),
@@ -424,6 +427,14 @@ impl WindowsHandle {
             _ => "auto",
         };
         *self.pop_placement.lock().unwrap_or_else(|e| e.into_inner()) = normalized.to_string();
+    }
+
+    pub fn notice_visible(&self) -> bool {
+        self.notice_visible.load(Ordering::Relaxed)
+    }
+
+    pub fn set_notice_visible(&self, visible: bool) {
+        self.notice_visible.store(visible, Ordering::Relaxed);
     }
 
     pub fn notice_size(&self) -> (f64, f64) {
@@ -1040,8 +1051,69 @@ pub fn compute_notice_position(
     (x, y)
 }
 
-/// 把弹层放到图标条正上方（上方放不下时放到下方），并水平对齐图标条。
-/// 支持按 `pop_placement` 强制下方展开（系统舱抽屉），`pop_align = end` 贴齐图标条右缘。
+/// 真实可见胶囊的物理矩形：返回 `(物理左上角坐标, 物理尺寸)`。
+/// 已上报 HRGN regions 时取其中真实可见轮廓（排除透明避让舞台与左右透明翼）；未上报时回退整窗。
+pub fn visible_bar_rect_px(
+    bar_pos: (i32, i32),
+    bar_size_logical: (f64, f64),
+    regions: &[BarRegion],
+    scale: f64,
+) -> ((i32, i32), (i32, i32)) {
+    let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let target_w = (bar_size_logical.0 * safe_scale).round().max(1.0) as i32;
+    let target_h = (bar_size_logical.1 * safe_scale).round().max(1.0) as i32;
+    let span = visible_bar_span_px(regions, target_w, target_h, safe_scale);
+    (
+        (bar_pos.0.saturating_add(span.left), bar_pos.1.saturating_add(span.top)),
+        ((span.right - span.left).max(1), (span.bottom - span.top).max(1)),
+    )
+}
+
+/// 依据真实可见胶囊矩形计算弹层物理坐标（纯函数，便于单测）。
+#[allow(clippy::too_many_arguments)]
+pub fn compute_pop_position_for_bar(
+    bar_origin: (i32, i32),
+    bar_size_logical: (f64, f64),
+    regions: &[BarRegion],
+    scale: f64,
+    pop_logical: (f64, f64),
+    gap_logical: f64,
+    align: &str,
+    placement: &str,
+    work: Option<(i32, i32, u32, u32)>,
+) -> (i32, i32) {
+    let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let (vis_pos, vis_px) = visible_bar_rect_px(bar_origin, bar_size_logical, regions, safe_scale);
+    let pop_px = (
+        (pop_logical.0 * safe_scale).round() as i32,
+        (pop_logical.1 * safe_scale).round() as i32,
+    );
+    let gap = (gap_logical * safe_scale).round() as i32;
+    compute_pop_position(vis_pos, vis_px, pop_px, gap, align, placement, work)
+}
+
+/// 依据真实可见胶囊矩形计算通知气泡物理目标矩形 `(x, y, w, h)`（纯函数，便于单测）。
+pub fn compute_notice_target_for_bar(
+    bar_origin: (i32, i32),
+    bar_size_logical: (f64, f64),
+    regions: &[BarRegion],
+    scale: f64,
+    notice_logical: (f64, f64),
+    gap_logical: f64,
+    work: Option<(i32, i32, u32, u32)>,
+) -> (i32, i32, i32, i32) {
+    let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let (vis_pos, vis_px) = visible_bar_rect_px(bar_origin, bar_size_logical, regions, safe_scale);
+    let nw = (notice_logical.0 * safe_scale).round() as i32;
+    let nh = (notice_logical.1 * safe_scale).round() as i32;
+    let gap = (gap_logical * safe_scale).round() as i32;
+    let (x, y) = compute_notice_position(vis_pos, vis_px, (nw, nh), gap, work);
+    (x, y, nw, nh)
+}
+
+/// 把弹层放到真实可见胶囊正上方（上方放不下时放到下方），并相对可见胶囊水平对齐。
+/// 支持按 `pop_placement` 强制下方展开（系统舱抽屉），`pop_align = end` 贴齐可见胶囊右缘。
+/// 严禁使用整块透明舞台尺寸（≥620px 高 + 透明避让翼），否则会被砸到屏幕最底端。
 pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
     let Some(pop) = app.get_webview_window(POP) else {
         return;
@@ -1053,19 +1125,13 @@ pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
         return;
     };
     let scale = bar.scale_factor().unwrap_or(1.0);
-    let (bar_w, bar_h) = handle.bar_size();
-    let (pop_w, pop_h) = handle.pop_size();
-    let bar_w = (bar_w * scale).round() as i32;
-    let bar_h = (bar_h * scale).round() as i32;
-    let pop_w = (pop_w * scale).round() as i32;
-    let pop_h = (pop_h * scale).round() as i32;
-    let gap = (POP_GAP * scale).round() as i32;
-
-    let (x, y) = compute_pop_position(
+    let (x, y) = compute_pop_position_for_bar(
         (bar_pos.x, bar_pos.y),
-        (bar_w, bar_h),
-        (pop_w, pop_h),
-        gap,
+        handle.bar_size(),
+        &handle.bar_regions_snapshot(),
+        scale,
+        handle.pop_size(),
+        POP_GAP,
         handle.pop_align().as_str(),
         handle.pop_placement().as_str(),
         work_area(app),
@@ -1118,7 +1184,10 @@ pub fn ensure_notice(app: &AppHandle) -> Result<WebviewWindow, String> {
         .build()
         .map_err(|error| format!("创建通知气泡窗口失败：{error}"))?;
     #[cfg(windows)]
-    apply_notice_ex_style(&window);
+    {
+        apply_notice_ex_style(&window);
+        disable_transparent_window_dwm_frame(&window);
+    }
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();
@@ -1146,30 +1215,26 @@ fn apply_notice_ex_style(window: &WebviewWindow) {
 }
 
 /// 计算通知气泡的物理目标矩形 `(x, y, w, h)`；图标条窗口不可用时返回 None。
+/// 以真实可见胶囊（排除透明舞台与避让翼）为基准，保证气泡紧贴胶囊正下方。
 pub fn notice_target(app: &AppHandle, handle: &WindowsHandle) -> Option<(i32, i32, i32, i32)> {
     let bar = app.get_webview_window(BAR)?;
     let bar_pos = bar.outer_position().ok()?;
     let scale = bar.scale_factor().unwrap_or(1.0);
-    let (bar_w, bar_h) = handle.bar_size();
-    let (notice_w, notice_h) = handle.notice_size();
-    let bar_w = (bar_w * scale).round() as i32;
-    let bar_h = (bar_h * scale).round() as i32;
-    let nw = (notice_w * scale).round() as i32;
-    let nh = (notice_h * scale).round() as i32;
-    let gap = (NOTICE_GAP * scale).round() as i32;
-    let (x, y) = compute_notice_position(
+    let (x, y, nw, nh) = compute_notice_target_for_bar(
         (bar_pos.x, bar_pos.y),
-        (bar_w, bar_h),
-        (nw, nh),
-        gap,
+        handle.bar_size(),
+        &handle.bar_regions_snapshot(),
+        scale,
+        handle.notice_size(),
+        NOTICE_GAP,
         work_area(app),
     );
     Some((x, y, nw, nh))
 }
 
-/// 以不激活、不抢焦点的方式显示通知气泡（物理像素定位 + 置顶 + 显示）。
+/// 以不激活、不抢焦点的方式定位通知气泡；`show == false` 时只移动不显示（隐藏期间绝不带 SWP_SHOWWINDOW）。
 #[cfg(windows)]
-fn show_notice_hwnd(app: &AppHandle, handle: &WindowsHandle) -> bool {
+fn position_notice_hwnd(app: &AppHandle, handle: &WindowsHandle, show: bool) -> bool {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
@@ -1177,24 +1242,21 @@ fn show_notice_hwnd(app: &AppHandle, handle: &WindowsHandle) -> bool {
     let Some(window) = app.get_webview_window(NOTICE) else { return false; };
     let Some((x, y, w, h)) = notice_target(app, handle) else { return false; };
     let Ok(native) = window.hwnd() else { return false; };
+    let flags = if show {
+        SWP_NOACTIVATE | SWP_SHOWWINDOW
+    } else {
+        SWP_NOACTIVATE
+    };
     unsafe {
-        SetWindowPos(
-            HWND(native.0),
-            Some(HWND_TOPMOST),
-            x,
-            y,
-            w,
-            h,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        )
-        .is_ok()
+        SetWindowPos(HWND(native.0), Some(HWND_TOPMOST), x, y, w, h, flags).is_ok()
     }
 }
 
 pub fn show_notice_bubble(app: &AppHandle, handle: &WindowsHandle) {
     #[cfg(windows)]
     {
-        show_notice_hwnd(app, handle);
+        let shown = position_notice_hwnd(app, handle, true);
+        handle.set_notice_visible(shown);
     }
     #[cfg(not(windows))]
     {
@@ -1202,21 +1264,25 @@ pub fn show_notice_bubble(app: &AppHandle, handle: &WindowsHandle) {
     }
 }
 
-pub fn hide_notice_bubble(app: &AppHandle) {
+pub fn hide_notice_bubble(app: &AppHandle, handle: &WindowsHandle) {
+    handle.set_notice_visible(false);
     if let Some(window) = app.get_webview_window(NOTICE) {
         let _ = window.hide();
     }
 }
 
-/// 灵动岛移动/尺寸变化时，若通知气泡正在显示则同步跟随到正下方。
+/// 灵动岛移动/尺寸变化时，若通知气泡正处于显示状态则同步跟随到正下方（不带 SWP_SHOWWINDOW）。
 pub fn reposition_notice(app: &AppHandle, handle: &WindowsHandle) {
+    if !handle.notice_visible() {
+        return;
+    }
     let Some(window) = app.get_webview_window(NOTICE) else { return; };
     if !window.is_visible().unwrap_or(false) {
         return;
     }
     #[cfg(windows)]
     {
-        show_notice_hwnd(app, handle);
+        position_notice_hwnd(app, handle, false);
     }
     #[cfg(not(windows))]
     {
@@ -1455,6 +1521,52 @@ mod tests {
         // 放开整窗（空列表）必须重绘；从整窗收窄为子区域跳过重绘
         assert!(regions_need_redraw(&base, &[]));
         assert!(!regions_need_redraw(&[], &base));
+    }
+
+    #[test]
+    fn pop_and_notice_anchor_to_real_visible_capsule_not_transparent_stage() {
+        // 2560x1440 工作区：宽避让舞台 1488x620（含左右透明翼），真实胶囊 136x42 贴顶居中 (676..812, 0..42)
+        let work = Some((0, 0, 2560, 1392));
+        let stage = (1488.0_f64, 620.0_f64);
+        let capsule = vec![rect(676.0, 0.0, 136.0, 42.0)];
+        let origin = (536, 0);
+        // 叠加左右透明翼区域验证：透明翼不应参与真实轮廓（HRGN 只含真实像素）
+        let ((vx, vy), (vw, vh)) = visible_bar_rect_px(origin, stage, &capsule, 1.0);
+        assert_eq!(((vx, vy), (vw, vh)), ((1212, 0), (136, 42)));
+
+        // 系统舱托盘抽屉：end + below → 贴齐胶囊右缘、胶囊正下方 10px，而不是掉到 620 舞台底部
+        let (px, py) = compute_pop_position_for_bar(
+            origin, stage, &capsule, 1.0, (360.0, 300.0), POP_GAP, "end", "below", work,
+        );
+        assert_eq!((px, py), (988, 52));
+        assert!(py < 200, "抽屉必须紧贴胶囊下方，不得被 620 舞台尺寸砸到屏幕底端");
+
+        // 通知气泡：相对真实胶囊水平居中、下方 8px
+        let (nx, ny, nw, nh) = compute_notice_target_for_bar(
+            origin, stage, &capsule, 1.0, (360.0, 84.0), NOTICE_GAP, work,
+        );
+        assert_eq!((nx, ny, nw, nh), (1100, 50, 360, 84));
+
+        // 150%? 使用 125% 缩放 + 负坐标副屏：所有量按 scale 换算
+        let sec_origin = (-1920, -180);
+        let sec_work = Some((-1920, -180, 1920, 1080));
+        // scale 1.25：胶囊物理 (676*1.25=845 .. 812*1.25=1015) 宽 170、高 ceil(52.5)=53
+        let ((sx, sy), (sw, sh)) = visible_bar_rect_px(sec_origin, stage, &capsule, 1.25);
+        assert_eq!(((sx, sy), (sw, sh)), ((-1075, -180), (170, 53)));
+        // pop 360x300 → 450x375，gap 10 → 13（12.5 四舍五入）：x = -1075 + 170 - 450 = -1355，y = -180 + 53 + 13 = -114
+        let (spx, spy) = compute_pop_position_for_bar(
+            sec_origin, stage, &capsule, 1.25, (360.0, 300.0), POP_GAP, "end", "below", sec_work,
+        );
+        assert_eq!((spx, spy), (-1355, -114));
+        // notice 360x84 → 450x105，gap 8 → 10：x = -1075 + (170-450)/2 = -1215，y = -180 + 53 + 10 = -117
+        let (snx, sny, snw, snh) = compute_notice_target_for_bar(
+            sec_origin, stage, &capsule, 1.25, (360.0, 84.0), NOTICE_GAP, sec_work,
+        );
+        assert_eq!((snx, sny, snw, snh), (-1215, -117, 450, 105));
+
+        // 未上报 regions 时回退整窗（旧行为兜底）
+        let ((fx, fy), (fw, fh)) = visible_bar_rect_px(origin, stage, &[], 1.0);
+        assert_eq!(((fx, fy), (fw, fh)), ((536, 0), (1488, 620)));
     }
 
     #[test]

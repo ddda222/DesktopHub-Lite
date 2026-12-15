@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 
 /// 隐藏溢出区结果缓存时长。
 const HIDDEN_CACHE_TTL: Duration = Duration::from_secs(20);
+/// 图标内存缓存条目上限，防止长期运行无限增长。
+pub const ICON_CACHE_LIMIT: usize = 128;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -60,18 +62,21 @@ pub struct TrayState {
 }
 
 impl TrayState {
-    fn icon_for(&self, id: &str, capture: impl FnOnce() -> Option<String>) -> String {
-        if let Some(icon) = self.icons.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
+    fn icon_for(&self, key: &str, capture: impl FnOnce() -> Option<String>) -> String {
+        if let Some(icon) = self.icons.lock().unwrap_or_else(|e| e.into_inner()).get(key) {
             if !icon.is_empty() {
                 return icon.clone();
             }
         }
         match capture() {
             Some(icon) if !icon.is_empty() => {
-                self.icons
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(id.to_string(), icon.clone());
+                let mut icons = self.icons.lock().unwrap_or_else(|e| e.into_inner());
+                if !icons.contains_key(key) && icons.len() >= ICON_CACHE_LIMIT {
+                    if let Some(victim) = icons.keys().next().cloned() {
+                        icons.remove(&victim);
+                    }
+                }
+                icons.insert(key.to_string(), icon.clone());
                 icon
             }
             _ => String::new(),
@@ -127,6 +132,21 @@ pub fn split_tray_name(raw: &str) -> (String, String) {
 /// 由（是否隐藏, 清洗后的展示名, 序号）生成托盘项 id。
 pub fn tray_item_id(hidden: bool, name: &str, index: usize) -> String {
     format!("tray:{}:{}:{}", if hidden { "h" } else { "v" }, fnv1a(name), index)
+}
+
+/// 稳定应用键（不含可见/隐藏与序号）：同名应用在可见区、溢出区或序号漂移后仍命中同一缓存项。
+pub fn tray_icon_cache_key(name: &str, tooltip: &str) -> String {
+    let base = normalize_exe_key(name);
+    let stable = if base.is_empty() {
+        normalize_exe_key(tooltip.lines().next().unwrap_or(""))
+    } else {
+        base
+    };
+    if stable.is_empty() {
+        "app:unnamed".to_string()
+    } else {
+        format!("app:{}", fnv1a(&stable))
+    }
 }
 
 /// 解析托盘项 id → (可见性 v/h, 名称摘要, 序号)；系统项返回 None。
@@ -940,7 +960,8 @@ pub fn read_visible_list(state: &TrayState) -> Result<TrayList, String> {
         for (index, button) in buttons.iter().enumerate() {
             let id = tray_item_id(false, &button.name, index);
             let rect = button.rect;
-            let icon = state.icon_for(&id, || platform::resolve_button_icon(&button.name, &button.tooltip, rect));
+            let icon_key = tray_icon_cache_key(&button.name, &button.tooltip);
+            let icon = state.icon_for(&icon_key, || platform::resolve_button_icon(&button.name, &button.tooltip, rect));
             let name = match sanitize_tray_name(&button.name, &button.tooltip) {
                 Some(name) => name,
                 None if icon.is_empty() => continue,
@@ -995,7 +1016,8 @@ pub fn read_hidden_list(state: &TrayState, force: bool) -> Result<TrayList, Stri
         for (index, button) in buttons.iter().enumerate() {
             let id = tray_item_id(true, &button.name, index);
             let rect = button.rect;
-            let icon = state.icon_for(&id, || platform::resolve_button_icon(&button.name, &button.tooltip, rect));
+            let icon_key = tray_icon_cache_key(&button.name, &button.tooltip);
+            let icon = state.icon_for(&icon_key, || platform::resolve_button_icon(&button.name, &button.tooltip, rect));
             let name = match sanitize_tray_name(&button.name, &button.tooltip) {
                 Some(name) => name,
                 None if icon.is_empty() => continue,
@@ -1071,8 +1093,10 @@ pub fn invoke_item(state: &TrayState, id: &str) -> Result<(), String> {
                 return Err("未找到该隐藏托盘项".into());
             };
             let invoked = platform::invoke_element(&button.element);
-            // 溢出弹窗通常会在点击后自动收起；若仍打开则再点折叠箭头关闭。
-            platform::close_overflow(&automation);
+            // 仅当溢出区是本函数展开的才负责收起；用户原本就展开的溢出区不误关。
+            if opened_here {
+                platform::close_overflow(&automation);
+            }
             state.invalidate_hidden();
             if invoked {
                 return Ok(());
@@ -1218,6 +1242,24 @@ mod tests {
         let list = TrayList { items: vec![item], cached: false, auto_hide_taskbar: false };
         let json = serde_json::to_string(&list).unwrap();
         assert!(json.contains(r#""autoHideTaskbar":false"#));
+    }
+
+    #[test]
+    fn icon_cache_key_is_stable_and_cache_bounded() {
+        assert_eq!(
+            tray_icon_cache_key("Orca", "Orca"),
+            tray_icon_cache_key("Orca", "Orca 350.6 万 token")
+        );
+        assert_eq!(tray_icon_cache_key("", "微信\nWeChat"), tray_icon_cache_key("微信", ""));
+        assert_ne!(tray_icon_cache_key("Orca", ""), tray_icon_cache_key("微信", ""));
+        let state = TrayState::default();
+        for i in 0..(ICON_CACHE_LIMIT + 8) {
+            let key = format!("app:{i}");
+            let icon = state.icon_for(&key, || Some(format!("data:image/png;base64,{i}")));
+            assert!(!icon.is_empty());
+        }
+        let len = state.icons.lock().unwrap_or_else(|e| e.into_inner()).len();
+        assert!(len <= ICON_CACHE_LIMIT, "icon cache exceeded limit: {len}");
     }
 
     #[test]

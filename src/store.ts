@@ -51,7 +51,6 @@ import {
   requestCategory,
   requestIslandShape,
   requestShowSystemBay,
-  setPopAnchor,
   requestIslandNavLayout,
   requestKeepCapsuleVisible,
   requestMotion,
@@ -636,11 +635,9 @@ function applyUiState(ui: UiState): void {
   state.ui.wechatStatus = ui.wechatStatus
   state.ui.wechatAttention = ui.wechatAttention
   state.ui.wechatEvent = ui.wechatEvent
-  const panelBeforeApply = state.ui.panel
   if (!pageBusy) {
     state.ui.panel = ['clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky', 'category', 'overflow', 'tray'].includes(ui.panel ?? '') ? ui.panel : null
   }
-  if (panelBeforeApply === 'tray' && state.ui.panel !== 'tray') restoreDefaultPopAnchor()
   if (!showSystemBayBusy) state.ui.showSystemBay = ui.showSystemBay !== false
   state.ui.settingsOpen = ui.settingsOpen
   if (ui.settingsOpen && ui.settingsRequest && ui.settingsRequest[0] > lastSettingsRequest) {
@@ -664,7 +661,7 @@ export async function selectIslandPage(page: UiState['islandPage'], focus: boole
   state.ui.islandPage = page
   state.ui.panel = page === 'applications' ? null : page
   if (!isDesktop) return
-  if (previousPanel === 'tray') restoreDefaultPopAnchor()
+  // POP 显隐与系统舱锚点（end/below → center/auto）由 Rust 状态机统一收口，前端不再并发发 set_pop_anchor。
   const reqId = ++latestPageReq
   pendingPageOps++
   try {
@@ -847,19 +844,8 @@ export function togglePanel(panel: Exclude<PanelName, null>): void {
       void openTrayDrawer()
       return
     }
-    const leavingTray = state.ui.panel === 'tray'
-    if (!leavingTray) {
-      void requestPanel(panel)
-      return
-    }
-    void (async () => {
-      try {
-        await setPopAnchor('center', 'auto')
-      } catch {
-        /* 锚点恢复失败不阻塞面板切换 */
-      }
-      await requestPanel(panel)
-    })()
+    // 面板互斥、POP 显隐与锚点复位统一由 Rust toggle_panel 维护。
+    void requestPanel(panel)
     return
   }
   if (panel === 'tray') {
@@ -867,14 +853,6 @@ export function togglePanel(panel: Exclude<PanelName, null>): void {
     return
   }
   state.ui.panel = state.ui.panel === panel ? null : panel
-}
-
-/** 恢复默认弹层锚点（系统舱抽屉借用了右侧下方锚点，切走其它面板前必须复位）。 */
-function restoreDefaultPopAnchor(): void {
-  if (!isDesktop) return
-  void setPopAnchor('center', 'auto').catch(() => {
-    /* 锚点恢复失败不影响关闭 */
-  })
 }
 
 /** 打开右侧一体式系统舱下方的托盘 / 通知抽屉（仅在点击系统舱时触发）。 */
@@ -885,7 +863,7 @@ export async function openTrayDrawer(): Promise<void> {
     return
   }
   try {
-    await setPopAnchor('end', 'below')
+    // Rust toggle_panel("tray") 会自行设置 end/below 锚点、定位并显示 POP，前端无需再发 set_pop_anchor。
     await requestPanel('tray')
   } catch (error) {
     pushToast(`打开系统舱失败：${String(error)}`, 'error')
@@ -908,9 +886,7 @@ export function closePanel(): void {
   }
   state.ui.query = ''
   state.ui.snippetQuery = ''
-  const leavingTray = state.ui.panel === 'tray'
   if (isDesktop) {
-    if (leavingTray) restoreDefaultPopAnchor()
     void dismissPanel()
     return
   }
@@ -920,7 +896,6 @@ export function closePanel(): void {
 export function openSettings(section: SettingsSection = 'general'): void {
   state.ui.settingsSection = section
   if (isDesktop) {
-    if (state.ui.panel === 'tray') restoreDefaultPopAnchor()
     void requestSettings(section)
     return
   }

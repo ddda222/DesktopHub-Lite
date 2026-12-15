@@ -87,12 +87,22 @@ impl NotificationsState {
         guard.clone()
     }
 
-    fn clear_pending(&self) {
+    pub(crate) fn clear_pending(&self) {
         *self.pending_toast.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
 // ───────────────────────────── 纯函数（可单测） ─────────────────────────────
+
+/// 校验通知 AUMID：拒绝路径分隔符、`..` 与控制字符，避免被拼进 `shell:AppsFolder\...` 时越权。
+pub fn is_safe_aumid(aumid: &str) -> bool {
+    let trimmed = aumid.trim();
+    !trimmed.is_empty()
+        && !trimmed.contains('/')
+        && !trimmed.contains('\\')
+        && !trimmed.contains("..")
+        && !trimmed.chars().any(|c| c.is_control())
+}
 
 /// 清洗通知文本：去掉零宽/方向控制字符，折叠换行与连续空白，裁剪首尾空白。
 pub fn clean_notification_text(raw: &str) -> String {
@@ -740,10 +750,33 @@ mod platform {
             cv.notify_all();
             Ok(())
         });
-        let _token = listener.NotificationChanged(&handler).ok();
+        let token = listener.NotificationChanged(&handler).ok();
 
-        loop {
+        'watch: loop {
+            let app_state = app.try_state::<crate::AppState>();
+            let (still_running, bay_enabled) = match app_state.as_ref() {
+                Some(s) => (s.running.load(Ordering::Relaxed), s.ui.snapshot().show_system_bay),
+                None => (true, true),
+            };
+            if !still_running {
+                break 'watch;
+            }
             let state = app.state::<NotificationsState>();
+            if !bay_enabled {
+                // 系统舱关闭时休眠降载：不轮询、不广播、不积压气泡；关闭期间到达的通知不计入未读弹窗。
+                state.clear_pending();
+                state.primed.store(false, Ordering::Relaxed);
+                let (lock, cv) = &*wake;
+                let mut dirty = lock.lock().unwrap_or_else(|e| e.into_inner());
+                if !*dirty {
+                    let (guard, _) = cv
+                        .wait_timeout(dirty, Duration::from_millis(POLL_INTERVAL_MS))
+                        .unwrap_or_else(|e| e.into_inner());
+                    dirty = guard;
+                }
+                *dirty = false;
+                continue;
+            }
             let access = access_of(&listener);
             let polled = if access == "allowed" { poll_items(&listener) } else { Ok(Vec::new()) };
             let dnd = query_dnd();
@@ -802,6 +835,9 @@ mod platform {
                 dirty = guard;
             }
             *dirty = false;
+        }
+        if let Some(token) = token {
+            let _ = listener.RemoveNotificationChanged(token);
         }
     }
 }
@@ -868,10 +904,14 @@ pub fn open_notification(
     let (aumid, app_name) = item
         .map(|item| (item.app_id, item.app_name))
         .ok_or_else(|| "通知已不存在".to_string())?;
+    if !is_safe_aumid(&aumid) {
+        return Err("通知应用标识无效，已取消打开".into());
+    }
     #[cfg(windows)]
     {
         let _com = platform::MtaGuard::new();
-        let outcome = platform::activate_app(&aumid, &app_name);
+        // 仅当应用成功唤起后才从系统通知中心与本地列表移除；失败则保留通知并返回错误。
+        platform::activate_app(&aumid, &app_name)?;
         let _ = platform::remove_notification(id);
         let remaining: Vec<NotificationItem> = state
             .snapshot()
@@ -881,7 +921,7 @@ pub fn open_notification(
             .collect();
         let next = state.set_items(remaining);
         let _ = app.emit(NOTIFICATIONS_EVENT, &next);
-        outcome
+        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -1004,6 +1044,10 @@ pub fn show_notice_bubble(
 ) -> Result<(), String> {
     state.clear_pending();
     let app_state = app.state::<crate::AppState>();
+    if !app_state.ui.snapshot().show_system_bay {
+        crate::windows::hide_notice_bubble(&app, &app_state.windows);
+        return Ok(());
+    }
     crate::windows::show_notice_bubble(&app, &app_state.windows);
     Ok(())
 }
@@ -1014,7 +1058,8 @@ pub fn hide_notice_bubble(
     state: tauri::State<'_, NotificationsState>,
 ) -> Result<(), String> {
     state.clear_pending();
-    crate::windows::hide_notice_bubble(&app);
+    let app_state = app.state::<crate::AppState>();
+    crate::windows::hide_notice_bubble(&app, &app_state.windows);
     Ok(())
 }
 
@@ -1120,6 +1165,20 @@ mod tests {
         assert!(json.contains(r#""appName":"Ab""#));
         assert!(json.contains(r#""createdAt":42"#));
         assert!(json.contains(r#""dndSupported":true"#));
+    }
+
+    #[test]
+    fn aumid_safety_validation() {
+        assert!(is_safe_aumid("com.stablyai.orca"));
+        assert!(is_safe_aumid("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        assert!(!is_safe_aumid(""));
+        assert!(!is_safe_aumid("   "));
+        assert!(!is_safe_aumid("..\\evil"));
+        assert!(!is_safe_aumid("apps/evil"));
+        assert!(!is_safe_aumid("apps\\evil"));
+        assert!(!is_safe_aumid("a..b"));
+        assert!(!is_safe_aumid("com.app\n!evil"));
+        assert!(!is_safe_aumid("com.app\x00"));
     }
 
     #[test]
