@@ -184,6 +184,10 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
 
   function formatOrcaAccountQuotaLine(account: OrcaAccountItem): string {
     const q = account.quota
+    if (q.isFetching || q.readingStatus === 'fetching') return '额度读取中'
+    if (q.readingStatus === 'error') {
+      return account.quota.source === 'official' ? '额度读取失败（显示缓存）' : '额度读取失败'
+    }
     if (q.rateLimited) return q.resetLabel || '限额冷却中'
     if (q.source === 'official' && q.fiveHourPercent !== null) {
       const fiveRem = Math.max(0, Math.min(100, Math.round(100 - q.fiveHourPercent)))
@@ -196,6 +200,21 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
       return `本地 5h:${q.localFiveHourSteps} · 7d:${q.localSevenDaySteps}`
     }
     return q.resetLabel || (account.active ? '本地统计' : '备用可用')
+  }
+
+  function applyOrcaSnapshot(snap: OrcaAccountsSnapshot | null): void {
+    if (!snap) return
+    const cached = orcaAccountsSnapshot.value
+    if (snap.accounts.length > 0 || cached.accounts.length === 0 || (snap.available && !snap.error)) {
+      orcaAccountsSnapshot.value = snap
+      return
+    }
+    orcaAccountsSnapshot.value = {
+      ...cached,
+      available: true,
+      checkedAtMs: snap.checkedAtMs || cached.checkedAtMs,
+      error: snap.error || '刷新 Orca 账号失败'
+    }
   }
 
   async function handleRefreshOrcaAccounts(): Promise<void> {
@@ -224,6 +243,13 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
         }
       }
     } catch (error) {
+      if (!isDisposed()) {
+        orcaAccountsSnapshot.value = {
+          ...orcaAccountsSnapshot.value,
+          checkedAtMs: Date.now(),
+          error: String(error)
+        }
+      }
       showFeedback('app-error', '刷新 Orca 账号失败', String(error))
     } finally {
       refreshingOrcaAccounts.value = false
@@ -301,10 +327,10 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
   onMounted(() => {
     if (!isDesktop) return
     void fetchOrcaAccountsSnapshot().then(snap => {
-      if (snap && !isDisposed()) orcaAccountsSnapshot.value = snap
+      if (snap && !isDisposed()) applyOrcaSnapshot(snap)
     }).catch(() => {})
     void listenHost<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
-      if (snap && !isDisposed()) orcaAccountsSnapshot.value = snap
+      if (snap && !isDisposed()) applyOrcaSnapshot(snap)
     }).then(off => {
       if (isDisposed()) off()
       else stopOrcaAccounts = off

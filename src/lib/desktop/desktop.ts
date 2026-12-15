@@ -122,6 +122,12 @@ export interface OrcaAccountQuota {
   thirdPartyWeeklyResetAtMs?: number | null
   /** 官方 rateLimits 快照更新时间戳（毫秒） */
   updatedAtMs?: number | null
+  /** Orca 单账号读取状态（ok / fetching / error / cooldown） */
+  readingStatus?: string | null
+  /** 单账号读取失败原因（仅在 readingStatus 为 error 时有值） */
+  readingError?: string | null
+  /** Orca 后台仍在读取该账号额度（当前可能为缓存值） */
+  isFetching?: boolean
 }
 
 /** Orca 托管账号条目 */

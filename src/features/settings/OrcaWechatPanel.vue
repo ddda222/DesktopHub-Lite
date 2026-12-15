@@ -112,6 +112,8 @@ const orcaSaving = ref(false)
 const orcaSyncNote = ref('')
 const orcaSyncError = ref('')
 const orcaReplaceHint = ref('')
+const orcaRefreshError = ref('')
+const orcaRefreshNote = ref('')
 const wechatBusy = ref(false)
 
 let disposed = false
@@ -138,6 +140,64 @@ watch(
 const orcaAccounts = computed<OrcaAccountItem[]>(() =>
   isDesktop ? (orcaSnapshot.value?.accounts ?? []) : previewAccountsRef.value
 )
+
+const orcaRefreshErrorText = computed(() => orcaRefreshError.value || orcaSnapshot.value?.error || '')
+const orcaReadingError = computed(() =>
+  orcaAccounts.value.some(acc => acc.quota.readingStatus === 'error' && !acc.quota.isFetching)
+)
+const orcaReadingFetching = computed(() =>
+  orcaAccounts.value.some(acc => acc.quota.isFetching || acc.quota.readingStatus === 'fetching')
+)
+const agyStatusIsError = computed(() => !!orcaRefreshErrorText.value || orcaReadingError.value)
+const agyStatusText = computed(() => {
+  if (orcaRefreshErrorText.value) return `刷新失败：${orcaRefreshErrorText.value}`
+  if (orcaReadingFetching.value) return 'Orca 正在读取额度，当前可能显示缓存值'
+  if (orcaReadingError.value) return '部分账号额度读取失败，当前显示缓存值'
+  if (orcaRefreshNote.value) return orcaRefreshNote.value
+  return ''
+})
+const agyShowRetry = computed(() => !!orcaRefreshErrorText.value || orcaReadingError.value)
+
+function agyRowStatusText(quota: OrcaAccountQuota): string {
+  if (quota.isFetching || quota.readingStatus === 'fetching') return '读取中'
+  if (quota.readingStatus === 'error') return '读取失败'
+  return ''
+}
+
+function orcaQuotaFingerprint(snap: OrcaAccountsSnapshot | null): string {
+  if (!snap) return ''
+  return snap.accounts
+    .map(acc => {
+      const q = acc.quota
+      return [
+        acc.id,
+        q.updatedAtMs ?? 0,
+        q.fiveHourPercent ?? '',
+        q.sevenDayPercent ?? '',
+        q.geminiFiveHourPercent ?? '',
+        q.geminiWeeklyPercent ?? '',
+        q.thirdPartyFiveHourPercent ?? '',
+        q.thirdPartyWeeklyPercent ?? ''
+      ].join(':')
+    })
+    .join('|')
+}
+
+function applyOrcaSnapshot(snap: OrcaAccountsSnapshot | null): void {
+  if (!snap) return
+  const cached = orcaSnapshot.value
+  if (snap.accounts.length > 0 || !cached || cached.accounts.length === 0 || (snap.available && !snap.error)) {
+    orcaSnapshot.value = snap
+    return
+  }
+  // 临时失败/解析失败时保留上次账号额度，只更新检查时间与失败原因，避免界面被空列表覆盖。
+  orcaSnapshot.value = {
+    ...cached,
+    available: true,
+    checkedAtMs: snap.checkedAtMs || cached.checkedAtMs,
+    error: snap.error || '刷新 Orca 账号失败'
+  }
+}
 
 function accountPrefix(acc: OrcaAccountItem): string {
   const email = (acc.email || '').trim()
@@ -282,17 +342,16 @@ function onToggleTrackedOrcaAccount(accountId: string): void {
 async function loadOrcaAccounts(): Promise<void> {
   if (!isDesktop || orcaLoading.value || orcaBusy.value) return
   orcaLoading.value = true
+  orcaRefreshError.value = ''
   try {
     const snap = await fetchOrcaAccountsSnapshot()
-    if (snap && snap.accounts.length > 0) {
-      orcaSnapshot.value = snap
-      return
-    }
-    if (snap) orcaSnapshot.value = snap
+    if (snap) applyOrcaSnapshot(snap)
+    if (snap && snap.accounts.length > 0 && !snap.error) return
     const refreshed = await refreshOrcaAccounts()
-    if (refreshed) orcaSnapshot.value = refreshed
-  } catch {
-    // 托管账号读取失败不阻塞其它设置项
+    if (refreshed) applyOrcaSnapshot(refreshed)
+  } catch (error) {
+    // 托管账号读取失败不阻塞其它设置项，改为在额度区内联提示并可重试
+    orcaRefreshError.value = String(error)
   } finally {
     orcaLoading.value = false
   }
@@ -301,6 +360,8 @@ async function loadOrcaAccounts(): Promise<void> {
 async function onRefreshOrcaAccounts(): Promise<void> {
   if (orcaBusy.value) return
   orcaBusy.value = true
+  orcaRefreshError.value = ''
+  orcaRefreshNote.value = ''
   try {
     if (!isDesktop) {
       await new Promise(resolve => window.setTimeout(resolve, 260))
@@ -314,13 +375,28 @@ async function onRefreshOrcaAccounts(): Promise<void> {
       }))
       return
     }
+    const before = orcaQuotaFingerprint(orcaSnapshot.value)
     const snap = await refreshOrcaAccounts()
     if (snap) {
-      orcaSnapshot.value = snap
+      applyOrcaSnapshot(snap)
       orcaReplaceHint.value = ''
+      if (!snap.error && !orcaSnapshot.value?.error && before) {
+        const after = orcaQuotaFingerprint(orcaSnapshot.value)
+        if (after === before) {
+          orcaRefreshNote.value = 'Orca 返回缓存数据，额度未更新'
+        }
+      }
     }
   } catch (error) {
-    pushToast(String(error), 'error')
+    const message = String(error)
+    orcaRefreshError.value = message
+    if (orcaSnapshot.value) {
+      orcaSnapshot.value = {
+        ...orcaSnapshot.value,
+        checkedAtMs: Date.now(),
+        error: message
+      }
+    }
   } finally {
     orcaBusy.value = false
   }
@@ -356,7 +432,9 @@ onMounted(() => {
   if (isDesktop) {
     void loadOrcaAccounts()
     void listenHost<OrcaAccountsSnapshot>('island-orca-accounts', snap => {
-      if (!disposed) orcaSnapshot.value = snap
+      if (disposed) return
+      applyOrcaSnapshot(snap)
+      if (!snap.error) orcaRefreshError.value = ''
     }).then(off => {
       if (disposed) off()
       else stopOrcaAccounts = off
@@ -437,11 +515,36 @@ defineExpose({
               </span>
             </span>
           </div>
-          <span class="agy-updated-col tnum">{{ formatUpdatedAge(acc.quota.updatedAtMs, orcaSnapshot?.checkedAtMs) }}</span>
+          <span class="agy-updated-col tnum">
+            <span>{{ formatUpdatedAge(acc.quota.updatedAtMs, orcaSnapshot?.checkedAtMs) }}</span>
+            <span
+              v-if="agyRowStatusText(acc.quota)"
+              class="agy-row-status"
+              :class="{ 'is-error': acc.quota.readingStatus === 'error' && !acc.quota.isFetching }"
+              :title="acc.quota.readingError || ''"
+            >{{ agyRowStatusText(acc.quota) }}</span>
+          </span>
         </div>
       </div>
       <div v-else class="agy-quota-empty" role="status">
         <span class="hint hint-flush">{{ orcaLoading ? '读取中…' : '暂无账号' }}</span>
+      </div>
+      <div
+        v-if="agyStatusText"
+        class="agy-refresh-status"
+        :class="{ 'is-error': agyStatusIsError }"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="agy-refresh-status-text" :title="orcaRefreshErrorText || agyStatusText">{{ agyStatusText }}</span>
+        <button
+          v-if="agyShowRetry"
+          type="button"
+          class="agy-retry-btn"
+          :disabled="orcaBusy || orcaLoading"
+          aria-label="重试刷新 Antigravity 账号额度"
+          @click="onRefreshOrcaAccounts"
+        >重试</button>
       </div>
     </div>
   </section>
@@ -716,6 +819,10 @@ defineExpose({
   opacity: 0.72;
 }
 .agy-updated-col {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
   flex: none;
   min-width: 44px;
   text-align: right;
@@ -723,7 +830,49 @@ defineExpose({
   color: var(--w-text-2, var(--text-2));
   white-space: nowrap;
 }
+.agy-row-status {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--w-text-3, var(--text-3));
+}
+.agy-row-status.is-error {
+  color: var(--danger);
+}
 .agy-quota-empty {
   padding: 10px 12px;
+}
+.agy-refresh-status {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--w-line, var(--line));
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--w-text-2, var(--text-2));
+  min-width: 0;
+}
+.agy-refresh-status.is-error {
+  color: var(--danger);
+}
+.agy-refresh-status-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agy-retry-btn {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.agy-retry-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 </style>
