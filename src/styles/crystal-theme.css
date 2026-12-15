@@ -2049,8 +2049,7 @@
 }
 
 /* 设置窗全窗连贯丝纸焦散水光底层 + 侧边栏与主区无缝透光分层 */
-:root[data-theme='crystal'] .settings-ui .win,
-:root[data-theme='crystal'] .settings-ui.is-standalone {
+:root[data-theme='crystal'] .settings-ui .win {
   background-color: #f8f9fb;
   background-image:
     radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.1), transparent 44%),
