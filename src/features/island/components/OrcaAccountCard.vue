@@ -16,6 +16,7 @@ defineProps<{
   accounts: OrcaAccountItem[]
   refreshing: boolean
   switchingAccountId: string | null
+  error?: string
   formatQuotaLine: (acc: OrcaAccountItem) => string
 }>()
 
@@ -96,6 +97,16 @@ const emit = defineEmits<{
           </div>
           <span class="orca-chip-meta">{{ formatQuotaLine(acc) }}</span>
         </button>
+      </div>
+      <div v-if="error" class="orca-card-error" role="status" aria-live="polite">
+        <span class="orca-card-error-text" :title="error">{{ error }}</span>
+        <button
+          type="button"
+          class="orca-card-error-retry"
+          :disabled="refreshing || !!switchingAccountId"
+          aria-label="重试刷新 Orca 账号"
+          @click.stop="emit('refresh')"
+        >重试</button>
       </div>
     </div>
   </GsapPresence>

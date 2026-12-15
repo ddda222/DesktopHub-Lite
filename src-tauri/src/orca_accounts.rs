@@ -44,6 +44,14 @@ pub struct OrcaAccountQuota {
     /// 官方 rateLimits 快照更新时间戳（毫秒）
     #[serde(default)]
     pub updated_at_ms: Option<u64>,
+    /// Orca 读取状态（ok / fetching / error / cooldown），用于在额度未更新或读取中时给出明确提示
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading_error: Option<String>,
+    /// Orca 后台仍在读取该账号额度（此时显示的可能是上次缓存值）
+    #[serde(default)]
+    pub is_fetching: bool,
 }
 
 /// 单个 Orca 托管账号条目。
@@ -68,6 +76,30 @@ pub struct OrcaAccountsSnapshot {
     pub active_account_id: Option<String>,
     pub checked_at_ms: u64,
     pub error: Option<String>,
+}
+
+/// 合并一次刷新结果与已有缓存：成功时采用新快照；临时失败时保留上次账号与额度，
+/// 仅更新检查时间并携带失败原因，避免界面被空列表覆盖或静默显示旧数据。
+pub fn merge_refresh_snapshot(
+    previous: &OrcaAccountsSnapshot,
+    refreshed: OrcaAccountsSnapshot,
+) -> OrcaAccountsSnapshot {
+    if refreshed.available && refreshed.error.is_none() {
+        return refreshed;
+    }
+    if previous.accounts.is_empty() {
+        return refreshed;
+    }
+    let mut merged = previous.clone();
+    merged.available = true;
+    merged.checked_at_ms = refreshed.checked_at_ms;
+    merged.error = Some(
+        refreshed
+            .error
+            .filter(|msg| !msg.trim().is_empty())
+            .unwrap_or_else(|| "刷新 Orca 账号失败".to_string()),
+    );
+    merged
 }
 
 /// 将邮箱缩写为适合胶囊展示的短标签（保留前缀特征与区分尾码）。
@@ -379,6 +411,16 @@ fn extract_bucket_quota(buckets: &[Value], bucket_id: &str, now_ms: u64) -> (Opt
     (used, reset_at)
 }
 
+fn truncate_reading_error(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.chars().count() <= 160 {
+        return trimmed.to_string();
+    }
+    let mut out: String = trimmed.chars().take(160).collect();
+    out.push('…');
+    out
+}
+
 fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccountQuota {
     let Some(raw_item) = entry else {
         return OrcaAccountQuota {
@@ -469,6 +511,51 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
         || item.get("limitReached").and_then(Value::as_bool) == Some(true)
         || matches!(status_lower.as_str(), "rate_limited" | "ratelimited" | "cooldown" | "limited");
 
+    let raw_is_fetching = item.get("isFetching").and_then(Value::as_bool) == Some(true)
+        || raw_item.get("isFetching").and_then(Value::as_bool) == Some(true);
+    let mut reading_error_text: Option<String> = None;
+    for candidate in [item, raw_item] {
+        if reading_error_text.is_some() {
+            break;
+        }
+        for ekey in ["error", "lastError", "fetchError", "errorMessage"] {
+            if let Some(text) = candidate.get(ekey).and_then(Value::as_str) {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    reading_error_text = Some(truncate_reading_error(trimmed));
+                    break;
+                }
+            }
+        }
+    }
+    let status_is_fetching = matches!(
+        status_lower.as_str(),
+        "fetching" | "loading" | "pending" | "refreshing" | "in_progress"
+    );
+    let status_is_error = matches!(
+        status_lower.as_str(),
+        "error" | "failed" | "failure" | "unavailable"
+    );
+    let is_fetching = raw_is_fetching || status_is_fetching;
+    let reading_status = if is_fetching {
+        Some("fetching".to_string())
+    } else if cooldown_hint.is_some()
+        || matches!(status_lower.as_str(), "rate_limited" | "ratelimited" | "cooldown" | "limited")
+    {
+        Some("cooldown".to_string())
+    } else if status_is_error || reading_error_text.is_some() {
+        Some("error".to_string())
+    } else if status_lower == "ok" {
+        Some("ok".to_string())
+    } else {
+        None
+    };
+    let reading_error = if reading_status.as_deref() == Some("error") {
+        reading_error_text
+    } else {
+        None
+    };
+
     let rate_limited = explicit_limited
         || cooldown_hint.is_some()
         || five_hour_percent.is_some_and(|p| p >= 100)
@@ -510,6 +597,9 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
             third_party_five_hour_reset_at_ms,
             third_party_weekly_reset_at_ms,
             updated_at_ms,
+            reading_status,
+            reading_error,
+            is_fetching,
         };
     }
 
@@ -524,6 +614,9 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
             reset_label,
             rate_limited: true,
             updated_at_ms,
+            reading_status,
+            reading_error,
+            is_fetching,
             ..OrcaAccountQuota::default()
         };
     }
@@ -532,8 +625,41 @@ fn build_quota_from_rate_limit(entry: Option<&Value>, now_ms: u64) -> OrcaAccoun
         source: "local".to_string(),
         reset_label: "本地统计".to_string(),
         updated_at_ms,
+        reading_status,
+        reading_error,
+        is_fetching,
         ..OrcaAccountQuota::default()
     }
+}
+
+fn rate_limit_entry_identity(entry: &Value) -> Option<(String, String)> {
+    let email = entry
+        .get("email")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            entry
+                .pointer("/rateLimits/usageMetadata/account/email")
+                .and_then(Value::as_str)
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let id = entry
+        .get("accountId")
+        .or_else(|| entry.get("id"))
+        .or_else(|| entry.pointer("/rateLimits/usageMetadata/account/id"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            if email.is_empty() {
+                None
+            } else {
+                Some(email.clone())
+            }
+        })?;
+    Some((id, email))
 }
 
 /// 解析 `orca account list --json` 的真实标准输出为账号状态快照。
@@ -543,16 +669,18 @@ pub fn parse_orca_account_list(bytes: &[u8], now_ms: u64) -> Option<OrcaAccounts
     if val.get("ok").and_then(Value::as_bool) != Some(true) {
         return None;
     }
-    let antigravity = val.pointer("/result/antigravity")?;
-    let raw_accounts = antigravity.get("accounts")?.as_array()?;
-    let active_account_id = antigravity
-        .get("activeAccountId")
+    let antigravity = val.pointer("/result/antigravity");
+    let raw_accounts = antigravity
+        .and_then(|a| a.get("accounts"))
+        .and_then(Value::as_array);
+    let mut active_account_id = antigravity
+        .and_then(|a| a.get("activeAccountId"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let selected_account_id = antigravity
-        .get("selectedAccountId")
+    let mut selected_account_id = antigravity
+        .and_then(|a| a.get("selectedAccountId"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -566,6 +694,91 @@ pub fn parse_orca_account_list(bytes: &[u8], now_ms: u64) -> Option<OrcaAccounts
         .pointer("/result/rateLimits/antigravity")
         .filter(|v| v.is_object());
 
+    // 兼容 `accounts.antigravityList` 临时失败导致 `result.antigravity` 缺失或为空的情况：
+    // 此时仍可从同步返回的 `rateLimits.antigravityAccounts` 渲染账号与额度，而不是整次刷新失败。
+    let use_rate_limit_fallback = raw_accounts.map(|list| list.is_empty()).unwrap_or(true)
+        && !rate_limits.is_empty();
+    if use_rate_limit_fallback {
+        let top_meta_id = active_top_rate_limit
+            .and_then(|top| top.pointer("/usageMetadata/account/id"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let top_meta_email = active_top_rate_limit
+            .and_then(|top| top.pointer("/usageMetadata/account/email"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if active_account_id.is_none() {
+            active_account_id = top_meta_id.map(str::to_string).or_else(|| {
+                rate_limits.iter().find_map(|entry| {
+                    if entry.get("active").and_then(Value::as_bool) == Some(true) {
+                        rate_limit_entry_identity(entry).map(|(id, _)| id)
+                    } else {
+                        None
+                    }
+                })
+            });
+        }
+        if selected_account_id.is_none() {
+            selected_account_id = active_account_id.clone().or_else(|| {
+                rate_limits.iter().find_map(|entry| {
+                    if entry.get("selected").and_then(Value::as_bool) == Some(true) {
+                        rate_limit_entry_identity(entry).map(|(id, _)| id)
+                    } else {
+                        None
+                    }
+                })
+            });
+        }
+        let mut accounts: Vec<OrcaAccountItem> = Vec::with_capacity(rate_limits.len());
+        for entry in rate_limits {
+            let Some((id, email)) = rate_limit_entry_identity(entry) else {
+                continue;
+            };
+            if accounts.iter().any(|acc| acc.id == id) {
+                continue;
+            }
+            let short_label = if email.is_empty() {
+                abbreviate_account_email(&id)
+            } else {
+                abbreviate_account_email(&email)
+            };
+            let auth_method = entry
+                .get("authMethod")
+                .and_then(Value::as_str)
+                .unwrap_or("consumer")
+                .trim()
+                .to_string();
+            let active = active_account_id.as_deref() == Some(id.as_str())
+                || entry.get("active").and_then(Value::as_bool) == Some(true)
+                || top_meta_id == Some(id.as_str())
+                || (!email.is_empty()
+                    && top_meta_email.is_some_and(|s| s.eq_ignore_ascii_case(&email)));
+            let selected = selected_account_id.as_deref() == Some(id.as_str())
+                || entry.get("selected").and_then(Value::as_bool) == Some(true)
+                || active;
+            let quota = build_quota_from_rate_limit(Some(entry), now_ms);
+            accounts.push(OrcaAccountItem {
+                id,
+                email,
+                short_label,
+                auth_method,
+                active,
+                selected,
+                quota,
+            });
+        }
+        return Some(OrcaAccountsSnapshot {
+            available: true,
+            accounts,
+            active_account_id,
+            checked_at_ms: now_ms,
+            error: None,
+        });
+    }
+
+    let raw_accounts = raw_accounts?;
     let mut accounts = Vec::with_capacity(raw_accounts.len());
     for item in raw_accounts {
         let Some(id) = item
@@ -716,7 +929,7 @@ const FIVE_HOURS_MS: u64 = 5 * 3600 * 1000;
 const SEVEN_DAYS_MS: u64 = 7 * 24 * 3600 * 1000;
 const LOCAL_FIVE_HOUR_STEP_CAP: u32 = 30;
 const LOCAL_SEVEN_DAY_STEP_CAP: u32 = 150;
-pub(crate) const ORCA_CLI_TIMEOUT: Duration = Duration::from_secs(9);
+pub(crate) const ORCA_CLI_TIMEOUT: Duration = Duration::from_secs(15);
 
 static SWITCH_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static ORCA_ACCOUNT_EPOCH: AtomicU64 = AtomicU64::new(0);
@@ -794,7 +1007,10 @@ pub(crate) fn run_command_with_timeout(
         let _ = stderr_tx.send(buf);
     });
 
-    const PIPE_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
+    // 正常退出后给读取线程留足调度与管道排空时间，避免机器繁忙时偶发拿到空 stdout；
+    // 超时/异常终止路径只需短暂等待，防止孙进程占用管道拖慢失败返回。
+    const PIPE_DRAIN_TIMEOUT: Duration = Duration::from_millis(2000);
+    const KILL_DRAIN_TIMEOUT: Duration = Duration::from_millis(120);
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -803,8 +1019,8 @@ pub(crate) fn run_command_with_timeout(
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = stdout_rx.recv_timeout(PIPE_DRAIN_TIMEOUT);
-                    let _ = stderr_rx.recv_timeout(PIPE_DRAIN_TIMEOUT);
+                    let _ = stdout_rx.recv_timeout(KILL_DRAIN_TIMEOUT);
+                    let _ = stderr_rx.recv_timeout(KILL_DRAIN_TIMEOUT);
                     let msg = if timeout.as_secs() >= 1 && timeout.subsec_millis() == 0 {
                         format!("Orca CLI 执行超时（超过 {} 秒）", timeout.as_secs())
                     } else {
@@ -817,8 +1033,8 @@ pub(crate) fn run_command_with_timeout(
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_rx.recv_timeout(PIPE_DRAIN_TIMEOUT);
-                let _ = stderr_rx.recv_timeout(PIPE_DRAIN_TIMEOUT);
+                let _ = stdout_rx.recv_timeout(KILL_DRAIN_TIMEOUT);
+                let _ = stderr_rx.recv_timeout(KILL_DRAIN_TIMEOUT);
                 return Err(format!("等待子进程状态失败：{e}"));
             }
         }
@@ -1108,7 +1324,9 @@ pub async fn refresh_orca_accounts(app: AppHandle) -> Result<OrcaAccountsSnapsho
         // 期间发生了更新的刷新或切号操作，丢弃过期查询结果以免覆盖最新状态。
         return Ok(current_cached_snapshot(&handle));
     }
-    Ok(store_and_broadcast(&handle, snapshot))
+    let cached = current_cached_snapshot(&handle);
+    let merged = merge_refresh_snapshot(&cached, snapshot);
+    Ok(store_and_broadcast(&handle, merged))
 }
 
 #[tauri::command]
@@ -1172,13 +1390,15 @@ pub fn start(app: AppHandle) {
                     if due {
                         last_poll = Some(Instant::now());
                         let start_epoch = ORCA_ACCOUNT_EPOCH.load(Ordering::SeqCst);
-                        let snapshot = query_orca_accounts_sync();
+                        let refreshed = query_orca_accounts_sync();
                         if is_account_epoch_current(&ORCA_ACCOUNT_EPOCH, start_epoch) {
+                            let cached = current_cached_snapshot(&app);
+                            let snapshot = merge_refresh_snapshot(&cached, refreshed);
                             if snapshot.available {
                                 ever_available = true;
                                 store_and_broadcast(&app, snapshot);
                             } else if ever_available {
-                                // 曾经可用后临时失败时静默更新状态，未安装 Orca 时不反复报错刷屏。
+                                // 曾经可用后临时失败时更新状态，未安装 Orca 时不反复报错刷屏。
                                 ever_available = false;
                                 store_and_broadcast(&app, snapshot);
                             }
@@ -1620,5 +1840,154 @@ mod tests {
         assert!(validate_account_id("  -flag").is_err());
         assert!(validate_account_id("bad\nid").is_err());
         assert!(validate_account_id(&"a".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn parses_rate_limit_accounts_when_antigravity_block_is_missing() {
+        let now = 1_797_326_000_000u64;
+        let payload = r#"{
+          "ok": true,
+          "result": {
+            "rateLimits": {
+              "antigravityAccounts": [
+                {
+                  "accountId": "a1",
+                  "email": "alpha@gmail.com",
+                  "active": true,
+                  "selected": true,
+                  "rateLimits": {
+                    "status": "ok",
+                    "updatedAt": 1797325986082,
+                    "buckets": [
+                      { "id": "gemini-5h", "usedPercent": 14 },
+                      { "id": "gemini-weekly", "usedPercent": 49 },
+                      { "id": "3p-5h", "usedPercent": 0 },
+                      { "id": "3p-weekly", "usedPercent": 0 }
+                    ]
+                  }
+                },
+                {
+                  "accountId": "a2",
+                  "email": "beta@gmail.com",
+                  "active": false,
+                  "selected": false,
+                  "rateLimits": null,
+                  "isFetching": true
+                }
+              ]
+            }
+          }
+        }"#;
+        let snap = parse_orca_account_list(payload.as_bytes(), now).unwrap();
+        assert!(snap.available);
+        assert_eq!(snap.accounts.len(), 2);
+        assert_eq!(snap.active_account_id.as_deref(), Some("a1"));
+        assert!(snap.accounts[0].active);
+        assert!(snap.accounts[0].selected);
+        assert_eq!(snap.accounts[0].quota.source, "official");
+        assert_eq!(snap.accounts[0].quota.gemini_five_hour_percent, Some(14));
+        assert_eq!(snap.accounts[0].quota.gemini_weekly_percent, Some(49));
+        assert_eq!(snap.accounts[0].quota.reading_status.as_deref(), Some("ok"));
+        assert_eq!(snap.accounts[1].quota.source, "local");
+        assert!(snap.accounts[1].quota.is_fetching);
+        assert_eq!(
+            snap.accounts[1].quota.reading_status.as_deref(),
+            Some("fetching")
+        );
+    }
+
+    #[test]
+    fn surfaces_reading_error_while_keeping_last_official_buckets() {
+        let now = 1_797_326_000_000u64;
+        let payload = r#"{
+          "ok": true,
+          "result": {
+            "antigravity": {
+              "accounts": [ { "id": "a1", "email": "alpha@gmail.com", "authMethod": "consumer" } ],
+              "activeAccountId": "a1",
+              "selectedAccountId": "a1"
+            },
+            "rateLimits": {
+              "antigravityAccounts": [
+                {
+                  "accountId": "a1",
+                  "email": "alpha@gmail.com",
+                  "active": true,
+                  "selected": true,
+                  "rateLimits": {
+                    "status": "error",
+                    "error": "upstream 503: gateway temporarily unavailable",
+                    "updatedAt": 1797325986082,
+                    "buckets": [
+                      { "id": "gemini-5h", "usedPercent": 37 },
+                      { "id": "gemini-weekly", "usedPercent": 74 }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }"#;
+        let snap = parse_orca_account_list(payload.as_bytes(), now).unwrap();
+        assert_eq!(snap.accounts.len(), 1);
+        let quota = &snap.accounts[0].quota;
+        assert_eq!(quota.source, "official");
+        assert_eq!(quota.gemini_five_hour_percent, Some(37));
+        assert_eq!(quota.gemini_weekly_percent, Some(74));
+        assert_eq!(quota.updated_at_ms, Some(1_797_325_986_082));
+        assert_eq!(quota.reading_status.as_deref(), Some("error"));
+        assert_eq!(
+            quota.reading_error.as_deref(),
+            Some("upstream 503: gateway temporarily unavailable")
+        );
+        assert!(!quota.is_fetching);
+    }
+
+    #[test]
+    fn merge_refresh_snapshot_keeps_cached_accounts_on_transient_failure() {
+        let now = 1_797_326_000_000u64;
+        let payload = r#"{
+          "ok": true,
+          "result": {
+            "antigravity": {
+              "accounts": [ { "id": "a1", "email": "alpha@gmail.com", "authMethod": "consumer" } ],
+              "activeAccountId": "a1"
+            },
+            "rateLimits": {
+              "antigravityAccounts": [
+                {
+                  "accountId": "a1",
+                  "email": "alpha@gmail.com",
+                  "active": true,
+                  "rateLimits": {
+                    "status": "ok",
+                    "updatedAt": 1797325986082,
+                    "buckets": [ { "id": "gemini-weekly", "usedPercent": 49 } ]
+                  }
+                }
+              ]
+            }
+          }
+        }"#;
+        let cached = parse_orca_account_list(payload.as_bytes(), now).unwrap();
+        let failed = OrcaAccountsSnapshot {
+            available: false,
+            accounts: Vec::new(),
+            active_account_id: None,
+            checked_at_ms: now + 5000,
+            error: Some("无法解析 Orca 账号列表".to_string()),
+        };
+        let merged = merge_refresh_snapshot(&cached, failed);
+        assert!(merged.available);
+        assert_eq!(merged.accounts, cached.accounts);
+        assert_eq!(merged.active_account_id, cached.active_account_id);
+        assert_eq!(merged.checked_at_ms, now + 5000);
+        assert_eq!(merged.error.as_deref(), Some("无法解析 Orca 账号列表"));
+
+        let mut fresh = cached.clone();
+        fresh.checked_at_ms = now + 9000;
+        fresh.accounts[0].quota.gemini_weekly_percent = Some(23);
+        let replaced = merge_refresh_snapshot(&merged, fresh.clone());
+        assert_eq!(replaced, fresh);
     }
 }
