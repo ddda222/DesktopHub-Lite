@@ -45,6 +45,7 @@ import {
   setCategory,
   startScreenOcr,
   state,
+  trayDrawerOpening,
   visibleApps
 } from '@/store'
 import { useNotificationPulse } from './composables/useNotificationPulse'
@@ -810,6 +811,7 @@ const dodge = useCursorDodge({
   motionReduced, hovering, hoveringQuickAction, windowDragging, receivingFiles, barWindowVisible,
   isAppDragging: () => drag.appDrag.value.active,
   isContextMenuOpen: () => ctx.contextMenu.value.open,
+  isTrayDrawerOpen: () => state.ui.panel === 'tray' || trayDrawerOpening.value,
   orcaAccountCardOpen: orca.orcaAccountCardOpen,
   blockingApproval, viewingOrcaActivity, activePulseBanner: pulse.activePulseBanner, questionCapsulePrompt,
   showQuickOcr: capsule.showQuickOcr, showQuickCode: capsule.showQuickCode, showPackStrip: capsule.showPackStrip,

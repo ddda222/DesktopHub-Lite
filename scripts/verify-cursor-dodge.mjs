@@ -372,6 +372,17 @@ test('IslandEntry.vue 集成层 P1-1/P1-2/P1-3/P1-5/P2-3/P2-5 与热修复舞台
   assert.match(dodgeComposableSrc, /if\s*\(!dodgeEnabled\.value\s*&&\s*next\.mode\s*!==\s*'idle'\)/)
   assert.match(dodgeComposableSrc, /clampDodgeOffsetPx\(base\.x,\s*base\.width,\s*stageW,\s*dodgeState\.value\.offsetPx\)/)
   assert.match(islandSrc, /showQuickOcr:\s*capsule\.showQuickOcr,\s*showQuickCode:\s*capsule\.showQuickCode,\s*showPackStrip:\s*capsule\.showPackStrip/)
+
+  // P1-New：系统舱抽屉打开/在途期间必须暂停并复位方案 A 光标避让，关闭抽屉后再恢复监控
+  assert.match(dodgeComposableSrc, /state\.ui\.panel\s*===\s*'tray'\s*\|\|\s*trayDrawerOpening\.value/)
+  assert.match(islandSrc, /isTrayDrawerOpen:\s*\(\)\s*=>\s*state\.ui\.panel\s*===\s*'tray'\s*\|\|\s*trayDrawerOpening\.value/)
+  const cursorDodgeRust = readFileSync(new URL('../src-tauri/src/cursor_dodge.rs', import.meta.url), 'utf8')
+  const libRust = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8')
+  assert.match(cursorDodgeRust, /pub fn is_dodge_effective[\s\S]*?panel_open:\s*bool/)
+  assert.match(cursorDodgeRust, /run_watch_loop[\s\S]*?ui\.panel\.is_some\(\)/)
+  assert.match(cursorDodgeRust, /dispatch_host_sync[\s\S]*?ui\.panel\.is_some\(\)/)
+  assert.match(libRust, /if panel == "tray" \{[\s\S]*?cursor_dodge::force_reset\(&app\)/)
+  assert.match(libRust, /pub\(crate\) fn close_pop_window[\s\S]*?!ui\.island_expanded && ui\.panel\.is_none\(\)[\s\S]*?cursor_dodge::notify\(app\)/)
 })
 
 console.log(`全部通过：共 ${passed} 项前端光标避让门控与回归单测`)

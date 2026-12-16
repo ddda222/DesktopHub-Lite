@@ -154,9 +154,16 @@ pub(crate) fn close_pop_window_with(handle: &windows::WindowsHandle, hide: impl 
     handle.clear_pop_shown();
 }
 
-/// 关闭 POP 弹层并复位锚点与显示时刻记录（唯一收口入口，由 Rust 状态机维护）。
+/// 关闭 POP 弹层并复位锚点与显示时刻记录（唯一收口入口，由 Rust 状态机维护）；
+/// 若回到未展开的收起稳态，同步唤醒光标避让监控线程恢复检测。
 pub(crate) fn close_pop_window(app: &AppHandle, handle: &windows::WindowsHandle) {
     close_pop_window_with(handle, || hide_window(app, windows::POP));
+    if let Some(state) = app.try_state::<AppState>() {
+        let ui = state.ui.snapshot();
+        if !ui.island_expanded && ui.panel.is_none() {
+            cursor_dodge::notify(app);
+        }
+    }
 }
 
 pub(crate) fn hide_window(app: &AppHandle, label: &str) {
@@ -379,7 +386,7 @@ fn toggle_panel(app: AppHandle, panel: String) -> Result<UiState, String> {
                 ui.panel = Some("tray".to_string());
                 ui.island_expanded = false;
             });
-            cursor_dodge::notify(&app);
+            cursor_dodge::force_reset(&app);
             state.windows.clear_bar_expanded();
             state.windows.set_pop_align("end");
             state.windows.set_pop_placement("below");

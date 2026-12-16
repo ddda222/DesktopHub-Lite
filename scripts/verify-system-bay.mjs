@@ -1055,4 +1055,20 @@ test('系统舱抽屉与主岛悬停展开互斥：点击当帧取消计时器�
   assert.ok(move && move[0].includes('!hostExpanded.value && !trayDrawerBlocksHover()'), '鼠标移动路径必须检查抽屉阻断')
   assert.ok(/watch\(trayDrawerOpening,[\s\S]*?cancelHover\(\)[\s\S]*?flush: 'sync'/.test(interaction), '同步标记置位时必须同步取消悬停计时器')
   assert.ok(/watch\(\(\) => state\.ui\.panel,[\s\S]*?cancelHover\(\)[\s\S]*?shouldRescheduleHoverAfterTrayClose\(\{[\s\S]*?hoveringQuickAction:\s*hoveringQuickAction\.value[\s\S]*?\}\)[\s\S]*?flush: 'sync'/.test(interaction), '面板切换时必须同步取消悬停计时器，并在抽屉关闭且非系统舱悬停时补排悬停展开')
+
+  // P1-New：系统舱抽屉打开/在途期间必须暂停方案 A 光标避让并归零偏移
+  const cursorDodgeApi = loadTs('../src/features/island/cursorDodge.ts')
+  const isTrayModalOpen = (panel, opening) => panel === 'tray' || opening
+  assert.equal(cursorDodgeApi.shouldEnableCursorDodge({
+    avoidFullscreen: false, expanded: false, tucked: false, dragging: false,
+    modalOpen: isTrayModalOpen(null, false), interactiveOverlay: false, barVisible: true,
+  }), true)
+  assert.equal(cursorDodgeApi.shouldEnableCursorDodge({
+    avoidFullscreen: false, expanded: false, tucked: false, dragging: false,
+    modalOpen: isTrayModalOpen(null, true), interactiveOverlay: false, barVisible: true,
+  }), false, '系统舱抽屉在途打开窗口期间必须立即暂停光标避让')
+  assert.equal(cursorDodgeApi.shouldEnableCursorDodge({
+    avoidFullscreen: false, expanded: false, tucked: false, dragging: false,
+    modalOpen: isTrayModalOpen('tray', false), interactiveOverlay: false, barVisible: true,
+  }), false, '系统舱抽屉打开期间必须暂停光标避让防止将 POP 拖偏或穿透')
 })

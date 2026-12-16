@@ -1,6 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { onCursorDodgeState, syncCursorDodgeContext } from '@/lib/desktop/desktop'
-import { state } from '@/store'
+import { state, trayDrawerOpening } from '@/store'
 import {
   clampDodgeOffsetPx,
   computeCapsuleBaseRect,
@@ -59,6 +59,8 @@ export interface UseCursorDodgeOptions {
   isAppDragging: () => boolean
   /** 右键菜单是否打开。 */
   isContextMenuOpen: () => boolean
+  /** 系统舱托盘抽屉（含同步在途窗口）是否打开。 */
+  isTrayDrawerOpen?: () => boolean
   /** Orca 双账号微卡是否打开。 */
   orcaAccountCardOpen: Ref<boolean>
   /** 当前阻塞直答/审批项。 */
@@ -119,6 +121,7 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
     barWindowVisible,
     isAppDragging,
     isContextMenuOpen,
+    isTrayDrawerOpen,
     orcaAccountCardOpen,
     blockingApproval,
     viewingOrcaActivity,
@@ -169,7 +172,15 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
       expanded: expanded.value,
       tucked: tucked.value,
       dragging: windowDragging.value || isAppDragging() || receivingFiles.value,
-      modalOpen: Boolean(isContextMenuOpen() || orcaAccountCardOpen.value || blockingApproval.value || viewingOrcaActivity.value),
+      modalOpen: Boolean(
+        isContextMenuOpen() ||
+        orcaAccountCardOpen.value ||
+        blockingApproval.value ||
+        viewingOrcaActivity.value ||
+        isTrayDrawerOpen?.() ||
+        state.ui.panel === 'tray' ||
+        trayDrawerOpening.value
+      ),
       interactiveOverlay: hasCollapsedInteractiveSurface.value,
       barVisible: barWindowVisible.value
     })

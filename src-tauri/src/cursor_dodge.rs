@@ -227,15 +227,21 @@ pub fn should_self_heal_on_sample_failure(
     consecutive_failures >= 3 && mode != DodgeMode::Idle
 }
 
-/// 综合前后端运行条件判定光标避让是否应当生效。
+/// 综合前后端运行条件判定光标避让是否应当生效（任意 POP 弹层如系统舱托盘抽屉打开期间严格暂停）。
 pub fn is_dodge_effective(
     ctx_enabled: bool,
     avoid_fullscreen: bool,
     island_expanded: bool,
     fullscreen_suppressed: bool,
+    panel_open: bool,
     bar_visible: bool,
 ) -> bool {
-    ctx_enabled && !avoid_fullscreen && !island_expanded && !fullscreen_suppressed && bar_visible
+    ctx_enabled
+        && !avoid_fullscreen
+        && !island_expanded
+        && !fullscreen_suppressed
+        && !panel_open
+        && bar_visible
 }
 
 /// 判定是否应因鼠标按键按住（如从资源管理器/桌面拖拽文件靠近灵动岛）或已处于文件拖入态而挂起光标避让。
@@ -1035,16 +1041,20 @@ fn dispatch_host_sync(app: &AppHandle, update_ignore_cursor: bool, emit_event: b
         };
 
         if update_ignore_cursor {
-            // 开启穿透前在主线程二次校验最新运行态，防止线程交错导致已展开/已开启全屏避让时误锁穿透。
+            // 开启穿透前在主线程二次校验最新运行态，防止线程交错导致已展开、打开弹层（如托盘抽屉）或已开启全屏避让时误锁穿透。
             let effective_ignore = if want_ignore {
                 handle
                     .try_state::<crate::AppState>()
                     .map(|s| {
                         let ui = s.ui.snapshot();
-                        s.running.load(Ordering::Relaxed)
-                            && !ui.island_appearance.avoid_fullscreen
-                            && !ui.island_expanded
-                            && !ui.fullscreen_suppressed
+                        is_dodge_effective(
+                            true,
+                            ui.island_appearance.avoid_fullscreen,
+                            ui.island_expanded,
+                            ui.fullscreen_suppressed,
+                            ui.panel.is_some(),
+                            s.running.load(Ordering::Relaxed),
+                        )
                     })
                     .unwrap_or(false)
             } else {
@@ -1278,6 +1288,7 @@ fn run_watch_loop(app: AppHandle) {
             ui.island_appearance.avoid_fullscreen,
             ui.island_expanded,
             ui.fullscreen_suppressed,
+            ui.panel.is_some(),
             bar_visible,
         );
 
@@ -1923,13 +1934,34 @@ mod tests {
         assert!(should_accept_context_seq(6, 5));
         assert!(!should_accept_context_seq(4, 5));
 
-        // 有效激活开关门控
-        assert!(is_dodge_effective(true, false, false, false, true));
-        assert!(!is_dodge_effective(false, false, false, false, true));
-        assert!(!is_dodge_effective(true, true, false, false, true));
-        assert!(!is_dodge_effective(true, false, true, false, true));
-        assert!(!is_dodge_effective(true, false, false, true, true));
-        assert!(!is_dodge_effective(true, false, false, false, false));
+        // 有效激活开关门控（含 panel_open / 系统舱抽屉暂停）
+        assert!(is_dodge_effective(true, false, false, false, false, true));
+        assert!(!is_dodge_effective(false, false, false, false, false, true));
+        assert!(!is_dodge_effective(true, true, false, false, false, true));
+        assert!(!is_dodge_effective(true, false, true, false, false, true));
+        assert!(!is_dodge_effective(true, false, false, true, false, true));
+        assert!(!is_dodge_effective(true, false, false, false, true, true));
+        assert!(!is_dodge_effective(true, false, false, false, false, false));
+    }
+
+    #[test]
+    fn panel_open_such_as_tray_drawer_pauses_dodge_and_allows_clean_reset() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+        let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
+        let dodged = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        assert_eq!(dodged.mode, DodgeMode::SlideAway);
+        assert_ne!(dodged.offset_px, 0);
+
+        // 打开托盘抽屉（panel_open=true）后避让必须立即失效，且强制复位后保持静默 Idle；
+        // 关闭抽屉（panel_open=false）后避让条件重新满足。
+        assert!(!is_dodge_effective(true, false, false, false, true, true));
+        let reset = machine.reset();
+        assert_eq!(reset, DodgeStatePayload::idle());
+        let stay = machine.step(PhysPoint { x: 960, y: 18 }, &geom, 132);
+        assert_eq!(stay.mode, DodgeMode::Idle);
+        assert!(!stay.passthrough);
+        assert!(is_dodge_effective(true, false, false, false, false, true));
     }
 
     #[test]
