@@ -55,6 +55,12 @@ import {
 import type { ApprovalAnswer } from '../useApprovals'
 import type { DismissDragSession } from './useIslandGeometry'
 import type { ISLAND_SECTIONS } from './useIslandLayout'
+import {
+  shouldRecordReenterAfterClose,
+  shouldReopenAfterHostCollapse,
+  shouldRescheduleHoverAfterTrayClose,
+  trayBlocksHover
+} from './trayDrawerHover'
 
 export interface QuickImageOcrPayload {
   clipId: string
@@ -691,7 +697,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
   /** 托盘抽屉打开期间（含点击到 Rust 广播回来前的同步在途窗口）严禁任何路径触发主岛悬停展开。 */
   function trayDrawerBlocksHover(): boolean {
-    return state.ui.panel === 'tray' || trayDrawerOpening.value
+    return trayBlocksHover(state.ui.panel, trayDrawerOpening.value)
   }
 
   function cancelHoverClose(): void {
@@ -1161,8 +1167,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     pausePulseCountdown(true)
     if (blockingApproval.value) return
     if (closeCommitted) {
-      // 提交关闭后已经无法撤回，请等宿主确认再按正常悬停处理。
-      reenterAfterClose = true
+      // 提交关闭后已经无法撤回，请等宿主确认再按正常悬停处理；
+      // 但系统舱抽屉打开/在途时不得记下重入，否则迟到的 hostExpanded=false 会顶掉抽屉。
+      reenterAfterClose = shouldRecordReenterAfterClose(trayDrawerBlocksHover())
       return
     }
     if (hoverClosing.value) cancelHoverClose()
@@ -1433,7 +1440,13 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   watch(hostExpanded, value => {
     dodge.lastDomPointer = null
     dodge.lastDomApproach = 'none'
-    const shouldReopen = !value && hovering.value && reenterAfterClose
+    const shouldReopen = shouldReopenAfterHostCollapse({
+      hostExpanded: value,
+      hovering: hovering.value,
+      reenterAfterClose,
+      hoveringQuickAction: hoveringQuickAction.value,
+      trayBlocked: trayDrawerBlocksHover()
+    })
     clearDirectJumpHold()
     closeCommitted = false
     reenterAfterClose = false
@@ -1472,7 +1485,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     clearTimeout(leaveTimer)
     composing.value = false
     pressed.value = false
-    if (shouldReopen && !hoveringQuickAction.value) {
+    if (shouldReopen) {
       hoverExpanding = true
       expand(true)
     }
@@ -1558,9 +1571,17 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (hoverExpanding && !hostExpanded.value) hoverExpanding = false
   }, { flush: 'sync' })
 
-  watch(() => state.ui.panel, panel => {
+  watch(() => state.ui.panel, (panel, prevPanel) => {
     cancelHover()
     if (panel === 'tray' && hoverExpanding && !hostExpanded.value) hoverExpanding = false
+    if (shouldRescheduleHoverAfterTrayClose({
+      prevPanel: prevPanel ?? null,
+      panel: panel ?? null,
+      hovering: hovering.value,
+      hostExpanded: hostExpanded.value,
+      hoveringQuickAction: hoveringQuickAction.value,
+      trayBlocked: trayDrawerBlocksHover()
+    })) scheduleHoverOpen()
   }, { flush: 'sync' })
 
   /** 统一处理来自 Win32 自愈原生通道与 Tauri Webview 兜底通道的外部文件拖放事件。 */

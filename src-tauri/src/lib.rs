@@ -145,12 +145,18 @@ pub(crate) fn reset_pop_anchor(handle: &windows::WindowsHandle) {
     handle.set_pop_placement("auto");
 }
 
-/// 关闭 POP 弹层并复位锚点与显示时刻记录（唯一收口入口，由 Rust 状态机维护）。
-pub(crate) fn close_pop_window(app: &AppHandle, handle: &windows::WindowsHandle) {
+/// 关闭 POP 弹层的可测试核心：先作废当前会话票据（防止迟到的失焦再关闭后续面板），
+/// 再隐藏窗口、复位锚点与显示时刻记录。
+pub(crate) fn close_pop_window_with(handle: &windows::WindowsHandle, hide: impl FnOnce()) {
     handle.invalidate_pop_session();
-    hide_window(app, windows::POP);
+    hide();
     reset_pop_anchor(handle);
     handle.clear_pop_shown();
+}
+
+/// 关闭 POP 弹层并复位锚点与显示时刻记录（唯一收口入口，由 Rust 状态机维护）。
+pub(crate) fn close_pop_window(app: &AppHandle, handle: &windows::WindowsHandle) {
+    close_pop_window_with(handle, || hide_window(app, windows::POP));
 }
 
 pub(crate) fn hide_window(app: &AppHandle, label: &str) {
@@ -478,16 +484,12 @@ fn set_bar_size(app: AppHandle, width: f64, height: f64, regions: Option<Vec<win
     windows::place_bar(&app, &state.windows);
     // 舞台几何变更可能只更新 HRGN 可见轮廓而不移动 BAR 外框（不触发 Moved）：
     // 这里必须主动同步重定位已打开的 POP（含展开态 → 系统舱抽屉）与可见通知气泡。
-    let (relocate_pop, relocate_notice) = windows::overlays_to_relocate(
+    windows::relocate_overlays_after_bar_size_change(
         state.ui.snapshot().panel.is_some(),
         state.windows.notice_visible(),
+        || windows::place_pop(&app, &state.windows),
+        || windows::reposition_notice(&app, &state.windows),
     );
-    if relocate_pop {
-        windows::place_pop(&app, &state.windows);
-    }
-    if relocate_notice {
-        windows::reposition_notice(&app, &state.windows);
-    }
     // 舞台尺寸实际变更（如开关 avoidFullscreen 扩容/缩容）后立即唤醒方案 A 避让线程，消除几何同步空窗。
     if prev_size != state.windows.bar_size() {
         cursor_dodge::notify(&app);
@@ -1818,23 +1820,19 @@ pub fn run() {
                         let Some(state) = app.try_state::<AppState>() else {
                             return;
                         };
-                        if state.ui.snapshot().panel.is_none() {
-                            return;
-                        }
-                        // 刚显示时系统会给一次焦点再收回，这一小段失焦要忽略
-                        if state.windows.pop_recently_shown() {
-                            log_info!("[焦点] 弹层刚显示，忽略本次失焦");
-                            return;
-                        }
-                        // 无人值守自检时没有前台应用，系统会主动收走焦点，
-                        // 这与「用户点了别处」无法区分，所以自检期间不做自动收起。
-                        if std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok() {
-                            log_info!("[焦点] 自检模式，忽略失焦");
-                            return;
-                        }
                         let current_panel = state.ui.snapshot().panel;
-                        let Some(closed) = state.windows.take_pop_blur_target(current_panel.as_deref()) else {
-                            log_info!("[焦点] 弹层失焦来自过期会话，忽略");
+                        // 刚显示时系统会给一次焦点再收回，这一小段失焦要忽略；
+                        // 无人值守自检时没有前台应用，系统会主动收走焦点，也与「用户点了别处」无法区分。
+                        let recently_shown = state.windows.pop_recently_shown();
+                        let selftest = std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok();
+                        let Some(closed) = state.windows.pop_blur_close_target(current_panel.as_deref(), recently_shown, selftest) else {
+                            if recently_shown {
+                                log_info!("[焦点] 弹层刚显示，忽略本次失焦");
+                            } else if selftest {
+                                log_info!("[焦点] 自检模式，忽略失焦");
+                            } else if current_panel.is_some() {
+                                log_info!("[焦点] 弹层失焦来自过期会话，忽略");
+                            }
                             return;
                         };
                         log_info!("[焦点] 弹层失焦，收起弹层");

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GsapPresence from '@/components/GsapPresence.vue'
 import Icon from '@/components/Icon.vue'
 import type { MailNotice } from '@/features/mail/mail'
@@ -119,9 +119,12 @@ const emit = defineEmits<{
   cycleSiteExit: []
   openOrcaQuickCard: []
   openWechat: []
+  systemBayHoverEnter: []
+  systemBayHoverLeave: []
 }>()
 
 const bellPulseOn = ref(false)
+const hoveringSystemBay = ref(false)
 let bellPulseTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 新通知到达时让铃铛轻摆一下（先复位再触发，确保连续通知也能重新摆动）。 */
@@ -142,8 +145,31 @@ watch(
   }
 )
 
+// 系统舱因主岛展开、细线态或设置关闭而卸载时主动复位悬停态，避免父组件残留 hoveringQuickAction = true。
+watch(
+  () => Boolean(props.systemBay && !props.expanded),
+  visible => {
+    if (!visible && hoveringSystemBay.value) {
+      hoveringSystemBay.value = false
+      emit('systemBayHoverLeave')
+    }
+  },
+  { flush: 'sync' }
+)
+
 onMounted(() => {
   ensureSystemBayReady()
+})
+
+onBeforeUnmount(() => {
+  if (bellPulseTimer !== null) {
+    clearTimeout(bellPulseTimer)
+    bellPulseTimer = null
+  }
+  if (hoveringSystemBay.value) {
+    hoveringSystemBay.value = false
+    emit('systemBayHoverLeave')
+  }
 })
 
 const resolvedTheme = computed(() => {
@@ -631,7 +657,11 @@ function onCapsuleContextMenu(event: MouseEvent): void {
     <!-- 方案 A 一体式系统舱：收起态右侧固定宽度系统舱（1px 发丝线 + 时间 + 中/英印章 + 通知铃铛） -->
     <template v-if="systemBay && !expanded">
       <span class="sb-divider" aria-hidden="true"></span>
-      <div class="sb-bay">
+      <div
+        class="sb-bay"
+        @pointerenter="hoveringSystemBay = true; emit('systemBayHoverEnter')"
+        @pointerleave="hoveringSystemBay = false; emit('systemBayHoverLeave')"
+      >
         <button
           type="button"
           class="sb-time tnum"

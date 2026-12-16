@@ -119,6 +119,8 @@
   --sb-ime-ink: #e0f2fe;
   --sb-ime-border: rgba(191, 219, 254, 0.6);
   --sb-divider: rgba(226, 240, 255, 0.3);
+  --sb-tile-hover: rgba(255, 255, 255, 0.16);
+  --sb-dot-ring: rgba(20, 25, 36, 0.92);
 }
 
 @keyframes sbBellSwing {

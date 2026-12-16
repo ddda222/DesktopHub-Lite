@@ -313,10 +313,10 @@ export async function onUiState(handler: (state: UiState) => void): Promise<() =
   return listenHost<UiState>('ui-state', handler)
 }
 
-/** 打开/切换一个弹层窗口。同一个弹层再次点击时收起。 */
-export async function requestPanel(panel: Exclude<UiState['panel'], null>): Promise<void> {
-  if (!isDesktop) return
-  await invokeHost('toggle_panel', { panel })
+/** 打开/切换一个弹层窗口。同一个弹层再次点击时收起；返回后端处理后的界面快照（可能因自动收起去重而未改变面板）。 */
+export async function requestPanel(panel: Exclude<UiState['panel'], null>): Promise<UiState | null> {
+  if (!isDesktop) return null
+  return await invokeHost<UiState>('toggle_panel', { panel })
 }
 
 /** 收起当前弹层窗口。 */

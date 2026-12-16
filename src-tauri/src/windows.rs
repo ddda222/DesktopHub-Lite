@@ -379,6 +379,20 @@ impl WindowsHandle {
         }
     }
 
+    /// 判定一次 POP 失焦是否应触发自动收起：面板为空、刚显示窗口或自检模式一律忽略
+    /// （且不消费票据）；其余情况交给会话票据校验，过期/跨面板的迟到失焦返回 None。
+    pub fn pop_blur_close_target(
+        &self,
+        current_panel: Option<&str>,
+        recently_shown: bool,
+        selftest: bool,
+    ) -> Option<String> {
+        if current_panel.is_none() || recently_shown || selftest {
+            return None;
+        }
+        self.take_pop_blur_target(current_panel)
+    }
+
     /// 记录「因失焦自动收起」，供随后的点击判断是否属于同一次收起动作。
     pub fn mark_auto_closed(&self, panel: &str) {
         *self.last_auto_close.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -880,6 +894,22 @@ pub fn restore_bar_region(app: &AppHandle, handle: &WindowsHandle) {
 /// 即使 BAR 外框坐标未变（不触发 Moved），也必须按最新真实轮廓重新锚定。
 pub(crate) fn overlays_to_relocate(panel_open: bool, notice_visible: bool) -> (bool, bool) {
     (panel_open, notice_visible)
+}
+
+/// 按 relocation 判定实际执行叠加层重定位（可注入窗口操作，便于单测验证调用效果与顺序）。
+pub(crate) fn relocate_overlays_after_bar_size_change(
+    panel_open: bool,
+    notice_visible: bool,
+    mut place_pop: impl FnMut(),
+    mut reposition_notice: impl FnMut(),
+) {
+    let (relocate_pop, relocate_notice) = overlays_to_relocate(panel_open, notice_visible);
+    if relocate_pop {
+        place_pop();
+    }
+    if relocate_notice {
+        reposition_notice();
+    }
 }
 
 pub fn place_bar(app: &AppHandle, handle: &WindowsHandle) {
@@ -1566,10 +1596,22 @@ mod tests {
 
     #[test]
     fn set_bar_size_geometry_relocates_open_pop_and_visible_notice() {
-        assert_eq!(overlays_to_relocate(true, true), (true, true));
-        assert_eq!(overlays_to_relocate(false, true), (false, true));
-        assert_eq!(overlays_to_relocate(true, false), (true, false));
-        assert_eq!(overlays_to_relocate(false, false), (false, false));
+        use std::cell::RefCell;
+        // 通过可注入窗口操作验证真实调用效果与顺序，而不是只测恒等判定函数。
+        let run = |panel_open: bool, notice_visible: bool| {
+            let calls = RefCell::new(Vec::new());
+            relocate_overlays_after_bar_size_change(
+                panel_open,
+                notice_visible,
+                || calls.borrow_mut().push("pop"),
+                || calls.borrow_mut().push("notice"),
+            );
+            calls.into_inner()
+        };
+        assert_eq!(run(true, true), vec!["pop", "notice"]);
+        assert_eq!(run(false, true), vec!["notice"]);
+        assert_eq!(run(true, false), vec!["pop"]);
+        assert!(run(false, false).is_empty());
         // 同一舞台外框坐标与尺寸不变，仅可见轮廓（展开面板 → 收起态系统舱）变化：
         // BAR 不移动（不触发 Moved），抽屉与通知气泡仍必须按新轮廓重新计算锚点。
         let work = Some((0, 0, 2560, 1392));
@@ -1600,22 +1642,51 @@ mod tests {
         let handle = WindowsHandle::new(WindowState::default());
         handle.begin_pop_session("tray");
         // 同一会话同一面板：允许收起，且票据只能消费一次。
-        assert_eq!(handle.take_pop_blur_target(Some("tray")).as_deref(), Some("tray"));
-        assert_eq!(handle.take_pop_blur_target(Some("tray")), None);
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false).as_deref(), Some("tray"));
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false), None);
+
+        // 刚显示窗口/自检模式期间的失焦被忽略，且不消费票据。
+        handle.begin_pop_session("tray");
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), true, false), None);
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, true), None);
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false).as_deref(), Some("tray"));
 
         // 从托盘切到剪贴板：旧会话失效后迟到的失焦不得清空新面板。
         handle.begin_pop_session("tray");
         handle.invalidate_pop_session();
-        assert_eq!(handle.take_pop_blur_target(Some("clipboard")), None);
+        assert_eq!(handle.pop_blur_close_target(Some("clipboard"), false, false), None);
 
         // 即便未显式失效，归属面板不匹配也拒绝清理，并丢弃过期票据。
         handle.begin_pop_session("tray");
-        assert_eq!(handle.take_pop_blur_target(Some("clipboard")), None);
-        assert_eq!(handle.take_pop_blur_target(Some("tray")), None);
+        assert_eq!(handle.pop_blur_close_target(Some("clipboard"), false, false), None);
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false), None);
+
+        // 面板为空时忽略。
+        handle.begin_pop_session("tray");
+        assert_eq!(handle.pop_blur_close_target(None, false, false), None);
 
         // 新一轮会话重新绑定后仍可正常收起。
         handle.begin_pop_session("tray");
-        assert_eq!(handle.take_pop_blur_target(Some("tray")).as_deref(), Some("tray"));
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false).as_deref(), Some("tray"));
+    }
+
+    #[test]
+    fn close_pop_window_invalidates_session_and_resets_anchor_before_next_panel() {
+        let handle = WindowsHandle::new(WindowState::default());
+        handle.begin_pop_session("tray");
+        handle.mark_pop_shown();
+        handle.set_pop_align("end");
+        handle.set_pop_placement("below");
+        let hidden = std::cell::Cell::new(0u32);
+        crate::close_pop_window_with(&handle, || hidden.set(hidden.get() + 1));
+        assert_eq!(hidden.get(), 1);
+        assert_eq!(handle.pop_align(), "center");
+        assert_eq!(handle.pop_placement(), "auto");
+        assert!(!handle.pop_recently_shown());
+        // 关闭后旧会话票据已作废：即便面板再次以 tray 打开，旧会话的迟到失焦也不得关闭新抽屉。
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false), None);
+        handle.begin_pop_session("tray");
+        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false).as_deref(), Some("tray"));
     }
 
     #[test]

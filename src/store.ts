@@ -882,8 +882,13 @@ export async function openTrayDrawer(): Promise<void> {
   }, 1200)
   try {
     // Rust toggle_panel("tray") 会自行设置 end/below 锚点、定位并显示 POP，前端无需再发 set_pop_anchor。
-    await requestPanel('tray')
-    if ((state.ui.panel as string | null) === 'tray') clearTrayDrawerOpening()
+    const next = await requestPanel('tray')
+    // 后端可能因「紧跟在自动收起后的点击」吞掉本次打开并返回未打开的快照：
+    // 此时必须立刻释放阻断，避免无谓压制悬停展开直到 1200ms 兜底；只有后端确认已打开、
+    // 但 ui-state 广播尚未回写 state.ui.panel 时才继续由 trayDrawerOpening 兜住。
+    const backendPanel: string | null = next?.panel ?? state.ui.panel
+    if (backendPanel === 'tray' && (state.ui.panel as string | null) !== 'tray') return
+    clearTrayDrawerOpening()
   } catch (error) {
     clearTrayDrawerOpening()
     pushToast(`打开系统舱失败：${String(error)}`, 'error')

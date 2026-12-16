@@ -50,7 +50,9 @@ function node(type, text = '') {
     props: {},
     children: [],
     parent: null,
-    getBoundingClientRect: () => ({ width: 352.4, height: 86.2 }),
+    offsetWidth: 360,
+    offsetHeight: 87,
+    getBoundingClientRect: () => ({ width: 354.6, height: 85.4 }),
     contains(target) {
       return target === this
     },
@@ -465,11 +467,11 @@ test('NoticeBubble：测量上报→显示→4s 自动淡出；悬停暂停、�
     const noticeRoot = () => nodes().find(n => hasClass(n, 'sb-notice-root'))
     const card = () => nodes().find(n => hasClass(n, 'sb-notice-card'))
 
-    // 1) 首次通知：测宽高 → 上报 → 显示。
+    // 1) 首次通知：测布局宽高（不受首帧 scale(0.985) 导致 getBoundingClientRect 缩水影响）→ 上报 → 显示。
     await show(1, '第一条')
     assert.ok(noticeRoot())
     const sizeCall = calls.find(c => Array.isArray(c) && c[0] === 'size')
-    assert.deepEqual(sizeCall, ['size', 353, 87])
+    assert.deepEqual(sizeCall, ['size', 360, 87])
     assert.ok(calls.includes('show'))
     assert.ok(textOf(noticeRoot()).includes('微信'))
     assert.ok(textOf(noticeRoot()).includes('第一条'))
@@ -879,23 +881,54 @@ test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复�
     capsuleWidth: 352,
     ...overrides,
   })
-  // 1) 开启系统舱：右侧渲染 .sb-divider + .sb-bay（时间/中英/铃铛），左侧不再显示原时间。
+  // 1) 开启系统舱：右侧渲染 .sb-divider + .sb-bay（时间/中英/铃铛），左侧不再显示原时间；悬停系统舱发出隔离事件，关闭或卸载时不残留悬停锁。
   const root = node('root')
   const telemetryProps = { capsuleStatus: { kind: 'telemetry', text: '', tooltip: '', ariaText: '' }, telemetryReadout: { metricCount: 1 }, telemetry: true }
-  const app = renderer.createApp({ render: () => h(Bar, baseProps({ ...telemetryProps, systemBay: true, clockText: '' })) })
+  let bayHoverEnter = 0
+  let bayHoverLeave = 0
+  const barProps = reactive(baseProps({
+    ...telemetryProps,
+    systemBay: true,
+    clockText: '',
+    onSystemBayHoverEnter: () => { bayHoverEnter += 1 },
+    onSystemBayHoverLeave: () => { bayHoverLeave += 1 },
+  }))
+  const app = renderer.createApp({ render: () => h(Bar, barProps) })
   app.mount(root)
   try {
     await settle()
     const nodes = () => descendants(root)
+    const sbBay = nodes().find(n => hasClass(n, 'sb-bay'))
+    assert.ok(sbBay)
     assert.equal(nodes().filter(n => hasClass(n, 'sb-bay')).length, 1)
     assert.equal(nodes().filter(n => hasClass(n, 'sb-divider')).length, 1)
     assert.ok(textOf(nodes().find(n => hasClass(n, 'sb-time'))).includes('09:41'))
     assert.equal(nodes().find(n => hasClass(n, 'sb-ime')) !== undefined, true)
     assert.equal(nodes().find(n => hasClass(n, 'sb-bell')) !== undefined, true)
     assert.equal(nodes().find(n => hasClass(n, 'capsule-pinned-clock')), undefined)
+
+    // 悬停系统舱进入与离开：正确发出隔离事件
+    sbBay.props.onPointerenter()
+    assert.equal(bayHoverEnter, 1)
+    sbBay.props.onPointerleave()
+    assert.equal(bayHoverLeave, 1)
+
+    // 停留在系统舱期间 systemBay 切为 false，必须自动补发 Leave 复位悬停占锁
+    sbBay.props.onPointerenter()
+    assert.equal(bayHoverEnter, 2)
+    barProps.systemBay = false
+    await settle()
+    assert.equal(bayHoverLeave, 2, 'systemBay 变为 false 时不得残留 hoveringQuickAction=true')
+
+    // 停留在系统舱期间直接卸载组件，同样必须自动补发 Leave 复位
+    barProps.systemBay = true
+    await settle()
+    nodes().find(n => hasClass(n, 'sb-bay')).props.onPointerenter()
+    assert.equal(bayHoverEnter, 3)
   } finally {
     app.unmount()
   }
+  assert.equal(bayHoverLeave, 3, '组件卸载时不得残留 hoveringQuickAction=true')
   // 2) 关闭系统舱（showSystemBay=false）：.sb-bay / .sb-divider 完全卸载，左侧原时间恢复显示。
   const root2 = node('root')
   const app2 = renderer.createApp({ render: () => h(Bar, baseProps({ ...telemetryProps, systemBay: false, clockText: '09:41' })) })
@@ -943,10 +976,12 @@ test('源码红线：系统舱组件不叠加 ::after 浮层 Tooltip、不写重
   assert.ok(main.includes("shell === 'notice'"), 'notice 壳必须走轻量初始化，不阻塞全量 bootstrap')
   const pop = read('../src/windows/PopWindow.vue')
   assert.ok(pop.includes('ResizeObserver') && pop.includes('disconnect()'), 'PopWindow 必须随内容尺寸变化自动上报高度')
+  assert.ok(/let\s+disposed\s*=\s*false[\s\S]*subscribeHostEvents\(\)[\s\S]*if\s*\(disposed\)/.test(pop), 'PopWindow 必须具备 subscribeHostEvents 异步返回时的 disposed 卸载守卫')
   const noticeSrc = read('../src/features/systemBay/NoticeBubble.vue')
   assert.ok(!noticeSrc.includes('--sb-panel') && !noticeSrc.includes('--sb-muted'), '通知气泡不得引用未定义变量')
   assert.ok(noticeSrc.includes('presentSeq'), '通知气泡 present 必须有单调序号守卫')
   assert.ok(noticeSrc.includes('await ensureSystemBayReady()'), '必须先 await 监听注册再取待弹通知')
+  assert.ok(noticeSrc.includes('offsetWidth') && noticeSrc.includes('offsetHeight'), 'NoticeBubble 上报尺寸必须优先采用不受入场 scale 影响的 offsetWidth/offsetHeight')
   const storeSrc = read('../src/store.ts')
   assert.ok(!storeSrc.includes('restoreDefaultPopAnchor') && !storeSrc.includes("setPopAnchor('end'"), '前端不得并发发 set_pop_anchor，锚点由 Rust 状态机收口')
   const css = read('../src/styles/system-bay.css')
@@ -955,9 +990,41 @@ test('源码红线：系统舱组件不叠加 ::after 浮层 Tooltip、不写重
   }
   assert.ok(css.includes("data-theme='ink'][data-ink-tone='dark'"), '墨融暗色预设缺少亮色系统舱令牌')
   assert.ok(css.includes("data-crystal-backdrop-tone='dark'"), '流晶暗底缺少亮冰蓝印章令牌')
+  const crystalDarkRule = css.slice(css.indexOf("data-crystal-backdrop-tone='dark'"))
+  assert.ok(crystalDarkRule.includes('--sb-tile-hover') && crystalDarkRule.includes('--sb-dot-ring'), '流晶暗底必须补齐 --sb-tile-hover 与 --sb-dot-ring')
+  assert.ok(bar.includes('systemBayHoverEnter') && bar.includes('systemBayHoverLeave'), 'IslandCapsuleBar 必须声明系统舱悬停隔离事件')
+  const islandEntry = read('../src/features/island/IslandEntry.vue')
+  assert.ok(
+    islandEntry.includes('@system-bay-hover-enter="hoveringQuickAction = true; interaction.cancelHover()"') &&
+    islandEntry.includes('@system-bay-hover-leave="hoveringQuickAction = false;'),
+    'IslandEntry 必须将系统舱悬停事件接入 hoveringQuickAction 隔离'
+  )
 })
 
 test('系统舱抽屉与主岛悬停展开互斥：点击当帧取消计时器，抽屉打开期间鼠标移动/点击/重入全部被阻断', () => {
+  const policy = loadTs('../src/features/island/composables/trayDrawerHover.ts')
+  // 纯策略行为级验证：抽屉打开/在途期间阻断；关闭抽屉后指针仍在胶囊上时补排悬停展开。
+  assert.equal(policy.trayBlocksHover('tray', false), true)
+  assert.equal(policy.trayBlocksHover(null, true), true)
+  assert.equal(policy.trayBlocksHover(null, false), false)
+  assert.equal(policy.shouldRecordReenterAfterClose(true), false, '抽屉阻断期间不得记下收起后重入')
+  assert.equal(policy.shouldRecordReenterAfterClose(false), true)
+  const collapseBase = { hostExpanded: false, hovering: true, reenterAfterClose: true, hoveringQuickAction: false, trayBlocked: false }
+  assert.equal(policy.shouldReopenAfterHostCollapse(collapseBase), true)
+  assert.equal(policy.shouldReopenAfterHostCollapse({ ...collapseBase, trayBlocked: true }), false, '面板切换为 tray 后迟到的 hostExpanded=false 不得重开主岛')
+  assert.equal(policy.shouldReopenAfterHostCollapse({ ...collapseBase, hostExpanded: true }), false)
+  assert.equal(policy.shouldReopenAfterHostCollapse({ ...collapseBase, hovering: false }), false)
+  assert.equal(policy.shouldReopenAfterHostCollapse({ ...collapseBase, reenterAfterClose: false }), false)
+  assert.equal(policy.shouldReopenAfterHostCollapse({ ...collapseBase, hoveringQuickAction: true }), false)
+  const closeBase = { prevPanel: 'tray', panel: null, hovering: true, hostExpanded: false, hoveringQuickAction: false, trayBlocked: false }
+  assert.equal(policy.shouldRescheduleHoverAfterTrayClose(closeBase), true, '指针回到左侧主胶囊且抽屉关闭时允许补排悬停展开')
+  assert.equal(policy.shouldRescheduleHoverAfterTrayClose({ ...closeBase, hoveringQuickAction: true }), false, '指针停在系统舱铃铛上再次点击关闭抽屉时不得 320ms 后突然弹出主岛')
+  assert.equal(policy.shouldRescheduleHoverAfterTrayClose({ ...closeBase, hovering: false }), false)
+  assert.equal(policy.shouldRescheduleHoverAfterTrayClose({ ...closeBase, hostExpanded: true }), false)
+  assert.equal(policy.shouldRescheduleHoverAfterTrayClose({ ...closeBase, panel: 'clipboard' }), false)
+  assert.equal(policy.shouldRescheduleHoverAfterTrayClose({ ...closeBase, prevPanel: null }), false)
+  assert.equal(policy.shouldRescheduleHoverAfterTrayClose({ ...closeBase, trayBlocked: true }), false)
+
   const store = read('../src/store.ts')
   assert.match(store, /export const trayDrawerOpening = ref\(false\)/)
   assert.match(store, /function clearTrayDrawerOpening\(\): void \{/)
@@ -969,20 +1036,23 @@ test('系统舱抽屉与主岛悬停展开互斥：点击当帧取消计时器�
   assert.ok(flagAt >= 0 && awaitAt > flagAt, 'openTrayDrawer 必须在 await requestPanel 之前同步置位 trayDrawerOpening')
   assert.ok(openFn.includes('trayDrawerOpeningTimer = setTimeout'), '必须有兜底超时释放阻断')
   assert.ok(openFn.includes('clearTrayDrawerOpening()'), '无论成功失败都必须清理在途阻断')
+  assert.ok(openFn.includes('next?.panel'), 'openTrayDrawer 必须检查 requestPanel 返回的后端面板快照以及时释放吞请求分支')
   const panelWatch = store.slice(store.indexOf('watch(() => state.ui.panel'))
   assert.ok(panelWatch.slice(0, 500).includes("if (panel === 'tray') clearTrayDrawerOpening()"), '面板切换为 tray 后必须清理在途标记')
   const interaction = read('../src/features/island/composables/useIslandInteraction.ts')
   assert.match(interaction, /trayDrawerOpening[\s\S]*from '@\/store'/, '交互 composable 必须引入同步标记')
   const helper = interaction.match(/function trayDrawerBlocksHover\(\): boolean \{[\s\S]*?\n  \}/)
-  assert.ok(helper && helper[0].includes("state.ui.panel === 'tray'") && helper[0].includes('trayDrawerOpening.value'), '阻断条件必须同时覆盖面板状态与同步在途标记')
+  assert.ok(helper && helper[0].includes('trayBlocksHover(state.ui.panel, trayDrawerOpening.value)'), '阻断条件必须同时覆盖面板状态与同步在途标记')
   const schedule = interaction.match(/function scheduleHoverOpen\(\): void \{[\s\S]*?\n  \}/)
   assert.ok(schedule, 'scheduleHoverOpen 必须存在')
   assert.ok(schedule[0].includes('if (trayDrawerBlocksHover() ||'), '排程入口必须先检查抽屉阻断')
   assert.ok(schedule[0].includes('if (!trayDrawerBlocksHover() && !dropZoneMorphActive'), '320ms 计时器到点回调必须再次检查抽屉阻断')
   const enter = interaction.match(/function enter\(event\?: MouseEvent\): void \{[\s\S]*?\n  \}/)
   assert.ok(enter && enter[0].includes('if (!trayDrawerBlocksHover() && !hostExpanded.value'), '鼠标重新进入路径必须检查抽屉阻断')
+  assert.ok(enter && enter[0].includes('shouldRecordReenterAfterClose(trayDrawerBlocksHover())'), '收起提交后的重入标记必须受抽屉阻断约束')
+  assert.ok(/const shouldReopen = shouldReopenAfterHostCollapse\(\{[\s\S]*?trayBlocked: trayDrawerBlocksHover\(\)[\s\S]*?\}\)/.test(interaction), 'hostExpanded 收起后的重开判断必须接入抽屉阻断策略')
   const move = interaction.match(/function trackPointerSpeed\(event: PointerEvent\): void \{[\s\S]*?\n  \}/)
   assert.ok(move && move[0].includes('!hostExpanded.value && !trayDrawerBlocksHover()'), '鼠标移动路径必须检查抽屉阻断')
   assert.ok(/watch\(trayDrawerOpening,[\s\S]*?cancelHover\(\)[\s\S]*?flush: 'sync'/.test(interaction), '同步标记置位时必须同步取消悬停计时器')
-  assert.ok(/watch\(\(\) => state\.ui\.panel,[\s\S]*?cancelHover\(\)[\s\S]*?flush: 'sync'/.test(interaction), '面板切换时必须同步取消悬停计时器')
+  assert.ok(/watch\(\(\) => state\.ui\.panel,[\s\S]*?cancelHover\(\)[\s\S]*?shouldRescheduleHoverAfterTrayClose\(\{[\s\S]*?hoveringQuickAction:\s*hoveringQuickAction\.value[\s\S]*?\}\)[\s\S]*?flush: 'sync'/.test(interaction), '面板切换时必须同步取消悬停计时器，并在抽屉关闭且非系统舱悬停时补排悬停展开')
 })

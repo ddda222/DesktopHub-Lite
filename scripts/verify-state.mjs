@@ -2831,8 +2831,8 @@ await test('桌面文件预览彻底复用文件中转 QuickLookViewer 与安全
   assert.ok(rustDesktopSrc.includes('pub async fn preview_desktop_file'), 'desktop_files.rs 应复用 file_preview 引擎提供 preview_desktop_file')
   assert.equal(rustDesktopSrc.includes('pub fn read_desktop_file_preview'), false, 'desktop_files.rs 应清理旧的低配 read_desktop_file_preview 命令')
 })
-await test('系统舱抽屉打开请求同步阻断悬停、失败/超时释放、广播到达即释放', async()=> {
-  const jobs=[deferred(),deferred(),deferred()]
+await test('系统舱抽屉打开请求同步阻断悬停、失败/吞请求/超时释放、广播到达即释放', async()=> {
+  const jobs=[deferred(),deferred(),deferred(),deferred()]
   const state={ui:{panel:null}}
   const trayDrawerOpening={value:false}
   let nextId=1
@@ -2849,18 +2849,27 @@ await test('系统舱抽屉打开请求同步阻断悬停、失败/超时释放�
   await first
   assert.equal(trayDrawerOpening.value,false,'打开失败必须立即释放阻断')
   assert.equal(timers[0].cleared,true)
+  // 后端因「紧跟在自动收起后的点击」吞掉打开请求并返回未打开快照：立即释放，不等 1200ms 兜底。
   const second=api.openTrayDrawer()
   assert.equal(trayDrawerOpening.value,true,'重复点击重新置位')
-  jobs[1].resolve()
+  assert.equal(trayDrawerOpening.value,true)
+  jobs[1].resolve({panel:null})
   await second
-  assert.equal(trayDrawerOpening.value,true,'后端广播尚未确认面板为 tray 时不得提前放行')
-  timers.at(-1).fn()
-  assert.equal(trayDrawerOpening.value,false,'兜底超时后释放')
+  assert.equal(trayDrawerOpening.value,false,'后端返回未打开（自动收起去重）时必须立即释放阻断')
+  assert.equal(timers[1].cleared,true,'吞请求分支必须清理 1200ms 兜底定时器')
+  // 后端确认已打开但 ui-state 广播尚未回写 state.ui.panel：继续阻断，直到广播或兜底超时。
   const third=api.openTrayDrawer()
   assert.equal(trayDrawerOpening.value,true)
-  state.ui.panel='tray'
-  jobs[2].resolve()
+  jobs[2].resolve({panel:'tray'})
   await third
+  assert.equal(trayDrawerOpening.value,true,'后端已确认 tray 但广播尚未回写时不得提前放行')
+  timers.at(-1).fn()
+  assert.equal(trayDrawerOpening.value,false,'兜底超时后释放')
+  const fourth=api.openTrayDrawer()
+  assert.equal(trayDrawerOpening.value,true)
+  state.ui.panel='tray'
+  jobs[3].resolve({panel:'tray'})
+  await fourth
   assert.equal(trayDrawerOpening.value,false,'面板已确认为 tray 后立即释放并依赖 panel 状态继续阻断')
   assert.equal(timers.at(-1).cleared,true)
 })

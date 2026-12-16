@@ -23,6 +23,7 @@ import { state, subscribeHostEvents } from '@/store'
 
 const rootEl = ref<HTMLElement | null>(null)
 let unsubscribe: (() => void) | null = null
+let disposed = false
 let resizeObserver: ResizeObserver | null = null
 let resizeRaf = 0
 let lastReported = { w: 0, h: 0 }
@@ -47,13 +48,20 @@ function reportSize(): void {
 /** 把内容真实尺寸报给 Rust，窗口与位置随之修正。 */
 async function syncSize(): Promise<void> {
   await nextTick()
+  if (disposed) return
   // 等一帧，避免量到还没排版完的尺寸
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  if (disposed) return
   reportSize()
 }
 
 onMounted(async () => {
-  unsubscribe = await subscribeHostEvents()
+  const stop = await subscribeHostEvents()
+  if (disposed) {
+    stop()
+    return
+  }
+  unsubscribe = stop
   // 托盘/通知异步加载、折叠隐藏区展开、清除通知等都会改变内容高度：
   // 监听根节点尺寸变化（rAF 节流 + 宽高去重），确保 POP 窗口始终完整包住内容不被裁切。
   if (typeof ResizeObserver !== 'undefined' && rootEl.value) {
@@ -61,7 +69,7 @@ onMounted(async () => {
       if (resizeRaf) return
       resizeRaf = requestAnimationFrame(() => {
         resizeRaf = 0
-        reportSize()
+        if (!disposed) reportSize()
       })
     })
     resizeObserver.observe(rootEl.value)
@@ -70,11 +78,13 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   resizeObserver?.disconnect()
   resizeObserver = null
   if (resizeRaf) cancelAnimationFrame(resizeRaf)
   resizeRaf = 0
   unsubscribe?.()
+  unsubscribe = null
 })
 
 // 切换弹层时尺寸会变，必须重新上报

@@ -894,6 +894,20 @@ const interaction = useIslandInteraction({
 })
 interactionApi = interaction
 
+/** 指针从系统舱移回左侧主胶囊（仍停在命中区内且未展开）时，温和补排一次正常悬停展开。 */
+function rescheduleHoverOnSystemBayLeave(): void {
+  if (
+    !disposed &&
+    systemBayActive.value &&
+    hovering.value &&
+    !expanded.value &&
+    !hostExpanded.value &&
+    !interaction.hasHoverTimer()
+  ) {
+    interaction.scheduleHoverOpen()
+  }
+}
+
 const geometry = useIslandGeometry({
   isDesktop, viewport, element, panel, topShellEl, cardShellEl, attentionEl,
   capsuleTextEl, capsuleStatusLabelEl, quickCodeTextEl, chrome, content, ordinaryPaneEl, modeNav, appGridEl,
@@ -1546,6 +1560,8 @@ onBeforeUnmount(() => {
             @pulse-badge-action="interaction.handlePulseAction(pulse.silentPulseBadge.value)"
             @quick-ocr-hover-enter="hoveringQuickAction = true; interaction.cancelHover(); interaction.scheduleQuickOcrExpire(15000)"
             @quick-ocr-hover-leave="hoveringQuickAction = false"
+            @system-bay-hover-enter="hoveringQuickAction = true; interaction.cancelHover()"
+            @system-bay-hover-leave="hoveringQuickAction = false; rescheduleHoverOnSystemBayLeave()"
             @trigger-quick-image-ocr="interaction.triggerQuickImageOcr"
             @trigger-quick-image-pin="interaction.triggerQuickImagePin"
             @clear-quick-ocr="interaction.clearQuickOcr"

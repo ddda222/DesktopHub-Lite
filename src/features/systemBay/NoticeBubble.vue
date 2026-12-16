@@ -94,8 +94,12 @@ async function reportSize(): Promise<void> {
   await nextTick()
   const el = rootEl.value
   if (!el) return
-  const rect = el.getBoundingClientRect()
-  const size = clampNoticeSize(rect.width, rect.height)
+  // 使用布局尺寸（不受首帧入场 scale(0.985) 变换影响），避免首帧量宽少约 5px
+  const hasOffset = el.offsetWidth > 0 && el.offsetHeight > 0
+  const rect = hasOffset ? null : el.getBoundingClientRect()
+  const width = hasOffset ? el.offsetWidth : (rect?.width ?? 0)
+  const height = hasOffset ? el.offsetHeight : (rect?.height ?? 0)
+  const size = clampNoticeSize(width, height)
   await setNoticeSize(size.width, size.height).catch(() => {})
 }
 
