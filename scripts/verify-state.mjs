@@ -2831,4 +2831,37 @@ await test('桌面文件预览彻底复用文件中转 QuickLookViewer 与安全
   assert.ok(rustDesktopSrc.includes('pub async fn preview_desktop_file'), 'desktop_files.rs 应复用 file_preview 引擎提供 preview_desktop_file')
   assert.equal(rustDesktopSrc.includes('pub fn read_desktop_file_preview'), false, 'desktop_files.rs 应清理旧的低配 read_desktop_file_preview 命令')
 })
+await test('系统舱抽屉打开请求同步阻断悬停、失败/超时释放、广播到达即释放', async()=> {
+  const jobs=[deferred(),deferred(),deferred()]
+  const state={ui:{panel:null}}
+  const trayDrawerOpening={value:false}
+  let nextId=1
+  const timers=[]
+  const clearTimeoutFn=id=>{const timer=timers.find(item=>item.id===id);if(timer)timer.cleared=true}
+  const setTimeoutFn=(fn,ms)=>{const timer={id:nextId++,fn,ms,cleared:false};timers.push(timer);return timer.id}
+  let requestIndex=0
+  const api=subject(['openTrayDrawer','clearTrayDrawerOpening'],{state,trayDrawerOpening,requestPanel:()=>jobs[requestIndex++].promise,setTimeout:setTimeoutFn,clearTimeout:clearTimeoutFn},'let trayDrawerOpeningTimer;')
+  const first=api.openTrayDrawer()
+  assert.equal(trayDrawerOpening.value,true,'发起 IPC 前必须同步置位以取消悬停展开计时器')
+  assert.equal(timers.length,1)
+  assert.equal(timers[0].ms,1200)
+  jobs[0].reject(new Error('boom'))
+  await first
+  assert.equal(trayDrawerOpening.value,false,'打开失败必须立即释放阻断')
+  assert.equal(timers[0].cleared,true)
+  const second=api.openTrayDrawer()
+  assert.equal(trayDrawerOpening.value,true,'重复点击重新置位')
+  jobs[1].resolve()
+  await second
+  assert.equal(trayDrawerOpening.value,true,'后端广播尚未确认面板为 tray 时不得提前放行')
+  timers.at(-1).fn()
+  assert.equal(trayDrawerOpening.value,false,'兜底超时后释放')
+  const third=api.openTrayDrawer()
+  assert.equal(trayDrawerOpening.value,true)
+  state.ui.panel='tray'
+  jobs[2].resolve()
+  await third
+  assert.equal(trayDrawerOpening.value,false,'面板已确认为 tray 后立即释放并依赖 panel 状态继续阻断')
+  assert.equal(timers.at(-1).cleared,true)
+})
 if(failed)process.exitCode=1

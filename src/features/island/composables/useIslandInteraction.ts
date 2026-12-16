@@ -27,6 +27,7 @@ import {
   selectIslandPage,
   startScreenOcr,
   state,
+  trayDrawerOpening,
   type OcrResultEvent
 } from '@/store'
 import {
@@ -688,6 +689,11 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     hoverTimer = undefined
   }
 
+  /** 托盘抽屉打开期间（含点击到 Rust 广播回来前的同步在途窗口）严禁任何路径触发主岛悬停展开。 */
+  function trayDrawerBlocksHover(): boolean {
+    return state.ui.panel === 'tray' || trayDrawerOpening.value
+  }
+
   function cancelHoverClose(): void {
     clearTimeout(closeTimer)
     hoverClosing.value = false
@@ -1080,7 +1086,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       const velocity = dist / dt
       const threshold = tucked.value ? 0.45 : 0.9
       // 仅在移动期间顺延倒计时；细线模式下光标路过时不立即触发，停稳后必定按时展开
-      if (velocity > threshold && hovering.value && !hostExpanded.value && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hoveringQuickAction.value) {
+      if (velocity > threshold && hovering.value && !hostExpanded.value && !trayDrawerBlocksHover() && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hoveringQuickAction.value) {
         cancelHover()
         scheduleHoverOpen()
       }
@@ -1089,7 +1095,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   }
 
   function scheduleHoverOpen(): void {
-    if (dropZoneMorphActive?.value || receivingFiles.value || orcaAccountCardOpen.value || isOrcaQuickCardOpen?.() || hasLivingReceipt?.() || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
+    if (trayDrawerBlocksHover() || dropZoneMorphActive?.value || receivingFiles.value || orcaAccountCardOpen.value || isOrcaQuickCardOpen?.() || hasLivingReceipt?.() || hoveringQuickAction.value || activePulseBanner.value || questionCapsulePrompt.value || performance.now() < manualCollapseUntil) return
     if (!shouldAllowHoverExpand({
       avoidFullscreen: state.ui.islandAppearance.avoidFullscreen,
       expanded: expanded.value,
@@ -1119,7 +1125,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         dodgeMode: dodge.dodgeState.value.mode,
         domApproach: dodge.lastDomApproach
       })) return
-      if (!dropZoneMorphActive?.value && !receivingFiles.value && !pressed.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hasLivingReceipt?.() && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
+      if (!trayDrawerBlocksHover() && !dropZoneMorphActive?.value && !receivingFiles.value && !pressed.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hasLivingReceipt?.() && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value && performance.now() >= manualCollapseUntil) {
         hoverExpanding = true
         expand(true)
       }
@@ -1160,7 +1166,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       return
     }
     if (hoverClosing.value) cancelHoverClose()
-    if (!hostExpanded.value && !dropZoneMorphActive?.value && !receivingFiles.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hasLivingReceipt?.() && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
+    if (!trayDrawerBlocksHover() && !hostExpanded.value && !dropZoneMorphActive?.value && !receivingFiles.value && !isContextMenuOpen() && !orcaAccountCardOpen.value && !isOrcaQuickCardOpen?.() && !hasLivingReceipt?.() && !hoveringQuickAction.value && !activePulseBanner.value && !questionCapsulePrompt.value) scheduleHoverOpen()
   }
 
   function onMouseLeave(): void {
@@ -1543,6 +1549,19 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       if (dropZoneOleActive) dropZoneOleActive.value = false
     }
   })
+
+  // 方案 A 系统舱：点击系统舱打开抽屉或切换面板的第一帧立即取消悬停展开计时器（点击/面板切换路径）；
+  // 抽屉打开与在途期间由 trayDrawerBlocksHover 持续拦截鼠标移动与重新进入后的排程。
+  watch(trayDrawerOpening, opening => {
+    if (!opening) return
+    cancelHover()
+    if (hoverExpanding && !hostExpanded.value) hoverExpanding = false
+  }, { flush: 'sync' })
+
+  watch(() => state.ui.panel, panel => {
+    cancelHover()
+    if (panel === 'tray' && hoverExpanding && !hostExpanded.value) hoverExpanding = false
+  }, { flush: 'sync' })
 
   /** 统一处理来自 Win32 自愈原生通道与 Tauri Webview 兜底通道的外部文件拖放事件。 */
   async function handleExternalFileDrop(event: FileDropEventPayload): Promise<void> {

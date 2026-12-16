@@ -262,6 +262,13 @@ pub struct BarRegion {
     pub radius: f64,
 }
 
+/// POP 弹层显示会话的失焦票据：记录代次与归属面板，丢弃跨面板切换后迟到的失焦事件。
+#[derive(Debug, Default)]
+struct PopFocusState {
+    epoch: u64,
+    ticket: Option<(u64, String)>,
+}
+
 pub struct WindowsHandle {
     state: Mutex<WindowState>,
     /// 用户本轮拖动后，开合沿用当前窗口中心，不再按顶部停靠重新定位。
@@ -296,6 +303,8 @@ pub struct WindowsHandle {
     /// 点图标条上同一个按钮想收起时，焦点先离开弹层触发自动收起，
     /// 紧接着这次点击又会被当成「打开」，需要用这个记录消掉重复打开。
     last_auto_close: Mutex<Option<(Instant, String)>>,
+    /// POP 弹层当前显示会话的代次与归属面板，避免过期失焦误清空后来切到的面板。
+    pop_focus: Mutex<PopFocusState>,
 }
 
 /// 判断新旧 HRGN 区域变化是否暴露了旧区域之外的新像素（含等面积水平平移），
@@ -341,6 +350,32 @@ impl WindowsHandle {
             pop_shown_at: Mutex::new(None),
             bar_expanded_at: Mutex::new(None),
             last_auto_close: Mutex::new(None),
+            pop_focus: Mutex::new(PopFocusState::default()),
+        }
+    }
+
+    /// 开始一轮新的 POP 显示会话（如打开系统舱抽屉）：递增代次并把票据绑定到该面板。
+    pub fn begin_pop_session(&self, panel: &str) {
+        let mut focus = self.pop_focus.lock().unwrap_or_else(|e| e.into_inner());
+        focus.epoch = focus.epoch.wrapping_add(1);
+        focus.ticket = Some((focus.epoch, panel.to_string()));
+    }
+
+    /// 结束/失效当前 POP 会话（弹层关闭或切换面板）：旧会话的延迟失焦不得再关闭新面板。
+    pub fn invalidate_pop_session(&self) {
+        let mut focus = self.pop_focus.lock().unwrap_or_else(|e| e.into_inner());
+        focus.epoch = focus.epoch.wrapping_add(1);
+        focus.ticket = None;
+    }
+
+    /// 仅当失焦票据与当前会话同代且与当前面板匹配时才允许收起，并消费票据。
+    pub fn take_pop_blur_target(&self, current_panel: Option<&str>) -> Option<String> {
+        let mut focus = self.pop_focus.lock().unwrap_or_else(|e| e.into_inner());
+        let ticket = focus.ticket.take();
+        let current = current_panel?;
+        match ticket {
+            Some((epoch, panel)) if epoch == focus.epoch && panel == current => Some(panel),
+            _ => None,
         }
     }
 
@@ -841,6 +876,12 @@ pub fn restore_bar_region(app: &AppHandle, handle: &WindowsHandle) {
 }
 
 /// 恢复或计算图标条位置，并让窗口尺寸等于图标条尺寸。
+/// 舞台几何上报后需要同步重定位的叠加层（已打开的弹层、可见通知气泡）。
+/// 即使 BAR 外框坐标未变（不触发 Moved），也必须按最新真实轮廓重新锚定。
+pub(crate) fn overlays_to_relocate(panel_open: bool, notice_visible: bool) -> (bool, bool) {
+    (panel_open, notice_visible)
+}
+
 pub fn place_bar(app: &AppHandle, handle: &WindowsHandle) {
     place_bar_inner(app, handle, false);
 }
@@ -1521,6 +1562,60 @@ mod tests {
         // 放开整窗（空列表）必须重绘；从整窗收窄为子区域跳过重绘
         assert!(regions_need_redraw(&base, &[]));
         assert!(!regions_need_redraw(&[], &base));
+    }
+
+    #[test]
+    fn set_bar_size_geometry_relocates_open_pop_and_visible_notice() {
+        assert_eq!(overlays_to_relocate(true, true), (true, true));
+        assert_eq!(overlays_to_relocate(false, true), (false, true));
+        assert_eq!(overlays_to_relocate(true, false), (true, false));
+        assert_eq!(overlays_to_relocate(false, false), (false, false));
+        // 同一舞台外框坐标与尺寸不变，仅可见轮廓（展开面板 → 收起态系统舱）变化：
+        // BAR 不移动（不触发 Moved），抽屉与通知气泡仍必须按新轮廓重新计算锚点。
+        let work = Some((0, 0, 2560, 1392));
+        let stage = (1488.0_f64, 620.0_f64);
+        let origin = (536, 0);
+        let expanded = vec![rect(0.0, 0.0, 668.0, 560.0)];
+        let collapsed = vec![rect(676.0, 0.0, 240.0, 42.0)];
+        let old_pop = compute_pop_position_for_bar(
+            origin, stage, &expanded, 1.0, (360.0, 300.0), POP_GAP, "end", "below", work,
+        );
+        let new_pop = compute_pop_position_for_bar(
+            origin, stage, &collapsed, 1.0, (360.0, 300.0), POP_GAP, "end", "below", work,
+        );
+        assert_ne!(old_pop, new_pop);
+        assert_eq!(new_pop, (1092, 52));
+        let old_notice = compute_notice_target_for_bar(
+            origin, stage, &expanded, 1.0, (360.0, 84.0), NOTICE_GAP, work,
+        );
+        let new_notice = compute_notice_target_for_bar(
+            origin, stage, &collapsed, 1.0, (360.0, 84.0), NOTICE_GAP, work,
+        );
+        assert_ne!(old_notice, new_notice);
+        assert_eq!(new_notice, (1152, 50, 360, 84));
+    }
+
+    #[test]
+    fn pop_blur_ignores_stale_session_after_panel_switch() {
+        let handle = WindowsHandle::new(WindowState::default());
+        handle.begin_pop_session("tray");
+        // 同一会话同一面板：允许收起，且票据只能消费一次。
+        assert_eq!(handle.take_pop_blur_target(Some("tray")).as_deref(), Some("tray"));
+        assert_eq!(handle.take_pop_blur_target(Some("tray")), None);
+
+        // 从托盘切到剪贴板：旧会话失效后迟到的失焦不得清空新面板。
+        handle.begin_pop_session("tray");
+        handle.invalidate_pop_session();
+        assert_eq!(handle.take_pop_blur_target(Some("clipboard")), None);
+
+        // 即便未显式失效，归属面板不匹配也拒绝清理，并丢弃过期票据。
+        handle.begin_pop_session("tray");
+        assert_eq!(handle.take_pop_blur_target(Some("clipboard")), None);
+        assert_eq!(handle.take_pop_blur_target(Some("tray")), None);
+
+        // 新一轮会话重新绑定后仍可正常收起。
+        handle.begin_pop_session("tray");
+        assert_eq!(handle.take_pop_blur_target(Some("tray")).as_deref(), Some("tray"));
     }
 
     #[test]

@@ -6,7 +6,7 @@
  * 以 Rust 为准，这里只保留一份镜像并订阅 `ui-state` 广播。
  * 业务数据（应用配置、剪贴板、翻译设置）也来自 Rust 命令，不再用合成数据。
  */
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { host, newRequestId } from '@/lib/desktop/host'
 import { isDarkThemeMode, normalizeThemeMode } from '@/lib/themes'
 import { activeThemeMode } from '@/lib/themeMotion'
@@ -340,6 +340,17 @@ export const state = reactive({
     dockOffset: { x: 0, y: 0 }
   }
 })
+
+/** 系统舱抽屉打开请求的同步在途标记：点击当帧即阻断主岛悬停展开计时器（Rust 广播回来前生效）。 */
+export const trayDrawerOpening = ref(false)
+let trayDrawerOpeningTimer: ReturnType<typeof setTimeout> | undefined
+function clearTrayDrawerOpening(): void {
+  if (trayDrawerOpeningTimer !== undefined) {
+    clearTimeout(trayDrawerOpeningTimer)
+    trayDrawerOpeningTimer = undefined
+  }
+  trayDrawerOpening.value = false
+}
 
 /* ---------- 数据加载 ---------- */
 
@@ -862,10 +873,19 @@ export async function openTrayDrawer(): Promise<void> {
     state.ui.panel = 'tray'
     return
   }
+  // 在发起 IPC 之前同步置位：点击当帧就取消/抑制主岛 320ms 悬停展开计时器，避免计时器到点把刚打开的抽屉顶掉。
+  trayDrawerOpening.value = true
+  if (trayDrawerOpeningTimer !== undefined) clearTimeout(trayDrawerOpeningTimer)
+  trayDrawerOpeningTimer = setTimeout(() => {
+    trayDrawerOpeningTimer = undefined
+    trayDrawerOpening.value = false
+  }, 1200)
   try {
     // Rust toggle_panel("tray") 会自行设置 end/below 锚点、定位并显示 POP，前端无需再发 set_pop_anchor。
     await requestPanel('tray')
+    if ((state.ui.panel as string | null) === 'tray') clearTrayDrawerOpening()
   } catch (error) {
+    clearTrayDrawerOpening()
     pushToast(`打开系统舱失败：${String(error)}`, 'error')
   }
 }
@@ -2450,6 +2470,7 @@ export async function saveAppCategory(id: string, name: string | null): Promise<
 }
 
 watch(() => state.ui.panel, (panel) => {
+  if (panel === 'tray') clearTrayDrawerOpening()
   if (!isDesktop) return
   if (panel === 'clipboard') {
     void refreshClipboard().catch(() => pushToast('读取剪贴板历史失败', 'error'))

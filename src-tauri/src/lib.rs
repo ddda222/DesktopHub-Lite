@@ -147,6 +147,7 @@ pub(crate) fn reset_pop_anchor(handle: &windows::WindowsHandle) {
 
 /// 关闭 POP 弹层并复位锚点与显示时刻记录（唯一收口入口，由 Rust 状态机维护）。
 pub(crate) fn close_pop_window(app: &AppHandle, handle: &windows::WindowsHandle) {
+    handle.invalidate_pop_session();
     hide_window(app, windows::POP);
     reset_pop_anchor(handle);
     handle.clear_pop_shown();
@@ -376,6 +377,7 @@ fn toggle_panel(app: AppHandle, panel: String) -> Result<UiState, String> {
             state.windows.clear_bar_expanded();
             state.windows.set_pop_align("end");
             state.windows.set_pop_placement("below");
+            state.windows.begin_pop_session("tray");
             if let Err(error) = windows::ensure_pop(&app) {
                 log_warn!("{error}");
             }
@@ -474,6 +476,18 @@ fn set_bar_size(app: AppHandle, width: f64, height: f64, regions: Option<Vec<win
     state.windows.set_bar_size(width, height);
     state.windows.set_bar_regions(regions);
     windows::place_bar(&app, &state.windows);
+    // 舞台几何变更可能只更新 HRGN 可见轮廓而不移动 BAR 外框（不触发 Moved）：
+    // 这里必须主动同步重定位已打开的 POP（含展开态 → 系统舱抽屉）与可见通知气泡。
+    let (relocate_pop, relocate_notice) = windows::overlays_to_relocate(
+        state.ui.snapshot().panel.is_some(),
+        state.windows.notice_visible(),
+    );
+    if relocate_pop {
+        windows::place_pop(&app, &state.windows);
+    }
+    if relocate_notice {
+        windows::reposition_notice(&app, &state.windows);
+    }
     // 舞台尺寸实际变更（如开关 avoidFullscreen 扩容/缩容）后立即唤醒方案 A 避让线程，消除几何同步空窗。
     if prev_size != state.windows.bar_size() {
         cursor_dodge::notify(&app);
@@ -1818,12 +1832,12 @@ pub fn run() {
                             log_info!("[焦点] 自检模式，忽略失焦");
                             return;
                         }
+                        let current_panel = state.ui.snapshot().panel;
+                        let Some(closed) = state.windows.take_pop_blur_target(current_panel.as_deref()) else {
+                            log_info!("[焦点] 弹层失焦来自过期会话，忽略");
+                            return;
+                        };
                         log_info!("[焦点] 弹层失焦，收起弹层");
-                        let closed = state
-                            .ui
-                            .snapshot()
-                            .panel
-                            .unwrap_or_default();
                         state.windows.mark_auto_closed(&closed);
                         state.ui.update(|ui| ui.panel = None);
                         close_pop_window(app, &state.windows);
