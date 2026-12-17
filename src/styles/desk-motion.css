@@ -1,0 +1,256 @@
+/* Desk motion layer: restrained, one-shot micro-motion for the workbench chrome
+   (menus, system-bay drawer, pane entry, row stagger, press feedback).
+   Never targets the collapsed capsule or the running/packaging liquid layers. */
+@keyframes desk-m-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.95); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes desk-m-drawer-in {
+  from { opacity: 0; transform: translateY(-5px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes desk-m-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes desk-m-row-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes desk-m-scale-in {
+  from { opacity: 0; transform: scale(.82); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes desk-m-seg-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Topbar tabs: underline easing */
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .d-item::after {
+  transition: transform 250ms cubic-bezier(.16, 1, .3, 1);
+}
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .d-item:active {
+  transform: scale(.96);
+  transition: transform 100ms ease;
+}
+
+/* More menu: scale from trigger corner + item stagger */
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-menu {
+  transform-origin: top right;
+  animation: desk-m-menu-in 200ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item {
+  animation: desk-m-row-in 220ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(1) { animation-delay: 30ms; }
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(2) { animation-delay: 55ms; }
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(3) { animation-delay: 80ms; }
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(4) { animation-delay: 105ms; }
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(5) { animation-delay: 130ms; }
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(n+6) { animation-delay: 150ms; }
+:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:active {
+  transform: scale(.96);
+  transition: transform 100ms ease;
+}
+
+/* Expanded pane entry (page switch remounts .feature-pane) */
+:root[data-theme] .island .expanded-content .ordinary-pane > .feature-pane,
+:root[data-theme] .island .expanded-content .ordinary-pane > .applications {
+  animation: desk-m-fade-up 240ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+:root[data-theme] .island .expanded-content .feature-pane :is(.seg-btn, .chip, .kind-switch-btn, .mode-seg-pill) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 180ms, 180ms, 180ms, 180ms, 180ms, 250ms;
+  transition-timing-function: ease, ease, ease, ease, ease, cubic-bezier(.16, 1, .3, 1);
+}
+:root[data-theme] .island .expanded-content .feature-pane .seg-btn.is-active,
+:root[data-theme] .island .expanded-content .feature-pane .seg-btn[aria-selected='true'] {
+  animation: desk-m-seg-in 200ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+
+/* List rows: fade-up with 30ms stagger, capped after the 8th */
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+) {
+  animation: desk-m-row-in 300ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+):nth-child(1) { animation-delay: 20ms; }
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+):nth-child(2) { animation-delay: 50ms; }
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+):nth-child(3) { animation-delay: 80ms; }
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+):nth-child(4) { animation-delay: 110ms; }
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+):nth-child(5) { animation-delay: 140ms; }
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+):nth-child(6) { animation-delay: 170ms; }
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+):nth-child(7) { animation-delay: 200ms; }
+:root[data-theme] :is(
+  .island .feature-pane .pop .list > .row,
+  .island .feature-pane .pop .snip-grid > .snip-row,
+  .island .feature-pane .file-row,
+  .island .feature-pane .audio-row,
+  .island .feature-pane .port-row,
+  .island .feature-pane .script-row,
+  .island .feature-pane .routing-row,
+  .island .feature-pane .rule-row
+):nth-child(n+8) { animation-delay: 220ms; }
+
+/* Badges: gentle scale in */
+:root[data-theme] .island .expanded-content :is(.seg-count, .tag-credential, .tag-dynamic, .tag-missing, .note-count, .sb-note-count) {
+  animation: desk-m-scale-in 160ms cubic-bezier(.16, 1, .3, 1) backwards;
+  transform-origin: center;
+}
+
+/* Buttons: quick press scale */
+:root[data-theme] :is(
+  .island .expanded-content .feature-pane .btn,
+  .island .expanded-content .feature-pane .chip,
+  .island .expanded-content .feature-pane .icon-btn,
+  .island .expanded-content .feature-pane .seg-btn,
+  .island .expanded-content .feature-pane .kind-switch-btn,
+  .island .expanded-content .feature-pane .wb-btn,
+  .island .expanded-content .feature-pane .row-trigger,
+  .pop-root .sb-drawer .sb-tile,
+  .pop-root .sb-drawer .sb-more-btn,
+  .pop-root .sb-drawer .sb-ime-opt,
+  .pop-root .sb-drawer .sb-note-close
+) {
+  transition: transform 100ms ease;
+}
+:root[data-theme] :is(
+  .island .expanded-content .feature-pane .btn,
+  .island .expanded-content .feature-pane .chip,
+  .island .expanded-content .feature-pane .icon-btn,
+  .island .expanded-content .feature-pane .seg-btn,
+  .island .expanded-content .feature-pane .kind-switch-btn,
+  .island .expanded-content .feature-pane .row-trigger,
+  .pop-root .sb-drawer .sb-more-btn,
+  .pop-root .sb-drawer .sb-ime-opt,
+  .pop-root .sb-drawer .sb-note-close
+):active {
+  transform: scale(.96);
+}
+:root[data-theme] .pop-root .sb-drawer .sb-tile:active {
+  transform: scale(.97);
+}
+
+/* System-bay drawer: scale in from the bay corner + tile/note stagger */
+:root[data-theme] .pop-root .sb-drawer {
+  transform-origin: top right;
+  animation: desk-m-drawer-in 220ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+:root[data-theme] .pop-root .sb-drawer :is(.sb-tile, .sb-inline-row, .sb-note) {
+  animation: desk-m-row-in 280ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+:root[data-theme] .pop-root .sb-drawer .sb-tile:nth-child(1),
+:root[data-theme] .pop-root .sb-drawer .sb-note:nth-child(1) { animation-delay: 60ms; }
+:root[data-theme] .pop-root .sb-drawer .sb-tile:nth-child(2),
+:root[data-theme] .pop-root .sb-drawer .sb-note:nth-child(2) { animation-delay: 90ms; }
+:root[data-theme] .pop-root .sb-drawer .sb-tile:nth-child(3),
+:root[data-theme] .pop-root .sb-drawer .sb-note:nth-child(3) { animation-delay: 120ms; }
+:root[data-theme] .pop-root .sb-drawer .sb-tile:nth-child(4),
+:root[data-theme] .pop-root .sb-drawer .sb-note:nth-child(4) { animation-delay: 150ms; }
+:root[data-theme] .pop-root .sb-drawer .sb-tile:nth-child(5),
+:root[data-theme] .pop-root .sb-drawer .sb-note:nth-child(5) { animation-delay: 180ms; }
+:root[data-theme] .pop-root .sb-drawer .sb-tile:nth-child(6),
+:root[data-theme] .pop-root .sb-drawer .sb-note:nth-child(n+6) { animation-delay: 210ms; }
+:root[data-theme] .pop-root .sb-drawer .sb-tile:nth-child(n+7) { animation-delay: 230ms; }
+:root[data-theme] .pop-root .sb-drawer .sb-hidden-box {
+  animation: desk-m-fade-up 240ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+
+/* Reduced motion: switch every desk motion off */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] :is(
+    .more-menu, .more-item, .more-item:active, .d-item:active,
+    .feature-pane, .applications, .seg-btn.is-active, .seg-btn[aria-selected='true'],
+    .island .feature-pane .pop .list > .row, .snip-row, .file-row, .audio-row, .port-row, .script-row, .routing-row, .rule-row,
+    .seg-count, .tag-credential, .tag-dynamic, .tag-missing,
+    .pop-root .sb-drawer, .pop-root .sb-drawer .sb-tile, .pop-root .sb-drawer .sb-note, .pop-root .sb-drawer .sb-inline-row, .pop-root .sb-drawer .sb-hidden-box
+  ) {
+    animation: none !important;
+  }
+  :root[data-theme] :is(.btn, .chip, .icon-btn, .seg-btn, .kind-switch-btn, .row-trigger, .mode-seg-pill, .d-item::after, .sb-tile, .sb-more-btn, .sb-ime-opt, .sb-note-close) {
+    transition-duration: 1ms !important;
+  }
+}
+:root[data-theme][data-reduced-motion='1'] :is(
+  .more-menu, .more-item, .more-item:active, .d-item:active,
+  .feature-pane, .applications, .seg-btn.is-active, .seg-btn[aria-selected='true'],
+  .island .feature-pane .pop .list > .row, .snip-row, .file-row, .audio-row, .port-row, .script-row, .routing-row, .rule-row,
+  .seg-count, .tag-credential, .tag-dynamic, .tag-missing,
+  .pop-root .sb-drawer, .pop-root .sb-drawer .sb-tile, .pop-root .sb-drawer .sb-note, .pop-root .sb-drawer .sb-inline-row, .pop-root .sb-drawer .sb-hidden-box
+) {
+  animation: none !important;
+}
+:root[data-theme][data-reduced-motion='1'] :is(.btn, .chip, .icon-btn, .seg-btn, .kind-switch-btn, .row-trigger, .mode-seg-pill, .d-item::after, .sb-tile, .sb-more-btn, .sb-ime-opt, .sb-note-close) {
+  transition-duration: 1ms !important;
+}

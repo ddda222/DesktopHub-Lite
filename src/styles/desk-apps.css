@@ -3,7 +3,7 @@
    桌面文件去框发丝线列表 + 2 列轻卡网格。仅作用于 dark / light 两套主题。 */
 
 /* ---------- 面板节奏 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications {
+:root[data-theme] .island .ordinary-pane .applications {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -13,7 +13,7 @@
 }
 
 /* ---------- 顶部页签：平铺下划线 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-toolbar {
+:root[data-theme] .island .ordinary-pane .applications .app-toolbar {
   display: flex;
   align-items: flex-end;
   gap: 10px;
@@ -21,7 +21,7 @@
   min-width: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-seg {
+:root[data-theme] .island .ordinary-pane .applications .launcher-mode-seg {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
@@ -36,7 +36,7 @@
   min-width: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn {
+:root[data-theme] .island .ordinary-pane .applications .launcher-mode-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -56,19 +56,19 @@
   transition: color 150ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn svg {
+:root[data-theme] .island .ordinary-pane .applications .launcher-mode-btn svg {
   width: 15px;
   height: 15px;
   flex: none;
   opacity: 0.85;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn:hover:not(.is-active) {
+:root[data-theme] .island .ordinary-pane .applications .launcher-mode-btn:hover:not(.is-active) {
   color: var(--text-2);
   background: transparent;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn.is-active {
+:root[data-theme] .island .ordinary-pane .applications .launcher-mode-btn.is-active {
   color: var(--text);
   font-weight: 600;
   background: transparent;
@@ -76,7 +76,7 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn.is-active::after {
+:root[data-theme] .island .ordinary-pane .applications .launcher-mode-btn.is-active::after {
   content: '';
   position: absolute;
   left: 0;
@@ -87,7 +87,7 @@
   background: var(--accent);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-toolbar .launcher-files-hint {
+:root[data-theme] .island .ordinary-pane .applications .app-toolbar .launcher-files-hint {
   flex: 0 1 auto;
   height: auto;
   padding: 0 2px 12px;
@@ -96,7 +96,7 @@
 }
 
 /* ---------- 搜索框（应用页 + 桌面文件共用） ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box {
+:root[data-theme] .island .ordinary-pane .applications .app-search-box {
   height: 36px;
   padding: 0 12px;
   gap: 8px;
@@ -109,53 +109,53 @@
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box:focus-within {
+:root[data-theme] .island .ordinary-pane .applications .app-search-box:focus-within {
   border-color: var(--line-strong);
   background: var(--well-bg);
   box-shadow: var(--well-shadow), 0 0 0 3px var(--accent-weak);
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box svg {
+:root[data-theme] .island .ordinary-pane .applications .app-search-box svg {
   width: 15px;
   height: 15px;
   flex: none;
   opacity: 0.7;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box input {
+:root[data-theme] .island .ordinary-pane .applications .app-search-box input {
   font-size: 12.8px;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box input::placeholder {
+:root[data-theme] .island .ordinary-pane .applications .app-search-box input::placeholder {
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-clear {
+:root[data-theme] .island .ordinary-pane .applications .app-search-clear {
   border-radius: 6px;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-clear:hover {
+:root[data-theme] .island .ordinary-pane .applications .app-search-clear:hover {
   background: var(--hover);
   color: var(--text);
 }
 
 /* ---------- 筛选行：搜索 + 扁平分类标签 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-filter-row {
+:root[data-theme] .island .ordinary-pane .applications .app-filter-row {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-filter-row .app-search-box {
+:root[data-theme] .island .ordinary-pane .applications .app-filter-row .app-search-box {
   flex: 0 1 252px;
   min-width: 160px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-filter-row .categories {
+:root[data-theme] .island .ordinary-pane .applications .app-filter-row .categories {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
@@ -168,7 +168,7 @@
   overflow: visible;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button {
+:root[data-theme] .island .ordinary-pane .applications .categories button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -187,13 +187,13 @@
   transition: background 140ms ease, color 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button:hover:not(.selected) {
+:root[data-theme] .island .ordinary-pane .applications .categories button:hover:not(.selected) {
   background: var(--hover);
   border-color: transparent;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button.selected {
+:root[data-theme] .island .ordinary-pane .applications .categories button.selected {
   background: var(--active);
   border-color: transparent;
   box-shadow: none;
@@ -201,13 +201,13 @@
   font-weight: 600;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button.is-search-match {
+:root[data-theme] .island .ordinary-pane .applications .categories button.is-search-match {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   border-color: transparent;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button.is-primary-match {
+:root[data-theme] .island .ordinary-pane .applications .categories button.is-primary-match {
   background: var(--active);
   border-color: transparent;
   box-shadow: none;
@@ -216,7 +216,7 @@
 }
 
 /* 分类共享滑行高亮在 Obsidian Desk 下改为平铺浅底，避免药丸叠影 */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories-glide {
+:root[data-theme] .island .ordinary-pane .applications .categories-glide {
   background: var(--active);
   border: 0;
   border-radius: 8px;
@@ -224,8 +224,8 @@
 }
 
 /* ---------- 应用图标墙：4 列、46px 圆角 14、名称完整 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-grid,
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-grid.with-names {
+:root[data-theme] .island .ordinary-pane .applications .app-grid,
+:root[data-theme] .island .ordinary-pane .applications .app-grid.with-names {
   --app-icon-size: 46px;
   --app-gap: 2px;
   --app-cell-size: auto;
@@ -245,8 +245,8 @@
   scrollbar-color: transparent transparent;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-grid.with-names .app-tile,
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile {
+:root[data-theme] .island .ordinary-pane .applications .app-grid.with-names .app-tile,
+:root[data-theme] .island .ordinary-pane .applications .app-tile {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -265,14 +265,14 @@
   transition: background 150ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile:hover {
+:root[data-theme] .island .ordinary-pane .applications .app-tile:hover {
   background: var(--hover);
   border-color: transparent;
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile > img,
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile > .fallback {
+:root[data-theme] .island .ordinary-pane .applications .app-tile > img,
+:root[data-theme] .island .ordinary-pane .applications .app-tile > .fallback {
   flex: none;
   width: 46px;
   height: 46px;
@@ -280,13 +280,13 @@
   object-fit: contain;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile > img {
+:root[data-theme] .island .ordinary-pane .applications .app-tile > img {
   background: var(--tile-rest-bg);
   box-shadow: inset 0 0 0 1px var(--line);
   filter: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile > .fallback {
+:root[data-theme] .island .ordinary-pane .applications .app-tile > .fallback {
   display: grid;
   place-items: center;
   font-size: 16px;
@@ -294,8 +294,8 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-name,
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-name.is-inline {
+:root[data-theme] .island .ordinary-pane .applications .app-name,
+:root[data-theme] .island .ordinary-pane .applications .app-name.is-inline {
   width: 100%;
   max-width: 100%;
   padding: 0 2px;
@@ -312,11 +312,11 @@
   display: block;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile:hover .app-name {
+:root[data-theme] .island .ordinary-pane .applications .app-tile:hover .app-name {
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile .app-cat-badge {
+:root[data-theme] .island .ordinary-pane .applications .app-tile .app-cat-badge {
   top: 4px;
   left: 6px;
   border-color: var(--line-strong);
@@ -325,34 +325,34 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile .broken-dot {
+:root[data-theme] .island .ordinary-pane .applications .app-tile .broken-dot {
   top: 6px;
   right: 6px;
   box-shadow: 0 0 0 1.5px var(--surface);
 }
 
 /* 拖拽排序态保持可见 */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile.is-drag-source {
+:root[data-theme] .island .ordinary-pane .applications .app-tile.is-drag-source {
   opacity: 0.34;
   border-style: dashed;
   border-color: var(--accent);
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile.is-drag-over-before {
+:root[data-theme] .island .ordinary-pane .applications .app-tile.is-drag-over-before {
   border-color: var(--accent);
   background: var(--accent-weak);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile.is-drag-over-after {
+:root[data-theme] .island .ordinary-pane .applications .app-tile.is-drag-over-after {
   border-color: var(--accent);
   background: var(--accent-weak);
   box-shadow: inset -3px 0 0 var(--accent);
 }
 
 /* ---------- 桌面文件：工具栏 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -360,7 +360,7 @@
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-inline-notice {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-inline-notice {
   padding: 8px 12px;
   border: 0;
   border-radius: 10px;
@@ -370,19 +370,19 @@
   font-size: 12px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-toolbar {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-toolbar .app-search-box {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-toolbar .app-search-box {
   flex: 1 1 auto;
   min-width: 120px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-count {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-count {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -398,7 +398,7 @@
   white-space: nowrap;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-view-toggle {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-view-toggle {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -412,7 +412,7 @@
   box-sizing: border-box;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-view-btn {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-view-btn {
   height: 30px;
   padding: 0 10px;
   border: 0;
@@ -426,19 +426,19 @@
   transition: background 140ms ease, color 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-view-btn:hover:not(.is-active) {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-view-btn:hover:not(.is-active) {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-view-btn.is-active {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-view-btn.is-active {
   background: var(--active);
   color: var(--text);
   font-weight: 600;
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-refresh-btn {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-refresh-btn {
   flex: none;
   display: grid;
   place-items: center;
@@ -453,14 +453,14 @@
   transition: background 140ms ease, color 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-refresh-btn:hover:not(:disabled) {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-refresh-btn:hover:not(:disabled) {
   background: var(--hover);
   border-color: transparent;
   color: var(--text);
 }
 
 /* ---------- 桌面文件：去框发丝线列表 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -479,7 +479,7 @@
   scrollbar-color: transparent transparent;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -494,18 +494,18 @@
   transition: background 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:hover {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item:hover {
   background: var(--hover);
   border-color: transparent;
   border-bottom-color: var(--line);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:last-child,
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:last-child:hover {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item:last-child,
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item:last-child:hover {
   border-bottom-color: transparent;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-badge {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-item-badge {
   flex: none;
   width: 34px;
   height: 34px;
@@ -514,7 +514,7 @@
   gap: 1px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-ext {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-item-ext {
   font-family: var(--font-mono);
   font-size: 8.5px;
   font-weight: 700;
@@ -522,7 +522,7 @@
   letter-spacing: 0.02em;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-main {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-item-main {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -530,7 +530,7 @@
   gap: 2px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-name {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-item-name {
   font-size: 12.8px;
   font-weight: 550;
   line-height: 1.3;
@@ -540,7 +540,7 @@
   text-overflow: ellipsis;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-meta {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-item-meta {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -549,7 +549,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-actions {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-item-actions {
   flex: none;
   display: flex;
   align-items: center;
@@ -558,12 +558,12 @@
   transition: opacity 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:hover .df-item-actions,
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:focus-within .df-item-actions {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item:hover .df-item-actions,
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item:focus-within .df-item-actions {
   opacity: 1;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-row-btn {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-row-btn {
   display: grid;
   place-items: center;
   width: 28px;
@@ -576,23 +576,23 @@
   transition: background 140ms ease, color 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-row-btn:hover {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-row-btn:hover {
   background: var(--hover);
   border: 0;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-browser-btn {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-browser-btn {
   color: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-browser-btn:hover {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-item .df-browser-btn:hover {
   background: var(--accent-weak);
   color: var(--accent-ink);
 }
 
 /* ---------- 桌面文件：2 列轻卡网格（对应原型 files-grid / file-card） ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
@@ -603,7 +603,7 @@
   max-height: 288px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -616,13 +616,13 @@
   transition: box-shadow 150ms ease, background 150ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:hover {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:hover {
   background: var(--tile-rest-bg);
   box-shadow: var(--tile-hover-shadow);
   border: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-actions {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-actions {
   order: -1;
   justify-content: flex-end;
   padding-top: 0;
@@ -630,12 +630,12 @@
   opacity: 0.55;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:hover .df-item-actions,
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:focus-within .df-item-actions {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:hover .df-item-actions,
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:focus-within .df-item-actions {
   opacity: 1;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-badge {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-badge {
   width: 34px;
   height: 34px;
   flex-direction: column;
@@ -643,7 +643,7 @@
   border-radius: 10px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-name {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-name {
   font-size: 12.8px;
   font-weight: 550;
   line-height: 1.35;
@@ -653,13 +653,13 @@
   overflow-wrap: anywhere;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-meta {
+:root[data-theme] .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-meta {
   font-size: 11px;
   color: var(--text-3);
 }
 
 /* 空态：去重框，保持轻量 */
-:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .empty-guide-card {
+:root[data-theme] .island .ordinary-pane .applications .empty-guide-card {
   margin: 0;
   border-radius: 14px;
   background: transparent;

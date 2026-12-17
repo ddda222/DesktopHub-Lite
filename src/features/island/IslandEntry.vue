@@ -63,7 +63,6 @@ import { resolveLivingState, type ActiveSiteExitContext, type LivingReceipt } fr
 import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
 import { systemBayWidthFor } from './systemBayMetrics'
-import { activeThemeMode } from '@/lib/themeMotion'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
@@ -410,12 +409,9 @@ const rawTucked = computed(() =>
 )
 const tucked = computed(() => rawTucked.value && !dropZoneMorphActive.value)
 
-/** 方案 A 一体式系统舱仅在收起态（非展开、非细线态）接出，开启后左侧不再重复显示时间。 */
+/** 方案 A 一体式系统舱仅在收起态（非展开、非细线态）接出；全主题 v6 统一把时钟放回胶囊左侧，系统舱仅留中/英与铃铛。 */
 const systemBayActive = computed(() => state.ui.showSystemBay !== false && !expanded.value && !tucked.value)
-const isDeskTheme = computed(() => {
-  const t = activeThemeMode.value || state.settings.theme
-  return t === 'dark' || t === 'light'
-})
+const isWorkbenchTheme = true
 const revealed = computed(() => !tucked.value)
 const materialRequested = computed(() => state.ui.islandAppearance.webgl !== false)
 const { active: effectsActive, quality, plainMaterial } = useIslandEffects(panel, tucked, motionReduced, materialRequested)
@@ -1533,7 +1529,7 @@ onBeforeUnmount(() => {
             :capsule-receipt="activeReceipt" :has-expanded-receipt="hasExpandedReceipt"
             :is-notice-status="capsule.isNoticeStatus.value" :capsule-status="capsule.capsuleStatus.value"
             :blocking-approval-title="blockingApproval ? blockingApproval.title : null"
-            :system-bay="systemBayActive" :clock-text="isDeskTheme || !systemBayActive ? capsule.clockText.value : ''"
+            :system-bay="systemBayActive" :clock-text="isWorkbenchTheme || !systemBayActive ? capsule.clockText.value : ''"
             :telemetry-readout="capsule.telemetryReadout.value" :telemetry-style="capsule.telemetryStyle.value"
             :question-prompt-count="questionCapsulePrompt?.count ?? pendingPromptCount"
             :active-pulse-banner="pulse.activePulseBanner.value" :silent-pulse-badge="pulse.silentPulseBadge.value"
@@ -1545,7 +1541,7 @@ onBeforeUnmount(() => {
             :show-quick-ocr="capsule.showQuickOcr.value" :quick-ocr-clip="quickOcrClip"
             :show-quick-code="capsule.showQuickCode.value" :quick-mail-code="quickMailCode" :copying-quick-code="copyingQuickCode"
             :living-receipt="livingMotion.livingReceipt.value"
-            :capsule-width="layout.visibleWidth.value - (systemBayActive ? systemBayWidthFor(layout.scale.value, isDeskTheme) : 0)"
+            :capsule-width="layout.visibleWidth.value - (systemBayActive ? systemBayWidthFor(layout.scale.value, isWorkbenchTheme) : 0)"
             :volume-dragging="livingMotion.volumeDragging.value"
             :volume-fill-percent="livingMotion.volFill.value"
             :volume-percent-text="livingMotion.volumePercentText.value"

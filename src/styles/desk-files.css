@@ -2,7 +2,7 @@
    Scope: only the dark/light themes, only inside the island's file shelf. */
 
 /* ---------- hero: big count + segmented view + ghost actions ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-tools {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -13,14 +13,14 @@
   font-size: 12px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count-wrap {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-count-wrap {
   display: inline-flex;
   align-items: baseline;
   gap: 9px;
   min-width: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-count {
   display: inline-flex;
   align-items: baseline;
   gap: 9px;
@@ -31,7 +31,7 @@
   white-space: nowrap;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count-num {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-count-num {
   color: var(--text);
   font-size: 56px;
   line-height: 0.84;
@@ -40,13 +40,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count-label {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-count-label {
   color: var(--text-3);
   font-size: 12.5px;
   font-weight: 500;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count.is-drop {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-count.is-drop {
   color: var(--accent-ink);
   font-size: 15px;
   font-weight: 600;
@@ -54,7 +54,7 @@
   min-height: 47px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-activity-pill {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-activity-pill {
   align-self: center;
   height: 20px;
   padding: 0 8px;
@@ -66,7 +66,7 @@
   font-weight: 500;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools-right {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-tools-right {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -75,7 +75,7 @@
 }
 
 /* 网格 / 列表 segmented */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-view-toggle {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-view-toggle {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -87,7 +87,7 @@
   box-shadow: var(--well-shadow);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn {
   min-height: 0;
   height: 30px;
   padding: 0 10px;
@@ -105,12 +105,12 @@
   transition: background 140ms ease, color 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn:hover:not(.is-active) {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn:hover:not(.is-active) {
   background: transparent;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn.is-active {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn.is-active {
   background: var(--active);
   box-shadow: none;
   color: var(--text);
@@ -118,13 +118,13 @@
 }
 
 /* 添加文件 / 清理失效 / 移出所选 as ghost buttons */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tool-btns {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-tool-btns {
   display: inline-flex;
   align-items: center;
   gap: 2px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-tool-btns button {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-tool-btns button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -142,13 +142,13 @@
   transition: background 140ms ease, color 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-tool-btns button:hover:not(:disabled) {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-tool-btns button:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
 }
 
 /* ---------- empty state: hairline + whitespace, no heavy box ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-empty {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-empty {
   min-height: 128px;
   margin-top: 8px;
   padding: 14px 16px;
@@ -159,7 +159,7 @@
   border: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-icon {
+:root[data-theme] .island .feature-pane .file-shelf .empty-guide-icon {
   width: 32px;
   height: 32px;
   margin-bottom: 2px;
@@ -169,20 +169,20 @@
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-title {
+:root[data-theme] .island .feature-pane .file-shelf .empty-guide-title {
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-desc {
+:root[data-theme] .island .feature-pane .file-shelf .empty-guide-desc {
   max-width: 330px;
   color: var(--text-3);
   font-size: 12px;
   line-height: 1.55;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-cta {
+:root[data-theme] .island .feature-pane .file-shelf .empty-guide-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -200,13 +200,13 @@
   transition: background 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-cta:hover:not(:disabled) {
+:root[data-theme] .island .feature-pane .file-shelf .empty-guide-cta:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: transparent;
 }
 
 /* banners */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-undo {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-undo {
   border: 0;
   border-radius: 12px;
   background: var(--tile-rest-bg);
@@ -215,13 +215,13 @@
   font-size: 12px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .undo-button {
+:root[data-theme] .island .feature-pane .file-shelf .undo-button {
   color: var(--accent-ink);
   font-weight: 600;
   border-radius: 8px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-drop-banner {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-drop-banner {
   border: 1px dashed var(--accent-ring);
   background: var(--accent-weak);
   color: var(--accent-ink);
@@ -229,12 +229,12 @@
 }
 
 /* ---------- grid view: two-column hairline cards ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-wrap {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-wrap {
   gap: 10px;
   margin-top: 10px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-stage {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-stage {
   max-height: 252px;
   padding: 2px 2px 4px;
   border: 0;
@@ -243,12 +243,12 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-deck {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-deck {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-card {
   height: auto;
   min-height: 146px;
   padding: 13px 15px 15px;
@@ -260,29 +260,29 @@
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card:hover,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card:focus-within {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-card:hover,
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-card:focus-within {
   border-color: transparent;
   box-shadow: var(--tile-hover-shadow);
   transform: translateY(-1px);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card.is-selected {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-card.is-selected {
   background: color-mix(in srgb, var(--accent-weak) 70%, var(--tile-rest-bg));
   box-shadow: inset 0 0 0 1px var(--accent-ring), var(--tile-rest-shadow);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card.is-missing {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-card.is-missing {
   opacity: 0.6;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-head {
+:root[data-theme] .island .feature-pane .file-shelf .stack-card-head {
   gap: 4px;
   min-height: 22px;
   margin-bottom: 2px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-select-chip {
+:root[data-theme] .island .feature-pane .file-shelf .stack-select-chip {
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -291,40 +291,40 @@
   color: var(--accent-fg);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-select-chip.is-checked {
+:root[data-theme] .island .feature-pane .file-shelf .stack-select-chip.is-checked {
   background: var(--accent);
   border-color: var(--accent);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-ext-badge {
+:root[data-theme] .island .feature-pane .file-shelf .stack-ext-badge {
   display: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-actions {
+:root[data-theme] .island .feature-pane .file-shelf .stack-card-actions {
   gap: 0;
   opacity: 0.5;
   transition: opacity 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card:hover .stack-card-actions,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card:focus-within .stack-card-actions,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-actions:focus-within {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-card:hover .stack-card-actions,
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-card:focus-within .stack-card-actions,
+:root[data-theme] .island .feature-pane .file-shelf .stack-card-actions:focus-within {
   opacity: 1;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-act-btn {
+:root[data-theme] .island .feature-pane .file-shelf .stack-act-btn {
   width: 22px;
   height: 22px;
   border-radius: 6px;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-act-btn:hover:not(:disabled) {
+:root[data-theme] .island .feature-pane .file-shelf .stack-act-btn:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-body {
+:root[data-theme] .island .feature-pane .file-shelf .stack-card-body {
   flex: 1 1 auto;
   gap: 8px;
   display: flex;
@@ -333,7 +333,7 @@
   justify-content: flex-start;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-thumb-box {
+:root[data-theme] .island .feature-pane .file-shelf .stack-thumb-box {
   flex: none;
   width: 38px;
   height: 38px;
@@ -343,7 +343,7 @@
   background: var(--well-bg);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box {
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box {
   flex: none;
   width: 38px;
   height: 38px;
@@ -359,11 +359,11 @@
   gap: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box svg {
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box svg {
   display: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box span {
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box span {
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 650;
@@ -371,58 +371,58 @@
 }
 
 /* low-saturation type tints (no tech blue) */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-pdf {
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box.kind-pdf {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 13%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 20%, transparent);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-spreadsheet {
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box.kind-spreadsheet {
   color: var(--success);
   background: color-mix(in srgb, var(--success) 13%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 20%, transparent);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-docx,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-text {
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box.kind-docx,
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box.kind-text {
   color: var(--text-2);
   background: var(--active);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-archive,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-folder {
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box.kind-archive,
+:root[data-theme] .island .feature-pane .file-shelf .stack-glyph-box.kind-folder {
   color: var(--warning);
   background: color-mix(in srgb, var(--warning) 13%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 20%, transparent);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-meta {
+:root[data-theme] .island .feature-pane .file-shelf .stack-card-meta {
   gap: 3px;
   max-width: 100%;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-name {
+:root[data-theme] .island .feature-pane .file-shelf .stack-card-name {
   font-size: 13px;
   font-weight: 550;
   line-height: 1.35;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-sub {
+:root[data-theme] .island .feature-pane .file-shelf .stack-card-sub {
   font-size: 11.5px;
   line-height: 1.3;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-footer {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-stack-footer {
   padding: 0 2px;
   font-size: 11px;
   color: var(--text-3);
 }
 
 /* ---------- list view: hairline rows in one rounded sheet ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list {
   gap: 0;
   margin: 10px 0 0;
   padding: 0;
@@ -435,7 +435,7 @@
   scrollbar-gutter: stable;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li {
   gap: 12px;
   padding: 12px 12px 12px 16px;
   border: 0;
@@ -446,38 +446,38 @@
   transition: background 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:last-child {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li:last-child {
   border-bottom: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:hover {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li:hover {
   background: var(--hover);
   border-color: transparent;
   border-bottom-color: var(--line);
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:last-child:hover {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li:last-child:hover {
   border-bottom-color: transparent;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li.is-selected {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li.is-selected {
   background: var(--accent-weak);
   border-bottom-color: var(--line);
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li.is-selected:hover {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li.is-selected:hover {
   background: color-mix(in oklch, var(--accent-weak) 82%, var(--hover));
   border-bottom-color: var(--line);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .file-main {
+:root[data-theme] .island .feature-pane .file-shelf .file-main {
   gap: 12px;
   padding: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .file-ext-pill {
+:root[data-theme] .island .feature-pane .file-shelf .file-ext-pill {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -497,14 +497,14 @@
   letter-spacing: 0.04em;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .file-main strong {
+:root[data-theme] .island .feature-pane .file-shelf .file-main strong {
   font-size: 12.5px;
   font-weight: 550;
   line-height: 1.35;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .file-main small {
+:root[data-theme] .island .feature-pane .file-shelf .file-main small {
   margin-top: 2px;
   color: var(--text-3);
   font-family: var(--font-mono);
@@ -512,26 +512,26 @@
   line-height: 1.4;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .row-actions {
+:root[data-theme] .island .feature-pane .file-shelf .row-actions {
   gap: 0;
   opacity: 0.55;
   transition: opacity 140ms ease;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:hover .row-actions,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:focus-within .row-actions,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li.is-selected .row-actions {
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li:hover .row-actions,
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li:focus-within .row-actions,
+:root[data-theme] .island .feature-pane .file-shelf .shelf-list li.is-selected .row-actions {
   opacity: 1;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .row-action {
+:root[data-theme] .island .feature-pane .file-shelf .row-action {
   width: 28px;
   height: 28px;
   border-radius: 8px;
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .row-action:hover:not(:disabled) {
+:root[data-theme] .island .feature-pane .file-shelf .row-action:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
 }

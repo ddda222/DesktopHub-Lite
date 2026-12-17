@@ -397,7 +397,7 @@ onBeforeUnmount(() => {
               @mouseleave="emit('tabHoverCancel')"
               @click="onDockTabClick(section.value)"
             >
-              <Icon :name="section.icon" :size="20" :stroke="1.75" />
+              <Icon :name="section.icon" :size="14" :stroke="1.75" />
             </button>
             <button
               id="island-more-trigger"
@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
               :aria-expanded="moreMenuOpen"
               @click.stop="toggleMoreMenu"
             >
-              <Icon name="more" :size="20" :stroke="1.75" />
+              <Icon name="more" :size="14" :stroke="1.75" />
             </button>
           </nav>
 

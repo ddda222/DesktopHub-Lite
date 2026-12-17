@@ -85,7 +85,7 @@ export const lineHeights: Record<IslandVariant, number> = {
 }
 
 export const compactHeights: Record<IslandVariant, number> = {
-  standard: 34, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34,
+  standard: 34, telemetry: 34, mecha: 34, pixel: 34, blueprint: 34, neon: 34,
 }
 
 /** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
@@ -362,13 +362,10 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const tileTapPose = computed(() => (motionReduced.value ? undefined : motionPreset.value.tileTap))
 
   const scale = computed(() => appearance.value.scale / 100)
-  // Obsidian Desk：深/浅两套基础主题走 720px 宽壳工作台（展开内壳 720、收起胶囊 664 锁宽）。
-  // 其余主题保持原 504/488 几何，互不影响。
-  const isDeskTheme = computed(() => {
-    const t = activeThemeMode.value || state.settings.theme
-    return t === 'dark' || t === 'light'
-  })
-  // 所有页面共用外壳宽度；统一对齐偶数整数像素（528px 留足 6 枚顶栏工具按钮与 6 枚导航按钮），杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
+  // 全主题统一 v6 工作台几何（展开内壳 720、收起胶囊 664 锁宽）；
+  // 各主题仍通过 desk-*.css 的专属令牌与覆盖保留原生配色、描边、字体和装饰身份。
+  const isDeskTheme = computed(() => true)
+  // 所有页面共用外壳宽度；统一对齐偶数整数像素（744px 留足顶栏工具按钮与导航按钮），杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
   const expandedWidth = computed(() => {
     const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
     const base = isDeskTheme.value ? 744 : 528

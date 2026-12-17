@@ -1,0 +1,778 @@
+/*
+ * 系统舱托盘抽屉：全 9 套主题共用 v6 Obsidian Desk 平面骨架（348px 发丝线抽屉），
+ * 每套主题保留自己的圆角、字体、强调色与装饰语言（星舰仪表 / 机甲 / 像素 / 蓝晒 / 霓虹 / 流晶 / 墨）。
+ * 作用域 :root[data-theme] .pop-root .sb-drawer 特异性高于 TrayDrawer.vue 的 scoped 样式；
+ * 需在 styles/global.ts 中排在 desk-theme.css 之后导入。
+ */
+
+/* ============ 1. 全主题共用骨架 ============ */
+:root[data-theme] .pop-root .sb-drawer {
+  --desk-tray-radius: 20px;
+  --desk-tray-tile-radius: 11px;
+  width: 348px;
+  margin-top: 10px;
+  padding: 18px 18px 14px;
+  border: 0;
+  border-radius: var(--desk-tray-radius);
+  background: var(--pop-bg);
+  box-shadow: var(--pop-shadow);
+  color: var(--text);
+  font-family: var(--font-sans, 'Noto Sans SC', 'MiSans', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif);
+  animation: desk-sb-drawer-in 200ms cubic-bezier(.22, 1, .36, 1) both;
+  overflow: hidden;
+}
+
+@keyframes desk-sb-drawer-in {
+  from { opacity: 0; transform: translateY(-5px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-head {
+  padding: 1px 1px 0;
+  align-items: flex-start;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-time {
+  font-size: 36px;
+  line-height: .95;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  color: var(--text);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-date {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  letter-spacing: .03em;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-ime-switch {
+  gap: 6px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-ime-label {
+  font-size: 10px;
+  letter-spacing: .06em;
+  color: var(--text-3);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-ime-toggle {
+  padding: 2px;
+  gap: 2px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-ime-opt {
+  width: 30px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-ime-opt:hover {
+  color: var(--text);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-ime-opt.active {
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-divider-line {
+  border-top: 1px solid var(--line);
+  margin: 16px 0 13px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-sec-head,
+:root[data-theme] .pop-root .sb-drawer .sb-notes-head {
+  margin-bottom: 10px;
+  min-height: 20px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-sec-title {
+  font-family: var(--sb-title-font, inherit);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: var(--sb-title-letter-spacing, .08em);
+  color: var(--text-3);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-count {
+  font-size: 10.5px;
+  font-weight: 550;
+  letter-spacing: .02em;
+  color: var(--text-3);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-tray-caption {
+  font-size: 10.5px;
+  color: var(--text-2);
+  max-width: 190px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-more-btn {
+  width: 24px;
+  height: 22px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text-3);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-more-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-more-btn.open {
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--accent));
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-tray-grid {
+  gap: 7px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-tile {
+  min-width: 0;
+  height: 44px;
+  border: 0;
+  border-radius: var(--desk-tray-tile-radius);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  transition: background 160ms ease, box-shadow 160ms ease, color 160ms ease, transform 120ms ease;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-tile:hover,
+:root[data-theme] .pop-root .sb-drawer .sb-tile:focus-visible {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-tile:active {
+  transform: scale(.95);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-tile-sm {
+  height: 36px;
+  border-radius: calc(var(--desk-tray-tile-radius) - 2px);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-app-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-glyph {
+  width: 20px;
+  height: 20px;
+  opacity: 1;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-glyph svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.5;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-glyph-text {
+  font-size: 11.5px;
+  font-weight: 620;
+  letter-spacing: .01em;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-tray-hint,
+:root[data-theme] .pop-root .sb-drawer .sb-hidden-hint {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-hidden-wrap.open {
+  margin-top: 9px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-hidden-box {
+  padding: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-hidden-head {
+  padding: 0 1px;
+  margin-bottom: 8px;
+  font-size: 10px;
+  letter-spacing: .06em;
+  color: var(--text-3);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-hidden-grid {
+  gap: 7px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-clear-all {
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-clear-all:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-inline-row {
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 10.5px;
+  color: var(--text-3);
+  letter-spacing: .01em;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-inline-action {
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 620;
+  color: var(--accent-ink, var(--accent));
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-inline-action:hover {
+  background: var(--accent-weak);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-list {
+  max-height: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 0;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-list::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note {
+  position: relative;
+  padding: 11px 12px;
+  gap: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tile-rest-bg, var(--surface-2));
+  box-shadow: var(--tile-rest-shadow, inset 0 0 0 1px var(--line));
+  transition: background 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note + .sb-note {
+  margin-top: 0;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note:hover {
+  background: var(--tile-rest-bg, var(--surface-2));
+  box-shadow: var(--tile-hover-shadow, inset 0 0 0 1px var(--line-strong));
+  transform: none;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-glyph {
+  width: 24px;
+  height: 24px;
+  margin-top: 0;
+  border-radius: 7px;
+  background: var(--accent-weak);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-ink, var(--accent));
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-top {
+  align-items: center;
+  gap: 8px;
+  padding-right: 20px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-app {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  color: var(--text-2);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-time {
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-title {
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  padding-right: 16px;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-text {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-close {
+  top: 7px;
+  right: 7px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-3);
+  opacity: 0;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note:hover .sb-note-close,
+:root[data-theme] .pop-root .sb-drawer .sb-note:focus-within .sb-note-close,
+:root[data-theme] .pop-root .sb-drawer .sb-note-close:focus-visible {
+  opacity: .85;
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-note-close:hover {
+  opacity: 1 !important;
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root[data-theme] .pop-root .sb-drawer .sb-notes-empty {
+  padding: 20px 2px 12px;
+  border: 0;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* ============ 2. 主题身份 ============ */
+
+/* 星舰仪表 · midnight：冷蓝细边框、等宽读数、左侧指示线通知卡 */
+:root[data-theme='midnight'] .pop-root .sb-drawer {
+  --desk-tray-radius: 14px;
+  --desk-tray-tile-radius: 9px;
+  border: 1px solid var(--pop-border);
+}
+:root[data-theme='midnight'] .pop-root .sb-drawer .sb-time,
+:root[data-theme='midnight'] .pop-root .sb-drawer .sb-note-time {
+  font-family: var(--font-mono, Consolas, monospace);
+}
+:root[data-theme='midnight'] .pop-root .sb-drawer .sb-sec-title {
+  font-family: var(--font-mono, Consolas, monospace);
+  letter-spacing: .12em;
+}
+:root[data-theme='midnight'] .pop-root .sb-drawer .sb-ime-toggle {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+:root[data-theme='midnight'] .pop-root .sb-drawer .sb-tile:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+:root[data-theme='midnight'] .pop-root .sb-drawer .sb-note {
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line), inset 2px 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+}
+:root[data-theme='midnight'] .pop-root .sb-drawer .sb-note:hover {
+  background: color-mix(in srgb, var(--surface-2) 90%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line-strong), inset 2px 0 0 var(--accent);
+}
+:root[data-theme='midnight'] .pop-root .sb-drawer .sb-note-glyph {
+  border-radius: 6px;
+}
+
+/* 机甲 · mecha：方角琥珀、等宽小标题、标题方块与悬浮抬升 */
+:root[data-theme='mecha'] .pop-root .sb-drawer {
+  --desk-tray-radius: 8px;
+  --desk-tray-tile-radius: 4px;
+  border: 1px solid var(--pop-border);
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-time {
+  font-family: var(--font-mono, Consolas, monospace);
+  letter-spacing: -.01em;
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-sec-title {
+  font-family: var(--font-mono, Consolas, monospace);
+  letter-spacing: .1em;
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-ime-toggle {
+  border-radius: 3px;
+  border-color: var(--line-strong);
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-ime-opt {
+  border-radius: 2px;
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-tile {
+  background: color-mix(in srgb, var(--tile-surface) 76%, transparent);
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-tile:hover {
+  background: var(--tile-surface);
+  box-shadow: inset 0 0 0 1px var(--line-strong), 0 0 14px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-note {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tile-surface) 86%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-note:hover {
+  background: var(--tile-surface);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-note-glyph {
+  border-radius: 3px;
+}
+:root[data-theme='mecha'] .pop-root .sb-drawer .sb-hidden-box {
+  border-radius: 4px;
+}
+
+/* 像素 · pixel：零圆角、2px 描边、硬阴影、亮绿选中态与等宽字 */
+:root[data-theme='pixel'] .pop-root .sb-drawer {
+  --desk-tray-radius: 2px;
+  --desk-tray-tile-radius: 0px;
+  border: 2px solid var(--pop-border);
+  box-shadow: var(--pop-shadow);
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-time,
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-sec-title,
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-note-time,
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-tray-caption {
+  font-family: var(--font-mono, Consolas, monospace);
+  letter-spacing: .06em;
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-ime-toggle {
+  padding: 1px;
+  border: 2px solid var(--pop-border);
+  border-radius: 0;
+  background: var(--well-bg);
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-ime-opt {
+  border-radius: 0;
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-ime-opt.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: none;
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-divider-line {
+  border-top: 2px solid var(--pop-border);
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-tile {
+  border: 2px solid var(--pop-border);
+  border-radius: 0;
+  background: var(--tile-surface);
+  box-shadow: 0 2px 0 var(--pop-border);
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-tile:hover,
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-tile:focus-visible {
+  background: color-mix(in srgb, var(--accent) 18%, var(--tile-surface));
+  box-shadow: 0 2px 0 var(--pop-border);
+  transform: none;
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-tile:active {
+  box-shadow: 0 1px 0 var(--pop-border);
+  transform: translateY(1px);
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-tile-sm {
+  border-radius: 0;
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-hidden-box {
+  border: 2px solid var(--pop-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-note {
+  border: 2px solid var(--pop-border);
+  border-radius: 0;
+  background: var(--tile-surface);
+  box-shadow: 2px 2px 0 var(--pop-border);
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-note:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--tile-surface));
+  box-shadow: 2px 2px 0 var(--pop-border);
+  transform: none;
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-note-glyph {
+  border-radius: 0;
+  box-shadow: inset 0 0 0 2px var(--pop-border);
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-note-close {
+  border-radius: 0;
+}
+:root[data-theme='pixel'] .pop-root .sb-drawer .sb-hidden-head {
+  font-family: var(--font-mono, Consolas, monospace);
+}
+
+/* 蓝晒工程图 · blueprint：直角纸面、虚线分隔与虚线通知卡、等宽标题 */
+:root[data-theme='blueprint'] .pop-root .sb-drawer {
+  --desk-tray-radius: 2px;
+  --desk-tray-tile-radius: 1px;
+  border: 1px solid var(--pop-border);
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-time {
+  font-family: var(--font-mono, Consolas, monospace);
+  letter-spacing: .01em;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-sec-title {
+  font-family: var(--sb-title-font, var(--font-mono, Consolas, monospace));
+  letter-spacing: .12em;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-divider-line {
+  border-top: 1px dashed var(--line-strong);
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-ime-toggle {
+  border-radius: 2px;
+  border-color: var(--line-strong);
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-ime-opt {
+  border-radius: 1px;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-tile {
+  border: 1px solid var(--line);
+  border-radius: 1px;
+  box-shadow: none;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-tile:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-tile-sm {
+  border-radius: 1px;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-hidden-box {
+  border: 1px dashed var(--line-strong);
+  border-radius: 2px;
+  box-shadow: none;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-note {
+  border: 1px dashed var(--line-strong);
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-note:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  box-shadow: none;
+}
+:root[data-theme='blueprint'] .pop-root .sb-drawer .sb-note-glyph {
+  border-radius: 1px;
+}
+
+/* 霓虹 · neon：大圆角、霓虹描边与柔光，青色/品红渐变选中态 */
+:root[data-theme='neon'] .pop-root .sb-drawer {
+  --desk-tray-radius: 20px;
+  --desk-tray-tile-radius: 10px;
+  border: 1px solid var(--pop-border);
+  box-shadow: var(--pop-shadow);
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-time {
+  font-family: var(--font-mono, Consolas, monospace);
+  color: var(--text);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-sec-title {
+  letter-spacing: .12em;
+  color: var(--text-2);
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-divider-line {
+  border-top-color: var(--line);
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-ime-toggle {
+  border-radius: 10px;
+  border-color: var(--pop-border);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-ime-opt {
+  border-radius: 7px;
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-ime-opt.active {
+  background: var(--sb-ime-bg);
+  color: var(--sb-ime-ink);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-tile {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--tile-surface);
+  box-shadow: none;
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-tile:hover,
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-tile:focus-visible {
+  background: var(--tile-surface);
+  border-color: var(--line-strong);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-hidden-box {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: none;
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-note {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--tile-surface);
+  box-shadow: none;
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-note:hover {
+  border-color: var(--line-strong);
+  background: var(--tile-surface);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 14%, transparent);
+  transform: none;
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-note-glyph {
+  border-radius: 5px;
+  background: var(--accent-weak);
+  color: var(--accent, var(--accent-ink));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+:root[data-theme='neon'] .pop-root .sb-drawer .sb-more-btn.open {
+  color: var(--sb-ime-ink);
+}
+
+/* 流晶 · crystal：浅色玻璃面板、柔和高光描边与圆润药丸 */
+:root[data-theme='crystal'] .pop-root .sb-drawer {
+  --desk-tray-radius: 22px;
+  --desk-tray-tile-radius: 12px;
+  border: 1px solid var(--pop-border);
+  background: var(--pop-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop, blur(24px) saturate(180%));
+  backdrop-filter: var(--glass-backdrop, blur(24px) saturate(180%));
+  box-shadow: var(--pop-shadow);
+}
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-ime-toggle {
+  border-radius: 10px;
+  border-color: var(--pop-border);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-ime-opt {
+  border-radius: 7px;
+}
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-tile {
+  border: 1px solid var(--pop-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 7%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
+}
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-tile:hover,
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-tile:focus-visible {
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border-color: var(--pop-border);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--text) 10%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 8%, transparent);
+}
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-hidden-box {
+  border: 1px solid var(--pop-border);
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 4%, transparent);
+}
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-note {
+  border: 1px solid var(--pop-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--text) 7%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
+}
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-note:hover {
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--text) 9%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 9%, transparent);
+  transform: none;
+}
+:root[data-theme='crystal'] .pop-root .sb-drawer .sb-note-glyph {
+  border-radius: 8px;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+
+/* 墨 · ink（含墨银/墨琥珀深色预设）：宣纸底、墨印方块与宽字距 */
+:root[data-theme='ink'] .pop-root .sb-drawer {
+  --desk-tray-radius: 16px;
+  --desk-tray-tile-radius: 9px;
+  border: 1px solid var(--pop-border);
+  background: var(--pop-bg);
+  box-shadow: var(--pop-shadow);
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-sec-title {
+  letter-spacing: .16em;
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-ime-toggle {
+  border-color: var(--line-strong);
+  background: transparent;
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-ime-opt.active {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-tile {
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-tile:hover {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-hidden-box {
+  border-radius: 10px;
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-note {
+  border-radius: 12px;
+  background: var(--tile-rest-bg, var(--surface-2));
+  box-shadow: var(--tile-rest-shadow, inset 0 0 0 1px var(--line));
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-note:hover {
+  background: var(--tile-rest-bg, var(--surface-2));
+  box-shadow: var(--tile-hover-shadow, inset 0 0 0 1px var(--line-strong));
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-note-glyph {
+  border-radius: 5px;
+  background: var(--accent-weak);
+  box-shadow: inset 0 0 0 1px var(--accent-ring, var(--line));
+  color: var(--accent-ink);
+}
+:root[data-theme='ink'] .pop-root .sb-drawer .sb-note-title {
+  font-weight: 650;
+  letter-spacing: .01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] .pop-root .sb-drawer {
+    animation: none;
+  }
+  :root[data-theme] .pop-root .sb-drawer .sb-tile,
+  :root[data-theme] .pop-root .sb-drawer .sb-note,
+  :root[data-theme] .pop-root .sb-drawer .sb-note-close {
+    transition: none;
+  }
+  :root[data-theme] .pop-root .sb-drawer .sb-tile:hover,
+  :root[data-theme] .pop-root .sb-drawer .sb-tile:focus-visible,
+  :root[data-theme] .pop-root .sb-drawer .sb-tile:active {
+    transform: none;
+  }
+}

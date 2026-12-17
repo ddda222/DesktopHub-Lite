@@ -325,7 +325,7 @@ function onCapsuleContextMenu(event: MouseEvent): void {
               }"
             >
               <template v-if="capsuleStatus.kind === 'telemetry' && telemetryReadout">
-                <span v-if="clockText" class="capsule-pinned-clock tnum">{{ clockText }}</span>
+                <span v-if="clockText" class="capsule-pinned-clock tnum" @pointerdown.stop @click.stop="toggleTrayDrawer()">{{ clockText }}</span>
                 <span v-if="clockText" class="capsule-clock-sep" aria-hidden="true">·</span>
                 <TelemetryCapsuleReadout
                   :readout="telemetryReadout"

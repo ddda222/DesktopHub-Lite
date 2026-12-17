@@ -1,7 +1,7 @@
 /* Obsidian Desk · 剪贴板（dark / light）— v6 平面纸感：下划线页签 + 发丝列表 */
 
 /* ---------- 布局：顶部单行工具条 + 列表视图 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop:has(> .foot-clip) {
+:root[data-theme] .island .feature-pane .pop:has(> .foot-clip) {
   display: grid;
   grid-template-columns: 252px minmax(0, 1fr);
   column-gap: 10px;
@@ -9,7 +9,7 @@
   align-content: start;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop:has(> .head .create-snippet-btn) {
+:root[data-theme] .island .feature-pane .pop:has(> .head .create-snippet-btn) {
   display: grid;
   grid-template-columns: 252px minmax(0, 1fr) auto;
   column-gap: 10px;
@@ -17,43 +17,43 @@
   align-content: start;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .mode-bar,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .list,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .empty,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .foot,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .banner,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .management,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .detail {
+:root[data-theme] .island .feature-pane .pop > .mode-bar,
+:root[data-theme] .island .feature-pane .pop > .list,
+:root[data-theme] .island .feature-pane .pop > .empty,
+:root[data-theme] .island .feature-pane .pop > .foot,
+:root[data-theme] .island .feature-pane .pop > .banner,
+:root[data-theme] .island .feature-pane .pop > .management,
+:root[data-theme] .island .feature-pane .pop > .detail {
   grid-column: 1 / -1;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .head {
+:root[data-theme] .island .feature-pane .pop > .head {
   display: contents;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .head > .search {
+:root[data-theme] .island .feature-pane .pop > .head > .search {
   grid-column: 1;
   align-self: center;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .head > .create-snippet-btn {
+:root[data-theme] .island .feature-pane .pop > .head > .create-snippet-btn {
   grid-column: 3;
   justify-self: end;
   align-self: center;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .filter-bar {
+:root[data-theme] .island .feature-pane .pop > .filter-bar {
   grid-column: 2;
   align-self: center;
   min-width: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .mode-bar {
+:root[data-theme] .island .feature-pane .pop > .mode-bar {
   padding: 0;
 }
 
 /* ---------- 顶部页签：平面下划线 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .mode-seg {
+:root[data-theme] .island .feature-pane .pop .mode-seg {
   display: flex;
   align-items: stretch;
   gap: 22px;
@@ -65,7 +65,7 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .seg-btn {
+:root[data-theme] .island .feature-pane .pop .seg-btn {
   justify-content: flex-start;
   gap: 6px;
   height: 42px;
@@ -77,48 +77,58 @@
   background: transparent;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .seg-btn:hover {
+:root[data-theme] .island .feature-pane .pop .seg-btn:hover {
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .seg-btn.is-active {
+:root[data-theme] .island .feature-pane .pop .seg-btn.is-active {
   color: var(--text);
   font-weight: 600;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .seg-icon {
+:root[data-theme] .island .feature-pane .pop .seg-icon {
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .seg-btn.is-active .seg-icon {
+:root[data-theme] .island .feature-pane .pop .seg-btn.is-active .seg-icon {
   color: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .mode-seg-pill {
+:root[data-theme] .island .feature-pane .pop .mode-seg-pill {
   inset: auto 0 0 0;
   height: 2px;
   border-radius: 2px;
   background: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .seg-count {
+/* 流晶主题：平面下划线页签不叠液态透镜（隐藏 canvas，静态下划线保持可见） */
+:root[data-theme] .island .feature-pane .pop .mode-seg .liquid-glass-lens-canvas {
+  display: none !important;
+}
+
+:root[data-theme] .island .feature-pane .pop .mode-seg[data-glass-ready] .mode-seg-pill,
+:root[data-theme] .island .feature-pane .pop .mode-seg[data-glass-moving] .mode-seg-pill {
+  opacity: 1 !important;
+}
+
+:root[data-theme] .island .feature-pane .pop .seg-count {
   font-size: 11px;
   font-weight: 500;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .seg-btn.is-active .seg-count {
+:root[data-theme] .island .feature-pane .pop .seg-btn.is-active .seg-count {
   color: var(--text-3);
   opacity: 1;
 }
 
 /* ---------- 搜索框与工具条 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .head > .search,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .filter-bar {
+:root[data-theme] .island .feature-pane .pop > .head > .search,
+:root[data-theme] .island .feature-pane .pop > .filter-bar {
   margin-top: 14px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .search {
+:root[data-theme] .island .feature-pane .pop .search {
   height: 32px;
   padding: 0 4px 0 10px;
   gap: 6px;
@@ -128,54 +138,54 @@
   box-shadow: var(--well-shadow);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .search:hover {
+:root[data-theme] .island .feature-pane .pop .search:hover {
   background: var(--well-bg);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .search:focus-within {
+:root[data-theme] .island .feature-pane .pop .search:focus-within {
   background: var(--well-bg);
   box-shadow: 0 0 0 1px var(--line-strong), var(--well-shadow);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .search input {
+:root[data-theme] .island .feature-pane .pop .search input {
   font-size: 12.5px;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .search input::placeholder {
+:root[data-theme] .island .feature-pane .pop .search input::placeholder {
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .field-btn,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .clear {
+:root[data-theme] .island .feature-pane .pop .field-btn,
+:root[data-theme] .island .feature-pane .pop .clear {
   width: 24px;
   height: 24px;
   border-radius: 7px;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .field-btn:hover,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .clear:hover {
+:root[data-theme] .island .feature-pane .pop .field-btn:hover,
+:root[data-theme] .island .feature-pane .pop .clear:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .field-btn.is-on {
+:root[data-theme] .island .feature-pane .pop .field-btn.is-on {
   background: var(--accent-weak);
   color: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .filter-bar {
+:root[data-theme] .island .feature-pane .pop > .filter-bar {
   padding: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .chips {
+:root[data-theme] .island .feature-pane .pop .chips {
   flex: 1 1 auto;
   gap: 2px;
   overflow: visible;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .chip {
+:root[data-theme] .island .feature-pane .pop .chip {
   height: 26px;
   padding: 0 10px;
   border-radius: 8px;
@@ -184,35 +194,35 @@
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .chip:hover {
+:root[data-theme] .island .feature-pane .pop .chip:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .chip.is-on {
+:root[data-theme] .island .feature-pane .pop .chip.is-on {
   background: var(--accent-weak);
   color: var(--accent-ink);
   font-weight: 600;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .more-btn {
+:root[data-theme] .island .feature-pane .pop .more-btn {
   width: 26px;
   height: 26px;
   border-radius: 7px;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .more-btn:hover {
+:root[data-theme] .island .feature-pane .pop .more-btn:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .more-btn.is-on {
+:root[data-theme] .island .feature-pane .pop .more-btn.is-on {
   background: var(--accent-weak);
   color: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .create-snippet-btn {
+:root[data-theme] .island .feature-pane .pop .create-snippet-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -227,18 +237,18 @@
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .create-snippet-btn:hover {
+:root[data-theme] .island .feature-pane .pop .create-snippet-btn:hover {
   background: var(--hover);
   border: 0;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .create-snippet-btn:active {
+:root[data-theme] .island .feature-pane .pop .create-snippet-btn:active {
   background: var(--active);
 }
 
 /* ---------- 提示条 / 批量操作 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .banner {
+:root[data-theme] .island .feature-pane .pop .banner {
   margin: 12px 0 0;
   padding: 6px 10px;
   gap: 6px;
@@ -249,7 +259,7 @@
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .banner-btn {
+:root[data-theme] .island .feature-pane .pop .banner-btn {
   height: 22px;
   padding: 0 8px;
   border: 0;
@@ -259,12 +269,12 @@
   font-size: 11.5px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .banner-btn:hover {
+:root[data-theme] .island .feature-pane .pop .banner-btn:hover {
   background: var(--hover);
   color: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .management {
+:root[data-theme] .island .feature-pane .pop .management {
   margin-top: 12px;
   padding: 6px 10px;
   gap: 4px;
@@ -274,13 +284,13 @@
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .management.selection-actions {
+:root[data-theme] .island .feature-pane .pop .management.selection-actions {
   margin-top: 12px;
   background: transparent;
   padding: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .management .chip {
+:root[data-theme] .island .feature-pane .pop .management .chip {
   height: 24px;
   padding: 0 8px;
   border-radius: 7px;
@@ -290,18 +300,18 @@
   font-size: 11.5px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .management.selection-actions .chip {
+:root[data-theme] .island .feature-pane .pop .management.selection-actions .chip {
   background: transparent;
   box-shadow: none;
   border: 1px solid var(--line);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .management .chip:hover {
+:root[data-theme] .island .feature-pane .pop .management .chip:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .management input:not([type]) {
+:root[data-theme] .island .feature-pane .pop .management input:not([type]) {
   background: var(--surface-2);
   border: 0;
   border-radius: 8px;
@@ -311,7 +321,7 @@
 }
 
 /* ---------- 历史列表：无框发丝分隔 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .list {
+:root[data-theme] .island .feature-pane .pop .list {
   margin: 14px 0 0;
   padding: 0;
   background: transparent;
@@ -322,7 +332,7 @@
   overflow-y: auto;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row {
+:root[data-theme] .island .feature-pane .pop .row {
   min-height: 54px;
   gap: 10px;
   padding: 9px 8px;
@@ -331,72 +341,72 @@
   background: transparent;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row:last-child {
+:root[data-theme] .island .feature-pane .pop .row:last-child {
   border-bottom: 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row:hover {
+:root[data-theme] .island .feature-pane .pop .row:hover {
   background: var(--hover);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row.is-active {
+:root[data-theme] .island .feature-pane .pop .row.is-active {
   background: var(--accent-weak);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row-index {
+:root[data-theme] .island .feature-pane .pop .row-index {
   width: 20px;
   font-size: 11px;
   font-weight: 500;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row-trigger {
+:root[data-theme] .island .feature-pane .pop .row-trigger {
   gap: 10px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row-title {
+:root[data-theme] .island .feature-pane .pop .row-title {
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.4;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row-meta {
+:root[data-theme] .island .feature-pane .pop .row-meta {
   margin-top: 3px;
   gap: 8px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row-meta-text {
+:root[data-theme] .island .feature-pane .pop .row-meta-text {
   font-size: 11.5px;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row-actions {
+:root[data-theme] .island .feature-pane .pop .row-actions {
   gap: 2px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .icon-btn {
+:root[data-theme] .island .feature-pane .pop .icon-btn {
   width: 26px;
   height: 26px;
   border-radius: 7px;
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .icon-btn:hover {
+:root[data-theme] .island .feature-pane .pop .icon-btn:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .icon-btn.is-pinned-btn {
+:root[data-theme] .island .feature-pane .pop .icon-btn.is-pinned-btn {
   color: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .icon-btn.is-danger:hover {
+:root[data-theme] .island .feature-pane .pop .icon-btn.is-danger:hover {
   background: var(--danger-weak);
   color: var(--danger);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .tag-missing {
+:root[data-theme] .island .feature-pane .pop .tag-missing {
   background: var(--danger-weak);
   color: var(--danger);
   border-radius: 5px;
@@ -404,16 +414,16 @@
 }
 
 /* ---------- 常用短语：发丝行 + 幽灵快捷复制 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-row {
+:root[data-theme] .island .feature-pane .pop .snippet-row {
   align-items: flex-start;
   min-height: 58px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-row .row-body {
+:root[data-theme] .island .feature-pane .pop .snippet-row .row-body {
   gap: 4px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-thumb {
+:root[data-theme] .island .feature-pane .pop .snippet-thumb {
   width: 26px;
   height: 26px;
   border-radius: 7px;
@@ -423,23 +433,23 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-thumb.is-pinned,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-thumb.is-credential {
+:root[data-theme] .island .feature-pane .pop .snippet-thumb.is-pinned,
+:root[data-theme] .island .feature-pane .pop .snippet-thumb.is-credential {
   background: var(--accent-weak);
   border: 0;
   color: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-title-line {
+:root[data-theme] .island .feature-pane .pop .snippet-title-line {
   gap: 6px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-title-text {
+:root[data-theme] .island .feature-pane .pop .snippet-title-text {
   font-weight: 600;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .tag-credential,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .tag-dynamic {
+:root[data-theme] .island .feature-pane .pop .tag-credential,
+:root[data-theme] .island .feature-pane .pop .tag-dynamic {
   flex: none;
   height: 18px;
   padding: 0 6px;
@@ -452,18 +462,18 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .row-body > .cred-quick-bar {
+:root[data-theme] .island .feature-pane .pop .row-body > .cred-quick-bar {
   padding-left: 36px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .cred-quick-bar {
+:root[data-theme] .island .feature-pane .pop .cred-quick-bar {
   display: flex;
   align-items: center;
   gap: 4px;
   padding-top: 4px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .cred-copy-btn {
+:root[data-theme] .island .feature-pane .pop .cred-copy-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -478,18 +488,18 @@
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .cred-copy-btn:hover {
+:root[data-theme] .island .feature-pane .pop .cred-copy-btn:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .cred-copy-btn.is-copied {
+:root[data-theme] .island .feature-pane .pop .cred-copy-btn.is-copied {
   background: var(--accent-weak);
   color: var(--accent-ink);
 }
 
 /* ---------- 底栏 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop > .foot {
+:root[data-theme] .island .feature-pane .pop > .foot {
   min-height: 0;
   margin-top: 10px;
   padding: 12px 0 0;
@@ -498,11 +508,11 @@
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .foot-keys {
+:root[data-theme] .island .feature-pane .pop .foot-keys {
   gap: 3px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .foot kbd {
+:root[data-theme] .island .feature-pane .pop .foot kbd {
   height: auto;
   padding: 0 1px;
   margin: 0;
@@ -514,19 +524,19 @@
 }
 
 /* ---------- 空态 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .empty {
+:root[data-theme] .island .feature-pane .pop .empty {
   padding: 36px 24px 40px;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .empty-title {
+:root[data-theme] .island .feature-pane .pop .empty-title {
   margin-top: 10px;
   font-size: 13.5px;
   font-weight: 600;
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .empty-sub {
+:root[data-theme] .island .feature-pane .pop .empty-sub {
   margin-top: 4px;
   font-size: 12px;
   line-height: 1.6;
@@ -534,16 +544,16 @@
 }
 
 /* ---------- 详情 / 短语编辑：平面化 ---------- */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .detail {
+:root[data-theme] .island .feature-pane .pop .detail {
   padding: 14px 0 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .detail-head {
+:root[data-theme] .island .feature-pane .pop .detail-head {
   padding: 0 0 10px;
   border-bottom: 1px solid var(--line);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .back {
+:root[data-theme] .island .feature-pane .pop .back {
   height: 28px;
   padding: 0 8px;
   gap: 4px;
@@ -552,17 +562,17 @@
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .back:hover {
+:root[data-theme] .island .feature-pane .pop .back:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .detail-meta {
+:root[data-theme] .island .feature-pane .pop .detail-meta {
   font-size: 11.5px;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .detail-body {
+:root[data-theme] .island .feature-pane .pop .detail-body {
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -571,14 +581,14 @@
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .detail-actions {
+:root[data-theme] .island .feature-pane .pop .detail-actions {
   padding-top: 12px;
   gap: 6px;
   border-top: 1px solid var(--line);
   margin-top: 12px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .btn {
+:root[data-theme] .island .feature-pane .pop .btn {
   height: 30px;
   padding: 0 12px;
   border: 0;
@@ -589,53 +599,53 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .btn-ghost {
+:root[data-theme] .island .feature-pane .pop .btn-ghost {
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .btn-ghost:hover {
+:root[data-theme] .island .feature-pane .pop .btn-ghost:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .btn-ghost.is-danger {
+:root[data-theme] .island .feature-pane .pop .btn-ghost.is-danger {
   color: var(--danger);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .btn-ghost.is-danger:hover {
+:root[data-theme] .island .feature-pane .pop .btn-ghost.is-danger:hover {
   background: var(--danger-weak);
   color: var(--danger);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .btn-primary {
+:root[data-theme] .island .feature-pane .pop .btn-primary {
   background: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .btn-primary:hover {
+:root[data-theme] .island .feature-pane .pop .btn-primary:hover {
   background: var(--accent-hover);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .btn:disabled {
+:root[data-theme] .island .feature-pane .pop .btn:disabled {
   background: var(--surface-2);
   color: var(--text-3);
 }
 
 /* 短语编辑器 */
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-editor {
+:root[data-theme] .island .feature-pane .pop .snippet-editor {
   padding: 12px 0 0;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-label {
+:root[data-theme] .island .feature-pane .pop .snippet-label {
   font-size: 11.5px;
   font-weight: 500;
   color: var(--text-3);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-input,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-textarea,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .var-preview {
+:root[data-theme] .island .feature-pane .pop .snippet-input,
+:root[data-theme] .island .feature-pane .pop .snippet-textarea,
+:root[data-theme] .island .feature-pane .pop .var-preview {
   background: var(--well-bg);
   border: 0;
   border-radius: 10px;
@@ -644,12 +654,12 @@
   color: var(--text);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-input:focus-visible,
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-textarea:focus-visible {
+:root[data-theme] .island .feature-pane .pop .snippet-input:focus-visible,
+:root[data-theme] .island .feature-pane .pop .snippet-textarea:focus-visible {
   box-shadow: 0 0 0 1px var(--line-strong), var(--well-shadow);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .kind-switch {
+:root[data-theme] .island .feature-pane .pop .kind-switch {
   padding: 3px;
   background: var(--well-bg);
   border: 0;
@@ -657,7 +667,7 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .kind-switch-btn {
+:root[data-theme] .island .feature-pane .pop .kind-switch-btn {
   height: 26px;
   padding: 0 10px;
   border: 0;
@@ -666,12 +676,12 @@
   color: var(--text-2);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .kind-switch-btn.is-active {
+:root[data-theme] .island .feature-pane .pop .kind-switch-btn.is-active {
   background: var(--accent-weak);
   color: var(--accent-ink);
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .var-chip {
+:root[data-theme] .island .feature-pane .pop .var-chip {
   height: 22px;
   padding: 0 8px;
   border-radius: 6px;
@@ -681,7 +691,7 @@
   font-size: 11px;
 }
 
-:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .pop .snippet-actions {
+:root[data-theme] .island .feature-pane .pop .snippet-actions {
   gap: 6px;
   padding-top: 10px;
 }
