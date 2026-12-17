@@ -245,6 +245,8 @@ export interface UseIslandInteractionOptions {
   isContextMenuOpen: () => boolean
   /** 关闭自绘右键菜单。 */
   closeContextMenu: () => void
+  /** 窗口失焦时的附加清理（由顶栏组件注册，例如收起 ⋯ 菜单）。 */
+  onWindowBlur?: () => void
   /** 启动台拖拽激活态查询。 */
   isAppDragActive: () => boolean
   /** 取消启动台拖拽。 */
@@ -342,6 +344,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     hideAppNameTip,
     isContextMenuOpen,
     closeContextMenu,
+    onWindowBlur,
     isAppDragActive,
     cancelAppDrag,
     dodge,
@@ -908,6 +911,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   function handleWindowBlur(): void {
     // 无论是否钉住，窗口失焦时一律立即关闭自绘右键菜单、账号微卡并中止进行中的拖拽，杜绝残留浮标卡死。
     closeContextMenu()
+    onWindowBlur?.()
     cancelAppDrag(true)
     cancelTabHover()
     closeAnyOpenThemedSelect(element.value)
@@ -1325,6 +1329,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (!expanded.value) return
     const target = event.target instanceof HTMLElement ? event.target : null
     const inTextField = !!target?.closest('input, textarea, select, [contenteditable="true"]')
+    const inMenuOrControl = !!target?.closest('button, a, [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="separator"]')
 
     // 应用页仅允许 Alt+1~N 快捷切页，把普通数字键留给应用首字搜索；其余页面兼容非输入态 1~N 与 Alt+1~N
     const digit = Number(event.key)
@@ -1353,7 +1358,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       return
     }
     // 在应用页未聚焦输入框时键入普通字符（含数字），直接聚焦搜索框并写入首字符，避免首字丢失
-    if (onApplicationsPage && !inTextField && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1 && /\S/.test(event.key)) {
+    if (onApplicationsPage && !inTextField && !inMenuOrControl && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1 && /\S/.test(event.key)) {
       event.preventDefault()
       appSearch.value += event.key
       const input = appSearchEl.value

@@ -1063,6 +1063,7 @@ watchEffect(() => {
             class="mode-seg-pill"
             aria-hidden="true"
           />
+          <Icon class="seg-icon" name="clipboard" :size="14" />
           <span class="seg-label">历史记录</span>
           <span class="seg-count">{{ state.clips.length }}</span>
         </button>
@@ -1080,6 +1081,7 @@ watchEffect(() => {
             class="mode-seg-pill"
             aria-hidden="true"
           />
+          <Icon class="seg-icon" name="bookmark" :size="14" />
           <span class="seg-label">常用短语</span>
           <span class="seg-count">{{ state.snippets.length }}</span>
         </button>

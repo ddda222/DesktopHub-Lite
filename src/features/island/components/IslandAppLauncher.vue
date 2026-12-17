@@ -234,7 +234,10 @@ defineExpose({ hideAppNameTip })
           :class="{ 'is-active': activeTab === 'apps' }"
           :aria-selected="activeTab === 'apps'"
           @click="switchTab('apps')"
-        >应用</button>
+        >
+          <Icon name="grid" :size="14" />
+          <span>应用</span>
+        </button>
         <button
           v-gsap-press="actionTapPose"
           type="button"
@@ -243,68 +246,72 @@ defineExpose({ hideAppNameTip })
           :class="{ 'is-active': activeTab === 'files' }"
           :aria-selected="activeTab === 'files'"
           @click="switchTab('files')"
-        >桌面文件</button>
-      </div>
-
-      <div v-if="activeTab === 'apps'" class="app-search-box">
-        <Icon name="search" :size="13" />
-        <input
-          :ref="el => bindAppSearchEl(el as HTMLInputElement | null)"
-          :value="modelValue"
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          placeholder="筛选应用 / 拼音，回车启动…"
-          aria-label="筛选应用"
-          @input="onSearchInput"
-          @keydown.enter.prevent="emit('launchFirst')"
-        />
-        <button
-          v-if="modelValue"
-          class="app-search-clear"
-          type="button"
-          aria-label="清空应用搜索"
-          @click="emit('update:modelValue', '')"
         >
-          <Icon name="close" :size="12" />
+          <Icon name="folder" :size="14" />
+          <span>桌面文件</span>
         </button>
       </div>
-      <div v-else class="launcher-files-hint">
+      <div v-if="activeTab === 'files'" class="launcher-files-hint">
         <span>当前用户桌面 · 自动过滤快捷方式</span>
       </div>
     </div>
 
     <template v-if="activeTab === 'apps'">
-      <nav
-        ref="categoriesNav"
-        class="categories"
-        :class="{ 'is-glide-ready': crystal && glide.ready && !reducedMotion }"
-        aria-label="应用分类"
-      >
-        <span
-          v-if="crystal && glide.ready && !reducedMotion"
-          class="categories-glide"
-          :class="{ 'is-ready': glide.ready }"
-          :style="{ transform: `translate3d(${glide.x}px, ${glide.y}px, 0)`, width: `${glide.w}px`, height: `${glide.h}px` }"
-          aria-hidden="true"
-        />
-        <button
-          v-for="category in categories"
-          :key="category.id"
-          v-gsap-press="actionTapPose"
-          type="button"
-          :class="{
-            selected: activeCategoryId === category.id,
-            'is-search-match': isCategorySearchMatched(category.id),
-            'is-primary-match': isPrimaryMatchedCategory(category.id)
-          }"
-          :aria-pressed="activeCategoryId === category.id"
-          @click="emit('selectCategory', category.id)"
+      <div class="app-filter-row">
+        <div class="app-search-box">
+          <Icon name="search" :size="13" />
+          <input
+            :ref="el => bindAppSearchEl(el as HTMLInputElement | null)"
+            :value="modelValue"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="筛选应用 / 拼音，回车启动…"
+            aria-label="筛选应用"
+            @input="onSearchInput"
+            @keydown.enter.prevent="emit('launchFirst')"
+          />
+          <button
+            v-if="modelValue"
+            class="app-search-clear"
+            type="button"
+            aria-label="清空应用搜索"
+            @click="emit('update:modelValue', '')"
+          >
+            <Icon name="close" :size="12" />
+          </button>
+        </div>
+        <nav
+          ref="categoriesNav"
+          class="categories"
+          :class="{ 'is-glide-ready': crystal && glide.ready && !reducedMotion }"
+          aria-label="应用分类"
         >
-          <span v-if="isCategorySearchMatched(category.id)" class="category-match-dot" aria-hidden="true" />
-          <span>{{ category.name }}</span>
-        </button>
-      </nav>
+          <span
+            v-if="crystal && glide.ready && !reducedMotion"
+            class="categories-glide"
+            :class="{ 'is-ready': glide.ready }"
+            :style="{ transform: `translate3d(${glide.x}px, ${glide.y}px, 0)`, width: `${glide.w}px`, height: `${glide.h}px` }"
+            aria-hidden="true"
+          />
+          <button
+            v-for="category in categories"
+            :key="category.id"
+            v-gsap-press="actionTapPose"
+            type="button"
+            :class="{
+              selected: activeCategoryId === category.id,
+              'is-search-match': isCategorySearchMatched(category.id),
+              'is-primary-match': isPrimaryMatchedCategory(category.id)
+            }"
+            :aria-pressed="activeCategoryId === category.id"
+            @click="emit('selectCategory', category.id)"
+          >
+            <span v-if="isCategorySearchMatched(category.id)" class="category-match-dot" aria-hidden="true" />
+            <span>{{ category.name }}</span>
+          </button>
+        </nav>
+      </div>
       <div v-if="!filteredApps.length" class="empty-guide-card" role="status">
         <span class="empty-guide-icon" aria-hidden="true">
           <Icon :name="modelValue ? 'search' : 'grid'" :size="20" />

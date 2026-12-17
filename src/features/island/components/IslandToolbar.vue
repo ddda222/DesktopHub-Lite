@@ -197,20 +197,23 @@ function setSegmentModeNavRef(el: unknown): void {
 const moreMenuOpen = ref(false)
 const moreBtnEl = ref<HTMLElement | null>(null)
 const moreMenuEl = ref<HTMLElement | null>(null)
+const dockTabStopIndex = computed(() => (activeSectionIndex.value >= 0 ? activeSectionIndex.value : 0))
 
 function closeMoreMenu(restoreFocus = false): void {
   if (!moreMenuOpen.value) return
   moreMenuOpen.value = false
   if (restoreFocus) {
-    void nextTick(() => moreBtnEl.value?.focus())
+    void nextTick(() => moreBtnEl.value?.focus({ preventScroll: true }))
   }
 }
+
+defineExpose({ closeMoreMenu })
 
 async function openMoreMenu(): Promise<void> {
   moreMenuOpen.value = true
   await nextTick()
   const first = moreMenuEl.value?.querySelector<HTMLElement>('.more-item')
-  first?.focus()
+  first?.focus({ preventScroll: true })
 }
 
 function toggleMoreMenu(): void {
@@ -226,6 +229,11 @@ function onDockTabClick(value: IslandSectionValue): void {
 function onDockKeydown(event: KeyboardEvent): void {
   const nav = event.currentTarget as HTMLElement | null
   if (!nav) return
+  // 菜单关闭后焦点回到 ⋯ 触发按钮，长按 Enter/Space 的自动重复不能再次触发点击把菜单重新掀开
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ') && event.target === moreBtnEl.value) {
+    event.preventDefault()
+    return
+  }
   const items = Array.from(nav.querySelectorAll<HTMLElement>('button'))
   const at = items.indexOf(document.activeElement as HTMLElement)
   let next = -1
@@ -240,7 +248,7 @@ function onDockKeydown(event: KeyboardEvent): void {
   }
   if (next >= 0) {
     event.preventDefault()
-    items[next]?.focus()
+    items[next]?.focus({ preventScroll: true })
   }
 }
 
@@ -251,48 +259,55 @@ function onMenuKeydown(event: KeyboardEvent): void {
   const at = items.indexOf(document.activeElement as HTMLElement)
   if (event.key === 'ArrowDown') {
     event.preventDefault()
-    items[(at + 1) % items.length]?.focus()
+    items[(at + 1) % items.length]?.focus({ preventScroll: true })
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
-    items[(at - 1 + items.length) % items.length]?.focus()
+    items[(at - 1 + items.length) % items.length]?.focus({ preventScroll: true })
   } else if (event.key === 'Home') {
     event.preventDefault()
-    items[0]?.focus()
+    items[0]?.focus({ preventScroll: true })
   } else if (event.key === 'End') {
     event.preventDefault()
-    items[items.length - 1]?.focus()
+    items[items.length - 1]?.focus({ preventScroll: true })
   } else if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
     closeMoreMenu(true)
   } else if (event.key === 'Tab') {
-    closeMoreMenu(false)
+    // 显式把焦点交还给触发按钮，避免 Tab 落进 110ms 退场动画里的旧菜单项后掉到 body
+    event.preventDefault()
+    event.stopPropagation()
+    closeMoreMenu(true)
   }
 }
 
 function chooseOcr(): void {
+  if (!moreMenuOpen.value) return
   closeMoreMenu(true)
   emit('ocrClick')
 }
 
 function chooseOcrContext(): void {
+  if (!moreMenuOpen.value) return
   closeMoreMenu(false)
   emit('ocrContextMenu')
 }
 
 function chooseKeepCapsule(): void {
-  if (props.togglingKeepCapsule) return
+  if (!moreMenuOpen.value || props.togglingKeepCapsule) return
   closeMoreMenu(true)
   emit('toggleKeepCapsule')
 }
 
 function choosePinned(): void {
+  if (!moreMenuOpen.value) return
   closeMoreMenu(true)
   emit('togglePinned')
 }
 
 function chooseSettings(): void {
-  closeMoreMenu(false)
+  if (!moreMenuOpen.value) return
+  closeMoreMenu(true)
   emit('openSettings')
 }
 
@@ -307,6 +322,7 @@ function onDocPointerDown(event: PointerEvent): void {
 function onDocKeydown(event: KeyboardEvent): void {
   if (!moreMenuOpen.value || event.key !== 'Escape') return
   event.preventDefault()
+  event.stopPropagation()
   closeMoreMenu(true)
 }
 
@@ -317,14 +333,19 @@ watch(
   }
 )
 
+watch(
+  () => [props.page, props.viewingMail, props.viewingOrcaActivity, props.ocrPanelOpen, props.blockingApproval, props.isSplit, props.navLayout],
+  () => closeMoreMenu(false)
+)
+
 onMounted(() => {
   document.addEventListener('pointerdown', onDocPointerDown, true)
-  document.addEventListener('keydown', onDocKeydown)
+  document.addEventListener('keydown', onDocKeydown, true)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocPointerDown, true)
-  document.removeEventListener('keydown', onDocKeydown)
+  document.removeEventListener('keydown', onDocKeydown, true)
 })
 </script>
 
@@ -363,12 +384,13 @@ onBeforeUnmount(() => {
             @mouseleave="emit('tabHoverCancel'); emit('navHoverChange', null)"
           >
             <button
-              v-for="section in sections"
+              v-for="(section, index) in sections"
               :key="section.value"
               v-gsap-press="actionTapPose"
               type="button"
               class="d-item"
               :class="{ selected: !auxiliaryActive && page === section.value }"
+              :tabindex="index === dockTabStopIndex ? 0 : -1"
               :aria-label="section.label"
               :aria-pressed="!auxiliaryActive && page === section.value"
               @mouseenter="emit('tabHoverEnter', section.value); emit('navHoverChange', section.value)"
@@ -378,12 +400,14 @@ onBeforeUnmount(() => {
               <Icon :name="section.icon" :size="20" :stroke="1.75" />
             </button>
             <button
+              id="island-more-trigger"
               ref="moreBtnEl"
               v-gsap-press="actionTapPose"
               type="button"
               class="d-item more-slot"
               aria-label="更多操作"
               aria-haspopup="menu"
+              aria-controls="island-more-menu"
               :aria-expanded="moreMenuOpen"
               @click.stop="toggleMoreMenu"
             >
@@ -394,19 +418,22 @@ onBeforeUnmount(() => {
           <Transition name="more-menu">
             <div
               v-if="moreMenuOpen"
+              id="island-more-menu"
               ref="moreMenuEl"
               class="more-menu"
               role="menu"
-              aria-label="更多操作"
+              aria-labelledby="island-more-trigger"
               @keydown="onMenuKeydown"
+              @pointerdown.stop
               @click.stop
+              @contextmenu.stop.prevent
             >
               <button
                 type="button"
                 class="more-item"
                 role="menuitem"
                 @click="chooseOcr"
-                @contextmenu.prevent="chooseOcrContext"
+                @contextmenu.stop.prevent="chooseOcrContext"
               >
                 <span class="mi"><Icon name="scan-text" :size="15" :stroke="1.75" /></span>
                 <span>截图识字</span>

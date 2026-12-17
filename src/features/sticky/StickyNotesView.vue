@@ -889,7 +889,7 @@ onBeforeUnmount(() => {
     ref="workspaceRef"
     class="sticky-workspace"
     :class="[
-      { 'is-standalone': standalone },
+      { 'is-standalone': standalone, 'is-embedded': embedded },
       readerTheme && readerTheme !== 'auto' ? `reader-${readerTheme}` : ''
     ]"
     aria-label="周期汇报便利贴"
@@ -942,8 +942,141 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
+      <div class="wb">
+      <!-- 灵动岛内嵌视图（Obsidian Desk v6）：左栏控制台（类别 / 当前·历史 / 周期与动作） -->
+      <aside v-if="embedded" class="wb-rail" aria-label="便签控制栏">
+        <div class="rail-sec">
+          <div class="rail-label">类别</div>
+          <div class="cat-tabs vchips" role="tablist" aria-label="便签类别">
+            <button
+              v-for="cat in store.categories"
+              :key="cat.id"
+              type="button"
+              role="tab"
+              class="cat-tab"
+              :class="{ 'is-active': activeCategory?.id === cat.id }"
+              :aria-selected="activeCategory?.id === cat.id"
+              @click="selectCategory(cat.id)"
+              @dblclick="startRenameCategory"
+            >
+              <span class="cat-name">{{ cat.name }}</span>
+              <span v-if="countNonEmptyItems(cat)" class="cat-badge tnum">
+                {{ countNonEmptyItems(cat) }}
+              </span>
+            </button>
+
+            <form v-if="addingCategory" class="cat-add-form" @submit.prevent="commitAddCategory">
+              <input
+                v-model="newCategoryName"
+                class="sticky-cat-input"
+                type="text"
+                maxlength="30"
+                placeholder="类别名…"
+                @blur="commitAddCategory"
+                @keydown.esc.prevent.stop="cancelAddCategory"
+              />
+            </form>
+            <button
+              v-else
+              type="button"
+              class="ghost-icon-btn cat-add-btn"
+              title="新建自定义便签类别"
+              aria-label="新建便签类别"
+              @click="startAddCategory"
+            >
+              <Icon name="plus" :size="12" />
+              <span class="cat-add-text">新建类别</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="activeCategory" class="view-seg vseg" role="tablist" aria-label="便签视图">
+          <button
+            type="button"
+            role="tab"
+            class="seg-tab"
+            :class="{ 'is-active': viewTab === 'current' }"
+            :aria-selected="viewTab === 'current'"
+            @click="viewTab = 'current'"
+          >
+            当前
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="seg-tab"
+            :class="{ 'is-active': viewTab === 'history' }"
+            :aria-selected="viewTab === 'history'"
+            @click="viewTab = 'history'"
+          >
+            历史
+            <span v-if="activeCategory.archives.length" class="seg-count tnum">
+              {{ activeCategory.archives.length }}
+            </span>
+          </button>
+        </div>
+
+        <div v-if="activeCategory && cycleStatus" class="rail-card">
+          <div class="meta-info">
+            <span class="meta-text tnum">{{ compactCycleLine }}</span>
+            <span
+              v-if="cycleStatus.isOverdue"
+              class="meta-overdue-dot"
+              :title="`本期已过截止时间（${cycleStatus.deadlineLabel}）`"
+            />
+            <span v-if="saving" class="save-dot">保存中…</span>
+          </div>
+          <div class="meta-actions rail-inline">
+            <template v-if="viewTab === 'current'">
+              <button
+                type="button"
+                class="ghost-icon-btn"
+                :class="{ 'is-ok': copiedNotice }"
+                :disabled="!hasNonEmptyItems"
+                title="整理为 1. 2. 3. 格式复制到剪贴板"
+                aria-label="复制汇报要点"
+                @click="copyItemsAsReport(activeCategory.items)"
+              >
+                <Icon :name="copiedNotice ? 'check' : 'copy'" :size="14" />
+              </button>
+              <button
+                type="button"
+                class="ghost-icon-btn"
+                :disabled="!hasNonEmptyItems"
+                title="将本期要点存入历史记录并开启下一周期"
+                aria-label="归档本期"
+                @click="openArchivePrompt"
+              >
+                <Icon name="bookmark" :size="14" />
+              </button>
+            </template>
+            <button
+              type="button"
+              class="ghost-icon-btn"
+              :class="{ 'is-active': showCycleEditor }"
+              title="周期与类别设置"
+              aria-label="周期与类别设置"
+              @click="showCycleEditor = !showCycleEditor"
+            >
+              <Icon name="settings" :size="14" />
+            </button>
+            <template v-if="!standalone">
+              <button
+                type="button"
+                class="ghost-icon-btn pin-action-btn"
+                title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
+                aria-label="钉到屏幕"
+                @click="handlePinCurrent"
+              >
+                <Icon name="pin" :size="14" />
+              </button>
+            </template>
+          </div>
+        </div>
+      </aside>
+
       <!-- 精简两行低噪头部：顶行（类别 chips + 视图分段 + 钉屏/关闭）+ 次行（日期 + 图标动作） -->
-      <header class="sticky-header">
+      <header v-if="!embedded" class="sticky-header">
         <div class="head-primary">
           <div class="cat-tabs" role="tablist" aria-label="便签类别">
             <LiquidGlassLens
@@ -1103,6 +1236,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
+      <div class="wb-main">
       <!-- 类别重命名内联输入 -->
       <div v-if="renamingCategoryId && activeCategory" class="inline-bar">
         <input
@@ -1319,20 +1453,20 @@ onBeforeUnmount(() => {
               </div>
             </li>
           </ol>
-
-          <form class="addrow" @submit.prevent="commitQuickAdd">
-            <Icon name="plus" :size="13" />
-            <input
-              ref="quickAddInputRef"
-              v-model="quickAddDraft"
-              class="addin"
-              type="text"
-              placeholder="新建条目，回车添加"
-              aria-label="新建条目"
-              @keydown="onQuickAddKeydown"
-            />
-          </form>
         </div>
+
+        <form class="addrow" @submit.prevent="commitQuickAdd">
+          <Icon name="plus" :size="13" />
+          <input
+            ref="quickAddInputRef"
+            v-model="quickAddDraft"
+            class="addin"
+            type="text"
+            placeholder="新建条目，回车添加"
+            aria-label="新建条目"
+            @keydown="onQuickAddKeydown"
+          />
+        </form>
       </div>
 
       <!-- 主体：历史归档浏览器 -->
@@ -1460,11 +1594,18 @@ onBeforeUnmount(() => {
           <span>删除</span>
         </button>
       </div>
+      </div>
+      </div>
     </template>
   </section>
 </template>
 
 <style scoped>
+.wb,
+.wb-main {
+  display: contents;
+}
+
 .sticky-workspace {
   position: relative;
   display: flex;

@@ -1,0 +1,742 @@
+/* Obsidian Desk v6 · translation pane (dark/light only)
+   Scope: only the dark/light themes, only inside the island's translation panel. */
+
+/* ---------- header → flat htabs with underline ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: auto;
+  min-height: 24px;
+  padding: 0 2px 11px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .head-left {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-width: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  isolation: auto;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .mode-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 150ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .mode-tab svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.85;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .mode-tab:hover:not(.is-active) {
+  background: transparent;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .mode-tab.is-active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .mode-tab.is-active::after,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .history-toggle-btn.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .history-toggle-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 150ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .history-toggle-btn svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.85;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .history-toggle-btn:hover:not(.is-active) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .history-toggle-btn.is-active {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .history-count-badge {
+  display: inline;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  margin-left: 1px;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .history-toggle-btn.is-active .history-count-badge {
+  background: transparent;
+  color: inherit;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .head-actions {
+  gap: 2px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .popout-btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  gap: 6px;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .popout-btn svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.8;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .head .popout-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- content rhythm ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .content {
+  padding-top: 14px;
+  padding-bottom: 6px;
+  gap: 12px;
+}
+
+/* ---------- translate view: 译向 chips + split cards + bar ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .content.translate-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-content: start;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel > .content.translate-content.has-result {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .top-bar {
+  grid-column: 1 / -1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .source {
+  grid-column: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .result {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .actions {
+  grid-column: 1 / -1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .top-bar {
+  min-height: 30px;
+  gap: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .languages {
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .target-pill {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12.2px;
+  font-weight: 500;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .target-pill:hover:not(.is-active) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .target-pill.is-active {
+  background: var(--active);
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .source-head-actions {
+  gap: 2px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .link-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .link-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* cards */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .source,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 186px;
+  padding: 13px 14px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .tr-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .result-head .label {
+  flex: none;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .badge {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--active);
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+/* textarea inside source card */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .source .field {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .source .textarea {
+  flex: 1 1 auto;
+  height: 120px;
+  min-height: 96px;
+  padding: 10px 11px 26px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.6px;
+  font-weight: 450;
+  line-height: 1.65;
+  resize: none;
+  outline: none;
+  transition: box-shadow 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .source .textarea:hover {
+  border-color: transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content > .source .textarea:focus-visible {
+  border-color: transparent;
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong), 0 0 0 3px var(--accent-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .clip-note,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .limit-note {
+  left: 12px;
+  bottom: 8px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .counter {
+  right: 12px;
+  bottom: 8px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+/* result card body */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .result-head {
+  gap: 6px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .result-head .ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  transition: color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .result-head .ghost + .ghost {
+  margin-left: 6px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .result-head .ghost:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .result-head .ghost.copy {
+  background: transparent;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .result-head .ghost.copy:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content .result-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content .result-text {
+  flex: 1 1 auto;
+  max-height: 9em;
+  margin: 0;
+  color: var(--text);
+  font-size: 13.2px;
+  font-weight: 450;
+  line-height: 1.68;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content .result-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .translate-content .meta {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+/* action bar */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+  padding: 12px 2px 0;
+  border-top: 1px solid var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .actions .hint {
+  order: 2;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .actions .primary {
+  order: 3;
+  min-width: 0;
+  height: 32px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .actions .primary:hover:not(:disabled),
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .actions .primary:active:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-fg);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .actions .primary:disabled {
+  background: var(--hover);
+  color: var(--text-3);
+}
+
+/* ---------- ask view ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-content {
+  gap: 12px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-content > .top-bar .label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-thread {
+  gap: 10px;
+  max-height: 230px;
+  padding-right: 2px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-thread .ask-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 15px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-question {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-q-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  height: auto;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--active);
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-q-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-markdown {
+  color: var(--text);
+  font-size: 12.8px;
+  line-height: 1.66;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-thread .result-foot {
+  padding-top: 0;
+  border-top: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-content > .source {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-content > .source .textarea {
+  height: 68px;
+  min-height: 62px;
+  padding: 10px 12px 22px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  font-family: inherit;
+  font-size: 12.8px;
+  font-weight: 450;
+  line-height: 1.6;
+  outline: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .ask-content > .source .textarea:focus-visible {
+  border-color: transparent;
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong), 0 0 0 3px var(--accent-weak);
+}
+
+/* ---------- history view ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-content {
+  gap: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-top-bar {
+  min-height: 30px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-filter-chips {
+  gap: 4px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .chips.history-filter-chips .chip {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12.2px;
+  font-weight: 500;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .chips.history-filter-chips .chip:hover:not(.is-on) {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .chips.history-filter-chips .chip.is-on {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-clear-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-clear-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-search {
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-search:focus-within {
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong), 0 0 0 3px var(--accent-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-list {
+  gap: 8px;
+  padding-right: 2px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-item {
+  gap: 3px;
+  padding: 11px 12px 11px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-item:hover {
+  background: var(--tile-rest-bg);
+  border-color: transparent;
+  box-shadow: var(--tile-hover-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-mode-tag {
+  height: auto;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-mode-tag.is-translate {
+  background: var(--active);
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-mode-tag.is-ask {
+  background: var(--success-weak);
+  color: var(--success);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-item-title {
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-item-preview {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-empty {
+  padding: 28px 16px;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-detail-actions .ghost {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-detail-actions .ghost:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-detail-actions .primary.history-ask-cta {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .translation-panel.panel .history-detail-actions .primary.history-ask-cta:hover {
+  background: var(--accent-hover);
+  color: var(--accent-fg);
+}

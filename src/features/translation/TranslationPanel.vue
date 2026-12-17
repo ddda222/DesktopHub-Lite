@@ -737,7 +737,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
       </div>
 
       <!-- ===================== 模式一：智能多语翻译 ===================== -->
-      <div v-else-if="!isAskMode" key="translate-view" class="content">
+      <div v-else-if="!isAskMode" key="translate-view" class="content translate-content" :class="{ 'has-result': status !== 'idle' }">
       <div class="top-bar">
         <div class="languages target-pills" role="radiogroup" aria-label="目标语言">
           <button
@@ -769,6 +769,7 @@ function onPanelKeydown(event: KeyboardEvent): void {
 
       <!-- 原文输入 -->
       <div class="source">
+        <span class="tr-label">原文</span>
         <div class="field">
           <textarea
             ref="sourceTextareaEl"

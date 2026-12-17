@@ -316,7 +316,10 @@ onBeforeUnmount(() => {
 
     <div class="shelf-tools">
       <div class="shelf-count-wrap">
-        <span class="shelf-count">{{ effectiveDragOver ? '松开，放入中转' : `${shelf.entries.length} 项暂存` }}</span>
+        <span class="shelf-count" :class="{ 'is-drop': effectiveDragOver }">
+          <template v-if="effectiveDragOver">松开，放入中转</template>
+          <template v-else><strong class="shelf-count-num">{{ shelf.entries.length }}</strong><span class="shelf-count-label">项暂存</span></template>
+        </span>
         <!-- 展开态活动状态严格内联在模块自身操作栏内，绝不出现在灵动岛顶部抓手区 -->
         <span v-if="shelf.busy && shelf.activity" class="shelf-activity-pill" role="status">
           <span class="shelf-activity-dot" aria-hidden="true" />

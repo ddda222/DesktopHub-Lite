@@ -1,0 +1,667 @@
+/* Obsidian Desk · apps pane (dark/light only)
+   v6 原型落地：平铺下划线页签、发丝线筛选条、4 列图标墙（46px 图标、名称完整可见）、
+   桌面文件去框发丝线列表 + 2 列轻卡网格。仅作用于 dark / light 两套主题。 */
+
+/* ---------- 面板节奏 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 2px;
+  margin: 0;
+  min-width: 0;
+}
+
+/* ---------- 顶部页签：平铺下划线 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-seg {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  height: auto;
+  padding: 0 2px 11px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  min-width: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.85;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn:hover:not(.is-active) {
+  color: var(--text-2);
+  background: transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn.is-active {
+  color: var(--text);
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .launcher-mode-btn.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-toolbar .launcher-files-hint {
+  flex: 0 1 auto;
+  height: auto;
+  padding: 0 2px 12px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+/* ---------- 搜索框（应用页 + 桌面文件共用） ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box {
+  height: 36px;
+  padding: 0 12px;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-3);
+  font-size: 12.5px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box:focus-within {
+  border-color: var(--line-strong);
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow), 0 0 0 3px var(--accent-weak);
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.7;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box input {
+  font-size: 12.8px;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-box input::placeholder {
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-clear {
+  border-radius: 6px;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-search-clear:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- 筛选行：搜索 + 扁平分类标签 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-filter-row .app-search-box {
+  flex: 0 1 252px;
+  min-width: 160px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-filter-row .categories {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 30px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12.2px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button:hover:not(.selected) {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button.selected {
+  background: var(--active);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button.is-search-match {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-color: transparent;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories button.is-primary-match {
+  background: var(--active);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 分类共享滑行高亮在 Obsidian Desk 下改为平铺浅底，避免药丸叠影 */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .categories-glide {
+  background: var(--active);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+/* ---------- 应用图标墙：4 列、46px 圆角 14、名称完整 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-grid,
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-grid.with-names {
+  --app-icon-size: 46px;
+  --app-gap: 2px;
+  --app-cell-size: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: auto;
+  justify-content: stretch;
+  align-content: start;
+  gap: 2px;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: 0;
+  background: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-grid.with-names .app-tile,
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  padding: 12px 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  transition: background 150ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile:hover {
+  background: var(--hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile > img,
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile > .fallback {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  object-fit: contain;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile > img {
+  background: var(--tile-rest-bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+  filter: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile > .fallback {
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-name,
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-name.is-inline {
+  width: 100%;
+  max-width: 100%;
+  padding: 0 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text-2);
+  text-align: center;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: block;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile:hover .app-name {
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile .app-cat-badge {
+  top: 4px;
+  left: 6px;
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile .broken-dot {
+  top: 6px;
+  right: 6px;
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+
+/* 拖拽排序态保持可见 */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile.is-drag-source {
+  opacity: 0.34;
+  border-style: dashed;
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile.is-drag-over-before {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .app-tile.is-drag-over-after {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+/* ---------- 桌面文件：工具栏 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-inline-notice {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-toolbar .app-search-box {
+  flex: 1 1 auto;
+  min-width: 120px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-view-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 3px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  box-sizing: border-box;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-view-btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-view-btn:hover:not(.is-active) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-view-btn.is-active {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-refresh-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-refresh-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--text);
+}
+
+/* ---------- 桌面文件：去框发丝线列表 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 288px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:hover {
+  background: var(--hover);
+  border-color: transparent;
+  border-bottom-color: var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:last-child,
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:last-child:hover {
+  border-bottom-color: transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-badge {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border-color: var(--line);
+  gap: 1px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-ext {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-name {
+  font-size: 12.8px;
+  font-weight: 550;
+  line-height: 1.3;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-item-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:hover .df-item-actions,
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item:focus-within .df-item-actions {
+  opacity: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-row-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-row-btn:hover {
+  background: var(--hover);
+  border: 0;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-browser-btn {
+  color: var(--accent-ink);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-item .df-browser-btn:hover {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+
+/* ---------- 桌面文件：2 列轻卡网格（对应原型 files-grid / file-card） ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 2px 0;
+  border-top: 0;
+  border-bottom: 0;
+  overflow-y: auto;
+  max-height: 288px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 12px 14px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+  transition: box-shadow 150ms ease, background 150ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:hover {
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-hover-shadow);
+  border: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-actions {
+  order: -1;
+  justify-content: flex-end;
+  padding-top: 0;
+  border-top: 0;
+  opacity: 0.55;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:hover .df-item-actions,
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card:focus-within .df-item-actions {
+  opacity: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-badge {
+  width: 34px;
+  height: 34px;
+  flex-direction: column;
+  gap: 1px;
+  border-radius: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-name {
+  font-size: 12.8px;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .desktop-files .df-list.is-grid .df-item.is-grid-card .df-item-meta {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* 空态：去重框，保持轻量 */
+:root:is([data-theme='dark'], [data-theme='light']) .island .ordinary-pane .applications .empty-guide-card {
+  margin: 0;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}

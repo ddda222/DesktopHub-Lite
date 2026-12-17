@@ -1,0 +1,852 @@
+/* Obsidian Desk · routing pane (dark/light only)
+   v6「去框留线」：顶部状态行无盒子、扁平下划线 tabs、列表改发丝线分隔行、单色细描边 pills。 */
+
+/* ---------- 面板节奏 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel {
+  gap: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-sticky-header {
+  gap: 10px;
+}
+
+/* ---------- 顶部状态行：无盒子，轻量动作 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-head {
+  min-height: 36px;
+  padding: 0 0 0 4px;
+  gap: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-status {
+  gap: 9px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--text-3);
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-dot.is-ok {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-dot.is-warn {
+  background: var(--warning);
+  box-shadow: 0 0 0 3px var(--warning-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-dot.is-err {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-status-text {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-profile-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  max-width: 150px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 0;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-head-actions {
+  gap: 3px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-head-actions .routing-icon-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  gap: 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-head-actions .routing-icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-head-actions .routing-icon-btn.is-active {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-head-actions .routing-icon-btn svg {
+  opacity: 0.82;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-btn-label {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* ---------- 反馈行 / 挂载引导：轻量 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-feedback {
+  padding: 2px 4px 2px 10px;
+  border: 0;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-feedback.is-ok {
+  background: transparent;
+  border-left-color: var(--accent);
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-feedback.is-warn {
+  background: transparent;
+  border-left-color: var(--warning);
+  color: var(--warning);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-feedback.is-err {
+  border-left-color: var(--danger);
+  color: var(--danger);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-banner {
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--warning-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-banner-text {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+/* ---------- 卡片（脚本抽屉 / 新增表单）：去描边，轻量 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-card {
+  gap: 9px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 0;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-meta-row {
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-chip {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-correction-box {
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--warning-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-correction-item {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-correction-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--well-bg);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-drawer-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 实心主按钮（保存并生效 / 一键导入） */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-cta-btn {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 11.5px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-cta-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  opacity: 1;
+}
+
+/* 幽灵按钮（关闭 / 取消 / 还原备份） */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-ghost-btn {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-ghost-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- 扁平文字 tabs：2px 下划线，无胶囊底 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tabs-row {
+  padding: 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tabs {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  width: 100%;
+  min-height: 32px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tab:hover {
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tab.is-on {
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tab.is-on::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tab:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tab-count {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  opacity: 0.62;
+  font-variant-numeric: tabular-nums;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-tab.is-on .routing-tab-count {
+  color: var(--text-2);
+  opacity: 0.8;
+}
+
+/* ---------- 滚动区与视图 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-scroll-area {
+  padding: 4px 4px 0 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-view {
+  gap: 14px;
+  padding-bottom: 8px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-group {
+  gap: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-group-head {
+  justify-content: flex-start;
+  gap: 6px;
+  margin: 2px 4px 6px;
+  padding: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-group-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 去框留线：列表 = 顶部发丝线 + 行间发丝线 */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-list {
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-list > :last-child {
+  border-bottom: 0;
+}
+
+/* ---------- 快捷切换行：单行横排（名称/域名/元信息 | 出口 pills + 当前） ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row:hover {
+  background: var(--hover);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row.is-busy {
+  opacity: 0.6;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row-top {
+  flex: 1 1 160px;
+  min-width: 0;
+  gap: 8px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row-title-line {
+  flex: 1 1 auto;
+  gap: 7px;
+  min-width: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12.8px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row-sub {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 10.8px;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row-meta {
+  gap: 4px;
+  font-size: 10.8px;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row-bottom {
+  flex: none;
+  gap: 5px;
+  min-width: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-quick-targets {
+  flex-wrap: nowrap;
+  gap: 5px;
+  flex: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-current-tag {
+  margin-left: 2px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+/* 折叠箭头：轻量纯图标 */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-fold-btn {
+  width: 18px;
+  height: 18px;
+  margin-left: -3px;
+  border-radius: 5px;
+  color: var(--text-3);
+  opacity: 0.75;
+  transition: transform 160ms ease, background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-row:hover .routing-fold-btn,
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-fold-btn:focus-visible {
+  opacity: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-fold-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-fold-btn.is-open {
+  transform: rotate(90deg);
+  color: var(--text);
+  opacity: 1;
+}
+
+/* 微徽标：灰底发丝 / 选中单色 */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-mini-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-mini-badge.is-accent {
+  background: var(--accent-weak);
+  box-shadow: none;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* ---------- 出口 pills：细发丝线 + 单色选中（骨白/墨色，无彩） ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-target-btn {
+  height: 26px;
+  min-width: 0;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-2);
+  font-size: 11.2px;
+  font-weight: 500;
+  line-height: 1;
+  transition: color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-target-btn:hover:not(:disabled) {
+  background: var(--well-bg);
+  color: var(--text);
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-target-btn.is-selected,
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-target-btn.is-direct.is-selected,
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-target-btn.is-reject.is-selected {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-ring) 78%, transparent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-target-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 快捷切换里的「更多」下拉触发器：与 pills 同款 */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-quick-targets .themed-select-trigger {
+  width: auto;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 5px 0 9px;
+  gap: 3px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-2);
+  font-size: 11.2px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-quick-targets .themed-select-trigger.is-placeholder {
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-quick-targets .themed-select-trigger:hover:not(:disabled),
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-quick-targets .themed-select-trigger.is-open {
+  border: 0;
+  background: var(--well-bg);
+  color: var(--text);
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-quick-targets .themed-select-trigger.is-open {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-ring) 78%, transparent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-quick-targets .themed-select-chev {
+  color: var(--text-3);
+}
+
+/* 展开的应用子域名摘要 */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-app-domains {
+  flex: 1 0 100%;
+  gap: 6px;
+  padding: 10px 0 2px 22px;
+  border-top: 1px solid var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-app-domain-item {
+  gap: 8px;
+  font-size: 11px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-app-domain-host {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-app-domain-meta {
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-sub-add-btn {
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-sub-add-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- 规则页工具栏：搜索 + 轻量新增 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-toolbar {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-search-box {
+  flex: 1 1 auto;
+  max-width: 360px;
+  margin-right: auto;
+  height: 34px;
+  padding: 0 10px;
+  gap: 7px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-search-box:focus-within {
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong), 0 0 0 3px var(--accent-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-search-input {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-search-input::placeholder {
+  color: var(--text-3);
+}
+
+/* 工具栏里的新增按钮改为幽灵按钮（原型 ghostBtn） */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-toolbar .routing-cta-btn {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 9px;
+  gap: 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-toolbar .routing-cta-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+  opacity: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-toolbar .routing-cta-btn svg {
+  opacity: 0.82;
+}
+
+/* ---------- 域名 / 应用规则行：发丝线分隔，无卡片盒子 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-item {
+  gap: 6px;
+  padding: 11px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-item:hover {
+  background: var(--hover);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-item.is-disabled {
+  opacity: 0.55;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-top {
+  gap: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-info {
+  gap: 3px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-item .routing-row-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-subline {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls {
+  gap: 4px;
+}
+
+/* 规则行出口下拉：轻量 well 胶囊 */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls .themed-select-trigger {
+  height: 24px;
+  min-height: 24px;
+  max-width: 100px;
+  padding: 0 5px 0 8px;
+  gap: 3px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls .themed-select-trigger:hover:not(:disabled),
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls .themed-select-trigger.is-open {
+  border: 0;
+  background: var(--well-bg);
+  color: var(--text);
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls .themed-select-trigger.is-open {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-ring) 78%, transparent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls .themed-select-chev {
+  color: var(--text-3);
+}
+
+/* 规则行编辑 / 删除：纯图标幽灵按钮 */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls .routing-icon-btn {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls .routing-icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-rule-controls .routing-icon-btn.is-danger:hover:not(:disabled) {
+  background: var(--danger-weak);
+  color: var(--danger);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-extra-domains {
+  gap: 5px;
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-domain-pill {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+/* ---------- 表单：轻量输入 + 预设 pills ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-form {
+  gap: 8px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-preset-strip {
+  gap: 5px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-preset-chip {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  transition: color 140ms ease, box-shadow 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-preset-chip:hover {
+  background: var(--well-bg);
+  color: var(--text);
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-form-grid {
+  gap: 8px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-input {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text);
+  font-size: 12px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-input::placeholder {
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-input:focus {
+  border: 0;
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong), 0 0 0 3px var(--accent-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-form .themed-select-trigger {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  gap: 4px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text);
+  font-size: 12px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-form .themed-select-trigger:hover:not(:disabled),
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-form .themed-select-trigger.is-open {
+  border: 0;
+  background: var(--well-bg);
+  color: var(--text);
+  box-shadow: var(--well-shadow), 0 0 0 1px var(--line-strong);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-form .themed-select-chev {
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-empty,
+:root:is([data-theme='dark'], [data-theme='light']) .routing-panel .routing-muted {
+  padding: 14px 6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}

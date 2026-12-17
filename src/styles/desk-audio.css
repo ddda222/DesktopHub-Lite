@@ -1,0 +1,455 @@
+/* Obsidian Desk · audio pane (dark/light only) */
+
+/* ---------- 面板节奏 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane.feature-pane--audio {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer {
+  font-size: 12px;
+}
+
+/* ---------- 顶部「应用声音」标题行：轻量文字操作 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-heading {
+  min-height: 28px;
+  margin-bottom: 8px;
+  padding: 0 4px;
+  align-items: center;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-title-wrap {
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .simulation {
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-heading-actions {
+  gap: 2px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-heading-actions .refresh-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-heading-actions .refresh-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-heading-actions .manage-btn.is-open {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .hidden-count-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* ---------- 管理显示项抽屉：well，无盒状大卡 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .visibility-drawer {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .visibility-drawer .drawer-close {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .visibility-drawer .drawer-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .drawer-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+
+/* ---------- 输出设备：发丝线扁平 chips，选中才实心 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .output-devices {
+  gap: 6px;
+  max-height: none;
+  overflow: visible;
+  padding: 0 4px;
+  margin-bottom: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .output-devices .device-chip {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .output-devices .device-chip:hover:not(.active):not(:disabled) {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .output-devices .device-chip.active {
+  background: var(--active);
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .device-chip .dev-dot {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .device-chip.active .dev-dot {
+  background: var(--accent);
+  opacity: 1;
+  box-shadow: 0 0 0 3px var(--accent-weak);
+}
+
+/* ---------- 预设：扁平行 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-profiles {
+  gap: 2px;
+  margin-bottom: 4px;
+  padding: 0 4px;
+  align-items: center;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .profile-chip {
+  align-items: center;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-profiles .profile-apply {
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-profiles .profile-apply:hover:not([aria-pressed='true']):not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-profiles .profile-apply[aria-pressed='true'] {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-profiles .profile-del {
+  min-width: 20px;
+  height: 28px;
+  padding: 0 6px 0 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-profiles .profile-del:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+  opacity: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-profiles .profile-del.is-confirm {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---------- 应用声音：去盒改发丝线分隔行 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-list {
+  flex: 0 1 auto;
+  gap: 0;
+  max-height: 228px;
+  padding: 0 4px;
+  margin-bottom: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-channel {
+  min-height: 0;
+  gap: 8px;
+  padding: 10px 0 11px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-channel:hover {
+  background: transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .sound-channel + .sound-channel {
+  border-top: 1px solid var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .channel-info {
+  gap: 8px;
+  padding-left: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .state-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--text-3);
+  opacity: 0.5;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .state-dot.active {
+  background: var(--accent);
+  opacity: 1;
+  box-shadow: 0 0 0 3px var(--accent-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .channel-info strong {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .device-name {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mute-status {
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .muted .channel-info strong {
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .channel-top .mute {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .channel-top .mute:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .muted .channel-top .mute {
+  background: transparent;
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .muted .channel-top .mute:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- 横向音量滑杆（保持横向，仅换肤） ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-control {
+  grid-template-columns: minmax(0, 1fr) 38px;
+  gap: 12px;
+  padding-right: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider {
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--volume-fill) 0 var(--volume-progress), var(--line) var(--volume-progress) 100%);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -4.5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--slider-knob-bg);
+  box-shadow: var(--switch-knob-shadow, 0 1px 3px rgb(0 0 0 / 0.24));
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--volume-fill) 0 var(--volume-progress), var(--line) var(--volume-progress) 100%);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--slider-knob-bg);
+  box-shadow: var(--switch-knob-shadow, 0 1px 3px rgb(0 0 0 / 0.24));
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-runnable-track {
+  height: 6px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-moz-range-track {
+  height: 6px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-slider:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-readout {
+  min-width: 0;
+  gap: 1px;
+  padding-right: 0;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-readout b {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .volume-readout span {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* ---------- 底部保存配置行 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .save-profile {
+  gap: 6px;
+  margin-top: 8px;
+  padding: 0 4px;
+  align-items: center;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .save-profile input {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  font-size: 12px;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .save-profile input::placeholder {
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .save-profile input:focus-visible {
+  outline: none;
+  box-shadow: var(--well-shadow), 0 0 0 2px var(--accent-weak);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .save-profile button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .save-profile button:hover:not(:disabled) {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* ---------- 反馈 / 空态：单色收敛 ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-feedback {
+  margin: 6px 4px 0;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-error {
+  margin: 6px 4px 0;
+  color: var(--danger);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .mixer-empty-card {
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .empty-guide-cta {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .audio-mixer .empty-guide-cta:hover:not(:disabled) {
+  background: var(--accent-hover);
+}

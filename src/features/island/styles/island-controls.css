@@ -1544,6 +1544,12 @@
 }
 .island.variant-standard .feature-pane .pop .list .row + .row { margin-top: 2px; }
 
+/* 展开态锁定为裁切容器而非滚动容器：避免按钮/菜单聚焦时浏览器把整个岛屿内容偷偷上滚裁掉顶栏 */
+.island.expanded:not(.shape-split) { overflow: clip; }
+/* 更多菜单打开时顶栏层级高于正文，且贴顶分层母舰不再裁切菜单 */
+.island .island-top-shell:has(.more-menu) { z-index: 24; }
+.island .island-top-shell.is-mothership:has(.more-menu) { overflow: visible; }
+
 /* ==================== 新版顶栏 dock：单行铺满分类 + 更多菜单 ==================== */
 /* 仅作用于 navLayout === 'dock' 的 layout-dock；其余形态（dual/rail/segment）保持原样。 */
 .island .island-chrome.nav-layout-dock .toolbar.layout-dock {
@@ -1551,6 +1557,10 @@
   margin-bottom: 12px;
   padding: 0;
   border-bottom: 0;
+}
+/* 贴顶分层（split）的顶栏是 44px 高的绝对定位母舰内 flex 居中项：不能带 margin-bottom，否则整行被顶出屏幕上沿 -6px */
+.island .island-chrome.is-split-chrome.nav-layout-dock .toolbar.layout-dock {
+  margin-bottom: 0;
 }
 .island .island-chrome.nav-layout-dock .topbar {
   position: relative;
@@ -1713,6 +1723,7 @@
   transition: opacity 150ms ease, transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .more-menu-leave-active {
+  pointer-events: none;
   transition: opacity 110ms ease, transform 110ms ease;
 }
 .more-menu-enter-from,
@@ -1748,16 +1759,6 @@
 /* 呼吸感：展开面板内容壳层与各分类页的松紧节奏（圆角走主题 token，不破坏像素/机甲/图纸等形态） */
 .island .island-content {
   padding: 8px 2px 2px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
-}
-.island .ordinary-pane::before {
-  content: attr(data-pane-label);
-  display: block;
-  margin: 0 2px 10px;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: .04em;
-  color: var(--text-3);
 }
 .island .ordinary-pane > .applications {
   margin-top: 0;

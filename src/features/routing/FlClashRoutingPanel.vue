@@ -12,7 +12,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import Icon from '@/components/Icon.vue'
 import MotionSwitch from '@/components/MotionSwitch.vue'
-import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl.vue'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect.vue'
 import { invokeHost, isDesktop } from '@/lib/desktop/desktop'
 import { setIslandPageStatus } from '@/features/island/pageStatus'
@@ -108,17 +107,17 @@ function setFeedback(text: string, tone: 'ok' | 'warn' | 'err' = 'ok'): void {
 const browserSites = computed(() => snapshot.value.browserSites ?? snapshot.value.activeDomains ?? [])
 const otherApps = computed(() => snapshot.value.otherApps ?? snapshot.value.activeApps.filter(a => !a.isBrowser))
 
-const subTabOptions = computed<SegmentedOption<RoutingSubTab>[]>(() => [
-  { value: 'quick', label: '快捷切换' },
+const subTabs = computed<{ value: RoutingSubTab; label: string; count: string }[]>(() => [
+  { value: 'quick', label: '快捷切换', count: '' },
   {
     value: 'domains',
     label: '域名规则',
-    badge: snapshot.value.config.domainRules.length ? String(snapshot.value.config.domainRules.length) : undefined
+    count: snapshot.value.config.domainRules.length ? String(snapshot.value.config.domainRules.length) : ''
   },
   {
     value: 'apps',
     label: '应用规则',
-    badge: snapshot.value.config.appRules.length ? String(snapshot.value.config.appRules.length) : undefined
+    count: snapshot.value.config.appRules.length ? String(snapshot.value.config.appRules.length) : ''
   }
 ])
 
@@ -764,14 +763,23 @@ onBeforeUnmount(() => {
         <p v-else class="routing-muted">未检测到当前激活配置绑定的 FlClash JS 脚本。</p>
       </div>
 
-      <!-- 视图分段控制（始终吸顶固定） -->
+      <!-- 视图文字标签（始终吸顶固定，扁平下划线 tabs） -->
       <div class="routing-tabs-row">
-        <SegmentedControl
-          v-model="subTab"
-          :options="subTabOptions"
-          name="flclash-routing-tab"
-          label="分流视图"
-        />
+        <div class="routing-tabs" role="tablist" aria-label="分流视图">
+          <button
+            v-for="tab in subTabs"
+            :key="tab.value"
+            type="button"
+            role="tab"
+            class="routing-tab"
+            :class="{ 'is-on': subTab === tab.value }"
+            :aria-selected="subTab === tab.value"
+            @click="subTab = tab.value"
+          >
+            <span class="routing-tab-label">{{ tab.label }}</span>
+            <span v-if="tab.count" class="routing-tab-count">{{ tab.count }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- 规则页固定搜索与添加工具栏（吸顶不滚） -->
@@ -1925,5 +1933,42 @@ onBeforeUnmount(() => {
 
 .is-mono {
   font-family: var(--font-mono);
+}
+
+/* 非 dark/light 主题的兜底 tabs 外观（dark/light 由 desk-routing.css 覆盖为扁平下划线） */
+.routing-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-card, 10px);
+  background: var(--well-bg);
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow, none);
+}
+.routing-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-tile, 7px);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.routing-tab.is-on {
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
+}
+.routing-tab-count {
+  font-size: 11px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
 }
 </style>

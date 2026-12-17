@@ -10,6 +10,12 @@ export const SYSTEM_BAY_BAY_WIDTH = 135
 export const SYSTEM_BAY_DIVIDER_WIDTH = 1
 export const SYSTEM_BAY_WIDTH = SYSTEM_BAY_DIVIDER_WIDTH + SYSTEM_BAY_BAY_WIDTH
 
+/** Obsidian Desk（深/浅两套基础主题）：收起态锁宽 664px = 主区 590 + 分隔 1 + 系统舱 73（时钟移回胶囊左侧，舱内仅保留中/英印章与铃铛）。 */
+export const DESK_EXPANDED_BASE_WIDTH = 744
+export const DESK_SYSTEM_BAY_BAY_WIDTH = 73
+export const DESK_SYSTEM_BAY_WIDTH = SYSTEM_BAY_DIVIDER_WIDTH + DESK_SYSTEM_BAY_BAY_WIDTH
+export const DESK_SYSTEM_BAY_MAIN_LOCK = 590
+
 /** 各变体收起态主区（左侧灵动内容）锁定宽度（scale=1 时的逻辑像素）。 */
 export const SYSTEM_BAY_MAIN_LOCK: Readonly<Record<string, number>> = {
   standard: 352,
@@ -37,17 +43,18 @@ function roundEvenPx(value: number): number {
 }
 
 /** 系统舱随外观缩放后的实际逻辑宽度（偶数 px，含 1px 分隔线）。 */
-export function systemBayWidthFor(scale: number): number {
+export function systemBayWidthFor(scale: number, desk = false): number {
   const s = normalizeScale(scale)
-  return ceilEvenPx(SYSTEM_BAY_WIDTH * s)
+  return ceilEvenPx((desk ? DESK_SYSTEM_BAY_WIDTH : SYSTEM_BAY_WIDTH) * s)
 }
 
 /** 与 useIslandLayout 展开态一致的展开内壳宽度（锁宽上限）。 */
-export function systemBayExpandedInner(scale: number, availableWidth = 1920): number {
+export function systemBayExpandedInner(scale: number, availableWidth = 1920, desk = false): number {
   const s = normalizeScale(scale)
   const avail = Number.isFinite(availableWidth) && availableWidth > 0 ? availableWidth : 1920
   const maxAvail = Math.max(280, Math.floor((avail - 24) / 2) * 2)
-  const expandedWidth = Math.max(280, Math.min(roundEvenPx(528 * s), maxAvail))
+  const base = desk ? DESK_EXPANDED_BASE_WIDTH : 528
+  const expandedWidth = Math.max(280, Math.min(roundEvenPx(base * s), maxAvail))
   return Math.max(0, expandedWidth - 24)
 }
 
@@ -62,15 +69,18 @@ export function systemBayLockedWidth(
   variant: string,
   scale: number,
   menuFloor = 0,
-  availableWidth = Infinity
+  availableWidth = Infinity,
+  desk = false
 ): number {
-  const lock = SYSTEM_BAY_MAIN_LOCK[variant] ?? SYSTEM_BAY_MAIN_LOCK.standard
+  const lock = desk
+    ? DESK_SYSTEM_BAY_MAIN_LOCK
+    : (SYSTEM_BAY_MAIN_LOCK[variant] ?? SYSTEM_BAY_MAIN_LOCK.standard)
   const s = normalizeScale(scale)
-  const base = Math.round(lock * s) + systemBayWidthFor(s)
+  const base = Math.round(lock * s) + systemBayWidthFor(s, desk)
   const floor = Number.isFinite(menuFloor) && menuFloor > 0 ? menuFloor : 0
   const desired = ceilEvenPx(Math.max(base, floor))
   if (!Number.isFinite(availableWidth)) return desired
-  const cap = floorEvenPx(Math.min(systemBayExpandedInner(s, availableWidth), Math.max(0, availableWidth - 24)))
+  const cap = floorEvenPx(Math.min(systemBayExpandedInner(s, availableWidth, desk), Math.max(0, availableWidth - 24)))
   if (cap < 40) return desired
   return Math.max(2, Math.min(desired, cap))
 }

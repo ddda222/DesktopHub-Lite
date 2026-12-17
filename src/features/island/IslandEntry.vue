@@ -63,6 +63,7 @@ import { resolveLivingState, type ActiveSiteExitContext, type LivingReceipt } fr
 import { createOwnedElementBinder } from './refOwnership'
 import IslandCapsuleBar from './components/IslandCapsuleBar.vue'
 import { systemBayWidthFor } from './systemBayMetrics'
+import { activeThemeMode } from '@/lib/themeMotion'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph.vue'
 import IslandPackStrip from './components/IslandPackStrip.vue'
 import OrcaAccountCard from './components/OrcaAccountCard.vue'
@@ -132,6 +133,7 @@ const quickCodeTextEl = ref<HTMLElement | null>(null)
 const appGridEl = ref<HTMLElement | null>(null)
 const appSearchEl = ref<HTMLInputElement | null>(null)
 const appLauncherRef = ref<InstanceType<typeof IslandAppLauncher> | null>(null)
+const toolbarRef = ref<InstanceType<typeof IslandToolbar> | null>(null)
 const content = ref<HTMLElement | null>(null)
 const chrome = ref<HTMLElement | null>(null)
 const modeNav = ref<HTMLElement | null>(null)
@@ -410,6 +412,10 @@ const tucked = computed(() => rawTucked.value && !dropZoneMorphActive.value)
 
 /** 方案 A 一体式系统舱仅在收起态（非展开、非细线态）接出，开启后左侧不再重复显示时间。 */
 const systemBayActive = computed(() => state.ui.showSystemBay !== false && !expanded.value && !tucked.value)
+const isDeskTheme = computed(() => {
+  const t = activeThemeMode.value || state.settings.theme
+  return t === 'dark' || t === 'light'
+})
 const revealed = computed(() => !tucked.value)
 const materialRequested = computed(() => state.ui.islandAppearance.webgl !== false)
 const { active: effectsActive, quality, plainMaterial } = useIslandEffects(panel, tucked, motionReduced, materialRequested)
@@ -608,7 +614,6 @@ const {
   cornerRadius: baseCornerRadius, topEarMetrics: baseTopEarMetrics, topShellWidth: baseTopShellWidth, floatingShellRadius
 } = layout
 const isRailLayout = computed(() => islandNavLayout.value === 'rail')
-const paneLabel = computed(() => layout.sections.find(section => section.value === page.value)?.label ?? '')
 
 /** 收起常态下岛内紧凑微信翠绿 wx 微图标显隐（严格服从单主角互斥，彻底取代旧版绝对定位裸绿点）。 */
 const showInlineWechatAttention = computed(() =>
@@ -891,6 +896,7 @@ const interaction = useIslandInteraction({
   hideAppNameTip: () => appLauncherRef.value?.hideAppNameTip(),
   isContextMenuOpen: () => ctx.contextMenu.value.open,
   closeContextMenu: ctx.closeContextMenu,
+  onWindowBlur: () => toolbarRef.value?.closeMoreMenu(false),
   isAppDragActive: () => drag.appDrag.value.active,
   cancelAppDrag: drag.cancelAppDrag,
   dodge, getGeometry: () => geometry, isDisposed: () => disposed
@@ -1527,7 +1533,7 @@ onBeforeUnmount(() => {
             :capsule-receipt="activeReceipt" :has-expanded-receipt="hasExpandedReceipt"
             :is-notice-status="capsule.isNoticeStatus.value" :capsule-status="capsule.capsuleStatus.value"
             :blocking-approval-title="blockingApproval ? blockingApproval.title : null"
-            :system-bay="systemBayActive" :clock-text="systemBayActive ? '' : capsule.clockText.value"
+            :system-bay="systemBayActive" :clock-text="isDeskTheme || !systemBayActive ? capsule.clockText.value : ''"
             :telemetry-readout="capsule.telemetryReadout.value" :telemetry-style="capsule.telemetryStyle.value"
             :question-prompt-count="questionCapsulePrompt?.count ?? pendingPromptCount"
             :active-pulse-banner="pulse.activePulseBanner.value" :silent-pulse-badge="pulse.silentPulseBadge.value"
@@ -1539,7 +1545,7 @@ onBeforeUnmount(() => {
             :show-quick-ocr="capsule.showQuickOcr.value" :quick-ocr-clip="quickOcrClip"
             :show-quick-code="capsule.showQuickCode.value" :quick-mail-code="quickMailCode" :copying-quick-code="copyingQuickCode"
             :living-receipt="livingMotion.livingReceipt.value"
-            :capsule-width="layout.visibleWidth.value - (systemBayActive ? systemBayWidthFor(layout.scale.value) : 0)"
+            :capsule-width="layout.visibleWidth.value - (systemBayActive ? systemBayWidthFor(layout.scale.value, isDeskTheme) : 0)"
             :volume-dragging="livingMotion.volumeDragging.value"
             :volume-fill-percent="livingMotion.volFill.value"
             :volume-percent-text="livingMotion.volumePercentText.value"
@@ -1686,6 +1692,7 @@ onBeforeUnmount(() => {
 
           <IslandToolbar
             v-if="!isRailLayout || isSplit"
+            ref="toolbarRef"
             :blocking-approval="!!blockingApproval" :is-split="isSplit" :expanded="expanded"
             :nav-layout="islandNavLayout"
             :compact-toolbar-signals="layout.compactToolbarSignals.value" :compact-mode-nav-labels="layout.compactModeNavLabels.value"
@@ -1862,7 +1869,7 @@ onBeforeUnmount(() => {
                   />
                   <OcrResultPanel v-else-if="ocrPanelOpen && (expanded || geometryMoving)" />
                   <MailNotices v-else-if="viewingMail && (expanded || geometryMoving)" :notices="mailNotices" @error="pushToast($event, 'error')" />
-                  <div v-show="!blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail" ref="ordinaryPaneEl" class="ordinary-pane" :data-pane-label="paneLabel" :style="{ '--pane-dir': paneDir }">
+                  <div v-show="!blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail" ref="ordinaryPaneEl" class="ordinary-pane" :style="{ '--pane-dir': paneDir }">
                     <IslandAppLauncher
                       v-if="page === 'applications'" ref="appLauncherRef" key="applications" v-model="appSearch"
                       :categories="state.categories" :active-category-id="state.ui.activeCategoryId"

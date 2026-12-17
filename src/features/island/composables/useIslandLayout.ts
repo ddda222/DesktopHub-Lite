@@ -33,7 +33,10 @@ export const SPLIT_GAP = 8
 /** 展开稳态需清除的合成层与滤镜内联属性，防止高 DPI WebView2 锁死离屏光栅化层导致文字与图片发虚。 */
 export const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
 
-// 覆盖剪贴板面板（420）+ 导航栏 + 微信提醒条与底部余量，日常开合与切页零 SetWindowPos 扩容。
+// 剪贴板固定正文高度：原 420px 基础上为统一顶栏后的内容区呼吸留白（标题行 + 内边距）预留 42px，避免底部翻页条被岛外框裁切。
+export const CLIPBOARD_BODY_HEIGHT = 462
+
+// 覆盖剪贴板面板 + 导航栏 + 微信提醒条与底部余量，日常开合与切页零 SetWindowPos 扩容。
 export const DESKTOP_MIN_STAGE_HEIGHT = 620
 
 /** 展开面板外框最大高度上限（px），与 DESKTOP_MIN_STAGE_HEIGHT 协同并确保超出时开启内部纵向滚动。 */
@@ -82,7 +85,7 @@ export const lineHeights: Record<IslandVariant, number> = {
 }
 
 export const compactHeights: Record<IslandVariant, number> = {
-  standard: 32, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34,
+  standard: 34, telemetry: 32, mecha: 34, pixel: 36, blueprint: 34, neon: 34,
 }
 
 /** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
@@ -359,10 +362,17 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const tileTapPose = computed(() => (motionReduced.value ? undefined : motionPreset.value.tileTap))
 
   const scale = computed(() => appearance.value.scale / 100)
+  // Obsidian Desk：深/浅两套基础主题走 720px 宽壳工作台（展开内壳 720、收起胶囊 664 锁宽）。
+  // 其余主题保持原 504/488 几何，互不影响。
+  const isDeskTheme = computed(() => {
+    const t = activeThemeMode.value || state.settings.theme
+    return t === 'dark' || t === 'light'
+  })
   // 所有页面共用外壳宽度；统一对齐偶数整数像素（528px 留足 6 枚顶栏工具按钮与 6 枚导航按钮），杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
   const expandedWidth = computed(() => {
     const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
-    return Math.max(280, Math.min(roundEven(528 * scale.value), maxAvail))
+    const base = isDeskTheme.value ? 744 : 528
+    return Math.max(280, Math.min(roundEven(base * scale.value), maxAvail))
   })
   const tuckedWidth = computed(() => {
     const base = tuckedBaseWidths[variant.value]
@@ -452,7 +462,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     // 遥测/回执/声波/复制预览等瞬态内容只做原地纵深切场，绝不横向撑宽或缩窄；
     // 仅保留右键菜单 / Orca 微卡等交互浮层下限，原有浮层不受影响。
     if (state.ui.showSystemBay !== false) {
-      return systemBayLockedWidth(variant.value, scale.value, menuFloor, availableWidth.value)
+      return systemBayLockedWidth(variant.value, scale.value, menuFloor, availableWidth.value, isDeskTheme.value)
     }
 
     // 传统反馈回执亦优先锁定在常态收起宽度内，避免收起态胶囊横向跳动。
@@ -632,7 +642,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const rawExpandedHeight = computed(() => {
     // pixel 主题 .island-content 自带 2px 边框 + 10px 内边距（纵向共 +24px），剪贴板固定 420px 时需计入防止底部翻页栏被裁切。
     const clipboardExtra = onClipboardList.value && variant.value === 'pixel' ? 24 : 0
-    const bodyHeight = Math.max(onClipboardList.value ? 420 + clipboardExtra : contentHeight.value, appContextMenuMinBodyHeight.value)
+    const bodyHeight = Math.max(onClipboardList.value ? CLIPBOARD_BODY_HEIGHT + clipboardExtra : contentHeight.value, appContextMenuMinBodyHeight.value)
     const headerHeight = blockingApproval.value ? 0 : chromeHeight.value
     const effectiveMainHeight = islandNavLayout.value === 'rail' && !blockingApproval.value
       ? Math.max(headerHeight + activeAttentionHeight.value + bodyHeight, railMinHeight.value)
@@ -654,7 +664,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const topPad = variant.value === 'pixel' ? 10 : 12
     // blueprint 底部需为尺寸标注线（h - 22）与收起拉条（h - 15）留足 32px，其余主题留 22px 保证拉条与剪贴板分页零重叠。
     const bottomPad = variant.value === 'blueprint' ? 32 : 22
-    const bodyHeight = Math.max(onClipboardList.value ? 420 : contentHeight.value, appContextMenuMinBodyHeight.value)
+    const bodyHeight = Math.max(onClipboardList.value ? CLIPBOARD_BODY_HEIGHT : contentHeight.value, appContextMenuMinBodyHeight.value)
     const effectiveBodyHeight = islandNavLayout.value === 'rail' && !blockingApproval.value
       ? Math.max(activeAttentionHeight.value + bodyHeight, railMinHeight.value)
       : activeAttentionHeight.value + bodyHeight
@@ -842,7 +852,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--collapse-time': `${collapseMs.value}ms`,
       '--expand-time': `${expandMs.value}ms`,
       '--content-width': `${expandedWidth.value - 24}px`,
-      '--sb-bay-w': `${systemBayWidthFor(scale.value)}px`,
+      '--sb-bay-w': `${systemBayWidthFor(scale.value, isDeskTheme.value)}px`,
       '--sb-bay-scale': `${scale.value}`,
       '--capsule-height': `${compactHeights[variant.value] * scale.value}px`,
       '--ear-left': `${topEarMetrics.value.earLeft}px`,

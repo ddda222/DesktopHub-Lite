@@ -2588,7 +2588,7 @@ async function main() {
             const r = island.getBoundingClientRect()
             return { width: Math.round(r.width), height: Math.round(r.height) }
           })()`)
-          if (volCheck?.error || volCheck.height > 44 || volCheck.width > 620) {
+          if (volCheck?.error || volCheck.height > 44 || volCheck.width > 700) {
             combinedAudit.geometryIssues.push({
               subview: 'living-volume-receipt-bounds',
               kind: 'island-shell-exploded-after-spring-settle',

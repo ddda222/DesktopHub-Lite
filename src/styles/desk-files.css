@@ -1,0 +1,537 @@
+/* Obsidian Desk v6 · files pane (dark/light only)
+   Scope: only the dark/light themes, only inside the island's file shelf. */
+
+/* ---------- hero: big count + segmented view + ghost actions ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 2px 2px 4px;
+  border-bottom: 0;
+  font-size: 12px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
+  min-width: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count-num {
+  color: var(--text);
+  font-size: 56px;
+  line-height: 0.84;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count-label {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-count.is-drop {
+  color: var(--accent-ink);
+  font-size: 15px;
+  font-weight: 600;
+  align-items: center;
+  min-height: 47px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-activity-pill {
+  align-self: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  margin-bottom: 1px;
+}
+
+/* 网格 / 列表 segmented */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: 2px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn {
+  min-height: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn:hover:not(.is-active) {
+  background: transparent;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn.is-active {
+  background: var(--active);
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 添加文件 / 清理失效 / 移出所选 as ghost buttons */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tool-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-tool-btns button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-tools .shelf-tool-btns button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* ---------- empty state: hairline + whitespace, no heavy box ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-empty {
+  min-height: 128px;
+  margin-top: 8px;
+  padding: 14px 16px;
+  gap: 4px;
+  border-radius: 15px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  border: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-icon {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 2px;
+  border-radius: 11px;
+  background: var(--well-bg);
+  box-shadow: var(--well-shadow);
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-desc {
+  max-width: 330px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 0;
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .empty-guide-cta:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: transparent;
+}
+
+/* banners */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-undo {
+  border: 0;
+  border-radius: 12px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+  padding: 9px 12px;
+  font-size: 12px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .undo-button {
+  color: var(--accent-ink);
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-drop-banner {
+  border: 1px dashed var(--accent-ring);
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+  border-radius: 10px;
+}
+
+/* ---------- grid view: two-column hairline cards ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-wrap {
+  gap: 10px;
+  margin-top: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-stage {
+  max-height: 252px;
+  padding: 2px 2px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-deck {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card {
+  height: auto;
+  min-height: 146px;
+  padding: 13px 15px 15px;
+  gap: 8px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card:hover,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card:focus-within {
+  border-color: transparent;
+  box-shadow: var(--tile-hover-shadow);
+  transform: translateY(-1px);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card.is-selected {
+  background: color-mix(in srgb, var(--accent-weak) 70%, var(--tile-rest-bg));
+  box-shadow: inset 0 0 0 1px var(--accent-ring), var(--tile-rest-shadow);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card.is-missing {
+  opacity: 0.6;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-head {
+  gap: 4px;
+  min-height: 22px;
+  margin-bottom: 2px;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-select-chip {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--accent-fg);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-select-chip.is-checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-ext-badge {
+  display: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-actions {
+  gap: 0;
+  opacity: 0.5;
+  transition: opacity 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card:hover .stack-card-actions,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-card:focus-within .stack-card-actions,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-actions:focus-within {
+  opacity: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-act-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-act-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-body {
+  flex: 1 1 auto;
+  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-thumb-box {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--well-bg);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  border: 0;
+  background: var(--active);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box svg {
+  display: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box span {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+/* low-saturation type tints (no tech blue) */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-pdf {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 20%, transparent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-spreadsheet {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 20%, transparent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-docx,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-text {
+  color: var(--text-2);
+  background: var(--active);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-archive,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-glyph-box.kind-folder {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 20%, transparent);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-meta {
+  gap: 3px;
+  max-width: 100%;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-name {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .stack-card-sub {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-stack-footer {
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* ---------- list view: hairline rows in one rounded sheet ---------- */
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list {
+  gap: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  max-height: 270px;
+  border-radius: 16px;
+  background: var(--tile-rest-bg);
+  box-shadow: var(--tile-rest-shadow);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li {
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  box-shadow: none;
+  transition: background 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:last-child {
+  border-bottom: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:hover {
+  background: var(--hover);
+  border-color: transparent;
+  border-bottom-color: var(--line);
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:last-child:hover {
+  border-bottom-color: transparent;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li.is-selected {
+  background: var(--accent-weak);
+  border-bottom-color: var(--line);
+  box-shadow: none;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li.is-selected:hover {
+  background: color-mix(in oklch, var(--accent-weak) 82%, var(--hover));
+  border-bottom-color: var(--line);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .file-main {
+  gap: 12px;
+  padding: 0;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .file-ext-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  width: 34px;
+  height: 34px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--active);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .file-main strong {
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .file-main small {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .row-actions {
+  gap: 0;
+  opacity: 0.55;
+  transition: opacity 140ms ease;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:hover .row-actions,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li:focus-within .row-actions,
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .shelf-list li.is-selected .row-actions {
+  opacity: 1;
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .row-action {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+
+:root:is([data-theme='dark'], [data-theme='light']) .island .feature-pane .file-shelf .row-action:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
