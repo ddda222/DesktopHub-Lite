@@ -555,12 +555,10 @@ test('贴顶刘海 + 左侧竖轨下微信提醒条回归守护：强制归零 5
   assert.ok(railResetMatch[0].includes('width: 100%;'), '必须显式铺满 100% 宽度')
 })
 
-test('设置页「导航形态」极简控件：无搜索框、无说明文字、三档分段直连 setIslandNavLayout', () => {
+test('统一单行图标坞：设置页不再提供会切回旧顶栏的「导航形态」入口', () => {
   const desktopFeaturesSrc = readFileSync(new URL('../src/features/settings/DesktopFeatures.vue', import.meta.url), 'utf8')
-  const navBlockMatch = desktopFeaturesSrc.match(/data-setting-anchor="nav-layout-selector"[\s\S]*?<\/div>/)
-  assert.ok(navBlockMatch, '外观板块应包含 nav-layout-selector 导航形态切换块')
-  assert.ok(navBlockMatch[0].includes('导航形态'), '应包含极简标签「导航形态」')
-  assert.ok(navBlockMatch[0].includes('islandNavLayoutOptions'), '应绑定三档导航形态选项')
-  assert.equal(navBlockMatch[0].includes('set-desc'), false, '严禁堆砌说明文字/副标题/科普提示')
-  assert.ok(desktopFeaturesSrc.includes('setIslandNavLayout'), '应直连 setIslandNavLayout 持久化')
+  const layoutSrc = readFileSync(new URL('../src/features/island/composables/useIslandLayout.ts', import.meta.url), 'utf8')
+  assert.ok(!desktopFeaturesSrc.includes('data-setting-anchor="nav-layout-selector"'), '新版统一顶栏不应保留旧导航形态切换块')
+  assert.ok(!desktopFeaturesSrc.includes('导航形态'), '设置页不应再出现与统一图标坞冲突的导航形态文案')
+  assert.ok(layoutSrc.includes("computed<IslandNavLayout>(() => 'dock')"), '布局层应固定渲染统一单行图标坞，兼容旧配置字段')
 })

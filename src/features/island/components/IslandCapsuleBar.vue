@@ -1427,4 +1427,40 @@ function onCapsuleContextMenu(event: MouseEvent): void {
   animation: sbBellSwing 650ms var(--ease, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
+/* 呼吸感：系统舱在不改变锁定外框宽度的前提下，拉开内部间距、柔化分隔线与控件质感 */
+.capsule-bar.has-system-bay .sb-bay {
+  gap: calc(3px * var(--sb-bay-scale, 1));
+  padding: 0 calc(8px * var(--sb-bay-scale, 1));
+}
+
+.capsule-bar.has-system-bay .sb-divider {
+  background: color-mix(in srgb, var(--sb-divider, var(--line-strong, rgba(255, 255, 255, 0.14))) 72%, transparent);
+}
+
+.capsule-bar.has-system-bay .sb-time {
+  transition: background 180ms ease;
+}
+
+.capsule-bar.has-system-bay .sb-ime {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent);
+  transition: background 200ms ease, color 200ms ease, transform 120ms ease, box-shadow 200ms ease;
+}
+
+.capsule-bar.has-system-bay .sb-bell {
+  opacity: 0.78;
+  transition: background 180ms ease, opacity 160ms ease;
+}
+
+.capsule-bar.has-system-bay .sb-bell:hover,
+.capsule-bar.has-system-bay .sb-bell:focus-visible {
+  opacity: 1;
+}
+
+.capsule-bar.has-system-bay .sb-time:focus-visible,
+.capsule-bar.has-system-bay .sb-ime:focus-visible,
+.capsule-bar.has-system-bay .sb-bell:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  outline-offset: -2px;
+}
+
 </style>

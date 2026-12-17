@@ -1986,44 +1986,55 @@ async function verifyDockHoverPreview(cdp) {
   await sleep(120)
 
   const targetInfo = await cdp.evalJs(`(() => {
-    const btns = Array.from(document.querySelectorAll('.mode-nav.is-dock button'))
+    const btns = Array.from(document.querySelectorAll('.drow .d-item:not(.more-slot)'))
     const clipBtn = btns.find(b => b.getAttribute('aria-label')?.includes('剪贴'))
-    const pill = document.querySelector('.dock-current-text')
-    if (!clipBtn || !pill) return null
+    const moreBtn = document.querySelector('.drow .more-slot')
+    if (!clipBtn || !moreBtn) return null
     const r = clipBtn.getBoundingClientRect()
     return {
-      beforeTitle: pill.textContent?.trim() || '',
+      count: btns.length,
       label: clipBtn.getAttribute('aria-label') || '',
+      hasTitle: clipBtn.hasAttribute('title'),
+      moreLabel: moreBtn.getAttribute('aria-label') || '',
       x: Math.round(r.left + r.width / 2),
       y: Math.round(r.top + r.height / 2)
     }
   })()`)
 
   if (!targetInfo) {
-    return { ok: false, reason: '未找到图标坞按钮或顶部标题位 .dock-current-text' }
+    return { ok: false, reason: '未找到新版单行图标坞 .drow 分类按钮或 ⋯ 触发器' }
   }
 
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: targetInfo.x, y: targetInfo.y })
-  await sleep(120)
-  const afterInfo = await cdp.evalJs(`(() => {
-    const pill = document.querySelector('.dock-current-text')
-    const pillWrap = document.querySelector('.dock-current-pill')
-    return {
-      afterTitle: pill?.textContent?.trim() || '',
-      isPreview: Boolean(pillWrap?.classList.contains('is-preview'))
-    }
+  await sleep(100)
+  const hoverInfo = await cdp.evalJs(`(() => {
+    const overlay = document.querySelectorAll('.has-nav-tip,[data-tip],[role="tooltip"]')
+    return { overlayCount: overlay.length, titleCount: document.querySelectorAll('.drow [title]').length }
   })()`)
-  // 移开鼠标恢复常态
+  // 移开鼠标
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 10 })
-  await sleep(80)
+  await sleep(60)
 
-  const ok = afterInfo.isPreview && afterInfo.afterTitle.includes('剪贴')
+  const menuInfo = await cdp.evalJs(`(async () => {
+    const more = document.querySelector('.drow .more-slot')
+    more.click()
+    await new Promise(r => setTimeout(r, 80))
+    const menu = document.querySelector('.more-menu')
+    const items = Array.from(menu?.querySelectorAll('.more-item') || []).map(el => el.textContent?.replace(/\\s+/g, ' ').trim() || '')
+    const expanded = more.getAttribute('aria-expanded')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await new Promise(r => setTimeout(r, 80))
+    return { open: Boolean(menu), itemCount: items.length, items, expanded, closed: !document.querySelector('.more-menu') }
+  })()`)
+
+  const ok = targetInfo.count === 8 && !targetInfo.hasTitle && hoverInfo.overlayCount === 0 && hoverInfo.titleCount === 0 &&
+    menuInfo.open && menuInfo.itemCount === 4 && menuInfo.expanded === 'true' && menuInfo.closed
   return {
     ok,
-    beforeTitle: targetInfo.beforeTitle,
-    afterTitle: afterInfo.afterTitle,
-    isPreview: afterInfo.isPreview,
-    reason: ok ? '' : `悬停剪贴图标后标题位未原位预览（before=${targetInfo.beforeTitle}, after=${afterInfo.afterTitle}, isPreview=${afterInfo.isPreview}）`
+    beforeTitle: '',
+    afterTitle: `分类${targetInfo.count} / 菜单${menuInfo.itemCount}`,
+    isPreview: hoverInfo.overlayCount === 0,
+    reason: ok ? '' : `新版图标坞交互异常（按钮=${targetInfo.count}, title=${targetInfo.hasTitle}, 浮层=${hoverInfo.overlayCount}/${hoverInfo.titleCount}, 菜单=${JSON.stringify(menuInfo)}）`
   }
 }
 

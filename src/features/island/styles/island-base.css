@@ -475,3 +475,24 @@
 .island .fixed-search .island-content { min-height: 0; display: flex; flex-direction: column; }
 .island .fixed-search .feature-pane { min-height: 0; overflow: hidden; scrollbar-gutter: auto; display: flex; flex-direction: column; }
 .island .fixed-search .feature-pane .pop { height: 420px; min-height: 0; max-height: 420px; }
+
+/* 呼吸感：壳体收起态叠加克制的内沿强调微光与顶部柔光，不改外框尺寸；仅浮动标准形态，流晶保留自身折射层 */
+:root:not([data-theme='crystal']) .island-hit-area:not(.expanded) .island.shape-floating.variant-standard {
+  box-shadow:
+    var(--island-drop-shadow),
+    inset 0 1px 0 var(--island-top-sheen),
+    inset 0 0 22px color-mix(in srgb, var(--accent) 6%, transparent);
+}
+:root:not([data-theme='crystal']) .island-hit-area:not(.expanded) .island.shape-floating.variant-standard > .island-top-shell {
+  border-radius: inherit;
+}
+:root:not([data-theme='crystal']) .island-hit-area:not(.expanded) .island.shape-floating.variant-standard > .island-top-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  background: linear-gradient(180deg, color-mix(in srgb, #fff 5%, transparent), transparent 46%);
+  opacity: 0.8;
+  pointer-events: none;
+}

@@ -2722,8 +2722,9 @@ await test('图标坞导航下顶部不显示实时状态：dock 显示分类名
   props.navLayout = 'dual'
   assert.equal(t.displayViewTitle.value, status)
   assert.equal(t.statusTooltip.value, status)
-  // 模板：dock 槽 title 绑定分类名，不再放状态句子
-  assert.ok(vue.includes(':title="dockPillTooltip"'), 'dock 定宽槽 title 应绑定分类名')
+  // 模板：新版统一顶栏不再使用旧定宽标题槽，也不在展开态回灌状态句子
+  assert.ok(vue.includes('class="drow"') && vue.includes('class="more-menu"'), 'dock 顶栏应为 8 分类 + ⋯ 菜单的单行图标坞')
+  assert.ok(!vue.includes(':title="dockPillTooltip"'), '新版 dock 顶栏不应保留旧定宽槽 title 绑定')
   assert.ok(!vue.includes('dockShowsStatusDot ? statusTooltip'), 'dock 定宽槽 title 不应再放状态句子')
 })
 

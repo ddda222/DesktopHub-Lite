@@ -608,6 +608,7 @@ const {
   cornerRadius: baseCornerRadius, topEarMetrics: baseTopEarMetrics, topShellWidth: baseTopShellWidth, floatingShellRadius
 } = layout
 const isRailLayout = computed(() => islandNavLayout.value === 'rail')
+const paneLabel = computed(() => layout.sections.find(section => section.value === page.value)?.label ?? '')
 
 /** 收起常态下岛内紧凑微信翠绿 wx 微图标显隐（严格服从单主角互斥，彻底取代旧版绝对定位裸绿点）。 */
 const showInlineWechatAttention = computed(() =>
@@ -1861,7 +1862,7 @@ onBeforeUnmount(() => {
                   />
                   <OcrResultPanel v-else-if="ocrPanelOpen && (expanded || geometryMoving)" />
                   <MailNotices v-else-if="viewingMail && (expanded || geometryMoving)" :notices="mailNotices" @error="pushToast($event, 'error')" />
-                  <div v-show="!blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail" ref="ordinaryPaneEl" class="ordinary-pane" :style="{ '--pane-dir': paneDir }">
+                  <div v-show="!blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail" ref="ordinaryPaneEl" class="ordinary-pane" :data-pane-label="paneLabel" :style="{ '--pane-dir': paneDir }">
                     <IslandAppLauncher
                       v-if="page === 'applications'" ref="appLauncherRef" key="applications" v-model="appSearch"
                       :categories="state.categories" :active-category-id="state.ui.activeCategoryId"

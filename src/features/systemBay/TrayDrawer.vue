@@ -797,4 +797,107 @@ onBeforeUnmount(() => {
   border: 1px dashed var(--line, rgba(255, 255, 255, 0.08));
   border-radius: var(--r-card, 10px);
 }
+
+/* 呼吸感：系统舱展开后的托盘分组与通知卡片拉开节奏，保留各主题圆角气质（像素/机甲/图纸不破方） */
+.sb-head {
+  padding: 1px 1px 0;
+}
+
+.sb-divider-line {
+  margin: 15px 0 12px;
+}
+
+.sb-sec-head,
+.sb-notes-head {
+  margin-bottom: 10px;
+}
+
+.sb-tray-grid {
+  gap: 8px;
+}
+
+.sb-tile {
+  height: 42px;
+  border-radius: calc(var(--r-tile, 8px) * 1.25);
+}
+
+.sb-tile-sm {
+  height: 38px;
+}
+
+.sb-inline-row {
+  padding: 7px 9px;
+  margin-bottom: 10px;
+  border-radius: calc(var(--r-tile, 8px) * 1.25);
+}
+
+.sb-notes-empty {
+  padding: 18px 2px 12px;
+}
+
+.sb-note {
+  position: relative;
+  padding: 10px;
+  border-radius: calc(var(--r-card, 10px) * 1.1);
+}
+
+.sb-note + .sb-note {
+  margin-top: 7px;
+}
+
+.sb-note:hover {
+  transform: translateY(-1px);
+}
+
+.sb-note:active {
+  transform: scale(0.99);
+}
+
+.sb-note-title {
+  margin-top: 3px;
+  line-height: 1.35;
+  white-space: normal;
+  padding-right: 16px;
+}
+
+.sb-note-text {
+  line-height: 1.45;
+}
+
+.sb-note-close {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: calc(var(--r-chip, 6px) - 1px);
+  opacity: 0;
+  transition: opacity 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.sb-note:hover .sb-note-close,
+.sb-note:focus-within .sb-note-close,
+.sb-note-close:focus-visible {
+  opacity: 1;
+}
+
+.sb-note-close:hover,
+.sb-note-close:focus-visible {
+  background: var(--sb-tile-hover);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-note,
+  .sb-note-close,
+  .sb-tile {
+    transition: none;
+  }
+  .sb-note:hover,
+  .sb-tile:hover,
+  .sb-tile:focus-visible {
+    transform: none;
+  }
+}
 </style>

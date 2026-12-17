@@ -59,12 +59,6 @@ import {
   type IslandShape
 } from '@/lib/islandShapes'
 import {
-  ISLAND_NAV_LAYOUT_LABELS,
-  ISLAND_NAV_LAYOUTS,
-  normalizeIslandNavLayout,
-  type IslandNavLayout
-} from '@/lib/islandNavLayouts'
-import {
   defaultIslandAppearance,
   invokeHost,
   isDesktop,
@@ -84,7 +78,6 @@ import {
 import {
   pushToast,
   saveIslandAppearancePatch,
-  setIslandNavLayout,
   setIslandShape,
   setKeepCapsuleVisible,
   setShowSystemBay,
@@ -524,15 +517,6 @@ function onIslandShapeChange(val: string): void {
   setIslandShape(normalizeIslandShape(val))
 }
 
-const currentIslandNavLayout = computed<IslandNavLayout>(() => normalizeIslandNavLayout(state.ui.islandNavLayout))
-const islandNavLayoutOptions: SegmentedOption<IslandNavLayout>[] = ISLAND_NAV_LAYOUTS.map(value => ({
-  value,
-  label: ISLAND_NAV_LAYOUT_LABELS[value]
-}))
-function onIslandNavLayoutChange(val: string): void {
-  setIslandNavLayout(normalizeIslandNavLayout(val))
-}
-
 const anchorOptions: SegmentedOption<IslandAnchor>[] = [
   { value: 'left', label: '左上' },
   { value: 'center', label: '居中' },
@@ -774,16 +758,6 @@ defineExpose({
             name="island-shape"
             label="外壳形态"
             @update:model-value="onIslandShapeChange"
-          />
-        </div>
-        <div data-setting-anchor="nav-layout-selector" class="set-row">
-          <span class="set-label">导航形态</span>
-          <SegmentedControl
-            :model-value="currentIslandNavLayout"
-            :options="islandNavLayoutOptions"
-            name="island-nav-layout"
-            label="导航形态"
-            @update:model-value="onIslandNavLayoutChange"
           />
         </div>
         <slot name="motion" />

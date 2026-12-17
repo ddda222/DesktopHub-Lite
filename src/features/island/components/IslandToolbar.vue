@@ -7,7 +7,7 @@ import { islandPageStatus } from '../pageStatus'
  * - rail（左侧竖轨）：顶部仅留 28px 极净标题控制条，7 项主导航由左侧 36px 固定竖轨承载。
  * 右侧工具区严格克制：状态信号组（按需显隐）+ 细分割线 + 截图识字 + 细分割线 + 窗口控制组（常驻/钉住/设置/收起）。
  */
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import LiquidGlassButtonGroup from '@/components/liquid/LiquidGlassButtonGroup.vue'
 import LiquidGlassLens from '@/components/liquid/LiquidGlassLens.vue'
@@ -192,6 +192,140 @@ function setDualModeNavRef(el: unknown): void {
 function setSegmentModeNavRef(el: unknown): void {
   props.bindModeNavEl(el as HTMLElement | null, 'segment')
 }
+
+/* ---------- 新版图标坞：8 分类 + 末格「⋯」菜单（键盘可访问） ---------- */
+const moreMenuOpen = ref(false)
+const moreBtnEl = ref<HTMLElement | null>(null)
+const moreMenuEl = ref<HTMLElement | null>(null)
+
+function closeMoreMenu(restoreFocus = false): void {
+  if (!moreMenuOpen.value) return
+  moreMenuOpen.value = false
+  if (restoreFocus) {
+    void nextTick(() => moreBtnEl.value?.focus())
+  }
+}
+
+async function openMoreMenu(): Promise<void> {
+  moreMenuOpen.value = true
+  await nextTick()
+  const first = moreMenuEl.value?.querySelector<HTMLElement>('.more-item')
+  first?.focus()
+}
+
+function toggleMoreMenu(): void {
+  if (moreMenuOpen.value) closeMoreMenu(false)
+  else void openMoreMenu()
+}
+
+function onDockTabClick(value: IslandSectionValue): void {
+  closeMoreMenu(false)
+  emit('tabClick', value)
+}
+
+function onDockKeydown(event: KeyboardEvent): void {
+  const nav = event.currentTarget as HTMLElement | null
+  if (!nav) return
+  const items = Array.from(nav.querySelectorAll<HTMLElement>('button'))
+  const at = items.indexOf(document.activeElement as HTMLElement)
+  let next = -1
+  if (event.key === 'ArrowRight') next = at < 0 ? 0 : (at + 1) % items.length
+  else if (event.key === 'ArrowLeft') next = at < 0 ? 0 : (at - 1 + items.length) % items.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = items.length - 1
+  else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && document.activeElement === moreBtnEl.value) {
+    event.preventDefault()
+    void openMoreMenu()
+    return
+  }
+  if (next >= 0) {
+    event.preventDefault()
+    items[next]?.focus()
+  }
+}
+
+function onMenuKeydown(event: KeyboardEvent): void {
+  const menu = event.currentTarget as HTMLElement | null
+  if (!menu) return
+  const items = Array.from(menu.querySelectorAll<HTMLElement>('.more-item:not([disabled])'))
+  const at = items.indexOf(document.activeElement as HTMLElement)
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    items[(at + 1) % items.length]?.focus()
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    items[(at - 1 + items.length) % items.length]?.focus()
+  } else if (event.key === 'Home') {
+    event.preventDefault()
+    items[0]?.focus()
+  } else if (event.key === 'End') {
+    event.preventDefault()
+    items[items.length - 1]?.focus()
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeMoreMenu(true)
+  } else if (event.key === 'Tab') {
+    closeMoreMenu(false)
+  }
+}
+
+function chooseOcr(): void {
+  closeMoreMenu(true)
+  emit('ocrClick')
+}
+
+function chooseOcrContext(): void {
+  closeMoreMenu(false)
+  emit('ocrContextMenu')
+}
+
+function chooseKeepCapsule(): void {
+  if (props.togglingKeepCapsule) return
+  closeMoreMenu(true)
+  emit('toggleKeepCapsule')
+}
+
+function choosePinned(): void {
+  closeMoreMenu(true)
+  emit('togglePinned')
+}
+
+function chooseSettings(): void {
+  closeMoreMenu(false)
+  emit('openSettings')
+}
+
+function onDocPointerDown(event: PointerEvent): void {
+  if (!moreMenuOpen.value) return
+  const target = event.target as Node | null
+  if (!target) return
+  if (moreMenuEl.value?.contains(target) || moreBtnEl.value?.contains(target)) return
+  closeMoreMenu(false)
+}
+
+function onDocKeydown(event: KeyboardEvent): void {
+  if (!moreMenuOpen.value || event.key !== 'Escape') return
+  event.preventDefault()
+  closeMoreMenu(true)
+}
+
+watch(
+  () => props.expanded,
+  expandedNow => {
+    if (!expandedNow) closeMoreMenu(false)
+  }
+)
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocPointerDown, true)
+  document.addEventListener('keydown', onDocKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocPointerDown, true)
+  document.removeEventListener('keydown', onDocKeydown)
+})
 </script>
 
 <template>
@@ -218,194 +352,105 @@ function setSegmentModeNavRef(el: unknown): void {
         }
       ]"
     >
-      <!-- ==================== 方案 A（dock · 图标坞，默认） ==================== -->
+      <!-- ==================== 方案 A（dock · 单行铺满图标坞 + ⋯ 菜单） ==================== -->
       <template v-if="navLayout === 'dock'">
-        <div class="dock-nav-cluster">
+        <div class="topbar" :class="{ 'is-more-open': moreMenuOpen }">
           <nav
             :ref="setDockModeNavRef"
-            class="mode-nav is-dock"
+            class="drow"
             aria-label="灵动岛功能"
+            @keydown="onDockKeydown"
             @mouseleave="emit('tabHoverCancel'); emit('navHoverChange', null)"
           >
-            <LiquidGlassLens
-              v-if="isCrystal"
-              :value="auxiliaryActive ? null : page"
-              orientation="horizontal"
-              compact
-              ice
-              restrained
-              :tight-pack="isTightPack"
-              item-selector="button"
-              highlight-selector="button.selected"
-            />
-            <span class="dock-slider" :style="sliderStyle" aria-hidden="true" />
             <button
               v-for="section in sections"
               :key="section.value"
               v-gsap-press="actionTapPose"
               type="button"
+              class="d-item"
+              :class="{ selected: !auxiliaryActive && page === section.value }"
               :aria-label="section.label"
               :aria-pressed="!auxiliaryActive && page === section.value"
-              :class="{ selected: !auxiliaryActive && page === section.value }"
               @mouseenter="emit('tabHoverEnter', section.value); emit('navHoverChange', section.value)"
               @mouseleave="emit('tabHoverCancel')"
-              @click="emit('tabClick', section.value)"
+              @click="onDockTabClick(section.value)"
             >
-              <Icon :name="section.icon" :size="14" :stroke="1.75" />
+              <Icon :name="section.icon" :size="20" :stroke="1.75" />
+            </button>
+            <button
+              ref="moreBtnEl"
+              v-gsap-press="actionTapPose"
+              type="button"
+              class="d-item more-slot"
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              :aria-expanded="moreMenuOpen"
+              @click.stop="toggleMoreMenu"
+            >
+              <Icon name="more" :size="20" :stroke="1.75" />
             </button>
           </nav>
-          <span
-            v-if="!compactModeNavLabels && !isTightPack"
-            class="dock-current-pill"
-            :class="{ 'is-preview': isNavHoverPreview, 'has-status': dockShowsStatusDot }"
-            :title="dockPillTooltip"
-            aria-hidden="true"
-          >
-            <span v-if="dockShowsStatusDot" class="view-title-dot" aria-hidden="true" />
-            <span class="dock-current-text">{{ displayDockTitle }}</span>
-          </span>
-        </div>
 
-        <div class="tools">
-          <!-- 分组 1：状态信号组（有动态才显示） -->
-          <template v-if="hasToolbarSignals">
+          <Transition name="more-menu">
             <div
-              class="tool-group is-signals"
-              :class="{ 'is-compact': compactToolbarSignals }"
-              role="group"
-              aria-label="状态信号"
+              v-if="moreMenuOpen"
+              ref="moreMenuEl"
+              class="more-menu"
+              role="menu"
+              aria-label="更多操作"
+              @keydown="onMenuKeydown"
+              @click.stop
             >
               <button
-                v-if="(runTaskStage === 'running' || packHighlightTone !== null) && (viewingMail || ocrPanelOpen || page !== 'pack')"
-                v-gsap-press="actionTapPose"
-                class="toolbar-pack-pill"
-                :class="runTaskStage === 'error' ? 'is-err' : runTaskStage === 'done' ? 'is-done' : 'is-run'"
                 type="button"
-                :title="`${runTaskName || '控制台'}：${packLiveSummary}（点击切回控制台）`"
-                @click="emit('openPackConsole')"
+                class="more-item"
+                role="menuitem"
+                @click="chooseOcr"
+                @contextmenu.prevent="chooseOcrContext"
               >
-                <span class="pill-dot" aria-hidden="true" />
-                <span class="pill-text">{{ packPhaseLabel || '任务' }}</span>
-                <span v-if="runTaskStage === 'running'" class="pill-time">{{ runElapsedText }}</span>
+                <span class="mi"><Icon name="scan-text" :size="15" :stroke="1.75" /></span>
+                <span>截图识字</span>
+                <span class="sc">{{ ocrShortcut || 'Ctrl+Shift+O' }}</span>
               </button>
               <button
-                v-if="pendingPromptCount > 0"
-                v-gsap-press="actionTapPose"
-                class="signal-pill is-prompt"
                 type="button"
-                :title="`有 ${pendingPromptCount} 条待回答提问，点击展开直答卡`"
-                :aria-label="`有 ${pendingPromptCount} 条待回答提问`"
-                @click="emit('openQuestionCard')"
+                class="more-item"
+                :class="{ on: keepCapsuleVisible }"
+                role="menuitemcheckbox"
+                :aria-checked="keepCapsuleVisible"
+                :disabled="togglingKeepCapsule"
+                @click="chooseKeepCapsule"
               >
-                <span class="signal-dot is-warn" aria-hidden="true" />
-                <Icon name="info" :size="13" />
-                <span class="signal-count">{{ pendingPromptCount > 9 ? '9+' : pendingPromptCount }}</span>
+                <span class="mi"><Icon name="eye" :size="15" :stroke="1.75" /></span>
+                <span>胶囊常驻</span>
+                <span class="tick"><Icon name="check" :size="15" :stroke="1.75" /></span>
               </button>
               <button
-                v-if="orcaActivityCount > 0"
-                v-gsap-press="actionTapPose"
-                class="signal-pill is-orca"
-                :class="{ 'has-unread': unreadOrcaActivityCount > 0 }"
                 type="button"
-                :title="viewingOrcaActivity ? '返回当前功能' : `查看 Orca 任务动态（${orcaActivityCount} 条）`"
-                aria-label="Orca 任务动态"
-                :aria-pressed="viewingOrcaActivity"
-                @click="emit('toggleOrcaActivity')"
+                class="more-item"
+                :class="{ on: pinned }"
+                role="menuitemcheckbox"
+                :aria-checked="pinned"
+                @click="choosePinned"
               >
-                <span v-if="unreadOrcaActivityCount > 0" class="signal-dot is-accent" aria-hidden="true" />
-                <Icon name="bot" :size="14" />
-                <span v-if="unreadOrcaActivityCount > 0" class="signal-count">{{ unreadOrcaActivityCount > 9 ? '9+' : unreadOrcaActivityCount }}</span>
+                <span class="mi"><Icon name="pin" :size="15" :stroke="1.75" /></span>
+                <span>钉住展开</span>
+                <span class="tick"><Icon name="check" :size="15" :stroke="1.75" /></span>
               </button>
+              <div class="more-sep" role="separator"></div>
               <button
-                v-if="mailNoticeCount"
-                v-gsap-press="actionTapPose"
-                class="signal-pill is-mail"
                 type="button"
-                :title="viewingMail ? '返回当前功能' : mailSummary || '查看最近邮件'"
-                aria-label="最近邮件"
-                :aria-pressed="viewingMail"
-                @click="emit('toggleMail')"
+                class="more-item"
+                role="menuitem"
+                @click="chooseSettings"
               >
-                <span class="signal-dot is-success" aria-hidden="true" />
-                <Icon name="mail" :size="14" />
-                <span class="signal-count">{{ mailNoticeCount > 9 ? '9+' : mailNoticeCount }}</span>
+                <span class="mi"><Icon name="settings" :size="15" :stroke="1.75" /></span>
+                <span>设置…</span>
               </button>
             </div>
-            <span class="tool-divider" aria-hidden="true" />
-          </template>
-
-          <!-- 分组 2：极简快捷动作（仅保留截图识字） -->
-          <div class="tool-group is-actions" role="group" aria-label="快捷动作">
-            <button
-              v-gsap-press="actionTapPose"
-              class="round-action"
-              :class="{ 'has-ocr-cache': hasOcrCache }"
-              type="button"
-              :title="hasOcrCache ? `点击回看上次识字结果，右键或按 ${ocrShortcut || 'Ctrl+Shift+O'} 重新截图识字` : `截图识字（${ocrShortcut || 'Ctrl+Shift+O'}）`"
-              :aria-label="hasOcrCache ? '回看上次识字结果或重新截图识字' : '截图识字'"
-              :aria-pressed="ocrPanelOpen"
-              @click="emit('ocrClick')"
-              @contextmenu.prevent="emit('ocrContextMenu')"
-            >
-              <Icon name="scan-text" :size="14" :stroke="1.75" />
-              <i v-if="hasOcrCache" class="ocr-cache-dot" aria-hidden="true" />
-            </button>
-          </div>
-          <span class="tool-divider" aria-hidden="true" />
-
-          <!-- 分组 3：窗口控制组（常驻 / 钉住 / 设置 / 收起） -->
-          <LiquidGlassButtonGroup
-            class="tool-group is-controls"
-            compact
-            aria-label="窗口控制"
-          >
-            <button
-              v-gsap-press="actionTapPose"
-              class="round-action keep-capsule-action"
-              type="button"
-              :disabled="togglingKeepCapsule"
-              :title="keepCapsuleVisible ? '胶囊常驻：开（点击恢复闲置自动缩成细线）' : '胶囊常驻：关（点击让收起胶囊常驻顶部）'"
-              aria-label="收起态胶囊常驻显示"
-              :aria-pressed="keepCapsuleVisible"
-              @click="emit('toggleKeepCapsule')"
-            >
-              <Icon name="eye" :size="14" :stroke="1.75" />
-            </button>
-            <button
-              v-gsap-press="actionTapPose"
-              class="round-action pin-action"
-              type="button"
-              :title="pinned ? '已钉住展开（点击或按 Esc 取消）' : '钉住展开，移开鼠标不自动收起（Alt+P）'"
-              aria-label="钉住灵动岛"
-              :aria-pressed="pinned"
-              @click="emit('togglePinned')"
-            >
-              <Icon name="pin" :size="14" :stroke="1.75" />
-            </button>
-            <button
-              v-gsap-press="actionTapPose"
-              class="round-action"
-              type="button"
-              title="设置"
-              aria-label="设置"
-              @click="emit('openSettings')"
-            >
-              <Icon name="settings" :size="14" :stroke="1.75" />
-            </button>
-            <button
-              v-gsap-press="actionTapPose"
-              class="round-action collapse-action"
-              type="button"
-              title="收起（Esc）"
-              aria-label="收起灵动岛"
-              @click="emit('collapse')"
-            >
-              <Icon name="chevron-down" :size="14" :stroke="1.75" />
-            </button>
-          </LiquidGlassButtonGroup>
+          </Transition>
         </div>
       </template>
-
       <!-- ==================== 方案 B（dual · 双层均分） & 方案 C（rail · 顶标题控制条） ==================== -->
       <template v-else>
         <div class="dual-top-row" :class="{ 'is-rail-topbar': navLayout === 'rail' }">

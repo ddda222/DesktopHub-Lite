@@ -3,7 +3,7 @@ import type { IconName } from '@/components/icon-data'
 import type { MailNotice } from '@/features/mail/mail'
 import type { TaskState } from '@/features/pack/useTaskRunner'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
-import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavLayouts'
+import type { IslandNavLayout } from '@/lib/islandNavLayouts'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { getMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { activeThemeMode, applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/themeMotion'
@@ -259,7 +259,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const sections = ISLAND_SECTIONS
 
   const islandShape = computed<IslandShape>(() => normalizeIslandShape(state.ui.islandShape))
-  const islandNavLayout = computed<IslandNavLayout>(() => normalizeIslandNavLayout(state.ui.islandNavLayout))
+  // 统一单行图标坞（8 分类 + ⋯）：旧 dual/rail/segment 仅保留历史配置字段兼容，不再参与渲染
+  const islandNavLayout = computed<IslandNavLayout>(() => 'dock')
   const isFloating = computed(() => islandShape.value === 'floating')
   const isNotch = computed(() => islandShape.value === 'notch')
   const isSplit = computed(() => islandShape.value === 'split')

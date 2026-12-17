@@ -943,6 +943,13 @@
   .settings-ui .field-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px), (max-height: 480px) { .settings-ui { padding: 8px; } }
+@container settings (min-width: 641px) {
+  .settings-ui .panel { padding: 14px 20px 22px; gap: 14px; }
+  .settings-ui .nav-group { gap: 2px; }
+  .settings-ui .nav-group-label { padding: 8px 8px 3px; letter-spacing: .04em; }
+  .settings-ui .set-row { min-height: 42px; padding: 7px 12px; gap: 8px; }
+  .settings-ui .set-row .set-text { gap: 2px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .settings-ui *, .settings-ui *::before, .settings-ui *::after {
     transition-duration: 0.01ms !important;
