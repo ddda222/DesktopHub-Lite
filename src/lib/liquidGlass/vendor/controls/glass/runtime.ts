@@ -358,7 +358,10 @@ function makeLayer() {
 const DARK_DATA_THEMES = new Set(['dark', 'midnight', 'mecha', 'pixel', 'blueprint', 'neon'])
 
 function themeOf(el: HTMLElement): GlassThemeName {
-  // 优先读取最近祖先的 data-theme（适配 DesktopHub-Lite 全量深色与流晶主题），否则回退 class="dark"。
+  // 优先响应流晶暗底容器（主岛 / 独立设置窗 data-crystal-backdrop-tone="dark"），其次读取最近 data-theme。
+  const crystalTone = el.closest('[data-crystal-backdrop-tone]')?.getAttribute('data-crystal-backdrop-tone')
+  if (crystalTone === 'dark') return 'dark'
+  if (crystalTone === 'light') return 'light'
   const scoped = el.closest('[data-theme]')?.getAttribute('data-theme')
   if (scoped) return DARK_DATA_THEMES.has(scoped) ? 'dark' : 'light'
   const rootTheme = document.documentElement.getAttribute('data-theme')
@@ -543,7 +546,7 @@ async function createRuntime() {
   const moTheme = new MutationObserver(themeChanged)
   moTheme.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['data-theme', 'data-reduced-motion'],
+    attributeFilter: ['data-theme', 'data-reduced-motion', 'data-crystal-backdrop-tone', 'data-crystal-preview-tone'],
     subtree: true,
   })
   // class="dark" is only watched on <html> (a subtree class watch would fire on every re-render).

@@ -35,20 +35,10 @@
   transition: transform 100ms ease;
 }
 
-/* More menu: scale from trigger corner + item stagger */
+/* More menu: handled solely by Vue <Transition name="more-menu">; keep press feedback crisp */
 :root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-menu {
   transform-origin: top right;
-  animation: desk-m-menu-in 200ms cubic-bezier(.16, 1, .3, 1) backwards;
 }
-:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item {
-  animation: desk-m-row-in 220ms cubic-bezier(.16, 1, .3, 1) backwards;
-}
-:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(1) { animation-delay: 30ms; }
-:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(2) { animation-delay: 55ms; }
-:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(3) { animation-delay: 80ms; }
-:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(4) { animation-delay: 105ms; }
-:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(5) { animation-delay: 130ms; }
-:root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:nth-child(n+6) { animation-delay: 150ms; }
 :root[data-theme] .island-hit-area .island .island-chrome.nav-layout-dock .more-item:active {
   transform: scale(.96);
   transition: transform 100ms ease;
@@ -169,7 +159,7 @@
   transform-origin: center;
 }
 
-/* Buttons: quick press scale */
+/* Buttons: quick press scale without clobbering background/text/border transitions */
 :root[data-theme] :is(
   .island .expanded-content .feature-pane .btn,
   .island .expanded-content .feature-pane .chip,
@@ -183,7 +173,7 @@
   .pop-root .sb-drawer .sb-ime-opt,
   .pop-root .sb-drawer .sb-note-close
 ) {
-  transition: transform 100ms ease;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease, transform 100ms ease;
 }
 :root[data-theme] :is(
   .island .expanded-content .feature-pane .btn,
@@ -233,12 +223,12 @@
     .more-menu, .more-item, .more-item:active, .d-item:active,
     .feature-pane, .applications, .seg-btn.is-active, .seg-btn[aria-selected='true'],
     .island .feature-pane .pop .list > .row, .snip-row, .file-row, .audio-row, .port-row, .script-row, .routing-row, .rule-row,
-    .seg-count, .tag-credential, .tag-dynamic, .tag-missing,
+    .seg-count, .tag-credential, .tag-dynamic, .tag-missing, .note-count, .sb-note-count,
     .pop-root .sb-drawer, .pop-root .sb-drawer .sb-tile, .pop-root .sb-drawer .sb-note, .pop-root .sb-drawer .sb-inline-row, .pop-root .sb-drawer .sb-hidden-box
   ) {
     animation: none !important;
   }
-  :root[data-theme] :is(.btn, .chip, .icon-btn, .seg-btn, .kind-switch-btn, .row-trigger, .mode-seg-pill, .d-item::after, .sb-tile, .sb-more-btn, .sb-ime-opt, .sb-note-close) {
+  :root[data-theme] :is(.btn, .chip, .icon-btn, .seg-btn, .kind-switch-btn, .wb-btn, .row-trigger, .mode-seg-pill, .d-item::after, .sb-tile, .sb-more-btn, .sb-ime-opt, .sb-note-close) {
     transition-duration: 1ms !important;
   }
 }
@@ -246,11 +236,11 @@
   .more-menu, .more-item, .more-item:active, .d-item:active,
   .feature-pane, .applications, .seg-btn.is-active, .seg-btn[aria-selected='true'],
   .island .feature-pane .pop .list > .row, .snip-row, .file-row, .audio-row, .port-row, .script-row, .routing-row, .rule-row,
-  .seg-count, .tag-credential, .tag-dynamic, .tag-missing,
+  .seg-count, .tag-credential, .tag-dynamic, .tag-missing, .note-count, .sb-note-count,
   .pop-root .sb-drawer, .pop-root .sb-drawer .sb-tile, .pop-root .sb-drawer .sb-note, .pop-root .sb-drawer .sb-inline-row, .pop-root .sb-drawer .sb-hidden-box
 ) {
   animation: none !important;
 }
-:root[data-theme][data-reduced-motion='1'] :is(.btn, .chip, .icon-btn, .seg-btn, .kind-switch-btn, .row-trigger, .mode-seg-pill, .d-item::after, .sb-tile, .sb-more-btn, .sb-ime-opt, .sb-note-close) {
+:root[data-theme][data-reduced-motion='1'] :is(.btn, .chip, .icon-btn, .seg-btn, .kind-switch-btn, .wb-btn, .row-trigger, .mode-seg-pill, .d-item::after, .sb-tile, .sb-more-btn, .sb-ime-opt, .sb-note-close) {
   transition-duration: 1ms !important;
 }

@@ -45,6 +45,7 @@ import {
   setCategory,
   startScreenOcr,
   state,
+  toggleTrayDrawer,
   trayDrawerOpening,
   visibleApps
 } from '@/store'
@@ -990,6 +991,14 @@ function onWebIslandDrop(event: DragEvent): void {
   }
 }
 
+function openTrayDrawerFromToolbar(): void {
+  interactionApi?.cancelHover()
+  if (!isDesktop) {
+    state.ui.islandExpanded = false
+  }
+  void toggleTrayDrawer()
+}
+
 function updateTheme(): void {
   dark.value = isDarkTheme()
   variant.value = resolveVariant()
@@ -1711,6 +1720,7 @@ onBeforeUnmount(() => {
             @toggle-mail="orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"
             @ocr-click="interaction.handleOcrToolbarClick()" @ocr-context-menu="startScreenOcr()"
             @toggle-keep-capsule="ctx.toggleKeepCapsuleVisible" @toggle-pinned="pinned = !pinned"
+            @open-tray-drawer="openTrayDrawerFromToolbar"
             @open-settings="openSettings()" @collapse="interaction.collapseNow(true)"
           />
         </div>
@@ -1835,6 +1845,7 @@ onBeforeUnmount(() => {
                   @toggle-mail="orcaActivityOpen = false; closeOcrPanel(); mailSelected = !viewingMail"
                   @ocr-click="interaction.handleOcrToolbarClick()" @ocr-context-menu="startScreenOcr()"
                   @toggle-keep-capsule="ctx.toggleKeepCapsuleVisible" @toggle-pinned="pinned = !pinned"
+                  @open-tray-drawer="openTrayDrawerFromToolbar"
                   @open-settings="openSettings()" @collapse="interaction.collapseNow(true)"
                 />
                 <div v-if="state.ui.wechatAttention && !blockingApproval" ref="attentionEl" class="attention-strip" role="status">

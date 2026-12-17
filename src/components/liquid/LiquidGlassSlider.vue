@@ -70,6 +70,8 @@ const LENS = { w: 245, h: 120 }
 const REST = { w: 132, h: 68 }
 const PRESS_LEAD = 22
 const MARGIN = { x: 70, top: 68, bottom: 150 }
+/** 静止态水平画布留白（CSS px）：仅保留圆点投影与抗锯齿，避免未按住时撑大自身/父容器 scrollWidth。 */
+const REST_MARGIN_X_PX = 3
 const TRACK_HEIGHTS = { sm: 10, md: 12 } as const
 
 /** compare-v2 统一规格（CSS px / 秒）。 */
@@ -88,6 +90,8 @@ const probeEl = useTemplateRef<HTMLSpanElement>('probe')
 const areaW = shallowRef(140)
 const hovered = shallowRef(false)
 const pressed = shallowRef(false)
+/** 是否处于按住/广角透镜张开阶段；静止归位后收紧画布水平边距防止水平溢出。 */
+const lensExpanded = shallowRef(false)
 /** spec：画布对齐整数设备像素所需的 dpr 与宿主左上角的设备像素小数部分。 */
 const align = shallowRef({ dpr: 1, fx: 0, fy: 0 })
 const isCrystal = useCrystalThemeActive()
@@ -97,6 +101,7 @@ const useCanvas = computed(() => isCrystal.value && !webglFailed.value)
 const isSpec = computed(() => props.variant === 'spec')
 
 const unit = computed(() => (isSpec.value ? SPEC_UNIT : TRACK_HEIGHTS[props.size] / TRACK))
+const marginX = computed(() => (lensExpanded.value ? MARGIN.x : REST_MARGIN_X_PX / unit.value))
 const areaH = computed(() => (isSpec.value ? SPEC.height : Math.max(20, Math.round(REST.h * unit.value + 8))))
 const lengthUnits = computed(() => Math.max(areaW.value / unit.value, 1))
 const fraction = computed(() => (props.max > props.min ? saturate((props.modelValue - props.min) / (props.max - props.min)) : 0))
@@ -107,7 +112,7 @@ const fraction = computed(() => (props.max > props.min ? saturate((props.modelVa
  */
 const specLayout = computed(() => {
   const { dpr, fx, fy } = align.value
-  const mx = Math.ceil(MARGIN.x * SPEC_UNIT * dpr)
+  const mx = Math.ceil(marginX.value * SPEC_UNIT * dpr)
   const mt = Math.ceil((MARGIN.top * SPEC_UNIT - SPEC.height / 2) * dpr)
   const mb = Math.ceil((MARGIN.bottom * SPEC_UNIT - SPEC.height / 2) * dpr)
   const ox = (mx + fx) / dpr
@@ -128,10 +133,11 @@ const canvasStyle = computed(() => {
     }
   }
   const u = unit.value
+  const mx = marginX.value
   return {
-    left: `${-MARGIN.x * u}px`,
+    left: `${-mx * u}px`,
     top: `${areaH.value / 2 - MARGIN.top * u}px`,
-    width: `${areaW.value + MARGIN.x * 2 * u}px`,
+    width: `${areaW.value + mx * 2 * u}px`,
     height: `${(MARGIN.top + MARGIN.bottom) * u}px`,
   }
 })
@@ -291,8 +297,9 @@ function glassCenter() {
 function defaultViewSpec(): GlassViewSpec {
   const u = unit.value
   const w = areaW.value
+  const mx = marginX.value
   return {
-    width: w + MARGIN.x * 2 * u,
+    width: w + mx * 2 * u,
     height: (MARGIN.top + MARGIN.bottom) * u,
     unit: u,
     cursorLight: true,
@@ -303,6 +310,7 @@ function defaultViewSpec(): GlassViewSpec {
         sim.value = { x: target, v: 0 }
         sim.press = { x: pressTarget, v: 0 }
         sim.stretch = 0
+        if (lensExpanded.value !== sim.pressed) lensExpanded.value = sim.pressed
         return false
       }
       const moving = stepSpring(sim.value, target, 30, 1, dt)
@@ -310,22 +318,26 @@ function defaultViewSpec(): GlassViewSpec {
       const stretch = Math.max(-0.04, Math.min(0.04, speed * 3e-5 * 3))
       sim.stretch += (stretch - sim.stretch) * Math.min(1, dt * 18)
       const pressing = stepSpring(sim.press, pressTarget, PRESS.omega, PRESS.zeta, dt)
-      return moving || pressing || Math.abs(sim.stretch) > 1e-4
+      const active = moving || pressing || Math.abs(sim.stretch) > 1e-4
+      const wantExpanded = sim.pressed || sim.press.x > 0.01
+      if (wantExpanded && !lensExpanded.value) lensExpanded.value = true
+      else if (!active && !wantExpanded && lensExpanded.value) lensExpanded.value = false
+      return active
     },
     draw(bg, _fg, tokens) {
       drawTrack(bg, {
-        x: MARGIN.x * u,
+        x: mx * u,
         y: MARGIN.top * u,
         length: w,
         height: TRACK * u,
-        fillEnd: (MARGIN.x + sim.value.x * lengthUnits.value) * u,
+        fillEnd: (mx + sim.value.x * lengthUnits.value) * u,
         track: tokens.track,
         accent: props.color ?? tokens.accent,
       })
       const { lens, x } = glassCenter()
       return {
         ...lens,
-        x: MARGIN.x + x,
+        x: mx + x,
         y: MARGIN.top,
         stretchX: 1 + Math.abs(sim.stretch),
         stretchY: 1 - Math.abs(sim.stretch) * 0.45,
@@ -355,6 +367,7 @@ function specViewSpec(): GlassViewSpec {
         sim.stretch = 0
         sim.move.active = false
         snapTween(sim.hover, hoverTarget)
+        if (lensExpanded.value !== sim.pressed) lensExpanded.value = sim.pressed
         return false
       }
       let moving: boolean
@@ -370,7 +383,11 @@ function specViewSpec(): GlassViewSpec {
       sim.stretch += (stretch - sim.stretch) * Math.min(1, dt * 18)
       const pressing = stepSpring(sim.press, pressTarget, PRESS.omega, PRESS.zeta, dt)
       const hovering = stepTween(sim.hover, hoverTarget, dt, SPEC.hoverSec)
-      return moving || pressing || hovering || Math.abs(sim.stretch) > 1e-4
+      const active = moving || pressing || hovering || Math.abs(sim.stretch) > 1e-4
+      const wantExpanded = sim.pressed || sim.press.x > 0.01
+      if (wantExpanded && !lensExpanded.value) lensExpanded.value = true
+      else if (!active && !wantExpanded && lensExpanded.value) lensExpanded.value = false
+      return active
     },
     draw(bg, _fg, tokens) {
       const lay = specLayout.value
@@ -429,7 +446,7 @@ const { ready, invalidate } = useGlassControlCanvas({
 })
 
 watch(
-  [fraction, areaW, () => props.color, () => props.size, () => props.variant, align, () => props.optics, () => ({ ...glassOptics })],
+  [fraction, areaW, lensExpanded, () => props.color, () => props.size, () => props.variant, align, () => props.optics, () => ({ ...glassOptics })],
   () => {
     invalidate()
   },
@@ -511,6 +528,7 @@ function onPointerDown(e: PointerEvent) {
   el.setPointerCapture(e.pointerId)
   sim.pressed = true
   pressed.value = true
+  lensExpanded.value = true
   const x = localX(e)
   let start = fraction.value
   if (isSpec.value) {

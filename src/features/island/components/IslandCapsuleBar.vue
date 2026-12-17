@@ -15,7 +15,7 @@ import TelemetryCapsuleReadout from '../TelemetryCapsuleReadout.vue'
 import { resolveEdgeProgressTheme } from '../edgeProgress'
 import type { IslandVariant } from '../motion/LiquidSkin.vue'
 import type { NotificationPulseItem } from '../notificationPulse'
-import type { TelemetryReadout, TelemetryStyle } from '../telemetryReadout'
+import { fitTelemetryReadout, type TelemetryReadout, type TelemetryStyle } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from '../composables/useCapsuleTelemetry'
 import type { QuickImageOcrPayload } from '../composables/useIslandInteraction'
 import type { ActiveSiteExitContext, LivingReceipt } from '../livingMotion'
@@ -124,8 +124,51 @@ const emit = defineEmits<{
 }>()
 
 const bellPulseOn = ref(false)
-const hoveringSystemBay = ref(false)
+let bayHovered = false
+let clockHovered = false
+let emittedBayHover = false
 let bellPulseTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 统一管理右侧系统舱与左侧时钟的悬停隔离，确保卸载或状态切换时绝不残留 hoveringQuickAction = true。 */
+function syncSystemBayHover(): void {
+  const active = Boolean(props.systemBay && !props.expanded) && (bayHovered || clockHovered)
+  if (active === emittedBayHover) return
+  emittedBayHover = active
+  if (active) emit('systemBayHoverEnter')
+  else emit('systemBayHoverLeave')
+}
+
+function onBayPointerEnter(): void {
+  bayHovered = true
+  syncSystemBayHover()
+}
+
+function onBayPointerLeave(): void {
+  bayHovered = false
+  syncSystemBayHover()
+}
+
+function onClockPointerEnter(): void {
+  if (!props.systemBay) return
+  clockHovered = true
+  syncSystemBayHover()
+}
+
+function onClockPointerLeave(): void {
+  clockHovered = false
+  syncSystemBayHover()
+}
+
+function onClockPointerDown(event: PointerEvent): void {
+  if (!props.systemBay) return
+  event.stopPropagation()
+}
+
+function onClockClick(event: MouseEvent): void {
+  if (!props.systemBay) return
+  event.stopPropagation()
+  void toggleTrayDrawer()
+}
 
 /** 新通知到达时让铃铛轻摆一下（先复位再触发，确保连续通知也能重新摆动）。 */
 watch(
@@ -149,9 +192,10 @@ watch(
 watch(
   () => Boolean(props.systemBay && !props.expanded),
   visible => {
-    if (!visible && hoveringSystemBay.value) {
-      hoveringSystemBay.value = false
-      emit('systemBayHoverLeave')
+    if (!visible) {
+      bayHovered = false
+      clockHovered = false
+      syncSystemBayHover()
     }
   },
   { flush: 'sync' }
@@ -166,10 +210,9 @@ onBeforeUnmount(() => {
     clearTimeout(bellPulseTimer)
     bellPulseTimer = null
   }
-  if (hoveringSystemBay.value) {
-    hoveringSystemBay.value = false
-    emit('systemBayHoverLeave')
-  }
+  bayHovered = false
+  clockHovered = false
+  syncSystemBayHover()
 })
 
 const resolvedTheme = computed(() => {
@@ -186,6 +229,33 @@ const showCopyPreview = computed(() => (props.capsuleWidth ?? 280) >= 204)
 const isWechatPulse = computed(() =>
   props.capsuleStatus.kind === 'pulse' && props.activePulseBanner?.source === 'wechat'
 )
+/** 按当前主胶囊剩余逻辑宽整项裁剪遥测指标（绝不靠 overflow: hidden 把字符从中间腰斩）。 */
+const fittedTelemetryReadout = computed<TelemetryReadout | null>(() => {
+  const raw = props.telemetryReadout
+  if (!raw) return null
+  if (props.expanded) return raw
+  const periphCount = props.capsuleBadges.filter(b => Boolean(b.peripheral)).length
+  const otherCount = props.capsuleBadges.length - periphCount
+  const hasSiteChip = Boolean(props.showSiteExitChip && props.activeSiteExit)
+  const compactBarHidden = Boolean(props.systemBay && periphCount > 0 && hasSiteChip)
+  return fitTelemetryReadout(raw, {
+    capsuleWidth: props.capsuleWidth,
+    variant: props.variant,
+    styleMode: props.telemetryStyle,
+    compactBarHidden,
+    hasSystemBay: Boolean(props.systemBay),
+    hasClock: Boolean(props.clockText),
+    hasEq: Boolean(props.showInlineAudioEqualizer),
+    hasWechat: Boolean(props.showInlineWechatAttention),
+    hasOrcaBot: Boolean(props.showInlineOrcaBot),
+    hasSiteChip,
+    siteChipDomainLen: props.activeSiteExit?.domain?.length ?? 0,
+    siteChipTargetLen: props.activeSiteExit?.currentTarget?.length ?? 0,
+    hasOrcaRing: Boolean(props.showOrcaAccountRing),
+    peripheralBadgeCount: periphCount,
+    otherBadgeCount: otherCount
+  })
+})
 const isSpreadVariant = computed(() =>
   props.variant === 'mecha' ||
   props.variant === 'pixel' ||
@@ -324,11 +394,20 @@ function onCapsuleContextMenu(event: MouseEvent): void {
                 'is-question': capsuleStatus.kind === 'question'
               }"
             >
-              <template v-if="capsuleStatus.kind === 'telemetry' && telemetryReadout">
-                <span v-if="clockText" class="capsule-pinned-clock tnum" @pointerdown.stop @click.stop="toggleTrayDrawer()">{{ clockText }}</span>
-                <span v-if="clockText" class="capsule-clock-sep" aria-hidden="true">·</span>
+              <template v-if="capsuleStatus.kind === 'telemetry' && fittedTelemetryReadout">
+                <span
+                  v-if="clockText"
+                  class="capsule-pinned-clock tnum"
+                  :class="{ 'is-clickable': systemBay }"
+                  @pointerdown="onClockPointerDown"
+                  @pointerenter.stop="onClockPointerEnter"
+                  @pointerleave.stop="onClockPointerLeave"
+                  @click="onClockClick"
+                >{{ clockText }}</span>
+                <span v-if="clockText && (fittedTelemetryReadout.segments?.length ?? 0)" class="capsule-clock-sep" aria-hidden="true">·</span>
                 <TelemetryCapsuleReadout
-                  :readout="telemetryReadout"
+                  v-if="fittedTelemetryReadout.segments?.length ?? 0"
+                  :readout="fittedTelemetryReadout"
                   :style-mode="telemetryStyle"
                   :reduced="motionReduced"
                 />
@@ -391,6 +470,17 @@ function onCapsuleContextMenu(event: MouseEvent): void {
                   :progress="runTaskStage === 'running' ? runProgress : null"
                   :reduced="motionReduced"
                 />
+                <template v-if="clockText && capsuleStatus.kind === 'idle'">
+                  <span
+                    class="capsule-pinned-clock tnum"
+                    :class="{ 'is-clickable': systemBay }"
+                    @pointerdown="onClockPointerDown"
+                    @pointerenter.stop="onClockPointerEnter"
+                    @pointerleave.stop="onClockPointerLeave"
+                    @click="onClockClick"
+                  >{{ clockText }}</span>
+                  <span class="capsule-clock-sep" aria-hidden="true">·</span>
+                </template>
                 <span :ref="el => bindCapsuleStatusLabelEl(el as HTMLElement | null)" class="capsule-status-text">{{ systemBay && capsuleStatus.kind === 'idle' ? '就绪' : capsuleStatus.text }}</span>
                 <span v-if="runTaskStage === 'running' && runPercentText" class="capsule-pct">{{ runPercentText }}</span>
               </template>
@@ -654,21 +744,14 @@ function onCapsuleContextMenu(event: MouseEvent): void {
         <span :ref="el => bindQuickCodeTextEl(el as HTMLElement | null)">{{ quickMailCode.code }}</span>
       </button>
     </GsapPresence>
-    <!-- 方案 A 一体式系统舱：收起态右侧固定宽度系统舱（1px 发丝线 + 时间 + 中/英印章 + 通知铃铛） -->
+    <!-- 方案 A 一体式系统舱：收起态右侧固定宽度系统舱（1px 发丝线 + 中/英印章 + 托盘图标 + 通知铃铛） -->
     <template v-if="systemBay && !expanded">
       <span class="sb-divider" aria-hidden="true"></span>
       <div
         class="sb-bay"
-        @pointerenter="hoveringSystemBay = true; emit('systemBayHoverEnter')"
-        @pointerleave="hoveringSystemBay = false; emit('systemBayHoverLeave')"
+        @pointerenter="onBayPointerEnter"
+        @pointerleave="onBayPointerLeave"
       >
-        <button
-          type="button"
-          class="sb-time tnum"
-          aria-label="打开系统舱"
-          @pointerdown.stop
-          @click.stop="toggleTrayDrawer()"
-        >{{ systemBayState.clockText }}</button>
         <button
           type="button"
           class="sb-ime"
@@ -677,6 +760,18 @@ function onCapsuleContextMenu(event: MouseEvent): void {
           @pointerdown.stop
           @click.stop="toggleImeMode()"
         >{{ systemBayState.ime.zh ? '中' : '英' }}</button>
+        <button
+          type="button"
+          class="sb-tray"
+          aria-label="打开系统托盘"
+          @pointerdown.stop
+          @click.stop="toggleTrayDrawer()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m7 11 5-5 5 5" />
+            <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+          </svg>
+        </button>
         <button
           type="button"
           class="sb-bell"
@@ -1111,11 +1206,12 @@ function onCapsuleContextMenu(event: MouseEvent): void {
   width: 22px;
   height: 20px;
   padding: 0;
+  box-sizing: border-box;
   border-radius: 999px;
   background: var(--fill-1);
   border: 1px solid var(--line);
   cursor: pointer;
-  flex-shrink: 0;
+  flex: 0 0 auto;
   transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease-out;
 }
 
@@ -1150,6 +1246,8 @@ function onCapsuleContextMenu(event: MouseEvent): void {
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
+  margin-left: 1px;
+  box-sizing: border-box;
   border-radius: 999px;
   background: var(--fill-2);
   border: 1px solid var(--line);
@@ -1158,8 +1256,7 @@ function onCapsuleContextMenu(event: MouseEvent): void {
   color: var(--text);
   white-space: nowrap;
   transition: background-color 140ms ease, transform 90ms ease-out;
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
   max-width: 96px;
   overflow: hidden;
 }
@@ -1222,12 +1319,13 @@ function onCapsuleContextMenu(event: MouseEvent): void {
   width: 22px;
   height: 20px;
   padding: 0;
+  box-sizing: border-box;
   border-radius: 999px;
   background: color-mix(in srgb, var(--wechat-brand) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--wechat-brand) 42%, transparent);
   color: var(--wechat-brand);
   cursor: pointer;
-  flex-shrink: 0;
+  flex: 0 0 auto;
   transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease-out;
 }
 
@@ -1251,9 +1349,9 @@ function onCapsuleContextMenu(event: MouseEvent): void {
 
 .wechat-pulse-ring {
   position: absolute;
-  inset: -3px;
+  inset: -1px;
   border-radius: 999px;
-  border: 1.25px solid color-mix(in srgb, var(--wechat-brand) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wechat-brand) 72%, transparent);
   opacity: 0;
   pointer-events: none;
   animation: wechat-breathe-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
@@ -1267,15 +1365,15 @@ function onCapsuleContextMenu(event: MouseEvent): void {
 @keyframes wechat-breathe-ring {
   0% {
     opacity: 0.56;
-    transform: scale(0.76);
+    transform: scale(0.84);
   }
   72% {
     opacity: 0;
-    transform: scale(1.26);
+    transform: scale(1.12);
   }
   100% {
     opacity: 0;
-    transform: scale(1.26);
+    transform: scale(1.12);
   }
 }
 

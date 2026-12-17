@@ -3143,14 +3143,14 @@ function createEngine(): GlassEngine | null {
     },
     { capture: true, signal },
   )
-  // Theme switches (class="dark", data-theme, data-reduced-motion, color-scheme) re-read every colour.
+  // Theme switches (class="dark", data-theme, data-reduced-motion, crystal backdrop tone, color-scheme) re-read every colour.
   const moRoot = new MutationObserver(invalidateAll)
   moRoot.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['class', 'data-theme', 'data-reduced-motion', 'style'],
+    attributeFilter: ['class', 'data-theme', 'data-reduced-motion', 'data-crystal-preview-tone', 'style'],
   })
   const moBody = new MutationObserver(invalidateAll)
-  moBody.observe(document.body, { attributes: true, attributeFilter: ['data-theme'], subtree: true })
+  moBody.observe(document.body, { attributes: true, attributeFilter: ['data-theme', 'data-crystal-backdrop-tone'], subtree: true })
   const colorSchemeMedia = window.matchMedia('(prefers-color-scheme: dark)')
   colorSchemeMedia.addEventListener('change', invalidateAll, { signal })
   // A radial bend scales with the viewport.

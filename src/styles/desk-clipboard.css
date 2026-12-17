@@ -3,16 +3,16 @@
 /* ---------- 布局：顶部单行工具条 + 列表视图 ---------- */
 :root[data-theme] .island .feature-pane .pop:has(> .foot-clip) {
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr);
-  column-gap: 10px;
+  grid-template-columns: 184px minmax(0, 1fr);
+  column-gap: 8px;
   align-items: start;
   align-content: start;
 }
 
 :root[data-theme] .island .feature-pane .pop:has(> .head .create-snippet-btn) {
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr) auto;
-  column-gap: 10px;
+  grid-template-columns: 184px minmax(0, 1fr) auto;
+  column-gap: 8px;
   align-items: start;
   align-content: start;
 }
@@ -56,7 +56,7 @@
 :root[data-theme] .island .feature-pane .pop .mode-seg {
   display: flex;
   align-items: stretch;
-  gap: 22px;
+  gap: 16px;
   padding: 0;
   background: transparent;
   border: 0;
@@ -67,11 +67,11 @@
 
 :root[data-theme] .island .feature-pane .pop .seg-btn {
   justify-content: flex-start;
-  gap: 6px;
-  height: 42px;
+  gap: 5px;
+  height: 34px;
   padding: 0 1px;
   border-radius: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--text-2);
   background: transparent;
@@ -125,16 +125,16 @@
 /* ---------- 搜索框与工具条 ---------- */
 :root[data-theme] .island .feature-pane .pop > .head > .search,
 :root[data-theme] .island .feature-pane .pop > .filter-bar {
-  margin-top: 14px;
+  margin-top: 10px;
 }
 
 :root[data-theme] .island .feature-pane .pop .search {
-  height: 32px;
-  padding: 0 4px 0 10px;
-  gap: 6px;
+  height: 30px;
+  padding: 0 4px 0 9px;
+  gap: 5px;
   background: var(--well-bg);
   border: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   box-shadow: var(--well-shadow);
 }
 
@@ -186,10 +186,10 @@
 }
 
 :root[data-theme] .island .feature-pane .pop .chip {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--text-2);
 }
@@ -225,14 +225,14 @@
 :root[data-theme] .island .feature-pane .pop .create-snippet-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 9px;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   box-shadow: none;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--text-2);
 }
@@ -322,7 +322,7 @@
 
 /* ---------- 历史列表：无框发丝分隔 ---------- */
 :root[data-theme] .island .feature-pane .pop .list {
-  margin: 14px 0 0;
+  margin: 10px 0 0;
   padding: 0;
   background: transparent;
   border-radius: 0;
@@ -333,9 +333,9 @@
 }
 
 :root[data-theme] .island .feature-pane .pop .row {
-  min-height: 54px;
-  gap: 10px;
-  padding: 9px 8px;
+  min-height: 44px;
+  gap: 8px;
+  padding: 7px 6px;
   border-radius: 0;
   border-bottom: 1px solid var(--line);
   background: transparent;
@@ -385,25 +385,37 @@
   gap: 2px;
 }
 
-:root[data-theme] .island .feature-pane .pop .icon-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+:root[data-theme] .island .feature-pane .pop .icon-btn,
+:root[data-theme] .island .feature-pane .pop .row.is-active .row-actions .icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   color: var(--text-2);
 }
 
-:root[data-theme] .island .feature-pane .pop .icon-btn:hover {
+:root[data-theme] .island .feature-pane .pop .icon-btn:hover,
+:root[data-theme] .island .feature-pane .pop .row.is-active .row-actions .icon-btn:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-:root[data-theme] .island .feature-pane .pop .icon-btn.is-pinned-btn {
+:root[data-theme] .island .feature-pane .pop .icon-btn.is-pinned-btn,
+:root[data-theme] .island .feature-pane .pop .row.is-active .row-actions .icon-btn.is-pinned-btn {
   color: var(--accent-ink);
 }
 
-:root[data-theme] .island .feature-pane .pop .icon-btn.is-danger:hover {
+:root[data-theme] .island .feature-pane .pop .icon-btn.is-danger:hover,
+:root[data-theme] .island .feature-pane .pop .row.is-active .row-actions .icon-btn.is-danger:hover {
   background: var(--danger-weak);
   color: var(--danger);
+}
+
+:root[data-theme] .island .feature-pane .pop .row.is-active .row-title {
+  color: var(--text);
+}
+
+:root[data-theme] .island .feature-pane .pop .row.is-active .row-meta-text {
+  color: var(--text-2);
 }
 
 :root[data-theme] .island .feature-pane .pop .tag-missing {
@@ -416,7 +428,7 @@
 /* ---------- 常用短语：发丝行 + 幽灵快捷复制 ---------- */
 :root[data-theme] .island .feature-pane .pop .snippet-row {
   align-items: flex-start;
-  min-height: 58px;
+  min-height: 48px;
 }
 
 :root[data-theme] .island .feature-pane .pop .snippet-row .row-body {
@@ -501,10 +513,10 @@
 /* ---------- 底栏 ---------- */
 :root[data-theme] .island .feature-pane .pop > .foot {
   min-height: 0;
-  margin-top: 10px;
-  padding: 12px 0 0;
+  margin-top: 8px;
+  padding: 8px 0 0;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-3);
 }
 

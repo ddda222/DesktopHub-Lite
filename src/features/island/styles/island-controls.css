@@ -1709,22 +1709,12 @@
   margin: 4px 6px;
   background: var(--line);
 }
-.island .island-chrome.nav-layout-dock .more-menu .more-item {
-  animation: dockMoreItemIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.island .island-chrome.nav-layout-dock .more-menu .more-item:nth-child(2) { animation-delay: 24ms; }
-.island .island-chrome.nav-layout-dock .more-menu .more-item:nth-child(3) { animation-delay: 48ms; }
-.island .island-chrome.nav-layout-dock .more-menu .more-item:nth-child(5) { animation-delay: 72ms; }
-@keyframes dockMoreItemIn {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: none; }
-}
 .more-menu-enter-active {
-  transition: opacity 150ms ease, transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .more-menu-leave-active {
   pointer-events: none;
-  transition: opacity 110ms ease, transform 110ms ease;
+  transition: opacity 100ms ease, transform 100ms ease;
 }
 .more-menu-enter-from,
 .more-menu-leave-to {
@@ -1738,9 +1728,6 @@
   .more-menu-enter-active,
   .more-menu-leave-active {
     transition: none;
-    animation: none;
-  }
-  .island .island-chrome.nav-layout-dock .more-menu .more-item {
     animation: none;
   }
 }

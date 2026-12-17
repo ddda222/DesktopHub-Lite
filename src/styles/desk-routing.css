@@ -3,18 +3,18 @@
 
 /* ---------- 面板节奏 ---------- */
 :root[data-theme] .routing-panel {
-  gap: 10px;
+  gap: 8px;
 }
 
 :root[data-theme] .routing-panel .routing-sticky-header {
-  gap: 10px;
+  gap: 8px;
 }
 
 /* ---------- 顶部状态行：无盒子，轻量动作 ---------- */
 :root[data-theme] .routing-panel .routing-head {
-  min-height: 36px;
+  min-height: 30px;
   padding: 0 0 0 4px;
-  gap: 10px;
+  gap: 8px;
 }
 
 :root[data-theme] .routing-panel .routing-status {
@@ -249,9 +249,9 @@
 :root[data-theme] .routing-panel .routing-tabs {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
   width: 100%;
-  min-height: 32px;
+  min-height: 28px;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -264,15 +264,15 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 32px;
+  gap: 5px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: var(--text-3);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -309,14 +309,14 @@
 :root[data-theme] .routing-panel .routing-tab-count {
   font-size: 10.5px;
   font-weight: 500;
-  color: var(--text-3);
-  opacity: 0.62;
+  color: var(--text-2);
+  opacity: 1;
   font-variant-numeric: tabular-nums;
 }
 
 :root[data-theme] .routing-panel .routing-tab.is-on .routing-tab-count {
   color: var(--text-2);
-  opacity: 0.8;
+  opacity: 1;
 }
 
 /* ---------- 滚动区与视图 ---------- */
@@ -351,7 +351,7 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--text-3);
-  opacity: 0.75;
+  opacity: 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -365,13 +365,12 @@
   border-bottom: 0;
 }
 
-/* ---------- 快捷切换行：单行横排（名称/域名/元信息 | 出口 pills + 当前） ---------- */
+/* ---------- 快捷切换行：紧凑两行布局（上：名称+连接数，下：快捷出口+当前状态），532px 内宽与宽字体下零溢出 ---------- */
 :root[data-theme] .routing-panel .routing-row {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 12px 4px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 7px 4px;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
@@ -389,23 +388,28 @@
 }
 
 :root[data-theme] .routing-panel .routing-row-top {
-  flex: 1 1 160px;
+  flex: none;
+  width: 100%;
   min-width: 0;
+  justify-content: space-between;
   gap: 8px;
 }
 
 :root[data-theme] .routing-panel .routing-row-title-line {
   flex: 1 1 auto;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
+  overflow: hidden;
 }
 
 :root[data-theme] .routing-panel .routing-row-name {
   flex: 0 1 auto;
+  max-width: 100%;
   min-width: 0;
-  font-size: 12.8px;
+  font-size: 12.2px;
   font-weight: 600;
   color: var(--text);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -413,25 +417,30 @@
 :root[data-theme] .routing-panel .routing-row-sub {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 10.8px;
+  font-size: 10.5px;
   color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 :root[data-theme] .routing-panel .routing-row-meta {
+  flex: none;
   gap: 4px;
-  font-size: 10.8px;
+  font-size: 10.5px;
   color: var(--text-3);
 }
 
 :root[data-theme] .routing-panel .routing-row-bottom {
   flex: none;
-  gap: 5px;
+  width: 100%;
+  justify-content: space-between;
+  gap: 6px;
   min-width: 0;
 }
 
 :root[data-theme] .routing-panel .routing-quick-targets {
   flex-wrap: nowrap;
-  gap: 5px;
+  gap: 4px;
   flex: none;
 }
 
@@ -447,8 +456,8 @@
   height: 18px;
   margin-left: -3px;
   border-radius: 5px;
-  color: var(--text-3);
-  opacity: 0.75;
+  color: var(--text-2);
+  opacity: 1;
   transition: transform 160ms ease, background-color 140ms ease, color 140ms ease, opacity 140ms ease;
 }
 
@@ -490,15 +499,15 @@
 
 /* ---------- 出口 pills：细发丝线 + 单色选中（骨白/墨色，无彩） ---------- */
 :root[data-theme] .routing-panel .routing-target-btn {
-  height: 26px;
+  height: 24px;
   min-width: 0;
-  padding: 0 9px;
+  padding: 0 7px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--well-bg);
   box-shadow: var(--well-shadow);
   color: var(--text-2);
-  font-size: 11.2px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1;
   transition: color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
@@ -527,16 +536,16 @@
 /* 快捷切换里的「更多」下拉触发器：与 pills 同款 */
 :root[data-theme] .routing-panel .routing-quick-targets .themed-select-trigger {
   width: auto;
-  height: 26px;
-  min-height: 26px;
-  padding: 0 5px 0 9px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 4px 0 7px;
   gap: 3px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--well-bg);
   box-shadow: var(--well-shadow);
   color: var(--text-2);
-  font-size: 11.2px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -605,16 +614,16 @@
 
 :root[data-theme] .routing-panel .routing-search-box {
   flex: 1 1 auto;
-  max-width: 360px;
+  max-width: 300px;
   margin-right: auto;
-  height: 34px;
-  padding: 0 10px;
-  gap: 7px;
+  height: 30px;
+  padding: 0 9px;
+  gap: 6px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--well-bg);
   box-shadow: var(--well-shadow);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 :root[data-theme] .routing-panel .routing-search-box:focus-within {
@@ -657,8 +666,8 @@
 
 /* ---------- 域名 / 应用规则行：发丝线分隔，无卡片盒子 ---------- */
 :root[data-theme] .routing-panel .routing-rule-item {
-  gap: 6px;
-  padding: 11px 4px;
+  gap: 5px;
+  padding: 8px 4px;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;

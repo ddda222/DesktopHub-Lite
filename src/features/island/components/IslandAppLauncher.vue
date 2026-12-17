@@ -670,17 +670,19 @@ defineExpose({ hideAppNameTip })
 }
 
 :root[data-theme='crystal'] .applications .launcher-mode-btn.is-active {
-  background: rgba(255, 255, 255, 0.9);
-  color: #1d4ed8;
-  border-color: rgba(29, 111, 230, 0.34);
+  background: transparent;
+  color: var(--accent-ink);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 :root[data-theme='crystal'] :is(
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
 ) .applications .launcher-mode-seg {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: transparent;
+  border-color: transparent;
+  border-bottom: 1px solid var(--line);
 }
 
 :root[data-theme='crystal'] :is(
@@ -701,10 +703,10 @@ defineExpose({ hideAppNameTip })
   .island:not(.shape-split)[data-crystal-backdrop-tone='dark'],
   .island.shape-split .is-split-card[data-crystal-backdrop-tone='dark']
 ) .applications .launcher-mode-btn.is-active {
-  background: rgba(96, 165, 250, 0.32);
+  background: transparent;
   color: #ffffff;
-  border-color: rgba(147, 197, 253, 0.56);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 :root[data-theme='crystal'] :is(

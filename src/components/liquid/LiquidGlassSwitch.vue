@@ -57,6 +57,8 @@ const PILL_GEOMETRY: { track: GlassBox; knob: GlassBox } = { track: { w: 137, h:
 const ROUND_GEOMETRY: { track: GlassBox; knob: GlassBox } = { track: { w: (TRACK_H * 32) / 18, h: TRACK_H }, knob: { w: 51, h: 51 } }
 const PAD = (TRACK_H - 51) / 2
 const MARGIN = { x: 46, top: 38, bottom: 86 }
+/** 静止态水平画布留白（CSS px）：仅容纳静止旋钮边缘与柔影，防止静止态撑大父容器 scrollWidth。 */
+const REST_MARGIN_X_PX = 3
 const HEIGHTS = { sm: 26, md: 28, compact: 18 } as const
 const FLICK = { speed: 0.11, window: 80 }
 const LENS_SCALE = 1.55
@@ -66,20 +68,24 @@ const canvasRef = useTemplateRef<HTMLCanvasElement>('canvas')
 const isCrystal = useCrystalThemeActive()
 const reducedMotion = useGlassReducedMotion()
 const webglFailed = shallowRef(false)
+/** 是否处于按下/跨越拨动阶段；归位静止后收紧水平画布留白避免水平溢出。 */
+const lensExpanded = shallowRef(false)
 const useCanvas = computed(() => isCrystal.value && !webglFailed.value)
 
 const geometry = computed(() => (props.size === 'compact' ? ROUND_GEOMETRY : PILL_GEOMETRY))
 const unit = computed(() => HEIGHTS[props.size] / TRACK_H)
+const marginX = computed(() => (lensExpanded.value ? MARGIN.x : REST_MARGIN_X_PX / unit.value))
 const trackW = computed(() => Math.round(geometry.value.track.w * unit.value))
 const trackH = computed(() => HEIGHTS[props.size])
 const travel = computed(() => geometry.value.track.w - geometry.value.knob.w - PAD * 2)
 
 const canvasStyle = computed(() => {
   const u = unit.value
+  const mx = marginX.value
   return {
-    left: `${-MARGIN.x * u}px`,
+    left: `${-mx * u}px`,
     top: `${-MARGIN.top * u}px`,
-    width: `${(geometry.value.track.w + MARGIN.x * 2) * u}px`,
+    width: `${(geometry.value.track.w + mx * 2) * u}px`,
     height: `${(TRACK_H + MARGIN.top + MARGIN.bottom) * u}px`,
   }
 })
@@ -107,12 +113,13 @@ const { ready, invalidate } = useGlassControlCanvas({
   },
   spec: () => {
     const u = unit.value
+    const mx = marginX.value
     const TRACK = geometry.value.track
     const KNOB = geometry.value.knob
     const w = TRACK.w * u
     const h = TRACK.h * u
     return {
-      width: (TRACK.w + MARGIN.x * 2) * u,
+      width: (TRACK.w + mx * 2) * u,
       height: (TRACK.h + MARGIN.top + MARGIN.bottom) * u,
       unit: u,
       cursorLight: true,
@@ -121,6 +128,7 @@ const { ready, invalidate } = useGlassControlCanvas({
         if (reduced || reducedMotion.value) {
           sim.pos = { x: target, v: 0 }
           sim.press = { x: sim.pressed ? 1 : 0, v: 0 }
+          if (lensExpanded.value !== sim.pressed) lensExpanded.value = sim.pressed
           return false
         }
         const travelling = sim.dragPos === null && Math.abs(sim.pos.x - target) > 0.08
@@ -129,15 +137,19 @@ const { ready, invalidate } = useGlassControlCanvas({
             ? stepSpring(sim.pos, target, 40, 1, dt)
             : stepSpring(sim.pos, target, 15, 1 - KNOB_BOUNCE, dt)
         const b = stepSpring(sim.press, sim.pressed || travelling ? 1 : 0, PRESS.omega, PRESS.zeta, dt)
-        return a || b
+        const active = a || b
+        const wantExpanded = sim.pressed || travelling || sim.press.x > 0.01 || sim.dragPos !== null
+        if (wantExpanded && !lensExpanded.value) lensExpanded.value = true
+        else if (!active && !wantExpanded && lensExpanded.value) lensExpanded.value = false
+        return active
       },
       draw(bg, _fg, tokens) {
         drawTrack(bg, {
-          x: MARGIN.x * u,
+          x: mx * u,
           y: (MARGIN.top + TRACK.h / 2) * u,
           length: w,
           height: h,
-          fillEnd: (MARGIN.x + TRACK.w) * u,
+          fillEnd: (mx + TRACK.w) * u,
           track: tokens.track,
           accent: props.color ?? tokens.accent,
           fillOpacity: saturate(sim.pos.x),
@@ -161,7 +173,7 @@ const { ready, invalidate } = useGlassControlCanvas({
         const lens = pressedLens(sim.press.x, KNOB, { w: KNOB.w * LENS_SCALE, h: KNOB.h * LENS_SCALE }, 1, o)
         return {
           ...lens,
-          x: MARGIN.x + PAD + KNOB.w / 2 + sim.pos.x * travel.value,
+          x: mx + PAD + KNOB.w / 2 + sim.pos.x * travel.value,
           y: MARGIN.top + TRACK.h / 2,
           stretchX: 1,
           stretchY: 1,
@@ -175,7 +187,7 @@ const { ready, invalidate } = useGlassControlCanvas({
 })
 
 watch(
-  [() => props.modelValue, () => props.color, () => props.size, () => props.optics, () => ({ ...glassOptics })],
+  [() => props.modelValue, lensExpanded, () => props.color, () => props.size, () => props.optics, () => ({ ...glassOptics })],
   () => {
     invalidate()
   },
@@ -184,6 +196,7 @@ watch(
 
 function commitValue(next: boolean) {
   if (props.disabled || next === props.modelValue) return
+  if (!reducedMotion.value) lensExpanded.value = true
   emit('update:modelValue', next)
   emit('change', next)
   invalidate()
@@ -198,6 +211,7 @@ function onPointerDown(e: PointerEvent) {
   if (props.disabled || e.button !== 0 || drag) return
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   sim.pressed = true
+  lensExpanded.value = true
   const x = localX(e)
   drag = { id: e.pointerId, startX: x, startPos: props.modelValue ? 1 : 0, moved: false, trail: [{ x, t: e.timeStamp }] }
   invalidate()

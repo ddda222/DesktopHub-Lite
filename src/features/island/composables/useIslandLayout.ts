@@ -11,7 +11,7 @@ import { state } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
 import { computeTransientCapsuleFloor, estimateCapsuleBadgeWidth } from '../capsuleLayoutRules'
 import { computeModeNavBudget } from '../modeNavBudget'
-import { systemBayLockedWidth, systemBayWidthFor } from '../systemBayMetrics'
+import { DESK_EXPANDED_BASE_WIDTH, systemBayLockedWidth, systemBayWidthFor } from '../systemBayMetrics'
 import { computeAsymmetricCenterCompensation, selectShellTransition } from '../motionEnvelope'
 import { estimatePulseCapsuleWidth, type NotificationPulseItem } from '../notificationPulse'
 import {
@@ -33,8 +33,8 @@ export const SPLIT_GAP = 8
 /** 展开稳态需清除的合成层与滤镜内联属性，防止高 DPI WebView2 锁死离屏光栅化层导致文字与图片发虚。 */
 export const CLEAR_RESTING_LAYER_PROPS = 'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
 
-// 剪贴板固定正文高度：原 420px 基础上为统一顶栏后的内容区呼吸留白（标题行 + 内边距）预留 42px，避免底部翻页条被岛外框裁切。
-export const CLIPBOARD_BODY_HEIGHT = 462
+// 剪贴板固定正文高度：收紧至 420px，配合紧凑顶栏与 16px 底边距确保底部翻页条零裁切。
+export const CLIPBOARD_BODY_HEIGHT = 420
 
 // 覆盖剪贴板面板 + 导航栏 + 微信提醒条与底部余量，日常开合与切页零 SetWindowPos 扩容。
 export const DESKTOP_MIN_STAGE_HEIGHT = 620
@@ -88,9 +88,9 @@ export const compactHeights: Record<IslandVariant, number> = {
   standard: 34, telemetry: 34, mecha: 34, pixel: 34, blueprint: 34, neon: 34,
 }
 
-/** split 模式下展开态母舰顶栏紧凑高度（44/48px；叠加 8px 缝隙后卡片顶边恒为 52/56px 即 4 的倍数，在 100%–200% Windows DPI 下全整数物理像素对齐）。 */
+/** split 模式下展开态母舰顶栏紧凑高度（40/44px；匹配 38px 紧凑顶栏与 2px 下划线，叠加 8px 缝隙后卡片顶边恒为 48/52px 即 4 的倍数，在 100%–200% DPI 下整数对齐）。 */
 export const splitTopExpandedHeights: Record<IslandVariant, number> = {
-  standard: 44, telemetry: 44, mecha: 48, pixel: 48, blueprint: 48, neon: 48,
+  standard: 40, telemetry: 40, mecha: 44, pixel: 44, blueprint: 44, neon: 44,
 }
 
 /** 悬浮形态下各变体传给 GlassLight / CapsuleOrbitTrack 的圆角入参（px）。 */
@@ -362,13 +362,13 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const tileTapPose = computed(() => (motionReduced.value ? undefined : motionPreset.value.tileTap))
 
   const scale = computed(() => appearance.value.scale / 100)
-  // 全主题统一 v6 工作台几何（展开内壳 720、收起胶囊 664 锁宽）；
+  // 全主题统一紧凑工作台几何（展开基准 556 / 内壳 532、收起胶囊 488 锁宽）；
   // 各主题仍通过 desk-*.css 的专属令牌与覆盖保留原生配色、描边、字体和装饰身份。
   const isDeskTheme = computed(() => true)
-  // 所有页面共用外壳宽度；统一对齐偶数整数像素（744px 留足顶栏工具按钮与导航按钮），杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
+  // 所有页面共用外壳宽度；统一对齐偶数整数像素（556px 内壳 532px），杜绝高 DPI 与居中布局产生 0.5px 亚像素发虚。
   const expandedWidth = computed(() => {
     const maxAvail = Math.max(280, Math.floor((availableWidth.value - 24) / 2) * 2)
-    const base = isDeskTheme.value ? 744 : 528
+    const base = isDeskTheme.value ? DESK_EXPANDED_BASE_WIDTH : 528
     return Math.max(280, Math.min(roundEven(base * scale.value), maxAvail))
   })
   const tuckedWidth = computed(() => {
@@ -402,7 +402,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const modeNavBudget = computed(() => computeModeNavBudget({
     expandedWidth: expandedWidth.value,
     isSplit: isSplit.value,
-    gutter: expandedWidth.value < 440 ? 14 : 18,
+    gutter: expandedWidth.value < 440 ? 14 : 16,
     toolbarSignalCount: toolbarSignalCount.value,
     hasLongPackSignal: hasLongPackSignal.value,
     selectedSectionLabel: selectedSectionLabel.value,

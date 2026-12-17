@@ -2,7 +2,7 @@
 
 /* ---------- 面板节奏 ---------- */
 :root[data-theme] .island .pack-console {
-  gap: 10px;
+  gap: 8px;
   padding: 2px 0;
 }
 
@@ -11,7 +11,7 @@
   position: relative;
   isolation: auto;
   align-self: flex-start;
-  gap: 20px;
+  gap: 16px;
   padding: 0 4px;
   border-radius: 0;
   background: transparent;
@@ -19,13 +19,13 @@
 
 :root[data-theme] .island .pack-console .console-subtabs .subtab-btn {
   position: relative;
-  height: 28px;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--text-3);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   box-shadow: none;
 }
@@ -107,15 +107,19 @@
 }
 
 :root[data-theme] .island .pack-console .icon-action {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  color: var(--text-3);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--text-2);
 }
 
 :root[data-theme] .island .pack-console .icon-action:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
+}
+
+:root[data-theme] .island .pack-console .icon-action.danger {
+  color: var(--text-2);
 }
 
 :root[data-theme] .island .pack-console .icon-action.danger:hover:not(:disabled) {
@@ -136,17 +140,17 @@
   font-weight: 600;
 }
 
-/* ---------- 运行主卡：唯一 hero（发丝线边框，左状态/右详情） ---------- */
+/* ---------- 运行主卡：唯一 hero（发丝线边框，左状态/右详情，自适应网格竖线绝不穿透文字） ---------- */
 :root[data-theme] .island .pack-console .run-focus {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-  column-gap: 20px;
-  row-gap: 9px;
+  grid-template-columns: minmax(0, 168px) minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 7px;
   align-items: start;
-  padding: 15px 18px;
+  padding: 11px 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface-2);
   box-shadow: none;
 }
@@ -166,11 +170,12 @@
 
 :root[data-theme] .island .pack-console .run-focus::before {
   content: '';
-  position: absolute;
-  top: 15px;
-  bottom: 15px;
-  left: 248px;
+  grid-column: 2;
+  grid-row: 1 / 4;
+  justify-self: start;
+  align-self: stretch;
   width: 1px;
+  margin-left: -8px;
   background: var(--line);
   pointer-events: none;
 }
@@ -574,7 +579,7 @@
 :root[data-theme] .island .pack-console .script-row {
   min-height: 0;
   gap: 6px;
-  padding: 12px 4px;
+  padding: 9px 4px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -615,7 +620,7 @@
 
 :root[data-theme] .island .pack-console .script-secondary {
   gap: 0;
-  opacity: 0.55;
+  opacity: 1;
 }
 
 :root[data-theme] .island .pack-console .script-row:hover .script-secondary,
@@ -718,8 +723,8 @@
 :root[data-theme] .island .pack-console .pack-footer {
   min-height: 0;
   margin-top: 0;
-  padding: 12px 4px 0;
-  gap: 10px;
+  padding: 9px 4px 0;
+  gap: 8px;
   border-top: 1px solid var(--line) !important;
 }
 
@@ -873,7 +878,7 @@
 }
 
 :root[data-theme] .island .pack-console .port-sentinel .port-row {
-  padding: 11px 8px 11px 4px;
+  padding: 8px 6px 8px 4px;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
@@ -937,7 +942,7 @@
 
 :root[data-theme] .island .pack-console .port-sentinel .port-ops {
   gap: 0;
-  opacity: 0.55;
+  opacity: 1;
   transition: opacity var(--dur-fast) var(--ease);
 }
 

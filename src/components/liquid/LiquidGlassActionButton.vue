@@ -96,7 +96,7 @@ let kickPulse: (() => void) | null = null
 
 function mountDropletGlass() {
   unmountDropletGlass()
-  if (!isCrystal.value) return
+  if (!enabled.value) return
   const host = hostRef.value
   const canvas = canvasRef.value
   const ctx = canvas?.getContext('2d')
@@ -110,6 +110,7 @@ function mountDropletGlass() {
   let h = 0
   let hovered = false
   let pressed = false
+  let wasExpanded = false
   let closing = merged.value ? 1 : 0
   let settle = 0
   let surface: Rgb = [0.95, 0.96, 0.98]
@@ -154,6 +155,10 @@ function mountDropletGlass() {
         settle = 0
         scale.x = 1
         view.grow = 1
+        if (wasExpanded) {
+          wasExpanded = false
+          view.dirty = true
+        }
         return false
       }
       const pulsing = settle > 0
@@ -168,7 +173,13 @@ function mountDropletGlass() {
       const e = stepSpring(drop, apart ? 1 : 0, apart ? SPRINGS.dropletOut : SPRINGS.dropletIn, dt)
       closing = clamp(closing + (apart ? -1 : 1) * dt * 12)
       view.grow = scale.x
-      return a || b || c || d || e || pulsing
+      const moving = a || b || c || d || e || pulsing
+      const nowExpanded = hovered || pressed || settle > 0 || Math.abs(press.x) > 0.01 || Math.abs(growX.x) > 0.01 || Math.abs(scale.x - 1) > 0.002
+      if (nowExpanded !== wasExpanded) {
+        wasExpanded = nowExpanded
+        view.dirty = true
+      }
+      return moving
     },
     lens: (refresh) => {
       if (refresh || w < 2 || h < 2) readColors()
@@ -182,8 +193,9 @@ function mountDropletGlass() {
       const pullDist = h * (1 + DROPLET_GAP) * t
       const hy = (h / 2) * k + grow * growY.x
       const dropX = (w / 2 - h / 2) * k + grow * lerp(growX.x - growY.x, growX.x * 0.5, smooth(0, 0.15, t))
-      // 灵动岛内收紧安全余量，避免光晕外溢被 HRGN 切平
-      const padX = props.insideIsland ? 6 : 10
+      // 静止态收紧水平画布余量（1px），悬停/按压/弹性脉冲时自动扩至完整边距，避免静息按钮撑大父容器 scrollWidth
+      const activeMotion = hovered || pressed || settle > 0 || Math.abs(press.x) > 0.01 || Math.abs(growX.x) > 0.01 || Math.abs(scale.x - 1) > 0.002
+      const padX = activeMotion ? (props.insideIsland ? 6 : 10) : 1
       const padTop = props.insideIsland ? 6 : 10
       const padBottom = props.insideIsland ? 10 : Math.round(h * 0.6 + 6)
       const cfg = resolveGlassOptics()
@@ -330,13 +342,13 @@ watch(
   },
 )
 
-watch(isCrystal, (on) => {
+watch(enabled, (on) => {
   if (on) void nextTick(mountDropletGlass)
   else unmountDropletGlass()
 })
 
 watch(
-  [() => props.compact, () => props.insideIsland, () => props.disabled, () => ({ ...glassOptics })],
+  [() => props.compact, () => props.insideIsland, () => ({ ...glassOptics })],
   () => {
     wakeView?.()
   },
@@ -344,7 +356,7 @@ watch(
 )
 
 onMounted(() => {
-  if (isCrystal.value) void nextTick(mountDropletGlass)
+  if (enabled.value) void nextTick(mountDropletGlass)
 })
 
 onBeforeUnmount(unmountDropletGlass)
@@ -374,7 +386,7 @@ function onClick(e: MouseEvent) {
     @click="onClick"
   >
     <canvas
-      v-if="isCrystal"
+      v-if="enabled"
       ref="canvas"
       class="liquid-action-canvas"
       aria-hidden="true"
@@ -445,7 +457,7 @@ function onClick(e: MouseEvent) {
 
 <style scoped>
 .liquid-action-btn {
-  --crystal-action-tint: #3291ff;
+  --crystal-action-tint: #155bc4;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -474,9 +486,9 @@ function onClick(e: MouseEvent) {
 }
 
 .liquid-action-btn.is-success {
-  --crystal-action-tint: #10b981;
+  --crystal-action-tint: #047857;
   border-color: rgba(5, 150, 105, 0.25);
-  background: linear-gradient(180deg, #34d399 0%, #10b981 100%);
+  background: linear-gradient(180deg, #10b981 0%, #047857 100%);
 }
 
 .liquid-action-btn.is-glass-ready {

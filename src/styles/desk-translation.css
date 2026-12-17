@@ -7,8 +7,8 @@
   align-items: center;
   gap: 8px;
   height: auto;
-  min-height: 24px;
-  padding: 0 2px 11px;
+  min-height: 22px;
+  padding: 0 2px 8px;
   margin: 0;
   border-bottom: 1px solid var(--line);
 }
@@ -17,14 +17,14 @@
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
   min-width: 0;
 }
 
 :root[data-theme] .island .feature-pane .translation-panel.panel > .head .mode-switch {
   display: inline-flex;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
   padding: 0;
   margin: 0;
   border: 0;
@@ -54,7 +54,7 @@
 :root[data-theme] .island .feature-pane .translation-panel.panel > .head .mode-tab svg {
   width: 15px;
   height: 15px;
-  opacity: 0.85;
+  opacity: 1;
 }
 
 :root[data-theme] .island .feature-pane .translation-panel.panel > .head .mode-tab:hover:not(.is-active) {
@@ -75,7 +75,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -12px;
+  bottom: -9px;
   height: 2px;
   border-radius: 2px;
   background: var(--accent);
@@ -102,7 +102,7 @@
 :root[data-theme] .island .feature-pane .translation-panel.panel > .head .history-toggle-btn svg {
   width: 15px;
   height: 15px;
-  opacity: 0.85;
+  opacity: 1;
 }
 
 :root[data-theme] .island .feature-pane .translation-panel.panel > .head .history-toggle-btn:hover:not(.is-active) {
@@ -129,7 +129,7 @@
   color: inherit;
   font-size: 10.5px;
   font-weight: 500;
-  opacity: 0.55;
+  opacity: 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -169,16 +169,16 @@
 
 /* ---------- content rhythm ---------- */
 :root[data-theme] .island .feature-pane .translation-panel.panel > .content {
-  padding-top: 14px;
-  padding-bottom: 6px;
-  gap: 12px;
+  padding-top: 10px;
+  padding-bottom: 4px;
+  gap: 10px;
 }
 
 /* ---------- translate view: 译向 chips + split cards + bar ---------- */
 :root[data-theme] .island .feature-pane .translation-panel.panel > .content.translate-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 10px;
   align-content: start;
 }
 
@@ -266,12 +266,12 @@
 :root[data-theme] .island .feature-pane .translation-panel.panel .translate-content > .result {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  min-height: 186px;
-  padding: 13px 14px 14px;
+  min-height: 144px;
+  padding: 10px 12px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--tile-rest-bg);
   box-shadow: var(--tile-rest-shadow);
 }
@@ -318,18 +318,18 @@
 
 :root[data-theme] .island .feature-pane .translation-panel.panel .translate-content > .source .textarea {
   flex: 1 1 auto;
-  height: 120px;
-  min-height: 96px;
-  padding: 10px 11px 26px;
+  height: 92px;
+  min-height: 76px;
+  padding: 8px 10px 24px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--well-bg);
   box-shadow: var(--well-shadow);
   color: var(--text);
   font-family: inherit;
-  font-size: 12.6px;
+  font-size: 12.4px;
   font-weight: 450;
-  line-height: 1.65;
+  line-height: 1.6;
   resize: none;
   outline: none;
   transition: box-shadow 140ms ease;
@@ -432,10 +432,10 @@
 :root[data-theme] .island .feature-pane .translation-panel.panel .actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   flex-wrap: wrap;
-  padding: 12px 2px 0;
+  padding: 10px 2px 0;
   border-top: 1px solid var(--line);
 }
 
@@ -498,10 +498,10 @@
 :root[data-theme] .island .feature-pane .translation-panel.panel .ask-thread .ask-turn {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 13px 15px 12px;
+  gap: 7px;
+  padding: 10px 12px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--tile-rest-bg);
   box-shadow: var(--tile-rest-shadow);
 }
@@ -510,9 +510,9 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--well-bg);
   box-shadow: var(--well-shadow);
 }
@@ -527,7 +527,7 @@
   padding: 1px 5px;
   border-radius: 5px;
   background: var(--active);
-  color: var(--text-3);
+  color: var(--text);
   font-size: 10px;
   font-weight: 600;
   line-height: 1.4;
@@ -555,10 +555,10 @@
 :root[data-theme] .island .feature-pane .translation-panel.panel .ask-content > .source {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 13px 14px 14px;
+  gap: 6px;
+  padding: 10px 12px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--tile-rest-bg);
   box-shadow: var(--tile-rest-shadow);
 }

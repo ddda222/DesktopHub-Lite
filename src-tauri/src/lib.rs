@@ -2085,6 +2085,7 @@ pub fn run() {
             tray::list_tray_items,
             tray::list_hidden_tray_items,
             tray::invoke_tray_item,
+            tray::context_menu_tray_item,
             ime::get_ime_status,
             ime::set_ime_mode,
             ime::toggle_ime,

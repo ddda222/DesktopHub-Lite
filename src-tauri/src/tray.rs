@@ -295,6 +295,19 @@ pub fn sanitize_tray_name(name: &str, tooltip: &str) -> Option<String> {
     from_tip.filter(|s| !s.is_empty())
 }
 
+/// 把物理屏幕坐标映射到 Win32 `SendInput` 虚拟桌面绝对坐标 `[0..=65535]`（兼容多屏与负坐标副屏）。
+pub fn screen_to_virtual_desktop_abs(x: i32, y: i32, vx: i32, vy: i32, vw: i32, vh: i32) -> (i32, i32) {
+    let map = |coord: i32, origin: i32, span: i32| -> i32 {
+        if span <= 1 {
+            return 0;
+        }
+        let clamped = (coord - origin).clamp(0, span - 1) as i64;
+        let denom = (span - 1) as i64;
+        ((clamped * 65_535 + denom / 2) / denom).clamp(0, 65_535) as i32
+    };
+    (map(x, vx, vw), map(y, vy, vh))
+}
+
 // ───────────────────────────── Windows 实现 ─────────────────────────────
 
 #[cfg(windows)]
@@ -325,11 +338,16 @@ mod platform {
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE,
+        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT,
+    };
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowTextLengthW,
-        GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
-        ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
+        EnumWindows, FindWindowW, GetClassNameW, GetForegroundWindow, GetSystemMetrics,
+        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        SetForegroundWindow, ShowWindow, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SW_SHOWNORMAL,
     };
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
@@ -934,6 +952,66 @@ mod platform {
         }
     }
 
+    /// 系统快捷项右键：直接打开对应 Windows 系统设置页。
+    pub fn open_system_context_settings(id: &str) -> Result<(), String> {
+        match id {
+            "sys:network" => open_uri("ms-settings:network"),
+            "sys:volume" => open_uri("ms-settings:sound"),
+            "sys:bluetooth" => open_uri("ms-settings:bluetooth"),
+            other => Err(format!("未知系统快捷项：{other}")),
+        }
+    }
+
+    /// 在目标任务栏/溢出区托盘按钮中心触发真实 Windows 原生右键菜单。
+    pub fn send_right_click_at(target_hwnd: HWND, rect: (i32, i32, i32, i32)) -> Result<(), String> {
+        let (left, top, right, bottom) = rect;
+        if right <= left || bottom <= top {
+            return Err("目标托盘图标几何区域无效".into());
+        }
+        let cx = left + (right - left) / 2;
+        let cy = top + (bottom - top) / 2;
+        let (vx, vy, vw, vh) = unsafe {
+            (
+                GetSystemMetrics(SM_XVIRTUALSCREEN),
+                GetSystemMetrics(SM_YVIRTUALSCREEN),
+                GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            )
+        };
+        if vw <= 1 || vh <= 1 {
+            return Err("无法获取虚拟桌面分辨率".into());
+        }
+        let (ax, ay) = screen_to_virtual_desktop_abs(cx, cy, vx, vy, vw, vh);
+        unsafe {
+            let _ = SetForegroundWindow(target_hwnd);
+        }
+        std::thread::sleep(Duration::from_millis(30));
+
+        let make_mouse = |flags| INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: ax,
+                    dy: ay,
+                    mouseData: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let inputs = [
+            make_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK),
+            make_mouse(MOUSEEVENTF_RIGHTDOWN | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK),
+            make_mouse(MOUSEEVENTF_RIGHTUP | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK),
+        ];
+        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+        if sent != inputs.len() as u32 {
+            return Err(format!("发送右键输入失败（已送出 {sent}/{}）", inputs.len()));
+        }
+        Ok(())
+    }
+
     /// 当前前台窗口是否是本进程（供将来可能的抑制逻辑使用）。
     #[allow(dead_code)]
     pub fn foreground_is_self() -> bool {
@@ -1135,6 +1213,75 @@ pub fn invoke_item(state: &TrayState, id: &str) -> Result<(), String> {
     }
 }
 
+/// 右键托盘项：系统快捷项打开对应设置页；应用托盘项定位真实按钮并发送 Win32 SendInput 呼出原生右键菜单。
+pub fn context_menu_item(state: &TrayState, id: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if id.starts_with("sys:") {
+            return platform::open_system_context_settings(id);
+        }
+        let Some((kind, hash, index)) = parse_tray_id(id) else {
+            return Err("无效的托盘项标识".into());
+        };
+        let _com = crate::icons::ComGuard::new()?;
+        let automation = platform::automation()?;
+
+        if kind == 'h' {
+            if platform::auto_hide_enabled() {
+                return Err("任务栏已开启自动隐藏，无法静默打开托盘溢出区".into());
+            }
+            let opened_here = platform::open_overflow(&automation)?;
+            let (overflow_hwnd, buttons) = platform::wait_overflow_buttons(&automation, Duration::from_millis(1500));
+            if buttons.is_empty() {
+                if opened_here {
+                    platform::close_overflow(&automation);
+                }
+                return Err("未能读取托盘溢出区内容".into());
+            }
+            let target = buttons
+                .iter()
+                .enumerate()
+                .find(|(idx, b)| tray_item_id(true, &b.name, *idx) == id)
+                .or_else(|| buttons.iter().enumerate().find(|(_, b)| fnv1a(&b.name) == hash))
+                .map(|(_, b)| b);
+            let Some(button) = target else {
+                if opened_here {
+                    platform::close_overflow(&automation);
+                }
+                return Err("未找到该隐藏托盘项".into());
+            };
+            let Some(hwnd) = overflow_hwnd.or_else(platform::find_overflow_window) else {
+                if opened_here {
+                    platform::close_overflow(&automation);
+                }
+                return Err("未找到托盘溢出区窗口".into());
+            };
+            // 注意：此处严禁调用 close_overflow，否则刚由 SendInput 弹出的原生右键菜单会被立刻关掉。
+            state.invalidate_hidden();
+            return platform::send_right_click_at(hwnd, button.rect);
+        }
+
+        let taskbar = platform::taskbar_hwnd().ok_or_else(|| "未找到任务栏窗口".to_string())?;
+        let buttons = platform::collect_tray_buttons(&automation, taskbar)?;
+        let target = buttons
+            .iter()
+            .enumerate()
+            .find(|(idx, b)| tray_item_id(false, &b.name, *idx) == id)
+            .or_else(|| buttons.iter().enumerate().find(|(_, b)| fnv1a(&b.name) == hash))
+            .map(|(_, b)| b);
+        let Some(button) = target else {
+            let _ = index;
+            return Err("未找到该托盘项".into());
+        };
+        platform::send_right_click_at(taskbar, button.rect)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (state, id);
+        Err("仅支持 Windows".into())
+    }
+}
+
 // ───────────────────────────── Tauri 命令 ─────────────────────────────
 
 /// 列出当前可见的托盘应用项 + 系统快捷项（读取时实时截取图标）。
@@ -1156,6 +1303,12 @@ pub fn list_hidden_tray_items(
 #[tauri::command(async)]
 pub fn invoke_tray_item(state: tauri::State<'_, TrayState>, id: String) -> Result<(), String> {
     invoke_item(&state, &id)
+}
+
+/// 右键触发托盘项：呼出 Windows 原生托盘右键菜单，系统项打开对应设置页。
+#[tauri::command(async)]
+pub fn context_menu_tray_item(state: tauri::State<'_, TrayState>, id: String) -> Result<(), String> {
+    context_menu_item(&state, &id)
 }
 
 // ───────────────────────────── 单元测试 ─────────────────────────────
@@ -1277,5 +1430,25 @@ mod tests {
         assert_eq!(sanitize_tray_name(" 微信 ", "微信\nWeChat"), Some("微信".to_string()));
         assert_eq!(sanitize_tray_name("", "  \n  网络连接  \nmore"), Some("网络连接".to_string()));
         assert_eq!(sanitize_tray_name("", "   "), None);
+    }
+
+    #[test]
+    fn virtual_desktop_abs_mapping() {
+        // 单屏 1920x1080 四个角与中心
+        assert_eq!(screen_to_virtual_desktop_abs(0, 0, 0, 0, 1920, 1080), (0, 0));
+        assert_eq!(screen_to_virtual_desktop_abs(1919, 1079, 0, 0, 1920, 1080), (65_535, 65_535));
+        let (cx, cy) = screen_to_virtual_desktop_abs(960, 540, 0, 0, 1920, 1080);
+        assert!((cx - 32_768).abs() <= 40);
+        assert!((cy - 32_768).abs() <= 40);
+
+        // 左侧负坐标副屏（-1920..1920, 0..1080，总宽 3840）
+        assert_eq!(screen_to_virtual_desktop_abs(-1920, 0, -1920, 0, 3840, 1080), (0, 0));
+        assert_eq!(screen_to_virtual_desktop_abs(1919, 1079, -1920, 0, 3840, 1080), (65_535, 65_535));
+        let (mid_x, _) = screen_to_virtual_desktop_abs(0, 540, -1920, 0, 3840, 1080);
+        assert!((mid_x - 32_768).abs() <= 30);
+
+        // 越界自动钳位 & 退化分辨率不除零
+        assert_eq!(screen_to_virtual_desktop_abs(-5000, 9999, 0, 0, 1920, 1080), (0, 65_535));
+        assert_eq!(screen_to_virtual_desktop_abs(100, 100, 0, 0, 0, 1), (0, 0));
     }
 }

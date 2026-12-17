@@ -7,6 +7,7 @@
 import { reactive, watch } from 'vue'
 import {
   clearNotifications,
+  contextMenuTrayItem,
   dismissNotification,
   getDndStatus,
   getImeStatus,
@@ -212,6 +213,14 @@ export async function invokeTray(id: string): Promise<void> {
     await invokeTrayItem(id)
   } catch {
     /* 静默：托盘项可能已退出 */
+  }
+}
+
+export async function openTrayContextMenu(id: string): Promise<void> {
+  try {
+    await contextMenuTrayItem(id)
+  } catch {
+    /* 静默：托盘项可能已退出或任务栏已开启自动隐藏 */
   }
 }
 

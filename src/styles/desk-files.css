@@ -4,9 +4,9 @@
 /* ---------- hero: big count + segmented view + ghost actions ---------- */
 :root[data-theme] .island .feature-pane .file-shelf .shelf-tools {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   padding: 2px 2px 4px;
   border-bottom: 0;
@@ -16,16 +16,16 @@
 :root[data-theme] .island .feature-pane .file-shelf .shelf-count-wrap {
   display: inline-flex;
   align-items: baseline;
-  gap: 9px;
+  gap: 6px;
   min-width: 0;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-count {
   display: inline-flex;
   align-items: baseline;
-  gap: 9px;
+  gap: 6px;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -33,25 +33,25 @@
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-count-num {
   color: var(--text);
-  font-size: 56px;
-  line-height: 0.84;
+  font-size: 22px;
+  line-height: 1;
   font-weight: 600;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-count-label {
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-count.is-drop {
   color: var(--accent-ink);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   align-items: center;
-  min-height: 47px;
+  min-height: 28px;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-activity-pill {
@@ -69,9 +69,9 @@
 :root[data-theme] .island .feature-pane .file-shelf .shelf-tools-right {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   flex: none;
-  margin-bottom: 1px;
+  margin-bottom: 0;
 }
 
 /* 网格 / 列表 segmented */
@@ -79,30 +79,30 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
-  margin-bottom: 2px;
+  padding: 2px;
+  margin-bottom: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--well-bg);
   box-shadow: var(--well-shadow);
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn {
   min-height: 0;
-  height: 30px;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   box-shadow: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  transition: background 140ms ease, color 140ms ease;
+  gap: 4px;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-view-btn:hover:not(.is-active) {
@@ -127,19 +127,19 @@
 :root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-tool-btns button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 32px;
+  gap: 5px;
+  height: 28px;
   min-height: 0;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   box-shadow: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-tools .shelf-tool-btns button:hover:not(:disabled) {
@@ -230,12 +230,12 @@
 
 /* ---------- grid view: two-column hairline cards ---------- */
 :root[data-theme] .island .feature-pane .file-shelf .shelf-stack-wrap {
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-stack-stage {
-  max-height: 252px;
+  max-height: 244px;
   padding: 2px 2px 4px;
   border: 0;
   border-radius: 0;
@@ -245,16 +245,16 @@
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-stack-deck {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-stack-card {
   height: auto;
-  min-height: 146px;
-  padding: 13px 15px 15px;
-  gap: 8px;
+  min-height: 118px;
+  padding: 10px 12px 11px;
+  gap: 6px;
   border: 0;
-  border-radius: 15px;
+  border-radius: 12px;
   background: var(--tile-rest-bg);
   box-shadow: var(--tile-rest-shadow);
   color: var(--text);
@@ -302,7 +302,7 @@
 
 :root[data-theme] .island .feature-pane .file-shelf .stack-card-actions {
   gap: 0;
-  opacity: 0.5;
+  opacity: 0.9;
   transition: opacity 140ms ease;
 }
 
@@ -424,10 +424,10 @@
 /* ---------- list view: hairline rows in one rounded sheet ---------- */
 :root[data-theme] .island .feature-pane .file-shelf .shelf-list {
   gap: 0;
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   padding: 0;
-  max-height: 270px;
-  border-radius: 16px;
+  max-height: 260px;
+  border-radius: 12px;
   background: var(--tile-rest-bg);
   box-shadow: var(--tile-rest-shadow);
   overflow-y: auto;
@@ -436,14 +436,14 @@
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-list li {
-  gap: 12px;
-  padding: 12px 12px 12px 16px;
+  gap: 9px;
+  padding: 8px 10px 8px 12px;
   border: 0;
   border-radius: 0;
   border-bottom: 1px solid var(--line);
   background: transparent;
   box-shadow: none;
-  transition: background 140ms ease;
+  transition: background-color 140ms ease;
 }
 
 :root[data-theme] .island .feature-pane .file-shelf .shelf-list li:last-child {

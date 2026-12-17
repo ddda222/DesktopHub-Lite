@@ -773,6 +773,7 @@ onBeforeUnmount(() => {
             role="tab"
             class="routing-tab"
             :class="{ 'is-on': subTab === tab.value }"
+            :data-tab="tab.value"
             :aria-selected="subTab === tab.value"
             @click="subTab = tab.value"
           >

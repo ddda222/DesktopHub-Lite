@@ -89,6 +89,7 @@ const emit = defineEmits<{
   ocrContextMenu: []
   toggleKeepCapsule: []
   togglePinned: []
+  openTrayDrawer: []
   openSettings: []
   collapse: []
 }>()
@@ -305,6 +306,12 @@ function choosePinned(): void {
   emit('togglePinned')
 }
 
+function chooseTrayDrawer(): void {
+  if (!moreMenuOpen.value) return
+  closeMoreMenu(false)
+  emit('openTrayDrawer')
+}
+
 function chooseSettings(): void {
   if (!moreMenuOpen.value) return
   closeMoreMenu(true)
@@ -465,6 +472,15 @@ onBeforeUnmount(() => {
                 <span class="tick"><Icon name="check" :size="15" :stroke="1.75" /></span>
               </button>
               <div class="more-sep" role="separator"></div>
+              <button
+                type="button"
+                class="more-item"
+                role="menuitem"
+                @click="chooseTrayDrawer"
+              >
+                <span class="mi"><Icon name="tray" :size="15" :stroke="1.75" /></span>
+                <span>系统托盘</span>
+              </button>
               <button
                 type="button"
                 class="more-item"

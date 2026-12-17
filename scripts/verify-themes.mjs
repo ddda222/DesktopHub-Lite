@@ -485,6 +485,15 @@ const PAGE_AUDIT_HELPERS = `(() => {
             : alphaOver([242, 246, 252, 0.72 * nodeOpacity], bg)
         }
       }
+      // 流晶 WebGL2 液滴主按钮（.liquid-action-btn.is-glass-ready）：CSS 背景设为透明以展示液滴缝隙，实际底色由同级 canvas 按 --crystal-action-tint 90% 混色绘制
+      if (theme === 'crystal' && node.classList?.contains('liquid-action-btn') && node.classList?.contains('is-glass-ready') && !node.disabled) {
+        const tintRaw = style.getPropertyValue('--crystal-action-tint').trim()
+        const tintCol = parseCssColor(tintRaw || '#155bc4')
+        if (tintCol[3] > 0.05) {
+          const mixRatio = node.classList.contains('is-success') ? 0.92 : 0.9
+          bg = alphaOver([tintCol[0], tintCol[1], tintCol[2], mixRatio * nodeOpacity], bg)
+        }
+      }
       // 墨融主题壳体底色由同级 WebGL2 DecayNeuroBackdrop 承载（带中心可读性 scrim 保护），按 data-ink-tone 合成真实底色
       if (theme === 'ink' && (node.classList?.contains('island') || node.classList?.contains('island-top-shell') || node.classList?.contains('is-split-card') || node.classList?.contains('win') || node.classList?.contains('panel'))) {
         if (bgCol[3] < 0.72) {
@@ -874,31 +883,27 @@ const PAGE_AUDIT_HELPERS = `(() => {
           redlineIssues.push({ kind: 'routing-sticky-header-shrinkable' })
         }
       }
-      const seg = root.querySelector('.routing-panel .seg')
-      if (!seg || !isVisiblyRendered(seg)) {
-        redlineIssues.push({ kind: 'routing-missing-segmented-control' })
+      const tabs = root.querySelector('.routing-panel .routing-tabs')
+      if (!tabs || !isVisiblyRendered(tabs)) {
+        redlineIssues.push({ kind: 'routing-missing-tabs' })
       } else {
-        const segItems = Array.from(seg.querySelectorAll('.seg-item')).filter(isVisiblyRendered)
-        const activeItem = seg.querySelector('.seg-item.is-on')
-        const thumb = seg.querySelector('.seg-thumb')
-        const glassReady = seg.hasAttribute('data-glass-ready')
-        if (segItems.length < 3) {
-          redlineIssues.push({ kind: 'routing-seg-items-incomplete', count: segItems.length })
+        const tabItems = Array.from(tabs.querySelectorAll('.routing-tab')).filter(isVisiblyRendered)
+        const activeItem = tabs.querySelector('.routing-tab.is-on')
+        const afterStyle = activeItem ? getComputedStyle(activeItem, '::after') : null
+        const hasUnderline = Boolean(afterStyle && afterStyle.content && afterStyle.content !== 'none' && parseFloat(afterStyle.height) >= 1)
+        if (tabItems.length < 3) {
+          redlineIssues.push({ kind: 'routing-tabs-incomplete', count: tabItems.length })
         }
-        if (!activeItem || (!thumb && !glassReady)) {
-          redlineIssues.push({ kind: 'routing-seg-missing-active-indicator' })
+        if (!activeItem || !hasUnderline) {
+          redlineIssues.push({ kind: 'routing-tabs-missing-active-indicator' })
         }
-        const segBg = parseCssColor(getComputedStyle(seg).backgroundColor)
-        if (segBg[3] < 0.02) {
-          redlineIssues.push({ kind: 'routing-seg-missing-track-background' })
-        }
-        for (let i = 0; i < segItems.length - 1; i++) {
-          const r1 = segItems[i].getBoundingClientRect()
-          const r2 = segItems[i + 1].getBoundingClientRect()
+        for (let i = 0; i < tabItems.length - 1; i++) {
+          const r1 = tabItems[i].getBoundingClientRect()
+          const r2 = tabItems[i + 1].getBoundingClientRect()
           if (r2.left - r1.right < 1) {
             geometryIssues.push({
-              kind: 'routing-seg-items-glued',
-              selector: shortSelector(seg),
+              kind: 'routing-tabs-glued',
+              selector: shortSelector(tabs),
               gapPx: Number((r2.left - r1.right).toFixed(1))
             })
           }
@@ -1870,8 +1875,9 @@ const VIEW_DEFINITIONS = [
         hub.state.ui.islandPage = 'routing'
         hub.state.ui.islandExpanded = true
         await new Promise(r => setTimeout(r, 150))
-        const quickRadio = document.querySelector('.routing-panel input[type="radio"][value="quick"]')
-        if (quickRadio && !quickRadio.checked) quickRadio.click()
+        const quickTab = document.querySelector('.routing-panel .routing-tab[data-tab="quick"]')
+          || Array.from(document.querySelectorAll('.routing-panel .routing-tab')).find(el => (el.textContent || '').includes('快捷切换'))
+        if (quickTab && !quickTab.classList.contains('is-on')) quickTab.click()
         await new Promise(r => setTimeout(r, 120))
       })()`)
       await sleep(160)
@@ -1891,8 +1897,9 @@ const VIEW_DEFINITIONS = [
         hub.state.ui.islandPage = 'routing'
         hub.state.ui.islandExpanded = true
         await new Promise(r => setTimeout(r, 150))
-        const domRadio = document.querySelector('.routing-panel input[type="radio"][value="domains"]')
-        if (domRadio && !domRadio.checked) domRadio.click()
+        const domTab = document.querySelector('.routing-panel .routing-tab[data-tab="domains"]')
+          || Array.from(document.querySelectorAll('.routing-panel .routing-tab')).find(el => (el.textContent || '').includes('域名规则'))
+        if (domTab && !domTab.classList.contains('is-on')) domTab.click()
         await new Promise(r => setTimeout(r, 160))
       })()`)
       await sleep(160)
@@ -2027,8 +2034,9 @@ async function verifyDockHoverPreview(cdp) {
     return { open: Boolean(menu), itemCount: items.length, items, expanded, closed: !document.querySelector('.more-menu') }
   })()`)
 
+  const hasTrayMenuItem = Array.isArray(menuInfo.items) && menuInfo.items.some(t => t.includes('系统托盘'))
   const ok = targetInfo.count === 8 && !targetInfo.hasTitle && hoverInfo.overlayCount === 0 && hoverInfo.titleCount === 0 &&
-    menuInfo.open && menuInfo.itemCount === 4 && menuInfo.expanded === 'true' && menuInfo.closed
+    menuInfo.open && menuInfo.itemCount === 5 && hasTrayMenuItem && menuInfo.expanded === 'true' && menuInfo.closed
   return {
     ok,
     beforeTitle: '',

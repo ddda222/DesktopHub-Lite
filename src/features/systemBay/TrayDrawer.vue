@@ -27,6 +27,7 @@ import {
   invokeTray,
   openNotifyItem,
   openNotifySettings,
+  openTrayContextMenu,
   refreshDnd,
   refreshHiddenTray,
   refreshNotificationList,
@@ -88,6 +89,14 @@ function onTileBlur(id: string): void {
 
 function onTileClick(id: string): void {
   void invokeTray(id)
+}
+
+/** 右键托盘项：先收起置顶抽屉让出焦点，短暂等待后由宿主向 Windows 原生托盘项发送右键点击。 */
+function onTileContextMenu(id: string): void {
+  closePanel()
+  setTimeout(() => {
+    void openTrayContextMenu(id)
+  }, 40)
 }
 
 function relativeTime(createdAt: number): string {
@@ -195,6 +204,7 @@ onBeforeUnmount(() => {
           :data-tray-id="item.id"
           :aria-label="item.name"
           @click="onTileClick(item.id)"
+          @contextmenu.prevent="onTileContextMenu(item.id)"
           @mouseenter="onTileEnter(item.id)"
           @mouseleave="onTileLeave(item.id)"
           @focus="onTileFocus(item.id)"
@@ -229,6 +239,7 @@ onBeforeUnmount(() => {
                 :data-tray-id="item.id"
                 :aria-label="item.name"
                 @click="onTileClick(item.id)"
+                @contextmenu.prevent="onTileContextMenu(item.id)"
                 @mouseenter="onTileEnter(item.id)"
                 @mouseleave="onTileLeave(item.id)"
                 @focus="onTileFocus(item.id)"

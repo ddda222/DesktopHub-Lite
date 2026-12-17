@@ -677,6 +677,11 @@ export async function invokeTrayItem(id: string): Promise<void> {
   await invokeHost('invoke_tray_item', { id })
 }
 
+export async function contextMenuTrayItem(id: string): Promise<void> {
+  if (!isDesktop) return
+  await invokeHost('context_menu_tray_item', { id })
+}
+
 export async function getImeStatus(): Promise<ImeStatus> {
   if (!isDesktop) return { ...EMPTY_IME }
   try {

@@ -334,6 +334,29 @@ function onRemoveSnippetGroup(group: string): void {
 const confirmingClear = ref(false)
 const isCrystal = useCrystalThemeActive()
 const isInk = useInkThemeActive()
+/** 流晶设置窗明暗极性：优先响应预览覆写，其次响应预览暗壁纸或桌面系统深浅色，与主岛流晶暗底保持一致。 */
+const settingsCrystalTone = ref<'light' | 'dark'>('light')
+let crystalToneRootMo: MutationObserver | null = null
+let crystalTonePreviewMo: MutationObserver | null = null
+let crystalToneMedia: MediaQueryList | null = null
+
+function resolveSettingsCrystalTone(): 'light' | 'dark' {
+  if (typeof document !== 'undefined') {
+    const previewTone = document.documentElement.dataset.crystalPreviewTone
+    if (previewTone === 'dark' || previewTone === 'light') return previewTone
+    if (!isDesktop && overlayEl.value?.closest('.preview.dark')) return 'dark'
+  }
+  if (isDesktop && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  }
+  return 'light'
+}
+
+function syncSettingsCrystalTone(): void {
+  const next = resolveSettingsCrystalTone()
+  if (settingsCrystalTone.value !== next) settingsCrystalTone.value = next
+}
+
 const settingsInkBackdropRef = ref<{ burst: (strength?: number) => void } | null>(null)
 const inkCardEdgeScale = computed(() =>
   state.ui.islandReducedMotion
@@ -540,6 +563,23 @@ function handleKeys(event: KeyboardEvent): void {
 onMounted(() => {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   overlayEl.value?.focus({ preventScroll: true })
+  syncSettingsCrystalTone()
+  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+    crystalToneRootMo = new MutationObserver(syncSettingsCrystalTone)
+    crystalToneRootMo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-crystal-preview-tone', 'data-theme']
+    })
+    const previewRoot = overlayEl.value?.closest('.preview')
+    if (previewRoot) {
+      crystalTonePreviewMo = new MutationObserver(syncSettingsCrystalTone)
+      crystalTonePreviewMo.observe(previewRoot, { attributes: true, attributeFilter: ['class'] })
+    }
+  }
+  if (isDesktop && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    crystalToneMedia = window.matchMedia('(prefers-color-scheme: dark)')
+    crystalToneMedia.addEventListener('change', syncSettingsCrystalTone)
+  }
   if (isDesktop) {
     void refreshDiscoveredApps()
     void scanDiscoveredApps(false)
@@ -573,6 +613,12 @@ watch(() => state.ui.settingsOpen, open => {
   }
 })
 onBeforeUnmount(() => {
+  crystalToneRootMo?.disconnect()
+  crystalToneRootMo = null
+  crystalTonePreviewMo?.disconnect()
+  crystalTonePreviewMo = null
+  crystalToneMedia?.removeEventListener('change', syncSettingsCrystalTone)
+  crystalToneMedia = null
   shortcutDeckRef.value?.stopRecording()
   flushAllPendingSettings(false)
   sectionTl?.kill()
@@ -589,16 +635,17 @@ onBeforeUnmount(() => {
     class="overlay settings-ui"
     :class="{ 'is-standalone': props.standalone }"
     :data-input-modality="inputModality"
+    :data-crystal-backdrop-tone="isCrystal ? settingsCrystalTone : undefined"
     tabindex="-1"
     @click.self="handleCloseSettings()"
     @pointerdown.capture="inputModality = 'pointer'"
     @keydown="handleKeys"
   >
     <div ref="windowEl" class="win" role="dialog" :aria-modal="!props.standalone" aria-labelledby="settings-title">
-      <!-- 流晶主题全窗唯一连贯丝纸焦散水光底层画布（跨越侧边栏与右侧主区无缝流动） -->
+      <!-- 流晶主题全窗唯一连贯丝纸焦散水光底层画布（跨越侧边栏与右侧主区无缝流动，随明暗极性自动切换浅/深变体） -->
       <div v-if="isCrystal" class="crystal-win-caustic" aria-hidden="true">
         <CrystalCausticBackdrop
-          variant="light"
+          :variant="settingsCrystalTone"
           :intensity="glassOptics.causticIntensity"
           :speed="glassOptics.causticSpeed"
         />

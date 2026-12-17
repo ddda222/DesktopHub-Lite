@@ -3,7 +3,7 @@
  * 灵动岛胶囊微读数渲染组件：支持网络速率与 CPU/GPU/内存占用的多样式可视化，
  * 使用 GSAP 驱动数值滚动插值、弹性进度条、双环描边与脉冲呼吸动画。
  */
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { gsap } from '@/lib/gsapMotion'
 import type { TelemetryReadout, TelemetryStyle } from './telemetryReadout'
 
@@ -34,6 +34,71 @@ const props = withDefaults(defineProps<{
 })
 
 const rootEl = ref<HTMLElement | null>(null)
+/** DOM 实测二次保险：若因字体差异导致尾项超出父级 .capsule-label 右缘，则整项裁掉尾项绝不半字腰斩。 */
+const domVisibleCap = ref<number | null>(null)
+const visibleSegments = computed(() => {
+  const list = props.readout.segments
+  if (domVisibleCap.value === null || domVisibleCap.value >= list.length) return list
+  return list.slice(0, Math.max(0, domVisibleCap.value))
+})
+let labelResizeObserver: ResizeObserver | null = null
+let lastLabelWidth = 0
+let fitRaf = 0
+
+function scheduleDomFit(reset = false): void {
+  if (reset) domVisibleCap.value = null
+  if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return
+  if (fitRaf) cancelAnimationFrame(fitRaf)
+  fitRaf = requestAnimationFrame(() => {
+    fitRaf = 0
+    const wrap = rootEl.value
+    const label = wrap?.closest('.capsule-label') as HTMLElement | null
+    if (!wrap || !label) return
+    const lr = label.getBoundingClientRect()
+    if (lr.width < 12) return
+    const segs = Array.from(wrap.querySelectorAll<HTMLElement>('.tel-seg'))
+    if (!segs.length) return
+    const labelStyle = getComputedStyle(label)
+    const padRight = parseFloat(labelStyle.paddingRight) || 0
+    const borderRight = parseFloat(labelStyle.borderRightWidth) || 0
+    const limitRight = lr.right - padRight - borderRight + 0.5
+    let fitCount = segs.length
+    for (let i = 0; i < segs.length; i++) {
+      if (segs[i].getBoundingClientRect().right > limitRight) {
+        fitCount = i
+        break
+      }
+    }
+    if (fitCount < segs.length) {
+      domVisibleCap.value = fitCount
+    }
+  })
+}
+
+onMounted(() => {
+  scheduleDomFit(true)
+  const label = rootEl.value?.closest('.capsule-label') as HTMLElement | null
+  if (label && typeof ResizeObserver !== 'undefined') {
+    lastLabelWidth = Math.round(label.getBoundingClientRect().width)
+    labelResizeObserver = new ResizeObserver(() => {
+      const nextW = Math.round(label.getBoundingClientRect().width)
+      if (Math.abs(nextW - lastLabelWidth) >= 2) {
+        const grew = nextW > lastLabelWidth
+        lastLabelWidth = nextW
+        scheduleDomFit(grew)
+      }
+    })
+    labelResizeObserver.observe(label)
+  }
+})
+
+watch(
+  () => [props.readout.segments.map(s => `${s.metric}:${s.prefix}:${s.value}`).join('|'), props.styleMode],
+  () => {
+    domVisibleCap.value = null
+    void nextTick(() => scheduleDomFit(false))
+  }
+)
 const pulseGridRefs = new Map<PercentMetric, HTMLElement>()
 const pulseTweens = new Map<PercentMetric, gsap.core.Tween>()
 const lastPulseSig = new Map<PercentMetric, string>()
@@ -343,6 +408,10 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  if (fitRaf) cancelAnimationFrame(fitRaf)
+  fitRaf = 0
+  labelResizeObserver?.disconnect()
+  labelResizeObserver = null
   gsap.killTweensOf(animated)
   for (const metric of PERCENT_METRICS) {
     killMetricPulse(metric)
@@ -353,8 +422,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <span ref="rootEl" class="telemetry-readout-wrap" :class="[`style-${styleMode}`, { 'is-dense': readout.metricCount >= 4, 'is-reduced': reduced }]">
-    <template v-for="(seg, idx) in readout.segments" :key="seg.metric || `net-${idx}`">
+  <span
+    ref="rootEl"
+    class="telemetry-readout-wrap"
+    :class="[`style-${styleMode}`, { 'is-dense': visibleSegments.length >= 4, 'is-reduced': reduced, 'is-empty': visibleSegments.length === 0 }]"
+  >
+    <template v-for="(seg, idx) in visibleSegments" :key="seg.metric || `net-${idx}`">
       <i v-if="idx > 0" class="tel-sep">·</i>
       <span
         class="tel-seg"

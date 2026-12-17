@@ -202,6 +202,104 @@ test('系统舱宽度契约：全部变体锁宽且不超过展开态内宽，me
   // 窄可用宽度下强制夹紧到 min(展开内壳, 可用宽度 - 24)。
   assert.equal(metrics.systemBayLockedWidth('standard', 1, 0, 360), 312)
   assert.equal(metrics.systemBayLockedWidth('mecha', 1.25, 0, 1920), 630)
+
+  // A 档紧凑工作台契约：展开基准 556px（内壳 532px），收起态按变体锁宽（standard=488px、带徽标宽字体变体 <= 530px，全员严格 <= 532px 且偶数对齐）。
+  assert.equal(metrics.DESK_EXPANDED_BASE_WIDTH, 556)
+  assert.equal(metrics.DESK_SYSTEM_BAY_MAIN_LOCK, 398)
+  assert.equal(metrics.DESK_SYSTEM_BAY_BAY_WIDTH, 89)
+  assert.equal(metrics.DESK_SYSTEM_BAY_WIDTH, 90)
+  assert.equal(metrics.systemBayExpandedInner(1, 1920, true), 532)
+  assert.equal(metrics.systemBayLockedWidth('standard', 1, 0, 1920, true), 488)
+  assert.equal(metrics.systemBayLockedWidth('telemetry', 1, 0, 1920, true), 500)
+  assert.equal(metrics.systemBayLockedWidth('mecha', 1, 0, 1920, true), 526)
+  assert.equal(metrics.systemBayLockedWidth('pixel', 1, 0, 1920, true), 530)
+  assert.equal(metrics.systemBayLockedWidth('blueprint', 1, 0, 1920, true), 530)
+  assert.equal(metrics.systemBayLockedWidth('neon', 1, 0, 1920, true), 530)
+  for (const v of variants) {
+    for (const scale of [0.75, 0.9, 1.0, 1.15, 1.25]) {
+      const inner = metrics.systemBayExpandedInner(scale, 1920, true)
+      const w = metrics.systemBayLockedWidth(v, scale, 0, 1920, true)
+      assert.equal(w % 2, 0, `desk[${v}]@${scale} 锁宽必须为偶数`)
+      assert.ok(w <= inner, `desk[${v}]@${scale} 锁宽 ${w} 不得超过展开内壳 ${inner}`)
+    }
+  }
+})
+
+test('收起态遥测按剩余像素整项裁剪：绝不半字腰斩且保留优先级靠前完整项', () => {
+  const tr = loadTs('../src/features/island/telemetryReadout.ts')
+  const readout = tr.buildTelemetryReadout(
+    {
+      netState: 'ready',
+      downBps: 128 * 1024,
+      upBps: 42 * 1024,
+      cpuPercent: 28,
+      gpuPercent: 12,
+      memoryPercent: 52
+    },
+    { telemetryMode: 'always', telemetryNet: true, telemetryCpu: true, telemetryGpu: true, telemetryMemory: true }
+  )
+  assert.equal(readout.segments.length, 4)
+
+  // 充裕宽度下完整保留全部 4 项
+  const wide = tr.fitTelemetryReadout(readout, {
+    capsuleWidth: 440,
+    variant: 'standard',
+    styleMode: 'bar',
+    hasSystemBay: true,
+    hasClock: true
+  })
+  assert.equal(wide.segments.length, 4)
+
+  // 中等拥挤（如 03c 带时钟 + Orca 机器人 + Orca 环）整项裁剪为 2 或 3 项，绝不产生半截文案或尾部悬空分隔符
+  const mid = tr.fitTelemetryReadout(readout, {
+    capsuleWidth: 398,
+    variant: 'standard',
+    styleMode: 'bar',
+    hasSystemBay: true,
+    hasClock: true,
+    hasOrcaBot: true,
+    hasOrcaRing: true
+  })
+  assert.ok(mid.segments.length >= 2 && mid.segments.length <= 4, `中等拥挤应完整保留 2~4 项，实得 ${mid.segments.length}`)
+  assert.ok(!mid.text.endsWith('·') && !mid.text.endsWith('· '), '整项裁剪后不得残留尾部 · 分隔符')
+
+  // 03b 极限并发（声波 + 徽标 + 时钟 + wx + Orca + 站点 + Orca环 + 双键鼠 + 系统舱）：
+  // 特色宽字体变体按宽度精确收敛为 1 项完整指标（↓ 128K），绝不把第 2 项硬塞进溢出区半字裁切
+  for (const [variant, mainW] of [['standard', 398], ['telemetry', 410], ['mecha', 436], ['pixel', 440], ['blueprint', 440], ['neon', 440]]) {
+    const fitted = tr.fitTelemetryReadout(readout, {
+      capsuleWidth: mainW,
+      variant,
+      styleMode: 'bar',
+      compactBarHidden: true,
+      hasSystemBay: true,
+      hasClock: true,
+      hasEq: true,
+      hasWechat: true,
+      hasOrcaBot: true,
+      hasSiteChip: true,
+      siteChipDomainLen: 5,
+      siteChipTargetLen: 1,
+      hasOrcaRing: true,
+      peripheralBadgeCount: 2
+    })
+    assert.equal(fitted.segments.length, 1, `${variant}(${mainW}px) 极限并发应整项收敛为 1 项，实得 ${fitted.segments.length}`)
+    assert.equal(fitted.segments[0].metric, 'net')
+    assert.equal(fitted.ariaText, readout.ariaText, '完整无障碍朗读文本应保留全部指标')
+  }
+
+  // 极窄空间且允许 minVisible=0 时优雅隐藏全部遥测项只留时钟
+  const tiny = tr.fitTelemetryReadout(readout, {
+    capsuleWidth: 160,
+    variant: 'neon',
+    styleMode: 'bar',
+    hasSystemBay: true,
+    hasClock: true,
+    hasOrcaRing: true,
+    peripheralBadgeCount: 2,
+    minVisible: 0
+  })
+  assert.equal(tiny.segments.length, 0)
+  assert.equal(tiny.text, '')
 })
 
 test('时间与日期文案：24 小时制时钟、M月D日 星期X', () => {
@@ -615,6 +713,7 @@ test('TrayDrawer：时间/输入法/托盘网格/标题行提示/隐藏区/勿�
     refreshDnd() { calls.push('refreshDnd') },
     toggleHiddenTray() { bay.hiddenOpen = !bay.hiddenOpen; calls.push(['toggleHidden', bay.hiddenOpen]) },
     invokeTray(id) { calls.push(['invoke', id]) },
+    openTrayContextMenu(id) { calls.push(['contextMenu', id]) },
     openNotifyItem(id) { calls.push(['open', id]) },
     dismissNotifyItem(id) { calls.push(['dismiss', id]) },
     clearAllNotifyItems() { calls.push('clearAll') },
@@ -630,6 +729,8 @@ test('TrayDrawer：时间/输入法/托盘网格/标题行提示/隐藏区/勿�
   }, {
     window: windowMock,
     document: documentMock,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
     setInterval: timers.setInterval,
     clearInterval: timers.clearInterval,
   })
@@ -685,14 +786,31 @@ test('TrayDrawer：时间/输入法/托盘网格/标题行提示/隐藏区/勿�
     await settle()
     assert.equal(caption(), '')
 
-    // 点击托盘项调用 invoke_tray_item；⋯ 展开 / 收起隐藏溢出区。
+    // 点击托盘项调用 invoke_tray_item；右键先关闭抽屉再延迟呼出原生右键菜单；⋯ 展开 / 收起隐藏溢出区。
     tiles()[2].props.onClick()
     assert.deepEqual(calls.find(c => Array.isArray(c) && c[0] === 'invoke'), ['invoke', 'sys:network'])
+    let ctxPrevented = false
+    const closeBeforeCtx = calls.filter(c => c === 'close').length
+    tiles()[0].props.onContextmenu({ preventDefault() { ctxPrevented = true } })
+    assert.equal(ctxPrevented, true, '右键托盘图标必须阻止默认浏览器菜单')
+    assert.equal(calls.filter(c => c === 'close').length, closeBeforeCtx + 1, '右键先关闭置顶抽屉让出焦点')
+    assert.equal(calls.filter(c => Array.isArray(c) && c[0] === 'contextMenu').length, 0, '40ms 焦点让出等待之前不立即发送右键')
+    timers.advance(40)
+    assert.deepEqual(calls.find(c => Array.isArray(c) && c[0] === 'contextMenu'), ['contextMenu', 'tray:v:1'])
+
     byClass('sb-more-btn')[0].props.onClick()
     await settle()
     assert.deepEqual(calls.find(c => Array.isArray(c) && c[0] === 'toggleHidden'), ['toggleHidden', true])
-    assert.equal(nodes().filter(n => hasClass(n, 'sb-tile-sm')).length, 1)
+    const hiddenTiles = nodes().filter(n => hasClass(n, 'sb-tile-sm'))
+    assert.equal(hiddenTiles.length, 1)
     assert.ok(classOf(byClass('sb-hidden-wrap')[0]).includes('open'))
+    hiddenTiles[0].props.onContextmenu({ preventDefault() {} })
+    timers.advance(40)
+    assert.deepEqual(
+      calls.filter(c => Array.isArray(c) && c[0] === 'contextMenu'),
+      [['contextMenu', 'tray:v:1'], ['contextMenu', 'tray:h:1']],
+      '隐藏溢出区托盘项同样支持右键原生菜单'
+    )
     byClass('sb-more-btn')[0].props.onClick()
     await settle()
 
@@ -738,16 +856,17 @@ test('TrayDrawer：时间/输入法/托盘网格/标题行提示/隐藏区/勿�
     assert.ok(calls.includes('requestAccess'))
     assert.equal(byClass('sb-tray-caption').length, 1)
 
-    // Esc 与点击抽屉外部关闭。
+    // Esc 与点击抽屉外部关闭（前文右键测试已调用 2 次 close）。
+    const closeBeforeDismiss = calls.filter(c => c === 'close').length
     assert.ok(typeof winListeners.keydown === 'function')
     winListeners.keydown({ key: 'Escape', preventDefault() {} })
-    assert.equal(calls.filter(c => c === 'close').length, 1)
+    assert.equal(calls.filter(c => c === 'close').length, closeBeforeDismiss + 1)
     assert.ok(typeof docListeners.pointerdown === 'function')
     docListeners.pointerdown({ target: {} })
-    assert.equal(calls.filter(c => c === 'close').length, 2)
+    assert.equal(calls.filter(c => c === 'close').length, closeBeforeDismiss + 2)
     // 点击抽屉内部不关闭。
     docListeners.pointerdown({ target: byClass('sb-drawer')[0] })
-    assert.equal(calls.filter(c => c === 'close').length, 2)
+    assert.equal(calls.filter(c => c === 'close').length, closeBeforeDismiss + 2)
   } finally {
     app.unmount()
   }
@@ -809,7 +928,7 @@ test('systemBayStore：ensureSystemBayReady 先注册 toast 监听再 resolve；
 
 /* ============================ IslandCapsuleBar 渲染（P0-6） ============================ */
 
-test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复左侧原时间；开启时时间收口到系统舱（P0-6）', async () => {
+test('IslandCapsuleBar：右侧 3 紧凑图标（中/英 + 托盘 + 铃铛）、左侧时钟悬停隔离与关遥测保底显示', async () => {
   const bayState = reactive({
     bellPulse: 0,
     clockText: '09:41',
@@ -818,12 +937,13 @@ test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复�
   })
   const storeState = reactive({ settings: { theme: 'midnight' }, ui: { showSystemBay: true, panel: null, islandReducedMotion: false } })
   const Null = { name: 'Null', render() { return null } }
+  let drawerToggles = 0
   const bayMock = {
     ensureSystemBayReady() {},
     systemBay: bayState,
     toggleImeMode() {},
   }
-  const storeMock = { state: storeState, toggleTrayDrawer() {} }
+  const storeMock = { state: storeState, toggleTrayDrawer() { drawerToggles += 1 } }
   const Bar = compileSfc('../src/features/island/components/IslandCapsuleBar.vue', 'island-capsule-bar', {
     '@/components/GsapPresence.vue': { default: Null },
     '@/components/Icon.vue': { default: Null },
@@ -833,6 +953,7 @@ test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复�
     '../CapsuleMorphGlyph.vue': { default: Null },
     '../OrcaAccountRing.vue': { default: Null },
     '../TelemetryCapsuleReadout.vue': { default: Null },
+    '../telemetryReadout': loadTs('../src/features/island/telemetryReadout.ts'),
     '../edgeProgress': { resolveEdgeProgressTheme: () => 'midnight' },
     './MorphIconSwap.vue': { default: Null },
     './OdometerText.vue': { default: Null },
@@ -881,7 +1002,7 @@ test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复�
     capsuleWidth: 352,
     ...overrides,
   })
-  // 1) 开启系统舱：右侧渲染 .sb-divider + .sb-bay（时间/中英/铃铛），左侧不再显示原时间；悬停系统舱发出隔离事件，关闭或卸载时不残留悬停锁。
+  // 1) 开启系统舱：右侧渲染 .sb-divider + .sb-bay（中英 / 托盘 / 铃铛 3 钮），左侧时钟可点且悬停隔离，关闭或卸载时不残留悬停锁。
   const root = node('root')
   const telemetryProps = { capsuleStatus: { kind: 'telemetry', text: '', tooltip: '', ariaText: '' }, telemetryReadout: { metricCount: 1 }, telemetry: true }
   let bayHoverEnter = 0
@@ -889,7 +1010,7 @@ test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复�
   const barProps = reactive(baseProps({
     ...telemetryProps,
     systemBay: true,
-    clockText: '',
+    clockText: '09:41',
     onSystemBayHoverEnter: () => { bayHoverEnter += 1 },
     onSystemBayHoverLeave: () => { bayHoverLeave += 1 },
   }))
@@ -902,34 +1023,56 @@ test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复�
     assert.ok(sbBay)
     assert.equal(nodes().filter(n => hasClass(n, 'sb-bay')).length, 1)
     assert.equal(nodes().filter(n => hasClass(n, 'sb-divider')).length, 1)
-    assert.ok(textOf(nodes().find(n => hasClass(n, 'sb-time'))).includes('09:41'))
     assert.equal(nodes().find(n => hasClass(n, 'sb-ime')) !== undefined, true)
+    const sbTray = nodes().find(n => hasClass(n, 'sb-tray'))
+    assert.ok(sbTray, '右侧系统舱必须包含托盘图标按钮 .sb-tray')
     assert.equal(nodes().find(n => hasClass(n, 'sb-bell')) !== undefined, true)
-    assert.equal(nodes().find(n => hasClass(n, 'capsule-pinned-clock')), undefined)
+    const clock = nodes().find(n => hasClass(n, 'capsule-pinned-clock'))
+    assert.ok(clock && hasClass(clock, 'is-clickable'), '开启系统舱时左侧时钟可点击打开抽屉')
+    assert.equal(textOf(clock), '09:41')
+
+    // 点击托盘按钮与左侧时钟均触发 toggleTrayDrawer
+    sbTray.props.onClick({ stopPropagation() {} })
+    clock.props.onClick({ stopPropagation() {} })
+    assert.equal(drawerToggles, 2)
+
+    // 悬停左侧时钟同样触发悬停隔离，移开后释放
+    clock.props.onPointerenter({ stopPropagation() {} })
+    assert.equal(bayHoverEnter, 1)
+    clock.props.onPointerleave({ stopPropagation() {} })
+    assert.equal(bayHoverLeave, 1)
 
     // 悬停系统舱进入与离开：正确发出隔离事件
     sbBay.props.onPointerenter()
-    assert.equal(bayHoverEnter, 1)
+    assert.equal(bayHoverEnter, 2)
     sbBay.props.onPointerleave()
-    assert.equal(bayHoverLeave, 1)
+    assert.equal(bayHoverLeave, 2)
 
     // 停留在系统舱期间 systemBay 切为 false，必须自动补发 Leave 复位悬停占锁
     sbBay.props.onPointerenter()
-    assert.equal(bayHoverEnter, 2)
+    assert.equal(bayHoverEnter, 3)
     barProps.systemBay = false
     await settle()
-    assert.equal(bayHoverLeave, 2, 'systemBay 变为 false 时不得残留 hoveringQuickAction=true')
+    assert.equal(bayHoverLeave, 3, 'systemBay 变为 false 时不得残留 hoveringQuickAction=true')
 
-    // 停留在系统舱期间直接卸载组件，同样必须自动补发 Leave 复位
+    // 关遥测（idle 就绪态）下时钟依然保留显示，绝不丢失时间
     barProps.systemBay = true
+    barProps.telemetry = false
+    barProps.telemetryReadout = null
+    barProps.capsuleStatus = { kind: 'idle', text: '就绪', tooltip: '', ariaText: '就绪' }
     await settle()
-    nodes().find(n => hasClass(n, 'sb-bay')).props.onPointerenter()
-    assert.equal(bayHoverEnter, 3)
+    const idleClock = nodes().find(n => hasClass(n, 'capsule-pinned-clock'))
+    assert.ok(idleClock && textOf(idleClock) === '09:41', '关闭遥测时左侧时钟不得消失')
+    assert.ok(textOf(root).includes('就绪'))
+
+    // 停留在左侧时钟期间直接卸载组件，同样必须自动补发 Leave 复位
+    idleClock.props.onPointerenter({ stopPropagation() {} })
+    assert.equal(bayHoverEnter, 4)
   } finally {
     app.unmount()
   }
-  assert.equal(bayHoverLeave, 3, '组件卸载时不得残留 hoveringQuickAction=true')
-  // 2) 关闭系统舱（showSystemBay=false）：.sb-bay / .sb-divider 完全卸载，左侧原时间恢复显示。
+  assert.equal(bayHoverLeave, 4, '组件卸载时不得残留 hoveringQuickAction=true')
+  // 2) 关闭系统舱（showSystemBay=false）：.sb-bay / .sb-divider 完全卸载，左侧原时间保留显示且不带 is-clickable。
   const root2 = node('root')
   const app2 = renderer.createApp({ render: () => h(Bar, baseProps({ ...telemetryProps, systemBay: false, clockText: '09:41' })) })
   app2.mount(root2)
@@ -938,9 +1081,10 @@ test('IslandCapsuleBar：showSystemBay=false 时 .sb-bay 完全卸载并恢复�
     const nodes = () => descendants(root2)
     assert.equal(nodes().filter(n => hasClass(n, 'sb-bay')).length, 0, '关闭系统舱后 .sb-bay 必须完全卸载')
     assert.equal(nodes().filter(n => hasClass(n, 'sb-divider')).length, 0)
-    assert.equal(nodes().filter(n => hasClass(n, 'sb-time')).length, 0)
+    assert.equal(nodes().filter(n => hasClass(n, 'sb-tray')).length, 0)
     const clock = nodes().find(n => hasClass(n, 'capsule-pinned-clock'))
     assert.ok(clock, '关闭系统舱后恢复左侧原时间')
+    assert.equal(hasClass(clock, 'is-clickable'), false, '关闭系统舱后左侧时钟不抢占点击')
     assert.equal(textOf(clock), '09:41')
   } finally {
     app2.unmount()
@@ -956,7 +1100,7 @@ test('源码红线：系统舱组件不叠加 ::after 浮层 Tooltip、不写重
   assert.ok(!/::after/.test(drawerStyle), '托盘图标严禁叠加 ::after 浮层 Tooltip')
   assert.ok(!/\s:title=|\stitle="/.test(drawerTemplate), '托盘项不得使用重复 title 属性')
   const bar = read('../src/features/island/components/IslandCapsuleBar.vue')
-  assert.ok(bar.includes('sb-bell') && bar.includes('has-unread') && bar.includes('sb-ime'))
+  assert.ok(bar.includes('sb-bell') && bar.includes('has-unread') && bar.includes('sb-ime') && bar.includes('sb-tray'))
   assert.ok(bar.includes('toggleTrayDrawer') && bar.includes('toggleImeMode'))
   // 变量名不再遮蔽：store 别名 systemBayState，prop systemBay 保持布尔。
   assert.ok(bar.includes('systemBay as systemBayState'))

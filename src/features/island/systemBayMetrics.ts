@@ -10,11 +10,21 @@ export const SYSTEM_BAY_BAY_WIDTH = 135
 export const SYSTEM_BAY_DIVIDER_WIDTH = 1
 export const SYSTEM_BAY_WIDTH = SYSTEM_BAY_DIVIDER_WIDTH + SYSTEM_BAY_BAY_WIDTH
 
-/** Obsidian Desk（深/浅两套基础主题）：收起态锁宽 664px = 主区 590 + 分隔 1 + 系统舱 73（时钟移回胶囊左侧，舱内仅保留中/英印章与铃铛）。 */
-export const DESK_EXPANDED_BASE_WIDTH = 744
-export const DESK_SYSTEM_BAY_BAY_WIDTH = 73
+/** 全主题紧凑工作台（A 档）：展开基准 556px（内壳 532px）；收起态按变体锁宽，standard 488px、特色带徽标/宽字体变体 <= 530px（均严格 <= 532px）。 */
+export const DESK_EXPANDED_BASE_WIDTH = 556
+export const DESK_SYSTEM_BAY_BAY_WIDTH = 89
 export const DESK_SYSTEM_BAY_WIDTH = SYSTEM_BAY_DIVIDER_WIDTH + DESK_SYSTEM_BAY_BAY_WIDTH
-export const DESK_SYSTEM_BAY_MAIN_LOCK = 590
+export const DESK_SYSTEM_BAY_MAIN_LOCK = 398
+
+/** A 档工作台分变体收起态主区锁宽（scale=1 逻辑像素，加上 90px 系统舱后总宽 488~530px 均 <= 532px 展开内壳）。 */
+export const DESK_SYSTEM_BAY_MAIN_LOCK_BY_VARIANT: Readonly<Record<string, number>> = {
+  standard: DESK_SYSTEM_BAY_MAIN_LOCK,
+  telemetry: 410,
+  mecha: 436,
+  pixel: 440,
+  blueprint: 440,
+  neon: 440
+}
 
 /** 各变体收起态主区（左侧灵动内容）锁定宽度（scale=1 时的逻辑像素）。 */
 export const SYSTEM_BAY_MAIN_LOCK: Readonly<Record<string, number>> = {
@@ -73,7 +83,7 @@ export function systemBayLockedWidth(
   desk = false
 ): number {
   const lock = desk
-    ? DESK_SYSTEM_BAY_MAIN_LOCK
+    ? (DESK_SYSTEM_BAY_MAIN_LOCK_BY_VARIANT[variant] ?? DESK_SYSTEM_BAY_MAIN_LOCK)
     : (SYSTEM_BAY_MAIN_LOCK[variant] ?? SYSTEM_BAY_MAIN_LOCK.standard)
   const s = normalizeScale(scale)
   const base = Math.round(lock * s) + systemBayWidthFor(s, desk)
