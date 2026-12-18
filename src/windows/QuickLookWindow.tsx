@@ -606,7 +606,7 @@ export function QuickLookWindow() {
   return (
     <HubMotionConfig>
       <main className="ql-window-root relative flex flex-col w-screen h-screen overflow-hidden bg-transparent text-ink p-1.5 box-border">
-        <LiquidAmbientBackdrop intensity="vivid" />
+        <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
         <LiquidSurface
           variant="shell"
           className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-[18px] overflow-hidden"

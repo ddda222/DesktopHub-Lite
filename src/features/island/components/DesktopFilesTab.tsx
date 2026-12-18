@@ -327,14 +327,14 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             )}
           </div>
 
-          <span className="df-count flex-none font-mono text-2xs text-ink-3 tabular-nums" title={`桌面条目：${countText}`}>
+          <span className="df-count lg-glass-chip inline-flex h-7 flex-none items-center rounded-tile px-2 font-mono text-2xs text-ink-2 tabular-nums" title={`桌面条目：${countText}`}>
             {countText}
           </span>
 
           <div className="df-view-toggle lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5" role="group" aria-label="桌面文件视图切换">
             <button
               type="button"
-              className={`df-view-btn inline-flex h-[22px] w-[24px] items-center justify-center rounded-chip transition-colors ${viewMode === 'list' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}`}
+              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'list' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
@@ -342,7 +342,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </button>
             <button
               type="button"
-              className={`df-view-btn inline-flex h-[22px] w-[24px] items-center justify-center rounded-chip transition-colors ${viewMode === 'grid' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}`}
+              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'grid' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}`}
               aria-pressed={viewMode === 'grid'}
               onClick={() => setViewMode('grid')}
             >
@@ -413,15 +413,16 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           </LiquidSurface>
         ) : (
           <ul
-            className={`df-list scroll-y m-0 min-h-0 flex-1 list-none overflow-y-auto p-0 ${viewMode === 'grid' ? 'is-grid grid grid-cols-3 gap-1.5' : 'flex flex-col gap-0.5'}`}
+            className={`df-list scroll-y m-0 min-h-0 flex-1 list-none overflow-y-auto p-0.5 ${viewMode === 'grid' ? 'is-grid grid grid-cols-3 gap-1.5' : 'flex flex-col gap-0.5'}`}
             aria-label={viewMode === 'grid' ? '桌面临时文件网格' : '桌面临时文件列表'}
           >
             {filteredFiles.map((item) => {
               const htmlFile = isHtmlDesktopFile(item)
+              const isGrid = viewMode === 'grid'
               const itemClasses = [
-                'df-item lg-glass-card group relative flex cursor-pointer items-center gap-2 rounded-tile px-2 py-1.5 text-ink transition-colors hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+                'df-item lg-glass-card group relative flex cursor-pointer rounded-tile text-ink transition-colors hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+                isGrid ? 'is-grid-card flex-col items-stretch gap-1.5 p-2' : 'items-center gap-2 px-2 py-1.5',
                 item.isDir ? 'is-dir' : '',
-                viewMode === 'grid' ? 'is-grid-card flex-col items-start p-2.5' : '',
                 htmlFile ? 'is-html' : ''
               ]
                 .filter(Boolean)
@@ -450,24 +451,24 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                   }}
                 >
                   <span
-                    className={`df-item-badge lg-glass-chip kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-7 w-7 flex-none flex-col items-center justify-center rounded-chip text-ink-2`}
+                    className={`df-item-badge lg-glass-chip kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex flex-none items-center justify-center rounded-chip text-ink-2 ${isGrid ? 'h-11 w-full flex-row gap-1.5' : 'h-7 w-7 flex-col'}`}
                   >
-                    <Icon name={iconForItem(item)} size={viewMode === 'grid' ? 16 : 14} />
-                    <span className="df-item-ext font-mono text-[8px] font-semibold uppercase leading-none">{badgeForItem(item)}</span>
+                    <Icon name={iconForItem(item)} size={isGrid ? 16 : 14} />
+                    <span className={`df-item-ext font-mono font-semibold uppercase leading-none ${isGrid ? 'text-[10px]' : 'text-[8px]'}`}>{badgeForItem(item)}</span>
                   </span>
 
-                  <div className="df-item-main flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div className={`df-item-main flex min-w-0 flex-1 flex-col gap-0.5 ${isGrid ? 'w-full' : ''}`}>
                     <span className="df-item-name truncate text-xs font-medium text-ink" title={item.name}>
                       {item.name}
                     </span>
-                    <span className="df-item-meta truncate font-mono text-2xs text-ink-3 tabular-nums">
+                    <span className="df-item-meta flex items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-2xs text-ink-3 tabular-nums">
                       <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatFileSize(item.size, item.isDir)}</span>
                     </span>
                   </div>
 
-                  <div className="df-item-actions flex flex-none items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
+                  <div className={`df-item-actions flex flex-none items-center gap-0.5 transition-opacity ${isGrid ? 'w-full justify-end border-t border-line/65 pt-1 opacity-[0.88] group-hover:opacity-100' : 'opacity-[0.72] group-hover:opacity-100 group-focus-within:opacity-100'}`} onClick={(e) => e.stopPropagation()}>
                     {htmlFile && (
                       <PressButton
                         pressPose={actionTapPose}

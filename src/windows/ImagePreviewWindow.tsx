@@ -183,7 +183,7 @@ export function ImagePreviewWindow() {
 
   return (
     <div className="imgprev-root relative flex flex-col w-screen h-screen bg-transparent text-ink p-1.5 box-border overflow-hidden">
-      <LiquidAmbientBackdrop intensity="vivid" />
+      <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
       <LiquidSurface
         variant="shell"
         className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-[18px] overflow-hidden"

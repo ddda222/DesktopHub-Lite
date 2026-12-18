@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import type { GlassCardProps } from './glass-card'
 import { GlassCard } from './glass-card'
 
@@ -10,6 +11,16 @@ const PRESETS: Record<'shell' | 'card' | 'pill', { tint: number; blur: number; d
   shell: { tint: 0.78, blur: 6, defaultRadius: 'rounded-[22px]' },
   card: { tint: 0.74, blur: 5, defaultRadius: 'rounded-[18px]' },
   pill: { tint: 0.68, blur: 5, defaultRadius: 'rounded-full' }
+}
+
+const BASE_OPTICS: GlassCardProps['optics'] = {
+  borderColor: '#ffffff',
+  borderAlpha: 0.72,
+  borderWidth: 1,
+  outlineColor: '#0f172a',
+  outlineAlpha: 0.08,
+  outlineWidth: 0.5,
+  saturation: 1.55
 }
 
 /**
@@ -27,20 +38,13 @@ export function LiquidSurface({
 }: LiquidSurfaceProps) {
   const preset = PRESETS[variant]
   const hasRadius = /(^|\s)!?rounded-/.test(className)
+  // 合并后的 optics 保持引用稳定，避免每次父级重渲染都让 GlassCard 重新计算光学参数
+  const mergedOptics = useMemo(() => ({ ...BASE_OPTICS, ...optics }), [optics])
   return (
     <GlassCard
       tint={tint ?? preset.tint}
       blur={blur ?? preset.blur}
-      optics={{
-        borderColor: '#ffffff',
-        borderAlpha: 0.72,
-        borderWidth: 1,
-        outlineColor: '#0f172a',
-        outlineAlpha: 0.08,
-        outlineWidth: 0.5,
-        saturation: 1.55,
-        ...optics
-      }}
+      optics={mergedOptics}
       className={`relative overflow-hidden ${hasRadius ? '' : preset.defaultRadius} ${className}`}
       {...rest}
     >

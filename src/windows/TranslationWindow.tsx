@@ -46,7 +46,7 @@ export function TranslationWindow() {
   return (
     <HubMotionConfig>
       <main className="translation-window scroll-y w-screen h-screen bg-transparent text-ink overflow-y-auto overflow-x-hidden relative p-2 box-border">
-        <LiquidAmbientBackdrop intensity="vivid" />
+        <LiquidAmbientBackdrop intensity="vivid" inset={8} radius={20} />
         <LiquidSurface variant="shell" className="relative z-10 min-h-full w-full rounded-[20px]">
           <TranslationPanel standalone />
         </LiquidSurface>

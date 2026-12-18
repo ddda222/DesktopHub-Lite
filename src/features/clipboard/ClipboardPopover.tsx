@@ -2012,7 +2012,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               {filteredClips.length > 0 ? (
                 <div
                   ref={listRef}
-                  className="scroll-y col-span-full max-h-[340px] min-h-0 overflow-y-auto flex flex-col"
+                  className="clip-list scroll-y col-span-full max-h-[340px] min-h-0 overflow-y-auto flex flex-col"
                   role="group"
                   aria-label="剪贴板记录"
                   onScroll={onListScroll}
@@ -2645,7 +2645,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
           {filteredSnippets.length > 0 ? (
             <div
               ref={snippetListRef}
-              className="scroll-y col-span-full max-h-[340px] min-h-0 overflow-y-auto flex flex-col"
+              className="clip-list scroll-y col-span-full max-h-[340px] min-h-0 overflow-y-auto flex flex-col"
               role="group"
               aria-label="常用短语列表"
             >

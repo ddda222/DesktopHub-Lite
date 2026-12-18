@@ -24,17 +24,30 @@ export function DesktopGlassBackdrop({
   className = ''
 }: DesktopGlassBackdropProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
+  const hasFrameRef = useRef(false)
   const [hasFrame, setHasFrame] = useState(false)
+
+  const markFrame = (next: boolean) => {
+    if (hasFrameRef.current === next) return
+    hasFrameRef.current = next
+    setHasFrame(next)
+  }
 
   useEffect(() => {
     if (!enabled) {
-      setHasFrame(false)
+      if (hasFrameRef.current) {
+        hasFrameRef.current = false
+        setHasFrame(false)
+      }
       return
     }
     let cancelled = false
     let timer: number | null = null
     let inFlight = false
     let forceNext = true
+    // 复用帧缓冲，避免每 200ms 分配一份整帧 Uint8ClampedArray / ImageData 引起 GC 抖动
+    let scratch: Uint8ClampedArray<ArrayBuffer> | null = null
 
     const syncCanvasRect = (): DOMRect | null => {
       const canvas = canvasRef.current
@@ -42,11 +55,13 @@ export function DesktopGlassBackdrop({
       const host = document.querySelector<HTMLElement>('.island')
       if (!host || host.classList.contains('tucked')) {
         canvas.style.opacity = '0'
+        markFrame(false)
         return null
       }
       const rect = host.getBoundingClientRect()
       if (rect.width < 12 || rect.height < 12) {
         canvas.style.opacity = '0'
+        markFrame(false)
         return null
       }
       canvas.style.left = `${rect.left}px`
@@ -61,6 +76,11 @@ export function DesktopGlassBackdrop({
       try {
         await invoke<boolean>('set_crystal_backdrop_capture', { enabled: true })
       } catch {
+        return
+      }
+      if (cancelled) {
+        // 启动请求返回前组件已卸载/停用：立即关掉原生抓帧，避免残留开启
+        void invoke<boolean>('set_crystal_backdrop_capture', { enabled: false }).catch(() => {})
         return
       }
 
@@ -104,12 +124,16 @@ export function DesktopGlassBackdrop({
             canvas.width = width
             canvas.height = height
           }
-          const ctx = canvas.getContext('2d')
+          const ctx = ctxRef.current ?? (ctxRef.current = canvas.getContext('2d'))
           if (!ctx) return
-          const rgba = new Uint8ClampedArray(bytes.subarray(HEADER_BYTES, expected))
-          ctx.putImageData(new ImageData(rgba, width, height), 0, 0)
+          const pixelBytes = width * height * 4
+          if (!scratch || scratch.length !== pixelBytes) {
+            scratch = new Uint8ClampedArray(pixelBytes)
+          }
+          scratch.set(bytes.subarray(HEADER_BYTES, expected))
+          ctx.putImageData(new ImageData(scratch, width, height), 0, 0)
           canvas.style.opacity = '1'
-          if (!cancelled) setHasFrame(true)
+          if (!cancelled) markFrame(true)
         } catch {
           // 忽略偶发抓帧失败，保留上一帧
         } finally {
@@ -130,6 +154,8 @@ export function DesktopGlassBackdrop({
       if (timer !== null) window.clearInterval(timer)
       void invoke<boolean>('set_crystal_backdrop_capture', { enabled: false }).catch(() => {})
     }
+    // markFrame 仅操作 ref 与稳定 setState，无需进入依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, intervalMs])
 
   return (

@@ -3,6 +3,10 @@ import type { CSSProperties } from 'react'
 export interface LiquidAmbientBackdropProps {
   /** Subtle ambient intensity: 'soft' for settings/popups, 'vivid' for media/preview/sticky */
   intensity?: 'soft' | 'vivid'
+  /** 与内层玻璃面板对齐的内缩（px）：窗口自带透明留白时只铺在面板范围内，保留圆角外的透明 */
+  inset?: number
+  /** 与内层玻璃面板一致的圆角（px） */
+  radius?: number
   className?: string
   style?: CSSProperties
 }
@@ -14,6 +18,8 @@ export interface LiquidAmbientBackdropProps {
  */
 export function LiquidAmbientBackdrop({
   intensity = 'soft',
+  inset = 0,
+  radius = 0,
   className = '',
   style
 }: LiquidAmbientBackdropProps) {
@@ -22,7 +28,13 @@ export function LiquidAmbientBackdrop({
     <div
       aria-hidden="true"
       className={`pointer-events-none fixed inset-0 overflow-hidden select-none ${className}`}
-      style={{ zIndex: 0, opacity, ...style }}
+      style={{
+        zIndex: 0,
+        opacity,
+        ...(inset > 0 ? { inset: `${inset}px` } : null),
+        ...(radius > 0 ? { borderRadius: `${radius}px` } : null),
+        ...style
+      }}
     >
       <div
         className="absolute inset-0"
