@@ -2656,8 +2656,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   <div
                     key={snippet.id}
                     className={[
-                      'group shrink-0 flex items-center gap-2 min-h-[44px] py-[7px] px-1.5 border-b border-line last:border-b-0 rounded-[8px] transition-colors duration-[var(--dur-fast)]',
-                      isActive ? 'bg-accent-weak' : 'hover:bg-[var(--hover)]'
+                      'lg-glass-card my-0.5 group shrink-0 flex items-center gap-2 min-h-[44px] py-[7px] px-2 rounded-[10px] transition-colors duration-[var(--dur-fast)]',
+                      isActive ? 'bg-accent-weak/85' : 'hover:bg-white/80'
                     ].join(' ')}
                     data-index={index}
                     onMouseEnter={() =>
