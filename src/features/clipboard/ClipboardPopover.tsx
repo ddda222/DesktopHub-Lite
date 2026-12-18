@@ -1383,11 +1383,9 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     <div
       data-glass-host=""
       className={[
-        'pop clipboard-pop lg-glass-panel relative overflow-hidden w-[min(600px,calc(100vw-32px))] max-h-[min(560px,calc(100vh-110px))] p-3.5 rounded-pop shadow-pop text-ink',
+        'pop clipboard-pop lg-glass-panel relative overflow-hidden w-full max-w-[600px] min-w-0 max-h-[min(560px,calc(100vh-110px))] p-3.5 rounded-pop shadow-pop text-ink',
         showingList
-          ? isHistoryView
-            ? 'grid grid-cols-[184px_minmax(0,1fr)] items-center gap-x-2 gap-y-2.5'
-            : 'grid grid-cols-[184px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5'
+          ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5'
           : 'flex flex-col gap-2.5'
       ].join(' ')}
       role="dialog"
@@ -1456,7 +1454,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       {/* 搜索与主动作栏 */}
       {showingList && (
         <header className="contents">
-          <div className="col-start-1 row-start-2 lg-glass-chip flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-[9px] focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/20">
+          <div className="col-start-1 row-start-2 min-w-0 lg-glass-chip flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-[9px] focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/20">
             <Icon className="shrink-0 text-ink-3" name="search" size={14} />
             <input
               ref={searchRef}
@@ -1501,7 +1499,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
           {!isHistoryView && (
             <button
-              className="col-start-3 row-start-2 inline-flex items-center justify-center gap-1 h-[30px] px-2.5 rounded-chip bg-accent text-accent-text border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] hover:bg-accent-hover cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              className="col-start-2 row-start-2 inline-flex items-center justify-center gap-1 h-[30px] px-2.5 rounded-chip bg-accent text-accent-text border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] hover:bg-accent-hover cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
               type="button"
               aria-label="新建常用短语"
               onClick={openCreateSnippet}
@@ -1517,7 +1515,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       {isHistoryView ? (
         <>
           {!detailClip && (
-            <div className="col-start-2 row-start-2 min-w-0 flex items-center gap-1.5">
+            <div className="col-span-full row-start-3 min-w-0 flex items-center gap-1.5">
               <div
                 className="chips flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
                 role="group"
@@ -2577,7 +2575,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       ) : (
         /* ==================== 分支二：常用短语列表视图 ==================== */
         <>
-          <div className="col-start-2 row-start-2 min-w-0 flex items-center gap-1.5">
+          <div className="col-span-full row-start-3 min-w-0 flex items-center gap-1.5">
             <div
               className="chips flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
               role="group"

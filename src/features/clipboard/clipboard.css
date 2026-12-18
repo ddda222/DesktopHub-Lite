@@ -25,7 +25,7 @@
 
 /* 灵动岛固定 420px 高度的面板内，给底部快捷键提示留出完整空间，列表自身滚动 */
 .island .fixed-search .feature-pane .clipboard-pop .clip-list {
-  max-height: 256px;
+  max-height: 228px;
 }
 
 /* AI 解读加载态状态圆点 */

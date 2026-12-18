@@ -544,7 +544,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         <div className="mixer-title-wrap inline-flex items-center gap-2 font-semibold text-[13px] tracking-[0.01em] text-ink">
           <span>应用声音</span>
         </div>
-        <div className="mixer-heading-actions inline-flex items-center gap-0.5">
+        <div className="mixer-heading-actions inline-flex items-center gap-1">
           <button
             type="button"
             className={`${headingBtnCls} manage-btn ${
