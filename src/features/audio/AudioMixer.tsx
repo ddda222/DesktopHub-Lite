@@ -675,7 +675,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               key={dev.id}
               pressPose={buttonTap}
               type="button"
-              className={`device-chip inline-flex items-center gap-1.5 max-w-full h-[26px] px-2.5 border-0 rounded-tile text-sm cursor-pointer transition-[background-color,color,box-shadow,transform] duration-[var(--dur-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed ${
+              className={`device-chip inline-flex shrink-0 items-center gap-1.5 max-w-full h-[26px] px-2.5 border-0 rounded-tile text-sm cursor-pointer transition-[background-color,color,box-shadow,transform] duration-[var(--dur-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed ${
                 dev.isDefault
                   ? 'active lg-glass-chip bg-white/85 text-ink font-semibold'
                   : 'lg-glass-chip text-ink-2 font-medium hover:enabled:bg-white/75 hover:enabled:text-ink'
