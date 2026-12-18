@@ -1,0 +1,159 @@
+/* files 模块辅助样式（布局/颜色/间距已迁入 TSX Tailwind 工具类） */
+
+@keyframes shelf-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes ql-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* QuickLook 独立阅读皮肤变量（浅色/深色阅读纸张切换） */
+.ql-stage {
+  --ql-bg: #fcfcfb;
+  --ql-surface: #f4f3ef;
+  --ql-surface-2: #eae8e1;
+  --ql-text: #1f2328;
+  --ql-text-2: #57606a;
+  --ql-text-3: #768390;
+  --ql-line: #e2e0d8;
+  --ql-line-strong: #cfccc2;
+  --ql-accent: #1d4ed8;
+  --ql-accent-text: #ffffff;
+  --ql-accent-weak: rgba(29, 78, 216, 0.11);
+  --ql-hover: rgba(31, 35, 40, 0.05);
+  --ql-danger: #dc2626;
+  color-scheme: light;
+}
+
+.ql-stage[data-reader-theme='dark'] {
+  --ql-bg: #181a1f;
+  --ql-surface: #20242b;
+  --ql-surface-2: #292e37;
+  --ql-text: #e6edf3;
+  --ql-text-2: #a5b1be;
+  --ql-text-3: #788492;
+  --ql-line: #2e343e;
+  --ql-line-strong: #404856;
+  --ql-accent: #60a5fa;
+  --ql-accent-text: #0f172a;
+  --ql-accent-weak: rgba(96, 165, 250, 0.16);
+  --ql-hover: rgba(255, 255, 255, 0.06);
+  --ql-danger: #f87171;
+  color-scheme: dark;
+}
+
+/* 透明图片棋盘格底纹 */
+.ql-checkerboard {
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 128, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(128, 128, 128, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.08) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+/* Word (.docx) 与 Markdown 富文本阅读排版 */
+.ql-doc-paper {
+  line-height: 1.75;
+}
+
+.ql-doc-paper h1,
+.ql-doc-paper h2,
+.ql-doc-paper h3,
+.ql-doc-paper h4 {
+  margin: 1.1em 0 0.45em;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--ql-text);
+}
+
+.ql-doc-paper h1:first-child,
+.ql-doc-paper h2:first-child {
+  margin-top: 0;
+}
+
+.ql-doc-paper p {
+  margin: 0 0 0.75em;
+}
+
+.ql-doc-paper ul,
+.ql-doc-paper ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.5em;
+}
+
+.ql-doc-paper li {
+  margin-bottom: 0.3em;
+}
+
+.ql-doc-paper a {
+  color: var(--ql-accent);
+  text-decoration: underline;
+}
+
+.ql-doc-paper blockquote {
+  margin: 0.8em 0;
+  padding: 4px 12px;
+  border-left: 3px solid var(--ql-accent);
+  background: var(--ql-surface);
+  color: var(--ql-text-2);
+  border-radius: 0 6px 6px 0;
+}
+
+.ql-doc-paper code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--ql-surface);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.ql-doc-paper pre {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ql-line);
+  background: var(--ql-surface);
+  overflow-x: auto;
+}
+
+.ql-doc-paper pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.ql-doc-paper table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.9em 0;
+  font-size: 13px;
+}
+
+.ql-doc-paper th,
+.ql-doc-paper td {
+  padding: 8px;
+  border: 1px solid var(--ql-line-strong);
+  text-align: left;
+}
+
+.ql-doc-paper th {
+  background: var(--ql-surface);
+  font-weight: 600;
+}
+
+.ql-doc-paper img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}

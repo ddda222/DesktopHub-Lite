@@ -1,0 +1,158 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * DesktopHub Lite 设计令牌（单浅色主题 Light + Tailwind CSS v3 语义映射）
+ * 语义颜色、字体与圆角已同步映射至 tailwind.config.ts；
+ * 后续若需扩展深色或特色主题，只需新增 `:root[data-theme='<name>']` 覆盖下列 CSS 变量。
+ */
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* 字体与字号 */
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'PingFang SC',
+    'Microsoft YaHei UI', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+
+  /* 间距与圆角 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --r-bar: 14px;
+  --r-pop: 14px;
+  --r-card: 10px;
+  --r-tile: 8px;
+  --r-chip: 6px;
+
+  /* 动效曲线与节奏 */
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring-soft: linear(0, 0.42 13%, 0.84 26%, 1.028 45%, 0.994 67%, 1.003 84%, 1);
+  --ease-spring: linear(0, 0.35 8%, 0.95 20%, 1.12 30%, 1.03 42%, 0.98 55%, 1.005 70%, 1);
+  --stretch: 0.45;
+  --worm-lag: 45ms;
+  --seg-dur: 260ms;
+  --seg-ease: var(--ease-spring-soft);
+  --btn-press-transform: scale(0.98);
+  --btn-release-dur: 220ms;
+  --panel-enter-y: 4px;
+  --panel-enter-dur: 140ms;
+  --ease: var(--ease-out);
+
+  /* 层级 */
+  --z-bar: 30;
+  --z-pop: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+
+  /* 浅色表面层级（冷雾轻质感：凹槽 93.4% -> 主壳 96.4% -> 纯白浮卡 100%） */
+  --page-bg: oklch(93.8% 0.0035 258);
+  --stage-1: oklch(96.8% 0.0025 258);
+  --stage-2: oklch(92.4% 0.004 258);
+
+  --bar-bg: oklch(96.4% 0.0025 258 / 0.95);
+  --bar-border: oklch(89.2% 0.005 258);
+  --bar-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.85), 0 0 0 1px oklch(89.2% 0.005 258),
+    0 24px 48px #0000000e, 0 12px 24px #0000000a, 0 5px 12px #00000008, 0 2px 5px #00000005;
+
+  --surface: oklch(96.4% 0.0025 258);
+  --surface-2: oklch(100% 0 0);
+  --surface-3: oklch(92.2% 0.004 258);
+  --pane-surface: var(--surface);
+
+  --glass-backdrop: blur(22px) saturate(145%);
+  --surface-glass: oklch(96.4% 0.0025 258 / 0.95);
+  --well-bg: oklch(93.4% 0.0035 256);
+  --well-shadow: inset 0 1px 2px oklch(0% 0 0 / 0.045);
+  --card-shadow: 0 0 0 1px oklch(90.4% 0.0045 258), 0 8px 20px #00000007, 0 3px 8px #00000005,
+    0 1px 2.5px #00000004;
+  --tile-rest-bg: oklch(100% 0 0 / 0.78);
+  --tile-rest-shadow: 0 0 0 1px oklch(90.8% 0.004 258 / 0.85), 0 1px 2px rgba(15, 23, 42, 0.035);
+  --tile-surface: oklch(100% 0 0);
+  --tile-shadow: 0 0 0 1px oklch(90.4% 0.0045 258), 0 8px 20px #00000007, 0 3px 8px #00000005,
+    0 1px 2.5px #00000004;
+  --tile-hover-shadow: 0 0 0 1px oklch(88.2% 0.005 258), 0 4px 12px #00000009, 0 1.5px 3.5px #00000006;
+  --island-drop-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.85), 0 0 0 1px oklch(89.2% 0.005 258),
+    0 24px 48px #0000000e, 0 12px 24px #0000000a, 0 5px 12px #00000008, 0 2px 5px #00000005;
+
+  /* 交互态与文字 */
+  --hover: oklch(0% 0 0 / 0.042);
+  --active: oklch(0% 0 0 / 0.076);
+  --fill-1: color-mix(in oklch, var(--text) 4%, transparent);
+  --fill-2: color-mix(in oklch, var(--text) 7%, transparent);
+  --fill-3: color-mix(in oklch, var(--text) 11%, transparent);
+
+  --text: oklch(23.5% 0.006 258);
+  --text-2: oklch(45.5% 0.01 264);
+  --text-3: oklch(49.5% 0.01 264);
+
+  --line: oklch(90.6% 0.0045 258);
+  --line-strong: oklch(86.4% 0.006 258);
+
+  /* 语义强调色 */
+  --accent: oklch(54% 0.195 255);
+  --accent-hover: oklch(48.5% 0.195 255);
+  --accent-ink: oklch(44.5% 0.188 255.6);
+  --accent-weak: oklch(95.2% 0.022 252.9);
+  --accent-text: #ffffff;
+
+  --danger: oklch(50.5% 0.195 22);
+  --danger-weak: oklch(55% 0.19 24 / 0.11);
+  --danger-text: #ffffff;
+  --warning: oklch(50.5% 0.155 62);
+  --warning-weak: oklch(60% 0.16 68 / 0.12);
+  --success: #0b6e4f;
+  --success-weak: oklch(50.5% 0.115 162 / 0.11);
+  --wechat-brand: #058240;
+
+  /* 弹层与灵动岛材质 */
+  --pop-bg: oklch(96.4% 0.0025 258);
+  --pop-border: oklch(89.2% 0.005 258);
+  --pop-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.85), 0 0 0 1px oklch(89.2% 0.005 258),
+    0 24px 48px #0000000e, 0 12px 24px #0000000a, 0 5px 12px #00000008, 0 2px 5px #00000005;
+
+  --thumb-bg: oklch(94.2% 0.0035 258);
+  --island-rim: oklch(89.2% 0.005 258);
+  --island-top-sheen: oklch(100% 0 0 / 0.85);
+  --island-surface-grad: linear-gradient(180deg, oklch(100% 0 0 / 0.42) 0%, oklch(100% 0 0 / 0) 60%);
+  --island-hem-a: oklch(62.6% 0.205 254.9 / 0.12);
+  --island-hem-b: oklch(62.6% 0.205 254.9 / 0.36);
+  --seg-thumb-shadow: 0 0 0 1px oklch(90.4% 0.0045 258), 0 2px 6px #00000008, 0 1px 2px #00000005;
+  --switch-knob-shadow: 0 1px 2.5px oklch(0% 0 0 / 0.16);
+  --slider-knob-bg: #ffffff;
+}
+
+:root[data-reduced-motion='1'] *,
+:root[data-reduced-motion='1'] *::before,
+:root[data-reduced-motion='1'] *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-delay: 0ms !important;
+
+  /* Liquid Glass 光学材质令牌（全窗口统一玻璃质感） */
+  --glass-bg: rgba(255, 255, 255, 0.58);
+  --glass-bg-strong: rgba(255, 255, 255, 0.78);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.42);
+  --glass-border: rgba(255, 255, 255, 0.74);
+  --glass-outline: rgba(15, 23, 42, 0.08);
+  --glass-blur: 20px;
+  --glass-saturate: 165%;
+  --glass-rim-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), inset 0 -1px 0 rgba(15, 23, 42, 0.04), 0 12px 32px rgba(15, 23, 42, 0.09);
+  --glass-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 6px 20px rgba(15, 23, 42, 0.06);
+}

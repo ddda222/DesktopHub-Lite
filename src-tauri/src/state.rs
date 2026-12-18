@@ -1,0 +1,480 @@
+//! 跨窗口共享的界面状态。
+//!
+//! 每个 Tauri 窗口是独立 WebView，各自有独立的 JS 上下文，所以「当前打开哪个弹层」
+//! 「当前分类」「当前主题」这类状态不能放在 Vue store 里，必须由 Rust 持有并广播给所有窗口。
+
+use crate::desktop_features::IslandAppearance;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+pub const PANEL_APPLICATIONS: &str = "applications";
+pub const PANEL_CLIPBOARD: &str = "clipboard";
+pub const PANEL_TRANSLATION: &str = "translation";
+pub const PANEL_FILES: &str = "files";
+pub const PANEL_PACK: &str = "pack";
+pub const PANEL_ROUTING: &str = "routing";
+pub const PANEL_STICKY: &str = "sticky";
+pub const PANEL_CATEGORY: &str = "category";
+pub const PANEL_OVERFLOW: &str = "overflow";
+
+pub const THEME_DARK: &str = "dark";
+pub const THEME_LIGHT: &str = "light";
+pub const THEME_MIDNIGHT: &str = "midnight";
+pub const THEME_MECHA: &str = "mecha";
+pub const THEME_PIXEL: &str = "pixel";
+pub const THEME_BLUEPRINT: &str = "blueprint";
+pub const THEME_NEON: &str = "neon";
+pub const THEME_CRYSTAL: &str = "crystal";
+pub const THEME_INK: &str = "ink";
+pub const THEME_SYSTEM: &str = "system";
+
+pub fn valid_theme(theme: &str) -> bool {
+    matches!(
+        theme,
+        THEME_DARK
+            | THEME_LIGHT
+            | THEME_MIDNIGHT
+            | THEME_MECHA
+            | THEME_PIXEL
+            | THEME_BLUEPRINT
+            | THEME_NEON
+            | THEME_CRYSTAL
+            | THEME_INK
+            | THEME_SYSTEM
+    )
+}
+
+/// 将已下线的旧版主题平滑映射到明/暗基线主题，确保旧配置文件或旧备份仍可无损加载。
+pub fn normalize_theme(theme: &str) -> String {
+    match theme {
+        "liquid" | "liquid-glass" | "racing" => THEME_DARK.to_string(),
+        "scroll" => THEME_LIGHT.to_string(),
+        other if valid_theme(other) => other.to_string(),
+        _ => THEME_DARK.to_string(),
+    }
+}
+
+pub const CATEGORY_ALL: &str = "all";
+
+pub const ISLAND_SHAPE_FLOATING: &str = "floating";
+pub const ISLAND_SHAPE_NOTCH: &str = "notch";
+pub const ISLAND_SHAPE_SPLIT: &str = "split";
+
+pub fn valid_island_shape(shape: &str) -> bool {
+    matches!(
+        shape,
+        ISLAND_SHAPE_FLOATING | ISLAND_SHAPE_NOTCH | ISLAND_SHAPE_SPLIT
+    )
+}
+
+/// 兼容旧配置或异常字段，统一回退到默认悬浮胶囊形态。
+pub fn normalize_island_shape(shape: &str) -> String {
+    if valid_island_shape(shape) {
+        shape.to_string()
+    } else {
+        ISLAND_SHAPE_FLOATING.to_string()
+    }
+}
+
+fn default_island_shape() -> String {
+    ISLAND_SHAPE_FLOATING.to_string()
+}
+
+pub const ISLAND_NAV_LAYOUT_DOCK: &str = "dock";
+pub const ISLAND_NAV_LAYOUT_DUAL: &str = "dual";
+pub const ISLAND_NAV_LAYOUT_RAIL: &str = "rail";
+pub const ISLAND_NAV_LAYOUT_SEGMENT: &str = "segment";
+
+pub fn valid_island_nav_layout(layout: &str) -> bool {
+    matches!(
+        layout,
+        ISLAND_NAV_LAYOUT_DOCK
+            | ISLAND_NAV_LAYOUT_DUAL
+            | ISLAND_NAV_LAYOUT_RAIL
+            | ISLAND_NAV_LAYOUT_SEGMENT
+    )
+}
+
+/// 兼容旧配置或异常字段，统一回退到默认「图标坞（dock）」导航形态。
+pub fn normalize_island_nav_layout(layout: &str) -> String {
+    if valid_island_nav_layout(layout) {
+        layout.to_string()
+    } else {
+        ISLAND_NAV_LAYOUT_DOCK.to_string()
+    }
+}
+
+fn default_island_nav_layout() -> String {
+    ISLAND_NAV_LAYOUT_DOCK.to_string()
+}
+
+/// 本机调音台只保存手动隐藏的标识和名称，设备离线后仍能在设置中恢复。
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixerVisibility {
+    pub devices: BTreeMap<String, String>,
+    pub apps: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiState {
+    pub island_expanded: bool,
+    pub island_anchor: String,
+    #[serde(default = "default_island_shape")]
+    pub island_shape: String,
+    #[serde(default = "default_island_nav_layout")]
+    pub island_nav_layout: String,
+    pub island_page: String,
+    pub island_hover_ms: u32,
+    pub island_leave_ms: u32,
+    pub island_reduced_motion: bool,
+    pub wechat_enabled: bool,
+    pub wechat_status: String,
+    pub wechat_attention: bool,
+    pub wechat_event: u32,
+    pub island_appearance: IslandAppearance,
+    #[serde(default)]
+    pub mixer_visibility: MixerVisibility,
+    /// 仅运行时使用，不把失败状态写入偏好文件。
+    pub island_capture_error: Option<String>,
+    /// 正在执行的翻译请求数，只在运行期广播。
+    #[serde(default)]
+    pub translation_pending: usize,
+    pub fullscreen_suppressed: bool,
+    /// 当前打开的弹层：clipboard / translation / category / overflow / null
+    pub panel: Option<String>,
+    pub settings_open: bool,
+    pub settings_request: Option<(u64, String)>,
+    /// 暂停记录剪贴板（阶段 1 只保存开关，不监听系统剪贴板）
+    pub paused: bool,
+    /// 图标条当前分类，弹层窗口也要按同一分类展示
+    pub active_category_id: String,
+    /// dark / light / midnight / system
+    pub theme: String,
+    /// 用户显式设置的开机自启意图（`None` 表示尚未记录或由旧版本升级而来）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_at_login: Option<bool>,
+    /// 收起态右侧一体式系统舱总开关（默认开启）
+    #[serde(default = "default_show_system_bay")]
+    pub show_system_bay: bool,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            island_expanded: false,
+            island_anchor: "center".into(),
+            island_shape: default_island_shape(),
+            island_nav_layout: default_island_nav_layout(),
+            island_page: default_page(),
+            island_hover_ms: default_hover(),
+            island_leave_ms: default_leave(),
+            island_reduced_motion: false,
+            wechat_enabled: false,
+            wechat_status: "off".into(),
+            wechat_attention: false,
+            wechat_event: 0,
+            island_appearance: IslandAppearance::default(),
+            mixer_visibility: MixerVisibility::default(),
+            island_capture_error: None,
+            translation_pending: 0,
+            fullscreen_suppressed: false,
+            panel: None,
+            settings_open: false,
+            settings_request: None,
+            paused: false,
+            active_category_id: CATEGORY_ALL.to_string(),
+            theme: THEME_DARK.to_string(),
+            launch_at_login: None,
+            show_system_bay: default_show_system_bay(),
+        }
+    }
+}
+
+pub struct UiStateHandle(pub Mutex<UiState>);
+
+impl UiStateHandle {
+    pub fn new(initial: UiState) -> Self {
+        Self(Mutex::new(initial))
+    }
+
+    pub fn snapshot(&self) -> UiState {
+        self.0.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// 修改状态并返回快照。锁中毒时不 panic，返回当前默认值。
+    pub fn update<F: FnOnce(&mut UiState)>(&self, f: F) -> UiState {
+        match self.0.lock() {
+            Ok(mut guard) => {
+                f(&mut guard);
+                guard.clone()
+            }
+            Err(_) => UiState::default(),
+        }
+    }
+}
+
+/// 需要跨重启保留的界面偏好（分类与主题）。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPreferences {
+    #[serde(default = "default_anchor")]
+    pub island_anchor: String,
+    #[serde(default = "default_island_shape")]
+    pub island_shape: String,
+    #[serde(default = "default_island_nav_layout")]
+    pub island_nav_layout: String,
+    #[serde(default = "default_page")]
+    pub island_page: String,
+    #[serde(default = "default_hover")]
+    pub island_hover_ms: u32,
+    #[serde(default = "default_leave")]
+    pub island_leave_ms: u32,
+    #[serde(default)]
+    pub island_reduced_motion: bool,
+    #[serde(default)]
+    pub wechat_enabled: bool,
+    #[serde(default)]
+    pub island_appearance: IslandAppearance,
+    #[serde(default)]
+    pub mixer_visibility: MixerVisibility,
+    pub active_category_id: String,
+    pub theme: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_at_login: Option<bool>,
+    #[serde(default = "default_show_system_bay")]
+    pub show_system_bay: bool,
+}
+
+impl Default for UiPreferences {
+    fn default() -> Self {
+        Self {
+            island_anchor: default_anchor(),
+            island_shape: default_island_shape(),
+            island_nav_layout: default_island_nav_layout(),
+            island_page: default_page(),
+            island_hover_ms: default_hover(),
+            island_leave_ms: default_leave(),
+            island_reduced_motion: false,
+            wechat_enabled: false,
+            island_appearance: IslandAppearance::default(),
+            mixer_visibility: MixerVisibility::default(),
+            active_category_id: CATEGORY_ALL.to_string(),
+            theme: THEME_DARK.to_string(),
+            launch_at_login: None,
+            show_system_bay: default_show_system_bay(),
+        }
+    }
+}
+
+impl UiPreferences {
+    pub fn from_state(state: &UiState) -> Self {
+        Self {
+            island_anchor: state.island_anchor.clone(),
+            island_shape: normalize_island_shape(&state.island_shape),
+            island_nav_layout: normalize_island_nav_layout(&state.island_nav_layout),
+            island_page: state.island_page.clone(),
+            island_hover_ms: state.island_hover_ms,
+            island_leave_ms: state.island_leave_ms,
+            island_reduced_motion: state.island_reduced_motion,
+            wechat_enabled: state.wechat_enabled,
+            island_appearance: state.island_appearance.clone(),
+            mixer_visibility: state.mixer_visibility.clone(),
+            active_category_id: state.active_category_id.clone(),
+            theme: state.theme.clone(),
+            launch_at_login: state.launch_at_login,
+            show_system_bay: state.show_system_bay,
+        }
+    }
+}
+
+fn default_anchor() -> String {
+    "center".into()
+}
+
+fn default_page() -> String {
+    PANEL_APPLICATIONS.into()
+}
+fn default_hover() -> u32 {
+    320
+}
+fn default_leave() -> u32 {
+    450
+}
+fn default_show_system_bay() -> bool {
+    true
+}
+
+pub fn valid_island_page(page: &str) -> bool {
+    matches!(
+        page,
+        PANEL_APPLICATIONS
+            | PANEL_CLIPBOARD
+            | PANEL_TRANSLATION
+            | PANEL_FILES
+            | "audio"
+            | PANEL_PACK
+            | PANEL_ROUTING
+            | PANEL_STICKY
+    )
+}
+
+/// 前端按需订阅各后台采集模块的运行状态；未同步前（`synced == false`）按全量允许回退。
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ProviderDemand {
+    pub seq: u64,
+    pub synced: bool,
+    pub bar_visible: bool,
+    pub tucked: bool,
+    pub expanded: bool,
+    pub want_net: bool,
+    pub want_cpu: bool,
+    pub want_gpu: bool,
+    pub want_memory: bool,
+    pub want_peripherals: bool,
+    pub want_orca_accounts: bool,
+}
+
+/// 仅在来包序号单调不减（或为 0 的兼容旧调用）时更新订阅状态，防止异步乱序包回滚最新状态。
+pub fn apply_demand_if_newer(current: &mut ProviderDemand, incoming: ProviderDemand) -> bool {
+    if incoming.seq == 0 || incoming.seq >= current.seq {
+        *current = incoming;
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_demand_rejects_out_of_order_seq_and_accepts_monotonic_updates() {
+        let mut current = ProviderDemand::default();
+
+        // 递增序号正常生效
+        let pkg1 = ProviderDemand {
+            seq: 1,
+            synced: true,
+            bar_visible: true,
+            want_cpu: true,
+            ..ProviderDemand::default()
+        };
+        assert!(apply_demand_if_newer(&mut current, pkg1));
+        assert_eq!(current.seq, 1);
+        assert!(current.want_cpu);
+
+        let pkg5 = ProviderDemand {
+            seq: 5,
+            synced: true,
+            bar_visible: false,
+            want_gpu: true,
+            ..ProviderDemand::default()
+        };
+        assert!(apply_demand_if_newer(&mut current, pkg5));
+        assert_eq!(current.seq, 5);
+        assert!(!current.bar_visible);
+        assert!(current.want_gpu);
+
+        // 乱序旧包（seq=3 < current.seq=5）必须被丢弃
+        let stale_pkg = ProviderDemand {
+            seq: 3,
+            synced: true,
+            bar_visible: true,
+            want_net: true,
+            ..ProviderDemand::default()
+        };
+        assert!(!apply_demand_if_newer(&mut current, stale_pkg));
+        assert_eq!(current.seq, 5);
+        assert!(!current.bar_visible);
+        assert!(!current.want_net);
+
+        // 相同序号或 seq == 0 的兼容包允许生效
+        let equal_pkg = ProviderDemand {
+            seq: 5,
+            synced: true,
+            bar_visible: true,
+            ..ProviderDemand::default()
+        };
+        assert!(apply_demand_if_newer(&mut current, equal_pkg));
+        assert!(current.bar_visible);
+
+        let compat_zero = ProviderDemand {
+            seq: 0,
+            synced: true,
+            tucked: true,
+            ..ProviderDemand::default()
+        };
+        assert!(apply_demand_if_newer(&mut current, compat_zero));
+        assert_eq!(current.seq, 0);
+        assert!(current.tucked);
+    }
+
+    #[test]
+    fn removed_themes_gracefully_fallback_to_valid_defaults() {
+        for valid in [
+            THEME_SYSTEM,
+            THEME_LIGHT,
+            THEME_DARK,
+            THEME_MIDNIGHT,
+            THEME_MECHA,
+            THEME_PIXEL,
+            THEME_BLUEPRINT,
+            THEME_NEON,
+            THEME_CRYSTAL,
+            THEME_INK,
+        ] {
+            assert!(valid_theme(valid), "保留主题应有效：{valid}");
+            assert_eq!(normalize_theme(valid), valid);
+        }
+
+        // 已删除的液态玻璃与疾速赛车主题不得再属于有效主题白名单，且启动加载时须平滑回退到默认深色
+        for removed in ["liquid-glass", "racing", "liquid", "unknown-theme"] {
+            assert!(!valid_theme(removed), "已移除或未知主题应无效：{removed}");
+            assert_eq!(normalize_theme(removed), THEME_DARK);
+        }
+        assert!(!valid_theme("scroll"));
+        assert_eq!(normalize_theme("scroll"), THEME_LIGHT);
+    }
+
+    #[test]
+    fn island_nav_layout_and_sticky_page_validate_and_fallback_cleanly() {
+        for layout in [
+            ISLAND_NAV_LAYOUT_DOCK,
+            ISLAND_NAV_LAYOUT_DUAL,
+            ISLAND_NAV_LAYOUT_RAIL,
+            ISLAND_NAV_LAYOUT_SEGMENT,
+        ] {
+            assert!(valid_island_nav_layout(layout));
+            assert_eq!(normalize_island_nav_layout(layout), layout);
+        }
+        assert!(!valid_island_nav_layout("legacy-bar"));
+        assert_eq!(normalize_island_nav_layout("legacy-bar"), ISLAND_NAV_LAYOUT_DOCK);
+        assert!(valid_island_page(PANEL_STICKY));
+        assert!(valid_island_page(PANEL_ROUTING));
+    }
+
+    #[test]
+    fn show_system_bay_defaults_true_and_roundtrips() {
+        assert!(UiState::default().show_system_bay);
+        assert!(UiPreferences::default().show_system_bay);
+        // 旧偏好文件缺字段时保持默认开启
+        let prefs: UiPreferences =
+            serde_json::from_str(r#"{"activeCategoryId":"all","theme":"dark"}"#).unwrap();
+        assert!(prefs.show_system_bay);
+        let prefs: UiPreferences = serde_json::from_str(
+            r#"{"activeCategoryId":"all","theme":"dark","showSystemBay":false}"#,
+        )
+        .unwrap();
+        assert!(!prefs.show_system_bay);
+        let mut state = UiState::default();
+        state.show_system_bay = false;
+        assert!(!UiPreferences::from_state(&state).show_system_bay);
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(json.contains(r#""showSystemBay":false"#));
+    }
+}

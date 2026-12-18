@@ -1,0 +1,877 @@
+/**
+ * useIslandLivingMotion — 灵动岛四维日常生命感与克制物理驱动 Hook（纯 Tauri 桌面端）。
+ */
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject
+} from 'react'
+import {
+  createAppleSpring,
+  impulseAppleSpring,
+  projectVelocity,
+  rubberBand,
+  setAppleSpringTarget,
+  stepAppleSpring
+} from '@/lib/appleSpring'
+import { invokeHost, listenHost, type OrcaStatusSnapshot } from '@/lib/desktop/desktop'
+import { useHubStore } from '@/store'
+import {
+  cycleNextSiteTarget,
+  formatStopwatch,
+  formatVolumePercent,
+  resolveOrcaActivitySummary,
+  type ActiveSiteExitContext,
+  type LivingReceipt,
+  type ResolvedLivingState
+} from '../livingMotion'
+import type { QuickImageOcrPayload } from './useIslandInteraction'
+
+interface SystemVolumeFeedbackPayload {
+  volume: number
+  muted: boolean
+  source?: string
+}
+
+interface AudioPlaybackPayload {
+  playing: boolean
+  muted: boolean
+  peak?: number
+}
+
+interface CopyFeedbackPayload {
+  charCount: number
+  isUrl: boolean
+  preview: string
+}
+
+interface SystemAudioOverview {
+  volume: number
+  muted: boolean
+  playing: boolean
+}
+
+export interface UseIslandLivingMotionOptions {
+  panelRef: RefObject<HTMLElement | null>
+  expanded: boolean
+  tucked: boolean
+  barWindowVisible: boolean
+  motionReduced: boolean
+  showQuickOcr: boolean
+  quickOcrClip: QuickImageOcrPayload | null
+  orcaAccountCardOpen: boolean
+  setOrcaAccountCardOpen: (value: boolean) => void
+  orcaQuickCardOpen: boolean
+  setOrcaQuickCardOpen: (value: boolean) => void
+  livingReceipt: LivingReceipt | null
+  setLivingReceipt: (value: LivingReceipt | null) => void
+  audioPlaying: boolean
+  setAudioPlaying: (value: boolean) => void
+  activeSiteExit: ActiveSiteExitContext | null
+  setActiveSiteExit: (value: ActiveSiteExitContext | null) => void
+  livingState: ResolvedLivingState
+  orcaStatus: OrcaStatusSnapshot
+  getCurrentCapsuleWidth: () => number
+  onCancelOrcaRingHover?: () => void
+  onRequestQueueGeometry: () => void
+  onOpenRoutingPanel: () => void
+  onFocusOrca: () => void
+  onOpenQuestionCard: () => void
+}
+
+export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
+  const optsRef = useRef(options)
+  optsRef.current = options
+
+  const livingEnabled = useHubStore((s) => s.ui.islandAppearance.livingMotion !== false)
+  const livingEnabledRef = useRef(livingEnabled)
+  livingEnabledRef.current = livingEnabled
+
+  const [audioMuted, setAudioMuted] = useState(false)
+  const [systemVolume, setSystemVolume] = useState(64)
+  const [orcaElapsedSeconds, setOrcaElapsedSeconds] = useState(0)
+  const [cyclingSiteExit, setCyclingSiteExit] = useState(false)
+  const [hasMainMotion, setHasMainMotion] = useState(false)
+
+  const [shiftX, setShiftX] = useState(0)
+  const [volFill, setVolFill] = useState(64)
+  const [eqScales, setEqScales] = useState<[number, number, number, number]>([
+    0.35, 0.72, 0.54, 0.42
+  ])
+  const [volumeDragging, setVolumeDragging] = useState(false)
+  const [quickCardDragging, setQuickCardDragging] = useState(false)
+  const [quickCardPullY, setQuickCardPullY] = useState(0)
+
+  const audioMutedRef = useRef(audioMuted)
+  audioMutedRef.current = audioMuted
+  const systemVolumeRef = useRef(systemVolume)
+  systemVolumeRef.current = systemVolume
+  const volumeDraggingRef = useRef(volumeDragging)
+  volumeDraggingRef.current = volumeDragging
+  const quickCardDraggingRef = useRef(quickCardDragging)
+  quickCardDraggingRef.current = quickCardDragging
+  const hasMainMotionRef = useRef(hasMainMotion)
+  hasMainMotionRef.current = hasMainMotion
+
+  const spShiftXRef = useRef(createAppleSpring(0, 0.38, 0.28))
+  const spStretchXRef = useRef(createAppleSpring(1, 0.36, 0.26))
+  const spVolFillRef = useRef(createAppleSpring(64, 0.26, 0.08))
+
+  const volDragRef = useRef({ pointerId: null as number | null, startX: 0, startVol: 64, lastInvokeTs: 0 })
+  const volInvokeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const cardDragRef = useRef({ pointerId: null as number | null, startY: 0, lastY: 0, lastT: 0, velY: 0 })
+
+  const receiptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const orcaStopwatchTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const sitePollTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const hoverLeaveQuickCardTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const physicsRafRef = useRef(0)
+  const lastFrameTsRef = useRef(0)
+  const wavePhaseRef = useRef(0)
+  const prevOrcaBusyRef = useRef(false)
+  const lastKnownOrcaCountRef = useRef(0)
+  const disposedRef = useRef(false)
+
+  const orcaStopwatchText = formatStopwatch(orcaElapsedSeconds)
+  const volumePercentText = formatVolumePercent(systemVolume, audioMuted)
+
+  const syncMainMotionVars = useCallback((sx: number) => {
+    const cur = optsRef.current
+    const el = cur.panelRef.current
+    const active = !cur.motionReduced && !cur.expanded && !cur.tucked && Math.abs(sx) >= 0.08
+    if (!active) {
+      if (hasMainMotionRef.current || el?.style.getPropertyValue('--living-shift-x')) {
+        el?.style.removeProperty('--living-shift-x')
+        el?.style.removeProperty('--living-scale-x')
+        el?.style.removeProperty('--living-scale-y')
+        hasMainMotionRef.current = false
+        setHasMainMotion(false)
+      }
+      return
+    }
+    if (el) {
+      el.style.setProperty('--living-shift-x', `${sx.toFixed(2)}px`)
+      el.style.setProperty('--living-scale-x', '1')
+      el.style.setProperty('--living-scale-y', '1')
+      if (!hasMainMotionRef.current) {
+        hasMainMotionRef.current = true
+        setHasMainMotion(true)
+      }
+    }
+  }, [])
+
+  const stepPhysicsFrame = useCallback(
+    (now: number) => {
+      physicsRafRef.current = 0
+      if (disposedRef.current) return
+      const dt =
+        lastFrameTsRef.current > 0
+          ? Math.min(0.036, Math.max(0.001, (now - lastFrameTsRef.current) / 1000))
+          : 1 / 60
+      lastFrameTsRef.current = now
+      const cur = optsRef.current
+      const reduced = cur.motionReduced
+
+      const m1 = stepAppleSpring(spShiftXRef.current, dt, {
+        reduced,
+        positionEpsilon: 0.05,
+        velocityEpsilon: 0.08
+      })
+      const m2 = stepAppleSpring(spStretchXRef.current, dt, {
+        reduced,
+        positionEpsilon: 0.002,
+        velocityEpsilon: 0.005
+      })
+      const m3 = stepAppleSpring(spVolFillRef.current, dt, {
+        reduced,
+        positionEpsilon: 0.08,
+        velocityEpsilon: 0.1
+      })
+
+      setShiftX(spShiftXRef.current.x)
+      syncMainMotionVars(spShiftXRef.current.x)
+      setVolFill(Math.max(0, Math.min(100, spVolFillRef.current.x)))
+
+      const eqRunning =
+        !reduced &&
+        !cur.livingReceipt &&
+        cur.livingState.showInlineAudioEqualizer &&
+        cur.audioPlaying &&
+        !audioMutedRef.current
+      if (eqRunning) {
+        wavePhaseRef.current += dt * 7.8
+        const wp = wavePhaseRef.current
+        setEqScales([
+          0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wp * 1.0)),
+          0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wp * 1.22 + 1.4)),
+          0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wp * 1.44 + 2.8)),
+          0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wp * 1.66 + 4.2))
+        ])
+      } else if (audioMutedRef.current || reduced) {
+        setEqScales([0.28, 0.48, 0.38, 0.28])
+      }
+
+      if (m1 || m2 || m3 || eqRunning) {
+        physicsRafRef.current = window.requestAnimationFrame(stepPhysicsFrame)
+      } else {
+        lastFrameTsRef.current = 0
+        cur.onRequestQueueGeometry()
+      }
+    },
+    [syncMainMotionVars]
+  )
+
+  const ensurePhysicsRaf = useCallback(() => {
+    if (disposedRef.current) return
+    if (optsRef.current.motionReduced) {
+      stepPhysicsFrame(performance.now())
+      return
+    }
+    if (!physicsRafRef.current) {
+      lastFrameTsRef.current = performance.now()
+      physicsRafRef.current = window.requestAnimationFrame(stepPhysicsFrame)
+    }
+  }, [stepPhysicsFrame])
+
+  const kickImpulse = useCallback(
+    (dir: number, strength = 1) => {
+      if (optsRef.current.motionReduced) return
+      impulseAppleSpring(spShiftXRef.current, dir * 120 * strength, false)
+      ensurePhysicsRaf()
+    },
+    [ensurePhysicsRaf]
+  )
+
+  const clearReceiptTimer = useCallback(() => {
+    clearTimeout(receiptTimerRef.current)
+    receiptTimerRef.current = undefined
+  }, [])
+
+  const clearLivingReceipt = useCallback(() => {
+    clearReceiptTimer()
+    optsRef.current.setLivingReceipt(null)
+  }, [clearReceiptTimer])
+
+  const showLivingReceipt = useCallback(
+    (receipt: LivingReceipt, durationMs: number) => {
+      const cur = optsRef.current
+      if (!livingEnabledRef.current || cur.expanded || cur.tucked) return
+      cur.setLivingReceipt({ ...receipt, durationMs })
+      cur.setOrcaQuickCardOpen(false)
+      clearReceiptTimer()
+      if (!volumeDraggingRef.current) {
+        receiptTimerRef.current = setTimeout(() => {
+          receiptTimerRef.current = undefined
+          if (!volumeDraggingRef.current) {
+            optsRef.current.setLivingReceipt(null)
+          }
+        }, durationMs)
+      }
+      if (receipt.kind === 'volume') {
+        setAppleSpringTarget(
+          spVolFillRef.current,
+          receipt.muted ? 0 : receipt.volume,
+          cur.motionReduced
+        )
+        setVolFill(spVolFillRef.current.x)
+      }
+      ensurePhysicsRaf()
+      cur.onRequestQueueGeometry()
+    },
+    [clearReceiptTimer, ensurePhysicsRaf]
+  )
+
+  const resolveCopyLockedWidth = useCallback((): number => {
+    const existing = optsRef.current.livingReceipt
+    if (existing?.kind === 'copy' && typeof existing.lockedWidth === 'number' && existing.lockedWidth > 0) {
+      return existing.lockedWidth
+    }
+    const width = optsRef.current.getCurrentCapsuleWidth()
+    return Number.isFinite(width) && width > 0 ? Math.round(width) : 0
+  }, [])
+
+  const triggerVolumeReceipt = useCallback(
+    (volume: number, muted = false, dir = 0) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(volume)))
+      const nextMuted = muted || clamped === 0
+      systemVolumeRef.current = clamped
+      audioMutedRef.current = nextMuted
+      setSystemVolume(clamped)
+      setAudioMuted(nextMuted)
+      if (volume >= 100 && dir > 0) kickImpulse(1, 0.95)
+      else if (volume <= 0 && dir < 0) kickImpulse(-1, 0.95)
+      else if (dir !== 0) {
+        impulseAppleSpring(spShiftXRef.current, dir * 48, optsRef.current.motionReduced)
+      }
+      showLivingReceipt({ kind: 'volume', key: 'volume', volume: clamped, muted: nextMuted }, 1450)
+    },
+    [kickImpulse, showLivingReceipt]
+  )
+
+  const triggerCopyReceipt = useCallback(
+    (text: string) => {
+      const cur = optsRef.current
+      if (cur.quickOcrClip || cur.showQuickOcr) return
+      const trimmed = text.trim()
+      if (!trimmed) return
+      const charCount = Array.from(trimmed).length
+      const isUrl = /^https?:\/\//i.test(trimmed)
+      const collapsed = trimmed.replace(/\s+/g, ' ')
+      const chars = Array.from(collapsed)
+      const preview = chars.length > 16 ? `${chars.slice(0, 16).join('')}…` : collapsed
+      showLivingReceipt(
+        {
+          kind: 'copy',
+          key: `copy-${Date.now()}`,
+          charCount,
+          isUrl,
+          preview,
+          lockedWidth: resolveCopyLockedWidth()
+        },
+        1650
+      )
+    },
+    [resolveCopyLockedWidth, showLivingReceipt]
+  )
+
+  const triggerRouteReceipt = useCallback(
+    (domain: string, target: string, closedCount = 0) => {
+      showLivingReceipt(
+        { kind: 'route', key: `route-${Date.now()}`, domain, target, closedCount },
+        1850
+      )
+    },
+    [showLivingReceipt]
+  )
+
+  const triggerOrcaDoneReceipt = useCallback(
+    (subtitle = '后台任务已收工') => {
+      showLivingReceipt(
+        { kind: 'done', key: `done-${Date.now()}`, title: 'Orca 任务已完成', subtitle },
+        2200
+      )
+    },
+    [showLivingReceipt]
+  )
+
+  const triggerPeripheralReceipt = useCallback(
+    (title: string, subtitle = '已就绪') => {
+      showLivingReceipt(
+        { kind: 'peripheral', key: `periph-${Date.now()}`, title, subtitle },
+        1750
+      )
+    },
+    [showLivingReceipt]
+  )
+
+  const commitDesktopVolume = useCallback((nextVolume: number, nextMuted: boolean, immediate = false) => {
+    const now = performance.now()
+    const run = () => {
+      volDragRef.current.lastInvokeTs = performance.now()
+      void invokeHost<SystemVolumeFeedbackPayload>('set_system_volume', {
+        volume: nextVolume,
+        muted: nextMuted
+      }).catch(() => {})
+    }
+    clearTimeout(volInvokeTimerRef.current)
+    if (immediate || now - volDragRef.current.lastInvokeTs >= 45) {
+      run()
+    } else {
+      volInvokeTimerRef.current = setTimeout(run, 45)
+    }
+  }, [])
+
+  const onVolumeTrackPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.button !== 0 || optsRef.current.livingReceipt?.kind !== 'volume') return
+      event.stopPropagation()
+      const target = event.currentTarget
+      volumeDraggingRef.current = true
+      setVolumeDragging(true)
+      volDragRef.current.pointerId = event.pointerId
+      volDragRef.current.startX = event.clientX
+      volDragRef.current.startVol = audioMutedRef.current ? 0 : systemVolumeRef.current
+      clearReceiptTimer()
+      try {
+        target.setPointerCapture(event.pointerId)
+      } catch {
+        // 忽略
+      }
+      const rect = target.getBoundingClientRect()
+      if (rect.width > 12) {
+        const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
+        const clickedVol = Math.round(ratio * 100)
+        volDragRef.current.startVol = clickedVol
+        volDragRef.current.startX = event.clientX
+        systemVolumeRef.current = clickedVol
+        audioMutedRef.current = clickedVol === 0
+        setSystemVolume(clickedVol)
+        setAudioMuted(clickedVol === 0)
+        optsRef.current.setLivingReceipt({
+          kind: 'volume',
+          key: 'volume',
+          volume: clickedVol,
+          muted: clickedVol === 0
+        })
+        setAppleSpringTarget(spVolFillRef.current, clickedVol, optsRef.current.motionReduced)
+        commitDesktopVolume(clickedVol, clickedVol === 0, true)
+        ensurePhysicsRaf()
+      }
+    },
+    [clearReceiptTimer, commitDesktopVolume, ensurePhysicsRaf]
+  )
+
+  const onVolumeTrackPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (!volumeDraggingRef.current || event.pointerId !== volDragRef.current.pointerId) return
+      event.stopPropagation()
+      const dx = event.clientX - volDragRef.current.startX
+      const rawVol = volDragRef.current.startVol + dx * 0.78
+      let nextVol: number
+      let nextMuted: boolean
+      let rubberX = 0
+      if (rawVol > 100) {
+        nextVol = 100
+        nextMuted = false
+        rubberX = rubberBand(rawVol - 100, 20)
+      } else if (rawVol < 0) {
+        nextVol = 0
+        nextMuted = true
+        rubberX = rubberBand(rawVol, 20)
+      } else {
+        nextVol = Math.round(rawVol)
+        nextMuted = nextVol === 0
+      }
+      systemVolumeRef.current = nextVol
+      audioMutedRef.current = nextMuted
+      setSystemVolume(nextVol)
+      setAudioMuted(nextMuted)
+      optsRef.current.setLivingReceipt({
+        kind: 'volume',
+        key: 'volume',
+        volume: nextVol,
+        muted: nextMuted
+      })
+      setAppleSpringTarget(spShiftXRef.current, rubberX, optsRef.current.motionReduced)
+      setAppleSpringTarget(spStretchXRef.current, 1, optsRef.current.motionReduced)
+      setAppleSpringTarget(spVolFillRef.current, nextMuted ? 0 : nextVol, optsRef.current.motionReduced)
+      commitDesktopVolume(nextVol, nextMuted, false)
+      ensurePhysicsRaf()
+    },
+    [commitDesktopVolume, ensurePhysicsRaf]
+  )
+
+  const onVolumeTrackPointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (!volumeDraggingRef.current || event.pointerId !== volDragRef.current.pointerId) return
+      event.stopPropagation()
+      volumeDraggingRef.current = false
+      setVolumeDragging(false)
+      volDragRef.current.pointerId = null
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      } catch {
+        // 忽略
+      }
+      setAppleSpringTarget(spShiftXRef.current, 0, optsRef.current.motionReduced)
+      setAppleSpringTarget(spStretchXRef.current, 1, optsRef.current.motionReduced)
+      commitDesktopVolume(systemVolumeRef.current, audioMutedRef.current, true)
+      clearReceiptTimer()
+      receiptTimerRef.current = setTimeout(() => {
+        receiptTimerRef.current = undefined
+        optsRef.current.setLivingReceipt(null)
+      }, 1400)
+      ensurePhysicsRaf()
+    },
+    [clearReceiptTimer, commitDesktopVolume, ensurePhysicsRaf]
+  )
+
+  const adjustMasterVolumeByStep = useCallback(
+    async (deltaY: number) => {
+      const dir = deltaY < 0 ? 1 : -1
+      const step = dir * 5
+      const nextVol = Math.max(
+        0,
+        Math.min(100, (audioMutedRef.current ? 0 : systemVolumeRef.current) + step)
+      )
+      const nextMuted = nextVol === 0
+      triggerVolumeReceipt(nextVol, nextMuted, dir)
+      try {
+        const res = await invokeHost<SystemVolumeFeedbackPayload>('set_system_volume', {
+          volume: nextVol,
+          muted: nextMuted
+        })
+        systemVolumeRef.current = res.volume
+        audioMutedRef.current = res.muted
+        setSystemVolume(res.volume)
+        setAudioMuted(res.muted)
+        if (optsRef.current.livingReceipt?.kind === 'volume') {
+          optsRef.current.setLivingReceipt({
+            kind: 'volume',
+            key: 'volume',
+            volume: res.volume,
+            muted: res.muted
+          })
+          setAppleSpringTarget(
+            spVolFillRef.current,
+            res.muted ? 0 : res.volume,
+            optsRef.current.motionReduced
+          )
+        }
+      } catch {
+        // 静默回退
+      }
+    },
+    [triggerVolumeReceipt]
+  )
+
+  const handleToggleAudioMute = useCallback(async () => {
+    const nextMuted = !audioMutedRef.current
+    audioMutedRef.current = nextMuted
+    setAudioMuted(nextMuted)
+    kickImpulse(nextMuted ? -1 : 1, 0.85)
+    triggerVolumeReceipt(systemVolumeRef.current, nextMuted, 0)
+    try {
+      const res = await invokeHost<SystemVolumeFeedbackPayload>('toggle_system_mute')
+      systemVolumeRef.current = res.volume
+      audioMutedRef.current = res.muted
+      setSystemVolume(res.volume)
+      setAudioMuted(res.muted)
+      if (optsRef.current.livingReceipt?.kind === 'volume') {
+        optsRef.current.setLivingReceipt({
+          kind: 'volume',
+          key: 'volume',
+          volume: res.volume,
+          muted: res.muted
+        })
+        setAppleSpringTarget(
+          spVolFillRef.current,
+          res.muted ? 0 : res.volume,
+          optsRef.current.motionReduced
+        )
+      }
+    } catch {
+      // 静默回退
+    }
+  }, [kickImpulse, triggerVolumeReceipt])
+
+  const toggleOrcaQuickCard = useCallback(() => {
+    const cur = optsRef.current
+    if (!cur.livingState.orcaBusy) return
+    clearTimeout(hoverLeaveQuickCardTimerRef.current)
+    if (!cur.orcaQuickCardOpen) {
+      cur.onCancelOrcaRingHover?.()
+      cur.setOrcaAccountCardOpen(false)
+      clearLivingReceipt()
+      cur.setOrcaQuickCardOpen(true)
+    } else {
+      cur.setOrcaQuickCardOpen(false)
+    }
+    cur.onRequestQueueGeometry()
+  }, [clearLivingReceipt])
+
+  const closeOrcaQuickCard = useCallback(() => {
+    clearTimeout(hoverLeaveQuickCardTimerRef.current)
+    if (!optsRef.current.orcaQuickCardOpen) return
+    optsRef.current.setOrcaQuickCardOpen(false)
+    setQuickCardPullY(0)
+    optsRef.current.onRequestQueueGeometry()
+  }, [])
+
+  const onQuickCardHoverEnter = useCallback(() => {
+    clearTimeout(hoverLeaveQuickCardTimerRef.current)
+    hoverLeaveQuickCardTimerRef.current = undefined
+  }, [])
+
+  const onQuickCardHoverLeave = useCallback(() => {
+    clearTimeout(hoverLeaveQuickCardTimerRef.current)
+    hoverLeaveQuickCardTimerRef.current = setTimeout(() => {
+      hoverLeaveQuickCardTimerRef.current = undefined
+      if (optsRef.current.orcaQuickCardOpen && !quickCardDraggingRef.current) {
+        optsRef.current.setOrcaQuickCardOpen(false)
+        optsRef.current.onRequestQueueGeometry()
+      }
+    }, 360)
+  }, [])
+
+  const onQuickCardDragStart = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || !optsRef.current.orcaQuickCardOpen) return
+    event.stopPropagation()
+    quickCardDraggingRef.current = true
+    setQuickCardDragging(true)
+    cardDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      lastY: event.clientY,
+      lastT: performance.now(),
+      velY: 0
+    }
+    setQuickCardPullY(0)
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // 忽略
+    }
+  }, [])
+
+  const onQuickCardDragMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (!quickCardDraggingRef.current || event.pointerId !== cardDragRef.current.pointerId) return
+    event.stopPropagation()
+    const now = performance.now()
+    const dtMs = Math.max(4, now - cardDragRef.current.lastT)
+    cardDragRef.current.velY = (event.clientY - cardDragRef.current.lastY) / (dtMs / 1000)
+    cardDragRef.current.lastY = event.clientY
+    cardDragRef.current.lastT = now
+    const dy = event.clientY - cardDragRef.current.startY
+    setQuickCardPullY(dy < 0 ? rubberBand(dy, 52) : rubberBand(dy, 14))
+  }, [])
+
+  const onQuickCardDragEnd = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (!quickCardDraggingRef.current || event.pointerId !== cardDragRef.current.pointerId) return
+      event.stopPropagation()
+      quickCardDraggingRef.current = false
+      setQuickCardDragging(false)
+      cardDragRef.current.pointerId = null
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      } catch {
+        // 忽略
+      }
+      const rawDy = event.clientY - cardDragRef.current.startY
+      const projected = projectVelocity(rawDy, cardDragRef.current.velY, 0.14)
+      setQuickCardPullY(0)
+      if (projected < -26) {
+        closeOrcaQuickCard()
+      }
+    },
+    [closeOrcaQuickCard]
+  )
+
+  const handleCycleSiteExit = useCallback(async () => {
+    const ctx = optsRef.current.activeSiteExit
+    if (!ctx || cyclingSiteExit) return
+    const nextTarget = cycleNextSiteTarget(ctx)
+    if (!nextTarget || nextTarget === (ctx.configuredTarget || ctx.currentTarget)) {
+      optsRef.current.onOpenRoutingPanel()
+      return
+    }
+    setCyclingSiteExit(true)
+    try {
+      const res = await invokeHost<{ closedConnections?: number }>('flclash_quick_assign_domain', {
+        domain: ctx.domain,
+        target: nextTarget,
+        label: ctx.label || null,
+        closeMatching: true
+      })
+      optsRef.current.setActiveSiteExit({
+        ...ctx,
+        currentTarget: nextTarget,
+        configuredTarget: nextTarget
+      })
+      triggerRouteReceipt(ctx.domain, nextTarget, res?.closedConnections ?? ctx.connectionCount)
+    } catch {
+      optsRef.current.onOpenRoutingPanel()
+    } finally {
+      setCyclingSiteExit(false)
+    }
+  }, [cyclingSiteExit, triggerRouteReceipt])
+
+  useEffect(() => {
+    ensurePhysicsRaf()
+  }, [
+    options.livingState.showInlineAudioEqualizer,
+    Boolean(options.livingReceipt),
+    options.audioPlaying,
+    audioMuted,
+    options.motionReduced,
+    ensurePhysicsRaf
+  ])
+
+  useEffect(() => {
+    const summary = resolveOrcaActivitySummary(options.orcaStatus)
+    if (summary.busy) {
+      if (!prevOrcaBusyRef.current) setOrcaElapsedSeconds(0)
+      lastKnownOrcaCountRef.current = summary.count
+      if (!orcaStopwatchTimerRef.current) {
+        orcaStopwatchTimerRef.current = setInterval(() => {
+          if (!disposedRef.current) setOrcaElapsedSeconds((prev) => prev + 1)
+        }, 1000)
+      }
+    } else {
+      if (orcaStopwatchTimerRef.current) {
+        clearInterval(orcaStopwatchTimerRef.current)
+        orcaStopwatchTimerRef.current = undefined
+      }
+      if (
+        prevOrcaBusyRef.current &&
+        livingEnabledRef.current &&
+        !optsRef.current.expanded &&
+        !optsRef.current.tucked
+      ) {
+        optsRef.current.setOrcaQuickCardOpen(false)
+        triggerOrcaDoneReceipt(
+          lastKnownOrcaCountRef.current > 1
+            ? `${lastKnownOrcaCountRef.current} 项后台任务已收工`
+            : '后台任务已收工'
+        )
+      }
+      setOrcaElapsedSeconds(0)
+    }
+    prevOrcaBusyRef.current = summary.busy
+  }, [options.orcaStatus, triggerOrcaDoneReceipt])
+
+  useEffect(() => {
+    if (options.expanded || options.tucked) {
+      options.setOrcaQuickCardOpen(false)
+      clearLivingReceipt()
+      syncMainMotionVars(0)
+    } else if (options.orcaAccountCardOpen) {
+      options.setOrcaQuickCardOpen(false)
+    }
+  }, [options.expanded, options.tucked, options.orcaAccountCardOpen, clearLivingReceipt, syncMainMotionVars])
+
+  useEffect(() => {
+    clearInterval(sitePollTimerRef.current)
+    sitePollTimerRef.current = undefined
+    if (!livingEnabled || options.expanded || options.tucked || !options.barWindowVisible) {
+      return
+    }
+    const poll = async () => {
+      if (disposedRef.current) return
+      try {
+        const next = await invokeHost<ActiveSiteExitContext | null>('flclash_get_active_site_context')
+        if (!disposedRef.current) optsRef.current.setActiveSiteExit(next ?? null)
+      } catch {
+        // FlClash 未运行时静默忽略
+      }
+    }
+    void poll()
+    sitePollTimerRef.current = setInterval(() => {
+      void poll()
+    }, 4500)
+    return () => {
+      clearInterval(sitePollTimerRef.current)
+      sitePollTimerRef.current = undefined
+    }
+  }, [livingEnabled, options.expanded, options.tucked, options.barWindowVisible])
+
+  useEffect(() => {
+    disposedRef.current = false
+    const unlisteners: Array<() => void> = []
+
+    void invokeHost<SystemAudioOverview>('get_system_audio_state')
+      .then((overview) => {
+        if (disposedRef.current) return
+        systemVolumeRef.current = overview.volume
+        audioMutedRef.current = overview.muted
+        setSystemVolume(overview.volume)
+        setAudioMuted(overview.muted)
+        optsRef.current.setAudioPlaying(overview.playing)
+        setAppleSpringTarget(spVolFillRef.current, overview.muted ? 0 : overview.volume, true)
+        setVolFill(spVolFillRef.current.x)
+      })
+      .catch(() => {})
+
+    const listen = <T,>(event: string, cb: (payload: T) => void) => {
+      void listenHost<T>(event, cb)
+        .then((off) => {
+          if (disposedRef.current) off()
+          else unlisteners.push(off)
+        })
+        .catch(() => {})
+    }
+
+    listen<SystemVolumeFeedbackPayload>('island-volume-feedback', (payload) => {
+      if (disposedRef.current || !livingEnabledRef.current) return
+      const dir =
+        payload.volume > systemVolumeRef.current
+          ? 1
+          : payload.volume < systemVolumeRef.current
+            ? -1
+            : 0
+      triggerVolumeReceipt(payload.volume, payload.muted, dir)
+    })
+
+    listen<AudioPlaybackPayload>('island-audio-playback', (payload) => {
+      if (disposedRef.current) return
+      optsRef.current.setAudioPlaying(Boolean(payload.playing))
+      audioMutedRef.current = Boolean(payload.muted)
+      setAudioMuted(Boolean(payload.muted))
+      ensurePhysicsRaf()
+    })
+
+    listen<CopyFeedbackPayload>('island-copy-feedback', (payload) => {
+      if (disposedRef.current || !livingEnabledRef.current) return
+      if (optsRef.current.quickOcrClip || optsRef.current.showQuickOcr) return
+      showLivingReceipt(
+        {
+          kind: 'copy',
+          key: `copy-${Date.now()}`,
+          charCount: payload.charCount,
+          isUrl: payload.isUrl,
+          preview: payload.preview,
+          lockedWidth: resolveCopyLockedWidth()
+        },
+        1650
+      )
+    })
+
+    return () => {
+      disposedRef.current = true
+      clearReceiptTimer()
+      clearTimeout(volInvokeTimerRef.current)
+      clearTimeout(hoverLeaveQuickCardTimerRef.current)
+      clearInterval(orcaStopwatchTimerRef.current)
+      clearInterval(sitePollTimerRef.current)
+      if (physicsRafRef.current) {
+        window.cancelAnimationFrame(physicsRafRef.current)
+        physicsRafRef.current = 0
+      }
+      for (const off of unlisteners) off()
+      syncMainMotionVars(0)
+    }
+  }, [clearReceiptTimer, ensurePhysicsRaf, resolveCopyLockedWidth, showLivingReceipt, syncMainMotionVars, triggerVolumeReceipt])
+
+  return {
+    livingEnabled,
+    audioMuted,
+    systemVolume,
+    orcaElapsedSeconds,
+    orcaStopwatchText,
+    volumePercentText,
+    cyclingSiteExit,
+    shiftX,
+    stretchX: 1,
+    volFill,
+    eqScales,
+    hasMainMotion,
+    volumeDragging,
+    quickCardPullY,
+    quickCardDragging,
+    triggerVolumeReceipt,
+    triggerCopyReceipt,
+    triggerRouteReceipt,
+    triggerOrcaDoneReceipt,
+    triggerPeripheralReceipt,
+    clearLivingReceipt,
+    adjustMasterVolumeByStep,
+    onVolumeTrackPointerDown,
+    onVolumeTrackPointerMove,
+    onVolumeTrackPointerUp,
+    handleToggleAudioMute,
+    toggleOrcaQuickCard,
+    closeOrcaQuickCard,
+    onQuickCardHoverEnter,
+    onQuickCardHoverLeave,
+    onQuickCardDragStart,
+    onQuickCardDragMove,
+    onQuickCardDragEnd,
+    handleCycleSiteExit,
+    onFocusOrca: options.onFocusOrca,
+    onOpenQuestionCard: options.onOpenQuestionCard
+  }
+}

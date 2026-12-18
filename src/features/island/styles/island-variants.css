@@ -1,0 +1,15 @@
+/* 灵动岛单浅色标准态遥测状态灯（旧多主题 .island.telemetry 覆写已清理） */
+@keyframes telemetryPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .42; transform: scale(.8); }
+}
+
+.island .telemetry-led {
+  flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 8px var(--accent);
+  animation: telemetryPulse 2.2s ease-in-out infinite;
+}
+.island .telemetry-led.working { background: var(--accent-hover); box-shadow: 0 0 10px var(--accent-hover); animation-duration: .95s; }
+.island .telemetry-led.telemetry { background: var(--accent); box-shadow: 0 0 9px var(--accent); animation-duration: 1.5s; }
+.island .telemetry-led.feedback { background: var(--success); box-shadow: 0 0 8px var(--success); animation: none; }
+.island .telemetry-led.paused { background: var(--text-3); box-shadow: none; animation: none; opacity: .75; }

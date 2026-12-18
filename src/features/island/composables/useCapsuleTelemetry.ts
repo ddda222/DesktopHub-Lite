@@ -1,0 +1,828 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { IconName } from '@/components/icon-data'
+import { useShelfStore } from '@/features/files/shelf'
+import type { MailNotice } from '@/features/mail/mail'
+import {
+  calcTaskProgress,
+  capsuleTaskText,
+  extractKeyLogSummary,
+  formatMinuteDuration,
+  resolvePackPhase,
+  type TaskState
+} from '@/features/pack/useTaskRunner'
+import {
+  invokeHost,
+  listenHost,
+  type OrcaStatusSnapshot,
+  type PeripheralBattery,
+  type PeripheralBatterySnapshot
+} from '@/lib/desktop/desktop'
+import { animateScrambleText } from '@/lib/gsapMotion'
+import { pushToast, useHubStore } from '@/store'
+import type { NotificationPulseItem } from '../notificationPulse'
+import type { formatQuestionCapsulePrompt } from '../orcaActivity'
+import {
+  buildTelemetryReadout,
+  countTelemetryMetrics,
+  normalizeTelemetryPrefs,
+  normalizeTelemetryStyle,
+  stepSmartTelemetry,
+  type TelemetrySnapshot
+} from '../telemetryReadout'
+
+export type HostFeedbackPayload =
+  | string
+  | { kind?: string; label?: string; tooltip?: string; urgent?: boolean }
+
+export interface CapsuleBadgeItem {
+  id: string
+  icon: IconName
+  text: string
+  title: string
+  ariaLabel?: string
+  compactIndicator?: boolean
+  count?: number
+  peripheral?: {
+    kind: 'keyboard' | 'mouse'
+    percent: number
+    charging: boolean
+    low: boolean
+  }
+  tone?: 'accent' | 'paused' | 'warn' | 'charging' | 'orca-working' | 'orca-waiting' | 'orca-blocked'
+  action?: 'focus-orca' | 'pulse-badge'
+}
+
+export interface CapsuleStatusView {
+  text: string
+  ariaText?: string
+  tooltip?: string
+  icon: IconName | null
+  kind: string
+  projectName?: string
+  statusLabel?: string
+  oneLineSummary?: string
+}
+
+export interface UseCapsuleTelemetryOptions {
+  expanded: boolean
+  urgentFeedback: boolean
+  setUrgentFeedback: (value: boolean) => void
+  tucked: boolean
+  blockingApproval: { kind: string; title: string } | null
+  questionCapsulePrompt: ReturnType<typeof formatQuestionCapsulePrompt>
+  pendingPromptCount: number
+  activePulseBanner: NotificationPulseItem | null
+  silentPulseBadge: NotificationPulseItem | null
+  orcaAccountCardOpen: boolean
+  quickOcrClip: { clipId: string } | null
+  quickMailCode: MailNotice | null
+  newMail: MailNotice[]
+  mailSummary: string
+  receivingFiles: boolean
+  runTask: TaskState
+  runLog: string[]
+  runElapsed: number
+  motionReduced: boolean
+  geometryMoving: boolean
+  isOrcaSatelliteActive?: boolean
+  hasLivingReceipt?: boolean
+}
+
+function formatTime(): string {
+  const now = new Date()
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+function peripheralTransportLabel(transport: PeripheralBattery['transport']): string {
+  if (transport === 'logitech-hidpp') return 'Logitech 2.4G / HID++'
+  if (transport === 'vgn-24g') return '2.4G 接收器'
+  return '蓝牙'
+}
+
+function peripheralTooltip(dev: PeripheralBattery): string {
+  const chargeText = dev.charging ? ' · 充电/外接供电' : dev.percent <= 20 ? ' · 电量偏低' : ''
+  const staleText = dev.stale ? ' · 休眠前缓存' : ''
+  return `${dev.name} ${dev.percent}%（${peripheralTransportLabel(dev.transport)}${chargeText}${staleText}）`
+}
+
+const EMPTY_ORCA_STATUS: OrcaStatusSnapshot = {
+  enabled: false,
+  running: false,
+  workingCount: 0,
+  blockedCount: 0,
+  waitingCount: 0,
+  phase: 'idle',
+  label: '',
+  tooltip: ''
+}
+
+/**
+ * 灵动岛胶囊时钟、原位反馈、遥测微读数、外设/Orca 状态徽标、打包进度副条与状态文案计算。
+ */
+export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
+  const optsRef = useRef(options)
+  optsRef.current = options
+
+  const appearance = useHubStore((s) => s.ui.islandAppearance)
+  const toasts = useHubStore((s) => s.toasts)
+  const paused = useHubStore((s) => s.ui.paused)
+  const translationPending = useHubStore((s) => s.ui.translationPending)
+  const translationStatus = useHubStore((s) => s.translation.status)
+  const wechatEnabled = useHubStore((s) => s.ui.wechatEnabled)
+  const wechatAttention = useHubStore((s) => s.ui.wechatAttention)
+  const shelfBusy = useShelfStore((s) => s.busy)
+  const shelfActivity = useShelfStore((s) => s.activity)
+
+  const [clockText, setClockText] = useState(formatTime)
+  const [feedbackText, setFeedbackText] = useState('')
+  const [feedbackTooltip, setFeedbackTooltip] = useState('')
+  const [feedbackIsError, setFeedbackIsError] = useState(false)
+  const [packStripDismissedKey, setPackStripDismissedKey] = useState('')
+  const [packHighlightTone, setPackHighlightTone] = useState<'success' | 'error' | null>(null)
+  const packInfoTextRef = useRef<HTMLElement | null>(null)
+
+  const [telemetrySample, setTelemetrySample] = useState<TelemetrySnapshot | null>(null)
+  const [peripheralDevices, setPeripheralDevices] = useState<PeripheralBattery[]>([])
+  const [orcaStatus, setOrcaStatus] = useState<OrcaStatusSnapshot>(EMPTY_ORCA_STATUS)
+  const [telemetryActive, setTelemetryActive] = useState(false)
+
+  const telemetryHoldRef = useRef(0)
+  const telemetrySampleRef = useRef<TelemetrySnapshot | null>(null)
+  const disposedRef = useRef(false)
+  const clockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const packHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const lastHandledToastIdRef = useRef(0)
+  const prevRunStageRef = useRef(options.runTask.stage)
+
+  const telemetryPrefs = useMemo(() => normalizeTelemetryPrefs(appearance), [appearance])
+  const telemetryPrefsRef = useRef(telemetryPrefs)
+  telemetryPrefsRef.current = telemetryPrefs
+
+  const clearFeedback = useCallback(() => {
+    clearTimeout(feedbackTimerRef.current)
+    setFeedbackText('')
+    setFeedbackTooltip('')
+    setFeedbackIsError(false)
+  }, [])
+
+  const showFeedback = useCallback(
+    (kind: string, customLabel?: string, customTooltip?: string, urgent = false) => {
+      const cur = optsRef.current
+      const isUrgent =
+        urgent || kind === 'battery-low' || kind === 'battery-critical' || kind === 'gpu-overheat'
+      if (cur.tucked && !isUrgent) return
+      if (!customLabel && !['copied', 'translated', 'translation-error'].includes(kind)) return
+      const isError =
+        kind === 'translation-error' ||
+        kind === 'task-error' ||
+        kind === 'task-cancelled' ||
+        kind === 'app-error' ||
+        kind === 'battery-low' ||
+        kind === 'battery-critical' ||
+        kind === 'gpu-overheat'
+      const resolvedLabel =
+        customLabel ??
+        (kind === 'copied' ? '已复制' : kind === 'translated' ? '翻译完成' : '翻译失败')
+      if (cur.expanded) {
+        pushToast(resolvedLabel, isError ? 'error' : 'success')
+        return
+      }
+      clearTimeout(feedbackTimerRef.current)
+      cur.setUrgentFeedback(isUrgent && !cur.expanded)
+      setFeedbackIsError(isError)
+      setFeedbackText(resolvedLabel)
+      setFeedbackTooltip(customTooltip ?? '')
+      const duration = isUrgent
+        ? 4200
+        : kind.startsWith('task-') || kind === 'app-error'
+          ? 3400
+          : 2400
+      feedbackTimerRef.current = setTimeout(() => {
+        setFeedbackText('')
+        setFeedbackTooltip('')
+        setFeedbackIsError(false)
+        optsRef.current.setUrgentFeedback(false)
+      }, duration)
+    },
+    []
+  )
+
+  const handleHostFeedback = useCallback(
+    (payload: HostFeedbackPayload) => {
+      const cur = optsRef.current
+      if (typeof payload === 'string') {
+        if (cur.expanded) {
+          const label =
+            payload === 'copied'
+              ? '已复制'
+              : payload === 'translated'
+                ? '翻译完成'
+                : payload === 'translation-error'
+                  ? '翻译失败'
+                  : ''
+          if (label) pushToast(label, payload === 'translation-error' ? 'error' : 'success')
+        } else {
+          showFeedback(payload)
+        }
+        return
+      }
+      if (!payload || typeof payload !== 'object') return
+      const kind = payload.kind || 'copied'
+      const isError =
+        kind === 'translation-error' ||
+        kind === 'task-error' ||
+        kind === 'task-cancelled' ||
+        kind === 'app-error' ||
+        kind === 'battery-low' ||
+        kind === 'battery-critical' ||
+        kind === 'gpu-overheat'
+      if (cur.expanded && payload.label) {
+        pushToast(payload.label, isError ? 'error' : 'success')
+      } else {
+        showFeedback(kind, payload.label, payload.tooltip, !!payload.urgent)
+      }
+    },
+    [showFeedback]
+  )
+
+  // 收起态消费 store.toasts 转为胶囊原位反馈
+  useEffect(() => {
+    if (options.expanded || !toasts.length) return
+    const latest = toasts[toasts.length - 1]
+    if (!latest || latest.id === lastHandledToastIdRef.current) return
+    lastHandledToastIdRef.current = latest.id
+    const kind =
+      latest.kind === 'error' ? 'app-error' : latest.kind === 'success' ? 'copied' : 'app-launched'
+    showFeedback(kind, latest.text, latest.text, latest.kind === 'error')
+    useHubStore.setState({ toasts: [] })
+  }, [toasts, options.expanded, showFeedback])
+
+  const applyTelemetrySample = useCallback((sample: TelemetrySnapshot | null) => {
+    telemetrySampleRef.current = sample
+    setTelemetrySample(sample)
+    const next = stepSmartTelemetry(sample, telemetryPrefsRef.current, telemetryHoldRef.current)
+    telemetryHoldRef.current = next.nextHold
+    setTelemetryActive(next.active)
+  }, [])
+
+  useEffect(() => {
+    if (telemetryPrefs.telemetryMode === 'off' || countTelemetryMetrics(telemetryPrefs) === 0) {
+      telemetrySampleRef.current = null
+      setTelemetrySample(null)
+      telemetryHoldRef.current = 0
+      setTelemetryActive(false)
+      return
+    }
+    const next = stepSmartTelemetry(
+      telemetrySampleRef.current,
+      telemetryPrefs,
+      telemetryHoldRef.current
+    )
+    telemetryHoldRef.current = next.nextHold
+    setTelemetryActive(next.active)
+  }, [telemetryPrefs])
+
+  useEffect(() => {
+    if (options.tucked) {
+      telemetryHoldRef.current = 0
+      setTelemetryActive(false)
+    }
+  }, [options.tucked])
+
+  const runKey = `${options.runTask.startedAt}:${options.runTask.stage}`
+  const runProgress = useMemo(
+    () => calcTaskProgress(options.runTask, options.runElapsed),
+    [options.runTask, options.runElapsed]
+  )
+  const runPercentText = runProgress === null ? '' : `${Math.round(runProgress * 100)}%`
+  const runOvertime =
+    options.runTask.stage === 'running' &&
+    !!options.runTask.estimateSec &&
+    options.runElapsed >= options.runTask.estimateSec * 1000
+  const runDurationMinuteText = formatMinuteDuration(
+    options.runTask.elapsedMs || options.runElapsed
+  )
+  const packPhase = useMemo(() => resolvePackPhase(options.runTask), [options.runTask])
+  const runLatestLog = useMemo(
+    () => extractKeyLogSummary(options.runTask, options.runLog),
+    [options.runTask, options.runLog]
+  )
+
+  const packLiveBadge: 'INFO' | 'LOG' | 'WARN' | 'ERR' | 'DONE' = useMemo(() => {
+    if (options.runTask.stage === 'error') return 'ERR'
+    if (options.runTask.stage === 'done') return 'DONE'
+    const raw = options.runLog[options.runLog.length - 1] ?? ''
+    if (/^\[(ERR|ERROR)\]/i.test(raw)) return 'ERR'
+    if (/^\[WARN\]/i.test(raw)) return 'WARN'
+    if (/^\[INFO\]/i.test(raw)) return 'INFO'
+    return 'LOG'
+  }, [options.runTask.stage, options.runLog])
+
+  const packLiveSummary = useMemo(() => {
+    if (options.runTask.stage === 'error') {
+      return runLatestLog || '执行出错，点击查看详情'
+    }
+    if (options.runTask.stage === 'done') {
+      const verb = options.runTask.kind === 'pack' ? '打包完成' : '执行完成'
+      return `${verb} · 用时 ${runDurationMinuteText}${runLatestLog ? ` · ${runLatestLog}` : ''}`
+    }
+    return runLatestLog || packPhase.label || '准备中'
+  }, [options.runTask.stage, options.runTask.kind, runLatestLog, runDurationMinuteText, packPhase.label])
+
+  const showPeripherals = appearance.telemetryPeripherals !== false
+  const visiblePeripherals = useMemo(
+    () => (showPeripherals ? peripheralDevices.slice(0, 2) : []),
+    [showPeripherals, peripheralDevices]
+  )
+
+  const telemetryReadout = useMemo(
+    () => (telemetryActive ? buildTelemetryReadout(telemetrySample, telemetryPrefs) : null),
+    [telemetryActive, telemetrySample, telemetryPrefs]
+  )
+  const telemetryStyle = useMemo(
+    () => normalizeTelemetryStyle(appearance.telemetryStyle),
+    [appearance.telemetryStyle]
+  )
+
+  const translationBusy = Math.max(translationPending, translationStatus === 'loading' ? 1 : 0) > 0
+  const hasWorkingTask =
+    options.runTask.stage === 'running' ||
+    options.receivingFiles ||
+    shelfBusy ||
+    translationBusy
+
+  const hasHighPriorityCapsuleHero = Boolean(
+    options.blockingApproval ||
+      options.questionCapsulePrompt ||
+      hasWorkingTask ||
+      options.activePulseBanner ||
+      options.hasLivingReceipt ||
+      feedbackText
+  )
+
+  const showQuickOcr =
+    !options.expanded &&
+    !options.tucked &&
+    !options.orcaAccountCardOpen &&
+    !hasHighPriorityCapsuleHero &&
+    !!options.quickOcrClip
+
+  const capsuleStatus = useMemo<CapsuleStatusView>(() => {
+    if (options.blockingApproval) {
+      return {
+        text: options.blockingApproval.kind === 'approval' ? '待审批' : '等待回答',
+        ariaText: options.blockingApproval.title,
+        icon: 'info',
+        kind: 'question'
+      }
+    }
+    if (!options.expanded && options.questionCapsulePrompt) {
+      const prompt = options.questionCapsulePrompt
+      return {
+        text: prompt.label,
+        projectName: prompt.projectName,
+        statusLabel: '等待回答',
+        ariaText: prompt.ariaText,
+        tooltip: `${prompt.ariaText}（点击展开岛内直答卡）`,
+        icon: 'info',
+        kind: 'question'
+      }
+    }
+    if (options.runTask.stage === 'running') {
+      return {
+        text: capsuleTaskText(options.runTask, options.runElapsed),
+        ariaText: `${options.runTask.name}：${options.runTask.message}`,
+        tooltip: `${options.runTask.name} · ${packLiveSummary}`,
+        icon: 'terminal',
+        kind: 'working'
+      }
+    }
+    if (options.receivingFiles) return { text: '松开暂存', icon: 'folder', kind: 'working' }
+    if (shelfBusy) return { text: shelfActivity || '文件处理中', icon: 'folder', kind: 'working' }
+    const pending = Math.max(translationPending, translationStatus === 'loading' ? 1 : 0)
+    if (pending) {
+      return { text: pending > 1 ? `翻译中 · ${pending}` : '翻译中', icon: 'translate', kind: 'working' }
+    }
+    if (options.activePulseBanner) {
+      const p = options.activePulseBanner
+      const icon: IconName =
+        p.source === 'orca'
+          ? 'bot'
+          : p.source === 'mail'
+            ? 'mail'
+            : p.source === 'wechat'
+              ? 'wechat'
+              : 'check'
+      return {
+        text: p.summary,
+        projectName: p.projectName,
+        statusLabel: p.statusLabel,
+        oneLineSummary: p.oneLineSummary,
+        ariaText: p.tooltip || p.summary,
+        tooltip: `${p.tooltip || p.summary}（悬停暂停倒计时 · 点击查看详情）`,
+        icon,
+        kind: 'pulse'
+      }
+    }
+    if (feedbackText) {
+      return {
+        text: feedbackText,
+        ariaText: feedbackTooltip || feedbackText,
+        tooltip: feedbackTooltip || undefined,
+        icon: feedbackIsError ? 'info' : 'check',
+        kind: 'feedback'
+      }
+    }
+    if (showQuickOcr) {
+      return {
+        text: '已截屏',
+        ariaText: '检测到新截图，可点击右侧识字或贴图按钮快速处理',
+        tooltip: '刚捕获新截图 · 点击右侧「识字」或「贴图」快速处理',
+        icon: 'image',
+        kind: 'quick-ocr'
+      }
+    }
+    if (telemetryReadout) {
+      return {
+        text: telemetryReadout.text,
+        ariaText: telemetryReadout.ariaText,
+        tooltip: telemetryReadout.tooltip,
+        icon: null,
+        kind: 'telemetry'
+      }
+    }
+    return { text: clockText, icon: null, kind: 'idle' }
+  }, [
+    options.blockingApproval,
+    options.expanded,
+    options.questionCapsulePrompt,
+    options.runTask,
+    options.runElapsed,
+    options.receivingFiles,
+    options.activePulseBanner,
+    packLiveSummary,
+    shelfBusy,
+    shelfActivity,
+    translationPending,
+    translationStatus,
+    feedbackText,
+    feedbackTooltip,
+    feedbackIsError,
+    showQuickOcr,
+    telemetryReadout,
+    clockText
+  ])
+
+  const capsuleBadges = useMemo<CapsuleBadgeItem[]>(() => {
+    if (
+      options.expanded ||
+      options.tucked ||
+      options.blockingApproval ||
+      options.questionCapsulePrompt ||
+      options.receivingFiles ||
+      shelfBusy ||
+      feedbackText ||
+      showQuickOcr ||
+      options.activePulseBanner
+    ) {
+      return []
+    }
+    const list: CapsuleBadgeItem[] = []
+    if (
+      !options.isOrcaSatelliteActive &&
+      orcaStatus.enabled &&
+      orcaStatus.running &&
+      orcaStatus.phase !== 'idle' &&
+      orcaStatus.label
+    ) {
+      const phase = orcaStatus.phase
+      const tooltipText = orcaStatus.tooltip || `${orcaStatus.label} · 点击切回 Orca`
+      if (phase === 'working') {
+        list.push({
+          id: 'orca-status',
+          icon: 'bot',
+          text: '',
+          compactIndicator: true,
+          count: orcaStatus.workingCount > 1 ? orcaStatus.workingCount : undefined,
+          ariaLabel: tooltipText,
+          title: tooltipText,
+          tone: 'orca-working',
+          action: 'focus-orca'
+        })
+      } else {
+        const count = phase === 'blocked' ? orcaStatus.blockedCount : orcaStatus.waitingCount
+        const compactLabel =
+          phase === 'blocked'
+            ? count > 1
+              ? `待处理·${count}`
+              : '待处理'
+            : count > 1
+              ? `待回复·${count}`
+              : '待回复'
+        list.push({
+          id: 'orca-status',
+          icon: 'bot',
+          text: compactLabel,
+          ariaLabel: tooltipText,
+          title: tooltipText,
+          tone: phase === 'blocked' ? 'orca-blocked' : 'orca-waiting',
+          action: 'focus-orca'
+        })
+      }
+    }
+    for (const dev of visiblePeripherals.slice(0, 2)) {
+      const pct = Math.max(0, Math.min(100, Math.round(dev.percent)))
+      const low = !dev.charging && pct <= 20
+      const tone = dev.charging ? 'charging' : low ? 'paused' : pct <= 35 ? 'warn' : undefined
+      list.push({
+        id: `periph-${dev.id}`,
+        icon: dev.kind === 'keyboard' ? 'keyboard' : 'mouse',
+        text: `${pct}%${dev.charging ? '⚡' : ''}`,
+        title: peripheralTooltip(dev),
+        tone,
+        peripheral: {
+          kind: dev.kind,
+          percent: pct,
+          charging: Boolean(dev.charging),
+          low
+        }
+      })
+    }
+    if (options.newMail.length && !options.quickMailCode) {
+      list.push({
+        id: 'mail',
+        icon: 'mail',
+        text: String(options.newMail.length),
+        title: options.mailSummary || '未读邮件',
+        tone: 'accent'
+      })
+    }
+    if (paused) {
+      list.push({
+        id: 'paused',
+        icon: 'pause',
+        text: '暂停',
+        title: '剪贴板已暂停记录',
+        tone: 'paused'
+      })
+    }
+    if (options.silentPulseBadge) {
+      const p = options.silentPulseBadge
+      const alreadyCovered =
+        (p.source === 'mail' && list.some((item) => item.id === 'mail')) ||
+        (p.source === 'orca' && list.some((item) => item.id === 'orca-status')) ||
+        (p.source === 'wechat' && wechatEnabled && wechatAttention)
+      if (!alreadyCovered) {
+        list.push({
+          id: `pulse-badge-${p.source}`,
+          icon:
+            p.source === 'orca'
+              ? 'bot'
+              : p.source === 'mail'
+                ? 'mail'
+                : p.source === 'wechat'
+                  ? 'wechat'
+                  : 'info',
+          text: p.count > 1 ? String(p.count) : '•',
+          title: `${p.tooltip || p.summary}（点击查看）`,
+          tone:
+            p.tone === 'warning' ? 'orca-blocked' : p.tone === 'success' ? 'charging' : 'accent',
+          action: 'pulse-badge'
+        })
+      }
+    }
+    return list
+  }, [
+    options.expanded,
+    options.tucked,
+    options.blockingApproval,
+    options.questionCapsulePrompt,
+    options.receivingFiles,
+    options.activePulseBanner,
+    options.isOrcaSatelliteActive,
+    options.newMail.length,
+    options.quickMailCode,
+    options.mailSummary,
+    options.silentPulseBadge,
+    shelfBusy,
+    feedbackText,
+    showQuickOcr,
+    orcaStatus,
+    visiblePeripherals,
+    paused,
+    wechatEnabled,
+    wechatAttention
+  ])
+
+  const showQuickCode =
+    !options.expanded &&
+    !options.tucked &&
+    !options.orcaAccountCardOpen &&
+    !hasHighPriorityCapsuleHero &&
+    !showQuickOcr &&
+    !!options.quickMailCode
+
+  const showPackStrip =
+    !options.expanded &&
+    !options.tucked &&
+    !options.blockingApproval &&
+    !options.orcaAccountCardOpen &&
+    (options.runTask.stage === 'running' ||
+      (packHighlightTone !== null && packStripDismissedKey !== runKey))
+
+  useEffect(() => {
+    const stage = options.runTask.stage
+    const before = prevRunStageRef.current
+    prevRunStageRef.current = stage
+    if (stage === before) return
+
+    clearTimeout(packHighlightTimerRef.current)
+    if (stage === 'running') {
+      setPackStripDismissedKey('')
+      setPackHighlightTone(null)
+      return
+    }
+    if (before === 'idle' || stage === 'idle') {
+      setPackHighlightTone(null)
+      return
+    }
+    if (stage === 'done') {
+      setPackHighlightTone('success')
+      const verb = options.runTask.kind === 'pack' ? '打包完成' : '执行完成'
+      showFeedback('task-done', `${verb} · ${runDurationMinuteText}`)
+      packHighlightTimerRef.current = setTimeout(() => setPackHighlightTone(null), 5500)
+    } else if (stage === 'cancelled') {
+      setPackHighlightTone(null)
+      showFeedback('task-cancelled', '已取消')
+    } else if (stage === 'error') {
+      setPackHighlightTone('error')
+      showFeedback('task-error', options.runTask.kind === 'pack' ? '打包出错' : '执行失败')
+      packHighlightTimerRef.current = setTimeout(() => setPackHighlightTone(null), 7000)
+    }
+  }, [options.runTask.stage, options.runTask.kind, runDurationMinuteText, showFeedback])
+
+  useEffect(() => {
+    if (!showPackStrip || !packLiveSummary) return
+    animateScrambleText(packInfoTextRef.current, packLiveSummary, options.motionReduced, {
+      chars: '01·INFO_',
+      duration: 0.24,
+      speed: 0.85
+    })
+  }, [packLiveSummary, showPackStrip, options.motionReduced])
+
+  const isNoticeStatus = capsuleStatus.kind !== 'idle' && capsuleStatus.kind !== 'telemetry'
+  const orbitActive =
+    !options.motionReduced &&
+    !options.tucked &&
+    (capsuleStatus.kind === 'working' ||
+      capsuleStatus.kind === 'quick-ocr' ||
+      capsuleStatus.kind === 'approval' ||
+      options.urgentFeedback ||
+      packHighlightTone !== null)
+
+  const orbitTone: 'accent' | 'success' | 'error' | 'warning' = options.urgentFeedback
+    ? feedbackIsError
+      ? 'error'
+      : 'warning'
+    : packHighlightTone
+      ? packHighlightTone
+      : options.runTask.stage === 'running' && runOvertime
+        ? 'warning'
+        : 'accent'
+
+  const orbitSpeed =
+    packHighlightTone === 'error'
+      ? 1.5
+      : packHighlightTone === 'success'
+        ? 1.25
+        : options.runTask.stage === 'running'
+          ? runOvertime
+            ? 1.65
+            : options.runTask.env === 'remote'
+              ? 1.35
+              : 1.05
+          : 1
+
+  const taskSignal =
+    capsuleStatus.kind === 'idle'
+      ? 'idle'
+      : capsuleStatus.kind === 'telemetry'
+        ? 'telemetry'
+        : `${capsuleStatus.kind}:${capsuleStatus.text}`
+
+  const skinBreathState: 'idle' | 'expanding' | 'working' | 'question' =
+    options.motionReduced || options.tucked
+      ? 'idle'
+      : capsuleStatus.kind === 'question' || options.pendingPromptCount > 0
+        ? 'question'
+        : capsuleStatus.kind === 'working' || options.runTask.stage === 'running'
+          ? 'working'
+          : options.expanded && options.geometryMoving
+            ? 'expanding'
+            : 'idle'
+
+  useEffect(() => {
+    disposedRef.current = false
+    const updateClock = () => {
+      clearTimeout(clockTimerRef.current)
+      setClockText(formatTime())
+      clockTimerRef.current = setTimeout(updateClock, 60000 - (Date.now() % 60000) + 20)
+    }
+    updateClock()
+    document.addEventListener('visibilitychange', updateClock)
+
+    const unlisteners: Array<() => void> = []
+    const register = (promise: Promise<() => void>, onErr?: () => void) => {
+      void promise
+        .then((off) => {
+          if (disposedRef.current) off()
+          else unlisteners.push(off)
+        })
+        .catch(() => onErr?.())
+    }
+
+    register(listenHost<HostFeedbackPayload>('island-feedback', handleHostFeedback), () =>
+      pushToast('胶囊操作提示暂不可用', 'error')
+    )
+    register(listenHost<TelemetrySnapshot>('island-telemetry', applyTelemetrySample))
+    register(
+      listenHost<PeripheralBatterySnapshot>('island-peripherals', (snap) => {
+        if (!disposedRef.current) setPeripheralDevices(snap.devices)
+      })
+    )
+    register(
+      listenHost<OrcaStatusSnapshot>('island-orca-status', (snap) => {
+        if (!disposedRef.current) setOrcaStatus(snap)
+      })
+    )
+
+    void invokeHost<PeripheralBatterySnapshot>('peripheral_batteries')
+      .then((snap) => {
+        if (!disposedRef.current) setPeripheralDevices(snap.devices)
+      })
+      .catch(() => {})
+    void invokeHost<OrcaStatusSnapshot>('orca_status')
+      .then((snap) => {
+        if (!disposedRef.current) setOrcaStatus(snap)
+      })
+      .catch(() => {})
+
+    return () => {
+      disposedRef.current = true
+      clearTimeout(clockTimerRef.current)
+      clearTimeout(feedbackTimerRef.current)
+      clearTimeout(packHighlightTimerRef.current)
+      document.removeEventListener('visibilitychange', updateClock)
+      for (const off of unlisteners) off()
+    }
+  }, [handleHostFeedback, applyTelemetrySample])
+
+  return {
+    appearance,
+    clockText,
+    feedbackText,
+    feedbackTooltip,
+    feedbackIsError,
+    packStripDismissedKey,
+    setPackStripDismissedKey,
+    packHighlightTone,
+    setPackHighlightTone,
+    packInfoTextRef,
+    runKey,
+    runProgress,
+    runPercentText,
+    runOvertime,
+    runDurationMinuteText,
+    packPhase,
+    runLatestLog,
+    packLiveBadge,
+    packLiveSummary,
+    telemetrySample,
+    peripheralDevices,
+    setPeripheralDevices,
+    orcaStatus,
+    setOrcaStatus,
+    showPeripherals,
+    visiblePeripherals,
+    telemetryPrefs,
+    telemetryReadout,
+    telemetryStyle,
+    showQuickOcr,
+    showQuickCode,
+    showPackStrip,
+    hasWorkingTask,
+    hasHighPriorityCapsuleHero,
+    capsuleStatus,
+    capsuleBadges,
+    isNoticeStatus,
+    orbitActive,
+    orbitTone,
+    orbitSpeed,
+    taskSignal,
+    skinBreathState,
+    showFeedback,
+    clearFeedback,
+    applyTelemetrySample
+  }
+}

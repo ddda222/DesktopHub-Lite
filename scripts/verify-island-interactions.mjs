@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+/**
+ * 灵动岛核心交互架构与单浅色渲染契约校验（React 迁移版）
+ *
+ * 覆盖：
+ * - 灵动岛主入口 + 胶囊栏 + 工具栏 + 导航轨 + 启动台 + 桌面文件页 + 右键菜单 + 投放舱 + Orca 卡片 + 审批/直答卡；
+ * - 全部 12 个灵动岛 Hooks（useIslandLayout / Geometry / Interaction / Telemetry / EdgeProgress / OrcaAccounts / NotificationPulse / CursorDodge / ContextMenu / AppDragReorder / LivingMotion / Effects）；
+ * - 纯 Tauri 桌面路径（无预览 prop、无 Web 文件拖拽 Mock、无流晶/墨融 WebGL 引擎）。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
+const islandDir = path.join(root, 'src', 'features', 'island')
+
+function readIsland(rel) {
+  return fs.readFileSync(path.join(islandDir, rel), 'utf8')
+}
+
+test('灵动岛全部核心组件与 Hooks 文件齐全', () => {
+  const requiredFiles = [
+    'IslandEntry.tsx',
+    'ApprovalPrompt.tsx',
+    'CapsuleMorphGlyph.tsx',
+    'OrcaAccountRing.tsx',
+    'OrcaActivityCard.tsx',
+    'QuestionForm.tsx',
+    'TelemetryCapsuleReadout.tsx',
+    'components/CapsuleEdgeProgress.tsx',
+    'components/DesktopFilesTab.tsx',
+    'components/IslandAppLauncher.tsx',
+    'components/IslandCapsuleBar.tsx',
+    'components/IslandContextMenu.tsx',
+    'components/IslandDropZoneMorph.tsx',
+    'components/IslandNavRail.tsx',
+    'components/IslandPackStrip.tsx',
+    'components/IslandToolbar.tsx',
+    'components/MorphIconSwap.tsx',
+    'components/OdometerText.tsx',
+    'components/OrcaAccountCard.tsx',
+    'components/OrcaQuickCard.tsx',
+    'components/PeripheralBatteryChip.tsx',
+    'motion/CapsuleOrbitTrack.tsx',
+    'motion/IslandParticles.tsx',
+    'motion/LiquidSkin.tsx',
+    'motion/useIslandEffects.ts',
+    'composables/useAppDragReorder.ts',
+    'composables/useCapsuleEdgeProgress.ts',
+    'composables/useCapsuleTelemetry.ts',
+    'composables/useCursorDodge.ts',
+    'composables/useIslandContextMenu.ts',
+    'composables/useIslandGeometry.ts',
+    'composables/useIslandInteraction.ts',
+    'composables/useIslandLayout.ts',
+    'composables/useIslandLivingMotion.ts',
+    'composables/useNotificationPulse.ts',
+    'composables/useOrcaAccounts.ts',
+    'styles/island-base.css',
+    'styles/island-controls.css',
+    'styles/island-variants.css',
+    'styles/island-subcomponents.css'
+  ]
+  const missing = requiredFiles.filter((f) => !fs.existsSync(path.join(islandDir, f)))
+  assert.deepEqual(missing, [], `灵动岛缺少以下文件: ${missing.join(', ')}`)
+})
+
+test('IslandEntry.tsx 保持单浅色标准变体与纯 Tauri 桌面路径', () => {
+  const entry = readIsland('IslandEntry.tsx')
+  assert.ok(entry.includes("const VARIANT: IslandVariant = 'standard'"), 'IslandEntry 应锁定 standard 浅色变体')
+  assert.ok(entry.includes('useIslandLayout'), 'IslandEntry 应接入 useIslandLayout')
+  assert.ok(entry.includes('useIslandGeometry'), 'IslandEntry 应接入 useIslandGeometry')
+  assert.ok(entry.includes('useIslandInteraction'), 'IslandEntry 应接入 useIslandInteraction')
+  assert.ok(entry.includes('useCursorDodge'), 'IslandEntry 应接入 useCursorDodge')
+  assert.ok(entry.includes('useIslandLivingMotion'), 'IslandEntry 应接入 useIslandLivingMotion')
+  assert.ok(!entry.includes('previewFeedback'), 'IslandEntry 不应保留 Web 预览 preview* props')
+  assert.ok(!entry.includes('addBrowserLocalFiles'), 'IslandEntry 不应保留浏览器文件拖拽 Mock')
+})
+
+test('IslandCapsuleBar.tsx 保留完整日常生命感、遥测裁切与一体式系统舱', () => {
+  const bar = readIsland('components/IslandCapsuleBar.tsx')
+  assert.ok(bar.includes('fitTelemetryReadout'), '胶囊栏应接入 fitTelemetryReadout 整项裁切')
+  assert.ok(bar.includes('living-receipt-timer'), '胶囊栏应保留瞬态回执底缘倒计时微线')
+  assert.ok(bar.includes('sb-bay') && bar.includes('sb-ime') && bar.includes('sb-bell'), '胶囊栏应保留右侧一体式系统舱')
+  assert.ok(bar.includes('edge-theme-light'), '胶囊栏应统一使用 edge-theme-light 浅色轮廓')
+  assert.ok(!bar.includes('mecha-badge') && !bar.includes('pixel-hp'), '胶囊栏不应保留旧特种主题徽章')
+})
+
+test('IslandToolbar.tsx 与 IslandNavRail.tsx 保持 dock/dual/rail 三导航形态与零跳动预算', () => {
+  const toolbar = readIsland('components/IslandToolbar.tsx')
+  const rail = readIsland('components/IslandNavRail.tsx')
+  assert.ok(toolbar.includes('bindChromeEl') && toolbar.includes('bindModeNavEl'), 'IslandToolbar 应保留带源绑定器回调')
+  assert.ok(rail.includes('bindModeNavEl'), 'IslandNavRail 应保留模式导航绑定回调')
+  assert.ok(fs.existsSync(path.join(islandDir, 'modeNavBudget.ts')), 'modeNavBudget.ts 应存在')
+  assert.ok(fs.existsSync(path.join(islandDir, 'notchPath.ts')), 'notchPath.ts 应存在')
+})

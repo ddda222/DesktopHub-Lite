@@ -1,0 +1,697 @@
+/**
+ * 桌面宿主（Tauri）受限 IPC 适配层（纯 Tauri 桌面端路径）。
+ *
+ * 设计约束：
+ * - 所有命令名、参数结构、返回类型和事件名与 `src-tauri/` 后端严格 100% 对齐。
+ * - 每个窗口是独立的 WebView，跨窗口共享的状态（当前打开哪个弹层、设置窗口是否打开等）
+ *   由 Rust 持有，这里只做命令转发与事件监听。
+ */
+import { invoke as tauriInvoke } from '@tauri-apps/api/core'
+import { emit as tauriEmit, listen as tauriListen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { AppConfig, MixerVisibility } from '@/lib/desktop/types'
+import type { IslandShape } from '@/lib/islandShapes'
+import type { IslandNavLayout } from '@/lib/islandNavLayouts'
+import type { MotionMode } from '@/lib/motions'
+import type { TelemetryStyle } from '@/features/island/telemetryReadout'
+import type { DodgeContextPayload, DodgeStatePayload } from '@/features/island/cursorDodge'
+
+/** 当前窗口标识（如 bar / pop / settings / translation / capture / notice / quick-look-* 等）。 */
+export let windowLabel: string =
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in (window as unknown as Record<string, unknown>)
+    ? getCurrentWindow().label
+    : 'bar'
+
+/** 调用宿主命令。宿主返回 Err(String) 时抛出，错误文案可直接展示给用户。 */
+export async function invokeHost<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return (await tauriInvoke<T>(command, args)) as T
+}
+
+/** 订阅宿主事件，返回取消订阅函数。组件卸载时必须调用，避免重复注册。 */
+export async function listenHost<T>(
+  event: string,
+  handler: (payload: T) => void
+): Promise<() => void> {
+  return tauriListen<T>(event, (e) => handler(e.payload))
+}
+
+/** 向同源多窗口广播轻量前端事件。 */
+export async function emitHost<T>(event: string, payload: T): Promise<void> {
+  await tauriEmit(event, payload)
+}
+
+export interface IslandAppearance {
+  scale: number
+  opacity: number
+  tint: string
+  preset: 'classic' | 'glass'
+  motion: MotionMode
+  avoidFullscreen: boolean
+  keepCapsuleVisible: boolean
+  autoCheckUpdates: boolean
+  webgl: boolean
+  hideFromCapture: boolean
+  telemetryMode: 'off' | 'smart' | 'always'
+  telemetryStyle: TelemetryStyle
+  telemetryNet: boolean
+  telemetryCpu: boolean
+  telemetryGpu: boolean
+  telemetryMemory: boolean
+  telemetryPeripherals: boolean
+  showAppNames: boolean
+  /** 灵动岛置顶对比的 Orca 账号 ID（最多 2 个；为空时按默认顺序展示前 2 个） */
+  orcaTrackedAccountIds: string[]
+  /** 是否在灵动岛胶囊中显示 Orca 双账号状态环 */
+  showOrcaAccounts: boolean
+  /** 开启灵动岛日常生命感（侧翼液态分裂、原地微回执与底缘余光） */
+  livingMotion: boolean
+}
+
+export interface PeripheralBattery {
+  id: string
+  kind: 'keyboard' | 'mouse'
+  name: string
+  percent: number
+  charging: boolean
+  transport: 'logitech-hidpp' | 'vgn-24g' | 'bluetooth'
+  stale: boolean
+  updatedAtMs: number
+}
+
+export interface PeripheralBatterySnapshot {
+  devices: PeripheralBattery[]
+  checkedAtMs: number
+}
+
+export interface OrcaStatusSnapshot {
+  enabled: boolean
+  running: boolean
+  workingCount: number
+  blockedCount: number
+  waitingCount: number
+  /** 正在运行中的 Orca 子代理数量（可选，兼容旧版宿主快照） */
+  subagentWorkingCount?: number
+  phase: 'idle' | 'working' | 'waiting' | 'blocked'
+  label: string
+  tooltip: string
+}
+
+/** 单个 Orca 托管账号的用量与冷却配额快照 */
+export interface OrcaAccountQuota {
+  source: 'official' | 'local' | 'cooldown' | 'unknown'
+  fiveHourPercent: number | null
+  sevenDayPercent: number | null
+  localFiveHourSteps: number
+  localSevenDaySteps: number
+  resetAtMs: number | null
+  resetLabel: string
+  rateLimited: boolean
+  /** Antigravity 细分桶已用百分比（前端按 100 - usedPercent 展示剩余额度） */
+  geminiFiveHourPercent?: number | null
+  geminiWeeklyPercent?: number | null
+  thirdPartyFiveHourPercent?: number | null
+  thirdPartyWeeklyPercent?: number | null
+  geminiFiveHourResetAtMs?: number | null
+  geminiWeeklyResetAtMs?: number | null
+  thirdPartyFiveHourResetAtMs?: number | null
+  thirdPartyWeeklyResetAtMs?: number | null
+  /** 官方 rateLimits 快照更新时间戳（毫秒） */
+  updatedAtMs?: number | null
+  /** Orca 单账号读取状态（ok / fetching / error / cooldown） */
+  readingStatus?: string | null
+  /** 单账号读取失败原因（仅在 readingStatus 为 error 时有值） */
+  readingError?: string | null
+  /** Orca 后台仍在读取该账号额度（当前可能为缓存值） */
+  isFetching?: boolean
+}
+
+/** Orca 托管账号条目 */
+export interface OrcaAccountItem {
+  id: string
+  email: string
+  shortLabel: string
+  authMethod: string
+  active: boolean
+  selected: boolean
+  quota: OrcaAccountQuota
+}
+
+/** Orca 托管账号总览快照 */
+export interface OrcaAccountsSnapshot {
+  available: boolean
+  accounts: OrcaAccountItem[]
+  activeAccountId: string | null
+  checkedAtMs: number
+  error: string | null
+}
+
+/** Orca 会话关键状态脉冲提醒 */
+export interface OrcaPulseNotice {
+  id?: string
+  projectName?: string
+  workspaceName?: string
+  worktreeSelector?: string | null
+  statusLabel?: string
+  oneLineSummary?: string
+  fullDetails?: string
+  sessionId: string
+  phase: 'done' | 'waiting' | 'blocked'
+  title: string
+  summary: string
+  tooltip: string
+  timestampMs: number
+}
+
+/** 按需采集订阅信号，通知宿主仅在需要时开启对应采集器 */
+export interface ProviderDemand {
+  /** 前端单调递增序号，供 Rust 端丢弃乱序旧包 */
+  seq?: number
+  barVisible: boolean
+  tucked: boolean
+  expanded: boolean
+  wantNet: boolean
+  wantCpu: boolean
+  wantGpu: boolean
+  wantMemory: boolean
+  wantPeripherals: boolean
+  wantOrcaAccounts: boolean
+}
+
+export function defaultIslandAppearance(): IslandAppearance {
+  return {
+    scale: 100,
+    opacity: 100,
+    tint: '',
+    preset: 'classic',
+    motion: 'glide',
+    avoidFullscreen: true,
+    keepCapsuleVisible: false,
+    autoCheckUpdates: false,
+    webgl: true,
+    hideFromCapture: false,
+    telemetryMode: 'smart',
+    telemetryStyle: 'bar',
+    telemetryNet: true,
+    telemetryCpu: true,
+    telemetryGpu: true,
+    telemetryMemory: true,
+    telemetryPeripherals: true,
+    showAppNames: true,
+    orcaTrackedAccountIds: [],
+    showOrcaAccounts: true,
+    livingMotion: true
+  }
+}
+
+/** 宿主当前打开的弹层与设置窗口状态，由 Rust 持有并广播。 */
+export type SettingsSection =
+  | 'general'
+  | 'appearance'
+  | 'notifications'
+  | 'apps'
+  | 'clipboard'
+  | 'translation'
+  | 'system'
+  | 'audio'
+  | 'mail'
+  | 'approvals'
+  | 'pack'
+
+export interface UiState {
+  islandExpanded: boolean
+  islandAnchor: string
+  islandShape: IslandShape
+  islandNavLayout: IslandNavLayout
+  islandPage: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky'
+  islandHoverMs: number
+  islandLeaveMs: number
+  islandReducedMotion: boolean
+  islandAppearance: IslandAppearance
+  mixerVisibility: MixerVisibility
+  islandCaptureError: string | null
+  translationPending: number
+  fullscreenSuppressed: boolean
+  wechatEnabled: boolean
+  wechatStatus: string
+  wechatAttention: boolean
+  wechatEvent: number
+  panel:
+    | 'clipboard'
+    | 'translation'
+    | 'files'
+    | 'audio'
+    | 'pack'
+    | 'routing'
+    | 'sticky'
+    | 'category'
+    | 'overflow'
+    | 'tray'
+    | null
+  /** 方案 A 一体式系统舱总开关（默认开启） */
+  showSystemBay: boolean
+  settingsOpen: boolean
+  settingsRequest: [number, SettingsSection] | null
+  paused: boolean
+  /** 图标条当前分类；弹层窗口也按这个分类展示 */
+  activeCategoryId: string
+  /** 当前主题（单浅色收口为 light） */
+  theme: string
+  /** 持久化的登录自启用户意图（未显式设置时为 null/undefined） */
+  launchAtLogin?: boolean | null
+}
+
+const EMPTY_UI: UiState = {
+  islandExpanded: false,
+  islandAnchor: 'center',
+  islandShape: 'floating',
+  islandNavLayout: 'dock',
+  islandPage: 'applications',
+  islandHoverMs: 320,
+  islandLeaveMs: 450,
+  islandReducedMotion: false,
+  islandAppearance: defaultIslandAppearance(),
+  mixerVisibility: { devices: {}, apps: {} },
+  islandCaptureError: null,
+  translationPending: 0,
+  fullscreenSuppressed: false,
+  wechatEnabled: false,
+  wechatStatus: 'off',
+  wechatAttention: false,
+  wechatEvent: 0,
+  panel: null,
+  showSystemBay: true,
+  settingsOpen: false,
+  settingsRequest: null,
+  paused: false,
+  activeCategoryId: 'all',
+  theme: 'light'
+}
+
+export async function readUiState(): Promise<UiState> {
+  try {
+    return await invokeHost<UiState>('ui_state')
+  } catch {
+    return { ...EMPTY_UI }
+  }
+}
+
+/** 订阅宿主广播的界面状态（哪个弹层打开、设置是否打开、是否暂停）。 */
+export async function onUiState(handler: (state: UiState) => void): Promise<() => void> {
+  return listenHost<UiState>('ui-state', handler)
+}
+
+/** 打开/切换一个弹层窗口。同一个弹层再次点击时收起。 */
+export async function requestPanel(panel: Exclude<UiState['panel'], null>): Promise<UiState | null> {
+  return await invokeHost<UiState>('toggle_panel', { panel })
+}
+
+/** 收起当前弹层窗口。 */
+export async function dismissPanel(): Promise<void> {
+  await invokeHost('close_panel')
+}
+
+export async function requestSettings(section: SettingsSection = 'general'): Promise<void> {
+  await invokeHost('open_settings', { section })
+}
+
+export async function dismissSettings(): Promise<void> {
+  await invokeHost('close_settings')
+}
+
+export interface BarRegion {
+  x: number
+  y: number
+  width: number
+  height: number
+  radius: number
+}
+
+export async function resizeBar(width: number, height: number, regions?: BarRegion[]): Promise<void> {
+  await invokeHost('set_bar_size', { width: Math.round(width), height: Math.round(height), regions })
+}
+
+export async function resizePop(width: number, height: number): Promise<void> {
+  await invokeHost('set_pop_size', { width: Math.round(width), height: Math.round(height) })
+}
+
+export async function startBarDrag(): Promise<void> {
+  await invokeHost('start_bar_drag')
+}
+
+export async function requestCategory(categoryId: string): Promise<void> {
+  await invokeHost('set_category', { categoryId })
+}
+
+export async function requestTheme(theme: string): Promise<void> {
+  await invokeHost('set_theme', { theme })
+}
+
+export async function requestMotion(motion: MotionMode): Promise<void> {
+  await invokeHost('set_motion', { motion })
+}
+
+export async function requestIslandShape(shape: IslandShape): Promise<void> {
+  await invokeHost('set_island_shape', { shape })
+}
+
+export async function requestIslandNavLayout(layout: IslandNavLayout): Promise<void> {
+  await invokeHost('set_island_nav_layout', { layout })
+}
+
+export async function requestKeepCapsuleVisible(keepVisible: boolean): Promise<void> {
+  await invokeHost('set_keep_capsule_visible', { keepVisible })
+}
+
+/** 窗口失焦时回调；返回取消订阅函数。 */
+export function onWindowBlur(handler: () => void): () => void {
+  let unlisten: (() => void) | null = null
+  void getCurrentWindow()
+    .onFocusChanged(({ payload: focused }) => {
+      if (!focused) handler()
+    })
+    .then((fn) => {
+      unlisten = fn
+    })
+  return () => unlisten?.()
+}
+
+/** 读取当前 Tauri 窗口的逻辑像素尺寸。 */
+export async function currentWindowSize(): Promise<{ width: number; height: number }> {
+  const size = await getCurrentWindow().innerSize()
+  const scale = await getCurrentWindow().scaleFactor()
+  return { width: size.width / scale, height: size.height / scale }
+}
+
+// ---------------------------------------------------------------- 应用
+
+export async function onApplicationsChanged(
+  handler: (config: AppConfig) => void
+): Promise<() => void> {
+  return listenHost<AppConfig>('applications-changed', handler)
+}
+
+export interface AppIconPayload {
+  target: string
+  dataUri: string | null
+  error: string | null
+}
+
+export async function readAppIcons(targets: string[]): Promise<AppIconPayload[]> {
+  if (targets.length === 0) return []
+  try {
+    return await invokeHost<AppIconPayload[]>('read_app_icons', { targets })
+  } catch {
+    return []
+  }
+}
+
+export async function pickApplicationTarget(
+  kind: 'file' | 'folder' = 'file'
+): Promise<string | null> {
+  return await invokeHost<string | null>('pick_application_target', { kind })
+}
+
+export interface ImportShortcutsResult {
+  added: number
+  skipped: number
+  total: number
+  config: AppConfig
+}
+
+export async function importDesktopShortcuts(
+  categoryId?: string
+): Promise<ImportShortcutsResult> {
+  return await invokeHost<ImportShortcutsResult>('import_desktop_shortcuts', {
+    categoryId: categoryId ?? null
+  })
+}
+
+export async function revealApplicationTarget(target: string): Promise<void> {
+  await invokeHost('reveal_application_target', { target })
+}
+
+export interface TargetDescription {
+  kind: 'exe' | 'shortcut' | 'folder' | 'url' | 'other'
+  exists: boolean
+  suggestedName: string
+}
+
+export async function describeTarget(target: string): Promise<TargetDescription | null> {
+  if (!target.trim()) return null
+  try {
+    return await invokeHost<TargetDescription>('describe_target', { target })
+  } catch {
+    return null
+  }
+}
+
+/** 由宿主确认窗口身份，动态窗口不依赖页面初始化时的元数据快照。 */
+export async function resolveWindowLabel(): Promise<void> {
+  windowLabel = await invokeHost<string>('current_window_label')
+}
+
+// ---------------------------------------------------------------- Orca 账号看板与按需采集
+
+export async function requestOrcaTrackedAccounts(
+  accountIds: string[],
+  showOrcaAccounts?: boolean
+): Promise<UiState | null> {
+  return await invokeHost<UiState>('set_orca_tracked_accounts', { accountIds, showOrcaAccounts })
+}
+
+export async function fetchOrcaAccountsSnapshot(): Promise<OrcaAccountsSnapshot | null> {
+  return await invokeHost<OrcaAccountsSnapshot>('orca_accounts_snapshot')
+}
+
+export async function refreshOrcaAccounts(): Promise<OrcaAccountsSnapshot | null> {
+  return await invokeHost<OrcaAccountsSnapshot>('refresh_orca_accounts')
+}
+
+export async function selectOrcaAccount(accountId: string): Promise<OrcaAccountsSnapshot | null> {
+  return await invokeHost<OrcaAccountsSnapshot>('select_orca_account', { accountId })
+}
+
+export async function syncProviderDemand(demand: ProviderDemand): Promise<void> {
+  try {
+    await invokeHost<void>('sync_provider_demand', { demand })
+  } catch {
+    // 静默忽略按需采集同步异常，避免干扰界面交互
+  }
+}
+
+export async function syncCursorDodgeContext(context: DodgeContextPayload): Promise<void> {
+  try {
+    await invokeHost<void>('sync_cursor_dodge_context', { context })
+  } catch {
+    // 静默忽略避让上下文同步异常
+  }
+}
+
+export async function onCursorDodgeState(
+  handler: (state: DodgeStatePayload) => void
+): Promise<() => void> {
+  return listenHost<DodgeStatePayload>('island-dodge-state', handler)
+}
+
+export async function activateOrcaWorktree(selector?: string | null): Promise<void> {
+  await invokeHost('activate_orca_worktree', { selector: selector ?? null })
+}
+
+export async function copyIslandText(text: string): Promise<void> {
+  await invokeHost('copy_island_text', { text })
+}
+
+// ───────────────────────────── 一体式系统舱 / 托盘 / 通知 / 输入法 ─────────────────────────────
+
+export interface TrayItem {
+  id: string
+  name: string
+  icon: string
+  kind: 'app' | 'system'
+  hidden: boolean
+  tooltip: string
+}
+
+export interface TrayList {
+  items: TrayItem[]
+  cached: boolean
+  autoHideTaskbar: boolean
+}
+
+export interface ImeStatus {
+  zh: boolean
+  language: 'zh' | 'en'
+}
+
+export interface NotificationItem {
+  id: number
+  appId: string
+  appName: string
+  title: string
+  body: string
+  createdAt: number
+}
+
+export interface NotificationsSnapshot {
+  access: 'allowed' | 'denied' | 'unspecified' | 'unavailable'
+  dnd: boolean
+  dndSupported: boolean
+  items: NotificationItem[]
+}
+
+export interface DndStatus {
+  active: boolean
+  supported: boolean
+}
+
+const EMPTY_TRAY: TrayList = { items: [], cached: false, autoHideTaskbar: false }
+const EMPTY_IME: ImeStatus = { zh: true, language: 'zh' }
+const EMPTY_NOTIFICATIONS: NotificationsSnapshot = {
+  access: 'unspecified',
+  dnd: false,
+  dndSupported: false,
+  items: []
+}
+
+export async function requestShowSystemBay(enabled: boolean): Promise<UiState | null> {
+  return invokeHost<UiState>('set_show_system_bay', { enabled })
+}
+
+export async function setPopAnchor(
+  align?: 'left' | 'center' | 'right' | 'end' | null,
+  placement?: 'auto' | 'above' | 'below' | null
+): Promise<void> {
+  await invokeHost('set_pop_anchor', { align: align ?? null, placement: placement ?? null })
+}
+
+export async function listTrayItems(): Promise<TrayList> {
+  try {
+    return await invokeHost<TrayList>('list_tray_items')
+  } catch {
+    return { ...EMPTY_TRAY }
+  }
+}
+
+export async function listHiddenTrayItems(force = false): Promise<TrayList> {
+  try {
+    return await invokeHost<TrayList>('list_hidden_tray_items', { force })
+  } catch {
+    return { ...EMPTY_TRAY }
+  }
+}
+
+export async function invokeTrayItem(id: string): Promise<void> {
+  await invokeHost('invoke_tray_item', { id })
+}
+
+export async function contextMenuTrayItem(id: string): Promise<void> {
+  await invokeHost('context_menu_tray_item', { id })
+}
+
+export async function getImeStatus(): Promise<ImeStatus> {
+  try {
+    return await invokeHost<ImeStatus>('get_ime_status')
+  } catch {
+    return { ...EMPTY_IME }
+  }
+}
+
+export async function setImeMode(language: 'zh' | 'en'): Promise<ImeStatus | null> {
+  try {
+    return await invokeHost<ImeStatus>('set_ime_mode', { language })
+  } catch {
+    return null
+  }
+}
+
+export async function toggleIme(): Promise<ImeStatus | null> {
+  try {
+    return await invokeHost<ImeStatus>('toggle_ime')
+  } catch {
+    return null
+  }
+}
+
+export async function onImeChanged(handler: (status: ImeStatus) => void): Promise<() => void> {
+  return listenHost<ImeStatus>('ime-changed', handler)
+}
+
+export async function getNotifications(): Promise<NotificationsSnapshot> {
+  try {
+    return await invokeHost<NotificationsSnapshot>('get_notifications')
+  } catch {
+    return { ...EMPTY_NOTIFICATIONS }
+  }
+}
+
+export async function refreshNotifications(): Promise<NotificationsSnapshot> {
+  try {
+    return await invokeHost<NotificationsSnapshot>('refresh_notifications')
+  } catch {
+    return { ...EMPTY_NOTIFICATIONS }
+  }
+}
+
+export async function takePendingToast(): Promise<NotificationItem | null> {
+  try {
+    return (await invokeHost<NotificationItem | null>('take_pending_toast')) ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function getDndStatus(): Promise<DndStatus> {
+  try {
+    return await invokeHost<DndStatus>('get_dnd_status')
+  } catch {
+    return { active: false, supported: false }
+  }
+}
+
+export async function openNotification(id: number): Promise<void> {
+  await invokeHost('open_notification', { id })
+}
+
+export async function dismissNotification(id: number): Promise<void> {
+  await invokeHost('dismiss_notification', { id })
+}
+
+export async function clearNotifications(): Promise<void> {
+  await invokeHost('clear_notifications')
+}
+
+export async function requestNotificationAccess(): Promise<NotificationsSnapshot | null> {
+  try {
+    return await invokeHost<NotificationsSnapshot>('request_notification_access')
+  } catch {
+    return null
+  }
+}
+
+export async function openNotificationSettings(): Promise<void> {
+  await invokeHost('open_notification_settings')
+}
+
+export async function showNoticeBubble(): Promise<void> {
+  await invokeHost('show_notice_bubble')
+}
+
+export async function hideNoticeBubble(): Promise<void> {
+  await invokeHost('hide_notice_bubble')
+}
+
+export async function setNoticeSize(width: number, height: number): Promise<void> {
+  await invokeHost('set_notice_size', { width: Math.round(width), height: Math.round(height) })
+}
+
+export async function onNotificationsChanged(
+  handler: (snapshot: NotificationsSnapshot) => void
+): Promise<() => void> {
+  return listenHost<NotificationsSnapshot>('notifications-changed', handler)
+}
+
+export async function onNotificationToast(
+  handler: (item: NotificationItem) => void
+): Promise<() => void> {
+  return listenHost<NotificationItem>('notification-toast', handler)
+}

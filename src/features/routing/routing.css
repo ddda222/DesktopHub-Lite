@@ -1,0 +1,22 @@
+/* routing 模块辅助样式（布局/颜色/间距已迁入 FlClashRoutingPanel.tsx Tailwind 工具类） */
+
+.routing-fold-btn svg {
+  transition: transform 140ms ease;
+}
+
+.routing-fold-btn.is-open svg {
+  transform: rotate(90deg);
+}
+
+.routing-scroll-area::-webkit-scrollbar {
+  width: 6px;
+}
+
+.routing-scroll-area::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+
+.routing-scroll-area::-webkit-scrollbar-track {
+  background: transparent;
+}

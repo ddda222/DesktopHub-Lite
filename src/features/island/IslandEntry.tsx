@@ -1,0 +1,2061 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties
+} from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import GsapPresence from '@/components/GsapPresence'
+import GlassLight from '@/components/GlassLight'
+import AudioMixer from '@/features/audio/AudioMixer'
+import ClipboardPopover from '@/features/clipboard/ClipboardPopover'
+import FileShelf from '@/features/files/FileShelf'
+import MailNotices from '@/features/mail/MailNotices'
+import { providerName, useMailList, type MailNotice } from '@/features/mail/mail'
+import OcrResultPanel from '@/features/ocr/OcrResultPanel'
+import PackConsole from '@/features/pack/PackConsole'
+import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
+import FlClashRoutingPanel from '@/features/routing/FlClashRoutingPanel'
+import StickyNotesView from '@/features/sticky/StickyNotesView'
+import TranslationPanel from '@/features/translation/TranslationPanel'
+import { invokeHost, listenHost } from '@/lib/desktop/desktop'
+import { useWindowDrag } from '@/lib/useWindowDrag'
+import {
+  closeOcrPanel,
+  openSettings,
+  pushToast,
+  selectIslandPage,
+  selectVisibleApps,
+  setCategory,
+  startScreenOcr,
+  toggleTrayDrawer,
+  useHubStore
+} from '@/store'
+import ApprovalPrompt from './ApprovalPrompt'
+import OrcaActivityCard from './OrcaActivityCard'
+import { resolveMatchedCategoryId, searchAppsAcrossCategories } from './appSearch'
+import { computeTopShellWidth, resolveCapsuleTucked } from './capsuleVisibility'
+import CapsuleEdgeProgress from './components/CapsuleEdgeProgress'
+import IslandAppLauncher, { type IslandAppLauncherHandle } from './components/IslandAppLauncher'
+import IslandCapsuleBar from './components/IslandCapsuleBar'
+import IslandContextMenu from './components/IslandContextMenu'
+import IslandDropZoneMorph from './components/IslandDropZoneMorph'
+import IslandNavRail from './components/IslandNavRail'
+import IslandPackStrip from './components/IslandPackStrip'
+import IslandToolbar, {
+  type IslandSectionValue,
+  type IslandToolbarHandle
+} from './components/IslandToolbar'
+import OrcaAccountCard from './components/OrcaAccountCard'
+import OrcaQuickCard from './components/OrcaQuickCard'
+import { useAppDragReorder } from './composables/useAppDragReorder'
+import { useCapsuleEdgeProgress } from './composables/useCapsuleEdgeProgress'
+import { useCapsuleTelemetry } from './composables/useCapsuleTelemetry'
+import { useCursorDodge } from './composables/useCursorDodge'
+import { clearRestingLayerProps, useIslandGeometry } from './composables/useIslandGeometry'
+import {
+  useIslandInteraction,
+  type GeometryInteractionBridge,
+  type QuickImageOcrPayload
+} from './composables/useIslandInteraction'
+import { useIslandContextMenu } from './composables/useIslandContextMenu'
+import { CLEAR_RESTING_LAYER_PROPS, useIslandLayout } from './composables/useIslandLayout'
+import { useIslandLivingMotion } from './composables/useIslandLivingMotion'
+import { useNotificationPulse } from './composables/useNotificationPulse'
+import { useOrcaAccounts } from './composables/useOrcaAccounts'
+import { shouldKeepTranslationOpen } from './dismissGesture'
+import {
+  resolveLivingState,
+  type ActiveSiteExitContext,
+  type LivingReceipt
+} from './livingMotion'
+import { resolveEffectiveExpanded } from './motionEnvelope'
+import CapsuleOrbitTrack from './motion/CapsuleOrbitTrack'
+import LiquidSkin from './motion/LiquidSkin'
+import { useIslandEffects } from './motion/useIslandEffects'
+import { computeNotchEarMetrics } from './notchPath'
+import type { IslandVariant } from './motion/LiquidSkin'
+import { shouldRevealCapsuleForPulse } from './notificationPulse'
+import {
+  countUnreadOrcaActivities,
+  formatQuestionCapsulePrompt,
+  shouldAutoExpandForPrompt,
+  type OrcaActivityRecord
+} from './orcaActivity'
+import { createOwnedElementBinder } from './refOwnership'
+import { systemBayWidthFor } from './systemBayMetrics'
+import { useApprovals } from './useApprovals'
+
+import './styles/island-base.css'
+import './styles/island-controls.css'
+import './styles/island-variants.css'
+import './styles/island-subcomponents.css'
+
+const VARIANT: IslandVariant = 'standard'
+const IS_WORKBENCH_THEME = true
+
+export default function IslandEntry() {
+  // Store 订阅（纯 Tauri 桌面端单浅色主题）
+  const apps = useHubStore((s) => s.apps)
+  const categories = useHubStore((s) => s.categories)
+  const activeCategoryId = useHubStore((s) => s.ui.activeCategoryId)
+  const islandAnchor = useHubStore((s) => s.ui.islandAnchor)
+  const hostExpanded = useHubStore((s) => s.ui.islandExpanded)
+  const page = useHubStore((s) => s.ui.islandPage)
+  const detailId = useHubStore((s) => s.ui.detailId)
+  const islandPanel = useHubStore((s) => s.ui.panel)
+  const trayDrawerOpening = useHubStore((s) => s.trayDrawerOpening)
+  const suppressed = useHubStore((s) => s.ui.fullscreenSuppressed)
+  const islandReducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
+  const islandAppearance = useHubStore((s) => s.ui.islandAppearance)
+  const showSystemBay = useHubStore((s) => s.ui.showSystemBay)
+  const wechatEnabled = useHubStore((s) => s.ui.wechatEnabled)
+  const wechatAttention = useHubStore((s) => s.ui.wechatAttention)
+  const ocrState = useHubStore((s) => s.ocr)
+  const translationState = useHubStore((s) => s.translation)
+  const ocrShortcut = useHubStore((s) => s.shortcuts.ocr)
+  const activeReceipt = useHubStore((s) => s.capsuleReceipt)
+  const visibleApps = useHubStore(useShallow(selectVisibleApps))
+
+  // 壳层与子组件透传 DOM 引用
+  const elementRef = useRef<HTMLElement | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  const topShellElRef = useRef<HTMLDivElement | null>(null)
+  const splitBridgeElRef = useRef<HTMLDivElement | null>(null)
+  const cardShellElRef = useRef<HTMLDivElement | null>(null)
+  const attentionElRef = useRef<HTMLDivElement | null>(null)
+  const capsuleTextElRef = useRef<HTMLElement | null>(null)
+  const capsuleStatusLabelElRef = useRef<HTMLElement | null>(null)
+  const quickCodeTextElRef = useRef<HTMLElement | null>(null)
+  const appGridElRef = useRef<HTMLElement | null>(null)
+  const appSearchElRef = useRef<HTMLInputElement | null>(null)
+  const appLauncherRef = useRef<IslandAppLauncherHandle | null>(null)
+  const toolbarRef = useRef<IslandToolbarHandle | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const chromeRef = useRef<HTMLElement | null>(null)
+  const modeNavRef = useRef<HTMLElement | null>(null)
+  const ordinaryPaneElRef = useRef<HTMLDivElement | null>(null)
+  const dismissHandleRef = useRef<HTMLButtonElement | null>(null)
+
+  const disposedRef = useRef(false)
+  useEffect(() => {
+    disposedRef.current = false
+    return () => {
+      disposedRef.current = true
+    }
+  }, [])
+
+  // 多宿主分支（top/body 工具栏、dock/dual/rail 导航）带源标识绑定器，防止旧分支晚卸载清零新元素
+  const chromeRefBinder = useMemo(
+    () =>
+      createOwnedElementBinder<HTMLElement>({
+        get value() {
+          return chromeRef.current
+        },
+        set value(el) {
+          chromeRef.current = el
+        }
+      }),
+    []
+  )
+  const modeNavRefBinder = useMemo(
+    () =>
+      createOwnedElementBinder<HTMLElement>({
+        get value() {
+          return modeNavRef.current
+        },
+        set value(el) {
+          modeNavRef.current = el
+        }
+      }),
+    []
+  )
+  const bindTopChromeEl = useMemo(() => chromeRefBinder.bind('top-toolbar'), [chromeRefBinder])
+  const bindBodyChromeEl = useMemo(() => chromeRefBinder.bind('body-toolbar'), [chromeRefBinder])
+  const bindTopModeNavEl = useCallback(
+    (el: HTMLElement | null, slot: 'dock' | 'dual' | 'segment' = 'dock') => {
+      modeNavRefBinder.set(`top-${slot}`, el)
+    },
+    [modeNavRefBinder]
+  )
+  const bindRailModeNavEl = useMemo(() => modeNavRefBinder.bind('nav-rail'), [modeNavRefBinder])
+  const noopBindModeNavEl = useCallback(() => {}, [])
+
+  // 延迟桥接引用（用于消除相互调用的循环依赖）
+  const interactionBridgeRef = useRef<ReturnType<typeof useIslandInteraction> | null>(null)
+  const geometryBridgeRef = useRef<ReturnType<typeof useIslandGeometry> | null>(null)
+  const ctxBridgeRef = useRef<ReturnType<typeof useIslandContextMenu> | null>(null)
+  const dragBridgeRef = useRef<ReturnType<typeof useAppDragReorder> | null>(null)
+  const dodgeBridgeRef = useRef<ReturnType<typeof useCursorDodge> | null>(null)
+
+  // 核心交互与布局状态
+  const [windowDragging, setWindowDragging] = useState(false)
+  const [hovering, setHovering] = useState(false)
+  const [hoveringQuickAction, setHoveringQuickAction] = useState(false)
+  const [composing, setComposing] = useState(false)
+  const [pressed, setPressed] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const [receivingFiles, setReceivingFiles] = useState(false)
+  const [geometryMoving, setGeometryMoving] = useState(false)
+  const [closingFromExpanded, setClosingFromExpanded] = useState(false)
+  const [hoverClosing, setHoverClosing] = useState(false)
+  const [directJumpHold, setDirectJumpHold] = useState(false)
+  const directJumpHoldTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [barWindowVisible, setBarWindowVisible] = useState(true)
+  const [dropZoneProximityActive, setDropZoneProximityActive] = useState(false)
+  const [dropZoneOleActive, setDropZoneOleActive] = useState(false)
+  const [paneDir, setPaneDir] = useState<1 | -1>(1)
+  const [contentHeight, setContentHeight] = useState(330)
+  const [chromeHeight, setChromeHeight] = useState(56)
+  const [attentionHeight, setAttentionHeight] = useState(0)
+  const [availableWidth, setAvailableWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.screen.availWidth : 1920
+  )
+  const [hoveredNavSection, setHoveredNavSection] = useState<IslandSectionValue | null>(null)
+
+  const [reducedMotion, setReducedMotion] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  )
+  const motionReduced = islandReducedMotion || reducedMotion
+  const keepCapsuleVisible = Boolean(islandAppearance.keepCapsuleVisible)
+
+  const clearDirectJumpHold = useCallback(() => {
+    clearTimeout(directJumpHoldTimerRef.current)
+    directJumpHoldTimerRef.current = undefined
+    setDirectJumpHold(false)
+  }, [])
+
+  const armDirectJumpHold = useCallback(() => {
+    setDirectJumpHold(true)
+    clearTimeout(directJumpHoldTimerRef.current)
+    directJumpHoldTimerRef.current = setTimeout(() => {
+      directJumpHoldTimerRef.current = undefined
+      setDirectJumpHold(false)
+    }, 1200)
+  }, [])
+
+  const hoveringRef = useRef(hovering)
+  hoveringRef.current = hovering
+
+  const windowDrag = useWindowDrag(viewportRef, {
+    onPress: () => {
+      ctxBridgeRef.current?.closeContextMenu()
+      setWindowDragging(true)
+      setPressed(true)
+      interactionBridgeRef.current?.cancelHover()
+      interactionBridgeRef.current?.clearLeaveTimer()
+      interactionBridgeRef.current?.cancelHoverClose()
+    },
+    onEnd: () => {
+      setWindowDragging(false)
+      setPressed(false)
+      if (!hoveringRef.current && interactionBridgeRef.current?.leftAfterExpand) {
+        interactionBridgeRef.current.leave()
+      }
+    },
+    onError: (error) => pushToast(`无法拖动窗口：${String(error)}`, 'error')
+  })
+
+  // 邮件、快捷动作、应用搜索与待答队列状态
+  const reportToastError = useCallback((message: string) => pushToast(message, 'error'), [])
+  const mailNotices = useMailList<MailNotice>(
+    'bar',
+    'mail_notices',
+    'mail-notices-changed',
+    reportToastError
+  )
+  const [mailSelected, setMailSelected] = useState(false)
+  const viewingMail = mailSelected && mailNotices.length > 0
+  const [seenMail, setSeenMail] = useState<string[]>([])
+  const newMail = useMemo(
+    () => mailNotices.filter((item) => !seenMail.includes(item.id)),
+    [mailNotices, seenMail]
+  )
+  const quickMailCode = useMemo(
+    () => newMail.find((item) => Boolean(item.code?.trim())) ?? null,
+    [newMail]
+  )
+  const [copyingQuickCode, setCopyingQuickCode] = useState(false)
+  const [quickOcrClip, setQuickOcrClip] = useState<QuickImageOcrPayload | null>(null)
+  const [appSearch, setAppSearch] = useState('')
+  const showAppNames = islandAppearance.showAppNames !== false
+  const appSearchQuery = appSearch.trim()
+  const appSearchMatches = useMemo(() => {
+    if (!appSearchQuery) return []
+    return searchAppsAcrossCategories(apps, appSearchQuery, activeCategoryId)
+  }, [apps, appSearchQuery, activeCategoryId])
+  const filteredApps = useMemo(() => {
+    if (!appSearchQuery) return visibleApps
+    return appSearchMatches.map((hit) => hit.app)
+  }, [appSearchQuery, visibleApps, appSearchMatches])
+  const matchedCategoryId = useMemo(
+    () => resolveMatchedCategoryId(appSearchQuery, appSearchMatches, categories),
+    [appSearchQuery, appSearchMatches, categories]
+  )
+
+  const preSearchCategoryIdRef = useRef<string | null>(null)
+  const manualCategoryDuringSearchRef = useRef(false)
+  const prevSearchActiveRef = useRef(false)
+
+  useEffect(() => {
+    const active = Boolean(appSearchQuery)
+    const wasActive = prevSearchActiveRef.current
+    prevSearchActiveRef.current = active
+
+    if (active && !wasActive) {
+      preSearchCategoryIdRef.current = activeCategoryId
+      manualCategoryDuringSearchRef.current = false
+    }
+    if (active) {
+      if (
+        !manualCategoryDuringSearchRef.current &&
+        matchedCategoryId &&
+        matchedCategoryId !== activeCategoryId
+      ) {
+        setCategory(matchedCategoryId)
+      }
+      return
+    }
+    const hadManualOverride = manualCategoryDuringSearchRef.current
+    manualCategoryDuringSearchRef.current = false
+    if (!hadManualOverride && wasActive && preSearchCategoryIdRef.current) {
+      const restoreId = preSearchCategoryIdRef.current
+      preSearchCategoryIdRef.current = null
+      const restoreExists =
+        restoreId === 'all' || categories.some((cat) => cat.id === restoreId)
+      if (restoreExists && restoreId !== activeCategoryId) {
+        setCategory(restoreId)
+      }
+    } else {
+      preSearchCategoryIdRef.current = null
+    }
+  }, [appSearchQuery, matchedCategoryId, activeCategoryId, categories])
+
+  const handleSelectCategory = useCallback(
+    (categoryId: string) => {
+      preSearchCategoryIdRef.current = null
+      if (appSearchQuery) {
+        manualCategoryDuringSearchRef.current = true
+      }
+      setCategory(categoryId)
+    },
+    [appSearchQuery]
+  )
+
+  const mailSummary = useMemo(() => {
+    const [first] = newMail
+    if (!first) return ''
+    return newMail.length > 1
+      ? `${newMail.length} 封新邮件`
+      : `${providerName[first.provider]} · ${first.code ? '验证码' : '新邮件'}`
+  }, [newMail])
+
+  const { items: approvalItems, busy: answering, answer: answerApproval } =
+    useApprovals(reportToastError)
+  const pendingPrompts = useMemo(
+    () => approvalItems.filter((item) => item.kind !== 'notice'),
+    [approvalItems]
+  )
+  const pendingPromptCount = pendingPrompts.length
+  const questionCapsulePrompt = useMemo(
+    () => formatQuestionCapsulePrompt(pendingPrompts),
+    [pendingPrompts]
+  )
+  const [questionCardOpen, setQuestionCardOpen] = useState(() => shouldAutoExpandForPrompt())
+  const [orcaActivities, setOrcaActivities] = useState<OrcaActivityRecord[]>([])
+  const [selectedOrcaActivityId, setSelectedOrcaActivityId] = useState<string | null>(null)
+  const [orcaActivityOpen, setOrcaActivityOpen] = useState(false)
+  const unreadOrcaActivityCount = useMemo(
+    () => countUnreadOrcaActivities(orcaActivities),
+    [orcaActivities]
+  )
+  const { task: runTask, log: runLog, elapsedMs: runElapsed } = useTaskRunner(
+    reportToastError,
+    { withLog: true }
+  )
+
+  const blockingApproval =
+    questionCardOpen && pendingPrompts.length > 0 ? pendingPrompts[0] : null
+  const viewingOrcaActivity = orcaActivityOpen && !blockingApproval
+  const expanded = resolveEffectiveExpanded({
+    blockingApproval: Boolean(blockingApproval),
+    hostExpanded,
+    hoverClosing,
+    directJumpHold
+  })
+
+  const [readingExplanation, setReadingExplanationState] = useState(false)
+  const readingSyncRef = useRef(Promise.resolve())
+  const setReadingExplanation = useCallback((active: boolean) => {
+    setReadingExplanationState((prev) => {
+      if (prev === active) return prev
+      readingSyncRef.current = readingSyncRef.current
+        .then(() => invokeHost<void>('set_island_reading_explanation', { active }))
+        .catch(() => pushToast('无法同步灵动岛的展开状态', 'error'))
+      return active
+    })
+  }, [])
+
+  const ocrPanelOpen = ocrState.open
+  const hasOcrCache = !ocrPanelOpen && ocrState.status === 'done' && Boolean(ocrState.text.trim())
+  const keepTaskOpen =
+    ocrPanelOpen ||
+    viewingOrcaActivity ||
+    (!viewingMail &&
+      ((page === 'translation' && shouldKeepTranslationOpen(translationState)) ||
+        (page === 'clipboard' && readingExplanation)))
+
+  /* ==================== 1. 通知脉冲、遥测与 Orca 双账号 Hooks ==================== */
+  const [urgentFeedback, setUrgentFeedback] = useState(false)
+  const [orcaAccountCardOpen, setOrcaAccountCardOpen] = useState(false)
+  const [orcaQuickCardOpen, setOrcaQuickCardOpen] = useState(false)
+  const [livingReceipt, setLivingReceipt] = useState<LivingReceipt | null>(null)
+  const [audioPlaying, setAudioPlaying] = useState(false)
+  const [activeSiteExit, setActiveSiteExit] = useState<ActiveSiteExitContext | null>(null)
+
+  const tuckedRef = useRef(false)
+
+  const pulse = useNotificationPulse({
+    expanded,
+    tucked: tuckedRef.current,
+    hovering,
+    blockingApproval,
+    mailNotices,
+    newMail,
+    viewingMail,
+    setMailSelected,
+    seenMail,
+    setSeenMail,
+    mailSummary,
+    approvalItems,
+    answerApproval,
+    setOrcaActivities,
+    setSelectedOrcaActivityId
+  })
+
+  const dropZoneMorphActive =
+    !expanded && !blockingApproval && (dropZoneProximityActive || dropZoneOleActive)
+  const rawTucked = resolveCapsuleTucked({
+    fullscreenSuppressed: suppressed,
+    keepCapsuleVisible,
+    expanded,
+    urgentFeedback,
+    pulseRevealing: shouldRevealCapsuleForPulse(pulse.notificationPulse),
+    promptRevealing: Boolean(questionCapsulePrompt)
+  })
+  const tucked = rawTucked && !dropZoneMorphActive
+  tuckedRef.current = tucked
+
+  const systemBayActive = showSystemBay !== false && !expanded && !tucked
+  const revealed = !tucked
+  const materialRequested = islandAppearance.webgl !== false
+  const { active: effectsActive, quality, plainMaterial } = useIslandEffects(
+    panelRef,
+    tucked,
+    motionReduced,
+    materialRequested
+  )
+  const shape: 'line' | 'compact' | 'expanded' = tucked
+    ? 'line'
+    : expanded
+      ? 'expanded'
+      : 'compact'
+  const [glassAvailable, setGlassAvailable] = useState(true)
+  const materialAllowed = materialRequested && !motionReduced && !plainMaterial
+  const materialReady = materialAllowed && effectsActive
+
+  useEffect(() => {
+    if (!materialAllowed) setGlassAvailable(true)
+  }, [materialAllowed])
+
+  const capsule = useCapsuleTelemetry({
+    expanded,
+    urgentFeedback,
+    setUrgentFeedback,
+    tucked,
+    blockingApproval,
+    questionCapsulePrompt,
+    pendingPromptCount,
+    activePulseBanner: pulse.activePulseBanner,
+    silentPulseBadge: pulse.silentPulseBadge,
+    orcaAccountCardOpen,
+    quickOcrClip,
+    quickMailCode,
+    newMail,
+    mailSummary,
+    receivingFiles,
+    runTask,
+    runLog,
+    runElapsed,
+    motionReduced,
+    geometryMoving,
+    isOrcaSatelliteActive: islandAppearance.livingMotion !== false,
+    hasLivingReceipt: Boolean(livingReceipt)
+  })
+
+  const orca = useOrcaAccounts({
+    expanded,
+    orcaAccountCardOpen,
+    setOrcaAccountCardOpen,
+    isOrcaQuickCardOpen: () => orcaQuickCardOpen,
+    tucked,
+    blockingApproval,
+    showQuickOcr: capsule.showQuickOcr,
+    activePulseBanner: pulse.activePulseBanner,
+    hoveringQuickAction,
+    setHoveringQuickAction,
+    barWindowVisible,
+    telemetryPrefs: capsule.telemetryPrefs,
+    showPeripherals: capsule.showPeripherals,
+    cancelHover: () => interactionBridgeRef.current?.cancelHover(),
+    showFeedback: capsule.showFeedback
+  })
+
+  /** 胶囊瞬态回执同步：收起态驱动胶囊平滑形变与 HRGN 扩展，展开态直接在顶壳呈现药丸回执。 */
+  const hasExpandedReceipt = expanded && Boolean(activeReceipt)
+  const receiptFeedbackOwnedRef = useRef(false)
+
+  useEffect(() => {
+    if (!activeReceipt) {
+      if (receiptFeedbackOwnedRef.current && !expanded) {
+        receiptFeedbackOwnedRef.current = false
+        capsule.clearFeedback()
+        setUrgentFeedback(false)
+      } else {
+        receiptFeedbackOwnedRef.current = false
+      }
+      return
+    }
+    if (!expanded) {
+      if (tucked && activeReceipt.kind !== 'error') return
+      receiptFeedbackOwnedRef.current = true
+      const feedbackKind =
+        activeReceipt.kind === 'error'
+          ? 'app-error'
+          : activeReceipt.kind === 'success'
+            ? 'copied'
+            : 'app-launched'
+      capsule.showFeedback(
+        feedbackKind,
+        activeReceipt.text,
+        activeReceipt.text,
+        activeReceipt.kind === 'error'
+      )
+    }
+  }, [activeReceipt, expanded, tucked, capsule.clearFeedback, capsule.showFeedback])
+
+  /* ==================== 2. 布局、预算与光标避让 Hooks ==================== */
+  const [contextMenuOpen, setContextMenuOpen] = useState(false)
+  const [appContextMenuOpen, setAppContextMenuOpen] = useState(false)
+
+  const livingState = useMemo(
+    () =>
+      resolveLivingState({
+        enabled: islandAppearance.livingMotion !== false,
+        expanded,
+        tucked,
+        blockingApproval: Boolean(blockingApproval),
+        hasQuestionPrompt: Boolean(questionCapsulePrompt),
+        dropZoneMorphActive,
+        liquidChargeActive: false,
+        showQuickOcr: capsule.showQuickOcr,
+        showQuickCode: capsule.showQuickCode,
+        orcaAccountCardOpen,
+        orcaQuickCardOpen,
+        hasActivePulseBanner: Boolean(pulse.activePulseBanner),
+        hasLegacyFeedback: Boolean(capsule.feedbackText),
+        hasWorkingTask: capsule.hasWorkingTask,
+        livingReceipt,
+        audioPlaying,
+        orcaStatus: capsule.orcaStatus,
+        pendingPromptCount,
+        downBps: capsule.telemetrySample?.downBps ?? 0,
+        activeSiteExit
+      }),
+    [
+      islandAppearance.livingMotion,
+      expanded,
+      tucked,
+      blockingApproval,
+      questionCapsulePrompt,
+      dropZoneMorphActive,
+      capsule.showQuickOcr,
+      capsule.showQuickCode,
+      orcaAccountCardOpen,
+      orcaQuickCardOpen,
+      pulse.activePulseBanner,
+      capsule.feedbackText,
+      capsule.hasWorkingTask,
+      livingReceipt,
+      audioPlaying,
+      capsule.orcaStatus,
+      pendingPromptCount,
+      capsule.telemetrySample,
+      activeSiteExit
+    ]
+  )
+
+  const layout = useIslandLayout({
+    variant: VARIANT,
+    expanded,
+    tucked,
+    motionReduced,
+    geometryMoving,
+    closingFromExpanded,
+    availableWidth,
+    page,
+    paneDir,
+    contentHeight,
+    chromeHeight,
+    attentionHeight,
+    modeNavRef,
+    blockingApproval,
+    pendingPromptCount,
+    questionCapsulePrompt,
+    viewingMail,
+    viewingOrcaActivity,
+    ocrPanelOpen,
+    mailNotices,
+    orcaActivities,
+    runTask,
+    packHighlightTone: capsule.packHighlightTone,
+    showPackStrip: capsule.showPackStrip,
+    chargeActive: false,
+    showOrcaAccountRing: orca.showOrcaAccountRing,
+    orcaAccountCardOpen,
+    orcaQuickCardOpen,
+    livingReceipt,
+    livingState,
+    showQuickOcr: capsule.showQuickOcr,
+    showQuickCode: capsule.showQuickCode,
+    activePulseBanner: pulse.activePulseBanner,
+    capsuleStatus: capsule.capsuleStatus,
+    capsuleBadges: capsule.capsuleBadges,
+    feedbackText: capsule.feedbackText,
+    telemetryPrefs: capsule.telemetryPrefs,
+    telemetryReadout: capsule.telemetryReadout,
+    telemetryStyle: capsule.telemetryStyle,
+    orbitActive: capsule.orbitActive,
+    isContextMenuOpen: contextMenuOpen,
+    isAppContextMenuOpen: appContextMenuOpen,
+    getDodgeStageMinWidth: () => dodgeBridgeRef.current?.dodgeStageMinWidth ?? 0,
+    getEffectiveDodgeOffsetPx: () => dodgeBridgeRef.current?.effectiveDodgeOffsetPx ?? 0,
+    isDodgeVisualActive: () => dodgeBridgeRef.current?.dodgeVisualActive ?? false
+  })
+
+  const {
+    islandShape,
+    islandNavLayout,
+    isNotch,
+    isSplit,
+    isDockedTop,
+    notchAnchor,
+    pageSwitching,
+    setPageSwitching,
+    motionMode,
+    cornerRadius: baseCornerRadius,
+    topEarMetrics: baseTopEarMetrics,
+    topShellWidth: baseTopShellWidth,
+    floatingShellRadius
+  } = layout
+  const isRailLayout = islandNavLayout === 'rail'
+
+  useEffect(() => {
+    if (!expanded) {
+      setHoveredNavSection(null)
+    }
+  }, [expanded, islandNavLayout])
+
+  const showInlineWechatAttention =
+    !expanded &&
+    !tucked &&
+    wechatEnabled &&
+    wechatAttention &&
+    !dropZoneMorphActive &&
+    !orcaAccountCardOpen &&
+    !capsule.hasWorkingTask &&
+    !blockingApproval &&
+    !questionCapsulePrompt &&
+    !pulse.activePulseBanner &&
+    !capsule.feedbackText &&
+    !capsule.showQuickOcr &&
+    !capsule.showQuickCode
+
+  const edgeProgress = useCapsuleEdgeProgress({
+    expanded,
+    revealed,
+    variant: VARIANT,
+    motionReduced,
+    liquidChargeActive: false,
+    capsuleReceipt: activeReceipt,
+    capsuleStatus: capsule.capsuleStatus,
+    activePulseBanner: pulse.activePulseBanner
+  })
+
+  const visibleWidthRef = useRef(layout.visibleWidth)
+  visibleWidthRef.current = layout.visibleWidth
+
+  const livingMotion = useIslandLivingMotion({
+    panelRef,
+    expanded,
+    tucked,
+    barWindowVisible,
+    motionReduced,
+    showQuickOcr: capsule.showQuickOcr,
+    quickOcrClip,
+    orcaAccountCardOpen,
+    setOrcaAccountCardOpen,
+    orcaQuickCardOpen,
+    setOrcaQuickCardOpen,
+    livingReceipt,
+    setLivingReceipt,
+    audioPlaying,
+    setAudioPlaying,
+    activeSiteExit,
+    setActiveSiteExit,
+    livingState,
+    orcaStatus: capsule.orcaStatus,
+    getCurrentCapsuleWidth: () => visibleWidthRef.current,
+    onCancelOrcaRingHover: () => orca.cancelOrcaRingHover(),
+    onRequestQueueGeometry: () => {
+      geometryBridgeRef.current?.queueGeometry()
+    },
+    onOpenRoutingPanel: () => {
+      void selectIslandPage('routing', false)
+      interactionBridgeRef.current?.expand(true, true)
+    },
+    onFocusOrca: () => interactionBridgeRef.current?.focusOrcaFromBadge(),
+    onOpenQuestionCard: () => interactionBridgeRef.current?.openQuestionCard()
+  })
+
+  // 拖拽靠近自动张口投放舱尺寸覆盖
+  const dropZoneWidth = useMemo(() => {
+    const base = Math.round(300 * layout.scale)
+    return Math.min(availableWidth - 24, Math.max(248, Math.ceil(base / 2) * 2))
+  }, [layout.scale, availableWidth])
+  const dropZoneHeight = Math.max(68, Math.round(76 * layout.scale))
+  const dropZoneCornerRadius = Math.min(18, dropZoneHeight / 2, dropZoneWidth / 2)
+
+  const effectiveVisibleWidth = dropZoneMorphActive ? dropZoneWidth : layout.visibleWidth
+  const effectiveVisibleHeight = dropZoneMorphActive ? dropZoneHeight : layout.visibleHeight
+  const effectiveTopShellHeight = isSplit
+    ? dropZoneMorphActive
+      ? dropZoneHeight
+      : layout.topShellHeight
+    : effectiveVisibleHeight
+  const cornerRadius = dropZoneMorphActive ? dropZoneCornerRadius : baseCornerRadius
+  const topEarMetrics = useMemo(() => {
+    if (!dropZoneMorphActive) return baseTopEarMetrics
+    if (layout.isFloating) {
+      return { earLeft: 0, earRight: 0, earHeight: 0, bottomCorner: cornerRadius }
+    }
+    const expandRatio = Math.max(0, Math.min(1, (effectiveTopShellHeight - 34) / 86))
+    return computeNotchEarMetrics(
+      effectiveTopShellHeight,
+      VARIANT,
+      notchAnchor,
+      expandRatio,
+      false
+    )
+  }, [
+    dropZoneMorphActive,
+    baseTopEarMetrics,
+    layout.isFloating,
+    cornerRadius,
+    effectiveTopShellHeight,
+    notchAnchor
+  ])
+
+  const topShellWidth = useMemo(() => {
+    if (!dropZoneMorphActive) return baseTopShellWidth
+    return computeTopShellWidth({
+      shape: islandShape,
+      anchor: notchAnchor,
+      expanded: false,
+      visibleWidth: effectiveVisibleWidth,
+      earLeft: topEarMetrics.earLeft,
+      earRight: topEarMetrics.earRight,
+      availableWidth
+    })
+  }, [
+    dropZoneMorphActive,
+    baseTopShellWidth,
+    islandShape,
+    notchAnchor,
+    effectiveVisibleWidth,
+    topEarMetrics,
+    availableWidth
+  ])
+
+  const effectiveTopOrbitPath = dropZoneMorphActive ? '' : layout.topOrbitPath
+  const effectiveTopEdgeContourPath = dropZoneMorphActive ? '' : layout.topEdgeContourPath
+  const effectiveBounds = useMemo(() => {
+    if (!dropZoneMorphActive) return layout.bounds
+    const outerW = layout.isFloating ? effectiveVisibleWidth : topShellWidth
+    return {
+      width: Math.max(140, Math.ceil((outerW + 4) / 2) * 2),
+      height: Math.max(14, Math.ceil(effectiveVisibleHeight) + 4)
+    }
+  }, [
+    dropZoneMorphActive,
+    layout.bounds,
+    layout.isFloating,
+    effectiveVisibleWidth,
+    topShellWidth,
+    effectiveVisibleHeight
+  ])
+
+  const effectiveRootStyle = useMemo<CSSProperties>(() => {
+    if (!dropZoneMorphActive) return layout.rootStyle as CSSProperties
+    return {
+      ...layout.rootStyle,
+      width: `${effectiveBounds.width}px`,
+      height: `${effectiveBounds.height}px`,
+      '--ear-left': `${topEarMetrics.earLeft}px`,
+      '--ear-right': `${topEarMetrics.earRight}px`,
+      '--capsule-height': `${effectiveVisibleHeight}px`,
+      '--split-outer-width': `${topShellWidth}px`
+    } as CSSProperties
+  }, [
+    dropZoneMorphActive,
+    layout.rootStyle,
+    effectiveBounds,
+    topEarMetrics,
+    effectiveVisibleHeight,
+    topShellWidth
+  ])
+
+  const dodge = useCursorDodge({
+    elementRef,
+    expanded,
+    hostExpanded,
+    tucked,
+    suppressed,
+    isDockedTop,
+    isSplit,
+    notchAnchor,
+    availableWidth,
+    topShellWidth: baseTopShellWidth,
+    splitTopHeight: layout.splitTopHeight,
+    visibleHeight: layout.visibleHeight,
+    getViewportSize: () => layout.viewportSize,
+    motionReduced,
+    hovering,
+    setHovering,
+    hoveringQuickAction,
+    windowDragging,
+    receivingFiles,
+    barWindowVisible,
+    isAppDragging: () => dragBridgeRef.current?.appDrag.active ?? false,
+    isContextMenuOpen: () => ctxBridgeRef.current?.contextMenu.open ?? false,
+    isTrayDrawerOpen: () => islandPanel === 'tray' || trayDrawerOpening,
+    orcaAccountCardOpen,
+    blockingApproval,
+    viewingOrcaActivity,
+    activePulseBanner: pulse.activePulseBanner,
+    questionCapsulePrompt,
+    showQuickOcr: capsule.showQuickOcr,
+    showQuickCode: capsule.showQuickCode,
+    showPackStrip: capsule.showPackStrip,
+    chargeActive: false,
+    hasHoverTimer: () => interactionBridgeRef.current?.hasHoverTimer() ?? false,
+    cancelHover: () => interactionBridgeRef.current?.cancelHover(),
+    scheduleHoverOpen: () => interactionBridgeRef.current?.scheduleHoverOpen(),
+    clearRestingLayerProps,
+    queueGeometry: () => geometryBridgeRef.current?.queueGeometry()
+  })
+  dodgeBridgeRef.current = dodge
+
+  const viewportInitRef = useRef(false)
+  useEffect(() => {
+    if (!viewportInitRef.current) {
+      viewportInitRef.current = true
+      layout.initViewportSize()
+    }
+  }, [layout.initViewportSize])
+
+  /* ==================== 3. 右键菜单、应用拖拽、交互手势与 HRGN 几何 Hooks ==================== */
+  const ctx = useIslandContextMenu({
+    elementRef,
+    panelRef,
+    topShellRef: topShellElRef,
+    cardShellRef: cardShellElRef,
+    expanded,
+    tucked,
+    setHovering,
+    keepCapsuleVisible,
+    isNotch,
+    isSplit,
+    islandShape,
+    topEarMetrics,
+    visibleHeight: effectiveVisibleHeight,
+    topShellHeight: effectiveTopShellHeight,
+    splitCardHeight: layout.splitCardHeight,
+    topShellWidth,
+    page,
+    appSearch,
+    blockingApproval,
+    viewingMail,
+    viewingOrcaActivity,
+    ocrPanelOpen,
+    setPeripheralDevices: capsule.setPeripheralDevices,
+    setOrcaStatus: capsule.setOrcaStatus,
+    isAppDragActive: () => dragBridgeRef.current?.appDrag.active ?? false,
+    isAppDragTracking: () => dragBridgeRef.current?.appDrag.tracking ?? false,
+    cancelAppDrag: (clearLayers) => dragBridgeRef.current?.cancelAppDrag(clearLayers),
+    isLeftAfterExpand: () => interactionBridgeRef.current?.leftAfterExpand ?? false,
+    cancelHover: () => interactionBridgeRef.current?.cancelHover(),
+    clearLeaveTimer: () => interactionBridgeRef.current?.clearLeaveTimer(),
+    editing: () => interactionBridgeRef.current?.editing() ?? false,
+    leave: () => interactionBridgeRef.current?.leave(),
+    showFeedback: capsule.showFeedback
+  })
+  ctxBridgeRef.current = ctx
+
+  useEffect(() => {
+    setContextMenuOpen(ctx.contextMenu.open)
+    setAppContextMenuOpen(ctx.contextMenu.open && ctx.contextMenu.mode === 'app')
+  }, [ctx.contextMenu.open, ctx.contextMenu.mode])
+
+  const drag = useAppDragReorder({
+    appGridRef: appGridElRef,
+    cardShellRef: cardShellElRef,
+    expanded,
+    page,
+    viewingMail,
+    viewingOrcaActivity,
+    ocrPanelOpen,
+    blockingApproval,
+    appSearch,
+    filteredApps,
+    isNotch,
+    topEarMetrics,
+    motionReduced,
+    clearRestingLayerPropsSpec: CLEAR_RESTING_LAYER_PROPS,
+    closeContextMenu: ctx.closeContextMenu,
+    launch: (id) => interactionBridgeRef.current?.launch(id) ?? Promise.resolve()
+  })
+  dragBridgeRef.current = drag
+
+  const interaction = useIslandInteraction({
+    viewportRef,
+    elementRef,
+    panelRef,
+    cardShellElRef,
+    dismissHandleRef,
+    contextMenuElRef: ctx.contextMenuRef,
+    appSearchElRef,
+    sections: layout.sections,
+    windowDrag,
+    windowDragging,
+    setWindowDragging,
+    setAvailableWidth,
+    expanded,
+    hostExpanded,
+    tucked,
+    suppressed,
+    isSplit,
+    hoverClosing,
+    setHoverClosing,
+    clearDirectJumpHold,
+    armDirectJumpHold,
+    pinned,
+    setPinned,
+    hovering,
+    setHovering,
+    hoveringQuickAction,
+    setHoveringQuickAction,
+    composing,
+    setComposing,
+    pressed,
+    setPressed,
+    setDropZoneProximityActive,
+    setDropZoneOleActive,
+    dropZoneMorphActive,
+    receivingFiles,
+    setReceivingFiles,
+    geometryMoving,
+    closingFromExpanded,
+    setPageSwitching,
+    pageSwitchDuration: layout.pageSwitchDuration,
+    setPaneDir,
+    page,
+    motionReduced,
+    collapseMs: layout.collapseMs,
+    motionPreset: layout.motionPreset,
+    keepTaskOpen,
+    blockingApproval,
+    pendingPrompts,
+    pendingPromptCount,
+    questionCapsulePrompt,
+    questionCardOpen,
+    setQuestionCardOpen,
+    answerApproval,
+    orcaActivities,
+    setOrcaActivities,
+    selectedOrcaActivityId,
+    setSelectedOrcaActivityId,
+    orcaActivityOpen,
+    setOrcaActivityOpen,
+    viewingOrcaActivity,
+    orcaAccountCardOpen,
+    setOrcaAccountCardOpen,
+    isOrcaQuickCardOpen: () => orcaQuickCardOpen,
+    closeOrcaQuickCard: () => livingMotion.closeOrcaQuickCard(),
+    hasLivingReceipt: () => Boolean(livingReceipt),
+    onLivingWheelVolume: (deltaY) => livingMotion.adjustMasterVolumeByStep(deltaY),
+    switchingOrcaAccountId: orca.switchingOrcaAccountId,
+    cancelOrcaRingHover: orca.cancelOrcaRingHover,
+    mailSelected,
+    setMailSelected,
+    viewingMail,
+    seenMail,
+    setSeenMail,
+    newMail,
+    quickMailCode,
+    copyingQuickCode,
+    setCopyingQuickCode,
+    quickOcrClip,
+    setQuickOcrClip,
+    showQuickOcr: capsule.showQuickOcr,
+    ocrPanelOpen,
+    hasOcrCache,
+    notificationPulse: pulse.notificationPulse,
+    activePulseBanner: pulse.activePulseBanner,
+    pausePulseCountdown: pulse.pausePulseCountdown,
+    clearPulse: pulse.clearPulse,
+    urgentFeedback,
+    setUrgentFeedback,
+    showFeedback: capsule.showFeedback,
+    clearFeedback: capsule.clearFeedback,
+    appSearch,
+    setAppSearch,
+    filteredApps,
+    hideAppNameTip: () => appLauncherRef.current?.hideAppNameTip(),
+    isContextMenuOpen: () => ctx.contextMenu.open,
+    closeContextMenu: ctx.closeContextMenu,
+    onWindowBlur: () => toolbarRef.current?.closeMoreMenu(false),
+    isAppDragActive: () => drag.appDrag.active,
+    cancelAppDrag: drag.cancelAppDrag,
+    dodge,
+    getGeometry: () => geometryBridgeRef.current as GeometryInteractionBridge,
+    isDisposed: () => disposedRef.current
+  })
+  interactionBridgeRef.current = interaction
+
+  /** 指针从系统舱移回左侧主胶囊（仍停在命中区内且未展开）时，温和补排一次正常悬停展开。 */
+  const rescheduleHoverOnSystemBayLeave = useCallback(() => {
+    if (
+      !disposedRef.current &&
+      systemBayActive &&
+      hoveringRef.current &&
+      !expanded &&
+      !hostExpanded &&
+      !interaction.hasHoverTimer()
+    ) {
+      interaction.scheduleHoverOpen()
+    }
+  }, [systemBayActive, expanded, hostExpanded, interaction])
+
+  const geometry = useIslandGeometry({
+    viewportRef,
+    elementRef,
+    panelRef,
+    topShellElRef,
+    cardShellElRef,
+    attentionElRef,
+    capsuleTextElRef,
+    capsuleStatusLabelElRef,
+    quickCodeTextElRef,
+    chromeRef,
+    contentRef,
+    ordinaryPaneElRef,
+    modeNavRef,
+    appGridElRef,
+    variant: VARIANT,
+    islandShape,
+    islandNavLayout,
+    isFloating: layout.isFloating,
+    isNotch,
+    isSplit,
+    isDockedTop,
+    notchAnchor,
+    expanded,
+    tucked,
+    dropZoneMorphActive,
+    suppressed,
+    motionReduced,
+    reducedMotion,
+    motionMode,
+    motionPreset: layout.motionPreset,
+    expandMs: layout.expandMs,
+    collapseMs: layout.collapseMs,
+    shellTransition: layout.shellTransition,
+    pillTransition: layout.pillTransition,
+    paneTransition: layout.paneTransition,
+    contentRevealTransition: layout.contentRevealTransition,
+    contentHiddenPose: layout.contentHiddenPose,
+    paneInitial: layout.paneInitial,
+    capsuleTextTransition: layout.capsuleTextTransition,
+    geometryMoving,
+    setGeometryMoving,
+    closingFromExpanded,
+    setClosingFromExpanded,
+    pageSwitching,
+    pageSwitchDuration: layout.pageSwitchDuration,
+    topShellWidth,
+    topShellHeight: effectiveTopShellHeight,
+    splitCardWidth: layout.splitCardWidth,
+    splitCardHeight: layout.splitCardHeight,
+    visibleHeight: effectiveVisibleHeight,
+    cornerRadius,
+    topEarMetrics,
+    expandedOuterWidth: layout.expandedOuterWidth,
+    bounds: effectiveBounds,
+    computeDesktopStageSize: layout.computeDesktopStageSize,
+    viewportSize: layout.viewportSize,
+    setViewportSize: layout.setViewportSize,
+    contentHeight,
+    setContentHeight,
+    setChromeHeight,
+    setAttentionHeight,
+    page,
+    blockingApproval,
+    viewingMail,
+    setMailSelected,
+    viewingOrcaActivity,
+    setOrcaActivityOpen,
+    ocrPanelOpen,
+    compactModeNavLabels: layout.compactModeNavLabels,
+    isNoticeStatus: capsule.isNoticeStatus,
+    activePulseBanner: pulse.activePulseBanner,
+    showQuickCode: capsule.showQuickCode,
+    quickMailCode,
+    capsuleStatus: capsule.capsuleStatus,
+    filteredApps,
+    hovering,
+    dodgeStageMinWidth: dodge.dodgeStageMinWidth,
+    effectiveDodgeOffsetPx: dodge.effectiveDodgeOffsetPx,
+    dodgeVisualActive: dodge.dodgeVisualActive,
+    dodgeSlidingOut: dodge.dodgeSlidingOut,
+    capsuleBaseRect: dodge.capsuleBaseRect,
+    getLastDodgeOffsetPx: dodge.getLastDodgeOffsetPx,
+    isHoverExpanding: () => interaction.hoverExpanding,
+    setHoverExpanding: (value) => {
+      interaction.hoverExpanding = value
+    },
+    isDirectJumpActive: () => interaction.directJumpActive,
+    setDirectJumpActive: (value) => {
+      interaction.directJumpActive = value
+    },
+    expand: interaction.expand,
+    resetDismissStateAfterMotion: interaction.resetDismissStateAfterMotion,
+    clearDismissVisual: interaction.clearDismissVisual,
+    isContextMenuOpen: () => ctx.contextMenu.open
+  })
+  geometryBridgeRef.current = geometry
+  const { splitCardVisible } = geometry
+
+  const openTrayDrawerFromToolbar = useCallback(() => {
+    interaction.cancelHover()
+    void toggleTrayDrawer()
+  }, [interaction])
+
+  useEffect(() => {
+    let stopIslandVisibility: (() => void) | undefined
+    void listenHost<boolean>('island-visibility', (visible) => {
+      if (!disposedRef.current) setBarWindowVisible(visible !== false)
+    })
+      .then((off) => {
+        if (disposedRef.current) off()
+        else stopIslandVisibility = off
+      })
+      .catch(() => {})
+
+    const systemMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onMotionChange = () => setReducedMotion(systemMotion.matches)
+    systemMotion.addEventListener('change', onMotionChange)
+
+    return () => {
+      clearDirectJumpHold()
+      stopIslandVisibility?.()
+      systemMotion.removeEventListener('change', onMotionChange)
+    }
+  }, [clearDirectJumpHold])
+
+  const hitAreaClassName = [
+    'island-hit-area',
+    'desktop',
+    expanded ? 'expanded' : '',
+    pageSwitching ? 'page-switching' : '',
+    geometryMoving ? 'moving' : '',
+    hoverClosing ? 'pre-collapse' : '',
+    dropZoneMorphActive ? 'drop-zone-morph-active' : '',
+    layout.expandedWidth < 620 ? 'compact' : '',
+    layout.expandedWidth < 440 ? 'narrow' : '',
+    !revealed ? 'tucked' : '',
+    motionReduced ? 'reduced' : '',
+    tucked ? 'suppressed' : '',
+    suppressed ? 'avoiding' : '',
+    dodge.dodgeVisualActive || dodge.effectiveDodgeOffsetPx !== 0 ? 'dodge-sliding' : '',
+    dodge.dodgePassthrough ? 'dodge-passthrough' : '',
+    `variant-${VARIANT}`,
+    `motion-${motionMode}`,
+    `shape-${islandShape}`
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const panelClassName = [
+    'island',
+    'solid-surface',
+    expanded ? 'expanded' : '',
+    pageSwitching ? 'page-switching' : '',
+    !revealed ? 'tucked' : '',
+    dropZoneMorphActive ? 'is-drop-zone-active' : '',
+    !expanded && orcaQuickCardOpen ? 'has-orca-quick-card' : '',
+    livingMotion.hasMainMotion ? 'has-living-motion' : '',
+    isSplit && splitCardVisible ? 'has-split-card' : '',
+    ctx.contextMenu.open ? 'has-ctx-menu' : '',
+    !(effectsActive && quality === 'full') && !motionReduced ? 'no-physics' : '',
+    `variant-${VARIANT}`,
+    `motion-${motionMode}`,
+    `shape-${islandShape}`,
+    `nav-layout-${islandNavLayout}`
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const expandedContentClassName = [
+    'expanded-content',
+    'choreo-tier-2',
+    layout.needsOuterScroll ? 'can-scroll' : '',
+    !blockingApproval &&
+    !viewingOrcaActivity &&
+    !ocrPanelOpen &&
+    !viewingMail &&
+    page === 'clipboard' &&
+    !detailId
+      ? 'fixed-search'
+      : '',
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'audio'
+      ? 'has-audio-pane'
+      : '',
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'routing'
+      ? 'has-routing-pane'
+      : '',
+    isRailLayout && !blockingApproval ? 'has-left-rail' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const showOrdinaryPane =
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail
+
+  return (
+    <div
+      ref={viewportRef}
+      className={`island-viewport anchor-${islandAnchor} shape-${islandShape} desktop-shell relative z-[2] flex-none bg-transparent`}
+      style={layout.viewportStyle as CSSProperties}
+    >
+      <section
+        ref={elementRef}
+        className={hitAreaClassName}
+        style={effectiveRootStyle}
+        aria-label="顶部灵动岛"
+        onMouseEnter={(e) => interaction.enter(e.nativeEvent)}
+        onMouseLeave={interaction.onMouseLeave}
+        onPointerMove={(e) => interaction.trackPointerSpeed(e.nativeEvent)}
+        onTransitionEnd={dodge.onDodgeTransitionEnd}
+        onFocus={(e) => {
+          void e
+        }}
+        onBlur={(e) => interaction.focusout(e.nativeEvent)}
+        onKeyDown={(e) => interaction.keydown(e.nativeEvent)}
+        onWheel={(e) => interaction.scrollWheel(e.nativeEvent)}
+        onContextMenu={ctx.onIslandContextMenu}
+        onPointerDown={(e) => {
+          if (e.button === 0) setPressed(true)
+        }}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
+      >
+        {!revealed && (
+          <button
+            className="tuck-trigger absolute inset-0 z-[3] h-full w-full border-0 bg-transparent p-0"
+            type="button"
+            aria-label="展开灵动岛"
+            onClick={() => interaction.expand(true, true)}
+          >
+            {pulse.hasHairlinePulseDot && (
+              <span
+                className={`tuck-pulse-dot ${
+                  pulse.silentPulseBadge ? `tone-${pulse.silentPulseBadge.tone}` : 'tone-success'
+                }`}
+                aria-hidden="true"
+              />
+            )}
+          </button>
+        )}
+
+        <div
+          ref={panelRef}
+          className={panelClassName}
+          data-motion={motionMode}
+          data-shape={islandShape}
+          data-nav-layout={islandNavLayout}
+        >
+          {!isSplit && (
+            <>
+              <LiquidSkin
+                width={topShellWidth}
+                height={effectiveVisibleHeight}
+                shape={shape}
+                variant={VARIANT}
+                contourMode={isNotch ? 'notch' : 'floating'}
+                anchor={notchAnchor}
+                radius={isNotch ? topEarMetrics.bottomCorner : cornerRadius}
+                moving={geometryMoving || pageSwitching}
+                breathState={capsule.skinBreathState}
+                reduced={motionReduced}
+              />
+              {materialReady && glassAvailable && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    pointerEvents: 'none',
+                    ...(layout.notchGlassStyle as CSSProperties)
+                  }}
+                >
+                  <GlassLight
+                    lightSurface
+                    signal={capsule.taskSignal}
+                    quality={quality}
+                    active={effectsActive}
+                    paused={pageSwitching}
+                    cornerRadius={
+                      isNotch ? topEarMetrics.bottomCorner : layout.glassLightRadius[VARIANT]
+                    }
+                    palette="cool"
+                    onUnavailable={() => setGlassAvailable(false)}
+                  />
+                </div>
+              )}
+              <CapsuleOrbitTrack
+                width={topShellWidth}
+                height={effectiveVisibleHeight}
+                cornerRadius={cornerRadius}
+                customPath={isNotch ? effectiveTopOrbitPath : ''}
+                active={capsule.orbitActive && !dropZoneMorphActive}
+                tone={capsule.orbitTone}
+                speed={capsule.orbitSpeed}
+                reduced={motionReduced}
+              />
+              <CapsuleEdgeProgress
+                state={edgeProgress.edgeProgressState}
+                theme={edgeProgress.resolvedTheme}
+                reduced={motionReduced}
+                visible={!expanded && revealed && !dropZoneMorphActive}
+                width={topShellWidth}
+                height={effectiveVisibleHeight}
+                cornerRadius={cornerRadius}
+                customPath={isNotch ? effectiveTopEdgeContourPath : ''}
+              />
+            </>
+          )}
+
+          <div
+            ref={topShellElRef}
+            className={`island-top-shell${isSplit ? ' is-mothership' : ''}${
+              isSplit && expanded && !blockingApproval ? ' is-mothership-expanded' : ''
+            }${dropZoneMorphActive ? ' is-drop-zone-active' : ''}`}
+          >
+            {isSplit && (
+              <>
+                <LiquidSkin
+                  width={topShellWidth}
+                  height={effectiveTopShellHeight}
+                  shape={shape}
+                  variant={VARIANT}
+                  contourMode="notch"
+                  anchor={notchAnchor}
+                  moving={geometryMoving || pageSwitching}
+                  breathState={capsule.skinBreathState}
+                  reduced={motionReduced}
+                />
+                <CapsuleOrbitTrack
+                  width={topShellWidth}
+                  height={effectiveTopShellHeight}
+                  cornerRadius={cornerRadius}
+                  customPath={effectiveTopOrbitPath}
+                  active={capsule.orbitActive && !dropZoneMorphActive}
+                  tone={capsule.orbitTone}
+                  speed={capsule.orbitSpeed}
+                  reduced={motionReduced}
+                />
+                <CapsuleEdgeProgress
+                  state={edgeProgress.edgeProgressState}
+                  theme={edgeProgress.resolvedTheme}
+                  reduced={motionReduced}
+                  visible={!expanded && revealed && !dropZoneMorphActive}
+                  width={topShellWidth}
+                  height={effectiveTopShellHeight}
+                  cornerRadius={cornerRadius}
+                  customPath={effectiveTopEdgeContourPath}
+                />
+              </>
+            )}
+
+            <IslandCapsuleBar
+              expanded={expanded}
+              revealed={revealed}
+              telemetry={false}
+              variant={VARIANT}
+              motionReduced={motionReduced}
+              capsuleReceipt={activeReceipt}
+              hasExpandedReceipt={hasExpandedReceipt}
+              isNoticeStatus={capsule.isNoticeStatus}
+              capsuleStatus={capsule.capsuleStatus}
+              blockingApprovalTitle={blockingApproval ? blockingApproval.title : null}
+              systemBay={systemBayActive}
+              clockText={IS_WORKBENCH_THEME || !systemBayActive ? capsule.clockText : ''}
+              telemetryReadout={capsule.telemetryReadout}
+              telemetryStyle={capsule.telemetryStyle}
+              questionPromptCount={questionCapsulePrompt?.count ?? pendingPromptCount}
+              activePulseBanner={pulse.activePulseBanner}
+              silentPulseBadge={pulse.silentPulseBadge}
+              runTaskStage={runTask.stage}
+              runProgress={capsule.runProgress}
+              runPercentText={capsule.runPercentText}
+              capsuleBadges={capsule.capsuleBadges}
+              showOrcaAccountRing={orca.showOrcaAccountRing}
+              orcaAccountCardOpen={orcaAccountCardOpen}
+              activeOrcaAccount={orca.activeOrcaAccount}
+              standbyOrcaAccount={orca.standbyOrcaAccount}
+              switchingOrcaAccountId={orca.switchingOrcaAccountId}
+              showQuickOcr={capsule.showQuickOcr}
+              quickOcrClip={quickOcrClip}
+              showQuickCode={capsule.showQuickCode}
+              quickMailCode={quickMailCode}
+              copyingQuickCode={copyingQuickCode}
+              livingReceipt={livingReceipt}
+              capsuleWidth={
+                layout.visibleWidth -
+                (systemBayActive ? systemBayWidthFor(layout.scale, IS_WORKBENCH_THEME) : 0)
+              }
+              volumeDragging={livingMotion.volumeDragging}
+              volumeFillPercent={livingMotion.volFill}
+              volumePercentText={livingMotion.volumePercentText}
+              showInlineOrcaBot={livingState.showInlineOrcaBot}
+              orcaQuickCardOpen={orcaQuickCardOpen}
+              orcaWaiting={livingState.orcaWaiting}
+              orcaCount={livingState.orcaCount}
+              showSiteExitChip={livingState.showSiteExitChip}
+              activeSiteExit={activeSiteExit}
+              showInlineAudioEqualizer={livingState.showInlineAudioEqualizer}
+              audioMuted={livingMotion.audioMuted}
+              eqScales={livingMotion.eqScales}
+              showInlineWechatAttention={showInlineWechatAttention}
+              pillTransition={layout.pillTransition}
+              actionTapPose={layout.actionTapPose}
+              bindCapsuleTextEl={(el) => {
+                capsuleTextElRef.current = el
+              }}
+              bindCapsuleStatusLabelEl={(el) => {
+                capsuleStatusLabelElRef.current = el
+              }}
+              bindQuickCodeTextEl={(el) => {
+                quickCodeTextElRef.current = el
+              }}
+              onBeginWindowDrag={windowDrag.begin}
+              onActivateCapsule={interaction.activateCapsule}
+              onOrcaRingHoverEnter={orca.onOrcaRingHoverEnter}
+              onOrcaRingHoverLeave={orca.onOrcaRingHoverLeave}
+              onToggleOrcaAccountCard={orca.toggleOrcaAccountCard}
+              onFocusOrcaFromBadge={interaction.focusOrcaFromBadge}
+              onPulseBadgeAction={() => interaction.handlePulseAction(pulse.silentPulseBadge)}
+              onQuickOcrHoverEnter={() => {
+                setHoveringQuickAction(true)
+                interaction.cancelHover()
+                interaction.scheduleQuickOcrExpire(15000)
+              }}
+              onQuickOcrHoverLeave={() => setHoveringQuickAction(false)}
+              onSystemBayHoverEnter={() => {
+                setHoveringQuickAction(true)
+                interaction.cancelHover()
+              }}
+              onSystemBayHoverLeave={() => {
+                setHoveringQuickAction(false)
+                rescheduleHoverOnSystemBayLeave()
+              }}
+              onTriggerQuickImageOcr={interaction.triggerQuickImageOcr}
+              onTriggerQuickImagePin={interaction.triggerQuickImagePin}
+              onClearQuickOcr={interaction.clearQuickOcr}
+              onCopyQuickMailCode={interaction.copyQuickMailCode}
+              onVolumeTrackPointerDown={(ev) => {
+                setHoveringQuickAction(true)
+                interaction.cancelHover()
+                livingMotion.onVolumeTrackPointerDown(ev)
+              }}
+              onVolumeTrackPointerMove={livingMotion.onVolumeTrackPointerMove}
+              onVolumeTrackPointerUp={(ev) => {
+                setHoveringQuickAction(false)
+                livingMotion.onVolumeTrackPointerUp(ev)
+              }}
+              onToggleAudioMute={livingMotion.handleToggleAudioMute}
+              onCycleSiteExit={livingMotion.handleCycleSiteExit}
+              onOpenOrcaQuickCard={livingMotion.toggleOrcaQuickCard}
+              onOpenWechat={interaction.openWechat}
+            />
+
+            <IslandDropZoneMorph
+              active={dropZoneMorphActive}
+              receiving={receivingFiles || dropZoneOleActive}
+              variant={VARIANT}
+              motionReduced={motionReduced}
+            />
+
+            {/* 展开态顶部原生胶囊回执药丸 */}
+            <GsapPresence
+              initial={motionReduced ? false : { opacity: 0, y: -4, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={motionReduced ? { opacity: 0 } : { opacity: 0, y: -3, scale: 0.94 }}
+              transition={layout.pillTransition}
+            >
+              {hasExpandedReceipt && activeReceipt ? (
+                <div
+                  key={activeReceipt.id}
+                  className={`capsule-receipt-stage${isSplit ? ' is-split-expanded' : ''}${
+                    isSplit && (islandNavLayout === 'dual' || islandNavLayout === 'segment')
+                      ? ' is-split-dual'
+                      : ''
+                  }`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div className={`capsule-receipt-pill is-${activeReceipt.kind} inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink shadow-card`}>
+                    <svg
+                      className={`capsule-receipt-svg is-${activeReceipt.kind}${
+                        motionReduced ? ' is-reduced' : ''
+                      }`}
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {activeReceipt.kind === 'success' ? (
+                        <>
+                          <circle className="receipt-ring" cx="12" cy="12" r="9" />
+                          <path className="receipt-mark" d="M8 12.4 L10.8 15.2 L16.4 9.2" />
+                        </>
+                      ) : activeReceipt.kind === 'error' ? (
+                        <>
+                          <circle className="receipt-ring" cx="12" cy="12" r="9" />
+                          <path className="receipt-mark" d="M12 8.2 V12.8" />
+                          <circle cx="12" cy="16.2" r="0.9" fill="currentColor" stroke="none" />
+                        </>
+                      ) : (
+                        <>
+                          <circle className="receipt-ring" cx="12" cy="12" r="9" />
+                          <path className="receipt-mark" d="M12 11.2 V16" />
+                          <circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none" />
+                        </>
+                      )}
+                    </svg>
+                    <span className="capsule-receipt-text max-w-[260px] truncate">{activeReceipt.text}</span>
+                  </div>
+                </div>
+              ) : null}
+            </GsapPresence>
+
+            <IslandPackStrip
+              show={capsule.showPackStrip}
+              motionReduced={motionReduced}
+              pillTransition={layout.pillTransition}
+              packLiveBadge={capsule.packLiveBadge}
+              packLiveSummary={capsule.packLiveSummary}
+              runTaskStage={runTask.stage}
+              runProgress={capsule.runProgress}
+              bindPackInfoTextEl={(el) => {
+                capsule.packInfoTextRef.current = el
+              }}
+              onOpenPackConsole={interaction.openPackConsoleFromCapsule}
+              onDismiss={() => {
+                capsule.setPackStripDismissedKey(capsule.runKey)
+                capsule.setPackHighlightTone(null)
+              }}
+            />
+
+            <OrcaAccountCard
+              open={orcaAccountCardOpen}
+              expanded={expanded}
+              tucked={tucked}
+              motionReduced={motionReduced}
+              pillTransition={layout.pillTransition}
+              actionTapPose={layout.actionTapPose}
+              accounts={orca.trackedOrcaAccounts}
+              refreshing={orca.refreshingOrcaAccounts}
+              switchingAccountId={orca.switchingOrcaAccountId || null}
+              error={orca.orcaAccountsSnapshot.error ?? ''}
+              formatQuotaLine={orca.formatOrcaAccountQuotaLine}
+              onHoverEnter={() => {
+                setHoveringQuickAction(true)
+                interaction.cancelHover()
+              }}
+              onHoverLeave={() => setHoveringQuickAction(false)}
+              onRefresh={orca.handleRefreshOrcaAccounts}
+              onClose={() => setOrcaAccountCardOpen(false)}
+              onSwitchAccount={orca.handleSwitchOrcaAccount}
+            />
+
+            <OrcaQuickCard
+              open={orcaQuickCardOpen}
+              expanded={expanded}
+              tucked={tucked}
+              motionReduced={motionReduced}
+              pillTransition={layout.pillTransition}
+              orcaStatus={capsule.orcaStatus}
+              orcaWaiting={livingState.orcaWaiting}
+              orcaCount={livingState.orcaCount}
+              stopwatchText={livingMotion.orcaStopwatchText}
+              pendingPrompts={pendingPrompts}
+              recentActivities={orcaActivities}
+              pullY={livingMotion.quickCardPullY}
+              onHoverEnter={() => {
+                setHoveringQuickAction(true)
+                interaction.cancelHover()
+                livingMotion.onQuickCardHoverEnter()
+              }}
+              onHoverLeave={() => {
+                setHoveringQuickAction(false)
+                livingMotion.onQuickCardHoverLeave()
+              }}
+              onClose={livingMotion.closeOrcaQuickCard}
+              onFocusOrca={() => {
+                livingMotion.closeOrcaQuickCard()
+                interaction.focusOrcaFromBadge()
+              }}
+              onOpenQuestionCard={() => {
+                livingMotion.closeOrcaQuickCard()
+                interaction.openQuestionCard()
+              }}
+              onOpenActivityCard={() => {
+                livingMotion.closeOrcaQuickCard()
+                interaction.openOrcaActivityCard()
+              }}
+              onDragStart={livingMotion.onQuickCardDragStart}
+              onDragMove={livingMotion.onQuickCardDragMove}
+              onDragEnd={livingMotion.onQuickCardDragEnd}
+            />
+
+            <span className="capsule-announcement" role="status" aria-atomic="true">
+              {!tucked && capsule.isNoticeStatus ? capsule.capsuleStatus.text : ''}
+            </span>
+
+            {(!isRailLayout || isSplit) && (
+              <IslandToolbar
+                ref={toolbarRef}
+                blockingApproval={Boolean(blockingApproval)}
+                isSplit={isSplit}
+                expanded={expanded}
+                navLayout={islandNavLayout}
+                compactToolbarSignals={layout.compactToolbarSignals}
+                compactModeNavLabels={layout.compactModeNavLabels}
+                isTightPack={layout.isTightPack}
+                sections={layout.sections}
+                page={page}
+                hoveredSection={hoveredNavSection}
+                viewingMail={viewingMail}
+                viewingOrcaActivity={viewingOrcaActivity}
+                ocrPanelOpen={ocrPanelOpen}
+                hasToolbarSignals={layout.hasToolbarSignals}
+                runTaskStage={runTask.stage}
+                runTaskName={runTask.name}
+                packHighlightTone={capsule.packHighlightTone}
+                packPhaseLabel={capsule.packPhase.label}
+                packLiveSummary={capsule.packLiveSummary}
+                runElapsedText={clock(runElapsed)}
+                pendingPromptCount={pendingPromptCount}
+                orcaActivityCount={orcaActivities.length}
+                unreadOrcaActivityCount={unreadOrcaActivityCount}
+                mailNoticeCount={mailNotices.length}
+                mailSummary={mailSummary}
+                hasOcrCache={hasOcrCache}
+                ocrShortcut={ocrShortcut}
+                togglingKeepCapsule={ctx.togglingKeepCapsule}
+                keepCapsuleVisible={keepCapsuleVisible}
+                pinned={pinned}
+                actionTapPose={layout.actionTapPose}
+                bindChromeEl={bindTopChromeEl}
+                bindModeNavEl={bindTopModeNavEl}
+                onSplitPointerDown={(ev) => windowDrag.begin(ev)}
+                onSplitClick={(ev) => {
+                  windowDrag.consumeClick(ev)
+                }}
+                onTabHoverEnter={interaction.onTabHoverEnter}
+                onTabHoverCancel={interaction.cancelTabHover}
+                onNavHoverChange={setHoveredNavSection}
+                onTabClick={interaction.onTabClick}
+                onOpenPackConsole={interaction.openPackConsoleFromCapsule}
+                onOpenQuestionCard={interaction.openQuestionCard}
+                onToggleOrcaActivity={() => {
+                  if (viewingOrcaActivity) setOrcaActivityOpen(false)
+                  else interaction.openOrcaActivityCard()
+                }}
+                onToggleMail={() => {
+                  setOrcaActivityOpen(false)
+                  closeOcrPanel()
+                  setMailSelected(!viewingMail)
+                }}
+                onOcrClick={interaction.handleOcrToolbarClick}
+                onOcrContextMenu={() => {
+                  void startScreenOcr()
+                }}
+                onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
+                onTogglePinned={() => setPinned((p) => !p)}
+                onOpenTrayDrawer={openTrayDrawerFromToolbar}
+                onOpenSettings={() => {
+                  void openSettings()
+                }}
+                onCollapse={() => interaction.collapseNow(true)}
+              />
+            )}
+          </div>
+
+          {/* split 模式透明无视觉指针桥接层 */}
+          {isSplit && splitCardVisible && (
+            <div
+              ref={splitBridgeElRef}
+              className={`split-pointer-bridge${!expanded ? ' is-inactive' : ''}`}
+              aria-hidden="true"
+            />
+          )}
+
+          <div
+            ref={cardShellElRef}
+            className={`island-body-shell${isSplit ? ' is-split-card' : ''}${
+              isSplit && !splitCardVisible ? ' is-split-hidden' : ''
+            }`}
+          >
+            {isSplit && (
+              <>
+                <LiquidSkin
+                  width={layout.splitCardWidth}
+                  height={layout.splitCardHeight}
+                  shape="expanded"
+                  variant={VARIANT}
+                  contourMode="floating"
+                  radius={floatingShellRadius[VARIANT]}
+                  splitCard
+                  moving={geometryMoving || pageSwitching}
+                  breathState={capsule.skinBreathState}
+                  reduced={motionReduced}
+                />
+                {expanded && materialReady && glassAvailable && (
+                  <GlassLight
+                    lightSurface
+                    signal={capsule.taskSignal}
+                    quality={quality}
+                    active={effectsActive}
+                    paused={pageSwitching}
+                    cornerRadius={floatingShellRadius[VARIANT]}
+                    palette="cool"
+                    onUnavailable={() => setGlassAvailable(false)}
+                  />
+                )}
+              </>
+            )}
+
+            <div
+              className={expandedContentClassName}
+              inert={!expanded}
+              onScroll={ctx.closeContextMenu}
+            >
+              <div
+                className={`island-body-frame${
+                  isRailLayout && !blockingApproval ? ' is-rail-frame' : ''
+                }`}
+              >
+                {isRailLayout && !blockingApproval && (
+                  <IslandNavRail
+                    sections={layout.sections}
+                    page={page}
+                    auxiliaryActive={viewingMail || viewingOrcaActivity || ocrPanelOpen}
+                    expanded={expanded}
+                    actionTapPose={layout.actionTapPose}
+                    bindModeNavEl={bindRailModeNavEl}
+                    onTabHoverEnter={interaction.onTabHoverEnter}
+                    onTabHoverCancel={interaction.cancelTabHover}
+                    onNavHoverChange={setHoveredNavSection}
+                    onTabClick={interaction.onTabClick}
+                  />
+                )}
+
+                <div
+                  className={`island-body-main${
+                    isRailLayout && !blockingApproval ? ' is-rail-main' : ''
+                  }`}
+                >
+                  {isRailLayout && !isSplit && (
+                    <IslandToolbar
+                      ref={toolbarRef}
+                      blockingApproval={Boolean(blockingApproval)}
+                      isSplit={false}
+                      expanded={expanded}
+                      navLayout="rail"
+                      compactToolbarSignals={layout.compactToolbarSignals}
+                      compactModeNavLabels={layout.compactModeNavLabels}
+                      isTightPack={layout.isTightPack}
+                      sections={layout.sections}
+                      page={page}
+                      hoveredSection={hoveredNavSection}
+                      viewingMail={viewingMail}
+                      viewingOrcaActivity={viewingOrcaActivity}
+                      ocrPanelOpen={ocrPanelOpen}
+                      hasToolbarSignals={layout.hasToolbarSignals}
+                      runTaskStage={runTask.stage}
+                      runTaskName={runTask.name}
+                      packHighlightTone={capsule.packHighlightTone}
+                      packPhaseLabel={capsule.packPhase.label}
+                      packLiveSummary={capsule.packLiveSummary}
+                      runElapsedText={clock(runElapsed)}
+                      pendingPromptCount={pendingPromptCount}
+                      orcaActivityCount={orcaActivities.length}
+                      unreadOrcaActivityCount={unreadOrcaActivityCount}
+                      mailNoticeCount={mailNotices.length}
+                      mailSummary={mailSummary}
+                      hasOcrCache={hasOcrCache}
+                      ocrShortcut={ocrShortcut}
+                      togglingKeepCapsule={ctx.togglingKeepCapsule}
+                      keepCapsuleVisible={keepCapsuleVisible}
+                      pinned={pinned}
+                      actionTapPose={layout.actionTapPose}
+                      bindChromeEl={bindBodyChromeEl}
+                      bindModeNavEl={noopBindModeNavEl}
+                      onSplitPointerDown={(ev) => windowDrag.begin(ev)}
+                      onSplitClick={(ev) => {
+                        windowDrag.consumeClick(ev)
+                      }}
+                      onTabHoverEnter={interaction.onTabHoverEnter}
+                      onTabHoverCancel={interaction.cancelTabHover}
+                      onNavHoverChange={setHoveredNavSection}
+                      onTabClick={interaction.onTabClick}
+                      onOpenPackConsole={interaction.openPackConsoleFromCapsule}
+                      onOpenQuestionCard={interaction.openQuestionCard}
+                      onToggleOrcaActivity={() => {
+                        if (viewingOrcaActivity) setOrcaActivityOpen(false)
+                        else interaction.openOrcaActivityCard()
+                      }}
+                      onToggleMail={() => {
+                        setOrcaActivityOpen(false)
+                        closeOcrPanel()
+                        setMailSelected(!viewingMail)
+                      }}
+                      onOcrClick={interaction.handleOcrToolbarClick}
+                      onOcrContextMenu={() => {
+                        void startScreenOcr()
+                      }}
+                      onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
+                      onTogglePinned={() => setPinned((p) => !p)}
+                      onOpenTrayDrawer={openTrayDrawerFromToolbar}
+                      onOpenSettings={() => {
+                        void openSettings()
+                      }}
+                      onCollapse={() => interaction.collapseNow(true)}
+                    />
+                  )}
+
+                  {wechatAttention && !blockingApproval && (
+                    <div ref={attentionElRef} className="attention-strip flex items-center justify-between gap-2 rounded-tile border border-warning/35 bg-warning-weak/80 px-2.5 py-1.5 text-xs text-ink" role="status">
+                      <span>微信有新提醒</span>
+                      <button type="button" onClick={interaction.openWechat}>
+                        打开微信
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void invokeHost('clear_wechat_attention')
+                        }}
+                      >
+                        清除待关注
+                      </button>
+                    </div>
+                  )}
+
+                  <div ref={contentRef} className="island-content relative min-h-0 flex-1">
+                    {blockingApproval ? (
+                      <ApprovalPrompt
+                        items={pendingPrompts}
+                        card={blockingApproval}
+                        count={pendingPromptCount}
+                        busy={answering}
+                        onAnswer={interaction.handleApprovalAnswer}
+                        onClose={interaction.closeQuestionCard}
+                      />
+                    ) : viewingOrcaActivity && (expanded || geometryMoving) ? (
+                      <OrcaActivityCard
+                        items={orcaActivities}
+                        selectedId={selectedOrcaActivityId}
+                        onSelect={interaction.selectOrcaActivity}
+                        onMarkAllRead={interaction.markAllOrcaRead}
+                        onClearAll={interaction.clearAllOrcaActivities}
+                        onClose={() => setOrcaActivityOpen(false)}
+                        onOpenSettings={() => {
+                          void openSettings('notifications')
+                        }}
+                        onActivateProject={interaction.handleActivateOrcaProject}
+                      />
+                    ) : ocrPanelOpen && (expanded || geometryMoving) ? (
+                      <OcrResultPanel />
+                    ) : viewingMail && (expanded || geometryMoving) ? (
+                      <MailNotices
+                        notices={mailNotices}
+                        onError={(msg) => pushToast(msg, 'error')}
+                      />
+                    ) : null}
+
+                    <div
+                      ref={ordinaryPaneElRef}
+                      className="ordinary-pane flex min-h-0 flex-1 flex-col"
+                      style={
+                        {
+                          '--pane-dir': paneDir,
+                          display: showOrdinaryPane ? undefined : 'none'
+                        } as CSSProperties
+                      }
+                    >
+                      {page === 'applications' ? (
+                        <IslandAppLauncher
+                          key="applications"
+                          ref={appLauncherRef}
+                          modelValue={appSearch}
+                          categories={categories}
+                          activeCategoryId={activeCategoryId}
+                          filteredApps={filteredApps}
+                          showAppNames={showAppNames}
+                          canDragApps={drag.canDragApps}
+                          appDrag={drag.appDrag}
+                          expanded={expanded}
+                          ghostTarget={cardShellElRef.current}
+                          reducedMotion={motionReduced}
+                          searchActive={Boolean(appSearchQuery)}
+                          matchedCategoryId={matchedCategoryId}
+                          actionTapPose={layout.actionTapPose}
+                          actionHoverPose={layout.actionHoverPose}
+                          tileTapPose={layout.tileTapPose}
+                          getDismissSurface={geometry.dismissSurfaceEl}
+                          bindAppSearchEl={(el) => {
+                            appSearchElRef.current = el
+                          }}
+                          bindAppGridEl={(el) => {
+                            appGridElRef.current = el
+                          }}
+                          onUpdateModelValue={setAppSearch}
+                          onLaunchFirst={interaction.launchFirstFilteredApp}
+                          onSelectCategory={handleSelectCategory}
+                          onOpenAppsSettings={() => {
+                            void openSettings('apps')
+                          }}
+                          onCloseContextMenu={ctx.closeContextMenu}
+                          onTilePointerDown={drag.onAppTilePointerDown}
+                          onTileLostPointerCapture={drag.onAppTileLostPointerCapture}
+                          onTileClick={drag.onAppTileClick}
+                        />
+                      ) : (
+                        <div
+                          key={page}
+                          className={`feature-pane ${
+                            page === 'audio'
+                              ? 'feature-pane--audio'
+                              : page === 'routing'
+                                ? 'feature-pane--routing'
+                                : 'scroll-y'
+                          }`}
+                          onScroll={ctx.closeContextMenu}
+                        >
+                          {page === 'clipboard' && (
+                            <ClipboardPopover onReadingExplanation={setReadingExplanation} />
+                          )}
+                          {page === 'translation' && <TranslationPanel />}
+                          {page === 'files' && <FileShelf dragOver={receivingFiles} />}
+                          {page === 'audio' && <AudioMixer active={expanded} />}
+                          {page === 'pack' && <PackConsole />}
+                          {page === 'routing' && <FlClashRoutingPanel active={expanded} />}
+                          {page === 'sticky' && <StickyNotesView embedded />}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {expanded && !blockingApproval && (
+              <button
+                ref={dismissHandleRef}
+                className="dismiss-handle absolute inset-x-0 bottom-0 z-[4] flex h-[20px] w-full cursor-grab select-none touch-none items-center justify-center border-0 bg-transparent p-0 text-ink"
+                type="button"
+                title="单击或向上轻推收起"
+                aria-label="收起灵动岛（底部拉条）"
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  interaction.beginDismissDrag(e.nativeEvent)
+                }}
+                onPointerMove={(e) => {
+                  e.stopPropagation()
+                  interaction.moveDismissDrag(e.nativeEvent)
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation()
+                  interaction.endDismissDrag(e.nativeEvent, false)
+                }}
+                onPointerCancel={(e) => {
+                  e.stopPropagation()
+                  interaction.endDismissDrag(e.nativeEvent, true)
+                }}
+                onLostPointerCapture={(e) => {
+                  e.stopPropagation()
+                  interaction.endDismissDrag(e.nativeEvent, true)
+                }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  interaction.onDismissClick()
+                }}
+              >
+                <span className="dismiss-pill relative z-[1] h-[4px] w-[36px] rounded-full bg-current opacity-[0.36]" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <IslandContextMenu
+            expanded={expanded}
+            tucked={tucked}
+            contextMenu={ctx.contextMenu}
+            contextMenuApp={ctx.contextMenuApp}
+            contextMenuCategories={ctx.contextMenuCategories}
+            keepCapsuleVisible={keepCapsuleVisible}
+            normalizedAppCategoryId={ctx.normalizedAppCategoryId}
+            bindContextMenuEl={(el) => {
+              ctx.contextMenuRef.current = el
+            }}
+            onSetCategory={ctx.handleContextSetCategory}
+            onHideApp={ctx.handleContextHideApp}
+            onToggleKeepCapsule={ctx.handleContextToggleKeepCapsule}
+            onRefresh={ctx.handleContextRefresh}
+          />
+        </div>
+      </section>
+    </div>
+  )
+}

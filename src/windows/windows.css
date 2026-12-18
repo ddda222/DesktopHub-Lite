@@ -1,0 +1,6 @@
+/* 多窗口根容器样式：布局、间距、配色与交互态均已迁入各窗口组件 Tailwind 工具类 */
+@keyframes ql-win-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

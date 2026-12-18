@@ -1,0 +1,5 @@
+/* mail 模块精简补充样式（布局/配色/间距/交互态已迁入 MailNotices.tsx Tailwind 类） */
+.mail-panel .mail-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}

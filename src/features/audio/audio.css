@@ -1,0 +1,122 @@
+/* audio 模块精简补充样式（布局/配色/间距已迁入 AudioMixer.tsx Tailwind 类） */
+/* 声音列表顶部/底部渐隐滚动遮罩 */
+.sound-list.has-scroll-top {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
+}
+
+.sound-list.has-scroll-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+}
+
+.sound-list.has-scroll-top.has-scroll-bottom {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 16px,
+    #000 calc(100% - 16px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 16px,
+    #000 calc(100% - 16px),
+    transparent 100%
+  );
+}
+
+/* 细轨滚动条 */
+.sound-list,
+.visibility-drawer {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.sound-list::-webkit-scrollbar,
+.visibility-drawer::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sound-list::-webkit-scrollbar-track,
+.visibility-drawer::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sound-list::-webkit-scrollbar-thumb,
+.visibility-drawer::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 99px;
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+
+.sound-list::-webkit-scrollbar-thumb:hover,
+.visibility-drawer::-webkit-scrollbar-thumb:hover {
+  background: var(--text-3);
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+
+/* 横向音量滑杆轨道与滑块伪元素 */
+.volume-slider::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  transition: height var(--dur-fast) var(--ease);
+  background: linear-gradient(
+    to right,
+    var(--volume-fill) 0 var(--volume-progress),
+    var(--line) var(--volume-progress) 100%
+  );
+}
+
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin-top: -4.5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--slider-knob-bg);
+  box-shadow: var(--switch-knob-shadow, 0 1px 3px rgb(0 0 0 / 0.24));
+  transition: margin-top var(--dur-fast) var(--ease);
+}
+
+.volume-slider::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  transition: height var(--dur-fast) var(--ease);
+  background: linear-gradient(
+    to right,
+    var(--volume-fill) 0 var(--volume-progress),
+    var(--line) var(--volume-progress) 100%
+  );
+}
+
+.volume-slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--slider-knob-bg);
+  box-shadow: var(--switch-knob-shadow, 0 1px 3px rgb(0 0 0 / 0.24));
+}
+
+.volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-runnable-track,
+.volume-slider:is(:hover, :active):not(:disabled)::-moz-range-track {
+  height: 6px;
+}
+
+.volume-slider:is(:hover, :active):not(:disabled)::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .volume-slider::-webkit-slider-thumb {
+    transition: none;
+  }
+}

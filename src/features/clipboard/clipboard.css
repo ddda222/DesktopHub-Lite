@@ -1,0 +1,43 @@
+/* 隐藏筛选条横向滚动条 */
+.clipboard-pop .chips {
+  scrollbar-width: none;
+}
+.clipboard-pop .chips::-webkit-scrollbar {
+  display: none;
+}
+
+/* 列表与详情区细滚动条 */
+.clipboard-pop .scroll-y {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.clipboard-pop .scroll-y::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.clipboard-pop .scroll-y::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+.clipboard-pop .scroll-y::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* AI 解读加载态状态圆点 */
+.clipboard-pop .reading-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+/* 代码行号动态列宽与伪元素计数 */
+.clipboard-pop .code-lines.numbered .code-line {
+  grid-template-columns: var(--line-number-width) minmax(0, 1fr);
+  column-gap: 12px;
+}
+.clipboard-pop .line-number::before {
+  content: attr(data-line);
+}

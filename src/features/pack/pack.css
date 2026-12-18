@@ -1,0 +1,42 @@
+/* pack 模块辅助样式（布局/颜色/间距已迁入 TSX Tailwind 工具类） */
+
+@keyframes sentinel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pack-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@keyframes pack-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.pack-console .spin,
+.port-sentinel .spin {
+  animation: pack-spin 0.8s linear infinite;
+}
+
+.pack-console .rotated {
+  transform: rotate(180deg);
+}
+
+.pack-console .progress.is-indeterminate > span {
+  width: 32%;
+  animation: pack-progress-slide 1.25s ease-in-out infinite;
+}
+
+.pack-console .port-box input[type='number']::-webkit-inner-spin-button,
+.pack-console .port-box input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}

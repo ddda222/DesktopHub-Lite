@@ -1,0 +1,153 @@
+/* 灵动岛关键动效、状态联动选择器与跨面板共享覆写（静态排版已迁入组件 Tailwind className） */
+@keyframes orca-icon-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+@keyframes orca-ring-pulse {
+  0% { transform: scale(0.92); opacity: 0.72; }
+  70% { transform: scale(1.24); opacity: 0; }
+  100% { transform: scale(1.24); opacity: 0; }
+}
+@keyframes pack-bar-slide {
+  from { transform: translateX(0); }
+  to { transform: translateX(160%); }
+}
+@keyframes capsule-prompt-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.84); }
+}
+@keyframes island-pane-settle {
+  from { opacity: 0.92; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 胶囊栏基础结构与焦点环 */
+.island .capsule-bar {
+  position: relative; z-index: 2; display: flex; align-items: center; width: 100%; height: var(--capsule-height, 34px);
+  padding: 0 10px; gap: 6px; transition: opacity 160ms ease;
+}
+.island-hit-area.pre-collapse .capsule-bar { opacity: 0.68; }
+.island .capsule {
+  position: relative; display: flex; flex: 1 1 auto; min-width: 0; height: 100%;
+  align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent;
+  color: inherit; cursor: pointer; padding: 0 4px; outline: none;
+}
+.island .capsule:focus-visible::after {
+  content: ''; position: absolute; inset: 3px 2px; border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none;
+}
+.island.expanded:not(.shape-split) .island-top-shell > .capsule-bar { height: 6px; min-height: 6px; overflow: hidden; }
+.island .capsule-text { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: center; gap: 6px; }
+.island .capsule-prompt-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--warning);
+  box-shadow: 0 0 6px var(--warning); animation: capsule-prompt-breathe 1.6s ease-in-out infinite;
+}
+.island .capsule-prompt-dot.is-reduced { animation: none; }
+
+/* Orca 指示器与打包进度条 */
+.island .capsule-badge {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2);
+  font-size: 11px; color: var(--text); cursor: pointer;
+}
+.island .orca-indicator-core { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.island .orca-indicator-core svg { animation: orca-icon-breathe 2.2s ease-in-out infinite; }
+.island .orca-pulse-ring {
+  position: absolute; inset: -3px; border-radius: 999px; border: 1.5px solid var(--accent);
+  animation: orca-ring-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite; pointer-events: none;
+}
+.island .capsule-badge.is-orca-indicator.is-reduced :is(.orca-pulse-ring, .orca-indicator-core svg) { animation: none; }
+.island .pack-bar > span { display: block; height: 100%; background: var(--accent); transition: width 220ms var(--ease-out); }
+.island .pack-bar > span.indeterminate { width: 42%; animation: pack-bar-slide 1.15s ease-in-out infinite; }
+
+/* 展开态外层与左右对齐 */
+.island .expanded-content {
+  position: relative; display: flex; flex-direction: column; width: 100%;
+  padding: 0 var(--content-gutter) 22px; overflow: hidden;
+}
+.island .expanded-content.can-scroll { overflow-y: auto; }
+.island-hit-area.moving .expanded-content { scrollbar-width: none; }
+.island.has-ctx-menu .app-grid { overflow: hidden !important; }
+.island .island-chrome,
+.island .island-content {
+  position: relative; left: 50%; margin-left: calc((var(--content-width) - 2 * var(--content-gutter)) / -2);
+  width: calc(var(--content-width) - 2 * var(--content-gutter));
+}
+.island .island-chrome { margin-bottom: 8px; }
+.island .island-chrome:has(.topbar.is-more-open) { z-index: 30; }
+.island.shape-split .island-top-shell.is-mothership:has(.topbar.is-more-open) { overflow: visible; }
+
+/* Dock / Dual / Segment / Rail 导航态与滑块指示器 */
+.island .d-item::after {
+  content: ''; position: absolute; left: 22%; right: 22%; bottom: 0; height: 2px; border-radius: 2px;
+  background: var(--accent); transform: scaleX(0); opacity: 0;
+  transition: transform 220ms cubic-bezier(.16, 1, .3, 1), opacity 180ms ease;
+}
+.island .d-item.selected::after { transform: scaleX(1); opacity: 1; }
+.island .d-item.more-slot::after { display: none; }
+.island .d-item.more-slot::before {
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--line);
+}
+.island .mode-nav.is-dual button,
+.island .mode-nav.is-segment button {
+  position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  height: 28px; border: 0; border-radius: var(--r-chip); background: transparent; color: var(--text-2);
+  font-size: 11px; font-weight: 500; cursor: pointer; transition: color 160ms ease;
+}
+.island .mode-nav.is-dual button.selected,
+.island .mode-nav.is-segment button.selected { color: var(--text); font-weight: 600; }
+.island .dual-seg-thumb,
+.island .segment-thumb {
+  position: absolute; top: 2px; bottom: 2px; left: 0; z-index: 0; border-radius: var(--r-chip);
+  background: var(--surface); box-shadow: 0 1px 3px rgb(24 22 18 / .08);
+  transition: transform 240ms var(--seg-ease, var(--ease-out)), width 240ms var(--seg-ease, var(--ease-out));
+  pointer-events: none;
+}
+.island .mode-nav.is-rail button.selected::before {
+  content: ''; position: absolute; left: -3px; top: 6px; bottom: 6px; width: 2.5px; border-radius: 2px; background: var(--accent);
+}
+
+/* 工具栏紧凑信号与窗口控制钮 */
+.island .round-action {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: var(--r-chip); border: 1px solid transparent;
+  background: transparent; color: var(--text-2); cursor: pointer; transition: background-color 140ms ease, color 140ms ease;
+}
+.island .round-action:hover { background: var(--surface-3); color: var(--text); }
+.island .round-action[aria-pressed='true'] { background: var(--accent-weak); color: var(--accent); }
+.island .ocr-cache-dot { position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.island .toolbar-pack-pill,
+.island .signal-pill {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface-2); font-size: 11px; color: var(--text); cursor: pointer;
+}
+.island .signal-dot,
+.island .pill-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--accent); }
+.island .signal-dot.is-warn { background: var(--warning); }
+.island .signal-dot.is-success { background: var(--success); }
+.island .tool-group.is-signals.is-compact :is(.pill-text, .pill-time) { display: none; }
+.island .toolbar.is-tight-pack .tool-divider { display: none; }
+.island .toolbar.is-tight-pack .round-action { width: 21px; height: 21px; }
+
+/* 应用搜索、分类胶囊与网格列宽 */
+.island .app-search-box input {
+  flex: 1 1 auto; min-width: 0; border: 0; background: transparent; color: var(--text);
+  font-size: 12px; outline: none;
+}
+.island .app-search-box:focus-within { box-shadow: 0 0 0 2px var(--accent-weak); }
+.island .categories button {
+  display: inline-flex; align-items: center; flex: none; height: 26px; padding: 0 9px;
+  border-radius: var(--r-chip); border: 1px solid transparent; background: transparent;
+  color: var(--text-2); font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.island .categories button:hover { background: var(--surface-3); color: var(--text); }
+.island .categories button.selected { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
+.island .app-grid { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); max-height: 360px; }
+.island .app-grid.with-names { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+.island .app-tile img { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
+.island .app-tile.is-broken { opacity: 0.62; }
+
+/* 功能子页共享容器与等高约束 */
+.island .feature-pane { min-height: 0; flex: 1 1 auto; animation: island-pane-settle 180ms var(--ease-out); }
+.island .feature-pane.is-translate-pane { height: 356px; max-height: 356px; overflow: hidden; }
+.island .feature-pane .search:focus-within { box-shadow: 0 0 0 2px var(--accent-weak); }

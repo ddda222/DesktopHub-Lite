@@ -1,0 +1,501 @@
+import {
+  forwardRef,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
+import type { ButtonHTMLAttributes, FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import Icon from '@/components/Icon'
+import { LiquidSurface } from '@/components/liquid-glass'
+import type { HubApp } from '@/lib/desktop/types'
+import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
+import type { GsapPose } from '@/lib/motionPresets'
+import { iconFor, useHubStore } from '@/store'
+import type { AppDragState } from '../composables/useAppDragReorder'
+import '../styles/island-subcomponents.css'
+
+const DesktopFilesTab = lazy(() => import('./DesktopFilesTab'))
+
+export interface AppCategoryItem {
+  id: string
+  name: string
+}
+
+export interface IslandAppLauncherProps {
+  modelValue: string
+  categories: ReadonlyArray<AppCategoryItem>
+  activeCategoryId: string
+  filteredApps: ReadonlyArray<HubApp>
+  showAppNames: boolean
+  canDragApps: boolean
+  appDrag: AppDragState
+  expanded: boolean
+  /** 拖拽幽灵卡片的挂载宿主（cardShellEl），确保不被 expanded-content 裁切且坐标系一致。 */
+  ghostTarget: HTMLElement | null
+  actionTapPose?: GsapPose
+  actionHoverPose?: GsapPose
+  tileTapPose?: GsapPose
+  getDismissSurface: () => HTMLElement | null
+  bindAppSearchEl: (el: HTMLInputElement | null) => void
+  bindAppGridEl: (el: HTMLElement | null) => void
+  reducedMotion?: boolean
+  matchedCategoryId?: string | null
+  searchActive?: boolean
+  onUpdateModelValue: (value: string) => void
+  onLaunchFirst: () => void
+  onSelectCategory: (categoryId: string) => void
+  onOpenAppsSettings: () => void
+  onCloseContextMenu: () => void
+  onTilePointerDown: (event: ReactPointerEvent<HTMLElement>, app: HubApp) => void
+  onTileLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => void
+  onTileClick: (appId: string, event: ReactMouseEvent<HTMLElement>) => void
+}
+
+export interface IslandAppLauncherHandle {
+  hideAppNameTip: () => void
+}
+
+interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  pressPose?: GsapPose
+}
+
+function PressButton({ pressPose, ...rest }: PressButtonProps) {
+  const ref = useGsapPress<HTMLButtonElement>(pressPose)
+  return <button ref={ref} {...rest} />
+}
+
+interface AppTileButtonProps {
+  app: HubApp
+  iconUrl: string
+  showAppNames: boolean
+  canDragApps: boolean
+  appDrag: AppDragState
+  categoryLabel: string
+  hoverPose?: GsapPose
+  tapPose?: GsapPose
+  onPointerDown: (event: ReactPointerEvent<HTMLElement>, app: HubApp) => void
+  onLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => void
+  onShowTip: (app: HubApp, event: ReactMouseEvent<HTMLButtonElement> | ReactFocusEvent<HTMLButtonElement>) => void
+  onHideTip: () => void
+  onClick: (appId: string, event: ReactMouseEvent<HTMLElement>) => void
+}
+
+function AppTileButton({
+  app,
+  iconUrl,
+  showAppNames,
+  canDragApps,
+  appDrag,
+  categoryLabel,
+  hoverPose,
+  tapPose,
+  onPointerDown,
+  onLostPointerCapture,
+  onShowTip,
+  onHideTip,
+  onClick
+}: AppTileButtonProps) {
+  const hoverRef = useGsapHover<HTMLButtonElement>(appDrag.active ? undefined : hoverPose)
+  const pressRef = useGsapPress<HTMLButtonElement>(appDrag.active ? undefined : tapPose)
+  const mergedRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      ;(hoverRef as { current: HTMLButtonElement | null }).current = node
+      ;(pressRef as { current: HTMLButtonElement | null }).current = node
+    },
+    [hoverRef, pressRef]
+  )
+
+  const classes = ['app-tile lg-glass-card relative flex flex-col items-center justify-center gap-1 rounded-tile p-1.5 text-ink transition-colors hover:bg-white/80 hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 select-none']
+  if (app.broken) classes.push('is-broken')
+  if (canDragApps) classes.push('is-draggable')
+  if (appDrag.active && appDrag.appId === app.id) classes.push('is-drag-source')
+  if (appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'before') {
+    classes.push('is-drag-over-before')
+  }
+  if (appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'after') {
+    classes.push('is-drag-over-after')
+  }
+
+  return (
+    <button
+      ref={mergedRef}
+      data-app-id={app.id}
+      draggable={false}
+      className={classes.join(' ')}
+      type="button"
+      aria-label={app.broken ? `${app.name}（目标已失效）` : app.name}
+      onPointerDown={(e) => onPointerDown(e, app)}
+      onLostPointerCapture={(e) => onLostPointerCapture(e)}
+      onMouseEnter={(e) => onShowTip(app, e)}
+      onMouseLeave={onHideTip}
+      onFocus={(e) => onShowTip(app, e)}
+      onBlur={onHideTip}
+      onDragStart={(e) => e.preventDefault()}
+      onClick={(e) => onClick(app.id, e)}
+    >
+      {categoryLabel && (
+        <span className="app-cat-badge lg-glass-chip absolute right-1 top-1 rounded px-1 text-[9px] font-medium text-ink-3" aria-hidden="true">
+          {categoryLabel}
+        </span>
+      )}
+      {app.broken && <span className="broken-dot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />}
+      {iconUrl ? (
+        <img src={iconUrl} alt="" draggable={false} />
+      ) : (
+        <span className="fallback inline-flex h-8 w-8 items-center justify-center rounded-tile text-xs font-semibold text-white shadow-soft" style={{ background: app.color }}>
+          {app.initials}
+        </span>
+      )}
+      {showAppNames && <span className="app-name is-inline w-full truncate text-center text-2xs leading-tight text-ink-2">{app.name}</span>}
+    </button>
+  )
+}
+
+const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherProps>(
+  function IslandAppLauncher(
+    {
+      modelValue,
+      categories,
+      activeCategoryId,
+      filteredApps,
+      showAppNames,
+      canDragApps,
+      appDrag,
+      expanded,
+      ghostTarget,
+      actionTapPose,
+      actionHoverPose,
+      tileTapPose,
+      getDismissSurface,
+      bindAppSearchEl,
+      bindAppGridEl,
+      reducedMotion = false,
+      matchedCategoryId,
+      searchActive,
+      onUpdateModelValue,
+      onLaunchFirst,
+      onSelectCategory,
+      onOpenAppsSettings,
+      onCloseContextMenu,
+      onTilePointerDown,
+      onTileLostPointerCapture,
+      onTileClick
+    },
+    ref
+  ) {
+    // 订阅图标映射，确保图标异步加载后自动刷新
+    const iconsMap = useHubStore((s) => s.icons)
+
+    const [activeTab, setActiveTab] = useState<'apps' | 'files'>('apps')
+    const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
+    const categoriesNavRef = useRef<HTMLElement | null>(null)
+
+    const isSearchActive = searchActive !== undefined ? searchActive : Boolean(modelValue.trim())
+
+    const categoryNameMap = useMemo(() => {
+      const map = new Map<string, string>()
+      for (const cat of categories) map.set(cat.id, cat.name)
+      return map
+    }, [categories])
+
+    const searchMatchedCategoryIds = useMemo(() => {
+      const set = new Set<string>()
+      if (!isSearchActive) return set
+      if (matchedCategoryId) set.add(matchedCategoryId)
+      for (const app of filteredApps) {
+        if (app.categoryId) set.add(app.categoryId)
+      }
+      return set
+    }, [isSearchActive, matchedCategoryId, filteredApps])
+
+    function isCategorySearchMatched(categoryId: string): boolean {
+      if (!isSearchActive || categoryId === activeCategoryId) return false
+      if (matchedCategoryId === categoryId) return true
+      if (categoryId === 'all') return false
+      return searchMatchedCategoryIds.has(categoryId)
+    }
+
+    function isPrimaryMatchedCategory(categoryId: string): boolean {
+      return isSearchActive && categoryId !== activeCategoryId && matchedCategoryId === categoryId
+    }
+
+    function cardCategoryLabel(app: HubApp): string {
+      if (!isSearchActive) return ''
+      if (!app.categoryId || app.categoryId === 'all') return ''
+      if (app.categoryId === activeCategoryId) return ''
+      return categoryNameMap.get(app.categoryId) ?? ''
+    }
+
+    const hideAppNameTip = useCallback(() => {
+      setAppNameTip(null)
+    }, [])
+
+    useImperativeHandle(ref, () => ({ hideAppNameTip }), [hideAppNameTip])
+
+    const showAppNameTip = useCallback(
+      (
+        app: HubApp,
+        event: ReactMouseEvent<HTMLButtonElement> | ReactFocusEvent<HTMLButtonElement>
+      ) => {
+        if (showAppNames) return
+        const target = event.currentTarget
+        if (!(target instanceof HTMLElement)) return
+        const rect = target.getBoundingClientRect()
+        const surface = getDismissSurface()
+        const surfaceRect = surface?.getBoundingClientRect()
+        const radius = surface ? parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 16 : 16
+        const vPad = Math.max(12, radius)
+        const hPad = 4
+        const left = surfaceRect?.left ?? 0
+        const right = surfaceRect?.right ?? window.innerWidth
+        const top = surfaceRect?.top ?? 0
+        const bottom = surfaceRect?.bottom ?? window.innerHeight
+        const textWidth = Array.from(app.name).reduce(
+          (w, ch) => w + (ch.charCodeAt(0) > 127 ? 12 : 6.6),
+          0
+        )
+        const tipWidth = Math.min(160, textWidth + 18)
+        const tipHeight = 24.5
+        const half = tipWidth / 2
+        const centerX = rect.left + rect.width / 2
+        const minX = left + hPad + half
+        const maxX = right - hPad - half
+        const x = minX <= maxX ? Math.min(Math.max(centerX, minX), maxX) : (left + right) / 2
+        const below = rect.bottom + 6
+        const above = rect.top - tipHeight - 6
+        const y =
+          below + tipHeight <= bottom - vPad
+            ? below
+            : above >= top + vPad
+              ? above
+              : Math.min(Math.max(below, top + vPad), bottom - vPad - tipHeight)
+        setAppNameTip({ text: app.name, x, y })
+      },
+      [showAppNames, getDismissSurface]
+    )
+
+    useEffect(() => {
+      if (showAppNames) hideAppNameTip()
+    }, [showAppNames, hideAppNameTip])
+
+    useEffect(() => {
+      if (activeTab === 'files') {
+        hideAppNameTip()
+        onCloseContextMenu()
+        bindAppSearchEl(null)
+        bindAppGridEl(null)
+      }
+    }, [activeTab, hideAppNameTip, onCloseContextMenu, bindAppSearchEl, bindAppGridEl])
+
+    useEffect(() => {
+      return () => hideAppNameTip()
+    }, [hideAppNameTip])
+
+    function onGridScroll(): void {
+      onCloseContextMenu()
+      hideAppNameTip()
+    }
+
+    const resolveIcon = (target: string): string => iconsMap[target] ?? iconFor(target)
+
+    return (
+      <>
+        <div className="applications flex min-h-0 flex-1 flex-col gap-2 text-ink">
+          <div className="app-toolbar flex items-center justify-between gap-2">
+            <div className="launcher-mode-seg lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5" role="tablist" aria-label="应用面板视图切换">
+              <PressButton
+                pressPose={actionTapPose}
+                type="button"
+                role="tab"
+                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'apps' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-2 hover:text-ink'}`}
+                aria-selected={activeTab === 'apps'}
+                onClick={() => setActiveTab('apps')}
+              >
+                <Icon name="grid" size={14} />
+                <span>应用</span>
+              </PressButton>
+              <PressButton
+                pressPose={actionTapPose}
+                type="button"
+                role="tab"
+                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'files' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-2 hover:text-ink'}`}
+                aria-selected={activeTab === 'files'}
+                onClick={() => setActiveTab('files')}
+              >
+                <Icon name="folder" size={14} />
+                <span>桌面文件</span>
+              </PressButton>
+            </div>
+            {activeTab === 'files' && (
+              <div className="launcher-files-hint truncate text-2xs text-ink-3">
+                <span>当前用户桌面 · 自动过滤快捷方式</span>
+              </div>
+            )}
+          </div>
+
+          {activeTab === 'apps' ? (
+            <>
+              <div className="app-filter-row flex items-center gap-2">
+                <div className="app-search-box lg-glass-chip flex h-[28px] w-[156px] flex-none items-center gap-1.5 rounded-tile px-2 text-ink transition-colors focus-within:border-line-strong">
+                  <Icon name="search" size={13} />
+                  <input
+                    ref={bindAppSearchEl}
+                    value={modelValue}
+                    type="text"
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder="筛选应用 / 拼音，回车启动…"
+                    aria-label="筛选应用"
+                    onChange={(e) => onUpdateModelValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        onLaunchFirst()
+                      }
+                    }}
+                  />
+                  {modelValue && (
+                    <button
+                      className="app-search-clear inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-ink-3 hover:bg-surface-3 hover:text-ink"
+                      type="button"
+                      aria-label="清空应用搜索"
+                      onClick={() => onUpdateModelValue('')}
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  )}
+                </div>
+                <nav ref={categoriesNavRef} className="categories flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="应用分类">
+                  {categories.map((category) => {
+                    const selected = activeCategoryId === category.id
+                    const matched = isCategorySearchMatched(category.id)
+                    const primaryMatched = isPrimaryMatchedCategory(category.id)
+                    const classes = [
+                      selected ? 'selected' : '',
+                      matched ? 'is-search-match' : '',
+                      primaryMatched ? 'is-primary-match' : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
+                    return (
+                      <PressButton
+                        key={category.id}
+                        pressPose={actionTapPose}
+                        type="button"
+                        className={classes || undefined}
+                        aria-pressed={selected}
+                        onClick={() => onSelectCategory(category.id)}
+                      >
+                        {matched && <span className="category-match-dot ml-1 inline-block h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />}
+                        <span>{category.name}</span>
+                      </PressButton>
+                    )
+                  })}
+                </nav>
+              </div>
+
+              {!filteredApps.length ? (
+                <LiquidSurface variant="card" className="empty-guide-card flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+                  <span className="empty-guide-icon" aria-hidden="true">
+                    <Icon name={modelValue ? 'search' : 'grid'} size={20} />
+                  </span>
+                  <strong className="empty-guide-title">
+                    {modelValue ? '未找到匹配的应用' : '当前分类暂无应用'}
+                  </strong>
+                  <p className="empty-guide-desc">
+                    {modelValue
+                      ? '尝试缩短搜索关键词或拼音首字母，或清空筛选查看全部分类。'
+                      : '在应用管理中添加常用软件、目录或网址，展开灵动岛即可一键启动。'}
+                  </p>
+                  <PressButton
+                    pressPose={actionTapPose}
+                    type="button"
+                    className="empty-guide-cta"
+                    onClick={() => (modelValue ? onUpdateModelValue('') : onOpenAppsSettings())}
+                  >
+                    <Icon name={modelValue ? 'close' : 'plus'} size={13} />
+                    <span>{modelValue ? '清空筛选' : '添加常用应用'}</span>
+                  </PressButton>
+                </LiquidSurface>
+              ) : (
+                <div
+                  ref={bindAppGridEl}
+                  className={`app-grid scroll-y grid min-h-0 flex-1 content-start gap-1.5 overflow-y-auto${showAppNames ? ' with-names' : ''}${appDrag.active ? ' is-reordering' : ''}`}
+                  onScroll={onGridScroll}
+                >
+                  {filteredApps.map((app) => (
+                    <AppTileButton
+                      key={app.id}
+                      app={app}
+                      iconUrl={resolveIcon(app.target)}
+                      showAppNames={showAppNames}
+                      canDragApps={canDragApps}
+                      appDrag={appDrag}
+                      categoryLabel={cardCategoryLabel(app)}
+                      hoverPose={actionHoverPose}
+                      tapPose={tileTapPose}
+                      onPointerDown={onTilePointerDown}
+                      onLostPointerCapture={onTileLostPointerCapture}
+                      onShowTip={showAppNameTip}
+                      onHideTip={hideAppNameTip}
+                      onClick={onTileClick}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <Suspense fallback={<div className="empty-guide-card df-empty">正在加载桌面文件…</div>}>
+              <DesktopFilesTab actionTapPose={actionTapPose} reducedMotion={reducedMotion} />
+            </Suspense>
+          )}
+        </div>
+
+        {ghostTarget &&
+          expanded &&
+          activeTab === 'apps' &&
+          appDrag.active &&
+          createPortal(
+            <div
+              className="app-drag-ghost lg-glass-panel pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-tile border-accent/50 px-2.5 py-1.5 text-xs font-medium text-ink shadow-pop"
+              style={{ left: `${appDrag.ghostX}px`, top: `${appDrag.ghostY}px` }}
+              aria-hidden="true"
+            >
+              {resolveIcon(appDrag.appTarget) ? (
+                <img src={resolveIcon(appDrag.appTarget)} alt="" draggable={false} />
+              ) : (
+                <span className="fallback" style={{ background: appDrag.appColor }}>
+                  {appDrag.appInitials}
+                </span>
+              )}
+              <span className="app-drag-ghost-name max-w-[140px] truncate">{appDrag.appName}</span>
+            </div>,
+            ghostTarget
+          )}
+
+        {appNameTip &&
+          !showAppNames &&
+          activeTab === 'apps' &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              className="app-name-tip lg-glass-chip pointer-events-none fixed z-[95] rounded-chip px-2 py-0.5 text-2xs font-medium text-ink shadow-card"
+              style={{ left: `${appNameTip.x}px`, top: `${appNameTip.y}px` }}
+              aria-hidden="true"
+            >
+              {appNameTip.text}
+            </div>,
+            document.body
+          )}
+      </>
+    )
+  }
+)
+
+export default IslandAppLauncher

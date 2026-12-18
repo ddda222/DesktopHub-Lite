@@ -1,0 +1,526 @@
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
+import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import Icon from '@/components/Icon'
+import { LiquidSurface } from '@/components/liquid-glass'
+import type { IconName } from '@/components/icon-data'
+import { detectPreviewCategory, formatFileSize } from '@/features/files/filePreviewFormat'
+import { openDesktopQuickLook } from '@/features/files/shelf'
+import {
+  DESKTOP_FILES_VIEW_STORAGE_KEY,
+  isHtmlDesktopFile,
+  normalizeDesktopFilesViewMode,
+  type DesktopFilesViewMode
+} from '@/features/island/desktopFileUtils'
+import { invokeHost } from '@/lib/desktop/desktop'
+import { useGsapPress } from '@/lib/gsapMotion'
+import type { GsapPose } from '@/lib/motionPresets'
+import { matchTextQuery } from '@/lib/pinyinMatch'
+import '../styles/island-subcomponents.css'
+
+export type DesktopFilePreviewKind = 'image' | 'text' | 'pdf' | 'dir' | 'other'
+
+export interface DesktopFileItem {
+  name: string
+  path: string
+  ext: string
+  size: number
+  modifiedMs: number
+  isDir: boolean
+  previewKind: DesktopFilePreviewKind
+}
+
+export interface DesktopFilesTabProps {
+  actionTapPose?: GsapPose
+  reducedMotion?: boolean
+}
+
+export interface DesktopFilesTabHandle {
+  refresh: () => Promise<void>
+}
+
+interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  pressPose?: GsapPose
+}
+
+function PressButton({ pressPose, ...rest }: PressButtonProps) {
+  const ref = useGsapPress<HTMLButtonElement>(pressPose)
+  return <button ref={ref} {...rest} />
+}
+
+function readSavedViewMode(): DesktopFilesViewMode {
+  try {
+    return normalizeDesktopFilesViewMode(window.localStorage.getItem(DESKTOP_FILES_VIEW_STORAGE_KEY))
+  } catch {
+    return 'list'
+  }
+}
+
+function iconForItem(item: DesktopFileItem): IconName {
+  if (item.isDir || item.previewKind === 'dir') return 'folder'
+  if (isHtmlDesktopFile(item)) return 'globe'
+  const detected = detectPreviewCategory(item.name, false)
+  if (detected.kind === 'image') return 'image'
+  if (detected.kind === 'pdf' || detected.kind === 'docx' || detected.kind === 'legacy-office') {
+    return 'sticky-note'
+  }
+  if (detected.kind === 'text' || detected.kind === 'spreadsheet') return 'text'
+  if (detected.kind === 'audio') return 'volume'
+  return 'sticky-note'
+}
+
+function badgeForItem(item: DesktopFileItem): string {
+  if (item.isDir || item.previewKind === 'dir') return 'DIR'
+  return detectPreviewCategory(item.name, false).badge
+}
+
+function formatRelativeTime(ms: number): string {
+  if (!ms || !Number.isFinite(ms)) return ''
+  const now = Date.now()
+  const diff = Math.max(0, now - ms)
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}分钟前`
+
+  const today = new Date(now)
+  const target = new Date(ms)
+  const sameDay =
+    target.getFullYear() === today.getFullYear() &&
+    target.getMonth() === today.getMonth() &&
+    target.getDate() === today.getDate()
+  if (sameDay) {
+    return `${Math.floor(diff / 3_600_000)}小时前`
+  }
+
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  const isYesterday =
+    target.getFullYear() === yesterday.getFullYear() &&
+    target.getMonth() === yesterday.getMonth() &&
+    target.getDate() === yesterday.getDate()
+  if (isYesterday) {
+    const hh = String(target.getHours()).padStart(2, '0')
+    const mm = String(target.getMinutes()).padStart(2, '0')
+    return `昨天 ${hh}:${mm}`
+  }
+
+  if (target.getFullYear() === today.getFullYear()) {
+    return `${target.getMonth() + 1}月${target.getDate()}日`
+  }
+  return `${target.getFullYear()}/${target.getMonth() + 1}/${target.getDate()}`
+}
+
+/**
+ * 桌面临时文件列表 Tab（纯 Tauri 桌面路径）：
+ * - 浏览当前用户桌面目录的真实文件与文件夹，支持拼音首字母搜索、原生 OLE 拖出到外部软件、
+ *   系统默认程序打开、资源管理器定位与同源 Quick Look 预览。
+ */
+const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
+  function DesktopFilesTab({ actionTapPose, reducedMotion = false }, ref) {
+    const [files, setFiles] = useState<DesktopFileItem[]>([])
+    const [loading, setLoading] = useState(false)
+    const [loadError, setLoadError] = useState('')
+    const [inlineNotice, setInlineNotice] = useState('')
+    const [searchQuery, setSearchQuery] = useState('')
+    const [viewMode, setViewModeState] = useState<DesktopFilesViewMode>(() => readSavedViewMode())
+
+    const listReqSeqRef = useRef(0)
+    const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const dragItemPointerRef = useRef<{ item: DesktopFileItem; x: number; y: number } | undefined>(
+      undefined
+    )
+    const itemDraggedRef = useRef(false)
+    const itemDraggingOutRef = useRef(false)
+
+    function setViewMode(mode: DesktopFilesViewMode): void {
+      setViewModeState(mode)
+      try {
+        window.localStorage.setItem(DESKTOP_FILES_VIEW_STORAGE_KEY, mode)
+      } catch {
+        // 受限环境静默忽略
+      }
+    }
+
+    const showInlineNotice = useCallback((msg: string) => {
+      setInlineNotice(msg)
+      clearTimeout(noticeTimerRef.current)
+      noticeTimerRef.current = setTimeout(() => {
+        setInlineNotice('')
+      }, 2600)
+    }, [])
+
+    const loadDesktopFiles = useCallback(async () => {
+      const seq = ++listReqSeqRef.current
+      setLoading(true)
+      setLoadError('')
+      try {
+        const items = await invokeHost<DesktopFileItem[]>('list_desktop_files')
+        if (seq === listReqSeqRef.current) {
+          setFiles(Array.isArray(items) ? items : [])
+        }
+      } catch (err) {
+        if (seq === listReqSeqRef.current) {
+          setLoadError(err instanceof Error ? err.message : String(err))
+        }
+      } finally {
+        if (seq === listReqSeqRef.current) setLoading(false)
+      }
+    }, [])
+
+    useImperativeHandle(ref, () => ({ refresh: loadDesktopFiles }), [loadDesktopFiles])
+
+    const filteredFiles = useMemo(() => {
+      const q = searchQuery.trim()
+      if (!q) return files
+      return files.filter((item) => matchTextQuery(item.name, q))
+    }, [files, searchQuery])
+
+    const countText = searchQuery.trim()
+      ? `${filteredFiles.length} / ${files.length} 项`
+      : `共 ${files.length} 项`
+
+    const releaseItemDrag = useCallback(() => {
+      dragItemPointerRef.current = undefined
+    }, [])
+
+    const moveItemDrag = useCallback(
+      async (event: PointerEvent) => {
+        const drag = dragItemPointerRef.current
+        if (!drag || !(event.buttons & 1)) {
+          releaseItemDrag()
+          return
+        }
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return
+        const targetItem = drag.item
+        itemDraggedRef.current = true
+        releaseItemDrag()
+        itemDraggingOutRef.current = true
+        try {
+          const dropped = await invokeHost<boolean>('drag_desktop_file', { path: targetItem.path })
+          showInlineNotice(dropped ? '已拖出到目标应用' : '已取消拖出')
+        } catch (err) {
+          showInlineNotice(err instanceof Error ? err.message : String(err))
+        } finally {
+          itemDraggingOutRef.current = false
+        }
+      },
+      [releaseItemDrag, showInlineNotice]
+    )
+
+    function beginItemDrag(event: PointerEvent, item: DesktopFileItem): void {
+      itemDraggedRef.current = false
+      if (event.button !== 0 || itemDraggingOutRef.current) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('.df-item-actions')) return
+      dragItemPointerRef.current = { item, x: event.clientX, y: event.clientY }
+    }
+
+    async function openWithSystem(item: DesktopFileItem): Promise<void> {
+      try {
+        await invokeHost('open_desktop_file', { path: item.path })
+      } catch (err) {
+        showInlineNotice(err instanceof Error ? err.message : String(err))
+      }
+    }
+
+    async function openPreview(item: DesktopFileItem, newWindow = false): Promise<void> {
+      if (item.isDir || item.previewKind === 'dir') {
+        await openWithSystem(item)
+        return
+      }
+      try {
+        await openDesktopQuickLook(item, filteredFiles, { newWindow })
+      } catch (err) {
+        showInlineNotice(err instanceof Error ? err.message : String(err))
+      }
+    }
+
+    async function openHtmlInBrowser(item: DesktopFileItem): Promise<void> {
+      if (!isHtmlDesktopFile(item)) return
+      try {
+        await invokeHost('open_desktop_html_in_browser', { path: item.path })
+      } catch (err) {
+        showInlineNotice(err instanceof Error ? err.message : String(err))
+      }
+    }
+
+    async function revealInExplorer(item: DesktopFileItem): Promise<void> {
+      try {
+        await invokeHost('reveal_desktop_file', { path: item.path })
+      } catch (err) {
+        showInlineNotice(err instanceof Error ? err.message : String(err))
+      }
+    }
+
+    function onItemClick(item: DesktopFileItem): void {
+      if (itemDraggedRef.current) {
+        itemDraggedRef.current = false
+        return
+      }
+      if (item.isDir || item.previewKind === 'dir') {
+        void openWithSystem(item)
+        return
+      }
+      void openPreview(item)
+    }
+
+    function onKeydown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+      if (event.nativeEvent.isComposing) return
+      if (event.key === 'Escape' && searchQuery) {
+        event.preventDefault()
+        event.stopPropagation()
+        setSearchQuery('')
+      }
+    }
+
+    useEffect(() => {
+      const handleMove = (e: PointerEvent) => void moveItemDrag(e)
+      window.addEventListener('pointermove', handleMove)
+      window.addEventListener('pointerup', releaseItemDrag)
+      window.addEventListener('pointercancel', releaseItemDrag)
+      void loadDesktopFiles()
+      return () => {
+        releaseItemDrag()
+        window.removeEventListener('pointermove', handleMove)
+        window.removeEventListener('pointerup', releaseItemDrag)
+        window.removeEventListener('pointercancel', releaseItemDrag)
+        clearTimeout(noticeTimerRef.current)
+      }
+    }, [moveItemDrag, releaseItemDrag, loadDesktopFiles])
+
+    return (
+      <div className="desktop-files flex min-h-0 flex-1 flex-col gap-2 text-ink" onKeyDown={onKeydown}>
+        {inlineNotice && (
+          <div className="df-inline-notice lg-glass-chip flex items-center gap-1.5 rounded-chip border-accent/30 bg-accent-weak/80 px-2.5 py-1 text-xs text-accent" role="status">
+            <Icon name="info" size={12} />
+            <span>{inlineNotice}</span>
+          </div>
+        )}
+
+        <div className="df-toolbar flex items-center gap-1.5">
+          <div className="app-search-box df-search-box lg-glass-chip flex h-[28px] min-w-0 flex-1 items-center gap-1.5 rounded-tile px-2 text-ink transition-colors focus-within:border-line-strong">
+            <Icon name="search" size={13} />
+            <input
+              value={searchQuery}
+              type="text"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="搜索桌面文件（支持拼音首字母）…"
+              aria-label="搜索桌面文件"
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                className="app-search-clear inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-ink-3 hover:bg-surface-3 hover:text-ink"
+                type="button"
+                aria-label="清空桌面文件搜索"
+                onClick={() => setSearchQuery('')}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            )}
+          </div>
+
+          <span className="df-count flex-none font-mono text-2xs text-ink-3 tabular-nums" title={`桌面条目：${countText}`}>
+            {countText}
+          </span>
+
+          <div className="df-view-toggle lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5" role="group" aria-label="桌面文件视图切换">
+            <button
+              type="button"
+              className={`df-view-btn inline-flex h-[22px] w-[24px] items-center justify-center rounded-chip transition-colors ${viewMode === 'list' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}`}
+              aria-pressed={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+            >
+              列表
+            </button>
+            <button
+              type="button"
+              className={`df-view-btn inline-flex h-[22px] w-[24px] items-center justify-center rounded-chip transition-colors ${viewMode === 'grid' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}`}
+              aria-pressed={viewMode === 'grid'}
+              onClick={() => setViewMode('grid')}
+            >
+              网格
+            </button>
+          </div>
+
+          <PressButton
+            pressPose={actionTapPose}
+            type="button"
+            className={`df-refresh-btn lg-glass-chip inline-flex h-[28px] w-[28px] flex-none items-center justify-center rounded-tile text-ink-2 transition-colors hover:bg-white/75 hover:text-ink${loading && !reducedMotion ? ' is-loading' : ''}`}
+            disabled={loading}
+            title="刷新桌面文件"
+            aria-label="刷新桌面文件"
+            onClick={() => void loadDesktopFiles()}
+          >
+            <Icon name="refresh" size={13} />
+          </PressButton>
+        </div>
+
+        {loading && !files.length ? (
+          <LiquidSurface variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+            <span className="empty-guide-icon" aria-hidden="true">
+              <Icon name="refresh" size={18} />
+            </span>
+            <strong className="empty-guide-title">正在读取桌面文件…</strong>
+          </LiquidSurface>
+        ) : loadError ? (
+          <div className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card border border-dashed border-danger/35 bg-danger-weak/40 px-4 py-8 text-center" role="alert">
+            <span className="empty-guide-icon" aria-hidden="true">
+              <Icon name="info" size={18} />
+            </span>
+            <strong className="empty-guide-title">读取桌面文件失败</strong>
+            <p className="empty-guide-desc">{loadError}</p>
+            <button
+              type="button"
+              className="empty-guide-cta"
+              onClick={() => void loadDesktopFiles()}
+            >
+              <Icon name="refresh" size={13} />
+              <span>重新加载</span>
+            </button>
+          </div>
+        ) : !filteredFiles.length ? (
+          <LiquidSurface variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+            <span className="empty-guide-icon" aria-hidden="true">
+              <Icon name={searchQuery ? 'search' : 'folder'} size={19} />
+            </span>
+            <strong className="empty-guide-title">
+              {searchQuery ? '未找到匹配的桌面文件' : '桌面暂无临时文件'}
+            </strong>
+            <p className="empty-guide-desc">
+              {searchQuery
+                ? '可尝试缩短关键词、输入拼音首字母或清空搜索查看全部。'
+                : '已自动忽略快捷方式（.lnk/.url）与系统隐藏文件，桌面新建或存入文件后点右上角刷新即可直览。'}
+            </p>
+            {searchQuery && (
+              <PressButton
+                pressPose={actionTapPose}
+                type="button"
+                className="empty-guide-cta"
+                onClick={() => setSearchQuery('')}
+              >
+                <Icon name="close" size={13} />
+                <span>清空搜索</span>
+              </PressButton>
+            )}
+          </LiquidSurface>
+        ) : (
+          <ul
+            className={`df-list scroll-y m-0 min-h-0 flex-1 list-none overflow-y-auto p-0 ${viewMode === 'grid' ? 'is-grid grid grid-cols-3 gap-1.5' : 'flex flex-col gap-0.5'}`}
+            aria-label={viewMode === 'grid' ? '桌面临时文件网格' : '桌面临时文件列表'}
+          >
+            {filteredFiles.map((item) => {
+              const htmlFile = isHtmlDesktopFile(item)
+              const itemClasses = [
+                'df-item lg-glass-card group relative flex cursor-pointer items-center gap-2 rounded-tile px-2 py-1.5 text-ink transition-colors hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+                item.isDir ? 'is-dir' : '',
+                viewMode === 'grid' ? 'is-grid-card flex-col items-start p-2.5' : '',
+                htmlFile ? 'is-html' : ''
+              ]
+                .filter(Boolean)
+                .join(' ')
+
+              return (
+                <li
+                  key={item.path}
+                  className={itemClasses}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={
+                    item.isDir
+                      ? `打开文件夹 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
+                      : `快速预览 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
+                  }
+                  onPointerDown={(e) => beginItemDrag(e.nativeEvent, item)}
+                  onDragStart={(e) => e.preventDefault()}
+                  onClick={() => onItemClick(item)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      itemDraggedRef.current = false
+                      onItemClick(item)
+                    }
+                  }}
+                >
+                  <span
+                    className={`df-item-badge lg-glass-chip kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-7 w-7 flex-none flex-col items-center justify-center rounded-chip text-ink-2`}
+                  >
+                    <Icon name={iconForItem(item)} size={viewMode === 'grid' ? 16 : 14} />
+                    <span className="df-item-ext font-mono text-[8px] font-semibold uppercase leading-none">{badgeForItem(item)}</span>
+                  </span>
+
+                  <div className="df-item-main flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="df-item-name truncate text-xs font-medium text-ink" title={item.name}>
+                      {item.name}
+                    </span>
+                    <span className="df-item-meta truncate font-mono text-2xs text-ink-3 tabular-nums">
+                      <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatFileSize(item.size, item.isDir)}</span>
+                    </span>
+                  </div>
+
+                  <div className="df-item-actions flex flex-none items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
+                    {htmlFile && (
+                      <PressButton
+                        pressPose={actionTapPose}
+                        type="button"
+                        className="df-row-btn df-browser-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface hover:text-accent"
+                        title="用默认浏览器打开"
+                        aria-label="用默认浏览器打开"
+                        onClick={() => void openHtmlInBrowser(item)}
+                      >
+                        <Icon name="globe" size={13} />
+                      </PressButton>
+                    )}
+                    {!item.isDir && (
+                      <PressButton
+                        pressPose={actionTapPose}
+                        type="button"
+                        className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface hover:text-ink"
+                        title="快速预览（与文件中转同源）"
+                        aria-label="快速预览文件"
+                        onClick={() => void openPreview(item)}
+                      >
+                        <Icon name="eye" size={13} />
+                      </PressButton>
+                    )}
+                    <PressButton
+                      pressPose={actionTapPose}
+                      type="button"
+                      className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface hover:text-ink"
+                      title={item.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
+                      aria-label={item.isDir ? '打开文件夹' : '用系统默认程序打开'}
+                      onClick={() => void openWithSystem(item)}
+                    >
+                      <Icon name="external" size={13} />
+                    </PressButton>
+                    <PressButton
+                      pressPose={actionTapPose}
+                      type="button"
+                      className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface hover:text-ink"
+                      title="定位所在文件夹"
+                      aria-label="定位所在文件夹"
+                      onClick={() => void revealInExplorer(item)}
+                    >
+                      <Icon name="folder" size={13} />
+                    </PressButton>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    )
+  }
+)
+
+export default DesktopFilesTab
