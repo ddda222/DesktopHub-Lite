@@ -1,41 +1,13 @@
 /* translation 模块精简补充样式（布局/配色/间距/交互态已迁入 TranslationPanel.tsx Tailwind 类） */
-/* 顶部平铺页签激活下划线伪元素 */
-.translation-panel .mode-tab.is-active::after,
-.translation-panel .history-toggle-btn.is-active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -9px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-
-/* 细轨滚动条 */
-.translation-panel .content,
-.translation-panel .textarea,
-.translation-panel .result-text,
-.translation-panel .history-list {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
-.translation-panel .content::-webkit-scrollbar,
-.translation-panel .textarea::-webkit-scrollbar,
-.translation-panel .result-text::-webkit-scrollbar {
-  width: 6px;
-}
-
-.translation-panel .content::-webkit-scrollbar-thumb,
-.translation-panel .textarea::-webkit-scrollbar-thumb,
-.translation-panel .result-text::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 4px;
-}
-
-.translation-panel .content::-webkit-scrollbar-track {
-  background: transparent;
+/* 顶部页签激活态统一为白色选中胶囊（不再用贴边的下划线） */
+.translation-panel .mode-tab.is-active,
+.translation-panel .history-toggle-btn.is-active {
+  background: var(--glass-selected-bg);
+  border: 0;
+  box-shadow: var(--glass-selected-shadow), 0 0 0 1px var(--glass-selected-border);
+  border-radius: var(--glass-radius-chip);
+  padding: 0 8px;
+  margin: 0 -8px;
 }
 
 /* 快问 Markdown 富文本子节点排版（由 dangerouslySetInnerHTML 注入） */

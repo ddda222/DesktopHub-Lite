@@ -556,32 +556,32 @@ export function PackConsole() {
       : task.stage === 'error'
         ? 'bg-danger-weak text-danger'
         : task.stage === 'cancelled'
-          ? 'bg-surface-3 text-ink-2'
+          ? 'bg-[var(--glass-chip-bg)] text-ink-2'
           : 'bg-accent-weak text-accent-ink'
 
   const btnInline =
-    'btn-inline inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border border-line-strong bg-surface-2 text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none'
+    'btn-inline lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-white/80 hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
   const btnInlineDanger =
-    'btn-inline danger inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-danger hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40 disabled:opacity-45 disabled:pointer-events-none'
+    'btn-inline danger inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-danger hover:text-white disabled:opacity-45 disabled:pointer-events-none'
   const iconAction =
-    'icon-action inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none'
+    'icon-action inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
   const fieldInput =
-    'lg-glass-chip w-full h-7 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3 focus:outline-none focus:ring-2 focus:ring-accent/35 focus:border-accent'
+    'lg-glass-input w-full h-7 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3'
 
   return (
     <div className="pack-console flex flex-col gap-2.5 min-w-0 text-ink">
       <div
-        className="console-subtabs flex items-center gap-4 border-b border-line px-0.5"
+        className="console-subtabs flex items-center gap-1 px-0.5"
         role="tablist"
         aria-label="控制台视图"
       >
         <button
           type="button"
           role="tab"
-          className={`subtab-btn relative pb-1.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-none ${
+          className={`subtab-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-chip text-sm whitespace-nowrap transition-colors focus-visible:outline-none ${
             subTab === 'scripts'
-              ? 'is-active text-ink font-semibold after:content-[""] after:absolute after:left-0 after:right-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-accent'
-              : 'text-ink-3 font-medium hover:text-ink'
+              ? 'is-active lg-glass-selected text-ink font-semibold'
+              : 'text-ink-2 font-medium hover:text-ink'
           }`}
           aria-selected={subTab === 'scripts'}
           onClick={() => setSubTab('scripts')}
@@ -591,10 +591,10 @@ export function PackConsole() {
         <button
           type="button"
           role="tab"
-          className={`subtab-btn relative pb-1.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-none ${
+          className={`subtab-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-chip text-sm whitespace-nowrap transition-colors focus-visible:outline-none ${
             subTab === 'ports'
-              ? 'is-active text-ink font-semibold after:content-[""] after:absolute after:left-0 after:right-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-accent'
-              : 'text-ink-3 font-medium hover:text-ink'
+              ? 'is-active lg-glass-selected text-ink font-semibold'
+              : 'text-ink-2 font-medium hover:text-ink'
           }`}
           aria-selected={subTab === 'ports'}
           onClick={() => setSubTab('ports')}
@@ -609,6 +609,7 @@ export function PackConsole() {
         <>
           {showRunCard ? (
             <LiquidSurface
+              flat
               variant="card"
               className={`run-focus is-${task.stage} flex flex-col gap-2 p-2.5 rounded-card`}
               aria-label="当前任务状态"
@@ -730,7 +731,7 @@ export function PackConsole() {
               ) : null}
 
               <div
-                className={`progress relative h-1.5 w-full rounded-full bg-well overflow-hidden${
+                className={`progress relative h-1.5 w-full rounded-full bg-[rgba(20,20,22,0.1)] overflow-hidden${
                   running && progress === null ? ' is-indeterminate' : ''
                 }${task.stage === 'done' ? ' is-done' : ''}${
                   task.stage === 'error' ? ' is-error' : ''
@@ -756,7 +757,7 @@ export function PackConsole() {
               <div
                 className={`run-summary-card lg-glass-card is-${summaryTag.toLowerCase()} flex items-center gap-2 px-2.5 py-1.5 rounded-tile text-xs`}
               >
-                <span className="summary-badge flex-none px-1.5 py-0.5 rounded bg-surface-2 border border-line text-2xs font-mono font-semibold text-ink-2">
+                <span className="summary-badge flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-2xs font-mono font-semibold text-ink-2">
                   {summaryTag}
                 </span>
                 <span className="summary-text flex-1 min-w-0 text-ink-2 truncate" title={keySummary}>
@@ -772,11 +773,9 @@ export function PackConsole() {
                     aria-expanded={logExpanded}
                     onClick={() => setLogExpanded((v) => !v)}
                   >
-                    <span className="log-preview truncate">
-                      {logExpanded ? '收起完整构建日志' : '点击展开完整日志（默认折叠）'}
-                    </span>
+                    <span className="log-preview truncate">构建日志</span>
                     <span className="log-count flex-none inline-flex items-center gap-1 font-medium text-ink-2">
-                      {logExpanded ? '收起日志' : `展开日志 (${logLines.length})`}
+                      {logExpanded ? '收起' : `展开 (${logLines.length})`}
                       <Icon
                         name="chevron-down"
                         size={11}
@@ -785,7 +784,7 @@ export function PackConsole() {
                     </span>
                   </button>
                   {logExpanded ? (
-                    <pre className="log scroll-y m-0 p-2.5 max-h-[160px] overflow-auto rounded-tile bg-well border border-line font-mono text-2xs leading-relaxed text-ink-2 whitespace-pre-wrap break-all select-text">
+                    <pre className="log scroll-y m-0 p-2.5 max-h-[160px] overflow-auto rounded-tile lg-glass-chip font-mono text-2xs leading-relaxed text-ink-2 whitespace-pre-wrap break-all select-text">
                       {logLines.join('\n')}
                     </pre>
                   ) : null}
@@ -795,6 +794,7 @@ export function PackConsole() {
           ) : null}
 
           <LiquidSurface
+            flat
             variant="card"
             className={`adb-strip px-2.5 py-1.5 rounded-card${
               adbReady ? ' is-ok' : ''
@@ -838,7 +838,7 @@ export function PackConsole() {
               {adbReady ? (
                 <div className="adb-port flex-none inline-flex items-center gap-1">
                   <label
-                    className="port-box inline-flex items-center h-6 px-1.5 rounded-chip bg-well shadow-[var(--well-shadow)] font-mono text-xs text-ink-2"
+                    className="port-box lg-glass-chip inline-flex items-center h-6 px-1.5 rounded-chip font-mono text-xs text-ink-2"
                     title="本地反向转发端口（1～65535）"
                   >
                     <span className="port-prefix text-ink-3">:</span>
@@ -1064,15 +1064,11 @@ export function PackConsole() {
                       />
                     </label>
                   </>
-                ) : (
-                  <p className="editor-note m-0 px-2.5 py-2 rounded-chip bg-surface-2 border border-line text-xs text-ink-2">
-                    云打包走内置 HBuilderX CLI 流水线；项目与输出目录可在「设置 → 打包与联调」修改。
-                  </p>
-                )}
+                ) : null}
 
                 <div className="editor-actions flex items-center gap-1.5 pt-1">
                   <button
-                    className="btn-primary inline-flex items-center justify-center h-7 px-3 rounded-chip bg-accent text-accent-text text-xs font-semibold hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    className="btn-primary inline-flex items-center justify-center h-7 px-3 rounded-chip bg-accent text-accent-text text-xs font-semibold hover:bg-accent-hover"
                     type="button"
                     onClick={() => void saveScript()}
                   >
@@ -1102,7 +1098,7 @@ export function PackConsole() {
                 还没有脚本，点右上角「新增」。
               </p>
             ) : (
-              <ul className="script-list list-none m-0 p-0 rounded-card bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)] overflow-hidden">
+              <ul className="script-list lg-glass-card list-none m-0 p-0 rounded-card overflow-hidden">
                 {scripts.map((script) => (
                   <li
                     key={script.id}
@@ -1122,7 +1118,7 @@ export function PackConsole() {
                             </span>
                           ) : null}
                           {script.kind === 'pack' ? (
-                            <span className="kind-tag flex-none px-1.5 py-0.5 rounded bg-surface-3 text-ink-2 text-2xs font-medium">
+                            <span className="kind-tag flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-medium">
                               云打包
                             </span>
                           ) : null}
@@ -1179,11 +1175,7 @@ export function PackConsole() {
                           </button>
                         </div>
                         <button
-                          className={`btn-run inline-flex items-center justify-center h-6 px-2.5 rounded-chip text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none ${
-                            script.env === 'remote'
-                              ? 'is-remote bg-warning-weak text-warning border border-warning/30 hover:bg-warning hover:text-white'
-                              : 'bg-accent text-accent-text hover:bg-accent-hover'
-                          }`}
+                          className="btn-run lg-glass-chip inline-flex items-center justify-center h-6 px-2.5 rounded-chip text-xs font-semibold text-ink transition-colors hover:bg-white/85 disabled:opacity-45 disabled:pointer-events-none"
                           type="button"
                           disabled={running}
                           onClick={() => startScript(script)}
@@ -1215,7 +1207,7 @@ export function PackConsole() {
                       {confirmDelete === script.id ? (
                         <div
                           key={`del-${script.id}`}
-                          className="confirm-bar flex items-center justify-between gap-2 px-3 py-2 bg-well border-t border-line text-xs text-ink-2"
+                          className="confirm-bar flex items-center justify-between gap-2 px-3 py-2 lg-glass-chip rounded-chip text-xs text-ink-2"
                         >
                           <span>删除「{script.name}」及其历史耗时？</span>
                           <div className="confirm-actions flex-none inline-flex items-center gap-1.5">

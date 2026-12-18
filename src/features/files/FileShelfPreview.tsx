@@ -97,7 +97,7 @@ export function FileShelfPreview({
         <button
           ref={backRef}
           type="button"
-          className="back lg-glass-chip inline-flex items-center gap-1 h-7 px-2 rounded-chip text-ink-2 text-sm font-medium transition-colors hover:bg-white/80 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="back lg-glass-chip inline-flex items-center gap-1 h-7 px-2 rounded-chip text-ink-2 text-sm font-medium transition-colors hover:bg-white/80 hover:text-ink focus-visible:outline-none "
           aria-label="返回文件列表"
           title="返回文件列表（Esc）"
           onClick={() => onClose?.()}
@@ -165,7 +165,7 @@ export function FileShelfPreview({
           </p>
           <button
             type="button"
-            className="inline-flex items-center h-7 px-3 rounded-chip bg-surface border border-line-strong text-ink text-sm font-medium hover:bg-[var(--hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            className="inline-flex items-center h-7 px-3 rounded-chip bg-surface border border-line-strong text-ink text-sm font-medium hover:bg-[var(--hover)] focus-visible:outline-none "
             onClick={handleRetry}
           >
             重新读取

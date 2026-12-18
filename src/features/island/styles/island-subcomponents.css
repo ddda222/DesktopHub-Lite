@@ -87,7 +87,7 @@
 
 /* DesktopFilesTab 刷新旋转与文件类型角标配色 */
 .df-refresh-btn.is-loading svg { animation: df-spin 0.8s linear infinite; }
-.df-item-badge.kind-html { background: var(--accent-weak); color: var(--accent); }
+.df-item-badge.kind-html { background: var(--glass-chip-bg); color: var(--glass-text-2); }
 
 /* OrcaActivityCard 状态徽标语义色 */
 .orca-activity-card .status-chip { background: var(--surface-3); color: var(--text-2); }

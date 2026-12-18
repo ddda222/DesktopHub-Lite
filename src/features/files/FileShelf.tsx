@@ -343,26 +343,16 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
   const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
 
-  const kindGlyphClass = (kind: string): string => {
-    switch (kind) {
-      case 'pdf':
-        return 'text-danger bg-danger-weak ring-1 ring-inset ring-danger/20'
-      case 'spreadsheet':
-        return 'text-success bg-success-weak ring-1 ring-inset ring-success/20'
-      case 'archive':
-      case 'folder':
-        return 'text-warning bg-warning-weak ring-1 ring-inset ring-warning/20'
-      default:
-        return 'text-ink-2 bg-surface-3 ring-1 ring-inset ring-line'
-    }
-  }
+  const kindGlyphClass = (_kind: string): string =>
+    // 文件类型图标统一单色（次级文字色），避免蓝描边 + 红字之类撞色
+    'text-ink-2 bg-[var(--glass-chip-bg)] ring-1 ring-inset ring-[var(--glass-chip-border)]'
 
   return (
     <section
       ref={rootRef}
       className={`file-shelf flex flex-col gap-2 min-w-0 text-ink${
         dragOver
-          ? ' receiving rounded-card ring-2 ring-dashed ring-accent/50 bg-accent-weak/30 p-1.5 -m-1.5 transition-colors'
+          ? ' receiving rounded-card ring-2 ring-dashed ring-[rgba(20,20,22,0.18)] bg-white/35 p-1.5 -m-1.5 transition-colors'
           : ''
       }`}
       aria-label="文件中转"
@@ -377,12 +367,12 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         </p>
       )}
 
-      <LiquidSurface variant="card" className="shelf-tools flex items-center justify-between gap-2 min-w-0 rounded-tile px-2.5 py-1.5 text-sm">
+      <LiquidSurface flat variant="card" className="shelf-tools flex items-center justify-between gap-2 min-w-0 rounded-tile px-2.5 py-1.5 text-sm">
         <div className="shelf-count-wrap inline-flex items-baseline gap-1.5 min-w-0">
           <span
-            className={`shelf-count inline-flex gap-1.5 whitespace-nowrap leading-none ${
+            className={`shelf-count inline-flex gap-1 whitespace-nowrap leading-none ${
               dragOver
-                ? 'is-drop items-center min-h-[28px] text-base font-semibold text-accent-ink'
+                ? 'is-drop items-center min-h-[28px] text-base font-semibold text-ink'
                 : 'items-baseline text-sm font-medium text-ink-3'
             }`}
           >
@@ -390,16 +380,16 @@ export function FileShelf({ dragOver }: FileShelfProps) {
               '松开，放入中转'
             ) : (
               <>
-                <strong className="shelf-count-num text-[22px] leading-none font-semibold tracking-[-0.02em] tabular-nums text-ink">
+                <strong className="shelf-count-num text-[15px] leading-none font-semibold tabular-nums text-ink">
                   {entries.length}
                 </strong>
-                <span className="shelf-count-label text-sm font-medium text-ink-3">项暂存</span>
+                <span className="shelf-count-label text-[12px] leading-none font-medium text-ink-2">项暂存</span>
               </>
             )}
           </span>
           {busy && activity && (
             <span
-              className="shelf-activity-pill self-center inline-flex items-center gap-1.5 h-5 px-2 rounded-full bg-accent-weak text-accent-ink text-xs font-medium"
+              className="shelf-activity-pill lg-glass-selected self-center inline-flex items-center gap-1.5 h-5 px-2 rounded-full text-xs font-medium text-ink"
               role="status"
             >
               <span
@@ -418,9 +408,9 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           >
             <button
               type="button"
-              className={`shelf-view-btn inline-flex items-center gap-1 h-[26px] px-2 rounded-[7px] text-[11.5px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+              className={`shelf-view-btn inline-flex items-center gap-1 h-[26px] px-2 rounded-[7px] text-[11.5px] whitespace-nowrap transition-colors ${
                 viewMode === 'stack'
-                  ? 'is-active bg-surface-2 text-ink font-semibold shadow-soft'
+                  ? 'is-active lg-glass-selected text-ink font-semibold'
                   : 'bg-transparent text-ink-2 font-medium hover:text-ink'
               }`}
               aria-pressed={viewMode === 'stack'}
@@ -430,9 +420,9 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             </button>
             <button
               type="button"
-              className={`shelf-view-btn inline-flex items-center gap-1 h-[26px] px-2 rounded-[7px] text-[11.5px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+              className={`shelf-view-btn inline-flex items-center gap-1 h-[26px] px-2 rounded-[7px] text-[11.5px] whitespace-nowrap transition-colors ${
                 viewMode === 'list'
-                  ? 'is-active bg-surface-2 text-ink font-semibold shadow-soft'
+                  ? 'is-active lg-glass-selected text-ink font-semibold'
                   : 'bg-transparent text-ink-2 font-medium hover:text-ink'
               }`}
               aria-pressed={viewMode === 'list'}
@@ -446,7 +436,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
               ref={addButtonRef}
               type="button"
               disabled={busy}
-              className="inline-flex items-center gap-1 h-7 px-2 rounded-tile bg-transparent text-ink-2 text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none"
+              className="inline-flex items-center gap-1 h-7 px-2 rounded-tile bg-transparent text-ink-2 text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-45 disabled:pointer-events-none"
               onClick={() => void pick()}
             >
               {busy && activity === '选择文件中' ? '选择文件中…' : '添加文件'}
@@ -465,7 +455,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
               <button
                 type="button"
                 disabled={busy}
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-tile bg-transparent text-ink-2 text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none"
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-tile bg-transparent text-ink-2 text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-45 disabled:pointer-events-none"
                 onClick={() => void remove(selected)}
               >
                 移出所选
@@ -490,7 +480,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             <span role="status">上次移出 {undoCount} 项，原文件保留</span>
             <ShelfPressButton
               pressPose={buttonTap}
-              className="undo-button inline-flex items-center h-6 px-2.5 rounded-tile bg-accent-weak text-accent-ink text-xs font-semibold transition-colors hover:bg-accent hover:text-accent-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50"
+              className="undo-button lg-glass-chip inline-flex items-center h-6 px-2.5 rounded-tile text-xs font-semibold text-ink transition-colors hover:bg-white/85 disabled:opacity-50"
               type="button"
               disabled={busy}
               title="撤销上次移出（Ctrl+Z）"
@@ -504,7 +494,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
       {dragOver && entries.length > 0 && (
         <p
-          className="shelf-drop-banner m-0 px-3 py-2 rounded-card border border-dashed border-accent/50 bg-accent-weak text-accent-ink text-sm font-medium text-center"
+          className="shelf-drop-banner lg-glass-chip m-0 px-3 py-2 rounded-card border border-dashed border-[rgba(20,20,22,0.18)] text-sm font-medium text-ink text-center"
           role="status"
         >
           松开鼠标，立即将文件暂存到中转站
@@ -518,12 +508,13 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
       {!entries.length ? (
         <LiquidSurface
+          flat
           variant="card"
           className="shelf-empty flex flex-col items-center justify-center text-center min-h-[128px] mt-1 px-4 py-3.5 gap-1 rounded-[15px]"
           role="status"
         >
           <span
-            className="empty-guide-icon inline-flex items-center justify-center w-8 h-8 mb-0.5 rounded-[11px] bg-well shadow-[var(--well-shadow)] text-ink-3"
+            className="empty-guide-icon lg-glass-chip inline-flex items-center justify-center w-8 h-8 mb-0.5 rounded-card text-ink-3"
             aria-hidden="true"
           >
             <Icon name="folder" size={20} />
@@ -531,13 +522,10 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           <strong className="empty-guide-title text-base font-semibold text-ink">
             {dragOver ? '松开即可暂存到中转架' : '文件中转架为空'}
           </strong>
-          <p className="empty-guide-desc m-0 max-w-[330px] text-sm leading-[1.55] text-ink-3">
-            拖入任意文件（支持 PDF / Excel / Word / 图片 / 代码等）单击快速预览，移出不删原文件。
-          </p>
           <ShelfPressButton
             pressPose={buttonTap}
             type="button"
-            className="empty-guide-cta inline-flex items-center justify-center gap-1.5 h-[30px] mt-1.5 px-3.5 rounded-[9px] bg-accent text-accent-text text-sm font-semibold transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50 disabled:pointer-events-none"
+            className="empty-guide-cta inline-flex items-center justify-center gap-1.5 h-[30px] mt-1.5 px-3.5 rounded-[9px] bg-accent text-accent-text text-sm font-semibold transition-colors hover:bg-accent-hover disabled:opacity-50 disabled:pointer-events-none"
             disabled={busy}
             onClick={() => void pick()}
           >
@@ -562,17 +550,17 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                     role="listitem"
                     className={`shelf-stack-card group kind-${desc.kindClass} flex flex-col min-h-[118px] p-2.5 px-3 gap-1.5 rounded-card text-ink transition-all duration-150 hover:-translate-y-px hover:shadow-[var(--tile-hover-shadow)] focus-within:shadow-[var(--tile-hover-shadow)] ${
                       isSelected
-                        ? 'is-selected lg-glass-card bg-accent-weak/75 ring-1 ring-inset ring-accent/50 shadow-soft'
+                        ? 'is-selected lg-glass-selected'
                         : 'lg-glass-card'
                     }${!item.available ? ' is-missing opacity-60' : ''}`}
                   >
                     <div className="stack-card-head flex items-center justify-between gap-1 min-h-[22px] mb-0.5">
                       <button
                         type="button"
-                        className={`stack-select-chip inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50 ${
+                        className={`stack-select-chip inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border transition-colors disabled:opacity-50 ${
                           isSelected
-                            ? 'is-checked bg-accent border-accent text-accent-text'
-                            : 'bg-transparent border-line-strong text-accent-text hover:border-accent'
+                            ? 'is-checked bg-ink border-ink text-white'
+                            : 'bg-transparent border-line-strong text-transparent hover:border-ink-3'
                         }`}
                         aria-label={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
                         aria-pressed={isSelected}
@@ -590,7 +578,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
-                          className="stack-act-btn inline-flex items-center justify-center w-[22px] h-[22px] rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none"
+                          className="stack-act-btn inline-flex items-center justify-center w-[22px] h-[22px] rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                           type="button"
                           disabled={busy}
                           title="Quick Look 快速预览 (Space)"
@@ -600,7 +588,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                           <Icon name="eye" size={12} />
                         </button>
                         <button
-                          className="stack-act-btn inline-flex items-center justify-center w-[22px] h-[22px] rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none"
+                          className="stack-act-btn inline-flex items-center justify-center w-[22px] h-[22px] rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                           type="button"
                           disabled={!item.available || busy}
                           title="在新窗口打开快速预览"
@@ -610,7 +598,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                           <Icon name="window-new" size={11} />
                         </button>
                         <button
-                          className="stack-act-btn inline-flex items-center justify-center w-[22px] h-[22px] rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none"
+                          className="stack-act-btn inline-flex items-center justify-center w-[22px] h-[22px] rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                           type="button"
                           disabled={!item.available || busy}
                           title="打开所在位置"
@@ -633,7 +621,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                     </div>
 
                     <button
-                      className="stack-card-body flex-1 flex flex-col items-start justify-start gap-2 min-w-0 w-full text-left bg-transparent border-0 p-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded-chip disabled:cursor-not-allowed"
+                      className="stack-card-body flex-1 flex flex-col items-start justify-start gap-2 min-w-0 w-full text-left bg-transparent border-0 p-0 cursor-pointer rounded-chip disabled:cursor-not-allowed"
                       type="button"
                       data-id={item.id}
                       title={`${item.name}\n${item.path}\n单击预览，拖动超过 6 像素可拖出`}
@@ -653,7 +641,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                       onClick={() => preview(item)}
                     >
                       {desc.thumb ? (
-                        <div className="stack-thumb-box flex-none w-[38px] h-[38px] rounded-[11px] overflow-hidden ring-1 ring-inset ring-line bg-well">
+                        <div className="stack-thumb-box lg-glass-chip flex-none w-[38px] h-[38px] rounded-card overflow-hidden">
                           <img
                             src={desc.thumb}
                             alt=""
@@ -688,21 +676,18 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             </div>
           </div>
 
-          <div className="shelf-stack-footer flex items-center justify-between px-0.5 text-xs text-ink-3">
-            <span className="shelf-stack-hint">单击快速预览，按住拖动卡片可拖出到外部软件</span>
-          </div>
         </div>
       ) : (
-        <ul className="shelf-list lg-glass-panel scroll-y list-none flex flex-col mt-2 mb-0 p-0 max-h-[260px] rounded-card overflow-y-auto overflow-x-hidden">
+        <ul className="shelf-list scroll-y list-none flex flex-col mt-2 mb-0 p-0 max-h-[260px] rounded-card overflow-y-auto overflow-x-hidden">
           {entries.map((item) => {
             const isSelected = selected.includes(item.id)
             return (
               <li
                 key={item.id}
-                className={`shelf-row group flex items-center gap-2.5 py-2 pl-3 pr-2.5 border-b border-line last:border-b-0 transition-colors ${
+                className={`shelf-row group flex items-center gap-2.5 py-2 pl-3 pr-3.5 border-b border-line last:border-b-0 transition-colors ${
                   isSelected
-                    ? 'is-selected bg-accent-weak hover:bg-accent-weak/90'
-                    : 'bg-transparent hover:bg-[var(--hover)]'
+                    ? 'is-selected bg-white/70 hover:bg-white/80'
+                    : 'bg-transparent hover:bg-white/40'
                 }${!item.available ? ' missing opacity-65' : ''}`}
               >
                 <input
@@ -714,7 +699,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                   onChange={() => toggleSelectCard(item.id)}
                 />
                 <button
-                  className="file-main flex-1 min-w-0 flex items-center gap-3 p-0 bg-transparent border-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded-chip disabled:cursor-not-allowed"
+                  className="file-main flex-1 min-w-0 flex items-center gap-3 p-0 bg-transparent border-0 text-left cursor-pointer rounded-chip disabled:cursor-not-allowed"
                   type="button"
                   data-id={item.id}
                   title={`${item.name}\n${item.path}\n单击或按空格快速预览`}
@@ -752,7 +737,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                   }`}
                 >
                   <button
-                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none"
+                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                     type="button"
                     disabled={busy}
                     title="Quick Look 快速预览 (Space)"
@@ -762,7 +747,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                     <Icon name="eye" size={15} />
                   </button>
                   <button
-                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none"
+                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                     type="button"
                     disabled={!item.available || busy}
                     title="在新窗口打开快速预览（支持多窗口置顶对照）"
@@ -772,7 +757,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                     <Icon name="window-new" size={14} />
                   </button>
                   <button
-                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none"
+                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                     type="button"
                     disabled={!item.available || busy}
                     title="打开所在位置"

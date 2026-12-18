@@ -1,31 +1,14 @@
-/* 隐藏筛选条横向滚动条 */
-.clipboard-pop .chips {
-  scrollbar-width: none;
-}
+/* 隐藏筛选条横向滚动条（仅用 WebKit 伪元素，避免与标准属性混用失效） */
 .clipboard-pop .chips::-webkit-scrollbar {
   display: none;
 }
 
-/* 列表与详情区细滚动条 */
-.clipboard-pop .scroll-y {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-.clipboard-pop .scroll-y::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-.clipboard-pop .scroll-y::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 999px;
-}
-.clipboard-pop .scroll-y::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* 灵动岛固定 420px 高度的面板内，给底部快捷键提示留出完整空间，列表自身滚动 */
+/* 灵动岛固定高度面板内：列表撑满剩余高度并自身滚动（滚动条样式走全局细滚动条） */
 .island .fixed-search .feature-pane .clipboard-pop .clip-list {
-  max-height: 228px;
+  max-height: none;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding-right: 4px;
 }
 
 /* AI 解读加载态状态圆点 */

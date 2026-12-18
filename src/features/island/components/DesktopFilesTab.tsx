@@ -297,27 +297,27 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     return (
       <div className="desktop-files flex min-h-0 flex-1 flex-col gap-2 text-ink" onKeyDown={onKeydown}>
         {inlineNotice && (
-          <div className="df-inline-notice lg-glass-chip flex items-center gap-1.5 rounded-chip border-accent/30 bg-accent-weak/80 px-2.5 py-1 text-xs text-accent" role="status">
+          <div className="df-inline-notice lg-glass-chip flex items-center gap-1.5 rounded-chip px-2.5 py-1 text-xs text-ink-2" role="status">
             <Icon name="info" size={12} />
             <span>{inlineNotice}</span>
           </div>
         )}
 
         <div className="df-toolbar flex items-center gap-1.5">
-          <div className="app-search-box df-search-box lg-glass-chip flex h-[28px] min-w-0 flex-1 items-center gap-1.5 rounded-tile px-2 text-ink transition-colors focus-within:border-line-strong">
+          <div className="app-search-box df-search-box lg-glass-input flex h-[28px] min-w-0 flex-1 items-center gap-1.5 rounded-tile px-2 text-ink transition-colors">
             <Icon name="search" size={13} />
             <input
               value={searchQuery}
               type="text"
               spellCheck={false}
               autoComplete="off"
-              placeholder="搜索桌面文件（支持拼音首字母）…"
+              placeholder="搜索"
               aria-label="搜索桌面文件"
               onChange={(e) => setSearchQuery(e.target.value)}
             />
             {searchQuery && (
               <button
-                className="app-search-clear inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-ink-3 hover:bg-surface-3 hover:text-ink"
+                className="app-search-clear inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-ink-3 hover:bg-white/80 hover:text-ink"
                 type="button"
                 aria-label="清空桌面文件搜索"
                 onClick={() => setSearchQuery('')}
@@ -334,7 +334,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           <div className="df-view-toggle lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5" role="group" aria-label="桌面文件视图切换">
             <button
               type="button"
-              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'list' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}`}
+              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'list' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
@@ -342,7 +342,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </button>
             <button
               type="button"
-              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'grid' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}`}
+              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'grid' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}
               aria-pressed={viewMode === 'grid'}
               onClick={() => setViewMode('grid')}
             >
@@ -364,7 +364,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
         </div>
 
         {loading && !files.length ? (
-          <LiquidSurface variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+          <LiquidSurface flat variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
             <span className="empty-guide-icon" aria-hidden="true">
               <Icon name="refresh" size={18} />
             </span>
@@ -387,18 +387,13 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </button>
           </div>
         ) : !filteredFiles.length ? (
-          <LiquidSurface variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+          <LiquidSurface flat variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
             <span className="empty-guide-icon" aria-hidden="true">
               <Icon name={searchQuery ? 'search' : 'folder'} size={19} />
             </span>
             <strong className="empty-guide-title">
               {searchQuery ? '未找到匹配的桌面文件' : '桌面暂无临时文件'}
             </strong>
-            <p className="empty-guide-desc">
-              {searchQuery
-                ? '可尝试缩短关键词、输入拼音首字母或清空搜索查看全部。'
-                : '已自动忽略快捷方式（.lnk/.url）与系统隐藏文件，桌面新建或存入文件后点右上角刷新即可直览。'}
-            </p>
             {searchQuery && (
               <PressButton
                 pressPose={actionTapPose}
@@ -420,7 +415,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
               const htmlFile = isHtmlDesktopFile(item)
               const isGrid = viewMode === 'grid'
               const itemClasses = [
-                'df-item lg-glass-card group relative flex cursor-pointer rounded-tile text-ink transition-colors hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30',
+                'df-item lg-glass-card group relative flex cursor-pointer rounded-tile text-ink transition-colors hover:bg-white/80',
                 isGrid ? 'is-grid-card flex-col items-stretch gap-1.5 p-2' : 'items-center gap-2 px-2 py-1.5',
                 item.isDir ? 'is-dir' : '',
                 htmlFile ? 'is-html' : ''

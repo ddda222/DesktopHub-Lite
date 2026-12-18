@@ -745,11 +745,11 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
     )
 
     const btnBase =
-      'ql-btn inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip border border-line-strong bg-surface-2 text-ink-2 text-sm font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none'
+      'ql-btn inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip border border-line-strong bg-surface-2 text-ink-2 text-sm font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none  disabled:opacity-45 disabled:pointer-events-none'
     const btnPrimary =
-      'ql-btn ql-btn-primary inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-sm font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none'
+      'ql-btn ql-btn-primary inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-sm font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover focus-visible:outline-none  disabled:opacity-45 disabled:pointer-events-none'
     const iconBtn =
-      'ql-icon-btn inline-flex items-center justify-center w-[26px] h-[26px] rounded-chip border border-transparent bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none'
+      'ql-icon-btn inline-flex items-center justify-center w-[26px] h-[26px] rounded-chip border border-transparent bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none  disabled:opacity-40 disabled:pointer-events-none'
     const chipBtn =
       'ql-chip-btn inline-flex items-center justify-center gap-1 h-[22px] px-2 rounded-chip border border-line-strong bg-surface-2 text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
     const readerBtn =
@@ -786,7 +786,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <div className="ql-title-row flex items-center gap-2 min-w-0">
                 {hasSwitcher ? (
                   <select
-                    className="ql-file-select lg-glass-chip max-w-full min-w-0 h-7 px-2 rounded-chip text-ink text-base font-semibold truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    className="ql-file-select lg-glass-chip max-w-full min-w-0 h-7 px-2 rounded-chip text-ink text-base font-semibold truncate focus-visible:outline-none "
                     value={item.id}
                     title={`切换当前预览文件：${item.name}`}
                     aria-label={`切换预览文件，当前为 ${item.name}`}

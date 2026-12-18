@@ -14,7 +14,6 @@ import {
 import { setIslandPageStatus } from '../island/pageStatus'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
-import { GlassLayer } from '@/components/liquid-glass'
 import ThemedSelect from '@/components/ThemedSelect'
 import {
   animateFlipFromState,
@@ -1309,23 +1308,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     return '把常用回复、命令、账密或带 {{date}} / {{clipboard}} 的模板钉在这里，单击即可复制。'
   }, [snippets.length, snippetGroup])
 
-  const footerHint = useMemo(() => {
-    if (explanation) return 'Esc 返回原文'
-    if (detailClip?.kind === 'text') return '格式化仅改变预览，原文始终保留'
-    if (detailClip) return 'Esc 返回列表'
-    if (editingSnippet) {
-      return isEditingCredential
-        ? '密码在本机加密保存，复制不会写入剪贴板历史 · Esc 取消编辑'
-        : '支持 {{date}} / {{time}} / {{clipboard}} · Esc 取消编辑'
-    }
-    if (!isHistoryView) {
-      return activeSnippet?.kind === 'credential'
-        ? 'Enter 复制账号 · Shift+Enter 复制密码 · Alt+↑↓ 排序 · Esc 关闭'
-        : '方向键选择 · Enter/Alt+1~9 复制 · Alt+↑↓ 排序 · Esc 关闭'
-    }
-    return '方向键选择 · Enter/Alt+1~9 复制 · Esc 关闭'
-  }, [explanation, detailClip, editingSnippet, isEditingCredential, isHistoryView, activeSnippet])
-
   const openDetectedUrl = useCallback((url: string) => {
     if (!URL_RE.test(url)) return
     void invokeHost('open_external_url', { url }).catch((error) => {
@@ -1351,48 +1333,44 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   const showingList = !detailClip && !editingSnippet
   const chipCls = (active = false) =>
     [
-      'inline-flex items-center justify-center shrink-0 h-[26px] px-2.5 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+      'inline-flex items-center justify-center shrink-0 h-[26px] px-2.5 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
       active
-        ? 'bg-accent-weak text-accent-ink border border-transparent'
-        : 'bg-transparent text-ink-2 border border-line hover:bg-[var(--hover)] hover:text-ink'
+        ? 'lg-glass-selected text-ink font-semibold'
+        : 'lg-glass-chip text-ink-2 hover:text-ink hover:bg-[var(--glass-hover-bg)]'
     ].join(' ')
   const btnGhostCls = (danger = false) =>
     [
-      'inline-flex items-center justify-center gap-1 h-[28px] px-2.5 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+      'inline-flex items-center justify-center gap-1 h-[28px] px-2.5 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
       danger
         ? 'bg-transparent text-danger border border-line hover:bg-danger-weak hover:border-danger/30'
         : 'bg-transparent text-ink-2 border border-line hover:bg-[var(--hover)] hover:text-ink'
     ].join(' ')
   const btnPrimaryCls =
-    'inline-flex items-center justify-center gap-1 h-[28px] px-3 rounded-chip text-xs font-medium whitespace-nowrap bg-accent text-accent-text border border-transparent transition-colors duration-[var(--dur-fast)] cursor-pointer hover:bg-accent-hover disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40'
+    'inline-flex items-center justify-center gap-1 h-[28px] px-3 rounded-chip text-xs font-medium whitespace-nowrap bg-accent text-accent-text border border-transparent transition-colors duration-[var(--dur-fast)] cursor-pointer hover:bg-accent-hover disabled:opacity-45 disabled:cursor-not-allowed'
   const iconBtnCls = (opts?: { danger?: boolean; pinned?: boolean }) =>
     [
-      'inline-flex items-center justify-center w-[26px] h-[26px] rounded-[7px] border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+      'inline-flex items-center justify-center w-[26px] h-[26px] rounded-[7px] border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed',
       opts?.danger
         ? 'bg-transparent text-ink-3 hover:bg-danger-weak hover:text-danger'
         : opts?.pinned
-          ? 'bg-accent-weak text-accent-ink hover:bg-accent-weak'
+          ? 'lg-glass-selected text-ink font-semibold'
           : 'bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink'
     ].join(' ')
   const inputWellCls =
-    'lg-glass-chip w-full h-[32px] px-2.5 rounded-[9px] text-sm text-ink placeholder:text-ink-3 outline-none transition-colors duration-[var(--dur-fast)] focus:border-accent/60 focus-visible:ring-2 focus-visible:ring-accent/25'
-  const kbdCls =
-    'lg-glass-chip inline-flex items-center px-1.5 py-[1px] rounded-[4px] font-mono text-[10px] text-ink-2'
+    'lg-glass-input w-full h-[32px] px-2.5 rounded-chip text-sm text-ink placeholder:text-ink-3 outline-none transition-colors duration-[var(--dur-fast)]'
 
   return (
     <div
-      data-glass-host=""
       className={[
-        'pop clipboard-pop lg-glass-panel relative overflow-hidden w-full max-w-[600px] min-w-0 max-h-[min(560px,calc(100vh-110px))] p-3.5 rounded-pop shadow-pop text-ink',
+        'pop clipboard-pop relative w-full max-w-[600px] min-w-0 max-h-[min(560px,calc(100vh-110px))] p-3.5 text-ink',
         showingList
-          ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5'
+          ? 'grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_auto_minmax(0,1fr)] items-center gap-x-2 gap-y-2.5'
           : 'flex flex-col gap-2.5'
       ].join(' ')}
       role="dialog"
       aria-label={isHistoryView ? '剪贴板历史' : '常用短语'}
       onKeyDown={onKeydown}
     >
-      <GlassLayer material="clear" tint={0.76} blur={5} swell={false} />
       {/* 顶部双模式切换栏（详情与短语编辑态隐藏） */}
       {showingList && (
         <div ref={modeBarRef} className="col-span-full flex items-center">
@@ -1403,7 +1381,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
           >
             <button
               className={[
-                'relative inline-flex items-center gap-1.5 h-[34px] px-0.5 bg-transparent border-0 text-sm font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+                'relative inline-flex items-center gap-1.5 h-[34px] px-0.5 bg-transparent border-0 text-sm font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
                 isHistoryView ? 'text-ink' : 'text-ink-3 hover:text-ink-2'
               ].join(' ')}
               type="button"
@@ -1426,7 +1404,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             </button>
             <button
               className={[
-                'relative inline-flex items-center gap-1.5 h-[34px] px-0.5 bg-transparent border-0 text-sm font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+                'relative inline-flex items-center gap-1.5 h-[34px] px-0.5 bg-transparent border-0 text-sm font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
                 !isHistoryView ? 'text-ink' : 'text-ink-3 hover:text-ink-2'
               ].join(' ')}
               type="button"
@@ -1454,7 +1432,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       {/* 搜索与主动作栏 */}
       {showingList && (
         <header className="contents">
-          <div className="col-start-1 row-start-2 min-w-0 lg-glass-chip flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-[9px] focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/20">
+          <div className="col-start-1 row-start-2 min-w-0 lg-glass-input flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-chip">
             <Icon className="shrink-0 text-ink-3" name="search" size={14} />
             <input
               ref={searchRef}
@@ -1499,7 +1477,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
           {!isHistoryView && (
             <button
-              className="col-start-2 row-start-2 inline-flex items-center justify-center gap-1 h-[30px] px-2.5 rounded-chip bg-accent text-accent-text border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] hover:bg-accent-hover cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              className="col-start-2 row-start-2 inline-flex items-center justify-center gap-1 h-[30px] px-2.5 rounded-chip bg-accent text-accent-text border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] hover:bg-accent-hover cursor-pointer"
               type="button"
               aria-label="新建常用短语"
               onClick={openCreateSnippet}
@@ -1547,9 +1525,9 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 <span className="flex-1" />
                 <button
                   className={[
-                    'inline-flex items-center justify-center shrink-0 w-[26px] h-[26px] rounded-chip border transition-colors duration-[var(--dur-fast)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+                    'inline-flex items-center justify-center shrink-0 w-[26px] h-[26px] rounded-chip border transition-colors duration-[var(--dur-fast)] cursor-pointer',
                     selecting
-                      ? 'bg-accent-weak text-accent-ink border-transparent'
+                      ? 'lg-glass-selected text-ink'
                       : 'bg-transparent text-ink-3 border-line hover:bg-[var(--hover)] hover:text-ink'
                   ].join(' ')}
                   type="button"
@@ -1656,7 +1634,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 </button>
               </div>
               <div
-                className="scroll-y flex-1 min-h-[160px] max-h-[340px] overflow-y-auto p-3 rounded-card bg-well border border-line shadow-[var(--well-shadow)] flex flex-col gap-3 text-sm leading-relaxed text-ink outline-none"
+                className="scroll-y flex-1 min-h-[160px] max-h-[340px] overflow-y-auto p-3 rounded-card bg-[var(--glass-chip-bg)] border border-line shadow-[var(--well-shadow)] flex flex-col gap-3 text-sm leading-relaxed text-ink outline-none"
                 tabIndex={0}
                 aria-label="解释内容"
               >
@@ -1814,7 +1792,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
               <div
                 className={[
-                  'scroll-y flex-1 min-h-[140px] max-h-[260px] rounded-card bg-well border border-line shadow-[var(--well-shadow)] outline-none',
+                  'scroll-y flex-1 min-h-[140px] max-h-[260px] rounded-card bg-[var(--glass-chip-bg)] border border-line shadow-[var(--well-shadow)] outline-none',
                   detailClip.kind === 'text'
                     ? !wrapLines
                       ? 'overflow-auto p-2.5 font-mono text-xs leading-relaxed text-ink'
@@ -2010,7 +1988,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               {filteredClips.length > 0 ? (
                 <div
                   ref={listRef}
-                  className="clip-list scroll-y col-span-full max-h-[340px] min-h-0 overflow-y-auto flex flex-col"
+                  className="clip-list scroll-y col-span-full min-h-0 flex-1 overflow-y-auto flex flex-col"
                   role="group"
                   aria-label="剪贴板记录"
                   onScroll={onListScroll}
@@ -2023,8 +2001,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                       <div
                         key={clip.id}
                         className={[
-                          'lg-glass-card my-0.5 shrink-0 group flex items-center gap-2 min-h-[44px] py-[7px] px-2 rounded-[10px] transition-colors duration-[var(--dur-fast)]',
-                          isActive ? 'bg-accent-weak/85' : 'hover:bg-white/80'
+                          'shrink-0 group flex items-center gap-2 min-h-[44px] py-[7px] px-2 rounded-chip transition-colors duration-[var(--dur-fast)]',
+                          isActive ? 'bg-white/70' : 'hover:bg-white/40'
                         ].join(' ')}
                         data-index={localIdx}
                         onMouseEnter={() => setActive(localIdx)}
@@ -2049,7 +2027,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             className={[
                               'inline-flex items-center justify-center shrink-0 w-[20px] h-[20px] rounded-[6px] text-[10px] font-mono tabular-nums',
                               isActive
-                                ? 'bg-accent/15 text-accent-ink font-semibold'
+                                ? 'lg-glass-selected text-ink font-semibold'
                                 : 'bg-surface-2 text-ink-3'
                             ].join(' ')}
                             title={localIdx < 9 ? `按 Alt+${localIdx + 1} 快捷复制` : undefined}
@@ -2236,7 +2214,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-2">类型</span>
               <div
-                className="inline-flex items-center gap-1 p-0.5 rounded-chip bg-surface-2 border border-line"
+                className="lg-glass-chip inline-flex items-center gap-1 p-0.5 rounded-chip"
                 role="radiogroup"
                 aria-label="短语类型"
               >
@@ -2244,7 +2222,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   className={[
                     'inline-flex items-center gap-1 h-[24px] px-2.5 rounded-chip text-xs font-medium border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer',
                     !isEditingCredential
-                      ? 'bg-surface text-ink shadow-soft'
+                      ? 'lg-glass-selected text-ink font-semibold'
                       : 'bg-transparent text-ink-3 hover:text-ink-2'
                   ].join(' ')}
                   type="button"
@@ -2258,7 +2236,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   className={[
                     'inline-flex items-center gap-1 h-[24px] px-2.5 rounded-chip text-xs font-medium border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer',
                     isEditingCredential
-                      ? 'bg-surface text-ink shadow-soft'
+                      ? 'lg-glass-selected text-ink font-semibold'
                       : 'bg-transparent text-ink-3 hover:text-ink-2'
                   ].join(' ')}
                   type="button"
@@ -2337,7 +2315,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   <>
                     <input
                       value={customGroupName}
-                      className="w-[130px] h-[28px] px-2 rounded-[8px] bg-well border border-line text-xs text-ink placeholder:text-ink-3 shadow-[var(--well-shadow)] outline-none focus:border-accent/60"
+                      className="lg-glass-input w-[130px] h-[28px] px-2 rounded-chip text-xs text-ink placeholder:text-ink-3"
                       type="text"
                       maxLength={40}
                       placeholder="输入新分组名"
@@ -2489,7 +2467,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   <textarea
                     ref={snippetBodyRef}
                     value={editingSnippet.content}
-                    className="w-full min-h-[96px] p-2.5 rounded-[9px] bg-well border border-line text-sm leading-relaxed text-ink placeholder:text-ink-3 shadow-[var(--well-shadow)] outline-none resize-y focus:border-accent/60 focus-visible:ring-2 focus-visible:ring-accent/25"
+                    className="lg-glass-input w-full min-h-[96px] p-2.5 rounded-card text-sm leading-relaxed text-ink placeholder:text-ink-3 resize-y"
                     rows={4}
                     maxLength={20000}
                     spellCheck={false}
@@ -2643,7 +2621,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
           {filteredSnippets.length > 0 ? (
             <div
               ref={snippetListRef}
-              className="clip-list scroll-y col-span-full max-h-[340px] min-h-0 overflow-y-auto flex flex-col"
+              className="clip-list scroll-y col-span-full min-h-0 flex-1 overflow-y-auto flex flex-col"
               role="group"
               aria-label="常用短语列表"
             >
@@ -2656,8 +2634,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   <div
                     key={snippet.id}
                     className={[
-                      'lg-glass-card my-0.5 group shrink-0 flex items-center gap-2 min-h-[44px] py-[7px] px-2 rounded-[10px] transition-colors duration-[var(--dur-fast)]',
-                      isActive ? 'bg-accent-weak/85' : 'hover:bg-white/80'
+                      'group shrink-0 flex items-center gap-2 min-h-[44px] py-[7px] px-2 rounded-chip transition-colors duration-[var(--dur-fast)]',
+                      isActive ? 'bg-white/70' : 'hover:bg-white/40'
                     ].join(' ')}
                     data-index={index}
                     onMouseEnter={() =>
@@ -2682,7 +2660,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           className={[
                             'inline-flex items-center justify-center shrink-0 w-[26px] h-[26px] rounded-[7px]',
                             isCred || snippet.pinned
-                              ? 'bg-accent-weak text-accent-ink'
+                              ? 'lg-glass-selected text-ink font-semibold'
                               : 'bg-surface-2 text-ink-2'
                           ].join(' ')}
                         >
@@ -2731,7 +2709,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             className={[
                               'inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-[11px] font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
                               accountCopied
-                                ? 'bg-accent-weak text-accent-ink border-transparent'
+                                ? 'lg-glass-selected text-ink'
                                 : 'bg-transparent text-ink-2 border-line hover:bg-[var(--hover)] hover:text-ink'
                             ].join(' ')}
                             type="button"
@@ -2745,7 +2723,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             className={[
                               'inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-[11px] font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
                               passwordCopied
-                                ? 'bg-accent-weak text-accent-ink border-transparent'
+                                ? 'lg-glass-selected text-ink'
                                 : 'bg-transparent text-ink-2 border-line hover:bg-[var(--hover)] hover:text-ink'
                             ].join(' ')}
                             type="button"
@@ -2844,21 +2822,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
         </>
       )}
 
-      {isHistoryView && showingList ? (
-        <footer className="col-span-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-xs text-ink-3">
-          <span className="tabular-nums">
-            {filteredClips.length} 条{hasMoreClips ? ' · 向下滚动继续加载' : ''}
-          </span>
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            <kbd className={kbdCls}>↑↓</kbd>选择 <kbd className={kbdCls}>Enter</kbd>复制{' '}
-            <kbd className={kbdCls}>Alt+1~9</kbd>直接复制
-          </span>
-        </footer>
-      ) : (
-        <footer className="col-span-full pt-2 border-t border-line text-xs text-ink-3">
-          {footerHint}
-        </footer>
-      )}
     </div>
   )
 }

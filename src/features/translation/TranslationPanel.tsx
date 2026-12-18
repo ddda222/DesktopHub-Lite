@@ -16,13 +16,11 @@ import {
 } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
-import { GlassLayer } from '@/components/liquid-glass'
 import { useGsapPress, useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
 import type { TranslateDirection } from '@/lib/desktop/types'
 import { renderSimpleMarkdownHtml } from '@/features/files/filePreviewFormat'
-import { describeTranslateTarget } from './languageDetect'
 import {
   cancelTranslation,
   clearAskConversation,
@@ -170,7 +168,6 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const hasSource = source.length > 0
   const nearLimit = count > NEAR_LIMIT
   const atLimit = count >= MAX_CHARS
-  const targetHint = useMemo(() => describeTranslateTarget(direction, source), [direction, source])
   const resultText = result?.text ?? ''
   const resultMeta = useMemo(() => {
     if (!result) return ''
@@ -472,17 +469,17 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const presenceTransition = reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition
 
   const htabBase =
-    'relative inline-flex items-center gap-1.5 h-6 p-0 border-0 rounded-none bg-transparent text-[13px] whitespace-nowrap cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1'
+    'relative inline-flex items-center gap-1.5 h-6 p-0 border-0 rounded-none bg-transparent text-[13px] whitespace-nowrap cursor-pointer transition-colors duration-150'
   const linkBtnCls =
-    'link-btn h-[30px] px-2.5 rounded-[9px] text-ink-2 text-sm font-medium transition-[background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--active)] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1'
+    'link-btn h-[30px] px-2.5 rounded-[9px] text-ink-2 text-sm font-medium transition-[background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--active)]'
   const iconBtnCls =
-    'icon-btn flex-none w-7 h-7 grid place-items-center rounded-chip text-ink-2 transition-[background-color,color] duration-[var(--dur-fast)] hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--active)] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1'
+    'icon-btn flex-none w-7 h-7 grid place-items-center rounded-chip text-ink-2 transition-[background-color,color] duration-[var(--dur-fast)] hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--active)]'
   const headGhostCls =
-    'ghost inline-flex items-center gap-1 h-auto p-0 border-0 rounded-none bg-transparent text-ink-2 text-[11px] font-medium whitespace-nowrap transition-colors duration-150 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2'
+    'ghost inline-flex items-center gap-1 h-auto p-0 border-0 rounded-none bg-transparent text-ink-2 text-[11px] font-medium whitespace-nowrap transition-colors duration-150 hover:text-ink'
   const pillGhostCls =
-    'ghost inline-flex items-center gap-1 h-[30px] px-2.5 border-0 rounded-[9px] bg-transparent text-ink-2 text-sm font-medium whitespace-nowrap transition-[background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--active)] focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2'
+    'ghost inline-flex items-center gap-1 h-[30px] px-2.5 border-0 rounded-[9px] bg-transparent text-ink-2 text-sm font-medium whitespace-nowrap transition-[background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--active)]'
   const primaryBtnCls =
-    'primary order-3 inline-flex items-center justify-center gap-2 min-w-0 h-8 px-[18px] border-0 rounded-[9px] bg-accent text-accent-text text-[12.5px] font-semibold transition-[background-color,color,transform] duration-150 hover:enabled:bg-accent-hover active:enabled:bg-accent-hover active:enabled:translate-y-px focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:bg-[var(--hover)] disabled:text-ink-3 disabled:cursor-not-allowed'
+    'primary order-3 inline-flex items-center justify-center gap-2 min-w-0 h-8 px-[18px] border-0 rounded-[9px] bg-accent text-accent-text text-[12.5px] font-semibold transition-[background-color,color,transform] duration-150 hover:enabled:bg-accent-hover active:enabled:bg-accent-hover active:enabled:translate-y-px disabled:bg-[var(--hover)] disabled:text-ink-3 disabled:cursor-not-allowed'
 
   return (
     <section
@@ -495,12 +492,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
       onKeyDown={onPanelKeydown}
     >
       <header
-        data-glass-host=""
-        className={`head lg-glass-panel relative overflow-hidden flex-none flex items-center justify-between gap-2 min-h-[28px] rounded-tile ${
+        className={`head lg-glass-panel relative overflow-hidden flex-none flex items-center justify-between gap-2 min-h-[28px] rounded-card ${
           standalone ? 'px-3 py-2' : 'px-2.5 py-1.5 mb-1'
         }`}
       >
-        <GlassLayer material="clear" tint={0.74} blur={5} swell={false} />
         <div className="head-left flex-1 flex items-center gap-4 min-w-0">
           <div className="mode-switch inline-flex items-center gap-4" role="tablist" aria-label="翻译与快问模式切换">
             <button
@@ -552,7 +547,6 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             }`}
             aria-pressed={historyOpen}
             aria-label="翻译与快问历史记录"
-            title="查看历史记录与继续追问"
             onClick={toggleHistoryView}
           >
             <svg
@@ -583,21 +577,18 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         <div className="head-actions inline-flex items-center gap-0.5 flex-none">
           {!standalone && (
             <button
-              className="popout-btn inline-flex items-center gap-1.5 h-[30px] px-2.5 border-0 rounded-[9px] bg-transparent text-ink-2 text-sm font-medium whitespace-nowrap cursor-pointer transition-[background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1"
+              className={`${iconBtnCls} popout-btn`}
               type="button"
-              title="独立翻译窗口"
-              aria-label="独立翻译窗口"
+              aria-label="独立窗口"
               onClick={() => void openSeparateWindow()}
             >
               <Icon name="external" size={14} stroke={1.75} />
-              <span>独立窗</span>
             </button>
           )}
           <button
             className={`${iconBtnCls} panel-close-btn`}
             type="button"
-            aria-label="关闭面板"
-            title="关闭"
+            aria-label="关闭"
             onClick={dismiss}
           >
             <Icon name="close" size={16} />
@@ -660,7 +651,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </button>
                 </div>
 
-                <div className="result history-detail-card flex flex-col gap-2 px-3.5 py-3.5 border-0 rounded-pop bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)]">
+                <div className="result history-detail-card flex flex-col gap-2 px-3.5 py-3.5 lg-glass-card border-0 rounded-pop">
                   <div className="result-head flex items-center gap-1.5">
                     <span className="label flex-none text-[11px] font-semibold tracking-[0.02em] text-ink-3">
                       原文
@@ -685,7 +676,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </p>
                 </div>
 
-                <div className="result history-detail-card flex flex-col gap-2 px-3.5 py-3.5 border-0 rounded-pop bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)]">
+                <div className="result history-detail-card flex flex-col gap-2 px-3.5 py-3.5 lg-glass-card border-0 rounded-pop">
                   <div className="result-head flex items-center gap-1.5">
                     <span className="label flex-none text-[11px] font-semibold tracking-[0.02em] text-ink-3">
                       译文
@@ -724,7 +715,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   <PressButton
                     pressPose={pressPose}
                     type="button"
-                    className="primary history-ask-cta inline-flex items-center justify-center gap-1.5 h-[30px] px-3.5 border-0 rounded-[9px] bg-accent text-accent-text text-sm font-semibold transition-[background-color,color,transform] duration-150 hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                    className="primary history-ask-cta inline-flex items-center justify-center gap-1.5 h-[30px] px-3.5 border-0 rounded-[9px] bg-accent text-accent-text text-sm font-semibold transition-[background-color,color,transform] duration-150 hover:bg-accent-hover"
                     title="把原文和译文带入快问作为首轮上下文继续追问"
                     onClick={() => onAskFollowUpFromDetail(detailHistoryItem)}
                   >
@@ -750,7 +741,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           key={filterKey}
                           type="button"
                           role="tab"
-                          className={`chip h-[30px] px-2.5 border-0 rounded-tile text-[12.2px] cursor-pointer transition-[background-color,color] duration-150 focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-1 ${
+                          className={`chip h-[30px] px-2.5 border-0 rounded-tile text-[12.2px] cursor-pointer transition-[background-color,color] duration-150 ${
                             isOn
                               ? 'is-on bg-[var(--active)] text-ink font-semibold'
                               : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
@@ -767,7 +758,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   {historyItems.length > 0 && (
                     <button
                       type="button"
-                      className={`history-clear-btn h-[30px] px-2.5 rounded-[9px] text-sm transition-[background-color,color] duration-150 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1 ${
+                      className={`history-clear-btn h-[30px] px-2.5 rounded-[9px] text-sm transition-[background-color,color] duration-150 ${
                         confirmClearHistory
                           ? 'is-confirm text-danger bg-danger-weak font-semibold'
                           : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
@@ -782,7 +773,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   )}
                 </div>
 
-                <div className="search history-search lg-glass-chip flex items-center gap-1.5 h-9 px-2.5 rounded-card text-ink-3 focus-within:ring-2 focus-within:ring-accent/35 focus-within:text-ink">
+                <div className="search history-search lg-glass-input flex items-center gap-1.5 h-9 px-2.5 rounded-card text-ink-3 focus-within:text-ink">
                   <Icon name="search" size={13} />
                   <input
                     className="flex-1 min-w-0 border-0 bg-transparent text-ink text-sm outline-none placeholder:text-ink-3"
@@ -821,7 +812,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     {filteredHistoryItems.map((item) => (
                       <article
                         key={item.id}
-                        className="row history-item lg-glass-card group flex flex-col gap-[3px] py-[11px] pr-3 pl-3.5 rounded-card cursor-pointer transition-[background-color,box-shadow] duration-150 hover:bg-white/80 hover:shadow-[var(--tile-hover-shadow)] focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-1"
+                        className="row history-item lg-glass-card group flex flex-col gap-[3px] py-[11px] pr-3 pl-3.5 rounded-card cursor-pointer transition-[background-color,box-shadow] duration-150 hover:bg-white/80 hover:shadow-[var(--tile-hover-shadow)]"
                         role="button"
                         tabIndex={0}
                         aria-label={`${item.mode === 'ask' ? '快问记录' : '翻译记录'}：${item.title}`}
@@ -893,7 +884,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     key={opt.value}
                     type="button"
                     role="radio"
-                    className={`target-pill h-[30px] px-2.5 border-0 rounded-tile text-[12.2px] cursor-pointer transition-[background-color,color] duration-150 focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-1 ${
+                    className={`target-pill h-[30px] px-2.5 border-0 rounded-tile text-[12.2px] cursor-pointer transition-[background-color,color] duration-150 ${
                       direction === opt.value
                         ? 'is-active bg-[var(--active)] text-ink font-semibold'
                         : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
@@ -927,17 +918,17 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             </div>
 
             {/* 原文输入 */}
-            <div className="source col-start-1 flex flex-col gap-1.5 min-w-0 min-h-[144px] px-3 py-2.5 border-0 rounded-card bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)]">
+            <div className="source lg-glass-input col-start-1 flex flex-col gap-1.5 min-w-0 min-h-[144px] px-3 py-2.5 rounded-card">
               <span className="tr-label flex items-center gap-1.5 m-0 text-ink-3 text-[11px] font-semibold tracking-[0.02em] leading-[1.2]">
                 原文
               </span>
               <div className="field relative flex-1 flex flex-col">
                 <textarea
                   ref={sourceTextareaRef}
-                  className="textarea flex-1 block w-full h-[92px] min-h-[76px] pt-2 px-2.5 pb-6 border-0 rounded-[9px] bg-well shadow-[var(--well-shadow)] text-ink font-sans text-[12.4px] leading-[1.6] resize-none outline-none placeholder:text-ink-3 transition-shadow duration-150 focus-visible:shadow-[var(--well-shadow),0_0_0_1px_var(--line-strong),0_0_0_3px_var(--accent-weak)]"
+                  className="textarea flex-1 block w-full h-[92px] min-h-[76px] pt-2 px-2.5 pb-6 border-0 rounded-chip bg-transparent shadow-none text-ink font-sans text-[12.4px] leading-[1.6] resize-none outline-none placeholder:text-ink-3 transition-shadow duration-150"
                   value={source}
                   rows={3}
-                  placeholder="输入任意语言原文，自动译为中文（中文自动译为英文）"
+                  placeholder="输入"
                   aria-label="要翻译的原文"
                   spellCheck={false}
                   onChange={onSourceInput}
@@ -948,13 +939,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </span>
                 ) : filledFromClip ? (
                   <span className="clip-note absolute left-3 bottom-2 text-[10.5px] text-ink-3 pointer-events-none">
-                    来自剪贴板 · {targetHint}
+                    来自剪贴板
                   </span>
-                ) : (
-                  <span className="clip-note absolute left-3 bottom-2 text-[10.5px] text-ink-3 pointer-events-none">
-                    {targetHint}
-                  </span>
-                )}
+                ) : null}
                 <span
                   className={`counter absolute right-3 bottom-2 text-[10.5px] tabular-nums pointer-events-none transition-colors duration-[var(--dur-fast)] ${
                     nearLimit ? 'is-near text-danger' : 'text-ink-3'
@@ -1009,7 +996,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               {status !== 'idle' && (
                 <div
                   key="translation-result"
-                  className="result col-start-2 row-start-2 flex flex-col gap-1.5 min-w-0 min-h-[144px] px-3 py-2.5 border-0 rounded-card bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)]"
+                  className="result col-start-2 row-start-2 flex flex-col gap-1.5 min-w-0 min-h-[144px] px-3 py-2.5 lg-glass-card border-0 rounded-card"
                 >
                   <div className="result-head flex items-center gap-1.5">
                     <span className="label flex-none text-[11px] font-semibold tracking-[0.02em] text-ink-3">
@@ -1118,9 +1105,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 {askHistory.map((turn) => (
                   <article
                     key={turn.id}
-                    className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 border-0 rounded-card bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)]"
+                    className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card border-0 rounded-card"
                   >
-                    <div className="ask-question flex items-start gap-2 px-2.5 py-2 border-0 rounded-card bg-well shadow-[var(--well-shadow)]">
+                    <div className="ask-question flex items-start gap-2 px-2.5 py-2 lg-glass-input border-0 rounded-card">
                       <span className="ask-q-tag flex-none inline-flex items-center mt-0.5 px-[5px] py-px rounded-[5px] bg-[var(--active)] text-ink text-[10px] font-semibold leading-[1.4]">
                         问
                       </span>
@@ -1156,13 +1143,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 ))}
 
                 {askStatus === 'loading' ? (
-                  <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 border-0 rounded-card bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)]">
+                  <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card border-0 rounded-card">
                     <p className="placeholder flex items-center min-h-[22px] m-0 text-ink-3 text-sm">
                       正在思考回答，请稍候…
                     </p>
                   </div>
                 ) : askStatus === 'error' ? (
-                  <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 border-0 rounded-card bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)]">
+                  <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card border-0 rounded-card">
                     <div className="error flex flex-col items-start justify-center gap-2 min-h-7">
                       <p className="error-text m-0 text-danger text-sm leading-[1.6]">{askError}</p>
                       <button className={pillGhostCls} type="button" onClick={onRetryAsk}>
@@ -1175,11 +1162,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             )}
 
             {/* 快问输入框 */}
-            <div className="source flex-none flex flex-col gap-1.5 px-3 py-2.5 border-0 rounded-card bg-[var(--tile-rest-bg)] shadow-[var(--tile-rest-shadow)]">
+            <div className="source flex-none flex flex-col gap-1.5 px-3 py-2.5 lg-glass-card border-0 rounded-card">
               <div className="field relative">
                 <textarea
                   ref={askTextareaRef}
-                  className="textarea block w-full h-[68px] min-h-[62px] pt-2.5 px-3 pb-[22px] border-0 rounded-card bg-well shadow-[var(--well-shadow)] text-ink font-sans text-[12.8px] leading-[1.6] resize-none outline-none placeholder:text-ink-3 transition-shadow duration-150 focus-visible:shadow-[var(--well-shadow),0_0_0_1px_var(--line-strong),0_0_0_3px_var(--accent-weak)]"
+                  className="textarea block w-full h-[68px] min-h-[62px] pt-2.5 px-3 pb-[22px] lg-glass-input border-0 rounded-card text-ink font-sans text-[12.8px] leading-[1.6] resize-none outline-none placeholder:text-ink-3 transition-shadow duration-150 focus-visible:shadow-[var(--well-shadow),0_0_0_1px_var(--line-strong),0_0_0_3px_var(--accent-weak)]"
                   value={askInput}
                   rows={3}
                   placeholder={

@@ -91,16 +91,16 @@ export function OcrResultPanel() {
   const buttonTap = reducedMotion ? undefined : motionPreset.buttonTap
 
   const ocrBtnBase =
-    'ocr-btn lg-glass-chip inline-flex items-center gap-1 min-h-8 px-3 rounded-tile text-ink text-[13px] font-medium touch-manipulation transition-[transform,background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:bg-white/80 hover:enabled:border-line-strong active:enabled:scale-[0.965] active:enabled:duration-[70ms] disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 motion-reduce:transition-none motion-reduce:transform-none'
+    'ocr-btn lg-glass-chip inline-flex items-center gap-1 min-h-8 px-3 rounded-tile text-ink text-[13px] font-medium touch-manipulation transition-[transform,background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:bg-white/80 hover:enabled:border-line-strong active:enabled:scale-[0.965] active:enabled:duration-[70ms] disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none  motion-reduce:transition-none motion-reduce:transform-none'
   const ocrBtnPrimary =
-    'ocr-btn ocr-btn-primary inline-flex items-center gap-1 min-h-8 px-3 rounded-tile border border-accent bg-accent text-accent-text text-[13px] font-semibold touch-manipulation transition-[transform,opacity,background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:opacity-90 active:enabled:scale-[0.965] active:enabled:duration-[70ms] disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 motion-reduce:transition-none motion-reduce:transform-none'
+    'ocr-btn ocr-btn-primary inline-flex items-center gap-1 min-h-8 px-3 rounded-tile border border-accent bg-accent text-accent-text text-[13px] font-semibold touch-manipulation transition-[transform,opacity,background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:opacity-90 active:enabled:scale-[0.965] active:enabled:duration-[70ms] disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none  motion-reduce:transition-none motion-reduce:transform-none'
 
   return (
     <section
       className="ocr-panel flex flex-col gap-2 pb-1 text-ink motion-reduce:transition-none motion-reduce:transform-none"
       aria-labelledby="ocr-panel-title"
     >
-      <LiquidSurface variant="card" className="ocr-head flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5">
+      <LiquidSurface flat variant="card" className="ocr-head flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5">
         <div className="ocr-title-row flex items-center flex-wrap gap-1 min-w-0">
           <Icon name="scan-text" size={15} />
           <h3 id="ocr-panel-title" className="m-0 text-[13px] font-semibold">
@@ -119,7 +119,7 @@ export function OcrResultPanel() {
           </span>
         </div>
         <button
-          className="ocr-close-btn grid place-items-center w-7 h-7 flex-none rounded-tile border border-transparent text-ink-2 touch-manipulation transition-[transform,background-color,border-color,color] duration-[var(--dur-fast)] hover:bg-[var(--hover)] hover:border-line hover:text-ink active:scale-[0.965] active:duration-[70ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 motion-reduce:transition-none motion-reduce:transform-none"
+          className="ocr-close-btn grid place-items-center w-7 h-7 flex-none rounded-tile border border-transparent text-ink-2 touch-manipulation transition-[transform,background-color,border-color,color] duration-[var(--dur-fast)] hover:bg-[var(--hover)] hover:border-line hover:text-ink active:scale-[0.965] active:duration-[70ms] focus-visible:outline-none  motion-reduce:transition-none motion-reduce:transform-none"
           type="button"
           title="暂时返回原页面（保留结果可回看）"
           aria-label="暂时收起识字结果"
@@ -169,7 +169,7 @@ export function OcrResultPanel() {
             <textarea
               value={draftText}
               onChange={(e) => handleDraftChange(e.target.value)}
-              className="ocr-textarea lg-glass-card w-full min-h-[148px] max-h-[260px] resize-y px-3 py-2 rounded-card text-ink font-sans text-[13px] leading-[1.65] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] select-text focus-visible:outline-none focus-visible:border-accent focus-visible:shadow-[0_0_0_2px_var(--accent-weak)]"
+              className="ocr-textarea lg-glass-input w-full min-h-[148px] max-h-[260px] resize-y px-3 py-2 rounded-card text-ink font-sans text-[13px] leading-[1.65] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] select-text focus-visible:outline-none  "
               rows={7}
               spellCheck={false}
               aria-label="识别出的文字内容"

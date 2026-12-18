@@ -291,7 +291,7 @@ export default function QuestionForm({
             <div className="custom-reply-row flex items-center gap-1.5 pt-0.5">
               <input
                 type="text"
-                className="custom-input h-8 min-w-0 flex-1 rounded-tile border border-line bg-surface px-2.5 text-xs text-ink outline-none placeholder:text-ink-3 focus:border-accent"
+                className="custom-input h-8 min-w-0 flex-1 rounded-tile border border-line bg-surface px-2.5 text-xs text-ink outline-none placeholder:text-ink-3 "
                 value={activeDraft.text}
                 disabled={disabled}
                 aria-label={`${activeQuestion.question}，自定义回答`}

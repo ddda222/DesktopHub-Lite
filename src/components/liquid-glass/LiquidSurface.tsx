@@ -5,11 +5,13 @@ import { GlassCard } from './glass-card'
 export interface LiquidSurfaceProps extends GlassCardProps {
   /** 预设视觉强度：'shell' 窗口主壳、'card' 内容玻璃卡、'pill' 胶囊/浮条 */
   variant?: 'shell' | 'card' | 'pill'
+  /** 内层扁平薄片：不启用 WebGL 折射/模糊，改用第 2/3 层白色半透明 CSS 材质（仅最外层岛体是真玻璃） */
+  flat?: boolean
 }
 
 const PRESETS: Record<'shell' | 'card' | 'pill', { tint: number; blur: number; defaultRadius: string }> = {
   shell: { tint: 0.78, blur: 6, defaultRadius: 'rounded-[22px]' },
-  card: { tint: 0.74, blur: 5, defaultRadius: 'rounded-[18px]' },
+  card: { tint: 0.74, blur: 5, defaultRadius: 'rounded-card' },
   pill: { tint: 0.68, blur: 5, defaultRadius: 'rounded-full' }
 }
 
@@ -29,8 +31,11 @@ const BASE_OPTICS: GlassCardProps['optics'] = {
  */
 export function LiquidSurface({
   variant = 'card',
+  flat = false,
+  material: _material,
   tint,
   blur,
+  live: _live,
   optics,
   className = '',
   children,
@@ -40,6 +45,17 @@ export function LiquidSurface({
   const hasRadius = /(^|\s)!?rounded-/.test(className)
   // 合并后的 optics 保持引用稳定，避免每次父级重渲染都让 GlassCard 重新计算光学参数
   const mergedOptics = useMemo(() => ({ ...BASE_OPTICS, ...optics }), [optics])
+  if (flat) {
+    const layerCls = variant === 'pill' ? 'lg-glass-chip' : 'lg-glass-card'
+    return (
+      <div
+        className={`relative ${layerCls} ${hasRadius ? '' : preset.defaultRadius} ${className}`}
+        {...rest}
+      >
+        {children}
+      </div>
+    )
+  }
   return (
     <GlassCard
       tint={tint ?? preset.tint}

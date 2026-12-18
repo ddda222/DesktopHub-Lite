@@ -181,8 +181,17 @@ textarea::placeholder {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid rgba(20, 20, 22, 0.24);
   outline-offset: 2px;
+}
+
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible {
+  outline: none !important;
 }
 
 ::selection {
@@ -192,31 +201,27 @@ textarea::placeholder {
 .scroll-y {
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
+/* 滚动条：仅用 WebKit 伪元素（与 scrollbar-width/color 混用会被新 Chromium 忽略），细、淡、无箭头 */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
+  background: rgba(20, 20, 22, 0.2);
   border-radius: 99px;
-  border: 2px solid transparent;
-  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-3);
-  border: 2px solid transparent;
-  background-clip: content-box;
+  background: rgba(20, 20, 22, 0.35);
 }
 
 ::-webkit-scrollbar-track {
@@ -447,25 +452,32 @@ textarea::placeholder {
   color: currentColor;
 }
 
-/* Liquid Glass Tier-2 光学玻璃材质（与官方 WebGL2 GlassCard 同源高光与通透感） */
-.lg-glass-panel {
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  box-shadow: var(--glass-rim-shadow);
-}
-.lg-glass-card {
-  background: var(--glass-bg-strong);
-  border: 1px solid var(--glass-border);
-  backdrop-filter: blur(14px) saturate(155%);
-  -webkit-backdrop-filter: blur(14px) saturate(155%);
-  box-shadow: var(--glass-card-shadow);
+/* Liquid Glass 材质分层：第二层（卡片/头条/输入框）与第三层（芯片/小按钮/选中态），全部无模糊 */
+.lg-glass-panel,
+.lg-glass-card,
+.lg-glass-input {
+  background: var(--glass-surface-bg);
+  border: 1px solid var(--glass-surface-border);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--glass-surface-shadow);
 }
 .lg-glass-chip {
-  background: var(--glass-bg-subtle);
-  border: 1px solid rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(10px) saturate(145%);
-  -webkit-backdrop-filter: blur(10px) saturate(145%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  background: var(--glass-chip-bg);
+  border: 1px solid var(--glass-chip-border);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+.lg-glass-selected {
+  background: var(--glass-selected-bg);
+  border: 1px solid var(--glass-selected-border);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--glass-selected-shadow);
+}
+.lg-glass-input:focus-within,
+.lg-glass-chip:focus-within {
+  border-color: var(--glass-selected-border);
+  box-shadow: var(--glass-focus-ring);
 }

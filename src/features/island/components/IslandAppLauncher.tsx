@@ -9,7 +9,7 @@ import {
   useRef,
   useState
 } from 'react'
-import type { ButtonHTMLAttributes, FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { ButtonHTMLAttributes, FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
 import { LiquidSurface } from '@/components/liquid-glass'
@@ -101,6 +101,32 @@ function AppTileButton({
   onHideTip,
   onClick
 }: AppTileButtonProps) {
+  const [iconBad, setIconBad] = useState(false)
+  useEffect(() => {
+    setIconBad(false)
+  }, [iconUrl])
+  const handleIconLoad = useCallback((event: SyntheticEvent<HTMLImageElement>) => {
+    const img = event.currentTarget
+    try {
+      const size = 32
+      const canvas = document.createElement('canvas')
+      canvas.width = size
+      canvas.height = size
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (!ctx) return
+      ctx.drawImage(img, 0, 0, size, size)
+      const data = ctx.getImageData(0, 0, size, size).data
+      let dark = 0
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3] / 255
+        const lum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) * a + 255 * (1 - a)
+        if (lum < 238) dark += 1
+      }
+      if (dark < size * size * 0.01) setIconBad(true)
+    } catch {
+      // ignore canvas read errors and keep the image
+    }
+  }, [])
   const hoverRef = useGsapHover<HTMLButtonElement>(appDrag.active ? undefined : hoverPose)
   const pressRef = useGsapPress<HTMLButtonElement>(appDrag.active ? undefined : tapPose)
   const mergedRef = useCallback(
@@ -111,7 +137,7 @@ function AppTileButton({
     [hoverRef, pressRef]
   )
 
-  const classes = ['app-tile lg-glass-card relative flex flex-col items-center justify-center gap-1 rounded-tile p-1.5 text-ink transition-colors hover:bg-white/80 hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 select-none']
+  const classes = ['app-tile lg-glass-card relative flex flex-col items-center justify-center gap-1 rounded-tile p-1.5 text-ink transition-colors hover:bg-white/80 select-none']
   if (app.broken) classes.push('is-broken')
   if (canDragApps) classes.push('is-draggable')
   if (appDrag.active && appDrag.appId === app.id) classes.push('is-drag-source')
@@ -145,12 +171,12 @@ function AppTileButton({
         </span>
       )}
       {app.broken && <span className="broken-dot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />}
-      {iconUrl ? (
-        <img src={iconUrl} alt="" draggable={false} />
-      ) : (
-        <span className="fallback inline-flex h-8 w-8 items-center justify-center rounded-tile text-xs font-semibold text-white shadow-soft" style={{ background: app.color }}>
+      {!iconUrl || iconBad ? (
+        <span className="fallback inline-flex h-8 w-8 items-center justify-center rounded-tile bg-[var(--glass-chip-bg)] text-xs font-semibold text-ink">
           {app.initials}
         </span>
+      ) : (
+        <img src={iconUrl} alt="" draggable={false} onLoad={handleIconLoad} onError={() => setIconBad(true)} />
       )}
       {showAppNames && <span className="app-name is-inline w-full truncate text-center text-2xs leading-tight text-ink-2">{app.name}</span>}
     </button>
@@ -313,7 +339,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 pressPose={actionTapPose}
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'apps' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-2 hover:text-ink'}`}
+                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'apps' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}
                 aria-selected={activeTab === 'apps'}
                 onClick={() => setActiveTab('apps')}
               >
@@ -324,7 +350,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 pressPose={actionTapPose}
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'files' ? 'is-active bg-surface text-ink shadow-soft' : 'text-ink-2 hover:text-ink'}`}
+                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'files' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}
                 aria-selected={activeTab === 'files'}
                 onClick={() => setActiveTab('files')}
               >
@@ -332,17 +358,12 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 <span>桌面文件</span>
               </PressButton>
             </div>
-            {activeTab === 'files' && (
-              <div className="launcher-files-hint truncate text-2xs text-ink-3">
-                <span>当前用户桌面 · 自动过滤快捷方式</span>
-              </div>
-            )}
           </div>
 
           {activeTab === 'apps' ? (
             <>
               <div className="app-filter-row flex items-center gap-2">
-                <div className="app-search-box lg-glass-chip flex h-[28px] w-[156px] flex-none items-center gap-1.5 rounded-tile px-2 text-ink transition-colors focus-within:border-line-strong">
+                <div className="app-search-box lg-glass-input flex h-[28px] w-[156px] flex-none items-center gap-1.5 rounded-tile px-2 text-ink transition-colors">
                   <Icon name="search" size={13} />
                   <input
                     ref={bindAppSearchEl}
@@ -350,7 +371,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                     type="text"
                     spellCheck={false}
                     autoComplete="off"
-                    placeholder="筛选应用 / 拼音，回车启动…"
+                    placeholder="搜索"
                     aria-label="筛选应用"
                     onChange={(e) => onUpdateModelValue(e.target.value)}
                     onKeyDown={(e) => {
@@ -362,7 +383,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   />
                   {modelValue && (
                     <button
-                      className="app-search-clear inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-ink-3 hover:bg-surface-3 hover:text-ink"
+                      className="app-search-clear inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-ink-3 hover:bg-white/80 hover:text-ink"
                       type="button"
                       aria-label="清空应用搜索"
                       onClick={() => onUpdateModelValue('')}
@@ -401,18 +422,13 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               </div>
 
               {!filteredApps.length ? (
-                <LiquidSurface variant="card" className="empty-guide-card flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+                <LiquidSurface flat variant="card" className="empty-guide-card flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
                   <span className="empty-guide-icon" aria-hidden="true">
                     <Icon name={modelValue ? 'search' : 'grid'} size={20} />
                   </span>
                   <strong className="empty-guide-title">
                     {modelValue ? '未找到匹配的应用' : '当前分类暂无应用'}
                   </strong>
-                  <p className="empty-guide-desc">
-                    {modelValue
-                      ? '尝试缩短搜索关键词或拼音首字母，或清空筛选查看全部分类。'
-                      : '在应用管理中添加常用软件、目录或网址，展开灵动岛即可一键启动。'}
-                  </p>
                   <PressButton
                     pressPose={actionTapPose}
                     type="button"

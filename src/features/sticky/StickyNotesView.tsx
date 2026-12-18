@@ -15,7 +15,7 @@ import type {
   PointerEvent as ReactPointerEvent
 } from 'react'
 import Icon from '@/components/Icon'
-import { GlassLayer, LiquidSurface } from '@/components/liquid-glass'
+import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { setIslandPageStatus } from '../island/pageStatus'
 import {
@@ -237,15 +237,19 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       [activeCategory]
     )
 
-    const compactCycleLine = useMemo(() => {
+    const shortRangeLabel = useMemo(
+    () => (cycleStatus ? cycleStatus.rangeLabel.replace(/^(本周|双周|今日)\s*·\s*/, '') : ''),
+    [cycleStatus]
+  )
+  const compactCycleLine = useMemo(() => {
       if (!cycleStatus) return ''
-      const shortRange = cycleStatus.rangeLabel.replace(/^(本周|双周|今日)\s*·\s*/, '')
+      const shortRange = shortRangeLabel
       const milestone = cycleStatus.nextMilestoneLabel.replace(
         /^(周[一二三四五六日])(\d{2}:\d{2})/,
         '$1 $2'
       )
       return milestone ? `${shortRange} · ${milestone}` : shortRange
-    }, [cycleStatus])
+    }, [cycleStatus, shortRangeLabel])
 
     useEffect(() => {
       onHeadingChange?.(lockedArchive?.title || activeCategory?.name || '周期便签')
@@ -1208,15 +1212,15 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       .join(' ')
 
     const smBtn =
-      'sm-btn inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-line-strong bg-surface-2 text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none'
+      'sm-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
     const smBtnPrimary =
-      'sm-btn is-primary inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-xs font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none'
+      'sm-btn is-primary inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-xs font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover disabled:opacity-45 disabled:pointer-events-none'
     const smBtnDanger =
-      'sm-btn is-danger inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-danger hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40 disabled:opacity-45 disabled:pointer-events-none'
+      'sm-btn is-danger inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-danger hover:text-white disabled:opacity-45 disabled:pointer-events-none'
     const ghostIconBtn =
-      'ghost-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-40 disabled:pointer-events-none'
+      'ghost-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
     const tinyIconBtn =
-      'tiny-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40'
+      'tiny-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none'
 
     return (
       <section ref={workspaceRef} className={workspaceClass} aria-label="周期汇报便利贴">
@@ -1308,11 +1312,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
             {/* 灵动岛内嵌视图：左栏控制台 */}
             {embedded && (
               <aside
-                className="wb-rail flex flex-col gap-2.5 pr-3 border-r border-line min-w-0"
+                className="wb-rail self-stretch flex flex-col gap-2.5 pr-3 border-r border-line min-w-0"
                 aria-label="便签控制栏"
               >
                 <div className="rail-sec flex flex-col gap-1.5">
-                  <div className="rail-label text-2xs font-semibold text-ink-3 tracking-wide px-0.5">
+                  <div className="rail-label text-[11px] font-semibold text-ink-2 tracking-wide px-0.5">
                     类别
                   </div>
                   <div className="cat-tabs vchips flex flex-wrap gap-1" role="tablist" aria-label="便签类别">
@@ -1324,10 +1328,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           key={cat.id}
                           type="button"
                           role="tab"
-                          className={`cat-tab inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs max-w-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                          className={`cat-tab inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs max-w-full transition-colors ${
                             active
-                              ? 'is-active lg-glass-chip bg-white/85 text-ink font-semibold shadow-soft'
-                              : 'lg-glass-chip text-ink-2 font-medium hover:bg-white/75 hover:text-ink'
+                              ? 'is-active lg-glass-selected text-ink font-semibold'
+                              : 'lg-glass-chip text-ink-2 font-medium hover:text-ink'
                           }`}
                           aria-selected={active}
                           onClick={() => selectCategory(cat.id)}
@@ -1355,7 +1359,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           ref={addCategoryInputRef}
                           value={newCategoryName}
                           onChange={(e) => setNewCategoryName(e.target.value)}
-                          className="sticky-cat-input w-full h-6 px-2 rounded-chip border border-accent bg-surface-2 text-ink text-xs placeholder:text-ink-3 focus:outline-none"
+                          className="sticky-cat-input lg-glass-input w-full h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3"
                           type="text"
                           maxLength={30}
                           placeholder="类别名…"
@@ -1395,7 +1399,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       role="tab"
                       className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-chip text-xs transition-colors focus-visible:outline-none ${
                         viewTab === 'current'
-                          ? 'is-active bg-accent-weak/80 text-accent-ink font-semibold before:content-[""] before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-0.5 before:rounded-full before:bg-accent'
+                          ? 'is-active lg-glass-selected text-ink font-semibold'
                           : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
                       }`}
                       aria-selected={viewTab === 'current'}
@@ -1408,7 +1412,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       role="tab"
                       className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-chip text-xs transition-colors focus-visible:outline-none ${
                         viewTab === 'history'
-                          ? 'is-active bg-accent-weak/80 text-accent-ink font-semibold before:content-[""] before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-0.5 before:rounded-full before:bg-accent'
+                          ? 'is-active lg-glass-selected text-ink font-semibold'
                           : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
                       }`}
                       aria-selected={viewTab === 'history'}
@@ -1416,7 +1420,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     >
                       <span>历史</span>
                       {activeCategory.archives.length > 0 && (
-                        <span className="seg-count tnum px-1.5 py-0.5 rounded-full bg-surface-2 text-2xs font-mono text-ink-3 tabular-nums">
+                        <span className="seg-count tnum px-1.5 py-0.5 rounded-full bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-3 tabular-nums">
                           {activeCategory.archives.length}
                         </span>
                       )}
@@ -1425,9 +1429,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 )}
 
                 {activeCategory && cycleStatus && (
-                  <LiquidSurface variant="card" className="rail-card mt-auto flex flex-col gap-1.5 p-2 rounded-tile">
+                  <LiquidSurface flat variant="card" className="rail-card mt-auto flex flex-col gap-1.5 p-2 rounded-tile">
                     <div className="meta-info flex items-center gap-1.5 min-w-0 text-2xs text-ink-3">
-                      <span className="meta-text tnum truncate tabular-nums">{compactCycleLine}</span>
+                      <span className="meta-text tnum truncate tabular-nums" title={compactCycleLine}>{shortRangeLabel}</span>
                       {cycleStatus.isOverdue && (
                         <span
                           className="meta-overdue-dot flex-none w-1.5 h-1.5 rounded-full bg-danger"
@@ -1463,7 +1467,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       )}
                       <button
                         type="button"
-                        className={`${ghostIconBtn}${showCycleEditor ? ' is-active bg-accent-weak text-accent-ink' : ''}`}
+                        className={`${ghostIconBtn}${showCycleEditor ? ' is-active lg-glass-selected text-ink font-semibold' : ''}`}
                         title="周期与类别设置"
                         aria-label="周期与类别设置"
                         onClick={() => setShowCycleEditor((v) => !v)}
@@ -1489,8 +1493,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
             {/* 非内嵌视图：精简两行低噪头部 */}
             {!embedded && (
-              <header data-glass-host="" className="sticky-header lg-glass-panel relative overflow-hidden flex-none flex flex-col gap-1.5 rounded-tile px-2.5 py-1.5 mb-1">
-                <GlassLayer material="clear" tint={0.74} blur={5} swell={false} />
+              <header className="sticky-header lg-glass-panel relative overflow-hidden flex-none flex flex-col gap-1.5 rounded-card px-2.5 py-1.5 mb-1">
                 <div className="head-primary flex items-center justify-between gap-2 min-w-0">
                   <div
                     className="cat-tabs flex items-center gap-1 overflow-x-auto min-w-0 flex-1"
@@ -1505,9 +1508,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           key={cat.id}
                           type="button"
                           role="tab"
-                          className={`cat-tab flex-none inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                          className={`cat-tab flex-none inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs whitespace-nowrap transition-colors ${
                             active
-                              ? 'is-active bg-surface-2 text-ink font-semibold shadow-soft ring-1 ring-inset ring-line-strong'
+                              ? 'is-active lg-glass-selected text-ink font-semibold'
                               : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
                           }`}
                           aria-selected={active}
@@ -1536,7 +1539,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           ref={addCategoryInputRef}
                           value={newCategoryName}
                           onChange={(e) => setNewCategoryName(e.target.value)}
-                          className="sticky-cat-input w-24 h-6 px-2 rounded-chip border border-accent bg-surface-2 text-ink text-xs focus:outline-none"
+                          className="sticky-cat-input lg-glass-input w-24 h-6 px-2 rounded-chip text-ink text-xs"
                           type="text"
                           maxLength={30}
                           placeholder="类别名…"
@@ -1575,7 +1578,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           role="tab"
                           className={`seg-tab h-5 px-2 rounded text-2xs transition-colors ${
                             viewTab === 'current'
-                              ? 'is-active bg-surface-2 text-ink font-semibold shadow-soft'
+                              ? 'is-active lg-glass-selected text-ink font-semibold'
                               : 'text-ink-2 hover:text-ink'
                           }`}
                           aria-selected={viewTab === 'current'}
@@ -1588,7 +1591,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           role="tab"
                           className={`seg-tab inline-flex items-center gap-1 h-5 px-2 rounded text-2xs transition-colors ${
                             viewTab === 'history'
-                              ? 'is-active bg-surface-2 text-ink font-semibold shadow-soft'
+                              ? 'is-active lg-glass-selected text-ink font-semibold'
                               : 'text-ink-2 hover:text-ink'
                           }`}
                           aria-selected={viewTab === 'history'}
@@ -1632,7 +1635,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 {activeCategory && cycleStatus && (
                   <div className="head-meta flex items-center justify-between gap-2 text-2xs text-ink-3">
                     <div className="meta-info flex items-center gap-1.5 min-w-0">
-                      <span className="meta-text tnum truncate tabular-nums">{compactCycleLine}</span>
+                      <span className="meta-text tnum truncate tabular-nums" title={compactCycleLine}>{shortRangeLabel}</span>
                       {cycleStatus.isOverdue && (
                         <span
                           className="meta-overdue-dot flex-none w-1.5 h-1.5 rounded-full bg-danger"
@@ -1669,7 +1672,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       )}
                       <button
                         type="button"
-                        className={`${ghostIconBtn}${showCycleEditor ? ' is-active bg-accent-weak text-accent-ink' : ''}`}
+                        className={`${ghostIconBtn}${showCycleEditor ? ' is-active lg-glass-selected text-ink font-semibold' : ''}`}
                         title="周期与类别设置"
                         aria-label="周期与类别设置"
                         onClick={() => setShowCycleEditor((v) => !v)}
@@ -1682,15 +1685,15 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               </header>
             )}
 
-            <div className="wb-main relative flex-1 min-h-0 min-w-0 flex flex-col gap-2">
+            <div className={`wb-main relative flex-1 min-h-0 min-w-0 flex flex-col gap-2${embedded ? ' pt-3' : ''}`}>
               {/* 类别重命名内联输入 */}
               {renamingCategoryId && activeCategory && (
-                <div className="inline-bar flex items-center gap-1.5 p-1.5 rounded-tile bg-well border border-line">
+                <div className="inline-bar flex items-center gap-1.5 p-1.5 rounded-tile bg-[var(--glass-chip-bg)] border border-line">
                   <input
                     ref={renameCategoryInputRef}
                     value={renameDraft}
                     onChange={(e) => setRenameDraft(e.target.value)}
-                    className="sticky-rename-input flex-1 min-w-0 h-6 px-2 rounded-chip border border-line-strong bg-surface-2 text-ink text-xs focus:outline-none focus:border-accent"
+                    className="sticky-rename-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-chip text-ink text-xs"
                     type="text"
                     maxLength={30}
                     placeholder="输入新类别名称"
@@ -1735,7 +1738,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 折叠式周期规则 & 类别管理区 */}
               {showCycleEditor && activeCategory && (
-                <div className="cycle-editor flex flex-col gap-2 p-2.5 rounded-card bg-well border border-line text-xs">
+                <div className="cycle-editor flex flex-col gap-2 p-2.5 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
                   <div className="cycle-row flex items-center justify-between gap-2">
                     <span className="field-label flex-none text-2xs font-medium text-ink-3">类别</span>
                     <div className="cat-manage-ops inline-flex items-center gap-1.5">
@@ -1784,7 +1787,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           className={`mode-pill h-6 px-2 rounded-chip text-xs transition-colors ${
                             activeCategory.cycle.mode === opt.value
                               ? 'is-active bg-accent text-accent-text font-semibold'
-                              : 'bg-surface-2 border border-line text-ink-2 hover:text-ink'
+                              : 'lg-glass-chip text-ink-2 hover:text-ink'
                           }`}
                           onClick={() => onCycleModeChange(opt.value)}
                         >
@@ -1803,7 +1806,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         {activeCategory.cycle.mode !== 'daily' && (
                           <select
                             value={activeCategory.cycle.archiveWeekday}
-                            className="mini-select h-6 px-1.5 rounded-chip border border-line-strong bg-surface-2 text-ink text-xs focus:outline-none focus:border-accent"
+                            className="mini-select lg-glass-input h-6 px-1.5 rounded-chip text-ink text-xs"
                             aria-label="归档截止星期"
                             onChange={(e) => onArchiveWeekdayChange(Number(e.target.value))}
                           >
@@ -1816,7 +1819,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         )}
                         <input
                           value={activeCategory.cycle.archiveTime}
-                          className="mini-time tnum h-6 px-1.5 rounded-chip border border-line-strong bg-surface-2 text-ink text-xs font-mono tabular-nums focus:outline-none focus:border-accent"
+                          className="mini-time tnum lg-glass-input h-6 px-1.5 rounded-chip text-ink text-xs font-mono tabular-nums"
                           type="time"
                           aria-label="归档截止时间"
                           onChange={(e) => onArchiveTimeChange(e.target.value)}
@@ -1832,7 +1835,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         {activeCategory.cycle.milestones.map((ms) => (
                           <span
                             key={ms.id}
-                            className="ms-chip tnum inline-flex items-center gap-1 px-2 py-0.5 rounded-chip bg-surface-2 border border-line text-2xs text-ink-2 tabular-nums"
+                            className="ms-chip tnum inline-flex items-center gap-1 px-2 py-0.5 rounded-chip bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-2xs text-ink-2 tabular-nums"
                           >
                             {weekdayShort(ms.weekday)} {ms.time} {ms.label}
                             <button
@@ -1849,7 +1852,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       <form className="ms-add-row flex items-center gap-1" onSubmit={addMilestone}>
                         <select
                           value={newMsWeekday}
-                          className="mini-select h-6 px-1.5 rounded-chip border border-line-strong bg-surface-2 text-ink text-xs"
+                          className="mini-select lg-glass-input h-6 px-1.5 rounded-chip text-ink text-xs"
                           aria-label="节点星期"
                           onChange={(e) => setNewMsWeekday(Number(e.target.value))}
                         >
@@ -1862,14 +1865,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         <input
                           value={newMsTime}
                           onChange={(e) => setNewMsTime(e.target.value)}
-                          className="mini-time tnum h-6 px-1.5 rounded-chip border border-line-strong bg-surface-2 text-ink text-xs font-mono tabular-nums"
+                          className="mini-time tnum lg-glass-input h-6 px-1.5 rounded-chip text-ink text-xs font-mono tabular-nums"
                           type="time"
                           aria-label="节点时间"
                         />
                         <input
                           value={newMsLabel}
                           onChange={(e) => setNewMsLabel(e.target.value)}
-                          className="mini-input flex-1 min-w-0 h-6 px-2 rounded-chip border border-line-strong bg-surface-2 text-ink text-xs placeholder:text-ink-3 focus:outline-none focus:border-accent"
+                          className="mini-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3"
                           type="text"
                           maxLength={12}
                           placeholder="如：小会 / 大会"
@@ -1885,11 +1888,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 内联归档确认条 */}
               {showArchiveBar && (
-                <div className="archive-bar flex flex-col gap-2 p-2.5 rounded-card bg-surface-2 border border-line shadow-card">
+                <div className="archive-bar lg-glass-card flex flex-col gap-2 p-2.5 rounded-card">
                   <input
                     value={archiveTitleDraft}
                     onChange={(e) => setArchiveTitleDraft(e.target.value)}
-                    className="archive-title-input w-full h-7 px-2.5 rounded-chip border border-line-strong bg-surface text-ink text-xs placeholder:text-ink-3 focus:outline-none focus:border-accent"
+                    className="archive-title-input lg-glass-input w-full h-7 px-2.5 rounded-chip text-ink text-xs placeholder:text-ink-3"
                     type="text"
                     maxLength={60}
                     placeholder="归档标题（如：第 49 周汇报）"
@@ -1965,7 +1968,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           const rowClass = [
                             'note-row group relative flex flex-col py-1.5 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]',
                             item.done ? 'is-done' : '',
-                            draggingItemIdx === idx ? 'is-dragging opacity-45 bg-accent-weak/40' : '',
+                            draggingItemIdx === idx ? 'is-dragging opacity-45 bg-white/50' : '',
                             dragOverIdx === idx && dragInsertPos === 'before'
                               ? 'is-drop-before'
                               : '',
@@ -2019,7 +2022,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                 />
                                 <button
                                   type="button"
-                                  className={`row-more-btn flex-none inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-3 transition-all hover:bg-[var(--hover)] hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                                  className={`row-more-btn flex-none inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-3 transition-all hover:bg-[var(--hover)] hover:text-ink focus-visible:opacity-100 ${
                                     rowMenu?.itemId === item.id
                                       ? 'is-open opacity-100 bg-[var(--hover)] text-ink'
                                       : 'opacity-40 group-hover:opacity-100 group-focus-within:opacity-100'
@@ -2039,7 +2042,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     ref={(el) => bindRemarkRef(item.id, el)}
                                     value={item.note}
                                     rows={1}
-                                    className="remark-input w-full py-0.5 px-2 rounded bg-well/70 border border-transparent text-xs leading-relaxed text-ink-2 placeholder:text-ink-3 resize-none focus:outline-none focus:border-line-strong overflow-hidden"
+                                    className="remark-input w-full py-0.5 px-2 rounded bg-[var(--glass-chip-bg)]/70 border border-transparent text-xs leading-relaxed text-ink-2 placeholder:text-ink-3 resize-none focus:outline-none focus:border-line-strong overflow-hidden"
                                     placeholder="添加备注…"
                                     onChange={(e) => onItemNoteInput(item.id, e)}
                                     onBlur={() => void persistNow()}
@@ -2054,7 +2057,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   </div>
 
                   <form
-                    className="addrow flex items-center gap-2 px-2 py-1.5 rounded-tile bg-well/65 border border-transparent text-ink-3 focus-within:border-line-strong focus-within:bg-surface-2 transition-colors"
+                    className="addrow flex items-center gap-2 px-2 py-1.5 rounded-tile bg-[var(--glass-chip-bg)]/65 border border-transparent text-ink-3 focus-within:border-line-strong focus-within:bg-surface-2 transition-colors"
                     onSubmit={commitQuickAdd}
                   >
                     <Icon name="plus" size={13} />
@@ -2073,7 +2076,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               ) : activeCategory && viewTab === 'history' ? (
                 <div className="history-stage flex-1 min-h-0 flex flex-col gap-2">
                   {activeCategory.archives.length > 0 && (
-                    <label className="history-search flex-none inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile bg-well shadow-[var(--well-shadow)] text-ink-3 focus-within:ring-2 focus-within:ring-accent/35">
+                    <label className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-3 transition-shadow">
                       <Icon name="search" size={12} />
                       <input
                         value={historyQuery}
@@ -2161,7 +2164,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           </div>
 
                           {expandedArchiveIds.has(arc.id) && (
-                            <ol className="archive-items list-none m-0 px-2 pb-2 pt-1 flex flex-col gap-1 bg-well/50 border-t border-line">
+                            <ol className="archive-items list-none m-0 px-2 pb-2 pt-1 flex flex-col gap-1 bg-[var(--glass-chip-bg)]/50 border-t border-line">
                               {arc.items.map((item, i) => {
                                 const noteKey = `arc:${arc.id}:${item.id}`
                                 const noteExpanded = expandedHistoryNoteIds.has(noteKey)

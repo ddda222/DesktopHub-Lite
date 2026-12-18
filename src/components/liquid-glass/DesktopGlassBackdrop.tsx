@@ -68,7 +68,7 @@ export function DesktopGlassBackdrop({
       canvas.style.top = `${rect.top}px`
       canvas.style.width = `${rect.width}px`
       canvas.style.height = `${rect.height}px`
-      canvas.style.borderRadius = host.classList.contains('expanded') ? '14px' : '24px'
+      canvas.style.borderRadius = host.classList.contains('expanded') ? '20px' : '24px'
       return rect
     }
 

@@ -27,38 +27,6 @@
   );
 }
 
-/* 细轨滚动条 */
-.sound-list,
-.visibility-drawer {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
-.sound-list::-webkit-scrollbar,
-.visibility-drawer::-webkit-scrollbar {
-  width: 6px;
-}
-
-.sound-list::-webkit-scrollbar-track,
-.visibility-drawer::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.sound-list::-webkit-scrollbar-thumb,
-.visibility-drawer::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 99px;
-  border: 1px solid transparent;
-  background-clip: content-box;
-}
-
-.sound-list::-webkit-scrollbar-thumb:hover,
-.visibility-drawer::-webkit-scrollbar-thumb:hover {
-  background: var(--text-3);
-  border: 1px solid transparent;
-  background-clip: content-box;
-}
-
 /* 横向音量滑杆轨道与滑块伪元素 */
 .volume-slider::-webkit-slider-runnable-track {
   height: 5px;

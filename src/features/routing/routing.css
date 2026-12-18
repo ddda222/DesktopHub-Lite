@@ -7,16 +7,3 @@
 .routing-fold-btn.is-open svg {
   transform: rotate(90deg);
 }
-
-.routing-scroll-area::-webkit-scrollbar {
-  width: 6px;
-}
-
-.routing-scroll-area::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 999px;
-}
-
-.routing-scroll-area::-webkit-scrollbar-track {
-  background: transparent;
-}

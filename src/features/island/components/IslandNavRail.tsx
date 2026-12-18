@@ -1,6 +1,5 @@
 import { useCallback } from 'react'
 import Icon from '@/components/Icon'
-import { GlassLayer } from '@/components/liquid-glass'
 import { useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import type { IslandSectionValue, ToolbarSectionItem } from './IslandToolbar'
@@ -45,7 +44,7 @@ function NavRailButton({
       type="button"
       aria-label={section.label}
       aria-pressed={selected}
-      className={`relative inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-tile border border-transparent text-ink-2 transition-colors hover:bg-white/65 hover:text-ink ${selected ? 'selected lg-glass-chip bg-accent-weak text-accent' : ''}`}
+      className={`relative inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-tile border border-transparent text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : ''}`}
       onMouseEnter={() => {
         onTabHoverEnter?.(section.value)
         onNavHoverChange?.(section.value)
@@ -85,7 +84,6 @@ export default function IslandNavRail({
   return (
     <nav
       ref={setRailModeNavRef}
-      data-glass-host=""
       className="mode-nav is-rail choreo-tier-1 lg-glass-panel relative overflow-hidden flex w-[36px] flex-none flex-col items-center gap-[3px] rounded-card py-1.5"
       aria-label="灵动岛功能"
       inert={!expanded || undefined}
@@ -94,7 +92,6 @@ export default function IslandNavRail({
         onNavHoverChange?.(null)
       }}
     >
-      <GlassLayer material="clear" tint={0.74} blur={5} swell={false} />
       {sections.map((section, idx) => (
         <span key={section.value} style={{ display: 'contents' }}>
           {idx === 7 && <span className="rail-sep my-0.5 h-px w-4 bg-line" aria-hidden="true" />}

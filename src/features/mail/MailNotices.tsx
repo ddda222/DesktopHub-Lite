@@ -94,11 +94,11 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
 
   const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
   const actionBtnBase =
-    'lg-glass-chip inline-flex items-center justify-center gap-1 min-h-7 px-2 py-1 text-sm rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 disabled:cursor-wait'
+    'lg-glass-chip inline-flex items-center justify-center gap-1 min-h-7 px-2 py-1 text-sm rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)]  disabled:cursor-wait'
 
   return (
     <section className="mail-panel min-w-0 text-ink" aria-label="最近邮件">
-      <LiquidSurface variant="card" className="mail-heading flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 mb-1.5">
+      <LiquidSurface flat variant="card" className="mail-heading flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 mb-1.5">
         <h2 className="m-0 text-[13px] font-semibold">最近邮件</h2>
         <span className="lg-glass-chip rounded-full px-2 py-0.5 text-[11px] text-ink-2 tabular-nums">{notices.length} 封</span>
       </LiquidSurface>
@@ -134,7 +134,7 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                       {providerName[item.provider]}
                     </span>
                     <button
-                      className="dismiss inline-flex items-center justify-center flex-none min-h-[22px] p-1 text-[11px] text-ink-3 bg-transparent border border-transparent rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 disabled:cursor-wait"
+                      className="dismiss inline-flex items-center justify-center flex-none min-h-[22px] p-1 text-[11px] text-ink-3 bg-transparent border border-transparent rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink  disabled:cursor-wait"
                       type="button"
                       disabled={busy}
                       aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
@@ -158,10 +158,10 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                 {item.code && (
                   <MailPressButton
                     pressPose={buttonTap}
-                    className={`code justify-self-start inline-flex items-center justify-center gap-2 min-h-8 px-2 py-1 text-sm font-medium rounded-chip border transition-[background-color,border-color,color] duration-[var(--dur-fast)] focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 disabled:cursor-wait ${
+                    className={`code justify-self-start inline-flex items-center justify-center gap-2 min-h-8 px-2 py-1 text-sm font-medium rounded-chip border transition-[background-color,border-color,color] duration-[var(--dur-fast)]  disabled:cursor-wait ${
                       codeCopied
-                        ? 'copied bg-accent text-accent-text border-accent'
-                        : 'bg-accent-weak text-accent border-[color-mix(in_srgb,var(--accent)_45%,var(--line))] hover:enabled:bg-accent hover:enabled:text-accent-text hover:enabled:border-accent'
+                        ? 'copied lg-glass-selected text-ink'
+                        : 'lg-glass-chip text-ink-2 hover:enabled:bg-white/85 hover:enabled:text-ink'
                     }`}
                     type="button"
                     disabled={busy}
@@ -204,7 +204,7 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                           type="button"
                           className={`${actionBtnBase} ${
                             linkCopied
-                              ? 'copied bg-accent text-accent-text border-accent'
+                              ? 'copied lg-glass-selected text-ink'
                               : 'text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink'
                           }`}
                           disabled={busy}

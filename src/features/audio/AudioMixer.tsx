@@ -75,16 +75,6 @@ function PulseStateDot({ active, pulseConfig }: { active: boolean; pulseConfig?:
   )
 }
 
-/** 提取更紧凑易读的设备简称（如 "扬声器 (Realtek...)" -> "Realtek..."）。 */
-function compactDeviceLabel(name: string): string {
-  const match = /\(([^()]+)\)/.exec(name)
-  if (match && match[1]) {
-    const inner = match[1].trim()
-    if (inner.length >= 2) return inner.length > 20 ? `${inner.slice(0, 19)}…` : inner
-  }
-  return name.length > 20 ? `${name.slice(0, 19)}…` : name
-}
-
 export function AudioMixer({ active = true }: AudioMixerProps) {
   const mixerVisibility = useHubStore((s) => s.ui.mixerVisibility)
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
@@ -533,14 +523,14 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   const plainButtonTap = reducedMotion ? undefined : motionPreset.buttonTap
 
   const headingBtnCls =
-    'refresh-btn inline-flex items-center gap-1 h-[26px] px-2 border-0 rounded-tile bg-transparent text-ink-3 text-[11.5px] font-medium cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40'
+    'refresh-btn inline-flex items-center gap-1 h-[26px] px-2 border-0 rounded-tile bg-transparent text-ink-3 text-[11.5px] font-medium cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink disabled:opacity-55 disabled:cursor-not-allowed'
 
   return (
     <section
-      className="audio-mixer flex flex-col h-auto max-h-[368px] min-h-0 overflow-hidden text-ink text-sm"
+      className="audio-mixer flex flex-col h-[356px] max-h-[356px] min-h-0 overflow-hidden text-ink text-sm"
       aria-label="应用声音调音台"
     >
-      <LiquidSurface variant="card" className="mixer-heading shrink-0 flex justify-between items-center gap-2 min-h-7 mb-1.5 rounded-tile px-2.5 py-1">
+      <LiquidSurface flat variant="card" className="mixer-heading shrink-0 flex justify-between items-center gap-2 min-h-7 mb-1.5 rounded-tile px-2.5 py-1">
         <div className="mixer-title-wrap inline-flex items-center gap-2 font-semibold text-[13px] tracking-[0.01em] text-ink">
           <span>应用声音</span>
         </div>
@@ -578,10 +568,10 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           aria-label="管理调音台显示项"
         >
           <div className="drawer-head flex items-center justify-between gap-2 text-[11px] text-ink-2">
-            <span>显示或隐藏输出设备与应用（即时生效）</span>
+            <span />
             <button
               type="button"
-              className="drawer-close h-6 px-[9px] border-0 rounded-tile bg-transparent shadow-[inset_0_0_0_1px_var(--line-strong)] text-ink-2 text-[11px] font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              className="drawer-close h-6 px-[9px] border-0 rounded-tile bg-transparent shadow-[inset_0_0_0_1px_var(--line-strong)] text-ink-2 text-[11px] font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] hover:bg-[var(--hover)] hover:text-ink"
               onClick={() => setVisibilityDrawerOpen(false)}
             >
               完成
@@ -651,16 +641,9 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               </div>
             ))}
             {!visibilitySummary.apps.length && (
-              <p className="drawer-empty mt-1 mb-0 text-[11px] text-ink-3">
-                暂无可识别的应用。让应用播放一次声音后会出现在这里。
-              </p>
+              <p className="drawer-empty mt-1 mb-0 text-[11px] text-ink-3">暂无可识别的应用。</p>
             )}
           </div>
-          {visibilitySummary.hasUnidentifiedSessions && (
-            <p className="drawer-empty mt-1 mb-0 text-[11px] text-ink-3">
-              部分会话无法识别所属应用，可通过输出设备开关隐藏。
-            </p>
-          )}
         </div>
       )}
 
@@ -675,10 +658,10 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               key={dev.id}
               pressPose={buttonTap}
               type="button"
-              className={`device-chip inline-flex shrink-0 items-center gap-1.5 max-w-full h-[26px] px-2.5 border-0 rounded-tile text-sm cursor-pointer transition-[background-color,color,box-shadow,transform] duration-[var(--dur-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed ${
+              className={`device-chip inline-flex shrink-0 items-center gap-1.5 max-w-full h-[26px] px-2.5 border-0 rounded-tile text-sm cursor-pointer transition-[background-color,color,box-shadow,transform] duration-[var(--dur-fast)] disabled:cursor-not-allowed ${
                 dev.isDefault
-                  ? 'active lg-glass-chip bg-white/85 text-ink font-semibold'
-                  : 'lg-glass-chip text-ink-2 font-medium hover:enabled:bg-white/75 hover:enabled:text-ink'
+                  ? 'active lg-glass-selected text-ink font-semibold'
+                  : 'lg-glass-chip text-ink-2 font-medium hover:enabled:bg-[var(--glass-hover-bg)] hover:enabled:text-ink'
               }${switchingDeviceId === dev.id ? ' switching opacity-65 cursor-wait' : ''}`}
               disabled={busy}
               aria-pressed={Boolean(dev.isDefault)}
@@ -693,7 +676,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 }`}
                 aria-hidden="true"
               />
-              <span className="min-w-0 truncate">{compactDeviceLabel(dev.name)}</span>
+              <span className="min-w-0 truncate">{dev.name}</span>
             </MixerPressButton>
           ))}
         </div>
@@ -712,7 +695,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 <MixerPressButton
                   pressPose={buttonTap}
                   type="button"
-                  className={`profile-apply h-6 pl-[7px] pr-1 border-0 rounded-[7px] text-[11.5px] cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                  className={`profile-apply h-6 pl-[7px] pr-1 border-0 rounded-[7px] text-[11.5px] cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ${
                     isActiveProfile
                       ? 'bg-[var(--active)] text-ink font-semibold'
                       : 'bg-transparent text-ink-2 font-medium hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'
@@ -728,7 +711,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 </MixerPressButton>
                 <button
                   type="button"
-                  className={`profile-del min-w-5 h-6 pl-0.5 pr-1.5 border-0 rounded-[7px] text-sm leading-none cursor-pointer transition-[background-color,color] duration-[var(--dur-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                  className={`profile-del min-w-5 h-6 pl-0.5 pr-1.5 border-0 rounded-[7px] text-sm leading-none cursor-pointer transition-[background-color,color] duration-[var(--dur-fast)] ${
                     isConfirmDel
                       ? 'is-confirm bg-[var(--active)] text-ink font-semibold'
                       : 'bg-transparent text-ink-2 hover:enabled:text-ink'
@@ -755,6 +738,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
 
       {!sessions.length ? (
         <LiquidSurface
+          flat
           variant="card"
           className="mixer-empty-card flex-1 min-h-0 flex flex-col items-center justify-center gap-1 my-1 px-3 py-4 rounded-card text-center"
           role="status"
@@ -768,11 +752,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           <strong className="empty-guide-title text-[13px] font-semibold text-ink">
             {readError ? '暂时无法读取音频会话' : '暂无音频会话'}
           </strong>
-          <p className="empty-guide-desc m-0 max-w-[260px] text-sm leading-[1.5] text-ink-2">
-            {readError
-              ? '系统音频服务响应异常，可尝试重新拉取当前会话列表。'
-              : '让任意应用播放声音后，即可在此独立调节音量与静音。'}
-          </p>
           <MixerPressButton
             pressPose={buttonTap}
             type="button"
@@ -786,6 +765,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         </LiquidSurface>
       ) : !visibleSessions.length ? (
         <LiquidSurface
+          flat
           variant="card"
           className="mixer-empty-card flex-1 min-h-0 flex flex-col items-center justify-center gap-1 my-1 px-3 py-4 rounded-card text-center"
           role="status"
@@ -799,9 +779,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           <strong className="empty-guide-title text-[13px] font-semibold text-ink">
             当前音频条目均已隐藏
           </strong>
-          <p className="empty-guide-desc m-0 max-w-[260px] text-sm leading-[1.5] text-ink-2">
-            可在右上角显示管理抽屉中随时恢复需要的输出设备或应用。
-          </p>
           <MixerPressButton
             pressPose={plainButtonTap}
             type="button"
@@ -814,7 +791,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       ) : (
         <div
           ref={soundListRef}
-          className={`sound-list scroll-y flex-[0_1_auto] min-h-0 max-h-[228px] overflow-y-auto overscroll-contain flex flex-col gap-0 px-1 mb-0 border-y border-line rounded-none bg-transparent divide-y divide-line${
+          className={`sound-list scroll-y flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-0 pl-1 pr-2 mb-0 border-y border-line rounded-none bg-transparent divide-line${
             hasScrollTop ? ' has-scroll-top' : ''
           }${hasScrollBottom ? ' has-scroll-bottom' : ''}`}
           onScroll={syncSoundListScroll}
@@ -862,7 +839,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   <MixerPressButton
                     pressPose={buttonTap}
                     type="button"
-                    className="mute flex-none h-[22px] px-2 border-0 rounded-[7px] bg-transparent text-ink-3 text-[11.5px] font-medium cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    className="mute flex-none h-[22px] px-2 border-0 rounded-[7px] bg-transparent text-ink-3 text-[11.5px] font-medium cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink disabled:opacity-55"
                     disabled={busy}
                     aria-pressed={session.muted}
                     aria-label={`${session.muted ? '取消' : ''}静音${session.name}`}
@@ -872,7 +849,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   </MixerPressButton>
                 </div>
                 <div
-                  className="volume-control grid grid-cols-[minmax(0,1fr)_36px] items-center gap-2.5"
+                  className="volume-control grid grid-cols-[minmax(0,1fr)_38px] items-center gap-3"
                   style={
                     {
                       '--volume-progress': `${vol}%`,
@@ -881,7 +858,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   }
                 >
                   <input
-                    className="volume-slider appearance-none block min-w-0 w-full h-[18px] m-0 p-0 border-0 bg-transparent cursor-pointer accent-[var(--accent)] focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--accent-weak)] focus-visible:rounded-chip disabled:cursor-wait disabled:opacity-55"
+                    className="volume-slider appearance-none block min-w-0 w-full h-[18px] m-0 p-0 border-0 bg-transparent cursor-pointer accent-[var(--accent)] focus-visible:outline-none disabled:cursor-wait disabled:opacity-55"
                     value={vol}
                     disabled={exclusive}
                     type="range"
@@ -928,7 +905,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         onSubmit={(e) => void saveProfile(e)}
       >
         <input
-          className="lg-glass-chip min-w-0 flex-1 h-7 px-[9px] rounded-tile font-sans text-[11.5px] text-ink placeholder:text-ink-3 transition-shadow duration-[var(--dur-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35"
+          className="lg-glass-input min-w-0 flex-1 h-7 px-[9px] rounded-chip font-sans text-[11.5px] text-ink placeholder:text-ink-3 transition-shadow duration-[var(--dur-fast)]"
           value={profileName}
           onChange={(e) => setProfileName(e.target.value)}
           maxLength={20}
@@ -936,7 +913,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           aria-label="声音配置名称"
         />
         <button
-          className="lg-glass-chip h-7 px-2.5 rounded-tile text-ink text-[11.5px] font-medium whitespace-nowrap cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-white/80 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="lg-glass-chip h-7 px-2.5 rounded-chip text-ink text-[11.5px] font-medium whitespace-nowrap cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-white/80 disabled:opacity-55 disabled:cursor-not-allowed"
           type="submit"
           disabled={busy || !sessions.length}
         >

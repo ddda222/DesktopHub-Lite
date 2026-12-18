@@ -10,8 +10,8 @@
   --surface: #ffffff;
   --surface-2: #ffffff;
   --surface-3: #f1efea;
-  --surface-glass: #fbfaf7f5;
-  --glass-backdrop: blur(26px) saturate(125%);
+  --surface-glass: var(--glass-outer-bg);
+  --glass-backdrop: var(--glass-outer-blur);
   --well-bg: #f2f0eb;
   --well-shadow: inset 0 1px 2px rgb(24 22 18 / .05), inset 0 0 0 1px rgb(255 255 255 / .5);
   --card-shadow: 0 0 0 1px rgb(24 22 18 / .075), 0 2px 6px rgb(24 22 18 / .05);
@@ -20,11 +20,11 @@
   --tile-surface: #ffffff;
   --tile-shadow: 0 0 0 1px rgb(24 22 18 / .075), 0 2px 6px rgb(24 22 18 / .05);
   --tile-hover-shadow: 0 0 0 1px rgb(24 22 18 / .11), 0 4px 12px rgb(24 22 18 / .07);
-  --hover: rgb(24 22 18 / .045);
-  --active: rgb(24 22 18 / .075);
-  --text: #1b1a18;
-  --text-2: #524f49;
-  --text-3: #635f58;
+  --hover: rgb(255 255 255 / .55);
+  --active: rgb(255 255 255 / .78);
+  --text: var(--glass-text-1);
+  --text-2: var(--glass-text-2);
+  --text-3: var(--glass-text-3);
   --line: rgb(24 22 18 / .085);
   --line-strong: rgb(24 22 18 / .14);
   --accent: #1c1b19;
@@ -45,17 +45,17 @@
   --pop-bg: #fcfbf9;
   --pop-border: transparent;
   --pop-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgb(24 22 18 / .08), 0 18px 44px rgb(24 22 18 / .12), 0 4px 10px rgb(24 22 18 / .05);
-  --island-surface-grad: linear-gradient(180deg, rgb(255 255 255 / .55) 0%, rgb(255 255 255 / 0) 30%);
-  --island-drop-shadow: var(--bar-shadow);
-  --island-top-sheen: transparent;
+  --island-surface-grad: none;
+  --island-drop-shadow: var(--glass-outer-shadow);
+  --island-top-sheen: var(--glass-outer-highlight);
   --island-rim: transparent;
   --pane-surface: transparent;
   --thumb-bg: #d9d5cd;
   --r-bar: 17px;
   --r-pop: 20px;
-  --r-card: 16px;
-  --r-tile: 12px;
-  --r-chip: 999px;
+  --r-card: 14px;
+  --r-tile: 10px;
+  --r-chip: 10px;
   --seg-thumb-shadow: none;
   --switch-knob-shadow: 0 1px 2px rgb(24 22 18 / .22);
   --sb-badge: var(--accent-ink);
@@ -76,10 +76,12 @@
   --volume-fill: var(--accent);
   --volume-progress: var(--accent);
   --content-gutter: 16px;
-  --desk-expanded-radius: 18px;
+  --desk-expanded-radius: 20px;
   font-family: 'Noto Sans SC', 'MiSans', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif;
   letter-spacing: 0;
 }
 
 :root[data-theme='light'] .island-hit-area .island.expanded:has(.toolbar.is-compact-nav) { --content-gutter: 14px; }
-:root[data-theme='light'] .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, 18px); }
+:root[data-theme='light'] .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, 20px); }
+/* 桌面透明窗：展开态启用外层真实背景模糊（采样 DesktopGlassBackdrop 的桌面抓帧） */
+:root[data-theme='light'] .island-hit-area.desktop.expanded { --glass-backdrop: var(--glass-outer-blur); --island-drop-shadow: var(--glass-outer-shadow); }

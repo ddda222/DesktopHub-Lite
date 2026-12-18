@@ -413,8 +413,12 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
       onPointerDown={(e) => onSplitPointerDown?.(e)}
       onClick={(e) => onSplitClick?.(e.nativeEvent)}
     >
-      <header data-glass-host="" className={`${headerClasses} lg-glass-panel relative rounded-card`}>
-        <GlassLayer material="clear" tint={0.74} blur={5} swell={false} />
+      <header
+        className={`${headerClasses} relative rounded-card${
+          expanded ? ' bg-transparent' : ' lg-glass-panel'
+        }`}
+      >
+        {!expanded && <GlassLayer material="clear" tint={0.74} blur={5} swell={false} />}
         {navLayout === 'dock' ? (
           <div className={`topbar relative flex h-[34px] w-full items-center border-b border-line${moreMenuOpen ? ' is-more-open z-[30]' : ''}`}>
             <nav
@@ -434,7 +438,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                     key={section.value}
                     pressPose={actionTapPose}
                     type="button"
-                    className={`d-item relative inline-flex h-full min-w-0 flex-1 items-center justify-center gap-1 rounded-chip px-1.5 text-xs font-medium transition-colors hover:bg-white/60 hover:text-ink ${selected ? 'selected lg-glass-chip font-semibold text-ink' : 'text-ink-2'}`}
+                    className={`d-item relative inline-flex h-full min-w-0 flex-1 items-center justify-center gap-1 rounded-chip px-1.5 text-xs font-medium transition-colors hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : 'text-ink-2 hover:bg-[var(--glass-hover-bg)]'}`}
                     tabIndex={index === dockTabStopIndex ? 0 : -1}
                     aria-label={section.label}
                     aria-pressed={selected}
@@ -454,7 +458,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 ref={moreBtnRef}
                 pressPose={actionTapPose}
                 type="button"
-                className="d-item more-slot relative inline-flex h-full w-[30px] flex-none items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+                className="d-item more-slot relative inline-flex h-full w-[30px] flex-none items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink"
                 aria-label="更多操作"
                 aria-haspopup="menu"
                 aria-controls="island-more-menu"
@@ -485,7 +489,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               >
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-3"
+                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-white/70"
                   role="menuitem"
                   onClick={chooseOcr}
                   onContextMenu={(e) => {
@@ -502,7 +506,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </button>
                 <button
                   type="button"
-                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-3 ${keepCapsuleVisible ? 'on bg-accent-weak font-medium text-accent' : 'text-ink'}`}
+                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-3 ${keepCapsuleVisible ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
                   role="menuitemcheckbox"
                   aria-checked={keepCapsuleVisible}
                   disabled={togglingKeepCapsule}
@@ -518,7 +522,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </button>
                 <button
                   type="button"
-                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-3 ${pinned ? 'on bg-accent-weak font-medium text-accent' : 'text-ink'}`}
+                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-3 ${pinned ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
                   role="menuitemcheckbox"
                   aria-checked={pinned}
                   onClick={choosePinned}
@@ -534,7 +538,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 <div className="more-sep my-1 h-px bg-line" role="separator" />
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-3"
+                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-white/70"
                   role="menuitem"
                   onClick={chooseTrayDrawer}
                 >
@@ -545,7 +549,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </button>
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-3"
+                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-white/70"
                   role="menuitem"
                   onClick={chooseSettings}
                 >

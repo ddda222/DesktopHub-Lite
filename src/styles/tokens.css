@@ -32,10 +32,10 @@
   --space-6: 24px;
 
   --r-bar: 14px;
-  --r-pop: 14px;
-  --r-card: 10px;
-  --r-tile: 8px;
-  --r-chip: 6px;
+  --r-pop: 20px;
+  --r-card: 14px;
+  --r-tile: 10px;
+  --r-chip: 10px;
 
   /* 动效曲线与节奏 */
   --dur-fast: 120ms;
@@ -137,16 +137,39 @@
   --switch-knob-shadow: 0 1px 2.5px oklch(0% 0 0 / 0.16);
   --slider-knob-bg: #ffffff;
 
-  /* Liquid Glass 光学材质令牌（全窗口统一玻璃质感） */
-  --glass-bg: rgba(255, 255, 255, 0.58);
-  --glass-bg-strong: rgba(255, 255, 255, 0.78);
-  --glass-bg-subtle: rgba(255, 255, 255, 0.42);
-  --glass-border: rgba(255, 255, 255, 0.74);
-  --glass-outline: rgba(15, 23, 42, 0.08);
-  --glass-blur: 20px;
-  --glass-saturate: 165%;
-  --glass-rim-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), inset 0 -1px 0 rgba(15, 23, 42, 0.04), 0 12px 32px rgba(15, 23, 42, 0.09);
-  --glass-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 6px 20px rgba(15, 23, 42, 0.06);
+  /* Liquid Glass 材质令牌（统一规范：仅最外层岛体是真玻璃，内层全部为无模糊白色半透明薄片） */
+  --glass-outer-bg: rgba(248, 248, 250, 0.62);
+  --glass-outer-blur: blur(28px) saturate(160%);
+  --glass-outer-border: rgba(255, 255, 255, 0.6);
+  --glass-outer-shadow: 0 16px 40px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --glass-outer-highlight: rgba(255, 255, 255, 0.75);
+  --glass-surface-bg: rgba(255, 255, 255, 0.55);
+  --glass-surface-border: rgba(255, 255, 255, 0.7);
+  --glass-surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --glass-chip-bg: rgba(255, 255, 255, 0.7);
+  --glass-chip-border: rgba(0, 0, 0, 0.06);
+  --glass-selected-bg: rgba(255, 255, 255, 0.95);
+  --glass-selected-border: rgba(0, 0, 0, 0.08);
+  --glass-selected-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --glass-hover-bg: rgba(255, 255, 255, 0.15);
+  --glass-text-1: rgba(20, 20, 22, 0.92);
+  --glass-text-2: rgba(20, 20, 22, 0.6);
+  --glass-text-3: rgba(20, 20, 22, 0.38);
+  --glass-focus-ring: 0 0 0 2px rgba(20, 20, 22, 0.18);
+  --glass-radius-panel: 20px;
+  --glass-radius-card: 14px;
+  --glass-radius-chip: 10px;
+  --glass-radius-tag: 6px;
+  /* 兼容旧令牌名 */
+  --glass-bg: var(--glass-surface-bg);
+  --glass-bg-strong: var(--glass-surface-bg);
+  --glass-bg-subtle: var(--glass-chip-bg);
+  --glass-border: var(--glass-surface-border);
+  --glass-outline: var(--glass-chip-border);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+  --glass-rim-shadow: var(--glass-surface-shadow);
+  --glass-card-shadow: var(--glass-surface-shadow);
 }
 
 :root[data-reduced-motion='1'] *,

@@ -209,7 +209,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
 
   return (
     <section className="port-sentinel flex flex-col gap-2 min-w-0 text-ink" aria-label="本地端口哨兵">
-      <LiquidSurface variant="card" className="sentinel-bar flex items-center gap-1.5 min-w-0 rounded-tile p-1.5">
+      <LiquidSurface flat variant="card" className="sentinel-bar flex items-center gap-1.5 min-w-0 rounded-tile p-1.5">
         <div
           className="filter-pills lg-glass-chip flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
           role="group"
@@ -217,35 +217,35 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
         >
           <button
             type="button"
-            className={`pill-btn inline-flex items-center gap-1 h-6 px-2 rounded-[7px] text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+            className={`pill-btn inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs whitespace-nowrap transition-colors ${
               devOnly
-                ? 'is-active bg-surface-2 text-ink font-semibold shadow-soft'
+                ? 'is-active lg-glass-selected text-ink font-semibold'
                 : 'bg-transparent text-ink-2 font-medium hover:text-ink'
             }`}
             onClick={() => setDevOnly(true)}
           >
             仅开发服务
-            <span className="pill-count tnum px-1 rounded bg-surface-3 text-2xs font-mono text-ink-2 tabular-nums">
+            <span className="pill-count tnum px-1 rounded bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-2 tabular-nums">
               {devCount}
             </span>
           </button>
           <button
             type="button"
-            className={`pill-btn inline-flex items-center gap-1 h-6 px-2 rounded-[7px] text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+            className={`pill-btn inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs whitespace-nowrap transition-colors ${
               !devOnly
-                ? 'is-active bg-surface-2 text-ink font-semibold shadow-soft'
+                ? 'is-active lg-glass-selected text-ink font-semibold'
                 : 'bg-transparent text-ink-2 font-medium hover:text-ink'
             }`}
             onClick={() => setDevOnly(false)}
           >
             全部端口
-            <span className="pill-count tnum px-1 rounded bg-surface-3 text-2xs font-mono text-ink-2 tabular-nums">
+            <span className="pill-count tnum px-1 rounded bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-2 tabular-nums">
               {entries.length}
             </span>
           </button>
         </div>
 
-        <label className="search-box lg-glass-chip flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2 rounded-tile text-ink-3 focus-within:ring-2 focus-within:ring-accent/35">
+        <label className="search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2 rounded-tile text-ink-3 transition-shadow">
           <Icon name="search" size={12} />
           <input
             value={query}
@@ -259,7 +259,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
 
         <button
           type="button"
-          className="refresh-btn lg-glass-chip flex-none inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-white/80 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45 disabled:pointer-events-none"
+          className="refresh-btn lg-glass-chip flex-none inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-white/80 hover:text-ink disabled:opacity-45 disabled:pointer-events-none"
           disabled={loading}
           title="刷新本地监听端口"
           aria-label="刷新端口列表"
@@ -304,7 +304,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           {devOnly && !query.trim() && entries.length ? (
             <button
               type="button"
-              className="link-btn text-xs font-medium text-accent-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded"
+              className="link-btn text-xs font-medium text-ink hover:underline"
               onClick={() => setDevOnly(false)}
             >
               查看全部端口
@@ -327,8 +327,8 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                 <span
                   className={`port-badge tnum flex-none inline-flex items-center justify-center min-w-[54px] h-6 px-1.5 rounded-chip font-mono text-xs font-semibold tabular-nums ${
                     item.isDevLikely
-                      ? 'is-dev bg-accent-weak text-accent-ink ring-1 ring-inset ring-accent/20'
-                      : 'bg-surface-3 text-ink-2 ring-1 ring-inset ring-line'
+                      ? 'is-dev bg-[var(--glass-chip-bg)] text-ink ring-1 ring-inset ring-[var(--glass-chip-border)]'
+                      : 'bg-[var(--glass-chip-bg)] text-ink-2 ring-1 ring-inset ring-[var(--glass-chip-border)]'
                   }`}
                 >
                   :{item.port}
@@ -346,7 +346,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                     </span>
                     {item.protected ? (
                       <span
-                        className="prot-tag flex-none px-1.5 py-0.5 rounded bg-surface-3 text-ink-3 text-2xs font-medium"
+                        className="prot-tag flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-3 text-2xs font-medium"
                         title="系统核心进程受保护，禁止误杀"
                       >
                         系统
@@ -382,7 +382,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                     </button>
                     <button
                       type="button"
-                      className="op-confirm-cancel h-6 px-2 rounded-chip border border-line-strong bg-surface-2 text-ink-2 text-xs font-medium hover:bg-[var(--hover)] hover:text-ink"
+                      className="op-confirm-cancel lg-glass-chip h-6 px-2 rounded-chip text-ink-2 text-xs font-medium hover:bg-white/85 hover:text-ink"
                       onClick={() => setConfirmKillPid(null)}
                     >
                       取消
@@ -392,7 +392,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                   <>
                     <button
                       type="button"
-                      className="op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                      className="op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                       title={`在浏览器打开 http://127.0.0.1:${item.port}`}
                       aria-label={`浏览器打开端口 ${item.port}`}
                       onClick={() => void openInBrowser(item.port)}
@@ -401,7 +401,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                     </button>
                     <button
                       type="button"
-                      className={`op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                      className={`op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip transition-colors ${
                         copiedPort === item.port
                           ? 'is-ok bg-success-weak text-success'
                           : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -414,7 +414,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                     </button>
                     <button
                       type="button"
-                      className="op-icon op-kill inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-danger-weak hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40 disabled:opacity-40 disabled:pointer-events-none"
+                      className="op-icon op-kill inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40 disabled:pointer-events-none"
                       disabled={killingPid === item.pid}
                       title={
                         item.protected
