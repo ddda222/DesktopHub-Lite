@@ -278,8 +278,8 @@ export function computeAsymmetricCenterCompensation(
   return { padLeftPx: 0, padRightPx: comp, totalExtraWidthPx: comp }
 }
 
-/** 顶栏 Tab 悬停切页防误触驻留阈值（150ms），鼠标点击保持 0ms 即时响应。 */
-export const TAB_HOVER_DWELL_MS = 150
+/** 顶栏 Tab 悬停切页防误触驻留阈值（420ms），鼠标点击保持 0ms 即时响应。 */
+export const TAB_HOVER_DWELL_MS = 420
 
 export function resolveTabSwitchDelay(trigger: 'click' | 'hover', reducedMotion = false): number {
   if (trigger === 'click') return 0

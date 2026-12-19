@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type MouseEvent } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import { gsap, useGsapPress } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
-import { useActiveMotionPreset, useHubStore } from '@/store'
+import { useActiveMotionPreset, useReducedMotion } from '@/store'
 
 export interface MotionSaveButtonProps {
   label: string
@@ -24,7 +24,7 @@ export function MotionSaveButton({
   className,
   onClick
 }: MotionSaveButtonProps) {
-  const reduced = useHubStore((s) => s.ui.islandReducedMotion)
+  const reduced = useReducedMotion()
   const motionPreset = useActiveMotionPreset()
   const btnRef = useRef<HTMLButtonElement | null>(null)
   const checkPathRef = useRef<SVGPathElement | null>(null)
@@ -85,6 +85,8 @@ export function MotionSaveButton({
       type="button"
       className={btnClass}
       disabled={disabled}
+      aria-label={label}
+      aria-busy={busy || undefined}
       onClick={onClick}
     >
       {/* 用隐藏的基准标签撑住按钮真实宽度，状态切换不抖动 */}

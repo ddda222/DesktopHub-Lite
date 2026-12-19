@@ -19,7 +19,6 @@ import {
   type SyntheticEvent
 } from 'react'
 import Icon from '@/components/Icon'
-import { GlassLayer } from '@/components/liquid-glass'
 import { copyIslandText } from '@/lib/desktop/desktop'
 import {
   base64DataUriToArrayBuffer,
@@ -594,7 +593,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
         const sheetName = activeSheet?.name || item.name.replace(/\.[^.]+$/, '') || 'Sheet1'
         const parsed = parseCsvText(editDraft, sheetName)
         if (parsed.truncated) {
-          setEditNotice('当前 CSV 内容超过表格编辑上限（500×50），请继续使用源码模式编辑')
+          setEditNotice('超过表格编辑上限（500×50）')
           return
         }
         setCsvRowsDraft(parsed.rows.map((row) => [...row]))
@@ -745,21 +744,21 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
     )
 
     const btnBase =
-      'ql-btn inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip border border-line-strong bg-surface-2 text-ink-2 text-sm font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none  disabled:opacity-45 disabled:pointer-events-none'
+      'ql-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip text-ink-2 text-sm font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
     const btnPrimary =
-      'ql-btn ql-btn-primary inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-sm font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover focus-visible:outline-none  disabled:opacity-45 disabled:pointer-events-none'
+      'ql-btn ql-btn-primary inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-sm font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover disabled:opacity-45 disabled:pointer-events-none'
     const iconBtn =
-      'ql-icon-btn inline-flex items-center justify-center w-[26px] h-[26px] rounded-chip border border-transparent bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none  disabled:opacity-40 disabled:pointer-events-none'
+      'ql-icon-btn inline-flex items-center justify-center w-[26px] h-[26px] rounded-chip border border-transparent bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
     const chipBtn =
-      'ql-chip-btn inline-flex items-center justify-center gap-1 h-[22px] px-2 rounded-chip border border-line-strong bg-surface-2 text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
+      'ql-chip-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-[22px] px-2 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
     const readerBtn =
       'ql-reader-btn inline-flex items-center justify-center gap-1 h-7 px-3 rounded-chip border border-[var(--ql-line-strong)] bg-[var(--ql-bg)] text-[var(--ql-text-2)] text-sm font-medium transition-colors hover:bg-[var(--ql-hover)] hover:text-[var(--ql-text)] disabled:opacity-45 disabled:pointer-events-none'
     const readerBtnPrimary =
       'ql-reader-btn ql-reader-btn-primary inline-flex items-center justify-center gap-1 h-7 px-3 rounded-chip border border-[var(--ql-accent)] bg-[var(--ql-accent)] text-[var(--ql-accent-text)] text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-45 disabled:pointer-events-none'
     const readerChip =
-      'ql-reader-chip lg-glass-chip inline-flex items-center justify-center gap-1 h-[23px] px-2 rounded-chip text-[var(--ql-text-2)] text-xs font-medium whitespace-nowrap transition-colors hover:bg-white/80 hover:text-[var(--ql-text)] disabled:opacity-40 disabled:pointer-events-none'
+      'ql-reader-chip lg-glass-chip inline-flex items-center justify-center gap-1 h-[23px] px-2 rounded-chip text-[var(--ql-text-2)] text-xs font-medium whitespace-nowrap transition-colors hover:text-[var(--ql-text)] disabled:opacity-40 disabled:pointer-events-none'
     const readerChipActive =
-      'ql-reader-chip is-active inline-flex items-center justify-center gap-1 h-[23px] px-2 rounded-chip border border-[var(--ql-accent)] bg-[var(--ql-accent-weak)] text-[var(--ql-accent)] text-xs font-semibold whitespace-nowrap transition-colors'
+      'ql-reader-chip is-active inline-flex items-center justify-center gap-1 h-[23px] px-2 rounded-chip border text-[var(--ql-text)] text-xs font-semibold whitespace-nowrap transition-colors'
 
     return (
       <section
@@ -772,12 +771,10 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
       >
         {/* 顶部文件信息与操作栏 */}
         <header
-          data-glass-host=""
           className={`ql-header lg-glass-panel relative flex-none flex items-center justify-between gap-2.5 border-b border-line ${
             compact ? 'px-2.5 py-1.5' : 'px-3.5 py-2.5'
           }`}
         >
-          <GlassLayer material="clear" tint={0.76} blur={5} swell={false} />
           <div className="ql-title-group flex items-center gap-2.5 min-w-0 flex-1">
             <span className="ql-badge flex-none inline-flex items-center justify-center h-6 px-2 rounded-chip bg-accent-weak text-accent-ink font-mono text-2xs font-semibold tracking-wide uppercase">
               {formatBadge}
@@ -786,7 +783,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <div className="ql-title-row flex items-center gap-2 min-w-0">
                 {hasSwitcher ? (
                   <select
-                    className="ql-file-select lg-glass-chip max-w-full min-w-0 h-7 px-2 rounded-chip text-ink text-base font-semibold truncate focus-visible:outline-none "
+                    className="ql-file-select lg-glass-chip max-w-full min-w-0 h-7 px-2 rounded-chip text-ink text-base font-semibold truncate"
                     value={item.id}
                     title={`切换当前预览文件：${item.name}`}
                     aria-label={`切换预览文件，当前为 ${item.name}`}
@@ -866,7 +863,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                     type="button"
                     className={btnPrimary}
                     disabled={editSaving || !hasDirtyChanges}
-                    title="保存修改并直接写回原文件 (Ctrl+S)"
+                    title="保存 (Ctrl+S)"
                     onClick={() => void saveEdits(false)}
                   >
                     <Icon name="save" size={13} />
@@ -877,7 +874,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                       type="button"
                       className={btnBase}
                       disabled={editSaving}
-                      title="放弃本次未保存修改"
+                      title="放弃修改"
                       onClick={() => setConfirmDiscard(true)}
                     >
                       放弃
@@ -887,7 +884,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                     type="button"
                     className={btnBase}
                     disabled={editSaving}
-                    title="退出编辑，返回只读预览"
+                    title="退出编辑"
                     onClick={requestExitEdit}
                   >
                     完成只读
@@ -898,11 +895,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                   type="button"
                   className={btnBase}
                   disabled={loading || editLoading}
-                  title={
-                    isCsv
-                      ? '进入 CSV 编辑模式（可双击单元格或源码编辑并直接保存回原文件）'
-                      : '进入编辑模式（修改直接保存回原路径，不生成副本）'
-                  }
+                  title={isCsv ? '编辑 CSV' : '编辑'}
                   onClick={() => void enterEditMode(isCsv ? 'csv-table' : 'text')}
                 >
                   <Icon name="edit" size={13} />
@@ -913,7 +906,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <button
                 type="button"
                 className={`${btnBase} ql-btn-muted opacity-75`}
-                title="该复杂格式仅支持只读预览，点击查看编辑说明"
+                title="只读预览"
                 onClick={() => setReadonlyGuideVisible((v) => !v)}
               >
                 <Icon name="edit" size={13} />
@@ -925,7 +918,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <button
                 type="button"
                 className={!isEditing ? btnPrimary : btnBase}
-                title="用系统默认程序打开此文件"
+                title="系统打开"
                 onClick={() => onOpenSystem?.()}
               >
                 <Icon name="external" size={13} />
@@ -936,7 +929,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <button
                 type="button"
                 className={btnBase}
-                title="打开所在文件夹"
+                title="打开所在位置"
                 onClick={() => onReveal?.()}
               >
                 <Icon name="folder" size={13} />
@@ -947,7 +940,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <button
                 type="button"
                 className={`${iconBtn} ql-close-btn hover:bg-danger-weak hover:text-danger`}
-                title="关闭预览 (Esc)"
+                title="关闭 (Esc)"
                 aria-label="关闭快速预览"
                 onClick={() => onClose?.()}
               >
@@ -965,7 +958,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
           >
             <span className="ql-notice-pill inline-flex items-center gap-1.5 min-w-0 font-medium">
               <Icon name="info" size={12} />
-              <span className="truncate">当前文件有未保存修改：</span>
+              <span className="truncate">未保存修改</span>
             </span>
             <div className="ql-banner-actions flex-none inline-flex items-center gap-1.5">
               <button
@@ -1002,7 +995,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
             <span className="ql-notice-pill inline-flex items-center gap-1.5 min-w-0 font-medium">
               <Icon name="info" size={12} />
               <span className="truncate">
-                {editError || '文件已被其他窗口或外部程序修改，请选择处理方式：'}
+                {editError || '文件已被外部修改'}
               </span>
             </span>
             <div className="ql-banner-actions flex-none inline-flex items-center gap-1.5">
@@ -1042,9 +1035,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
           >
             <span className="ql-notice-pill inline-flex items-center gap-1.5 min-w-0 font-medium">
               <Icon name="info" size={12} />
-              <span className="truncate">
-                该复杂格式为防丢失样式/公式，暂仅支持只读预览，可点「系统打开」用原生应用编辑。
-              </span>
+              <span className="truncate">只读预览</span>
             </span>
             <div className="ql-banner-actions flex-none inline-flex items-center gap-1.5">
               {item.available && (
@@ -1092,7 +1083,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
             </button>
           </div>
         ) : copiedTip || showNoticePill ? (
-          <div className="ql-banner-row flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-line bg-surface-2/80 text-xs">
+          <div className="ql-banner-row flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-line bg-[var(--glass-chip-bg)] text-xs">
             {showNoticePill && (
               <span className="ql-notice-pill inline-flex items-center gap-1.5 text-ink-2">
                 <Icon name="info" size={12} />
@@ -1127,10 +1118,10 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               />
               <p className="m-0">
                 {editLoading
-                  ? '正在读取完整文本…'
+                  ? '正在读取文本…'
                   : docxLoading
-                    ? '正在解析 Word 文档排版…'
-                    : '正在读取文件内容…'}
+                    ? '正在解析 Word 文档…'
+                    : '正在读取文件…'}
               </p>
             </div>
           ) : error || docxError ? (
@@ -1146,7 +1137,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 </button>
                 {item.available && (
                   <button type="button" className={readerBtnPrimary} onClick={() => onOpenSystem?.()}>
-                    用系统默认程序打开
+                    系统打开
                   </button>
                 )}
               </div>
@@ -1156,7 +1147,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
                 <span className="ql-subbar-label font-medium truncate">
                   {isCsv ? 'CSV 源码编辑' : isMarkdown ? 'Markdown 编辑' : '纯文本编辑'} ·{' '}
-                  {editorLineCount} 行 · 直接保存回原路径
+                  {editorLineCount} 行
                 </span>
                 <div className="ql-subbar-tools flex-none inline-flex items-center gap-1.5">
                   {isCsv && !activeSheet?.truncated && (
@@ -1188,7 +1179,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
             preview.kind === 'pdf' ? (
               <div className="ql-pdf-wrap flex-1 min-h-0 flex flex-col">
                 <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
-                  <span className="ql-subbar-label font-medium">PDF 文档阅读（只读）</span>
+                  <span className="ql-subbar-label font-medium">PDF 文档</span>
                   <div className="ql-subbar-tools inline-flex items-center gap-1">
                     <button
                       type="button"
@@ -1226,7 +1217,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                   </div>
                 ) : (
                   <div className="ql-empty-state flex-1 flex items-center justify-center p-6 text-sm text-[var(--ql-text-2)]">
-                    <p className="m-0">未能加载 PDF 数据流，请点击「系统打开」查看。</p>
+                    <p className="m-0">未能加载 PDF 数据流</p>
                   </div>
                 )}
               </div>
@@ -1319,13 +1310,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                                   <td
                                     key={cIdx}
                                     className={cellClasses}
-                                    title={
-                                      isCsv
-                                        ? `${cell}（单击复制，双击编辑）`
-                                        : cell
-                                          ? `${cell}（单击复制）`
-                                          : ''
-                                    }
+                                    title={cell}
                                     onClick={() => void copyCell(cell)}
                                     onDoubleClick={(e) => {
                                       e.stopPropagation()
@@ -1374,12 +1359,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                   <div className="ql-sheet-foot flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-t border-[var(--ql-line)] bg-[var(--ql-surface)] text-2xs text-[var(--ql-text-3)]">
                     <span className="tabular-nums">
                       共 {activeSheet.totalRows} 行 × {activeSheet.totalCols} 列
-                      {activeSheet.truncated ? '（已按预览上限截断）' : ''}
-                    </span>
-                    <span className="truncate">
-                      {isCsv
-                        ? '单击复制 · 双击单元格可直接编辑，Ctrl+S 保存回原文件'
-                        : '只读预览（防丢失样式/公式）· 单击单元格复制'}
+                      {activeSheet.truncated ? '（已截断）' : ''}
                     </span>
                   </div>
                 )}
@@ -1387,10 +1367,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
             ) : preview.kind === 'docx' ? (
               <div className="ql-doc-wrap flex-1 min-h-0 flex flex-col">
                 <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
-                  <span className="ql-subbar-label font-medium">Word 文档阅读模式（只读保护）</span>
-                  <span className="ql-subbar-hint text-[var(--ql-text-3)] truncate">
-                    防丢失样式与批注，如需编辑请点「系统打开」
-                  </span>
+                  <span className="ql-subbar-label font-medium">Word 文档</span>
                 </div>
                 {docxHtml ? (
                   <article
@@ -1401,17 +1378,14 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                   />
                 ) : (
                   <div className="ql-empty-state flex-1 flex items-center justify-center p-6 text-sm text-[var(--ql-text-2)]">
-                    <p className="m-0">
-                      {preview.notice ||
-                        '该 Word 文档暂无可提取正文，可点击「系统打开」查看。'}
-                    </p>
+                    <p className="m-0">{preview.notice || '文档正文为空'}</p>
                   </div>
                 )}
               </div>
             ) : preview.kind === 'image' ? (
               <div className="ql-image-wrap flex-1 min-h-0 flex flex-col">
                 <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
-                  <span className="ql-subbar-label font-medium">图片快速预览</span>
+                  <span className="ql-subbar-label font-medium">图片</span>
                   <div className="ql-subbar-tools inline-flex items-center gap-1" role="group" aria-label="图片缩放模式">
                     <button
                       type="button"
@@ -1432,7 +1406,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 {imageFailed ? (
                   <div className="ql-empty-state flex-1 flex flex-col items-center justify-center gap-2.5 p-6 text-center text-[var(--ql-text-2)]">
                     <Icon name="image" size={28} />
-                    <strong className="text-base text-[var(--ql-text)]">图片暂时无法显示</strong>
+                    <strong className="text-base text-[var(--ql-text)]">图片无法显示</strong>
                     <button type="button" className={readerBtn} onClick={() => onRetry?.()}>
                       重新读取
                     </button>
@@ -1563,7 +1537,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 </span>
                 <strong className="text-md text-[var(--ql-text)] max-w-md break-all">{item.name}</strong>
                 <p className="ql-meta-desc m-0 max-w-md text-sm text-[var(--ql-text-2)]">
-                  {preview.notice || '此格式暂不支持内容预览，可用系统默认程序打开查看。'}
+                  {preview.notice || '暂不支持预览'}
                 </p>
                 <dl className="ql-meta-dl m-0 mt-1 w-full max-w-md p-3 rounded-tile bg-[var(--ql-surface)] border border-[var(--ql-line)] text-left text-xs flex flex-col gap-1.5">
                   <div className="flex gap-2">
@@ -1587,12 +1561,12 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                   {!item.isDir && item.available && (
                     <button type="button" className={readerBtnPrimary} onClick={() => onOpenSystem?.()}>
                       <Icon name="external" size={13} />
-                      <span>用系统默认程序打开</span>
+                      <span>系统打开</span>
                     </button>
                   )}
                   <button type="button" className={readerBtn} onClick={() => onReveal?.()}>
                     <Icon name="folder" size={13} />
-                    <span>打开所在位置</span>
+                    <span>所在位置</span>
                   </button>
                 </div>
               </div>
@@ -1600,45 +1574,11 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
           ) : null}
         </div>
 
-        {/* 底部快捷键与路径栏 */}
+        {/* 底部路径栏 */}
         <footer className="ql-footer flex-none flex items-center justify-between gap-3 px-3.5 py-1.5 border-t border-line bg-surface text-xs text-ink-3">
           <span className="ql-path flex-1 min-w-0 font-mono text-2xs truncate select-text" title={item.path}>
             {item.path}
           </span>
-          {!compact && (
-            <span className="ql-kbd-hints flex-none inline-flex items-center gap-1 text-2xs text-ink-3 whitespace-nowrap">
-              {isEditing ? (
-                <>
-                  <kbd className="px-1 py-0.5 rounded border border-line bg-surface-2 font-mono text-2xs text-ink-2">
-                    Ctrl+S
-                  </kbd>{' '}
-                  保存原文件 ·{' '}
-                  <kbd className="px-1 py-0.5 rounded border border-line bg-surface-2 font-mono text-2xs text-ink-2">
-                    Esc
-                  </kbd>{' '}
-                  退出编辑
-                </>
-              ) : (
-                <>
-                  {canStep && (
-                    <>
-                      <kbd className="px-1 py-0.5 rounded border border-line bg-surface-2 font-mono text-2xs text-ink-2">
-                        ←
-                      </kbd>
-                      <kbd className="px-1 py-0.5 rounded border border-line bg-surface-2 font-mono text-2xs text-ink-2">
-                        →
-                      </kbd>{' '}
-                      切换 ·{' '}
-                    </>
-                  )}
-                  <kbd className="px-1 py-0.5 rounded border border-line bg-surface-2 font-mono text-2xs text-ink-2">
-                    Esc
-                  </kbd>{' '}
-                  关闭
-                </>
-              )}
-            </span>
-          )}
         </footer>
       </section>
     )

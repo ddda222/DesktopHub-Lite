@@ -164,12 +164,12 @@ export function SystemStartupUpdatePanel() {
           </div>
         </div>
         {startupError ? (
-          <p className="inline-feedback error my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
+          <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
             {startupError}
           </p>
         ) : startup?.conflict ? (
           <div className="startup-conflict-row" role="status">
-            <p className="inline-feedback my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words">
+            <p className="inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words">
               {startup.configuredEnabled
                 ? `Windows 开机自启当前已开启，但指向另一目录的程序：${startup.configuredPath || '未知路径'}。`
                 : `发现另一目录的自启项（已在系统启动应用/任务管理器中禁用）：${startup.configuredPath || '未知路径'}。`}
@@ -184,11 +184,11 @@ export function SystemStartupUpdatePanel() {
             </button>
           </div>
         ) : startup?.stale ? (
-          <p className="inline-feedback my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
+          <p className="inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
             原自启路径已失效，开启右侧开关即可更新为当前程序。
           </p>
         ) : startup?.systemDisabled ? (
-          <p className="inline-feedback my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
+          <p className="inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
             已在系统「启动应用 / 任务管理器」中被禁用，重新开启右侧开关即可恢复。
           </p>
         ) : null}
@@ -225,7 +225,7 @@ export function SystemStartupUpdatePanel() {
         </div>
         {update ? (
           <p
-            className={`inline-feedback my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm break-words ${update.state === 'error' ? 'error text-danger' : 'text-ink-2'}`}
+            className={`inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm break-words ${update.state === 'error' ? 'error text-danger' : 'text-ink-2'}`}
             role="status"
           >
             当前 {update.current}

@@ -105,21 +105,23 @@
   --line: oklch(90.6% 0.0045 258);
   --line-strong: oklch(86.4% 0.006 258);
 
-  /* 语义强调色 */
-  --accent: oklch(54% 0.195 255);
-  --accent-hover: oklch(48.5% 0.195 255);
-  --accent-ink: oklch(44.5% 0.188 255.6);
-  --accent-weak: oklch(95.2% 0.022 252.9);
-  --accent-text: #ffffff;
+  /* 语义强调色（单浅色主题统一中性墨色，语义色保持克制三色） */
+  --accent: #1c1b19;
+  --accent-hover: #2c2a27;
+  --accent-ink: #1c1b19;
+  --accent-weak: rgb(28 27 25 / 0.065);
+  --accent-ring: rgb(28 27 25 / 0.16);
+  --accent-text: #fbfaf7;
 
-  --danger: oklch(50.5% 0.195 22);
-  --danger-weak: oklch(55% 0.19 24 / 0.11);
-  --danger-text: #ffffff;
-  --warning: oklch(50.5% 0.155 62);
-  --warning-weak: oklch(60% 0.16 68 / 0.12);
-  --success: #0b6e4f;
-  --success-weak: oklch(50.5% 0.115 162 / 0.11);
-  --wechat-brand: #058240;
+  --danger: #b3473f;
+  --danger-weak: rgb(179 71 63 / 0.09);
+  --danger-text: #a13c35;
+  --warning: #9a6b24;
+  --warning-weak: rgb(154 107 36 / 0.1);
+  --success: #3d7a58;
+  --success-weak: rgb(61 122 88 / 0.1);
+  --ok: #3d7a58;
+  --wechat-brand: #3d7a58;
 
   /* 弹层与灵动岛材质 */
   --pop-bg: oklch(96.4% 0.0025 258);
@@ -131,31 +133,34 @@
   --island-rim: oklch(89.2% 0.005 258);
   --island-top-sheen: oklch(100% 0 0 / 0.85);
   --island-surface-grad: linear-gradient(180deg, oklch(100% 0 0 / 0.42) 0%, oklch(100% 0 0 / 0) 60%);
-  --island-hem-a: oklch(62.6% 0.205 254.9 / 0.12);
-  --island-hem-b: oklch(62.6% 0.205 254.9 / 0.36);
+  --island-hem-a: rgba(255, 255, 255, 0.18);
+  --island-hem-b: rgba(255, 255, 255, 0.42);
   --seg-thumb-shadow: 0 0 0 1px oklch(90.4% 0.0045 258), 0 2px 6px #00000008, 0 1px 2px #00000005;
   --switch-knob-shadow: 0 1px 2.5px oklch(0% 0 0 / 0.16);
   --slider-knob-bg: #ffffff;
 
   /* Liquid Glass 材质令牌（统一规范：仅最外层岛体是真玻璃，内层全部为无模糊白色半透明薄片） */
-  --glass-outer-bg: rgba(248, 248, 250, 0.62);
-  --glass-outer-blur: blur(28px) saturate(160%);
-  --glass-outer-border: rgba(255, 255, 255, 0.6);
-  --glass-outer-shadow: 0 16px 40px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
-  --glass-outer-highlight: rgba(255, 255, 255, 0.75);
-  --glass-surface-bg: rgba(255, 255, 255, 0.55);
-  --glass-surface-border: rgba(255, 255, 255, 0.7);
-  --glass-surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --glass-chip-bg: rgba(255, 255, 255, 0.7);
-  --glass-chip-border: rgba(0, 0, 0, 0.06);
-  --glass-selected-bg: rgba(255, 255, 255, 0.95);
-  --glass-selected-border: rgba(0, 0, 0, 0.08);
-  --glass-selected-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  --glass-hover-bg: rgba(255, 255, 255, 0.15);
+  --glass-outer-bg: rgba(250, 250, 252, 0.84);
+  --glass-outer-tint: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(248, 248, 250, 0.18) 42%, rgba(244, 244, 247, 0) 100%);
+  --glass-outer-blur: blur(30px) saturate(150%);
+  --glass-outer-border: rgba(255, 255, 255, 0.72);
+  --glass-outer-shadow: 0 14px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --glass-outer-highlight: rgba(255, 255, 255, 0.85);
+  --glass-surface-bg: rgba(255, 255, 255, 0.6);
+  --glass-surface-border: rgba(255, 255, 255, 0.72);
+  --glass-surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --glass-chip-bg: rgba(255, 255, 255, 0.74);
+  --glass-chip-border: rgba(20, 20, 22, 0.06);
+  --glass-chip-hover-bg: rgba(255, 255, 255, 0.92);
+  --glass-chip-hover-shadow: 0 1px 3px rgba(20, 20, 22, 0.08);
+  --glass-selected-bg: #ffffff;
+  --glass-selected-border: rgba(20, 20, 22, 0.1);
+  --glass-selected-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --glass-hover-bg: rgba(255, 255, 255, 0.55);
   --glass-text-1: rgba(20, 20, 22, 0.92);
-  --glass-text-2: rgba(20, 20, 22, 0.6);
-  --glass-text-3: rgba(20, 20, 22, 0.38);
-  --glass-focus-ring: 0 0 0 2px rgba(20, 20, 22, 0.18);
+  --glass-text-2: rgba(20, 20, 22, 0.68);
+  --glass-text-3: rgba(20, 20, 22, 0.52);
+  --glass-focus-ring: 0 0 0 2px #ffffff, 0 0 0 3px rgba(20, 20, 22, 0.42);
   --glass-radius-panel: 20px;
   --glass-radius-card: 14px;
   --glass-radius-chip: 10px;
@@ -178,4 +183,14 @@
   transition-duration: 0.01ms !important;
   animation-duration: 0.01ms !important;
   animation-delay: 0ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root *,
+  :root *::before,
+  :root *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+  }
 }

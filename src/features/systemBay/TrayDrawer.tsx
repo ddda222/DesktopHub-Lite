@@ -178,8 +178,8 @@ export function TrayDrawer() {
     [
       'sb-ime-opt w-[30px] h-6 inline-flex items-center justify-center border-0 rounded-chip text-[11.5px] font-semibold cursor-pointer transition-[background,color,box-shadow] duration-[180ms] ease-out',
       active
-        ? 'active bg-accent-weak text-accent-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_26%,transparent)]'
-        : 'bg-transparent text-ink-3 hover:text-ink'
+        ? 'active lg-glass-selected text-ink font-semibold'
+        : 'bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink'
     ].join(' ')
 
   const tileBaseCls =
@@ -194,7 +194,8 @@ export function TrayDrawer() {
     >
       <LiquidSurface
         variant="card"
-        className="sb-drawer w-full box-border pt-[13px] px-3.5 pb-3 rounded-[18px] text-ink font-sans overflow-hidden"
+        flat
+        className="sb-drawer w-full box-border pt-[13px] px-3.5 pb-3 rounded-card text-ink font-sans overflow-hidden"
       >
       <div className="sb-head flex justify-between items-start gap-3 pt-px px-px">
         <div className="sb-clock">
@@ -244,7 +245,7 @@ export function TrayDrawer() {
               className={[
                 'sb-more-btn shrink-0 w-6 h-[22px] inline-flex items-center justify-center border-0 rounded-[7px] text-md leading-none cursor-pointer transition-[background,color] duration-[160ms] ease-out',
                 hiddenOpen
-                  ? 'open bg-accent-weak text-accent-ink'
+                  ? 'open lg-glass-selected text-ink font-semibold'
                   : 'bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink'
               ].join(' ')}
               aria-label="隐藏图标"
@@ -303,7 +304,7 @@ export function TrayDrawer() {
           }`}
         >
           <div className="sb-hidden-inner overflow-hidden min-h-0">
-            <div className="sb-hidden-box lg-glass-card p-2 rounded-card">
+            <div className="sb-hidden-box lg-glass-chip p-2 rounded-tile">
               <div className="sb-hidden-head flex justify-between items-center gap-2.5 mb-1.5 px-px text-2xs text-ink-3 tracking-[0.06em]">
                 <span>隐藏图标</span>
                 <span className="tnum tabular-nums">{hiddenItems.length}</span>
@@ -372,11 +373,11 @@ export function TrayDrawer() {
         </div>
 
         {needAccess ? (
-          <div className="sb-inline-row lg-glass-card flex items-center justify-between gap-2 py-2 px-2.5 mb-2.5 rounded-card text-[10.5px] text-ink-3 tracking-[0.01em] whitespace-nowrap">
+          <div className="sb-inline-row lg-glass-chip flex items-center justify-between gap-2 py-2 px-2.5 mb-2.5 rounded-tile text-[10.5px] text-ink-3 tracking-[0.01em] whitespace-nowrap">
             <span className="sb-hint-text min-w-0 truncate">尚未授权读取系统通知</span>
             <button
               type="button"
-              className="sb-inline-action shrink-0 border-0 bg-transparent py-0.5 px-[5px] rounded-[5px] text-[10.5px] font-semibold text-accent-ink cursor-pointer transition-[background] duration-[160ms] ease-out hover:bg-accent-weak"
+              className="sb-inline-action shrink-0 border-0 bg-transparent py-0.5 px-[5px] rounded-[5px] text-[10.5px] font-semibold text-ink cursor-pointer transition-[background] duration-[160ms] ease-out hover:bg-[var(--hover)]"
               onClick={() => void requestNotifyAccess()}
             >
               {accessLabel}
@@ -385,11 +386,11 @@ export function TrayDrawer() {
         ) : null}
 
         {dndHint ? (
-          <div className="sb-inline-row lg-glass-card flex items-center justify-between gap-2 py-2 px-2.5 mb-2.5 rounded-card text-[10.5px] text-ink-3 tracking-[0.01em] whitespace-nowrap">
+          <div className="sb-inline-row lg-glass-chip flex items-center justify-between gap-2 py-2 px-2.5 mb-2.5 rounded-tile text-[10.5px] text-ink-3 tracking-[0.01em] whitespace-nowrap">
             <span className="sb-hint-text min-w-0 truncate">未开勿扰 · 原生横幅仍会弹出</span>
             <button
               type="button"
-              className="sb-inline-action shrink-0 border-0 bg-transparent py-0.5 px-[5px] rounded-[5px] text-[10.5px] font-semibold text-accent-ink cursor-pointer transition-[background] duration-[160ms] ease-out hover:bg-accent-weak"
+              className="sb-inline-action shrink-0 border-0 bg-transparent py-0.5 px-[5px] rounded-[5px] text-[10.5px] font-semibold text-ink cursor-pointer transition-[background] duration-[160ms] ease-out hover:bg-[var(--hover)]"
               onClick={() => openNotifySettings()}
             >
               去开启
@@ -402,7 +403,7 @@ export function TrayDrawer() {
             {notifItems.map((item) => (
               <div
                 key={item.id}
-                className="sb-note lg-glass-card group relative flex items-start gap-2 py-2 px-2.5 rounded-card cursor-pointer transition-[background-color,box-shadow,border-color] duration-[160ms] ease-out hover:border-line-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-[0.99]"
+                className="sb-note lg-glass-chip group relative flex items-start gap-2 py-2 px-2.5 rounded-tile cursor-pointer transition-[background-color,box-shadow,border-color] duration-[160ms] ease-out active:scale-[0.99]"
                 role="button"
                 tabIndex={0}
                 onClick={() => void openNotifyItem(item.id)}
@@ -413,7 +414,7 @@ export function TrayDrawer() {
                   }
                 }}
               >
-                <span className="sb-note-glyph shrink-0 w-6 h-6 rounded-[7px] inline-flex items-center justify-center overflow-hidden bg-accent-weak shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_22%,transparent)] text-accent-ink text-[10.5px] font-semibold">
+                <span className="sb-note-glyph shrink-0 w-6 h-6 rounded-chip inline-flex items-center justify-center overflow-hidden lg-glass-chip text-ink-2 text-[10.5px] font-semibold">
                   {formatTrayGlyph(item.appName || '通知')}
                 </span>
                 <div className="sb-note-body flex-1 min-w-0">

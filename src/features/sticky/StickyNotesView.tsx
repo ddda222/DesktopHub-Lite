@@ -14,6 +14,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent
 } from 'react'
+import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -96,7 +97,8 @@ function formatItemTimestamp(item: StickyNoteItem): string {
 
 function autoSizeTextarea(el: HTMLTextAreaElement): void {
   el.style.height = 'auto'
-  el.style.height = `${Math.max(22, el.scrollHeight)}px`
+  const border = el.offsetHeight - el.clientHeight
+  el.style.height = `${Math.max(22, el.scrollHeight + border)}px`
 }
 
 const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
@@ -349,6 +351,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         setShowArchiveBar(false)
         setShowCycleEditor(false)
         setConfirmDeleteCategory(false)
+        setHistoryQuery('')
+        setConfirmDeleteArchiveId(null)
+        setExpandedArchiveIds(new Set())
+        setExpandedHistoryNoteIds(new Set())
+        setOpenNoteItemIds(new Set())
         if (!standalone && store.activeCategoryId !== id) {
           mutateStore(
             (prev) => ({ ...prev, activeCategoryId: id }),
@@ -358,6 +365,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       },
       [standalone, store.activeCategoryId, mutateStore]
     )
+
+    const switchViewTab = useCallback((tab: 'current' | 'history'): void => {
+      setViewTab(tab)
+      setConfirmDeleteArchiveId(null)
+      setShowArchiveBar(false)
+    }, [])
 
     const startAddCategory = useCallback((): void => {
       cancelAddCategoryGuardRef.current = false
@@ -417,6 +430,24 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         renameCategoryInputRef.current?.focus()
       })
     }, [])
+
+    const beginRenameCategory = useCallback(
+      (id: string): void => {
+        const cat = store.categories.find((c) => c.id === id) ?? activeCategoryRef.current
+        if (!cat) return
+        setSelectedCategoryId(cat.id)
+        setLockedArchiveId(null)
+        setShowArchiveBar(false)
+        setShowCycleEditor(false)
+        setConfirmDeleteCategory(false)
+        setRenamingCategoryId(cat.id)
+        setRenameDraft(cat.name)
+        requestAnimationFrame(() => {
+          renameCategoryInputRef.current?.focus()
+        })
+      },
+      [store.categories]
+    )
 
     const commitRenameCategory = useCallback((): void => {
       const id = renamingCategoryId
@@ -682,6 +713,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     /* ---------- 条目行菜单（⋯ 按钮 + 右键菜单，自适应边界） ---------- */
 
     const [rowMenu, setRowMenu] = useState<StickyRowMenuState | null>(null)
+    const [confirmMenuDelete, setConfirmMenuDelete] = useState(false)
     const rowMenuStateRef = useRef<StickyRowMenuState | null>(null)
     rowMenuStateRef.current = rowMenu
 
@@ -697,6 +729,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
     const closeRowMenu = useCallback((): void => {
       setRowMenu(null)
+      setConfirmMenuDelete(false)
     }, [])
 
     const openRowMenuAt = useCallback(
@@ -707,68 +740,49 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         clientY: number,
         anchorBtn: HTMLElement | null
       ): void => {
-        const wsEl = workspaceRef.current
-        if (!wsEl) return
-        const wsRect = wsEl.getBoundingClientRect()
         const btnRect = anchorBtn?.getBoundingClientRect() ?? null
         const estWidth = 136
         const estHeight = 148
-        const rawLeft = btnRect ? btnRect.right - wsRect.left - estWidth : clientX - wsRect.left + 2
-        const rawTop = btnRect ? btnRect.bottom - wsRect.top + 4 : clientY - wsRect.top + 2
+        const margin = 6
+        const rawLeft = btnRect ? btnRect.right - estWidth : clientX + 2
+        const rawTop = btnRect ? btnRect.bottom + 4 : clientY + 2
 
-        const initialMenu: StickyRowMenuState = {
+        setConfirmMenuDelete(false)
+        setRowMenu({
           itemId: item.id,
           index: idx,
-          left: Math.max(6, Math.min(rawLeft, Math.max(6, wsRect.width - estWidth - 6))),
-          top: Math.max(6, Math.min(rawTop, Math.max(6, wsRect.height - estHeight - 6))),
+          left: Math.max(margin, Math.min(rawLeft, Math.max(margin, window.innerWidth - estWidth - margin))),
+          top: Math.max(margin, Math.min(rawTop, Math.max(margin, window.innerHeight - estHeight - margin))),
           fromButton: Boolean(anchorBtn),
           anchorRect: btnRect,
           clientX,
           clientY
-        }
-        setRowMenu(initialMenu)
+        })
 
         requestAnimationFrame(() => {
           const menuEl = rowMenuRef.current
-          const curWs = workspaceRef.current
-          if (!menuEl || !curWs || !rowMenuStateRef.current) return
-          const curWsRect = curWs.getBoundingClientRect()
+          if (!menuEl || !rowMenuStateRef.current) return
           const menuRect = menuEl.getBoundingClientRect()
-          const paneRect = curWs.closest('.feature-pane')?.getBoundingClientRect() ?? null
           const menuW = menuRect.width || estWidth
           const menuH = menuRect.height || estHeight
+          const vw = window.innerWidth
+          const vh = window.innerHeight
 
-          const preferredLeft = btnRect
-            ? btnRect.right - curWsRect.left - menuW
-            : clientX - curWsRect.left + 2
+          const preferredLeft = btnRect ? btnRect.right - menuW : clientX + 2
           const clampedLeft = Math.max(
-            6,
-            Math.min(preferredLeft, Math.max(6, curWsRect.width - menuW - 6))
+            margin,
+            Math.min(preferredLeft, Math.max(margin, vw - menuW - margin))
           )
 
-          const visibleTop = Math.max(6, (paneRect ? paneRect.top : 0) - curWsRect.top + 6)
-          const visibleBottom =
-            Math.min(
-              curWsRect.bottom,
-              paneRect ? paneRect.bottom : window.innerHeight,
-              window.innerHeight
-            ) -
-            curWsRect.top -
-            6
-
-          const belowTop = btnRect
-            ? btnRect.bottom - curWsRect.top + 4
-            : clientY - curWsRect.top + 2
+          const belowTop = btnRect ? btnRect.bottom + 4 : clientY + 2
           let nextTop = belowTop
-          if (belowTop + menuH > visibleBottom) {
-            const aboveTop = btnRect
-              ? btnRect.top - curWsRect.top - menuH - 4
-              : clientY - curWsRect.top - menuH - 2
-            nextTop = aboveTop >= visibleTop ? aboveTop : Math.max(visibleTop, visibleBottom - menuH)
+          if (belowTop + menuH > vh - margin) {
+            const aboveTop = btnRect ? btnRect.top - menuH - 4 : clientY - menuH - 2
+            nextTop = aboveTop >= margin ? aboveTop : Math.max(margin, vh - margin - menuH)
           }
           const clampedTop = Math.max(
-            visibleTop,
-            Math.min(nextTop, Math.max(visibleTop, visibleBottom - menuH))
+            margin,
+            Math.min(nextTop, Math.max(margin, vh - menuH - margin))
           )
 
           setRowMenu((cur) => (cur ? { ...cur, left: clampedLeft, top: clampedTop } : null))
@@ -844,9 +858,13 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
     const handleMenuRemove = useCallback((): void => {
       if (activeRowMenuIndex < 0) return
+      if (!confirmMenuDelete) {
+        setConfirmMenuDelete(true)
+        return
+      }
       removeItem(activeRowMenuIndex)
       closeRowMenu()
-    }, [activeRowMenuIndex, removeItem, closeRowMenu])
+    }, [activeRowMenuIndex, removeItem, closeRowMenu, confirmMenuDelete])
 
     useEffect(() => {
       closeRowMenu()
@@ -1172,7 +1190,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         const cat = activeCategoryRef.current
         if (!cat) return
         setConfirmDeleteArchiveId(null)
-        await deleteArchive(cat.id, archiveId)
+        const ok = await deleteArchive(cat.id, archiveId)
+        if (!ok) return
+        setExpandedArchiveIds((prev) => {
+          if (!prev.has(archiveId)) return prev
+          const next = new Set(prev)
+          next.delete(archiveId)
+          return next
+        })
         flashBanner('已删除该条历史归档')
       },
       [deleteArchive, flashBanner]
@@ -1220,19 +1245,25 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const ghostIconBtn =
       'ghost-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
     const tinyIconBtn =
-      'tiny-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink focus-visible:outline-none'
+      'tiny-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink'
 
     return (
       <section ref={workspaceRef} className={workspaceClass} aria-label="周期汇报便利贴">
         {lockedArchive ? (
           <>
             <div className="locked-archive-bar flex-none flex items-center justify-between gap-2 pb-2 mb-2 border-b border-line">
-              <div className="locked-meta flex flex-col min-w-0">
-                <strong className="text-sm font-semibold text-ink truncate">
+              <div
+                className="locked-meta flex flex-col min-w-0 gap-0.5"
+                title={`${lockedArchive.rangeLabel} · 归档于 ${formatArchiveTime(lockedArchive.archivedAt)}`}
+              >
+                <strong className="text-sm font-semibold text-ink break-words">
                   {lockedArchive.title}
                 </strong>
-                <span className="tnum text-2xs text-ink-3 tabular-nums truncate">
-                  {lockedArchive.rangeLabel} · 归档于 {formatArchiveTime(lockedArchive.archivedAt)}
+                <span className="tnum text-xs text-ink-2 tabular-nums leading-snug [overflow-wrap:anywhere]">
+                  {lockedArchive.rangeLabel}
+                </span>
+                <span className="tnum text-xs text-ink-2 tabular-nums leading-snug whitespace-nowrap">
+                  归档于 {formatArchiveTime(lockedArchive.archivedAt)}
                 </span>
               </div>
               <div className="locked-ops flex-none inline-flex items-center gap-1.5">
@@ -1258,18 +1289,18 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 return (
                   <li key={item.id} className="history-item-card is-readonly flex flex-col gap-1 py-2 px-1">
                     <div className="history-item-head flex items-baseline gap-1.5 min-w-0">
-                      <span className="history-item-num tnum flex-none text-2xs font-mono text-ink-3 tabular-nums">
+                      <span className="history-item-num tnum flex-none text-2xs text-ink-2 tabular-nums">
                         {idx + 1}.
                       </span>
                       <strong
                         className={`history-item-title flex-1 min-w-0 text-sm font-medium break-words ${
-                          item.done ? 'is-done line-through text-ink-3' : 'text-ink'
+                          item.done ? 'is-done line-through text-ink-2' : 'text-ink'
                         }`}
                       >
                         {item.text || '（空条目）'}
                       </strong>
                       {(item.done || ts) && (
-                        <span className="history-item-meta tnum flex-none inline-flex items-center gap-1 text-2xs text-ink-3 tabular-nums">
+                        <span className="history-item-meta tnum flex-none inline-flex items-center gap-1 text-2xs text-ink-2 tabular-nums">
                           {item.done && (
                             <span className="history-status-pill px-1.5 py-0.5 rounded bg-success-weak text-success text-2xs font-medium">
                               已完成
@@ -1306,13 +1337,13 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         ) : (
           <div
             className={`wb flex-1 min-h-0 min-w-0 ${
-              embedded ? 'grid grid-cols-[152px_minmax(0,1fr)] gap-3' : 'flex flex-col gap-2'
+              embedded ? 'grid grid-cols-[152px_minmax(0,1fr)] gap-0' : 'flex flex-col gap-2'
             }`}
           >
             {/* 灵动岛内嵌视图：左栏控制台 */}
             {embedded && (
               <aside
-                className="wb-rail self-stretch flex flex-col gap-2.5 pr-3 border-r border-line min-w-0"
+                className="wb-rail self-stretch flex flex-col gap-2.5 min-h-0 pr-3 border-r border-line min-w-0"
                 aria-label="便签控制栏"
               >
                 <div className="rail-sec flex flex-col gap-1.5">
@@ -1335,11 +1366,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           }`}
                           aria-selected={active}
                           onClick={() => selectCategory(cat.id)}
-                          onDoubleClick={startRenameCategory}
+                          onDoubleClick={() => beginRenameCategory(cat.id)}
                         >
                           <span className="cat-name truncate">{cat.name}</span>
                           {nonEmpty > 0 && (
-                            <span className="cat-badge tnum text-2xs font-mono text-ink-3 tabular-nums">
+                            <span className="cat-badge tnum text-2xs text-ink-2 tabular-nums">
                               {nonEmpty}
                             </span>
                           )}
@@ -1359,10 +1390,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           ref={addCategoryInputRef}
                           value={newCategoryName}
                           onChange={(e) => setNewCategoryName(e.target.value)}
-                          className="sticky-cat-input lg-glass-input w-full h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3"
+                          className="sticky-cat-input lg-glass-input w-full h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-2"
                           type="text"
                           maxLength={30}
-                          placeholder="类别名…"
+                          placeholder="类别名"
                           onBlur={commitAddCategory}
                           onKeyDown={(e) => {
                             if (e.key === 'Escape') {
@@ -1376,7 +1407,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     ) : (
                       <button
                         type="button"
-                        className="ghost-icon-btn cat-add-btn inline-flex items-center gap-1 h-6 px-2 rounded-chip border border-dashed border-line-strong text-ink-3 text-2xs font-medium transition-colors hover:border-accent hover:text-accent-ink"
+                        className="ghost-icon-btn cat-add-btn inline-flex items-center gap-1 h-6 px-2 rounded-chip border border-dashed border-line-strong text-ink-2 text-xs font-medium transition-colors hover:border-accent hover:text-accent-ink"
                         title="新建自定义便签类别"
                         aria-label="新建便签类别"
                         onClick={startAddCategory}
@@ -1397,30 +1428,30 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <button
                       type="button"
                       role="tab"
-                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-chip text-xs transition-colors focus-visible:outline-none ${
+                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-chip text-xs transition-colors ${
                         viewTab === 'current'
                           ? 'is-active lg-glass-selected text-ink font-semibold'
                           : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
                       }`}
                       aria-selected={viewTab === 'current'}
-                      onClick={() => setViewTab('current')}
+                      onClick={() => switchViewTab('current')}
                     >
                       当前
                     </button>
                     <button
                       type="button"
                       role="tab"
-                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-chip text-xs transition-colors focus-visible:outline-none ${
+                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-chip text-xs transition-colors ${
                         viewTab === 'history'
                           ? 'is-active lg-glass-selected text-ink font-semibold'
                           : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
                       }`}
                       aria-selected={viewTab === 'history'}
-                      onClick={() => setViewTab('history')}
+                      onClick={() => switchViewTab('history')}
                     >
                       <span>历史</span>
                       {activeCategory.archives.length > 0 && (
-                        <span className="seg-count tnum px-1.5 py-0.5 rounded-full bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-3 tabular-nums">
+                        <span className="seg-count tnum px-1.5 py-0.5 rounded-full bg-[var(--glass-chip-bg)] text-2xs text-ink-2 tabular-nums">
                           {activeCategory.archives.length}
                         </span>
                       )}
@@ -1430,7 +1461,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
                 {activeCategory && cycleStatus && (
                   <LiquidSurface flat variant="card" className="rail-card mt-auto flex flex-col gap-1.5 p-2 rounded-tile">
-                    <div className="meta-info flex items-center gap-1.5 min-w-0 text-2xs text-ink-3">
+                    <div className="meta-info flex items-center gap-1.5 min-w-0 text-xs text-ink-2">
                       <span className="meta-text tnum truncate tabular-nums" title={compactCycleLine}>{shortRangeLabel}</span>
                       {cycleStatus.isOverdue && (
                         <span
@@ -1515,11 +1546,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           }`}
                           aria-selected={active}
                           onClick={() => selectCategory(cat.id)}
-                          onDoubleClick={startRenameCategory}
+                          onDoubleClick={() => beginRenameCategory(cat.id)}
                         >
                           <span className="cat-name">{cat.name}</span>
                           {nonEmpty > 0 && (
-                            <span className="cat-badge tnum text-2xs font-mono text-ink-3 tabular-nums">
+                            <span className="cat-badge tnum text-2xs text-ink-2 tabular-nums">
                               {nonEmpty}
                             </span>
                           )}
@@ -1539,10 +1570,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           ref={addCategoryInputRef}
                           value={newCategoryName}
                           onChange={(e) => setNewCategoryName(e.target.value)}
-                          className="sticky-cat-input lg-glass-input w-24 h-6 px-2 rounded-chip text-ink text-xs"
+                          className="sticky-cat-input lg-glass-input w-24 h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-2"
                           type="text"
                           maxLength={30}
-                          placeholder="类别名…"
+                          placeholder="类别名"
                           onBlur={commitAddCategory}
                           onKeyDown={(e) => {
                             if (e.key === 'Escape') {
@@ -1582,7 +1613,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                               : 'text-ink-2 hover:text-ink'
                           }`}
                           aria-selected={viewTab === 'current'}
-                          onClick={() => setViewTab('current')}
+                          onClick={() => switchViewTab('current')}
                         >
                           当前
                         </button>
@@ -1595,11 +1626,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                               : 'text-ink-2 hover:text-ink'
                           }`}
                           aria-selected={viewTab === 'history'}
-                          onClick={() => setViewTab('history')}
+                          onClick={() => switchViewTab('history')}
                         >
                           历史
                           {activeCategory.archives.length > 0 && (
-                            <span className="seg-count tnum font-mono tabular-nums">
+                            <span className="seg-count tnum tabular-nums">
                               {activeCategory.archives.length}
                             </span>
                           )}
@@ -1633,7 +1664,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 </div>
 
                 {activeCategory && cycleStatus && (
-                  <div className="head-meta flex items-center justify-between gap-2 text-2xs text-ink-3">
+                  <div className="head-meta flex items-center justify-between gap-2 text-xs text-ink-2">
                     <div className="meta-info flex items-center gap-1.5 min-w-0">
                       <span className="meta-text tnum truncate tabular-nums" title={compactCycleLine}>{shortRangeLabel}</span>
                       {cycleStatus.isOverdue && (
@@ -1685,7 +1716,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               </header>
             )}
 
-            <div className={`wb-main relative flex-1 min-h-0 min-w-0 flex flex-col gap-2${embedded ? ' pt-3' : ''}`}>
+            <div className={`wb-main relative flex-1 min-h-0 min-w-0 flex flex-col gap-2${embedded ? ' pl-3' : ''}`}>
               {/* 类别重命名内联输入 */}
               {renamingCategoryId && activeCategory && (
                 <div className="inline-bar flex items-center gap-1.5 p-1.5 rounded-tile bg-[var(--glass-chip-bg)] border border-line">
@@ -1696,7 +1727,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     className="sticky-rename-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-chip text-ink text-xs"
                     type="text"
                     maxLength={30}
-                    placeholder="输入新类别名称"
+                    placeholder="类别名称"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault()
@@ -1740,7 +1771,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               {showCycleEditor && activeCategory && (
                 <div className="cycle-editor flex flex-col gap-2 p-2.5 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
                   <div className="cycle-row flex items-center justify-between gap-2">
-                    <span className="field-label flex-none text-2xs font-medium text-ink-3">类别</span>
+                    <span className="field-label flex-none text-xs font-medium text-ink-2">类别</span>
                     <div className="cat-manage-ops inline-flex items-center gap-1.5">
                       <button type="button" className={smBtn} onClick={startRenameCategory}>
                         <Icon name="edit" size={11} />
@@ -1778,7 +1809,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   </div>
 
                   <div className="cycle-row flex items-center justify-between gap-2">
-                    <span className="field-label flex-none text-2xs font-medium text-ink-3">周期</span>
+                    <span className="field-label flex-none text-xs font-medium text-ink-2">周期</span>
                     <div className="mode-pills inline-flex items-center gap-1 flex-wrap">
                       {CYCLE_MODE_OPTIONS.map((opt) => (
                         <button
@@ -1799,7 +1830,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
                   {activeCategory.cycle.mode !== 'none' && (
                     <div className="cycle-row flex items-center justify-between gap-2">
-                      <span className="field-label flex-none text-2xs font-medium text-ink-3">
+                      <span className="field-label flex-none text-xs font-medium text-ink-2">
                         归档截止
                       </span>
                       <div className="deadline-inputs inline-flex items-center gap-1.5">
@@ -1830,7 +1861,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
                   {activeCategory.cycle.mode !== 'none' && (
                     <div className="cycle-milestones flex flex-col gap-1.5 pt-1 border-t border-line">
-                      <span className="field-label text-2xs font-medium text-ink-3">会议节点</span>
+                      <span className="field-label text-xs font-medium text-ink-2">会议节点</span>
                       <div className="ms-list flex flex-wrap gap-1">
                         {activeCategory.cycle.milestones.map((ms) => (
                           <span
@@ -1872,10 +1903,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         <input
                           value={newMsLabel}
                           onChange={(e) => setNewMsLabel(e.target.value)}
-                          className="mini-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3"
+                          className="mini-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-2"
                           type="text"
                           maxLength={12}
-                          placeholder="如：小会 / 大会"
+                          placeholder="节点名称"
                         />
                         <button type="submit" className={smBtn}>
                           添加
@@ -1887,15 +1918,15 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               )}
 
               {/* 内联归档确认条 */}
-              {showArchiveBar && (
+              {showArchiveBar && viewTab === 'current' && (
                 <div className="archive-bar lg-glass-card flex flex-col gap-2 p-2.5 rounded-card">
                   <input
                     value={archiveTitleDraft}
                     onChange={(e) => setArchiveTitleDraft(e.target.value)}
-                    className="archive-title-input lg-glass-input w-full h-7 px-2.5 rounded-chip text-ink text-xs placeholder:text-ink-3"
+                    className="archive-title-input lg-glass-input w-full h-7 px-2.5 rounded-chip text-ink text-xs placeholder:text-ink-2"
                     type="text"
                     maxLength={60}
-                    placeholder="归档标题（如：第 49 周汇报）"
+                    placeholder="归档标题"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault()
@@ -1950,15 +1981,17 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 主体 */}
               {!activeCategory && loading ? (
-                <p className="empty-msg m-0 py-8 text-center text-xs text-ink-3">读取中…</p>
+                <p className="empty-msg m-0 py-8 text-center text-xs text-ink-2">读取中…</p>
               ) : activeCategory && viewTab === 'current' ? (
                 <div
-                  className="items-stage scroll-y flex-1 min-h-0 max-h-[268px] overflow-y-auto overflow-x-hidden flex flex-col gap-1.5 pr-0.5"
+                  className={`items-stage scroll-y flex-1 min-h-0 ${
+                    embedded ? 'max-h-[268px]' : ''
+                  } overflow-y-auto overflow-x-hidden flex flex-col gap-1.5 pr-0.5 pb-2`}
                   onScroll={closeRowMenu}
                 >
                   <div className="items-card flex flex-col">
                     {loading && !activeCategory.items.length ? (
-                      <p className="empty-msg m-0 py-6 text-center text-xs text-ink-3">读取中…</p>
+                      <p className="empty-msg m-0 py-6 text-center text-xs text-ink-2">读取中…</p>
                     ) : (
                       <ol
                         ref={numberedListRef}
@@ -1968,7 +2001,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           const rowClass = [
                             'note-row group relative flex flex-col py-1.5 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]',
                             item.done ? 'is-done' : '',
-                            draggingItemIdx === idx ? 'is-dragging opacity-45 bg-white/50' : '',
+                            draggingItemIdx === idx ? 'is-dragging opacity-45 bg-[var(--glass-chip-bg)]' : '',
                             dragOverIdx === idx && dragInsertPos === 'before'
                               ? 'is-drop-before'
                               : '',
@@ -1987,7 +2020,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                               <div className="note-line flex items-start gap-1.5 min-w-0">
                                 <button
                                   type="button"
-                                  className="drag-handle flex-none inline-flex items-center justify-center w-4 h-5 mt-0.5 rounded text-ink-3/60 opacity-40 cursor-grab transition-opacity group-hover:opacity-100 hover:text-ink disabled:opacity-20 disabled:cursor-default"
+                                  className="drag-handle flex-none inline-flex items-center justify-center w-4 h-5 mt-0.5 rounded text-ink-2 opacity-70 cursor-grab transition-opacity touch-none select-none group-hover:opacity-100 hover:text-ink focus-visible:opacity-100 disabled:opacity-40 disabled:cursor-default"
                                   disabled={activeCategory.items.length <= 1}
                                   aria-label="拖拽排序"
                                   onPointerDown={(e) => onDragHandlePointerDown(e, idx)}
@@ -1998,7 +2031,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                 >
                                   <Icon name="grip" size={12} />
                                 </button>
-                                <span className="item-index tnum flex-none w-4 pt-0.5 text-right font-mono text-2xs text-ink-3 tabular-nums select-none">
+                                <span className="item-index tnum flex-none w-4 pt-0.5 text-right text-2xs text-ink-2 tabular-nums select-none">
                                   {idx + 1}
                                 </span>
                                 <input
@@ -2012,20 +2045,20 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   ref={(el) => bindItemRef(item.id, el)}
                                   value={item.text}
                                   rows={1}
-                                  className={`item-input flex-1 min-w-0 py-0.5 bg-transparent border-0 resize-none text-sm leading-[1.45] placeholder:text-ink-3 focus:outline-none overflow-hidden ${
-                                    item.done ? 'line-through text-ink-3' : 'text-ink'
+                                  className={`item-input lg-glass-input flex-1 min-w-0 py-0.5 px-1.5 rounded-chip resize-none text-sm leading-[1.45] placeholder:text-ink-2 overflow-hidden ${
+                                    item.done ? 'line-through text-ink-2' : 'text-ink'
                                   }`}
-                                  placeholder="记一条进展…"
+                                  placeholder="条目内容"
                                   onChange={(e) => onItemInput(item.id, e)}
                                   onKeyDown={(e) => onItemKeydown(e, idx, item)}
                                   onBlur={() => void persistNow()}
                                 />
                                 <button
                                   type="button"
-                                  className={`row-more-btn flex-none inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-3 transition-all hover:bg-[var(--hover)] hover:text-ink focus-visible:opacity-100 ${
+                                  className={`row-more-btn flex-none inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-all hover:bg-[var(--hover)] hover:text-ink focus-visible:opacity-100 ${
                                     rowMenu?.itemId === item.id
                                       ? 'is-open opacity-100 bg-[var(--hover)] text-ink'
-                                      : 'opacity-40 group-hover:opacity-100 group-focus-within:opacity-100'
+                                      : 'opacity-70 group-hover:opacity-100 group-focus-within:opacity-100'
                                   }`}
                                   aria-label="更多操作"
                                   aria-haspopup="menu"
@@ -2042,8 +2075,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     ref={(el) => bindRemarkRef(item.id, el)}
                                     value={item.note}
                                     rows={1}
-                                    className="remark-input w-full py-0.5 px-2 rounded bg-[var(--glass-chip-bg)]/70 border border-transparent text-xs leading-relaxed text-ink-2 placeholder:text-ink-3 resize-none focus:outline-none focus:border-line-strong overflow-hidden"
-                                    placeholder="添加备注…"
+                                    className="remark-input lg-glass-input w-full py-0.5 px-2 rounded-chip text-xs leading-relaxed text-ink-2 placeholder:text-ink-2 resize-none overflow-hidden"
+                                    placeholder="备注"
                                     onChange={(e) => onItemNoteInput(item.id, e)}
                                     onBlur={() => void persistNow()}
                                   />
@@ -2057,7 +2090,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   </div>
 
                   <form
-                    className="addrow flex items-center gap-2 px-2 py-1.5 rounded-tile bg-[var(--glass-chip-bg)]/65 border border-transparent text-ink-3 focus-within:border-line-strong focus-within:bg-surface-2 transition-colors"
+                    className="addrow lg-glass-input flex items-center gap-2 px-2 py-1.5 rounded-tile text-ink-2"
                     onSubmit={commitQuickAdd}
                   >
                     <Icon name="plus" size={13} />
@@ -2065,9 +2098,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       ref={quickAddInputRef}
                       value={quickAddDraft}
                       onChange={(e) => setQuickAddDraft(e.target.value)}
-                      className="addin flex-1 min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
+                      className="addin flex-1 min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
                       type="text"
-                      placeholder="新建条目，回车添加"
+                      placeholder="新建条目"
                       aria-label="新建条目"
                       onKeyDown={onQuickAddKeydown}
                     />
@@ -2076,43 +2109,57 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               ) : activeCategory && viewTab === 'history' ? (
                 <div className="history-stage flex-1 min-h-0 flex flex-col gap-2">
                   {activeCategory.archives.length > 0 && (
-                    <label className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-3 transition-shadow">
+                    <label className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-2 transition-shadow">
                       <Icon name="search" size={12} />
                       <input
                         value={historyQuery}
                         onChange={(e) => setHistoryQuery(e.target.value)}
                         type="search"
-                        placeholder="搜索往期记录…"
-                        className="w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
+                        placeholder="搜索归档"
+                        className="w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
                       />
                     </label>
                   )}
 
                   {!activeCategory.archives.length ? (
-                    <p className="empty-msg m-0 py-8 text-center text-xs text-ink-3">暂无历史归档</p>
+                    <p className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">暂无归档</p>
                   ) : !filteredArchives.length ? (
-                    <p className="empty-msg m-0 py-8 text-center text-xs text-ink-3">没有匹配的记录</p>
+                    <p className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">无匹配归档</p>
                   ) : (
-                    <ul className="archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 max-h-[240px] overflow-y-auto flex flex-col border-t border-line">
+                    <ul className={`archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 ${
+                      embedded ? 'max-h-[240px]' : ''
+                    } overflow-y-auto flex flex-col border-t border-line pb-2`}>
                       {filteredArchives.map((arc) => (
                         <li
                           key={arc.id}
                           className="archive-card flex flex-col border-b border-line"
                         >
-                          <div
-                            className="archive-head flex items-center justify-between gap-2 py-2 px-1.5 cursor-pointer transition-colors hover:bg-[var(--hover)]"
-                            onClick={() => toggleArchiveExpand(arc.id)}
-                          >
-                            <div className="archive-meta flex-1 min-w-0 flex flex-col gap-0.5">
-                              <strong className="text-sm font-medium text-ink truncate">
-                                {arc.title}
-                              </strong>
-                              <span className="tnum text-2xs text-ink-3 tabular-nums">
-                                {arc.items.length} 条 · {formatArchiveTime(arc.archivedAt)}
+                          <div className="archive-head flex flex-wrap items-start justify-between gap-x-2 gap-y-1 py-2 px-1.5 transition-colors hover:bg-[var(--hover)]">
+                            <button
+                              type="button"
+                              className="archive-toggle flex-1 min-w-[140px] flex items-start gap-1.5 text-left bg-transparent border-0 p-0 cursor-pointer"
+                              aria-expanded={expandedArchiveIds.has(arc.id)}
+                              onClick={() => toggleArchiveExpand(arc.id)}
+                            >
+                              <Icon
+                                name={expandedArchiveIds.has(arc.id) ? 'chevron-down' : 'chevron-right'}
+                                size={12}
+                                className="flex-none mt-0.5 text-ink-2"
+                              />
+                              <span className="archive-meta flex-1 min-w-0 flex flex-col gap-0.5">
+                                <strong className="text-sm font-medium text-ink break-words">
+                                  {arc.title}
+                                </strong>
+                                <span
+                                  className="tnum text-xs text-ink-2 tabular-nums whitespace-nowrap"
+                                  title={`${arc.items.length} 条 · ${formatArchiveTime(arc.archivedAt)}`}
+                                >
+                                  {arc.items.length} 条 · {formatArchiveTime(arc.archivedAt)}
+                                </span>
                               </span>
-                            </div>
+                            </button>
                             <div
-                              className="archive-ops flex-none inline-flex items-center gap-1"
+                              className="archive-ops flex-none ml-auto flex flex-wrap justify-end items-center gap-1"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <button
@@ -2175,18 +2222,18 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     className="history-item-card flex flex-col gap-0.5 py-1"
                                   >
                                     <div className="history-item-head flex items-baseline gap-1.5 min-w-0">
-                                      <span className="history-item-num tnum flex-none text-2xs font-mono text-ink-3 tabular-nums">
+                                      <span className="history-item-num tnum flex-none text-2xs text-ink-2 tabular-nums">
                                         {i + 1}.
                                       </span>
                                       <strong
                                         className={`history-item-title flex-1 min-w-0 text-xs font-medium break-words ${
-                                          item.done ? 'is-done line-through text-ink-3' : 'text-ink'
+                                          item.done ? 'is-done line-through text-ink-2' : 'text-ink'
                                         }`}
                                       >
                                         {item.text || '（空条目）'}
                                       </strong>
                                       {(item.done || ts) && (
-                                        <span className="history-item-meta tnum flex-none inline-flex items-center gap-1 text-2xs text-ink-3 tabular-nums">
+                                        <span className="history-item-meta tnum flex-none max-w-[55%] flex-wrap justify-end inline-flex items-center gap-1 text-2xs text-ink-2 tabular-nums">
                                           {item.done && (
                                             <span className="history-status-pill px-1 py-0.5 rounded bg-success-weak text-success text-2xs font-medium">
                                               已完成
@@ -2227,68 +2274,76 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 </div>
               ) : null}
 
-              {/* 轻量行浮层菜单 */}
-              {rowMenu && activeRowMenuItem && activeCategory && (
-                <div
-                  ref={rowMenuRef}
-                  className="row-ctx-menu fixed z-50 min-w-[128px] p-1 rounded-pop bg-surface-2 border border-line shadow-pop flex flex-col gap-0.5"
-                  role="menu"
-                  aria-label="便签条目操作菜单"
-                  style={{ left: `${rowMenu.left}px`, top: `${rowMenu.top}px` }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                  }}
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
-                    onClick={handleMenuToggleRemark}
+              {/* 轻量行浮层菜单（portal 到 body，视口坐标定位） */}
+              {rowMenu &&
+                activeRowMenuItem &&
+                activeCategory &&
+                createPortal(
+                  <div
+                    ref={rowMenuRef}
+                    className="row-ctx-menu fixed z-[80] min-w-[132px] p-1 rounded-pop bg-[var(--pop-bg)] border border-line shadow-[var(--pop-shadow)] flex flex-col gap-0.5"
+                    role="menu"
+                    aria-label="便签条目操作菜单"
+                    style={{ left: `${rowMenu.left}px`, top: `${rowMenu.top}px` }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                    }}
                   >
-                    <Icon name="edit" size={12} />
-                    <span>{getMenuRemarkActionLabel(activeRowMenuItem)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
-                    disabled={activeRowMenuIndex <= 0}
-                    onClick={() => handleMenuMove(-1)}
-                  >
-                    <span className="row-ctx-arrow w-3 text-center text-ink-3" aria-hidden="true">
-                      ↑
-                    </span>
-                    <span>上移</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
-                    disabled={
-                      activeRowMenuIndex < 0 ||
-                      activeRowMenuIndex >= activeCategory.items.length - 1
-                    }
-                    onClick={() => handleMenuMove(1)}
-                  >
-                    <span className="row-ctx-arrow w-3 text-center text-ink-3" aria-hidden="true">
-                      ↓
-                    </span>
-                    <span>下移</span>
-                  </button>
-                  <div className="row-ctx-sep my-0.5 h-px bg-line" aria-hidden="true" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="row-ctx-item is-danger flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-danger transition-colors hover:bg-danger-weak"
-                    onClick={handleMenuRemove}
-                  >
-                    <Icon name="trash" size={12} />
-                    <span>删除</span>
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
+                      onClick={handleMenuToggleRemark}
+                    >
+                      <Icon name="edit" size={12} />
+                      <span>{getMenuRemarkActionLabel(activeRowMenuItem)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
+                      disabled={activeRowMenuIndex <= 0}
+                      onClick={() => handleMenuMove(-1)}
+                    >
+                      <span className="row-ctx-arrow w-3 text-center text-ink-2" aria-hidden="true">
+                        ↑
+                      </span>
+                      <span>上移</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
+                      disabled={
+                        activeRowMenuIndex < 0 ||
+                        activeRowMenuIndex >= activeCategory.items.length - 1
+                      }
+                      onClick={() => handleMenuMove(1)}
+                    >
+                      <span className="row-ctx-arrow w-3 text-center text-ink-2" aria-hidden="true">
+                        ↓
+                      </span>
+                      <span>下移</span>
+                    </button>
+                    <div className="row-ctx-sep my-0.5 h-px bg-line" aria-hidden="true" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`row-ctx-item is-danger flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs transition-colors ${
+                        confirmMenuDelete
+                          ? 'bg-danger-weak text-danger font-semibold'
+                          : 'text-danger hover:bg-danger-weak'
+                      }`}
+                      onClick={handleMenuRemove}
+                    >
+                      <Icon name="trash" size={12} />
+                      <span>{confirmMenuDelete ? '确认删除' : '删除'}</span>
+                    </button>
+                  </div>,
+                  document.body
+                )}
             </div>
           </div>
         )}

@@ -16,6 +16,7 @@ export function HubMotionConfig({ children }: HubMotionConfigProps) {
 
   useEffect(() => {
     gsap.globalTimeline.timeScale(reduced ? 100 : 1)
+    document.documentElement.dataset.reducedMotion = reduced ? '1' : '0'
   }, [reduced])
 
   return <>{children}</>

@@ -212,12 +212,25 @@ export function ThemedSelect({
     [enabledIndices]
   )
 
+  const focusOption = useCallback((index: number) => {
+    const el = menuRef.current?.querySelector<HTMLElement>(`[data-option-index="${index}"]`)
+    el?.focus({ preventScroll: true })
+  }, [])
+
   useEffect(() => {
     if (!open) return
     menuRef.current
       ?.querySelector<HTMLElement>('.themed-option.is-highlighted')
       ?.scrollIntoView({ block: 'nearest' })
   }, [open, highlightedIndex])
+
+  // 打开菜单时把焦点交给当前选中/高亮项，方便键盘直接操作。
+  useEffect(() => {
+    if (!open) return
+    if (highlightedIndex < 0) return
+    focusOption(highlightedIndex)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -286,6 +299,46 @@ export function ThemedSelect({
     }
   }, [close])
 
+  function onMenuKeydown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const enabled = enabledIndices()
+      if (!enabled.length) return
+      const curPos = enabled.indexOf(highlightedIndex)
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      const nextPos = curPos < 0 ? (step > 0 ? 0 : enabled.length - 1) : (curPos + step + enabled.length) % enabled.length
+      const next = enabled[nextPos]!
+      setHighlightedIndex(next)
+      focusOption(next)
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      const enabled = enabledIndices()
+      if (!enabled.length) return
+      const next = event.key === 'Home' ? enabled[0]! : enabled[enabled.length - 1]!
+      setHighlightedIndex(next)
+      focusOption(next)
+      return
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      const current = options[highlightedIndex]
+      if (current && !current.disabled) selectOption(current)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      triggerRef.current?.focus({ preventScroll: true })
+      return
+    }
+    if (event.key === 'Tab') {
+      close()
+    }
+  }
+
   function onTriggerKeydown(event: ReactKeyboardEvent<HTMLButtonElement>): void {
     if (disabled) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -337,19 +390,15 @@ export function ThemedSelect({
       ? [
           'is-ghost border border-transparent bg-transparent shadow-none',
           'hover:enabled:border-transparent hover:enabled:bg-[var(--hover)]',
-          'focus-visible:outline-none focus-visible:border-transparent focus-visible:bg-[var(--hover)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]',
+          'focus-visible:outline-none focus-visible:border-transparent focus-visible:bg-[var(--hover)] focus-visible:shadow-[var(--glass-focus-ring)]',
           open
             ? 'is-open border-transparent bg-[var(--hover)] shadow-[inset_0_0_0_1.5px_var(--accent)]'
             : ''
         ].join(' ')
       : [
-          'border bg-well shadow-[var(--well-shadow)]',
-          size === 'default' ? 'border-line-strong' : 'border-line',
-          'hover:enabled:border-ink-3',
-          'focus-visible:outline-none focus-visible:border-accent focus-visible:bg-surface focus-visible:shadow-[0_0_0_2px_var(--accent-weak)]',
-          open
-            ? 'is-open border-accent bg-surface shadow-[0_0_0_2px_var(--accent-weak)]'
-            : ''
+          'lg-glass-chip',
+          'focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]',
+          open ? 'is-open lg-glass-selected text-ink' : ''
         ].join(' ')
 
   const triggerClass = [
@@ -376,6 +425,9 @@ export function ThemedSelect({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={
+          open && highlightedIndex >= 0 ? `${listboxId}-opt-${highlightedIndex}` : undefined
+        }
         onClick={toggle}
         onKeyDown={onTriggerKeydown}
       >
@@ -402,11 +454,12 @@ export function ThemedSelect({
           <div
             id={listboxId}
             ref={menuRef}
-            className={`themed-select-menu scroll-y size-${size} place-${placement} fixed z-[120] flex flex-col gap-1 p-1 overflow-y-auto overflow-x-hidden bg-surface backdrop-blur-[22px] backdrop-saturate-[145%] border border-line-strong rounded-card shadow-[0_14px_36px_rgb(15_23_42/0.16),0_0_0_1px_var(--line)] text-ink font-sans`}
+            className={`themed-select-menu scroll-y size-${size} place-${placement} fixed z-[120] flex flex-col gap-1 p-1 overflow-y-auto overflow-x-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-card shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
             role="listbox"
             aria-label={ariaLabel}
             style={menuStyle}
             onPointerDown={(e) => e.stopPropagation()}
+            onKeyDown={onMenuKeydown}
           >
             {options.map((option, index) => {
               const isSelected = option.value === value
@@ -414,16 +467,19 @@ export function ThemedSelect({
               return (
                 <button
                   key={String(option.value)}
+                  id={`${listboxId}-opt-${index}`}
+                  data-option-index={index}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   className={[
                     'themed-option w-full flex items-center justify-between gap-2 rounded-[calc(var(--r-chip,8px)-1px)] border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color] duration-[var(--dur-fast)] ease-[var(--ease)] disabled:opacity-45 disabled:cursor-not-allowed',
                     size === 'default' ? 'p-2 text-base' : 'px-2 py-1 text-sm',
                     isSelected
-                      ? `is-selected bg-accent-weak text-accent font-semibold${isHighlighted ? ' is-highlighted border-accent-weak' : ''}`
+                      ? 'is-selected lg-glass-selected text-ink font-semibold'
                       : isHighlighted && !option.disabled
                         ? 'is-highlighted bg-[var(--hover)] text-ink'
-                        : 'bg-transparent text-ink-2',
+                        : `bg-transparent text-ink-2${option.disabled ? '' : ' hover:bg-[var(--hover)] hover:text-ink'}`,
                     option.disabled ? 'is-disabled' : ''
                   ]
                     .filter(Boolean)

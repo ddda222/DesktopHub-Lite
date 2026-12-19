@@ -94,19 +94,25 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
 
   const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
   const actionBtnBase =
-    'lg-glass-chip inline-flex items-center justify-center gap-1 min-h-7 px-2 py-1 text-sm rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)]  disabled:cursor-wait'
+    'lg-glass-chip inline-flex items-center justify-center gap-1 min-h-7 px-2 py-1 text-sm rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] disabled:opacity-50 disabled:cursor-wait disabled:pointer-events-none'
 
   return (
-    <section className="mail-panel min-w-0 text-ink" aria-label="最近邮件">
+    <section className="mail-panel min-w-0 text-ink" aria-label="最近邮件" aria-busy={busy}>
       <LiquidSurface flat variant="card" className="mail-heading flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 mb-1.5">
         <h2 className="m-0 text-[13px] font-semibold">最近邮件</h2>
         <span className="lg-glass-chip rounded-full px-2 py-0.5 text-[11px] text-ink-2 tabular-nums">{notices.length} 封</span>
       </LiquidSurface>
-      <div ref={listRef} className="mail-list scroll-y max-h-[340px] overflow-y-auto">
+      <div ref={listRef} className="mail-list scroll-y max-h-[340px] overflow-y-auto pr-1 pb-1">
+        {notices.length === 0 ? (
+          <div className="mail-empty flex flex-col items-center justify-center gap-1.5 py-8 text-ink-2">
+            <Icon name="mail" size={20} className="opacity-70" />
+            <span className="text-xs">暂无邮件</span>
+          </div>
+        ) : (
         <GsapPresence
           group
           tag="div"
-          className="divide-y divide-line"
+          className="flex flex-col gap-1.5"
           initial={reducedMotion ? false : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: 12, scale: 0.97 }}
@@ -117,11 +123,11 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
             return (
               <article
                 key={item.id}
-                className="mail-item lg-glass-card my-1 grid min-w-0 gap-1 rounded-tile px-2.5 py-2 [overflow-wrap:anywhere]"
+                className="mail-item lg-glass-card grid min-w-0 gap-1 rounded-tile px-2.5 py-2 [overflow-wrap:anywhere]"
               >
                 <header className="mail-row-top flex items-center justify-between gap-2">
                   <div className="mail-title-group inline-flex items-center gap-1 min-w-0 flex-1">
-                    <Icon name="mail" size={14} className="mail-row-icon flex-none text-ink-3" />
+                    <Icon name="mail" size={14} className="mail-row-icon flex-none text-ink-2" />
                     <h3
                       className="m-0 text-[13px] leading-[1.35] font-semibold text-ink truncate select-text"
                       title={item.subject || '无主题邮件'}
@@ -130,11 +136,11 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                     </h3>
                   </div>
                   <div className="mail-row-right inline-flex items-center gap-1 flex-none">
-                    <span className="mail-provider-tag lg-glass-chip font-mono text-[11px] tabular-nums text-ink-2 px-1.5 py-px rounded-chip whitespace-nowrap">
+                    <span className="mail-provider-tag lg-glass-chip font-sans font-medium text-[11px] text-ink-2 px-1.5 py-px rounded-chip whitespace-nowrap">
                       {providerName[item.provider]}
                     </span>
                     <button
-                      className="dismiss inline-flex items-center justify-center flex-none min-h-[22px] p-1 text-[11px] text-ink-3 bg-transparent border border-transparent rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink  disabled:cursor-wait"
+                      className="dismiss inline-flex items-center justify-center flex-none min-h-7 min-w-7 px-1.5 text-[11px] text-ink-2 bg-transparent border border-transparent rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink disabled:opacity-50 disabled:cursor-wait disabled:pointer-events-none"
                       type="button"
                       disabled={busy}
                       aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
@@ -158,10 +164,10 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                 {item.code && (
                   <MailPressButton
                     pressPose={buttonTap}
-                    className={`code justify-self-start inline-flex items-center justify-center gap-2 min-h-8 px-2 py-1 text-sm font-medium rounded-chip border transition-[background-color,border-color,color] duration-[var(--dur-fast)]  disabled:cursor-wait ${
+                    className={`code justify-self-start inline-flex items-center justify-center gap-2 min-h-8 px-2 py-1 text-sm font-medium rounded-chip border transition-[background-color,border-color,color] duration-[var(--dur-fast)] disabled:opacity-50 disabled:cursor-wait disabled:pointer-events-none ${
                       codeCopied
                         ? 'copied lg-glass-selected text-ink'
-                        : 'lg-glass-chip text-ink-2 hover:enabled:bg-white/85 hover:enabled:text-ink'
+                        : 'lg-glass-chip text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink'
                     }`}
                     type="button"
                     disabled={busy}
@@ -197,7 +203,7 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                     >
                       <div className="link-target flex-[1_1_10em] min-w-0 text-[13px] select-text">
                         <strong className="font-medium">{link.label}</strong>
-                        <small className="block text-[11px] text-ink-3 tabular-nums">{link.domain}</small>
+                        <small className="block text-[11px] text-ink-2 tabular-nums">{link.domain}</small>
                       </div>
                       <div className="link-actions flex items-center gap-1">
                         <button
@@ -231,6 +237,7 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
             )
           })}
         </GsapPresence>
+        )}
       </div>
       <span className="sr-only" role="status">
         {copied ? (copied.index === undefined ? '验证码已复制' : '链接已复制') : ''}

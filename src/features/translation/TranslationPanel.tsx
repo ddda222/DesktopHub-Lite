@@ -53,9 +53,9 @@ const MAX_CHARS = 5000
 const NEAR_LIMIT = 4500
 
 const TARGET_OVERRIDES: ReadonlyArray<{ value: TranslateDirection; label: string; title: string }> = [
-  { value: 'auto', label: '自动', title: '自动识别语言：任意外语→中文，中文→英文' },
-  { value: 'en-zh', label: '译中文', title: '将任意输入统一翻译为中文' },
-  { value: 'zh-en', label: '译英文', title: '将任意输入统一翻译为英文' }
+  { value: 'auto', label: '自动', title: '自动' },
+  { value: 'en-zh', label: '译中文', title: '译中文' },
+  { value: 'zh-en', label: '译英文', title: '译英文' }
 ]
 
 interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -469,7 +469,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const presenceTransition = reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition
 
   const htabBase =
-    'relative inline-flex items-center gap-1.5 h-6 p-0 border-0 rounded-none bg-transparent text-[13px] whitespace-nowrap cursor-pointer transition-colors duration-150'
+    'relative inline-flex items-center gap-1.5 h-7 px-2.5 rounded-chip text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-150'
   const linkBtnCls =
     'link-btn h-[30px] px-2.5 rounded-[9px] text-ink-2 text-sm font-medium transition-[background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--active)]'
   const iconBtnCls =
@@ -479,14 +479,14 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const pillGhostCls =
     'ghost inline-flex items-center gap-1 h-[30px] px-2.5 border-0 rounded-[9px] bg-transparent text-ink-2 text-sm font-medium whitespace-nowrap transition-[background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--active)]'
   const primaryBtnCls =
-    'primary order-3 inline-flex items-center justify-center gap-2 min-w-0 h-8 px-[18px] border-0 rounded-[9px] bg-accent text-accent-text text-[12.5px] font-semibold transition-[background-color,color,transform] duration-150 hover:enabled:bg-accent-hover active:enabled:bg-accent-hover active:enabled:translate-y-px disabled:bg-[var(--hover)] disabled:text-ink-3 disabled:cursor-not-allowed'
+    'primary inline-flex items-center justify-center gap-2 min-w-0 h-8 px-[18px] border-0 rounded-[9px] bg-accent text-accent-text text-[12.5px] font-semibold transition-[background-color,color,transform] duration-150 hover:enabled:bg-accent-hover active:enabled:bg-accent-hover active:enabled:translate-y-px disabled:bg-[var(--hover)] disabled:text-ink-3 disabled:cursor-not-allowed'
 
   return (
     <section
       className={`panel translation-panel flex flex-col overflow-hidden text-ink text-base ${
         standalone
           ? 'w-[448px] max-h-[520px] bg-[var(--pop-bg)] border border-[var(--pop-border)] rounded-pop shadow-[var(--pop-shadow)]'
-          : 'w-full max-h-[520px]'
+          : 'w-full flex-1 min-h-0'
       }`}
       aria-label={historyOpen ? '翻译与快问历史' : isAskMode ? 'AI 快问面板' : '翻译面板'}
       onKeyDown={onPanelKeydown}
@@ -497,14 +497,18 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         }`}
       >
         <div className="head-left flex-1 flex items-center gap-4 min-w-0">
-          <div className="mode-switch inline-flex items-center gap-4" role="tablist" aria-label="翻译与快问模式切换">
+          <div
+            className="mode-switch lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5"
+            role="tablist"
+            aria-label="翻译与快问模式切换"
+          >
             <button
               type="button"
               role="tab"
               className={`mode-tab ${htabBase} ${
                 !historyOpen && !isAskMode
-                  ? 'is-active text-ink font-semibold'
-                  : 'text-ink-3 font-medium hover:text-ink-2'
+                  ? 'is-active lg-glass-selected text-ink font-semibold'
+                  : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
               }`}
               aria-selected={!historyOpen && !isAskMode}
               onClick={() => {
@@ -522,8 +526,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               role="tab"
               className={`mode-tab ${htabBase} ${
                 !historyOpen && isAskMode
-                  ? 'is-active text-ink font-semibold'
-                  : 'text-ink-3 font-medium hover:text-ink-2'
+                  ? 'is-active lg-glass-selected text-ink font-semibold'
+                  : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
               }`}
               aria-selected={!historyOpen && isAskMode}
               onClick={() => {
@@ -542,8 +546,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             type="button"
             className={`history-toggle-btn ${htabBase} ${
               historyOpen
-                ? 'is-active text-ink font-semibold'
-                : 'text-ink-3 font-medium hover:text-ink-2'
+                ? 'is-active lg-glass-selected text-ink font-semibold'
+                : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
             }`}
             aria-pressed={historyOpen}
             aria-label="翻译与快问历史记录"
@@ -598,6 +602,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
 
       {/* ===================== 历史记录 / 翻译 / 快问视图 ===================== */}
       <GsapPresence
+        className="flex flex-1 min-h-0 flex-col"
         initial={presenceInitial}
         animate={presenceAnimate}
         exit={presenceExit}
@@ -606,8 +611,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         {historyOpen ? (
           <div
             key="history-view"
-            className={`content history-content flex flex-col gap-2.5 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain ${
-              standalone ? 'px-4 py-3' : 'pt-2.5 pb-1'
+            className={`content history-content flex-1 flex flex-col gap-2.5 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain ${
+              standalone ? 'px-4 py-3' : 'pt-3 pb-3'
             }`}
           >
             {detailHistoryItem ? (
@@ -622,7 +627,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     <span>返回列表</span>
                   </button>
                   <div className="history-detail-meta flex-1 min-w-0 inline-flex items-center gap-1.5 overflow-hidden text-[11px] text-ink-3">
-                    <span className="history-mode-tag is-translate flex-none inline-flex items-center px-[5px] py-px rounded-[5px] bg-[var(--active)] text-ink-2 text-[10px] font-semibold leading-[1.4]">
+                    <span className="history-mode-tag is-translate flex-none inline-flex items-center px-[5px] py-px rounded-[5px] lg-glass-chip text-ink-2 text-[10px] font-semibold leading-[1.4]">
                       翻译
                     </span>
                     <span className="history-meta-sep min-w-0 truncate">
@@ -643,7 +648,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   <button
                     type="button"
                     className={`${iconBtnCls} history-del-btn hover:text-danger hover:bg-danger-weak`}
-                    title="删除这条历史记录"
+                    title="删除"
                     aria-label="删除这条历史记录"
                     onClick={() => void onDeleteHistoryEntry(detailHistoryItem.id)}
                   >
@@ -706,7 +711,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     pressPose={pressPose}
                     type="button"
                     className={pillGhostCls}
-                    title="把原文与方向回填到翻译框重新翻译"
+                    title="回填原文重译"
                     onClick={() => onRefillTranslationFromDetail(detailHistoryItem)}
                   >
                     <Icon name="translate" size={13} />
@@ -716,7 +721,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     pressPose={pressPose}
                     type="button"
                     className="primary history-ask-cta inline-flex items-center justify-center gap-1.5 h-[30px] px-3.5 border-0 rounded-[9px] bg-accent text-accent-text text-sm font-semibold transition-[background-color,color,transform] duration-150 hover:bg-accent-hover"
-                    title="把原文和译文带入快问作为首轮上下文继续追问"
+                    title="转快问追问"
                     onClick={() => onAskFollowUpFromDetail(detailHistoryItem)}
                   >
                     <Icon name="sparkles" size={13} />
@@ -741,10 +746,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           key={filterKey}
                           type="button"
                           role="tab"
-                          className={`chip h-[30px] px-2.5 border-0 rounded-tile text-[12.2px] cursor-pointer transition-[background-color,color] duration-150 ${
+                          className={`chip h-[30px] px-2.5 rounded-tile text-[12.2px] font-medium cursor-pointer transition-[background-color,color] duration-150 ${
                             isOn
-                              ? 'is-on bg-[var(--active)] text-ink font-semibold'
-                              : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
+                              ? 'is-on lg-glass-selected text-ink font-semibold'
+                              : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
                           }`}
                           aria-selected={isOn}
                           onClick={() => setHistoryFilter(filterKey)}
@@ -763,9 +768,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           ? 'is-confirm text-danger bg-danger-weak font-semibold'
                           : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
                       }`}
-                      title={
-                        confirmClearHistory ? '再次点击确认清空全部历史记录' : '清空全部历史记录'
-                      }
+                      title={confirmClearHistory ? '再次点击确认' : '清空历史'}
                       onClick={() => void onClearAllHistory()}
                     >
                       {confirmClearHistory ? '确认清空?' : '清空历史'}
@@ -776,11 +779,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 <div className="search history-search lg-glass-input flex items-center gap-1.5 h-9 px-2.5 rounded-card text-ink-3 focus-within:text-ink">
                   <Icon name="search" size={13} />
                   <input
-                    className="flex-1 min-w-0 border-0 bg-transparent text-ink text-sm outline-none placeholder:text-ink-3"
+                    className="flex-1 min-w-0 border-0 bg-transparent text-ink text-sm placeholder:text-ink-3"
                     value={historyQuery}
                     type="search"
-                    placeholder="搜索原文、译文或快问内容…"
-                    aria-label="搜索翻译与快问历史"
+                    placeholder="搜索历史…"
+                    aria-label="搜索历史"
                     spellCheck={false}
                     onChange={(e) => setHistoryQuery(e.target.value)}
                   />
@@ -797,18 +800,25 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 </div>
 
                 {filteredHistoryItems.length === 0 ? (
-                  <div className="history-empty lg-glass-card flex flex-col items-center justify-center gap-1 px-4 py-7 rounded-pop text-center">
+                  <div className="history-empty lg-glass-card flex flex-col items-center justify-center gap-2 px-4 py-7 rounded-pop text-center">
                     <span className="history-empty-title text-sm font-semibold text-ink">
                       {historyItems.length === 0 ? '暂无翻译或快问历史' : '没有匹配的记录'}
                     </span>
-                    <span className="history-empty-desc max-w-[280px] text-xs leading-[1.5] text-ink-3">
-                      {historyItems.length === 0
-                        ? '完成一次翻译或 AI 快问后会自动保存到这里，支持查看详情与继续追问。'
-                        : '换个关键词或切换筛选类型试试。'}
-                    </span>
+                    {historyItems.length > 0 && (
+                      <button
+                        type="button"
+                        className={`${pillGhostCls} history-empty-reset`}
+                        onClick={() => {
+                          setHistoryFilter('all')
+                          setHistoryQuery('')
+                        }}
+                      >
+                        清空筛选
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  <div className="history-list scroll-y flex flex-col gap-2 max-h-[292px] overflow-y-auto overflow-x-hidden pr-0.5">
+                  <div className="history-list scroll-y flex-1 flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5">
                     {filteredHistoryItems.map((item) => (
                       <article
                         key={item.id}
@@ -818,6 +828,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                         aria-label={`${item.mode === 'ask' ? '快问记录' : '翻译记录'}：${item.title}`}
                         onClick={() => onSelectHistoryItem(item)}
                         onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault()
                             onSelectHistoryItem(item)
@@ -829,7 +840,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                             className={`history-mode-tag flex-none inline-flex items-center px-[5px] py-px rounded-[5px] text-[10px] font-semibold leading-[1.4] ${
                               item.mode === 'ask'
                                 ? 'is-ask bg-success-weak text-success'
-                                : 'is-translate bg-[var(--active)] text-ink-2'
+                                : 'is-translate lg-glass-chip text-ink-2'
                             }`}
                           >
                             {item.mode === 'ask' ? `快问 · ${askTurnCount(item)}轮` : '翻译'}
@@ -846,12 +857,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           <button
                             type="button"
                             className="icon-btn history-item-del flex-none w-[22px] h-[22px] grid place-items-center rounded-chip text-ink-2 opacity-70 group-hover:opacity-100 transition-[opacity,background-color,color] duration-[var(--dur-fast)] hover:text-danger hover:bg-danger-weak"
-                            title="删除该条记录"
+                            title="删除"
                             aria-label="删除该条记录"
                             onClick={(e) => {
                               e.stopPropagation()
                               void onDeleteHistoryEntry(item.id)
                             }}
+                            onKeyDown={(e) => e.stopPropagation()}
                           >
                             <Icon name="trash" size={12} />
                           </button>
@@ -869,11 +881,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         ) : !isAskMode ? (
           <div
             key="translate-view"
-            className={`content translate-content grid gap-2.5 content-start min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain ${
-              standalone ? 'px-4 py-3' : 'pt-2.5 pb-1'
-            } ${status !== 'idle' ? 'has-result grid-cols-2 items-stretch' : 'grid-cols-1'}`}
+            className={`content translate-content flex-1 grid gap-2.5 min-h-0 overflow-hidden grid-rows-[auto_minmax(0,1fr)_auto] ${
+              standalone ? 'px-4 py-3' : 'pt-2.5 pb-2.5'
+            } ${status !== 'idle' ? 'has-result grid-cols-2' : 'grid-cols-1'}`}
           >
-            <div className="top-bar col-span-full flex items-center justify-between gap-2.5 min-h-[30px] min-w-0">
+            <div className="top-bar col-span-full row-start-1 flex items-center justify-between gap-2.5 min-h-[30px] min-w-0">
               <div
                 className="languages target-pills flex-none inline-flex items-center gap-1"
                 role="radiogroup"
@@ -884,10 +896,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     key={opt.value}
                     type="button"
                     role="radio"
-                    className={`target-pill h-[30px] px-2.5 border-0 rounded-tile text-[12.2px] cursor-pointer transition-[background-color,color] duration-150 ${
+                    className={`target-pill h-[30px] px-2.5 rounded-tile text-[12.2px] cursor-pointer transition-[background-color,color] duration-150 ${
                       direction === opt.value
-                        ? 'is-active bg-[var(--active)] text-ink font-semibold'
-                        : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
+                        ? 'is-active lg-glass-selected text-ink font-semibold'
+                        : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
                     }`}
                     aria-checked={direction === opt.value}
                     title={opt.title}
@@ -903,7 +915,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   <button
                     className={linkBtnCls}
                     type="button"
-                    title="将最近一条文本剪贴板填入原文框（仍需手动提交）"
+                    title="填入剪贴板"
                     onClick={fillFromLatestClip}
                   >
                     填入剪贴板
@@ -918,14 +930,14 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             </div>
 
             {/* 原文输入 */}
-            <div className="source lg-glass-input col-start-1 flex flex-col gap-1.5 min-w-0 min-h-[144px] px-3 py-2.5 rounded-card">
+            <div className="source lg-glass-input col-start-1 row-start-2 flex flex-col gap-1.5 min-w-0 min-h-[120px] px-3 py-2.5 rounded-card">
               <span className="tr-label flex items-center gap-1.5 m-0 text-ink-3 text-[11px] font-semibold tracking-[0.02em] leading-[1.2]">
                 原文
               </span>
               <div className="field relative flex-1 flex flex-col">
                 <textarea
                   ref={sourceTextareaRef}
-                  className="textarea flex-1 block w-full h-[92px] min-h-[76px] pt-2 px-2.5 pb-6 border-0 rounded-chip bg-transparent shadow-none text-ink font-sans text-[12.4px] leading-[1.6] resize-none outline-none placeholder:text-ink-3 transition-shadow duration-150"
+                  className="textarea flex-1 block w-full min-h-[84px] pt-2 px-2.5 pb-6 border-0 rounded-chip bg-transparent shadow-none text-ink font-sans text-[12.4px] leading-[1.6] resize-none placeholder:text-ink-3 transition-shadow duration-150"
                   value={source}
                   rows={3}
                   placeholder="输入"
@@ -953,7 +965,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             </div>
 
             {/* 提交 */}
-            <div className="actions col-span-full flex flex-wrap items-center gap-2 min-w-0 pt-2.5 px-0.5 border-t border-line">
+            <div className="actions col-span-full row-start-3 flex flex-wrap items-center justify-end gap-2 min-w-0 px-0.5">
               <PressButton
                 pressPose={pressPose}
                 className={primaryBtnCls}
@@ -982,12 +994,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 )}
                 {isLoading ? '翻译中…' : '翻译'}
               </PressButton>
-              <span className="hint order-2 ml-auto text-ink-3 text-[11px]">
-                Ctrl / ⌘ + Enter 提交
-              </span>
             </div>
 
             <GsapPresence
+              className="col-start-2 row-start-2 flex min-w-0 min-h-0"
               initial={presenceInitial}
               animate={presenceAnimate}
               exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
@@ -996,7 +1006,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               {status !== 'idle' && (
                 <div
                   key="translation-result"
-                  className="result col-start-2 row-start-2 flex flex-col gap-1.5 min-w-0 min-h-[144px] px-3 py-2.5 lg-glass-card border-0 rounded-card"
+                  className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 px-3 py-2.5 lg-glass-card border-0 rounded-card"
                 >
                   <div className="result-head flex items-center gap-1.5">
                     <span className="label flex-none text-[11px] font-semibold tracking-[0.02em] text-ink-3">
@@ -1008,7 +1018,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                         pressPose={pressPose}
                         className={headGhostCls}
                         type="button"
-                        title="将当前译文回填到原文框，方便回译校验"
+                        title="回填原文"
                         onClick={useResultAsSource}
                       >
                         回填原文
@@ -1027,10 +1037,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     )}
                   </div>
 
-                  <div className="result-body flex-1 flex flex-col min-h-0">
+                  <div className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-y overscroll-contain">
                     {status === 'loading' ? (
                       <p className="placeholder flex items-center min-h-[22px] m-0 text-ink-3 text-sm">
-                        正在翻译，请稍候…
+                        翻译中…
                       </p>
                     ) : status === 'error' ? (
                       <div className="error flex flex-col items-start justify-center gap-2 min-h-7">
@@ -1041,7 +1051,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       </div>
                     ) : (
                       <p
-                        className="result-text model-response flex-1 max-h-[9em] m-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] text-ink text-[13.2px] leading-[1.68] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
+                        className="result-text model-response m-0 pr-1.5 overflow-x-hidden text-ink text-[13.2px] leading-[1.68] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
                         tabIndex={0}
                         aria-label="译文内容"
                       >
@@ -1051,7 +1061,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </div>
 
                   {status === 'done' && (
-                    <footer className="result-foot flex items-center mt-auto pt-2">
+                    <footer className="result-foot flex items-center pt-2">
                       <span
                         className="meta flex-1 min-w-0 truncate text-ink-3 text-[10.5px] leading-[1.45] tabular-nums"
                         title={resultMeta}
@@ -1067,21 +1077,21 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         ) : (
           <div
             key="ask-view"
-            className={`content ask-content flex flex-col gap-3 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain ${
-              standalone ? 'px-4 py-3' : 'pt-2.5 pb-1'
+            className={`content ask-content flex-1 flex flex-col gap-3 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain ${
+              standalone ? 'px-4 py-3' : 'pt-3 pb-3'
             }`}
           >
             {(askHistory.length > 0 || latestClipText) && (
               <div className="top-bar flex-none flex items-center justify-between gap-2.5 min-h-[30px] min-w-0">
                 <span className="label text-[11px] font-semibold tracking-[0.02em] text-ink-3">
-                  {askHistory.length ? `已连续对话 ${askHistory.length} 轮` : '通用快问'}
+                  {askHistory.length ? `已连续对话 ${askHistory.length} 轮` : '快问'}
                 </span>
                 <div className="source-head-actions inline-flex items-center gap-0.5">
                   {latestClipText && (
                     <button
                       className={linkBtnCls}
                       type="button"
-                      title="将最新剪贴板文本填入提问框"
+                      title="填入剪贴板"
                       onClick={fillFromLatestClip}
                     >
                       贴入剪贴板
@@ -1100,7 +1110,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             {(askHistory.length > 0 || askStatus === 'loading' || askStatus === 'error') && (
               <div
                 ref={askThreadRef}
-                className="ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-2.5 max-h-[230px] overflow-y-auto overflow-x-hidden pr-0.5"
+                className="ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-2.5 overflow-y-auto overflow-x-hidden pr-0.5"
               >
                 {askHistory.map((turn) => (
                   <article
@@ -1108,7 +1118,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card border-0 rounded-card"
                   >
                     <div className="ask-question flex items-start gap-2 px-2.5 py-2 lg-glass-input border-0 rounded-card">
-                      <span className="ask-q-tag flex-none inline-flex items-center mt-0.5 px-[5px] py-px rounded-[5px] bg-[var(--active)] text-ink text-[10px] font-semibold leading-[1.4]">
+                      <span className="ask-q-tag flex-none inline-flex items-center mt-0.5 px-[5px] py-px rounded-[5px] lg-glass-chip text-ink text-[10px] font-semibold leading-[1.4]">
                         问
                       </span>
                       <p className="ask-q-text flex-1 min-w-0 m-0 text-ink text-[12.5px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -1145,7 +1155,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 {askStatus === 'loading' ? (
                   <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card border-0 rounded-card">
                     <p className="placeholder flex items-center min-h-[22px] m-0 text-ink-3 text-sm">
-                      正在思考回答，请稍候…
+                      思考中…
                     </p>
                   </div>
                 ) : askStatus === 'error' ? (
@@ -1166,12 +1176,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               <div className="field relative">
                 <textarea
                   ref={askTextareaRef}
-                  className="textarea block w-full h-[68px] min-h-[62px] pt-2.5 px-3 pb-[22px] lg-glass-input border-0 rounded-card text-ink font-sans text-[12.8px] leading-[1.6] resize-none outline-none placeholder:text-ink-3 transition-shadow duration-150 focus-visible:shadow-[var(--well-shadow),0_0_0_1px_var(--line-strong),0_0_0_3px_var(--accent-weak)]"
+                  className="textarea block w-full h-[68px] min-h-[62px] pt-2.5 px-3 pb-[22px] lg-glass-input border-0 rounded-card text-ink font-sans text-[12.8px] leading-[1.6] resize-none placeholder:text-ink-3 transition-shadow duration-150"
                   value={askInput}
                   rows={3}
-                  placeholder={
-                    askHistory.length ? '继续追问…' : '问点什么（代码、概念、写作、日常问题均可）'
-                  }
+                  placeholder={askHistory.length ? '继续追问…' : '问点什么…'}
                   aria-label="输入快问问题"
                   spellCheck={false}
                   onChange={onAskInputChange}
@@ -1192,7 +1200,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             </div>
 
             {/* 发送 / 追问 */}
-            <div className="actions flex-none flex flex-wrap items-center gap-2 min-w-0 pt-2.5 px-0.5 border-t border-line">
+            <div className="actions flex-none flex flex-wrap items-center justify-end gap-2 min-w-0 pt-2.5 px-0.5 border-t border-line">
               <PressButton
                 pressPose={pressPose}
                 className={primaryBtnCls}
@@ -1221,9 +1229,6 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 )}
                 {askLoading ? '思考中…' : askHistory.length ? '追问' : '提问'}
               </PressButton>
-              <span className="hint order-2 ml-auto text-ink-3 text-[11px]">
-                Ctrl / ⌘ + Enter 发送
-              </span>
             </div>
           </div>
         )}

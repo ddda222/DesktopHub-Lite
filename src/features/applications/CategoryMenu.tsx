@@ -1,9 +1,8 @@
 /**
  * 分类菜单。渲染在独立的 pop 窗口里。
  */
-import { useEffect, useMemo, useRef, type ButtonHTMLAttributes } from 'react'
+import { useEffect, useMemo, useRef, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Icon from '@/components/Icon'
-import { GlassLayer } from '@/components/liquid-glass'
 import { attachGsapPress, gsap } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import {
@@ -66,6 +65,42 @@ export function CategoryMenu() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const getMenuItems = (): HTMLElement[] =>
+    Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? []
+    )
+
+  useEffect(() => {
+    const items = getMenuItems()
+    const target = items.find((item) => item.classList.contains('is-active')) ?? items[0]
+    target?.focus({ preventScroll: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function onMenuKeydown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    const items = getMenuItems()
+    if (!items.length) return
+    const current = items.indexOf(document.activeElement as HTMLElement)
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      const next = current < 0 ? 0 : (current + step + items.length) % items.length
+      items[next]?.focus({ preventScroll: true })
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      const next = event.key === 'Home' ? 0 : items.length - 1
+      items[next]?.focus({ preventScroll: true })
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closePanel()
+    }
+  }
+
   function pick(id: string): void {
     setCategory(id)
     closePanel()
@@ -77,17 +112,16 @@ export function CategoryMenu() {
 
   const buttonTap = reducedMotion ? undefined : motionPreset.buttonTap
   const menuItemCls =
-    'menu-item w-full flex items-center justify-between gap-2 h-8 px-2 rounded-tile text-[13px] transition-colors duration-[var(--dur-fast)] hover:bg-white/65 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40'
+    'menu-item w-full flex items-center justify-between gap-2 h-8 px-2 rounded-tile text-[13px] transition-colors duration-[var(--dur-fast)]'
 
   return (
     <div
       ref={menuRef}
-      data-glass-host=""
-      className="menu menu-cat lg-glass-panel relative overflow-hidden min-w-[208px] p-1 rounded-card shadow-[var(--pop-shadow)]"
+      className="menu menu-cat relative overflow-hidden min-w-[208px] p-1 rounded-card text-ink"
       role="menu"
       aria-label="应用分类"
+      onKeyDown={onMenuKeydown}
     >
-      <GlassLayer material="clear" tint={0.76} blur={5} swell={false} />
       <div className="menu-head px-2 py-1 text-xs text-ink-3">
         {categoryName} · {visibleCount} 个应用
       </div>
@@ -98,7 +132,7 @@ export function CategoryMenu() {
             key={cat.id}
             type="button"
             pressPose={buttonTap}
-            className={`${menuItemCls} ${active ? 'is-active lg-glass-chip text-accent' : 'text-ink-2'}`}
+            className={`${menuItemCls} ${active ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
             role="menuitemradio"
             aria-checked={active}
             onClick={() => pick(cat.id)}
@@ -112,7 +146,7 @@ export function CategoryMenu() {
       <PressMenuButton
         type="button"
         pressPose={buttonTap}
-        className={`${menuItemCls} text-ink-2`}
+        className={`${menuItemCls} text-ink-2 hover:bg-[var(--hover)] hover:text-ink`}
         role="menuitem"
         onClick={openAppsSettings}
       >

@@ -4,7 +4,6 @@
  */
 import { useEffect, useMemo, useRef } from 'react'
 import Icon from '@/components/Icon'
-import { GlassLayer } from '@/components/liquid-glass'
 import { attachGsapHover, attachGsapPress, gsap } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import type { HubApp } from '@/lib/desktop/types'
@@ -50,7 +49,7 @@ function OverflowTile({
   return (
     <button
       ref={btnRef}
-      className={`ov-item relative flex flex-col items-center min-w-0 rounded-tile transition-colors duration-[var(--dur-fast)] hover:bg-[var(--hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+      className={`ov-item relative flex flex-col items-center min-w-0 rounded-tile transition-colors duration-[var(--dur-fast)] hover:bg-[var(--hover)] ${
         !showAppNames ? 'justify-center gap-0 w-full h-full p-0' : 'gap-1 p-1'
       }`}
       type="button"
@@ -72,10 +71,7 @@ function OverflowTile({
           draggable={false}
         />
       ) : (
-        <span
-          className="ov-icon w-6 h-6 grid place-items-center rounded-chip text-white text-[11px] font-semibold shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14)]"
-          style={{ background: app.color }}
-        >
+        <span className="ov-icon inline-flex items-center justify-center w-6 h-6 rounded-chip bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-[11px] font-semibold text-ink">
           {app.initials}
         </span>
       )}
@@ -132,12 +128,10 @@ export function OverflowGrid() {
   return (
     <div
       ref={menuRef}
-      data-glass-host=""
-      className="menu menu-overflow lg-glass-panel relative overflow-hidden max-h-[460px] flex flex-col p-2 rounded-card shadow-[var(--pop-shadow)]"
+      className="menu menu-overflow relative overflow-hidden max-h-[460px] flex flex-col p-2 rounded-card text-ink"
       role="dialog"
       aria-label="全部应用"
     >
-      <GlassLayer material="clear" tint={0.76} blur={5} swell={false} />
       <div className="menu-title flex-none px-1 pt-1 pb-2 text-xs tabular-nums text-ink-3">
         {categoryName} · 全部 {visibleApps.length} 个应用
       </div>

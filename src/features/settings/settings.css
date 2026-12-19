@@ -1,32 +1,33 @@
 /* 设置工作台：布局/颜色/间距已迁入组件 Tailwind 工具类，此处仅保留容器查询、滑块伪元素、子组件状态联动与动效关键帧 */
 .settings-ui {
-  --w-bg: #f7f8fa;
-  --w-sidebar: #f1f3f6;
-  --w-surface: #ffffff;
-  --w-well: #eceff3;
-  --w-hover: rgba(15, 23, 42, 0.045);
-  --w-line: rgba(15, 23, 42, 0.075);
-  --w-line-strong: rgba(15, 23, 42, 0.13);
-  --w-text: #111827;
-  --w-text-2: #434d5d;
-  --w-text-3: #576071;
-  --w-accent: #2563eb;
-  --w-accent-hover: #1d4ed8;
-  --w-accent-text: #ffffff;
-  --w-accent-weak: color-mix(in oklch, var(--w-accent) 14%, transparent);
-  --w-accent-ink: color-mix(in oklch, var(--w-accent) 78%, var(--w-text));
+  /* 与全局暖中性主题一致的纯别名映射（不保留任何独立字面色值） */
+  --w-bg: var(--page-bg);
+  --w-sidebar: color-mix(in srgb, var(--well-bg) 55%, transparent);
+  --w-surface: var(--surface);
+  --w-well: var(--well-bg);
+  --w-hover: var(--hover);
+  --w-line: var(--line);
+  --w-line-strong: var(--line-strong);
+  --w-text: var(--text);
+  --w-text-2: var(--text-2);
+  --w-text-3: var(--text-3);
+  --w-accent: var(--accent, #1c1b19);
+  --w-accent-hover: var(--accent-hover, #2c2a27);
+  --w-accent-text: var(--accent-text, #fbfaf7);
+  --w-accent-weak: var(--accent-weak);
+  --w-accent-ink: var(--accent-ink, var(--accent, #1c1b19));
 }
 
 .settings-ui .win {
   width: min(760px, 100%);
   height: min(600px, 100%);
   container: settings / inline-size;
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
+  box-shadow: var(--glass-outer-shadow, 0 14px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06));
 }
 .settings-ui.is-standalone .win {
   width: 100%;
   height: 100%;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.14);
 }
 .settings-ui .window-dragging .window-brand,
 .settings-ui .window-dragging .main-head {
@@ -56,20 +57,69 @@
 .settings-ui details { border-top: 1px solid var(--w-line); padding: 8px 12px; }
 .settings-ui summary { cursor: pointer; min-height: 28px; padding: 4px 0; font-size: 12px; color: var(--w-text-2); }
 
+/* 统一按钮基线（MotionSaveButton）与语义变体：主按钮墨色实心、危险按钮弱底红字 */
+.settings-ui .btn-motion-stateful {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid var(--w-line-strong);
+  border-radius: var(--r-chip, 10px);
+  background: var(--w-surface);
+  color: var(--w-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.settings-ui .btn-primary,
+.settings-ui .btn-accent {
+  background: var(--w-accent);
+  color: var(--w-accent-text);
+  border-color: transparent;
+  font-weight: 600;
+}
+.settings-ui .btn-primary:hover:enabled,
+.settings-ui .btn-accent:hover:enabled {
+  background: var(--w-accent-hover);
+}
+.settings-ui .btn-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: transparent;
+}
+.settings-ui .btn-danger:hover:enabled {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.settings-ui .btn-danger.is-confirming {
+  background: var(--danger-weak);
+  border-color: transparent;
+}
+.settings-ui .btn-quiet-danger {
+  color: var(--danger);
+}
+.settings-ui .btn-quiet-danger:hover:enabled {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
 /* 动效保存按钮内部状态层 */
-.settings-ui .btn-motion-stateful { position: relative; overflow: hidden; }
 .settings-ui .btn-label-sizer { display: inline-flex; align-items: center; gap: 4px; opacity: 0; pointer-events: none; }
 .settings-ui .btn-state-layer { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; pointer-events: none; }
 .settings-ui .btn-spinner { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: btn-spin 0.68s linear infinite; }
 @keyframes btn-spin { to { rotate: 1turn; } }
 
-/* 全局交互态与焦点模态 */
+/* 全局交互态与焦点模态（中性深灰焦点环） */
 .settings-ui :is(button, input, select, summary) { touch-action: manipulation; }
 .settings-ui button:disabled,
 .settings-ui input:disabled,
 .settings-ui select:disabled { opacity: 0.62; cursor: not-allowed; }
 .settings-ui[data-input-modality='pointer'] :is(button, input, select, summary):focus-visible { outline: none; box-shadow: none; }
-.settings-ui[data-input-modality='keyboard'] :is(button, input, select, summary):focus-visible { outline: 2px solid var(--w-accent); outline-offset: 2px; }
+.settings-ui[data-input-modality='keyboard'] :is(button, input, select, summary):focus-visible { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
 
 /* 开关伪元素点击热区与 :has 联动 */
 .settings-ui .switch,
@@ -101,12 +151,12 @@
 .settings-ui .switch.is-on,
 .settings-ui .motion-switch.switch.is-on { background: var(--w-accent); border-color: transparent; }
 .settings-ui .switch.is-on .switch-knob,
-.settings-ui .motion-switch.switch.is-on .switch-knob { left: 16px; background: #ffffff; }
+.settings-ui .motion-switch.switch.is-on .switch-knob { left: 16px; background: var(--w-accent-text); }
 .settings-ui .switch-row { cursor: pointer; }
-.settings-ui .switch-row:has(input:focus-visible) .switch { outline: 2px solid var(--w-accent); outline-offset: 2px; }
+.settings-ui .switch-row:has(input:focus-visible) .switch { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
 .settings-ui .switch-row:has(input:disabled) .switch { opacity: 0.5; cursor: not-allowed; }
 
-/* 分段器与 GSAP Flip 滑块联动 */
+/* 分段器与 GSAP Flip 滑块联动：白胶囊选中态 + 暖灰凹槽 */
 .settings-ui .seg {
   position: relative;
   display: inline-flex;
@@ -115,11 +165,21 @@
   flex: none;
   gap: 4px;
   padding: 4px;
-  border-radius: 8px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--r-chip, 10px);
   background: var(--w-well);
 }
 .settings-ui .seg-wrap { flex-wrap: wrap; }
-.settings-ui .seg-thumb { position: absolute; inset: 0; z-index: 0; border-radius: 6px; background: var(--w-accent-weak); pointer-events: none; }
+.settings-ui .seg-thumb {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: calc(var(--r-chip, 10px) - 4px);
+  background: var(--glass-selected-bg, #ffffff);
+  box-shadow: var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1)),
+    0 0 0 1px var(--glass-selected-border, rgba(20, 20, 22, 0.1));
+  pointer-events: none;
+}
 .settings-ui .seg-item {
   position: relative;
   z-index: 1;
@@ -128,7 +188,7 @@
   justify-content: center;
   height: 24px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: calc(var(--r-chip, 10px) - 4px);
   font-size: 12px;
   font-weight: 500;
   color: var(--w-text-2);
@@ -138,11 +198,17 @@
 }
 .settings-ui .seg-text { position: relative; z-index: 1; }
 .settings-ui .seg-item:hover:not(.is-on) { color: var(--w-text); }
-.settings-ui .seg-item.is-on { background: var(--w-accent-weak); color: var(--w-accent-ink); font-weight: 600; }
-.settings-ui .seg.has-thumb .seg-item.is-on { background: transparent; color: var(--w-accent-ink); }
-.settings-ui .seg-item:has(input:focus-visible) { outline: 2px solid var(--w-accent); outline-offset: 2px; }
+.settings-ui .seg-item.is-on {
+  background: var(--glass-selected-bg, #ffffff);
+  color: var(--w-text);
+  font-weight: 600;
+  box-shadow: var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1)),
+    0 0 0 1px var(--glass-selected-border, rgba(20, 20, 22, 0.1));
+}
+.settings-ui .seg.has-thumb .seg-item.is-on { background: transparent; color: var(--w-text); box-shadow: none; }
+.settings-ui .seg-item:has(input:focus-visible) { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
 
-/* 缩放滑块轨道与 Thumb 伪元素 */
+/* 缩放滑块轨道与 Thumb 伪元素：墨色进度 + 白滑块 */
 .settings-ui .scale-range {
   width: 140px;
   height: 4px;
@@ -162,10 +228,75 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--slider-knob-bg, #ffffff);
   border: 2px solid var(--w-accent);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
+  box-shadow: var(--switch-knob-shadow, 0 1px 3px rgba(0, 0, 0, 0.2));
 }
+.settings-ui .scale-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--slider-knob-bg, #ffffff);
+  border: 2px solid var(--w-accent);
+  box-shadow: var(--switch-knob-shadow, 0 1px 3px rgba(0, 0, 0, 0.2));
+}
+
+/* 快捷键实体键帽录制器（此前缺失样式，统一为 flat 玻璃键帽） */
+.settings-ui .shortcut-deck { display: flex; flex-direction: column; gap: 8px; }
+.settings-ui .deck-info { flex: 1; min-width: 0; }
+.settings-ui .deck-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.settings-ui .deck-tag {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--w-accent-weak);
+  color: var(--w-accent-ink);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.settings-ui .deck-tag.is-conflict { background: var(--danger-weak); color: var(--danger); }
+.settings-ui .deck-controls { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex: none; flex-wrap: wrap; }
+.settings-ui .keycap-stage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 96px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--r-tile, 10px);
+  background: var(--glass-chip-bg, rgba(255, 255, 255, 0.74));
+  color: var(--w-text);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.settings-ui .keycap-stage:hover:not(:disabled) {
+  background: var(--glass-chip-hover-bg, rgba(255, 255, 255, 0.92));
+  border-color: var(--w-line-strong);
+}
+.settings-ui .keycap-stage:disabled { cursor: not-allowed; opacity: 0.62; }
+.settings-ui .keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--w-line-strong);
+  border-radius: var(--glass-radius-tag, 6px);
+  background: var(--glass-selected-bg, #ffffff);
+  color: var(--w-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+}
+.settings-ui .keycap.is-live { background: var(--w-accent); color: var(--w-accent-text); border-color: transparent; }
+.settings-ui .listen-placeholder { font-size: 12px; color: var(--w-text-3); }
+.settings-ui .deck-footer { display: flex; justify-content: flex-end; margin-top: 8px; }
 
 /* 响应式容器查询与减少动效 */
 @container settings (max-width: 640px) {

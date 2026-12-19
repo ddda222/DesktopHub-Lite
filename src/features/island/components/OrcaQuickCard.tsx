@@ -1,6 +1,5 @@
 import { useMemo, type PointerEvent as ReactPointerEvent } from 'react'
 import { GsapPresence } from '@/components/GsapPresence'
-import { GlassLayer } from '@/components/liquid-glass'
 import type { OrcaStatusSnapshot } from '@/lib/desktop/desktop'
 import type { GsapTransitionSpec } from '@/lib/motionPresets'
 import type { OrcaActivityRecord } from '../orcaActivity'
@@ -128,8 +127,7 @@ export function OrcaQuickCard({
       transition={pillTransition}
     >
       <div
-        data-glass-host=""
-        className={`orca-quick-card lg-glass-panel relative overflow-hidden flex flex-col gap-1.5 rounded-card border border-white/70 bg-white/75 px-3 pb-2 pt-2.5 text-ink shadow-card${orcaWaiting ? ' is-waiting border-warning/40' : ''}`}
+        className={`orca-quick-card lg-glass-panel relative overflow-hidden flex flex-col gap-1.5 rounded-card px-3 pb-2 pt-2.5 text-ink${orcaWaiting ? ' is-waiting' : ''}`}
         style={pullY !== 0 ? { transform: `translate3d(0, ${pullY.toFixed(1)}px, 0)` } : undefined}
         role="region"
         aria-label="Orca 任务速览"
@@ -137,7 +135,6 @@ export function OrcaQuickCard({
         onPointerEnter={onHoverEnter}
         onPointerLeave={onHoverLeave}
       >
-        <GlassLayer material="clear" tint={0.74} blur={5} swell={false} />
         <div className="orca-quick-hd flex items-center justify-between gap-2">
           <span className="orca-quick-title inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
             <MorphIconSwap kind="bot" waiting={orcaWaiting} size={20} bare reduced={motionReduced} />
@@ -150,7 +147,7 @@ export function OrcaQuickCard({
           </span>
           <button
             type="button"
-            className="orca-quick-close lg-glass-chip inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 transition-colors hover:bg-white/75 hover:text-ink"
+            className="orca-quick-close lg-glass-chip inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
             title="收起任务速览"
             onClick={e => {
               e.stopPropagation()

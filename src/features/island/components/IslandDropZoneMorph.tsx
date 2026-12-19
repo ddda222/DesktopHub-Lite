@@ -21,7 +21,7 @@ export function IslandDropZoneMorph({
   if (!active) return null
 
   const cls = [
-    'drop-zone-morph absolute inset-0 z-[12] flex items-center justify-center rounded-[inherit] bg-surface/95 p-3 backdrop-blur-md transition-opacity duration-150',
+    'drop-zone-morph absolute inset-0 z-[12] flex items-center justify-center rounded-[inherit] bg-[color-mix(in_srgb,var(--glass-chip-bg)_85%,transparent)] p-3 transition-opacity duration-150',
     `variant-${variant}`,
     receiving ? 'is-receiving' : '',
     motionReduced ? 'is-reduced' : ''
@@ -37,7 +37,7 @@ export function IslandDropZoneMorph({
       aria-label="松手投进中转站，支持多文件与文件夹"
     >
       <div className="drop-zone-morph-frame flex h-full w-full flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed border-accent/55 bg-accent-weak/60 px-4 py-3 text-center transition-colors">
-        <span className="drop-zone-icon inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface text-accent shadow-soft" aria-hidden="true">
+        <span className="drop-zone-icon inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-ink" aria-hidden="true">
           <svg
             width="20"
             height="20"

@@ -497,7 +497,7 @@ export async function createBrowserFilePreview(file: File): Promise<{ preview: F
           text: file.size <= 2 * 1024 * 1024 ? text : null,
           sheets: [sheet],
           truncated: sheet.truncated,
-          notice: sheet.truncated ? `数据量较大，仅预览前 ${MAX_PREVIEW_SHEET_ROWS} 行 × ${MAX_PREVIEW_SHEET_COLS} 列` : null
+          notice: sheet.truncated ? `仅预览前 ${MAX_PREVIEW_SHEET_ROWS} 行 × ${MAX_PREVIEW_SHEET_COLS} 列` : null
         }
       }
     }
@@ -528,7 +528,7 @@ export async function createBrowserFilePreview(file: File): Promise<{ preview: F
         ...base,
         sheets,
         truncated: anyTruncated,
-        notice: anyTruncated ? `数据量较大，仅预览每表前 ${MAX_PREVIEW_SHEET_ROWS} 行 × ${MAX_PREVIEW_SHEET_COLS} 列` : null
+        notice: anyTruncated ? `仅预览每表前 ${MAX_PREVIEW_SHEET_ROWS} 行 × ${MAX_PREVIEW_SHEET_COLS} 列` : null
       }
     }
   }
@@ -540,7 +540,7 @@ export async function createBrowserFilePreview(file: File): Promise<{ preview: F
       preview: {
         ...base,
         html,
-        notice: html ? null : '文档正文为空，或仅包含暂不支持内嵌显示的元素'
+        notice: html ? null : '文档正文为空'
       }
     }
   }
@@ -549,7 +549,7 @@ export async function createBrowserFilePreview(file: File): Promise<{ preview: F
     return {
       preview: {
         ...base,
-        notice: '此旧版或演示文档暂不支持直接内嵌渲染；桌面版可一键用系统默认程序打开。'
+        notice: '暂不支持预览'
       }
     }
   }
@@ -562,7 +562,7 @@ export async function createBrowserFilePreview(file: File): Promise<{ preview: F
         ...base,
         text,
         truncated,
-        notice: truncated ? '仅预览前 64 KiB，原文件未改动' : null
+        notice: truncated ? '仅预览前 64 KiB' : null
       }
     }
   }
@@ -570,7 +570,7 @@ export async function createBrowserFilePreview(file: File): Promise<{ preview: F
   return {
     preview: {
       ...base,
-      notice: '此格式暂不支持内容预览，桌面版可用系统默认程序打开或定位所在文件夹。'
+      notice: '暂不支持预览'
     }
   }
 }

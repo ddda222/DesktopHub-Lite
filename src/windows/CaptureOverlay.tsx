@@ -351,12 +351,12 @@ export function CaptureOverlay() {
       )}
 
       {!hasVisibleSelection ? (
-        <div className="capture-mask-full fixed inset-0 bg-[rgba(15,23,42,0.34)] pointer-events-none" />
+        <div className="capture-mask-full fixed inset-0 bg-[rgba(20,20,22,0.34)] pointer-events-none" />
       ) : (
         maskRects.map((rectStyle, idx) => (
           <div
             key={idx}
-            className="capture-mask-piece fixed bg-[rgba(15,23,42,0.42)] pointer-events-none"
+            className="capture-mask-piece fixed bg-[rgba(20,20,22,0.42)] pointer-events-none"
             style={rectStyle}
           />
         ))
@@ -373,7 +373,7 @@ export function CaptureOverlay() {
           }}
         >
           <span
-            className={`capture-size-badge lg-glass-chip absolute px-[7px] py-[2px] rounded-[5px] !bg-[rgba(15,23,42,0.78)] !border-white/30 text-white text-xs font-semibold leading-[1.4] whitespace-nowrap tabular-nums ${badgePlacementClass}`}
+            className={`capture-size-badge lg-glass-chip absolute px-[7px] py-[2px] rounded-[5px] !bg-[rgba(20,20,22,0.82)] !border-white/30 text-white text-xs font-semibold leading-[1.4] whitespace-nowrap tabular-nums ${badgePlacementClass}`}
           >
             {selectionRect.width} × {selectionRect.height}
           </span>
@@ -392,7 +392,7 @@ export function CaptureOverlay() {
         <LiquidSurface
           variant="pill"
           tint={0.82}
-          className="capture-hint-pill inline-flex items-center px-3.5 py-1.5 rounded-full text-ink text-sm font-medium tracking-[0.01em] shadow-[0_6px_20px_rgba(15,23,42,0.2)]"
+          className="capture-hint-pill inline-flex items-center px-3.5 py-1.5 rounded-full text-ink text-sm font-medium tracking-[0.01em] shadow-[0_6px_20px_rgba(0,0,0,0.2)]"
         >
           {submitting
             ? captureMode === 'pin'

@@ -96,7 +96,7 @@ export function SystemAppPicker({
           ref={searchInputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+          className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
           type="search"
           aria-label="搜索系统应用"
           placeholder="搜索 Windows 应用"
@@ -119,7 +119,7 @@ export function SystemAppPicker({
           正在读取 Windows 应用列表…
         </p>
       ) : error ? (
-        <p className="inline-feedback error my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
+        <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
           {error}{' '}
           <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void load()}>
             刷新列表
@@ -153,7 +153,7 @@ export function SystemAppPicker({
       <div className="actions picker-actions flex flex-wrap items-center gap-2">
         <button
           type="button"
-          className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+          className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
           disabled={loading || saving || !toImport.length}
           onClick={() => void save()}
         >

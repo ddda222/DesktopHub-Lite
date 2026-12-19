@@ -96,6 +96,20 @@ button {
   cursor: pointer;
 }
 
+button:disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+button.lg-glass-selected:disabled {
+  opacity: 1;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
 input {
   font: inherit;
   color: inherit;
@@ -181,7 +195,7 @@ textarea::placeholder {
 }
 
 :focus-visible {
-  outline: 2px solid rgba(20, 20, 22, 0.24);
+  outline: 1.5px solid rgba(20, 20, 22, 0.46);
   outline-offset: 2px;
 }
 
@@ -192,6 +206,17 @@ textarea:focus-visible,
 select:focus,
 select:focus-visible {
   outline: none !important;
+}
+
+input:not([type='checkbox']):not([type='radio']):focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  box-shadow: var(--glass-focus-ring);
+}
+
+.lg-glass-input :is(input, textarea, select):focus-visible,
+.lg-glass-chip :is(input, textarea, select):focus-visible {
+  box-shadow: none;
 }
 
 ::selection {
@@ -205,8 +230,8 @@ select:focus-visible {
 
 /* 滚动条：仅用 WebKit 伪元素（与 scrollbar-width/color 混用会被新 Chromium 忽略），细、淡、无箭头 */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-button {
@@ -216,12 +241,12 @@ select:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(20, 20, 22, 0.2);
+  background: rgba(20, 20, 22, 0.16);
   border-radius: 99px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(20, 20, 22, 0.35);
+  background: rgba(20, 20, 22, 0.28);
 }
 
 ::-webkit-scrollbar-track {
@@ -461,6 +486,7 @@ select:focus-visible {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: var(--glass-surface-shadow);
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 .lg-glass-chip {
   background: var(--glass-chip-bg);
@@ -468,6 +494,16 @@ select:focus-visible {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+}
+button.lg-glass-chip:not(.lg-glass-selected):not(:disabled):hover,
+a.lg-glass-chip:not(.lg-glass-selected):hover,
+[role='button'].lg-glass-chip:not(.lg-glass-selected):hover,
+label.lg-glass-chip:not(.lg-glass-selected):hover,
+button.lg-glass-card:not(.lg-glass-selected):not(:disabled):hover,
+a.lg-glass-card:not(.lg-glass-selected):hover {
+  background: var(--glass-chip-hover-bg);
+  box-shadow: var(--glass-chip-hover-shadow);
 }
 .lg-glass-selected {
   background: var(--glass-selected-bg);
@@ -475,9 +511,68 @@ select:focus-visible {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: var(--glass-selected-shadow);
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
 }
 .lg-glass-input:focus-within,
 .lg-glass-chip:focus-within {
   border-color: var(--glass-selected-border);
   box-shadow: var(--glass-focus-ring);
+}
+
+/* 共享空态 / 错误态 / 加载态排版（应用页、桌面文件页等） */
+.empty-guide-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 16px;
+  border-radius: var(--glass-radius-card, 14px);
+  text-align: center;
+}
+.empty-guide-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: var(--glass-radius-chip, 10px);
+  background: var(--glass-chip-bg);
+  border: 1px solid var(--glass-chip-border);
+  color: var(--text-2);
+}
+.empty-guide-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.empty-guide-desc {
+  margin: 0;
+  max-width: 300px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.empty-guide-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border-radius: var(--glass-radius-chip, 10px);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+.empty-guide-cta:hover {
+  background: var(--accent-hover);
+}
+.empty-guide-cta:active {
+  transform: scale(0.97);
 }

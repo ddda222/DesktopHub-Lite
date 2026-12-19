@@ -21,6 +21,7 @@ import {
 import type { MailNotice } from '@/features/mail/mail'
 import { activateOrcaWorktree, invokeHost, listenHost } from '@/lib/desktop/desktop'
 import type { HubApp } from '@/lib/desktop/types'
+import { runTopEscapeLayer } from '@/lib/escapeLayers'
 import { gsap } from '@/lib/gsapMotion'
 import type { MotionPreset } from '@/lib/motionPresets'
 import {
@@ -499,7 +500,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.setMailSelected(false)
     o.setOrcaActivityOpen(false)
     closeOcrPanel()
-    await selectIslandPage(value, !document.hasFocus())
+    await selectIslandPage(value, document.hasFocus())
   }, [])
 
   const onTabClick = useCallback((target: IslandPageKey): void => {
@@ -1333,6 +1334,11 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       o.page === 'applications' && !o.viewingMail && !o.viewingOrcaActivity && !o.ocrPanelOpen
     if (event.key === 'Escape') {
       if (useShelfStore.getState().quickLookOpen) return
+      if (runTopEscapeLayer()) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
       event.stopPropagation()
       if (o.isAppDragActive()) {
         event.preventDefault()

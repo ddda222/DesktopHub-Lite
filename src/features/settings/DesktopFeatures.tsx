@@ -683,7 +683,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
           </div>
 
           {storeUi.islandCaptureError && (
-            <p className="inline-feedback error my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
+            <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
               {storeUi.islandCaptureError}。灵动岛已暂时隐藏，请关闭隐身选项或稍后重试。
             </p>
           )}
@@ -713,7 +713,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 transition={presenceTransition}
               >
                 {appearance.telemetryMode !== 'off' && (
-                  <div className="sub-drawer py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--well-bg)_50%,transparent)] flex flex-col gap-2">
+                  <div className="sub-drawer py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)] flex flex-col gap-2">
                     <div className="sub-drawer-row flex items-center justify-between gap-3 flex-wrap">
                       <span className="sub-drawer-label text-sm text-ink-3 whitespace-nowrap">显示指标</span>
                       <div className="seg seg-wrap" role="group" aria-label="微读数指标">
@@ -821,7 +821,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 <MotionSwitch checked={appearance.telemetryPeripherals} asDecorative />
               </label>
               {appearance.telemetryPeripherals && (
-                <div className="peripheral-settings-row flex items-center justify-between gap-2 py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--well-bg)_50%,transparent)] flex-wrap">
+                <div className="peripheral-settings-row flex items-center justify-between gap-2 py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)] flex-wrap">
                   <div className="peripheral-settings-list flex flex-wrap gap-1 flex-1 min-w-[160px]">
                     {peripherals.length === 0 ? (
                       <span className="hint hint-flush my-1 text-sm text-ink-3 leading-[1.5] break-words !m-0">未检测到无线键鼠</span>
@@ -867,7 +867,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                   id="island-hover-ms"
                   value={hoverMs}
                   onChange={(e) => setHoverMs(e.target.valueAsNumber)}
-                  className="control control-sm num-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)] !min-h-[28px] !text-sm !w-[88px] text-right font-mono tabular-nums"
+                  className="control control-sm num-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm !w-[88px] text-right font-mono tabular-nums"
                   type="number"
                   min={100}
                   max={2000}
@@ -881,7 +881,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                   id="island-leave-ms"
                   value={leaveMs}
                   onChange={(e) => setLeaveMs(e.target.valueAsNumber)}
-                  className="control control-sm num-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)] !min-h-[28px] !text-sm !w-[88px] text-right font-mono tabular-nums"
+                  className="control control-sm num-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm !w-[88px] text-right font-mono tabular-nums"
                   type="number"
                   min={100}
                   max={4000}

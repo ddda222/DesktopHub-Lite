@@ -74,8 +74,20 @@
   width: calc(var(--content-width) - 2 * var(--content-gutter));
 }
 .island .island-chrome { margin-bottom: 8px; }
+.island .island-top-shell:has(.topbar.is-more-open),
+.island .island-top-shell.is-mothership:has(.topbar.is-more-open) {
+  z-index: 40;
+  overflow: visible;
+}
 .island .island-chrome:has(.topbar.is-more-open) { z-index: 30; }
-.island.shape-split .island-top-shell.is-mothership:has(.topbar.is-more-open) { overflow: visible; }
+/* 更多菜单：实色浮层，避免下方内容透出导致文字叠影 */
+.island .more-menu {
+  background: var(--pop-bg);
+  border: 1px solid var(--pop-border);
+  box-shadow: var(--pop-shadow);
+}
+.island .more-item:hover:not(:disabled) { background: rgb(24 22 18 / 0.06); }
+.island .more-item:active:not(:disabled) { background: rgb(24 22 18 / 0.095); }
 
 /* Dock / Dual / Segment / Rail 导航态与滑块指示器（选中态统一为白色胶囊，不再使用底部下划线） */
 .island .d-item::after { display: none; }
@@ -92,13 +104,15 @@
 .island .mode-nav.is-segment button.selected { color: var(--text); font-weight: 600; }
 .island .dual-seg-thumb,
 .island .segment-thumb {
-  position: absolute; top: 2px; bottom: 2px; left: 0; z-index: 0; border-radius: var(--r-chip);
+  position: absolute; top: 2px; bottom: 2px; left: 2px; z-index: 0; width: calc((100% - 4px) / 8);
+  transform: translateX(calc(var(--active-idx, 0) * 100%));
+  border-radius: var(--r-chip);
   background: var(--glass-selected-bg); box-shadow: var(--glass-selected-shadow), 0 0 0 1px var(--glass-selected-border);
   transition: transform 240ms var(--seg-ease, var(--ease-out)), width 240ms var(--seg-ease, var(--ease-out));
   pointer-events: none;
 }
 .island .mode-nav.is-rail button.selected::before {
-  content: ''; position: absolute; left: -3px; top: 6px; bottom: 6px; width: 2.5px; border-radius: 2px; background: var(--accent);
+  display: none;
 }
 
 /* 工具栏紧凑信号与窗口控制钮 */
@@ -107,8 +121,11 @@
   width: 24px; height: 24px; border-radius: var(--r-chip); border: 1px solid transparent;
   background: transparent; color: var(--text-2); cursor: pointer; transition: background-color 140ms ease, color 140ms ease;
 }
-.island .round-action:hover { background: var(--surface-3); color: var(--text); }
-.island .round-action[aria-pressed='true'] { background: var(--accent-weak); color: var(--accent); }
+.island .round-action:hover { background: var(--hover); color: var(--text); }
+.island .round-action[aria-pressed='true'] {
+  background: var(--glass-selected-bg); color: var(--text);
+  border-color: var(--glass-selected-border); box-shadow: var(--glass-selected-shadow);
+}
 .island .ocr-cache-dot { position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .island .toolbar-pack-pill,
 .island .signal-pill {
@@ -136,7 +153,7 @@
   color: var(--text-2); font-size: 12px; cursor: pointer; white-space: nowrap;
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
 }
-.island .categories button:hover { background: var(--glass-selected-bg); color: var(--text); }
+.island .categories button:hover { background: var(--glass-chip-hover-bg); box-shadow: var(--glass-chip-hover-shadow); color: var(--text); }
 .island .categories button.selected {
   background: var(--glass-selected-bg); border-color: var(--glass-selected-border);
   box-shadow: var(--glass-selected-shadow); color: var(--text); font-weight: 600;
@@ -147,6 +164,5 @@
 .island .app-tile.is-broken { opacity: 0.62; }
 
 /* 功能子页共享容器与等高约束 */
-.island .feature-pane { min-height: 0; flex: 1 1 auto; animation: island-pane-settle 180ms var(--ease-out); }
-.island .feature-pane.is-translate-pane { height: 356px; max-height: 356px; overflow: hidden; }
+.island .feature-pane { min-height: 0; flex: 1 1 auto; }
 .island .feature-pane .search:focus-within { box-shadow: var(--glass-focus-ring); }

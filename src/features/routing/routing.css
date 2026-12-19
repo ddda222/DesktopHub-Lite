@@ -7,3 +7,60 @@
 .routing-fold-btn.is-open svg {
   transform: rotate(90deg);
 }
+
+/* 唯一滚动区预留滚动条槽位，避免出现/消失时行宽跳动 */
+.routing-panel .routing-scroll-area {
+  scrollbar-gutter: stable;
+  padding-top: 12px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+}
+
+/* 脚本导入抽屉浮层：覆盖在滚动区上方，不挤压头部与列表高度 */
+.routing-panel .routing-script-drawer {
+  background: var(--pop-bg);
+  border: 1px solid var(--line);
+  box-shadow: var(--pop-shadow);
+  scrollbar-gutter: stable;
+}
+
+/* 反馈提示浮动在底部，不占布局；实色底避免与列表文字叠影 */
+.routing-panel .routing-feedback {
+  background: var(--pop-bg);
+  border: 1px solid var(--line);
+}
+.routing-panel .routing-feedback.is-err {
+  color: var(--danger-text, var(--danger));
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.routing-panel .routing-feedback.is-warn {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+.routing-panel .routing-feedback.is-ok {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+}
+
+/* 「更多」下拉触发器与目标 pill 同规格 */
+.routing-panel .themed-select-trigger.target-more-select {
+  height: 24px;
+  min-height: 0;
+  font-size: var(--text-xs, 11px);
+  font-weight: 500;
+}
+.routing-panel .target-more-select .themed-select-value.is-placeholder {
+  color: var(--text-2);
+}

@@ -463,7 +463,7 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
                   >
                     <div className="agy-account-col" title={acc.email || acc.id}>
                       <span className="agy-account-name">{accountPrefix(acc)}</span>
-                      {acc.active ? <span className="tag orca-tag-active border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well">当前</span> : null}
+                      {acc.active ? <span className="tag orca-tag-active border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">当前</span> : null}
                     </div>
                     <div className="agy-buckets-col tnum">
                       <span className="agy-bucket-group">
@@ -569,7 +569,7 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
             />
           </div>
           {orcaSyncError ? (
-            <p className="inline-feedback error orca-sync-err my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
+            <p className="inline-feedback error orca-sync-err my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
               {orcaSyncError}
             </p>
           ) : null}
@@ -595,7 +595,7 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
                   </div>
                 </div>
                 {orcaReplaceHint ? (
-                  <p className="inline-feedback my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
+                  <p className="inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
                     {orcaReplaceHint}
                   </p>
                 ) : null}
@@ -620,11 +620,11 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
                               <span className="orca-account-email">
                                 {acc.email || acc.shortLabel || acc.id}
                               </span>
-                              {acc.active ? <span className="tag orca-tag-active border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well">当前使用</span> : null}
+                              {acc.active ? <span className="tag orca-tag-active border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">当前使用</span> : null}
                               {isTracked ? (
-                                <span className="tag orca-tag-pinned border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well">已置顶</span>
+                                <span className="tag orca-tag-pinned border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">已置顶</span>
                               ) : isDisplayed ? (
-                                <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well">默认展示</span>
+                                <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">默认展示</span>
                               ) : null}
                             </span>
                             <span className="orca-account-meta">

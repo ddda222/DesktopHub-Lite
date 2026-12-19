@@ -268,7 +268,7 @@ export function useStickyNotes() {
   )
 
   const deleteArchive = useCallback(
-    async (categoryId: string, archiveId: string): Promise<void> => {
+    async (categoryId: string, archiveId: string): Promise<boolean> => {
       setSyncError('')
       try {
         const updated = await invokeHost<StickyNotesStore>('delete_sticky_archive', {
@@ -276,10 +276,12 @@ export function useStickyNotes() {
           archiveId
         })
         if (!disposedRef.current) mergeRemoteSnapshot(updated)
+        return true
       } catch (error) {
         if (!disposedRef.current) {
           setSyncError(error instanceof Error ? error.message : String(error))
         }
+        return false
       }
     },
     [mergeRemoteSnapshot]

@@ -601,7 +601,7 @@ export function QuickLookWindow() {
           : 'grid-cols-2 grid-rows-2 gap-1 bg-line'
 
   const qlEmptyBtnCls =
-    'px-3 py-1 rounded-chip border border-transparent bg-surface-2 text-ink cursor-pointer hover:bg-[var(--hover)]'
+    'px-3 py-1 rounded-chip lg-glass-chip text-ink cursor-pointer'
 
   return (
     <HubMotionConfig>

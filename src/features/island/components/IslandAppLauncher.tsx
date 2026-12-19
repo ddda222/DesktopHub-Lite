@@ -137,7 +137,7 @@ function AppTileButton({
     [hoverRef, pressRef]
   )
 
-  const classes = ['app-tile lg-glass-card relative flex flex-col items-center justify-center gap-1 rounded-tile p-1.5 text-ink transition-colors hover:bg-white/80 select-none']
+  const classes = ['app-tile lg-glass-card relative flex flex-col items-center justify-center gap-1 rounded-tile p-1.5 text-ink select-none']
   if (app.broken) classes.push('is-broken')
   if (canDragApps) classes.push('is-draggable')
   if (appDrag.active && appDrag.appId === app.id) classes.push('is-drag-source')
@@ -339,7 +339,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 pressPose={actionTapPose}
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'apps' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}
+                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'apps' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
                 aria-selected={activeTab === 'apps'}
                 onClick={() => setActiveTab('apps')}
               >
@@ -350,7 +350,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 pressPose={actionTapPose}
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'files' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}
+                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'files' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
                 aria-selected={activeTab === 'files'}
                 onClick={() => setActiveTab('files')}
               >
@@ -383,7 +383,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   />
                   {modelValue && (
                     <button
-                      className="app-search-clear inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-ink-3 hover:bg-white/80 hover:text-ink"
+                      className="app-search-clear inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                       type="button"
                       aria-label="清空应用搜索"
                       onClick={() => onUpdateModelValue('')}
@@ -467,7 +467,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               )}
             </>
           ) : (
-            <Suspense fallback={<div className="empty-guide-card df-empty">正在加载桌面文件…</div>}>
+            <Suspense fallback={<div className="empty-guide-card df-empty lg-glass-card text-xs text-ink-2">正在加载桌面文件…</div>}>
               <DesktopFilesTab actionTapPose={actionTapPose} reducedMotion={reducedMotion} />
             </Suspense>
           )}
@@ -479,14 +479,14 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
           appDrag.active &&
           createPortal(
             <div
-              className="app-drag-ghost lg-glass-panel pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-tile border-accent/50 px-2.5 py-1.5 text-xs font-medium text-ink shadow-pop"
+              className="app-drag-ghost lg-glass-panel pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-tile px-2.5 py-1.5 text-xs font-medium text-ink shadow-pop"
               style={{ left: `${appDrag.ghostX}px`, top: `${appDrag.ghostY}px` }}
               aria-hidden="true"
             >
               {resolveIcon(appDrag.appTarget) ? (
                 <img src={resolveIcon(appDrag.appTarget)} alt="" draggable={false} />
               ) : (
-                <span className="fallback" style={{ background: appDrag.appColor }}>
+                <span className="fallback inline-flex h-7 w-7 flex-none items-center justify-center rounded-tile bg-[var(--glass-chip-bg)] text-xs font-semibold text-ink">
                   {appDrag.appInitials}
                 </span>
               )}

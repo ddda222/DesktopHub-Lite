@@ -300,7 +300,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     const prevState = modeFlipStateRef.current
     modeFlipStateRef.current = null
     if (!prevState || reducedMotion) return
-    const next = modeBarRef.current?.querySelector<HTMLElement>('.mode-seg-pill')
+    const next = modeBarRef.current?.querySelector<HTMLElement>('.mode-tab.is-active')
     if (next) {
       animateFlipFromState(prevState, [next], motionPreset.pill, reducedMotion)
     }
@@ -739,7 +739,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   const switchView = useCallback(
     (view: 'history' | 'snippets') => {
       if (useHubStore.getState().ui.clipboardView === view) return
-      const prevPill = modeBarRef.current?.querySelector<HTMLElement>('.mode-seg-pill')
+      const prevPill = modeBarRef.current?.querySelector<HTMLElement>('.mode-tab.is-active')
       if (prevPill && !reducedMotion) {
         modeFlipStateRef.current = Flip.getState(prevPill)
       }
@@ -1297,17 +1297,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     prevDetailIdRef.current = detailId
   }, [detailId])
 
-  const activeSnippet = !isHistoryView ? filteredSnippets[snippetActiveIndex] ?? null : null
-
-  const emptySnippetHint = useMemo(() => {
-    if (snippets.length) {
-      return snippetGroup === '账密'
-        ? '还没有账密记录，点击右上角「新建」即可分别保存账号和密码。'
-        : '换个关键词，或切到「全部」分组再试。'
-    }
-    return '把常用回复、命令、账密或带 {{date}} / {{clipboard}} 的模板钉在这里，单击即可复制。'
-  }, [snippets.length, snippetGroup])
-
   const openDetectedUrl = useCallback((url: string) => {
     if (!URL_RE.test(url)) return
     void invokeHost('open_external_url', { url }).catch((error) => {
@@ -1361,67 +1350,48 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
   return (
     <div
-      className={[
-        'pop clipboard-pop relative w-full max-w-[600px] min-w-0 max-h-[min(560px,calc(100vh-110px))] p-3.5 text-ink',
-        showingList
-          ? 'grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_auto_minmax(0,1fr)] items-center gap-x-2 gap-y-2.5'
-          : 'flex flex-col gap-2.5'
-      ].join(' ')}
+      className="pop clipboard-pop relative flex w-full max-w-[600px] min-w-0 max-h-[min(560px,calc(100vh-110px))] flex-col gap-2.5 overflow-hidden p-3.5 text-ink"
       role="dialog"
       aria-label={isHistoryView ? '剪贴板历史' : '常用短语'}
       onKeyDown={onKeydown}
     >
       {/* 顶部双模式切换栏（详情与短语编辑态隐藏） */}
       {showingList && (
-        <div ref={modeBarRef} className="col-span-full flex items-center">
+        <div ref={modeBarRef} className="flex flex-none items-center">
           <div
-            className="relative flex w-full items-center gap-4 border-b border-line"
+            className="lg-glass-chip relative inline-flex items-center gap-0.5 rounded-tile p-0.5"
             role="tablist"
             aria-label="剪贴板功能切换"
           >
             <button
               className={[
-                'relative inline-flex items-center gap-1.5 h-[34px] px-0.5 bg-transparent border-0 text-sm font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
-                isHistoryView ? 'text-ink' : 'text-ink-3 hover:text-ink-2'
+                'mode-tab relative inline-flex items-center gap-1.5 h-7 px-2.5 bg-transparent border-0 rounded-chip text-[13px] font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
+                isHistoryView ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
               ].join(' ')}
               type="button"
               role="tab"
               aria-selected={isHistoryView}
               onClick={() => switchView('history')}
             >
-              {isHistoryView && (
-                <span
-                  data-flip-id="clip-mode-pill"
-                  className="mode-seg-pill pointer-events-none absolute inset-x-0 -bottom-px h-[2px] rounded-[2px] bg-accent-ink"
-                  aria-hidden="true"
-                />
-              )}
               <Icon className="shrink-0" name="clipboard" size={14} />
               <span>历史记录</span>
-              <span className="inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded-chip bg-surface-2 text-[10px] font-medium tabular-nums text-ink-3">
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded-chip bg-[rgba(20,20,22,0.06)] text-[10px] font-medium tabular-nums text-ink-3">
                 {clips.length}
               </span>
             </button>
             <button
               className={[
-                'relative inline-flex items-center gap-1.5 h-[34px] px-0.5 bg-transparent border-0 text-sm font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
-                !isHistoryView ? 'text-ink' : 'text-ink-3 hover:text-ink-2'
+                'mode-tab relative inline-flex items-center gap-1.5 h-7 px-2.5 bg-transparent border-0 rounded-chip text-[13px] font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
+                !isHistoryView ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
               ].join(' ')}
               type="button"
               role="tab"
               aria-selected={!isHistoryView}
               onClick={() => switchView('snippets')}
             >
-              {!isHistoryView && (
-                <span
-                  data-flip-id="clip-mode-pill"
-                  className="mode-seg-pill pointer-events-none absolute inset-x-0 -bottom-px h-[2px] rounded-[2px] bg-accent-ink"
-                  aria-hidden="true"
-                />
-              )}
               <Icon className="shrink-0" name="bookmark" size={14} />
               <span>常用短语</span>
-              <span className="inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded-chip bg-surface-2 text-[10px] font-medium tabular-nums text-ink-3">
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded-chip bg-[rgba(20,20,22,0.06)] text-[10px] font-medium tabular-nums text-ink-3">
                 {snippets.length}
               </span>
             </button>
@@ -1431,8 +1401,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
       {/* 搜索与主动作栏 */}
       {showingList && (
-        <header className="contents">
-          <div className="col-start-1 row-start-2 min-w-0 lg-glass-input flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-chip">
+        <div className="flex flex-none items-center gap-2 min-w-0">
+          <div className="min-w-0 flex-1 lg-glass-input flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-chip">
             <Icon className="shrink-0 text-ink-3" name="search" size={14} />
             <input
               ref={searchRef}
@@ -1441,7 +1411,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               spellCheck={false}
               autoComplete="off"
               placeholder={
-                isHistoryView ? '搜索正文、备注、图片…' : '搜索短语标题、账号、正文、分组…'
+                isHistoryView ? '搜索正文、备注、分组…' : '搜索短语标题、账号、正文、分组…'
               }
               aria-label={isHistoryView ? '搜索剪贴板历史' : '搜索常用短语'}
               value={isHistoryView ? query : snippetQuery}
@@ -1477,7 +1447,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
           {!isHistoryView && (
             <button
-              className="col-start-2 row-start-2 inline-flex items-center justify-center gap-1 h-[30px] px-2.5 rounded-chip bg-accent text-accent-text border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] hover:bg-accent-hover cursor-pointer"
+              className="inline-flex flex-none items-center justify-center gap-1 h-[30px] px-2.5 rounded-chip bg-accent text-accent-text border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] hover:bg-accent-hover cursor-pointer"
               type="button"
               aria-label="新建常用短语"
               onClick={openCreateSnippet}
@@ -1486,14 +1456,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               <span>新建</span>
             </button>
           )}
-        </header>
+        </div>
       )}
 
       {/* ==================== 分支一：历史记录模式 ==================== */}
       {isHistoryView ? (
         <>
           {!detailClip && (
-            <div className="col-span-full row-start-3 min-w-0 flex items-center gap-1.5">
+            <div className="flex flex-none min-w-0 items-center gap-1.5">
               <div
                 className="chips flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
                 role="group"
@@ -1516,7 +1486,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   aria-pressed={favoritesOnly}
                   onClick={() =>
                     useHubStore.setState((prev) => ({
-                      ui: { ...prev.ui, favoritesOnly: !prev.ui.favoritesOnly }
+                      ui: { ...prev.ui, favoritesOnly: !prev.ui.favoritesOnly, activeIndex: 0 }
                     }))
                   }
                 >
@@ -1550,7 +1520,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             {!detailClip && selecting && (
               <div
                 key="selection-actions"
-                className="col-span-full flex flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-card bg-surface-2 border border-line text-xs text-ink-2"
+                className="col-span-full flex flex-none flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-card lg-glass-card text-xs text-ink-2"
                 role="group"
                 aria-label="批量选择操作"
               >
@@ -1584,7 +1554,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             {deletePrompt && (
               <div
                 key="delete-prompt"
-                className="col-span-full flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
+                className="col-span-full flex flex-none flex-wrap items-center gap-2 px-2.5 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
                 role="alert"
               >
                 <span className="flex-1 min-w-[140px]">
@@ -1807,9 +1777,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     <div className="flex flex-col items-center justify-center gap-1.5 py-6 text-center text-ink-3">
                       <Icon name="image" size={22} />
                       <p className="m-0 text-sm font-medium text-ink-2">图片文件已缺失</p>
-                      <p className="m-0 text-xs text-ink-3">
-                        原文件可能被移动或删除，这条记录无法预览，也无法复制。
-                      </p>
                     </div>
                   ) : (
                     <img
@@ -1970,11 +1937,11 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             <>
               {paused && (
                 <div
-                  className="col-span-full flex items-center gap-2 px-2.5 py-1.5 rounded-card bg-warning-weak border border-warning/30 text-xs text-ink"
+                  className="col-span-full flex flex-none items-center gap-2 px-2.5 py-1.5 rounded-card bg-warning-weak border border-warning/30 text-xs text-ink"
                   role="status"
                 >
                   <Icon className="shrink-0 text-warning" name="pause" size={13} />
-                  <span className="flex-1">已暂停记录，新内容不会写入历史</span>
+                  <span className="flex-1">已暂停记录</span>
                   <button
                     className="px-2 py-0.5 rounded-chip bg-surface border border-line text-xs font-medium text-ink hover:bg-[var(--hover)] cursor-pointer"
                     type="button"
@@ -1988,7 +1955,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               {filteredClips.length > 0 ? (
                 <div
                   ref={listRef}
-                  className="clip-list scroll-y col-span-full min-h-0 flex-1 overflow-y-auto flex flex-col"
+                  className="clip-list scroll-y min-h-0 flex-1 overflow-y-auto flex flex-col"
                   role="group"
                   aria-label="剪贴板记录"
                   onScroll={onListScroll}
@@ -2002,7 +1969,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         key={clip.id}
                         className={[
                           'shrink-0 group flex items-center gap-2 min-h-[44px] py-[7px] px-2 rounded-chip transition-colors duration-[var(--dur-fast)]',
-                          isActive ? 'bg-white/70' : 'hover:bg-white/40'
+                          isActive ? 'is-active lg-glass-selected' : 'hover:bg-[var(--hover)]'
                         ].join(' ')}
                         data-index={localIdx}
                         onMouseEnter={() => setActive(localIdx)}
@@ -2017,7 +1984,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           />
                         )}
                         <button
-                          className="flex min-w-0 flex-1 items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer focus-visible:outline-none"
+                          className="flex min-w-0 flex-1 items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer"
                           type="button"
                           tabIndex={-1}
                           aria-label={`${summary}，${clip.group}，${relativeTime(clip.copiedAt)}`}
@@ -2025,10 +1992,10 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         >
                           <span
                             className={[
-                              'inline-flex items-center justify-center shrink-0 w-[20px] h-[20px] rounded-[6px] text-[10px] font-mono tabular-nums',
+                              'inline-flex items-center justify-center shrink-0 w-[20px] h-[20px] rounded-[6px] lg-glass-chip text-[10px] font-mono tabular-nums',
                               isActive
                                 ? 'lg-glass-selected text-ink font-semibold'
-                                : 'bg-surface-2 text-ink-3'
+                                : 'text-ink-3'
                             ].join(' ')}
                             title={localIdx < 9 ? `按 Alt+${localIdx + 1} 快捷复制` : undefined}
                             aria-hidden="true"
@@ -2176,11 +2143,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   <Icon name={clips.length ? 'search' : 'clipboard'} size={26} />
                   <p className="m-0 text-sm font-medium text-ink-2">
                     {clips.length ? '没有匹配的记录' : '还没有剪贴板记录'}
-                  </p>
-                  <p className="m-0 text-xs text-ink-3 max-w-[320px]">
-                    {clips.length
-                      ? '换个关键词，或切到「全部」分组再试。'
-                      : '复制任意文本、网址或图片，历史会按时间倒序出现在这里。'}
                   </p>
                 </div>
               )}
@@ -2441,9 +2403,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   />
                 </label>
 
-                <p className="m-0 px-2.5 py-2 rounded-card bg-surface-2 border border-line text-xs leading-relaxed text-ink-3">
-                  密码仅在本机加密保存，列表隐藏明文且复制自动跳过剪贴板历史，不会自动粘贴。
-                </p>
               </>
             ) : (
               <>
@@ -2452,7 +2411,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   {variablePresets.map((preset) => (
                     <button
                       key={preset.token}
-                      className="inline-flex items-center h-[22px] px-2 rounded-chip bg-surface-2 border border-line text-[11px] font-medium text-ink-2 hover:bg-[var(--hover)] hover:text-ink cursor-pointer transition-colors duration-[var(--dur-fast)]"
+                      className="inline-flex items-center h-[22px] px-2 rounded-chip lg-glass-chip text-[11px] font-medium text-ink-2 hover:text-ink cursor-pointer"
                       type="button"
                       title={preset.title}
                       onClick={() => insertVariable(preset.token)}
@@ -2471,7 +2430,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     rows={4}
                     maxLength={20000}
                     spellCheck={false}
-                    placeholder="输入短语正文，支持点击上方按钮插入 {{date}}、{{time}}、{{clipboard}} 等变量；复制时仅写入剪贴板，不会自动发送。"
+                    placeholder="输入短语正文…"
                     onChange={(e) =>
                       setEditingSnippet((prev) =>
                         prev ? { ...prev, content: e.target.value } : prev
@@ -2482,7 +2441,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
                 {draftHasVariables && (
                   <div
-                    className="p-2.5 rounded-card bg-surface-2 border border-line flex flex-col gap-1"
+                    className="p-2.5 rounded-card lg-glass-card flex flex-col gap-1"
                     role="status"
                   >
                     <div className="text-[11px] font-medium text-ink-3">动态拼装实时预览</div>
@@ -2553,7 +2512,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       ) : (
         /* ==================== 分支二：常用短语列表视图 ==================== */
         <>
-          <div className="col-span-full row-start-3 min-w-0 flex items-center gap-1.5">
+          <div className="flex flex-none min-w-0 items-center gap-1.5">
             <div
               className="chips flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
               role="group"
@@ -2593,7 +2552,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
           {snippetDeletePrompt && (
             <div
-              className="col-span-full flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
+              className="col-span-full flex flex-none flex-wrap items-center gap-2 px-2.5 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
               role="alert"
             >
               <span className="flex-1 min-w-[140px]">
@@ -2621,7 +2580,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
           {filteredSnippets.length > 0 ? (
             <div
               ref={snippetListRef}
-              className="clip-list scroll-y col-span-full min-h-0 flex-1 overflow-y-auto flex flex-col"
+              className="clip-list scroll-y min-h-0 flex-1 overflow-y-auto flex flex-col"
               role="group"
               aria-label="常用短语列表"
             >
@@ -2635,7 +2594,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     key={snippet.id}
                     className={[
                       'group shrink-0 flex items-center gap-2 min-h-[44px] py-[7px] px-2 rounded-chip transition-colors duration-[var(--dur-fast)]',
-                      isActive ? 'bg-white/70' : 'hover:bg-white/40'
+                      isActive ? 'is-active lg-glass-selected' : 'hover:bg-[var(--hover)]'
                     ].join(' ')}
                     data-index={index}
                     onMouseEnter={() =>
@@ -2646,7 +2605,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   >
                     <div className="min-w-0 flex-1 flex flex-col gap-1.5">
                       <button
-                        className="flex min-w-0 w-full items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer focus-visible:outline-none"
+                        className="flex min-w-0 w-full items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer"
                         type="button"
                         tabIndex={-1}
                         aria-label={
@@ -2658,10 +2617,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                       >
                         <div
                           className={[
-                            'inline-flex items-center justify-center shrink-0 w-[26px] h-[26px] rounded-[7px]',
-                            isCred || snippet.pinned
-                              ? 'lg-glass-selected text-ink font-semibold'
-                              : 'bg-surface-2 text-ink-2'
+                            'lg-glass-chip inline-flex items-center justify-center shrink-0 w-[26px] h-[26px] rounded-[7px]',
+                            isCred || snippet.pinned ? 'text-ink' : 'text-ink-2'
                           ].join(' ')}
                         >
                           <Icon
@@ -2678,7 +2635,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                                 账密
                               </span>
                             ) : hasSnippetVariables(snippet.content) ? (
-                              <span className="shrink-0 px-1.5 py-[1px] rounded-chip bg-surface-2 border border-line text-ink-2 text-[10px] font-medium">
+                              <span className="shrink-0 px-1.5 py-[1px] rounded-chip lg-glass-chip text-ink-2 text-[10px] font-medium">
                                 动态
                               </span>
                             ) : null}
@@ -2807,7 +2764,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     : '没有匹配的常用短语'
                   : '还没有常用短语'}
               </p>
-              <p className="m-0 text-xs text-ink-3 max-w-[320px]">{emptySnippetHint}</p>
               {(!snippets.length || snippetGroup === '账密') && (
                 <button
                   className={`${btnPrimaryCls} mt-1.5`}

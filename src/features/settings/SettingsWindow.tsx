@@ -621,7 +621,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   return (
     <div
       ref={overlayElRef}
-      className={`overlay settings-ui fixed inset-0 z-[var(--z-modal)] grid grid-cols-1 grid-rows-1 place-items-center text-ink text-base leading-[1.45] antialiased focus-visible:outline-none ${standalone ? 'is-standalone p-3.5 bg-transparent' : 'p-6 bg-[rgb(15_23_42/0.25)]'}`}
+      className={`overlay settings-ui fixed inset-0 z-[var(--z-modal)] grid grid-cols-1 grid-rows-1 place-items-center text-ink text-base leading-[1.45] antialiased focus-visible:outline-none ${standalone ? 'is-standalone p-3.5 bg-transparent' : 'p-6 bg-[rgb(20_20_22/0.25)]'}`}
       data-input-modality={inputModality}
       tabIndex={-1}
       onClick={(e) => {
@@ -633,17 +633,17 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       {!standalone ? <LiquidAmbientBackdrop /> : null}
       <div
         ref={windowElRef}
-        className="win relative z-10 min-w-0 min-h-0 grid grid-cols-[172px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip bg-transparent text-ink border-0 rounded-[22px]"
+        className="win relative z-10 min-w-0 min-h-0 grid grid-cols-[172px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip bg-transparent text-ink border-0 rounded-[20px]"
         role="dialog"
         aria-modal={!standalone}
         aria-labelledby="settings-title"
       >
         <LiquidSurface
           variant="shell"
-          className="col-span-full row-span-full grid grid-cols-[inherit] grid-rows-[inherit] w-full h-full rounded-[22px]"
+          className="col-span-full row-span-full grid grid-cols-[inherit] grid-rows-[inherit] w-full h-full rounded-[20px]"
         >
-        {/* 左侧边栏：清爽单层、柔和液态玻璃侧栏 */}
-        <aside className="sidebar bg-white/35 backdrop-blur-md border-r border-white/55 py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">
+        {/* 左侧边栏：无模糊单层玻璃薄片 */}
+        <aside className="sidebar bg-[color-mix(in_srgb,var(--well-bg)_55%,transparent)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">
           <div
             className="window-brand flex items-center gap-2 p-1 min-w-0 cursor-grab touch-none select-none"
             data-tauri-drag-region
@@ -691,9 +691,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
         </aside>
 
         {/* 右侧主内容区 */}
-        <main className="main flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-white/25">
+        <main className="main flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-transparent">
           <header
-            className="main-head shrink-0 h-11 pr-4 pl-5 bg-white/20 border-b border-white/55 flex items-center justify-between gap-3 cursor-grab touch-none select-none"
+            className="main-head shrink-0 h-11 pr-4 pl-5 bg-[color-mix(in_srgb,var(--glass-chip-bg)_30%,transparent)] border-b border-line flex items-center justify-between gap-3 cursor-grab touch-none select-none"
             data-tauri-drag-region
             onPointerDown={windowDrag.begin}
             onClick={windowDrag.consumeClick}
@@ -762,7 +762,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       <span className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">{dataStoragePrompt.detail}</span>
                     </div>
                     <button
-                      className="btn btn-primary btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                      className="btn btn-primary btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong !min-h-[26px] !py-1 !px-2 !rounded-chip"
                       type="button"
                       onClick={jumpToDataMigration}
                     >
@@ -795,9 +795,8 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                   <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
                     <span className="set-label text-base font-medium text-ink whitespace-nowrap">界面主题</span>
-                    <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words">当前使用统一的浅色桌面外观</span>
                   </span>
-                  <span className="theme-light-badge inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full bg-well border border-line-strong text-sm font-semibold text-ink" aria-label="浅色主题">
+                  <span className="theme-light-badge inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full bg-[var(--glass-chip-bg)] border border-line-strong text-sm font-semibold text-ink" aria-label="浅色主题">
                     <span className="theme-light-dot w-2 h-2 rounded-full bg-white border-[1.5px] border-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]" aria-hidden="true" />
                     <span>{THEME_LABELS.light}</span>
                     <span className="theme-light-tag font-mono text-xs font-medium text-ink-3">Light</span>
@@ -875,7 +874,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     />
                   </div>
                   {shortcuts.errors.map((error) => (
-                    <p key={error} className="inline-feedback error my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words">
+                    <p key={error} className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words">
                       {error}
                     </p>
                   ))}
@@ -916,7 +915,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     <div className="limit-inline inline-flex items-center gap-2 shrink-0">
                       <input
                         id="history-limit"
-                        className="control control-sm limit-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)] !min-h-[28px] !text-sm !w-[84px] text-right font-mono tabular-nums"
+                        className="control control-sm limit-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm !w-[84px] text-right font-mono tabular-nums"
                         type="number"
                         min={10}
                         max={5000}
@@ -944,7 +943,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   {(historyLimitDraft !== null && !historyLimitPrompt) ||
                   clipboardFeedback ||
                   historyLimitPrompt ? (
-                    <div className="row-feedback py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--well-bg)_50%,transparent)]">
+                    <div className="row-feedback py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)]">
                       {historyLimitDraft !== null && !historyLimitPrompt ? (
                         <p className="hint hint-flush my-1 text-sm text-ink-3 leading-[1.5] break-words !m-0" role="status">
                           {Number.isInteger(proposedHistoryLimit) &&
@@ -989,7 +988,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       id="new-clip-group"
                       value={newGroup}
                       onChange={(e) => setNewGroup(e.target.value)}
-                      className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)] !min-h-[28px] !text-sm"
+                      className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm"
                       maxLength={40}
                       placeholder="新分组名称，例如：工作资料"
                       aria-label="新分组名称"
@@ -1013,7 +1012,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     {groups.map((group) => (
                       <div key={group} className="group-row flex items-center gap-2 min-h-[40px] py-1 px-3">
                         <span className="group-name flex-1 min-w-0 text-base text-ink break-words">{group}</span>
-                        {group === '未分组' && <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well !text-ink-3">默认组</span>}
+                        {group === '未分组' && <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !text-ink-3">默认组</span>}
                         <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{groupCount(group)}</span>
                         <button
                           className="icon-btn sm w-7 min-h-[28px] p-0 inline-flex items-center justify-center gap-1 shrink-0 border border-transparent rounded-tile bg-transparent text-ink-2 cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink active:enabled:scale-[0.98] !w-[26px] !min-h-[26px]"
@@ -1041,7 +1040,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       id="new-snippet-group"
                       value={newSnippetGroup}
                       onChange={(e) => setNewSnippetGroup(e.target.value)}
-                      className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)] !min-h-[28px] !text-sm"
+                      className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm"
                       maxLength={40}
                       placeholder="新短语分组名称，例如：常用脚本"
                       aria-label="新短语分组名称"
@@ -1066,9 +1065,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       <div key={group} className="group-row flex items-center gap-2 min-h-[40px] py-1 px-3">
                         <span className="group-name flex-1 min-w-0 text-base text-ink break-words">{group}</span>
                         {group === '未分组' ? (
-                          <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well !text-ink-3">默认组</span>
+                          <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !text-ink-3">默认组</span>
                         ) : group === '账密' ? (
-                          <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well !text-ink-3">内置类别</span>
+                          <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !text-ink-3">内置类别</span>
                         ) : null}
                         <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{snippetGroupCount(group)}</span>
                         <button
@@ -1145,7 +1144,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         onChange={(e) =>
                           setTranslationDraft((prev) => ({ ...prev, model: e.target.value }))
                         }
-                        className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+                        className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
                         type="text"
                         spellCheck={false}
                         placeholder="填写服务商提供的模型名"
@@ -1153,7 +1152,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     </label>
 
                     {isPresetProvider && !showBaseUrlInput ? (
-                      <div className="field field-wide preset-endpoint-row flex flex-col gap-1 min-w-0 col-span-full !flex-row items-center justify-between p-2 rounded-tile border border-dashed border-line-strong bg-well gap-2 flex-wrap">
+                      <div className="field field-wide preset-endpoint-row flex flex-col gap-1 min-w-0 col-span-full !flex-row items-center justify-between p-2 rounded-tile border border-dashed border-line-strong bg-[var(--glass-chip-bg)] gap-2 flex-wrap">
                         <span className="preset-endpoint-text text-sm text-ink-2">
                           接口：<code>{compactBaseUrlHost}</code>
                         </span>
@@ -1184,7 +1183,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           onChange={(e) =>
                             setTranslationDraft((prev) => ({ ...prev, baseUrl: e.target.value }))
                           }
-                          className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+                          className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
                           type="text"
                           spellCheck={false}
                           placeholder="https://api.example.com/v1"
@@ -1224,7 +1223,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words">存本机凭据管理器</span>
                     </span>
                     <div className="secret-inline-actions inline-flex items-center gap-1 flex-wrap">
-                      <span className={`tag border rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums ${secretSaved ? 'tag-ok bg-success-weak text-success border-[color-mix(in_srgb,var(--success)_32%,transparent)]' : 'tag-muted border-transparent bg-well text-ink-3'}`}>
+                      <span className={`tag border rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums ${secretSaved ? 'tag-ok bg-success-weak text-success border-[color-mix(in_srgb,var(--success)_32%,transparent)]' : 'tag-muted border-transparent bg-[var(--glass-chip-bg)] text-ink-3'}`}>
                         {secretSaved ? '已保存' : '未保存'}
                       </span>
                       {secretSaved ? (
@@ -1246,7 +1245,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         </>
                       ) : (
                         <button
-                          className="btn btn-sm btn-accent min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+                          className="btn btn-sm btn-accent min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                           type="button"
                           onClick={() => setSecretEditing(true)}
                         >
@@ -1264,13 +1263,13 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     transition={disclosureTransition}
                   >
                     {secretEditing && (
-                      <div className="secret-edit secret-edit-drawer flex flex-wrap items-end gap-2 py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--well-bg)_50%,transparent)]">
+                      <div className="secret-edit secret-edit-drawer flex flex-wrap items-end gap-2 py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)]">
                         <label className="field flex flex-col gap-1 min-w-0">
                           <span className="field-label text-sm font-medium text-ink-2 break-words">新 API 密钥</span>
                           <input
                             value={secretDraft}
                             onChange={(e) => setSecretDraft(e.target.value)}
-                            className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)] !min-h-[28px] !text-sm"
+                            className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm"
                             type="password"
                             aria-label="API 密钥"
                             placeholder="粘贴密钥"
@@ -1329,7 +1328,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       <span className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">{dataStoragePrompt.detail}</span>
                     </div>
                     <button
-                      className="btn btn-primary btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                      className="btn btn-primary btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong !min-h-[26px] !py-1 !px-2 !rounded-chip"
                       type="button"
                       onClick={jumpToDataMigration}
                     >

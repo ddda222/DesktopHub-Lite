@@ -41,8 +41,8 @@ function OrcaAccountChipButton({
 }: OrcaAccountChipButtonProps) {
   const btnRef = useGsapPress<HTMLButtonElement>(actionTapPose)
   const isSwitching = switchingAccountId === acc.id
-  const classes = ['orca-account-chip flex flex-col items-start gap-1 rounded-tile border border-line bg-surface-2 px-2.5 py-2 text-left text-ink transition-colors hover:border-line-strong hover:bg-surface-3 disabled:cursor-default']
-  if (acc.active) classes.push('is-active border-accent/45 bg-accent-weak')
+  const classes = ['orca-account-chip flex flex-col items-start gap-1 rounded-tile lg-glass-card px-2.5 py-2 text-left text-ink disabled:cursor-default']
+  if (acc.active) classes.push('is-active lg-glass-selected font-semibold')
   if (acc.quota.rateLimited) classes.push('is-limited border-danger/35 bg-danger-weak/60')
   if (isSwitching) classes.push('is-switching')
 
@@ -69,9 +69,9 @@ function OrcaAccountChipButton({
         {acc.active ? (
           <span className="orca-chip-tag flex-none rounded-chip bg-accent px-1.5 py-[1px] text-2xs font-medium text-accent-text">当前</span>
         ) : isSwitching ? (
-          <span className="orca-chip-tag flex-none rounded-chip bg-surface-3 px-1.5 py-[1px] text-2xs font-medium text-ink-2">切换中</span>
+          <span className="orca-chip-tag flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">切换中</span>
         ) : (
-          <span className="orca-chip-tag switchable flex-none rounded-chip border border-line bg-surface px-1.5 py-[1px] text-2xs font-medium text-ink-2">切换</span>
+          <span className="orca-chip-tag switchable flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">切换</span>
         )}
       </div>
       <span className="orca-chip-meta w-full truncate font-mono text-2xs text-ink-2 tabular-nums">{formatQuotaLine(acc)}</span>
@@ -111,7 +111,7 @@ export default function OrcaAccountCard({
       transition={pillTransition}
     >
       <div
-        className="capsule-orca-accounts flex flex-col gap-2 rounded-card border border-line bg-surface p-2.5 shadow-card"
+        className="capsule-orca-accounts flex flex-col gap-2 rounded-card lg-glass-card p-2.5"
         role="region"
         aria-label="Orca 双账号一键无头切换"
         onPointerDown={(e) => e.stopPropagation()}
@@ -123,7 +123,7 @@ export default function OrcaAccountCard({
           <div className="orca-card-head-actions flex items-center gap-1">
             <button
               type="button"
-              className="orca-card-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+              className="orca-card-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
               disabled={refreshing || Boolean(switchingAccountId)}
               title="立即刷新 Orca 托管账号状态"
               aria-label="刷新 Orca 账号"
@@ -136,7 +136,7 @@ export default function OrcaAccountCard({
             </button>
             <button
               type="button"
-              className="orca-card-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+              className="orca-card-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
               title="收起账号卡"
               aria-label="关闭 Orca 账号切换卡"
               onClick={(e) => {

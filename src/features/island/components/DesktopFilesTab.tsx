@@ -317,7 +317,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             />
             {searchQuery && (
               <button
-                className="app-search-clear inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-ink-3 hover:bg-white/80 hover:text-ink"
+                className="app-search-clear inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                 type="button"
                 aria-label="清空桌面文件搜索"
                 onClick={() => setSearchQuery('')}
@@ -334,7 +334,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           <div className="df-view-toggle lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5" role="group" aria-label="桌面文件视图切换">
             <button
               type="button"
-              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'list' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}
+              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'list' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
@@ -342,7 +342,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </button>
             <button
               type="button"
-              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'grid' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}
+              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'grid' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
               aria-pressed={viewMode === 'grid'}
               onClick={() => setViewMode('grid')}
             >
@@ -353,7 +353,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           <PressButton
             pressPose={actionTapPose}
             type="button"
-            className={`df-refresh-btn lg-glass-chip inline-flex h-[28px] w-[28px] flex-none items-center justify-center rounded-tile text-ink-2 transition-colors hover:bg-white/75 hover:text-ink${loading && !reducedMotion ? ' is-loading' : ''}`}
+            className={`df-refresh-btn lg-glass-chip inline-flex h-[28px] w-[28px] flex-none items-center justify-center rounded-tile text-ink-2 transition-colors hover:text-ink${loading && !reducedMotion ? ' is-loading' : ''}`}
             disabled={loading}
             title="刷新桌面文件"
             aria-label="刷新桌面文件"
@@ -415,7 +415,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
               const htmlFile = isHtmlDesktopFile(item)
               const isGrid = viewMode === 'grid'
               const itemClasses = [
-                'df-item lg-glass-card group relative flex cursor-pointer rounded-tile text-ink transition-colors hover:bg-white/80',
+                'df-item lg-glass-card group relative flex cursor-pointer rounded-tile text-ink',
                 isGrid ? 'is-grid-card flex-col items-stretch gap-1.5 p-2' : 'items-center gap-2 px-2 py-1.5',
                 item.isDir ? 'is-dir' : '',
                 htmlFile ? 'is-html' : ''
@@ -438,6 +438,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                   onDragStart={(e) => e.preventDefault()}
                   onClick={() => onItemClick(item)}
                   onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
                       itemDraggedRef.current = false
@@ -468,7 +469,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                       <PressButton
                         pressPose={actionTapPose}
                         type="button"
-                        className="df-row-btn df-browser-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface hover:text-accent"
+                        className="df-row-btn df-browser-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                         title="用默认浏览器打开"
                         aria-label="用默认浏览器打开"
                         onClick={() => void openHtmlInBrowser(item)}
@@ -480,7 +481,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                       <PressButton
                         pressPose={actionTapPose}
                         type="button"
-                        className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface hover:text-ink"
+                        className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                         title="快速预览（与文件中转同源）"
                         aria-label="快速预览文件"
                         onClick={() => void openPreview(item)}
@@ -491,7 +492,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     <PressButton
                       pressPose={actionTapPose}
                       type="button"
-                      className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface hover:text-ink"
+                      className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                       title={item.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
                       aria-label={item.isDir ? '打开文件夹' : '用系统默认程序打开'}
                       onClick={() => void openWithSystem(item)}
@@ -501,7 +502,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     <PressButton
                       pressPose={actionTapPose}
                       type="button"
-                      className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface hover:text-ink"
+                      className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                       title="定位所在文件夹"
                       aria-label="定位所在文件夹"
                       onClick={() => void revealInExplorer(item)}

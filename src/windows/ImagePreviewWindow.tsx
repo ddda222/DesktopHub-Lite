@@ -274,7 +274,7 @@ export function ImagePreviewWindow() {
           <div className="imgprev-status is-error text-base text-danger">{errorText}</div>
         ) : dataUri ? (
           <img
-            className="imgprev-image block max-w-none rounded-chip shadow-[0_4px_18px_rgba(15,23,42,0.1)] select-none"
+            className="imgprev-image block max-w-none rounded-chip shadow-[0_4px_18px_rgba(0,0,0,0.1)] select-none"
             src={dataUri}
             alt={name}
             draggable={false}

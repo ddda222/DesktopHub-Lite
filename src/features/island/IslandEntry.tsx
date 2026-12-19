@@ -1879,11 +1879,12 @@ export default function IslandEntry() {
                   {wechatAttention && !blockingApproval && (
                     <div ref={attentionElRef} className="attention-strip flex items-center justify-between gap-2 rounded-tile border border-warning/35 bg-warning-weak/80 px-2.5 py-1.5 text-xs text-ink" role="status">
                       <span>微信有新提醒</span>
-                      <button type="button" onClick={interaction.openWechat}>
+                      <button type="button" className="ml-auto inline-flex h-6 items-center rounded-chip border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] px-2 text-xs font-medium text-ink transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.97]" onClick={interaction.openWechat}>
                         打开微信
                       </button>
                       <button
                         type="button"
+                        className="inline-flex h-6 items-center rounded-chip px-2 text-xs font-medium text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink active:scale-[0.97]"
                         onClick={() => {
                           void invokeHost('clear_wechat_attention')
                         }}

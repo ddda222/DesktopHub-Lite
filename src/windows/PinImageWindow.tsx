@@ -318,9 +318,8 @@ export function PinImageWindow() {
           />
         )}
 
-        <LiquidSurface
-          variant="pill"
-          className={`pin-toolbar absolute top-2 right-2 inline-flex items-center gap-1 p-1 rounded-full transition-[opacity,transform] duration-[160ms] ease-out ${
+        <div
+          className={`pin-toolbar lg-glass-chip absolute top-2 right-2 inline-flex items-center gap-1 p-1 rounded-full transition-[opacity,transform] duration-[160ms] ease-out ${
             hovered ? 'is-visible opacity-100 pointer-events-auto translate-y-0' : 'opacity-0 pointer-events-none -translate-y-1'
           }`}
         >
@@ -390,11 +389,11 @@ export function PinImageWindow() {
           >
             <Icon name="close" size={12} />
           </button>
-        </LiquidSurface>
+        </div>
 
         {copyFeedback && (
           <div
-            className="pin-toast absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-[rgba(15,23,42,0.84)] text-white text-xs font-medium pointer-events-none"
+            className="pin-toast absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-[rgba(20,20,22,0.84)] text-white text-xs font-medium pointer-events-none"
             role="status"
           >
             {copyFeedback}

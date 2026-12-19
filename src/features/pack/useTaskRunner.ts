@@ -194,13 +194,45 @@ interface SharedTaskStoreState {
   task: TaskState
   log: string[]
   nowMs: number
+  /** 运行中最近一次已知的流水线步骤下标，用于出错时定位失败步骤 */
+  lastStepIndex: number
+  lastStepStartedAt: number
 }
 
 export const useTaskRunnerStore = create<SharedTaskStoreState>()(() => ({
   task: { ...EMPTY_TASK },
   log: [],
-  nowMs: Date.now()
+  nowMs: Date.now(),
+  lastStepIndex: 0,
+  lastStepStartedAt: 0
 }))
+
+function applyTaskState(next: TaskState): void {
+  if (next.stage === 'running') {
+    const step = Math.max(0, Math.min(3, resolvePackPhase(next).stepIndex))
+    useTaskRunnerStore.setState({
+      task: next,
+      lastStepIndex: step,
+      lastStepStartedAt: next.startedAt
+    })
+    return
+  }
+  useTaskRunnerStore.setState({ task: next })
+}
+
+/** 任务出错时返回真实失败步骤下标（0-3），不再固定回退到第 0 步。 */
+export function resolvePackFailedStepIndex(task: TaskState): number {
+  if (task.stage !== 'error') return -1
+  const state = useTaskRunnerStore.getState()
+  if (state.lastStepStartedAt && state.lastStepStartedAt === task.startedAt) {
+    return Math.max(0, Math.min(3, state.lastStepIndex))
+  }
+  const text = `${task.message || ''} ${task.detail || ''}`
+  if (/安装|下载|回写|保存|产出/.test(text)) return 3
+  if (/云端|打包|签名|排队|等待/.test(text)) return 2
+  if (/上传|压缩|提交|同步/.test(text)) return 1
+  return 0
+}
 
 let sharedTicker: ReturnType<typeof setInterval> | undefined
 
@@ -308,7 +340,7 @@ export function createSharedTaskSubscription(
 async function refreshShared(withLog: boolean): Promise<void> {
   const next = await invokeHost<TaskState | null>('task_state')
   if (!next) return
-  useTaskRunnerStore.setState({ task: next })
+  applyTaskState(next)
   ensureTicker(next.stage === 'running')
   if (withLog) {
     const lines = await invokeHost<string[] | null>('task_log')
@@ -325,7 +357,7 @@ const sharedSubscription = createSharedTaskSubscription(
   {
     onState: (next) => {
       if (!next) return
-      useTaskRunnerStore.setState({ task: next })
+      applyTaskState(next)
       ensureTicker(next.stage === 'running')
       if (next.stage !== 'running') {
         void invokeHost<string[] | null>('task_log')
@@ -350,6 +382,8 @@ export function useTaskRunner(report: (message: string) => void, options: { with
   const task = useTaskRunnerStore((s) => s.task)
   const log = useTaskRunnerStore((s) => s.log)
   const nowMs = useTaskRunnerStore((s) => s.nowMs)
+  const lastStepIndex = useTaskRunnerStore((s) => s.lastStepIndex)
+  const lastStepStartedAt = useTaskRunnerStore((s) => s.lastStepStartedAt)
   const [busy, setBusy] = useState(false)
   const reportRef = useRef(report)
   reportRef.current = report
@@ -411,5 +445,5 @@ export function useTaskRunner(report: (message: string) => void, options: { with
     }
   }, [])
 
-  return { task, log, elapsedMs, busy, start, cancel, refresh }
+  return { task, log, elapsedMs, busy, lastStepIndex, lastStepStartedAt, start, cancel, refresh }
 }

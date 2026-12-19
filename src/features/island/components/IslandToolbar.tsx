@@ -236,6 +236,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
   const moreMenuRef = useRef<HTMLDivElement | null>(null)
   const dockTabStopIndex = activeSectionIndex >= 0 ? activeSectionIndex : 0
+  const navTabStopIndex = dockTabStopIndex
 
   const closeMoreMenu = useCallback((restoreFocus = false) => {
     if (!moreMenuOpenRef.current) return
@@ -293,6 +294,22 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     if (next >= 0) {
       event.preventDefault()
       items[next]?.focus({ preventScroll: true })
+    }
+  }
+
+  function onModeNavKeydown(event: ReactKeyboardEvent<HTMLElement>): void {
+    const nav = event.currentTarget
+    const items = Array.from(nav.querySelectorAll<HTMLElement>('button:not([disabled])'))
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    let next = -1
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = at < 0 ? 0 : (at + 1) % items.length
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = at < 0 ? 0 : (at - 1 + items.length) % items.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = items.length - 1
+    if (next >= 0) {
+      event.preventDefault()
+      items[next]?.focus({ preventScroll: true })
+      items[next]?.click()
     }
   }
 
@@ -489,7 +506,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               >
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-white/70"
+                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                   role="menuitem"
                   onClick={chooseOcr}
                   onContextMenu={(e) => {
@@ -506,7 +523,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </button>
                 <button
                   type="button"
-                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-3 ${keepCapsuleVisible ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
+                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${keepCapsuleVisible ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
                   role="menuitemcheckbox"
                   aria-checked={keepCapsuleVisible}
                   disabled={togglingKeepCapsule}
@@ -516,13 +533,13 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                     <Icon name="eye" size={15} stroke={1.75} />
                   </span>
                   <span>胶囊常驻</span>
-                  <span className="tick">
+                  <span className={`tick ml-auto${keepCapsuleVisible ? '' : ' invisible'}`}>
                     <Icon name="check" size={15} stroke={1.75} />
                   </span>
                 </button>
                 <button
                   type="button"
-                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-3 ${pinned ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
+                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${pinned ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
                   role="menuitemcheckbox"
                   aria-checked={pinned}
                   onClick={choosePinned}
@@ -531,14 +548,14 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                     <Icon name="pin" size={15} stroke={1.75} />
                   </span>
                   <span>钉住展开</span>
-                  <span className="tick">
+                  <span className={`tick ml-auto${pinned ? '' : ' invisible'}`}>
                     <Icon name="check" size={15} stroke={1.75} />
                   </span>
                 </button>
                 <div className="more-sep my-1 h-px bg-line" role="separator" />
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-white/70"
+                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                   role="menuitem"
                   onClick={chooseTrayDrawer}
                 >
@@ -549,7 +566,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </button>
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-white/70"
+                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                   role="menuitem"
                   onClick={chooseSettings}
                 >
@@ -750,10 +767,11 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 ref={setDualModeNavRef}
                 className="mode-nav is-dual lg-glass-chip relative grid w-full grid-cols-8 items-center rounded-tile p-0.5"
                 aria-label="灵动岛功能"
+                onKeyDown={onModeNavKeydown}
                 onMouseLeave={() => onTabHoverCancel?.()}
               >
                 <span className="dual-seg-thumb" style={sliderStyle} aria-hidden="true" />
-                {sections.map((section) => {
+                {sections.map((section, idx) => {
                   const selected = !auxiliaryActive && page === section.value
                   return (
                     <PressButton
@@ -762,6 +780,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                       type="button"
                       aria-label={section.label}
                       aria-pressed={selected}
+                      tabIndex={idx === navTabStopIndex ? 0 : -1}
                       className={selected ? 'selected' : undefined}
                       onMouseEnter={() => onTabHoverEnter?.(section.value)}
                       onMouseLeave={() => onTabHoverCancel?.()}
@@ -780,10 +799,11 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 ref={setSegmentModeNavRef}
                 className="mode-nav is-segment lg-glass-chip relative grid h-[32px] w-full grid-cols-8 items-center rounded-tile p-0.5"
                 aria-label="灵动岛功能"
+                onKeyDown={onModeNavKeydown}
                 onMouseLeave={() => onTabHoverCancel?.()}
               >
                 <span className="segment-thumb" style={sliderStyle} aria-hidden="true" />
-                {sections.map((section) => {
+                {sections.map((section, idx) => {
                   const selected = !auxiliaryActive && page === section.value
                   return (
                     <PressButton
@@ -792,6 +812,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                       type="button"
                       aria-label={section.label}
                       aria-pressed={selected}
+                      tabIndex={idx === navTabStopIndex ? 0 : -1}
                       className={selected ? 'selected' : undefined}
                       onMouseEnter={() => onTabHoverEnter?.(section.value)}
                       onMouseLeave={() => onTabHoverCancel?.()}

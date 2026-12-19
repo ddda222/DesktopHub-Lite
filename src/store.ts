@@ -4,6 +4,7 @@
  * 多窗口说明：bar / pop / settings / translation 等各自为独立 WebView，
  * 跨窗口权威状态由 Rust 持有，本 store 维护本地镜像并订阅宿主广播事件。
  */
+import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { normalizeThemeMode } from '@/lib/themes'
 import { setActiveThemeMode } from '@/lib/themeMotion'
@@ -457,8 +458,27 @@ export function useActiveMotionPreset(): MotionPreset {
   return resolveActiveMotionPreset(motion)
 }
 
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+
+function systemPrefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia(REDUCED_MOTION_QUERY).matches
+  )
+}
+
+function subscribeSystemReducedMotion(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {}
+  const query = window.matchMedia(REDUCED_MOTION_QUERY)
+  query.addEventListener('change', onChange)
+  return () => query.removeEventListener('change', onChange)
+}
+
 export function useReducedMotion(): boolean {
-  return useHubStore((s) => s.ui.islandReducedMotion)
+  const setting = useHubStore((s) => s.ui.islandReducedMotion)
+  const system = useSyncExternalStore(subscribeSystemReducedMotion, systemPrefersReducedMotion, () => false)
+  return setting || system
 }
 
 /* ---------- 主题与 DOM 属性同步 ---------- */
@@ -468,7 +488,7 @@ function syncDomAttributes(): void {
   const s = getState()
   const root = document.documentElement
   root.dataset.theme = 'light'
-  root.dataset.reducedMotion = s.ui.islandReducedMotion ? '1' : '0'
+  root.dataset.reducedMotion = s.ui.islandReducedMotion || systemPrefersReducedMotion() ? '1' : '0'
   root.dataset.motion = normalizeMotionMode(s.ui.islandAppearance.motion)
   setActiveThemeMode('light')
 }

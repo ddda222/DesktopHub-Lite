@@ -16,6 +16,7 @@ import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { setIslandPageStatus } from '@/features/island/pageStatus'
+import { useEscapeLayer } from '@/lib/escapeLayers'
 import {
   formatTargetLabel,
   type FlClashActiveApp,
@@ -105,6 +106,16 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   const [scriptDrawerOpen, setScriptDrawerOpen] = useState(false)
   const [scriptPreview, setScriptPreview] = useState<ScriptImportPreview | null>(null)
   const [scriptBusy, setScriptBusy] = useState(false)
+  const [scriptError, setScriptError] = useState('')
+
+  useEscapeLayer(scriptDrawerOpen, () => {
+    setScriptDrawerOpen(false)
+  })
+
+  useEffect(() => {
+    if (!active) setScriptDrawerOpen(false)
+  }, [active])
+  const scrollRef = useRef<HTMLDivElement | null>(null)
 
   const [domainQuery, setDomainQuery] = useState('')
   const [domainFormOpen, setDomainFormOpen] = useState(false)
@@ -379,6 +390,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       enabled: rule.enabled
     })
     setDomainFormOpen(true)
+    requestAnimationFrame(() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' }))
   }, [])
 
   const applyPresetToDraft = useCallback((preset: SitePreset) => {
@@ -392,15 +404,17 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   }, [])
 
   const saveDomainRule = useCallback(
-    async (rule: FlClashDomainRule) => {
+    async (rule: FlClashDomainRule): Promise<boolean> => {
       setBusyKey(`save-dom:${rule.id || rule.pattern}`)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_upsert_domain_rule', { rule })
         setSnapshot((prev) => ({ ...prev, config: res.config }))
         setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
         await refreshSnapshot(true)
+        return true
       } catch (err) {
         setFeedback(`保存域名规则失败：${String(err)}`, 'err')
+        return false
       } finally {
         setBusyKey('')
       }
@@ -411,9 +425,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   const submitDomainForm = useCallback(
     async (event: FormEvent) => {
       event.preventDefault()
+      if (busyKey.startsWith('save-dom:')) return
       const pattern = domainDraft.pattern.trim()
       if (!pattern) {
-        setFeedback('请输入主域名（如 x.com）', 'warn')
+        setFeedback('请输入主域名', 'warn')
         return
       }
       const extraDomains = domainDraft.extraText
@@ -430,10 +445,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         target: domainDraft.target,
         enabled: domainDraft.enabled
       }
-      await saveDomainRule(rule)
-      setDomainFormOpen(false)
+      const ok = await saveDomainRule(rule)
+      if (ok) setDomainFormOpen(false)
     },
-    [domainDraft, saveDomainRule, setFeedback]
+    [domainDraft, saveDomainRule, setFeedback, busyKey]
   )
 
   const removeDomainRule = useCallback(
@@ -467,15 +482,17 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   }, [defaultTargetName])
 
   const saveAppRule = useCallback(
-    async (rule: FlClashAppRule) => {
+    async (rule: FlClashAppRule): Promise<boolean> => {
       setBusyKey(`save-app:${rule.id || rule.processName}`)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_upsert_app_rule', { rule })
         setSnapshot((prev) => ({ ...prev, config: res.config }))
         setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
         await refreshSnapshot(true)
+        return true
       } catch (err) {
         setFeedback(`保存应用规则失败：${String(err)}`, 'err')
+        return false
       } finally {
         setBusyKey('')
       }
@@ -486,9 +503,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   const submitAppForm = useCallback(
     async (event: FormEvent) => {
       event.preventDefault()
+      if (busyKey.startsWith('save-app:')) return
       const processName = appDraft.processName.trim()
       if (!processName) {
-        setFeedback('请输入或点选进程名（如 msedge.exe）', 'warn')
+        setFeedback('请输入进程名', 'warn')
         return
       }
       const rule: FlClashAppRule = {
@@ -498,10 +516,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         target: appDraft.target,
         enabled: appDraft.enabled
       }
-      await saveAppRule(rule)
-      setAppFormOpen(false)
+      const ok = await saveAppRule(rule)
+      if (ok) setAppFormOpen(false)
     },
-    [appDraft, saveAppRule, setFeedback]
+    [appDraft, saveAppRule, setFeedback, busyKey]
   )
 
   const removeAppRule = useCallback(
@@ -523,21 +541,29 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     [refreshSnapshot, setFeedback]
   )
 
-  const openScriptDrawer = useCallback(async () => {
-    const nextOpen = !scriptDrawerOpen
-    setScriptDrawerOpen(nextOpen)
-    if (!nextOpen) return
+  const loadScriptPreview = useCallback(async () => {
     setScriptBusy(true)
+    setScriptError('')
     try {
       const preview = await invokeHost<ScriptImportPreview>('flclash_preview_script_import')
       setScriptPreview(preview)
     } catch (err) {
       setScriptPreview(null)
+      setScriptError(String(err))
       setFeedback(`读取脚本失败：${String(err)}`, 'err')
     } finally {
       setScriptBusy(false)
     }
-  }, [scriptDrawerOpen, setFeedback])
+  }, [setFeedback])
+
+  const openScriptDrawer = useCallback(async () => {
+    if (scriptDrawerOpen) {
+      setScriptDrawerOpen(false)
+      return
+    }
+    setScriptDrawerOpen(true)
+    await loadScriptPreview()
+  }, [scriptDrawerOpen, loadScriptPreview])
 
   const applyScriptHook = useCallback(async () => {
     setScriptBusy(true)
@@ -610,38 +636,44 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   }, [])
 
   const ghostBtn =
-    'routing-ghost-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-white/85 hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
+    'routing-ghost-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
   const ctaBtn =
     'routing-cta-btn inline-flex items-center justify-center gap-1 h-7 px-3 rounded-chip bg-accent text-accent-text text-xs font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover focus-visible:shadow-[var(--glass-focus-ring)] disabled:opacity-45 disabled:pointer-events-none'
   const iconBtn =
-    'routing-icon-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-7 min-w-[28px] px-1.5 rounded-chip text-ink-2 text-xs font-medium transition-colors hover:bg-white/85 hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
+    'routing-icon-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-7 min-w-[28px] px-1.5 rounded-chip text-ink-2 text-xs font-medium transition-colors hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
   const inputCls =
-    'routing-input lg-glass-input w-full h-7 px-2.5 rounded-chip text-ink text-xs placeholder:text-ink-3 outline-none transition-shadow focus:shadow-[var(--glass-focus-ring)]'
+    'routing-input lg-glass-input w-full h-7 px-2.5 rounded-chip text-ink text-xs placeholder:text-ink-2 transition-shadow'
 
   const targetPillClass = (selected: boolean, name: string): string => {
     const base =
-      'routing-target-btn inline-flex items-center justify-center h-6 px-2 rounded-chip border text-xs whitespace-nowrap transition-colors focus-visible:outline-none disabled:opacity-45 disabled:pointer-events-none'
+      'routing-target-btn inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-45 disabled:pointer-events-none'
     if (selected) {
       if (name === 'REJECT') {
-        return `${base} is-selected is-reject bg-danger text-white font-semibold border-danger`
+        return `${base} is-selected is-reject lg-glass-selected text-danger border-danger/30`
       }
       if (name === 'DIRECT') {
-        return `${base} is-selected is-direct bg-[rgba(52,168,83,0.85)] text-white font-semibold border-[rgba(52,168,83,0.85)]`
+        return `${base} is-selected is-direct lg-glass-selected text-success border-success/30`
       }
-      return `${base} is-selected bg-ink text-surface-2 font-semibold border-ink`
+      return `${base} is-selected lg-glass-selected text-ink`
     }
     if (name === 'REJECT') {
-      return `${base} is-reject lg-glass-chip text-ink-2 font-medium hover:text-danger`
+      return `${base} is-reject lg-glass-chip text-ink-2 hover:text-danger`
     }
     if (name === 'DIRECT') {
-      return `${base} is-direct lg-glass-chip text-ink-2 font-medium hover:text-success`
+      return `${base} is-direct lg-glass-chip text-ink-2 hover:text-success`
     }
-    return `${base} lg-glass-chip text-ink-2 font-medium hover:bg-white/85 hover:text-ink`
+    return `${base} lg-glass-chip text-ink-2 hover:text-ink`
+  }
+
+  const targetDotClass = (selected: boolean, name: string): string => {
+    const tone =
+      name === 'DIRECT' ? 'bg-success' : name === 'REJECT' ? 'bg-danger' : 'bg-current'
+    return `routing-target-dot flex-none w-1.5 h-1.5 rounded-full ${tone} ${selected ? 'opacity-100' : 'opacity-55'}`
   }
 
   return (
     <section
-      className="routing-panel flex flex-col gap-2 min-w-0 h-[420px] max-h-[420px] text-ink"
+      className="routing-panel relative flex flex-col gap-2 min-w-0 h-[420px] max-h-[420px] overflow-hidden text-ink"
       aria-label="FlClash 分流管理"
     >
       <div className="routing-sticky-header flex-none flex flex-col gap-2">
@@ -663,7 +695,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               {statusHeadline}
             </span>
             {snapshot.activeProfileLabel ? (
-              <span className="routing-profile-chip lg-glass-chip flex-none max-w-[140px] truncate px-1.5 py-0.5 rounded-chip text-ink-2 text-2xs font-medium">
+              <span
+                className="routing-profile-chip lg-glass-chip flex-none max-w-[120px] truncate px-1.5 py-0.5 rounded-chip text-ink-2 text-2xs font-medium"
+                title={snapshot.activeProfileLabel}
+              >
                 {snapshot.activeProfileLabel}
               </span>
             ) : null}
@@ -706,13 +741,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
         {feedback ? (
           <div
-            className={`routing-feedback is-${feedback.tone} flex items-center px-2.5 py-1.5 rounded-chip text-xs font-medium ${
-              feedback.tone === 'err'
-                ? 'bg-danger-weak text-danger border border-danger/25'
-                : feedback.tone === 'warn'
-                  ? 'bg-warning-weak text-warning border border-warning/25'
-                  : 'bg-success-weak text-success border border-success/25'
-            }`}
+            className={`routing-feedback is-${feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center px-2.5 py-1.5 rounded-chip text-xs font-medium shadow-[var(--pop-shadow)]`}
             role="status"
           >
             <span className="routing-feedback-text min-w-0 break-words">{feedback.text}</span>
@@ -720,11 +749,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         ) : null}
 
         {showMountBanner ? (
-          <div className="routing-banner flex items-center justify-between gap-2 px-3 py-2 rounded-card bg-warning-weak/75 border border-warning/25 text-xs text-ink">
-            <span className="routing-banner-text flex-1 min-w-0 text-ink-2">
-              {snapshot.scriptHasHook
-                ? '钩子已写入，请在 FlClash 切一下配置或点刷新激活规则源'
-                : 'FlClash 尚未挂载动态规则源，一键导入原脚本即可生效'}
+          <div className="routing-banner flex items-center justify-between gap-2 px-3 py-1.5 rounded-tile bg-warning-weak border border-warning/25 text-xs text-ink">
+            <span className="routing-banner-text flex-1 min-w-0 text-ink-2 truncate">
+              {snapshot.scriptHasHook ? '待激活规则源' : '规则源未挂载'}
             </span>
             {!snapshot.scriptHasHook ? (
               <button type="button" className={ctaBtn} onClick={() => void openScriptDrawer()}>
@@ -739,11 +766,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         ) : null}
 
         {scriptDrawerOpen ? (
-          <div className="routing-card routing-script-drawer lg-glass-card flex flex-col gap-2 p-3 rounded-card">
+          <div className="routing-card routing-script-drawer absolute inset-x-0 top-[52px] bottom-0 z-30 flex flex-col gap-2 p-3 rounded-card overflow-y-auto scroll-y">
             <div className="routing-card-head flex items-center justify-between gap-2">
-              <span className="routing-card-title text-sm font-semibold text-ink">
-                FlClash 脚本挂载与规则导入
-              </span>
+              <span className="routing-card-title text-sm font-semibold text-ink">脚本导入</span>
               <button
                 type="button"
                 className={ghostBtn}
@@ -754,29 +779,38 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             </div>
 
             {scriptBusy && !scriptPreview ? (
-              <p className="routing-muted m-0 text-xs text-ink-3">正在只读解析当前激活脚本…</p>
+              <p className="routing-muted m-0 text-xs text-ink-2">解析中…</p>
+            ) : scriptError ? (
+              <div className="routing-error-box flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-chip bg-danger-weak border border-danger/25 text-xs text-danger">
+                <span className="min-w-0 break-words">{scriptError}</span>
+                <button type="button" className={ghostBtn} onClick={() => void loadScriptPreview()}>
+                  重试
+                </button>
+              </div>
             ) : scriptPreview ? (
               <>
                 <div className="routing-meta-row flex items-center justify-between gap-2 text-xs text-ink-2">
                   <span>
-                    解析结果：{scriptPreview.domainRules.length} 条域名规则 ·{' '}
-                    {scriptPreview.appRules.length} 条应用规则
+                    {scriptPreview.domainRules.length} 域名 · {scriptPreview.appRules.length} 应用
                   </span>
                   {scriptPreview.backupExists ? (
                     <span className="routing-chip px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-mono">
-                      已存在 .dhl.bak 备份
+                      .dhl.bak
                     </span>
                   ) : null}
                 </div>
 
                 {scriptPreview.corrections.length ? (
-                  <div className="routing-correction-box flex flex-col gap-1 p-2 rounded-tile bg-[var(--glass-chip-bg)] text-xs">
+                  <div className="routing-correction-box flex flex-col gap-1 p-2 max-h-24 overflow-y-auto scroll-y rounded-tile bg-[var(--glass-chip-bg)] text-xs">
                     {scriptPreview.corrections.map((item) => (
-                      <div key={item.original} className="routing-correction-item flex items-center gap-1.5">
+                      <div key={item.original} className="routing-correction-item flex items-start gap-1.5">
                         <span className="routing-correction-tag flex-none px-1.5 py-0.5 rounded bg-warning-weak text-warning text-2xs font-semibold">
-                          自动纠偏
+                          纠偏
                         </span>
-                        <span className="routing-correction-text text-ink-2 font-mono text-2xs truncate">
+                        <span
+                          className="routing-correction-text min-w-0 text-ink-2 font-mono text-2xs whitespace-normal break-all"
+                          title={`${item.original} → ${item.corrected}`}
+                        >
                           <code>{item.original}</code> → <code>{item.corrected}</code>
                         </span>
                       </div>
@@ -784,14 +818,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   </div>
                 ) : null}
 
-                <div className="routing-drawer-actions flex items-center gap-1.5 pt-0.5">
+                <div className="routing-drawer-actions flex flex-wrap items-center gap-1.5 pt-0.5">
                   <button
                     type="button"
                     className={ctaBtn}
                     disabled={scriptBusy}
                     onClick={() => void applyScriptHook()}
                   >
-                    {scriptPreview.alreadyHooked ? '重新同步钩子与规则' : '一键导入并写入脚本'}
+                    {scriptPreview.alreadyHooked ? '重新同步' : '导入并写入'}
                   </button>
                   {scriptPreview.backupExists ? (
                     <button
@@ -800,15 +834,13 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       disabled={scriptBusy}
                       onClick={() => void restoreScriptBackup()}
                     >
-                      还原 .dhl.bak 备份
+                      还原备份
                     </button>
                   ) : null}
                 </div>
               </>
             ) : (
-              <p className="routing-muted m-0 text-xs text-ink-3">
-                未检测到当前激活配置绑定的 FlClash JS 脚本。
-              </p>
+              <p className="routing-muted m-0 text-xs text-ink-2">未检测到脚本</p>
             )}
           </div>
         ) : null}
@@ -820,10 +852,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                 key={tab.value}
                 type="button"
                 role="tab"
-                className={`routing-tab inline-flex items-center gap-1.5 px-2 py-1 rounded-chip text-sm whitespace-nowrap transition-colors focus-visible:outline-none ${
+                className={`routing-tab inline-flex items-center gap-1.5 px-2 py-1 rounded-chip border border-transparent text-sm whitespace-nowrap transition-colors ${
                   subTab === tab.value
                     ? 'is-on lg-glass-selected text-ink font-semibold'
-                    : 'text-ink-2 font-medium hover:text-ink'
+                    : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
                 }`}
                 data-tab={tab.value}
                 aria-selected={subTab === tab.value}
@@ -842,14 +874,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
         {subTab === 'domains' ? (
           <div className="routing-toolbar flex items-center gap-2">
-            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-3 transition-shadow">
+            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-2 transition-shadow">
               <Icon name="search" size={13} />
               <input
                 value={domainQuery}
                 onChange={(e) => setDomainQuery(e.target.value)}
                 type="search"
-                className="routing-search-input w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
-                placeholder="筛选站点、域名或出口…"
+                className="routing-search-input w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
+                placeholder="筛选域名或出口…"
                 aria-label="筛选域名规则"
               />
             </div>
@@ -860,14 +892,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
           </div>
         ) : subTab === 'apps' ? (
           <div className="routing-toolbar flex items-center gap-2">
-            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-3 transition-shadow">
+            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-2 transition-shadow">
               <Icon name="search" size={13} />
               <input
                 value={appQuery}
                 onChange={(e) => setAppQuery(e.target.value)}
                 type="search"
-                className="routing-search-input w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
-                placeholder="筛选进程名或出口…"
+                className="routing-search-input w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
+                placeholder="筛选进程或出口…"
                 aria-label="筛选应用规则"
               />
             </div>
@@ -879,13 +911,16 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         ) : null}
       </div>
 
-      <div className="routing-scroll-area flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-2 pb-7">
+      <div
+        ref={scrollRef}
+        className="routing-scroll-area scroll-y flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-2 pb-7"
+      >
         {subTab === 'quick' ? (
           <div className="routing-view flex flex-col gap-3">
             <div className="routing-group flex flex-col gap-1" data-group="browser-sites">
               <div className="routing-group-head flex items-center justify-between px-0.5 text-xs">
-                <span className="routing-group-title font-semibold text-ink-3">浏览器网站</span>
-                <span className="routing-group-count font-mono text-2xs text-ink-3 tabular-nums">
+                <span className="routing-group-title font-semibold text-ink-2">浏览器网站</span>
+                <span className="routing-group-count font-mono text-xs text-ink-2 tabular-nums">
                   {browserSites.length}
                 </span>
               </div>
@@ -900,7 +935,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     return (
                       <div
                         key={item.domain}
-                        className={`routing-row lg-glass-card my-1 flex flex-col gap-1.5 rounded-tile py-2 px-2.5 transition-colors hover:bg-white/80${
+                        className={`routing-row lg-glass-card my-1 flex flex-col gap-1.5 rounded-tile py-2 px-2.5 transition-colors${
                           busyKey === `dom:${item.domain}` ? ' is-busy opacity-60 pointer-events-none' : ''
                         }`}
                       >
@@ -910,7 +945,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               {item.label || item.domain}
                             </span>
                             {item.label ? (
-                              <span className="routing-row-sub text-2xs text-ink-3 truncate">
+                              <span className="routing-row-sub text-xs text-ink-2 truncate">
                                 {item.domain}
                               </span>
                             ) : null}
@@ -920,7 +955,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               </span>
                             ) : null}
                           </div>
-                          <div className="routing-row-meta flex-none inline-flex items-center gap-1 text-2xs text-ink-3 tabular-nums">
+                          <div className="routing-row-meta flex-none inline-flex items-center gap-1 text-xs text-ink-2 tabular-nums">
                             <span>{item.connectionCount} 连接</span>
                             {item.processes.length ? (
                               <span className="max-w-[90px] truncate">· {item.processes[0]}</span>
@@ -938,6 +973,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 disabled={busyKey === `dom:${item.domain}`}
                                 onClick={() => void quickAssignDomain(item, grp.name)}
                               >
+                                <span
+                                  className={targetDotClass(activeTarget === grp.name, grp.name)}
+                                  aria-hidden="true"
+                                />
                                 {formatTargetLabel(grp.name)}
                               </button>
                             ))}
@@ -946,14 +985,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 value={extraValue}
                                 options={extraTargets}
                                 size="xs"
-                                variant="ghost"
+                                className="target-more-select !h-6 !min-h-0 !px-2 !text-xs !font-medium !text-ink-2"
                                 placeholder="更多"
                                 ariaLabel={`为 ${item.domain} 选择更多出口`}
                                 onChange={(val) => onDomainExtraSelect(item, val)}
                               />
                             ) : null}
                           </div>
-                          <span className="routing-current-tag flex-none text-2xs text-ink-3 whitespace-nowrap">
+                          <span className="routing-current-tag flex-none text-xs text-ink-2 whitespace-nowrap">
                             当前 {formatTargetLabel(item.currentTarget)}
                           </span>
                         </div>
@@ -962,16 +1001,16 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   })}
                 </div>
               ) : (
-                <p className="routing-empty m-0 py-4 text-center text-xs text-ink-3">
-                  当前浏览器暂无活跃外部网站
+                <p className="routing-empty m-0 py-4 text-center text-xs text-ink-2">
+                  暂无活跃网站
                 </p>
               )}
             </div>
 
             <div className="routing-group flex flex-col gap-1" data-group="other-apps">
               <div className="routing-group-head flex items-center justify-between px-0.5 text-xs">
-                <span className="routing-group-title font-semibold text-ink-3">其他应用</span>
-                <span className="routing-group-count font-mono text-2xs text-ink-3 tabular-nums">
+                <span className="routing-group-title font-semibold text-ink-2">其他应用</span>
+                <span className="routing-group-count font-mono text-xs text-ink-2 tabular-nums">
                   {otherApps.length}
                 </span>
               </div>
@@ -998,7 +1037,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                             {item.domains.length ? (
                               <button
                                 type="button"
-                                className={`routing-fold-btn flex-none inline-flex items-center justify-center w-5 h-5 rounded text-ink-3 hover:bg-[var(--hover)] hover:text-ink${
+                                className={`routing-fold-btn flex-none inline-flex items-center justify-center w-5 h-5 rounded text-ink-2 hover:bg-[var(--hover)] hover:text-ink${
                                   isOpen ? ' is-open' : ''
                                 }`}
                                 aria-expanded={isOpen}
@@ -1022,7 +1061,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               </span>
                             ) : null}
                           </div>
-                          <div className="routing-row-meta flex-none text-2xs text-ink-3 tabular-nums">
+                          <div className="routing-row-meta flex-none text-xs text-ink-2 tabular-nums">
                             <span>
                               {item.connectionCount > 0
                                 ? `${item.connectionCount} 连接`
@@ -1041,6 +1080,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 disabled={busyKey === `app:${item.processName}`}
                                 onClick={() => void quickAssignApp(item, grp.name)}
                               >
+                                <span
+                                  className={targetDotClass(activeTarget === grp.name, grp.name)}
+                                  aria-hidden="true"
+                                />
                                 {formatTargetLabel(grp.name)}
                               </button>
                             ))}
@@ -1049,14 +1092,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 value={extraValue}
                                 options={extraTargets}
                                 size="xs"
-                                variant="ghost"
+                                className="target-more-select !h-6 !min-h-0 !px-2 !text-xs !font-medium !text-ink-2"
                                 placeholder="更多"
                                 ariaLabel={`为 ${item.processName} 选择更多出口`}
                                 onChange={(val) => onAppExtraSelect(item, val)}
                               />
                             ) : null}
                           </div>
-                          <span className="routing-current-tag flex-none text-2xs text-ink-3 whitespace-nowrap">
+                          <span className="routing-current-tag flex-none text-xs text-ink-2 whitespace-nowrap">
                             当前 {formatTargetLabel(item.currentTarget)}
                           </span>
                         </div>
@@ -1068,15 +1111,15 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 key={sub.domain}
                                 className="routing-app-domain-item flex items-center justify-between gap-2 min-w-0"
                               >
-                                <span className="routing-app-domain-host flex-1 min-w-0 text-2xs text-ink truncate">
+                                <span className="routing-app-domain-host flex-1 min-w-0 text-xs text-ink truncate">
                                   {sub.domain}
                                 </span>
-                                <span className="routing-app-domain-meta flex-none text-2xs text-ink-3 tabular-nums">
+                                <span className="routing-app-domain-meta flex-none text-xs text-ink-2 tabular-nums">
                                   {sub.connectionCount} · {formatTargetLabel(sub.currentTarget)}
                                 </span>
                                 <button
                                   type="button"
-                                  className="routing-sub-add-btn lg-glass-chip flex-none px-1.5 py-0.5 rounded-chip text-2xs font-medium text-ink-2 hover:bg-white/85 hover:text-ink"
+                                  className="routing-sub-add-btn lg-glass-chip flex-none px-1.5 py-0.5 rounded-chip text-2xs font-medium text-ink-2 hover:text-ink"
                                   onClick={() => addSubDomainAsRule(sub.domain, sub.currentTarget)}
                                 >
                                   + 域名规则
@@ -1090,8 +1133,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   })}
                 </div>
               ) : (
-                <p className="routing-empty m-0 py-4 text-center text-xs text-ink-3">
-                  当前暂无活跃后台或前台应用连接
+                <p className="routing-empty m-0 py-4 text-center text-xs text-ink-2">
+                  暂无活跃应用
                 </p>
               )}
             </div>
@@ -1108,7 +1151,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     <button
                       key={preset.id}
                       type="button"
-                      className="routing-preset-chip lg-glass-chip px-2 py-0.5 rounded-chip text-ink-2 text-2xs font-medium hover:bg-white/85 hover:text-ink transition-colors"
+                      className="routing-preset-chip lg-glass-chip px-2 py-0.5 rounded-chip text-ink-2 text-2xs font-medium hover:text-ink transition-colors"
                       onClick={() => applyPresetToDraft(preset)}
                     >
                       {preset.label}
@@ -1124,7 +1167,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     }
                     type="text"
                     className={`${inputCls} font-mono`}
-                    placeholder="主域名，如 x.com"
+                    placeholder="主域名"
                     aria-label="主域名"
                     required
                   />
@@ -1135,7 +1178,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     }
                     type="text"
                     className={inputCls}
-                    placeholder="站点名称（可选）"
+                    placeholder="站点名称"
                     aria-label="站点名称"
                   />
                 </div>
@@ -1171,13 +1214,17 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   }
                   type="text"
                   className={`${inputCls} font-mono`}
-                  placeholder="关联域名（逗号分隔，如 twitter.com, t.co, twimg.com）"
+                  placeholder="关联域名"
                   aria-label="关联域名列表"
                 />
 
                 <div className="routing-drawer-actions flex items-center gap-1.5 pt-0.5">
-                  <button type="submit" className={ctaBtn}>
-                    保存并生效
+                  <button
+                    type="submit"
+                    className={ctaBtn}
+                    disabled={busyKey.startsWith('save-dom:')}
+                  >
+                    {busyKey.startsWith('save-dom:') ? '保存中…' : '保存并生效'}
                   </button>
                   <button
                     type="button"
@@ -1221,7 +1268,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                           ) : null}
                         </div>
                         {rule.label ? (
-                          <div className="routing-rule-subline is-mono font-mono text-2xs text-ink-3 truncate max-w-full">
+                          <div className="routing-rule-subline is-mono font-mono text-xs text-ink-2 truncate max-w-full">
                             {rule.pattern}
                           </div>
                         ) : null}
@@ -1282,8 +1329,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                 ))}
               </div>
             ) : (
-              <p className="routing-empty m-0 py-6 text-center text-xs text-ink-3">
-                暂无域名规则，点击右上角「添加域名」或从脚本导入
+              <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
+                {domainQuery.trim() ? '无匹配域名规则' : '暂无域名规则'}
               </p>
             )}
           </div>
@@ -1300,7 +1347,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       <button
                         key={proc.processName}
                         type="button"
-                        className="routing-preset-chip px-2 py-0.5 rounded-chip bg-[var(--glass-chip-bg)] text-2xs text-ink-2 hover:bg-white/85 hover:text-ink transition-colors"
+                        className="routing-preset-chip lg-glass-chip px-2 py-0.5 rounded-chip text-2xs text-ink-2 hover:text-ink transition-colors"
                         onClick={() =>
                           setAppDraft((prev) => ({ ...prev, processName: proc.processName }))
                         }
@@ -1319,7 +1366,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     }
                     type="text"
                     className={`${inputCls} is-mono font-mono`}
-                    placeholder="进程名，如 msedge.exe"
+                    placeholder="进程名"
                     aria-label="进程名"
                     required
                   />
@@ -1339,13 +1386,17 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   onChange={(e) => setAppDraft((prev) => ({ ...prev, label: e.target.value }))}
                   type="text"
                   className={inputCls}
-                  placeholder="备注名称（可选，如 Edge 浏览器）"
+                  placeholder="备注名称"
                   aria-label="应用备注"
                 />
 
                 <div className="routing-drawer-actions flex items-center gap-1.5 pt-0.5">
-                  <button type="submit" className={ctaBtn}>
-                    保存并生效
+                  <button
+                    type="submit"
+                    className={ctaBtn}
+                    disabled={busyKey.startsWith('save-app:')}
+                  >
+                    {busyKey.startsWith('save-app:') ? '保存中…' : '保存并生效'}
                   </button>
                   <button
                     type="button"
@@ -1374,7 +1425,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                             {rule.processName}
                           </span>
                           {rule.label ? (
-                            <span className="routing-row-sub text-xs text-ink-3 truncate">
+                            <span className="routing-row-sub text-xs text-ink-2 truncate">
                               {rule.label}
                             </span>
                           ) : null}
@@ -1412,8 +1463,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                 ))}
               </div>
             ) : (
-              <p className="routing-empty m-0 py-6 text-center text-xs text-ink-3">
-                暂无应用进程规则，点击右上角「添加应用」或从脚本导入
+              <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
+                {appQuery.trim() ? '无匹配应用规则' : '暂无应用规则'}
               </p>
             )}
           </div>

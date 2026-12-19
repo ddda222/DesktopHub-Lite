@@ -11,21 +11,3 @@
   background: var(--accent);
 }
 
-/* 溢出网格细滚动条 */
-.ov-grid {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
-.ov-grid::-webkit-scrollbar {
-  width: 6px;
-}
-
-.ov-grid::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 4px;
-}
-
-.ov-grid::-webkit-scrollbar-track {
-  background: transparent;
-}

@@ -534,7 +534,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
             {discovery.scanning ? '检查中…' : '检查新装应用'}
           </button>
           <button
-            className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+            className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
             type="button"
             disabled={busy}
             aria-expanded={adding}
@@ -589,11 +589,11 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
               {discovery.pending.map((item) => {
                 const iconSrc = iconFor(item.target)
                 return (
-                  <li key={item.target} className="discovery-row flex items-center gap-2 p-2 rounded-tile border border-line bg-well flex-wrap">
+                  <li key={item.target} className="discovery-row flex items-center gap-2 p-2 rounded-tile border border-line bg-[var(--glass-chip-bg)] flex-wrap">
                     {iconSrc ? (
                       <img src={iconSrc} alt="" className="discovery-icon w-[26px] h-[26px] shrink-0 object-contain text-sm" />
                     ) : (
-                      <span className="app-initials discovery-icon shrink-0 w-8 h-8 grid place-items-center bg-well text-ink border border-line rounded-tile text-base w-[26px] h-[26px] object-contain text-sm" aria-hidden="true">
+                      <span className="app-initials discovery-icon shrink-0 w-8 h-8 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-tile text-base w-[26px] h-[26px] object-contain text-sm" aria-hidden="true">
                         {item.name.slice(0, 1).toUpperCase()}
                       </span>
                     )}
@@ -619,7 +619,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     </div>
                     <button
                       type="button"
-                      className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+                      className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                       disabled={discoveryBusyTarget === item.target}
                       onClick={() => void handleAcceptDiscovered(item.target)}
                     >
@@ -701,11 +701,11 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
               {hiddenApps.map((app) => {
                 const iconSrc = iconFor(app.target)
                 return (
-                  <li key={app.id} className="hidden-apps-row flex items-center gap-2 p-2 rounded-tile border border-line bg-well flex-wrap">
+                  <li key={app.id} className="hidden-apps-row flex items-center gap-2 p-2 rounded-tile border border-line bg-[var(--glass-chip-bg)] flex-wrap">
                     {iconSrc ? (
                       <img src={iconSrc} alt="" className="hidden-apps-icon w-[26px] h-[26px] shrink-0 object-contain text-sm" draggable={false} />
                     ) : (
-                      <span className="app-initials hidden-apps-icon shrink-0 w-8 h-8 grid place-items-center bg-well text-ink border border-line rounded-tile text-base w-[26px] h-[26px] object-contain text-sm" aria-hidden="true">
+                      <span className="app-initials hidden-apps-icon shrink-0 w-8 h-8 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-tile text-base w-[26px] h-[26px] object-contain text-sm" aria-hidden="true">
                         {app.initials}
                       </span>
                     )}
@@ -717,7 +717,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     </div>
                     <button
                       type="button"
-                      className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+                      className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                       disabled={busy}
                       onClick={() => void action(() => toggleAppHidden(app.id), `已恢复显示「${app.name}」`)}
                     >
@@ -743,7 +743,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                 pendingFlipRef.current = captureFlipSnapshot(rootRef.current, '.managed-app', islandReducedMotion, 48)
                 setQuery(e.target.value)
               }}
-              className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+              className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
               type="search"
               placeholder="名称、目标或分类"
             />
@@ -826,7 +826,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                 <input
                   value={linkTarget}
                   onChange={(e) => setLinkTarget(e.target.value)}
-                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
                   type="url"
                   required
                   placeholder="https://example.com"
@@ -837,7 +837,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                 <input
                   value={linkName}
                   onChange={(e) => setLinkName(e.target.value)}
-                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
                 />
               </label>
               <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="submit" disabled={busy || !linkTarget.trim()}>
@@ -867,7 +867,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     onChange={(e) =>
                       setCategoryDrafts((prev) => ({ ...prev, [cat.id]: e.target.value }))
                     }
-                    className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+                    className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
                     maxLength={40}
                     aria-label={`${cat.name} 分类名称`}
                     onKeyDown={(e) => {
@@ -910,7 +910,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                 <input
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
                   maxLength={40}
                 />
               </label>
@@ -927,7 +927,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
           <button
             key={cat.id ?? '__everything'}
             type="button"
-            className={`category-filter flex items-center gap-1 max-w-full min-h-[28px] py-1 px-2 border rounded-tile text-sm cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${filter === cat.id ? 'selected bg-accent-weak text-accent-ink font-semibold border-transparent' : 'border-line bg-well text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}${
+            className={`category-filter flex items-center gap-1 max-w-full min-h-[28px] py-1 px-2 border rounded-tile text-sm cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${filter === cat.id ? 'selected bg-accent-weak text-accent-ink font-semibold border-transparent' : 'border-line bg-[var(--glass-chip-bg)] text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}${
               isRealCategoryFilter(cat.id) && dropTarget === `category:${cat.id}` ? ' drop-target' : ''
             }`}
             aria-pressed={filter === cat.id}
@@ -987,7 +987,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
       </div>
 
       {feedback && (
-        <p className={`inline-feedback my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm break-words ${failed ? 'error text-danger' : 'text-ink-2'}`} role="status">
+        <p className={`inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm break-words ${failed ? 'error text-danger' : 'text-ink-2'}`} role="status">
           {feedback}
         </p>
       )}
@@ -1043,7 +1043,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     {iconSrc ? (
                       <img src={iconSrc} alt="" draggable={false} />
                     ) : (
-                      <span className="app-initials shrink-0 w-8 h-8 grid place-items-center bg-well text-ink border border-line rounded-tile text-base" aria-hidden="true">
+                      <span className="app-initials shrink-0 w-8 h-8 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-tile text-base" aria-hidden="true">
                         {app.initials}
                       </span>
                     )}
@@ -1051,7 +1051,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                       <span className="app-row-top flex items-center justify-between gap-2 min-w-0">
                         <span className="managed-name text-base font-semibold text-ink truncate">{app.name}</span>
                         <span
-                          className={`app-status shrink-0 font-mono text-xs tabular-nums py-px px-1 rounded-chip whitespace-nowrap ${app.broken ? 'is-broken text-danger bg-danger-weak' : app.hidden ? 'is-hidden text-ink-3 opacity-85 bg-well' : 'text-ink-3 bg-well'}`}
+                          className={`app-status shrink-0 font-mono text-xs tabular-nums py-px px-1 rounded-chip whitespace-nowrap ${app.broken ? 'is-broken text-danger bg-danger-weak' : app.hidden ? 'is-hidden text-ink-3 opacity-85 bg-[var(--glass-chip-bg)]' : 'text-ink-3 bg-[var(--glass-chip-bg)]'}`}
                         >
                           {app.broken ? '目标失效' : app.hidden ? '已隐藏' : '显示中'}
                         </span>
@@ -1168,7 +1168,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                                 id="app-edit-name"
                                 value={editName}
                                 onChange={(e) => setEditName(e.target.value)}
-                                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+                                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
                                 required
                               />
                             </label>
@@ -1177,13 +1177,13 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                               <input
                                 value={editTarget}
                                 onChange={(e) => setEditTarget(e.target.value)}
-                                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-well text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]"
+                                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
                                 required
                               />
                             </label>
                             <div className="actions flex flex-wrap items-center gap-2">
                               <button
-                                className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+                                className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                                 type="submit"
                                 disabled={busy || !editName.trim() || !editTarget.trim()}
                               >

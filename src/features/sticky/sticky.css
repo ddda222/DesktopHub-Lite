@@ -4,6 +4,62 @@
   display: none;
 }
 
+/* 内嵌两栏：撑满内容区高度，左右等高、竖分隔线完整 */
+.island .island-content:has(.sticky-workspace) {
+  display: flex;
+  flex-direction: column;
+}
+
+.island .feature-pane:has(> .sticky-workspace) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sticky-workspace.is-embedded {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.sticky-workspace.is-embedded .wb {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.sticky-workspace.is-embedded .wb-rail,
+.sticky-workspace.is-embedded .wb-main {
+  height: 100%;
+  min-height: 0;
+  align-self: stretch;
+}
+
+/* 行内输入框：玻璃输入体系 + 明确焦点环 */
+.sticky-workspace .item-input.lg-glass-input {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  line-height: 1.45;
+}
+
+.sticky-workspace .item-input.lg-glass-input:focus-visible,
+.sticky-workspace .remark-input.lg-glass-input:focus-visible {
+  box-shadow: var(--glass-focus-ring);
+}
+
+.sticky-workspace .addrow.lg-glass-input {
+  background: var(--glass-chip-bg);
+  border: 1px solid var(--glass-chip-border);
+}
+
+.sticky-workspace .addrow.lg-glass-input:focus-within {
+  background: var(--glass-chip-bg);
+  border-color: var(--glass-selected-border);
+  box-shadow: var(--glass-focus-ring);
+}
+
 /* 拖拽排序插入位置指示线 */
 .sticky-workspace .note-row.is-drop-before::before,
 .sticky-workspace .note-row.is-drop-after::after {

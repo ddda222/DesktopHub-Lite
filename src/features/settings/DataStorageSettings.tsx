@@ -539,7 +539,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               </button>
             </div>
 
-            <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-well text-sm leading-[1.6] text-ink-2 tabular-nums" aria-label="当前数据统计">
+            <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums" aria-label="当前数据统计">
               应用 <b>{status.currentSummary.appCount}</b> · 剪贴板{' '}
               <b>{status.currentSummary.clipCount}</b>（图 {status.currentSummary.clipImageCount}
               ）· 短语 <b>{status.currentSummary.snippetCount}</b> · 邮箱{' '}
@@ -567,7 +567,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                   </p>
                 </div>
                 <button
-                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                   type="button"
                   disabled={Boolean(busy) || hasPendingRestart}
                   onClick={() => void previewImportFrom(bestCandidate.path)}
@@ -584,7 +584,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                   </p>
                 </div>
                 <button
-                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                   type="button"
                   disabled={Boolean(busy) || hasPendingRestart}
                   onClick={() => void previewSwitchTo(status.defaultSharedDir)}
@@ -660,7 +660,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">
                 目标目录：<code>{switchPreview.targetDir}</code>
               </p>
-              <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-well text-sm leading-[1.6] text-ink-2 tabular-nums">
+              <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums">
                 当前目录：应用 <b>{switchPreview.currentSummary.appCount}</b> · 剪贴板{' '}
                 <b>{switchPreview.currentSummary.clipCount}</b> · 短语{' '}
                 <b>{switchPreview.currentSummary.snippetCount}</b>
@@ -687,7 +687,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               <div className="actions flex flex-wrap items-center gap-2">
                 {switchPreview.targetHasData && (
                   <button
-                    className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+                    className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                     type="button"
                     disabled={Boolean(busy) || switchPreview.targetSummary.corruptedFiles.length > 0}
                     onClick={() => void confirmSwitch('use_existing')}
@@ -741,7 +741,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">
                 来源目录：<code>{importPreview.sourceDir}</code>
               </p>
-              <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-well text-sm leading-[1.6] text-ink-2 tabular-nums">
+              <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums">
                 应用 <b>{importPreview.sourceSummary.appCount}</b>（分类{' '}
                 {importPreview.sourceSummary.categoryCount}）· 剪贴板{' '}
                 <b>{importPreview.sourceSummary.clipCount}</b>（图{' '}
@@ -768,7 +768,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               {blocked && !importHasCorruption && <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">有未保存草稿，重启后丢弃</p>}
               <div className="actions flex flex-wrap items-center gap-2">
                 <button
-                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                   type="button"
                   disabled={Boolean(busy) || importHasCorruption}
                   onClick={() => void confirmImport()}
@@ -800,7 +800,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               )}
             </div>
             <button
-              className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-well disabled:!text-ink-3 disabled:!border-line-strong"
+              className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
               type="button"
               disabled={busy === 'restart'}
               onClick={() => void restartNow()}
@@ -819,7 +819,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                   <div className="candidate-meta flex-1 min-w-[200px]">
                     <div className="candidate-title flex items-center flex-wrap gap-2 mb-1 text-base">
                       <strong>{item.label}</strong>
-                      <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well">
+                      <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">
                         {item.summary.totalFiles} 个文件 · {formatBytes(item.summary.totalBytes)}
                       </span>
                     </div>
@@ -935,8 +935,8 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                   <div className="candidate-meta flex-1 min-w-[200px]">
                     <div className="candidate-title flex items-center flex-wrap gap-2 mb-1 text-base">
                       <strong>{bak.name}</strong>
-                      <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well">{bak.kind === 'migration' ? '迁移备份' : '配置备份'}</span>
-                      <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well">
+                      <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">{bak.kind === 'migration' ? '迁移备份' : '配置备份'}</span>
+                      <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">
                         {bak.totalFiles} 个文件 · {formatBytes(bak.totalBytes)}
                       </span>
                     </div>

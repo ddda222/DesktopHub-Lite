@@ -1,5 +1,33 @@
 /* pack 模块辅助样式（布局/颜色/间距已迁入 TSX Tailwind 工具类） */
 
+.pack-console .pack-scroll {
+  scrollbar-gutter: stable;
+  padding-top: 10px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 8px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 8px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+}
+
+.pack-console .log {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.pack-console .port-list {
+  scrollbar-gutter: stable;
+}
+
 @keyframes sentinel-spin {
   to {
     transform: rotate(360deg);

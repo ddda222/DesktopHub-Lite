@@ -8,7 +8,23 @@
   max-height: none;
   min-height: 0;
   flex: 1 1 auto;
-  padding-right: 4px;
+  padding-right: 6px;
+  padding-top: 10px;
+  padding-bottom: 12px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 8px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 8px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
 }
 
 /* AI 解读加载态状态圆点 */

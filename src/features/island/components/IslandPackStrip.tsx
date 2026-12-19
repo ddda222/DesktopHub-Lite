@@ -41,7 +41,7 @@ export function IslandPackStrip({
         role="status"
         onClick={onOpenPackConsole}
       >
-        <span className="pack-badge flex-none rounded bg-accent-weak px-1.5 py-[1px] font-mono text-[10px] font-semibold uppercase tracking-wide text-accent">{packLiveBadge}</span>
+        <span className="pack-badge flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-2">{packLiveBadge}</span>
         <span ref={bindPackInfoTextEl} className="pack-msg min-w-0 flex-1 truncate text-xs text-ink-2" title={packLiveSummary}>
           {packLiveSummary}
         </span>
@@ -50,7 +50,7 @@ export function IslandPackStrip({
         ) : runTaskStage !== 'running' ? (
           <button
             type="button"
-            className="pack-dismiss inline-flex h-4 w-4 flex-none items-center justify-center rounded text-ink-3 transition-colors hover:bg-surface-3 hover:text-ink"
+            className="pack-dismiss inline-flex h-4 w-4 flex-none items-center justify-center rounded text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
             title="收起提示"
             aria-label="收起打包状态条"
             onClick={e => {

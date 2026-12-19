@@ -9,7 +9,7 @@ export interface GlassLightProps {
   paused?: boolean
   quality?: 'full' | 'low'
   cornerRadius?: number
-  palette?: 'cool' | 'amber' | 'lime' | 'chalk' | 'neon'
+  palette?: 'cool' | 'neutral' | 'amber' | 'lime' | 'chalk' | 'neon'
   onUnavailable?: () => void
   className?: string
 }
@@ -23,9 +23,11 @@ interface GlassRuntime {
 }
 
 const PALETTE_MAP: Record<string, { base: [number, number, number]; rim: [number, number, number] } | undefined> = {
+  cool: { base: [0.6, 0.6, 0.62], rim: [1, 0.99, 0.97] },
+  neutral: { base: [0.6, 0.6, 0.62], rim: [1, 0.99, 0.97] },
   amber: { base: [0.96, 0.62, 0.08], rim: [1, 0.92, 0.56] },
   lime: { base: [0.64, 0.9, 0.21], rim: [0.98, 0.92, 0.25] },
-  chalk: { base: [0.62, 0.8, 1], rim: [1, 1, 1] },
+  chalk: { base: [0.6, 0.6, 0.62], rim: [1, 0.99, 0.97] },
   neon: { base: [1, 0.17, 0.84], rim: [0, 0.94, 1] }
 }
 

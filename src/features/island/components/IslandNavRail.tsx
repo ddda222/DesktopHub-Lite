@@ -21,6 +21,7 @@ export interface IslandNavRailProps {
 interface NavRailButtonProps {
   section: ToolbarSectionItem
   selected: boolean
+  tabStop: boolean
   actionTapPose?: GsapPose
   onTabHoverEnter?: (page: IslandSectionValue) => void
   onTabHoverCancel?: () => void
@@ -31,6 +32,7 @@ interface NavRailButtonProps {
 function NavRailButton({
   section,
   selected,
+  tabStop,
   actionTapPose,
   onTabHoverEnter,
   onTabHoverCancel,
@@ -44,6 +46,7 @@ function NavRailButton({
       type="button"
       aria-label={section.label}
       aria-pressed={selected}
+      tabIndex={tabStop ? 0 : -1}
       className={`relative inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-tile border border-transparent text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : ''}`}
       onMouseEnter={() => {
         onTabHoverEnter?.(section.value)
@@ -59,7 +62,7 @@ function NavRailButton({
 
 /**
  * 左侧竖向图标轨道（固定 36px 宽）：
- * 选中项带左侧强调指示条与柔和背板，悬停时联动顶部标题位原位轻预览；
+ * 选中项为白色胶囊，悬停时联动顶部标题位原位轻预览；
  * 切换任意右侧辅助视图时左轨外框 0px 偏移。
  */
 export default function IslandNavRail({
@@ -87,6 +90,20 @@ export default function IslandNavRail({
       className="mode-nav is-rail choreo-tier-1 lg-glass-panel relative overflow-hidden flex w-[36px] flex-none flex-col items-center gap-[3px] rounded-card py-1.5"
       aria-label="灵动岛功能"
       inert={!expanded || undefined}
+      onKeyDown={(event) => {
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled])'))
+        const at = items.indexOf(document.activeElement as HTMLElement)
+        let next = -1
+        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = at < 0 ? 0 : (at + 1) % items.length
+        else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = at < 0 ? 0 : (at - 1 + items.length) % items.length
+        else if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = items.length - 1
+        if (next >= 0) {
+          event.preventDefault()
+          items[next]?.focus({ preventScroll: true })
+          items[next]?.click()
+        }
+      }}
       onMouseLeave={() => {
         onTabHoverCancel?.()
         onNavHoverChange?.(null)
@@ -98,6 +115,7 @@ export default function IslandNavRail({
           <NavRailButton
             section={section}
             selected={!auxiliaryActive && page === section.value}
+            tabStop={idx === (sections.findIndex((sec) => sec.value === page) >= 0 ? sections.findIndex((sec) => sec.value === page) : 0)}
             actionTapPose={actionTapPose}
             onTabHoverEnter={onTabHoverEnter}
             onTabHoverCancel={onTabHoverCancel}

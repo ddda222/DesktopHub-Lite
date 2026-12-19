@@ -105,8 +105,8 @@ export function createGlassPass(gl: WebGLRenderingContext) {
       gl.uniform2f(location.origin, frame.rippleX, frame.rippleY)
       gl.uniform1f(location.ripple, frame.rippleAge)
       gl.uniform1f(location.full, Number(frame.full))
-      const defaultBase: [number, number, number] = frame.tone > .5 ? [.48, .74, 1.] : [.44, .76, 1.]
-      const defaultRim: [number, number, number] = frame.tone > .5 ? [.98, .99, 1.] : [.94, .98, 1.]
+      const defaultBase: [number, number, number] = frame.tone > .5 ? [.6, .6, .62] : [.56, .56, .58]
+      const defaultRim: [number, number, number] = frame.tone > .5 ? [1., .99, .97] : [.98, .97, .95]
       const base = frame.tintBase ?? defaultBase
       const rim = frame.tintRim ?? defaultRim
       gl.uniform3f(location.tintBase, base[0], base[1], base[2])

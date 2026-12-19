@@ -192,9 +192,9 @@ export default function QuestionForm({
           <div className="step-pills flex flex-wrap items-center gap-1">
             {questions.map((q, idx) => {
               const done = isDraftDone(drafts[idx])
-              const classes = ['step-pill inline-flex items-center gap-1 rounded-chip border border-line bg-surface-2 px-2 py-0.5 text-2xs font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink']
-              if (activeIndex === idx) classes.push('is-active border-accent bg-accent text-accent-text')
-              if (done) classes.push('is-done border-success/40 bg-success-weak text-success')
+              const classes = ['step-pill inline-flex items-center gap-1 rounded-chip lg-glass-chip px-2 py-0.5 text-2xs font-medium text-ink-2 hover:text-ink']
+              if (activeIndex === idx) classes.push('is-active lg-glass-selected text-ink font-semibold')
+              if (done) classes.push('is-done text-success')
               return (
                 <button
                   key={q.id}
@@ -219,9 +219,9 @@ export default function QuestionForm({
         <div className="question-stage scroll-y flex max-h-[260px] flex-col gap-2 overflow-y-auto pr-0.5">
           <div className="question-head flex items-center justify-between gap-2">
             <div className="question-tags flex flex-wrap items-center gap-1">
-              {activeQuestion.header && <span className="q-tag rounded-chip bg-surface-3 px-1.5 py-[1px] text-2xs font-medium text-ink-2">{activeQuestion.header}</span>}
+              {activeQuestion.header && <span className="q-tag rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">{activeQuestion.header}</span>}
               {activeQuestion.options.length > 0 && (
-                <span className="q-tag rounded-chip bg-accent-weak px-1.5 py-[1px] text-2xs font-medium text-accent">
+                <span className="q-tag rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">
                   {activeQuestion.multiSelect
                     ? '多选'
                     : questions.length === 1
@@ -233,7 +233,7 @@ export default function QuestionForm({
             {questions.length > 1 && !activeQuestion.fixed && (
               <button
                 type="button"
-                className={`skip-inline-btn rounded-chip border border-line px-2 py-0.5 text-2xs font-medium transition-colors hover:bg-surface-3 ${activeDraft.skipped ? 'is-active border-warning/40 bg-warning-weak text-warning' : 'bg-surface-2 text-ink-2'}`}
+                className={`skip-inline-btn rounded-chip lg-glass-chip px-2 py-0.5 text-2xs font-medium ${activeDraft.skipped ? 'is-active text-warning' : 'text-ink-2'}`}
                 disabled={disabled}
                 onClick={() => toggleSkip(activeIndex)}
               >
@@ -253,8 +253,8 @@ export default function QuestionForm({
               {activeQuestion.options.map((option) => {
                 const selected = activeDraft.selected.includes(option.label)
                 const recommended = isRecommendedOption(option)
-                const classes = ['option-btn flex w-full items-start gap-2 rounded-tile border border-line bg-surface-2 px-2.5 py-2 text-left text-ink transition-colors hover:border-line-strong hover:bg-surface-3 disabled:opacity-50']
-                if (selected) classes.push('is-selected border-accent bg-accent-weak')
+                const classes = ['option-btn flex w-full items-start gap-2 rounded-tile lg-glass-card px-2.5 py-2 text-left text-ink disabled:opacity-50']
+                if (selected) classes.push('is-selected lg-glass-selected')
                 if (recommended) classes.push('is-recommended')
                 return (
                   <PressButton
@@ -267,7 +267,7 @@ export default function QuestionForm({
                     onClick={() => chooseOption(activeIndex, option.label)}
                   >
                     <span
-                      className={`option-indicator mt-0.5 inline-flex h-4 w-4 flex-none items-center justify-center border border-line-strong bg-surface text-accent ${activeQuestion.multiSelect ? 'is-multi rounded-[4px]' : 'rounded-full'}`}
+                      className={`option-indicator mt-0.5 inline-flex h-4 w-4 flex-none items-center justify-center border border-line-strong bg-white/80 text-ink ${activeQuestion.multiSelect ? 'is-multi rounded-[4px]' : 'rounded-full'}`}
                       aria-hidden="true"
                     >
                       {selected && <Icon name="check" size={11} />}
@@ -275,7 +275,7 @@ export default function QuestionForm({
                     <span className="option-content flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="option-title-row flex items-center gap-1.5">
                         <strong className="option-label text-xs font-semibold text-ink">{option.label}</strong>
-                        {recommended && <span className="rec-badge rounded-chip bg-accent-weak px-1.5 py-[1px] text-2xs font-medium text-accent">推荐</span>}
+                        {recommended && <span className="rec-badge rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">推荐</span>}
                       </span>
                       {option.description && (
                         <small className="option-desc text-2xs leading-snug text-ink-2">{option.description}</small>
@@ -291,7 +291,7 @@ export default function QuestionForm({
             <div className="custom-reply-row flex items-center gap-1.5 pt-0.5">
               <input
                 type="text"
-                className="custom-input h-8 min-w-0 flex-1 rounded-tile border border-line bg-surface px-2.5 text-xs text-ink outline-none placeholder:text-ink-3 "
+                className="custom-input lg-glass-input h-8 min-w-0 flex-1 rounded-tile px-2.5 text-xs text-ink placeholder:text-ink-3"
                 value={activeDraft.text}
                 disabled={disabled}
                 aria-label={`${activeQuestion.question}，自定义回答`}
@@ -326,7 +326,7 @@ export default function QuestionForm({
         <PressButton
           pressPose={pressPose}
           type="button"
-          className="delegate-btn inline-flex h-8 items-center gap-1 rounded-tile border border-line bg-surface-2 px-2.5 text-xs font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-45"
+          className="delegate-btn inline-flex h-8 items-center gap-1 rounded-tile lg-glass-chip px-2.5 text-xs font-medium text-ink-2 hover:text-ink disabled:opacity-45"
           disabled={disabled}
           onClick={onDelegate}
         >

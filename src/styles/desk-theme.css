@@ -1,4 +1,5 @@
 /* DesktopHub-Lite 单浅色岛体与系统舱语义令牌（旧多主题与重复静态规则已清理迁移至 Tailwind 工具类） */
+:root[data-theme='light'],
 :root[data-theme='light'] :is(.island-hit-area, .pop-root) {
   color-scheme: light;
   --page-bg: #efede8;
@@ -45,7 +46,7 @@
   --pop-bg: #fcfbf9;
   --pop-border: transparent;
   --pop-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgb(24 22 18 / .08), 0 18px 44px rgb(24 22 18 / .12), 0 4px 10px rgb(24 22 18 / .05);
-  --island-surface-grad: none;
+  --island-surface-grad: var(--glass-outer-tint);
   --island-drop-shadow: var(--glass-outer-shadow);
   --island-top-sheen: var(--glass-outer-highlight);
   --island-rim: transparent;

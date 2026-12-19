@@ -56,6 +56,26 @@ export function buildLocalPortUrl(port: number): string {
   return `http://127.0.0.1:${safe}`
 }
 
+/**
+ * 格式化监听地址：后端 addr 可能已带 `:端口`（甚至占位 `:0`），避免再拼一次端口出现 `0.0.0.0:0:3306`。
+ */
+export function formatListenAddress(addr: string, port: number): string {
+  const trimmed = (addr ?? '').trim()
+  const safePort = Math.max(1, Math.min(65535, Math.trunc(Number(port) || 0)))
+  if (!trimmed) return `:${safePort}`
+  if (/^\[[^\]]+\]:\d+$/.test(trimmed)) {
+    return trimmed.replace(/:\d+$/, `:${safePort}`)
+  }
+  const match = trimmed.match(/^(.*):(\d+)$/)
+  if (match) {
+    const host = match[1] ?? ''
+    const existingPort = Number(match[2])
+    // 已有真实端口则原样保留；仅替换 `:0` 这类占位端口
+    return existingPort > 0 ? trimmed : `${host}:${safePort}`
+  }
+  return `${trimmed}:${safePort}`
+}
+
 /** 按「仅开发服务」开关与关键字（端口号 / 进程名 / PID / 命令行）过滤监听列表。 */
 export function filterListeningPorts(
   entries: ReadonlyArray<ListeningPortEntry>,

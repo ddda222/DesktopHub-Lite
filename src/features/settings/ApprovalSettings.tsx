@@ -146,7 +146,7 @@ export function ApprovalSettings() {
               <div className="agent-title-line">
                 <strong className="set-label text-base font-medium text-ink whitespace-nowrap">{NAMES[agent]}</strong>
                 {connected.has(agent) ? (
-                  <span className="tag tag-ok border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-well !bg-success-weak !text-success !border-[color-mix(in_srgb,var(--success)_32%,transparent)]" role="status">
+                  <span className="tag tag-ok border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !bg-success-weak !text-success !border-[color-mix(in_srgb,var(--success)_32%,transparent)]" role="status">
                     已连接
                   </span>
                 ) : null}
@@ -194,7 +194,7 @@ export function ApprovalSettings() {
         ))}
       </div>
       {error ? (
-        <p className="inline-feedback error my-2 py-2 px-3 bg-surface-2 border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
+        <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
           {error}
         </p>
       ) : null}

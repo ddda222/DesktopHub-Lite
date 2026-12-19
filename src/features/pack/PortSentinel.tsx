@@ -11,6 +11,7 @@ import { invokeHost } from '@/lib/desktop/desktop'
 import {
   buildLocalPortUrl,
   filterListeningPorts,
+  formatListenAddress,
   formatMemoryMb,
   type ListeningPortEntry
 } from './portSentinelLogic'
@@ -30,7 +31,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
   const [killingPid, setKillingPid] = useState<number | null>(null)
   const [copiedPort, setCopiedPort] = useState<number | null>(null)
   const [inlineStatus, setInlineStatus] = useState<{
-    tone: 'info' | 'error'
+    tone: 'info' | 'success' | 'error'
     text: string
   } | null>(null)
 
@@ -63,7 +64,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
   }, [loading, entries.length, devOnly, devCount])
 
   const setStatus = useCallback(
-    (text: string, tone: 'info' | 'error' = 'info', ttlMs = 3600) => {
+    (text: string, tone: 'info' | 'success' | 'error' = 'info', ttlMs = 3600) => {
       setInlineStatus({ text, tone })
       clearTimeout(statusTimerRef.current)
       if (ttlMs > 0) {
@@ -116,7 +117,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
       const url = buildLocalPortUrl(port)
       try {
         await invokeHost('open_external_url', { url })
-        setStatus(`已在浏览器打开 ${url}`)
+        setStatus(`已在浏览器打开 ${url}`, 'success')
       } catch (error) {
         setStatus(error instanceof Error ? error.message : String(error), 'error')
       }
@@ -134,7 +135,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
         copiedTimerRef.current = setTimeout(() => {
           setCopiedPort(null)
         }, 1400)
-        setStatus(`已复制 ${url}`)
+        setStatus(`已复制 ${url}`, 'success')
       } catch (error) {
         setStatus(error instanceof Error ? error.message : String(error), 'error')
       }
@@ -175,7 +176,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           })
           ok = true
           if (!disposedRef.current) {
-            setStatus(msg || `已结束 ${label}`)
+            setStatus(msg || `已结束 ${label}`, 'success')
             await refreshPorts()
           }
         } catch (error) {
@@ -209,7 +210,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
 
   return (
     <section className="port-sentinel flex flex-col gap-2 min-w-0 text-ink" aria-label="本地端口哨兵">
-      <LiquidSurface flat variant="card" className="sentinel-bar flex items-center gap-1.5 min-w-0 rounded-tile p-1.5">
+      <LiquidSurface flat variant="card" className="sentinel-bar flex flex-wrap items-center gap-1.5 min-w-0 rounded-tile p-1.5">
         <div
           className="filter-pills lg-glass-chip flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
           role="group"
@@ -245,7 +246,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           </button>
         </div>
 
-        <label className="search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2 rounded-tile text-ink-3 transition-shadow">
+        <label className="search-box lg-glass-input flex-1 min-w-[110px] inline-flex items-center gap-1.5 h-7 px-2 rounded-tile text-ink-2 transition-shadow">
           <Icon name="search" size={12} />
           <input
             value={query}
@@ -253,13 +254,13 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
             type="search"
             placeholder="端口 / 进程名…"
             aria-label="筛选端口或进程"
-            className="w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
+            className="w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
           />
         </label>
 
         <button
           type="button"
-          className="refresh-btn lg-glass-chip flex-none inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-white/80 hover:text-ink disabled:opacity-45 disabled:pointer-events-none"
+          className="refresh-btn lg-glass-chip flex-none inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none"
           disabled={loading}
           title="刷新本地监听端口"
           aria-label="刷新端口列表"
@@ -274,14 +275,16 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           className={`inline-status is-${inlineStatus.tone} flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-chip text-xs font-medium ${
             inlineStatus.tone === 'error'
               ? 'bg-danger-weak text-danger border border-danger/25'
-              : 'bg-success-weak text-success border border-success/25'
+              : inlineStatus.tone === 'success'
+                ? 'bg-success-weak text-success border border-success/25'
+                : 'bg-[var(--glass-chip-bg)] text-ink-2 border border-line'
           }`}
-          role="status"
+          role={inlineStatus.tone === 'error' ? 'alert' : 'status'}
         >
           <span className="min-w-0 break-words">{inlineStatus.text}</span>
           <button
             type="button"
-            className="status-close flex-none inline-flex items-center justify-center w-5 h-5 rounded hover:bg-black/5"
+            className="status-close flex-none inline-flex items-center justify-center w-5 h-5 rounded hover:bg-[var(--hover)]"
             aria-label="关闭提示"
             onClick={() => setInlineStatus(null)}
           >
@@ -291,15 +294,15 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
       ) : null}
 
       {loading && !entries.length ? (
-        <p className="empty-hint m-0 py-6 text-center text-xs text-ink-3">正在扫描本机监听端口…</p>
+        <p className="empty-hint m-0 py-6 text-center text-xs text-ink-2">正在扫描…</p>
       ) : !filteredPorts.length ? (
         <div className="empty-box lg-glass-card flex flex-col items-center justify-center gap-1.5 py-6 px-4 rounded-card text-center">
-          <p className="empty-hint m-0 text-xs text-ink-3">
+          <p className="empty-hint m-0 text-xs text-ink-2">
             {query.trim()
-              ? '没有匹配的监听端口'
+              ? '无匹配端口'
               : devOnly && entries.length
-                ? `当前未检测到常见开发服务（共 ${entries.length} 个系统/其他监听端口）`
-                : '当前未检测到 TCP 监听端口'}
+                ? `无开发服务 · 共 ${entries.length} 个`
+                : '未检测到监听端口'}
           </p>
           {devOnly && !query.trim() && entries.length ? (
             <button
@@ -312,8 +315,10 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           ) : null}
         </div>
       ) : (
-        <ul className="port-list lg-glass-panel scroll-y list-none m-0 p-0 max-h-[260px] overflow-y-auto overflow-x-hidden rounded-card">
-          {filteredPorts.map((item) => (
+        <ul className="port-list lg-glass-panel list-none m-0 p-0 overflow-hidden rounded-card">
+          {filteredPorts.map((item) => {
+            const address = formatListenAddress(item.addr, item.port)
+            return (
             <li
               key={`${item.port}-${item.pid}`}
               className={`port-row group flex items-center justify-between gap-2 px-2.5 py-2 border-b border-line last:border-b-0 transition-colors hover:bg-[var(--hover)]${
@@ -322,7 +327,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
             >
               <div
                 className="port-main flex-1 min-w-0 flex items-center gap-2.5"
-                title={item.commandLine || `${item.processName} (${item.addr}:${item.port})`}
+                title={item.commandLine || `${item.processName} (${address})`}
               >
                 <span
                   className={`port-badge tnum flex-none inline-flex items-center justify-center min-w-[54px] h-6 px-1.5 rounded-chip font-mono text-xs font-semibold tabular-nums ${
@@ -334,37 +339,37 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                   :{item.port}
                 </span>
                 <div className="proc-info flex-1 min-w-0 flex flex-col gap-0.5">
-                  <div className="proc-top flex items-center gap-1.5 min-w-0">
-                    <strong className="proc-name text-sm font-semibold text-ink truncate">
+                  <div className="proc-top flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+                    <strong className="proc-name min-w-0 text-sm font-semibold text-ink truncate" title={item.processName}>
                       {item.processName}
                     </strong>
-                    <span className="proc-meta tnum flex-none text-2xs font-mono text-ink-3 tabular-nums">
+                    <span className="proc-meta tnum flex-none text-xs font-mono text-ink-2 tabular-nums">
                       PID {item.pid}
                     </span>
-                    <span className="proc-meta tnum flex-none text-2xs font-mono text-ink-3 tabular-nums">
+                    <span className="proc-meta tnum flex-none text-xs font-mono text-ink-2 tabular-nums">
                       {formatMemoryMb(item.memoryMb)}
                     </span>
                     {item.protected ? (
                       <span
-                        className="prot-tag flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-3 text-2xs font-medium"
-                        title="系统核心进程受保护，禁止误杀"
+                        className="prot-tag flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-medium"
+                        title="受保护"
                       >
                         系统
                       </span>
                     ) : item.requiresElevation ? (
                       <span
                         className="prot-tag is-admin flex-none px-1.5 py-0.5 rounded bg-warning-weak text-warning text-2xs font-medium"
-                        title="当前为普通权限，结束后台服务进程时会请求管理员授权"
+                        title="需管理员授权"
                       >
                         需授权
                       </span>
                     ) : null}
                   </div>
                   <p
-                    className="proc-cmd m-0 text-2xs font-mono text-ink-3 truncate"
-                    title={item.commandLine || `${item.addr}:${item.port}`}
+                    className="proc-cmd m-0 text-xs font-mono text-ink-2 truncate"
+                    title={item.commandLine || address}
                   >
-                    {item.commandLine || `${item.addr}:${item.port}`}
+                    {item.commandLine || address}
                   </p>
                 </div>
               </div>
@@ -382,7 +387,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                     </button>
                     <button
                       type="button"
-                      className="op-confirm-cancel lg-glass-chip h-6 px-2 rounded-chip text-ink-2 text-xs font-medium hover:bg-white/85 hover:text-ink"
+                      className="op-confirm-cancel lg-glass-chip h-6 px-2 rounded-chip text-ink-2 text-xs font-medium hover:text-ink"
                       onClick={() => setConfirmKillPid(null)}
                     >
                       取消
@@ -415,10 +420,10 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                     <button
                       type="button"
                       className="op-icon op-kill inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40 disabled:pointer-events-none"
-                      disabled={killingPid === item.pid}
+                      disabled={item.protected || killingPid === item.pid}
                       title={
                         item.protected
-                          ? '系统核心进程受保护，不允许结束'
+                          ? '受保护进程不可结束'
                           : item.requiresElevation
                             ? `结束进程 ${item.processName} (PID ${item.pid})，需要管理员授权`
                             : `结束进程 ${item.processName} (PID ${item.pid})`
@@ -434,7 +439,8 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                 )}
               </div>
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
     </section>

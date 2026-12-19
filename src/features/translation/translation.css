@@ -1,13 +1,34 @@
-/* translation 模块精简补充样式（布局/配色/间距/交互态已迁入 TranslationPanel.tsx Tailwind 类） */
-/* 顶部页签激活态统一为白色选中胶囊（不再用贴边的下划线） */
-.translation-panel .mode-tab.is-active,
-.translation-panel .history-toggle-btn.is-active {
-  background: var(--glass-selected-bg);
-  border: 0;
-  box-shadow: var(--glass-selected-shadow), 0 0 0 1px var(--glass-selected-border);
-  border-radius: var(--glass-radius-chip);
-  padding: 0 8px;
-  margin: 0 -8px;
+/* translation 模块精简补充样式（布局/配色/间距/交互态已迁入 TranslationPanel.tsx Tailwind 类与 lg-glass-* 共享材质） */
+
+/* 灵动岛内嵌：翻译面板撑满内容区高度，输入区随面板伸展 */
+.island .island-content:has(.translation-panel) {
+  display: flex;
+  flex-direction: column;
+}
+
+.island .feature-pane:has(> .translation-panel) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 历史 / 快问滚动区上下渐隐，避免内容在面板边缘硬切 */
+.translation-panel .history-content,
+.translation-panel .ask-content {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
 }
 
 /* 快问 Markdown 富文本子节点排版（由 dangerouslySetInnerHTML 注入） */

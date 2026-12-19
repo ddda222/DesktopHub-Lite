@@ -1,5 +1,23 @@
 /* files 模块辅助样式（布局/颜色/间距已迁入 TSX Tailwind 工具类） */
 
+/* 文件页父容器：让 .file-shelf 撑满 feature-pane 高度并在内部滚动（:has 在 WebView2/Chromium 支持） */
+.island .feature-pane:has(> .file-shelf) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.file-shelf {
+  min-height: 0;
+}
+
+/* 勾选圆钮 hover 描边提亮（视觉 16px，热区 24px） */
+.stack-select-chip:hover > span,
+.shelf-checkbox:hover > span {
+  border-color: var(--text-3);
+}
+
 @keyframes shelf-dot-pulse {
   0%,
   100% {
@@ -28,9 +46,9 @@
   --ql-text-3: #768390;
   --ql-line: #e2e0d8;
   --ql-line-strong: #cfccc2;
-  --ql-accent: #1d4ed8;
-  --ql-accent-text: #ffffff;
-  --ql-accent-weak: rgba(29, 78, 216, 0.11);
+  --ql-accent: var(--accent);
+  --ql-accent-text: var(--accent-text);
+  --ql-accent-weak: color-mix(in srgb, var(--ql-accent) 12%, transparent);
   --ql-hover: rgba(31, 35, 40, 0.05);
   --ql-danger: #dc2626;
   color-scheme: light;
@@ -45,12 +63,38 @@
   --ql-text-3: #788492;
   --ql-line: #2e343e;
   --ql-line-strong: #404856;
-  --ql-accent: #60a5fa;
-  --ql-accent-text: #0f172a;
-  --ql-accent-weak: rgba(96, 165, 250, 0.16);
+  --ql-accent: #f2f0eb;
+  --ql-accent-text: #181a1f;
+  --ql-accent-weak: rgba(242, 240, 235, 0.16);
   --ql-hover: rgba(255, 255, 255, 0.06);
   --ql-danger: #f87171;
   color-scheme: dark;
+}
+
+/* 阅读区芯片：浅色白胶囊，暗色深色玻璃 + 白胶囊激活，避免亮底浅字 */
+.ql-stage .ql-reader-chip.is-active {
+  background: var(--glass-selected-bg);
+  border-color: var(--glass-selected-border);
+  color: var(--ql-text);
+  box-shadow: var(--glass-selected-shadow);
+}
+
+.ql-stage[data-reader-theme='dark'] .ql-reader-chip {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--ql-text-2);
+}
+
+.ql-stage[data-reader-theme='dark'] .ql-reader-chip.lg-glass-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ql-text);
+}
+
+.ql-stage[data-reader-theme='dark'] .ql-reader-chip.is-active {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(255, 255, 255, 0.92);
+  color: #181a1f;
+  box-shadow: none;
 }
 
 /* 透明图片棋盘格底纹 */

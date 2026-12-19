@@ -25,6 +25,7 @@ import {
   clock,
   extractKeyLogSummary,
   formatMinuteDuration,
+  resolvePackFailedStepIndex,
   resolvePackPhase,
   useTaskRunner
 } from './useTaskRunner'
@@ -97,6 +98,8 @@ export function PackConsole() {
 
   const progressFillRef = useRef<HTMLSpanElement | null>(null)
   const runDotRef = useRef<HTMLSpanElement | null>(null)
+  const logRef = useRef<HTMLPreElement | null>(null)
+  const logFollowRef = useRef(true)
   const settingsRef = useRef<PackSettings | null>(null)
   settingsRef.current = settings
 
@@ -111,6 +114,13 @@ export function PackConsole() {
 
   const elapsedText = useMemo(() => clock(elapsedMs), [elapsedMs])
   const phaseInfo = useMemo(() => resolvePackPhase(task), [task])
+  const failedStepIndex = useMemo(() => {
+    if (task.stage !== 'error') return -1
+    if (runner.lastStepStartedAt && runner.lastStepStartedAt === task.startedAt) {
+      return Math.max(0, Math.min(3, runner.lastStepIndex))
+    }
+    return resolvePackFailedStepIndex(task)
+  }, [task, runner.lastStepIndex, runner.lastStepStartedAt])
   const remainText = useMemo(() => {
     const estimate = task.estimateSec
     if (!estimate || phaseInfo.key === 'prepare') return ''
@@ -123,6 +133,8 @@ export function PackConsole() {
     [task.elapsedMs, elapsedMs]
   )
   const progress = useMemo(() => calcTaskProgress(task, elapsedMs), [task, elapsedMs])
+  const displayProgress =
+    progress ?? (task.stage === 'error' || task.stage === 'cancelled' ? 1 : null)
   const heroStatusText = useMemo(() => {
     if (task.stage === 'running') return phaseInfo.label || '在执行'
     if (task.stage === 'done') return '完成'
@@ -141,18 +153,27 @@ export function PackConsole() {
 
   useEffect(() => {
     const el = progressFillRef.current
-    if (!el || progress === null) return
+    if (!el || displayProgress === null) return
     if (reduced) {
-      gsap.set(el, { width: `${Math.round(progress * 100)}%` })
+      gsap.set(el, { width: `${Math.round(displayProgress * 100)}%` })
     } else {
       gsap.to(el, {
-        width: `${Math.round(progress * 100)}%`,
+        width: `${Math.round(displayProgress * 100)}%`,
         duration: 0.42,
         ease: 'power2.out',
         overwrite: 'auto'
       })
     }
-  }, [progress, reduced])
+  }, [displayProgress, reduced])
+
+  useEffect(() => {
+    if (!logExpanded) {
+      logFollowRef.current = true
+      return
+    }
+    const el = logRef.current
+    if (el && logFollowRef.current) el.scrollTop = el.scrollHeight
+  }, [logExpanded, logLines])
 
   useEffect(() => {
     const el = runDotRef.current
@@ -188,7 +209,7 @@ export function PackConsole() {
   }, [adb?.devices, adb?.serial])
 
   const statusNote = useMemo(() => {
-    if (!adbReady) return '用数据线连接手机，并在手机上允许 USB 调试'
+    if (!adbReady) return ''
     if (adb?.error) return adb.error
     if (adb?.reverse.length) return `已映射：${adb.reverse.join(' · ')}`
     return ''
@@ -388,16 +409,17 @@ export function PackConsole() {
   const startScript = useCallback(
     (script: PackScript) => {
       if (running) {
-        pushToast('已有任务在运行，请先等它结束或取消', 'info')
+        pushToast('已有任务在运行', 'info')
         return
       }
+      if (runner.busy) return
       if (script.env === 'remote' && script.kind === 'pack') {
         setConfirmRun(script)
         return
       }
       void doStart(script)
     },
-    [running, doStart]
+    [running, runner.busy, doStart]
   )
 
   const stopTask = useCallback(async () => {
@@ -560,28 +582,28 @@ export function PackConsole() {
           : 'bg-accent-weak text-accent-ink'
 
   const btnInline =
-    'btn-inline lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-white/80 hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
+    'btn-inline lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
   const btnInlineDanger =
     'btn-inline danger inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-danger hover:text-white disabled:opacity-45 disabled:pointer-events-none'
   const iconAction =
     'icon-action inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
   const fieldInput =
-    'lg-glass-input w-full h-7 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3'
+    'lg-glass-input w-full h-7 px-2 rounded-chip text-ink text-xs placeholder:text-ink-2'
 
   return (
-    <div className="pack-console flex flex-col gap-2.5 min-w-0 text-ink">
+    <div className="pack-console flex flex-col gap-2 h-[420px] max-h-[420px] min-h-0 min-w-0 overflow-hidden text-ink">
       <div
-        className="console-subtabs flex items-center gap-1 px-0.5"
+        className="console-subtabs shrink-0 flex items-center gap-1 px-0.5"
         role="tablist"
         aria-label="控制台视图"
       >
         <button
           type="button"
           role="tab"
-          className={`subtab-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-chip text-sm whitespace-nowrap transition-colors focus-visible:outline-none ${
+          className={`subtab-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-chip border border-transparent text-sm whitespace-nowrap transition-colors ${
             subTab === 'scripts'
               ? 'is-active lg-glass-selected text-ink font-semibold'
-              : 'text-ink-2 font-medium hover:text-ink'
+              : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
           }`}
           aria-selected={subTab === 'scripts'}
           onClick={() => setSubTab('scripts')}
@@ -591,10 +613,10 @@ export function PackConsole() {
         <button
           type="button"
           role="tab"
-          className={`subtab-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-chip text-sm whitespace-nowrap transition-colors focus-visible:outline-none ${
+          className={`subtab-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-chip border border-transparent text-sm whitespace-nowrap transition-colors ${
             subTab === 'ports'
               ? 'is-active lg-glass-selected text-ink font-semibold'
-              : 'text-ink-2 font-medium hover:text-ink'
+              : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
           }`}
           aria-selected={subTab === 'ports'}
           onClick={() => setSubTab('ports')}
@@ -604,9 +626,12 @@ export function PackConsole() {
       </div>
 
       {subTab === 'ports' ? (
-        <PortSentinel onSummary={setPortSummary} />
+        <div className="pack-scroll scroll-y flex-1 min-h-0 overflow-y-auto overscroll-contain pr-2 pb-7">
+          <PortSentinel onSummary={setPortSummary} />
+        </div>
       ) : (
         <>
+          <div className="pack-scroll scroll-y flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2.5 pr-2 pb-7">
           {showRunCard ? (
             <LiquidSurface
               flat
@@ -636,7 +661,7 @@ export function PackConsole() {
                   ) : null}
                 </div>
                 <div className="run-right flex-none inline-flex items-center gap-1.5">
-                  <span className="run-time tnum text-2xs font-mono text-ink-3 tabular-nums">
+                  <span className="run-time tnum text-xs font-mono text-ink-2 tabular-nums">
                     {running
                       ? remainText || `已用 ${elapsedText}`
                       : `总耗时 ${doneDurationText}`}
@@ -694,10 +719,13 @@ export function PackConsole() {
                   aria-label="云打包流水线"
                 >
                   {PACK_PIPELINE_STEPS.map((step, idx) => {
-                    const isDone = task.stage === 'done' || phaseInfo.stepIndex > idx
+                    const isError = task.stage === 'error' && idx === failedStepIndex
+                    const isDone =
+                      task.stage === 'done' ||
+                      (task.stage === 'error'
+                        ? idx < failedStepIndex
+                        : phaseInfo.stepIndex > idx)
                     const isCurrent = running && phaseInfo.stepIndex === idx
-                    const isError =
-                      task.stage === 'error' && idx === Math.max(0, phaseInfo.stepIndex)
                     return (
                       <li
                         key={step.key}
@@ -708,7 +736,7 @@ export function PackConsole() {
                               ? 'is-current text-accent-ink font-semibold'
                               : isDone
                                 ? 'is-done text-success font-medium'
-                                : 'text-ink-3'
+                                : 'text-ink-2'
                         }`}
                       >
                         <span
@@ -736,6 +764,12 @@ export function PackConsole() {
                 }${task.stage === 'done' ? ' is-done' : ''}${
                   task.stage === 'error' ? ' is-error' : ''
                 }${task.stage === 'cancelled' ? ' is-cancelled' : ''}`}
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={
+                  displayProgress !== null ? Math.round(displayProgress * 100) : undefined
+                }
               >
                 <span
                   ref={progressFillRef}
@@ -749,7 +783,9 @@ export function PackConsole() {
                           : 'bg-accent'
                   }`}
                   style={
-                    progress !== null ? { width: `${Math.round(progress * 100)}%` } : undefined
+                    displayProgress !== null
+                      ? { width: `${Math.round(displayProgress * 100)}%` }
+                      : undefined
                   }
                 />
               </div>
@@ -768,14 +804,16 @@ export function PackConsole() {
               {logLines.length ? (
                 <div className="log-box flex flex-col gap-1.5">
                   <button
-                    className="log-toggle flex items-center justify-between gap-2 w-full px-2 py-1 rounded-chip bg-transparent text-2xs text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                    className="log-toggle flex items-center justify-between gap-2 w-full px-2 py-1 rounded-chip bg-transparent text-xs text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                     type="button"
                     aria-expanded={logExpanded}
                     onClick={() => setLogExpanded((v) => !v)}
                   >
-                    <span className="log-preview truncate">构建日志</span>
+                    <span className="log-preview truncate">
+                      {task.kind === 'pack' ? '构建日志' : '运行日志'}
+                    </span>
                     <span className="log-count flex-none inline-flex items-center gap-1 font-medium text-ink-2">
-                      {logExpanded ? '收起' : `展开 (${logLines.length})`}
+                      {logExpanded ? '收起' : `展开 (${log.length})`}
                       <Icon
                         name="chevron-down"
                         size={11}
@@ -784,7 +822,17 @@ export function PackConsole() {
                     </span>
                   </button>
                   {logExpanded ? (
-                    <pre className="log scroll-y m-0 p-2.5 max-h-[160px] overflow-auto rounded-tile lg-glass-chip font-mono text-2xs leading-relaxed text-ink-2 whitespace-pre-wrap break-all select-text">
+                    <pre
+                      ref={logRef}
+                      role="log"
+                      aria-live="polite"
+                      onScroll={(e) => {
+                        const el = e.currentTarget
+                        logFollowRef.current =
+                          el.scrollHeight - el.scrollTop - el.clientHeight < 24
+                      }}
+                      className="log scroll-y m-0 p-2.5 pr-3 max-h-[160px] overflow-auto rounded-tile lg-glass-chip font-mono text-xs leading-relaxed text-ink-2 whitespace-pre-wrap break-all select-text"
+                    >
                       {logLines.join('\n')}
                     </pre>
                   ) : null}
@@ -831,7 +879,7 @@ export function PackConsole() {
                   </b>
                 )}
                 {statusNote ? (
-                  <small className="status-note text-xs text-ink-3 truncate">{statusNote}</small>
+                  <small className="status-note text-xs text-ink-2 truncate">{statusNote}</small>
                 ) : null}
               </div>
 
@@ -841,7 +889,7 @@ export function PackConsole() {
                     className="port-box lg-glass-chip inline-flex items-center h-6 px-1.5 rounded-chip font-mono text-xs text-ink-2"
                     title="本地反向转发端口（1～65535）"
                   >
-                    <span className="port-prefix text-ink-3">:</span>
+                    <span className="port-prefix text-ink-2">:</span>
                     <input
                       value={reversePort}
                       onChange={(e) => setReversePort(Number(e.target.value))}
@@ -850,7 +898,7 @@ export function PackConsole() {
                       min={1}
                       max={65535}
                       aria-label="ADB 转发端口"
-                      className="w-12 bg-transparent border-0 text-xs font-mono text-ink tabular-nums focus:outline-none"
+                      className="w-12 bg-transparent border-0 text-xs font-mono text-ink tabular-nums"
                       onBlur={() => void onPortCommit()}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -886,7 +934,7 @@ export function PackConsole() {
 
           <section className="scripts-section flex flex-col gap-1.5 min-w-0" aria-label="脚本">
             <header className="section-head flex items-center justify-between px-0.5">
-              <h3 className="m-0 text-xs font-semibold text-ink-3 tracking-wide">脚本</h3>
+              <h3 className="m-0 text-xs font-semibold text-ink-2 tracking-wide">脚本</h3>
               <button
                 className={`${iconAction} add-script`}
                 type="button"
@@ -927,7 +975,7 @@ export function PackConsole() {
                     }
                     type="text"
                     maxLength={40}
-                    placeholder="例如：本地联调"
+                    placeholder="名称"
                     className={fieldInput}
                   />
                 </label>
@@ -999,12 +1047,12 @@ export function PackConsole() {
                           setEditing((prev) => (prev ? { ...prev, command: e.target.value } : prev))
                         }
                         type="text"
-                        placeholder={`adb reverse tcp:${displayPort} tcp:${displayPort}`}
+                        placeholder="命令"
                         className={`${fieldInput} font-mono`}
                       />
                     </label>
                     <label className="field flex flex-col gap-1 text-xs text-ink-2">
-                      <span>或脚本（.ps1 / .bat）</span>
+                      <span>脚本文件</span>
                       <span className="with-button flex items-center gap-1.5">
                         <input
                           value={editing.scriptPath}
@@ -1014,7 +1062,7 @@ export function PackConsole() {
                             )
                           }
                           type="text"
-                          placeholder="留空则用上面的命令"
+                          placeholder="脚本路径"
                           className={`${fieldInput} flex-1 font-mono`}
                         />
                         <button
@@ -1037,7 +1085,7 @@ export function PackConsole() {
                             )
                           }
                           type="text"
-                          placeholder="留空：脚本用自身目录"
+                          placeholder="工作目录"
                           className={`${fieldInput} flex-1 font-mono`}
                         />
                         <button
@@ -1050,7 +1098,7 @@ export function PackConsole() {
                       </span>
                     </label>
                     <label className="field flex flex-col gap-1 text-xs text-ink-2">
-                      <span>前置命令（可选，失败则不继续）</span>
+                      <span>前置命令</span>
                       <input
                         value={editing.preCommand}
                         onChange={(e) =>
@@ -1059,7 +1107,7 @@ export function PackConsole() {
                           )
                         }
                         type="text"
-                        placeholder={`例如：adb reverse tcp:${displayPort} tcp:${displayPort}`}
+                        placeholder="前置命令"
                         className={`${fieldInput} font-mono`}
                       />
                     </label>
@@ -1092,11 +1140,9 @@ export function PackConsole() {
             ) : null}
 
             {loading && !scripts.length ? (
-              <p className="empty-hint m-0 py-5 text-center text-xs text-ink-3">读取中…</p>
+              <p className="empty-hint m-0 py-5 text-center text-xs text-ink-2">读取中…</p>
             ) : !scripts.length ? (
-              <p className="empty-hint m-0 py-5 text-center text-xs text-ink-3">
-                还没有脚本，点右上角「新增」。
-              </p>
+              <p className="empty-hint m-0 py-5 text-center text-xs text-ink-2">暂无脚本</p>
             ) : (
               <ul className="script-list lg-glass-card list-none m-0 p-0 rounded-card overflow-hidden">
                 {scripts.map((script) => (
@@ -1123,7 +1169,7 @@ export function PackConsole() {
                             </span>
                           ) : null}
                         </div>
-                        <p className="script-sub m-0 flex items-center gap-1 text-2xs text-ink-3 truncate">
+                        <p className="script-sub m-0 flex items-center gap-1 text-xs text-ink-2 truncate">
                           <span className="tnum flex-none font-mono tabular-nums">
                             {estimateText(script)}
                           </span>
@@ -1154,7 +1200,7 @@ export function PackConsole() {
                       </div>
 
                       <div className="script-ops flex-none inline-flex items-center gap-1.5">
-                        <div className="script-secondary inline-flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                        <div className="script-secondary inline-flex items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                           <button
                             className={iconAction}
                             type="button"
@@ -1175,9 +1221,9 @@ export function PackConsole() {
                           </button>
                         </div>
                         <button
-                          className="btn-run lg-glass-chip inline-flex items-center justify-center h-6 px-2.5 rounded-chip text-xs font-semibold text-ink transition-colors hover:bg-white/85 disabled:opacity-45 disabled:pointer-events-none"
+                          className="btn-run lg-glass-chip inline-flex items-center justify-center h-6 px-2.5 rounded-chip text-xs font-semibold text-ink transition-colors disabled:opacity-45 disabled:pointer-events-none"
                           type="button"
-                          disabled={running}
+                          disabled={running || runner.busy}
                           onClick={() => startScript(script)}
                         >
                           运行
@@ -1209,7 +1255,7 @@ export function PackConsole() {
                           key={`del-${script.id}`}
                           className="confirm-bar flex items-center justify-between gap-2 px-3 py-2 lg-glass-chip rounded-chip text-xs text-ink-2"
                         >
-                          <span>删除「{script.name}」及其历史耗时？</span>
+                          <span>删除「{script.name}」？</span>
                           <div className="confirm-actions flex-none inline-flex items-center gap-1.5">
                             <button
                               className={btnInlineDanger}
@@ -1236,11 +1282,10 @@ export function PackConsole() {
                             {remoteIgnoreFiles.length ? (
                               <>
                                 <span>
-                                  将临时忽略 <b>{remoteIgnoreFiles.length}</b>{' '}
-                                  个文件的本地更改（云端排队后自动还原）：
+                                  忽略 <b>{remoteIgnoreFiles.length}</b> 个文件
                                 </span>
                                 <span
-                                  className="confirm-files font-mono text-2xs text-ink-2 truncate"
+                                  className="confirm-files font-mono text-xs text-ink-2 truncate"
                                   title={remoteIgnoreFiles.join('\n')}
                                 >
                                   {remoteIgnorePreview}
@@ -1248,8 +1293,7 @@ export function PackConsole() {
                               </>
                             ) : (
                               <span>
-                                未配置「远程忽略文件」，将按当前工作区直接提交
-                                <b>正式远程</b>云打包。
+                                未配置远程忽略文件 · <b>正式远程</b>
                               </span>
                             )}
                           </div>
@@ -1267,9 +1311,9 @@ export function PackConsole() {
                               </button>
                             ) : null}
                             <button
-                              className="btn-run is-remote inline-flex items-center justify-center h-6 px-2.5 rounded-chip bg-warning text-white text-xs font-semibold hover:opacity-90 disabled:opacity-45"
+                              className="btn-run is-remote inline-flex items-center justify-center h-6 px-2.5 rounded-chip bg-warning text-white text-xs font-semibold hover:opacity-90 disabled:opacity-45 disabled:pointer-events-none"
                               type="button"
-                              disabled={running}
+                              disabled={running || runner.busy}
                               onClick={() => void doStart(script)}
                             >
                               继续
@@ -1290,9 +1334,10 @@ export function PackConsole() {
               </ul>
             )}
           </section>
+          </div>
 
           <footer
-            className="pack-footer flex items-center justify-between gap-2 pt-1.5 border-t border-line text-xs text-ink-2"
+            className="pack-footer shrink-0 flex items-center justify-between gap-2 pr-2 pt-1.5 pb-1 border-t border-line text-xs text-ink-2"
             aria-label="打包配置摘要"
           >
             <button
@@ -1309,18 +1354,23 @@ export function PackConsole() {
 
             <button
               className={`config-link inline-flex items-center gap-1 min-w-0 bg-transparent border-0 p-0 text-xs transition-colors hover:text-ink ${
-                !packConfigured ? 'is-missing text-warning font-medium' : 'text-ink-3'
+                !packConfigured ? 'is-missing text-warning font-medium' : 'text-ink-2'
               }`}
               type="button"
               title={configTooltip}
               onClick={openPackSettings}
             >
-              <span className="config-summary truncate font-mono text-2xs">
-                {packConfigured
-                  ? `${projectShortName} · :${displayPort}`
-                  : '未配置打包路径 · 配置'}
+              <span className="config-summary truncate text-xs">
+                {packConfigured ? (
+                  <>
+                    <span className="font-sans">{projectShortName}</span>
+                    <span className="font-mono tnum"> · {displayPort}</span>
+                  </>
+                ) : (
+                  '未配置 · 配置'
+                )}
               </span>
-              <Icon name="settings" size={12} />
+              <Icon name="settings" size={12} className="flex-none" />
             </button>
           </footer>
         </>
