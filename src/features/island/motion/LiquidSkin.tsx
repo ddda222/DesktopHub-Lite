@@ -98,7 +98,9 @@ export function LiquidSkin({
   }
 
   const rawId = useId()
-  const gradientId = useMemo(() => `island-hem-${rawId.replace(/[^a-z0-9-]/gi, '')}`, [rawId])
+  const safeId = useMemo(() => rawId.replace(/[^a-z0-9-]/gi, ''), [rawId])
+  const gradientId = `island-hem-${safeId}`
+  const glassRimId = `island-glass-rim-${safeId}`
 
   const killBreathAnimation = () => {
     breathTimelineRef.current?.kill()
@@ -345,12 +347,22 @@ export function LiquidSkin({
           <stop offset=".68" stopColor="var(--island-hem-b)" stopOpacity=".75" />
           <stop offset="1" stopColor="var(--island-hem-a)" stopOpacity="0" />
         </linearGradient>
+
+        <linearGradient id={glassRimId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
+          <stop offset="50%" stopColor="#ffffff" stopOpacity="0.46" />
+          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.14" />
+        </linearGradient>
       </defs>
 
       {contours.isNotch ? (
         <>
           <path className="skin-fill" d={contours.fillPath} />
-          <path className="skin-stroke" d={contours.strokePath} />
+          <path
+            className="skin-stroke"
+            d={contours.strokePath}
+            style={variant === 'standard' ? { stroke: `url(#${glassRimId})` } : undefined}
+          />
           {contours.hemPath && (
             <path className="hem" stroke={`url(#${gradientId})`} d={contours.hemPath} />
           )}

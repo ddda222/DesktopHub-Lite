@@ -452,7 +452,7 @@ export default function TelemetryCapsuleReadout({
   }
 
   const wrapClasses = [
-    'telemetry-readout-wrap inline-flex min-w-0 items-center gap-[5px] whitespace-nowrap font-mono text-[11px] leading-none text-ink',
+    'telemetry-readout-wrap inline-flex min-w-0 items-center gap-[7px] whitespace-nowrap font-mono text-[11px] leading-none text-ink',
     `style-${styleMode}`,
     visibleSegments.length >= 4 ? 'is-dense' : '',
     reduced ? 'is-reduced' : '',
@@ -467,7 +467,7 @@ export default function TelemetryCapsuleReadout({
         const isPercentMetric =
           seg.metric === 'cpu' || seg.metric === 'gpu' || seg.metric === 'memory'
         const segClasses = [
-          'tel-seg inline-flex flex-none items-center gap-[3px]',
+          'tel-seg inline-flex flex-none items-center gap-[4px]',
           seg.metric ? `metric-${seg.metric}` : '',
           seg.metric && seg.metric !== 'net'
             ? `level-${seg.alertLevel ?? loadLevel(seg.percent)}`
@@ -479,16 +479,16 @@ export default function TelemetryCapsuleReadout({
 
         return (
           <Fragment key={seg.metric || `net-${idx}`}>
-            {idx > 0 && <i className="tel-sep not-italic text-ink-3 opacity-60">·</i>}
+            {idx > 0 && <i className="tel-sep not-italic text-ink-3 opacity-35">·</i>}
             <span className={segClasses}>
-              <em className={`tel-pre not-italic text-[10px] font-medium tracking-[0.02em] ${seg.accent ? 'accent text-accent' : 'text-ink-3'}`}>{seg.prefix}</em>
+              <em className={`tel-pre not-italic text-[10px] font-medium tracking-[0.03em] ${seg.accent ? 'accent text-accent' : 'text-ink-3'}`}>{seg.prefix}</em>
 
               {isPercentMetric ? (
                 <>
                   {styleMode === 'bar' ? (
-                    <span className="tel-bar-track relative h-[4px] w-[18px] flex-none overflow-hidden rounded-full bg-line" aria-hidden="true">
+                    <span className="tel-bar-track relative h-[3.5px] w-[18px] flex-none overflow-hidden rounded-full bg-[var(--capsule-track)]" aria-hidden="true">
                       <i
-                        className="tel-bar-fill block h-full rounded-full bg-accent transition-[width] duration-200"
+                        className="tel-bar-fill block h-full origin-left rounded-full bg-accent transition-transform duration-200"
                         style={{ transform: `scaleX(${progressRatio(seg.metric as PercentMetric)})` }}
                       />
                     </span>

@@ -1,0 +1,322 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E02 Clipboard History (剪贴板) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#18181c',
+        'on-shell': '#ededf0',
+        'well': '#141418',
+        'on-well': '#ededf0',
+        'surface': '#212126',
+        'on-surface': '#ededf0',
+        'chip': '#27272d',
+        'on-chip': '#ededf0',
+        'hover': '#2f2f36',
+        'on-hover': '#ededf0',
+        'selected': '#34343c',
+        'on-selected': '#ededf0',
+        'primary': '#d4d4d8',
+        'on-primary': '#141417',
+        'primary-hover': '#e4e4e7',
+        'secondary': '#9d9da7',
+        'tertiary': '#6e6e78',
+        'wallpaper': '#0d0e12',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    body { font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif; }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-wallpaper text-on-shell antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] w-full flex items-center justify-center p-6" style="background: radial-gradient(circle at 22% 24%, #1d2029 0%, #101116 48%, #090a0d 100%);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="pointer-events-none fixed inset-0 opacity-60" style="background: radial-gradient(ellipse 55% 40% at 75% 20%, rgba(34, 211, 238, 0.15) 0%, transparent 70%), radial-gradient(ellipse 50% 45% at 25% 80%, rgba(52, 211, 153, 0.12) 0%, transparent 70%); filter: blur(36px);"></div>
+
+    <!-- Fixed 528x396px Dynamic Island Floating Popover -->
+    <main aria-label="DesktopHub Lite — 剪贴板历史" class="relative z-10 w-[528px] h-[396px] rounded-shell bg-shell/95 backdrop-blur-xl border border-white/[0.08] px-shell-x py-shell-y flex flex-col justify-between overflow-hidden shadow-[0_28px_70px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.1)]" style="background-image: radial-gradient(ellipse 78% 42% at 50% 0%, rgba(34, 211, 238, 0.1) 0%, rgba(52, 211, 153, 0.04) 48%, transparent 75%);">
+
+      <!-- Top Navigation Bar (32px height, 8 tabs + settings gear) -->
+      <header class="flex items-center justify-between gap-2 h-8 shrink-0">
+        <nav data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" aria-label="DesktopHub 模块导航" class="flex-1 min-w-0">
+          <div role="tablist" class="flex items-center justify-between h-8 px-1 rounded-full bg-well/90 border border-white/[0.065] shadow-[inset_0_1px_2.5px_rgba(0,0,0,0.42)]">
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">应用</span></button>
+            <button role="tab" type="button" aria-selected="true" class="px-2.5 py-1 rounded-full bg-selected text-on-selected border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">剪贴板</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">翻译</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">中转</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">音频</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">控制台</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">分流</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">便签</span></button>
+          </div>
+        </nav>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="设置" class="inline-flex items-center justify-center w-8 h-8 shrink-0 rounded-full bg-chip hover:bg-hover text-secondary hover:text-on-hover border border-white/[0.065] transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">settings</span>
+        </button>
+      </header>
+
+      <!-- Main Clipboard Content -->
+      <section class="flex-1 flex flex-col gap-2 py-2 min-h-0 overflow-hidden">
+
+        <!-- 1. Header Row: search + filter pills + clear -->
+        <div class="flex items-center justify-between gap-2 h-7 shrink-0">
+          <div class="relative flex-1 min-w-0">
+            <span class="material-symbols-outlined text-[13px] text-secondary absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+            <input type="text" placeholder="搜索剪贴板…" aria-label="搜索剪贴板" class="w-full h-7 pl-6 pr-2 rounded bg-well border border-white/[0.065] shadow-[inset_0_1px_2.5px_rgba(0,0,0,0.38)] text-on-well placeholder:text-secondary font-body text-body-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          </div>
+
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" aria-pressed="true" class="h-6 px-2.5 rounded-full bg-selected text-on-selected border border-white/[0.12] font-label text-label-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">全部</span></button>
+            <button type="button" aria-pressed="false" class="h-6 px-2 rounded-full bg-chip hover:bg-hover text-secondary hover:text-on-chip border border-white/[0.065] font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">文本</span></button>
+            <button type="button" aria-pressed="false" class="h-6 px-2 rounded-full bg-chip hover:bg-hover text-secondary hover:text-on-chip border border-white/[0.065] font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">图片</span></button>
+            <button type="button" aria-pressed="false" class="h-6 px-2 rounded-full bg-chip hover:bg-hover text-secondary hover:text-on-chip border border-white/[0.065] font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">收藏</span></button>
+          </div>
+
+          <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="h-6 px-2.5 rounded-full bg-chip hover:bg-hover text-secondary hover:text-danger border border-white/[0.065] font-label text-label-sm shrink-0 transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span data-design-text-token="label-sm">清空</span>
+          </button>
+        </div>
+
+        <!-- 2. Raycast-style Split View: Left 46% History List | Right 54% Live Preview Card -->
+        <div class="flex-1 flex gap-2 min-h-0 overflow-hidden">
+
+          <!-- Left 46%: 4 Compact Selectable History Items (No Scrollbar) -->
+          <div class="w-[46%] shrink-0 min-w-0 grid grid-rows-4 gap-1.5 h-full overflow-hidden" role="listbox" aria-label="剪贴板历史列表">
+
+            <!-- Item 1 (Selected, Code) -->
+            <button type="button" role="option" aria-selected="true" data-clip-item="code" class="w-full min-w-0 h-full text-left rounded-md bg-selected border border-white/[0.12] px-2.5 py-2 flex flex-col justify-between overflow-hidden transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <div class="flex items-center justify-between gap-1.5 w-full min-w-0">
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-well border border-accent/30 font-mono text-mono-xs text-accent shrink-0" data-design-text-token="mono-xs">CODE</span>
+                <span class="font-mono text-mono-xs text-secondary tabular-nums shrink-0" data-design-text-token="mono-xs">刚刚</span>
+              </div>
+              <span class="font-mono text-mono-xs text-on-selected truncate block w-full" data-design-text-token="mono-xs">invoke(&#39;set_app_volume&#39;, { pid: 14820 })</span>
+            </button>
+
+            <!-- Item 2 (Image) -->
+            <button type="button" role="option" aria-selected="false" data-clip-item="image" class="w-full min-w-0 h-full text-left rounded-md bg-surface hover:bg-hover border border-white/[0.065] px-2.5 py-2 flex flex-col justify-between overflow-hidden transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <div class="flex items-center justify-between gap-1.5 w-full min-w-0">
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-well border border-violet/30 font-mono text-mono-xs text-violet shrink-0" data-design-text-token="mono-xs">PNG</span>
+                <span class="font-mono text-mono-xs text-secondary tabular-nums shrink-0" data-design-text-token="mono-xs">3分钟前</span>
+              </div>
+              <span class="font-label text-label-md text-on-surface truncate block w-full" data-design-text-token="label-md">屏幕截图 · 1920×1080</span>
+            </button>
+
+            <!-- Item 3 (Text) -->
+            <button type="button" role="option" aria-selected="false" data-clip-item="text" class="w-full min-w-0 h-full text-left rounded-md bg-surface hover:bg-hover border border-white/[0.065] px-2.5 py-2 flex flex-col justify-between overflow-hidden transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <div class="flex items-center justify-between gap-1.5 w-full min-w-0">
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-well border border-emerald/30 font-mono text-mono-xs text-emerald shrink-0" data-design-text-token="mono-xs">TXT</span>
+                <span class="font-mono text-mono-xs text-secondary tabular-nums shrink-0" data-design-text-token="mono-xs">12分钟前</span>
+              </div>
+              <span class="font-body text-body-sm text-on-surface truncate block w-full" data-design-text-token="body-sm">Tauri 窗口无边框拖拽逻辑优化</span>
+            </button>
+
+            <!-- Item 4 (Command) -->
+            <button type="button" role="option" aria-selected="false" data-clip-item="cmd" class="w-full min-w-0 h-full text-left rounded-md bg-surface hover:bg-hover border border-white/[0.065] px-2.5 py-2 flex flex-col justify-between overflow-hidden transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <div class="flex items-center justify-between gap-1.5 w-full min-w-0">
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-well border border-amber/30 font-mono text-mono-xs text-amber shrink-0" data-design-text-token="mono-xs">CMD</span>
+                <span class="font-mono text-mono-xs text-secondary tabular-nums shrink-0" data-design-text-token="mono-xs">28分钟前</span>
+              </div>
+              <span class="font-mono text-mono-xs text-on-surface truncate block w-full" data-design-text-token="mono-xs">git commit -m &#34;feat(shelf): drag-out&#34;</span>
+            </button>
+
+          </div>
+
+          <!-- Right 54%: Rich Live Preview Card + Prominent Action Bar -->
+          <div class="flex-1 min-w-0 h-full rounded-md bg-well/90 border border-white/[0.075] p-3 flex flex-col justify-between shadow-[inset_0_1px_2px_rgba(0,0,0,0.4)]">
+
+            <!-- Preview Header -->
+            <div class="flex items-center justify-between gap-2 shrink-0">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span id="preview-badge" class="px-1.5 py-0.5 rounded-xs bg-well border border-accent/30 font-mono text-mono-xs text-accent shrink-0" data-design-text-token="mono-xs">CODE</span>
+                <span id="preview-meta" class="font-mono text-mono-xs text-secondary truncate tabular-nums" data-design-text-token="mono-xs">刚刚 · 84 字符</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" aria-label="置顶" class="w-6 h-6 rounded-xs bg-chip hover:bg-hover text-accent border border-white/[0.065] inline-flex items-center justify-center transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span class="material-symbols-outlined text-[13px]" aria-hidden="true">push_pin</span>
+                </button>
+                <button type="button" aria-label="收藏" class="w-6 h-6 rounded-xs bg-chip hover:bg-hover text-secondary hover:text-amber border border-white/[0.065] inline-flex items-center justify-center transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span class="material-symbols-outlined text-[13px]" aria-hidden="true">star</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Live Preview Content Box -->
+            <div id="preview-body" class="flex-1 min-w-0 my-2 rounded-sm bg-surface/85 border border-white/[0.065] p-2.5 overflow-hidden flex flex-col justify-between">
+              <div class="flex flex-col gap-1.5 min-w-0">
+                <span class="font-mono text-mono-xs text-cyan truncate block" data-design-text-token="mono-xs">http://localhost:5173/api/v1/audio/sessions</span>
+                <pre class="font-mono text-mono-xs text-on-surface whitespace-pre-wrap break-all leading-relaxed" data-design-text-token="mono-xs">invoke(&#39;set_app_volume&#39;, {
+  pid: 14820,
+  level: 0.77,
+  smooth: true
+})</pre>
+              </div>
+              <div class="flex items-center justify-between pt-1.5 border-t border-white/[0.065]">
+                <span class="font-body text-body-sm text-secondary" data-design-text-token="body-sm">来源: VS Code</span>
+                <span class="font-mono text-mono-xs text-secondary tabular-nums" data-design-text-token="mono-xs">UTF-8</span>
+              </div>
+            </div>
+
+            <!-- Prominent "粘贴 / 复制" Action Bar -->
+            <div class="flex items-center gap-2 shrink-0">
+              <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 h-7 px-3 rounded bg-accent hover:bg-accent/90 text-on-accent font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">content_paste</span>
+                <span data-design-text-token="label-sm">粘贴到当前窗口</span>
+              </button>
+              <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded bg-chip hover:bg-hover text-on-chip border border-white/[0.08] font-label text-label-sm shrink-0 transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span class="material-symbols-outlined text-[14px] text-secondary" aria-hidden="true">content_copy</span>
+                <span data-design-text-token="label-sm">复制</span>
+              </button>
+            </div>
+
+          </div>
+
+        </div>
+      </section>
+
+      <!-- 3. Bottom: keyboard hint + minimal pagination strip -->
+      <footer class="relative h-4 flex items-center justify-between shrink-0">
+        <span class="font-body text-body-sm text-secondary" data-design-text-token="body-sm">↑↓ 选择 · Enter 粘贴</span>
+        <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5" aria-label="分页指示器">
+          <span class="w-4 h-1 rounded-full bg-cyan"></span>
+          <span class="w-1 h-1 rounded-full bg-white/20"></span>
+          <span class="w-1 h-1 rounded-full bg-white/20"></span>
+        </div>
+        <span class="font-mono text-mono-xs text-secondary tabular-nums" data-design-text-token="mono-xs">1 / 3</span>
+      </footer>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const items = document.querySelectorAll('[data-clip-item]');
+      const badge = document.getElementById('preview-badge');
+      const meta = document.getElementById('preview-meta');
+      const body = document.getElementById('preview-body');
+
+      const previews = {
+        code: {
+          badge: 'CODE',
+          badgeClass: 'px-1.5 py-0.5 rounded-xs bg-accent/15 border border-accent/25 font-mono text-mono-xs text-accent shrink-0',
+          meta: '刚刚 · 84 字符',
+          html: `<div class="flex flex-col gap-1.5"><span class="font-mono text-mono-xs text-cyan">http://localhost:5173/api/v1/audio/sessions</span><pre class="font-mono text-mono-xs text-on-surface whitespace-pre-wrap break-all leading-relaxed">invoke('set_app_volume', {\n  pid: 14820,\n  level: 0.77,\n  smooth: true\n})</pre></div><div class="flex items-center justify-between pt-1.5 border-t border-white/[0.065]"><span class="font-body text-body-sm text-secondary">来源: VS Code</span><span class="font-mono text-mono-xs text-secondary tabular-nums">UTF-8</span></div>`
+        },
+        image: {
+          badge: 'PNG',
+          badgeClass: 'px-1.5 py-0.5 rounded-xs bg-violet/15 border border-violet/25 font-mono text-mono-xs text-violet shrink-0',
+          meta: '3分钟前 · 428 KB',
+          html: `<div class="flex-1 rounded-xs bg-well border border-white/[0.065] p-2 flex flex-col items-center justify-center gap-1.5" style="background-image: radial-gradient(circle at 50% 45%, rgba(167, 139, 250, 0.16), transparent 72%);"><span class="material-symbols-outlined text-[28px] text-violet" aria-hidden="true">image</span><span class="font-mono text-mono-xs text-on-surface tabular-nums">1920 × 1080 · sRGB</span></div><div class="flex items-center justify-between pt-1.5 border-t border-white/[0.065]"><span class="font-body text-body-sm text-secondary">来源: 微信截图</span><span class="font-mono text-mono-xs text-secondary tabular-nums">PNG</span></div>`
+        },
+        text: {
+          badge: 'TXT',
+          badgeClass: 'px-1.5 py-0.5 rounded-xs bg-emerald/15 border border-emerald/25 font-mono text-mono-xs text-emerald shrink-0',
+          meta: '12分钟前 · 58 字',
+          html: `<p class="font-body text-body-sm text-on-surface leading-relaxed">请帮我把这段 Tauri 窗口无边框拖拽逻辑优化一下，确保在 Windows 11 缩放 150% 下也能精准吸附顶部居中。</p><div class="flex items-center justify-between pt-1.5 border-t border-white/[0.065]"><span class="font-body text-body-sm text-secondary">来源: 记事本</span><span class="font-mono text-mono-xs text-secondary tabular-nums">58 字</span></div>`
+        },
+        cmd: {
+          badge: 'CMD',
+          badgeClass: 'px-1.5 py-0.5 rounded-xs bg-amber/15 border border-amber/25 font-mono text-mono-xs text-amber shrink-0',
+          meta: '28分钟前 · 72 字符',
+          html: `<pre class="font-mono text-mono-xs text-amber whitespace-pre-wrap break-all leading-relaxed">$ git commit -m "feat(shelf): add silent wheel pagination and drag-out support"</pre><div class="flex items-center justify-between pt-1.5 border-t border-white/[0.065]"><span class="font-body text-body-sm text-secondary">来源: Windows Terminal</span><span class="font-mono text-mono-xs text-secondary tabular-nums">PowerShell</span></div>`
+        }
+      };
+
+      items.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          items.forEach((el) => {
+            el.setAttribute('aria-selected', 'false');
+            el.className = 'w-full h-full text-left rounded-md bg-surface/90 hover:bg-hover border border-white/[0.065] px-2.5 py-2 flex flex-col justify-between transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+          });
+          btn.setAttribute('aria-selected', 'true');
+          btn.className = 'w-full h-full text-left rounded-md bg-selected border border-white/[0.12] px-2.5 py-2 flex flex-col justify-between transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+          const data = previews[btn.dataset.clipItem];
+          if (data) {
+            badge.className = data.badgeClass;
+            badge.textContent = data.badge;
+            meta.textContent = data.meta;
+            body.innerHTML = data.html;
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

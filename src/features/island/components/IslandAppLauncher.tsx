@@ -9,10 +9,11 @@ import {
   useRef,
   useState
 } from 'react'
-import type { ButtonHTMLAttributes, FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SyntheticEvent } from 'react'
+import type { ButtonHTMLAttributes, FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SyntheticEvent, WheelEvent as ReactWheelEvent } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
-import { LiquidSurface } from '@/components/liquid-glass'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import type { HubApp } from '@/lib/desktop/types'
 import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
@@ -221,6 +222,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     const [activeTab, setActiveTab] = useState<'apps' | 'files'>('apps')
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
     const categoriesNavRef = useRef<HTMLElement | null>(null)
+    const appPager = usePagedItems(filteredApps, 18, `${activeCategoryId}::${modelValue}`)
 
     const isSearchActive = searchActive !== undefined ? searchActive : Boolean(modelValue.trim())
 
@@ -323,10 +325,25 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       return () => hideAppNameTip()
     }, [hideAppNameTip])
 
-    function onGridScroll(): void {
-      onCloseContextMenu()
-      hideAppNameTip()
-    }
+    const handleAppPageChange = useCallback(
+      (nextPage: number) => {
+        onCloseContextMenu()
+        hideAppNameTip()
+        appPager.setPage(nextPage)
+      },
+      [appPager, hideAppNameTip, onCloseContextMenu]
+    )
+
+    const handleAppGridWheel = useCallback(
+      (e: ReactWheelEvent<HTMLElement>) => {
+        if (appPager.totalPages > 1) {
+          onCloseContextMenu()
+          hideAppNameTip()
+        }
+        appPager.onWheel(e)
+      },
+      [appPager, hideAppNameTip, onCloseContextMenu]
+    )
 
     const resolveIcon = (target: string): string => iconsMap[target] ?? iconFor(target)
 
@@ -363,36 +380,33 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
           {activeTab === 'apps' ? (
             <>
               <div className="app-filter-row flex items-center gap-2">
-                <div className="app-search-box lg-glass-input flex h-[28px] w-[156px] flex-none items-center gap-1.5 rounded-tile px-2 text-ink transition-colors">
-                  <Icon name="search" size={13} />
-                  <input
-                    ref={bindAppSearchEl}
-                    value={modelValue}
-                    type="text"
-                    spellCheck={false}
-                    autoComplete="off"
-                    placeholder="搜索"
-                    aria-label="筛选应用"
-                    onChange={(e) => onUpdateModelValue(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        onLaunchFirst()
-                      }
-                    }}
-                  />
-                  {modelValue && (
-                    <button
-                      className="app-search-clear inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
-                      type="button"
-                      aria-label="清空应用搜索"
-                      onClick={() => onUpdateModelValue('')}
-                    >
-                      <Icon name="close" size={12} />
-                    </button>
-                  )}
-                </div>
-                <nav ref={categoriesNavRef} className="categories flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="应用分类">
+                <GlassSearch
+                  className="w-[156px] flex-none"
+                  inputRef={bindAppSearchEl}
+                  value={modelValue}
+                  placeholder="搜索"
+                  ariaLabel="筛选应用"
+                  clearAriaLabel="清空应用搜索"
+                  onChange={onUpdateModelValue}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      onLaunchFirst()
+                    }
+                  }}
+                />
+                <nav
+                  ref={categoriesNavRef}
+                  className="categories flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+                  aria-label="应用分类"
+                  onWheel={(e) => {
+                    const nav = categoriesNavRef.current
+                    if (!nav || nav.scrollWidth <= nav.clientWidth) return
+                    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                      nav.scrollLeft += e.deltaY
+                    }
+                  }}
+                >
                   {categories.map((category) => {
                     const selected = activeCategoryId === category.id
                     const matched = isCategorySearchMatched(category.id)
@@ -441,28 +455,39 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 </LiquidSurface>
               ) : (
                 <div
-                  ref={bindAppGridEl}
-                  className={`app-grid scroll-y grid min-h-0 flex-1 content-start gap-1.5 overflow-y-auto${showAppNames ? ' with-names' : ''}${appDrag.active ? ' is-reordering' : ''}`}
-                  onScroll={onGridScroll}
+                  className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden"
+                  onWheel={handleAppGridWheel}
                 >
-                  {filteredApps.map((app) => (
-                    <AppTileButton
-                      key={app.id}
-                      app={app}
-                      iconUrl={resolveIcon(app.target)}
-                      showAppNames={showAppNames}
-                      canDragApps={canDragApps}
-                      appDrag={appDrag}
-                      categoryLabel={cardCategoryLabel(app)}
-                      hoverPose={actionHoverPose}
-                      tapPose={tileTapPose}
-                      onPointerDown={onTilePointerDown}
-                      onLostPointerCapture={onTileLostPointerCapture}
-                      onShowTip={showAppNameTip}
-                      onHideTip={hideAppNameTip}
-                      onClick={onTileClick}
-                    />
-                  ))}
+                  <div
+                    ref={bindAppGridEl}
+                    className={`app-grid grid min-h-0 flex-1 content-start gap-1.5 overflow-hidden${showAppNames ? ' with-names' : ''}${appDrag.active ? ' is-reordering' : ''}`}
+                  >
+                    {appPager.pageItems.map((app) => (
+                      <AppTileButton
+                        key={app.id}
+                        app={app}
+                        iconUrl={resolveIcon(app.target)}
+                        showAppNames={showAppNames}
+                        canDragApps={canDragApps}
+                        appDrag={appDrag}
+                        categoryLabel={cardCategoryLabel(app)}
+                        hoverPose={actionHoverPose}
+                        tapPose={tileTapPose}
+                        onPointerDown={onTilePointerDown}
+                        onLostPointerCapture={onTileLostPointerCapture}
+                        onShowTip={showAppNameTip}
+                        onHideTip={hideAppNameTip}
+                        onClick={onTileClick}
+                      />
+                    ))}
+                  </div>
+                  <PagedStrip
+                    page={appPager.page}
+                    totalPages={appPager.totalPages}
+                    totalItems={filteredApps.length}
+                    onPageChange={handleAppPageChange}
+                    ariaLabel="应用分页导航"
+                  />
                 </div>
               )}
             </>

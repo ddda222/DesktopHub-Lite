@@ -37,7 +37,8 @@ const CRISP_LIGHT_MOTION: ThemeMotionOverride = {
 }
 
 export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverride>> = {
-  light: CRISP_LIGHT_MOTION
+  light: CRISP_LIGHT_MOTION,
+  dark: CRISP_LIGHT_MOTION
 }
 
 let currentThemeMode: ThemeMode = 'light'

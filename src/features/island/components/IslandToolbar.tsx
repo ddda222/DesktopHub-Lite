@@ -8,10 +8,37 @@ import {
   useRef,
   useState
 } from 'react'
-import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Icon from '@/components/Icon'
-import { GlassLayer } from '@/components/liquid-glass'
+import { GlassLens } from '@/components/liquid-glass'
+import { GlassLayer, followGlass, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 import type { IconName } from '@/components/icon-data'
+
+const MORE_MENU_OPTICS: GlassOptics = {
+  bendMode: 'bezel',
+  bendDepth: 0.4,
+  refraction: 1.15,
+  dispersion: 0.24,
+  zoom: 1.02,
+  rimShine: 0.65,
+  tintColor: 'rgb(255,255,255)',
+  borderColor: 'rgb(255,255,255)',
+  borderAlpha: 0.56,
+  outlineColor: 'rgb(15,23,42)',
+  outlineAlpha: 0.08,
+  shadow: 0.55,
+  shadowSoftness: 1.05,
+  shadowOffset: 0.85,
+  cursorLight: true,
+  dark: {
+    tint: 0.54,
+    tintColor: 'rgb(36,36,40)',
+    borderColor: 'rgb(255,255,255)',
+    borderAlpha: 0.36,
+    outlineColor: 'rgb(0,0,0)',
+    outlineAlpha: 0.22
+  }
+}
 import type { TaskState } from '@/features/pack/useTaskRunner'
 import { useGsapPress } from '@/lib/gsapMotion'
 import type { IslandNavLayout } from '@/lib/islandNavLayouts'
@@ -204,29 +231,33 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
 
   const statusTooltip = liveStatusFull || undefined
 
-  const sliderStyle = useMemo(
-    () =>
-      ({
-        '--active-idx': activeSectionIndex >= 0 ? activeSectionIndex : 0,
-        opacity: activeSectionIndex >= 0 ? 1 : 0
-      }) as CSSProperties,
-    [activeSectionIndex]
-  )
+  const dockNavElRef = useRef<HTMLElement | null>(null)
+  const dualNavElRef = useRef<HTMLElement | null>(null)
+  const segmentNavElRef = useRef<HTMLElement | null>(null)
 
   const setChromeRef = useCallback(
     (el: HTMLDivElement | null) => bindChromeEl(el),
     [bindChromeEl]
   )
   const setDockModeNavRef = useCallback(
-    (el: HTMLElement | null) => bindModeNavEl(el, 'dock'),
+    (el: HTMLElement | null) => {
+      dockNavElRef.current = el
+      bindModeNavEl(el, 'dock')
+    },
     [bindModeNavEl]
   )
   const setDualModeNavRef = useCallback(
-    (el: HTMLElement | null) => bindModeNavEl(el, 'dual'),
+    (el: HTMLElement | null) => {
+      dualNavElRef.current = el
+      bindModeNavEl(el, 'dual')
+    },
     [bindModeNavEl]
   )
   const setSegmentModeNavRef = useCallback(
-    (el: HTMLElement | null) => bindModeNavEl(el, 'segment'),
+    (el: HTMLElement | null) => {
+      segmentNavElRef.current = el
+      bindModeNavEl(el, 'segment')
+    },
     [bindModeNavEl]
   )
 
@@ -431,16 +462,13 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
       onClick={(e) => onSplitClick?.(e.nativeEvent)}
     >
       <header
-        className={`${headerClasses} relative rounded-card${
-          expanded ? ' bg-transparent' : ' lg-glass-panel'
-        }`}
+        className={`${headerClasses} relative rounded-card bg-transparent`}
       >
-        {!expanded && <GlassLayer material="clear" tint={0.74} blur={5} swell={false} />}
         {navLayout === 'dock' ? (
           <div className={`topbar relative flex h-[34px] w-full items-center border-b border-line${moreMenuOpen ? ' is-more-open z-[30]' : ''}`}>
             <nav
               ref={setDockModeNavRef}
-              className="drow flex h-full w-full items-stretch gap-0.5"
+              className="drow relative flex h-full w-full items-center gap-0.5 py-[3px]"
               aria-label="灵动岛功能"
               onKeyDown={onDockKeydown}
               onMouseLeave={() => {
@@ -448,6 +476,12 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 onNavHoverChange?.(null)
               }}
             >
+              <GlassLens
+                containerRef={dockNavElRef}
+                activeKey={expanded && !auxiliaryActive ? page : null}
+                activeSelector=".d-item.selected"
+                radius="999px"
+              />
               {sections.map((section, index) => {
                 const selected = !auxiliaryActive && page === section.value
                 return (
@@ -455,7 +489,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                     key={section.value}
                     pressPose={actionTapPose}
                     type="button"
-                    className={`d-item relative inline-flex h-full min-w-0 flex-1 items-center justify-center gap-1 rounded-chip px-1.5 text-xs font-medium transition-colors hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : 'text-ink-2 hover:bg-[var(--glass-hover-bg)]'}`}
+                    className={`d-item relative z-[1] inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1.5 text-xs font-medium transition-colors hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : 'text-ink-2 hover:bg-[var(--glass-hover-bg)]'}`}
                     tabIndex={index === dockTabStopIndex ? 0 : -1}
                     aria-label={section.label}
                     aria-pressed={selected}
@@ -475,7 +509,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 ref={moreBtnRef}
                 pressPose={actionTapPose}
                 type="button"
-                className="d-item more-slot relative inline-flex h-full w-[30px] flex-none items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink"
+                className="d-item more-slot relative z-[1] inline-flex h-[26px] w-[30px] flex-none items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink"
                 aria-label="更多操作"
                 aria-haspopup="menu"
                 aria-controls="island-more-menu"
@@ -492,8 +526,17 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
             {moreMenuOpen && (
               <div
                 id="island-more-menu"
-                ref={moreMenuRef}
-                className="more-menu lg-glass-panel absolute right-0 top-[calc(100%+6px)] z-[50] flex min-w-[188px] flex-col gap-0.5 rounded-pop p-1.5 text-ink shadow-pop"
+                ref={(el) => {
+                  moreMenuRef.current = el
+                  if (el) {
+                    requestAnimationFrame(() => {
+                      el.dispatchEvent(new Event('glass-measure'))
+                      followGlass(el)
+                    })
+                  }
+                }}
+                data-glass-host=""
+                className="more-menu absolute right-0 top-[calc(100%+6px)] z-[50] flex min-w-[188px] flex-col gap-0.5 rounded-pop border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] p-1.5 text-ink shadow-[0_14px_34px_rgba(15,23,42,0.16)] backdrop-blur-[20px] backdrop-saturate-[180%]"
                 role="menu"
                 aria-labelledby="island-more-trigger"
                 onKeyDown={onMenuKeydown}
@@ -504,9 +547,18 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   e.stopPropagation()
                 }}
               >
+                <GlassLayer
+                  material="clear"
+                  live={false}
+                  swell={false}
+                  pull={false}
+                  blur={4.5}
+                  tint={0.44}
+                  optics={MORE_MENU_OPTICS}
+                />
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
+                  className="more-item relative z-[1] flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                   role="menuitem"
                   onClick={chooseOcr}
                   onContextMenu={(e) => {
@@ -523,7 +575,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </button>
                 <button
                   type="button"
-                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${keepCapsuleVisible ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
+                  className={`more-item relative z-[1] flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${keepCapsuleVisible ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
                   role="menuitemcheckbox"
                   aria-checked={keepCapsuleVisible}
                   disabled={togglingKeepCapsule}
@@ -539,7 +591,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </button>
                 <button
                   type="button"
-                  className={`more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${pinned ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
+                  className={`more-item relative z-[1] flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${pinned ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
                   role="menuitemcheckbox"
                   aria-checked={pinned}
                   onClick={choosePinned}
@@ -552,10 +604,10 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                     <Icon name="check" size={15} stroke={1.75} />
                   </span>
                 </button>
-                <div className="more-sep my-1 h-px bg-line" role="separator" />
+                <div className="more-sep relative z-[1] my-1 h-px bg-line" role="separator" />
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
+                  className="more-item relative z-[1] flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                   role="menuitem"
                   onClick={chooseTrayDrawer}
                 >
@@ -566,7 +618,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </button>
                 <button
                   type="button"
-                  className="more-item flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
+                  className="more-item relative z-[1] flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                   role="menuitem"
                   onClick={chooseSettings}
                 >
@@ -770,7 +822,12 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 onKeyDown={onModeNavKeydown}
                 onMouseLeave={() => onTabHoverCancel?.()}
               >
-                <span className="dual-seg-thumb" style={sliderStyle} aria-hidden="true" />
+                <GlassLens
+                  containerRef={dualNavElRef}
+                  activeKey={expanded && !auxiliaryActive ? page : null}
+                  activeSelector="button.selected"
+                  radius="var(--r-chip, 10px)"
+                />
                 {sections.map((section, idx) => {
                   const selected = !auxiliaryActive && page === section.value
                   return (
@@ -802,7 +859,12 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 onKeyDown={onModeNavKeydown}
                 onMouseLeave={() => onTabHoverCancel?.()}
               >
-                <span className="segment-thumb" style={sliderStyle} aria-hidden="true" />
+                <GlassLens
+                  containerRef={segmentNavElRef}
+                  activeKey={expanded && !auxiliaryActive ? page : null}
+                  activeSelector="button.selected"
+                  radius="var(--r-chip, 10px)"
+                />
                 {sections.map((section, idx) => {
                   const selected = !auxiliaryActive && page === section.value
                   return (

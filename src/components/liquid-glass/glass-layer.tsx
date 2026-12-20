@@ -43,6 +43,8 @@
 // MIT — https://github.com/bilalgursen/liquid-glass
 
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { isGlassThemeMode } from '@/lib/themes'
+import { useHubStore } from '@/store'
 
 import { drawAround, drawDom } from './dom-snapshot'
 import {
@@ -524,6 +526,8 @@ export function GlassLayer({
   restHeight,
   optics,
 }: GlassLayerProps) {
+  const activeTheme = useHubStore((s) => s.settings.theme)
+  const effectiveDisabled = disabled || !isGlassThemeMode(activeTheme)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // The droplet mode changes without rebuilding the glass, so the change itself animates.
   const dropletRef = useRef(droplet)
@@ -560,7 +564,7 @@ export function GlassLayer({
     const canvas = canvasRef.current
     const host = canvas?.parentElement
     const ctx = canvas?.getContext('2d')
-    const engine = disabled ? null : getGlassEngine()
+    const engine = effectiveDisabled ? null : getGlassEngine()
     if (!canvas || !host || !ctx || !engine) return
 
     const clear = material === 'clear'
@@ -1321,7 +1325,7 @@ export function GlassLayer({
       nodRef.current = null
       unlit()
     }
-  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, disabled, swell, pull])
+  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, effectiveDisabled, swell, pull])
 
   return (
     <>

@@ -20,9 +20,10 @@ const HEADER_BYTES = 28
  */
 export function DesktopGlassBackdrop({
   enabled = true,
-  intervalMs = 200,
+  intervalMs = 120,
   className = ''
 }: DesktopGlassBackdropProps) {
+  const wrapRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
   const hasFrameRef = useRef(false)
@@ -44,32 +45,102 @@ export function DesktopGlassBackdrop({
     }
     let cancelled = false
     let timer: number | null = null
+    let rafId: number | null = null
     let inFlight = false
     let forceNext = true
     // 复用帧缓冲，避免每 200ms 分配一份整帧 Uint8ClampedArray / ImageData 引起 GC 抖动
     let scratch: Uint8ClampedArray<ArrayBuffer> | null = null
 
     const syncCanvasRect = (): DOMRect | null => {
-      const canvas = canvasRef.current
-      if (!canvas) return null
+      const wrap = wrapRef.current
+      if (!wrap) return null
       const host = document.querySelector<HTMLElement>('.island')
       if (!host || host.classList.contains('tucked')) {
-        canvas.style.opacity = '0'
+        wrap.style.opacity = '0'
         markFrame(false)
         return null
       }
       const rect = host.getBoundingClientRect()
       if (rect.width < 12 || rect.height < 12) {
-        canvas.style.opacity = '0'
+        wrap.style.opacity = '0'
         markFrame(false)
         return null
       }
-      canvas.style.left = `${rect.left}px`
-      canvas.style.top = `${rect.top}px`
-      canvas.style.width = `${rect.width}px`
-      canvas.style.height = `${rect.height}px`
-      canvas.style.borderRadius = host.classList.contains('expanded') ? '20px' : '24px'
+      wrap.style.left = `${rect.left}px`
+      wrap.style.top = `${rect.top}px`
+      wrap.style.width = `${rect.width}px`
+      wrap.style.height = `${rect.height}px`
+
+      // 严格按灵动岛实际外轮廓裁切：
+      // - notch 贴顶形态复用 LiquidSkin 单路径 .skin-fill（消除侧边多出一层圆角矩形玻璃反射与顶耳方角外溢）
+      // - split 分离形态同步母舰或展开态卡片轮廓
+      // - floating 悬浮形态使用匹配圆角
+      if (host.classList.contains('shape-notch')) {
+        const skinFill =
+          host.querySelector<SVGPathElement>(':scope > .liquid-skin .skin-fill') ??
+          host.querySelector<SVGPathElement>('.liquid-skin .skin-fill')
+        const pathD = skinFill?.getAttribute('d')?.trim()
+        if (pathD) {
+          wrap.style.clipPath = `path("${pathD}")`
+          wrap.style.borderRadius = '0px'
+        } else {
+          wrap.style.clipPath = 'none'
+          wrap.style.borderRadius = host.classList.contains('expanded') ? '24px' : '16px'
+        }
+      } else if (host.classList.contains('shape-split')) {
+        const isExpandedSplit = host.classList.contains('has-split-card')
+        if (isExpandedSplit) {
+          const card = host.querySelector<HTMLElement>('.island-body-shell.is-split-card')
+          const cardRect = card?.getBoundingClientRect()
+          if (cardRect && cardRect.width > 12) {
+            const insetL = Math.max(0, cardRect.left - rect.left)
+            const insetR = Math.max(0, rect.right - cardRect.right)
+            wrap.style.clipPath = `inset(0px ${insetR}px 0px ${insetL}px round 20px)`
+            wrap.style.borderRadius = '0px'
+          } else {
+            wrap.style.clipPath = 'none'
+            wrap.style.borderRadius = '20px'
+          }
+        } else {
+          const skinFill = host.querySelector<SVGPathElement>(
+            '.island-top-shell > .liquid-skin .skin-fill'
+          )
+          const pathD = skinFill?.getAttribute('d')?.trim()
+          if (pathD) {
+            wrap.style.clipPath = `path("${pathD}")`
+            wrap.style.borderRadius = '0px'
+          } else {
+            wrap.style.clipPath = 'none'
+            wrap.style.borderRadius = '16px'
+          }
+        }
+      } else {
+        wrap.style.clipPath = 'none'
+        wrap.style.borderRadius = host.classList.contains('expanded') ? '20px' : '24px'
+      }
       return rect
+    }
+
+    const scheduleSync = () => {
+      if (cancelled || rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        if (!cancelled) syncCanvasRect()
+      })
+    }
+
+    let resizeObserver: ResizeObserver | null = null
+    let mutationObserver: MutationObserver | null = null
+    const hostEl = document.querySelector<HTMLElement>('.island')
+    if (hostEl) {
+      resizeObserver = new ResizeObserver(scheduleSync)
+      resizeObserver.observe(hostEl)
+      mutationObserver = new MutationObserver(scheduleSync)
+      mutationObserver.observe(hostEl, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'd'],
+        subtree: true
+      })
     }
 
     const startCapture = async () => {
@@ -87,7 +158,13 @@ export function DesktopGlassBackdrop({
       const tick = async () => {
         if (cancelled || inFlight || document.hidden) return
         const canvas = canvasRef.current
-        if (!canvas) return
+        const wrap = wrapRef.current
+        if (!canvas || !wrap) return
+        const hitArea = document.querySelector<HTMLElement>('.island-hit-area')
+        if (hitArea?.classList.contains('moving')) {
+          forceNext = true
+          return
+        }
         const rect = syncCanvasRect()
         if (!rect) return
         inFlight = true
@@ -99,7 +176,7 @@ export function DesktopGlassBackdrop({
               width: rect.width,
               height: rect.height,
               padPx: 16,
-              maxEdge: 480,
+              maxEdge: 420,
               force: forceNext
             }
           })
@@ -132,8 +209,60 @@ export function DesktopGlassBackdrop({
           }
           scratch.set(bytes.subarray(HEADER_BYTES, expected))
           ctx.putImageData(new ImageData(scratch, width, height), 0, 0)
-          canvas.style.opacity = '1'
+
+          // 快速网格采样平均亮度，实时同步桌面底色深浅（带迟滞防抖，避免明暗边界闪烁）
+          const cols = Math.min(12, width)
+          const rows = Math.min(8, height)
+          let lumSum = 0
+          let lumCount = 0
+          for (let ry = 0; ry < rows; ry++) {
+            const py = Math.min(height - 1, Math.floor(((ry + 0.5) * height) / rows))
+            for (let rx = 0; rx < cols; rx++) {
+              const px = Math.min(width - 1, Math.floor(((rx + 0.5) * width) / cols))
+              const idx = (py * width + px) * 4
+              lumSum +=
+                (0.2126 * scratch[idx] + 0.7152 * scratch[idx + 1] + 0.0722 * scratch[idx + 2]) /
+                255
+              lumCount++
+            }
+          }
+          let toneChanged = false
+          if (lumCount > 0) {
+            const avgLum = lumSum / lumCount
+            const prevTone =
+              (document.documentElement.dataset.desktopTargetTone as 'dark' | 'light' | undefined) ??
+              (document.documentElement.dataset.desktopTone as 'dark' | 'light' | undefined)
+            const nextTone: 'dark' | 'light' =
+              prevTone === 'dark'
+                ? avgLum > 0.54
+                  ? 'light'
+                  : 'dark'
+                : prevTone === 'light'
+                  ? avgLum < 0.44
+                    ? 'dark'
+                    : 'light'
+                  : avgLum < 0.48
+                    ? 'dark'
+                    : 'light'
+            if (prevTone !== nextTone) {
+              toneChanged = true
+              document.documentElement.dataset.desktopTargetTone = nextTone
+              if (!document.documentElement.dataset.desktopTone) {
+                document.documentElement.dataset.desktopTone = nextTone
+              }
+              window.dispatchEvent(new CustomEvent('desktop-backdrop-tone', { detail: nextTone }))
+            }
+          }
+
+          wrap.style.opacity = '1'
           if (!cancelled) markFrame(true)
+
+          // 若未发生明暗切换，直接唤醒 WebGL2 重绘 1 帧；若发生明暗切换，交给 IslandEntry 的 220ms 缓动循环同步驱动，避免首帧旧 tint 闪烁
+          if (!toneChanged) {
+            for (const glassHost of document.querySelectorAll<HTMLElement>('.island-glass-host')) {
+              glassHost.dispatchEvent(new Event('glass-measure'))
+            }
+          }
         } catch {
           // 忽略偶发抓帧失败，保留上一帧
         } finally {
@@ -144,7 +273,7 @@ export function DesktopGlassBackdrop({
       void tick()
       timer = window.setInterval(() => {
         void tick()
-      }, Math.max(120, intervalMs))
+      }, Math.max(100, intervalMs))
     }
 
     void startCapture()
@@ -152,6 +281,11 @@ export function DesktopGlassBackdrop({
     return () => {
       cancelled = true
       if (timer !== null) window.clearInterval(timer)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+      resizeObserver?.disconnect()
+      mutationObserver?.disconnect()
+      delete document.documentElement.dataset.desktopTone
+      delete document.documentElement.dataset.desktopTargetTone
       void invoke<boolean>('set_crystal_backdrop_capture', { enabled: false }).catch(() => {})
     }
     // markFrame 仅操作 ref 与稳定 setState，无需进入依赖
@@ -159,16 +293,18 @@ export function DesktopGlassBackdrop({
   }, [enabled, intervalMs])
 
   return (
-    <canvas
-      ref={canvasRef}
+    <div
+      ref={wrapRef}
       aria-hidden="true"
-      className={`pointer-events-none fixed select-none ${className}`}
+      className={`pointer-events-none fixed overflow-hidden select-none ${className}`}
       style={{
         zIndex: -1,
         opacity: hasFrame ? 1 : 0,
         transition: 'opacity 160ms ease'
       }}
-    />
+    >
+      <canvas ref={canvasRef} className="block h-full w-full" />
+    </div>
   )
 }
 

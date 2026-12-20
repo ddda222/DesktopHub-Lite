@@ -6,6 +6,7 @@ import {
   useRef,
   type ReactNode
 } from 'react'
+import { GlassLens } from '@/components/liquid-glass'
 import { Flip, animateFlipFromState, gsap } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { useActiveMotionPreset, useHubStore } from '@/store'
@@ -105,7 +106,14 @@ export function SegmentedControl<T extends string = string>({
     .join(' ')
 
   return (
-    <span ref={groupRef} className={rootClass} role="radiogroup" aria-label={label}>
+    <span ref={groupRef} className={`${rootClass} relative`} role="radiogroup" aria-label={label}>
+      <GlassLens
+        containerRef={groupRef}
+        activeKey={value ?? null}
+        activeSelector=".seg-item.is-on"
+        radius="var(--r-chip, 8px)"
+        disabled={reduced}
+      />
       {options.map((opt) => {
         const active = value === opt.value
         return (

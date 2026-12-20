@@ -21,13 +21,20 @@ export function IslandDropZoneMorph({
   if (!active) return null
 
   const cls = [
-    'drop-zone-morph absolute inset-0 z-[12] flex items-center justify-center rounded-[inherit] bg-[color-mix(in_srgb,var(--glass-chip-bg)_85%,transparent)] p-3 transition-opacity duration-150',
+    'drop-zone-morph absolute inset-0 z-[12] flex items-center justify-center rounded-[inherit] bg-transparent p-[7px] select-none',
     `variant-${variant}`,
     receiving ? 'is-receiving' : '',
     motionReduced ? 'is-reduced' : ''
   ]
     .filter(Boolean)
     .join(' ')
+
+  const frameCls = [
+    'drop-zone-morph-frame flex h-full w-full items-center justify-center gap-3 rounded-[13px] border border-dashed px-4 py-1.5 text-left transition-all duration-200',
+    receiving
+      ? 'border-[var(--accent)] bg-[var(--capsule-drop-bg-active)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+      : 'border-[var(--capsule-drop-border)] bg-[var(--capsule-drop-bg)]'
+  ].join(' ')
 
   return (
     <div
@@ -36,11 +43,16 @@ export function IslandDropZoneMorph({
       aria-live="polite"
       aria-label="松手投进中转站，支持多文件与文件夹"
     >
-      <div className="drop-zone-morph-frame flex h-full w-full flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed border-accent/55 bg-accent-weak/60 px-4 py-3 text-center transition-colors">
-        <span className="drop-zone-icon inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-ink" aria-hidden="true">
+      <div className={frameCls}>
+        <span
+          className={`drop-zone-icon inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full bg-[var(--capsule-chip-bg)] text-ink shadow-[var(--capsule-chip-shadow)] transition-transform duration-200${
+            receiving ? ' scale-105 text-accent' : ''
+          }`}
+          aria-hidden="true"
+        >
           <svg
-            width="20"
-            height="20"
+            width="15"
+            height="15"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -50,13 +62,19 @@ export function IslandDropZoneMorph({
           >
             <path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5L14 3.5Z" />
             <path d="M14 3.5V8.5H19" />
-            <path d="M12 11.5v5.5" />
-            <path d="m9.6 14.8 2.4 2.4 2.4-2.4" />
+            <g className="drop-zone-arrow">
+              <path d="M12 11.2v5.4" />
+              <path d="m9.6 14.4 2.4 2.4 2.4-2.4" />
+            </g>
           </svg>
         </span>
-        <div className="drop-zone-copy flex flex-col items-center gap-0.5">
-          <strong className="drop-zone-title text-sm font-semibold text-ink">松手投进中转站</strong>
-          <span className="drop-zone-sub text-xs text-ink-2">支持多文件与文件夹</span>
+        <div className="drop-zone-copy flex min-w-0 flex-col justify-center gap-[2px]">
+          <strong className="drop-zone-title truncate text-[12.5px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+            {receiving ? '松手即可投进中转站' : '松手投进中转站'}
+          </strong>
+          <span className="drop-zone-sub truncate text-[10.5px] leading-tight text-ink-3">
+            支持多文件与文件夹
+          </span>
         </div>
       </div>
     </div>

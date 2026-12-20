@@ -10,7 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent
 } from 'react'
 import GsapPresence from '@/components/GsapPresence'
-import { GlassLayer } from '@/components/liquid-glass'
+
 import Icon from '@/components/Icon'
 import type { MailNotice } from '@/features/mail/mail'
 import type { TaskState } from '@/features/pack/useTaskRunner'
@@ -487,8 +487,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   const activeEqScales = eqScales ?? ([0.35, 0.72, 0.54, 0.42] as const)
 
   return (
-    <div data-glass-host="" className={`${barClassName} lg-glass-panel relative`}>
-      <GlassLayer material="clear" tint={0.68} blur={6} live={expanded} swell={false} />
+    <div className={`${barClassName} relative`}>
       <button
         className={capsuleClassName}
         type="button"
@@ -804,7 +803,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
               {!expanded && showSiteExitChip && activeSiteExit && (
                 <button
                   type="button"
-                  className="living-site-chip inline-flex h-[18px] flex-none items-center gap-1 rounded-chip border border-line bg-surface-2 px-1.5 text-2xs text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+                  className="living-site-chip inline-flex h-[18px] flex-none items-center gap-1 rounded-full bg-[var(--capsule-chip-bg)] px-1.5 text-2xs text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-colors hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink"
                   title={`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
@@ -1063,7 +1062,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
             </GsapPresence>
           </span>
         </span>
-        <span className="grip mx-auto h-[3px] w-[34px] rounded-full bg-ink-3/40" aria-hidden="true" />
+        {expanded ? <span className="grip mx-auto h-[3px] w-[34px] rounded-full bg-ink-3/40" aria-hidden="true" /> : null}
       </button>
 
       {/* 检测到新截图进入剪贴板时：收起态浮现一键识字/贴图按钮 */}

@@ -139,24 +139,25 @@
   --switch-knob-shadow: 0 1px 2.5px oklch(0% 0 0 / 0.16);
   --slider-knob-bg: #ffffff;
 
-  /* Liquid Glass 材质令牌（统一规范：仅最外层岛体是真玻璃，内层全部为无模糊白色半透明薄片） */
-  --glass-outer-bg: rgba(250, 250, 252, 0.84);
-  --glass-outer-tint: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(248, 248, 250, 0.18) 42%, rgba(244, 244, 247, 0) 100%);
-  --glass-outer-blur: blur(30px) saturate(150%);
-  --glass-outer-border: rgba(255, 255, 255, 0.72);
-  --glass-outer-shadow: 0 14px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06);
-  --glass-outer-highlight: rgba(255, 255, 255, 0.85);
-  --glass-surface-bg: rgba(255, 255, 255, 0.6);
-  --glass-surface-border: rgba(255, 255, 255, 0.72);
-  --glass-surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --glass-chip-bg: rgba(255, 255, 255, 0.74);
-  --glass-chip-border: rgba(20, 20, 22, 0.06);
-  --glass-chip-hover-bg: rgba(255, 255, 255, 0.92);
-  --glass-chip-hover-shadow: 0 1px 3px rgba(20, 20, 22, 0.08);
-  --glass-selected-bg: #ffffff;
-  --glass-selected-border: rgba(20, 20, 22, 0.1);
-  --glass-selected-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-  --glass-hover-bg: rgba(255, 255, 255, 0.55);
+  /* Liquid Glass 材质令牌（参考 onemorethink Liquid Glass Card：清透微霜 + 柔和层级阴影，无生硬白线框） */
+  --glass-outer-bg: rgba(255, 255, 255, 0.62);
+  --glass-ear-bridge-bg: rgba(255, 255, 255, 0.34);
+  --glass-outer-tint: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(246, 250, 255, 0.22) 48%, rgba(255, 255, 255, 0.34) 100%);
+  --glass-outer-blur: blur(12px) saturate(190%) brightness(1.08);
+  --glass-outer-border: rgba(255, 255, 255, 0.65);
+  --glass-outer-shadow: 0 16px 36px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+  --glass-outer-highlight: rgba(255, 255, 255, 0.92);
+  --glass-surface-bg: rgba(255, 255, 255, 0.44);
+  --glass-surface-border: rgba(255, 255, 255, 0.24);
+  --glass-surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.58), 0 2px 8px rgba(15, 23, 42, 0.045);
+  --glass-chip-bg: rgba(255, 255, 255, 0.46);
+  --glass-chip-border: transparent;
+  --glass-chip-hover-bg: rgba(255, 255, 255, 0.76);
+  --glass-chip-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --glass-selected-bg: rgba(255, 255, 255, 0.88);
+  --glass-selected-border: rgba(255, 255, 255, 0.56);
+  --glass-selected-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(15, 23, 42, 0.07);
+  --glass-hover-bg: rgba(255, 255, 255, 0.46);
   --glass-text-1: rgba(20, 20, 22, 0.92);
   --glass-text-2: rgba(20, 20, 22, 0.68);
   --glass-text-3: rgba(20, 20, 22, 0.52);
@@ -165,7 +166,134 @@
   --glass-radius-card: 14px;
   --glass-radius-chip: 10px;
   --glass-radius-tag: 6px;
+  /* 收起态胶囊微件统一令牌（常态/遥测/外设/脉冲/回执/拖放） */
+  --capsule-track: rgba(24, 22, 18, 0.14);
+  --capsule-chip-bg: rgba(255, 255, 255, 0.44);
+  --capsule-chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --capsule-sheen: rgba(255, 255, 255, 0.44);
+  --capsule-drop-bg: rgba(24, 22, 18, 0.032);
+  --capsule-drop-bg-active: rgba(24, 22, 18, 0.068);
+  --capsule-drop-border: rgba(24, 22, 18, 0.18);
   /* 兼容旧令牌名 */
+  --glass-bg: var(--glass-surface-bg);
+  --glass-bg-strong: var(--glass-surface-bg);
+  --glass-bg-subtle: var(--glass-chip-bg);
+  --glass-border: var(--glass-surface-border);
+  --glass-outline: var(--glass-chip-border);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+  --glass-rim-shadow: var(--glass-surface-shadow);
+  --glass-card-shadow: var(--glass-surface-shadow);
+}
+
+/* 极简石墨（Graphite Dark）：纯粹无色系阳极氧化石墨，柔化高光与凹槽纵深，零额外 GPU 开销 */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --page-bg: #131316;
+  --stage-1: #19191d;
+  --stage-2: #0f0f12;
+
+  --bar-bg: rgba(25, 25, 29, 0.94);
+  --bar-border: rgba(255, 255, 255, 0.07);
+  --bar-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 24px 48px rgba(0, 0, 0, 0.52), 0 8px 20px rgba(0, 0, 0, 0.34);
+
+  --surface: #19191d;
+  --surface-2: #212126;
+  --surface-3: #2a2a31;
+  --pane-surface: transparent;
+
+  --glass-backdrop: none;
+  --surface-glass: #19191d;
+  --well-bg: #141418;
+  --well-shadow: inset 0 1px 2.5px rgba(0, 0, 0, 0.38), inset 0 -1px 0 rgba(255, 255, 255, 0.045);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --tile-rest-bg: #212126;
+  --tile-rest-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --tile-surface: #27272e;
+  --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --tile-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --island-drop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 1px rgba(255, 255, 255, 0.075),
+    0 22px 48px rgba(0, 0, 0, 0.54), 0 6px 16px rgba(0, 0, 0, 0.36);
+
+  --hover: rgba(255, 255, 255, 0.065);
+  --active: rgba(255, 255, 255, 0.11);
+  --fill-1: rgba(255, 255, 255, 0.04);
+  --fill-2: rgba(255, 255, 255, 0.07);
+  --fill-3: rgba(255, 255, 255, 0.11);
+
+  --text: #ededf0;
+  --text-2: #9d9da7;
+  --text-3: #6e6e78;
+
+  --line: rgba(255, 255, 255, 0.065);
+  --line-strong: rgba(255, 255, 255, 0.12);
+
+  /* 柔化磨砂银强调色，避免纯白实心块在深灰底上过亮刺眼 */
+  --accent: #d4d4d8;
+  --accent-hover: #e4e4e7;
+  --accent-ink: #f4f4f5;
+  --accent-weak: rgba(255, 255, 255, 0.085);
+  --accent-ring: rgba(255, 255, 255, 0.22);
+  --accent-text: #141417;
+
+  --danger: #f87171;
+  --danger-weak: rgba(248, 113, 113, 0.14);
+  --danger-text: #fca5a5;
+  --warning: #fbbf24;
+  --warning-weak: rgba(251, 191, 36, 0.14);
+  --success: #4ade80;
+  --success-weak: rgba(74, 222, 128, 0.14);
+  --ok: #4ade80;
+  --wechat-brand: #4ade80;
+
+  --pop-bg: #212126;
+  --pop-border: rgba(255, 255, 255, 0.12);
+  --pop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 32px rgba(0, 0, 0, 0.55);
+
+  --thumb-bg: rgba(255, 255, 255, 0.2);
+  --island-rim: rgba(255, 255, 255, 0.085);
+  --island-top-sheen: rgba(255, 255, 255, 0.09);
+  --island-surface-grad: radial-gradient(85% 60% at 50% 0%, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0) 100%);
+  --island-hem-a: rgba(255, 255, 255, 0.04);
+  --island-hem-b: rgba(255, 255, 255, 0.1);
+  --seg-thumb-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --switch-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.42);
+  --slider-knob-bg: #e4e4e7;
+
+  /* 阳极氧化石墨阶梯：#19191d 壳 -> #212126 卡 -> #27272d 胶囊 -> #34343c 选中态（与画板 1:1 统一） */
+  --r-card: 12px;
+  --glass-radius-card: 12px;
+  --glass-outer-bg: #19191d;
+  --glass-ear-bridge-bg: #19191d;
+  --glass-outer-tint: radial-gradient(85% 60% at 50% 0%, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0) 100%);
+  --glass-outer-blur: none;
+  --glass-outer-border: rgba(255, 255, 255, 0.085);
+  --glass-outer-shadow: 0 20px 48px rgba(0, 0, 0, 0.54), 0 4px 16px rgba(0, 0, 0, 0.36);
+  --glass-outer-highlight: rgba(255, 255, 255, 0.09);
+  --glass-surface-bg: #212126;
+  --glass-surface-border: rgba(255, 255, 255, 0.065);
+  --glass-surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --glass-chip-bg: #27272d;
+  --glass-chip-border: rgba(255, 255, 255, 0.065);
+  --glass-chip-hover-bg: #2f2f36;
+  --glass-chip-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --glass-selected-bg: #34343c;
+  --glass-selected-border: rgba(255, 255, 255, 0.12);
+  --glass-selected-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --glass-hover-bg: #2b2b32;
+  --glass-text-1: rgba(237, 237, 240, 0.96);
+  --glass-text-2: rgba(237, 237, 240, 0.66);
+  --glass-text-3: rgba(237, 237, 240, 0.44);
+  --glass-focus-ring: 0 0 0 2px #131316, 0 0 0 3.5px rgba(228, 228, 231, 0.38);
+  --capsule-track: rgba(255, 255, 255, 0.13);
+  --capsule-chip-bg: rgba(255, 255, 255, 0.065);
+  --capsule-chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --capsule-sheen: rgba(255, 255, 255, 0.12);
+  --capsule-drop-bg: rgba(255, 255, 255, 0.028);
+  --capsule-drop-bg-active: rgba(255, 255, 255, 0.068);
+  --capsule-drop-border: rgba(255, 255, 255, 0.16);
   --glass-bg: var(--glass-surface-bg);
   --glass-bg-strong: var(--glass-surface-bg);
   --glass-bg-subtle: var(--glass-chip-bg);

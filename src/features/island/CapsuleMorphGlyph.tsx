@@ -44,11 +44,14 @@ const SHAPES: Record<string, GlyphShapeSpec> = {
     color: 'var(--accent)'
   },
   'quick-ocr': {
-    d: 'M7 7 H17 V17 H7 Z',
-    coreOpacity: 1,
-    arc: '10% 85%',
+    d: 'M12 7 A5 5 0 1 1 11.99 7 Z',
+    coreOpacity: 0.16,
+    stroke: 'M7.5 12.4 L10.6 15.5 L16.8 9',
+    strokeWidth: 2.1,
+    strokeDur: 0.25,
+    arc: '0% 100%',
     spin: false,
-    color: 'var(--accent)'
+    color: 'var(--success)'
   },
   approval: {
     d: 'M12 5.5 L18.5 12 L12 18.5 L5.5 12 Z',

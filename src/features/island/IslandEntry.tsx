@@ -9,6 +9,7 @@ import {
 import { useShallow } from 'zustand/react/shallow'
 import GsapPresence from '@/components/GsapPresence'
 import GlassLight from '@/components/GlassLight'
+import { GlassLayer, followGlass, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 import AudioMixer from '@/features/audio/AudioMixer'
 import ClipboardPopover from '@/features/clipboard/ClipboardPopover'
 import FileShelf from '@/features/files/FileShelf'
@@ -21,6 +22,7 @@ import FlClashRoutingPanel from '@/features/routing/FlClashRoutingPanel'
 import StickyNotesView from '@/features/sticky/StickyNotesView'
 import TranslationPanel from '@/features/translation/TranslationPanel'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
+import { isGlassThemeMode } from '@/lib/themes'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import {
   closeOcrPanel,
@@ -126,6 +128,8 @@ export default function IslandEntry() {
   const topShellElRef = useRef<HTMLDivElement | null>(null)
   const splitBridgeElRef = useRef<HTMLDivElement | null>(null)
   const cardShellElRef = useRef<HTMLDivElement | null>(null)
+  const glassHostRef = useRef<HTMLDivElement | null>(null)
+  const splitTopGlassHostRef = useRef<HTMLDivElement | null>(null)
   const attentionElRef = useRef<HTMLDivElement | null>(null)
   const capsuleTextElRef = useRef<HTMLElement | null>(null)
   const capsuleStatusLabelElRef = useRef<HTMLElement | null>(null)
@@ -466,12 +470,120 @@ export default function IslandEntry() {
       ? 'expanded'
       : 'compact'
   const [glassAvailable, setGlassAvailable] = useState(true)
-  const materialAllowed = materialRequested && !motionReduced && !plainMaterial
+  const [desktopTone, setDesktopTone] = useState<'light' | 'dark'>(() =>
+    typeof document !== 'undefined' &&
+    (document.documentElement.dataset.desktopTargetTone === 'dark' ||
+      document.documentElement.dataset.desktopTone === 'dark')
+      ? 'dark'
+      : 'light'
+  )
+  const [toneMix, setToneMix] = useState<number>(() => (desktopTone === 'dark' ? 1 : 0))
+  const toneMixRef = useRef(toneMix)
+  toneMixRef.current = toneMix
+  const activeTheme = useHubStore((s) => s.settings.theme)
+  const materialAllowed = materialRequested && !motionReduced && !plainMaterial && isGlassThemeMode(activeTheme)
   const materialReady = materialAllowed && effectsActive
 
   useEffect(() => {
     if (!materialAllowed) setGlassAvailable(true)
   }, [materialAllowed])
+
+  useEffect(() => {
+    const syncTone = () => {
+      const next =
+        document.documentElement.dataset.desktopTargetTone === 'dark' ||
+        document.documentElement.dataset.desktopTone === 'dark'
+          ? 'dark'
+          : 'light'
+      setDesktopTone((prev) => (prev === next ? prev : next))
+    }
+    const onToneEvent = (e: Event) => {
+      const detail = (e as CustomEvent<'dark' | 'light'>).detail
+      if (detail === 'dark' || detail === 'light') {
+        setDesktopTone((prev) => (prev === detail ? prev : detail))
+      } else {
+        syncTone()
+      }
+    }
+    syncTone()
+    window.addEventListener('desktop-backdrop-tone', onToneEvent)
+    return () => window.removeEventListener('desktop-backdrop-tone', onToneEvent)
+  }, [])
+
+  // 明暗桌面切换时，用 ~220ms 缓动插值过渡玻璃 tintColor 与边线透明度，避免硬切闪烁
+  useEffect(() => {
+    const target = desktopTone === 'dark' ? 1 : 0
+    const start = toneMixRef.current
+    if (Math.abs(target - start) < 0.005 || motionReduced) {
+      toneMixRef.current = target
+      setToneMix(target)
+      document.documentElement.dataset.desktopTone = desktopTone
+      for (const host of [glassHostRef.current, splitTopGlassHostRef.current]) {
+        host?.dispatchEvent(new Event('glass-measure'))
+      }
+      return
+    }
+    let raf = 0
+    const duration = 220
+    const t0 = performance.now()
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / duration)
+      const eased = 1 - Math.pow(1 - p, 3)
+      const next = start + (target - start) * eased
+      toneMixRef.current = next
+      setToneMix(next)
+      const midTone: 'dark' | 'light' = next >= 0.5 ? 'dark' : 'light'
+      if (document.documentElement.dataset.desktopTone !== midTone) {
+        document.documentElement.dataset.desktopTone = midTone
+      }
+      for (const host of [glassHostRef.current, splitTopGlassHostRef.current]) {
+        host?.dispatchEvent(new Event('glass-measure'))
+      }
+      if (p < 1) {
+        raf = requestAnimationFrame(step)
+      }
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [desktopTone, motionReduced])
+
+  const islandGlassTint = useMemo(() => 0.48 + (0.58 - 0.48) * toneMix, [toneMix])
+
+  const islandGlassOptics = useMemo<GlassOptics>(() => {
+    const rgb = Math.round(255 + (40 - 255) * toneMix)
+    const tintColor = `rgb(${rgb} ${rgb} ${Math.min(255, rgb + Math.round(2 * toneMix))})`
+    const borderAlpha = 0.52 + (0.45 - 0.52) * toneMix
+    const outlineAlpha = 0.08 + (0.17 - 0.08) * toneMix
+    return {
+      bendMode: 'radial',
+      bendDepth: 0.7,
+      bendCurve: 12,
+      refraction: 1,
+      saturation: 1.5,
+      frostMix: 1,
+      frostEdge: 1,
+      dispersion: 0,
+      magnify: 0,
+      light: 0,
+      cursorLight: false,
+      shadow: 0,
+      tintColor,
+      borderColor: '#ffffff',
+      borderAlpha,
+      borderWidth: 0.95,
+      outlineColor: '#000000',
+      outlineAlpha,
+      outlineWidth: 0.1,
+      dark: {
+        tintColor,
+        tint: islandGlassTint,
+        borderColor: '#ffffff',
+        borderAlpha,
+        outlineColor: '#000000',
+        outlineAlpha
+      }
+    }
+  }, [toneMix, islandGlassTint])
 
   const capsule = useCapsuleTelemetry({
     expanded,
@@ -1166,8 +1278,17 @@ export default function IslandEntry() {
     void toggleTrayDrawer()
   }, [interaction])
 
+  const previewTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([])
+  const previewSeqRef = useRef(0)
+
+  const clearPreviewTimers = useCallback(() => {
+    for (const timer of previewTimersRef.current) clearTimeout(timer)
+    previewTimersRef.current = []
+  }, [])
+
   useEffect(() => {
     let stopIslandVisibility: (() => void) | undefined
+    let stopPreviewState: (() => void) | undefined
     void listenHost<boolean>('island-visibility', (visible) => {
       if (!disposedRef.current) setBarWindowVisible(visible !== false)
     })
@@ -1177,16 +1298,146 @@ export default function IslandEntry() {
       })
       .catch(() => {})
 
+    void listenHost<{ action: string }>('island-preview-state', (payload) => {
+      if (disposedRef.current || !payload?.action) return
+      const action = payload.action
+      clearPreviewTimers()
+      setDropZoneProximityActive(false)
+      setDropZoneOleActive(false)
+      setReceivingFiles(false)
+
+      const runPreview = () => {
+        if (disposedRef.current) return
+        previewSeqRef.current += 1
+        const seq = previewSeqRef.current
+
+        if (action === 'reset') {
+          pulse.clearPulse()
+          livingMotion.clearLivingReceipt()
+          return
+        }
+
+        if (action === 'pulse-wechat') {
+          livingMotion.clearLivingReceipt()
+          pulse.pushNotificationPulse({
+            id: `preview-wechat-${seq}`,
+            source: 'wechat',
+            summary: '微信 · 收到一条新消息',
+            tooltip: '微信消息脉冲预览（悬停暂停倒计时）',
+            tone: 'success',
+            action: 'open-wechat'
+          })
+          return
+        }
+
+        if (action === 'pulse-mail') {
+          livingMotion.clearLivingReceipt()
+          pulse.pushNotificationPulse({
+            id: `preview-mail-${seq}`,
+            source: 'mail',
+            projectName: 'Gmail',
+            statusLabel: '新邮件',
+            oneLineSummary: '验证码 482910，5 分钟内有效',
+            summary: 'Gmail · 新邮件 · 验证码 482910',
+            tooltip: '邮件通知脉冲预览（悬停暂停倒计时）',
+            tone: 'accent',
+            action: 'open-mail'
+          })
+          return
+        }
+
+        if (action === 'pulse-orca') {
+          livingMotion.clearLivingReceipt()
+          pulse.pushNotificationPulse({
+            id: `preview-orca-${seq}`,
+            source: 'orca',
+            projectName: 'DesktopHub',
+            statusLabel: '已完成',
+            oneLineSummary: '收起态视觉与动效重构已就绪',
+            summary: 'DesktopHub · 已完成 · 收起态视觉与动效重构已就绪',
+            tooltip: 'Orca 通知脉冲预览（悬停暂停倒计时）',
+            tone: 'success',
+            action: 'open-orca-activity'
+          })
+          return
+        }
+
+        if (action === 'receipt-volume') {
+          pulse.clearPulse()
+          const levels = [68, 84, 42, 0]
+          const nextVol = levels[seq % levels.length]!
+          livingMotion.triggerVolumeReceipt(nextVol, nextVol === 0, nextVol >= 68 ? 1 : -1)
+          return
+        }
+
+        if (action === 'receipt-copy') {
+          pulse.clearPulse()
+          const sample =
+            seq % 2 === 1
+              ? '已将极简石墨与液态玻璃收起态微件规范统一'
+              : 'DesktopHub Lite 收起态预览文案已复制'
+          livingMotion.triggerCopyReceipt(sample)
+          return
+        }
+
+        if (action === 'receipt-route') {
+          pulse.clearPulse()
+          const targets = ['香港 02', '东京 01', '新加坡 03']
+          livingMotion.triggerRouteReceipt('api.openai.com', targets[seq % targets.length]!, 4)
+          return
+        }
+
+        if (action === 'receipt-done') {
+          pulse.clearPulse()
+          livingMotion.triggerOrcaDoneReceipt('4 个高频收起态已统一')
+          return
+        }
+
+        if (action === 'drop-zone') {
+          pulse.clearPulse()
+          livingMotion.clearLivingReceipt()
+          setDropZoneProximityActive(true)
+          const t1 = setTimeout(() => {
+            if (disposedRef.current) return
+            setDropZoneOleActive(true)
+            setReceivingFiles(true)
+          }, 1350)
+          const t2 = setTimeout(() => {
+            if (disposedRef.current) return
+            setDropZoneProximityActive(false)
+            setDropZoneOleActive(false)
+            setReceivingFiles(false)
+          }, 3900)
+          previewTimersRef.current.push(t1, t2)
+        }
+      }
+
+      if (expanded) {
+        interaction.collapseNow(true)
+        const t0 = setTimeout(runPreview, 240)
+        previewTimersRef.current.push(t0)
+      } else {
+        runPreview()
+      }
+    })
+      .then((off) => {
+        if (disposedRef.current) off()
+        else stopPreviewState = off
+      })
+      .catch(() => {})
+
     const systemMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const onMotionChange = () => setReducedMotion(systemMotion.matches)
     systemMotion.addEventListener('change', onMotionChange)
 
     return () => {
       clearDirectJumpHold()
+      clearPreviewTimers()
       stopIslandVisibility?.()
+      stopPreviewState?.()
       systemMotion.removeEventListener('change', onMotionChange)
     }
-  }, [clearDirectJumpHold])
+  }, [clearDirectJumpHold, clearPreviewTimers, expanded, interaction, livingMotion, pulse])
 
   const hitAreaClassName = [
     'island-hit-area',
@@ -1239,8 +1490,7 @@ export default function IslandEntry() {
     !viewingOrcaActivity &&
     !ocrPanelOpen &&
     !viewingMail &&
-    page === 'clipboard' &&
-    !detailId
+    !(page === 'clipboard' && detailId)
       ? 'fixed-search'
       : '',
     !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'audio'
@@ -1256,6 +1506,72 @@ export default function IslandEntry() {
 
   const showOrdinaryPane =
     !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail
+
+  const mainGlassHostStyle = useMemo<CSSProperties>(() => {
+    if (isNotch) {
+      return {
+        left: `${topEarMetrics.earLeft}px`,
+        right: `${topEarMetrics.earRight}px`,
+        top: '-3px',
+        bottom: 0,
+        borderRadius: `0px 0px ${topEarMetrics.bottomCorner}px ${topEarMetrics.bottomCorner}px`
+      }
+    }
+    return {
+      inset: 0,
+      borderRadius: `${expanded ? 20 : cornerRadius}px`
+    }
+  }, [isNotch, topEarMetrics.earLeft, topEarMetrics.earRight, topEarMetrics.bottomCorner, expanded, cornerRadius])
+
+  const splitTopGlassHostStyle = useMemo<CSSProperties>(
+    () => ({
+      left: `${topEarMetrics.earLeft}px`,
+      right: `${topEarMetrics.earRight}px`,
+      top: '-3px',
+      bottom: 0,
+      borderRadius: `0px 0px ${topEarMetrics.bottomCorner}px ${topEarMetrics.bottomCorner}px`
+    }),
+    [topEarMetrics.earLeft, topEarMetrics.earRight, topEarMetrics.bottomCorner]
+  )
+
+  const splitUnifiedGlassHostStyle = useMemo<CSSProperties>(
+    () => ({
+      top: 0,
+      bottom: 0,
+      left: '50%',
+      width: 'var(--content-width)',
+      transform: 'translateX(-50%)',
+      borderRadius: 'var(--glass-radius-panel, 20px)'
+    }),
+    []
+  )
+
+  useEffect(() => {
+    const targets = [glassHostRef.current, splitTopGlassHostRef.current].filter(
+      (el): el is HTMLDivElement => Boolean(el)
+    )
+    for (const host of targets) {
+      host.dispatchEvent(new Event('glass-measure'))
+      if (geometryMoving || pageSwitching) {
+        followGlass(host)
+      }
+    }
+  }, [
+    topShellWidth,
+    effectiveVisibleHeight,
+    expanded,
+    tucked,
+    islandShape,
+    topEarMetrics.earLeft,
+    topEarMetrics.earRight,
+    topEarMetrics.bottomCorner,
+    cornerRadius,
+    layout.splitCardWidth,
+    layout.splitCardHeight,
+    splitCardVisible,
+    geometryMoving,
+    pageSwitching
+  ])
 
   return (
     <div
@@ -1312,6 +1628,24 @@ export default function IslandEntry() {
         >
           {!isSplit && (
             <>
+              <div
+                ref={glassHostRef}
+                data-glass-host=""
+                className="island-glass-host"
+                style={mainGlassHostStyle}
+              >
+                <GlassLayer
+                  material="clear"
+                  live={false}
+                  swell={false}
+                  pull={false}
+                  blur={3}
+                  tint={islandGlassTint}
+                  except=".island-viewport"
+                  disabled={tucked || !materialAllowed}
+                  optics={islandGlassOptics}
+                />
+              </div>
               <LiquidSkin
                 width={topShellWidth}
                 height={effectiveVisibleHeight}
@@ -1370,6 +1704,27 @@ export default function IslandEntry() {
             </>
           )}
 
+          {isSplit && splitCardVisible && (
+            <div
+              ref={glassHostRef}
+              data-glass-host=""
+              className="island-glass-host is-split-unified"
+              style={splitUnifiedGlassHostStyle}
+            >
+              <GlassLayer
+                material="clear"
+                live={false}
+                swell={false}
+                pull={false}
+                blur={3}
+                tint={islandGlassTint}
+                except=".island-viewport"
+                disabled={tucked || !materialAllowed}
+                optics={islandGlassOptics}
+              />
+            </div>
+          )}
+
           <div
             ref={topShellElRef}
             className={`island-top-shell${isSplit ? ' is-mothership' : ''}${
@@ -1378,6 +1733,26 @@ export default function IslandEntry() {
           >
             {isSplit && (
               <>
+                {!splitCardVisible && (
+                  <div
+                    ref={splitTopGlassHostRef}
+                    data-glass-host=""
+                    className="island-glass-host"
+                    style={splitTopGlassHostStyle}
+                  >
+                    <GlassLayer
+                      material="clear"
+                      live={false}
+                      swell={false}
+                      pull={false}
+                      blur={3}
+                      tint={islandGlassTint}
+                      except=".island-viewport"
+                      disabled={tucked || !materialAllowed}
+                      optics={islandGlassOptics}
+                    />
+                  </div>
+                )}
                 <LiquidSkin
                   width={topShellWidth}
                   height={effectiveTopShellHeight}
@@ -1894,7 +2269,7 @@ export default function IslandEntry() {
                     </div>
                   )}
 
-                  <div ref={contentRef} className="island-content relative min-h-0 flex-1">
+                  <div ref={contentRef} className="island-content relative min-h-0 flex-none">
                     {blockingApproval ? (
                       <ApprovalPrompt
                         items={pendingPrompts}
@@ -1928,7 +2303,7 @@ export default function IslandEntry() {
 
                     <div
                       ref={ordinaryPaneElRef}
-                      className="ordinary-pane flex min-h-0 flex-1 flex-col"
+                      className="ordinary-pane flex min-h-0 flex-col"
                       style={
                         {
                           '--pane-dir': paneDir,
@@ -1976,12 +2351,12 @@ export default function IslandEntry() {
                       ) : (
                         <div
                           key={page}
-                          className={`feature-pane ${
+                          className={`feature-pane overflow-hidden${
                             page === 'audio'
-                              ? 'feature-pane--audio'
+                              ? ' feature-pane--audio'
                               : page === 'routing'
-                                ? 'feature-pane--routing'
-                                : 'scroll-y'
+                                ? ' feature-pane--routing'
+                                : ''
                           }`}
                           onScroll={ctx.closeContextMenu}
                         >

@@ -12,10 +12,13 @@
 @keyframes tel-tick-bob { 0%, 100% { transform: translateX(-1px) scaleY(1); } 50% { transform: translateX(-1px) scaleY(1.18); } }
 @keyframes df-spin { to { transform: rotate(360deg); } }
 @keyframes capsule-receipt-draw { to { stroke-dashoffset: 0; } }
-@keyframes living-sheen-sweep { 0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; } 25% { opacity: 0.55; } 100% { transform: translateX(240%) skewX(-18deg); opacity: 0; } }
+@keyframes living-sheen-sweep { 0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; } 28% { opacity: 0.85; } 100% { transform: translateX(240%) skewX(-18deg); opacity: 0; } }
 @keyframes living-receipt-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes wechat-breathe-ring { 0% { transform: scale(0.88); opacity: 0.65; } 75% { transform: scale(1.36); opacity: 0; } 100% { transform: scale(1.36); opacity: 0; } }
 @keyframes island-receipt-draw { to { stroke-dashoffset: 0; } }
+@keyframes capsule-pulse-enter { from { opacity: 0; transform: translateY(4px) scale(0.985); filter: blur(2px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes drop-zone-enter { from { opacity: 0; transform: scale(0.965); } to { opacity: 1; transform: scale(1); } }
+@keyframes drop-arrow-nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(2px); } }
 
 /* PeripheralBatteryChip 充电微光 */
 .periph-battery-chip.is-charging:not(.is-reduced) .periph-bar-fill { animation: periph-charge-glow 2s ease-in-out infinite; }
@@ -62,25 +65,25 @@
 .telemetry-readout-wrap .tel-seg.is-thermal-alert .tel-pre { color: var(--danger); }
 .telemetry-readout-wrap .tel-seg.level-hot .tel-bar-fill { background-color: var(--danger); }
 .telemetry-readout-wrap .tel-ring-svg { width: 13px; height: 13px; flex: none; }
-.telemetry-readout-wrap .tel-ring-bg { fill: none; stroke: var(--line); stroke-width: 1.8; }
+.telemetry-readout-wrap .tel-ring-bg { fill: none; stroke: var(--capsule-track, rgb(24 22 18 / 0.16)); stroke-width: 1.8; }
 .telemetry-readout-wrap .tel-ring-arc { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; }
-.telemetry-readout-wrap .tel-pulse-grid { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; }
-.telemetry-readout-wrap .tel-pulse-bar { width: 2px; height: 100%; border-radius: 1px; background: var(--line); }
+.telemetry-readout-wrap .tel-pulse-grid { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
+.telemetry-readout-wrap .tel-pulse-bar { width: 2.2px; height: 100%; border-radius: 1px; background: var(--capsule-track, rgb(24 22 18 / 0.16)); }
 .telemetry-readout-wrap .tel-pulse-bar.is-lit { background: var(--accent); }
 .telemetry-readout-wrap .tel-wave-svg { width: 22px; height: 10px; display: block; }
 .telemetry-readout-wrap .tel-wave-line { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .telemetry-readout-wrap .tel-wave-head { fill: var(--accent); }
-.telemetry-readout-wrap .tel-dots { display: inline-flex; align-items: center; gap: 2px; }
-.telemetry-readout-wrap .tel-dot { width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--line); }
+.telemetry-readout-wrap .tel-dots { display: inline-grid; grid-template-columns: repeat(3, 3.2px); gap: 1.5px; align-items: center; }
+.telemetry-readout-wrap .tel-dot { width: 3.2px; height: 3.2px; border-radius: 50%; background: var(--capsule-track, rgb(24 22 18 / 0.2)); transition: background-color 180ms ease; }
 .telemetry-readout-wrap .tel-dot.is-lit { background: var(--accent); }
 .telemetry-readout-wrap:not(.is-reduced) .tel-dot.is-peak { animation: tel-dot-breathe 1.2s ease-in-out infinite; }
 .telemetry-readout-wrap .tel-gauge-svg { width: 20px; height: 11px; display: block; }
-.telemetry-readout-wrap .tel-gauge-track { fill: none; stroke: var(--line); stroke-width: 1.6; stroke-linecap: round; }
+.telemetry-readout-wrap .tel-gauge-track { fill: none; stroke: var(--capsule-track, rgb(24 22 18 / 0.16)); stroke-width: 1.6; stroke-linecap: round; }
 .telemetry-readout-wrap .tel-gauge-arc { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; }
 .telemetry-readout-wrap .tel-gauge-needle { stroke: var(--text); stroke-width: 1.3; stroke-linecap: round; }
 .telemetry-readout-wrap .tel-gauge-hub { fill: var(--text); }
 .telemetry-readout-wrap .tel-tick { position: relative; display: inline-flex; align-items: center; gap: 1.5px; height: 8px; }
-.telemetry-readout-wrap .tel-tick-cell { width: 2px; height: 5px; border-radius: 1px; background: var(--line); }
+.telemetry-readout-wrap .tel-tick-cell { width: 2px; height: 5px; border-radius: 1px; background: var(--capsule-track, rgb(24 22 18 / 0.18)); }
 .telemetry-readout-wrap .tel-tick-cell.is-lit { background: var(--accent); }
 .telemetry-readout-wrap .tel-tick-cursor { position: absolute; top: 0; width: 2px; height: 8px; border-radius: 1px; background: var(--text); }
 .telemetry-readout-wrap:not(.is-reduced) .tel-tick-cursor { animation: tel-tick-bob 1.2s ease-in-out infinite; }
@@ -98,28 +101,97 @@
 
 /* IslandCapsuleBar 景深双层、日常生命感瞬态回执、内联 EQ/微信/Orca 徽标与一体式系统舱 */
 .capsule-resting-layer {
-  display: inline-flex; min-width: 0; flex: 1 1 auto; align-items: center; justify-content: center; gap: 6px;
-  transition: opacity 200ms ease, transform 220ms var(--ease-out), filter 200ms ease;
+  display: inline-flex; min-width: 0; flex: 1 1 auto; align-items: center; justify-content: center; gap: 7px;
+  transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1), filter 210ms ease;
 }
-.capsule-resting-layer.is-recessed { opacity: 0; transform: scale(0.95); pointer-events: none; }
-.capsule-label { display: inline-flex; min-width: 0; align-items: center; gap: 5px; font-size: 12px; color: var(--text); white-space: nowrap; }
-.capsule-pinned-clock { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.capsule-pinned-clock.is-clickable { cursor: pointer; border-radius: 4px; padding: 0 3px; transition: background-color 120ms ease; }
-.capsule-pinned-clock.is-clickable:hover { background: var(--surface-3); }
-.capsule-clock-sep, .capsule-sep { color: var(--text-3); opacity: 0.55; }
+.capsule-resting-layer.is-quick-code { justify-content: center; gap: 10px; }
+.capsule-resting-layer.is-recessed { opacity: 0; transform: scale(0.955); filter: blur(2.5px); pointer-events: none; }
+.capsule-resting-layer.is-reduced.is-recessed { transform: none; filter: none; }
+.capsule-label { display: inline-flex; min-width: 0; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text); white-space: nowrap; }
+
+/* 通知脉冲态（微信 / 邮件 / Orca / 系统通知）：三级信息层级与丝滑入场 */
+.capsule-label.is-pulse { gap: 5px; }
+.capsule-resting-layer:not(.is-reduced) .capsule-label.is-pulse { animation: capsule-pulse-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.capsule-wechat-pulse-glyph {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  color: var(--wechat-brand, var(--success));
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--wechat-brand, var(--success)) 32%, transparent));
+}
+.capsule-pulse-status {
+  display: inline-flex; flex: none; align-items: center; height: 17px; padding: 0 6px; border-radius: 999px;
+  background: var(--capsule-chip-bg); box-shadow: var(--capsule-chip-shadow);
+  font-size: 10px; font-weight: 600; line-height: 1; color: var(--text-2); letter-spacing: 0.01em;
+}
+.capsule-pulse-status.is-warn { background: var(--warning-weak); color: var(--warning); box-shadow: none; }
+.capsule-pulse-summary {
+  min-width: 0; max-width: 190px; overflow: hidden; text-overflow: ellipsis;
+  font-size: 11.5px; font-weight: 400; color: var(--text-2);
+}
+
+/* 收起态快捷操作按钮组（截图识字/贴图与验证码直拷） */
+.capsule-ocr-actions {
+  display: inline-flex; flex: none; align-items: center; gap: 5px;
+}
+.capsule-code-btn {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px;
+  height: 20px; padding: 0 8px; border-radius: 999px;
+  border: 0; background: var(--capsule-chip-bg);
+  box-shadow: var(--capsule-chip-shadow);
+  color: var(--text); font-size: 11px; font-weight: 500; line-height: 1;
+  white-space: nowrap; cursor: pointer;
+  transition: background-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
+}
+.capsule-code-btn:hover:not(:disabled) {
+  background: var(--glass-chip-hover-bg);
+  box-shadow: var(--glass-chip-hover-shadow);
+}
+.capsule-code-btn svg { flex: none; display: block; }
+.capsule-ocr-dismiss {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--text-3); cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.capsule-ocr-dismiss:hover { background: var(--fill-2); color: var(--text); }
+.capsule-ocr-dismiss svg { display: block; }
+.capsule-pinned-clock { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; letter-spacing: -0.015em; color: var(--text); font-variant-numeric: tabular-nums; }
+.capsule-pinned-clock.is-clickable { cursor: pointer; border-radius: 5px; padding: 1px 4px; transition: background-color 130ms ease; }
+.capsule-pinned-clock.is-clickable:hover { background: var(--capsule-chip-bg); }
+.capsule-clock-sep, .capsule-sep { color: var(--text-3); opacity: 0.34; font-weight: 500; }
 .capsule-label.is-telemetry:has(.telemetry-readout-wrap.is-empty) .capsule-clock-sep { display: none; }
 
+/* 瞬态回执层（音量 / 复制 / 出口切换 / 完成 / 外设） */
 .living-receipt-sheen::after {
-  content: ''; position: absolute; inset: 0; width: 42%;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
-  animation: living-sheen-sweep 760ms var(--ease-out) both;
+  content: ''; position: absolute; inset: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, var(--capsule-sheen, rgb(255 255 255 / 0.38)), transparent);
+  animation: living-sheen-sweep 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.living-receipt-timer { position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 99px; overflow: hidden; pointer-events: none; }
-.living-receipt-timer-fill { width: 100%; animation: living-receipt-countdown var(--receipt-duration, 2400ms) linear forwards; }
-.capsule-receipt-layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; }
-.living-receipt-row { display: inline-flex; min-width: 0; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
-.living-vol-track { position: relative; width: 76px; height: 5px; border-radius: 999px; background: var(--line); overflow: hidden; cursor: pointer; }
-.living-vol-fill { display: block; height: 100%; border-radius: 999px; background: var(--volume-fill, var(--accent)); transition: width 120ms ease; }
+.living-receipt-timer { position: absolute; left: 14px; right: 14px; bottom: 0; height: 1.5px; border-radius: 99px; overflow: hidden; opacity: 0.72; pointer-events: none; }
+.living-receipt-timer-fill { width: 100%; animation: living-receipt-countdown var(--receipt-dur, var(--receipt-duration, 2000ms)) linear forwards; }
+.living-receipt-timer.is-paused .living-receipt-timer-fill { animation-play-state: paused; }
+.living-receipt-timer.is-reduced .living-receipt-timer-fill { animation: none; }
+.capsule-receipt-layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; }
+.living-receipt-row { display: inline-flex; min-width: 0; align-items: center; gap: 7px; font-size: 11.5px; color: var(--text); white-space: nowrap; }
+.living-receipt-main { font-weight: 500; color: var(--text); letter-spacing: -0.005em; }
+.living-receipt-sub { min-width: 0; max-width: 165px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--text-2); }
+.living-receipt-val { min-width: 30px; text-align: right; font-family: var(--font-mono); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.living-vol-label { font-size: 11px; color: var(--text-2); font-weight: 500; }
+.living-vol-track {
+  position: relative; width: 84px; height: 4.5px; border-radius: 999px;
+  background: var(--capsule-track, var(--line)); overflow: hidden; cursor: ew-resize;
+  transition: height 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease;
+}
+.living-vol-track:hover, .living-vol-track:active { height: 6px; }
+.living-vol-fill {
+  display: block; height: 100%; border-radius: 999px;
+  background: var(--volume-fill, var(--accent));
+  transition: width 90ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+}
+.living-vol-fill.is-muted { opacity: 0.32; }
+
+/* 拖放暂存舱入场与磁吸箭头微动 */
+.drop-zone-morph:not(.is-reduced) { animation: drop-zone-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.drop-zone-morph.is-receiving:not(.is-reduced) .drop-zone-arrow { animation: drop-arrow-nudge 1.15s ease-in-out infinite; }
 
 .living-inline-eq-btn,
 .living-inline-wechat-btn,
@@ -178,7 +250,7 @@
 .capsule-receipt-svg.is-info { color: var(--accent); }
 .capsule-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .expanded-content.has-audio-pane .feature-pane,
-.expanded-content.has-routing-pane .feature-pane { max-height: 430px; overflow-y: auto; }
+.expanded-content.has-routing-pane .feature-pane { max-height: none; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   .periph-battery-chip .periph-bar-fill,
@@ -189,5 +261,8 @@
   .df-refresh-btn svg,
   .living-receipt-sheen::after,
   .living-receipt-timer-fill,
-  .wechat-pulse-ring { animation: none !important; }
+  .wechat-pulse-ring,
+  .capsule-label.is-pulse,
+  .drop-zone-morph,
+  .drop-zone-arrow { animation: none !important; }
 }

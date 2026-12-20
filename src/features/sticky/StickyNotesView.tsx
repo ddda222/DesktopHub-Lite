@@ -16,6 +16,7 @@ import type {
 } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { setIslandPageStatus } from '../island/pageStatus'
@@ -233,6 +234,16 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       () => (activeCategory ? filterStickyArchives(activeCategory.archives, historyQuery) : []),
       [activeCategory, historyQuery]
     )
+    const currentItems = activeCategory?.items ?? []
+    const itemPager = usePagedItems(currentItems, 5, activeCategory?.id ?? '')
+    const archivePager = usePagedItems(
+      filteredArchives,
+      4,
+      `${activeCategory?.id ?? ''}::${historyQuery}`
+    )
+    const displayedItems = embedded ? itemPager.pageItems : currentItems
+    const displayedItemOffset = embedded ? itemPager.pageStartIndex : 0
+    const displayedArchives = embedded ? archivePager.pageItems : filteredArchives
 
     const hasNonEmptyItems = useMemo(
       () => Boolean(activeCategory?.items.some((item) => item.text.trim().length > 0)),
@@ -1524,7 +1535,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
             {/* 非内嵌视图：精简两行低噪头部 */}
             {!embedded && (
-              <header className="sticky-header lg-glass-panel relative overflow-hidden flex-none flex flex-col gap-1.5 rounded-card px-2.5 py-1.5 mb-1">
+              <header className="sticky-header relative flex-none flex flex-col gap-1.5 px-0.5 py-0.5 mb-1">
                 <div className="head-primary flex items-center justify-between gap-2 min-w-0">
                   <div
                     className="cat-tabs flex items-center gap-1 overflow-x-auto min-w-0 flex-1"
@@ -1600,7 +1611,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   <div className="head-controls flex-none inline-flex items-center gap-1.5">
                     {activeCategory && (
                       <div
-                        className="view-seg lg-glass-chip inline-flex items-center gap-0.5 p-0.5 rounded-chip"
+                        className="view-seg lg-glass-trough inline-flex items-center gap-0.5 p-0.5 rounded-chip"
                         role="tablist"
                         aria-label="便签视图"
                       >
@@ -1815,7 +1826,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         <button
                           key={opt.value}
                           type="button"
-                          className={`mode-pill h-6 px-2 rounded-chip text-xs transition-colors ${
+                          className={`mode-pill h-6 px-2 rounded-chip border-0 text-xs transition-colors ${
                             activeCategory.cycle.mode === opt.value
                               ? 'is-active bg-accent text-accent-text font-semibold'
                               : 'lg-glass-chip text-ink-2 hover:text-ink'
@@ -1984,12 +1995,13 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 <p className="empty-msg m-0 py-8 text-center text-xs text-ink-2">读取中…</p>
               ) : activeCategory && viewTab === 'current' ? (
                 <div
-                  className={`items-stage scroll-y flex-1 min-h-0 ${
-                    embedded ? 'max-h-[268px]' : ''
-                  } overflow-y-auto overflow-x-hidden flex flex-col gap-1.5 pr-0.5 pb-2`}
-                  onScroll={closeRowMenu}
+                  className={`items-stage flex-1 min-h-0 flex flex-col gap-1.5 ${
+                    embedded ? 'overflow-hidden' : 'scroll-y overflow-y-auto overflow-x-hidden pr-0.5 pb-2'
+                  }`}
+                  onScroll={embedded ? undefined : closeRowMenu}
+                  onWheel={embedded ? (e) => { closeRowMenu(); itemPager.onWheel(e) } : undefined}
                 >
-                  <div className="items-card flex flex-col">
+                  <div className="items-card flex flex-1 min-h-0 flex-col overflow-hidden">
                     {loading && !activeCategory.items.length ? (
                       <p className="empty-msg m-0 py-6 text-center text-xs text-ink-2">读取中…</p>
                     ) : (
@@ -1997,7 +2009,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         ref={numberedListRef}
                         className="numbered-list list-none m-0 p-0 flex flex-col border-t border-line"
                       >
-                        {activeCategory.items.map((item, idx) => {
+                        {displayedItems.map((item, localIdx) => {
+                          const idx = displayedItemOffset + localIdx
                           const rowClass = [
                             'note-row group relative flex flex-col py-1.5 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]',
                             item.done ? 'is-done' : '',
@@ -2088,6 +2101,15 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       </ol>
                     )}
                   </div>
+                  {embedded && (
+                    <PagedStrip
+                      page={itemPager.page}
+                      totalPages={itemPager.totalPages}
+                      totalItems={currentItems.length}
+                      onPageChange={(next) => { closeRowMenu(); itemPager.setPage(next) }}
+                      ariaLabel="便签条目分页导航"
+                    />
+                  )}
 
                   <form
                     className="addrow lg-glass-input flex items-center gap-2 px-2 py-1.5 rounded-tile text-ink-2"
@@ -2126,10 +2148,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   ) : !filteredArchives.length ? (
                     <p className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">无匹配归档</p>
                   ) : (
-                    <ul className={`archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 ${
-                      embedded ? 'max-h-[240px]' : ''
-                    } overflow-y-auto flex flex-col border-t border-line pb-2`}>
-                      {filteredArchives.map((arc) => (
+                    <div
+                      className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden"
+                      onWheel={embedded ? archivePager.onWheel : undefined}
+                    >
+                    <ul className={`archive-list list-none m-0 p-0 flex-1 min-h-0 flex flex-col border-t border-line ${
+                      embedded ? 'overflow-hidden' : 'scroll-y overflow-y-auto pb-2'
+                    }`}>
+                      {displayedArchives.map((arc) => (
                         <li
                           key={arc.id}
                           className="archive-card flex flex-col border-b border-line"
@@ -2270,6 +2296,16 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         </li>
                       ))}
                     </ul>
+                    {embedded && (
+                      <PagedStrip
+                        page={archivePager.page}
+                        totalPages={archivePager.totalPages}
+                        totalItems={filteredArchives.length}
+                        onPageChange={archivePager.setPage}
+                        ariaLabel="便签归档分页导航"
+                      />
+                    )}
+                    </div>
                   )}
                 </div>
               ) : null}

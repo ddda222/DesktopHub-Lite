@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import { LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
@@ -107,6 +108,7 @@ export function PackConsole() {
   const logLines = useMemo(() => log.slice(-80), [log])
   const runKey = `${task.startedAt}:${task.stage}`
   const showRunCard = task.stage !== 'idle' && (running || dismissedRunKey !== runKey)
+  const scriptPager = usePagedItems(scripts, showRunCard ? 2 : 4, showRunCard)
 
   useEffect(() => {
     setLogExpanded(false)
@@ -626,12 +628,15 @@ export function PackConsole() {
       </div>
 
       {subTab === 'ports' ? (
-        <div className="pack-scroll scroll-y flex-1 min-h-0 overflow-y-auto overscroll-contain pr-2 pb-7">
+        <div className="pack-scroll flex flex-1 min-h-0 flex-col overflow-hidden">
           <PortSentinel onSummary={setPortSummary} />
         </div>
       ) : (
         <>
-          <div className="pack-scroll scroll-y flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2.5 pr-2 pb-7">
+          <div
+            className="pack-scroll flex-1 min-h-0 overflow-hidden flex flex-col gap-2"
+            onWheel={scriptPager.onWheel}
+          >
           {showRunCard ? (
             <LiquidSurface
               flat
@@ -1144,8 +1149,9 @@ export function PackConsole() {
             ) : !scripts.length ? (
               <p className="empty-hint m-0 py-5 text-center text-xs text-ink-2">暂无脚本</p>
             ) : (
-              <ul className="script-list lg-glass-card list-none m-0 p-0 rounded-card overflow-hidden">
-                {scripts.map((script) => (
+              <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                <ul className="script-list lg-glass-card list-none m-0 p-0 rounded-card overflow-hidden">
+                  {scriptPager.pageItems.map((script) => (
                   <li
                     key={script.id}
                     className={`script-row group flex flex-col border-b border-line last:border-b-0 transition-colors hover:bg-[var(--hover)]${
@@ -1331,7 +1337,15 @@ export function PackConsole() {
                     </GsapPresence>
                   </li>
                 ))}
-              </ul>
+                </ul>
+                <PagedStrip
+                  page={scriptPager.page}
+                  totalPages={scriptPager.totalPages}
+                  totalItems={scripts.length}
+                  onPageChange={scriptPager.setPage}
+                  ariaLabel="脚本分页导航"
+                />
+              </div>
             )}
           </section>
           </div>

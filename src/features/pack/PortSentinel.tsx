@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
 import {
@@ -52,6 +53,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
     () => filterListeningPorts(entries, devOnly, query),
     [entries, devOnly, query]
   )
+  const portPager = usePagedItems(filteredPorts, 3, `${devOnly}::${query}`)
 
   useEffect(() => {
     if (loading && !entries.length) {
@@ -315,13 +317,17 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           ) : null}
         </div>
       ) : (
-        <ul className="port-list lg-glass-panel list-none m-0 p-0 overflow-hidden rounded-card">
-          {filteredPorts.map((item) => {
+        <div
+          className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
+          onWheel={portPager.onWheel}
+        >
+          <ul className="port-list lg-glass-panel flex-1 min-h-0 list-none m-0 p-0 overflow-hidden rounded-card">
+            {portPager.pageItems.map((item) => {
             const address = formatListenAddress(item.addr, item.port)
             return (
             <li
               key={`${item.port}-${item.pid}`}
-              className={`port-row group flex items-center justify-between gap-2 px-2.5 py-2 border-b border-line last:border-b-0 transition-colors hover:bg-[var(--hover)]${
+              className={`port-row group flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-line last:border-b-0 transition-colors hover:bg-[var(--hover)]${
                 item.isDevLikely ? ' is-dev' : ''
               }${item.protected ? ' is-protected opacity-80' : ''}`}
             >
@@ -441,7 +447,15 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
             </li>
             )
           })}
-        </ul>
+          </ul>
+          <PagedStrip
+            page={portPager.page}
+            totalPages={portPager.totalPages}
+            totalItems={filteredPorts.length}
+            onPageChange={portPager.setPage}
+            ariaLabel="端口列表分页导航"
+          />
+        </div>
       )}
     </section>
   )

@@ -1,0 +1,363 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E05 Audio Mixer (音频混音器) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#18181c',
+        'on-shell': '#ededf0',
+        'well': '#141418',
+        'on-well': '#ededf0',
+        'surface': '#212126',
+        'on-surface': '#ededf0',
+        'chip': '#27272d',
+        'on-chip': '#ededf0',
+        'hover': '#2f2f36',
+        'on-hover': '#ededf0',
+        'selected': '#34343c',
+        'on-selected': '#ededf0',
+        'primary': '#d4d4d8',
+        'on-primary': '#141417',
+        'primary-hover': '#e4e4e7',
+        'secondary': '#9d9da7',
+        'tertiary': '#6e6e78',
+        'wallpaper': '#0d0e12',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    body {
+      font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif;
+    }
+    /* Luminous sky-blue / teal range slider */
+    input[type="range"].luminous-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      border-radius: 9999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].luminous-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 9999px;
+      background: #ededf0;
+      border: 2px solid #38bdf8;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.55), 0 1px 3px rgba(0, 0, 0, 0.6);
+      cursor: pointer;
+    }
+    input[type="range"].luminous-slider::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 9999px;
+      background: #ededf0;
+      border: 2px solid #38bdf8;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.55), 0 1px 3px rgba(0, 0, 0, 0.6);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-wallpaper text-on-shell antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Softly blurred dark desktop wallpaper backdrop -->
+  <div class="relative min-h-[1024px] w-full flex items-center justify-center p-6" style="background: radial-gradient(circle at 22% 24%, #1d2029 0%, #101116 48%, #090a0d 100%);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="pointer-events-none fixed inset-0 opacity-60" style="background: radial-gradient(ellipse 55% 40% at 75% 20%, rgba(56, 189, 248, 0.16) 0%, transparent 70%), radial-gradient(ellipse 50% 45% at 25% 80%, rgba(45, 212, 191, 0.12) 0%, transparent 70%); filter: blur(36px);"></div>
+
+    <!-- Fixed 528x396px Dynamic Island Floating Popover -->
+    <main aria-label="DesktopHub Lite — 音频混音器" class="relative z-10 w-[528px] h-[396px] rounded-shell bg-shell/95 backdrop-blur-xl border border-white/[0.08] px-shell-x py-shell-y flex flex-col justify-between overflow-hidden shadow-[0_28px_70px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.1)]" style="background-image: radial-gradient(ellipse 78% 42% at 50% 0%, rgba(56, 189, 248, 0.11) 0%, rgba(45, 212, 191, 0.04) 48%, transparent 75%);">
+
+      <!-- Top Navigation Bar (32px height, 8 tabs + settings gear) -->
+      <header class="flex items-center justify-between gap-2 h-8 shrink-0">
+        <nav data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" aria-label="DesktopHub 模块导航" class="flex-1 min-w-0">
+          <div role="tablist" class="flex items-center justify-between h-8 px-1 rounded-full bg-well/90 border border-white/[0.065] shadow-[inset_0_1px_2.5px_rgba(0,0,0,0.42)]">
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span data-design-text-token="label-sm">应用</span>
+            </button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span data-design-text-token="label-sm">剪贴板</span>
+            </button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span data-design-text-token="label-sm">翻译</span>
+            </button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span data-design-text-token="label-sm">中转</span>
+            </button>
+            <button role="tab" type="button" aria-selected="true" class="px-2.5 py-1 rounded-full bg-selected text-on-selected border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span data-design-text-token="label-sm">音频</span>
+            </button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span data-design-text-token="label-sm">控制台</span>
+            </button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span data-design-text-token="label-sm">分流</span>
+            </button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span data-design-text-token="label-sm">便签</span>
+            </button>
+          </div>
+        </nav>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="设置" class="inline-flex items-center justify-center w-8 h-8 shrink-0 rounded-full bg-chip hover:bg-hover text-secondary hover:text-on-hover border border-white/[0.065] transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">settings</span>
+        </button>
+      </header>
+
+      <!-- Main Audio Mixer Content -->
+      <section class="flex-1 flex flex-col justify-between py-2 min-h-0 overflow-hidden">
+
+        <!-- 1. Bento Header: Left Output Device Card | Right Preset Pill & Mute-All -->
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Left: Sleek output device card -->
+          <button type="button" aria-haspopup="listbox" class="flex-1 min-w-0 h-11 rounded-md bg-surface/90 hover:bg-hover border border-white/[0.07] px-2.5 flex items-center justify-between gap-2 transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span class="flex items-center gap-2 min-w-0">
+              <span class="w-7 h-7 rounded-sm bg-accent/15 border border-accent/25 text-accent flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">headphones</span>
+              </span>
+              <span class="flex flex-col items-start min-w-0">
+                <span class="font-label text-label-sm text-secondary leading-none" data-design-text-token="label-sm">默认输出设备</span>
+                <span class="font-label text-label-md text-on-surface truncate mt-0.5" data-design-text-token="label-md">耳机 (2- Bloody M595)</span>
+              </span>
+            </span>
+            <span class="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">expand_more</span>
+          </button>
+
+          <!-- Right: Compact preset pill + mute-all icon -->
+          <div class="h-11 rounded-md bg-surface/90 border border-white/[0.07] px-2 flex items-center gap-1.5 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <button data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-chip hover:bg-hover text-on-chip border border-white/[0.065] font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span class="material-symbols-outlined text-[13px] text-accent" aria-hidden="true">tune</span>
+              <span data-design-text-token="label-sm">工作模式 (7)</span>
+            </button>
+            <button type="button" aria-label="刷新音频会话" class="w-7 h-7 rounded-full bg-chip hover:bg-hover text-secondary hover:text-on-chip border border-white/[0.065] inline-flex items-center justify-center transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">refresh</span>
+            </button>
+            <button type="button" aria-label="全部静音" class="w-7 h-7 rounded-full bg-chip hover:bg-hover text-secondary hover:text-danger border border-white/[0.065] inline-flex items-center justify-center transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">volume_off</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Main Channel List: 3 sleek app-volume cards with luminous blue/teal sliders & mini level bars -->
+        <div class="flex flex-col gap-2 shrink-0">
+
+          <!-- Channel 1: 系统声音 -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-16 rounded-md bg-surface hover:bg-hover border border-white/[0.07] px-3 py-2 flex flex-col justify-between transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]" data-channel="system">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full bg-emerald shadow-[0_0_8px_rgba(52,211,153,0.6)] shrink-0" aria-hidden="true"></span>
+                <span class="font-label text-label-md text-on-surface shrink-0" data-design-text-token="label-md">系统声音</span>
+                <!-- Subtle mini audio level bars -->
+                <span class="inline-flex items-end gap-0.5 h-3 px-1.5" aria-hidden="true">
+                  <span class="w-0.5 h-1.5 rounded-full bg-emerald"></span>
+                  <span class="w-0.5 h-2.5 rounded-full bg-teal"></span>
+                  <span class="w-0.5 h-2 rounded-full bg-accent"></span>
+                  <span class="w-0.5 h-3 rounded-full bg-accent/80"></span>
+                </span>
+                <span class="font-body text-body-sm text-secondary truncate" data-design-text-token="body-sm">Windows Core Audio</span>
+              </div>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" data-mute-btn class="inline-flex items-center h-5 px-2 rounded-full bg-chip hover:bg-selected text-secondary hover:text-on-chip border border-white/[0.065] font-label text-label-sm shrink-0 transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span data-design-text-token="label-sm">静音</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <input type="range" min="0" max="100" value="77" step="1" aria-label="系统声音音量" data-volume-slider class="luminous-slider flex-1 bg-well" style="background: linear-gradient(to right, #38bdf8 0%, #2dd4bf 77%, #141418 77%);">
+              <span data-volume-value class="font-mono text-mono-sm text-accent tabular-nums w-9 text-right shrink-0" data-design-text-token="mono-sm">77%</span>
+            </div>
+          </article>
+
+          <!-- Channel 2: Chrome -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-16 rounded-md bg-surface hover:bg-hover border border-white/[0.07] px-3 py-2 flex flex-col justify-between transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]" data-channel="chrome">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full bg-emerald shadow-[0_0_8px_rgba(52,211,153,0.6)] shrink-0" aria-hidden="true"></span>
+                <span class="font-label text-label-md text-on-surface shrink-0" data-design-text-token="label-md">Chrome</span>
+                <!-- Subtle mini audio level bars -->
+                <span class="inline-flex items-end gap-0.5 h-3 px-1.5" aria-hidden="true">
+                  <span class="w-0.5 h-2 rounded-full bg-emerald"></span>
+                  <span class="w-0.5 h-3 rounded-full bg-teal"></span>
+                  <span class="w-0.5 h-2.5 rounded-full bg-accent"></span>
+                  <span class="w-0.5 h-1.5 rounded-full bg-accent/80"></span>
+                </span>
+                <span class="font-body text-body-sm text-secondary truncate" data-design-text-token="body-sm">YouTube · Lo-fi Beats</span>
+              </div>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" data-mute-btn class="inline-flex items-center h-5 px-2 rounded-full bg-chip hover:bg-selected text-secondary hover:text-on-chip border border-white/[0.065] font-label text-label-sm shrink-0 transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span data-design-text-token="label-sm">静音</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <input type="range" min="0" max="100" value="92" step="1" aria-label="Chrome 音量" data-volume-slider class="luminous-slider flex-1 bg-well" style="background: linear-gradient(to right, #38bdf8 0%, #2dd4bf 92%, #141418 92%);">
+              <span data-volume-value class="font-mono text-mono-sm text-accent tabular-nums w-9 text-right shrink-0" data-design-text-token="mono-sm">92%</span>
+            </div>
+          </article>
+
+          <!-- Channel 3: Spotify -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-16 rounded-md bg-surface hover:bg-hover border border-white/[0.07] px-3 py-2 flex flex-col justify-between transition-colors duration-state-change shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]" data-channel="spotify">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full bg-emerald shadow-[0_0_8px_rgba(52,211,153,0.6)] shrink-0" aria-hidden="true"></span>
+                <span class="font-label text-label-md text-on-surface shrink-0" data-design-text-token="label-md">Spotify</span>
+                <!-- Subtle mini audio level bars -->
+                <span class="inline-flex items-end gap-0.5 h-3 px-1.5" aria-hidden="true">
+                  <span class="w-0.5 h-1 rounded-full bg-emerald"></span>
+                  <span class="w-0.5 h-2 rounded-full bg-teal"></span>
+                  <span class="w-0.5 h-1.5 rounded-full bg-accent"></span>
+                  <span class="w-0.5 h-1 rounded-full bg-accent/80"></span>
+                </span>
+                <span class="font-body text-body-sm text-secondary truncate" data-design-text-token="body-sm">Midnight City — M83</span>
+              </div>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" data-mute-btn class="inline-flex items-center h-5 px-2 rounded-full bg-chip hover:bg-selected text-secondary hover:text-on-chip border border-white/[0.065] font-label text-label-sm shrink-0 transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span data-design-text-token="label-sm">静音</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <input type="range" min="0" max="100" value="64" step="1" aria-label="Spotify 音量" data-volume-slider class="luminous-slider flex-1 bg-well" style="background: linear-gradient(to right, #38bdf8 0%, #2dd4bf 64%, #141418 64%);">
+              <span data-volume-value class="font-mono text-mono-sm text-accent tabular-nums w-9 text-right shrink-0" data-design-text-token="mono-sm">64%</span>
+            </div>
+          </article>
+
+        </div>
+      </section>
+
+      <!-- 3. Bottom Strip: 16px pagination dots + single-row preset bar -->
+      <footer class="flex flex-col gap-1.5 shrink-0">
+        <div class="relative h-4 flex items-center justify-center">
+          <div class="flex items-center gap-1.5" aria-label="分页指示器">
+            <span class="w-4 h-1 rounded-full bg-accent"></span>
+            <span class="w-1 h-1 rounded-full bg-white/20"></span>
+            <span class="w-1 h-1 rounded-full bg-white/20"></span>
+          </div>
+          <span class="absolute right-0 font-mono text-mono-xs text-secondary tabular-nums" data-design-text-token="mono-xs">1 / 3</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input type="text" placeholder="预设名称" aria-label="预设名称" class="flex-1 h-7 px-2.5 rounded bg-well border border-white/[0.065] shadow-[inset_0_1px_2.5px_rgba(0,0,0,0.38)] text-on-well placeholder:text-secondary font-body text-body-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus:border-white/[0.12]">
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center h-7 px-3 rounded bg-accent hover:bg-accent/90 text-on-accent font-label text-label-sm shrink-0 transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span data-design-text-token="label-sm">保存配置</span>
+          </button>
+        </div>
+      </footer>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const channels = document.querySelectorAll('[data-channel]');
+      channels.forEach((card) => {
+        const slider = card.querySelector('[data-volume-slider]');
+        const valueEl = card.querySelector('[data-volume-value]');
+        const muteBtn = card.querySelector('[data-mute-btn]');
+        let lastNonZero = Number(slider.value) || 50;
+
+        function syncSlider(val) {
+          const v = Math.max(0, Math.min(100, Number(val)));
+          slider.value = v;
+          slider.style.background = `linear-gradient(to right, #38bdf8 0%, #2dd4bf ${v}%, #141418 ${v}%)`;
+          valueEl.textContent = `${v}%`;
+          if (v > 0) {
+            lastNonZero = v;
+            muteBtn.querySelector('span').textContent = '静音';
+          } else {
+            muteBtn.querySelector('span').textContent = '取消静音';
+          }
+        }
+
+        slider.addEventListener('input', (e) => syncSlider(e.target.value));
+        muteBtn.addEventListener('click', () => {
+          const current = Number(slider.value);
+          syncSlider(current > 0 ? 0 : lastNonZero);
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

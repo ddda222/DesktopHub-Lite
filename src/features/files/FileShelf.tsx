@@ -10,6 +10,7 @@ import {
 } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { attachGsapPress } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
@@ -154,6 +155,8 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         })
     }
   }, [entries, viewMode])
+
+  const shelfPager = usePagedItems(entries, viewMode === 'stack' ? 6 : 4, viewMode)
 
   function describeStackCard(item: ShelfItem): {
     categoryLabel: string
@@ -351,7 +354,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
       ref={rootRef}
       className={`file-shelf flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 text-ink${
         dragOver
-          ? ' receiving rounded-card ring-2 ring-dashed ring-[rgba(20,20,22,0.18)] bg-white/35 p-1.5 -m-1.5 transition-colors'
+          ? ' receiving rounded-card ring-2 ring-dashed ring-[var(--glass-selected-border)] bg-[var(--glass-chip-hover-bg)] p-1.5 -m-1.5 transition-colors'
           : ''
       }`}
       aria-label="文件中转"
@@ -531,30 +534,33 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           </ShelfPressButton>
         </LiquidSurface>
       ) : viewMode === 'stack' ? (
-        <div className={`shelf-stack-wrap flex flex-1 min-h-0 flex-col gap-2${reducedMotion ? ' is-reduced' : ''}`}>
+        <div
+          className={`shelf-stack-wrap flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden${reducedMotion ? ' is-reduced' : ''}`}
+          onWheel={shelfPager.onWheel}
+        >
           <div
-            className="shelf-stack-stage scroll-y flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-0.5 pt-0.5 pb-[10px]"
+            className="shelf-stack-stage flex-1 min-h-0 overflow-hidden px-0.5 pt-0.5"
             role="list"
             aria-label="中转站平铺卡片网格"
           >
-            <div className="shelf-stack-deck grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] auto-rows-fr gap-2">
-              {entries.map((item) => {
+            <div className="shelf-stack-deck grid grid-cols-2 content-start gap-2">
+              {shelfPager.pageItems.map((item) => {
                 const desc = describeStackCard(item)
                 const isSelected = selected.includes(item.id)
                 return (
                   <article
                     key={item.id}
                     role="listitem"
-                    className={`shelf-stack-card group flex h-full flex-col min-h-[118px] p-2.5 px-3 gap-1.5 rounded-card text-ink transition-all duration-150 hover:-translate-y-px hover:shadow-[var(--tile-hover-shadow)] focus-within:shadow-[var(--tile-hover-shadow)] ${
+                    className={`shelf-stack-card group flex h-[74px] flex-col justify-between px-2.5 py-2 rounded-tile text-ink transition-all duration-150 hover:shadow-[var(--tile-hover-shadow)] focus-within:shadow-[var(--tile-hover-shadow)] ${
                       isSelected
                         ? 'is-selected lg-glass-selected'
                         : 'lg-glass-card'
                     }${!item.available ? ' is-missing opacity-60' : ''}`}
                   >
-                    <div className="stack-card-head flex items-center justify-between gap-1 min-h-[24px] mb-0.5">
+                    <div className="flex min-w-0 items-center gap-2">
                       <button
                         type="button"
-                        className="stack-select-chip relative inline-flex items-center justify-center w-6 h-6 p-0 border-0 bg-transparent rounded-full transition-colors disabled:opacity-50"
+                        className="stack-select-chip relative inline-flex h-5 w-5 flex-none items-center justify-center p-0 border-0 bg-transparent rounded-full transition-colors disabled:opacity-50"
                         aria-label={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
                         aria-pressed={isSelected}
                         disabled={busy}
@@ -564,120 +570,130 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                         }}
                       >
                         <span
-                          className={`inline-flex items-center justify-center w-4 h-4 rounded-full border transition-colors ${
+                          className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border transition-colors ${
                             isSelected
-                              ? 'is-checked bg-white border-ink text-ink'
+                              ? 'is-checked bg-accent border-accent text-accent-text'
                               : 'bg-[var(--glass-chip-bg)] border-line-strong text-transparent'
                           }`}
                         >
-                          {isSelected && <Icon name="check" size={10} />}
+                          {isSelected && <Icon name="check" size={9} />}
                         </span>
                       </button>
+
+                      <button
+                        className="stack-card-body flex min-w-0 flex-1 items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer rounded-chip disabled:cursor-not-allowed"
+                        type="button"
+                        data-id={item.id}
+                        title={`${item.name}\n${item.path}`}
+                        disabled={busy}
+                        aria-label={`快速预览 ${item.name}`}
+                        onPointerDown={(e) => beginDrag(e, item)}
+                        onDragStart={(e) => e.preventDefault()}
+                        onKeyDown={(e) => {
+                          if (e.key === ' ') {
+                            e.preventDefault()
+                            draggedRef.current = false
+                            preview(item)
+                          } else if (e.key === 'Enter') {
+                            draggedRef.current = false
+                          }
+                        }}
+                        onClick={() => preview(item)}
+                      >
+                        {desc.thumb ? (
+                          <div className="stack-thumb-box lg-glass-chip flex-none w-8 h-8 rounded-chip overflow-hidden">
+                            <img
+                              src={desc.thumb}
+                              alt=""
+                              draggable={false}
+                              className="w-full h-full object-cover block"
+                            />
+                          </div>
+                        ) : (
+                          <div
+                            className={`stack-glyph-box flex-none w-8 h-8 rounded-chip flex items-center justify-center ${kindGlyphClass}`}
+                          >
+                            <span className="font-mono text-[9px] font-semibold tracking-[0.03em] uppercase">
+                              {desc.badge}
+                            </span>
+                          </div>
+                        )}
+                        <strong className="stack-card-name min-w-0 flex-1 text-xs font-medium leading-snug text-ink truncate">
+                          {item.name}
+                        </strong>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5 pl-0.5">
+                      <small className="stack-card-sub min-w-0 flex-1 text-[10.5px] leading-none text-ink-3 truncate">
+                        {desc.metaLine}
+                      </small>
                       <div
-                        className="stack-card-actions inline-flex items-center gap-0 opacity-90 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                        className="stack-card-actions inline-flex flex-none items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
-                          className="stack-act-btn inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
+                          className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                           type="button"
                           disabled={busy}
                           title="快速预览 (Space)"
                           aria-label={`快速预览 ${item.name}`}
                           onClick={() => preview(item)}
                         >
-                          <Icon name="eye" size={13} />
+                          <Icon name="eye" size={12} />
                         </button>
                         <button
-                          className="stack-act-btn inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
+                          className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                           type="button"
                           disabled={!item.available || busy}
                           title="在新窗口预览"
                           aria-label={`在新窗口预览 ${item.name}`}
                           onClick={() => preview(item, true)}
                         >
-                          <Icon name="window-new" size={12} />
+                          <Icon name="window-new" size={11} />
                         </button>
                         <button
-                          className="stack-act-btn inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
+                          className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                           type="button"
                           disabled={!item.available || busy}
                           title="打开所在位置"
                           aria-label={`定位 ${item.name}`}
                           onClick={() => void reveal(item)}
                         >
-                          <Icon name="external" size={13} />
+                          <Icon name="external" size={12} />
                         </button>
                         <button
-                          className="stack-act-btn inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-3 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40 disabled:pointer-events-none"
+                          className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40 disabled:pointer-events-none"
                           type="button"
                           disabled={busy}
                           title="移出中转"
                           aria-label={`移出 ${item.name}`}
                           onClick={() => void remove([item.id])}
                         >
-                          <Icon name="close" size={13} />
+                          <Icon name="close" size={12} />
                         </button>
                       </div>
                     </div>
-
-                    <button
-                      className="stack-card-body flex-1 flex flex-col items-start justify-start gap-2 min-w-0 w-full text-left bg-transparent border-0 p-0 cursor-pointer rounded-chip disabled:cursor-not-allowed"
-                      type="button"
-                      data-id={item.id}
-                      title={`${item.name}\n${item.path}`}
-                      disabled={busy}
-                      aria-label={`快速预览 ${item.name}`}
-                      onPointerDown={(e) => beginDrag(e, item)}
-                      onDragStart={(e) => e.preventDefault()}
-                      onKeyDown={(e) => {
-                        if (e.key === ' ') {
-                          e.preventDefault()
-                          draggedRef.current = false
-                          preview(item)
-                        } else if (e.key === 'Enter') {
-                          draggedRef.current = false
-                        }
-                      }}
-                      onClick={() => preview(item)}
-                    >
-                      {desc.thumb ? (
-                        <div className="stack-thumb-box lg-glass-chip flex-none w-[38px] h-[38px] rounded-card overflow-hidden">
-                          <img
-                            src={desc.thumb}
-                            alt=""
-                            draggable={false}
-                            className="w-full h-full object-cover block"
-                          />
-                        </div>
-                      ) : (
-                        <div
-                          className={`stack-glyph-box flex-none w-[38px] h-[38px] rounded-card flex items-center justify-center ${kindGlyphClass}`}
-                        >
-                          <span className="font-mono text-[9.5px] font-semibold tracking-[0.04em] uppercase">
-                            {desc.badge}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="stack-card-meta flex flex-col gap-0.5 max-w-full min-w-0">
-                        <strong className="stack-card-name text-base font-medium leading-[1.35] text-ink truncate w-full">
-                          {item.name}
-                        </strong>
-                        <small className="stack-card-sub text-[11.5px] leading-[1.3] text-ink-3 truncate w-full">
-                          {desc.metaLine}
-                        </small>
-                      </div>
-                    </button>
                   </article>
                 )
               })}
             </div>
           </div>
-
+          <PagedStrip
+            page={shelfPager.page}
+            totalPages={shelfPager.totalPages}
+            totalItems={entries.length}
+            onPageChange={shelfPager.setPage}
+            ariaLabel="文件中转网格分页导航"
+          />
         </div>
       ) : (
-        <ul className="shelf-list scroll-y list-none flex flex-1 min-h-0 flex-col m-0 px-0 pt-0 pb-[10px] rounded-card overflow-y-auto overflow-x-hidden">
-          {entries.map((item) => {
+        <div
+          className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
+          onWheel={shelfPager.onWheel}
+        >
+          <ul className="shelf-list list-none flex flex-1 min-h-0 flex-col m-0 px-0 pt-0 rounded-card overflow-hidden">
+            {shelfPager.pageItems.map((item) => {
             const isSelected = selected.includes(item.id)
             return (
               <li
@@ -788,7 +804,15 @@ export function FileShelf({ dragOver }: FileShelfProps) {
               </li>
             )
           })}
-        </ul>
+          </ul>
+          <PagedStrip
+            page={shelfPager.page}
+            totalPages={shelfPager.totalPages}
+            totalItems={entries.length}
+            onPageChange={shelfPager.setPage}
+            ariaLabel="文件中转列表分页导航"
+          />
+        </div>
       )}
     </section>
   )

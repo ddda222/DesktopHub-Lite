@@ -51,11 +51,11 @@ export function computeTransientCapsuleFloor(input: TransientCapsuleFloorInput):
   const variantMin = Math.round(TRANSIENT_MIN_WIDTH[input.variant] * safeScale)
   const cap = Math.max(240, Math.round(input.expandedInnerWidth))
   const resting = Number.isFinite(input.restingWidth) && input.restingWidth > 0 ? input.restingWidth : 0
-  // quick-ocr 与 feedback 切换最频繁，适当提高锚定比例以保持视觉稳态。
-  const anchorRatio = input.kind === 'quick-ocr' || input.kind === 'feedback' ? 0.88 : 0.82
-  const anchored = resting > 0 ? Math.round(resting * anchorRatio) : 0
-  const floor = Math.max(variantMin, anchored)
-  return Math.min(cap, floor)
+  // 所有瞬态状态（含截图已截屏、操作反馈、工作态、通知脉冲、待答提示）统一锁定为常态未展开宽度，避免胶囊忽宽忽窄。
+  if (resting > 0) {
+    return Math.min(cap, Math.round(resting))
+  }
+  return Math.min(cap, variantMin)
 }
 
 /**

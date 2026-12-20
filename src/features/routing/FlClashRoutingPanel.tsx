@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import Icon from '@/components/Icon'
-import { LiquidSurface } from '@/components/liquid-glass'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -256,6 +256,12 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         r.target.toLowerCase().includes(q)
     )
   }, [appQuery, snapshot.config.appRules])
+
+  const [quickSection, setQuickSection] = useState<'sites' | 'apps'>('sites')
+  const browserSitesPager = usePagedItems(browserSites, 3, quickSection)
+  const otherAppsPager = usePagedItems(otherApps, 3, quickSection)
+  const domainRulesPager = usePagedItems(filteredDomainRules, 4, domainQuery)
+  const appRulesPager = usePagedItems(filteredAppRules, 4, appQuery)
 
   const selectableActiveProcesses = useMemo(() => {
     const existing = new Set(snapshot.config.appRules.map((r) => r.processName.toLowerCase()))
@@ -646,7 +652,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
   const targetPillClass = (selected: boolean, name: string): string => {
     const base =
-      'routing-target-btn inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-45 disabled:pointer-events-none'
+      'routing-target-btn inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-45 disabled:pointer-events-none'
     if (selected) {
       if (name === 'REJECT') {
         return `${base} is-selected is-reject lg-glass-selected text-danger border-danger/30`
@@ -657,12 +663,12 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       return `${base} is-selected lg-glass-selected text-ink`
     }
     if (name === 'REJECT') {
-      return `${base} is-reject lg-glass-chip text-ink-2 hover:text-danger`
+      return `${base} is-reject lg-glass-chip border-0 text-ink-2 hover:text-danger`
     }
     if (name === 'DIRECT') {
-      return `${base} is-direct lg-glass-chip text-ink-2 hover:text-success`
+      return `${base} is-direct lg-glass-chip border-0 text-ink-2 hover:text-success`
     }
-    return `${base} lg-glass-chip text-ink-2 hover:text-ink`
+    return `${base} lg-glass-chip border-0 text-ink-2 hover:text-ink`
   }
 
   const targetDotClass = (selected: boolean, name: string): string => {
@@ -677,7 +683,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       aria-label="FlClash 分流管理"
     >
       <div className="routing-sticky-header flex-none flex flex-col gap-2">
-        <LiquidSurface flat variant="card" className="routing-head flex items-center justify-between gap-2 min-w-0 rounded-tile px-2.5 py-1.5">
+        <div className="routing-head flex items-center justify-between gap-2 min-w-0 px-0.5 py-0.5">
           <div className="routing-status flex items-center gap-1.5 min-w-0">
             <span
               className={`routing-dot is-${statusTone} flex-none w-2 h-2 rounded-full ${
@@ -737,7 +743,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               <Icon name="refresh" size={13} stroke={1.8} />
             </button>
           </div>
-        </LiquidSurface>
+        </div>
 
         {feedback ? (
           <div
@@ -913,21 +919,36 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
       <div
         ref={scrollRef}
-        className="routing-scroll-area scroll-y flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-2 pb-7"
+        className="routing-scroll-area flex flex-1 min-h-0 flex-col overflow-hidden"
       >
         {subTab === 'quick' ? (
-          <div className="routing-view flex flex-col gap-3">
-            <div className="routing-group flex flex-col gap-1" data-group="browser-sites">
-              <div className="routing-group-head flex items-center justify-between px-0.5 text-xs">
-                <span className="routing-group-title font-semibold text-ink-2">浏览器网站</span>
-                <span className="routing-group-count font-mono text-xs text-ink-2 tabular-nums">
-                  {browserSites.length}
-                </span>
-              </div>
+          <div
+            className="routing-view flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
+            onWheel={quickSection === 'sites' ? browserSitesPager.onWheel : otherAppsPager.onWheel}
+          >
+            <div className="flex flex-none items-center gap-1">
+              <button
+                type="button"
+                className={`h-6 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${quickSection === 'sites' ? 'lg-glass-selected text-ink font-semibold' : 'lg-glass-chip text-ink-2 hover:text-ink'}`}
+                onClick={() => setQuickSection('sites')}
+              >
+                浏览器网站 ({browserSites.length})
+              </button>
+              <button
+                type="button"
+                className={`h-6 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${quickSection === 'apps' ? 'lg-glass-selected text-ink font-semibold' : 'lg-glass-chip text-ink-2 hover:text-ink'}`}
+                onClick={() => setQuickSection('apps')}
+              >
+                其他应用 ({otherApps.length})
+              </button>
+            </div>
 
+            {quickSection === 'sites' ? (
+            <div className="routing-group flex flex-1 min-h-0 flex-col gap-1 overflow-hidden" data-group="browser-sites">
               {browserSites.length ? (
-                <div className="routing-list flex flex-col border-t border-line">
-                  {browserSites.map((item) => {
+                <>
+                <div className="routing-list flex flex-1 min-h-0 flex-col overflow-hidden">
+                  {browserSitesPager.pageItems.map((item) => {
                     const activeTarget = item.configuredTarget || item.currentTarget
                     const extraValue = extraTargets.some((o) => o.value === activeTarget)
                       ? activeTarget
@@ -935,7 +956,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     return (
                       <div
                         key={item.domain}
-                        className={`routing-row lg-glass-card my-1 flex flex-col gap-1.5 rounded-tile py-2 px-2.5 transition-colors${
+                        className={`routing-row lg-glass-card border-0 my-1 flex flex-col gap-1.5 rounded-tile py-2 px-2.5 transition-colors${
                           busyKey === `dom:${item.domain}` ? ' is-busy opacity-60 pointer-events-none' : ''
                         }`}
                       >
@@ -1000,24 +1021,26 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     )
                   })}
                 </div>
+                <PagedStrip
+                  page={browserSitesPager.page}
+                  totalPages={browserSitesPager.totalPages}
+                  totalItems={browserSites.length}
+                  onPageChange={browserSitesPager.setPage}
+                  ariaLabel="浏览器网站分页导航"
+                />
+                </>
               ) : (
                 <p className="routing-empty m-0 py-4 text-center text-xs text-ink-2">
                   暂无活跃网站
                 </p>
               )}
             </div>
-
-            <div className="routing-group flex flex-col gap-1" data-group="other-apps">
-              <div className="routing-group-head flex items-center justify-between px-0.5 text-xs">
-                <span className="routing-group-title font-semibold text-ink-2">其他应用</span>
-                <span className="routing-group-count font-mono text-xs text-ink-2 tabular-nums">
-                  {otherApps.length}
-                </span>
-              </div>
-
+            ) : (
+            <div className="routing-group flex flex-1 min-h-0 flex-col gap-1 overflow-hidden" data-group="other-apps">
               {otherApps.length ? (
-                <div className="routing-list flex flex-col border-t border-line">
-                  {otherApps.map((item) => {
+                <>
+                <div className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                  {otherAppsPager.pageItems.map((item) => {
                     const activeTarget = item.configuredTarget || item.currentTarget
                     const extraValue = extraTargets.some((o) => o.value === activeTarget)
                       ? activeTarget
@@ -1026,7 +1049,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     return (
                       <div
                         key={item.processName}
-                        className={`routing-row flex flex-col gap-1.5 py-2 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]${
+                        className={`routing-row lg-glass-card border-0 flex flex-col gap-1.5 rounded-card px-2.5 py-2 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
                           busyKey === `app:${item.processName}`
                             ? ' is-busy opacity-60 pointer-events-none'
                             : ''
@@ -1132,15 +1155,27 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     )
                   })}
                 </div>
+                <PagedStrip
+                  page={otherAppsPager.page}
+                  totalPages={otherAppsPager.totalPages}
+                  totalItems={otherApps.length}
+                  onPageChange={otherAppsPager.setPage}
+                  ariaLabel="其他应用分页导航"
+                />
+                </>
               ) : (
                 <p className="routing-empty m-0 py-4 text-center text-xs text-ink-2">
                   暂无活跃应用
                 </p>
               )}
             </div>
+            )}
           </div>
         ) : subTab === 'domains' ? (
-          <div className="routing-view flex flex-col gap-2.5">
+          <div
+            className="routing-view flex flex-1 min-h-0 flex-col gap-2 overflow-hidden"
+            onWheel={domainRulesPager.onWheel}
+          >
             {domainFormOpen ? (
               <form
                 className="routing-card routing-form lg-glass-card flex flex-col gap-2 p-3 rounded-card"
@@ -1238,8 +1273,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             ) : null}
 
             {filteredDomainRules.length ? (
-              <div className="routing-list flex flex-col border-t border-line">
-                {filteredDomainRules.map((rule) => (
+              <>
+              <div className="routing-list flex flex-1 min-h-0 flex-col border-t border-line overflow-hidden">
+                {domainRulesPager.pageItems.map((rule) => (
                   <div
                     key={rule.id}
                     className={`routing-rule-item flex flex-col gap-1.5 py-2 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]${
@@ -1328,6 +1364,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   </div>
                 ))}
               </div>
+              <PagedStrip
+                page={domainRulesPager.page}
+                totalPages={domainRulesPager.totalPages}
+                totalItems={filteredDomainRules.length}
+                onPageChange={domainRulesPager.setPage}
+                ariaLabel="域名规则分页导航"
+              />
+              </>
             ) : (
               <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
                 {domainQuery.trim() ? '无匹配域名规则' : '暂无域名规则'}
@@ -1335,7 +1379,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             )}
           </div>
         ) : (
-          <div className="routing-view flex flex-col gap-2.5">
+          <div
+            className="routing-view flex flex-1 min-h-0 flex-col gap-2 overflow-hidden"
+            onWheel={appRulesPager.onWheel}
+          >
             {appFormOpen ? (
               <form
                 className="routing-card routing-form lg-glass-card flex flex-col gap-2 p-3 rounded-card"
@@ -1410,8 +1457,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             ) : null}
 
             {filteredAppRules.length ? (
-              <div className="routing-list flex flex-col border-t border-line">
-                {filteredAppRules.map((rule) => (
+              <>
+              <div className="routing-list flex flex-1 min-h-0 flex-col border-t border-line overflow-hidden">
+                {appRulesPager.pageItems.map((rule) => (
                   <div
                     key={rule.id}
                     className={`routing-rule-item flex flex-col py-2 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]${
@@ -1462,6 +1510,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   </div>
                 ))}
               </div>
+              <PagedStrip
+                page={appRulesPager.page}
+                totalPages={appRulesPager.totalPages}
+                totalItems={filteredAppRules.length}
+                onPageChange={appRulesPager.setPage}
+                ariaLabel="应用规则分页导航"
+              />
+              </>
             ) : (
               <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
                 {appQuery.trim() ? '无匹配应用规则' : '暂无应用规则'}
