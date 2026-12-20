@@ -38,7 +38,10 @@ import type { LivingReceipt, ResolvedLivingState } from '../livingMotion'
 export const SPLIT_GAP = 8
 export const CLEAR_RESTING_LAYER_PROPS =
   'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
-export const CLIPBOARD_BODY_HEIGHT = 420
+/** 全分类统一展开固定总高度（528×396，约 90% 紧凑比例，脱离 chromeHeight/contentHeight 动态测量） */
+export const UNIFORM_EXPANDED_HEIGHT = 396
+/** 分体卡片模式统一固定高度 */
+export const UNIFORM_SPLIT_CARD_HEIGHT = 348
 export const DESKTOP_MIN_STAGE_HEIGHT = 620
 export const MAX_EXPANDED_PANEL_HEIGHT = 604
 export const PACK_STRIP_MIN_HEIGHT = 32
@@ -403,7 +406,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
     const orcaRingExtra = options.showOrcaAccountRing ? 60 * scale : 0
     const badgeExtra = options.showQuickOcr
-      ? 172 * scale
+      ? 142 * scale
       : options.showQuickCode
         ? 124 * scale
         : options.capsuleBadges.reduce(
@@ -427,13 +430,15 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     }
 
     const restingWidth = lastRestingCapsuleWidthRef.current
+    const isRestingTelemetryOrIdle =
+      (options.capsuleStatus.kind === 'telemetry' || options.capsuleStatus.kind === 'idle') &&
+      !options.showQuickOcr &&
+      !options.showQuickCode &&
+      !options.showPackStrip &&
+      !options.chargeActive
 
-    if (
-      livingEnabled &&
-      options.capsuleStatus.kind === 'feedback' &&
-      !options.livingReceipt &&
-      restingWidth > 0
-    ) {
+    // 截图（quick-ocr）、操作反馈、脉冲通知、待答、工作态等任意瞬态均保持未展开常态宽度，不缩不胀。
+    if (!isRestingTelemetryOrIdle && restingWidth > 0) {
       const capMax = Math.min(
         options.availableWidth - 24,
         Math.max(expandedInner, Math.round(700 * scale))
@@ -550,7 +555,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       }
       const styleExtra = visualCount * styleWidths[options.telemetryStyle] * scale
       const clockExtra = 48 * scale
-      const livingReserve = livingEnabled ? (count >= 3 ? 116 : 76) * scale : 0
+      const livingReserve = livingEnabled ? 20 * scale : 0
       const capMax = Math.min(
         options.availableWidth - 24,
         Math.max(expandedInner, Math.round(700 * scale))
@@ -570,10 +575,11 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     }
 
     const idle = options.capsuleStatus.kind === 'idle'
-    let baseWidth = (idle ? 128 : 176) * scale
-    if (variant === 'telemetry') baseWidth = (idle ? 148 : 194) * scale
-    else if (variant === 'mecha' || variant === 'pixel') baseWidth = (idle ? 176 : 216) * scale
-    else if (variant === 'blueprint' || variant === 'neon') baseWidth = (idle ? 184 : 224) * scale
+    const isQuickOcr = options.showQuickOcr || options.capsuleStatus.kind === 'quick-ocr'
+    let baseWidth = (idle ? 128 : isQuickOcr ? 96 : 176) * scale
+    if (variant === 'telemetry') baseWidth = (idle ? 148 : isQuickOcr ? 108 : 194) * scale
+    else if (variant === 'mecha' || variant === 'pixel') baseWidth = (idle ? 176 : isQuickOcr ? 128 : 216) * scale
+    else if (variant === 'blueprint' || variant === 'neon') baseWidth = (idle ? 184 : isQuickOcr ? 132 : 224) * scale
 
     if (options.capsuleStatus.kind === 'feedback' && options.feedbackText) {
       let textPx = 0
@@ -625,7 +631,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         kind: 'working'
       })
     }
-    const livingReserve = livingEnabled ? 64 * scale : 0
+    const livingReserve = livingEnabled && !isQuickOcr ? 20 * scale : 0
     const capMax = Math.min(
       options.availableWidth - 24,
       Math.max(expandedInner, Math.round(580 * scale))
@@ -688,13 +694,12 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     Math.min(MAX_EXPANDED_PANEL_HEIGHT, window.screen.availHeight - 60)
   )
 
-  const onClipboardList =
+  const useUniformExpandedFrame =
     !options.blockingApproval &&
     !options.viewingOrcaActivity &&
     !options.viewingMail &&
     !options.ocrPanelOpen &&
-    options.page === 'clipboard' &&
-    !ui.detailId
+    !(options.page === 'clipboard' && ui.detailId)
 
   const activeAttentionHeight =
     ui.wechatAttention && !options.blockingApproval ? options.attentionHeight : 0
@@ -713,14 +718,14 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       : 0
 
   const rawExpandedHeight = useMemo(() => {
-    const bodyHeight = Math.max(
-      onClipboardList ? CLIPBOARD_BODY_HEIGHT : options.contentHeight,
-      appContextMenuMinBodyHeight
-    )
+    if (useUniformExpandedFrame) {
+      return UNIFORM_EXPANDED_HEIGHT + activeAttentionHeight
+    }
+    const bodyHeight = Math.max(options.contentHeight, appContextMenuMinBodyHeight)
     const headerHeight = options.blockingApproval ? 0 : options.chromeHeight
     return 48 + headerHeight + activeAttentionHeight + bodyHeight
   }, [
-    onClipboardList,
+    useUniformExpandedFrame,
     options.contentHeight,
     appContextMenuMinBodyHeight,
     options.blockingApproval,
@@ -757,12 +762,12 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const splitCardWidth = expandedWidth - 24
   const rawSplitCardHeight = useMemo(() => {
-    const bodyHeight = Math.max(
-      onClipboardList ? CLIPBOARD_BODY_HEIGHT : options.contentHeight,
-      appContextMenuMinBodyHeight
-    )
+    if (useUniformExpandedFrame) {
+      return UNIFORM_SPLIT_CARD_HEIGHT + activeAttentionHeight
+    }
+    const bodyHeight = Math.max(options.contentHeight, appContextMenuMinBodyHeight)
     return 12 + 22 + activeAttentionHeight + bodyHeight
-  }, [onClipboardList, options.contentHeight, appContextMenuMinBodyHeight, activeAttentionHeight])
+  }, [useUniformExpandedFrame, options.contentHeight, appContextMenuMinBodyHeight, activeAttentionHeight])
 
   const maxSplitCardHeight = Math.max(
     180,
@@ -972,8 +977,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const computeDesktopStageSize = useCallback(
     (
       target: { width: number; height: number },
-      currentHeight = DESKTOP_MIN_STAGE_HEIGHT,
-      currentWidth = 0
+      currentHeight = 0,
+      currentWidth = 0,
+      preferExpandedFloor = options.expanded
     ): { width: number; height: number } => {
       const maxStageW = Math.max(140, Math.floor(Math.min(2400, options.availableWidth) / 2) * 2)
       const desiredW = Math.max(
@@ -987,11 +993,12 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         1180,
         Math.max(DESKTOP_MIN_STAGE_HEIGHT, Math.ceil(maxExpandedHeight + 16))
       )
-      const desiredH = Math.max(DESKTOP_MIN_STAGE_HEIGHT, Math.ceil(target.height))
+      const minH = preferExpandedFloor ? DESKTOP_MIN_STAGE_HEIGHT : 14
+      const desiredH = Math.max(minH, Math.ceil(target.height) + (preferExpandedFloor ? 0 : 4))
       const height = Math.min(maxStageH, Math.max(currentHeight, desiredH))
       return { width, height }
     },
-    [options.availableWidth, expandedOuterWidth, maxExpandedHeight, options.getDodgeStageMinWidth]
+    [options.availableWidth, options.expanded, expandedOuterWidth, maxExpandedHeight, options.getDodgeStageMinWidth]
   )
 
   const initViewportSize = useCallback(() => {
@@ -1017,8 +1024,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     return {
       width: `${bounds.width}px`,
       height: `${bounds.height}px`,
-      '--collapse-time': `${collapseMs}ms`,
-      '--expand-time': `${expandMs}ms`,
       '--content-width': `${expandedWidth - 24}px`,
       '--sb-bay-w': `${systemBayWidthFor(scale, isDeskTheme)}px`,
       '--sb-bay-scale': `${scale}`,
@@ -1040,8 +1045,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     } as CSSProperties
   }, [
     bounds,
-    collapseMs,
-    expandMs,
     expandedWidth,
     scale,
     variant,
@@ -1135,7 +1138,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     wingCompensation,
     visibleWidth,
     maxExpandedHeight,
-    onClipboardList,
     activeAttentionHeight,
     rawExpandedHeight,
     splitTopHeight,

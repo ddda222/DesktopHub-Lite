@@ -4,7 +4,7 @@ import { version as appVersion } from '../../../package.json'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import AppLogo from '@/components/AppLogo'
-import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
+import { GlassSlideToConfirm, LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import InlineToastBar from '@/components/InlineToastBar'
 import MotionSaveButton from '@/components/MotionSaveButton'
 import MotionSwitch from '@/components/MotionSwitch'
@@ -50,6 +50,7 @@ import {
   pushToast,
   setPaused,
   setMotion,
+  setTheme,
   auditApplications,
   refreshDiscoveredApps,
   scanDiscoveredApps,
@@ -57,8 +58,15 @@ import {
   useHubStore,
 } from '@/store'
 import type { TranslateDirection } from '@/lib/desktop/types'
-import { THEME_LABELS } from '@/lib/themes'
+import {
+  THEME_LABELS,
+  THEME_MODES,
+  isGlassThemeMode,
+  normalizeThemeMode,
+  type ThemeMode,
+} from '@/lib/themes'
 import { MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
+import { emitHost } from '@/lib/desktop/desktop'
 import { translationProviderPresets } from '@/lib/desktop/providers'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useWindowDrag } from '@/lib/useWindowDrag'
@@ -79,6 +87,17 @@ const MOTION_SHORT_LABELS: Record<MotionMode, string> = {
   flicker: '瞬切',
 }
 
+const THEME_SWATCHES: Record<ThemeMode, string> = {
+  light: '#e8eef5',
+  dark: '#18181b',
+}
+
+const themeOptions: SegmentedOption<ThemeMode>[] = THEME_MODES.map((value) => ({
+  value,
+  label: THEME_LABELS[value],
+  swatch: THEME_SWATCHES[value],
+}))
+
 const motionOptions: SegmentedOption<MotionMode>[] = MOTION_MODES.map((value) => ({
   value,
   label: MOTION_SHORT_LABELS[value],
@@ -92,6 +111,7 @@ const directionOptions: { value: TranslateDirection; label: string }[] = [
 
 export default function SettingsWindow({ standalone = false }: SettingsWindowProps) {
   const ui = useHubStore((s) => s.ui)
+  const settings = useHubStore((s) => s.settings)
   const apps = useHubStore((s) => s.apps)
   const categories = useHubStore((s) => s.categories)
   const clips = useHubStore((s) => s.clips)
@@ -108,14 +128,14 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   const overlayElRef = useRef<HTMLDivElement | null>(null)
   const windowElRef = useRef<HTMLDivElement | null>(null)
   const contentElRef = useRef<HTMLElement | null>(null)
-  const clearBtnElRef = useRef<HTMLButtonElement | null>(null)
+
   const desktopFeaturesRef = useRef<DesktopFeaturesHandle | null>(null)
   const orcaWechatRef = useRef<OrcaWechatPanelHandle | null>(null)
   const shortcutDeckRef = useRef<ShortcutDeckHandle | null>(null)
   const dataStorageRef = useRef<DataStorageSettingsHandle | null>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const sectionTlRef = useRef<gsap.core.Timeline | null>(null)
-  const clearTimerRef = useRef<number | null>(null)
+
   const translationSavedTimerRef = useRef<number | null>(null)
   const shortcutsSavedTimerRef = useRef<number | null>(null)
 
@@ -149,6 +169,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     onError: (error) => pushToast(`无法拖动设置：${String(error)}`, 'error'),
   })
 
+  const currentTheme = normalizeThemeMode(settings.theme)
   const currentMotion = normalizeMotionMode(ui.islandAppearance.motion)
   const currentSectionLabel =
     SETTINGS_NAV_ITEMS.find((item) => item.id === activeSection)?.label ?? '设置'
@@ -252,7 +273,6 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   const [clipboardFeedback, setClipboardFeedback] = useState('')
   const [newGroup, setNewGroup] = useState('')
   const [newSnippetGroup, setNewSnippetGroup] = useState('')
-  const [confirmingClear, setConfirmingClear] = useState(false)
 
   const proposedHistoryLimit =
     historyLimitDraft ??
@@ -331,34 +351,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     void removeSnippetGroup(group)
   }
 
-  const stopClearTimer = useCallback(() => {
-    if (clearTimerRef.current !== null) {
-      window.clearTimeout(clearTimerRef.current)
-      clearTimerRef.current = null
-    }
-  }, [])
 
-  function onClearClick(): void {
-    if (!confirmingClear) {
-      setConfirmingClear(true)
-      if (!ui.islandReducedMotion && clearBtnElRef.current) {
-        gsap.fromTo(
-          clearBtnElRef.current,
-          { x: 0 },
-          { x: 6, duration: 0.36, ease: 'hubWiggleReject', clearProps: 'transform' },
-        )
-      }
-      stopClearTimer()
-      clearTimerRef.current = window.setTimeout(() => {
-        setConfirmingClear(false)
-        clearTimerRef.current = null
-      }, 3000)
-      return
-    }
-    stopClearTimer()
-    setConfirmingClear(false)
-    void clearClips()
-  }
 
   /* ---------- 模型与翻译 ---------- */
   const [translationDraft, setTranslationDraft] = useState({ ...translationSettings })
@@ -591,7 +584,6 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       shortcutDeckRef.current?.stopRecording()
       flushAllPendingSettings(false)
       sectionTlRef.current?.kill()
-      stopClearTimer()
       if (translationSavedTimerRef.current !== null) {
         window.clearTimeout(translationSavedTimerRef.current)
       }
@@ -630,7 +622,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       onPointerDownCapture={() => setInputModality('pointer')}
       onKeyDown={handleKeys}
     >
-      {!standalone ? <LiquidAmbientBackdrop /> : null}
+      {!standalone && isGlassThemeMode(currentTheme) ? <LiquidAmbientBackdrop /> : null}
       <div
         ref={windowElRef}
         className="win relative z-10 min-w-0 min-h-0 grid grid-cols-[172px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip bg-transparent text-ink border-0 rounded-[20px]"
@@ -642,8 +634,8 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
           variant="shell"
           className="col-span-full row-span-full grid grid-cols-[inherit] grid-rows-[inherit] w-full h-full rounded-[20px]"
         >
-        {/* 左侧边栏：无模糊单层玻璃薄片 */}
-        <aside className="sidebar bg-[color-mix(in_srgb,var(--well-bg)_55%,transparent)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">
+        {/* 左侧边栏：与画板一致的实色内凹双栏层级 */}
+        <aside className="sidebar bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">
           <div
             className="window-brand flex items-center gap-2 p-1 min-w-0 cursor-grab touch-none select-none"
             data-tauri-drag-region
@@ -659,7 +651,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
           </div>
 
           <nav className="nav flex-1 min-h-0 flex flex-col gap-3" aria-label="设置分区">
-            {SETTINGS_NAV_GROUPS.map((group) => (
+            {SETTINGS_NAV_GROUPS.filter((group) => import.meta.env.DEV || group.id !== 'developer' || activeSection === 'pack').map((group) => (
               <div
                 key={group.id}
                 className={`nav-group flex flex-col gap-1${group.secondary ? ' is-secondary mt-auto pt-2 border-t border-line' : ''}`}
@@ -668,7 +660,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 {group.items.map((item) => (
                   <button
                     key={item.id}
-                    className={`nav-item relative border-0 h-[30px] px-2 rounded-tile flex items-center gap-2 cursor-pointer text-left text-base transition-[background,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${activeSection === item.id ? 'is-active bg-accent-weak text-accent-ink font-semibold' : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'}`}
+                    className={`nav-item relative border-0 h-[29px] px-2.5 rounded-[8px] flex items-center gap-2 cursor-pointer text-left text-sm transition-[background,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${activeSection === item.id ? 'is-active bg-accent-weak text-ink font-semibold' : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'}`}
                     type="button"
                     aria-current={activeSection === item.id ? 'page' : undefined}
                     onClick={() => pickSection(item.id)}
@@ -691,9 +683,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
         </aside>
 
         {/* 右侧主内容区 */}
-        <main className="main flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-transparent">
+        <main className="main flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-[var(--surface)]">
           <header
-            className="main-head shrink-0 h-11 pr-4 pl-5 bg-[color-mix(in_srgb,var(--glass-chip-bg)_30%,transparent)] border-b border-line flex items-center justify-between gap-3 cursor-grab touch-none select-none"
+            className="main-head shrink-0 h-11 pr-4 pl-5 bg-[rgba(255,255,255,0.015)] border-b border-line flex items-center justify-between gap-3 cursor-grab touch-none select-none"
             data-tauri-drag-region
             onPointerDown={windowDrag.begin}
             onClick={windowDrag.consumeClick}
@@ -738,10 +730,10 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
             </div>
           </header>
 
-          <section ref={contentElRef} className="content scroll-y relative flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto" aria-label={currentSectionLabel}>
+          <section ref={contentElRef} className="content scroll-y scroll-pb-6 relative flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto" aria-label={currentSectionLabel}>
             {/* 1. 外观 */}
             <div
-              className="panel pt-4 px-5 pb-6 flex flex-col gap-4"
+              className="panel pt-4 px-5 pb-8 flex flex-col gap-4"
               style={{ display: activeSection === 'appearance' ? undefined : 'none' }}
             >
               <GsapPresence
@@ -796,13 +788,80 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
                     <span className="set-label text-base font-medium text-ink whitespace-nowrap">界面主题</span>
                   </span>
-                  <span className="theme-light-badge inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full bg-[var(--glass-chip-bg)] border border-line-strong text-sm font-semibold text-ink" aria-label="浅色主题">
-                    <span className="theme-light-dot w-2 h-2 rounded-full bg-white border-[1.5px] border-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]" aria-hidden="true" />
-                    <span>{THEME_LABELS.light}</span>
-                    <span className="theme-light-tag font-mono text-xs font-medium text-ink-3">Light</span>
-                  </span>
+                  <SegmentedControl
+                    value={currentTheme}
+                    options={themeOptions}
+                    name="settings-theme"
+                    label="界面主题"
+                    onChange={(mode) => setTheme(mode)}
+                  />
                 </div>
               </DesktopFeatures>
+
+              <div className="set-group flex flex-col gap-2">
+                <div className="group-head flex items-center justify-between gap-2 px-1">
+                  <span className="group-title text-xs font-semibold text-ink-3 tracking-[0.02em]">收起态预览测试</span>
+                  <span className="text-xs text-ink-3">点击按钮立即在顶部灵动岛触发对应状态</span>
+                </div>
+                <div className="lg-glass-card rounded-card p-3 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-ink-3 w-[56px] shrink-0">通知脉冲</span>
+                    {(
+                      [
+                        ['pulse-wechat', '微信消息'],
+                        ['pulse-mail', '新邮件'],
+                        ['pulse-orca', 'Orca 动态'],
+                      ] as const
+                    ).map(([action, label]) => (
+                      <button
+                        key={action}
+                        type="button"
+                        className="h-[26px] px-2.5 rounded-full border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink cursor-pointer transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.98]"
+                        onClick={() => void emitHost('island-preview-state', { action })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-ink-3 w-[56px] shrink-0">瞬态回执</span>
+                    {(
+                      [
+                        ['receipt-volume', '音量调节'],
+                        ['receipt-copy', '复制回执'],
+                        ['receipt-route', '出口切换'],
+                        ['receipt-done', '任务完成'],
+                      ] as const
+                    ).map(([action, label]) => (
+                      <button
+                        key={action}
+                        type="button"
+                        className="h-[26px] px-2.5 rounded-full border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink cursor-pointer transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.98]"
+                        onClick={() => void emitHost('island-preview-state', { action })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-ink-3 w-[56px] shrink-0">形态变化</span>
+                    <button
+                      type="button"
+                      className="h-[26px] px-2.5 rounded-full border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink cursor-pointer transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.98]"
+                      onClick={() => void emitHost('island-preview-state', { action: 'drop-zone' })}
+                    >
+                      拖放暂存（靠近 → 悬停）
+                    </button>
+                    <button
+                      type="button"
+                      className="h-[26px] px-2.5 rounded-full border border-transparent bg-transparent text-xs font-medium text-ink-2 cursor-pointer transition-colors hover:bg-[var(--hover)] hover:text-ink active:scale-[0.98]"
+                      onClick={() => void emitHost('island-preview-state', { action: 'reset' })}
+                    >
+                      恢复常态
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* 2. 通知与智能体 */}
@@ -1097,14 +1156,12 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   <span className="set-label text-base font-medium text-ink whitespace-nowrap">全部历史记录</span>
                   <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words">含收藏，清空后不可恢复</span>
                 </span>
-                <button
-                  ref={clearBtnElRef}
-                  className={`btn btn-sm btn-danger min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-sm font-medium border rounded-chip cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] text-danger ${confirmingClear ? 'is-confirming bg-danger-weak border-transparent' : 'border-line-strong bg-surface-2 hover:enabled:bg-danger-weak hover:enabled:border-transparent'}`}
-                  type="button"
-                  onClick={onClearClick}
-                >
-                  {confirmingClear ? '确认清空（3 秒内有效）' : '清空全部记录'}
-                </button>
+                <GlassSlideToConfirm
+                  label="向右滑动清空全部记录"
+                  confirmedLabel="已清空"
+                  tone="danger"
+                  onConfirm={() => void clearClips()}
+                />
               </div>
             </div>
 
@@ -1368,6 +1425,24 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     <ConfigBackup blocked={islandDraftPending || appsDraftPending} />
                   </SettingsDisclosure>
                 </div>
+
+                {!import.meta.env.DEV && (
+                  <div className="list-box lg-glass-card rounded-card overflow-hidden">
+                    <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+                      <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
+                        <span className="set-label text-base font-medium text-ink whitespace-nowrap">开发者与打包联调</span>
+                        <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45]">本地构建、打包日志与联调工具</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm min-h-[28px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 cursor-pointer transition-[background,border-color] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)]"
+                        onClick={() => pickSection('pack')}
+                      >
+                        打开联调
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <p className="about mt-1 pt-3 border-t border-line text-sm text-ink-3">DesktopHub Lite v{appVersion}</p>

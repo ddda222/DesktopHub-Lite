@@ -232,9 +232,9 @@ export function computeNotchEarMetrics(
     ear = Math.min(line ? 3 : 12 + 4 * t, usableH * 0.44)
     bot = Math.min(line ? 3 : 15 + 4 * t, usableH * 0.48)
   } else {
-    // standard（深色 / 浅色）：G1 切线连续 S 曲线，严格满足 rTop <= H*0.48 与 rBot <= H*0.48
-    ear = Math.min(line ? 3 : 12 + 4 * t, usableH * 0.44)
-    bot = Math.min(line ? 3 : 14 + 4 * t, usableH * 0.48)
+    // standard（浅色液态玻璃）：更大半径的 G1 切线连续有机 S 曲线，收起/展开均自然圆滑
+    ear = Math.min(line ? 3 : 14 + 6 * t, usableH * 0.46)
+    bot = Math.min(line ? 3 : 16 + 8 * t, usableH * 0.48)
   }
 
   return {
@@ -471,9 +471,9 @@ export function resolveAutoEarTension(params: {
   expandRatio: number
 }): number {
   if (params.line) return 0.48
-  if (params.moving || params.expanded) return 0.64
+  if (params.moving || params.expanded) return 0.68
   const ratio = Number.isFinite(params.expandRatio) ? Math.max(0, Math.min(1, params.expandRatio)) : 0
-  return 0.56 + (0.64 - 0.56) * ratio
+  return 0.62 + (0.68 - 0.62) * ratio
 }
 
 /** 像素掌机（pixel）全整数 8-bit 阶梯卡带肩 + 底部像素阶梯角单路径生成。 */

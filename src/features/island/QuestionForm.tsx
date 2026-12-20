@@ -267,7 +267,7 @@ export default function QuestionForm({
                     onClick={() => chooseOption(activeIndex, option.label)}
                   >
                     <span
-                      className={`option-indicator mt-0.5 inline-flex h-4 w-4 flex-none items-center justify-center border border-line-strong bg-white/80 text-ink ${activeQuestion.multiSelect ? 'is-multi rounded-[4px]' : 'rounded-full'}`}
+                      className={`option-indicator mt-0.5 inline-flex h-4 w-4 flex-none items-center justify-center border border-line-strong bg-[var(--glass-chip-bg)] text-ink ${activeQuestion.multiSelect ? 'is-multi rounded-[4px]' : 'rounded-full'}`}
                       aria-hidden="true"
                     >
                       {selected && <Icon name="check" size={11} />}

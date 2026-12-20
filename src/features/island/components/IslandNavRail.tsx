@@ -1,5 +1,6 @@
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import Icon from '@/components/Icon'
+import { GlassLens } from '@/components/liquid-glass'
 import { useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import type { IslandSectionValue, ToolbarSectionItem } from './IslandToolbar'
@@ -47,7 +48,7 @@ function NavRailButton({
       aria-label={section.label}
       aria-pressed={selected}
       tabIndex={tabStop ? 0 : -1}
-      className={`relative inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-tile border border-transparent text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : ''}`}
+      className={`relative z-[1] inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-tile border border-transparent text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : ''}`}
       onMouseEnter={() => {
         onTabHoverEnter?.(section.value)
         onNavHoverChange?.(section.value)
@@ -77,8 +78,10 @@ export default function IslandNavRail({
   onNavHoverChange,
   onTabClick
 }: IslandNavRailProps) {
+  const railNavElRef = useRef<HTMLElement | null>(null)
   const setRailModeNavRef = useCallback(
     (el: HTMLElement | null) => {
+      railNavElRef.current = el
       bindModeNavEl(el)
     },
     [bindModeNavEl]
@@ -109,6 +112,13 @@ export default function IslandNavRail({
         onNavHoverChange?.(null)
       }}
     >
+      <GlassLens
+        containerRef={railNavElRef}
+        activeKey={expanded && !auxiliaryActive ? page : null}
+        orientation="vertical"
+        activeSelector="button.selected"
+        radius="var(--r-tile, 10px)"
+      />
       {sections.map((section, idx) => (
         <span key={section.value} style={{ display: 'contents' }}>
           {idx === 7 && <span className="rail-sep my-0.5 h-px w-4 bg-line" aria-hidden="true" />}

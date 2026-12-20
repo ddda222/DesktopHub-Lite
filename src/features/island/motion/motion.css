@@ -10,12 +10,38 @@
 .orbit-glint.is-primary { background: linear-gradient(90deg, transparent, var(--orbit-c1), #fff); box-shadow: 0 0 10px var(--orbit-c1); }
 .orbit-glint.is-secondary { background: linear-gradient(90deg, transparent, var(--orbit-c2), #fff); box-shadow: 0 0 7px var(--orbit-c2); }
 
-.liquid-skin .skin { fill: var(--surface); stroke: var(--island-rim, var(--island-outline)); stroke-width: 1px; }
+.liquid-skin .skin { fill: var(--glass-outer-bg, rgba(255, 255, 255, 0.54)); stroke: var(--island-rim, var(--island-outline)); stroke-width: 1px; }
 .liquid-skin.contour-floating.variant-standard .skin { fill: transparent; stroke: none; }
-.liquid-skin .skin-fill { fill: var(--surface); stroke: none; }
-.liquid-skin .skin-stroke { fill: none; stroke: var(--island-rim, var(--island-outline)); stroke-width: 1px; stroke-linejoin: round; stroke-linecap: butt; }
+.liquid-skin .skin-fill { fill: var(--glass-outer-bg, rgba(255, 255, 255, 0.54)); stroke: none; transition: fill 180ms ease, opacity 180ms ease; }
+.liquid-skin .skin-stroke { fill: none; stroke: var(--island-rim, var(--island-outline)); stroke-width: 1.15px; stroke-linejoin: round; stroke-linecap: round; transition: opacity 180ms ease; }
 .liquid-skin .sheen { fill: none; stroke: var(--island-top-sheen); stroke-width: 1px; opacity: 0.85; }
 .liquid-skin .hem { fill: none; stroke-width: 1.2px; }
+
+/* 官方 WebGL2 GlassLayer 就绪后：完全隐藏 SVG 描边与底边反光，仅保留干净的同色凹耳过渡铺底 */
+.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-fill,
+.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-fill {
+  fill: var(--glass-ear-bridge-bg, rgba(255, 255, 255, 0.34));
+}
+.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-stroke,
+.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-stroke,
+.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .hem,
+.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .hem,
+.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .sheen,
+.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .sheen {
+  opacity: 0;
+  display: none;
+}
+
+/* 极简石墨纯色主题：替换 SVG 亮白渐变描边为极淡暗色轮廓并隐藏杂光 */
+:root[data-theme='dark'] .liquid-skin .skin-stroke {
+  stroke: var(--island-rim, rgba(255, 255, 255, 0.08)) !important;
+  stroke-width: 1px;
+}
+:root[data-theme='dark'] .liquid-skin .hem,
+:root[data-theme='dark'] .liquid-skin .sheen {
+  opacity: 0;
+  display: none;
+}
 .liquid-skin .breath-rim {
   fill: none; stroke: var(--accent, #2563eb); stroke-width: 1.35px;
   stroke-linecap: round; stroke-linejoin: round; pointer-events: none; opacity: 0;

@@ -5,12 +5,13 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
-  type CSSProperties,
   type FormEvent
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
 import Icon from '@/components/Icon'
-import { LiquidSurface } from '@/components/liquid-glass'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { ThemedSelect } from '@/components/ThemedSelect'
+import { GlassRangeSlider, LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { attachGsapPress, useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
@@ -152,6 +153,8 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         (row.appKey === null || !Object.hasOwn(mixerVisibility.apps, row.appKey))
     )
   }, [sessions, mixerVisibility])
+
+  const sessionPager = usePagedItems(visibleSessions, 3)
 
   const visibilitySummary = useMemo(
     () => buildMixerVisibilitySummary({ devices, sessions, warnings }, mixerVisibility),
@@ -540,7 +543,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       className="audio-mixer relative flex flex-col h-[356px] max-h-[356px] min-h-0 overflow-hidden text-ink text-sm"
       aria-label="应用声音调音台"
     >
-      <LiquidSurface flat variant="card" className="mixer-heading shrink-0 flex justify-between items-center gap-2 min-h-7 mb-1.5 rounded-tile px-2.5 py-1">
+      <header className="mixer-heading shrink-0 flex justify-between items-center gap-2 min-h-7 mb-1.5 px-1">
         <div className="mixer-title-wrap inline-flex items-center gap-2 font-semibold text-[13px] tracking-[0.01em] text-ink">
           <span>应用声音</span>
         </div>
@@ -569,7 +572,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             刷新会话
           </button>
         </div>
-      </LiquidSurface>
+      </header>
 
       <div className="audio-body relative flex flex-1 min-h-0 flex-col">
         {visibilityDrawerOpen && (
@@ -659,36 +662,26 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
 
       {visibleDevices.length > 0 && (
         <div
-          className="output-devices shrink-0 flex flex-wrap content-start gap-[5px] px-1 mb-2"
+          className="output-devices shrink-0 flex items-center gap-2 px-1 mb-1.5"
           role="group"
           aria-label="默认音频输出设备"
         >
-          {visibleDevices.map((dev) => (
-            <MixerPressButton
-              key={dev.id}
-              pressPose={buttonTap}
-              type="button"
-              className={`device-chip inline-flex min-w-0 max-w-full items-start gap-1.5 h-auto min-h-[26px] px-2.5 py-1 border-0 rounded-tile text-sm leading-tight text-left cursor-pointer transition-[background-color,color,box-shadow,transform] duration-[var(--dur-fast)] disabled:cursor-not-allowed ${
-                dev.isDefault
-                  ? 'active lg-glass-selected text-ink font-semibold'
-                  : 'lg-glass-chip text-ink-2 font-medium hover:enabled:text-ink'
-              }${switchingDeviceId === dev.id ? ' switching opacity-65 cursor-wait' : ''}`}
-              disabled={busy}
-              aria-pressed={Boolean(dev.isDefault)}
-              title={dev.isDefault ? `当前默认输出：${dev.name}` : `点击切换默认输出为：${dev.name}`}
-              onClick={() => void switchOutputDevice(dev)}
-            >
-              <i
-                className={`dev-dot flex-none mt-[5px] w-1.5 h-1.5 rounded-full ${
-                  dev.isDefault
-                    ? 'bg-accent opacity-100 shadow-[0_0_0_3px_var(--accent-weak)]'
-                    : 'bg-current opacity-45'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{tidyDeviceName(dev.name)}</span>
-            </MixerPressButton>
-          ))}
+          <span className="flex-none text-[11px] font-medium text-ink-3 whitespace-nowrap">输出设备</span>
+          <ThemedSelect
+            size="sm"
+            className={`min-w-0 flex-1${switchingDeviceId ? ' opacity-65' : ''}`}
+            ariaLabel="选择默认音频输出设备"
+            disabled={busy || Boolean(switchingDeviceId)}
+            value={visibleDevices.find((d) => d.isDefault)?.id ?? visibleDevices[0]?.id ?? ''}
+            options={visibleDevices.map((dev) => ({
+              value: dev.id,
+              label: tidyDeviceName(dev.name)
+            }))}
+            onChange={(nextId) => {
+              const target = visibleDevices.find((d) => d.id === String(nextId))
+              if (target) void switchOutputDevice(target)
+            }}
+          />
         </div>
       )}
 
@@ -800,113 +793,93 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         </LiquidSurface>
       ) : (
         <div
-          ref={soundListRef}
-          className={`sound-list scroll-y flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-0 pl-1 pr-2 pb-2 mb-0 border-y border-line rounded-none bg-transparent divide-line${
-            hasScrollTop ? ' has-scroll-top' : ''
-          }${hasScrollBottom ? ' has-scroll-bottom' : ''}`}
-          onScroll={syncSoundListScroll}
+          className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden"
+          onWheel={sessionPager.onWheel}
         >
-          {visibleSessions.map((session) => {
+          <div
+            ref={soundListRef}
+            className={`sound-list flex-1 min-h-0 overflow-hidden flex flex-col gap-0 px-0.5 mb-0 border-y border-line rounded-none bg-transparent divide-line${
+              hasScrollTop ? ' has-scroll-top' : ''
+            }${hasScrollBottom ? ' has-scroll-bottom' : ''}`}
+          >
+            {sessionPager.pageItems.map((session) => {
             const vol = displayedVolume(session)
             const isActive = Boolean(session.active && !session.muted)
             return (
               <div
                 key={session.id}
-                className={`sound-channel lg-glass-card my-0.5 shrink-0 flex flex-col gap-1.5 rounded-tile px-2.5 pt-[7px] pb-2 transition-colors duration-[var(--dur-fast)]${
+                className={`sound-channel lg-glass-card border-0 my-0.5 shrink-0 flex flex-col gap-1 rounded-tile px-2.5 py-1.5 transition-colors duration-[var(--dur-fast)]${
                   session.muted ? ' muted' : ''
                 }`}
               >
-                <div className="channel-top flex flex-col gap-1 min-w-0">
-                  <div className="channel-info flex items-center gap-2 min-w-0">
-                    <PulseStateDot
-                      active={isActive}
-                      pulseConfig={
-                        isActive && !reducedMotion
-                          ? { scale: [1, 1.35], opacity: [0.8, 1], duration: 1.6 }
-                          : null
-                      }
-                    />
-                    <strong
-                      className={`min-w-0 flex-1 text-[13px] font-medium truncate ${
-                        session.muted ? 'text-ink-2' : 'text-ink'
-                      }`}
-                      title={session.name}
-                    >
-                      {session.name}
-                    </strong>
-                    {session.muted && (
-                      <span className="mute-status flex-none text-ink-2 text-[11px] font-medium">
-                        静音
-                      </span>
-                    )}
-                    <MixerPressButton
-                      pressPose={buttonTap}
-                      type="button"
-                      className="mute flex-none h-[22px] px-2 border-0 rounded-[7px] bg-transparent text-ink-2 text-[11.5px] font-medium cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink disabled:opacity-55"
-                      disabled={busy}
-                      aria-pressed={session.muted}
-                      aria-label={`${session.muted ? '取消' : ''}静音${session.name}`}
-                      onClick={() => void updateSession(session, undefined, !session.muted)}
-                    >
-                      {session.muted ? '恢复' : '静音'}
-                    </MixerPressButton>
-                  </div>
+                <div className="channel-info flex items-center gap-2 min-w-0">
+                  <PulseStateDot
+                    active={isActive}
+                    pulseConfig={
+                      isActive && !reducedMotion
+                        ? { scale: [1, 1.35], opacity: [0.8, 1], duration: 1.6 }
+                        : null
+                    }
+                  />
+                  <strong
+                    className={`min-w-0 shrink text-[12.5px] font-medium truncate ${
+                      session.muted ? 'text-ink-2' : 'text-ink'
+                    }`}
+                    title={session.name}
+                  >
+                    {session.name}
+                  </strong>
                   <small
-                    className="device-name block min-w-0 pl-[14px] text-ink-2 text-[11.5px] leading-snug [overflow-wrap:anywhere]"
+                    className="device-name min-w-0 flex-1 truncate text-ink-3 text-[11px]"
                     title={session.deviceName}
                   >
-                    {tidyDeviceName(session.deviceName)}
+                    · {tidyDeviceName(session.deviceName)}
                   </small>
+                  <MixerPressButton
+                    pressPose={buttonTap}
+                    type="button"
+                    className="mute flex-none h-5 px-1.5 border-0 rounded-[6px] bg-transparent text-ink-2 text-[11px] font-medium cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink disabled:opacity-55"
+                    disabled={busy}
+                    aria-pressed={session.muted}
+                    aria-label={`${session.muted ? '取消' : ''}静音${session.name}`}
+                    onClick={() => void updateSession(session, undefined, !session.muted)}
+                  >
+                    {session.muted ? '恢复' : '静音'}
+                  </MixerPressButton>
                 </div>
-                <div
-                  className="volume-control grid grid-cols-[minmax(0,1fr)_38px] items-center gap-3"
-                  style={
-                    {
-                      '--volume-progress': `calc(7px + ${vol}% - ${(vol * 0.14).toFixed(2)}px)`,
-                      '--volume-fill': session.muted ? 'var(--text-3)' : 'var(--accent)'
-                    } as CSSProperties
-                  }
-                >
-                  <input
-                    className="volume-slider appearance-none block min-w-0 w-full h-[22px] m-0 px-0 py-[5px] border-0 bg-transparent cursor-pointer accent-[var(--accent)] disabled:cursor-wait disabled:opacity-55"
+                <div className="volume-control grid grid-cols-[minmax(0,1fr)_34px] items-center gap-2.5">
+                  <GlassRangeSlider
                     value={vol}
-                    disabled={exclusive}
-                    type="range"
                     min={0}
                     max={100}
                     step={1}
-                    aria-label={`${session.name}音量`}
-                    aria-valuetext={`${vol}%${session.muted ? '，已静音' : ''}`}
-                    onChange={(e) => draftVolumeValue(session.id, Number(e.target.value))}
-                    onPointerUp={(e) =>
-                      void updateSession(session, Number((e.target as HTMLInputElement).value))
-                    }
-                    onKeyUp={(e) => {
-                      if (
-                        e.key === 'ArrowLeft' ||
-                        e.key === 'ArrowRight' ||
-                        e.key === 'ArrowUp' ||
-                        e.key === 'ArrowDown' ||
-                        e.key === 'Home' ||
-                        e.key === 'End' ||
-                        e.key === 'PageUp' ||
-                        e.key === 'PageDown'
-                      ) {
-                        void updateSession(session, Number((e.target as HTMLInputElement).value))
-                      }
-                    }}
+                    disabled={exclusive}
+                    muted={session.muted}
+                    lensScale={0.78}
+                    ariaLabel={`${session.name}音量`}
+                    ariaValuetext={`${vol}%${session.muted ? '，已静音' : ''}`}
+                    onChange={(nextVol) => draftVolumeValue(session.id, nextVol)}
+                    onCommit={(nextVol) => void updateSession(session, nextVol)}
                   />
                   <output
-                    className="volume-readout flex shrink-0 items-baseline justify-end gap-px min-w-0 whitespace-nowrap text-ink-2 text-[11.5px] font-mono tabular-nums"
+                    className="volume-readout flex shrink-0 items-baseline justify-end gap-px min-w-0 whitespace-nowrap text-ink-2 text-[11px] font-mono tabular-nums"
                     aria-hidden="true"
                   >
-                    <b className="text-[11.5px] font-medium text-ink-2">{vol}</b>
-                    <span className="text-ink-2 text-[11px]">%</span>
+                    <b className="text-[11px] font-medium text-ink-2">{vol}</b>
+                    <span className="text-ink-2 text-[10px]">%</span>
                   </output>
                 </div>
               </div>
             )
           })}
+          </div>
+          <PagedStrip
+            page={sessionPager.page}
+            totalPages={sessionPager.totalPages}
+            totalItems={visibleSessions.length}
+            onPageChange={sessionPager.setPage}
+            ariaLabel="音频通道分页导航"
+          />
         </div>
       )}
 
@@ -932,7 +905,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       </form>
 
       {(notice || error || readError || warnings.length > 0) && (
-        <div className="mixer-feedback-stack shrink-0 flex flex-col gap-1 mt-1.5 px-1 pb-2 max-h-[64px] overflow-y-auto scroll-y">
+        <div className="mixer-feedback-stack shrink-0 flex flex-col gap-0.5 mt-1 px-1 max-h-[34px] overflow-hidden">
           {notice && (
             <p className="mixer-feedback text-[11px] text-ink-2 leading-[1.55] m-0" role="status">
               {notice}

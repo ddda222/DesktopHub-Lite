@@ -1,12 +1,13 @@
 /**
- * 主题清单的唯一来源：当前收口为单一干净浅色主题（Light），
- * 保留清晰的语义 token 与元数据接口，方便后续按需扩展新主题。
+ * 主题清单的唯一来源：
+ * - `light`：液态玻璃（官方 WebGL2 实时折射 + 桌面深浅自适应）
+ * - `dark`：极简石墨（纯色高对比哑光暗黑，关闭 WebGL2 与桌面抓帧，零额外 GPU 开销）
  */
-export const THEME_MODES = ['light'] as const
+export const THEME_MODES = ['light', 'dark'] as const
 
 export type ThemeMode = (typeof THEME_MODES)[number]
 
-export const BASE_THEME_MODES = ['light'] as const
+export const BASE_THEME_MODES = ['light', 'dark'] as const
 export type BaseThemeMode = (typeof BASE_THEME_MODES)[number]
 
 export const STYLE_THEME_MODES = [] as const
@@ -24,22 +25,24 @@ export interface ThemeMeta {
 }
 
 export const THEME_LABELS: Record<ThemeMode, string> = {
-  light: '浅色'
+  light: '液态玻璃',
+  dark: '极简石墨'
 }
 
 export const THEME_META: Record<ThemeMode, ThemeMeta> = {
-  light: { value: 'light', label: THEME_LABELS.light, row: 'base', category: 'base' }
+  light: { value: 'light', label: THEME_LABELS.light, row: 'base', category: 'base' },
+  dark: { value: 'dark', label: THEME_LABELS.dark, row: 'base', category: 'base' }
 }
 
-/** 当前仅保留单浅色主题，因此深色主题集合为空；后续扩展深色主题时只需在此登记。 */
-export const DARK_THEMES: ReadonlySet<ThemeMode> = new Set()
+/** 深色主题集合 */
+export const DARK_THEMES: ReadonlySet<ThemeMode> = new Set<ThemeMode>(['dark'])
 
 export function isThemeMode(value: string): value is ThemeMode {
   return (THEME_MODES as readonly string[]).includes(value)
 }
 
 export function isBaseThemeMode(theme: ThemeMode): theme is BaseThemeMode {
-  return theme === 'light'
+  return theme === 'light' || theme === 'dark'
 }
 
 export function isStyleThemeMode(_theme: ThemeMode): _theme is StyleThemeMode {
@@ -54,8 +57,14 @@ export function resolveActiveRowTheme(theme: ThemeMode, row: ThemeRow): ThemeMod
   return row === 'base' ? theme : null
 }
 
-/** 将历史多主题配置平滑归一化到单一浅色主题，确保旧配置与旧备份无痛兼容。 */
-export function normalizeThemeMode(_value: string | null | undefined): ThemeMode {
+/** 是否启用液态玻璃 WebGL2 与桌面抓帧（普通纯色主题返回 false）。 */
+export function isGlassThemeMode(theme: ThemeMode | string | null | undefined): boolean {
+  return normalizeThemeMode(theme) === 'light'
+}
+
+/** 将历史多主题配置平滑归一化：保留 dark/graphite -> 极简石墨，其余统一回退到液态玻璃。 */
+export function normalizeThemeMode(value: string | null | undefined): ThemeMode {
+  if (value === 'dark' || value === 'graphite') return 'dark'
   return 'light'
 }
 

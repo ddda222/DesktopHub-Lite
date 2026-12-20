@@ -10,8 +10,8 @@ export const SYSTEM_BAY_BAY_WIDTH = 135
 export const SYSTEM_BAY_DIVIDER_WIDTH = 1
 export const SYSTEM_BAY_WIDTH = SYSTEM_BAY_DIVIDER_WIDTH + SYSTEM_BAY_BAY_WIDTH
 
-/** 全主题紧凑工作台（A 档）：展开基准 556px（内壳 532px）；收起态按变体锁宽，standard 488px、特色带徽标/宽字体变体 <= 530px（均严格 <= 532px）。 */
-export const DESK_EXPANDED_BASE_WIDTH = 556
+/** 全主题紧凑工作台（A 档）：展开基准 528px（内壳 504px，约原版 90% 紧凑比例）。 */
+export const DESK_EXPANDED_BASE_WIDTH = 528
 export const DESK_SYSTEM_BAY_BAY_WIDTH = 89
 export const DESK_SYSTEM_BAY_WIDTH = SYSTEM_BAY_DIVIDER_WIDTH + DESK_SYSTEM_BAY_BAY_WIDTH
 export const DESK_SYSTEM_BAY_MAIN_LOCK = 398

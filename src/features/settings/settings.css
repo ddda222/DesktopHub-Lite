@@ -1,8 +1,8 @@
 /* 设置工作台：布局/颜色/间距已迁入组件 Tailwind 工具类，此处仅保留容器查询、滑块伪元素、子组件状态联动与动效关键帧 */
 .settings-ui {
-  /* 与全局暖中性主题一致的纯别名映射（不保留任何独立字面色值） */
+  /* 与画板 1:1 统一的双栏深度映射（侧边栏内凹 well-bg + 主区 surface） */
   --w-bg: var(--page-bg);
-  --w-sidebar: color-mix(in srgb, var(--well-bg) 55%, transparent);
+  --w-sidebar: var(--well-bg);
   --w-surface: var(--surface);
   --w-well: var(--well-bg);
   --w-hover: var(--hover);
@@ -35,6 +35,23 @@
 }
 .settings-ui .nav-item.is-active .nav-item-icon { opacity: 1; }
 .settings-ui .main-head h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--w-text); white-space: nowrap; }
+.settings-ui .lg-glass-card {
+  background: var(--surface-2);
+  border: 1px solid var(--w-line);
+  border-radius: 12px;
+  box-shadow: var(--card-shadow);
+}
+:root[data-theme='dark'] .settings-ui .main {
+  background-image: radial-gradient(72% 30% at 50% 0%, rgba(255, 255, 255, 0.032) 0%, transparent 100%);
+}
+:root[data-theme='dark'] .settings-ui .lg-glass-card {
+  background-image: none;
+}
+:root[data-theme='dark'] .settings-ui .nav-item.is-active {
+  background: var(--surface-3);
+  color: var(--w-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
 .settings-ui .embedded-module .panel,
 .settings-ui .embedded-module-wrap .panel { padding: 0; }
 
@@ -65,17 +82,21 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 28px;
-  padding: 4px 12px;
-  border: 1px solid var(--w-line-strong);
-  border-radius: var(--r-chip, 10px);
-  background: var(--w-surface);
+  min-height: 26px;
+  padding: 4px 11px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  background: var(--glass-chip-bg);
   color: var(--w-text);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 1.3;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.settings-ui .btn-motion-stateful:hover:enabled {
+  background: var(--glass-chip-hover-bg);
+  border-color: var(--w-line-strong);
 }
 .settings-ui .btn-primary,
 .settings-ui .btn-accent {
@@ -121,19 +142,19 @@
 .settings-ui[data-input-modality='pointer'] :is(button, input, select, summary):focus-visible { outline: none; box-shadow: none; }
 .settings-ui[data-input-modality='keyboard'] :is(button, input, select, summary):focus-visible { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
 
-/* 开关伪元素点击热区与 :has 联动 */
+/* 开关伪元素点击热区与 :has 联动（与画板 32×18 无边框轨道 + 14px 滑块统一） */
 .settings-ui .switch,
 .settings-ui .motion-switch.switch {
   position: relative;
   flex: none;
   width: 32px;
   height: 18px;
-  border: 1px solid var(--w-line-strong);
+  border: 0;
   border-radius: 999px;
-  background: var(--w-well);
+  background: var(--capsule-track, var(--w-well));
   padding: 0;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease);
 }
 .settings-ui .switch::after,
 .settings-ui .motion-switch.switch::after { content: ''; position: absolute; inset: -6px 0; }
@@ -142,42 +163,42 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--w-text-2);
   transition: background var(--dur-fast) var(--ease);
 }
 .settings-ui .switch.is-on,
-.settings-ui .motion-switch.switch.is-on { background: var(--w-accent); border-color: transparent; }
+.settings-ui .motion-switch.switch.is-on { background: var(--w-accent); }
 .settings-ui .switch.is-on .switch-knob,
 .settings-ui .motion-switch.switch.is-on .switch-knob { left: 16px; background: var(--w-accent-text); }
 .settings-ui .switch-row { cursor: pointer; }
 .settings-ui .switch-row:has(input:focus-visible) .switch { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
 .settings-ui .switch-row:has(input:disabled) .switch { opacity: 0.5; cursor: not-allowed; }
 
-/* 分段器与 GSAP Flip 滑块联动：白胶囊选中态 + 暖灰凹槽 */
+/* 分段器与 GSAP Flip 滑块联动（与画板全圆角药丸凹槽 1:1 统一） */
 .settings-ui .seg {
   position: relative;
   display: inline-flex;
   align-items: center;
   max-width: 100%;
   flex: none;
-  gap: 4px;
-  padding: 4px;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--w-line);
-  border-radius: var(--r-chip, 10px);
+  border-radius: 999px;
   background: var(--w-well);
+  box-shadow: none;
 }
 .settings-ui .seg-wrap { flex-wrap: wrap; }
 .settings-ui .seg-thumb {
   position: absolute;
   inset: 0;
   z-index: 0;
-  border-radius: calc(var(--r-chip, 10px) - 4px);
+  border-radius: 999px;
   background: var(--glass-selected-bg, #ffffff);
-  box-shadow: var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1)),
-    0 0 0 1px var(--glass-selected-border, rgba(20, 20, 22, 0.1));
+  box-shadow: var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1));
   pointer-events: none;
 }
 .settings-ui .seg-item {
@@ -186,10 +207,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: calc(var(--r-chip, 10px) - 4px);
-  font-size: 12px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--w-text-2);
   white-space: nowrap;
@@ -202,8 +223,7 @@
   background: var(--glass-selected-bg, #ffffff);
   color: var(--w-text);
   font-weight: 600;
-  box-shadow: var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1)),
-    0 0 0 1px var(--glass-selected-border, rgba(20, 20, 22, 0.1));
+  box-shadow: var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1));
 }
 .settings-ui .seg.has-thumb .seg-item.is-on { background: transparent; color: var(--w-text); box-shadow: none; }
 .settings-ui .seg-item:has(input:focus-visible) { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
@@ -281,18 +301,21 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
+  min-width: 24px;
   height: 22px;
-  padding: 0 6px;
+  padding: 0 7px;
   border: 1px solid var(--w-line-strong);
-  border-radius: var(--glass-radius-tag, 6px);
-  background: var(--glass-selected-bg, #ffffff);
+  border-radius: 6px;
+  background: var(--glass-chip-bg, #ffffff);
   color: var(--w-text);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+:root[data-theme='dark'] .settings-ui .keycap {
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .settings-ui .keycap.is-live { background: var(--w-accent); color: var(--w-accent-text); border-color: transparent; }
 .settings-ui .listen-placeholder { font-size: 12px; color: var(--w-text-3); }

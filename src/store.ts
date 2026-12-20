@@ -6,7 +6,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
-import { normalizeThemeMode } from '@/lib/themes'
+import { isDarkThemeMode, isGlassThemeMode, normalizeThemeMode } from '@/lib/themes'
 import { setActiveThemeMode } from '@/lib/themeMotion'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavLayouts'
@@ -487,14 +487,19 @@ function syncDomAttributes(): void {
   if (typeof document === 'undefined') return
   const s = getState()
   const root = document.documentElement
-  root.dataset.theme = 'light'
+  const theme = normalizeThemeMode(s.settings.theme)
+  root.dataset.theme = theme
+  if (!isGlassThemeMode(theme)) {
+    delete root.dataset.desktopTone
+    delete root.dataset.desktopTargetTone
+  }
   root.dataset.reducedMotion = s.ui.islandReducedMotion || systemPrefersReducedMotion() ? '1' : '0'
   root.dataset.motion = normalizeMotionMode(s.ui.islandAppearance.motion)
-  setActiveThemeMode('light')
+  setActiveThemeMode(theme)
 }
 
 export function isDarkTheme(): boolean {
-  return false
+  return isDarkThemeMode(normalizeThemeMode(getState().settings.theme))
 }
 
 /* ---------- 数据同步内部函数 ---------- */
@@ -1711,15 +1716,20 @@ export async function deleteTranslationSecret(): Promise<void> {
 
 /* ---------- 主题、动效与灵动岛形态 ---------- */
 
-export function setTheme(_theme: HubSettings['theme']): void {
-  const normalized = normalizeThemeMode('light')
+export function setTheme(theme: HubSettings['theme']): void {
+  const normalized = normalizeThemeMode(theme)
+  const prevTheme = normalizeThemeMode(getState().settings.theme)
   setState((prev) => ({ settings: { ...prev.settings, theme: normalized } }))
   syncDomAttributes()
   const reqId = ++latestThemeReq
   pendingThemeOps++
   void requestTheme(normalized)
     .catch((error) => {
-      if (reqId === latestThemeReq) pushToast(String(error), 'error')
+      if (reqId === latestThemeReq) {
+        setState((prev) => ({ settings: { ...prev.settings, theme: prevTheme } }))
+        syncDomAttributes()
+        pushToast(String(error), 'error')
+      }
     })
     .finally(() => {
       pendingThemeOps--

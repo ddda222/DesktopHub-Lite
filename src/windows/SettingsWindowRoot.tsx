@@ -28,7 +28,7 @@ export function SettingsWindowRoot() {
   return (
     <HubMotionConfig>
       <div className="settings-root relative w-screen h-screen overflow-hidden bg-transparent text-ink">
-        <LiquidAmbientBackdrop />
+        <LiquidAmbientBackdrop inset={14} radius={20} />
         <div className="relative z-10 w-full h-full">
           <SettingsWindow standalone />
         </div>

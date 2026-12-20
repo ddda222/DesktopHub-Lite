@@ -1,0 +1,316 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E08 Sticky Notes (轻便签) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#18181c',
+        'on-shell': '#ededf0',
+        'well': '#141418',
+        'on-well': '#ededf0',
+        'surface': '#212126',
+        'on-surface': '#ededf0',
+        'chip': '#27272d',
+        'on-chip': '#ededf0',
+        'hover': '#2f2f36',
+        'on-hover': '#ededf0',
+        'selected': '#34343c',
+        'on-selected': '#ededf0',
+        'primary': '#d4d4d8',
+        'on-primary': '#141417',
+        'primary-hover': '#e4e4e7',
+        'secondary': '#9d9da7',
+        'tertiary': '#6e6e78',
+        'wallpaper': '#0d0e12',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    body { font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif; }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-wallpaper text-on-shell antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] w-full flex items-center justify-center p-6" style="background: radial-gradient(circle at 22% 24%, #1d2029 0%, #101116 48%, #090a0d 100%);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="pointer-events-none fixed inset-0 opacity-60" style="background: radial-gradient(ellipse 55% 40% at 75% 20%, rgba(251, 191, 36, 0.15) 0%, transparent 70%), radial-gradient(ellipse 50% 45% at 25% 80%, rgba(251, 146, 60, 0.11) 0%, transparent 70%); filter: blur(36px);"></div>
+
+    <!-- Fixed 528x396px Dynamic Island Floating Popover -->
+    <main aria-label="DesktopHub Lite — 轻便签" class="relative z-10 w-[528px] h-[396px] rounded-shell bg-shell/95 backdrop-blur-xl border border-white/[0.08] px-shell-x py-shell-y flex flex-col justify-between overflow-hidden shadow-[0_28px_70px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.1)]" style="background-image: radial-gradient(ellipse 78% 42% at 50% 0%, rgba(251, 191, 36, 0.11) 0%, rgba(251, 146, 60, 0.04) 48%, transparent 75%);">
+
+      <!-- Top Navigation Bar (32px height, 8 tabs + settings gear) -->
+      <header class="flex items-center justify-between gap-2 h-8 shrink-0">
+        <nav data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" aria-label="DesktopHub 模块导航" class="flex-1 min-w-0">
+          <div role="tablist" class="flex items-center justify-between h-8 px-1 rounded-full bg-well/90 border border-white/[0.065] shadow-[inset_0_1px_2.5px_rgba(0,0,0,0.42)]">
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">应用</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">剪贴板</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">翻译</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">中转</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">音频</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">控制台</span></button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">分流</span></button>
+            <button role="tab" type="button" aria-selected="true" class="px-2.5 py-1 rounded-full bg-selected text-on-selected border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">便签</span></button>
+          </div>
+        </nav>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="设置" class="inline-flex items-center justify-center w-8 h-8 shrink-0 rounded-full bg-chip hover:bg-hover text-secondary hover:text-on-hover border border-white/[0.065] transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">settings</span>
+        </button>
+      </header>
+
+      <!-- Main Sticky Notes Content: Compact Lively Task List + Color Tags -->
+      <section class="flex-1 flex flex-col gap-2 py-2 min-h-0 overflow-hidden">
+
+        <!-- 1. Top Bar: [待办 | 归档] Toggle + Quick-Add Input + "贴到桌面" Pin -->
+        <div class="flex items-center gap-1.5 h-7 shrink-0">
+          <div data-component-id="tabs-with-icon" data-component-type="tabs" data-component-variant="with-icon" class="shrink-0">
+            <div role="tablist" aria-label="便签视图" class="inline-flex items-center p-0.5 rounded-full bg-well border border-white/[0.065]">
+              <button role="tab" type="button" aria-selected="true" class="px-2.5 py-0.5 rounded-full bg-selected text-on-selected font-label text-label-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">待办</span></button>
+              <button role="tab" type="button" aria-selected="false" class="px-2.5 py-0.5 rounded-full text-secondary hover:text-on-shell font-label text-label-sm transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span data-design-text-token="label-sm">归档</span></button>
+            </div>
+          </div>
+
+          <input type="text" placeholder="输入待办，回车添加…" aria-label="输入待办事项" class="flex-1 min-w-0 h-7 px-2.5 rounded bg-well border border-white/[0.065] shadow-[inset_0_1px_2.5px_rgba(0,0,0,0.38)] text-on-well placeholder:text-secondary font-body text-body-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+
+          <button data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-chip hover:bg-hover text-on-chip border border-white/[0.065] font-label text-label-sm shrink-0 transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span class="material-symbols-outlined text-[13px] text-amber" aria-hidden="true">push_pin</span>
+            <span data-design-text-token="label-sm">贴到桌面</span>
+          </button>
+        </div>
+
+        <!-- 2. Main Area: 6 Sleek Compact 38px Checklist Rows -->
+        <div class="flex-1 flex flex-col justify-between gap-1.5 min-h-0 overflow-hidden">
+
+          <!-- Row 1: Warm Amber "UI" -->
+          <div data-task-row class="group flex-1 px-2.5 rounded bg-surface hover:bg-hover border border-white/[0.07] flex items-center justify-between gap-2 transition-colors duration-state-change">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <button type="button" data-task-toggle aria-pressed="false" aria-label="标记完成" class="w-4 h-4 rounded-xs border border-white/25 hover:border-amber flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"></button>
+              <span data-task-text class="font-body text-body-sm text-on-surface truncate" data-design-text-token="body-sm">检查 8 个面板零滚动条与交互细节</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-state-change">
+                <button type="button" aria-label="置顶" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">push_pin</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">delete</span></button>
+              </div>
+              <span class="inline-flex items-center gap-1.5 h-5 px-2 rounded-full bg-well border border-white/[0.065] font-label text-label-sm text-secondary">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber" aria-hidden="true"></span>
+                <span data-design-text-token="label-sm">UI</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Row 2: Mint "发布" -->
+          <div data-task-row class="group flex-1 px-2.5 rounded bg-surface hover:bg-hover border border-white/[0.07] flex items-center justify-between gap-2 transition-colors duration-state-change">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <button type="button" data-task-toggle aria-pressed="false" aria-label="标记完成" class="w-4 h-4 rounded-xs border border-white/25 hover:border-emerald flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"></button>
+              <span data-task-text class="font-body text-body-sm text-on-surface truncate" data-design-text-token="body-sm">核对垫江县方案页码并导出终稿</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-state-change">
+                <button type="button" aria-label="置顶" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">push_pin</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">delete</span></button>
+              </div>
+              <span class="inline-flex items-center gap-1.5 h-5 px-2 rounded-full bg-well border border-white/[0.065] font-label text-label-sm text-secondary">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald" aria-hidden="true"></span>
+                <span data-design-text-token="label-sm">发布</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Row 3: Violet "网络" -->
+          <div data-task-row class="group flex-1 px-2.5 rounded bg-surface hover:bg-hover border border-white/[0.07] flex items-center justify-between gap-2 transition-colors duration-state-change">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <button type="button" data-task-toggle aria-pressed="false" aria-label="标记完成" class="w-4 h-4 rounded-xs border border-white/25 hover:border-violet flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"></button>
+              <span data-task-text class="font-body text-body-sm text-on-surface truncate" data-design-text-token="body-sm">修复耳机热插拔自动切换默认设备</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-state-change">
+                <button type="button" aria-label="置顶" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">push_pin</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">delete</span></button>
+              </div>
+              <span class="inline-flex items-center gap-1.5 h-5 px-2 rounded-full bg-well border border-white/[0.065] font-label text-label-sm text-secondary">
+                <span class="w-1.5 h-1.5 rounded-full bg-violet" aria-hidden="true"></span>
+                <span data-design-text-token="label-sm">网络</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Row 4: Sky "文档" -->
+          <div data-task-row class="group flex-1 px-2.5 rounded bg-surface hover:bg-hover border border-white/[0.07] flex items-center justify-between gap-2 transition-colors duration-state-change">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <button type="button" data-task-toggle aria-pressed="false" aria-label="标记完成" class="w-4 h-4 rounded-xs border border-white/25 hover:border-accent flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"></button>
+              <span data-task-text class="font-body text-body-sm text-on-surface truncate" data-design-text-token="body-sm">为剪贴板预览区增加代码语法高亮</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-state-change">
+                <button type="button" aria-label="置顶" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">push_pin</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">delete</span></button>
+              </div>
+              <span class="inline-flex items-center gap-1.5 h-5 px-2 rounded-full bg-well border border-white/[0.065] font-label text-label-sm text-secondary">
+                <span class="w-1.5 h-1.5 rounded-full bg-accent" aria-hidden="true"></span>
+                <span data-design-text-token="label-sm">文档</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Row 5: Violet "网络" (Done) -->
+          <div data-task-row class="group flex-1 px-2.5 rounded bg-surface/65 hover:bg-hover border border-white/[0.06] flex items-center justify-between gap-2 transition-colors duration-state-change">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <button type="button" data-task-toggle aria-pressed="true" aria-label="取消完成" class="w-4 h-4 rounded-xs bg-violet border border-violet flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[11px] text-on-violet" aria-hidden="true">check</span></button>
+              <span data-task-text class="font-body text-body-sm text-secondary line-through truncate" data-design-text-token="body-sm">同步 FlClash 节点延迟测速规则</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-state-change">
+                <button type="button" aria-label="置顶" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">push_pin</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">delete</span></button>
+              </div>
+              <span class="inline-flex items-center gap-1.5 h-5 px-2 rounded-full bg-well border border-white/[0.065] font-label text-label-sm text-secondary">
+                <span class="w-1.5 h-1.5 rounded-full bg-violet" aria-hidden="true"></span>
+                <span data-design-text-token="label-sm">网络</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Row 6: Mint "发布" (Done) -->
+          <div data-task-row class="group flex-1 px-2.5 rounded bg-surface/65 hover:bg-hover border border-white/[0.06] flex items-center justify-between gap-2 transition-colors duration-state-change">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <button type="button" data-task-toggle aria-pressed="true" aria-label="取消完成" class="w-4 h-4 rounded-xs bg-emerald border border-emerald flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[11px] text-on-emerald" aria-hidden="true">check</span></button>
+              <span data-task-text class="font-body text-body-sm text-secondary line-through truncate" data-design-text-token="body-sm">打包 DesktopHub v0.1.4 测试版</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-state-change">
+                <button type="button" aria-label="置顶" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">push_pin</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 inline-flex items-center justify-center rounded-xs text-secondary hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">delete</span></button>
+              </div>
+              <span class="inline-flex items-center gap-1.5 h-5 px-2 rounded-full bg-well border border-white/[0.065] font-label text-label-sm text-secondary">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald" aria-hidden="true"></span>
+                <span data-design-text-token="label-sm">发布</span>
+              </span>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- 3. Bottom: Counter + Minimal Pill-Dot Pagination Strip -->
+      <footer class="relative h-4 flex items-center justify-between shrink-0">
+        <span id="remaining-count" class="font-body text-body-sm text-secondary tabular-nums" data-design-text-token="body-sm">剩余 4 项 · 已完成 2 项</span>
+        <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5" aria-label="分页指示器">
+          <span class="w-4 h-1 rounded-full bg-amber"></span>
+          <span class="w-1 h-1 rounded-full bg-white/20"></span>
+        </div>
+        <span class="font-mono text-mono-xs text-secondary tabular-nums" data-design-text-token="mono-xs">1 / 2</span>
+      </footer>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const rows = document.querySelectorAll('[data-task-row]');
+      const counter = document.getElementById('remaining-count');
+      function updateCount() {
+        const remaining = document.querySelectorAll('[data-task-toggle][aria-pressed="false"]').length;
+        const done = document.querySelectorAll('[data-task-toggle][aria-pressed="true"]').length;
+        counter.textContent = `剩余 ${remaining} 项 · 已完成 ${done} 项`;
+      }
+      rows.forEach((row) => {
+        const btn = row.querySelector('[data-task-toggle]');
+        const text = row.querySelector('[data-task-text]');
+        btn.addEventListener('click', () => {
+          const done = btn.getAttribute('aria-pressed') === 'true';
+          const next = !done;
+          btn.setAttribute('aria-pressed', String(next));
+          if (next) {
+            btn.className = 'w-4 h-4 rounded-xs bg-amber border border-amber flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+            btn.innerHTML = '<span class="material-symbols-outlined text-[11px] text-on-amber" aria-hidden="true">check</span>';
+            text.classList.remove('text-on-surface');
+            text.classList.add('text-secondary', 'line-through');
+          } else {
+            btn.className = 'w-4 h-4 rounded-xs border border-white/25 hover:border-amber flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+            btn.innerHTML = '';
+            text.classList.remove('text-secondary', 'line-through');
+            text.classList.add('text-on-surface');
+          }
+          updateCount();
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

@@ -218,7 +218,8 @@ pub fn resolve_free_bar_position_with_span(
     }
 }
 
-/// 兼容旧签名的自由位置结算入口（以整窗范围作为可见轮廓，用于原生拖动松手结算及旧单测）。
+/// 兼容旧签名的自由位置结算入口（仅单测使用，以整窗范围作为可见轮廓）。
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_free_bar_position(
     raw_x: i32,

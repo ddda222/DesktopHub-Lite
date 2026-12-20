@@ -16,6 +16,7 @@ import {
 } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import { useGsapPress, useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -196,6 +197,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
       return item.messages.some((msg) => msg.content.toLowerCase().includes(q))
     })
   }, [historyItems, historyFilter, historyQuery])
+
+  const historyPager = usePagedItems(
+    filteredHistoryItems,
+    standalone ? 6 : 3,
+    `${historyFilter}::${historyQuery.trim()}`
+  )
 
   const detailHistoryItem = useMemo<TranslationHistoryItem | null>(() => {
     if (!detailHistoryId) return null
@@ -492,13 +499,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
       onKeyDown={onPanelKeydown}
     >
       <header
-        className={`head lg-glass-panel relative overflow-hidden flex-none flex items-center justify-between gap-2 min-h-[28px] rounded-card ${
-          standalone ? 'px-3 py-2' : 'px-2.5 py-1.5 mb-1'
+        className={`head relative flex-none flex items-center justify-between gap-2 min-h-[28px] ${
+          standalone ? 'px-1 py-1' : 'px-0.5 py-0.5 mb-1'
         }`}
       >
         <div className="head-left flex-1 flex items-center gap-4 min-w-0">
           <div
-            className="mode-switch lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5"
+            className="mode-switch lg-glass-trough inline-flex items-center gap-0.5 rounded-tile p-0.5"
             role="tablist"
             aria-label="翻译与快问模式切换"
           >
@@ -818,61 +825,73 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     )}
                   </div>
                 ) : (
-                  <div className="history-list scroll-y flex-1 flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5">
-                    {filteredHistoryItems.map((item) => (
-                      <article
-                        key={item.id}
-                        className="row history-item lg-glass-card group flex flex-col gap-[3px] py-[11px] pr-3 pl-3.5 rounded-card cursor-pointer transition-[background-color,box-shadow] duration-150 hover:bg-white/80 hover:shadow-[var(--tile-hover-shadow)]"
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`${item.mode === 'ask' ? '快问记录' : '翻译记录'}：${item.title}`}
-                        onClick={() => onSelectHistoryItem(item)}
-                        onKeyDown={(e) => {
-                          if (e.target !== e.currentTarget) return
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            onSelectHistoryItem(item)
-                          }
-                        }}
-                      >
-                        <div className="history-item-head flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`history-mode-tag flex-none inline-flex items-center px-[5px] py-px rounded-[5px] text-[10px] font-semibold leading-[1.4] ${
-                              item.mode === 'ask'
-                                ? 'is-ask bg-success-weak text-success'
-                                : 'is-translate lg-glass-chip text-ink-2'
-                            }`}
-                          >
-                            {item.mode === 'ask' ? `快问 · ${askTurnCount(item)}轮` : '翻译'}
-                          </span>
-                          <strong className="history-item-title flex-1 min-w-0 truncate text-[12.5px] font-medium text-ink">
-                            {item.title}
-                          </strong>
-                          <span
-                            className="history-item-time flex-none text-[11px] text-ink-3 tabular-nums"
-                            title={formatExactTime(item.updatedAt)}
-                          >
-                            {formatRelativeTime(item.updatedAt)}
-                          </span>
-                          <button
-                            type="button"
-                            className="icon-btn history-item-del flex-none w-[22px] h-[22px] grid place-items-center rounded-chip text-ink-2 opacity-70 group-hover:opacity-100 transition-[opacity,background-color,color] duration-[var(--dur-fast)] hover:text-danger hover:bg-danger-weak"
-                            title="删除"
-                            aria-label="删除该条记录"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void onDeleteHistoryEntry(item.id)
-                            }}
-                            onKeyDown={(e) => e.stopPropagation()}
-                          >
-                            <Icon name="trash" size={12} />
-                          </button>
-                        </div>
-                        <p className="history-item-preview m-0 text-ink-3 text-[11px] leading-[1.45] line-clamp-2 [overflow-wrap:anywhere]">
-                          {summarizePreview(item.resultText)}
-                        </p>
-                      </article>
-                    ))}
+                  <div
+                    className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
+                    onWheel={historyPager.onWheel}
+                  >
+                    <div className="history-list flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden pr-0.5">
+                      {historyPager.pageItems.map((item) => (
+                        <article
+                          key={item.id}
+                          className="row history-item lg-glass-card group flex flex-col gap-[3px] py-2 pr-2.5 pl-3 rounded-card cursor-pointer transition-[background-color,box-shadow] duration-150 hover:bg-[var(--glass-chip-hover-bg)] hover:shadow-[var(--tile-hover-shadow)]"
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`${item.mode === 'ask' ? '快问记录' : '翻译记录'}：${item.title}`}
+                          onClick={() => onSelectHistoryItem(item)}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              onSelectHistoryItem(item)
+                            }
+                          }}
+                        >
+                          <div className="history-item-head flex items-center gap-1.5 min-w-0">
+                            <span
+                              className={`history-mode-tag flex-none inline-flex items-center px-[5px] py-px rounded-[5px] text-[10px] font-semibold leading-[1.4] ${
+                                item.mode === 'ask'
+                                  ? 'is-ask bg-success-weak text-success'
+                                  : 'is-translate lg-glass-chip text-ink-2'
+                              }`}
+                            >
+                              {item.mode === 'ask' ? `快问 · ${askTurnCount(item)}轮` : '翻译'}
+                            </span>
+                            <strong className="history-item-title flex-1 min-w-0 truncate text-[12.5px] font-medium text-ink">
+                              {item.title}
+                            </strong>
+                            <span
+                              className="history-item-time flex-none text-[11px] text-ink-3 tabular-nums"
+                              title={formatExactTime(item.updatedAt)}
+                            >
+                              {formatRelativeTime(item.updatedAt)}
+                            </span>
+                            <button
+                              type="button"
+                              className="icon-btn history-item-del flex-none w-[22px] h-[22px] grid place-items-center rounded-chip text-ink-2 opacity-70 group-hover:opacity-100 transition-[opacity,background-color,color] duration-[var(--dur-fast)] hover:text-danger hover:bg-danger-weak"
+                              title="删除"
+                              aria-label="删除该条记录"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void onDeleteHistoryEntry(item.id)
+                              }}
+                              onKeyDown={(e) => e.stopPropagation()}
+                            >
+                              <Icon name="trash" size={12} />
+                            </button>
+                          </div>
+                          <p className="history-item-preview m-0 text-ink-3 text-[11px] leading-[1.45] line-clamp-2 [overflow-wrap:anywhere]">
+                            {summarizePreview(item.resultText)}
+                          </p>
+                        </article>
+                      ))}
+                    </div>
+                    <PagedStrip
+                      page={historyPager.page}
+                      totalPages={historyPager.totalPages}
+                      totalItems={filteredHistoryItems.length}
+                      onPageChange={historyPager.setPage}
+                      ariaLabel="历史记录分页导航"
+                    />
                   </div>
                 )}
               </>
@@ -881,8 +900,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         ) : !isAskMode ? (
           <div
             key="translate-view"
-            className={`content translate-content flex-1 grid gap-2.5 min-h-0 overflow-hidden grid-rows-[auto_minmax(0,1fr)_auto] ${
-              standalone ? 'px-4 py-3' : 'pt-2.5 pb-2.5'
+            className={`content translate-content flex-1 grid gap-2 min-h-0 h-full overflow-hidden grid-rows-[auto_minmax(0,1fr)_auto] ${
+              standalone ? 'px-4 py-3' : 'pt-2 pb-1.5'
             } ${status !== 'idle' ? 'has-result grid-cols-2' : 'grid-cols-1'}`}
           >
             <div className="top-bar col-span-full row-start-1 flex items-center justify-between gap-2.5 min-h-[30px] min-w-0">
@@ -930,14 +949,14 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             </div>
 
             {/* 原文输入 */}
-            <div className="source lg-glass-input col-start-1 row-start-2 flex flex-col gap-1.5 min-w-0 min-h-[120px] px-3 py-2.5 rounded-card">
+            <div className="source lg-glass-input col-start-1 row-start-2 flex flex-col gap-1 min-w-0 min-h-0 h-full overflow-hidden px-3 py-2 rounded-card">
               <span className="tr-label flex items-center gap-1.5 m-0 text-ink-3 text-[11px] font-semibold tracking-[0.02em] leading-[1.2]">
                 原文
               </span>
-              <div className="field relative flex-1 flex flex-col">
+              <div className="field relative flex-1 min-h-0 flex flex-col">
                 <textarea
                   ref={sourceTextareaRef}
-                  className="textarea flex-1 block w-full min-h-[84px] pt-2 px-2.5 pb-6 border-0 rounded-chip bg-transparent shadow-none text-ink font-sans text-[12.4px] leading-[1.6] resize-none placeholder:text-ink-3 transition-shadow duration-150"
+                  className="textarea flex-1 block w-full min-h-0 h-full pt-1.5 px-2 pb-5 border-0 rounded-chip bg-transparent shadow-none text-ink font-sans text-[12.4px] leading-[1.55] resize-none placeholder:text-ink-3 transition-shadow duration-150"
                   value={source}
                   rows={3}
                   placeholder="输入"

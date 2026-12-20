@@ -14,6 +14,7 @@ import {
 import { setIslandPageStatus } from '../island/pageStatus'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
+import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import ThemedSelect from '@/components/ThemedSelect'
 import {
   animateFlipFromState,
@@ -88,7 +89,8 @@ function PressButton({ pressPose, children, ...rest }: PressButtonProps) {
   )
 }
 
-const CLIP_PAGE_SIZE = 20
+const CLIP_PAGE_SIZE = 4
+const SNIPPET_PAGE_SIZE = 4
 
 const variablePresets = [
   { token: '{{date}}', label: '日期', title: '插入当前日期（YYYY-MM-DD）' },
@@ -253,42 +255,29 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     [snippetGroups]
   )
 
-  // 分页加载
-  const [visibleCount, setVisibleCount] = useState(CLIP_PAGE_SIZE)
-  const pagedClips = useMemo(
-    () => filteredClips.slice(0, visibleCount),
-    [filteredClips, visibleCount]
+  // 固定高度零滚动条分页（每页 5 条，支持滚轮翻页与 PageDown）
+  const clipPager = usePagedItems(
+    filteredClips,
+    CLIP_PAGE_SIZE,
+    `${query}::${group}::${favoritesOnly}`
   )
-  const hasMoreClips = visibleCount < filteredClips.length
+  const pagedClips = clipPager.pageItems
+  const loadMoreClips = clipPager.nextPage
 
-  const loadMoreClips = useCallback(() => {
-    setVisibleCount((prev) =>
-      prev < filteredClips.length ? Math.min(filteredClips.length, prev + CLIP_PAGE_SIZE) : prev
-    )
-  }, [filteredClips.length])
+  const snippetPager = usePagedItems(
+    filteredSnippets,
+    SNIPPET_PAGE_SIZE,
+    `${snippetQuery}::${snippetGroup}`
+  )
 
-  const onListScroll = useCallback(() => {
-    const el = listRef.current
-    if (!el || !hasMoreClips) return
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
-      loadMoreClips()
+  useEffect(() => {
+    if (!isHistoryView || !pagedClips.length) return
+    if (activeIndex >= pagedClips.length) {
+      useHubStore.setState((prev) => ({
+        ui: { ...prev.ui, activeIndex: Math.max(0, pagedClips.length - 1) }
+      }))
     }
-  }, [hasMoreClips, loadMoreClips])
-
-  useEffect(() => {
-    setVisibleCount(CLIP_PAGE_SIZE)
-    listRef.current?.scrollTo({ top: 0 })
-  }, [query, group, favoritesOnly])
-
-  useEffect(() => {
-    if (!isHistoryView || !filteredClips.length) return
-    const target = Math.max(0, activeIndex) + 1
-    setVisibleCount((prev) =>
-      target > prev
-        ? Math.min(filteredClips.length, Math.ceil(target / CLIP_PAGE_SIZE) * CLIP_PAGE_SIZE)
-        : prev
-    )
-  }, [activeIndex, isHistoryView, filteredClips.length])
+  }, [activeIndex, isHistoryView, pagedClips.length])
 
   useEffect(() => {
     if (!isHistoryView || (panel && panel !== 'clipboard')) return
@@ -1359,7 +1348,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       {showingList && (
         <div ref={modeBarRef} className="flex flex-none items-center">
           <div
-            className="lg-glass-chip relative inline-flex items-center gap-0.5 rounded-tile p-0.5"
+            className="lg-glass-trough relative inline-flex items-center gap-0.5 rounded-tile p-0.5"
             role="tablist"
             aria-label="剪贴板功能切换"
           >
@@ -1402,7 +1391,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       {/* 搜索与主动作栏 */}
       {showingList && (
         <div className="flex flex-none items-center gap-2 min-w-0">
-          <div className="min-w-0 flex-1 lg-glass-input flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-chip">
+          <div className="min-w-0 flex-1 lg-glass-trough flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-chip">
             <Icon className="shrink-0 text-ink-3" name="search" size={14} />
             <input
               ref={searchRef}
@@ -1954,13 +1943,16 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
               {filteredClips.length > 0 ? (
                 <div
-                  ref={listRef}
-                  className="clip-list scroll-y min-h-0 flex-1 overflow-y-auto flex flex-col"
-                  role="group"
-                  aria-label="剪贴板记录"
-                  onScroll={onListScroll}
+                  className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
+                  onWheel={clipPager.onWheel}
                 >
-                  {pagedClips.map((clip, localIdx) => {
+                  <div
+                    ref={listRef}
+                    className="clip-list min-h-0 flex-1 overflow-hidden flex flex-col gap-0.5"
+                    role="group"
+                    aria-label="剪贴板记录"
+                  >
+                    {pagedClips.map((clip, localIdx) => {
                     const kindInfo = inspectClipKind(clip)
                     const summary = clipSummary(clip)
                     const isActive = localIdx === activeIndex
@@ -2137,6 +2129,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                       </div>
                     )
                   })}
+                  </div>
+                  <PagedStrip
+                    page={clipPager.page}
+                    totalPages={clipPager.totalPages}
+                    totalItems={filteredClips.length}
+                    onPageChange={clipPager.setPage}
+                    ariaLabel="剪贴板分页导航"
+                  />
                 </div>
               ) : (
                 <div className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">
@@ -2176,7 +2176,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-2">类型</span>
               <div
-                className="lg-glass-chip inline-flex items-center gap-1 p-0.5 rounded-chip"
+                className="lg-glass-trough inline-flex items-center gap-1 p-0.5 rounded-chip"
                 role="radiogroup"
                 aria-label="短语类型"
               >
@@ -2579,12 +2579,17 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
           {filteredSnippets.length > 0 ? (
             <div
-              ref={snippetListRef}
-              className="clip-list scroll-y min-h-0 flex-1 overflow-y-auto flex flex-col"
-              role="group"
-              aria-label="常用短语列表"
+              className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
+              onWheel={snippetPager.onWheel}
             >
-              {filteredSnippets.map((snippet, index) => {
+              <div
+                ref={snippetListRef}
+                className="clip-list min-h-0 flex-1 overflow-hidden flex flex-col gap-0.5"
+                role="group"
+                aria-label="常用短语列表"
+              >
+                {snippetPager.pageItems.map((snippet, localIdx) => {
+                const index = snippetPager.pageStartIndex + localIdx
                 const isCred = snippet.kind === 'credential'
                 const isActive = index === snippetActiveIndex
                 const accountCopied = copiedBadgeKey === `${snippet.id}:account`
@@ -2744,6 +2749,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   </div>
                 )
               })}
+              </div>
+              <PagedStrip
+                page={snippetPager.page}
+                totalPages={snippetPager.totalPages}
+                totalItems={filteredSnippets.length}
+                onPageChange={snippetPager.setPage}
+                ariaLabel="常用短语分页导航"
+              />
             </div>
           ) : (
             <div className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">

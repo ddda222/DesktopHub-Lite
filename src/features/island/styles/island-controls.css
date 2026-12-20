@@ -46,10 +46,13 @@
 
 /* Orca 指示器与打包进度条 */
 .island .capsule-badge {
-  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px;
-  border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2);
-  font-size: 11px; color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6.5px;
+  border-radius: 999px; border: 0; background: var(--capsule-chip-bg);
+  box-shadow: var(--capsule-chip-shadow);
+  font-size: 10.5px; font-weight: 500; color: var(--text); cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
+.island .capsule-badge.is-clickable:hover { background: var(--glass-chip-hover-bg); }
 .island .orca-indicator-core { position: relative; display: inline-flex; align-items: center; justify-content: center; }
 .island .orca-indicator-core svg { animation: orca-icon-breathe 2.2s ease-in-out infinite; }
 .island .orca-pulse-ring {
@@ -80,14 +83,14 @@
   overflow: visible;
 }
 .island .island-chrome:has(.topbar.is-more-open) { z-index: 30; }
-/* 更多菜单：实色浮层，避免下方内容透出导致文字叠影 */
+/* 更多菜单：实色浮层，兼容极简石墨深色悬停反馈 */
 .island .more-menu {
   background: var(--pop-bg);
   border: 1px solid var(--pop-border);
   box-shadow: var(--pop-shadow);
 }
-.island .more-item:hover:not(:disabled) { background: rgb(24 22 18 / 0.06); }
-.island .more-item:active:not(:disabled) { background: rgb(24 22 18 / 0.095); }
+.island .more-item:hover:not(:disabled) { background: var(--accent-weak); }
+.island .more-item:active:not(:disabled) { background: var(--active); }
 
 /* Dock / Dual / Segment / Rail 导航态与滑块指示器（选中态统一为白色胶囊，不再使用底部下划线） */
 .island .d-item::after { display: none; }
@@ -113,6 +116,12 @@
 }
 .island .mode-nav.is-rail button.selected::before {
   display: none;
+}
+.island .drow:has(> .glass-lens-host) .d-item.selected,
+.island .mode-nav.is-rail:has(> .glass-lens-host) button.selected {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 /* 工具栏紧凑信号与窗口控制钮 */
@@ -146,11 +155,13 @@
   font-size: 12px; outline: none;
 }
 .island .app-search-box:focus-within { box-shadow: var(--glass-focus-ring); }
+.island .categories { scrollbar-width: none; }
+.island .categories::-webkit-scrollbar { display: none; height: 0; }
 .island .categories button {
-  display: inline-flex; align-items: center; flex: none; height: 26px; padding: 0 9px;
-  border-radius: var(--glass-radius-chip, 10px); border: 1px solid var(--glass-chip-border);
+  display: inline-flex; align-items: center; flex: none; height: 24px; padding: 0 9px;
+  border-radius: 999px; border: 1px solid var(--glass-chip-border);
   background: var(--glass-chip-bg);
-  color: var(--text-2); font-size: 12px; cursor: pointer; white-space: nowrap;
+  color: var(--text-2); font-size: 11px; cursor: pointer; white-space: nowrap;
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
 }
 .island .categories button:hover { background: var(--glass-chip-hover-bg); box-shadow: var(--glass-chip-hover-shadow); color: var(--text); }
@@ -158,8 +169,8 @@
   background: var(--glass-selected-bg); border-color: var(--glass-selected-border);
   box-shadow: var(--glass-selected-shadow); color: var(--text); font-weight: 600;
 }
-.island .app-grid { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); max-height: 360px; }
-.island .app-grid.with-names { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+.island .app-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); max-height: none; }
+.island .app-grid.with-names { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .island .app-tile img { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
 .island .app-tile.is-broken { opacity: 0.62; }
 
