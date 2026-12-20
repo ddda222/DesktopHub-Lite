@@ -46,8 +46,8 @@
   --ql-text-3: #768390;
   --ql-line: #e2e0d8;
   --ql-line-strong: #cfccc2;
-  --ql-accent: var(--accent);
-  --ql-accent-text: var(--accent-text);
+  --ql-accent: #0284c7;
+  --ql-accent-text: #ffffff;
   --ql-accent-weak: color-mix(in srgb, var(--ql-accent) 12%, transparent);
   --ql-hover: rgba(31, 35, 40, 0.05);
   --ql-danger: #dc2626;
@@ -71,12 +71,24 @@
   color-scheme: dark;
 }
 
-/* 阅读区芯片：浅色白胶囊，暗色深色玻璃 + 白胶囊激活，避免亮底浅字 */
-.ql-stage .ql-reader-chip.is-active {
-  background: var(--glass-selected-bg);
-  border-color: var(--glass-selected-border);
+/* 阅读区芯片：浅色纸面胶囊，暗色深色玻璃 + 白胶囊激活，避免亮底暗字或深底深字 */
+.ql-stage:not([data-reader-theme='dark']) .ql-reader-chip {
+  background: #eceae3;
+  border-color: #d6d3c9;
+  color: var(--ql-text-2);
+  box-shadow: none;
+}
+
+.ql-stage:not([data-reader-theme='dark']) .ql-reader-chip.lg-glass-chip:hover {
+  background: #e2dfd6;
   color: var(--ql-text);
-  box-shadow: var(--glass-selected-shadow);
+}
+
+.ql-stage:not([data-reader-theme='dark']) .ql-reader-chip.is-active {
+  background: #1f2328;
+  border-color: #1f2328;
+  color: #ffffff;
+  box-shadow: none;
 }
 
 .ql-stage[data-reader-theme='dark'] .ql-reader-chip {

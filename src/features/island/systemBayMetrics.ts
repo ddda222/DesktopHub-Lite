@@ -73,24 +73,28 @@ export function systemBayExpandedInner(scale: number, availableWidth = 1920, des
  * @param variant 当前外壳变体
  * @param scale 外观缩放（appearance.scale / 100）
  * @param menuFloor 交互浮层宽度下限（右键菜单 / Orca 微卡等），保证原有浮层不裁切
- * @param availableWidth 当前屏幕可用逻辑宽度；传入时锁宽强制 <= min(展开内壳, 可用宽度 - 24)
+ * @param availableWidth 当前屏幕可用逻辑宽度；传入时锁宽仅受可用宽度 - 24 上限约束，避免低缩放下把已开启的指标静默吞掉
+ * @param desk 是否工作台紧凑主题
+ * @param requiredMainWidth 已开启的遥测与徽章实际所需主区最小宽度（CSS px）
  */
 export function systemBayLockedWidth(
   variant: string,
   scale: number,
   menuFloor = 0,
   availableWidth = Infinity,
-  desk = false
+  desk = false,
+  requiredMainWidth = 0
 ): number {
   const lock = desk
     ? (DESK_SYSTEM_BAY_MAIN_LOCK_BY_VARIANT[variant] ?? DESK_SYSTEM_BAY_MAIN_LOCK)
     : (SYSTEM_BAY_MAIN_LOCK[variant] ?? SYSTEM_BAY_MAIN_LOCK.standard)
   const s = normalizeScale(scale)
-  const base = Math.round(lock * s) + systemBayWidthFor(s, desk)
+  const reqMain = Number.isFinite(requiredMainWidth) && requiredMainWidth > 0 ? Math.ceil(requiredMainWidth) : 0
+  const base = Math.max(Math.round(lock * s), reqMain) + systemBayWidthFor(s, desk)
   const floor = Number.isFinite(menuFloor) && menuFloor > 0 ? menuFloor : 0
   const desired = ceilEvenPx(Math.max(base, floor))
   if (!Number.isFinite(availableWidth)) return desired
-  const cap = floorEvenPx(Math.min(systemBayExpandedInner(s, availableWidth, desk), Math.max(0, availableWidth - 24)))
-  if (cap < 40) return desired
-  return Math.max(2, Math.min(desired, cap))
+  const maxByScreen = floorEvenPx(Math.max(0, availableWidth - 24))
+  if (maxByScreen < 40) return desired
+  return Math.max(2, Math.min(desired, maxByScreen))
 }

@@ -30,7 +30,7 @@ export function IslandDropZoneMorph({
     .join(' ')
 
   const frameCls = [
-    'drop-zone-morph-frame flex h-full w-full items-center justify-center gap-3 rounded-[13px] border border-dashed px-4 py-1.5 text-left transition-all duration-200',
+    'drop-zone-morph-frame flex h-full w-full items-center justify-center gap-3 rounded-[13px] border border-dashed px-4 py-1.5 text-left transition-[border-color,background-color,box-shadow] duration-200',
     receiving
       ? 'border-[var(--accent)] bg-[var(--capsule-drop-bg-active)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
       : 'border-[var(--capsule-drop-border)] bg-[var(--capsule-drop-bg)]'

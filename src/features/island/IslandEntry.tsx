@@ -44,7 +44,6 @@ import IslandAppLauncher, { type IslandAppLauncherHandle } from './components/Is
 import IslandCapsuleBar from './components/IslandCapsuleBar'
 import IslandContextMenu from './components/IslandContextMenu'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph'
-import IslandNavRail from './components/IslandNavRail'
 import IslandPackStrip from './components/IslandPackStrip'
 import IslandToolbar, {
   type IslandSectionValue,
@@ -178,15 +177,12 @@ export default function IslandEntry() {
     []
   )
   const bindTopChromeEl = useMemo(() => chromeRefBinder.bind('top-toolbar'), [chromeRefBinder])
-  const bindBodyChromeEl = useMemo(() => chromeRefBinder.bind('body-toolbar'), [chromeRefBinder])
   const bindTopModeNavEl = useCallback(
     (el: HTMLElement | null, slot: 'dock' | 'dual' | 'segment' = 'dock') => {
       modeNavRefBinder.set(`top-${slot}`, el)
     },
     [modeNavRefBinder]
   )
-  const bindRailModeNavEl = useMemo(() => modeNavRefBinder.bind('nav-rail'), [modeNavRefBinder])
-  const noopBindModeNavEl = useCallback(() => {}, [])
 
   // 延迟桥接引用（用于消除相互调用的循环依赖）
   const interactionBridgeRef = useRef<ReturnType<typeof useIslandInteraction> | null>(null)
@@ -510,50 +506,21 @@ export default function IslandEntry() {
     return () => window.removeEventListener('desktop-backdrop-tone', onToneEvent)
   }, [])
 
-  // 明暗桌面切换时，用 ~220ms 缓动插值过渡玻璃 tintColor 与边线透明度，避免硬切闪烁
+  // 同步桌面明暗标记（已移除 WebGL2 玻璃引擎，不再启动 220ms rAF 驱动整树重渲染）
   useEffect(() => {
     const target = desktopTone === 'dark' ? 1 : 0
-    const start = toneMixRef.current
-    if (Math.abs(target - start) < 0.005 || motionReduced) {
-      toneMixRef.current = target
-      setToneMix(target)
-      document.documentElement.dataset.desktopTone = desktopTone
-      for (const host of [glassHostRef.current, splitTopGlassHostRef.current]) {
-        host?.dispatchEvent(new Event('glass-measure'))
-      }
-      return
-    }
-    let raf = 0
-    const duration = 220
-    const t0 = performance.now()
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / duration)
-      const eased = 1 - Math.pow(1 - p, 3)
-      const next = start + (target - start) * eased
-      toneMixRef.current = next
-      setToneMix(next)
-      const midTone: 'dark' | 'light' = next >= 0.5 ? 'dark' : 'light'
-      if (document.documentElement.dataset.desktopTone !== midTone) {
-        document.documentElement.dataset.desktopTone = midTone
-      }
-      for (const host of [glassHostRef.current, splitTopGlassHostRef.current]) {
-        host?.dispatchEvent(new Event('glass-measure'))
-      }
-      if (p < 1) {
-        raf = requestAnimationFrame(step)
-      }
-    }
-    raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
-  }, [desktopTone, motionReduced])
+    toneMixRef.current = target
+    setToneMix(target)
+    document.documentElement.dataset.desktopTone = desktopTone
+  }, [desktopTone])
 
   const islandGlassTint = useMemo(() => 0.48 + (0.58 - 0.48) * toneMix, [toneMix])
 
   const islandGlassOptics = useMemo<GlassOptics>(() => {
     const rgb = Math.round(255 + (40 - 255) * toneMix)
     const tintColor = `rgb(${rgb} ${rgb} ${Math.min(255, rgb + Math.round(2 * toneMix))})`
-    const borderAlpha = 0.52 + (0.45 - 0.52) * toneMix
-    const outlineAlpha = 0.08 + (0.17 - 0.08) * toneMix
+    const borderAlpha = 0.09
+    const outlineAlpha = 0.06 + (0.12 - 0.06) * toneMix
     return {
       bendMode: 'radial',
       bendDepth: 0.7,
@@ -775,7 +742,6 @@ export default function IslandEntry() {
     topShellWidth: baseTopShellWidth,
     floatingShellRadius
   } = layout
-  const isRailLayout = islandNavLayout === 'rail'
 
   useEffect(() => {
     if (!expanded) {
@@ -801,6 +767,7 @@ export default function IslandEntry() {
   const edgeProgress = useCapsuleEdgeProgress({
     expanded,
     revealed,
+    barWindowVisible,
     variant: VARIANT,
     motionReduced,
     liquidChargeActive: false,
@@ -997,6 +964,8 @@ export default function IslandEntry() {
     panelRef,
     topShellRef: topShellElRef,
     cardShellRef: cardShellElRef,
+    chromeRef,
+    chromeHeight,
     expanded,
     tucked,
     setHovering,
@@ -1286,40 +1255,59 @@ export default function IslandEntry() {
     previewTimersRef.current = []
   }, [])
 
+  const previewDepsRef = useRef({
+    expanded,
+    interaction,
+    livingMotion,
+    pulse,
+    clearDirectJumpHold,
+    clearPreviewTimers
+  })
+  previewDepsRef.current = {
+    expanded,
+    interaction,
+    livingMotion,
+    pulse,
+    clearDirectJumpHold,
+    clearPreviewTimers
+  }
+
   useEffect(() => {
+    let cancelled = false
     let stopIslandVisibility: (() => void) | undefined
     let stopPreviewState: (() => void) | undefined
     void listenHost<boolean>('island-visibility', (visible) => {
-      if (!disposedRef.current) setBarWindowVisible(visible !== false)
+      if (!cancelled && !disposedRef.current) setBarWindowVisible(visible !== false)
     })
       .then((off) => {
-        if (disposedRef.current) off()
+        if (cancelled || disposedRef.current) off()
         else stopIslandVisibility = off
       })
       .catch(() => {})
 
     void listenHost<{ action: string }>('island-preview-state', (payload) => {
-      if (disposedRef.current || !payload?.action) return
+      if (cancelled || disposedRef.current || !payload?.action) return
       const action = payload.action
-      clearPreviewTimers()
+      previewDepsRef.current.clearPreviewTimers()
       setDropZoneProximityActive(false)
       setDropZoneOleActive(false)
       setReceivingFiles(false)
 
       const runPreview = () => {
-        if (disposedRef.current) return
+        if (cancelled || disposedRef.current) return
+        const { pulse: curPulse, livingMotion: curLiving } = previewDepsRef.current
         previewSeqRef.current += 1
         const seq = previewSeqRef.current
 
         if (action === 'reset') {
-          pulse.clearPulse()
-          livingMotion.clearLivingReceipt()
+          curPulse.clearPulse()
+          curLiving.clearLivingReceipt()
           return
         }
 
         if (action === 'pulse-wechat') {
-          livingMotion.clearLivingReceipt()
-          pulse.pushNotificationPulse({
+          curLiving.clearLivingReceipt()
+          curPulse.pushNotificationPulse({
             id: `preview-wechat-${seq}`,
             source: 'wechat',
             summary: '微信 · 收到一条新消息',
@@ -1331,8 +1319,8 @@ export default function IslandEntry() {
         }
 
         if (action === 'pulse-mail') {
-          livingMotion.clearLivingReceipt()
-          pulse.pushNotificationPulse({
+          curLiving.clearLivingReceipt()
+          curPulse.pushNotificationPulse({
             id: `preview-mail-${seq}`,
             source: 'mail',
             projectName: 'Gmail',
@@ -1347,8 +1335,8 @@ export default function IslandEntry() {
         }
 
         if (action === 'pulse-orca') {
-          livingMotion.clearLivingReceipt()
-          pulse.pushNotificationPulse({
+          curLiving.clearLivingReceipt()
+          curPulse.pushNotificationPulse({
             id: `preview-orca-${seq}`,
             source: 'orca',
             projectName: 'DesktopHub',
@@ -1363,47 +1351,47 @@ export default function IslandEntry() {
         }
 
         if (action === 'receipt-volume') {
-          pulse.clearPulse()
+          curPulse.clearPulse()
           const levels = [68, 84, 42, 0]
           const nextVol = levels[seq % levels.length]!
-          livingMotion.triggerVolumeReceipt(nextVol, nextVol === 0, nextVol >= 68 ? 1 : -1)
+          curLiving.triggerVolumeReceipt(nextVol, nextVol === 0, nextVol >= 68 ? 1 : -1)
           return
         }
 
         if (action === 'receipt-copy') {
-          pulse.clearPulse()
+          curPulse.clearPulse()
           const sample =
             seq % 2 === 1
               ? '已将极简石墨与液态玻璃收起态微件规范统一'
               : 'DesktopHub Lite 收起态预览文案已复制'
-          livingMotion.triggerCopyReceipt(sample)
+          curLiving.triggerCopyReceipt(sample)
           return
         }
 
         if (action === 'receipt-route') {
-          pulse.clearPulse()
+          curPulse.clearPulse()
           const targets = ['香港 02', '东京 01', '新加坡 03']
-          livingMotion.triggerRouteReceipt('api.openai.com', targets[seq % targets.length]!, 4)
+          curLiving.triggerRouteReceipt('api.openai.com', targets[seq % targets.length]!, 4)
           return
         }
 
         if (action === 'receipt-done') {
-          pulse.clearPulse()
-          livingMotion.triggerOrcaDoneReceipt('4 个高频收起态已统一')
+          curPulse.clearPulse()
+          curLiving.triggerOrcaDoneReceipt('4 个高频收起态已统一')
           return
         }
 
         if (action === 'drop-zone') {
-          pulse.clearPulse()
-          livingMotion.clearLivingReceipt()
+          curPulse.clearPulse()
+          curLiving.clearLivingReceipt()
           setDropZoneProximityActive(true)
           const t1 = setTimeout(() => {
-            if (disposedRef.current) return
+            if (cancelled || disposedRef.current) return
             setDropZoneOleActive(true)
             setReceivingFiles(true)
           }, 1350)
           const t2 = setTimeout(() => {
-            if (disposedRef.current) return
+            if (cancelled || disposedRef.current) return
             setDropZoneProximityActive(false)
             setDropZoneOleActive(false)
             setReceivingFiles(false)
@@ -1412,8 +1400,8 @@ export default function IslandEntry() {
         }
       }
 
-      if (expanded) {
-        interaction.collapseNow(true)
+      if (previewDepsRef.current.expanded) {
+        previewDepsRef.current.interaction.collapseNow(true)
         const t0 = setTimeout(runPreview, 240)
         previewTimersRef.current.push(t0)
       } else {
@@ -1421,7 +1409,7 @@ export default function IslandEntry() {
       }
     })
       .then((off) => {
-        if (disposedRef.current) off()
+        if (cancelled || disposedRef.current) off()
         else stopPreviewState = off
       })
       .catch(() => {})
@@ -1431,13 +1419,14 @@ export default function IslandEntry() {
     systemMotion.addEventListener('change', onMotionChange)
 
     return () => {
-      clearDirectJumpHold()
-      clearPreviewTimers()
+      cancelled = true
+      previewDepsRef.current.clearDirectJumpHold()
+      previewDepsRef.current.clearPreviewTimers()
       stopIslandVisibility?.()
       stopPreviewState?.()
       systemMotion.removeEventListener('change', onMotionChange)
     }
-  }, [clearDirectJumpHold, clearPreviewTimers, expanded, interaction, livingMotion, pulse])
+  }, [])
 
   const hitAreaClassName = [
     'island-hit-area',
@@ -1498,8 +1487,7 @@ export default function IslandEntry() {
       : '',
     !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'routing'
       ? 'has-routing-pane'
-      : '',
-    isRailLayout && !blockingApproval ? 'has-left-rail' : ''
+      : ''
   ]
     .filter(Boolean)
     .join(' ')
@@ -1728,7 +1716,7 @@ export default function IslandEntry() {
           <div
             ref={topShellElRef}
             className={`island-top-shell${isSplit ? ' is-mothership' : ''}${
-              isSplit && expanded && !blockingApproval ? ' is-mothership-expanded' : ''
+              isSplit && (expanded || splitCardVisible) && !blockingApproval ? ' is-mothership-expanded' : ''
             }${dropZoneMorphActive ? ' is-drop-zone-active' : ''}`}
           >
             {isSplit && (
@@ -1789,6 +1777,7 @@ export default function IslandEntry() {
 
             <IslandCapsuleBar
               expanded={expanded}
+              closingFromExpanded={closingFromExpanded}
               revealed={revealed}
               telemetry={false}
               variant={VARIANT}
@@ -1906,11 +1895,7 @@ export default function IslandEntry() {
               {hasExpandedReceipt && activeReceipt ? (
                 <div
                   key={activeReceipt.id}
-                  className={`capsule-receipt-stage${isSplit ? ' is-split-expanded' : ''}${
-                    isSplit && (islandNavLayout === 'dual' || islandNavLayout === 'segment')
-                      ? ' is-split-dual'
-                      : ''
-                  }`}
+                  className={`capsule-receipt-stage${isSplit ? ' is-split-expanded' : ''}`}
                   role="status"
                   aria-live="polite"
                 >
@@ -2038,74 +2023,72 @@ export default function IslandEntry() {
               {!tucked && capsule.isNoticeStatus ? capsule.capsuleStatus.text : ''}
             </span>
 
-            {(!isRailLayout || isSplit) && (
-              <IslandToolbar
-                ref={toolbarRef}
-                blockingApproval={Boolean(blockingApproval)}
-                isSplit={isSplit}
-                expanded={expanded}
-                navLayout={islandNavLayout}
-                compactToolbarSignals={layout.compactToolbarSignals}
-                compactModeNavLabels={layout.compactModeNavLabels}
-                isTightPack={layout.isTightPack}
-                sections={layout.sections}
-                page={page}
-                hoveredSection={hoveredNavSection}
-                viewingMail={viewingMail}
-                viewingOrcaActivity={viewingOrcaActivity}
-                ocrPanelOpen={ocrPanelOpen}
-                hasToolbarSignals={layout.hasToolbarSignals}
-                runTaskStage={runTask.stage}
-                runTaskName={runTask.name}
-                packHighlightTone={capsule.packHighlightTone}
-                packPhaseLabel={capsule.packPhase.label}
-                packLiveSummary={capsule.packLiveSummary}
-                runElapsedText={clock(runElapsed)}
-                pendingPromptCount={pendingPromptCount}
-                orcaActivityCount={orcaActivities.length}
-                unreadOrcaActivityCount={unreadOrcaActivityCount}
-                mailNoticeCount={mailNotices.length}
-                mailSummary={mailSummary}
-                hasOcrCache={hasOcrCache}
-                ocrShortcut={ocrShortcut}
-                togglingKeepCapsule={ctx.togglingKeepCapsule}
-                keepCapsuleVisible={keepCapsuleVisible}
-                pinned={pinned}
-                actionTapPose={layout.actionTapPose}
-                bindChromeEl={bindTopChromeEl}
-                bindModeNavEl={bindTopModeNavEl}
-                onSplitPointerDown={(ev) => windowDrag.begin(ev)}
-                onSplitClick={(ev) => {
-                  windowDrag.consumeClick(ev)
-                }}
-                onTabHoverEnter={interaction.onTabHoverEnter}
-                onTabHoverCancel={interaction.cancelTabHover}
-                onNavHoverChange={setHoveredNavSection}
-                onTabClick={interaction.onTabClick}
-                onOpenPackConsole={interaction.openPackConsoleFromCapsule}
-                onOpenQuestionCard={interaction.openQuestionCard}
-                onToggleOrcaActivity={() => {
-                  if (viewingOrcaActivity) setOrcaActivityOpen(false)
-                  else interaction.openOrcaActivityCard()
-                }}
-                onToggleMail={() => {
-                  setOrcaActivityOpen(false)
-                  closeOcrPanel()
-                  setMailSelected(!viewingMail)
-                }}
-                onOcrClick={interaction.handleOcrToolbarClick}
-                onOcrContextMenu={() => {
-                  void startScreenOcr()
-                }}
-                onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
-                onTogglePinned={() => setPinned((p) => !p)}
-                onOpenTrayDrawer={openTrayDrawerFromToolbar}
-                onOpenSettings={() => {
-                  void openSettings()
-                }}
-                onCollapse={() => interaction.collapseNow(true)}
-              />
-            )}
+            <IslandToolbar
+              ref={toolbarRef}
+              blockingApproval={Boolean(blockingApproval)}
+              isSplit={isSplit}
+              expanded={expanded}
+              navLayout={islandNavLayout}
+              compactToolbarSignals={layout.compactToolbarSignals}
+              compactModeNavLabels={layout.compactModeNavLabels}
+              isTightPack={layout.isTightPack}
+              sections={layout.sections}
+              page={page}
+              hoveredSection={hoveredNavSection}
+              viewingMail={viewingMail}
+              viewingOrcaActivity={viewingOrcaActivity}
+              ocrPanelOpen={ocrPanelOpen}
+              hasToolbarSignals={layout.hasToolbarSignals}
+              runTaskStage={runTask.stage}
+              runTaskName={runTask.name}
+              packHighlightTone={capsule.packHighlightTone}
+              packPhaseLabel={capsule.packPhase.label}
+              packLiveSummary={capsule.packLiveSummary}
+              runElapsedText={clock(runElapsed)}
+              pendingPromptCount={pendingPromptCount}
+              orcaActivityCount={orcaActivities.length}
+              unreadOrcaActivityCount={unreadOrcaActivityCount}
+              mailNoticeCount={mailNotices.length}
+              mailSummary={mailSummary}
+              hasOcrCache={hasOcrCache}
+              ocrShortcut={ocrShortcut}
+              togglingKeepCapsule={ctx.togglingKeepCapsule}
+              keepCapsuleVisible={keepCapsuleVisible}
+              pinned={pinned}
+              actionTapPose={layout.actionTapPose}
+              bindChromeEl={bindTopChromeEl}
+              bindModeNavEl={bindTopModeNavEl}
+              onSplitPointerDown={(ev) => windowDrag.begin(ev)}
+              onSplitClick={(ev) => {
+                windowDrag.consumeClick(ev)
+              }}
+              onTabHoverEnter={interaction.onTabHoverEnter}
+              onTabHoverCancel={interaction.cancelTabHover}
+              onNavHoverChange={setHoveredNavSection}
+              onTabClick={interaction.onTabClick}
+              onOpenPackConsole={interaction.openPackConsoleFromCapsule}
+              onOpenQuestionCard={interaction.openQuestionCard}
+              onToggleOrcaActivity={() => {
+                if (viewingOrcaActivity) setOrcaActivityOpen(false)
+                else interaction.openOrcaActivityCard()
+              }}
+              onToggleMail={() => {
+                setOrcaActivityOpen(false)
+                closeOcrPanel()
+                setMailSelected(!viewingMail)
+              }}
+              onOcrClick={interaction.handleOcrToolbarClick}
+              onOcrContextMenu={() => {
+                void startScreenOcr()
+              }}
+              onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
+              onTogglePinned={() => setPinned((p) => !p)}
+              onOpenTrayDrawer={openTrayDrawerFromToolbar}
+              onOpenSettings={() => {
+                void openSettings()
+              }}
+              onCollapse={() => interaction.collapseNow(true)}
+            />
           </div>
 
           {/* split 模式透明无视觉指针桥接层 */}
@@ -2157,99 +2140,8 @@ export default function IslandEntry() {
               inert={!expanded}
               onScroll={ctx.closeContextMenu}
             >
-              <div
-                className={`island-body-frame${
-                  isRailLayout && !blockingApproval ? ' is-rail-frame' : ''
-                }`}
-              >
-                {isRailLayout && !blockingApproval && (
-                  <IslandNavRail
-                    sections={layout.sections}
-                    page={page}
-                    auxiliaryActive={viewingMail || viewingOrcaActivity || ocrPanelOpen}
-                    expanded={expanded}
-                    actionTapPose={layout.actionTapPose}
-                    bindModeNavEl={bindRailModeNavEl}
-                    onTabHoverEnter={interaction.onTabHoverEnter}
-                    onTabHoverCancel={interaction.cancelTabHover}
-                    onNavHoverChange={setHoveredNavSection}
-                    onTabClick={interaction.onTabClick}
-                  />
-                )}
-
-                <div
-                  className={`island-body-main${
-                    isRailLayout && !blockingApproval ? ' is-rail-main' : ''
-                  }`}
-                >
-                  {isRailLayout && !isSplit && (
-                    <IslandToolbar
-                      ref={toolbarRef}
-                      blockingApproval={Boolean(blockingApproval)}
-                      isSplit={false}
-                      expanded={expanded}
-                      navLayout="rail"
-                      compactToolbarSignals={layout.compactToolbarSignals}
-                      compactModeNavLabels={layout.compactModeNavLabels}
-                      isTightPack={layout.isTightPack}
-                      sections={layout.sections}
-                      page={page}
-                      hoveredSection={hoveredNavSection}
-                      viewingMail={viewingMail}
-                      viewingOrcaActivity={viewingOrcaActivity}
-                      ocrPanelOpen={ocrPanelOpen}
-                      hasToolbarSignals={layout.hasToolbarSignals}
-                      runTaskStage={runTask.stage}
-                      runTaskName={runTask.name}
-                      packHighlightTone={capsule.packHighlightTone}
-                      packPhaseLabel={capsule.packPhase.label}
-                      packLiveSummary={capsule.packLiveSummary}
-                      runElapsedText={clock(runElapsed)}
-                      pendingPromptCount={pendingPromptCount}
-                      orcaActivityCount={orcaActivities.length}
-                      unreadOrcaActivityCount={unreadOrcaActivityCount}
-                      mailNoticeCount={mailNotices.length}
-                      mailSummary={mailSummary}
-                      hasOcrCache={hasOcrCache}
-                      ocrShortcut={ocrShortcut}
-                      togglingKeepCapsule={ctx.togglingKeepCapsule}
-                      keepCapsuleVisible={keepCapsuleVisible}
-                      pinned={pinned}
-                      actionTapPose={layout.actionTapPose}
-                      bindChromeEl={bindBodyChromeEl}
-                      bindModeNavEl={noopBindModeNavEl}
-                      onSplitPointerDown={(ev) => windowDrag.begin(ev)}
-                      onSplitClick={(ev) => {
-                        windowDrag.consumeClick(ev)
-                      }}
-                      onTabHoverEnter={interaction.onTabHoverEnter}
-                      onTabHoverCancel={interaction.cancelTabHover}
-                      onNavHoverChange={setHoveredNavSection}
-                      onTabClick={interaction.onTabClick}
-                      onOpenPackConsole={interaction.openPackConsoleFromCapsule}
-                      onOpenQuestionCard={interaction.openQuestionCard}
-                      onToggleOrcaActivity={() => {
-                        if (viewingOrcaActivity) setOrcaActivityOpen(false)
-                        else interaction.openOrcaActivityCard()
-                      }}
-                      onToggleMail={() => {
-                        setOrcaActivityOpen(false)
-                        closeOcrPanel()
-                        setMailSelected(!viewingMail)
-                      }}
-                      onOcrClick={interaction.handleOcrToolbarClick}
-                      onOcrContextMenu={() => {
-                        void startScreenOcr()
-                      }}
-                      onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
-                      onTogglePinned={() => setPinned((p) => !p)}
-                      onOpenTrayDrawer={openTrayDrawerFromToolbar}
-                      onOpenSettings={() => {
-                        void openSettings()
-                      }}
-                      onCollapse={() => interaction.collapseNow(true)}
-                    />
-                  )}
+              <div className="island-body-frame">
+                <div className="island-body-main">
 
                   {wechatAttention && !blockingApproval && (
                     <div ref={attentionElRef} className="attention-strip flex items-center justify-between gap-2 rounded-tile border border-warning/35 bg-warning-weak/80 px-2.5 py-1.5 text-xs text-ink" role="status">
@@ -2320,6 +2212,7 @@ export default function IslandEntry() {
                           activeCategoryId={activeCategoryId}
                           filteredApps={filteredApps}
                           showAppNames={showAppNames}
+                          narrow={layout.expandedWidth < 440}
                           canDragApps={drag.canDragApps}
                           appDrag={drag.appDrag}
                           expanded={expanded}
@@ -2351,6 +2244,7 @@ export default function IslandEntry() {
                       ) : (
                         <div
                           key={page}
+                          data-page={page}
                           className={`feature-pane overflow-hidden${
                             page === 'audio'
                               ? ' feature-pane--audio'

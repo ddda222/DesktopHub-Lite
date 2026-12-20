@@ -73,10 +73,28 @@ function formatCapLabel(cap: string): string {
   return cap.toLowerCase() === 'super' ? 'Win' : cap
 }
 
+const IGNORED_MAIN_KEYS = new Set([
+  'Control',
+  'Shift',
+  'Alt',
+  'Meta',
+  'CapsLock',
+  'NumLock',
+  'ScrollLock',
+  'PrintScreen',
+  'Pause',
+  'ContextMenu',
+  'Process',
+  'Dead',
+  'Unidentified'
+])
+
 function normalizeMainKey(event: KeyboardEvent): string | null {
   const { key, code } = event
-  if (['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return null
+  if (IGNORED_MAIN_KEYS.has(key)) return null
   if (code === 'Space' || key === ' ') return 'Space'
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5)
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3)
   if (key.length === 1) return key.toUpperCase()
   if (/^F\d{1,2}$/i.test(key)) return key.toUpperCase()
   const aliases: Record<string, string> = {

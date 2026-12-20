@@ -31,7 +31,6 @@ import {
 import './files.css'
 
 const ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso'])
-const MAX_PREVIEW_PREFETCH = 24
 
 export interface FileShelfProps {
   dragOver: boolean
@@ -127,17 +126,30 @@ export function FileShelf({ dragOver }: FileShelfProps) {
     })
   }, [entries])
 
-  // 网格视图下预拉取图片缩略图
+  const shelfPager = usePagedItems(entries, 4, viewMode)
+  const entriesRef = useRef<ShelfItem[]>(entries)
+  entriesRef.current = entries
+
+  // 网格视图下仅按需预拉取当前页图片缩略图，并限制并发数为 2
   useEffect(() => {
     if (viewMode !== 'stack') return
-    for (const item of entries.slice(0, MAX_PREVIEW_PREFETCH)) {
-      if (!item.available || prefetchedIdsRef.current.has(item.id)) continue
-      const detected = detectPreviewCategory(item.name, item.isDir)
-      if (detected.kind !== 'image') continue
-      prefetchedIdsRef.current.add(item.id)
-      setCardMetaCache((prev) => ({ ...prev, [item.id]: { thumb: null, size: null, loaded: true } }))
-      void loadShelfPreview(item)
-        .then((previewData) => {
+    let disposed = false
+    const queue = shelfPager.pageItems.filter((item) => {
+      if (!item.available || prefetchedIdsRef.current.has(item.id)) return false
+      return detectPreviewCategory(item.name, item.isDir).kind === 'image'
+    })
+    if (!queue.length) return
+
+    let cursor = 0
+    const worker = async () => {
+      while (!disposed && cursor < queue.length) {
+        const item = queue[cursor++]
+        if (!item || prefetchedIdsRef.current.has(item.id)) continue
+        prefetchedIdsRef.current.add(item.id)
+        setCardMetaCache((prev) => ({ ...prev, [item.id]: { thumb: null, size: null, loaded: true } }))
+        try {
+          const previewData = await loadShelfPreview(item)
+          if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
           setCardMetaCache((prev) => ({
             ...prev,
             [item.id]: {
@@ -146,17 +158,22 @@ export function FileShelf({ dragOver }: FileShelfProps) {
               loaded: true
             }
           }))
-        })
-        .catch(() => {
+        } catch {
+          if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
           setCardMetaCache((prev) => ({
             ...prev,
             [item.id]: { thumb: null, size: null, loaded: true }
           }))
-        })
+        }
+      }
     }
-  }, [entries, viewMode])
 
-  const shelfPager = usePagedItems(entries, viewMode === 'stack' ? 6 : 4, viewMode)
+    const workers = Array.from({ length: Math.min(2, queue.length) }, () => worker())
+    void Promise.all(workers)
+    return () => {
+      disposed = true
+    }
+  }, [shelfPager.pageItems, viewMode])
 
   function describeStackCard(item: ShelfItem): {
     categoryLabel: string
@@ -292,6 +309,11 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
   const releaseDrag = useCallback(() => {
     pointerRef.current = undefined
+    if (draggedRef.current) {
+      window.setTimeout(() => {
+        draggedRef.current = false
+      }, 0)
+    }
   }, [])
 
   const moveDrag = useCallback(
@@ -319,6 +341,9 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         useShelfStore.setState({ error: String(err) })
       } finally {
         useShelfStore.setState({ busy: false, activity: '' })
+        window.setTimeout(() => {
+          draggedRef.current = false
+        }, 0)
         await refreshShelf()
       }
     },
@@ -346,8 +371,15 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
   const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
 
-  // 文件类型图标统一单色（次级文字色），避免蓝描边 + 红字之类撞色
-  const kindGlyphClass = 'text-ink-2 bg-[var(--glass-chip-bg)] ring-1 ring-inset ring-[var(--glass-chip-border)]'
+  function badgeTintStyle(badge: string): { color: string; background: string; border: string } {
+    const key = badge.toUpperCase()
+    if (key === 'PDF') return { color: 'var(--tint-coral)', background: 'var(--tint-coral-weak)', border: '1px solid var(--tint-coral-border)' }
+    if (key === 'ZIP' || key === 'RAR' || key === '7Z') return { color: 'var(--tint-violet)', background: 'var(--tint-violet-weak)', border: '1px solid var(--tint-violet-border)' }
+    if (key === 'PNG' || key === 'JPG' || key === 'JPEG' || key === 'WEBP' || key === 'IMG') return { color: 'var(--tint-sky)', background: 'var(--tint-sky-weak)', border: '1px solid var(--tint-sky-border)' }
+    if (key === 'XLSX' || key === 'CSV' || key === 'HTML') return { color: 'var(--tint-emerald)', background: 'var(--tint-emerald-weak)', border: '1px solid var(--tint-emerald-border)' }
+    if (key === 'DOC' || key === 'DOCX' || key === 'PPT' || key === 'PPTX' || key === 'DIR') return { color: 'var(--tint-amber)', background: 'var(--tint-amber-weak)', border: '1px solid var(--tint-amber-border)' }
+    return { color: 'var(--tint-cyan)', background: 'var(--tint-cyan-weak)', border: '1px solid var(--tint-cyan-border)' }
+  }
 
   return (
     <section
@@ -539,49 +571,72 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           onWheel={shelfPager.onWheel}
         >
           <div
-            className="shelf-stack-stage flex-1 min-h-0 overflow-hidden px-0.5 pt-0.5"
+            className="shelf-stack-stage flex flex-1 min-h-0 flex-col gap-2 overflow-hidden px-0.5 pt-0.5"
             role="list"
             aria-label="中转站平铺卡片网格"
           >
-            <div className="shelf-stack-deck grid grid-cols-2 content-start gap-2">
+            {/* 顶部横向虚线拖入暂存栏（避免左侧竖栏导致右侧少量文件时右下角空洞失衡） */}
+            <div
+              className="flex h-[42px] w-full flex-none items-center justify-between gap-2.5 rounded-card border border-dashed bg-[var(--well-bg)] px-3 transition-colors"
+              style={{
+                borderColor: dragOver ? 'var(--tint-sky)' : 'var(--tint-sky-border)',
+                backgroundImage: 'linear-gradient(90deg, rgba(56, 189, 248, 0.08) 0%, rgba(167, 139, 250, 0.03) 55%, transparent 100%)'
+              }}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-full"
+                  style={{
+                    color: 'var(--tint-sky)',
+                    background: 'var(--tint-sky-weak)',
+                    border: '1px solid var(--tint-sky-border)'
+                  }}
+                  aria-hidden="true"
+                >
+                  <Icon name="folder" size={13} />
+                </span>
+                <strong className="truncate text-xs font-semibold text-ink">拖入文件暂存</strong>
+                <span className="truncate text-[10.5px] text-ink-3">支持多文件拖拽</span>
+              </div>
+              <ShelfPressButton
+                pressPose={buttonTap}
+                type="button"
+                disabled={busy}
+                className="inline-flex h-7 flex-none items-center justify-center gap-1 rounded-chip lg-glass-chip px-2.5 text-xs font-medium text-ink transition-colors hover:bg-[var(--glass-chip-hover-bg)] disabled:opacity-50"
+                onClick={() => void pick()}
+              >
+                <Icon name="plus" size={12} />
+                <span>选择文件</span>
+              </ShelfPressButton>
+            </div>
+
+            {/* 下方全宽自适应卡片网格 */}
+            <div
+              className={`shelf-stack-deck grid min-h-0 flex-1 gap-2 ${
+                shelfPager.pageItems.length <= 3 && shelfPager.pageItems.length > 0
+                  ? shelfPager.pageItems.length === 1
+                    ? 'grid-cols-1 grid-rows-1'
+                    : shelfPager.pageItems.length === 2
+                      ? 'grid-cols-2 grid-rows-1'
+                      : 'grid-cols-3 grid-rows-1'
+                  : 'grid-cols-2 grid-rows-2'
+              }`}
+            >
               {shelfPager.pageItems.map((item) => {
                 const desc = describeStackCard(item)
                 const isSelected = selected.includes(item.id)
+                const tint = badgeTintStyle(desc.badge)
                 return (
                   <article
                     key={item.id}
                     role="listitem"
-                    className={`shelf-stack-card group flex h-[74px] flex-col justify-between px-2.5 py-2 rounded-tile text-ink transition-all duration-150 hover:shadow-[var(--tile-hover-shadow)] focus-within:shadow-[var(--tile-hover-shadow)] ${
-                      isSelected
-                        ? 'is-selected lg-glass-selected'
-                        : 'lg-glass-card'
+                    className={`shelf-stack-card group flex h-full min-h-0 flex-col justify-between p-2.5 rounded-card text-ink transition-[box-shadow,background-color,border-color,opacity] duration-150 hover:shadow-[var(--tile-hover-shadow)] ${
+                      isSelected ? 'is-selected lg-glass-selected' : 'lg-glass-card'
                     }${!item.available ? ' is-missing opacity-60' : ''}`}
                   >
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex items-start justify-between gap-2">
                       <button
-                        type="button"
-                        className="stack-select-chip relative inline-flex h-5 w-5 flex-none items-center justify-center p-0 border-0 bg-transparent rounded-full transition-colors disabled:opacity-50"
-                        aria-label={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
-                        aria-pressed={isSelected}
-                        disabled={busy}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          toggleSelectCard(item.id)
-                        }}
-                      >
-                        <span
-                          className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border transition-colors ${
-                            isSelected
-                              ? 'is-checked bg-accent border-accent text-accent-text'
-                              : 'bg-[var(--glass-chip-bg)] border-line-strong text-transparent'
-                          }`}
-                        >
-                          {isSelected && <Icon name="check" size={9} />}
-                        </span>
-                      </button>
-
-                      <button
-                        className="stack-card-body flex min-w-0 flex-1 items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer rounded-chip disabled:cursor-not-allowed"
+                        className="stack-card-body flex items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer disabled:cursor-not-allowed"
                         type="button"
                         data-id={item.id}
                         title={`${item.name}\n${item.path}`}
@@ -611,67 +666,88 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                           </div>
                         ) : (
                           <div
-                            className={`stack-glyph-box flex-none w-8 h-8 rounded-chip flex items-center justify-center ${kindGlyphClass}`}
+                            className="stack-glyph-box flex-none w-8 h-8 rounded-chip flex items-center justify-center"
+                            style={tint}
                           >
-                            <span className="font-mono text-[9px] font-semibold tracking-[0.03em] uppercase">
+                            <span className="font-mono text-[9.5px] font-semibold tracking-[0.03em] uppercase">
                               {desc.badge}
                             </span>
                           </div>
                         )}
-                        <strong className="stack-card-name min-w-0 flex-1 text-xs font-medium leading-snug text-ink truncate">
-                          {item.name}
-                        </strong>
+                      </button>
+                      <button
+                        type="button"
+                        className="stack-select-chip relative inline-flex h-5 w-5 flex-none items-center justify-center p-0 border-0 bg-transparent rounded-full transition-colors disabled:opacity-50"
+                        aria-label={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
+                        aria-pressed={isSelected}
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleSelectCard(item.id)
+                        }}
+                      >
+                        <span
+                          className="inline-flex items-center justify-center w-4 h-4 rounded-full border transition-colors"
+                          style={isSelected ? { background: 'var(--tint-sky)', borderColor: 'var(--tint-sky)', color: '#082f49' } : { background: 'var(--glass-chip-bg)', borderColor: 'var(--line-strong)', color: 'transparent' }}
+                        >
+                          {isSelected && <Icon name="check" size={10} />}
+                        </span>
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between gap-1.5 pl-0.5">
-                      <small className="stack-card-sub min-w-0 flex-1 text-[10.5px] leading-none text-ink-3 truncate">
-                        {desc.metaLine}
-                      </small>
-                      <div
-                        className="stack-card-actions inline-flex flex-none items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-                        onClick={(e) => e.stopPropagation()}
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title={item.name}
+                        onPointerDown={(e) => beginDrag(e, item)}
+                        onDragStart={(e) => e.preventDefault()}
+                        onClick={() => preview(item)}
+                        className="block w-full text-left bg-transparent border-0 p-0 cursor-pointer"
                       >
-                        <button
-                          className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
-                          type="button"
-                          disabled={busy}
-                          title="快速预览 (Space)"
-                          aria-label={`快速预览 ${item.name}`}
-                          onClick={() => preview(item)}
+                        <strong className="stack-card-name block w-full text-xs font-medium leading-snug text-ink truncate">
+                          {item.name}
+                        </strong>
+                      </button>
+                      <div className="flex items-center justify-between gap-1 mt-1">
+                        <small className="stack-card-sub min-w-0 flex-1 font-mono text-[10px] leading-none text-ink-3 truncate tabular-nums">
+                          {desc.metaLine}
+                        </small>
+                        <div
+                          className="stack-card-actions inline-flex flex-none items-center gap-0.5 opacity-65 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <Icon name="eye" size={12} />
-                        </button>
-                        <button
-                          className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
-                          type="button"
-                          disabled={!item.available || busy}
-                          title="在新窗口预览"
-                          aria-label={`在新窗口预览 ${item.name}`}
-                          onClick={() => preview(item, true)}
-                        >
-                          <Icon name="window-new" size={11} />
-                        </button>
-                        <button
-                          className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
-                          type="button"
-                          disabled={!item.available || busy}
-                          title="打开所在位置"
-                          aria-label={`定位 ${item.name}`}
-                          onClick={() => void reveal(item)}
-                        >
-                          <Icon name="external" size={12} />
-                        </button>
-                        <button
-                          className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40 disabled:pointer-events-none"
-                          type="button"
-                          disabled={busy}
-                          title="移出中转"
-                          aria-label={`移出 ${item.name}`}
-                          onClick={() => void remove([item.id])}
-                        >
-                          <Icon name="close" size={12} />
-                        </button>
+                          <button
+                            className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40"
+                            type="button"
+                            disabled={busy}
+                            title="快速预览 (Space)"
+                            aria-label={`快速预览 ${item.name}`}
+                            onClick={() => preview(item)}
+                          >
+                            <Icon name="eye" size={11} />
+                          </button>
+                          <button
+                            className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40"
+                            type="button"
+                            disabled={!item.available || busy}
+                            title="打开所在位置"
+                            aria-label={`定位 ${item.name}`}
+                            onClick={() => void reveal(item)}
+                          >
+                            <Icon name="external" size={11} />
+                          </button>
+                          <button
+                            className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40"
+                            type="button"
+                            disabled={busy}
+                            title="移出中转"
+                            aria-label={`移出 ${item.name}`}
+                            onClick={() => void remove([item.id])}
+                          >
+                            <Icon name="close" size={11} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </article>

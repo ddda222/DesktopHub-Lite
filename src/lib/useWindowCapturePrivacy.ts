@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { invokeHost, type UiState } from '@/lib/desktop/desktop'
 
 /** 后端返回的单窗会议/录屏隐身状态快照。 */
@@ -15,6 +15,8 @@ export function useWindowCapturePrivacy(onError?: (message: string) => void) {
   const [windowHidden, setWindowHidden] = useState(false)
   const [globalHidden, setGlobalHidden] = useState(false)
   const [togglingPrivacy, setTogglingPrivacy] = useState(false)
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
 
   const effectiveHidden = globalHidden || windowHidden
 
@@ -43,9 +45,9 @@ export function useWindowCapturePrivacy(onError?: (message: string) => void) {
       setWindowHidden(Boolean(snap.windowHidden))
       setGlobalHidden(Boolean(snap.globalHidden))
     } catch (error) {
-      onError?.(error instanceof Error ? error.message : String(error))
+      onErrorRef.current?.(error instanceof Error ? error.message : String(error))
     }
-  }, [onError])
+  }, [])
 
   const togglePrivacy = useCallback(async () => {
     if (togglingPrivacy || globalHidden) return
@@ -58,21 +60,34 @@ export function useWindowCapturePrivacy(onError?: (message: string) => void) {
       setWindowHidden(Boolean(snap.windowHidden))
       setGlobalHidden(Boolean(snap.globalHidden))
     } catch (error) {
-      onError?.(error instanceof Error ? error.message : String(error))
+      onErrorRef.current?.(error instanceof Error ? error.message : String(error))
     } finally {
       setTogglingPrivacy(false)
     }
-  }, [togglingPrivacy, globalHidden, windowHidden, onError])
+  }, [togglingPrivacy, globalHidden, windowHidden])
 
-  return {
-    windowHidden,
-    globalHidden,
-    effectiveHidden,
-    togglingPrivacy,
-    privacyTitle,
-    privacyAriaLabel,
-    syncGlobalFromUi,
-    refreshPrivacy,
-    togglePrivacy
-  }
+  return useMemo(
+    () => ({
+      windowHidden,
+      globalHidden,
+      effectiveHidden,
+      togglingPrivacy,
+      privacyTitle,
+      privacyAriaLabel,
+      syncGlobalFromUi,
+      refreshPrivacy,
+      togglePrivacy
+    }),
+    [
+      windowHidden,
+      globalHidden,
+      effectiveHidden,
+      togglingPrivacy,
+      privacyTitle,
+      privacyAriaLabel,
+      syncGlobalFromUi,
+      refreshPrivacy,
+      togglePrivacy
+    ]
+  )
 }

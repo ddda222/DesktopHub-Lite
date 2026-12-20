@@ -3,28 +3,19 @@
   display: none;
 }
 
-/* 灵动岛固定高度面板内：列表撑满剩余高度并自身滚动（滚动条样式走全局细滚动条） */
+/* 灵动岛固定高度面板内：分页列表零多余上下渐隐遮罩，杜绝首尾卡片发虚裁切 */
 .island .fixed-search .feature-pane .clipboard-pop .clip-list {
   max-height: none;
   min-height: 0;
   flex: 1 1 auto;
-  padding-right: 6px;
-  padding-top: 10px;
-  padding-bottom: 12px;
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 8px,
-    #000 calc(100% - 10px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 8px,
-    #000 calc(100% - 10px),
-    transparent 100%
-  );
+  padding: 0;
+}
+
+/* 统一由圆角外框承担聚焦环，清除搜索输入框内部生硬直角轮廓 */
+.clipboard-pop input:focus,
+.clipboard-pop input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 /* AI 解读加载态状态圆点 */

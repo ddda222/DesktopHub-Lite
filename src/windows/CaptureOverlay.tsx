@@ -9,11 +9,16 @@ import './windows.css'
 
 interface CaptureSessionInfo {
   sessionId: number
-  mode?: 'ocr' | 'pin' | string
-  frozenDataUri: string
-  screenWidth?: number
-  screenHeight?: number
-  dpr?: number
+  dataUri: string
+  width: number
+  height: number
+  screenX: number
+  screenY: number
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(1, value))
 }
 
 interface SelectionRect {
@@ -58,7 +63,6 @@ async function waitTwoAnimationFrames(): Promise<void> {
 
 export function CaptureOverlay() {
   const [sessionId, setSessionId] = useState<number>(0)
-  const [captureMode, setCaptureMode] = useState<'ocr' | 'pin'>('ocr')
   const [frozenDataUri, setFrozenDataUri] = useState('')
   const [ready, setReady] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -75,6 +79,8 @@ export function CaptureOverlay() {
   const activeSessionRef = useRef(0)
   const submittingRef = useRef(false)
   const pointerIdRef = useRef<number | null>(null)
+  const viewportRef = useRef(viewport)
+  viewportRef.current = viewport
 
   const resetSelection = useCallback(() => {
     setDragging(false)
@@ -106,7 +112,7 @@ export function CaptureOverlay() {
       try {
         const info = await invokeHost<CaptureSessionInfo | null>('get_capture_session')
         if (token !== loadTokenRef.current) return
-        if (!info || !info.frozenDataUri) {
+        if (!info || !info.dataUri) {
           setReady(false)
           return
         }
@@ -114,13 +120,11 @@ export function CaptureOverlay() {
           return
         }
 
-        const nextMode = info.mode === 'pin' ? 'pin' : 'ocr'
         activeSessionRef.current = info.sessionId
         setSessionId(info.sessionId)
-        setCaptureMode(nextMode)
-        setFrozenDataUri(info.frozenDataUri)
+        setFrozenDataUri(info.dataUri)
 
-        await decodeFrozenImage(info.frozenDataUri)
+        await decodeFrozenImage(info.dataUri)
         if (token !== loadTokenRef.current) return
         setReady(true)
 
@@ -153,13 +157,16 @@ export function CaptureOverlay() {
       setSubmitting(true)
       setErrorText('')
       try {
+        const vw = Math.max(1, viewportRef.current.w)
+        const vh = Math.max(1, viewportRef.current.h)
+        // Rust 端按归一化比例 [0, 1] 裁剪物理像素，避免混合 DPI 缩放误差。
         await invokeHost('run_screen_ocr', {
           sessionId: sid,
           selection: {
-            x: Math.round(rect.x),
-            y: Math.round(rect.y),
-            width: Math.round(rect.width),
-            height: Math.round(rect.height),
+            x: clamp01(rect.x / vw),
+            y: clamp01(rect.y / vh),
+            width: clamp01(rect.width / vw),
+            height: clamp01(rect.height / vh),
           },
         })
       } catch (err) {
@@ -307,17 +314,23 @@ export function CaptureOverlay() {
     pointerIdRef.current = null
 
     if (!start) return
-    const x = Math.round(Math.min(start.x, end.x))
-    const y = Math.round(Math.min(start.y, end.y))
-    const width = Math.round(Math.abs(end.x - start.x))
-    const height = Math.round(Math.abs(end.y - start.y))
+    const vw = Math.max(1, viewportRef.current.w)
+    const vh = Math.max(1, viewportRef.current.h)
+    const sx = Math.max(0, Math.min(vw, start.x))
+    const sy = Math.max(0, Math.min(vh, start.y))
+    const ex = Math.max(0, Math.min(vw, end.x))
+    const ey = Math.max(0, Math.min(vh, end.y))
+    const x = Math.round(Math.min(sx, ex))
+    const y = Math.round(Math.min(sy, ey))
+    const width = Math.round(Math.abs(ex - sx))
+    const height = Math.round(Math.abs(ey - sy))
 
     if (width < MIN_SELECTION_SIZE || height < MIN_SELECTION_SIZE) {
       resetSelection()
       return
     }
 
-    setCurrentPt(end)
+    setCurrentPt({ x: ex, y: ey })
     void submitSelection({ x, y, width, height })
   }
 
@@ -326,10 +339,7 @@ export function CaptureOverlay() {
     void handleCancel()
   }
 
-  const modeHint =
-    captureMode === 'pin'
-      ? '拖拽框选区域生成屏幕贴图 · 右键或 Esc 取消'
-      : '拖拽框选区域识别文字 · 右键或 Esc 取消'
+  const modeHint = '拖拽框选区域识别文字 · 右键或 Esc 取消'
 
   return (
     <div
@@ -351,12 +361,12 @@ export function CaptureOverlay() {
       )}
 
       {!hasVisibleSelection ? (
-        <div className="capture-mask-full fixed inset-0 bg-[rgba(20,20,22,0.34)] pointer-events-none" />
+        <div className="capture-mask-full fixed inset-0 bg-[rgba(12,14,18,0.44)] pointer-events-none" />
       ) : (
         maskRects.map((rectStyle, idx) => (
           <div
             key={idx}
-            className="capture-mask-piece fixed bg-[rgba(20,20,22,0.42)] pointer-events-none"
+            className="capture-mask-piece fixed bg-[rgba(12,14,18,0.56)] pointer-events-none"
             style={rectStyle}
           />
         ))
@@ -385,7 +395,7 @@ export function CaptureOverlay() {
       )}
 
       <div
-        className="capture-hint-bar fixed top-4 left-1/2 -translate-x-1/2 pointer-events-none z-10"
+        className="capture-hint-bar fixed top-[62px] left-1/2 -translate-x-1/2 pointer-events-none z-10"
         role="status"
         aria-live="polite"
       >
@@ -394,11 +404,7 @@ export function CaptureOverlay() {
           tint={0.82}
           className="capture-hint-pill inline-flex items-center px-3.5 py-1.5 rounded-full text-ink text-sm font-medium tracking-[0.01em] shadow-[0_6px_20px_rgba(0,0,0,0.2)]"
         >
-          {submitting
-            ? captureMode === 'pin'
-              ? '正在生成贴图…'
-              : '正在识别选区文字…'
-            : errorText || modeHint}
+          {submitting ? '正在识别选区文字…' : errorText || modeHint}
         </LiquidSurface>
       </div>
     </div>

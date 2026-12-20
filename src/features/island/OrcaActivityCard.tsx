@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes } from 'react'
 import Icon from '@/components/Icon'
 import { gsap, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
-import { useActiveMotionPreset, useHubStore } from '@/store'
+import { useActiveMotionPreset, useReducedMotion } from '@/store'
 import { countUnreadOrcaActivities, type OrcaActivityRecord } from './orcaActivity'
 import './styles/island-subcomponents.css'
 
@@ -60,7 +60,7 @@ export default function OrcaActivityCard({
   onOpenSettings,
   onActivateProject
 }: OrcaActivityCardProps) {
-  const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
+  const reducedMotion = useReducedMotion()
   const motionPreset = useActiveMotionPreset()
   const rootRef = useRef<HTMLElement | null>(null)
 

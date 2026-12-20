@@ -18,3 +18,7 @@
     animation: none;
   }
 }
+
+:root[data-reduced-motion='1'] .ocr-panel .ocr-spinner {
+  animation: none;
+}

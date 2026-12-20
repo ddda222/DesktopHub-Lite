@@ -178,6 +178,7 @@ export interface HubState {
     result: TranslationResult | null
     error: string
     requestSeq: number
+    askRequestSeq: number
     filledFromClip: boolean
     askInput: string
     askStatus: 'idle' | 'loading' | 'error' | 'done'
@@ -281,7 +282,7 @@ function createInitialState(): HubState {
       defaultHistoryLimit: 500
     },
     settings: {
-      theme: 'light',
+      theme: 'dark',
       recordClipboard: true,
       clipboardHotkey: ''
     },
@@ -300,6 +301,7 @@ function createInitialState(): HubState {
       result: null,
       error: '',
       requestSeq: 0,
+      askRequestSeq: 0,
       filledFromClip: false,
       askInput: '',
       askStatus: 'idle',
@@ -707,26 +709,48 @@ export async function bootstrap(force = false): Promise<void> {
   }
 
   bootstrapPromise = (async () => {
-    try {
-      const config = await invokeHost<AppConfig>('list_applications')
-      applyApps(config)
-      await refreshClipboard()
-      await refreshSnippets()
-      const loadedShortcuts = await invokeHost<HubState['shortcuts']>('get_shortcuts')
-      const shortcuts = { ...loadedShortcuts, ocr: loadedShortcuts.ocr ?? 'Ctrl+Shift+O' }
+    const errors: string[] = []
+    const recordError = (reason: unknown) => {
+      errors.push(reason instanceof Error ? reason.message : String(reason))
+    }
+
+    const settled = await Promise.allSettled([
+      invokeHost<AppConfig>('list_applications'),
+      refreshClipboard(),
+      refreshSnippets(),
+      invokeHost<HubState['shortcuts']>('get_shortcuts'),
+      refreshTranslationSettings(),
+      invokeHost<UiState>('ui_state')
+    ])
+
+    const [appsRes, clipRes, snippetRes, shortcutsRes, transRes, uiRes] = settled
+
+    if (appsRes.status === 'fulfilled') {
+      applyApps(appsRes.value)
+    } else {
+      recordError(appsRes.reason)
+    }
+    if (clipRes.status === 'rejected') recordError(clipRes.reason)
+    if (snippetRes.status === 'rejected') recordError(snippetRes.reason)
+    if (shortcutsRes.status === 'fulfilled') {
+      const shortcuts = { ...shortcutsRes.value, ocr: shortcutsRes.value.ocr ?? 'Ctrl+Shift+O' }
       setState((prev) => ({
         shortcuts,
         settings: { ...prev.settings, clipboardHotkey: shortcuts.clipboard }
       }))
-      await refreshTranslationSettings()
-      const ui = await invokeHost<UiState>('ui_state')
-      applyUiState(ui)
-      void loadTranslationHistory()
-      setState({ ready: true, loadError: '' })
-      syncDomAttributes()
-    } catch (error) {
-      setState({ loadError: error instanceof Error ? error.message : String(error) })
+    } else {
+      recordError(shortcutsRes.reason)
     }
+    if (transRes.status === 'rejected') recordError(transRes.reason)
+    if (uiRes.status === 'fulfilled') {
+      applyUiState(uiRes.value)
+    } else {
+      recordError(uiRes.reason)
+    }
+
+    void loadTranslationHistory()
+    setState({ ready: true, loadError: errors[0] ?? '' })
+    syncDomAttributes()
   })().finally(() => {
     bootstrapPromise = null
   })
@@ -909,7 +933,7 @@ export async function subscribeApplications(): Promise<() => void> {
 
 export async function subscribeHostEvents(): Promise<() => void> {
   const handleGlobalNotice = windowLabel === 'bar'
-  const offs = await Promise.all([
+  const settled = await Promise.allSettled([
     subscribeUiState(),
     subscribeApplications(),
     listenHost('clipboard-changed', () => {
@@ -929,6 +953,9 @@ export async function subscribeHostEvents(): Promise<() => void> {
       })
     })
   ])
+  const offs = settled
+    .filter((item): item is PromiseFulfilledResult<() => void> => item.status === 'fulfilled')
+    .map((item) => item.value)
   return () => offs.forEach((off) => off())
 }
 
@@ -1371,12 +1398,14 @@ export async function setPaused(paused: boolean): Promise<void> {
   }
 }
 
-export async function createClipGroup(group: string): Promise<void> {
+export async function createClipGroup(group: string): Promise<boolean> {
   try {
     await invokeHost('create_clipboard_group', { group })
     await refreshClipboard()
+    return true
   } catch (error) {
     pushToast(String(error), 'error')
+    return false
   }
 }
 
@@ -1415,16 +1444,20 @@ export function setTranslationMode(mode: TranslationMode): void {
   updateTranslation({ mode })
 }
 
+const MAX_TRANSLATION_CHARS = 5000
+
 export function setTranslationSource(value: string): void {
-  updateTranslation({ source: value, filledFromClip: false })
+  updateTranslation({ source: value.slice(0, MAX_TRANSLATION_CHARS), filledFromClip: false })
 }
 
 export function setAskInput(value: string): void {
-  updateTranslation({ askInput: value })
+  updateTranslation({ askInput: value.slice(0, MAX_TRANSLATION_CHARS) })
 }
 
 export function clearAskConversation(): void {
+  const t = getState().translation
   updateTranslation({
+    askRequestSeq: t.askRequestSeq + 1,
     askHistory: [],
     askError: '',
     askStatus: 'idle',
@@ -1457,8 +1490,10 @@ export async function loadTranslationHistory(force = false): Promise<void> {
 }
 
 export function openHistoryItem(item: TranslationHistoryItem): void {
+  const t = getState().translation
   if (item.mode === 'translate') {
     updateTranslation({
+      requestSeq: t.requestSeq + 1,
       mode: 'translate',
       source: item.sourceText,
       direction: item.direction ?? 'auto',
@@ -1491,6 +1526,7 @@ export function openHistoryItem(item: TranslationHistoryItem): void {
       }
     }
     updateTranslation({
+      askRequestSeq: t.askRequestSeq + 1,
       mode: 'ask',
       askHistory: pairs,
       activeAskHistoryId: item.id,
@@ -1501,8 +1537,10 @@ export function openHistoryItem(item: TranslationHistoryItem): void {
 }
 
 export function continueAskFromTranslation(item: TranslationHistoryItem): void {
+  const t = getState().translation
   const now = Date.now()
   updateTranslation({
+    askRequestSeq: t.askRequestSeq + 1,
     mode: 'ask',
     activeAskHistoryId: null,
     askHistory: [
@@ -1521,25 +1559,30 @@ export function continueAskFromTranslation(item: TranslationHistoryItem): void {
   })
 }
 
-export async function deleteTranslationHistoryItem(id: string): Promise<void> {
+export async function deleteTranslationHistoryItem(id: string): Promise<boolean> {
   try {
     const list = await invokeHost<TranslationHistoryItem[]>('delete_translation_history_entry', { id })
     updateTranslation((t) => ({
       history: Array.isArray(list) ? list : t.history.filter((x) => x.id !== id),
       activeAskHistoryId: t.activeAskHistoryId === id ? null : t.activeAskHistoryId
     }))
+    pushToast('已删除该条记录', 'info')
+    return true
   } catch (error) {
     pushToast(String(error), 'error')
+    return false
   }
 }
 
-export async function clearTranslationHistory(): Promise<void> {
+export async function clearTranslationHistory(): Promise<boolean> {
   try {
     await invokeHost('clear_translation_history')
     updateTranslation({ history: [], activeAskHistoryId: null })
     pushToast('已清空翻译与快问历史', 'success')
+    return true
   } catch (error) {
     pushToast(String(error), 'error')
+    return false
   }
 }
 
@@ -1549,10 +1592,16 @@ export function setTranslationDirection(direction: TranslateDirection): void {
 
 export async function submitTranslation(): Promise<void> {
   const t = getState().translation
-  const text = t.source.trim()
+  const text = t.source.trim().slice(0, MAX_TRANSLATION_CHARS)
   if (!text) return
   const seq = t.requestSeq + 1
-  updateTranslation({ status: 'loading', error: '', requestSeq: seq })
+  // 后端按窗口取消前一笔在途请求，交叉发起时同步失效并复位快问 loading 态，避免永久卡死。
+  updateTranslation({
+    status: 'loading',
+    error: '',
+    requestSeq: seq,
+    ...(t.askStatus === 'loading' ? { askRequestSeq: t.askRequestSeq + 1, askStatus: 'idle' } : {})
+  })
   try {
     const result = await invokeHost<TranslationResult>('translate_text', {
       text,
@@ -1582,9 +1631,9 @@ export async function submitTranslation(): Promise<void> {
 
 export async function submitQuickAsk(overrideQuestion?: string): Promise<void> {
   const t = getState().translation
-  const question = (overrideQuestion ?? t.askInput).trim()
+  const question = (overrideQuestion ?? t.askInput).trim().slice(0, MAX_TRANSLATION_CHARS)
   if (!question) return
-  const seq = t.requestSeq + 1
+  const seq = t.askRequestSeq + 1
   const historyTurns: QuickAskTurn[] = t.askHistory.flatMap((turn) => [
     { role: 'user' as const, content: turn.question },
     { role: 'assistant' as const, content: turn.answer }
@@ -1592,8 +1641,9 @@ export async function submitQuickAsk(overrideQuestion?: string): Promise<void> {
   updateTranslation({
     askStatus: 'loading',
     askError: '',
-    requestSeq: seq,
-    askInput: overrideQuestion ? t.askInput : ''
+    askRequestSeq: seq,
+    askInput: overrideQuestion ? t.askInput : '',
+    ...(t.status === 'loading' ? { requestSeq: t.requestSeq + 1, status: 'idle' } : {})
   })
   try {
     const result = await invokeHost<TranslationResult>('translate_text', {
@@ -1602,7 +1652,7 @@ export async function submitQuickAsk(overrideQuestion?: string): Promise<void> {
       mode: 'ask',
       history: historyTurns
     })
-    if (getState().translation.requestSeq !== seq) return
+    if (getState().translation.askRequestSeq !== seq) return
     const now = Date.now()
     const nextHistory = [
       ...getState().translation.askHistory,
@@ -1640,7 +1690,7 @@ export async function submitQuickAsk(overrideQuestion?: string): Promise<void> {
       updatedAt: now
     })
   } catch (error) {
-    if (getState().translation.requestSeq !== seq) return
+    if (getState().translation.askRequestSeq !== seq) return
     updateTranslation({ askStatus: 'error', askError: String(error) })
   }
 }
@@ -1666,6 +1716,7 @@ export function cancelTranslation(): void {
   const wasLoading = t.status === 'loading' || t.askStatus === 'loading'
   updateTranslation({
     requestSeq: t.requestSeq + 1,
+    askRequestSeq: t.askRequestSeq + 1,
     status: t.status === 'loading' ? 'idle' : t.status,
     askStatus: t.askStatus === 'loading' ? 'idle' : t.askStatus
   })
@@ -2065,11 +2116,19 @@ export async function scanDiscoveredApps(force = false): Promise<DiscoverySnapsh
   }
 }
 
-export async function acceptDiscoveredApp(target: string, categoryId?: string): Promise<boolean> {
+export async function acceptDiscoveredApp(
+  target: string,
+  name: string,
+  categoryId = 'all'
+): Promise<boolean> {
   try {
     const res = await invokeHost<{ config: AppConfig; discovery: DiscoverySnapshot }>(
       'accept_discovered_app',
-      { target, categoryId: categoryId ?? null }
+      {
+        target,
+        name: name.trim() || target,
+        categoryId: categoryId?.trim() || 'all'
+      }
     )
     applyApps(res.config)
     applyDiscovery(res.discovery)

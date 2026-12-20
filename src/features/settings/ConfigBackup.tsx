@@ -51,6 +51,11 @@ const VALUE_LABELS: Record<string, string> = {
   bar: '能量微条',
   ring: '双环仪表',
   pulse: '律动格栅',
+  wave: '实时波形',
+  dots: '矩阵点阵',
+  gauge: '弧形表盘',
+  tick: '游标刻度',
+  routing: '分流',
   true: '开启',
   false: '关闭',
   all: '全部'
@@ -58,7 +63,7 @@ const VALUE_LABELS: Record<string, string> = {
 
 function displayValue(value: string): string {
   if (isThemeMode(value)) return THEME_LABELS[value]
-  if (value === 'liquid' || value === 'scroll') return '浅色'
+  if (value === 'liquid' || value === 'scroll') return '极简石墨'
   if (isMotionMode(value) || value in LEGACY_MOTION_MAP) {
     return MOTION_LABELS[normalizeMotionMode(value)]
   }
@@ -174,7 +179,7 @@ export function ConfigBackup({ blocked }: ConfigBackupProps) {
   }
 
   useEffect(() => {
-    if (!settingsOpen && busyRef.current !== 'apply') {
+    if (!settingsOpen && previewRef.current && busyRef.current !== 'apply') {
       void cancel()
     }
   }, [settingsOpen, cancel])

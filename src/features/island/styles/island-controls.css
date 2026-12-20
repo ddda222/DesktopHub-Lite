@@ -36,7 +36,15 @@
   content: ''; position: absolute; inset: 3px 2px; border-radius: 999px;
   box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none;
 }
-.island.expanded:not(.shape-split) .island-top-shell > .capsule-bar { height: 6px; min-height: 6px; overflow: hidden; }
+.island.expanded:not(.shape-split) .island-top-shell > .capsule-bar {
+  height: 8px;
+  min-height: 8px;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
 .island .capsule-text { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: center; gap: 6px; }
 .island .capsule-prompt-dot {
   width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--warning);
@@ -60,7 +68,9 @@
   animation: orca-ring-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite; pointer-events: none;
 }
 .island .capsule-badge.is-orca-indicator.is-reduced :is(.orca-pulse-ring, .orca-indicator-core svg) { animation: none; }
+.island .pack-bar > i,
 .island .pack-bar > span { display: block; height: 100%; background: var(--accent); transition: width 220ms var(--ease-out); }
+.island .pack-bar > i.indeterminate,
 .island .pack-bar > span.indeterminate { width: 42%; animation: pack-bar-slide 1.15s ease-in-out infinite; }
 
 /* 展开态外层与左右对齐 */
@@ -92,33 +102,12 @@
 .island .more-item:hover:not(:disabled) { background: var(--accent-weak); }
 .island .more-item:active:not(:disabled) { background: var(--active); }
 
-/* Dock / Dual / Segment / Rail 导航态与滑块指示器（选中态统一为白色胶囊，不再使用底部下划线） */
+/* 单排 Dock 导航态与滑块指示器（取消 dual / segment / rail 布局） */
 .island .d-item::after { display: none; }
 .island .d-item.more-slot::before {
   content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--line);
 }
-.island .mode-nav.is-dual button,
-.island .mode-nav.is-segment button {
-  position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
-  height: 28px; border: 0; border-radius: var(--r-chip); background: transparent; color: var(--text-2);
-  font-size: 11px; font-weight: 500; cursor: pointer; transition: color 160ms ease;
-}
-.island .mode-nav.is-dual button.selected,
-.island .mode-nav.is-segment button.selected { color: var(--text); font-weight: 600; }
-.island .dual-seg-thumb,
-.island .segment-thumb {
-  position: absolute; top: 2px; bottom: 2px; left: 2px; z-index: 0; width: calc((100% - 4px) / 8);
-  transform: translateX(calc(var(--active-idx, 0) * 100%));
-  border-radius: var(--r-chip);
-  background: var(--glass-selected-bg); box-shadow: var(--glass-selected-shadow), 0 0 0 1px var(--glass-selected-border);
-  transition: transform 240ms var(--seg-ease, var(--ease-out)), width 240ms var(--seg-ease, var(--ease-out));
-  pointer-events: none;
-}
-.island .mode-nav.is-rail button.selected::before {
-  display: none;
-}
-.island .drow:has(> .glass-lens-host) .d-item.selected,
-.island .mode-nav.is-rail:has(> .glass-lens-host) button.selected {
+.island .drow:has(> .glass-lens-host) .d-item.selected {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
@@ -128,9 +117,10 @@
 .island .round-action {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; border-radius: var(--r-chip); border: 1px solid transparent;
-  background: transparent; color: var(--text-2); cursor: pointer; transition: background-color 140ms ease, color 140ms ease;
+  background: transparent; color: var(--text-2); cursor: pointer; transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-out);
 }
 .island .round-action:hover { background: var(--hover); color: var(--text); }
+.island .round-action:active:not(:disabled) { transform: scale(0.96); }
 .island .round-action[aria-pressed='true'] {
   background: var(--glass-selected-bg); color: var(--text);
   border-color: var(--glass-selected-border); box-shadow: var(--glass-selected-shadow);
@@ -157,20 +147,36 @@
 .island .app-search-box:focus-within { box-shadow: var(--glass-focus-ring); }
 .island .categories { scrollbar-width: none; }
 .island .categories::-webkit-scrollbar { display: none; height: 0; }
+.island .categories.has-fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+}
+.island .categories.has-fade-left {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+}
+.island .categories.has-fade-left.has-fade-right {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 22px), transparent 100%);
+}
 .island .categories button {
-  display: inline-flex; align-items: center; flex: none; height: 24px; padding: 0 9px;
+  display: inline-flex; align-items: center; flex: none; height: 24px; padding: 0 8px;
   border-radius: 999px; border: 1px solid var(--glass-chip-border);
   background: var(--glass-chip-bg);
   color: var(--text-2); font-size: 11px; cursor: pointer; white-space: nowrap;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  transition: background-color 90ms ease-out, color 90ms ease-out, border-color 90ms ease-out, box-shadow 90ms ease-out, transform 120ms var(--ease-out);
 }
 .island .categories button:hover { background: var(--glass-chip-hover-bg); box-shadow: var(--glass-chip-hover-shadow); color: var(--text); }
+.island .categories button:active:not(:disabled) { transform: scale(0.97); }
 .island .categories button.selected {
   background: var(--glass-selected-bg); border-color: var(--glass-selected-border);
   box-shadow: var(--glass-selected-shadow); color: var(--text); font-weight: 600;
 }
 .island .app-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); max-height: none; }
-.island .app-grid.with-names { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.island .app-grid.with-names { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.island-hit-area.narrow .island .app-grid.with-names { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.island .app-grid.with-names .app-tile { padding-inline: 4px; }
+.island .app-grid.with-names .app-tile span { font-size: 10.5px; }
 .island .app-tile img { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
 .island .app-tile.is-broken { opacity: 0.62; }
 

@@ -138,7 +138,7 @@ export function OdometerText({
             <span
               className="odo-reel flex flex-col will-change-transform"
               style={{
-                transform: `translate3d(0, ${-((renderedOffsets[idx] ?? token.digit) * 1.2).toFixed(4)}em, 0)`
+                transform: `translate3d(0, ${-(renderedOffsets[idx] ?? token.digit).toFixed(4)}em, 0)`
               }}
             >
               {DIGITS.map(d => (

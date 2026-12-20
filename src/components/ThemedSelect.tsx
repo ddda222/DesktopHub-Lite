@@ -17,7 +17,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
-import { GlassLayer, followGlass, type GlassOptics } from '@/components/liquid-glass/glass-layer'
+import { GlassLayer, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 import { gsap } from '@/lib/gsapMotion'
 import './components.css'
 
@@ -192,11 +192,22 @@ export function ThemedSelect({
     )
   }, [])
 
-  entryRef.current = {
-    close,
-    containsTrigger: (root?: Element | null) =>
-      !!(root && triggerRef.current && root.contains(triggerRef.current))
+  // 保持单例引用稳定，避免每次重渲染创建新对象导致关闭时无法释放 activeSelect。
+  if (!entryRef.current) {
+    entryRef.current = {
+      close,
+      containsTrigger: (root?: Element | null) =>
+        !!(root && triggerRef.current && root.contains(triggerRef.current))
+    }
   }
+
+  useEffect(() => {
+    return () => {
+      if (activeSelect === entryRef.current) {
+        activeSelect = null
+      }
+    }
+  }, [])
 
   const openMenu = useCallback(() => {
     if (disabled || openRef.current) return
@@ -482,12 +493,6 @@ export function ThemedSelect({
             id={listboxId}
             ref={(el) => {
               menuRef.current = el
-              if (el) {
-                requestAnimationFrame(() => {
-                  el.dispatchEvent(new Event('glass-measure'))
-                  followGlass(el)
-                })
-              }
             }}
             data-glass-host=""
             className={`themed-select-menu scroll-y size-${size} place-${placement} fixed z-[120] flex flex-col gap-1 p-1 overflow-y-auto overflow-x-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-card shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}

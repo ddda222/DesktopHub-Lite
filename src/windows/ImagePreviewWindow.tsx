@@ -3,7 +3,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { LogicalSize } from '@tauri-apps/api/dpi'
+import { LogicalPosition, LogicalSize } from '@tauri-apps/api/dpi'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import Icon from '@/components/Icon'
 import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
@@ -18,6 +18,8 @@ interface ImagePreviewContent {
 const MIN_ZOOM = 1
 const MAX_ZOOM = 400
 const ZOOM_STEP = 25
+// 精确覆盖外层 p-1.5(12px) + LiquidSurface 边框(2px) + stage p-3(24px) + 4px 舍入余量，避免 100% 适应时出现多余滚动条。
+const STAGE_CHROME_PAD = 42
 
 function clampZoom(v: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(v)))
@@ -35,22 +37,45 @@ export function ImagePreviewWindow() {
 
   const chromeRef = useRef<HTMLElement | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
+  const zoomPercentRef = useRef(zoomPercent)
+  zoomPercentRef.current = zoomPercent
+  const applyZoomRef = useRef<(next: number) => void>(() => {})
 
   const syncTheme = useCallback(() => {
-    document.documentElement.dataset.theme = 'light'
+    document.documentElement.dataset.theme = 'dark'
+  }, [])
+
+  const syncReducedMotion = useCallback((reduced?: boolean) => {
+    if (typeof reduced === 'boolean') {
+      document.documentElement.dataset.reducedMotion = reduced ? '1' : '0'
+    }
   }, [])
 
   const resizeTo = useCallback(async (targetW: number, targetH: number) => {
     try {
       const win = getCurrentWindow()
       const chromeH = chromeRef.current?.offsetHeight ?? 40
-      const availW = Math.max(360, Math.floor((window.screen?.availWidth ?? 1440) * 0.92))
-      const availH = Math.max(280, Math.floor((window.screen?.availHeight ?? 900) * 0.9))
+      const screenAvailW = Math.max(360, window.screen?.availWidth ?? 1440)
+      const screenAvailH = Math.max(280, window.screen?.availHeight ?? 900)
+      const availW = Math.max(360, Math.floor(screenAvailW * 0.92))
+      const availH = Math.max(280, Math.floor(screenAvailH * 0.9))
       const width = Math.max(320, Math.min(availW, Math.round(targetW)))
       const height = Math.max(240, Math.min(availH, Math.round(targetH + chromeH)))
+      // 记录缩放前窗口逻辑中心，缩放后保持中心锚定，避免向右下角漂移。
+      const [scale, pos, size] = await Promise.all([
+        win.scaleFactor(),
+        win.outerPosition(),
+        win.outerSize(),
+      ])
+      const safeScale = scale > 0 ? scale : 1
+      const cx = (pos.x + size.width / 2) / safeScale
+      const cy = (pos.y + size.height / 2) / safeScale
       await win.setSize(new LogicalSize(width, height))
+      const nextX = Math.max(8, Math.min(screenAvailW - width - 8, Math.round(cx - width / 2)))
+      const nextY = Math.max(8, Math.min(screenAvailH - height - 8, Math.round(cy - height / 2)))
+      await win.setPosition(new LogicalPosition(nextX, nextY))
     } catch {
-      // ignore window resize failures
+      // 忽略窗口缩放或定位竞态错误
     }
   }, [])
 
@@ -59,12 +84,16 @@ export function ImagePreviewWindow() {
     const availW = Math.max(360, Math.floor((window.screen?.availWidth ?? 1440) * 0.84))
     const availH = Math.max(260, Math.floor((window.screen?.availHeight ?? 900) * 0.82))
     const chromeH = chromeRef.current?.offsetHeight ?? 40
-    const ratio = Math.min(1, availW / naturalWidth, (availH - chromeH) / naturalHeight)
+    const ratio = Math.min(
+      1,
+      (availW - STAGE_CHROME_PAD) / naturalWidth,
+      (availH - chromeH - STAGE_CHROME_PAD) / naturalHeight,
+    )
     const nextZoom = clampZoom(ratio * 100)
     setZoomPercent(nextZoom)
     const scaledW = Math.round((naturalWidth * nextZoom) / 100)
     const scaledH = Math.round((naturalHeight * nextZoom) / 100)
-    void resizeTo(scaledW + 24, scaledH + 24)
+    void resizeTo(scaledW + STAGE_CHROME_PAD, scaledH + STAGE_CHROME_PAD)
   }, [naturalHeight, naturalWidth, resizeTo])
 
   const applyZoom = useCallback(
@@ -74,11 +103,12 @@ export function ImagePreviewWindow() {
       if (naturalWidth > 0 && naturalHeight > 0) {
         const scaledW = Math.round((naturalWidth * clamped) / 100)
         const scaledH = Math.round((naturalHeight * clamped) / 100)
-        void resizeTo(scaledW + 24, scaledH + 24)
+        void resizeTo(scaledW + STAGE_CHROME_PAD, scaledH + STAGE_CHROME_PAD)
       }
     },
     [naturalHeight, naturalWidth, resizeTo],
   )
+  applyZoomRef.current = applyZoom
 
   const handleTogglePin = useCallback(async () => {
     const nextPinned = !pinned
@@ -110,12 +140,16 @@ export function ImagePreviewWindow() {
     let active = true
     let offUi: (() => void) | null = null
 
-    void readUiState().then(() => {
-      if (active) syncTheme()
+    void readUiState().then((ui) => {
+      if (!active) return
+      syncTheme()
+      syncReducedMotion(ui?.islandReducedMotion)
     })
 
-    void onUiState(() => {
-      if (active) syncTheme()
+    void onUiState((ui) => {
+      if (!active) return
+      syncTheme()
+      syncReducedMotion(ui?.islandReducedMotion)
     }).then((unsub) => {
       if (!active) unsub()
       else offUi = unsub
@@ -127,13 +161,13 @@ export function ImagePreviewWindow() {
         void handleClose()
       } else if (e.key === '+' || e.key === '=') {
         e.preventDefault()
-        setZoomPercent((prev) => clampZoom(prev + ZOOM_STEP))
+        applyZoomRef.current(zoomPercentRef.current + ZOOM_STEP)
       } else if (e.key === '-') {
         e.preventDefault()
-        setZoomPercent((prev) => clampZoom(prev - ZOOM_STEP))
+        applyZoomRef.current(zoomPercentRef.current - ZOOM_STEP)
       } else if (e.key === '0') {
         e.preventDefault()
-        setZoomPercent(100)
+        applyZoomRef.current(100)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -156,7 +190,7 @@ export function ImagePreviewWindow() {
       window.removeEventListener('keydown', onKeyDown)
       offUi?.()
     }
-  }, [handleClose, syncTheme])
+  }, [handleClose, syncReducedMotion, syncTheme])
 
   const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget
@@ -168,10 +202,17 @@ export function ImagePreviewWindow() {
       const availW = Math.max(360, Math.floor((window.screen?.availWidth ?? 1440) * 0.84))
       const availH = Math.max(260, Math.floor((window.screen?.availHeight ?? 900) * 0.82))
       const chromeH = chromeRef.current?.offsetHeight ?? 40
-      const ratio = Math.min(1, availW / nw, (availH - chromeH) / nh)
+      const ratio = Math.min(
+        1,
+        (availW - STAGE_CHROME_PAD) / nw,
+        (availH - chromeH - STAGE_CHROME_PAD) / nh,
+      )
       const initialZoom = clampZoom(ratio * 100)
       setZoomPercent(initialZoom)
-      void resizeTo(Math.round((nw * initialZoom) / 100) + 24, Math.round((nh * initialZoom) / 100) + 24)
+      void resizeTo(
+        Math.round((nw * initialZoom) / 100) + STAGE_CHROME_PAD,
+        Math.round((nh * initialZoom) / 100) + STAGE_CHROME_PAD,
+      )
     }
   }
 
@@ -190,7 +231,7 @@ export function ImagePreviewWindow() {
       >
       <header
         ref={chromeRef}
-        className="imgprev-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-10 pr-2 pl-3 border-x-0 border-t-0 border-b border-white/55 select-none"
+        className="imgprev-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-10 pr-2 pl-3 border-x-0 border-t-0 border-b border-line select-none"
         onPointerDown={handleStartDrag}
       >
         <div className="imgprev-title-group flex items-center gap-2 min-w-0 flex-1">
@@ -267,7 +308,7 @@ export function ImagePreviewWindow() {
         </div>
       </header>
 
-      <div ref={stageRef} className="imgprev-stage scroll-y flex-1 min-h-0 grid place-items-center p-3 overflow-auto bg-white/25">
+      <div ref={stageRef} className="imgprev-stage scroll-y flex-1 min-h-0 grid place-items-center p-3 overflow-auto bg-transparent">
         {loading ? (
           <div className="imgprev-status text-base text-ink-2">正在加载图片…</div>
         ) : errorText ? (

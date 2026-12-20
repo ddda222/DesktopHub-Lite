@@ -10,6 +10,7 @@ import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import StickyNotesView, { type StickyNotesViewHandle } from '@/features/sticky/StickyNotesView'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
+import { useHubStore } from '@/store'
 import './windows.css'
 
 interface StickyWindowTarget {
@@ -44,6 +45,7 @@ export function StickyNoteWindow() {
 
   const stickyViewRef = useRef<StickyNotesViewHandle | null>(null)
   const closingAllowRef = useRef(false)
+  const closingRef = useRef(false)
 
   const privacy = useWindowCapturePrivacy((errMsg) => setCloseError(errMsg))
 
@@ -85,13 +87,15 @@ export function StickyNoteWindow() {
   }, [])
 
   const persistAndDestroy = useCallback(async () => {
-    if (closing) return
+    if (closingRef.current) return
+    closingRef.current = true
     setClosing(true)
     setCloseError('')
     try {
       const ok = stickyViewRef.current ? await stickyViewRef.current.persistNow() : true
       if (!ok) {
         setCloseError('便利贴保存失败，请重试保存或选择强制关闭')
+        closingRef.current = false
         setClosing(false)
         return
       }
@@ -99,9 +103,10 @@ export function StickyNoteWindow() {
       await getCurrentWindow().destroy()
     } catch (err) {
       setCloseError(err instanceof Error ? err.message : String(err))
+      closingRef.current = false
       setClosing(false)
     }
-  }, [closing])
+  }, [])
 
   const handleForceClose = useCallback(async () => {
     closingAllowRef.current = true
@@ -119,35 +124,52 @@ export function StickyNoteWindow() {
     void getCurrentWindow().startDragging()
   }, [])
 
+  const syncGlobalFromUiRef = useRef(privacy.syncGlobalFromUi)
+  const refreshPrivacyRef = useRef(privacy.refreshPrivacy)
+  const persistAndDestroyRef = useRef(persistAndDestroy)
+  syncGlobalFromUiRef.current = privacy.syncGlobalFromUi
+  refreshPrivacyRef.current = privacy.refreshPrivacy
+  persistAndDestroyRef.current = persistAndDestroy
+
   useEffect(() => {
-    document.documentElement.dataset.theme = 'light'
+    document.documentElement.dataset.theme = 'dark'
     let active = true
     let offUi: (() => void) | null = null
     let offCloseReq: (() => void) | null = null
 
+    const syncReducedMotion = (reduced: boolean) => {
+      useHubStore.setState((prev) =>
+        prev.ui.islandReducedMotion === reduced
+          ? prev
+          : { ui: { ...prev.ui, islandReducedMotion: reduced } },
+      )
+    }
+
     void readUiState().then((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = 'light'
-      privacy.syncGlobalFromUi(ui)
+      document.documentElement.dataset.theme = 'dark'
+      syncGlobalFromUiRef.current(ui)
+      syncReducedMotion(Boolean(ui.islandReducedMotion))
     })
 
     void onUiState((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = 'light'
-      privacy.syncGlobalFromUi(ui)
+      document.documentElement.dataset.theme = 'dark'
+      syncGlobalFromUiRef.current(ui)
+      syncReducedMotion(Boolean(ui.islandReducedMotion))
     }).then((unsub) => {
       if (!active) unsub()
       else offUi = unsub
     })
 
-    void privacy.refreshPrivacy()
+    void refreshPrivacyRef.current()
 
     const win = getCurrentWindow()
     void win
       .onCloseRequested((event) => {
         if (closingAllowRef.current) return
         event.preventDefault()
-        void persistAndDestroy()
+        void persistAndDestroyRef.current()
       })
       .then((unsub) => {
         if (!active) unsub()
@@ -180,7 +202,7 @@ export function StickyNoteWindow() {
       offUi?.()
       offCloseReq?.()
     }
-  }, [persistAndDestroy, privacy])
+  }, [])
 
   const stickyBtnBase =
     'sticky-win-btn inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-chip border text-xs font-medium cursor-pointer'
@@ -198,18 +220,13 @@ export function StickyNoteWindow() {
           className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-[18px] overflow-hidden"
         >
         <header
-          className="sticky-win-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-9 pr-1.5 pl-3 border-x-0 border-t-0 border-b border-white/55 select-none"
+          className="sticky-win-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-9 pr-1.5 pl-3 border-x-0 border-t-0 border-b border-line select-none"
           onPointerDown={handleStartDrag}
         >
           <div className="sticky-win-drag flex-1 min-w-0 flex items-center gap-1.5 h-full">
             <span className="sticky-win-title text-[12.5px] font-semibold text-ink truncate" title={windowTitle}>
               {windowTitle}
             </span>
-            {alwaysOnTop && (
-              <span className="sticky-win-badge shrink-0 px-[5px] py-px rounded-full bg-accent-weak text-accent text-[10.5px] font-semibold">
-                置顶
-              </span>
-            )}
             {privacy.effectiveHidden && (
               <span className="sticky-win-badge is-privacy shrink-0 px-[5px] py-px rounded-full bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-success text-[10.5px] font-semibold">
                 防录屏
@@ -330,7 +347,7 @@ export function StickyNoteWindow() {
           </div>
         )}
 
-        <div className="sticky-win-body flex-1 min-h-0 flex flex-col overflow-hidden bg-white/30">
+        <div className="sticky-win-body flex-1 min-h-0 flex flex-col overflow-hidden bg-transparent">
           {targetReady ? (
             <StickyNotesView
               ref={stickyViewRef}

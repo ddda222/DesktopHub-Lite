@@ -210,16 +210,31 @@ export function CapsuleOrbitTrack({
       return
     }
 
+    const syncVisibility = () => {
+      if (document.hidden) {
+        if (rt.tickerBound) {
+          gsap.ticker.remove(tickFrame)
+          rt.tickerBound = false
+        }
+        return
+      }
+      if (!rt.tickerBound) {
+        rt.lastTickMs = performance.now()
+        gsap.ticker.add(tickFrame)
+        rt.tickerBound = true
+      }
+      tickFrame()
+    }
+
     syncCachedBoxFromHost(true)
     if (!rt.hostObserver) attachHostObserver()
-    if (!rt.tickerBound) {
-      rt.lastTickMs = performance.now()
-      gsap.ticker.add(tickFrame)
-      rt.tickerBound = true
-    }
-    tickFrame()
+    syncVisibility()
+    document.addEventListener('visibilitychange', syncVisibility)
 
-    return stopOrbit
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility)
+      stopOrbit()
+    }
   }, [active, reduced])
 
   const visible = active && !reduced

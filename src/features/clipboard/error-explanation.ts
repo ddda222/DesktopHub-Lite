@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { invokeHost } from '@/lib/desktop/desktop'
 
 export interface ErrorExplanationState {
@@ -14,7 +14,14 @@ export interface ErrorExplanationState {
 export function useErrorExplanation() {
   const [explanation, setExplanation] = useState<ErrorExplanationState | null>(null)
   const currentRef = useRef<ErrorExplanationState | null>(null)
+  const reqSeqRef = useRef(0)
   currentRef.current = explanation
+
+  useEffect(() => {
+    return () => {
+      reqSeqRef.current += 1
+    }
+  }, [])
 
   const submit = useCallback(async (override?: ErrorExplanationState) => {
     const current = override ?? currentRef.current
@@ -22,12 +29,14 @@ export function useErrorExplanation() {
     const question = current.draft.trim()
     if (current.result && !question) return
     const activeId = current.id
+    const seq = ++reqSeqRef.current
     setExplanation((prev) => (prev && prev.id === activeId ? { ...prev, busy: true, error: '' } : prev))
     try {
       const reply = await invokeHost<string>('explain_clipboard_error', {
         id: current.id,
         followUp: current.result ? { explanation: current.result, question } : null
       })
+      if (seq !== reqSeqRef.current) return
       setExplanation((prev) => {
         if (!prev || prev.id !== activeId) return prev
         if (prev.result) {
@@ -36,6 +45,7 @@ export function useErrorExplanation() {
         return { ...prev, result: reply, busy: false }
       })
     } catch (error) {
+      if (seq !== reqSeqRef.current) return
       setExplanation((prev) =>
         prev && prev.id === activeId ? { ...prev, error: String(error), busy: false } : prev
       )
@@ -45,6 +55,7 @@ export function useErrorExplanation() {
   const start = useCallback(
     (id: string) => {
       if (currentRef.current?.id === id) return
+      reqSeqRef.current += 1
       const next: ErrorExplanationState = {
         id,
         result: '',
@@ -66,6 +77,7 @@ export function useErrorExplanation() {
   }, [])
 
   const close = useCallback(() => {
+    reqSeqRef.current += 1
     currentRef.current = null
     setExplanation(null)
   }, [])

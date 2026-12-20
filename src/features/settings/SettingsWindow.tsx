@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { version as appVersion } from '../../../package.json'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import AppLogo from '@/components/AppLogo'
-import { GlassSlideToConfirm, LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
+import { GlassSlideToConfirm, LiquidSurface } from '@/components/liquid-glass'
 import InlineToastBar from '@/components/InlineToastBar'
 import MotionSaveButton from '@/components/MotionSaveButton'
 import MotionSwitch from '@/components/MotionSwitch'
-import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect'
 import { gsap } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -49,8 +48,6 @@ import {
   closeSettings,
   pushToast,
   setPaused,
-  setMotion,
-  setTheme,
   auditApplications,
   refreshDiscoveredApps,
   scanDiscoveredApps,
@@ -58,14 +55,7 @@ import {
   useHubStore,
 } from '@/store'
 import type { TranslateDirection } from '@/lib/desktop/types'
-import {
-  THEME_LABELS,
-  THEME_MODES,
-  isGlassThemeMode,
-  normalizeThemeMode,
-  type ThemeMode,
-} from '@/lib/themes'
-import { MOTION_MODES, normalizeMotionMode, type MotionMode } from '@/lib/motions'
+
 import { emitHost } from '@/lib/desktop/desktop'
 import { translationProviderPresets } from '@/lib/desktop/providers'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -79,29 +69,6 @@ export interface SettingsWindowProps {
   standalone?: boolean
 }
 
-const MOTION_SHORT_LABELS: Record<MotionMode, string> = {
-  glide: '丝滑',
-  bounce: '弹簧',
-  sweep: '粘液',
-  focus: '聚拢',
-  flicker: '瞬切',
-}
-
-const THEME_SWATCHES: Record<ThemeMode, string> = {
-  light: '#e8eef5',
-  dark: '#18181b',
-}
-
-const themeOptions: SegmentedOption<ThemeMode>[] = THEME_MODES.map((value) => ({
-  value,
-  label: THEME_LABELS[value],
-  swatch: THEME_SWATCHES[value],
-}))
-
-const motionOptions: SegmentedOption<MotionMode>[] = MOTION_MODES.map((value) => ({
-  value,
-  label: MOTION_SHORT_LABELS[value],
-}))
 
 const directionOptions: { value: TranslateDirection; label: string }[] = [
   { value: 'auto', label: '自动（外→中 / 中→英）' },
@@ -110,8 +77,15 @@ const directionOptions: { value: TranslateDirection; label: string }[] = [
 ]
 
 export default function SettingsWindow({ standalone = false }: SettingsWindowProps) {
-  const ui = useHubStore((s) => s.ui)
-  const settings = useHubStore((s) => s.settings)
+  const ui = useHubStore(
+    useShallow((s) => ({
+      settingsSection: s.ui.settingsSection,
+      islandReducedMotion: s.ui.islandReducedMotion,
+      paused: s.ui.paused,
+      settingsOpen: s.ui.settingsOpen,
+      islandAppearance: s.ui.islandAppearance,
+    })),
+  )
   const apps = useHubStore((s) => s.apps)
   const categories = useHubStore((s) => s.categories)
   const clips = useHubStore((s) => s.clips)
@@ -161,6 +135,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   const prevSectionRef = useRef<WorkbenchSectionId>(activeSection)
 
   const [appsVisited, setAppsVisited] = useState(activeSection === 'apps')
+  const [appsShortcutReady, setAppsShortcutReady] = useState(activeSection === 'apps')
   const [notificationsVisited, setNotificationsVisited] = useState(
     activeSection === 'notifications',
   )
@@ -169,8 +144,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     onError: (error) => pushToast(`无法拖动设置：${String(error)}`, 'error'),
   })
 
-  const currentTheme = normalizeThemeMode(settings.theme)
-  const currentMotion = normalizeMotionMode(ui.islandAppearance.motion)
+
   const currentSectionLabel =
     SETTINGS_NAV_ITEMS.find((item) => item.id === activeSection)?.label ?? '设置'
   const disclosureTransition = ui.islandReducedMotion
@@ -226,18 +200,25 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     if (activeSection === 'apps') setAppsVisited(true)
     if (activeSection === 'notifications') setNotificationsVisited(true)
 
+    let shortcutTimer: number | undefined
+    if (activeSection === 'apps' && !appsShortcutReady) {
+      // 将屏外 800px 的全局快捷键模块错帧挂载，避免与 AppManagement 首帧叠加引发单帧掉帧
+      shortcutTimer = window.setTimeout(() => setAppsShortcutReady(true), 60)
+    }
+
     requestAnimationFrame(() => {
       contentElRef.current?.scrollTo({ top: 0 })
       if (prev && activeSection !== prev && !ui.islandReducedMotion) {
-        const panels = contentElRef.current?.querySelectorAll<HTMLElement>(':scope > .panel')
-        const activePanel = panels ? Array.from(panels).find((el) => el.offsetParent !== null) : null
+        const activePanel = contentElRef.current?.querySelector<HTMLElement>(
+          `:scope > .panel[data-section="${activeSection}"]`,
+        )
         if (activePanel) {
           if (sectionTlRef.current) {
             sectionTlRef.current.progress(1).kill()
             sectionTlRef.current = null
           }
           const preset = activeMotionPreset
-          const offsetY = preset.mode === 'flicker' ? 0 : preset.mode === 'bounce' ? 8 : 5
+          const offsetY = 5
           const tl = gsap.timeline({
             onComplete: () => {
               sectionTlRef.current = null
@@ -258,7 +239,10 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
         }
       }
     })
-  }, [activeSection, ui.islandReducedMotion, activeMotionPreset])
+    return () => {
+      if (shortcutTimer !== undefined) window.clearTimeout(shortcutTimer)
+    }
+  }, [activeSection, appsShortcutReady, ui.islandReducedMotion, activeMotionPreset])
 
   /* ---------- 应用与快捷键：隐藏应用单行摘要 ---------- */
   const hiddenAppsCount = useMemo(() => apps.filter((app) => Boolean(app.hidden)).length, [apps])
@@ -289,8 +273,36 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     return clips.filter((clip) => clip.group === group).length
   }
 
+  const [confirmDangerKey, setConfirmDangerKey] = useState<string | null>(null)
+  const confirmDangerTimerRef = useRef<number | null>(null)
+
+  const armDangerConfirm = useCallback((key: string): boolean => {
+    if (confirmDangerKey === key) {
+      if (confirmDangerTimerRef.current !== null) {
+        window.clearTimeout(confirmDangerTimerRef.current)
+        confirmDangerTimerRef.current = null
+      }
+      setConfirmDangerKey(null)
+      return true
+    }
+    setConfirmDangerKey(key)
+    if (confirmDangerTimerRef.current !== null) window.clearTimeout(confirmDangerTimerRef.current)
+    confirmDangerTimerRef.current = window.setTimeout(() => {
+      setConfirmDangerKey(null)
+      confirmDangerTimerRef.current = null
+    }, 3000)
+    return false
+  }, [confirmDangerKey])
+
+  useEffect(() => {
+    return () => {
+      if (confirmDangerTimerRef.current !== null) window.clearTimeout(confirmDangerTimerRef.current)
+    }
+  }, [])
+
   function removeGroup(group: string): void {
     if (group === '未分组') return
+    if (!armDangerConfirm(`clip-group:${group}`)) return
     void removeClipGroup(group)
   }
 
@@ -330,11 +342,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     }
   }
 
-  function addGroup(): void {
-    if (newGroup.trim()) {
-      void createClipGroup(newGroup)
-      setNewGroup('')
-    }
+  async function addGroup(): Promise<void> {
+    if (!newGroup.trim()) return
+    if (await createClipGroup(newGroup)) setNewGroup('')
   }
 
   function snippetGroupCount(group: string): number {
@@ -348,6 +358,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
   function onRemoveSnippetGroup(group: string): void {
     if (group === '未分组') return
+    if (!armDangerConfirm(`snippet-group:${group}`)) return
     void removeSnippetGroup(group)
   }
 
@@ -429,6 +440,12 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
   async function saveTranslation(): Promise<void> {
     if (translationBusy) return
+    const trimmedUrl = translationDraft.baseUrl.trim()
+    if (!/^https?:\/\//i.test(trimmedUrl)) {
+      setTranslationError(true)
+      setTranslationFeedback('接口地址需以 http:// 或 https:// 开头')
+      return
+    }
     setTranslationBusy(true)
     setTranslationSaved(false)
     const submitted = makeTranslationSig(translationDraft)
@@ -453,11 +470,12 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   }
 
   async function saveSecret(): Promise<void> {
-    if (!secretDraft || secretBusy) return
+    const trimmedSecret = secretDraft.trim()
+    if (!trimmedSecret || secretBusy) return
     const submitted = makeTranslationSig(translationDraft)
     setSecretBusy(true)
     try {
-      if (!(await saveTranslationSecret(secretDraft, translationDraft))) return
+      if (!(await saveTranslationSecret(trimmedSecret, translationDraft))) return
       setSavedTranslation(submitted)
       setSecretDraft('')
       setSecretEditing(false)
@@ -467,6 +485,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   }
 
   function removeSecret(): void {
+    if (!armDangerConfirm('translation-secret')) return
     void deleteTranslationSecret()
     cancelSecret()
   }
@@ -622,7 +641,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       onPointerDownCapture={() => setInputModality('pointer')}
       onKeyDown={handleKeys}
     >
-      {!standalone && isGlassThemeMode(currentTheme) ? <LiquidAmbientBackdrop /> : null}
+
       <div
         ref={windowElRef}
         className="win relative z-10 min-w-0 min-h-0 grid grid-cols-[172px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip bg-transparent text-ink border-0 rounded-[20px]"
@@ -733,6 +752,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
           <section ref={contentElRef} className="content scroll-y scroll-pb-6 relative flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto" aria-label={currentSectionLabel}>
             {/* 1. 外观 */}
             <div
+              data-section="appearance"
               className="panel pt-4 px-5 pb-8 flex flex-col gap-4"
               style={{ display: activeSection === 'appearance' ? undefined : 'none' }}
             >
@@ -774,13 +794,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 motionSlot={
                   <div data-setting-anchor="motion-selector" className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                     <span className="set-label text-base font-medium text-ink whitespace-nowrap">动效节奏</span>
-                    <SegmentedControl
-                      value={currentMotion}
-                      options={motionOptions}
-                      name="settings-motion"
-                      label="动效节奏"
-                      onChange={(mode) => void setMotion(mode)}
-                    />
+                    <span className="text-xs font-medium text-ink-2 px-2.5 py-1 rounded-full border border-line bg-[var(--well-bg)]">丝滑流体 · 默认</span>
                   </div>
                 }
               >
@@ -788,16 +802,11 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
                     <span className="set-label text-base font-medium text-ink whitespace-nowrap">界面主题</span>
                   </span>
-                  <SegmentedControl
-                    value={currentTheme}
-                    options={themeOptions}
-                    name="settings-theme"
-                    label="界面主题"
-                    onChange={(mode) => setTheme(mode)}
-                  />
+                  <span className="text-xs font-medium text-ink-2 px-2.5 py-1 rounded-full border border-line bg-[var(--well-bg)]">极简石墨 · 默认</span>
                 </div>
               </DesktopFeatures>
 
+              {import.meta.env.DEV && (
               <div className="set-group flex flex-col gap-2">
                 <div className="group-head flex items-center justify-between gap-2 px-1">
                   <span className="group-title text-xs font-semibold text-ink-3 tracking-[0.02em]">收起态预览测试</span>
@@ -862,11 +871,13 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   </div>
                 </div>
               </div>
+              )}
             </div>
 
             {/* 2. 通知与智能体 */}
             {(notificationsVisited || activeSection === 'notifications') && (
               <div
+                data-section="notifications"
                 className="panel notifications-hub pt-4 px-5 pb-6 flex flex-col gap-4"
                 style={{ display: activeSection === 'notifications' ? undefined : 'none' }}
               >
@@ -885,17 +896,10 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
             {/* 3. 应用与快捷键 */}
             {(appsVisited || activeSection === 'apps') && (
               <div
+                data-section="apps"
                 className="panel apps-shortcuts-hub pt-4 px-5 pb-6 flex flex-col gap-4"
                 style={{ display: activeSection === 'apps' ? undefined : 'none' }}
               >
-                {hiddenAppsCount > 0 && (
-                  <div className="hidden-summary-strip lg-glass-card py-2 px-3 rounded-tile text-sm text-ink-2" role="status">
-                    <span>
-                      已隐藏 <strong>{hiddenAppsCount}</strong> 个应用
-                    </span>
-                  </div>
-                )}
-
                 <div data-setting-anchor="apps-manager" className="embedded-module">
                   <AppManagement onDirtyChange={setAppsDraftPending} />
                 </div>
@@ -906,13 +910,17 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   aria-label="全局快捷键录制"
                 >
                   <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">全局快捷键</div>
-                  <ShortcutDeck
-                    ref={shortcutDeckRef}
-                    value={shortcutDraft}
-                    disabled={shortcutsBusy}
-                    active={activeSection === 'apps' && ui.settingsOpen}
-                    onChange={(next) => setShortcutDraft((prev) => ({ ...prev, ...next }))}
-                  />
+                  {appsShortcutReady ? (
+                    <ShortcutDeck
+                      ref={shortcutDeckRef}
+                      value={shortcutDraft}
+                      disabled={shortcutsBusy}
+                      active={activeSection === 'apps' && ui.settingsOpen}
+                      onChange={(next) => setShortcutDraft((prev) => ({ ...prev, ...next }))}
+                    />
+                  ) : (
+                    <div className="min-h-[180px]" aria-hidden="true" />
+                  )}
                   <div className="save-row flex justify-between items-center flex-wrap gap-2 mt-2">
                     <p role="status" className={shortcutsError || shortcutsHasConflict ? 'error m-0 text-sm text-danger' : 'm-0 text-sm text-ink-3'}>
                       {shortcutsHasConflict
@@ -933,7 +941,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     />
                   </div>
                   {shortcuts.errors.map((error) => (
-                    <p key={error} className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words">
+                    <p key={error} className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words">
                       {error}
                     </p>
                   ))}
@@ -943,6 +951,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
             {/* 4. 剪贴板与短语 */}
             <div
+              data-section="clipboard"
               className="panel pt-4 px-5 pb-6 flex flex-col gap-4"
               style={{ display: activeSection === 'clipboard' ? undefined : 'none' }}
             >
@@ -1074,14 +1083,14 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         {group === '未分组' && <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !text-ink-3">默认组</span>}
                         <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{groupCount(group)}</span>
                         <button
-                          className="icon-btn sm w-7 min-h-[28px] p-0 inline-flex items-center justify-center gap-1 shrink-0 border border-transparent rounded-tile bg-transparent text-ink-2 cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink active:enabled:scale-[0.98] !w-[26px] !min-h-[26px]"
+                          className={`icon-btn sm min-h-[26px] px-1.5 inline-flex items-center justify-center gap-1 shrink-0 border border-transparent rounded-tile bg-transparent cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] active:enabled:scale-[0.98] ${confirmDangerKey === `clip-group:${group}` ? 'text-danger text-xs font-semibold' : 'w-[26px] text-ink-2 hover:enabled:text-ink'}`}
                           type="button"
                           disabled={group === '未分组'}
-                          aria-label={`删除分组 ${group}`}
-                          title={group === '未分组' ? '默认组不可删除' : '删除分组'}
+                          aria-label={confirmDangerKey === `clip-group:${group}` ? `确认删除分组 ${group}` : `删除分组 ${group}`}
+                          title={group === '未分组' ? '默认组不可删除' : confirmDangerKey === `clip-group:${group}` ? '再次点击确认删除' : '删除分组'}
                           onClick={() => removeGroup(group)}
                         >
-                          <Icon name="trash" size={13} />
+                          {confirmDangerKey === `clip-group:${group}` ? '确认' : <Icon name="trash" size={13} />}
                         </button>
                       </div>
                     ))}
@@ -1130,20 +1139,22 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         ) : null}
                         <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{snippetGroupCount(group)}</span>
                         <button
-                          className="icon-btn sm w-7 min-h-[28px] p-0 inline-flex items-center justify-center gap-1 shrink-0 border border-transparent rounded-tile bg-transparent text-ink-2 cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink active:enabled:scale-[0.98] !w-[26px] !min-h-[26px]"
+                          className={`icon-btn sm min-h-[26px] px-1.5 inline-flex items-center justify-center gap-1 shrink-0 border border-transparent rounded-tile bg-transparent cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] active:enabled:scale-[0.98] ${confirmDangerKey === `snippet-group:${group}` ? 'text-danger text-xs font-semibold' : 'w-[26px] text-ink-2 hover:enabled:text-ink'}`}
                           type="button"
                           disabled={group === '未分组' || group === '账密'}
-                          aria-label={`删除短语分组 ${group}`}
+                          aria-label={confirmDangerKey === `snippet-group:${group}` ? `确认删除短语分组 ${group}` : `删除短语分组 ${group}`}
                           title={
                             group === '未分组'
                               ? '默认组不可删除'
                               : group === '账密'
                                 ? '内置类别不可删除'
-                                : '删除短语分组'
+                                : confirmDangerKey === `snippet-group:${group}`
+                                  ? '再次点击确认删除'
+                                  : '删除短语分组'
                           }
                           onClick={() => onRemoveSnippetGroup(group)}
                         >
-                          <Icon name="trash" size={13} />
+                          {confirmDangerKey === `snippet-group:${group}` ? '确认' : <Icon name="trash" size={13} />}
                         </button>
                       </div>
                     ))}
@@ -1167,6 +1178,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
             {/* 5. 模型与翻译 */}
             <div
+              data-section="translation"
               className="panel pt-4 px-5 pb-6 flex flex-col gap-4"
               style={{ display: activeSection === 'translation' ? undefined : 'none' }}
             >
@@ -1262,7 +1274,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       done={translationSaved}
                       disabled={
                         translationBusy ||
-                        !translationDraft.baseUrl.trim() ||
+                        !/^https?:\/\//i.test(translationDraft.baseUrl.trim()) ||
                         !translationDraft.model.trim()
                       }
                       onClick={() => void saveTranslation()}
@@ -1297,7 +1309,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                             type="button"
                             onClick={removeSecret}
                           >
-                            删除
+                            {confirmDangerKey === 'translation-secret' ? '确认删除' : '删除'}
                           </button>
                         </>
                       ) : (
@@ -1344,7 +1356,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           label="保存"
                           variant="accent"
                           busy={secretBusy}
-                          disabled={secretDraft.length === 0 || secretBusy}
+                          disabled={secretDraft.trim().length === 0 || secretBusy}
                           onClick={() => void saveSecret()}
                         />
                         <button
@@ -1364,6 +1376,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
             {/* 6. 系统与数据 */}
             <div
+              data-section="system"
               className="panel pt-4 px-5 pb-6 flex flex-col gap-4"
               style={{ display: activeSection === 'system' ? undefined : 'none' }}
             >
@@ -1408,7 +1421,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   >
                     <DataStorageSettings
                       ref={dataStorageRef}
-                      blocked={islandDraftPending || appsDraftPending}
+                      blocked={islandDraftPending || appsDraftPending || translationDirty || shortcutsDirty}
                       onQuickPrompt={setDataStoragePrompt}
                       onSummaryChange={setDataStorageSummary}
                     />
@@ -1422,7 +1435,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     title="配置导出与备份恢复"
                     summary={`${apps.length} 应用 · ${categories.length} 分类`}
                   >
-                    <ConfigBackup blocked={islandDraftPending || appsDraftPending} />
+                    <ConfigBackup blocked={islandDraftPending || appsDraftPending || translationDirty || shortcutsDirty} />
                   </SettingsDisclosure>
                 </div>
 
@@ -1444,13 +1457,11 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   </div>
                 )}
               </div>
-
-              <p className="about mt-1 pt-3 border-t border-line text-sm text-ink-3">DesktopHub Lite v{appVersion}</p>
             </div>
 
             {/* 7. 底部分隔置底项：打包与联调 */}
             {activeSection === 'pack' && ui.settingsOpen && (
-              <div data-setting-anchor="pack-console" className="panel embedded-module-wrap pt-4 px-5 pb-6 flex flex-col gap-4">
+              <div data-setting-anchor="pack-console" data-section="pack" className="panel embedded-module-wrap pt-4 px-5 pb-6 flex flex-col gap-4">
                 <PackSettingsPanel />
               </div>
             )}

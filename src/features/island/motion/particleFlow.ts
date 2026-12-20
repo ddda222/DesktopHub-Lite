@@ -26,18 +26,16 @@ export function createMotes(kind: IslandCueKind, low: boolean): Mote[] {
   }))
 }
 
-const CANDY_COLORS = ['#ff4d7d', '#ffd166', '#06d6a0', '#38bdf8', '#c084fc']
-
 export function paintFlow(
   ctx: CanvasRenderingContext2D, motes: Mote[], kind: IslandCueKind,
   progress: number, width: number, elapsed: number, pointer: FlowPointer | null, dark: boolean, color?: string,
-  motion = 'glide',
+  _motion = 'glide',
 ): void {
   ctx.clearRect(0, 0, width, FLOW_HEIGHT)
   const drag = Math.exp(-elapsed * 16)
   const baseColor = color || (dark ? '#93c5fd' : '#2563eb')
   ctx.fillStyle = ctx.strokeStyle = baseColor
-  ctx.lineCap = motion === 'step' ? 'square' : 'round'
+  ctx.lineCap = 'round'
   for (const mote of motes) {
     const seed = mote.seed
     const side = mote.index % 2 === 0 ? -1 : 1
@@ -91,110 +89,21 @@ export function paintFlow(
     mote.offsetX += mote.velocityX * elapsed
     mote.offsetY += mote.velocityY * elapsed
     if (alpha < .015) continue
-    const rawX = centerX + mote.offsetX
-    const rawY = clamp(centerY + mote.offsetY, 4, FLOW_HEIGHT - 4)
-    const x = motion === 'step' ? Math.round(rawX / 4) * 4 : rawX
-    const y = motion === 'step' ? Math.round(rawY / 4) * 4 : rawY
+    const x = centerX + mote.offsetX
+    const y = clamp(centerY + mote.offsetY, 4, FLOW_HEIGHT - 4)
     const radius = 1.7 + seed * 1.5
 
-    if (motion === 'bounce') {
-      const bounceWave = 1 + Math.sin(Math.PI * time * 1.5) * .35
-      const r = (2.8 + seed * 2.4) * bounceWave
-      ctx.fillStyle = CANDY_COLORS[mote.index % CANDY_COLORS.length]
-      ctx.globalAlpha = alpha * .9
-      ctx.beginPath()
-      ctx.arc(x, y, r, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = '#ffffff'
-      ctx.globalAlpha = alpha * .85
-      ctx.beginPath()
-      ctx.arc(x - r * .32, y - r * .32, Math.max(.9, r * .3), 0, Math.PI * 2)
-      ctx.fill()
-      continue
-    }
-
-    if (motion === 'step') {
-      // 精密刻度：跟随主题色绘制短促锐利刻度块与细标线，保持深/浅色中性干净
-      const size = Math.max(3, Math.round(radius * 1.8))
-      ctx.fillStyle = baseColor
-      ctx.globalAlpha = alpha * .86
-      ctx.fillRect(x - size / 2, y - size / 2, size, size)
-      if (mote.index % 2 === 0) {
-        ctx.fillRect(x - size * 1.35, y - 0.75, size * 2.7, 1.5)
-      }
-      continue
-    }
-
-    if (motion === 'flicker') {
-      const arcColor = mote.index % 2 === 0 ? '#ff2bd6' : '#00f0ff'
-      const jitter = Math.sin(time * 42 + mote.index * 3.1) > -.3 ? 1 : .2
-      ctx.fillStyle = ctx.strokeStyle = arcColor
-      ctx.globalAlpha = alpha * .95 * jitter
-      ctx.lineWidth = Math.max(1.6, radius * .85)
-      const zig = (mote.index % 2 === 0 ? 1 : -1) * (3 + seed * 4)
-      ctx.beginPath()
-      ctx.moveTo(x - tangent * 2.1, y - zig * .7)
-      ctx.lineTo(x - tangent * .95, y + zig * .85)
-      ctx.lineTo(x, y)
-      ctx.stroke()
-      ctx.fillStyle = '#ffffff'
-      ctx.beginPath()
-      ctx.arc(x, y, radius * .85, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = arcColor
-      ctx.globalAlpha = alpha * (.22 + influence * .25) * jitter
-      ctx.beginPath()
-      ctx.arc(x, y, radius * 2.8, 0, Math.PI * 2)
-      ctx.fill()
-      continue
-    }
-
-    if (motion === 'unroll') {
-      const angle = Math.PI * .25 + time * 2.4 * side + seed * 3
-      const petal = 3.2 + seed * 2.6
-      ctx.fillStyle = mote.index % 3 === 0 ? '#f59e0b' : baseColor
-      ctx.globalAlpha = alpha * .82
-      ctx.save()
-      ctx.translate(x, y)
-      ctx.rotate(angle)
-      ctx.beginPath()
-      ctx.moveTo(0, -petal)
-      ctx.lineTo(petal * .68, 0)
-      ctx.lineTo(0, petal)
-      ctx.lineTo(-petal * .68, 0)
-      ctx.closePath()
-      ctx.fill()
-      ctx.restore()
-      ctx.globalAlpha = alpha * (.12 + influence * .18)
-      ctx.beginPath()
-      ctx.arc(x, y, radius * 2.4, 0, Math.PI * 2)
-      ctx.fill()
-      continue
-    }
-
-    // glide & sweep
     ctx.fillStyle = ctx.strokeStyle = baseColor
-    const streak = motion === 'sweep' ? tangent * 2.5 : tangent * 1.4
+    const streak = tangent * 1.4
     ctx.globalAlpha = alpha * .85
-    ctx.lineWidth = motion === 'sweep' ? radius * .95 : radius * .85
+    ctx.lineWidth = radius * .85
     ctx.beginPath()
     ctx.moveTo(x - streak, y)
     ctx.lineTo(x, y)
     ctx.stroke()
-    if (motion === 'sweep') {
-      const tick = 3.5 + seed * 2.5
-      ctx.strokeStyle = '#ffffff'
-      ctx.lineWidth = 1.2
-      ctx.beginPath()
-      ctx.moveTo(x, y - tick)
-      ctx.lineTo(x, y + tick)
-      ctx.stroke()
-    }
-    ctx.fillStyle = motion === 'sweep' ? '#ffffff' : baseColor
     ctx.beginPath()
     ctx.arc(x, y, radius, 0, Math.PI * 2)
     ctx.fill()
-    ctx.fillStyle = baseColor
     ctx.globalAlpha = alpha * (.16 + influence * .22)
     ctx.beginPath()
     ctx.arc(x, y, radius * (2.6 + influence * 1.6), 0, Math.PI * 2)

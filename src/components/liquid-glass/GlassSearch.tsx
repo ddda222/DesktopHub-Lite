@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -7,7 +6,7 @@ import {
   type Ref
 } from 'react'
 import Icon from '@/components/Icon'
-import { GlassLayer, followGlass, type GlassOptics } from './glass-layer'
+import { GlassLayer, type GlassOptics } from './glass-layer'
 
 export interface GlassSearchProps {
   value: string
@@ -65,26 +64,6 @@ export function GlassSearch({
   const [focused, setFocused] = useState(false)
   const hasValue = value.length > 0
   const glassActive = focused || hasValue
-
-  // 状态变化（聚焦、输入/清空液滴分离）时触发短窗口 followGlass，结束后完全静默
-  useEffect(() => {
-    if (!glassActive) return
-    const host = hostRef.current
-    if (!host) return
-    let rafId = 0
-    const start = performance.now()
-    const tick = (now: number) => {
-      host.dispatchEvent(new Event('glass-measure'))
-      followGlass(host)
-      if (now - start < 240) {
-        rafId = requestAnimationFrame(tick)
-      }
-    }
-    rafId = requestAnimationFrame(tick)
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId)
-    }
-  }, [glassActive, hasValue])
 
   const droplet = useMemo<'apart' | 'merged'>(
     () => (hasValue ? 'apart' : 'merged'),

@@ -45,14 +45,9 @@ pub fn valid_theme(theme: &str) -> bool {
     )
 }
 
-/// 将已下线的旧版主题平滑映射到明/暗基线主题，确保旧配置文件或旧备份仍可无损加载。
-pub fn normalize_theme(theme: &str) -> String {
-    match theme {
-        "liquid" | "liquid-glass" | "racing" => THEME_DARK.to_string(),
-        "scroll" => THEME_LIGHT.to_string(),
-        other if valid_theme(other) => other.to_string(),
-        _ => THEME_DARK.to_string(),
-    }
+/// 统一归一化为极简石墨暗黑主题（dark），兼容所有历史配置文件与旧备份。
+pub fn normalize_theme(_theme: &str) -> String {
+    THEME_DARK.to_string()
 }
 
 pub const CATEGORY_ALL: &str = "all";

@@ -236,12 +236,20 @@ export function resolvePackFailedStepIndex(task: TaskState): number {
 
 let sharedTicker: ReturnType<typeof setInterval> | undefined
 
+function readSafeWindowLabel(): string {
+  try {
+    return getCurrentWindow().label
+  } catch {
+    return ''
+  }
+}
+
 function ensureTicker(running: boolean): void {
   if (running && !sharedTicker) {
     useTaskRunnerStore.setState({ nowMs: Date.now() })
     sharedTicker = setInterval(() => {
       useTaskRunnerStore.setState({ nowMs: Date.now() })
-    }, 200)
+    }, 1000)
   } else if (!running && sharedTicker) {
     clearInterval(sharedTicker)
     sharedTicker = undefined
@@ -378,21 +386,23 @@ const sharedSubscription = createSharedTaskSubscription(
   }
 )
 
+const EMPTY_LOG_LIST: string[] = []
+
 export function useTaskRunner(report: (message: string) => void, options: { withLog?: boolean } = {}) {
+  const withLog = Boolean(options.withLog)
   const task = useTaskRunnerStore((s) => s.task)
-  const log = useTaskRunnerStore((s) => s.log)
+  const log = useTaskRunnerStore((s) => (withLog ? s.log : EMPTY_LOG_LIST))
   const nowMs = useTaskRunnerStore((s) => s.nowMs)
   const lastStepIndex = useTaskRunnerStore((s) => s.lastStepIndex)
   const lastStepStartedAt = useTaskRunnerStore((s) => s.lastStepStartedAt)
   const [busy, setBusy] = useState(false)
   const reportRef = useRef(report)
   reportRef.current = report
-  const withLog = Boolean(options.withLog)
 
   useEffect(() => {
     let disposed = false
     sharedSubscription.acquire()
-    if (getCurrentWindow().label === 'bar') {
+    if (readSafeWindowLabel() === 'bar') {
       void (async () => {
         try {
           await sharedSubscription.subscribe(withLog, () => disposed)

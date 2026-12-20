@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { Icon } from '@/components/Icon'
-import { GlassLayer, followGlass, type GlassOptics } from '@/components/liquid-glass/glass-layer'
+import { GlassLayer, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 import type { HubApp } from '@/lib/desktop/types'
 import type { IslandContextMenuState } from '../composables/useIslandContextMenu'
 
@@ -69,35 +69,9 @@ export function IslandContextMenu({
     (el: HTMLDivElement | null) => {
       menuElRef.current = el
       bindContextMenuEl(el)
-      if (el) {
-        requestAnimationFrame(() => {
-          el.dispatchEvent(new Event('glass-measure'))
-          followGlass(el)
-        })
-      }
     },
     [bindContextMenuEl]
   )
-
-  useEffect(() => {
-    const el = menuElRef.current
-    if (!el || tucked || !contextMenu.open) return
-    const id = requestAnimationFrame(() => {
-      el.dispatchEvent(new Event('glass-measure'))
-      followGlass(el)
-    })
-    return () => cancelAnimationFrame(id)
-  }, [
-    tucked,
-    contextMenu.open,
-    contextMenu.left,
-    contextMenu.top,
-    contextMenu.maxWidth,
-    contextMenu.maxHeight,
-    contextMenu.mode,
-    contextMenu.host,
-    contextMenuApp?.id
-  ])
 
   if (tucked || !contextMenu.open) return null
 
@@ -117,7 +91,7 @@ export function IslandContextMenu({
       ref={handleRef}
       data-glass-host=""
       className={[
-        'island-ctx-menu fixed z-[60] flex flex-col gap-0.5 rounded-pop border border-[var(--glass-surface-border)] bg-[var(--glass-outer-bg)] p-1.5 text-ink shadow-[0_14px_34px_rgba(15,23,42,0.18)] backdrop-blur-[20px] backdrop-saturate-[180%] select-none',
+        'island-ctx-menu fixed z-[60] flex flex-col gap-0.5 rounded-pop border border-[var(--glass-surface-border)] bg-[var(--glass-outer-bg)] p-1.5 text-ink shadow-[0_14px_34px_rgba(0,0,0,0.42)] select-none',
         isAppMenu ? 'is-app-menu overflow-hidden' : '',
         isCompactTop ? 'is-compact-top' : ''
       ]

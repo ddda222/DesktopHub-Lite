@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import Icon from '@/components/Icon'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -94,7 +94,33 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   const [subTab, setSubTab] = useState<RoutingSubTab>('quick')
   const [snapshot, setSnapshot] = useState<FlClashSnapshot>(EMPTY_SNAPSHOT)
   const [loading, setLoading] = useState(false)
-  const [busyKey, setBusyKey] = useState('')
+  const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set())
+  const reqSeqRef = useRef(0)
+  const addBusyKey = useCallback((key: string) => {
+    setBusyKeys((prev) => {
+      if (prev.has(key)) return prev
+      const next = new Set(prev)
+      next.add(key)
+      return next
+    })
+  }, [])
+  const removeBusyKey = useCallback((key: string) => {
+    setBusyKeys((prev) => {
+      if (!prev.has(key)) return prev
+      const next = new Set(prev)
+      next.delete(key)
+      return next
+    })
+  }, [])
+  const hasBusyPrefix = useCallback(
+    (prefix: string) => {
+      for (const key of busyKeys) {
+        if (key.startsWith(prefix)) return true
+      }
+      return false
+    },
+    [busyKeys]
+  )
   const [feedback, setFeedbackState] = useState<{
     text: string
     tone: 'ok' | 'warn' | 'err'
@@ -258,10 +284,18 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   }, [appQuery, snapshot.config.appRules])
 
   const [quickSection, setQuickSection] = useState<'sites' | 'apps'>('sites')
-  const browserSitesPager = usePagedItems(browserSites, 3, quickSection)
-  const otherAppsPager = usePagedItems(otherApps, 3, quickSection)
-  const domainRulesPager = usePagedItems(filteredDomainRules, 4, domainQuery)
-  const appRulesPager = usePagedItems(filteredAppRules, 4, appQuery)
+  const sitesGridRef = useRef<HTMLDivElement | null>(null)
+  const otherAppsListRef = useRef<HTMLDivElement | null>(null)
+  const domainListRef = useRef<HTMLDivElement | null>(null)
+  const appListRef = useRef<HTMLDivElement | null>(null)
+  const siteRowsPerPage = useContainerPageSize(sitesGridRef, 46, 6, 3, 2, 6)
+  const otherAppsPageSize = useContainerPageSize(otherAppsListRef, 76, 4, 2, 1, 6)
+  const domainRulesPageSize = useContainerPageSize(domainListRef, 56, 0, 3, 2, 8)
+  const appRulesPageSize = useContainerPageSize(appListRef, 46, 0, 3, 2, 8)
+  const browserSitesPager = usePagedItems(browserSites, siteRowsPerPage * 2, quickSection)
+  const otherAppsPager = usePagedItems(otherApps, otherAppsPageSize, quickSection)
+  const domainRulesPager = usePagedItems(filteredDomainRules, domainRulesPageSize, domainQuery)
+  const appRulesPager = usePagedItems(filteredAppRules, appRulesPageSize, appQuery)
 
   const selectableActiveProcesses = useMemo(() => {
     const existing = new Set(snapshot.config.appRules.map((r) => r.processName.toLowerCase()))
@@ -315,17 +349,20 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
   const refreshSnapshot = useCallback(
     async (silent = false) => {
+      const seq = ++reqSeqRef.current
       setLoading(true)
       try {
         const data = await invokeHost<FlClashSnapshot>('flclash_get_snapshot')
+        if (seq !== reqSeqRef.current) return
         setSnapshot(data)
         if (!silent && data.error) {
           setFeedback(data.error, 'warn')
         }
       } catch (err) {
+        if (seq !== reqSeqRef.current) return
         setFeedback(`读取 FlClash 状态失败：${String(err)}`, 'err')
       } finally {
-        setLoading(false)
+        if (seq === reqSeqRef.current) setLoading(false)
       }
     },
     [setFeedback]
@@ -333,7 +370,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
   const quickAssignDomain = useCallback(
     async (item: FlClashActiveDomain, target: string) => {
-      setBusyKey(`dom:${item.domain}`)
+      const key = `dom:${item.domain}`
+      addBusyKey(key)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_quick_assign_domain', {
           domain: item.domain,
@@ -346,15 +384,16 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       } catch (err) {
         setFeedback(`切换域名出口失败：${String(err)}`, 'err')
       } finally {
-        setBusyKey('')
+        removeBusyKey(key)
       }
     },
-    [refreshSnapshot, setFeedback]
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
   const quickAssignApp = useCallback(
     async (item: FlClashActiveApp, target: string) => {
-      setBusyKey(`app:${item.processName}`)
+      const key = `app:${item.processName}`
+      addBusyKey(key)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_quick_assign_app', {
           processName: item.processName,
@@ -366,10 +405,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       } catch (err) {
         setFeedback(`切换应用出口失败：${String(err)}`, 'err')
       } finally {
-        setBusyKey('')
+        removeBusyKey(key)
       }
     },
-    [refreshSnapshot, setFeedback]
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
   const openNewDomainForm = useCallback(() => {
@@ -411,7 +450,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
   const saveDomainRule = useCallback(
     async (rule: FlClashDomainRule): Promise<boolean> => {
-      setBusyKey(`save-dom:${rule.id || rule.pattern}`)
+      const key = `save-dom:${rule.id || rule.pattern}`
+      addBusyKey(key)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_upsert_domain_rule', { rule })
         setSnapshot((prev) => ({ ...prev, config: res.config }))
@@ -422,16 +462,16 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         setFeedback(`保存域名规则失败：${String(err)}`, 'err')
         return false
       } finally {
-        setBusyKey('')
+        removeBusyKey(key)
       }
     },
-    [refreshSnapshot, setFeedback]
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
   const submitDomainForm = useCallback(
     async (event: FormEvent) => {
       event.preventDefault()
-      if (busyKey.startsWith('save-dom:')) return
+      if (hasBusyPrefix('save-dom:')) return
       const pattern = domainDraft.pattern.trim()
       if (!pattern) {
         setFeedback('请输入主域名', 'warn')
@@ -454,12 +494,13 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       const ok = await saveDomainRule(rule)
       if (ok) setDomainFormOpen(false)
     },
-    [domainDraft, saveDomainRule, setFeedback, busyKey]
+    [domainDraft, saveDomainRule, setFeedback, hasBusyPrefix]
   )
 
   const removeDomainRule = useCallback(
     async (rule: FlClashDomainRule) => {
-      setBusyKey(`del-dom:${rule.id}`)
+      const key = `del-dom:${rule.id}`
+      addBusyKey(key)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_delete_domain_rule', {
           id: rule.id
@@ -470,10 +511,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       } catch (err) {
         setFeedback(`删除域名规则失败：${String(err)}`, 'err')
       } finally {
-        setBusyKey('')
+        removeBusyKey(key)
       }
     },
-    [refreshSnapshot, setFeedback]
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
   const openNewAppForm = useCallback(() => {
@@ -489,7 +530,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
   const saveAppRule = useCallback(
     async (rule: FlClashAppRule): Promise<boolean> => {
-      setBusyKey(`save-app:${rule.id || rule.processName}`)
+      const key = `save-app:${rule.id || rule.processName}`
+      addBusyKey(key)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_upsert_app_rule', { rule })
         setSnapshot((prev) => ({ ...prev, config: res.config }))
@@ -500,16 +542,16 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         setFeedback(`保存应用规则失败：${String(err)}`, 'err')
         return false
       } finally {
-        setBusyKey('')
+        removeBusyKey(key)
       }
     },
-    [refreshSnapshot, setFeedback]
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
   const submitAppForm = useCallback(
     async (event: FormEvent) => {
       event.preventDefault()
-      if (busyKey.startsWith('save-app:')) return
+      if (hasBusyPrefix('save-app:')) return
       const processName = appDraft.processName.trim()
       if (!processName) {
         setFeedback('请输入进程名', 'warn')
@@ -525,12 +567,13 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       const ok = await saveAppRule(rule)
       if (ok) setAppFormOpen(false)
     },
-    [appDraft, saveAppRule, setFeedback, busyKey]
+    [appDraft, saveAppRule, setFeedback, hasBusyPrefix]
   )
 
   const removeAppRule = useCallback(
     async (rule: FlClashAppRule) => {
-      setBusyKey(`del-app:${rule.id}`)
+      const key = `del-app:${rule.id}`
+      addBusyKey(key)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_delete_app_rule', {
           id: rule.id
@@ -541,10 +584,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       } catch (err) {
         setFeedback(`删除应用规则失败：${String(err)}`, 'err')
       } finally {
-        setBusyKey('')
+        removeBusyKey(key)
       }
     },
-    [refreshSnapshot, setFeedback]
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
   const loadScriptPreview = useCallback(async () => {
@@ -600,7 +643,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   }, [refreshSnapshot, setFeedback])
 
   const reloadAllProviders = useCallback(async () => {
-    setBusyKey('reload-all')
+    addBusyKey('reload-all')
     try {
       const msg = await invokeHost<string>('flclash_reload_all_providers')
       setFeedback(msg, 'ok')
@@ -608,17 +651,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     } catch (err) {
       setFeedback(String(err), 'warn')
     } finally {
-      setBusyKey('')
+      removeBusyKey('reload-all')
     }
-  }, [refreshSnapshot, setFeedback])
-
-  const onDomainExtraSelect = useCallback(
-    (item: FlClashActiveDomain, val: string | number) => {
-      const target = String(val || '').trim()
-      if (target) void quickAssignDomain(item, target)
-    },
-    [quickAssignDomain]
-  )
+  }, [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback])
 
   const onAppExtraSelect = useCallback(
     (item: FlClashActiveApp, val: string | number) => {
@@ -724,7 +759,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               <button
                 type="button"
                 className={iconBtn}
-                disabled={busyKey === 'reload-all'}
+                disabled={busyKeys.has('reload-all')}
                 title="热重载全部规则集"
                 aria-label="热重载全部规则集"
                 onClick={() => void reloadAllProviders()}
@@ -919,7 +954,11 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
       <div
         ref={scrollRef}
-        className="routing-scroll-area flex flex-1 min-h-0 flex-col overflow-hidden"
+        className={`routing-scroll-area flex flex-1 min-h-0 flex-col ${
+          domainFormOpen || appFormOpen || expandedAppName !== null || expandedDomainId !== null
+            ? 'overflow-y-auto scroll-y'
+            : 'overflow-hidden'
+        }`}
       >
         {subTab === 'quick' ? (
           <div
@@ -947,76 +986,72 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             <div className="routing-group flex flex-1 min-h-0 flex-col gap-1 overflow-hidden" data-group="browser-sites">
               {browserSites.length ? (
                 <>
-                <div className="routing-list flex flex-1 min-h-0 flex-col overflow-hidden">
+                <div ref={sitesGridRef} className="routing-list grid flex-1 min-h-0 grid-cols-2 content-start gap-1.5 overflow-hidden p-0.5">
                   {browserSitesPager.pageItems.map((item) => {
                     const activeTarget = item.configuredTarget || item.currentTarget
-                    const extraValue = extraTargets.some((o) => o.value === activeTarget)
-                      ? activeTarget
-                      : ''
+                    const isDirect = activeTarget.toUpperCase() === 'DIRECT'
+                    const isReject = activeTarget.toUpperCase() === 'REJECT'
+                    const pillTone = isReject
+                      ? { bg: 'var(--tint-coral-weak)', color: 'var(--tint-coral)', border: 'var(--tint-coral-border)' }
+                      : isDirect
+                        ? { bg: 'var(--tint-emerald-weak)', color: 'var(--tint-emerald)', border: 'var(--tint-emerald-border)' }
+                        : { bg: 'var(--tint-sky-weak)', color: 'var(--tint-sky)', border: 'var(--tint-sky-border)' }
+                    const siteName = item.label || item.domain
+                    const initial = (siteName.replace(/^www\./i, '').charAt(0) || 'S').toUpperCase()
+                    const cycleNextTarget = () => {
+                      if (!quickTargets.length) return
+                      const curIdx = quickTargets.findIndex((g) => g.name === activeTarget)
+                      const nextGrp = quickTargets[(curIdx + 1) % quickTargets.length]
+                      if (nextGrp) void quickAssignDomain(item, nextGrp.name)
+                    }
                     return (
                       <div
                         key={item.domain}
-                        className={`routing-row lg-glass-card border-0 my-1 flex flex-col gap-1.5 rounded-tile py-2 px-2.5 transition-colors${
-                          busyKey === `dom:${item.domain}` ? ' is-busy opacity-60 pointer-events-none' : ''
+                        className={`routing-row lg-glass-card flex h-[46px] items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
+                          busyKeys.has(`dom:${item.domain}`) ? ' is-busy opacity-60 pointer-events-none' : ''
                         }`}
                       >
-                        <div className="routing-row-top flex items-center justify-between gap-2 min-w-0">
-                          <div className="routing-row-title-line flex items-center gap-1.5 min-w-0">
-                            <span className="routing-row-name text-sm font-medium text-ink truncate">
-                              {item.label || item.domain}
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span
+                            className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-chip border font-mono text-[10.5px] font-bold"
+                            style={{
+                              background: pillTone.bg,
+                              color: pillTone.color,
+                              borderColor: pillTone.border
+                            }}
+                            aria-hidden="true"
+                          >
+                            {initial}
+                          </span>
+                          <div className="flex min-w-0 flex-1 flex-col">
+                            <span className="routing-row-name truncate text-[12px] font-medium leading-tight text-ink" title={siteName}>
+                              {siteName}
                             </span>
-                            {item.label ? (
-                              <span className="routing-row-sub text-xs text-ink-2 truncate">
-                                {item.domain}
-                              </span>
-                            ) : null}
-                            {item.presetExtraCount > 0 ? (
-                              <span className="routing-mini-badge flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs">
-                                +{item.presetExtraCount} 关联
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="routing-row-meta flex-none inline-flex items-center gap-1 text-xs text-ink-2 tabular-nums">
-                            <span>{item.connectionCount} 连接</span>
-                            {item.processes.length ? (
-                              <span className="max-w-[90px] truncate">· {item.processes[0]}</span>
-                            ) : null}
+                            <span className="routing-row-sub truncate font-mono text-[10px] leading-tight text-ink-3" title={`${item.domain} · ${item.connectionCount} 连接`}>
+                              {item.domain}
+                            </span>
                           </div>
                         </div>
 
-                        <div className="routing-row-bottom flex items-center justify-between gap-2 min-w-0">
-                          <div className="routing-quick-targets flex items-center flex-wrap gap-1 min-w-0">
-                            {quickTargets.map((grp) => (
-                              <button
-                                key={grp.name}
-                                type="button"
-                                className={targetPillClass(activeTarget === grp.name, grp.name)}
-                                disabled={busyKey === `dom:${item.domain}`}
-                                onClick={() => void quickAssignDomain(item, grp.name)}
-                              >
-                                <span
-                                  className={targetDotClass(activeTarget === grp.name, grp.name)}
-                                  aria-hidden="true"
-                                />
-                                {formatTargetLabel(grp.name)}
-                              </button>
-                            ))}
-                            {extraTargets.length ? (
-                              <ThemedSelect
-                                value={extraValue}
-                                options={extraTargets}
-                                size="xs"
-                                className="target-more-select !h-6 !min-h-0 !px-2 !text-xs !font-medium !text-ink-2"
-                                placeholder="更多"
-                                ariaLabel={`为 ${item.domain} 选择更多出口`}
-                                onChange={(val) => onDomainExtraSelect(item, val)}
-                              />
-                            ) : null}
-                          </div>
-                          <span className="routing-current-tag flex-none text-xs text-ink-2 whitespace-nowrap">
-                            当前 {formatTargetLabel(item.currentTarget)}
-                          </span>
-                        </div>
+                        <button
+                          type="button"
+                          className="inline-flex h-[24px] max-w-[108px] flex-none items-center gap-1 rounded-full border px-2 text-[10.5px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85 cursor-pointer"
+                          style={{
+                            background: pillTone.bg,
+                            color: pillTone.color,
+                            borderColor: pillTone.border
+                          }}
+                          disabled={busyKeys.has(`dom:${item.domain}`)}
+                          title={`当前出口：${formatTargetLabel(activeTarget)}（点击切换出口）`}
+                          onClick={cycleNextTarget}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 flex-none rounded-full"
+                            style={{ background: pillTone.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{formatTargetLabel(activeTarget)}</span>
+                        </button>
                       </div>
                     )
                   })}
@@ -1036,10 +1071,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               )}
             </div>
             ) : (
-            <div className="routing-group flex flex-1 min-h-0 flex-col gap-1 overflow-hidden" data-group="other-apps">
+            <div className={`routing-group flex flex-1 min-h-0 flex-col gap-1 ${expandedAppName !== null ? 'overflow-visible' : 'overflow-hidden'}`} data-group="other-apps">
               {otherApps.length ? (
                 <>
-                <div className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                <div ref={otherAppsListRef} className={`routing-list flex flex-1 min-h-0 flex-col gap-1 ${expandedAppName !== null ? 'overflow-visible' : 'overflow-hidden'}`}>
                   {otherAppsPager.pageItems.map((item) => {
                     const activeTarget = item.configuredTarget || item.currentTarget
                     const extraValue = extraTargets.some((o) => o.value === activeTarget)
@@ -1050,7 +1085,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       <div
                         key={item.processName}
                         className={`routing-row lg-glass-card border-0 flex flex-col gap-1.5 rounded-card px-2.5 py-2 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
-                          busyKey === `app:${item.processName}`
+                          busyKeys.has(`app:${item.processName}`)
                             ? ' is-busy opacity-60 pointer-events-none'
                             : ''
                         }`}
@@ -1100,7 +1135,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 key={grp.name}
                                 type="button"
                                 className={targetPillClass(activeTarget === grp.name, grp.name)}
-                                disabled={busyKey === `app:${item.processName}`}
+                                disabled={busyKeys.has(`app:${item.processName}`)}
                                 onClick={() => void quickAssignApp(item, grp.name)}
                               >
                                 <span
@@ -1173,7 +1208,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
           </div>
         ) : subTab === 'domains' ? (
           <div
-            className="routing-view flex flex-1 min-h-0 flex-col gap-2 overflow-hidden"
+            className={`routing-view flex flex-1 min-h-0 flex-col gap-2 ${domainFormOpen || expandedDomainId !== null ? 'overflow-visible' : 'overflow-hidden'}`}
             onWheel={domainRulesPager.onWheel}
           >
             {domainFormOpen ? (
@@ -1257,9 +1292,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   <button
                     type="submit"
                     className={ctaBtn}
-                    disabled={busyKey.startsWith('save-dom:')}
+                    disabled={hasBusyPrefix('save-dom:')}
                   >
-                    {busyKey.startsWith('save-dom:') ? '保存中…' : '保存并生效'}
+                    {hasBusyPrefix('save-dom:') ? '保存中…' : '保存并生效'}
                   </button>
                   <button
                     type="button"
@@ -1274,7 +1309,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
             {filteredDomainRules.length ? (
               <>
-              <div className="routing-list flex flex-1 min-h-0 flex-col border-t border-line overflow-hidden">
+              <div ref={domainListRef} className="routing-list flex flex-1 min-h-0 flex-col border-t border-line overflow-hidden">
                 {domainRulesPager.pageItems.map((rule) => (
                   <div
                     key={rule.id}
@@ -1299,7 +1334,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                           </span>
                           {rule.extraDomains.length ? (
                             <span className="routing-mini-badge flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs">
-                              +{rule.extraDomains.length} 关联
+                              +{rule.extraDomains.length}
                             </span>
                           ) : null}
                         </div>
@@ -1315,6 +1350,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                           value={rule.target}
                           options={targetSelectOptions}
                           size="xs"
+                          className="min-w-[88px] max-w-[120px]"
+                          disabled={busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)}
                           ariaLabel={`修改 ${rule.pattern} 的出口`}
                           onChange={(val) =>
                             void saveDomainRule({ ...rule, target: String(val) })
@@ -1322,6 +1359,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         />
                         <MotionSwitch
                           checked={rule.enabled}
+                          disabled={busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)}
                           size="compact"
                           label={`启停 ${rule.pattern}`}
                           onToggle={() =>
@@ -1331,6 +1369,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         <button
                           type="button"
                           className={iconBtn}
+                          disabled={busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)}
                           title="编辑规则"
                           aria-label={`编辑 ${rule.pattern}`}
                           onClick={() => editDomainRule(rule)}
@@ -1340,6 +1379,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         <button
                           type="button"
                           className={`${iconBtn} is-danger hover:bg-danger-weak hover:text-danger`}
+                          disabled={busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)}
                           title="删除规则"
                           aria-label={`删除 ${rule.pattern}`}
                           onClick={() => void removeDomainRule(rule)}
@@ -1380,7 +1420,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
           </div>
         ) : (
           <div
-            className="routing-view flex flex-1 min-h-0 flex-col gap-2 overflow-hidden"
+            className={`routing-view flex flex-1 min-h-0 flex-col gap-2 ${appFormOpen ? 'overflow-visible' : 'overflow-hidden'}`}
             onWheel={appRulesPager.onWheel}
           >
             {appFormOpen ? (
@@ -1441,9 +1481,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   <button
                     type="submit"
                     className={ctaBtn}
-                    disabled={busyKey.startsWith('save-app:')}
+                    disabled={hasBusyPrefix('save-app:')}
                   >
-                    {busyKey.startsWith('save-app:') ? '保存中…' : '保存并生效'}
+                    {hasBusyPrefix('save-app:') ? '保存中…' : '保存并生效'}
                   </button>
                   <button
                     type="button"
@@ -1458,7 +1498,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
             {filteredAppRules.length ? (
               <>
-              <div className="routing-list flex flex-1 min-h-0 flex-col border-t border-line overflow-hidden">
+              <div ref={appListRef} className="routing-list flex flex-1 min-h-0 flex-col border-t border-line overflow-hidden">
                 {appRulesPager.pageItems.map((rule) => (
                   <div
                     key={rule.id}
@@ -1485,11 +1525,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                           value={rule.target}
                           options={targetSelectOptions}
                           size="xs"
+                          className="min-w-[88px] max-w-[120px]"
+                          disabled={busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)}
                           ariaLabel={`修改 ${rule.processName} 的出口`}
                           onChange={(val) => void saveAppRule({ ...rule, target: String(val) })}
                         />
                         <MotionSwitch
                           checked={rule.enabled}
+                          disabled={busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)}
                           size="compact"
                           label={`启停 ${rule.processName}`}
                           onToggle={() =>
@@ -1499,6 +1542,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         <button
                           type="button"
                           className={`${iconBtn} is-danger hover:bg-danger-weak hover:text-danger`}
+                          disabled={busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)}
                           title="删除规则"
                           aria-label={`删除 ${rule.processName}`}
                           onClick={() => void removeAppRule(rule)}

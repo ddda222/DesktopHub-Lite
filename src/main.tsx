@@ -114,7 +114,7 @@ async function syncLightUiState(): Promise<void> {
     useHubStore.setState((prev) => ({
       settings: {
         ...prev.settings,
-        theme: 'light',
+        theme: 'dark',
       },
       ui: {
         ...prev.ui,
@@ -128,12 +128,19 @@ async function syncLightUiState(): Promise<void> {
 }
 
 async function mountApp(): Promise<void> {
-  await resolveWindowLabel()
-  const label = windowLabel
-  const target = pickRoot(label)
+  // 先用同步初始 label 立即写入 shell 与 dark 主题，避免异步 IPC 前出现浅色/白屏闪烁。
+  const initialTarget = pickRoot(windowLabel)
+  document.documentElement.dataset.shell = initialTarget.shell
+  document.documentElement.dataset.theme = 'dark'
 
-  document.documentElement.dataset.shell = target.shell
-  document.documentElement.dataset.theme = 'light'
+  let target = initialTarget
+  try {
+    await resolveWindowLabel()
+    target = pickRoot(windowLabel)
+    document.documentElement.dataset.shell = target.shell
+  } catch {
+    // 窗口 label 探测失败时保留同步回退路由
+  }
 
   const [{ default: RootComponent }] = await Promise.all([
     target.loader(),
@@ -153,4 +160,10 @@ async function mountApp(): Promise<void> {
   createRoot(container).render(<RootComponent />)
 }
 
-void mountApp()
+void mountApp().catch((err) => {
+  const container = document.getElementById('app')
+  if (container) {
+    container.textContent = `界面初始化失败：${err instanceof Error ? err.message : String(err)}`
+    container.setAttribute('style', 'padding:16px;color:#f87171;font-family:system-ui,sans-serif;font-size:13px;')
+  }
+})

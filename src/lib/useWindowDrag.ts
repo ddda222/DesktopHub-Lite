@@ -61,10 +61,17 @@ export function useWindowDrag(element: RefObject<HTMLElement | null>, options: D
         current.moved = true
         blockClickRef.current = true
         element.current?.classList.add('window-dragging')
+        // 释放捕获前先移除 lostpointercapture 监听，避免起拖瞬间误触发 finish() 重置状态。
+        current.handle.removeEventListener('lostpointercapture', finish)
         if (current.handle.hasPointerCapture(current.pointer)) {
           current.handle.releasePointerCapture(current.pointer)
         }
-        void startBarDrag().catch(optionsRef.current.onError).finally(finish)
+        void startBarDrag().catch(optionsRef.current.onError).finally(() => {
+          finish()
+          window.setTimeout(() => {
+            blockClickRef.current = false
+          }, 0)
+        })
       }
     },
     [element, finish]
@@ -101,6 +108,11 @@ export function useWindowDrag(element: RefObject<HTMLElement | null>, options: D
 
   const consumeClick = useCallback((event: ReactMouseEvent | MouseEvent): boolean => {
     if (!blockClickRef.current || event.detail === 0) return false
+    const target = event.target as Element | null
+    if (target?.closest('button, a, input, select, textarea, [contenteditable="true"]')) {
+      blockClickRef.current = false
+      return false
+    }
     blockClickRef.current = false
     event.preventDefault()
     event.stopPropagation()

@@ -92,6 +92,8 @@ export function PackConsole() {
   const [confirmRun, setConfirmRun] = useState<PackScript | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [savingSettings, setSavingSettings] = useState(false)
+  const [savingScript, setSavingScript] = useState(false)
+  const savingScriptRef = useRef(false)
   const [installingApk, setInstallingApk] = useState(false)
   const [dismissedRunKey, setDismissedRunKey] = useState('')
   const [logExpanded, setLogExpanded] = useState(false)
@@ -445,7 +447,9 @@ export function PackConsole() {
   }, [])
 
   const saveScript = useCallback(async () => {
-    if (!editing) return
+    if (!editing || savingScriptRef.current) return
+    savingScriptRef.current = true
+    setSavingScript(true)
     const rawEstimate = Number(editing.estimateSec)
     const estimateSec = Number.isFinite(rawEstimate)
       ? Math.max(0, Math.min(7200, Math.trunc(rawEstimate)))
@@ -468,6 +472,9 @@ export function PackConsole() {
       pushToast('脚本已保存', 'success')
     } catch (error) {
       pushToast(String(error), 'error')
+    } finally {
+      savingScriptRef.current = false
+      setSavingScript(false)
     }
   }, [editing])
 
@@ -634,7 +641,9 @@ export function PackConsole() {
       ) : (
         <>
           <div
-            className="pack-scroll flex-1 min-h-0 overflow-hidden flex flex-col gap-2"
+            className={`pack-scroll flex-1 min-h-0 flex flex-col gap-2 ${
+              editing || logExpanded ? 'overflow-y-auto scroll-y' : 'overflow-hidden'
+            }`}
             onWheel={scriptPager.onWheel}
           >
           {showRunCard ? (
@@ -778,7 +787,7 @@ export function PackConsole() {
               >
                 <span
                   ref={progressFillRef}
-                  className={`block h-full rounded-full transition-[width] duration-200 ${
+                  className={`block h-full rounded-full ${
                     task.stage === 'done'
                       ? 'bg-success'
                       : task.stage === 'error'
@@ -787,11 +796,7 @@ export function PackConsole() {
                           ? 'bg-ink-3'
                           : 'bg-accent'
                   }`}
-                  style={
-                    displayProgress !== null
-                      ? { width: `${Math.round(displayProgress * 100)}%` }
-                      : undefined
-                  }
+                  style={displayProgress !== null ? undefined : { width: '0%' }}
                 />
               </div>
 
@@ -1121,11 +1126,12 @@ export function PackConsole() {
 
                 <div className="editor-actions flex items-center gap-1.5 pt-1">
                   <button
-                    className="btn-primary inline-flex items-center justify-center h-7 px-3 rounded-chip bg-accent text-accent-text text-xs font-semibold hover:bg-accent-hover"
+                    className="btn-primary inline-flex items-center justify-center h-7 px-3 rounded-chip bg-accent text-accent-text text-xs font-semibold hover:bg-accent-hover disabled:opacity-55"
                     type="button"
+                    disabled={savingScript}
                     onClick={() => void saveScript()}
                   >
-                    保存
+                    {savingScript ? '保存中…' : '保存'}
                   </button>
                   {editing.id && editing.history.length ? (
                     <button

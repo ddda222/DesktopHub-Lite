@@ -64,11 +64,30 @@ export function formatTrayGlyph(name: string): string {
   return first
 }
 
-/** 清洗通知正文：折叠空白、去掉首尾空行。 */
+/** 清洗通知正文：折叠空白、去掉首尾空行，并在中英文/数字交界处补齐半角空格（保护邮箱与链接内部）。 */
 export function sanitizePreview(text: string, maxLength = 240): string {
-  const clean = (text ?? '').replace(/\s+/g, ' ').trim()
-  if (clean.length <= maxLength) return clean
-  return `${clean.slice(0, maxLength - 1)}…`
+  // 剔除所有 Unicode 组合修饰符（含组合下划线/删除线等），防止部分通知正文末尾出现异常下划线
+  const clean = (text ?? '')
+    .replace(/[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const spaced = clean
+    .replace(/([\u4e00-\u9fa5])([A-Za-z0-9])/g, '$1 $2')
+    .replace(/([A-Za-z0-9])([\u4e00-\u9fa5])/g, '$1 $2')
+    // 保持中文日期（如「1月1日」）紧凑，不强行插空格
+    .replace(/(\d{1,2})\s+月\s+(\d{1,2})\s+日/g, '$1月$2日')
+    // 日期与 HH:MM 之间使用不换行空格，避免时间信息被拆到两行
+    .replace(/(\d{1,2}月\d{1,2}日)\s+(\d{1,2}:\d{2})/g, '$1\u00A0$2')
+  if (spaced.length <= maxLength) return spaced
+  return `${spaced.slice(0, maxLength - 1)}…`
+}
+
+/** 规范化通知标题：绑定中圆点与前后字符，防止 `·` 孤零零悬停在行尾。 */
+export function formatTrayTitle(title: string): string {
+  return (title ?? '')
+    .replace(/[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, '')
+    .replace(/\s*·\s*/g, '\u00A0·\u00A0')
+    .trim()
 }
 
 export interface NoticeView {

@@ -7,3 +7,7 @@
     display: none;
   }
 }
+
+:root[data-reduced-motion='1'] .glass-light {
+  display: none;
+}

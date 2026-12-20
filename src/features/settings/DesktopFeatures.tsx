@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import GsapPresence from '@/components/GsapPresence'
 import MotionSwitch from '@/components/MotionSwitch'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
@@ -118,7 +119,19 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
     { tuningOpen = false, onDirtyChange, onTuningOpenChange, children, motionSlot },
     ref,
   ) {
-    const storeUi = useHubStore((s) => s.ui)
+    const storeUi = useHubStore(
+      useShallow((s) => ({
+        islandAppearance: s.ui.islandAppearance,
+        islandAnchor: s.ui.islandAnchor,
+        islandHoverMs: s.ui.islandHoverMs,
+        islandLeaveMs: s.ui.islandLeaveMs,
+        islandReducedMotion: s.ui.islandReducedMotion,
+        settingsOpen: s.ui.settingsOpen,
+        showSystemBay: s.ui.showSystemBay,
+        islandShape: s.ui.islandShape,
+        islandCaptureError: s.ui.islandCaptureError,
+      })),
+    )
     const activeMotionPreset = useActiveMotionPreset()
 
     const [appearance, setAppearance] = useState<IslandAppearance>(() =>
@@ -683,7 +696,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
           </div>
 
           {storeUi.islandCaptureError && (
-            <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
+            <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
               {storeUi.islandCaptureError}。灵动岛已暂时隐藏，请关闭隐身选项或稍后重试。
             </p>
           )}
@@ -715,7 +728,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 {appearance.telemetryMode !== 'off' && (
                   <div className="sub-drawer py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)] flex flex-col gap-2">
                     <div className="sub-drawer-row flex items-center justify-between gap-3 flex-wrap">
-                      <span className="sub-drawer-label text-sm text-ink-3 whitespace-nowrap">显示指标</span>
+                      <span className="sub-drawer-label text-sm text-ink-2 whitespace-nowrap">显示指标</span>
                       <div className="seg seg-wrap" role="group" aria-label="微读数指标">
                         <label className={`seg-item${appearance.telemetryNet ? ' is-on' : ''}`}>
                           <input
@@ -769,14 +782,14 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                     {(appearance.telemetryCpu ||
                       appearance.telemetryGpu ||
                       appearance.telemetryMemory) && (
-                      <div className="sub-drawer-row flex items-center justify-between gap-3 flex-wrap">
-                        <span className="sub-drawer-label text-sm text-ink-3 whitespace-nowrap">仪表样式</span>
+                      <div className="sub-drawer-row flex flex-col gap-2">
+                        <span className="sub-drawer-label text-sm text-ink-2 whitespace-nowrap">仪表样式</span>
                         <SegmentedControl
                           value={normalizeTelemetryStyle(appearance.telemetryStyle)}
                           options={telemetryStyleOptions}
                           name="telemetry-style"
                           label="仪表样式"
-                          wrap
+                          className="!grid w-full grid-cols-4 gap-1 !rounded-tile !p-1"
                           onChange={(val) =>
                             setAppearance((prev) => ({
                               ...prev,
@@ -865,8 +878,11 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 </label>
                 <input
                   id="island-hover-ms"
-                  value={hoverMs}
-                  onChange={(e) => setHoverMs(e.target.valueAsNumber)}
+                  value={Number.isFinite(hoverMs) ? hoverMs : ''}
+                  onChange={(e) => {
+                    const next = e.target.valueAsNumber
+                    setHoverMs(Number.isFinite(next) ? next : 0)
+                  }}
                   className="control control-sm num-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm !w-[88px] text-right font-mono tabular-nums"
                   type="number"
                   min={100}
@@ -879,8 +895,11 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 </label>
                 <input
                   id="island-leave-ms"
-                  value={leaveMs}
-                  onChange={(e) => setLeaveMs(e.target.valueAsNumber)}
+                  value={Number.isFinite(leaveMs) ? leaveMs : ''}
+                  onChange={(e) => {
+                    const next = e.target.valueAsNumber
+                    setLeaveMs(Number.isFinite(next) ? next : 0)
+                  }}
                   className="control control-sm num-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm !w-[88px] text-right font-mono tabular-nums"
                   type="number"
                   min={100}
@@ -909,16 +928,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                   onChange={(e) => void onToggleShowAppNames(e.target.checked)}
                 />
                 <MotionSwitch checked={appearance.showAppNames} asDecorative />
-              </label>
-              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <span className="set-label text-base font-medium text-ink whitespace-nowrap">光轨舱门</span>
-                <input
-                  checked={appearance.webgl}
-                  onChange={(e) => setAppearance((prev) => ({ ...prev, webgl: e.target.checked }))}
-                  className="sr-only"
-                  type="checkbox"
-                />
-                <MotionSwitch checked={appearance.webgl} asDecorative />
               </label>
               <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                 <span className="set-label text-base font-medium text-ink whitespace-nowrap">减少动画</span>

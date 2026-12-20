@@ -12,11 +12,13 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type ChangeEvent,
-  type KeyboardEvent as ReactKeyboardEvent
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent
 } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { useGsapPress, useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -152,6 +154,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const [historyQuery, setHistoryQuery] = useState('')
   const [detailHistoryId, setDetailHistoryId] = useState<string | null>(null)
   const [confirmClearHistory, setConfirmClearHistory] = useState(false)
+  const [sourceExpanded, setSourceExpanded] = useState(false)
+
+  useEffect(() => {
+    if (status === 'loading' || status === 'done') {
+      setSourceExpanded(false)
+    }
+  }, [status])
 
   useEffect(() => {
     void loadTranslationHistory()
@@ -198,9 +207,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     })
   }, [historyItems, historyFilter, historyQuery])
 
+  const historyListRef = useRef<HTMLDivElement | null>(null)
+  const historyPageSize = useContainerPageSize(historyListRef, 76, 6, standalone ? 6 : 2, 1, 10)
   const historyPager = usePagedItems(
     filteredHistoryItems,
-    standalone ? 6 : 3,
+    historyPageSize,
     `${historyFilter}::${historyQuery.trim()}`
   )
 
@@ -243,6 +254,17 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     }
   }, [standalone])
 
+  // 独立无边框窗口支持按住顶栏空白区拖动窗口。
+  const onHeaderPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (!standalone || event.button !== 0) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('button, input, textarea, select, a, [role="tab"]')) return
+      void getCurrentWindow().startDragging()
+    },
+    [standalone]
+  )
+
   /** 弹出独立翻译窗口（从原全局顶栏迁回翻译视图头部，降低顶栏噪点）。 */
   const openSeparateWindow = useCallback(async () => {
     try {
@@ -278,14 +300,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     resetClearHistoryConfirm()
     setDetailHistoryId(null)
     await clearTranslationHistory()
-    pushToast('已清空翻译与快问历史', 'success')
   }, [historyItems.length, confirmClearHistory, resetClearHistoryConfirm])
 
   const onDeleteHistoryEntry = useCallback(
     async (id: string) => {
       if (detailHistoryId === id) setDetailHistoryId(null)
       await deleteTranslationHistoryItem(id)
-      pushToast('已删除该条记录', 'info')
     },
     [detailHistoryId]
   )
@@ -492,7 +512,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     <section
       className={`panel translation-panel flex flex-col overflow-hidden text-ink text-base ${
         standalone
-          ? 'w-[448px] max-h-[520px] bg-[var(--pop-bg)] border border-[var(--pop-border)] rounded-pop shadow-[var(--pop-shadow)]'
+          ? 'w-full h-full flex-1 min-h-0'
           : 'w-full flex-1 min-h-0'
       }`}
       aria-label={historyOpen ? '翻译与快问历史' : isAskMode ? 'AI 快问面板' : '翻译面板'}
@@ -500,8 +520,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     >
       <header
         className={`head relative flex-none flex items-center justify-between gap-2 min-h-[28px] ${
-          standalone ? 'px-1 py-1' : 'px-0.5 py-0.5 mb-1'
+          standalone ? 'px-0.5 py-0.5 mb-1 select-none' : 'px-0.5 py-0.5 mb-1'
         }`}
+        onPointerDown={onHeaderPointerDown}
       >
         <div className="head-left flex-1 flex items-center gap-4 min-w-0">
           <div
@@ -619,7 +640,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
           <div
             key="history-view"
             className={`content history-content flex-1 flex flex-col gap-2.5 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain ${
-              standalone ? 'px-4 py-3' : 'pt-3 pb-3'
+              standalone ? 'px-1 pt-2 pb-1' : 'pt-3 pb-3'
             }`}
           >
             {detailHistoryItem ? (
@@ -829,7 +850,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
                     onWheel={historyPager.onWheel}
                   >
-                    <div className="history-list flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden pr-0.5">
+                    <div ref={historyListRef} className="history-list flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden pr-0.5">
                       {historyPager.pageItems.map((item) => (
                         <article
                           key={item.id}
@@ -900,11 +921,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         ) : !isAskMode ? (
           <div
             key="translate-view"
-            className={`content translate-content flex-1 grid gap-2 min-h-0 h-full overflow-hidden grid-rows-[auto_minmax(0,1fr)_auto] ${
-              standalone ? 'px-4 py-3' : 'pt-2 pb-1.5'
-            } ${status !== 'idle' ? 'has-result grid-cols-2' : 'grid-cols-1'}`}
+            className={`content translate-content flex-1 flex flex-col gap-2 min-h-0 h-full overflow-hidden ${
+              standalone ? 'px-1 pt-2 pb-1' : 'pt-1.5 pb-1'
+            }`}
           >
-            <div className="top-bar col-span-full row-start-1 flex items-center justify-between gap-2.5 min-h-[30px] min-w-0">
+            <div className="top-bar flex-none flex items-center justify-between gap-2 min-h-[28px] min-w-0">
               <div
                 className="languages target-pills flex-none inline-flex items-center gap-1"
                 role="radiogroup"
@@ -915,7 +936,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     key={opt.value}
                     type="button"
                     role="radio"
-                    className={`target-pill h-[30px] px-2.5 rounded-tile text-[12.2px] cursor-pointer transition-[background-color,color] duration-150 ${
+                    className={`target-pill h-[26px] px-2.5 rounded-tile text-[11.5px] cursor-pointer transition-[background-color,color] duration-150 ${
                       direction === opt.value
                         ? 'is-active lg-glass-selected text-ink font-semibold'
                         : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -941,163 +962,238 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </button>
                 )}
                 {hasSource && (
-                  <button className={linkBtnCls} type="button" onClick={onClear}>
+                  <button
+                    className={linkBtnCls}
+                    type="button"
+                    onClick={() => {
+                      onClear()
+                      setSourceExpanded(true)
+                    }}
+                  >
                     清空
                   </button>
                 )}
               </div>
             </div>
 
-            {/* 原文输入 */}
-            <div className="source lg-glass-input col-start-1 row-start-2 flex flex-col gap-1 min-w-0 min-h-0 h-full overflow-hidden px-3 py-2 rounded-card">
-              <span className="tr-label flex items-center gap-1.5 m-0 text-ink-3 text-[11px] font-semibold tracking-[0.02em] leading-[1.2]">
-                原文
-              </span>
-              <div className="field relative flex-1 min-h-0 flex flex-col">
-                <textarea
-                  ref={sourceTextareaRef}
-                  className="textarea flex-1 block w-full min-h-0 h-full pt-1.5 px-2 pb-5 border-0 rounded-chip bg-transparent shadow-none text-ink font-sans text-[12.4px] leading-[1.55] resize-none placeholder:text-ink-3 transition-shadow duration-150"
-                  value={source}
-                  rows={3}
-                  placeholder="输入"
-                  aria-label="要翻译的原文"
-                  spellCheck={false}
-                  onChange={onSourceInput}
-                />
-                {atLimit ? (
-                  <span className="limit-note absolute left-3 bottom-2 text-[10.5px] text-danger pointer-events-none">
-                    已到 {MAX_CHARS} 字上限
-                  </span>
-                ) : filledFromClip ? (
-                  <span className="clip-note absolute left-3 bottom-2 text-[10.5px] text-ink-3 pointer-events-none">
-                    来自剪贴板
-                  </span>
-                ) : null}
-                <span
-                  className={`counter absolute right-3 bottom-2 text-[10.5px] tabular-nums pointer-events-none transition-colors duration-[var(--dur-fast)] ${
-                    nearLimit ? 'is-near text-danger' : 'text-ink-3'
-                  }`}
+            {status !== 'idle' && !sourceExpanded ? (
+              <>
+                {/* 折叠态原文条：点击展开编辑，把 75%+ 垂直空间让给全宽译文阅读 */}
+                <button
+                  type="button"
+                  className="source-collapsed-bar flex-none flex items-center gap-2 rounded-tile border border-[var(--line)] bg-[var(--well-bg)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--tint-cyan-border)] hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    setSourceExpanded(true)
+                    requestAnimationFrame(() => sourceTextareaRef.current?.focus())
+                  }}
+                  title="点击展开编辑原文"
                 >
-                  {count} / {MAX_CHARS}
-                </span>
-              </div>
-            </div>
-
-            {/* 提交 */}
-            <div className="actions col-span-full row-start-3 flex flex-wrap items-center justify-end gap-2 min-w-0 px-0.5">
-              <PressButton
-                pressPose={pressPose}
-                className={primaryBtnCls}
-                type="button"
-                disabled={isLoading}
-                onClick={onSubmit}
-              >
-                {isLoading && (
-                  <span className="pulse inline-flex items-center gap-1" aria-hidden="true">
-                    {[0, 1, 2].map((idx) => (
-                      <PulseDot
-                        key={idx}
-                        config={
-                          reducedMotion
-                            ? null
-                            : {
-                                opacity: [0.3, 1],
-                                scale: [0.9, 1.15],
-                                duration: 1.05,
-                                delay: idx * 0.14
-                              }
-                        }
-                      />
-                    ))}
+                  <span
+                    className="flex-none rounded-[5px] border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-none"
+                    style={{
+                      background: 'var(--tint-cyan-weak)',
+                      color: 'var(--tint-cyan)',
+                      borderColor: 'var(--tint-cyan-border)'
+                    }}
+                  >
+                    原文
                   </span>
-                )}
-                {isLoading ? '翻译中…' : '翻译'}
-              </PressButton>
-            </div>
+                  <span className="min-w-0 flex-1 truncate text-[12px] text-ink-2">
+                    {source.replace(/\s+/g, ' ').trim() || '（空原文）'}
+                  </span>
+                  <span className="flex-none text-[11px] font-medium text-ink-3">展开编辑</span>
+                </button>
 
-            <GsapPresence
-              className="col-start-2 row-start-2 flex min-w-0 min-h-0"
-              initial={presenceInitial}
-              animate={presenceAnimate}
-              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
-              transition={presenceTransition}
-            >
-              {status !== 'idle' && (
-                <div
-                  key="translation-result"
-                  className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 px-3 py-2.5 lg-glass-card border-0 rounded-card"
+                <GsapPresence
+                  className="flex min-h-0 flex-1"
+                  initial={presenceInitial}
+                  animate={presenceAnimate}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                  transition={presenceTransition}
                 >
-                  <div className="result-head flex items-center gap-1.5">
-                    <span className="label flex-none text-[11px] font-semibold tracking-[0.02em] text-ink-3">
-                      译文
-                    </span>
-                    <span className="head-spacer flex-1" />
-                    {status === 'done' && resultText.trim() && (
-                      <PressButton
-                        pressPose={pressPose}
-                        className={headGhostCls}
-                        type="button"
-                        title="回填原文"
-                        onClick={useResultAsSource}
-                      >
-                        回填原文
-                      </PressButton>
-                    )}
-                    {status === 'done' && (
-                      <PressButton
-                        pressPose={pressPose}
-                        className={`${headGhostCls} copy ml-1.5`}
-                        type="button"
-                        onClick={onCopy}
-                      >
-                        <Icon name="copy" size={13} />
-                        复制译文
-                      </PressButton>
-                    )}
-                  </div>
+                  <div
+                    key="translation-result"
+                    className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 px-3.5 py-2.5 lg-glass-card rounded-card border"
+                    style={{ borderColor: 'var(--tint-cyan-border)' }}
+                  >
+                    <div className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-y overscroll-contain">
+                      {status === 'loading' ? (
+                        <div className="flex flex-1 items-center gap-2 text-ink-3 text-sm">
+                          <span className="pulse inline-flex items-center gap-1" aria-hidden="true">
+                            {[0, 1, 2].map((idx) => (
+                              <PulseDot
+                                key={idx}
+                                config={
+                                  reducedMotion
+                                    ? null
+                                    : {
+                                        opacity: [0.3, 1],
+                                        scale: [0.9, 1.15],
+                                        duration: 1.05,
+                                        delay: idx * 0.14
+                                      }
+                                }
+                              />
+                            ))}
+                          </span>
+                          <span>正在翻译…</span>
+                        </div>
+                      ) : status === 'error' ? (
+                        <div className="error flex flex-col items-start justify-center gap-2 min-h-7">
+                          <p className="error-text m-0 text-danger text-sm leading-[1.6]">{error}</p>
+                          <button className={pillGhostCls} type="button" onClick={onRetry}>
+                            重试
+                          </button>
+                        </div>
+                      ) : (
+                        <p
+                          className="result-text model-response m-0 pr-1 overflow-x-hidden text-ink text-[13.5px] leading-[1.68] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
+                          tabIndex={0}
+                          aria-label="译文内容"
+                        >
+                          {resultText}
+                        </p>
+                      )}
+                    </div>
 
-                  <div className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-y overscroll-contain">
-                    {status === 'loading' ? (
-                      <p className="placeholder flex items-center min-h-[22px] m-0 text-ink-3 text-sm">
-                        翻译中…
-                      </p>
-                    ) : status === 'error' ? (
-                      <div className="error flex flex-col items-start justify-center gap-2 min-h-7">
-                        <p className="error-text m-0 text-danger text-sm leading-[1.6]">{error}</p>
-                        <button className={pillGhostCls} type="button" onClick={onRetry}>
-                          重试
-                        </button>
+                    <footer className="result-foot flex flex-none items-center justify-between gap-2 border-t border-[var(--line)] pt-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                        {status === 'done' && (
+                          <span
+                            className="h-1.5 w-1.5 flex-none rounded-full"
+                            style={{ background: 'var(--tint-emerald)' }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span
+                          className="meta min-w-0 flex-1 truncate font-mono text-[10.5px] leading-[1.45] text-ink-3 tabular-nums"
+                          title={resultMeta}
+                        >
+                          {status === 'done' ? resultMeta : status === 'loading' ? '模型生成中…' : '翻译失败'}
+                        </span>
                       </div>
-                    ) : (
-                      <p
-                        className="result-text model-response m-0 pr-1.5 overflow-x-hidden text-ink text-[13.2px] leading-[1.68] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
-                        tabIndex={0}
-                        aria-label="译文内容"
-                      >
-                        {resultText}
-                      </p>
-                    )}
-                  </div>
-
-                  {status === 'done' && (
-                    <footer className="result-foot flex items-center pt-2">
-                      <span
-                        className="meta flex-1 min-w-0 truncate text-ink-3 text-[10.5px] leading-[1.45] tabular-nums"
-                        title={resultMeta}
-                      >
-                        {resultMeta}
-                      </span>
+                      {status === 'done' && (
+                        <div className="flex flex-none items-center gap-1.5">
+                          {resultText.trim() && (
+                            <PressButton
+                              pressPose={pressPose}
+                              className="lg-glass-chip inline-flex h-[26px] items-center gap-1 rounded-chip px-2 text-[11px] font-medium text-ink-2 transition-colors hover:text-ink"
+                              type="button"
+                              title="回填原文"
+                              onClick={() => {
+                                useResultAsSource()
+                                setSourceExpanded(true)
+                              }}
+                            >
+                              回填原文
+                            </PressButton>
+                          )}
+                          <PressButton
+                            pressPose={pressPose}
+                            className="copy inline-flex h-[26px] items-center gap-1 rounded-chip px-2.5 text-[11.5px] font-semibold transition-opacity hover:opacity-90"
+                            style={{ background: 'var(--tint-sky)', color: '#09090b' }}
+                            type="button"
+                            onClick={onCopy}
+                          >
+                            <Icon name="copy" size={12} />
+                            <span>复制译文</span>
+                          </PressButton>
+                        </div>
+                      )}
                     </footer>
-                  )}
+                  </div>
+                </GsapPresence>
+              </>
+            ) : (
+              <>
+                {/* 原文输入（全宽） */}
+                <div className="source lg-glass-input flex flex-1 flex-col gap-1 min-w-0 min-h-0 overflow-hidden px-3 py-2 rounded-card">
+                  <span className="tr-label flex items-center gap-1.5 m-0 text-ink-3 text-[11px] font-semibold tracking-[0.02em] leading-[1.2]">
+                    原文
+                  </span>
+                  <div className="field relative flex-1 min-h-0 flex flex-col">
+                    <textarea
+                      ref={sourceTextareaRef}
+                      maxLength={MAX_CHARS}
+                      className="textarea flex-1 block w-full min-h-0 h-full pt-1.5 px-1 pb-5 border-0 rounded-chip bg-transparent shadow-none text-ink font-sans text-[13px] leading-[1.6] resize-none placeholder:text-ink-3 transition-shadow duration-150"
+                      value={source}
+                      rows={3}
+                      placeholder="输入或粘贴需要翻译的文本…"
+                      aria-label="要翻译的原文"
+                      spellCheck={false}
+                      onChange={onSourceInput}
+                    />
+                    {atLimit ? (
+                      <span className="limit-note absolute left-1 bottom-1 text-[10.5px] text-danger pointer-events-none">
+                        已到 {MAX_CHARS} 字上限
+                      </span>
+                    ) : filledFromClip ? (
+                      <span className="clip-note absolute left-1 bottom-1 text-[10.5px] text-ink-3 pointer-events-none">
+                        来自剪贴板
+                      </span>
+                    ) : null}
+                    <span
+                      className={`counter absolute right-1 bottom-1 font-mono text-[10.5px] tabular-nums pointer-events-none transition-colors duration-[var(--dur-fast)] ${
+                        nearLimit ? 'is-near text-danger' : 'text-ink-2'
+                      }`}
+                    >
+                      {count} / {MAX_CHARS}
+                    </span>
+                  </div>
                 </div>
-              )}
-            </GsapPresence>
+
+                {/* 提交栏 */}
+                <div className="actions flex-none flex items-center justify-between gap-2 min-w-0 px-0.5">
+                  <span className="font-mono text-[10.5px] text-ink-2">Ctrl + Enter 快捷翻译</span>
+                  <div className="inline-flex items-center gap-1.5">
+                    {status !== 'idle' && (
+                      <button
+                        type="button"
+                        className="lg-glass-chip inline-flex h-[30px] items-center rounded-[9px] px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:text-ink"
+                        onClick={() => setSourceExpanded(false)}
+                      >
+                        查看译文
+                      </button>
+                    )}
+                    <PressButton
+                      pressPose={pressPose}
+                      className="primary inline-flex items-center justify-center gap-2 min-w-0 h-[30px] px-4 border-0 rounded-[9px] text-[12.5px] font-semibold transition-opacity hover:enabled:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                      style={{ background: 'var(--tint-sky)', color: '#09090b' }}
+                      type="button"
+                      disabled={isLoading}
+                      onClick={onSubmit}
+                    >
+                      {isLoading && (
+                        <span className="pulse inline-flex items-center gap-1" aria-hidden="true">
+                          {[0, 1, 2].map((idx) => (
+                            <PulseDot
+                              key={idx}
+                              config={
+                                reducedMotion
+                                  ? null
+                                  : {
+                                      opacity: [0.3, 1],
+                                      scale: [0.9, 1.15],
+                                      duration: 1.05,
+                                      delay: idx * 0.14
+                                    }
+                              }
+                            />
+                          ))}
+                        </span>
+                      )}
+                      {isLoading ? '翻译中…' : '翻译'}
+                    </PressButton>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <div
             key="ask-view"
             className={`content ask-content flex-1 flex flex-col gap-3 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain ${
-              standalone ? 'px-4 py-3' : 'pt-3 pb-3'
+              standalone ? 'px-1 pt-2 pb-1' : 'pt-3 pb-3'
             }`}
           >
             {(askHistory.length > 0 || latestClipText) && (
@@ -1161,6 +1257,16 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     </div>
                     <div
                       className="ask-markdown model-response text-ink text-[12.8px] leading-[1.66] [overflow-wrap:anywhere] select-text"
+                      onClick={(e) => {
+                        const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null
+                        if (!anchor) return
+                        const href = anchor.getAttribute('href') ?? ''
+                        if (href.startsWith('#')) return
+                        e.preventDefault()
+                        if (/^https?:\/\//i.test(href)) {
+                          void invokeHost('open_external_url', { url: href }).catch(() => {})
+                        }
+                      }}
                       dangerouslySetInnerHTML={{ __html: renderSimpleMarkdownHtml(turn.answer) }}
                     />
                     <footer className="result-foot flex items-center">
@@ -1195,6 +1301,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               <div className="field relative">
                 <textarea
                   ref={askTextareaRef}
+                  maxLength={MAX_CHARS}
                   className="textarea block w-full h-[68px] min-h-[62px] pt-2.5 px-3 pb-[22px] lg-glass-input border-0 rounded-card text-ink font-sans text-[12.8px] leading-[1.6] resize-none placeholder:text-ink-3 transition-shadow duration-150"
                   value={askInput}
                   rows={3}
@@ -1210,7 +1317,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 )}
                 <span
                   className={`counter absolute right-3 bottom-2 text-[10.5px] tabular-nums pointer-events-none transition-colors duration-[var(--dur-fast)] ${
-                    askNearLimit ? 'is-near text-danger' : 'text-ink-3'
+                    askNearLimit ? 'is-near text-danger' : 'text-ink-2'
                   }`}
                 >
                   {askCount} / {MAX_CHARS}

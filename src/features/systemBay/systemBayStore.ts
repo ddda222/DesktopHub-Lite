@@ -188,6 +188,8 @@ export async function refreshTray(): Promise<void> {
       trayAutoHideTaskbar: list.autoHideTaskbar,
       trayLoaded: true
     })
+  } catch {
+    useSystemBayStore.setState({ trayLoaded: true })
   } finally {
     useSystemBayStore.setState({ trayLoading: false })
   }
@@ -204,6 +206,8 @@ export async function refreshHiddenTray(force = false): Promise<void> {
       hiddenAutoHideTaskbar: list.autoHideTaskbar,
       hiddenLoaded: true
     })
+  } catch {
+    useSystemBayStore.setState({ hiddenLoaded: true })
   } finally {
     useSystemBayStore.setState({ hiddenLoading: false })
   }
@@ -323,7 +327,7 @@ export async function dismissNotifyItem(id: number): Promise<void> {
   try {
     await dismissNotification(id)
   } catch {
-    /* noop */
+    await refreshNotificationList()
   }
 }
 
@@ -335,6 +339,6 @@ export async function clearAllNotifyItems(): Promise<void> {
   try {
     await clearNotifications()
   } catch {
-    /* noop */
+    await refreshNotificationList()
   }
 }

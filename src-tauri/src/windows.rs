@@ -1406,7 +1406,7 @@ const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
 /// 为方案 A 全透明无边框设置窗禁用 Windows 11 DWM 强制圆角裁切与 1px 系统灰边，
 /// 确保墨融老鼠啃毛边与飞墨碎点直接悬空叠加于桌面之上，零方盒外框穿帮。
 #[cfg(windows)]
-fn disable_transparent_window_dwm_frame(window: &WebviewWindow) {
+pub(crate) fn disable_transparent_window_dwm_frame(window: &WebviewWindow) {
     if let Ok(native) = window.hwnd() {
         unsafe {
             let corner_pref = DWMWCP_DONOTROUND;
@@ -1524,37 +1524,37 @@ pub fn broadcast_ink_decay(app: AppHandle, payload: serde_json::Value) -> Result
         .map_err(|error| format!("广播墨融主题参数失败：{error}"))
 }
 
-/// 切换主题或恢复配置后，为全部已存在的原生标题栏窗口即时同步浅/深标题栏；
-/// 若目标主题非 `crystal`，同时停机流晶「桌面折射」放大镜后台线程，确保其余 8 套主题 0 资源占用。
+/// 切换主题或恢复配置后，为全部已存在的原生标题栏窗口即时同步暗黑标题栏。
 pub fn sync_all_native_window_themes(app: &AppHandle, theme: &str) {
     for window in app.webview_windows().values() {
         apply_native_window_theme(window, theme);
     }
-    if theme != crate::state::THEME_CRYSTAL {
-        crate::crystal_backdrop::stop_backdrop_capture();
-    }
 }
 
 pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
-    let theme = app.state::<crate::AppState>().ui.snapshot().theme;
     if let Some(window) = app.get_webview_window(TRANSLATION) {
-        apply_native_window_theme(&window, &theme);
         return Ok(window);
     }
     let window = WebviewWindowBuilder::new(app, TRANSLATION, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 翻译")
-        .theme(native_window_theme(&theme))
+        .decorations(false)
+        .transparent(true)
+        .resizable(true)
+        .shadow(false)
         .inner_size(520.0, 620.0)
         .min_inner_size(360.0, 420.0)
         .visible(false)
         .focused(false)
-        .build().map_err(|error| format!("无法打开翻译窗口：{error}"))?;
-    apply_native_window_theme(&window, &theme);
+        .build()
+        .map_err(|error| format!("无法打开翻译窗口：{error}"))?;
+    #[cfg(windows)]
+    disable_transparent_window_dwm_frame(&window);
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();
         return Err(format!("无法同步屏幕共享隐藏状态，已取消打开翻译窗口：{error}"));
     }
+    center_window(&window, (520.0, 620.0));
     Ok(window)
 }
 

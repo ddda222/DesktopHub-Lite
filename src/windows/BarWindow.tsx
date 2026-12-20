@@ -3,16 +3,11 @@
  */
 import { useEffect } from 'react'
 import HubMotionConfig from '@/components/HubMotionConfig'
-import { DesktopGlassBackdrop } from '@/components/liquid-glass'
 import IslandEntry from '@/features/island/IslandEntry'
-import { isGlassThemeMode } from '@/lib/themes'
-import { subscribeHostEvents, useHubStore } from '@/store'
+import { subscribeHostEvents } from '@/store'
 import './windows.css'
 
 export function BarWindow() {
-  const theme = useHubStore((s) => s.settings.theme)
-  const glassEnabled = isGlassThemeMode(theme)
-
   useEffect(() => {
     let active = true
     let off: (() => void) | null = null
@@ -32,7 +27,6 @@ export function BarWindow() {
   return (
     <HubMotionConfig>
       <div className="bar-root relative w-full h-full flex items-start justify-center bg-transparent overflow-visible">
-        {glassEnabled && <DesktopGlassBackdrop />}
         <IslandEntry />
       </div>
     </HubMotionConfig>

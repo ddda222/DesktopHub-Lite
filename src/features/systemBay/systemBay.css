@@ -17,17 +17,45 @@
   stroke-linejoin: round;
 }
 
+/* 仅使用 WebKit 自定义细滚动条（避免混用 scrollbar-width 导致 Chromium 回退露出原生箭头），底部渐隐防硬切 */
 .sb-note-list {
-  scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
 }
 
 .sb-note-list::-webkit-scrollbar {
   width: 4px;
 }
 
+.sb-note-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.sb-note-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .sb-note-list::-webkit-scrollbar-thumb {
   background: var(--line-strong);
   border-radius: 999px;
+}
+
+.sb-note,
+.sb-note-text,
+.sb-note-title {
+  text-decoration: none !important;
 }
 
 @keyframes sbNoticeIn {
@@ -79,4 +107,15 @@
   .sb-tile:active {
     transform: none !important;
   }
+}
+
+:root[data-reduced-motion='1'] .sb-tile,
+:root[data-reduced-motion='1'] .sb-note,
+:root[data-reduced-motion='1'] .sb-note-close {
+  transition: none !important;
+}
+:root[data-reduced-motion='1'] .sb-tile:hover,
+:root[data-reduced-motion='1'] .sb-tile:focus-visible,
+:root[data-reduced-motion='1'] .sb-tile:active {
+  transform: none !important;
 }

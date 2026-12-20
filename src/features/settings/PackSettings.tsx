@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MotionSaveButton from '@/components/MotionSaveButton'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
+import SettingsDisclosure from './SettingsDisclosure'
 import { useGsapPulse } from '@/lib/gsapMotion'
 import { invokeHost, listenHost, pickApplicationTarget } from '@/lib/desktop/desktop'
 import { DEFAULT_PACK_SETTINGS, DEFAULT_REVERSE_PORT, type PackSettings as PackSettingsData } from '@/features/pack/types'
@@ -78,11 +79,13 @@ export function PackSettings() {
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
 
   const [draft, setDraft] = useState<PackSettingsData>(() => ({ ...DEFAULT_PACK_SETTINGS }))
+  const [reversePortText, setReversePortText] = useState(String(DEFAULT_REVERSE_PORT))
   const [ignoreFilesText, setIgnoreFilesText] = useState('')
   const [savedSignature, setSavedSignature] = useState(() => JSON.stringify(DEFAULT_PACK_SETTINGS))
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [justSaved, setJustSaved] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [isError, setIsError] = useState(false)
 
@@ -116,6 +119,7 @@ export function PackSettings() {
       remoteIgnoreFiles: ignoreList
     }
     setDraft(normalized)
+    setReversePortText(String(normalized.reversePort))
     setIgnoreFilesText(ignoreList.join('\n'))
     setSavedSignature(signatureOf(normalized))
   }, [])
@@ -182,8 +186,8 @@ export function PackSettings() {
 
   async function save(): Promise<void> {
     if (saving) return
-    const port = Math.trunc(Number(draft.reversePort))
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    const port = Math.trunc(Number(reversePortText.trim()))
+    if (!reversePortText.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
       setIsError(true)
       setFeedback('ADB 转发端口需为 1～65535 之间的整数')
       return
@@ -359,13 +363,16 @@ export function PackSettings() {
               <span className="field-label text-sm font-medium text-ink-2 break-words">默认反向转发端口</span>
               <span className="port-row">
                 <input
-                  value={Number.isFinite(draft.reversePort) ? draft.reversePort : ''}
-                  onChange={(e) =>
+                  value={reversePortText}
+                  onChange={(e) => {
+                    const raw = e.target.value
+                    setReversePortText(raw)
+                    const num = raw.trim() === '' ? 0 : Number(raw)
                     setDraft((prev) => ({
                       ...prev,
-                      reversePort: e.target.value === '' ? 0 : Number(e.target.value)
+                      reversePort: Number.isFinite(num) ? num : 0
                     }))
-                  }
+                  }}
                   className="control control-sm port-control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm"
                   type="number"
                   min={1}
@@ -379,12 +386,13 @@ export function PackSettings() {
         </div>
       </div>
 
-      <details className="advanced-group">
-        <summary className="advanced-summary">
-          <span>高级路径与设备</span>
-          {hasCustomAdvanced ? <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">已自定义</span> : null}
-        </summary>
-        <div className="field-grid advanced-body grid grid-cols-2 gap-3">
+      <SettingsDisclosure
+        open={advancedOpen}
+        onOpenChange={setAdvancedOpen}
+        title="高级路径与设备"
+        badge={hasCustomAdvanced ? '已自定义' : ''}
+      >
+        <div className="field-grid advanced-body grid grid-cols-2 gap-3 pt-2">
           <label className="field field-wide flex flex-col gap-1 min-w-0 col-span-full">
             <span className="field-label text-sm font-medium text-ink-2 break-words">HBuilderX 安装根目录（可选）</span>
             <span className="path-row">
@@ -458,9 +466,9 @@ export function PackSettings() {
             </span>
           </label>
         </div>
-      </details>
+      </SettingsDisclosure>
 
-      <div className="save-row flex justify-between items-center flex-wrap gap-2 mt-2">
+      <div className="save-row flex justify-between items-center flex-wrap gap-2 mt-2 pt-2 pb-1">
         <p role="status" className={isError ? 'error m-0 text-sm text-danger' : 'm-0 text-sm text-ink-3'}>
           {dirty ? '未保存' : feedback}
           {dirty && isError ? <span> · {feedback}</span> : null}

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { GlassLayer, followGlass, type GlassOptics } from './glass-layer'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
+import { GlassLayer, type GlassOptics } from './glass-layer'
 
 export interface GlassRangeSliderProps {
   value: number
@@ -57,34 +57,6 @@ export function GlassRangeSlider({
     if (span <= 0) return 0
     return Math.min(1, Math.max(0, (value - min) / span))
   }, [value, min, max])
-
-  // 拖动或值变更时刷新 WebGL2 玻璃折射位置；静止时 0% GPU
-  useEffect(() => {
-    if (!dragging || disabled) return
-    const host = thumbRef.current
-    if (!host) return
-    host.dispatchEvent(new Event('glass-measure'))
-    followGlass(host)
-  }, [value, dragging, disabled])
-
-  useEffect(() => {
-    if (!dragging) return
-    const host = thumbRef.current
-    if (!host) return
-    let rafId = 0
-    const start = performance.now()
-    const tick = (now: number) => {
-      host.dispatchEvent(new Event('glass-measure'))
-      followGlass(host)
-      if (now - start < 220) {
-        rafId = requestAnimationFrame(tick)
-      }
-    }
-    rafId = requestAnimationFrame(tick)
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId)
-    }
-  }, [dragging])
 
   const thumbOptics = useMemo<GlassOptics>(
     () => ({

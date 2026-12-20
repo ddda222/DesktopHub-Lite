@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
 import Icon from '@/components/Icon'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { ThemedSelect } from '@/components/ThemedSelect'
 import { GlassRangeSlider, LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
@@ -154,7 +154,8 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     )
   }, [sessions, mixerVisibility])
 
-  const sessionPager = usePagedItems(visibleSessions, 3)
+  const sessionPageSize = useContainerPageSize(soundListRef, 60, 2, 2, 1, 6)
+  const sessionPager = usePagedItems(visibleSessions, sessionPageSize)
 
   const visibilitySummary = useMemo(
     () => buildMixerVisibilitySummary({ devices, sessions, warnings }, mixerVisibility),
@@ -288,10 +289,13 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       .catch(() => {})
 
     function poll(): void {
+      if (!activeRef.current) return
       if (!document.hidden) void refresh()
       timerRef.current = setTimeout(poll, 2500)
     }
-    poll()
+    if (active) {
+      poll()
+    }
 
     return () => {
       disposedRef.current = true
@@ -302,7 +306,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       clearTimeout(confirmDeleteTimerRef.current)
       stopAudioWatch?.()
     }
-  }, [refresh])
+  }, [active, refresh])
 
   async function toggleVisibilityItem(
     group: MixerVisibilityGroup,
@@ -342,6 +346,8 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     setSwitchingDeviceId(device.id)
     setBusy(true)
     setExclusive(true)
+    draftsRef.current = {}
+    setDrafts({})
     sequenceRef.current++
     setError('')
     try {
@@ -362,7 +368,13 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   }
 
   async function updateSession(session: Session, volume?: number, muted?: boolean): Promise<void> {
-    if (exclusiveRef.current || disposedRef.current) return
+    if (exclusiveRef.current || disposedRef.current) {
+      if (Object.keys(draftsRef.current).length) {
+        draftsRef.current = {}
+        setDrafts({})
+      }
+      return
+    }
     const previous = queuedUpdatesRef.current.get(session.id)
     queuedUpdatesRef.current.set(session.id, {
       volume: volume ?? previous?.volume,
@@ -430,6 +442,8 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     if (!profile) return
     setBusy(true)
     setExclusive(true)
+    draftsRef.current = {}
+    setDrafts({})
     sequenceRef.current++
     setError('')
     try {
@@ -662,11 +676,22 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
 
       {visibleDevices.length > 0 && (
         <div
-          className="output-devices shrink-0 flex items-center gap-2 px-1 mb-1.5"
+          className="output-devices lg-glass-card shrink-0 flex items-center gap-2 px-2 py-1.5 mb-1.5 rounded-tile"
           role="group"
           aria-label="默认音频输出设备"
         >
-          <span className="flex-none text-[11px] font-medium text-ink-3 whitespace-nowrap">输出设备</span>
+          <span
+            className="flex-none inline-flex items-center justify-center w-6 h-6 rounded-chip"
+            style={{
+              color: 'var(--tint-sky)',
+              background: 'var(--tint-sky-weak)',
+              border: '1px solid var(--tint-sky-border)'
+            }}
+            aria-hidden="true"
+          >
+            <Icon name="volume" size={13} />
+          </span>
+          <span className="flex-none text-[11px] font-medium text-ink-3 whitespace-nowrap">默认输出</span>
           <ThemedSelect
             size="sm"
             className={`min-w-0 flex-1${switchingDeviceId ? ' opacity-65' : ''}`}
@@ -829,6 +854,14 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   >
                     {session.name}
                   </strong>
+                  {isActive && (
+                    <span className="inline-flex items-end gap-[2px] h-3 px-0.5 flex-none" aria-hidden="true">
+                      <span className="w-[2px] h-1.5 rounded-full" style={{ background: 'var(--tint-emerald)' }} />
+                      <span className="w-[2px] h-2.5 rounded-full" style={{ background: 'var(--tint-teal)' }} />
+                      <span className="w-[2px] h-2 rounded-full" style={{ background: 'var(--tint-sky)' }} />
+                      <span className="w-[2px] h-3 rounded-full opacity-80" style={{ background: 'var(--tint-sky)' }} />
+                    </span>
+                  )}
                   <small
                     className="device-name min-w-0 flex-1 truncate text-ink-3 text-[11px]"
                     title={session.deviceName}

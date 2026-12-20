@@ -34,6 +34,9 @@ export interface AppManagementProps {
   onDirtyChange?: (value: boolean) => void
 }
 
+const INITIAL_RENDER_BATCH = 8
+const RENDER_BATCH_STEP = 24
+
 function isRealCategoryFilter(id: string | null): id is string {
   return id !== null && id !== '__hidden__' && id !== '__broken__'
 }
@@ -59,6 +62,8 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
   const [filter, setFilter] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [hiddenPanelOpen, setHiddenPanelOpen] = useState(false)
+  const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_BATCH)
+  const loadMoreRef = useRef<HTMLDivElement | null>(null)
 
   /* ---------- 新安装应用待分类引导（LG-01）与失效项一键清理（LG-04） ---------- */
   const [discoveryExpanded, setDiscoveryExpanded] = useState(true)
@@ -114,19 +119,24 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
   const hiddenApps = useMemo(() => apps.filter((app) => Boolean(app.hidden)), [apps])
   const brokenApps = useMemo(() => apps.filter((app) => Boolean(app.broken)), [apps])
 
-  const filters = useMemo(
-    () => [
+  const filters = useMemo(() => {
+    // 单次遍历聚合各分类计数，避免 200+ 应用时对每个分类重复全量 filter
+    const counts = new Map<string, number>()
+    for (const app of apps) {
+      const key = categoryKey(app)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return [
       { id: null as string | null, name: '全部', count: apps.length },
-      { id: 'all', name: '未分类', count: apps.filter((app) => categoryKey(app) === 'all').length },
+      { id: 'all', name: '未分类', count: counts.get('all') ?? 0 },
       ...categories.map((cat) => ({
         ...cat,
-        count: apps.filter((app) => categoryKey(app) === cat.id).length,
+        count: counts.get(cat.id) ?? 0,
       })),
       ...(hiddenApps.length ? [{ id: '__hidden__', name: '已隐藏应用', count: hiddenApps.length }] : []),
       ...(brokenApps.length ? [{ id: '__broken__', name: '失效应用', count: brokenApps.length }] : []),
-    ],
-    [apps, categories, categoryKey, hiddenApps.length, brokenApps.length],
-  )
+    ]
+  }, [apps, categories, categoryKey, hiddenApps.length, brokenApps.length])
 
   const filterName = filter === null ? '全部应用' : categoryName(filter)
 
@@ -162,13 +172,56 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
     })
   }, [apps, filter, query, categoryKey, categoryName])
 
-  const groups = useMemo(
-    () =>
-      [...categories, { id: 'all', name: '未分类' }]
-        .map((cat) => ({ ...cat, apps: visible.filter((app) => categoryKey(app) === cat.id) }))
-        .filter((group) => group.apps.length > 0),
-    [categories, visible, categoryKey],
-  )
+  const groups = useMemo(() => {
+    // 单次遍历按分类桶聚合，避免 O(C×N) 重复 filter
+    const buckets = new Map<string, HubApp[]>()
+    for (const app of visible) {
+      const key = categoryKey(app)
+      const list = buckets.get(key)
+      if (list) list.push(app)
+      else buckets.set(key, [app])
+    }
+    return [...categories, { id: 'all', name: '未分类' }]
+      .map((cat) => ({ ...cat, apps: buckets.get(cat.id) ?? [] }))
+      .filter((group) => group.apps.length > 0)
+  }, [categories, visible, categoryKey])
+
+  // 切换筛选或搜索时重置渲染批次上限，避免一次性挂载 200+ 条 DOM 造成切页长帧
+  useEffect(() => {
+    setRenderLimit(INITIAL_RENDER_BATCH)
+  }, [filter, query])
+
+  const { renderedGroups, renderedCount } = useMemo(() => {
+    let budget = renderLimit
+    let count = 0
+    const next: Array<{ id: string; name: string; apps: HubApp[]; total: number }> = []
+    for (const group of groups) {
+      if (budget <= 0) break
+      const slice = group.apps.length <= budget ? group.apps : group.apps.slice(0, budget)
+      next.push({ id: group.id, name: group.name, apps: slice, total: group.apps.length })
+      budget -= slice.length
+      count += slice.length
+    }
+    return { renderedGroups: next, renderedCount: count }
+  }, [groups, renderLimit])
+
+  const remainingCount = Math.max(0, visible.length - renderedCount)
+
+  useEffect(() => {
+    if (remainingCount <= 0) return
+    const target = loadMoreRef.current
+    if (!target || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setRenderLimit((prev) => prev + RENDER_BATCH_STEP)
+        }
+      },
+      { rootMargin: '200px' },
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [remainingCount, renderedCount])
 
   const groupIds = useCallback(
     (app: HubApp) => visible.filter((item) => categoryKey(item) === categoryKey(app)).map((item) => item.id),
@@ -183,9 +236,13 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
     [groupIds],
   )
 
+  // 延迟发起发现/审计 IPC，避免切入「应用与快捷键」首帧立刻触发二次重渲染导致长帧
   useEffect(() => {
-    void refreshDiscoveredApps()
-    void auditApplications()
+    const timer = window.setTimeout(() => {
+      void refreshDiscoveredApps()
+      void auditApplications()
+    }, 150)
+    return () => window.clearTimeout(timer)
   }, [])
 
   useEffect(() => {
@@ -318,12 +375,12 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
     notify(true, `已导入 ${added} 个系统应用${skipped ? `，跳过 ${skipped} 个已添加项` : ''}`)
   }
 
-  async function handleAcceptDiscovered(target: string): Promise<void> {
+  async function handleAcceptDiscovered(target: string, name: string): Promise<void> {
     if (discoveryBusyTarget) return
     setDiscoveryBusyTarget(target)
     try {
       const catId = discoveryChoices[target] || categories[0]?.id || 'all'
-      await acceptDiscoveredApp(target, catId)
+      await acceptDiscoveredApp(target, name, catId)
     } finally {
       setDiscoveryBusyTarget('')
     }
@@ -621,7 +678,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                       type="button"
                       className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
                       disabled={discoveryBusyTarget === item.target}
-                      onClick={() => void handleAcceptDiscovered(item.target)}
+                      onClick={() => void handleAcceptDiscovered(item.target, item.name)}
                     >
                       加入分类
                     </button>
@@ -669,7 +726,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
         </section>
       )}
 
-      {hiddenApps.length > 0 && (
+      {hiddenApps.length > 0 && (filter === '__hidden__' || hiddenPanelOpen) && (
         <section className="hidden-apps-card lg-glass-card mt-3 mb-1 p-3 rounded-tile flex flex-col gap-2" aria-label="已隐藏应用管理">
           <div className="hidden-apps-head flex items-center justify-between gap-2 flex-wrap">
             <div className="hidden-apps-title flex flex-col gap-1 min-w-0">
@@ -860,7 +917,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
             <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">删除后应用移至「未分类」</p>
             {categories.map((cat) => (
               <div key={cat.id} className="category-editor flex items-end gap-2 mt-3 flex-wrap">
-                <label className="field flex flex-col gap-1 min-w-0">
+                <label className="field flex-1 flex flex-col gap-1 min-w-0">
                   <span className="field-label text-sm font-medium text-ink-2 break-words">分类名称 · {cat.name}</span>
                   <input
                     value={categoryDrafts[cat.id] ?? ''}
@@ -873,7 +930,9 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault()
-                        void action(() => saveAppCategory(cat.id, categoryDrafts[cat.id]), '分类名称已保存')
+                        const nextName = categoryDrafts[cat.id] ?? ''
+                        if (busy || !nextName.trim() || nextName === cat.name) return
+                        void action(() => saveAppCategory(cat.id, nextName), '分类名称已保存')
                       }
                     }}
                   />
@@ -905,7 +964,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
               </div>
             ))}
             <form className="category-editor flex items-end gap-2 mt-3 flex-wrap" onSubmit={(e) => void addCategory(e)}>
-              <label className="field flex flex-col gap-1 min-w-0">
+              <label className="field flex-1 flex flex-col gap-1 min-w-0">
                 <span className="field-label text-sm font-medium text-ink-2 break-words">新分类名称</span>
                 <input
                   value={newCategory}
@@ -928,7 +987,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
             key={cat.id ?? '__everything'}
             type="button"
             className={`category-filter flex items-center gap-1 max-w-full min-h-[28px] py-1 px-2 border rounded-tile text-sm cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${filter === cat.id ? 'selected bg-accent-weak text-accent-ink font-semibold border-transparent' : 'border-line bg-[var(--glass-chip-bg)] text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}${
-              isRealCategoryFilter(cat.id) && dropTarget === `category:${cat.id}` ? ' drop-target' : ''
+              isRealCategoryFilter(cat.id) && dropTarget === `category:${cat.id}` ? ' drop-target outline-2 outline-dashed outline-accent' : ''
             }`}
             aria-pressed={filter === cat.id}
             title={cat.name}
@@ -1008,18 +1067,18 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
         </div>
       )}
 
-      {groups.map((group) => (
+      {renderedGroups.map((group) => (
         <section key={group.id} className="app-group mt-4 mb-6" aria-label={group.name}>
           <h4 className="app-group-heading m-0 mb-2 flex items-baseline gap-2 text-base text-ink-2 break-words">
             <span>{group.name}</span>
-            <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{group.apps.length}</span>
+            <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{group.total}</span>
           </h4>
           <ul className="managed-apps list-none p-0 m-0">
             {group.apps.map((app) => {
               const iconSrc = iconFor(app.target)
               const isSelected = selected === app.id
               return (
-                <li key={app.id} className={`managed-app border-b border-line${isSelected ? ' selected bg-accent-weak rounded-tile' : ''}`}>
+                <li key={app.id} className={`managed-app border-b border-line [content-visibility:auto] [contain-intrinsic-size:auto_60px]${isSelected ? ' selected bg-accent-weak rounded-tile' : ''}`}>
                   <button
                     type="button"
                     className={`app-summary flex items-center gap-3 py-3 px-2 min-h-[60px] w-full text-left border-0 bg-transparent rounded-tile cursor-pointer transition-[background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)]${dropTarget === app.id ? ' drop-target outline-2 outline-dashed outline-ink -outline-offset-2' : ''}`}
@@ -1041,7 +1100,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     }}
                   >
                     {iconSrc ? (
-                      <img src={iconSrc} alt="" draggable={false} />
+                      <img src={iconSrc} alt="" draggable={false} loading="lazy" decoding="async" className="w-8 h-8 object-contain shrink-0 rounded-chip" />
                     ) : (
                       <span className="app-initials shrink-0 w-8 h-8 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-tile text-base" aria-hidden="true">
                         {app.initials}
@@ -1067,15 +1126,15 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     />
                   </button>
 
+                  {isSelected && (
                   <GsapPresence
-                    presentKey={isSelected ? `details-${app.id}` : null}
+                    presentKey={`details-${app.id}`}
                     initial={islandReducedMotion ? false : { opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
                     transition={presenceTransition}
                   >
-                    {isSelected && (
-                      <div id={`details-${app.id}`} className="app-inspector px-3 pb-4">
+                    <div id={`details-${app.id}`} className="app-inspector px-3 pb-4">
                         {editId !== app.id ? (
                           <>
                             <p className="full-app-name m-0 mb-1 font-semibold break-words">{app.name}</p>
@@ -1201,14 +1260,25 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                           </form>
                         )}
                       </div>
-                    )}
                   </GsapPresence>
+                  )}
                 </li>
               )
             })}
           </ul>
         </section>
       ))}
+      {remainingCount > 0 && (
+        <div ref={loadMoreRef} className="flex justify-center py-3">
+          <button
+            type="button"
+            className="btn min-h-[30px] py-1 px-4 inline-flex items-center justify-center gap-1 text-ink-2 text-sm font-medium border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)] hover:text-ink"
+            onClick={() => setRenderLimit((prev) => prev + RENDER_BATCH_STEP)}
+          >
+            加载更多（剩余 {remainingCount} 个）
+          </button>
+        </div>
+      )}
     </div>
   )
 }

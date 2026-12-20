@@ -16,12 +16,13 @@
   --w-accent-text: var(--accent-text, #fbfaf7);
   --w-accent-weak: var(--accent-weak);
   --w-accent-ink: var(--accent-ink, var(--accent, #1c1b19));
+  /* 容器查询必须挂在 .win 外层，否则 @container 无法匹配查询容器自身。 */
+  container: settings / inline-size;
 }
 
 .settings-ui .win {
   width: min(760px, 100%);
   height: min(600px, 100%);
-  container: settings / inline-size;
   box-shadow: var(--glass-outer-shadow, 0 14px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06));
 }
 .settings-ui.is-standalone .win {
@@ -321,6 +322,240 @@
 .settings-ui .listen-placeholder { font-size: 12px; color: var(--w-text-3); }
 .settings-ui .deck-footer { display: flex; justify-content: flex-end; margin-top: 8px; }
 
+/* 补齐设置页错误警示色及 8 个子组件缺失的语义布局样式 */
+.settings-ui .error {
+  color: var(--danger);
+  border-left-color: var(--danger);
+}
+
+/* TelemetryStyleGlyph 缩略预览 */
+.settings-ui .tel-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  min-width: 14px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--w-text-2);
+  position: relative;
+}
+.settings-ui .tel-glyph.glyph-pulse { align-items: flex-end; gap: 1.5px; }
+.settings-ui .tel-glyph.glyph-dots {
+  display: grid;
+  grid-template-columns: repeat(3, 3px);
+  gap: 1.2px;
+}
+.settings-ui .tel-glyph.glyph-tick { gap: 1px; }
+.settings-ui .g-bar-track {
+  display: block;
+  width: 22px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--capsule-track, rgba(255, 255, 255, 0.12));
+  overflow: hidden;
+}
+.settings-ui .g-bar-fill {
+  display: block;
+  width: 62%;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+}
+.settings-ui .g-ring { width: 12px; height: 12px; display: block; }
+.settings-ui .g-ring-bg { fill: none; stroke: var(--capsule-track, rgba(255, 255, 255, 0.16)); stroke-width: 1.8; }
+.settings-ui .g-ring-arc { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.settings-ui .g-pulse-bar {
+  display: block;
+  width: 2px;
+  height: var(--bar-h, 6px);
+  border-radius: 1px;
+  background: var(--capsule-track, rgba(255, 255, 255, 0.18));
+}
+.settings-ui .g-pulse-bar.is-lit { background: currentColor; }
+.settings-ui .g-wave { width: 16px; height: 9px; display: block; }
+.settings-ui .g-wave-line { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.settings-ui .g-dot {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--capsule-track, rgba(255, 255, 255, 0.2));
+}
+.settings-ui .g-dot.is-lit { background: currentColor; }
+.settings-ui .g-gauge { width: 16px; height: 9px; display: block; }
+.settings-ui .g-gauge-track { fill: none; stroke: var(--capsule-track, rgba(255, 255, 255, 0.18)); stroke-width: 1.5; stroke-linecap: round; }
+.settings-ui .g-gauge-arc { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.settings-ui .g-gauge-needle { stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
+.settings-ui .g-tick-cell {
+  display: block;
+  width: 1.5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--capsule-track, rgba(255, 255, 255, 0.2));
+}
+.settings-ui .g-tick-cell.is-lit { background: currentColor; }
+.settings-ui .g-tick-cursor {
+  position: absolute;
+  top: 1px;
+  width: 1.5px;
+  height: 10px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+/* SystemAppPicker */
+.settings-ui .system-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.settings-ui .system-search { position: relative; display: flex; align-items: center; gap: 6px; }
+.settings-ui .system-search > svg { position: absolute; left: 9px; color: var(--w-text-3); pointer-events: none; }
+.settings-ui .system-search .control { padding-left: 30px; padding-right: 52px; }
+.settings-ui .system-search-clear {
+  position: absolute;
+  right: 46px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--w-text-3);
+  cursor: pointer;
+}
+.settings-ui .system-search-clear:hover { background: var(--w-hover); color: var(--w-text); }
+.settings-ui .result-count { flex: none; font-size: 11px; color: var(--w-text-3); white-space: nowrap; }
+.settings-ui .system-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--r-tile, 10px);
+  border: 1px solid var(--w-line);
+  background: var(--w-well);
+}
+.settings-ui .system-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--w-text);
+  cursor: pointer;
+}
+.settings-ui .system-row:hover { background: var(--w-hover); }
+.settings-ui .system-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-ui .system-row > small { flex: none; font-size: 11px; color: var(--w-text-3); }
+
+/* OrcaWechatPanel */
+.settings-ui .agy-quota-list { display: flex; flex-direction: column; }
+.settings-ui .agy-quota-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--w-line);
+}
+.settings-ui .agy-quota-row:first-child { border-top: 0; }
+.settings-ui .agy-account-col { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.settings-ui .agy-account-name { font-size: 12.5px; font-weight: 500; color: var(--w-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-ui .agy-buckets-col { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; }
+.settings-ui .agy-bucket-group { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.settings-ui .agy-bucket-label { color: var(--w-text-3); }
+.settings-ui .agy-bucket-val { font-weight: 600; color: var(--w-text); }
+.settings-ui .agy-bucket-val.is-ok { color: var(--success); }
+.settings-ui .agy-bucket-val.is-warn { color: var(--warning); }
+.settings-ui .agy-bucket-val.is-danger { color: var(--danger); }
+.settings-ui .agy-bucket-sep { color: var(--w-text-3); opacity: 0.6; }
+.settings-ui .agy-updated-col { flex: none; font-size: 11px; color: var(--w-text-3); }
+.settings-ui .agy-row-status { font-size: 11.5px; color: var(--w-text-3); }
+.settings-ui .agy-quota-empty { padding: 12px; font-size: 12px; color: var(--w-text-3); }
+.settings-ui .agy-refresh-status { font-size: 11px; color: var(--w-text-3); }
+.settings-ui .agy-retry-btn { border: 1px solid var(--w-line-strong); border-radius: 6px; padding: 2px 8px; background: var(--surface-2); color: var(--w-text); font-size: 11px; cursor: pointer; }
+.settings-ui .orca-accounts-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--w-line); }
+.settings-ui .orca-accounts-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.settings-ui .orca-accounts-actions { display: flex; align-items: center; gap: 6px; }
+.settings-ui .orca-accounts-list { display: flex; flex-direction: column; gap: 4px; }
+.settings-ui .orca-account-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--w-line);
+  background: var(--w-well);
+  cursor: pointer;
+}
+.settings-ui .orca-account-row.is-tracked { border-color: var(--tint-sky-border); background: var(--tint-sky-weak); }
+.settings-ui .orca-account-check { margin-top: 3px; flex: none; }
+.settings-ui .orca-account-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.settings-ui .orca-account-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.settings-ui .orca-account-email { font-size: 12.5px; font-weight: 500; color: var(--w-text); }
+.settings-ui .orca-account-meta { font-size: 11.5px; color: var(--w-text-3); }
+.settings-ui .orca-accounts-empty { padding: 8px 0; }
+
+/* MailSettings */
+.settings-ui .mail-provider-stack { display: flex; flex-direction: column; gap: 10px; }
+.settings-ui .mail-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.settings-ui .mail-guide { padding: 8px 12px; border-top: 1px solid var(--w-line); font-size: 12px; color: var(--w-text-2); }
+.settings-ui .mail-guide > summary { cursor: pointer; font-weight: 500; color: var(--w-text-2); }
+.settings-ui .mail-guide ol { list-style: decimal; padding-left: 18px; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.settings-ui .mail-form { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--w-line); }
+
+/* PackSettings */
+.settings-ui .path-row { display: flex; align-items: center; gap: 6px; }
+.settings-ui .path-row .control { flex: 1; min-width: 0; }
+.settings-ui .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.settings-ui .port-row { display: flex; align-items: center; gap: 8px; }
+.settings-ui .port-row .control { max-width: 140px; }
+.settings-ui .advanced-group { margin-top: 8px; border: 1px solid var(--w-line); border-radius: var(--r-card, 12px); background: var(--glass-surface-bg); overflow: hidden; }
+.settings-ui .advanced-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 12.5px; font-weight: 500; color: var(--w-text-2); cursor: pointer; }
+.settings-ui .advanced-body { padding: 0 12px 12px; }
+
+/* ConfigBackup */
+.settings-ui .restore-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: var(--r-card, 12px);
+  border: 1px solid var(--w-line-strong);
+  background: var(--w-well);
+}
+.settings-ui .restore-preview h5 { margin: 0; font-size: 13px; font-weight: 600; color: var(--w-text); }
+.settings-ui .change-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.settings-ui .change-counts dt { font-size: 12px; color: var(--w-text-2); }
+.settings-ui .change-counts dd { margin: 2px 0 0; font-size: 11.5px; color: var(--w-text-3); }
+.settings-ui .change-list { list-style: disc; padding-left: 18px; margin: 4px 0; font-size: 12px; color: var(--w-text-2); display: flex; flex-direction: column; gap: 3px; }
+
+/* ApprovalSettings */
+.settings-ui .row-note { padding: 4px 12px 8px; border-top: 1px solid var(--w-line); }
+.settings-ui .agent-title-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.settings-ui .agent-trail { display: flex; align-items: center; gap: 6px; flex: none; }
+
+/* SystemStartupUpdatePanel */
+.settings-ui .startup-conflict-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.settings-ui .release-notes {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--r-tile, 10px);
+  border: 1px solid var(--w-line);
+  background: var(--w-well);
+  color: var(--w-text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 192px;
+  overflow-y: auto;
+}
+
 /* 响应式容器查询与减少动效 */
 @container settings (max-width: 640px) {
   .settings-ui .win { grid-template-columns: 140px minmax(0, 1fr); }
@@ -344,6 +579,13 @@
   .settings-ui .field-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px), (max-height: 480px) { .settings-ui { padding: 8px; } }
+:root[data-reduced-motion='1'] .settings-ui *,
+:root[data-reduced-motion='1'] .settings-ui *::before,
+:root[data-reduced-motion='1'] .settings-ui *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-delay: 0ms !important;
+}
 @media (prefers-reduced-motion: reduce) {
   .settings-ui *, .settings-ui *::before, .settings-ui *::after {
     transition-duration: 0.01ms !important;

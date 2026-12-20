@@ -137,61 +137,37 @@ import { readActiveThemeMotionOverride, readThemeThreeStageSpring } from '@/lib/
  * - `direct-jump`：从通知脉冲或快捷卡直跳展开大面板，略提速并消除二段回缩。
  */
 export function resolveThreeStageSpring(
-  motionMode: string,
+  _motionMode: string,
   stage: SpringStage,
   reducedMotion = false
 ): ThreeStageSpringSpec {
   // 先按 motionMode 算出基准，再按当前主题覆盖（第十二轮；无覆盖时与原来完全一致）。
-  const base = resolveThreeStageSpringByMode(motionMode, stage, reducedMotion)
-  // 仅默认节奏（glide）套用主题克制覆盖；用户主动选了弹簧/粘液/聚拢/瞬切或开启减弱动效时，
-  // 主题绝不能凌驾于用户明确选择的动效节奏之上。
-  if (reducedMotion || motionMode !== 'glide') return base
+  const base = resolveThreeStageSpringByMode(stage, reducedMotion)
+  if (reducedMotion) return base
   const override = readThemeThreeStageSpring(stage, readActiveThemeMotionOverride())
   return override ? { ...base, ...override } : base
 }
 
 function resolveThreeStageSpringByMode(
-  motionMode: string,
   stage: SpringStage,
   reducedMotion: boolean
 ): ThreeStageSpringSpec {
-  if (reducedMotion || motionMode === 'flicker') {
+  if (reducedMotion) {
     return {
       stage,
-      duration: motionMode === 'flicker' && !reducedMotion ? 0.04 : 0.001,
+      duration: 0.001,
       ease: 'none',
       overshoot: false
     }
   }
   if (stage === 'collapse') {
-    const duration = motionMode === 'focus' ? 0.19 : motionMode === 'bounce' ? 0.26 : motionMode === 'sweep' ? 0.24 : 0.18
-    return { stage, duration, ease: motionMode === 'sweep' ? 'power3.inOut' : 'power3.out', overshoot: false }
+    return { stage, duration: 0.18, ease: 'power3.out', overshoot: false }
   }
   if (stage === 'pulse') {
-    return {
-      stage,
-      duration: motionMode === 'bounce' ? 0.28 : 0.22,
-      ease: motionMode === 'focus' ? 'expo.out' : motionMode === 'bounce' ? 'back.out(1.24)' : 'back.out(1.04)',
-      overshoot: motionMode !== 'focus'
-    }
+    return { stage, duration: 0.22, ease: 'back.out(1.04)', overshoot: true }
   }
   if (stage === 'direct-jump') {
-    return {
-      stage,
-      duration: motionMode === 'bounce' ? 0.34 : motionMode === 'sweep' ? 0.3 : 0.2,
-      ease: motionMode === 'focus' ? 'expo.out' : motionMode === 'bounce' ? 'back.out(1.32)' : 'back.out(1.03)',
-      overshoot: motionMode !== 'focus'
-    }
-  }
-  // expand 阶段：按动效预设提供肉眼清晰可辨的节奏曲线
-  if (motionMode === 'focus') {
-    return { stage, duration: 0.28, ease: 'expo.out', overshoot: false }
-  }
-  if (motionMode === 'bounce') {
-    return { stage, duration: 0.44, ease: 'back.out(1.42)', overshoot: true }
-  }
-  if (motionMode === 'sweep') {
-    return { stage, duration: 0.38, ease: 'back.out(1.26)', overshoot: true }
+    return { stage, duration: 0.2, ease: 'back.out(1.03)', overshoot: true }
   }
   return { stage, duration: 0.24, ease: 'back.out(1.03)', overshoot: true }
 }

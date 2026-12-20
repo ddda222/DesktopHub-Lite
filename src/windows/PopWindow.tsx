@@ -16,7 +16,10 @@ import './windows.css'
 
 export function PopWindow() {
   const panel = useHubStore((s) => s.ui.panel)
+  const islandExpanded = useHubStore((s) => s.ui.islandExpanded)
   const motionPreset = useActiveMotionPreset()
+  // 灵动岛展开态下由主窗承载面板，隐藏态 pop 仅在需要时挂载，避免重复渲染与尺寸 IPC。
+  const effectivePanel = islandExpanded ? null : panel
 
   const shellRef = useRef<HTMLDivElement | null>(null)
   const lastSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 })
@@ -70,15 +73,15 @@ export function PopWindow() {
   useEffect(() => {
     const id = window.requestAnimationFrame(() => syncSize())
     return () => window.cancelAnimationFrame(id)
-  }, [panel, syncSize])
+  }, [effectivePanel, syncSize])
 
-  const popInitial = motionPreset.popEnter
+  const popInitial = motionPreset.popExit
   const popAnimate = useMemo(() => ({ opacity: 1, y: 0, scale: 1 }), [])
   const popExit = motionPreset.popExit
   const popTransition = motionPreset.popTransition
 
   const activeContent = useMemo(() => {
-    switch (panel) {
+    switch (effectivePanel) {
       case 'clipboard':
         return <ClipboardPopover key="clipboard" />
       case 'translation':
@@ -92,19 +95,19 @@ export function PopWindow() {
       default:
         return null
     }
-  }, [panel])
+  }, [effectivePanel])
 
   return (
     <HubMotionConfig>
       <div className="pop-root relative w-full h-full flex items-start justify-center bg-transparent overflow-visible">
-        {panel ? <LiquidAmbientBackdrop radius={20} /> : null}
+        {effectivePanel ? <LiquidAmbientBackdrop radius={20} /> : null}
         <div ref={shellRef} className="pop-shell relative z-10 w-fit max-w-full inline-flex flex-col">
           <LiquidSurface
             variant="shell"
-            className={panel ? 'w-fit max-w-full rounded-[20px]' : 'w-fit max-w-full rounded-[20px] !border-0 !bg-transparent'}
+            className={effectivePanel ? 'w-fit max-w-full rounded-[20px]' : 'w-fit max-w-full rounded-[20px] !border-0 !bg-transparent'}
           >
             <GsapPresence
-              presentKey={panel ?? 'empty'}
+              presentKey={effectivePanel ?? 'empty'}
               mode="out-in"
               initial={popInitial}
               animate={popAnimate}

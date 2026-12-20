@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * DesktopHub-Lite 单浅色主题（Light）与 Tailwind CSS v3 令牌校验脚本
+ * DesktopHub-Lite 极简石墨单暗黑主题（Dark）与 Tailwind CSS v3 令牌校验脚本
  * - 验证 Tailwind CSS v3 指令（@tailwind base/components/utilities）与配置文件
- * - 验证单浅色主题语义 CSS 变量完整性
+ * - 验证暗黑主题核心语义 CSS 变量完整性
  * - 验证旧多主题样式与 WebGL/Mock 残留已彻底清除
- * - 验证全局样式入口与 HTML 根节点单浅色挂载
+ * - 验证全局样式入口与 HTML 根节点默认挂载 data-theme="dark"
+ * - 验证全站 src 目录下全部 ts/tsx/css 不存在无 fallback 的未定义 CSS 变量引用
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,7 +24,7 @@ function check(label, cond, detail = '') {
   }
 }
 
-console.log('=== DesktopHub-Lite 单浅色主题与 Tailwind v3 令牌校验 ===')
+console.log('=== DesktopHub-Lite 极简石墨单暗黑主题与 Tailwind v3 令牌校验 ===')
 
 const tokensPath = path.join(ROOT, 'src/styles/tokens.css')
 const tailwindCfgPath = path.join(ROOT, 'tailwind.config.ts')
@@ -66,13 +67,12 @@ const requiredVars = [
   '--r-card'
 ]
 const missingVars = requiredVars.filter((v) => !tokensCss.includes(v))
-check('浅色主题核心语义 CSS 变量完整', missingVars.length === 0, `缺失: ${missingVars.join(', ')}`)
+check('暗黑主题核心语义 CSS 变量完整', missingVars.length === 0, `缺失: ${missingVars.join(', ')}`)
 
 const themesTs = fs.existsSync(themesTsPath) ? fs.readFileSync(themesTsPath, 'utf8') : ''
-check('src/lib/themes.ts 定义 light 主题', themesTs.includes("'light'") && themesTs.includes('THEME_MODES'))
+check('src/lib/themes.ts 定义 dark 主题', themesTs.includes("'dark'") && themesTs.includes('THEME_MODES'))
 
 const legacyThemes = [
-  'dark',
   'macaron',
   'aurora',
   'liquid',
@@ -97,37 +97,74 @@ const removedPaths = [
   'src/mock'
 ]
 const stillExists = removedPaths.filter((p) => fs.existsSync(path.join(ROOT, p)))
-check('所有旧非浅色主题样式与 WebGL/Mock 目录已彻底移除', stillExists.length === 0, `残留: ${stillExists.join(', ')}`)
+check('所有旧多主题样式与 WebGL/Mock 目录已彻底移除', stillExists.length === 0, `残留: ${stillExists.join(', ')}`)
 
-function walkCss(dir) {
+function walkByExt(dir, exts) {
   let out = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) out = out.concat(walkCss(full))
-    else if (entry.name.endsWith('.css')) out.push(full)
+    if (entry.isDirectory()) out = out.concat(walkByExt(full, exts))
+    else if (exts.some((ext) => entry.name.endsWith(ext))) out.push(full)
   }
   return out
 }
-const allCssFiles = walkCss(path.join(ROOT, 'src'))
-const nonLightOverrides = []
+
+const allCssFiles = walkByExt(path.join(ROOT, 'src'), ['.css'])
+const nonDarkOverrides = []
 for (const file of allCssFiles) {
   const txt = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  const matches = txt.match(/:root\[data-theme=['"](?!light['"])[^'"]+['"]\]/g)
+  const matches = txt.match(/:root\[data-theme=['"](?!dark['"])[^'"]+['"]\]/g)
   if (matches && matches.length > 0) {
-    nonLightOverrides.push(`${path.relative(ROOT, file)} (${matches.join(', ')})`)
+    nonDarkOverrides.push(`${path.relative(ROOT, file)} (${matches.join(', ')})`)
   }
 }
 check(
   `全部 ${allCssFiles.length} 份 CSS 文件均无旧多主题 :root[data-theme=...] 覆写`,
-  nonLightOverrides.length === 0,
-  nonLightOverrides.join('; ')
+  nonDarkOverrides.length === 0,
+  nonDarkOverrides.join('; ')
 )
 
 const globalTs = fs.existsSync(globalTsPath) ? fs.readFileSync(globalTsPath, 'utf8') : ''
 const indexHtml = fs.existsSync(indexHtmlPath) ? fs.readFileSync(indexHtmlPath, 'utf8') : ''
 check(
-  'src/styles/global.ts 加载 tokens.css 且 index.html 默认挂载 data-theme="light"',
-  globalTs.includes('./tokens.css') && indexHtml.includes('data-theme="light"')
+  'src/styles/global.ts 加载 tokens.css 且 index.html 默认挂载 data-theme="dark"',
+  globalTs.includes('./tokens.css') && indexHtml.includes('data-theme="dark"')
+)
+
+// 硬门禁：扫描全站 src 目录下全部 ts/tsx/css 中所有无 fallback 的 var(--xxx) 引用
+const allSrcFiles = walkByExt(path.join(ROOT, 'src'), ['.ts', '.tsx', '.css'])
+const definedVars = new Set()
+const undefinedUsages = []
+
+for (const file of allSrcFiles) {
+  const txt = fs.readFileSync(file, 'utf8')
+  let m
+  const defRe = /(--[a-zA-Z0-9_-]+)\s*:/g
+  while ((m = defRe.exec(txt))) definedVars.add(m[1])
+  const setRe = /setProperty\(\s*['"](--[a-zA-Z0-9_-]+)['"]/g
+  while ((m = setRe.exec(txt))) definedVars.add(m[1])
+  const styleKeyRe = /['"](--[a-zA-Z0-9_-]+)['"]\s*:/g
+  while ((m = styleKeyRe.exec(txt))) definedVars.add(m[1])
+}
+
+for (const file of allSrcFiles) {
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/)
+  lines.forEach((line, idx) => {
+    const useRe = /var\(\s*(--[a-zA-Z0-9_-]+)\s*(?:,([^)]*))?\)/g
+    let m
+    while ((m = useRe.exec(line))) {
+      const name = m[1]
+      const hasFallback = m[2] !== undefined
+      if (!name.startsWith('--tw-') && !definedVars.has(name) && !hasFallback) {
+        undefinedUsages.push(`${path.relative(ROOT, file)}:${idx + 1} (${name})`)
+      }
+    }
+  })
+}
+check(
+  '全站 src 源码无未定义且缺 fallback 的 CSS 变量',
+  undefinedUsages.length === 0,
+  undefinedUsages.slice(0, 8).join('; ')
 )
 
 console.log(`\n主题校验汇总：${passed} 项通过，${failed} 项失败`)

@@ -569,7 +569,7 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
             />
           </div>
           {orcaSyncError ? (
-            <p className="inline-feedback error orca-sync-err my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
+            <p className="inline-feedback error orca-sync-err my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
               {orcaSyncError}
             </p>
           ) : null}
@@ -629,9 +629,7 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
                             </span>
                             <span className="orca-account-meta">
                               <span>{formatOrcaQuotaLabel(acc.quota)}</span>
-                              {acc.quota.source === 'official' && acc.quota.resetLabel ? (
-                                <span> · {acc.quota.resetLabel}</span>
-                              ) : acc.quota.rateLimited && acc.quota.source !== 'cooldown' ? (
+                              {acc.quota.rateLimited && acc.quota.source !== 'cooldown' ? (
                                 <span> · 限流冷却中</span>
                               ) : null}
                             </span>
