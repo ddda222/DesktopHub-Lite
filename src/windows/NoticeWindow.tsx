@@ -4,20 +4,40 @@
 import { useEffect } from 'react'
 import HubMotionConfig from '@/components/HubMotionConfig'
 import NoticeBubble from '@/features/systemBay/NoticeBubble'
-import { subscribeHostEvents } from '@/store'
+import { onUiState, readUiState } from '@/lib/desktop/desktop'
+import { useHubStore } from '@/store'
 import './windows.css'
 
 export function NoticeWindow() {
   useEffect(() => {
     let active = true
     let off: (() => void) | null = null
-    void subscribeHostEvents().then((unsub) => {
-      if (!active) {
-        unsub()
-      } else {
-        off = unsub
-      }
+
+    const syncReduced = (reduced: boolean) => {
+      useHubStore.setState((prev) =>
+        prev.ui.islandReducedMotion === reduced
+          ? prev
+          : { ui: { ...prev.ui, islandReducedMotion: reduced } }
+      )
+    }
+
+    void readUiState()
+      .then((ui) => {
+        if (!active || !ui) return
+        syncReduced(Boolean(ui.islandReducedMotion))
+      })
+      .catch(() => {})
+
+    void onUiState((ui) => {
+      if (!active || !ui) return
+      syncReduced(Boolean(ui.islandReducedMotion))
     })
+      .then((unsub) => {
+        if (!active) unsub()
+        else off = unsub
+      })
+      .catch(() => {})
+
     return () => {
       active = false
       off?.()

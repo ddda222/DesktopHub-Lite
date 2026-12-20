@@ -51,7 +51,8 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
 
     const id = copied?.id ?? prev?.id
     if (id && listRef.current) {
-      const pathEl = listRef.current.querySelector<SVGPathElement>(`[data-code-glyph="${id}"]`)
+      const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&')
+      const pathEl = listRef.current.querySelector<SVGPathElement>(`[data-code-glyph="${escapedId}"]`)
       if (pathEl) {
         const isNowCopied = copied?.id === id && copied.index === undefined
         gsap.to(pathEl, {

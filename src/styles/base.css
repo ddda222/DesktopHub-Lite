@@ -67,7 +67,16 @@ body {
 :root[data-shell='pin-image'] #app,
 :root[data-shell='sticky-note'],
 :root[data-shell='sticky-note'] body,
-:root[data-shell='sticky-note'] #app {
+:root[data-shell='sticky-note'] #app,
+:root[data-shell='image-preview'],
+:root[data-shell='image-preview'] body,
+:root[data-shell='image-preview'] #app,
+:root[data-shell='quick-look'],
+:root[data-shell='quick-look'] body,
+:root[data-shell='quick-look'] #app,
+:root[data-shell='translation'],
+:root[data-shell='translation'] body,
+:root[data-shell='translation'] #app {
   width: 100%;
   height: 100%;
   margin: 0;
@@ -202,8 +211,8 @@ textarea::placeholder {
   outline-color: rgba(255, 255, 255, 0.22);
 }
 
-input:focus,
-input:focus-visible,
+input:not([type='checkbox']):not([type='radio']):focus,
+input:not([type='checkbox']):not([type='radio']):focus-visible,
 textarea:focus,
 textarea:focus-visible,
 select:focus,
@@ -220,6 +229,9 @@ select:focus-visible {
 .lg-glass-input :is(input, textarea, select),
 .lg-glass-input :is(input, textarea, select):focus,
 .lg-glass-input :is(input, textarea, select):focus-visible,
+.lg-glass-trough :is(input, textarea, select),
+.lg-glass-trough :is(input, textarea, select):focus,
+.lg-glass-trough :is(input, textarea, select):focus-visible,
 .lg-glass-chip :is(input, textarea, select):focus-visible {
   border: 0 !important;
   outline: none !important;
@@ -368,27 +380,6 @@ select:focus-visible {
 .motion-switch .switch-knob {
   transition: background var(--dur-fast) var(--ease-out), width 160ms var(--ease-out), height 160ms var(--ease-out), top 160ms var(--ease-out), margin-left 160ms var(--ease-out), border-radius 160ms var(--ease-out);
 }
-.motion-switch.is-glass-active .switch-knob.is-glass-knob {
-  top: 0;
-  width: 18px;
-  height: 16px;
-  margin-left: -3px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.34);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.72);
-}
-.motion-switch.size-sm.is-glass-active .switch-knob.is-glass-knob {
-  top: 0;
-  width: 16px;
-  height: 14px;
-  margin-left: -3px;
-}
-.motion-switch .switch-knob[data-glass-ready] {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
 
 /* GlassLens 滑动放大镜液态玻璃透镜 */
 .glass-lens-host {
@@ -400,10 +391,6 @@ select:focus-visible {
   box-shadow: var(--glass-selected-shadow), 0 0 0 1px var(--glass-selected-border);
   pointer-events: none;
   will-change: transform, width, height;
-}
-.glass-lens-host[data-glass-ready] {
-  background: transparent;
-  box-shadow: none;
 }
 
 /* GlassRangeSlider 液态玻璃音量滑块 */
@@ -427,11 +414,11 @@ select:focus-visible {
   background: color-mix(in srgb, var(--text) 14%, transparent);
   box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.12);
   overflow: hidden;
-  transition: height var(--dur-fast) var(--ease-out);
+  transition: transform var(--dur-fast) var(--ease-out);
   pointer-events: none;
 }
 .glass-range-slider:is(.is-hovered, .is-dragging):not(.is-disabled) .glass-range-track {
-  height: 7px;
+  transform: scaleY(1.167);
 }
 .glass-range-fill {
   height: 100%;
@@ -448,16 +435,6 @@ select:focus-visible {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22), 0 0 0 0.5px rgba(255, 255, 255, 0.5) inset;
   pointer-events: none;
   transition: width 170ms cubic-bezier(0.22, 1.15, 0.36, 1), height 170ms cubic-bezier(0.22, 1.15, 0.36, 1), margin 170ms cubic-bezier(0.22, 1.15, 0.36, 1), background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
-}
-.glass-range-thumb.is-lens {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.52);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.65);
-}
-.glass-range-thumb[data-glass-ready] {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
 }
 .glass-range-input {
   position: absolute;
@@ -571,24 +548,24 @@ select:focus-visible {
   background: var(--slider-knob-bg, #ffffff);
   border: 1px solid var(--line-strong);
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
-  color: var(--text);
+  color: var(--accent-text);
   cursor: grab;
 }
 .glass-slide-confirm.tone-danger .glass-slide-thumb {
-  color: var(--danger);
+  color: #b91c1c;
 }
-.glass-slide-thumb.is-lens {
+.glass-slide-confirm.is-dragging .glass-slide-thumb {
   cursor: grabbing;
-  background: rgba(255, 255, 255, 0.32);
-  border-color: rgba(255, 255, 255, 0.72);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.78);
-}
-.glass-slide-thumb[data-glass-ready] {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
+  background: var(--accent-hover);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34);
 }
 
+:root[data-reduced-motion='1'] *,
+:root[data-reduced-motion='1'] *::before,
+:root[data-reduced-motion='1'] *::after {
+  animation-duration: 1ms !important;
+  transition-duration: 1ms !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -779,7 +756,7 @@ a.lg-glass-card:not(.lg-glass-selected):hover {
   background-image: none;
 }
 :root[data-theme='dark'] .lg-glass-selected,
-:root[data-theme='dark'] .glass-lens-host:not([data-glass-ready]) {
+:root[data-theme='dark'] .glass-lens-host {
   background-image: none;
 }
 :root[data-theme='dark'] .motion-switch:not(.is-on) {

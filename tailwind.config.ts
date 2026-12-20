@@ -61,10 +61,10 @@ export default {
         chip: 'var(--r-chip, 8px)'
       },
       boxShadow: {
-        bar: 'var(--shadow-bar, 0 8px 24px rgba(15, 23, 42, 0.10))',
-        pop: 'var(--shadow-pop, 0 12px 32px rgba(15, 23, 42, 0.14))',
-        card: 'var(--shadow-card, 0 2px 8px rgba(15, 23, 42, 0.06))',
-        soft: '0 1px 3px rgba(15, 23, 42, 0.06)'
+        bar: 'var(--bar-shadow)',
+        pop: 'var(--pop-shadow)',
+        card: 'var(--card-shadow)',
+        soft: 'var(--card-shadow)'
       }
     }
   },

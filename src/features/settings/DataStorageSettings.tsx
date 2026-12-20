@@ -670,7 +670,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                   : '目标目录目前为空'}
               </p>
               {switchHasCorruption ? (
-                <p className="hint error my-1 text-sm text-ink-3 leading-[1.5] break-words" role="alert">
+                <p className="hint error my-1 text-sm text-danger leading-[1.5] break-words" role="alert">
                   检测到损坏的配置文件（
                   {[
                     ...switchPreview.currentSummary.corruptedFiles,
@@ -757,7 +757,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                   : '无'}
               </p>
               {importHasCorruption ? (
-                <p className="hint error my-1 text-sm text-ink-3 leading-[1.5] break-words" role="alert">
+                <p className="hint error my-1 text-sm text-danger leading-[1.5] break-words" role="alert">
                   来源目录存在损坏的配置文件（
                   {importPreview.sourceSummary.corruptedFiles.join('、')}
                   ），已停止导入以避免污染当前数据。

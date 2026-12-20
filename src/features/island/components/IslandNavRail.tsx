@@ -3,6 +3,7 @@ import Icon from '@/components/Icon'
 import { GlassLens } from '@/components/liquid-glass'
 import { useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
+import { useReducedMotion } from '@/store'
 import type { IslandSectionValue, ToolbarSectionItem } from './IslandToolbar'
 
 export interface IslandNavRailProps {
@@ -78,6 +79,7 @@ export default function IslandNavRail({
   onNavHoverChange,
   onTabClick
 }: IslandNavRailProps) {
+  const motionReduced = useReducedMotion()
   const railNavElRef = useRef<HTMLElement | null>(null)
   const setRailModeNavRef = useCallback(
     (el: HTMLElement | null) => {
@@ -118,6 +120,7 @@ export default function IslandNavRail({
         orientation="vertical"
         activeSelector="button.selected"
         radius="var(--r-tile, 10px)"
+        disabled={motionReduced}
       />
       {sections.map((section, idx) => (
         <span key={section.value} style={{ display: 'contents' }}>

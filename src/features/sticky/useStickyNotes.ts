@@ -12,12 +12,35 @@ export interface StickySavePatchOptions {
   activeChanged?: boolean
 }
 
-function cloneStore(store: StickyNotesStore): StickyNotesStore {
-  return JSON.parse(JSON.stringify(store)) as StickyNotesStore
+function shallowCloneStore(store: StickyNotesStore): StickyNotesStore {
+  return {
+    schemaVersion: store.schemaVersion,
+    activeCategoryId: store.activeCategoryId,
+    categories: store.categories.map((cat) => ({
+      ...cat,
+      items: [...cat.items],
+      archives: [...cat.archives]
+    }))
+  }
 }
 
 function cloneCategory(cat: StickyCategory): StickyCategory {
-  return JSON.parse(JSON.stringify(cat)) as StickyCategory
+  return {
+    ...cat,
+    items: cat.items.map((item) => ({ ...item })),
+    archives: cat.archives.map((arch) => ({
+      ...arch,
+      items: arch.items.map((item) => ({ ...item }))
+    }))
+  }
+}
+
+function cloneStore(store: StickyNotesStore): StickyNotesStore {
+  return {
+    schemaVersion: store.schemaVersion,
+    activeCategoryId: store.activeCategoryId,
+    categories: store.categories.map(cloneCategory)
+  }
 }
 
 function createEmptyDesktopStickyStore(): StickyNotesStore {
@@ -28,9 +51,14 @@ function createEmptyDesktopStickyStore(): StickyNotesStore {
   }
 }
 
+/** 模块级快照缓存：灵动岛反复切回便签页时首帧直出内容，消除异步读取导致的空白闪屏。 */
+let cachedStickyStore: StickyNotesStore | null = null
+
 export function useStickyNotes() {
-  const [store, setStoreState] = useState<StickyNotesStore>(createEmptyDesktopStickyStore)
-  const [loading, setLoading] = useState(true)
+  const [store, setStoreState] = useState<StickyNotesStore>(() =>
+    cachedStickyStore ? cloneStore(cachedStickyStore) : createEmptyDesktopStickyStore()
+  )
+  const [loading, setLoading] = useState(() => !cachedStickyStore)
   const [saving, setSaving] = useState(false)
   const [hasDirty, setHasDirty] = useState(false)
   const [syncError, setSyncError] = useState('')
@@ -45,6 +73,7 @@ export function useStickyNotes() {
   const deletedCategoryRevRef = useRef(new Map<string, number>())
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const inFlightSaveRef = useRef<Promise<boolean> | null>(null)
+  const persistNowRef = useRef<() => Promise<boolean>>(async () => true)
 
   const hasPendingDirty = useCallback((): boolean => {
     return (
@@ -62,6 +91,7 @@ export function useStickyNotes() {
     (remote: StickyNotesStore): void => {
       if (!hasPendingDirty()) {
         const cloned = cloneStore(remote)
+        cachedStickyStore = cloneStore(cloned)
         storeRef.current = cloned
         setStoreState(cloned)
         return
@@ -75,7 +105,10 @@ export function useStickyNotes() {
           const localCat = localCats.get(remoteCat.id)
           if (localCat) {
             const kept = cloneCategory(localCat)
-            kept.archives = JSON.parse(JSON.stringify(remoteCat.archives))
+            kept.archives = remoteCat.archives.map((arch) => ({
+              ...arch,
+              items: arch.items.map((item) => ({ ...item }))
+            }))
             mergedCategories.push(kept)
             continue
           }
@@ -101,6 +134,7 @@ export function useStickyNotes() {
         categories: mergedCategories
       }
       storeRef.current = nextStore
+      cachedStickyStore = cloneStore(nextStore)
       setStoreState(nextStore)
     },
     [hasPendingDirty]
@@ -144,6 +178,12 @@ export function useStickyNotes() {
         if (!disposedRef.current) setSaving(false)
       }
     }
+    if (hasPendingDirty() && !disposedRef.current) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = setTimeout(() => {
+        void persistNowRef.current()
+      }, 320)
+    }
     return !hasPendingDirty()
   }, [hasPendingDirty, mergeRemoteSnapshot, refreshDirtyFlag])
 
@@ -163,6 +203,7 @@ export function useStickyNotes() {
       if (inFlightSaveRef.current === job) inFlightSaveRef.current = null
     }
   }, [executeFlushLoop, hasPendingDirty])
+  persistNowRef.current = persistNow
 
   const scheduleSave = useCallback(
     (options?: boolean | StickySavePatchOptions): void => {
@@ -210,7 +251,7 @@ export function useStickyNotes() {
       updater: (prev: StickyNotesStore) => StickyNotesStore,
       saveOptions?: boolean | StickySavePatchOptions
     ) => {
-      const next = updater(cloneStore(storeRef.current))
+      const next = updater(shallowCloneStore(storeRef.current))
       storeRef.current = next
       setStoreState(next)
       if (saveOptions !== undefined) scheduleSave(saveOptions)

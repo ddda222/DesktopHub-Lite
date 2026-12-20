@@ -743,7 +743,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
           pushToast(String(error), 'error')
         })
       }
-      if (optRef.current.pendingPrompts.length === 0) {
+      const remaining = optRef.current.pendingPrompts.filter(p => p.id !== id).length
+      if (remaining === 0) {
         optRef.current.setQuestionCardOpen(false)
         collapseNow(false)
         if (decision !== 'delegate') {
@@ -1827,6 +1828,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
   // Native Tauri & window event listeners
   useEffect(() => {
+    let cancelled = false
     let stopFileDrop: (() => void) | undefined
     let stopNativeFileDrop: (() => void) | undefined
     let stopDragProximity: (() => void) | undefined
@@ -1886,7 +1888,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
     void subscribeShelf()
       .then(off => {
-        if (optRef.current.isDisposed()) off()
+        if (cancelled || optRef.current.isDisposed()) off()
         else stopShelf = off
       })
       .catch(() => {
@@ -1902,7 +1904,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
     )
       .then(off => {
-        if (optRef.current.isDisposed()) off()
+        if (cancelled || optRef.current.isDisposed()) off()
         else stopNativeFileDrop = off
       })
       .catch(() => {})
@@ -1915,7 +1917,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
     })
       .then(off => {
-        if (optRef.current.isDisposed()) off()
+        if (cancelled || optRef.current.isDisposed()) off()
         else stopDragProximity = off
       })
       .catch(() => {})
@@ -1933,7 +1935,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         }
       })
       .then(off => {
-        if (optRef.current.isDisposed()) off()
+        if (cancelled || optRef.current.isDisposed()) off()
         else stopFileDrop = off
       })
       .catch(() => {})
@@ -1943,7 +1945,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       applyOcrResult(payload)
     })
       .then(off => {
-        if (optRef.current.isDisposed()) off()
+        if (cancelled || optRef.current.isDisposed()) off()
         else stopOcrResult = off
       })
       .catch(() => {})
@@ -1953,21 +1955,21 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       applyOcrError(message, 'screen')
     })
       .then(off => {
-        if (optRef.current.isDisposed()) off()
+        if (cancelled || optRef.current.isDisposed()) off()
         else stopOcrError = off
       })
       .catch(() => {})
 
     void listenHost<QuickImageOcrPayload>('island-quick-image-ocr', showQuickImageOcr)
       .then(off => {
-        if (optRef.current.isDisposed()) off()
+        if (cancelled || optRef.current.isDisposed()) off()
         else stopQuickImageOcr = off
       })
       .catch(() => {})
 
     void listenHost<void>('island-window-blur', handleWindowBlur)
       .then(off => {
-        if (optRef.current.isDisposed()) off()
+        if (cancelled || optRef.current.isDisposed()) off()
         else stopWindowBlur = off
       })
       .catch(() => {})
@@ -1977,6 +1979,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     window.addEventListener('pointercancel', handlePointerUp)
 
     return () => {
+      cancelled = true
       const rt = rtRef.current
       cancelHover()
       clearTimeout(rt.leaveTimer)

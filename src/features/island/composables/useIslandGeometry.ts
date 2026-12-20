@@ -394,7 +394,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         o.chromeRef.current.style.filter = ''
       } else {
         gsap.set(o.chromeRef.current, { clearProps: CLEAR_RESTING_LAYER_PROPS })
-        gsap.set(o.chromeRef.current, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+        gsap.set(o.chromeRef.current, { opacity: 0, y: 0, scaleX: 0.99, scaleY: 0.99 })
       }
     }
     if (o.contentRef.current) {
@@ -719,25 +719,21 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
       } else if (cur.isSplit) {
         const topBox = cur.topShellElRef.current?.getBoundingClientRect()
-        if (topBox && topBox.width > 0 && topBox.height > 0) {
-          appendNotchRegions(regions, topBox, rect, rectW, rectH)
-        }
         if (cur.expanded && cur.cardShellElRef.current) {
           const cardBox = cur.cardShellElRef.current.getBoundingClientRect()
           if (cardBox.width > 0 && cardBox.height > 0) {
             const cardX = Math.max(0, Math.round(cardBox.left - rect.left))
             const cardY = Math.max(0, Math.round(cardBox.top - rect.top))
             const cardW = Math.min(Math.ceil(cardBox.width), rectW - cardX)
-            const cardH = Math.min(Math.ceil(cardBox.height), rectH - cardY)
-            if (topBox && topBox.height > 0) {
-              const bridgeTop = Math.max(0, Math.floor(topBox.bottom - rect.top) - 2)
-              const bridgeBottom = Math.min(rectH, Math.ceil(cardBox.top - rect.top) + 2)
-              if (bridgeBottom > bridgeTop) {
-                pushSafeRegion(regions, rectW, rectH, cardX, bridgeTop, cardW, bridgeBottom - bridgeTop, 0)
-              }
-            }
-            pushSafeRegion(regions, rectW, rectH, cardX, cardY, cardW, cardH, 18)
+            const topY = topBox && topBox.height > 0 ? Math.max(0, Math.round(topBox.top - rect.top)) : cardY
+            const bottomY = Math.min(rectH, Math.ceil(cardBox.bottom - rect.top))
+            // 展开态采用单一统一圆角外框 HRGN，消除顶栏底圆角与卡片顶圆角拼接出的左右三角凹缺口
+            pushSafeRegion(regions, rectW, rectH, cardX, topY, cardW, Math.max(1, bottomY - topY), 20)
+          } else if (topBox && topBox.width > 0 && topBox.height > 0) {
+            appendNotchRegions(regions, topBox, rect, rectW, rectH)
           }
+        } else if (topBox && topBox.width > 0 && topBox.height > 0) {
+          appendNotchRegions(regions, topBox, rect, rectW, rectH)
         }
       } else if (cur.isNotch) {
         const box = cur.panelRef.current?.getBoundingClientRect()
@@ -993,10 +989,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       const targetCardW = `${o.splitCardWidth}px`
       const targetCardH = `${o.splitCardHeight}px`
 
-      if (bypassMotion || o.motionMode === 'flicker') {
+      if (bypassMotion) {
         o.setDirectJumpActive(false)
         applyShellImmediate()
+        syncRestingVisibilityForCurrentState()
         onShellAnimationComplete()
+        queueGeometry()
         return
       }
 
@@ -1019,40 +1017,31 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         const directSpec = o.isDirectJumpActive()
           ? resolveThreeStageSpring(o.motionMode, 'direct-jump', o.motionReduced)
           : null
-        const expandEase = directSpec
-          ? directSpec.ease
-          : o.motionMode === 'bounce'
-            ? 'back.out(1.42)'
-            : o.motionMode === 'sweep'
-              ? 'back.out(1.28)'
-              : o.motionMode === 'focus'
-                ? 'expo.out'
-                : 'power3.out'
+        const expandEase = directSpec ? directSpec.ease : 'power3.out'
         const topDur = directSpec
-          ? Math.max(0.16, directSpec.duration * 0.82)
-          : Math.max(0.18, Math.min(0.44, (o.expandMs / 1000) * 0.8))
+          ? Math.max(0.16, directSpec.duration * 0.78)
+          : Math.max(0.18, Math.min(0.24, (o.expandMs / 1000) * 0.68))
         const cardDur = directSpec
-          ? directSpec.duration
-          : Math.max(0.22, Math.min(0.5, (o.expandMs / 1000) * 0.92))
-        const cardDelay = directSpec ? 0.025 : o.motionMode === 'sweep' ? 0.08 : 0.055
+          ? Math.min(0.24, directSpec.duration)
+          : Math.max(0.2, Math.min(0.26, (o.expandMs / 1000) * 0.74))
+        const cardDelay = 0
         tl.to(topEl, { width: targetTopW, height: targetTopH, duration: topDur, ease: expandEase }, 0)
         if (cardEl) {
           if (wasHidden) {
             gsap.set(cardEl, {
               width: targetCardW,
-              height: targetCardH,
-              opacity: 0,
-              y: -14,
-              scale: 0.96,
-              filter: o.motionMode === 'focus' ? 'blur(5px)' : 'blur(2.5px)'
+              height: 0,
+              opacity: 0.92,
+              y: 0,
+              scale: 1
             })
             tl.to(
               cardEl,
               {
+                height: targetCardH,
                 opacity: 1,
                 y: 0,
                 scale: 1,
-                filter: 'blur(0px)',
                 duration: cardDur,
                 ease: expandEase,
                 clearProps: CLEAR_RESTING_LAYER_PROPS
@@ -1060,6 +1049,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
               cardDelay
             )
           } else {
+            // 收起中途被反向打断时，从卡片当前透明度/位移平滑回弹，严禁重置到隐藏态闪灰
             const alreadyResting =
               !cardEl.style.transform &&
               !cardEl.style.filter &&
@@ -1102,22 +1092,24 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           }
         }
       } else {
-        const cardCloseDur = Math.max(0.15, Math.min(0.2, (o.collapseMs / 1000) * 0.72))
-        const topCloseDur = Math.max(0.16, Math.min(0.25, (o.collapseMs / 1000) * 0.9))
-        const cardTargetY = Math.min(-14, rt.dismissProxy.y - 12)
+        const cardCloseDur = Math.max(0.14, Math.min(0.18, (o.collapseMs / 1000) * 0.65))
+        const topCloseDur = Math.max(0.18, Math.min(0.24, (o.collapseMs / 1000) * 0.85))
         if (cardEl && splitCardVisibleRef.current) {
+          // 同步收缩卡片真实高度而非仅把透明度归零，彻底杜绝 ::before 露出全高纯灰空壳
           tl.to(
             cardEl,
             {
-              opacity: 0,
-              y: cardTargetY,
-              scale: 0.95,
-              scaleY: 0.95,
-              filter: 'blur(2px)',
+              height: 0,
+              opacity: 0.78,
+              y: 0,
+              scale: 1,
+              scaleY: 1,
               duration: cardCloseDur,
               ease: 'power2.out',
               onComplete: () => {
-                if (!optRef.current.expanded) setSplitCardVisible(false)
+                if (!optRef.current.expanded) {
+                  setSplitCardVisible(false)
+                }
               }
             },
             0
@@ -1126,7 +1118,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         tl.to(
           topEl,
           { width: targetTopW, height: targetTopH, duration: topCloseDur, ease: 'power3.out' },
-          splitCardVisibleRef.current ? 0.06 : 0
+          0
         )
       }
 
@@ -1152,7 +1144,9 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       o.setDirectJumpActive(false)
       clearPanelTransform()
       gsap.set(el, { width: targetW, height: targetH, borderRadius: targetRadius })
+      syncRestingVisibilityForCurrentState()
       onShellAnimationComplete()
+      queueGeometry()
       return
     }
 
@@ -1163,7 +1157,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       gsap.set(el, { width: startW, height: startH })
     }
 
-    if (o.isNotch && !o.pageSwitching && !rt.pageMorphActive && o.motionMode !== 'flicker') {
+    if (o.isNotch && !o.pageSwitching && !rt.pageMorphActive) {
       if (o.expanded) {
         if (expandToggled) lockStartShellEnvelope()
         const tl = gsap.timeline({
@@ -1178,11 +1172,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         const directSpec = o.isDirectJumpActive()
           ? resolveThreeStageSpring(o.motionMode, 'direct-jump', o.motionReduced)
           : null
-        const expandEase = directSpec
-          ? 'power3.out'
-          : o.motionMode === 'focus'
-            ? 'expo.out'
-            : 'power3.out'
+        const expandEase = 'power3.out'
         const expandDur = directSpec
           ? Math.max(0.18, directSpec.duration * 0.8)
           : Math.max(0.2, Math.min(0.28, (o.expandMs / 1000) * 0.75))
@@ -1225,61 +1215,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       return
     }
 
-    if (o.motionMode === 'sweep' && !o.pageSwitching && !rt.pageMorphActive) {
-      if (o.expanded) {
-        if (expandToggled) lockStartShellEnvelope()
-        const tl = gsap.timeline({
-          onComplete: () => {
-            rt.shellTween = null
-            optRef.current.setDirectJumpActive(false)
-            clearPanelTransform()
-            onShellAnimationComplete()
-          }
-        })
-        if (o.isDirectJumpActive()) {
-          const directSpec = resolveThreeStageSpring(o.motionMode, 'direct-jump', o.motionReduced)
-          tl.to(
-            el,
-            {
-              width: targetW,
-              borderRadius: targetRadius,
-              y: 0,
-              scaleY: 1,
-              duration: Math.max(0.18, directSpec.duration * 0.85),
-              ease: directSpec.ease
-            },
-            0
-          ).to(el, { height: targetH, duration: directSpec.duration, ease: directSpec.ease }, 0.03)
-        } else {
-          tl.to(
-            el,
-            { width: targetW, borderRadius: targetRadius, y: 0, scaleY: 1, duration: 0.28, ease: 'back.out(1.25)' },
-            0
-          ).to(el, { height: targetH, duration: 0.36, ease: 'back.out(1.2)' }, 0.085)
-        }
-        rt.shellTween = tl
-      } else {
-        lockStartShellEnvelope()
-        const tl = gsap.timeline({
-          paused: true,
-          onComplete: () => {
-            rt.shellTween = null
-            optRef.current.setDirectJumpActive(false)
-            clearPanelTransform()
-            onShellAnimationComplete()
-          }
-        })
-        tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: 0.2, ease: 'power2.inOut' }, 0).to(
-          el,
-          { width: targetW, borderRadius: targetRadius, duration: 0.23, ease: 'power2.inOut' },
-          0.04
-        )
-        rt.shellTween = tl
-        scheduleShellTweenPlay(tl)
-      }
-      return
-    }
-
     const stage = o.expanded
       ? o.isDirectJumpActive()
         ? 'direct-jump'
@@ -1289,10 +1224,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         : 'collapse'
     const threeStageSpec = resolveThreeStageSpring(o.motionMode, stage, o.motionReduced)
     const pageMorphing = rt.pageMorphActive && o.expanded && !expandToggled
-    const smoothFloatingCollapse =
-      !o.expanded && !o.activePulseBanner && expandToggled && !o.motionReduced && o.motionMode !== 'flicker'
-    const smoothFloatingExpand =
-      o.expanded && expandToggled && !o.motionReduced && o.motionMode !== 'flicker'
+    const smoothFloatingCollapse = !o.expanded && !o.activePulseBanner && expandToggled && !o.motionReduced
+    const smoothFloatingExpand = o.expanded && expandToggled && !o.motionReduced
     const spec = pageMorphing
       ? pageMorphSpec(el.getBoundingClientRect().height, o.visibleHeight)
       : o.pageSwitching && o.expanded
@@ -1491,9 +1424,22 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   // Expanded outer width -> sync desktop stage width
   useEffect(() => {
     const o = optRef.current
-    o.setViewportSize(o.computeDesktopStageSize(o.bounds, o.viewportSize.height))
+    // 收起态不得携带旧展开高度作为 currentHeight 下限，避免 C5->C6 切换时锁死展开高度
+    o.setViewportSize(
+      o.computeDesktopStageSize(
+        o.bounds,
+        o.expanded ? o.viewportSize.height : 0,
+        0,
+        o.expanded
+      )
+    )
     queueGeometry()
   }, [options.expandedOuterWidth, queueGeometry])
+
+  // 视口尺寸提交到 DOM 后强制下发最新窗口几何，避免 reducedMotion 收起时 OS 高度滞留
+  useEffect(() => {
+    queueGeometry()
+  }, [options.viewportSize.width, options.viewportSize.height, queueGeometry])
 
   // Avoid fullscreen / anchor / dodge stage min width
   useEffect(() => {
@@ -1504,8 +1450,9 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (!resetWatermark && options.dodgeStageMinWidth <= o.viewportSize.width) return
     const nextStage = o.computeDesktopStageSize(
       o.bounds,
-      o.viewportSize.height,
-      resetWatermark ? 0 : o.viewportSize.width
+      o.expanded ? o.viewportSize.height : 0,
+      resetWatermark ? 0 : o.viewportSize.width,
+      o.expanded
     )
     if (nextStage.width !== o.viewportSize.width || nextStage.height !== o.viewportSize.height) {
       const stageGrowing = nextStage.width > o.viewportSize.width
@@ -1657,7 +1604,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       y: 0,
       scaleX: 1,
       scaleY: 1,
-      duration: Math.max(0.001, Math.min(0.32, o.paneTransition.duration)),
+      duration: Math.max(0.001, Math.min(0.14, o.paneTransition.duration)),
       ease: o.paneTransition.ease,
       clearProps: 'transform,opacity,filter',
       onComplete: () => {
@@ -1701,7 +1648,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       y: hide ? -3 : 0,
       scale: hide ? 0.96 : 1,
       duration: Math.max(0.001, spec.duration),
-      delay: spec.delay ?? 0,
+      delay: hide ? (spec.delay ?? 0) : Math.max(spec.delay ?? 0, 0.11),
       ease: spec.ease,
       ...(hide ? {} : { clearProps: CLEAR_RESTING_LAYER_PROPS })
     })
@@ -1729,7 +1676,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (o.motionReduced) {
       if (ch) {
         if (open) clearRestingLayerProps(ch, 1)
-        else gsap.set(ch, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+        else gsap.set(ch, { opacity: 0, y: 0, scaleX: 0.99, scaleY: 0.99 })
       }
       if (co) {
         if (open || o.isSplit) clearRestingLayerProps(co, 1)
@@ -1747,8 +1694,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             y: 0,
             scaleX: 1,
             scaleY: 1,
-            duration: Math.max(0.001, Math.min(0.2, spec.duration)),
-            delay: 0.04,
+            duration: Math.max(0.001, Math.min(0.16, spec.duration)),
+            delay: 0,
             ease: spec.ease,
             clearProps: CLEAR_RESTING_LAYER_PROPS,
             onComplete: () => {
@@ -1758,47 +1705,25 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         }
         if (co) {
           clearRestingLayerProps(co, 1)
-          const tiles = co.querySelectorAll<HTMLElement>('.app-tile, .categories button')
-          if (tiles.length && tiles.length <= 28 && o.motionMode !== 'flicker') {
-            rt.contentTween = gsap.fromTo(
-              tiles,
-              { y: 5, scale: 0.97 },
-              {
-                y: 0,
-                scale: 1,
-                duration: 0.18,
-                stagger: 0.008,
-                delay: 0.04,
-                ease: spec.ease,
-                clearProps: 'transform,translate,x,y,scale,scaleX,scaleY',
-                onComplete: () => {
-                  rt.contentTween = null
-                }
-              }
-            )
-          }
         }
         if (railEl) {
           railEl.style.opacity = ''
           railEl.style.filter = ''
         }
       } else if (ch) {
-        if (o.motionMode === 'flicker') {
-          gsap.set(ch, { opacity: 0, y: -3, scaleX: 0.98, scaleY: 0.98 })
-        } else {
-          rt.chromeTween = gsap.to(ch, {
-            opacity: 0,
-            y: -3,
-            scaleX: 0.98,
-            scaleY: 0.98,
-            duration: Math.max(0.001, Math.min(0.09, spec.duration * 0.75)),
-            delay: 0.02,
-            ease: 'power2.out',
-            onComplete: () => {
-              rt.chromeTween = null
-            }
-          })
-        }
+        // 与卡片收起同步淡出顶栏导航，避免收起尾段残影
+        rt.chromeTween = gsap.to(ch, {
+          opacity: 0,
+          y: 0,
+          scaleX: 0.99,
+          scaleY: 0.99,
+          duration: Math.max(0.1, Math.min(0.14, (o.collapseMs / 1000) * 0.5)),
+          delay: 0,
+          ease: 'power2.out',
+          onComplete: () => {
+            rt.chromeTween = null
+          }
+        })
       }
       return
     }
@@ -1810,8 +1735,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           clearContentTileProps(co)
         }
       })
-      const useRevealBlur = o.motionPreset.contentBlurPx > 0
-      const revealBlur = hidden.filter
       if (ch) {
         tl.to(
           ch,
@@ -1842,7 +1765,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         )
       }
       if (co) {
-        if (useRevealBlur && revealBlur) gsap.set(co, { filter: revealBlur })
         const revealVars: gsap.TweenVars = {
           opacity: 1,
           y: 0,
@@ -1853,28 +1775,28 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           ease: 'power3.out',
           clearProps: CLEAR_RESTING_LAYER_PROPS
         }
-        if (useRevealBlur) revealVars.filter = 'blur(0px)'
         tl.to(co, revealVars, 0)
       }
       rt.contentTween = tl as unknown as gsap.core.Tween
       return
     }
 
+    const hideDur = Math.max(0.12, Math.min(0.16, (o.collapseMs / 1000) * 0.65))
     if (ch) {
       rt.chromeTween = gsap.to(ch, {
         opacity: 0,
-        y: -4,
-        scaleX: 0.98,
-        scaleY: 0.98,
-        duration: Math.max(0.001, spec.duration * 0.72),
-        ease: 'power2.out',
+        y: 0,
+        scaleX: 0.99,
+        scaleY: 0.99,
+        duration: hideDur,
+        ease: 'power2.in',
         onComplete: () => {
           rt.chromeTween = null
         }
       })
     }
     if (railEl) {
-      gsap.to(railEl, { opacity: 0, duration: Math.max(0.001, spec.duration * 0.72), ease: 'power2.out' })
+      gsap.to(railEl, { opacity: 0, duration: hideDur, ease: 'power2.in' })
     }
     if (co) {
       const hideVars: gsap.TweenVars = {
@@ -1882,13 +1804,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         y: -8,
         scaleX: 0.97,
         scaleY: 0.97,
-        duration: Math.max(0.001, spec.duration * 0.85),
-        ease: 'power2.out',
+        duration: hideDur,
+        ease: 'power2.in',
         onComplete: () => {
           rt.contentTween = null
         }
       }
-      if (hidden.filter) hideVars.filter = hidden.filter
       rt.contentTween = gsap.to(co, hideVars)
     }
   }, [options.expanded, clearContentTileProps, clearExpandedContentInline, getRailEl])

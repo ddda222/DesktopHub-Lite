@@ -1,4 +1,53 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+  type WheelEvent
+} from 'react'
+
+/**
+ * 容器高度自适应分页容量 Hook：
+ * - 通过 ResizeObserver 测量列表容器实际 clientHeight，计算能 100% 完整放下的整数行数；
+ * - 防止不同缩放档位（75%–125%）或展开高度下最后一行被底部分页栏腰斩。
+ */
+export function useContainerPageSize(
+  containerRef: RefObject<HTMLElement | null>,
+  itemHeightPx: number,
+  gapPx: number,
+  fallback: number,
+  minItems = 1,
+  maxItems = 20
+): number {
+  const [size, setSize] = useState(fallback)
+
+  const measure = useCallback(() => {
+    const el = containerRef.current
+    if (!el) return
+    const h = el.clientHeight
+    if (h < itemHeightPx * 0.6) return
+    const fit = Math.floor((h + gapPx) / (itemHeightPx + gapPx))
+    const next = Math.max(minItems, Math.min(maxItems, fit))
+    setSize((prev) => (prev === next ? prev : next))
+  }, [containerRef, itemHeightPx, gapPx, minItems, maxItems])
+
+  useLayoutEffect(() => {
+    measure()
+  }, [measure])
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => measure())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [containerRef, measure])
+
+  return size
+}
 
 export interface UsePagedItemsResult<T> {
   page: number
@@ -170,9 +219,9 @@ export function PagedStrip({
                   aria-label={`第 ${idx + 1} 页`}
                   onClick={() => onPageChange(idx)}
                   className={[
-                    'h-[5px] rounded-full border-0 p-0 cursor-pointer transition-all duration-150',
+                    'relative h-[5px] rounded-full border-0 p-0 cursor-pointer transition-[width,background-color] duration-150 ease-[var(--ease-out)] before:content-[""] before:absolute before:-inset-y-1.5 before:-inset-x-0.5',
                     active
-                      ? 'w-[14px] bg-[var(--accent)]'
+                      ? 'w-[14px] bg-[var(--tint-sky,var(--accent))]'
                       : 'w-[5px] bg-[var(--text-3)]/40 hover:bg-[var(--text-2)]/70'
                   ].join(' ')}
                 />

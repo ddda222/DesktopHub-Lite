@@ -95,25 +95,25 @@ export function countTelemetryMetrics(prefs: TelemetryPrefs): number {
 
 /**
  * 将字节/秒格式化为紧凑单行速率。
- * `verboseUnit = true` 用于单指标模式（如 `12.4 MB/s`），多指标并排使用短单位（如 `12.4M`）。
+ * `verboseUnit = true` 用于单指标模式（如 `12.4 MB/s`），多指标并排使用紧凑单位（如 `2.6M/s`）。
  */
 export function formatCompactSpeed(bps: number, verboseUnit: boolean): string {
   const safe = Number.isFinite(bps) && bps > 0 ? bps : 0
   const kb = safe / 1024
   if (kb < 1000) {
     const rounded = Math.round(kb)
-    return verboseUnit ? `${rounded} KB/s` : `${rounded}K`
+    return verboseUnit ? `${rounded} KB/s` : `${rounded}K/s`
   }
   const mb = kb / 1024
   if (mb < 100) {
-    return verboseUnit ? `${mb.toFixed(1)} MB/s` : `${mb.toFixed(1)}M`
+    return verboseUnit ? `${mb.toFixed(1)} MB/s` : `${mb.toFixed(1)}M/s`
   }
   if (mb < 1000) {
     const rounded = Math.round(mb)
-    return verboseUnit ? `${rounded} MB/s` : `${rounded}M`
+    return verboseUnit ? `${rounded} MB/s` : `${rounded}M/s`
   }
   const gb = mb / 1024
-  return verboseUnit ? `${gb.toFixed(1)} GB/s` : `${gb.toFixed(1)}G`
+  return verboseUnit ? `${gb.toFixed(1)} GB/s` : `${gb.toFixed(1)}G/s`
 }
 
 /**
@@ -246,7 +246,7 @@ export function buildTelemetryReadout(
   if (prefs.telemetryMemory) {
     const pct = sample.memoryPercent !== null ? Math.round(sample.memoryPercent) : null
     const val = pct !== null ? `${pct}%` : '--%'
-    segments.push({ prefix: '内存', value: val, accent: false, metric: 'memory', percent: pct })
+    segments.push({ prefix: 'RAM', value: val, accent: false, metric: 'memory', percent: pct })
     ariaParts.push(`内存 ${val}`)
     tipParts.push(`内存 ${val}`)
   }
@@ -323,14 +323,20 @@ export function estimateTelemetrySegmentWidth(
   const charFactor = variant === 'pixel' ? 1.18 : isWide ? 1.12 : 1.0
   const dense = hasSystemBay && compactBarHidden
 
-  const prePx = estimateTextPx(seg.prefix, charFactor, dense ? 5.6 : 6.4, dense ? 9.5 : 10.5)
-  const valPx = estimateTextPx(seg.value, charFactor, dense ? 6.4 : 7.0, dense ? 9.5 : 10.5)
+  const prePx = estimateTextPx(seg.prefix, charFactor, dense ? 5.8 : 6.8, dense ? 9.5 : 10.5)
+  const valText =
+    seg.metric === 'cpu' || seg.metric === 'gpu' || seg.metric === 'memory'
+      ? seg.value.length >= 3
+        ? seg.value
+        : '88%'
+      : seg.value
+  const valPx = estimateTextPx(valText, charFactor, dense ? 6.8 : 7.4, dense ? 9.5 : 10.5)
 
   let graphicPx = 0
   if (seg.metric && seg.metric !== 'net') {
     switch (styleMode) {
       case 'bar':
-        graphicPx = compactBarHidden ? 0 : (hasSystemBay ? 17 : 24)
+        graphicPx = compactBarHidden ? 0 : (hasSystemBay ? 18 : 24)
         break
       case 'ring':
       case 'pulse':
@@ -338,11 +344,11 @@ export function estimateTelemetrySegmentWidth(
         graphicPx = 16
         break
       case 'gauge':
-        graphicPx = 20
+        graphicPx = 24
         break
       case 'wave':
       case 'tick':
-        graphicPx = 25
+        graphicPx = 29
         break
       case 'text':
       default:
@@ -350,7 +356,7 @@ export function estimateTelemetrySegmentWidth(
         break
     }
   }
-  const innerGaps = (graphicPx > 0 ? 2 : 1) * (hasSystemBay ? 3 : 4)
+  const innerGaps = (graphicPx > 0 ? 2 : 1) * (hasSystemBay ? 3.5 : 5)
   return Math.ceil(prePx + valPx + graphicPx + innerGaps + 2)
 }
 
@@ -391,7 +397,7 @@ export function computeMaxVisibleTelemetryCount(
 
   if (input.hasEq) reserved += 22 + gap
   if (input.hasWechat) reserved += 22 + gap
-  if (input.hasOrcaBot) reserved += 22 + gap
+  if (input.hasOrcaBot) reserved += 24 + gap
   if (input.hasSiteChip) {
     const domLen = Math.min(input.siteChipDomainLen ?? 5, 6)
     const tgtLen = Math.min(input.siteChipTargetLen ?? 2, 3)
@@ -402,8 +408,8 @@ export function computeMaxVisibleTelemetryCount(
 
   const periphCount = Math.max(0, Math.floor(input.peripheralBadgeCount ?? 0))
   if (periphCount > 0) {
-    const each = hasSystemBay ? (compactBarHidden ? 33 : 46) : 54
-    reserved += periphCount * each + Math.max(0, periphCount - 1) * 3 + gap
+    const each = hasSystemBay ? (compactBarHidden ? 46 : 58) : 66
+    reserved += periphCount * each + Math.max(0, periphCount - 1) * 6 + gap
   }
   const otherCount = Math.max(0, Math.floor(input.otherBadgeCount ?? 0))
   if (otherCount > 0) {
@@ -411,7 +417,7 @@ export function computeMaxVisibleTelemetryCount(
   }
 
   const remaining = width - reserved
-  const sepW = hasSystemBay ? (compactBarHidden ? 7 : 9) : 13
+  const sepW = hasSystemBay ? (compactBarHidden ? 6 : 8) : 10
   let used = 0
   let fitted = 0
   for (let i = 0; i < total; i++) {
@@ -444,14 +450,96 @@ export function computeMaxVisibleTelemetryCount(
   return fitted
 }
 
+export interface TelemetryMinWidthOptions {
+  variant?: string
+  styleMode?: TelemetryStyle
+  hasSystemBay?: boolean
+  hasClock?: boolean
+  hasEq?: boolean
+  hasWechat?: boolean
+  hasOrcaBot?: boolean
+  hasSiteChip?: boolean
+  siteChipDomainLen?: number
+  siteChipTargetLen?: number
+  hasOrcaRing?: boolean
+  peripheralBadgeCount?: number
+  otherBadgeCount?: number
+  compactBarHidden?: boolean
+}
+
+/** 估算全部启用指标在收起态主胶囊中完整渲染所需的最小逻辑宽（CSS px）。 */
+export function estimateTelemetryMinWidth(
+  readout: TelemetryReadout | null,
+  options: TelemetryMinWidthOptions = {}
+): number {
+  if (!readout || !readout.segments.length) return 0
+  const variant = options.variant ?? 'standard'
+  const hasSystemBay = Boolean(options.hasSystemBay)
+  const compactBarHidden = Boolean(options.compactBarHidden)
+  const gap = hasSystemBay ? 4 : 6
+  const isWide = WIDE_FONT_VARIANTS.has(variant)
+
+  let reserved = variant === 'pixel'
+    ? (hasSystemBay ? 22 : 34)
+    : (hasSystemBay ? 18 : 26)
+
+  if (variant === 'mecha') reserved += 40 + gap
+  else if (variant === 'pixel') reserved += 28 + gap
+  else if (variant === 'blueprint') reserved += 42 + gap
+  else if (variant === 'neon') reserved += 44 + gap
+
+  if (options.hasClock) {
+    const clockW = isWide ? (compactBarHidden ? 40 : 44) : (compactBarHidden ? 36 : 40)
+    reserved += clockW + 1 + gap * 2
+  }
+  if (options.hasEq) reserved += 22 + gap
+  if (options.hasWechat) reserved += 22 + gap
+  if (options.hasOrcaBot) reserved += 26 + gap
+  if (options.hasSiteChip) {
+    const domLen = Math.min(options.siteChipDomainLen ?? 5, 6)
+    const tgtLen = Math.min(options.siteChipTargetLen ?? 2, 3)
+    const chipW = Math.min(hasSystemBay ? 58 : 84, Math.max(38, 16 + domLen * 5.2 + tgtLen * 11))
+    reserved += chipW + gap + 1
+  }
+  if (options.hasOrcaRing) reserved += (hasSystemBay ? 60 : 68) + gap
+
+  const periphCount = Math.max(0, Math.floor(options.peripheralBadgeCount ?? 0))
+  if (periphCount > 0) {
+    const each = hasSystemBay ? (compactBarHidden ? 46 : 56) : 64
+    reserved += periphCount * each + Math.max(0, periphCount - 1) * 6 + gap
+  }
+  const otherCount = Math.max(0, Math.floor(options.otherBadgeCount ?? 0))
+  if (otherCount > 0) {
+    reserved += otherCount * 36 + gap
+  }
+
+  const sepW = hasSystemBay ? 6 : 8
+  let segSum = 0
+  for (let i = 0; i < readout.segments.length; i++) {
+    segSum += estimateTelemetrySegmentWidth(readout.segments[i], {
+      variant,
+      styleMode: options.styleMode,
+      hasSystemBay,
+      compactBarHidden
+    })
+    if (i > 0) segSum += sepW
+  }
+  // 留 18px 安全冗余覆盖 .capsule-bar 左右内边距与 flex 间距，杜绝低缩放或两位百分比撞车
+  return Math.ceil(reserved + segSum + 18)
+}
+
 /** 按收起态可用宽度对 TelemetryReadout 执行整项裁剪（保留完整 ariaText/tooltip）。 */
 export function fitTelemetryReadout(
   readout: TelemetryReadout | null,
   input: TelemetryFitInput
 ): TelemetryReadout | null {
   if (!readout || !Array.isArray(readout.segments)) return readout
+  // 若传入了显式极窄 minVisible 才裁剪；默认在正常胶囊宽度（>=120px）下优先通过紧凑排布保留用户开启的全部指标
   const count = computeMaxVisibleTelemetryCount(readout.segments, input)
   if (count >= readout.segments.length) return readout
+  if (input.minVisible === undefined && (input.capsuleWidth ?? 0) >= 120) {
+    return readout
+  }
   const segments = readout.segments.slice(0, count)
   return {
     ...readout,

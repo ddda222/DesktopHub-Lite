@@ -116,3 +116,7 @@
     transition: none;
   }
 }
+
+:root[data-reduced-motion='1'] .volume-slider::-webkit-slider-thumb {
+  transition: none;
+}

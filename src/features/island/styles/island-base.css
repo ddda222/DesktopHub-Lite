@@ -15,7 +15,7 @@
 }
 .island-hit-area.desktop {
   --glass-backdrop: var(--glass-outer-blur);
-  --island-drop-shadow: inset 0 1px 0 var(--island-top-sheen), inset 0 0 0 1px var(--island-rim, var(--island-outline));
+  --island-drop-shadow: inset 0 0 0 1px var(--island-rim, var(--island-outline));
 }
 .island-hit-area.expanded { --surface-inset: 2px; }
 .island-hit-area.desktop.avoiding,
@@ -39,7 +39,6 @@
   --content-gutter: 18px;
   position: absolute; top: var(--surface-inset); left: -320px; right: -320px; margin-inline: auto;
   transform-origin: 50% 0; overflow: hidden; border-radius: 24px; color: var(--text); contain: layout;
-  box-shadow: inset 0 1px 0 var(--island-top-sheen);
 }
 .island.solid-surface { background: transparent; isolation: isolate; }
 .island-glass-host {
@@ -51,7 +50,7 @@
   background: var(--island-surface-grad), var(--surface-glass);
   backdrop-filter: var(--glass-backdrop);
   -webkit-backdrop-filter: var(--glass-backdrop);
-  box-shadow: var(--island-drop-shadow), inset 0 0 0 1px var(--glass-outer-border), inset 0 1px 0 var(--island-top-sheen);
+  box-shadow: var(--island-drop-shadow), inset 0 0 0 1px var(--glass-outer-border);
 }
 .island.shape-floating.variant-standard:has(> .island-glass-host[data-glass-ready]) {
   background: transparent;
@@ -68,6 +67,13 @@
 .island.expanded:not(.shape-split) > .island-top-shell { flex: none; }
 .island.expanded:not(.shape-split) > .island-body-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .island.expanded:not(.shape-split) > .island-body-shell > .expanded-content { flex: 1 1 auto; min-height: 0; max-height: 100%; }
+/* 展开/收起动画途中锁定内容区目标高度，由外层壳体 overflow:hidden 平滑揭开，避免 Flex 子网格被压扁成 0px */
+.island-hit-area.moving > .island.expanded:not(.shape-split) > .island-body-shell > .expanded-content {
+  flex: none;
+  height: var(--expanded-body-height, 348px);
+  min-height: var(--expanded-body-height, 348px);
+  max-height: none;
+}
 
 .island.shape-notch,
 .island.shape-split { border-radius: 0 !important; background: transparent !important; box-shadow: none !important; clip-path: none !important; }
@@ -86,7 +92,7 @@
 .island .island-top-shell.is-mothership { flex: none; overflow: hidden; isolation: isolate; box-shadow: none !important; }
 .island .island-top-shell.is-mothership.is-mothership-expanded .capsule-bar,
 .island .island-top-shell.is-drop-zone-active > .capsule-bar,
-.island.is-drop-zone-active .capsule-bar { position: absolute; inset: 0; opacity: 0; pointer-events: none; visibility: hidden; }
+.island.is-drop-zone-active .capsule-bar { position: absolute; inset: 0; opacity: 0; pointer-events: none; visibility: hidden; transition: none; }
 .island .split-pointer-bridge {
   position: relative; z-index: 2; flex: none; width: var(--content-width);
   height: calc(var(--split-gap) + 4px); margin: -2px 0; background: transparent; pointer-events: auto;
@@ -104,33 +110,39 @@
 .island.shape-split.variant-standard .is-split-card {
   border-radius: var(--glass-radius-panel, 20px); background: var(--island-surface-grad), var(--surface-glass);
   -webkit-backdrop-filter: var(--glass-backdrop); backdrop-filter: var(--glass-backdrop);
-  box-shadow: var(--island-drop-shadow), inset 0 0 0 1px var(--glass-outer-border), inset 0 1px 0 var(--island-top-sheen);
+  box-shadow: var(--island-drop-shadow), inset 0 0 0 1px var(--glass-outer-border);
 }
-/* split 稳态：图标坞 + 缝隙 + 内容面板统一为同一块外框玻璃（命中区 / 指针桥接几何保持不变，仅视觉合一） */
-.island-hit-area:not(.moving) > .island.shape-split.has-split-card.variant-standard { isolation: auto; }
-.island-hit-area:not(.moving) > .island.shape-split.has-split-card.variant-standard::before {
+/* split 展开态：顶栏 + 缝隙 + 内容面板统一为同一块外框表面，杜绝白缝与双壳跳变 */
+.island-hit-area > .island.shape-split.has-split-card.variant-standard { isolation: auto; }
+.island-hit-area > .island.shape-split.has-split-card.variant-standard::before {
   content: ''; position: absolute; z-index: 1; top: 0; bottom: 0; left: 50%;
   width: var(--content-width); transform: translateX(-50%);
   border-radius: var(--glass-radius-panel, 20px);
   background: var(--glass-outer-tint), var(--glass-outer-bg);
   -webkit-backdrop-filter: var(--glass-outer-blur); backdrop-filter: var(--glass-outer-blur);
-  box-shadow: var(--glass-outer-shadow), inset 0 0 0 1px var(--glass-outer-border), inset 0 1px 0 var(--glass-outer-highlight);
+  box-shadow: var(--glass-outer-shadow), inset 0 0 0 1px var(--glass-outer-border);
   pointer-events: none;
 }
-.island-hit-area:not(.moving) > .island.shape-split.has-split-card.variant-standard:has(> .island-glass-host[data-glass-ready])::before {
+.island-hit-area > .island.shape-split.has-split-card.variant-standard:has(> .island-glass-host[data-glass-ready])::before {
   display: none;
 }
-.island-hit-area:not(.moving) > .island.shape-split.has-split-card.variant-standard .is-split-card {
+.island-hit-area > .island.shape-split.has-split-card.variant-standard .is-split-card {
   border-radius: 0; background: transparent;
   -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
 }
-.island-hit-area:not(.moving) > .island.shape-split.has-split-card.variant-standard .is-split-card > .liquid-skin,
-.island-hit-area:not(.moving) > .island.shape-split.has-split-card.variant-standard .is-split-card > .glass-light,
-.island-hit-area:not(.moving) > .island.shape-split.has-split-card.variant-standard > .island-top-shell.is-mothership-expanded > .liquid-skin,
-.island-hit-area:not(.moving) > .island.shape-split.has-split-card.variant-standard > .island-top-shell.is-mothership-expanded > .glass-light {
+.island-hit-area > .island.shape-split.has-split-card.variant-standard .is-split-card > .liquid-skin,
+.island-hit-area > .island.shape-split.has-split-card.variant-standard .is-split-card > .glass-light,
+.island-hit-area > .island.shape-split.has-split-card.variant-standard > .island-top-shell.is-mothership-expanded > .liquid-skin,
+.island-hit-area > .island.shape-split.has-split-card.variant-standard > .island-top-shell.is-mothership-expanded > .glass-light {
   display: none !important;
 }
 .island.shape-split .is-split-card > .expanded-content { height: 100%; max-height: 100%; padding: 12px 16px 22px; }
+.island-hit-area.moving .island.shape-split .is-split-card > .expanded-content {
+  flex: none;
+  height: var(--split-card-height);
+  min-height: var(--split-card-height);
+  max-height: none;
+}
 .island.shape-split .is-split-card .island-content { left: 0; margin-left: 0; translate: none; width: 100%; }
 
 .island.shape-notch .capsule-bar,
@@ -151,8 +163,6 @@
   display: flex; align-items: center; padding: 0 calc(var(--ear-right) + 12px) 0 calc(var(--ear-left) + 12px);
   cursor: grab; pointer-events: none;
 }
-.island .island-chrome.nav-layout-dual.is-split-chrome,
-.island .island-chrome.nav-layout-segment.is-split-chrome { padding: 5px calc(var(--ear-right) + 12px) 5px calc(var(--ear-left) + 12px); }
 .island .is-mothership-expanded .island-chrome.is-split-chrome { position: relative; pointer-events: auto; }
 .island .island-chrome.is-split-chrome .toolbar { width: 100%; margin-bottom: 0; padding: 0; border-bottom: 0; background: transparent; }
 
@@ -172,13 +182,15 @@
 .island.tucked { border-radius: 5px; box-shadow: none; }
 .island.tucked :is(.capsule-bar, .capsule, .glass-light) { visibility: hidden; }
 
+.island .dismiss-handle { transition: opacity 100ms ease; }
+.island-hit-area.moving .dismiss-handle { opacity: 0; pointer-events: none; transition: none; }
 .island .dismiss-handle::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: 0; }
 .island .dismiss-handle:active,
 .island .dismiss-handle.dragging { cursor: grabbing; }
-.island .dismiss-pill { transition: width 150ms cubic-bezier(.22, 1, .36, 1), opacity 140ms ease, background-color 140ms ease, transform 150ms cubic-bezier(.22, 1, .36, 1); }
-@media (hover: hover) and (pointer: fine) { .island .dismiss-handle:hover .dismiss-pill { width: 52px; opacity: .7; } }
-.island .dismiss-handle.dragging .dismiss-pill { width: 56px; opacity: .78; transform: translateY(-1px); }
-.island .dismiss-handle.ready .dismiss-pill { background: var(--accent); opacity: .92; width: 62px; }
+.island .dismiss-pill { transition: opacity 140ms ease, background-color 140ms ease, transform 150ms cubic-bezier(.22, 1, .36, 1); }
+@media (hover: hover) and (pointer: fine) { .island .dismiss-handle:hover .dismiss-pill { transform: scaleX(1.18); opacity: .7; } }
+.island .dismiss-handle.dragging .dismiss-pill { transform: translateY(-1px) scaleX(1.27); opacity: .78; }
+.island .dismiss-handle.ready .dismiss-pill { background: var(--accent); opacity: .92; transform: scaleX(1.41); }
 
 .island .app-grid .app-tile.is-drag-source,
 .island .app-grid .app-tile.is-drag-source:hover { opacity: .34; border-style: dashed; border-color: var(--accent); box-shadow: none; }
@@ -203,6 +215,12 @@
   .island-viewport, .island-viewport *, .island-viewport *::before, .island-viewport *::after {
     transition: none !important; animation: none !important; filter: none !important;
   }
+}
+:root[data-reduced-motion='1'] .island-viewport,
+:root[data-reduced-motion='1'] .island-viewport *,
+:root[data-reduced-motion='1'] .island-viewport *::before,
+:root[data-reduced-motion='1'] .island-viewport *::after {
+  transition: none !important; animation: none !important; filter: none !important;
 }
 @media (prefers-contrast: more) {
   .island .mode-selection, .island .categories .selected { box-shadow: inset 0 0 0 2px var(--accent); }

@@ -21,6 +21,14 @@ export interface MailNotice {
   links: { label: string; domain: string }[]
 }
 
+function readSafeWindowLabel(): string {
+  try {
+    return getCurrentWindow().label
+  } catch {
+    return ''
+  }
+}
+
 export function useMailList<T>(
   label: 'bar' | 'settings',
   command: string,
@@ -32,7 +40,7 @@ export function useMailList<T>(
   reportRef.current = report
 
   useEffect(() => {
-    if (getCurrentWindow().label !== label) return
+    if (readSafeWindowLabel() !== label) return
     let sequence = 0
     let disposed = false
     let stop: (() => void) | undefined

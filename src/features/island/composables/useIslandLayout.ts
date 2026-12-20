@@ -15,6 +15,7 @@ import type { IslandNavLayout } from '@/lib/islandNavLayouts'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { getMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/themeMotion'
+import { useShallow } from 'zustand/react/shallow'
 import { useHubStore } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
 import { computeTransientCapsuleFloor, estimateCapsuleBadgeWidth } from '../capsuleLayoutRules'
@@ -31,7 +32,12 @@ import {
 } from '../notchPath'
 import type { IslandVariant } from '../motion/LiquidSkin'
 import type { formatQuestionCapsulePrompt, OrcaActivityRecord } from '../orcaActivity'
-import type { TelemetryPrefs, TelemetryReadout, TelemetryStyle } from '../telemetryReadout'
+import {
+  estimateTelemetryMinWidth,
+  type TelemetryPrefs,
+  type TelemetryReadout,
+  type TelemetryStyle
+} from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from './useCapsuleTelemetry'
 import type { LivingReceipt, ResolvedLivingState } from '../livingMotion'
 
@@ -101,12 +107,12 @@ export const lineHeights: Record<IslandVariant, number> = {
 }
 
 export const compactHeights: Record<IslandVariant, number> = {
-  standard: 34,
-  telemetry: 34,
-  mecha: 34,
-  pixel: 34,
-  blueprint: 34,
-  neon: 34
+  standard: 36,
+  telemetry: 36,
+  mecha: 36,
+  pixel: 36,
+  blueprint: 36,
+  neon: 36
 }
 
 export const splitTopExpandedHeights: Record<IslandVariant, number> = {
@@ -193,10 +199,18 @@ export interface UseIslandLayoutOptions {
 }
 
 export function useIslandLayout(options: UseIslandLayoutOptions) {
-  const ui = useHubStore((s) => s.ui)
-  const appearance = ui.islandAppearance
   const variant = options.variant
-  const telemetry = variant === 'telemetry'
+  const ui = useHubStore(
+    useShallow((s) => ({
+      islandAppearance: s.ui.islandAppearance,
+      islandShape: s.ui.islandShape,
+      islandAnchor: s.ui.islandAnchor,
+      showSystemBay: s.ui.showSystemBay,
+      detailId: s.ui.detailId,
+      wechatAttention: s.ui.wechatAttention
+    }))
+  )
+  const appearance = ui.islandAppearance
   const sections = ISLAND_SECTIONS
 
   const islandShape: IslandShape = normalizeIslandShape(ui.islandShape)
@@ -252,55 +266,43 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const contentRevealTransition = useMemo(() => {
     if (options.motionReduced) return INSTANT_TRANSITION
-    if (options.expanded) return motionPreset.contentRevealTransition
-    if (motionMode === 'flicker') return { duration: 0.03, delay: 0, ease: 'none' }
+    if (options.expanded) {
+      return {
+        duration: 0.14,
+        delay: 0,
+        ease: 'power3.out'
+      }
+    }
     return {
       duration: Math.min(0.11, Math.max(0.07, (collapseMs / 1000) * 0.36)),
       delay: 0,
       ease: 'power2.out'
     }
-  }, [options.motionReduced, options.expanded, motionPreset, motionMode, collapseMs])
+  }, [options.motionReduced, options.expanded, collapseMs])
 
   const contentHiddenPose = useMemo(() => {
-    const pose: {
-      opacity: number
-      y: number
-      scaleX: number
-      scaleY: number
-      filter?: string
-    } = {
-      opacity: 0,
-      y: motionPreset.contentOffsetY,
-      scaleX: motionPreset.contentScaleX,
-      scaleY: motionPreset.contentScaleY
+    // 禁止归零透明度与模糊，避免展开或反向打断初段闪出纯灰空壳
+    return {
+      opacity: 0.78,
+      y: 3,
+      scaleX: 1,
+      scaleY: 1
     }
-    if (motionPreset.contentBlurPx > 0) pose.filter = `blur(${motionPreset.contentBlurPx}px)`
-    return pose
-  }, [motionPreset])
+  }, [])
 
   const paneInitial = useMemo(() => {
     if (options.motionReduced) return false as const
-    const pose: {
-      opacity: number
-      x: number
-      y: number
-      scaleX: number
-      scaleY: number
-      filter?: string
-    } = {
-      opacity: motionMode === 'flicker' ? 0.18 : 0,
-      x: options.paneDir * motionPreset.paneOffsetX,
-      y: motionPreset.paneOffsetY,
-      scaleX: motionPreset.paneScaleX,
-      scaleY: motionPreset.paneScaleY
+    return {
+      opacity: 0.9,
+      x: options.paneDir * 6,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1
     }
-    if (motionPreset.paneBlurPx > 0) pose.filter = `blur(${motionPreset.paneBlurPx}px)`
-    return pose
-  }, [options.motionReduced, options.paneDir, motionMode, motionPreset])
+  }, [options.motionReduced, options.paneDir])
 
   const capsuleTextTransition = useMemo(() => {
     if (options.motionReduced) return INSTANT_TRANSITION
-    if (motionMode === 'flicker') return { duration: 0.035, delay: 0, ease: 'none' }
     return options.expanded
       ? { duration: 0.08, ease: 'power3.out' }
       : {
@@ -308,7 +310,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
           delay: Math.min(0.12, Math.max(0.08, (collapseMs / 1000) * 0.42)),
           ease: 'power3.out'
         }
-  }, [options.motionReduced, motionMode, options.expanded, collapseMs])
+  }, [options.motionReduced, options.expanded, collapseMs])
 
   const actionHoverPose = options.motionReduced ? undefined : motionPreset.tileHover
   const actionTapPose = options.motionReduced ? undefined : motionPreset.buttonTap
@@ -426,7 +428,32 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const centerExtra = wingCompensation.totalExtraWidthPx
 
     if (ui.showSystemBay !== false) {
-      return systemBayLockedWidth(variant, scale, menuFloor, options.availableWidth, isDeskTheme)
+      const periphCount = options.capsuleBadges.filter((b) => Boolean(b.peripheral)).length
+      const otherCount = options.capsuleBadges.length - periphCount
+      const hasSiteChip = Boolean(options.livingState?.showSiteExitChip)
+      const compactBarHidden = Boolean(periphCount > 0 && hasSiteChip)
+      const reqTelemetryW = estimateTelemetryMinWidth(options.telemetryReadout, {
+        variant,
+        styleMode: options.telemetryStyle,
+        hasSystemBay: true,
+        hasClock: true,
+        hasEq: Boolean(options.livingState?.showInlineAudioEqualizer),
+        hasWechat: false,
+        hasOrcaBot: Boolean(options.livingState?.showInlineOrcaBot),
+        hasSiteChip,
+        hasOrcaRing: Boolean(options.showOrcaAccountRing),
+        peripheralBadgeCount: periphCount,
+        otherBadgeCount: otherCount,
+        compactBarHidden
+      })
+      return systemBayLockedWidth(
+        variant,
+        scale,
+        menuFloor,
+        options.availableWidth,
+        isDeskTheme,
+        reqTelemetryW
+      )
     }
 
     const restingWidth = lastRestingCapsuleWidthRef.current
@@ -501,10 +528,10 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       const count = options.telemetryReadout.metricCount
       const table: Record<IslandVariant, [number, number][]> = {
         standard: [
-          [140, 118],
-          [188, 168],
-          [240, 218],
-          [296, 274]
+          [148, 124],
+          [198, 176],
+          [256, 232],
+          [320, 296]
         ],
         telemetry: [
           [158, 136],
@@ -542,7 +569,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         Number(options.telemetryPrefs.telemetryCpu) +
         Number(options.telemetryPrefs.telemetryGpu) +
         Number(options.telemetryPrefs.telemetryMemory)
-      const barUnit = count >= 4 ? 27 : 34
+      const barUnit = count >= 4 ? 30 : 34
       const styleWidths: Record<TelemetryStyle, number> = {
         text: 0,
         bar: barUnit,
@@ -554,11 +581,27 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         tick: 22
       }
       const styleExtra = visualCount * styleWidths[options.telemetryStyle] * scale
-      const clockExtra = 48 * scale
-      const livingReserve = livingEnabled ? 20 * scale : 0
+      const clockExtra = 52 * scale
+      const livingReserve = livingEnabled ? 24 * scale : 0
+      const periphCountNoBay = options.capsuleBadges.filter((b) => Boolean(b.peripheral)).length
+      const otherCountNoBay = options.capsuleBadges.length - periphCountNoBay
+      const reqTelemetryNoBay = estimateTelemetryMinWidth(options.telemetryReadout, {
+        variant,
+        styleMode: options.telemetryStyle,
+        hasSystemBay: false,
+        hasClock: true,
+        hasEq: Boolean(options.livingState?.showInlineAudioEqualizer),
+        hasWechat: false,
+        hasOrcaBot: Boolean(options.livingState?.showInlineOrcaBot),
+        hasSiteChip: Boolean(options.livingState?.showSiteExitChip),
+        hasOrcaRing: Boolean(options.showOrcaAccountRing),
+        peripheralBadgeCount: periphCountNoBay,
+        otherBadgeCount: otherCountNoBay
+      })
+      const reqTelemetryFloor = Math.ceil(reqTelemetryNoBay * Math.max(1, scale))
       const capMax = Math.min(
         options.availableWidth - 24,
-        Math.max(expandedInner, Math.round(700 * scale))
+        Math.max(expandedInner, Math.round(740 * scale))
       )
       return ceilEvenPx(
         Math.min(
@@ -566,6 +609,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
           Math.max(
             floor,
             menuFloor,
+            reqTelemetryFloor,
             Math.round(
               base * scale + clockExtra + badgeExtra + styleExtra + centerExtra + livingReserve
             )
@@ -671,6 +715,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     options.telemetryReadout,
     options.telemetryPrefs,
     options.telemetryStyle,
+    options.livingState,
     options.feedbackText,
     options.runTask.stage,
     options.chargeActive,
@@ -1025,6 +1070,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       width: `${bounds.width}px`,
       height: `${bounds.height}px`,
       '--content-width': `${expandedWidth - 24}px`,
+      '--expanded-body-height': `${Math.max(200, Math.min(rawExpandedHeight, maxExpandedHeight) - 48)}px`,
       '--sb-bay-w': `${systemBayWidthFor(scale, isDeskTheme)}px`,
       '--sb-bay-scale': `${scale}`,
       '--capsule-height': `${compactHeights[variant] * scale}px`,
@@ -1060,19 +1106,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     options.isDodgeVisualActive
   ])
 
-  const pageSwitchDuration = useCallback(
-    () =>
-      motionMode === 'flicker'
-        ? 60
-        : motionMode === 'focus'
-          ? 165
-          : motionMode === 'sweep'
-            ? 185
-            : motionMode === 'bounce'
-              ? 210
-              : 170,
-    [motionMode]
-  )
+  const pageSwitchDuration = useCallback(() => 170, [])
 
   const syncSelectedIndicator = useCallback(() => {
     requestAnimationFrame(() => {

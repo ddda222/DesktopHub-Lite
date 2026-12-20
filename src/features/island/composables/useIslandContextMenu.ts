@@ -44,6 +44,8 @@ export interface UseIslandContextMenuOptions {
   panelRef: RefObject<HTMLElement | null>
   topShellRef: RefObject<HTMLElement | null>
   cardShellRef: RefObject<HTMLElement | null>
+  chromeRef?: RefObject<HTMLElement | null>
+  chromeHeight?: number
   expanded: boolean
   tucked: boolean
   setHovering: (value: boolean) => void
@@ -156,8 +158,19 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
       const sidePad = !cur.isNotch && !cur.isSplit ? 10 : 8
       return { top: 2, right: earR + sidePad, bottom: 2, left: earL + sidePad }
     }
+    // 展开态 panel 菜单顶部安全区动态避开顶部导航栏，避免向上翻折遮挡导航图标
+    let safeTop = host === 'panel' ? 6 : 8
+    if (host === 'panel' && cur.expanded) {
+      const panelRect = cur.panelRef.current?.getBoundingClientRect()
+      const chromeRect = cur.chromeRef?.current?.getBoundingClientRect()
+      if (panelRect && chromeRect && chromeRect.height > 0) {
+        safeTop = Math.max(54, Math.ceil(chromeRect.bottom - panelRect.top) + 6)
+      } else {
+        safeTop = Math.max(54, Math.ceil(cur.chromeHeight ?? 52) + 6)
+      }
+    }
     return {
-      top: host === 'panel' ? 6 : 8,
+      top: safeTop,
       right: earR + 8,
       bottom: 16,
       left: earL + 8

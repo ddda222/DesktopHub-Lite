@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
-import { GlassLayer, followGlass, type GlassOptics } from './glass-layer'
+import { GlassLayer, type GlassOptics } from './glass-layer'
 
 export interface GlassLensProps {
   /** 导航容器 ref，透镜将在容器内追踪选中项 */
@@ -126,27 +126,6 @@ export function GlassLens({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [containerRef, activeKey, activeSelector])
 
-  // 滑动过渡期间驱动 GlassLayer 跟随位移与尺寸，结束后完全静默（0% 闲置 GPU）
-  useEffect(() => {
-    if (disabled || !rect) return
-    const host = hostRef.current
-    if (!host) return
-    let rafId = 0
-    const start = performance.now()
-    const duration = animate ? 290 : 32
-    const tick = (now: number) => {
-      host.dispatchEvent(new Event('glass-measure'))
-      followGlass(host)
-      if (now - start < duration) {
-        rafId = requestAnimationFrame(tick)
-      }
-    }
-    rafId = requestAnimationFrame(tick)
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId)
-    }
-  }, [rect, disabled, animate])
-
   const style = useMemo<CSSProperties>(() => {
     const r = typeof radius === 'number' ? `${radius}px` : radius
     if (!rect) {
@@ -162,12 +141,12 @@ export function GlassLens({
       height: `${rect.height}px`,
       borderRadius: r,
       opacity: 1,
-      transition: animate
-        ? 'transform 250ms cubic-bezier(0.22, 1.08, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1), height 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease'
-        : 'opacity 140ms ease',
+      transition: !disabled && animate
+        ? 'transform 80ms cubic-bezier(0.22, 1, 0.36, 1), width 80ms cubic-bezier(0.22, 1, 0.36, 1), height 80ms cubic-bezier(0.22, 1, 0.36, 1), opacity 80ms ease'
+        : 'none',
       pointerEvents: 'none'
     }
-  }, [rect, radius, animate])
+  }, [rect, radius, disabled, animate])
 
   const cls = [
     'glass-lens-host',

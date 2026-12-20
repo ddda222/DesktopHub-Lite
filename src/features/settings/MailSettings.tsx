@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { providerName, useMailList, type MailAccount, type MailProvider } from '@/features/mail/mail'
 import { pushToast } from '@/store'
@@ -21,6 +21,14 @@ export function MailSettings() {
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [confirmUnbindKey, setConfirmUnbindKey] = useState<string | null>(null)
+  const confirmTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current)
+    }
+  }, [])
 
   const accounts = useMailList<MailAccount>('settings', 'mail_accounts', 'mail-accounts-changed', (message) => {
     setError(message)
@@ -79,6 +87,21 @@ export function MailSettings() {
 
   async function disconnect(item: MailAccount): Promise<void> {
     if (busy) return
+    const key = `${item.provider}:${item.address}`
+    if (confirmUnbindKey !== key) {
+      setConfirmUnbindKey(key)
+      if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current)
+      confirmTimerRef.current = window.setTimeout(() => {
+        setConfirmUnbindKey(null)
+        confirmTimerRef.current = null
+      }, 3000)
+      return
+    }
+    setConfirmUnbindKey(null)
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current)
+      confirmTimerRef.current = null
+    }
     setBusy(true)
     setError('')
     try {
@@ -98,7 +121,7 @@ export function MailSettings() {
     <div className="sec-group mail-section flex flex-col">
       <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">邮箱通知</div>
       {error ? (
-        <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
+        <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
           {error}
         </p>
       ) : null}
@@ -151,12 +174,12 @@ export function MailSettings() {
                     重新绑定
                   </button>
                   <button
-                    className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                    className={`btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip ${confirmUnbindKey === `${item.provider}:${item.address}` ? 'text-danger !border-danger/50' : 'text-ink'}`}
                     type="button"
                     disabled={busy}
                     onClick={() => void disconnect(item)}
                   >
-                    解绑
+                    {confirmUnbindKey === `${item.provider}:${item.address}` ? '确认解绑' : '解绑'}
                   </button>
                 </div>
               </div>

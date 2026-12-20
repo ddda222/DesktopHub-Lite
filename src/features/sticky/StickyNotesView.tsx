@@ -235,7 +235,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       [activeCategory, historyQuery]
     )
     const currentItems = activeCategory?.items ?? []
-    const itemPager = usePagedItems(currentItems, 5, activeCategory?.id ?? '')
+    const itemPager = usePagedItems(currentItems, 6, activeCategory?.id ?? '')
     const archivePager = usePagedItems(
       filteredArchives,
       4,
@@ -243,6 +243,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     )
     const displayedItems = embedded ? itemPager.pageItems : currentItems
     const displayedItemOffset = embedded ? itemPager.pageStartIndex : 0
+    const displayedItemOffsetRef = useRef(displayedItemOffset)
+    displayedItemOffsetRef.current = displayedItemOffset
     const displayedArchives = embedded ? archivePager.pageItems : filteredArchives
 
     const hasNonEmptyItems = useMemo(
@@ -506,6 +508,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         const cat = activeCategoryRef.current
         if (!cat) return
         const created = makeItem('')
+        const insertIdx =
+          afterIndex === undefined || afterIndex >= cat.items.length - 1
+            ? cat.items.length
+            : afterIndex + 1
         mutateStore(
           (prev) => ({
             ...prev,
@@ -522,9 +528,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           }),
           { categoryId: cat.id }
         )
+        if (embedded) {
+          itemPager.setPage(Math.floor(insertIdx / 6) + 1)
+        }
         focusItem(created.id)
       },
-      [mutateStore, focusItem]
+      [mutateStore, focusItem, embedded, itemPager]
     )
 
     const commitQuickAdd = useCallback(
@@ -956,13 +965,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           const rows = Array.from(listEl.querySelectorAll<HTMLElement>(':scope > .note-row'))
           if (!rows.length) return
 
-          let targetIdx = rows.length - 1
+          const pageOffset = displayedItemOffsetRef.current
+          let targetIdx = pageOffset + rows.length - 1
           let pos: 'before' | 'after' = 'after'
           for (let i = 0; i < rows.length; i += 1) {
             const rect = rows[i].getBoundingClientRect()
             const midY = rect.top + rect.height / 2
             if (moveEvent.clientY < midY) {
-              targetIdx = i
+              targetIdx = pageOffset + i
               pos = 'before'
               break
             }
@@ -1653,12 +1663,18 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       <>
                         <button
                           type="button"
-                          className={`${ghostIconBtn} pin-action-btn`}
+                          className="pin-action-btn inline-flex h-[24px] flex-none items-center gap-1 rounded-chip border px-2 text-[11px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85 cursor-pointer"
+                          style={{
+                            background: 'var(--tint-amber-weak)',
+                            color: 'var(--tint-amber)',
+                            borderColor: 'var(--tint-amber-border)'
+                          }}
                           title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
-                          aria-label="钉到屏幕"
+                          aria-label="贴到桌面"
                           onClick={() => void handlePinCurrent()}
                         >
-                          <Icon name="pin" size={14} />
+                          <Icon name="pin" size={12} />
+                          <span>贴到桌面</span>
                         </button>
                         <button
                           type="button"
@@ -2007,13 +2023,13 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     ) : (
                       <ol
                         ref={numberedListRef}
-                        className="numbered-list list-none m-0 p-0 flex flex-col border-t border-line"
+                        className="numbered-list list-none m-0 p-0.5 flex flex-col gap-1"
                       >
                         {displayedItems.map((item, localIdx) => {
                           const idx = displayedItemOffset + localIdx
                           const rowClass = [
-                            'note-row group relative flex flex-col py-1.5 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]',
-                            item.done ? 'is-done' : '',
+                            'note-row group relative flex flex-col rounded-tile border border-[var(--line)] bg-[var(--glass-surface-bg)] py-1 px-1.5 transition-colors hover:bg-[var(--hover)]',
+                            item.done ? 'is-done opacity-75' : '',
                             draggingItemIdx === idx ? 'is-dragging opacity-45 bg-[var(--glass-chip-bg)]' : '',
                             dragOverIdx === idx && dragInsertPos === 'before'
                               ? 'is-drop-before'
@@ -2030,10 +2046,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                               className={rowClass}
                               onContextMenu={(e) => openRowContextMenu(e, idx, item)}
                             >
-                              <div className="note-line flex items-start gap-1.5 min-w-0">
+                              <div className="note-line flex items-center gap-1.5 min-w-0 min-h-[28px]">
                                 <button
                                   type="button"
-                                  className="drag-handle flex-none inline-flex items-center justify-center w-4 h-5 mt-0.5 rounded text-ink-2 opacity-70 cursor-grab transition-opacity touch-none select-none group-hover:opacity-100 hover:text-ink focus-visible:opacity-100 disabled:opacity-40 disabled:cursor-default"
+                                  className="drag-handle flex-none inline-flex items-center justify-center w-3.5 h-5 rounded text-ink-3 opacity-40 cursor-grab transition-opacity touch-none select-none group-hover:opacity-100 hover:text-ink focus-visible:opacity-100 disabled:opacity-30 disabled:cursor-default"
                                   disabled={activeCategory.items.length <= 1}
                                   aria-label="拖拽排序"
                                   onPointerDown={(e) => onDragHandlePointerDown(e, idx)}
@@ -2042,43 +2058,80 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     e.preventDefault()
                                   }}
                                 >
-                                  <Icon name="grip" size={12} />
+                                  <Icon name="grip" size={11} />
                                 </button>
-                                <span className="item-index tnum flex-none w-4 pt-0.5 text-right text-2xs text-ink-2 tabular-nums select-none">
-                                  {idx + 1}
-                                </span>
-                                <input
-                                  type="checkbox"
-                                  className="item-check flex-none w-3.5 h-3.5 mt-1 accent-[var(--accent)] cursor-pointer"
-                                  checked={item.done}
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={item.done}
                                   aria-label={`标记第 ${idx + 1} 条完成`}
-                                  onChange={() => toggleItemDone(item.id)}
-                                />
+                                  className="item-check flex-none inline-flex h-4 w-4 items-center justify-center rounded-[5px] border transition-colors cursor-pointer"
+                                  style={
+                                    item.done
+                                      ? {
+                                          background: 'var(--tint-amber)',
+                                          borderColor: 'var(--tint-amber)',
+                                          color: '#09090b'
+                                        }
+                                      : {
+                                          background: 'transparent',
+                                          borderColor: 'var(--line-strong)'
+                                        }
+                                  }
+                                  onClick={() => toggleItemDone(item.id)}
+                                >
+                                  {item.done && <Icon name="check" size={10} stroke={2.6} />}
+                                </button>
                                 <textarea
                                   ref={(el) => bindItemRef(item.id, el)}
                                   value={item.text}
                                   rows={1}
-                                  className={`item-input lg-glass-input flex-1 min-w-0 py-0.5 px-1.5 rounded-chip resize-none text-sm leading-[1.45] placeholder:text-ink-2 overflow-hidden ${
-                                    item.done ? 'line-through text-ink-2' : 'text-ink'
+                                  className={`item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-chip border border-transparent bg-transparent resize-none text-[12.5px] leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--tint-amber-border)] ${
+                                    item.done ? 'line-through text-ink-3' : 'text-ink'
                                   }`}
-                                  placeholder="条目内容"
+                                  placeholder="输入待办条目…"
                                   onChange={(e) => onItemInput(item.id, e)}
                                   onKeyDown={(e) => onItemKeydown(e, idx, item)}
                                   onBlur={() => void persistNow()}
                                 />
+                                {item.done ? (
+                                  <span
+                                    className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-[9.5px] font-medium"
+                                    style={{
+                                      background: 'var(--tint-emerald-weak)',
+                                      color: 'var(--tint-emerald)',
+                                      borderColor: 'var(--tint-emerald-border)'
+                                    }}
+                                  >
+                                    <span className="h-1 w-1 rounded-full" style={{ background: 'var(--tint-emerald)' }} />
+                                    已完成
+                                  </span>
+                                ) : Boolean(item.note?.trim()) ? (
+                                  <span
+                                    className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-[9.5px] font-medium"
+                                    style={{
+                                      background: 'var(--tint-amber-weak)',
+                                      color: 'var(--tint-amber)',
+                                      borderColor: 'var(--tint-amber-border)'
+                                    }}
+                                  >
+                                    <span className="h-1 w-1 rounded-full" style={{ background: 'var(--tint-amber)' }} />
+                                    有备注
+                                  </span>
+                                ) : null}
                                 <button
                                   type="button"
-                                  className={`row-more-btn flex-none inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-all hover:bg-[var(--hover)] hover:text-ink focus-visible:opacity-100 ${
+                                  className={`row-more-btn flex-none inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink focus-visible:opacity-100 ${
                                     rowMenu?.itemId === item.id
                                       ? 'is-open opacity-100 bg-[var(--hover)] text-ink'
-                                      : 'opacity-70 group-hover:opacity-100 group-focus-within:opacity-100'
+                                      : 'opacity-45 group-hover:opacity-100 group-focus-within:opacity-100'
                                   }`}
                                   aria-label="更多操作"
                                   aria-haspopup="menu"
                                   aria-expanded={rowMenu?.itemId === item.id}
                                   onClick={(e) => toggleRowMoreMenu(e, idx, item)}
                                 >
-                                  <Icon name="more" size={13} />
+                                  <Icon name="more" size={12} />
                                 </button>
                               </div>
 
@@ -2089,7 +2142,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     value={item.note}
                                     rows={1}
                                     className="remark-input lg-glass-input w-full py-0.5 px-2 rounded-chip text-xs leading-relaxed text-ink-2 placeholder:text-ink-2 resize-none overflow-hidden"
-                                    placeholder="备注"
+                                    aria-label="便签备注"
+                                    placeholder="添加备注…"
                                     onChange={(e) => onItemNoteInput(item.id, e)}
                                     onBlur={() => void persistNow()}
                                   />

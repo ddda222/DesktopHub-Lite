@@ -13,6 +13,7 @@ import {
   accessButtonLabel,
   formatRelativeTime,
   formatTrayGlyph,
+  formatTrayTitle,
   hiddenEmptyHint,
   resolveTrayCaption,
   sanitizePreview,
@@ -38,17 +39,39 @@ import {
 } from './systemBayStore'
 import './systemBay.css'
 
-function glyphSvg(item: TrayItem): string {
-  switch (systemGlyphName(item.id)) {
-    case 'network':
-      return '<path d="M4 9.5a12 12 0 0 1 16 0"/><path d="M7.2 13a7.6 7.6 0 0 1 9.6 0"/><circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none"/>'
-    case 'volume':
-      return '<path d="M5 9.5h3l4-3.5v12l-4-3.5H5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18 6.5a7.6 7.6 0 0 1 0 11"/>'
-    case 'bluetooth':
-      return '<path d="M7 7l10 10-5 3.5V3.5L17 7 7 17"/>'
-    default:
-      return '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12h8"/>'
+function SystemGlyphIcon({ item }: { item: TrayItem }) {
+  const name = systemGlyphName(item.id)
+  if (name === 'network') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9.5a12 12 0 0 1 16 0" />
+        <path d="M7.2 13a7.6 7.6 0 0 1 9.6 0" />
+        <circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none" />
+      </svg>
+    )
   }
+  if (name === 'volume') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 9.5h3l4-3.5v12l-4-3.5H5z" />
+        <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
+        <path d="M18 6.5a7.6 7.6 0 0 1 0 11" />
+      </svg>
+    )
+  }
+  if (name === 'bluetooth') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M7 7l10 10-5 3.5V3.5L17 7 7 17" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <path d="M8 12h8" />
+    </svg>
+  )
 }
 
 export function TrayDrawer() {
@@ -282,7 +305,7 @@ export function TrayDrawer() {
                   </span>
                 ) : item.kind === 'system' ? (
                   <span className="sb-glyph w-5 h-5 inline-flex items-center justify-center text-ink pointer-events-none">
-                    <svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: glyphSvg(item) }} />
+                    <SystemGlyphIcon item={item} />
                   </span>
                 ) : (
                   <span className="sb-glyph sb-glyph-text w-5 h-5 inline-flex items-center justify-center text-ink text-[11.5px] font-semibold tracking-[0.01em] pointer-events-none">
@@ -399,7 +422,7 @@ export function TrayDrawer() {
         ) : null}
 
         {notifItems.length ? (
-          <div className="sb-note-list max-h-[240px] flex flex-col gap-2 overflow-y-auto pr-0">
+          <div className="sb-note-list max-h-[240px] flex flex-col gap-2 overflow-y-auto pr-1 pb-3">
             {notifItems.map((item) => (
               <div
                 key={item.id}
@@ -408,6 +431,7 @@ export function TrayDrawer() {
                 tabIndex={0}
                 onClick={() => void openNotifyItem(item.id)}
                 onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
                     void openNotifyItem(item.id)
@@ -427,12 +451,12 @@ export function TrayDrawer() {
                     </span>
                   </div>
                   {item.title ? (
-                    <div className="sb-note-title mt-[3px] text-[12.5px] font-semibold leading-[1.4] text-ink whitespace-normal pr-4 truncate">
-                      {item.title}
+                    <div className="sb-note-title mt-[3px] text-[12.5px] font-semibold leading-[1.4] text-ink pr-4 line-clamp-2 break-words">
+                      {formatTrayTitle(item.title)}
                     </div>
                   ) : null}
                   {item.body ? (
-                    <div className="sb-note-text mt-0.5 text-[11.5px] leading-[1.55] text-ink-2 line-clamp-2 break-words">
+                    <div className="sb-note-text mt-0.5 text-[11.5px] leading-[1.55] text-ink-2 line-clamp-2 break-words no-underline">
                       {sanitizePreview(item.body)}
                     </div>
                   ) : null}
@@ -441,6 +465,9 @@ export function TrayDrawer() {
                   type="button"
                   className="sb-note-close absolute top-[7px] right-[7px] shrink-0 w-[18px] h-[18px] m-0 inline-flex items-center justify-center border-0 bg-transparent rounded-chip text-ink-3 text-base leading-none cursor-pointer opacity-0 transition-[opacity,background,color] duration-[140ms] ease-out group-hover:opacity-85 group-focus-within:opacity-85 focus-visible:opacity-85 hover:!opacity-100 hover:bg-[var(--hover)] hover:text-ink focus-visible:bg-[var(--hover)] focus-visible:text-ink"
                   aria-label="清除通知"
+                  onKeyDown={(e) => {
+                    e.stopPropagation()
+                  }}
                   onClick={(e) => {
                     e.stopPropagation()
                     void dismissNotifyItem(item.id)

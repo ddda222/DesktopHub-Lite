@@ -118,8 +118,27 @@ export function OverflowGrid() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const launchingRef = useRef(false)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closePanel()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   async function handleLaunch(app: HubApp): Promise<void> {
-    if (await launchApp(app)) closePanel()
+    if (launchingRef.current) return
+    launchingRef.current = true
+    try {
+      if (await launchApp(app)) closePanel()
+    } finally {
+      launchingRef.current = false
+    }
   }
 
   const tileHover = reducedMotion ? undefined : motionPreset.tileHover

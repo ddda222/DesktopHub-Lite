@@ -73,25 +73,14 @@ function activeBarsCount(percent: number | null | undefined): number {
   return Math.max(1, Math.min(4, Math.ceil(percent / 25)))
 }
 
-function pulseTierOf(percent: number | null): string {
-  if (percent === null) return 'none'
-  const bars = activeBarsCount(percent)
-  const tempo = percent >= 65 ? 'fast' : 'slow'
-  return `${bars}:${tempo}`
-}
-
-interface AnimatedMetrics {
-  cpu: number
-  gpu: number
-  memory: number
-  cpuHasValue: boolean
-  gpuHasValue: boolean
-  memoryHasValue: boolean
+function pulseTempoClass(percent: number | null | undefined): string {
+  if (percent === null || percent === undefined) return 'is-idle'
+  return percent >= 65 ? 'is-fast' : 'is-slow'
 }
 
 /**
  * 灵动岛胶囊微读数渲染组件：支持网络速率与 CPU/GPU/内存占用的多样式可视化，
- * 使用 GSAP 驱动数值滚动插值、弹性进度条、双环描边与脉冲呼吸动画。
+ * 数值仅在离散整数变动时更新状态，图形过渡与脉冲呼吸交由 GPU CSS 动画/过渡驱动，消除静息 180Hz 主线程 DOM 抖动。
  */
 export default function TelemetryCapsuleReadout({
   readout,
@@ -100,13 +89,13 @@ export default function TelemetryCapsuleReadout({
 }: TelemetryCapsuleReadoutProps) {
   const rootRef = useRef<HTMLSpanElement | null>(null)
   const [domVisibleCap, setDomVisibleCap] = useState<number | null>(null)
+  const [compactFit, setCompactFit] = useState(false)
   const fitRafRef = useRef(0)
   const lastLabelWidthRef = useRef(0)
 
-  const pulseGridRefs = useRef(new Map<PercentMetric, HTMLElement>())
-  const pulseTweensRef = useRef(new Map<PercentMetric, gsap.core.Tween>())
-  const lastPulseSigRef = useRef(new Map<PercentMetric, string>())
   const waveGroupRefs = useRef(new Map<PercentMetric, SVGGElement>())
+  const waveTweensRef = useRef(new Map<PercentMetric, gsap.core.Tween>())
+  const waveRafRefs = useRef(new Map<PercentMetric, number>())
 
   const cpuTarget = useMemo(
     () => readout.segments.find((item) => item.metric === 'cpu')?.percent ?? null,
@@ -121,19 +110,9 @@ export default function TelemetryCapsuleReadout({
     [readout.segments]
   )
 
-  const cpuPulseTier = useMemo(() => pulseTierOf(cpuTarget), [cpuTarget])
-  const gpuPulseTier = useMemo(() => pulseTierOf(gpuTarget), [gpuTarget])
-  const memoryPulseTier = useMemo(() => pulseTierOf(memoryTarget), [memoryTarget])
-
-  const animObjRef = useRef<AnimatedMetrics>({
-    cpu: cpuTarget ?? 0,
-    gpu: gpuTarget ?? 0,
-    memory: memoryTarget ?? 0,
-    cpuHasValue: cpuTarget !== null,
-    gpuHasValue: gpuTarget !== null,
-    memoryHasValue: memoryTarget !== null
-  })
-  const [animated, setAnimated] = useState<AnimatedMetrics>(() => ({ ...animObjRef.current }))
+  const displayCpu = cpuTarget === null ? null : Math.round(clampPercent(cpuTarget))
+  const displayGpu = gpuTarget === null ? null : Math.round(clampPercent(gpuTarget))
+  const displayMemory = memoryTarget === null ? null : Math.round(clampPercent(memoryTarget))
 
   const [waveHistory, setWaveHistory] = useState<Record<PercentMetric, number[]>>(() => ({
     cpu: Array<number>(WAVE_SAMPLES).fill(clampPercent(cpuTarget)),
@@ -148,7 +127,10 @@ export default function TelemetryCapsuleReadout({
   }, [readout.segments, domVisibleCap])
 
   const scheduleDomFit = useCallback((reset = false) => {
-    if (reset) setDomVisibleCap(null)
+    if (reset) {
+      setDomVisibleCap(null)
+      setCompactFit(false)
+    }
     if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return
     if (fitRafRef.current) cancelAnimationFrame(fitRafRef.current)
     fitRafRef.current = requestAnimationFrame(() => {
@@ -164,15 +146,26 @@ export default function TelemetryCapsuleReadout({
       const padRight = parseFloat(labelStyle.paddingRight) || 0
       const borderRight = parseFloat(labelStyle.borderRightWidth) || 0
       const limitRight = lr.right - padRight - borderRight + 0.5
+      let overflowing = false
       let fitCount = segs.length
       for (let i = 0; i < segs.length; i++) {
         if (segs[i].getBoundingClientRect().right > limitRight) {
+          overflowing = true
           fitCount = i
           break
         }
       }
-      if (fitCount < segs.length) {
-        setDomVisibleCap(fitCount)
+      if (overflowing) {
+        // 先启用紧凑样式尝试完整保留全部用户开启的指标；仅在极端窄宽下仍溢出时才裁剪
+        if (!wrap.classList.contains('is-compact-fit')) {
+          setCompactFit(true)
+          return
+        }
+        if (lr.width < 120 && fitCount < segs.length) {
+          setDomVisibleCap(fitCount)
+        }
+      } else if (reset) {
+        setDomVisibleCap(null)
       }
     })
   }, [])
@@ -195,134 +188,42 @@ export default function TelemetryCapsuleReadout({
     return () => ro.disconnect()
   }, [scheduleDomFit])
 
-  const segsSignature = useMemo(
-    () => readout.segments.map((s) => `${s.metric}:${s.prefix}:${s.value}`).join('|'),
-    [readout.segments]
-  )
+  // 仅在段数或显示样式变化时重新探测宽度溢出，避免每秒网速微变触发强制回流
+  const segsSignature = `${readout.segments.length}:${readout.segments.map((s) => s.metric ?? 'net').join('|')}`
 
   useEffect(() => {
     setDomVisibleCap(null)
     scheduleDomFit(false)
   }, [segsSignature, styleMode, scheduleDomFit])
 
-  const killMetricPulse = useCallback((metric: PercentMetric) => {
-    const existing = pulseTweensRef.current.get(metric)
-    if (existing) {
-      existing.kill()
-      pulseTweensRef.current.delete(metric)
-    }
-    const grid = pulseGridRefs.current.get(metric)
-    if (grid) {
-      const bars = grid.querySelectorAll<HTMLElement>('i')
-      if (bars.length) gsap.set(bars, { clearProps: 'transform,opacity' })
-    }
-    lastPulseSigRef.current.delete(metric)
-  }, [])
-
-  const syncMetricPulse = useCallback(
-    (metric: PercentMetric, force = false) => {
-      if (styleMode !== 'pulse' || reduced) {
-        killMetricPulse(metric)
-        return
-      }
-      const tier =
-        metric === 'cpu' ? cpuPulseTier : metric === 'gpu' ? gpuPulseTier : memoryPulseTier
-      const grid = pulseGridRefs.current.get(metric)
-      if (!grid || tier === 'none') {
-        killMetricPulse(metric)
-        return
-      }
-      if (!force && lastPulseSigRef.current.get(metric) === tier && pulseTweensRef.current.has(metric)) {
-        return
-      }
-      killMetricPulse(metric)
-      const [barsStr, tempo] = tier.split(':')
-      const activeIdx = Math.max(0, Number(barsStr) - 1)
-      const bars = grid.querySelectorAll<HTMLElement>('i')
-      const peakBar = bars[activeIdx]
-      if (!peakBar) return
-      const tween = gsap.fromTo(
-        peakBar,
-        { scaleY: 0.78, opacity: 0.72 },
-        {
-          scaleY: 1.18,
-          opacity: 1,
-          duration: tempo === 'fast' ? 0.55 : 0.9,
-          yoyo: true,
-          repeat: -1,
-          ease: 'sine.inOut'
-        }
-      )
-      pulseTweensRef.current.set(metric, tween)
-      lastPulseSigRef.current.set(metric, tier)
-    },
-    [styleMode, reduced, cpuPulseTier, gpuPulseTier, memoryPulseTier, killMetricPulse]
-  )
-
-  const setPulseRef = useCallback(
-    (metric: PercentMetric, el: HTMLSpanElement | null) => {
-      if (el) {
-        const isNewNode = pulseGridRefs.current.get(metric) !== el
-        pulseGridRefs.current.set(metric, el)
-        if (isNewNode && styleMode === 'pulse' && !reduced) {
-          syncMetricPulse(metric, true)
-        }
-      } else {
-        pulseGridRefs.current.delete(metric)
-        killMetricPulse(metric)
-      }
-    },
-    [styleMode, reduced, syncMetricPulse, killMetricPulse]
-  )
-
   const setWaveRef = useCallback((metric: PercentMetric, el: SVGGElement | null) => {
-    if (el) waveGroupRefs.current.set(metric, el)
-    else waveGroupRefs.current.delete(metric)
+    if (el) {
+      waveGroupRefs.current.set(metric, el)
+    } else {
+      waveGroupRefs.current.delete(metric)
+      const tween = waveTweensRef.current.get(metric)
+      if (tween) {
+        tween.kill()
+        waveTweensRef.current.delete(metric)
+      }
+    }
   }, [])
 
-  const updateMetricTween = useCallback(
-    (key: PercentMetric, target: number | null) => {
-      const anim = animObjRef.current
-      const flagKey =
-        key === 'cpu' ? 'cpuHasValue' : key === 'gpu' ? 'gpuHasValue' : 'memoryHasValue'
-      if (target === null) {
-        gsap.killTweensOf(anim, key)
-        anim[flagKey] = false
-        setAnimated({ ...anim })
-        return
-      }
-      const safeTarget = Math.max(0, Math.min(100, target))
-      if (!anim[flagKey] || reduced) {
-        gsap.killTweensOf(anim, key)
-        anim[flagKey] = true
-        anim[key] = safeTarget
-        setAnimated({ ...anim })
-        return
-      }
-      if (Math.abs(anim[key] - safeTarget) < 0.01) {
-        gsap.killTweensOf(anim, key)
-        anim[key] = safeTarget
-        setAnimated({ ...anim })
-        return
-      }
-      const integerOnly = styleMode === 'text' || styleMode === 'pulse'
-      gsap.to(anim, {
-        [key]: safeTarget,
-        duration: 0.52,
-        ease: 'power2.out',
-        overwrite: 'auto',
-        ...(integerOnly ? { snap: { [key]: 1 } } : {}),
-        onUpdate: () => setAnimated({ ...anim })
-      })
-    },
-    [reduced, styleMode]
+  const waveRefBinders = useMemo(
+    () => ({
+      cpu: (el: SVGGElement | null) => setWaveRef('cpu', el),
+      gpu: (el: SVGGElement | null) => setWaveRef('gpu', el),
+      memory: (el: SVGGElement | null) => setWaveRef('memory', el)
+    }),
+    [setWaveRef]
   )
 
   const pushWaveSample = useCallback(
     (metric: PercentMetric, value: number | null) => {
-      if (value === null) return
+      if (value === null || styleMode !== 'wave') return
       setWaveHistory((prev) => {
-        const next = [...prev[metric], clampPercent(value)]
+        const nextVal = clampPercent(value)
+        const next = [...prev[metric], nextVal]
         while (next.length > WAVE_SAMPLES) next.shift()
         return { ...prev, [metric]: next }
       })
@@ -332,99 +233,75 @@ export default function TelemetryCapsuleReadout({
         gsap.set(group, { x: 0 })
         return
       }
-      requestAnimationFrame(() => {
+      const prevRaf = waveRafRefs.current.get(metric)
+      if (prevRaf) cancelAnimationFrame(prevRaf)
+      const rafId = requestAnimationFrame(() => {
+        waveRafRefs.current.delete(metric)
         const current = waveGroupRefs.current.get(metric)
         if (!current) return
-        gsap.fromTo(
+        waveTweensRef.current.get(metric)?.kill()
+        const tween = gsap.fromTo(
           current,
           { x: WAVE_STEP },
           { x: 0, duration: 0.45, ease: 'power2.out', overwrite: true }
         )
+        waveTweensRef.current.set(metric, tween)
       })
+      waveRafRefs.current.set(metric, rafId)
     },
-    [reduced]
+    [reduced, styleMode]
   )
 
   useEffect(() => {
-    updateMetricTween('cpu', cpuTarget)
     pushWaveSample('cpu', cpuTarget)
-  }, [cpuTarget, updateMetricTween, pushWaveSample])
+  }, [cpuTarget, pushWaveSample])
 
   useEffect(() => {
-    updateMetricTween('gpu', gpuTarget)
     pushWaveSample('gpu', gpuTarget)
-  }, [gpuTarget, updateMetricTween, pushWaveSample])
+  }, [gpuTarget, pushWaveSample])
 
   useEffect(() => {
-    updateMetricTween('memory', memoryTarget)
     pushWaveSample('memory', memoryTarget)
-  }, [memoryTarget, updateMetricTween, pushWaveSample])
+  }, [memoryTarget, pushWaveSample])
 
   useEffect(() => {
-    if (!reduced) return
-    const anim = animObjRef.current
-    gsap.killTweensOf(anim)
-    if (cpuTarget !== null) {
-      anim.cpuHasValue = true
-      anim.cpu = Math.max(0, Math.min(100, cpuTarget))
-    }
-    if (gpuTarget !== null) {
-      anim.gpuHasValue = true
-      anim.gpu = Math.max(0, Math.min(100, gpuTarget))
-    }
-    if (memoryTarget !== null) {
-      anim.memoryHasValue = true
-      anim.memory = Math.max(0, Math.min(100, memoryTarget))
-    }
-    setAnimated({ ...anim })
-  }, [reduced, cpuTarget, gpuTarget, memoryTarget])
-
-  const prevPulseModeRef = useRef<{ styleMode: TelemetryStyle; reduced: boolean } | null>(null)
-  useEffect(() => {
-    const prev = prevPulseModeRef.current
-    const modeChanged = !prev || prev.styleMode !== styleMode || prev.reduced !== reduced
-    prevPulseModeRef.current = { styleMode, reduced }
-    if (styleMode !== 'pulse' || reduced) {
-      for (const metric of PERCENT_METRICS) killMetricPulse(metric)
-      return
-    }
-    for (const metric of PERCENT_METRICS) syncMetricPulse(metric, modeChanged)
-  }, [styleMode, reduced, cpuPulseTier, gpuPulseTier, memoryPulseTier, killMetricPulse, syncMetricPulse])
-
-  useEffect(() => {
-    const animObj = animObjRef.current
+    const waveTweens = waveTweensRef.current
+    const waveRafs = waveRafRefs.current
     return () => {
       if (fitRafRef.current) cancelAnimationFrame(fitRafRef.current)
       fitRafRef.current = 0
-      gsap.killTweensOf(animObj)
       for (const metric of PERCENT_METRICS) {
-        killMetricPulse(metric)
-        const group = waveGroupRefs.current.get(metric)
-        if (group) gsap.killTweensOf(group)
+        const rafId = waveRafs.get(metric)
+        if (rafId) cancelAnimationFrame(rafId)
+        waveRafs.delete(metric)
+        waveTweens.get(metric)?.kill()
+        waveTweens.delete(metric)
       }
     }
-  }, [killMetricPulse])
+  }, [])
 
-  function hasMetricValue(metric: PercentMetric): boolean {
-    if (metric === 'cpu') return animated.cpuHasValue
-    if (metric === 'gpu') return animated.gpuHasValue
-    return animated.memoryHasValue
+  function metricDisplayValue(metric: PercentMetric): number | null {
+    if (metric === 'cpu') return displayCpu
+    if (metric === 'gpu') return displayGpu
+    return displayMemory
   }
 
   function formattedPercent(metric: PercentMetric, rawValue: string): string {
-    if (!hasMetricValue(metric)) return rawValue
-    const val = animated[metric]
-    return `${Math.round(Math.max(0, Math.min(100, val)))}%`
+    const val = metricDisplayValue(metric)
+    if (val === null) return rawValue
+    return `${val}%`
   }
 
-  function progressRatio(metric: PercentMetric): number {
-    if (!hasMetricValue(metric)) return 0
-    return Math.max(0.04, Math.min(1, animated[metric] / 100))
+  function barWidthPercent(metric: PercentMetric): number {
+    const val = metricDisplayValue(metric)
+    if (val === null || val <= 0) return 0
+    return Math.max(16, Math.min(100, val))
   }
 
   function ringOffset(metric: PercentMetric): number {
-    if (!hasMetricValue(metric)) return RING_CIRCUMFERENCE
-    const ratio = Math.max(0, Math.min(1, animated[metric] / 100))
+    const val = metricDisplayValue(metric)
+    if (val === null) return RING_CIRCUMFERENCE
+    const ratio = Math.max(0, Math.min(1, val / 100))
     return RING_CIRCUMFERENCE * (1 - ratio)
   }
 
@@ -440,21 +317,22 @@ export default function TelemetryCapsuleReadout({
   }
 
   function gaugeOffset(metric: PercentMetric): number {
-    return GAUGE_CIRCUMFERENCE * (1 - gaugeRatio(animated[metric]))
+    return GAUGE_CIRCUMFERENCE * (1 - gaugeRatio(metricDisplayValue(metric)))
   }
 
   function gaugeAngle(metric: PercentMetric): number {
-    return -90 + gaugeRatio(animated[metric]) * 180
+    return -90 + gaugeRatio(metricDisplayValue(metric)) * 180
   }
 
   function tickCursorPos(metric: PercentMetric): number {
-    return gaugeRatio(animated[metric]) * 18
+    return gaugeRatio(metricDisplayValue(metric)) * 18
   }
 
   const wrapClasses = [
-    'telemetry-readout-wrap inline-flex min-w-0 items-center gap-[7px] whitespace-nowrap font-mono text-[11px] leading-none text-ink',
+    'telemetry-readout-wrap inline-flex min-w-0 items-center gap-[10px] whitespace-nowrap font-mono text-[12px] leading-none text-ink',
     `style-${styleMode}`,
     visibleSegments.length >= 4 ? 'is-dense' : '',
+    compactFit ? 'is-compact-fit' : '',
     reduced ? 'is-reduced' : '',
     visibleSegments.length === 0 ? 'is-empty' : ''
   ]
@@ -466,8 +344,9 @@ export default function TelemetryCapsuleReadout({
       {visibleSegments.map((seg, idx) => {
         const isPercentMetric =
           seg.metric === 'cpu' || seg.metric === 'gpu' || seg.metric === 'memory'
+        const isNetMetric = seg.metric === 'net'
         const segClasses = [
-          'tel-seg inline-flex flex-none items-center gap-[4px]',
+          'tel-seg inline-flex flex-none items-center gap-[5px]',
           seg.metric ? `metric-${seg.metric}` : '',
           seg.metric && seg.metric !== 'net'
             ? `level-${seg.alertLevel ?? loadLevel(seg.percent)}`
@@ -479,17 +358,59 @@ export default function TelemetryCapsuleReadout({
 
         return (
           <Fragment key={seg.metric || `net-${idx}`}>
-            {idx > 0 && <i className="tel-sep not-italic text-ink-3 opacity-35">·</i>}
-            <span className={segClasses}>
-              <em className={`tel-pre not-italic text-[10px] font-medium tracking-[0.03em] ${seg.accent ? 'accent text-accent' : 'text-ink-3'}`}>{seg.prefix}</em>
+            <span className={segClasses} data-metric={seg.metric ?? 'net'}>
+              {isNetMetric && (seg.prefix === '↓' || seg.prefix === '↑') ? (
+                <span
+                  className={`tel-net-arrow inline-flex flex-none items-center justify-center ${
+                    seg.prefix === '↑' ? 'is-up' : 'is-down'
+                  }`}
+                  aria-hidden="true"
+                >
+                  <svg
+                    width="11"
+                    height="11"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    {seg.prefix === '↑' ? (
+                      <>
+                        <path d="M6 9.5V2.5" />
+                        <path d="M3.2 5.3 6 2.5l2.8 2.8" />
+                      </>
+                    ) : (
+                      <>
+                        <path d="M6 2.5v7" />
+                        <path d="M3.2 6.7 6 9.5l2.8-2.8" />
+                      </>
+                    )}
+                  </svg>
+                </span>
+              ) : (
+                <em
+                  className={`tel-pre not-italic font-sans text-[11px] font-medium tracking-[0.02em] ${
+                    seg.accent ? 'accent text-accent' : 'text-ink-2'
+                  }`}
+                >
+                  {seg.prefix}
+                </em>
+              )}
 
               {isPercentMetric ? (
                 <>
                   {styleMode === 'bar' ? (
-                    <span className="tel-bar-track relative h-[3.5px] w-[18px] flex-none overflow-hidden rounded-full bg-[var(--capsule-track)]" aria-hidden="true">
+                    <span
+                      className="tel-bar-track relative h-[3.5px] w-[24px] flex-none overflow-hidden rounded-full bg-[var(--capsule-track)]"
+                      aria-hidden="true"
+                    >
                       <i
-                        className="tel-bar-fill block h-full origin-left rounded-full bg-accent transition-transform duration-200"
-                        style={{ transform: `scaleX(${progressRatio(seg.metric as PercentMetric)})` }}
+                        className="tel-bar-fill block h-full w-full origin-left rounded-full transition-[transform,background-color] duration-200 ease-[var(--ease-out)]"
+                        style={{
+                          transform: `scaleX(${Math.max(0, Math.min(1, barWidthPercent(seg.metric as PercentMetric) / 100)).toFixed(4)})`
+                        }}
                       />
                     </span>
                   ) : styleMode === 'ring' ? (
@@ -506,22 +427,26 @@ export default function TelemetryCapsuleReadout({
                     </svg>
                   ) : styleMode === 'pulse' ? (
                     <span
-                      ref={(el) => setPulseRef(seg.metric as PercentMetric, el)}
-                      className="tel-pulse-grid"
+                      className={`tel-pulse-grid ${pulseTempoClass(seg.percent)}`}
                       aria-hidden="true"
                     >
-                      {[1, 2, 3, 4].map((barIdx) => (
-                        <i
-                          key={barIdx}
-                          className={`tel-pulse-bar${barIdx <= activeBarsCount(seg.percent) ? ' is-lit' : ''}`}
-                          style={{ '--bar-h': `${3 + barIdx * 1.6}px` } as CSSProperties}
-                        />
-                      ))}
+                      {[1, 2, 3, 4].map((barIdx) => {
+                        const litCount = activeBarsCount(seg.percent)
+                        const isLit = barIdx <= litCount
+                        const isPeak = litCount > 0 && barIdx === litCount
+                        return (
+                          <i
+                            key={barIdx}
+                            className={`tel-pulse-bar${isLit ? ' is-lit' : ''}${isPeak ? ' is-peak' : ''}`}
+                            style={{ '--bar-h': `${3 + barIdx * 1.6}px` } as CSSProperties}
+                          />
+                        )
+                      })}
                     </span>
                   ) : styleMode === 'wave' ? (
                     <span className="tel-wave" aria-hidden="true">
                       <svg className="tel-wave-svg" viewBox="0 0 22 10" preserveAspectRatio="none">
-                        <g ref={(el) => setWaveRef(seg.metric as PercentMetric, el)}>
+                        <g ref={waveRefBinders[seg.metric as PercentMetric]}>
                           <polyline
                             className="tel-wave-line"
                             points={wavePoints(seg.metric as PercentMetric)}
@@ -566,7 +491,7 @@ export default function TelemetryCapsuleReadout({
                           y1="10"
                           x2="10"
                           y2="3.4"
-                          transform={`rotate(${gaugeAngle(seg.metric as PercentMetric)} 10 10)`}
+                          style={{ transform: `rotate(${gaugeAngle(seg.metric as PercentMetric).toFixed(1)}deg)` }}
                         />
                         <circle className="tel-gauge-hub" cx="10" cy="10" r="1.1" />
                       </svg>
@@ -586,12 +511,12 @@ export default function TelemetryCapsuleReadout({
                     </span>
                   ) : null}
 
-                  <span className="tel-val font-mono text-[11px] font-semibold tabular-nums text-ink">
+                  <span className="tel-val font-mono text-[12px] font-semibold tabular-nums text-ink">
                     {formattedPercent(seg.metric as PercentMetric, seg.value)}
                   </span>
                 </>
               ) : (
-                <span className="tel-val font-mono text-[11px] font-semibold tabular-nums text-ink">{seg.value}</span>
+                <span className="tel-val font-mono text-[12px] font-semibold tabular-nums text-ink">{seg.value}</span>
               )}
             </span>
           </Fragment>

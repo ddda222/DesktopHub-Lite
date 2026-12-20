@@ -82,6 +82,33 @@ function badgeForItem(item: DesktopFileItem): string {
   return detectPreviewCategory(item.name, false).badge
 }
 
+function badgeTintStyle(item: DesktopFileItem): { background: string; color: string; borderColor: string } {
+  if (item.isDir || item.previewKind === 'dir') {
+    return { background: 'var(--tint-amber-weak)', color: 'var(--tint-amber)', borderColor: 'var(--tint-amber-border)' }
+  }
+  if (isHtmlDesktopFile(item)) {
+    return { background: 'var(--tint-emerald-weak)', color: 'var(--tint-emerald)', borderColor: 'var(--tint-emerald-border)' }
+  }
+  const ext = (item.ext || '').replace(/^\./, '').toLowerCase()
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2'].includes(ext)) {
+    return { background: 'var(--tint-violet-weak)', color: 'var(--tint-violet)', borderColor: 'var(--tint-violet-border)' }
+  }
+  const detected = detectPreviewCategory(item.name, false)
+  if (detected.kind === 'pdf') {
+    return { background: 'var(--tint-coral-weak)', color: 'var(--tint-coral)', borderColor: 'var(--tint-coral-border)' }
+  }
+  if (detected.kind === 'image') {
+    return { background: 'var(--tint-sky-weak)', color: 'var(--tint-sky)', borderColor: 'var(--tint-sky-border)' }
+  }
+  if (detected.kind === 'spreadsheet') {
+    return { background: 'var(--tint-emerald-weak)', color: 'var(--tint-emerald)', borderColor: 'var(--tint-emerald-border)' }
+  }
+  if (detected.kind === 'text') {
+    return { background: 'var(--tint-cyan-weak)', color: 'var(--tint-cyan)', borderColor: 'var(--tint-cyan-border)' }
+  }
+  return { background: 'var(--tint-violet-weak)', color: 'var(--tint-violet)', borderColor: 'var(--tint-violet-border)' }
+}
+
 function formatRelativeTime(ms: number): string {
   if (!ms || !Number.isFinite(ms)) return ''
   const now = Date.now()
@@ -130,6 +157,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     const [inlineNotice, setInlineNotice] = useState('')
     const [searchQuery, setSearchQuery] = useState('')
     const [viewMode, setViewModeState] = useState<DesktopFilesViewMode>(() => readSavedViewMode())
+    const [selectedPath, setSelectedPath] = useState<string | null>(null)
 
     const listReqSeqRef = useRef(0)
     const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -186,6 +214,11 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       filteredFiles,
       viewMode === 'grid' ? 6 : 5,
       `${viewMode}::${searchQuery.trim()}`
+    )
+
+    const selectedItem = useMemo(
+      () => filesPager.pageItems.find((f) => f.path === selectedPath) ?? filesPager.pageItems[0] ?? null,
+      [filesPager.pageItems, selectedPath]
     )
 
     const countText = searchQuery.trim()
@@ -404,184 +437,254 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
             onWheel={filesPager.onWheel}
           >
-            <ul
-              className={`df-list m-0 min-h-0 flex-1 list-none overflow-hidden p-0.5 ${viewMode === 'grid' ? 'is-grid grid grid-cols-2 content-start gap-2' : 'flex flex-col gap-1'}`}
-              aria-label={viewMode === 'grid' ? '桌面临时文件网格' : '桌面临时文件列表'}
-            >
-              {filesPager.pageItems.map((item) => {
-                const htmlFile = isHtmlDesktopFile(item)
-                const isGrid = viewMode === 'grid'
-                const itemClasses = [
-                  'df-item lg-glass-card group relative flex cursor-pointer rounded-tile text-ink transition-colors',
-                  isGrid ? 'is-grid-card h-[68px] flex-col justify-between px-2.5 py-2' : 'items-center gap-2 px-2.5 py-1.5',
-                  item.isDir ? 'is-dir' : '',
-                  htmlFile ? 'is-html' : ''
-                ]
-                  .filter(Boolean)
-                  .join(' ')
-
-                return (
-                  <li
-                    key={item.path}
-                    className={itemClasses}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={
-                      item.isDir
-                        ? `打开文件夹 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
-                        : `快速预览 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
-                    }
-                    onPointerDown={(e) => beginItemDrag(e.nativeEvent, item)}
-                    onDragStart={(e) => e.preventDefault()}
-                    onClick={() => onItemClick(item)}
-                    onKeyDown={(e) => {
-                      if (e.target !== e.currentTarget) return
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        itemDraggedRef.current = false
-                        onItemClick(item)
+            {viewMode === 'grid' ? (
+              <ul
+                className="df-list is-grid m-0 grid min-h-0 flex-1 list-none grid-cols-2 content-start gap-2 overflow-hidden p-0.5"
+                aria-label="桌面临时文件网格"
+              >
+                {filesPager.pageItems.map((item) => {
+                  const htmlFile = isHtmlDesktopFile(item)
+                  const tint = badgeTintStyle(item)
+                  return (
+                    <li
+                      key={item.path}
+                      className={`df-item lg-glass-card is-grid-card group relative flex h-[68px] cursor-pointer flex-col justify-between rounded-tile px-2.5 py-2 text-ink transition-colors${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={
+                        item.isDir
+                          ? `打开文件夹 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
+                          : `快速预览 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
                       }
-                    }}
-                  >
-                    {isGrid ? (
-                      <>
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            className={`df-item-badge lg-glass-chip kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-8 w-8 flex-none flex-col items-center justify-center gap-0.5 rounded-chip text-ink-2`}
-                          >
-                            <Icon name={iconForItem(item)} size={13} />
-                            <span className="df-item-ext font-mono text-[8px] font-semibold uppercase leading-none">{badgeForItem(item)}</span>
-                          </span>
-                          <span className="df-item-name min-w-0 flex-1 truncate text-xs font-medium text-ink" title={item.name}>
-                            {item.name}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="df-item-meta flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-2xs text-ink-3 tabular-nums">
-                            <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{formatFileSize(item.size, item.isDir)}</span>
-                          </span>
-                          <div className="df-item-actions flex flex-none items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
-                            {htmlFile && (
-                              <PressButton
-                                pressPose={actionTapPose}
-                                type="button"
-                                className="df-row-btn df-browser-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
-                                title="用默认浏览器打开"
-                                aria-label="用默认浏览器打开"
-                                onClick={() => void openHtmlInBrowser(item)}
-                              >
-                                <Icon name="globe" size={12} />
-                              </PressButton>
-                            )}
-                            {!item.isDir && (
-                              <PressButton
-                                pressPose={actionTapPose}
-                                type="button"
-                                className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
-                                title="快速预览（与文件中转同源）"
-                                aria-label="快速预览文件"
-                                onClick={() => void openPreview(item)}
-                              >
-                                <Icon name="eye" size={12} />
-                              </PressButton>
-                            )}
-                            <PressButton
-                              pressPose={actionTapPose}
-                              type="button"
-                              className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
-                              title={item.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
-                              aria-label={item.isDir ? '打开文件夹' : '用系统默认程序打开'}
-                              onClick={() => void openWithSystem(item)}
-                            >
-                              <Icon name="external" size={12} />
-                            </PressButton>
-                            <PressButton
-                              pressPose={actionTapPose}
-                              type="button"
-                              className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
-                              title="定位所在文件夹"
-                              aria-label="定位所在文件夹"
-                              onClick={() => void revealInExplorer(item)}
-                            >
-                              <Icon name="folder" size={12} />
-                            </PressButton>
-                          </div>
-                        </div>
-                      </>
-                    ) : (
-                      <>
+                      onPointerDown={(e) => beginItemDrag(e.nativeEvent, item)}
+                      onDragStart={(e) => e.preventDefault()}
+                      onClick={() => onItemClick(item)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          itemDraggedRef.current = false
+                          onItemClick(item)
+                        }
+                      }}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className={`df-item-badge lg-glass-chip kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-7 w-7 flex-none flex-col items-center justify-center rounded-chip text-ink-2`}
+                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-8 w-8 flex-none flex-col items-center justify-center gap-0.5 rounded-chip border`}
+                          style={tint}
                         >
                           <Icon name={iconForItem(item)} size={13} />
                           <span className="df-item-ext font-mono text-[8px] font-semibold uppercase leading-none">{badgeForItem(item)}</span>
                         </span>
-
-                        <div className="df-item-main flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="df-item-name truncate text-xs font-medium text-ink" title={item.name}>
-                            {item.name}
-                          </span>
-                          <span className="df-item-meta flex items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-2xs text-ink-3 tabular-nums">
-                            <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{formatFileSize(item.size, item.isDir)}</span>
-                          </span>
-                        </div>
-
-                        <div className="df-item-actions flex flex-none items-center gap-0.5 opacity-[0.72] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
+                        <span className="df-item-name min-w-0 flex-1 truncate text-xs font-medium text-ink" title={item.name}>
+                          {item.name}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="df-item-meta flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-2xs text-ink-3 tabular-nums">
+                          <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatFileSize(item.size, item.isDir)}</span>
+                        </span>
+                        <div className="df-item-actions flex flex-none items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
                           {htmlFile && (
                             <PressButton
                               pressPose={actionTapPose}
                               type="button"
-                              className="df-row-btn df-browser-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                              className="df-row-btn df-browser-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                               title="用默认浏览器打开"
                               aria-label="用默认浏览器打开"
                               onClick={() => void openHtmlInBrowser(item)}
                             >
-                              <Icon name="globe" size={13} />
+                              <Icon name="globe" size={12} />
                             </PressButton>
                           )}
                           {!item.isDir && (
                             <PressButton
                               pressPose={actionTapPose}
                               type="button"
-                              className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                              className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                               title="快速预览（与文件中转同源）"
                               aria-label="快速预览文件"
                               onClick={() => void openPreview(item)}
                             >
-                              <Icon name="eye" size={13} />
+                              <Icon name="eye" size={12} />
                             </PressButton>
                           )}
                           <PressButton
                             pressPose={actionTapPose}
                             type="button"
-                            className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                            className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                             title={item.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
                             aria-label={item.isDir ? '打开文件夹' : '用系统默认程序打开'}
                             onClick={() => void openWithSystem(item)}
                           >
-                            <Icon name="external" size={13} />
+                            <Icon name="external" size={12} />
                           </PressButton>
                           <PressButton
                             pressPose={actionTapPose}
                             type="button"
-                            className="df-row-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                            className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                             title="定位所在文件夹"
                             aria-label="定位所在文件夹"
                             onClick={() => void revealInExplorer(item)}
                           >
-                            <Icon name="folder" size={13} />
+                            <Icon name="folder" size={12} />
                           </PressButton>
                         </div>
-                      </>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
+                <ul
+                  className="df-list m-0 flex w-[54%] flex-none list-none flex-col gap-1 overflow-hidden p-0.5"
+                  aria-label="桌面临时文件列表"
+                >
+                  {filesPager.pageItems.map((item) => {
+                    const htmlFile = isHtmlDesktopFile(item)
+                    const tint = badgeTintStyle(item)
+                    const isSelected = selectedItem?.path === item.path
+                    return (
+                      <li
+                        key={item.path}
+                        className={`df-item group relative flex h-[40px] cursor-pointer items-center gap-2 rounded-tile border px-2 py-1 text-ink transition-colors${isSelected ? ' border-[var(--tint-sky-border)] bg-[var(--tint-sky-weak)]' : ' border-transparent bg-[var(--glass-surface-bg)] hover:bg-[var(--hover)]'}${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
+                        tabIndex={0}
+                        role="button"
+                        aria-selected={isSelected}
+                        aria-label={
+                          item.isDir
+                            ? `选中或双击打开文件夹 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
+                            : `选中或双击快速预览 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
+                        }
+                        onPointerDown={(e) => beginItemDrag(e.nativeEvent, item)}
+                        onDragStart={(e) => e.preventDefault()}
+                        onClick={() => {
+                          if (itemDraggedRef.current) {
+                            itemDraggedRef.current = false
+                            return
+                          }
+                          setSelectedPath(item.path)
+                        }}
+                        onDoubleClick={() => onItemClick(item)}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            itemDraggedRef.current = false
+                            onItemClick(item)
+                          }
+                        }}
+                      >
+                        <span
+                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-7 w-7 flex-none flex-col items-center justify-center rounded-chip border`}
+                          style={tint}
+                        >
+                          <Icon name={iconForItem(item)} size={12} />
+                          <span className="df-item-ext font-mono text-[7.5px] font-semibold uppercase leading-none">{badgeForItem(item)}</span>
+                        </span>
+
+                        <div className="df-item-main flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="df-item-name truncate text-[12px] font-medium leading-tight text-ink" title={item.name}>
+                            {item.name}
+                          </span>
+                          <span className="df-item-meta flex items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-[10px] leading-none text-ink-3 tabular-nums">
+                            <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatFileSize(item.size, item.isDir)}</span>
+                          </span>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+
+                {selectedItem && (
+                  <aside
+                    className="df-preview-pane lg-glass-card flex min-w-0 flex-1 flex-col justify-between rounded-card p-3"
+                    aria-label="当前选中文件快速预览"
+                  >
+                    <div className="flex flex-col items-center gap-2 pt-1 text-center">
+                      <span
+                        className="inline-flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-[12px] border"
+                        style={badgeTintStyle(selectedItem)}
+                      >
+                        <Icon name={iconForItem(selectedItem)} size={20} />
+                        <span className="font-mono text-[8.5px] font-bold uppercase leading-none">
+                          {badgeForItem(selectedItem)}
+                        </span>
+                      </span>
+                      <div className="w-full min-w-0">
+                        <p
+                          className="m-0 line-clamp-2 break-all text-[12.5px] font-semibold leading-snug text-ink"
+                          title={selectedItem.name}
+                        >
+                          {selectedItem.name}
+                        </p>
+                        <p className="m-0 mt-1 font-mono text-[10.5px] text-ink-3 tabular-nums">
+                          {formatRelativeTime(selectedItem.modifiedMs) || '未知时间'} · {formatFileSize(selectedItem.size, selectedItem.isDir)}
+                        </p>
+                      </div>
+                      <div
+                        className="w-full truncate rounded-chip border border-[var(--line)] bg-[var(--well-bg)] px-2 py-1 font-mono text-[10px] text-ink-3"
+                        title={selectedItem.path}
+                      >
+                        ~/Desktop/{selectedItem.name}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <PressButton
+                        pressPose={actionTapPose}
+                        type="button"
+                        className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-chip border border-transparent text-[12px] font-semibold transition-opacity hover:opacity-90"
+                        style={{ background: 'var(--tint-sky)', color: '#09090b' }}
+                        onClick={() => void (selectedItem.isDir ? openWithSystem(selectedItem) : openPreview(selectedItem))}
+                      >
+                        <Icon name={selectedItem.isDir ? 'folder' : 'eye'} size={13} />
+                        <span>{selectedItem.isDir ? '打开文件夹' : '快速预览'}</span>
+                      </PressButton>
+                      <div className="flex items-center gap-1.5">
+                        {isHtmlDesktopFile(selectedItem) && (
+                          <PressButton
+                            pressPose={actionTapPose}
+                            type="button"
+                            className="lg-glass-chip inline-flex h-[26px] flex-1 items-center justify-center gap-1 rounded-chip text-[11px] font-medium text-ink-2 transition-colors hover:text-ink"
+                            title="用默认浏览器打开"
+                            onClick={() => void openHtmlInBrowser(selectedItem)}
+                          >
+                            <Icon name="globe" size={12} />
+                            <span>浏览器</span>
+                          </PressButton>
+                        )}
+                        <PressButton
+                          pressPose={actionTapPose}
+                          type="button"
+                          className="lg-glass-chip inline-flex h-[26px] flex-1 items-center justify-center gap-1 rounded-chip text-[11px] font-medium text-ink-2 transition-colors hover:text-ink"
+                          title={selectedItem.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
+                          onClick={() => void openWithSystem(selectedItem)}
+                        >
+                          <Icon name="external" size={12} />
+                          <span>打开</span>
+                        </PressButton>
+                        <PressButton
+                          pressPose={actionTapPose}
+                          type="button"
+                          className="lg-glass-chip inline-flex h-[26px] flex-1 items-center justify-center gap-1 rounded-chip text-[11px] font-medium text-ink-2 transition-colors hover:text-ink"
+                          title="定位所在文件夹"
+                          onClick={() => void revealInExplorer(selectedItem)}
+                        >
+                          <Icon name="folder" size={12} />
+                          <span>定位</span>
+                        </PressButton>
+                      </div>
+                    </div>
+                  </aside>
+                )}
+              </div>
+            )}
             <PagedStrip
               page={filesPager.page}
               totalPages={filesPager.totalPages}

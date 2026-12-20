@@ -2,10 +2,8 @@
  * 文件中转站多格式快速预览（Quick Look）纯逻辑与浏览器实文件解析模块。
  *
  * 设计约束：
- * - 格式识别、CSV 解析、HTML 安全清洗、轻量 Markdown 渲染、体积格式化均为零 DOM 依赖纯函数，
- *   可直接在 scripts/verify-state.mjs 中进行单元测试；
- * - 浏览器预览模式支持直接拖入或选择本机真实 PDF / Excel / CSV / Word (.docx) / 图片 / 文本 / 音视频文件，
- *   按需懒加载 mammoth 与 xlsx，不影响灵动岛首屏加载性能。
+ * - 格式识别、CSV 解析、HTML 安全清洗、轻量 Markdown 渲染、体积格式化均为纯函数；
+ * - 桌面端 Excel 解析由 Rust 后端 calamine 承担，前端仅按需懒加载 mammoth 渲染 docx 文档。
  */
 
 export type FilePreviewKind =
@@ -227,15 +225,15 @@ export function buildLayoutPaneIds(
   return result
 }
 
-/** 读取持久化的预览内容独立深浅色偏好（默认清爽纸感浅色）。 */
+/** 读取持久化的预览内容独立深浅色偏好（默认与整套深色玻璃主题融合，仍支持一键切浅色阅读）。 */
 export function readStoredReaderTheme(): QuickLookReaderTheme {
   try {
     const saved = globalThis.localStorage?.getItem(QL_READER_THEME_STORAGE_KEY)
     if (saved === 'dark' || saved === 'light') return saved
   } catch {
-    // 无本地存储环境静默回退默认浅色
+    // 无本地存储环境静默回退默认深色
   }
-  return 'light'
+  return 'dark'
 }
 
 /** 持久化预览内容独立深浅色偏好。 */
@@ -330,14 +328,147 @@ export function parseCsvText(
   }
 }
 
-/** 清洗 mammoth 生成的 HTML，彻底移除 script/iframe/object/事件属性与危险协议，确保阅读模式零脚本执行风险。 */
+const DOCX_DROP_SUBTREE_TAGS = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'form',
+  'input',
+  'button',
+  'textarea',
+  'select',
+  'svg',
+  'math',
+  'template',
+  'link',
+  'meta',
+  'base',
+  'noscript'
+])
+
+const DOCX_ALLOWED_TAGS = new Set([
+  'p',
+  'br',
+  'div',
+  'span',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'del',
+  'sub',
+  'sup',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'pre',
+  'code',
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'th',
+  'td',
+  'a',
+  'img',
+  'hr',
+  'caption',
+  'colgroup',
+  'col'
+])
+
+/** 基于 DOMParser 白名单清洗 mammoth 生成的 HTML，阻断事件属性、危险标签与协议绕过。 */
 export function sanitizeDocxHtml(rawHtml: string): string {
-  let html = String(rawHtml ?? '')
-  html = html.replace(/<\s*(script|style|iframe|object|embed|form|link|meta)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-  html = html.replace(/<\s*(script|style|iframe|object|embed|form|link|meta)[^>]*\/?\s*>/gi, '')
-  html = html.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-  html = html.replace(/\s+(href|src)\s*=\s*(["'])\s*javascript:[\s\S]*?\2/gi, ' $1="#"')
-  return html.trim()
+  const input = String(rawHtml ?? '')
+  if (!input.trim()) return ''
+  if (typeof DOMParser === 'undefined') {
+    return escapeHtml(input)
+  }
+
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(input, 'text/html')
+
+  const sanitizeNode = (node: Node): Node | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return document.createTextNode(node.textContent ?? '')
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return null
+    }
+    const el = node as Element
+    const tag = el.tagName.toLowerCase()
+    if (DOCX_DROP_SUBTREE_TAGS.has(tag)) {
+      return null
+    }
+
+    const fragment = document.createDocumentFragment()
+    for (const child of Array.from(el.childNodes)) {
+      const cleaned = sanitizeNode(child)
+      if (cleaned) fragment.appendChild(cleaned)
+    }
+
+    if (!DOCX_ALLOWED_TAGS.has(tag)) {
+      return fragment
+    }
+
+    const safeEl = document.createElement(tag)
+    if (tag === 'a') {
+      const rawHref = el.getAttribute('href') ?? ''
+      const compactHref = rawHref.replace(/[\u0000-\u0020]+/g, '')
+      if (/^https?:\/\//i.test(compactHref) || compactHref.startsWith('#')) {
+        safeEl.setAttribute('href', compactHref)
+        safeEl.setAttribute('target', '_blank')
+        safeEl.setAttribute('rel', 'noopener noreferrer')
+      }
+    } else if (tag === 'img') {
+      const rawSrc = (el.getAttribute('src') ?? '').trim()
+      if (/^data:image\/(png|jpe?g|gif|webp|bmp);base64,/i.test(rawSrc)) {
+        safeEl.setAttribute('src', rawSrc)
+      }
+      const alt = el.getAttribute('alt')
+      if (alt !== null) safeEl.setAttribute('alt', alt)
+      for (const dim of ['width', 'height'] as const) {
+        const val = el.getAttribute(dim)
+        if (val && /^\d+$/.test(val.trim())) {
+          safeEl.setAttribute(dim, val.trim())
+        }
+      }
+    } else if (tag === 'th' || tag === 'td') {
+      for (const spanAttr of ['colspan', 'rowspan'] as const) {
+        const val = el.getAttribute(spanAttr)
+        if (val && /^\d+$/.test(val.trim())) {
+          safeEl.setAttribute(spanAttr, val.trim())
+        }
+      }
+    } else if (tag === 'ol') {
+      const start = el.getAttribute('start')
+      if (start && /^\d+$/.test(start.trim())) {
+        safeEl.setAttribute('start', start.trim())
+      }
+    }
+
+    safeEl.appendChild(fragment)
+    return safeEl
+  }
+
+  const container = document.createElement('div')
+  for (const child of Array.from(doc.body.childNodes)) {
+    const cleaned = sanitizeNode(child)
+    if (cleaned) container.appendChild(cleaned)
+  }
+  return container.innerHTML.trim()
 }
 
 function escapeHtml(text: string): string {
@@ -346,9 +477,10 @@ function escapeHtml(text: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
-/** 轻量安全的 Markdown 阅读渲染器（仅用于 Quick Look 文本预览的阅读/源码切换）。 */
+/** 轻量安全的 Markdown 阅读渲染器（仅用于 Quick Look 文本预览与快问回答）。 */
 export function renderSimpleMarkdownHtml(markdown: string): string {
   const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n')
   const out: string[] = []
@@ -364,12 +496,20 @@ export function renderSimpleMarkdownHtml(markdown: string): string {
   }
 
   const inline = (line: string): string => {
+    const tokens: string[] = []
+    const stash = (html: string) => {
+      const idx = tokens.push(html) - 1
+      return `\u0000T${idx}\u0000`
+    }
     let s = escapeHtml(line)
-    s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
+    // 先提取行内代码与链接占位符，避免后续加粗/斜体正则破坏 URL 或代码内容。
+    s = s.replace(/`([^`]+)`/g, (_m, code) => stash(`<code>${code}</code>`))
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, label, url) =>
+      stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+    )
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>')
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-    return s
+    return s.replace(/\u0000T(\d+)\u0000/g, (_m, idx) => tokens[Number(idx)] ?? '')
   }
 
   for (const rawLine of lines) {
@@ -457,120 +597,4 @@ export async function convertDocxBufferToHtml(arrayBuffer: ArrayBuffer): Promise
   }
   const result = await converter({ arrayBuffer })
   return sanitizeDocxHtml(result.value || '')
-}
-
-/** 解析浏览器端真实拖入或选择的本地 File 对象，生成与桌面端完全一致的 FilePreview 结构。 */
-export async function createBrowserFilePreview(file: File): Promise<{ preview: FilePreview; objectUrl?: string }> {
-  const detected = detectPreviewCategory(file.name, false)
-  const base: FilePreview = {
-    kind: detected.kind,
-    size: file.size,
-    modifiedMs: file.lastModified || Date.now(),
-    extension: detected.badge,
-    mime: detected.mime,
-    text: null,
-    dataUri: null,
-    html: null,
-    sheets: null,
-    truncated: false,
-    notice: null
-  }
-
-  if (detected.kind === 'image' || detected.kind === 'pdf' || detected.kind === 'audio' || detected.kind === 'video') {
-    const objectUrl = URL.createObjectURL(file)
-    return {
-      preview: { ...base, dataUri: objectUrl },
-      objectUrl
-    }
-  }
-
-  if (detected.kind === 'spreadsheet') {
-    if (detected.ext === 'csv') {
-      const slice = file.slice(0, 2 * 1024 * 1024)
-      const text = await slice.text()
-      const sheetName = file.name.replace(/\.[^.]+$/, '') || 'Sheet1'
-      const sheet = parseCsvText(text, sheetName)
-      if (file.size > 2 * 1024 * 1024) sheet.truncated = true
-      return {
-        preview: {
-          ...base,
-          text: file.size <= 2 * 1024 * 1024 ? text : null,
-          sheets: [sheet],
-          truncated: sheet.truncated,
-          notice: sheet.truncated ? `仅预览前 ${MAX_PREVIEW_SHEET_ROWS} 行 × ${MAX_PREVIEW_SHEET_COLS} 列` : null
-        }
-      }
-    }
-    const XLSX = await import('xlsx')
-    const buffer = await file.arrayBuffer()
-    const workbook = XLSX.read(buffer, { type: 'array' })
-    const sheetNames = workbook.SheetNames.slice(0, 16)
-    const sheets: SheetPreview[] = []
-    let anyTruncated = workbook.SheetNames.length > 16
-    for (const name of sheetNames) {
-      const ws = workbook.Sheets[name]
-      if (!ws) continue
-      const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', raw: false })
-      const totalRows = matrix.length
-      let totalCols = 0
-      for (const r of matrix) {
-        if (Array.isArray(r) && r.length > totalCols) totalCols = r.length
-      }
-      const truncated = totalRows > MAX_PREVIEW_SHEET_ROWS || totalCols > MAX_PREVIEW_SHEET_COLS
-      if (truncated) anyTruncated = true
-      const rows = matrix.slice(0, MAX_PREVIEW_SHEET_ROWS).map(r =>
-        Array.isArray(r) ? r.slice(0, MAX_PREVIEW_SHEET_COLS).map(cell => String(cell ?? '')) : []
-      )
-      sheets.push({ name, rows, totalRows, totalCols, truncated })
-    }
-    return {
-      preview: {
-        ...base,
-        sheets,
-        truncated: anyTruncated,
-        notice: anyTruncated ? `仅预览每表前 ${MAX_PREVIEW_SHEET_ROWS} 行 × ${MAX_PREVIEW_SHEET_COLS} 列` : null
-      }
-    }
-  }
-
-  if (detected.kind === 'docx') {
-    const buffer = await file.arrayBuffer()
-    const html = await convertDocxBufferToHtml(buffer)
-    return {
-      preview: {
-        ...base,
-        html,
-        notice: html ? null : '文档正文为空'
-      }
-    }
-  }
-
-  if (detected.kind === 'legacy-office') {
-    return {
-      preview: {
-        ...base,
-        notice: '暂不支持预览'
-      }
-    }
-  }
-
-  if (detected.kind === 'text') {
-    const truncated = file.size > MAX_PREVIEW_TEXT_BYTES
-    const text = await file.slice(0, MAX_PREVIEW_TEXT_BYTES).text()
-    return {
-      preview: {
-        ...base,
-        text,
-        truncated,
-        notice: truncated ? '仅预览前 64 KiB' : null
-      }
-    }
-  }
-
-  return {
-    preview: {
-      ...base,
-      notice: '暂不支持预览'
-    }
-  }
 }

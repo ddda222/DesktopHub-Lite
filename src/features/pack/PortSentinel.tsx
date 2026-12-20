@@ -53,7 +53,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
     () => filterListeningPorts(entries, devOnly, query),
     [entries, devOnly, query]
   )
-  const portPager = usePagedItems(filteredPorts, 3, `${devOnly}::${query}`)
+  const portPager = usePagedItems(filteredPorts, 6, `${devOnly}::${query}`)
 
   useEffect(() => {
     if (loading && !entries.length) {
@@ -211,7 +211,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
   }, [refreshPorts])
 
   return (
-    <section className="port-sentinel flex flex-col gap-2 min-w-0 text-ink" aria-label="本地端口哨兵">
+    <section className="port-sentinel flex flex-1 min-h-0 flex-col gap-2 min-w-0 text-ink" aria-label="本地端口哨兵">
       <LiquidSurface flat variant="card" className="sentinel-bar flex flex-wrap items-center gap-1.5 min-w-0 rounded-tile p-1.5">
         <div
           className="filter-pills lg-glass-chip flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
@@ -321,63 +321,69 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
           onWheel={portPager.onWheel}
         >
-          <ul className="port-list lg-glass-panel flex-1 min-h-0 list-none m-0 p-0 overflow-hidden rounded-card">
-            {portPager.pageItems.map((item) => {
+          <ul className="port-list flex-1 min-h-0 flex flex-col gap-1 list-none m-0 p-0 overflow-hidden">
+            {portPager.pageItems.map((item, idx) => {
             const address = formatListenAddress(item.addr, item.port)
+            const tintPalette = [
+              { color: 'var(--tint-cyan)', bg: 'var(--tint-cyan-weak)', border: 'var(--tint-cyan-border)' },
+              { color: 'var(--tint-emerald)', bg: 'var(--tint-emerald-weak)', border: 'var(--tint-emerald-border)' },
+              { color: 'var(--tint-sky)', bg: 'var(--tint-sky-weak)', border: 'var(--tint-sky-border)' },
+              { color: 'var(--tint-amber)', bg: 'var(--tint-amber-weak)', border: 'var(--tint-amber-border)' },
+              { color: 'var(--tint-coral)', bg: 'var(--tint-coral-weak)', border: 'var(--tint-coral-border)' },
+              { color: 'var(--tint-violet)', bg: 'var(--tint-violet-weak)', border: 'var(--tint-violet-border)' }
+            ]
+            const badgeTint = tintPalette[(item.port + idx) % tintPalette.length]
             return (
             <li
-              key={`${item.port}-${item.pid}`}
-              className={`port-row group flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-line last:border-b-0 transition-colors hover:bg-[var(--hover)]${
+              key={`${item.addr}-${item.port}-${item.pid}`}
+              className={`port-row lg-glass-card group flex items-center justify-between gap-2 px-2.5 h-[36px] rounded-tile transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
                 item.isDevLikely ? ' is-dev' : ''
               }${item.protected ? ' is-protected opacity-80' : ''}`}
             >
               <div
-                className="port-main flex-1 min-w-0 flex items-center gap-2.5"
-                title={item.commandLine || `${item.processName} (${address})`}
+                className="port-main flex-1 min-w-0 flex items-center gap-2"
+                title={item.commandLine ? `${item.processName} (${address})
+${item.commandLine}` : `${item.processName} (${address})`}
               >
                 <span
-                  className={`port-badge tnum flex-none inline-flex items-center justify-center min-w-[54px] h-6 px-1.5 rounded-chip font-mono text-xs font-semibold tabular-nums ${
-                    item.isDevLikely
-                      ? 'is-dev bg-[var(--glass-chip-bg)] text-ink ring-1 ring-inset ring-[var(--glass-chip-border)]'
-                      : 'bg-[var(--glass-chip-bg)] text-ink-2 ring-1 ring-inset ring-[var(--glass-chip-border)]'
-                  }`}
+                  className="w-1.5 h-1.5 rounded-full flex-none"
+                  style={{
+                    background: item.protected ? 'var(--tint-amber)' : 'var(--tint-emerald)',
+                    boxShadow: item.protected ? 'none' : '0 0 6px rgba(52, 211, 153, 0.65)'
+                  }}
+                  aria-hidden="true"
+                />
+                <span
+                  className="port-badge tnum flex-none inline-flex items-center justify-center min-w-[52px] h-5 px-1.5 rounded-[5px] font-mono text-[11px] font-semibold tabular-nums"
+                  style={{
+                    color: badgeTint.color,
+                    background: badgeTint.bg,
+                    border: `1px solid ${badgeTint.border}`
+                  }}
                 >
                   :{item.port}
                 </span>
-                <div className="proc-info flex-1 min-w-0 flex flex-col gap-0.5">
-                  <div className="proc-top flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
-                    <strong className="proc-name min-w-0 text-sm font-semibold text-ink truncate" title={item.processName}>
-                      {item.processName}
-                    </strong>
-                    <span className="proc-meta tnum flex-none text-xs font-mono text-ink-2 tabular-nums">
-                      PID {item.pid}
-                    </span>
-                    <span className="proc-meta tnum flex-none text-xs font-mono text-ink-2 tabular-nums">
-                      {formatMemoryMb(item.memoryMb)}
-                    </span>
-                    {item.protected ? (
-                      <span
-                        className="prot-tag flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-medium"
-                        title="受保护"
-                      >
-                        系统
-                      </span>
-                    ) : item.requiresElevation ? (
-                      <span
-                        className="prot-tag is-admin flex-none px-1.5 py-0.5 rounded bg-warning-weak text-warning text-2xs font-medium"
-                        title="需管理员授权"
-                      >
-                        需授权
-                      </span>
-                    ) : null}
-                  </div>
-                  <p
-                    className="proc-cmd m-0 text-xs font-mono text-ink-2 truncate"
-                    title={item.commandLine || address}
+                <strong className="proc-name min-w-0 flex-1 text-xs font-medium text-ink truncate" title={item.processName}>
+                  {item.processName}
+                </strong>
+                <span className="proc-meta tnum flex-none text-[10.5px] font-mono text-ink-3 tabular-nums">
+                  PID {item.pid} · {formatMemoryMb(item.memoryMb)}
+                </span>
+                {item.protected ? (
+                  <span
+                    className="prot-tag flex-none px-1.5 py-px rounded bg-[var(--glass-chip-bg)] text-ink-3 text-[10px] font-medium"
+                    title="受保护"
                   >
-                    {item.commandLine || address}
-                  </p>
-                </div>
+                    系统
+                  </span>
+                ) : item.requiresElevation ? (
+                  <span
+                    className="prot-tag is-admin flex-none px-1.5 py-px rounded bg-warning-weak text-warning text-[10px] font-medium"
+                    title="需管理员授权"
+                  >
+                    授权
+                  </span>
+                ) : null}
               </div>
 
               <div className="port-ops flex-none inline-flex items-center gap-1">

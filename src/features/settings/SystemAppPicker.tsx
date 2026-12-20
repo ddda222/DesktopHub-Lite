@@ -45,17 +45,21 @@ export function SystemAppPicker({
     [selected, existing]
   )
 
+  const disposedRef = useRef(false)
+
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
       const found = await invokeHost<SystemApp[]>('list_system_apps')
+      if (disposedRef.current) return
       setApps([...found].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
       setSelected([])
     } catch (e) {
+      if (disposedRef.current) return
       setError(String(e))
     } finally {
-      setLoading(false)
+      if (!disposedRef.current) setLoading(false)
     }
   }, [])
 
@@ -84,8 +88,12 @@ export function SystemAppPicker({
   }
 
   useEffect(() => {
+    disposedRef.current = false
     searchInputRef.current?.focus({ preventScroll: true })
     void load()
+    return () => {
+      disposedRef.current = true
+    }
   }, [load])
 
   return (
@@ -119,7 +127,7 @@ export function SystemAppPicker({
           正在读取 Windows 应用列表…
         </p>
       ) : error ? (
-        <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="alert">
+        <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
           {error}{' '}
           <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void load()}>
             刷新列表

@@ -3,12 +3,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react'
-import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
+import { LogicalSize } from '@tauri-apps/api/dpi'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import Icon from '@/components/Icon'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
+import { useHubStore } from '@/store'
 import {
   PIN_FRAME_PADDING,
   PIN_MAX_ZOOM,
@@ -67,8 +68,15 @@ export function PinImageWindow() {
 
   const zoomRef = useRef(100)
   const naturalRef = useRef({ w: 0, h: 0 })
+  const dataUriRef = useRef(dataUri)
   const resizingRef = useRef(false)
+  const resizeUnlockTimerRef = useRef<number | null>(null)
+  const anchorCenterRef = useRef<{ cx: number; cy: number; scale: number } | null>(null)
+  const pendingZoomRef = useRef<{ target: number; keepCenter: boolean } | null>(null)
+  const zoomLoopRunningRef = useRef(false)
+  const zoomRafRef = useRef(0)
   const copyTimerRef = useRef<number | null>(null)
+  dataUriRef.current = dataUri
 
   const showNotice = useCallback((msg: string) => {
     setCopyFeedback(msg)
@@ -93,35 +101,88 @@ export function PinImageWindow() {
 
     const targetSize = computePinWindowSize(w, h, clamped)
     resizingRef.current = true
+    if (resizeUnlockTimerRef.current !== null) {
+      window.clearTimeout(resizeUnlockTimerRef.current)
+      resizeUnlockTimerRef.current = null
+    }
     try {
       const win = getCurrentWindow()
       if (keepCenter) {
-        const [outerPos, outerSize, scale] = await Promise.all([
-          win.outerPosition(),
-          win.outerSize(),
-          win.scaleFactor(),
-        ])
-        const nextPhysW = Math.round(targetSize.width * scale)
-        const nextPhysH = Math.round(targetSize.height * scale)
-        const dx = Math.round((outerSize.width - nextPhysW) / 2)
-        const dy = Math.round((outerSize.height - nextPhysH) / 2)
-        await win.setSize(new LogicalSize(targetSize.width, targetSize.height))
-        await win.setPosition(new PhysicalPosition(outerPos.x + dx, outerPos.y + dy))
+        // 连续滚轮期间复用首帧物理中心，避免异步读取陈旧 outerPosition/outerSize 造成回缩凹口
+        let anchor = anchorCenterRef.current
+        if (!anchor) {
+          const [outerPos, outerSize, scale] = await Promise.all([
+            win.outerPosition(),
+            win.outerSize(),
+            win.scaleFactor(),
+          ])
+          anchor = {
+            cx: outerPos.x + outerSize.width / 2,
+            cy: outerPos.y + outerSize.height / 2,
+            scale: scale > 0 ? scale : 1,
+          }
+          anchorCenterRef.current = anchor
+        }
+        const nextPhysW = Math.round(targetSize.width * anchor.scale)
+        const nextPhysH = Math.round(targetSize.height * anchor.scale)
+        const nextX = Math.round(anchor.cx - nextPhysW / 2)
+        const nextY = Math.round(anchor.cy - nextPhysH / 2)
+        // 单次原子 Win32 SetWindowPos 更新尺寸与位置，消除黑角撕裂
+        await invokeHost('set_pin_window_bounds', {
+          x: nextX,
+          y: nextY,
+          width: nextPhysW,
+          height: nextPhysH,
+        })
       } else {
         await win.setSize(new LogicalSize(targetSize.width, targetSize.height))
       }
     } catch {
-      // ignore resize errors
-    } finally {
-      window.setTimeout(() => {
-        resizingRef.current = false
-      }, 60)
+      // 忽略偶发尺寸更新错误
     }
   }, [])
 
-  const handleResetOneToOne = useCallback(() => {
-    void applyWindowZoom(100, true)
+  const flushZoomQueue = useCallback(async () => {
+    if (zoomLoopRunningRef.current) return
+    zoomLoopRunningRef.current = true
+    try {
+      while (pendingZoomRef.current) {
+        const req = pendingZoomRef.current
+        pendingZoomRef.current = null
+        await applyWindowZoom(req.target, req.keepCenter)
+      }
+    } finally {
+      zoomLoopRunningRef.current = false
+      if (resizeUnlockTimerRef.current !== null) {
+        window.clearTimeout(resizeUnlockTimerRef.current)
+      }
+      // 队列全部落地后再防抖解锁并释放中心锚点，防止滞后 onResized 倒写缩放比例
+      resizeUnlockTimerRef.current = window.setTimeout(() => {
+        resizeUnlockTimerRef.current = null
+        resizingRef.current = false
+        anchorCenterRef.current = null
+      }, 180)
+    }
   }, [applyWindowZoom])
+
+  const scheduleWindowZoom = useCallback(
+    (targetZoom: number, keepCenter: boolean) => {
+      const clamped = clampPinZoom(targetZoom)
+      zoomRef.current = clamped
+      setZoomPercent(clamped)
+      pendingZoomRef.current = { target: clamped, keepCenter }
+      if (zoomRafRef.current) return
+      zoomRafRef.current = requestAnimationFrame(() => {
+        zoomRafRef.current = 0
+        void flushZoomQueue()
+      })
+    },
+    [flushZoomQueue],
+  )
+
+  const handleResetOneToOne = useCallback(() => {
+    scheduleWindowZoom(100, true)
+  }, [scheduleWindowZoom])
 
   const handleCycleOpacity = useCallback(() => {
     setOpacity((prev) => cyclePinOpacity(prev))
@@ -138,12 +199,13 @@ export function PinImageWindow() {
   }, [alwaysOnTop])
 
   const handleCopy = useCallback(async () => {
-    if (!dataUri) return
+    const uri = dataUriRef.current
+    if (!uri) return
     try {
       await invokeHost('copy_pin_image')
       showNotice('已复制图片')
     } catch {
-      const pngBase64 = await renderDataUriToPngBase64(dataUri)
+      const pngBase64 = await renderDataUriToPngBase64(uri)
       if (!pngBase64) {
         showNotice('复制失败')
         return
@@ -155,7 +217,7 @@ export function PinImageWindow() {
         showNotice('复制失败')
       }
     }
-  }, [dataUri, showNotice])
+  }, [showNotice])
 
   const handleClose = useCallback(async () => {
     try {
@@ -176,46 +238,66 @@ export function PinImageWindow() {
     (e: ReactWheelEvent<HTMLDivElement>) => {
       e.preventDefault()
       if (!naturalRef.current.w || !naturalRef.current.h) return
-      const direction = e.deltaY < 0 ? 1 : -1
-      const targetZoom = nextPinZoom(zoomRef.current, direction)
+      const targetZoom = nextPinZoom(zoomRef.current, e.deltaY)
       if (targetZoom === zoomRef.current) return
-      void applyWindowZoom(targetZoom, true)
+      scheduleWindowZoom(targetZoom, true)
     },
-    [applyWindowZoom],
+    [scheduleWindowZoom],
   )
 
+  const syncGlobalFromUiRef = useRef(privacy.syncGlobalFromUi)
+  const refreshPrivacyRef = useRef(privacy.refreshPrivacy)
+  const handleCloseRef = useRef(handleClose)
+  const handleCopyRef = useRef(handleCopy)
+  const handleResetOneToOneRef = useRef(handleResetOneToOne)
+  syncGlobalFromUiRef.current = privacy.syncGlobalFromUi
+  refreshPrivacyRef.current = privacy.refreshPrivacy
+  handleCloseRef.current = handleClose
+  handleCopyRef.current = handleCopy
+  handleResetOneToOneRef.current = handleResetOneToOne
+
   useEffect(() => {
-    document.documentElement.dataset.theme = 'light'
+    document.documentElement.dataset.theme = 'dark'
     let active = true
     let offUi: (() => void) | null = null
     let offResized: (() => void) | null = null
 
+    const syncReducedMotion = (reduced: boolean) => {
+      useHubStore.setState((prev) =>
+        prev.ui.islandReducedMotion === reduced
+          ? prev
+          : { ui: { ...prev.ui, islandReducedMotion: reduced } },
+      )
+    }
+
     void readUiState().then((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = 'light'
-      privacy.syncGlobalFromUi(ui)
+      document.documentElement.dataset.theme = 'dark'
+      syncGlobalFromUiRef.current(ui)
+      syncReducedMotion(Boolean(ui.islandReducedMotion))
     })
 
     void onUiState((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = 'light'
-      privacy.syncGlobalFromUi(ui)
+      document.documentElement.dataset.theme = 'dark'
+      syncGlobalFromUiRef.current(ui)
+      syncReducedMotion(Boolean(ui.islandReducedMotion))
     }).then((unsub) => {
       if (!active) unsub()
       else offUi = unsub
     })
 
-    void privacy.refreshPrivacy()
+    void refreshPrivacyRef.current()
 
     const win = getCurrentWindow()
     void win
       .onResized(({ payload }) => {
-        if (resizingRef.current) return
+        if (resizingRef.current || zoomLoopRunningRef.current || pendingZoomRef.current !== null) return
         const { w } = naturalRef.current
         if (!w) return
         void win.scaleFactor().then((scale) => {
           const logicalW = payload.width / (scale || 1)
-          const usableW = Math.max(24, logicalW - PIN_FRAME_PADDING * 2)
+          const usableW = Math.max(24, logicalW - PIN_FRAME_PADDING)
           const derived = clampPinZoom((usableW / w) * 100)
           zoomRef.current = derived
           setZoomPercent(derived)
@@ -229,32 +311,38 @@ export function PinImageWindow() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        void handleClose()
+        void handleCloseRef.current()
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
         e.preventDefault()
-        void handleCopy()
+        void handleCopyRef.current()
       } else if (e.key === '1' || e.key === '0') {
         e.preventDefault()
-        handleResetOneToOne()
+        handleResetOneToOneRef.current()
       }
     }
     window.addEventListener('keydown', onKeyDown)
 
-    void invokeHost<PinImageContent>('get_pin_image_content')
-      .then((content) => {
+    void Promise.all([
+      invokeHost<PinImageContent>('get_pin_image_content'),
+      win.scaleFactor().catch(() => 1),
+    ])
+      .then(([content, rawScale]) => {
         if (!active) return
         if (!content?.dataUri) {
           setErrorText('未找到贴图内容')
           setLoading(false)
           return
         }
+        const scale = rawScale > 0 ? rawScale : 1
         setDataUri(content.dataUri)
         setImageName(content.name || '贴图')
         if (content.width && content.height) {
-          naturalRef.current = { w: content.width, h: content.height }
+          const logicalW = Math.max(1, content.width / scale)
+          const logicalH = Math.max(1, content.height / scale)
+          naturalRef.current = { w: logicalW, h: logicalH }
           setNaturalWidth(content.width)
           setNaturalHeight(content.height)
-          const initZoom = computeInitialPinZoomPercent(window.innerWidth, window.innerHeight, content.width, content.height)
+          const initZoom = computeInitialPinZoomPercent(window.innerWidth, window.innerHeight, logicalW, logicalH)
           zoomRef.current = initZoom
           setZoomPercent(initZoom)
         }
@@ -271,11 +359,19 @@ export function PinImageWindow() {
       window.removeEventListener('keydown', onKeyDown)
       offUi?.()
       offResized?.()
+      if (zoomRafRef.current) {
+        cancelAnimationFrame(zoomRafRef.current)
+        zoomRafRef.current = 0
+      }
+      if (resizeUnlockTimerRef.current !== null) {
+        window.clearTimeout(resizeUnlockTimerRef.current)
+        resizeUnlockTimerRef.current = null
+      }
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current)
       }
     }
-  }, [handleClose, handleCopy, handleResetOneToOne, privacy])
+  }, [])
 
   const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget
@@ -311,6 +407,7 @@ export function PinImageWindow() {
         ) : (
           <img
             className="pin-image w-full h-full object-contain block pointer-events-none"
+            style={{ imageRendering: 'auto' }}
             src={dataUri}
             alt={imageName}
             draggable={false}
@@ -319,7 +416,7 @@ export function PinImageWindow() {
         )}
 
         <div
-          className={`pin-toolbar lg-glass-chip absolute top-2 right-2 inline-flex items-center gap-1 p-1 rounded-full transition-[opacity,transform] duration-[160ms] ease-out ${
+          className={`pin-toolbar lg-glass-chip absolute top-2 right-2 max-w-[calc(100%-16px)] inline-flex items-center gap-1 p-1 rounded-full transition-[opacity,transform] duration-[160ms] ease-out ${
             hovered ? 'is-visible opacity-100 pointer-events-auto translate-y-0' : 'opacity-0 pointer-events-none -translate-y-1'
           }`}
         >

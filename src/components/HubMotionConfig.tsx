@@ -15,7 +15,8 @@ export function HubMotionConfig({ children }: HubMotionConfigProps) {
   const reduced = useReducedMotion()
 
   useEffect(() => {
-    gsap.globalTimeline.timeScale(reduced ? 100 : 1)
+    // 禁止通过 globalTimeline.timeScale(100) 加速无限循环动画，仅同步 DOM 标记由各组件收敛。
+    gsap.globalTimeline.timeScale(1)
     document.documentElement.dataset.reducedMotion = reduced ? '1' : '0'
   }, [reduced])
 

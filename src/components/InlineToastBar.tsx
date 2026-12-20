@@ -9,7 +9,7 @@
 import Icon from '@/components/Icon'
 import GsapPresence from '@/components/GsapPresence'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
-import { useActiveMotionPreset, useHubStore } from '@/store'
+import { useActiveMotionPreset, useReducedMotion } from '@/store'
 import type { Toast } from '@/lib/desktop/types'
 import './components.css'
 
@@ -26,11 +26,11 @@ export function InlineToastBar({
   fixed = false,
   className
 }: InlineToastBarProps) {
-  const reduced = useHubStore((s) => s.ui.islandReducedMotion)
+  const reduced = useReducedMotion()
   const motionPreset = useActiveMotionPreset()
 
   const stackClass = [
-    'inline-toast-stack left-1/2 -translate-x-1/2 z-[42] pointer-events-none',
+    'inline-toast-stack left-1/2 -translate-x-1/2 z-[70] pointer-events-none',
     fixed ? 'is-fixed fixed bottom-4' : 'absolute',
     compact
       ? 'is-compact bottom-5 max-w-[calc(100%-24px)]'

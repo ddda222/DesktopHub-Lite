@@ -140,7 +140,9 @@ function GsapPresenceGroup({
 }: GsapPresenceProps) {
   const incoming = show === false ? [] : collectKeyedElements(children)
   const nodeMapRef = useRef<Map<string, HTMLDivElement>>(new Map())
+  const animatingRef = useRef<Map<string, 'entering' | 'exiting'>>(new Map())
   const mountedOnceRef = useRef(false)
+  const unmountedRef = useRef(false)
 
   const [entries, setEntries] = useState<GroupEntry[]>(() =>
     incoming.map((el, idx) => ({
@@ -182,7 +184,7 @@ function GsapPresenceGroup({
       return next
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [children])
+  }, [children, show])
 
   useLayoutEffect(() => {
     const isInitialMount = !mountedOnceRef.current
@@ -193,13 +195,18 @@ function GsapPresenceGroup({
       if (!el) continue
 
       if (entry.status === 'entering') {
+        if (animatingRef.current.get(entry.key) === 'entering') continue
         if (isInitialMount && !appear) {
+          animatingRef.current.delete(entry.key)
           setEntries((prev) =>
             prev.map((item) => (item.key === entry.key ? { ...item, status: 'present' } : item))
           )
           continue
         }
+        animatingRef.current.set(entry.key, 'entering')
         runEnter(el, initial, animate, transition, () => {
+          animatingRef.current.delete(entry.key)
+          if (unmountedRef.current) return
           setEntries((prev) =>
             prev.map((item) =>
               item.key === entry.key && item.status === 'entering'
@@ -210,18 +217,28 @@ function GsapPresenceGroup({
           onAnimationComplete?.()
         })
       } else if (entry.status === 'exiting') {
+        if (animatingRef.current.get(entry.key) === 'exiting') continue
+        animatingRef.current.set(entry.key, 'exiting')
         runLeave(el, exit, transition, () => {
+          animatingRef.current.delete(entry.key)
+          if (unmountedRef.current) return
           setEntries((prev) => prev.filter((item) => item.key !== entry.key))
           onAfterLeave?.()
         })
+      } else {
+        animatingRef.current.delete(entry.key)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries])
 
   useEffect(() => {
+    unmountedRef.current = false
     const map = nodeMapRef.current
+    const animating = animatingRef.current
     return () => {
+      unmountedRef.current = true
+      animating.clear()
       map.forEach((node) => gsap.killTweensOf(node))
     }
   }, [])
@@ -235,16 +252,9 @@ function GsapPresenceGroup({
             if (node) nodeMapRef.current.set(entry.key, node)
             else nodeMapRef.current.delete(entry.key)
           }}
-          style={{ display: 'contents' }}
+          style={{ maxWidth: '100%' }}
         >
-          <div
-            ref={(inner) => {
-              if (inner) nodeMapRef.current.set(entry.key, inner)
-            }}
-            style={{ maxWidth: '100%' }}
-          >
-            {entry.element}
-          </div>
+          {entry.element}
         </div>
       ))}
     </Tag>
@@ -295,7 +305,9 @@ function GsapPresenceSingle({
   )
   const pendingRef = useRef(incoming)
   const hostRef = useRef<HTMLDivElement | null>(null)
+  const lastNodeRef = useRef<HTMLDivElement | null>(null)
   const mountedRef = useRef(false)
+  const unmountedRef = useRef(false)
 
   pendingRef.current = incoming
 
@@ -324,10 +336,12 @@ function GsapPresenceSingle({
 
   useLayoutEffect(() => {
     const el = hostRef.current
+    lastNodeRef.current = el
     if (!el) return
 
     if (phase === 'entering' && rendered.present) {
       runEnter(el, initial, animate, transition, () => {
+        if (unmountedRef.current) return
         setPhase('idle')
         onAnimationComplete?.()
       })
@@ -336,6 +350,7 @@ function GsapPresenceSingle({
 
     if (phase === 'exiting' && rendered.present) {
       runLeave(el, exit, transition, () => {
+        if (unmountedRef.current) return
         onAfterLeave?.()
         const next = pendingRef.current
         if (next.present) {
@@ -351,9 +366,10 @@ function GsapPresenceSingle({
   }, [phase, rendered.key, rendered.present])
 
   useEffect(() => {
-    const el = hostRef.current
+    unmountedRef.current = false
     return () => {
-      if (el) gsap.killTweensOf(el)
+      unmountedRef.current = true
+      if (lastNodeRef.current) gsap.killTweensOf(lastNodeRef.current)
     }
   }, [])
 

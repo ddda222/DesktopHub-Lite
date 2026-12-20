@@ -33,3 +33,7 @@ id_ed25519
 *.stg
 *.etl
 *.dmp
+
+# Python 字节码缓存
+__pycache__/
+*.pyc

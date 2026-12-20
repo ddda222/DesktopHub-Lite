@@ -32,19 +32,32 @@ import {
 } from '@/features/files/shelf'
 import { invokeHost, listenHost, onUiState, readUiState } from '@/lib/desktop/desktop'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
+import { useHubStore } from '@/store'
 import './windows.css'
 
 interface QuickLookInitialPayload {
   source?: QuickLookSource
-  itemId?: string | null
-  filePath?: string | null
+  targetId?: string | null
+  entries?: ShelfItem[]
+  undoCount?: number
   alwaysOnTop?: boolean
 }
 
-interface QuickLookSelectEvent {
-  source?: QuickLookSource
-  itemId?: string | null
-  filePath?: string | null
+type QuickLookSelectEvent =
+  | string
+  | {
+      source?: QuickLookSource
+      targetId?: string | null
+      itemId?: string | null
+      filePath?: string | null
+    }
+
+interface QuickLookFileSavedEvent {
+  id?: string
+  path?: string
+  itemId?: string
+  size?: number
+  modifiedMs?: number
 }
 
 interface PaneState {
@@ -77,7 +90,8 @@ function readStoredReaderTheme(): QuickLookReaderTheme {
   } catch {
     // ignore storage errors
   }
-  return 'light'
+  // 默认与整套深色玻璃主题融合，仍支持一键切换浅色阅读
+  return 'dark'
 }
 
 export function QuickLookWindow() {
@@ -103,6 +117,9 @@ export function QuickLookWindow() {
   const layoutRef = useRef<QuickLookLayout>(layout)
   const focusedPaneRef = useRef<number>(focusedPaneIndex)
   const entriesRef = useRef<ShelfItem[]>([])
+  const sourceRef = useRef<QuickLookSource>(source)
+  const paneDirtyMapRef = useRef<Record<number, boolean>>(paneDirtyMap)
+  const pendingGuardRef = useRef<PendingGuard | null>(pendingGuard)
   const loadSeqRef = useRef<Record<number, number>>({})
   const allowCloseRef = useRef(false)
 
@@ -115,6 +132,9 @@ export function QuickLookWindow() {
   layoutRef.current = layout
   focusedPaneRef.current = focusedPaneIndex
   entriesRef.current = activeEntries
+  sourceRef.current = source
+  paneDirtyMapRef.current = paneDirtyMap
+  pendingGuardRef.current = pendingGuard
 
   const privacy = useWindowCapturePrivacy()
 
@@ -213,12 +233,12 @@ export function QuickLookWindow() {
     const dirty: number[] = []
     panesRef.current.forEach((_, idx) => {
       const refDirty = viewerRefs.current[idx]?.hasDirtyChanges?.() ?? false
-      if (refDirty || paneDirtyMap[idx]) {
+      if (refDirty || paneDirtyMapRef.current[idx]) {
         dirty.push(idx)
       }
     })
     return dirty
-  }, [paneDirtyMap])
+  }, [])
 
   const requestLayoutChange = useCallback(
     (nextLayout: QuickLookLayout) => {
@@ -260,19 +280,31 @@ export function QuickLookWindow() {
       try {
         initial = await invokeHost<QuickLookInitialPayload | null>('quick_look_get_initial')
       } catch {
-        initial = await invokeHost<QuickLookInitialPayload | null>('quick_look_target').catch(
+        const fallbackTarget = await invokeHost<string | null>('quick_look_target').catch(
           () => null,
         )
+        initial = fallbackTarget ? { targetId: fallbackTarget } : null
       }
 
       const nextSource: QuickLookSource = initial?.source === 'desktop' ? 'desktop' : 'shelf'
+      sourceRef.current = nextSource
       setSource(nextSource)
       if (typeof initial?.alwaysOnTop === 'boolean') {
         setAlwaysOnTop(initial.alwaysOnTop)
       }
 
       let entries: ShelfItem[] = []
-      if (nextSource === 'desktop') {
+      if (Array.isArray(initial?.entries)) {
+        entries = initial.entries
+        if (nextSource === 'desktop') {
+          setDesktopEntries(entries)
+        } else {
+          hydrateShelfSnapshot({
+            entries,
+            undoCount: initial.undoCount ?? 0,
+          })
+        }
+      } else if (nextSource === 'desktop') {
         const files = await invokeHost<DesktopFileLike[]>('list_desktop_files')
         entries = desktopFilesToShelfItems(files ?? [])
         setDesktopEntries(entries)
@@ -283,12 +315,10 @@ export function QuickLookWindow() {
 
       entriesRef.current = entries
 
+      const targetId = initial?.targetId ?? null
       let initialItem: ShelfItem | undefined
-      if (initial?.itemId) {
-        initialItem = entries.find((e) => e.id === initial?.itemId)
-      }
-      if (!initialItem && initial?.filePath) {
-        initialItem = entries.find((e) => e.path === initial?.filePath)
+      if (targetId) {
+        initialItem = entries.find((e) => e.id === targetId || e.path === targetId)
       }
       if (!initialItem) {
         initialItem = entries[0]
@@ -443,8 +473,21 @@ export function QuickLookWindow() {
     void getCurrentWindow().startDragging()
   }, [])
 
+  const syncGlobalFromUiRef = useRef(privacy.syncGlobalFromUi)
+  const refreshPrivacyRef = useRef(privacy.refreshPrivacy)
+  const bootstrapQuickLookRef = useRef(bootstrapQuickLook)
+  const handleCloseRef = useRef(handleClose)
+  const getDirtyPaneIndicesRef = useRef(getDirtyPaneIndices)
+  const loadPaneRef = useRef(loadPane)
+  syncGlobalFromUiRef.current = privacy.syncGlobalFromUi
+  refreshPrivacyRef.current = privacy.refreshPrivacy
+  bootstrapQuickLookRef.current = bootstrapQuickLook
+  handleCloseRef.current = handleClose
+  getDirtyPaneIndicesRef.current = getDirtyPaneIndices
+  loadPaneRef.current = loadPane
+
   useEffect(() => {
-    document.documentElement.dataset.theme = 'light'
+    document.documentElement.dataset.theme = 'dark'
     let active = true
     const unsubs: Array<() => void> = []
 
@@ -455,42 +498,59 @@ export function QuickLookWindow() {
       })
     }
 
+    const syncReducedMotion = (reduced: boolean) => {
+      useHubStore.setState((prev) =>
+        prev.ui.islandReducedMotion === reduced
+          ? prev
+          : { ui: { ...prev.ui, islandReducedMotion: reduced } },
+      )
+    }
+
     void readUiState().then((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = 'light'
-      privacy.syncGlobalFromUi(ui)
+      document.documentElement.dataset.theme = 'dark'
+      syncGlobalFromUiRef.current(ui)
+      syncReducedMotion(Boolean(ui.islandReducedMotion))
     })
 
     addUnsub(
       onUiState((ui) => {
         if (!active) return
-        document.documentElement.dataset.theme = 'light'
-        privacy.syncGlobalFromUi(ui)
+        document.documentElement.dataset.theme = 'dark'
+        syncGlobalFromUiRef.current(ui)
+        syncReducedMotion(Boolean(ui.islandReducedMotion))
       }),
     )
 
-    void privacy.refreshPrivacy()
+    void refreshPrivacyRef.current()
 
     addUnsub(
-      listenHost<ShelfSnapshot>('file-shelf-changed', (snapshot) => {
+      listenHost<ShelfSnapshot | null>('file-shelf-changed', (snapshot) => {
         if (!active) return
-        hydrateShelfSnapshot(snapshot)
+        if (snapshot && Array.isArray(snapshot.entries)) {
+          hydrateShelfSnapshot(snapshot)
+        } else {
+          void refreshShelf()
+        }
       }),
     )
 
     addUnsub(
       listenHost<QuickLookSelectEvent>('quick-look-select', (payload) => {
         if (!active || !payload) return
-        if (payload.source && payload.source !== source) {
-          void bootstrapQuickLook()
+        if (typeof payload !== 'string' && payload.source && payload.source !== sourceRef.current) {
+          void bootstrapQuickLookRef.current()
           return
         }
         const list = entriesRef.current
         const target =
-          (payload.itemId ? list.find((e) => e.id === payload.itemId) : undefined) ??
-          (payload.filePath ? list.find((e) => e.path === payload.filePath) : undefined)
+          typeof payload === 'string'
+            ? list.find((e) => e.id === payload || e.path === payload)
+            : (payload.targetId ? list.find((e) => e.id === payload.targetId || e.path === payload.targetId) : undefined) ??
+              (payload.itemId ? list.find((e) => e.id === payload.itemId) : undefined) ??
+              (payload.filePath ? list.find((e) => e.path === payload.filePath) : undefined)
         if (!target) {
-          void bootstrapQuickLook()
+          void bootstrapQuickLookRef.current()
           return
         }
         const focusIdx = focusedPaneRef.current
@@ -503,16 +563,22 @@ export function QuickLookWindow() {
           })
           return
         }
-        void loadPane(focusIdx, target.id, list)
+        void loadPaneRef.current(focusIdx, target.id, list)
       }),
     )
 
     addUnsub(
-      listenHost<{ itemId?: string }>('quick-look-file-saved', (payload) => {
-        if (!active || !payload?.itemId) return
+      listenHost<QuickLookFileSavedEvent>('quick-look-file-saved', (payload) => {
+        if (!active || !payload) return
+        const savedId = payload.id ?? payload.itemId
+        const savedPath = payload.path
+        if (!savedId && !savedPath) return
         panesRef.current.forEach((pane, idx) => {
-          if (pane.itemId === payload.itemId && !viewerRefs.current[idx]?.hasDirtyChanges?.()) {
-            void loadPane(idx, pane.itemId)
+          const matched =
+            (savedId && pane.itemId === savedId) ||
+            (savedPath && entriesRef.current.find((e) => e.id === pane.itemId)?.path === savedPath)
+          if (matched && !viewerRefs.current[idx]?.hasDirtyChanges?.()) {
+            void loadPaneRef.current(idx, pane.itemId)
           }
         })
       }),
@@ -534,7 +600,7 @@ export function QuickLookWindow() {
     addUnsub(
       win.onCloseRequested((event) => {
         if (allowCloseRef.current) return
-        const dirtyIndices = getDirtyPaneIndices()
+        const dirtyIndices = getDirtyPaneIndicesRef.current()
         if (dirtyIndices.length > 0) {
           event.preventDefault()
           setPendingGuard({ kind: 'close', dirtyIndices })
@@ -544,22 +610,27 @@ export function QuickLookWindow() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (pendingGuardRef.current) {
+          e.preventDefault()
+          setPendingGuard(null)
+          return
+        }
         const focusedViewer = viewerRefs.current[focusedPaneRef.current]
         if (focusedViewer?.isEditing?.()) return
         e.preventDefault()
-        void handleClose()
+        void handleCloseRef.current()
       }
     }
     window.addEventListener('keydown', onKeyDown)
 
-    void bootstrapQuickLook()
+    void bootstrapQuickLookRef.current()
 
     return () => {
       active = false
       window.removeEventListener('keydown', onKeyDown)
       for (const u of unsubs) u()
     }
-  }, [bootstrapQuickLook, getDirtyPaneIndices, handleClose, loadPane, privacy, source])
+  }, [])
 
   const focusedEntry = useMemo(() => {
     const pane = panes[focusedPaneIndex] ?? panes[0]
@@ -611,7 +682,7 @@ export function QuickLookWindow() {
           variant="shell"
           className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-[18px] overflow-hidden"
         >
-        <header className="ql-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-[38px] pr-1 pl-3 border-x-0 border-t-0 border-b border-white/55 select-none">
+        <header className="ql-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-[38px] pr-1 pl-3 border-x-0 border-t-0 border-b border-line select-none">
           <div
             className="ql-chrome-drag flex items-center gap-2 flex-1 min-w-0 h-full cursor-default"
             onPointerDown={handleStartDrag}

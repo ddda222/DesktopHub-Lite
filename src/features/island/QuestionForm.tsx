@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, FormEvent } from 'react'
 import Icon from '@/components/Icon'
 import { useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
-import { useActiveMotionPreset, useHubStore } from '@/store'
+import { useActiveMotionPreset, useReducedMotion } from '@/store'
 import type { ApprovalCard, IslandQuestion, QuestionResponse } from './useApprovals'
 import './styles/island-subcomponents.css'
 
@@ -53,7 +53,7 @@ export default function QuestionForm({
   onSubmit,
   onDelegate
 }: QuestionFormProps) {
-  const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
+  const reducedMotion = useReducedMotion()
   const motionPreset = useActiveMotionPreset()
 
   // 父组件以请求 ID 作为 key；每张新卡从空白作答状态起步

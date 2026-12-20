@@ -197,6 +197,8 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
       const eqRunning =
         !reduced &&
+        cur.barWindowVisible &&
+        !document.hidden &&
         !cur.livingReceipt &&
         cur.livingState.showInlineAudioEqualizer &&
         cur.audioPlaying &&
@@ -696,10 +698,13 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     if (summary.busy) {
       if (!prevOrcaBusyRef.current) setOrcaElapsedSeconds(0)
       lastKnownOrcaCountRef.current = summary.count
-      if (!orcaStopwatchTimerRef.current) {
+      if (options.orcaQuickCardOpen && options.barWindowVisible && !orcaStopwatchTimerRef.current) {
         orcaStopwatchTimerRef.current = setInterval(() => {
           if (!disposedRef.current) setOrcaElapsedSeconds((prev) => prev + 1)
         }, 1000)
+      } else if ((!options.orcaQuickCardOpen || !options.barWindowVisible) && orcaStopwatchTimerRef.current) {
+        clearInterval(orcaStopwatchTimerRef.current)
+        orcaStopwatchTimerRef.current = undefined
       }
     } else {
       if (orcaStopwatchTimerRef.current) {
@@ -722,7 +727,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       setOrcaElapsedSeconds(0)
     }
     prevOrcaBusyRef.current = summary.busy
-  }, [options.orcaStatus, triggerOrcaDoneReceipt])
+  }, [options.orcaStatus, options.orcaQuickCardOpen, options.barWindowVisible, triggerOrcaDoneReceipt])
 
   useEffect(() => {
     if (options.expanded || options.tucked) {

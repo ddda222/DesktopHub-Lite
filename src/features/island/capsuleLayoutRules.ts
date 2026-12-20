@@ -74,6 +74,6 @@ export function estimateCapsuleBadgeWidth(badge: CapsuleBadgeMeasureLike): numbe
   }
   let textPx = 0
   for (const ch of badge.text) textPx += ch.charCodeAt(0) > 127 ? 11.5 : 6.8
-  // 单行横向外设微电槽额外包含 12px 水平微能量条，预留充足宽度防右侧裁切
-  return Math.ceil(textPx + (badge.peripheral ? 44 : 34))
+  // 外设电量胶囊：设备图标 + 语义圆点 + 百分比 + 胶囊内边距，预留充足宽度防右侧裁切
+  return Math.ceil(textPx + (badge.peripheral ? 48 : 34))
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 import './motion.css'
@@ -44,10 +44,10 @@ function isMotionReduced(reducedProp: boolean): boolean {
 }
 
 /**
- * 单浅色主题（Light）灵动岛外壳 SVG 皮肤：
+ * 灵动岛外壳 SVG 皮肤：
  * - floating 形态在运动期间交由 CSS 圆角图层承担，零重绘开销；
- * - notch 贴顶形态逐帧绘制单路径平滑肩部融合曲线（无接缝、顶边无描边）；
- * - 按需挂载单路径边缘呼吸/展开轻扫高光层（idle 态零渲染）。
+ * - notch 贴顶形态逐帧绘制单路径平滑肩部融合曲线（无接缝、顶边无描边、无亮白横线扫光）；
+ * - 仅在 working/question 态按需渲染柔和边缘呼吸提示。
  */
 export function LiquidSkin({
   width,
@@ -69,7 +69,6 @@ export function LiquidSkin({
   const svgRef = useRef<SVGSVGElement | null>(null)
   const breathRimRef = useRef<SVGPathElement | null>(null)
 
-  const [expandSweepActive, setExpandSweepActive] = useState(false)
   const [drawnSize, setDrawnSize] = useState(() => ({
     width: Math.max(4, width),
     height: Math.max(4, height)
@@ -77,34 +76,23 @@ export function LiquidSkin({
 
   const hasObservedRef = useRef(false)
   const unmountedRef = useRef(false)
-  const breathTimelineRef = useRef<gsap.core.Timeline | null>(null)
   const breathTweenRef = useRef<gsap.core.Tween | null>(null)
-  const prevShapeRef = useRef(shape)
   const stateRef = useRef({
     moving,
     suspendDuringMotion,
     shape,
     breathState,
-    reduced,
-    expandSweepActive
+    reduced
   })
   stateRef.current = {
     moving,
     suspendDuringMotion,
     shape,
     breathState,
-    reduced,
-    expandSweepActive
+    reduced
   }
 
-  const rawId = useId()
-  const safeId = useMemo(() => rawId.replace(/[^a-z0-9-]/gi, ''), [rawId])
-  const gradientId = `island-hem-${safeId}`
-  const glassRimId = `island-glass-rim-${safeId}`
-
   const killBreathAnimation = () => {
-    breathTimelineRef.current?.kill()
-    breathTimelineRef.current = null
     breathTweenRef.current?.kill()
     breathTweenRef.current = null
     const el = breathRimRef.current
@@ -121,58 +109,15 @@ export function LiquidSkin({
     const isQuestion = mode === 'question'
     breathTweenRef.current = gsap.fromTo(
       el,
-      { opacity: isQuestion ? 0.2 : 0.12 },
+      { opacity: isQuestion ? 0.16 : 0.1 },
       {
-        opacity: isQuestion ? 0.66 : 0.38,
+        opacity: isQuestion ? 0.52 : 0.3,
         duration: isQuestion ? 1.15 : 1.55,
         repeat: -1,
         yoyo: true,
         ease: 'sine.inOut'
       }
     )
-  }
-
-  const playExpandSweep = () => {
-    const el = breathRimRef.current
-    if (!el || isMotionReduced(stateRef.current.reduced) || stateRef.current.shape === 'line') {
-      setExpandSweepActive(false)
-      return
-    }
-    killBreathAnimation()
-    let totalLen = 360
-    try {
-      const measured = el.getTotalLength()
-      if (Number.isFinite(measured) && measured > 0) {
-        totalLen = Math.max(48, Math.round(measured))
-      }
-    } catch {
-      totalLen = 360
-    }
-    const dashLen = Math.max(24, Math.round(totalLen * 0.28))
-    gsap.set(el, {
-      strokeDasharray: `${dashLen} ${totalLen}`,
-      strokeDashoffset: dashLen,
-      opacity: 0
-    })
-    const tl = gsap.timeline({
-      onComplete: () => {
-        breathTimelineRef.current = null
-        setExpandSweepActive(false)
-        if (breathRimRef.current) {
-          gsap.set(breathRimRef.current, {
-            clearProps: 'strokeDasharray,strokeDashoffset,opacity,transform,willChange'
-          })
-        }
-        const cur = stateRef.current
-        if (!isMotionReduced(cur.reduced) && cur.shape !== 'line' && (cur.breathState === 'working' || cur.breathState === 'question')) {
-          startBreathLoop(cur.breathState)
-        }
-      }
-    })
-    tl.to(el, { opacity: 0.46, duration: 0.07, ease: 'power2.out' }, 0)
-      .to(el, { strokeDashoffset: -totalLen * 0.85, duration: 0.22, ease: 'power2.out' }, 0)
-      .to(el, { opacity: 0, duration: 0.11, ease: 'power2.in' }, 0.11)
-    breathTimelineRef.current = tl
   }
 
   // Fallback before ResizeObserver fires
@@ -225,44 +170,21 @@ export function LiquidSkin({
     }
   }, [])
 
-  // Handle shape transition sweep
-  useEffect(() => {
-    const prevShape = prevShapeRef.current
-    prevShapeRef.current = shape
-    if (shape === prevShape) return
-    if (shape === 'line' || isMotionReduced(reduced)) {
-      setExpandSweepActive(false)
-      killBreathAnimation()
-      return
-    }
-    if (prevShape === 'compact' && shape === 'expanded') {
-      setExpandSweepActive(true)
-    } else if (prevShape === 'expanded' && shape === 'compact' && stateRef.current.expandSweepActive) {
-      setExpandSweepActive(false)
-      killBreathAnimation()
-      if (breathState === 'working' || breathState === 'question') {
-        startBreathLoop(breathState)
-      }
-    }
-  }, [shape, reduced, breathState])
-
-  // Drive breath rim animation when mounted/changed
+  // Drive breath rim animation only for working / question states (removed white expanding edge sweep)
   useEffect(() => {
     if (reduced || isMotionReduced(reduced) || shape === 'line') {
-      if (expandSweepActive) setExpandSweepActive(false)
       killBreathAnimation()
       return
     }
-    if (expandSweepActive || breathState === 'expanding') {
-      playExpandSweep()
-    } else if (breathState === 'working' || breathState === 'question') {
+    if (breathState === 'working' || breathState === 'question') {
       startBreathLoop(breathState)
     } else {
       killBreathAnimation()
     }
-  }, [expandSweepActive, breathState, shape, reduced])
+  }, [breathState, shape, reduced])
 
-  const showBreathRim = !reduced && shape !== 'line' && (expandSweepActive || breathState !== 'idle')
+  const showBreathRim =
+    !reduced && shape !== 'line' && (breathState === 'working' || breathState === 'question')
 
   const contours = useMemo(() => {
     const w = Math.max(4, drawnSize.width)
@@ -293,9 +215,7 @@ export function LiquidSkin({
         isNotch: true as const,
         fillPath: notch.fillPath,
         strokePath: notch.strokePath,
-        facePath: '',
-        sheenPath: '',
-        hemPath: notch.hemPath
+        facePath: ''
       }
     }
 
@@ -307,16 +227,12 @@ export function LiquidSkin({
     const bottomY = Math.max(r, h - r)
     const low = h - 0.5
     const facePath = `M ${r} .5 H ${right} Q ${w - 0.5} .5 ${w - 0.5} ${r} V ${bottomY} Q ${w - 0.5} ${low} ${right} ${low} H ${r} Q .5 ${low} .5 ${bottomY} V ${r} Q .5 .5 ${r} .5 Z`
-    const sheenPath = `M ${r} 1.35 H ${right}`
-    const hemPath = `M ${Math.max(r, w * 0.16)} ${low - 0.2} H ${Math.min(right, w * 0.84)}`
 
     return {
       isNotch: false as const,
       fillPath: '',
       strokePath: '',
-      facePath,
-      sheenPath,
-      hemPath
+      facePath
     }
   }, [drawnSize.width, drawnSize.height, shape, moving, earTension, isNotchContour, anchor, radius])
 
@@ -340,41 +256,13 @@ export function LiquidSkin({
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      <defs>
-        <linearGradient id={gradientId}>
-          <stop stopColor="var(--island-hem-a)" stopOpacity="0" />
-          <stop offset=".32" stopColor="var(--island-hem-a)" stopOpacity=".45" />
-          <stop offset=".68" stopColor="var(--island-hem-b)" stopOpacity=".75" />
-          <stop offset="1" stopColor="var(--island-hem-a)" stopOpacity="0" />
-        </linearGradient>
-
-        <linearGradient id={glassRimId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-          <stop offset="50%" stopColor="#ffffff" stopOpacity="0.46" />
-          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.14" />
-        </linearGradient>
-      </defs>
-
       {contours.isNotch ? (
         <>
           <path className="skin-fill" d={contours.fillPath} />
-          <path
-            className="skin-stroke"
-            d={contours.strokePath}
-            style={variant === 'standard' ? { stroke: `url(#${glassRimId})` } : undefined}
-          />
-          {contours.hemPath && (
-            <path className="hem" stroke={`url(#${gradientId})`} d={contours.hemPath} />
-          )}
+          <path className="skin-stroke" d={contours.strokePath} />
         </>
       ) : (
-        <>
-          <path className="skin" d={contours.facePath} />
-          {shape !== 'line' && <path className="sheen" d={contours.sheenPath} />}
-          {shape !== 'line' && (
-            <path className="hem" stroke={`url(#${gradientId})`} d={contours.hemPath} />
-          )}
-        </>
+        <path className="skin" d={contours.facePath} />
       )}
 
       {showBreathRim && breathRimPath && (

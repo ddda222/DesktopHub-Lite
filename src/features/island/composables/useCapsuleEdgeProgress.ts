@@ -15,6 +15,7 @@ import type { CapsuleStatusView } from './useCapsuleTelemetry'
 export interface UseCapsuleEdgeProgressOptions {
   expanded: boolean
   revealed: boolean
+  barWindowVisible?: boolean
   variant: IslandVariant
   motionReduced: boolean
   liquidChargeActive: boolean
@@ -45,6 +46,7 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
   const {
     expanded,
     revealed,
+    barWindowVisible = true,
     variant,
     motionReduced,
     liquidChargeActive,
@@ -136,6 +138,7 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
   const needsCountdownRaf =
     !expanded &&
     revealed &&
+    barWindowVisible &&
     !liquidChargeActive &&
     !motionReduced &&
     Boolean(receiptAnchor || (!translationLoading && pulseAnchor && !pulseAnchor.paused))

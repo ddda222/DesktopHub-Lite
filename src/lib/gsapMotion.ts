@@ -1,39 +1,28 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import gsap from 'gsap'
 import { CustomEase } from 'gsap/CustomEase'
-import { CustomBounce } from 'gsap/CustomBounce'
 import { CustomWiggle } from 'gsap/CustomWiggle'
-import { Draggable } from 'gsap/Draggable'
 import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin'
 import { Flip } from 'gsap/Flip'
-import { InertiaPlugin } from 'gsap/InertiaPlugin'
 import { MorphSVGPlugin } from 'gsap/MorphSVGPlugin'
 import { MotionPathPlugin } from 'gsap/MotionPathPlugin'
-import { Physics2DPlugin } from 'gsap/Physics2DPlugin'
 import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin'
-import { SplitText } from 'gsap/SplitText'
 import type { GsapPose, GsapTransitionSpec } from './motionPresets'
 
 let registered = false
 
-/** 全局注册 GSAP 核心与全套官方插件。 */
+/** 全局注册 GSAP 核心与当前项目实际使用的官方插件。 */
 export function ensureGsapRegistered(): typeof gsap {
   if (!registered) {
     gsap.registerPlugin(
       CustomEase,
-      CustomBounce,
       CustomWiggle,
-      Draggable,
       DrawSVGPlugin,
       Flip,
-      InertiaPlugin,
       MorphSVGPlugin,
       MotionPathPlugin,
-      Physics2DPlugin,
-      ScrambleTextPlugin,
-      SplitText
+      ScrambleTextPlugin
     )
-    CustomBounce.create('hubBounceDrop', { strength: 0.42, squash: 2, squashID: 'hubBounceDropSquash' })
     CustomWiggle.create('hubWiggleReject', { wiggles: 6, type: 'anticipate' })
     CustomWiggle.create('hubWiggleJitter', { wiggles: 5, type: 'easeOut' })
     gsap.ticker.lagSmoothing(120, 16)
@@ -47,17 +36,12 @@ ensureGsapRegistered()
 export {
   gsap,
   CustomEase,
-  CustomBounce,
   CustomWiggle,
-  Draggable,
   DrawSVGPlugin,
   Flip,
-  InertiaPlugin,
   MorphSVGPlugin,
   MotionPathPlugin,
-  Physics2DPlugin,
-  ScrambleTextPlugin,
-  SplitText
+  ScrambleTextPlugin
 }
 
 function isReducedMotionDom(): boolean {
@@ -68,12 +52,13 @@ function isReducedMotionDom(): boolean {
 
 /** 绑定元素按压反馈的纯 DOM 辅助函数，返回清理函数。 */
 export function attachGsapPress(el: HTMLElement, pose?: GsapPose): () => void {
+  let pressed = false
+  const hasAxisScale = pose?.scaleX !== undefined || pose?.scaleY !== undefined
   const down = () => {
     if (isReducedMotionDom() || (el as HTMLButtonElement).disabled) return
+    pressed = true
     gsap.to(el, {
-      scale: pose?.scale ?? 0.97,
-      scaleX: pose?.scaleX,
-      scaleY: pose?.scaleY,
+      ...(hasAxisScale ? { scaleX: pose?.scaleX, scaleY: pose?.scaleY } : { scale: pose?.scale ?? 0.97 }),
       y: pose?.y ?? 0,
       duration: 0.1,
       ease: 'power2.out',
@@ -81,6 +66,8 @@ export function attachGsapPress(el: HTMLElement, pose?: GsapPose): () => void {
     })
   }
   const up = () => {
+    if (!pressed) return
+    pressed = false
     gsap.to(el, {
       scale: 1,
       scaleX: 1,
@@ -204,43 +191,6 @@ export function animateFlipFromState(
   })
 }
 
-const splitInstanceMap = new WeakMap<HTMLElement, SplitText>()
-
-export function animateSplitReveal(
-  el: HTMLElement | null | undefined,
-  reduced: boolean,
-  options: { y?: number; stagger?: number; duration?: number; ease?: string } = {}
-): void {
-  if (!el || reduced) return
-  const prev = splitInstanceMap.get(el)
-  if (prev) {
-    gsap.killTweensOf(prev.chars)
-    prev.revert()
-    splitInstanceMap.delete(el)
-  }
-  const split = SplitText.create(el, { type: 'chars' })
-  splitInstanceMap.set(el, split)
-  gsap.fromTo(
-    split.chars,
-    { opacity: 0, y: options.y ?? 7, scale: 0.9 },
-    {
-      opacity: 1,
-      y: 0,
-      scale: 1,
-      duration: options.duration ?? 0.24,
-      stagger: options.stagger ?? 0.015,
-      ease: options.ease ?? 'back.out(1.6)',
-      clearProps: 'transform,opacity',
-      onComplete: () => {
-        if (splitInstanceMap.get(el) === split) {
-          split.revert()
-          splitInstanceMap.delete(el)
-        }
-      }
-    }
-  )
-}
-
 export function animateScrambleText(
   el: HTMLElement | null | undefined,
   nextText: string,
@@ -343,7 +293,7 @@ export function startPulseLoop(
   return gsap.fromTo(el, fromVars, toVars)
 }
 
-/** React Hook：脉冲呼吸动画（替代原 vGsapPulse 指令）。 */
+/** React Hook：脉冲呼吸动画（实时响应减少动画标记，开启时立即停止）。 */
 export function useGsapPulse(
   ref: RefObject<HTMLElement | null>,
   cfg: GsapPulseConfig | false | null | undefined
@@ -352,13 +302,38 @@ export function useGsapPulse(
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    if (!cfg || isReducedMotionDom()) {
-      gsap.set(el, { clearProps: 'transform,opacity' })
-      return
+    let activeTween: gsap.core.Tween | null = null
+
+    const sync = () => {
+      if (!cfg || isReducedMotionDom()) {
+        activeTween?.kill()
+        activeTween = null
+        gsap.set(el, { clearProps: 'transform,opacity' })
+        return
+      }
+      if (!activeTween) {
+        activeTween = startPulseLoop(el, cfg)
+      }
     }
-    const tween = startPulseLoop(el, cfg)
+
+    sync()
+
+    const observer =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(sync)
+        : null
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-reduced-motion']
+    })
+    const mql =
+      typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : null
+    mql?.addEventListener('change', sync)
+
     return () => {
-      tween?.kill()
+      observer?.disconnect()
+      mql?.removeEventListener('change', sync)
+      activeTween?.kill()
       gsap.set(el, { clearProps: 'transform,opacity' })
     }
   }, [ref, key])

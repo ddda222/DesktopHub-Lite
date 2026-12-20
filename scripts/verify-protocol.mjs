@@ -3,7 +3,7 @@
  * 前后端 Tauri 协议、多窗口路由、导入完整度与纯净度校验（React 迁移版）
  *
  * 校验项：
- * 1. 前端调用的全部 Tauri `invokeHost`/`invoke` 命令在 `src-tauri/src/` 中均有对应 `fn <cmd>(` 实现；
+ * 1. 前端调用的全部 Tauri `invokeHost`/`invoke` 命令在 `src-tauri/src/` 中均有对应 `fn <cmd>(` 实现，且全部在 `lib.rs` 的 `tauri::generate_handler![...]` 中显式注册；
  * 2. 全部 10 个 Tauri 桌面窗口（bar / pop / settings / capture / preview / pin / translation / sticky / notice / quicklook）在 `src/main.tsx` 均有路由且对应 `src/windows/*.tsx` 存在；
  * 3. 全量 `.ts`/`.tsx` 内部相对路径与 `@/` 别名导入 100% 可解析；
  * 4. 零 `.vue` 运行时引用、零 `BrowserPreview` / `MockHost` / `src/mock/` 残留、零 `TODO`/`FIXME`。
@@ -47,6 +47,30 @@ test('Tauri invoke 命令与 Rust 后端 100% 对齐', () => {
   assert.ok(invoked.size >= 150, `预期前端调用大量 Tauri 命令，实际检测到 ${invoked.size}`)
   const missing = [...invoked].filter((cmd) => !rustAll.includes(`fn ${cmd}(`)).sort()
   assert.deepEqual(missing, [], `以下前端 invoke 命令未在 src-tauri/src 中找到定义: ${missing.join(', ')}`)
+
+  const libRsPath = path.join(rustSrcDir, 'lib.rs')
+  const libRs = fs.readFileSync(libRsPath, 'utf8')
+  const handlerMatch = libRs.match(/tauri::generate_handler!\s*\[([\s\S]*?)\]/)
+  assert.ok(handlerMatch, 'src-tauri/src/lib.rs 应包含 tauri::generate_handler![...]')
+  const registered = new Set(
+    handlerMatch[1]
+      .split(/\r?\n/)
+      .map((line) => line.replace(/\/\/.*$/, '').trim())
+      .join(' ')
+      .split(',')
+      .map((token) => token.trim())
+      .filter(Boolean)
+      .map((token) => {
+        const parts = token.split('::')
+        return parts[parts.length - 1].trim()
+      })
+  )
+  const unregistered = [...invoked].filter((cmd) => !registered.has(cmd)).sort()
+  assert.deepEqual(
+    unregistered,
+    [],
+    `以下前端 invoke 命令未在 src-tauri/src/lib.rs generate_handler![] 中注册: ${unregistered.join(', ')}`
+  )
 })
 
 test('多窗口入口 src/main.tsx 与 10 个 Tauri 窗口根组件齐全且无 Web 预览残留', () => {

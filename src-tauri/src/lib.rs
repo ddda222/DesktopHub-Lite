@@ -16,7 +16,6 @@ mod bar_drop;
 mod clipboard;
 mod clipboard_service;
 mod capture_privacy;
-mod crystal_backdrop;
 mod cursor_dodge;
 mod desktop_files;
 mod desktop_support;
@@ -126,7 +125,7 @@ struct AppInfo {
     data_dir: String,
 }
 
-fn broadcast_ui(app: &AppHandle) {
+pub(crate) fn broadcast_ui(app: &AppHandle) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
@@ -174,7 +173,6 @@ pub(crate) fn hide_window(app: &AppHandle, label: &str) {
         if window.hide().is_ok() && label == windows::BAR {
             cursor_dodge::force_reset(app);
             approvals::visibility(app, false);
-            crystal_backdrop::stop_backdrop_capture();
             let _ = window.emit_to(label, "island-visibility", false);
         }
     }
@@ -344,6 +342,18 @@ fn current_window_label(window: WebviewWindow) -> String { window.label().to_str
 #[tauri::command]
 async fn open_translation_window(app: AppHandle, focus: Option<bool>) -> Result<(), String> {
     let window = windows::ensure_translation(&app)?;
+    // 打开居中独立翻译窗前收起置顶主岛，避免展开态主岛压住翻译窗顶栏
+    if let Some(state) = app.try_state::<AppState>() {
+        if state.ui.snapshot().island_expanded {
+            state.ui.update(|ui| {
+                ui.island_expanded = false;
+                ui.panel = None;
+            });
+            state.windows.clear_bar_expanded();
+            cursor_dodge::force_reset(&app);
+            broadcast_ui(&app);
+        }
+    }
     window.show().map_err(|_| "无法显示翻译窗口")?;
     if focus.unwrap_or(true) { window.set_focus().map_err(|_| "无法激活翻译窗口")?; }
     Ok(())
@@ -1491,11 +1501,16 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn run() {
     if approvals::run_adapter() { return; }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| { show_window(app, windows::BAR); }))
+    let qa_mode = std::env::var("DESKTOPHUB_LITE_QA").is_ok();
+    let mut builder = tauri::Builder::default();
+    if !qa_mode {
+        // QA 隔离沙箱允许与日常版并行运行，跳过单实例锁以免抢占或唤醒日常版窗口。
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| { show_window(app, windows::BAR); }));
+    }
+    builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
 
             // 解析数据目录：环境变量 > 便携隔离标记 > 跨版本共享目录 > 已有数据的旧便携目录。
@@ -1604,7 +1619,12 @@ pub fn run() {
             let translation: TranslationSettings = store
                 .read(translation::SETTINGS_FILE)
                 .unwrap_or_default();
-            let prefs: state::UiPreferences = store.read(UI_PREFS_FILE).unwrap_or_default();
+            let mut prefs: state::UiPreferences = store.read(UI_PREFS_FILE).unwrap_or_default();
+            if qa_mode {
+                // QA 模式下强制关闭会议隐身与自动联网更新，确保 OS 级捕获可见且无外部网络干扰。
+                prefs.island_appearance.hide_from_capture = false;
+                prefs.island_appearance.auto_check_updates = false;
+            }
             let file_shelf = store.read(file_shelf::INDEX_FILE).unwrap_or_default();
             let paused = clipboard.paused;
             let shortcuts = store.read(desktop_support::SHORTCUTS_FILE).unwrap_or_default();
@@ -1684,36 +1704,45 @@ pub fn run() {
                 provider_demand: Mutex::new(state::ProviderDemand::default()),
             });
             app_pack::recover_pending_backup(&handle);
-            desktop_features::heal_startup_on_boot(&handle);
+            if !qa_mode {
+                desktop_features::heal_startup_on_boot(&handle);
+            }
 
             #[cfg(windows)]
             windows::install_bar_frame_guard(&handle);
-            if let Err(error) = build_tray(&handle) {
-                crate::log_warn!("创建托盘失败：{error}");
+            if !qa_mode {
+                if let Err(error) = build_tray(&handle) {
+                    crate::log_warn!("创建托盘失败：{error}");
+                }
+                desktop_support::register(&handle);
+                clipboard_service::start(handle.clone());
+                wechat::start(handle.clone());
+                desktop_features::start_fullscreen_watch(handle.clone());
             }
-            desktop_support::register(&handle);
-            clipboard_service::start(handle.clone());
-            wechat::start(handle.clone());
-            desktop_features::start_fullscreen_watch(handle.clone());
+            // cursor_dodge 仅只读光标位置并控制本实例 bar 窗口悬停/避让状态机，无外部副作用，QA 模式下同样启用以验证真实悬停展开
             cursor_dodge::start(handle.clone());
             telemetry::start(handle.clone());
             peripherals::start(handle.clone());
-            approvals::start(handle.clone());
-            orca_accounts::start(handle.clone());
-            mail::start(handle.clone());
+            if !qa_mode {
+                approvals::start(handle.clone());
+                orca_accounts::start(handle.clone());
+                mail::start(handle.clone());
+            }
             audio::start_device_watch(handle.clone());
-            app_discovery::start(handle.clone());
-            flclash::start(handle.clone());
+            if !qa_mode {
+                app_discovery::start(handle.clone());
+                flclash::start(handle.clone());
+            }
             ime::start_watcher(handle.clone());
             notifications::start_watcher(handle.clone());
-            {
+            if !qa_mode {
                 let audit_app = handle.clone();
                 let _ = std::thread::Builder::new().name("app-health-audit".into()).spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(5));
                     let _ = audit_applications_sync(&audit_app);
                 });
             }
-            if app.state::<AppState>().ui.snapshot().island_appearance.auto_check_updates {
+            if !qa_mode && app.state::<AppState>().ui.snapshot().island_appearance.auto_check_updates {
                 let update_app = handle.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = desktop_features::check_deskhub_updates(update_app.state()).await;
@@ -1814,7 +1843,8 @@ pub fn run() {
                     if !*focused && window.label() == windows::BAR {
                         if let Some(state) = app.try_state::<AppState>() {
                             let is_expanded = state.ui.snapshot().island_expanded;
-                            let in_selftest = std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok();
+                            let in_selftest = std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok()
+                                || std::env::var("DESKTOPHUB_LITE_QA").is_ok();
                             if is_expanded && !in_selftest && !state.windows.bar_recently_expanded() {
                                 let _ = window.emit(ISLAND_WINDOW_BLUR_EVENT, ());
                             }
@@ -1831,7 +1861,8 @@ pub fn run() {
                         // 刚显示时系统会给一次焦点再收回，这一小段失焦要忽略；
                         // 无人值守自检时没有前台应用，系统会主动收走焦点，也与「用户点了别处」无法区分。
                         let recently_shown = state.windows.pop_recently_shown();
-                        let selftest = std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok();
+                        let selftest = std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok()
+                            || std::env::var("DESKTOPHUB_LITE_QA").is_ok();
                         let Some(closed) = state.windows.pop_blur_close_target(current_panel.as_deref(), recently_shown, selftest) else {
                             if recently_shown {
                                 log_info!("[焦点] 弹层刚显示，忽略本次失焦");
@@ -1912,6 +1943,7 @@ pub fn run() {
             image_preview::pin_image_preview,
             pin_image::open_pin_image,
             pin_image::get_pin_image_content,
+            pin_image::set_pin_window_bounds,
             pin_image::copy_pin_image,
             current_window_label,
             app_pack::pack_settings,
@@ -1979,9 +2011,6 @@ pub fn run() {
             open_settings,
             close_settings,
             set_bar_size,
-            crystal_backdrop::set_crystal_backdrop_capture,
-            crystal_backdrop::capture_crystal_backdrop,
-            crystal_backdrop::crystal_backdrop_status,
             windows::broadcast_crystal_optics,
             windows::broadcast_ink_decay,
             read_ink_decay_config,
@@ -2124,7 +2153,6 @@ pub fn run() {
                 }
                 #[cfg(windows)]
                 bar_drop::cleanup_bar_drop_targets();
-                crystal_backdrop::stop_backdrop_capture();
                 cursor_dodge::shutdown(app);
             }
         });

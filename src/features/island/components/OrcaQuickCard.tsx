@@ -147,7 +147,7 @@ export function OrcaQuickCard({
           </span>
           <button
             type="button"
-            className="orca-quick-close lg-glass-chip inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+            className="orca-quick-close lg-glass-chip inline-flex h-5 px-1.5 whitespace-nowrap items-center justify-center rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
             title="收起任务速览"
             onClick={e => {
               e.stopPropagation()

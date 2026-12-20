@@ -19,7 +19,7 @@ import {
   type SyntheticEvent
 } from 'react'
 import Icon from '@/components/Icon'
-import { copyIslandText } from '@/lib/desktop/desktop'
+import { copyIslandText, invokeHost } from '@/lib/desktop/desktop'
 import {
   base64DataUriToArrayBuffer,
   base64DataUriToBlobUrl,
@@ -155,6 +155,21 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
     const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const activeBlobUrlRef = useRef<string | null>(null)
     const docxReqSeqRef = useRef(0)
+    const editReqSeqRef = useRef(0)
+    const activeItemIdRef = useRef(item.id)
+    activeItemIdRef.current = item.id
+
+    const handleRichLinkClick = useCallback((e: React.MouseEvent<HTMLElement>) => {
+      const target = e.target as HTMLElement | null
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null
+      if (!anchor) return
+      const href = anchor.getAttribute('href') ?? ''
+      if (href.startsWith('#')) return
+      e.preventDefault()
+      if (/^https?:\/\//i.test(href)) {
+        void invokeHost('open_external_url', { url: href }).catch(() => {})
+      }
+    }, [])
 
     const clearActiveBlobUrl = useCallback(() => {
       if (activeBlobUrlRef.current) {
@@ -200,10 +215,14 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
     const hasDirtyChanges = useMemo(() => {
       if (!isEditing) return false
       if (editModeKind === 'csv-table') {
+        if (editingCell) {
+          const baseVal = csvRowsDraft[editingCell.row]?.[editingCell.col] ?? ''
+          if (editingCellValue !== baseVal) return true
+        }
         return serializeCsvRows(csvRowsDraft) !== editOriginal
       }
       return editDraft !== editOriginal
-    }, [isEditing, editModeKind, csvRowsDraft, editOriginal, editDraft])
+    }, [isEditing, editModeKind, csvRowsDraft, editOriginal, editDraft, editingCell, editingCellValue])
 
     useEffect(() => {
       onDirtyChange?.(hasDirtyChanges)
@@ -303,8 +322,12 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
     }, [])
 
     useEffect(() => {
+      editReqSeqRef.current += 1
       resetEditState()
       setReadonlyGuideVisible(false)
+      return () => {
+        editReqSeqRef.current += 1
+      }
     }, [item.id, resetEditState])
 
     useEffect(() => {
@@ -403,6 +426,8 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
     const saveEdits = useCallback(
       async (force = false): Promise<boolean> => {
         if (!isEditing || editSaving) return false
+        const targetItem = item
+        const reqSeq = editReqSeqRef.current
         const committedRows = commitCellEdit()
         const content =
           editModeKind === 'csv-table' ? serializeCsvRows(committedRows) : editDraft
@@ -410,10 +435,13 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
         setEditError('')
         setSaveConflict(false)
         try {
-          const res = await saveShelfEditableText(item, content, {
+          const res = await saveShelfEditableText(targetItem, content, {
             expectedModifiedMs: editBaseModifiedMs,
             force
           })
+          if (reqSeq !== editReqSeqRef.current || targetItem.id !== activeItemIdRef.current) {
+            return false
+          }
           // 原位静默更新基线与修改时间，不销毁重建编辑器，保持光标位置与焦点不丢失
           setEditBaseModifiedMs(res.modifiedMs)
           setEditOriginal(content)
@@ -422,13 +450,16 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
           setSaveConflict(false)
           flashCopied('已保存回原文件')
           onSaved?.({
-            id: item.id,
+            id: targetItem.id,
             size: res.size,
             modifiedMs: res.modifiedMs,
             content
           })
           return true
         } catch (err) {
+          if (reqSeq !== editReqSeqRef.current || targetItem.id !== activeItemIdRef.current) {
+            return false
+          }
           const rawMsg = err instanceof Error ? err.message : String(err)
           if (rawMsg.includes(FILE_CONFLICT_MARKER)) {
             setSaveConflict(true)
@@ -438,7 +469,9 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
           }
           return false
         } finally {
-          setEditSaving(false)
+          if (reqSeq === editReqSeqRef.current && targetItem.id === activeItemIdRef.current) {
+            setEditSaving(false)
+          }
         }
       },
       [
@@ -493,14 +526,20 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
       setConfirmDiscard(false)
       setPendingSelectId(null)
 
+      const targetItem = item
+      const reqSeq = ++editReqSeqRef.current
+
       if (isCsv) {
         const mode = preferredKind ?? 'csv-source'
         setEditLoading(true)
         try {
-          const snap = await readShelfEditableSnapshot(item)
+          const snap = await readShelfEditableSnapshot(targetItem)
+          if (reqSeq !== editReqSeqRef.current || targetItem.id !== activeItemIdRef.current) {
+            return null
+          }
           setEditBaseModifiedMs(snap.modifiedMs)
           if (mode === 'csv-table') {
-            const sheetName = activeSheet?.name || item.name.replace(/\.[^.]+$/, '') || 'Sheet1'
+            const sheetName = activeSheet?.name || targetItem.name.replace(/\.[^.]+$/, '') || 'Sheet1'
             const freshSheet = parseCsvText(snap.text, sheetName)
             if (freshSheet.truncated) {
               setEditOriginal(snap.text)
@@ -529,16 +568,24 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
           requestAnimationFrame(() => editorTextareaRef.current?.focus())
           return 'csv-source'
         } catch (err) {
+          if (reqSeq !== editReqSeqRef.current || targetItem.id !== activeItemIdRef.current) {
+            return null
+          }
           setEditError(err instanceof Error ? err.message : String(err))
           return null
         } finally {
-          setEditLoading(false)
+          if (reqSeq === editReqSeqRef.current && targetItem.id === activeItemIdRef.current) {
+            setEditLoading(false)
+          }
         }
       }
 
       setEditLoading(true)
       try {
-        const snap = await readShelfEditableSnapshot(item)
+        const snap = await readShelfEditableSnapshot(targetItem)
+        if (reqSeq !== editReqSeqRef.current || targetItem.id !== activeItemIdRef.current) {
+          return null
+        }
         setEditBaseModifiedMs(snap.modifiedMs)
         setEditOriginal(snap.text)
         setEditDraft(snap.text)
@@ -547,10 +594,15 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
         requestAnimationFrame(() => editorTextareaRef.current?.focus())
         return 'text'
       } catch (err) {
+        if (reqSeq !== editReqSeqRef.current || targetItem.id !== activeItemIdRef.current) {
+          return null
+        }
         setEditError(err instanceof Error ? err.message : String(err))
         return null
       } finally {
-        setEditLoading(false)
+        if (reqSeq === editReqSeqRef.current && targetItem.id === activeItemIdRef.current) {
+          setEditLoading(false)
+        }
       }
     }
 
@@ -783,8 +835,9 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <div className="ql-title-row flex items-center gap-2 min-w-0">
                 {hasSwitcher ? (
                   <select
-                    className="ql-file-select lg-glass-chip max-w-full min-w-0 h-7 px-2 rounded-chip text-ink text-base font-semibold truncate"
+                    className="ql-file-select lg-glass-chip max-w-full min-w-0 h-7 px-2 rounded-chip text-ink text-base font-semibold truncate disabled:opacity-60"
                     value={item.id}
+                    disabled={editLoading || editSaving}
                     title={`切换当前预览文件：${item.name}`}
                     aria-label={`切换预览文件，当前为 ${item.name}`}
                     onChange={onSelectEntryChange}
@@ -811,7 +864,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 )}
               </div>
               {!compact && (
-                <p className="ql-submeta m-0 mt-0.5 flex items-center gap-2 text-xs text-ink-3 tabular-nums">
+                <p className="ql-submeta m-0 mt-2.5 pl-0.5 flex items-center gap-2 text-xs text-ink-2 tabular-nums">
                   <span>{sizeText}</span>
                   {preview?.kind === 'image' && imageSize.width > 0 && (
                     <span>
@@ -1374,6 +1427,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                     className={`ql-doc-paper scroll-y flex-1 min-h-0 overflow-y-auto bg-[var(--ql-bg)] text-[var(--ql-text)] select-text ${
                       compact ? 'px-4 py-3 text-base' : 'px-7 py-5 text-base'
                     }`}
+                    onClick={handleRichLinkClick}
                     dangerouslySetInnerHTML={{ __html: docxHtml }}
                   />
                 ) : (
@@ -1480,6 +1534,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                     className={`ql-doc-paper scroll-y flex-1 min-h-0 overflow-y-auto bg-[var(--ql-bg)] text-[var(--ql-text)] select-text ${
                       compact ? 'px-4 py-3 text-base' : 'px-7 py-5 text-base'
                     }`}
+                    onClick={handleRichLinkClick}
                     dangerouslySetInnerHTML={{ __html: markdownHtml }}
                   />
                 ) : (
@@ -1575,7 +1630,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
         </div>
 
         {/* 底部路径栏 */}
-        <footer className="ql-footer flex-none flex items-center justify-between gap-3 px-3.5 py-1.5 border-t border-line bg-surface text-xs text-ink-3">
+        <footer className="ql-footer flex-none flex items-center justify-between gap-3 px-3.5 py-1.5 border-t border-line bg-surface text-xs text-ink-2">
           <span className="ql-path flex-1 min-w-0 font-mono text-2xs truncate select-text" title={item.path}>
             {item.path}
           </span>

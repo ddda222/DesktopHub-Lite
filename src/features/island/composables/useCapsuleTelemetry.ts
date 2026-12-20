@@ -718,9 +718,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
         ? 'question'
         : capsuleStatus.kind === 'working' || options.runTask.stage === 'running'
           ? 'working'
-          : options.expanded && options.geometryMoving
-            ? 'expanding'
-            : 'idle'
+          : 'idle'
 
   useEffect(() => {
     disposedRef.current = false

@@ -211,8 +211,24 @@ async fn open_quick_look_internal(
         ql.set_entry_for(&label, source, clean_id.clone())?;
     }
 
+    // 打开或复用居中快速预览窗前收起置顶主岛，避免展开态主岛压住预览窗顶栏与主题切换按钮
+    let collapse_expanded_bar = || {
+        if let Some(state) = app.try_state::<crate::AppState>() {
+            if state.ui.snapshot().island_expanded {
+                state.ui.update(|ui| {
+                    ui.island_expanded = false;
+                    ui.panel = None;
+                });
+                state.windows.clear_bar_expanded();
+                crate::cursor_dodge::force_reset(&app);
+                crate::broadcast_ui(&app);
+            }
+        }
+    };
+
     if !spawn_new {
         if let Some(existing) = app.get_webview_window(default_label) {
+            collapse_expanded_bar();
             let _ = existing.unminimize();
             let _ = existing.show();
             let _ = existing.set_focus();
@@ -222,11 +238,12 @@ async fn open_quick_look_internal(
     }
 
     let entry_url = quick_look_url_with_source(source, &clean_id);
-    // 采用无边框自定义一体化顶栏（decorations: false），使标题栏完全跟随全套主题并消除重复关闭按钮。
+    // 采用全透明无边框自定义一体化顶栏并关闭 DWM 强制方框灰边，彻底消除 1px 灰色外边框。
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(entry_url.into()))
         .title("快速预览 · DesktopHub Lite")
         .decorations(false)
-        .shadow(true)
+        .transparent(true)
+        .shadow(false)
         .inner_size(940.0, 680.0)
         .min_inner_size(560.0, 420.0)
         .center()
@@ -238,6 +255,8 @@ async fn open_quick_look_internal(
             forget(&app, &label);
             format!("无法打开快速预览窗口：{error}")
         })?;
+    #[cfg(windows)]
+    crate::windows::disable_transparent_window_dwm_frame(&window);
 
     // 同步会议隐身亲和度后再显示，防止屏幕共享泄露一帧。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {
@@ -247,6 +266,7 @@ async fn open_quick_look_internal(
         let _ = window.destroy();
         return Err(format!("无法同步屏幕共享隐藏状态，已取消打开预览：{error}"));
     }
+    collapse_expanded_bar();
     window.show().map_err(|error| {
         forget(&app, &label);
         let _ = window.destroy();

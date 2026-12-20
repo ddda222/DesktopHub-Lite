@@ -66,6 +66,10 @@ export function formatListenAddress(addr: string, port: number): string {
   if (/^\[[^\]]+\]:\d+$/.test(trimmed)) {
     return trimmed.replace(/:\d+$/, `:${safePort}`)
   }
+  // 裸 IPv6 地址（含 >= 2 个冒号且未包方括号）直接补方括号与端口，避免把末尾段误当端口
+  if (!trimmed.includes('[') && !trimmed.includes(']') && (trimmed.match(/:/g)?.length ?? 0) >= 2) {
+    return `[${trimmed}]:${safePort}`
+  }
   const match = trimmed.match(/^(.*):(\d+)$/)
   if (match) {
     const host = match[1] ?? ''

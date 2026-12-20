@@ -434,6 +434,49 @@ pub async fn open_pin_image(
     Ok(label)
 }
 
+/// 原子更新贴图浮窗位置与物理尺寸（单次 Win32 SetWindowPos，杜绝 setSize+setPosition 分离造成的黑角撕裂）。
+#[tauri::command]
+pub fn set_pin_window_bounds(
+    window: WebviewWindow,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
+    if !is_pin_image_label(window.label()) {
+        return Err("当前窗口不是贴图浮窗".into());
+    }
+    let safe_w = width.max(64);
+    let safe_h = height.max(64);
+    #[cfg(windows)]
+    {
+        use ::windows::Win32::Foundation::HWND;
+        use ::windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
+        let raw_hwnd = window.hwnd().map_err(|_| "无法获取贴图窗口句柄".to_string())?;
+        let hwnd = HWND(raw_hwnd.0);
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                x,
+                y,
+                safe_w,
+                safe_h,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+            .map_err(|_| "无法原子更新贴图窗口尺寸与位置".to_string())?;
+        }
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (x, y, safe_w, safe_h);
+        Ok(())
+    }
+}
+
 /// 读取当前贴图浮窗对应的图片数据与尺寸。
 #[tauri::command]
 pub fn get_pin_image_content(

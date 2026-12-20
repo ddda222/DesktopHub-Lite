@@ -4,7 +4,7 @@ import Icon from '@/components/Icon'
 import { copyIslandText, invokeHost } from '@/lib/desktop/desktop'
 import { gsap, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
-import { useActiveMotionPreset, useHubStore } from '@/store'
+import { useActiveMotionPreset, useReducedMotion } from '@/store'
 import {
   formatAnswersForClipboard,
   resolvePromptReplyMode,
@@ -53,7 +53,7 @@ export default function ApprovalPrompt({
   onAnswer,
   onClose
 }: ApprovalPromptProps) {
-  const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
+  const reducedMotion = useReducedMotion()
   const motionPreset = useActiveMotionPreset()
 
   const rootRef = useRef<HTMLElement | null>(null)

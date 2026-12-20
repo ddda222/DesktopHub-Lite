@@ -164,7 +164,7 @@ export function SystemStartupUpdatePanel() {
           </div>
         </div>
         {startupError ? (
-          <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
+          <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="status">
             {startupError}
           </p>
         ) : startup?.conflict ? (

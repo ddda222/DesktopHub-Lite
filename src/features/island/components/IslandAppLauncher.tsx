@@ -12,6 +12,7 @@ import {
 import type { ButtonHTMLAttributes, FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SyntheticEvent, WheelEvent as ReactWheelEvent } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
+import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import type { HubApp } from '@/lib/desktop/types'
@@ -34,6 +35,8 @@ export interface IslandAppLauncherProps {
   activeCategoryId: string
   filteredApps: ReadonlyArray<HubApp>
   showAppNames: boolean
+  /** 窄宽模式（4 列应用网格时每页 12 项，防止第 4 行被分页栏腰斩）。 */
+  narrow?: boolean
   canDragApps: boolean
   appDrag: AppDragState
   expanded: boolean
@@ -87,6 +90,8 @@ interface AppTileButtonProps {
   onClick: (appId: string, event: ReactMouseEvent<HTMLElement>) => void
 }
 
+const whiteIconCache = new Map<string, boolean>()
+
 function AppTileButton({
   app,
   iconUrl,
@@ -102,11 +107,17 @@ function AppTileButton({
   onHideTip,
   onClick
 }: AppTileButtonProps) {
-  const [iconBad, setIconBad] = useState(false)
+  const [iconBad, setIconBad] = useState(() => Boolean(iconUrl && whiteIconCache.get(iconUrl)))
   useEffect(() => {
-    setIconBad(false)
+    setIconBad(Boolean(iconUrl && whiteIconCache.get(iconUrl)))
   }, [iconUrl])
   const handleIconLoad = useCallback((event: SyntheticEvent<HTMLImageElement>) => {
+    if (!iconUrl) return
+    const cached = whiteIconCache.get(iconUrl)
+    if (cached !== undefined) {
+      if (cached) setIconBad(true)
+      return
+    }
     const img = event.currentTarget
     try {
       const size = 32
@@ -123,11 +134,13 @@ function AppTileButton({
         const lum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) * a + 255 * (1 - a)
         if (lum < 238) dark += 1
       }
-      if (dark < size * size * 0.01) setIconBad(true)
+      const isBad = dark < size * size * 0.01
+      whiteIconCache.set(iconUrl, isBad)
+      if (isBad) setIconBad(true)
     } catch {
       // ignore canvas read errors and keep the image
     }
-  }, [])
+  }, [iconUrl])
   const hoverRef = useGsapHover<HTMLButtonElement>(appDrag.active ? undefined : hoverPose)
   const pressRef = useGsapPress<HTMLButtonElement>(appDrag.active ? undefined : tapPose)
   const mergedRef = useCallback(
@@ -192,6 +205,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       activeCategoryId,
       filteredApps,
       showAppNames,
+      narrow = false,
       canDragApps,
       appDrag,
       expanded,
@@ -221,8 +235,40 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
 
     const [activeTab, setActiveTab] = useState<'apps' | 'files'>('apps')
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
+    const [catFade, setCatFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false })
     const categoriesNavRef = useRef<HTMLElement | null>(null)
-    const appPager = usePagedItems(filteredApps, 18, `${activeCategoryId}::${modelValue}`)
+    const appPager = usePagedItems(
+      filteredApps,
+      showAppNames ? (narrow ? 12 : 15) : 18,
+      `${activeCategoryId}::${modelValue}::${showAppNames ? 'names' : 'icons'}::${narrow ? 'narrow' : 'wide'}`
+    )
+
+    // 监测分类导航栏横向溢出状态，用于边缘渐隐提示避免尾项看起来像被硬裁
+    const syncCatFade = useCallback(() => {
+      const nav = categoriesNavRef.current
+      if (!nav) {
+        setCatFade((prev) => (prev.left || prev.right ? { left: false, right: false } : prev))
+        return
+      }
+      const left = nav.scrollLeft > 2
+      const right = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2
+      setCatFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+    }, [])
+
+    useEffect(() => {
+      if (activeTab !== 'apps') return
+      syncCatFade()
+      const nav = categoriesNavRef.current
+      if (!nav) return
+      const onScroll = () => syncCatFade()
+      nav.addEventListener('scroll', onScroll, { passive: true })
+      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncCatFade) : null
+      ro?.observe(nav)
+      return () => {
+        nav.removeEventListener('scroll', onScroll)
+        ro?.disconnect()
+      }
+    }, [activeTab, categories, expanded, syncCatFade])
 
     const isSearchActive = searchActive !== undefined ? searchActive : Boolean(modelValue.trim())
 
@@ -312,14 +358,17 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       if (showAppNames) hideAppNameTip()
     }, [showAppNames, hideAppNameTip])
 
+    const tabCleanupRef = useRef({ hideAppNameTip, onCloseContextMenu, bindAppSearchEl, bindAppGridEl })
+    tabCleanupRef.current = { hideAppNameTip, onCloseContextMenu, bindAppSearchEl, bindAppGridEl }
+
     useEffect(() => {
       if (activeTab === 'files') {
-        hideAppNameTip()
-        onCloseContextMenu()
-        bindAppSearchEl(null)
-        bindAppGridEl(null)
+        tabCleanupRef.current.hideAppNameTip()
+        tabCleanupRef.current.onCloseContextMenu()
+        tabCleanupRef.current.bindAppSearchEl(null)
+        tabCleanupRef.current.bindAppGridEl(null)
       }
-    }, [activeTab, hideAppNameTip, onCloseContextMenu, bindAppSearchEl, bindAppGridEl])
+    }, [activeTab])
 
     useEffect(() => {
       return () => hideAppNameTip()
@@ -351,7 +400,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       <>
         <div className="applications flex min-h-0 flex-1 flex-col gap-2 text-ink">
           <div className="app-toolbar flex items-center justify-between gap-2">
-            <div className="launcher-mode-seg lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5" role="tablist" aria-label="应用面板视图切换">
+            <div className="launcher-mode-seg lg-glass-chip inline-flex flex-none items-center gap-0.5 rounded-tile p-0.5" role="tablist" aria-label="应用面板视图切换">
               <PressButton
                 pressPose={actionTapPose}
                 type="button"
@@ -375,64 +424,39 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 <span>桌面文件</span>
               </PressButton>
             </div>
+            {activeTab === 'apps' && (
+              <GlassSearch
+                className="min-w-0 flex-1 max-w-[230px]"
+                inputRef={bindAppSearchEl}
+                value={modelValue}
+                placeholder="搜索应用"
+                ariaLabel="筛选应用"
+                clearAriaLabel="清空应用搜索"
+                onChange={onUpdateModelValue}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    onLaunchFirst()
+                  }
+                }}
+              />
+            )}
           </div>
 
           {activeTab === 'apps' ? (
             <>
-              <div className="app-filter-row flex items-center gap-2">
-                <GlassSearch
-                  className="w-[156px] flex-none"
-                  inputRef={bindAppSearchEl}
-                  value={modelValue}
-                  placeholder="搜索"
-                  ariaLabel="筛选应用"
-                  clearAriaLabel="清空应用搜索"
-                  onChange={onUpdateModelValue}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      onLaunchFirst()
-                    }
-                  }}
+              <div className="app-filter-row flex min-w-0 items-center gap-2">
+                <OverflowChipBar
+                  ariaLabel="应用分类"
+                  activeId={activeCategoryId}
+                  onSelect={onSelectCategory}
+                  items={categories.map((category) => ({
+                    id: category.id,
+                    label: category.name,
+                    dot: isCategorySearchMatched(category.id),
+                    primaryDot: isPrimaryMatchedCategory(category.id)
+                  }))}
                 />
-                <nav
-                  ref={categoriesNavRef}
-                  className="categories flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-                  aria-label="应用分类"
-                  onWheel={(e) => {
-                    const nav = categoriesNavRef.current
-                    if (!nav || nav.scrollWidth <= nav.clientWidth) return
-                    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                      nav.scrollLeft += e.deltaY
-                    }
-                  }}
-                >
-                  {categories.map((category) => {
-                    const selected = activeCategoryId === category.id
-                    const matched = isCategorySearchMatched(category.id)
-                    const primaryMatched = isPrimaryMatchedCategory(category.id)
-                    const classes = [
-                      selected ? 'selected' : '',
-                      matched ? 'is-search-match' : '',
-                      primaryMatched ? 'is-primary-match' : ''
-                    ]
-                      .filter(Boolean)
-                      .join(' ')
-                    return (
-                      <PressButton
-                        key={category.id}
-                        pressPose={actionTapPose}
-                        type="button"
-                        className={classes || undefined}
-                        aria-pressed={selected}
-                        onClick={() => onSelectCategory(category.id)}
-                      >
-                        {matched && <span className="category-match-dot ml-1 inline-block h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />}
-                        <span>{category.name}</span>
-                      </PressButton>
-                    )
-                  })}
-                </nav>
               </div>
 
               {!filteredApps.length ? (

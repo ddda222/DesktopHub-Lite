@@ -222,24 +222,19 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
     let stop: (() => void) | undefined
     void listenHost<OrcaPulseNotice>('island-orca-pulse', (notice) => {
       if (disposed || !notice) return
-      let createdId = ''
-      optsRef.current.setOrcaActivities((prev) => {
-        const { items, record } = pushOrcaActivity(prev, notice)
-        createdId = record.id
-        return items
-      })
-      if (createdId) {
-        optsRef.current.setSelectedOrcaActivityId(createdId)
-      }
+      // 在 state updater 外同步计算确定性 ID，避免 React 19 批处理导致 createdId 为空。
+      const createdId = notice.id?.trim() || `orca-${notice.sessionId}-${notice.timestampMs}`
+      optsRef.current.setOrcaActivities((prev) => pushOrcaActivity(prev, notice).items)
+      optsRef.current.setSelectedOrcaActivityId(createdId)
       const { projectName, statusLabel, oneLineSummary } = formatOrcaPulseSegments(notice)
       pushNotificationPulse({
-        id: createdId || `orca-${Date.now()}`,
+        id: createdId,
         source: 'orca',
         summary: `${projectName} · ${statusLabel} · ${oneLineSummary}`,
         projectName,
         statusLabel,
         oneLineSummary,
-        activityId: createdId || undefined,
+        activityId: createdId,
         tooltip: notice.tooltip || `${projectName} · ${statusLabel}\n${oneLineSummary}`,
         tone: notice.phase === 'blocked' ? 'warning' : notice.phase === 'waiting' ? 'accent' : 'success',
         action: 'open-orca-activity'

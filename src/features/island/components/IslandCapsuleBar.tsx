@@ -42,6 +42,8 @@ import PeripheralBatteryChip from './PeripheralBatteryChip'
 
 export interface IslandCapsuleBarProps {
   expanded: boolean
+  /** 正在从展开态收起至胶囊态途中（用于暂隐右侧系统舱避免过渡帧被裁切） */
+  closingFromExpanded?: boolean
   revealed: boolean
   telemetry: boolean
   variant: IslandVariant
@@ -151,6 +153,7 @@ function PressButton({ tapPose, children, ...rest }: PressBtnProps) {
 export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   const {
     expanded,
+    closingFromExpanded = false,
     revealed,
     telemetry,
     variant,
@@ -493,11 +496,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         type="button"
         aria-expanded={expanded}
         title={
-          expanded
+          expanded || capsuleStatus.kind === 'telemetry'
             ? undefined
-            : capsuleStatus.kind === 'telemetry'
-              ? '单击展开 · 滚轮调音'
-              : capsuleStatus.tooltip || '单击展开 · 滚轮调音'
+            : capsuleStatus.tooltip || undefined
         }
         aria-label={
           blockingApprovalTitle !== null
@@ -609,9 +610,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                       </span>
                     )}
                     {clockText && (fittedTelemetryReadout.segments?.length ?? 0) > 0 && (
-                      <span className="capsule-clock-sep" aria-hidden="true">
-                        ·
-                      </span>
+                      <span className="capsule-clock-sep" aria-hidden="true" />
                     )}
                     {(fittedTelemetryReadout.segments?.length ?? 0) > 0 && (
                       <TelemetryCapsuleReadout
@@ -724,9 +723,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                         >
                           {clockText}
                         </span>
-                        <span className="capsule-clock-sep" aria-hidden="true">
-                          ·
-                        </span>
+                        <span className="capsule-clock-sep" aria-hidden="true" />
                       </>
                     )}
 
@@ -792,9 +789,13 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                   <MorphIconSwap
                     kind="bot"
                     waiting={orcaWaiting}
-                    size={18}
+                    size={16}
                     bare
                     reduced={motionReduced}
+                  />
+                  <span
+                    className={`orca-status-dot${orcaWaiting ? ' is-waiting' : ''}`}
+                    aria-hidden="true"
                   />
                 </button>
               )}
@@ -850,7 +851,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
 
               {/* 右侧副舱微徽标 */}
               {capsuleBadges.length > 0 && !expanded && (
-                <span className="capsule-badges flex flex-none items-center gap-1">
+                <span className="capsule-badges flex flex-none items-center gap-[6px]">
                   {capsuleBadges.map((badge) =>
                     badge.peripheral ? (
                       <PeripheralBatteryChip
@@ -979,14 +980,16 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                               livingReceipt.muted ? ' is-muted' : ''
                             }`}
                             style={{
-                              width: `${Math.max(
-                                0,
-                                Math.min(
-                                  100,
-                                  volumeFillPercent ??
-                                    (livingReceipt.muted ? 0 : livingReceipt.volume)
-                                )
-                              ).toFixed(2)}%`
+                              transform: `scaleX(${(
+                                Math.max(
+                                  0,
+                                  Math.min(
+                                    100,
+                                    volumeFillPercent ??
+                                      (livingReceipt.muted ? 0 : livingReceipt.volume)
+                                  )
+                                ) / 100
+                              ).toFixed(4)})`
                             }}
                           />
                         </span>
@@ -1062,7 +1065,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
             </GsapPresence>
           </span>
         </span>
-        {expanded ? <span className="grip mx-auto h-[3px] w-[34px] rounded-full bg-ink-3/40" aria-hidden="true" /> : null}
+        {expanded ? (
+          <span className="grip mx-auto h-[3px] w-[34px] rounded-full bg-ink-3/40" aria-hidden="true" />
+        ) : null}
       </button>
 
       {/* 检测到新截图进入剪贴板时：收起态浮现一键识字/贴图按钮 */}
@@ -1151,9 +1156,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
       {/* 一体式系统舱：收起态右侧固定宽度系统舱（1px 发丝线 + 中/英印章 + 托盘图标 + 通知铃铛） */}
       {systemBayVisible && (
         <>
-          <span className="sb-divider" aria-hidden="true" />
+          <span className={`sb-divider${closingFromExpanded ? ' is-recessing' : ''}`} aria-hidden="true" />
           <div
-            className="sb-bay"
+            className={`sb-bay${closingFromExpanded ? ' is-recessing' : ''}`}
             onPointerEnter={onBayPointerEnter}
             onPointerLeave={onBayPointerLeave}
           >
@@ -1220,6 +1225,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
           </div>
         </>
       )}
+      {!expanded && !hasLivingReceipt ? (
+        <span className="capsule-bottom-grip" aria-hidden="true" />
+      ) : null}
     </div>
   )
 }
