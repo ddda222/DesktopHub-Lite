@@ -247,19 +247,18 @@ pub(crate) fn mail_notices(window: WebviewWindow, mail: State<'_, Mail>) -> Resu
     Ok(mail.lock().notices.iter().rev().filter(|n| n.expires > Instant::now()).cloned().collect())
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum Action { CopyCode, CopyLink, OpenLink, Dismiss }
+pub(crate) enum Action { CopyCode, Dismiss }
 
 #[tauri::command]
-pub(crate) fn mail_action(window: WebviewWindow, app: AppHandle, id: String, action: Action, index: Option<usize>) -> Result<(), String> {
+pub(crate) fn mail_action(window: WebviewWindow, app: AppHandle, id: String, action: Action) -> Result<(), String> {
     require(&window, BAR)?;
     enum PendingAction {
         Dismissed,
         CopyText(String),
-        OpenUrl(String),
     }
-    // 先在互斥锁内提取并克隆验证码或网页链接后立即释放锁，避免剪贴板写入与 ShellExecuteW 等外部系统调用阻塞邮件轮询锁。
+    // 先在互斥锁内提取验证码后立即释放锁，避免剪贴板写入等外部系统调用阻塞邮件轮询锁。
     let pending = {
         let mail = app.state::<Mail>();
         let mut r = mail.lock();
@@ -273,15 +272,6 @@ pub(crate) fn mail_action(window: WebviewWindow, app: AppHandle, id: String, act
                 let code = r.notices[pos].content.code.clone().ok_or("未识别到验证码")?;
                 PendingAction::CopyText(code)
             }
-            Action::OpenLink | Action::CopyLink => {
-                let link = index.and_then(|i| r.notices[pos].content.links.get(i)).ok_or("链接已失效")?;
-                let url = content::web_url(&link.url).ok_or("仅支持网页链接")?;
-                if matches!(action, Action::OpenLink) {
-                    PendingAction::OpenUrl(url.as_str().to_owned())
-                } else {
-                    PendingAction::CopyText(url.as_str().to_owned())
-                }
-            }
         }
     };
     match pending {
@@ -289,8 +279,8 @@ pub(crate) fn mail_action(window: WebviewWindow, app: AppHandle, id: String, act
             changed(&app);
             Ok(())
         }
-        PendingAction::CopyText(text) => clipboard_service::copy_plain_text(&app, &text),
-        PendingAction::OpenUrl(url) => launcher::launch(&url),
+        // 使用静默复制避免触发通用复制回执，交由收起态展示专属「验证码 xxx 已复制」锁宽回执。
+        PendingAction::CopyText(text) => clipboard_service::copy_plain_text_silent(&text),
     }
 }
 
@@ -421,4 +411,31 @@ fn spawn_worker(app: AppHandle, provider: Provider, mut binding: Binding, mut in
             backoff = (backoff * 2).min(300);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notice_serializes_without_links_and_action_rejects_link_variants() {
+        let notice = Notice {
+            id: "k-1-2".into(),
+            provider: Provider::Gmail,
+            address: "me@example.com".into(),
+            content: content::extract(
+                b"From: Auth <a@b.com>\r\nSubject: Verification code is 123456\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhttps://example.com",
+                true,
+            ),
+            expires: Instant::now() + Duration::from_secs(60),
+        };
+        let value = serde_json::to_value(&notice).unwrap();
+        assert_eq!(value.get("code").and_then(|v| v.as_str()), Some("123456"));
+        assert!(value.get("links").is_none());
+
+        assert!(matches!(serde_json::from_str::<Action>(r#""copy-code""#), Ok(Action::CopyCode)));
+        assert!(matches!(serde_json::from_str::<Action>(r#""dismiss""#), Ok(Action::Dismiss)));
+        assert!(serde_json::from_str::<Action>(r#""copy-link""#).is_err());
+        assert!(serde_json::from_str::<Action>(r#""open-link""#).is_err());
+    }
 }

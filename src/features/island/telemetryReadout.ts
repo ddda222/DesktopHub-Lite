@@ -261,7 +261,7 @@ export function buildTelemetryReadout(
 }
 
 export interface TelemetryFitInput {
-  /** 主胶囊逻辑宽（已扣掉右侧系统舱宽）。未传入或 <= 0 时不裁剪。 */
+  /** 收起态主胶囊逻辑宽（已锁宽）。未传入或 <= 0 时不裁剪。 */
   capsuleWidth?: number
   /** 外壳变体（决定左侧变体徽标占宽与等宽宽字体字符系数）。 */
   variant?: string
@@ -269,14 +269,16 @@ export interface TelemetryFitInput {
   styleMode?: TelemetryStyle
   /** 极限多元素并发下是否已通过 CSS 隐藏 bar 细进度条。 */
   compactBarHidden?: boolean
-  /** 是否开启一体式系统舱。 */
-  hasSystemBay?: boolean
+  /** 是否在时钟前显示今日天气图标与温度读数。 */
+  hasWeather?: boolean
   /** 是否显示左侧常驻时钟与分隔线。 */
   hasClock?: boolean
   /** 是否显示声波按钮。 */
   hasEq?: boolean
   /** 是否显示微信翠绿微图标按钮。 */
   hasWechat?: boolean
+  /** 是否显示普通新邮件提醒小图标按钮。 */
+  hasMail?: boolean
   /** 是否显示行内 Orca 机器人按钮。 */
   hasOrcaBot?: boolean
   /** 是否显示浏览器站点出口芯片。 */
@@ -284,8 +286,8 @@ export interface TelemetryFitInput {
   /** 站点出口芯片域名与出口短名长度（用于更精准估算宽度）。 */
   siteChipDomainLen?: number
   siteChipTargetLen?: number
-  /** 是否显示 Orca 双账号额度环。 */
-  hasOrcaRing?: boolean
+  /** 当前显示缩放系数（如 0.75..1.25）。 */
+  scale?: number
   /** 外设电量芯片数量。 */
   peripheralBadgeCount?: number
   /** 其他非外设徽标数量。 */
@@ -311,17 +313,15 @@ export function estimateTelemetrySegmentWidth(
   options: {
     variant?: string
     styleMode?: TelemetryStyle
-    hasSystemBay?: boolean
     compactBarHidden?: boolean
   } = {}
 ): number {
   const variant = options.variant ?? 'standard'
   const styleMode = options.styleMode ?? 'bar'
-  const hasSystemBay = Boolean(options.hasSystemBay)
   const compactBarHidden = Boolean(options.compactBarHidden)
   const isWide = WIDE_FONT_VARIANTS.has(variant)
   const charFactor = variant === 'pixel' ? 1.18 : isWide ? 1.12 : 1.0
-  const dense = hasSystemBay && compactBarHidden
+  const dense = compactBarHidden
 
   const prePx = estimateTextPx(seg.prefix, charFactor, dense ? 5.8 : 6.8, dense ? 9.5 : 10.5)
   const valText =
@@ -336,7 +336,7 @@ export function estimateTelemetrySegmentWidth(
   if (seg.metric && seg.metric !== 'net') {
     switch (styleMode) {
       case 'bar':
-        graphicPx = compactBarHidden ? 0 : (hasSystemBay ? 18 : 24)
+        graphicPx = compactBarHidden ? 0 : 20
         break
       case 'ring':
       case 'pulse':
@@ -356,7 +356,7 @@ export function estimateTelemetrySegmentWidth(
         break
     }
   }
-  const innerGaps = (graphicPx > 0 ? 2 : 1) * (hasSystemBay ? 3.5 : 5)
+  const innerGaps = (graphicPx > 0 ? 2 : 1) * (dense ? 3.5 : 4.5)
   return Math.ceil(prePx + valPx + graphicPx + innerGaps + 2)
 }
 
@@ -373,21 +373,27 @@ export function computeMaxVisibleTelemetryCount(
   if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0) return total
 
   const variant = input.variant ?? 'standard'
-  const hasSystemBay = Boolean(input.hasSystemBay)
   const compactBarHidden = Boolean(input.compactBarHidden)
-  const gap = hasSystemBay ? 4 : 6
+  const s =
+    typeof input.scale === 'number' && Number.isFinite(input.scale) && input.scale > 0
+      ? input.scale
+      : 1
+  const gap = compactBarHidden ? 4 : 6
   const isWide = WIDE_FONT_VARIANTS.has(variant)
 
   // 容器左右安全留白（pixel 的 .capsule-label 自带内边框与内边距，额外预留）
-  let reserved = variant === 'pixel'
-    ? (hasSystemBay ? 24 : 36)
-    : (hasSystemBay ? 14 : 26)
+  let reserved = variant === 'pixel' ? 32 : 20
 
   // 左侧变体徽标占宽
   if (variant === 'mecha') reserved += 40 + gap
   else if (variant === 'pixel') reserved += 28 + gap
   else if (variant === 'blueprint') reserved += 42 + gap
   else if (variant === 'neon') reserved += 44 + gap
+
+  // 天气徽标（图标 + 温度数字，按 ~48px * scale 预留）
+  if (input.hasWeather) {
+    reserved += Math.round(48 * s) + gap
+  }
 
   // 左侧常驻时钟 + 分隔竖线
   if (input.hasClock) {
@@ -397,18 +403,18 @@ export function computeMaxVisibleTelemetryCount(
 
   if (input.hasEq) reserved += 22 + gap
   if (input.hasWechat) reserved += 22 + gap
+  if (input.hasMail) reserved += 22 + gap
   if (input.hasOrcaBot) reserved += 24 + gap
   if (input.hasSiteChip) {
     const domLen = Math.min(input.siteChipDomainLen ?? 5, 6)
     const tgtLen = Math.min(input.siteChipTargetLen ?? 2, 3)
-    const chipW = Math.min(hasSystemBay ? 58 : 84, Math.max(38, 16 + domLen * 5.2 + tgtLen * 11))
+    const chipW = Math.min(72, Math.max(38, 16 + domLen * 5.2 + tgtLen * 11))
     reserved += chipW + gap + 1
   }
-  if (input.hasOrcaRing) reserved += (hasSystemBay ? 44 : 54) + gap
 
   const periphCount = Math.max(0, Math.floor(input.peripheralBadgeCount ?? 0))
   if (periphCount > 0) {
-    const each = hasSystemBay ? (compactBarHidden ? 46 : 58) : 66
+    const each = compactBarHidden ? 48 : 60
     reserved += periphCount * each + Math.max(0, periphCount - 1) * 6 + gap
   }
   const otherCount = Math.max(0, Math.floor(input.otherBadgeCount ?? 0))
@@ -417,14 +423,13 @@ export function computeMaxVisibleTelemetryCount(
   }
 
   const remaining = width - reserved
-  const sepW = hasSystemBay ? (compactBarHidden ? 6 : 8) : 10
+  const sepW = compactBarHidden ? 6 : 8
   let used = 0
   let fitted = 0
   for (let i = 0; i < total; i++) {
     const segW = estimateTelemetrySegmentWidth(segments[i], {
       variant,
       styleMode: input.styleMode,
-      hasSystemBay,
       compactBarHidden
     })
     const need = (i > 0 ? sepW : 0) + segW
@@ -442,7 +447,6 @@ export function computeMaxVisibleTelemetryCount(
     const firstW = estimateTelemetrySegmentWidth(segments[0], {
       variant,
       styleMode: input.styleMode,
-      hasSystemBay,
       compactBarHidden
     })
     return remaining + 2 >= firstW ? minVis : (input.minVisible === undefined ? 0 : minVis)
@@ -453,15 +457,16 @@ export function computeMaxVisibleTelemetryCount(
 export interface TelemetryMinWidthOptions {
   variant?: string
   styleMode?: TelemetryStyle
-  hasSystemBay?: boolean
+  hasWeather?: boolean
   hasClock?: boolean
   hasEq?: boolean
   hasWechat?: boolean
+  hasMail?: boolean
   hasOrcaBot?: boolean
   hasSiteChip?: boolean
   siteChipDomainLen?: number
   siteChipTargetLen?: number
-  hasOrcaRing?: boolean
+  scale?: number
   peripheralBadgeCount?: number
   otherBadgeCount?: number
   compactBarHidden?: boolean
@@ -474,38 +479,42 @@ export function estimateTelemetryMinWidth(
 ): number {
   if (!readout || !readout.segments.length) return 0
   const variant = options.variant ?? 'standard'
-  const hasSystemBay = Boolean(options.hasSystemBay)
   const compactBarHidden = Boolean(options.compactBarHidden)
-  const gap = hasSystemBay ? 4 : 6
+  const s =
+    typeof options.scale === 'number' && Number.isFinite(options.scale) && options.scale > 0
+      ? options.scale
+      : 1
+  const gap = compactBarHidden ? 4 : 6
   const isWide = WIDE_FONT_VARIANTS.has(variant)
 
-  let reserved = variant === 'pixel'
-    ? (hasSystemBay ? 22 : 34)
-    : (hasSystemBay ? 18 : 26)
+  let reserved = variant === 'pixel' ? 32 : 20
 
   if (variant === 'mecha') reserved += 40 + gap
   else if (variant === 'pixel') reserved += 28 + gap
   else if (variant === 'blueprint') reserved += 42 + gap
   else if (variant === 'neon') reserved += 44 + gap
 
+  if (options.hasWeather) {
+    reserved += Math.round(48 * s) + gap
+  }
   if (options.hasClock) {
     const clockW = isWide ? (compactBarHidden ? 40 : 44) : (compactBarHidden ? 36 : 40)
     reserved += clockW + 1 + gap * 2
   }
   if (options.hasEq) reserved += 22 + gap
   if (options.hasWechat) reserved += 22 + gap
+  if (options.hasMail) reserved += 22 + gap
   if (options.hasOrcaBot) reserved += 26 + gap
   if (options.hasSiteChip) {
     const domLen = Math.min(options.siteChipDomainLen ?? 5, 6)
     const tgtLen = Math.min(options.siteChipTargetLen ?? 2, 3)
-    const chipW = Math.min(hasSystemBay ? 58 : 84, Math.max(38, 16 + domLen * 5.2 + tgtLen * 11))
+    const chipW = Math.min(72, Math.max(38, 16 + domLen * 5.2 + tgtLen * 11))
     reserved += chipW + gap + 1
   }
-  if (options.hasOrcaRing) reserved += (hasSystemBay ? 60 : 68) + gap
 
   const periphCount = Math.max(0, Math.floor(options.peripheralBadgeCount ?? 0))
   if (periphCount > 0) {
-    const each = hasSystemBay ? (compactBarHidden ? 46 : 56) : 64
+    const each = compactBarHidden ? 48 : 58
     reserved += periphCount * each + Math.max(0, periphCount - 1) * 6 + gap
   }
   const otherCount = Math.max(0, Math.floor(options.otherBadgeCount ?? 0))
@@ -513,13 +522,12 @@ export function estimateTelemetryMinWidth(
     reserved += otherCount * 36 + gap
   }
 
-  const sepW = hasSystemBay ? 6 : 8
+  const sepW = compactBarHidden ? 6 : 8
   let segSum = 0
   for (let i = 0; i < readout.segments.length; i++) {
     segSum += estimateTelemetrySegmentWidth(readout.segments[i], {
       variant,
       styleMode: options.styleMode,
-      hasSystemBay,
       compactBarHidden
     })
     if (i > 0) segSum += sepW

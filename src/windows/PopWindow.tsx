@@ -1,5 +1,5 @@
 /**
- * 弹出层独立窗口根组件（pop 窗口）：承载剪贴板、翻译、分类菜单、溢出应用网与托盘抽屉。
+ * 弹出层独立窗口根组件（pop 窗口）：承载剪贴板、翻译、分类菜单与溢出应用网。
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import GsapPresence from '@/components/GsapPresence'
@@ -8,7 +8,6 @@ import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import CategoryMenu from '@/features/applications/CategoryMenu'
 import OverflowGrid from '@/features/applications/OverflowGrid'
 import ClipboardPopover from '@/features/clipboard/ClipboardPopover'
-import TrayDrawer from '@/features/systemBay/TrayDrawer'
 import TranslationPanel from '@/features/translation/TranslationPanel'
 import { resizePop } from '@/lib/desktop/desktop'
 import { subscribeHostEvents, useActiveMotionPreset, useHubStore } from '@/store'
@@ -90,8 +89,6 @@ export function PopWindow() {
         return <CategoryMenu key="category" />
       case 'overflow':
         return <OverflowGrid key="overflow" />
-      case 'tray':
-        return <TrayDrawer key="tray" />
       default:
         return null
     }

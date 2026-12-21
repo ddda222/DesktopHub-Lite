@@ -33,9 +33,11 @@ import {
   emitHost,
   invokeHost,
   listenHost,
+  searchWeatherCities,
   type IslandAppearance,
   type PeripheralBattery,
   type PeripheralBatterySnapshot,
+  type WeatherCityCandidate,
 } from '@/lib/desktop/desktop'
 import { normalizeTrackedAccountIds } from '@/features/settings/orcaAccountSelection'
 import {
@@ -49,7 +51,6 @@ import {
   saveIslandAppearancePatch,
   setIslandShape,
   setKeepCapsuleVisible,
-  setShowSystemBay,
   useActiveMotionPreset,
   useHubStore,
 } from '@/store'
@@ -108,6 +109,16 @@ function cloneAppearanceDraftFrom(src: IslandAppearance): IslandAppearance {
   base.livingMotion = base.livingMotion !== false
   base.particleEffects = base.particleEffects !== false
   base.startupSplash = base.startupSplash !== false
+  base.showWeather = base.showWeather !== false
+  base.weatherCity = typeof base.weatherCity === 'string' ? base.weatherCity.trim() : ''
+  base.weatherLat =
+    typeof base.weatherLat === 'number' && Number.isFinite(base.weatherLat)
+      ? base.weatherLat
+      : null
+  base.weatherLon =
+    typeof base.weatherLon === 'number' && Number.isFinite(base.weatherLon)
+      ? base.weatherLon
+      : null
   return base
 }
 
@@ -130,7 +141,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
         islandLeaveMs: s.ui.islandLeaveMs,
         islandReducedMotion: s.ui.islandReducedMotion,
         settingsOpen: s.ui.settingsOpen,
-        showSystemBay: s.ui.showSystemBay,
         islandShape: s.ui.islandShape,
         islandCaptureError: s.ui.islandCaptureError,
       })),
@@ -150,6 +160,16 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
     const [feedback, setFeedback] = useState('')
     const [peripherals, setPeripherals] = useState<PeripheralBattery[]>([])
     const [peripheralsBusy, setPeripheralsBusy] = useState(false)
+    const [weatherManualMode, setWeatherManualMode] = useState<boolean>(
+      () => Boolean(storeUi.islandAppearance.weatherCity?.trim()) &&
+        storeUi.islandAppearance.weatherLat !== null &&
+        storeUi.islandAppearance.weatherLon !== null,
+    )
+    const [weatherQuery, setWeatherQuery] = useState<string>(
+      () => storeUi.islandAppearance.weatherCity ?? '',
+    )
+    const [weatherCandidates, setWeatherCandidates] = useState<WeatherCityCandidate[]>([])
+    const [weatherSearching, setWeatherSearching] = useState(false)
 
     const currentSignature = useMemo(
       () => buildDesktopAppearanceSignature(appearance, anchor, hoverMs, leaveMs, reducedMotion),
@@ -296,6 +316,12 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
       setHoverMs(ui.islandHoverMs)
       setLeaveMs(ui.islandLeaveMs)
       setReducedMotion(ui.islandReducedMotion)
+      const hasManualCity =
+        Boolean(nextAppearance.weatherCity.trim()) &&
+        nextAppearance.weatherLat !== null &&
+        nextAppearance.weatherLon !== null
+      setWeatherManualMode(hasManualCity)
+      setWeatherQuery(nextAppearance.weatherCity)
       setApplied(nextSig)
       queueMicrotask(() => {
         suppressAutoSyncRef.current = false
@@ -463,8 +489,47 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
       }
     }
 
-    async function onToggleSystemBay(): Promise<void> {
-      await setShowSystemBay(storeUi.showSystemBay === false)
+    function onWeatherModeChange(mode: 'auto' | 'manual'): void {
+      if (mode === 'auto') {
+        setWeatherManualMode(false)
+        setWeatherQuery('')
+        setWeatherCandidates([])
+        setAppearance((prev) => ({
+          ...prev,
+          weatherCity: '',
+          weatherLat: null,
+          weatherLon: null,
+        }))
+        return
+      }
+      setWeatherManualMode(true)
+      setWeatherQuery(appearance.weatherCity)
+    }
+
+    async function handleSearchWeatherCities(): Promise<void> {
+      const trimmed = weatherQuery.trim()
+      if (!trimmed || weatherSearching) return
+      setWeatherSearching(true)
+      try {
+        const list = await searchWeatherCities(trimmed)
+        if (!disposedRef.current) setWeatherCandidates(list)
+      } catch (error) {
+        pushToast(String(error), 'error')
+      } finally {
+        if (!disposedRef.current) setWeatherSearching(false)
+      }
+    }
+
+    function handleSelectWeatherCity(candidate: WeatherCityCandidate): void {
+      setWeatherManualMode(true)
+      setWeatherQuery(candidate.name)
+      setWeatherCandidates([])
+      setAppearance((prev) => ({
+        ...prev,
+        weatherCity: candidate.name,
+        weatherLat: candidate.latitude,
+        weatherLon: candidate.longitude,
+      }))
     }
 
     async function onToggleShowAppNames(next: boolean): Promise<void> {
@@ -637,15 +702,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
               />
             </div>
 
-            <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-              <span className="set-label text-base font-medium text-ink whitespace-nowrap">一体式系统舱</span>
-              <MotionSwitch
-                checked={storeUi.showSystemBay !== false}
-                label="一体式系统舱"
-                onToggle={() => void onToggleSystemBay()}
-              />
-            </div>
-
             <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
               <span className="set-label text-base font-medium text-ink whitespace-nowrap">灵动生命感</span>
               <input
@@ -779,6 +835,82 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
         <div className="sec-group flex flex-col" role="region" aria-label="状态读数">
           <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">状态读数</div>
           <div className="list-box lg-glass-card rounded-card overflow-hidden">
+            <div data-setting-anchor="weather-panel" className="row-block">
+              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+                <span className="set-label text-base font-medium text-ink whitespace-nowrap">今日天气</span>
+                <input
+                  checked={appearance.showWeather}
+                  onChange={(e) =>
+                    setAppearance((prev) => ({ ...prev, showWeather: e.target.checked }))
+                  }
+                  className="sr-only"
+                  type="checkbox"
+                />
+                <MotionSwitch checked={appearance.showWeather} asDecorative />
+              </label>
+              {appearance.showWeather && (
+                <div className="sub-drawer py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)] flex flex-col gap-2">
+                  <div className="sub-drawer-row flex items-center justify-between gap-3">
+                    <span className="sub-drawer-label text-sm text-ink-2 whitespace-nowrap">定位方式</span>
+                    <SegmentedControl
+                      value={weatherManualMode ? 'manual' : 'auto'}
+                      options={[
+                        { value: 'auto', label: '自动' },
+                        { value: 'manual', label: '手动' },
+                      ]}
+                      name="weather-location-mode"
+                      label="定位方式"
+                      onChange={onWeatherModeChange}
+                    />
+                  </div>
+                  {weatherManualMode && (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={weatherQuery}
+                          onChange={(e) => setWeatherQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              void handleSearchWeatherCities()
+                            }
+                          }}
+                          placeholder="城市名"
+                          aria-label="天气城市"
+                          className="control control-sm flex-1 min-w-0 min-h-[28px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-sm placeholder:text-ink-3"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm min-h-[28px] py-1 px-2.5 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 cursor-pointer disabled:opacity-50"
+                          disabled={weatherSearching || !weatherQuery.trim()}
+                          onClick={() => void handleSearchWeatherCities()}
+                        >
+                          {weatherSearching ? '搜索中…' : '搜索'}
+                        </button>
+                      </div>
+                      {appearance.weatherCity && weatherCandidates.length === 0 && (
+                        <span className="text-xs text-ink-2">{appearance.weatherCity}</span>
+                      )}
+                      {weatherCandidates.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {weatherCandidates.map((item, idx) => (
+                            <button
+                              key={`${item.name}-${item.latitude}-${item.longitude}-${idx}`}
+                              type="button"
+                              className="inline-flex h-6 items-center rounded-chip border border-line bg-[var(--glass-chip-bg)] px-2 text-xs text-ink-2 hover:border-line-strong hover:text-ink cursor-pointer"
+                              onClick={() => handleSelectWeatherCity(item)}
+                            >
+                              {[item.name, item.admin1 || item.country].filter(Boolean).join(' · ')}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div data-setting-anchor="telemetry-panel" className="row-block">
               <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                 <span className="set-label text-base font-medium text-ink whitespace-nowrap">硬件微读数</span>

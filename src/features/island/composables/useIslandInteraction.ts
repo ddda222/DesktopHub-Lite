@@ -62,12 +62,6 @@ import {
 import type { ApprovalAnswer } from '../useApprovals'
 import type { DismissDragSession } from './useIslandGeometry'
 import type { ISLAND_SECTIONS } from './useIslandLayout'
-import {
-  shouldRecordReenterAfterClose,
-  shouldReopenAfterHostCollapse,
-  shouldRescheduleHoverAfterTrayClose,
-  trayBlocksHover
-} from './trayDrawerHover'
 
 export interface QuickImageOcrPayload {
   clipId: string
@@ -211,9 +205,6 @@ export interface UseIslandInteractionOptions {
   setOrcaActivityOpen: (value: boolean) => void
   /** 是否正在查看 Orca 动态视图。 */
   viewingOrcaActivity: boolean
-  /** Orca 双账号切号微卡开关。 */
-  orcaAccountCardOpen: boolean
-  setOrcaAccountCardOpen: (value: boolean) => void
   /** 四维日常生命感：Orca 任务速览微卡是否打开。 */
   isOrcaQuickCardOpen?: () => boolean
   closeOrcaQuickCard?: () => void
@@ -221,10 +212,6 @@ export interface UseIslandInteractionOptions {
   hasLivingReceipt?: () => boolean
   /** 四维日常生命感：收起态滚轮快调系统主音量处理。 */
   onLivingWheelVolume?: (deltaY: number) => Promise<void> | void
-  /** Orca 正在切换中的账号 ID。 */
-  switchingOrcaAccountId: string
-  /** 取消 Orca 同心环悬停计时。 */
-  cancelOrcaRingHover: () => void
   /** 邮件面板开关。 */
   mailSelected: boolean
   setMailSelected: (value: boolean) => void
@@ -235,8 +222,14 @@ export interface UseIslandInteractionOptions {
   setSeenMail: (next: string[]) => void
   /** 未读新邮件列表。 */
   newMail: MailNotice[]
+  /** 不含验证码的普通未读邮件列表。 */
+  ordinaryNewMail: MailNotice[]
   /** 最新邮件验证码。 */
   quickMailCode: MailNotice | null
+  /** 验证码复制完成回执回调（优先走锁宽生命感回执）。 */
+  onQuickMailCodeCopied?: (code: string) => void
+  /** 清理预览态验证码。 */
+  onClearPreviewMailCode?: () => void
   /** 复制验证码中标记。 */
   copyingQuickCode: boolean
   setCopyingQuickCode: (value: boolean) => void
@@ -261,7 +254,7 @@ export interface UseIslandInteractionOptions {
   urgentFeedback: boolean
   setUrgentFeedback: (value: boolean) => void
   /** 触发胶囊原位反馈。 */
-  showFeedback: (kind: string, customLabel?: string, customTooltip?: string, urgent?: boolean) => void
+  showFeedback: (kind: string, customLabel?: string, customTooltip?: string, urgent?: boolean, durationMs?: number) => void
   /** 清空胶囊原位反馈。 */
   clearFeedback: () => void
   /** 启动台应用搜索词。 */
@@ -297,8 +290,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   const optRef = useRef(options)
   optRef.current = options
 
-  const uiPanel = useHubStore(s => s.ui.panel)
-  const trayDrawerOpening = useHubStore(s => s.trayDrawerOpening)
   const shelfBusy = useShelfStore(s => s.busy)
 
   const rtRef = useRef({
@@ -325,15 +316,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     fileDropSwitchInFlight: false,
     prevPage: options.page as IslandPageKey,
     prevHostExpanded: options.hostExpanded,
-    prevPanel: uiPanel,
     prevSuppressed: options.suppressed,
     prevBlockingId: options.blockingApproval?.id
   })
-
-  const trayDrawerBlocksHover = useCallback((): boolean => {
-    const hub = useHubStore.getState()
-    return trayBlocksHover(hub.ui.panel, hub.trayDrawerOpening)
-  }, [])
 
   const cancelHover = useCallback((): void => {
     clearTimeout(rtRef.current.hoverTimer)
@@ -368,8 +353,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       o.keepTaskOpen ||
       o.pinned ||
       o.isAppDragActive() ||
-      o.isContextMenuOpen() ||
-      !!o.switchingOrcaAccountId
+      o.isContextMenuOpen()
     ) {
       return true
     }
@@ -402,7 +386,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         shouldSkipIntermediateHide({
           targetExpanded: true,
           fromPulse: !!o.activePulseBanner,
-          fromInlineCard: o.orcaAccountCardOpen,
+          fromInlineCard: false,
           hoverClosing: o.hoverClosing
         })
       rt.directJumpActive = skipIntermediate
@@ -410,7 +394,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         o.armDirectJumpHold()
       }
       o.setUrgentFeedback(false)
-      o.setOrcaAccountCardOpen(false)
       o.clearPulse()
       if (!o.hostExpanded && !o.mailSelected && !o.orcaActivityOpen && !o.questionCardOpen) {
         o.setMailSelected(o.newMail.length > 0)
@@ -566,7 +549,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     rt.directJumpActive = shouldSkipIntermediateHide({
       targetExpanded: true,
       fromPulse: !!o.activePulseBanner,
-      fromInlineCard: o.orcaAccountCardOpen,
+      fromInlineCard: false,
       hoverClosing: o.hoverClosing
     })
     expand(true, true)
@@ -689,7 +672,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     rt.directJumpActive = shouldSkipIntermediateHide({
       targetExpanded: true,
       fromPulse: !!o.activePulseBanner,
-      fromInlineCard: o.orcaAccountCardOpen,
+      fromInlineCard: false,
       hoverClosing: o.hoverClosing
     })
     expand(true, true)
@@ -789,7 +772,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         rt.directJumpActive = shouldSkipIntermediateHide({
           targetExpanded: true,
           fromPulse,
-          fromInlineCard: o.orcaAccountCardOpen,
+          fromInlineCard: false,
           hoverClosing: o.hoverClosing
         })
         expand(true, true)
@@ -797,13 +780,11 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
       if (item.action === 'open-wechat') {
         o.clearPulse(item.source)
-        o.setOrcaAccountCardOpen(false)
         await openWechat()
         return
       }
       if (item.action === 'focus-orca') {
         o.clearPulse(item.source)
-        o.setOrcaAccountCardOpen(false)
         await focusOrcaFromBadge()
         return
       }
@@ -830,15 +811,53 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (!item?.code || o.copyingQuickCode) return
     o.setCopyingQuickCode(true)
     try {
-      await invokeHost('mail_action', { id: item.id, action: 'copy-code' })
-      const curSeen = optRef.current.seenMail
-      if (!curSeen.includes(item.id)) optRef.current.setSeenMail([...curSeen, item.id])
-      optRef.current.showFeedback('copied', `验证码 ${item.code} 已复制`)
+      const isPreview = item.id.startsWith('preview-mail-code-')
+      if (!isPreview) {
+        await invokeHost('mail_action', { id: item.id, action: 'copy-code' })
+        const curSeen = optRef.current.seenMail
+        if (!curSeen.includes(item.id)) optRef.current.setSeenMail([...curSeen, item.id])
+        void invokeHost('mail_action', { id: item.id, action: 'dismiss' }).catch(() => {})
+      } else {
+        optRef.current.onClearPreviewMailCode?.()
+      }
+      if (optRef.current.onQuickMailCodeCopied) {
+        optRef.current.onQuickMailCodeCopied(item.code)
+      } else {
+        optRef.current.showFeedback('copied', `验证码 ${item.code} 已复制`, undefined, false, 1650)
+      }
     } catch (error) {
       pushToast(String(error), 'error')
     } finally {
       optRef.current.setCopyingQuickCode(false)
     }
+  }, [])
+
+  const dismissQuickMailCode = useCallback(async (): Promise<void> => {
+    const o = optRef.current
+    const item = o.quickMailCode
+    if (!item) return
+    if (item.id.startsWith('preview-mail-code-')) {
+      o.onClearPreviewMailCode?.()
+      return
+    }
+    const curSeen = o.seenMail
+    if (!curSeen.includes(item.id)) o.setSeenMail([...curSeen, item.id])
+    try {
+      await invokeHost('mail_action', { id: item.id, action: 'dismiss' })
+    } catch {
+      // 忽略静默忽略失败
+    }
+  }, [])
+
+  const acknowledgeOrdinaryMail = useCallback(async (): Promise<void> => {
+    const items = optRef.current.ordinaryNewMail
+    if (!items.length) return
+    const merged = new Set(optRef.current.seenMail)
+    for (const item of items) merged.add(item.id)
+    optRef.current.setSeenMail(Array.from(merged))
+    await Promise.allSettled(
+      items.map((item) => invokeHost('mail_action', { id: item.id, action: 'dismiss' }))
+    )
   }, [])
 
   const clearQuickOcr = useCallback((): void => {
@@ -933,9 +952,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const leaveMs = useHubStore.getState().ui.islandLeaveMs
     rt.leaveTimer = setTimeout(() => {
       const cur = optRef.current
-      if (!cur.hovering && cur.orcaAccountCardOpen && !cur.switchingOrcaAccountId) {
-        cur.setOrcaAccountCardOpen(false)
-      }
       if (!cur.hovering && cur.isOrcaQuickCardOpen?.()) {
         cur.closeOrcaQuickCard?.()
       }
@@ -1092,7 +1108,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       return
     }
     if (o.expanded) {
-      o.setOrcaAccountCardOpen(false)
       collapseNow(true)
     } else {
       clearQuickOcr()
@@ -1106,10 +1121,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const rt = rtRef.current
     const hub = useHubStore.getState()
     if (
-      trayDrawerBlocksHover() ||
       o.dropZoneMorphActive ||
       o.receivingFiles ||
-      o.orcaAccountCardOpen ||
       o.isOrcaQuickCardOpen?.() ||
       o.hasLivingReceipt?.() ||
       o.hoveringQuickAction ||
@@ -1158,12 +1171,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         return
       }
       if (
-        !trayDrawerBlocksHover() &&
         !cur.dropZoneMorphActive &&
         !cur.receivingFiles &&
         !cur.pressed &&
         !cur.isContextMenuOpen() &&
-        !cur.orcaAccountCardOpen &&
         !cur.isOrcaQuickCardOpen?.() &&
         !cur.hasLivingReceipt?.() &&
         !cur.hoveringQuickAction &&
@@ -1175,7 +1186,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         expand(true)
       }
     }, delayMs)
-  }, [expand, trayDrawerBlocksHover])
+  }, [expand])
 
   const trackPointerSpeed = useCallback((event: PointerEvent): void => {
     const o = optRef.current
@@ -1198,8 +1209,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         velocity > threshold &&
         o.hovering &&
         !o.hostExpanded &&
-        !trayDrawerBlocksHover() &&
-        !o.orcaAccountCardOpen &&
         !o.isOrcaQuickCardOpen?.() &&
         !o.hoveringQuickAction
       ) {
@@ -1208,7 +1217,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
     }
     rt.lastPointerSample = { x: event.clientX, y: event.clientY, ts: now }
-  }, [cancelHover, scheduleHoverOpen, trayDrawerBlocksHover])
+  }, [cancelHover, scheduleHoverOpen])
 
   const enter = useCallback((event?: MouseEvent): void => {
     const o = optRef.current
@@ -1244,17 +1253,15 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.pausePulseCountdown(true)
     if (o.blockingApproval) return
     if (rt.closeCommitted) {
-      rt.reenterAfterClose = shouldRecordReenterAfterClose(trayDrawerBlocksHover())
+      rt.reenterAfterClose = true
       return
     }
     if (o.hoverClosing) cancelHoverClose()
     if (
-      !trayDrawerBlocksHover() &&
       !o.hostExpanded &&
       !o.dropZoneMorphActive &&
       !o.receivingFiles &&
       !o.isContextMenuOpen() &&
-      !o.orcaAccountCardOpen &&
       !o.isOrcaQuickCardOpen?.() &&
       !o.hasLivingReceipt?.() &&
       !o.hoveringQuickAction &&
@@ -1263,7 +1270,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     ) {
       scheduleHoverOpen()
     }
-  }, [cancelHover, cancelHoverClose, clearPostDropCollapseTimer, scheduleHoverOpen, trayDrawerBlocksHover])
+  }, [cancelHover, cancelHoverClose, clearPostDropCollapseTimer, scheduleHoverOpen])
 
   const onMouseLeave = useCallback((): void => {
     const o = optRef.current
@@ -1272,7 +1279,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.dodge.lastDomApproachRef.current = 'none'
     o.pausePulseCountdown(false)
     cancelTabHover()
-    o.cancelOrcaRingHover()
     if (o.hostExpanded || rt.hoverExpanding) rt.leftAfterExpand = true
     const geom = o.getGeometry()
     if (rt.hoverExpanding && (!o.hostExpanded || geom.expandStaging)) {
@@ -1348,10 +1354,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
       if (o.isContextMenuOpen()) {
         o.closeContextMenu()
-        return
-      }
-      if (o.orcaAccountCardOpen) {
-        o.setOrcaAccountCardOpen(false)
         return
       }
       if (o.isOrcaQuickCardOpen?.()) {
@@ -1524,7 +1526,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         rt.manualCollapseUntil = 0
         o.setMailSelected(false)
         o.setOrcaActivityOpen(false)
-        o.setOrcaAccountCardOpen(false)
         closeOcrPanel()
         o.closeContextMenu()
         o.cancelAppDrag(true)
@@ -1571,7 +1572,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       rt.manualCollapseUntil = 0
       o.setMailSelected(false)
       o.setOrcaActivityOpen(false)
-      o.setOrcaAccountCardOpen(false)
       closeOcrPanel()
       o.closeContextMenu()
       o.cancelAppDrag(true)
@@ -1680,13 +1680,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
     o.dodge.lastDomPointerRef.current = null
     o.dodge.lastDomApproachRef.current = 'none'
-    const shouldReopen = shouldReopenAfterHostCollapse({
-      hostExpanded: value,
-      hovering: o.hovering,
-      reenterAfterClose: rt.reenterAfterClose,
-      hoveringQuickAction: o.hoveringQuickAction,
-      trayBlocked: trayDrawerBlocksHover()
-    })
+    const shouldReopen = !value && (o.hovering || rt.reenterAfterClose) && !o.hoveringQuickAction
     o.clearDirectJumpHold()
     rt.closeCommitted = false
     rt.reenterAfterClose = false
@@ -1725,7 +1719,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       rt.hoverExpanding = true
       expand(true)
     }
-  }, [options.hostExpanded, cancelHover, cancelHoverClose, clearDismissVisual, expand, trayDrawerBlocksHover])
+  }, [options.hostExpanded, cancelHover, cancelHoverClose, clearDismissVisual, expand])
 
   useEffect(() => {
     const prevPage = rtRef.current.prevPage
@@ -1785,7 +1779,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.setPressed(false)
     o.setComposing(false)
     rt.reenterAfterClose = false
-    o.setOrcaAccountCardOpen(false)
   }, [options.suppressed, cancelHover, cancelHoverClose, clearDismissVisual, clearPostDropCollapseTimer, clearQuickOcr])
 
   useEffect(() => {
@@ -1794,37 +1787,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       clearTimeout(rtRef.current.leaveTimer)
     }
   }, [options.dropZoneMorphActive, cancelHover])
-
-  useEffect(() => {
-    if (!trayDrawerOpening) return
-    cancelHover()
-    if (rtRef.current.hoverExpanding && !optRef.current.hostExpanded) {
-      rtRef.current.hoverExpanding = false
-    }
-  }, [trayDrawerOpening, cancelHover])
-
-  useEffect(() => {
-    const prevPanel = rtRef.current.prevPanel
-    rtRef.current.prevPanel = uiPanel
-    if (prevPanel === uiPanel) return
-    cancelHover()
-    const o = optRef.current
-    if (uiPanel === 'tray' && rtRef.current.hoverExpanding && !o.hostExpanded) {
-      rtRef.current.hoverExpanding = false
-    }
-    if (
-      shouldRescheduleHoverAfterTrayClose({
-        prevPanel: prevPanel ?? null,
-        panel: uiPanel ?? null,
-        hovering: o.hovering,
-        hostExpanded: o.hostExpanded,
-        hoveringQuickAction: o.hoveringQuickAction,
-        trayBlocked: trayDrawerBlocksHover()
-      })
-    ) {
-      scheduleHoverOpen()
-    }
-  }, [uiPanel, cancelHover, scheduleHoverOpen, trayDrawerBlocksHover])
 
   // Native Tauri & window event listeners
   useEffect(() => {
@@ -1845,7 +1807,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       o.cancelAppDrag(true)
       cancelTabHover()
       closeAnyOpenThemedSelect(o.elementRef.current)
-      if (o.orcaAccountCardOpen) o.setOrcaAccountCardOpen(false)
       const hub = useHubStore.getState()
       const shelf = useShelfStore.getState()
       const allowed = shouldAutoCollapseOnWindowBlur({
@@ -2047,6 +2008,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       handlePulseAction,
       openPackConsoleFromCapsule,
       copyQuickMailCode,
+      dismissQuickMailCode,
+      acknowledgeOrdinaryMail,
       clearQuickOcr,
       scheduleQuickOcrExpire,
       triggerQuickImageOcr,
@@ -2091,6 +2054,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       closeQuestionCard,
       collapseNow,
       copyQuickMailCode,
+      dismissQuickMailCode,
+      acknowledgeOrdinaryMail,
       editing,
       endDismissDrag,
       enter,

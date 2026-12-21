@@ -51,9 +51,8 @@ mod pin_image;
 mod quick_look;
 mod windows;
 mod wechat;
-mod ime;
 mod notifications;
-mod tray;
+mod weather;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -81,7 +80,6 @@ static MOTION_SEQ: AtomicU64 = AtomicU64::new(0);
 static SHAPE_SEQ: AtomicU64 = AtomicU64::new(0);
 static NAV_LAYOUT_SEQ: AtomicU64 = AtomicU64::new(0);
 static KEEP_CAPSULE_SEQ: AtomicU64 = AtomicU64::new(0);
-static SET_SHOW_SYSTEM_BAY_SEQ: AtomicU64 = AtomicU64::new(0);
 static CATEGORY_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub const UI_STATE_EVENT: &str = "ui-state";
@@ -139,18 +137,11 @@ fn broadcast_apps(app: &AppHandle, config: &AppConfig) {
     let _ = app.emit(APPLICATIONS_EVENT, config);
 }
 
-/// 弹层关闭时统一复位锚点为默认（居中 / auto），避免系统舱的 end/below 锚点泄漏到其它面板。
-pub(crate) fn reset_pop_anchor(handle: &windows::WindowsHandle) {
-    handle.set_pop_align("center");
-    handle.set_pop_placement("auto");
-}
-
 /// 关闭 POP 弹层的可测试核心：先作废当前会话票据（防止迟到的失焦再关闭后续面板），
-/// 再隐藏窗口、复位锚点与显示时刻记录。
+/// 再隐藏窗口并清除显示时刻记录。
 pub(crate) fn close_pop_window_with(handle: &windows::WindowsHandle, hide: impl FnOnce()) {
     handle.invalidate_pop_session();
     hide();
-    reset_pop_anchor(handle);
     handle.clear_pop_shown();
 }
 
@@ -442,7 +433,7 @@ fn close_translation_window(app: AppHandle) {
 
 #[tauri::command]
 fn toggle_panel(app: AppHandle, panel: String) -> Result<UiState, String> {
-    let allowed = [PANEL_CLIPBOARD, PANEL_TRANSLATION, PANEL_CATEGORY, PANEL_OVERFLOW, "tray"];
+    let allowed = [PANEL_CLIPBOARD, PANEL_TRANSLATION, PANEL_CATEGORY, PANEL_OVERFLOW];
     if !allowed.contains(&panel.as_str()) {
         return Err(format!("未知弹层：{panel}"));
     }
@@ -457,36 +448,6 @@ fn toggle_panel(app: AppHandle, panel: String) -> Result<UiState, String> {
         log_info!("[焦点] 点击紧跟在自动收起之后，按收起处理");
         broadcast_ui(&app);
         return Ok(state.ui.snapshot());
-    }
-
-    // 方案 A 一体式系统舱：托盘抽屉独立走 POP 弹层，自系统舱正下方贴右缘展开；
-    // 绝不展开主岛（主岛若正展开则同步收起），与主面板互斥。
-    if panel == "tray" {
-        let opening = state.ui.snapshot().panel.as_deref() != Some("tray");
-        if opening {
-            let next = state.ui.update(|ui| {
-                ui.panel = Some("tray".to_string());
-                ui.island_expanded = false;
-            });
-            cursor_dodge::force_reset(&app);
-            state.windows.clear_bar_expanded();
-            state.windows.set_pop_align("end");
-            state.windows.set_pop_placement("below");
-            state.windows.begin_pop_session("tray");
-            if let Err(error) = windows::ensure_pop(&app) {
-                log_warn!("{error}");
-            }
-            // 先定位再显示，避免弹层先在旧位置闪一帧。
-            windows::place_pop(&app, &state.windows);
-            state.windows.mark_pop_shown();
-            show_window(&app, windows::POP);
-            broadcast_ui(&app);
-            return Ok(next);
-        }
-        let next = state.ui.update(|ui| ui.panel = None);
-        close_pop_window(&app, &state.windows);
-        broadcast_ui(&app);
-        return Ok(next);
     }
 
     let next = state.ui.update(|ui| {
@@ -572,12 +533,10 @@ fn set_bar_size(app: AppHandle, width: f64, height: f64, regions: Option<Vec<win
     state.windows.set_bar_regions(regions);
     windows::place_bar(&app, &state.windows);
     // 舞台几何变更可能只更新 HRGN 可见轮廓而不移动 BAR 外框（不触发 Moved）：
-    // 这里必须主动同步重定位已打开的 POP（含展开态 → 系统舱抽屉）与可见通知气泡。
+    // 这里必须主动同步重定位已打开的 POP 弹层。
     windows::relocate_overlays_after_bar_size_change(
         state.ui.snapshot().panel.is_some(),
-        state.windows.notice_visible(),
         || windows::place_pop(&app, &state.windows),
-        || windows::reposition_notice(&app, &state.windows),
     );
     // 舞台尺寸实际变更（如开关 avoidFullscreen 扩容/缩容）后立即唤醒方案 A 避让线程，消除几何同步空窗。
     if prev_size != state.windows.bar_size() {
@@ -809,61 +768,6 @@ async fn set_keep_capsule_visible(app: AppHandle, keep_visible: bool) -> Result<
     })
     .await
     .map_err(|_| "胶囊常驻设置保存中断".to_string())?
-}
-
-/// 切换收起态右侧一体式系统舱总开关（默认开启）。
-#[tauri::command]
-async fn set_show_system_bay(app: AppHandle, enabled: bool) -> Result<UiState, String> {
-    let seq = SET_SHOW_SYSTEM_BAY_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
-    let state = app.state::<AppState>();
-    let _order = state.ui_persist_gate.lock().await;
-    if seq < SET_SHOW_SYSTEM_BAY_SEQ.load(Ordering::SeqCst) {
-        return Ok(state.ui.snapshot());
-    }
-    let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let next = update_ui_preferences(&handle, |ui| {
-            ui.show_system_bay = enabled;
-        })?;
-        if !enabled {
-            // 关闭系统舱：联动收起正开的托盘抽屉、复位锚点、隐藏通知气泡并清空待弹缓存。
-            let state = handle.state::<AppState>();
-            let tray_open = state.ui.snapshot().panel.as_deref() == Some("tray");
-            if tray_open {
-                state.ui.update(|ui| ui.panel = None);
-            }
-            close_pop_window(&handle, &state.windows);
-            windows::hide_notice_bubble(&handle, &state.windows);
-            handle.state::<notifications::NotificationsState>().clear_pending();
-        }
-        broadcast_ui(&handle);
-        Ok(next)
-    })
-    .await
-    .map_err(|_| "系统舱开关保存中断".to_string())?
-}
-
-/// 设置弹层锚点与展开方向：align ∈ left/center/right/end，placement ∈ auto/above/below。
-/// 系统舱托盘抽屉使用 align = "end"、placement = "below"；其它面板恢复 center/auto。
-#[tauri::command]
-fn set_pop_anchor(app: AppHandle, align: Option<String>, placement: Option<String>) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    if let Some(align) = align.as_deref() {
-        if !matches!(align, "left" | "center" | "right" | "end") {
-            return Err("不支持的弹层对齐方式".into());
-        }
-        state.windows.set_pop_align(align);
-    }
-    if let Some(placement) = placement.as_deref() {
-        if !matches!(placement, "auto" | "above" | "below") {
-            return Err("不支持的弹层展开方向".into());
-        }
-        state.windows.set_pop_placement(placement);
-    }
-    if state.ui.snapshot().panel.is_some() {
-        windows::place_pop(&app, &state.windows);
-    }
-    Ok(())
 }
 
 /// 同步前端当前按需订阅的后台采集维度，未同步前按全量允许回退；按单调序号丢弃乱序旧包。
@@ -1726,9 +1630,8 @@ pub fn run() {
             app.manage(approvals::orca::OrcaStatusState::default());
             app.manage(orca_accounts::OrcaAccountsState::default());
             app.manage(cursor_dodge::CursorDodgeState::default());
-            app.manage(ime::ImeState::default());
             app.manage(notifications::NotificationsState::default());
-            app.manage(tray::TrayState::default());
+            app.manage(weather::WeatherState::load(&store, qa_mode));
             app.manage(AppState {
                 island_reading_explanation: AtomicBool::new(false),
                 store,
@@ -1758,7 +1661,7 @@ pub fn run() {
                     active_category_id: prefs.active_category_id,
                     theme: state::normalize_theme(&prefs.theme),
                     launch_at_login: prefs.launch_at_login,
-                    show_system_bay: prefs.show_system_bay,
+                    enable_system_notifications: prefs.enable_system_notifications,
                 }),
                 configuration_gate: Mutex::new(()),
                 ui_persist_gate: tokio::sync::Mutex::new(()),
@@ -1805,8 +1708,8 @@ pub fn run() {
                 app_discovery::start(handle.clone());
                 flclash::start(handle.clone());
             }
-            ime::start_watcher(handle.clone());
             notifications::start_watcher(handle.clone());
+            weather::start(handle.clone());
             if !qa_mode {
                 let audit_app = handle.clone();
                 let _ = std::thread::Builder::new().name("app-health-audit".into()).spawn(move || {
@@ -1826,7 +1729,6 @@ pub fn run() {
                 let state = app.state::<AppState>();
                 windows::place_bar(&handle, &state.windows);
                 let _ = windows::ensure_pop(&handle);
-                let _ = windows::ensure_notice(&handle);
                 let _ = windows::ensure_settings(&handle);
             }
             // 初始窗口不可见，先确认捕获排除再显示，避免重启时闪出未受保护的内容。
@@ -1925,7 +1827,6 @@ pub fn run() {
                         // 程序布局也会发 Moved；动画过程中不能把每帧写入数据文件。
                         if let Some(state) = app.try_state::<AppState>() {
                             state.windows.remember(position.x, position.y);
-                            windows::reposition_notice(app, &state.windows);
                         }
                         if let Some(state) = app.try_state::<AppState>() {
                             if state.ui.snapshot().panel.is_some() {
@@ -2220,17 +2121,7 @@ pub fn run() {
             flclash::flclash_set_traffic_recording,
             flclash::flclash_reset_traffic_stats,
             flclash::flclash_export_traffic_report,
-            set_show_system_bay,
-            set_pop_anchor,
-            tray::list_tray_items,
-            tray::list_hidden_tray_items,
-            tray::invoke_tray_item,
-            tray::context_menu_tray_item,
-            ime::get_ime_status,
-            ime::set_ime_mode,
-            ime::toggle_ime,
             notifications::get_notifications,
-            notifications::take_pending_toast,
             notifications::get_dnd_status,
             notifications::open_notification,
             notifications::dismiss_notification,
@@ -2238,9 +2129,9 @@ pub fn run() {
             notifications::request_notification_access,
             notifications::open_notification_settings,
             notifications::refresh_notifications,
-            notifications::show_notice_bubble,
-            notifications::hide_notice_bubble,
-            notifications::set_notice_size,
+            weather::get_weather_snapshot,
+            weather::refresh_weather,
+            weather::search_weather_cities,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DesktopHub Lite")

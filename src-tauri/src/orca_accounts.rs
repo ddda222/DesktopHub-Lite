@@ -1383,7 +1383,7 @@ pub fn start(app: AppHandle) {
                     ui.fullscreen_suppressed
                 };
                 let demand_allows = !demand.synced || demand.want_orca_accounts;
-                let active = show && bar_visible && !tucked && demand_allows;
+                let active = show && demand_allows && (ui.settings_open || (bar_visible && !tucked));
 
                 if active {
                     let due = last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(60));

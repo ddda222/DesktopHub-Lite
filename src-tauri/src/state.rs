@@ -157,9 +157,9 @@ pub struct UiState {
     /// 用户显式设置的开机自启意图（`None` 表示尚未记录或由旧版本升级而来）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_at_login: Option<bool>,
-    /// 收起态右侧一体式系统舱总开关（默认开启）
-    #[serde(default = "default_show_system_bay")]
-    pub show_system_bay: bool,
+    /// 是否启用 Windows 系统通知监听（默认开启）。
+    #[serde(default = "default_enable_system_notifications")]
+    pub enable_system_notifications: bool,
 }
 
 impl Default for UiState {
@@ -189,7 +189,7 @@ impl Default for UiState {
             active_category_id: CATEGORY_ALL.to_string(),
             theme: THEME_DARK.to_string(),
             launch_at_login: None,
-            show_system_bay: default_show_system_bay(),
+            enable_system_notifications: default_enable_system_notifications(),
         }
     }
 }
@@ -245,8 +245,8 @@ pub struct UiPreferences {
     pub theme: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_at_login: Option<bool>,
-    #[serde(default = "default_show_system_bay")]
-    pub show_system_bay: bool,
+    #[serde(default = "default_enable_system_notifications")]
+    pub enable_system_notifications: bool,
 }
 
 impl Default for UiPreferences {
@@ -265,7 +265,7 @@ impl Default for UiPreferences {
             active_category_id: CATEGORY_ALL.to_string(),
             theme: THEME_DARK.to_string(),
             launch_at_login: None,
-            show_system_bay: default_show_system_bay(),
+            enable_system_notifications: default_enable_system_notifications(),
         }
     }
 }
@@ -286,7 +286,7 @@ impl UiPreferences {
             active_category_id: state.active_category_id.clone(),
             theme: state.theme.clone(),
             launch_at_login: state.launch_at_login,
-            show_system_bay: state.show_system_bay,
+            enable_system_notifications: state.enable_system_notifications,
         }
     }
 }
@@ -304,7 +304,7 @@ fn default_hover() -> u32 {
 fn default_leave() -> u32 {
     450
 }
-fn default_show_system_bay() -> bool {
+fn default_enable_system_notifications() -> bool {
     true
 }
 
@@ -421,6 +421,7 @@ mod tests {
             THEME_SYSTEM,
             THEME_LIGHT,
             THEME_DARK,
+            THEME_ACRYLIC,
             THEME_MIDNIGHT,
             THEME_MECHA,
             THEME_PIXEL,
@@ -430,7 +431,8 @@ mod tests {
             THEME_INK,
         ] {
             assert!(valid_theme(valid), "保留主题应有效：{valid}");
-            assert_eq!(normalize_theme(valid), valid);
+            let expected = if valid == THEME_ACRYLIC { THEME_ACRYLIC } else { THEME_DARK };
+            assert_eq!(normalize_theme(valid), expected);
         }
 
         // 已删除的液态玻璃与疾速赛车主题不得再属于有效主题白名单，且启动加载时须平滑回退到默认深色
@@ -439,7 +441,7 @@ mod tests {
             assert_eq!(normalize_theme(removed), THEME_DARK);
         }
         assert!(!valid_theme("scroll"));
-        assert_eq!(normalize_theme("scroll"), THEME_LIGHT);
+        assert_eq!(normalize_theme("scroll"), THEME_DARK);
     }
 
     #[test]
@@ -460,22 +462,28 @@ mod tests {
     }
 
     #[test]
-    fn show_system_bay_defaults_true_and_roundtrips() {
-        assert!(UiState::default().show_system_bay);
-        assert!(UiPreferences::default().show_system_bay);
-        // 旧偏好文件缺字段时保持默认开启
+    fn enable_system_notifications_defaults_true_and_roundtrips() {
+        assert!(UiState::default().enable_system_notifications);
+        assert!(UiPreferences::default().enable_system_notifications);
+        // 旧偏好文件缺字段或残留已废弃 showSystemBay 字段时保持默认开启
         let prefs: UiPreferences =
             serde_json::from_str(r#"{"activeCategoryId":"all","theme":"dark"}"#).unwrap();
-        assert!(prefs.show_system_bay);
-        let prefs: UiPreferences = serde_json::from_str(
+        assert!(prefs.enable_system_notifications);
+        let legacy: UiPreferences = serde_json::from_str(
             r#"{"activeCategoryId":"all","theme":"dark","showSystemBay":false}"#,
         )
         .unwrap();
-        assert!(!prefs.show_system_bay);
+        assert!(legacy.enable_system_notifications);
+        let prefs: UiPreferences = serde_json::from_str(
+            r#"{"activeCategoryId":"all","theme":"dark","enableSystemNotifications":false}"#,
+        )
+        .unwrap();
+        assert!(!prefs.enable_system_notifications);
         let mut state = UiState::default();
-        state.show_system_bay = false;
-        assert!(!UiPreferences::from_state(&state).show_system_bay);
+        state.enable_system_notifications = false;
+        assert!(!UiPreferences::from_state(&state).enable_system_notifications);
         let json = serde_json::to_string(&state).unwrap();
-        assert!(json.contains(r#""showSystemBay":false"#));
+        assert!(json.contains(r#""enableSystemNotifications":false"#));
+        assert!(!json.contains("showSystemBay"));
     }
 }

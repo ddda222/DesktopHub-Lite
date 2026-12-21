@@ -25,10 +25,12 @@ test('灵动岛全部核心组件与 Hooks 文件齐全', () => {
     'IslandEntry.tsx',
     'ApprovalPrompt.tsx',
     'CapsuleMorphGlyph.tsx',
+    'capsuleLockMetrics.ts',
     'OrcaAccountRing.tsx',
     'OrcaActivityCard.tsx',
     'QuestionForm.tsx',
     'TelemetryCapsuleReadout.tsx',
+    'weatherFormat.ts',
     'components/CapsuleEdgeProgress.tsx',
     'components/DesktopFilesTab.tsx',
     'components/IslandAppLauncher.tsx',
@@ -43,6 +45,7 @@ test('灵动岛全部核心组件与 Hooks 文件齐全', () => {
     'components/OrcaAccountCard.tsx',
     'components/OrcaQuickCard.tsx',
     'components/PeripheralBatteryChip.tsx',
+    'components/WeatherBadge.tsx',
     'motion/CapsuleOrbitTrack.tsx',
     'motion/IslandParticles.tsx',
     'motion/LiquidSkin.tsx',
@@ -79,11 +82,18 @@ test('IslandEntry.tsx 保持单浅色标准变体与纯 Tauri 桌面路径', () 
   assert.ok(!entry.includes('addBrowserLocalFiles'), 'IslandEntry 不应保留浏览器文件拖拽 Mock')
 })
 
-test('IslandCapsuleBar.tsx 保留完整日常生命感、遥测裁切与一体式系统舱', () => {
+test('IslandCapsuleBar.tsx 保留日常生命感、锁宽遥测裁切、天气与邮件提醒且已移除系统仓', () => {
   const bar = readIsland('components/IslandCapsuleBar.tsx')
   assert.ok(bar.includes('fitTelemetryReadout'), '胶囊栏应接入 fitTelemetryReadout 整项裁切')
   assert.ok(bar.includes('living-receipt-timer'), '胶囊栏应保留瞬态回执底缘倒计时微线')
-  assert.ok(bar.includes('sb-bay') && bar.includes('sb-ime') && bar.includes('sb-bell'), '胶囊栏应保留右侧一体式系统舱')
+  assert.ok(bar.includes('WeatherBadge'), '胶囊栏应渲染今日天气徽标')
+  assert.ok(bar.includes('living-inline-mail-btn'), '胶囊栏应渲染普通新邮件小图标提醒')
+  assert.ok(bar.includes('onDismissQuickMailCode'), '胶囊栏应支持忽略验证码提示')
+  assert.ok(bar.includes('onAcknowledgeOrdinaryMail'), '胶囊栏应支持点击消掉普通邮件提醒')
+  assert.ok(
+    !bar.includes('sb-bay') && !bar.includes('sb-ime') && !bar.includes('sb-bell') && !bar.includes('OrcaAccountRing'),
+    '胶囊栏不应残留一体式系统舱或收起态 Orca 双账号环'
+  )
   assert.ok(bar.includes('edge-theme-light'), '胶囊栏应统一使用 edge-theme-light 浅色轮廓')
   assert.ok(!bar.includes('mecha-badge') && !bar.includes('pixel-hp'), '胶囊栏不应保留旧特种主题徽章')
 })

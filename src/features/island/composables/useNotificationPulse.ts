@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { providerName, type MailNotice } from '@/features/mail/mail'
+import { type MailNotice } from '@/features/mail/mail'
 import { listenHost, type OrcaPulseNotice } from '@/lib/desktop/desktop'
 import { pushToast, useHubStore } from '@/store'
 import {
@@ -30,7 +30,6 @@ export interface UseNotificationPulseOptions {
   setMailSelected: (value: boolean) => void
   seenMail: string[]
   setSeenMail: (value: string[]) => void
-  mailSummary: string
   approvalItems: Array<{
     id: string
     kind: string
@@ -62,7 +61,6 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
 
   const tickTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const lastTickAtRef = useRef(0)
-  const pulsedMailIdsRef = useRef<Set<string>>(new Set())
   const lastWechatEventSeenRef = useRef(wechatEvent)
 
   const stopPulseTicker = useCallback(() => {
@@ -143,7 +141,11 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
     : null
 
   const hasHairlinePulseDot =
-    options.tucked && !options.expanded && (!!silentPulseBadge || (wechatEnabled && wechatAttention))
+    options.tucked &&
+    !options.expanded &&
+    (!!silentPulseBadge ||
+      (wechatEnabled && wechatAttention) ||
+      options.newMail.some((item) => !item.code?.trim()))
 
   useEffect(() => {
     const ids = options.mailNotices.map((item) => item.id)
@@ -160,27 +162,9 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
     }
     if (options.viewingMail && options.expanded) clearPulse('mail')
     if (!options.mailNotices.length) {
-      pulsedMailIdsRef.current.clear()
       clearPulse('mail')
     }
   }, [options.mailNotices, options.viewingMail, options.expanded, options.blockingApproval, clearPulse])
-
-  useEffect(() => {
-    if (!options.newMail.length) return
-    const fresh = options.newMail.filter((item) => !pulsedMailIdsRef.current.has(item.id))
-    if (!fresh.length) return
-    for (const item of fresh) pulsedMailIdsRef.current.add(item.id)
-    if (options.viewingMail || options.expanded) return
-    const latest = fresh[0]!
-    pushNotificationPulse({
-      id: `mail-${latest.id}`,
-      source: 'mail',
-      summary: options.mailSummary || `${providerName[latest.provider]} · 新邮件`,
-      tooltip: `${latest.sender || providerName[latest.provider]}：${latest.subject || '新邮件'}（点击直达邮件视图）`,
-      tone: 'accent',
-      action: 'open-mail'
-    })
-  }, [options.newMail, options.viewingMail, options.expanded, options.mailSummary, pushNotificationPulse])
 
   useEffect(() => {
     if (!wechatAttention) {

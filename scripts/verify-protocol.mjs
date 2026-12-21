@@ -73,7 +73,7 @@ test('Tauri invoke 命令与 Rust 后端 100% 对齐', () => {
   )
 })
 
-test('多窗口入口 src/main.tsx 与 10 个 Tauri 窗口根组件齐全且无 Web 预览残留', () => {
+test('多窗口入口 src/main.tsx 与 9 个 Tauri 窗口根组件齐全且无已下线窗口残留', () => {
   const mainPath = path.join(srcDir, 'main.tsx')
   assert.ok(fs.existsSync(mainPath), 'src/main.tsx 必须存在')
   const mainTsx = fs.readFileSync(mainPath, 'utf8')
@@ -87,7 +87,6 @@ test('多窗口入口 src/main.tsx 与 10 个 Tauri 窗口根组件齐全且无 
     'PinImageWindow.tsx',
     'TranslationWindow.tsx',
     'StickyNoteWindow.tsx',
-    'NoticeWindow.tsx',
     'QuickLookWindow.tsx'
   ]
   for (const winFile of expectedWindows) {
@@ -96,6 +95,8 @@ test('多窗口入口 src/main.tsx 与 10 个 Tauri 窗口根组件齐全且无 
       `缺少窗口根组件 src/windows/${winFile}`
     )
   }
+  assert.ok(!fs.existsSync(path.join(srcDir, 'windows', 'NoticeWindow.tsx')), 'NoticeWindow.tsx 应已下线删除')
+  assert.ok(!mainTsx.includes('NoticeWindow'), 'src/main.tsx 不应包含 NoticeWindow 分支')
   assert.ok(!fs.existsSync(path.join(srcDir, 'windows', 'BrowserPreview.vue')), 'BrowserPreview.vue 应已删除')
   assert.ok(!fs.existsSync(path.join(srcDir, 'windows', 'BrowserPreview.tsx')), 'BrowserPreview.tsx 不应存在')
   assert.ok(!mainTsx.includes('BrowserPreview'), 'src/main.tsx 不应包含 BrowserPreview 分支')

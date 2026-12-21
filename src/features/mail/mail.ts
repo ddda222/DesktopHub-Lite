@@ -18,7 +18,6 @@ export interface MailNotice {
   sender: string
   subject: string
   code: string | null
-  links: { label: string; domain: string }[]
 }
 
 function readSafeWindowLabel(): string {

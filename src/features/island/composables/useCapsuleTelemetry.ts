@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { IconName } from '@/components/icon-data'
 import { useShelfStore } from '@/features/files/shelf'
 import type { MailNotice } from '@/features/mail/mail'
+import { formatMailSenderLabel } from '@/features/mail/mailFormat'
 import {
   calcTaskProgress,
   capsuleTaskText,
@@ -11,11 +12,15 @@ import {
   type TaskState
 } from '@/features/pack/useTaskRunner'
 import {
+  EMPTY_WEATHER,
+  getWeatherSnapshot,
   invokeHost,
   listenHost,
+  onWeatherChanged,
   type OrcaStatusSnapshot,
   type PeripheralBattery,
-  type PeripheralBatterySnapshot
+  type PeripheralBatterySnapshot,
+  type WeatherSnapshot
 } from '@/lib/desktop/desktop'
 import { animateScrambleText } from '@/lib/gsapMotion'
 import { pushToast, useHubStore } from '@/store'
@@ -73,11 +78,8 @@ export interface UseCapsuleTelemetryOptions {
   pendingPromptCount: number
   activePulseBanner: NotificationPulseItem | null
   silentPulseBadge: NotificationPulseItem | null
-  orcaAccountCardOpen: boolean
   quickOcrClip: { clipId: string } | null
   quickMailCode: MailNotice | null
-  newMail: MailNotice[]
-  mailSummary: string
   receivingFiles: boolean
   runTask: TaskState
   runLog: string[]
@@ -142,6 +144,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   const packInfoTextRef = useRef<HTMLElement | null>(null)
 
   const [telemetrySample, setTelemetrySample] = useState<TelemetrySnapshot | null>(null)
+  const [weatherSnapshot, setWeatherSnapshot] = useState<WeatherSnapshot>(EMPTY_WEATHER)
   const [peripheralDevices, setPeripheralDevices] = useState<PeripheralBattery[]>([])
   const [orcaStatus, setOrcaStatus] = useState<OrcaStatusSnapshot>(EMPTY_ORCA_STATUS)
   const [telemetryActive, setTelemetryActive] = useState(false)
@@ -167,7 +170,13 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   }, [])
 
   const showFeedback = useCallback(
-    (kind: string, customLabel?: string, customTooltip?: string, urgent = false) => {
+    (
+      kind: string,
+      customLabel?: string,
+      customTooltip?: string,
+      urgent = false,
+      durationMs?: number
+    ) => {
       const cur = optsRef.current
       const isUrgent =
         urgent || kind === 'battery-low' || kind === 'battery-critical' || kind === 'gpu-overheat'
@@ -193,11 +202,14 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       setFeedbackIsError(isError)
       setFeedbackText(resolvedLabel)
       setFeedbackTooltip(customTooltip ?? '')
-      const duration = isUrgent
-        ? 4200
-        : kind.startsWith('task-') || kind === 'app-error'
-          ? 3400
-          : 2400
+      const duration =
+        typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0
+          ? durationMs
+          : isUrgent
+            ? 4200
+            : kind.startsWith('task-') || kind === 'app-error'
+              ? 3400
+              : 2400
       feedbackTimerRef.current = setTimeout(() => {
         setFeedbackText('')
         setFeedbackTooltip('')
@@ -330,6 +342,12 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     return runLatestLog || packPhase.label || '准备中'
   }, [options.runTask.stage, options.runTask.kind, runLatestLog, runDurationMinuteText, packPhase.label])
 
+  const showWeather = appearance.showWeather !== false
+  const visibleWeather =
+    showWeather && weatherSnapshot.available && weatherSnapshot.temperatureC !== null
+      ? weatherSnapshot
+      : null
+
   const showPeripherals = appearance.telemetryPeripherals !== false
   const visiblePeripherals = useMemo(
     () => (showPeripherals ? peripheralDevices.slice(0, 2) : []),
@@ -352,20 +370,30 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     shelfBusy ||
     translationBusy
 
-  const hasHighPriorityCapsuleHero = Boolean(
+  const hasBlockingOrWorkingHero = Boolean(
     options.blockingApproval ||
       options.questionCapsulePrompt ||
       hasWorkingTask ||
-      options.activePulseBanner ||
       options.hasLivingReceipt ||
       feedbackText
   )
 
+  const hasHighPriorityCapsuleHero = Boolean(
+    hasBlockingOrWorkingHero || options.activePulseBanner
+  )
+
+  // 含验证码邮件优先级高于 6.18s 脉冲横幅，确保收起态立即露出一键复制
+  const showQuickCode =
+    !options.expanded &&
+    !options.tucked &&
+    !hasBlockingOrWorkingHero &&
+    !!options.quickMailCode
+
   const showQuickOcr =
     !options.expanded &&
     !options.tucked &&
-    !options.orcaAccountCardOpen &&
     !hasHighPriorityCapsuleHero &&
+    !showQuickCode &&
     !!options.quickOcrClip
 
   const capsuleStatus = useMemo<CapsuleStatusView>(() => {
@@ -404,6 +432,26 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     if (pending) {
       return { text: pending > 1 ? `翻译中 · ${pending}` : '翻译中', icon: 'translate', kind: 'working' }
     }
+    if (feedbackText) {
+      return {
+        text: feedbackText,
+        ariaText: feedbackTooltip || feedbackText,
+        tooltip: feedbackTooltip || undefined,
+        icon: feedbackIsError ? 'info' : 'check',
+        kind: 'feedback'
+      }
+    }
+    if (showQuickCode && options.quickMailCode) {
+      const senderLabel = formatMailSenderLabel(options.quickMailCode)
+      const subject = options.quickMailCode.subject?.trim()
+      return {
+        text: senderLabel,
+        ariaText: `${senderLabel} 验证码 ${options.quickMailCode.code ?? ''}`,
+        tooltip: subject ? `${senderLabel}：${subject}` : `${senderLabel} 验证码`,
+        icon: 'mail',
+        kind: 'quick-code'
+      }
+    }
     if (options.activePulseBanner) {
       const p = options.activePulseBanner
       const icon: IconName =
@@ -423,15 +471,6 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
         tooltip: `${p.tooltip || p.summary}（悬停暂停倒计时 · 点击查看详情）`,
         icon,
         kind: 'pulse'
-      }
-    }
-    if (feedbackText) {
-      return {
-        text: feedbackText,
-        ariaText: feedbackTooltip || feedbackText,
-        tooltip: feedbackTooltip || undefined,
-        icon: feedbackIsError ? 'info' : 'check',
-        kind: 'feedback'
       }
     }
     if (showQuickOcr) {
@@ -469,6 +508,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     feedbackText,
     feedbackTooltip,
     feedbackIsError,
+    showQuickCode,
+    options.quickMailCode,
     showQuickOcr,
     telemetryReadout,
     clockText
@@ -483,6 +524,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       options.receivingFiles ||
       shelfBusy ||
       feedbackText ||
+      showQuickCode ||
       showQuickOcr ||
       options.activePulseBanner
     ) {
@@ -549,15 +591,6 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
         }
       })
     }
-    if (options.newMail.length && !options.quickMailCode) {
-      list.push({
-        id: 'mail',
-        icon: 'mail',
-        text: String(options.newMail.length),
-        title: options.mailSummary || '未读邮件',
-        tone: 'accent'
-      })
-    }
     if (paused) {
       list.push({
         id: 'paused',
@@ -570,7 +603,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     if (options.silentPulseBadge) {
       const p = options.silentPulseBadge
       const alreadyCovered =
-        (p.source === 'mail' && list.some((item) => item.id === 'mail')) ||
+        p.source === 'mail' ||
         (p.source === 'orca' && list.some((item) => item.id === 'orca-status')) ||
         (p.source === 'wechat' && wechatEnabled && wechatAttention)
       if (!alreadyCovered) {
@@ -601,12 +634,10 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     options.receivingFiles,
     options.activePulseBanner,
     options.isOrcaSatelliteActive,
-    options.newMail.length,
-    options.quickMailCode,
-    options.mailSummary,
     options.silentPulseBadge,
     shelfBusy,
     feedbackText,
+    showQuickCode,
     showQuickOcr,
     orcaStatus,
     visiblePeripherals,
@@ -615,19 +646,10 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     wechatAttention
   ])
 
-  const showQuickCode =
-    !options.expanded &&
-    !options.tucked &&
-    !options.orcaAccountCardOpen &&
-    !hasHighPriorityCapsuleHero &&
-    !showQuickOcr &&
-    !!options.quickMailCode
-
   const showPackStrip =
     !options.expanded &&
     !options.tucked &&
     !options.blockingApproval &&
-    !options.orcaAccountCardOpen &&
     (options.runTask.stage === 'running' ||
       (packHighlightTone !== null && packStripDismissedKey !== runKey))
 
@@ -754,7 +776,17 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
         if (!disposedRef.current) setOrcaStatus(snap)
       })
     )
+    register(
+      onWeatherChanged((snap) => {
+        if (!disposedRef.current && snap) setWeatherSnapshot(snap)
+      })
+    )
 
+    void getWeatherSnapshot()
+      .then((snap) => {
+        if (!disposedRef.current && snap) setWeatherSnapshot(snap)
+      })
+      .catch(() => {})
     void invokeHost<PeripheralBatterySnapshot>('peripheral_batteries')
       .then((snap) => {
         if (!disposedRef.current) setPeripheralDevices(snap.devices)
@@ -797,6 +829,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     packLiveBadge,
     packLiveSummary,
     telemetrySample,
+    weatherSnapshot: visibleWeather,
+    showWeather,
     peripheralDevices,
     setPeripheralDevices,
     orcaStatus,

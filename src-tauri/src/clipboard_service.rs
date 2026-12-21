@@ -216,6 +216,12 @@ pub(crate) fn copy_plain_text(app: &AppHandle, text: &str) -> Result<(), String>
     Ok(())
 }
 
+/// 静默写入系统剪贴板（仍更新 `SELF_SEQUENCE` 防止剪贴板监听重复采集），
+/// 供验证码直拷等由调用方自行展示专属回执的场景使用。
+pub(crate) fn copy_plain_text_silent(text: &str) -> Result<(), String> {
+    write_text(text)
+}
+
 /// 按需读取当前系统剪贴板中的纯文本；若剪贴板为空、非文本或暂不可访问则返回 None。
 pub(crate) fn read_current_text() -> Option<String> {
     let mut clipboard = arboard::Clipboard::new().ok()?;

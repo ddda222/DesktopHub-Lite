@@ -14,7 +14,7 @@ export const HIGH_SPEED_DOWNLOAD_BPS = 5_000_000
 
 export type LivingReceipt =
   | { kind: 'volume'; key: string; volume: number; muted: boolean; durationMs?: number }
-  | { kind: 'copy'; key: string; charCount: number; isUrl: boolean; preview: string; lockedWidth?: number; durationMs?: number }
+  | { kind: 'copy'; key: string; charCount: number; isUrl: boolean; preview: string; label?: string; lockedWidth?: number; durationMs?: number }
   | { kind: 'route'; key: string; domain: string; target: string; closedCount: number; durationMs?: number }
   | { kind: 'done'; key: string; title: string; subtitle: string; durationMs?: number }
   | { kind: 'peripheral'; key: string; title: string; subtitle: string; durationMs?: number }
@@ -41,7 +41,6 @@ export interface ResolveLivingStateInput {
   liquidChargeActive: boolean
   showQuickOcr: boolean
   showQuickCode: boolean
-  orcaAccountCardOpen: boolean
   orcaQuickCardOpen: boolean
   hasActivePulseBanner: boolean
   hasLegacyFeedback: boolean
@@ -122,7 +121,6 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     !highPriorityBlocked &&
     !input.hasWorkingTask &&
     !input.hasLegacyFeedback &&
-    !input.orcaAccountCardOpen &&
     !input.hasQuestionPrompt &&
     !input.hasActivePulseBanner &&
     !input.showQuickOcr &&

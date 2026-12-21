@@ -37,8 +37,6 @@ export interface UseCursorDodgeOptions {
   barWindowVisible: boolean
   isAppDragging: () => boolean
   isContextMenuOpen: () => boolean
-  isTrayDrawerOpen?: () => boolean
-  orcaAccountCardOpen: boolean
   blockingApproval: unknown
   viewingOrcaActivity: boolean
   activePulseBanner: unknown
@@ -62,8 +60,6 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
   optsRef.current = options
 
   const avoidFullscreen = useHubStore((s) => s.ui.islandAppearance.avoidFullscreen)
-  const panel = useHubStore((s) => s.ui.panel)
-  const trayDrawerOpening = useHubStore((s) => s.trayDrawerOpening)
 
   const [dodgeState, setDodgeState] = useState<DodgeStatePayload>(() => idleDodgeState())
   const [dodgeVisualActive, setDodgeVisualActive] = useState(false)
@@ -101,12 +97,8 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
     dragging: options.windowDragging || options.isAppDragging() || options.receivingFiles,
     modalOpen: Boolean(
       options.isContextMenuOpen() ||
-      options.orcaAccountCardOpen ||
       options.blockingApproval ||
-      options.viewingOrcaActivity ||
-      options.isTrayDrawerOpen?.() ||
-      panel === 'tray' ||
-      trayDrawerOpening
+      options.viewingOrcaActivity
     ),
     interactiveOverlay: hasCollapsedInteractiveSurface,
     barVisible: options.barWindowVisible
@@ -262,7 +254,6 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
         !cur.hostExpanded &&
         !cur.expanded &&
         !cur.hasHoverTimer() &&
-        !cur.orcaAccountCardOpen &&
         !cur.hoveringQuickAction &&
         !cur.activePulseBanner &&
         !cur.questionCapsulePrompt
