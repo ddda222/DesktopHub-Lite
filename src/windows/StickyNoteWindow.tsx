@@ -302,7 +302,7 @@ export function StickyNoteWindow() {
               </button>
               <button
                 type="button"
-                className="sticky-win-ctrl-btn is-close grid place-items-center w-[26px] h-6 border-0 rounded-chip bg-transparent text-ink-2 cursor-pointer hover:bg-danger hover:text-white"
+                className="sticky-win-ctrl-btn is-close grid place-items-center w-[26px] h-6 border-0 rounded-chip bg-transparent text-ink-2 cursor-pointer hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)]"
                 title="保存并关闭"
                 aria-label="关闭窗口"
                 disabled={closing}
@@ -323,7 +323,7 @@ export function StickyNoteWindow() {
             <div className="sticky-win-error-actions inline-flex items-center gap-1">
               <button
                 type="button"
-                className="sticky-win-err-btn is-primary h-6 px-2 rounded-chip border border-accent bg-accent text-white text-[11.5px] cursor-pointer"
+                className="sticky-win-err-btn is-primary h-6 px-2 rounded-chip border border-accent bg-accent text-[var(--accent-text)] font-medium hover:bg-accent-hover text-[11.5px] cursor-pointer"
                 disabled={closing}
                 onClick={() => void persistAndDestroy()}
               >

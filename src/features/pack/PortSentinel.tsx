@@ -387,7 +387,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                   <>
                     <button
                       type="button"
-                      className="op-confirm-danger h-6 px-2 rounded-chip bg-danger text-white text-xs font-semibold hover:opacity-90 disabled:opacity-45"
+                      className="op-confirm-danger h-6 px-2 rounded-chip bg-[var(--danger-solid)] text-[var(--danger-solid-text)] text-xs font-semibold hover:opacity-90 disabled:opacity-45"
                       disabled={killingPid === item.pid}
                       onClick={() => void confirmKill(item)}
                     >

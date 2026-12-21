@@ -479,7 +479,7 @@ export function PinImageWindow() {
 
           <button
             type="button"
-            className="pin-tool-btn is-close inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-chip border border-transparent bg-transparent text-ink-2 text-xs font-semibold tabular-nums cursor-pointer hover:bg-danger hover:text-white"
+            className="pin-tool-btn is-close inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-chip border border-transparent bg-transparent text-ink-2 text-xs font-semibold tabular-nums cursor-pointer hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)]"
             title="关闭贴图 (Esc / 双击)"
             aria-label="关闭贴图"
             onClick={() => void handleClose()}

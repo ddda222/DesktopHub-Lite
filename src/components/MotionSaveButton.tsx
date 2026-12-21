@@ -57,15 +57,15 @@ export function MotionSaveButton({
 
   const stateInitial = useMemo(() => {
     if (reduced) return false as const
-    if (modeKey === 'busy') return { opacity: 0, scale: 0.72 }
-    if (modeKey === 'done') return { opacity: 0, scale: 0.6 }
+    if (modeKey === 'busy') return { opacity: 0, scale: 0.88 }
+    if (modeKey === 'done') return { opacity: 0, scale: 0.88 }
     return { opacity: 0, y: 4 }
   }, [reduced, modeKey])
 
   const stateExit = useMemo(() => {
     if (reduced) return { opacity: 0 }
-    if (modeKey === 'busy') return { opacity: 0, scale: 0.72 }
-    if (modeKey === 'done') return { opacity: 0, scale: 0.75 }
+    if (modeKey === 'busy') return { opacity: 0, scale: 0.88 }
+    if (modeKey === 'done') return { opacity: 0, scale: 0.88 }
     return { opacity: 0, y: -4 }
   }, [reduced, modeKey])
 

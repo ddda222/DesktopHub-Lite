@@ -73,7 +73,7 @@ export function attachGsapPress(el: HTMLElement, pose?: GsapPose): () => void {
       scaleX: 1,
       scaleY: 1,
       y: 0,
-      duration: 0.22,
+      duration: 0.18,
       ease: 'power3.out',
       overwrite: 'auto',
       clearProps: 'transform'

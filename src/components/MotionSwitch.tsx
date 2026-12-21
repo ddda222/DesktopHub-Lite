@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Flip, animateFlipFromState, gsap, useGsapPress } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { useActiveMotionPreset, useReducedMotion } from '@/store'
@@ -28,7 +28,6 @@ export function MotionSwitch({
   const flipStateRef = useRef<Flip.FlipState | null>(null)
   const prevCheckedRef = useRef(checked)
   const prevOffsetLeftRef = useRef<number | null>(null)
-  const [gliding, setGliding] = useState(false)
 
   const knobTransition = reduced ? INSTANT_TRANSITION : motionPreset.switchKnob
 
@@ -44,9 +43,6 @@ export function MotionSwitch({
     if (!el) return
 
     if (prevCheckedRef.current !== checked && !reduced) {
-      if (!asDecorative) {
-        setGliding(true)
-      }
       if (flipStateRef.current) {
         animateFlipFromState(flipStateRef.current, el, knobTransition)
         flipStateRef.current = null
@@ -69,14 +65,7 @@ export function MotionSwitch({
 
     prevCheckedRef.current = checked
     prevOffsetLeftRef.current = el.offsetLeft
-  }, [checked, reduced, asDecorative, knobTransition])
-
-  // 切换滑行状态复位，避免连续点击残留
-  useEffect(() => {
-    if (!gliding) return
-    const timer = window.setTimeout(() => setGliding(false), 240)
-    return () => window.clearTimeout(timer)
-  }, [gliding, checked])
+  }, [checked, reduced, knobTransition])
 
   function handleClick(): void {
     if (disabled) return

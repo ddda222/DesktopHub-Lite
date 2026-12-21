@@ -298,7 +298,7 @@ export function ImagePreviewWindow() {
           </button>
           <button
             type="button"
-            className="imgprev-btn imgprev-close inline-flex items-center justify-center min-w-[26px] h-[26px] px-[7px] rounded-chip border border-line bg-surface text-ink-2 text-sm font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-danger hover:border-danger hover:text-white"
+            className="imgprev-btn imgprev-close inline-flex items-center justify-center min-w-[26px] h-[26px] px-[7px] rounded-chip border border-line bg-surface text-ink-2 text-sm font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--danger-solid)] hover:border-[var(--danger-solid)] hover:text-[var(--danger-solid-text)]"
             title="关闭 (Esc)"
             aria-label="关闭窗口"
             onClick={() => void handleClose()}

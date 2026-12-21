@@ -26,8 +26,8 @@ export interface ThemeMotionOverride {
 const CRISP_DARK_MOTION: ThemeMotionOverride = {
   preset: {
     tileHover: { scale: 1, y: -0.5 },
-    buttonTap: { scale: 0.98 },
-    tileTap: { scale: 0.98 },
+    buttonTap: { scale: 0.97 },
+    tileTap: { scale: 0.97 },
   },
   threeStageSpring: {
     expand: { duration: 0.22, ease: 'power3.out', overshoot: false },

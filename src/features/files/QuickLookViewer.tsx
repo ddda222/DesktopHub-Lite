@@ -1024,7 +1024,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               </button>
               <button
                 type="button"
-                className="ql-chip-btn ql-chip-danger inline-flex items-center h-[22px] px-2 rounded-chip bg-danger-weak text-danger border border-danger/30 text-xs font-semibold hover:bg-danger hover:text-white disabled:opacity-45"
+                className="ql-chip-btn ql-chip-danger inline-flex items-center h-[22px] px-2 rounded-chip bg-danger-weak text-danger border border-danger/30 text-xs font-semibold hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] disabled:opacity-45"
                 disabled={editSaving}
                 onClick={confirmDiscardChanges}
               >
@@ -1054,7 +1054,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
             <div className="ql-banner-actions flex-none inline-flex items-center gap-1.5">
               <button
                 type="button"
-                className="ql-chip-btn ql-chip-danger inline-flex items-center h-[22px] px-2 rounded-chip bg-danger text-white text-xs font-semibold hover:opacity-90 disabled:opacity-45"
+                className="ql-chip-btn ql-chip-danger inline-flex items-center h-[22px] px-2 rounded-chip bg-[var(--danger-solid)] text-[var(--danger-solid-text)] text-xs font-semibold hover:opacity-90 disabled:opacity-45"
                 disabled={editSaving}
                 onClick={() => void saveEdits(true)}
               >
