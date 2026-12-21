@@ -247,6 +247,8 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
   void onOpenQuestionCard
   void onToggleOrcaActivity
   void onToggleMail
+  void onTabHoverEnter
+  void onTabHoverCancel
 
   const dockNavElRef = useRef<HTMLElement | null>(null)
 
@@ -465,7 +467,6 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
             aria-label="灵动岛功能"
             onKeyDown={onDockKeydown}
             onMouseLeave={() => {
-              onTabHoverCancel?.()
               onNavHoverChange?.(null)
             }}
           >
@@ -495,10 +496,8 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   aria-label={section.label}
                   aria-pressed={selected}
                   onMouseEnter={() => {
-                    onTabHoverEnter?.(section.value)
                     onNavHoverChange?.(section.value)
                   }}
-                  onMouseLeave={() => onTabHoverCancel?.()}
                   onClick={() => onDockTabClick(section.value)}
                 >
                   <span className="relative inline-flex items-center justify-center">

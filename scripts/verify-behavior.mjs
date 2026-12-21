@@ -601,3 +601,39 @@ test('defaultIslandAppearance & appearanceSync: 日常微粒默认关闭且开�
   assert.equal(reset.particleEffects, false, '恢复外观默认值必须将日常微粒重置为 false')
   assert.equal(reset.startupSplash, true, '恢复外观默认值必须将开机汇聚重置为 true')
 })
+
+test('islandInteractionFsm & dismissGesture: 三层展开优先级与宽限升级回归', async () => {
+  const {
+    createIslandInteractionFsmState,
+    transitionOnExpand,
+    decideCapsuleActivate,
+    shouldAutoCollapseOnLeave,
+    activateQuickActionSuppression,
+    canScheduleHoverOpen,
+    transitionOnMouseLeave
+  } = await loadTsModule('src/features/island/islandInteractionFsm.ts')
+  const { shouldAutoCollapseOnWindowBlur } = await loadTsModule('src/features/island/dismissGesture.ts')
+
+  const hovered = transitionOnExpand(createIslandInteractionFsmState(), 'hover', 100)
+  assert.equal(shouldAutoCollapseOnLeave(hovered, false), true)
+  const locked = decideCapsuleActivate(hovered, { expanded: true, nowMs: 280 })
+  assert.equal(locked.action, 'promote-lock')
+  assert.equal(locked.focusWindow, true)
+  assert.equal(shouldAutoCollapseOnLeave(locked.nextState, false), false)
+  assert.equal(
+    shouldAutoCollapseOnWindowBlur({
+      expanded: true,
+      pinned: false,
+      hasApproval: false,
+      shelfBusy: false,
+      receivingFiles: false,
+      composing: false,
+      translationLoading: false,
+      previewKeepOpen: false
+    }),
+    true
+  )
+  const shielded = activateQuickActionSuppression(createIslandInteractionFsmState())
+  assert.equal(canScheduleHoverOpen(shielded, { nowMs: 1000, manualCollapseUntil: 0 }), false)
+  assert.equal(canScheduleHoverOpen(transitionOnMouseLeave(shielded), { nowMs: 1000, manualCollapseUntil: 0 }), true)
+})

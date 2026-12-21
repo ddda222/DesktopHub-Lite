@@ -59,6 +59,7 @@ const pureLogicModules = [
   'src/features/island/capsuleVisibility.ts',
   'src/features/island/capsuleLockMetrics.ts',
   'src/features/island/cursorDodge.ts',
+  'src/features/island/islandInteractionFsm.ts',
   'src/features/island/livingMotion.ts',
   'src/features/island/modeNavBudget.ts',
   'src/features/island/notchPath.ts',

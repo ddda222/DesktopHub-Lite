@@ -110,8 +110,10 @@ export interface IslandCapsuleBarProps {
   onActivateCapsule: (event: MouseEvent) => void
   onFocusOrcaFromBadge: () => void
   onPulseBadgeAction: () => void
-  onQuickOcrHoverEnter: () => void
-  onQuickOcrHoverLeave: () => void
+  onQuickOcrHoverEnter: (event?: ReactPointerEvent<HTMLElement>) => void
+  onQuickOcrHoverLeave: (event?: ReactPointerEvent<HTMLElement>) => void
+  onQuickActionHoverEnter?: (event?: ReactPointerEvent<HTMLElement>) => void
+  onQuickActionHoverLeave?: (event?: ReactPointerEvent<HTMLElement>) => void
   onTriggerQuickImageOcr: () => void
   onTriggerQuickImagePin: () => void
   onClearQuickOcr: () => void
@@ -195,6 +197,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     onPulseBadgeAction,
     onQuickOcrHoverEnter,
     onQuickOcrHoverLeave,
+    onQuickActionHoverEnter,
+    onQuickActionHoverLeave,
     onTriggerQuickImageOcr,
     onTriggerQuickImagePin,
     onClearQuickOcr,
@@ -589,6 +593,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                               className={`living-inline-wechat-btn${motionReduced ? ' is-reduced' : ''}`}
                               title="微信有待关注提醒 · 点击切回微信查看"
                               aria-label="微信有待关注提醒，点击切回微信查看"
+                              onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
+                              onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => {
                                 e.stopPropagation()
@@ -608,6 +614,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                               className="living-inline-mail-btn"
                               title={ordinaryMailTooltip || '收到新邮件 · 点击标记已阅'}
                               aria-label={ordinaryMailTooltip || '收到新邮件，点击标记已阅'}
+                              onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
+                              onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => {
                                 e.stopPropagation()
@@ -642,6 +650,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                                     ? 'Orca 等待确认，点击展开任务速览'
                                     : 'Orca 后台运行中，点击展开任务速览'
                               }
+                              onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
+                              onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => {
                                 e.stopPropagation()
@@ -663,6 +673,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                               type="button"
                               className="living-site-chip inline-flex h-[20px] flex-none items-center gap-[3px] rounded-full bg-[var(--capsule-chip-bg)] px-[5px] text-[10px] leading-none text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-colors hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink"
                               title={`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`}
+                              onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
+                              onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => {
                                 e.stopPropagation()
@@ -702,6 +714,12 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                                 .join(' ')}
                               title={badge.title}
                               aria-label={badge.ariaLabel || badge.title}
+                              onPointerEnter={
+                                badge.action ? (e) => onQuickActionHoverEnter?.(e) : undefined
+                              }
+                              onPointerLeave={
+                                badge.action ? (e) => onQuickActionHoverLeave?.(e) : undefined
+                              }
                               onPointerDown={
                                 badge.action ? (e) => e.stopPropagation() : undefined
                               }
@@ -922,6 +940,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           aria-valuenow={livingReceipt.muted ? 0 : livingReceipt.volume}
                           aria-valuemin={0}
                           aria-valuemax={100}
+                          onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
+                          onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                           onPointerDown={(e) => {
                             e.stopPropagation()
                             onVolumeTrackPointerDown(e)
@@ -1050,14 +1070,15 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
           <div
             key="quick-ocr"
             className="capsule-ocr-actions"
-            onPointerEnter={onQuickOcrHoverEnter}
-            onPointerLeave={onQuickOcrHoverLeave}
+            onPointerEnter={(e) => onQuickOcrHoverEnter(e)}
+            onPointerLeave={(e) => onQuickOcrHoverLeave(e)}
           >
             <PressButton
               tapPose={actionTapPose}
               className="capsule-code-btn capsule-ocr-btn"
               type="button"
               title="识别刚刚截取的图片中的文字"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()
                 onTriggerQuickImageOcr()
@@ -1071,6 +1092,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
               className="capsule-code-btn capsule-ocr-btn capsule-pin-btn"
               type="button"
               title="将刚刚截取的图片贴在屏幕最前（Snipaste 置顶浮图）"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()
                 onTriggerQuickImagePin()
@@ -1085,6 +1107,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
               type="button"
               title="关闭提示"
               aria-label="关闭截图识字提示"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()
                 onClearQuickOcr()
@@ -1105,7 +1128,12 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         transition={pillTransition}
       >
         {!expanded && !hasLivingReceipt && showQuickCode && quickMailCode ? (
-          <div key="quick-code" className="capsule-code-actions">
+          <div
+            key="quick-code"
+            className="capsule-code-actions"
+            onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
+            onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
+          >
             <PressButton
               tapPose={actionTapPose}
               className="capsule-code-btn capsule-mail-code-btn"

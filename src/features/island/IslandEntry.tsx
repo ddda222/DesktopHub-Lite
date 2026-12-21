@@ -851,7 +851,7 @@ export default function IslandEntry() {
     },
     onOpenRoutingPanel: () => {
       void selectIslandPage('routing', false)
-      interactionBridgeRef.current?.expand(true, true)
+      interactionBridgeRef.current?.expand(true, true, 'click')
     },
     onFocusOrca: () => interactionBridgeRef.current?.focusOrcaFromBadge(),
     onOpenQuestionCard: () => interactionBridgeRef.current?.openQuestionCard()
@@ -1170,6 +1170,7 @@ export default function IslandEntry() {
     quickOcrClip,
     setQuickOcrClip,
     showQuickOcr: capsule.showQuickOcr,
+    showQuickCode: capsule.showQuickCode,
     ocrPanelOpen,
     hasOcrCache,
     notificationPulse: pulse.notificationPulse,
@@ -1965,8 +1966,11 @@ export default function IslandEntry() {
         className={hitAreaClassName}
         style={effectiveRootStyle}
         aria-label="顶部灵动岛"
+        onPointerDownCapture={(e) => interaction.recordPointer(e.nativeEvent)}
+        onPointerEnter={(e) => interaction.onPointerEnter(e.nativeEvent)}
+        onPointerLeave={(e) => interaction.onPointerLeave(e.nativeEvent)}
         onMouseEnter={(e) => interaction.enter(e.nativeEvent)}
-        onMouseLeave={interaction.onMouseLeave}
+        onMouseLeave={(e) => interaction.onMouseLeave(e.nativeEvent)}
         onPointerMove={(e) => interaction.trackPointerSpeed(e.nativeEvent)}
         onTransitionEnd={dodge.onDodgeTransitionEnd}
         onFocus={(e) => {
@@ -1977,7 +1981,16 @@ export default function IslandEntry() {
         onWheel={(e) => interaction.scrollWheel(e.nativeEvent)}
         onContextMenu={ctx.onIslandContextMenu}
         onPointerDown={(e) => {
-          if (e.button === 0) setPressed(true)
+          interaction.recordPointer(e.nativeEvent)
+          if (e.button === 0) {
+            setPressed(true)
+            if (expanded) {
+              const target = e.target instanceof Element ? e.target : null
+              if (!target?.closest('.capsule-bar, .dismiss-handle')) {
+                interaction.promoteHoverLockIfNeeded(true)
+              }
+            }
+          }
         }}
         onCompositionStart={() => setComposing(true)}
         onCompositionEnd={() => setComposing(false)}
@@ -1987,7 +2000,7 @@ export default function IslandEntry() {
             className="tuck-trigger absolute inset-0 z-[3] h-full w-full border-0 bg-transparent p-0"
             type="button"
             aria-label="展开灵动岛"
-            onClick={() => interaction.expand(true, true)}
+            onClick={() => interaction.expand(true, true, 'click')}
           >
             {pulse.hasHairlinePulseDot && (
               <span
@@ -2156,30 +2169,37 @@ export default function IslandEntry() {
               onActivateCapsule={interaction.activateCapsule}
               onFocusOrcaFromBadge={interaction.focusOrcaFromBadge}
               onPulseBadgeAction={() => interaction.handlePulseAction(pulse.silentPulseBadge)}
-              onQuickOcrHoverEnter={() => {
-                setHoveringQuickAction(true)
-                interaction.cancelHover()
+              onQuickOcrHoverEnter={(e) => {
+                interaction.onQuickActionHoverEnter(e)
                 interaction.scheduleQuickOcrExpire(15000)
               }}
-              onQuickOcrHoverLeave={() => setHoveringQuickAction(false)}
+              onQuickOcrHoverLeave={(e) => interaction.onQuickActionHoverLeave(e)}
+              onQuickActionHoverEnter={interaction.onQuickActionHoverEnter}
+              onQuickActionHoverLeave={interaction.onQuickActionHoverLeave}
               onTriggerQuickImageOcr={interaction.triggerQuickImageOcr}
               onTriggerQuickImagePin={interaction.triggerQuickImagePin}
-              onClearQuickOcr={interaction.clearQuickOcr}
+              onClearQuickOcr={interaction.dismissQuickOcr}
               onCopyQuickMailCode={interaction.copyQuickMailCode}
               onDismissQuickMailCode={interaction.dismissQuickMailCode}
               onAcknowledgeOrdinaryMail={interaction.acknowledgeOrdinaryMail}
               onVolumeTrackPointerDown={(ev) => {
-                setHoveringQuickAction(true)
-                interaction.cancelHover()
+                interaction.onQuickActionHoverEnter(ev)
                 livingMotion.onVolumeTrackPointerDown(ev)
               }}
               onVolumeTrackPointerMove={livingMotion.onVolumeTrackPointerMove}
               onVolumeTrackPointerUp={(ev) => {
-                setHoveringQuickAction(false)
+                interaction.suppressHoverAfterQuickAction()
+                interaction.onQuickActionHoverLeave(ev)
                 livingMotion.onVolumeTrackPointerUp(ev)
               }}
-              onCycleSiteExit={livingMotion.handleCycleSiteExit}
-              onOpenOrcaQuickCard={livingMotion.toggleOrcaQuickCard}
+              onCycleSiteExit={() => {
+                interaction.suppressHoverAfterQuickAction()
+                void livingMotion.handleCycleSiteExit()
+              }}
+              onOpenOrcaQuickCard={() => {
+                interaction.suppressHoverAfterQuickAction()
+                livingMotion.toggleOrcaQuickCard()
+              }}
               onOpenWechat={interaction.openWechat}
             />
 
@@ -2260,6 +2280,7 @@ export default function IslandEntry() {
               }}
               onOpenPackConsole={interaction.openPackConsoleFromCapsule}
               onDismiss={() => {
+                interaction.suppressHoverAfterQuickAction()
                 capsule.setPackStripDismissedKey(capsule.runKey)
                 capsule.setPackHighlightTone(null)
               }}
@@ -2279,16 +2300,19 @@ export default function IslandEntry() {
               recentActivities={orcaActivities}
               pullY={livingMotion.quickCardPullY}
               onHoverEnter={() => {
-                setHoveringQuickAction(true)
-                interaction.cancelHover()
+                interaction.onQuickActionHoverEnter()
                 livingMotion.onQuickCardHoverEnter()
               }}
               onHoverLeave={() => {
-                setHoveringQuickAction(false)
+                interaction.onQuickActionHoverLeave()
                 livingMotion.onQuickCardHoverLeave()
               }}
-              onClose={livingMotion.closeOrcaQuickCard}
+              onClose={() => {
+                interaction.suppressHoverAfterQuickAction()
+                livingMotion.closeOrcaQuickCard()
+              }}
               onFocusOrca={() => {
+                interaction.suppressHoverAfterQuickAction()
                 livingMotion.closeOrcaQuickCard()
                 interaction.focusOrcaFromBadge()
               }}
@@ -2344,8 +2368,6 @@ export default function IslandEntry() {
               actionTapPose={layout.actionTapPose}
               bindChromeEl={bindTopChromeEl}
               bindModeNavEl={bindTopModeNavEl}
-              onTabHoverEnter={interaction.onTabHoverEnter}
-              onTabHoverCancel={interaction.cancelTabHover}
               onNavHoverChange={setHoveredNavSection}
               onTabClick={interaction.onTabClick}
               onOpenPackConsole={interaction.openPackConsoleFromCapsule}

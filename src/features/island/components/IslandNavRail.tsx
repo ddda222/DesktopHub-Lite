@@ -41,6 +41,8 @@ function NavRailButton({
   onNavHoverChange,
   onTabClick
 }: NavRailButtonProps) {
+  void onTabHoverEnter
+  void onTabHoverCancel
   const btnRef = useGsapPress<HTMLButtonElement>(actionTapPose)
   return (
     <button
@@ -51,10 +53,8 @@ function NavRailButton({
       tabIndex={tabStop ? 0 : -1}
       className={`relative z-[1] inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-tile border border-transparent text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : ''}`}
       onMouseEnter={() => {
-        onTabHoverEnter?.(section.value)
         onNavHoverChange?.(section.value)
       }}
-      onMouseLeave={() => onTabHoverCancel?.()}
       onClick={() => onTabClick?.(section.value)}
     >
       <Icon name={section.icon} size={14} stroke={1.75} />
@@ -110,7 +110,6 @@ export default function IslandNavRail({
         }
       }}
       onMouseLeave={() => {
-        onTabHoverCancel?.()
         onNavHoverChange?.(null)
       }}
     >
