@@ -656,7 +656,7 @@ export function QuickLookWindow() {
 
   const qlLayoutBtn = (active: boolean) =>
     [
-      'ql-chrome-btn inline-flex items-center justify-center gap-1 h-6 min-w-6 px-1 rounded-[calc(var(--r-chip,6px)-1px)] border text-xs cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] disabled:opacity-[0.42] disabled:cursor-default',
+      'ql-chrome-btn inline-flex items-center justify-center gap-1 h-6 min-w-6 px-1 rounded-[calc(var(--r-chip,6px)-1px)] border text-xs cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-[0.42] disabled:cursor-default',
       active
         ? 'is-active bg-accent-weak border-[color-mix(in_srgb,var(--accent)_55%,var(--line))] text-accent font-semibold'
         : 'border-transparent bg-transparent text-ink-2 font-medium hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'
@@ -748,7 +748,7 @@ export function QuickLookWindow() {
 
             <button
               type="button"
-              className="ql-chrome-btn ql-chrome-text-btn inline-flex items-center justify-center gap-1 h-[26px] min-w-6 px-2 rounded-chip border border-line bg-surface text-ink-2 text-xs font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink disabled:opacity-[0.42] disabled:cursor-default"
+              className="ql-chrome-btn ql-chrome-text-btn inline-flex items-center justify-center gap-1 h-[26px] min-w-6 px-2 rounded-chip border border-line bg-surface text-ink-2 text-xs font-medium cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink active:enabled:scale-[0.97] disabled:opacity-[0.42] disabled:cursor-default"
               title="切换预览内容阅读皮肤（自动 / 浅色 / 深色）"
               onClick={handleCycleReaderTheme}
             >
@@ -759,8 +759,8 @@ export function QuickLookWindow() {
               type="button"
               className={
                 alwaysOnTop
-                  ? 'ql-chrome-btn ql-pin-btn is-pinned inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border border-accent bg-accent text-accent-text text-xs font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-accent-hover'
-                  : 'ql-chrome-btn ql-pin-btn inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border border-line bg-surface text-ink-2 text-xs font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'
+                  ? 'ql-chrome-btn ql-pin-btn is-pinned inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border border-accent bg-accent text-accent-text text-xs font-medium cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:enabled:bg-accent-hover active:enabled:scale-[0.97]'
+                  : 'ql-chrome-btn ql-pin-btn inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border border-line bg-surface text-ink-2 text-xs font-medium cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink active:enabled:scale-[0.97]'
               }
               title={alwaysOnTop ? '取消置顶' : '窗口置顶'}
               aria-label={alwaysOnTop ? '取消置顶' : '窗口置顶'}
@@ -772,7 +772,7 @@ export function QuickLookWindow() {
             <button
               type="button"
               className={[
-                'ql-chrome-btn ql-privacy-btn inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border text-xs font-medium transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] disabled:opacity-[0.42] disabled:cursor-default',
+                'ql-chrome-btn ql-privacy-btn inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border text-xs font-medium transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-[0.42] disabled:cursor-default',
                 privacy.effectiveHidden
                   ? 'is-hidden-capture bg-[color-mix(in_srgb,var(--success)_20%,var(--surface))] border-[color-mix(in_srgb,var(--success)_62%,var(--line))] text-success hover:enabled:bg-[color-mix(in_srgb,var(--success)_28%,var(--surface))]'
                   : 'border-line bg-surface text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:text-ink',
@@ -794,7 +794,7 @@ export function QuickLookWindow() {
           >
             <button
               type="button"
-              className="ql-win-btn grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)] hover:text-ink"
+              className="ql-win-btn grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]"
               title="最小化"
               aria-label="最小化窗口"
               onClick={() => void handleMinimize()}
@@ -803,7 +803,7 @@ export function QuickLookWindow() {
             </button>
             <button
               type="button"
-              className="ql-win-btn grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)] hover:text-ink"
+              className="ql-win-btn grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]"
               title={isMaximized ? '还原窗口' : '最大化'}
               aria-label={isMaximized ? '还原窗口' : '最大化窗口'}
               onClick={() => void handleToggleMaximize()}
@@ -812,7 +812,7 @@ export function QuickLookWindow() {
             </button>
             <button
               type="button"
-              className="ql-win-btn ql-win-close grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)]"
+              className="ql-win-btn ql-win-close grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] active:enabled:scale-[0.97]"
               title="关闭窗口 (Esc)"
               aria-label="关闭窗口"
               onClick={() => void handleClose()}

@@ -335,7 +335,7 @@ select:focus-visible {
 .motion-switch::after {
   content: '';
   position: absolute;
-  inset: -6px 0;
+  inset: -6px -4px;
 }
 .motion-switch .switch-knob {
   position: absolute;
@@ -362,7 +362,7 @@ select:focus-visible {
   border-radius: 999px;
 }
 .motion-switch.size-sm::after {
-  inset: -4px 0;
+  inset: -6px -4px;
 }
 .motion-switch.size-sm .switch-knob {
   top: 2px;

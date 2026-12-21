@@ -4,9 +4,6 @@
 }
 
 .notifications-center .notif-seg-btn.is-active {
-  background: var(--glass-selected-bg);
-  border-color: var(--glass-selected-border);
-  box-shadow: var(--glass-selected-shadow);
   color: var(--text);
 }
 
@@ -21,12 +18,16 @@
   background: var(--glass-surface-bg);
   border: 1px solid var(--glass-surface-border);
   box-shadow: var(--glass-surface-shadow);
-  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
 }
 
 .notifications-center .notif-card:hover {
   background: var(--hover);
   border-color: var(--line-strong);
+}
+
+.notifications-center .notif-card:active:not(:has(button:active)) {
+  transform: scale(0.99);
 }
 
 .notifications-center .notif-card.is-unread {

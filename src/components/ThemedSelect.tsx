@@ -108,6 +108,7 @@ export function ThemedSelect({
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
+  const [mounted, setMounted] = useState(false)
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({})
   const [placement, setPlacement] = useState<'bottom' | 'top'>('bottom')
@@ -190,6 +191,9 @@ export function ThemedSelect({
     window.dispatchEvent(
       new CustomEvent('hub:themed-select-closed', { detail: { trigger: triggerRef.current } })
     )
+    if (isReducedMotion() || !menuRef.current) {
+      setMounted(false)
+    }
   }, [])
 
   // 保持单例引用稳定，避免每次重渲染创建新对象导致关闭时无法释放 activeSelect。
@@ -216,6 +220,7 @@ export function ThemedSelect({
     const curIdx = options.findIndex((opt) => opt.value === value && !opt.disabled)
     setHighlightedIndex(curIdx >= 0 ? curIdx : (enabledIndices()[0] ?? -1))
     updatePosition()
+    setMounted(true)
     openRef.current = true
     setOpen(true)
   }, [disabled, options, value, enabledIndices, updatePosition])
@@ -271,23 +276,53 @@ export function ThemedSelect({
   }, [open])
 
   useLayoutEffect(() => {
-    if (!open) return
+    if (!mounted) return
     const el = menuRef.current
     if (!el) return
-    el.querySelector<HTMLElement>('.themed-option.is-highlighted')?.scrollIntoView({
-      block: 'nearest'
-    })
-    if (!isReducedMotion()) {
-      gsap.fromTo(
-        el,
-        { opacity: 0, y: placement === 'bottom' ? -5 : 5, scale: 0.985 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.14, ease: 'power2.out', clearProps: 'transform' }
-      )
+    const origin = placement === 'bottom' ? '50% 0%' : '50% 100%'
+    const offsetY = placement === 'bottom' ? -4 : 4
+    gsap.killTweensOf(el)
+    gsap.set(el, { transformOrigin: origin })
+    if (open) {
+      el.querySelector<HTMLElement>('.themed-option.is-highlighted')?.scrollIntoView({
+        block: 'nearest'
+      })
+      if (!isReducedMotion()) {
+        gsap.fromTo(
+          el,
+          { opacity: 0, scale: 0.96, y: offsetY },
+          {
+            opacity: 1,
+            scale: 1,
+            y: 0,
+            duration: 0.15,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity'
+          }
+        )
+      } else {
+        gsap.set(el, { opacity: 1, scale: 1, y: 0, clearProps: 'transform' })
+      }
+    } else {
+      if (isReducedMotion()) {
+        setMounted(false)
+      } else {
+        gsap.to(el, {
+          opacity: 0,
+          scale: 0.96,
+          y: offsetY,
+          duration: 0.1,
+          ease: 'power3.out',
+          onComplete: () => {
+            if (!openRef.current) setMounted(false)
+          }
+        })
+      }
     }
     return () => {
       gsap.killTweensOf(el)
     }
-  }, [open, placement])
+  }, [open, mounted, placement])
 
   useEffect(() => {
     if (!open) return
@@ -381,20 +416,38 @@ export function ThemedSelect({
     if (disabled) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      if (!open) openMenu()
-      else moveHighlight(event.key === 'ArrowDown' ? 1 : -1)
+      if (!open) {
+        openMenu()
+      } else {
+        const enabled = enabledIndices()
+        if (!enabled.length) return
+        const curPos = enabled.indexOf(highlightedIndex)
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        const nextPos =
+          curPos < 0 ? (step > 0 ? 0 : enabled.length - 1) : (curPos + step + enabled.length) % enabled.length
+        const next = enabled[nextPos]!
+        setHighlightedIndex(next)
+        focusOption(next)
+      }
       return
     }
     if (event.key === 'Home' && open) {
       event.preventDefault()
       const first = enabledIndices()[0]
-      if (first !== undefined) setHighlightedIndex(first)
+      if (first !== undefined) {
+        setHighlightedIndex(first)
+        focusOption(first)
+      }
       return
     }
     if (event.key === 'End' && open) {
       event.preventDefault()
       const list = enabledIndices()
-      if (list.length) setHighlightedIndex(list[list.length - 1]!)
+      if (list.length) {
+        const last = list[list.length - 1]!
+        setHighlightedIndex(last)
+        focusOption(last)
+      }
       return
     }
     if (event.key === 'Enter' || event.key === ' ') {
@@ -442,7 +495,7 @@ export function ThemedSelect({
   const triggerClass = [
     'themed-select-trigger',
     `size-${size}`,
-    'min-w-0 inline-flex items-center justify-between rounded-chip text-ink font-sans text-left cursor-pointer transition-[border-color,background,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease)] disabled:opacity-55 disabled:cursor-not-allowed',
+    'min-w-0 inline-flex items-center justify-between rounded-chip text-ink font-sans text-left cursor-pointer transition-[border-color,background,box-shadow,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-55 disabled:cursor-not-allowed',
     sizeClass,
     variantClass,
     className ?? ''
@@ -487,7 +540,7 @@ export function ThemedSelect({
         />
       </button>
 
-      {open &&
+      {mounted &&
         createPortal(
           <div
             id={listboxId}
@@ -498,7 +551,11 @@ export function ThemedSelect({
             className={`themed-select-menu scroll-y size-${size} place-${placement} fixed z-[120] flex flex-col gap-1 p-1 overflow-y-auto overflow-x-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-card shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
             role="listbox"
             aria-label={ariaLabel}
-            style={menuStyle}
+            style={{
+              ...menuStyle,
+              transformOrigin: placement === 'bottom' ? '50% 0%' : '50% 100%',
+              pointerEvents: open ? undefined : 'none'
+            }}
             onPointerDown={(e) => e.stopPropagation()}
             onKeyDown={onMenuKeydown}
           >
@@ -523,10 +580,12 @@ export function ThemedSelect({
                   role="option"
                   tabIndex={-1}
                   className={[
-                    'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-[calc(var(--r-chip,8px)-1px)] border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color] duration-[var(--dur-fast)] ease-[var(--ease)] disabled:opacity-45 disabled:cursor-not-allowed',
+                    'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-[calc(var(--r-chip,8px)-1px)] border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed',
                     size === 'default' ? 'p-2 text-base' : 'px-2 py-1 text-sm',
                     isSelected
-                      ? 'is-selected lg-glass-selected text-ink font-semibold'
+                      ? isHighlighted && !option.disabled
+                        ? 'is-selected lg-glass-selected is-highlighted text-ink font-semibold ring-1 ring-inset ring-[var(--accent-ring)]'
+                        : 'is-selected lg-glass-selected text-ink font-semibold'
                       : isHighlighted && !option.disabled
                         ? 'is-highlighted bg-[var(--hover)] text-ink'
                         : `bg-transparent text-ink-2${option.disabled ? '' : ' hover:bg-[var(--hover)] hover:text-ink'}`,

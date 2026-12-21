@@ -87,8 +87,8 @@ export function GlassLens({
     if (targetBox.width < 2 || targetBox.height < 2) return
 
     const next: LensRect = {
-      left: Math.round((targetBox.left - containerBox.left) * 10) / 10,
-      top: Math.round((targetBox.top - containerBox.top) * 10) / 10,
+      left: Math.round((targetBox.left - containerBox.left - container.clientLeft) * 10) / 10,
+      top: Math.round((targetBox.top - containerBox.top - container.clientTop) * 10) / 10,
       width: Math.round(targetBox.width * 10) / 10,
       height: Math.round(targetBox.height * 10) / 10
     }
@@ -122,6 +122,15 @@ export function GlassLens({
     if (!container || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => measure())
     ro.observe(container)
+    const activeEl = container.querySelector<HTMLElement>(activeSelector)
+    if (activeEl && activeEl !== container && activeEl !== hostRef.current) {
+      ro.observe(activeEl)
+    }
+    Array.from(container.children).forEach((child) => {
+      if (child instanceof HTMLElement && child !== hostRef.current && child !== activeEl) {
+        ro.observe(child)
+      }
+    })
     return () => ro.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [containerRef, activeKey, activeSelector])
@@ -142,7 +151,7 @@ export function GlassLens({
       borderRadius: r,
       opacity: 1,
       transition: !disabled && animate
-        ? 'transform 80ms cubic-bezier(0.22, 1, 0.36, 1), width 80ms cubic-bezier(0.22, 1, 0.36, 1), height 80ms cubic-bezier(0.22, 1, 0.36, 1), opacity 80ms ease'
+        ? 'transform 190ms var(--ease-out), width 190ms var(--ease-out), height 190ms var(--ease-out), opacity 120ms ease'
         : 'none',
       pointerEvents: 'none'
     }

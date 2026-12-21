@@ -9,10 +9,12 @@ import {
   useState
 } from 'react'
 import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { GlassLens } from '@/components/liquid-glass'
 import { GlassLayer, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 import type { IconName } from '@/components/icon-data'
+import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 
 const MORE_MENU_OPTICS: GlassOptics = {
   bendMode: 'bezel',
@@ -266,6 +268,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
 
   const motionReduced = useReducedMotion()
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [moreMenuRendered, setMoreMenuRendered] = useState(false)
   const moreMenuOpenRef = useRef(moreMenuOpen)
   moreMenuOpenRef.current = moreMenuOpen
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
@@ -283,6 +286,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
   useImperativeHandle(ref, () => ({ closeMoreMenu }), [closeMoreMenu])
 
   const openMoreMenu = useCallback(() => {
+    setMoreMenuRendered(true)
     setMoreMenuOpen(true)
     requestAnimationFrame(() => {
       const first = moreMenuRef.current?.querySelector<HTMLElement>('.more-item')
@@ -460,7 +464,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
       <header
         className={`${headerClasses} relative rounded-card bg-transparent`}
       >
-        <div className={`topbar relative flex h-[34px] w-full items-center border-b border-line${moreMenuOpen ? ' is-more-open z-[30]' : ''}`}>
+        <div className={`topbar relative flex h-[34px] w-full items-center border-b border-line${moreMenuOpen || moreMenuRendered ? ' is-more-open z-[30]' : ''}`}>
           <nav
             ref={setDockModeNavRef}
             className="drow relative flex h-full w-full items-center gap-0.5 py-[3px]"
@@ -517,7 +521,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               ref={moreBtnRef}
               pressPose={actionTapPose}
               type="button"
-              className="d-item more-slot relative z-[1] inline-flex h-[26px] w-[30px] flex-none items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink"
+              className={`d-item more-slot relative z-[1] inline-flex h-[26px] w-[30px] flex-none items-center justify-center rounded-full transition-colors ${moreMenuOpen ? 'is-open lg-glass-selected text-ink' : 'text-ink-2 hover:bg-[var(--glass-hover-bg)] hover:text-ink'}`}
               aria-label="更多操作"
               aria-haspopup="menu"
               aria-controls="island-more-menu"
@@ -531,14 +535,23 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
             </PressButton>
           </nav>
 
-          {moreMenuOpen && (
+          <GsapPresence
+            show={moreMenuOpen}
+            className="absolute right-0 top-[calc(100%+6px)] z-[50]"
+            style={{ transformOrigin: 'top right' }}
+            initial={motionReduced ? false : { opacity: 0, scale: 0.96, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={motionReduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
+            transition={motionReduced ? INSTANT_TRANSITION : { duration: 0.15, ease: 'power3.out' }}
+            onAfterLeave={() => setMoreMenuRendered(false)}
+          >
             <div
               id="island-more-menu"
               ref={(el) => {
                 moreMenuRef.current = el
               }}
               data-glass-host=""
-              className="more-menu absolute right-0 top-[calc(100%+6px)] z-[50] flex min-w-[188px] flex-col gap-0.5 rounded-pop border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] p-1.5 text-ink shadow-[0_14px_34px_rgba(0,0,0,0.42)]"
+              className="more-menu relative flex min-w-[188px] flex-col gap-0.5 rounded-pop border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] p-1.5 text-ink shadow-[0_14px_34px_rgba(0,0,0,0.42)]"
               role="menu"
               aria-labelledby="island-more-trigger"
               onKeyDown={onMenuKeydown}
@@ -619,7 +632,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 <span>设置…</span>
               </button>
             </div>
-          )}
+          </GsapPresence>
         </div>
       </header>
     </div>

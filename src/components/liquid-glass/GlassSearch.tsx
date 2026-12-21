@@ -110,7 +110,7 @@ export function GlassSearch({
       {hasValue && (
         <button
           data-glass-drop=""
-          className="app-search-clear relative z-[1] inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+          className="app-search-clear relative z-[1] inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink-3 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:scale-[0.97] before:content-[''] before:absolute before:-inset-1"
           type="button"
           aria-label={clearAriaLabel}
           onMouseDown={(e) => e.preventDefault()}

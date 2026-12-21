@@ -3,8 +3,9 @@
  * - 分段 1「系统通知」：Windows 11 双通道系统通知（WinRT 主通道 / wpndatabase.db 只读兜底）、勿扰设置直达、单条/全部清除与原应用唤起；
  * - 分段 2「智能体」：顶部可折叠 Orca 双账号看板（仅响应手动点击切号）+ 中部置顶待答提问/审批直答 + 统一任务完成动态列表与窗口唤出。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
+import { GlassLens } from '@/components/liquid-glass'
 import ApprovalPrompt, { type ApprovalAnswerMeta } from '@/features/island/ApprovalPrompt'
 import OrcaAccountCard from '@/features/island/components/OrcaAccountCard'
 import type { ApprovalAnswer, ApprovalCard } from '@/features/island/useApprovals'
@@ -86,6 +87,7 @@ export default function NotificationsCenter({
   onAnswerApproval
 }: NotificationsCenterProps) {
   const reducedMotion = useReducedMotion()
+  const tabSegRef = useRef<HTMLDivElement | null>(null)
   const enableSystemNotifications = useHubStore((s) => s.ui.enableSystemNotifications !== false)
   const showOrcaAccounts = useHubStore((s) => s.ui.islandAppearance.showOrcaAccounts !== false)
   const trackedAccountIds = useHubStore((s) => s.ui.islandAppearance.orcaTrackedAccountIds)
@@ -235,15 +237,24 @@ export default function NotificationsCenter({
       {/* 顶部栏：左侧双分段切换 + 右侧快捷动作 */}
       <header className="flex flex-none items-center justify-between gap-2">
         <div
-          className="lg-glass-trough inline-flex items-center gap-0.5 rounded-tile p-0.5"
+          ref={tabSegRef}
+          className="notif-seg lg-glass-trough relative inline-flex items-center gap-0.5 rounded-tile p-0.5"
           role="tablist"
           aria-label="通知来源切换"
         >
+          {!reducedMotion && (
+            <GlassLens
+              containerRef={tabSegRef}
+              activeKey={tab}
+              activeSelector=".notif-seg-btn.is-active"
+              radius="var(--r-chip, 10px)"
+            />
+          )}
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'system'}
-            className={`notif-seg-btn inline-flex h-[26px] items-center gap-1 rounded-chip border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-colors hover:text-ink${tab === 'system' ? ' is-active font-semibold' : ''}`}
+            className={`notif-seg-btn relative z-[1] inline-flex h-[26px] items-center gap-1 rounded-chip border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:scale-[0.97]${tab === 'system' ? (reducedMotion ? ' is-active lg-glass-selected font-semibold text-ink' : ' is-active font-semibold text-ink') : ''}`}
             onClick={() => setTab('system')}
           >
             <span>系统通知</span>
@@ -257,7 +268,7 @@ export default function NotificationsCenter({
             type="button"
             role="tab"
             aria-selected={tab === 'agent'}
-            className={`notif-seg-btn inline-flex h-[26px] items-center gap-1 rounded-chip border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-colors hover:text-ink${tab === 'agent' ? ' is-active font-semibold' : ''}`}
+            className={`notif-seg-btn relative z-[1] inline-flex h-[26px] items-center gap-1 rounded-chip border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:scale-[0.97]${tab === 'agent' ? (reducedMotion ? ' is-active lg-glass-selected font-semibold text-ink' : ' is-active font-semibold text-ink') : ''}`}
             onClick={() => setTab('agent')}
           >
             <span>智能体</span>
@@ -276,7 +287,7 @@ export default function NotificationsCenter({
             <>
               <button
                 type="button"
-                className={`notif-dnd-btn inline-flex h-[26px] w-[26px] items-center justify-center rounded-chip border border-line bg-surface-2 text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink${notifications.dnd ? ' is-active' : ''}`}
+                className={`notif-dnd-btn inline-flex h-[26px] w-[26px] items-center justify-center rounded-chip border border-line bg-surface-2 text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]${notifications.dnd ? ' is-active' : ''}`}
                 aria-label={notifications.dnd ? '系统勿扰已开启，打开勿扰设置' : '打开系统勿扰设置'}
                 aria-pressed={notifications.dnd}
                 onClick={() => openSysDndSettings()}
@@ -285,7 +296,7 @@ export default function NotificationsCenter({
               </button>
               <button
                 type="button"
-                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={!enableSystemNotifications || notifications.items.length === 0}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => void clearAllNotifyItems()}
@@ -297,7 +308,7 @@ export default function NotificationsCenter({
             <>
               <button
                 type="button"
-                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={unreadFeedCount === 0}
                 onClick={() => void markAllFeedRead()}
               >
@@ -305,7 +316,7 @@ export default function NotificationsCenter({
               </button>
               <button
                 type="button"
-                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={feedItems.length === 0}
                 onClick={() => void clearAllFeed()}
               >
@@ -324,7 +335,7 @@ export default function NotificationsCenter({
               <span className="text-sm font-medium text-ink-2">系统通知已关闭</span>
               <button
                 type="button"
-                className="inline-flex h-7 items-center rounded-chip border border-line-strong bg-surface-2 px-3 text-xs font-medium text-ink transition-colors hover:bg-[var(--hover)]"
+                className="inline-flex h-7 items-center rounded-chip border border-line-strong bg-surface-2 px-3 text-xs font-medium text-ink transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] active:enabled:scale-[0.97]"
                 onClick={() => void setEnableSystemNotifications(true)}
               >
                 开启
@@ -387,7 +398,7 @@ export default function NotificationsCenter({
                         )}
                         <button
                           type="button"
-                          className="notif-card-close absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 hover:bg-[var(--hover)] hover:text-ink"
+                          className="notif-card-close absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] before:content-[''] before:absolute before:-inset-1"
                           aria-label={`清除通知：${view.title}`}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
@@ -470,7 +481,7 @@ export default function NotificationsCenter({
                         )}
                         <button
                           type="button"
-                          className="inline-flex h-5 items-center rounded-chip border border-line bg-surface-2 px-1.5 text-[10px] font-medium text-ink transition-colors hover:bg-[var(--hover)]"
+                          className="inline-flex h-5 items-center rounded-chip border border-line bg-surface-2 px-1.5 text-[10px] font-medium text-ink transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] active:enabled:scale-[0.97]"
                           aria-label={`唤出 ${badge}`}
                           onClick={(e) => {
                             e.stopPropagation()
@@ -481,7 +492,7 @@ export default function NotificationsCenter({
                         </button>
                         <button
                           type="button"
-                          className="notif-card-close inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 hover:bg-[var(--hover)] hover:text-ink"
+                          className="notif-card-close relative inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] before:content-[''] before:absolute before:-inset-y-1 before:-left-0.5 before:-right-2"
                           aria-label={`移除记录：${item.projectName}`}
                           onClick={(e) => {
                             e.stopPropagation()
