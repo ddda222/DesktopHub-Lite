@@ -684,7 +684,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </button>
                 </div>
 
-                <div className="result history-detail-card flex flex-col gap-2 px-3.5 py-3.5 lg-glass-card border-0 rounded-pop">
+                <div className="result history-detail-card flex flex-col gap-2 px-3.5 py-3.5 lg-glass-card rounded-card">
                   <div className="result-head flex items-center gap-1.5">
                     <span className="label flex-none text-[11px] font-semibold tracking-[0.02em] text-ink-3">
                       原文
@@ -709,7 +709,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </p>
                 </div>
 
-                <div className="result history-detail-card flex flex-col gap-2 px-3.5 py-3.5 lg-glass-card border-0 rounded-pop">
+                <div className="result history-detail-card flex flex-col gap-2 px-3.5 py-3.5 lg-glass-card rounded-card">
                   <div className="result-head flex items-center gap-1.5">
                     <span className="label flex-none text-[11px] font-semibold tracking-[0.02em] text-ink-3">
                       译文
@@ -774,10 +774,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           key={filterKey}
                           type="button"
                           role="tab"
-                          className={`chip h-[30px] px-2.5 rounded-tile text-[12.2px] font-medium cursor-pointer transition-[background-color,color] duration-150 ${
+                          className={`chip h-[26px] px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer transition-colors duration-150 ${
                             isOn
-                              ? 'is-on lg-glass-selected text-ink font-semibold'
-                              : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
+                              ? 'is-on lg-chip-active'
+                              : 'lg-glass-chip text-ink-2 hover:text-ink'
                           }`}
                           aria-selected={isOn}
                           onClick={() => setHistoryFilter(filterKey)}
@@ -828,7 +828,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 </div>
 
                 {filteredHistoryItems.length === 0 ? (
-                  <div className="history-empty lg-glass-card flex flex-col items-center justify-center gap-2 px-4 py-7 rounded-pop text-center">
+                  <div className="history-empty lg-glass-card flex flex-col items-center justify-center gap-2 px-4 py-7 rounded-card text-center">
                     <span className="history-empty-title text-sm font-semibold text-ink">
                       {historyItems.length === 0 ? '暂无翻译或快问历史' : '没有匹配的记录'}
                     </span>
@@ -936,10 +936,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     key={opt.value}
                     type="button"
                     role="radio"
-                    className={`target-pill h-[26px] px-2.5 rounded-tile text-[11.5px] cursor-pointer transition-[background-color,color] duration-150 ${
+                    className={`target-pill h-[26px] px-2.5 rounded-full text-[11.5px] cursor-pointer transition-colors duration-150 ${
                       direction === opt.value
-                        ? 'is-active lg-glass-selected text-ink font-semibold'
-                        : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
+                        ? 'is-active lg-chip-active'
+                        : 'lg-glass-chip text-ink-2 hover:text-ink'
                     }`}
                     aria-checked={direction === opt.value}
                     title={opt.title}
@@ -981,7 +981,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 {/* 折叠态原文条：点击展开编辑，把 75%+ 垂直空间让给全宽译文阅读 */}
                 <button
                   type="button"
-                  className="source-collapsed-bar flex-none flex items-center gap-2 rounded-tile border border-[var(--line)] bg-[var(--well-bg)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--tint-cyan-border)] hover:bg-[var(--hover)]"
+                  className="source-collapsed-bar flex-none flex items-center gap-2 rounded-tile border border-[var(--line)] bg-[var(--well-bg)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--line-strong)] hover:bg-[var(--hover)]"
                   onClick={() => {
                     setSourceExpanded(true)
                     requestAnimationFrame(() => sourceTextareaRef.current?.focus())
@@ -991,9 +991,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   <span
                     className="flex-none rounded-[5px] border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-none"
                     style={{
-                      background: 'var(--tint-cyan-weak)',
-                      color: 'var(--tint-cyan)',
-                      borderColor: 'var(--tint-cyan-border)'
+                      background: 'var(--glass-chip-bg)',
+                      color: 'var(--text-2)',
+                      borderColor: 'var(--line)'
                     }}
                   >
                     原文
@@ -1013,8 +1013,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 >
                   <div
                     key="translation-result"
-                    className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 px-3.5 py-2.5 lg-glass-card rounded-card border"
-                    style={{ borderColor: 'var(--tint-cyan-border)' }}
+                    className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 px-3.5 py-2.5 lg-glass-card rounded-card"
                   >
                     <div className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-y overscroll-contain">
                       {status === 'loading' ? (
@@ -1061,7 +1060,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                         {status === 'done' && (
                           <span
                             className="h-1.5 w-1.5 flex-none rounded-full"
-                            style={{ background: 'var(--tint-emerald)' }}
+                            style={{ background: 'var(--success)' }}
                             aria-hidden="true"
                           />
                         )}
@@ -1090,8 +1089,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           )}
                           <PressButton
                             pressPose={pressPose}
-                            className="copy inline-flex h-[26px] items-center gap-1 rounded-chip px-2.5 text-[11.5px] font-semibold transition-opacity hover:opacity-90"
-                            style={{ background: 'var(--tint-sky)', color: '#09090b' }}
+                            className="copy inline-flex h-[26px] items-center gap-1 rounded-chip border border-transparent bg-accent text-accent-text px-2.5 text-[11.5px] font-semibold transition-colors hover:bg-accent-hover"
                             type="button"
                             onClick={onCopy}
                           >
@@ -1157,8 +1155,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     )}
                     <PressButton
                       pressPose={pressPose}
-                      className="primary inline-flex items-center justify-center gap-2 min-w-0 h-[30px] px-4 border-0 rounded-[9px] text-[12.5px] font-semibold transition-opacity hover:enabled:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
-                      style={{ background: 'var(--tint-sky)', color: '#09090b' }}
+                      className="primary inline-flex items-center justify-center gap-2 min-w-0 h-[30px] px-4 border-0 rounded-[9px] bg-accent text-accent-text text-[12.5px] font-semibold transition-colors hover:enabled:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed"
                       type="button"
                       disabled={isLoading}
                       onClick={onSubmit}
@@ -1230,7 +1227,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 {askHistory.map((turn) => (
                   <article
                     key={turn.id}
-                    className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card border-0 rounded-card"
+                    className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card rounded-card"
                   >
                     <div className="ask-question flex items-start gap-2 px-2.5 py-2 lg-glass-input border-0 rounded-card">
                       <span className="ask-q-tag flex-none inline-flex items-center mt-0.5 px-[5px] py-px rounded-[5px] lg-glass-chip text-ink text-[10px] font-semibold leading-[1.4]">
@@ -1278,13 +1275,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 ))}
 
                 {askStatus === 'loading' ? (
-                  <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card border-0 rounded-card">
+                  <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card rounded-card">
                     <p className="placeholder flex items-center min-h-[22px] m-0 text-ink-3 text-sm">
                       思考中…
                     </p>
                   </div>
                 ) : askStatus === 'error' ? (
-                  <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card border-0 rounded-card">
+                  <div className="result ask-turn flex flex-col gap-[7px] px-3 py-2.5 lg-glass-card rounded-card">
                     <div className="error flex flex-col items-start justify-center gap-2 min-h-7">
                       <p className="error-text m-0 text-danger text-sm leading-[1.6]">{askError}</p>
                       <button className={pillGhostCls} type="button" onClick={onRetryAsk}>

@@ -35,7 +35,7 @@ export function PeripheralBatteryStrip({
   if (!items.length) return null
   return (
     <span
-      className={`periph-battery-strip inline-flex h-[20px] flex-none items-center gap-[2.5px] rounded-full bg-[var(--fill-1)] px-[5px] text-ink select-none${
+      className={`periph-battery-strip inline-flex h-[20px] flex-none items-center gap-[2.5px] rounded-full bg-[var(--capsule-chip-bg)] px-[5px] text-ink shadow-[var(--capsule-chip-shadow)] select-none${
         reduced ? ' is-reduced' : ''
       }`}
     >
@@ -48,12 +48,12 @@ export function PeripheralBatteryStrip({
         const isLow = !isCharging && (Boolean(item.low) || clampedPercent <= 20)
         const isWarn = !isCharging && !isLow && clampedPercent <= 35
         const dotColor = isCharging
-          ? 'var(--tint-emerald, var(--success))'
+          ? 'var(--success)'
           : isLow
             ? 'var(--danger)'
             : isWarn
-              ? 'var(--tint-amber, var(--warning))'
-              : 'var(--tint-emerald, var(--success))'
+              ? 'var(--warning)'
+              : 'var(--success)'
         const label =
           item.title ||
           `${item.kind === 'keyboard' ? '键盘' : '鼠标'}电量 ${clampedPercent}%${isCharging ? '（充电中）' : ''}`
@@ -123,17 +123,17 @@ export function PeripheralBatteryChip({
   const isWarn = !charging && !isLow && clampedPercent <= 35
 
   const dotColor = charging
-    ? 'var(--tint-emerald, var(--success))'
+    ? 'var(--success)'
     : isLow
       ? 'var(--danger)'
       : isWarn
-        ? 'var(--tint-amber, var(--warning))'
-        : 'var(--tint-emerald, var(--success))'
+        ? 'var(--warning)'
+        : 'var(--success)'
 
   const cls = [
-    'periph-battery-chip inline-flex flex-none items-center rounded-full border-0 bg-[var(--fill-1)] font-medium text-ink shadow-none transition-colors duration-150 select-none hover:bg-[var(--fill-2)]',
+    'periph-battery-chip inline-flex flex-none items-center rounded-full border-0 bg-[var(--capsule-chip-bg)] font-medium text-ink shadow-[var(--capsule-chip-shadow)] transition-colors duration-150 select-none hover:bg-[var(--glass-chip-hover-bg)]',
     compact ? 'is-compact h-[19px] gap-[3px] px-[5px] text-[11px]' : 'h-[20px] gap-[4px] px-[6px] text-[11.5px]',
-    charging ? 'is-charging bg-[var(--tint-emerald-weak,var(--success-weak))]' : '',
+    charging ? 'is-charging bg-[var(--success-weak)]' : '',
     isLow ? 'is-low bg-danger-weak text-danger' : '',
     reduced ? 'is-reduced' : ''
   ]

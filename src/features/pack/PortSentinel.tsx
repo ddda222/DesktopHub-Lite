@@ -214,7 +214,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
     <section className="port-sentinel flex flex-1 min-h-0 flex-col gap-2 min-w-0 text-ink" aria-label="本地端口哨兵">
       <LiquidSurface flat variant="card" className="sentinel-bar flex flex-wrap items-center gap-1.5 min-w-0 rounded-tile p-1.5">
         <div
-          className="filter-pills lg-glass-chip flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
+          className="filter-pills lg-glass-trough flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
           role="group"
           aria-label="端口范围"
         >
@@ -322,17 +322,13 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           onWheel={portPager.onWheel}
         >
           <ul className="port-list flex-1 min-h-0 flex flex-col gap-1 list-none m-0 p-0 overflow-hidden">
-            {portPager.pageItems.map((item, idx) => {
+            {portPager.pageItems.map((item) => {
             const address = formatListenAddress(item.addr, item.port)
-            const tintPalette = [
-              { color: 'var(--tint-cyan)', bg: 'var(--tint-cyan-weak)', border: 'var(--tint-cyan-border)' },
-              { color: 'var(--tint-emerald)', bg: 'var(--tint-emerald-weak)', border: 'var(--tint-emerald-border)' },
-              { color: 'var(--tint-sky)', bg: 'var(--tint-sky-weak)', border: 'var(--tint-sky-border)' },
-              { color: 'var(--tint-amber)', bg: 'var(--tint-amber-weak)', border: 'var(--tint-amber-border)' },
-              { color: 'var(--tint-coral)', bg: 'var(--tint-coral-weak)', border: 'var(--tint-coral-border)' },
-              { color: 'var(--tint-violet)', bg: 'var(--tint-violet-weak)', border: 'var(--tint-violet-border)' }
-            ]
-            const badgeTint = tintPalette[(item.port + idx) % tintPalette.length]
+            const badgeTint = {
+              color: 'var(--text)',
+              bg: 'var(--glass-chip-bg)',
+              border: 'var(--line)'
+            }
             return (
             <li
               key={`${item.addr}-${item.port}-${item.pid}`}
@@ -348,8 +344,8 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                 <span
                   className="w-1.5 h-1.5 rounded-full flex-none"
                   style={{
-                    background: item.protected ? 'var(--tint-amber)' : 'var(--tint-emerald)',
-                    boxShadow: item.protected ? 'none' : '0 0 6px rgba(52, 211, 153, 0.65)'
+                    background: item.protected ? 'var(--warning)' : 'var(--success)',
+                    boxShadow: item.protected ? 'none' : '0 0 5px color-mix(in srgb, var(--success) 55%, transparent)'
                   }}
                   aria-hidden="true"
                 />

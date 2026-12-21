@@ -504,8 +504,8 @@ const EDGE_PROGRESS_THEME_STYLES: Record<EdgeProgressThemeId, EdgeProgressThemeS
     shapeRendering: 'auto',
     trackStroke: 'rgba(255, 255, 255, 0.1)',
     strokes: {
-      accent: 'var(--accent, #60a5fa)',
-      info: 'var(--accent-hover, #93c5fd)',
+      accent: 'var(--accent, #d4d4d8)',
+      info: 'var(--accent-hover, #e4e4e7)',
       success: 'var(--success, #4ade80)',
       error: 'var(--danger, #f87171)'
     },

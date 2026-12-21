@@ -307,7 +307,7 @@ export function PagedStrip({
                   className={[
                     'relative h-[5px] rounded-full border-0 p-0 cursor-pointer transition-[width,background-color] duration-150 ease-[var(--ease-out)] before:content-[""] before:absolute before:-inset-y-1.5 before:-inset-x-0.5',
                     active
-                      ? 'w-[14px] bg-[var(--tint-sky,var(--accent))]'
+                      ? 'w-[14px] bg-[var(--accent)]'
                       : 'w-[5px] bg-[var(--text-3)]/40 hover:bg-[var(--text-2)]/70'
                   ].join(' ')}
                 />

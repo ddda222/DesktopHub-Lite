@@ -236,6 +236,19 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   color: #ffffff;
 }
+/* 亚克力主题保留天蓝玻璃选中胶囊，不被极简石墨磨砂银选中态覆盖 */
+:root[data-theme='acrylic'] .lg-chip-active,
+:root[data-theme='acrylic'] .island .categories button.selected {
+  background: rgba(125, 211, 252, 0.22);
+  border-color: rgba(186, 230, 253, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+:root[data-theme='acrylic'] button.lg-chip-active:not(:disabled):hover,
+:root[data-theme='acrylic'] .island .categories button.selected:hover {
+  background: rgba(125, 211, 252, 0.3);
+  color: #ffffff;
+}
 
 /* 顶部导航栏：Stitch 凹槽胶囊 + 天蓝选中态 */
 :root[data-theme='acrylic'] .island .toolbar .mode-nav {
@@ -277,7 +290,19 @@
   background: rgba(203, 213, 225, 0.36);
 }
 
-/* 遥测读数条与功能面板背景继承 */
+/* 遥测读数条与指标分色（亚克力主题保留天蓝/青绿/琥珀区分） */
+:root[data-theme='acrylic'] .telemetry-readout-wrap .tel-seg.metric-cpu {
+  --tel-color: var(--tint-sky);
+}
+:root[data-theme='acrylic'] .telemetry-readout-wrap .tel-seg.metric-gpu {
+  --tel-color: var(--tint-teal);
+}
+:root[data-theme='acrylic'] .telemetry-readout-wrap .tel-seg.metric-memory {
+  --tel-color: var(--tint-amber);
+}
+:root[data-theme='acrylic'] .telemetry-readout-wrap .tel-seg.metric-net .tel-net-arrow.is-up {
+  color: var(--tint-sky);
+}
 :root[data-theme='acrylic'] .telemetry-readout-wrap .tel-bar-fill {
   background: linear-gradient(90deg, #38bdf8, #2dd4bf);
 }

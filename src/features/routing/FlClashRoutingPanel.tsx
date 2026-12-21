@@ -112,23 +112,29 @@ const EMPTY_TRAFFIC: FlClashTrafficSnapshot = {
   topRules: []
 }
 
-const TRAFFIC_BADGE_TINTS = [
-  { color: 'var(--tint-cyan)', bg: 'var(--tint-cyan-weak)', border: 'var(--tint-cyan-border)' },
-  { color: 'var(--tint-emerald)', bg: 'var(--tint-emerald-weak)', border: 'var(--tint-emerald-border)' },
-  { color: 'var(--tint-sky)', bg: 'var(--tint-sky-weak)', border: 'var(--tint-sky-border)' },
-  { color: 'var(--tint-amber)', bg: 'var(--tint-amber-weak)', border: 'var(--tint-amber-border)' },
-  { color: 'var(--tint-coral)', bg: 'var(--tint-coral-weak)', border: 'var(--tint-coral-border)' },
-  { color: 'var(--tint-violet)', bg: 'var(--tint-violet-weak)', border: 'var(--tint-violet-border)' }
-] as const
+// 分流出口微标配色：仅保留直连绿与拒绝红语义，其余出口统一回归磨砂银单色
+const TRAFFIC_NEUTRAL_TINT = {
+  color: 'var(--accent)',
+  bg: 'var(--glass-chip-bg)',
+  border: 'var(--line-strong)'
+} as const
 
 function pickTargetTint(target: string) {
-  if (target === 'DIRECT') return TRAFFIC_BADGE_TINTS[1]
-  if (target === 'REJECT') return TRAFFIC_BADGE_TINTS[4]
-  let h = 0
-  for (let i = 0; i < target.length; i += 1) {
-    h = (h * 31 + target.charCodeAt(i)) >>> 0
+  if (target === 'DIRECT') {
+    return {
+      color: 'var(--success)',
+      bg: 'var(--success-weak)',
+      border: 'color-mix(in srgb, var(--success) 32%, transparent)'
+    }
   }
-  return TRAFFIC_BADGE_TINTS[h % TRAFFIC_BADGE_TINTS.length]
+  if (target === 'REJECT') {
+    return {
+      color: 'var(--danger)',
+      bg: 'var(--danger-weak)',
+      border: 'color-mix(in srgb, var(--danger) 32%, transparent)'
+    }
+  }
+  return TRAFFIC_NEUTRAL_TINT
 }
 
 export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps) {
@@ -813,20 +819,20 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       'routing-target-btn inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-45 disabled:pointer-events-none'
     if (selected) {
       if (name === 'REJECT') {
-        return `${base} is-selected is-reject lg-glass-selected text-danger border-danger/30`
+        return `${base} is-selected is-reject border bg-danger-weak text-danger border-danger/35 font-semibold`
       }
       if (name === 'DIRECT') {
-        return `${base} is-selected is-direct lg-glass-selected text-success border-success/30`
+        return `${base} is-selected is-direct border bg-success-weak text-success border-success/35 font-semibold`
       }
-      return `${base} is-selected lg-glass-selected text-ink`
+      return `${base} is-selected lg-chip-active`
     }
     if (name === 'REJECT') {
-      return `${base} is-reject lg-glass-chip border-0 text-ink-2 hover:text-danger`
+      return `${base} is-reject lg-glass-chip text-ink-2 hover:text-danger`
     }
     if (name === 'DIRECT') {
-      return `${base} is-direct lg-glass-chip border-0 text-ink-2 hover:text-success`
+      return `${base} is-direct lg-glass-chip text-ink-2 hover:text-success`
     }
-    return `${base} lg-glass-chip border-0 text-ink-2 hover:text-ink`
+    return `${base} lg-glass-chip text-ink-2 hover:text-ink`
   }
 
   const targetDotClass = (selected: boolean, name: string): string => {
@@ -1010,13 +1016,13 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         ) : null}
 
         <div className="routing-tabs-row">
-          <div className="routing-tabs flex items-center gap-1 px-0.5" role="tablist" aria-label="分流视图">
+          <div className="routing-tabs lg-glass-trough inline-flex items-center gap-0.5 p-0.5 rounded-tile" role="tablist" aria-label="分流视图">
             {subTabs.map((tab) => (
               <button
                 key={tab.value}
                 type="button"
                 role="tab"
-                className={`routing-tab inline-flex items-center gap-1.5 px-2 py-1 rounded-chip border border-transparent text-sm whitespace-nowrap transition-colors ${
+                className={`routing-tab inline-flex h-6 items-center gap-1.5 px-2 rounded-chip border border-transparent text-xs whitespace-nowrap transition-colors ${
                   subTab === tab.value
                     ? 'is-on lg-glass-selected text-ink font-semibold'
                     : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
@@ -1141,17 +1147,17 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             <div className="flex flex-none items-center gap-1">
               <button
                 type="button"
-                className={`h-6 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${quickSection === 'sites' ? 'lg-glass-selected text-ink font-semibold' : 'lg-glass-chip text-ink-2 hover:text-ink'}`}
+                className={`h-6 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${quickSection === 'sites' ? 'lg-chip-active' : 'lg-glass-chip text-ink-2 hover:text-ink'}`}
                 onClick={() => setQuickSection('sites')}
               >
-                浏览器网站 ({browserSites.length})
+                浏览器网站 (<span className="font-mono tabular-nums">{browserSites.length}</span>)
               </button>
               <button
                 type="button"
-                className={`h-6 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${quickSection === 'apps' ? 'lg-glass-selected text-ink font-semibold' : 'lg-glass-chip text-ink-2 hover:text-ink'}`}
+                className={`h-6 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${quickSection === 'apps' ? 'lg-chip-active' : 'lg-glass-chip text-ink-2 hover:text-ink'}`}
                 onClick={() => setQuickSection('apps')}
               >
-                其他应用 ({otherApps.length})
+                其他应用 (<span className="font-mono tabular-nums">{otherApps.length}</span>)
               </button>
             </div>
 
@@ -1165,10 +1171,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     const isDirect = activeTarget.toUpperCase() === 'DIRECT'
                     const isReject = activeTarget.toUpperCase() === 'REJECT'
                     const pillTone = isReject
-                      ? { bg: 'var(--tint-coral-weak)', color: 'var(--tint-coral)', border: 'var(--tint-coral-border)' }
+                      ? { bg: 'var(--danger-weak)', color: 'var(--danger)', border: 'color-mix(in srgb, var(--danger) 32%, transparent)', dot: 'var(--danger)' }
                       : isDirect
-                        ? { bg: 'var(--tint-emerald-weak)', color: 'var(--tint-emerald)', border: 'var(--tint-emerald-border)' }
-                        : { bg: 'var(--tint-sky-weak)', color: 'var(--tint-sky)', border: 'var(--tint-sky-border)' }
+                        ? { bg: 'var(--success-weak)', color: 'var(--success)', border: 'color-mix(in srgb, var(--success) 32%, transparent)', dot: 'var(--success)' }
+                        : { bg: 'var(--glass-chip-bg)', color: 'var(--text)', border: 'var(--line-strong)', dot: 'var(--accent)' }
                     const siteName = item.label || item.domain
                     const initial = (siteName.replace(/^www\./i, '').charAt(0) || 'S').toUpperCase()
                     const cycleNextTarget = () => {
@@ -1220,7 +1226,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         >
                           <span
                             className="h-1.5 w-1.5 flex-none rounded-full"
-                            style={{ background: pillTone.color }}
+                            style={{ background: pillTone.dot }}
                             aria-hidden="true"
                           />
                           <span className="truncate">{formatTargetLabel(activeTarget)}</span>
@@ -1257,7 +1263,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     return (
                       <div
                         key={item.processName}
-                        className={`routing-row lg-glass-card border-0 flex flex-col gap-1.5 rounded-card px-2.5 py-2 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
+                        className={`routing-row lg-glass-card flex flex-col gap-1.5 rounded-card px-2.5 py-2 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
                           busyKeys.has(`app:${item.processName}`)
                             ? ' is-busy opacity-60 pointer-events-none'
                             : ''
@@ -1485,9 +1491,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               <div ref={domainListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
                 {domainRulesPager.pageItems.map((rule) => {
                   const isExact = rule.matchType === 'DOMAIN'
-                  const badgeTint = isExact
-                    ? { color: 'var(--tint-cyan)', bg: 'var(--tint-cyan-weak)', border: 'var(--tint-cyan-border)' }
-                    : { color: 'var(--tint-violet)', bg: 'var(--tint-violet-weak)', border: 'var(--tint-violet-border)' }
+                  const badgeTint = { color: 'var(--text-2)', bg: 'var(--glass-chip-bg)', border: 'var(--line)' }
                   const rowBusy = busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)
                   return (
                   <div
@@ -1510,8 +1514,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         <span
                           className="w-1.5 h-1.5 rounded-full flex-none"
                           style={{
-                            background: rule.enabled ? 'var(--tint-emerald)' : 'var(--text-3)',
-                            boxShadow: rule.enabled ? '0 0 6px rgba(52, 211, 153, 0.65)' : 'none'
+                            background: rule.enabled ? 'var(--success)' : 'var(--text-3)',
+                            boxShadow: rule.enabled ? '0 0 5px color-mix(in srgb, var(--success) 55%, transparent)' : 'none'
                           }}
                           aria-hidden="true"
                         />
@@ -1695,20 +1699,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             {filteredAppRules.length ? (
               <>
               <div ref={appListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                {appRulesPager.pageItems.map((rule, idx) => {
-                  const appTintPalette = [
-                    { color: 'var(--tint-sky)', bg: 'var(--tint-sky-weak)', border: 'var(--tint-sky-border)' },
-                    { color: 'var(--tint-emerald)', bg: 'var(--tint-emerald-weak)', border: 'var(--tint-emerald-border)' },
-                    { color: 'var(--tint-amber)', bg: 'var(--tint-amber-weak)', border: 'var(--tint-amber-border)' },
-                    { color: 'var(--tint-coral)', bg: 'var(--tint-coral-weak)', border: 'var(--tint-coral-border)' },
-                    { color: 'var(--tint-cyan)', bg: 'var(--tint-cyan-weak)', border: 'var(--tint-cyan-border)' },
-                    { color: 'var(--tint-violet)', bg: 'var(--tint-violet-weak)', border: 'var(--tint-violet-border)' }
-                  ]
-                  let hash = idx
-                  for (let i = 0; i < rule.processName.length; i += 1) {
-                    hash = (hash * 31 + rule.processName.charCodeAt(i)) >>> 0
-                  }
-                  const badgeTint = appTintPalette[hash % appTintPalette.length]
+                {appRulesPager.pageItems.map((rule) => {
+                  const badgeTint = { color: 'var(--text-2)', bg: 'var(--glass-chip-bg)', border: 'var(--line)' }
                   const rowBusy = busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)
                   return (
                   <div
@@ -1833,7 +1825,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   <span>↓{formatTrafficBytes(traffic.totalDownloadBytes)}</span>
                 </div>
               </div>
-              <div className="lg-glass-chip flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[8px]" role="tablist" aria-label="流量统计维度">
+              <div className="lg-glass-trough flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[8px]" role="tablist" aria-label="流量统计维度">
                 {([
                   ['outlets', '按出口'],
                   ['domains', '按域名'],

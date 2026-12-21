@@ -1560,10 +1560,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           key={cat.id}
                           type="button"
                           role="tab"
-                          className={`cat-tab flex-none inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs whitespace-nowrap transition-colors ${
+                          className={`cat-tab flex-none inline-flex items-center gap-1 h-6 px-2.5 rounded-full text-xs whitespace-nowrap transition-colors ${
                             active
-                              ? 'is-active lg-glass-selected text-ink font-semibold'
-                              : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
+                              ? 'is-active lg-chip-active'
+                              : 'lg-glass-chip text-ink-2 font-medium hover:text-ink'
                           }`}
                           aria-selected={active}
                           onClick={() => selectCategory(cat.id)}
@@ -1571,7 +1571,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         >
                           <span className="cat-name">{cat.name}</span>
                           {nonEmpty > 0 && (
-                            <span className="cat-badge tnum text-2xs text-ink-2 tabular-nums">
+                            <span className={`cat-badge tnum font-mono text-2xs tabular-nums ${active ? 'opacity-75' : 'text-ink-3'}`}>
                               {nonEmpty}
                             </span>
                           )}
@@ -1663,12 +1663,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       <>
                         <button
                           type="button"
-                          className="pin-action-btn inline-flex h-[24px] flex-none items-center gap-1 rounded-chip border px-2 text-[11px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85 cursor-pointer"
-                          style={{
-                            background: 'var(--tint-amber-weak)',
-                            color: 'var(--tint-amber)',
-                            borderColor: 'var(--tint-amber-border)'
-                          }}
+                          className="pin-action-btn lg-glass-chip inline-flex h-[24px] flex-none items-center gap-1 rounded-chip px-2 text-[11px] font-medium leading-none text-ink whitespace-nowrap transition-colors hover:bg-[var(--glass-chip-hover-bg)] cursor-pointer"
                           title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
                           aria-label="贴到桌面"
                           onClick={() => void handlePinCurrent()}
@@ -2069,9 +2064,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   style={
                                     item.done
                                       ? {
-                                          background: 'var(--tint-amber)',
-                                          borderColor: 'var(--tint-amber)',
-                                          color: '#09090b'
+                                          background: 'var(--accent)',
+                                          borderColor: 'var(--accent)',
+                                          color: 'var(--accent-text)'
                                         }
                                       : {
                                           background: 'transparent',
@@ -2086,7 +2081,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   ref={(el) => bindItemRef(item.id, el)}
                                   value={item.text}
                                   rows={1}
-                                  className={`item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-chip border border-transparent bg-transparent resize-none text-[12.5px] leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--tint-amber-border)] ${
+                                  className={`item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-chip border border-transparent bg-transparent resize-none text-[12.5px] leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
                                     item.done ? 'line-through text-ink-3' : 'text-ink'
                                   }`}
                                   placeholder="输入待办条目…"
@@ -2098,24 +2093,24 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   <span
                                     className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-[9.5px] font-medium"
                                     style={{
-                                      background: 'var(--tint-emerald-weak)',
-                                      color: 'var(--tint-emerald)',
-                                      borderColor: 'var(--tint-emerald-border)'
+                                      background: 'var(--success-weak)',
+                                      color: 'var(--success)',
+                                      borderColor: 'color-mix(in srgb, var(--success) 32%, transparent)'
                                     }}
                                   >
-                                    <span className="h-1 w-1 rounded-full" style={{ background: 'var(--tint-emerald)' }} />
+                                    <span className="h-1 w-1 rounded-full" style={{ background: 'var(--success)' }} />
                                     已完成
                                   </span>
                                 ) : Boolean(item.note?.trim()) ? (
                                   <span
                                     className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-[9.5px] font-medium"
                                     style={{
-                                      background: 'var(--tint-amber-weak)',
-                                      color: 'var(--tint-amber)',
-                                      borderColor: 'var(--tint-amber-border)'
+                                      background: 'var(--glass-chip-bg)',
+                                      color: 'var(--text-2)',
+                                      borderColor: 'var(--line)'
                                     }}
                                   >
-                                    <span className="h-1 w-1 rounded-full" style={{ background: 'var(--tint-amber)' }} />
+                                    <span className="h-1 w-1 rounded-full" style={{ background: 'var(--text-3)' }} />
                                     有备注
                                   </span>
                                 ) : null}

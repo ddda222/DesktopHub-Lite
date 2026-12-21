@@ -15,7 +15,7 @@ export interface LiquidSurfaceProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const DEFAULT_RADIUS: Record<'shell' | 'card' | 'pill', string> = {
-  shell: 'rounded-[22px]',
+  shell: 'rounded-[20px]',
   card: 'rounded-card',
   pill: 'rounded-full',
 }

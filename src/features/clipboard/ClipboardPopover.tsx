@@ -152,23 +152,14 @@ function inspectClipKind(clip: ClipItem): ClipBadgeInfo | null {
 }
 
 function clipBadgeStyle(clip: ClipItem): { tag: string; background: string; color: string; borderColor: string } {
-  if (clip.kind === 'image') {
-    return { tag: 'PNG', background: 'var(--tint-violet-weak)', color: 'var(--tint-violet)', borderColor: 'var(--tint-violet-border)' }
-  }
+  const neutral = { background: 'var(--glass-chip-bg)', color: 'var(--text-2)', borderColor: 'var(--line)' }
+  if (clip.kind === 'image') return { tag: 'PNG', ...neutral }
   const info = inspectClipKind(clip)
-  if (info?.type === 'json') {
-    return { tag: 'JSON', background: 'var(--tint-sky-weak)', color: 'var(--tint-sky)', borderColor: 'var(--tint-sky-border)' }
-  }
-  if (info?.type === 'code') {
-    return { tag: 'CODE', background: 'var(--tint-sky-weak)', color: 'var(--tint-sky)', borderColor: 'var(--tint-sky-border)' }
-  }
-  if (info?.type === 'url') {
-    return { tag: 'URL', background: 'var(--tint-cyan-weak)', color: 'var(--tint-cyan)', borderColor: 'var(--tint-cyan-border)' }
-  }
-  if (info?.type === 'color') {
-    return { tag: 'HEX', background: 'var(--tint-amber-weak)', color: 'var(--tint-amber)', borderColor: 'var(--tint-amber-border)' }
-  }
-  return { tag: 'TXT', background: 'var(--tint-emerald-weak)', color: 'var(--tint-emerald)', borderColor: 'var(--tint-emerald-border)' }
+  if (info?.type === 'json') return { tag: 'JSON', ...neutral }
+  if (info?.type === 'code') return { tag: 'CODE', ...neutral }
+  if (info?.type === 'url') return { tag: 'URL', ...neutral }
+  if (info?.type === 'color') return { tag: 'HEX', ...neutral }
+  return { tag: 'TXT', ...neutral }
 }
 
 /** 文件缺失或没有可用地址时都不渲染 <img>，避免出现破图 */
@@ -1372,7 +1363,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     [
       'inline-flex items-center justify-center shrink-0 h-[26px] px-2.5 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
       active
-        ? 'lg-glass-selected text-ink font-semibold'
+        ? 'lg-chip-active'
         : 'lg-glass-chip text-ink-2 hover:text-ink hover:bg-[var(--glass-hover-bg)]'
     ].join(' ')
   const btnGhostCls = (danger = false) =>
@@ -1408,7 +1399,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
         <div className="flex flex-none items-center gap-2 min-w-0">
           <div
             ref={modeBarRef}
-            className="lg-glass-chip relative inline-flex flex-none items-center gap-0.5 h-[30px] rounded-tile p-0.5"
+            className="lg-glass-trough relative inline-flex flex-none items-center gap-0.5 h-[30px] rounded-tile p-0.5"
             role="tablist"
             aria-label="剪贴板功能切换"
           >
@@ -2013,8 +2004,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           className={[
                             'row shrink-0 group flex w-full items-center gap-2 h-[44px] py-1.5 px-2.5 rounded-tile border transition-colors duration-[var(--dur-fast)]',
                             isActive
-                              ? 'is-active border-[var(--tint-sky-border)] bg-[var(--tint-sky-weak)]'
-                              : 'border-transparent bg-[var(--glass-surface-bg)] hover:bg-[var(--hover)]'
+                              ? 'is-active border-[var(--glass-selected-border)] bg-[var(--glass-selected-bg)] shadow-[var(--glass-selected-shadow)]'
+                              : 'border-[var(--glass-surface-border)] bg-[var(--glass-surface-bg)] shadow-[var(--glass-surface-shadow)] hover:bg-[var(--hover)]'
                           ].join(' ')}
                           data-index={globalIdx}
                           onMouseEnter={() => setActive(globalIdx)}

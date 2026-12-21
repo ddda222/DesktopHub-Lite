@@ -67,7 +67,7 @@ export function SettingsDisclosure({
         </span>
         <span className="disclosure-trail inline-flex items-center gap-2 shrink-0">
           {summary ? (
-            <span className="disclosure-summary text-sm text-ink-3 tabular-nums">{summary}</span>
+            <span className="disclosure-summary font-mono text-sm text-ink-3 tabular-nums">{summary}</span>
           ) : null}
           <span
             className={`disclosure-chevron text-ink-3 transition-transform duration-[var(--dur-fast)] ease-[var(--ease)]${isOpen ? ' is-rotated rotate-180' : ''}`}

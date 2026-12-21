@@ -235,7 +235,7 @@ export default function NotificationsCenter({
       {/* 顶部栏：左侧双分段切换 + 右侧快捷动作 */}
       <header className="flex flex-none items-center justify-between gap-2">
         <div
-          className="lg-glass-chip inline-flex items-center gap-0.5 rounded-tile p-0.5"
+          className="lg-glass-trough inline-flex items-center gap-0.5 rounded-tile p-0.5"
           role="tablist"
           aria-label="通知来源切换"
         >
@@ -248,7 +248,7 @@ export default function NotificationsCenter({
           >
             <span>系统通知</span>
             {sysBadgeCount > 0 && (
-              <span className="inline-flex min-w-[16px] items-center justify-center rounded-full bg-[var(--glass-chip-bg)] px-1 text-[10px] font-medium text-ink tabular-nums">
+              <span className="inline-flex min-w-[16px] items-center justify-center rounded-full bg-[var(--glass-chip-bg)] px-1 font-mono text-[10px] font-medium text-ink tabular-nums">
                 {sysBadgeCount > 99 ? '99+' : sysBadgeCount}
               </span>
             )}
@@ -263,7 +263,7 @@ export default function NotificationsCenter({
             <span>智能体</span>
             {agentBadgeCount > 0 && (
               <span
-                className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-medium tabular-nums${pendingPrompts.length > 0 ? ' bg-danger text-white' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
+                className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-medium tabular-nums${pendingPrompts.length > 0 ? ' bg-danger text-white' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
               >
                 {agentBadgeCount > 99 ? '99+' : agentBadgeCount}
               </span>

@@ -989,7 +989,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
           <button
             key={cat.id ?? '__everything'}
             type="button"
-            className={`category-filter flex items-center gap-1 max-w-full min-h-[28px] py-1 px-2 border rounded-tile text-sm cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${filter === cat.id ? 'selected bg-accent-weak text-accent-ink font-semibold border-transparent' : 'border-line bg-[var(--glass-chip-bg)] text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}${
+            className={`category-filter flex items-center gap-1 max-w-full min-h-[28px] py-1 px-2.5 border rounded-full text-sm cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${filter === cat.id ? 'selected lg-chip-active' : 'border-line bg-[var(--glass-chip-bg)] text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}${
               isRealCategoryFilter(cat.id) && dropTarget === `category:${cat.id}` ? ' drop-target outline-2 outline-dashed outline-accent' : ''
             }`}
             aria-pressed={filter === cat.id}
@@ -1008,7 +1008,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
             }}
           >
             <span>{cat.name}</span>
-            <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{cat.count}</span>
+            <span className="count shrink-0 min-w-[20px] px-1 font-mono text-sm text-ink-3 tabular-nums">{cat.count}</span>
           </button>
         ))}
       </div>
