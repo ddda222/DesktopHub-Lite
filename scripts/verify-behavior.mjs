@@ -311,3 +311,67 @@ test('telemetryReadout: 支持 hasWeather/hasMail 预留并在全缩放档稳定
     }
   }
 })
+
+test('connectivityFormat: 信号分级、主音量规整、权限提示与无障碍标签正确', async () => {
+  const {
+    resolveWifiSignalLevel,
+    clampMasterVolume,
+    resolveConnectivityAccessNotice,
+    buildConnectivityToggleAriaLabel
+  } = await loadTsModule('src/features/audio/connectivityFormat.ts')
+
+  assert.equal(
+    resolveWifiSignalLevel({ available: false, enabled: false, connected: false, signalQuality: 90 }),
+    0
+  )
+  assert.equal(
+    resolveWifiSignalLevel({ available: true, enabled: false, connected: false, signalQuality: 90 }),
+    0
+  )
+  assert.equal(
+    resolveWifiSignalLevel({ available: true, enabled: true, connected: false, signalQuality: null }),
+    3
+  )
+  assert.equal(
+    resolveWifiSignalLevel({ available: true, enabled: true, connected: true, signalQuality: 25 }),
+    1
+  )
+  assert.equal(
+    resolveWifiSignalLevel({ available: true, enabled: true, connected: true, signalQuality: 55 }),
+    2
+  )
+  assert.equal(
+    resolveWifiSignalLevel({ available: true, enabled: true, connected: true, signalQuality: 88 }),
+    3
+  )
+
+  assert.equal(clampMasterVolume(68.4), 68)
+  assert.equal(clampMasterVolume(-10), 0)
+  assert.equal(clampMasterVolume(125), 100)
+  assert.equal(clampMasterVolume(Number.NaN), 0)
+
+  assert.equal(resolveConnectivityAccessNotice('allowed'), null)
+  assert.equal(resolveConnectivityAccessNotice('unspecified'), null)
+  const deniedUser = resolveConnectivityAccessNotice('deniedByUser')
+  assert.ok(deniedUser?.canOpenPrivacySettings)
+  assert.ok(deniedUser?.message.includes('隐私设置'))
+  const deniedSys = resolveConnectivityAccessNotice('deniedBySystem')
+  assert.ok(deniedSys?.canOpenPrivacySettings)
+
+  assert.equal(
+    buildConnectivityToggleAriaLabel('wifi', {
+      available: true,
+      enabled: true,
+      statusText: 'Studio-5G'
+    }),
+    '关闭 Wi-Fi，当前状态：Studio-5G'
+  )
+  assert.equal(
+    buildConnectivityToggleAriaLabel('bluetooth', {
+      available: false,
+      enabled: false,
+      statusText: '无硬件'
+    }),
+    '蓝牙不可用：无硬件'
+  )
+})

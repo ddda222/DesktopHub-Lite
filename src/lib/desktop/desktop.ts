@@ -187,6 +187,7 @@ export interface ProviderDemand {
   wantMemory: boolean
   wantPeripherals: boolean
   wantOrcaAccounts: boolean
+  wantConnectivity?: boolean
 }
 
 export function defaultIslandAppearance(): IslandAppearance {
@@ -661,4 +662,81 @@ export async function onWeatherChanged(
   handler: (snapshot: WeatherSnapshot) => void
 ): Promise<() => void> {
   return listenHost<WeatherSnapshot>('island-weather', handler)
+}
+
+// ───────────────────────────── 无线连接（Wi-Fi / 蓝牙） ─────────────────────────────
+
+export type ConnectivityAccessStatus =
+  | 'allowed'
+  | 'deniedByUser'
+  | 'deniedBySystem'
+  | 'unspecified'
+  | 'unavailable'
+
+export type ConnectivitySettingsKind = 'wifi' | 'bluetooth' | 'radios'
+
+export interface WifiState {
+  available: boolean
+  enabled: boolean
+  connected: boolean
+  ssid: string | null
+  signalQuality: number | null
+  statusText: string
+  locationRestricted: boolean
+}
+
+export interface BluetoothState {
+  available: boolean
+  enabled: boolean
+  connectedDevices: string[]
+  statusText: string
+}
+
+export interface ConnectivitySnapshot {
+  wifi: WifiState
+  bluetooth: BluetoothState
+  accessStatus: ConnectivityAccessStatus
+  updatedAtMs: number
+}
+
+export const EMPTY_CONNECTIVITY: ConnectivitySnapshot = {
+  wifi: {
+    available: false,
+    enabled: false,
+    connected: false,
+    ssid: null,
+    signalQuality: null,
+    statusText: '读取中…',
+    locationRestricted: false
+  },
+  bluetooth: {
+    available: false,
+    enabled: false,
+    connectedDevices: [],
+    statusText: '读取中…'
+  },
+  accessStatus: 'unspecified',
+  updatedAtMs: 0
+}
+
+export async function getConnectivityState(): Promise<ConnectivitySnapshot> {
+  return await invokeHost<ConnectivitySnapshot>('get_connectivity_state')
+}
+
+export async function setWifiEnabled(enabled: boolean): Promise<ConnectivitySnapshot> {
+  return await invokeHost<ConnectivitySnapshot>('set_wifi_enabled', { enabled })
+}
+
+export async function setBluetoothEnabled(enabled: boolean): Promise<ConnectivitySnapshot> {
+  return await invokeHost<ConnectivitySnapshot>('set_bluetooth_enabled', { enabled })
+}
+
+export async function openConnectivitySettings(kind: ConnectivitySettingsKind): Promise<void> {
+  await invokeHost<void>('open_connectivity_settings', { kind })
+}
+
+export async function onConnectivityState(
+  handler: (snapshot: ConnectivitySnapshot) => void
+): Promise<() => void> {
+  return listenHost<ConnectivitySnapshot>('island-connectivity-state', handler)
 }
