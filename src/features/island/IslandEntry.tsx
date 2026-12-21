@@ -585,7 +585,8 @@ export default function IslandEntry() {
     tucked,
     barWindowVisible,
     telemetryPrefs: capsule.telemetryPrefs,
-    showPeripherals: capsule.showPeripherals
+    showPeripherals: capsule.showPeripherals,
+    page
   })
 
   /** 胶囊瞬态回执同步：收起态驱动胶囊平滑形变与 HRGN 扩展，展开态直接在顶壳呈现药丸回执。 */

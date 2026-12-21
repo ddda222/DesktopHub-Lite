@@ -337,6 +337,7 @@ pub struct ProviderDemand {
     pub want_memory: bool,
     pub want_peripherals: bool,
     pub want_orca_accounts: bool,
+    pub want_connectivity: bool,
 }
 
 /// 仅在来包序号单调不减（或为 0 的兼容旧调用）时更新订阅状态，防止异步乱序包回滚最新状态。
@@ -363,23 +364,27 @@ mod tests {
             synced: true,
             bar_visible: true,
             want_cpu: true,
+            want_connectivity: true,
             ..ProviderDemand::default()
         };
         assert!(apply_demand_if_newer(&mut current, pkg1));
         assert_eq!(current.seq, 1);
         assert!(current.want_cpu);
+        assert!(current.want_connectivity);
 
         let pkg5 = ProviderDemand {
             seq: 5,
             synced: true,
             bar_visible: false,
             want_gpu: true,
+            want_connectivity: false,
             ..ProviderDemand::default()
         };
         assert!(apply_demand_if_newer(&mut current, pkg5));
         assert_eq!(current.seq, 5);
         assert!(!current.bar_visible);
         assert!(current.want_gpu);
+        assert!(!current.want_connectivity);
 
         // 乱序旧包（seq=3 < current.seq=5）必须被丢弃
         let stale_pkg = ProviderDemand {
@@ -387,12 +392,14 @@ mod tests {
             synced: true,
             bar_visible: true,
             want_net: true,
+            want_connectivity: true,
             ..ProviderDemand::default()
         };
         assert!(!apply_demand_if_newer(&mut current, stale_pkg));
         assert_eq!(current.seq, 5);
         assert!(!current.bar_visible);
         assert!(!current.want_net);
+        assert!(!current.want_connectivity);
 
         // 相同序号或 seq == 0 的兼容包允许生效
         let equal_pkg = ProviderDemand {

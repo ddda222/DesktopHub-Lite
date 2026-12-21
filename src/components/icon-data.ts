@@ -60,6 +60,12 @@ export type IconName =
   | 'wechat'
   | 'globe'
   | 'tray'
+  | 'wifi'
+  | 'wifi-off'
+  | 'bluetooth'
+  | 'bluetooth-off'
+  | 'volume-mute'
+  | 'sliders'
 
 export const iconPaths: Record<IconName, string> = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
@@ -126,5 +132,11 @@ export const iconPaths: Record<IconName, string> = {
   route: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 18H15.5M6 15.5V9a3 3 0 0 1 3-3h6.5"/>',
   wechat: '<path d="M9.4 4.2c-3.85 0-6.9 2.55-6.9 5.7 0 1.76.96 3.34 2.48 4.4l-.63 1.98 2.24-1.12c.88.28 1.82.44 2.81.44.4 0 .79-.03 1.18-.08"/><circle cx="7.1" cy="9.2" r="0.85" fill="currentColor" stroke="none"/><circle cx="11.5" cy="9.2" r="0.85" fill="currentColor" stroke="none"/><path d="M15.4 10.3c3.25 0 5.9 2.15 5.9 4.8 0 1.48-.82 2.8-2.1 3.7l.54 1.68-1.9-.95c-.75.23-1.56.37-2.44.37-3.25 0-5.9-2.15-5.9-4.8s2.65-4.8 5.9-4.8z"/><circle cx="13.5" cy="14.5" r="0.75" fill="currentColor" stroke="none"/><circle cx="17.2" cy="14.5" r="0.75" fill="currentColor" stroke="none"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18"/>',
-  tray: '<path d="m7 11 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'
+  tray: '<path d="m7 11 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+  wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>',
+  'wifi-off': '<path d="M2 2l20 20"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>',
+  bluetooth: '<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
+  'bluetooth-off': '<path d="m17 17-5 5V12l-5 5"/><path d="m2 2 20 20"/><path d="M14.5 9.5 17 7l-5-5v4.5"/>',
+  'volume-mute': '<path d="M3 10h4l5-4v12l-5-4H3z"/><path d="m16 9 5 6M21 9l-5 6"/>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8M4 12h16"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'
 }

@@ -9,11 +9,13 @@ export interface UseOrcaAccountsOptions {
   barWindowVisible: boolean
   telemetryPrefs: TelemetryPrefs
   showPeripherals: boolean
+  page: string
 }
 
 /**
  * 后端后台 Provider 按需订阅需求同步：
- * 收起态不再挂载 Orca 双账号环与悬停浮卡，因此 `wantOrcaAccounts` 仅在设置页打开时按偏好激活。
+ * 收起态不再挂载 Orca 双账号环与悬停浮卡，因此 `wantOrcaAccounts` 仅在设置页打开时按偏好激活；
+ * `wantConnectivity` 仅在展开态且处于调音台（audio）页面时激活，实现零空闲后台开销。
  */
 export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
   const showOrcaAccountsPref = useHubStore((s) => s.ui.islandAppearance.showOrcaAccounts !== false)
@@ -33,7 +35,9 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
       wantGpu: prefs.telemetryMode !== 'off' && prefs.telemetryGpu && !options.tucked,
       wantMemory: prefs.telemetryMode !== 'off' && prefs.telemetryMemory && !options.tucked,
       wantPeripherals: options.showPeripherals,
-      wantOrcaAccounts: showOrcaAccountsPref && settingsOpen
+      wantOrcaAccounts: showOrcaAccountsPref && settingsOpen,
+      wantConnectivity:
+        options.expanded && options.page === 'audio' && options.barWindowVisible && !options.tucked
     }
     const key = JSON.stringify(demand)
     if (key === lastDemandKeyRef.current) return
@@ -46,6 +50,7 @@ export function useOrcaAccounts(options: UseOrcaAccountsOptions) {
     options.expanded,
     options.telemetryPrefs,
     options.showPeripherals,
+    options.page,
     showOrcaAccountsPref,
     settingsOpen
   ])

@@ -75,9 +75,15 @@ features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
   "ApplicationModel",
+  "Devices_Enumeration",
+  "Devices_Radios",
+  "Foundation_Collections",
+  "Networking_Connectivity",
   "UI_Notifications",
   "UI_Notifications_Management",
   "UI_Shell",
+  "Win32_Devices_Bluetooth",
+  "Win32_NetworkManagement_WiFi",
   "Win32_System_Diagnostics_ToolHelp",
 ]
 

@@ -15,6 +15,7 @@ mod approvals;
 mod bar_drop;
 mod clipboard;
 mod clipboard_service;
+mod connectivity;
 mod capture_privacy;
 mod cursor_dodge;
 mod desktop_files;
@@ -772,13 +773,18 @@ async fn set_keep_capsule_visible(app: AppHandle, keep_visible: bool) -> Result<
 
 /// 同步前端当前按需订阅的后台采集维度，未同步前按全量允许回退；按单调序号丢弃乱序旧包。
 #[tauri::command]
-fn sync_provider_demand(state: State<'_, AppState>, mut demand: state::ProviderDemand) {
+fn sync_provider_demand(app: AppHandle, state: State<'_, AppState>, mut demand: state::ProviderDemand) {
     demand.synced = true;
-    let mut current = state
-        .provider_demand
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    state::apply_demand_if_newer(&mut current, demand);
+    let applied = {
+        let mut current = state
+            .provider_demand
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state::apply_demand_if_newer(&mut current, demand)
+    };
+    if applied {
+        connectivity::notify_demand_changed(&app);
+    }
 }
 
 /// 设置灵动岛重点关注的 Orca 账号列表（最多 2 个）与展示开关，落盘并广播到所有窗口。
@@ -1631,6 +1637,7 @@ pub fn run() {
             app.manage(orca_accounts::OrcaAccountsState::default());
             app.manage(cursor_dodge::CursorDodgeState::default());
             app.manage(notifications::NotificationsState::default());
+            app.manage(connectivity::ConnectivityState::new(qa_mode));
             app.manage(weather::WeatherState::load(&store, qa_mode));
             app.manage(AppState {
                 island_reading_explanation: AtomicBool::new(false),
@@ -1709,6 +1716,7 @@ pub fn run() {
                 flclash::start(handle.clone());
             }
             notifications::start_watcher(handle.clone());
+            connectivity::start(handle.clone());
             weather::start(handle.clone());
             if !qa_mode {
                 let audit_app = handle.clone();
@@ -1910,6 +1918,10 @@ pub fn run() {
             audio::save_audio_profile,
             audio::delete_audio_profile,
             audio::apply_audio_profile,
+            connectivity::get_connectivity_state,
+            connectivity::set_wifi_enabled,
+            connectivity::set_bluetooth_enabled,
+            connectivity::open_connectivity_settings,
             file_shelf::list_shelf_files,
             file_shelf::add_shelf_files,
             file_shelf::remove_shelf_files,
@@ -2155,6 +2167,7 @@ pub fn run() {
                 }
                 #[cfg(windows)]
                 bar_drop::cleanup_bar_drop_targets();
+                connectivity::shutdown(app);
                 cursor_dodge::shutdown(app);
             }
         });
