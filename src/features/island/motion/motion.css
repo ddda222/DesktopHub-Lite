@@ -13,7 +13,10 @@
 .liquid-skin .skin { fill: var(--glass-outer-bg, rgba(255, 255, 255, 0.54)); stroke: var(--island-rim, var(--island-outline)); stroke-width: 1px; }
 .liquid-skin.contour-floating.variant-standard .skin { fill: transparent; stroke: none; }
 .liquid-skin .skin-fill { fill: var(--glass-outer-bg, rgba(25, 25, 29, 0.94)); stroke: none; transition: fill 180ms ease, opacity 180ms ease; }
-.liquid-skin .skin-stroke { fill: none; stroke: var(--island-rim, rgba(255, 255, 255, 0.08)); stroke-width: 1px; stroke-linejoin: round; stroke-linecap: round; transition: opacity 180ms ease; }
+.liquid-skin .skin-top-sheen { stroke: none; pointer-events: none; opacity: 0; transition: opacity 180ms ease; }
+:root[data-theme='dark'] .island.expanded .liquid-skin .skin-top-sheen { opacity: 1; }
+:root[data-theme-custom='1'] .liquid-skin .skin-top-sheen { opacity: 0; display: none; }
+.liquid-skin .skin-stroke { fill: none; stroke: var(--island-rim, rgba(255, 255, 255, 0.11)); stroke-width: 1px; stroke-linejoin: round; stroke-linecap: round; transition: opacity 180ms ease; }
 
 /* 官方 WebGL2 GlassLayer 就绪后：完全隐藏 SVG 描边与底边反光，仅保留干净的同色凹耳过渡铺底 */
 .island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-fill,
@@ -22,6 +25,8 @@
 }
 .island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-stroke,
 .island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-stroke,
+.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-top-sheen,
+.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-top-sheen,
 .island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .hem,
 .island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .hem,
 .island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .sheen,
@@ -30,9 +35,9 @@
   display: none;
 }
 
-/* 极简石墨纯色主题：替换 SVG 亮白渐变描边为极淡暗色轮廓并隐藏杂光 */
+/* 极简石墨纯色主题：克制清晰的 1px 哑光银灰描边，避免透明窗轮廓发虚 */
 :root[data-theme='dark'] .liquid-skin .skin-stroke {
-  stroke: var(--island-rim, rgba(255, 255, 255, 0.07)) !important;
+  stroke: var(--island-rim, rgba(255, 255, 255, 0.11)) !important;
   stroke-width: 1px;
 }
 .liquid-skin .breath-rim {

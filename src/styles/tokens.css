@@ -67,7 +67,7 @@
   --stage-2: #0f0f12;
 
   --bar-bg: rgba(25, 25, 29, 0.94);
-  --bar-border: rgba(255, 255, 255, 0.07);
+  --bar-border: rgba(255, 255, 255, 0.11);
   --bar-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px rgba(255, 255, 255, 0.06),
     0 24px 48px rgba(0, 0, 0, 0.52), 0 8px 20px rgba(0, 0, 0, 0.34);
 
@@ -80,13 +80,13 @@
   --surface-glass: #19191d;
   --well-bg: #141418;
   --well-shadow: inset 0 1px 2.5px rgba(0, 0, 0, 0.38), inset 0 -1px 0 rgba(255, 255, 255, 0.045);
-  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
   --tile-rest-bg: #212126;
-  --tile-rest-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --tile-rest-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
   --tile-surface: #27272e;
   --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --tile-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --island-drop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 1px rgba(255, 255, 255, 0.075),
+  --island-drop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px rgba(255, 255, 255, 0.11),
     0 22px 48px rgba(0, 0, 0, 0.54), 0 6px 16px rgba(0, 0, 0, 0.36);
 
   /* 交互态与文字 */
@@ -97,11 +97,11 @@
   --fill-3: rgba(255, 255, 255, 0.11);
 
   --text: #ededf0;
-  --text-2: #b4b4bf;
-  --text-3: #8e8e9a;
+  --text-2: #a1a1aa;
+  --text-3: #71717a;
 
-  --line: rgba(255, 255, 255, 0.065);
-  --line-strong: rgba(255, 255, 255, 0.12);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.14);
 
   /* 柔化磨砂银强调色 */
   --accent: #d4d4d8;
@@ -143,15 +143,15 @@
   --tint-cyan: #22d3ee;
   --tint-cyan-weak: rgba(34, 211, 238, 0.14);
   --tint-cyan-border: rgba(34, 211, 238, 0.32);
-  --volume-fill: #38bdf8;
+  --volume-fill: var(--accent);
 
   /* 弹层与灵动岛材质 */
   --pop-bg: #212126;
-  --pop-border: rgba(255, 255, 255, 0.12);
+  --pop-border: rgba(255, 255, 255, 0.14);
   --pop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 32px rgba(0, 0, 0, 0.55);
 
   --thumb-bg: rgba(255, 255, 255, 0.2);
-  --island-rim: rgba(255, 255, 255, 0.085);
+  --island-rim: rgba(255, 255, 255, 0.11);
   --island-top-sheen: rgba(255, 255, 255, 0.09);
   --island-surface-grad: radial-gradient(85% 60% at 50% 0%, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0) 100%);
   --island-hem-a: rgba(255, 255, 255, 0.04);
@@ -165,39 +165,39 @@
   --glass-ear-bridge-bg: #19191d;
   --glass-outer-tint: radial-gradient(85% 60% at 50% 0%, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0) 100%);
   --glass-outer-blur: none;
-  --glass-outer-border: rgba(255, 255, 255, 0.085);
-  --glass-outer-shadow: 0 20px 48px rgba(0, 0, 0, 0.54), 0 4px 16px rgba(0, 0, 0, 0.36);
+  --glass-outer-border: rgba(255, 255, 255, 0.11);
+  --glass-outer-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 20px 48px rgba(0, 0, 0, 0.54), 0 4px 16px rgba(0, 0, 0, 0.36);
   --glass-outer-highlight: rgba(255, 255, 255, 0.09);
   --glass-surface-bg: #212126;
-  --glass-surface-border: rgba(255, 255, 255, 0.065);
-  --glass-surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --glass-surface-border: rgba(255, 255, 255, 0.08);
+  --glass-surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
   --glass-chip-bg: #27272d;
-  --glass-chip-border: rgba(255, 255, 255, 0.065);
-  --glass-chip-hover-bg: #2f2f36;
+  --glass-chip-border: rgba(255, 255, 255, 0.08);
+  --glass-chip-hover-bg: #2f2f37;
   --glass-chip-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --glass-selected-bg: #34343c;
-  --glass-selected-border: rgba(255, 255, 255, 0.12);
+  --glass-selected-border: rgba(255, 255, 255, 0.14);
   --glass-selected-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --glass-hover-bg: #2b2b32;
-  --glass-text-1: rgba(237, 237, 240, 0.96);
-  --glass-text-2: rgba(237, 237, 240, 0.74);
-  --glass-text-3: rgba(237, 237, 240, 0.62);
+  --glass-text-1: #ededf0;
+  --glass-text-2: #a1a1aa;
+  --glass-text-3: #71717a;
   --glass-focus-ring: 0 0 0 2px #131316, 0 0 0 3.5px rgba(228, 228, 231, 0.38);
   --glass-radius-panel: 20px;
   --glass-radius-card: 12px;
   --glass-radius-chip: 10px;
   --glass-radius-tag: 6px;
   /* 收起态胶囊微件统一令牌 */
-  --capsule-track: rgba(255, 255, 255, 0.085);
-  --capsule-chip-bg: rgba(255, 255, 255, 0.032);
+  --capsule-track: rgba(255, 255, 255, 0.14);
+  --capsule-chip-bg: rgba(255, 255, 255, 0.072);
   --capsule-chip-border: rgba(255, 255, 255, 0.09);
-  --capsule-chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --capsule-chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --capsule-divider: rgba(255, 255, 255, 0.14);
-  --capsule-grip: rgba(255, 255, 255, 0.22);
-  --capsule-sheen: rgba(255, 255, 255, 0.12);
-  --capsule-drop-bg: rgba(255, 255, 255, 0.028);
-  --capsule-drop-bg-active: rgba(255, 255, 255, 0.068);
-  --capsule-drop-border: rgba(255, 255, 255, 0.16);
+  --capsule-grip: rgba(255, 255, 255, 0.24);
+  --capsule-sheen: rgba(255, 255, 255, 0.16);
+  --capsule-drop-bg: rgba(255, 255, 255, 0.03);
+  --capsule-drop-bg-active: rgba(255, 255, 255, 0.075);
+  --capsule-drop-border: rgba(255, 255, 255, 0.2);
   /* 兼容旧令牌名 */
   --glass-bg: var(--glass-surface-bg);
   --glass-bg-strong: var(--glass-surface-bg);

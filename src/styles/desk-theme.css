@@ -7,7 +7,7 @@
   --r-card: 12px;
   --r-tile: 10px;
   --r-chip: 10px;
-  --volume-fill: var(--tint-sky, var(--accent));
+  --volume-fill: var(--accent);
   --volume-progress: var(--accent);
   --content-gutter: 16px;
   --desk-expanded-radius: 20px;
@@ -17,3 +17,9 @@
 :root[data-theme='dark'] .island-hit-area .island.expanded:has(.toolbar.is-compact-nav) { --content-gutter: 14px; }
 :root[data-theme='dark'] .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, 20px); }
 :root[data-theme='dark'] .island-hit-area.desktop.expanded { --glass-backdrop: none; --island-drop-shadow: var(--glass-outer-shadow); }
+/* 极简石墨透明独立弹层与设置窗口外框：清晰 1px 哑光银灰描边叠加顶部微高光 */
+:root[data-theme='dark'] .pop-shell > .liquid-surface,
+:root[data-theme='dark'] .settings-ui .win > .liquid-surface {
+  border-color: var(--island-rim);
+  box-shadow: var(--glass-outer-shadow);
+}

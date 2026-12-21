@@ -82,31 +82,8 @@ function badgeForItem(item: DesktopFileItem): string {
   return detectPreviewCategory(item.name, false).badge
 }
 
-function badgeTintStyle(item: DesktopFileItem): { background: string; color: string; borderColor: string } {
-  if (item.isDir || item.previewKind === 'dir') {
-    return { background: 'var(--tint-amber-weak)', color: 'var(--tint-amber)', borderColor: 'var(--tint-amber-border)' }
-  }
-  if (isHtmlDesktopFile(item)) {
-    return { background: 'var(--tint-emerald-weak)', color: 'var(--tint-emerald)', borderColor: 'var(--tint-emerald-border)' }
-  }
-  const ext = (item.ext || '').replace(/^\./, '').toLowerCase()
-  if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2'].includes(ext)) {
-    return { background: 'var(--tint-violet-weak)', color: 'var(--tint-violet)', borderColor: 'var(--tint-violet-border)' }
-  }
-  const detected = detectPreviewCategory(item.name, false)
-  if (detected.kind === 'pdf') {
-    return { background: 'var(--tint-coral-weak)', color: 'var(--tint-coral)', borderColor: 'var(--tint-coral-border)' }
-  }
-  if (detected.kind === 'image') {
-    return { background: 'var(--tint-sky-weak)', color: 'var(--tint-sky)', borderColor: 'var(--tint-sky-border)' }
-  }
-  if (detected.kind === 'spreadsheet') {
-    return { background: 'var(--tint-emerald-weak)', color: 'var(--tint-emerald)', borderColor: 'var(--tint-emerald-border)' }
-  }
-  if (detected.kind === 'text') {
-    return { background: 'var(--tint-cyan-weak)', color: 'var(--tint-cyan)', borderColor: 'var(--tint-cyan-border)' }
-  }
-  return { background: 'var(--tint-violet-weak)', color: 'var(--tint-violet)', borderColor: 'var(--tint-violet-border)' }
+function badgeTintStyle(_item: DesktopFileItem): { background: string; color: string; borderColor: string } {
+  return { background: 'var(--glass-chip-bg)', color: 'var(--text-2)', borderColor: 'var(--line)' }
 }
 
 function formatRelativeTime(ms: number): string {
@@ -550,7 +527,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     return (
                       <li
                         key={item.path}
-                        className={`df-item group relative flex h-[40px] cursor-pointer items-center gap-2 rounded-tile border px-2 py-1 text-ink transition-colors${isSelected ? ' border-[var(--tint-sky-border)] bg-[var(--tint-sky-weak)]' : ' border-transparent bg-[var(--glass-surface-bg)] hover:bg-[var(--hover)]'}${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
+                        className={`df-item group relative flex h-[40px] cursor-pointer items-center gap-2 rounded-tile border px-2 py-1 text-ink transition-colors${isSelected ? ' border-[var(--glass-selected-border)] bg-[var(--glass-selected-bg)] shadow-[var(--glass-selected-shadow)]' : ' border-[var(--glass-surface-border)] bg-[var(--glass-surface-bg)] shadow-[var(--glass-surface-shadow)] hover:bg-[var(--hover)]'}${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
                         tabIndex={0}
                         role="button"
                         aria-selected={isSelected}
@@ -639,8 +616,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                       <PressButton
                         pressPose={actionTapPose}
                         type="button"
-                        className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-chip border border-transparent text-[12px] font-semibold transition-opacity hover:opacity-90"
-                        style={{ background: 'var(--tint-sky)', color: '#09090b' }}
+                        className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-chip border border-transparent bg-accent text-accent-text text-[12px] font-semibold transition-colors hover:bg-accent-hover"
                         onClick={() => void (selectedItem.isDir ? openWithSystem(selectedItem) : openPreview(selectedItem))}
                       >
                         <Icon name={selectedItem.isDir ? 'folder' : 'eye'} size={13} />

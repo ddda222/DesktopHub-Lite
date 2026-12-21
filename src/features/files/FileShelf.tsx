@@ -371,14 +371,8 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
   const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
 
-  function badgeTintStyle(badge: string): { color: string; background: string; border: string } {
-    const key = badge.toUpperCase()
-    if (key === 'PDF') return { color: 'var(--tint-coral)', background: 'var(--tint-coral-weak)', border: '1px solid var(--tint-coral-border)' }
-    if (key === 'ZIP' || key === 'RAR' || key === '7Z') return { color: 'var(--tint-violet)', background: 'var(--tint-violet-weak)', border: '1px solid var(--tint-violet-border)' }
-    if (key === 'PNG' || key === 'JPG' || key === 'JPEG' || key === 'WEBP' || key === 'IMG') return { color: 'var(--tint-sky)', background: 'var(--tint-sky-weak)', border: '1px solid var(--tint-sky-border)' }
-    if (key === 'XLSX' || key === 'CSV' || key === 'HTML') return { color: 'var(--tint-emerald)', background: 'var(--tint-emerald-weak)', border: '1px solid var(--tint-emerald-border)' }
-    if (key === 'DOC' || key === 'DOCX' || key === 'PPT' || key === 'PPTX' || key === 'DIR') return { color: 'var(--tint-amber)', background: 'var(--tint-amber-weak)', border: '1px solid var(--tint-amber-border)' }
-    return { color: 'var(--tint-cyan)', background: 'var(--tint-cyan-weak)', border: '1px solid var(--tint-cyan-border)' }
+  function badgeTintStyle(_badge: string): { color: string; background: string; border: string } {
+    return { color: 'var(--text-2)', background: 'var(--glass-chip-bg)', border: '1px solid var(--line)' }
   }
 
   return (
@@ -434,7 +428,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         </div>
         <div className="shelf-tools-right inline-flex items-center gap-1.5 flex-none">
           <div
-            className="shelf-view-toggle lg-glass-chip inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
+            className="shelf-view-toggle lg-glass-trough inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
             role="group"
             aria-label="中转视图切换"
           >
@@ -526,7 +520,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
       {dragOver && entries.length > 0 && (
         <p
-          className="shelf-drop-banner lg-glass-chip m-0 px-3 py-2 rounded-card border border-dashed border-[rgba(20,20,22,0.18)] text-sm font-medium text-ink text-center"
+          className="shelf-drop-banner lg-glass-chip m-0 px-3 py-2 rounded-card border border-dashed border-[var(--capsule-drop-border)] text-sm font-medium text-ink text-center"
           role="status"
         >
           松开以暂存
@@ -542,7 +536,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         <LiquidSurface
           flat
           variant="card"
-          className="shelf-empty flex flex-1 flex-col items-center justify-center text-center min-h-[128px] px-4 py-3.5 gap-1 rounded-[15px]"
+          className="shelf-empty flex flex-1 flex-col items-center justify-center text-center min-h-[128px] px-4 py-3.5 gap-1 rounded-card"
           role="status"
         >
           <span
@@ -577,19 +571,19 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           >
             {/* 顶部横向虚线拖入暂存栏（避免左侧竖栏导致右侧少量文件时右下角空洞失衡） */}
             <div
-              className="flex h-[42px] w-full flex-none items-center justify-between gap-2.5 rounded-card border border-dashed bg-[var(--well-bg)] px-3 transition-colors"
+              className="flex h-[42px] w-full flex-none items-center justify-between gap-2.5 rounded-card border border-dashed px-3 transition-colors"
               style={{
-                borderColor: dragOver ? 'var(--tint-sky)' : 'var(--tint-sky-border)',
-                backgroundImage: 'linear-gradient(90deg, rgba(56, 189, 248, 0.08) 0%, rgba(167, 139, 250, 0.03) 55%, transparent 100%)'
+                borderColor: dragOver ? 'var(--accent)' : 'var(--capsule-drop-border)',
+                background: dragOver ? 'var(--capsule-drop-bg-active)' : 'var(--well-bg)'
               }}
             >
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
                   className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-full"
                   style={{
-                    color: 'var(--tint-sky)',
-                    background: 'var(--tint-sky-weak)',
-                    border: '1px solid var(--tint-sky-border)'
+                    color: 'var(--text-2)',
+                    background: 'var(--glass-chip-bg)',
+                    border: '1px solid var(--line)'
                   }}
                   aria-hidden="true"
                 >
@@ -688,7 +682,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                       >
                         <span
                           className="inline-flex items-center justify-center w-4 h-4 rounded-full border transition-colors"
-                          style={isSelected ? { background: 'var(--tint-sky)', borderColor: 'var(--tint-sky)', color: '#082f49' } : { background: 'var(--glass-chip-bg)', borderColor: 'var(--line-strong)', color: 'transparent' }}
+                          style={isSelected ? { background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-text)' } : { background: 'var(--glass-chip-bg)', borderColor: 'var(--line-strong)', color: 'transparent' }}
                         >
                           {isSelected && <Icon name="check" size={10} />}
                         </span>
@@ -792,7 +786,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                   <span
                     className={`inline-flex items-center justify-center w-4 h-4 rounded-full border transition-colors ${
                       isSelected
-                        ? 'is-checked bg-white border-ink text-ink'
+                        ? 'is-checked bg-accent border-accent text-accent-text'
                         : 'bg-[var(--glass-chip-bg)] border-line-strong text-transparent'
                     }`}
                   >

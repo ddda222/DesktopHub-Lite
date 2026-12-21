@@ -411,7 +411,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       <>
         <div className="applications flex min-h-0 flex-1 flex-col gap-2 text-ink">
           <div className="app-toolbar flex items-center justify-between gap-2">
-            <div className="launcher-mode-seg lg-glass-chip inline-flex flex-none items-center gap-0.5 rounded-tile p-0.5" role="tablist" aria-label="应用面板视图切换">
+            <div className="launcher-mode-seg lg-glass-trough inline-flex flex-none items-center gap-0.5 rounded-tile p-0.5" role="tablist" aria-label="应用面板视图切换">
               <PressButton
                 pressPose={actionTapPose}
                 type="button"

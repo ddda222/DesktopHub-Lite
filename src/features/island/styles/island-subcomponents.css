@@ -30,7 +30,7 @@
 .periph-strip-status {
   display: inline-flex; width: 7px; height: 10px; flex: none; align-items: center; justify-content: center;
 }
-.periph-strip-bolt { display: block; flex: none; color: var(--tint-emerald, var(--success)); }
+.periph-strip-bolt { display: block; flex: none; color: var(--success); }
 .periph-strip-item.is-charging:not(.is-reduced) .periph-strip-bolt,
 .periph-battery-chip.is-charging:not(.is-reduced) .periph-status-dot { animation: periph-charge-glow 2s ease-in-out infinite; }
 .periph-battery-strip.is-reduced .periph-strip-bolt { animation: none; }
@@ -89,16 +89,13 @@
   text-align: left;
   font-variant-numeric: tabular-nums;
 }
-.telemetry-readout-wrap .tel-seg.metric-cpu { --tel-color: var(--tint-sky, var(--accent)); }
-.telemetry-readout-wrap .tel-seg.metric-gpu { --tel-color: var(--tint-teal, var(--accent)); }
-.telemetry-readout-wrap .tel-seg.metric-memory { --tel-color: var(--tint-amber, var(--accent)); }
-.telemetry-readout-wrap .tel-seg.metric-net .tel-net-arrow.is-down { color: var(--tint-emerald, var(--success)); }
-.telemetry-readout-wrap .tel-seg.metric-net .tel-net-arrow.is-up { color: var(--tint-sky, var(--accent)); }
+.telemetry-readout-wrap .tel-seg.metric-cpu { --tel-color: var(--accent); }
+.telemetry-readout-wrap .tel-seg.metric-gpu { --tel-color: var(--accent); }
+.telemetry-readout-wrap .tel-seg.metric-memory { --tel-color: var(--accent); }
+.telemetry-readout-wrap .tel-seg.metric-net .tel-net-arrow.is-down { color: var(--success); }
+.telemetry-readout-wrap .tel-seg.metric-net .tel-net-arrow.is-up { color: var(--text-2); }
 .telemetry-readout-wrap .tel-bar-fill {
   background-color: var(--tel-color, var(--accent));
-}
-:root[data-theme='dark'] .telemetry-readout-wrap .tel-bar-fill {
-  box-shadow: 0 0 6px color-mix(in srgb, var(--tel-color, var(--accent)) 42%, transparent);
 }
 .telemetry-readout-wrap .tel-seg.level-hot { --tel-color: var(--danger); }
 .telemetry-readout-wrap .tel-seg.level-hot .tel-val,
@@ -132,9 +129,8 @@
 .telemetry-readout-wrap:not(.is-reduced) .tel-tick-cursor { animation: tel-tick-bob 1.2s ease-in-out infinite; }
 .telemetry-readout-wrap.is-reduced :is(.tel-ring-arc, .tel-gauge-arc, .tel-gauge-needle, .tel-tick-cursor) { transition: none; }
 
-/* DesktopFilesTab 刷新旋转与文件类型角标配色 */
+/* DesktopFilesTab 刷新旋转 */
 .df-refresh-btn.is-loading svg { animation: df-spin 0.8s linear infinite; }
-.df-item-badge.kind-html { background: var(--tint-emerald-weak); color: var(--tint-emerald); }
 
 /* OrcaActivityCard 状态徽标语义色 */
 .orca-activity-card .status-chip { background: var(--surface-3); color: var(--text-2); }
@@ -315,13 +311,13 @@
 .living-inline-orca-btn:active { transform: scale(0.96); }
 .living-inline-orca-btn .orca-status-dot {
   position: absolute; top: -1px; right: -1px; width: 6px; height: 6px; border-radius: 999px;
-  background: var(--tint-emerald, var(--success));
-  box-shadow: 0 0 0 1.5px var(--surface), 0 0 6px color-mix(in srgb, var(--tint-emerald, var(--success)) 50%, transparent);
+  background: var(--success);
+  box-shadow: 0 0 0 1.5px var(--surface), 0 0 6px color-mix(in srgb, var(--success) 50%, transparent);
   pointer-events: none;
 }
 .living-inline-orca-btn .orca-status-dot.is-waiting {
-  background: var(--tint-amber, var(--warning));
-  box-shadow: 0 0 0 1.5px var(--surface), 0 0 6px color-mix(in srgb, var(--tint-amber, var(--warning)) 50%, transparent);
+  background: var(--warning);
+  box-shadow: 0 0 0 1.5px var(--surface), 0 0 6px color-mix(in srgb, var(--warning) 50%, transparent);
 }
 .wechat-inline-core { position: relative; display: inline-flex; align-items: center; justify-content: center; color: var(--success); }
 .wechat-pulse-ring {

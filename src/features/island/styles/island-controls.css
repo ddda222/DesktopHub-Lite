@@ -189,8 +189,14 @@
 .island .categories button:hover { background: var(--glass-chip-hover-bg); box-shadow: var(--glass-chip-hover-shadow); color: var(--text); }
 .island .categories button:active:not(:disabled) { transform: scale(0.97); }
 .island .categories button.selected {
-  background: var(--glass-selected-bg); border-color: var(--glass-selected-border);
-  box-shadow: var(--glass-selected-shadow); color: var(--text); font-weight: 600;
+  background: var(--accent); border-color: transparent;
+  box-shadow: none; color: var(--accent-text); font-weight: 600;
+}
+.island .categories button.selected:hover {
+  background: var(--accent-hover); box-shadow: none; color: var(--accent-text);
+}
+.island .categories button.selected .category-match-dot {
+  background: var(--accent-text);
 }
 .island .app-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); max-height: none; }
 .island-hit-area.narrow .island .app-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }

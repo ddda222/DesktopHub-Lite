@@ -86,7 +86,7 @@
   min-height: 26px;
   padding: 4px 11px;
   border: 1px solid var(--w-line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--glass-chip-bg);
   color: var(--w-text);
   font-size: 11.5px;
@@ -190,7 +190,7 @@
   border: 1px solid var(--w-line);
   border-radius: 999px;
   background: var(--w-well);
-  box-shadow: none;
+  box-shadow: var(--well-shadow);
 }
 .settings-ui .seg-wrap { flex-wrap: wrap; }
 .settings-ui .seg-thumb {

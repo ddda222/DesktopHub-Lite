@@ -602,14 +602,14 @@ export function PackConsole() {
   return (
     <div className="pack-console flex flex-col gap-2 h-[420px] max-h-[420px] min-h-0 min-w-0 overflow-hidden text-ink">
       <div
-        className="console-subtabs shrink-0 flex items-center gap-1 px-0.5"
+        className="console-subtabs lg-glass-trough shrink-0 inline-flex self-start items-center gap-0.5 p-0.5 rounded-tile"
         role="tablist"
         aria-label="控制台视图"
       >
         <button
           type="button"
           role="tab"
-          className={`subtab-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-chip border border-transparent text-sm whitespace-nowrap transition-colors ${
+          className={`subtab-btn inline-flex h-6 items-center gap-1.5 px-2.5 rounded-chip border border-transparent text-xs whitespace-nowrap transition-colors ${
             subTab === 'scripts'
               ? 'is-active lg-glass-selected text-ink font-semibold'
               : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
@@ -622,7 +622,7 @@ export function PackConsole() {
         <button
           type="button"
           role="tab"
-          className={`subtab-btn inline-flex items-center gap-1.5 px-2 py-1 rounded-chip border border-transparent text-sm whitespace-nowrap transition-colors ${
+          className={`subtab-btn inline-flex h-6 items-center gap-1.5 px-2.5 rounded-chip border border-transparent text-xs whitespace-nowrap transition-colors ${
             subTab === 'ports'
               ? 'is-active lg-glass-selected text-ink font-semibold'
               : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
@@ -773,7 +773,7 @@ export function PackConsole() {
               ) : null}
 
               <div
-                className={`progress relative h-1.5 w-full rounded-full bg-[rgba(20,20,22,0.1)] overflow-hidden${
+                className={`progress relative h-1.5 w-full rounded-full bg-[var(--capsule-track)] overflow-hidden${
                   running && progress === null ? ' is-indeterminate' : ''
                 }${task.stage === 'done' ? ' is-done' : ''}${
                   task.stage === 'error' ? ' is-error' : ''

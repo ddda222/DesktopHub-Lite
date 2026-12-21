@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 import './motion.css'
@@ -65,6 +65,7 @@ export function LiquidSkin({
 
   const svgRef = useRef<SVGSVGElement | null>(null)
   const breathRimRef = useRef<SVGPathElement | null>(null)
+  const notchGlowId = `notch-glow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
   const [drawnSize, setDrawnSize] = useState(() => ({
     width: Math.max(4, width),
@@ -254,7 +255,18 @@ export function LiquidSkin({
     >
       {contours.isNotch ? (
         <>
+          <defs>
+            <radialGradient id={notchGlowId} cx="50%" cy="0%" r="85%">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.06" />
+              <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+            </radialGradient>
+          </defs>
           <path className="skin-fill" d={contours.fillPath} />
+          <path
+            className="skin-top-sheen"
+            d={contours.fillPath}
+            fill={`url(#${notchGlowId})`}
+          />
           <path className="skin-stroke" d={contours.strokePath} />
         </>
       ) : (

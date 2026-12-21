@@ -1179,7 +1179,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 return (
                   <div
                     key={session.id}
-                    className={`sound-channel lg-glass-card border-0 my-0.5 shrink-0 flex flex-col gap-0.5 rounded-tile px-2.5 py-1 transition-colors duration-[var(--dur-fast)]${
+                    className={`sound-channel lg-glass-card my-0.5 shrink-0 flex flex-col gap-0.5 rounded-tile px-2.5 py-1 transition-colors duration-[var(--dur-fast)]${
                       session.muted ? ' muted' : ''
                     }`}
                   >
