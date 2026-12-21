@@ -103,6 +103,8 @@ export interface IslandCapsuleBarProps {
   /** 收起常态下普通新邮件提醒小图标按钮（无验证码） */
   showInlineMailAttention?: boolean
   ordinaryMailTooltip?: string
+  /** 启用纳米微晶微粒时隐去旧 CSS 粗白扫光，避免双层重影打架 */
+  suppressReceiptSheen?: boolean
 
   onBeginWindowDrag: (event: ReactPointerEvent<HTMLElement>) => void
   onActivateCapsule: (event: MouseEvent) => void
@@ -186,6 +188,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     showInlineWechatAttention,
     showInlineMailAttention,
     ordinaryMailTooltip,
+    suppressReceiptSheen = false,
     onBeginWindowDrag,
     onActivateCapsule,
     onFocusOrcaFromBadge,
@@ -497,8 +500,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
             onContextMenu={onCapsuleContextMenu}
             onClick={(e) => onActivateCapsule(e.nativeEvent)}
           >
-            {/* 瞬态回执入场柔和掠光微扫 */}
-            {hasLivingReceipt && revealed && !motionReduced && livingReceipt && (
+            {/* 瞬态回执入场柔和掠光微扫（纳米微粒开启时让位，避免双重扫光重影） */}
+            {!suppressReceiptSheen && hasLivingReceipt && revealed && !motionReduced && livingReceipt && (
               <span
                 key={`sheen-${livingReceipt.key}`}
                 className="living-receipt-sheen pointer-events-none absolute inset-0 z-[1] overflow-hidden rounded-[inherit]"

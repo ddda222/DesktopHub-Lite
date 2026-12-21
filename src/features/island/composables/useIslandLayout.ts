@@ -294,6 +294,16 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const paneInitial = useMemo(() => {
     if (options.motionReduced) return false as const
+    // 微粒扫掠开启时取消水平位移，避免与 14° 斜向微晶波前产生双重重影
+    if (appearance.particleEffects !== false) {
+      return {
+        opacity: 0.96,
+        x: 0,
+        y: 0,
+        scaleX: 1,
+        scaleY: 1
+      }
+    }
     return {
       opacity: 0.9,
       x: options.paneDir * 6,
@@ -301,7 +311,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       scaleX: 1,
       scaleY: 1
     }
-  }, [options.motionReduced, options.paneDir])
+  }, [options.motionReduced, options.paneDir, appearance.particleEffects])
 
   const capsuleTextTransition = useMemo(() => {
     if (options.motionReduced) return INSTANT_TRANSITION
