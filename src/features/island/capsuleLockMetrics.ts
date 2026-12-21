@@ -7,20 +7,43 @@
  * 且严格 <= 展开态内壳宽 `capsuleExpandedInner(scale, availableWidth)`。
  */
 
+/** 灵动岛外壳形态（决定左右耳翼弧形安全内边距）。 */
+export type CapsuleShellShape = 'floating' | 'notch' | 'split'
+
 /** 全主题紧凑工作台展开基准宽（100% 缩放下外框 528px，内壳 504px）。 */
 export const DESK_EXPANDED_BASE_WIDTH = 528
 
-/** 收起态 100% 缩放下统一锁宽基准（处于 416–424px 黄金区间）。 */
-export const CAPSULE_LOCK_BASE_WIDTH = 420
+/** 收起态 100% 缩放下统一锁宽基准（调至 484px，兼顾天气/时间/遥测/分流/外设且严格 <= expandedInner 504px）。 */
+export const CAPSULE_LOCK_BASE_WIDTH = 484
+
+/** 三段式收起态左/中/右分区之间的最小安全间距（CSS px）。 */
+export const CAPSULE_ZONE_GAP = 8
+
+/** floating 形态左右水平安全内边距（.capsule-bar 12*2 + .capsule 4*2）。 */
+export const CAPSULE_FLOATING_HORIZONTAL_INSET = 32
+
+/** notch / split 形态在耳翼内缩之外的左右水平安全内边距（.capsule-bar 14*2 + .capsule 4*2）。 */
+export const CAPSULE_NOTCH_HORIZONTAL_INSET = 36
 
 /** 各变体收起态基准锁宽（scale=1 逻辑像素）。 */
 export const CAPSULE_LOCK_BY_VARIANT: Readonly<Record<string, number>> = {
   standard: CAPSULE_LOCK_BASE_WIDTH,
-  telemetry: 424,
-  mecha: 424,
-  pixel: 424,
-  blueprint: 424,
-  neon: 424
+  telemetry: 488,
+  mecha: 488,
+  pixel: 488,
+  blueprint: 488,
+  neon: 488
+}
+
+/** 计算扣除壳体左右耳翼与安全内边距后的收起态可用净宽（CSS px）。 */
+export function computeCapsuleSafeContentWidth(
+  capsuleWidth: number,
+  shape: CapsuleShellShape = 'floating'
+): number {
+  if (!Number.isFinite(capsuleWidth) || capsuleWidth <= 0) return 0
+  const inset =
+    shape === 'floating' ? CAPSULE_FLOATING_HORIZONTAL_INSET : CAPSULE_NOTCH_HORIZONTAL_INSET
+  return Math.max(0, Math.floor(capsuleWidth - inset))
 }
 
 function normalizeScale(scale: number): number {

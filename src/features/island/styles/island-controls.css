@@ -24,11 +24,11 @@
 /* 胶囊栏基础结构与焦点环 */
 .island .capsule-bar {
   position: relative; z-index: 2; display: flex; align-items: center; width: 100%; height: var(--capsule-height, 34px);
-  padding: 0 10px; gap: 6px; transition: opacity 160ms ease;
+  padding: 0 12px; gap: 6px; box-sizing: border-box; transition: opacity 160ms ease;
 }
 .island-hit-area.pre-collapse .capsule-bar { opacity: 0.68; }
 .island .capsule {
-  position: relative; display: flex; flex: 1 1 auto; min-width: 0; height: 100%;
+  position: relative; display: flex; flex: 1 1 auto; min-width: 0; height: 100%; overflow: hidden;
   align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent;
   color: inherit; cursor: pointer; padding: 0 4px; outline: none;
 }
@@ -45,7 +45,7 @@
   pointer-events: none;
   transition: none;
 }
-.island .capsule-text { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: center; gap: 6px; }
+.island .capsule-text { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: center; gap: 6px; }
 .island .capsule-prompt-dot {
   width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--warning);
   box-shadow: 0 0 6px var(--warning); animation: capsule-prompt-breathe 1.6s ease-in-out infinite;

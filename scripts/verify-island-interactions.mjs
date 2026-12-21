@@ -85,6 +85,11 @@ test('IslandEntry.tsx 保持单浅色标准变体与纯 Tauri 桌面路径', () 
 test('IslandCapsuleBar.tsx 保留日常生命感、锁宽遥测裁切、天气与邮件提醒且已移除系统仓', () => {
   const bar = readIsland('components/IslandCapsuleBar.tsx')
   assert.ok(bar.includes('fitTelemetryReadout'), '胶囊栏应接入 fitTelemetryReadout 整项裁切')
+  assert.ok(bar.includes('planCollapsedCapsuleBudget'), '胶囊栏应接入 planCollapsedCapsuleBudget 三段式预算仲裁')
+  assert.ok(
+    bar.includes('capsule-zone-left') && bar.includes('capsule-zone-center') && bar.includes('capsule-zone-right'),
+    '胶囊栏应采用左/中/右三段式 Flex 隔离结构'
+  )
   assert.ok(bar.includes('living-receipt-timer'), '胶囊栏应保留瞬态回执底缘倒计时微线')
   assert.ok(bar.includes('WeatherBadge'), '胶囊栏应渲染今日天气徽标')
   assert.ok(bar.includes('living-inline-mail-btn'), '胶囊栏应渲染普通新邮件小图标提醒')

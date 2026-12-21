@@ -141,15 +141,30 @@
 .orca-activity-card .status-chip.is-error,
 .orca-activity-card .status-chip.is-blocked { background: var(--danger-weak); color: var(--danger); }
 
-/* IslandCapsuleBar 景深双层、日常生命感瞬态回执、内联 EQ/微信/Orca 徽标与一体式系统舱 */
+/* IslandCapsuleBar 景深双层、三段式防溢出隔离、日常生命感瞬态回执、内联 EQ/微信/邮件/Orca 徽标 */
+.capsule-depth-stage { width: 100%; overflow: hidden; }
 .capsule-resting-layer {
-  display: inline-flex; min-width: 0; flex: 1 1 auto; align-items: center; justify-content: center; gap: 9px;
+  display: flex; width: 100%; min-width: 0; flex: 1 1 auto; align-items: center; justify-content: center; gap: 8px;
+  overflow: hidden;
   transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1), filter 210ms ease;
 }
+.capsule-resting-layer.is-three-zone.has-right-zone { justify-content: space-between; gap: 8px; }
+.capsule-zone-left { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; white-space: nowrap; }
+.capsule-zone-center { display: inline-flex; flex: 0 1 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: flex-start; }
+.capsule-resting-layer.has-right-zone .capsule-zone-center { flex: 1 1 0%; min-width: 0; overflow: hidden; }
+.capsule-zone-right { display: inline-flex; flex: 0 1 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: flex-end; gap: 5px; }
+.capsule-badges { min-width: 0; overflow: hidden; }
+.living-site-chip { min-width: 0; max-width: 132px; overflow: hidden; }
+.living-site-chip .living-site-domain { min-width: 0; flex: 0 1 auto; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.living-site-chip .living-site-exit { min-width: 0; flex: 0 1 auto; max-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.living-site-chip.is-compact { max-width: 101px; padding-left: 5px; padding-right: 5px; gap: 3px; }
+.living-site-chip.is-compact .living-site-domain { max-width: 46px; }
+.living-site-chip.is-compact .living-site-exit { max-width: 36px; }
+.living-site-chip.is-target-only { max-width: 60px; padding-left: 5px; padding-right: 5px; }
 .capsule-resting-layer.is-quick-code { justify-content: center; gap: 10px; }
 .capsule-resting-layer.is-recessed { opacity: 0; transform: scale(0.955); filter: blur(2.5px); pointer-events: none; }
 .capsule-resting-layer.is-reduced.is-recessed { transform: none; filter: none; }
-.capsule-label { display: inline-flex; min-width: 0; align-items: center; gap: 8px; font-size: 12px; color: var(--text); white-space: nowrap; }
+.capsule-label { display: inline-flex; min-width: 0; max-width: 100%; overflow: hidden; align-items: center; gap: 8px; font-size: 12px; color: var(--text); white-space: nowrap; }
 
 /* 通知脉冲态（微信 / 邮件 / Orca / 系统通知）：三级信息层级与丝滑入场 */
 .capsule-label.is-pulse { gap: 5px; }
@@ -245,9 +260,9 @@
 .living-receipt-timer-fill { width: 100%; animation: living-receipt-countdown var(--receipt-dur, var(--receipt-duration, 2000ms)) linear forwards; }
 .living-receipt-timer.is-paused .living-receipt-timer-fill { animation-play-state: paused; }
 .living-receipt-timer.is-reduced .living-receipt-timer-fill { animation: none; }
-.capsule-receipt-layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; }
-.living-receipt-row { display: inline-flex; min-width: 0; align-items: center; gap: 7px; font-size: 11.5px; color: var(--text); white-space: nowrap; }
-.living-receipt-main { font-weight: 500; color: var(--text); letter-spacing: -0.005em; }
+.capsule-receipt-layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; overflow: hidden; }
+.living-receipt-row { display: inline-flex; min-width: 0; max-width: 100%; overflow: hidden; align-items: center; gap: 7px; font-size: 11.5px; color: var(--text); white-space: nowrap; }
+.living-receipt-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--text); letter-spacing: -0.005em; }
 .living-receipt-sub { min-width: 0; max-width: 165px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--text-2); }
 .living-receipt-val { min-width: 30px; text-align: right; font-family: var(--font-mono); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .living-vol-label { font-size: 11px; color: var(--text-2); font-weight: 500; }

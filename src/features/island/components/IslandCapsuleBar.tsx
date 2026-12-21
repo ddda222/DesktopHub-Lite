@@ -14,6 +14,7 @@ import type { MailNotice } from '@/features/mail/mail'
 import type { TaskState } from '@/features/pack/useTaskRunner'
 import type { WeatherSnapshot } from '@/lib/desktop/desktop'
 import { useGsapPress } from '@/lib/gsapMotion'
+import type { IslandShape } from '@/lib/islandShapes'
 import type { GsapPose, GsapTransitionSpec } from '@/lib/motionPresets'
 import type { CapsuleReceipt } from '@/store'
 import CapsuleMorphGlyph from '../CapsuleMorphGlyph'
@@ -22,9 +23,11 @@ import type { IslandVariant } from '../motion/LiquidSkin'
 import type { NotificationPulseItem } from '../notificationPulse'
 import {
   fitTelemetryReadout,
+  planCollapsedCapsuleBudget,
   type TelemetryReadout,
   type TelemetryStyle
 } from '../telemetryReadout'
+import { formatTemperature } from '../weatherFormat'
 import type { CapsuleBadgeItem, CapsuleStatusView } from '../composables/useCapsuleTelemetry'
 import type { QuickImageOcrPayload } from '../composables/useIslandInteraction'
 import type { ActiveSiteExitContext, LivingReceipt } from '../livingMotion'
@@ -38,6 +41,8 @@ export interface IslandCapsuleBarProps {
   revealed: boolean
   telemetry: boolean
   variant: IslandVariant
+  /** 外壳形态（用于扣除 notch / split 耳翼安全内边距）。 */
+  shape?: IslandShape
   motionReduced: boolean
   /** 当前显示缩放系数（0.75..1.25），用于遥测宽度预算。 */
   scale?: number
@@ -144,6 +149,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     revealed,
     telemetry,
     variant,
+    shape = 'floating',
     motionReduced,
     scale = 1,
     capsuleReceipt,
@@ -215,50 +221,152 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   const isWechatPulse =
     capsuleStatus.kind === 'pulse' && activePulseBanner?.source === 'wechat'
 
-  /** 按当前锁宽主胶囊剩余逻辑宽整项裁剪遥测指标（绝不靠 overflow: hidden 把字符从中间腰斩）。 */
-  const fittedTelemetryReadout = useMemo<TelemetryReadout | null>(() => {
-    const raw = telemetryReadout
-    if (!raw) return null
-    if (expanded) return raw
-    const periphCount = capsuleBadges.filter((b) => Boolean(b.peripheral)).length
-    const otherCount = capsuleBadges.length - periphCount
-    const hasSiteChip = Boolean(showSiteExitChip && activeSiteExit)
-    const compactBarHidden = Boolean(periphCount > 0 && hasSiteChip)
-    return fitTelemetryReadout(raw, {
-      capsuleWidth,
+  const peripheralBadges = useMemo(
+    () => capsuleBadges.filter((b) => Boolean(b.peripheral)),
+    [capsuleBadges]
+  )
+  const otherBadges = useMemo(
+    () => capsuleBadges.filter((b) => !b.peripheral),
+    [capsuleBadges]
+  )
+  const weatherTempText = weather ? formatTemperature(weather.temperatureC) : undefined
+  const isThreeZone = !expanded && (capsuleStatus.kind === 'telemetry' || capsuleStatus.kind === 'idle')
+
+  /** 统一三段式预算仲裁：精准扣减耳翼、天气、时钟、提醒图标、分流胶囊与外设电量，杜绝碰撞或越界。 */
+  const capsuleBudget = useMemo(() => {
+    const peripheralChargingFlags = peripheralBadges.map((b) => Boolean(b.peripheral?.charging))
+    const otherBadgeWidths = otherBadges.map((b) => {
+      if (b.compactIndicator) {
+        const count = b.count ?? 0
+        return count > 1 ? 28 + String(count > 99 ? '99+' : count).length * 7 : 26
+      }
+      let textPx = 0
+      for (const ch of b.text) textPx += ch.charCodeAt(0) > 127 ? 11.5 : 6.8
+      return Math.ceil(textPx + 34)
+    })
+    const hasSiteChip = Boolean(!expanded && showSiteExitChip && activeSiteExit)
+    const compactBarHidden = Boolean(peripheralBadges.length > 0 && hasSiteChip)
+    return planCollapsedCapsuleBudget({
+      capsuleWidth: capsuleWidth ?? 0,
+      shape,
       variant,
       styleMode: telemetryStyle,
       compactBarHidden,
+      segments:
+        !expanded && capsuleStatus.kind === 'telemetry' ? telemetryReadout?.segments : undefined,
       hasWeather: Boolean(weather),
+      weatherText: weatherTempText,
       hasClock: Boolean(clockText),
-      hasEq: Boolean(showInlineAudioEqualizer),
-      hasWechat: Boolean(showInlineWechatAttention),
-      hasMail: Boolean(showInlineMailAttention),
-      hasOrcaBot: Boolean(showInlineOrcaBot),
+      hasEq: Boolean(!expanded && showInlineAudioEqualizer),
+      hasWechat: Boolean(!expanded && showInlineWechatAttention),
+      hasMail: Boolean(!expanded && showInlineMailAttention),
+      hasOrcaBot: Boolean(!expanded && showInlineOrcaBot),
       hasSiteChip,
-      siteChipDomainLen: activeSiteExit?.domain?.length ?? 0,
-      siteChipTargetLen: activeSiteExit?.currentTarget?.length ?? 0,
-      scale,
-      peripheralBadgeCount: periphCount,
-      otherBadgeCount: otherCount
+      siteChipDomain: activeSiteExit?.domain ?? '',
+      siteChipTarget: activeSiteExit?.currentTarget ?? '',
+      peripheralChargingFlags,
+      otherBadgeWidths
     })
   }, [
-    telemetryReadout,
     expanded,
-    capsuleBadges,
+    peripheralBadges,
+    otherBadges,
     showSiteExitChip,
     activeSiteExit,
     capsuleWidth,
+    shape,
     variant,
     telemetryStyle,
+    capsuleStatus.kind,
+    telemetryReadout,
     weather,
+    weatherTempText,
     clockText,
     showInlineAudioEqualizer,
     showInlineWechatAttention,
     showInlineMailAttention,
-    showInlineOrcaBot,
-    scale
+    showInlineOrcaBot
   ])
+
+  const visiblePeripheralBadges = useMemo(
+    () => peripheralBadges.slice(0, capsuleBudget.visiblePeripheralCount),
+    [peripheralBadges, capsuleBudget.visiblePeripheralCount]
+  )
+  const visibleOtherBadges = useMemo(
+    () => otherBadges.slice(0, capsuleBudget.visibleOtherBadgeCount),
+    [otherBadges, capsuleBudget.visibleOtherBadgeCount]
+  )
+  const showBudgetedWechat = !expanded && showInlineWechatAttention && capsuleBudget.showWechat
+  const showBudgetedMail = !expanded && showInlineMailAttention && capsuleBudget.showMail
+  const showBudgetedOrcaBot = !expanded && showInlineOrcaBot && capsuleBudget.showOrcaBot
+  const showBudgetedSiteChip =
+    !expanded && showSiteExitChip && activeSiteExit && capsuleBudget.siteChipMode !== 'hidden'
+  const hasRightZone = Boolean(
+    showBudgetedWechat ||
+      showBudgetedMail ||
+      showBudgetedOrcaBot ||
+      showBudgetedSiteChip ||
+      visiblePeripheralBadges.length > 0 ||
+      visibleOtherBadges.length > 0
+  )
+
+  /** 按预算仲裁结果执行遥测整项裁剪（保留完整 ariaText/tooltip，绝不半字腰斩或撞右侧图标）。 */
+  const fittedTelemetryReadout = useMemo<TelemetryReadout | null>(() => {
+    const raw = telemetryReadout
+    if (!raw) return null
+    if (expanded) return raw
+    const hasSiteChip = Boolean(showSiteExitChip && activeSiteExit)
+    const compactBarHidden = Boolean(peripheralBadges.length > 0 && hasSiteChip)
+    return fitTelemetryReadout(raw, {
+      capsuleWidth,
+      shape,
+      variant,
+      styleMode: telemetryStyle,
+      compactBarHidden,
+      compactFit: capsuleBudget.telemetryCompact,
+      hasWeather: Boolean(weather),
+      weatherText: weatherTempText,
+      hasClock: Boolean(clockText),
+      hasEq: Boolean(showInlineAudioEqualizer),
+      hasWechat: Boolean(showBudgetedWechat),
+      hasMail: Boolean(showBudgetedMail),
+      hasOrcaBot: Boolean(showBudgetedOrcaBot),
+      hasSiteChip: Boolean(showBudgetedSiteChip),
+      siteChipDomain: activeSiteExit?.domain ?? '',
+      siteChipTarget: activeSiteExit?.currentTarget ?? '',
+      scale,
+      peripheralBadgeCount: visiblePeripheralBadges.length,
+      otherBadgeCount: visibleOtherBadges.length,
+      maxVisibleOverride: capsuleBudget.visibleTelemetryCount
+    })
+  }, [
+    telemetryReadout,
+    expanded,
+    peripheralBadges.length,
+    showSiteExitChip,
+    activeSiteExit,
+    capsuleWidth,
+    shape,
+    variant,
+    telemetryStyle,
+    capsuleBudget.telemetryCompact,
+    capsuleBudget.visibleTelemetryCount,
+    weather,
+    weatherTempText,
+    clockText,
+    showInlineAudioEqualizer,
+    showBudgetedWechat,
+    showBudgetedMail,
+    showBudgetedOrcaBot,
+    showBudgetedSiteChip,
+    scale,
+    visiblePeripheralBadges.length,
+    visibleOtherBadges.length
+  ])
+
+  const hasCenterTelemetry =
+    capsuleStatus.kind === 'telemetry' && (fittedTelemetryReadout?.segments?.length ?? 0) > 0
+  const hasCenterContent = capsuleStatus.kind === 'idle' || hasCenterTelemetry
 
   const livingTimerKey = useMemo(() => {
     if (!livingReceipt) return 'none'
@@ -324,7 +432,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     'capsule-resting-layer',
     hasLivingReceipt ? 'is-recessed' : '',
     motionReduced ? 'is-reduced' : '',
-    showQuickOcr || showQuickCode ? 'is-quick-code' : ''
+    showQuickOcr || showQuickCode ? 'is-quick-code' : '',
+    isThreeZone ? 'is-three-zone' : '',
+    isThreeZone && hasRightZone ? 'has-right-zone' : ''
   ]
     .filter(Boolean)
     .join(' ')
@@ -415,339 +525,376 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
           >
             {/* 第 1 层：常驻日常层 */}
             <span className={restingLayerClassName} aria-hidden={hasLivingReceipt}>
-              {/* 主胶囊内紧凑 4 柱动态声波图标 */}
-              <GsapPresence
-                initial={motionReduced ? false : { opacity: 0, scale: 0.72 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={motionReduced ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
-                transition={pillTransition}
-              >
-                {!expanded && showInlineAudioEqualizer ? (
-                  <button
-                    key="inline-audio-eq"
-                    type="button"
-                    className={`living-inline-eq-btn${audioMuted ? ' is-muted' : ''}`}
-                    title={
-                      audioMuted ? '已静音 · 点击恢复系统声音' : '正在播放音频 · 点击快速静音'
-                    }
-                    aria-label={audioMuted ? '恢复系统音量' : '快速静音'}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onToggleAudioMute()
-                    }}
-                  >
-                    <span
-                      className={`living-inline-eq${audioMuted ? ' is-muted' : ''}`}
-                      aria-hidden="true"
+              {isThreeZone ? (
+                <>
+                  {/* 左区：声波开关 + 今日天气 + 时钟 + 分隔竖线 */}
+                  <span className="capsule-zone-left">
+                    <GsapPresence
+                      initial={motionReduced ? false : { opacity: 0, scale: 0.72 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={motionReduced ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
+                      transition={pillTransition}
                     >
-                      {activeEqScales.map((sc, idx) => (
-                        <span
-                          key={idx}
-                          className="living-inline-eq-col"
-                          style={{ transform: `scaleY(${sc.toFixed(3)})` }}
-                        />
-                      ))}
-                    </span>
-                  </button>
-                ) : null}
-              </GsapPresence>
-
-              {telemetry && !expanded && (
-                <span className={`telemetry-led ${capsuleStatus.kind}`} />
-              )}
-
-              <span className={labelClassName}>
-                {capsuleStatus.kind === 'telemetry' && fittedTelemetryReadout ? (
-                  <>
+                      {showInlineAudioEqualizer ? (
+                        <button
+                          key="inline-audio-eq"
+                          type="button"
+                          className={`living-inline-eq-btn${audioMuted ? ' is-muted' : ''}`}
+                          title={
+                            audioMuted ? '已静音 · 点击恢复系统声音' : '正在播放音频 · 点击快速静音'
+                          }
+                          aria-label={audioMuted ? '恢复系统音量' : '快速静音'}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onToggleAudioMute()
+                          }}
+                        >
+                          <span
+                            className={`living-inline-eq${audioMuted ? ' is-muted' : ''}`}
+                            aria-hidden="true"
+                          >
+                            {activeEqScales.map((sc, idx) => (
+                              <span
+                                key={idx}
+                                className="living-inline-eq-col"
+                                style={{ transform: `scaleY(${sc.toFixed(3)})` }}
+                              />
+                            ))}
+                          </span>
+                        </button>
+                      ) : null}
+                    </GsapPresence>
+                    {telemetry && (
+                      <span className={`telemetry-led ${capsuleStatus.kind}`} />
+                    )}
                     {weather && <WeatherBadge snapshot={weather} />}
                     {clockText && (
                       <span className="capsule-pinned-clock tnum">{clockText}</span>
                     )}
-                    {(weather || clockText) && (fittedTelemetryReadout.segments?.length ?? 0) > 0 && (
+                    {(weather || clockText) && hasCenterContent && (
                       <span className="capsule-clock-sep" aria-hidden="true" />
                     )}
-                    {(fittedTelemetryReadout.segments?.length ?? 0) > 0 && (
-                      <TelemetryCapsuleReadout
-                        readout={fittedTelemetryReadout}
-                        styleMode={telemetryStyle}
-                        reduced={motionReduced}
-                      />
-                    )}
-                  </>
-                ) : capsuleStatus.kind === 'question' && capsuleStatus.projectName ? (
-                  <>
-                    <CapsuleMorphGlyph kind="question" reduced={motionReduced} />
-                    <span
-                      className={`capsule-prompt-dot${motionReduced ? ' is-reduced' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <strong className="capsule-project-name max-w-[120px] truncate font-semibold text-ink">
-                      {capsuleStatus.projectName}
-                    </strong>
-                    <span className="capsule-sep" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="capsule-prompt-tail">
-                      等待回答 · {questionPromptCount}
-                    </span>
-                  </>
-                ) : capsuleStatus.kind === 'pulse' && capsuleStatus.projectName ? (
-                  <>
-                    <CapsuleMorphGlyph
-                      kind="pulse"
-                      error={activePulseBanner?.tone === 'warning'}
-                      reduced={motionReduced}
-                    />
-                    <strong className="capsule-project-name max-w-[120px] truncate font-semibold text-ink">
-                      {capsuleStatus.projectName}
-                    </strong>
-                    <span className="capsule-sep" aria-hidden="true">
-                      ·
-                    </span>
-                    <span
-                      className={`capsule-pulse-status${
-                        activePulseBanner?.tone === 'warning' ? ' is-warn' : ''
-                      }`}
-                    >
-                      {capsuleStatus.statusLabel || '已完成'}
-                    </span>
-                    {capsuleStatus.oneLineSummary && (
-                      <>
-                        <span className="capsule-sep" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="capsule-pulse-summary">
-                          {capsuleStatus.oneLineSummary}
-                        </span>
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    {isWechatPulse ? (
-                      <span
-                        className="capsule-wechat-pulse-glyph"
-                        data-pulse-icon="wechat"
-                        aria-hidden="true"
-                      >
-                        <Icon name="wechat" size={14} stroke={1.75} />
-                      </span>
-                    ) : capsuleStatus.kind === 'feedback' &&
-                      capsuleReceipt?.kind === 'info' &&
-                      capsuleReceipt.text === capsuleStatus.text ? (
-                      <svg
-                        className={`capsule-receipt-info-svg${
-                          motionReduced ? ' is-reduced' : ''
-                        }`}
-                        width="15"
-                        height="15"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <circle className="receipt-info-ring" cx="12" cy="12" r="9.2" />
-                        <path className="receipt-info-stem" d="M12 11.2 V16" />
-                        <circle cx="12" cy="8" r="1" fill="currentColor" stroke="none" />
-                      </svg>
-                    ) : capsuleStatus.kind !== 'idle' ? (
-                      <CapsuleMorphGlyph
-                        kind={capsuleStatus.kind}
-                        error={
-                          capsuleStatus.kind === 'feedback' && capsuleStatus.icon === 'info'
-                        }
-                        progress={runTaskStage === 'running' ? runProgress : null}
-                        reduced={motionReduced}
-                      />
-                    ) : null}
-
-                    {(weather || clockText) && capsuleStatus.kind === 'idle' && (
-                      <>
-                        {weather && <WeatherBadge snapshot={weather} />}
-                        {clockText && (
-                          <span className="capsule-pinned-clock tnum">{clockText}</span>
-                        )}
-                        <span className="capsule-clock-sep" aria-hidden="true" />
-                      </>
-                    )}
-
-                    <span ref={bindCapsuleStatusLabelEl} className="capsule-status-text truncate text-xs font-medium text-ink">
-                      {capsuleStatus.kind === 'idle' ? '就绪' : capsuleStatus.text}
-                    </span>
-
-                    {runTaskStage === 'running' && runPercentText && (
-                      <span className="capsule-pct font-mono text-2xs font-semibold tabular-nums text-accent">{runPercentText}</span>
-                    )}
-                  </>
-                )}
-              </span>
-
-              {/* 收起常态下岛内紧凑翠绿 wx 微信待关注微图标按钮 */}
-              {!expanded && showInlineWechatAttention && (
-                <button
-                  type="button"
-                  className={`living-inline-wechat-btn${motionReduced ? ' is-reduced' : ''}`}
-                  title="微信有待关注提醒 · 点击切回微信查看"
-                  aria-label="微信有待关注提醒，点击切回微信查看"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onOpenWechat()
-                  }}
-                >
-                  <span className="wechat-inline-core" aria-hidden="true">
-                    <Icon name="wechat" size={13} stroke={1.75} />
-                    <span className="wechat-pulse-ring" />
                   </span>
-                </button>
-              )}
 
-              {/* 收起常态下普通新邮件提醒小图标按钮（带微红点，点击标记已阅） */}
-              {!expanded && showInlineMailAttention && (
-                <button
-                  type="button"
-                  className="living-inline-mail-btn"
-                  title={ordinaryMailTooltip || '收到新邮件 · 点击标记已阅'}
-                  aria-label={ordinaryMailTooltip || '收到新邮件，点击标记已阅'}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onAcknowledgeOrdinaryMail?.()
-                  }}
-                >
-                  <span className="mail-inline-core" aria-hidden="true">
-                    <Icon name="mail" size={13} stroke={1.75} />
-                    <span className="mail-attention-dot" />
-                  </span>
-                </button>
-              )}
-
-              {/* 主胶囊内紧凑动态 Orca 小机器人图标 */}
-              {!expanded && showInlineOrcaBot && (
-                <button
-                  type="button"
-                  className={`living-inline-orca-btn${orcaWaiting ? ' is-waiting' : ''}${
-                    orcaQuickCardOpen ? ' is-active' : ''
-                  }`}
-                  aria-expanded={Boolean(orcaQuickCardOpen)}
-                  title={
-                    orcaQuickCardOpen
-                      ? 'Orca 任务速览已展开 · 再次点击收起'
-                      : orcaWaiting
-                        ? `Orca 等你拍板 (${orcaCount || 1}) · 点击展开任务速览`
-                        : `Orca 正在后台运行 (${orcaCount || 1}) · 点击展开任务速览`
-                  }
-                  aria-label={
-                    orcaQuickCardOpen
-                      ? '收起 Orca 任务速览'
-                      : orcaWaiting
-                        ? 'Orca 等待确认，点击展开任务速览'
-                        : 'Orca 后台运行中，点击展开任务速览'
-                  }
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onOpenOrcaQuickCard()
-                  }}
-                >
-                  <MorphIconSwap
-                    kind="bot"
-                    waiting={orcaWaiting}
-                    size={16}
-                    bare
-                    reduced={motionReduced}
-                  />
-                </button>
-              )}
-
-              {/* 浏览器重点站点出口轻标签 */}
-              {!expanded && showSiteExitChip && activeSiteExit && (
-                <button
-                  type="button"
-                  className="living-site-chip inline-flex h-[18px] flex-none items-center gap-1 rounded-full bg-[var(--capsule-chip-bg)] px-1.5 text-2xs text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-colors hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink"
-                  title={`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onCycleSiteExit()
-                  }}
-                >
-                  <span className="living-site-domain max-w-[78px] truncate font-medium text-ink">{activeSiteExit.domain}</span>
-                  <span className="living-site-exit rounded bg-accent-weak px-1 font-mono text-[9px] font-semibold text-accent">{activeSiteExit.currentTarget}</span>
-                </button>
-              )}
-
-              {/* 右侧副舱微徽标 */}
-              {capsuleBadges.length > 0 && !expanded && (
-                <span className="capsule-badges flex flex-none items-center gap-[6px]">
-                  {capsuleBadges.map((badge) =>
-                    badge.peripheral ? (
-                      <PeripheralBatteryChip
-                        key={badge.id}
-                        kind={badge.peripheral.kind}
-                        percent={badge.peripheral.percent}
-                        charging={badge.peripheral.charging}
-                        low={badge.peripheral.low}
-                        title={badge.title}
-                        reduced={motionReduced}
-                      />
-                    ) : (
-                      <span
-                        key={badge.id}
-                        className={[
-                          'capsule-badge',
-                          badge.tone ? `tone-${badge.tone}` : '',
-                          badge.action === 'focus-orca' || badge.action === 'pulse-badge'
-                            ? 'is-clickable'
-                            : '',
-                          badge.compactIndicator ? 'is-orca-indicator' : '',
-                          motionReduced ? 'is-reduced' : ''
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
-                        title={badge.title}
-                        aria-label={badge.ariaLabel || badge.title}
-                        onPointerDown={
-                          badge.action ? (e) => e.stopPropagation() : undefined
-                        }
-                        onClick={
-                          badge.action === 'focus-orca'
-                            ? (e) => {
-                                e.stopPropagation()
-                                onFocusOrcaFromBadge()
-                              }
-                            : badge.action === 'pulse-badge'
-                              ? (e) => {
-                                  e.stopPropagation()
-                                  onPulseBadgeAction()
-                                }
-                              : undefined
-                        }
-                      >
-                        {badge.compactIndicator ? (
-                          <>
-                            <span className="orca-indicator-core" aria-hidden="true">
-                              <Icon name={badge.icon} size={12} />
-                              <span className="orca-pulse-ring" />
-                            </span>
-                            {badge.count && badge.count > 1 && (
-                              <span className="orca-indicator-count">
-                                {badge.count > 99 ? '99+' : badge.count}
-                              </span>
-                            )}
-                          </>
+                  {/* 中区：受控裁剪的遥测微读数或空闲文案（严格限定在左区与右区之间） */}
+                  {hasCenterContent && (
+                    <span className="capsule-zone-center">
+                      <span className={labelClassName}>
+                        {hasCenterTelemetry && fittedTelemetryReadout ? (
+                          <TelemetryCapsuleReadout
+                            readout={fittedTelemetryReadout}
+                            styleMode={telemetryStyle}
+                            compact={capsuleBudget.telemetryCompact}
+                            reduced={motionReduced}
+                          />
                         ) : (
-                          <>
-                            <Icon name={badge.icon} size={11} />
-                            {badge.text}
-                          </>
+                          <span
+                            ref={bindCapsuleStatusLabelEl}
+                            className="capsule-status-text truncate text-xs font-medium text-ink"
+                          >
+                            就绪
+                          </span>
                         )}
                       </span>
-                    )
+                    </span>
+                  )}
+
+                  {/* 右区：微信/邮件/机器人微图标 + FlClash 分流胶囊 + 外设电量 + 其他徽标 */}
+                  {hasRightZone && (
+                    <span className="capsule-zone-right">
+                      {showBudgetedWechat && (
+                        <button
+                          type="button"
+                          className={`living-inline-wechat-btn${motionReduced ? ' is-reduced' : ''}`}
+                          title="微信有待关注提醒 · 点击切回微信查看"
+                          aria-label="微信有待关注提醒，点击切回微信查看"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onOpenWechat()
+                          }}
+                        >
+                          <span className="wechat-inline-core" aria-hidden="true">
+                            <Icon name="wechat" size={13} stroke={1.75} />
+                            <span className="wechat-pulse-ring" />
+                          </span>
+                        </button>
+                      )}
+
+                      {showBudgetedMail && (
+                        <button
+                          type="button"
+                          className="living-inline-mail-btn"
+                          title={ordinaryMailTooltip || '收到新邮件 · 点击标记已阅'}
+                          aria-label={ordinaryMailTooltip || '收到新邮件，点击标记已阅'}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onAcknowledgeOrdinaryMail?.()
+                          }}
+                        >
+                          <span className="mail-inline-core" aria-hidden="true">
+                            <Icon name="mail" size={13} stroke={1.75} />
+                            <span className="mail-attention-dot" />
+                          </span>
+                        </button>
+                      )}
+
+                      {showBudgetedOrcaBot && (
+                        <button
+                          type="button"
+                          className={`living-inline-orca-btn${orcaWaiting ? ' is-waiting' : ''}${
+                            orcaQuickCardOpen ? ' is-active' : ''
+                          }`}
+                          aria-expanded={Boolean(orcaQuickCardOpen)}
+                          title={
+                            orcaQuickCardOpen
+                              ? 'Orca 任务速览已展开 · 再次点击收起'
+                              : orcaWaiting
+                                ? `Orca 等你拍板 (${orcaCount || 1}) · 点击展开任务速览`
+                                : `Orca 正在后台运行 (${orcaCount || 1}) · 点击展开任务速览`
+                          }
+                          aria-label={
+                            orcaQuickCardOpen
+                              ? '收起 Orca 任务速览'
+                              : orcaWaiting
+                                ? 'Orca 等待确认，点击展开任务速览'
+                                : 'Orca 后台运行中，点击展开任务速览'
+                          }
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onOpenOrcaQuickCard()
+                          }}
+                        >
+                          <MorphIconSwap
+                            kind="bot"
+                            waiting={orcaWaiting}
+                            size={16}
+                            bare
+                            reduced={motionReduced}
+                          />
+                        </button>
+                      )}
+
+                      {showBudgetedSiteChip && activeSiteExit && (
+                        <button
+                          type="button"
+                          className={`living-site-chip inline-flex h-[18px] min-w-0 flex-initial items-center gap-1 rounded-full bg-[var(--capsule-chip-bg)] px-1.5 text-2xs text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-colors hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink${
+                            capsuleBudget.siteChipMode === 'compact'
+                              ? ' is-compact'
+                              : capsuleBudget.siteChipMode === 'target-only'
+                                ? ' is-target-only'
+                                : ''
+                          }`}
+                          title={`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onCycleSiteExit()
+                          }}
+                        >
+                          {capsuleBudget.siteChipMode !== 'target-only' && (
+                            <span className="living-site-domain min-w-0 truncate font-medium text-ink">
+                              {activeSiteExit.domain}
+                            </span>
+                          )}
+                          <span className="living-site-exit min-w-0 truncate rounded bg-accent-weak px-1 font-mono text-[9px] font-semibold text-accent">
+                            {activeSiteExit.currentTarget}
+                          </span>
+                        </button>
+                      )}
+
+                      {(visiblePeripheralBadges.length > 0 || visibleOtherBadges.length > 0) && (
+                        <span className="capsule-badges flex min-w-0 flex-none items-center gap-[5px]">
+                          {visiblePeripheralBadges.map((badge) =>
+                            badge.peripheral ? (
+                              <PeripheralBatteryChip
+                                key={badge.id}
+                                kind={badge.peripheral.kind}
+                                percent={badge.peripheral.percent}
+                                charging={badge.peripheral.charging}
+                                low={badge.peripheral.low}
+                                title={badge.title}
+                                reduced={motionReduced}
+                                compact={capsuleBudget.compactPeripheral}
+                              />
+                            ) : null
+                          )}
+                          {visibleOtherBadges.map((badge) => (
+                            <span
+                              key={badge.id}
+                              className={[
+                                'capsule-badge',
+                                badge.tone ? `tone-${badge.tone}` : '',
+                                badge.action === 'focus-orca' || badge.action === 'pulse-badge'
+                                  ? 'is-clickable'
+                                  : '',
+                                badge.compactIndicator ? 'is-orca-indicator' : '',
+                                motionReduced ? 'is-reduced' : ''
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
+                              title={badge.title}
+                              aria-label={badge.ariaLabel || badge.title}
+                              onPointerDown={
+                                badge.action ? (e) => e.stopPropagation() : undefined
+                              }
+                              onClick={
+                                badge.action === 'focus-orca'
+                                  ? (e) => {
+                                      e.stopPropagation()
+                                      onFocusOrcaFromBadge()
+                                    }
+                                  : badge.action === 'pulse-badge'
+                                    ? (e) => {
+                                        e.stopPropagation()
+                                        onPulseBadgeAction()
+                                      }
+                                    : undefined
+                              }
+                            >
+                              {badge.compactIndicator ? (
+                                <>
+                                  <span className="orca-indicator-core" aria-hidden="true">
+                                    <Icon name={badge.icon} size={12} />
+                                    <span className="orca-pulse-ring" />
+                                  </span>
+                                  {badge.count && badge.count > 1 && (
+                                    <span className="orca-indicator-count">
+                                      {badge.count > 99 ? '99+' : badge.count}
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  <Icon name={badge.icon} size={11} />
+                                  {badge.text}
+                                </>
+                              )}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className={labelClassName}>
+                  {capsuleStatus.kind === 'question' && capsuleStatus.projectName ? (
+                    <>
+                      <CapsuleMorphGlyph kind="question" reduced={motionReduced} />
+                      <span
+                        className={`capsule-prompt-dot${motionReduced ? ' is-reduced' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <strong className="capsule-project-name max-w-[120px] truncate font-semibold text-ink">
+                        {capsuleStatus.projectName}
+                      </strong>
+                      <span className="capsule-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="capsule-prompt-tail flex-none">
+                        等待回答 · {questionPromptCount}
+                      </span>
+                    </>
+                  ) : capsuleStatus.kind === 'pulse' && capsuleStatus.projectName ? (
+                    <>
+                      <CapsuleMorphGlyph
+                        kind="pulse"
+                        error={activePulseBanner?.tone === 'warning'}
+                        reduced={motionReduced}
+                      />
+                      <strong className="capsule-project-name max-w-[120px] truncate font-semibold text-ink">
+                        {capsuleStatus.projectName}
+                      </strong>
+                      <span className="capsule-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <span
+                        className={`capsule-pulse-status${
+                          activePulseBanner?.tone === 'warning' ? ' is-warn' : ''
+                        }`}
+                      >
+                        {capsuleStatus.statusLabel || '已完成'}
+                      </span>
+                      {capsuleStatus.oneLineSummary && (
+                        <>
+                          <span className="capsule-sep" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="capsule-pulse-summary min-w-0 truncate">
+                            {capsuleStatus.oneLineSummary}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {isWechatPulse ? (
+                        <span
+                          className="capsule-wechat-pulse-glyph"
+                          data-pulse-icon="wechat"
+                          aria-hidden="true"
+                        >
+                          <Icon name="wechat" size={14} stroke={1.75} />
+                        </span>
+                      ) : capsuleStatus.kind === 'feedback' &&
+                        capsuleReceipt?.kind === 'info' &&
+                        capsuleReceipt.text === capsuleStatus.text ? (
+                        <svg
+                          className={`capsule-receipt-info-svg${
+                            motionReduced ? ' is-reduced' : ''
+                          }`}
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle className="receipt-info-ring" cx="12" cy="12" r="9.2" />
+                          <path className="receipt-info-stem" d="M12 11.2 V16" />
+                          <circle cx="12" cy="8" r="1" fill="currentColor" stroke="none" />
+                        </svg>
+                      ) : capsuleStatus.kind !== 'idle' ? (
+                        <CapsuleMorphGlyph
+                          kind={capsuleStatus.kind}
+                          error={
+                            capsuleStatus.kind === 'feedback' && capsuleStatus.icon === 'info'
+                          }
+                          progress={runTaskStage === 'running' ? runProgress : null}
+                          reduced={motionReduced}
+                        />
+                      ) : null}
+
+                      {(weather || clockText) && capsuleStatus.kind === 'idle' && (
+                        <>
+                          {weather && <WeatherBadge snapshot={weather} />}
+                          {clockText && (
+                            <span className="capsule-pinned-clock tnum">{clockText}</span>
+                          )}
+                          <span className="capsule-clock-sep" aria-hidden="true" />
+                        </>
+                      )}
+
+                      <span
+                        ref={bindCapsuleStatusLabelEl}
+                        className="capsule-status-text min-w-0 truncate text-xs font-medium text-ink"
+                      >
+                        {capsuleStatus.kind === 'idle' ? '就绪' : capsuleStatus.text}
+                      </span>
+
+                      {runTaskStage === 'running' && runPercentText && (
+                        <span className="capsule-pct flex-none font-mono text-2xs font-semibold tabular-nums text-accent">
+                          {runPercentText}
+                        </span>
+                      )}
+                    </>
                   )}
                 </span>
               )}

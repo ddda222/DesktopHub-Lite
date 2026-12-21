@@ -58,11 +58,22 @@ test('filePreviewFormat: 已移除 xlsx 死代码且 sanitizeDocxHtml 采用 DOM
 })
 
 test('capsuleLockMetrics: 75%-125% 全缩放档偶像素锁宽且严格 <= 展开内壳宽', async () => {
-  const { CAPSULE_LOCK_BASE_WIDTH, capsuleExpandedInner, capsuleLockedWidth } = await loadTsModule(
-    'src/features/island/capsuleLockMetrics.ts'
-  )
+  const {
+    CAPSULE_LOCK_BASE_WIDTH,
+    CAPSULE_ZONE_GAP,
+    capsuleExpandedInner,
+    capsuleLockedWidth,
+    computeCapsuleSafeContentWidth
+  } = await loadTsModule('src/features/island/capsuleLockMetrics.ts')
   assert.equal(capsuleLockedWidth('standard', 1, 0, 1920), CAPSULE_LOCK_BASE_WIDTH)
-  assert.ok(CAPSULE_LOCK_BASE_WIDTH >= 416 && CAPSULE_LOCK_BASE_WIDTH <= 424)
+  assert.ok(
+    CAPSULE_LOCK_BASE_WIDTH >= 476 && CAPSULE_LOCK_BASE_WIDTH <= 488,
+    `锁宽基准 ${CAPSULE_LOCK_BASE_WIDTH} 应落在 476..488 区间`
+  )
+  assert.ok(CAPSULE_ZONE_GAP >= 8, '三段式分区间距必须 >= 8px')
+  assert.equal(computeCapsuleSafeContentWidth(484, 'floating'), 452)
+  assert.equal(computeCapsuleSafeContentWidth(484, 'notch'), 448)
+  assert.equal(computeCapsuleSafeContentWidth(484, 'split'), 448)
   for (const pct of [75, 85, 100, 110, 115, 120, 125]) {
     const scale = pct / 100
     const locked = capsuleLockedWidth('standard', scale, 0, 1920)
@@ -135,16 +146,25 @@ test('notificationFormat: 剥离的 Win11 通知格式化与未读逻辑可用',
 })
 
 test('telemetryReadout: 支持 hasWeather/hasMail 预留并在全缩放档稳定估算', async () => {
-  const { buildTelemetryReadout, estimateTelemetryMinWidth, computeMaxVisibleTelemetryCount } =
-    await loadTsModule('src/features/island/telemetryReadout.ts')
+  const {
+    buildTelemetryReadout,
+    estimateTelemetryMinWidth,
+    computeMaxVisibleTelemetryCount,
+    fitTelemetryReadout,
+    estimateSiteChipWidth,
+    planCollapsedCapsuleBudget
+  } = await loadTsModule('src/features/island/telemetryReadout.ts')
+  const { capsuleLockedWidth, computeCapsuleSafeContentWidth } = await loadTsModule(
+    'src/features/island/capsuleLockMetrics.ts'
+  )
   const readout = buildTelemetryReadout(
     {
       netState: 'ready',
-      downBps: 2_600_000,
+      downBps: 145_800_000,
       upBps: 120_000,
-      cpuPercent: 42,
-      gpuPercent: 55,
-      memoryPercent: 61
+      cpuPercent: 100,
+      gpuPercent: 100,
+      memoryPercent: 99
     },
     {
       telemetryMode: 'always',
@@ -173,17 +193,121 @@ test('telemetryReadout: 支持 hasWeather/hasMail 预留并在全缩放档稳定
   })
   assert.ok(withWeatherW > baseW, '开启天气后应额外预留槽宽')
   assert.ok(withWeatherMailW > withWeatherW, '开启普通邮件提醒图标后应额外预留槽宽')
-  for (const scale of [0.75, 0.85, 1, 1.1, 1.25]) {
-    const count = computeMaxVisibleTelemetryCount(readout.segments, {
-      capsuleWidth: Math.round(420 * scale),
-      variant: 'standard',
-      styleMode: 'bar',
-      hasClock: true,
-      hasWeather: true,
-      hasMail: true,
-      scale,
-      minVisible: 0
-    })
-    assert.ok(count >= 0 && count <= 4, `scale=${scale} 可见指标数应在合法区间`)
+
+  // 超长 FlClash 域名与节点名必须被硬限宽截断
+  assert.ok(
+    estimateSiteChipWidth('console.cloud.google.com', '三毛机场超长专线节点2.0', 'full') <= 132,
+    'full 分流胶囊宽度不得超过 132px'
+  )
+  assert.ok(
+    estimateSiteChipWidth('console.cloud.google.com', '三毛机场超长专线节点2.0', 'compact') <= 101,
+    'compact 分流胶囊宽度不得超过 101px'
+  )
+  assert.ok(
+    estimateSiteChipWidth('console.cloud.google.com', '三毛机场超长专线节点2.0', 'target-only') <= 60,
+    'target-only 分流胶囊宽度不得超过 60px'
+  )
+
+  // 截图同款场景（100% notch + 天气 + 时钟 + 4 项 tick 遥测 + 机器人 + 分流 + 双外设）：确定性缩减遥测项数且零碰撞
+  const shotWidth = capsuleLockedWidth('standard', 1, 0, 1920)
+  const shotPlan = planCollapsedCapsuleBudget({
+    capsuleWidth: shotWidth,
+    shape: 'notch',
+    variant: 'standard',
+    styleMode: 'tick',
+    segments: readout.segments,
+    hasWeather: true,
+    weatherText: '-12°',
+    hasClock: true,
+    hasOrcaBot: true,
+    hasSiteChip: true,
+    siteChipDomain: 'google.com',
+    siteChipTarget: '三毛机场2.0',
+    peripheralChargingFlags: [false, false]
+  })
+  assert.equal(shotPlan.safeContentWidth, computeCapsuleSafeContentWidth(shotWidth, 'notch'))
+  assert.ok(
+    shotPlan.visibleTelemetryCount >= 1 && shotPlan.visibleTelemetryCount < 4,
+    `满载 notch 截图场景应确定性缩减遥测项数（实际 ${shotPlan.visibleTelemetryCount}）`
+  )
+  assert.ok(shotPlan.totalUsedWidth <= shotPlan.safeContentWidth, '总占用不得超过安全净宽')
+  assert.ok(shotPlan.remainingGapPx >= 0, '剩余安全间隔不得为负')
+  assert.ok(shotPlan.zoneGap >= 8, '分区间距不得小于 8px')
+
+  // fitTelemetryReadout 在 capsuleWidth >= 120 且空间不足时必须真正裁剪（移除旧绕过漏洞）
+  const fitted = fitTelemetryReadout(readout, {
+    capsuleWidth: shotWidth,
+    shape: 'notch',
+    variant: 'standard',
+    styleMode: 'tick',
+    hasWeather: true,
+    weatherText: '-12°',
+    hasClock: true,
+    hasOrcaBot: true,
+    hasSiteChip: true,
+    siteChipDomain: 'google.com',
+    siteChipTarget: '三毛机场2.0',
+    peripheralChargingFlags: [false, false]
+  })
+  assert.ok(fitted && fitted.segments.length < 4 && fitted.segments.length === shotPlan.visibleTelemetryCount)
+
+  // 极限满载矩阵：75%/85%/100%/110%/125% × notch/floating/split × pulse/tick/bar × 2~3 个外设（含充电态）
+  for (const pct of [75, 85, 100, 110, 125]) {
+    const scale = pct / 100
+    const locked = capsuleLockedWidth('standard', scale, 0, 1920)
+    for (const shape of ['notch', 'floating', 'split']) {
+      for (const styleMode of ['pulse', 'tick', 'bar']) {
+        for (const peripheralChargingFlags of [
+          [false, true],
+          [true, false, true]
+        ]) {
+          const plan = planCollapsedCapsuleBudget({
+            capsuleWidth: locked,
+            shape,
+            variant: 'standard',
+            styleMode,
+            segments: readout.segments,
+            hasWeather: true,
+            weatherText: '-12°',
+            hasClock: true,
+            hasWechat: true,
+            hasMail: true,
+            hasOrcaBot: true,
+            hasSiteChip: true,
+            siteChipDomain: 'console.cloud.google.com',
+            siteChipTarget: '三毛机场超长专线节点2.0',
+            peripheralChargingFlags
+          })
+          assert.equal(
+            plan.safeContentWidth,
+            computeCapsuleSafeContentWidth(locked, shape),
+            `${pct}%/${shape} 安全净宽计算需与 capsuleLockMetrics 一致`
+          )
+          assert.ok(
+            plan.totalUsedWidth <= plan.safeContentWidth,
+            `${pct}%/${shape}/${styleMode}/${peripheralChargingFlags.length}外设 总宽 ${plan.totalUsedWidth} 超过安全净宽 ${plan.safeContentWidth}`
+          )
+          assert.ok(plan.remainingGapPx >= 0, `${pct}%/${shape}/${styleMode} 剩余间隙不得为负`)
+          assert.ok(plan.zoneGap >= 8, `${pct}%/${shape}/${styleMode} 分区间距必须 >= 8px`)
+          const count = computeMaxVisibleTelemetryCount(readout.segments, {
+            capsuleWidth: locked,
+            shape,
+            variant: 'standard',
+            styleMode,
+            hasWeather: true,
+            weatherText: '-12°',
+            hasClock: true,
+            hasWechat: true,
+            hasMail: true,
+            hasOrcaBot: true,
+            hasSiteChip: true,
+            siteChipDomain: 'console.cloud.google.com',
+            siteChipTarget: '三毛机场超长专线节点2.0',
+            peripheralChargingFlags
+          })
+          assert.equal(count, plan.visibleTelemetryCount)
+        }
+      }
+    }
   }
 })
