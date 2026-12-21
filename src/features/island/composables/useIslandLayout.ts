@@ -19,7 +19,11 @@ import { useHubStore } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
 import { estimateCapsuleBadgeWidth } from '../capsuleLayoutRules'
 import { computeModeNavBudget } from '../modeNavBudget'
-import { DESK_EXPANDED_BASE_WIDTH, capsuleLockedWidth } from '../capsuleLockMetrics'
+import {
+  capsuleExpandedWidth,
+  capsuleLockedWidth,
+  type CapsuleLockConfig
+} from '../capsuleLockMetrics'
 import { computeAsymmetricCenterCompensation, selectShellTransition } from '../motionEnvelope'
 import { type NotificationPulseItem } from '../notificationPulse'
 import {
@@ -205,6 +209,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       islandShape: s.ui.islandShape,
       islandAnchor: s.ui.islandAnchor,
       detailId: s.ui.detailId,
+      wechatEnabled: s.ui.wechatEnabled,
       wechatAttention: s.ui.wechatAttention
     }))
   )
@@ -315,10 +320,44 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const scale = appearance.scale / 100
 
-  const expandedWidth = useMemo(() => {
-    const maxAvail = Math.max(280, Math.floor((options.availableWidth - 24) / 2) * 2)
-    return Math.max(280, Math.min(roundEvenPx(DESK_EXPANDED_BASE_WIDTH * scale), maxAvail))
-  }, [options.availableWidth, scale])
+  // 静态模块锁宽配置：只读取用户启用开关，绝不依赖实时遥测数值、域名或提醒显隐，确保全状态 0px 横向抖动
+  const capsuleLockConfig = useMemo<CapsuleLockConfig>(
+    () => ({
+      shape: islandShape,
+      hasWeather: appearance.showWeather !== false,
+      hasClock: true,
+      telemetryEnabled: options.telemetryPrefs.telemetryMode !== 'off',
+      telemetryNet: options.telemetryPrefs.telemetryNet,
+      telemetryCpu: options.telemetryPrefs.telemetryCpu,
+      telemetryGpu: options.telemetryPrefs.telemetryGpu,
+      telemetryMemory: options.telemetryPrefs.telemetryMemory,
+      telemetryStyle: options.telemetryStyle,
+      reserveSiteChip: appearance.livingMotion !== false,
+      reserveOrcaBot: appearance.livingMotion !== false,
+      reserveWechat: Boolean(ui.wechatEnabled),
+      reserveMail: true,
+      peripheralSlotCount: appearance.telemetryPeripherals !== false ? 2 : 0
+    }),
+    [
+      islandShape,
+      appearance.showWeather,
+      appearance.livingMotion,
+      appearance.telemetryPeripherals,
+      options.telemetryPrefs,
+      options.telemetryStyle,
+      ui.wechatEnabled
+    ]
+  )
+
+  const collapsedLockedWidth = useMemo(
+    () => capsuleLockedWidth(variant, scale, 0, options.availableWidth, capsuleLockConfig),
+    [variant, scale, options.availableWidth, capsuleLockConfig]
+  )
+
+  const expandedWidth = useMemo(
+    () => capsuleExpandedWidth(scale, options.availableWidth, collapsedLockedWidth),
+    [options.availableWidth, scale, collapsedLockedWidth]
+  )
 
   const tuckedWidth = useMemo(() => {
     const base = tuckedBaseWidths[variant]
@@ -405,7 +444,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const quickCardFloor = options.orcaQuickCardOpen ? Math.round(358 * scale) : 0
     const menuFloor = Math.max(quickCardFloor, ctxMenuFloor)
 
-    return capsuleLockedWidth(variant, scale, menuFloor, options.availableWidth)
+    return capsuleLockedWidth(variant, scale, menuFloor, options.availableWidth, capsuleLockConfig)
   }, [
     expandedWidth,
     options.expanded,
@@ -415,7 +454,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     options.orcaQuickCardOpen,
     scale,
     variant,
-    options.availableWidth
+    options.availableWidth,
+    capsuleLockConfig
   ])
 
   const maxExpandedHeight = Math.max(
@@ -753,6 +793,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--expanded-body-height': `${Math.max(200, Math.min(rawExpandedHeight, maxExpandedHeight) - 48)}px`,
       '--capsule-scale': `${scale}`,
       '--capsule-height': `${compactHeights[variant] * scale}px`,
+      '--capsule-logical-height': `${compactHeights[variant]}px`,
       '--ear-left': `${topEarMetrics.earLeft}px`,
       '--ear-right': `${topEarMetrics.earRight}px`,
       '--wing-pad-left': `${wingCompensation.padLeftPx}px`,

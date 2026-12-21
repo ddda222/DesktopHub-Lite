@@ -2,8 +2,8 @@
  * 灵动岛日常生命感（Living Motion）纯状态仲裁、优先级裁决与复制宽度锁定模块。
  *
  * 设计要点：
- * - 统一仲裁收起态四维日常体验（胶囊内紧凑声波小图标 / 胶囊内 Orca 眨眼机器人与秒表 / 原地瞬态微回执 / 底缘余光）；
- * - 不再分裂外置左右小圆球，所有微信号克制收拢于主胶囊内部，视觉干净稳定；
+ * - 统一仲裁收起态日常体验（胶囊内 Orca 眨眼机器人 / 原地瞬态微回执 / 浏览器分流出口）；
+ * - 已彻底移除收起态音乐播放声波图标，为全量常驻信息释放左侧空间；
  * - 复制回执（`copy`）携带触发瞬间锁定的胶囊宽度 `lockedWidth`，保证 Ctrl+C 回执不撑宽也不骤缩胶囊；
  * - 瞬态回执激活期间自动暂隐底缘余光，彻底杜绝冷暖混色冲突；
  * - 全部纯函数，供 Node 单元测试直接覆盖边界条件。
@@ -47,7 +47,6 @@ export interface ResolveLivingStateInput {
   /** 是否有进行中的打包/翻译/拖入处理等高优工作任务（高优主角期间严格互斥让位） */
   hasWorkingTask?: boolean
   livingReceipt: LivingReceipt | null
-  audioPlaying: boolean
   orcaStatus: OrcaStatusSnapshot | null
   pendingPromptCount: number
   downBps: number
@@ -59,8 +58,6 @@ export interface ResolvedLivingState {
   orcaWaiting: boolean
   orcaCount: number
   hasAnyReceipt: boolean
-  /** 收起态主胶囊内部紧凑 4 柱动态声波图标（播放音频时显现，停播 2.5s 后淡出收回） */
-  showInlineAudioEqualizer: boolean
   /** 收起态主胶囊内部紧凑眨眼 Orca 机器人小图标（绝不替换/遮挡原有 CPU/GPU/内存遥测，点击展开速览微卡） */
   showInlineOrcaBot: boolean
   /** 浏览器前台重点站点出口轻标签 */
@@ -126,7 +123,6 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     !input.showQuickOcr &&
     !input.showQuickCode
 
-  const showInlineAudioEqualizer = canShowInlineLiving && input.audioPlaying
   const showInlineOrcaBot = canShowInlineLiving && orca.busy
   const showSiteExitChip = canShowInlineLiving && Boolean(input.activeSiteExit?.domain)
 
@@ -138,7 +134,6 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     orcaWaiting: orca.waiting,
     orcaCount: orca.count,
     hasAnyReceipt,
-    showInlineAudioEqualizer,
     showInlineOrcaBot,
     showSiteExitChip,
     rimGlowMode

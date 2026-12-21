@@ -263,13 +263,41 @@ export function buildTelemetryReadout(
 export type TelemetryShellShape = 'floating' | 'notch' | 'split'
 export type SiteChipMode = 'full' | 'compact' | 'target-only' | 'hidden'
 
-/** 与 capsuleLockMetrics.ts 同源的安全区常量（保持本文件零运行时跨模块 import，供单测直接加载）。 */
+/** 与 capsuleLockMetrics.ts 同源的刚性像素度量表（保持本文件零运行时跨模块 import，供单测直接加载）。 */
 const CAPSULE_ZONE_GAP_PX = 8
 const CAPSULE_FLOATING_INSET_PX = 32
 const CAPSULE_NOTCH_INSET_PX = 36
-const CAPSULE_RIGHT_ITEM_GAP_PX = 5
-const CAPSULE_LEFT_ITEM_GAP_PX = 6
-const CAPSULE_CLOCK_SEP_PX = 7 // 1px 竖线 + 6px 间距
+const CAPSULE_LEFT_ITEM_GAP_PX = 4
+const CAPSULE_CLOCK_SEP_PX = 5 // 4px 间距 + 1px 竖线
+const CAPSULE_WEATHER_WIDTH_PX = 38
+const CAPSULE_CLOCK_WIDTH_PX = 32
+const CAPSULE_TELEMETRY_SEG_GAP_PX = 5
+const CAPSULE_NET_SLOT_PX = 53
+const CAPSULE_NET_VERBOSE_SLOT_PX = 76
+const CAPSULE_PERCENT_SLOT_BASE = {
+  cpu: 44,
+  gpu: 45,
+  memory: 46
+} as const
+const CAPSULE_GRAPHIC_EXTRA: Readonly<Record<TelemetryStyle, number>> = {
+  text: 0,
+  dots: 12,
+  ring: 12,
+  pulse: 12,
+  bar: 16,
+  gauge: 18,
+  wave: 20,
+  tick: 26
+}
+const CAPSULE_SITE_CHIP_WIDTH_PX = 100
+const CAPSULE_WECHAT_ICON_PX = 16
+const CAPSULE_MAIL_ICON_PX = 16
+const CAPSULE_ORCA_ICON_PX = 18
+const CAPSULE_STATUS_ICON_GAP_PX = 3
+const CAPSULE_RIGHT_ITEM_GAP_PX = 4
+const CAPSULE_PERIPH_ITEM_PX = 43
+const CAPSULE_PERIPH_STRIP_PAD_X2_PX = 10
+const CAPSULE_PERIPH_DIVIDER_PX = 6
 const CAPSULE_SUBPIXEL_GUARD_PX = 4
 
 function resolveSafeContentWidth(
@@ -289,40 +317,49 @@ function variantLeftBadgeWidth(variant: string, gap: number): number {
   return 0
 }
 
-/** 估算天气徽标真实宽度（13px 图标 + 3px 间距 + 温度等宽文本，未传文本时保守覆盖 -12°）。 */
-export function estimateWeatherBadgeWidth(weatherText?: string): number {
-  if (typeof weatherText === 'string' && weatherText.trim().length > 0) {
-    const clean = weatherText.trim()
-    return 13 + 3 + Math.max(24, Math.ceil(clean.length * 7.4))
+/** 获取单个遥测项的刚性固定槽宽（与 capsuleLockMetrics.ts 与 TelemetryCapsuleReadout.tsx 严格一致）。 */
+export function getTelemetrySegmentSlotWidth(
+  metric: 'net' | 'cpu' | 'gpu' | 'memory',
+  styleMode: TelemetryStyle = 'bar',
+  verboseNet = false
+): number {
+  if (metric === 'net') {
+    return verboseNet ? CAPSULE_NET_VERBOSE_SLOT_PX : CAPSULE_NET_SLOT_PX
   }
-  return 48
+  const base = CAPSULE_PERCENT_SLOT_BASE[metric]
+  const extra = CAPSULE_GRAPHIC_EXTRA[styleMode] ?? CAPSULE_GRAPHIC_EXTRA.bar
+  return base + extra
 }
 
-/** 估算 FlClash 分流胶囊在给定限宽模式下的真实渲染宽度（严格受硬上限约束）。 */
+/** 估算天气徽标固定刚性宽度（CSS px，不随温度位数波动，确保 0px 横向抖动）。 */
+export function estimateWeatherBadgeWidth(_weatherText?: string): number {
+  return CAPSULE_WEATHER_WIDTH_PX
+}
+
+/** 估算 FlClash 分流胶囊的固定刚性槽宽（无论域名/节点多长，展示时始终锁死 100px 零抖动）。 */
 export function estimateSiteChipWidth(
-  domain: string,
-  target: string,
+  _domain: string,
+  _target: string,
   mode: SiteChipMode
 ): number {
   if (mode === 'hidden') return 0
-  if (mode === 'target-only') {
-    const exitW = Math.min(44, estimateTextPx(target, 1, 6.0, 10.0)) + 6
-    return Math.min(60, Math.ceil(10 + exitW))
-  }
-  if (mode === 'compact') {
-    const domW = Math.min(46, estimateTextPx(domain, 1, 6.2, 10.4))
-    const exitW = Math.min(36, estimateTextPx(target, 1, 6.0, 10.0)) + 6
-    return Math.min(101, Math.ceil(10 + 3 + domW + exitW))
-  }
-  const domW = Math.min(64, estimateTextPx(domain, 1, 6.4, 10.6))
-  const exitW = Math.min(44, estimateTextPx(target, 1, 6.2, 10.2)) + 8
-  return Math.min(132, Math.ceil(12 + 4 + domW + exitW))
+  return CAPSULE_SITE_CHIP_WIDTH_PX
 }
 
-/** 估算单个外设电量胶囊的真实渲染宽度（常规 64/75px，紧凑 56/66px）。 */
-export function estimatePeripheralChipWidth(charging: boolean, compact = false): number {
-  if (compact) return charging ? 66 : 56
-  return charging ? 75 : 64
+/** 估算合并后的统一外设电量条宽度（单个 53px，双外设 102px，三外设 151px）。 */
+export function estimatePeripheralStripWidth(count: number): number {
+  const safe = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0))
+  if (safe === 0) return 0
+  return (
+    CAPSULE_PERIPH_STRIP_PAD_X2_PX +
+    safe * CAPSULE_PERIPH_ITEM_PX +
+    (safe - 1) * CAPSULE_PERIPH_DIVIDER_PX
+  )
+}
+
+/** 估算单个外设在统一电量条内的槽宽（保留兼容导出，充电与非充电等宽 43px 零抖动）。 */
+export function estimatePeripheralChipWidth(_charging: boolean, _compact = false): number {
+  return CAPSULE_PERIPH_ITEM_PX
 }
 
 export interface TelemetryFitInput {
@@ -385,7 +422,7 @@ function estimateTextPx(text: string, charFactor: number, asciiPx: number, cjkPx
   return w * charFactor
 }
 
-/** 估算单条遥测指标在收起胶囊中的完整渲染宽度（CSS px，对齐真实样式表）。 */
+/** 估算单条遥测指标在收起胶囊中的刚性固定槽宽（CSS px，对齐 TelemetryCapsuleReadout.tsx）。 */
 export function estimateTelemetrySegmentWidth(
   seg: TelemetrySegment,
   options: {
@@ -394,66 +431,24 @@ export function estimateTelemetrySegmentWidth(
     compactBarHidden?: boolean
     compactFit?: boolean
     dense?: boolean
+    verboseNet?: boolean
   } = {}
 ): number {
-  const variant = options.variant ?? 'standard'
   const styleMode = options.styleMode ?? 'bar'
-  const compactBarHidden = Boolean(options.compactBarHidden)
-  const compactFit = Boolean(options.compactFit)
-  const dense = Boolean(options.dense)
-  const isWide = WIDE_FONT_VARIANTS.has(variant)
-  const charFactor = variant === 'pixel' ? 1.18 : isWide ? 1.12 : 1.0
-  const innerGap = compactFit ? 2.5 : dense ? 3.5 : 5
-
   if (seg.metric === 'net' || (!seg.metric && (seg.prefix === '↓' || seg.prefix === '↑'))) {
-    const arrowPx = 11
-    const rawValPx = estimateTextPx(seg.value, charFactor, compactFit ? 6.6 : 7.3, 10.5)
-    const minValPx = compactFit ? 44 : 49
-    return Math.ceil(arrowPx + innerGap + Math.max(minValPx, rawValPx) + 2)
+    return getTelemetrySegmentSlotWidth('net', styleMode, Boolean(options.verboseNet))
   }
-
-  const prePx =
-    seg.metric === 'cpu' || seg.metric === 'gpu' || seg.metric === 'memory'
-      ? (compactFit ? 20 : dense ? 22 : 24) * charFactor
-      : estimateTextPx(seg.prefix, charFactor, compactFit ? 5.8 : dense ? 6.2 : 6.8, 10.2)
-
-  let graphicPx = 0
-  if (seg.metric) {
-    switch (styleMode) {
-      case 'bar':
-        graphicPx = compactBarHidden ? 0 : compactFit ? 14 : dense ? 18 : 24
-        break
-      case 'ring':
-      case 'dots':
-        graphicPx = 13
-        break
-      case 'pulse':
-        graphicPx = 15
-        break
-      case 'gauge':
-        graphicPx = 20
-        break
-      case 'wave':
-        graphicPx = 22
-        break
-      case 'tick':
-        graphicPx = 34
-        break
-      case 'text':
-      default:
-        graphicPx = 0
-        break
-    }
+  if (seg.metric === 'cpu' || seg.metric === 'gpu' || seg.metric === 'memory') {
+    return getTelemetrySegmentSlotWidth(seg.metric, styleMode, false)
   }
-
-  const rawPctPx = estimateTextPx(seg.value, charFactor, compactFit ? 6.6 : 7.2, 10.2)
-  const minPctPx = (compactFit ? 27 : 31) * charFactor
-  const valPx = Math.max(minPctPx, rawPctPx)
-  const innerGaps = (graphicPx > 0 ? 2 : 1) * innerGap
-  return Math.ceil(prePx + valPx + graphicPx + innerGaps + 2)
+  return Math.ceil(
+    estimateTextPx(seg.prefix, 1, 5.8, 10) +
+      estimateTextPx(seg.value, 1, 6.2, 10) +
+      6
+  )
 }
 
-/** 估算前 `count` 项遥测并排显示时的总渲染宽度（含项间间距）。 */
+/** 估算前 `count` 项遥测并排显示时的总渲染宽度（含固定 5px 项间间距）。 */
 export function measureTelemetryRowWidth(
   segments: readonly TelemetrySegment[],
   count: number,
@@ -467,12 +462,11 @@ export function measureTelemetryRowWidth(
 ): number {
   const safeCount = Math.max(0, Math.min(segments.length, Math.floor(count)))
   if (safeCount === 0) return 0
-  const dense = Boolean(options.dense || safeCount >= 4)
-  const segGap = options.compactFit ? 5 : dense ? 7 : 10
+  const verboseNet = segments.length === 1 && segments[0]?.metric === 'net'
   let total = 0
   for (let i = 0; i < safeCount; i++) {
-    total += estimateTelemetrySegmentWidth(segments[i], { ...options, dense })
-    if (i > 0) total += segGap
+    total += estimateTelemetrySegmentWidth(segments[i], { ...options, verboseNet })
+    if (i > 0) total += CAPSULE_TELEMETRY_SEG_GAP_PX
   }
   return Math.ceil(total)
 }
@@ -558,19 +552,24 @@ function measureRightZoneWidth(
   candidate: Omit<RightCandidate, 'tierGroup' | 'rightWidth'>,
   siteDomain: string,
   siteTarget: string,
-  periphFlags: readonly boolean[],
+  _periphFlags: readonly boolean[],
   otherWidths: readonly number[]
 ): number {
+  const statusIcons: number[] = []
+  if (candidate.showWechat) statusIcons.push(CAPSULE_WECHAT_ICON_PX)
+  if (candidate.showMail) statusIcons.push(CAPSULE_MAIL_ICON_PX)
+  if (candidate.showOrcaBot) statusIcons.push(CAPSULE_ORCA_ICON_PX)
+  const statusW = statusIcons.length
+    ? statusIcons.reduce((acc, w) => acc + w, 0) + (statusIcons.length - 1) * CAPSULE_STATUS_ICON_GAP_PX
+    : 0
+
   const parts: number[] = []
-  if (candidate.showWechat) parts.push(22)
-  if (candidate.showMail) parts.push(22)
-  if (candidate.showOrcaBot) parts.push(24)
+  if (statusW > 0) parts.push(statusW)
   if (candidate.siteChipMode !== 'hidden') {
     parts.push(estimateSiteChipWidth(siteDomain, siteTarget, candidate.siteChipMode))
   }
-  for (let i = 0; i < candidate.visiblePeripheralCount; i++) {
-    parts.push(estimatePeripheralChipWidth(Boolean(periphFlags[i]), candidate.compactPeripheral))
-  }
+  const periphW = estimatePeripheralStripWidth(candidate.visiblePeripheralCount)
+  if (periphW > 0) parts.push(periphW)
   for (let i = 0; i < candidate.visibleOtherBadgeCount; i++) {
     parts.push(Math.max(18, Math.ceil(otherWidths[i] ?? 38)))
   }
@@ -580,9 +579,9 @@ function measureRightZoneWidth(
 
 /**
  * 三段式收起态统一宽度预算仲裁（纯函数）：
- * - 按真实 CSS 像素扣减耳翼、安全内边距、左侧（声波+天气+时钟+竖线）、右侧（提醒图标+分流胶囊+外设电量+其他徽标）与区间间距；
- * - 优先保住高优提醒图标与全部外设，必要时把 FlClash 分流胶囊降级为 compact / target-only，并确定性减少可见遥测项数；
- * - 保证 `totalUsedWidth <= safeContentWidth`、`remainingGapPx >= 0`、`zoneGap >= 8`。
+ * - 已彻底移除收起态音乐播放声波图标预留（`hasEq` 占宽恒为 0）；
+ * - 常规配置下锁宽公式已按全部已启用模块刚性宽求和，100% 保留全部遥测项、FlClash、外设与状态图标；
+ * - 仅在外部强制传入极窄宽度的防御性场景下才执行退避裁剪，绝不出现负余量或碰撞溢出。
  */
 export function planCollapsedCapsuleBudget(
   input: CollapsedCapsuleBudgetInput
@@ -592,16 +591,15 @@ export function planCollapsedCapsuleBudget(
   const styleMode = input.styleMode ?? 'bar'
   const compactBarHidden = Boolean(input.compactBarHidden)
   const segments = input.segments ?? []
-  const isWide = WIDE_FONT_VARIANTS.has(variant)
 
   const safeContentWidth = resolveSafeContentWidth(input.capsuleWidth, shape)
   const logoWidth = variantLeftBadgeWidth(variant, CAPSULE_LEFT_ITEM_GAP_PX)
   const usableWidth = Math.max(0, safeContentWidth - logoWidth - CAPSULE_SUBPIXEL_GUARD_PX)
 
+  // 左区仅保留天气与时钟，不再为收起态音乐播放声波预留宽度
   const leftParts: number[] = []
-  if (input.hasEq) leftParts.push(22)
   if (input.hasWeather) leftParts.push(estimateWeatherBadgeWidth(input.weatherText))
-  if (input.hasClock) leftParts.push(isWide ? 44 : 40)
+  if (input.hasClock) leftParts.push(CAPSULE_CLOCK_WIDTH_PX)
   const leftBaseWidth = leftParts.length
     ? leftParts.reduce((acc, w) => acc + w, 0) + (leftParts.length - 1) * CAPSULE_LEFT_ITEM_GAP_PX
     : 0
@@ -791,15 +789,17 @@ export function planCollapsedCapsuleBudget(
     }
     chosen = { cand: emptyRight, visibleTelemetryCount: 0, telemetryCompact: false, centerWidth: 0 }
   } else if (segments.length > 0) {
-    const preserveWithTelemetry = feasible.find(
-      (entry) => entry.cand.tierGroup === 'preserve-periph' && entry.visibleTelemetryCount >= 1
-    )
-    if (preserveWithTelemetry) {
-      chosen = preserveWithTelemetry
-    } else {
-      const anyWithTelemetry = feasible.find((entry) => entry.visibleTelemetryCount >= 1)
-      if (anyWithTelemetry) chosen = anyWithTelemetry
+    // 在“完整保留外设”的梯队内优先让可见遥测项数最多（同项数时保留更靠前、更少降级的候选）；
+    // 仅当保留外设时一项遥测都放不下，才回退到降级梯队中可见项数最多的候选。
+    const pickBest = (group: RightCandidate['tierGroup']) => {
+      let best: (typeof feasible)[number] | undefined
+      for (const entry of feasible) {
+        if (entry.cand.tierGroup !== group || entry.visibleTelemetryCount < 1) continue
+        if (!best || entry.visibleTelemetryCount > best.visibleTelemetryCount) best = entry
+      }
+      return best
     }
+    chosen = pickBest('preserve-periph') ?? pickBest('degraded') ?? chosen
   }
 
   const hasLeft = leftBaseWidth > 0
@@ -910,14 +910,12 @@ export function estimateTelemetryMinWidth(
   if (!readout || !readout.segments.length) return 0
   const shape = options.shape ?? 'floating'
   const variant = options.variant ?? 'standard'
-  const isWide = WIDE_FONT_VARIANTS.has(variant)
   const inset = shape === 'floating' ? CAPSULE_FLOATING_INSET_PX : CAPSULE_NOTCH_INSET_PX
   const logoW = variantLeftBadgeWidth(variant, CAPSULE_LEFT_ITEM_GAP_PX)
 
   const leftParts: number[] = []
-  if (options.hasEq) leftParts.push(22)
   if (options.hasWeather) leftParts.push(estimateWeatherBadgeWidth(options.weatherText))
-  if (options.hasClock) leftParts.push(isWide ? 44 : 40)
+  if (options.hasClock) leftParts.push(CAPSULE_CLOCK_WIDTH_PX)
   const leftBase = leftParts.length
     ? leftParts.reduce((acc, w) => acc + w, 0) + (leftParts.length - 1) * CAPSULE_LEFT_ITEM_GAP_PX
     : 0

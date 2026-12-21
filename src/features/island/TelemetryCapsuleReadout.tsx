@@ -1,7 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { gsap } from '@/lib/gsapMotion'
-import type { TelemetryReadout, TelemetryStyle } from './telemetryReadout'
+import {
+  getTelemetrySegmentSlotWidth,
+  type TelemetryReadout,
+  type TelemetryStyle
+} from './telemetryReadout'
 import './styles/island-subcomponents.css'
 
 type PercentMetric = 'cpu' | 'gpu' | 'memory'
@@ -11,7 +15,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 5
 const GAUGE_RADIUS = 8
 const GAUGE_CIRCUMFERENCE = Math.PI * GAUGE_RADIUS
 const WAVE_SAMPLES = 12
-const WAVE_WIDTH = 22
+const WAVE_WIDTH = 18
 const WAVE_TOP = 2
 const WAVE_BOTTOM = 9
 const WAVE_X0 = 1
@@ -23,7 +27,7 @@ export interface TelemetryCapsuleReadoutProps {
   readout: TelemetryReadout
   styleMode: TelemetryStyle
   reduced?: boolean
-  /** 预算器主动开启紧凑排布以保留更多遥测指标。 */
+  /** 兼容保留字段（全量刚性槽宽模式下不再触发压缩或裁项）。 */
   compact?: boolean
 }
 
@@ -82,20 +86,15 @@ function pulseTempoClass(percent: number | null | undefined): string {
 
 /**
  * 灵动岛胶囊微读数渲染组件：支持网络速率与 CPU/GPU/内存占用的多样式可视化，
- * 数值仅在离散整数变动时更新状态，图形过渡与脉冲呼吸交由 GPU CSS 动画/过渡驱动，消除静息 180Hz 主线程 DOM 抖动。
+ * 每项采用刚性固定外槽宽 + 内部紧密左贴布局：
+ * - 彻底移除旧版 DOM 自动裁项逻辑，任何已启用指标（如 RAM）均 100% 展示；
+ * - 数值从 5% 跳到 100% 或 2K/s 跳到 145M/s 时，右侧各模块起点坐标 0px 抖动。
  */
 export default function TelemetryCapsuleReadout({
   readout,
   styleMode,
-  reduced = false,
-  compact = false
+  reduced = false
 }: TelemetryCapsuleReadoutProps) {
-  const rootRef = useRef<HTMLSpanElement | null>(null)
-  const [domVisibleCap, setDomVisibleCap] = useState<number | null>(null)
-  const [compactFit, setCompactFit] = useState(false)
-  const fitRafRef = useRef(0)
-  const lastLabelWidthRef = useRef(0)
-
   const waveGroupRefs = useRef(new Map<PercentMetric, SVGGElement>())
   const waveTweensRef = useRef(new Map<PercentMetric, gsap.core.Tween>())
   const waveRafRefs = useRef(new Map<PercentMetric, number>())
@@ -123,82 +122,9 @@ export default function TelemetryCapsuleReadout({
     memory: Array<number>(WAVE_SAMPLES).fill(clampPercent(memoryTarget))
   }))
 
-  const visibleSegments = useMemo(() => {
-    const list = readout.segments
-    if (domVisibleCap === null || domVisibleCap >= list.length) return list
-    return list.slice(0, Math.max(0, domVisibleCap))
-  }, [readout.segments, domVisibleCap])
-
-  const scheduleDomFit = useCallback((reset = false) => {
-    if (reset) {
-      setDomVisibleCap(null)
-      setCompactFit(false)
-    }
-    if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return
-    if (fitRafRef.current) cancelAnimationFrame(fitRafRef.current)
-    fitRafRef.current = requestAnimationFrame(() => {
-      fitRafRef.current = 0
-      const wrap = rootRef.current
-      const container = (wrap?.closest('.capsule-zone-center') ?? wrap?.closest('.capsule-label')) as HTMLElement | null
-      if (!wrap || !container) return
-      const lr = container.getBoundingClientRect()
-      if (lr.width < 12) return
-      const segs = Array.from(wrap.querySelectorAll<HTMLElement>('.tel-seg'))
-      if (!segs.length) return
-      const containerStyle = getComputedStyle(container)
-      const padRight = parseFloat(containerStyle.paddingRight) || 0
-      const borderRight = parseFloat(containerStyle.borderRightWidth) || 0
-      const limitRight = lr.right - padRight - borderRight + 0.5
-      let overflowing = false
-      let fitCount = segs.length
-      for (let i = 0; i < segs.length; i++) {
-        if (segs[i].getBoundingClientRect().right > limitRight) {
-          overflowing = true
-          fitCount = i
-          break
-        }
-      }
-      if (overflowing) {
-        // 先启用紧凑样式尝试完整保留更多指标；若紧凑态仍越界则立即按实测整项裁剪，绝不穿模撞图标
-        if (!wrap.classList.contains('is-compact-fit')) {
-          setCompactFit(true)
-          return
-        }
-        if (fitCount < segs.length) {
-          setDomVisibleCap(fitCount)
-        }
-      } else if (reset) {
-        setDomVisibleCap(null)
-      }
-    })
-  }, [])
-
-  // 挂载与父级中区/标签容器宽度变化监听
-  useEffect(() => {
-    scheduleDomFit(true)
-    const container = (rootRef.current?.closest('.capsule-zone-center') ??
-      rootRef.current?.closest('.capsule-label')) as HTMLElement | null
-    if (!container || typeof ResizeObserver === 'undefined') return
-    lastLabelWidthRef.current = Math.round(container.getBoundingClientRect().width)
-    const ro = new ResizeObserver(() => {
-      const nextW = Math.round(container.getBoundingClientRect().width)
-      if (Math.abs(nextW - lastLabelWidthRef.current) >= 2) {
-        const grew = nextW > lastLabelWidthRef.current
-        lastLabelWidthRef.current = nextW
-        scheduleDomFit(grew)
-      }
-    })
-    ro.observe(container)
-    return () => ro.disconnect()
-  }, [scheduleDomFit])
-
-  // 仅在段数或显示样式变化时重新探测宽度溢出，避免每秒网速微变触发强制回流
-  const segsSignature = `${readout.segments.length}:${readout.segments.map((s) => s.metric ?? 'net').join('|')}`
-
-  useEffect(() => {
-    setDomVisibleCap(null)
-    scheduleDomFit(false)
-  }, [segsSignature, styleMode, compact, scheduleDomFit])
+  // 始终全量渲染所有已启用遥测项，严禁再静默吞掉 RAM 等指标
+  const visibleSegments = readout.segments
+  const verboseNet = visibleSegments.length === 1 && visibleSegments[0]?.metric === 'net'
 
   const setWaveRef = useCallback((metric: PercentMetric, el: SVGGElement | null) => {
     if (el) {
@@ -272,8 +198,6 @@ export default function TelemetryCapsuleReadout({
     const waveTweens = waveTweensRef.current
     const waveRafs = waveRafRefs.current
     return () => {
-      if (fitRafRef.current) cancelAnimationFrame(fitRafRef.current)
-      fitRafRef.current = 0
       for (const metric of PERCENT_METRICS) {
         const rafId = waveRafs.get(metric)
         if (rafId) cancelAnimationFrame(rafId)
@@ -329,15 +253,12 @@ export default function TelemetryCapsuleReadout({
   }
 
   function tickCursorPos(metric: PercentMetric): number {
-    return gaugeRatio(metricDisplayValue(metric)) * 18
+    return gaugeRatio(metricDisplayValue(metric)) * 22
   }
 
-  const isCompactFit = compact || compactFit
   const wrapClasses = [
-    'telemetry-readout-wrap inline-flex min-w-0 items-center gap-[10px] whitespace-nowrap font-mono text-[12px] leading-none text-ink',
+    'telemetry-readout-wrap inline-flex min-w-0 items-center gap-[5px] whitespace-nowrap font-mono text-[11px] leading-none text-ink',
     `style-${styleMode}`,
-    visibleSegments.length >= 4 ? 'is-dense' : '',
-    isCompactFit ? 'is-compact-fit' : '',
     reduced ? 'is-reduced' : '',
     visibleSegments.length === 0 ? 'is-empty' : ''
   ]
@@ -345,13 +266,16 @@ export default function TelemetryCapsuleReadout({
     .join(' ')
 
   return (
-    <span ref={rootRef} className={wrapClasses}>
+    <span className={wrapClasses}>
       {visibleSegments.map((seg, idx) => {
         const isPercentMetric =
           seg.metric === 'cpu' || seg.metric === 'gpu' || seg.metric === 'memory'
         const isNetMetric = seg.metric === 'net'
+        const slotWidth = seg.metric
+          ? getTelemetrySegmentSlotWidth(seg.metric, styleMode, verboseNet && isNetMetric)
+          : undefined
         const segClasses = [
-          'tel-seg inline-flex flex-none items-center gap-[5px]',
+          'tel-seg inline-flex flex-none items-center justify-start gap-[2px]',
           seg.metric ? `metric-${seg.metric}` : '',
           seg.metric && seg.metric !== 'net'
             ? `level-${seg.alertLevel ?? loadLevel(seg.percent)}`
@@ -363,21 +287,25 @@ export default function TelemetryCapsuleReadout({
 
         return (
           <Fragment key={seg.metric || `net-${idx}`}>
-            <span className={segClasses} data-metric={seg.metric ?? 'net'}>
+            <span
+              className={segClasses}
+              data-metric={seg.metric ?? 'net'}
+              style={slotWidth ? { width: `${slotWidth}px` } : undefined}
+            >
               {isNetMetric && (seg.prefix === '↓' || seg.prefix === '↑') ? (
                 <span
-                  className={`tel-net-arrow inline-flex flex-none items-center justify-center ${
+                  className={`tel-net-arrow inline-flex h-[14px] w-[10px] flex-none items-center justify-center ${
                     seg.prefix === '↑' ? 'is-up' : 'is-down'
                   }`}
                   aria-hidden="true"
                 >
                   <svg
-                    width="11"
-                    height="11"
+                    width="10"
+                    height="10"
                     viewBox="0 0 12 12"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="1.9"
+                    strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
@@ -396,7 +324,7 @@ export default function TelemetryCapsuleReadout({
                 </span>
               ) : (
                 <em
-                  className={`tel-pre not-italic font-sans text-[11px] font-medium tracking-[0.02em] ${
+                  className={`tel-pre inline-flex h-[14px] flex-none items-center not-italic font-sans text-[10px] font-medium leading-none tracking-[0.01em] ${
                     seg.accent ? 'accent text-accent' : 'text-ink-2'
                   }`}
                 >
@@ -408,7 +336,7 @@ export default function TelemetryCapsuleReadout({
                 <>
                   {styleMode === 'bar' ? (
                     <span
-                      className="tel-bar-track relative h-[3.5px] w-[24px] flex-none overflow-hidden rounded-full bg-[var(--capsule-track)]"
+                      className="tel-bar-track relative h-[3.5px] w-[14px] flex-none overflow-hidden rounded-full bg-[var(--capsule-track)]"
                       aria-hidden="true"
                     >
                       <i
@@ -443,14 +371,14 @@ export default function TelemetryCapsuleReadout({
                           <i
                             key={barIdx}
                             className={`tel-pulse-bar${isLit ? ' is-lit' : ''}${isPeak ? ' is-peak' : ''}`}
-                            style={{ '--bar-h': `${3 + barIdx * 1.6}px` } as CSSProperties}
+                            style={{ '--bar-h': `${2.5 + barIdx * 1.5}px` } as CSSProperties}
                           />
                         )
                       })}
                     </span>
                   ) : styleMode === 'wave' ? (
                     <span className="tel-wave" aria-hidden="true">
-                      <svg className="tel-wave-svg" viewBox="0 0 22 10" preserveAspectRatio="none">
+                      <svg className="tel-wave-svg" viewBox="0 0 18 10" preserveAspectRatio="none">
                         <g ref={waveRefBinders[seg.metric as PercentMetric]}>
                           <polyline
                             className="tel-wave-line"
@@ -458,9 +386,9 @@ export default function TelemetryCapsuleReadout({
                           />
                           <circle
                             className="tel-wave-head"
-                            cx="21"
+                            cx="17"
                             cy={waveHeadY(seg.metric as PercentMetric)}
-                            r="1.1"
+                            r="1.05"
                           />
                         </g>
                       </svg>
@@ -516,12 +444,14 @@ export default function TelemetryCapsuleReadout({
                     </span>
                   ) : null}
 
-                  <span className="tel-val font-mono text-[12px] font-semibold tabular-nums text-ink">
+                  <span className="tel-val inline-flex h-[14px] flex-none items-center font-mono text-[11px] font-semibold leading-none tabular-nums text-ink">
                     {formattedPercent(seg.metric as PercentMetric, seg.value)}
                   </span>
                 </>
               ) : (
-                <span className="tel-val font-mono text-[12px] font-semibold tabular-nums text-ink">{seg.value}</span>
+                <span className="tel-val inline-flex h-[14px] flex-none items-center font-mono text-[11px] font-semibold leading-none tabular-nums text-ink">
+                  {seg.value}
+                </span>
               )}
             </span>
           </Fragment>

@@ -287,6 +287,7 @@ export default function NotificationsCenter({
                 type="button"
                 className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={!enableSystemNotifications || notifications.items.length === 0}
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => void clearAllNotifyItems()}
               >
                 清空
@@ -386,8 +387,9 @@ export default function NotificationsCenter({
                         )}
                         <button
                           type="button"
-                          className="notif-card-close absolute right-1.5 top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 hover:bg-[var(--hover)] hover:text-ink"
+                          className="notif-card-close absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 hover:bg-[var(--hover)] hover:text-ink"
                           aria-label={`清除通知：${view.title}`}
+                          onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation()
                             void dismissNotifyItem(item.id)

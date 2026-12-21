@@ -37,7 +37,7 @@ interface SystemVolumeFeedbackPayload {
 }
 
 interface AudioPlaybackPayload {
-  playing: boolean
+  playing?: boolean
   muted: boolean
   peak?: number
 }
@@ -66,8 +66,6 @@ export interface UseIslandLivingMotionOptions {
   setOrcaQuickCardOpen: (value: boolean) => void
   livingReceipt: LivingReceipt | null
   setLivingReceipt: (value: LivingReceipt | null) => void
-  audioPlaying: boolean
-  setAudioPlaying: (value: boolean) => void
   activeSiteExit: ActiveSiteExitContext | null
   setActiveSiteExit: (value: ActiveSiteExitContext | null) => void
   livingState: ResolvedLivingState
@@ -95,9 +93,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
   const [shiftX, setShiftX] = useState(0)
   const [volFill, setVolFill] = useState(64)
-  const [eqScales, setEqScales] = useState<[number, number, number, number]>([
-    0.35, 0.72, 0.54, 0.42
-  ])
   const [volumeDragging, setVolumeDragging] = useState(false)
   const [quickCardDragging, setQuickCardDragging] = useState(false)
   const [quickCardPullY, setQuickCardPullY] = useState(0)
@@ -127,7 +122,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const hoverLeaveQuickCardTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const physicsRafRef = useRef(0)
   const lastFrameTsRef = useRef(0)
-  const wavePhaseRef = useRef(0)
   const prevOrcaBusyRef = useRef(false)
   const lastKnownOrcaCountRef = useRef(0)
   const disposedRef = useRef(false)
@@ -192,28 +186,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       syncMainMotionVars(spShiftXRef.current.x)
       setVolFill(Math.max(0, Math.min(100, spVolFillRef.current.x)))
 
-      const eqRunning =
-        !reduced &&
-        cur.barWindowVisible &&
-        !document.hidden &&
-        !cur.livingReceipt &&
-        cur.livingState.showInlineAudioEqualizer &&
-        cur.audioPlaying &&
-        !audioMutedRef.current
-      if (eqRunning) {
-        wavePhaseRef.current += dt * 7.8
-        const wp = wavePhaseRef.current
-        setEqScales([
-          0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wp * 1.0)),
-          0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wp * 1.22 + 1.4)),
-          0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wp * 1.44 + 2.8)),
-          0.26 + 0.74 * (0.5 + 0.5 * Math.sin(wp * 1.66 + 4.2))
-        ])
-      } else if (audioMutedRef.current || reduced) {
-        setEqScales([0.28, 0.48, 0.38, 0.28])
-      }
-
-      if (m1 || m2 || m3 || eqRunning) {
+      if (m1 || m2 || m3) {
         physicsRafRef.current = window.requestAnimationFrame(stepPhysicsFrame)
       } else {
         lastFrameTsRef.current = 0
@@ -548,36 +521,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     [triggerVolumeReceipt]
   )
 
-  const handleToggleAudioMute = useCallback(async () => {
-    const nextMuted = !audioMutedRef.current
-    audioMutedRef.current = nextMuted
-    setAudioMuted(nextMuted)
-    kickImpulse(nextMuted ? -1 : 1, 0.85)
-    triggerVolumeReceipt(systemVolumeRef.current, nextMuted, 0)
-    try {
-      const res = await invokeHost<SystemVolumeFeedbackPayload>('toggle_system_mute')
-      systemVolumeRef.current = res.volume
-      audioMutedRef.current = res.muted
-      setSystemVolume(res.volume)
-      setAudioMuted(res.muted)
-      if (optsRef.current.livingReceipt?.kind === 'volume') {
-        optsRef.current.setLivingReceipt({
-          kind: 'volume',
-          key: 'volume',
-          volume: res.volume,
-          muted: res.muted
-        })
-        setAppleSpringTarget(
-          spVolFillRef.current,
-          res.muted ? 0 : res.volume,
-          optsRef.current.motionReduced
-        )
-      }
-    } catch {
-      // 静默回退
-    }
-  }, [kickImpulse, triggerVolumeReceipt])
-
   const toggleOrcaQuickCard = useCallback(() => {
     const cur = optsRef.current
     if (!cur.livingState.orcaBusy) return
@@ -700,14 +643,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
   useEffect(() => {
     ensurePhysicsRaf()
-  }, [
-    options.livingState.showInlineAudioEqualizer,
-    Boolean(options.livingReceipt),
-    options.audioPlaying,
-    audioMuted,
-    options.motionReduced,
-    ensurePhysicsRaf
-  ])
+  }, [Boolean(options.livingReceipt), audioMuted, options.motionReduced, ensurePhysicsRaf])
 
   useEffect(() => {
     const summary = resolveOrcaActivitySummary(options.orcaStatus)
@@ -789,7 +725,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
         audioMutedRef.current = overview.muted
         setSystemVolume(overview.volume)
         setAudioMuted(overview.muted)
-        optsRef.current.setAudioPlaying(overview.playing)
         setAppleSpringTarget(spVolFillRef.current, overview.muted ? 0 : overview.volume, true)
         setVolFill(spVolFillRef.current.x)
       })
@@ -817,10 +752,8 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
     listen<AudioPlaybackPayload>('island-audio-playback', (payload) => {
       if (disposedRef.current) return
-      optsRef.current.setAudioPlaying(Boolean(payload.playing))
       audioMutedRef.current = Boolean(payload.muted)
       setAudioMuted(Boolean(payload.muted))
-      ensurePhysicsRaf()
     })
 
     listen<CopyFeedbackPayload>('island-copy-feedback', (payload) => {
@@ -866,7 +799,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     shiftX,
     stretchX: 1,
     volFill,
-    eqScales,
     hasMainMotion,
     volumeDragging,
     quickCardPullY,
@@ -882,7 +814,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     onVolumeTrackPointerDown,
     onVolumeTrackPointerMove,
     onVolumeTrackPointerUp,
-    handleToggleAudioMute,
     toggleOrcaQuickCard,
     closeOrcaQuickCard,
     onQuickCardHoverEnter,
