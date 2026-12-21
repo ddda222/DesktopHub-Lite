@@ -1,0 +1,489 @@
+/*
+ * DesktopHub Lite — Cool Slate Acrylic · M4 26%（冷灰亚克力高透）主题
+ * 1:1 还原 Google Stitch 设计系统（docs/stitch/stitch_desktop/desktophub_lite_design_system.md）：
+ * - 26% 均透冷灰亚克力外壳 + backdrop-filter: blur(18px) saturate(165%)
+ * - 冰边描边 rgba(186, 206, 232, 0.38) + 顶部镜面高光 inset 0 1px 0 rgba(255, 255, 255, 0.28)
+ * - 天蓝选中态 rgba(125, 211, 252, 0.22) + #38bdf8 强调色与发光音频滑块
+ */
+
+:root[data-theme='acrylic'] {
+  color-scheme: dark;
+
+  /* 字体与字号（优先匹配 Stitch 规范与本机高清晰中文字体） */
+  --font-sans: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+  /* 圆角与节奏 */
+  --r-bar: 17px;
+  --r-pop: 20px;
+  --r-card: 12px;
+  --r-tile: 10px;
+  --r-chip: 10px;
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  /* 冷灰亚克力表面阶梯 */
+  --page-bg: #0e131b;
+  --stage-1: #161f2e;
+  --stage-2: #0a0f18;
+
+  --bar-bg: rgba(34, 44, 60, 0.28);
+  --bar-border: rgba(186, 206, 232, 0.38);
+  --bar-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 0 1px rgba(186, 206, 232, 0.38),
+    0 28px 64px rgba(0, 0, 0, 0.45);
+
+  --surface: rgba(42, 54, 74, 0.3);
+  --surface-2: rgba(255, 255, 255, 0.06);
+  --surface-3: rgba(226, 232, 240, 0.14);
+  --pane-surface: transparent;
+
+  /* M4 26% 亚克力核心模糊与外壳 */
+  --glass-backdrop: blur(18px) saturate(165%);
+  --surface-glass: linear-gradient(145deg, rgba(42, 54, 74, 0.3) 0%, rgba(28, 36, 52, 0.22) 100%);
+  --well-bg: rgba(2, 6, 23, 0.2);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --tile-rest-bg: rgba(255, 255, 255, 0.06);
+  --tile-rest-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --tile-surface: rgba(226, 232, 240, 0.1);
+  --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --tile-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --island-drop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 28px 64px rgba(0, 0, 0, 0.45);
+
+  /* 交互态与高对比冷白文字 */
+  --hover: rgba(226, 232, 240, 0.14);
+  --active: rgba(125, 211, 252, 0.22);
+  --fill-1: rgba(255, 255, 255, 0.06);
+  --fill-2: rgba(226, 232, 240, 0.1);
+  --fill-3: rgba(226, 232, 240, 0.18);
+
+  --text: #f1f5f9;
+  --text-2: #cbd5e1;
+  --text-3: #94a3b8;
+
+  --line: rgba(203, 213, 225, 0.15);
+  --line-strong: rgba(186, 206, 232, 0.34);
+
+  /* 天蓝主强调色（Cool Slate Sky Accent） */
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-ink: #bae6fd;
+  --accent-weak: rgba(56, 189, 248, 0.18);
+  --accent-ring: rgba(125, 211, 252, 0.42);
+  --accent-text: #082f49;
+  --volume-fill: #38bdf8;
+  --volume-progress: #38bdf8;
+
+  /* 语义状态与微色 */
+  --danger: #f87171;
+  --danger-weak: rgba(248, 113, 113, 0.16);
+  --danger-text: #fecaca;
+  --warning: #fbbf24;
+  --warning-weak: rgba(251, 191, 36, 0.16);
+  --success: #34d399;
+  --success-weak: rgba(52, 211, 153, 0.16);
+  --ok: #34d399;
+
+  /* 弹层与灵动岛材质令牌 */
+  --pop-bg: rgba(34, 44, 60, 0.84);
+  --pop-border: rgba(186, 206, 232, 0.34);
+  --pop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 18px 42px rgba(0, 0, 0, 0.5);
+
+  --thumb-bg: rgba(203, 213, 225, 0.24);
+  --island-rim: rgba(186, 206, 232, 0.38);
+  --island-top-sheen: rgba(255, 255, 255, 0.28);
+  --island-surface-grad: linear-gradient(145deg, rgba(42, 54, 74, 0.3) 0%, rgba(28, 36, 52, 0.22) 100%);
+  --island-hem-a: rgba(186, 206, 232, 0.08);
+  --island-hem-b: rgba(186, 206, 232, 0.22);
+  --seg-thumb-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --switch-knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --slider-knob-bg: #e4e4e7;
+
+  /* 亚克力四层玻璃令牌（壳 -> 卡 -> 胶囊 -> 选中态） */
+  --glass-outer-bg: rgba(34, 44, 60, 0.26);
+  --glass-ear-bridge-bg: rgba(34, 44, 60, 0.3);
+  --glass-outer-tint: linear-gradient(145deg, rgba(42, 54, 74, 0.3) 0%, rgba(28, 36, 52, 0.22) 100%);
+  --glass-outer-blur: blur(18px) saturate(165%);
+  --glass-outer-border: rgba(186, 206, 232, 0.38);
+  --glass-outer-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 28px 64px rgba(0, 0, 0, 0.45);
+  --glass-outer-highlight: rgba(255, 255, 255, 0.28);
+
+  --glass-surface-bg: rgba(255, 255, 255, 0.06);
+  --glass-surface-border: rgba(203, 213, 225, 0.15);
+  --glass-surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+
+  --glass-chip-bg: rgba(226, 232, 240, 0.1);
+  --glass-chip-border: rgba(203, 213, 225, 0.15);
+  --glass-chip-hover-bg: rgba(226, 232, 240, 0.18);
+  --glass-chip-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+  --glass-selected-bg: rgba(125, 211, 252, 0.22);
+  --glass-selected-border: rgba(186, 230, 253, 0.3);
+  --glass-selected-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+
+  --glass-hover-bg: rgba(226, 232, 240, 0.14);
+  --glass-text-1: #f1f5f9;
+  --glass-text-2: #cbd5e1;
+  --glass-text-3: #94a3b8;
+  --glass-focus-ring: 0 0 0 2px rgba(14, 19, 27, 0.8), 0 0 0 3.5px rgba(125, 211, 252, 0.42);
+  --glass-radius-panel: 20px;
+  --glass-radius-card: 12px;
+  --glass-radius-chip: 10px;
+  --glass-radius-tag: 6px;
+
+  /* 收起态胶囊微件令牌 */
+  --capsule-track: rgba(203, 213, 225, 0.16);
+  --capsule-chip-bg: rgba(226, 232, 240, 0.1);
+  --capsule-chip-border: rgba(203, 213, 225, 0.18);
+  --capsule-chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --capsule-divider: rgba(203, 213, 225, 0.22);
+  --capsule-grip: rgba(203, 213, 225, 0.34);
+  --capsule-sheen: rgba(255, 255, 255, 0.26);
+  --capsule-drop-bg: rgba(56, 189, 248, 0.08);
+  --capsule-drop-bg-active: rgba(56, 189, 248, 0.18);
+  --capsule-drop-border: rgba(125, 211, 252, 0.42);
+
+  /* 系统舱令牌 */
+  --sb-badge: var(--accent-ink);
+  --sb-dot-ring: rgba(28, 36, 52, 0.72);
+  --sb-ime-bg: var(--glass-chip-bg);
+  --sb-ime-ink: #f1f5f9;
+  --sb-ime-border: var(--glass-chip-border);
+  --sb-chip-radius: 7px;
+  --sb-divider: var(--line-strong);
+  --sb-tile-hover: var(--hover);
+  --sb-card: var(--glass-surface-bg);
+  --sb-card-border: var(--glass-surface-border);
+  --sb-card-hover: var(--tile-hover-shadow);
+  --sb-hidden-border-style: solid;
+  --sb-title-font: inherit;
+  --sb-clear-ink: var(--text-2);
+  --sb-notice-accent: var(--accent-ink);
+  --content-gutter: 16px;
+  --desk-expanded-radius: 20px;
+}
+
+:root[data-theme='acrylic'] :is(.island-hit-area, .pop-root) {
+  font-family: var(--font-sans);
+  letter-spacing: 0;
+}
+
+:root[data-theme='acrylic'] .island-hit-area .island.expanded:has(.toolbar.is-compact-nav) {
+  --content-gutter: 14px;
+}
+
+:root[data-theme='acrylic'] .island-hit-area .island.expanded.shape-floating {
+  border-radius: var(--desk-expanded-radius, 20px);
+}
+
+/* 灵动岛展开壳体与收起胶囊：1:1 复刻 .m4-acrylic-shell / .m4-notch-shell */
+:root[data-theme='acrylic'] .island-hit-area.desktop.expanded {
+  --glass-backdrop: blur(18px) saturate(165%);
+  --island-drop-shadow: var(--glass-outer-shadow);
+}
+
+:root[data-theme='acrylic'] .island.shape-floating.variant-standard {
+  background: linear-gradient(145deg, rgba(42, 54, 74, 0.3) 0%, rgba(28, 36, 52, 0.22) 100%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(186, 206, 232, 0.38),
+    0 28px 64px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme='acrylic'] .island-hit-area > .island.shape-split.has-split-card.variant-standard::before {
+  background: linear-gradient(145deg, rgba(42, 54, 74, 0.3) 0%, rgba(28, 36, 52, 0.22) 100%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(186, 206, 232, 0.38),
+    0 28px 64px rgba(0, 0, 0, 0.45);
+}
+
+/* 贴顶刘海与 SVG 壳体描边：收起态去除刺眼亮白轮廓，展开态保留柔和微冰边 */
+:root[data-theme='acrylic'] .liquid-skin .skin-fill {
+  fill: rgba(34, 44, 60, 0.34);
+}
+:root[data-theme='acrylic'] .liquid-skin .skin-stroke {
+  stroke: rgba(186, 206, 232, 0.14) !important;
+  stroke-width: 1px;
+}
+:root[data-theme='acrylic'] .island-hit-area:not(.expanded) .liquid-skin .skin-stroke {
+  stroke: rgba(186, 206, 232, 0.05) !important;
+  stroke-width: 0.75px;
+}
+:root[data-theme='acrylic'] .island-hit-area:not(.expanded) .island.shape-floating.variant-standard {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(186, 206, 232, 0.08),
+    0 12px 28px rgba(0, 0, 0, 0.36);
+}
+:root[data-theme='acrylic'] .island-hit-area:not(.expanded) .dismiss-handle,
+:root[data-theme='acrylic'] .island-hit-area:not(.expanded) .dismiss-pill {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 弹层外壳（PopWindow / ContextMenu） */
+:root[data-theme='acrylic'] .pop-shell > .liquid-surface,
+:root[data-theme='acrylic'] .island-ctx-menu {
+  background: linear-gradient(145deg, rgba(42, 54, 74, 0.72) 0%, rgba(28, 36, 52, 0.64) 100%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border-color: rgba(186, 206, 232, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 24px 56px rgba(0, 0, 0, 0.5);
+}
+
+/* 内凹输入槽、卡片、胶囊与选中态 */
+:root[data-theme='acrylic'] .lg-glass-input,
+:root[data-theme='acrylic'] .lg-glass-trough {
+  background: rgba(2, 6, 23, 0.2);
+  border-color: rgba(203, 213, 225, 0.15);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme='acrylic'] .lg-glass-card {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(203, 213, 225, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme='acrylic'] .lg-glass-chip {
+  background: rgba(226, 232, 240, 0.1);
+  border-color: rgba(203, 213, 225, 0.15);
+}
+
+:root[data-theme='acrylic'] .lg-glass-selected {
+  background: rgba(125, 211, 252, 0.22);
+  border-color: rgba(186, 230, 253, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* 顶部导航栏：Stitch 凹槽胶囊 + 天蓝选中态 */
+:root[data-theme='acrylic'] .island .toolbar .mode-nav {
+  background: rgba(2, 6, 23, 0.2);
+  border: 1px solid rgba(203, 213, 225, 0.15);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+/* 音频调音台发光滑块（1:1 还原 Stitch luminous-slider） */
+:root[data-theme='acrylic'] .glass-range-track {
+  background: rgba(2, 6, 23, 0.28);
+  border: 1px solid rgba(203, 213, 225, 0.12);
+}
+
+:root[data-theme='acrylic'] .glass-range-thumb {
+  background: #e4e4e7;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.45), 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* 开关与滚动条、键盘焦点环 */
+:root[data-theme='acrylic'] .motion-switch:not(.is-on) {
+  background: rgba(203, 213, 225, 0.16);
+}
+:root[data-theme='acrylic'] .motion-switch:not(.is-on) .switch-knob {
+  background: #cbd5e1;
+}
+:root[data-theme='acrylic'] .motion-switch.is-on {
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.32);
+}
+:root[data-theme='acrylic'] :focus-visible {
+  outline: none;
+  box-shadow: var(--glass-focus-ring);
+}
+:root[data-theme='acrylic'] ::-webkit-scrollbar-thumb {
+  background: rgba(203, 213, 225, 0.22);
+}
+:root[data-theme='acrylic'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(203, 213, 225, 0.36);
+}
+
+/* 遥测读数条与功能面板背景继承 */
+:root[data-theme='acrylic'] .telemetry-readout-wrap .tel-bar-fill {
+  background: linear-gradient(90deg, #38bdf8, #2dd4bf);
+}
+
+/* 设置窗口：外层保持全透明消除多余直角黑框，氛围底景仅渲染在 20px 圆角 .win 壳体内 */
+:root[data-theme='acrylic'] .settings-ui {
+  background: transparent;
+}
+:root[data-theme='acrylic'] .settings-ui .win > .liquid-surface {
+  background-color: #0e131b;
+  background-image:
+    radial-gradient(circle at 16% 18%, rgba(56, 189, 248, 0.18) 0%, transparent 42%),
+    radial-gradient(circle at 84% 16%, rgba(16, 185, 129, 0.14) 0%, transparent 38%),
+    radial-gradient(circle at 60% 88%, rgba(59, 130, 246, 0.16) 0%, transparent 44%);
+  border: 1px solid rgba(186, 206, 232, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 56px rgba(0, 0, 0, 0.5);
+}
+:root[data-theme='acrylic'] .settings-ui .main {
+  background: transparent;
+}
+:root[data-theme='acrylic'] .settings-ui .lg-glass-card {
+  background: rgba(34, 44, 60, 0.42);
+  border-color: rgba(186, 206, 232, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+:root[data-theme='acrylic'] .settings-ui .nav-item.is-active {
+  background: rgba(125, 211, 252, 0.22);
+  border-color: rgba(186, 230, 253, 0.28);
+  color: #ffffff;
+}
+:root[data-theme='acrylic'] .settings-ui .keycap {
+  background: rgba(2, 6, 23, 0.28);
+  border-color: rgba(203, 213, 225, 0.22);
+  color: #f1f5f9;
+}
+
+/* ---------- 用户自定义外观参数实时覆盖（同时兼容极简石墨与冷灰亚克力） ---------- */
+:root[data-theme-custom='1'] .island.shape-floating.variant-standard,
+:root[data-theme-custom='1'] .island-hit-area > .island.shape-split.has-split-card.variant-standard::before {
+  background: var(--custom-shell-grad), var(--custom-shell-bg) !important;
+  backdrop-filter: var(--custom-shell-blur) !important;
+  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
+  box-shadow: inset 0 1px 0 var(--custom-shell-highlight),
+    inset 0 0 0 1px var(--custom-shell-border),
+    0 24px 56px rgba(0, 0, 0, 0.46) !important;
+}
+:root[data-theme-custom='1'] .island-hit-area:not(.expanded) .island.shape-floating.variant-standard {
+  box-shadow: inset 0 1px 0 var(--custom-shell-highlight),
+    inset 0 0 0 1px var(--custom-shell-border-collapsed),
+    0 12px 28px rgba(0, 0, 0, 0.36) !important;
+}
+:root[data-theme-custom='1'] .liquid-skin .skin-fill {
+  fill: var(--custom-shell-bg) !important;
+}
+:root[data-theme-custom='1'] .liquid-skin .skin-stroke {
+  stroke: var(--custom-shell-border) !important;
+  stroke-width: 1px;
+}
+:root[data-theme-custom='1'] .island-hit-area:not(.expanded) .liquid-skin .skin-stroke {
+  stroke: var(--custom-shell-border-collapsed) !important;
+  stroke-width: 0.75px;
+}
+:root[data-theme-custom='1'] .pop-shell > .liquid-surface,
+:root[data-theme-custom='1'] .island-ctx-menu {
+  background: var(--custom-shell-pop-grad), var(--custom-shell-pop-bg) !important;
+  backdrop-filter: var(--custom-shell-blur) !important;
+  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
+  border-color: var(--custom-shell-border) !important;
+  box-shadow: inset 0 1px 0 var(--custom-shell-highlight), 0 22px 52px rgba(0, 0, 0, 0.5) !important;
+}
+:root[data-theme-custom='1'] .settings-ui .win > .liquid-surface {
+  background: var(--custom-shell-pop-grad), var(--custom-shell-pop-bg) !important;
+  backdrop-filter: var(--custom-shell-blur) !important;
+  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
+  border-color: var(--custom-shell-border) !important;
+  box-shadow: inset 0 1px 0 var(--custom-shell-highlight), 0 24px 56px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* 图片背景模式：使用隔离伪元素承载图片、暗化遮罩、透明度与独立模糊，避免影响文字与边框清晰度 */
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island.shape-floating.variant-standard,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .settings-ui .win > .liquid-surface,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .pop-shell > .liquid-surface,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-ctx-menu {
+  background: var(--custom-bg-image-base) !important;
+  isolation: isolate;
+  overflow: hidden;
+}
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island.shape-floating.variant-standard::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .settings-ui .win > .liquid-surface::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .pop-shell > .liquid-surface::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-ctx-menu::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: linear-gradient(
+      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35)),
+      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35))
+    ),
+    var(--custom-bg-image-url);
+  background-size: var(--custom-bg-image-fit, cover);
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: var(--custom-bg-image-opacity, 0.85);
+  filter: var(--custom-bg-image-filter, none);
+  transform: var(--custom-bg-image-scale, none);
+}
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-hit-area > .island.shape-split.has-split-card.variant-standard::before {
+  background: var(--custom-bg-image-base) !important;
+}
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-hit-area > .island.shape-split.has-split-card.variant-standard::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--content-width);
+  transform: translateX(-50%);
+  border-radius: var(--glass-radius-panel, 20px);
+  clip-path: inset(0 round var(--glass-radius-panel, 20px));
+  pointer-events: none;
+  background-image: linear-gradient(
+      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35)),
+      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35))
+    ),
+    var(--custom-bg-image-url);
+  background-size: var(--custom-bg-image-fit, cover);
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: var(--custom-bg-image-opacity, 0.85);
+  filter: var(--custom-bg-image-filter, none);
+}
+
+/* 全量表面层级覆盖：卡片、凹槽/输入框、胶囊、选中态 */
+:root[data-theme-custom='1'] .lg-glass-card,
+:root[data-theme-custom='1'] .settings-ui .lg-glass-card {
+  background: var(--custom-card-bg) !important;
+  border-color: var(--line) !important;
+  box-shadow: inset 0 1px 0 var(--custom-shell-highlight) !important;
+}
+:root[data-theme-custom='1'] .lg-glass-input,
+:root[data-theme-custom='1'] .lg-glass-trough,
+:root[data-theme-custom='1'] .island .toolbar .mode-nav,
+:root[data-theme-custom='1'] .glass-range-track,
+:root[data-theme-custom='1'] .settings-ui .keycap {
+  background: var(--custom-well-bg) !important;
+  border-color: var(--line) !important;
+}
+:root[data-theme-custom='1'] .lg-glass-chip {
+  background: var(--custom-chip-bg) !important;
+  border-color: var(--line) !important;
+}
+:root[data-theme-custom='1'] button.lg-glass-chip:not(.lg-glass-selected):not(:disabled):hover,
+:root[data-theme-custom='1'] a.lg-glass-chip:not(.lg-glass-selected):hover,
+:root[data-theme-custom='1'] [role='button'].lg-glass-chip:not(.lg-glass-selected):hover,
+:root[data-theme-custom='1'] label.lg-glass-chip:not(.lg-glass-selected):hover {
+  background: var(--custom-chip-hover-bg) !important;
+}
+:root[data-theme-custom='1'] .lg-glass-selected,
+:root[data-theme-custom='1'] .settings-ui .nav-item.is-active {
+  background: var(--custom-selected-bg) !important;
+  border-color: var(--custom-selected-border) !important;
+  box-shadow: inset 0 1px 0 var(--custom-shell-highlight) !important;
+  color: var(--text) !important;
+}
+
+/* 强调色与发光控件 */
+:root[data-theme-custom='1'] .glass-range-thumb {
+  border-color: var(--custom-accent) !important;
+  box-shadow: 0 0 8px var(--custom-accent-ring), 0 2px 6px rgba(0, 0, 0, 0.5) !important;
+}
+:root[data-theme-custom='1'] .motion-switch.is-on {
+  box-shadow: 0 0 10px var(--custom-accent-ring) !important;
+}
+:root[data-theme-custom='1'] .telemetry-readout-wrap .tel-bar-fill {
+  background: linear-gradient(90deg, var(--custom-accent), var(--success)) !important;
+}
+:root[data-theme-custom='1'] .paged-strip button[aria-selected='true'] {
+  background: var(--custom-accent) !important;
+}

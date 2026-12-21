@@ -13,7 +13,7 @@ import type { ButtonHTMLAttributes, FocusEvent as ReactFocusEvent, MouseEvent as
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import type { HubApp } from '@/lib/desktop/types'
 import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
@@ -151,7 +151,7 @@ function AppTileButton({
     [hoverRef, pressRef]
   )
 
-  const classes = ['app-tile lg-glass-card relative flex flex-col items-center justify-center gap-1 rounded-tile p-1.5 text-ink select-none']
+  const classes = ['app-tile lg-glass-card relative flex flex-col items-center justify-center gap-0.5 rounded-tile p-1 text-ink select-none']
   if (app.broken) classes.push('is-broken')
   if (canDragApps) classes.push('is-draggable')
   if (appDrag.active && appDrag.appId === app.id) classes.push('is-drag-source')
@@ -186,7 +186,7 @@ function AppTileButton({
       )}
       {app.broken && <span className="broken-dot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />}
       {!iconUrl || iconBad ? (
-        <span className="fallback inline-flex h-8 w-8 items-center justify-center rounded-tile bg-[var(--glass-chip-bg)] text-xs font-semibold text-ink">
+        <span className="fallback inline-flex h-6 w-6 items-center justify-center rounded-[5px] bg-[var(--glass-chip-bg)] text-[11px] font-semibold text-ink">
           {app.initials}
         </span>
       ) : (
@@ -237,9 +237,20 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
     const [catFade, setCatFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false })
     const categoriesNavRef = useRef<HTMLElement | null>(null)
+    const appGridRef = useRef<HTMLDivElement | null>(null)
+    const mergedAppGridRef = useCallback(
+      (el: HTMLDivElement | null) => {
+        appGridRef.current = el
+        bindAppGridEl(el)
+      },
+      [bindAppGridEl]
+    )
+    const gridCols = showAppNames ? (narrow ? 5 : 6) : (narrow ? 6 : 7)
+    const tileRowHeight = showAppNames ? 52 : 40
+    const appRowsPerPage = useContainerPageSize(appGridRef, tileRowHeight, 6, showAppNames ? 4 : 5, 2, 8)
     const appPager = usePagedItems(
       filteredApps,
-      showAppNames ? (narrow ? 12 : 15) : 18,
+      appRowsPerPage * gridCols,
       `${activeCategoryId}::${modelValue}::${showAppNames ? 'names' : 'icons'}::${narrow ? 'narrow' : 'wide'}`
     )
 
@@ -483,7 +494,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   onWheel={handleAppGridWheel}
                 >
                   <div
-                    ref={bindAppGridEl}
+                    ref={mergedAppGridRef}
                     className={`app-grid grid min-h-0 flex-1 content-start gap-1.5 overflow-hidden${showAppNames ? ' with-names' : ''}${appDrag.active ? ' is-reordering' : ''}`}
                   >
                     {appPager.pageItems.map((app) => (

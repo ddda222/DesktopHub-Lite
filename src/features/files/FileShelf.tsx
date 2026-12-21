@@ -386,7 +386,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
       ref={rootRef}
       className={`file-shelf flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 text-ink${
         dragOver
-          ? ' receiving rounded-card ring-2 ring-dashed ring-[var(--glass-selected-border)] bg-[var(--glass-chip-hover-bg)] p-1.5 -m-1.5 transition-colors'
+          ? ' receiving rounded-card outline outline-1 outline-dashed outline-[var(--accent)] -outline-offset-1 bg-[var(--capsule-drop-bg-active)] transition-colors'
           : ''
       }`}
       aria-label="文件中转"

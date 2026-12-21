@@ -247,7 +247,12 @@ export function useIslandContextMenu(options: UseIslandContextMenuOptions) {
   const onIslandContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLElement>) => {
       const cur = optsRef.current
-      if (cur.tucked) return
+      if (!cur.expanded || cur.tucked) {
+        event.preventDefault()
+        event.stopPropagation()
+        closeContextMenu()
+        return
+      }
       if (cur.isAppDragActive() || cur.isAppDragTracking()) {
         event.preventDefault()
         event.stopPropagation()

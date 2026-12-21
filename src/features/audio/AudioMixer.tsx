@@ -4,8 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type ButtonHTMLAttributes,
-  type FormEvent
+  type ButtonHTMLAttributes
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
 import Icon from '@/components/Icon'
@@ -29,18 +28,6 @@ import './audio.css'
 
 export interface AudioMixerProps {
   active?: boolean
-}
-
-interface Setting {
-  appKey: string
-  deviceId: string
-  volume: number
-  muted: boolean
-}
-
-interface Profile {
-  name: string
-  settings: Setting[]
 }
 
 interface MixerPressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -90,9 +77,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   const [sessions, setSessions] = useState<Session[]>([])
   const [warnings, setWarnings] = useState<string[]>([])
   const [switchingDeviceId, setSwitchingDeviceId] = useState('')
-  const [profiles, setProfiles] = useState<Profile[]>([])
-  const [profileName, setProfileName] = useState('')
-  const [confirmDeleteProfile, setConfirmDeleteProfile] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [readError, setReadError] = useState('')
@@ -128,7 +112,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   const sequenceRef = useRef(0)
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const confirmDeleteTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   busyRef.current = busy
   exclusiveRef.current = exclusive
@@ -154,28 +137,13 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     )
   }, [sessions, mixerVisibility])
 
-  const sessionPageSize = useContainerPageSize(soundListRef, 60, 2, 2, 1, 6)
+  const hasVisibleSessions = visibleSessions.length > 0
+  const sessionPageSize = useContainerPageSize(soundListRef, 50, 4, 4, 2, 8, hasVisibleSessions && active)
   const sessionPager = usePagedItems(visibleSessions, sessionPageSize)
 
   const visibilitySummary = useMemo(
     () => buildMixerVisibilitySummary({ devices, sessions, warnings }, mixerVisibility),
     [devices, sessions, warnings, mixerVisibility]
-  )
-
-  const activeProfile = useMemo(
-    () =>
-      profiles.find(
-        (p) =>
-          p.settings.length > 0 &&
-          p.settings.every((s) => {
-            const rows = sessions.filter((row) => row.appKey === s.appKey && row.deviceId === s.deviceId)
-            return (
-              rows.length > 0 &&
-              rows.every((row) => Math.abs(row.volume - s.volume) <= 1 && row.muted === s.muted)
-            )
-          })
-      )?.name,
-    [profiles, sessions]
   )
 
   const syncSoundListScroll = useCallback(() => {
@@ -225,21 +193,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     }
   }, [])
 
-  const clearConfirmDelete = useCallback(() => {
-    clearTimeout(confirmDeleteTimerRef.current)
-    confirmDeleteTimerRef.current = undefined
-    setConfirmDeleteProfile('')
-  }, [])
-
-  const armConfirmDelete = useCallback((name: string) => {
-    clearTimeout(confirmDeleteTimerRef.current)
-    setConfirmDeleteProfile(name)
-    confirmDeleteTimerRef.current = setTimeout(() => {
-      setConfirmDeleteProfile((curr) => (curr === name ? '' : curr))
-      confirmDeleteTimerRef.current = undefined
-    }, 3000)
-  }, [])
-
   const refresh = useCallback(async () => {
     if (busyRef.current || Object.keys(draftsRef.current).length || !activeRef.current) return
     const ticket = ++sequenceRef.current
@@ -270,15 +223,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     disposedRef.current = false
     let stopAudioWatch: (() => void) | undefined
 
-    void (async () => {
-      try {
-        const rows = await invokeHost<Profile[]>('list_audio_profiles')
-        if (!disposedRef.current) setProfiles(rows)
-      } catch (e) {
-        if (!disposedRef.current) setError(String(e))
-      }
-    })()
-
     void listenHost<void>('audio-devices-changed', () => {
       if (!disposedRef.current) void refresh()
     })
@@ -303,7 +247,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       queuedUpdatesRef.current.clear()
       clearTimeout(timerRef.current)
       clearTimeout(noticeTimerRef.current)
-      clearTimeout(confirmDeleteTimerRef.current)
       stopAudioWatch?.()
     }
   }, [active, refresh])
@@ -436,118 +379,8 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     }
   }
 
-  async function applyProfile(index: number): Promise<void> {
-    if (busyRef.current) return
-    const profile = profiles[index]
-    if (!profile) return
-    setBusy(true)
-    setExclusive(true)
-    draftsRef.current = {}
-    setDrafts({})
-    sequenceRef.current++
-    setError('')
-    try {
-      const result = await invokeHost<{
-        applied: number
-        skipped: number
-        failed: string[]
-        snapshot: Snapshot
-      }>('apply_audio_profile', { name: profile.name })
-      if (!disposedRef.current) {
-        setDevices(result.snapshot.devices)
-        setSessions(result.snapshot.sessions)
-        setWarnings(result.snapshot.warnings)
-        setNoticeMessage(
-          `「${profile.name}」：成功 ${result.applied} 个会话，跳过 ${result.skipped} 个未运行应用/设备${
-            result.failed.length ? `，失败 ${result.failed.length} 个` : ''
-          }。`
-        )
-        setError(result.failed.join('；'))
-      }
-    } catch (e) {
-      if (!disposedRef.current) setError(String(e))
-    } finally {
-      setBusy(false)
-      setExclusive(false)
-    }
-  }
-
-  async function deleteProfile(name: string): Promise<void> {
-    if (busyRef.current) return
-    if (confirmDeleteProfile !== name) {
-      armConfirmDelete(name)
-      return
-    }
-    clearConfirmDelete()
-    setBusy(true)
-    setExclusive(true)
-    setError('')
-    try {
-      const updated = await invokeHost<Profile[]>('delete_audio_profile', { name })
-      if (!disposedRef.current) {
-        setProfiles(updated)
-        setNoticeMessage(`已删除声音配置「${name}」`)
-      }
-    } catch (e) {
-      if (!disposedRef.current) setError(String(e))
-    } finally {
-      setBusy(false)
-      setExclusive(false)
-    }
-  }
-
-  async function saveProfile(event: FormEvent): Promise<void> {
-    event.preventDefault()
-    if (busyRef.current) return
-    const name = profileName.trim()
-    if (!name) {
-      setError('先给声音配置起个名字。')
-      return
-    }
-    const settings: Setting[] = []
-    for (const row of sessions) {
-      if (!row.appKey) continue
-      const previous = settings.find((s) => s.appKey === row.appKey && s.deviceId === row.deviceId)
-      if (previous && (previous.volume !== row.volume || previous.muted !== row.muted)) {
-        setError(`${row.name} 在同一设备有多个不同音量的会话，请先统一再保存。`)
-        return
-      }
-      if (!previous) {
-        settings.push({
-          appKey: row.appKey,
-          deviceId: row.deviceId,
-          volume: row.volume,
-          muted: row.muted
-        })
-      }
-    }
-    if (!settings.length) {
-      setError('没有可保存的应用会话。')
-      return
-    }
-    const profile = { name, settings }
-    setBusy(true)
-    setExclusive(true)
-    setError('')
-    try {
-      const updated = await invokeHost<Profile[]>('save_audio_profile', { profile })
-      if (!disposedRef.current) {
-        setProfiles(updated)
-        setProfileName('')
-        setNoticeMessage(`已保存「${name}」`)
-      }
-    } catch (e) {
-      if (!disposedRef.current) setError(String(e))
-    } finally {
-      setBusy(false)
-      setExclusive(false)
-    }
-  }
-
   const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
   const plainButtonTap = reducedMotion ? undefined : motionPreset.buttonTap
-
-  const hasSavableSession = useMemo(() => sessions.some((row) => Boolean(row.appKey)), [sessions])
 
   const headingBtnCls =
     'refresh-btn inline-flex items-center gap-1 h-[26px] px-2 border-0 rounded-tile bg-transparent text-ink-2 text-xs font-medium cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] hover:enabled:bg-[var(--glass-hover-bg)] hover:enabled:text-ink disabled:opacity-55 disabled:cursor-not-allowed'
@@ -710,60 +543,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         </div>
       )}
 
-      {profiles.length > 0 && (
-        <div
-          className="sound-profiles shrink-0 flex flex-wrap items-center gap-0.5 mb-1 px-1"
-          aria-label="声音配置"
-        >
-          {profiles.map((profile, i) => {
-            const isActiveProfile = activeProfile === profile.name
-            const isConfirmDel = confirmDeleteProfile === profile.name
-            return (
-              <div key={profile.name} className="profile-chip inline-flex items-center gap-px">
-                <MixerPressButton
-                  pressPose={buttonTap}
-                  type="button"
-                  className={`profile-apply h-6 pl-2 pr-1 border-0 rounded-chip text-[11.5px] cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ${
-                    isActiveProfile
-                      ? 'bg-[var(--active)] text-ink font-semibold'
-                      : 'bg-transparent text-ink-2 font-medium hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'
-                  }`}
-                  disabled={busy}
-                  aria-pressed={isActiveProfile}
-                  onClick={() => {
-                    clearConfirmDelete()
-                    void applyProfile(i)
-                  }}
-                >
-                  {profile.name}
-                </MixerPressButton>
-                <button
-                  type="button"
-                  className={`profile-del inline-flex items-center justify-center min-w-6 h-6 px-1 border-0 rounded-chip text-xs leading-none cursor-pointer transition-[background-color,color] duration-[var(--dur-fast)] ${
-                    isConfirmDel
-                      ? 'is-confirm bg-[var(--active)] text-ink font-semibold'
-                      : 'bg-transparent text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'
-                  }`}
-                  disabled={busy}
-                  title={
-                    isConfirmDel
-                      ? `再次点击确认删除「${profile.name}」`
-                      : `删除配置「${profile.name}」`
-                  }
-                  aria-label={isConfirmDel ? `确认删除 ${profile.name}` : `删除 ${profile.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    void deleteProfile(profile.name)
-                  }}
-                >
-                  {isConfirmDel ? '删' : '×'}
-                </button>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
       {!sessions.length ? (
         <LiquidSurface
           flat
@@ -833,7 +612,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             return (
               <div
                 key={session.id}
-                className={`sound-channel lg-glass-card border-0 my-0.5 shrink-0 flex flex-col gap-1 rounded-tile px-2.5 py-1.5 transition-colors duration-[var(--dur-fast)]${
+                className={`sound-channel lg-glass-card border-0 my-0.5 shrink-0 flex flex-col gap-0.5 rounded-tile px-2.5 py-1 transition-colors duration-[var(--dur-fast)]${
                   session.muted ? ' muted' : ''
                 }`}
               >
@@ -915,27 +694,6 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           />
         </div>
       )}
-
-      <form
-        className="save-profile shrink-0 flex items-center gap-1.5 mt-1.5 px-1"
-        onSubmit={(e) => void saveProfile(e)}
-      >
-        <input
-          className="lg-glass-input min-w-0 flex-1 h-7 px-[9px] rounded-chip font-sans text-[11.5px] text-ink placeholder:text-ink-2 transition-shadow duration-[var(--dur-fast)]"
-          value={profileName}
-          onChange={(e) => setProfileName(e.target.value)}
-          maxLength={20}
-          placeholder="预设名称"
-          aria-label="声音配置名称"
-        />
-        <button
-          className="lg-glass-chip h-7 px-2.5 rounded-chip text-ink text-[11.5px] font-medium whitespace-nowrap cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] disabled:opacity-55 disabled:cursor-not-allowed"
-          type="submit"
-          disabled={busy || !hasSavableSession}
-        >
-          保存配置
-        </button>
-      </form>
 
       {(notice || error || readError || warnings.length > 0) && (
         <div className="mixer-feedback-stack shrink-0 flex flex-col gap-0.5 mt-1 px-1 max-h-[34px] overflow-hidden">

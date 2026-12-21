@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { isDarkThemeMode, isGlassThemeMode, normalizeThemeMode } from '@/lib/themes'
 import { setActiveThemeMode } from '@/lib/themeMotion'
+import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavLayouts'
 import { isMotionMode, normalizeMotionMode, type MotionMode } from '@/lib/motions'
@@ -498,6 +499,7 @@ function syncDomAttributes(): void {
   root.dataset.reducedMotion = s.ui.islandReducedMotion || systemPrefersReducedMotion() ? '1' : '0'
   root.dataset.motion = normalizeMotionMode(s.ui.islandAppearance.motion)
   setActiveThemeMode(theme)
+  initThemeCustomVarsSync()
 }
 
 export function isDarkTheme(): boolean {
@@ -1429,22 +1431,27 @@ export async function assignClipGroup(id: string, group: string): Promise<void> 
 
 /* ---------- 翻译与快问 ---------- */
 
+const MAX_TRANSLATION_CHARS = 5000
+
 export function openTranslation(source?: string, fromClipboard = false): void {
   if (source !== undefined) {
+    const t = getState().translation
     updateTranslation({
-      source,
+      requestSeq: t.requestSeq + 1,
+      source: source.slice(0, MAX_TRANSLATION_CHARS),
       filledFromClip: fromClipboard,
       mode: 'translate',
+      status: 'idle',
+      result: null,
       error: ''
     })
   }
+  void selectIslandPage('translation', true)
 }
 
 export function setTranslationMode(mode: TranslationMode): void {
   updateTranslation({ mode })
 }
-
-const MAX_TRANSLATION_CHARS = 5000
 
 export function setTranslationSource(value: string): void {
   updateTranslation({ source: value.slice(0, MAX_TRANSLATION_CHARS), filledFromClip: false })

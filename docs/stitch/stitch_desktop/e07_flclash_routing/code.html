@@ -1,0 +1,383 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E07 FlClash Routing (分流控制) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#222c3c',
+        'on-shell': '#f1f5f9',
+        'well': '#111824',
+        'on-well': '#f1f5f9',
+        'surface': '#2a3548',
+        'on-surface': '#f1f5f9',
+        'chip': '#323f54',
+        'on-chip': '#f1f5f9',
+        'hover': '#3b4a62',
+        'on-hover': '#ffffff',
+        'selected': '#284c6b',
+        'on-selected': '#ffffff',
+        'primary': '#38bdf8',
+        'on-primary': '#082f49',
+        'primary-hover': '#7dd3fc',
+        'secondary': '#cbd5e1',
+        'tertiary': '#94a3b8',
+        'wallpaper': '#0e131b',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    body { font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif; }
+    .m4-acrylic-shell {
+      background: linear-gradient(145deg, rgba(42, 54, 74, 0.30) 0%, rgba(28, 36, 52, 0.22) 100%);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border: 1px solid rgba(186, 206, 232, 0.38);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 28px 64px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-[#0e131b] text-[#f1f5f9] antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] w-full flex items-center justify-center p-6" style="background-color: #0e131b; background-image: radial-gradient(circle at 18% 24%, rgba(56, 189, 248, 0.42) 0%, transparent 44%), radial-gradient(circle at 80% 22%, rgba(16, 185, 129, 0.34) 0%, transparent 40%), radial-gradient(circle at 62% 80%, rgba(59, 130, 246, 0.38) 0%, transparent 46%), repeating-linear-gradient(125deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, transparent 1px, transparent 28px);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Fixed 528x396px Dynamic Island Floating Popover -->
+    <main aria-label="DesktopHub Lite — FlClash 分流控制" class="m4-acrylic-shell relative z-10 w-[528px] h-[396px] rounded-[20px] px-3 py-2.5 flex flex-col justify-between overflow-hidden">
+
+      <!-- Top Navigation Bar -->
+      <header class="flex items-center justify-between gap-2 h-8 shrink-0">
+        <nav aria-label="DesktopHub 模块导航" class="flex-1 min-w-0">
+          <div role="tablist" class="flex items-center justify-between h-8 px-1 rounded-full bg-slate-950/20 border border-slate-300/[0.15] shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]">
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">应用</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">剪贴板</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">翻译</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">中转</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">音频</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">控制台</button>
+            <button role="tab" type="button" aria-selected="true" class="px-2.5 py-1 rounded-full bg-sky-300/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] font-label text-[11px] font-medium">分流</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">便签</button>
+          </div>
+        </nav>
+        <button type="button" aria-label="置顶" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">push_pin</span>
+        </button>
+        <button type="button" aria-label="设置" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">settings</span>
+        </button>
+      </header>
+
+      <!-- Main FlClash Content -->
+      <section class="flex-1 flex flex-col gap-1.5 py-1.5 min-h-0 overflow-hidden">
+
+        <!-- 1. Sub-tab Bar + Connection Status -->
+        <div class="flex items-center justify-between gap-2 h-[28px] shrink-0">
+          <div role="tablist" aria-label="分流子视图" class="inline-flex items-center h-[28px] p-0.5 rounded-[9px] bg-slate-950/20 border border-white/[0.07] shadow-[inset_0_1px_2px_rgba(0,0,0,0.22)] shrink-0">
+            <button role="tab" type="button" data-subtab="domain" aria-selected="true" class="inline-flex items-center gap-1 h-full px-2 rounded-[7px] bg-sky-300/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] text-[11px] font-medium">
+              <span>域名规则</span>
+              <span class="px-1 rounded-full bg-white/15 font-mono text-[10px] tabular-nums">42</span>
+            </button>
+            <button role="tab" type="button" data-subtab="app" aria-selected="false" class="inline-flex items-center gap-1 h-full px-2 rounded-[7px] text-[#cbd5e1] hover:text-white text-[11px] font-medium">
+              <span>应用规则</span>
+              <span class="px-1 rounded-full bg-slate-950/25 font-mono text-[10px] tabular-nums">16</span>
+            </button>
+            <button role="tab" type="button" data-subtab="traffic" aria-selected="false" class="inline-flex items-center gap-1 h-full px-2 rounded-[7px] text-[#cbd5e1] hover:text-white text-[11px] font-medium">
+              <span>流量统计</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="inline-flex items-center gap-1.5 text-[11px] text-[#cbd5e1]">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.7)]" aria-hidden="true"></span>
+              <span>已连接 · 规则模式</span>
+            </span>
+            <button type="button" aria-label="同步规则" class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+              <span class="material-symbols-outlined text-[13px]" aria-hidden="true">sync</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- VIEW A: 域名规则 (S07-A, 36px PortSentinel-style strips) -->
+        <div id="view-domain" class="flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden">
+          <!-- Toolbar Row (28px) -->
+          <div class="flex items-center gap-1.5 h-[28px] shrink-0">
+            <div class="relative flex-1 h-full">
+              <span class="material-symbols-outlined text-[14px] text-[#cbd5e1] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+              <input type="text" placeholder="筛选域名或出口…" aria-label="筛选域名或出口" class="w-full h-full pl-7 pr-2 rounded-[9px] bg-slate-950/20 border border-white/[0.07] shadow-[inset_0_1px_2.5px_rgba(0,0,0,0.3)] text-[#f1f5f9] placeholder:text-[#cbd5e1]/65 text-[11.5px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            </div>
+            <button type="button" class="inline-flex items-center gap-1 h-full px-2.5 rounded-[9px] bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#f1f5f9] text-[11px] font-medium shrink-0 transition-colors">
+              <span class="material-symbols-outlined text-[13px] text-[#38bdf8]" aria-hidden="true">add</span>
+              <span>添加域名</span>
+            </button>
+          </div>
+
+          <!-- 6 Compact 36px Rule Strips -->
+          <div class="flex-1 flex flex-col justify-between gap-1 min-h-0 overflow-hidden">
+            <!-- Strip 1 -->
+            <div class="group h-[36px] px-2.5 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] flex items-center justify-between gap-2 transition-colors">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-violet-400/[0.14] border border-violet-400/[0.32] font-mono text-[10px] font-semibold text-[#a78bfa] shrink-0">精确</span>
+                <span class="font-mono text-[12px] text-[#f1f5f9] truncate">api.openai.com</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2 py-0.5 rounded-full bg-sky-400/[0.14] border border-sky-400/[0.32] text-[10.5px] font-medium text-[#38bdf8]">日本-高速 01</span>
+                <button type="button" aria-label="编辑" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">edit</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">delete</span></button>
+              </div>
+            </div>
+
+            <!-- Strip 2 -->
+            <div class="group h-[36px] px-2.5 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] flex items-center justify-between gap-2 transition-colors">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-sky-400/[0.14] border border-sky-400/[0.32] font-mono text-[10px] font-semibold text-[#38bdf8] shrink-0">后缀</span>
+                <span class="font-mono text-[12px] text-[#f1f5f9] truncate">github.com</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2 py-0.5 rounded-full bg-sky-400/[0.14] border border-sky-400/[0.32] text-[10.5px] font-medium text-[#38bdf8]">日本-高速 01</span>
+                <button type="button" aria-label="编辑" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">edit</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">delete</span></button>
+              </div>
+            </div>
+
+            <!-- Strip 3 -->
+            <div class="group h-[36px] px-2.5 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] flex items-center justify-between gap-2 transition-colors">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#a78bfa] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-violet-400/[0.14] border border-violet-400/[0.32] font-mono text-[10px] font-semibold text-[#a78bfa] shrink-0">精确</span>
+                <span class="font-mono text-[12px] text-[#f1f5f9] truncate">claude.ai</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2 py-0.5 rounded-full bg-violet-400/[0.14] border border-violet-400/[0.32] text-[10.5px] font-medium text-[#a78bfa]">美国-AI 专线</span>
+                <button type="button" aria-label="编辑" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">edit</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">delete</span></button>
+              </div>
+            </div>
+
+            <!-- Strip 4 -->
+            <div class="group h-[36px] px-2.5 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] flex items-center justify-between gap-2 transition-colors">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-sky-400/[0.14] border border-sky-400/[0.32] font-mono text-[10px] font-semibold text-[#38bdf8] shrink-0">后缀</span>
+                <span class="font-mono text-[12px] text-[#f1f5f9] truncate">googleapis.com</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2 py-0.5 rounded-full bg-sky-400/[0.14] border border-sky-400/[0.32] text-[10.5px] font-medium text-[#38bdf8]">日本-高速 01</span>
+                <button type="button" aria-label="编辑" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">edit</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">delete</span></button>
+              </div>
+            </div>
+
+            <!-- Strip 5 -->
+            <div class="group h-[36px] px-2.5 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] flex items-center justify-between gap-2 transition-colors">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#34d399] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-sky-400/[0.14] border border-sky-400/[0.32] font-mono text-[10px] font-semibold text-[#38bdf8] shrink-0">后缀</span>
+                <span class="font-mono text-[12px] text-[#f1f5f9] truncate">registry.npmmirror.com</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2 py-0.5 rounded-full bg-emerald-400/[0.14] border border-emerald-400/[0.32] font-mono text-[10.5px] font-medium text-[#34d399]">DIRECT</span>
+                <button type="button" aria-label="编辑" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">edit</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">delete</span></button>
+              </div>
+            </div>
+
+            <!-- Strip 6 -->
+            <div class="group h-[36px] px-2.5 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] flex items-center justify-between gap-2 transition-colors">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#fb7185] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-sky-400/[0.14] border border-sky-400/[0.32] font-mono text-[10px] font-semibold text-[#38bdf8] shrink-0">后缀</span>
+                <span class="font-mono text-[12px] text-[#f1f5f9] truncate">doubleclick.net</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2 py-0.5 rounded-full bg-rose-400/[0.14] border border-rose-400/[0.32] font-mono text-[10.5px] font-medium text-[#fb7185]">REJECT</span>
+                <button type="button" aria-label="编辑" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">edit</span></button>
+                <button type="button" aria-label="删除" class="w-5 h-5 rounded-[6px] opacity-0 group-hover:opacity-100 hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center transition-opacity"><span class="material-symbols-outlined text-[13px]">delete</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW B: 流量统计 (S07-B, hidden by default, toggleable via subtab) -->
+        <div id="view-traffic" hidden class="flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden">
+          <!-- Compact 2-line No-Wrap Traffic Summary Card (~44px) -->
+          <div class="h-[44px] rounded-[10px] bg-white/[0.06] border border-slate-300/[0.15] px-2.5 flex items-center justify-between gap-2 shrink-0">
+            <div class="flex flex-col justify-center whitespace-nowrap">
+              <div class="flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.75)] shrink-0"></span>
+                <span class="font-mono text-[12.5px] font-semibold text-[#f1f5f9] tabular-nums">145.58 MB</span>
+                <span class="text-[#cbd5e1] text-[11px]">· 206 连接</span>
+              </div>
+              <div class="pl-3 font-mono text-[10px] text-[#cbd5e1]/80 tabular-nums">↑16.88 MB · ↓128.70 MB</div>
+            </div>
+            <div role="tablist" class="inline-flex items-center h-[26px] p-0.5 rounded-[8px] bg-slate-950/25 border border-slate-300/[0.15] shrink-0">
+              <button type="button" class="h-full px-2 rounded-[6px] bg-sky-300/[0.20] text-white text-[10.5px] font-medium">按出口</button>
+              <button type="button" class="h-full px-2 rounded-[6px] text-[#cbd5e1] text-[10.5px] font-medium">按域名</button>
+              <button type="button" class="h-full px-2 rounded-[6px] text-[#cbd5e1] text-[10.5px] font-medium">按应用</button>
+            </div>
+          </div>
+
+          <div class="flex-1 flex flex-col justify-between gap-1 min-h-0 overflow-hidden">
+            <div class="h-[34px] px-2.5 rounded-[10px] bg-white/[0.06] border border-slate-300/[0.15] flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-sky-400/[0.14] border border-sky-400/[0.32] text-[10.5px] font-medium text-[#38bdf8] shrink-0">香港-IPLC 02</span>
+                <span class="font-mono text-[11px] text-[#cbd5e1] truncate">github.com, googleapis.com</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                <span class="text-[#f1f5f9]">84.20 MB</span>
+                <span class="text-[#38bdf8]">58%</span>
+              </div>
+            </div>
+            <div class="h-[34px] px-2.5 rounded-[10px] bg-white/[0.06] border border-slate-300/[0.15] flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#34d399] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-emerald-400/[0.14] border border-emerald-400/[0.32] font-mono text-[10.5px] font-medium text-[#34d399] shrink-0">DIRECT</span>
+                <span class="font-mono text-[11px] text-[#cbd5e1] truncate">npmmirror.com, bilibili.com</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                <span class="text-[#f1f5f9]">39.10 MB</span>
+                <span class="text-[#34d399]">27%</span>
+              </div>
+            </div>
+            <div class="h-[34px] px-2.5 rounded-[10px] bg-white/[0.06] border border-slate-300/[0.15] flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#a78bfa] shrink-0"></span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-violet-400/[0.14] border border-violet-400/[0.32] text-[10.5px] font-medium text-[#a78bfa] shrink-0">美国-AI 专线</span>
+                <span class="font-mono text-[11px] text-[#cbd5e1] truncate">api.openai.com, claude.ai</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                <span class="text-[#f1f5f9]">22.28 MB</span>
+                <span class="text-[#a78bfa]">15%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- Bottom 18px PagedStrip -->
+      <footer class="relative h-[18px] flex items-center justify-between shrink-0">
+        <span id="flclash-count" class="text-[11px] text-[#cbd5e1] tabular-nums">共 42 项</span>
+        <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5" aria-label="分页指示器">
+          <span class="material-symbols-outlined text-[12px] text-[#cbd5e1]/60" aria-hidden="true">chevron_left</span>
+          <span class="w-3.5 h-1 rounded-full bg-[#38bdf8]"></span>
+          <span class="w-1 h-1 rounded-full bg-white/25"></span>
+          <span class="w-1 h-1 rounded-full bg-white/25"></span>
+          <span class="material-symbols-outlined text-[12px] text-[#cbd5e1]/60" aria-hidden="true">chevron_right</span>
+        </div>
+        <span id="flclash-page" class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">1 / 7</span>
+      </footer>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const subtabs = document.querySelectorAll('[data-subtab]');
+      const viewDomain = document.getElementById('view-domain');
+      const viewTraffic = document.getElementById('view-traffic');
+      const countEl = document.getElementById('flclash-count');
+      const pageEl = document.getElementById('flclash-page');
+      subtabs.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          subtabs.forEach((b) => {
+            b.setAttribute('aria-selected', 'false');
+            b.className = 'inline-flex items-center gap-1 h-full px-2 rounded-[7px] text-[#cbd5e1] hover:text-white text-[11px] font-medium';
+          });
+          btn.setAttribute('aria-selected', 'true');
+          btn.className = 'inline-flex items-center gap-1 h-full px-2 rounded-[7px] bg-sky-300/[0.20] text-white border border-sky-200/[0.28] text-[11px] font-medium';
+          const target = btn.getAttribute('data-subtab');
+          if (target === 'traffic') {
+            viewDomain.hidden = true;
+            viewTraffic.hidden = false;
+            countEl.textContent = '共 11 项';
+            pageEl.textContent = '1 / 2';
+          } else {
+            viewTraffic.hidden = true;
+            viewDomain.hidden = false;
+            countEl.textContent = target === 'app' ? '共 16 项' : '共 42 项';
+            pageEl.textContent = target === 'app' ? '1 / 3' : '1 / 7';
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

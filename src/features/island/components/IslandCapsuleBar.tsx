@@ -410,10 +410,17 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     event.currentTarget.blur()
   }, [])
 
-  const onCapsuleContextMenu = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
-    const el = event.currentTarget
-    if (typeof document !== 'undefined' && document.activeElement === el) el.blur()
-  }, [])
+  const onCapsuleContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      if (!expanded) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+      const el = event.currentTarget
+      if (typeof document !== 'undefined' && document.activeElement === el) el.blur()
+    },
+    [expanded]
+  )
 
   const barClassName = [
     'capsule-bar',
@@ -792,10 +799,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                     size={16}
                     bare
                     reduced={motionReduced}
-                  />
-                  <span
-                    className={`orca-status-dot${orcaWaiting ? ' is-waiting' : ''}`}
-                    aria-hidden="true"
                   />
                 </button>
               )}

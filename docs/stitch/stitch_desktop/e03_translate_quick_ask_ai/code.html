@@ -1,0 +1,240 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E03 Translate &amp; Quick Ask (翻译与AI快问) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#222c3c',
+        'on-shell': '#f1f5f9',
+        'well': '#111824',
+        'on-well': '#f1f5f9',
+        'surface': '#2a3548',
+        'on-surface': '#f1f5f9',
+        'chip': '#323f54',
+        'on-chip': '#f1f5f9',
+        'hover': '#3b4a62',
+        'on-hover': '#ffffff',
+        'selected': '#284c6b',
+        'on-selected': '#ffffff',
+        'primary': '#38bdf8',
+        'on-primary': '#082f49',
+        'primary-hover': '#7dd3fc',
+        'secondary': '#cbd5e1',
+        'tertiary': '#94a3b8',
+        'wallpaper': '#0e131b',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    body { font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif; }
+    .m4-acrylic-shell {
+      background: linear-gradient(145deg, rgba(42, 54, 74, 0.30) 0%, rgba(28, 36, 52, 0.22) 100%);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border: 1px solid rgba(186, 206, 232, 0.38);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 28px 64px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-[#0e131b] text-[#f1f5f9] antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] w-full flex items-center justify-center p-6" style="background-color: #0e131b; background-image: radial-gradient(circle at 18% 24%, rgba(56, 189, 248, 0.42) 0%, transparent 44%), radial-gradient(circle at 80% 22%, rgba(16, 185, 129, 0.34) 0%, transparent 40%), radial-gradient(circle at 62% 80%, rgba(59, 130, 246, 0.38) 0%, transparent 46%), repeating-linear-gradient(125deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, transparent 1px, transparent 28px);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Fixed 528x396px Dynamic Island Floating Popover -->
+    <main aria-label="DesktopHub Lite — 翻译与AI快问" class="m4-acrylic-shell relative z-10 w-[528px] h-[396px] rounded-[20px] px-3 py-2.5 flex flex-col justify-between overflow-hidden">
+
+      <!-- Top Navigation Bar -->
+      <header class="flex items-center justify-between gap-2 h-8 shrink-0">
+        <nav aria-label="DesktopHub 模块导航" class="flex-1 min-w-0">
+          <div role="tablist" class="flex items-center justify-between h-8 px-1 rounded-full bg-slate-950/20 border border-slate-300/[0.15] shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]">
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">应用</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">剪贴板</button>
+            <button role="tab" type="button" aria-selected="true" class="px-2.5 py-1 rounded-full bg-sky-300/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] font-label text-[11px] font-medium">翻译</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">中转</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">音频</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">控制台</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">分流</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">便签</button>
+          </div>
+        </nav>
+        <button type="button" aria-label="置顶" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">push_pin</span>
+        </button>
+        <button type="button" aria-label="设置" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">settings</span>
+        </button>
+      </header>
+
+      <!-- Main Translate Content: 2-Column Split Workspace -->
+      <section class="flex-1 flex flex-col gap-2 py-1.5 min-h-0 overflow-hidden">
+
+        <!-- 1. Header Toolbar (30px) -->
+        <div class="flex items-center justify-between gap-2 h-[30px] shrink-0">
+          <div role="tablist" aria-label="翻译模式" class="inline-flex items-center h-[30px] p-0.5 rounded-[10px] bg-slate-950/20 border border-white/[0.07] shadow-[inset_0_1px_2px_rgba(0,0,0,0.22)] shrink-0">
+            <button role="tab" type="button" aria-selected="true" class="h-full px-2.5 rounded-[8px] bg-sky-300/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] text-[11px] font-medium">翻译</button>
+            <button role="tab" type="button" aria-selected="false" class="h-full px-2.5 rounded-[8px] text-[#cbd5e1] hover:text-white text-[11px] font-medium transition-colors">快问</button>
+          </div>
+
+          <button type="button" class="inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.16] border border-white/[0.08] text-[11px] font-medium transition-colors">
+            <span class="text-[#f1f5f9]">自动检测</span>
+            <span class="material-symbols-outlined text-[13px] text-[#38bdf8]" aria-hidden="true">arrow_forward</span>
+            <span class="text-[#38bdf8]">简体中文</span>
+          </button>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" class="inline-flex items-center gap-1 h-[26px] px-2.5 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.16] text-[#f1f5f9] border border-white/[0.08] text-[11px] font-medium transition-colors">
+              <span class="material-symbols-outlined text-[13px] text-[#cbd5e1]" aria-hidden="true">history</span>
+              <span>历史</span>
+            </button>
+            <button type="button" aria-label="独立窗口打开" class="inline-flex items-center justify-center w-[26px] h-[26px] rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+              <span class="material-symbols-outlined text-[13px]" aria-hidden="true">open_in_new</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Main 2-Column Split Workspace -->
+        <div class="flex-1 grid grid-cols-2 gap-2 min-h-0 overflow-hidden">
+
+          <!-- Left Card: 原文 -->
+          <article class="rounded-[12px] bg-white/[0.06] border border-slate-300/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 flex flex-col justify-between min-h-0 overflow-hidden">
+            <div class="flex items-center justify-between gap-2 shrink-0">
+              <span class="text-[11px] font-semibold text-[#cbd5e1]">原文</span>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-400/[0.14] border border-sky-400/[0.32] text-[10px] font-medium text-[#38bdf8]">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8]" aria-hidden="true"></span>
+                <span>来自剪贴板</span>
+              </span>
+            </div>
+
+            <div class="flex-1 py-2 min-h-0 overflow-hidden">
+              <p class="text-[12px] leading-relaxed text-[#f1f5f9]">
+                Cool slate acrylic surfaces with luminous hairline borders and calibrated translucent layers preserve desktop depth while keeping dense utility typography crisp and legible.
+              </p>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-300/[0.14] shrink-0">
+              <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">168 / 5000</span>
+              <button type="button" class="inline-flex items-center gap-1 h-[26px] px-3 rounded-[8px] bg-[#38bdf8] hover:bg-[#38bdf8]/90 text-[#0f172a] text-[11px] font-semibold shadow-[0_0_14px_rgba(56,189,248,0.28)] transition-colors">
+                <span class="material-symbols-outlined text-[13px]" aria-hidden="true">translate</span>
+                <span>翻译</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Right Card: 译文 -->
+          <article class="rounded-[12px] bg-white/[0.06] border border-sky-300/[0.28] shadow-[inset_0_1px_0_rgba(56,189,248,0.16)] p-2.5 flex flex-col justify-between min-h-0 overflow-hidden">
+            <div class="flex items-center justify-between gap-2 shrink-0">
+              <span class="text-[11px] font-semibold text-[#38bdf8]">译文</span>
+              <span class="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#34d399]" aria-hidden="true"></span>
+                <span>Gemini · 0.8s</span>
+              </span>
+            </div>
+
+            <div class="flex-1 py-2 min-h-0 overflow-hidden">
+              <p class="text-[12.5px] leading-relaxed text-white">
+                冷灰亚克力表面搭配透亮发丝边框与经过校准的半透明层级，在保留桌面景深透光感的同时，让高密度工具排版始终保持锐利清晰的阅读体验。
+              </p>
+            </div>
+
+            <div class="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-300/[0.14] shrink-0">
+              <button type="button" class="inline-flex items-center gap-1 h-[26px] px-2.5 rounded-[8px] bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#f1f5f9] border border-slate-300/[0.16] text-[11px] font-medium transition-colors">
+                <span class="material-symbols-outlined text-[13px] text-[#38bdf8]" aria-hidden="true">auto_awesome</span>
+                <span>继续追问</span>
+              </button>
+              <button type="button" class="inline-flex items-center gap-1 h-[26px] px-2.5 rounded-[8px] bg-sky-300/[0.22] hover:bg-sky-300/[0.30] text-white border border-sky-200/[0.30] text-[11px] font-medium transition-colors">
+                <span class="material-symbols-outlined text-[13px]" aria-hidden="true">content_copy</span>
+                <span>复制译文</span>
+              </button>
+            </div>
+          </article>
+
+        </div>
+      </section>
+
+      <!-- Bottom Status Line (18px) -->
+      <footer class="h-[18px] flex items-center justify-between shrink-0">
+        <span class="text-[11px] text-[#cbd5e1]">Ctrl+Enter 翻译 · Esc 收起</span>
+        <span class="font-mono text-[10.5px] text-[#38bdf8] tabular-nums">已就绪</span>
+      </footer>
+
+    </main>
+  </div>
+
+
+</body></html>

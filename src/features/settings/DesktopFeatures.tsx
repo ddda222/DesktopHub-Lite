@@ -30,6 +30,7 @@ import {
 } from '@/lib/islandShapes'
 import {
   defaultIslandAppearance,
+  emitHost,
   invokeHost,
   listenHost,
   type IslandAppearance,
@@ -105,6 +106,8 @@ function cloneAppearanceDraftFrom(src: IslandAppearance): IslandAppearance {
   base.showOrcaAccounts = base.showOrcaAccounts ?? true
   base.showAppNames = base.showAppNames !== false
   base.livingMotion = base.livingMotion !== false
+  base.particleEffects = base.particleEffects !== false
+  base.startupSplash = base.startupSplash !== false
   return base
 }
 
@@ -655,6 +658,76 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
               />
               <MotionSwitch checked={appearance.livingMotion} asDecorative />
             </label>
+
+            <div className="row-block">
+              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+                <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
+                  <span className="set-label text-base font-medium text-ink whitespace-nowrap">微粒动效</span>
+                  <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words">复制瞬吸、通知涟漪、拖放星尘、音量拖尾与沿边流光</span>
+                </span>
+                <input
+                  checked={appearance.particleEffects}
+                  onChange={(e) =>
+                    setAppearance((prev) => ({ ...prev, particleEffects: e.target.checked }))
+                  }
+                  className="sr-only"
+                  type="checkbox"
+                />
+                <MotionSwitch checked={appearance.particleEffects} asDecorative />
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2">
+                <span className="mr-1 text-xs text-ink-3">岛上预览：</span>
+                {([
+                  ['copy', 'receipt-copy', '复制瞬吸'],
+                  ['drop', 'drop-zone', '拖放星尘'],
+                  ['notify', 'pulse-wechat', '通知涟漪'],
+                  ['code', 'pulse-mail', '验证码聚焦'],
+                  ['volume', 'receipt-volume', '音量拖尾'],
+                  ['route', 'receipt-route', '沿边流光'],
+                ] as const).map(([kind, stateAction, label]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="inline-flex h-6 items-center rounded-chip border border-line bg-[var(--glass-chip-bg)] px-2 text-xs font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink cursor-pointer"
+                    onClick={() => {
+                      void emitHost('island-preview-state', { action: stateAction }).catch(() => {})
+                      if (kind === 'code' || kind === 'volume') {
+                        void emitHost('island-particle-preview', { kind }).catch(() => {})
+                      }
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+              <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
+                <span className="set-label text-base font-medium text-ink whitespace-nowrap">启动粒子汇聚</span>
+                <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words">启动时微粒缓升并于顶部如纳米甲片般汇聚成灵动岛</span>
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  className="inline-flex h-7 items-center rounded-chip border border-line bg-[var(--glass-chip-bg)] px-2.5 text-xs font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                  onClick={() => {
+                    void invokeHost('preview_startup_splash').catch((err) => {
+                      pushToast(err instanceof Error ? err.message : '预览启动动画失败', 'error')
+                    })
+                  }}
+                >
+                  预览一次
+                </button>
+                <MotionSwitch
+                  checked={appearance.startupSplash}
+                  label="启动粒子汇聚"
+                  onToggle={() =>
+                    setAppearance((prev) => ({ ...prev, startupSplash: !prev.startupSplash }))
+                  }
+                />
+              </div>
+            </div>
 
             <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
               <span className="set-text flex-1 min-w-0 flex flex-col gap-px">

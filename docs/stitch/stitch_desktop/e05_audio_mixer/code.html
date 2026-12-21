@@ -1,0 +1,347 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E05 Audio Mixer (音频混音器) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#222c3c',
+        'on-shell': '#f1f5f9',
+        'well': '#111824',
+        'on-well': '#f1f5f9',
+        'surface': '#2a3548',
+        'on-surface': '#f1f5f9',
+        'chip': '#323f54',
+        'on-chip': '#f1f5f9',
+        'hover': '#3b4a62',
+        'on-hover': '#ffffff',
+        'selected': '#284c6b',
+        'on-selected': '#ffffff',
+        'primary': '#38bdf8',
+        'on-primary': '#082f49',
+        'primary-hover': '#7dd3fc',
+        'secondary': '#cbd5e1',
+        'tertiary': '#94a3b8',
+        'wallpaper': '#0e131b',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    body { font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif; }
+    .m4-acrylic-shell {
+      background: linear-gradient(145deg, rgba(42, 54, 74, 0.30) 0%, rgba(28, 36, 52, 0.22) 100%);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border: 1px solid rgba(186, 206, 232, 0.38);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 28px 64px rgba(0, 0, 0, 0.45);
+    }
+    input[type="range"].luminous-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].luminous-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #e4e4e7;
+      border: 2px solid #38bdf8;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.45), 0 2px 6px rgba(0, 0, 0, 0.5);
+      transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    input[type="range"].luminous-slider:hover::-webkit-slider-thumb {
+      transform: scale(1.1);
+    }
+    input[type="range"].luminous-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #e4e4e7;
+      border: 2px solid #38bdf8;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.45), 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-[#0e131b] text-[#f1f5f9] antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] w-full flex items-center justify-center p-6" style="background-color: #0e131b; background-image: radial-gradient(circle at 18% 24%, rgba(56, 189, 248, 0.42) 0%, transparent 44%), radial-gradient(circle at 80% 22%, rgba(16, 185, 129, 0.34) 0%, transparent 40%), radial-gradient(circle at 62% 80%, rgba(59, 130, 246, 0.38) 0%, transparent 46%), repeating-linear-gradient(125deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, transparent 1px, transparent 28px);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Fixed 528x396px Dynamic Island Floating Popover -->
+    <main aria-label="DesktopHub Lite — 音频混音器" class="m4-acrylic-shell relative z-10 w-[528px] h-[396px] rounded-[20px] px-3 py-2.5 flex flex-col justify-between overflow-hidden">
+
+      <!-- Top Navigation Bar -->
+      <header class="flex items-center justify-between gap-2 h-8 shrink-0">
+        <nav aria-label="DesktopHub 模块导航" class="flex-1 min-w-0">
+          <div role="tablist" class="flex items-center justify-between h-8 px-1 rounded-full bg-slate-950/20 border border-slate-300/[0.15] shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]">
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">应用</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">剪贴板</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">翻译</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">中转</button>
+            <button role="tab" type="button" aria-selected="true" class="px-2.5 py-1 rounded-full bg-sky-300/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] font-label text-[11px] font-medium">音频</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">控制台</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">分流</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">便签</button>
+          </div>
+        </nav>
+        <button type="button" aria-label="置顶" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">push_pin</span>
+        </button>
+        <button type="button" aria-label="设置" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">settings</span>
+        </button>
+      </header>
+
+      <!-- Main Audio Mixer Content (Preset bar REMOVED per v2 spec — 4 app channels) -->
+      <section class="flex-1 flex flex-col gap-1.5 py-1.5 min-h-0 overflow-hidden">
+
+        <!-- 1. Header Row (28px) -->
+        <div class="flex items-center justify-between h-[28px] shrink-0">
+          <h2 class="text-[13px] font-semibold text-[#f1f5f9]">应用声音</h2>
+          <div class="flex items-center gap-1.5">
+            <button type="button" class="inline-flex items-center gap-1 h-[24px] px-2.5 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.16] text-[#f1f5f9] border border-white/[0.08] text-[11px] font-medium transition-colors">
+              <span>管理显示项</span>
+              <span class="px-1.5 rounded-full bg-sky-300/[0.22] text-[#38bdf8] font-mono text-[10px] tabular-nums">3</span>
+            </button>
+            <button type="button" class="inline-flex items-center gap-1 h-[24px] px-2.5 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.16] text-[#cbd5e1] hover:text-white border border-white/[0.08] text-[11px] font-medium transition-colors">
+              <span class="material-symbols-outlined text-[13px]" aria-hidden="true">refresh</span>
+              <span>刷新会话</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Default Output Device Bar (36px compact single row) -->
+        <button type="button" aria-haspopup="listbox" class="h-[36px] rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] px-2.5 flex items-center justify-between gap-2 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors">
+          <span class="flex items-center gap-2 shrink-0">
+            <span class="w-6 h-6 rounded-[7px] bg-sky-400/[0.14] border border-sky-400/[0.32] text-[#38bdf8] flex items-center justify-center">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">volume_up</span>
+            </span>
+            <span class="text-[11px] font-medium text-[#cbd5e1]">默认输出</span>
+          </span>
+          <span class="flex-1 flex items-center justify-end gap-1.5 min-w-0">
+            <span class="text-[12px] font-medium text-[#f1f5f9] truncate">耳机 (2- Bloody M595)</span>
+            <span class="material-symbols-outlined text-[15px] text-[#cbd5e1] shrink-0" aria-hidden="true">expand_more</span>
+          </span>
+        </button>
+
+        <!-- 3. Main Audio Channel List: 4 Sleek 2-Row App Volume Cards -->
+        <div class="flex-1 flex flex-col justify-between gap-1.5 min-h-0 overflow-hidden">
+
+          <!-- Channel 1: 系统声音 -->
+          <article data-channel="system" class="flex-1 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.12] border border-slate-300/[0.15] px-2.5 py-1.5 flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.65)] shrink-0" aria-hidden="true"></span>
+                <span class="text-[12px] font-medium text-[#f1f5f9] shrink-0">系统声音</span>
+                <span class="inline-flex items-end gap-0.5 h-3 px-1" aria-hidden="true">
+                  <span class="w-0.5 h-1.5 rounded-full bg-[#34d399]"></span>
+                  <span class="w-0.5 h-2.5 rounded-full bg-[#2dd4bf]"></span>
+                  <span class="w-0.5 h-2 rounded-full bg-[#38bdf8]"></span>
+                  <span class="w-0.5 h-3 rounded-full bg-[#38bdf8]/80"></span>
+                </span>
+                <span class="text-[11px] text-[#cbd5e1] truncate">· 耳机 (2- Bloody M595)</span>
+              </div>
+              <button type="button" data-mute-btn class="h-5 px-2 rounded-full bg-slate-200/[0.10] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white border border-slate-300/[0.15] text-[10.5px] font-medium shrink-0 transition-colors">静音</button>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <input type="range" min="0" max="100" value="78" step="1" aria-label="系统声音音量" data-volume-slider class="luminous-slider flex-1" style="background: linear-gradient(to right, #38bdf8 0%, #2dd4bf 78%, rgba(15, 23, 42, 0.45) 78%);">
+              <span data-volume-value class="font-mono text-[11px] text-[#38bdf8] tabular-nums w-8 text-right shrink-0">78%</span>
+            </div>
+          </article>
+
+          <!-- Channel 2: Google Chrome -->
+          <article data-channel="chrome" class="flex-1 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.12] border border-slate-300/[0.15] px-2.5 py-1.5 flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.65)] shrink-0" aria-hidden="true"></span>
+                <span class="text-[12px] font-medium text-[#f1f5f9] shrink-0">Google Chrome</span>
+                <span class="inline-flex items-end gap-0.5 h-3 px-1" aria-hidden="true">
+                  <span class="w-0.5 h-2 rounded-full bg-[#34d399]"></span>
+                  <span class="w-0.5 h-3 rounded-full bg-[#2dd4bf]"></span>
+                  <span class="w-0.5 h-2.5 rounded-full bg-[#38bdf8]"></span>
+                  <span class="w-0.5 h-1.5 rounded-full bg-[#38bdf8]/80"></span>
+                </span>
+                <span class="text-[11px] text-[#cbd5e1] truncate">· 耳机 (2- Bloody M595)</span>
+              </div>
+              <button type="button" data-mute-btn class="h-5 px-2 rounded-full bg-slate-200/[0.10] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white border border-slate-300/[0.15] text-[10.5px] font-medium shrink-0 transition-colors">静音</button>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <input type="range" min="0" max="100" value="100" step="1" aria-label="Google Chrome 音量" data-volume-slider class="luminous-slider flex-1" style="background: linear-gradient(to right, #38bdf8 0%, #2dd4bf 100%, rgba(15, 23, 42, 0.45) 100%);">
+              <span data-volume-value class="font-mono text-[11px] text-[#38bdf8] tabular-nums w-8 text-right shrink-0">100%</span>
+            </div>
+          </article>
+
+          <!-- Channel 3: Spotify -->
+          <article data-channel="spotify" class="flex-1 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.12] border border-slate-300/[0.15] px-2.5 py-1.5 flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.65)] shrink-0" aria-hidden="true"></span>
+                <span class="text-[12px] font-medium text-[#f1f5f9] shrink-0">Spotify</span>
+                <span class="inline-flex items-end gap-0.5 h-3 px-1" aria-hidden="true">
+                  <span class="w-0.5 h-1 rounded-full bg-[#34d399]"></span>
+                  <span class="w-0.5 h-2 rounded-full bg-[#2dd4bf]"></span>
+                  <span class="w-0.5 h-1.5 rounded-full bg-[#38bdf8]"></span>
+                  <span class="w-0.5 h-1 rounded-full bg-[#38bdf8]/80"></span>
+                </span>
+                <span class="text-[11px] text-[#cbd5e1] truncate">· 耳机 (2- Bloody M595)</span>
+              </div>
+              <button type="button" data-mute-btn class="h-5 px-2 rounded-full bg-slate-200/[0.10] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white border border-slate-300/[0.15] text-[10.5px] font-medium shrink-0 transition-colors">静音</button>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <input type="range" min="0" max="100" value="64" step="1" aria-label="Spotify 音量" data-volume-slider class="luminous-slider flex-1" style="background: linear-gradient(to right, #38bdf8 0%, #2dd4bf 64%, rgba(15, 23, 42, 0.45) 64%);">
+              <span data-volume-value class="font-mono text-[11px] text-[#38bdf8] tabular-nums w-8 text-right shrink-0">64%</span>
+            </div>
+          </article>
+
+          <!-- Channel 4: 网易云音乐 -->
+          <article data-channel="netease" class="flex-1 rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.12] border border-slate-300/[0.15] px-2.5 py-1.5 flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8] shrink-0" aria-hidden="true"></span>
+                <span class="text-[12px] font-medium text-[#f1f5f9] shrink-0">网易云音乐</span>
+                <span class="inline-flex items-end gap-0.5 h-3 px-1 opacity-55" aria-hidden="true">
+                  <span class="w-0.5 h-1 rounded-full bg-[#34d399]"></span>
+                  <span class="w-0.5 h-1.5 rounded-full bg-[#2dd4bf]"></span>
+                  <span class="w-0.5 h-1 rounded-full bg-[#38bdf8]"></span>
+                  <span class="w-0.5 h-1 rounded-full bg-[#38bdf8]/80"></span>
+                </span>
+                <span class="text-[11px] text-[#cbd5e1] truncate">· 耳机 (2- Bloody M595)</span>
+              </div>
+              <button type="button" data-mute-btn class="h-5 px-2 rounded-full bg-slate-200/[0.10] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white border border-slate-300/[0.15] text-[10.5px] font-medium shrink-0 transition-colors">静音</button>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <input type="range" min="0" max="100" value="42" step="1" aria-label="网易云音乐 音量" data-volume-slider class="luminous-slider flex-1" style="background: linear-gradient(to right, #38bdf8 0%, #2dd4bf 42%, rgba(15, 23, 42, 0.45) 42%);">
+              <span data-volume-value class="font-mono text-[11px] text-[#38bdf8] tabular-nums w-8 text-right shrink-0">42%</span>
+            </div>
+          </article>
+
+        </div>
+      </section>
+
+      <!-- Bottom 18px PagedStrip (NO preset form) -->
+      <footer class="relative h-[18px] flex items-center justify-between shrink-0">
+        <span class="text-[11px] text-[#cbd5e1] tabular-nums">共 9 项</span>
+        <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5" aria-label="分页指示器">
+          <span class="material-symbols-outlined text-[12px] text-[#cbd5e1]/60" aria-hidden="true">chevron_left</span>
+          <span class="w-3.5 h-1 rounded-full bg-[#38bdf8]"></span>
+          <span class="w-1 h-1 rounded-full bg-white/25"></span>
+          <span class="w-1 h-1 rounded-full bg-white/25"></span>
+          <span class="material-symbols-outlined text-[12px] text-[#cbd5e1]/60" aria-hidden="true">chevron_right</span>
+        </div>
+        <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">1 / 3</span>
+      </footer>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      document.querySelectorAll('[data-channel]').forEach((card) => {
+        const slider = card.querySelector('[data-volume-slider]');
+        const valueEl = card.querySelector('[data-volume-value]');
+        const muteBtn = card.querySelector('[data-mute-btn]');
+        let lastNonZero = Number(slider.value) || 50;
+
+        function syncSlider(val) {
+          const v = Math.max(0, Math.min(100, Number(val)));
+          slider.value = v;
+          slider.style.background = `linear-gradient(to right, #38bdf8 0%, #2dd4bf ${v}%, rgba(15, 23, 42, 0.45) ${v}%)`;
+          valueEl.textContent = `${v}%`;
+          if (v > 0) {
+            lastNonZero = v;
+            muteBtn.textContent = '静音';
+          } else {
+            muteBtn.textContent = '恢复';
+          }
+        }
+
+        slider.addEventListener('input', (e) => syncSlider(e.target.value));
+        muteBtn.addEventListener('click', () => {
+          const current = Number(slider.value);
+          syncSlider(current > 0 ? 0 : lastNonZero);
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

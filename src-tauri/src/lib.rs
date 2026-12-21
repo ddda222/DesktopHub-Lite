@@ -23,6 +23,7 @@ mod desktop_features;
 mod exec;
 mod file_shelf;
 mod flclash;
+mod flclash_traffic;
 mod icons;
 mod image_preview;
 mod audio;
@@ -255,6 +256,77 @@ fn app_info(state: State<'_, AppState>) -> AppInfo {
 #[tauri::command]
 fn ui_state(state: State<'_, AppState>) -> UiState {
     state.ui.snapshot()
+}
+
+#[tauri::command]
+fn splash_payload() -> Option<windows::SplashPayload> {
+    windows::current_splash_payload()
+}
+
+#[tauri::command]
+async fn splash_ready(app: AppHandle) {
+    windows::show_splash(&app);
+}
+
+#[tauri::command]
+async fn splash_handoff(app: AppHandle) {
+    if capture_privacy::prepare_to_show(&app) {
+        reveal_bar(&app);
+    }
+    let _ = app.emit_to(windows::BAR, "splash-handoff", ());
+}
+
+#[tauri::command]
+async fn splash_finish(app: AppHandle) {
+    windows::finish_splash(&app);
+}
+
+#[tauri::command]
+fn take_pending_startup_coalesce(state: State<'_, AppState>) -> bool {
+    state.windows.take_pending_startup_coalesce()
+}
+
+#[tauri::command]
+async fn reveal_bar_for_coalesce(app: AppHandle) {
+    if capture_privacy::prepare_to_show(&app) {
+        reveal_bar(&app);
+    }
+}
+
+#[tauri::command]
+async fn set_bar_coalesce_passthrough(app: AppHandle, active: bool) {
+    if let Some(bar) = app.get_webview_window(windows::BAR) {
+        let _ = bar.set_ignore_cursor_events(active);
+    }
+    if active {
+        // 兜底复位任务：避免异常中断导致灵动岛长期处于鼠标穿透状态
+        let guard_app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(4500)).await;
+            if let Some(bar) = guard_app.get_webview_window(windows::BAR) {
+                let _ = bar.set_ignore_cursor_events(false);
+            }
+        });
+    }
+}
+
+#[tauri::command]
+async fn preview_startup_splash(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    windows::finish_splash(&app);
+    cursor_dodge::force_reset(&app);
+    if state.ui.snapshot().island_expanded {
+        let next = state.ui.update(|ui| {
+            ui.island_expanded = false;
+            ui.panel = None;
+        });
+        let _ = app.emit("ui-state", next);
+    }
+    if capture_privacy::prepare_to_show(&app) {
+        reveal_bar(&app);
+    }
+    let _ = app.emit_to(windows::BAR, "island-coalesce-preview", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -1759,7 +1831,33 @@ pub fn run() {
             }
             // 初始窗口不可见，先确认捕获排除再显示，避免重启时闪出未受保护的内容。
             if capture_privacy::prepare_to_show(&handle) {
-                reveal_bar(&handle);
+                let ui_snap = app.state::<AppState>().ui.snapshot();
+                let should_splash = !qa_mode
+                    && std::env::var("DESKTOPHUB_LITE_SELFTEST").is_err()
+                    && ui_snap.island_appearance.particle_effects
+                    && ui_snap.island_appearance.startup_splash
+                    && !ui_snap.island_reduced_motion;
+                if should_splash {
+                    // 改为在 bar 单画布内执行同 WebView 零漂移纳米战甲汇聚动画，不再创建独立全屏 splash WebView
+                    let splash_state = app.state::<AppState>();
+                    splash_state.windows.set_pending_startup_coalesce(true);
+                    let fallback_app = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
+                        if let Some(state) = fallback_app.try_state::<AppState>() {
+                            state.windows.set_pending_startup_coalesce(false);
+                        }
+                        if let Some(bar) = fallback_app.get_webview_window(windows::BAR) {
+                            let _ = bar.set_ignore_cursor_events(false);
+                            if !bar.is_visible().unwrap_or(false) {
+                                reveal_bar(&fallback_app);
+                            }
+                        }
+                        windows::finish_splash(&fallback_app);
+                    });
+                } else {
+                    reveal_bar(&handle);
+                }
             } else {
                 let _ = open_settings(handle.clone(), None);
             }
@@ -1792,7 +1890,8 @@ pub fn run() {
             let app = window.app_handle();
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
-                    if window.label().starts_with("image-preview-")
+                    if window.label() == windows::SPLASH
+                        || window.label().starts_with("image-preview-")
                         || quick_look::is_quick_look_label(window.label())
                         || pin_image::is_pin_image_label(window.label())
                         || sticky_notes::is_sticky_note_label(window.label())
@@ -1988,6 +2087,14 @@ pub fn run() {
             mail::mail_action,
             app_info,
             ui_state,
+            splash_payload,
+            splash_ready,
+            splash_handoff,
+            splash_finish,
+            take_pending_startup_coalesce,
+            reveal_bar_for_coalesce,
+            set_bar_coalesce_passthrough,
+            preview_startup_splash,
             set_island_expanded,
             windows::raise_island_topmost,
             set_island_reading_explanation,
@@ -2109,6 +2216,10 @@ pub fn run() {
             flclash::flclash_preview_script_import,
             flclash::flclash_apply_script_hook,
             flclash::flclash_restore_script_backup,
+            flclash::flclash_get_traffic_snapshot,
+            flclash::flclash_set_traffic_recording,
+            flclash::flclash_reset_traffic_stats,
+            flclash::flclash_export_traffic_report,
             set_show_system_bay,
             set_pop_anchor,
             tray::list_tray_items,

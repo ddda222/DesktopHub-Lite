@@ -19,6 +19,7 @@ pub const PANEL_CATEGORY: &str = "category";
 pub const PANEL_OVERFLOW: &str = "overflow";
 
 pub const THEME_DARK: &str = "dark";
+pub const THEME_ACRYLIC: &str = "acrylic";
 pub const THEME_LIGHT: &str = "light";
 pub const THEME_MIDNIGHT: &str = "midnight";
 pub const THEME_MECHA: &str = "mecha";
@@ -33,6 +34,7 @@ pub fn valid_theme(theme: &str) -> bool {
     matches!(
         theme,
         THEME_DARK
+            | THEME_ACRYLIC
             | THEME_LIGHT
             | THEME_MIDNIGHT
             | THEME_MECHA
@@ -45,9 +47,13 @@ pub fn valid_theme(theme: &str) -> bool {
     )
 }
 
-/// 统一归一化为极简石墨暗黑主题（dark），兼容所有历史配置文件与旧备份。
-pub fn normalize_theme(_theme: &str) -> String {
-    THEME_DARK.to_string()
+/// 保留极简石墨（dark）与冷灰亚克力（acrylic），其余历史主题统一归一化为极简石墨（dark）。
+pub fn normalize_theme(theme: &str) -> String {
+    if theme == THEME_ACRYLIC {
+        THEME_ACRYLIC.to_string()
+    } else {
+        THEME_DARK.to_string()
+    }
 }
 
 pub const CATEGORY_ALL: &str = "all";

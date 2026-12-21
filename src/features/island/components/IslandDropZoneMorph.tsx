@@ -6,6 +6,10 @@ export interface IslandDropZoneMorphProps {
   active: boolean
   /** 文件是否已真实悬停到投放舱命中区内 */
   receiving?: boolean
+  /** 外层均匀内边距（px，默认 9） */
+  insetPx?: number
+  /** 与外框同心递减的虚线框圆角半径（px，默认 11） */
+  frameRadiusPx?: number
   /** 当前灵动岛材质变体 */
   variant?: IslandVariant
   /** 是否启用减弱动效 */
@@ -15,13 +19,15 @@ export interface IslandDropZoneMorphProps {
 export function IslandDropZoneMorph({
   active,
   receiving = false,
+  insetPx = 9,
+  frameRadiusPx = 11,
   variant = 'standard',
   motionReduced
 }: IslandDropZoneMorphProps) {
   if (!active) return null
 
   const cls = [
-    'drop-zone-morph absolute inset-0 z-[12] flex items-center justify-center rounded-[inherit] bg-transparent p-[7px] select-none',
+    'drop-zone-morph absolute inset-0 z-[12] flex h-full items-center justify-center bg-transparent select-none',
     `variant-${variant}`,
     receiving ? 'is-receiving' : '',
     motionReduced ? 'is-reduced' : ''
@@ -30,7 +36,7 @@ export function IslandDropZoneMorph({
     .join(' ')
 
   const frameCls = [
-    'drop-zone-morph-frame flex h-full w-full items-center justify-center gap-3 rounded-[13px] border border-dashed px-4 py-1.5 text-left transition-[border-color,background-color,box-shadow] duration-200',
+    'drop-zone-morph-frame box-border flex h-full w-full items-center justify-center gap-3 border border-dashed px-4 py-2 text-left transition-[border-color,background-color,box-shadow] duration-200',
     receiving
       ? 'border-[var(--accent)] bg-[var(--capsule-drop-bg-active)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
       : 'border-[var(--capsule-drop-border)] bg-[var(--capsule-drop-bg)]'
@@ -39,20 +45,21 @@ export function IslandDropZoneMorph({
   return (
     <div
       className={cls}
+      style={{ padding: `${insetPx}px` }}
       role="status"
       aria-live="polite"
       aria-label="松手投进中转站，支持多文件与文件夹"
     >
-      <div className={frameCls}>
+      <div className={frameCls} style={{ borderRadius: `${frameRadiusPx}px` }}>
         <span
-          className={`drop-zone-icon inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full bg-[var(--capsule-chip-bg)] text-ink shadow-[var(--capsule-chip-shadow)] transition-transform duration-200${
+          className={`drop-zone-icon inline-flex h-[32px] w-[32px] flex-none items-center justify-center rounded-full bg-[var(--capsule-chip-bg)] text-ink shadow-[var(--capsule-chip-shadow)] transition-transform duration-200${
             receiving ? ' scale-105 text-accent' : ''
           }`}
           aria-hidden="true"
         >
           <svg
-            width="15"
-            height="15"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -68,11 +75,11 @@ export function IslandDropZoneMorph({
             </g>
           </svg>
         </span>
-        <div className="drop-zone-copy flex min-w-0 flex-col justify-center gap-[2px]">
-          <strong className="drop-zone-title truncate text-[12.5px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+        <div className="drop-zone-copy flex min-w-0 flex-col justify-center gap-[3px]">
+          <strong className="drop-zone-title truncate text-[12.5px] font-semibold leading-[1.25] tracking-[-0.01em] text-ink">
             {receiving ? '松手即可投进中转站' : '松手投进中转站'}
           </strong>
-          <span className="drop-zone-sub truncate text-[10.5px] leading-tight text-ink-3">
+          <span className="drop-zone-sub truncate text-[10.5px] leading-[1.25] text-ink-3">
             支持多文件与文件夹
           </span>
         </div>

@@ -96,3 +96,18 @@ test('IslandToolbar.tsx 与 IslandNavRail.tsx 保持 dock/dual/rail 三导航形
   assert.ok(fs.existsSync(path.join(islandDir, 'modeNavBudget.ts')), 'modeNavBudget.ts 应存在')
   assert.ok(fs.existsSync(path.join(islandDir, 'notchPath.ts')), 'notchPath.ts 应存在')
 })
+
+test('文件投递态撑满顶壳高度并支持同心圆角与均匀内边距', () => {
+  const baseCss = readIsland('styles/island-base.css')
+  const morphTsx = readIsland('components/IslandDropZoneMorph.tsx')
+  assert.ok(
+    /\.island\.is-drop-zone-active:not\(\.shape-split\)\s*>\s*\.island-top-shell\s*\{[^}]*height:\s*100%/.test(baseCss),
+    'island-base.css 应确保投递态下非 split 形态的 .island-top-shell 撑满 height: 100%'
+  )
+  assert.ok(
+    /\.island\s+\.island-top-shell\.is-drop-zone-active\s*>\s*\.island-chrome\s*\{[^}]*position:\s*absolute/.test(baseCss),
+    'island-base.css 应在投递态下将隐藏工具栏 .island-chrome 脱离文档流'
+  )
+  assert.ok(morphTsx.includes('insetPx'), 'IslandDropZoneMorph 应支持 insetPx 均匀内边距透传')
+  assert.ok(morphTsx.includes('frameRadiusPx'), 'IslandDropZoneMorph 应支持 frameRadiusPx 同心圆角透传')
+})

@@ -33,7 +33,7 @@ export function paintFlow(
 ): void {
   ctx.clearRect(0, 0, width, FLOW_HEIGHT)
   const drag = Math.exp(-elapsed * 16)
-  const baseColor = color || (dark ? '#93c5fd' : '#2563eb')
+  const baseColor = color || (dark ? '#e4e4e7' : '#52525b')
   ctx.fillStyle = ctx.strokeStyle = baseColor
   ctx.lineCap = 'round'
   for (const mote of motes) {
