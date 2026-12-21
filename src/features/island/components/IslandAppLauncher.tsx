@@ -247,7 +247,15 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     )
     const gridCols = showAppNames ? (narrow ? 5 : 6) : (narrow ? 6 : 7)
     const tileRowHeight = showAppNames ? 52 : 40
-    const appRowsPerPage = useContainerPageSize(appGridRef, tileRowHeight, 6, showAppNames ? 4 : 5, 2, 8)
+    const appRowsPerPage = useContainerPageSize(
+      appGridRef,
+      tileRowHeight,
+      6,
+      showAppNames ? 4 : 5,
+      2,
+      8,
+      `${activeTab}:${showAppNames ? '1' : '0'}:${filteredApps.length > 0}`
+    )
     const appPager = usePagedItems(
       filteredApps,
       appRowsPerPage * gridCols,

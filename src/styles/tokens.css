@@ -49,8 +49,8 @@
   --worm-lag: 45ms;
   --seg-dur: 260ms;
   --seg-ease: var(--ease-spring-soft);
-  --btn-press-transform: scale(0.98);
-  --btn-release-dur: 220ms;
+  --btn-press-transform: scale(0.97);
+  --btn-release-dur: 180ms;
   --panel-enter-y: 4px;
   --panel-enter-dur: 140ms;
   --ease: var(--ease-out);
@@ -114,6 +114,8 @@
   --danger: #f87171;
   --danger-weak: rgba(248, 113, 113, 0.14);
   --danger-text: #fca5a5;
+  --danger-solid: color-mix(in srgb, var(--danger) 66%, #141417);
+  --danger-solid-text: #fef2f2;
   --warning: #fbbf24;
   --warning-weak: rgba(251, 191, 36, 0.14);
   --success: #34d399;

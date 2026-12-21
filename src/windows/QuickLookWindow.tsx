@@ -812,7 +812,7 @@ export function QuickLookWindow() {
             </button>
             <button
               type="button"
-              className="ql-win-btn ql-win-close grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-danger hover:text-white"
+              className="ql-win-btn ql-win-close grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)]"
               title="关闭窗口 (Esc)"
               aria-label="关闭窗口"
               onClick={() => void handleClose()}

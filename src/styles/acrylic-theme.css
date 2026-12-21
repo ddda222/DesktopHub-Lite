@@ -22,7 +22,7 @@
   --r-chip: 10px;
   --dur-fast: 120ms;
   --dur: 180ms;
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   /* 冷灰亚克力表面阶梯 */
   --page-bg: #0e131b;
@@ -82,6 +82,8 @@
   --danger: #f87171;
   --danger-weak: rgba(248, 113, 113, 0.16);
   --danger-text: #fecaca;
+  --danger-solid: color-mix(in srgb, var(--danger) 66%, #0e131b);
+  --danger-solid-text: #fef2f2;
   --warning: #fbbf24;
   --warning-weak: rgba(251, 191, 36, 0.16);
   --success: #34d399;

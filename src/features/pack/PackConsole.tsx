@@ -593,7 +593,7 @@ export function PackConsole() {
   const btnInline =
     'btn-inline lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
   const btnInlineDanger =
-    'btn-inline danger inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-danger hover:text-white disabled:opacity-45 disabled:pointer-events-none'
+    'btn-inline danger inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] disabled:opacity-45 disabled:pointer-events-none'
   const iconAction =
     'icon-action inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
   const fieldInput =

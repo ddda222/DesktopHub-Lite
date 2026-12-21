@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import GsapPresence from '@/components/GsapPresence'
@@ -144,6 +144,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     [ui.settingsSection],
   )
   const prevSectionRef = useRef<WorkbenchSectionId>(activeSection)
+  const prevLayoutSectionRef = useRef<WorkbenchSectionId | null>(null)
 
   const [appsVisited, setAppsVisited] = useState(activeSection === 'apps')
   const [appsShortcutReady, setAppsShortcutReady] = useState(activeSection === 'apps')
@@ -202,7 +203,37 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     })
   }
 
-  // Section switch animation + visit tracking
+  // 右侧分区切换：在首帧绘制前同步落好初始态，彻底消除首帧 100% 闪白
+  useLayoutEffect(() => {
+    const prev = prevLayoutSectionRef.current
+    prevLayoutSectionRef.current = activeSection
+    contentElRef.current?.scrollTo({ top: 0 })
+    if (!prev || prev === activeSection || ui.islandReducedMotion) return
+    const activePanel = contentElRef.current?.querySelector<HTMLElement>(
+      `:scope > .panel[data-section="${activeSection}"]`,
+    )
+    if (!activePanel) return
+    if (sectionTlRef.current) {
+      sectionTlRef.current.progress(1).kill()
+      sectionTlRef.current = null
+    }
+    gsap.set(activePanel, { opacity: 0, y: 4 })
+    const tl = gsap.timeline({
+      onComplete: () => {
+        sectionTlRef.current = null
+      },
+    })
+    tl.to(activePanel, {
+      opacity: 1,
+      y: 0,
+      duration: 0.13,
+      ease: 'power3.out',
+      clearProps: 'transform,opacity',
+    })
+    sectionTlRef.current = tl
+  }, [activeSection, ui.islandReducedMotion])
+
+  // Section switch side effects + visit tracking
   useEffect(() => {
     const prev = prevSectionRef.current
     prevSectionRef.current = activeSection
@@ -219,43 +250,10 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       shortcutTimer = window.setTimeout(() => setAppsShortcutReady(true), 60)
     }
 
-    requestAnimationFrame(() => {
-      contentElRef.current?.scrollTo({ top: 0 })
-      if (prev && activeSection !== prev && !ui.islandReducedMotion) {
-        const activePanel = contentElRef.current?.querySelector<HTMLElement>(
-          `:scope > .panel[data-section="${activeSection}"]`,
-        )
-        if (activePanel) {
-          if (sectionTlRef.current) {
-            sectionTlRef.current.progress(1).kill()
-            sectionTlRef.current = null
-          }
-          const preset = activeMotionPreset
-          const offsetY = 5
-          const tl = gsap.timeline({
-            onComplete: () => {
-              sectionTlRef.current = null
-            },
-          })
-          tl.fromTo(
-            activePanel,
-            { opacity: 0, y: offsetY },
-            {
-              opacity: 1,
-              y: 0,
-              duration: Math.min(0.14, preset.paneTransition.duration),
-              ease: preset.paneTransition.ease,
-              clearProps: 'transform,opacity',
-            },
-          )
-          sectionTlRef.current = tl
-        }
-      }
-    })
     return () => {
       if (shortcutTimer !== undefined) window.clearTimeout(shortcutTimer)
     }
-  }, [activeSection, appsShortcutReady, ui.islandReducedMotion, activeMotionPreset])
+  }, [activeSection, appsShortcutReady])
 
   /* ---------- 应用与快捷键：隐藏应用单行摘要 ---------- */
   const hiddenAppsCount = useMemo(() => apps.filter((app) => Boolean(app.hidden)).length, [apps])

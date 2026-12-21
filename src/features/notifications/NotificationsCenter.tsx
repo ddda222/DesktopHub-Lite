@@ -263,7 +263,7 @@ export default function NotificationsCenter({
             <span>智能体</span>
             {agentBadgeCount > 0 && (
               <span
-                className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-medium tabular-nums${pendingPrompts.length > 0 ? ' bg-danger text-white' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
+                className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-medium tabular-nums${pendingPrompts.length > 0 ? ' bg-[var(--danger-solid)] text-[var(--danger-solid-text)]' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
               >
                 {agentBadgeCount > 99 ? '99+' : agentBadgeCount}
               </span>

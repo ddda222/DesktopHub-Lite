@@ -1262,7 +1262,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const smBtnPrimary =
       'sm-btn is-primary inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-xs font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover disabled:opacity-45 disabled:pointer-events-none'
     const smBtnDanger =
-      'sm-btn is-danger inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-danger hover:text-white disabled:opacity-45 disabled:pointer-events-none'
+      'sm-btn is-danger inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] disabled:opacity-45 disabled:pointer-events-none'
     const ghostIconBtn =
       'ghost-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
     const tinyIconBtn =

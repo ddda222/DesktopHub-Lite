@@ -293,7 +293,7 @@
 .living-inline-wechat-btn:hover,
 .living-inline-mail-btn:hover { background: var(--surface-3); color: var(--text); }
 .living-inline-wechat-btn:active,
-.living-inline-mail-btn:active { transform: scale(0.96); }
+.living-inline-mail-btn:active { transform: scale(0.97); }
 .living-inline-orca-btn {
   position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 18px; height: 20px; padding: 0; border-radius: 999px;
@@ -308,7 +308,7 @@
   border-color: var(--line-strong);
   color: var(--text);
 }
-.living-inline-orca-btn:active { transform: scale(0.96); }
+.living-inline-orca-btn:active { transform: scale(0.97); }
 .living-inline-orca-btn .orca-status-dot {
   position: absolute; top: -1px; right: -1px; width: 6px; height: 6px; border-radius: 999px;
   background: var(--success);

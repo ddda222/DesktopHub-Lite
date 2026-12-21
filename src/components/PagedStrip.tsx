@@ -27,16 +27,53 @@ export function useContainerPageSize(
   const [size, setSize] = useState(fallback)
   // 记录「这一批条目从第 1 条起最多只能完整放下 fit 行」，防止混合行高列表在 4/5 行之间来回试探抖动
   const rejectedRef = useRef<{ first: HTMLElement | null; fit: number } | null>(null)
+  const observedElRef = useRef<HTMLElement | null>(null)
+  const roRef = useRef<ResizeObserver | null>(null)
+  const childMoRef = useRef<MutationObserver | null>(null)
+  const rafRef = useRef(0)
+  const lastCacheRef = useRef<{
+    el: HTMLElement
+    clientHeight: number
+    scrollHeight: number
+    childCount: number
+    firstChild: HTMLElement | null
+    lastChild: HTMLElement | null
+  } | null>(null)
 
   const measure = useCallback(() => {
     const el = containerRef.current
     if (!el) return
     const h = el.clientHeight
     if (h < itemHeightPx * 0.6) return
-    let fit: number
     const kids = measureChildren
       ? Array.from(el.children).filter((c): c is HTMLElement => c instanceof HTMLElement)
       : []
+    const scrollH = measureChildren ? el.scrollHeight : 0
+    const firstChild = kids[0] ?? null
+    const lastChild = kids.length > 0 ? kids[kids.length - 1] : null
+    const prevCache = lastCacheRef.current
+    // 同批次测量缓存：未发生尺寸或直接子节点变更时跳过重复 getComputedStyle / offsetHeight 循环
+    if (prevCache && prevCache.el === el && prevCache.clientHeight === h) {
+      if (!measureChildren) return
+      if (
+        prevCache.scrollHeight === scrollH &&
+        prevCache.childCount === kids.length &&
+        prevCache.firstChild === firstChild &&
+        prevCache.lastChild === lastChild
+      ) {
+        return
+      }
+    }
+    lastCacheRef.current = {
+      el,
+      clientHeight: h,
+      scrollHeight: scrollH,
+      childCount: kids.length,
+      firstChild,
+      lastChild
+    }
+
+    let fit: number
     if (kids.length > 0) {
       // 逐行读取真实渲染高度（含外边距），兼容行高不一致（如账密短语、展开后的规则行、带边距的音频通道）
       let used = 0
@@ -78,59 +115,75 @@ export function useContainerPageSize(
     setSize((prev) => (prev === next ? prev : next))
   }, [containerRef, itemHeightPx, gapPx, minItems, maxItems, measureChildren])
 
-  useLayoutEffect(() => {
-    // 延迟到下一帧再量高，避免在 React 提交/layout effect 阶段同步读取 getComputedStyle/offsetHeight
-    // 触发整页强制重排（实测会把剪贴板页切入帧拖到 40ms+）。
-    const id = requestAnimationFrame(() => measure())
-    return () => cancelAnimationFrame(id)
-  }, [measure, rebindKey])
+  const measureRef = useRef(measure)
+  measureRef.current = measure
 
-  useEffect(() => {
-    let ro: ResizeObserver | null = null
-    let childMo: MutationObserver | null = null
-    let raf = 0
-    let observed: HTMLElement | null = null
-    const scheduleMeasure = () => {
-      if (raf) return
-      raf = requestAnimationFrame(() => {
-        raf = 0
-        measure()
-      })
-    }
-    const sync = () => {
-      const el = containerRef.current
-      if (el === observed) return
-      ro?.disconnect()
-      childMo?.disconnect()
-      ro = null
-      childMo = null
-      observed = el
+  const scheduleMeasure = useCallback(() => {
+    if (rafRef.current) return
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0
+      measureRef.current()
+    })
+  }, [])
+
+  const detachObservers = useCallback(() => {
+    roRef.current?.disconnect()
+    childMoRef.current?.disconnect()
+    roRef.current = null
+    childMoRef.current = null
+    observedElRef.current = null
+    lastCacheRef.current = null
+    rejectedRef.current = null
+  }, [])
+
+  const bindElement = useCallback(
+    (el: HTMLElement | null) => {
+      if (el === observedElRef.current) return
+      detachObservers()
+      observedElRef.current = el
       if (!el) return
       scheduleMeasure()
       if (typeof ResizeObserver !== 'undefined') {
-        ro = new ResizeObserver(() => scheduleMeasure())
-        ro.observe(el)
+        roRef.current = new ResizeObserver(() => scheduleMeasure())
+        roRef.current.observe(el)
       }
-      if (typeof MutationObserver !== 'undefined') {
-        childMo = new MutationObserver(() => scheduleMeasure())
-        childMo.observe(el, { childList: true })
+      if (measureChildren && typeof MutationObserver !== 'undefined') {
+        childMoRef.current = new MutationObserver(() => scheduleMeasure())
+        childMoRef.current.observe(el, { childList: true })
+      }
+    },
+    [detachObservers, scheduleMeasure, measureChildren]
+  )
+
+  // 每次 React 提交后做 O(1) ref 身份比对，彻底取代 document.body 全子树 MutationObserver
+  useLayoutEffect(() => {
+    bindElement(containerRef.current)
+  })
+
+  useEffect(() => {
+    const el = observedElRef.current
+    if (el) {
+      if (measureChildren && !childMoRef.current && typeof MutationObserver !== 'undefined') {
+        childMoRef.current = new MutationObserver(() => scheduleMeasure())
+        childMoRef.current.observe(el, { childList: true })
+      } else if (!measureChildren && childMoRef.current) {
+        childMoRef.current.disconnect()
+        childMoRef.current = null
       }
     }
-    sync()
-    // 列表容器常随子视图/子 Tab 条件挂载或卸载：监听节点出现/替换后自动重新量高并挂 ResizeObserver。
-    // 回调统一走 rAF 合并，避免在 DOM 变更微任务里同步强制布局。
-    const mo =
-      typeof MutationObserver !== 'undefined' ? new MutationObserver(() => sync()) : null
-    if (mo && typeof document !== 'undefined' && document.body) {
-      mo.observe(document.body, { childList: true, subtree: true })
-    }
+    lastCacheRef.current = null
+    scheduleMeasure()
+  }, [measure, rebindKey, measureChildren, scheduleMeasure])
+
+  useEffect(() => {
     return () => {
-      if (raf) cancelAnimationFrame(raf)
-      ro?.disconnect()
-      childMo?.disconnect()
-      mo?.disconnect()
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
+      }
+      detachObservers()
     }
-  }, [containerRef, measure, rebindKey])
+  }, [detachObservers])
 
   return size
 }

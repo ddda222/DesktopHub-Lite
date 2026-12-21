@@ -98,14 +98,18 @@ function runLeave(
   target: HTMLElement,
   exit: GsapPose | undefined,
   transition: GsapTransitionSpec,
-  onComplete: () => void
-): void {
+  onComplete: () => void,
+  maxDuration?: number
+): gsap.core.Tween {
   gsap.killTweensOf(target)
   const exitPose = exit ?? { opacity: 0 }
-  gsap.to(target, {
+  const baseDuration = Math.max(0.001, Math.min(0.14, transition.duration * 0.72))
+  const duration =
+    maxDuration !== undefined ? Math.max(0.001, Math.min(baseDuration, maxDuration)) : baseDuration
+  return gsap.to(target, {
     ...buildVars(exitPose),
-    duration: Math.max(0.001, Math.min(0.24, transition.duration)),
-    ease: 'power2.in',
+    duration,
+    ease: 'power3.out',
     onComplete
   })
 }
@@ -308,12 +312,52 @@ function GsapPresenceSingle({
   const lastNodeRef = useRef<HTMLDivElement | null>(null)
   const mountedRef = useRef(false)
   const unmountedRef = useRef(false)
+  const phaseRef = useRef(phase)
+  const exitTargetKeyRef = useRef<string | null>(null)
+  const leaveTweenRef = useRef<gsap.core.Tween | null>(null)
+  const leaveSeqRef = useRef(0)
 
   pendingRef.current = incoming
+  phaseRef.current = phase
+
+  const completeLeave = (seq: number) => {
+    if (unmountedRef.current || seq !== leaveSeqRef.current) return
+    leaveTweenRef.current = null
+    onAfterLeave?.()
+    const next = pendingRef.current
+    if (next.present) {
+      setRendered(next)
+      setPhase('entering')
+    } else {
+      setRendered({ present: false, key: '__empty__', node: null })
+      setPhase('idle')
+    }
+  }
 
   useEffect(() => {
     if (!mountedRef.current) {
       mountedRef.current = true
+      return
+    }
+    if (phaseRef.current === 'exiting') {
+      if (incoming.present && rendered.present && incoming.key === rendered.key) {
+        // 退场途中切回当前仍在退场的同一 key：立即终止退场并重新播入
+        leaveSeqRef.current += 1
+        leaveTweenRef.current?.kill()
+        leaveTweenRef.current = null
+        exitTargetKeyRef.current = null
+        setPhase('entering')
+        return
+      }
+      if (incoming.key !== exitTargetKeyRef.current) {
+        // 连点打断：压缩剩余退场至 <=0.06s，快速衔接至新目标
+        exitTargetKeyRef.current = incoming.key
+        const el = hostRef.current
+        if (el) {
+          const seq = ++leaveSeqRef.current
+          leaveTweenRef.current = runLeave(el, exit, transition, () => completeLeave(seq), 0.055)
+        }
+      }
       return
     }
     if (incoming.present && rendered.present && incoming.key === rendered.key) {
@@ -326,6 +370,7 @@ function GsapPresenceSingle({
     }
     if (rendered.present) {
       // 先执行当前内容的退场动画，结束后切换为最新 pending 内容
+      exitTargetKeyRef.current = incoming.key
       setPhase('exiting')
     } else if (incoming.present) {
       setRendered(incoming)
@@ -340,6 +385,9 @@ function GsapPresenceSingle({
     if (!el) return
 
     if (phase === 'entering' && rendered.present) {
+      exitTargetKeyRef.current = null
+      leaveSeqRef.current += 1
+      leaveTweenRef.current = null
       runEnter(el, initial, animate, transition, () => {
         if (unmountedRef.current) return
         setPhase('idle')
@@ -349,18 +397,8 @@ function GsapPresenceSingle({
     }
 
     if (phase === 'exiting' && rendered.present) {
-      runLeave(el, exit, transition, () => {
-        if (unmountedRef.current) return
-        onAfterLeave?.()
-        const next = pendingRef.current
-        if (next.present) {
-          setRendered(next)
-          setPhase('entering')
-        } else {
-          setRendered({ present: false, key: '__empty__', node: null })
-          setPhase('idle')
-        }
-      })
+      const seq = ++leaveSeqRef.current
+      leaveTweenRef.current = runLeave(el, exit, transition, () => completeLeave(seq))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, rendered.key, rendered.present])
@@ -369,6 +407,9 @@ function GsapPresenceSingle({
     unmountedRef.current = false
     return () => {
       unmountedRef.current = true
+      leaveSeqRef.current += 1
+      leaveTweenRef.current?.kill()
+      leaveTweenRef.current = null
       if (lastNodeRef.current) gsap.killTweensOf(lastNodeRef.current)
     }
   }, [])

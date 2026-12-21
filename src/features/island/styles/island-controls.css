@@ -140,7 +140,7 @@
   background: transparent; color: var(--text-2); cursor: pointer; transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-out);
 }
 .island .round-action:hover { background: var(--hover); color: var(--text); }
-.island .round-action:active:not(:disabled) { transform: scale(0.96); }
+.island .round-action:active:not(:disabled) { transform: scale(0.97); }
 .island .round-action[aria-pressed='true'] {
   background: var(--glass-selected-bg); color: var(--text);
   border-color: var(--glass-selected-border); box-shadow: var(--glass-selected-shadow);
