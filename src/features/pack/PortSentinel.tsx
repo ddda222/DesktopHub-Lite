@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
 import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
-import { LiquidSurface } from '@/components/liquid-glass'
+import { GlassLens, LiquidSurface } from '@/components/liquid-glass'
+import { useReducedMotion } from '@/store'
 import { invokeHost } from '@/lib/desktop/desktop'
 import {
   buildLocalPortUrl,
@@ -24,6 +25,8 @@ export interface PortSentinelProps {
 }
 
 export function PortSentinel({ onSummary }: PortSentinelProps) {
+  const reducedMotion = useReducedMotion()
+  const filterSegRef = useRef<HTMLDivElement | null>(null)
   const [entries, setEntries] = useState<ListeningPortEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [devOnly, setDevOnly] = useState(true)
@@ -214,15 +217,27 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
     <section className="port-sentinel flex flex-1 min-h-0 flex-col gap-2 min-w-0 text-ink" aria-label="本地端口哨兵">
       <LiquidSurface flat variant="card" className="sentinel-bar flex flex-wrap items-center gap-1.5 min-w-0 rounded-tile p-1.5">
         <div
-          className="filter-pills lg-glass-trough flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
+          ref={filterSegRef}
+          className="filter-pills lg-glass-trough relative flex-none inline-flex items-center gap-0.5 p-0.5 rounded-tile"
           role="group"
           aria-label="端口范围"
         >
+          {!reducedMotion && (
+            <GlassLens
+              containerRef={filterSegRef}
+              activeKey={devOnly ? 'dev' : 'all'}
+              activeSelector=".pill-btn.is-active"
+              radius={8}
+            />
+          )}
           <button
             type="button"
-            className={`pill-btn inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs whitespace-nowrap transition-colors ${
+            aria-pressed={devOnly}
+            className={`pill-btn relative z-[1] inline-flex items-center gap-1 h-6 px-2 rounded-[8px] text-xs whitespace-nowrap transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${
               devOnly
-                ? 'is-active lg-glass-selected text-ink font-semibold'
+                ? reducedMotion
+                  ? 'is-active lg-glass-selected text-ink font-semibold'
+                  : 'is-active text-ink font-semibold'
                 : 'bg-transparent text-ink-2 font-medium hover:text-ink'
             }`}
             onClick={() => setDevOnly(true)}
@@ -234,9 +249,12 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           </button>
           <button
             type="button"
-            className={`pill-btn inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs whitespace-nowrap transition-colors ${
+            aria-pressed={!devOnly}
+            className={`pill-btn relative z-[1] inline-flex items-center gap-1 h-6 px-2 rounded-[8px] text-xs whitespace-nowrap transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${
               !devOnly
-                ? 'is-active lg-glass-selected text-ink font-semibold'
+                ? reducedMotion
+                  ? 'is-active lg-glass-selected text-ink font-semibold'
+                  : 'is-active text-ink font-semibold'
                 : 'bg-transparent text-ink-2 font-medium hover:text-ink'
             }`}
             onClick={() => setDevOnly(false)}
@@ -262,7 +280,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
 
         <button
           type="button"
-          className="refresh-btn lg-glass-chip flex-none inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none"
+          className="refresh-btn lg-glass-chip flex-none inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:enabled:scale-[0.97] disabled:opacity-45 disabled:pointer-events-none"
           disabled={loading}
           title="刷新本地监听端口"
           aria-label="刷新端口列表"
@@ -286,7 +304,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           <span className="min-w-0 break-words">{inlineStatus.text}</span>
           <button
             type="button"
-            className="status-close flex-none inline-flex items-center justify-center w-5 h-5 rounded hover:bg-[var(--hover)]"
+            className="status-close flex-none inline-flex items-center justify-center w-5 h-5 rounded transition-[background-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] active:enabled:scale-[0.97]"
             aria-label="关闭提示"
             onClick={() => setInlineStatus(null)}
           >
@@ -387,7 +405,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                   <>
                     <button
                       type="button"
-                      className="op-confirm-danger h-6 px-2 rounded-chip bg-[var(--danger-solid)] text-[var(--danger-solid-text)] text-xs font-semibold hover:opacity-90 disabled:opacity-45"
+                      className="op-confirm-danger h-6 px-2 rounded-chip bg-[var(--danger-solid)] text-[var(--danger-solid-text)] text-xs font-semibold transition-[opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:opacity-90 active:enabled:scale-[0.97] disabled:opacity-45"
                       disabled={killingPid === item.pid}
                       onClick={() => void confirmKill(item)}
                     >
@@ -395,7 +413,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                     </button>
                     <button
                       type="button"
-                      className="op-confirm-cancel lg-glass-chip h-6 px-2 rounded-chip text-ink-2 text-xs font-medium hover:text-ink"
+                      className="op-confirm-cancel lg-glass-chip h-6 px-2 rounded-chip text-ink-2 text-xs font-medium transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:enabled:scale-[0.97]"
                       onClick={() => setConfirmKillPid(null)}
                     >
                       取消
@@ -405,7 +423,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                   <>
                     <button
                       type="button"
-                      className="op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                      className="op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]"
                       title={`在浏览器打开 http://127.0.0.1:${item.port}`}
                       aria-label={`浏览器打开端口 ${item.port}`}
                       onClick={() => void openInBrowser(item.port)}
@@ -414,7 +432,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                     </button>
                     <button
                       type="button"
-                      className={`op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip transition-colors ${
+                      className={`op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] ${
                         copiedPort === item.port
                           ? 'is-ok bg-success-weak text-success'
                           : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -427,7 +445,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                     </button>
                     <button
                       type="button"
-                      className="op-icon op-kill inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40 disabled:pointer-events-none"
+                      className="op-icon op-kill inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-danger-weak hover:text-danger active:enabled:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none"
                       disabled={item.protected || killingPid === item.pid}
                       title={
                         item.protected

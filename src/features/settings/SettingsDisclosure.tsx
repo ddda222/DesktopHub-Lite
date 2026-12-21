@@ -70,7 +70,7 @@ export function SettingsDisclosure({
             <span className="disclosure-summary font-mono text-sm text-ink-3 tabular-nums">{summary}</span>
           ) : null}
           <span
-            className={`disclosure-chevron text-ink-3 transition-transform duration-[var(--dur-fast)] ease-[var(--ease)]${isOpen ? ' is-rotated rotate-180' : ''}`}
+            className={`disclosure-chevron text-ink-3 transition-transform duration-[180ms] ease-[var(--ease-out)]${isOpen ? ' is-rotated rotate-180' : ''}`}
             aria-hidden="true"
           >
             <Icon name="chevron-down" size={14} />
@@ -79,10 +79,17 @@ export function SettingsDisclosure({
       </button>
       <div
         id={bodyId}
-        className="disclosure-panel pt-2.5 px-3.5 pb-3 border-t border-line"
-        style={{ display: isOpen ? undefined : 'none' }}
+        aria-hidden={!isOpen}
+        inert={!isOpen}
+        className={`disclosure-collapse grid transition-[grid-template-rows,opacity] duration-[180ms] ease-[var(--ease-out)] ${
+          isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+        }`}
       >
-        {children}
+        <div className="overflow-hidden min-h-0">
+          <div className="disclosure-panel pt-2.5 px-3.5 pb-3 border-t border-line">
+            {children}
+          </div>
+        </div>
       </div>
     </section>
   )

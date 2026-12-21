@@ -198,12 +198,16 @@
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
 }
 
 .audio-mixer .conn-tile-settings:hover {
   background: var(--hover);
   color: var(--text);
+}
+
+.audio-mixer .conn-tile-settings:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 /* 第二段紧凑图标按钮与主音量静音按钮 */
@@ -213,13 +217,18 @@
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
 }
 
 .audio-mixer .mixer-icon-btn:hover:not(:disabled),
 .audio-mixer .master-mute-btn:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
+}
+
+.audio-mixer .mixer-icon-btn:active:not(:disabled),
+.audio-mixer .master-mute-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .audio-mixer .mixer-icon-btn.is-active {

@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
-import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
+import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import type { HubApp } from '@/lib/desktop/types'
 import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
@@ -236,6 +236,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     const [activeTab, setActiveTab] = useState<'apps' | 'files'>('apps')
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
     const [catFade, setCatFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false })
+    const launcherSegRef = useRef<HTMLDivElement | null>(null)
     const categoriesNavRef = useRef<HTMLElement | null>(null)
     const appGridRef = useRef<HTMLDivElement | null>(null)
     const mergedAppGridRef = useCallback(
@@ -419,12 +420,20 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       <>
         <div className="applications flex min-h-0 flex-1 flex-col gap-2 text-ink">
           <div className="app-toolbar flex items-center justify-between gap-2">
-            <div className="launcher-mode-seg lg-glass-trough inline-flex flex-none items-center gap-0.5 rounded-tile p-0.5" role="tablist" aria-label="应用面板视图切换">
+            <div ref={launcherSegRef} className="launcher-mode-seg lg-glass-trough relative inline-flex flex-none items-center gap-0.5 rounded-tile p-0.5" role="tablist" aria-label="应用面板视图切换">
+              {!reducedMotion && (
+                <GlassLens
+                  containerRef={launcherSegRef}
+                  activeKey={activeTab}
+                  activeSelector=".launcher-mode-btn.is-active"
+                  radius="var(--r-chip, 10px)"
+                />
+              )}
               <PressButton
                 pressPose={actionTapPose}
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'apps' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
+                className={`launcher-mode-btn relative z-[1] inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'apps' ? (reducedMotion ? 'is-active lg-glass-selected text-ink font-semibold' : 'is-active text-ink font-semibold') : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
                 aria-selected={activeTab === 'apps'}
                 onClick={() => setActiveTab('apps')}
               >
@@ -435,7 +444,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 pressPose={actionTapPose}
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'files' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
+                className={`launcher-mode-btn relative z-[1] inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'files' ? (reducedMotion ? 'is-active lg-glass-selected text-ink font-semibold' : 'is-active text-ink font-semibold') : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
                 aria-selected={activeTab === 'files'}
                 onClick={() => setActiveTab('files')}
               >

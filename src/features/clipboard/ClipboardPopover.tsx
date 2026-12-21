@@ -213,6 +213,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   const clipFlipStateRef = useRef<Flip.FlipState | null>(null)
   const snippetFlipStateRef = useRef<Flip.FlipState | null>(null)
   const copiedBadgeTimerRef = useRef<number | null>(null)
+  const copiedClipTimerRef = useRef<number | null>(null)
+  const [copiedClipId, setCopiedClipId] = useState<string | null>(null)
   const previewTickTimerRef = useRef<number | null>(null)
   const revealPasswordSeqRef = useRef(0)
 
@@ -639,6 +641,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   const onCopy = useCallback((clip: ClipItem | null) => {
     if (!clip) return
     void copyClip(clip)
+    setCopiedClipId(clip.id)
+    if (copiedClipTimerRef.current !== null) {
+      window.clearTimeout(copiedClipTimerRef.current)
+    }
+    copiedClipTimerRef.current = window.setTimeout(() => {
+      setCopiedClipId((prev) => (prev === clip.id ? null : prev))
+      copiedClipTimerRef.current = null
+    }, 1200)
     // 行不可聚焦，点击后把焦点交回搜索框，键盘操作才能继续
     searchRef.current?.focus()
   }, [])
@@ -722,6 +732,10 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     return () => {
       stopPreviewClock()
       clearCopiedBadgeTimer()
+      if (copiedClipTimerRef.current !== null) {
+        window.clearTimeout(copiedClipTimerRef.current)
+        copiedClipTimerRef.current = null
+      }
       revealPasswordSeqRef.current += 1
     }
   }, [stopPreviewClock, clearCopiedBadgeTimer])
@@ -2038,7 +2052,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             />
                           )}
                           <button
-                            className="flex min-w-0 flex-1 items-center gap-2.5 bg-transparent border-0 p-0 text-left cursor-pointer"
+                            className="flex min-w-0 flex-1 items-center gap-2.5 bg-transparent border-0 p-0 text-left cursor-pointer transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.99]"
                             type="button"
                             tabIndex={-1}
                             title={selecting ? undefined : '点击复制'}
@@ -2076,6 +2090,17 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                                 <span className="flex-none">{relativeTime(clip.copiedAt)}</span>
                               </div>
                             </div>
+                            <span
+                              className={[
+                                'inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-success transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)]',
+                                copiedClipId === clip.id
+                                  ? 'opacity-100 scale-100'
+                                  : 'opacity-0 scale-75 pointer-events-none'
+                              ].join(' ')}
+                              aria-hidden="true"
+                            >
+                              <Icon name="check" size={12} />
+                            </span>
                           </button>
                           {!selecting && (
                             <div className="flex flex-none items-center gap-0.5">
@@ -2684,32 +2709,54 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         <div className="flex flex-wrap items-center gap-1.5 pl-[34px]">
                           <button
                             className={[
-                              'inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-[11px] font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
+                              'inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-[11px] font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer',
                               accountCopied
-                                ? 'lg-glass-selected text-ink'
+                                ? 'border-success/35 bg-success-weak text-success'
                                 : 'bg-transparent text-ink-2 border-line hover:bg-[var(--hover)] hover:text-ink'
                             ].join(' ')}
                             type="button"
-                            aria-label={`复制账号：${snippet.title}`}
+                            aria-label={accountCopied ? `已复制账号：${snippet.title}` : `复制账号：${snippet.title}`}
                             onClick={() => void onCopySnippet(snippet, false, 'account')}
                           >
-                            <Icon name={accountCopied ? 'check' : 'copy'} size={11} />
-                            <span>{accountCopied ? '已复制账号' : '复制账号'}</span>
+                            <span className="relative inline-flex h-[11px] w-[11px] flex-none items-center justify-center" aria-hidden="true">
+                              <Icon
+                                name="copy"
+                                size={11}
+                                className={`absolute inset-0 transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)] ${accountCopied ? 'opacity-0 scale-75' : 'opacity-100 scale-100'}`}
+                              />
+                              <Icon
+                                name="check"
+                                size={11}
+                                className={`absolute inset-0 transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)] ${accountCopied ? 'opacity-100 scale-100' : 'opacity-0 scale-75'}`}
+                              />
+                            </span>
+                            <span>复制账号</span>
                           </button>
                           <button
                             className={[
-                              'inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-[11px] font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
+                              'inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-[11px] font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer',
                               passwordCopied
-                                ? 'lg-glass-selected text-ink'
+                                ? 'border-success/35 bg-success-weak text-success'
                                 : 'bg-transparent text-ink-2 border-line hover:bg-[var(--hover)] hover:text-ink'
                             ].join(' ')}
                             type="button"
                             title="复制密码（不记入剪贴板历史）"
-                            aria-label={`复制密码：${snippet.title}`}
+                            aria-label={passwordCopied ? `已复制密码：${snippet.title}` : `复制密码：${snippet.title}`}
                             onClick={() => void onCopySnippet(snippet, false, 'password')}
                           >
-                            <Icon name={passwordCopied ? 'check' : 'key'} size={11} />
-                            <span>{passwordCopied ? '已复制密码' : '复制密码'}</span>
+                            <span className="relative inline-flex h-[11px] w-[11px] flex-none items-center justify-center" aria-hidden="true">
+                              <Icon
+                                name="key"
+                                size={11}
+                                className={`absolute inset-0 transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)] ${passwordCopied ? 'opacity-0 scale-75' : 'opacity-100 scale-100'}`}
+                              />
+                              <Icon
+                                name="check"
+                                size={11}
+                                className={`absolute inset-0 transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)] ${passwordCopied ? 'opacity-100 scale-100' : 'opacity-0 scale-75'}`}
+                              />
+                            </span>
+                            <span>复制密码</span>
                           </button>
                         </div>
                       )}

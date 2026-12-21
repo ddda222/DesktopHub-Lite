@@ -205,7 +205,7 @@ export function StickyNoteWindow() {
   }, [])
 
   const stickyBtnBase =
-    'sticky-win-btn inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-chip border text-xs font-medium cursor-pointer'
+    'sticky-win-btn inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-chip border text-xs font-medium cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97]'
   const stickyBtnDefault = `${stickyBtnBase} lg-glass-chip text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:text-ink`
 
   return (
@@ -293,7 +293,7 @@ export function StickyNoteWindow() {
             >
               <button
                 type="button"
-                className="sticky-win-ctrl-btn grid place-items-center w-[26px] h-6 border-0 rounded-chip bg-transparent text-ink-2 cursor-pointer hover:bg-[var(--hover)] hover:text-ink"
+                className="sticky-win-ctrl-btn grid place-items-center w-[26px] h-6 border-0 rounded-chip bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]"
                 title="最小化"
                 aria-label="最小化窗口"
                 onClick={() => void handleMinimize()}
@@ -302,7 +302,7 @@ export function StickyNoteWindow() {
               </button>
               <button
                 type="button"
-                className="sticky-win-ctrl-btn is-close grid place-items-center w-[26px] h-6 border-0 rounded-chip bg-transparent text-ink-2 cursor-pointer hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)]"
+                className="sticky-win-ctrl-btn is-close grid place-items-center w-[26px] h-6 border-0 rounded-chip bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] active:enabled:scale-[0.97]"
                 title="保存并关闭"
                 aria-label="关闭窗口"
                 disabled={closing}
@@ -323,7 +323,7 @@ export function StickyNoteWindow() {
             <div className="sticky-win-error-actions inline-flex items-center gap-1">
               <button
                 type="button"
-                className="sticky-win-err-btn is-primary h-6 px-2 rounded-chip border border-accent bg-accent text-[var(--accent-text)] font-medium hover:bg-accent-hover text-[11.5px] cursor-pointer"
+                className="sticky-win-err-btn is-primary h-6 px-2 rounded-chip border border-accent bg-accent text-[var(--accent-text)] font-medium hover:bg-accent-hover text-[11.5px] cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97]"
                 disabled={closing}
                 onClick={() => void persistAndDestroy()}
               >
@@ -331,14 +331,14 @@ export function StickyNoteWindow() {
               </button>
               <button
                 type="button"
-                className="sticky-win-err-btn is-danger h-6 px-2 rounded-chip border border-[color-mix(in_srgb,var(--danger)_55%,var(--line))] bg-surface text-danger text-[11.5px] cursor-pointer"
+                className="sticky-win-err-btn is-danger h-6 px-2 rounded-chip border border-[color-mix(in_srgb,var(--danger)_55%,var(--line))] bg-surface text-danger text-[11.5px] cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97]"
                 onClick={() => void handleForceClose()}
               >
                 强制关闭
               </button>
               <button
                 type="button"
-                className="sticky-win-err-btn h-6 px-2 rounded-chip border border-line bg-surface text-ink text-[11.5px] cursor-pointer"
+                className="sticky-win-err-btn h-6 px-2 rounded-chip border border-line bg-surface text-ink text-[11.5px] cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97]"
                 onClick={() => setCloseError('')}
               >
                 取消

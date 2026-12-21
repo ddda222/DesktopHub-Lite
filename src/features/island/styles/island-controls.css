@@ -119,8 +119,9 @@
   border: 1px solid var(--pop-border);
   box-shadow: var(--pop-shadow);
 }
+.island .more-item { transition: background-color 140ms ease, transform 140ms var(--ease-out); }
 .island .more-item:hover:not(:disabled) { background: var(--accent-weak); }
-.island .more-item:active:not(:disabled) { background: var(--active); }
+.island .more-item:active:not(:disabled) { background: var(--active); transform: scale(0.97); }
 
 /* 单排 Dock 导航态与滑块指示器（取消 dual / segment / rail 布局） */
 .island .d-item::after { display: none; }

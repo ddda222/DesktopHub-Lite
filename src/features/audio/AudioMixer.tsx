@@ -7,6 +7,7 @@ import {
   type ButtonHTMLAttributes
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
+import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { ThemedSelect } from '@/components/ThemedSelect'
@@ -14,7 +15,7 @@ import { GlassRangeSlider, LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { attachGsapPress, useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
-import type { GsapPose } from '@/lib/motionPresets'
+import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
 import {
   EMPTY_CONNECTIVITY,
   getConnectivityState,
@@ -804,9 +805,17 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       aria-label="控制中心与调音台"
     >
       {/* 管理显示项抽屉浮层：覆盖整个面板，不挤压下方布局 */}
-      {visibilityDrawerOpen && (
+      <GsapPresence
+        show={visibilityDrawerOpen}
+        className="absolute inset-0 z-20"
+        style={{ transformOrigin: 'top center' }}
+        initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.985 }}
+        transition={reducedMotion ? INSTANT_TRANSITION : { duration: 0.17, ease: 'power3.out' }}
+      >
         <div
-          className="visibility-drawer lg-glass-panel scroll-y absolute inset-0 z-20 overflow-y-auto overscroll-contain px-3 pt-2 pb-5 rounded-card flex flex-col gap-2"
+          className="visibility-drawer lg-glass-panel scroll-y h-full w-full overflow-y-auto overscroll-contain px-3 pt-2 pb-5 rounded-card flex flex-col gap-2"
           role="region"
           aria-label="管理调音台显示项"
         >
@@ -814,7 +823,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             <span className="font-semibold">管理显示项</span>
             <button
               type="button"
-              className="drawer-close h-6 px-[9px] border-0 rounded-tile bg-transparent shadow-[inset_0_0_0_1px_var(--line-strong)] text-ink-2 text-[11px] font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] hover:bg-[var(--hover)] hover:text-ink"
+              className="drawer-close h-6 px-[9px] border-0 rounded-tile bg-transparent shadow-[inset_0_0_0_1px_var(--line-strong)] text-ink-2 text-[11px] font-medium cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:scale-[0.97]"
               onClick={() => setVisibilityDrawerOpen(false)}
             >
               完成
@@ -901,7 +910,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             )}
           </div>
         </div>
-      )}
+      </GsapPresence>
 
       {/* 第一段：无线连接快捷双磁贴（Wi-Fi / 蓝牙） */}
       <div

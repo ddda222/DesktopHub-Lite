@@ -10,7 +10,7 @@ import {
 import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Icon from '@/components/Icon'
 import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
-import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
+import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import type { IconName } from '@/components/icon-data'
 import { detectPreviewCategory, formatFileSize } from '@/features/files/filePreviewFormat'
 import { openDesktopQuickLook } from '@/features/files/shelf'
@@ -136,6 +136,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     const [viewMode, setViewModeState] = useState<DesktopFilesViewMode>(() => readSavedViewMode())
     const [selectedPath, setSelectedPath] = useState<string | null>(null)
 
+    const viewSegRef = useRef<HTMLDivElement | null>(null)
     const listReqSeqRef = useRef(0)
     const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const dragItemPointerRef = useRef<{ item: DesktopFileItem; x: number; y: number } | undefined>(
@@ -334,10 +335,18 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             {countText}
           </span>
 
-          <div className="df-view-toggle lg-glass-trough inline-flex items-center gap-0.5 rounded-tile p-0.5" role="group" aria-label="桌面文件视图切换">
+          <div ref={viewSegRef} className="df-view-toggle lg-glass-trough relative inline-flex items-center gap-0.5 rounded-tile p-0.5" role="group" aria-label="桌面文件视图切换">
+            {!reducedMotion && (
+              <GlassLens
+                containerRef={viewSegRef}
+                activeKey={viewMode}
+                activeSelector=".df-view-btn.is-active"
+                radius="var(--r-chip, 10px)"
+              />
+            )}
             <button
               type="button"
-              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'list' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
+              className={`df-view-btn relative z-[1] inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${viewMode === 'list' ? (reducedMotion ? 'is-active lg-glass-selected text-ink font-semibold' : 'is-active text-ink font-semibold') : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
@@ -345,7 +354,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </button>
             <button
               type="button"
-              className={`df-view-btn inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-colors ${viewMode === 'grid' ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
+              className={`df-view-btn relative z-[1] inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${viewMode === 'grid' ? (reducedMotion ? 'is-active lg-glass-selected text-ink font-semibold' : 'is-active text-ink font-semibold') : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
               aria-pressed={viewMode === 'grid'}
               onClick={() => setViewMode('grid')}
             >
