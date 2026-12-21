@@ -65,7 +65,7 @@ export interface IslandAppearance {
   showOrcaAccounts: boolean
   /** 开启灵动岛日常生命感（侧翼液态分裂、原地微回执与底缘余光） */
   livingMotion: boolean
-  /** 开启微粒动效系统总开关（复制瞬吸、通知涟漪、拖放星尘、音量拖尾、分流流光） */
+  /** 开启日常微粒动效总开关（默认关闭；开机汇聚动画由 startupSplash 独立控制） */
   particleEffects: boolean
   /** 开启开机启动粒子汇聚动画 */
   startupSplash: boolean
@@ -213,7 +213,7 @@ export function defaultIslandAppearance(): IslandAppearance {
     orcaTrackedAccountIds: [],
     showOrcaAccounts: true,
     livingMotion: true,
-    particleEffects: true,
+    particleEffects: false,
     startupSplash: true,
     showWeather: true,
     weatherCity: '',

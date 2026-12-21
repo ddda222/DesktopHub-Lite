@@ -43,7 +43,7 @@ pub struct IslandAppearance {
     /// 开启灵动岛日常生命感（侧翼液态分裂、原地微回执与底缘余光），默认开启。
     #[serde(default = "IslandAppearance::default_living_motion")]
     pub living_motion: bool,
-    /// 开启微粒动效系统总开关，默认开启。
+    /// 开启日常微粒动效总开关，默认关闭（开机汇聚动画由 startup_splash 独立控制）。
     #[serde(default = "IslandAppearance::default_particle_effects")]
     pub particle_effects: bool,
     /// 开启开机微粒汇聚启动动画，默认开启。
@@ -86,7 +86,7 @@ impl Default for IslandAppearance {
             orca_tracked_account_ids: Vec::new(),
             show_orca_accounts: true,
             living_motion: true,
-            particle_effects: true,
+            particle_effects: false,
             startup_splash: true,
             show_weather: true,
             weather_city: String::new(),
@@ -107,9 +107,19 @@ impl IslandAppearance {
         true
     }
 
-    /// 默认开启微粒动效总开关。
+    /// 默认关闭日常微粒动效总开关（开机汇聚动画由 `startup_splash` 独立控制）。
     pub fn default_particle_effects() -> bool {
-        true
+        false
+    }
+
+    /// 判定冷启动是否应播放开机纳米聚合动画（完全独立于日常微粒开关 `particle_effects`）。
+    pub fn should_play_startup_splash(
+        &self,
+        qa_mode: bool,
+        selftest: bool,
+        reduced_motion: bool,
+    ) -> bool {
+        !qa_mode && !selftest && self.startup_splash && !reduced_motion
     }
 
     /// 默认开启开机微粒汇聚启动动画。
@@ -1526,5 +1536,36 @@ mod tests {
         assert_eq!(normalized.weather_city, "上海");
         assert_eq!(normalized.weather_lat, Some(31.2304));
         assert_eq!(normalized.weather_lon, Some(121.4737));
+    }
+
+    #[test]
+    fn particle_effects_defaults_false_and_startup_splash_is_independent() {
+        let def = IslandAppearance::default();
+        assert!(!def.particle_effects);
+        assert!(def.startup_splash);
+        assert!(!IslandAppearance::default_particle_effects());
+        assert!(IslandAppearance::default_startup_splash());
+
+        // 缺省字段反序列化时日常微粒默认关闭，开机汇聚默认开启
+        let legacy: IslandAppearance = serde_json::from_str(r#"{"scale":100}"#).unwrap();
+        assert!(!legacy.particle_effects);
+        assert!(legacy.startup_splash);
+
+        // 显式开启日常微粒可正常保留
+        let enabled: IslandAppearance =
+            serde_json::from_str(r#"{"particleEffects":true}"#).unwrap();
+        assert!(enabled.particle_effects);
+        assert!(enabled.startup_splash);
+
+        // 开机纳米聚合动画判定完全独立于日常微粒开关
+        assert!(def.should_play_startup_splash(false, false, false));
+        assert!(!def.should_play_startup_splash(true, false, false));
+        assert!(!def.should_play_startup_splash(false, true, false));
+        assert!(!def.should_play_startup_splash(false, false, true));
+
+        let mut splash_off = IslandAppearance::default();
+        splash_off.particle_effects = true;
+        splash_off.startup_splash = false;
+        assert!(!splash_off.should_play_startup_splash(false, false, false));
     }
 }

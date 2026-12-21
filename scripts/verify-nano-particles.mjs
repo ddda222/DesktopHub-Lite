@@ -974,3 +974,136 @@ test('regression-7: 场景 4/5 严禁无真实坐标盲打六角锁框，且 onM
     assert.equal(aliveAt600, true, 'onMerge 应延长锁定窗口超过默认 500ms')
   })
 })
+
+// ---------------------------------------------------------------------------
+// 8. 默认关闭态与开机动画独立解耦回归断言（第 17–18 组）
+// ---------------------------------------------------------------------------
+
+test('default-off: 前后端默认 particleEffects === false、全局零 !== false 残留且开机动画完全解耦', async () => {
+  const { defaultIslandAppearance } = await loadTs('src/lib/desktop/desktop.ts')
+  const defaults = defaultIslandAppearance()
+  assert.equal(defaults.particleEffects, false, '前端 defaultIslandAppearance().particleEffects 必须为 false')
+  assert.equal(defaults.startupSplash, true, '前端 defaultIslandAppearance().startupSplash 必须保持 true')
+
+  const srcFiles = collectFiles(path.join(root, 'src'), ['.ts', '.tsx'])
+  const staleChecks = []
+  for (const file of srcFiles) {
+    const content = fs.readFileSync(file, 'utf8')
+    if (content.includes('particleEffects !== false')) {
+      staleChecks.push(path.relative(root, file))
+    }
+  }
+  assert.deepEqual(staleChecks, [], `src 中不得残留 particleEffects !== false: ${staleChecks.join(', ')}`)
+
+  const rustFeatures = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'desktop_features.rs'), 'utf8')
+  assert.ok(/particle_effects:\s*false/.test(rustFeatures), 'Rust IslandAppearance::default 必须设置 particle_effects: false')
+  assert.ok(/startup_splash:\s*true/.test(rustFeatures), 'Rust IslandAppearance::default 必须保持 startup_splash: true')
+  assert.ok(
+    /pub fn default_particle_effects\(\) -> bool\s*\{\s*false\s*\}/.test(rustFeatures),
+    'Rust default_particle_effects 必须返回 false'
+  )
+  assert.ok(
+    /pub fn default_startup_splash\(\) -> bool\s*\{\s*true\s*\}/.test(rustFeatures),
+    'Rust default_startup_splash 必须返回 true'
+  )
+
+  const rustLib = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'lib.rs'), 'utf8')
+  const splashMatch = rustLib.match(/let should_splash = [\s\S]*?;/)
+  assert.ok(splashMatch, 'src-tauri/src/lib.rs 应包含 should_splash 判定')
+  assert.ok(
+    !splashMatch[0].includes('particle_effects'),
+    'should_splash 不得再与日常微粒开关 particle_effects 耦合'
+  )
+  assert.ok(
+    splashMatch[0].includes('should_play_startup_splash'),
+    'should_splash 应调用独立的 should_play_startup_splash 方法'
+  )
+})
+
+test('default-off-dormancy: particleEffects === false 时日常引擎 0 rAF 休眠且零残存 clipPath，同时不阻断 startupCoalesce', async () => {
+  const { ParticleEngine } = await loadTs('src/lib/particles/engine.ts')
+  const { shellMorphEffect } = await loadTs('src/lib/particles/effects/lifecycle/shellMorph.ts')
+  const { navTabSweepEffect } = await loadTs('src/lib/particles/effects/nav/tabSweep.ts')
+  const { dropGravityEffect } = await loadTs('src/lib/particles/effects/intake/dropGravity.ts')
+  const { receiptInPlaceWipeEffect } = await loadTs('src/lib/particles/effects/flow/inPlaceWipe.ts')
+  const { copySuctionEffect } = await loadTs('src/lib/particles/effects/intake/copySuction.ts')
+  const { notifyEdgeLockEffect } = await loadTs('src/lib/particles/effects/notify/notifyRipple.ts')
+  const { agentOrbitStreamEffect } = await loadTs('src/lib/particles/effects/flow/agentOrbit.ts')
+  const { runNanoArmorCoalesce } = await loadTs('src/lib/particles/effects/lifecycle/startupCoalesce.ts')
+
+  await withFakeRafAndDom(async ({ stepRaf, getRafCalls, resetRafCalls }) => {
+    const { canvas } = createMockCanvas()
+    const engine = new ParticleEngine(canvas, 'dark')
+    engine.setEnabled(false)
+    engine.resize(480, 360, 18)
+    resetRafCalls()
+
+    const fakePane = { style: { clipPath: '', opacity: '', visibility: '', willChange: '' } }
+    const ctx = engine.getEmitContext()
+
+    engine.lockEnvelope(600, 400)
+    shellMorphEffect.emit(ctx, {
+      mode: 'expand',
+      shape: 'floating',
+      startRect: { left: 0, top: 0, width: 320, height: 36 },
+      targetRect: { left: 0, top: 0, width: 480, height: 360 },
+      cornerRadius: 18,
+    })
+    navTabSweepEffect.emit(ctx, {
+      direction: 1,
+      fromTabRect: { left: 16, top: 8, width: 32, height: 24 },
+      toTabRect: { left: 96, top: 8, width: 32, height: 24 },
+      paneRect: { left: 12, top: 44, width: 456, height: 300 },
+      paneEl: fakePane,
+      durationMs: 250,
+    })
+    dropGravityEffect.emit(ctx, {
+      mode: 'hover',
+      receiving: true,
+      bounds: { left: 10, top: 6, width: 280, height: 60 },
+    })
+    receiptInPlaceWipeEffect.emit(ctx, { kind: 'ocr', receiptEl: fakePane })
+    copySuctionEffect.emit(ctx, { preview: '#dfe2e8' })
+    notifyEdgeLockEffect.emit(ctx, { source: 'wechat', tone: 'success', targetX: 280, targetY: 18 })
+    agentOrbitStreamEffect.emit(ctx, { phase: 'working' })
+    engine.beginExternalPreempt('lifecycle.startupCoalesce', 'startup-test')
+    engine.endExternalPreempt('startup-test')
+
+    stepRaf(16)
+    stepRaf(32)
+    assert.equal(getRafCalls(), 0, '关闭日常微粒后不得注册任何 rAF')
+    assert.equal(engine.isRunning(), false, '关闭日常微粒后引擎必须保持休眠')
+    assert.equal(canvas.width, 1)
+    assert.equal(canvas.height, 1)
+    assert.equal(canvas.style.display, 'none')
+    assert.equal(fakePane.style.clipPath, '', '关闭日常微粒后不得残留 clipPath')
+    engine.destroy()
+
+    // 开机纳米聚合动画在日常微粒关闭态下仍可正常播放完整 2.38s 时序
+    const splash = createMockCanvas()
+    let lastState = null
+    const handle = runNanoArmorCoalesce({
+      canvas: splash.canvas,
+      stageWidth: 480,
+      stageHeight: 400,
+      targetX: 80,
+      targetY: 0,
+      targetW: 320,
+      targetH: 36,
+      cornerRadius: 18,
+      manualClock: true,
+      onSolidifyFrame: (st) => {
+        lastState = { ...st }
+      },
+    })
+    handle.renderAt(0.8)
+    assert.equal(lastState.phase, 'ascent')
+    handle.renderAt(1.5)
+    assert.equal(lastState.phase, 'assemble')
+    assert.ok(lastState.solidHorizontalFrac > 0 && lastState.solidHorizontalFrac < 1)
+    handle.renderAt(2.2)
+    assert.equal(lastState.phase, 'seal')
+    assert.equal(lastState.solidHorizontalFrac, 1)
+    handle.cancel()
+  })
+})

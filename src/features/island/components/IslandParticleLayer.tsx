@@ -158,6 +158,12 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
   const latestSizeRef = useRef({ width, height })
   latestSizeRef.current.width = width
   latestSizeRef.current.height = height
+  const latestCornerRadiusRef = useRef(cornerRadius)
+  latestCornerRadiusRef.current = cornerRadius
+  const latestThemeRef = useRef(theme)
+  latestThemeRef.current = theme
+  const latestSafeRectRef = useRef(safeRect)
+  latestSafeRectRef.current = safeRect
 
   const prevPageRef = useRef(activePage)
   const prevReceiptKeyRef = useRef<string | null>(null)
@@ -244,6 +250,8 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
       cornerRadius,
     },
   })
+  const buildContourSpecRef = useRef<() => NanoContourSpec>(() => buildContourSpec())
+  buildContourSpecRef.current = buildContourSpec
 
   /** 安排下一帧测量回调（按 key 自动去重，卸载时统一取消）。 */
   const scheduleNextFrame = (key: string, fn: () => void) => {
@@ -321,11 +329,13 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     engine.setHidden(!windowVisible)
     engine.setEnabled(effectiveEnabled)
     engine.setLiveStageProvider(() => liveStageRef.current)
-    engine.resize(width, height, cornerRadius)
-    engine.setContour(buildContourSpec(), safeRect)
+    if (effectiveEnabledRef.current) {
+      engine.resize(width, height, cornerRadius)
+      engine.setContour(buildContourSpec(), safeRect)
+    }
 
     const unsub = subscribeIslandParticles((event) => {
-      if (!engineRef.current) return
+      if (!engineRef.current || !effectiveEnabledRef.current) return
       emitRegisteredParticle(engineRef.current.getEmitContext(), event.id, event.payload)
     })
 
@@ -348,6 +358,9 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
       if (!eng) return
       clearPreview(false)
       previewActiveRef.current = true
+      eng.setTheme(latestThemeRef.current)
+      eng.resize(latestSizeRef.current.width, latestSizeRef.current.height, latestCornerRadiusRef.current)
+      eng.setContour(buildContourSpecRef.current(), latestSafeRectRef.current)
       eng.setEnabled(true)
       const ctx = eng.getEmitContext()
 
@@ -515,8 +528,12 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 2. 通过 ResizeObserver 缓存实时壳体矩形（帧内 0 DOM 读取）
+  // 2. 通过 ResizeObserver 缓存实时壳体矩形（帧内 0 DOM 读取；关闭态不挂载观察器）
   useEffect(() => {
+    if (!effectiveEnabled) {
+      liveStageRef.current = null
+      return
+    }
     const panelEl = getPanelEl?.()
     if (!panelEl || typeof ResizeObserver === 'undefined') return
     const updateCache = () => {
@@ -547,7 +564,7 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     if (topEl) ro.observe(topEl)
     if (cardEl) ro.observe(cardEl)
     return () => ro.disconnect()
-  }, [getPanelEl, getTopShellEl, getCardShellEl, shape, expanded])
+  }, [effectiveEnabled, getPanelEl, getTopShellEl, getCardShellEl, shape, expanded])
 
   // 3. P6 开机 / 预览纳米聚合独占抢占
   useEffect(() => {
@@ -569,6 +586,13 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     engine.setHidden(!windowVisible)
     if (!previewActiveRef.current) {
       engine.setEnabled(effectiveEnabled)
+    }
+    if (!effectiveEnabled && !previewActiveRef.current) {
+      for (const id of pendingRafMapRef.current.values()) {
+        window.cancelAnimationFrame(id)
+      }
+      pendingRafMapRef.current.clear()
+      return
     }
     engine.resize(width, height, cornerRadius)
     engine.setContour(buildContourSpec(), safeRect)

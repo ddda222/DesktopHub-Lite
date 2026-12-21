@@ -182,3 +182,39 @@ test('文件投递态撑满顶壳高度并支持同心圆角与均匀内边距',
   assert.ok(morphTsx.includes('insetPx'), 'IslandDropZoneMorph 应支持 insetPx 均匀内边距透传')
   assert.ok(morphTsx.includes('frameRadiusPx'), 'IslandDropZoneMorph 应支持 frameRadiusPx 同心圆角透传')
 })
+
+test('日常微粒默认判真严格 === true，休眠守卫就位且不门控开机汇聚动画', () => {
+  const entry = readIsland('IslandEntry.tsx')
+  const layout = readIsland('composables/useIslandLayout.ts')
+  const layer = readIsland('components/IslandParticleLayer.tsx')
+
+  assert.ok(!entry.includes('particleEffects !== false'), 'IslandEntry.tsx 不得残留 particleEffects !== false')
+  assert.ok(!layout.includes('particleEffects !== false'), 'useIslandLayout.ts 不得残留 particleEffects !== false')
+
+  const strictEntryChecks = entry.match(/islandAppearance\.particleEffects === true/g) ?? []
+  assert.equal(strictEntryChecks.length, 4, 'IslandEntry.tsx 全部 4 处日常微粒判真必须使用 === true')
+  assert.ok(
+    layout.includes('if (appearance.particleEffects === true)'),
+    'useIslandLayout.ts 切页初始位移必须按 particleEffects === true 切换'
+  )
+
+  // 开机纳米聚合动画路径不得读取日常微粒开关
+  const coalesceStart = entry.indexOf('const startNanoCoalesce = useCallback(')
+  const coalesceEnd = entry.indexOf('const previewTimersRef = useRef', coalesceStart)
+  assert.ok(coalesceStart >= 0 && coalesceEnd > coalesceStart, '应定位到 IslandEntry.tsx 开机汇聚逻辑段')
+  const coalesceBlock = entry.slice(coalesceStart, coalesceEnd)
+  assert.ok(
+    !coalesceBlock.includes('particleEffects'),
+    'startNanoCoalesce / take_pending_startup_coalesce 不得受 particleEffects 门控'
+  )
+
+  // 关闭态下事件订阅与 ResizeObserver 均须受 effectiveEnabled 守卫
+  assert.ok(
+    layer.includes('if (!engineRef.current || !effectiveEnabledRef.current) return'),
+    'IslandParticleLayer subscribeIslandParticles 必须守卫 effectiveEnabledRef'
+  )
+  assert.ok(
+    /if\s*\(!effectiveEnabled\)\s*\{\s*liveStageRef\.current\s*=\s*null\s*return\s*\}/.test(layer),
+    'IslandParticleLayer ResizeObserver 必须在关闭态直接跳过挂载'
+  )
+})

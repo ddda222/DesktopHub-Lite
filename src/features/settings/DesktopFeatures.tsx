@@ -107,7 +107,7 @@ function cloneAppearanceDraftFrom(src: IslandAppearance): IslandAppearance {
   base.showOrcaAccounts = base.showOrcaAccounts ?? true
   base.showAppNames = base.showAppNames !== false
   base.livingMotion = base.livingMotion !== false
-  base.particleEffects = base.particleEffects !== false
+  base.particleEffects = base.particleEffects === true
   base.startupSplash = base.startupSplash !== false
   base.showWeather = base.showWeather !== false
   base.weatherCity = typeof base.weatherCity === 'string' ? base.weatherCity.trim() : ''
@@ -717,10 +717,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
 
             <div className="row-block">
               <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
-                  <span className="set-label text-base font-medium text-ink whitespace-nowrap">微粒动效</span>
-                  <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words">钛银纳米微晶：展开退甲、切页扫掠、拖放捕获舱、原位刷写、边缘锁位与智能体轨道流</span>
-                </span>
+                <span className="set-label text-base font-medium text-ink whitespace-nowrap">日常微粒动效</span>
                 <input
                   checked={appearance.particleEffects}
                   onChange={(e) =>
@@ -731,42 +728,41 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 />
                 <MotionSwitch checked={appearance.particleEffects} asDecorative />
               </label>
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2">
-                <span className="mr-1 text-xs text-ink-3">岛上预览：</span>
-                {([
-                  ['copy', 'receipt-copy', '原位刷写'],
-                  ['shell', null, '展开退甲'],
-                  ['tab', null, '切页扫掠'],
-                  ['drop', 'drop-zone', '纳米捕获舱'],
-                  ['notify', 'pulse-wechat', '边缘锁位'],
-                  ['code', 'pulse-mail', '验证码锁框'],
-                  ['volume', 'receipt-volume', '音量微晶'],
-                  ['route', 'receipt-route', '分流掠光'],
-                  ['agent', null, '智能体轨道'],
-                ] as const).map(([kind, stateAction, label]) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className="inline-flex h-6 items-center rounded-chip border border-line bg-[var(--glass-chip-bg)] px-2 text-xs font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink cursor-pointer"
-                    onClick={() => {
-                      if (stateAction) {
-                        void emitHost('island-preview-state', { action: stateAction }).catch(() => {})
-                      } else {
-                        void emitHost('island-particle-preview', { kind }).catch(() => {})
-                      }
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {appearance.particleEffects && (
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2">
+                  <span className="mr-1 text-xs text-ink-3">岛上预览：</span>
+                  {([
+                    ['copy', 'receipt-copy', '原位刷写'],
+                    ['shell', null, '展开退甲'],
+                    ['tab', null, '切页扫掠'],
+                    ['drop', 'drop-zone', '纳米捕获舱'],
+                    ['notify', 'pulse-wechat', '边缘锁位'],
+                    ['code', 'pulse-mail', '验证码锁框'],
+                    ['volume', 'receipt-volume', '音量微晶'],
+                    ['route', 'receipt-route', '分流掠光'],
+                    ['agent', null, '智能体轨道'],
+                  ] as const).map(([kind, stateAction, label]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      className="inline-flex h-6 items-center rounded-chip border border-line bg-[var(--glass-chip-bg)] px-2 text-xs font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink cursor-pointer"
+                      onClick={() => {
+                        if (stateAction) {
+                          void emitHost('island-preview-state', { action: stateAction }).catch(() => {})
+                        } else {
+                          void emitHost('island-particle-preview', { kind }).catch(() => {})
+                        }
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-              <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
-                <span className="set-label text-base font-medium text-ink whitespace-nowrap">启动粒子汇聚</span>
-                <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words">启动时微粒缓升并于顶部如纳米甲片般汇聚成灵动岛</span>
-              </span>
+              <span className="set-label text-base font-medium text-ink whitespace-nowrap">开机汇聚动画</span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
@@ -781,7 +777,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 </button>
                 <MotionSwitch
                   checked={appearance.startupSplash}
-                  label="启动粒子汇聚"
+                  label="开机汇聚动画"
                   onToggle={() =>
                     setAppearance((prev) => ({ ...prev, startupSplash: !prev.startupSplash }))
                   }

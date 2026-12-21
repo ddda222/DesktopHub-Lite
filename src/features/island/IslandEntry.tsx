@@ -823,7 +823,7 @@ export default function IslandEntry() {
     capsuleReceipt: activeReceipt,
     capsuleStatus: capsule.capsuleStatus,
     activePulseBanner: pulse.activePulseBanner,
-    suppressNotificationPulse: islandAppearance.particleEffects !== false && !motionReduced
+    suppressNotificationPulse: islandAppearance.particleEffects === true && !motionReduced
   })
 
   const visibleWidthRef = useRef(layout.visibleWidth)
@@ -2068,7 +2068,7 @@ export default function IslandEntry() {
             active={
               capsule.orbitActive &&
               !dropZoneMorphActive &&
-              !(islandAppearance.particleEffects !== false && capsule.orcaStatus.phase !== 'idle')
+              !(islandAppearance.particleEffects === true && capsule.orcaStatus.phase !== 'idle')
             }
             tone={capsule.orbitTone}
             speed={capsule.orbitSpeed}
@@ -2140,7 +2140,7 @@ export default function IslandEntry() {
               showInlineWechatAttention={showInlineWechatAttention}
               showInlineMailAttention={showInlineMailAttention}
               ordinaryMailTooltip={ordinaryMailTooltip}
-              suppressReceiptSheen={islandAppearance.particleEffects !== false && !motionReduced}
+              suppressReceiptSheen={islandAppearance.particleEffects === true && !motionReduced}
               pillTransition={layout.pillTransition}
               actionTapPose={layout.actionTapPose}
               bindCapsuleTextEl={(el) => {
@@ -2551,7 +2551,7 @@ export default function IslandEntry() {
               : Math.round(topEarMetrics.earRight + 14 * layout.scale)
             return (
               <IslandParticleLayer
-                enabled={revealed && !tucked && islandAppearance.particleEffects !== false && !motionReduced}
+                enabled={revealed && !tucked && islandAppearance.particleEffects === true && !motionReduced}
                 reducedMotion={motionReduced}
                 windowVisible={barWindowVisible}
                 coalesceActive={coalesceActive}
