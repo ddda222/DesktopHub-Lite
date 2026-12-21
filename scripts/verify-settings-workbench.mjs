@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const settingsDir = path.join(root, 'src', 'features', 'settings')
 
-test('设置工作台全部 14 个 React 组件与样式表齐全', () => {
+test('设置工作台全部核心 React 组件与样式表齐全', () => {
   const expected = [
     'AppManagement.tsx',
     'ApprovalSettings.tsx',
@@ -25,6 +25,7 @@ test('设置工作台全部 14 个 React 组件与样式表齐全', () => {
     'SettingsWindow.tsx',
     'ShortcutDeck.tsx',
     'SystemAppPicker.tsx',
+    'SystemNotificationSettings.tsx',
     'SystemStartupUpdatePanel.tsx',
     'TelemetryStyleGlyph.tsx',
     'settings.css'
@@ -44,6 +45,8 @@ test('SettingsWindow.tsx 挂载全部核心配置分区', () => {
   const sw = fs.readFileSync(path.join(settingsDir, 'SettingsWindow.tsx'), 'utf8')
   for (const comp of [
     'DesktopFeatures',
+    'SystemNotificationSettings',
+    'ApprovalSettings',
     'AppManagement',
     'ShortcutDeck',
     'OrcaWechatPanel',
@@ -55,4 +58,13 @@ test('SettingsWindow.tsx 挂载全部核心配置分区', () => {
   ]) {
     assert.ok(sw.includes(comp), `SettingsWindow.tsx 应引入并挂载 ${comp}`)
   }
+
+  const orcaPanel = fs.readFileSync(path.join(settingsDir, 'OrcaWechatPanel.tsx'), 'utf8')
+  assert.ok(!orcaPanel.includes('antigravity-quota'), 'OrcaWechatPanel 不应再保留重复的 Antigravity 额度区块')
+  assert.ok(!orcaPanel.includes('胶囊显示 Orca 双账号状态环'), 'OrcaWechatPanel 不应残留旧胶囊状态环文案')
+  assert.ok(!orcaPanel.includes('selectOrcaAccount') && !orcaPanel.includes('select_orca_account'), '设置页严禁自动切换 Orca 账号')
+
+  const mailPanel = fs.readFileSync(path.join(settingsDir, 'MailSettings.tsx'), 'utf8')
+  assert.ok(mailPanel.includes('邮箱验证码'), 'MailSettings 标题应聚焦邮箱验证码')
+  assert.ok(!/邮件链接|复制链接|打开网页/.test(mailPanel), 'MailSettings 不得残留邮件链接提取或打开文案')
 })

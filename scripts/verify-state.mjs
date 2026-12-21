@@ -38,12 +38,14 @@ const requiredStores = [
   'src/features/clipboard/error-explanation.ts',
   'src/features/mail/mail.ts',
   'src/features/notifications/notificationsStore.ts',
+  'src/features/notifications/agentFeedStore.ts',
   'src/features/sticky/useStickyNotes.ts',
   'src/features/files/shelf.ts',
   'src/features/pack/useTaskRunner.ts'
 ]
 const missingStores = requiredStores.filter((p) => !fs.existsSync(path.join(root, p)))
-check(missingStores.length === 0, '全部 8 个业务 Zustand Store / Hook 文件存在', missingStores.join(', '))
+check(missingStores.length === 0, '全部 9 个业务 Zustand Store / Hook 文件存在', missingStores.join(', '))
+check(storeTs.includes("'notifications'"), 'src/store.ts 支持 notifications 页面与面板状态')
 
 const pureLogicModules = [
   'src/lib/desktop/desktop.ts',
@@ -64,6 +66,7 @@ const pureLogicModules = [
   'src/features/island/weatherFormat.ts',
   'src/features/mail/mailFormat.ts',
   'src/features/notifications/notificationFormat.ts',
+  'src/features/notifications/agentFeedFormat.ts',
   'src/features/files/fileDropState.ts',
   'src/windows/pinImageZoom.ts'
 ]

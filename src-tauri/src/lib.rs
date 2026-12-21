@@ -53,6 +53,7 @@ mod quick_look;
 mod windows;
 mod wechat;
 mod notifications;
+mod notifications_wpn;
 mod weather;
 
 use std::sync::Mutex;
@@ -785,6 +786,35 @@ fn sync_provider_demand(app: AppHandle, state: State<'_, AppState>, mut demand: 
     if applied {
         connectivity::notify_demand_changed(&app);
     }
+}
+
+/// 设置是否启用 Windows 系统通知监听，落盘并广播至所有窗口。
+#[tauri::command]
+fn set_enable_system_notifications(app: AppHandle, enabled: bool) -> Result<UiState, String> {
+    let next = update_ui_preferences(&app, |ui| {
+        ui.enable_system_notifications = enabled;
+    })?;
+    broadcast_ui(&app);
+    Ok(next)
+}
+
+/// 原子增量更新智能体任务完成/提问提醒开关，落盘并广播至所有窗口。
+#[tauri::command]
+fn set_agent_notify_prefs(
+    app: AppHandle,
+    completion_notify: Option<bool>,
+    question_notify: Option<bool>,
+) -> Result<UiState, String> {
+    let next = update_ui_preferences(&app, |ui| {
+        if let Some(enabled) = completion_notify {
+            ui.agent_completion_notify = enabled;
+        }
+        if let Some(enabled) = question_notify {
+            ui.agent_question_notify = enabled;
+        }
+    })?;
+    broadcast_ui(&app);
+    Ok(next)
 }
 
 /// 设置灵动岛重点关注的 Orca 账号列表（最多 2 个）与展示开关，落盘并广播到所有窗口。
@@ -1636,7 +1666,9 @@ pub fn run() {
             app.manage(approvals::orca::OrcaStatusState::default());
             app.manage(orca_accounts::OrcaAccountsState::default());
             app.manage(cursor_dodge::CursorDodgeState::default());
-            app.manage(notifications::NotificationsState::default());
+            let data_dir = store.root().to_path_buf();
+            app.manage(notifications::NotificationsState::new(data_dir, qa_mode));
+            app.manage(approvals::AgentNotificationFeed::default());
             app.manage(connectivity::ConnectivityState::new(qa_mode));
             app.manage(weather::WeatherState::load(&store, qa_mode));
             app.manage(AppState {
@@ -1669,6 +1701,8 @@ pub fn run() {
                     theme: state::normalize_theme(&prefs.theme),
                     launch_at_login: prefs.launch_at_login,
                     enable_system_notifications: prefs.enable_system_notifications,
+                    agent_completion_notify: prefs.agent_completion_notify,
+                    agent_question_notify: prefs.agent_question_notify,
                 }),
                 configuration_gate: Mutex::new(()),
                 ui_persist_gate: tokio::sync::Mutex::new(()),
@@ -1978,6 +2012,12 @@ pub fn run() {
             task_runner::cancel_pack_task,
             approvals::approval_snapshot,
             approvals::answer_approval,
+            approvals::feed::get_agent_feed,
+            approvals::feed::mark_agent_feed_read,
+            approvals::feed::mark_all_agent_feed_read,
+            approvals::feed::dismiss_agent_feed_item,
+            approvals::feed::clear_agent_feed,
+            approvals::focus::focus_agent_window,
             approvals::setup::list_approval_agents,
             approvals::setup::connected_approval_agents,
             approvals::setup::connect_approval_agent,
@@ -1990,6 +2030,8 @@ pub fn run() {
             orca_accounts::refresh_orca_accounts,
             orca_accounts::select_orca_account,
             set_orca_tracked_accounts,
+            set_enable_system_notifications,
+            set_agent_notify_prefs,
             sync_provider_demand,
             cursor_dodge::sync_cursor_dodge_context,
             mail::mail_accounts,
@@ -2140,6 +2182,7 @@ pub fn run() {
             notifications::clear_notifications,
             notifications::request_notification_access,
             notifications::open_notification_settings,
+            notifications::open_dnd_settings,
             notifications::refresh_notifications,
             weather::get_weather_snapshot,
             weather::refresh_weather,
@@ -2167,6 +2210,7 @@ pub fn run() {
                 }
                 #[cfg(windows)]
                 bar_drop::cleanup_bar_drop_targets();
+                approvals::shutdown(app);
                 connectivity::shutdown(app);
                 cursor_dodge::shutdown(app);
             }

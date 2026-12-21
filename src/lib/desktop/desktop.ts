@@ -61,7 +61,7 @@ export interface IslandAppearance {
   showAppNames: boolean
   /** 灵动岛置顶对比的 Orca 账号 ID（最多 2 个；为空时按默认顺序展示前 2 个） */
   orcaTrackedAccountIds: string[]
-  /** 是否在灵动岛胶囊中显示 Orca 双账号状态环 */
+  /** 是否在通知分类的智能体页签顶部显示 Orca 双账号看板 */
   showOrcaAccounts: boolean
   /** 开启灵动岛日常生命感（侧翼液态分裂、原地微回执与底缘余光） */
   livingMotion: boolean
@@ -241,7 +241,16 @@ export interface UiState {
   islandAnchor: string
   islandShape: IslandShape
   islandNavLayout: IslandNavLayout
-  islandPage: 'applications' | 'clipboard' | 'translation' | 'files' | 'audio' | 'pack' | 'routing' | 'sticky'
+  islandPage:
+    | 'applications'
+    | 'notifications'
+    | 'clipboard'
+    | 'translation'
+    | 'files'
+    | 'audio'
+    | 'pack'
+    | 'routing'
+    | 'sticky'
   islandHoverMs: number
   islandLeaveMs: number
   islandReducedMotion: boolean
@@ -255,6 +264,7 @@ export interface UiState {
   wechatAttention: boolean
   wechatEvent: number
   panel:
+    | 'notifications'
     | 'clipboard'
     | 'translation'
     | 'files'
@@ -267,6 +277,10 @@ export interface UiState {
     | null
   /** 是否启用 Windows 系统通知监听（默认开启） */
   enableSystemNotifications: boolean
+  /** 是否启用智能体任务完成提醒（默认开启） */
+  agentCompletionNotify: boolean
+  /** 是否启用智能体提问/审批胶囊轻提示（默认开启） */
+  agentQuestionNotify: boolean
   settingsOpen: boolean
   settingsRequest: [number, SettingsSection] | null
   paused: boolean
@@ -298,6 +312,8 @@ const EMPTY_UI: UiState = {
   wechatEvent: 0,
   panel: null,
   enableSystemNotifications: true,
+  agentCompletionNotify: true,
+  agentQuestionNotify: true,
   settingsOpen: false,
   settingsRequest: null,
   paused: false,
@@ -532,6 +548,7 @@ export interface NotificationItem {
 
 export interface NotificationsSnapshot {
   access: 'allowed' | 'denied' | 'unspecified' | 'unavailable'
+  source?: 'winrt' | 'wpndb' | 'none'
   dnd: boolean
   dndSupported: boolean
   items: NotificationItem[]
@@ -623,6 +640,89 @@ export async function requestNotificationAccess(): Promise<NotificationsSnapshot
 
 export async function openNotificationSettings(): Promise<void> {
   await invokeHost('open_notification_settings')
+}
+
+export async function openDndSettings(): Promise<void> {
+  await invokeHost('open_dnd_settings')
+}
+
+export async function requestEnableSystemNotifications(enabled: boolean): Promise<UiState> {
+  return await invokeHost<UiState>('set_enable_system_notifications', { enabled })
+}
+
+export async function requestAgentNotifyPrefs(prefs: {
+  completionNotify?: boolean
+  questionNotify?: boolean
+}): Promise<UiState> {
+  return await invokeHost<UiState>('set_agent_notify_prefs', {
+    completionNotify: prefs.completionNotify ?? null,
+    questionNotify: prefs.questionNotify ?? null
+  })
+}
+
+// ───────────────────────────── 智能体动态流与通用窗口唤出 ─────────────────────────────
+
+export interface AgentFeedItem {
+  id: string
+  source: 'Orca' | 'DSH' | 'Codex'
+  kind: 'completion' | 'notice' | 'approval' | 'question'
+  phase: 'done' | 'waiting' | 'blocked' | 'info'
+  projectName: string
+  workspaceName: string
+  title: string
+  summary: string
+  details: string
+  timestampMs: number
+  unread: boolean
+  worktreeSelector?: string | null
+  pid?: number | null
+  appHint?: string | null
+}
+
+export async function getAgentFeed(): Promise<AgentFeedItem[]> {
+  try {
+    return await invokeHost<AgentFeedItem[]>('get_agent_feed')
+  } catch {
+    return []
+  }
+}
+
+export async function markAgentFeedRead(id: string): Promise<AgentFeedItem[]> {
+  return await invokeHost<AgentFeedItem[]>('mark_agent_feed_read', { id })
+}
+
+export async function markAllAgentFeedRead(): Promise<AgentFeedItem[]> {
+  return await invokeHost<AgentFeedItem[]>('mark_all_agent_feed_read')
+}
+
+export async function dismissAgentFeedItem(id: string): Promise<AgentFeedItem[]> {
+  return await invokeHost<AgentFeedItem[]>('dismiss_agent_feed_item', { id })
+}
+
+export async function clearAgentFeed(): Promise<AgentFeedItem[]> {
+  return await invokeHost<AgentFeedItem[]>('clear_agent_feed')
+}
+
+export async function onAgentFeedChanged(
+  handler: (items: AgentFeedItem[]) => void
+): Promise<() => void> {
+  return listenHost<AgentFeedItem[]>('agent-feed-changed', handler)
+}
+
+export async function focusAgentWindow(params: {
+  source: string
+  worktreeSelector?: string | null
+  projectName?: string | null
+  pid?: number | null
+  appHint?: string | null
+}): Promise<void> {
+  await invokeHost<void>('focus_agent_window', {
+    source: params.source,
+    worktreeSelector: params.worktreeSelector ?? null,
+    projectName: params.projectName ?? null,
+    pid: params.pid ?? null,
+    appHint: params.appHint ?? null
+  })
 }
 
 export async function onNotificationsChanged(

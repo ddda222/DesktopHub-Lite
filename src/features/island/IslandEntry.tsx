@@ -16,6 +16,21 @@ import FileShelf from '@/features/files/FileShelf'
 import MailNotices from '@/features/mail/MailNotices'
 import { providerName, useMailList, type MailNotice } from '@/features/mail/mail'
 import { formatMailSenderLabel, splitMailNotices } from '@/features/mail/mailFormat'
+import NotificationsCenter from '@/features/notifications/NotificationsCenter'
+import {
+  countUnreadAgentFeed,
+  hasNotificationsBadgeDot
+} from '@/features/notifications/agentFeedFormat'
+import {
+  disposeAgentFeed,
+  ensureAgentFeedReady,
+  useAgentFeedStore
+} from '@/features/notifications/agentFeedStore'
+import {
+  disposeNotifications,
+  ensureNotificationsReady,
+  useNotificationsStore
+} from '@/features/notifications/notificationsStore'
 import OcrResultPanel from '@/features/ocr/OcrResultPanel'
 import PackConsole from '@/features/pack/PackConsole'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
@@ -40,8 +55,6 @@ import {
   startScreenOcr,
   useHubStore
 } from '@/store'
-import ApprovalPrompt from './ApprovalPrompt'
-import OrcaActivityCard from './OrcaActivityCard'
 import { resolveMatchedCategoryId, searchAppsAcrossCategories } from './appSearch'
 import { computeTopShellWidth, resolveCapsuleTucked } from './capsuleVisibility'
 import CapsuleEdgeProgress from './components/CapsuleEdgeProgress'
@@ -114,6 +127,8 @@ export default function IslandEntry() {
   const islandAppearance = useHubStore((s) => s.ui.islandAppearance)
   const wechatEnabled = useHubStore((s) => s.ui.wechatEnabled)
   const wechatAttention = useHubStore((s) => s.ui.wechatAttention)
+  const enableSystemNotifications = useHubStore((s) => s.ui.enableSystemNotifications !== false)
+  const agentQuestionNotify = useHubStore((s) => s.ui.agentQuestionNotify !== false)
   const ocrState = useHubStore((s) => s.ocr)
   const translationState = useHubStore((s) => s.translation)
   const ocrShortcut = useHubStore((s) => s.shortcuts.ocr)
@@ -372,27 +387,65 @@ export default function IslandEntry() {
   )
   const pendingPromptCount = pendingPrompts.length
   const questionCapsulePrompt = useMemo(
-    () => formatQuestionCapsulePrompt(pendingPrompts),
-    [pendingPrompts]
+    () => (agentQuestionNotify ? formatQuestionCapsulePrompt(pendingPrompts) : null),
+    [agentQuestionNotify, pendingPrompts]
   )
   const [questionCardOpen, setQuestionCardOpen] = useState(() => shouldAutoExpandForPrompt())
   const [orcaActivities, setOrcaActivities] = useState<OrcaActivityRecord[]>([])
   const [selectedOrcaActivityId, setSelectedOrcaActivityId] = useState<string | null>(null)
   const [orcaActivityOpen, setOrcaActivityOpen] = useState(false)
+  const [notifTabRequest, setNotifTabRequest] = useState<{
+    tab: 'system' | 'agent'
+    seq: number
+  }>({ tab: 'system', seq: 0 })
   const unreadOrcaActivityCount = useMemo(
     () => countUnreadOrcaActivities(orcaActivities),
     [orcaActivities]
+  )
+  const sysNotifUnread = useNotificationsStore((s) => s.unread)
+  const agentFeedItems = useAgentFeedStore((s) => s.items)
+  const unreadAgentFeedCount = useMemo(
+    () => countUnreadAgentFeed(agentFeedItems),
+    [agentFeedItems]
+  )
+  const notificationsHasDot = useMemo(
+    () =>
+      hasNotificationsBadgeDot({
+        enableSystemNotifications,
+        systemUnread: sysNotifUnread,
+        pendingPromptCount,
+        unreadAgentFeedCount
+      }),
+    [enableSystemNotifications, sysNotifUnread, pendingPromptCount, unreadAgentFeedCount]
   )
   const { task: runTask, log: runLog, elapsedMs: runElapsed } = useTaskRunner(
     reportToastError,
     { withLog: true }
   )
 
-  const blockingApproval =
-    questionCardOpen && pendingPrompts.length > 0 ? pendingPrompts[0] : null
-  const viewingOrcaActivity = orcaActivityOpen && !blockingApproval
+  useEffect(() => {
+    void ensureNotificationsReady()
+    void ensureAgentFeedReady()
+    return () => {
+      disposeNotifications()
+      disposeAgentFeed()
+    }
+  }, [])
+
+  // 当收到跳转到通知智能体页签的信号时，确保通知页优先切到「智能体」子页签。
+  useEffect(() => {
+    if (questionCardOpen || orcaActivityOpen) {
+      setNotifTabRequest((prev) => ({ tab: 'agent', seq: prev.seq + 1 }))
+      setQuestionCardOpen(false)
+      setOrcaActivityOpen(false)
+    }
+  }, [questionCardOpen, orcaActivityOpen])
+
+  // 阶段 3：彻底解除旧版全岛霸屏模态遮罩，提问/审批内嵌至「通知 → 智能体」子页签。
+  const blockingApproval = null
+  const viewingOrcaActivity = false
   const expanded = resolveEffectiveExpanded({
-    blockingApproval: Boolean(blockingApproval),
+    blockingApproval: false,
     hostExpanded,
     hoverClosing,
     directJumpHold
@@ -1870,6 +1923,9 @@ export default function IslandEntry() {
       : '',
     !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'routing'
       ? 'has-routing-pane'
+      : '',
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'notifications'
+      ? 'has-notifications-pane'
       : ''
   ]
     .filter(Boolean)
@@ -2170,7 +2226,7 @@ export default function IslandEntry() {
               hasExpandedReceipt={hasExpandedReceipt}
               isNoticeStatus={capsule.isNoticeStatus}
               capsuleStatus={capsule.capsuleStatus}
-              blockingApprovalTitle={blockingApproval ? blockingApproval.title : null}
+              blockingApprovalTitle={null}
               weather={capsule.weatherSnapshot}
               clockText={capsule.clockText}
               telemetryReadout={capsule.telemetryReadout}
@@ -2408,6 +2464,7 @@ export default function IslandEntry() {
               sections={layout.sections}
               page={page}
               hoveredSection={hoveredNavSection}
+              notificationsHasDot={notificationsHasDot}
               viewingMail={viewingMail}
               viewingOrcaActivity={viewingOrcaActivity}
               ocrPanelOpen={ocrPanelOpen}
@@ -2534,29 +2591,7 @@ export default function IslandEntry() {
                   )}
 
                   <div ref={contentRef} className="island-content relative min-h-0 flex-none">
-                    {blockingApproval ? (
-                      <ApprovalPrompt
-                        items={pendingPrompts}
-                        card={blockingApproval}
-                        count={pendingPromptCount}
-                        busy={answering}
-                        onAnswer={interaction.handleApprovalAnswer}
-                        onClose={interaction.closeQuestionCard}
-                      />
-                    ) : viewingOrcaActivity && (expanded || geometryMoving) ? (
-                      <OrcaActivityCard
-                        items={orcaActivities}
-                        selectedId={selectedOrcaActivityId}
-                        onSelect={interaction.selectOrcaActivity}
-                        onMarkAllRead={interaction.markAllOrcaRead}
-                        onClearAll={interaction.clearAllOrcaActivities}
-                        onClose={() => setOrcaActivityOpen(false)}
-                        onOpenSettings={() => {
-                          void openSettings('notifications')
-                        }}
-                        onActivateProject={interaction.handleActivateOrcaProject}
-                      />
-                    ) : ocrPanelOpen && (expanded || geometryMoving) ? (
+                    {ocrPanelOpen && (expanded || geometryMoving) ? (
                       <OcrResultPanel />
                     ) : viewingMail && (expanded || geometryMoving) ? (
                       <MailNotices
@@ -2622,10 +2657,24 @@ export default function IslandEntry() {
                               ? ' feature-pane--audio'
                               : page === 'routing'
                                 ? ' feature-pane--routing'
-                                : ''
+                                : page === 'notifications'
+                                  ? ' feature-pane--notifications'
+                                  : ''
                           }`}
                           onScroll={ctx.closeContextMenu}
                         >
+                          {page === 'notifications' && (
+                            <NotificationsCenter
+                              active={expanded && page === 'notifications'}
+                              requestedTab={notifTabRequest.tab}
+                              requestedTabSeq={notifTabRequest.seq}
+                              pendingPrompts={pendingPrompts}
+                              busyAnswering={answering}
+                              pillTransition={layout.pillTransition}
+                              actionTapPose={layout.actionTapPose}
+                              onAnswerApproval={interaction.handleApprovalAnswer}
+                            />
+                          )}
                           {page === 'clipboard' && (
                             <ClipboardPopover onReadingExplanation={setReadingExplanation} />
                           )}

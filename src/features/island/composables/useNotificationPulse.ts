@@ -51,6 +51,7 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
   const optsRef = useRef(options)
   optsRef.current = options
 
+  const agentCompletionNotify = useHubStore((s) => s.ui.agentCompletionNotify !== false)
   const wechatEnabled = useHubStore((s) => s.ui.wechatEnabled)
   const wechatAttention = useHubStore((s) => s.ui.wechatAttention)
   const wechatEvent = useHubStore((s) => s.ui.wechatEvent)
@@ -201,6 +202,9 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
     void optsRef.current.answerApproval(noticeCard.id, 'delegate')
   }, [options.approvalItems, pushNotificationPulse])
 
+  const agentCompletionNotifyRef = useRef(agentCompletionNotify)
+  agentCompletionNotifyRef.current = agentCompletionNotify
+
   useEffect(() => {
     let disposed = false
     let stop: (() => void) | undefined
@@ -210,6 +214,7 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
       const createdId = notice.id?.trim() || `orca-${notice.sessionId}-${notice.timestampMs}`
       optsRef.current.setOrcaActivities((prev) => pushOrcaActivity(prev, notice).items)
       optsRef.current.setSelectedOrcaActivityId(createdId)
+      if (!agentCompletionNotifyRef.current) return
       const { projectName, statusLabel, oneLineSummary } = formatOrcaPulseSegments(notice)
       pushNotificationPulse({
         id: createdId,

@@ -11,6 +11,7 @@ import {
   onNotificationsChanged,
   openNotification,
   openNotificationSettings,
+  openDndSettings,
   refreshNotifications,
   requestNotificationAccess,
   type NotificationItem,
@@ -52,7 +53,7 @@ let hubUnsub: (() => void) | null = null
 
 function isNotificationsPanelOpen(): boolean {
   const ui = useHubStore.getState().ui
-  return ui.islandExpanded && (ui.panel as string | null) === 'notifications'
+  return ui.islandExpanded && ui.islandPage === 'notifications'
 }
 
 function applySnapshot(snapshot: NotificationsSnapshot): void {
@@ -79,8 +80,8 @@ function startHubSubscription(): void {
     enabled: useHubStore.getState().ui.enableSystemNotifications !== false
   })
   hubUnsub = useHubStore.subscribe((next, prev) => {
-    const nextIsNotif = (next.ui.panel as string | null) === 'notifications'
-    const prevIsNotif = (prev.ui.panel as string | null) === 'notifications'
+    const nextIsNotif = next.ui.islandExpanded && next.ui.islandPage === 'notifications'
+    const prevIsNotif = prev.ui.islandExpanded && prev.ui.islandPage === 'notifications'
     if (nextIsNotif && !prevIsNotif) {
       useNotificationsStore.setState({ unread: false })
     }
@@ -151,6 +152,10 @@ export async function requestNotifyAccess(): Promise<void> {
 
 export function openNotifySettings(): void {
   void openNotificationSettings().catch(() => {})
+}
+
+export function openSysDndSettings(): void {
+  void openDndSettings().catch(() => {})
 }
 
 export function clearNotificationUnread(): void {

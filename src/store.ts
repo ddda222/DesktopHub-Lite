@@ -34,6 +34,8 @@ import {
   requestKeepCapsuleVisible,
   requestMotion,
   requestOrcaTrackedAccounts,
+  requestEnableSystemNotifications,
+  requestAgentNotifyPrefs,
   requestPanel,
   requestSettings,
   requestTheme,
@@ -62,6 +64,7 @@ import type {
 } from '@/lib/desktop/types'
 
 export type PanelName =
+  | 'notifications'
   | 'clipboard'
   | 'translation'
   | 'files'
@@ -227,6 +230,8 @@ export interface HubState {
     activeCategoryId: string
     panel: PanelName
     enableSystemNotifications: boolean
+    agentCompletionNotify: boolean
+    agentQuestionNotify: boolean
     settingsOpen: boolean
     settingsSection: SettingsSection
     clipboardView: 'history' | 'snippets'
@@ -340,6 +345,8 @@ function createInitialState(): HubState {
       activeCategoryId: 'all',
       panel: null,
       enableSystemNotifications: true,
+      agentCompletionNotify: true,
+      agentQuestionNotify: true,
       settingsOpen: false,
       settingsSection: 'general',
       clipboardView: 'history',
@@ -794,6 +801,7 @@ export function applyUiState(ui: UiState): void {
     : normalizeIslandNavLayout(ui.islandNavLayout)
   const validPages: UiState['islandPage'][] = [
     'applications',
+    'notifications',
     'clipboard',
     'translation',
     'files',
@@ -851,6 +859,7 @@ export function applyUiState(ui: UiState): void {
       }
 
   const validPanels = [
+    'notifications',
     'clipboard',
     'translation',
     'files',
@@ -899,6 +908,8 @@ export function applyUiState(ui: UiState): void {
       wechatEvent: ui.wechatEvent,
       panel: nextPanel,
       enableSystemNotifications: ui.enableSystemNotifications !== false,
+      agentCompletionNotify: ui.agentCompletionNotify !== false,
+      agentQuestionNotify: ui.agentQuestionNotify !== false,
       settingsOpen: ui.settingsOpen,
       settingsSection: nextSettingsSection,
       paused: ui.paused,
@@ -2255,6 +2266,43 @@ export function sendOcrToTranslation(text: string): void {
 }
 
 /* ---------- Orca 账号追踪与灵动岛外观串行局部写盘 ---------- */
+
+export async function setEnableSystemNotifications(enabled: boolean): Promise<boolean> {
+  const prev = getState().ui.enableSystemNotifications
+  updateUi({ enableSystemNotifications: enabled })
+  try {
+    const updated = await requestEnableSystemNotifications(enabled)
+    applyUiState(updated)
+    return true
+  } catch (error) {
+    updateUi({ enableSystemNotifications: prev })
+    pushToast(String(error), 'error')
+    return false
+  }
+}
+
+export async function setAgentNotifyPrefs(prefs: {
+  completionNotify?: boolean
+  questionNotify?: boolean
+}): Promise<boolean> {
+  const prev = getState().ui
+  updateUi({
+    ...(prefs.completionNotify !== undefined ? { agentCompletionNotify: prefs.completionNotify } : {}),
+    ...(prefs.questionNotify !== undefined ? { agentQuestionNotify: prefs.questionNotify } : {})
+  })
+  try {
+    const updated = await requestAgentNotifyPrefs(prefs)
+    applyUiState(updated)
+    return true
+  } catch (error) {
+    updateUi({
+      agentCompletionNotify: prev.agentCompletionNotify,
+      agentQuestionNotify: prev.agentQuestionNotify
+    })
+    pushToast(String(error), 'error')
+    return false
+  }
+}
 
 export async function setOrcaTrackedAccounts(
   accountIds: string[],

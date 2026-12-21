@@ -88,6 +88,28 @@ export function unreadAfterSnapshot(
   return previous
 }
 
+/** 系统通知读取是否未获得 WinRT 授权（用于展示克制非遮挡顶部提示条）。 */
+export function shouldShowAuthBanner(snapshot: NotificationsSnapshot): boolean {
+  return snapshot.access !== 'allowed'
+}
+
+/** 设置页极简权限状态短标签。 */
+export function formatSystemAuthStatus(snapshot: NotificationsSnapshot): string {
+  if (snapshot.access === 'allowed') return '已授权'
+  if (snapshot.source === 'wpndb') return '只读兜底'
+  if (snapshot.access === 'unavailable') return '不可用'
+  return '未授权'
+}
+
+/** 打开「通知」分类时解析初始子页签：外部显式请求优先，其次若有待答提问自动优先智能体。 */
+export function resolveInitialNotificationsTab(
+  pendingPromptCount: number,
+  requestedTab?: 'system' | 'agent' | null
+): 'system' | 'agent' {
+  if (requestedTab === 'system' || requestedTab === 'agent') return requestedTab
+  return pendingPromptCount > 0 ? 'agent' : 'system'
+}
+
 /** 单条清除 / 打开后从本地列表乐观移除。 */
 export function removeNotificationById(items: NotificationItem[], id: number): NotificationItem[] {
   return items.filter((item) => item.id !== id)

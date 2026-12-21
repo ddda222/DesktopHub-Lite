@@ -71,6 +71,28 @@ test('Tauri invoke 命令与 Rust 后端 100% 对齐', () => {
     [],
     `以下前端 invoke 命令未在 src-tauri/src/lib.rs generate_handler![] 中注册: ${unregistered.join(', ')}`
   )
+
+  const requiredStageCommands = [
+    'get_weather_snapshot',
+    'get_connectivity_state',
+    'get_notifications',
+    'open_dnd_settings',
+    'set_enable_system_notifications',
+    'set_agent_notify_prefs',
+    'get_agent_feed',
+    'mark_agent_feed_read',
+    'mark_all_agent_feed_read',
+    'dismiss_agent_feed_item',
+    'clear_agent_feed',
+    'focus_agent_window'
+  ]
+  const missingStageCommands = requiredStageCommands.filter((cmd) => !registered.has(cmd))
+  assert.deepEqual(
+    missingStageCommands,
+    [],
+    `缺少阶段 1-3 核心 Tauri 命令注册: ${missingStageCommands.join(', ')}`
+  )
+  assert.ok(!registered.has('set_show_system_bay'), '已废弃命令 set_show_system_bay 不得继续注册')
 })
 
 test('多窗口入口 src/main.tsx 与 9 个 Tauri 窗口根组件齐全且无已下线窗口残留', () => {
@@ -139,7 +161,7 @@ test('全量 TS/TSX 相对与 @/ 导入路径均存在', () => {
 
 test('零 Vue 运行时、Mock、实验组件与 TODO 残留', () => {
   const vueCodeRe = /\.vue\b|from\s+['"]vue['"]|defineProps|defineEmits|v-if=|v-for=/
-  const bannedRe = /BrowserPreview|MockHost|LiquidGlassCard|DecayNeuroBackdrop|CrystalCausticBackdrop|bold-variants|glassOptics|inkDecayState|QuickLookModal|features\/audio\/mock/
+  const bannedRe = /BrowserPreview|MockHost|LiquidGlassCard|DecayNeuroBackdrop|CrystalCausticBackdrop|bold-variants|glassOptics|inkDecayState|QuickLookModal|features\/audio\/mock|\bshowSystemBay\b|\bMailLink\b|set_show_system_bay/
   const todoRe = /\bTODO\b|\bFIXME\b/
 
   const issues = []

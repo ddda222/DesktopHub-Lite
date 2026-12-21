@@ -354,7 +354,8 @@
 .capsule-receipt-svg.is-info { color: var(--accent); }
 .capsule-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .expanded-content.has-audio-pane .feature-pane,
-.expanded-content.has-routing-pane .feature-pane { max-height: none; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.expanded-content.has-routing-pane .feature-pane,
+.expanded-content.has-notifications-pane .feature-pane { max-height: none; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 
 :root[data-reduced-motion='1'] .periph-battery-chip .periph-status-dot,
 :root[data-reduced-motion='1'] .orca-ring-badge .orca-ring-svg,
