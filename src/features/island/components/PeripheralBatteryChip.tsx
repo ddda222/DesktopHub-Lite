@@ -8,6 +8,8 @@ export interface PeripheralBatteryChipProps {
   low?: boolean
   title?: string
   reduced?: boolean
+  /** 满载紧凑模式（压缩内边距与字距以防挤爆右侧弧壁）。 */
+  compact?: boolean
 }
 
 /**
@@ -19,7 +21,8 @@ export function PeripheralBatteryChip({
   charging = false,
   low = false,
   title = '',
-  reduced = false
+  reduced = false,
+  compact = false
 }: PeripheralBatteryChipProps) {
   const clampedPercent = Math.max(0, Math.min(100, Number.isFinite(percent) ? Math.round(percent) : 0))
   const isLow = !charging && (low || clampedPercent <= 20)
@@ -34,7 +37,8 @@ export function PeripheralBatteryChip({
         : 'var(--tint-emerald, var(--success))'
 
   const cls = [
-    'periph-battery-chip inline-flex h-[20px] flex-none items-center gap-[5px] rounded-full border-0 bg-[var(--fill-1)] px-[7px] text-[11.5px] font-medium text-ink shadow-none transition-colors duration-150 select-none hover:bg-[var(--fill-2)]',
+    'periph-battery-chip inline-flex flex-none items-center rounded-full border-0 bg-[var(--fill-1)] font-medium text-ink shadow-none transition-colors duration-150 select-none hover:bg-[var(--fill-2)]',
+    compact ? 'is-compact h-[19px] gap-[3px] px-[5px] text-[11px]' : 'h-[20px] gap-[4px] px-[6px] text-[11.5px]',
     charging ? 'is-charging bg-[var(--tint-emerald-weak,var(--success-weak))]' : '',
     isLow ? 'is-low bg-danger-weak text-danger' : '',
     reduced ? 'is-reduced' : ''
@@ -51,18 +55,22 @@ export function PeripheralBatteryChip({
       <Icon
         className={`periph-chip-icon flex-none ${isLow ? 'text-danger' : 'text-ink-2'}`}
         name={kind}
-        size={12}
+        size={compact ? 11 : 12}
         stroke={1.75}
       />
       <span
-        className="periph-status-dot h-[6px] w-[6px] flex-none rounded-full"
+        className={`periph-status-dot flex-none rounded-full ${compact ? 'h-[5px] w-[5px]' : 'h-[6px] w-[6px]'}`}
         style={{
           backgroundColor: dotColor,
           boxShadow: `0 0 6px color-mix(in srgb, ${dotColor} 48%, transparent)`
         }}
         aria-hidden="true"
       />
-      <span className="periph-chip-pct inline-block min-w-[3.6ch] text-right font-mono text-[11.5px] font-semibold leading-none tracking-[-0.01em] tabular-nums">
+      <span
+        className={`periph-chip-pct inline-block text-right font-mono font-semibold leading-none tracking-[-0.01em] tabular-nums ${
+          compact ? 'min-w-[3.4ch] text-[11px]' : 'min-w-[3.6ch] text-[11.5px]'
+        }`}
+      >
         {clampedPercent}%
       </span>
       {charging && (

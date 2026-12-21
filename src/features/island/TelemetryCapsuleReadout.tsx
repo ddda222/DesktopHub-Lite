@@ -23,6 +23,8 @@ export interface TelemetryCapsuleReadoutProps {
   readout: TelemetryReadout
   styleMode: TelemetryStyle
   reduced?: boolean
+  /** 预算器主动开启紧凑排布以保留更多遥测指标。 */
+  compact?: boolean
 }
 
 function clampPercent(value: number | null | undefined): number {
@@ -85,7 +87,8 @@ function pulseTempoClass(percent: number | null | undefined): string {
 export default function TelemetryCapsuleReadout({
   readout,
   styleMode,
-  reduced = false
+  reduced = false,
+  compact = false
 }: TelemetryCapsuleReadoutProps) {
   const rootRef = useRef<HTMLSpanElement | null>(null)
   const [domVisibleCap, setDomVisibleCap] = useState<number | null>(null)
@@ -136,15 +139,15 @@ export default function TelemetryCapsuleReadout({
     fitRafRef.current = requestAnimationFrame(() => {
       fitRafRef.current = 0
       const wrap = rootRef.current
-      const label = wrap?.closest('.capsule-label') as HTMLElement | null
-      if (!wrap || !label) return
-      const lr = label.getBoundingClientRect()
+      const container = (wrap?.closest('.capsule-zone-center') ?? wrap?.closest('.capsule-label')) as HTMLElement | null
+      if (!wrap || !container) return
+      const lr = container.getBoundingClientRect()
       if (lr.width < 12) return
       const segs = Array.from(wrap.querySelectorAll<HTMLElement>('.tel-seg'))
       if (!segs.length) return
-      const labelStyle = getComputedStyle(label)
-      const padRight = parseFloat(labelStyle.paddingRight) || 0
-      const borderRight = parseFloat(labelStyle.borderRightWidth) || 0
+      const containerStyle = getComputedStyle(container)
+      const padRight = parseFloat(containerStyle.paddingRight) || 0
+      const borderRight = parseFloat(containerStyle.borderRightWidth) || 0
       const limitRight = lr.right - padRight - borderRight + 0.5
       let overflowing = false
       let fitCount = segs.length
@@ -156,12 +159,12 @@ export default function TelemetryCapsuleReadout({
         }
       }
       if (overflowing) {
-        // 先启用紧凑样式尝试完整保留全部用户开启的指标；仅在极端窄宽下仍溢出时才裁剪
+        // 先启用紧凑样式尝试完整保留更多指标；若紧凑态仍越界则立即按实测整项裁剪，绝不穿模撞图标
         if (!wrap.classList.contains('is-compact-fit')) {
           setCompactFit(true)
           return
         }
-        if (lr.width < 120 && fitCount < segs.length) {
+        if (fitCount < segs.length) {
           setDomVisibleCap(fitCount)
         }
       } else if (reset) {
@@ -170,21 +173,22 @@ export default function TelemetryCapsuleReadout({
     })
   }, [])
 
-  // 挂载与父级 .capsule-label 宽度变化监听
+  // 挂载与父级中区/标签容器宽度变化监听
   useEffect(() => {
     scheduleDomFit(true)
-    const label = rootRef.current?.closest('.capsule-label') as HTMLElement | null
-    if (!label || typeof ResizeObserver === 'undefined') return
-    lastLabelWidthRef.current = Math.round(label.getBoundingClientRect().width)
+    const container = (rootRef.current?.closest('.capsule-zone-center') ??
+      rootRef.current?.closest('.capsule-label')) as HTMLElement | null
+    if (!container || typeof ResizeObserver === 'undefined') return
+    lastLabelWidthRef.current = Math.round(container.getBoundingClientRect().width)
     const ro = new ResizeObserver(() => {
-      const nextW = Math.round(label.getBoundingClientRect().width)
+      const nextW = Math.round(container.getBoundingClientRect().width)
       if (Math.abs(nextW - lastLabelWidthRef.current) >= 2) {
         const grew = nextW > lastLabelWidthRef.current
         lastLabelWidthRef.current = nextW
         scheduleDomFit(grew)
       }
     })
-    ro.observe(label)
+    ro.observe(container)
     return () => ro.disconnect()
   }, [scheduleDomFit])
 
@@ -194,7 +198,7 @@ export default function TelemetryCapsuleReadout({
   useEffect(() => {
     setDomVisibleCap(null)
     scheduleDomFit(false)
-  }, [segsSignature, styleMode, scheduleDomFit])
+  }, [segsSignature, styleMode, compact, scheduleDomFit])
 
   const setWaveRef = useCallback((metric: PercentMetric, el: SVGGElement | null) => {
     if (el) {
@@ -328,11 +332,12 @@ export default function TelemetryCapsuleReadout({
     return gaugeRatio(metricDisplayValue(metric)) * 18
   }
 
+  const isCompactFit = compact || compactFit
   const wrapClasses = [
     'telemetry-readout-wrap inline-flex min-w-0 items-center gap-[10px] whitespace-nowrap font-mono text-[12px] leading-none text-ink',
     `style-${styleMode}`,
     visibleSegments.length >= 4 ? 'is-dense' : '',
-    compactFit ? 'is-compact-fit' : '',
+    isCompactFit ? 'is-compact-fit' : '',
     reduced ? 'is-reduced' : '',
     visibleSegments.length === 0 ? 'is-empty' : ''
   ]

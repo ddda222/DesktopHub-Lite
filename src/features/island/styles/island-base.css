@@ -148,9 +148,15 @@
 .island.shape-split .is-split-card .island-content { left: 0; margin-left: 0; translate: none; width: 100%; }
 
 .island.shape-notch .capsule-bar,
-.island.shape-split .is-mothership .capsule-bar { padding-left: var(--ear-left); padding-right: var(--ear-right); }
+.island.shape-split .is-mothership .capsule-bar {
+  padding-left: calc(var(--ear-left) + 14px);
+  padding-right: calc(var(--ear-right) + 14px);
+}
 .island.shape-notch .capsule-bar.has-quick-code,
-.island.shape-split .is-mothership .capsule-bar.has-quick-code { padding-left: calc(var(--ear-left) + 8px); padding-right: calc(var(--ear-right) + 7px); }
+.island.shape-split .is-mothership .capsule-bar.has-quick-code {
+  padding-left: calc(var(--ear-left) + 14px);
+  padding-right: calc(var(--ear-right) + 12px);
+}
 .island.shape-notch .capsule-pack-strip,
 .island.shape-split .is-mothership .capsule-pack-strip { margin-left: calc(var(--ear-left) + 8px); margin-right: calc(var(--ear-right) + 8px); }
 .island.shape-notch .island-chrome,

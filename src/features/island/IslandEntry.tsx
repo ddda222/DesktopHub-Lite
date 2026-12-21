@@ -2162,6 +2162,7 @@ export default function IslandEntry() {
               revealed={revealed}
               telemetry={false}
               variant={VARIANT}
+              shape={islandShape}
               motionReduced={motionReduced}
               scale={layout.scale}
               capsuleReceipt={activeReceipt}
@@ -2186,7 +2187,14 @@ export default function IslandEntry() {
               quickMailCode={quickMailCode}
               copyingQuickCode={copyingQuickCode}
               livingReceipt={livingReceipt}
-              capsuleWidth={layout.visibleWidth}
+              capsuleWidth={
+                isDockedTop
+                  ? Math.min(
+                      layout.visibleWidth,
+                      Math.max(0, baseTopShellWidth - baseTopEarMetrics.earLeft - baseTopEarMetrics.earRight)
+                    )
+                  : layout.visibleWidth
+              }
               volumeDragging={livingMotion.volumeDragging}
               volumeFillPercent={livingMotion.volFill}
               volumePercentText={livingMotion.volumePercentText}
