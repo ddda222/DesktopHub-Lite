@@ -41,7 +41,7 @@ export interface IslandCapsuleBarProps {
   revealed: boolean
   telemetry: boolean
   variant: IslandVariant
-  /** 外壳形态（用于扣除 notch / split 耳翼安全内边距）。 */
+  /** 外壳形态（用于扣除 notch 耳翼安全内边距）。 */
   shape?: IslandShape
   motionReduced: boolean
   /** 当前显示缩放系数（0.75..1.25），用于遥测宽度预算。 */
@@ -428,6 +428,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     hasLivingReceipt ? 'is-recessed' : '',
     motionReduced ? 'is-reduced' : '',
     showQuickOcr || showQuickCode ? 'is-quick-code' : '',
+    showQuickOcr ? 'is-quick-ocr' : '',
     isThreeZone ? 'is-three-zone' : '',
     isThreeZone && hasRightZone ? 'has-right-zone' : ''
   ]
@@ -445,16 +446,21 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
 
   const depthInitial = motionReduced
     ? { opacity: 0 }
-    : { opacity: 0, y: 8, scale: 0.96, filter: 'blur(5px)' }
+    : suppressReceiptSheen
+      ? { opacity: 1, y: 0, scale: 1 }
+      : { opacity: 0, y: 8, scale: 0.96, filter: 'blur(5px)' }
   const depthAnimate = motionReduced
     ? { opacity: 1 }
     : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
-  const depthExit = motionReduced
-    ? { opacity: 0 }
-    : { opacity: 0, y: -6, scale: 0.97, filter: 'blur(4px)' }
+  const depthExit =
+    motionReduced || suppressReceiptSheen
+      ? { opacity: 0 }
+      : { opacity: 0, y: -6, scale: 0.97, filter: 'blur(4px)' }
   const depthTransition: GsapTransitionSpec = motionReduced
     ? { duration: 0.14, ease: 'power1.out' }
-    : { duration: 0.26, ease: 'power3.out' }
+    : suppressReceiptSheen
+      ? { duration: 0.14, ease: 'power2.out' }
+      : { duration: 0.26, ease: 'power3.out' }
 
   const peripheralStripItems = useMemo(
     () =>
@@ -519,7 +525,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                 aria-hidden="true"
               >
                 <span
-                  className="living-receipt-timer-fill block h-full origin-left bg-accent"
+                  className="living-receipt-timer-fill block h-full origin-left"
                   style={
                     {
                       '--receipt-dur': `${Math.max(400, livingReceipt.durationMs ?? 1600)}ms`
@@ -759,11 +765,17 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                     </>
                   ) : capsuleStatus.kind === 'pulse' && capsuleStatus.projectName ? (
                     <>
-                      <CapsuleMorphGlyph
-                        kind="pulse"
-                        error={activePulseBanner?.tone === 'warning'}
-                        reduced={motionReduced}
-                      />
+                      <span
+                        className="capsule-pulse-icon inline-flex flex-none items-center justify-center"
+                        data-pulse-icon={activePulseBanner?.source ?? 'notice'}
+                        aria-hidden="true"
+                      >
+                        <CapsuleMorphGlyph
+                          kind="pulse"
+                          error={activePulseBanner?.tone === 'warning'}
+                          reduced={motionReduced}
+                        />
+                      </span>
                       <strong className="capsule-project-name max-w-[120px] truncate font-semibold text-ink">
                         {capsuleStatus.projectName}
                       </strong>
@@ -792,7 +804,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                     <>
                       {isWechatPulse ? (
                         <span
-                          className="capsule-wechat-pulse-glyph"
+                          className="capsule-pulse-icon capsule-wechat-pulse-glyph"
                           data-pulse-icon="wechat"
                           aria-hidden="true"
                         >
@@ -820,14 +832,29 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           <circle cx="12" cy="8" r="1" fill="currentColor" stroke="none" />
                         </svg>
                       ) : capsuleStatus.kind !== 'idle' ? (
-                        <CapsuleMorphGlyph
-                          kind={capsuleStatus.kind}
-                          error={
-                            capsuleStatus.kind === 'feedback' && capsuleStatus.icon === 'info'
-                          }
-                          progress={runTaskStage === 'running' ? runProgress : null}
-                          reduced={motionReduced}
-                        />
+                        capsuleStatus.kind === 'pulse' ? (
+                          <span
+                            className="capsule-pulse-icon inline-flex flex-none items-center justify-center"
+                            data-pulse-icon={activePulseBanner?.source ?? 'notice'}
+                            aria-hidden="true"
+                          >
+                            <CapsuleMorphGlyph
+                              kind={capsuleStatus.kind}
+                              error={false}
+                              progress={null}
+                              reduced={motionReduced}
+                            />
+                          </span>
+                        ) : (
+                          <CapsuleMorphGlyph
+                            kind={capsuleStatus.kind}
+                            error={
+                              capsuleStatus.kind === 'feedback' && capsuleStatus.icon === 'info'
+                            }
+                            progress={runTaskStage === 'running' ? runProgress : null}
+                            reduced={motionReduced}
+                          />
+                        )
                       ) : null}
 
                       {(weather || clockText) && capsuleStatus.kind === 'idle' && (
@@ -860,6 +887,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
 
             {/* 第 2 层：瞬态回执层 */}
             <GsapPresence
+              presentKey={hasLivingReceipt && livingReceipt ? 'receipt-live' : null}
               initial={depthInitial}
               animate={depthAnimate}
               exit={depthExit}
@@ -934,6 +962,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           <OdometerText
                             value={volumePercentText || '00%'}
                             reduced={motionReduced}
+                            duration={0.16}
+                            bounce={0}
                           />
                         </strong>
                       </>
@@ -1008,9 +1038,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         ) : null}
       </button>
 
-      {/* 检测到新截图进入剪贴板时：收起态浮现一键识字/贴图按钮（瞬态回执激活时条件不渲染） */}
+      {/* 检测到新截图进入剪贴板时：收起态浮现一键识字/贴图按钮（瞬态回执激活时条件不渲染，绝对定位叠层零锁宽跳变） */}
       <GsapPresence
-        className="flex-none"
+        className="capsule-quick-action-overlay pointer-events-auto absolute right-1 top-1/2 z-[4] flex-none -translate-y-1/2"
         initial={motionReduced ? false : { opacity: 0, x: -4, scale: 0.94 }}
         animate={{ opacity: 1, x: 0, scale: 1 }}
         exit={motionReduced ? { opacity: 0 } : { opacity: 0, x: -4, scale: 0.94 }}
@@ -1066,9 +1096,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         ) : null}
       </GsapPresence>
 
-      {/* 检测到新邮件验证码时：收起态直接露出一键直拷按钮（瞬态回执激活时条件不渲染） */}
+      {/* 检测到新邮件验证码时：收起态直接露出一键直拷按钮（瞬态回执激活时条件不渲染，绝对定位叠层零锁宽跳变） */}
       <GsapPresence
-        className="flex-none"
+        className="capsule-quick-action-overlay pointer-events-auto absolute right-1 top-1/2 z-[4] flex-none -translate-y-1/2"
         initial={motionReduced ? false : { opacity: 0, x: -4, scale: 0.94 }}
         animate={{ opacity: 1, x: 0, scale: 1 }}
         exit={motionReduced ? { opacity: 0 } : { opacity: 0, x: -4, scale: 0.94 }}
@@ -1113,7 +1143,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         </div>
       </div>
 
-      {!expanded && !hasLivingReceipt ? (
+      {!expanded && !hasLivingReceipt && !(activePulseBanner && activePulseBanner.phase === 'pulse') ? (
         <span className="capsule-bottom-grip" aria-hidden="true" />
       ) : null}
     </div>

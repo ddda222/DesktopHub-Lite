@@ -33,7 +33,7 @@ import {
 import type { IslandVariant } from '../motion/LiquidSkin'
 import type { NotchAnchor } from '../notchPath'
 import type { CapsuleStatusView } from './useCapsuleTelemetry'
-import { CLEAR_RESTING_LAYER_PROPS, SPLIT_GAP } from './useIslandLayout'
+import { CLEAR_RESTING_LAYER_PROPS } from './useIslandLayout'
 import { shouldHideCapsuleTopText } from '../capsuleLayoutRules'
 import type { IslandPageKey } from './useIslandInteraction'
 
@@ -94,9 +94,7 @@ export interface UseIslandGeometryOptions {
   isFloating: boolean
   /** 是否为贴顶一体刘海形态。 */
   isNotch: boolean
-  /** 是否为贴顶分层形态。 */
-  isSplit: boolean
-  /** 是否为贴顶形态（notch / split）。 */
+  /** 是否为贴顶形态（notch）。 */
   isDockedTop: boolean
   /** 当前停靠锚点。 */
   notchAnchor: NotchAnchor
@@ -148,10 +146,6 @@ export interface UseIslandGeometryOptions {
   topShellWidth: number
   /** 顶壳高度。 */
   topShellHeight: number
-  /** split 卡片宽度。 */
-  splitCardWidth: number
-  /** split 卡片高度。 */
-  splitCardHeight: number
   /** 外壳可见高度。 */
   visibleHeight: number
   /** 外壳圆角半径。 */
@@ -246,13 +240,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   const optRef = useRef(options)
   optRef.current = options
 
-  const [splitCardVisible, setSplitCardVisibleState] = useState(false)
-  const splitCardVisibleRef = useRef(false)
-  const setSplitCardVisible = useCallback((value: boolean) => {
-    splitCardVisibleRef.current = value
-    setSplitCardVisibleState(value)
-  }, [])
-
   const islandReducedMotion = useHubStore(s => s.ui.islandReducedMotion)
   const avoidFullscreen = useHubStore(s => s.ui.islandAppearance.avoidFullscreen)
   const islandAnchor = useHubStore(s => s.ui.islandAnchor)
@@ -276,7 +263,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     pendingOrcaActivityClose: false,
     shellTween: null as gsap.core.Tween | gsap.core.Timeline | null,
     pendingShellPlayRaf: 0,
-    splitCardTween: null as gsap.core.Tween | gsap.core.Timeline | null,
     capsuleTween: null as gsap.core.Tween | null,
     chromeTween: null as gsap.core.Tween | null,
     contentTween: null as gsap.core.Tween | null,
@@ -317,6 +303,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     prevPage: options.page,
     prevExpandedForContent: options.expanded,
     prevChromeEl: null as HTMLElement | null,
+    prevDropZoneActive: Boolean(options.dropZoneMorphActive),
     pendingAppsFlipSnap: null as ReturnType<typeof captureFlipSnapshot> | null,
     pendingNavFlipState: null as ReturnType<typeof Flip.getState> | null
   })
@@ -399,7 +386,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       }
     }
     if (o.contentRef.current) {
-      if (o.expanded || o.isSplit) {
+      if (o.expanded) {
         clearRestingLayerProps(o.contentRef.current, 1)
         o.contentRef.current.style.filter = ''
       } else {
@@ -408,7 +395,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       }
     }
     if (railEl) {
-      if (o.expanded || o.isSplit) {
+      if (o.expanded) {
         railEl.style.opacity = ''
         railEl.style.filter = ''
       } else {
@@ -419,7 +406,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   }, [clearContentTileProps, clearExpandedContentInline, getRailEl])
 
   const dismissSurfaceEl = useCallback((): HTMLElement | null => {
-    return optRef.current.isSplit ? optRef.current.cardShellElRef.current : optRef.current.panelRef.current
+    return optRef.current.panelRef.current
   }, [])
 
   const syncDismissTransform = useCallback((): void => {
@@ -453,40 +440,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     const rootPanel = o.panelRef.current
     const topEl = o.topShellElRef.current
     const cardEl = o.cardShellElRef.current
-    if (o.isSplit) {
-      if (rootPanel) gsap.set(rootPanel, { clearProps: `width,height,borderRadius,${CLEAR_RESTING_LAYER_PROPS}` })
-      if (topEl) {
-        gsap.set(topEl, {
-          width: `${o.topShellWidth}px`,
-          height: `${o.topShellHeight}px`,
-          clearProps: `borderRadius,${CLEAR_RESTING_LAYER_PROPS}`
-        })
-      }
-      setSplitCardVisible(o.expanded)
-      if (cardEl) {
-        if (o.expanded) {
-          clearRestingLayerProps(cardEl, 1)
-          gsap.set(cardEl, {
-            width: `${o.splitCardWidth}px`,
-            height: `${o.splitCardHeight}px`
-          })
-        } else {
-          gsap.set(cardEl, {
-            clearProps: 'filter,willChange',
-            width: `${o.splitCardWidth}px`,
-            height: `${o.splitCardHeight}px`,
-            opacity: 0,
-            y: -12,
-            scale: 0.96,
-            scaleX: 1,
-            scaleY: 1
-          })
-        }
-      }
-      return
-    }
-
-    setSplitCardVisible(false)
     if (topEl) gsap.set(topEl, { clearProps: `width,height,borderRadius,${CLEAR_RESTING_LAYER_PROPS}` })
     if (cardEl) gsap.set(cardEl, { clearProps: `width,height,opacity,${CLEAR_RESTING_LAYER_PROPS}` })
     if (rootPanel) {
@@ -503,20 +456,10 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         borderRadius: o.isNotch ? '0px' : `${o.cornerRadius}px`
       })
     }
-  }, [setSplitCardVisible])
+  }, [])
 
   const measureLiveShellEnvelope = useCallback((): { width: number; height: number } => {
     const o = optRef.current
-    if (o.isSplit) {
-      const topW = o.topShellElRef.current?.offsetWidth ?? 0
-      const topH = o.topShellElRef.current?.offsetHeight ?? 0
-      const cardW = splitCardVisibleRef.current ? (o.cardShellElRef.current?.offsetWidth ?? 0) : 0
-      const cardH = splitCardVisibleRef.current ? (o.cardShellElRef.current?.offsetHeight ?? 0) : 0
-      return {
-        width: Math.max(topW, cardW),
-        height: topH + (cardH > 0 ? SPLIT_GAP + cardH : 0)
-      }
-    }
     return {
       width: o.panelRef.current?.offsetWidth ?? 0,
       height: o.panelRef.current?.offsetHeight ?? 0
@@ -600,7 +543,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
   const computeLockedPanelRegion = useCallback((viewportW: number, viewportH: number): BarRegion | null => {
     const o = optRef.current
-    const surface = o.isSplit ? o.topShellElRef.current : o.panelRef.current
+    const surface = o.panelRef.current
     if (!surface) return null
     const box = surface.getBoundingClientRect()
     const w = Math.min(Math.ceil(box.width), Math.ceil(viewportW))
@@ -693,7 +636,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           const targetH = Math.min(rectH, Math.max(1, base.height))
           const targetX = clampDodgedRegionX(base.x, targetW, rectW, cur.effectiveDodgeOffsetPx)
           const targetY = Math.max(0, Math.min(Math.max(0, rectH - targetH), base.y))
-          if (cur.isNotch || cur.isSplit) {
+          if (cur.isNotch) {
             const syntheticBox = {
               left: rect.left + targetX,
               top: rect.top + targetY,
@@ -718,24 +661,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         const lastDodgeOffsetPx = cur.getLastDodgeOffsetPx()
         const env = computeDodgeReturnEnvelope(cur.capsuleBaseRect, rectW, lastDodgeOffsetPx)
         pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
-      } else if (cur.isSplit) {
-        const topBox = cur.topShellElRef.current?.getBoundingClientRect()
-        if (cur.expanded && cur.cardShellElRef.current) {
-          const cardBox = cur.cardShellElRef.current.getBoundingClientRect()
-          if (cardBox.width > 0 && cardBox.height > 0) {
-            const cardX = Math.max(0, Math.round(cardBox.left - rect.left))
-            const cardY = Math.max(0, Math.round(cardBox.top - rect.top))
-            const cardW = Math.min(Math.ceil(cardBox.width), rectW - cardX)
-            const topY = topBox && topBox.height > 0 ? Math.max(0, Math.round(topBox.top - rect.top)) : cardY
-            const bottomY = Math.min(rectH, Math.ceil(cardBox.bottom - rect.top))
-            // 展开态采用单一统一圆角外框 HRGN，消除顶栏底圆角与卡片顶圆角拼接出的左右三角凹缺口
-            pushSafeRegion(regions, rectW, rectH, cardX, topY, cardW, Math.max(1, bottomY - topY), 20)
-          } else if (topBox && topBox.width > 0 && topBox.height > 0) {
-            appendNotchRegions(regions, topBox, rect, rectW, rectH)
-          }
-        } else if (topBox && topBox.width > 0 && topBox.height > 0) {
-          appendNotchRegions(regions, topBox, rect, rectW, rectH)
-        }
       } else if (cur.isNotch) {
         const box = cur.panelRef.current?.getBoundingClientRect()
         if (box && box.width > 0 && box.height > 0) {
@@ -775,10 +700,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     rt.geometryShrinking = false
     o.setClosingFromExpanded(false)
     rt.activeMotionEnvelope = null
-    if ((wasStaging || (!rt.shellTween && !rt.splitCardTween)) && o.panelRef.current) {
+    if ((wasStaging || !rt.shellTween) && o.panelRef.current) {
       killShellTween()
-      rt.splitCardTween?.kill()
-      rt.splitCardTween = null
       applyShellImmediate()
     }
     const hasStaleDismissOffset =
@@ -789,10 +712,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
     if (o.expanded && !rt.dismissSession) {
       clearExpandedContentInline()
-      if (o.isSplit && !rt.shellTween && !rt.splitCardTween && o.cardShellElRef.current) {
-        clearRestingLayerProps(o.cardShellElRef.current, 1)
-      } else if (
-        !o.isSplit &&
+      if (
         !rt.shellTween &&
         o.panelRef.current &&
         Math.abs(rt.dismissProxy.y) <= 0.05 &&
@@ -907,7 +827,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (height) o.setContentHeight(height)
     const hdr = o.chromeRef.current
     const header = hdr?.offsetHeight
-    if (header && !o.isSplit) o.setChromeHeight(header)
+    if (header) o.setChromeHeight(header)
     const att = o.attentionElRef.current
     o.setAttentionHeight(att && useHubStore.getState().ui.wechatAttention ? att.offsetHeight + 12 : 0)
   }, [])
@@ -965,15 +885,11 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (rt.skipNextShellTween) {
       rt.skipNextShellTween = false
       killShellTween()
-      rt.splitCardTween?.kill()
-      rt.splitCardTween = null
       applyShellImmediate()
       syncRestingVisibilityForCurrentState()
       return
     }
     killShellTween()
-    rt.splitCardTween?.kill()
-    rt.splitCardTween = null
 
     const bypassMotion =
       (!expandToggled && !o.tucked && Boolean(o.isContextMenuOpen?.())) ||
@@ -985,152 +901,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         expanded: o.expanded,
         closingFromExpanded: o.closingFromExpanded
       })
-
-    if (o.isSplit) {
-      const topEl = o.topShellElRef.current
-      const cardEl = o.cardShellElRef.current
-      if (!topEl) return
-      const targetTopW = `${o.topShellWidth}px`
-      const targetTopH = `${o.topShellHeight}px`
-      const targetCardW = `${o.splitCardWidth}px`
-      const targetCardH = `${o.splitCardHeight}px`
-
-      if (bypassMotion) {
-        o.setDirectJumpActive(false)
-        applyShellImmediate()
-        syncRestingVisibilityForCurrentState()
-        onShellAnimationComplete()
-        queueGeometry()
-        return
-      }
-
-      const tl = gsap.timeline({
-        onComplete: () => {
-          rt.shellTween = null
-          optRef.current.setDirectJumpActive(false)
-          if (!optRef.current.expanded) {
-            setSplitCardVisible(false)
-          } else if (cardEl && !rt.dismissSession) {
-            clearRestingLayerProps(cardEl, 1)
-          }
-          onShellAnimationComplete()
-        }
-      })
-
-      if (o.expanded) {
-        const wasHidden = !splitCardVisibleRef.current
-        setSplitCardVisible(true)
-        const directSpec = o.isDirectJumpActive()
-          ? resolveThreeStageSpring(o.motionMode, 'direct-jump', o.motionReduced)
-          : null
-        const expandEase = directSpec ? directSpec.ease : 'power3.out'
-        const topDur = directSpec
-          ? Math.max(0.16, directSpec.duration * 0.78)
-          : Math.max(0.18, Math.min(0.24, (o.expandMs / 1000) * 0.68))
-        const cardDur = directSpec
-          ? Math.min(0.24, directSpec.duration)
-          : Math.max(0.2, Math.min(0.26, (o.expandMs / 1000) * 0.74))
-        const cardDelay = 0
-        tl.to(topEl, { width: targetTopW, height: targetTopH, duration: topDur, ease: expandEase }, 0)
-        if (cardEl) {
-          if (wasHidden) {
-            gsap.set(cardEl, {
-              width: targetCardW,
-              height: 0,
-              opacity: 0.92,
-              y: 0,
-              scale: 1
-            })
-            tl.to(
-              cardEl,
-              {
-                height: targetCardH,
-                opacity: 1,
-                y: 0,
-                scale: 1,
-                duration: cardDur,
-                ease: expandEase,
-                clearProps: CLEAR_RESTING_LAYER_PROPS
-              },
-              cardDelay
-            )
-          } else {
-            // 收起中途被反向打断时，从卡片当前透明度/位移平滑回弹，严禁重置到隐藏态闪灰
-            const alreadyResting =
-              !cardEl.style.transform &&
-              !cardEl.style.filter &&
-              (cardEl.style.opacity === '' || cardEl.style.opacity === '1')
-            const splitMorph = rt.pageMorphActive && !expandToggled
-            const morphSpec = splitMorph
-              ? pageMorphSpec(cardEl.getBoundingClientRect().height ?? o.splitCardHeight, o.splitCardHeight)
-              : null
-            const resizeDur = morphSpec
-              ? morphSpec.duration
-              : o.pageSwitching
-                ? Math.max(0.16, o.motionPreset.shellResize.duration)
-                : cardDur
-            const resizeEase = morphSpec
-              ? morphSpec.ease
-              : o.pageSwitching
-                ? o.motionPreset.shellResize.ease
-                : expandEase
-            if (alreadyResting) {
-              tl.to(cardEl, { width: targetCardW, height: targetCardH, duration: resizeDur, ease: resizeEase }, 0)
-            } else {
-              tl.to(
-                cardEl,
-                {
-                  width: targetCardW,
-                  height: targetCardH,
-                  opacity: 1,
-                  y: 0,
-                  scale: 1,
-                  scaleX: 1,
-                  scaleY: 1,
-                  filter: 'blur(0px)',
-                  duration: resizeDur,
-                  ease: resizeEase,
-                  clearProps: CLEAR_RESTING_LAYER_PROPS
-                },
-                0
-              )
-            }
-          }
-        }
-      } else {
-        const cardCloseDur = Math.max(0.14, Math.min(0.18, (o.collapseMs / 1000) * 0.65))
-        const topCloseDur = Math.max(0.18, Math.min(0.24, (o.collapseMs / 1000) * 0.85))
-        if (cardEl && splitCardVisibleRef.current) {
-          // 同步收缩卡片真实高度而非仅把透明度归零，彻底杜绝 ::before 露出全高纯灰空壳
-          tl.to(
-            cardEl,
-            {
-              height: 0,
-              opacity: 0.78,
-              y: 0,
-              scale: 1,
-              scaleY: 1,
-              duration: cardCloseDur,
-              ease: 'power2.out',
-              onComplete: () => {
-                if (!optRef.current.expanded) {
-                  setSplitCardVisible(false)
-                }
-              }
-            },
-            0
-          )
-        }
-        tl.to(
-          topEl,
-          { width: targetTopW, height: targetTopH, duration: topCloseDur, ease: 'power3.out' },
-          0
-        )
-      }
-
-      rt.shellTween = tl
-      return
-    }
 
     const el = o.panelRef.current
     if (!el) return
@@ -1270,7 +1040,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     killShellTween,
     onShellAnimationComplete,
     scheduleShellTweenPlay,
-    setSplitCardVisible,
     syncRestingVisibilityForCurrentState
   ])
 
@@ -1408,8 +1177,22 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     ]
   )
 
-  // Drop-zone morph / geometryMoving -> queueGeometry
+  // Drop-zone morph / geometryMoving -> queueGeometry（退出投放舱时延迟淡入遥测文本，防回弹途中 GPU 被硬裁撞电池）
   useEffect(() => {
+    const wasDrop = rtRef.current.prevDropZoneActive
+    const nowDrop = Boolean(options.dropZoneMorphActive)
+    rtRef.current.prevDropZoneActive = nowDrop
+    if (wasDrop && !nowDrop && !optRef.current.motionReduced) {
+      const capText = optRef.current.capsuleTextElRef.current
+      if (capText) {
+        gsap.killTweensOf(capText)
+        gsap.fromTo(
+          capText,
+          { opacity: 0 },
+          { opacity: 1, duration: 0.16, delay: 0.15, ease: 'power2.out', clearProps: 'opacity' }
+        )
+      }
+    }
     queueGeometry()
   }, [options.dropZoneMorphActive, options.geometryMoving, queueGeometry])
 
@@ -1483,8 +1266,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     rt.geometryTimer = undefined
     o.clearDismissVisual()
     killShellTween()
-    rt.splitCardTween?.kill()
-    rt.splitCardTween = null
     rt.chromeTween?.kill()
     rt.chromeTween = null
     rt.contentTween?.kill()
@@ -1558,8 +1339,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     clearTimeout(rt.geometryTimer)
     rt.geometryTimer = undefined
     killShellTween()
-    rt.splitCardTween?.kill()
-    rt.splitCardTween = null
     o.setGeometryMoving(false)
     rt.geometryShrinking = false
     o.setClosingFromExpanded(false)
@@ -1627,7 +1406,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   // Shell dimensions / expanded -> runShellResize
   useEffect(() => {
     runShellResize()
-  }, [options.topShellWidth, options.topShellHeight, options.splitCardWidth, options.splitCardHeight, options.expanded, runShellResize])
+  }, [options.topShellWidth, options.topShellHeight, options.expanded, runShellResize])
 
   // Floating corner radius sync when resting
   useEffect(() => {
@@ -1660,7 +1439,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       ease: spec.ease,
       ...(hide ? {} : { clearProps: CLEAR_RESTING_LAYER_PROPS })
     })
-  }, [options.expanded, options.isNoticeStatus, options.isSplit, !!options.blockingApproval])
+  }, [options.expanded, options.isNoticeStatus, !!options.blockingApproval])
 
   // Expanded chrome / rail / content reveal & hide
   useEffect(() => {
@@ -1687,52 +1466,10 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         else gsap.set(ch, { opacity: 0, y: 0, scaleX: 0.99, scaleY: 0.99 })
       }
       if (co) {
-        if (open || o.isSplit) clearRestingLayerProps(co, 1)
+        if (open) clearRestingLayerProps(co, 1)
         else gsap.set(co, hidden)
       }
-      if (railEl) railEl.style.opacity = open || o.isSplit ? '' : '0'
-      return
-    }
-
-    if (o.isSplit) {
-      if (open) {
-        if (ch) {
-          rt.chromeTween = gsap.to(ch, {
-            opacity: 1,
-            y: 0,
-            scaleX: 1,
-            scaleY: 1,
-            duration: Math.max(0.001, Math.min(0.16, spec.duration)),
-            delay: 0,
-            ease: spec.ease,
-            clearProps: CLEAR_RESTING_LAYER_PROPS,
-            onComplete: () => {
-              rt.chromeTween = null
-            }
-          })
-        }
-        if (co) {
-          clearRestingLayerProps(co, 1)
-        }
-        if (railEl) {
-          railEl.style.opacity = ''
-          railEl.style.filter = ''
-        }
-      } else if (ch) {
-        // 与卡片收起同步淡出顶栏导航，避免收起尾段残影
-        rt.chromeTween = gsap.to(ch, {
-          opacity: 0,
-          y: 0,
-          scaleX: 0.99,
-          scaleY: 0.99,
-          duration: Math.max(0.1, Math.min(0.14, (o.collapseMs / 1000) * 0.5)),
-          delay: 0,
-          ease: 'power2.out',
-          onComplete: () => {
-            rt.chromeTween = null
-          }
-        })
-      }
+      if (railEl) railEl.style.opacity = open ? '' : '0'
       return
     }
 
@@ -1925,7 +1662,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       cancelExpandStaging()
       cancelPageMorph()
       killShellTween()
-      rt.splitCardTween?.kill()
       rt.capsuleTween?.kill()
       rt.chromeTween?.kill()
       rt.contentTween?.kill()
@@ -2009,7 +1745,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
   return useMemo(
     () => ({
-      splitCardVisible,
       dismissProxy: rtRef.current.dismissProxy,
       get dismissSession(): DismissDragSession | undefined {
         return rtRef.current.dismissSession
@@ -2065,7 +1800,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       runShellResize,
       sendGeometry,
       settleGeometry,
-      splitCardVisible,
       syncDismissTransform
     ]
   )

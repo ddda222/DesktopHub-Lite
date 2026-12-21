@@ -3,13 +3,14 @@
  *
  * 架构与约束：
  * - 整岛共享唯一一块 `pointer-events: none` 的透明 `<canvas>`（z-[14]），静息自动缩回 `1×1 + display: none`；
+ * - 仅服务 `floating` 与 `notch` 两种外壳形态（已彻底移除 split 双壳缝隙分支）；
  * - 全量接入 `NanoScheduler` P1–P6 优先级矩阵：
- *   - P6 `lifecycle.startupCoalesce`（`coalesceActive` 外部独占抢占，自动挂起 P1 与抢占低优）；
- *   - P5 `intake.dropGravity`（悬停捕获舱 + 松手坍缩封口 + 移开取消，正式走调度器）；
- *   - P4 `shell.morph`（展开/收起双向逆向接管 + 包络锁防收起裁切 + `ResizeObserver` 缓存实时壳体边界）；
- *   - P3 `nav.tabSweep` / `receipt.inPlaceWipe`（顶栏 `data-page` 精准尾迹 + 14° 斜切共线裁切 / 原位微晶刷写）；
- *   - P2 `notify.edgeLock`（边缘掠过 + 真实微图标坐标汇聚 + 平滑同源合并 + 零渐变余烬倒计时）；
- *   - P1 `agent.orbitStream`（共享连续相位低频轨道流 + 完成收束封光与 `done` 回执去重避让）；
+ *   - P6 `lifecycle.startupCoalesce`（`coalesceActive` 外部独占抢占）；
+ *   - P5 `intake.dropGravity`（拆分依赖，绝不因 `width`/`height` 变动秒杀坍缩封口动画）；
+ *   - P4 `shell.morph`（展开/收起双向逆向接管 + 动态六角蜂巢窄带）；
+ *   - P3 `nav.tabSweep` / `receipt.inPlaceWipe`（14° 斜刃共线裁切 / 原位波前揭幕）；
+ *   - P2 `notify.edgeLock`（rAF 等新 DOM 布局就绪后再精准测量真实目标图标，严禁盲打兜底）；
+ *   - P1 `agent.orbitStream`（共享连续相位双编队 + 暖琥珀等待态 + 安全顶脊完成收束）；
  * - 帧循环严格零 DOM 几何测量、零 React `setState`、零 IPC；预览结束严格还原用户开关态。
  */
 import { useEffect, useRef } from 'react'
@@ -46,13 +47,10 @@ export interface IslandParticleLayerProps {
   expanded: boolean
   tucked?: boolean
   directJump?: boolean
-  /** 画布覆盖的面板总宽高（split 展开态为顶壳 + 8px 缝隙 + 下层卡片总包络） */
+  /** 画布覆盖的面板总宽高 */
   width: number
   height: number
   topShellHeight: number
-  /** split 形态下顶壳与下层悬浮卡片的精确局部矩形 */
-  topShellRect: RectBox
-  cardShellRect?: RectBox
   cornerRadius: number
   /** 收起态内容安全框（严格跟随真实 CSS 内边距与 scale） */
   safeRect: RectBox
@@ -91,7 +89,6 @@ export interface IslandParticleLayerProps {
 }
 
 const VOLUME_THROTTLE_MS = 35
-const SPLIT_GAP_PX = 8
 
 type PreviewKind =
   | 'copy'
@@ -120,14 +117,12 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     width,
     height,
     topShellHeight,
-    topShellRect,
-    cardShellRect,
     cornerRadius,
     safeRect,
     activePage,
     paneDir,
     auxiliaryViewActive = false,
-    pageSwitchDurationMs = 170,
+    pageSwitchDurationMs = 250,
     getChromeEl,
     getPaneEl,
     getPanelEl,
@@ -155,12 +150,15 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const engineRef = useRef<ParticleEngine | null>(null)
+  const pendingRafMapRef = useRef<Map<string, number>>(new Map())
 
   const prevExpandedRef = useRef(expanded)
   const prevWidthRef = useRef(width)
   const prevHeightRef = useRef(height)
-  const prevTopRectRef = useRef<RectBox>(topShellRect)
-  const prevCardRectRef = useRef<RectBox | undefined>(cardShellRect)
+  const latestSizeRef = useRef({ width, height })
+  latestSizeRef.current.width = width
+  latestSizeRef.current.height = height
+
   const prevPageRef = useRef(activePage)
   const prevReceiptKeyRef = useRef<string | null>(null)
   const prevPulseKeyRef = useRef<string | null>(null)
@@ -183,6 +181,9 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
   const prevOrcaPhaseRef = useRef<AgentOrbitPhase>(orcaPhase)
   const suppressDoneReceiptUntilRef = useRef(0)
   const previewActiveRef = useRef(false)
+
+  const reducedMotionRef = useRef(reducedMotion)
+  reducedMotionRef.current = reducedMotion
 
   const effectiveEnabled = enabled && !reducedMotion && !tucked && windowVisible && !coalesceActive
   const effectiveEnabledRef = useRef(effectiveEnabled)
@@ -231,42 +232,34 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
   emberStateRef.current.safeRect = safeRect
   emberStateRef.current.topShellHeight = topShellHeight
 
-  const buildContourSpec = (): NanoContourSpec => {
-    const isSplit = shape === 'split'
-    const mainRect = isSplit
-      ? {
-          x: topShellRect.left,
-          y: topShellRect.top,
-          w: Math.max(24, topShellRect.width),
-          h: Math.max(18, topShellRect.height),
-          cornerRadius,
-        }
-      : {
-          x: 0,
-          y: 0,
-          w: Math.max(24, width),
-          h: Math.max(18, height),
-          cornerRadius,
-        }
-    return {
-      shape,
-      anchor,
-      expandRatio: expanded ? 1 : 0,
-      rect: mainRect,
-      cardRect:
-        isSplit && cardShellRect && cardShellRect.height >= 16
-          ? {
-              x: cardShellRect.left,
-              y: cardShellRect.top,
-              w: Math.max(24, cardShellRect.width),
-              h: cardShellRect.height,
-              cornerRadius: Math.min(18, cornerRadius),
-            }
-          : undefined,
+  const buildContourSpec = (): NanoContourSpec => ({
+    shape: shape === 'notch' ? 'notch' : 'floating',
+    anchor,
+    expandRatio: expanded ? 1 : 0,
+    rect: {
+      x: 0,
+      y: 0,
+      w: Math.max(24, width),
+      h: Math.max(18, height),
+      cornerRadius,
+    },
+  })
+
+  /** 安排下一帧测量回调（按 key 自动去重，卸载时统一取消）。 */
+  const scheduleNextFrame = (key: string, fn: () => void) => {
+    const map = pendingRafMapRef.current
+    const prevId = map.get(key)
+    if (prevId !== undefined) {
+      window.cancelAnimationFrame(prevId)
     }
+    const id = window.requestAnimationFrame(() => {
+      map.delete(key)
+      fn()
+    })
+    map.set(key, id)
   }
 
-  /** 一次性测量元素相对面板的局部矩形（仅在事件触发瞬间调用，帧循环绝不调用）。 */
+  /** 一次性测量元素相对面板的局部矩形（仅在事件触发后 rAF 内调用，帧循环绝不调用）。 */
   const measureLocalRect = (selector: string): RectBox | undefined => {
     const panelEl = getPanelEl?.()
     if (!panelEl) return undefined
@@ -283,7 +276,7 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     }
   }
 
-  /** 按通知来源一次性解析目标微图标中心坐标（禁用硬编码盲猜）。 */
+  /** 按通知来源解析真实目标微图标中心坐标（无真实 DOM 元素时返回空对象，禁止盲打兜底）。 */
   const resolveNotifyTargetCenter = (
     source: 'wechat' | 'mail' | 'orca' | 'notice' | 'system' | 'prompt',
     isExpanded: boolean
@@ -292,15 +285,24 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     if (isExpanded) {
       rect = measureLocalRect('.d-item[data-page="notifications"]')
     } else if (source === 'wechat') {
-      rect = measureLocalRect('.living-inline-wechat-btn') ?? measureLocalRect('.capsule-pulse-icon')
+      rect =
+        measureLocalRect('.capsule-wechat-pulse-glyph') ??
+        measureLocalRect('.living-inline-wechat-btn') ??
+        measureLocalRect('.capsule-pulse-icon')
     } else if (source === 'mail') {
-      rect = measureLocalRect('.living-inline-mail-btn') ?? measureLocalRect('.capsule-pulse-icon')
+      rect =
+        measureLocalRect('.capsule-pulse-icon[data-pulse-icon="mail"]') ??
+        measureLocalRect('.living-inline-mail-btn') ??
+        measureLocalRect('.capsule-pulse-icon')
     } else if (source === 'orca') {
-      rect = measureLocalRect('.living-inline-orca-btn') ?? measureLocalRect('.capsule-pulse-icon')
+      rect =
+        measureLocalRect('.capsule-pulse-icon[data-pulse-icon="orca"]') ??
+        measureLocalRect('.living-inline-orca-btn') ??
+        measureLocalRect('.capsule-pulse-icon')
     } else if (source === 'prompt') {
       rect = measureLocalRect('.capsule-prompt-dot') ?? measureLocalRect('.living-inline-orca-btn')
     } else {
-      rect = measureLocalRect('.capsule-pulse-icon') ?? measureLocalRect('.capsule-zone-right')
+      rect = measureLocalRect('.capsule-pulse-icon')
     }
     if (!rect) return {}
     return {
@@ -361,10 +363,16 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
 
       if (kind === 'copy') {
         emitRegisteredParticle(ctx, 'intake.copySuction', { preview: '#dfe2e8' })
-        scheduleRestore(320)
+        scheduleRestore(340)
       } else if (kind === 'ocr') {
-        emitRegisteredParticle(ctx, 'receipt.inPlaceWipe', { kind: 'ocr', safeRect: ctx.safeRect })
-        scheduleRestore(320)
+        const btn = measureLocalRect('.capsule-ocr-btn') ?? measureLocalRect('.capsule-ocr-actions')
+        emitRegisteredParticle(ctx, 'receipt.inPlaceWipe', {
+          kind: 'ocr',
+          safeRect: ctx.safeRect,
+          focusX: btn ? btn.left + btn.width * 0.5 : undefined,
+          focusY: btn ? btn.top + btn.height * 0.5 : undefined,
+        })
+        scheduleRestore(340)
       } else if (kind === 'drop') {
         const st = {
           receiving: true,
@@ -385,22 +393,35 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
               bounds: st.bounds,
               frameRadius: st.frameRadius,
             })
-            scheduleRestore(420)
+            scheduleRestore(440)
           }, 1100)
         )
       } else if (kind === 'notify') {
+        const target = resolveNotifyTargetCenter('wechat', expanded)
         emitRegisteredParticle(ctx, 'notify.edgeLock', {
           source: 'wechat',
           tone: 'success',
+          targetX: target.targetX,
+          targetY: target.targetY,
           mergeKey: 'preview:notify',
         })
         scheduleRestore(650)
       } else if (kind === 'code') {
-        emitRegisteredParticle(ctx, 'notify.codeFocus', { phase: 'arrive' })
+        const btn = measureLocalRect('.capsule-mail-code-btn')
+        emitRegisteredParticle(ctx, 'notify.codeFocus', {
+          phase: 'arrive',
+          focusX: btn ? btn.left + btn.width * 0.5 : undefined,
+          focusY: btn ? btn.top + btn.height * 0.5 : undefined,
+        })
         previewTimers.push(
           window.setTimeout(() => {
-            emitRegisteredParticle(eng.getEmitContext(), 'notify.codeFocus', { phase: 'copy' })
-            scheduleRestore(360)
+            const copyBtn = measureLocalRect('.capsule-mail-code-btn')
+            emitRegisteredParticle(eng.getEmitContext(), 'notify.codeFocus', {
+              phase: 'copy',
+              focusX: copyBtn ? copyBtn.left + copyBtn.width * 0.5 : undefined,
+              focusY: copyBtn ? copyBtn.top + copyBtn.height * 0.5 : undefined,
+            })
+            scheduleRestore(380)
           }, 420)
         )
       } else if (kind === 'volume') {
@@ -420,7 +441,7 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
         scheduleRestore(steps.length * 75 + 320)
       } else if (kind === 'route') {
         emitRegisteredParticle(ctx, 'flow.edgeSweep', { color: 'accent', direction: 'ltr' })
-        scheduleRestore(320)
+        scheduleRestore(340)
       } else if (kind === 'shell') {
         const collapsedH = Math.min(36, ctx.height)
         const targetH = Math.max(collapsedH + 120, ctx.height)
@@ -444,8 +465,8 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
               targetRect: { left: 0, top: 0, width: ctx.width, height: collapsedH },
               cornerRadius: ctx.cornerRadius,
             })
-            scheduleRestore(360)
-          }, 520)
+            scheduleRestore(380)
+          }, 560)
         )
       } else if (kind === 'tab') {
         const w = Math.max(120, ctx.width - 24)
@@ -455,16 +476,21 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
           fromTabRect: { left: 16, top: 8, width: 32, height: 24 },
           toTabRect: { left: Math.min(w - 36, 128), top: 8, width: 32, height: 24 },
           paneRect: { left: 12, top: 40, width: w, height: h },
-          durationMs: 170,
+          durationMs: 250,
         })
-        scheduleRestore(320)
+        scheduleRestore(360)
       } else if (kind === 'agent') {
         emitRegisteredParticle(ctx, 'agent.orbitStream', { phase: 'working' })
         previewTimers.push(
           window.setTimeout(() => {
             eng.cancelChannel('agent.orbitStream')
-            emitRegisteredParticle(eng.getEmitContext(), 'agent.orbitStream', { phase: 'complete' })
-            scheduleRestore(500)
+            const botRect = measureLocalRect('.living-inline-orca-btn')
+            emitRegisteredParticle(eng.getEmitContext(), 'agent.orbitStream', {
+              phase: 'complete',
+              targetX: botRect ? botRect.left + botRect.width * 0.5 : undefined,
+              targetY: botRect ? botRect.top + botRect.height * 0.5 : undefined,
+            })
+            scheduleRestore(520)
           }, 1800)
         )
       }
@@ -475,6 +501,10 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
 
     return () => {
       mounted = false
+      for (const id of pendingRafMapRef.current.values()) {
+        window.cancelAnimationFrame(id)
+      }
+      pendingRafMapRef.current.clear()
       clearPreview(false)
       unlistenPreview?.()
       unsub()
@@ -485,7 +515,7 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 2. 通过 ResizeObserver 缓存实时壳体矩形（仅在展开/收起或形态变化时挂载，帧内 0 DOM 读取）
+  // 2. 通过 ResizeObserver 缓存实时壳体矩形（帧内 0 DOM 读取）
   useEffect(() => {
     const panelEl = getPanelEl?.()
     if (!panelEl || typeof ResizeObserver === 'undefined') return
@@ -519,7 +549,7 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     return () => ro.disconnect()
   }, [getPanelEl, getTopShellEl, getCardShellEl, shape, expanded])
 
-  // 3. P6 开机 / 预览纳米聚合独占抢占（自动挂起 P1，完成后平滑 120ms 恢复）
+  // 3. P6 开机 / 预览纳米聚合独占抢占
   useEffect(() => {
     const engine = engineRef.current
     if (!engine) return
@@ -554,14 +584,6 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     width,
     height,
     topShellHeight,
-    topShellRect.left,
-    topShellRect.top,
-    topShellRect.width,
-    topShellRect.height,
-    cardShellRect?.left,
-    cardShellRect?.top,
-    cardShellRect?.width,
-    cardShellRect?.height,
     cornerRadius,
     safeRect.left,
     safeRect.top,
@@ -569,47 +591,28 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     safeRect.height,
   ])
 
-  // 5. 场景 1：监听展开 / 收起触发双向纳米甲片延展与退甲收束（锁包络防收起截断）
+  // 5. 场景 1：监听展开 / 收起触发双向真六角蜂巢延展与退甲收束
   useEffect(() => {
     const wasExpanded = prevExpandedRef.current
     const prevW = prevWidthRef.current
     const prevH = prevHeightRef.current
-    const prevTopRect = prevTopRectRef.current
-    const prevCardRect = prevCardRectRef.current
     prevExpandedRef.current = expanded
     prevWidthRef.current = width
     prevHeightRef.current = height
-    prevTopRectRef.current = topShellRect
-    prevCardRectRef.current = cardShellRect
 
     const engine = engineRef.current
     if (!engine || !effectiveEnabled || wasExpanded === expanded || dropZoneMorphActive) return
 
-    // 锁定最大包络，确保收起瞬间 React 把 height 缩回 36px 时退甲动画不被裁切！
     const envW = Math.max(prevW, width)
     const envH = Math.max(prevH, height)
     engine.lockEnvelope(envW, envH)
 
-    const activeCardRect = expanded ? cardShellRect : prevCardRect
-    const activeTopRect = expanded ? topShellRect : prevTopRect
-    const cardTopFallback = topShellRect.top + topShellRect.height + SPLIT_GAP_PX
-    const cardHFallback = Math.max(0, envH - cardTopFallback)
-    const splitCardBox =
-      shape === 'split'
-        ? activeCardRect ??
-          (cardHFallback >= 16
-            ? { left: 0, top: cardTopFallback, width: envW, height: cardHFallback }
-            : undefined)
-        : undefined
-
     emitRegisteredParticle(engine.getEmitContext(), 'shell.morph', {
       mode: expanded ? 'expand' : 'collapse',
-      shape,
+      shape: shape === 'notch' ? 'notch' : 'floating',
       anchor,
       startRect: { left: 0, top: 0, width: Math.max(24, prevW), height: Math.max(20, prevH) },
       targetRect: { left: 0, top: 0, width: Math.max(24, width), height: Math.max(20, height) },
-      topShellRect: shape === 'split' ? activeTopRect : undefined,
-      cardRect: splitCardBox,
       cornerRadius,
       directJump,
       getLiveStageRect: () => liveStageRef.current,
@@ -622,13 +625,11 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     anchor,
     width,
     height,
-    topShellRect,
-    cardShellRect,
     cornerRadius,
     directJump,
   ])
 
-  // 6. 场景 2：监听顶栏 9 分类切换触发微晶扫掠重组（精确匹配 data-page={section.value}）
+  // 6. 场景 2：监听顶栏 9 分类切换触发 14° 斜向真六角蜂巢波前
   useEffect(() => {
     const prevPage = prevPageRef.current
     prevPageRef.current = activePage
@@ -661,7 +662,6 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
           if (key === activePage) toTabRect = local
         }
       }
-      // 兜底匹配当前 `.d-item.selected`
       if (!toTabRect) {
         const activeBtn = chromeEl.querySelector<HTMLElement>('.d-item.selected')
         if (activeBtn) {
@@ -680,7 +680,7 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
 
     let paneRect: RectBox = {
       left: 8,
-      top: Math.max(36, topShellHeight + (shape === 'split' ? SPLIT_GAP_PX : 0)),
+      top: Math.max(36, topShellHeight),
       width: Math.max(40, width - 16),
       height: Math.max(40, height - topShellHeight - 16),
     }
@@ -702,7 +702,7 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
       toTabRect,
       paneRect,
       paneEl,
-      durationMs: pageSwitchDurationMs,
+      durationMs: Math.max(240, pageSwitchDurationMs),
     })
   }, [
     activePage,
@@ -714,13 +714,12 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     getChromeEl,
     getPaneEl,
     getPanelEl,
-    shape,
     topShellHeight,
     width,
     height,
   ])
 
-  // 7. 场景 4：监听瞬态微回执（复制 / 分流 / 完成 / 外设原位刷写；避让智能体完成收束封光）
+  // 7. 场景 4：监听瞬态微回执（rAF 等新回执 DOM 挂载后传入 receiptEl 与音量轨道真实位置）
   useEffect(() => {
     const engine = engineRef.current
     if (!engine || !effectiveEnabled) {
@@ -735,23 +734,34 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     if (livingReceipt.key === prevReceiptKeyRef.current) return
     prevReceiptKeyRef.current = livingReceipt.key
 
-    const ctx = engine.getEmitContext()
-    if (livingReceipt.kind === 'copy') {
-      emitRegisteredParticle(ctx, 'intake.copySuction', { preview: livingReceipt.preview })
-    } else if (livingReceipt.kind === 'route') {
-      emitRegisteredParticle(ctx, 'flow.edgeSweep', { color: 'accent', direction: 'ltr' })
-    } else if (livingReceipt.kind === 'done') {
-      // 智能体 busy->idle 已在 450ms 内播放专属完成收束封光，跳过重复刷写防止撞车秒杀
-      if (performance.now() < suppressDoneReceiptUntilRef.current) return
-      emitRegisteredParticle(ctx, 'receipt.inPlaceWipe', { kind: 'done', safeRect })
-    } else if (livingReceipt.kind === 'peripheral') {
-      emitRegisteredParticle(ctx, 'receipt.inPlaceWipe', { kind: 'peripheral', safeRect })
-    } else if (livingReceipt.kind === 'volume') {
-      volumeTrackRectRef.current = measureLocalRect('.living-vol-track')
+    const kind = livingReceipt.kind
+    const preview = livingReceipt.kind === 'copy' ? livingReceipt.preview : undefined
+    if (kind === 'copy') {
+      emitRegisteredParticle(engine.getEmitContext(), 'intake.copySuction', { preview })
+    } else if (kind === 'route') {
+      emitRegisteredParticle(engine.getEmitContext(), 'flow.edgeSweep', { color: 'accent', direction: 'ltr' })
+    } else if (kind === 'done' || kind === 'peripheral') {
+      if (kind === 'done' && performance.now() < suppressDoneReceiptUntilRef.current) return
+      scheduleNextFrame('receipt-wipe', () => {
+        const eng = engineRef.current
+        if (!eng || !effectiveEnabledRef.current) return
+        const receiptEl = getPanelEl?.()?.querySelector<HTMLElement>('.capsule-receipt-layer') ?? null
+        emitRegisteredParticle(eng.getEmitContext(), 'receipt.inPlaceWipe', {
+          kind,
+          safeRect,
+          receiptEl,
+        })
+      })
+    } else if (kind === 'volume') {
+      scheduleNextFrame('volume-track', () => {
+        if (!effectiveEnabledRef.current) return
+        volumeTrackRectRef.current = measureLocalRect('.living-vol-track')
+      })
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveEnabled, livingReceipt, safeRect])
 
-  // 8. 场景 4：监听快捷 OCR 与验证码直拷上升沿（精准对齐按钮 DOM 中心）
+  // 8. 场景 4：监听快捷 OCR 与验证码直拷上升沿（rAF 等新按钮挂载后精确测量真实中心）
   useEffect(() => {
     const engine = engineRef.current
     const wasOcr = prevQuickOcrRef.current
@@ -762,33 +772,45 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     prevCopyingCodeRef.current = copyingQuickCode
 
     if (!engine || !effectiveEnabled || expanded) return
-    const ctx = engine.getEmitContext()
     if (showQuickOcr && !wasOcr) {
-      const btn = measureLocalRect('.capsule-ocr-btn') ?? measureLocalRect('.capsule-ocr-actions')
-      emitRegisteredParticle(ctx, 'receipt.inPlaceWipe', {
-        kind: 'ocr',
-        safeRect,
-        focusX: btn ? btn.left + btn.width * 0.5 : undefined,
-        focusY: btn ? btn.top + btn.height * 0.5 : undefined,
+      scheduleNextFrame('quick-focus', () => {
+        const eng = engineRef.current
+        if (!eng || !effectiveEnabledRef.current) return
+        const btn = measureLocalRect('.capsule-ocr-btn') ?? measureLocalRect('.capsule-ocr-actions')
+        emitRegisteredParticle(eng.getEmitContext(), 'receipt.inPlaceWipe', {
+          kind: 'ocr',
+          safeRect,
+          focusX: btn ? btn.left + btn.width * 0.5 : undefined,
+          focusY: btn ? btn.top + btn.height * 0.5 : undefined,
+        })
       })
     } else if (showQuickCode && !wasShowing) {
-      const btn = measureLocalRect('.capsule-mail-code-btn')
-      emitRegisteredParticle(ctx, 'notify.codeFocus', {
-        phase: 'arrive',
-        focusX: btn ? btn.left + btn.width * 0.5 : undefined,
-        focusY: btn ? btn.top + btn.height * 0.5 : undefined,
+      scheduleNextFrame('quick-focus', () => {
+        const eng = engineRef.current
+        if (!eng || !effectiveEnabledRef.current) return
+        const btn = measureLocalRect('.capsule-mail-code-btn')
+        emitRegisteredParticle(eng.getEmitContext(), 'notify.codeFocus', {
+          phase: 'arrive',
+          focusX: btn ? btn.left + btn.width * 0.5 : undefined,
+          focusY: btn ? btn.top + btn.height * 0.5 : undefined,
+        })
       })
     } else if (copyingQuickCode && !wasCopying) {
-      const btn = measureLocalRect('.capsule-mail-code-btn')
-      emitRegisteredParticle(ctx, 'notify.codeFocus', {
-        phase: 'copy',
-        focusX: btn ? btn.left + btn.width * 0.5 : undefined,
-        focusY: btn ? btn.top + btn.height * 0.5 : undefined,
+      scheduleNextFrame('quick-focus', () => {
+        const eng = engineRef.current
+        if (!eng || !effectiveEnabledRef.current) return
+        const btn = measureLocalRect('.capsule-mail-code-btn')
+        emitRegisteredParticle(eng.getEmitContext(), 'notify.codeFocus', {
+          phase: 'copy',
+          focusX: btn ? btn.left + btn.width * 0.5 : undefined,
+          focusY: btn ? btn.top + btn.height * 0.5 : undefined,
+        })
       })
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveEnabled, expanded, showQuickOcr, showQuickCode, copyingQuickCode, safeRect])
 
-  // 9. 场景 4：监听音量调节与静音变化（35ms 节流发射，精准消费 `.living-vol-track`）
+  // 9. 场景 4：监听音量调节与静音变化（35ms 节流，锚定 `.living-vol-track`）
   useEffect(() => {
     const engine = engineRef.current
     const activeVolume = livingReceipt?.kind === 'volume' || volumeDragging
@@ -815,9 +837,10 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
       muted: audioMuted,
       trackRect: volumeTrackRectRef.current,
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveEnabled, livingReceipt, volumeDragging, volumeFillPercent, audioMuted])
 
-  // 10. 场景 5：监听通知脉冲 + 严格约束于 safeRect 的零渐变余烬倒计时
+  // 10. 场景 5：监听通知脉冲 + 带深石墨暗衬层的零渐变余烬倒计时（rAF 后精准测量真实目标）
   useEffect(() => {
     const engine = engineRef.current
     if (!engine) return
@@ -846,19 +869,26 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     const pulseSig = `${activePulseBanner.id}:${activePulseBanner.updatedAt}`
     if (pulseSig !== prevPulseKeyRef.current) {
       prevPulseKeyRef.current = pulseSig
-      const target = resolveNotifyTargetCenter(activePulseBanner.source, expanded)
-      emitRegisteredParticle(engine.getEmitContext(), 'notify.edgeLock', {
-        source: activePulseBanner.source,
-        tone: activePulseBanner.tone,
-        expanded,
-        targetX: target.targetX,
-        targetY: target.targetY,
-        mergeKey: `pulse:${activePulseBanner.source}`,
+      const source = activePulseBanner.source
+      const tone = activePulseBanner.tone
+      scheduleNextFrame('pulse-notify', () => {
+        const eng = engineRef.current
+        if (!eng || !effectiveEnabledRef.current) return
+        const target = resolveNotifyTargetCenter(source, expanded)
+        emitRegisteredParticle(eng.getEmitContext(), 'notify.edgeLock', {
+          source,
+          tone,
+          expanded,
+          targetX: target.targetX,
+          targetY: target.targetY,
+          mergeKey: `pulse:${source}`,
+        })
       })
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveEnabled, activePulseBanner, expanded, theme, safeRect, topShellHeight])
 
-  // 11. 场景 5：监听普通新邮件、微信待关注、Windows 系统通知与智能体待答上升沿
+  // 11. 场景 5：监听普通新邮件、微信待关注、Windows 系统通知与智能体待答上升沿（rAF 后测量）
   useEffect(() => {
     const prevMailCount = prevMailCountRef.current
     const prevMailAttn = prevMailAttnRef.current
@@ -874,48 +904,39 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
 
     const engine = engineRef.current
     if (!engine || !effectiveEnabled) return
-    const ctx = engine.getEmitContext()
 
+    let emitSource: 'prompt' | 'wechat' | 'mail' | 'system' | null = null
+    let emitTone: 'warning' | 'success' | 'accent' = 'accent'
     if (pendingPromptCount > prevPromptCount) {
-      const target = resolveNotifyTargetCenter('prompt', expanded)
-      emitRegisteredParticle(ctx, 'notify.edgeLock', {
-        source: 'prompt',
-        tone: 'warning',
-        expanded,
-        ...target,
-        mergeKey: 'notify:prompt',
-      })
+      emitSource = 'prompt'
+      emitTone = 'warning'
     } else if (showInlineWechatAttention && !prevWechatAttn) {
-      const target = resolveNotifyTargetCenter('wechat', expanded)
-      emitRegisteredParticle(ctx, 'notify.edgeLock', {
-        source: 'wechat',
-        tone: 'success',
-        expanded,
-        ...target,
-        mergeKey: 'notify:wechat',
-      })
-    } else if (
-      ordinaryMailCount > prevMailCount ||
-      (showInlineMailAttention && !prevMailAttn)
-    ) {
-      const target = resolveNotifyTargetCenter('mail', expanded)
-      emitRegisteredParticle(ctx, 'notify.edgeLock', {
-        source: 'mail',
-        tone: 'accent',
-        expanded,
-        ...target,
-        mergeKey: 'notify:mail',
-      })
+      emitSource = 'wechat'
+      emitTone = 'success'
+    } else if (ordinaryMailCount > prevMailCount || (showInlineMailAttention && !prevMailAttn)) {
+      emitSource = 'mail'
+      emitTone = 'accent'
     } else if (sysNotifToastSeq > prevSysSeq) {
-      const target = resolveNotifyTargetCenter('system', expanded)
-      emitRegisteredParticle(ctx, 'notify.edgeLock', {
-        source: 'system',
-        tone: 'accent',
+      emitSource = 'system'
+      emitTone = 'accent'
+    }
+    if (!emitSource) return
+
+    const src = emitSource
+    const tone = emitTone
+    scheduleNextFrame('edge-notify', () => {
+      const eng = engineRef.current
+      if (!eng || !effectiveEnabledRef.current) return
+      const target = resolveNotifyTargetCenter(src, expanded)
+      emitRegisteredParticle(eng.getEmitContext(), 'notify.edgeLock', {
+        source: src,
+        tone,
         expanded,
         ...target,
-        mergeKey: 'notify:system',
+        mergeKey: `notify:${src}`,
       })
-    }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     effectiveEnabled,
     expanded,
@@ -926,14 +947,15 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     pendingPromptCount,
   ])
 
-  // 12. 场景 3：监听文件拖放纳米捕获舱（正式走 P5 调度器 + 锁包络防坍缩压扁）
+  // 12A. 场景 3：拖放悬停与松手坍缩（依赖严格限定 [dropZoneMorphActive, getPanelEl]，绝不因宽高回弹秒杀坍缩封口）
   useEffect(() => {
     const engine = engineRef.current
     const wasDropActive = prevDropActiveRef.current
     prevDropActiveRef.current = dropZoneMorphActive
 
     if (!engine) return
-    if (effectiveEnabled && dropZoneMorphActive) {
+    if (dropZoneMorphActive) {
+      if (!effectiveEnabledRef.current || reducedMotionRef.current) return
       emitRegisteredParticle(engine.getEmitContext(), 'intake.dropGravity', {
         mode: 'hover',
         receiving: dropStateRef.current.receiving,
@@ -957,28 +979,37 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
       return () => {
         hostEl.removeEventListener('pointermove', onMove)
       }
-    } else {
-      if (effectiveEnabled && wasDropActive && !dropZoneMorphActive) {
-        const cachedBounds = lastValidDropRectRef.current ?? dropStateRef.current.bounds
-        const cachedRadius = lastValidDropRadiusRef.current
-        const envW = Math.max(width, cachedBounds ? cachedBounds.left + cachedBounds.width + 12 : width)
-        const envH = Math.max(height, cachedBounds ? cachedBounds.top + cachedBounds.height + 12 : height)
-        engine.lockEnvelope(envW, envH)
-        const mode = wasReceivingFilesRef.current ? 'drop' : 'leave'
-        wasReceivingFilesRef.current = false
-        emitRegisteredParticle(engine.getEmitContext(), 'intake.dropGravity', {
-          mode,
-          bounds: cachedBounds,
-          frameRadius: cachedRadius,
-        })
-      } else {
-        engine.cancelChannel('intake.dropGravity')
-        wasReceivingFilesRef.current = false
-      }
     }
-  }, [effectiveEnabled, dropZoneMorphActive, getPanelEl, width, height])
 
-  // 13. 场景 6：监听智能体后台运行低频轨道充能流 + busy -> idle 完成收束封光（避让 done 撞车）
+    if (wasDropActive && effectiveEnabledRef.current && !reducedMotionRef.current) {
+      const cachedBounds = lastValidDropRectRef.current ?? dropStateRef.current.bounds
+      const cachedRadius = lastValidDropRadiusRef.current
+      const curW = latestSizeRef.current.width
+      const curH = latestSizeRef.current.height
+      const envW = Math.max(curW, cachedBounds ? cachedBounds.left + cachedBounds.width + 12 : curW)
+      const envH = Math.max(curH, cachedBounds ? cachedBounds.top + cachedBounds.height + 12 : curH)
+      engine.lockEnvelope(envW, envH)
+      const mode = wasReceivingFilesRef.current ? 'drop' : 'leave'
+      wasReceivingFilesRef.current = false
+      emitRegisteredParticle(engine.getEmitContext(), 'intake.dropGravity', {
+        mode,
+        bounds: cachedBounds,
+        frameRadius: cachedRadius,
+      })
+    }
+  }, [dropZoneMorphActive, getPanelEl])
+
+  // 12B. 仅在微粒总开关关闭或开启减弱动效时取消拖放通道
+  useEffect(() => {
+    const engine = engineRef.current
+    if (!engine) return
+    if (!effectiveEnabled || reducedMotion) {
+      engine.cancelChannel('intake.dropGravity')
+      wasReceivingFilesRef.current = false
+    }
+  }, [effectiveEnabled, reducedMotion])
+
+  // 13. 场景 6：监听智能体后台运行低频贴边轨道充能流 + busy -> idle 收束封光
   useEffect(() => {
     const prevPhase = prevOrcaPhaseRef.current
     prevOrcaPhaseRef.current = orcaPhase
@@ -1007,6 +1038,7 @@ export function IslandParticleLayer(props: IslandParticleLayerProps) {
     } else {
       engine.cancelChannel('agent.orbitStream')
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveEnabled, expanded, orcaPhase])
 
   return (

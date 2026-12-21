@@ -1,25 +1,22 @@
 /**
- * 场景 1：`shell.morph` —— 展开 / 收起灵动岛「纳米甲片延展 / 退甲收束」。
+ * 场景 1：`shell.morph` —— 展开 / 收起灵动岛「真六角蜂巢窄带延展 / 退甲收束」。
  *
  * 视觉与物理特性：
+ * - 仅服务 `floating` 与 `notch` 两种形态（已彻底移除 split 双壳缝隙逻辑）；
  * - 统一双向展开进度模型 `expandP ∈ [0, 1]`（0 = 收起态，1 = 展开态）：
- *   - 正常展开：0 → 1（280ms，直跳展开 220ms）；
- *   - 正常收起：1 → 0（220ms）；
- *   - 中途逆向接管（展开中移出收起 / 收起中再移入展开）：严格从上一轮真实 `expandP` 反向推进，
- *     时长按 `max(120, round(delta * baseDurationMs))` 等比缩放，绝不跳帧到 1.0 或 0.0；
- * - 甲片波前走通透金属薄层镀层（`fillOpacityScale: 0.34`、`bevelOpacityScale: 1.0`），绝不糊遮文字；
- * - 优先读取 `getLiveStageRect()`（ResizeObserver 缓存）实时跟随变形中壳体边界；
- * - `floating` / `notch`（贴顶排除 `y = 0`）/ `split`（母舰顶壳 + `8px` 透明缝隙 + 下层悬浮卡片独立延展与封边；
- *   8px 缝隙内严格 0 甲片、0 白条，微粒以 `alphaMultiplier = 0.20` 轻盈穿行）；
- * - 预烘焙 `NanoBakedContour` 供 `drawEdgeSealGlint` 复用，帧循环严格零 `Path2D` 创建与零堆分配。
+ *   - 正常展开：0 → 1（380ms，直跳展开 280ms）；
+ *   - 正常收起：1 → 0（300ms）；
+ *   - 中途逆向接管（展开中反向收起 / 收起中再次展开）：严格从上一轮真实 `expandP` 反向推进，
+ *     并继承上一帧活跃微粒坐标 `carryPositions` 平滑反抽回吸，绝不骤灭或跳帧；
+ * - 使用高性能动态窄带正六边形蜂巢波前（13px 单元、46px 窄带、单帧 <= 148 片、零分配）；
+ * - 废除劈穿顶栏导航的竖直硬白直线，改以 3 颗锐利 14px 十字星芒火花沿波前弧线游走；
+ * - 尾段 `0.78..1.0` 使用连续流畅的 `drawEdgeSealGlint` 双道银光封边。
  */
 import {
   bakeNanoContour,
-  buildPlateGrid,
   clamp01,
-  createPlateGridBuffers,
+  drawDynamicHexWavefront,
   drawEdgeSealGlint,
-  drawPlateWavefront,
   easeInOutCubic,
   easeOutCubic,
   getNanoSpriteAtlas,
@@ -35,7 +32,11 @@ import type { ParticleEffectDefinition, RectBox, ShellMorphPayload } from '../..
 
 const EXPAND_PARTICLES = 64
 const COLLAPSE_PARTICLES = 48
-const MAX_MORPH_PLATES = 112
+const MAX_ACTIVE_HEX_PLATES = 148
+
+// 模块级预分配坐标继承缓冲，供展开/收起中途反向接管时零分配接续微粒实时位置
+const carryPositions = new Float32Array(EXPAND_PARTICLES * 2)
+let carryCount = 0
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t
@@ -50,15 +51,13 @@ export const shellMorphEffect: ParticleEffectDefinition<'shell.morph'> = {
     if (width <= 4 || height <= 4) return
 
     const isExpand = payload.mode === 'expand'
-    const baseDurationMs = isExpand ? (payload.directJump ? 220 : 280) : 220
+    const baseDurationMs = isExpand ? (payload.directJump ? 280 : 380) : 300
     const anchor = payload.anchor ?? 'center'
-    const isSplit = payload.shape === 'split' && Boolean(payload.cardRect)
+    const shape = payload.shape === 'notch' ? 'notch' : 'floating'
 
-    // 统一确定收起态 / 展开态参考框，避免逆向接管时参考系翻转
+    // 统一确定收起态 / 展开态参考框，确保逆向接管时参考系不变
     const collapsedRef: RectBox = isExpand ? payload.startRect : payload.targetRect
     const expandedRef: RectBox = isExpand ? payload.targetRect : payload.startRect
-    const topShellRef: RectBox = payload.topShellRect ?? expandedRef
-    const cardRef: RectBox | undefined = payload.cardRect
 
     const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1
     const atlas = getNanoSpriteAtlas(theme, dpr)
@@ -68,25 +67,25 @@ export const shellMorphEffect: ParticleEffectDefinition<'shell.morph'> = {
     const toExpandP = isExpand ? 1 : 0
     let durationMs =
       payload.fromProgress !== undefined
-        ? Math.max(120, Math.round(Math.abs(toExpandP - fromExpandP) * baseDurationMs))
+        ? Math.max(150, Math.round(Math.abs(toExpandP - fromExpandP) * baseDurationMs))
         : baseDurationMs
     let currentExpandP = fromExpandP
 
-    // 预烘焙主壳体（展开/收起/顶壳）与分体卡片轮廓，帧内严格零 Path2D 分配
+    // 预烘焙主壳体轮廓（帧内严格零 Path2D 分配）
     const mainSpec: NanoContourSpec = {
-      shape: payload.shape,
+      shape,
       anchor,
       expandRatio: isExpand ? 1 : 0,
       rect: {
-        x: (isSplit ? topShellRef : expandedRef).left,
-        y: (isSplit ? topShellRef : expandedRef).top,
-        w: Math.max(16, (isSplit ? topShellRef : expandedRef).width),
-        h: Math.max(16, (isSplit ? topShellRef : expandedRef).height),
+        x: expandedRef.left,
+        y: expandedRef.top,
+        w: Math.max(16, expandedRef.width),
+        h: Math.max(16, expandedRef.height),
         cornerRadius: payload.cornerRadius,
       },
     }
     const collapsedSpec: NanoContourSpec = {
-      shape: payload.shape,
+      shape,
       anchor,
       expandRatio: 0,
       rect: {
@@ -97,49 +96,18 @@ export const shellMorphEffect: ParticleEffectDefinition<'shell.morph'> = {
         cornerRadius: payload.cornerRadius,
       },
     }
-    const cardSpec: NanoContourSpec | null =
-      isSplit && cardRef
-        ? {
-            shape: 'floating',
-            rect: {
-              x: cardRef.left,
-              y: cardRef.top,
-              w: Math.max(16, cardRef.width),
-              h: Math.max(16, cardRef.height),
-              cornerRadius: Math.max(10, Math.min(18, payload.cornerRadius)),
-            },
-          }
-        : null
 
     const mainBaked: NanoBakedContour = bakeNanoContour(mainSpec, 128)
     const collapsedBaked: NanoBakedContour = bakeNanoContour(collapsedSpec, 96)
-    const cardBaked: NanoBakedContour | null = cardSpec ? bakeNanoContour(cardSpec, 112) : null
-
-    const mainGridRect = isSplit ? topShellRef : expandedRef
-    const mainPlates = createPlateGridBuffers(isSplit ? 48 : MAX_MORPH_PLATES)
-    const mainPlateCount = buildPlateGrid(
-      { x: mainGridRect.left, y: mainGridRect.top, w: mainGridRect.width, h: mainGridRect.height },
-      { maxPlates: mainPlates.capacity, direction: 'center-out' },
-      mainPlates
-    )
-    const cardPlates = isSplit && cardRef ? createPlateGridBuffers(64) : null
-    const cardPlateCount =
-      cardPlates && cardRef
-        ? buildPlateGrid(
-            { x: cardRef.left, y: cardRef.top, w: cardRef.width, h: cardRef.height },
-            { maxPlates: cardPlates.capacity, direction: 'center-out' },
-            cardPlates
-          )
-        : 0
 
     const pool = new NanoParticlePool(isExpand ? EXPAND_PARTICLES : COLLAPSE_PARTICLES)
+    let isReverseActive = false
 
-    const initParticles = (startP: number, durSec: number) => {
+    const initParticles = (startP: number, durSec: number, useCarry: boolean) => {
       pool.reset()
       const count = isExpand ? EXPAND_PARTICLES : COLLAPSE_PARTICLES
       const perimeterCount = Math.floor(count * 0.6)
 
-      // 起点矩形按 startP 在收起态与展开态之间精确插值，根治逆向接管跳帧
       const startBoxX = lerp(collapsedRef.left, expandedRef.left, startP)
       const startBoxY = lerp(collapsedRef.top, expandedRef.top, startP)
       const startBoxW = Math.max(20, lerp(collapsedRef.width, expandedRef.width, startP))
@@ -158,65 +126,57 @@ export const shellMorphEffect: ParticleEffectDefinition<'shell.morph'> = {
         let px1: number
         let py1: number
 
-        if (isExpand) {
+        if (useCarry && carryCount > 0) {
+          const ci = i % carryCount
+          px0 = carryPositions[ci * 2]
+          py0 = carryPositions[ci * 2 + 1]
+        } else if (isExpand) {
           if (startP > 0.05) {
-            // 反向接管展开：从当前插值半开边界平滑外扩
             px0 = startBoxX + n1 * startBoxW
             py0 = startBoxY + n2 * startBoxH
           } else {
-            // 常规展开：从收起胶囊底缘中心涌出
+            // 常规展开：从收起胶囊底缘中心舒展涌出
             px0 = startMidX + (n1 - 0.5) * Math.max(24, startBoxW * 0.65)
-            py0 = startBotY - 2 + (n2 - 0.5) * 4
-          }
-
-          if (isSplit && cardBaked && cardRef && i % 2 === 1) {
-            if (isPerim) {
-              sampleBakedContour(cardBaked, i / Math.max(1, perimeterCount), tmpXY)
-              px1 = tmpXY[0]
-              py1 = tmpXY[1]
-            } else {
-              px1 = cardRef.left + 8 + n2 * Math.max(8, cardRef.width - 16)
-              py1 = cardRef.top + 8 + n3 * Math.max(8, cardRef.height - 16)
-            }
-          } else if (isPerim) {
-            sampleBakedContour(mainBaked, i / Math.max(1, perimeterCount), tmpXY)
-            px1 = tmpXY[0]
-            py1 = tmpXY[1]
-          } else {
-            px1 = mainGridRect.left + 8 + n2 * Math.max(8, mainGridRect.width - 16)
-            py1 = mainGridRect.top + 6 + n3 * Math.max(8, mainGridRect.height - 12)
+            py0 = startBotY - 3 + (n2 - 0.5) * 4
           }
         } else {
-          // 收起：严格从当前插值矩形 startP 内缩回吸至收起态胶囊边界
-          const useCard = isSplit && cardBaked && cardRef && i % 2 === 1
-          if (useCard && cardRef) {
-            const cTop = lerp(collapsedRef.top + collapsedRef.height, cardRef.top, startP)
-            const cH = Math.max(8, cardRef.height * startP)
-            if (isPerim) {
-              sampleBakedContour(cardBaked, i / Math.max(1, perimeterCount), tmpXY)
-              px0 = lerp(startMidX, tmpXY[0], startP)
-              py0 = lerp(collapsedRef.top + collapsedRef.height, tmpXY[1], startP)
-            } else {
-              px0 = cardRef.left + 8 + n1 * Math.max(8, cardRef.width - 16)
-              py0 = cTop + n2 * cH
-            }
-          } else if (isPerim) {
+          if (isPerim) {
             sampleBakedContour(mainBaked, i / Math.max(1, perimeterCount), tmpXY)
-            px0 = lerp(collapsedRef.left + (tmpXY[0] - mainGridRect.left) * (collapsedRef.width / Math.max(1, mainGridRect.width)), tmpXY[0], startP)
-            py0 = lerp(collapsedRef.top + (tmpXY[1] - mainGridRect.top) * (collapsedRef.height / Math.max(1, mainGridRect.height)), tmpXY[1], startP)
+            px0 = lerp(
+              collapsedRef.left + (tmpXY[0] - expandedRef.left) * (collapsedRef.width / Math.max(1, expandedRef.width)),
+              tmpXY[0],
+              startP
+            )
+            py0 = lerp(
+              collapsedRef.top + (tmpXY[1] - expandedRef.top) * (collapsedRef.height / Math.max(1, expandedRef.height)),
+              tmpXY[1],
+              startP
+            )
           } else {
             px0 = startBoxX + 8 + n1 * Math.max(8, startBoxW - 16)
             py0 = startBoxY + 6 + n2 * Math.max(8, startBoxH - 12)
           }
+        }
+
+        if (isExpand) {
+          if (isPerim) {
+            sampleBakedContour(mainBaked, i / Math.max(1, perimeterCount), tmpXY)
+            px1 = tmpXY[0]
+            py1 = tmpXY[1]
+          } else {
+            px1 = expandedRef.left + 10 + n2 * Math.max(8, expandedRef.width - 20)
+            py1 = expandedRef.top + 8 + n3 * Math.max(8, expandedRef.height - 16)
+          }
+        } else {
           sampleBakedContour(collapsedBaked, i / Math.max(1, count), tmpXY)
           px1 = tmpXY[0]
           py1 = tmpXY[1]
         }
 
-        const ctrlX = px0 + (px1 - px0) * 0.45 + (n3 - 0.5) * 16
-        const ctrlY = py0 + (py1 - py0) * 0.35
-        const birthT = n1 * durSec * 0.14
-        const arriveT = durSec * (0.48 + n2 * 0.34)
+        const ctrlX = px0 + (px1 - px0) * 0.45 + (n3 - 0.5) * 18
+        const ctrlY = py0 + (py1 - py0) * 0.35 + (n1 - 0.5) * 10
+        const birthT = useCarry ? 0 : n1 * durSec * 0.1
+        const arriveT = durSec * (0.36 + n2 * 0.28)
         pool.setSlot({
           startX: px0,
           startY: py0,
@@ -227,9 +187,9 @@ export const shellMorphEffect: ParticleEffectDefinition<'shell.morph'> = {
           birthT,
           arriveT,
           phase: n3 * Math.PI * 2,
-          driftAmp: isExpand ? 3.2 : 2.0,
-          size: isPerim ? 7.0 + n2 * 2.6 : 5.8 + n3 * 2.2,
-          baseAlpha: isExpand ? 0.62 + n2 * 0.26 : 0.54 + n2 * 0.24,
+          driftAmp: isExpand ? 2.8 : 1.8,
+          size: isPerim ? 7.2 + n2 * 2.6 : 6.0 + n3 * 2.0,
+          baseAlpha: isExpand ? 0.68 + n2 * 0.24 : 0.62 + n2 * 0.24,
           spriteIdx: i % 5 === 0 ? 0 : i % 3 === 0 ? 2 : 1,
           flags: (isPerim ? PARTICLE_FLAG_PERIMETER : 0) | (i % 4 === 0 ? PARTICLE_FLAG_WELD : 0),
           priority: 4,
@@ -237,11 +197,7 @@ export const shellMorphEffect: ParticleEffectDefinition<'shell.morph'> = {
       }
     }
 
-    initParticles(fromExpandP, durationMs / 1000)
-
-    const gapTop = isSplit && cardRef ? topShellRef.top + topShellRef.height : 0
-    const gapBot = isSplit && cardRef ? cardRef.top : 0
-    const hasSplitGap = isSplit && gapBot > gapTop + 1
+    initParticles(fromExpandP, durationMs / 1000, false)
 
     const notifyDone = () => {
       payload.onDone?.()
@@ -253,13 +209,13 @@ export const shellMorphEffect: ParticleEffectDefinition<'shell.morph'> = {
       getProgress: () => currentExpandP,
       onCancel: notifyDone,
       onReverseTakeover: (fromProgress) => {
-        // 严格延续真实双向展开进度，绝不跳回 1.0 或 0.0
         const clamped = clamp01(fromProgress)
         fromExpandP = clamped
-        const span = Math.max(0.12, Math.abs(toExpandP - fromExpandP))
-        durationMs = Math.max(120, Math.round(span * baseDurationMs))
+        const span = Math.max(0.14, Math.abs(toExpandP - fromExpandP))
+        durationMs = Math.max(150, Math.round(span * baseDurationMs))
         currentExpandP = clamped
-        initParticles(fromExpandP, durationMs / 1000)
+        isReverseActive = true
+        initParticles(fromExpandP, durationMs / 1000, carryCount > 0)
       },
       render(rctx, elapsedMs) {
         const rawU = clamp01(elapsedMs / Math.max(80, durationMs))
@@ -267,187 +223,113 @@ export const shellMorphEffect: ParticleEffectDefinition<'shell.morph'> = {
         currentExpandP = lerp(fromExpandP, toExpandP, easedU)
         const tSec = elapsedMs / 1000
 
-        // 读取 ResizeObserver 缓存的实时壳体边界（纯内存读，0 DOM 测量）
+        // 读取 ResizeObserver 缓存的整面板实时尺寸（绝不能误用 .island-top-shell 的 topH 截断展开态正文）
         const live = payload.getLiveStageRect?.()
-        const curMainW =
-          live && live.topW >= 24 ? live.topW : lerp(collapsedRef.width, mainGridRect.width, currentExpandP)
-        const curMainH =
-          live && live.topH >= 16 ? live.topH : lerp(collapsedRef.height, mainGridRect.height, currentExpandP)
-        const curMainX =
-          live && live.topW >= 24 ? live.topX : lerp(collapsedRef.left, mainGridRect.left, currentExpandP)
-        const curMainY = live ? live.topY : mainGridRect.top
+        const curW = Math.max(
+          16,
+          live && live.panelW >= 24 ? live.panelW : lerp(collapsedRef.width, expandedRef.width, currentExpandP)
+        )
+        const curH = Math.max(
+          16,
+          live && live.panelH >= 16 ? live.panelH : lerp(collapsedRef.height, expandedRef.height, currentExpandP)
+        )
+        const curX = 0
+        const curY = 0
 
-        // 1. 通透金属薄层六角甲片波前（严禁糊黑灰斑块遮字）
+        // 1. 高反差动态窄带正六边形蜂巢波前（全程裁剪至实时整面板边界，居中推进、零竖直白线劈顶栏）
+        rctx.save()
+        rctx.beginPath()
+        rctx.rect(curX, curY, curW, curH)
+        rctx.clip()
+        if (isExpand && curW >= expandedRef.width - 2 && mainBaked.clipPath) {
+          rctx.clip(mainBaked.clipPath)
+        }
+
         if (isExpand) {
-          const waveP = clamp01((currentExpandP - 0.08) / 0.78)
-          if (waveP > 0.01 && waveP < 0.99 && mainBaked.clipPath) {
-            rctx.save()
-            rctx.clip(mainBaked.clipPath)
-            rctx.beginPath()
-            rctx.rect(curMainX, curMainY, curMainW, curMainH)
-            rctx.clip()
-
-            drawPlateWavefront(
+          const waveP = clamp01((currentExpandP - 0.06) / 0.8)
+          if (waveP > 0.01 && waveP < 0.99) {
+            drawDynamicHexWavefront(
               rctx,
-              mainPlates,
-              mainPlateCount,
+              { x: 0, y: 0, w: curW, h: curH },
               waveP,
               {
-                bandBack: -0.14,
-                bandFront: 0.06,
-                bevel: 2.8,
-                midX: mainGridRect.left + mainGridRect.width * 0.5,
                 direction: 'center-out',
-                opacityScale: 0.86,
-                fillOpacityScale: 0.34,
+                cellSize: 13,
+                bandWidthPx: 46,
+                fillOpacityScale: 0.56,
                 bevelOpacityScale: 1.0,
+                maxActivePlates: MAX_ACTIVE_HEX_PLATES,
+                topFadePx: 32,
               },
               atlas
             )
 
-            // 1.4px 暖银熔接光缝 + 2 颗 14px 游走焊点火花
-            const halfW = mainGridRect.width * 0.5
-            const midX = mainGridRect.left + halfW
-            const frontHalf = waveP * halfW
-            if (frontHalf > 1.5 && frontHalf < halfW + 2) {
-              const seamAlpha = Math.sin(waveP * Math.PI) * 0.72
-              rctx.globalAlpha = seamAlpha
-              rctx.fillStyle = atlas.seamFrontCss
-              rctx.fillRect(midX + frontHalf - 0.7, mainGridRect.top, 1.4, mainGridRect.height)
-              rctx.fillRect(midX - frontHalf - 0.7, mainGridRect.top, 1.4, mainGridRect.height)
-              if (atlas.spriteWeld) {
-                const sz = 14
-                const sy1 = mainGridRect.top + mainGridRect.height * (0.5 + 0.3 * Math.sin(tSec * 22))
-                const sy2 = mainGridRect.top + mainGridRect.height * (0.5 - 0.3 * Math.sin(tSec * 19 + 1))
-                rctx.drawImage(atlas.spriteWeld, midX + frontHalf - sz * 0.5, sy1 - sz * 0.5, sz, sz)
-                rctx.drawImage(atlas.spriteWeld, midX - frontHalf - sz * 0.5, sy2 - sz * 0.5, sz, sz)
-              }
-            }
-            rctx.restore()
-          }
-
-          // split 形态下层悬浮卡片独立延展（8px 缝隙内严格 0 甲片、0 白条）
-          if (isSplit && cardPlates && cardRef && cardBaked?.clipPath && cardPlateCount > 0) {
-            const cardWaveP = easeInOutCubic(clamp01((currentExpandP - 0.16) / 0.7))
-            if (cardWaveP > 0.01 && cardWaveP < 0.99) {
-              rctx.save()
-              rctx.clip(cardBaked.clipPath)
-              if (live && live.cardH >= 8) {
-                rctx.beginPath()
-                rctx.rect(live.cardX, live.cardY, live.cardW, live.cardH)
-                rctx.clip()
-              }
-              drawPlateWavefront(
-                rctx,
-                cardPlates,
-                cardPlateCount,
-                cardWaveP,
-                {
-                  bandBack: -0.14,
-                  bandFront: 0.06,
-                  bevel: 2.8,
-                  midX: cardRef.left + cardRef.width * 0.5,
-                  direction: 'center-out',
-                  opacityScale: 0.78,
-                  fillOpacityScale: 0.32,
-                  bevelOpacityScale: 1.0,
-                },
-                atlas
-              )
-              rctx.restore()
+            // 以 3 颗锐利 14px 十字星芒火花替代旧版生硬贯穿竖直白线
+            if (atlas.spriteWeld) {
+              const halfW = curW * 0.5
+              const midX = halfW
+              const frontHalf = waveP * halfW
+              const sparkAlpha = Math.sin(waveP * Math.PI) * 0.88
+              const sz = 14
+              rctx.globalAlpha = sparkAlpha
+              const y1 = curH * (0.28 + 0.14 * Math.sin(tSec * 19))
+              const y2 = curH * (0.56 + 0.18 * Math.cos(tSec * 17))
+              const y3 = curH * (0.8 - 0.12 * Math.sin(tSec * 23 + 1.2))
+              rctx.drawImage(atlas.spriteWeld, midX + frontHalf - sz * 0.5, y1 - sz * 0.5, sz, sz)
+              rctx.drawImage(atlas.spriteWeld, midX - frontHalf - sz * 0.5, y2 - sz * 0.5, sz, sz)
+              rctx.drawImage(atlas.spriteWeld, midX + frontHalf * 0.96 - sz * 0.5, y3 - sz * 0.5, sz, sz)
             }
           }
         } else if (currentExpandP > 0.04) {
-          // 收起态：严格按当前真实 expandP 逆序退甲（若从 0.45 接管则直接从 0.45 退回 0）
           const invFade = clamp01(currentExpandP / Math.max(0.15, fromExpandP))
-          if (mainBaked.clipPath) {
-            rctx.save()
-            rctx.clip(mainBaked.clipPath)
-            drawPlateWavefront(
-              rctx,
-              mainPlates,
-              mainPlateCount,
-              currentExpandP,
-              {
-                bandBack: -0.15,
-                bandFront: 0.06,
-                bevel: 2.6,
-                midX: mainGridRect.left + mainGridRect.width * 0.5,
-                direction: 'center-out',
-                opacityScale: 0.62 * invFade,
-                fillOpacityScale: 0.3,
-                bevelOpacityScale: 0.96,
-              },
-              atlas
-            )
-            rctx.restore()
-          }
-          if (isSplit && cardPlates && cardRef && cardBaked?.clipPath && cardPlateCount > 0) {
-            rctx.save()
-            rctx.clip(cardBaked.clipPath)
-            drawPlateWavefront(
-              rctx,
-              cardPlates,
-              cardPlateCount,
-              currentExpandP,
-              {
-                bandBack: -0.15,
-                bandFront: 0.06,
-                bevel: 2.6,
-                midX: cardRef.left + cardRef.width * 0.5,
-                direction: 'center-out',
-                opacityScale: 0.56 * invFade,
-                fillOpacityScale: 0.28,
-                bevelOpacityScale: 0.92,
-              },
-              atlas
-            )
-            rctx.restore()
-          }
+          drawDynamicHexWavefront(
+            rctx,
+            { x: 0, y: 0, w: curW, h: curH },
+            currentExpandP,
+            {
+              direction: 'center-out',
+              cellSize: 13,
+              bandWidthPx: 44,
+              opacityScale: 0.78 * invFade,
+              fillOpacityScale: 0.5,
+              bevelOpacityScale: 1.0,
+              maxActivePlates: MAX_ACTIVE_HEX_PLATES,
+              topFadePx: 28,
+            },
+            atlas
+          )
         }
 
-        // 2. 粒子与切线尾迹（split 8px 缝隙内严格使用 alphaMultiplier = 0.20 轻盈穿行）
-        pool.stepAll(tSec, tmpXY, 0.16)
-        if (hasSplitGap && cardRef) {
-          // 壳体与卡片区（正常透明度）
-          rctx.save()
-          rctx.beginPath()
-          rctx.rect(0, 0, Math.max(width, mainGridRect.left + mainGridRect.width + 20), gapTop)
-          rctx.rect(0, gapBot, Math.max(width, cardRef.left + cardRef.width + 20), Math.max(0, height - gapBot + 20))
-          rctx.clip()
-          pool.drawTrailsBatched(rctx, tSec, atlas, tmpXY)
-          pool.drawSpritesAndWelds(rctx, tSec, atlas, 0.05, 0.16, 1)
-          rctx.restore()
+        // 2. 粒子与 2 段渐变彗星光丝尾迹（逆向接管使用极短 fadeIn 防骤灭）
+        pool.stepAll(tSec, tmpXY, 0.09)
+        pool.drawTrailsBatched(rctx, tSec, atlas, tmpXY, isReverseActive ? 0.005 : 0.02)
+        pool.drawSpritesAndWelds(rctx, tSec, atlas, isReverseActive ? 0.012 : 0.04, 0.09, 1)
+        rctx.restore()
 
-          // 8px 透明缝隙区（仅允许极淡 <= 0.20 引导微粒穿行）
-          rctx.save()
-          rctx.beginPath()
-          rctx.rect(0, gapTop, Math.max(width, mainGridRect.left + mainGridRect.width + 20), gapBot - gapTop)
-          rctx.clip()
-          pool.drawSpritesAndWelds(rctx, tSec, atlas, 0.05, 0.16, 0.2)
-          rctx.restore()
-        } else {
-          rctx.save()
-          pool.drawTrailsBatched(rctx, tSec, atlas, tmpXY)
-          pool.drawSpritesAndWelds(rctx, tSec, atlas, 0.05, 0.16, 1)
-          rctx.restore()
+        // 缓存活跃微粒坐标，供随时发生的中途反向打断无缝衔接
+        let saved = 0
+        for (let i = 0; i < pool.capacity && saved < EXPAND_PARTICLES; i++) {
+          if (pool.flags[i] !== 0) {
+            carryPositions[saved * 2] = pool.curX[i]
+            carryPositions[saved * 2 + 1] = pool.curY[i]
+            saved++
+          }
         }
+        carryCount = saved
 
-        // 3. 尾段封边掠光（直接复用预烘焙 NanoBakedContour，帧内 0 Path2D 创建）
-        const sealStart = isExpand ? 0.8 : 0.72
+        // 3. 尾段连续流畅双道银光封边（复用预烘焙轮廓，零圣诞灯珠）
+        const sealStart = 0.78
         if (rawU >= sealStart) {
           const sealU = clamp01((rawU - sealStart) / (1 - sealStart))
           if (isExpand) {
-            drawEdgeSealGlint(rctx, mainBaked, sealU, atlas, tmpXY, 0.85)
-            if (cardBaked) {
-              drawEdgeSealGlint(rctx, cardBaked, sealU, atlas, tmpXY, 0.72)
-            }
+            drawEdgeSealGlint(rctx, mainBaked, sealU, atlas, tmpXY, 0.88)
           } else {
-            drawEdgeSealGlint(rctx, collapsedBaked, sealU, atlas, tmpXY, 0.45)
+            drawEdgeSealGlint(rctx, collapsedBaked, sealU, atlas, tmpXY, 0.52)
           }
         }
 
         if (rawU >= 1) {
+          carryCount = 0
           notifyDone()
           return false
         }

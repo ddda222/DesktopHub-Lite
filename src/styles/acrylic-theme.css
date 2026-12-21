@@ -178,15 +178,6 @@
     0 28px 64px rgba(0, 0, 0, 0.45);
 }
 
-:root[data-theme='acrylic'] .island-hit-area > .island.shape-split.has-split-card.variant-standard::before {
-  background: linear-gradient(145deg, rgba(42, 54, 74, 0.3) 0%, rgba(28, 36, 52, 0.22) 100%);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 0 0 1px rgba(186, 206, 232, 0.38),
-    0 28px 64px rgba(0, 0, 0, 0.45);
-}
-
 /* 贴顶刘海与 SVG 壳体描边：收起态去除刺眼亮白轮廓，展开态保留柔和微冰边 */
 :root[data-theme='acrylic'] .liquid-skin .skin-fill {
   fill: rgba(34, 44, 60, 0.34);
@@ -324,8 +315,7 @@
 }
 
 /* ---------- 用户自定义外观参数实时覆盖（同时兼容极简石墨与冷灰亚克力） ---------- */
-:root[data-theme-custom='1'] .island.shape-floating.variant-standard,
-:root[data-theme-custom='1'] .island-hit-area > .island.shape-split.has-split-card.variant-standard::before {
+:root[data-theme-custom='1'] .island.shape-floating.variant-standard {
   background: var(--custom-shell-grad), var(--custom-shell-bg) !important;
   backdrop-filter: var(--custom-shell-blur) !important;
   -webkit-backdrop-filter: var(--custom-shell-blur) !important;
@@ -395,32 +385,6 @@
   opacity: var(--custom-bg-image-opacity, 0.85);
   filter: var(--custom-bg-image-filter, none);
   transform: var(--custom-bg-image-scale, none);
-}
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-hit-area > .island.shape-split.has-split-card.variant-standard::before {
-  background: var(--custom-bg-image-base) !important;
-}
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-hit-area > .island.shape-split.has-split-card.variant-standard::after {
-  content: '';
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: var(--content-width);
-  transform: translateX(-50%);
-  border-radius: var(--glass-radius-panel, 20px);
-  clip-path: inset(0 round var(--glass-radius-panel, 20px));
-  pointer-events: none;
-  background-image: linear-gradient(
-      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35)),
-      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35))
-    ),
-    var(--custom-bg-image-url);
-  background-size: var(--custom-bg-image-fit, cover);
-  background-position: center;
-  background-repeat: no-repeat;
-  opacity: var(--custom-bg-image-opacity, 0.85);
-  filter: var(--custom-bg-image-filter, none);
 }
 
 /* 全量表面层级覆盖：卡片、凹槽/输入框、胶囊、选中态 */

@@ -30,7 +30,7 @@ pub const WINDOW_STATE_FILE: &str = "window-state.json";
 const POP_GAP: f64 = 10.0;
 /// 设置窗口默认尺寸（逻辑像素：内含四周 14px 透明边距，保证内层内容框仍为宽敞 760×600）。
 const SETTINGS_SIZE: (f64, f64) = (788.0, 628.0);
-/// 贴顶形态（notch / split）拖回屏幕顶沿时的顶边磁吸阈值（逻辑像素）。
+/// 贴顶形态（notch）拖回屏幕顶沿时的顶边磁吸阈值（逻辑像素）。
 pub const TOP_DOCK_SNAP_LOGICAL: f64 = 24.0;
 /// 拖回屏幕顶沿且接近默认停靠横坐标时的水平归锚阈值（逻辑像素）。
 pub const ANCHOR_X_SNAP_LOGICAL: f64 = 36.0;
@@ -40,11 +40,11 @@ static BAR_GUARD_APP: OnceLock<AppHandle> = OnceLock::new();
 
 /// 判断灵动岛形态是否属于默认严丝合缝贴紧屏幕顶边（0px 缝隙）的形态。
 pub fn is_top_docked_shape(shape: &str) -> bool {
-    matches!(shape, "notch" | "split")
+    shape == crate::state::ISLAND_SHAPE_NOTCH
 }
 
 /// 拖动过程中实时计算的顶边物理纵坐标：
-/// - 贴顶形态（notch / split）进入顶边磁吸区或推过顶沿时直接吸附到 `work_top`（0px 缝隙）；
+/// - 贴顶形态（notch）进入顶边磁吸区或推过顶沿时直接吸附到 `work_top`（0px 缝隙）；
 /// - 悬浮形态（floating）仅阻止越过 `work_top` 被裁切，保持原有自由拖放与悬浮边距。
 pub fn snap_moving_bar_top(top: i32, work_top: i32, scale: f64, docked_top: bool) -> i32 {
     let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
@@ -572,8 +572,8 @@ fn default_bar_position(app: &AppHandle, width: f64, height: f64) -> (i32, i32) 
             (snap.island_anchor, snap.island_shape)
         })
         .unwrap_or_else(|| ("center".into(), crate::state::ISLAND_SHAPE_FLOATING.into()));
-    // 贴顶刘海（notch）与贴顶分层（split）靠左/靠右停靠时贴紧屏边（0 边距），悬浮胶囊保持 16px 边距。
-    let edge_margin = if matches!(island_shape.as_str(), "notch" | "split") { 0 } else { 16 };
+    // 贴顶刘海（notch）靠左/靠右停靠时贴紧屏边（0 边距），悬浮胶囊保持 16px 边距。
+    let edge_margin = if island_shape == crate::state::ISLAND_SHAPE_NOTCH { 0 } else { 16 };
     match work_area(app) {
         Some((x, y, available, _)) => {
             let offset = match anchor.as_str() {
@@ -1666,8 +1666,8 @@ mod tests {
     #[test]
     fn top_docked_shape_snaps_back_to_zero_gap_after_dragging_away_and_returning() {
         assert!(is_top_docked_shape("notch"));
-        assert!(is_top_docked_shape("split"));
         assert!(!is_top_docked_shape("floating"));
+        assert!(!is_top_docked_shape("split"));
 
         // 100% / 150% / 200% DPI 下，贴顶形态拖回顶边磁吸区（含数像素缝隙与推过顶沿负坐标）必须精确归零至 work_top
         for (work_top, scale) in [(0, 1.0_f64), (0, 1.5_f64), (-200, 2.0_f64)] {

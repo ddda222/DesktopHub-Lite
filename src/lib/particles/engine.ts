@@ -252,6 +252,7 @@ export class ParticleEngine {
       resolveColor: (slotOrHex?: ParticleColorSlot | string, fallback?: string) =>
         resolveParticleColor(slotOrHex, fallback),
       spawn: (partial) => this.spawn(partial),
+      clearTransientPool: () => this.pool.reset(),
       runScene: (runner) => this.submitScene(runner),
     }
   }
@@ -297,7 +298,10 @@ export class ParticleEngine {
       arriveT,
       phase: (startX * 0.07 + startY * 0.11) % (Math.PI * 2),
       driftAmp: 1.5,
-      size: Math.max(5.2, Math.min(12, (partial.size ?? 1.6) * 4.4)),
+      size:
+        partial.exactSize !== undefined
+          ? Math.max(2.4, Math.min(12, partial.exactSize))
+          : Math.max(5.2, Math.min(12, (partial.size ?? 1.6) * 4.4)),
       baseAlpha: Math.max(0.12, Math.min(0.95, partial.maxAlpha ?? 0.85)),
       spriteIdx,
       flags,
@@ -365,6 +369,13 @@ export class ParticleEngine {
         }
         if (this.suspendedOrbitScene?.taskId === taskId) {
           this.suspendedOrbitScene = null
+        }
+        if (
+          runner.channel === 'nav.tabSweep' ||
+          runner.channel === 'receipt.inPlaceWipe'
+        ) {
+          // 瞬态切页/刷写被替换取消时立刻清池，防止旧粒子残留砸在新页面上
+          this.pool.reset()
         }
         runner.onCancel?.()
         runner.restoreDom?.()

@@ -1,24 +1,23 @@
 /**
- * 场景 3：`intake.dropGravity` —— 文件拖入中转站「纳米捕获舱 + 坍缩封口」。
+ * 场景 3：`intake.dropGravity` —— 文件拖入中转站「立体双线六角捕获舱 + 完整 380ms 坍缩封口」。
  *
  * 视觉与物理特性：
- * - 悬停捕获态（`mode === 'hover'` 接入 P5 调度器，自动挂起 P1 轨道流并抢占 P2–P4）：
- *   16 颗钛银微粒沿 `dropZoneParticleRect` 内缩轮廓顺时针巡航 + 四角呼吸微晶六角捕获节点；
- *   命中态（`receiving === true`）流速 ×1.45、角标亮度上浮 35% 并随 `pointerRatioX` 偏折；
- *   全程零 `colorWithAlpha` 帧内拼串、零 `ctx.arc` 堆叠光晕，全部走离屏精灵 `drawImage`；
- * - 松手投放态（`mode === 'drop'`，320ms，P5）：
- *   32 颗钛银微粒 + 28 片向心收缩甲片（前沿朝内正确高光）+ 中心 22px 暖银十字星焊点 + 预烘焙圆角封口掠光；
- * - 移开取消态（`mode === 'leave'`，160ms，P5）：不触发中心焊点，柔和外散淡出归零；
- * - 保留 `createDropGravityField` 导出签名兼容（内部共用同一渲染逻辑）。
+ * - 悬停捕获态（`mode === 'hover'`，P5）：
+ *   16 颗钛银微粒沿内缩轮廓顺时针巡航，使用 3 点折线贴合圆角轨迹（杜绝斜向穿角直线），
+ *   四角配清晰呼吸双线六角捕获节点，命中态流速 ×1.45 且亮度上浮 35%；
+ * - 松手投放态（`mode === 'drop'`，完整 380ms，P5）：
+ *   0%–62% 向心正六边形蜂巢窄带波前（`perimeter-in`，11px 单元）+ 36 颗向心彗星微粒；
+ *   48%–80% 中心 22px 锐利十字星焊点 + 六角扩环脉冲；
+ *   62%–100% 沿圆角投递框连续银白封口掠光；
+ * - 移开取消态（`mode === 'leave'`，160ms，P5）：柔和外散淡出，无中心焊点。
  */
 import {
   bakeNanoContour,
-  buildPlateGrid,
   clamp01,
-  createPlateGridBuffers,
+  drawDynamicHexWavefront,
   drawEdgeSealGlint,
+  drawHexPulseRing,
   drawMiniHexLockBox,
-  drawPlateWavefront,
   easeOutCubic,
   getNanoSpriteAtlas,
   hash01,
@@ -37,8 +36,9 @@ import type {
 } from '../../types'
 
 const HOVER_PARTICLE_COUNT = 16
-const DROP_PARTICLE_COUNT = 32
-const DROP_PLATE_COUNT = 28
+const DROP_PARTICLE_COUNT = 36
+const DROP_DURATION_MS = 380
+const MAX_DROP_HEX_PLATES = 136
 
 function resolveEffectiveBounds(
   bounds: DropGravityBounds | undefined,
@@ -71,19 +71,20 @@ export interface DropHoverFieldState {
   theme?: string
 }
 
-/** 创建拖放悬停期间的持续纳米捕获舱渲染钩子（0 帧内字符串拼接、0 ctx.arc 光晕）。 */
+/** 创建拖放悬停期间的持续纳米捕获舱渲染钩子（3 点贴角曲线尾迹 + 双线六角角标）。 */
 export function createDropGravityField(
   getState: () => DropHoverFieldState
 ): ContinuousParticleHook {
   const fracArr = new Float32Array(HOVER_PARTICLE_COUNT)
   const sizeArr = new Float32Array(HOVER_PARTICLE_COUNT)
   const spriteIdxArr = new Uint8Array(HOVER_PARTICLE_COUNT)
-  const curXY = new Float32Array(2)
-  const prevXY = new Float32Array(2)
+  const p0 = new Float32Array(2)
+  const p1 = new Float32Array(2)
+  const p2 = new Float32Array(2)
 
   for (let i = 0; i < HOVER_PARTICLE_COUNT; i++) {
     fracArr[i] = i / HOVER_PARTICLE_COUNT
-    sizeArr[i] = i % 4 === 0 ? 7.6 : 5.8 + hash01(i * 17.3) * 1.6
+    sizeArr[i] = i % 4 === 0 ? 7.8 : 6.0 + hash01(i * 17.3) * 1.6
     spriteIdxArr[i] = i % 4 === 0 ? 0 : i % 3 === 0 ? 2 : 1
   }
 
@@ -102,7 +103,7 @@ export function createDropGravityField(
     const ptrY = b.top + b.height * 0.5
     const pull = receiving ? 0.14 : 0.05
 
-    const inset = 2.5
+    const inset = 3.0
     const rx = b.left + inset
     const ry = b.top + inset
     const rw = Math.max(8, b.width - inset * 2)
@@ -114,50 +115,50 @@ export function createDropGravityField(
     ctx.rect(b.left, b.top, b.width, b.height)
     ctx.clip()
 
-    // 1. 四角呼吸微晶六角捕获节点（receiving 时亮度上浮 35%）
-    const cornerAlpha = (0.32 + 0.26 * breath) * (receiving ? 1.35 : 1)
-    const cornerOffX = Math.min(10, rw * 0.12)
-    const cornerOffY = Math.min(9, rh * 0.22)
-    const nodeR = Math.min(6.5, Math.max(4.5, rh * 0.14))
+    // 1. 立体双线六角捕获角标
+    const cornerAlpha = (0.48 + 0.28 * breath) * (receiving ? 1.35 : 1)
+    const cornerOffX = Math.min(11, rw * 0.12)
+    const cornerOffY = Math.min(10, rh * 0.22)
+    const nodeR = Math.min(7.2, Math.max(5.0, rh * 0.15))
     drawMiniHexLockBox(ctx, rx + cornerOffX, ry + cornerOffY, nodeR, cornerAlpha, atlas)
     drawMiniHexLockBox(ctx, rx + rw - cornerOffX, ry + cornerOffY, nodeR, cornerAlpha, atlas)
     drawMiniHexLockBox(ctx, rx + cornerOffX, ry + rh - cornerOffY, nodeR, cornerAlpha, atlas)
     drawMiniHexLockBox(ctx, rx + rw - cornerOffX, ry + rh - cornerOffY, nodeR, cornerAlpha, atlas)
 
-    // 2. 16 颗钛银粒子沿内缩轮廓顺时针巡航（1 次合批尾迹 + 离屏精灵贴图）
+    // 2. 16 颗彗星微粒沿内缩轮廓顺时针巡航（2 段 3 点贴角折线尾迹，不穿角切直）
     ctx.lineCap = 'round'
-    ctx.lineWidth = 1.05
-    ctx.strokeStyle = receiving ? atlas.trailSnapCss : atlas.trailAscentCss
+    ctx.lineWidth = 1.25
+    ctx.strokeStyle = receiving ? atlas.trailSnapCss : atlas.orbitTrailCss
     ctx.beginPath()
     for (let i = 0; i < HOVER_PARTICLE_COUNT; i++) {
       fracArr[i] = (fracArr[i] + speed) % 1
-      sampleCapsulePerimeter(rx, ry, rw, rh, innerR, false, fracArr[i], curXY)
-      sampleCapsulePerimeter(rx, ry, rw, rh, innerR, false, (fracArr[i] - 0.018 + 1) % 1, prevXY)
+      sampleCapsulePerimeter(rx, ry, rw, rh, innerR, false, fracArr[i], p0)
+      sampleCapsulePerimeter(rx, ry, rw, rh, innerR, false, (fracArr[i] - 0.012 + 1) % 1, p1)
+      ctx.moveTo(p0[0] + (ptrX - p0[0]) * pull, p0[1] + (ptrY - p0[1]) * pull)
+      ctx.lineTo(p1[0] + (ptrX - p1[0]) * pull, p1[1] + (ptrY - p1[1]) * pull)
+    }
+    ctx.stroke()
 
-      const x = curXY[0] + (ptrX - curXY[0]) * pull
-      const y = curXY[1] + (ptrY - curXY[1]) * pull
-      const px = prevXY[0] + (ptrX - prevXY[0]) * pull
-      const py = prevXY[1] + (ptrY - prevXY[1]) * pull
-      const dx = x - px
-      const dy = y - py
-      const d = Math.hypot(dx, dy)
-      if (d > 0.2) {
-        const len = Math.min(7, Math.max(4, d * 1.2))
-        ctx.moveTo(x, y)
-        ctx.lineTo(x - (dx / d) * len, y - (dy / d) * len)
-      }
+    ctx.lineWidth = 0.65
+    ctx.strokeStyle = receiving ? atlas.trailSnapTailCss : atlas.trailAscentTailCss
+    ctx.beginPath()
+    for (let i = 0; i < HOVER_PARTICLE_COUNT; i++) {
+      sampleCapsulePerimeter(rx, ry, rw, rh, innerR, false, (fracArr[i] - 0.012 + 1) % 1, p1)
+      sampleCapsulePerimeter(rx, ry, rw, rh, innerR, false, (fracArr[i] - 0.028 + 1) % 1, p2)
+      ctx.moveTo(p1[0] + (ptrX - p1[0]) * pull, p1[1] + (ptrY - p1[1]) * pull)
+      ctx.lineTo(p2[0] + (ptrX - p2[0]) * pull, p2[1] + (ptrY - p2[1]) * pull)
     }
     ctx.stroke()
 
     ctx.globalCompositeOperation = 'source-over'
     for (let i = 0; i < HOVER_PARTICLE_COUNT; i++) {
-      sampleCapsulePerimeter(rx, ry, rw, rh, innerR, false, fracArr[i], curXY)
-      const x = curXY[0] + (ptrX - curXY[0]) * pull
-      const y = curXY[1] + (ptrY - curXY[1]) * pull
+      sampleCapsulePerimeter(rx, ry, rw, rh, innerR, false, fracArr[i], p0)
+      const x = p0[0] + (ptrX - p0[0]) * pull
+      const y = p0[1] + (ptrY - p0[1]) * pull
       const spr = atlas.sprites[spriteIdxArr[i]]
       if (!spr) continue
-      const sz = sizeArr[i] * (receiving ? 1.08 : 0.96)
-      ctx.globalAlpha = (receiving ? 0.86 : 0.56) * (0.72 + 0.28 * breath)
+      const sz = sizeArr[i] * (receiving ? 1.1 : 0.98)
+      ctx.globalAlpha = (receiving ? 0.9 : 0.64) * (0.76 + 0.24 * breath)
       ctx.drawImage(spr, x - sz * 0.5, y - sz * 0.5, sz, sz)
     }
 
@@ -173,7 +174,6 @@ export const dropGravityEffect: ParticleEffectDefinition<'intake.dropGravity'> =
     const { width, height, theme, runScene } = ctx
     if (width <= 8 || height <= 8) return
 
-    // 悬停捕获态：正式提交 P5 持久任务至 NanoScheduler（自动挂起 P1 轨道流并抢占 P2–P4）
     if (payload.mode === 'hover') {
       const staticState: DropHoverFieldState = {
         receiving: Boolean(payload.receiving),
@@ -214,17 +214,16 @@ export const dropGravityEffect: ParticleEffectDefinition<'intake.dropGravity'> =
     const cx = b.left + b.width * 0.5
     const cy = b.top + b.height * 0.5
 
-    // 移开取消（leave）：160ms 外散淡出，无中心焊点
     if (payload.mode === 'leave') {
       const leaveDurMs = 160
       const leaveDurSec = leaveDurMs / 1000
       const pool = new NanoParticlePool(14)
       for (let i = 0; i < 14; i++) {
         sampleCapsulePerimeter(
-          b.left + 2,
-          b.top + 2,
-          Math.max(8, b.width - 4),
-          Math.max(8, b.height - 4),
+          b.left + 3,
+          b.top + 3,
+          Math.max(8, b.width - 6),
+          Math.max(8, b.height - 6),
           radius,
           false,
           i / 14,
@@ -242,7 +241,7 @@ export const dropGravityEffect: ParticleEffectDefinition<'intake.dropGravity'> =
           birthT: 0,
           arriveT: leaveDurSec * 0.9,
           size: 5.8,
-          baseAlpha: 0.42,
+          baseAlpha: 0.46,
           spriteIdx: 2,
           priority: 5,
         })
@@ -263,16 +262,10 @@ export const dropGravityEffect: ParticleEffectDefinition<'intake.dropGravity'> =
       return
     }
 
-    // 松手投放（drop）：320ms 坍缩封口（预烘焙轮廓 LUT 与 Path2D，帧内 0 分配）
-    const durationMs = 320
+    // 松手投放（drop）：完整 380ms 向心正六边形蜂巢收束 → 中心十字星焊点 + 六角扩环 → 银白封口掠光
+    const durationMs = DROP_DURATION_MS
     const durSec = durationMs / 1000
     const pool = new NanoParticlePool(DROP_PARTICLE_COUNT)
-    const plates = createPlateGridBuffers(DROP_PLATE_COUNT)
-    const plateCount = buildPlateGrid(
-      { x: b.left, y: b.top, w: b.width, h: b.height },
-      { maxPlates: DROP_PLATE_COUNT, direction: 'perimeter-in' },
-      plates
-    )
 
     const sealBaked: NanoBakedContour = bakeNanoContour(
       {
@@ -295,11 +288,11 @@ export const dropGravityEffect: ParticleEffectDefinition<'intake.dropGravity'> =
         ctrlY: sy + (cy - sy) * 0.38 + (n2 - 0.5) * 8,
         dstX: cx + (n1 - 0.5) * 4,
         dstY: cy + (n2 - 0.5) * 3,
-        birthT: n2 * 0.03,
-        arriveT: durSec * (0.48 + n1 * 0.14),
+        birthT: n2 * 0.025,
+        arriveT: durSec * (0.44 + n1 * 0.14),
         driftAmp: 1.5,
         size: i % 4 === 0 ? 8.0 : 6.2 + n1 * 2.0,
-        baseAlpha: 0.72 + n2 * 0.24,
+        baseAlpha: 0.78 + n2 * 0.2,
         spriteIdx: i % 4 === 0 ? 0 : i % 3 === 0 ? 2 : 1,
         flags: PARTICLE_FLAG_PERIMETER | (i % 4 === 0 ? PARTICLE_FLAG_WELD : 0),
         priority: 5,
@@ -316,47 +309,49 @@ export const dropGravityEffect: ParticleEffectDefinition<'intake.dropGravity'> =
         rctx.save()
         if (sealBaked.clipPath) rctx.clip(sealBaked.clipPath)
 
-        // 1. 边缘向心收缩微晶甲片（通透镀层 + 正确朝内单侧高光）
-        if (rawU <= 0.68) {
-          const waveP = easeOutCubic(rawU / 0.68)
-          drawPlateWavefront(
+        // 1. 向心正六边形蜂巢收束波前（0%–62%）
+        if (rawU <= 0.62) {
+          const waveP = easeOutCubic(rawU / 0.62)
+          drawDynamicHexWavefront(
             rctx,
-            plates,
-            plateCount,
+            { x: b.left, y: b.top, w: b.width, h: b.height },
             waveP,
             {
-              bandBack: -0.2,
-              bandFront: 0.08,
-              bevel: 2.4,
-              midX: cx,
               direction: 'perimeter-in',
-              opacityScale: 0.78 * (1 - rawU * 0.45),
-              fillOpacityScale: 0.38,
+              cellSize: 11,
+              bandWidthPx: 40,
+              opacityScale: 0.92 * (1 - rawU * 0.32),
+              fillOpacityScale: 0.6,
               bevelOpacityScale: 1.0,
+              maxActivePlates: MAX_DROP_HEX_PLATES,
             },
             atlas
           )
         }
 
-        // 2. 32 颗向心加速坍缩粒子（0%..72%）
-        pool.stepAll(tSec, tmpXY, 0.12)
+        // 2. 36 颗向心彗星粒子
+        pool.stepAll(tSec, tmpXY, 0.1)
         pool.drawTrailsBatched(rctx, tSec, atlas, tmpXY)
-        pool.drawSpritesAndWelds(rctx, tSec, atlas, 0.02, 0.12)
+        pool.drawSpritesAndWelds(rctx, tSec, atlas, 0.02, 0.1)
 
-        // 3. 中心 22px 暖银十字星焊点咬合（52%..82%）
-        if (atlas.spriteWeld && rawU >= 0.52 && rawU <= 0.82) {
-          const wEnv = Math.sin(((rawU - 0.52) / 0.3) * Math.PI)
-          const sz = 22 * (0.88 + 0.2 * wEnv)
-          rctx.globalAlpha = wEnv * 0.92
-          rctx.drawImage(atlas.spriteWeld, cx - sz * 0.5, cy - sz * 0.5, sz, sz)
+        // 3. 中心 22px 锐利十字星焊点 + 正六边形扩环脉冲（48%–80%）
+        if (rawU >= 0.48 && rawU <= 0.8) {
+          const ringU = clamp01((rawU - 0.48) / 0.32)
+          const wEnv = Math.sin(ringU * Math.PI)
+          drawHexPulseRing(rctx, cx, cy, 8 + ringU * 20, wEnv * 0.82, atlas, 1.25)
+          if (atlas.spriteWeld) {
+            const sz = 22 * (0.9 + 0.18 * wEnv)
+            rctx.globalAlpha = wEnv * 0.95
+            rctx.drawImage(atlas.spriteWeld, cx - sz * 0.5, cy - sz * 0.5, sz, sz)
+          }
         }
 
         rctx.restore()
 
-        // 4. 沿圆角投递框单次扫过银白封口微光（直接复用预烘焙 sealBaked）
-        if (rawU >= 0.65) {
-          const sealU = clamp01((rawU - 0.65) / 0.35)
-          drawEdgeSealGlint(rctx, sealBaked, sealU, atlas, tmpXY, 0.84)
+        // 4. 全框连续银白封口掠光（62%–100%）
+        if (rawU >= 0.62) {
+          const sealU = clamp01((rawU - 0.62) / 0.38)
+          drawEdgeSealGlint(rctx, sealBaked, sealU, atlas, tmpXY, 0.88)
         }
 
         return rawU < 1

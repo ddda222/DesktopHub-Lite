@@ -25,8 +25,6 @@ export interface LiquidSkinProps {
   anchor?: NotchAnchor
   /** 可选自定义圆角半径（px）；floating 标准分支优先采用 */
   radius?: number
-  /** split 模式下方悬浮卡片样式 */
-  splitCard?: boolean
   /** 可选流体耳翼张力系数（未传时按展开度与运动态自动微调） */
   earTension?: number
   /** 单路径边缘微呼吸高光状态（idle 态零渲染零功耗） */
@@ -58,7 +56,6 @@ export function LiquidSkin({
   contourMode = 'floating',
   anchor = 'center',
   radius,
-  splitCard = false,
   earTension,
   breathState = 'idle',
   reduced = false
@@ -242,8 +239,7 @@ export function LiquidSkin({
     'liquid-skin pointer-events-none absolute inset-0 z-0 h-full w-full overflow-hidden',
     `variant-${variant}`,
     `contour-${contourMode}`,
-    suspendDuringMotion ? 'is-suspended invisible' : '',
-    splitCard ? 'is-split-card' : ''
+    suspendDuringMotion ? 'is-suspended invisible' : ''
   ]
     .filter(Boolean)
     .join(' ')

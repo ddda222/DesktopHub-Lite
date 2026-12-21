@@ -61,18 +61,16 @@ pub const CATEGORY_ALL: &str = "all";
 
 pub const ISLAND_SHAPE_FLOATING: &str = "floating";
 pub const ISLAND_SHAPE_NOTCH: &str = "notch";
-pub const ISLAND_SHAPE_SPLIT: &str = "split";
 
 pub fn valid_island_shape(shape: &str) -> bool {
-    matches!(
-        shape,
-        ISLAND_SHAPE_FLOATING | ISLAND_SHAPE_NOTCH | ISLAND_SHAPE_SPLIT
-    )
+    matches!(shape, ISLAND_SHAPE_FLOATING | ISLAND_SHAPE_NOTCH)
 }
 
-/// 兼容旧配置或异常字段，统一回退到默认悬浮胶囊形态。
+/// 兼容旧配置或异常字段：历史 `split` 自动平滑回退为 `notch`，其余未知值回退 `floating`。
 pub fn normalize_island_shape(shape: &str) -> String {
-    if valid_island_shape(shape) {
+    if shape == "split" {
+        ISLAND_SHAPE_NOTCH.to_string()
+    } else if valid_island_shape(shape) {
         shape.to_string()
     } else {
         ISLAND_SHAPE_FLOATING.to_string()
@@ -485,6 +483,17 @@ mod tests {
         assert!(valid_island_page(PANEL_STICKY));
         assert!(valid_island_page(PANEL_ROUTING));
         assert!(valid_island_page(PANEL_NOTIFICATIONS));
+    }
+
+    #[test]
+    fn removed_split_shape_gracefully_falls_back_to_notch() {
+        assert!(valid_island_shape(ISLAND_SHAPE_FLOATING));
+        assert!(valid_island_shape(ISLAND_SHAPE_NOTCH));
+        assert!(!valid_island_shape("split"));
+        assert_eq!(normalize_island_shape("floating"), ISLAND_SHAPE_FLOATING);
+        assert_eq!(normalize_island_shape("notch"), ISLAND_SHAPE_NOTCH);
+        assert_eq!(normalize_island_shape("split"), ISLAND_SHAPE_NOTCH);
+        assert_eq!(normalize_island_shape("unknown-shape"), ISLAND_SHAPE_FLOATING);
     }
 
     #[test]

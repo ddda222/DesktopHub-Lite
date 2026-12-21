@@ -12,8 +12,8 @@ export type ModeNavVariant = 'standard' | 'telemetry' | 'mecha' | 'pixel' | 'blu
 export interface ModeNavBudgetInput {
   /** 顶栏展开态外壳总宽（px），来自 expandedWidth computed。 */
   expandedWidth: number
-  /** 是否为 split（母舰+悬浮卡片）外壳形态。 */
-  isSplit: boolean
+  /** 兼容保留字段（贴顶分层形态已移除，默认 false）。 */
+  isSplit?: boolean
   /** 当前内容内边距（px）：narrow 态 14，否则 18。 */
   gutter: number
   /** 当前可见状态信号胶囊数（打包/待答/Orca/邮件），0-4。 */
@@ -200,12 +200,12 @@ export function computeToolsWidth(
  * 纯函数：给定展开宽度、外壳形态、导航形态、信号数与主题变体，确定性计算三级降级布尔值。
  */
 export function computeModeNavBudget(input: ModeNavBudgetInput): ModeNavBudgetResult {
-  const { expandedWidth, isSplit, gutter, toolbarSignalCount, hasLongPackSignal, variant } = input
+  const { expandedWidth, gutter, toolbarSignalCount, hasLongPackSignal, variant } = input
   const navLayout: IslandNavLayout = input.navLayout ?? 'dock'
 
-  const baseToolbarBudget = (expandedWidth - 24) - (isSplit ? 24 : 2 * gutter)
-  // 方案 C（非 split）顶部控制条位于右侧主栏，需扣除左侧 36px 竖轨与 10px 间距
-  const toolbarBudget = navLayout === 'rail' && !isSplit
+  const baseToolbarBudget = (expandedWidth - 24) - 2 * gutter
+  // 方案 C 顶部控制条位于右侧主栏，需扣除左侧 36px 竖轨与 10px 间距
+  const toolbarBudget = navLayout === 'rail'
     ? Math.max(160, baseToolbarBudget - RAIL_WIDTH - RAIL_GAP)
     : baseToolbarBudget
 

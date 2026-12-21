@@ -36,7 +36,7 @@ export function resolveCapsuleTucked(input: CapsuleTuckInput): boolean {
   return true
 }
 
-/** 向上取最接近的偶数整数像素，杜绝居中/split 卡片在高 DPI 下产生 0.5px 亚像素发虚。 */
+/** 向上取最接近的偶数整数像素，杜绝居中卡片在高 DPI 下产生 0.5px 亚像素发虚。 */
 export function ceilEvenPx(value: number): number {
   return Math.ceil(value / 2) * 2
 }
@@ -47,7 +47,7 @@ export function roundEvenPx(value: number): number {
 }
 
 export interface TopShellWidthInput {
-  shape: 'floating' | 'notch' | 'split'
+  shape: 'floating' | 'notch'
   anchor: 'left' | 'center' | 'right'
   expanded: boolean
   visibleWidth: number
@@ -58,9 +58,9 @@ export interface TopShellWidthInput {
 
 /**
  * 计算灵动岛顶部外壳宽度：
- * - 展开态下所有形态（floating / notch / split）与所有锚点（left / center / right）统一对齐偶数像素，
- *   防止新增顶栏按钮后在 split / notch 形态下出现半像素偏移或卡片文字发虚；
- * - 收起态沿用 split / 居中锚点偶数对齐规则。
+ * - 展开态下所有形态（floating / notch）与所有锚点（left / center / right）统一对齐偶数像素，
+ *   防止新增顶栏按钮后在 notch 形态下出现半像素偏移或卡片文字发虚；
+ * - 收起态沿用居中锚点偶数对齐规则。
  */
 export function computeTopShellWidth(input: TopShellWidthInput): number {
   const maxAvail = Math.floor(input.availableWidth / 2) * 2
@@ -71,7 +71,7 @@ export function computeTopShellWidth(input: TopShellWidthInput): number {
     return Math.min(limit, aligned)
   }
   const raw = input.visibleWidth + input.earLeft + input.earRight
-  const aligned = input.expanded || input.shape === 'split' || input.anchor === 'center'
+  const aligned = input.expanded || input.anchor === 'center'
     ? ceilEvenPx(raw)
     : Math.ceil(raw)
   return Math.min(limit, aligned)
