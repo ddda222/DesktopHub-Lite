@@ -656,7 +656,7 @@ export function QuickLookWindow() {
 
   const qlLayoutBtn = (active: boolean) =>
     [
-      'ql-chrome-btn inline-flex items-center justify-center gap-1 h-6 min-w-6 px-1 rounded-[calc(var(--r-chip,6px)-1px)] border text-xs cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-[0.42] disabled:cursor-default',
+      'ql-chrome-btn inline-flex items-center justify-center gap-1 h-6 min-w-6 px-1 rounded-[6px] border text-xs cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-[0.42] disabled:cursor-default',
       active
         ? 'is-active bg-accent-weak border-[color-mix(in_srgb,var(--accent)_55%,var(--line))] text-accent font-semibold'
         : 'border-transparent bg-transparent text-ink-2 font-medium hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'

@@ -346,24 +346,25 @@ export function PagedStrip({
         </button>
 
         {showDots ? (
-          <div className="flex items-center gap-1" role="tablist" aria-label="页码">
+          <div className="flex items-center gap-0.5" role="tablist" aria-label="页码">
             {Array.from({ length: totalPages }, (_, idx) => {
               const active = idx === page
               return (
-                <button
-                  key={idx}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-label={`第 ${idx + 1} 页`}
-                  onClick={() => onPageChange(idx)}
-                  className={[
-                    'relative h-[5px] rounded-full border-0 p-0 cursor-pointer transition-[width,background-color] duration-150 ease-[var(--ease-out)] before:content-[""] before:absolute before:-inset-y-1.5 before:-inset-x-0.5',
-                    active
-                      ? 'w-[14px] bg-[var(--accent)]'
-                      : 'w-[5px] bg-[var(--text-3)]/40 hover:bg-[var(--text-2)]/70'
-                  ].join(' ')}
-                />
+                <span key={idx} className="inline-flex w-[12px] items-center justify-center">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-label={`第 ${idx + 1} 页`}
+                    onClick={() => onPageChange(idx)}
+                    className={[
+                      'relative h-[5px] rounded-full border-0 p-0 cursor-pointer transition-[width,background-color] duration-150 ease-[var(--ease-out)] before:content-[""] before:absolute before:-inset-y-1.5 before:-inset-x-0.5',
+                      active
+                        ? 'w-[12px] bg-[var(--accent)]'
+                        : 'w-[5px] bg-[var(--text-3)]/40 hover:bg-[var(--text-2)]/70'
+                    ].join(' ')}
+                  />
+                </span>
               )
             })}
           </div>

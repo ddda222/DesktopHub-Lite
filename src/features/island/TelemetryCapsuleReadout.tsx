@@ -439,7 +439,9 @@ export default function TelemetryCapsuleReadout({
                       ))}
                       <b
                         className="tel-tick-cursor"
-                        style={{ left: `${tickCursorPos(seg.metric as PercentMetric)}px` }}
+                        style={{
+                          transform: `translate3d(${(tickCursorPos(seg.metric as PercentMetric) - 1).toFixed(2)}px, 0, 0)`
+                        }}
                       />
                     </span>
                   ) : null}

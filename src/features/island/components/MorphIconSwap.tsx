@@ -83,7 +83,7 @@ export function MorphIconSwap({
                 height={iconPx}
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="var(--accent, #2563eb)"
+                stroke="var(--accent)"
                 strokeWidth="2.1"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -117,15 +117,15 @@ export function MorphIconSwap({
                 height={iconPx}
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="var(--accent, #2563eb)"
+                stroke="var(--accent)"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
                 <path d="M12 8V4.2" />
                 <rect x="3.5" y="8" width="17" height="11.5" rx="3.5" />
-                <circle cx="9.2" cy="13.5" r="1.2" fill="var(--accent, #2563eb)" />
-                <circle cx="14.8" cy="13.5" r="1.2" fill="var(--accent, #2563eb)" />
+                <circle cx="9.2" cy="13.5" r="1.2" fill="var(--accent)" />
+                <circle cx="14.8" cy="13.5" r="1.2" fill="var(--accent)" />
               </svg>
             </span>
           )}
@@ -156,7 +156,7 @@ export function MorphIconSwap({
           strokeLinejoin="round"
         >
           <circle cx="6" cy="18.5" r="2.2" />
-          <circle cx="18" cy="5.5" r="2.2" fill="var(--success, #16a34a)" stroke="var(--success, #16a34a)" />
+          <circle cx="18" cy="5.5" r="2.2" fill="var(--success)" stroke="var(--success)" />
           <path className="morph-stroke-draw" d="M8.2 18.5H13a5 5 0 0 0 5-5V8" />
         </svg>
       ) : kind === 'speaker' ? (
@@ -179,7 +179,7 @@ export function MorphIconSwap({
               y1="6"
               x2="13"
               y2="18"
-              stroke="var(--danger, #dc2626)"
+              stroke="var(--danger)"
               strokeWidth="2.5"
             />
           </svg>
@@ -208,7 +208,7 @@ export function MorphIconSwap({
                 height={iconPx}
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="var(--accent, #2563eb)"
+                stroke="var(--accent)"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"

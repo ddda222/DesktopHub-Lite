@@ -10,7 +10,7 @@
 @keyframes capsule-edge-cruise { to { stroke-dashoffset: -100; } }
 @keyframes tel-dot-breathe { 0%, 100% { opacity: 0.62; transform: scale(0.82); } 50% { opacity: 1; transform: scale(1); } }
 @keyframes tel-pulse-breathe { 0%, 100% { transform: scaleY(0.78); opacity: 0.72; } 50% { transform: scaleY(1.16); opacity: 1; } }
-@keyframes tel-tick-bob { 0%, 100% { transform: translateX(-1px) scaleY(1); } 50% { transform: translateX(-1px) scaleY(1.18); } }
+@keyframes tel-tick-bob { 0%, 100% { scale: 1 1; } 50% { scale: 1 1.18; } }
 @keyframes df-spin { to { transform: rotate(360deg); } }
 @keyframes capsule-receipt-draw { to { stroke-dashoffset: 0; } }
 @keyframes living-sheen-sweep { 0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; } 28% { opacity: 0.85; } 100% { transform: translateX(240%) skewX(-18deg); opacity: 0; } }
@@ -20,6 +20,20 @@
 @keyframes capsule-pulse-enter { from { opacity: 0.45; transform: translate3d(0, 3px, 0); } to { opacity: 1; transform: none; } }
 @keyframes drop-zone-enter { from { opacity: 0; transform: translate3d(0, 3px, 0); } to { opacity: 1; transform: none; } }
 @keyframes drop-arrow-nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(2px); } }
+@keyframes app-name-tip-in {
+  from { opacity: 0; transform: translate(-50%, 2px) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* OdometerText 数字滚轮柔边渐变遮罩 */
+.odo-slot {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 16%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 16%, #000 84%, transparent 100%);
+}
+.app-name-tip {
+  transform: translateX(-50%);
+  animation: app-name-tip-in 110ms var(--ease-out) both;
+}
 
 /* 统一紧凑外设电量条（充电微光脉冲 + 等宽状态指示槽） */
 .periph-battery-strip { line-height: 1; }
@@ -125,7 +139,7 @@
 .telemetry-readout-wrap .tel-tick { position: relative; display: inline-flex; flex: none; align-items: center; gap: 0.9px; height: 8px; }
 .telemetry-readout-wrap .tel-tick-cell { width: 1.6px; height: 5px; border-radius: 1px; background: var(--capsule-track, rgb(24 22 18 / 0.18)); }
 .telemetry-readout-wrap .tel-tick-cell.is-lit { background: var(--tel-color, var(--accent)); }
-.telemetry-readout-wrap .tel-tick-cursor { position: absolute; top: 0; width: 1.8px; height: 8px; border-radius: 1px; background: var(--text); transition: left 360ms var(--ease-out); }
+.telemetry-readout-wrap .tel-tick-cursor { position: absolute; left: 0; top: 0; width: 1.8px; height: 8px; border-radius: 1px; background: var(--text); transform-origin: center center; transition: transform 360ms var(--ease-out); }
 .telemetry-readout-wrap:not(.is-reduced) .tel-tick-cursor { animation: tel-tick-bob 1.2s ease-in-out infinite; }
 .telemetry-readout-wrap.is-reduced :is(.tel-ring-arc, .tel-gauge-arc, .tel-gauge-needle, .tel-tick-cursor) { transition: none; }
 
@@ -145,7 +159,7 @@
 .capsule-resting-layer {
   display: flex; width: 100%; height: 100%; min-width: 0; flex: 1 1 auto; align-items: center; justify-content: center; gap: 8px;
   overflow: hidden;
-  transition: opacity 130ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 130ms var(--ease-out), transform 140ms var(--ease-out);
 }
 .capsule-resting-layer.is-three-zone { justify-content: flex-start; gap: 8px; }
 .capsule-zone-left { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; white-space: nowrap; }
@@ -163,7 +177,7 @@
 
 /* 通知脉冲态（微信 / 邮件 / Orca / 系统通知）：三级信息层级与丝滑入场 */
 .capsule-label.is-pulse { gap: 5px; }
-.capsule-resting-layer:not(.is-reduced) .capsule-label.is-pulse { animation: capsule-pulse-enter 140ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.capsule-resting-layer:not(.is-reduced) .capsule-label.is-pulse { animation: capsule-pulse-enter 140ms var(--ease-out) both; }
 .capsule-wechat-pulse-glyph {
   display: inline-flex; flex: none; align-items: center; justify-content: center;
   color: var(--wechat-brand, var(--success));
@@ -254,7 +268,7 @@
 .living-receipt-sheen::after {
   content: ''; position: absolute; inset: 0; width: 40%;
   background: linear-gradient(90deg, transparent, var(--capsule-sheen, rgb(255 255 255 / 0.38)), transparent);
-  animation: living-sheen-sweep 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: living-sheen-sweep 720ms var(--ease-out) both;
 }
 .living-receipt-timer { position: absolute; left: 24px; right: 24px; bottom: 1px; height: 1px; border-radius: 99px; overflow: hidden; opacity: 0.28; pointer-events: none; }
 .living-receipt-timer-fill { width: 100%; background: var(--capsule-grip, rgba(255, 255, 255, 0.34)); animation: living-receipt-countdown var(--receipt-dur, var(--receipt-duration, 2000ms)) linear forwards; }
@@ -269,19 +283,19 @@
 .living-vol-track {
   position: relative; width: 84px; height: 4.5px; border-radius: 999px;
   background: var(--capsule-track, var(--line)); overflow: hidden; cursor: ew-resize;
-  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease;
+  transition: transform 150ms var(--ease-out), background-color 150ms ease;
 }
 .living-vol-track:hover, .living-vol-track:active { transform: scaleY(1.333); }
 .living-vol-fill {
   display: block; width: 100%; height: 100%; border-radius: 999px;
   transform-origin: left center;
   background: var(--volume-fill, var(--accent));
-  transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+  transition: transform 90ms var(--ease-out), opacity 150ms ease;
 }
 .living-vol-fill.is-muted { opacity: 0.32; }
 
 /* 拖放暂存舱入场与磁吸箭头微动 */
-.drop-zone-morph:not(.is-reduced) { animation: drop-zone-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.drop-zone-morph:not(.is-reduced) { animation: drop-zone-enter 180ms var(--ease-out) both; }
 .drop-zone-morph.is-receiving:not(.is-reduced) .drop-zone-arrow { animation: drop-arrow-nudge 1.15s ease-in-out infinite; }
 
 .living-inline-wechat-btn,
@@ -364,7 +378,8 @@
 :root[data-reduced-motion='1'] .drop-zone-morph,
 :root[data-reduced-motion='1'] .drop-zone-arrow,
 :root[data-reduced-motion='1'] .capsule-receipt-svg *,
-:root[data-reduced-motion='1'] .capsule-receipt-info-svg * { animation: none !important; }
+:root[data-reduced-motion='1'] .capsule-receipt-info-svg *,
+:root[data-reduced-motion='1'] .app-name-tip { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .periph-battery-chip .periph-status-dot,
@@ -380,5 +395,6 @@
   .drop-zone-morph,
   .drop-zone-arrow,
   .capsule-receipt-svg *,
-  .capsule-receipt-info-svg * { animation: none !important; }
+  .capsule-receipt-info-svg *,
+  .app-name-tip { animation: none !important; }
 }

@@ -22,7 +22,7 @@
 .island-hit-area.suppressed,
 .island-hit-area.shape-notch { --surface-inset: 0px; }
 .island-hit-area.reduced { transition: none; }
-.island-hit-area.dodge-sliding { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease; }
+.island-hit-area.dodge-sliding { transition: transform 180ms var(--ease-out), opacity 160ms ease; }
 .island-hit-area.dodge-sliding.reduced { transition: none; }
 .island-hit-area.dodge-passthrough { opacity: 0.2; }
 .island-hit-area.narrow .island { --content-gutter: 14px; }
@@ -124,7 +124,7 @@
 .island .dismiss-handle::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: 0; }
 .island .dismiss-handle:active,
 .island .dismiss-handle.dragging { cursor: grabbing; }
-.island .dismiss-pill { transition: opacity 140ms ease, background-color 140ms ease, transform 150ms cubic-bezier(.22, 1, .36, 1); }
+.island .dismiss-pill { transition: opacity 140ms ease, background-color 140ms ease, transform 150ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .island .dismiss-handle:hover .dismiss-pill { transform: scaleX(1.18); opacity: .7; } }
 .island .dismiss-handle.dragging .dismiss-pill { transform: translateY(-1px) scaleX(1.27); opacity: .78; }
 .island .dismiss-handle.ready .dismiss-pill { background: var(--accent); opacity: .92; transform: scaleX(1.41); }

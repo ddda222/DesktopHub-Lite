@@ -157,12 +157,18 @@ export function PackConsole() {
 
   useEffect(() => {
     const el = progressFillRef.current
-    if (!el || displayProgress === null) return
+    if (!el) return
+    if (displayProgress === null) {
+      gsap.set(el, { clearProps: 'transform' })
+      return
+    }
+    const scaleX = Math.max(0, Math.min(1, displayProgress))
     if (reduced) {
-      gsap.set(el, { width: `${Math.round(displayProgress * 100)}%` })
+      gsap.set(el, { scaleX, transformOrigin: 'left center' })
     } else {
       gsap.to(el, {
-        width: `${Math.round(displayProgress * 100)}%`,
+        scaleX,
+        transformOrigin: 'left center',
         duration: 0.42,
         ease: 'power2.out',
         overwrite: 'auto'
@@ -788,6 +794,8 @@ export function PackConsole() {
                 <span
                   ref={progressFillRef}
                   className={`block h-full rounded-full ${
+                    displayProgress !== null ? 'w-full origin-left ' : ''
+                  }${
                     task.stage === 'done'
                       ? 'bg-success'
                       : task.stage === 'error'
@@ -796,7 +804,11 @@ export function PackConsole() {
                           ? 'bg-ink-3'
                           : 'bg-accent'
                   }`}
-                  style={displayProgress !== null ? undefined : { width: '0%' }}
+                  style={
+                    displayProgress !== null
+                      ? { transformOrigin: 'left center' }
+                      : undefined
+                  }
                 />
               </div>
 
