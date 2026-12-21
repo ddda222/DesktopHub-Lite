@@ -104,8 +104,44 @@ test('IslandCapsuleBar.tsx 保留日常生命感、锁宽遥测裁切、天气�
     !bar.includes('sb-bay') && !bar.includes('sb-ime') && !bar.includes('sb-bell') && !bar.includes('OrcaAccountRing'),
     '胶囊栏不应残留一体式系统舱或收起态 Orca 双账号环'
   )
+  assert.ok(bar.includes('capsule-safe-frame') && bar.includes('capsule-scale-stage'), '胶囊栏应使用安全框与整体缩放舞台防止按钮挤出右耳翼')
+  assert.ok(bar.includes('PeripheralBatteryStrip'), '胶囊栏应使用统一紧凑外设电量条 PeripheralBatteryStrip')
+  assert.ok(bar.includes('!expanded && !hasLivingReceipt && showQuickOcr'), '瞬态回执态下不得渲染 quick-ocr 残留按钮')
+  assert.ok(bar.includes('!expanded && !hasLivingReceipt && showQuickCode'), '瞬态回执态下不得渲染 quick-code 残留按钮')
+  assert.ok(
+    !bar.includes('living-inline-eq') && !bar.includes('showInlineAudioEqualizer') && !bar.includes('onToggleAudioMute'),
+    '收起态胶囊栏应彻底移除音乐播放声波图标及其回调'
+  )
   assert.ok(bar.includes('edge-theme-light'), '胶囊栏应统一使用 edge-theme-light 浅色轮廓')
   assert.ok(!bar.includes('mecha-badge') && !bar.includes('pixel-hp'), '胶囊栏不应保留旧特种主题徽章')
+
+  const controlsCss = readIsland('styles/island-controls.css')
+  assert.ok(
+    !/\.island\s+\.capsule\s*\{[^}]*width:\s*calc\(100%\s*\/\s*var\(--capsule-scale/.test(controlsCss),
+    'island-controls.css 中 .island .capsule 不得强占 100%/scale 挤出同级按钮到右耳翼'
+  )
+  const subCss = readIsland('styles/island-subcomponents.css')
+  assert.ok(!subCss.includes('living-inline-eq'), 'island-subcomponents.css 不得残留收起态音乐声波样式')
+
+  const telComp = readIsland('TelemetryCapsuleReadout.tsx')
+  assert.ok(!telComp.includes('domVisibleCap'), 'TelemetryCapsuleReadout 不得再通过 domVisibleCap 静默隐藏已启用指标')
+
+  const notifCenter = fs.readFileSync(path.join(root, 'src', 'features', 'notifications', 'NotificationsCenter.tsx'), 'utf8')
+  const notifStore = fs.readFileSync(path.join(root, 'src', 'features', 'notifications', 'notificationsStore.ts'), 'utf8')
+  const desktopTs = fs.readFileSync(path.join(root, 'src', 'lib', 'desktop', 'desktop.ts'), 'utf8')
+  assert.ok(
+    notifCenter.includes('onPointerDown={(e) => e.stopPropagation()}') && notifCenter.includes('e.stopPropagation()'),
+    '通知清除按钮必须阻断 pointerdown 与 click 冒泡'
+  )
+  assert.ok(
+    desktopTs.includes("invokeHost<NotificationsSnapshot>('dismiss_notification', { id })") &&
+      desktopTs.includes("invokeHost<NotificationsSnapshot>('clear_notifications')"),
+    'desktop.ts 通知清除接口应匹配 Rust 参数并接收权威快照返回值'
+  )
+  assert.ok(
+    notifStore.includes('if (snapshot) applySnapshot(snapshot)'),
+    'notificationsStore.ts 清除后应直接应用后端返回的权威快照'
+  )
 })
 
 test('IslandToolbar.tsx 与 IslandNavRail.tsx 保持 dock/dual/rail 三导航形态与零跳动预算', () => {

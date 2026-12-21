@@ -476,7 +476,6 @@ export default function IslandEntry() {
   const [urgentFeedback, setUrgentFeedback] = useState(false)
   const [orcaQuickCardOpen, setOrcaQuickCardOpen] = useState(false)
   const [livingReceipt, setLivingReceipt] = useState<LivingReceipt | null>(null)
-  const [audioPlaying, setAudioPlaying] = useState(false)
   const [activeSiteExit, setActiveSiteExit] = useState<ActiveSiteExitContext | null>(null)
 
   const tuckedRef = useRef(false)
@@ -696,7 +695,6 @@ export default function IslandEntry() {
         hasLegacyFeedback: Boolean(capsule.feedbackText),
         hasWorkingTask: capsule.hasWorkingTask,
         livingReceipt,
-        audioPlaying,
         orcaStatus: capsule.orcaStatus,
         pendingPromptCount,
         downBps: capsule.telemetrySample?.downBps ?? 0,
@@ -716,7 +714,6 @@ export default function IslandEntry() {
       capsule.feedbackText,
       capsule.hasWorkingTask,
       livingReceipt,
-      audioPlaying,
       capsule.orcaStatus,
       pendingPromptCount,
       capsule.telemetrySample,
@@ -846,8 +843,6 @@ export default function IslandEntry() {
     setOrcaQuickCardOpen,
     livingReceipt,
     setLivingReceipt,
-    audioPlaying,
-    setAudioPlaying,
     activeSiteExit,
     setActiveSiteExit,
     livingState,
@@ -2261,9 +2256,6 @@ export default function IslandEntry() {
               orcaCount={livingState.orcaCount}
               showSiteExitChip={livingState.showSiteExitChip}
               activeSiteExit={activeSiteExit}
-              showInlineAudioEqualizer={livingState.showInlineAudioEqualizer}
-              audioMuted={livingMotion.audioMuted}
-              eqScales={livingMotion.eqScales}
               showInlineWechatAttention={showInlineWechatAttention}
               showInlineMailAttention={showInlineMailAttention}
               ordinaryMailTooltip={ordinaryMailTooltip}
@@ -2304,7 +2296,6 @@ export default function IslandEntry() {
                 setHoveringQuickAction(false)
                 livingMotion.onVolumeTrackPointerUp(ev)
               }}
-              onToggleAudioMute={livingMotion.handleToggleAudioMute}
               onCycleSiteExit={livingMotion.handleCycleSiteExit}
               onOpenOrcaQuickCard={livingMotion.toggleOrcaQuickCard}
               onOpenWechat={interaction.openWechat}

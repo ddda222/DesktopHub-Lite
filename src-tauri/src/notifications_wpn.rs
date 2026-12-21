@@ -25,11 +25,18 @@ const SNAPSHOT_DIR_NAME: &str = ".wpn-snapshot";
 const SNAPSHOT_DB_NAME: &str = "wpn-read.db";
 const FILETIME_UNIX_EPOCH_OFFSET_MS: i64 = 11_644_473_600_000;
 
-/// 本地已清除记录（用于只读兜底模式下模拟单条与全部清除）。
+/// 生成稳定通知指纹，兼容 `created_at == 0` 或系统复用数字 ID 的场景，防止已清除通知复生。
+pub fn notification_fingerprint(item: &NotificationItem) -> String {
+    format!("{}|{}|{}|{}", item.id, item.created_at, item.app_id, item.title)
+}
+
+/// 本地已清除记录（同时覆盖 `wpndb` 只读兜底与 WinRT 主通道失败/无效果时的防复生过滤）。
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DismissedStore {
     pub dismissed_ids: Vec<u32>,
+    #[serde(default)]
+    pub dismissed_fingerprints: Vec<String>,
     pub cleared_before_ms: i64,
 }
 
@@ -61,7 +68,7 @@ impl DismissedStore {
         self.dismissed_ids.contains(&id)
     }
 
-    /// 标记单条通知已清除，并按容量上限裁剪最旧 ID。
+    /// 标记单条通知 ID 已清除，并按容量上限裁剪最旧记录。
     pub fn dismiss_id(&mut self, id: u32) {
         self.dismissed_ids.retain(|&existing| existing != id);
         self.dismissed_ids.push(id);
@@ -71,7 +78,24 @@ impl DismissedStore {
         }
     }
 
-    /// 标记全部通知已清除：推进 `cleared_before_ms` 并补齐当前可见 ID。
+    /// 标记单条通知指纹已清除，并按容量上限裁剪最旧记录。
+    pub fn dismiss_fingerprint(&mut self, fp: String) {
+        self.dismissed_fingerprints.retain(|existing| existing != &fp);
+        self.dismissed_fingerprints.push(fp);
+        if self.dismissed_fingerprints.len() > MAX_DISMISSED_IDS {
+            let overflow = self.dismissed_fingerprints.len() - MAX_DISMISSED_IDS;
+            self.dismissed_fingerprints.drain(0..overflow);
+        }
+    }
+
+    /// 标记完整通知条目已清除（同时写入 ID 与稳定指纹）。
+    pub fn dismiss_item(&mut self, item: &NotificationItem) {
+        self.dismiss_id(item.id);
+        self.dismiss_fingerprint(notification_fingerprint(item));
+    }
+
+    /// 标记全部通知已清除：推进 `cleared_before_ms` 并补齐当前可见 ID（保留供单测复用）。
+    #[cfg(test)]
     pub fn clear_all(&mut self, ids: &[u32], cutoff_ms: i64) {
         if cutoff_ms > self.cleared_before_ms {
             self.cleared_before_ms = cutoff_ms;
@@ -81,9 +105,24 @@ impl DismissedStore {
         }
     }
 
-    /// 过滤掉已清除的通知项。
+    /// 标记全部通知条目已清除（推进时间水位线，同时写入全部 ID 与指纹以覆盖 `created_at == 0` 等边界）。
+    pub fn clear_all_items(&mut self, items: &[NotificationItem], cutoff_ms: i64) {
+        if cutoff_ms > self.cleared_before_ms {
+            self.cleared_before_ms = cutoff_ms;
+        }
+        for item in items {
+            self.dismiss_item(item);
+        }
+    }
+
+    /// 过滤掉已清除的通知项（时间水位线 + ID + 稳定指纹三重防护）。
     pub fn filter_items(&self, items: Vec<NotificationItem>) -> Vec<NotificationItem> {
         let id_set: HashSet<u32> = self.dismissed_ids.iter().copied().collect();
+        let fp_set: HashSet<&str> = self
+            .dismissed_fingerprints
+            .iter()
+            .map(String::as_str)
+            .collect();
         items
             .into_iter()
             .filter(|item| {
@@ -93,7 +132,11 @@ impl DismissedStore {
                 {
                     return false;
                 }
-                !id_set.contains(&item.id)
+                if id_set.contains(&item.id) {
+                    return false;
+                }
+                let fp = notification_fingerprint(item);
+                !fp_set.contains(fp.as_str())
             })
             .collect()
     }
@@ -113,6 +156,13 @@ pub struct WpnFingerprint {
 pub struct WpnCache {
     fingerprint: Option<WpnFingerprint>,
     raw_items: Vec<NotificationItem>,
+}
+
+impl WpnCache {
+    /// 返回最近一次缓存的原始通知副本（供全部清除时补全指纹记录，防止 `created_at == 0` 漏网）。
+    pub fn raw_items_snapshot(&self) -> Vec<NotificationItem> {
+        self.raw_items.clone()
+    }
 }
 
 fn file_meta_pair(path: &Path) -> (u64, u128) {
@@ -516,7 +566,7 @@ mod sqlite_ffi {
                 title = app_name.clone();
             }
             let created_at = filetime_to_unix_ms(arrival_ft);
-            let id = raw_id.max(0) as u32;
+            let id = (raw_id as u64 & 0xFFFF_FFFF) as u32;
             items.push(NotificationItem {
                 id,
                 app_id,
@@ -672,6 +722,37 @@ mod tests {
         let loaded = DismissedStore::load(&dir);
         assert_eq!(loaded, store);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dismissed_store_filters_by_fingerprint_and_zero_timestamp() {
+        let zero_ts_item = NotificationItem {
+            id: 42,
+            app_id: "com.demo.app".into(),
+            app_name: "Demo".into(),
+            title: "无时间戳通知".into(),
+            body: String::new(),
+            created_at: 0,
+        };
+        let fresh_item = NotificationItem {
+            id: 43,
+            app_id: "com.demo.app".into(),
+            app_name: "Demo".into(),
+            title: "新通知".into(),
+            body: String::new(),
+            created_at: 5_000,
+        };
+        let mut store = DismissedStore::default();
+        store.clear_all_items(&[zero_ts_item.clone()], 4_000);
+        let kept = store.filter_items(vec![zero_ts_item.clone(), fresh_item.clone()]);
+        assert_eq!(kept.iter().map(|i| i.id).collect::<Vec<_>>(), vec![43]);
+
+        // 模拟旧版 JSON 仅含 dismissedIds（不含 dismissedFingerprints）时仍能向后兼容反序列化
+        let legacy: DismissedStore =
+            serde_json::from_str(r#"{"dismissedIds":[7],"clearedBeforeMs":100}"#).unwrap();
+        assert_eq!(legacy.dismissed_ids, vec![7]);
+        assert!(legacy.dismissed_fingerprints.is_empty());
+        assert_eq!(legacy.cleared_before_ms, 100);
     }
 
     #[cfg(windows)]

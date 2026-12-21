@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { Icon } from '@/components/Icon'
 import '../styles/island-subcomponents.css'
 
@@ -12,8 +13,101 @@ export interface PeripheralBatteryChipProps {
   compact?: boolean
 }
 
+export interface PeripheralBatteryStripItem {
+  id: string
+  kind: 'keyboard' | 'mouse'
+  percent: number
+  charging?: boolean
+  low?: boolean
+  title?: string
+}
+
+export interface PeripheralBatteryStripProps {
+  items: readonly PeripheralBatteryStripItem[]
+  reduced?: boolean
+}
+
+/** 统一紧凑外设电量条：将多设备合并为单枚 20px 细胶囊，充电与非充电等宽 0px 抖动。 */
+export function PeripheralBatteryStrip({
+  items,
+  reduced = false
+}: PeripheralBatteryStripProps) {
+  if (!items.length) return null
+  return (
+    <span
+      className={`periph-battery-strip inline-flex h-[20px] flex-none items-center gap-[2.5px] rounded-full bg-[var(--fill-1)] px-[5px] text-ink select-none${
+        reduced ? ' is-reduced' : ''
+      }`}
+    >
+      {items.map((item, idx) => {
+        const clampedPercent = Math.max(
+          0,
+          Math.min(100, Number.isFinite(item.percent) ? Math.round(item.percent) : 0)
+        )
+        const isCharging = Boolean(item.charging)
+        const isLow = !isCharging && (Boolean(item.low) || clampedPercent <= 20)
+        const isWarn = !isCharging && !isLow && clampedPercent <= 35
+        const dotColor = isCharging
+          ? 'var(--tint-emerald, var(--success))'
+          : isLow
+            ? 'var(--danger)'
+            : isWarn
+              ? 'var(--tint-amber, var(--warning))'
+              : 'var(--tint-emerald, var(--success))'
+        const label =
+          item.title ||
+          `${item.kind === 'keyboard' ? '键盘' : '鼠标'}电量 ${clampedPercent}%${isCharging ? '（充电中）' : ''}`
+
+        return (
+          <Fragment key={item.id}>
+            {idx > 0 && <span className="periph-strip-sep" aria-hidden="true" />}
+            <span
+              className={`periph-strip-item inline-flex h-[14px] w-[43px] flex-none items-center justify-start gap-[1.5px]${
+                isCharging ? ' is-charging' : ''
+              }${isLow ? ' is-low text-danger' : ''}`}
+              title={label}
+              aria-label={label}
+            >
+              <Icon
+                className={`periph-chip-icon flex-none ${isLow ? 'text-danger' : 'text-ink-2'}`}
+                name={item.kind}
+                size={11}
+                stroke={1.75}
+              />
+              <span className="periph-strip-status" aria-hidden="true">
+                {isCharging ? (
+                  <svg
+                    className="periph-strip-bolt"
+                    width="7"
+                    height="8"
+                    viewBox="0 0 10 12"
+                    fill="currentColor"
+                  >
+                    <path d="M5.9 0.6L1.3 6.5h3.1L3.9 11.4l4.8-6.1H5.5l0.4-4.7z" />
+                  </svg>
+                ) : (
+                  <span
+                    className="periph-status-dot block h-[5px] w-[5px] rounded-full"
+                    style={{
+                      backgroundColor: dotColor,
+                      boxShadow: `0 0 5px color-mix(in srgb, ${dotColor} 48%, transparent)`
+                    }}
+                  />
+                )}
+              </span>
+              <span className="periph-strip-pct inline-flex h-[14px] flex-none items-center font-mono text-[10.5px] font-semibold leading-none tracking-[-0.02em] tabular-nums">
+                {clampedPercent}%
+              </span>
+            </span>
+          </Fragment>
+        )
+      })}
+    </span>
+  )
+}
+
 /**
- * 收起态外设电量胶囊：设备图标 + 语义状态圆点 + 等宽百分比，简洁克制且高辨识度。
+ * 收起态外设电量胶囊（单设备兼容保留导出）：设备图标 + 语义状态圆点 + 紧密左贴百分比。
  */
 export function PeripheralBatteryChip({
   kind,

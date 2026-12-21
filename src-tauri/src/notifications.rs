@@ -128,42 +128,89 @@ impl NotificationsState {
         true
     }
 
-    fn set_items(&self, items: Vec<NotificationItem>) -> NotificationsSnapshot {
+    fn persist_dismissed(&self, next: &DismissedStore) {
+        if self.qa_mode || self.data_dir.as_os_str().is_empty() {
+            return;
+        }
+        if let Err(error) = next.save(&self.data_dir) {
+            crate::log_warn!("保存已清除系统通知记录失败：{error}");
+        }
+    }
+
+    /// 对任意通道（WinRT / wpndb）返回的原始列表统一应用本地已清除记录过滤。
+    pub(crate) fn filter_dismissed(&self, items: Vec<NotificationItem>) -> Vec<NotificationItem> {
+        let dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+        dismissed.filter_items(items)
+    }
+
+    /// 原子应用一次轮询快照（严格锁序：`dismissed -> snapshot`）：
+    /// - 无论是 WinRT 主通道还是 `wpndb` 只读兜底通道，均先按本地已清除集合过滤；
+    /// - 防止轮询线程持有旧数据时把刚清除的通知竞态写回并复活。
+    pub(crate) fn apply_polled_snapshot(
+        &self,
+        mut next: NotificationsSnapshot,
+    ) -> (NotificationsSnapshot, Vec<NotificationItem>, bool) {
+        let dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+        next.items = dismissed.filter_items(next.items);
         let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
-        guard.items = items;
-        guard.clone()
+        let prev_ids: std::collections::HashSet<u32> = guard.items.iter().map(|i| i.id).collect();
+        let added: Vec<NotificationItem> = next
+            .items
+            .iter()
+            .filter(|item| !prev_ids.contains(&item.id))
+            .cloned()
+            .collect();
+        let changed = *guard != next;
+        if changed {
+            *guard = next.clone();
+        }
+        (next, added, changed)
     }
 
-    fn record_dismissed(&self, id: u32) {
-        if self.qa_mode || self.data_dir.as_os_str().is_empty() {
-            return;
-        }
-        let next = {
-            let mut guard = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
-            guard.dismiss_id(id);
-            guard.clone()
+    /// 无条件在本地记录单条通知已清除并立刻从内存快照剔除，锁外持久化到 `dismissed-notifications.json`。
+    pub(crate) fn dismiss_local(&self, id: u32) -> NotificationsSnapshot {
+        let (next, to_persist) = {
+            let mut dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(matched) = guard.items.iter().find(|item| item.id == id) {
+                dismissed.dismiss_item(matched);
+            } else {
+                dismissed.dismiss_id(id);
+            }
+            guard.items.retain(|item| item.id != id);
+            (guard.clone(), dismissed.clone())
         };
-        let _ = next.save(&self.data_dir);
+        self.persist_dismissed(&to_persist);
+        next
     }
 
-    fn record_cleared_all(&self, ids: &[u32], cutoff_ms: i64) {
-        if self.qa_mode || self.data_dir.as_os_str().is_empty() {
-            return;
-        }
-        let next = {
-            let mut guard = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
-            guard.clear_all(ids, cutoff_ms);
-            guard.clone()
+    /// 无条件在本地记录全部通知已清除并立刻清空内存快照，锁外持久化到 `dismissed-notifications.json`。
+    pub(crate) fn clear_local(&self, now_ms: i64) -> NotificationsSnapshot {
+        let cached_raw = self
+            .wpn_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .raw_items_snapshot();
+        let (next, to_persist) = {
+            let mut dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            let mut all_items = guard.items.clone();
+            all_items.extend(cached_raw);
+            let max_ts = all_items.iter().map(|i| i.created_at).max().unwrap_or(0);
+            dismissed.clear_all_items(&all_items, max_ts.max(now_ms));
+            guard.items.clear();
+            (guard.clone(), dismissed.clone())
         };
-        let _ = next.save(&self.data_dir);
+        self.persist_dismissed(&to_persist);
+        next
     }
 
     fn read_fallback(&self, force: bool) -> (String, Vec<NotificationItem>) {
         if self.qa_mode || self.data_dir.as_os_str().is_empty() {
             return ("none".into(), Vec::new());
         }
-        let dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let mut cache = self.wpn_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner()).clone();
         match notifications_wpn::read_fallback_notifications(&self.data_dir, &mut cache, &dismissed, force) {
             Ok(items) => ("wpndb".into(), items),
             Err(error) => {
@@ -795,7 +842,7 @@ mod platform {
             Ok(l) => {
                 let access = access_of(&l);
                 if access == "allowed" {
-                    let items = poll_items(&l)?;
+                    let items = state.filter_dismissed(poll_items(&l)?);
                     return Ok(NotificationsSnapshot {
                         access,
                         source: "winrt".into(),
@@ -833,7 +880,7 @@ mod platform {
         let access = access_of(&listener);
         let dnd = query_dnd();
         if access == "allowed" {
-            let items = poll_items(&listener).unwrap_or_default();
+            let items = state.filter_dismissed(poll_items(&listener).unwrap_or_default());
             return Ok(NotificationsSnapshot {
                 access,
                 source: "winrt".into(),
@@ -943,23 +990,17 @@ mod platform {
 
             match polled {
                 Ok(items) => {
-                    let previous = state.snapshot();
                     let primed = state.primed.load(Ordering::Relaxed);
-                    let prev_ids: std::collections::HashSet<u32> =
-                        previous.items.iter().map(|i| i.id).collect();
-                    let mut added: Vec<NotificationItem> = items
-                        .iter()
-                        .filter(|item| !prev_ids.contains(&item.id))
-                        .cloned()
-                        .collect();
-                    let next = NotificationsSnapshot {
+                    let raw_next = NotificationsSnapshot {
                         access,
                         source,
                         dnd: dnd.active,
                         dnd_supported: dnd.supported,
                         items,
                     };
-                    if state.store(next.clone()) {
+                    // 原子过滤已清除集合并比较更新，杜绝 WinRT 未过滤或轮询竞态复活已清除通知。
+                    let (next, mut added, changed) = state.apply_polled_snapshot(raw_next);
+                    if changed {
                         let _ = app.emit(NOTIFICATIONS_EVENT, &next);
                     }
                     if primed && !added.is_empty() {
@@ -1056,19 +1097,10 @@ pub fn open_notification(
         // 仅当应用成功唤起后才移除通知；失败则保留通知并返回错误。
         platform::activate_app(&aumid, &app_name)?;
         if current.source == "winrt" {
-            if platform::remove_notification(id).is_err() {
-                state.record_dismissed(id);
-            }
-        } else {
-            state.record_dismissed(id);
+            let _ = platform::remove_notification(id);
         }
-        let remaining: Vec<NotificationItem> = state
-            .snapshot()
-            .items
-            .into_iter()
-            .filter(|item| item.id != id)
-            .collect();
-        let next = state.set_items(remaining);
+        // 无论 WinRT 是否成功移除，均无条件写入本地已清除集合并广播最新快照，防止 900ms 后复生。
+        let next = state.dismiss_local(id);
         let _ = app.emit(NOTIFICATIONS_EVENT, &next);
         Ok(())
     }
@@ -1084,31 +1116,22 @@ pub fn dismiss_notification(
     app: tauri::AppHandle,
     state: tauri::State<'_, NotificationsState>,
     id: u32,
-) -> Result<(), String> {
+) -> Result<NotificationsSnapshot, String> {
     use tauri::Emitter;
     #[cfg(windows)]
     {
         let current = state.snapshot();
         if current.source == "winrt" {
-            if platform::remove_notification(id).is_err() {
-                state.record_dismissed(id);
-            }
-        } else {
-            state.record_dismissed(id);
+            let _ = platform::remove_notification(id);
         }
-        let remaining: Vec<NotificationItem> = state
-            .snapshot()
-            .items
-            .into_iter()
-            .filter(|item| item.id != id)
-            .collect();
-        let next = state.set_items(remaining);
+        // 无论 WinRT RemoveNotification 报错或便携版权限下静默无效果，都必须本地持久化过滤并立刻广播。
+        let next = state.dismiss_local(id);
         let _ = app.emit(NOTIFICATIONS_EVENT, &next);
-        Ok(())
+        Ok(next)
     }
     #[cfg(not(windows))]
     {
-        let _ = (&app, id);
+        let _ = (&app, &state, id);
         Err("仅支持 Windows".into())
     }
 }
@@ -1117,27 +1140,22 @@ pub fn dismiss_notification(
 pub fn clear_notifications(
     app: tauri::AppHandle,
     state: tauri::State<'_, NotificationsState>,
-) -> Result<(), String> {
+) -> Result<NotificationsSnapshot, String> {
     use tauri::Emitter;
     #[cfg(windows)]
     {
         let current = state.snapshot();
-        let ids: Vec<u32> = current.items.iter().map(|i| i.id).collect();
-        let max_ts = current.items.iter().map(|i| i.created_at).max().unwrap_or(0);
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
         if current.source == "winrt" {
-            if platform::clear_all().is_err() {
-                state.record_cleared_all(&ids, max_ts.max(now_ms));
-            }
-        } else {
-            state.record_cleared_all(&ids, max_ts.max(now_ms));
+            let _ = platform::clear_all();
         }
-        let next = state.set_items(Vec::new());
+        // 无论 WinRT ClearNotifications 是否生效，均无条件推进本地水位线与指纹记录并立刻广播空列表。
+        let next = state.clear_local(now_ms);
         let _ = app.emit(NOTIFICATIONS_EVENT, &next);
-        Ok(())
+        Ok(next)
     }
     #[cfg(not(windows))]
     {
@@ -1360,5 +1378,131 @@ mod tests {
         assert!(!is_dnd_active(Some(false), Some(4), Some(0), Some(false)));
         assert!(dnd_supported(None, Some(1), None, None));
         assert!(!dnd_supported(None, None, None, None));
+    }
+
+    #[test]
+    fn winrt_and_wpndb_dismiss_and_clear_survive_repoll_and_restart() {
+        let dir = std::env::temp_dir().join(format!("dh-notif-dismiss-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = NotificationsState::new(dir.clone(), false);
+
+        let n1 = NotificationItem {
+            id: 101,
+            app_id: "com.example.a".into(),
+            app_name: "AppA".into(),
+            title: "消息 1".into(),
+            body: "正文 1".into(),
+            created_at: 1_000,
+        };
+        let n2 = NotificationItem {
+            id: 102,
+            app_id: "com.example.b".into(),
+            app_name: "AppB".into(),
+            title: "消息 2".into(),
+            body: "正文 2".into(),
+            created_at: 2_000,
+        };
+        let n_zero = NotificationItem {
+            id: 103,
+            app_id: "com.example.c".into(),
+            app_name: "AppC".into(),
+            title: "无时间消息".into(),
+            body: String::new(),
+            created_at: 0,
+        };
+        let n_new = NotificationItem {
+            id: 104,
+            app_id: "com.example.a".into(),
+            app_name: "AppA".into(),
+            title: "清除后的新消息".into(),
+            body: String::new(),
+            created_at: 9_000,
+        };
+
+        // 1) 模拟 WinRT 主通道首次轮询收到 3 条通知
+        let initial = NotificationsSnapshot {
+            access: "allowed".into(),
+            source: "winrt".into(),
+            dnd: false,
+            dnd_supported: true,
+            items: vec![n1.clone(), n2.clone(), n_zero.clone()],
+        };
+        let (applied, _, changed) = state.apply_polled_snapshot(initial.clone());
+        assert!(changed);
+        assert_eq!(applied.items.len(), 3);
+
+        // 2) 单条清除 101（即使 WinRT RemoveNotification 失败或无效果返回旧列表），重轮询绝不复生
+        let after_dismiss = state.dismiss_local(101);
+        assert_eq!(
+            after_dismiss.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![102, 103]
+        );
+        let (repolled, added, _) = state.apply_polled_snapshot(initial.clone());
+        assert_eq!(
+            repolled.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![102, 103]
+        );
+        assert!(added.is_empty(), "已清除通知不得再次作为新消息弹出");
+
+        // 3) 全部清除（含 created_at == 0 的 103），重轮询绝不复生，仅新到达的 104 允许出现
+        let after_clear = state.clear_local(5_000);
+        assert!(after_clear.items.is_empty());
+        let with_new = NotificationsSnapshot {
+            access: "allowed".into(),
+            source: "winrt".into(),
+            dnd: false,
+            dnd_supported: true,
+            items: vec![n1.clone(), n2.clone(), n_zero.clone(), n_new.clone()],
+        };
+        let (repolled_after_clear, added_after_clear, _) = state.apply_polled_snapshot(with_new);
+        assert_eq!(
+            repolled_after_clear.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![104]
+        );
+        assert_eq!(
+            added_after_clear.iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![104]
+        );
+
+        // 4) 模拟程序重启后从磁盘 dismissed-notifications.json 恢复，wpndb 通道同样不复生
+        let restarted = NotificationsState::new(dir.clone(), false);
+        let wpn_snap = NotificationsSnapshot {
+            access: "denied".into(),
+            source: "wpndb".into(),
+            dnd: false,
+            dnd_supported: true,
+            items: vec![n1, n2, n_zero, n_new],
+        };
+        let (restored_snap, _, _) = restarted.apply_polled_snapshot(wpn_snap);
+        assert_eq!(
+            restored_snap.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![104]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn qa_mode_dismiss_still_filters_in_memory() {
+        let state = NotificationsState::new(PathBuf::new(), true);
+        let n1 = NotificationItem {
+            id: 201,
+            app_id: "qa.app".into(),
+            app_name: "QA".into(),
+            title: "测试通知".into(),
+            body: String::new(),
+            created_at: 1_000,
+        };
+        let snap = NotificationsSnapshot {
+            access: "allowed".into(),
+            source: "winrt".into(),
+            dnd: false,
+            dnd_supported: false,
+            items: vec![n1.clone()],
+        };
+        state.apply_polled_snapshot(snap.clone());
+        assert!(state.dismiss_local(201).items.is_empty());
+        let (repolled, _, _) = state.apply_polled_snapshot(snap);
+        assert!(repolled.items.is_empty());
     }
 }

@@ -33,7 +33,7 @@ import type { QuickImageOcrPayload } from '../composables/useIslandInteraction'
 import type { ActiveSiteExitContext, LivingReceipt } from '../livingMotion'
 import MorphIconSwap from './MorphIconSwap'
 import OdometerText from './OdometerText'
-import PeripheralBatteryChip from './PeripheralBatteryChip'
+import { PeripheralBatteryStrip } from './PeripheralBatteryChip'
 import WeatherBadge from './WeatherBadge'
 
 export interface IslandCapsuleBarProps {
@@ -98,10 +98,6 @@ export interface IslandCapsuleBarProps {
   /** 浏览器重点站点出口标签（联动 FlClash 分流） */
   showSiteExitChip?: boolean
   activeSiteExit?: ActiveSiteExitContext | null
-  /** 主胶囊内紧凑 4 柱音频声波小图标 */
-  showInlineAudioEqualizer?: boolean
-  audioMuted?: boolean
-  eqScales?: readonly [number, number, number, number]
   /** 收起常态下岛内紧凑微信翠绿 wx 待关注微图标按钮 */
   showInlineWechatAttention?: boolean
   /** 收起常态下普通新邮件提醒小图标按钮（无验证码） */
@@ -123,7 +119,6 @@ export interface IslandCapsuleBarProps {
   onVolumeTrackPointerDown: (event: ReactPointerEvent<HTMLElement>) => void
   onVolumeTrackPointerMove: (event: ReactPointerEvent<HTMLElement>) => void
   onVolumeTrackPointerUp: (event: ReactPointerEvent<HTMLElement>) => void
-  onToggleAudioMute: () => void
   onCycleSiteExit: () => void
   onOpenOrcaQuickCard: () => void
   onOpenWechat: () => void
@@ -188,9 +183,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     orcaCount,
     showSiteExitChip,
     activeSiteExit,
-    showInlineAudioEqualizer,
-    audioMuted,
-    eqScales,
     showInlineWechatAttention,
     showInlineMailAttention,
     ordinaryMailTooltip,
@@ -209,15 +201,19 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     onVolumeTrackPointerDown,
     onVolumeTrackPointerMove,
     onVolumeTrackPointerUp,
-    onToggleAudioMute,
     onCycleSiteExit,
     onOpenOrcaQuickCard,
     onOpenWechat
   } = props
 
   const hasLivingReceipt = !expanded && Boolean(livingReceipt)
-  const compactVolumeReceipt = (capsuleWidth ?? 280) < 252
-  const showCopyPreview = (capsuleWidth ?? 280) >= 204
+  // 收起态胶囊内容整体按 --capsule-scale 等比缩放：CSS 以逻辑宽（视觉宽 / scale）排版后再 transform 缩放，
+  // 因此宽度预算与遥测估算统一换算到逻辑像素坐标系，保证 75%–125% 各缩放档排版余量一致。
+  const capsuleScale = Number.isFinite(scale) && (scale ?? 0) > 0 ? (scale as number) : 1
+  const logicalCapsuleWidth =
+    typeof capsuleWidth === 'number' && capsuleWidth > 0 ? capsuleWidth / capsuleScale : capsuleWidth
+  const compactVolumeReceipt = (logicalCapsuleWidth ?? 280) < 252
+  const showCopyPreview = (logicalCapsuleWidth ?? 280) >= 204
   const isWechatPulse =
     capsuleStatus.kind === 'pulse' && activePulseBanner?.source === 'wechat'
 
@@ -247,7 +243,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     const hasSiteChip = Boolean(!expanded && showSiteExitChip && activeSiteExit)
     const compactBarHidden = Boolean(peripheralBadges.length > 0 && hasSiteChip)
     return planCollapsedCapsuleBudget({
-      capsuleWidth: capsuleWidth ?? 0,
+      capsuleWidth: logicalCapsuleWidth ?? 0,
       shape,
       variant,
       styleMode: telemetryStyle,
@@ -257,7 +253,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
       hasWeather: Boolean(weather),
       weatherText: weatherTempText,
       hasClock: Boolean(clockText),
-      hasEq: Boolean(!expanded && showInlineAudioEqualizer),
       hasWechat: Boolean(!expanded && showInlineWechatAttention),
       hasMail: Boolean(!expanded && showInlineMailAttention),
       hasOrcaBot: Boolean(!expanded && showInlineOrcaBot),
@@ -273,7 +268,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     otherBadges,
     showSiteExitChip,
     activeSiteExit,
-    capsuleWidth,
+    logicalCapsuleWidth,
     shape,
     variant,
     telemetryStyle,
@@ -282,7 +277,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     weather,
     weatherTempText,
     clockText,
-    showInlineAudioEqualizer,
     showInlineWechatAttention,
     showInlineMailAttention,
     showInlineOrcaBot
@@ -318,7 +312,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     const hasSiteChip = Boolean(showSiteExitChip && activeSiteExit)
     const compactBarHidden = Boolean(peripheralBadges.length > 0 && hasSiteChip)
     return fitTelemetryReadout(raw, {
-      capsuleWidth,
+      capsuleWidth: logicalCapsuleWidth,
       shape,
       variant,
       styleMode: telemetryStyle,
@@ -327,7 +321,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
       hasWeather: Boolean(weather),
       weatherText: weatherTempText,
       hasClock: Boolean(clockText),
-      hasEq: Boolean(showInlineAudioEqualizer),
       hasWechat: Boolean(showBudgetedWechat),
       hasMail: Boolean(showBudgetedMail),
       hasOrcaBot: Boolean(showBudgetedOrcaBot),
@@ -345,7 +338,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     peripheralBadges.length,
     showSiteExitChip,
     activeSiteExit,
-    capsuleWidth,
+    logicalCapsuleWidth,
     shape,
     variant,
     telemetryStyle,
@@ -354,7 +347,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     weather,
     weatherTempText,
     clockText,
-    showInlineAudioEqualizer,
     showBudgetedWechat,
     showBudgetedMail,
     showBudgetedOrcaBot,
@@ -461,268 +453,231 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     ? { duration: 0.14, ease: 'power1.out' }
     : { duration: 0.26, ease: 'power3.out' }
 
-  const activeEqScales = eqScales ?? ([0.35, 0.72, 0.54, 0.42] as const)
+  const peripheralStripItems = useMemo(
+    () =>
+      visiblePeripheralBadges
+        .filter((badge) => Boolean(badge.peripheral))
+        .map((badge) => ({
+          id: badge.id,
+          kind: badge.peripheral!.kind,
+          percent: badge.peripheral!.percent,
+          charging: badge.peripheral!.charging,
+          low: badge.peripheral!.low,
+          title: badge.title
+        })),
+    [visiblePeripheralBadges]
+  )
 
   return (
     <div className={`${barClassName} relative`}>
-      <button
-        className={capsuleClassName}
-        type="button"
-        aria-expanded={expanded}
-        title={
-          expanded || capsuleStatus.kind === 'telemetry'
-            ? undefined
-            : capsuleStatus.tooltip || undefined
-        }
-        aria-label={
-          blockingApprovalTitle !== null
-            ? blockingApprovalTitle
-            : `${capsuleStatus.ariaText || capsuleStatus.text}，${expanded ? '收起面板' : '展开面板'}`
-        }
-        inert={!revealed}
-        aria-description="按住拖动位置，单击展开或收起"
-        onPointerDown={(e) => {
-          e.stopPropagation()
-          onBeginWindowDrag(e)
-        }}
-        onMouseDown={onCapsuleMouseDown}
-        onContextMenu={onCapsuleContextMenu}
-        onClick={(e) => onActivateCapsule(e.nativeEvent)}
-      >
-        {/* 瞬态回执入场柔和掠光微扫 */}
-        {hasLivingReceipt && revealed && !motionReduced && livingReceipt && (
-          <span
-            key={`sheen-${livingReceipt.key}`}
-            className="living-receipt-sheen pointer-events-none absolute inset-0 z-[1] overflow-hidden rounded-[inherit]"
-            aria-hidden="true"
-          />
-        )}
-
-        {/* 瞬态回执底缘 1.5px 极细静默倒计时微线 */}
-        {hasLivingReceipt && revealed && livingReceipt && (
-          <span
-            key={`timer-${livingTimerKey}`}
-            className={`living-receipt-timer kind-${livingReceipt.kind}${
-              volumeDragging ? ' is-paused' : ''
-            }${motionReduced ? ' is-reduced' : ''}`}
-            aria-hidden="true"
+      {/* 严格限制在安全内壁之内：先裁切安全框，再按逻辑宽排版后统一整体缩放，彻底杜绝按钮被挤出右耳翼 */}
+      <div className="capsule-safe-frame">
+        <div className="capsule-scale-stage">
+          <button
+            className={capsuleClassName}
+            type="button"
+            aria-expanded={expanded}
+            title={
+              expanded || capsuleStatus.kind === 'telemetry'
+                ? undefined
+                : capsuleStatus.tooltip || undefined
+            }
+            aria-label={
+              blockingApprovalTitle !== null
+                ? blockingApprovalTitle
+                : `${capsuleStatus.ariaText || capsuleStatus.text}，${expanded ? '收起面板' : '展开面板'}`
+            }
+            inert={!revealed}
+            aria-description="按住拖动位置，单击展开或收起"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              onBeginWindowDrag(e)
+            }}
+            onMouseDown={onCapsuleMouseDown}
+            onContextMenu={onCapsuleContextMenu}
+            onClick={(e) => onActivateCapsule(e.nativeEvent)}
           >
-            <span
-              className="living-receipt-timer-fill block h-full origin-left bg-accent"
-              style={
-                {
-                  '--receipt-dur': `${Math.max(400, livingReceipt.durationMs ?? 1600)}ms`
-                } as CSSProperties
-              }
-            />
-          </span>
-        )}
+            {/* 瞬态回执入场柔和掠光微扫 */}
+            {hasLivingReceipt && revealed && !motionReduced && livingReceipt && (
+              <span
+                key={`sheen-${livingReceipt.key}`}
+                className="living-receipt-sheen pointer-events-none absolute inset-0 z-[1] overflow-hidden rounded-[inherit]"
+                aria-hidden="true"
+              />
+            )}
 
-        <span ref={bindCapsuleTextEl} className={capsuleTextClassName} aria-hidden="true">
-          {/* 同槽双层重叠景深舞台（grid-area: 1 / 1） */}
-          <span
-            className={`capsule-depth-stage relative flex min-w-0 flex-1 items-center justify-center${hasLivingReceipt ? ' has-living-receipt' : ''}`}
-          >
-            {/* 第 1 层：常驻日常层 */}
-            <span className={restingLayerClassName} aria-hidden={hasLivingReceipt}>
-              {isThreeZone ? (
-                <>
-                  {/* 左区：声波开关 + 今日天气 + 时钟 + 分隔竖线 */}
-                  <span className="capsule-zone-left">
-                    <GsapPresence
-                      initial={motionReduced ? false : { opacity: 0, scale: 0.72 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={motionReduced ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
-                      transition={pillTransition}
-                    >
-                      {showInlineAudioEqualizer ? (
-                        <button
-                          key="inline-audio-eq"
-                          type="button"
-                          className={`living-inline-eq-btn${audioMuted ? ' is-muted' : ''}`}
-                          title={
-                            audioMuted ? '已静音 · 点击恢复系统声音' : '正在播放音频 · 点击快速静音'
-                          }
-                          aria-label={audioMuted ? '恢复系统音量' : '快速静音'}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onToggleAudioMute()
-                          }}
-                        >
-                          <span
-                            className={`living-inline-eq${audioMuted ? ' is-muted' : ''}`}
-                            aria-hidden="true"
-                          >
-                            {activeEqScales.map((sc, idx) => (
-                              <span
-                                key={idx}
-                                className="living-inline-eq-col"
-                                style={{ transform: `scaleY(${sc.toFixed(3)})` }}
-                              />
-                            ))}
-                          </span>
-                        </button>
-                      ) : null}
-                    </GsapPresence>
-                    {telemetry && (
-                      <span className={`telemetry-led ${capsuleStatus.kind}`} />
-                    )}
-                    {weather && <WeatherBadge snapshot={weather} />}
-                    {clockText && (
-                      <span className="capsule-pinned-clock tnum">{clockText}</span>
-                    )}
-                    {(weather || clockText) && hasCenterContent && (
-                      <span className="capsule-clock-sep" aria-hidden="true" />
-                    )}
-                  </span>
+            {/* 瞬态回执底缘 1.5px 极细静默倒计时微线 */}
+            {hasLivingReceipt && revealed && livingReceipt && (
+              <span
+                key={`timer-${livingTimerKey}`}
+                className={`living-receipt-timer kind-${livingReceipt.kind}${
+                  volumeDragging ? ' is-paused' : ''
+                }${motionReduced ? ' is-reduced' : ''}`}
+                aria-hidden="true"
+              >
+                <span
+                  className="living-receipt-timer-fill block h-full origin-left bg-accent"
+                  style={
+                    {
+                      '--receipt-dur': `${Math.max(400, livingReceipt.durationMs ?? 1600)}ms`
+                    } as CSSProperties
+                  }
+                />
+              </span>
+            )}
 
-                  {/* 中区：受控裁剪的遥测微读数或空闲文案（严格限定在左区与右区之间） */}
-                  {hasCenterContent && (
-                    <span className="capsule-zone-center">
-                      <span className={labelClassName}>
-                        {hasCenterTelemetry && fittedTelemetryReadout ? (
-                          <TelemetryCapsuleReadout
-                            readout={fittedTelemetryReadout}
-                            styleMode={telemetryStyle}
-                            compact={capsuleBudget.telemetryCompact}
-                            reduced={motionReduced}
-                          />
-                        ) : (
-                          <span
-                            ref={bindCapsuleStatusLabelEl}
-                            className="capsule-status-text truncate text-xs font-medium text-ink"
-                          >
-                            就绪
-                          </span>
+            <span ref={bindCapsuleTextEl} className={capsuleTextClassName} aria-hidden="true">
+              {/* 同槽双层重叠景深舞台（grid-area: 1 / 1） */}
+              <span
+                className={`capsule-depth-stage relative flex min-w-0 flex-1 items-center justify-center${hasLivingReceipt ? ' has-living-receipt' : ''}`}
+              >
+                {/* 第 1 层：常驻日常层 */}
+                <span className={restingLayerClassName} aria-hidden={hasLivingReceipt}>
+                  {isThreeZone ? (
+                    <>
+                      {/* 左区：今日天气 + 时钟 + 分隔竖线（已移除收起态音乐播放声波图标） */}
+                      <span className="capsule-zone-left">
+                        {telemetry && (
+                          <span className={`telemetry-led ${capsuleStatus.kind}`} />
+                        )}
+                        {weather && <WeatherBadge snapshot={weather} />}
+                        {clockText && (
+                          <span className="capsule-pinned-clock tnum">{clockText}</span>
+                        )}
+                        {(weather || clockText) && hasCenterContent && (
+                          <span className="capsule-clock-sep" aria-hidden="true" />
                         )}
                       </span>
-                    </span>
-                  )}
 
-                  {/* 右区：微信/邮件/机器人微图标 + FlClash 分流胶囊 + 外设电量 + 其他徽标 */}
-                  {hasRightZone && (
-                    <span className="capsule-zone-right">
-                      {showBudgetedWechat && (
-                        <button
-                          type="button"
-                          className={`living-inline-wechat-btn${motionReduced ? ' is-reduced' : ''}`}
-                          title="微信有待关注提醒 · 点击切回微信查看"
-                          aria-label="微信有待关注提醒，点击切回微信查看"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onOpenWechat()
-                          }}
-                        >
-                          <span className="wechat-inline-core" aria-hidden="true">
-                            <Icon name="wechat" size={13} stroke={1.75} />
-                            <span className="wechat-pulse-ring" />
-                          </span>
-                        </button>
-                      )}
-
-                      {showBudgetedMail && (
-                        <button
-                          type="button"
-                          className="living-inline-mail-btn"
-                          title={ordinaryMailTooltip || '收到新邮件 · 点击标记已阅'}
-                          aria-label={ordinaryMailTooltip || '收到新邮件，点击标记已阅'}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onAcknowledgeOrdinaryMail?.()
-                          }}
-                        >
-                          <span className="mail-inline-core" aria-hidden="true">
-                            <Icon name="mail" size={13} stroke={1.75} />
-                            <span className="mail-attention-dot" />
-                          </span>
-                        </button>
-                      )}
-
-                      {showBudgetedOrcaBot && (
-                        <button
-                          type="button"
-                          className={`living-inline-orca-btn${orcaWaiting ? ' is-waiting' : ''}${
-                            orcaQuickCardOpen ? ' is-active' : ''
-                          }`}
-                          aria-expanded={Boolean(orcaQuickCardOpen)}
-                          title={
-                            orcaQuickCardOpen
-                              ? 'Orca 任务速览已展开 · 再次点击收起'
-                              : orcaWaiting
-                                ? `Orca 等你拍板 (${orcaCount || 1}) · 点击展开任务速览`
-                                : `Orca 正在后台运行 (${orcaCount || 1}) · 点击展开任务速览`
-                          }
-                          aria-label={
-                            orcaQuickCardOpen
-                              ? '收起 Orca 任务速览'
-                              : orcaWaiting
-                                ? 'Orca 等待确认，点击展开任务速览'
-                                : 'Orca 后台运行中，点击展开任务速览'
-                          }
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onOpenOrcaQuickCard()
-                          }}
-                        >
-                          <MorphIconSwap
-                            kind="bot"
-                            waiting={orcaWaiting}
-                            size={16}
-                            bare
-                            reduced={motionReduced}
-                          />
-                        </button>
-                      )}
-
-                      {showBudgetedSiteChip && activeSiteExit && (
-                        <button
-                          type="button"
-                          className={`living-site-chip inline-flex h-[18px] min-w-0 flex-initial items-center gap-1 rounded-full bg-[var(--capsule-chip-bg)] px-1.5 text-2xs text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-colors hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink${
-                            capsuleBudget.siteChipMode === 'compact'
-                              ? ' is-compact'
-                              : capsuleBudget.siteChipMode === 'target-only'
-                                ? ' is-target-only'
-                                : ''
-                          }`}
-                          title={`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onCycleSiteExit()
-                          }}
-                        >
-                          {capsuleBudget.siteChipMode !== 'target-only' && (
-                            <span className="living-site-domain min-w-0 truncate font-medium text-ink">
-                              {activeSiteExit.domain}
-                            </span>
-                          )}
-                          <span className="living-site-exit min-w-0 truncate rounded bg-accent-weak px-1 font-mono text-[9px] font-semibold text-accent">
-                            {activeSiteExit.currentTarget}
-                          </span>
-                        </button>
-                      )}
-
-                      {(visiblePeripheralBadges.length > 0 || visibleOtherBadges.length > 0) && (
-                        <span className="capsule-badges flex min-w-0 flex-none items-center gap-[5px]">
-                          {visiblePeripheralBadges.map((badge) =>
-                            badge.peripheral ? (
-                              <PeripheralBatteryChip
-                                key={badge.id}
-                                kind={badge.peripheral.kind}
-                                percent={badge.peripheral.percent}
-                                charging={badge.peripheral.charging}
-                                low={badge.peripheral.low}
-                                title={badge.title}
+                      {/* 中区：刚性固定槽宽的全量遥测微读数（绝不隐藏任何已启用项） */}
+                      {hasCenterContent && (
+                        <span className="capsule-zone-center">
+                          <span className={labelClassName}>
+                            {hasCenterTelemetry && fittedTelemetryReadout ? (
+                              <TelemetryCapsuleReadout
+                                readout={fittedTelemetryReadout}
+                                styleMode={telemetryStyle}
                                 reduced={motionReduced}
-                                compact={capsuleBudget.compactPeripheral}
                               />
-                            ) : null
+                            ) : (
+                              <span
+                                ref={bindCapsuleStatusLabelEl}
+                                className="capsule-status-text truncate text-xs font-medium text-ink"
+                              >
+                                就绪
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      )}
+
+                      {/* 右区：微信/邮件/机器人微图标 + 固定宽 FlClash 分流胶囊 + 统一外设电量条 + 其他徽标 */}
+                      {hasRightZone && (
+                        <span className="capsule-zone-right">
+                          {showBudgetedWechat && (
+                            <button
+                              type="button"
+                              className={`living-inline-wechat-btn${motionReduced ? ' is-reduced' : ''}`}
+                              title="微信有待关注提醒 · 点击切回微信查看"
+                              aria-label="微信有待关注提醒，点击切回微信查看"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onOpenWechat()
+                              }}
+                            >
+                              <span className="wechat-inline-core" aria-hidden="true">
+                                <Icon name="wechat" size={12} stroke={1.75} />
+                                <span className="wechat-pulse-ring" />
+                              </span>
+                            </button>
                           )}
-                          {visibleOtherBadges.map((badge) => (
+
+                          {showBudgetedMail && (
+                            <button
+                              type="button"
+                              className="living-inline-mail-btn"
+                              title={ordinaryMailTooltip || '收到新邮件 · 点击标记已阅'}
+                              aria-label={ordinaryMailTooltip || '收到新邮件，点击标记已阅'}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onAcknowledgeOrdinaryMail?.()
+                              }}
+                            >
+                              <span className="mail-inline-core" aria-hidden="true">
+                                <Icon name="mail" size={12} stroke={1.75} />
+                                <span className="mail-attention-dot" />
+                              </span>
+                            </button>
+                          )}
+
+                          {showBudgetedOrcaBot && (
+                            <button
+                              type="button"
+                              className={`living-inline-orca-btn${orcaWaiting ? ' is-waiting' : ''}${
+                                orcaQuickCardOpen ? ' is-active' : ''
+                              }`}
+                              aria-expanded={Boolean(orcaQuickCardOpen)}
+                              title={
+                                orcaQuickCardOpen
+                                  ? 'Orca 任务速览已展开 · 再次点击收起'
+                                  : orcaWaiting
+                                    ? `Orca 等你拍板 (${orcaCount || 1}) · 点击展开任务速览`
+                                    : `Orca 正在后台运行 (${orcaCount || 1}) · 点击展开任务速览`
+                              }
+                              aria-label={
+                                orcaQuickCardOpen
+                                  ? '收起 Orca 任务速览'
+                                  : orcaWaiting
+                                    ? 'Orca 等待确认，点击展开任务速览'
+                                    : 'Orca 后台运行中，点击展开任务速览'
+                              }
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onOpenOrcaQuickCard()
+                              }}
+                            >
+                              <MorphIconSwap
+                                kind="bot"
+                                waiting={orcaWaiting}
+                                size={14}
+                                bare
+                                reduced={motionReduced}
+                              />
+                            </button>
+                          )}
+
+                          {showBudgetedSiteChip && activeSiteExit && (
+                            <button
+                              type="button"
+                              className="living-site-chip inline-flex h-[20px] flex-none items-center gap-[3px] rounded-full bg-[var(--capsule-chip-bg)] px-[5px] text-[10px] leading-none text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-colors hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink"
+                              title={`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onCycleSiteExit()
+                              }}
+                            >
+                              <span className="living-site-domain min-w-0 flex-1 truncate text-left font-medium leading-none text-ink">
+                                {activeSiteExit.domain}
+                              </span>
+                              <span className="living-site-exit flex-none truncate rounded bg-accent-weak px-1 font-mono text-[9px] font-semibold leading-[14px] text-accent">
+                                {activeSiteExit.currentTarget}
+                              </span>
+                            </button>
+                          )}
+
+                          {(peripheralStripItems.length > 0 || visibleOtherBadges.length > 0) && (
+                            <span className="capsule-badges flex min-w-0 flex-none items-center gap-[4px]">
+                              {peripheralStripItems.length > 0 && (
+                                <PeripheralBatteryStrip
+                                  items={peripheralStripItems}
+                                  reduced={motionReduced}
+                                />
+                              )}
+                              {visibleOtherBadges.map((badge) => (
                             <span
                               key={badge.id}
                               className={[
@@ -1050,14 +1005,15 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         ) : null}
       </button>
 
-      {/* 检测到新截图进入剪贴板时：收起态浮现一键识字/贴图按钮 */}
+      {/* 检测到新截图进入剪贴板时：收起态浮现一键识字/贴图按钮（瞬态回执激活时条件不渲染） */}
       <GsapPresence
+        className="flex-none"
         initial={motionReduced ? false : { opacity: 0, x: -4, scale: 0.94 }}
         animate={{ opacity: 1, x: 0, scale: 1 }}
         exit={motionReduced ? { opacity: 0 } : { opacity: 0, x: -4, scale: 0.94 }}
         transition={pillTransition}
       >
-        {showQuickOcr && quickOcrClip ? (
+        {!expanded && !hasLivingReceipt && showQuickOcr && quickOcrClip ? (
           <div
             key="quick-ocr"
             className="capsule-ocr-actions"
@@ -1107,14 +1063,15 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         ) : null}
       </GsapPresence>
 
-      {/* 检测到新邮件验证码时：收起态直接露出一键直拷按钮 */}
+      {/* 检测到新邮件验证码时：收起态直接露出一键直拷按钮（瞬态回执激活时条件不渲染） */}
       <GsapPresence
+        className="flex-none"
         initial={motionReduced ? false : { opacity: 0, x: -4, scale: 0.94 }}
         animate={{ opacity: 1, x: 0, scale: 1 }}
         exit={motionReduced ? { opacity: 0 } : { opacity: 0, x: -4, scale: 0.94 }}
         transition={pillTransition}
       >
-        {showQuickCode && quickMailCode ? (
+        {!expanded && !hasLivingReceipt && showQuickCode && quickMailCode ? (
           <div key="quick-code" className="capsule-code-actions">
             <PressButton
               tapPose={actionTapPose}
@@ -1150,6 +1107,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
           </div>
         ) : null}
       </GsapPresence>
+        </div>
+      </div>
 
       {!expanded && !hasLivingReceipt ? (
         <span className="capsule-bottom-grip" aria-hidden="true" />

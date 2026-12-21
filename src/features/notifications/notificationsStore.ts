@@ -184,7 +184,8 @@ export async function dismissNotifyItem(id: number): Promise<void> {
     }
   }))
   try {
-    await dismissNotification(id)
+    const snapshot = await dismissNotification(id)
+    if (snapshot) applySnapshot(snapshot)
   } catch {
     await refreshNotificationList()
   }
@@ -196,7 +197,8 @@ export async function clearAllNotifyItems(): Promise<void> {
     unread: false
   }))
   try {
-    await clearNotifications()
+    const snapshot = await clearNotifications()
+    if (snapshot) applySnapshot(snapshot)
   } catch {
     await refreshNotificationList()
   }

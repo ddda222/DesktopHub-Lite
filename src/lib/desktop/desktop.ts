@@ -622,12 +622,12 @@ export async function openNotification(id: number): Promise<void> {
   await invokeHost('open_notification', { id })
 }
 
-export async function dismissNotification(id: number): Promise<void> {
-  await invokeHost('dismiss_notification', { id })
+export async function dismissNotification(id: number): Promise<NotificationsSnapshot> {
+  return await invokeHost<NotificationsSnapshot>('dismiss_notification', { id })
 }
 
-export async function clearNotifications(): Promise<void> {
-  await invokeHost('clear_notifications')
+export async function clearNotifications(): Promise<NotificationsSnapshot> {
+  return await invokeHost<NotificationsSnapshot>('clear_notifications')
 }
 
 export async function requestNotificationAccess(): Promise<NotificationsSnapshot | null> {
