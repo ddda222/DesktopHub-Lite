@@ -2109,7 +2109,7 @@ use tokio::net::TcpListener;
 
 use crate::AppState;
 
-/// 运行期共享状态：持有配置镜像、规则源监听状态与最近前台应用进程记录。
+/// 运行期共享状态：持有配置镜像、规则源监听状态、最近前台应用进程记录与只读流量账本。
 pub struct FlClashState {
     pub config: Mutex<FlClashRoutingConfig>,
     pub server_running: AtomicBool,
@@ -2117,6 +2117,8 @@ pub struct FlClashState {
     pub server_error: Mutex<Option<String>>,
     /// 最近使用过的非 DesktopHub-Lite 前台应用进程名（下标 0 为最近）。
     pub recent_foreground_apps: Mutex<Vec<String>>,
+    /// 代理出口只读流量增量累计账本（默认关闭，仅用户开启后采样）。
+    pub traffic: Mutex<crate::flclash_traffic::TrafficLedger>,
     http: reqwest::Client,
 }
 
@@ -2129,12 +2131,15 @@ impl FlClashState {
             .no_proxy()
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
+        let mut traffic = crate::flclash_traffic::TrafficLedger::default();
+        traffic.set_recording(true, crate::flclash_traffic::now_unix_ms());
         Self {
             config: Mutex::new(config),
             server_running: AtomicBool::new(false),
             server_port: Mutex::new(port),
             server_error: Mutex::new(None),
             recent_foreground_apps: Mutex::new(Vec::new()),
+            traffic: Mutex::new(traffic),
             http,
         }
     }
@@ -2596,10 +2601,10 @@ async fn fetch_mounted_dhl_providers(
     Ok(names)
 }
 
-async fn fetch_raw_connections(
+async fn fetch_raw_connections_with_traffic(
     client: &reqwest::Client,
     discovery: &FlClashDiscovery,
-) -> Result<Vec<RawConnection>, String> {
+) -> Result<(Vec<RawConnection>, Vec<crate::flclash_traffic::FlowConnectionSample>), String> {
     let url = mihomo_url(discovery, "/connections")?;
     let resp = apply_auth(client.get(&url), discovery)
         .send()
@@ -2614,6 +2619,7 @@ async fn fetch_raw_connections(
         .map_err(|_| "活跃连接响应格式无效".to_string())?;
 
     let mut out = Vec::new();
+    let mut samples = Vec::new();
     if let Some(arr) = val.get("connections").and_then(|v| v.as_array()) {
         for item in arr {
             let id = item
@@ -2624,6 +2630,18 @@ async fn fetch_raw_connections(
             let meta = item.get("metadata");
             let host = meta
                 .and_then(|m| m.get("host"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            let dest_ip = meta
+                .and_then(|m| m.get("destinationIP"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            let network = meta
+                .and_then(|m| m.get("network"))
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .trim()
@@ -2651,6 +2669,21 @@ async fn fetch_raw_connections(
                 .and_then(|v| v.as_str())
                 .unwrap_or("DIRECT")
                 .to_string();
+            let upload_opt = item.get("upload").and_then(|v| v.as_u64());
+            let download_opt = item.get("download").and_then(|v| v.as_u64());
+            let sample_host = if host.is_empty() { dest_ip } else { host.clone() };
+            samples.push(crate::flclash_traffic::FlowConnectionSample {
+                id: id.clone(),
+                host: sample_host,
+                process: process.clone(),
+                network,
+                rule: rule.clone(),
+                rule_payload: rule_payload.clone(),
+                target: target.clone(),
+                upload: upload_opt.unwrap_or(0),
+                download: download_opt.unwrap_or(0),
+                has_byte_fields: upload_opt.is_some() || download_opt.is_some(),
+            });
             out.push(RawConnection {
                 id,
                 host,
@@ -2661,7 +2694,16 @@ async fn fetch_raw_connections(
             });
         }
     }
-    Ok(out)
+    Ok((out, samples))
+}
+
+async fn fetch_raw_connections(
+    client: &reqwest::Client,
+    discovery: &FlClashDiscovery,
+) -> Result<Vec<RawConnection>, String> {
+    fetch_raw_connections_with_traffic(client, discovery)
+        .await
+        .map(|(raw, _)| raw)
 }
 
 async fn reload_rule_provider(
@@ -2809,7 +2851,7 @@ pub async fn flclash_get_snapshot(
         fetch_mihomo_version(&fc.http, &discovery),
         fetch_proxy_groups(&fc.http, &discovery),
         fetch_mounted_dhl_providers(&fc.http, &discovery),
-        fetch_raw_connections(&fc.http, &discovery)
+        fetch_raw_connections_with_traffic(&fc.http, &discovery)
     );
 
     let (connected, mihomo_version, error) = match version_res {
@@ -2837,7 +2879,13 @@ pub async fn flclash_get_snapshot(
     });
 
     let mounted = providers_res.unwrap_or_default();
-    let raw_conns = conns_res.unwrap_or_default();
+    let (raw_conns, traffic_samples) = conns_res.unwrap_or_default();
+    if !traffic_samples.is_empty() {
+        let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+        if ledger.is_recording() {
+            ledger.ingest(&traffic_samples, crate::flclash_traffic::now_unix_ms());
+        }
+    }
     let agg = aggregate_connections(&raw_conns, &config, &recent_fg);
 
     Ok(FlClashSnapshot {
@@ -3258,6 +3306,130 @@ pub fn flclash_restore_script_backup(fc: State<'_, FlClashState>) -> Result<Stri
         .ok_or_else(|| "当前激活配置未绑定 FlClash JS 脚本".to_string())?;
     restore_script_from_backup(&script_path)?;
     Ok("已从 .dhl.bak 还原原 FlClash 脚本，请在 FlClash 刷新一次配置生效".into())
+}
+
+#[tauri::command]
+pub async fn flclash_get_traffic_snapshot(
+    fc: State<'_, FlClashState>,
+) -> Result<crate::flclash_traffic::TrafficSnapshot, String> {
+    let recording = fc
+        .traffic
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_recording();
+    if recording {
+        let cfg = fc.config_snapshot();
+        let discovery =
+            discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
+        if let Ok((_, samples)) = fetch_raw_connections_with_traffic(&fc.http, &discovery).await {
+            let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+            ledger.ingest(&samples, crate::flclash_traffic::now_unix_ms());
+        }
+    }
+    let ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(ledger.snapshot())
+}
+
+#[tauri::command]
+pub async fn flclash_set_traffic_recording(
+    fc: State<'_, FlClashState>,
+    enabled: bool,
+) -> Result<crate::flclash_traffic::TrafficSnapshot, String> {
+    let now = crate::flclash_traffic::now_unix_ms();
+    {
+        let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+        ledger.set_recording(enabled, now);
+    }
+    if enabled {
+        let cfg = fc.config_snapshot();
+        let discovery =
+            discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
+        if let Ok((_, samples)) = fetch_raw_connections_with_traffic(&fc.http, &discovery).await {
+            let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+            ledger.ingest(&samples, crate::flclash_traffic::now_unix_ms());
+        }
+    }
+    let ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(ledger.snapshot())
+}
+
+#[tauri::command]
+pub fn flclash_reset_traffic_stats(
+    fc: State<'_, FlClashState>,
+) -> Result<crate::flclash_traffic::TrafficSnapshot, String> {
+    let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+    ledger.reset(crate::flclash_traffic::now_unix_ms());
+    Ok(ledger.snapshot())
+}
+
+#[tauri::command]
+pub async fn flclash_export_traffic_report(
+    fc: State<'_, FlClashState>,
+    save_to_desktop: bool,
+    copy_to_clipboard: bool,
+) -> Result<crate::flclash_traffic::TrafficReportExportResult, String> {
+    let cfg = fc.config_snapshot();
+    let discovery =
+        discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
+    let version = fetch_mihomo_version(&fc.http, &discovery).await.ok();
+    let recording = fc
+        .traffic
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_recording();
+    if recording {
+        if let Ok((_, samples)) = fetch_raw_connections_with_traffic(&fc.http, &discovery).await {
+            let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+            ledger.ingest(&samples, crate::flclash_traffic::now_unix_ms());
+        }
+    }
+    let snap = fc
+        .traffic
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .snapshot();
+    let markdown = crate::flclash_traffic::build_agent_report_markdown(
+        &snap,
+        &cfg,
+        version.as_deref(),
+        discovery.active_profile_label.as_deref(),
+    );
+    let json_text = serde_json::to_string_pretty(&snap)
+        .map_err(|e| format!("序列化流量 JSON 失败：{e}"))?;
+
+    let mut saved_path: Option<String> = None;
+    if save_to_desktop {
+        let path = crate::flclash_traffic::save_markdown_report_to_desktop(
+            &markdown,
+            crate::flclash_traffic::now_unix_ms(),
+        )?;
+        saved_path = Some(path.to_string_lossy().into_owned());
+    }
+
+    let mut copied = false;
+    if copy_to_clipboard {
+        if let Ok(mut cb) = arboard::Clipboard::new() {
+            if cb.set_text(markdown.clone()).is_ok() {
+                copied = true;
+            }
+        }
+    }
+
+    let message = match (&saved_path, copied) {
+        (Some(p), true) => format!("已复制到剪贴板并导出至 {p}"),
+        (Some(p), false) => format!("已导出 Agent 优化报告至 {p}"),
+        (None, true) => "已复制脱敏流量报告，可直接发给 Agent 分析优化".into(),
+        (None, false) => "已生成脱敏流量报告".into(),
+    };
+
+    Ok(crate::flclash_traffic::TrafficReportExportResult {
+        format: "markdown".into(),
+        markdown,
+        json_text,
+        saved_path,
+        copied_to_clipboard: copied,
+        message,
+    })
 }
 
 // === TESTS ===

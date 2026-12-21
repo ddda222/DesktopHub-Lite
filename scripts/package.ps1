@@ -1,6 +1,6 @@
 ﻿#requires -Version 7.0
 param(
-    [string]$OutputRoot = 'D:\codex\DesktopHub-work\packages',
+    [string]$OutputRoot = 'D:\codex\DesktopHub-Lite\package',
     [string]$ReleaseNotesFile = '',
     [int]$MaxPackages = 5,
     [string]$Tag = '',

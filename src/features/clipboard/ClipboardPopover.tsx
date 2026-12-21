@@ -271,13 +271,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   )
 
   // 固定高度自适应分页（支持滚轮翻页与 PageDown，杜绝底行被分页栏腰斩）
-  const clipPageSize = useContainerPageSize(listRef, 46, 4, 3, 2, 8)
+  const clipPageSize = useContainerPageSize(listRef, 46, 4, 4, 2, 10)
   const hasVisibleCredSnippet = useMemo(
     () => filteredSnippets.some((s) => s.kind === 'credential'),
     [filteredSnippets]
   )
   const snippetItemHeight = hasVisibleCredSnippet ? 104 : 60
-  const snippetPageSize = useContainerPageSize(snippetListRef, snippetItemHeight, 2, 3, 1, 8)
+  const snippetPageSize = useContainerPageSize(snippetListRef, snippetItemHeight, 2, 4, 1, 10)
   const clipPager = usePagedItems(
     filteredClips,
     clipPageSize,
@@ -291,10 +291,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     `${snippetQuery}::${snippetGroup}::${snippetPinnedOnly}`
   )
 
-  // activeIndex 统一表示全局 filteredClips 下标，并在变化时联动翻页（0-based）。
+  const prevActiveIndexRef = useRef(activeIndex)
+
+  // activeIndex 统一表示全局 filteredClips 下标；仅在 activeIndex 真正变化时联动翻页，
+  // 避免用户点击分页按钮或滚轮翻页后被旧 activeIndex 强行拉回第一页。
   useEffect(() => {
     if (!isHistoryView) return
     if (!filteredClips.length) {
+      prevActiveIndexRef.current = 0
       if (activeIndex !== 0) {
         useHubStore.setState((prev) => ({ ui: { ...prev.ui, activeIndex: 0 } }))
       }
@@ -302,11 +306,15 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     }
     if (activeIndex >= filteredClips.length) {
       const clamped = filteredClips.length - 1
+      prevActiveIndexRef.current = clamped
       useHubStore.setState((prev) => ({ ui: { ...prev.ui, activeIndex: clamped } }))
       return
     }
-    clipPager.ensureIndexVisible(activeIndex)
-  }, [activeIndex, clipPager, filteredClips.length, isHistoryView])
+    if (prevActiveIndexRef.current !== activeIndex) {
+      prevActiveIndexRef.current = activeIndex
+      clipPager.ensureIndexVisible(activeIndex)
+    }
+  }, [activeIndex, clipPager.ensureIndexVisible, filteredClips.length, isHistoryView])
 
   useEffect(() => {
     if (!isHistoryView || (panel && panel !== 'clipboard')) return
@@ -1390,22 +1398,23 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
   return (
     <div
-      className="pop clipboard-pop relative flex w-full max-w-[600px] min-w-0 max-h-[min(560px,calc(100vh-110px))] flex-col gap-2.5 overflow-hidden p-3.5 text-ink"
+      className="pop clipboard-pop relative flex w-full max-w-[600px] min-w-0 max-h-[min(560px,calc(100vh-110px))] flex-col gap-2 overflow-hidden p-3 text-ink"
       role="dialog"
       aria-label={isHistoryView ? '剪贴板历史' : '常用短语'}
       onKeyDown={onKeydown}
     >
-      {/* 顶部双模式切换栏（详情与短语编辑态隐藏） */}
+      {/* 顶部模式切换 + 搜索与主动作单行工具栏（详情与短语编辑态隐藏） */}
       {showingList && (
-        <div ref={modeBarRef} className="flex flex-none items-center">
+        <div className="flex flex-none items-center gap-2 min-w-0">
           <div
-            className="lg-glass-trough relative inline-flex items-center gap-0.5 rounded-tile p-0.5"
+            ref={modeBarRef}
+            className="lg-glass-chip relative inline-flex flex-none items-center gap-0.5 h-[30px] rounded-tile p-0.5"
             role="tablist"
             aria-label="剪贴板功能切换"
           >
             <button
               className={[
-                'mode-tab relative inline-flex items-center gap-1.5 h-7 px-2.5 bg-transparent border-0 rounded-chip text-[13px] font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
+                'mode-tab relative inline-flex h-[26px] items-center gap-1 px-2 bg-transparent border-0 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer',
                 isHistoryView ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
               ].join(' ')}
               type="button"
@@ -1413,15 +1422,15 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               aria-selected={isHistoryView}
               onClick={() => switchView('history')}
             >
-              <Icon className="shrink-0" name="clipboard" size={14} />
-              <span>历史记录</span>
-              <span className="inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded-chip bg-[var(--capsule-chip-bg)] text-[10px] font-medium tabular-nums text-ink-3">
+              <Icon className="shrink-0" name="clipboard" size={13} />
+              <span>历史</span>
+              <span className="inline-flex items-center justify-center min-w-[16px] h-[15px] px-1 rounded-chip bg-[var(--capsule-chip-bg)] text-[10px] font-medium tabular-nums text-ink-3">
                 {clips.length}
               </span>
             </button>
             <button
               className={[
-                'mode-tab relative inline-flex items-center gap-1.5 h-7 px-2.5 bg-transparent border-0 rounded-chip text-[13px] font-medium transition-colors duration-[var(--dur-fast)] cursor-pointer',
+                'mode-tab relative inline-flex h-[26px] items-center gap-1 px-2 bg-transparent border-0 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer',
                 !isHistoryView ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
               ].join(' ')}
               type="button"
@@ -1429,19 +1438,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               aria-selected={!isHistoryView}
               onClick={() => switchView('snippets')}
             >
-              <Icon className="shrink-0" name="bookmark" size={14} />
-              <span>常用短语</span>
-              <span className="inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded-chip bg-[var(--capsule-chip-bg)] text-[10px] font-medium tabular-nums text-ink-3">
+              <Icon className="shrink-0" name="bookmark" size={13} />
+              <span>短语</span>
+              <span className="inline-flex items-center justify-center min-w-[16px] h-[15px] px-1 rounded-chip bg-[var(--capsule-chip-bg)] text-[10px] font-medium tabular-nums text-ink-3">
                 {snippets.length}
               </span>
             </button>
           </div>
-        </div>
-      )}
-
-      {/* 搜索与主动作栏 */}
-      {showingList && (
-        <div className="flex flex-none items-center gap-2 min-w-0">
           <div className="min-w-0 flex-1 lg-glass-trough flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-chip focus-within:shadow-[var(--glass-focus-ring)]">
             <Icon className="shrink-0 text-ink-3" name="search" size={14} />
             <input
@@ -2029,9 +2032,15 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             className="flex min-w-0 flex-1 items-center gap-2.5 bg-transparent border-0 p-0 text-left cursor-pointer"
                             type="button"
                             tabIndex={-1}
+                            title={selecting ? undefined : '点击复制'}
                             aria-label={`${summary}，${clip.group}，${relativeTime(clip.copiedAt)}`}
-                            onClick={() => (selecting ? toggleSelected(clip.id) : openDetail(clip.id))}
-                            onDoubleClick={() => { if (!selecting) onCopy(clip) }}
+                            onClick={() => {
+                              if (selecting) {
+                                toggleSelected(clip.id)
+                              } else if (!isImageBroken(clip)) {
+                                onCopy(clip)
+                              }
+                            }}
                           >
                             <span
                               className="inline-flex w-[42px] flex-none items-center justify-center rounded-[5px] border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase leading-none"
@@ -2064,15 +2073,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                               <button
                                 className={iconBtnCls()}
                                 type="button"
-                                title="复制"
-                                aria-label="复制记录"
-                                disabled={isImageBroken(clip)}
+                                title="详情"
+                                aria-label="查看详情"
                                 onClick={(e) => {
                                   e.stopPropagation()
-                                  onCopy(clip)
+                                  openDetail(clip.id)
                                 }}
                               >
-                                <Icon name="copy" size={13} />
+                                <Icon name="eye" size={13} />
                               </button>
                               <button
                                 className={iconBtnCls({ pinned: Boolean(clip.favorite) })}
@@ -2788,7 +2796,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
           )}
         </>
       )}
-
     </div>
   )
 }

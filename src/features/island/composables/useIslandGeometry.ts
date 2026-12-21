@@ -270,6 +270,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     expandStageFrameB: 0,
     geometryShrinking: false,
     activeMotionEnvelope: null as MotionEnvelope | null,
+    coalesceEnvelope: null as { width: number; height: number; region: BarRegion } | null,
     pendingDismissReset: false,
     pendingMailClose: false,
     pendingOrcaActivityClose: false,
@@ -658,12 +659,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   const queueGeometry = useCallback((): void => {
     const rt = rtRef.current
     const o = optRef.current
-    if (rt.frame || rt.disposed || rt.expandStaging) return
+    if (rt.frame || rt.disposed || rt.expandStaging || rt.coalesceEnvelope) return
     if (o.geometryMoving && rt.geometryShrinking) return
     rt.frame = requestAnimationFrame(() => {
       rt.frame = 0
       const cur = optRef.current
-      if (rt.expandStaging) return
+      if (rt.expandStaging || rt.coalesceEnvelope) return
       if (cur.geometryMoving && rt.geometryShrinking) return
       const rect = cur.viewportRef.current?.getBoundingClientRect()
       if (!rect) return
@@ -817,6 +818,11 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (rt.pendingOrcaActivityClose) {
       rt.pendingOrcaActivityClose = false
       if (!o.expanded) o.setOrcaActivityOpen(false)
+    }
+    if (rt.coalesceEnvelope) {
+      o.setGeometryMoving(false)
+      o.setDirectJumpActive(false)
+      return
     }
     o.setViewportSize(
       o.expanded
@@ -1316,6 +1322,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     (prevWidth?: number, prevHeight?: number, prevExpanded?: boolean): void => {
       const o = optRef.current
       const rt = rtRef.current
+      if (rt.coalesceEnvelope && !o.expanded) return
       clearTimeout(rt.geometryTimer)
       cancelExpandStaging()
       const target = o.bounds
@@ -1424,6 +1431,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   // Expanded outer width -> sync desktop stage width
   useEffect(() => {
     const o = optRef.current
+    if (rtRef.current.coalesceEnvelope && !o.expanded) return
     // 收起态不得携带旧展开高度作为 currentHeight 下限，避免 C5->C6 切换时锁死展开高度
     o.setViewportSize(
       o.computeDesktopStageSize(
@@ -1960,6 +1968,45 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
   })
 
+  /** 纳米战甲粒子汇聚期间一次性扩开舞台与 HRGN，全程屏蔽帧内 ResizeObserver IPC。 */
+  const beginCoalesceEnvelope = useCallback(
+    (width: number, height: number, region: BarRegion): Promise<void> => {
+      const rt = rtRef.current
+      const o = optRef.current
+      if (rt.disposed) return Promise.resolve()
+      clearTimeout(rt.geometryTimer)
+      rt.geometryTimer = undefined
+      cancelExpandStaging()
+      if (rt.frame) {
+        cancelAnimationFrame(rt.frame)
+        rt.frame = 0
+      }
+      const w = Math.max(140, Math.ceil(width / 2) * 2)
+      const h = Math.max(120, Math.ceil(height / 2) * 2)
+      rt.coalesceEnvelope = { width: w, height: h, region }
+      o.setViewportSize({ width: w, height: h })
+      rt.queued = { width: w, height: h, regions: [region] }
+      return sendGeometry()
+    },
+    [cancelExpandStaging, sendGeometry]
+  )
+
+  /** 粒子汇聚完成后一次性恢复紧凑胶囊舞台尺寸与 HRGN。 */
+  const endCoalesceEnvelope = useCallback((): void => {
+    const rt = rtRef.current
+    if (!rt.coalesceEnvelope) return
+    rt.coalesceEnvelope = null
+    const o = optRef.current
+    o.setViewportSize(
+      o.computeDesktopStageSize(o.bounds, o.expanded ? o.viewportSize.height : 0, 0, o.expanded)
+    )
+    queueGeometry()
+  }, [queueGeometry])
+
+  const isCoalesceEnvelopeActive = useCallback((): boolean => {
+    return rtRef.current.coalesceEnvelope !== null
+  }, [])
+
   return useMemo(
     () => ({
       splitCardVisible,
@@ -1999,13 +2046,19 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       reserveGeometry,
       queueGeometry,
       sendGeometry,
+      beginCoalesceEnvelope,
+      endCoalesceEnvelope,
+      isCoalesceEnvelopeActive,
       measureContent,
       runShellResize
     }),
     [
       applyShellImmediate,
+      beginCoalesceEnvelope,
       cancelExpandStaging,
       dismissSurfaceEl,
+      endCoalesceEnvelope,
+      isCoalesceEnvelopeActive,
       measureContent,
       queueGeometry,
       reserveGeometry,

@@ -43,6 +43,12 @@ pub struct IslandAppearance {
     /// 开启灵动岛日常生命感（侧翼液态分裂、原地微回执与底缘余光），默认开启。
     #[serde(default = "IslandAppearance::default_living_motion")]
     pub living_motion: bool,
+    /// 开启微粒动效系统总开关，默认开启。
+    #[serde(default = "IslandAppearance::default_particle_effects")]
+    pub particle_effects: bool,
+    /// 开启开机微粒汇聚启动动画，默认开启。
+    #[serde(default = "IslandAppearance::default_startup_splash")]
+    pub startup_splash: bool,
 }
 impl Default for IslandAppearance {
     fn default() -> Self {
@@ -68,6 +74,8 @@ impl Default for IslandAppearance {
             orca_tracked_account_ids: Vec::new(),
             show_orca_accounts: true,
             living_motion: true,
+            particle_effects: true,
+            startup_splash: true,
         }
     }
 }
@@ -80,6 +88,16 @@ impl IslandAppearance {
 
     /// 灵动岛默认开启日常生命感与流体动效。
     pub fn default_living_motion() -> bool {
+        true
+    }
+
+    /// 默认开启微粒动效总开关。
+    pub fn default_particle_effects() -> bool {
+        true
+    }
+
+    /// 默认开启开机微粒汇聚启动动画。
+    pub fn default_startup_splash() -> bool {
         true
     }
 

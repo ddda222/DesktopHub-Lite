@@ -20,7 +20,8 @@ export function useContainerPageSize(
   gapPx: number,
   fallback: number,
   minItems = 1,
-  maxItems = 20
+  maxItems = 20,
+  rebindKey?: unknown
 ): number {
   const [size, setSize] = useState(fallback)
 
@@ -36,15 +37,16 @@ export function useContainerPageSize(
 
   useLayoutEffect(() => {
     measure()
-  }, [measure])
+  }, [measure, rebindKey])
 
   useEffect(() => {
     const el = containerRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
+    measure()
     const ro = new ResizeObserver(() => measure())
     ro.observe(el)
     return () => ro.disconnect()
-  }, [containerRef, measure])
+  }, [containerRef, measure, rebindKey])
 
   return size
 }

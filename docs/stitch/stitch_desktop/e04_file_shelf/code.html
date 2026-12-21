@@ -1,0 +1,309 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E04 File Shelf (文件中转架) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#222c3c',
+        'on-shell': '#f1f5f9',
+        'well': '#111824',
+        'on-well': '#f1f5f9',
+        'surface': '#2a3548',
+        'on-surface': '#f1f5f9',
+        'chip': '#323f54',
+        'on-chip': '#f1f5f9',
+        'hover': '#3b4a62',
+        'on-hover': '#ffffff',
+        'selected': '#284c6b',
+        'on-selected': '#ffffff',
+        'primary': '#38bdf8',
+        'on-primary': '#082f49',
+        'primary-hover': '#7dd3fc',
+        'secondary': '#cbd5e1',
+        'tertiary': '#94a3b8',
+        'wallpaper': '#0e131b',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    body { font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif; }
+    .m4-acrylic-shell {
+      background: linear-gradient(145deg, rgba(42, 54, 74, 0.30) 0%, rgba(28, 36, 52, 0.22) 100%);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border: 1px solid rgba(186, 206, 232, 0.38);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 28px 64px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-[#0e131b] text-[#f1f5f9] antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] w-full flex items-center justify-center p-6" style="background-color: #0e131b; background-image: radial-gradient(circle at 18% 24%, rgba(56, 189, 248, 0.42) 0%, transparent 44%), radial-gradient(circle at 80% 22%, rgba(16, 185, 129, 0.34) 0%, transparent 40%), radial-gradient(circle at 62% 80%, rgba(59, 130, 246, 0.38) 0%, transparent 46%), repeating-linear-gradient(125deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, transparent 1px, transparent 28px);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Fixed 528x396px Dynamic Island Floating Popover -->
+    <main aria-label="DesktopHub Lite — 文件中转架" class="m4-acrylic-shell relative z-10 w-[528px] h-[396px] rounded-[20px] px-3 py-2.5 flex flex-col justify-between overflow-hidden">
+
+      <!-- Top Navigation Bar -->
+      <header class="flex items-center justify-between gap-2 h-8 shrink-0">
+        <nav aria-label="DesktopHub 模块导航" class="flex-1 min-w-0">
+          <div role="tablist" class="flex items-center justify-between h-8 px-1 rounded-full bg-slate-950/20 border border-slate-300/[0.15] shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]">
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">应用</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">剪贴板</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">翻译</button>
+            <button role="tab" type="button" aria-selected="true" class="px-2.5 py-1 rounded-full bg-sky-300/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] font-label text-[11px] font-medium">中转</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">音频</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">控制台</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">分流</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium">便签</button>
+          </div>
+        </nav>
+        <button type="button" aria-label="置顶" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">push_pin</span>
+        </button>
+        <button type="button" aria-label="设置" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">settings</span>
+        </button>
+      </header>
+
+      <!-- Main File Shelf Content: 2x3 Grid -->
+      <section class="flex-1 flex flex-col gap-2 py-1.5 min-h-0 overflow-hidden">
+
+        <!-- 1. Compact Toolbar (30px) -->
+        <div class="h-[30px] rounded-[10px] bg-white/[0.06] border border-white/[0.08] px-2.5 flex items-center justify-between gap-2 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+          <div class="flex items-center gap-2">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#a78bfa] shadow-[0_0_8px_rgba(167,139,250,0.65)]" aria-hidden="true"></span>
+            <span class="text-[11.5px] font-medium text-[#f1f5f9] tabular-nums">已暂存 6 项</span>
+            <button type="button" class="inline-flex items-center gap-1 h-[22px] px-2 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.16] text-[#cbd5e1] hover:text-white text-[11px] font-medium transition-colors">
+              <span class="w-2.5 h-2.5 rounded-full border border-[#cbd5e1]/70 inline-block" aria-hidden="true"></span>
+              <span>全选</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <div role="tablist" aria-label="视图切换" class="inline-flex items-center h-[24px] p-0.5 rounded-full bg-slate-950/20 border border-white/[0.07]">
+              <button role="tab" type="button" aria-selected="true" class="px-2 py-0.5 rounded-full bg-sky-300/[0.22] text-white text-[11px] font-medium">卡片</button>
+              <button role="tab" type="button" aria-selected="false" class="px-2 py-0.5 rounded-full text-[#cbd5e1] hover:text-white text-[11px] font-medium">列表</button>
+            </div>
+            <button type="button" class="inline-flex items-center gap-0.5 h-[24px] px-2.5 rounded-full bg-sky-300/[0.22] hover:bg-sky-300/[0.30] text-white text-[11px] font-medium transition-colors">
+              <span class="material-symbols-outlined text-[13px]" aria-hidden="true">add</span>
+              <span>添加</span>
+            </button>
+            <button type="button" class="inline-flex items-center h-[24px] px-2.5 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.16] text-[#cbd5e1] hover:text-[#fb7185] text-[11px] font-medium transition-colors">清空</button>
+          </div>
+        </div>
+
+        <!-- 2. Main 2-column x 3-row Grid (6 compact horizontal file cards) -->
+        <div class="flex-1 grid grid-cols-2 grid-rows-3 gap-2 min-h-0 overflow-hidden">
+
+          <!-- Card 1 (Selected, Coral PDF) -->
+          <article class="group rounded-[12px] bg-sky-300/[0.16] border border-sky-200/[0.32] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] p-2.5 flex flex-col justify-between transition-colors">
+            <div class="flex items-center gap-2 min-w-0">
+              <button type="button" aria-label="选中 项目提升计划方案.pdf" aria-pressed="true" class="w-3.5 h-3.5 rounded-full bg-[#38bdf8] border border-[#38bdf8] flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[10px] text-[#0f172a]" aria-hidden="true">check</span>
+              </button>
+              <div class="w-8 h-8 rounded-[8px] bg-rose-400/[0.14] border border-rose-400/[0.32] flex items-center justify-center shrink-0">
+                <span class="font-mono text-[10px] font-semibold text-[#fb7185]">PDF</span>
+              </div>
+              <h3 class="text-[12px] font-medium text-white truncate">项目提升计划方案.pdf</h3>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">PDF · 2.4 MB</span>
+              <div class="flex items-center gap-0.5 opacity-85 group-hover:opacity-100">
+                <button type="button" aria-label="预览" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">visibility</span></button>
+                <button type="button" aria-label="定位文件夹" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">folder_open</span></button>
+                <button type="button" aria-label="移除" class="w-5 h-5 rounded-[6px] hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">close</span></button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 2 (Sky PNG) -->
+          <article class="group rounded-[12px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 flex flex-col justify-between transition-colors">
+            <div class="flex items-center gap-2 min-w-0">
+              <button type="button" aria-label="选中 界面高保真稿.png" aria-pressed="false" class="w-3.5 h-3.5 rounded-full border border-white/30 hover:border-white/55 shrink-0"></button>
+              <div class="w-8 h-8 rounded-[8px] bg-sky-400/[0.14] border border-sky-400/[0.32] flex items-center justify-center shrink-0">
+                <span class="font-mono text-[10px] font-semibold text-[#38bdf8]">PNG</span>
+              </div>
+              <h3 class="text-[12px] font-medium text-[#f1f5f9] truncate">界面高保真稿.png</h3>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">PNG · 840 KB</span>
+              <div class="flex items-center gap-0.5 opacity-70 group-hover:opacity-100">
+                <button type="button" aria-label="预览" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">visibility</span></button>
+                <button type="button" aria-label="定位文件夹" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">folder_open</span></button>
+                <button type="button" aria-label="移除" class="w-5 h-5 rounded-[6px] hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">close</span></button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 3 (Amber ZIP) -->
+          <article class="group rounded-[12px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 flex flex-col justify-between transition-colors">
+            <div class="flex items-center gap-2 min-w-0">
+              <button type="button" aria-label="选中 DesktopHub-v0.1.4.zip" aria-pressed="false" class="w-3.5 h-3.5 rounded-full border border-white/30 hover:border-white/55 shrink-0"></button>
+              <div class="w-8 h-8 rounded-[8px] bg-amber-400/[0.14] border border-amber-400/[0.32] flex items-center justify-center shrink-0">
+                <span class="font-mono text-[10px] font-semibold text-[#fbbf24]">ZIP</span>
+              </div>
+              <h3 class="text-[12px] font-medium text-[#f1f5f9] truncate">DesktopHub-v0.1.4.zip</h3>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">ZIP · 14.2 MB</span>
+              <div class="flex items-center gap-0.5 opacity-70 group-hover:opacity-100">
+                <button type="button" aria-label="预览" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">visibility</span></button>
+                <button type="button" aria-label="定位文件夹" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">folder_open</span></button>
+                <button type="button" aria-label="移除" class="w-5 h-5 rounded-[6px] hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">close</span></button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 4 (Violet DOCX) -->
+          <article class="group rounded-[12px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 flex flex-col justify-between transition-colors">
+            <div class="flex items-center gap-2 min-w-0">
+              <button type="button" aria-label="选中 垫江县项目方案.docx" aria-pressed="false" class="w-3.5 h-3.5 rounded-full border border-white/30 hover:border-white/55 shrink-0"></button>
+              <div class="w-8 h-8 rounded-[8px] bg-violet-400/[0.14] border border-violet-400/[0.32] flex items-center justify-center shrink-0">
+                <span class="font-mono text-[10px] font-semibold text-[#a78bfa]">DOC</span>
+              </div>
+              <h3 class="text-[12px] font-medium text-[#f1f5f9] truncate">垫江县项目方案.docx</h3>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">DOCX · 1.1 MB</span>
+              <div class="flex items-center gap-0.5 opacity-70 group-hover:opacity-100">
+                <button type="button" aria-label="预览" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">visibility</span></button>
+                <button type="button" aria-label="定位文件夹" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">folder_open</span></button>
+                <button type="button" aria-label="移除" class="w-5 h-5 rounded-[6px] hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">close</span></button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 5 (Emerald JSON) -->
+          <article class="group rounded-[12px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 flex flex-col justify-between transition-colors">
+            <div class="flex items-center gap-2 min-w-0">
+              <button type="button" aria-label="选中 flclash-rules.yaml" aria-pressed="false" class="w-3.5 h-3.5 rounded-full border border-white/30 hover:border-white/55 shrink-0"></button>
+              <div class="w-8 h-8 rounded-[8px] bg-emerald-400/[0.14] border border-emerald-400/[0.32] flex items-center justify-center shrink-0">
+                <span class="font-mono text-[10px] font-semibold text-[#34d399]">YML</span>
+              </div>
+              <h3 class="text-[12px] font-medium text-[#f1f5f9] truncate">flclash-rules.yaml</h3>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">YAML · 48 KB</span>
+              <div class="flex items-center gap-0.5 opacity-70 group-hover:opacity-100">
+                <button type="button" aria-label="预览" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">visibility</span></button>
+                <button type="button" aria-label="定位文件夹" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">folder_open</span></button>
+                <button type="button" aria-label="移除" class="w-5 h-5 rounded-[6px] hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">close</span></button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 6 (Teal SVG) -->
+          <article class="group rounded-[12px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 flex flex-col justify-between transition-colors">
+            <div class="flex items-center gap-2 min-w-0">
+              <button type="button" aria-label="选中 app-icon-pack.svg" aria-pressed="false" class="w-3.5 h-3.5 rounded-full border border-white/30 hover:border-white/55 shrink-0"></button>
+              <div class="w-8 h-8 rounded-[8px] bg-teal-400/[0.14] border border-teal-400/[0.32] flex items-center justify-center shrink-0">
+                <span class="font-mono text-[10px] font-semibold text-[#2dd4bf]">SVG</span>
+              </div>
+              <h3 class="text-[12px] font-medium text-[#f1f5f9] truncate">app-icon-pack.svg</h3>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">SVG · 126 KB</span>
+              <div class="flex items-center gap-0.5 opacity-70 group-hover:opacity-100">
+                <button type="button" aria-label="预览" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">visibility</span></button>
+                <button type="button" aria-label="定位文件夹" class="w-5 h-5 rounded-[6px] hover:bg-sky-300/[0.20] text-[#cbd5e1] hover:text-white inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">folder_open</span></button>
+                <button type="button" aria-label="移除" class="w-5 h-5 rounded-[6px] hover:bg-rose-400/[0.20] text-[#cbd5e1] hover:text-[#fb7185] inline-flex items-center justify-center"><span class="material-symbols-outlined text-[13px]">close</span></button>
+              </div>
+            </div>
+          </article>
+
+        </div>
+      </section>
+
+      <!-- Bottom 18px PagedStrip -->
+      <footer class="relative h-[18px] flex items-center justify-between shrink-0">
+        <span class="text-[11px] text-[#cbd5e1]">按住卡片可拖出到任意软件</span>
+        <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5" aria-label="分页指示器">
+          <span class="material-symbols-outlined text-[12px] text-[#cbd5e1]/60" aria-hidden="true">chevron_left</span>
+          <span class="w-3.5 h-1 rounded-full bg-[#38bdf8]"></span>
+          <span class="w-1 h-1 rounded-full bg-white/25"></span>
+          <span class="material-symbols-outlined text-[12px] text-[#cbd5e1]/60" aria-hidden="true">chevron_right</span>
+        </div>
+        <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">1 / 2</span>
+      </footer>
+
+    </main>
+  </div>
+
+
+</body></html>

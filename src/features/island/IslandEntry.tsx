@@ -22,6 +22,11 @@ import FlClashRoutingPanel from '@/features/routing/FlClashRoutingPanel'
 import StickyNotesView from '@/features/sticky/StickyNotesView'
 import TranslationPanel from '@/features/translation/TranslationPanel'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
+import {
+  runNanoArmorCoalesce,
+  type NanoArmorCoalesceHandle,
+  type NanoCoalescePerfMetrics
+} from '@/lib/particles'
 import { isGlassThemeMode } from '@/lib/themes'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import {
@@ -44,6 +49,7 @@ import IslandAppLauncher, { type IslandAppLauncherHandle } from './components/Is
 import IslandCapsuleBar from './components/IslandCapsuleBar'
 import IslandContextMenu from './components/IslandContextMenu'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph'
+import IslandParticleLayer from './components/IslandParticleLayer'
 import IslandPackStrip from './components/IslandPackStrip'
 import IslandToolbar, {
   type IslandSectionValue,
@@ -124,6 +130,7 @@ export default function IslandEntry() {
   const elementRef = useRef<HTMLElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
+  const coalesceCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const topShellElRef = useRef<HTMLDivElement | null>(null)
   const splitBridgeElRef = useRef<HTMLDivElement | null>(null)
   const cardShellElRef = useRef<HTMLDivElement | null>(null)
@@ -818,7 +825,8 @@ export default function IslandEntry() {
     return Math.min(availableWidth - 24, Math.max(248, Math.ceil(base / 2) * 2))
   }, [layout.scale, availableWidth])
   const dropZoneHeight = Math.max(68, Math.round(76 * layout.scale))
-  const dropZoneCornerRadius = Math.min(18, dropZoneHeight / 2, dropZoneWidth / 2)
+  const dropZoneInset = Math.max(8, Math.min(10, Math.round(9 * layout.scale)))
+  const dropZoneCornerRadius = Math.min(20, dropZoneHeight / 2, dropZoneWidth / 2)
 
   const effectiveVisibleWidth = dropZoneMorphActive ? dropZoneWidth : layout.visibleWidth
   const effectiveVisibleHeight = dropZoneMorphActive ? dropZoneHeight : layout.visibleHeight
@@ -869,6 +877,34 @@ export default function IslandEntry() {
     effectiveVisibleWidth,
     topEarMetrics,
     availableWidth
+  ])
+
+  const dropZoneOuterRadius = layout.isFloating ? dropZoneCornerRadius : topEarMetrics.bottomCorner
+  const dropZoneFrameRadius = Math.max(
+    9,
+    Math.min(14, Math.round(dropZoneOuterRadius - dropZoneInset))
+  )
+  const dropZoneParticleRect = useMemo(() => {
+    if (!dropZoneMorphActive) return undefined
+    const canvasH = isSplit ? effectiveTopShellHeight : effectiveVisibleHeight
+    const left = (layout.isFloating ? 0 : topEarMetrics.earLeft) + dropZoneInset
+    const right = topShellWidth - (layout.isFloating ? 0 : topEarMetrics.earRight) - dropZoneInset
+    return {
+      left,
+      top: dropZoneInset,
+      width: Math.max(20, right - left),
+      height: Math.max(16, canvasH - dropZoneInset * 2)
+    }
+  }, [
+    dropZoneMorphActive,
+    isSplit,
+    effectiveTopShellHeight,
+    effectiveVisibleHeight,
+    layout.isFloating,
+    topEarMetrics.earLeft,
+    topEarMetrics.earRight,
+    topShellWidth,
+    dropZoneInset
   ])
 
   const effectiveTopOrbitPath = dropZoneMorphActive ? '' : layout.topOrbitPath
@@ -1247,6 +1283,374 @@ export default function IslandEntry() {
     void toggleTrayDrawer()
   }, [interaction])
 
+  const storeReady = useHubStore((s) => s.ready)
+  const startupCoalesceCheckedRef = useRef(false)
+  const coalesceCancelRef = useRef<(() => void) | null>(null)
+  const coalesceStartTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const coalesceDepsRef = useRef({
+    expanded,
+    tucked,
+    motionReduced,
+    isDockedTop,
+    isSplit,
+    topShellWidth,
+    effectiveVisibleHeight,
+    cornerRadius,
+    topEarBottomCorner: topEarMetrics.bottomCorner,
+    activeTheme,
+    collapseNow: interaction.collapseNow
+  })
+  coalesceDepsRef.current = {
+    expanded,
+    tucked,
+    motionReduced,
+    isDockedTop,
+    isSplit,
+    topShellWidth,
+    effectiveVisibleHeight,
+    cornerRadius,
+    topEarBottomCorner: topEarMetrics.bottomCorner,
+    activeTheme,
+    collapseNow: interaction.collapseNow
+  }
+
+  /** 启动单画布同 WebView 零漂移纳米战甲汇聚动画（一次性扩 HRGN，帧内零 IPC / 零 React 重渲染）。 */
+  const startNanoCoalesce = useCallback(
+    (opts?: { revealOnReady?: boolean; manualClock?: boolean }) => {
+      const revealOnReady = Boolean(opts?.revealOnReady)
+      const manualClock = Boolean(opts?.manualClock)
+
+      clearTimeout(coalesceStartTimerRef.current)
+      coalesceStartTimerRef.current = undefined
+      if (coalesceCancelRef.current) {
+        coalesceCancelRef.current()
+        coalesceCancelRef.current = null
+      }
+
+      const d = coalesceDepsRef.current
+      if (d.motionReduced) {
+        if (revealOnReady) {
+          void invokeHost('reveal_bar_for_coalesce').catch(() => {})
+        }
+        return
+      }
+
+      if (d.expanded) {
+        d.collapseNow(true)
+        coalesceStartTimerRef.current = setTimeout(() => {
+          coalesceStartTimerRef.current = undefined
+          if (!disposedRef.current) {
+            startNanoCoalesce({ revealOnReady, manualClock })
+          }
+        }, 240)
+        return
+      }
+
+      const viewportEl = viewportRef.current
+      const hitEl = elementRef.current
+      const canvas = coalesceCanvasRef.current
+      const geom = geometryBridgeRef.current
+      if (!viewportEl || !hitEl || !canvas || !geom || disposedRef.current) {
+        if (revealOnReady) {
+          void invokeHost('reveal_bar_for_coalesce').catch(() => {})
+        }
+        return
+      }
+
+      // 1. 动画起点同步彻底隐藏真实灵动岛（杜绝任何边框、底色或文字残影）
+      hitEl.style.transition = 'none'
+      hitEl.style.visibility = 'hidden'
+      hitEl.style.opacity = '0'
+      hitEl.style.pointerEvents = 'none'
+      hitEl.style.clipPath = ''
+      hitEl.dataset.coalescing = '1'
+
+      // 2. 一次性测量真实收起态胶囊几何（visibility: hidden 下仍保留精确布局）
+      const vpRect = viewportEl.getBoundingClientRect()
+      const hitRect = hitEl.getBoundingClientRect()
+      const surfaceEl = d.isSplit ? topShellElRef.current : panelRef.current
+      const surfRect = surfaceEl?.getBoundingClientRect()
+
+      const targetW =
+        surfRect && surfRect.width > 16 ? surfRect.width : Math.max(80, d.topShellWidth)
+      const targetH =
+        surfRect && surfRect.height > 12
+          ? surfRect.height
+          : Math.max(24, d.effectiveVisibleHeight)
+      const targetY =
+        surfRect && surfRect.height > 12 ? Math.max(0, surfRect.top - vpRect.top) : d.isDockedTop ? 0 : 2
+      const surfLocalLeft =
+        surfRect && hitRect.width > 0 ? surfRect.left - hitRect.left : 0
+      const surfLocalTop =
+        surfRect && hitRect.height > 0 ? surfRect.top - hitRect.top : 0
+      const surfLocalRight =
+        surfRect && hitRect.width > 0 ? hitRect.right - hitRect.left : targetW
+      const surfLocalBottom =
+        surfRect && hitRect.height > 0 ? surfRect.bottom - hitRect.top : targetH
+      const hitW = hitRect.width > 0 ? hitRect.width : targetW
+      const hitH = hitRect.height > 0 ? hitRect.height : targetH
+      const targetRad = d.isDockedTop
+        ? Math.min(d.topEarBottomCorner, targetH * 0.5)
+        : Math.min(d.cornerRadius, targetH * 0.5)
+
+      // 3. 计算一次性上升走廊包络（取偶数像素避免亚像素抖动）
+      const availH = typeof window !== 'undefined' ? window.screen?.availHeight || 900 : 900
+      const corridorH = Math.min(500, Math.max(380, Math.round((availH * 0.42) / 2) * 2))
+      const stageW = Math.ceil(Math.max(vpRect.width, targetW + 160, 480) / 2) * 2
+      const targetCenterInStage =
+        surfRect && surfRect.width > 16
+          ? surfRect.left - vpRect.left + surfRect.width * 0.5
+          : stageW * 0.5
+      // 若 viewport 宽度被扩大，按 anchor 计算真实目标 X 偏移
+      const anchor = useHubStore.getState().ui.islandAnchor
+      const targetX =
+        anchor === 'left'
+          ? Math.max(0, surfRect ? surfRect.left - vpRect.left : 0)
+          : anchor === 'right'
+            ? Math.max(0, stageW - targetW - (surfRect ? Math.max(0, vpRect.right - surfRect.right) : 0))
+            : Math.max(0, Math.round((stageW - targetW) * 0.5))
+      const centerX =
+        anchor === 'center' ? targetX + targetW * 0.5 : targetCenterInStage
+      const corridorW = Math.min(stageW, Math.max(Math.ceil((targetW + 170) / 2) * 2, 380))
+      const corridorX = Math.max(0, Math.min(stageW - corridorW, Math.round(centerX - corridorW * 0.5)))
+
+      let cleaned = false
+      let handle: NanoArmorCoalesceHandle | null = null
+      let lastClipKey = ''
+      let lastPhase: 'init' | 'ascent' | 'assemble' | 'seal' | 'done' = 'init'
+
+      const restoreDomAndEnvelope = () => {
+        if (cleaned) return
+        cleaned = true
+        if (coalesceCancelRef.current === cancelRun) {
+          coalesceCancelRef.current = null
+        }
+        handle?.cancel()
+        handle = null
+        canvas.width = 1
+        canvas.height = 1
+        canvas.style.display = 'none'
+        canvas.style.width = '0px'
+        canvas.style.height = '0px'
+        hitEl.style.visibility = ''
+        hitEl.style.opacity = ''
+        hitEl.style.clipPath = ''
+        hitEl.style.pointerEvents = ''
+        hitEl.style.transition = ''
+        hitEl.style.willChange = ''
+        delete hitEl.dataset.coalescing
+        const win = window as unknown as Record<string, unknown>
+        if (win.__dhCoalesceHandle) {
+          delete win.__dhCoalesceHandle
+        }
+        void invokeHost('set_bar_coalesce_passthrough', { active: false }).catch(() => {})
+        geom.endCoalesceEnvelope()
+      }
+
+      const cancelRun = () => {
+        restoreDomAndEnvelope()
+      }
+      coalesceCancelRef.current = cancelRun
+
+      // 4. 一次性写入舞台尺寸、提交单次 HRGN 扩窗 IPC 与穿透标记
+      viewportEl.style.width = `${stageW}px`
+      viewportEl.style.height = `${corridorH}px`
+
+      void (async () => {
+        await geom
+          .beginCoalesceEnvelope(stageW, corridorH, {
+            x: corridorX,
+            y: 0,
+            width: corridorW,
+            height: corridorH,
+            radius: 0
+          })
+          .catch(() => {})
+        if (cleaned || disposedRef.current) return
+
+        await invokeHost('set_bar_coalesce_passthrough', { active: true }).catch(() => {})
+        if (cleaned || disposedRef.current) return
+
+        if (revealOnReady) {
+          // 隐藏窗口下 WebView2 会挂起 rAF，先显窗再启动动画循环
+          await invokeHost('reveal_bar_for_coalesce').catch(() => {})
+          if (cleaned || disposedRef.current) return
+        }
+
+        canvas.style.display = 'block'
+        canvas.style.width = `${stageW}px`
+        canvas.style.height = `${corridorH}px`
+
+        const curDeps = coalesceDepsRef.current
+        handle = runNanoArmorCoalesce({
+          canvas,
+          stageWidth: stageW,
+          stageHeight: corridorH,
+          targetX,
+          targetY,
+          targetW,
+          targetH,
+          cornerRadius: targetRad,
+          isDockedTop: curDeps.isDockedTop,
+          theme: curDeps.activeTheme,
+          reducedMotion: curDeps.motionReduced,
+          manualClock,
+          onSolidifyFrame: (st) => {
+            if (cleaned) return
+            if (st.phase === 'ascent') {
+              if (lastPhase !== 'ascent') {
+                lastPhase = 'ascent'
+                hitEl.style.visibility = 'hidden'
+                hitEl.style.opacity = '0'
+                hitEl.style.clipPath = ''
+              }
+              return
+            }
+            if (st.phase === 'assemble') {
+              if (lastPhase !== 'assemble') {
+                lastPhase = 'assemble'
+                hitEl.style.visibility = 'visible'
+                hitEl.style.opacity = '1'
+                hitEl.style.willChange = 'clip-path'
+              }
+              const hFrac = st.solidHorizontalFrac
+              const vFrac = st.solidVerticalFrac
+              if (hFrac <= 0.005 || vFrac <= 0.005) {
+                hitEl.style.visibility = 'hidden'
+                lastClipKey = 'hidden'
+                return
+              }
+              hitEl.style.visibility = 'visible'
+              const halfRevealW = targetW * 0.5 * hFrac
+              const centerLocalX = (surfLocalLeft + surfLocalRight) * 0.5
+              const clipLeft = Math.max(0, centerLocalX - halfRevealW)
+              const clipRight = Math.max(0, hitW - (centerLocalX + halfRevealW))
+              const clipTop = Math.max(0, surfLocalTop)
+              const clipBottom = Math.max(
+                0,
+                hitH - (surfLocalTop + (surfLocalBottom - surfLocalTop) * vFrac)
+              )
+              const qL = Math.round(clipLeft * 4) / 4
+              const qR = Math.round(clipRight * 4) / 4
+              const qT = Math.round(clipTop * 4) / 4
+              const qB = Math.round(clipBottom * 4) / 4
+              const clipKey = `${qT},${qR},${qB},${qL}`
+              if (clipKey !== lastClipKey) {
+                lastClipKey = clipKey
+                const roundCss = curDeps.isDockedTop
+                  ? `0px 0px ${targetRad}px ${targetRad}px`
+                  : `${targetRad}px`
+                hitEl.style.clipPath = `inset(${qT}px ${qR}px ${qB}px ${qL}px round ${roundCss})`
+              }
+              return
+            }
+            // seal / done：立即释放完整实体与原生外阴影
+            if (lastPhase !== st.phase) {
+              lastPhase = st.phase
+              hitEl.style.visibility = 'visible'
+              hitEl.style.opacity = '1'
+              hitEl.style.clipPath = ''
+              hitEl.style.willChange = ''
+            }
+          },
+          onComplete: (metrics?: NanoCoalescePerfMetrics) => {
+            if (metrics) {
+              ;(window as unknown as Record<string, unknown>).__dhLastCoalesceMetrics = metrics
+            }
+            if (!manualClock) {
+              restoreDomAndEnvelope()
+            }
+          }
+        })
+
+        if (manualClock && handle) {
+          ;(window as unknown as Record<string, unknown>).__dhCoalesceHandle = {
+            renderAt: handle.renderAt,
+            durationSec: handle.durationSec,
+            finish: restoreDomAndEnvelope,
+            stageWidth: stageW,
+            stageHeight: corridorH,
+            targetX,
+            targetY,
+            targetW,
+            targetH,
+            corridorX,
+            corridorW,
+            corridorH
+          }
+        }
+      })()
+    },
+    []
+  )
+
+  // 订阅设置页预览事件与后台验证自定义事件
+  useEffect(() => {
+    let cancelled = false
+    let stopCoalescePreview: (() => void) | undefined
+
+    void listenHost('island-coalesce-preview', () => {
+      if (cancelled || disposedRef.current) return
+      startNanoCoalesce({ revealOnReady: false })
+    })
+      .then((off) => {
+        if (cancelled || disposedRef.current) off()
+        else stopCoalescePreview = off
+      })
+      .catch(() => {})
+
+    const onDomCoalescePreview = (ev: Event) => {
+      if (cancelled || disposedRef.current) return
+      const customEv = ev as CustomEvent<{ manualClock?: boolean }>
+      startNanoCoalesce({
+        revealOnReady: false,
+        manualClock: Boolean(customEv.detail?.manualClock)
+      })
+    }
+    window.addEventListener('dh-island-coalesce-preview', onDomCoalescePreview)
+
+    return () => {
+      cancelled = true
+      stopCoalescePreview?.()
+      window.removeEventListener('dh-island-coalesce-preview', onDomCoalescePreview)
+      clearTimeout(coalesceStartTimerRef.current)
+      coalesceStartTimerRef.current = undefined
+      if (coalesceCancelRef.current) {
+        coalesceCancelRef.current()
+        coalesceCancelRef.current = null
+      }
+    }
+  }, [startNanoCoalesce])
+
+  // 冷启动接管：store 就绪后延时 60ms 查询宿主 pending 标记，避免隐藏窗口挂起 rAF
+  useEffect(() => {
+    if (!storeReady || startupCoalesceCheckedRef.current) return
+    startupCoalesceCheckedRef.current = true
+    const timer = setTimeout(() => {
+      if (disposedRef.current) return
+      void invokeHost<boolean>('take_pending_startup_coalesce')
+        .then((pending) => {
+          if (disposedRef.current) return
+          const d = coalesceDepsRef.current
+          if (pending && !d.expanded && !d.tucked && !d.motionReduced) {
+            startNanoCoalesce({ revealOnReady: true })
+          } else if (pending) {
+            void invokeHost('reveal_bar_for_coalesce').catch(() => {})
+          }
+        })
+        .catch(() => {})
+    }, 60)
+    return () => clearTimeout(timer)
+  }, [storeReady, startNanoCoalesce])
+
+  // 异常打断保护：展开、收成细线或开启减少动效时立即中止并恢复正常态
+  useEffect(() => {
+    if ((expanded || tucked || motionReduced) && coalesceCancelRef.current) {
+      coalesceCancelRef.current()
+      coalesceCancelRef.current = null
+    }
+  }, [expanded, tucked, motionReduced])
+
   const previewTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([])
   const previewSeqRef = useRef(0)
 
@@ -1362,7 +1766,7 @@ export default function IslandEntry() {
           curPulse.clearPulse()
           const sample =
             seq % 2 === 1
-              ? '已将极简石墨与液态玻璃收起态微件规范统一'
+              ? '#38bdf8 · 极简石墨与微粒吸色预览'
               : 'DesktopHub Lite 收起态预览文案已复制'
           curLiving.triggerCopyReceipt(sample)
           return
@@ -1881,8 +2285,27 @@ export default function IslandEntry() {
             <IslandDropZoneMorph
               active={dropZoneMorphActive}
               receiving={receivingFiles || dropZoneOleActive}
+              insetPx={dropZoneInset}
+              frameRadiusPx={dropZoneFrameRadius}
               variant={VARIANT}
               motionReduced={motionReduced}
+            />
+
+            <IslandParticleLayer
+              enabled={!expanded && revealed && islandAppearance.particleEffects !== false && !motionReduced}
+              width={topShellWidth}
+              height={isSplit ? effectiveTopShellHeight : effectiveVisibleHeight}
+              cornerRadius={cornerRadius}
+              livingReceipt={livingReceipt}
+              activePulseBanner={pulse.activePulseBanner}
+              showQuickCode={capsule.showQuickCode}
+              copyingQuickCode={copyingQuickCode}
+              dropZoneMorphActive={dropZoneMorphActive}
+              receivingFiles={receivingFiles || dropZoneOleActive}
+              dropZoneRect={dropZoneParticleRect}
+              volumeFillPercent={livingMotion.volFill}
+              volumeDragging={livingMotion.volumeDragging}
+              audioMuted={livingMotion.audioMuted}
             />
 
             {/* 展开态顶部原生胶囊回执药丸 */}
@@ -2326,6 +2749,14 @@ export default function IslandEntry() {
           />
         </div>
       </section>
+      <canvas
+        ref={coalesceCanvasRef}
+        aria-hidden="true"
+        className="island-coalesce-canvas pointer-events-none absolute left-0 top-0 z-[25] block"
+        width={1}
+        height={1}
+        style={{ display: 'none', width: 0, height: 0 }}
+      />
     </div>
   )
 }

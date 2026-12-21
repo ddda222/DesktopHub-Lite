@@ -1,0 +1,242 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>S00 Collapsed Dynamic Island (收起态灵动岛) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#222c3c',
+        'on-shell': '#f1f5f9',
+        'well': '#111824',
+        'on-well': '#f1f5f9',
+        'surface': '#2a3548',
+        'on-surface': '#f1f5f9',
+        'chip': '#323f54',
+        'on-chip': '#f1f5f9',
+        'hover': '#3b4a62',
+        'on-hover': '#ffffff',
+        'selected': '#284c6b',
+        'on-selected': '#ffffff',
+        'primary': '#38bdf8',
+        'on-primary': '#082f49',
+        'primary-hover': '#7dd3fc',
+        'secondary': '#cbd5e1',
+        'tertiary': '#94a3b8',
+        'wallpaper': '#0e131b',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    body { font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif; }
+    .m4-acrylic-shell {
+      background: linear-gradient(145deg, rgba(42, 54, 74, 0.30) 0%, rgba(28, 36, 52, 0.22) 100%);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border: 1px solid rgba(186, 206, 232, 0.38);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 28px 64px rgba(0, 0, 0, 0.45);
+    }
+    .m4-notch-shell {
+      background: linear-gradient(180deg, rgba(28, 36, 52, 0.34) 0%, rgba(42, 54, 74, 0.26) 100%);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border-left: 1px solid rgba(186, 206, 232, 0.38);
+      border-right: 1px solid rgba(186, 206, 232, 0.38);
+      border-bottom: 1px solid rgba(186, 206, 232, 0.38);
+      border-top: 0;
+      box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.14), 0 18px 40px rgba(0, 0, 0, 0.42);
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-[#0e131b] text-[#f1f5f9] antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Shared Architectural Desktop Backdrop -->
+  <div class="relative min-h-[1024px] w-full flex flex-col items-center justify-center p-6" style="background-color: #0e131b; background-image: radial-gradient(circle at 18% 24%, rgba(56, 189, 248, 0.42) 0%, transparent 44%), radial-gradient(circle at 80% 22%, rgba(16, 185, 129, 0.34) 0%, transparent 40%), radial-gradient(circle at 62% 80%, rgba(59, 130, 246, 0.38) 0%, transparent 46%), repeating-linear-gradient(125deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, transparent 1px, transparent 28px);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- ========================================================= -->
+    <!-- STATE 1: Top-Docked Notch (贴顶刘海) — Anchored at y=0      -->
+    <!-- ========================================================= -->
+    <div class="fixed top-0 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2">
+      <div role="button" tabindex="0" aria-label="贴顶刘海收起态灵动岛" class="m4-notch-shell h-[30px] w-[236px] rounded-b-[15px] px-3 flex items-center justify-between gap-2 cursor-pointer transition-transform hover:translate-y-[1px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <!-- Left: Status dot + Monospace Clock & Weekday -->
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="inline-flex rounded-full h-2 w-2 bg-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" aria-hidden="true"></span>
+          <span class="font-mono tabular-nums text-[12px] font-semibold tracking-tight text-white">14:06</span>
+          <span class="text-[11px] font-medium text-[#cbd5e1]">周日</span>
+        </div>
+
+        <!-- Right: IME badge + Audio wave + Expand chevron -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" data-ime-toggle aria-label="切换输入法状态" class="h-[18px] px-1.5 rounded bg-sky-300/[0.18] hover:bg-sky-300/[0.28] text-sky-100 text-[10px] font-semibold leading-none inline-flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">中</button>
+          <span class="inline-flex items-end gap-[2px] h-3 px-0.5" aria-hidden="true">
+            <span class="w-[2px] h-1.5 rounded-full bg-emerald-300/85"></span>
+            <span class="w-[2px] h-2.5 rounded-full bg-emerald-300"></span>
+            <span class="w-[2px] h-1 rounded-full bg-emerald-300/75"></span>
+          </span>
+          <span class="material-symbols-outlined text-[14px] text-[#cbd5e1]" aria-hidden="true">keyboard_arrow_down</span>
+        </div>
+      </div>
+
+      <span class="px-2.5 py-0.5 rounded-full bg-slate-950/35 text-[10.5px] font-medium text-[#cbd5e1] tracking-wide">
+        01 · 贴顶刘海 (Top-Docked Notch · 236×30px)
+      </span>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- CENTER STAGE: Floating Capsule & Live Activity States     -->
+    <!-- ========================================================= -->
+    <main aria-label="灵动岛收起态三态展示" class="relative z-10 flex flex-col items-center gap-11 mt-10">
+
+      <!-- STATE 2: Floating Capsule (悬浮胶囊) -->
+      <section aria-label="悬浮胶囊态" class="flex flex-col items-center gap-2.5">
+        <div role="button" tabindex="0" aria-label="悬浮胶囊收起态灵动岛" class="m4-acrylic-shell h-[34px] w-[262px] rounded-full px-3 flex items-center justify-between gap-2 cursor-pointer transition-all hover:scale-[1.015] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <!-- Left: Drag grip + Status dot + Clock + Weekday -->
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="material-symbols-outlined text-[13px] text-[#94a3b8] shrink-0" aria-hidden="true">drag_indicator</span>
+            <span class="inline-flex rounded-full h-2 w-2 bg-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0" aria-hidden="true"></span>
+            <span class="font-mono tabular-nums text-[12.5px] font-semibold tracking-tight text-white">14:06</span>
+            <span class="text-[11px] font-medium text-[#cbd5e1]">周日</span>
+          </div>
+
+          <!-- Center/Right: Divider + IME + Network/Audio indicator + Expand -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="h-3 w-px bg-white/15" aria-hidden="true"></span>
+            <button type="button" data-ime-toggle aria-label="切换输入法状态" class="h-[19px] px-1.5 rounded-full bg-sky-300/[0.20] hover:bg-sky-300/[0.30] text-white text-[10px] font-semibold leading-none inline-flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">中</button>
+            <span class="inline-flex items-center gap-1 h-[19px] px-1.5 rounded-full bg-slate-200/[0.10] text-[#cbd5e1]" title="音频与网络活跃">
+              <span class="inline-flex items-end gap-[2px] h-2.5" aria-hidden="true">
+                <span class="w-[2px] h-1.5 rounded-full bg-sky-300"></span>
+                <span class="w-[2px] h-2.5 rounded-full bg-sky-300"></span>
+                <span class="w-[2px] h-1 rounded-full bg-sky-300/80"></span>
+              </span>
+              <span class="font-mono tabular-nums text-[10px] text-[#e2e8f0]">18ms</span>
+            </span>
+            <span class="material-symbols-outlined text-[15px] text-[#cbd5e1]" aria-hidden="true">unfold_more</span>
+          </div>
+        </div>
+
+        <span class="px-2.5 py-0.5 rounded-full bg-slate-950/35 text-[10.5px] font-medium text-[#cbd5e1] tracking-wide">
+          02 · 悬浮胶囊 (Floating Capsule · 262×34px)
+        </span>
+      </section>
+
+      <!-- STATE 3: Live Activity Pill (实时活动胶囊) -->
+      <section aria-label="实时活动态" class="flex flex-col items-center gap-2.5">
+        <div role="button" tabindex="0" aria-label="实时活动收起态灵动岛" class="m4-acrylic-shell h-[38px] w-[332px] rounded-full pl-2 pr-3 flex items-center justify-between gap-2.5 cursor-pointer transition-all hover:scale-[1.015] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <!-- Left: Compact album/task icon + Live title -->
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-400/[0.18] border border-emerald-300/[0.32] text-emerald-300 shrink-0">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">graphic_eq</span>
+            </span>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-[11.5px] font-medium text-white truncate">网易云 · 夜曲</span>
+              <span class="text-[10.5px] font-mono tabular-nums text-emerald-300/90 shrink-0">02:14</span>
+            </div>
+          </div>
+
+          <!-- Right: Clock + IME + Play/Pause micro control -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="font-mono tabular-nums text-[12px] font-semibold text-white">14:06</span>
+            <button type="button" data-ime-toggle aria-label="切换输入法状态" class="h-[19px] px-1.5 rounded-full bg-sky-300/[0.20] hover:bg-sky-300/[0.30] text-white text-[10px] font-semibold leading-none inline-flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">中</button>
+            <button type="button" aria-label="展开灵动岛" class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-200/[0.12] hover:bg-slate-200/[0.20] text-[#f1f5f9] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_full</span>
+            </button>
+          </div>
+        </div>
+
+        <span class="px-2.5 py-0.5 rounded-full bg-slate-950/35 text-[10.5px] font-medium text-[#cbd5e1] tracking-wide">
+          03 · 实时活动态 (Live Activity Pill · 332×38px)
+        </span>
+      </section>
+
+    </main>
+
+  </div>
+
+  <script>
+    document.querySelectorAll('[data-ime-toggle]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isZh = btn.textContent.trim() === '中';
+        document.querySelectorAll('[data-ime-toggle]').forEach((el) => {
+          el.textContent = isZh ? 'EN' : '中';
+        });
+      });
+    });
+  </script>
+
+
+</body></html>

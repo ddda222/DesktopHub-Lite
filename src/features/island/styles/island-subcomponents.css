@@ -70,6 +70,24 @@
 .telemetry-readout-wrap.is-compact-fit .tel-pre { font-size: 9.5px; letter-spacing: 0; }
 .telemetry-readout-wrap.is-compact-fit .tel-val { font-size: 10.5px; }
 .telemetry-readout-wrap.is-compact-fit .tel-bar-track { width: 14px; }
+/* 固定网速与百分比数值槽宽 + 右对齐等宽数字，避免一位/两位/三位变化引起整行横向抖动 */
+.telemetry-readout-wrap .tel-val {
+  display: inline-block;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.telemetry-readout-wrap .tel-seg.metric-net .tel-val {
+  min-width: 7ch;
+}
+.telemetry-readout-wrap .tel-seg:not(.metric-net) .tel-val {
+  min-width: 4ch;
+}
+.telemetry-readout-wrap.is-compact-fit .tel-seg.metric-net .tel-val {
+  min-width: 6.5ch;
+}
+.telemetry-readout-wrap.is-compact-fit .tel-seg:not(.metric-net) .tel-val {
+  min-width: 3.6ch;
+}
 .telemetry-readout-wrap .tel-seg.metric-cpu { --tel-color: var(--tint-sky, var(--accent)); }
 .telemetry-readout-wrap .tel-seg.metric-gpu { --tel-color: var(--tint-teal, var(--accent)); }
 .telemetry-readout-wrap .tel-seg.metric-memory { --tel-color: var(--tint-amber, var(--accent)); }
@@ -114,29 +132,6 @@
 /* DesktopFilesTab 刷新旋转与文件类型角标配色 */
 .df-refresh-btn.is-loading svg { animation: df-spin 0.8s linear infinite; }
 .df-item-badge.kind-html { background: var(--tint-emerald-weak); color: var(--tint-emerald); }
-
-/* Stitch 分栏顶部极淡氛围微光（仅深色石墨主题启用，纯 CSS 零额外 GPU 开销） */
-:root[data-theme='dark'] .feature-pane[data-page='clipboard'] {
-  background-image: radial-gradient(ellipse 78% 36% at 50% 0%, rgba(34, 211, 238, 0.085) 0%, rgba(52, 211, 153, 0.03) 48%, transparent 74%);
-}
-:root[data-theme='dark'] .feature-pane[data-page='translation'] {
-  background-image: radial-gradient(ellipse 78% 36% at 50% 0%, rgba(34, 211, 238, 0.095) 0%, rgba(56, 189, 248, 0.035) 48%, transparent 74%);
-}
-:root[data-theme='dark'] .feature-pane[data-page='files'] {
-  background-image: radial-gradient(ellipse 78% 36% at 50% 0%, rgba(167, 139, 250, 0.095) 0%, rgba(56, 189, 248, 0.035) 48%, transparent 74%);
-}
-:root[data-theme='dark'] .feature-pane[data-page='audio'] {
-  background-image: radial-gradient(ellipse 78% 36% at 50% 0%, rgba(56, 189, 248, 0.095) 0%, rgba(45, 212, 191, 0.035) 48%, transparent 74%);
-}
-:root[data-theme='dark'] .feature-pane[data-page='pack'] {
-  background-image: radial-gradient(ellipse 78% 36% at 50% 0%, rgba(52, 211, 153, 0.095) 0%, rgba(45, 212, 191, 0.035) 48%, transparent 74%);
-}
-:root[data-theme='dark'] .feature-pane[data-page='routing'] {
-  background-image: radial-gradient(ellipse 78% 36% at 50% 0%, rgba(56, 189, 248, 0.095) 0%, rgba(59, 130, 246, 0.035) 48%, transparent 74%);
-}
-:root[data-theme='dark'] .feature-pane[data-page='sticky'] {
-  background-image: radial-gradient(ellipse 78% 36% at 50% 0%, rgba(251, 191, 36, 0.095) 0%, rgba(251, 146, 60, 0.035) 48%, transparent 74%);
-}
 
 /* OrcaActivityCard 状态徽标语义色 */
 .orca-activity-card .status-chip { background: var(--surface-3); color: var(--text-2); }

@@ -93,6 +93,8 @@
 .island .island-top-shell.is-mothership.is-mothership-expanded .capsule-bar,
 .island .island-top-shell.is-drop-zone-active > .capsule-bar,
 .island.is-drop-zone-active .capsule-bar { position: absolute; inset: 0; opacity: 0; pointer-events: none; visibility: hidden; transition: none; }
+.island.is-drop-zone-active:not(.shape-split) > .island-top-shell { height: 100%; overflow: hidden; }
+.island .island-top-shell.is-drop-zone-active > .island-chrome { position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; }
 .island .split-pointer-bridge {
   position: relative; z-index: 2; flex: none; width: var(--content-width);
   height: calc(var(--split-gap) + 4px); margin: -2px 0; background: transparent; pointer-events: auto;

@@ -19,12 +19,15 @@ import { setIslandPageStatus } from '@/features/island/pageStatus'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import {
   formatTargetLabel,
+  formatTrafficBytes,
   type FlClashActiveApp,
   type FlClashActiveDomain,
   type FlClashAppRule,
   type FlClashDomainRule,
   type FlClashMutationResult,
   type FlClashSnapshot,
+  type FlClashTrafficReportExportResult,
+  type FlClashTrafficSnapshot,
   type ScriptApplyResult,
   type ScriptImportPreview,
   type SitePreset
@@ -35,7 +38,8 @@ export interface FlClashRoutingPanelProps {
   active?: boolean
 }
 
-type RoutingSubTab = 'quick' | 'domains' | 'apps'
+type RoutingSubTab = 'quick' | 'domains' | 'apps' | 'traffic'
+type TrafficDimension = 'outlets' | 'domains' | 'apps'
 
 interface DomainDraft {
   id: string
@@ -90,9 +94,48 @@ const EMPTY_SNAPSHOT: FlClashSnapshot = {
   error: null
 }
 
+const EMPTY_TRAFFIC: FlClashTrafficSnapshot = {
+  schemaVersion: 1,
+  recording: true,
+  bytesSupported: false,
+  startedAtMs: null,
+  lastSampleAtMs: null,
+  sampleCount: 0,
+  totalUploadBytes: 0,
+  totalDownloadBytes: 0,
+  totalBytes: 0,
+  totalConnections: 0,
+  scopeNote: '仅统计经过 FlClash / Mihomo 代理引擎的连接，已脱敏',
+  outlets: [],
+  topDomains: [],
+  topApps: [],
+  topRules: []
+}
+
+const TRAFFIC_BADGE_TINTS = [
+  { color: 'var(--tint-cyan)', bg: 'var(--tint-cyan-weak)', border: 'var(--tint-cyan-border)' },
+  { color: 'var(--tint-emerald)', bg: 'var(--tint-emerald-weak)', border: 'var(--tint-emerald-border)' },
+  { color: 'var(--tint-sky)', bg: 'var(--tint-sky-weak)', border: 'var(--tint-sky-border)' },
+  { color: 'var(--tint-amber)', bg: 'var(--tint-amber-weak)', border: 'var(--tint-amber-border)' },
+  { color: 'var(--tint-coral)', bg: 'var(--tint-coral-weak)', border: 'var(--tint-coral-border)' },
+  { color: 'var(--tint-violet)', bg: 'var(--tint-violet-weak)', border: 'var(--tint-violet-border)' }
+] as const
+
+function pickTargetTint(target: string) {
+  if (target === 'DIRECT') return TRAFFIC_BADGE_TINTS[1]
+  if (target === 'REJECT') return TRAFFIC_BADGE_TINTS[4]
+  let h = 0
+  for (let i = 0; i < target.length; i += 1) {
+    h = (h * 31 + target.charCodeAt(i)) >>> 0
+  }
+  return TRAFFIC_BADGE_TINTS[h % TRAFFIC_BADGE_TINTS.length]
+}
+
 export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps) {
   const [subTab, setSubTab] = useState<RoutingSubTab>('quick')
   const [snapshot, setSnapshot] = useState<FlClashSnapshot>(EMPTY_SNAPSHOT)
+  const [traffic, setTraffic] = useState<FlClashTrafficSnapshot>(EMPTY_TRAFFIC)
+  const [trafficDim, setTrafficDim] = useState<TrafficDimension>('outlets')
   const [loading, setLoading] = useState(false)
   const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set())
   const reqSeqRef = useRef(0)
@@ -205,9 +248,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         value: 'apps',
         label: '应用规则',
         count: snapshot.config.appRules.length ? String(snapshot.config.appRules.length) : ''
+      },
+      {
+        value: 'traffic',
+        label: '流量统计',
+        count: traffic.outlets.length ? String(traffic.outlets.length) : ''
       }
     ],
-    [snapshot.config.domainRules.length, snapshot.config.appRules.length]
+    [snapshot.config.domainRules.length, snapshot.config.appRules.length, traffic.outlets.length]
   )
 
   const targetSelectOptions = useMemo<SelectOption[]>(
@@ -288,14 +336,19 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   const otherAppsListRef = useRef<HTMLDivElement | null>(null)
   const domainListRef = useRef<HTMLDivElement | null>(null)
   const appListRef = useRef<HTMLDivElement | null>(null)
+  const trafficListRef = useRef<HTMLDivElement | null>(null)
   const siteRowsPerPage = useContainerPageSize(sitesGridRef, 46, 6, 3, 2, 6)
   const otherAppsPageSize = useContainerPageSize(otherAppsListRef, 76, 4, 2, 1, 6)
-  const domainRulesPageSize = useContainerPageSize(domainListRef, 56, 0, 3, 2, 8)
-  const appRulesPageSize = useContainerPageSize(appListRef, 46, 0, 3, 2, 8)
+  const domainRulesPageSize = useContainerPageSize(domainListRef, 36, 4, 5, 2, 10)
+  const appRulesPageSize = useContainerPageSize(appListRef, 36, 4, 5, 2, 10)
+  const trafficPageSize = useContainerPageSize(trafficListRef, 36, 4, 4, 2, 10)
   const browserSitesPager = usePagedItems(browserSites, siteRowsPerPage * 2, quickSection)
   const otherAppsPager = usePagedItems(otherApps, otherAppsPageSize, quickSection)
   const domainRulesPager = usePagedItems(filteredDomainRules, domainRulesPageSize, domainQuery)
   const appRulesPager = usePagedItems(filteredAppRules, appRulesPageSize, appQuery)
+  const trafficOutletsPager = usePagedItems(traffic.outlets, trafficPageSize, trafficDim)
+  const trafficDomainsPager = usePagedItems(traffic.topDomains, trafficPageSize, trafficDim)
+  const trafficAppsPager = usePagedItems(traffic.topApps, trafficPageSize, trafficDim)
 
   const selectableActiveProcesses = useMemo(() => {
     const existing = new Set(snapshot.config.appRules.map((r) => r.processName.toLowerCase()))
@@ -346,6 +399,76 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     },
     [snapshot.presets, snapshot.proxyGroups, defaultTargetName]
   )
+
+  const refreshTraffic = useCallback(
+    async (silent = false) => {
+      try {
+        const data = await invokeHost<FlClashTrafficSnapshot>('flclash_get_traffic_snapshot')
+        setTraffic(data)
+      } catch (err) {
+        if (!silent) setFeedback(`读取流量统计失败：${String(err)}`, 'err')
+      }
+    },
+    [setFeedback]
+  )
+
+  const toggleTrafficRecording = useCallback(async () => {
+    addBusyKey('traffic-rec')
+    try {
+      const next = !traffic.recording
+      const data = await invokeHost<FlClashTrafficSnapshot>('flclash_set_traffic_recording', {
+        enabled: next
+      })
+      setTraffic(data)
+      setFeedback(next ? '已开启出口流量只读统计' : '已暂停流量统计（后台零轮询）', 'ok')
+    } catch (err) {
+      setFeedback(`切换统计状态失败：${String(err)}`, 'err')
+    } finally {
+      removeBusyKey('traffic-rec')
+    }
+  }, [addBusyKey, removeBusyKey, setFeedback, traffic.recording])
+
+  const resetTrafficStats = useCallback(async () => {
+    addBusyKey('traffic-reset')
+    try {
+      const data = await invokeHost<FlClashTrafficSnapshot>('flclash_reset_traffic_stats')
+      setTraffic(data)
+      setFeedback('已清空累计流量记录', 'ok')
+    } catch (err) {
+      setFeedback(`清空流量记录失败：${String(err)}`, 'err')
+    } finally {
+      removeBusyKey('traffic-reset')
+    }
+  }, [addBusyKey, removeBusyKey, setFeedback])
+
+  const exportTrafficReport = useCallback(
+    async (saveToDesktop: boolean, copyToClipboard: boolean) => {
+      const key = saveToDesktop ? 'traffic-export' : 'traffic-copy'
+      addBusyKey(key)
+      try {
+        const res = await invokeHost<FlClashTrafficReportExportResult>(
+          'flclash_export_traffic_report',
+          { saveToDesktop, copyToClipboard }
+        )
+        setFeedback(res.message, 'ok')
+      } catch (err) {
+        setFeedback(`生成优化报告失败：${String(err)}`, 'err')
+      } finally {
+        removeBusyKey(key)
+      }
+    },
+    [addBusyKey, removeBusyKey, setFeedback]
+  )
+
+  useEffect(() => {
+    if (!active || subTab !== 'traffic') return
+    void refreshTraffic(true)
+    if (!traffic.recording) return
+    const timer = window.setInterval(() => {
+      void refreshTraffic(true)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [active, subTab, traffic.recording, refreshTraffic])
 
   const refreshSnapshot = useCallback(
     async (silent = false) => {
@@ -949,6 +1072,56 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               <span>添加应用</span>
             </button>
           </div>
+        ) : subTab === 'traffic' ? (
+          <div className="routing-toolbar flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-tile text-xs font-medium transition-colors ${
+                  traffic.recording
+                    ? 'bg-warning-weak text-warning border border-warning/30'
+                    : 'bg-accent text-accent-text border border-transparent hover:bg-accent-hover'
+                }`}
+                disabled={busyKeys.has('traffic-rec')}
+                onClick={() => void toggleTrafficRecording()}
+              >
+                <Icon name={traffic.recording ? 'pause' : 'play'} size={12} />
+                <span>{traffic.recording ? '暂停统计' : '开始统计'}</span>
+              </button>
+              <button
+                type="button"
+                className={ghostBtn}
+                disabled={busyKeys.has('traffic-reset') || traffic.sampleCount === 0}
+                title="清空当前累计流量"
+                onClick={() => void resetTrafficStats()}
+              >
+                <Icon name="trash" size={12} />
+                <span>清空</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5 flex-none">
+              <button
+                type="button"
+                className={ghostBtn}
+                disabled={busyKeys.has('traffic-copy')}
+                title="复制脱敏 Markdown 流量报告，直接粘贴给 Agent 分析优化分流规则"
+                onClick={() => void exportTrafficReport(false, true)}
+              >
+                <Icon name="copy" size={12} />
+                <span>复制给 Agent</span>
+              </button>
+              <button
+                type="button"
+                className={ghostBtn}
+                disabled={busyKeys.has('traffic-export')}
+                title="导出脱敏 Markdown 报告到桌面"
+                onClick={() => void exportTrafficReport(true, false)}
+              >
+                <Icon name="download" size={12} />
+                <span>导出文档</span>
+              </button>
+            </div>
+          </div>
         ) : null}
       </div>
 
@@ -1309,49 +1482,71 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
             {filteredDomainRules.length ? (
               <>
-              <div ref={domainListRef} className="routing-list flex flex-1 min-h-0 flex-col border-t border-line overflow-hidden">
-                {domainRulesPager.pageItems.map((rule) => (
+              <div ref={domainListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                {domainRulesPager.pageItems.map((rule) => {
+                  const isExact = rule.matchType === 'DOMAIN'
+                  const badgeTint = isExact
+                    ? { color: 'var(--tint-cyan)', bg: 'var(--tint-cyan-weak)', border: 'var(--tint-cyan-border)' }
+                    : { color: 'var(--tint-violet)', bg: 'var(--tint-violet-weak)', border: 'var(--tint-violet-border)' }
+                  const rowBusy = busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)
+                  return (
                   <div
                     key={rule.id}
-                    className={`routing-rule-item flex flex-col gap-1.5 py-2 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]${
+                    className={`routing-rule-item lg-glass-card rounded-tile transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
                       !rule.enabled ? ' is-disabled opacity-55' : ''
                     }`}
                   >
-                    <div className="routing-rule-top flex items-center justify-between gap-2 min-w-0">
+                    <div className="routing-rule-top flex items-center justify-between gap-2 px-2.5 h-[36px] min-w-0">
                       <button
                         type="button"
-                        className="routing-rule-info flex-1 min-w-0 flex flex-col items-start text-left bg-transparent border-0 p-0 cursor-pointer"
+                        className="routing-rule-info flex-1 min-w-0 flex items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer"
+                        title={rule.label ? `${rule.label} (${rule.pattern})` : rule.pattern}
                         onClick={() =>
-                          setExpandedDomainId((prev) => (prev === rule.id ? null : rule.id))
+                          rule.extraDomains.length
+                            ? setExpandedDomainId((prev) => (prev === rule.id ? null : rule.id))
+                            : undefined
                         }
                       >
-                        <div className="routing-row-title-line flex items-center gap-1.5 min-w-0 max-w-full">
-                          <span className="routing-row-name text-sm font-medium text-ink truncate">
-                            {rule.label || rule.pattern}
-                          </span>
-                          <span className="routing-mini-badge flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs">
-                            {rule.matchType === 'DOMAIN' ? '精确' : '后缀'}
-                          </span>
-                          {rule.extraDomains.length ? (
-                            <span className="routing-mini-badge flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs">
-                              +{rule.extraDomains.length}
-                            </span>
-                          ) : null}
-                        </div>
+                        <span
+                          className="w-1.5 h-1.5 rounded-full flex-none"
+                          style={{
+                            background: rule.enabled ? 'var(--tint-emerald)' : 'var(--text-3)',
+                            boxShadow: rule.enabled ? '0 0 6px rgba(52, 211, 153, 0.65)' : 'none'
+                          }}
+                          aria-hidden="true"
+                        />
+                        <span
+                          className="routing-mini-badge flex-none inline-flex items-center justify-center h-5 px-1.5 rounded-[5px] font-mono text-[10.5px] font-semibold"
+                          style={{
+                            color: badgeTint.color,
+                            background: badgeTint.bg,
+                            border: `1px solid ${badgeTint.border}`
+                          }}
+                        >
+                          {isExact ? '精确' : '后缀'}
+                        </span>
+                        <strong className="routing-row-name min-w-0 flex-1 text-xs font-medium text-ink truncate">
+                          {rule.label || rule.pattern}
+                        </strong>
                         {rule.label ? (
-                          <div className="routing-rule-subline is-mono font-mono text-xs text-ink-2 truncate max-w-full">
+                          <span className="routing-rule-subline is-mono flex-none max-w-[92px] font-mono text-[10.5px] text-ink-3 truncate">
                             {rule.pattern}
-                          </div>
+                          </span>
+                        ) : null}
+                        {rule.extraDomains.length ? (
+                          <span className="routing-mini-badge tnum flex-none px-1 py-px rounded bg-[var(--glass-chip-bg)] font-mono text-[10px] text-ink-3 tabular-nums">
+                            +{rule.extraDomains.length}
+                          </span>
                         ) : null}
                       </button>
 
-                      <div className="routing-rule-controls flex-none inline-flex items-center gap-1.5">
+                      <div className="routing-rule-controls flex-none inline-flex items-center gap-1">
                         <ThemedSelect
                           value={rule.target}
                           options={targetSelectOptions}
                           size="xs"
-                          className="min-w-[88px] max-w-[120px]"
-                          disabled={busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)}
+                          className="min-w-[78px] max-w-[104px]"
+                          disabled={rowBusy}
                           ariaLabel={`修改 ${rule.pattern} 的出口`}
                           onChange={(val) =>
                             void saveDomainRule({ ...rule, target: String(val) })
@@ -1359,7 +1554,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         />
                         <MotionSwitch
                           checked={rule.enabled}
-                          disabled={busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)}
+                          disabled={rowBusy}
                           size="compact"
                           label={`启停 ${rule.pattern}`}
                           onToggle={() =>
@@ -1369,7 +1564,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         <button
                           type="button"
                           className={iconBtn}
-                          disabled={busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)}
+                          disabled={rowBusy}
                           title="编辑规则"
                           aria-label={`编辑 ${rule.pattern}`}
                           onClick={() => editDomainRule(rule)}
@@ -1379,7 +1574,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         <button
                           type="button"
                           className={`${iconBtn} is-danger hover:bg-danger-weak hover:text-danger`}
-                          disabled={busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)}
+                          disabled={rowBusy}
                           title="删除规则"
                           aria-label={`删除 ${rule.pattern}`}
                           onClick={() => void removeDomainRule(rule)}
@@ -1390,11 +1585,11 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     </div>
 
                     {expandedDomainId === rule.id && rule.extraDomains.length ? (
-                      <div className="routing-extra-domains flex flex-wrap gap-1 pt-0.5">
+                      <div className="routing-extra-domains flex flex-wrap gap-1 px-2.5 pb-2 pt-1 border-t border-line/60">
                         {rule.extraDomains.map((extra) => (
                           <span
                             key={extra}
-                            className="routing-domain-pill px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-2xs text-ink-2"
+                            className="routing-domain-pill px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] font-mono text-2xs text-ink-2"
                           >
                             {extra}
                           </span>
@@ -1402,7 +1597,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       </div>
                     ) : null}
                   </div>
-                ))}
+                  )
+                })}
               </div>
               <PagedStrip
                 page={domainRulesPager.page}
@@ -1418,7 +1614,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               </p>
             )}
           </div>
-        ) : (
+        ) : subTab === 'apps' ? (
           <div
             className={`routing-view flex flex-1 min-h-0 flex-col gap-2 ${appFormOpen ? 'overflow-visible' : 'overflow-hidden'}`}
             onWheel={appRulesPager.onWheel}
@@ -1498,61 +1694,94 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
             {filteredAppRules.length ? (
               <>
-              <div ref={appListRef} className="routing-list flex flex-1 min-h-0 flex-col border-t border-line overflow-hidden">
-                {appRulesPager.pageItems.map((rule) => (
+              <div ref={appListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                {appRulesPager.pageItems.map((rule, idx) => {
+                  const appTintPalette = [
+                    { color: 'var(--tint-sky)', bg: 'var(--tint-sky-weak)', border: 'var(--tint-sky-border)' },
+                    { color: 'var(--tint-emerald)', bg: 'var(--tint-emerald-weak)', border: 'var(--tint-emerald-border)' },
+                    { color: 'var(--tint-amber)', bg: 'var(--tint-amber-weak)', border: 'var(--tint-amber-border)' },
+                    { color: 'var(--tint-coral)', bg: 'var(--tint-coral-weak)', border: 'var(--tint-coral-border)' },
+                    { color: 'var(--tint-cyan)', bg: 'var(--tint-cyan-weak)', border: 'var(--tint-cyan-border)' },
+                    { color: 'var(--tint-violet)', bg: 'var(--tint-violet-weak)', border: 'var(--tint-violet-border)' }
+                  ]
+                  let hash = idx
+                  for (let i = 0; i < rule.processName.length; i += 1) {
+                    hash = (hash * 31 + rule.processName.charCodeAt(i)) >>> 0
+                  }
+                  const badgeTint = appTintPalette[hash % appTintPalette.length]
+                  const rowBusy = busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)
+                  return (
                   <div
                     key={rule.id}
-                    className={`routing-rule-item flex flex-col py-2 px-1 border-b border-line transition-colors hover:bg-[var(--hover)]${
+                    className={`routing-rule-item lg-glass-card rounded-tile flex items-center justify-between gap-2 px-2.5 h-[36px] transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
                       !rule.enabled ? ' is-disabled opacity-55' : ''
                     }`}
                   >
-                    <div className="routing-rule-top flex items-center justify-between gap-2 min-w-0">
-                      <div className="routing-rule-info is-static flex-1 min-w-0">
-                        <div className="routing-row-title-line flex items-center gap-1.5 min-w-0">
-                          <span className="routing-row-name text-sm font-medium text-ink truncate">
-                            {rule.processName}
-                          </span>
-                          {rule.label ? (
-                            <span className="routing-row-sub text-xs text-ink-2 truncate">
-                              {rule.label}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
+                    <div
+                      className="routing-rule-info is-static flex-1 min-w-0 flex items-center gap-2"
+                      title={rule.label ? `${rule.processName} · ${rule.label}` : rule.processName}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full flex-none"
+                        style={{
+                          background: rule.enabled ? 'var(--tint-emerald)' : 'var(--text-3)',
+                          boxShadow: rule.enabled ? '0 0 6px rgba(52, 211, 153, 0.65)' : 'none'
+                        }}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className="routing-mini-badge flex-none inline-flex items-center justify-center h-5 px-1.5 rounded-[5px] font-mono text-[10.5px] font-semibold"
+                        style={{
+                          color: badgeTint.color,
+                          background: badgeTint.bg,
+                          border: `1px solid ${badgeTint.border}`
+                        }}
+                      >
+                        进程
+                      </span>
+                      <strong className="routing-row-name min-w-0 flex-1 text-xs font-medium text-ink truncate">
+                        {rule.processName}
+                      </strong>
+                      {rule.label ? (
+                        <span className="routing-row-sub flex-none max-w-[96px] text-[10.5px] text-ink-3 truncate">
+                          {rule.label}
+                        </span>
+                      ) : null}
+                    </div>
 
-                      <div className="routing-rule-controls flex-none inline-flex items-center gap-1.5">
-                        <ThemedSelect
-                          value={rule.target}
-                          options={targetSelectOptions}
-                          size="xs"
-                          className="min-w-[88px] max-w-[120px]"
-                          disabled={busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)}
-                          ariaLabel={`修改 ${rule.processName} 的出口`}
-                          onChange={(val) => void saveAppRule({ ...rule, target: String(val) })}
-                        />
-                        <MotionSwitch
-                          checked={rule.enabled}
-                          disabled={busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)}
-                          size="compact"
-                          label={`启停 ${rule.processName}`}
-                          onToggle={() =>
-                            void saveAppRule({ ...rule, enabled: !rule.enabled })
-                          }
-                        />
-                        <button
-                          type="button"
-                          className={`${iconBtn} is-danger hover:bg-danger-weak hover:text-danger`}
-                          disabled={busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)}
-                          title="删除规则"
-                          aria-label={`删除 ${rule.processName}`}
-                          onClick={() => void removeAppRule(rule)}
-                        >
-                          <Icon name="trash" size={12} />
-                        </button>
-                      </div>
+                    <div className="routing-rule-controls flex-none inline-flex items-center gap-1">
+                      <ThemedSelect
+                        value={rule.target}
+                        options={targetSelectOptions}
+                        size="xs"
+                        className="min-w-[78px] max-w-[104px]"
+                        disabled={rowBusy}
+                        ariaLabel={`修改 ${rule.processName} 的出口`}
+                        onChange={(val) => void saveAppRule({ ...rule, target: String(val) })}
+                      />
+                      <MotionSwitch
+                        checked={rule.enabled}
+                        disabled={rowBusy}
+                        size="compact"
+                        label={`启停 ${rule.processName}`}
+                        onToggle={() =>
+                          void saveAppRule({ ...rule, enabled: !rule.enabled })
+                        }
+                      />
+                      <button
+                        type="button"
+                        className={`${iconBtn} is-danger hover:bg-danger-weak hover:text-danger`}
+                        disabled={rowBusy}
+                        title="删除规则"
+                        aria-label={`删除 ${rule.processName}`}
+                        onClick={() => void removeAppRule(rule)}
+                      >
+                        <Icon name="trash" size={12} />
+                      </button>
                     </div>
                   </div>
-                ))}
+                  )
+                })}
               </div>
               <PagedStrip
                 page={appRulesPager.page}
@@ -1565,6 +1794,247 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             ) : (
               <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
                 {appQuery.trim() ? '无匹配应用规则' : '暂无应用规则'}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div
+            className="routing-view flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
+            onWheel={
+              trafficDim === 'outlets'
+                ? trafficOutletsPager.onWheel
+                : trafficDim === 'domains'
+                  ? trafficDomainsPager.onWheel
+                  : trafficAppsPager.onWheel
+            }
+          >
+            <div className="lg-glass-card flex flex-none items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 text-[11px]">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex items-center gap-1.5 min-w-0 whitespace-nowrap leading-tight">
+                  <span
+                    className="w-1.5 h-1.5 rounded-full flex-none"
+                    style={{
+                      background: traffic.recording ? 'var(--tint-emerald)' : 'var(--text-3)',
+                      boxShadow: traffic.recording ? '0 0 6px rgba(52, 211, 153, 0.65)' : 'none'
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span className="font-mono text-[11.5px] font-semibold text-ink tabular-nums whitespace-nowrap">
+                    {formatTrafficBytes(traffic.totalBytes)}
+                  </span>
+                  <span className="text-ink-3" aria-hidden="true">·</span>
+                  <span className="font-mono text-[10.5px] text-ink-2 tabular-nums whitespace-nowrap">
+                    {traffic.totalConnections} 连接
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 pl-3 font-mono text-[10px] text-ink-3 tabular-nums whitespace-nowrap leading-tight">
+                  <span>↑{formatTrafficBytes(traffic.totalUploadBytes)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>↓{formatTrafficBytes(traffic.totalDownloadBytes)}</span>
+                </div>
+              </div>
+              <div className="lg-glass-chip flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[8px]" role="tablist" aria-label="流量统计维度">
+                {([
+                  ['outlets', '按出口'],
+                  ['domains', '按域名'],
+                  ['apps', '按应用']
+                ] as const).map(([dim, label]) => (
+                  <button
+                    key={dim}
+                    type="button"
+                    role="tab"
+                    aria-selected={trafficDim === dim}
+                    className={`h-5 px-2 rounded-[6px] text-[10.5px] font-medium whitespace-nowrap transition-colors ${
+                      trafficDim === dim
+                        ? 'lg-glass-selected text-ink font-semibold'
+                        : 'text-ink-2 hover:text-ink'
+                    }`}
+                    onClick={() => setTrafficDim(dim)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {trafficDim === 'outlets' ? (
+              traffic.outlets.length ? (
+                <>
+                  <div ref={trafficListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                    {trafficOutletsPager.pageItems.map((item) => {
+                      const tint = pickTargetTint(item.target)
+                      return (
+                        <div
+                          key={item.target}
+                          className="routing-rule-item lg-glass-card rounded-tile flex items-center justify-between gap-2 px-2.5 h-[36px] transition-colors hover:bg-[var(--glass-chip-hover-bg)]"
+                          title={`出口：${formatTargetLabel(item.target)} · 上行 ${formatTrafficBytes(item.uploadBytes)} / 下行 ${formatTrafficBytes(item.downloadBytes)} · 主要域名：${item.topDomains.join(', ') || '无'}`}
+                        >
+                          <div className="flex flex-1 min-w-0 items-center gap-2">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full flex-none"
+                              style={{ background: tint.color }}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className="flex-none inline-flex items-center justify-center max-w-[116px] h-5 px-1.5 rounded-[5px] text-[10.5px] font-semibold truncate"
+                              style={{
+                                color: tint.color,
+                                background: tint.bg,
+                                border: `1px solid ${tint.border}`
+                              }}
+                            >
+                              {formatTargetLabel(item.target)}
+                            </span>
+                            <div className="flex flex-1 min-w-[48px] items-center gap-1.5">
+                              <div className="h-1.5 flex-1 rounded-full bg-[var(--glass-chip-bg)] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${Math.max(2, Math.min(100, item.sharePercent))}%`,
+                                    background: tint.color
+                                  }}
+                                />
+                              </div>
+                              <span className="w-[36px] flex-none text-right font-mono text-[10.5px] text-ink-2 tabular-nums">
+                                {item.sharePercent.toFixed(1)}%
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex flex-none items-center gap-2 font-mono text-[10.5px] tabular-nums">
+                            <strong className="text-ink font-semibold">
+                              {formatTrafficBytes(item.totalBytes)}
+                            </strong>
+                            <span className="text-ink-3">{item.connectionCount} 连接</span>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <PagedStrip
+                    page={trafficOutletsPager.page}
+                    totalPages={trafficOutletsPager.totalPages}
+                    totalItems={traffic.outlets.length}
+                    onPageChange={trafficOutletsPager.setPage}
+                    ariaLabel="出口流量分页导航"
+                  />
+                </>
+              ) : (
+                <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
+                  {traffic.recording
+                    ? '正在观测经过 FlClash 的连接流量，请稍候…'
+                    : '点击上方「开始统计」只读观测各出口流量，完成后可一键复制或导出文档发给 Agent 优化规则'}
+                </p>
+              )
+            ) : trafficDim === 'domains' ? (
+              traffic.topDomains.length ? (
+                <>
+                  <div ref={trafficListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                    {trafficDomainsPager.pageItems.map((item) => {
+                      const tint = pickTargetTint(item.target)
+                      return (
+                        <div
+                          key={`${item.domain}-${item.target}`}
+                          className="routing-rule-item lg-glass-card rounded-tile flex items-center justify-between gap-2 px-2.5 h-[36px] transition-colors hover:bg-[var(--glass-chip-hover-bg)]"
+                          title={`${item.domain} · 规则 ${item.matchedRule} · 进程 ${item.processes.join(', ') || '未知'}`}
+                        >
+                          <div className="flex flex-1 min-w-0 items-center gap-2">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full flex-none"
+                              style={{ background: tint.color }}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className="flex-none inline-flex items-center justify-center max-w-[82px] h-5 px-1.5 rounded-[5px] text-[10.5px] font-semibold truncate"
+                              style={{
+                                color: tint.color,
+                                background: tint.bg,
+                                border: `1px solid ${tint.border}`
+                              }}
+                            >
+                              {formatTargetLabel(item.target)}
+                            </span>
+                            <strong className="min-w-0 flex-1 text-xs font-medium text-ink truncate">
+                              {item.domain}
+                            </strong>
+                            <span className="max-w-[90px] flex-none font-mono text-[10px] text-ink-3 truncate">
+                              {item.matchedRule}
+                            </span>
+                          </div>
+                          <div className="flex flex-none items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
+                            <strong className="text-ink font-semibold">
+                              {formatTrafficBytes(item.totalBytes)}
+                            </strong>
+                            <span className="text-ink-3">{item.connectionCount}</span>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <PagedStrip
+                    page={trafficDomainsPager.page}
+                    totalPages={trafficDomainsPager.totalPages}
+                    totalItems={traffic.topDomains.length}
+                    onPageChange={trafficDomainsPager.setPage}
+                    ariaLabel="域名流量分页导航"
+                  />
+                </>
+              ) : (
+                <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
+                  暂无域名流量数据
+                </p>
+              )
+            ) : traffic.topApps.length ? (
+              <>
+                <div ref={trafficListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                  {trafficAppsPager.pageItems.map((item) => {
+                    const tint = pickTargetTint(item.target)
+                    return (
+                      <div
+                        key={item.processName}
+                        className="routing-rule-item lg-glass-card rounded-tile flex items-center justify-between gap-2 px-2.5 h-[36px] transition-colors hover:bg-[var(--glass-chip-hover-bg)]"
+                        title={`${item.processName} · 主要域名：${item.topDomains.join(', ') || '无'}`}
+                      >
+                        <div className="flex flex-1 min-w-0 items-center gap-2">
+                          <span
+                            className="w-1.5 h-1.5 rounded-full flex-none"
+                            style={{ background: tint.color }}
+                            aria-hidden="true"
+                          />
+                          <span
+                            className="flex-none inline-flex items-center justify-center max-w-[82px] h-5 px-1.5 rounded-[5px] text-[10.5px] font-semibold truncate"
+                            style={{
+                              color: tint.color,
+                              background: tint.bg,
+                              border: `1px solid ${tint.border}`
+                            }}
+                          >
+                            {formatTargetLabel(item.target)}
+                          </span>
+                          <strong className="min-w-0 flex-1 text-xs font-medium text-ink truncate">
+                            {item.processName}
+                          </strong>
+                        </div>
+                        <div className="flex flex-none items-center gap-2 font-mono text-[10.5px] tabular-nums">
+                          <strong className="text-ink font-semibold">
+                            {formatTrafficBytes(item.totalBytes)}
+                          </strong>
+                          <span className="text-ink-3">{item.connectionCount} 连接</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+                <PagedStrip
+                  page={trafficAppsPager.page}
+                  totalPages={trafficAppsPager.totalPages}
+                  totalItems={traffic.topApps.length}
+                  onPageChange={trafficAppsPager.setPage}
+                  ariaLabel="应用流量分页导航"
+                />
+              </>
+            ) : (
+              <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
+                暂无应用流量数据
               </p>
             )}
           </div>

@@ -1,0 +1,307 @@
+<!DOCTYPE html><html lang="zh-CN" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>E01-A App Launcher (应用启动器) — DesktopHub Lite</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shell': '#222c3c',
+        'on-shell': '#f1f5f9',
+        'well': '#111824',
+        'on-well': '#f1f5f9',
+        'surface': '#2a3548',
+        'on-surface': '#f1f5f9',
+        'chip': '#323f54',
+        'on-chip': '#f1f5f9',
+        'hover': '#3b4a62',
+        'on-hover': '#ffffff',
+        'selected': '#284c6b',
+        'on-selected': '#ffffff',
+        'primary': '#38bdf8',
+        'on-primary': '#082f49',
+        'primary-hover': '#7dd3fc',
+        'secondary': '#cbd5e1',
+        'tertiary': '#94a3b8',
+        'wallpaper': '#0e131b',
+        'accent': '#38bdf8',
+        'on-accent': '#082f49',
+        'emerald': '#34d399',
+        'on-emerald': '#052e16',
+        'teal': '#2dd4bf',
+        'on-teal': '#042f2e',
+        'coral': '#fb7185',
+        'on-coral': '#4c0519',
+        'violet': '#a78bfa',
+        'on-violet': '#2e1065',
+        'amber': '#fbbf24',
+        'on-amber': '#241904',
+        'cyan': '#22d3ee',
+        'on-cyan': '#083344',
+        'success': '#34d399',
+        'on-success': '#052e16',
+        'warning': '#fbbf24',
+        'on-warning': '#241904',
+        'danger': '#f87171',
+        'on-danger': '#280b0b',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'shell': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '6px',
+        'gutter-md': '8px',
+        'gutter-lg': '12px',
+        'shell-x': '12px',
+        'shell-y': '10px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    body { font-family: 'Inter', 'Noto Sans SC', 'Segoe UI Variable Text', 'PingFang SC', system-ui, sans-serif; }
+    .m4-acrylic-shell {
+      background: linear-gradient(145deg, rgba(42, 54, 74, 0.30) 0%, rgba(28, 36, 52, 0.22) 100%);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border: 1px solid rgba(186, 206, 232, 0.38);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 28px 64px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-[#0e131b] text-[#f1f5f9] antialiased overflow-hidden select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] w-full flex items-center justify-center p-6" style="background-color: #0e131b; background-image: radial-gradient(circle at 18% 24%, rgba(56, 189, 248, 0.42) 0%, transparent 44%), radial-gradient(circle at 80% 22%, rgba(16, 185, 129, 0.34) 0%, transparent 40%), radial-gradient(circle at 62% 80%, rgba(59, 130, 246, 0.38) 0%, transparent 46%), repeating-linear-gradient(125deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, transparent 1px, transparent 28px);" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Fixed 528x396px Dynamic Island Floating Popover -->
+    <main aria-label="DesktopHub Lite — 应用启动器" class="m4-acrylic-shell relative z-10 w-[528px] h-[396px] rounded-[20px] px-3 py-2.5 flex flex-col justify-between overflow-hidden">
+
+      <!-- Top Navigation Bar (32px height, 8 tabs + settings gear) -->
+      <header class="flex items-center justify-between gap-2 h-8 shrink-0">
+        <nav data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" aria-label="DesktopHub 模块导航" class="flex-1 min-w-0">
+          <div role="tablist" class="flex items-center justify-between h-8 px-1 rounded-full bg-slate-950/20 border border-slate-300/[0.15] shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]">
+            <button role="tab" type="button" aria-selected="true" class="px-2.5 py-1 rounded-full bg-sky-300/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] font-label text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">应用</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">剪贴板</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">翻译</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">中转</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">音频</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">控制台</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">分流</button>
+            <button role="tab" type="button" aria-selected="false" class="px-2 py-1 rounded-full text-[#cbd5e1] hover:text-white font-label text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">便签</button>
+          </div>
+        </nav>
+        <button type="button" aria-label="置顶" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">push_pin</span>
+        </button>
+        <button type="button" aria-label="设置" class="inline-flex items-center justify-center w-7 h-7 shrink-0 rounded-full bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">settings</span>
+        </button>
+      </header>
+
+      <!-- Main Content -->
+      <section class="flex-1 flex flex-col gap-2 py-1.5 min-h-0 overflow-hidden">
+
+        <!-- 1. Single-row Top Toolbar (30px) -->
+        <div class="flex items-center gap-2 h-[30px] shrink-0">
+          <!-- Left segmented control: [应用 | 桌面文件] -->
+          <div role="tablist" aria-label="视图模式" class="inline-flex items-center h-[30px] p-0.5 rounded-[10px] bg-slate-950/20 border border-white/[0.07] shadow-[inset_0_1px_2px_rgba(0,0,0,0.22)] shrink-0">
+            <button role="tab" type="button" aria-selected="true" class="inline-flex items-center gap-1 h-full px-2.5 rounded-[8px] bg-sky-300/[0.22] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] text-[11px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <span class="material-symbols-outlined text-[13px]" aria-hidden="true">grid_view</span>
+              <span>应用</span>
+            </button>
+            <button role="tab" type="button" aria-selected="false" class="inline-flex items-center gap-1 h-full px-2.5 rounded-[8px] text-[#cbd5e1] hover:text-white text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <span class="material-symbols-outlined text-[13px]" aria-hidden="true">folder</span>
+              <span>桌面文件</span>
+            </button>
+          </div>
+
+          <!-- Middle/Right compact recessed search input + "+" add button -->
+          <div class="relative flex-1 h-[30px]">
+            <span class="material-symbols-outlined text-[14px] text-[#cbd5e1] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+            <input type="text" placeholder="搜索应用…" aria-label="搜索应用" class="w-full h-full pl-8 pr-2.5 rounded-[10px] bg-slate-950/20 border border-white/[0.07] shadow-[inset_0_1px_2.5px_rgba(0,0,0,0.3)] text-[#f1f5f9] placeholder:text-[#cbd5e1]/65 text-[11.5px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          </div>
+
+          <button type="button" aria-label="添加应用" class="inline-flex items-center justify-center w-[30px] h-[30px] shrink-0 rounded-[10px] bg-slate-200/[0.10] hover:bg-slate-200/[0.18] text-[#cbd5e1] hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+          </button>
+        </div>
+
+        <!-- 2. Compact Category Filter Strip (26px) -->
+        <div class="flex items-center gap-1.5 h-[26px] shrink-0 overflow-hidden">
+          <button type="button" aria-pressed="true" class="h-[24px] px-2.5 rounded-full bg-sky-300/[0.20] text-white border border-sky-200/[0.28] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] text-[11px] font-medium shrink-0">全部</button>
+          <button type="button" aria-pressed="false" class="h-[24px] px-2.5 rounded-full bg-slate-200/[0.08] hover:bg-slate-200/[0.14] text-[#cbd5e1] hover:text-white border border-slate-300/[0.14] text-[11px] font-medium shrink-0 transition-colors">日常办公</button>
+          <button type="button" aria-pressed="false" class="h-[24px] px-2.5 rounded-full bg-slate-200/[0.08] hover:bg-slate-200/[0.14] text-[#cbd5e1] hover:text-white border border-slate-300/[0.14] text-[11px] font-medium shrink-0 transition-colors">开发工具</button>
+          <button type="button" aria-pressed="false" class="h-[24px] px-2.5 rounded-full bg-slate-200/[0.08] hover:bg-slate-200/[0.14] text-[#cbd5e1] hover:text-white border border-slate-300/[0.14] text-[11px] font-medium shrink-0 transition-colors">AI 助手</button>
+          <button type="button" aria-pressed="false" class="h-[24px] px-2.5 rounded-full bg-slate-200/[0.08] hover:bg-slate-200/[0.14] text-[#cbd5e1] hover:text-white border border-slate-300/[0.14] text-[11px] font-medium shrink-0 transition-colors">影音娱乐</button>
+          <button type="button" aria-pressed="false" class="h-[24px] px-2.5 rounded-full bg-slate-200/[0.08] hover:bg-slate-200/[0.14] text-[#cbd5e1] hover:text-white border border-slate-300/[0.14] text-[11px] font-medium shrink-0 transition-colors">系统工具</button>
+        </div>
+
+        <!-- 3. Main High-Density 6x4 App Grid (24 compact tiles) -->
+        <div class="flex-1 grid grid-cols-6 grid-rows-4 gap-1.5 min-h-0 overflow-hidden">
+          <!-- Row 1 -->
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <span class="w-6 h-6 rounded-[7px] bg-sky-400/15 border border-sky-400/30 text-[#38bdf8] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">code</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">VS Code</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <span class="w-6 h-6 rounded-[7px] bg-violet-400/15 border border-violet-400/30 text-[#a78bfa] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">auto_fix_high</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Cursor</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <span class="w-6 h-6 rounded-[7px] bg-amber-400/15 border border-amber-400/30 text-[#fbbf24] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">public</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Chrome</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <span class="w-6 h-6 rounded-[7px] bg-emerald-400/15 border border-emerald-400/30 text-[#34d399] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">chat</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">微信</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-slate-200/[0.14] border border-sky-200/[0.28] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] flex flex-col items-center justify-center gap-1 px-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <span class="w-6 h-6 rounded-[7px] bg-teal-400/15 border border-teal-400/30 text-[#2dd4bf] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">terminal</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-white truncate">Terminal</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <span class="w-6 h-6 rounded-[7px] bg-rose-400/15 border border-rose-400/30 text-[#fb7185] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">draw</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Figma</span>
+          </button>
+
+          <!-- Row 2 -->
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-slate-200/15 border border-slate-300/30 text-[#f1f5f9] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">article</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Notion</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-violet-400/15 border border-violet-400/30 text-[#a78bfa] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">diamond</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Obsidian</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-emerald-400/15 border border-emerald-400/30 text-[#34d399] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">music_note</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Spotify</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-sky-400/15 border border-sky-400/30 text-[#38bdf8] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">deployed_code</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Docker</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-sky-400/15 border border-sky-400/30 text-[#38bdf8] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">hub</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">FlClash</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-indigo-400/15 border border-indigo-400/30 text-[#818cf8] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">sports_esports</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Steam</span>
+          </button>
+
+          <!-- Row 3 -->
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-amber-400/15 border border-amber-400/30 text-[#fbbf24] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">rocket_launch</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Postman</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-slate-200/15 border border-slate-300/30 text-[#f1f5f9] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">commit</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">GitHub</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-sky-400/15 border border-sky-400/30 text-[#38bdf8] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">forum</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">飞书</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-rose-400/15 border border-rose-400/30 text-[#fb7185] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">headphones</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">网易云</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-emerald-400/15 border border-emerald-400/30 text-[#34d399] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">auto_awesome</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">ChatGPT</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-amber-400/15 border border-amber-400/30 text-[#fbbf24] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">psychology</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Claude</span>
+          </button>
+
+          <!-- Row 4 -->
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-teal-400/15 border border-teal-400/30 text-[#2dd4bf] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">folder_open</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">资源管理</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-sky-400/15 border border-sky-400/30 text-[#38bdf8] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">photo_camera</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Snipaste</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-violet-400/15 border border-violet-400/30 text-[#a78bfa] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">bolt</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">PowerToys</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-amber-400/15 border border-amber-400/30 text-[#fbbf24] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">manage_search</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Everything</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-emerald-400/15 border border-emerald-400/30 text-[#34d399] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">monitoring</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">任务管理</span>
+          </button>
+          <button type="button" class="group rounded-[10px] bg-white/[0.06] hover:bg-slate-200/[0.14] border border-slate-300/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col items-center justify-center gap-1 px-1 transition-colors">
+            <span class="w-6 h-6 rounded-[7px] bg-rose-400/15 border border-rose-400/30 text-[#fb7185] flex items-center justify-center"><span class="material-symbols-outlined text-[15px]">smart_display</span></span>
+            <span class="w-full text-center text-[11px] font-medium text-[#f1f5f9] truncate">Bilibili</span>
+          </button>
+        </div>
+
+      </section>
+
+      <!-- Bottom 18px PagedStrip -->
+      <footer class="relative h-[18px] flex items-center justify-between shrink-0">
+        <span class="text-[11px] text-[#cbd5e1] tabular-nums">共 32 项</span>
+        <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5" aria-label="分页指示器">
+          <span class="material-symbols-outlined text-[12px] text-[#cbd5e1]/60" aria-hidden="true">chevron_left</span>
+          <span class="w-3.5 h-1 rounded-full bg-[#38bdf8]"></span>
+          <span class="w-1 h-1 rounded-full bg-white/25"></span>
+          <span class="material-symbols-outlined text-[12px] text-[#cbd5e1]/60" aria-hidden="true">chevron_right</span>
+        </div>
+        <span class="font-mono text-[10.5px] text-[#cbd5e1] tabular-nums">1 / 2</span>
+      </footer>
+
+    </main>
+  </div>
+
+
+</body></html>

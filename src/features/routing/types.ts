@@ -137,8 +137,87 @@ export interface ScriptApplyResult {
   message: string
 }
 
+export interface FlClashTrafficOutletStat {
+  target: string
+  uploadBytes: number
+  downloadBytes: number
+  totalBytes: number
+  sharePercent: number
+  connectionCount: number
+  topDomains: string[]
+  topApps: string[]
+}
+
+export interface FlClashTrafficDomainStat {
+  domain: string
+  target: string
+  matchedRule: string
+  uploadBytes: number
+  downloadBytes: number
+  totalBytes: number
+  connectionCount: number
+  processes: string[]
+}
+
+export interface FlClashTrafficAppStat {
+  processName: string
+  target: string
+  uploadBytes: number
+  downloadBytes: number
+  totalBytes: number
+  connectionCount: number
+  topDomains: string[]
+}
+
+export interface FlClashTrafficRuleStat {
+  matchedRule: string
+  target: string
+  uploadBytes: number
+  downloadBytes: number
+  totalBytes: number
+  connectionCount: number
+}
+
+export interface FlClashTrafficSnapshot {
+  schemaVersion: number
+  recording: boolean
+  bytesSupported: boolean
+  startedAtMs?: number | null
+  lastSampleAtMs?: number | null
+  sampleCount: number
+  totalUploadBytes: number
+  totalDownloadBytes: number
+  totalBytes: number
+  totalConnections: number
+  scopeNote: string
+  outlets: FlClashTrafficOutletStat[]
+  topDomains: FlClashTrafficDomainStat[]
+  topApps: FlClashTrafficAppStat[]
+  topRules: FlClashTrafficRuleStat[]
+}
+
+export interface FlClashTrafficReportExportResult {
+  format: string
+  markdown: string
+  jsonText: string
+  savedPath?: string | null
+  copiedToClipboard: boolean
+  message: string
+}
+
 export function formatTargetLabel(target: string): string {
   if (target === 'DIRECT') return '直连'
   if (target === 'REJECT') return '拒绝'
   return target
+}
+
+export function formatTrafficBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const kb = 1024
+  const mb = kb * 1024
+  const gb = mb * 1024
+  if (bytes >= gb) return `${(bytes / gb).toFixed(2)} GB`
+  if (bytes >= mb) return `${(bytes / mb).toFixed(2)} MB`
+  if (bytes >= kb) return `${(bytes / kb).toFixed(1)} KB`
+  return `${Math.round(bytes)} B`
 }

@@ -34,9 +34,9 @@ export function PeripheralBatteryChip({
         : 'var(--tint-emerald, var(--success))'
 
   const cls = [
-    'periph-battery-chip inline-flex h-[22px] flex-none items-center gap-[5px] rounded-full border border-[var(--capsule-chip-border,var(--line))] bg-[var(--capsule-chip-bg)] px-[8px] text-[11.5px] font-medium text-ink shadow-[var(--capsule-chip-shadow)] transition-colors duration-150 select-none',
-    charging ? 'is-charging border-[var(--tint-emerald-border,var(--line))]' : '',
-    isLow ? 'is-low border-danger/35 bg-danger-weak text-danger' : '',
+    'periph-battery-chip inline-flex h-[20px] flex-none items-center gap-[5px] rounded-full border-0 bg-[var(--fill-1)] px-[7px] text-[11.5px] font-medium text-ink shadow-none transition-colors duration-150 select-none hover:bg-[var(--fill-2)]',
+    charging ? 'is-charging bg-[var(--tint-emerald-weak,var(--success-weak))]' : '',
+    isLow ? 'is-low bg-danger-weak text-danger' : '',
     reduced ? 'is-reduced' : ''
   ]
     .filter(Boolean)
@@ -62,7 +62,7 @@ export function PeripheralBatteryChip({
         }}
         aria-hidden="true"
       />
-      <span className="periph-chip-pct font-mono text-[11.5px] font-semibold leading-none tracking-[-0.01em] tabular-nums">
+      <span className="periph-chip-pct inline-block min-w-[3.6ch] text-right font-mono text-[11.5px] font-semibold leading-none tracking-[-0.01em] tabular-nums">
         {clampedPercent}%
       </span>
       {charging && (

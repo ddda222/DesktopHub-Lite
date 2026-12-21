@@ -8,10 +8,13 @@ import { GlassSlideToConfirm, LiquidSurface } from '@/components/liquid-glass'
 import InlineToastBar from '@/components/InlineToastBar'
 import MotionSaveButton from '@/components/MotionSaveButton'
 import MotionSwitch from '@/components/MotionSwitch'
+import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect'
+import { THEME_LABELS, type ThemeMode } from '@/lib/themes'
 import { gsap } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import DesktopFeatures, { type DesktopFeaturesHandle } from './DesktopFeatures'
+import ThemeCustomPanel from './ThemeCustomPanel'
 import AppManagement from './AppManagement'
 import MailSettings from './MailSettings'
 import ApprovalSettings from './ApprovalSettings'
@@ -48,6 +51,7 @@ import {
   closeSettings,
   pushToast,
   setPaused,
+  setTheme,
   auditApplications,
   refreshDiscoveredApps,
   scanDiscoveredApps,
@@ -76,6 +80,11 @@ const directionOptions: { value: TranslateDirection; label: string }[] = [
   { value: 'zh-en', label: '译为英文' },
 ]
 
+const THEME_OPTIONS: SegmentedOption<ThemeMode>[] = [
+  { value: 'dark', label: THEME_LABELS.dark },
+  { value: 'acrylic', label: THEME_LABELS.acrylic },
+]
+
 export default function SettingsWindow({ standalone = false }: SettingsWindowProps) {
   const ui = useHubStore(
     useShallow((s) => ({
@@ -86,6 +95,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       islandAppearance: s.ui.islandAppearance,
     })),
   )
+  const currentTheme = useHubStore((s) => s.settings.theme)
   const apps = useHubStore((s) => s.apps)
   const categories = useHubStore((s) => s.categories)
   const clips = useHubStore((s) => s.clips)
@@ -802,9 +812,17 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
                     <span className="set-label text-base font-medium text-ink whitespace-nowrap">界面主题</span>
                   </span>
-                  <span className="text-xs font-medium text-ink-2 px-2.5 py-1 rounded-full border border-line bg-[var(--well-bg)]">极简石墨 · 默认</span>
+                  <SegmentedControl
+                    value={currentTheme}
+                    options={THEME_OPTIONS}
+                    name="hub-theme"
+                    label="界面主题"
+                    onChange={(next) => setTheme(next)}
+                  />
                 </div>
               </DesktopFeatures>
+
+              <ThemeCustomPanel />
 
               {import.meta.env.DEV && (
               <div className="set-group flex flex-col gap-2">

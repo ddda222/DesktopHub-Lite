@@ -23,6 +23,8 @@ pub const SETTINGS: &str = "settings";
 pub const TRANSLATION: &str = "translation";
 /// 灵动岛正下方滑出的通知气泡专用窗口（不抢焦点、不激活、不占任务栏）。
 pub const NOTICE: &str = "notice";
+/// 开机微粒汇聚全屏穿透浮窗（鼠标穿透、不抢焦点、播完立即销毁）。
+pub const SPLASH: &str = "splash";
 
 pub const WINDOW_STATE_FILE: &str = "window-state.json";
 
@@ -282,6 +284,8 @@ pub struct WindowsHandle {
     bar_file_drag_active: AtomicBool,
     /// 文件中转站是否正在向外部应用执行原生 OLE 拖出（用于拒绝自身窗口误接收自拖文件）。
     bar_shelf_dragging_out: AtomicBool,
+    /// 冷启动阶段待由 `bar` 单画布接管纳米战甲粒子汇聚动画的标记。
+    pending_startup_coalesce: AtomicBool,
     bar_size: Mutex<(f64, f64)>,
     bar_regions: Mutex<Vec<BarRegion>>,
     bar_regions_changed: Mutex<bool>,
@@ -339,6 +343,7 @@ impl WindowsHandle {
             bar_native_dragging: AtomicBool::new(false),
             bar_file_drag_active: AtomicBool::new(false),
             bar_shelf_dragging_out: AtomicBool::new(false),
+            pending_startup_coalesce: AtomicBool::new(false),
             bar_size: Mutex::new((140.0, 14.0)),
             bar_regions: Mutex::new(Vec::new()),
             bar_regions_changed: Mutex::new(false),
@@ -436,6 +441,16 @@ impl WindowsHandle {
     /// 记录灵动岛主窗刚展开的时刻。
     pub fn mark_bar_expanded(&self) {
         *self.bar_expanded_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
+    /// 设置冷启动待执行纳米战甲汇聚动画的标记。
+    pub fn set_pending_startup_coalesce(&self, pending: bool) {
+        self.pending_startup_coalesce.store(pending, Ordering::Relaxed);
+    }
+
+    /// 原子消费冷启动待执行纳米战甲汇聚动画的标记（确保只触发一次）。
+    pub fn take_pending_startup_coalesce(&self) -> bool {
+        self.pending_startup_coalesce.swap(false, Ordering::Relaxed)
     }
 
     /// 清除灵动岛主窗展开时刻记录。
@@ -1556,6 +1571,191 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
     }
     center_window(&window, (520.0, 620.0));
     Ok(window)
+}
+
+/// 传递给前端 `SplashWindow` 的目标灵动岛精确逻辑几何坐标与主题信息。
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplashPayload {
+    pub screen_w: f64,
+    pub screen_h: f64,
+    pub target_x: f64,
+    pub target_y: f64,
+    pub target_w: f64,
+    pub target_h: f64,
+    pub corner_radius: f64,
+    pub is_preview: bool,
+    pub theme: String,
+}
+
+static SPLASH_PAYLOAD: OnceLock<Mutex<Option<SplashPayload>>> = OnceLock::new();
+
+fn splash_payload_slot() -> &'static Mutex<Option<SplashPayload>> {
+    SPLASH_PAYLOAD.get_or_init(|| Mutex::new(None))
+}
+
+pub fn current_splash_payload() -> Option<SplashPayload> {
+    splash_payload_slot().lock().ok().and_then(|g| g.clone())
+}
+
+/// 在前端透明画布完成首帧挂载后显示开机粒子浮窗，避免 WebView2 初始化黑屏闪现。
+pub fn show_splash(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SPLASH) {
+        let _ = window.set_ignore_cursor_events(true);
+        let _ = window.show();
+    }
+}
+
+/// 销毁开机粒子汇聚临时浮窗，彻底释放 WebView 内存与 GPU。
+pub fn finish_splash(app: &AppHandle) {
+    if let Ok(mut guard) = splash_payload_slot().lock() {
+        *guard = None;
+    }
+    if let Some(window) = app.get_webview_window(SPLASH) {
+        let _ = window.hide();
+        let _ = window.destroy();
+    }
+}
+
+/// 在灵动岛所在显示器创建全屏透明、置顶、鼠标完全穿透的临时 `splash` 窗口，
+/// 并把真实可见灵动岛的精确逻辑矩形坐标写入 `SPLASH_PAYLOAD` 供粒子 1px 不差汇聚。
+#[allow(dead_code)]
+pub fn launch_splash(app: &AppHandle, handle: &WindowsHandle, is_preview: bool) -> Result<(), String> {
+    if app.get_webview_window(SPLASH).is_some() {
+        // 上一轮启动粒子浮窗尚未销毁时直接忽略重复触发，避免同 label 销毁重建竞态
+        return Ok(());
+    }
+
+    let bar = app
+        .get_webview_window(BAR)
+        .ok_or_else(|| "灵动岛主窗口尚未就绪".to_string())?;
+    let monitor = bar
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| bar.primary_monitor().ok().flatten())
+        .ok_or_else(|| "未能获取当前显示器信息".to_string())?;
+
+    let mon_pos = monitor.position();
+    let mon_size = monitor.size();
+    let scale = monitor.scale_factor().max(0.5);
+
+    let screen_w = (mon_size.width as f64 / scale).max(320.0);
+    let screen_h = (mon_size.height as f64 / scale).max(240.0);
+
+    // 计算真实可见灵动岛矩形（物理像素）并换算为相对当前显示器左上角的逻辑坐标
+    let bar_size = handle.bar_size();
+    let regions = handle.bar_regions_snapshot();
+    let bar_origin = bar
+        .outer_position()
+        .map(|p| (p.x, p.y))
+        .unwrap_or_else(|_| default_bar_position(app, bar_size.0, bar_size.1));
+    let ((vx, vy), (vw, vh)) = visible_bar_rect_px(bar_origin, bar_size, &regions, scale);
+
+    // 冷启动阶段 bar 尚未上报真实胶囊宽时，回退到标准居中收起胶囊尺寸（240×36）
+    let mut target_w = (vw as f64 / scale).max(120.0);
+    let mut target_h = (vh as f64 / scale).max(26.0);
+    let mut target_x = (vx - mon_pos.x) as f64 / scale;
+    let mut target_y = (vy - mon_pos.y) as f64 / scale;
+
+    if !is_preview && target_w <= 150.0 && target_h <= 28.0 {
+        target_w = 240.0;
+        target_h = 36.0;
+        let work = monitor.work_area();
+        target_x = ((work.position.x - mon_pos.x) as f64 + (work.size.width as f64 - target_w * scale) * 0.5) / scale;
+        target_y = (work.position.y - mon_pos.y) as f64 / scale + 6.0;
+    }
+
+    let theme = app
+        .try_state::<crate::AppState>()
+        .map(|s| s.ui.snapshot().theme)
+        .unwrap_or_else(|| "dark".to_string());
+
+    let payload = SplashPayload {
+        screen_w,
+        screen_h,
+        target_x,
+        target_y,
+        target_w,
+        target_h,
+        corner_radius: (target_h * 0.5).min(20.0),
+        is_preview,
+        theme,
+    };
+    if let Ok(mut guard) = splash_payload_slot().lock() {
+        *guard = Some(payload);
+    }
+
+    let window = WebviewWindowBuilder::new(app, SPLASH, WebviewUrl::App("index.html".into()))
+        .title("DesktopHub Lite Splash")
+        .inner_size(screen_w, screen_h)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .visible(false)
+        .focused(false)
+        .build()
+        .map_err(|error| format!("创建启动粒子浮窗失败：{error}"))?;
+
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    let _ = window.set_ignore_cursor_events(true);
+    let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(
+        mon_pos.x, mon_pos.y,
+    )));
+    let _ = window.set_size(tauri::Size::Physical(PhysicalSize::new(
+        mon_size.width,
+        mon_size.height,
+    )));
+
+    #[cfg(windows)]
+    {
+        apply_splash_ex_style(&window);
+        disable_transparent_window_dwm_frame(&window);
+    }
+
+    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
+        let _ = window.hide();
+        let _ = window.destroy();
+        return Err(format!("无法同步启动浮窗屏幕共享隐藏状态：{error}"));
+    }
+
+    // 无论冷启动还是设置页预览，均安装 3.4s Rust 端强兜底销毁，杜绝任何异常滞留
+    let guard_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(3400)).await;
+        finish_splash(&guard_app);
+    });
+
+    // 保持初始隐藏，等待 SplashWindow 透明画布就绪后调用 splash_ready 再显示
+    Ok(())
+}
+
+/// 给启动粒子浮窗加上 `WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT`，
+/// 确保全屏粒子动画期间 100% 鼠标穿透、绝不抢占桌面或阻塞设置窗口拖动。
+#[cfg(windows)]
+#[allow(dead_code)]
+fn apply_splash_ex_style(window: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    };
+    let Ok(native) = window.hwnd() else { return; };
+    let hwnd = HWND(native.0);
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let next = style
+            | WS_EX_LAYERED.0 as isize
+            | WS_EX_NOACTIVATE.0 as isize
+            | WS_EX_TOOLWINDOW.0 as isize
+            | WS_EX_TRANSPARENT.0 as isize;
+        if next != style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+        }
+    }
 }
 
 fn center_window(window: &WebviewWindow, size: (f64, f64)) {

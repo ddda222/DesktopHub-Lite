@@ -25,6 +25,7 @@ type ShellKind =
   | 'translation'
   | 'capture'
   | 'notice'
+  | 'splash'
   | 'image-preview'
   | 'pin-image'
   | 'sticky-note'
@@ -37,6 +38,13 @@ interface RouteTarget {
 }
 
 function pickRoot(label: string): RouteTarget {
+  if (label === 'splash') {
+    return {
+      shell: 'splash',
+      loader: () => import('@/windows/SplashWindow'),
+      bootstrapMode: 'none',
+    }
+  }
   if (label.startsWith('image-preview-')) {
     return {
       shell: 'image-preview',

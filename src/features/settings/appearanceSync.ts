@@ -24,7 +24,9 @@ export const DESKTOP_APPEARANCE_OWNED_KEYS = [
   'telemetryMemory',
   'telemetryPeripherals',
   'showAppNames',
-  'livingMotion'
+  'livingMotion',
+  'particleEffects',
+  'startupSplash'
 ] as const
 
 export type DesktopOwnedAppearanceKey = (typeof DESKTOP_APPEARANCE_OWNED_KEYS)[number]
@@ -49,7 +51,9 @@ export function pickDesktopOwnedAppearancePatch(
     telemetryMemory: draft.telemetryMemory,
     telemetryPeripherals: draft.telemetryPeripherals,
     showAppNames: draft.showAppNames,
-    livingMotion: draft.livingMotion !== false
+    livingMotion: draft.livingMotion !== false,
+    particleEffects: draft.particleEffects !== false,
+    startupSplash: draft.startupSplash !== false
   }
 }
 
