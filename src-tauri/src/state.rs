@@ -536,4 +536,29 @@ mod tests {
         assert!(json.contains(r#""agentQuestionNotify":false"#));
         assert!(!json.contains("showSystemBay"));
     }
+
+    #[test]
+    fn particle_effects_default_off_in_ui_state_and_preferences() {
+        assert!(!UiState::default().island_appearance.particle_effects);
+        assert!(UiState::default().island_appearance.startup_splash);
+        assert!(!UiPreferences::default().island_appearance.particle_effects);
+        assert!(UiPreferences::default().island_appearance.startup_splash);
+
+        // 缺失 particleEffects 字段的旧偏好文件反序列化后保持默认关闭且开机动画开启
+        let legacy: UiPreferences = serde_json::from_str(
+            r#"{"activeCategoryId":"all","theme":"dark","islandAppearance":{"scale":100}}"#,
+        )
+        .unwrap();
+        assert!(!legacy.island_appearance.particle_effects);
+        assert!(legacy.island_appearance.startup_splash);
+
+        // 显式开启 particleEffects 后可正常往返序列化
+        let mut state = UiState::default();
+        state.island_appearance.particle_effects = true;
+        let saved = UiPreferences::from_state(&state);
+        assert!(saved.island_appearance.particle_effects);
+        let json = serde_json::to_string(&saved).unwrap();
+        assert!(json.contains(r#""particleEffects":true"#));
+        assert!(json.contains(r#""startupSplash":true"#));
+    }
 }

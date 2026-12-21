@@ -12,8 +12,26 @@ import ts from 'typescript'
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 
-async function loadTsModule(relPath) {
-  const fullPath = path.join(root, relPath)
+const moduleUrlCache = new Map()
+
+function resolveTsFile(fromFile, specifier) {
+  let base
+  if (specifier.startsWith('@/')) {
+    base = path.join(root, 'src', specifier.slice(2))
+  } else if (specifier.startsWith('.')) {
+    base = path.resolve(path.dirname(fromFile), specifier)
+  } else {
+    return null
+  }
+  const candidates = [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]
+  for (const c of candidates) {
+    if (fs.existsSync(c) && fs.statSync(c).isFile()) return c
+  }
+  return null
+}
+
+function buildModuleDataUrl(fullPath) {
+  if (moduleUrlCache.has(fullPath)) return moduleUrlCache.get(fullPath)
   const source = fs.readFileSync(fullPath, 'utf8')
   const { outputText } = ts.transpileModule(source, {
     fileName: fullPath,
@@ -22,8 +40,28 @@ async function loadTsModule(relPath) {
       target: ts.ScriptTarget.ES2022
     }
   })
-  const encoded = Buffer.from(outputText, 'utf8').toString('base64')
-  return import(`data:text/javascript;base64,${encoded}`)
+  const tauriStubUrl = `data:text/javascript;base64,${Buffer.from(
+    'export const invoke = async () => null; export const emit = async () => {}; export const listen = async () => () => {}; export const getCurrentWindow = () => ({ label: "bar", onFocusChanged: async () => () => {}, innerSize: async () => ({ width: 400, height: 40 }), scaleFactor: async () => 1 });',
+    'utf8'
+  ).toString('base64')}`
+  const rewritten = outputText.replace(
+    /((?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"])([^'"]+)(['"])/g,
+    (match, prefix, spec, suffix) => {
+      if (spec.startsWith('@tauri-apps/')) {
+        return `${prefix}${tauriStubUrl}${suffix}`
+      }
+      const target = resolveTsFile(fullPath, spec)
+      if (!target) return match
+      return `${prefix}${buildModuleDataUrl(target)}${suffix}`
+    }
+  )
+  const url = `data:text/javascript;base64,${Buffer.from(rewritten, 'utf8').toString('base64')}`
+  moduleUrlCache.set(fullPath, url)
+  return url
+}
+
+async function loadTsModule(relPath) {
+  return import(buildModuleDataUrl(path.join(root, relPath)))
 }
 
 test('pinImageZoom: 滚轮方向与边界 clamp 正确', async () => {
@@ -524,4 +562,42 @@ test('notificationFormat & agentFeedFormat: 权限标签、默认切签、来源
   assert.equal(formatQuotaBarPercent(-10), 100)
   assert.equal(formatQuotaBarPercent(120), 0)
   assert.equal(formatQuotaBarPercent(null), null)
+})
+
+test('defaultIslandAppearance & appearanceSync: 日常微粒默认关闭且开机汇聚默认开启', async () => {
+  const { defaultIslandAppearance } = await loadTsModule('src/lib/desktop/desktop.ts')
+  const {
+    pickDesktopOwnedAppearancePatch,
+    mergeAppearancePatch,
+    buildScopedAppearanceReset
+  } = await loadTsModule('src/features/settings/appearanceSync.ts')
+
+  const defaults = defaultIslandAppearance()
+  assert.equal(defaults.particleEffects, false, '默认日常微粒开关必须为 false')
+  assert.equal(defaults.startupSplash, true, '默认开机汇聚开关必须保持 true')
+
+  const omittedDraft = { ...defaults }
+  delete omittedDraft.particleEffects
+  delete omittedDraft.startupSplash
+  const pickedOmitted = pickDesktopOwnedAppearancePatch(omittedDraft)
+  assert.equal(pickedOmitted.particleEffects, false, '缺省 particleEffects 必须判为 false')
+  assert.equal(pickedOmitted.startupSplash, true, '缺省 startupSplash 必须判为 true')
+  assert.equal(
+    pickDesktopOwnedAppearancePatch({ ...defaults, particleEffects: true }).particleEffects,
+    true,
+    '显式 particleEffects: true 必须保留为 true'
+  )
+
+  const mergedOmitted = mergeAppearancePatch(defaults, { particleEffects: undefined }, {})
+  assert.equal(mergedOmitted.particleEffects, false)
+  assert.equal(mergedOmitted.startupSplash, true)
+  const mergedEnabled = mergeAppearancePatch(defaults, { particleEffects: true }, {})
+  assert.equal(mergedEnabled.particleEffects, true)
+
+  const reset = buildScopedAppearanceReset(
+    { ...defaults, particleEffects: true, startupSplash: false },
+    defaults
+  )
+  assert.equal(reset.particleEffects, false, '恢复外观默认值必须将日常微粒重置为 false')
+  assert.equal(reset.startupSplash, true, '恢复外观默认值必须将开机汇聚重置为 true')
 })

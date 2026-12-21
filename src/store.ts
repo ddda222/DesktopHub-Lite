@@ -828,6 +828,8 @@ export function applyUiState(ui: UiState): void {
           ? Boolean(keepCapsule)
           : Boolean(ui.islandAppearance.keepCapsuleVisible),
         showAppNames: appearanceBusy ? keepShowAppNames : ui.islandAppearance.showAppNames !== false,
+        particleEffects: ui.islandAppearance.particleEffects === true,
+        startupSplash: ui.islandAppearance.startupSplash !== false,
         showWeather: ui.islandAppearance.showWeather !== false,
         weatherCity: typeof ui.islandAppearance.weatherCity === 'string' ? ui.islandAppearance.weatherCity.trim() : '',
         weatherLat:

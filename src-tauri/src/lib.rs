@@ -1776,11 +1776,11 @@ pub fn run() {
             // 初始窗口不可见，先确认捕获排除再显示，避免重启时闪出未受保护的内容。
             if capture_privacy::prepare_to_show(&handle) {
                 let ui_snap = app.state::<AppState>().ui.snapshot();
-                let should_splash = !qa_mode
-                    && std::env::var("DESKTOPHUB_LITE_SELFTEST").is_err()
-                    && ui_snap.island_appearance.particle_effects
-                    && ui_snap.island_appearance.startup_splash
-                    && !ui_snap.island_reduced_motion;
+                let should_splash = ui_snap.island_appearance.should_play_startup_splash(
+                    qa_mode,
+                    std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok(),
+                    ui_snap.island_reduced_motion,
+                );
                 if should_splash {
                     // 改为在 bar 单画布内执行同 WebView 零漂移纳米战甲汇聚动画，不再创建独立全屏 splash WebView
                     let splash_state = app.state::<AppState>();

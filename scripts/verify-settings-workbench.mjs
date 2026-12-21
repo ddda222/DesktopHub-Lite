@@ -68,3 +68,29 @@ test('SettingsWindow.tsx 挂载全部核心配置分区', () => {
   assert.ok(mailPanel.includes('邮箱验证码'), 'MailSettings 标题应聚焦邮箱验证码')
   assert.ok(!/邮件链接|复制链接|打开网页/.test(mailPanel), 'MailSettings 不得残留邮件链接提取或打开文案')
 })
+
+test('DesktopFeatures.tsx 与 appearanceSync.ts 保持微粒默认关闭、按需展开预览与开机动画独立极简文案', () => {
+  const df = fs.readFileSync(path.join(settingsDir, 'DesktopFeatures.tsx'), 'utf8')
+  const sync = fs.readFileSync(path.join(settingsDir, 'appearanceSync.ts'), 'utf8')
+
+  assert.ok(!df.includes('particleEffects !== false'), 'DesktopFeatures.tsx 不得残留 particleEffects !== false')
+  assert.ok(!sync.includes('particleEffects !== false'), 'appearanceSync.ts 不得残留 particleEffects !== false')
+  assert.ok(df.includes('base.particleEffects = base.particleEffects === true'))
+  assert.ok(sync.includes('particleEffects: draft.particleEffects === true'))
+  assert.ok(sync.includes('merged.particleEffects = merged.particleEffects === true'))
+
+  // 日常微粒预览按钮区仅在开启态展开，且开关标签极简无冗余 .set-desc
+  assert.ok(
+    df.includes('日常微粒动效') && df.includes('{appearance.particleEffects && ('),
+    '日常微粒预览区必须在关闭态自动收起'
+  )
+  assert.ok(
+    df.includes('开机汇聚动画') && df.includes("invokeHost('preview_startup_splash')"),
+    '开机汇聚动画开关与预览按钮必须独立保留'
+  )
+  const particleIdx = df.indexOf('日常微粒动效')
+  const fullscreenIdx = df.indexOf('全屏时收为细线', particleIdx)
+  assert.ok(particleIdx >= 0 && fullscreenIdx > particleIdx)
+  const particleSection = df.slice(particleIdx, fullscreenIdx)
+  assert.ok(!particleSection.includes('set-desc'), '日常微粒与开机汇聚设置行不得堆砌冗长说明文案')
+})

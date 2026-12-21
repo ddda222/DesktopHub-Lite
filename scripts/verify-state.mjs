@@ -78,6 +78,15 @@ check(
   desktopTs.includes('@tauri-apps/api/core') && !desktopTs.includes('MockHost'),
   'src/lib/desktop/desktop.ts 为纯 Tauri IPC 封装（零 Mock 分支）'
 )
+check(
+  /particleEffects:\s*false/.test(desktopTs) && /startupSplash:\s*true/.test(desktopTs),
+  'desktop.ts defaultIslandAppearance 默认关闭日常微粒且保持开机汇聚开启'
+)
+check(
+  storeTs.includes('particleEffects: ui.islandAppearance.particleEffects === true') &&
+    storeTs.includes('startupSplash: ui.islandAppearance.startupSplash !== false'),
+  'store.ts 显式按 particleEffects === true 与 startupSplash !== false 归一化'
+)
 
 console.log(`\n状态层校验汇总：${passed} 项通过，${failed} 项失败`)
 if (failed > 0) process.exit(1)

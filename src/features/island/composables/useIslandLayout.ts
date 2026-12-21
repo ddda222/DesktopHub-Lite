@@ -282,7 +282,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const paneInitial = useMemo(() => {
     if (options.motionReduced) return false as const
     // 微粒扫掠开启时取消水平位移，避免与 14° 斜向微晶波前产生双重重影
-    if (appearance.particleEffects !== false) {
+    if (appearance.particleEffects === true) {
       return {
         opacity: 0.96,
         x: 0,

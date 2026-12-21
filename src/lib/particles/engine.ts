@@ -133,6 +133,7 @@ export class ParticleEngine {
 
   /** 锁定最小画布包络尺寸（用于收起/坍缩期间防同步缩小的 props 截断动画）。 */
   lockEnvelope(minW: number, minH: number): void {
+    if (!this.enabled || this.reducedMotion || this.hidden || this.destroyed) return
     this.envelopeW = Math.max(this.envelopeW, Math.round(minW))
     this.envelopeH = Math.max(this.envelopeH, Math.round(minH))
     if (!this.sleeping) {

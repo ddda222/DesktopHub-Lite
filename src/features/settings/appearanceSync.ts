@@ -56,7 +56,7 @@ export function pickDesktopOwnedAppearancePatch(
     telemetryPeripherals: draft.telemetryPeripherals,
     showAppNames: draft.showAppNames,
     livingMotion: draft.livingMotion !== false,
-    particleEffects: draft.particleEffects !== false,
+    particleEffects: draft.particleEffects === true,
     startupSplash: draft.startupSplash !== false,
     showWeather: draft.showWeather !== false,
     weatherCity: typeof draft.weatherCity === 'string' ? draft.weatherCity : '',
@@ -95,6 +95,8 @@ export function mergeAppearancePatch(
   }
   merged.orcaTrackedAccountIds = normalizeTrackedAccountIds(merged.orcaTrackedAccountIds)
   merged.showOrcaAccounts = merged.showOrcaAccounts ?? true
+  merged.particleEffects = merged.particleEffects === true
+  merged.startupSplash = merged.startupSplash !== false
   return merged
 }
 
