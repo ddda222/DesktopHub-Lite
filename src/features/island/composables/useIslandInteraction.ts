@@ -90,6 +90,7 @@ export interface GeometryInteractionBridge {
 
 export type IslandPageKey =
   | 'applications'
+  | 'notifications'
   | 'clipboard'
   | 'translation'
   | 'files'
@@ -545,6 +546,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.setOrcaActivityOpen(false)
     closeOcrPanel()
     o.setQuestionCardOpen(true)
+    void selectPage('notifications')
     rt.manualCollapseUntil = 0
     rt.directJumpActive = shouldSkipIntermediateHide({
       targetExpanded: true,
@@ -553,7 +555,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       hoverClosing: o.hoverClosing
     })
     expand(true, true)
-  }, [expand])
+  }, [expand, selectPage])
 
   const stopDismissSpring = useCallback((): void => {
     rtRef.current.dismissTween?.kill()
@@ -668,6 +670,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.setQuestionCardOpen(false)
     closeOcrPanel()
     o.setOrcaActivityOpen(true)
+    void selectPage('notifications')
     rt.manualCollapseUntil = 0
     rt.directJumpActive = shouldSkipIntermediateHide({
       targetExpanded: true,
@@ -676,7 +679,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       hoverClosing: o.hoverClosing
     })
     expand(true, true)
-  }, [expand])
+  }, [expand, selectPage])
 
   const selectOrcaActivity = useCallback((id: string): void => {
     const o = optRef.current
@@ -729,20 +732,19 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       const remaining = optRef.current.pendingPrompts.filter(p => p.id !== id).length
       if (remaining === 0) {
         optRef.current.setQuestionCardOpen(false)
-        collapseNow(false)
-        if (decision !== 'delegate') {
-          const doneText = isJump
-            ? '已复制答案并跳转项目'
-            : meta?.roleLabel?.includes('子代理')
-              ? '已回复 · 已唤醒子代理'
-              : meta?.roleLabel?.includes('决策门')
-                ? '已放行决策门'
-                : '已提交回答'
-          optRef.current.showFeedback('copied', doneText)
-        }
+      }
+      if (decision !== 'delegate') {
+        const doneText = isJump
+          ? '已复制答案并跳转项目'
+          : meta?.roleLabel?.includes('子代理')
+            ? '已回复 · 已唤醒子代理'
+            : meta?.roleLabel?.includes('决策门')
+              ? '已放行决策门'
+              : '已提交回答'
+        optRef.current.showFeedback('copied', doneText)
       }
     },
-    [collapseNow]
+    []
   )
 
   const openWechat = useCallback(async (): Promise<void> => {

@@ -1,0 +1,50 @@
+/* 通知中心面板精简样式（排版与中性主题色由 Tailwind + 设计令牌驱动） */
+.notifications-center {
+  scrollbar-gutter: stable;
+}
+
+.notifications-center .notif-seg-btn.is-active {
+  background: var(--glass-selected-bg);
+  border-color: var(--glass-selected-border);
+  box-shadow: var(--glass-selected-shadow);
+  color: var(--text);
+}
+
+.notifications-center .notif-dnd-btn.is-active {
+  background: color-mix(in srgb, var(--text) 12%, var(--glass-surface-bg));
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.notifications-center .notif-card {
+  background: var(--glass-surface-bg);
+  border: 1px solid var(--glass-surface-border);
+  box-shadow: var(--glass-surface-shadow);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.notifications-center .notif-card:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.notifications-center .notif-card.is-unread {
+  border-color: color-mix(in srgb, var(--text) 24%, var(--glass-surface-border));
+}
+
+.notifications-center .notif-card-close {
+  opacity: 0.6;
+  transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.notifications-center .notif-card:hover .notif-card-close,
+.notifications-center .notif-card-close:focus-visible {
+  opacity: 1;
+}
+
+.notifications-center .notif-line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

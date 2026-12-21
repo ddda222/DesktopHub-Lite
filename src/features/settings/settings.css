@@ -491,7 +491,7 @@
   background: var(--w-well);
   cursor: pointer;
 }
-.settings-ui .orca-account-row.is-tracked { border-color: var(--tint-sky-border); background: var(--tint-sky-weak); }
+.settings-ui .orca-account-row.is-tracked { border-color: var(--w-line-strong); background: color-mix(in srgb, var(--w-text) 8%, var(--w-well)); }
 .settings-ui .orca-account-check { margin-top: 3px; flex: none; }
 .settings-ui .orca-account-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .settings-ui .orca-account-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

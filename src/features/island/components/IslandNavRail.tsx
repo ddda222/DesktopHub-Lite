@@ -124,7 +124,7 @@ export default function IslandNavRail({
       />
       {sections.map((section, idx) => (
         <span key={section.value} style={{ display: 'contents' }}>
-          {idx === 7 && <span className="rail-sep my-0.5 h-px w-4 bg-line" aria-hidden="true" />}
+          {idx === 8 && <span className="rail-sep my-0.5 h-px w-4 bg-line" aria-hidden="true" />}
           <NavRailButton
             section={section}
             selected={!auxiliaryActive && page === section.value}

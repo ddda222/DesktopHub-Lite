@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes } from 'react'
 import Icon from '@/components/Icon'
-import { copyIslandText, invokeHost } from '@/lib/desktop/desktop'
+import { copyIslandText, focusAgentWindow } from '@/lib/desktop/desktop'
 import { gsap, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import { useActiveMotionPreset, useReducedMotion } from '@/store'
@@ -26,8 +26,11 @@ export interface ApprovalPromptProps {
   card: ApprovalCard
   count: number
   busy: boolean
+  /** 嵌入「通知 → 智能体」卡片内时隐藏全岛关闭按钮并收紧间距。 */
+  embedded?: boolean
   onAnswer: (id: string, decision: ApprovalAnswer, meta?: ApprovalAnswerMeta) => void
-  onClose: () => void
+  onClose?: () => void
+  onFocusAgent?: (card: ApprovalCard) => void
 }
 
 interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -50,8 +53,10 @@ export default function ApprovalPrompt({
   card,
   count,
   busy,
+  embedded = false,
   onAnswer,
-  onClose
+  onClose,
+  onFocusAgent
 }: ApprovalPromptProps) {
   const reducedMotion = useReducedMotion()
   const motionPreset = useActiveMotionPreset()
@@ -189,10 +194,18 @@ export default function ApprovalPrompt({
     )
   }
 
-  async function openOrcaAndDismiss(): Promise<void> {
+  async function openAgentAndDismiss(): Promise<void> {
     if (!accepting || busy) return
     try {
-      await invokeHost('focus_orca_window')
+      if (onFocusAgent) {
+        onFocusAgent(activeCard)
+      } else {
+        await focusAgentWindow({
+          source: activeCard.source,
+          worktreeSelector: activeCard.worktreeSelector ?? null,
+          projectName: activeCard.projectName || null
+        })
+      }
     } catch {
       /* 切窗失败仍关闭提醒卡 */
     }
@@ -207,14 +220,14 @@ export default function ApprovalPrompt({
   return (
     <section
       ref={rootRef}
-      className="approval flex flex-col gap-2.5 text-ink"
+      className={`approval flex flex-col text-ink${embedded ? ' gap-2 rounded-card border border-line bg-surface-2 p-2.5' : ' gap-2.5'}`}
       aria-label={activeCard.title}
       aria-busy={busy}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && e.repeat) e.preventDefault()
       }}
     >
-      <header className="prompt-header flex items-center justify-between gap-2 border-b border-line pb-2">
+      <header className={`prompt-header flex items-center justify-between gap-2 border-b border-line${embedded ? ' pb-1.5' : ' pb-2'}`}>
         <div className="header-main flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <strong className="project-name max-w-[180px] truncate text-sm font-semibold text-ink">{projectTitle}</strong>
           <span className="role-badge rounded-chip bg-surface-3 px-1.5 py-[1px] text-2xs font-medium text-ink-2">{roleText}</span>
@@ -258,15 +271,17 @@ export default function ApprovalPrompt({
           ) : (
             displayCount > 1 && <small className="pending-count rounded-chip bg-warning-weak px-1.5 py-0.5 text-2xs font-medium text-warning">共 {displayCount} 项</small>
           )}
-          <button
-            type="button"
-            className="nav-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
-            title="收起为胶囊轻提示"
-            aria-label="收起提问面板"
-            onClick={onClose}
-          >
-            <Icon name="close" size={12} />
-          </button>
+          {!embedded && onClose && (
+            <button
+              type="button"
+              className="nav-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+              title="收起为胶囊轻提示"
+              aria-label="收起提问面板"
+              onClick={onClose}
+            >
+              <Icon name="close" size={12} />
+            </button>
+          )}
         </div>
       </header>
 
@@ -321,18 +336,16 @@ export default function ApprovalPrompt({
           >
             知道了
           </PressButton>
-          {activeCard.source === 'Orca' && (
-            <PressButton
-              pressPose={pressPose}
-              type="button"
-              className="allow inline-flex h-8 items-center justify-center gap-1.5 rounded-tile bg-accent px-3.5 text-xs font-semibold text-accent-text transition-colors hover:bg-accent-hover disabled:opacity-45"
-              disabled={busy || !accepting}
-              onClick={() => void openOrcaAndDismiss()}
-            >
-              <Icon name="external" size={14} />
-              切回 Orca
-            </PressButton>
-          )}
+          <PressButton
+            pressPose={pressPose}
+            type="button"
+            className="allow inline-flex h-8 items-center justify-center gap-1.5 rounded-tile bg-accent px-3.5 text-xs font-semibold text-accent-text transition-colors hover:bg-accent-hover disabled:opacity-45"
+            disabled={busy || !accepting}
+            onClick={() => void openAgentAndDismiss()}
+          >
+            <Icon name="external" size={14} />
+            唤出 {activeCard.source}
+          </PressButton>
         </footer>
       ) : activeCard.kind === 'approval' ? (
         <footer>

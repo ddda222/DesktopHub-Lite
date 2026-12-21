@@ -48,6 +48,7 @@ import { useIslandPageStatusStore, type IslandStatusPage } from '../pageStatus'
 
 export type IslandSectionValue =
   | 'applications'
+  | 'notifications'
   | 'clipboard'
   | 'translation'
   | 'files'
@@ -74,6 +75,7 @@ export interface IslandToolbarProps {
   sections: ReadonlyArray<ToolbarSectionItem>
   page: IslandSectionValue
   hoveredSection?: IslandSectionValue | null
+  notificationsHasDot?: boolean
   viewingMail: boolean
   viewingOrcaActivity: boolean
   ocrPanelOpen: boolean
@@ -154,6 +156,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     sections,
     page,
     hoveredSection,
+    notificationsHasDot = false,
     viewingMail,
     viewingOrcaActivity,
     ocrPanelOpen,
@@ -500,7 +503,15 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   onMouseLeave={() => onTabHoverCancel?.()}
                   onClick={() => onDockTabClick(section.value)}
                 >
-                  <Icon name={section.icon} size={14} stroke={1.75} />
+                  <span className="relative inline-flex items-center justify-center">
+                    <Icon name={section.icon} size={14} stroke={1.75} />
+                    {section.value === 'notifications' && notificationsHasDot && (
+                      <span
+                        className="absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full bg-danger"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </span>
                 </PressButton>
               )
             })}

@@ -119,7 +119,7 @@ export function MailSettings() {
 
   return (
     <div className="sec-group mail-section flex flex-col">
-      <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">邮箱通知</div>
+      <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">邮箱验证码</div>
       {error ? (
         <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
           {error}

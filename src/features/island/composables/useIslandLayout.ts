@@ -56,6 +56,7 @@ export const APP_CONTEXT_MENU_MIN_BODY_HEIGHT = 208
 export const ISLAND_SECTIONS: ReadonlyArray<{
   readonly value:
     | 'applications'
+    | 'notifications'
     | 'clipboard'
     | 'translation'
     | 'files'
@@ -68,6 +69,7 @@ export const ISLAND_SECTIONS: ReadonlyArray<{
   readonly icon: IconName
 }> = [
   { value: 'applications', label: '应用', shortLabel: '应用', icon: 'grid' },
+  { value: 'notifications', label: '通知', shortLabel: '通知', icon: 'bell' },
   { value: 'clipboard', label: '剪贴板', shortLabel: '剪贴', icon: 'clipboard' },
   { value: 'translation', label: '翻译', shortLabel: '翻译', icon: 'translate' },
   { value: 'files', label: '文件中转', shortLabel: '中转', icon: 'folder' },
@@ -150,6 +152,7 @@ export interface UseIslandLayoutOptions {
   availableWidth: number
   page:
     | 'applications'
+    | 'notifications'
     | 'clipboard'
     | 'translation'
     | 'files'

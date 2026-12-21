@@ -5,11 +5,14 @@
 //! - 任何通知列表 / 权限 / 勿扰状态变化都会广播 `notifications-changed` 全量快照；
 //! - 所有 WinRT 调用都在独立监听线程或命令线程的 MTA 公寓里执行，绝不阻塞主线程。
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+
+use crate::notifications_wpn::{self, DismissedStore, WpnCache};
 
 /// 通知列表 / 勿扰 / 权限变化（全量快照）。
 pub const NOTIFICATIONS_EVENT: &str = "notifications-changed";
@@ -34,11 +37,18 @@ pub struct NotificationItem {
     pub created_at: i64,
 }
 
+fn default_source() -> String {
+    "none".into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationsSnapshot {
     /// "allowed" | "denied" | "unspecified" | "unavailable"
     pub access: String,
+    /// 数据来源通道："winrt" | "wpndb" | "none"
+    #[serde(default = "default_source")]
+    pub source: String,
     pub dnd: bool,
     pub dnd_supported: bool,
     pub items: Vec<NotificationItem>,
@@ -46,7 +56,13 @@ pub struct NotificationsSnapshot {
 
 impl Default for NotificationsSnapshot {
     fn default() -> Self {
-        Self { access: "unspecified".into(), dnd: false, dnd_supported: false, items: Vec::new() }
+        Self {
+            access: "unspecified".into(),
+            source: default_source(),
+            dnd: false,
+            dnd_supported: false,
+            items: Vec::new(),
+        }
     }
 }
 
@@ -58,14 +74,47 @@ pub struct DndStatus {
 }
 
 /// 共享运行时状态。
-#[derive(Default)]
 pub struct NotificationsState {
+    data_dir: PathBuf,
+    qa_mode: bool,
     snapshot: Mutex<NotificationsSnapshot>,
+    dismissed: Mutex<DismissedStore>,
+    wpn_cache: Mutex<WpnCache>,
     /// 监听线程是否已成功完成首次基线采集。
     primed: AtomicBool,
 }
 
+impl Default for NotificationsState {
+    fn default() -> Self {
+        Self {
+            data_dir: PathBuf::new(),
+            qa_mode: false,
+            snapshot: Mutex::new(NotificationsSnapshot::default()),
+            dismissed: Mutex::new(DismissedStore::default()),
+            wpn_cache: Mutex::new(WpnCache::default()),
+            primed: AtomicBool::new(false),
+        }
+    }
+}
+
 impl NotificationsState {
+    /// 使用指定应用数据目录与 QA 模式标志创建通知状态。
+    pub fn new(data_dir: PathBuf, qa_mode: bool) -> Self {
+        let dismissed = if qa_mode {
+            DismissedStore::default()
+        } else {
+            DismissedStore::load(&data_dir)
+        };
+        Self {
+            data_dir,
+            qa_mode,
+            snapshot: Mutex::new(NotificationsSnapshot::default()),
+            dismissed: Mutex::new(dismissed),
+            wpn_cache: Mutex::new(WpnCache::default()),
+            primed: AtomicBool::new(false),
+        }
+    }
+
     fn snapshot(&self) -> NotificationsSnapshot {
         self.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -83,6 +132,45 @@ impl NotificationsState {
         let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
         guard.items = items;
         guard.clone()
+    }
+
+    fn record_dismissed(&self, id: u32) {
+        if self.qa_mode || self.data_dir.as_os_str().is_empty() {
+            return;
+        }
+        let next = {
+            let mut guard = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+            guard.dismiss_id(id);
+            guard.clone()
+        };
+        let _ = next.save(&self.data_dir);
+    }
+
+    fn record_cleared_all(&self, ids: &[u32], cutoff_ms: i64) {
+        if self.qa_mode || self.data_dir.as_os_str().is_empty() {
+            return;
+        }
+        let next = {
+            let mut guard = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+            guard.clear_all(ids, cutoff_ms);
+            guard.clone()
+        };
+        let _ = next.save(&self.data_dir);
+    }
+
+    fn read_fallback(&self, force: bool) -> (String, Vec<NotificationItem>) {
+        if self.qa_mode || self.data_dir.as_os_str().is_empty() {
+            return ("none".into(), Vec::new());
+        }
+        let dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut cache = self.wpn_cache.lock().unwrap_or_else(|e| e.into_inner());
+        match notifications_wpn::read_fallback_notifications(&self.data_dir, &mut cache, &dismissed, force) {
+            Ok(items) => ("wpndb".into(), items),
+            Err(error) => {
+                crate::log_warn!("wpndatabase.db 兜底读取失败：{error}");
+                ("none".into(), Vec::new())
+            }
+        }
     }
 }
 
@@ -658,12 +746,14 @@ mod platform {
         Err(format!("无法唤起应用：{}", if !app_name.trim().is_empty() { app_name } else { aumid }))
     }
 
-    pub fn open_settings() -> Result<(), String> {
+    /// 打开指定的 Windows `ms-settings:` 系统设置页面（ShellExecuteW + explorer 兜底）。
+    pub fn open_ms_settings_uri(uri: &str) -> Result<(), String> {
+        let wide_uri = windows::core::HSTRING::from(uri);
         unsafe {
             let result = ShellExecuteW(
                 None,
                 windows::core::w!("open"),
-                windows::core::w!("ms-settings:notifications"),
+                &wide_uri,
                 windows::core::w!(""),
                 windows::core::w!(""),
                 SW_SHOWNORMAL,
@@ -672,11 +762,18 @@ mod platform {
                 return Ok(());
             }
         }
-        // 兜底：explorer.exe 打开 ms-settings URI
         let mut cmd = crate::exec::command(std::path::Path::new("explorer.exe"));
-        cmd.arg("ms-settings:notifications");
-        cmd.spawn().map_err(|e| format!("打开系统通知设置失败：{e}"))?;
+        cmd.arg(uri);
+        cmd.spawn().map_err(|e| format!("打开系统设置失败：{e}"))?;
         Ok(())
+    }
+
+    pub fn open_settings() -> Result<(), String> {
+        open_ms_settings_uri("ms-settings:privacy-notifications")
+    }
+
+    pub fn open_dnd_settings() -> Result<(), String> {
+        open_ms_settings_uri("ms-settings:quiethours")
     }
 
     pub fn remove_notification(id: u32) -> Result<(), String> {
@@ -691,60 +788,106 @@ mod platform {
         listener.ClearNotifications().map_err(|e| format!("清除全部通知失败：{e}"))
     }
 
-    pub fn read_snapshot_now() -> Result<NotificationsSnapshot, String> {
+    pub fn read_snapshot_now(state: &NotificationsState, force_wpn: bool) -> Result<NotificationsSnapshot, String> {
         let _com = MtaGuard::new();
-        let listener = listener()?;
-        let access = access_of(&listener);
-        let items = if access == "allowed" { poll_items(&listener)? } else { Vec::new() };
         let dnd = query_dnd();
-        Ok(NotificationsSnapshot { access, dnd: dnd.active, dnd_supported: dnd.supported, items })
+        match listener() {
+            Ok(l) => {
+                let access = access_of(&l);
+                if access == "allowed" {
+                    let items = poll_items(&l)?;
+                    return Ok(NotificationsSnapshot {
+                        access,
+                        source: "winrt".into(),
+                        dnd: dnd.active,
+                        dnd_supported: dnd.supported,
+                        items,
+                    });
+                }
+                let (source, items) = state.read_fallback(force_wpn);
+                Ok(NotificationsSnapshot {
+                    access,
+                    source,
+                    dnd: dnd.active,
+                    dnd_supported: dnd.supported,
+                    items,
+                })
+            }
+            Err(_) => {
+                let (source, items) = state.read_fallback(force_wpn);
+                Ok(NotificationsSnapshot {
+                    access: "unavailable".into(),
+                    source,
+                    dnd: dnd.active,
+                    dnd_supported: dnd.supported,
+                    items,
+                })
+            }
+        }
     }
 
-    pub fn request_access() -> Result<NotificationsSnapshot, String> {
+    pub fn request_access(state: &NotificationsState) -> Result<NotificationsSnapshot, String> {
         let _com = MtaGuard::new();
         let listener = listener()?;
         let _ = ensure_access(&listener);
         let access = access_of(&listener);
-        let items = if access == "allowed" { poll_items(&listener).unwrap_or_default() } else { Vec::new() };
         let dnd = query_dnd();
-        Ok(NotificationsSnapshot { access, dnd: dnd.active, dnd_supported: dnd.supported, items })
+        if access == "allowed" {
+            let items = poll_items(&listener).unwrap_or_default();
+            return Ok(NotificationsSnapshot {
+                access,
+                source: "winrt".into(),
+                dnd: dnd.active,
+                dnd_supported: dnd.supported,
+                items,
+            });
+        }
+        let (source, items) = state.read_fallback(true);
+        Ok(NotificationsSnapshot {
+            access,
+            source,
+            dnd: dnd.active,
+            dnd_supported: dnd.supported,
+            items,
+        })
     }
 
-    /// 监听线程主循环：订阅 `NotificationChanged` 即时唤醒 + 900ms 防漏轮询。
+    /// 监听线程主循环：订阅 `NotificationChanged` 即时唤醒 + 900ms 防漏轮询；
+    /// 当 WinRT 权限未就绪或不可用时自动切换 `wpndatabase.db` 只读兜底通道。
     pub fn run_watcher(app: tauri::AppHandle) {
         use tauri::{Emitter, Manager};
 
         let _com = MtaGuard::new();
+        if app.try_state::<NotificationsState>().is_some_and(|s| s.qa_mode) {
+            return;
+        }
         let listener = match listener() {
-            Ok(l) => l,
+            Ok(l) => Some(l),
             Err(error) => {
                 crate::log_warn!("{error}");
-                // 监听器不可用时把状态标成 unavailable，让前端隐藏通知区而非报错。
-                if let Some(state) = app.try_state::<NotificationsState>() {
-                    let snapshot = NotificationsSnapshot { access: "unavailable".into(), ..Default::default() };
-                    if state.store(snapshot.clone()) {
-                        let _ = app.emit(NOTIFICATIONS_EVENT, &snapshot);
-                    }
-                }
-                return;
+                None
             }
         };
-        let _ = ensure_access(&listener);
+        if let Some(ref l) = listener {
+            let _ = ensure_access(l);
+        }
 
         let wake = std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new()));
-        let wake_handler = wake.clone();
-        let handler = windows::Foundation::TypedEventHandler::<
-            UserNotificationListener,
-            UserNotificationChangedEventArgs,
-        >::new(move |_sender, _args| {
-            let (lock, cv) = &*wake_handler;
-            if let Ok(mut dirty) = lock.lock() {
-                *dirty = true;
-            }
-            cv.notify_all();
-            Ok(())
+        let token = listener.as_ref().and_then(|l| {
+            let wake_handler = wake.clone();
+            let handler = windows::Foundation::TypedEventHandler::<
+                UserNotificationListener,
+                UserNotificationChangedEventArgs,
+            >::new(move |_sender, _args| {
+                let (lock, cv) = &*wake_handler;
+                if let Ok(mut dirty) = lock.lock() {
+                    *dirty = true;
+                }
+                cv.notify_all();
+                Ok(())
+            });
+            l.NotificationChanged(&handler).ok()
         });
-        let token = listener.NotificationChanged(&handler).ok();
 
         'watch: loop {
             let app_state = app.try_state::<crate::AppState>();
@@ -773,9 +916,31 @@ mod platform {
                 *dirty = false;
                 continue;
             }
-            let access = access_of(&listener);
-            let polled = if access == "allowed" { poll_items(&listener) } else { Ok(Vec::new()) };
+
             let dnd = query_dnd();
+            let (access, source, polled) = match listener.as_ref() {
+                Some(l) => {
+                    let access = access_of(l);
+                    if access == "allowed" {
+                        match poll_items(l) {
+                            Ok(items) => (access, "winrt".to_string(), Ok(items)),
+                            Err(err) => {
+                                crate::log_warn!("{err}");
+                                let (src, fb_items) = state.read_fallback(false);
+                                (access, src, Ok(fb_items))
+                            }
+                        }
+                    } else {
+                        let (src, fb_items) = state.read_fallback(false);
+                        (access, src, Ok(fb_items))
+                    }
+                }
+                None => {
+                    let (src, fb_items) = state.read_fallback(false);
+                    ("unavailable".to_string(), src, Ok(fb_items))
+                }
+            };
+
             match polled {
                 Ok(items) => {
                     let previous = state.snapshot();
@@ -789,6 +954,7 @@ mod platform {
                         .collect();
                     let next = NotificationsSnapshot {
                         access,
+                        source,
                         dnd: dnd.active,
                         dnd_supported: dnd.supported,
                         items,
@@ -807,16 +973,7 @@ mod platform {
                     }
                 }
                 Err(error) => {
-                    crate::log_warn!("{error}");
-                    let next = NotificationsSnapshot {
-                        access: "unavailable".into(),
-                        dnd: dnd.active,
-                        dnd_supported: dnd.supported,
-                        items: Vec::new(),
-                    };
-                    if state.store(next.clone()) {
-                        let _ = app.emit(NOTIFICATIONS_EVENT, &next);
-                    }
+                    let _: String = error;
                 }
             }
 
@@ -831,8 +988,8 @@ mod platform {
             }
             *dirty = false;
         }
-        if let Some(token) = token {
-            let _ = listener.RemoveNotificationChanged(token);
+        if let (Some(l), Some(token)) = (listener.as_ref(), token) {
+            let _ = l.RemoveNotificationChanged(token);
         }
     }
 }
@@ -877,7 +1034,7 @@ pub fn get_dnd_status() -> DndStatus {
     }
 }
 
-/// 点击通知气泡或抽屉卡片：唤起对应应用，并从系统通知中心移除该通知。
+/// 点击通知气泡或抽屉卡片：唤起对应应用，并从系统通知中心或本地记录移除该通知。
 #[tauri::command(async)]
 pub fn open_notification(
     app: tauri::AppHandle,
@@ -885,11 +1042,8 @@ pub fn open_notification(
     id: u32,
 ) -> Result<(), String> {
     use tauri::Emitter;
-    let item = state
-        .snapshot()
-        .items
-        .into_iter()
-        .find(|item| item.id == id);
+    let current = state.snapshot();
+    let item = current.items.into_iter().find(|item| item.id == id);
     let (aumid, app_name) = item
         .map(|item| (item.app_id, item.app_name))
         .ok_or_else(|| "通知已不存在".to_string())?;
@@ -899,9 +1053,15 @@ pub fn open_notification(
     #[cfg(windows)]
     {
         let _com = platform::MtaGuard::new();
-        // 仅当应用成功唤起后才从系统通知中心与本地列表移除；失败则保留通知并返回错误。
+        // 仅当应用成功唤起后才移除通知；失败则保留通知并返回错误。
         platform::activate_app(&aumid, &app_name)?;
-        let _ = platform::remove_notification(id);
+        if current.source == "winrt" {
+            if platform::remove_notification(id).is_err() {
+                state.record_dismissed(id);
+            }
+        } else {
+            state.record_dismissed(id);
+        }
         let remaining: Vec<NotificationItem> = state
             .snapshot()
             .items
@@ -928,7 +1088,14 @@ pub fn dismiss_notification(
     use tauri::Emitter;
     #[cfg(windows)]
     {
-        platform::remove_notification(id)?;
+        let current = state.snapshot();
+        if current.source == "winrt" {
+            if platform::remove_notification(id).is_err() {
+                state.record_dismissed(id);
+            }
+        } else {
+            state.record_dismissed(id);
+        }
         let remaining: Vec<NotificationItem> = state
             .snapshot()
             .items
@@ -954,7 +1121,20 @@ pub fn clear_notifications(
     use tauri::Emitter;
     #[cfg(windows)]
     {
-        platform::clear_all()?;
+        let current = state.snapshot();
+        let ids: Vec<u32> = current.items.iter().map(|i| i.id).collect();
+        let max_ts = current.items.iter().map(|i| i.created_at).max().unwrap_or(0);
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        if current.source == "winrt" {
+            if platform::clear_all().is_err() {
+                state.record_cleared_all(&ids, max_ts.max(now_ms));
+            }
+        } else {
+            state.record_cleared_all(&ids, max_ts.max(now_ms));
+        }
         let next = state.set_items(Vec::new());
         let _ = app.emit(NOTIFICATIONS_EVENT, &next);
         Ok(())
@@ -975,7 +1155,10 @@ pub fn request_notification_access(
     use tauri::Emitter;
     #[cfg(windows)]
     {
-        let snapshot = platform::request_access()?;
+        if state.qa_mode {
+            return Ok(state.snapshot());
+        }
+        let snapshot = platform::request_access(&state)?;
         if state.store(snapshot.clone()) {
             let _ = app.emit(NOTIFICATIONS_EVENT, &snapshot);
         }
@@ -988,7 +1171,7 @@ pub fn request_notification_access(
     }
 }
 
-/// 一键打开系统通知设置页（`ms-settings:notifications`）。
+/// 一键打开系统通知隐私授权设置页（`ms-settings:privacy-notifications`）。
 #[tauri::command(async)]
 pub fn open_notification_settings() -> Result<(), String> {
     #[cfg(windows)]
@@ -1001,7 +1184,20 @@ pub fn open_notification_settings() -> Result<(), String> {
     }
 }
 
-/// 同步读取一次最新快照（勿扰状态变化后前端可主动刷新）。
+/// 一键打开系统勿扰/专注设置页（`ms-settings:quiethours`）。
+#[tauri::command(async)]
+pub fn open_dnd_settings() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        platform::open_dnd_settings()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("仅支持 Windows".into())
+    }
+}
+
+/// 同步读取一次最新快照（勿扰状态变化或用户切入通知页后前端可主动刷新）。
 #[tauri::command(async)]
 pub fn refresh_notifications(
     app: tauri::AppHandle,
@@ -1010,7 +1206,10 @@ pub fn refresh_notifications(
     use tauri::Emitter;
     #[cfg(windows)]
     {
-        let snapshot = platform::read_snapshot_now()?;
+        if state.qa_mode {
+            return Ok(state.snapshot());
+        }
+        let snapshot = platform::read_snapshot_now(&state, true)?;
         if state.store(snapshot.clone()) {
             let _ = app.emit(NOTIFICATIONS_EVENT, &snapshot);
         }
@@ -1103,8 +1302,15 @@ mod tests {
     #[test]
     fn snapshot_serializes_camel_case() {
         let item = NotificationItem { id: 7, app_id: "a.b".into(), app_name: "Ab".into(), title: "T".into(), body: "".into(), created_at: 42 };
-        let snapshot = NotificationsSnapshot { access: "allowed".into(), dnd: false, dnd_supported: true, items: vec![item] };
+        let snapshot = NotificationsSnapshot {
+            access: "allowed".into(),
+            source: "winrt".into(),
+            dnd: false,
+            dnd_supported: true,
+            items: vec![item],
+        };
         let json = serde_json::to_string(&snapshot).unwrap();
+        assert!(json.contains(r#""source":"winrt""#));
         assert!(json.contains(r#""appId":"a.b""#));
         assert!(json.contains(r#""appName":"Ab""#));
         assert!(json.contains(r#""createdAt":42"#));

@@ -735,15 +735,7 @@ const UI_AUDIT_INSTALL_SCRIPT = `(() => {
         }
       }
 
-      // 2. 一体式系统舱完整性核对
-      if (expected.showSystemBay === true) {
-        const bayVis = Boolean(bayEl && isVisible(bayEl))
-        const vw = window.innerWidth
-        const br = bayEl ? bayEl.getBoundingClientRect() : null
-        details.systemBay = { visible: bayVis, rect: br ? [Math.round(br.left), Math.round(br.top), Math.round(br.right), Math.round(br.bottom)] : null, vw }
-        if (!bayVis) violations.push({ kind: 'system_bay_missing', msg: '已开启一体式系统舱，但收起态未见 .sb-bay' })
-        else if (br && br.right > vw + 1.5) violations.push({ kind: 'system_bay_clipped', msg: '一体式系统舱超出窗口右边界 ' + Math.round(br.right - vw) + 'px' })
-      }
+      // 2. 通知面板契约不再依赖旧版一体式系统舱（showSystemBay 已移除）
 
       // 3. 应用分类栏全项可见性核对（支持智能溢出「更多 ▾」按钮，绝不允许出现半个字被裁切）
       if (expected.checkAllCategoriesVisible === true) {
@@ -908,9 +900,6 @@ async function applyUiConfig(bar, cfg) {
   if (cfg.islandNavLayout) {
     await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_nav_layout', { layout: ${JSON.stringify(cfg.islandNavLayout)} })`)
   }
-  if (typeof cfg.showSystemBay === 'boolean') {
-    await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_show_system_bay', { enabled: ${cfg.showSystemBay} })`)
-  }
   if (cfg.appearancePatch || typeof cfg.reducedMotion === 'boolean' || cfg.anchor) {
     await bar.eval(`(async () => {
       const ui = await window.__TAURI_INTERNALS__.invoke('ui_state')
@@ -993,7 +982,6 @@ async function main() {
         islandHoverMs: ui.islandHoverMs,
         islandLeaveMs: ui.islandLeaveMs,
         islandReducedMotion: Boolean(ui.islandReducedMotion),
-        showSystemBay: Boolean(ui.showSystemBay),
         appearance: {
           scale: ui.islandAppearance.scale,
           opacity: ui.islandAppearance.opacity,
@@ -1015,7 +1003,7 @@ async function main() {
     })()`)
     report.userUiSummary = origUi
     const barOsWin = await findOsWindow(cap, args.pid, (w) => w.title === 'DesktopHub Lite' || w.width >= 100, 8000)
-    console.log(`[QA] 真实基线: shape=${origUi.islandShape}, motion=${origUi.appearance.motion}, sysBay=${origUi.showSystemBay}, appNames=${origUi.appearance.showAppNames}, telemetry=${origUi.appearance.telemetryMode}/${origUi.appearance.telemetryStyle}, living=${origUi.appearance.livingMotion}`)
+    console.log(`[QA] 真实基线: shape=${origUi.islandShape}, motion=${origUi.appearance.motion}, appNames=${origUi.appearance.showAppNames}, telemetry=${origUi.appearance.telemetryMode}/${origUi.appearance.telemetryStyle}, living=${origUi.appearance.livingMotion}`)
 
     // ---------------- S0: v2.0 满载最挤压力档 × 全缩放梯度 (75%-125%) + 账实核对 ----------------
     if (wanted.has('S0')) {
@@ -1044,7 +1032,6 @@ async function main() {
           islandShape: tc.shape,
           islandNavLayout: 'dock',
           anchor: 'center',
-          showSystemBay: true,
           reducedMotion: false,
           appearancePatch: { ...maxloadPatch, scale: tc.scale }
         })
@@ -1062,8 +1049,7 @@ async function main() {
         const cAudit = await runUiAudit(bar, `S0:${tc.id}:collapsed`, '.island-viewport')
         report.uiAudits.push(cAudit)
         const cContract = await runContractAudit(bar, `S0:${tc.id}:collapsed`, {
-          telemetryMetrics: ['net', 'cpu', 'gpu', 'memory'],
-          showSystemBay: true
+          telemetryMetrics: ['net', 'cpu', 'gpu', 'memory']
         })
         for (const v of cContract.violations) {
           report.contractViolations.push({ scenario: `S0:${tc.id}:collapsed`, ...v })
@@ -1112,7 +1098,6 @@ async function main() {
       await applyUiConfig(bar, {
         islandShape: origUi.islandShape,
         islandNavLayout: origUi.islandNavLayout,
-        showSystemBay: origUi.showSystemBay,
         reducedMotion: origUi.islandReducedMotion,
         anchor: origUi.islandAnchor,
         appearancePatch: origUi.appearance
@@ -1418,11 +1403,11 @@ async function main() {
       const curExp = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
       await cap.call('set_backdrop', { mode: 'black', targetHwnd: curExp.hwnd, padding: 24, fixedRoi: expRoi })
 
-      const allPages = ['applications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky']
+      const allPages = ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky']
       const tabFilm = path.join(args.reportDir, 'S3_all_tabs_filmstrip.png')
       const tabRecHandle = await startVideoRecord(cap, {
         hwnd: curExp.hwnd, durationMs: allPages.length * 420 + 400, margin: 16,
-        filmstripPath: tabFilm, title: `S3 All 8 Pages Switch (${allPages.length})`, fixedRoi: expRoi
+        filmstripPath: tabFilm, title: `S3 All 9 Pages Switch (${allPages.length})`, fixedRoi: expRoi
       })
       const perTabMetrics = []
       for (let i = 0; i < allPages.length; i++) {
@@ -1632,23 +1617,23 @@ async function main() {
         capture: tabRec,
         consoleErrors: errs
       }
-      verifiedList.push('bar 全软件地毯式体检（100%）：全部 8 主功能页及子视图 1:1 截图 + 全控件自动量尺 + 切换真视频')
+      verifiedList.push('bar 全软件地毯式体检（100%）：全部 9 主功能页及子视图 1:1 截图 + 全控件自动量尺 + 切换真视频')
     }
 
     // ---------------- S4: 轨道一+二 · 跨缩放(85%/100%/115%/125%) × 形态 × 停靠 × 4 种导航布局交叉矩阵 ----------------
     if (wanted.has('S4')) {
       console.log('[QA] 运行 S4: 跨缩放(125%/115%/85%) × 形态(split/floating) × 4 种导航布局 × 左右停靠 交叉矩阵')
-      const all8 = ['applications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky']
+      const all9 = ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky']
       const core3 = ['applications', 'clipboard', 'sticky']
       const combos = [
-        { id: 'C1_scale_125_notch', recordVideo: true, snapPages: all8, auditPages: all8, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', showSystemBay: true, reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 125, livingMotion: true } } },
-        { id: 'C2_scale_115_notch', recordVideo: false, snapPages: core3, auditPages: all8, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', showSystemBay: true, reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'pulse', scale: 115, livingMotion: false } } },
-        { id: 'C3_scale_85_notch', recordVideo: false, snapPages: ['applications', 'clipboard'], auditPages: all8, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', showSystemBay: true, reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'gauge', scale: 85, livingMotion: false } } },
-        { id: 'C4_split_names_100', recordVideo: true, snapPages: ['applications', 'clipboard'], auditPages: all8, cfg: { islandShape: 'split', islandNavLayout: 'dock', anchor: 'center', showSystemBay: true, reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 100, livingMotion: false } } },
-        { id: 'C5_floating_wave_living', recordVideo: true, snapPages: ['applications', 'clipboard'], auditPages: core3, cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'center', showSystemBay: true, reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'wave', scale: 100, livingMotion: true } } },
-        { id: 'C9_anchor_left', recordVideo: false, snapPages: ['applications'], auditPages: ['applications', 'clipboard'], cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'left', showSystemBay: true, reducedMotion: false, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } },
-        { id: 'C10_anchor_right', recordVideo: false, snapPages: ['applications'], auditPages: ['applications', 'clipboard'], cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'right', showSystemBay: true, reducedMotion: false, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } },
-        { id: 'C11_reduced_motion', recordVideo: true, snapPages: ['applications'], auditPages: ['applications'], cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', showSystemBay: true, reducedMotion: true, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } }
+        { id: 'C1_scale_125_notch', recordVideo: true, snapPages: all9, auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 125, livingMotion: true } } },
+        { id: 'C2_scale_115_notch', recordVideo: false, snapPages: core3, auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'pulse', scale: 115, livingMotion: false } } },
+        { id: 'C3_scale_85_notch', recordVideo: false, snapPages: ['applications', 'clipboard'], auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'gauge', scale: 85, livingMotion: false } } },
+        { id: 'C4_split_names_100', recordVideo: true, snapPages: ['applications', 'clipboard'], auditPages: all9, cfg: { islandShape: 'split', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 100, livingMotion: false } } },
+        { id: 'C5_floating_wave_living', recordVideo: true, snapPages: ['applications', 'clipboard'], auditPages: core3, cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'wave', scale: 100, livingMotion: true } } },
+        { id: 'C9_anchor_left', recordVideo: false, snapPages: ['applications'], auditPages: ['applications', 'clipboard'], cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'left', reducedMotion: false, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } },
+        { id: 'C10_anchor_right', recordVideo: false, snapPages: ['applications'], auditPages: ['applications', 'clipboard'], cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'right', reducedMotion: false, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } },
+        { id: 'C11_reduced_motion', recordVideo: true, snapPages: ['applications'], auditPages: ['applications'], cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: true, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } }
       ]
       const matrix = []
       const checks = []
@@ -1735,7 +1720,6 @@ async function main() {
       await applyUiConfig(bar, {
         islandShape: origUi.islandShape,
         islandNavLayout: origUi.islandNavLayout,
-        showSystemBay: origUi.showSystemBay,
         reducedMotion: origUi.islandReducedMotion,
         anchor: origUi.islandAnchor,
         appearancePatch: origUi.appearance
@@ -1745,12 +1729,11 @@ async function main() {
       verifiedList.push('bar 跨设置组合交叉矩阵：缩放 85%/100%/115%/125% × floating/notch/split × dock/dual/rail/segment × left/center/right × reducedMotion 跨页全控件量尺与真视频')
     }
 
-    // ---------------- S5: PopWindow（托盘抽屉 + 溢出网格） ----------------
+    // ---------------- S5: PopWindow（溢出网格） ----------------
     if (wanted.has('S5')) {
-      console.log('[QA] 运行 S5: PopWindow（托盘抽屉 + 溢出应用网格）')
+      console.log('[QA] 运行 S5: PopWindow（溢出应用网格）')
       const sub = {}
       const checks = []
-      await applyUiConfig(bar, { showSystemBay: true })
       await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
 
       // 托盘抽屉
@@ -2209,7 +2192,7 @@ async function main() {
       `- **Delivery status**: matched（QA 隔离二进制与当前工作区构建产物一致）`,
       `- **Target identity**: \`desktophub-lite.exe\` (PID ${args.pid}, CDP ${args.port}, \`dataMode=${args.dataMode}\`)`,
       `- **Display**: ${disp.width}×${disp.height} @ ${disp.refreshHz}Hz（缩放 ${Math.round(disp.scale * 100)}%，单帧预算 ${disp.frameBudgetMs}ms）`,
-      `- **真实外观基线**: \`shape=${origUi.islandShape}\` / \`motion=${origUi.appearance.motion}\` / \`telemetry=${origUi.appearance.telemetryMode}:${origUi.appearance.telemetryStyle}\` / \`showSystemBay=${origUi.showSystemBay}\` / \`showAppNames=${origUi.appearance.showAppNames}\` / \`livingMotion=${origUi.appearance.livingMotion}\``,
+      `- **真实外观基线**: \`shape=${origUi.islandShape}\` / \`motion=${origUi.appearance.motion}\` / \`telemetry=${origUi.appearance.telemetryMode}:${origUi.appearance.telemetryStyle}\` / \`showAppNames=${origUi.appearance.showAppNames}\` / \`livingMotion=${origUi.appearance.livingMotion}\``,
       `- **报告目录**: \`${args.reportDir}\``,
       ``,
       `## 各剧本判定`,
@@ -2266,7 +2249,6 @@ async function main() {
       await applyUiConfig(barRefForRestore, {
         islandShape: origUi.islandShape,
         islandNavLayout: origUi.islandNavLayout,
-        showSystemBay: origUi.showSystemBay,
         reducedMotion: origUi.islandReducedMotion,
         anchor: origUi.islandAnchor,
         appearancePatch: origUi.appearance

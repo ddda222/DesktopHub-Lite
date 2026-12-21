@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import MotionSwitch from '@/components/MotionSwitch'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
+import { setAgentNotifyPrefs, useHubStore } from '@/store'
 
 type Agent = 'codex' | 'dsh' | 'orca'
 
@@ -11,13 +13,36 @@ interface AgentRow {
 
 const NAMES: Record<Agent, string> = {
   codex: 'Codex',
-  dsh: 'DSH（DeepSeek Harness）',
+  dsh: 'DSH',
   orca: 'Orca'
 }
 
-const AGENTS: Agent[] = ['codex', 'dsh', 'orca']
+const AGENTS: Agent[] = ['orca', 'codex', 'dsh']
+
+function shortAgentStateLabel(row: AgentRow | undefined, isConnected: boolean): string {
+  if (isConnected) return '已连接'
+  if (!row) return '未检测'
+  switch (row.state) {
+    case 'registered':
+      return '已接入'
+    case 'available':
+      return '可接入'
+    case 'repair':
+      return '待更新'
+    case 'disabled':
+      return '未启用'
+    case 'missing':
+      return '未安装'
+    case 'unsupported':
+      return '不支持'
+    default:
+      return '待检测'
+  }
+}
 
 export function ApprovalSettings() {
+  const completionNotify = useHubStore((s) => s.ui.agentCompletionNotify !== false)
+  const questionNotify = useHubStore((s) => s.ui.agentQuestionNotify !== false)
   const [rows, setRows] = useState<AgentRow[]>([])
   const [connected, setConnected] = useState<Set<Agent>>(() => new Set())
   const [reading, setReading] = useState(false)
@@ -119,79 +144,79 @@ export function ApprovalSettings() {
   }, [])
 
   return (
-    <section className="sec-group flex flex-col" aria-label="智能体连接">
-      <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">智能体连接</div>
+    <section className="sec-group flex flex-col" aria-label="智能体通知">
+      <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">智能体通知</div>
       <div className="list-box lg-glass-card rounded-card overflow-hidden">
+        <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+          <span className="set-label text-base font-medium text-ink whitespace-nowrap">任务完成提醒</span>
+          <MotionSwitch
+            checked={completionNotify}
+            label="任务完成提醒"
+            onToggle={() => void setAgentNotifyPrefs({ completionNotify: !completionNotify })}
+          />
+        </div>
+        <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+          <span className="set-label text-base font-medium text-ink whitespace-nowrap">提问提醒</span>
+          <MotionSwitch
+            checked={questionNotify}
+            label="提问提醒"
+            onToggle={() => void setAgentNotifyPrefs({ questionNotify: !questionNotify })}
+          />
+        </div>
         <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
           <span className="set-label text-base font-medium text-ink whitespace-nowrap">本机智能体</span>
           <button
-            className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+            className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)]"
             type="button"
             disabled={reading || Boolean(installing)}
             onClick={() => void detect()}
           >
-            {rows.length ? '重新检测' : '检测本机智能体'}
+            {reading ? '检测中…' : rows.length ? '重新检测' : '检测'}
           </button>
         </div>
-        {reading ? (
-          <div className="row-note">
-            <p className="hint hint-flush my-1 text-sm text-ink-3 leading-[1.5] break-words !m-0" role="status">
-              正在检测本机应用…
-            </p>
-          </div>
-        ) : null}
-        {entries.map(({ agent, row }) => (
-          <div key={agent} className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-            <div className="set-text flex-1 min-w-0 flex flex-col gap-px">
-              <div className="agent-title-line">
+        {entries.map(({ agent, row }) => {
+          const isConnected = connected.has(agent)
+          const statusLabel = installing === agent ? '更新中…' : shortAgentStateLabel(row, isConnected)
+          return (
+            <div key={agent} className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
                 <strong className="set-label text-base font-medium text-ink whitespace-nowrap">{NAMES[agent]}</strong>
-                {connected.has(agent) ? (
-                  <span className="tag tag-ok border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !bg-success-weak !text-success !border-[color-mix(in_srgb,var(--success)_32%,transparent)]" role="status">
-                    已连接
-                  </span>
+                <span
+                  className={`tag border border-transparent rounded-full py-0.5 px-2 shrink-0 text-xs font-medium text-ink-2 bg-[var(--glass-chip-bg)]${isConnected ? ' !bg-success-weak !text-success' : ''}`}
+                  role="status"
+                >
+                  {statusLabel}
+                </span>
+              </div>
+              <div className="agent-trail">
+                {row && (row.state === 'available' || row.state === 'repair') ? (
+                  <button
+                    className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)]"
+                    type="button"
+                    disabled={reading || Boolean(installing)}
+                    aria-label={
+                      (row.state === 'repair' ? '更新接入：' : agent === 'orca' ? '启用监听：' : '添加钩子：') +
+                      NAMES[agent]
+                    }
+                    onClick={() => void connect(row)}
+                  >
+                    {row.state === 'repair' ? '更新接入' : agent === 'orca' ? '启用监听' : '添加钩子'}
+                  </button>
+                ) : row && agent === 'orca' && row.state === 'registered' ? (
+                  <button
+                    className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)]"
+                    type="button"
+                    disabled={reading || Boolean(installing)}
+                    aria-label="停用监听：Orca"
+                    onClick={() => void disconnect(row)}
+                  >
+                    停用监听
+                  </button>
                 ) : null}
               </div>
-              {installing === agent ? (
-                <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words" role="status">
-                  正在更新…
-                </span>
-              ) : row &&
-                (!connected.has(agent) || row.state !== 'registered' || agent === 'dsh' || agent === 'orca') ? (
-                <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words" role="status">
-                  {row.detail}
-                </span>
-              ) : !connected.has(agent) ? (
-                <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words">尚未检测</span>
-              ) : null}
             </div>
-            <div className="agent-trail">
-              {row && (row.state === 'available' || row.state === 'repair') ? (
-                <button
-                  className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                  type="button"
-                  disabled={reading || Boolean(installing)}
-                  aria-label={
-                    (row.state === 'repair' ? '更新接入：' : agent === 'orca' ? '启用监听：' : '添加钩子：') +
-                    NAMES[agent]
-                  }
-                  onClick={() => void connect(row)}
-                >
-                  {row.state === 'repair' ? '更新接入' : agent === 'orca' ? '启用监听' : '添加钩子'}
-                </button>
-              ) : row && agent === 'orca' && row.state === 'registered' ? (
-                <button
-                  className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                  type="button"
-                  disabled={reading || Boolean(installing)}
-                  aria-label="停用监听：Orca"
-                  onClick={() => void disconnect(row)}
-                >
-                  停用监听
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
       {error ? (
         <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">

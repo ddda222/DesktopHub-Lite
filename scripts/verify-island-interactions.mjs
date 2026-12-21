@@ -78,6 +78,11 @@ test('IslandEntry.tsx 保持单浅色标准变体与纯 Tauri 桌面路径', () 
   assert.ok(entry.includes('useIslandInteraction'), 'IslandEntry 应接入 useIslandInteraction')
   assert.ok(entry.includes('useCursorDodge'), 'IslandEntry 应接入 useCursorDodge')
   assert.ok(entry.includes('useIslandLivingMotion'), 'IslandEntry 应接入 useIslandLivingMotion')
+  assert.ok(entry.includes('NotificationsCenter'), 'IslandEntry 应挂载 NotificationsCenter 通知中心')
+  assert.ok(
+    entry.includes('const blockingApproval = null'),
+    'IslandEntry 应已解除旧版全岛霸屏审批模态遮罩'
+  )
   assert.ok(!entry.includes('previewFeedback'), 'IslandEntry 不应保留 Web 预览 preview* props')
   assert.ok(!entry.includes('addBrowserLocalFiles'), 'IslandEntry 不应保留浏览器文件拖拽 Mock')
 })
@@ -110,6 +115,21 @@ test('IslandToolbar.tsx 与 IslandNavRail.tsx 保持 dock/dual/rail 三导航形
   assert.ok(rail.includes('bindModeNavEl'), 'IslandNavRail 应保留模式导航绑定回调')
   assert.ok(fs.existsSync(path.join(islandDir, 'modeNavBudget.ts')), 'modeNavBudget.ts 应存在')
   assert.ok(fs.existsSync(path.join(islandDir, 'notchPath.ts')), 'notchPath.ts 应存在')
+  assert.ok(
+    fs.existsSync(path.join(root, 'src', 'features', 'notifications', 'NotificationsCenter.tsx')),
+    'NotificationsCenter.tsx 应存在'
+  )
+  const layout = readIsland('composables/useIslandLayout.ts')
+  const sectionOrder = [...layout.matchAll(/\{\s*value:\s*'([^']+)'/g)].map((m) => m[1])
+  assert.deepEqual(
+    sectionOrder,
+    ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky'],
+    '展开态顶栏必须固定 9 格顺序且第 2 格为 notifications、第 9 格保留 sticky'
+  )
+  const budget = readIsland('modeNavBudget.ts')
+  assert.ok(/NAV_SECTION_COUNT\s*=\s*9/.test(budget), 'modeNavBudget.ts 中 NAV_SECTION_COUNT 应为 9')
+  assert.ok(!toolbar.includes('::after'), '导航按钮不应定义 ::after Tooltip 气泡')
+  assert.ok(toolbar.includes('notificationsHasDot'), 'IslandToolbar 应支持通知图标右上角小红点')
 })
 
 test('文件投递态撑满顶壳高度并支持同心圆角与均匀内边距', () => {

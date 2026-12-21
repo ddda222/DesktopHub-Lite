@@ -1509,6 +1509,7 @@ fn inbox_question_to_request(
         reply_mode: "direct".to_string(),
         worktree_selector,
         external_key: Some(format!("orca:inbox:{}", item.id)),
+        source_pid: None,
     };
 
     let target = PendingTarget::OrcaInbox {
@@ -1539,6 +1540,7 @@ fn gate_to_request(gate: &OrcaPendingGate, cli_path: &Path) -> (Request, Pending
         reply_mode: "direct".to_string(),
         worktree_selector: None,
         external_key: Some(format!("orca:gate:{}", gate.id)),
+        source_pid: None,
     };
     let target = PendingTarget::OrcaGate {
         gate_id: gate.id.clone(),
@@ -1643,6 +1645,7 @@ pub(crate) fn detect_tier2_jump_questions(
             reply_mode: "jump-confirm".to_string(),
             worktree_selector,
             external_key: Some(format!("orca:jump:{}:{}:{}", s.id, s.state, s.updated_at)),
+            source_pid: None,
         };
 
         let target = PendingTarget::OrcaJumpConfirm {
@@ -1666,7 +1669,7 @@ mod platform {
             },
             UI::WindowsAndMessaging::{
                 EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowThreadProcessId,
-                IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
+                IsWindowVisible,
             },
         },
     };
@@ -1745,12 +1748,7 @@ mod platform {
         let Some(hwnd) = find_orca_window() else {
             return Err("未找到正在运行的 Orca 窗口".into());
         };
-        unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            let _ = SetForegroundWindow(hwnd);
-        }
+        super::super::focus::bring_hwnd_to_foreground(hwnd);
         Ok(())
     }
 }
@@ -2095,13 +2093,9 @@ pub(super) fn start(app: AppHandle) {
                 let enabled = cfg
                     .as_ref()
                     .is_some_and(|c| c.enabled && !c.cli_path.trim().is_empty());
-                let bar_visible = app
-                    .get_webview_window(BAR)
-                    .and_then(|w| w.is_visible().ok())
-                    .unwrap_or(false);
                 let running = enabled && platform::is_orca_running();
 
-                if !enabled || !bar_visible || !running {
+                if !enabled || !running {
                     publish_orca_status(
                         &app,
                         &mut last_status,
@@ -2133,9 +2127,12 @@ pub(super) fn start(app: AppHandle) {
                     summarize_orca_status(true, true, &snapshot.sessions),
                 );
 
-                // 1. 严格主任务完成脉动推送（已屏蔽子代理及 blocked/waiting 重复脉冲）。
+                // 1. 严格主任务完成脉动推送（已屏蔽子代理及 blocked/waiting 重复脉冲），并同步写入统一动态流。
                 let fg = platform::is_orca_foreground();
                 let completed = tracker.step(&snapshot, fg);
+                let notify_completion = app
+                    .try_state::<AppState>()
+                    .is_none_or(|s| s.ui.snapshot().agent_completion_notify);
                 for sess in completed {
                     let full_msg = fetch_latest_assistant_message(&cli_path, &sess.id);
                     let notice = build_done_pulse_notice(
@@ -2144,7 +2141,28 @@ pub(super) fn start(app: AppHandle) {
                         full_msg.as_deref(),
                         now_epoch_ms(),
                     );
-                    let _ = app.emit_to(BAR, ORCA_PULSE_EVENT, &notice);
+                    if notify_completion {
+                        super::feed::push_item(
+                            &app,
+                            super::AgentFeedItem {
+                                id: notice.id.clone(),
+                                source: Source::Orca,
+                                kind: "completion".into(),
+                                phase: "done".into(),
+                                project_name: notice.project_name.clone(),
+                                workspace_name: notice.workspace_name.clone(),
+                                title: notice.title.clone(),
+                                summary: notice.one_line_summary.clone(),
+                                details: notice.full_details.clone(),
+                                timestamp_ms: notice.timestamp_ms,
+                                unread: true,
+                                worktree_selector: notice.worktree_selector.clone(),
+                                pid: None,
+                                app_hint: Some("Orca".into()),
+                            },
+                        );
+                        let _ = app.emit_to(BAR, ORCA_PULSE_EVENT, &notice);
+                    }
                     if !remembered_connection {
                         setup::remember_connection(&app, Source::Orca);
                         remembered_connection = true;

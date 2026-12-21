@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 pub const PANEL_APPLICATIONS: &str = "applications";
+pub const PANEL_NOTIFICATIONS: &str = "notifications";
 pub const PANEL_CLIPBOARD: &str = "clipboard";
 pub const PANEL_TRANSLATION: &str = "translation";
 pub const PANEL_FILES: &str = "files";
@@ -158,8 +159,14 @@ pub struct UiState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_at_login: Option<bool>,
     /// 是否启用 Windows 系统通知监听（默认开启）。
-    #[serde(default = "default_enable_system_notifications")]
+    #[serde(default = "default_true")]
     pub enable_system_notifications: bool,
+    /// 是否启用智能体任务完成提醒（默认开启）。
+    #[serde(default = "default_true")]
+    pub agent_completion_notify: bool,
+    /// 是否启用智能体中途提问/审批胶囊轻提示（默认开启）。
+    #[serde(default = "default_true")]
+    pub agent_question_notify: bool,
 }
 
 impl Default for UiState {
@@ -189,7 +196,9 @@ impl Default for UiState {
             active_category_id: CATEGORY_ALL.to_string(),
             theme: THEME_DARK.to_string(),
             launch_at_login: None,
-            enable_system_notifications: default_enable_system_notifications(),
+            enable_system_notifications: default_true(),
+            agent_completion_notify: default_true(),
+            agent_question_notify: default_true(),
         }
     }
 }
@@ -245,8 +254,12 @@ pub struct UiPreferences {
     pub theme: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_at_login: Option<bool>,
-    #[serde(default = "default_enable_system_notifications")]
+    #[serde(default = "default_true")]
     pub enable_system_notifications: bool,
+    #[serde(default = "default_true")]
+    pub agent_completion_notify: bool,
+    #[serde(default = "default_true")]
+    pub agent_question_notify: bool,
 }
 
 impl Default for UiPreferences {
@@ -265,7 +278,9 @@ impl Default for UiPreferences {
             active_category_id: CATEGORY_ALL.to_string(),
             theme: THEME_DARK.to_string(),
             launch_at_login: None,
-            enable_system_notifications: default_enable_system_notifications(),
+            enable_system_notifications: default_true(),
+            agent_completion_notify: default_true(),
+            agent_question_notify: default_true(),
         }
     }
 }
@@ -287,6 +302,8 @@ impl UiPreferences {
             theme: state.theme.clone(),
             launch_at_login: state.launch_at_login,
             enable_system_notifications: state.enable_system_notifications,
+            agent_completion_notify: state.agent_completion_notify,
+            agent_question_notify: state.agent_question_notify,
         }
     }
 }
@@ -304,7 +321,7 @@ fn default_hover() -> u32 {
 fn default_leave() -> u32 {
     450
 }
-fn default_enable_system_notifications() -> bool {
+fn default_true() -> bool {
     true
 }
 
@@ -312,6 +329,7 @@ pub fn valid_island_page(page: &str) -> bool {
     matches!(
         page,
         PANEL_APPLICATIONS
+            | PANEL_NOTIFICATIONS
             | PANEL_CLIPBOARD
             | PANEL_TRANSLATION
             | PANEL_FILES
@@ -466,31 +484,47 @@ mod tests {
         assert_eq!(normalize_island_nav_layout("legacy-bar"), ISLAND_NAV_LAYOUT_DOCK);
         assert!(valid_island_page(PANEL_STICKY));
         assert!(valid_island_page(PANEL_ROUTING));
+        assert!(valid_island_page(PANEL_NOTIFICATIONS));
     }
 
     #[test]
     fn enable_system_notifications_defaults_true_and_roundtrips() {
         assert!(UiState::default().enable_system_notifications);
+        assert!(UiState::default().agent_completion_notify);
+        assert!(UiState::default().agent_question_notify);
         assert!(UiPreferences::default().enable_system_notifications);
+        assert!(UiPreferences::default().agent_completion_notify);
+        assert!(UiPreferences::default().agent_question_notify);
         // 旧偏好文件缺字段或残留已废弃 showSystemBay 字段时保持默认开启
         let prefs: UiPreferences =
             serde_json::from_str(r#"{"activeCategoryId":"all","theme":"dark"}"#).unwrap();
         assert!(prefs.enable_system_notifications);
+        assert!(prefs.agent_completion_notify);
+        assert!(prefs.agent_question_notify);
         let legacy: UiPreferences = serde_json::from_str(
             r#"{"activeCategoryId":"all","theme":"dark","showSystemBay":false}"#,
         )
         .unwrap();
         assert!(legacy.enable_system_notifications);
         let prefs: UiPreferences = serde_json::from_str(
-            r#"{"activeCategoryId":"all","theme":"dark","enableSystemNotifications":false}"#,
+            r#"{"activeCategoryId":"all","theme":"dark","enableSystemNotifications":false,"agentCompletionNotify":false,"agentQuestionNotify":false}"#,
         )
         .unwrap();
         assert!(!prefs.enable_system_notifications);
+        assert!(!prefs.agent_completion_notify);
+        assert!(!prefs.agent_question_notify);
         let mut state = UiState::default();
         state.enable_system_notifications = false;
-        assert!(!UiPreferences::from_state(&state).enable_system_notifications);
+        state.agent_completion_notify = false;
+        state.agent_question_notify = false;
+        let saved = UiPreferences::from_state(&state);
+        assert!(!saved.enable_system_notifications);
+        assert!(!saved.agent_completion_notify);
+        assert!(!saved.agent_question_notify);
         let json = serde_json::to_string(&state).unwrap();
         assert!(json.contains(r#""enableSystemNotifications":false"#));
+        assert!(json.contains(r#""agentCompletionNotify":false"#));
+        assert!(json.contains(r#""agentQuestionNotify":false"#));
         assert!(!json.contains("showSystemBay"));
     }
 }

@@ -375,3 +375,59 @@ test('connectivityFormat: 信号分级、主音量规整、权限提示与无障
     '蓝牙不可用：无硬件'
   )
 })
+
+test('modeNavBudget: 9 分类单排导航预算与常量一致', async () => {
+  const { MODE_NAV_BUDGET_CONSTANTS, computeModeNavBudget } = await loadTsModule(
+    'src/features/island/modeNavBudget.ts'
+  )
+  assert.equal(MODE_NAV_BUDGET_CONSTANTS.NAV_SECTION_COUNT, 9)
+  const budget = computeModeNavBudget({
+    expandedWidth: 528,
+    isSplit: false,
+    gutter: 16,
+    toolbarSignalCount: 0,
+    hasLongPackSignal: false,
+    variant: 'standard',
+    navLayout: 'dock'
+  })
+  assert.equal(typeof budget.toolbarBudget, 'number')
+  assert.ok(budget.navExpandedNeed > 0)
+})
+
+test('notificationFormat & agentFeedFormat: 权限标签、默认切签、来源徽标、红点聚合与额度条', async () => {
+  const {
+    shouldShowAuthBanner,
+    formatSystemAuthStatus,
+    resolveInitialNotificationsTab
+  } = await loadTsModule('src/features/notifications/notificationFormat.ts')
+  const {
+    formatAgentSourceBadge,
+    countUnreadAgentFeed,
+    hasNotificationsBadgeDot,
+    formatQuotaBarPercent
+  } = await loadTsModule('src/features/notifications/agentFeedFormat.ts')
+
+  assert.equal(shouldShowAuthBanner({ access: 'allowed', source: 'winrt', dnd: false, dndSupported: true, items: [] }), false)
+  assert.equal(shouldShowAuthBanner({ access: 'denied', source: 'wpndb', dnd: false, dndSupported: true, items: [] }), true)
+  assert.equal(formatSystemAuthStatus({ access: 'allowed', source: 'winrt', dnd: false, dndSupported: true, items: [] }), '已授权')
+  assert.equal(formatSystemAuthStatus({ access: 'denied', source: 'wpndb', dnd: false, dndSupported: true, items: [] }), '只读兜底')
+  assert.equal(formatSystemAuthStatus({ access: 'unavailable', source: 'none', dnd: false, dndSupported: true, items: [] }), '不可用')
+  assert.equal(formatSystemAuthStatus({ access: 'unspecified', source: 'none', dnd: false, dndSupported: true, items: [] }), '未授权')
+
+  assert.equal(resolveInitialNotificationsTab(0, null), 'system')
+  assert.equal(resolveInitialNotificationsTab(2, null), 'agent')
+  assert.equal(resolveInitialNotificationsTab(2, 'system'), 'system')
+
+  assert.equal(formatAgentSourceBadge('orca'), 'Orca')
+  assert.equal(formatAgentSourceBadge('DSH'), 'DSH')
+  assert.equal(formatAgentSourceBadge('codex'), 'Codex')
+  assert.equal(countUnreadAgentFeed([{ unread: true }, { unread: false }, { unread: true }]), 2)
+  assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: false, systemUnread: true, pendingPromptCount: 0, unreadAgentFeedCount: 0 }), false)
+  assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: true, systemUnread: true, pendingPromptCount: 0, unreadAgentFeedCount: 0 }), true)
+  assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: false, systemUnread: false, pendingPromptCount: 1, unreadAgentFeedCount: 0 }), true)
+  assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: false, systemUnread: false, pendingPromptCount: 0, unreadAgentFeedCount: 1 }), true)
+  assert.equal(formatQuotaBarPercent(25), 75)
+  assert.equal(formatQuotaBarPercent(-10), 100)
+  assert.equal(formatQuotaBarPercent(120), 0)
+  assert.equal(formatQuotaBarPercent(null), null)
+})

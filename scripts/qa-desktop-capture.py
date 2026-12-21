@@ -1375,7 +1375,6 @@ def generate_fixtures(data_dir: str) -> dict[str, Any]:
         },
         "activeCategoryId": "all",
         "theme": "dark",
-        "showSystemBay": True,
     }
     (root / "ui-preferences.json").write_text(json.dumps(ui_prefs, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -1481,7 +1480,6 @@ def prepare_real_mirror(source_dir: str, mirror_dir: str) -> dict[str, Any]:
             "islandAnchor": prefs.get("islandAnchor"),
             "islandNavLayout": prefs.get("islandNavLayout"),
             "islandReducedMotion": prefs.get("islandReducedMotion"),
-            "showSystemBay": prefs.get("showSystemBay"),
             "theme": prefs.get("theme"),
             "scale": appearance.get("scale"),
             "motion": appearance.get("motion"),

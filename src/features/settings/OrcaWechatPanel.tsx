@@ -225,11 +225,11 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
   const wechatStatus = useMemo(() => {
     switch (wechatStatusCode) {
       case 'starting':
-        return '正在注册监听'
+        return '启动中'
       case 'listening':
-        return '正在监听 Windows 任务栏提醒'
+        return '监听中'
       case 'error':
-        return '注册未成功，稍后重试'
+        return '异常'
       default:
         return '已关闭'
     }
@@ -431,265 +431,184 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
   useImperativeHandle(ref, () => ({ flushPendingSync }), [flushPendingSync])
 
   return (
-    <>
-      <section
-        data-setting-anchor="antigravity-quota"
-        className="sec-group agy-quota-section flex flex-col"
-        aria-label="Antigravity 额度"
-      >
-        <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">
-          <span>Antigravity 额度</span>
+    <section
+      data-setting-anchor="orca-accounts"
+      className="sec-group orca-section flex flex-col"
+      aria-label="Orca 看板与微信"
+    >
+      <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">
+        <span>Orca 看板与微信</span>
+        <div className="flex items-center gap-2">
+          {orcaSaving || orcaSyncNote ? (
+            <span className="save-mode text-xs text-ink-3 font-normal">{orcaSaving ? '同步中…' : orcaSyncNote}</span>
+          ) : null}
           <button
             type="button"
             className={`btn btn-sm agy-refresh-btn min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-sm font-medium text-ink border border-line-strong rounded-chip bg-surface-2 cursor-pointer hover:enabled:bg-[var(--hover)]${(orcaBusy || orcaLoading) && !reducedMotion ? ' is-spinning' : ''}`}
             disabled={orcaBusy || orcaLoading}
-            aria-label="刷新 Antigravity 账号额度"
+            aria-label="刷新 Orca 账号额度"
             onClick={() => void onRefreshOrcaAccounts()}
           >
             <Icon name="refresh" size={12} />
             <span>{orcaBusy || orcaLoading ? '刷新中' : '刷新'}</span>
           </button>
         </div>
+      </div>
 
-        <div className="list-box agy-quota-box lg-glass-card rounded-card overflow-hidden">
-          {orcaAccounts.length ? (
-            <div className="agy-quota-list">
-              {orcaAccounts.map((acc) => {
-                const rowStatus = agyRowStatusText(acc.quota)
-                return (
-                  <div
-                    key={`agy-${acc.id}`}
-                    className={`agy-quota-row${acc.active ? ' is-active' : ''}`}
-                  >
-                    <div className="agy-account-col" title={acc.email || acc.id}>
-                      <span className="agy-account-name">{accountPrefix(acc)}</span>
-                      {acc.active ? <span className="tag orca-tag-active border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">当前</span> : null}
-                    </div>
-                    <div className="agy-buckets-col tnum">
-                      <span className="agy-bucket-group">
-                        <span className="agy-bucket-label">Gemini</span>
-                        <span
-                          className={`agy-bucket-val ${remainingToneClass(acc.quota.geminiFiveHourPercent ?? acc.quota.fiveHourPercent)}`}
-                        >
-                          5h{' '}
-                          {formatRemainingPct(
-                            acc.quota.geminiFiveHourPercent ?? acc.quota.fiveHourPercent
-                          )}
-                        </span>
-                        <span className="agy-bucket-sep">/</span>
-                        <span
-                          className={`agy-bucket-val ${remainingToneClass(acc.quota.geminiWeeklyPercent ?? acc.quota.sevenDayPercent)}`}
-                        >
-                          周{' '}
-                          {formatRemainingPct(
-                            acc.quota.geminiWeeklyPercent ?? acc.quota.sevenDayPercent
-                          )}
-                        </span>
-                      </span>
-                      <span className="agy-bucket-group">
-                        <span className="agy-bucket-label">Claude/GPT</span>
-                        <span
-                          className={`agy-bucket-val ${remainingToneClass(acc.quota.thirdPartyFiveHourPercent)}`}
-                        >
-                          5h {formatRemainingPct(acc.quota.thirdPartyFiveHourPercent)}
-                        </span>
-                        <span className="agy-bucket-sep">/</span>
-                        <span
-                          className={`agy-bucket-val ${remainingToneClass(acc.quota.thirdPartyWeeklyPercent)}`}
-                        >
-                          周 {formatRemainingPct(acc.quota.thirdPartyWeeklyPercent)}
-                        </span>
-                      </span>
-                    </div>
-                    <span className="agy-updated-col tnum">
-                      <span>{formatUpdatedAge(acc.quota.updatedAtMs, orcaSnapshot?.checkedAtMs)}</span>
-                      {rowStatus ? (
-                        <span
-                          className={`agy-row-status${acc.quota.readingStatus === 'error' && !acc.quota.isFetching ? ' is-error' : ''}`}
-                          title={acc.quota.readingError || ''}
-                        >
-                          {rowStatus}
-                        </span>
-                      ) : null}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="agy-quota-empty" role="status">
-              <span className="hint hint-flush my-1 text-sm text-ink-3 leading-[1.5] break-words !m-0">{orcaLoading ? '读取中…' : '暂无账号'}</span>
-            </div>
-          )}
-
-          {agyStatusText ? (
-            <div
-              className={`agy-refresh-status${agyStatusIsError ? ' is-error' : ''}`}
-              role="status"
-              aria-live="polite"
-            >
-              <span className="agy-refresh-status-text" title={orcaRefreshErrorText || agyStatusText}>
-                {agyStatusText}
-              </span>
-              {agyShowRetry ? (
-                <button
-                  type="button"
-                  className="agy-retry-btn"
-                  disabled={orcaBusy || orcaLoading}
-                  aria-label="重试刷新 Antigravity 账号额度"
-                  onClick={() => void onRefreshOrcaAccounts()}
-                >
-                  重试
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+      <div className="list-box lg-glass-card rounded-card overflow-hidden">
+        <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+          <span className="set-label text-base font-medium text-ink whitespace-nowrap">显示双账号看板</span>
+          <MotionSwitch
+            checked={showOrcaAccounts}
+            label="显示双账号看板"
+            onToggle={onToggleShowOrca}
+          />
         </div>
-      </section>
-
-      <section
-        data-setting-anchor="orca-accounts"
-        className="sec-group orca-section flex flex-col"
-        aria-label="Orca 双账号看板"
-      >
-        <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">
-          <span>Orca 双账号同屏看板</span>
-          {orcaSaving || orcaSyncNote ? (
-            <span className="save-mode text-xs text-ink-3 font-normal">{orcaSaving ? '同步中…' : orcaSyncNote}</span>
-          ) : null}
-        </div>
-
-        <div className="list-box lg-glass-card rounded-card overflow-hidden">
-          <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-            <span className="set-label text-base font-medium text-ink whitespace-nowrap">胶囊显示 Orca 双账号状态环</span>
-            <MotionSwitch
-              checked={showOrcaAccounts}
-              label="胶囊显示 Orca 双账号状态环"
-              onToggle={onToggleShowOrca}
-            />
-          </div>
-          {orcaSyncError ? (
-            <p className="inline-feedback error orca-sync-err my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
-              {orcaSyncError}
-            </p>
-          ) : null}
-          <GsapPresence
-            initial={reducedMotion ? false : { opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition}
+        {orcaSyncError ? (
+          <p className="inline-feedback error orca-sync-err my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
+            {orcaSyncError}
+          </p>
+        ) : null}
+        {agyStatusText ? (
+          <div
+            className={`agy-refresh-status flex items-center justify-between gap-2 px-3 py-1.5 border-t border-line${agyStatusIsError ? ' is-error text-danger' : ''}`}
+            role="status"
+            aria-live="polite"
           >
-            {showOrcaAccounts ? (
-              <div key="orca-accounts-panel" className="orca-accounts-panel">
-                <div className="orca-accounts-toolbar">
-                  <span className="hint hint-flush my-1 text-sm text-ink-3 leading-[1.5] break-words !m-0">最多置顶 2 个账号</span>
-                  <div className="orca-accounts-actions">
-                    <button
-                      type="button"
-                      className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                      disabled={orcaBusy || orcaLoading}
-                      onClick={() => void onRefreshOrcaAccounts()}
-                    >
-                      {orcaBusy ? '刷新中…' : '刷新账号'}
-                    </button>
-                  </div>
-                </div>
-                {orcaReplaceHint ? (
-                  <p className="inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
-                    {orcaReplaceHint}
-                  </p>
-                ) : null}
-                {orcaAccounts.length ? (
-                  <div className="orca-accounts-list" role="group" aria-label="置顶对比的 Orca 账号">
-                    {orcaAccounts.map((acc) => {
-                      const isTracked = trackedOrcaIdSet.has(acc.id)
-                      const isDisplayed = displayedOrcaIds.has(acc.id)
-                      return (
-                        <label
-                          key={acc.id}
-                          className={`orca-account-row${isTracked ? ' is-tracked' : ''}${isDisplayed ? ' is-displayed' : ''}`}
-                        >
-                          <input
-                            type="checkbox"
-                            className="orca-account-check"
-                            checked={isTracked}
-                            onChange={() => onToggleTrackedOrcaAccount(acc.id)}
-                          />
-                          <span className="orca-account-main">
-                            <span className="orca-account-title">
-                              <span className="orca-account-email">
-                                {acc.email || acc.shortLabel || acc.id}
-                              </span>
-                              {acc.active ? <span className="tag orca-tag-active border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">当前使用</span> : null}
-                              {isTracked ? (
-                                <span className="tag orca-tag-pinned border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">已置顶</span>
-                              ) : isDisplayed ? (
-                                <span className="tag border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)]">默认展示</span>
-                              ) : null}
-                            </span>
-                            <span className="orca-account-meta">
-                              <span>{formatOrcaQuotaLabel(acc.quota)}</span>
-                              {acc.quota.rateLimited && acc.quota.source !== 'cooldown' ? (
-                                <span> · 限流冷却中</span>
-                              ) : null}
-                            </span>
-                          </span>
-                        </label>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <div className="orca-accounts-empty" role="status">
-                    <p className="hint hint-flush my-1 text-sm text-ink-3 leading-[1.5] break-words !m-0">
-                      {orcaLoading ? '读取中…' : '暂未检测到 Orca 账号'}
-                    </p>
-                    {orcaSnapshot?.error ? (
-                      <p className="hint orca-error-hint my-1 text-sm text-ink-3 leading-[1.5] break-words">{orcaSnapshot.error}</p>
-                    ) : null}
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </GsapPresence>
-        </div>
-      </section>
-
-      <section data-setting-anchor="wechat-reminder" className="sec-group flex flex-col" aria-label="微信普通提醒">
-        <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">微信提醒</div>
-        <div className="list-box lg-glass-card rounded-card overflow-hidden">
-          <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-            <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
-              <span className="set-label text-base font-medium text-ink whitespace-nowrap">微信普通提醒</span>
-              <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45] break-words" role="status">
-                {wechatStatus}
-              </span>
-            </span>
-            <MotionSwitch
-              checked={wechatEnabled}
-              disabled={wechatBusy}
-              label="接收微信普通提醒"
-              onToggle={() => void toggleWechat()}
-            />
-          </div>
-          {wechatAttention ? (
-            <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-              <span className="set-label text-base font-medium text-ink whitespace-nowrap">当前有待关注红点</span>
+            <span className="agy-refresh-status-text min-w-0 flex-1 truncate">{agyStatusText}</span>
+            {agyShowRetry ? (
               <button
                 type="button"
-                className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                className="agy-retry-btn flex-none"
+                disabled={orcaBusy || orcaLoading}
+                aria-label="重试刷新 Orca 账号额度"
+                onClick={() => void onRefreshOrcaAccounts()}
+              >
+                重试
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <GsapPresence
+          initial={reducedMotion ? false : { opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+          transition={reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition}
+        >
+          {showOrcaAccounts ? (
+            <div key="orca-accounts-panel" className="orca-accounts-panel">
+              {orcaReplaceHint ? (
+                <p className="inline-feedback my-1 py-1.5 px-2.5 bg-[var(--glass-chip-bg)] border border-line rounded-chip text-xs text-ink-2 break-words" role="status">
+                  {orcaReplaceHint}
+                </p>
+              ) : null}
+              {orcaAccounts.length ? (
+                <div className="orca-accounts-list" role="group" aria-label="置顶对比的 Orca 账号">
+                  {orcaAccounts.map((acc) => {
+                    const isTracked = trackedOrcaIdSet.has(acc.id)
+                    const isDisplayed = displayedOrcaIds.has(acc.id)
+                    const rowStatus = agyRowStatusText(acc.quota)
+                    const g5 = acc.quota.geminiFiveHourPercent ?? acc.quota.fiveHourPercent
+                    const g7 = acc.quota.geminiWeeklyPercent ?? acc.quota.sevenDayPercent
+                    const p5 = acc.quota.thirdPartyFiveHourPercent
+                    const p7 = acc.quota.thirdPartyWeeklyPercent
+                    const hasBuckets = g5 !== null || g7 !== null || p5 !== null || p7 !== null
+                    return (
+                      <label
+                        key={acc.id}
+                        className={`orca-account-row${isTracked ? ' is-tracked' : ''}${isDisplayed ? ' is-displayed' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="orca-account-check"
+                          checked={isTracked}
+                          onChange={() => onToggleTrackedOrcaAccount(acc.id)}
+                        />
+                        <span className="orca-account-main">
+                          <span className="orca-account-title">
+                            <span className="orca-account-email truncate">
+                              {accountPrefix(acc)}
+                            </span>
+                            {acc.active ? (
+                              <span className="tag orca-tag-active border border-transparent rounded-full py-0.5 px-1.5 shrink-0 text-[11px] font-medium text-ink-2 bg-[var(--glass-chip-bg)]">
+                                当前
+                              </span>
+                            ) : null}
+                            {isTracked ? (
+                              <span className="tag orca-tag-pinned border border-transparent rounded-full py-0.5 px-1.5 shrink-0 text-[11px] font-medium text-ink bg-[var(--glass-chip-bg)]">
+                                已置顶
+                              </span>
+                            ) : isDisplayed ? (
+                              <span className="tag border border-transparent rounded-full py-0.5 px-1.5 shrink-0 text-[11px] font-medium text-ink-3 bg-[var(--glass-chip-bg)]">
+                                默认
+                              </span>
+                            ) : null}
+                            {rowStatus ? (
+                              <span className="agy-row-status shrink-0">{rowStatus}</span>
+                            ) : null}
+                          </span>
+                          <span className="orca-account-meta tnum flex flex-wrap items-center gap-2">
+                            {hasBuckets ? (
+                              <>
+                                <span>
+                                  Gemini 5h <strong className={`agy-bucket-val ${remainingToneClass(g5)}`}>{formatRemainingPct(g5)}</strong> / 周 <strong className={`agy-bucket-val ${remainingToneClass(g7)}`}>{formatRemainingPct(g7)}</strong>
+                                </span>
+                                <span>
+                                  3p 5h <strong className={`agy-bucket-val ${remainingToneClass(p5)}`}>{formatRemainingPct(p5)}</strong> / 周 <strong className={`agy-bucket-val ${remainingToneClass(p7)}`}>{formatRemainingPct(p7)}</strong>
+                                </span>
+                                <span className="text-ink-3">{formatUpdatedAge(acc.quota.updatedAtMs, orcaSnapshot?.checkedAtMs)}</span>
+                              </>
+                            ) : (
+                              <span>{formatOrcaQuotaLabel(acc.quota)}</span>
+                            )}
+                          </span>
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="orca-accounts-empty" role="status">
+                  <p className="hint hint-flush my-1 text-sm text-ink-3 leading-[1.5] break-words !m-0">
+                    {orcaLoading ? '读取中…' : '暂无 Orca 账号'}
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </GsapPresence>
+
+        <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3 border-t border-line">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="set-label text-base font-medium text-ink whitespace-nowrap">微信消息图标提醒</span>
+            <span className="tag border border-transparent rounded-full py-0.5 px-2 shrink-0 text-xs font-medium text-ink-3 bg-[var(--glass-chip-bg)]" role="status">
+              {wechatStatus}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {wechatAttention ? (
+              <button
+                type="button"
+                className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-xs font-medium border border-line-strong rounded-chip bg-surface-2 cursor-pointer hover:enabled:bg-[var(--hover)]"
                 onClick={() =>
                   void invokeHost('clear_wechat_attention').catch((error) =>
                     pushToast(String(error), 'error')
                   )
                 }
               >
-                清除待关注
+                清除
               </button>
-            </div>
-          ) : null}
+            ) : null}
+            <MotionSwitch
+              checked={wechatEnabled}
+              disabled={wechatBusy}
+              label="微信消息图标提醒"
+              onToggle={() => void toggleWechat()}
+            />
+          </div>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   )
 })
 

@@ -18,6 +18,7 @@ import ThemeCustomPanel from './ThemeCustomPanel'
 import AppManagement from './AppManagement'
 import MailSettings from './MailSettings'
 import ApprovalSettings from './ApprovalSettings'
+import SystemNotificationSettings from './SystemNotificationSettings'
 import PackSettingsPanel from './PackSettings'
 import DataStorageSettings, {
   type DataStorageSettingsHandle,
@@ -188,6 +189,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
         }
       }
       useHubStore.setState((s) => ({ ui: { ...s.ui, settingsSection: id } }))
+      void emitHost('settings-section-changed', id)
     },
     [activeSection],
   )
@@ -209,6 +211,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     }
     if (activeSection === 'apps') setAppsVisited(true)
     if (activeSection === 'notifications') setNotificationsVisited(true)
+    void emitHost('settings-section-changed', activeSection)
 
     let shortcutTimer: number | undefined
     if (activeSection === 'apps' && !appsShortcutReady) {
@@ -899,6 +902,10 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 className="panel notifications-hub pt-4 px-5 pb-6 flex flex-col gap-4"
                 style={{ display: activeSection === 'notifications' ? undefined : 'none' }}
               >
+                <div data-setting-anchor="system-notifications" className="embedded-module">
+                  {ui.settingsOpen && <SystemNotificationSettings />}
+                </div>
+
                 <div data-setting-anchor="approval-agents" className="embedded-module">
                   {ui.settingsOpen && <ApprovalSettings />}
                 </div>
