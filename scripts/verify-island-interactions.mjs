@@ -26,6 +26,7 @@ test('灵动岛全部核心组件与 Hooks 文件齐全', () => {
     'ApprovalPrompt.tsx',
     'CapsuleMorphGlyph.tsx',
     'capsuleLockMetrics.ts',
+    'islandInteractionFsm.ts',
     'OrcaAccountRing.tsx',
     'OrcaActivityCard.tsx',
     'QuestionForm.tsx',
@@ -217,4 +218,41 @@ test('日常微粒默认判真严格 === true，休眠守卫就位且不门控�
     /if\s*\(!effectiveEnabled\)\s*\{\s*liveStageRef\.current\s*=\s*null\s*return\s*\}/.test(layer),
     'IslandParticleLayer ResizeObserver 必须在关闭态直接跳过挂载'
   )
+})
+
+test('方案 A 双重交互状态机与收起态防误弹契约就位', () => {
+  const entry = readIsland('IslandEntry.tsx')
+  const interaction = readIsland('composables/useIslandInteraction.ts')
+  const bar = readIsland('components/IslandCapsuleBar.tsx')
+  const toolbar = readIsland('components/IslandToolbar.tsx')
+  const rail = readIsland('components/IslandNavRail.tsx')
+
+  assert.ok(interaction.includes("from '../islandInteractionFsm'"), 'useIslandInteraction 应接入 islandInteractionFsm')
+  assert.ok(!interaction.includes('tabHoverTimer'), 'useIslandInteraction 应移除 tabHoverTimer 自动切页定时器')
+  assert.ok(interaction.includes('suppressHoverAfterQuickAction'), 'useIslandInteraction 应导出禁重弹护盾入口')
+  assert.ok(interaction.includes('showQuickCode: boolean'), 'useIslandInteraction Options 应显式接收 showQuickCode')
+  assert.ok(interaction.includes('handleNonMousePointerCapture'), 'useIslandInteraction 应捕获阶段记录触控/笔指针事件')
+
+  assert.ok(
+    /key="quick-code"[\s\S]*?onPointerEnter=\{\(e\) => onQuickActionHoverEnter\?\.\(e\)\}[\s\S]*?onPointerLeave=\{\(e\) => onQuickActionHoverLeave\?\.\(e\)\}/.test(bar),
+    'IslandCapsuleBar quick-code 容器必须补齐悬停保护'
+  )
+  for (const cls of [
+    'living-inline-wechat-btn',
+    'living-inline-mail-btn',
+    'living-inline-orca-btn',
+    'living-site-chip',
+    'living-vol-track'
+  ]) {
+    assert.ok(
+      bar.includes(cls) && bar.includes('onQuickActionHoverEnter'),
+      `IslandCapsuleBar 必须为 ${cls} 接入快捷动作悬停保护`
+    )
+  }
+
+  assert.ok(!toolbar.includes('onTabHoverEnter?.('), 'IslandToolbar 不得悬停自动切页')
+  assert.ok(!rail.includes('onTabHoverEnter?.('), 'IslandNavRail 不得悬停自动切页')
+  assert.ok(entry.includes('showQuickCode: capsule.showQuickCode'), 'IslandEntry 应向 useIslandInteraction 透传 showQuickCode')
+  assert.ok(entry.includes('onPointerDownCapture={(e) => interaction.recordPointer(e.nativeEvent)}'), 'IslandEntry 应在捕获阶段记录指针硬件类型')
+  assert.ok(entry.includes('onQuickActionHoverEnter={interaction.onQuickActionHoverEnter}'), 'IslandEntry 应透传 onQuickActionHoverEnter')
 })

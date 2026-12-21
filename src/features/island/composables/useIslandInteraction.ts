@@ -50,7 +50,24 @@ import {
   shouldAutoCollapseOnWindowBlur,
   shouldCommitDismiss
 } from '../dismissGesture'
-import { resolveTabSwitchDelay, shouldSkipIntermediateHide } from '../motionEnvelope'
+import {
+  activateQuickActionSuppression,
+  canScheduleHoverOpen,
+  createIslandInteractionFsmState,
+  decideCapsuleActivate,
+  isNonMousePointerType,
+  promoteHoverToClickLock,
+  recordPointerEvent,
+  shouldAutoCollapseOnLeave,
+  shouldIgnoreHoverPointer,
+  transitionOnCollapse,
+  transitionOnExpand,
+  transitionOnHostExpandedChange,
+  transitionOnMouseLeave,
+  type HoverOpenGuardInput,
+  type IslandOpenSource
+} from '../islandInteractionFsm'
+import { shouldSkipIntermediateHide } from '../motionEnvelope'
 import type { NotificationPulseItem, PulseSource } from '../notificationPulse'
 import {
   clearOrcaActivities,
@@ -237,6 +254,8 @@ export interface UseIslandInteractionOptions {
   setQuickOcrClip: (payload: QuickImageOcrPayload | null) => void
   /** 是否显示收起态一键 OCR 浮钮。 */
   showQuickOcr: boolean
+  /** 是否显示收起态邮件验证码直拷条。 */
+  showQuickCode: boolean
   /** 是否正在查看 OCR 识字结果视图。 */
   ocrPanelOpen: boolean
   /** 顶栏 OCR 按钮是否有可回看缓存。 */
@@ -294,13 +313,14 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   const rtRef = useRef({
     volumeBusy: false,
     directJumpActive: false,
-    tabHoverTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     hoverTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     leaveTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     postDropCollapseTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     closeTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     pageSwitchTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     quickOcrTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+    fsm: createIslandInteractionFsmState(),
+    hoveringQuickAction: options.hoveringQuickAction,
     manualCollapseUntil: 0,
     closeCommitted: false,
     reenterAfterClose: false,
@@ -340,9 +360,73 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   }, [clearPostDropCollapseTimer])
 
   const cancelTabHover = useCallback((): void => {
-    clearTimeout(rtRef.current.tabHoverTimer)
-    rtRef.current.tabHoverTimer = undefined
+    // 展开态顶栏已切换为纯点击切页，保留空回调以兼容调用方。
   }, [])
+
+  const buildHoverGuardInput = useCallback(
+    (
+      o: UseIslandInteractionOptions,
+      nowMs: number,
+      overrides?: Partial<HoverOpenGuardInput>
+    ): HoverOpenGuardInput => ({
+      nowMs,
+      manualCollapseUntil: rtRef.current.manualCollapseUntil,
+      expanded: o.expanded,
+      hostExpanded: o.hostExpanded,
+      dropZoneMorphActive: o.dropZoneMorphActive,
+      receivingFiles: o.receivingFiles,
+      pressed: o.pressed,
+      contextMenuOpen: o.isContextMenuOpen(),
+      orcaQuickCardOpen: Boolean(o.isOrcaQuickCardOpen?.()),
+      hasLivingReceipt: Boolean(o.hasLivingReceipt?.()),
+      hoveringQuickAction: rtRef.current.hoveringQuickAction || o.hoveringQuickAction,
+      activePulseBanner: Boolean(o.activePulseBanner),
+      questionCapsulePrompt: Boolean(o.questionCapsulePrompt),
+      showQuickCode: Boolean(o.showQuickCode && o.quickMailCode),
+      showQuickOcr: Boolean(o.showQuickOcr && o.quickOcrClip),
+      ...overrides
+    }),
+    []
+  )
+
+  const recordPointer = useCallback((event?: { pointerType?: string | null }): void => {
+    if (!event) return
+    rtRef.current.fsm = recordPointerEvent(rtRef.current.fsm, event.pointerType, performance.now())
+  }, [])
+
+  const suppressHoverAfterQuickAction = useCallback((): void => {
+    cancelHover()
+    rtRef.current.fsm = activateQuickActionSuppression(rtRef.current.fsm)
+  }, [cancelHover])
+
+  const focusExpandedIsland = useCallback((): void => {
+    const rt = rtRef.current
+    void invokeHost('raise_island_topmost').catch(() => {})
+    rt.visibilityIntent = rt.visibilityIntent
+      .catch(() => {})
+      .then(async () => {
+        if (optRef.current.isDisposed()) return
+        await invokeHost('set_island_expanded', { expanded: true, focus: true })
+      })
+      .catch(error => {
+        pushToast(String(error), 'error')
+      })
+  }, [])
+
+  const promoteHoverLockIfNeeded = useCallback(
+    (ensureFocus = true): boolean => {
+      const rt = rtRef.current
+      const { nextState, promoted } = promoteHoverToClickLock(rt.fsm)
+      if (!promoted) return false
+      rt.fsm = nextState
+      rt.hoverExpanding = false
+      clearTimeout(rt.leaveTimer)
+      cancelHoverClose()
+      if (ensureFocus) focusExpandedIsland()
+      return true
+    },
+    [cancelHoverClose, focusExpandedIsland]
+  )
 
   const editing = useCallback((): boolean => {
     const o = optRef.current
@@ -375,10 +459,17 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     )
   }, [])
 
-  const expand = useCallback((value: boolean, focus = false): void => {
+  const expand = useCallback((
+    value: boolean,
+    focus = false,
+    source?: Exclude<IslandOpenSource, 'none'>
+  ): void => {
     const o = optRef.current
     const rt = rtRef.current
     if (value) {
+      const resolvedSource = source ?? (focus ? 'click' : 'hover')
+      rt.fsm = transitionOnExpand(rt.fsm, resolvedSource, performance.now())
+      if (resolvedSource !== 'hover') rt.hoverExpanding = false
       void invokeHost('raise_island_topmost').catch(() => {})
       const skipIntermediate =
         rt.directJumpActive ||
@@ -402,6 +493,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       rt.leftAfterExpand = false
       cancelHoverClose()
     } else {
+      rt.fsm = transitionOnCollapse(rt.fsm)
+      rt.hoverExpanding = false
       o.hideAppNameTip()
       o.clearDirectJumpHold()
       rt.directJumpActive = false
@@ -434,13 +527,16 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const o = optRef.current
     const rt = rtRef.current
     clearPostDropCollapseTimer()
-    if (!o.hostExpanded || o.hoverClosing || editing()) return
+    if (!o.hostExpanded || o.hoverClosing || editing() || !shouldAutoCollapseOnLeave(rt.fsm, o.pinned)) return
     o.setHoverClosing(true)
     rt.closeTimer = setTimeout(() => {
       const cur = optRef.current
       if (!cur.hoverClosing) return
-      if (cur.hovering || editing()) cancelHoverClose()
-      else expand(false)
+      if (cur.hovering || editing() || !shouldAutoCollapseOnLeave(rtRef.current.fsm, cur.pinned)) {
+        cancelHoverClose()
+      } else {
+        expand(false)
+      }
     }, o.collapseMs + 34)
   }, [cancelHoverClose, clearPostDropCollapseTimer, editing, expand])
 
@@ -477,43 +573,23 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     }, delayMs)
   }, [clearPostDropCollapseTimer, editing, startHoverClose])
 
-  const selectPage = useCallback(async (value: IslandPageKey): Promise<void> => {
+  const selectPage = useCallback(async (value: IslandPageKey, focus?: boolean): Promise<void> => {
     const o = optRef.current
     o.setMailSelected(false)
     o.setOrcaActivityOpen(false)
     closeOcrPanel()
-    await selectIslandPage(value, document.hasFocus())
+    await selectIslandPage(value, focus ?? document.hasFocus())
   }, [])
 
   const onTabClick = useCallback((target: IslandPageKey): void => {
     cancelTabHover()
-    void selectPage(target)
-  }, [cancelTabHover, selectPage])
+    promoteHoverLockIfNeeded(false)
+    void selectPage(target, true)
+  }, [cancelTabHover, promoteHoverLockIfNeeded, selectPage])
 
-  const onTabHoverEnter = useCallback((target: IslandPageKey): void => {
-    const o = optRef.current
-    const rt = rtRef.current
-    cancelTabHover()
-    if (!o.expanded || o.blockingApproval || o.viewingMail || o.viewingOrcaActivity || o.ocrPanelOpen) return
-    if (o.isAppDragActive() || o.isContextMenuOpen() || target === o.page) return
-    const delay = resolveTabSwitchDelay('hover', o.motionReduced)
-    rt.tabHoverTimer = setTimeout(() => {
-      rt.tabHoverTimer = undefined
-      const cur = optRef.current
-      if (
-        cur.expanded &&
-        !cur.blockingApproval &&
-        !cur.viewingMail &&
-        !cur.viewingOrcaActivity &&
-        !cur.ocrPanelOpen &&
-        !cur.isAppDragActive() &&
-        !cur.isContextMenuOpen() &&
-        cur.page !== target
-      ) {
-        void selectPage(target)
-      }
-    }, delay)
-  }, [cancelTabHover, selectPage])
+  const onTabHoverEnter = useCallback((_target: IslandPageKey): void => {
+    // 展开态顶栏已切换为纯点击切页，悬停不再触发自动切页。
+  }, [])
 
   const handleOcrToolbarClick = useCallback((): void => {
     const o = optRef.current
@@ -528,13 +604,18 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
   const focusOrcaFromBadge = useCallback(async (): Promise<void> => {
     const o = optRef.current
+    if (!o.expanded) {
+      suppressHoverAfterQuickAction()
+      rtRef.current.hoveringQuickAction = false
+      o.setHoveringQuickAction(false)
+    }
     o.clearPulse('orca')
     try {
       await invokeHost('focus_orca_window')
     } catch (error) {
       o.showFeedback('app-error', '切回 Orca 失败', String(error))
     }
-  }, [])
+  }, [suppressHoverAfterQuickAction])
 
   const openQuestionCard = useCallback((): void => {
     const o = optRef.current
@@ -552,7 +633,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       fromInlineCard: false,
       hoverClosing: o.hoverClosing
     })
-    expand(true, true)
+    expand(true, true, 'click')
   }, [expand, selectPage])
 
   const stopDismissSpring = useCallback((): void => {
@@ -670,7 +751,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       fromInlineCard: false,
       hoverClosing: o.hoverClosing
     })
-    expand(true, true)
+    expand(true, true, 'click')
   }, [expand, selectPage])
 
   const selectOrcaActivity = useCallback((id: string): void => {
@@ -740,13 +821,19 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   )
 
   const openWechat = useCallback(async (): Promise<void> => {
+    const o = optRef.current
+    if (!o.expanded) {
+      suppressHoverAfterQuickAction()
+      rtRef.current.hoveringQuickAction = false
+      o.setHoveringQuickAction(false)
+    }
     useHubStore.setState(prev => ({ ui: { ...prev.ui, wechatAttention: false } }))
     try {
       await invokeHost('open_existing_wechat')
     } catch (error) {
       pushToast(String(error), 'error')
     }
-  }, [])
+  }, [suppressHoverAfterQuickAction])
 
   const handlePulseAction = useCallback(
     async (item: NotificationPulseItem | null = optRef.current.notificationPulse): Promise<void> => {
@@ -769,7 +856,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
           fromInlineCard: false,
           hoverClosing: o.hoverClosing
         })
-        expand(true, true)
+        expand(true, true, 'click')
         return
       }
       if (item.action === 'open-wechat') {
@@ -784,7 +871,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
       rt.manualCollapseUntil = 0
       rt.directJumpActive = fromPulse
-      expand(true, true)
+      expand(true, true, 'click')
     },
     [expand, focusOrcaFromBadge, openOrcaActivityCard, openWechat]
   )
@@ -796,11 +883,14 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.setMailSelected(false)
     await selectPage('pack')
     rt.manualCollapseUntil = 0
-    if (!optRef.current.expanded) expand(true, true)
+    if (!optRef.current.expanded) expand(true, true, 'click')
   }, [expand, selectPage])
 
   const copyQuickMailCode = useCallback(async (): Promise<void> => {
     const o = optRef.current
+    suppressHoverAfterQuickAction()
+    rtRef.current.hoveringQuickAction = false
+    o.setHoveringQuickAction(false)
     const item = o.quickMailCode
     if (!item?.code || o.copyingQuickCode) return
     o.setCopyingQuickCode(true)
@@ -824,10 +914,13 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     } finally {
       optRef.current.setCopyingQuickCode(false)
     }
-  }, [])
+  }, [suppressHoverAfterQuickAction])
 
   const dismissQuickMailCode = useCallback(async (): Promise<void> => {
     const o = optRef.current
+    suppressHoverAfterQuickAction()
+    rtRef.current.hoveringQuickAction = false
+    o.setHoveringQuickAction(false)
     const item = o.quickMailCode
     if (!item) return
     if (item.id.startsWith('preview-mail-code-')) {
@@ -841,31 +934,41 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     } catch {
       // 忽略静默忽略失败
     }
-  }, [])
+  }, [suppressHoverAfterQuickAction])
 
   const acknowledgeOrdinaryMail = useCallback(async (): Promise<void> => {
-    const items = optRef.current.ordinaryNewMail
+    const o = optRef.current
+    suppressHoverAfterQuickAction()
+    rtRef.current.hoveringQuickAction = false
+    o.setHoveringQuickAction(false)
+    const items = o.ordinaryNewMail
     if (!items.length) return
-    const merged = new Set(optRef.current.seenMail)
+    const merged = new Set(o.seenMail)
     for (const item of items) merged.add(item.id)
-    optRef.current.setSeenMail(Array.from(merged))
+    o.setSeenMail(Array.from(merged))
     await Promise.allSettled(
       items.map((item) => invokeHost('mail_action', { id: item.id, action: 'dismiss' }))
     )
-  }, [])
+  }, [suppressHoverAfterQuickAction])
 
   const clearQuickOcr = useCallback((): void => {
     clearTimeout(rtRef.current.quickOcrTimer)
     rtRef.current.quickOcrTimer = undefined
     optRef.current.setQuickOcrClip(null)
+    rtRef.current.hoveringQuickAction = false
     optRef.current.setHoveringQuickAction(false)
   }, [])
+
+  const dismissQuickOcr = useCallback((): void => {
+    suppressHoverAfterQuickAction()
+    clearQuickOcr()
+  }, [clearQuickOcr, suppressHoverAfterQuickAction])
 
   const scheduleQuickOcrExpire = useCallback((delayMs = 15000): void => {
     clearTimeout(rtRef.current.quickOcrTimer)
     rtRef.current.quickOcrTimer = setTimeout(() => {
       const cur = optRef.current
-      if (cur.hoveringQuickAction || cur.hovering) {
+      if (rtRef.current.hoveringQuickAction || cur.hoveringQuickAction || cur.hovering) {
         scheduleQuickOcrExpire(4000)
         return
       }
@@ -876,10 +979,11 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   const showQuickImageOcr = useCallback((payload: QuickImageOcrPayload): void => {
     const o = optRef.current
     if (!payload?.clipId || o.tucked || o.blockingApproval) return
+    cancelHover()
     o.clearFeedback()
     o.setQuickOcrClip(payload)
     scheduleQuickOcrExpire(15000)
-  }, [scheduleQuickOcrExpire])
+  }, [cancelHover, scheduleQuickOcrExpire])
 
   const triggerQuickImageOcr = useCallback(async (): Promise<void> => {
     const target = optRef.current.quickOcrClip
@@ -887,12 +991,13 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (!target?.clipId) return
     optRef.current.setMailSelected(false)
     rtRef.current.manualCollapseUntil = 0
-    expand(true, true)
+    expand(true, true, 'click')
     await runClipboardOcr(target.clipId)
   }, [clearQuickOcr, expand])
 
   const triggerQuickImagePin = useCallback(async (): Promise<void> => {
     const target = optRef.current.quickOcrClip
+    suppressHoverAfterQuickAction()
     clearQuickOcr()
     if (!target?.clipId) return
     try {
@@ -900,7 +1005,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     } catch (error) {
       optRef.current.showFeedback('app-error', '贴图失败', String(error))
     }
-  }, [clearQuickOcr])
+  }, [clearQuickOcr, suppressHoverAfterQuickAction])
 
   const adjustCapsuleVolume = useCallback(async (deltaY: number): Promise<void> => {
     const rt = rtRef.current
@@ -934,6 +1039,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const o = optRef.current
     const rt = rtRef.current
     o.setHovering(false)
+    rt.hoveringQuickAction = false
     o.setHoveringQuickAction(false)
     rt.reenterAfterClose = false
     rt.manualCollapseUntil = 0
@@ -949,7 +1055,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       if (!cur.hovering && cur.isOrcaQuickCardOpen?.()) {
         cur.closeOrcaQuickCard?.()
       }
-      if (cur.hovering || editing()) return
+      if (cur.hovering || editing() || !shouldAutoCollapseOnLeave(rtRef.current.fsm, cur.pinned)) return
       startHoverClose()
     }, leaveMs)
   }, [cancelHover, clearPostDropCollapseTimer, editing, startHoverClose])
@@ -1101,29 +1207,32 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       void handlePulseAction(o.activePulseBanner)
       return
     }
-    if (o.expanded) {
-      collapseNow(true)
-    } else {
-      clearQuickOcr()
-      rt.manualCollapseUntil = 0
-      expand(true, true)
+    const decision = decideCapsuleActivate(rt.fsm, {
+      expanded: o.expanded,
+      nowMs: performance.now()
+    })
+    if (decision.action === 'promote-lock') {
+      rt.fsm = decision.nextState
+      rt.hoverExpanding = false
+      clearTimeout(rt.leaveTimer)
+      cancelHoverClose()
+      if (decision.focusWindow) focusExpandedIsland()
+      return
     }
-  }, [clearQuickOcr, collapseNow, expand, handlePulseAction, openQuestionCard])
+    if (decision.action === 'collapse') {
+      collapseNow(true)
+      return
+    }
+    clearQuickOcr()
+    rt.manualCollapseUntil = 0
+    expand(true, true, 'click')
+  }, [cancelHoverClose, clearQuickOcr, collapseNow, expand, focusExpandedIsland, handlePulseAction, openQuestionCard])
 
   const scheduleHoverOpen = useCallback((): void => {
     const o = optRef.current
     const rt = rtRef.current
     const hub = useHubStore.getState()
-    if (
-      o.dropZoneMorphActive ||
-      o.receivingFiles ||
-      o.isOrcaQuickCardOpen?.() ||
-      o.hasLivingReceipt?.() ||
-      o.hoveringQuickAction ||
-      o.activePulseBanner ||
-      o.questionCapsulePrompt ||
-      performance.now() < rt.manualCollapseUntil
-    ) {
+    if (!canScheduleHoverOpen(rt.fsm, buildHoverGuardInput(o, performance.now()))) {
       return
     }
     if (
@@ -1140,9 +1249,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     }
     const delayMs = o.tucked
       ? Math.max(hub.ui.islandHoverMs, 420)
-      : o.showQuickOcr
-        ? Math.max(hub.ui.islandHoverMs, 900)
-        : hub.ui.islandHoverMs
+      : hub.ui.islandHoverMs
     rt.hoverTimer = setTimeout(() => {
       rt.hoverTimer = undefined
       const cur = optRef.current
@@ -1164,31 +1271,57 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       ) {
         return
       }
-      if (
-        !cur.dropZoneMorphActive &&
-        !cur.receivingFiles &&
-        !cur.pressed &&
-        !cur.isContextMenuOpen() &&
-        !cur.isOrcaQuickCardOpen?.() &&
-        !cur.hasLivingReceipt?.() &&
-        !cur.hoveringQuickAction &&
-        !cur.activePulseBanner &&
-        !cur.questionCapsulePrompt &&
-        performance.now() >= rt.manualCollapseUntil
-      ) {
+      if (canScheduleHoverOpen(rtRef.current.fsm, buildHoverGuardInput(cur, performance.now()))) {
         rt.hoverExpanding = true
-        expand(true)
+        expand(true, false, 'hover')
       }
     }, delayMs)
-  }, [expand])
+  }, [buildHoverGuardInput, expand])
+
+  const onQuickActionHoverEnter = useCallback((event?: { pointerType?: string | null }): void => {
+    recordPointer(event)
+    if (shouldIgnoreHoverPointer(rtRef.current.fsm, event?.pointerType, performance.now())) return
+    rtRef.current.hoveringQuickAction = true
+    optRef.current.setHoveringQuickAction(true)
+    cancelHover()
+  }, [cancelHover, recordPointer])
+
+  const onQuickActionHoverLeave = useCallback((event?: { pointerType?: string | null }): void => {
+    recordPointer(event)
+    if (shouldIgnoreHoverPointer(rtRef.current.fsm, event?.pointerType, performance.now())) return
+    const o = optRef.current
+    rtRef.current.hoveringQuickAction = false
+    o.setHoveringQuickAction(false)
+    if (
+      o.hovering &&
+      !o.expanded &&
+      !o.hostExpanded &&
+      canScheduleHoverOpen(
+        rtRef.current.fsm,
+        buildHoverGuardInput(o, performance.now(), { hoveringQuickAction: false })
+      )
+    ) {
+      scheduleHoverOpen()
+    }
+  }, [buildHoverGuardInput, recordPointer, scheduleHoverOpen])
+
+  const onPointerEnter = useCallback((event: PointerEvent): void => {
+    recordPointer(event)
+  }, [recordPointer])
+
+  const onPointerLeave = useCallback((event: PointerEvent): void => {
+    recordPointer(event)
+  }, [recordPointer])
 
   const trackPointerSpeed = useCallback((event: PointerEvent): void => {
     const o = optRef.current
     const rt = rtRef.current
+    recordPointer(event)
     if (o.windowDragging && !(event.buttons & 1)) {
       o.setWindowDragging(false)
       o.setPressed(false)
     }
+    if (shouldIgnoreHoverPointer(rt.fsm, event.pointerType, performance.now())) return
     const vpRect = o.viewportRef.current?.getBoundingClientRect()
     if (vpRect) {
       o.dodge.lastDomPointerRef.current = { x: event.clientX - vpRect.left, y: event.clientY - vpRect.top }
@@ -1202,20 +1335,19 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       if (
         velocity > threshold &&
         o.hovering &&
-        !o.hostExpanded &&
-        !o.isOrcaQuickCardOpen?.() &&
-        !o.hoveringQuickAction
+        canScheduleHoverOpen(rt.fsm, buildHoverGuardInput(o, now))
       ) {
         cancelHover()
         scheduleHoverOpen()
       }
     }
     rt.lastPointerSample = { x: event.clientX, y: event.clientY, ts: now }
-  }, [cancelHover, scheduleHoverOpen])
+  }, [buildHoverGuardInput, cancelHover, recordPointer, scheduleHoverOpen])
 
   const enter = useCallback((event?: MouseEvent): void => {
     const o = optRef.current
     const rt = rtRef.current
+    if (shouldIgnoreHoverPointer(rt.fsm, undefined, performance.now())) return
     const avoidOff = !useHubStore.getState().ui.islandAppearance.avoidFullscreen
     if (avoidOff && !o.expanded && !o.tucked) {
       if (o.dodge.dodgeState.mode === 'slide-away' || o.dodge.dodgeState.mode === 'passthrough') {
@@ -1251,31 +1383,23 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       return
     }
     if (o.hoverClosing) cancelHoverClose()
-    if (
-      !o.hostExpanded &&
-      !o.dropZoneMorphActive &&
-      !o.receivingFiles &&
-      !o.isContextMenuOpen() &&
-      !o.isOrcaQuickCardOpen?.() &&
-      !o.hasLivingReceipt?.() &&
-      !o.hoveringQuickAction &&
-      !o.activePulseBanner &&
-      !o.questionCapsulePrompt
-    ) {
+    if (canScheduleHoverOpen(rt.fsm, buildHoverGuardInput(o, performance.now()))) {
       scheduleHoverOpen()
     }
-  }, [cancelHover, cancelHoverClose, clearPostDropCollapseTimer, scheduleHoverOpen])
+  }, [buildHoverGuardInput, cancelHover, cancelHoverClose, clearPostDropCollapseTimer, scheduleHoverOpen])
 
-  const onMouseLeave = useCallback((): void => {
+  const onMouseLeave = useCallback((_event?: MouseEvent): void => {
     const o = optRef.current
     const rt = rtRef.current
+    if (shouldIgnoreHoverPointer(rt.fsm, undefined, performance.now())) return
+    rt.fsm = transitionOnMouseLeave(rt.fsm)
     o.dodge.lastDomPointerRef.current = null
     o.dodge.lastDomApproachRef.current = 'none'
     o.pausePulseCountdown(false)
     cancelTabHover()
     if (o.hostExpanded || rt.hoverExpanding) rt.leftAfterExpand = true
     const geom = o.getGeometry()
-    if (rt.hoverExpanding && (!o.hostExpanded || geom.expandStaging)) {
+    if (rt.fsm.openSource === 'hover' && rt.hoverExpanding && (!o.hostExpanded || geom.expandStaging)) {
       rt.hoverExpanding = false
       o.setHovering(false)
       cancelHover()
@@ -1659,6 +1783,16 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   }, [options.blockingApproval?.id, cancelHover, cancelHoverClose])
 
   useEffect(() => {
+    rtRef.current.hoveringQuickAction = options.hoveringQuickAction
+  }, [options.hoveringQuickAction])
+
+  useEffect(() => {
+    if ((options.showQuickCode && options.quickMailCode) || (options.showQuickOcr && options.quickOcrClip)) {
+      cancelHover()
+    }
+  }, [options.showQuickCode, options.quickMailCode, options.showQuickOcr, options.quickOcrClip, cancelHover])
+
+  useEffect(() => {
     const prev = rtRef.current.prevHostExpanded
     rtRef.current.prevHostExpanded = options.hostExpanded
     if (prev === options.hostExpanded) return
@@ -1666,6 +1800,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const o = optRef.current
     const rt = rtRef.current
     const value = options.hostExpanded
+    rt.fsm = transitionOnHostExpandedChange(rt.fsm, value)
 
     if (value) {
       o.setDropZoneProximityActive?.(false)
@@ -1677,7 +1812,14 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     // 以真实 DOM :hover 为准兜底：若鼠标移出事件丢失导致 React hovering 状态残留，不能把已收起的灵动岛重新拉起。
     const domHover = Boolean(o.elementRef.current?.matches(':hover'))
     if (!value && !domHover && o.hovering) o.setHovering(false)
-    const shouldReopen = !value && (o.hovering || rt.reenterAfterClose) && !o.hoveringQuickAction && domHover
+    const shouldReopen =
+      !value &&
+      rt.reenterAfterClose &&
+      domHover &&
+      canScheduleHoverOpen(
+        rt.fsm,
+        buildHoverGuardInput(o, performance.now(), { expanded: false, hostExpanded: false })
+      )
     o.clearDirectJumpHold()
     rt.closeCommitted = false
     rt.reenterAfterClose = false
@@ -1685,7 +1827,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
     if (value) {
       void invokeHost('ensure_bar_drop_target').catch(() => {})
-      if (rt.hoverExpanding && !o.hovering) {
+      if (rt.fsm.openSource === 'hover' && rt.hoverExpanding && !o.hovering) {
         rt.hoverExpanding = false
         o.getGeometry().cancelExpandStaging()
         expand(false)
@@ -1714,9 +1856,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.setPressed(false)
     if (shouldReopen) {
       rt.hoverExpanding = true
-      expand(true)
+      expand(true, false, 'hover')
     }
-  }, [options.hostExpanded, cancelHover, cancelHoverClose, clearDismissVisual, expand])
+  }, [options.hostExpanded, buildHoverGuardInput, cancelHover, cancelHoverClose, clearDismissVisual, expand])
 
   useEffect(() => {
     const prevPage = rtRef.current.prevPage
@@ -1932,7 +2074,15 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       })
       .catch(() => {})
 
+    const handleNonMousePointerCapture = (event: PointerEvent) => {
+      if (isNonMousePointerType(event.pointerType)) {
+        rtRef.current.fsm = recordPointerEvent(rtRef.current.fsm, event.pointerType, performance.now())
+      }
+    }
+
     window.addEventListener('hub:themed-select-closed', handleThemedSelectClosed)
+    window.addEventListener('pointerdown', handleNonMousePointerCapture, true)
+    window.addEventListener('pointerup', handleNonMousePointerCapture, true)
     window.addEventListener('pointerup', handlePointerUp)
     window.addEventListener('pointercancel', handlePointerUp)
 
@@ -1956,6 +2106,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       clearTimeout(rt.closeTimer)
       clearTimeout(rt.pageSwitchTimer)
       window.removeEventListener('hub:themed-select-closed', handleThemedSelectClosed)
+      window.removeEventListener('pointerdown', handleNonMousePointerCapture, true)
+      window.removeEventListener('pointerup', handleNonMousePointerCapture, true)
       window.removeEventListener('pointerup', handlePointerUp)
       window.removeEventListener('pointercancel', handlePointerUp)
     }
@@ -1988,7 +2140,20 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       set directJumpActive(value: boolean) {
         rtRef.current.directJumpActive = value
       },
+      get openSource(): IslandOpenSource {
+        return rtRef.current.fsm.openSource
+      },
+      get suppressHoverUntilLeave(): boolean {
+        return rtRef.current.fsm.suppressHoverUntilLeave
+      },
       hasHoverTimer: () => rtRef.current.hoverTimer !== undefined,
+      recordPointer,
+      onPointerEnter,
+      onPointerLeave,
+      onQuickActionHoverEnter,
+      onQuickActionHoverLeave,
+      suppressHoverAfterQuickAction,
+      promoteHoverLockIfNeeded,
       cancelTabHover,
       onTabClick,
       onTabHoverEnter,
@@ -2008,6 +2173,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       dismissQuickMailCode,
       acknowledgeOrdinaryMail,
       clearQuickOcr,
+      dismissQuickOcr,
       scheduleQuickOcrExpire,
       triggerQuickImageOcr,
       triggerQuickImagePin,
@@ -2052,6 +2218,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       collapseNow,
       copyQuickMailCode,
       dismissQuickMailCode,
+      dismissQuickOcr,
       acknowledgeOrdinaryMail,
       editing,
       endDismissDrag,
@@ -2071,6 +2238,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       moveDismissDrag,
       onDismissClick,
       onMouseLeave,
+      onPointerEnter,
+      onPointerLeave,
+      onQuickActionHoverEnter,
+      onQuickActionHoverLeave,
       onTabClick,
       onTabHoverEnter,
       openOrcaActivityCard,
@@ -2078,12 +2249,15 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       openQuestionCard,
       openSeparateTranslation,
       openWechat,
+      promoteHoverLockIfNeeded,
+      recordPointer,
       resetDismissStateAfterMotion,
       scheduleHoverOpen,
       scheduleQuickOcrExpire,
       scrollWheel,
       selectOrcaActivity,
       selectPage,
+      suppressHoverAfterQuickAction,
       trackPointerSpeed,
       triggerQuickImageOcr,
       triggerQuickImagePin
