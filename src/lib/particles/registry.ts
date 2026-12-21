@@ -1,14 +1,21 @@
 /**
- * 微粒动效分类注册表与轻量事件总线。
+ * 纳米微晶微粒动效分类注册表与轻量事件总线。
  *
- * 后续新增任意动效（如番茄钟结束、下载完成、截图入舱），只需：
- * 1. 在 `effects/<category>/` 下实现 `ParticleEffectDefinition`；
- * 2. 在此处 `ISLAND_EFFECT_REGISTRY` 中注册；
- * 3. 在业务处调用 `triggerIslandParticle(id, payload)` 即可。
+ * 完整覆盖六大统一场景与旧 ID 兼容：
+ * - 场景 1：`shell.morph`（展开/收起纳米延展与退甲）
+ * - 场景 2：`nav.tabSweep`（顶栏 9 分类微晶扫掠重组）
+ * - 场景 3：`intake.dropGravity`（文件拖放纳米捕获舱与坍缩封口）
+ * - 场景 4：`receipt.inPlaceWipe` + 兼容 `intake.copySuction` / `notify.codeFocus` / `flow.volumeTrail` / `flow.edgeSweep`
+ * - 场景 5：`notify.edgeLock` + 兼容 `notify.notifyRipple`
+ * - 场景 6：`agent.orbitStream`（智能体后台轨道充能流与完成封光）
  */
+import { shellMorphEffect } from './effects/lifecycle/shellMorph'
+import { navTabSweepEffect } from './effects/nav/tabSweep'
+import { receiptInPlaceWipeEffect } from './effects/flow/inPlaceWipe'
+import { agentOrbitStreamEffect } from './effects/flow/agentOrbit'
 import { copySuctionEffect } from './effects/intake/copySuction'
 import { dropGravityEffect } from './effects/intake/dropGravity'
-import { notifyRippleEffect } from './effects/notify/notifyRipple'
+import { notifyEdgeLockEffect, notifyRippleEffect } from './effects/notify/notifyRipple'
 import { codeFocusEffect } from './effects/notify/codeFocus'
 import { volumeTrailEffect } from './effects/flow/volumeTrail'
 import { edgeSweepEffect } from './effects/flow/edgeSweep'
@@ -26,6 +33,11 @@ type RegistryMap = {
 }
 
 export const ISLAND_EFFECT_REGISTRY: RegistryMap = {
+  'shell.morph': shellMorphEffect,
+  'nav.tabSweep': navTabSweepEffect,
+  'receipt.inPlaceWipe': receiptInPlaceWipeEffect,
+  'notify.edgeLock': notifyEdgeLockEffect,
+  'agent.orbitStream': agentOrbitStreamEffect,
   'intake.copySuction': copySuctionEffect,
   'intake.dropGravity': dropGravityEffect,
   'notify.notifyRipple': notifyRippleEffect,

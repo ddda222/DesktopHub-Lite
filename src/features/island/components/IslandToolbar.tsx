@@ -490,6 +490,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               return (
                 <PressButton
                   key={section.value}
+                  data-page={section.value}
                   pressPose={actionTapPose}
                   type="button"
                   className={`d-item relative z-[1] inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1.5 text-xs font-medium transition-colors hover:text-ink ${selectedClass}`}

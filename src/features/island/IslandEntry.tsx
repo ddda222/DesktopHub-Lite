@@ -403,6 +403,7 @@ export default function IslandEntry() {
     [orcaActivities]
   )
   const sysNotifUnread = useNotificationsStore((s) => s.unread)
+  const sysNotifToastSeq = useNotificationsStore((s) => s.toastSeq)
   const agentFeedItems = useAgentFeedStore((s) => s.items)
   const unreadAgentFeedCount = useMemo(
     () => countUnreadAgentFeed(agentFeedItems),
@@ -1311,6 +1312,7 @@ export default function IslandEntry() {
   const startupCoalesceCheckedRef = useRef(false)
   const coalesceCancelRef = useRef<(() => void) | null>(null)
   const coalesceStartTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [coalesceActive, setCoalesceActive] = useState(false)
   const coalesceDepsRef = useRef({
     expanded,
     tucked,
@@ -1446,6 +1448,7 @@ export default function IslandEntry() {
       const restoreDomAndEnvelope = () => {
         if (cleaned) return
         cleaned = true
+        setCoalesceActive(false)
         if (coalesceCancelRef.current === cancelRun) {
           coalesceCancelRef.current = null
         }
@@ -1475,6 +1478,7 @@ export default function IslandEntry() {
         restoreDomAndEnvelope()
       }
       coalesceCancelRef.current = cancelRun
+      setCoalesceActive(true)
 
       // 4. 一次性写入舞台尺寸、提交单次 HRGN 扩窗 IPC 与穿透标记
       viewportEl.style.width = `${stageW}px`
@@ -1793,7 +1797,7 @@ export default function IslandEntry() {
           curPulse.clearPulse()
           const sample =
             seq % 2 === 1
-              ? '#38bdf8 · 极简石墨与微粒吸色预览'
+              ? '#dfe2e8 · 钛银微晶吸色预览'
               : 'DesktopHub Lite 收起态预览文案已复制'
           curLiving.triggerCopyReceipt(sample)
           return
@@ -2108,7 +2112,11 @@ export default function IslandEntry() {
                 height={effectiveVisibleHeight}
                 cornerRadius={cornerRadius}
                 customPath={isNotch ? effectiveTopOrbitPath : ''}
-                active={capsule.orbitActive && !dropZoneMorphActive}
+                active={
+                  capsule.orbitActive &&
+                  !dropZoneMorphActive &&
+                  !(islandAppearance.particleEffects !== false && capsule.orcaStatus.phase !== 'idle')
+                }
                 tone={capsule.orbitTone}
                 speed={capsule.orbitSpeed}
                 reduced={motionReduced}
@@ -2191,7 +2199,11 @@ export default function IslandEntry() {
                   height={effectiveTopShellHeight}
                   cornerRadius={cornerRadius}
                   customPath={effectiveTopOrbitPath}
-                  active={capsule.orbitActive && !dropZoneMorphActive}
+                  active={
+                    capsule.orbitActive &&
+                    !dropZoneMorphActive &&
+                    !(islandAppearance.particleEffects !== false && capsule.orcaStatus.phase !== 'idle')
+                  }
                   tone={capsule.orbitTone}
                   speed={capsule.orbitSpeed}
                   reduced={motionReduced}
@@ -2259,6 +2271,7 @@ export default function IslandEntry() {
               showInlineWechatAttention={showInlineWechatAttention}
               showInlineMailAttention={showInlineMailAttention}
               ordinaryMailTooltip={ordinaryMailTooltip}
+              suppressReceiptSheen={islandAppearance.particleEffects !== false && !motionReduced}
               pillTransition={layout.pillTransition}
               actionTapPose={layout.actionTapPose}
               bindCapsuleTextEl={(el) => {
@@ -2310,22 +2323,6 @@ export default function IslandEntry() {
               motionReduced={motionReduced}
             />
 
-            <IslandParticleLayer
-              enabled={!expanded && revealed && islandAppearance.particleEffects !== false && !motionReduced}
-              width={topShellWidth}
-              height={isSplit ? effectiveTopShellHeight : effectiveVisibleHeight}
-              cornerRadius={cornerRadius}
-              livingReceipt={livingReceipt}
-              activePulseBanner={pulse.activePulseBanner}
-              showQuickCode={capsule.showQuickCode}
-              copyingQuickCode={copyingQuickCode}
-              dropZoneMorphActive={dropZoneMorphActive}
-              receivingFiles={receivingFiles || dropZoneOleActive}
-              dropZoneRect={dropZoneParticleRect}
-              volumeFillPercent={livingMotion.volFill}
-              volumeDragging={livingMotion.volumeDragging}
-              audioMuted={livingMotion.audioMuted}
-            />
 
             {/* 展开态顶部原生胶囊回执药丸 */}
             <GsapPresence
@@ -2719,6 +2716,118 @@ export default function IslandEntry() {
               </button>
             )}
           </div>
+
+          {(() => {
+            const particlePanelW = isSplit
+              ? Math.max(topShellWidth, expanded ? layout.splitCardWidth : 0)
+              : topShellWidth
+            const particlePanelH = isSplit
+              ? dropZoneMorphActive
+                ? effectiveTopShellHeight
+                : layout.totalVisibleHeight
+              : effectiveVisibleHeight
+            const topShellX = isSplit
+              ? notchAnchor === 'left'
+                ? 0
+                : notchAnchor === 'right'
+                  ? Math.max(0, particlePanelW - topShellWidth)
+                  : Math.round((particlePanelW - topShellWidth) * 0.5)
+              : 0
+            const cardShellX = isSplit
+              ? notchAnchor === 'left'
+                ? 0
+                : notchAnchor === 'right'
+                  ? Math.max(0, particlePanelW - layout.splitCardWidth)
+                  : Math.round((particlePanelW - layout.splitCardWidth) * 0.5)
+              : 0
+            const topShellRect = {
+              left: topShellX,
+              top: 0,
+              width: topShellWidth,
+              height: effectiveTopShellHeight
+            }
+            const cardShellRect =
+              isSplit && expanded
+                ? {
+                    left: cardShellX,
+                    top: effectiveTopShellHeight + 8,
+                    width: layout.splitCardWidth,
+                    height: layout.splitCardHeight
+                  }
+                : undefined
+            const safePadLeft =
+              topShellX +
+              (layout.isFloating
+                ? Math.round(12 * layout.scale)
+                : Math.round(topEarMetrics.earLeft + 14 * layout.scale))
+            const safePadRight =
+              layout.isFloating
+                ? Math.round(12 * layout.scale)
+                : Math.round(topEarMetrics.earRight + 14 * layout.scale)
+            const alignedDropRect =
+              dropZoneParticleRect && isSplit
+                ? {
+                    ...dropZoneParticleRect,
+                    left: topShellX + dropZoneParticleRect.left
+                  }
+                : dropZoneParticleRect
+            return (
+              <IslandParticleLayer
+                enabled={revealed && !tucked && islandAppearance.particleEffects !== false && !motionReduced}
+                reducedMotion={motionReduced}
+                windowVisible={barWindowVisible}
+                coalesceActive={coalesceActive}
+                theme={edgeProgress.resolvedTheme}
+                shape={islandShape}
+                anchor={notchAnchor}
+                expanded={expanded}
+                tucked={tucked}
+                directJump={directJumpHold}
+                width={particlePanelW}
+                height={particlePanelH}
+                topShellHeight={effectiveTopShellHeight}
+                topShellRect={topShellRect}
+                cardShellRect={cardShellRect}
+                cornerRadius={cornerRadius}
+                safeRect={{
+                  left: safePadLeft,
+                  top: 0,
+                  width: Math.max(
+                    24,
+                    topShellWidth - (safePadLeft - topShellX) - safePadRight
+                  ),
+                  height: Math.max(18, effectiveTopShellHeight)
+                }}
+                activePage={page}
+                paneDir={paneDir}
+                auxiliaryViewActive={viewingMail || viewingOrcaActivity || ocrPanelOpen}
+                pageSwitchDurationMs={layout.pageSwitchDuration()}
+                getChromeEl={() => chromeRef.current}
+                getPaneEl={() => ordinaryPaneElRef.current}
+                getPanelEl={() => panelRef.current}
+                getTopShellEl={() => topShellElRef.current}
+                getCardShellEl={() => cardShellElRef.current}
+                livingReceipt={livingReceipt}
+                showQuickOcr={capsule.showQuickOcr}
+                showQuickCode={capsule.showQuickCode}
+                copyingQuickCode={copyingQuickCode}
+                dropZoneMorphActive={dropZoneMorphActive}
+                receivingFiles={receivingFiles || dropZoneOleActive}
+                dropZoneRect={alignedDropRect}
+                dropZoneFrameRadius={dropZoneFrameRadius}
+                volumeFillPercent={livingMotion.volFill}
+                volumeDragging={livingMotion.volumeDragging}
+                audioMuted={livingMotion.audioMuted}
+                activePulseBanner={pulse.activePulseBanner}
+                showInlineMailAttention={showInlineMailAttention}
+                ordinaryMailCount={ordinaryNewMail.length}
+                showInlineWechatAttention={showInlineWechatAttention}
+                sysNotifToastSeq={enableSystemNotifications !== false ? sysNotifToastSeq : 0}
+                pendingPromptCount={pendingPromptCount}
+                orcaPhase={capsule.orcaStatus.phase}
+              />
+            )
+          })()}
 
           <IslandContextMenu
             expanded={expanded}

@@ -14,7 +14,7 @@ const BRAND_COLORS: Record<ParticleColorSlot, string> = {
   warning: '#fbbf24',
   danger: '#f87171',
   wechat: '#22c55e',
-  mail: '#38bdf8',
+  mail: '#dfe2e8',
   orca: '#f59e0b',
   neutral: '#e2e8f0',
 }
@@ -68,15 +68,15 @@ function readCssVar(name: string): string {
   }
 }
 
-/** 将 `#RGB` / `#RRGGBB` / `rgb(...)` 颜色转为带透明度的 `rgba(...)`。 */
+/** 将 `#RGB` / `#RRGGBB` / `rgb(...)` 颜色转为带透明度的 `rgba(...)`（兜底中性钛银）。 */
 export function colorWithAlpha(color: string, alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha))
   const trimmed = color.trim()
   if (trimmed.startsWith('#')) {
     const hex = trimmed.slice(1)
-    let r = 96
-    let g = 165
-    let b = 250
+    let r = 223
+    let g = 226
+    let b = 232
     if (hex.length === 3) {
       r = parseInt(hex[0] + hex[0], 16)
       g = parseInt(hex[1] + hex[1], 16)
@@ -86,13 +86,16 @@ export function colorWithAlpha(color: string, alpha: number): string {
       g = parseInt(hex.slice(2, 4), 16)
       b = parseInt(hex.slice(4, 6), 16)
     }
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
+      return `rgba(223, 226, 232, ${clamped.toFixed(3)})`
+    }
     return `rgba(${r}, ${g}, ${b}, ${clamped.toFixed(3)})`
   }
   const rgbMatch = trimmed.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/)
   if (rgbMatch) {
     return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${clamped.toFixed(3)})`
   }
-  return `rgba(148, 197, 255, ${clamped.toFixed(3)})`
+  return `rgba(223, 226, 232, ${clamped.toFixed(3)})`
 }
 
 /**

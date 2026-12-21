@@ -6,9 +6,9 @@
 .orbit-overlay.tone-success { --orbit-c1: var(--success); --orbit-c2: color-mix(in srgb, var(--success) 72%, #fff); }
 .orbit-overlay.tone-warning { --orbit-c1: var(--warning); --orbit-c2: color-mix(in srgb, var(--warning) 72%, #fff); }
 .orbit-overlay.tone-error { --orbit-c1: var(--danger); --orbit-c2: color-mix(in srgb, var(--danger) 72%, #fff); }
-.orbit-rail { stroke: color-mix(in srgb, var(--orbit-c1) 24%, transparent); stroke-width: 1.25px; }
-.orbit-glint.is-primary { background: linear-gradient(90deg, transparent, var(--orbit-c1), #fff); box-shadow: 0 0 10px var(--orbit-c1); }
-.orbit-glint.is-secondary { background: linear-gradient(90deg, transparent, var(--orbit-c2), #fff); box-shadow: 0 0 7px var(--orbit-c2); }
+.orbit-rail { stroke: color-mix(in srgb, var(--orbit-c1) 18%, transparent); stroke-width: 1.1px; }
+.orbit-glint.is-primary { background: linear-gradient(90deg, transparent, var(--orbit-c1), #fffdf7); box-shadow: 0 0 4px rgba(223, 226, 232, 0.34); }
+.orbit-glint.is-secondary { background: linear-gradient(90deg, transparent, var(--orbit-c2), #e6e7ec); box-shadow: 0 0 3px rgba(158, 163, 176, 0.24); }
 
 .liquid-skin .skin { fill: var(--glass-outer-bg, rgba(255, 255, 255, 0.54)); stroke: var(--island-rim, var(--island-outline)); stroke-width: 1px; }
 .liquid-skin.contour-floating.variant-standard .skin { fill: transparent; stroke: none; }
@@ -36,7 +36,7 @@
   stroke-width: 1px;
 }
 .liquid-skin .breath-rim {
-  fill: none; stroke: var(--accent, #2563eb); stroke-width: 1.35px;
+  fill: none; stroke: var(--accent, #dfe2e8); stroke-width: 1.35px;
   stroke-linecap: round; stroke-linejoin: round; pointer-events: none; opacity: 0;
 }
 .liquid-skin .breath-rim.is-question { stroke: var(--warning, #d97706); }
