@@ -90,7 +90,12 @@ export function GlassSearch({
           optics={SEARCH_GLASS_OPTICS}
         />
       )}
-      <span className="relative z-[1] inline-flex flex-none items-center text-ink-3" aria-hidden="true">
+      <span
+        className={`relative z-[1] inline-flex flex-none items-center transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] ${
+          focused ? 'text-ink-2' : 'text-ink-3'
+        }`}
+        aria-hidden="true"
+      >
         <Icon name="search" size={13} />
       </span>
       <input
@@ -105,20 +110,31 @@ export function GlassSearch({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onKeyDown}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && hasValue) {
+            e.preventDefault()
+            e.stopPropagation()
+            e.nativeEvent.stopImmediatePropagation()
+            onChange('')
+            return
+          }
+          onKeyDown?.(e)
+        }}
       />
-      {hasValue && (
-        <button
-          data-glass-drop=""
-          className="app-search-clear relative z-[1] inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink-3 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:scale-[0.97] before:content-[''] before:absolute before:-inset-1"
-          type="button"
-          aria-label={clearAriaLabel}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onChange('')}
-        >
-          <Icon name="close" size={12} />
-        </button>
-      )}
+      <button
+        data-glass-drop=""
+        className={`app-search-clear relative z-[1] inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink-3 transition-[opacity,transform,background-color,color] duration-[140ms] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:scale-[0.97] before:content-[''] before:absolute before:-inset-1 ${
+          hasValue ? 'opacity-100 scale-100' : 'opacity-0 scale-75 pointer-events-none'
+        }`}
+        type="button"
+        tabIndex={hasValue ? 0 : -1}
+        aria-hidden={!hasValue}
+        aria-label={clearAriaLabel}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onChange('')}
+      >
+        <Icon name="close" size={12} />
+      </button>
     </div>
   )
 }

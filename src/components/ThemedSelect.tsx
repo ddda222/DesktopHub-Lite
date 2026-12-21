@@ -580,7 +580,7 @@ export function ThemedSelect({
                   role="option"
                   tabIndex={-1}
                   className={[
-                    'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-[calc(var(--r-chip,8px)-1px)] border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed',
+                    'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-[8px] border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed',
                     size === 'default' ? 'p-2 text-base' : 'px-2 py-1 text-sm',
                     isSelected
                       ? isHighlighted && !option.disabled

@@ -64,7 +64,11 @@ export function IslandPackStrip({
         {runTaskStage === 'running' && (
           <span className="pack-bar pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-line/60">
             <i
-              style={{ width: runProgress !== null ? `${Math.round(runProgress * 100)}%` : '38%' }}
+              style={
+                runProgress !== null
+                  ? { transform: `scaleX(${Math.max(0, Math.min(1, runProgress)).toFixed(4)})` }
+                  : undefined
+              }
               className={runProgress === null ? 'indeterminate' : undefined}
             />
           </span>

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
 import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
-import { GlassLens, LiquidSurface } from '@/components/liquid-glass'
+import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import { useReducedMotion } from '@/store'
 import { invokeHost } from '@/lib/desktop/desktop'
 import {
@@ -266,17 +266,14 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           </button>
         </div>
 
-        <label className="search-box lg-glass-input flex-1 min-w-[110px] inline-flex items-center gap-1.5 h-7 px-2 rounded-tile text-ink-2 transition-shadow">
-          <Icon name="search" size={12} />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            type="search"
-            placeholder="端口 / 进程名…"
-            aria-label="筛选端口或进程"
-            className="w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
-          />
-        </label>
+        <GlassSearch
+          className="search-box min-w-[110px] flex-1"
+          value={query}
+          placeholder="端口 / 进程名…"
+          ariaLabel="筛选端口或进程"
+          clearAriaLabel="清空端口搜索"
+          onChange={setQuery}
+        />
 
         <button
           type="button"

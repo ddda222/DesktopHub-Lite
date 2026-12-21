@@ -168,9 +168,16 @@ export function PeripheralBatteryChip({
         {clampedPercent}%
       </span>
       {charging && (
-        <span className="periph-chip-bolt text-[9px] leading-none text-success" aria-hidden="true">
-          ⚡
-        </span>
+        <svg
+          className="periph-chip-bolt flex-none text-success"
+          width="7"
+          height="8"
+          viewBox="0 0 10 12"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path d="M5.9 0.6L1.3 6.5h3.1L3.9 11.4l4.8-6.1H5.5l0.4-4.7z" />
+        </svg>
       )}
     </span>
   )

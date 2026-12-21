@@ -13,6 +13,7 @@ import { useShallow } from 'zustand/react/shallow'
 import GsapPresence from '@/components/GsapPresence'
 import MotionSwitch from '@/components/MotionSwitch'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
+import { GlassRangeSlider } from '@/components/liquid-glass'
 import SettingsDisclosure from './SettingsDisclosure'
 import type { InstrumentZoneId } from './settingsSections'
 import {
@@ -672,22 +673,19 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 显示缩放
               </label>
               <div className="slider-wrap inline-flex items-center gap-2">
-                <input
+                <GlassRangeSlider
                   id="island-scale-range"
+                  className="!w-[140px] flex-none"
                   value={appearance.scale}
-                  onChange={(e) =>
-                    setAppearance((prev) => ({ ...prev, scale: Number(e.target.value) }))
-                  }
-                  className="scale-range"
-                  style={
-                    { '--range-progress': `${(appearance.scale - 75) * 2}%` } as CSSProperties
-                  }
-                  type="range"
                   min={75}
                   max={125}
                   step={5}
-                  aria-label="显示缩放"
-                  aria-valuetext={`${appearance.scale}%`}
+                  lensScale={0.82}
+                  ariaLabel="显示缩放"
+                  ariaValuetext={`${appearance.scale}%`}
+                  onChange={(next) =>
+                    setAppearance((prev) => ({ ...prev, scale: next }))
+                  }
                 />
                 <span className="mono-val font-mono text-sm tabular-nums text-ink-2 min-w-[36px] text-right">{appearance.scale}%</span>
               </div>

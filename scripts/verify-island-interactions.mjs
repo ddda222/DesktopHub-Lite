@@ -256,3 +256,42 @@ test('方案 A 双重交互状态机与收起态防误弹契约就位', () => {
   assert.ok(entry.includes('onPointerDownCapture={(e) => interaction.recordPointer(e.nativeEvent)}'), 'IslandEntry 应在捕获阶段记录指针硬件类型')
   assert.ok(entry.includes('onQuickActionHoverEnter={interaction.onQuickActionHoverEnter}'), 'IslandEntry 应透传 onQuickActionHoverEnter')
 })
+
+test('UI 细节精修 14 项关键底座与光学契约回归', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(root, 'src', rel), 'utf8')
+
+  const pagedStrip = readSrc('components/PagedStrip.tsx')
+  assert.ok(
+    !/observe\s*\(\s*document\.body/.test(pagedStrip) && !pagedStrip.includes('subtree: true'),
+    'PagedStrip 不得再挂 document.body 全局 MutationObserver'
+  )
+
+  const gsapPresence = readSrc('components/GsapPresence.tsx')
+  assert.ok(gsapPresence.includes("ease: 'power3.out'"), 'GsapPresence 退场应统一使用 power3.out')
+  assert.ok(!gsapPresence.includes("ease: 'power2.in'"), 'GsapPresence 不得残留 power2.in 黏滞退场')
+
+  const glassLens = readSrc('components/liquid-glass/GlassLens.tsx')
+  assert.ok(glassLens.includes('190ms var(--ease-out)'), 'GlassLens 滑移时长应升级至 190ms var(--ease-out)')
+
+  const tokensCss = readSrc('styles/tokens.css')
+  const motionPresets = readSrc('lib/motionPresets.ts')
+  const themeMotion = readSrc('lib/themeMotion.ts')
+  const acrylicCss = readSrc('styles/acrylic-theme.css')
+  assert.ok(tokensCss.includes('--btn-press-transform: scale(0.97)'), 'tokens.css 按压比例应统一为 0.97')
+  assert.ok(tokensCss.includes('--danger-solid:'), 'tokens.css 应定义 --danger-solid')
+  assert.ok(motionPresets.includes('buttonTap: { scale: 0.97 }'), 'motionPresets.ts buttonTap 应为 0.97')
+  assert.ok(themeMotion.includes('buttonTap: { scale: 0.97 }'), 'themeMotion.ts buttonTap 应同步为 0.97')
+  assert.ok(acrylicCss.includes('cubic-bezier(0.23, 1, 0.32, 1)'), 'acrylic-theme.css --ease-out 应与石墨主题同步')
+
+  const odometer = readSrc('features/island/components/OdometerText.tsx')
+  assert.ok(!odometer.includes('setRenderedOffsets'), 'OdometerText 不得在 rAF 内调用 React setState')
+
+  const morphSwap = readSrc('features/island/components/MorphIconSwap.tsx')
+  assert.ok(!morphSwap.includes('#2563eb'), 'MorphIconSwap 不得残留旧蓝 #2563eb fallback')
+
+  const periphChip = readSrc('features/island/components/PeripheralBatteryChip.tsx')
+  assert.ok(!periphChip.includes('⚡'), 'PeripheralBatteryChip 不得残留 emoji 闪电')
+
+  const audioCss = readSrc('features/audio/audio.css')
+  assert.ok(!audioCss.includes('.volume-slider'), 'audio.css 应已清理零引用 .volume-slider 死样式')
+})

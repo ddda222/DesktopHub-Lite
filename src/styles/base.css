@@ -419,8 +419,11 @@ select:focus-visible {
   transform: scaleY(1.167);
 }
 .glass-range-fill {
+  width: 100%;
   height: 100%;
   border-radius: 999px;
+  transform-origin: left center;
+  will-change: transform;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 .glass-range-thumb {
@@ -432,7 +435,7 @@ select:focus-visible {
   border: 0.5px solid rgba(15, 23, 42, 0.1);
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22), 0 0 0 0.5px rgba(255, 255, 255, 0.5) inset;
   pointer-events: none;
-  transition: width 170ms cubic-bezier(0.22, 1.15, 0.36, 1), height 170ms cubic-bezier(0.22, 1.15, 0.36, 1), margin 170ms cubic-bezier(0.22, 1.15, 0.36, 1), background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  transition: transform 160ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 .glass-range-input {
   position: absolute;
@@ -556,21 +559,6 @@ select:focus-visible {
   cursor: grabbing;
   background: var(--accent-hover);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.34);
-}
-
-:root[data-reduced-motion='1'] *,
-:root[data-reduced-motion='1'] *::before,
-:root[data-reduced-motion='1'] *::after {
-  animation-duration: 1ms !important;
-  transition-duration: 1ms !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
-  }
 }
 
 /* 通用分段单选器 */

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { GlassLayer, type GlassOptics } from './glass-layer'
 
 export interface GlassRangeSliderProps {
+  id?: string
   value: number
   min?: number
   max?: number
@@ -35,6 +36,7 @@ const COMMIT_KEYS = new Set([
  * - 底层保留原生 <input type="range">，完整支持键盘操作与无障碍读屏。
  */
 export function GlassRangeSlider({
+  id,
   value,
   min = 0,
   max = 100,
@@ -90,24 +92,19 @@ export function GlassRangeSlider({
 
   const baseW = Math.round(22 * lensScale)
   const baseH = Math.round(14 * lensScale)
-  const activeW = Math.round(42 * lensScale)
-  const activeH = Math.round(25 * lensScale)
 
   const pct = (ratio * 100).toFixed(2)
-  const thumbW = dragging ? activeW : baseW
-  const thumbH = dragging ? activeH : baseH
   const halfBase = baseW / 2
 
   const thumbStyle: CSSProperties = {
     left: `calc(${halfBase}px + ${ratio.toFixed(4)} * (100% - ${baseW}px))`,
-    width: `${thumbW}px`,
-    height: `${thumbH}px`,
-    marginLeft: `${-thumbW / 2}px`,
-    marginTop: `${-thumbH / 2}px`
+    width: `${baseW}px`,
+    height: `${baseH}px`,
+    transform: `translate3d(-50%, -50%, 0) scale(${dragging && !disabled ? 1.24 : 1})`
   }
 
   const fillStyle: CSSProperties = {
-    width: `calc(${halfBase}px + ${ratio.toFixed(4)} * (100% - ${baseW}px))`,
+    transform: `scaleX(${ratio.toFixed(4)})`,
     background: muted ? 'var(--text-3)' : 'var(--accent)'
   }
 
@@ -144,6 +141,7 @@ export function GlassRangeSlider({
       </div>
 
       <input
+        id={id}
         className="glass-range-input"
         type="range"
         min={min}

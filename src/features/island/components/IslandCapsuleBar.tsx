@@ -452,14 +452,14 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     ? { opacity: 0 }
     : suppressReceiptSheen
       ? { opacity: 1, y: 0, scale: 1 }
-      : { opacity: 0, y: 8, scale: 0.96, filter: 'blur(5px)' }
+      : { opacity: 0, y: 8, scale: 0.96, filter: 'blur(2px)' }
   const depthAnimate = motionReduced
     ? { opacity: 1 }
     : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
   const depthExit =
     motionReduced || suppressReceiptSheen
       ? { opacity: 0 }
-      : { opacity: 0, y: -6, scale: 0.97, filter: 'blur(4px)' }
+      : { opacity: 0, y: -6, scale: 0.97, filter: 'blur(2px)' }
   const depthTransition: GsapTransitionSpec = motionReduced
     ? { duration: 0.14, ease: 'power1.out' }
     : suppressReceiptSheen
@@ -671,7 +671,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           {showBudgetedSiteChip && activeSiteExit && (
                             <button
                               type="button"
-                              className="living-site-chip inline-flex h-[20px] flex-none items-center gap-[3px] rounded-full bg-[var(--capsule-chip-bg)] px-[5px] text-[10px] leading-none text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-colors hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink"
+                              className="living-site-chip inline-flex h-[20px] flex-none items-center gap-[3px] rounded-full bg-[var(--capsule-chip-bg)] px-[5px] text-[10px] leading-none text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink active:scale-[0.97]"
                               title={`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`}
                               onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
                               onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
@@ -698,65 +698,82 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                                   reduced={motionReduced}
                                 />
                               )}
-                              {visibleOtherBadges.map((badge) => (
-                            <span
-                              key={badge.id}
-                              className={[
-                                'capsule-badge',
-                                badge.tone ? `tone-${badge.tone}` : '',
-                                badge.action === 'focus-orca' || badge.action === 'pulse-badge'
-                                  ? 'is-clickable'
-                                  : '',
-                                badge.compactIndicator ? 'is-orca-indicator' : '',
-                                motionReduced ? 'is-reduced' : ''
-                              ]
-                                .filter(Boolean)
-                                .join(' ')}
-                              title={badge.title}
-                              aria-label={badge.ariaLabel || badge.title}
-                              onPointerEnter={
-                                badge.action ? (e) => onQuickActionHoverEnter?.(e) : undefined
-                              }
-                              onPointerLeave={
-                                badge.action ? (e) => onQuickActionHoverLeave?.(e) : undefined
-                              }
-                              onPointerDown={
-                                badge.action ? (e) => e.stopPropagation() : undefined
-                              }
-                              onClick={
-                                badge.action === 'focus-orca'
-                                  ? (e) => {
-                                      e.stopPropagation()
-                                      onFocusOrcaFromBadge()
+                              {visibleOtherBadges.map((badge) => {
+                                const isClickableBadge =
+                                  badge.action === 'focus-orca' || badge.action === 'pulse-badge'
+                                const handleBadgeActivate = () => {
+                                  if (badge.action === 'focus-orca') {
+                                    onFocusOrcaFromBadge()
+                                  } else if (badge.action === 'pulse-badge') {
+                                    onPulseBadgeAction()
+                                  }
+                                }
+                                return (
+                                  <span
+                                    key={badge.id}
+                                    role={isClickableBadge ? 'button' : undefined}
+                                    tabIndex={isClickableBadge ? 0 : undefined}
+                                    className={[
+                                      'capsule-badge',
+                                      badge.tone ? `tone-${badge.tone}` : '',
+                                      isClickableBadge ? 'is-clickable' : '',
+                                      badge.compactIndicator ? 'is-orca-indicator' : '',
+                                      motionReduced ? 'is-reduced' : ''
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' ')}
+                                    title={badge.title}
+                                    aria-label={badge.ariaLabel || badge.title}
+                                    onPointerEnter={
+                                      badge.action ? (e) => onQuickActionHoverEnter?.(e) : undefined
                                     }
-                                  : badge.action === 'pulse-badge'
-                                    ? (e) => {
-                                        e.stopPropagation()
-                                        onPulseBadgeAction()
-                                      }
-                                    : undefined
-                              }
-                            >
-                              {badge.compactIndicator ? (
-                                <>
-                                  <span className="orca-indicator-core" aria-hidden="true">
-                                    <Icon name={badge.icon} size={12} />
-                                    <span className="orca-pulse-ring" />
+                                    onPointerLeave={
+                                      badge.action ? (e) => onQuickActionHoverLeave?.(e) : undefined
+                                    }
+                                    onPointerDown={
+                                      badge.action ? (e) => e.stopPropagation() : undefined
+                                    }
+                                    onClick={
+                                      isClickableBadge
+                                        ? (e) => {
+                                            e.stopPropagation()
+                                            handleBadgeActivate()
+                                          }
+                                        : undefined
+                                    }
+                                    onKeyDown={
+                                      isClickableBadge
+                                        ? (e) => {
+                                            if (e.key === 'Enter' || e.key === ' ') {
+                                              e.preventDefault()
+                                              e.stopPropagation()
+                                              handleBadgeActivate()
+                                            }
+                                          }
+                                        : undefined
+                                    }
+                                  >
+                                    {badge.compactIndicator ? (
+                                      <>
+                                        <span className="orca-indicator-core" aria-hidden="true">
+                                          <Icon name={badge.icon} size={12} />
+                                          <span className="orca-pulse-ring" />
+                                        </span>
+                                        {badge.count && badge.count > 1 && (
+                                          <span className="orca-indicator-count">
+                                            {badge.count > 99 ? '99+' : badge.count}
+                                          </span>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Icon name={badge.icon} size={11} />
+                                        {badge.text}
+                                      </>
+                                    )}
                                   </span>
-                                  {badge.count && badge.count > 1 && (
-                                    <span className="orca-indicator-count">
-                                      {badge.count > 99 ? '99+' : badge.count}
-                                    </span>
-                                  )}
-                                </>
-                              ) : (
-                                <>
-                                  <Icon name={badge.icon} size={11} />
-                                  {badge.text}
-                                </>
-                              )}
-                            </span>
-                          ))}
+                                )
+                              })}
                         </span>
                       )}
                     </span>
