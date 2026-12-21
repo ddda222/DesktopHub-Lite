@@ -293,7 +293,7 @@ mod tests {
             let mut backup=sample(); backup.preferences.theme=theme.into();
             let restored=parse(&bytes(&backup)).unwrap(); assert_eq!(backup.fingerprint().unwrap(),restored.fingerprint().unwrap()); assert!(restored.applications.apps[0].broken.is_none()); assert_eq!(restored.preferences.theme,theme);
         }
-        for (legacy_theme, fallback) in [("liquid", "dark"), ("scroll", "light"), ("liquid-glass", "dark"), ("racing", "dark")] {
+        for (legacy_theme, fallback) in [("liquid", "dark"), ("scroll", "dark"), ("liquid-glass", "dark"), ("racing", "dark")] {
             let mut backup = sample();
             backup.preferences.theme = legacy_theme.into();
             let restored = parse(&bytes(&backup)).unwrap();

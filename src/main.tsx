@@ -7,7 +7,6 @@
  * - settings         -> SettingsWindowRoot
  * - translation      -> TranslationWindow
  * - capture          -> CaptureOverlay
- * - notice           -> NoticeWindow
  * - image-preview-*  -> ImagePreviewWindow
  * - pin-image-*      -> PinImageWindow
  * - sticky-note-*    -> StickyNoteWindow
@@ -24,7 +23,6 @@ type ShellKind =
   | 'settings'
   | 'translation'
   | 'capture'
-  | 'notice'
   | 'splash'
   | 'image-preview'
   | 'pin-image'
@@ -101,13 +99,6 @@ function pickRoot(label: string): RouteTarget {
       bootstrapMode: 'none',
     }
   }
-  if (label === 'notice') {
-    return {
-      shell: 'notice',
-      loader: () => import('@/windows/NoticeWindow'),
-      bootstrapMode: 'light',
-    }
-  }
   return {
     shell: 'bar',
     loader: () => import('@/windows/BarWindow'),
@@ -127,7 +118,7 @@ async function syncLightUiState(): Promise<void> {
       ui: {
         ...prev.ui,
         islandReducedMotion: Boolean(ui.islandReducedMotion),
-        showSystemBay: ui.showSystemBay !== false,
+        enableSystemNotifications: ui.enableSystemNotifications !== false,
       },
     }))
   } catch {

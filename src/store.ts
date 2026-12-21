@@ -30,7 +30,6 @@ import {
   readAppIcons,
   requestCategory,
   requestIslandShape,
-  requestShowSystemBay,
   requestIslandNavLayout,
   requestKeepCapsuleVisible,
   requestMotion,
@@ -72,7 +71,6 @@ export type PanelName =
   | 'sticky'
   | 'category'
   | 'overflow'
-  | 'tray'
   | null
 
 export type { SettingsSection } from '@/lib/desktop/desktop'
@@ -208,7 +206,6 @@ export interface HubState {
     scanning: boolean
   }
   icons: Record<string, string>
-  trayDrawerOpening: boolean
   ui: {
     islandExpanded: boolean
     islandAnchor: string
@@ -229,7 +226,7 @@ export interface HubState {
     wechatEvent: number
     activeCategoryId: string
     panel: PanelName
-    showSystemBay: boolean
+    enableSystemNotifications: boolean
     settingsOpen: boolean
     settingsSection: SettingsSection
     clipboardView: 'history' | 'snippets'
@@ -322,7 +319,6 @@ function createInitialState(): HubState {
       scanning: false
     },
     icons: {},
-    trayDrawerOpening: false,
     ui: {
       islandExpanded: false,
       islandAnchor: 'center',
@@ -343,7 +339,7 @@ function createInitialState(): HubState {
       wechatEvent: 0,
       activeCategoryId: 'all',
       panel: null,
-      showSystemBay: true,
+      enableSystemNotifications: true,
       settingsOpen: false,
       settingsSection: 'general',
       clipboardView: 'history',
@@ -777,8 +773,6 @@ let pendingNavLayoutOps = 0
 let latestNavLayoutReq = 0
 let pendingCategoryOps = 0
 let latestCategoryReq = 0
-let pendingShowSystemBayOps = 0
-let latestShowSystemBayReq = 0
 let pendingAppearanceOps = 0
 
 export function applyUiState(ui: UiState): void {
@@ -790,7 +784,6 @@ export function applyUiState(ui: UiState): void {
   const shapeBusy = pendingShapeOps > 0
   const navLayoutBusy = pendingNavLayoutOps > 0
   const categoryBusy = pendingCategoryOps > 0
-  const showSystemBayBusy = pendingShowSystemBayOps > 0
   const themeBusy = pendingThemeOps > 0
 
   const nextShape: IslandShape = shapeBusy
@@ -827,6 +820,16 @@ export function applyUiState(ui: UiState): void {
           ? Boolean(keepCapsule)
           : Boolean(ui.islandAppearance.keepCapsuleVisible),
         showAppNames: appearanceBusy ? keepShowAppNames : ui.islandAppearance.showAppNames !== false,
+        showWeather: ui.islandAppearance.showWeather !== false,
+        weatherCity: typeof ui.islandAppearance.weatherCity === 'string' ? ui.islandAppearance.weatherCity.trim() : '',
+        weatherLat:
+          typeof ui.islandAppearance.weatherLat === 'number' && Number.isFinite(ui.islandAppearance.weatherLat)
+            ? ui.islandAppearance.weatherLat
+            : null,
+        weatherLon:
+          typeof ui.islandAppearance.weatherLon === 'number' && Number.isFinite(ui.islandAppearance.weatherLon)
+            ? ui.islandAppearance.weatherLon
+            : null,
         showOrcaAccounts: ui.islandAppearance.showOrcaAccounts !== false,
         orcaTrackedAccountIds: Array.isArray(ui.islandAppearance.orcaTrackedAccountIds)
           ? ui.islandAppearance.orcaTrackedAccountIds
@@ -856,8 +859,7 @@ export function applyUiState(ui: UiState): void {
     'routing',
     'sticky',
     'category',
-    'overflow',
-    'tray'
+    'overflow'
   ]
   const nextPanel: PanelName = pageBusy
     ? prev.ui.panel
@@ -896,7 +898,7 @@ export function applyUiState(ui: UiState): void {
       wechatAttention: ui.wechatAttention,
       wechatEvent: ui.wechatEvent,
       panel: nextPanel,
-      showSystemBay: showSystemBayBusy ? prev.ui.showSystemBay : ui.showSystemBay !== false,
+      enableSystemNotifications: ui.enableSystemNotifications !== false,
       settingsOpen: ui.settingsOpen,
       settingsSection: nextSettingsSection,
       paused: ui.paused,
@@ -1022,16 +1024,7 @@ export function pushToast(text: string, kind: ToastKind = 'info'): void {
   })
 }
 
-/* ---------- 面板、系统舱抽屉与窗口控制 ---------- */
-
-let trayDrawerOpeningTimer: ReturnType<typeof setTimeout> | undefined
-function clearTrayDrawerOpening(): void {
-  if (trayDrawerOpeningTimer !== undefined) {
-    clearTimeout(trayDrawerOpeningTimer)
-    trayDrawerOpeningTimer = undefined
-  }
-  setState({ trayDrawerOpening: false })
-}
+/* ---------- 面板与窗口控制 ---------- */
 
 export function togglePanel(panel: Exclude<PanelName, null>): void {
   const prev = getState().ui.panel
@@ -1047,34 +1040,7 @@ export function togglePanel(panel: Exclude<PanelName, null>): void {
     })
 }
 
-export async function openTrayDrawer(): Promise<void> {
-  if (getState().ui.panel === 'tray') return
-  setState({ trayDrawerOpening: true })
-  if (trayDrawerOpeningTimer !== undefined) clearTimeout(trayDrawerOpeningTimer)
-  trayDrawerOpeningTimer = setTimeout(() => {
-    trayDrawerOpeningTimer = undefined
-    setState({ trayDrawerOpening: false })
-  }, 1500)
-  try {
-    const snap = await requestPanel('tray')
-    if (snap) applyUiState(snap)
-  } catch (error) {
-    pushToast(String(error), 'error')
-  } finally {
-    clearTrayDrawerOpening()
-  }
-}
-
-export async function toggleTrayDrawer(): Promise<void> {
-  if (getState().ui.panel === 'tray') {
-    closePanel()
-    return
-  }
-  await openTrayDrawer()
-}
-
 export function closePanel(): void {
-  clearTrayDrawerOpening()
   updateUi({ panel: null })
   void dismissPanel().catch((error) => pushToast(String(error), 'error'))
 }
@@ -1862,24 +1828,6 @@ export async function setKeepCapsuleVisible(keepVisible: boolean): Promise<boole
     return false
   } finally {
     pendingKeepCapsuleOps--
-  }
-}
-
-export async function setShowSystemBay(enabled: boolean): Promise<boolean> {
-  const prev = getState().ui.showSystemBay
-  updateUi({ showSystemBay: enabled })
-  const reqId = ++latestShowSystemBayReq
-  pendingShowSystemBayOps++
-  try {
-    const snap = await requestShowSystemBay(enabled)
-    if (snap) applyUiState(snap)
-    return true
-  } catch (error) {
-    if (reqId === latestShowSystemBayReq) updateUi({ showSystemBay: prev })
-    pushToast(String(error), 'error')
-    return false
-  } finally {
-    pendingShowSystemBayOps--
   }
 }
 

@@ -111,7 +111,6 @@ export interface IslandToolbarProps {
   onOcrContextMenu?: () => void
   onToggleKeepCapsule?: () => void
   onTogglePinned?: () => void
-  onOpenTrayDrawer?: () => void
   onOpenSettings?: () => void
   onCollapse?: () => void
 }
@@ -192,7 +191,6 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     onOcrContextMenu,
     onToggleKeepCapsule,
     onTogglePinned,
-    onOpenTrayDrawer,
     onOpenSettings,
     onCollapse
   },
@@ -391,12 +389,6 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     if (!moreMenuOpenRef.current) return
     closeMoreMenu(true)
     onTogglePinned?.()
-  }
-
-  function chooseTrayDrawer(): void {
-    if (!moreMenuOpenRef.current) return
-    closeMoreMenu(false)
-    onOpenTrayDrawer?.()
   }
 
   function chooseSettings(): void {
@@ -607,17 +599,6 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </span>
               </button>
               <div className="more-sep relative z-[1] my-1 h-px bg-line" role="separator" />
-              <button
-                type="button"
-                className="more-item relative z-[1] flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
-                role="menuitem"
-                onClick={chooseTrayDrawer}
-              >
-                <span className="mi">
-                  <Icon name="tray" size={15} stroke={1.75} />
-                </span>
-                <span>系统托盘</span>
-              </button>
               <button
                 type="button"
                 className="more-item relative z-[1] flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"

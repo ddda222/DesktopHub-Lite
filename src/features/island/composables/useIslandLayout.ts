@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type CSSProperties,
   type RefObject
@@ -18,11 +17,11 @@ import { applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/the
 import { useShallow } from 'zustand/react/shallow'
 import { useHubStore } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
-import { computeTransientCapsuleFloor, estimateCapsuleBadgeWidth } from '../capsuleLayoutRules'
+import { estimateCapsuleBadgeWidth } from '../capsuleLayoutRules'
 import { computeModeNavBudget } from '../modeNavBudget'
-import { DESK_EXPANDED_BASE_WIDTH, systemBayLockedWidth, systemBayWidthFor } from '../systemBayMetrics'
+import { DESK_EXPANDED_BASE_WIDTH, capsuleLockedWidth } from '../capsuleLockMetrics'
 import { computeAsymmetricCenterCompensation, selectShellTransition } from '../motionEnvelope'
-import { estimatePulseCapsuleWidth, type NotificationPulseItem } from '../notificationPulse'
+import { type NotificationPulseItem } from '../notificationPulse'
 import {
   buildNotchPath,
   computeNotchEarMetrics,
@@ -32,11 +31,10 @@ import {
 } from '../notchPath'
 import type { IslandVariant } from '../motion/LiquidSkin'
 import type { formatQuestionCapsulePrompt, OrcaActivityRecord } from '../orcaActivity'
-import {
-  estimateTelemetryMinWidth,
-  type TelemetryPrefs,
-  type TelemetryReadout,
-  type TelemetryStyle
+import type {
+  TelemetryPrefs,
+  TelemetryReadout,
+  TelemetryStyle
 } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from './useCapsuleTelemetry'
 import type { LivingReceipt, ResolvedLivingState } from '../livingMotion'
@@ -176,8 +174,6 @@ export interface UseIslandLayoutOptions {
   packHighlightTone: 'success' | 'error' | null
   showPackStrip: boolean
   chargeActive?: boolean
-  showOrcaAccountRing: boolean
-  orcaAccountCardOpen: boolean
   orcaQuickCardOpen?: boolean
   livingReceipt?: LivingReceipt | null
   livingState?: ResolvedLivingState
@@ -205,7 +201,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       islandAppearance: s.ui.islandAppearance,
       islandShape: s.ui.islandShape,
       islandAnchor: s.ui.islandAnchor,
-      showSystemBay: s.ui.showSystemBay,
       detailId: s.ui.detailId,
       wechatAttention: s.ui.wechatAttention
     }))
@@ -226,7 +221,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     width: 528,
     height: DESKTOP_MIN_STAGE_HEIGHT
   })
-  const lastRestingCapsuleWidthRef = useRef(0)
 
   const motionMode: MotionMode = normalizeMotionMode(appearance.motion)
   const expandMs = MOTION_TIMINGS[motionMode].expandMs
@@ -317,7 +311,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const tileTapPose = options.motionReduced ? undefined : motionPreset.tileTap
 
   const scale = appearance.scale / 100
-  const isDeskTheme = true
 
   const expandedWidth = useMemo(() => {
     const maxAvail = Math.max(280, Math.floor((options.availableWidth - 24) / 2) * 2)
@@ -384,7 +377,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const wingCompensation = useMemo(() => {
     const leftWingPx = leftWingWidths[variant]
-    const ringPx = options.showOrcaAccountRing ? 58 : 0
     const badgesPx = options.capsuleBadges.reduce(
       (acc, item) => acc + estimateCapsuleBadgeWidth(item),
       0
@@ -394,345 +386,34 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       expanded: options.expanded,
       tucked: options.tucked,
       leftWingPx,
-      rightWingPx: ringPx + badgesPx,
+      rightWingPx: badgesPx,
       maxCompensationPx: 14
     })
-  }, [variant, options.showOrcaAccountRing, options.capsuleBadges, notchAnchor, options.expanded, options.tucked])
-
-  const livingEnabled = appearance.livingMotion !== false
+  }, [variant, options.capsuleBadges, notchAnchor, options.expanded, options.tucked])
 
   const visibleWidth = useMemo(() => {
     const expandedInner = expandedWidth - 24
     if (options.expanded) return expandedInner
     if (options.tucked) return tuckedWidth
 
-    const orcaRingExtra = options.showOrcaAccountRing ? 60 * scale : 0
-    const badgeExtra = options.showQuickOcr
-      ? 142 * scale
-      : options.showQuickCode
-        ? 124 * scale
-        : options.capsuleBadges.reduce(
-            (acc, item) => acc + estimateCapsuleBadgeWidth(item) * scale,
-            0
-          ) + orcaRingExtra
-
     const ctxMenuFloor = options.isContextMenuOpen
       ? Math.max(COMPACT_CONTEXT_MENU_MIN_WIDTH, Math.round(COMPACT_CONTEXT_MENU_MIN_WIDTH * scale))
       : 0
     const quickCardFloor = options.orcaQuickCardOpen ? Math.round(358 * scale) : 0
-    const menuFloor = Math.max(
-      options.orcaAccountCardOpen ? 344 * scale : 0,
-      quickCardFloor,
-      ctxMenuFloor
-    )
-    const centerExtra = wingCompensation.totalExtraWidthPx
+    const menuFloor = Math.max(quickCardFloor, ctxMenuFloor)
 
-    if (ui.showSystemBay !== false) {
-      const periphCount = options.capsuleBadges.filter((b) => Boolean(b.peripheral)).length
-      const otherCount = options.capsuleBadges.length - periphCount
-      const hasSiteChip = Boolean(options.livingState?.showSiteExitChip)
-      const compactBarHidden = Boolean(periphCount > 0 && hasSiteChip)
-      const reqTelemetryW = estimateTelemetryMinWidth(options.telemetryReadout, {
-        variant,
-        styleMode: options.telemetryStyle,
-        hasSystemBay: true,
-        hasClock: true,
-        hasEq: Boolean(options.livingState?.showInlineAudioEqualizer),
-        hasWechat: false,
-        hasOrcaBot: Boolean(options.livingState?.showInlineOrcaBot),
-        hasSiteChip,
-        hasOrcaRing: Boolean(options.showOrcaAccountRing),
-        peripheralBadgeCount: periphCount,
-        otherBadgeCount: otherCount,
-        compactBarHidden
-      })
-      return systemBayLockedWidth(
-        variant,
-        scale,
-        menuFloor,
-        options.availableWidth,
-        isDeskTheme,
-        reqTelemetryW
-      )
-    }
-
-    const restingWidth = lastRestingCapsuleWidthRef.current
-    const isRestingTelemetryOrIdle =
-      (options.capsuleStatus.kind === 'telemetry' || options.capsuleStatus.kind === 'idle') &&
-      !options.showQuickOcr &&
-      !options.showQuickCode &&
-      !options.showPackStrip &&
-      !options.chargeActive
-
-    // 截图（quick-ocr）、操作反馈、脉冲通知、待答、工作态等任意瞬态均保持未展开常态宽度，不缩不胀。
-    if (!isRestingTelemetryOrIdle && restingWidth > 0) {
-      const capMax = Math.min(
-        options.availableWidth - 24,
-        Math.max(expandedInner, Math.round(700 * scale))
-      )
-      return ceilEvenPx(Math.min(capMax, Math.max(menuFloor, Math.round(restingWidth))))
-    }
-
-    if (options.capsuleStatus.kind === 'question' && options.questionCapsulePrompt) {
-      const variantExtra = variant === 'standard' ? 96 : variant === 'telemetry' ? 108 : 138
-      const promptW = estimatePulseCapsuleWidth(
-        options.questionCapsulePrompt.label,
-        scale,
-        variantExtra
-      )
-      const transientFloor = computeTransientCapsuleFloor({
-        variant,
-        scale,
-        expandedInnerWidth: expandedInner,
-        restingWidth,
-        kind: 'question'
-      })
-      const promptCap = Math.min(
-        options.availableWidth - 24,
-        expandedInner,
-        Math.round(480 * scale)
-      )
-      return ceilEvenPx(Math.min(promptCap, Math.max(menuFloor, transientFloor, promptW)))
-    }
-
-    if (options.capsuleStatus.kind === 'pulse' && options.activePulseBanner) {
-      if (livingEnabled && restingWidth > 0) {
-        const capMax = Math.min(
-          options.availableWidth - 24,
-          Math.max(expandedInner, Math.round(700 * scale))
-        )
-        return ceilEvenPx(Math.min(capMax, Math.max(menuFloor, Math.round(restingWidth))))
-      }
-      const variantExtra = variant === 'standard' ? 84 : variant === 'telemetry' ? 96 : 126
-      const pulseW = estimatePulseCapsuleWidth(
-        options.activePulseBanner.summary,
-        scale,
-        variantExtra
-      )
-      const transientFloor = computeTransientCapsuleFloor({
-        variant,
-        scale,
-        expandedInnerWidth: expandedInner,
-        restingWidth,
-        kind: 'pulse'
-      })
-      const pulseCap = Math.min(
-        options.availableWidth - 24,
-        expandedInner,
-        Math.round(480 * scale)
-      )
-      return ceilEvenPx(Math.min(pulseCap, Math.max(menuFloor, transientFloor, pulseW)))
-    }
-
-    if (options.capsuleStatus.kind === 'telemetry' && options.telemetryReadout) {
-      const count = options.telemetryReadout.metricCount
-      const table: Record<IslandVariant, [number, number][]> = {
-        standard: [
-          [148, 124],
-          [198, 176],
-          [256, 232],
-          [320, 296]
-        ],
-        telemetry: [
-          [158, 136],
-          [204, 184],
-          [256, 234],
-          [312, 290]
-        ],
-        mecha: [
-          [190, 168],
-          [240, 220],
-          [292, 270],
-          [344, 322]
-        ],
-        pixel: [
-          [204, 182],
-          [258, 238],
-          [312, 290],
-          [362, 340]
-        ],
-        blueprint: [
-          [196, 174],
-          [248, 228],
-          [300, 280],
-          [350, 328]
-        ],
-        neon: [
-          [200, 178],
-          [252, 232],
-          [304, 284],
-          [354, 332]
-        ]
-      }
-      const [base, floor] = table[variant][Math.min(3, Math.max(0, count - 1))]!
-      const visualCount =
-        Number(options.telemetryPrefs.telemetryCpu) +
-        Number(options.telemetryPrefs.telemetryGpu) +
-        Number(options.telemetryPrefs.telemetryMemory)
-      const barUnit = count >= 4 ? 30 : 34
-      const styleWidths: Record<TelemetryStyle, number> = {
-        text: 0,
-        bar: barUnit,
-        ring: 18,
-        pulse: 20,
-        wave: 24,
-        dots: 14,
-        gauge: 22,
-        tick: 22
-      }
-      const styleExtra = visualCount * styleWidths[options.telemetryStyle] * scale
-      const clockExtra = 52 * scale
-      const livingReserve = livingEnabled ? 24 * scale : 0
-      const periphCountNoBay = options.capsuleBadges.filter((b) => Boolean(b.peripheral)).length
-      const otherCountNoBay = options.capsuleBadges.length - periphCountNoBay
-      const reqTelemetryNoBay = estimateTelemetryMinWidth(options.telemetryReadout, {
-        variant,
-        styleMode: options.telemetryStyle,
-        hasSystemBay: false,
-        hasClock: true,
-        hasEq: Boolean(options.livingState?.showInlineAudioEqualizer),
-        hasWechat: false,
-        hasOrcaBot: Boolean(options.livingState?.showInlineOrcaBot),
-        hasSiteChip: Boolean(options.livingState?.showSiteExitChip),
-        hasOrcaRing: Boolean(options.showOrcaAccountRing),
-        peripheralBadgeCount: periphCountNoBay,
-        otherBadgeCount: otherCountNoBay
-      })
-      const reqTelemetryFloor = Math.ceil(reqTelemetryNoBay * Math.max(1, scale))
-      const capMax = Math.min(
-        options.availableWidth - 24,
-        Math.max(expandedInner, Math.round(740 * scale))
-      )
-      return ceilEvenPx(
-        Math.min(
-          capMax,
-          Math.max(
-            floor,
-            menuFloor,
-            reqTelemetryFloor,
-            Math.round(
-              base * scale + clockExtra + badgeExtra + styleExtra + centerExtra + livingReserve
-            )
-          )
-        )
-      )
-    }
-
-    const idle = options.capsuleStatus.kind === 'idle'
-    const isQuickOcr = options.showQuickOcr || options.capsuleStatus.kind === 'quick-ocr'
-    let baseWidth = (idle ? 128 : isQuickOcr ? 96 : 176) * scale
-    if (variant === 'telemetry') baseWidth = (idle ? 148 : isQuickOcr ? 108 : 194) * scale
-    else if (variant === 'mecha' || variant === 'pixel') baseWidth = (idle ? 176 : isQuickOcr ? 128 : 216) * scale
-    else if (variant === 'blueprint' || variant === 'neon') baseWidth = (idle ? 184 : isQuickOcr ? 132 : 224) * scale
-
-    if (options.capsuleStatus.kind === 'feedback' && options.feedbackText) {
-      let textPx = 0
-      for (const ch of options.feedbackText) textPx += ch.charCodeAt(0) > 127 ? 12 : 7.2
-      const variantExtra = variant === 'standard' ? 76 : variant === 'telemetry' ? 90 : 124
-      const needed = Math.round((textPx + variantExtra) * scale)
-      const feedbackCap = Math.min(
-        options.availableWidth - 24,
-        expandedInner,
-        Math.round(440 * scale)
-      )
-      baseWidth = Math.max(baseWidth, Math.min(feedbackCap, needed))
-    }
-    if (options.runTask.stage === 'running') {
-      const runningFloor =
-        (variant === 'standard' ? 286 : variant === 'telemetry' ? 304 : 340) * scale
-      baseWidth = Math.max(baseWidth, runningFloor)
-    }
-    if (options.chargeActive) {
-      const chargeFloor = (variant === 'standard' ? 256 : 276) * scale
-      baseWidth = Math.max(baseWidth, chargeFloor)
-    }
-    if (options.showPackStrip) {
-      baseWidth = Math.max(baseWidth, 392 * scale)
-    }
-    let transientFloor = 0
-    if (options.showQuickOcr || options.capsuleStatus.kind === 'quick-ocr') {
-      transientFloor = computeTransientCapsuleFloor({
-        variant,
-        scale,
-        expandedInnerWidth: expandedInner,
-        restingWidth,
-        kind: 'quick-ocr'
-      })
-    } else if (options.capsuleStatus.kind === 'feedback') {
-      transientFloor = computeTransientCapsuleFloor({
-        variant,
-        scale,
-        expandedInnerWidth: expandedInner,
-        restingWidth,
-        kind: 'feedback'
-      })
-    } else if (options.capsuleStatus.kind === 'working') {
-      transientFloor = computeTransientCapsuleFloor({
-        variant,
-        scale,
-        expandedInnerWidth: expandedInner,
-        restingWidth,
-        kind: 'working'
-      })
-    }
-    const livingReserve = livingEnabled && !isQuickOcr ? 20 * scale : 0
-    const capMax = Math.min(
-      options.availableWidth - 24,
-      Math.max(expandedInner, Math.round(580 * scale))
-    )
-    return ceilEvenPx(
-      Math.min(
-        capMax,
-        Math.max(
-          menuFloor,
-          transientFloor,
-          Math.round(baseWidth + badgeExtra + centerExtra + livingReserve)
-        )
-      )
-    )
+    return capsuleLockedWidth(variant, scale, menuFloor, options.availableWidth)
   }, [
     expandedWidth,
     options.expanded,
     options.tucked,
     tuckedWidth,
-    options.showOrcaAccountRing,
-    scale,
-    options.showQuickOcr,
-    options.showQuickCode,
-    options.capsuleBadges,
     options.isContextMenuOpen,
     options.orcaQuickCardOpen,
-    options.orcaAccountCardOpen,
-    wingCompensation.totalExtraWidthPx,
-    ui.showSystemBay,
+    scale,
     variant,
-    options.availableWidth,
-    livingEnabled,
-    options.capsuleStatus.kind,
-    options.livingReceipt,
-    options.questionCapsulePrompt,
-    options.activePulseBanner,
-    options.telemetryReadout,
-    options.telemetryPrefs,
-    options.telemetryStyle,
-    options.livingState,
-    options.feedbackText,
-    options.runTask.stage,
-    options.chargeActive,
-    options.showPackStrip
+    options.availableWidth
   ])
-
-  useEffect(() => {
-    if (!options.expanded && !options.tucked && ui.showSystemBay !== false) {
-      lastRestingCapsuleWidthRef.current = 0
-    } else if (
-      !options.expanded &&
-      !options.tucked &&
-      (options.capsuleStatus.kind === 'telemetry' || options.capsuleStatus.kind === 'idle')
-    ) {
-      lastRestingCapsuleWidthRef.current = visibleWidth
-    }
-  }, [options.expanded, options.tucked, ui.showSystemBay, options.capsuleStatus.kind, visibleWidth])
 
   const maxExpandedHeight = Math.max(
     220,
@@ -785,18 +466,16 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         ? roundEvenPx(compactHeights[variant] * scale)
         : activeSplitTopExpandedHeight
     }
-    const orcaCardExtra = options.orcaAccountCardOpen ? 94 : 0
     const orcaQuickExtra = options.orcaQuickCardOpen ? 150 : 0
     const baseCompactH = Math.max(
       Math.round(compactHeights[variant] * scale),
       collapsedContextMenuMinHeight
     )
-    return baseCompactH + Math.max(orcaCardExtra, orcaQuickExtra) + packStripHeightBudget
+    return baseCompactH + orcaQuickExtra + packStripHeightBudget
   }, [
     options.tucked,
     options.expanded,
     options.blockingApproval,
-    options.orcaAccountCardOpen,
     options.orcaQuickCardOpen,
     variant,
     scale,
@@ -829,17 +508,15 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const visibleHeight = useMemo(() => {
     if (options.expanded) return Math.min(rawExpandedHeight, maxExpandedHeight)
     if (options.tucked) return lineHeights[variant] * scale
-    const orcaCardExtra = options.orcaAccountCardOpen ? 94 : 0
     const orcaQuickExtra = options.orcaQuickCardOpen ? 150 : 0
     const baseCompactH = Math.max(
       compactHeights[variant] * scale,
       collapsedContextMenuMinHeight
     )
-    return baseCompactH + Math.max(orcaCardExtra, orcaQuickExtra) + packStripHeightBudget
+    return baseCompactH + orcaQuickExtra + packStripHeightBudget
   }, [
     options.expanded,
     options.tucked,
-    options.orcaAccountCardOpen,
     options.orcaQuickCardOpen,
     rawExpandedHeight,
     maxExpandedHeight,
@@ -1071,8 +748,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       height: `${bounds.height}px`,
       '--content-width': `${expandedWidth - 24}px`,
       '--expanded-body-height': `${Math.max(200, Math.min(rawExpandedHeight, maxExpandedHeight) - 48)}px`,
-      '--sb-bay-w': `${systemBayWidthFor(scale, isDeskTheme)}px`,
-      '--sb-bay-scale': `${scale}`,
+      '--capsule-scale': `${scale}`,
       '--capsule-height': `${compactHeights[variant] * scale}px`,
       '--ear-left': `${topEarMetrics.earLeft}px`,
       '--ear-right': `${topEarMetrics.earRight}px`,

@@ -62,8 +62,6 @@ export interface UseIslandLivingMotionOptions {
   motionReduced: boolean
   showQuickOcr: boolean
   quickOcrClip: QuickImageOcrPayload | null
-  orcaAccountCardOpen: boolean
-  setOrcaAccountCardOpen: (value: boolean) => void
   orcaQuickCardOpen: boolean
   setOrcaQuickCardOpen: (value: boolean) => void
   livingReceipt: LivingReceipt | null
@@ -75,7 +73,6 @@ export interface UseIslandLivingMotionOptions {
   livingState: ResolvedLivingState
   orcaStatus: OrcaStatusSnapshot
   getCurrentCapsuleWidth: () => number
-  onCancelOrcaRingHover?: () => void
   onRequestQueueGeometry: () => void
   onOpenRoutingPanel: () => void
   onFocusOrca: () => void
@@ -339,6 +336,27 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     [resolveCopyLockedWidth, showLivingReceipt]
   )
 
+  /** 邮件验证码一键复制后的 1.65s 锁宽原地回执。 */
+  const triggerMailCodeCopiedReceipt = useCallback(
+    (code: string) => {
+      const clean = code.trim()
+      if (!clean) return
+      showLivingReceipt(
+        {
+          kind: 'copy',
+          key: `copy-code-${Date.now()}`,
+          charCount: clean.length,
+          isUrl: false,
+          preview: clean,
+          label: `验证码 ${clean} 已复制`,
+          lockedWidth: resolveCopyLockedWidth()
+        },
+        1650
+      )
+    },
+    [resolveCopyLockedWidth, showLivingReceipt]
+  )
+
   const triggerRouteReceipt = useCallback(
     (domain: string, target: string, closedCount = 0) => {
       showLivingReceipt(
@@ -565,8 +583,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     if (!cur.livingState.orcaBusy) return
     clearTimeout(hoverLeaveQuickCardTimerRef.current)
     if (!cur.orcaQuickCardOpen) {
-      cur.onCancelOrcaRingHover?.()
-      cur.setOrcaAccountCardOpen(false)
       clearLivingReceipt()
       cur.setOrcaQuickCardOpen(true)
     } else {
@@ -734,10 +750,8 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       options.setOrcaQuickCardOpen(false)
       clearLivingReceipt()
       syncMainMotionVars(0)
-    } else if (options.orcaAccountCardOpen) {
-      options.setOrcaQuickCardOpen(false)
     }
-  }, [options.expanded, options.tucked, options.orcaAccountCardOpen, clearLivingReceipt, syncMainMotionVars])
+  }, [options.expanded, options.tucked, clearLivingReceipt, syncMainMotionVars])
 
   useEffect(() => {
     clearInterval(sitePollTimerRef.current)
@@ -859,6 +873,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     quickCardDragging,
     triggerVolumeReceipt,
     triggerCopyReceipt,
+    triggerMailCodeCopiedReceipt,
     triggerRouteReceipt,
     triggerOrcaDoneReceipt,
     triggerPeripheralReceipt,

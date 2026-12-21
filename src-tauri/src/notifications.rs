@@ -10,7 +10,6 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 
 /// 通知列表 / 勿扰 / 权限变化（全量快照）。
 pub const NOTIFICATIONS_EVENT: &str = "notifications-changed";
@@ -62,7 +61,6 @@ pub struct DndStatus {
 #[derive(Default)]
 pub struct NotificationsState {
     snapshot: Mutex<NotificationsSnapshot>,
-    pending_toast: Mutex<Option<NotificationItem>>,
     /// 监听线程是否已成功完成首次基线采集。
     primed: AtomicBool,
 }
@@ -85,10 +83,6 @@ impl NotificationsState {
         let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
         guard.items = items;
         guard.clone()
-    }
-
-    pub(crate) fn clear_pending(&self) {
-        *self.pending_toast.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -754,17 +748,19 @@ mod platform {
 
         'watch: loop {
             let app_state = app.try_state::<crate::AppState>();
-            let (still_running, bay_enabled) = match app_state.as_ref() {
-                Some(s) => (s.running.load(Ordering::Relaxed), s.ui.snapshot().show_system_bay),
+            let (still_running, notifications_enabled) = match app_state.as_ref() {
+                Some(s) => (
+                    s.running.load(Ordering::Relaxed),
+                    s.ui.snapshot().enable_system_notifications,
+                ),
                 None => (true, true),
             };
             if !still_running {
                 break 'watch;
             }
             let state = app.state::<NotificationsState>();
-            if !bay_enabled {
-                // 系统舱关闭时休眠降载：不轮询、不广播、不积压气泡；关闭期间到达的通知不计入未读弹窗。
-                state.clear_pending();
+            if !notifications_enabled {
+                // 系统通知监听关闭时休眠降载：不轮询、不广播；关闭期间到达的通知不计入新到达提示。
                 state.primed.store(false, Ordering::Relaxed);
                 let (lock, cv) = &*wake;
                 let mut dirty = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -803,7 +799,6 @@ mod platform {
                     if primed && !added.is_empty() {
                         added.sort_by_key(|item| item.created_at);
                         if let Some(newest) = added.pop() {
-                            *state.pending_toast.lock().unwrap_or_else(|e| e.into_inner()) = Some(newest.clone());
                             let _ = app.emit(NOTIFICATION_TOAST_EVENT, &newest);
                         }
                     }
@@ -868,12 +863,6 @@ pub fn start_watcher(app: tauri::AppHandle) {
 #[tauri::command(async)]
 pub fn get_notifications(state: tauri::State<'_, NotificationsState>) -> NotificationsSnapshot {
     state.snapshot()
-}
-
-/// 取走启动以来尚未展示过的待弹气泡通知（气泡窗口挂载时补拉，防开机竞态漏弹）。
-#[tauri::command(async)]
-pub fn take_pending_toast(state: tauri::State<'_, NotificationsState>) -> Option<NotificationItem> {
-    state.pending_toast.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 #[tauri::command(async)]
@@ -1032,51 +1021,6 @@ pub fn refresh_notifications(
         let _ = (&app, &state);
         Err("仅支持 Windows".into())
     }
-}
-
-// ───────────────────────────── 通知气泡窗口控制 ─────────────────────────────
-
-/// 由前端渲染好内容后调用：清空待弹缓存并以不抢焦点方式从灵动岛正下方滑出。
-#[tauri::command(async)]
-pub fn show_notice_bubble(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, NotificationsState>,
-) -> Result<(), String> {
-    state.clear_pending();
-    let app_state = app.state::<crate::AppState>();
-    if !app_state.ui.snapshot().show_system_bay {
-        crate::windows::hide_notice_bubble(&app, &app_state.windows);
-        return Ok(());
-    }
-    crate::windows::show_notice_bubble(&app, &app_state.windows);
-    Ok(())
-}
-
-#[tauri::command(async)]
-pub fn hide_notice_bubble(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, NotificationsState>,
-) -> Result<(), String> {
-    state.clear_pending();
-    let app_state = app.state::<crate::AppState>();
-    crate::windows::hide_notice_bubble(&app, &app_state.windows);
-    Ok(())
-}
-
-/// 前端按气泡内容测量出逻辑尺寸后同步；气泡显示中会立即跟随重定位。
-#[tauri::command(async)]
-pub fn set_notice_size(
-    app: tauri::AppHandle,
-    width: f64,
-    height: f64,
-) -> Result<(), String> {
-    if !width.is_finite() || !height.is_finite() {
-        return Err("通知气泡尺寸无效".into());
-    }
-    let app_state = app.state::<crate::AppState>();
-    app_state.windows.set_notice_size(width, height);
-    crate::windows::reposition_notice(&app, &app_state.windows);
-    Ok(())
 }
 
 // ───────────────────────────── 单元测试 ─────────────────────────────

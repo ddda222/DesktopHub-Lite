@@ -78,8 +78,6 @@ features = [
   "UI_Notifications",
   "UI_Notifications_Management",
   "UI_Shell",
-  "Win32_UI_Accessibility",
-  "Win32_UI_Input_Ime",
   "Win32_System_Diagnostics_ToolHelp",
 ]
 

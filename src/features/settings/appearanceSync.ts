@@ -26,7 +26,11 @@ export const DESKTOP_APPEARANCE_OWNED_KEYS = [
   'showAppNames',
   'livingMotion',
   'particleEffects',
-  'startupSplash'
+  'startupSplash',
+  'showWeather',
+  'weatherCity',
+  'weatherLat',
+  'weatherLon'
 ] as const
 
 export type DesktopOwnedAppearanceKey = (typeof DESKTOP_APPEARANCE_OWNED_KEYS)[number]
@@ -53,7 +57,11 @@ export function pickDesktopOwnedAppearancePatch(
     showAppNames: draft.showAppNames,
     livingMotion: draft.livingMotion !== false,
     particleEffects: draft.particleEffects !== false,
-    startupSplash: draft.startupSplash !== false
+    startupSplash: draft.startupSplash !== false,
+    showWeather: draft.showWeather !== false,
+    weatherCity: typeof draft.weatherCity === 'string' ? draft.weatherCity : '',
+    weatherLat: typeof draft.weatherLat === 'number' && Number.isFinite(draft.weatherLat) ? draft.weatherLat : null,
+    weatherLon: typeof draft.weatherLon === 'number' && Number.isFinite(draft.weatherLon) ? draft.weatherLon : null
   }
 }
 

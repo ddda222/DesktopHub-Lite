@@ -15,6 +15,7 @@ import ClipboardPopover from '@/features/clipboard/ClipboardPopover'
 import FileShelf from '@/features/files/FileShelf'
 import MailNotices from '@/features/mail/MailNotices'
 import { providerName, useMailList, type MailNotice } from '@/features/mail/mail'
+import { formatMailSenderLabel, splitMailNotices } from '@/features/mail/mailFormat'
 import OcrResultPanel from '@/features/ocr/OcrResultPanel'
 import PackConsole from '@/features/pack/PackConsole'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
@@ -37,7 +38,6 @@ import {
   selectVisibleApps,
   setCategory,
   startScreenOcr,
-  toggleTrayDrawer,
   useHubStore
 } from '@/store'
 import ApprovalPrompt from './ApprovalPrompt'
@@ -55,7 +55,6 @@ import IslandToolbar, {
   type IslandSectionValue,
   type IslandToolbarHandle
 } from './components/IslandToolbar'
-import OrcaAccountCard from './components/OrcaAccountCard'
 import OrcaQuickCard from './components/OrcaQuickCard'
 import { useAppDragReorder } from './composables/useAppDragReorder'
 import { useCapsuleEdgeProgress } from './composables/useCapsuleEdgeProgress'
@@ -92,7 +91,6 @@ import {
   type OrcaActivityRecord
 } from './orcaActivity'
 import { createOwnedElementBinder } from './refOwnership'
-import { systemBayWidthFor } from './systemBayMetrics'
 import { useApprovals } from './useApprovals'
 
 import './styles/island-base.css'
@@ -101,7 +99,6 @@ import './styles/island-variants.css'
 import './styles/island-subcomponents.css'
 
 const VARIANT: IslandVariant = 'standard'
-const IS_WORKBENCH_THEME = true
 
 export default function IslandEntry() {
   // Store 订阅（纯 Tauri 桌面端单浅色主题）
@@ -112,12 +109,9 @@ export default function IslandEntry() {
   const hostExpanded = useHubStore((s) => s.ui.islandExpanded)
   const page = useHubStore((s) => s.ui.islandPage)
   const detailId = useHubStore((s) => s.ui.detailId)
-  const islandPanel = useHubStore((s) => s.ui.panel)
-  const trayDrawerOpening = useHubStore((s) => s.trayDrawerOpening)
   const suppressed = useHubStore((s) => s.ui.fullscreenSuppressed)
   const islandReducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
   const islandAppearance = useHubStore((s) => s.ui.islandAppearance)
-  const showSystemBay = useHubStore((s) => s.ui.showSystemBay)
   const wechatEnabled = useHubStore((s) => s.ui.wechatEnabled)
   const wechatAttention = useHubStore((s) => s.ui.wechatAttention)
   const ocrState = useHubStore((s) => s.ocr)
@@ -283,10 +277,18 @@ export default function IslandEntry() {
     () => mailNotices.filter((item) => !seenMail.includes(item.id)),
     [mailNotices, seenMail]
   )
-  const quickMailCode = useMemo(
-    () => newMail.find((item) => Boolean(item.code?.trim())) ?? null,
+  const [previewQuickMailCode, setPreviewQuickMailCode] = useState<MailNotice | null>(null)
+  const { quickCodeMail: realQuickMailCode, ordinaryMails: ordinaryNewMail } = useMemo(
+    () => splitMailNotices(newMail),
     [newMail]
   )
+  const quickMailCode = previewQuickMailCode ?? realQuickMailCode
+  const ordinaryMailTooltip = useMemo(() => {
+    const [first] = ordinaryNewMail
+    if (!first) return ''
+    if (ordinaryNewMail.length > 1) return `${ordinaryNewMail.length} 封新邮件 · 点击标记已阅`
+    return `${formatMailSenderLabel(first)}：${first.subject || '新邮件'}（点击标记已阅）`
+  }, [ordinaryNewMail])
   const [copyingQuickCode, setCopyingQuickCode] = useState(false)
   const [quickOcrClip, setQuickOcrClip] = useState<QuickImageOcrPayload | null>(null)
   const [appSearch, setAppSearch] = useState('')
@@ -419,7 +421,6 @@ export default function IslandEntry() {
 
   /* ==================== 1. 通知脉冲、遥测与 Orca 双账号 Hooks ==================== */
   const [urgentFeedback, setUrgentFeedback] = useState(false)
-  const [orcaAccountCardOpen, setOrcaAccountCardOpen] = useState(false)
   const [orcaQuickCardOpen, setOrcaQuickCardOpen] = useState(false)
   const [livingReceipt, setLivingReceipt] = useState<LivingReceipt | null>(null)
   const [audioPlaying, setAudioPlaying] = useState(false)
@@ -438,7 +439,6 @@ export default function IslandEntry() {
     setMailSelected,
     seenMail,
     setSeenMail,
-    mailSummary,
     approvalItems,
     answerApproval,
     setOrcaActivities,
@@ -458,7 +458,6 @@ export default function IslandEntry() {
   const tucked = rawTucked && !dropZoneMorphActive
   tuckedRef.current = tucked
 
-  const systemBayActive = showSystemBay !== false && !expanded && !tucked
   const revealed = !tucked
   const materialRequested = islandAppearance.webgl !== false
   const { active: effectsActive, quality, plainMaterial } = useIslandEffects(
@@ -569,11 +568,8 @@ export default function IslandEntry() {
     pendingPromptCount,
     activePulseBanner: pulse.activePulseBanner,
     silentPulseBadge: pulse.silentPulseBadge,
-    orcaAccountCardOpen,
     quickOcrClip,
     quickMailCode,
-    newMail,
-    mailSummary,
     receivingFiles,
     runTask,
     runLog,
@@ -584,22 +580,12 @@ export default function IslandEntry() {
     hasLivingReceipt: Boolean(livingReceipt)
   })
 
-  const orca = useOrcaAccounts({
+  useOrcaAccounts({
     expanded,
-    orcaAccountCardOpen,
-    setOrcaAccountCardOpen,
-    isOrcaQuickCardOpen: () => orcaQuickCardOpen,
     tucked,
-    blockingApproval,
-    showQuickOcr: capsule.showQuickOcr,
-    activePulseBanner: pulse.activePulseBanner,
-    hoveringQuickAction,
-    setHoveringQuickAction,
     barWindowVisible,
     telemetryPrefs: capsule.telemetryPrefs,
-    showPeripherals: capsule.showPeripherals,
-    cancelHover: () => interactionBridgeRef.current?.cancelHover(),
-    showFeedback: capsule.showFeedback
+    showPeripherals: capsule.showPeripherals
   })
 
   /** 胶囊瞬态回执同步：收起态驱动胶囊平滑形变与 HRGN 扩展，展开态直接在顶壳呈现药丸回执。 */
@@ -651,7 +637,6 @@ export default function IslandEntry() {
         liquidChargeActive: false,
         showQuickOcr: capsule.showQuickOcr,
         showQuickCode: capsule.showQuickCode,
-        orcaAccountCardOpen,
         orcaQuickCardOpen,
         hasActivePulseBanner: Boolean(pulse.activePulseBanner),
         hasLegacyFeedback: Boolean(capsule.feedbackText),
@@ -672,7 +657,6 @@ export default function IslandEntry() {
       dropZoneMorphActive,
       capsule.showQuickOcr,
       capsule.showQuickCode,
-      orcaAccountCardOpen,
       orcaQuickCardOpen,
       pulse.activePulseBanner,
       capsule.feedbackText,
@@ -712,8 +696,6 @@ export default function IslandEntry() {
     packHighlightTone: capsule.packHighlightTone,
     showPackStrip: capsule.showPackStrip,
     chargeActive: false,
-    showOrcaAccountRing: orca.showOrcaAccountRing,
-    orcaAccountCardOpen,
     orcaQuickCardOpen,
     livingReceipt,
     livingState,
@@ -762,7 +744,19 @@ export default function IslandEntry() {
     wechatEnabled &&
     wechatAttention &&
     !dropZoneMorphActive &&
-    !orcaAccountCardOpen &&
+    !capsule.hasWorkingTask &&
+    !blockingApproval &&
+    !questionCapsulePrompt &&
+    !pulse.activePulseBanner &&
+    !capsule.feedbackText &&
+    !capsule.showQuickOcr &&
+    !capsule.showQuickCode
+
+  const showInlineMailAttention =
+    !expanded &&
+    !tucked &&
+    ordinaryNewMail.length > 0 &&
+    !dropZoneMorphActive &&
     !capsule.hasWorkingTask &&
     !blockingApproval &&
     !questionCapsulePrompt &&
@@ -794,8 +788,6 @@ export default function IslandEntry() {
     motionReduced,
     showQuickOcr: capsule.showQuickOcr,
     quickOcrClip,
-    orcaAccountCardOpen,
-    setOrcaAccountCardOpen,
     orcaQuickCardOpen,
     setOrcaQuickCardOpen,
     livingReceipt,
@@ -807,7 +799,6 @@ export default function IslandEntry() {
     livingState,
     orcaStatus: capsule.orcaStatus,
     getCurrentCapsuleWidth: () => visibleWidthRef.current,
-    onCancelOrcaRingHover: () => orca.cancelOrcaRingHover(),
     onRequestQueueGeometry: () => {
       geometryBridgeRef.current?.queueGeometry()
     },
@@ -968,8 +959,6 @@ export default function IslandEntry() {
     barWindowVisible,
     isAppDragging: () => dragBridgeRef.current?.appDrag.active ?? false,
     isContextMenuOpen: () => ctxBridgeRef.current?.contextMenu.open ?? false,
-    isTrayDrawerOpen: () => islandPanel === 'tray' || trayDrawerOpening,
-    orcaAccountCardOpen,
     blockingApproval,
     viewingOrcaActivity,
     activePulseBanner: pulse.activePulseBanner,
@@ -1120,21 +1109,26 @@ export default function IslandEntry() {
     orcaActivityOpen,
     setOrcaActivityOpen,
     viewingOrcaActivity,
-    orcaAccountCardOpen,
-    setOrcaAccountCardOpen,
     isOrcaQuickCardOpen: () => orcaQuickCardOpen,
     closeOrcaQuickCard: () => livingMotion.closeOrcaQuickCard(),
     hasLivingReceipt: () => Boolean(livingReceipt),
     onLivingWheelVolume: (deltaY) => livingMotion.adjustMasterVolumeByStep(deltaY),
-    switchingOrcaAccountId: orca.switchingOrcaAccountId,
-    cancelOrcaRingHover: orca.cancelOrcaRingHover,
     mailSelected,
     setMailSelected,
     viewingMail,
     seenMail,
     setSeenMail,
     newMail,
+    ordinaryNewMail,
     quickMailCode,
+    onQuickMailCodeCopied: (code) => {
+      if (islandAppearance.livingMotion !== false) {
+        livingMotion.triggerMailCodeCopiedReceipt(code)
+      } else {
+        capsule.showFeedback('copied', `验证码 ${code} 已复制`, undefined, false, 1650)
+      }
+    },
+    onClearPreviewMailCode: () => setPreviewQuickMailCode(null),
     copyingQuickCode,
     setCopyingQuickCode,
     quickOcrClip,
@@ -1164,20 +1158,6 @@ export default function IslandEntry() {
     isDisposed: () => disposedRef.current
   })
   interactionBridgeRef.current = interaction
-
-  /** 指针从系统舱移回左侧主胶囊（仍停在命中区内且未展开）时，温和补排一次正常悬停展开。 */
-  const rescheduleHoverOnSystemBayLeave = useCallback(() => {
-    if (
-      !disposedRef.current &&
-      systemBayActive &&
-      hoveringRef.current &&
-      !expanded &&
-      !hostExpanded &&
-      !interaction.hasHoverTimer()
-    ) {
-      interaction.scheduleHoverOpen()
-    }
-  }, [systemBayActive, expanded, hostExpanded, interaction])
 
   const geometry = useIslandGeometry({
     viewportRef,
@@ -1277,11 +1257,6 @@ export default function IslandEntry() {
   })
   geometryBridgeRef.current = geometry
   const { splitCardVisible } = geometry
-
-  const openTrayDrawerFromToolbar = useCallback(() => {
-    interaction.cancelHover()
-    void toggleTrayDrawer()
-  }, [interaction])
 
   const storeReady = useHubStore((s) => s.ready)
   const startupCoalesceCheckedRef = useRef(false)
@@ -1704,6 +1679,7 @@ export default function IslandEntry() {
         const seq = previewSeqRef.current
 
         if (action === 'reset') {
+          setPreviewQuickMailCode(null)
           curPulse.clearPulse()
           curLiving.clearLivingReceipt()
           return
@@ -1723,18 +1699,20 @@ export default function IslandEntry() {
         }
 
         if (action === 'pulse-mail') {
+          curPulse.clearPulse()
           curLiving.clearLivingReceipt()
-          curPulse.pushNotificationPulse({
-            id: `preview-mail-${seq}`,
-            source: 'mail',
-            projectName: 'Gmail',
-            statusLabel: '新邮件',
-            oneLineSummary: '验证码 482910，5 分钟内有效',
-            summary: 'Gmail · 新邮件 · 验证码 482910',
-            tooltip: '邮件通知脉冲预览（悬停暂停倒计时）',
-            tone: 'accent',
-            action: 'open-mail'
+          setPreviewQuickMailCode({
+            id: `preview-mail-code-${seq}`,
+            provider: 'gmail',
+            address: 'demo@example.com',
+            sender: 'Gmail',
+            subject: '验证码 482910',
+            code: '482910'
           })
+          const tMail = setTimeout(() => {
+            if (!cancelled && !disposedRef.current) setPreviewQuickMailCode(null)
+          }, 6000)
+          previewTimersRef.current.push(tMail)
           return
         }
 
@@ -2181,18 +2159,18 @@ export default function IslandEntry() {
 
             <IslandCapsuleBar
               expanded={expanded}
-              closingFromExpanded={closingFromExpanded}
               revealed={revealed}
               telemetry={false}
               variant={VARIANT}
               motionReduced={motionReduced}
+              scale={layout.scale}
               capsuleReceipt={activeReceipt}
               hasExpandedReceipt={hasExpandedReceipt}
               isNoticeStatus={capsule.isNoticeStatus}
               capsuleStatus={capsule.capsuleStatus}
               blockingApprovalTitle={blockingApproval ? blockingApproval.title : null}
-              systemBay={systemBayActive}
-              clockText={IS_WORKBENCH_THEME || !systemBayActive ? capsule.clockText : ''}
+              weather={capsule.weatherSnapshot}
+              clockText={capsule.clockText}
               telemetryReadout={capsule.telemetryReadout}
               telemetryStyle={capsule.telemetryStyle}
               questionPromptCount={questionCapsulePrompt?.count ?? pendingPromptCount}
@@ -2202,21 +2180,13 @@ export default function IslandEntry() {
               runProgress={capsule.runProgress}
               runPercentText={capsule.runPercentText}
               capsuleBadges={capsule.capsuleBadges}
-              showOrcaAccountRing={orca.showOrcaAccountRing}
-              orcaAccountCardOpen={orcaAccountCardOpen}
-              activeOrcaAccount={orca.activeOrcaAccount}
-              standbyOrcaAccount={orca.standbyOrcaAccount}
-              switchingOrcaAccountId={orca.switchingOrcaAccountId}
               showQuickOcr={capsule.showQuickOcr}
               quickOcrClip={quickOcrClip}
               showQuickCode={capsule.showQuickCode}
               quickMailCode={quickMailCode}
               copyingQuickCode={copyingQuickCode}
               livingReceipt={livingReceipt}
-              capsuleWidth={
-                layout.visibleWidth -
-                (systemBayActive ? systemBayWidthFor(layout.scale, IS_WORKBENCH_THEME) : 0)
-              }
+              capsuleWidth={layout.visibleWidth}
               volumeDragging={livingMotion.volumeDragging}
               volumeFillPercent={livingMotion.volFill}
               volumePercentText={livingMotion.volumePercentText}
@@ -2230,6 +2200,8 @@ export default function IslandEntry() {
               audioMuted={livingMotion.audioMuted}
               eqScales={livingMotion.eqScales}
               showInlineWechatAttention={showInlineWechatAttention}
+              showInlineMailAttention={showInlineMailAttention}
+              ordinaryMailTooltip={ordinaryMailTooltip}
               pillTransition={layout.pillTransition}
               actionTapPose={layout.actionTapPose}
               bindCapsuleTextEl={(el) => {
@@ -2243,9 +2215,6 @@ export default function IslandEntry() {
               }}
               onBeginWindowDrag={windowDrag.begin}
               onActivateCapsule={interaction.activateCapsule}
-              onOrcaRingHoverEnter={orca.onOrcaRingHoverEnter}
-              onOrcaRingHoverLeave={orca.onOrcaRingHoverLeave}
-              onToggleOrcaAccountCard={orca.toggleOrcaAccountCard}
               onFocusOrcaFromBadge={interaction.focusOrcaFromBadge}
               onPulseBadgeAction={() => interaction.handlePulseAction(pulse.silentPulseBadge)}
               onQuickOcrHoverEnter={() => {
@@ -2254,18 +2223,12 @@ export default function IslandEntry() {
                 interaction.scheduleQuickOcrExpire(15000)
               }}
               onQuickOcrHoverLeave={() => setHoveringQuickAction(false)}
-              onSystemBayHoverEnter={() => {
-                setHoveringQuickAction(true)
-                interaction.cancelHover()
-              }}
-              onSystemBayHoverLeave={() => {
-                setHoveringQuickAction(false)
-                rescheduleHoverOnSystemBayLeave()
-              }}
               onTriggerQuickImageOcr={interaction.triggerQuickImageOcr}
               onTriggerQuickImagePin={interaction.triggerQuickImagePin}
               onClearQuickOcr={interaction.clearQuickOcr}
               onCopyQuickMailCode={interaction.copyQuickMailCode}
+              onDismissQuickMailCode={interaction.dismissQuickMailCode}
+              onAcknowledgeOrdinaryMail={interaction.acknowledgeOrdinaryMail}
               onVolumeTrackPointerDown={(ev) => {
                 setHoveringQuickAction(true)
                 interaction.cancelHover()
@@ -2380,28 +2343,6 @@ export default function IslandEntry() {
               }}
             />
 
-            <OrcaAccountCard
-              open={orcaAccountCardOpen}
-              expanded={expanded}
-              tucked={tucked}
-              motionReduced={motionReduced}
-              pillTransition={layout.pillTransition}
-              actionTapPose={layout.actionTapPose}
-              accounts={orca.trackedOrcaAccounts}
-              refreshing={orca.refreshingOrcaAccounts}
-              switchingAccountId={orca.switchingOrcaAccountId || null}
-              error={orca.orcaAccountsSnapshot.error ?? ''}
-              formatQuotaLine={orca.formatOrcaAccountQuotaLine}
-              onHoverEnter={() => {
-                setHoveringQuickAction(true)
-                interaction.cancelHover()
-              }}
-              onHoverLeave={() => setHoveringQuickAction(false)}
-              onRefresh={orca.handleRefreshOrcaAccounts}
-              onClose={() => setOrcaAccountCardOpen(false)}
-              onSwitchAccount={orca.handleSwitchOrcaAccount}
-            />
-
             <OrcaQuickCard
               open={orcaQuickCardOpen}
               expanded={expanded}
@@ -2506,7 +2447,6 @@ export default function IslandEntry() {
               }}
               onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
               onTogglePinned={() => setPinned((p) => !p)}
-              onOpenTrayDrawer={openTrayDrawerFromToolbar}
               onOpenSettings={() => {
                 void openSettings()
               }}

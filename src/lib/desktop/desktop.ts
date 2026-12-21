@@ -16,7 +16,7 @@ import type { MotionMode } from '@/lib/motions'
 import type { TelemetryStyle } from '@/features/island/telemetryReadout'
 import type { DodgeContextPayload, DodgeStatePayload } from '@/features/island/cursorDodge'
 
-/** 当前窗口标识（如 bar / pop / settings / translation / capture / notice / quick-look-* 等）。 */
+/** 当前窗口标识（如 bar / pop / settings / translation / capture / quick-look-* 等）。 */
 export let windowLabel: string =
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in (window as unknown as Record<string, unknown>)
     ? getCurrentWindow().label
@@ -69,6 +69,14 @@ export interface IslandAppearance {
   particleEffects: boolean
   /** 开启开机启动粒子汇聚动画 */
   startupSplash: boolean
+  /** 是否在收起态时钟前显示今日天气图标与温度 */
+  showWeather: boolean
+  /** 手动指定的天气城市名（空串表示自动定位） */
+  weatherCity: string
+  /** 手动指定的天气纬度 */
+  weatherLat: number | null
+  /** 手动指定的天气经度 */
+  weatherLon: number | null
 }
 
 export interface PeripheralBattery {
@@ -205,7 +213,11 @@ export function defaultIslandAppearance(): IslandAppearance {
     showOrcaAccounts: true,
     livingMotion: true,
     particleEffects: true,
-    startupSplash: true
+    startupSplash: true,
+    showWeather: true,
+    weatherCity: '',
+    weatherLat: null,
+    weatherLon: null
   }
 }
 
@@ -251,10 +263,9 @@ export interface UiState {
     | 'sticky'
     | 'category'
     | 'overflow'
-    | 'tray'
     | null
-  /** 方案 A 一体式系统舱总开关（默认开启） */
-  showSystemBay: boolean
+  /** 是否启用 Windows 系统通知监听（默认开启） */
+  enableSystemNotifications: boolean
   settingsOpen: boolean
   settingsRequest: [number, SettingsSection] | null
   paused: boolean
@@ -285,7 +296,7 @@ const EMPTY_UI: UiState = {
   wechatAttention: false,
   wechatEvent: 0,
   panel: null,
-  showSystemBay: true,
+  enableSystemNotifications: true,
   settingsOpen: false,
   settingsRequest: null,
   paused: false,
@@ -507,27 +518,7 @@ export async function copyIslandText(text: string): Promise<void> {
   await invokeHost('copy_island_text', { text })
 }
 
-// ───────────────────────────── 一体式系统舱 / 托盘 / 通知 / 输入法 ─────────────────────────────
-
-export interface TrayItem {
-  id: string
-  name: string
-  icon: string
-  kind: 'app' | 'system'
-  hidden: boolean
-  tooltip: string
-}
-
-export interface TrayList {
-  items: TrayItem[]
-  cached: boolean
-  autoHideTaskbar: boolean
-}
-
-export interface ImeStatus {
-  zh: boolean
-  language: 'zh' | 'en'
-}
+// ───────────────────────────── Windows 系统通知与天气 ─────────────────────────────
 
 export interface NotificationItem {
   id: number
@@ -550,8 +541,24 @@ export interface DndStatus {
   supported: boolean
 }
 
-const EMPTY_TRAY: TrayList = { items: [], cached: false, autoHideTaskbar: false }
-const EMPTY_IME: ImeStatus = { zh: true, language: 'zh' }
+export interface WeatherSnapshot {
+  available: boolean
+  temperatureC: number | null
+  weatherCode: number | null
+  isDay: boolean
+  cityName: string
+  updatedAtMs: number
+  stale: boolean
+}
+
+export interface WeatherCityCandidate {
+  name: string
+  admin1: string
+  country: string
+  latitude: number
+  longitude: number
+}
+
 const EMPTY_NOTIFICATIONS: NotificationsSnapshot = {
   access: 'unspecified',
   dnd: false,
@@ -559,67 +566,14 @@ const EMPTY_NOTIFICATIONS: NotificationsSnapshot = {
   items: []
 }
 
-export async function requestShowSystemBay(enabled: boolean): Promise<UiState | null> {
-  return invokeHost<UiState>('set_show_system_bay', { enabled })
-}
-
-export async function setPopAnchor(
-  align?: 'left' | 'center' | 'right' | 'end' | null,
-  placement?: 'auto' | 'above' | 'below' | null
-): Promise<void> {
-  await invokeHost('set_pop_anchor', { align: align ?? null, placement: placement ?? null })
-}
-
-export async function listTrayItems(): Promise<TrayList> {
-  try {
-    return await invokeHost<TrayList>('list_tray_items')
-  } catch {
-    return { ...EMPTY_TRAY }
-  }
-}
-
-export async function listHiddenTrayItems(force = false): Promise<TrayList> {
-  try {
-    return await invokeHost<TrayList>('list_hidden_tray_items', { force })
-  } catch {
-    return { ...EMPTY_TRAY }
-  }
-}
-
-export async function invokeTrayItem(id: string): Promise<void> {
-  await invokeHost('invoke_tray_item', { id })
-}
-
-export async function contextMenuTrayItem(id: string): Promise<void> {
-  await invokeHost('context_menu_tray_item', { id })
-}
-
-export async function getImeStatus(): Promise<ImeStatus> {
-  try {
-    return await invokeHost<ImeStatus>('get_ime_status')
-  } catch {
-    return { ...EMPTY_IME }
-  }
-}
-
-export async function setImeMode(language: 'zh' | 'en'): Promise<ImeStatus | null> {
-  try {
-    return await invokeHost<ImeStatus>('set_ime_mode', { language })
-  } catch {
-    return null
-  }
-}
-
-export async function toggleIme(): Promise<ImeStatus | null> {
-  try {
-    return await invokeHost<ImeStatus>('toggle_ime')
-  } catch {
-    return null
-  }
-}
-
-export async function onImeChanged(handler: (status: ImeStatus) => void): Promise<() => void> {
-  return listenHost<ImeStatus>('ime-changed', handler)
+export const EMPTY_WEATHER: WeatherSnapshot = {
+  available: false,
+  temperatureC: null,
+  weatherCode: null,
+  isDay: true,
+  cityName: '',
+  updatedAtMs: 0,
+  stale: false
 }
 
 export async function getNotifications(): Promise<NotificationsSnapshot> {
@@ -635,14 +589,6 @@ export async function refreshNotifications(): Promise<NotificationsSnapshot> {
     return await invokeHost<NotificationsSnapshot>('refresh_notifications')
   } catch {
     return { ...EMPTY_NOTIFICATIONS }
-  }
-}
-
-export async function takePendingToast(): Promise<NotificationItem | null> {
-  try {
-    return (await invokeHost<NotificationItem | null>('take_pending_toast')) ?? null
-  } catch {
-    return null
   }
 }
 
@@ -678,18 +624,6 @@ export async function openNotificationSettings(): Promise<void> {
   await invokeHost('open_notification_settings')
 }
 
-export async function showNoticeBubble(): Promise<void> {
-  await invokeHost('show_notice_bubble')
-}
-
-export async function hideNoticeBubble(): Promise<void> {
-  await invokeHost('hide_notice_bubble')
-}
-
-export async function setNoticeSize(width: number, height: number): Promise<void> {
-  await invokeHost('set_notice_size', { width: Math.round(width), height: Math.round(height) })
-}
-
 export async function onNotificationsChanged(
   handler: (snapshot: NotificationsSnapshot) => void
 ): Promise<() => void> {
@@ -700,4 +634,31 @@ export async function onNotificationToast(
   handler: (item: NotificationItem) => void
 ): Promise<() => void> {
   return listenHost<NotificationItem>('notification-toast', handler)
+}
+
+export async function getWeatherSnapshot(): Promise<WeatherSnapshot> {
+  try {
+    return await invokeHost<WeatherSnapshot>('get_weather_snapshot')
+  } catch {
+    return { ...EMPTY_WEATHER }
+  }
+}
+
+export async function refreshWeather(): Promise<WeatherSnapshot> {
+  try {
+    return await invokeHost<WeatherSnapshot>('refresh_weather')
+  } catch {
+    return { ...EMPTY_WEATHER }
+  }
+}
+
+export async function searchWeatherCities(query: string): Promise<WeatherCityCandidate[]> {
+  if (!query.trim()) return []
+  return await invokeHost<WeatherCityCandidate[]>('search_weather_cities', { query })
+}
+
+export async function onWeatherChanged(
+  handler: (snapshot: WeatherSnapshot) => void
+): Promise<() => void> {
+  return listenHost<WeatherSnapshot>('island-weather', handler)
 }

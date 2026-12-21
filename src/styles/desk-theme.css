@@ -1,4 +1,4 @@
-/* DesktopHub-Lite 极简石墨（Graphite Dark）岛体与系统舱语义令牌（纯色哑光，关闭 WebGL2 与模糊） */
+/* DesktopHub-Lite 极简石墨（Graphite Dark）岛体语义令牌（纯色哑光，关闭 WebGL2 与模糊） */
 :root[data-theme='dark'],
 :root[data-theme='dark'] :is(.island-hit-area, .pop-root) {
   color-scheme: dark;
@@ -7,21 +7,6 @@
   --r-card: 12px;
   --r-tile: 10px;
   --r-chip: 10px;
-  --sb-badge: var(--accent-ink);
-  --sb-dot-ring: var(--bar-bg);
-  --sb-ime-bg: var(--accent-weak);
-  --sb-ime-ink: var(--accent-ink);
-  --sb-ime-border: var(--line);
-  --sb-chip-radius: 7px;
-  --sb-divider: var(--line-strong);
-  --sb-tile-hover: var(--hover);
-  --sb-card: var(--tile-rest-bg);
-  --sb-card-border: var(--line);
-  --sb-card-hover: var(--tile-hover-shadow);
-  --sb-hidden-border-style: solid;
-  --sb-title-font: inherit;
-  --sb-clear-ink: var(--text-2);
-  --sb-notice-accent: var(--accent-ink);
   --volume-fill: var(--tint-sky, var(--accent));
   --volume-progress: var(--accent);
   --content-gutter: 16px;

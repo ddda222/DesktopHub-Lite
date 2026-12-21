@@ -49,6 +49,18 @@ pub struct IslandAppearance {
     /// 开启开机微粒汇聚启动动画，默认开启。
     #[serde(default = "IslandAppearance::default_startup_splash")]
     pub startup_splash: bool,
+    /// 是否在收起态时钟前显示今日天气图标与温度，默认开启。
+    #[serde(default = "IslandAppearance::default_show_weather")]
+    pub show_weather: bool,
+    /// 手动指定的天气城市名称（空串表示自动定位）。
+    #[serde(default)]
+    pub weather_city: String,
+    /// 手动指定的天气纬度（须与经度成对且有限）。
+    #[serde(default)]
+    pub weather_lat: Option<f64>,
+    /// 手动指定的天气经度（须与纬度成对且有限）。
+    #[serde(default)]
+    pub weather_lon: Option<f64>,
 }
 impl Default for IslandAppearance {
     fn default() -> Self {
@@ -76,6 +88,10 @@ impl Default for IslandAppearance {
             living_motion: true,
             particle_effects: true,
             startup_splash: true,
+            show_weather: true,
+            weather_city: String::new(),
+            weather_lat: None,
+            weather_lon: None,
         }
     }
 }
@@ -99,6 +115,34 @@ impl IslandAppearance {
     /// 默认开启开机微粒汇聚启动动画。
     pub fn default_startup_splash() -> bool {
         true
+    }
+
+    /// 默认开启收起态今日天气显示。
+    pub fn default_show_weather() -> bool {
+        true
+    }
+
+    /// 规范化天气城市名与经纬度（经纬度必须成对、有限且在合法地理范围内）。
+    pub fn normalize_weather_fields(&mut self) {
+        self.weather_city = self.weather_city.trim().chars().take(64).collect();
+        let valid_pair = match (self.weather_lat, self.weather_lon) {
+            (Some(lat), Some(lon))
+                if lat.is_finite()
+                    && lon.is_finite()
+                    && (-90.0..=90.0).contains(&lat)
+                    && (-180.0..=180.0).contains(&lon) =>
+            {
+                Some((lat, lon))
+            }
+            _ => None,
+        };
+        if let Some((lat, lon)) = valid_pair {
+            self.weather_lat = Some(lat);
+            self.weather_lon = Some(lon);
+        } else {
+            self.weather_lat = None;
+            self.weather_lon = None;
+        }
     }
 
     // 保留旧配置字段以兼容便携数据，显示统一采用主题实底。
@@ -154,6 +198,7 @@ impl IslandAppearance {
         }
         self.orca_tracked_account_ids =
             crate::orca_accounts::normalize_tracked_account_ids(&self.orca_tracked_account_ids);
+        self.normalize_weather_fields();
         self
     }
 }
@@ -172,6 +217,7 @@ pub fn save_island_appearance(
     appearance.motion = IslandAppearance::normalize_motion_mode(&appearance.motion);
     appearance.orca_tracked_account_ids =
         crate::orca_accounts::normalize_tracked_account_ids(&appearance.orca_tracked_account_ids);
+    appearance.normalize_weather_fields();
     if !(100..=2000).contains(&hover_ms) || !(100..=4000).contains(&leave_ms) {
         return Err("展开延时为 100–2000 毫秒，收起延时为 100–4000 毫秒".into());
     }
@@ -199,6 +245,10 @@ pub fn save_island_appearance(
     let capture_changed = appearance.hide_from_capture != previous.island_appearance.hide_from_capture
         || appearance.hide_from_capture || previous.island_capture_error.is_some();
     let anchor_changed = next.island_anchor != anchor;
+    let weather_changed = appearance.show_weather != previous.island_appearance.show_weather
+        || appearance.weather_city != previous.island_appearance.weather_city
+        || appearance.weather_lat != previous.island_appearance.weather_lat
+        || appearance.weather_lon != previous.island_appearance.weather_lon;
     next.island_appearance = appearance.clone();
     next.island_anchor = anchor.clone();
     next.island_hover_ms = hover_ms;
@@ -251,6 +301,9 @@ pub fn save_island_appearance(
     }
     crate::cursor_dodge::force_reset(&app);
     broadcast_ui(&app);
+    if weather_changed {
+        crate::weather::notify_preferences_changed(&app);
+    }
     Ok(())
 }
 
@@ -1433,5 +1486,45 @@ mod tests {
             assert_eq!(normalized.motion, "glide");
             assert_eq!(IslandAppearance::normalize_motion_mode(legacy), "glide");
         }
+    }
+
+    #[test]
+    fn weather_appearance_fields_default_and_normalize() {
+        let def = IslandAppearance::default();
+        assert!(def.show_weather);
+        assert!(def.weather_city.is_empty());
+        assert_eq!(def.weather_lat, None);
+        assert_eq!(def.weather_lon, None);
+
+        // 旧配置缺少天气字段时平滑回退默认开启与自动定位
+        let legacy: IslandAppearance = serde_json::from_str(r#"{"scale":100}"#).unwrap();
+        assert!(legacy.show_weather);
+        assert!(legacy.weather_city.is_empty());
+
+        // 非法或单边经纬度自动清零，城市名裁剪空白与超长部分
+        let mut custom = IslandAppearance::default();
+        custom.weather_city = format!("  {}  ", "上海".repeat(40));
+        custom.weather_lat = Some(31.23);
+        custom.weather_lon = None;
+        let normalized = custom.normalized_on_load();
+        assert_eq!(normalized.weather_city.chars().count(), 64);
+        assert_eq!(normalized.weather_lat, None);
+        assert_eq!(normalized.weather_lon, None);
+
+        let mut out_of_range = IslandAppearance::default();
+        out_of_range.weather_lat = Some(95.0);
+        out_of_range.weather_lon = Some(121.4);
+        let normalized = out_of_range.normalized_on_load();
+        assert_eq!(normalized.weather_lat, None);
+        assert_eq!(normalized.weather_lon, None);
+
+        let mut valid = IslandAppearance::default();
+        valid.weather_city = "  上海  ".into();
+        valid.weather_lat = Some(31.2304);
+        valid.weather_lon = Some(121.4737);
+        let normalized = valid.normalized_on_load();
+        assert_eq!(normalized.weather_city, "上海");
+        assert_eq!(normalized.weather_lat, Some(31.2304));
+        assert_eq!(normalized.weather_lon, Some(121.4737));
     }
 }

@@ -37,7 +37,7 @@ const requiredStores = [
   'src/features/island/useApprovals.ts',
   'src/features/clipboard/error-explanation.ts',
   'src/features/mail/mail.ts',
-  'src/features/systemBay/systemBayStore.ts',
+  'src/features/notifications/notificationsStore.ts',
   'src/features/sticky/useStickyNotes.ts',
   'src/features/files/shelf.ts',
   'src/features/pack/useTaskRunner.ts'
@@ -55,11 +55,15 @@ const pureLogicModules = [
   'src/lib/islandShapes.ts',
   'src/lib/islandNavLayouts.ts',
   'src/features/island/capsuleVisibility.ts',
+  'src/features/island/capsuleLockMetrics.ts',
   'src/features/island/cursorDodge.ts',
   'src/features/island/livingMotion.ts',
   'src/features/island/modeNavBudget.ts',
   'src/features/island/notchPath.ts',
   'src/features/island/appSearch.ts',
+  'src/features/island/weatherFormat.ts',
+  'src/features/mail/mailFormat.ts',
+  'src/features/notifications/notificationFormat.ts',
   'src/features/files/fileDropState.ts',
   'src/windows/pinImageZoom.ts'
 ]

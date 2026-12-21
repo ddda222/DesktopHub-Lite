@@ -1,9 +1,7 @@
 import {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
-  useState,
   type ButtonHTMLAttributes,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -14,17 +12,11 @@ import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import type { MailNotice } from '@/features/mail/mail'
 import type { TaskState } from '@/features/pack/useTaskRunner'
-import {
-  ensureSystemBayReady,
-  toggleImeMode,
-  useSystemBayStore
-} from '@/features/systemBay/systemBayStore'
-import type { OrcaAccountItem } from '@/lib/desktop/desktop'
+import type { WeatherSnapshot } from '@/lib/desktop/desktop'
 import { useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose, GsapTransitionSpec } from '@/lib/motionPresets'
-import { toggleTrayDrawer, type CapsuleReceipt } from '@/store'
+import type { CapsuleReceipt } from '@/store'
 import CapsuleMorphGlyph from '../CapsuleMorphGlyph'
-import OrcaAccountRing from '../OrcaAccountRing'
 import TelemetryCapsuleReadout from '../TelemetryCapsuleReadout'
 import type { IslandVariant } from '../motion/LiquidSkin'
 import type { NotificationPulseItem } from '../notificationPulse'
@@ -39,15 +31,16 @@ import type { ActiveSiteExitContext, LivingReceipt } from '../livingMotion'
 import MorphIconSwap from './MorphIconSwap'
 import OdometerText from './OdometerText'
 import PeripheralBatteryChip from './PeripheralBatteryChip'
+import WeatherBadge from './WeatherBadge'
 
 export interface IslandCapsuleBarProps {
   expanded: boolean
-  /** 正在从展开态收起至胶囊态途中（用于暂隐右侧系统舱避免过渡帧被裁切） */
-  closingFromExpanded?: boolean
   revealed: boolean
   telemetry: boolean
   variant: IslandVariant
   motionReduced: boolean
+  /** 当前显示缩放系数（0.75..1.25），用于遥测宽度预算。 */
+  scale?: number
   /** 胶囊瞬态回执（普通/成功 1600ms，错误 2800ms），供收起态区分布局与信息图标描边动画 */
   capsuleReceipt?: CapsuleReceipt | null
   /** 展开态顶部内联回执激活时隐去抓手横线，避免重叠 */
@@ -55,10 +48,10 @@ export interface IslandCapsuleBarProps {
   isNoticeStatus: boolean
   capsuleStatus: CapsuleStatusView
   blockingApprovalTitle: string | null
-  /** 收起态常驻时钟文本（HH:mm），与遥测及外设微电槽并排常驻，仅被瞬态高优回执临时替换 */
+  /** 收起态天气快照（为空或隐藏时不渲染） */
+  weather?: WeatherSnapshot | null
+  /** 收起态常驻时钟文本（HH:mm），与天气、遥测及外设微电槽并排常驻，仅被瞬态高优回执临时替换 */
   clockText?: string
-  /** 一体式系统舱：收起态右侧接出固定宽度系统舱（中英印章 / 托盘 / 通知铃铛） */
-  systemBay?: boolean
   telemetryReadout: TelemetryReadout | null
   telemetryStyle: TelemetryStyle
   questionPromptCount: number
@@ -67,11 +60,6 @@ export interface IslandCapsuleBarProps {
   runTaskStage: TaskState['stage']
   runProgress: number | null
   runPercentText: string
-  showOrcaAccountRing: boolean
-  orcaAccountCardOpen: boolean
-  activeOrcaAccount: OrcaAccountItem | null
-  standbyOrcaAccount: OrcaAccountItem | null
-  switchingOrcaAccountId: string | null
   capsuleBadges: CapsuleBadgeItem[]
   showQuickOcr: boolean
   quickOcrClip: QuickImageOcrPayload | null
@@ -111,12 +99,12 @@ export interface IslandCapsuleBarProps {
   eqScales?: readonly [number, number, number, number]
   /** 收起常态下岛内紧凑微信翠绿 wx 待关注微图标按钮 */
   showInlineWechatAttention?: boolean
+  /** 收起常态下普通新邮件提醒小图标按钮（无验证码） */
+  showInlineMailAttention?: boolean
+  ordinaryMailTooltip?: string
 
   onBeginWindowDrag: (event: ReactPointerEvent<HTMLElement>) => void
   onActivateCapsule: (event: MouseEvent) => void
-  onOrcaRingHoverEnter: () => void
-  onOrcaRingHoverLeave: () => void
-  onToggleOrcaAccountCard: () => void
   onFocusOrcaFromBadge: () => void
   onPulseBadgeAction: () => void
   onQuickOcrHoverEnter: () => void
@@ -125,6 +113,8 @@ export interface IslandCapsuleBarProps {
   onTriggerQuickImagePin: () => void
   onClearQuickOcr: () => void
   onCopyQuickMailCode: () => void
+  onDismissQuickMailCode?: () => void
+  onAcknowledgeOrdinaryMail?: () => void
   onVolumeTrackPointerDown: (event: ReactPointerEvent<HTMLElement>) => void
   onVolumeTrackPointerMove: (event: ReactPointerEvent<HTMLElement>) => void
   onVolumeTrackPointerUp: (event: ReactPointerEvent<HTMLElement>) => void
@@ -132,8 +122,6 @@ export interface IslandCapsuleBarProps {
   onCycleSiteExit: () => void
   onOpenOrcaQuickCard: () => void
   onOpenWechat: () => void
-  onSystemBayHoverEnter: () => void
-  onSystemBayHoverLeave: () => void
 }
 
 interface PressBtnProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -153,18 +141,18 @@ function PressButton({ tapPose, children, ...rest }: PressBtnProps) {
 export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   const {
     expanded,
-    closingFromExpanded = false,
     revealed,
     telemetry,
     variant,
     motionReduced,
+    scale = 1,
     capsuleReceipt,
     hasExpandedReceipt,
     isNoticeStatus,
     capsuleStatus,
     blockingApprovalTitle,
+    weather,
     clockText,
-    systemBay,
     telemetryReadout,
     telemetryStyle,
     questionPromptCount,
@@ -172,11 +160,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     runTaskStage,
     runProgress,
     runPercentText,
-    showOrcaAccountRing,
-    orcaAccountCardOpen,
-    activeOrcaAccount,
-    standbyOrcaAccount,
-    switchingOrcaAccountId,
     capsuleBadges,
     showQuickOcr,
     quickOcrClip,
@@ -203,11 +186,10 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     audioMuted,
     eqScales,
     showInlineWechatAttention,
+    showInlineMailAttention,
+    ordinaryMailTooltip,
     onBeginWindowDrag,
     onActivateCapsule,
-    onOrcaRingHoverEnter,
-    onOrcaRingHoverLeave,
-    onToggleOrcaAccountCard,
     onFocusOrcaFromBadge,
     onPulseBadgeAction,
     onQuickOcrHoverEnter,
@@ -216,132 +198,16 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     onTriggerQuickImagePin,
     onClearQuickOcr,
     onCopyQuickMailCode,
+    onDismissQuickMailCode,
+    onAcknowledgeOrdinaryMail,
     onVolumeTrackPointerDown,
     onVolumeTrackPointerMove,
     onVolumeTrackPointerUp,
     onToggleAudioMute,
     onCycleSiteExit,
     onOpenOrcaQuickCard,
-    onOpenWechat,
-    onSystemBayHoverEnter,
-    onSystemBayHoverLeave
+    onOpenWechat
   } = props
-
-  const imeZh = useSystemBayStore((s) => s.ime.zh)
-  const unread = useSystemBayStore((s) => s.unread)
-  const bellPulse = useSystemBayStore((s) => s.bellPulse)
-
-  const [bellPulseOn, setBellPulseOn] = useState(false)
-  const bayHoveredRef = useRef(false)
-  const clockHoveredRef = useRef(false)
-  const emittedBayHoverRef = useRef(false)
-  const bellPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const prevBellPulseRef = useRef(bellPulse)
-
-  const callbacksRef = useRef({ onSystemBayHoverEnter, onSystemBayHoverLeave })
-  callbacksRef.current = { onSystemBayHoverEnter, onSystemBayHoverLeave }
-
-  const systemBayVisible = Boolean(systemBay && !expanded)
-
-  /** 统一管理右侧系统舱与左侧时钟的悬停隔离，确保卸载或状态切换时绝不残留 hoveringQuickAction = true。 */
-  const syncSystemBayHover = useCallback(
-    (visibleOverride?: boolean) => {
-      const vis = visibleOverride ?? systemBayVisible
-      const active = vis && (bayHoveredRef.current || clockHoveredRef.current)
-      if (active === emittedBayHoverRef.current) return
-      emittedBayHoverRef.current = active
-      if (active) callbacksRef.current.onSystemBayHoverEnter()
-      else callbacksRef.current.onSystemBayHoverLeave()
-    },
-    [systemBayVisible]
-  )
-
-  const onBayPointerEnter = useCallback(() => {
-    bayHoveredRef.current = true
-    syncSystemBayHover()
-  }, [syncSystemBayHover])
-
-  const onBayPointerLeave = useCallback(() => {
-    bayHoveredRef.current = false
-    syncSystemBayHover()
-  }, [syncSystemBayHover])
-
-  const onClockPointerEnter = useCallback(
-    (event: ReactPointerEvent<HTMLSpanElement>) => {
-      event.stopPropagation()
-      if (!systemBay) return
-      clockHoveredRef.current = true
-      syncSystemBayHover()
-    },
-    [systemBay, syncSystemBayHover]
-  )
-
-  const onClockPointerLeave = useCallback(
-    (event: ReactPointerEvent<HTMLSpanElement>) => {
-      event.stopPropagation()
-      clockHoveredRef.current = false
-      syncSystemBayHover()
-    },
-    [syncSystemBayHover]
-  )
-
-  const onClockPointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLSpanElement>) => {
-      if (!systemBay) return
-      event.stopPropagation()
-    },
-    [systemBay]
-  )
-
-  const onClockClick = useCallback(
-    (event: ReactMouseEvent<HTMLSpanElement>) => {
-      if (!systemBay) return
-      event.stopPropagation()
-      void toggleTrayDrawer()
-    },
-    [systemBay]
-  )
-
-  /** 新通知到达时让铃铛轻摆一下（先复位再触发，确保连续通知也能重新摆动）。 */
-  useEffect(() => {
-    if (bellPulse === prevBellPulseRef.current) return
-    prevBellPulseRef.current = bellPulse
-    if (bellPulseTimerRef.current !== null) {
-      clearTimeout(bellPulseTimerRef.current)
-      bellPulseTimerRef.current = null
-    }
-    setBellPulseOn(false)
-    const raf = requestAnimationFrame(() => {
-      setBellPulseOn(true)
-      bellPulseTimerRef.current = setTimeout(() => {
-        setBellPulseOn(false)
-        bellPulseTimerRef.current = null
-      }, 700)
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [bellPulse])
-
-  // 系统舱因主岛展开、细线态或设置关闭而卸载时主动复位悬停态
-  useEffect(() => {
-    if (!systemBayVisible) {
-      bayHoveredRef.current = false
-      clockHoveredRef.current = false
-      syncSystemBayHover(false)
-    }
-  }, [systemBayVisible, syncSystemBayHover])
-
-  useEffect(() => {
-    void ensureSystemBayReady()
-    return () => {
-      if (bellPulseTimerRef.current !== null) {
-        clearTimeout(bellPulseTimerRef.current)
-        bellPulseTimerRef.current = null
-      }
-      bayHoveredRef.current = false
-      clockHoveredRef.current = false
-      syncSystemBayHover(false)
-    }
-  }, [syncSystemBayHover])
 
   const hasLivingReceipt = !expanded && Boolean(livingReceipt)
   const compactVolumeReceipt = (capsuleWidth ?? 280) < 252
@@ -349,7 +215,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   const isWechatPulse =
     capsuleStatus.kind === 'pulse' && activePulseBanner?.source === 'wechat'
 
-  /** 按当前主胶囊剩余逻辑宽整项裁剪遥测指标（绝不靠 overflow: hidden 把字符从中间腰斩）。 */
+  /** 按当前锁宽主胶囊剩余逻辑宽整项裁剪遥测指标（绝不靠 overflow: hidden 把字符从中间腰斩）。 */
   const fittedTelemetryReadout = useMemo<TelemetryReadout | null>(() => {
     const raw = telemetryReadout
     if (!raw) return null
@@ -357,21 +223,22 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     const periphCount = capsuleBadges.filter((b) => Boolean(b.peripheral)).length
     const otherCount = capsuleBadges.length - periphCount
     const hasSiteChip = Boolean(showSiteExitChip && activeSiteExit)
-    const compactBarHidden = Boolean(systemBay && periphCount > 0 && hasSiteChip)
+    const compactBarHidden = Boolean(periphCount > 0 && hasSiteChip)
     return fitTelemetryReadout(raw, {
       capsuleWidth,
       variant,
       styleMode: telemetryStyle,
       compactBarHidden,
-      hasSystemBay: Boolean(systemBay),
+      hasWeather: Boolean(weather),
       hasClock: Boolean(clockText),
       hasEq: Boolean(showInlineAudioEqualizer),
       hasWechat: Boolean(showInlineWechatAttention),
+      hasMail: Boolean(showInlineMailAttention),
       hasOrcaBot: Boolean(showInlineOrcaBot),
       hasSiteChip,
       siteChipDomainLen: activeSiteExit?.domain?.length ?? 0,
       siteChipTargetLen: activeSiteExit?.currentTarget?.length ?? 0,
-      hasOrcaRing: Boolean(showOrcaAccountRing),
+      scale,
       peripheralBadgeCount: periphCount,
       otherBadgeCount: otherCount
     })
@@ -381,15 +248,16 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     capsuleBadges,
     showSiteExitChip,
     activeSiteExit,
-    systemBay,
     capsuleWidth,
     variant,
     telemetryStyle,
+    weather,
     clockText,
     showInlineAudioEqualizer,
     showInlineWechatAttention,
+    showInlineMailAttention,
     showInlineOrcaBot,
-    showOrcaAccountRing
+    scale
   ])
 
   const livingTimerKey = useMemo(() => {
@@ -401,7 +269,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   }, [livingReceipt])
 
   /**
-   * 右键/中键按下时不让左半胶囊抢到焦点：避免触发右键菜单时 `.capsule` 留下被系统舱分隔线截断的粗焦点框；
+   * 右键/中键按下时不让胶囊抢到焦点，避免触发右键菜单时留下粗焦点框；
    * 键盘 Tab 仍保留原生 `:focus-visible` 焦点环。
    */
   const onCapsuleMouseDown = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -425,8 +293,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   const barClassName = [
     'capsule-bar',
     showQuickOcr || showQuickCode ? 'has-quick-code' : '',
-    expanded && hasExpandedReceipt ? 'has-expanded-receipt' : '',
-    systemBayVisible ? 'has-system-bay' : ''
+    expanded && hasExpandedReceipt ? 'has-expanded-receipt' : ''
   ]
     .filter(Boolean)
     .join(' ')
@@ -470,16 +337,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   ]
     .filter(Boolean)
     .join(' ')
-
-  const orcaRingTitle = `Orca 账号：${activeOrcaAccount?.email || '托管账号'}${
-    activeOrcaAccount?.quota.fiveHourPercent != null
-      ? ` · 5h 剩 ${Math.max(0, Math.round(100 - activeOrcaAccount.quota.fiveHourPercent))}%`
-      : ''
-  }${
-    activeOrcaAccount?.quota.sevenDayPercent != null
-      ? ` · 7d 剩 ${Math.max(0, Math.round(100 - activeOrcaAccount.quota.sevenDayPercent))}%`
-      : ''
-  }（点击或悬停快速切号）`
 
   const depthInitial = motionReduced
     ? { opacity: 0 }
@@ -603,20 +460,11 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
               <span className={labelClassName}>
                 {capsuleStatus.kind === 'telemetry' && fittedTelemetryReadout ? (
                   <>
+                    {weather && <WeatherBadge snapshot={weather} />}
                     {clockText && (
-                      <span
-                        className={`capsule-pinned-clock tnum${
-                          systemBay ? ' is-clickable' : ''
-                        }`}
-                        onPointerDown={onClockPointerDown}
-                        onPointerEnter={onClockPointerEnter}
-                        onPointerLeave={onClockPointerLeave}
-                        onClick={onClockClick}
-                      >
-                        {clockText}
-                      </span>
+                      <span className="capsule-pinned-clock tnum">{clockText}</span>
                     )}
-                    {clockText && (fittedTelemetryReadout.segments?.length ?? 0) > 0 && (
+                    {(weather || clockText) && (fittedTelemetryReadout.segments?.length ?? 0) > 0 && (
                       <span className="capsule-clock-sep" aria-hidden="true" />
                     )}
                     {(fittedTelemetryReadout.segments?.length ?? 0) > 0 && (
@@ -717,25 +565,18 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                       />
                     ) : null}
 
-                    {clockText && capsuleStatus.kind === 'idle' && (
+                    {(weather || clockText) && capsuleStatus.kind === 'idle' && (
                       <>
-                        <span
-                          className={`capsule-pinned-clock tnum${
-                            systemBay ? ' is-clickable' : ''
-                          }`}
-                          onPointerDown={onClockPointerDown}
-                          onPointerEnter={onClockPointerEnter}
-                          onPointerLeave={onClockPointerLeave}
-                          onClick={onClockClick}
-                        >
-                          {clockText}
-                        </span>
+                        {weather && <WeatherBadge snapshot={weather} />}
+                        {clockText && (
+                          <span className="capsule-pinned-clock tnum">{clockText}</span>
+                        )}
                         <span className="capsule-clock-sep" aria-hidden="true" />
                       </>
                     )}
 
                     <span ref={bindCapsuleStatusLabelEl} className="capsule-status-text truncate text-xs font-medium text-ink">
-                      {systemBay && capsuleStatus.kind === 'idle' ? '就绪' : capsuleStatus.text}
+                      {capsuleStatus.kind === 'idle' ? '就绪' : capsuleStatus.text}
                     </span>
 
                     {runTaskStage === 'running' && runPercentText && (
@@ -761,6 +602,26 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                   <span className="wechat-inline-core" aria-hidden="true">
                     <Icon name="wechat" size={13} stroke={1.75} />
                     <span className="wechat-pulse-ring" />
+                  </span>
+                </button>
+              )}
+
+              {/* 收起常态下普通新邮件提醒小图标按钮（带微红点，点击标记已阅） */}
+              {!expanded && showInlineMailAttention && (
+                <button
+                  type="button"
+                  className="living-inline-mail-btn"
+                  title={ordinaryMailTooltip || '收到新邮件 · 点击标记已阅'}
+                  aria-label={ordinaryMailTooltip || '收到新邮件，点击标记已阅'}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onAcknowledgeOrdinaryMail?.()
+                  }}
+                >
+                  <span className="mail-inline-core" aria-hidden="true">
+                    <Icon name="mail" size={13} stroke={1.75} />
+                    <span className="mail-attention-dot" />
                   </span>
                 </button>
               )}
@@ -818,38 +679,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                   <span className="living-site-domain max-w-[78px] truncate font-medium text-ink">{activeSiteExit.domain}</span>
                   <span className="living-site-exit rounded bg-accent-weak px-1 font-mono text-[9px] font-semibold text-accent">{activeSiteExit.currentTarget}</span>
                 </button>
-              )}
-
-              {/* Orca 双账号剩余额度直读徽章 */}
-              {showOrcaAccountRing && (
-                <span
-                  className={`orca-ring-trigger${orcaAccountCardOpen ? ' is-open' : ''}`}
-                  role="button"
-                  tabIndex={-1}
-                  title={orcaRingTitle}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onPointerEnter={(e) => {
-                    e.stopPropagation()
-                    onOrcaRingHoverEnter()
-                  }}
-                  onPointerLeave={(e) => {
-                    e.stopPropagation()
-                    onOrcaRingHoverLeave()
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onToggleOrcaAccountCard()
-                  }}
-                >
-                  <OrcaAccountRing
-                    primary={activeOrcaAccount}
-                    secondary={standbyOrcaAccount}
-                    switching={Boolean(switchingOrcaAccountId)}
-                    active={orcaAccountCardOpen}
-                    reduced={motionReduced}
-                    showPercent
-                  />
-                </span>
               )}
 
               {/* 右侧副舱微徽标 */}
@@ -1011,11 +840,12 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           reduced={motionReduced}
                         />
                         <span className="living-receipt-main">
-                          {livingReceipt.isUrl
-                            ? '已复制链接'
-                            : `已复制 · ${livingReceipt.charCount} 字`}
+                          {livingReceipt.label ??
+                            (livingReceipt.isUrl
+                              ? '已复制链接'
+                              : `已复制 · ${livingReceipt.charCount} 字`)}
                         </span>
-                        {livingReceipt.preview && showCopyPreview && (
+                        {!livingReceipt.label && livingReceipt.preview && showCopyPreview && (
                           <span className="living-receipt-sub">
                             “{livingReceipt.preview}”
                           </span>
@@ -1138,96 +968,42 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         transition={pillTransition}
       >
         {showQuickCode && quickMailCode ? (
-          <PressButton
-            key="quick-code"
-            tapPose={actionTapPose}
-            className="capsule-code-btn"
-            type="button"
-            disabled={copyingQuickCode}
-            title={`一键复制来自 ${quickMailCode.sender || '邮件'} 的验证码`}
-            onClick={(e) => {
-              e.stopPropagation()
-              onCopyQuickMailCode()
-            }}
-          >
-            <Icon name="copy" size={11} />
-            <span ref={bindQuickCodeTextEl}>{quickMailCode.code}</span>
-          </PressButton>
+          <div key="quick-code" className="capsule-code-actions">
+            <PressButton
+              tapPose={actionTapPose}
+              className="capsule-code-btn capsule-mail-code-btn"
+              type="button"
+              disabled={copyingQuickCode}
+              title={`一键复制来自 ${quickMailCode.sender || '邮件'} 的验证码`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                onCopyQuickMailCode()
+              }}
+            >
+              <Icon name="copy" size={11} />
+              <span ref={bindQuickCodeTextEl} className="capsule-mail-code-value">
+                {quickMailCode.code}
+              </span>
+            </PressButton>
+            <PressButton
+              tapPose={actionTapPose}
+              className="capsule-ocr-dismiss capsule-mail-code-dismiss"
+              type="button"
+              title="忽略验证码提示"
+              aria-label="忽略验证码提示"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                onDismissQuickMailCode?.()
+              }}
+            >
+              <Icon name="close" size={10} />
+            </PressButton>
+          </div>
         ) : null}
       </GsapPresence>
 
-      {/* 一体式系统舱：收起态右侧固定宽度系统舱（1px 发丝线 + 中/英印章 + 托盘图标 + 通知铃铛） */}
-      {systemBayVisible && (
-        <>
-          <span className={`sb-divider${closingFromExpanded ? ' is-recessing' : ''}`} aria-hidden="true" />
-          <div
-            className={`sb-bay${closingFromExpanded ? ' is-recessing' : ''}`}
-            onPointerEnter={onBayPointerEnter}
-            onPointerLeave={onBayPointerLeave}
-          >
-            <button
-              type="button"
-              className={`sb-ime${!imeZh ? ' is-en' : ''}`}
-              aria-label={imeZh ? '输入法中文，点击切到英文' : '输入法英文，点击切到中文'}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation()
-                void toggleImeMode()
-              }}
-            >
-              {imeZh ? '中' : '英'}
-            </button>
-            <button
-              type="button"
-              className="sb-tray"
-              aria-label="打开系统托盘"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation()
-                void toggleTrayDrawer()
-              }}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m7 11 5-5 5 5" />
-                <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              className={`sb-bell${unread ? ' has-unread' : ''}${bellPulseOn ? ' pulse' : ''}`}
-              aria-label="打开通知托盘"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation()
-                void toggleTrayDrawer()
-              }}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6.5 16.5h11c-.9-1.1-1.3-2.3-1.3-4.1 0-2.8-1.7-4.8-4.2-4.8s-4.2 2-4.2 4.8c0 1.8-.4 3-1.3 4.1Z" />
-                <path d="M10 19a2.2 2.2 0 0 0 4 0" />
-                <path d="M12 5.8V4.5" />
-              </svg>
-              <span className="sb-dot" aria-hidden="true" />
-            </button>
-          </div>
-        </>
-      )}
       {!expanded && !hasLivingReceipt ? (
         <span className="capsule-bottom-grip" aria-hidden="true" />
       ) : null}

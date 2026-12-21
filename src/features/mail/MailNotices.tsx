@@ -41,20 +41,20 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
   const motionPreset = useActiveMotionPreset()
 
   const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState<{ id: string; index?: number } | null>(null)
-  const prevCopiedRef = useRef<{ id: string; index?: number } | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
+  const prevCopiedRef = useRef<string | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     const prev = prevCopiedRef.current
     prevCopiedRef.current = copied
 
-    const id = copied?.id ?? prev?.id
+    const id = copied ?? prev
     if (id && listRef.current) {
       const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&')
       const pathEl = listRef.current.querySelector<SVGPathElement>(`[data-code-glyph="${escapedId}"]`)
       if (pathEl) {
-        const isNowCopied = copied?.id === id && copied.index === undefined
+        const isNowCopied = copied === id
         gsap.to(pathEl, {
           morphSVG: isNowCopied ? CHECK_D : COPY_D,
           duration: reducedMotion ? 0.001 : 0.28,
@@ -70,22 +70,18 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
     return () => clearTimeout(timer)
   }, [copied, reducedMotion])
 
-  function isCopied(id: string, index?: number): boolean {
-    return copied?.id === id && copied.index === index
+  function isCopied(id: string): boolean {
+    return copied === id
   }
 
-  async function act(
-    id: string,
-    action: 'copy-code' | 'copy-link' | 'open-link' | 'dismiss',
-    index?: number
-  ): Promise<void> {
+  async function act(id: string, action: 'copy-code' | 'dismiss'): Promise<void> {
     if (busy) return
-    const copying = action === 'copy-code' || action === 'copy-link'
+    const copying = action === 'copy-code'
     setBusy(true)
     try {
       if (copying) setCopied(null)
-      await invokeHost('mail_action', { id, action, index })
-      if (copying) setCopied({ id, index })
+      await invokeHost('mail_action', { id, action })
+      if (copying) setCopied(id)
     } catch (error) {
       onError?.(String(error))
     } finally {
@@ -94,8 +90,6 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
   }
 
   const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
-  const actionBtnBase =
-    'lg-glass-chip inline-flex items-center justify-center gap-1 min-h-7 px-2 py-1 text-sm rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] disabled:opacity-50 disabled:cursor-wait disabled:pointer-events-none'
 
   return (
     <section className="mail-panel min-w-0 text-ink" aria-label="最近邮件" aria-busy={busy}>
@@ -193,47 +187,6 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                     {codeCopied ? '已复制' : '复制验证码'}
                   </MailPressButton>
                 )}
-                {item.links.map((link, index) => {
-                  const linkCopied = isCopied(item.id, index)
-                  return (
-                    <div
-                      key={index}
-                      className={`mail-link flex flex-wrap items-center gap-2 pt-1 ${
-                        index > 0 ? 'border-t border-line' : ''
-                      }`}
-                    >
-                      <div className="link-target flex-[1_1_10em] min-w-0 text-[13px] select-text">
-                        <strong className="font-medium">{link.label}</strong>
-                        <small className="block text-[11px] text-ink-2 tabular-nums">{link.domain}</small>
-                      </div>
-                      <div className="link-actions flex items-center gap-1">
-                        <button
-                          type="button"
-                          className={`${actionBtnBase} ${
-                            linkCopied
-                              ? 'copied lg-glass-selected text-ink'
-                              : 'text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink'
-                          }`}
-                          disabled={busy}
-                          aria-label={`复制链接：${link.label}，${link.domain}`}
-                          onClick={() => void act(item.id, 'copy-link', index)}
-                        >
-                          {linkCopied ? '已复制' : '复制链接'}
-                        </button>
-                        <button
-                          type="button"
-                          className={`${actionBtnBase} text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink`}
-                          disabled={busy}
-                          aria-label={`打开网页：${link.label}，${link.domain}`}
-                          onClick={() => void act(item.id, 'open-link', index)}
-                        >
-                          打开网页
-                          <Icon name="external" size={12} />
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })}
               </article>
             )
           })}
@@ -241,7 +194,7 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
         )}
       </div>
       <span className="sr-only" role="status">
-        {copied ? (copied.index === undefined ? '验证码已复制' : '链接已复制') : ''}
+        {copied ? '验证码已复制' : ''}
       </span>
     </section>
   )

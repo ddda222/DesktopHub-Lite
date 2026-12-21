@@ -21,8 +21,6 @@ pub const BAR: &str = "bar";
 pub const POP: &str = "pop";
 pub const SETTINGS: &str = "settings";
 pub const TRANSLATION: &str = "translation";
-/// 灵动岛正下方滑出的通知气泡专用窗口（不抢焦点、不激活、不占任务栏）。
-pub const NOTICE: &str = "notice";
 /// 开机微粒汇聚全屏穿透浮窗（鼠标穿透、不抢焦点、播完立即销毁）。
 pub const SPLASH: &str = "splash";
 
@@ -30,8 +28,6 @@ pub const WINDOW_STATE_FILE: &str = "window-state.json";
 
 /// 弹层与图标条之间的间距（逻辑像素）。
 const POP_GAP: f64 = 10.0;
-/// 通知气泡与灵动岛之间的间距（逻辑像素）。
-const NOTICE_GAP: f64 = 8.0;
 /// 设置窗口默认尺寸（逻辑像素：内含四周 14px 透明边距，保证内层内容框仍为宽敞 760×600）。
 const SETTINGS_SIZE: (f64, f64) = (788.0, 628.0);
 /// 贴顶形态（notch / split）拖回屏幕顶沿时的顶边磁吸阈值（逻辑像素）。
@@ -291,14 +287,6 @@ pub struct WindowsHandle {
     bar_regions_changed: Mutex<bool>,
     bar_regions_expanded: Mutex<bool>,
     pop_size: Mutex<(f64, f64)>,
-    /// 弹层相对图标条的水平对齐：center / left / right / end（贴齐右缘，供系统舱抽屉使用）
-    pop_align: Mutex<String>,
-    /// 弹层相对图标条的垂直方向：auto（上方优先，放不下转下方）/ above / below
-    pop_placement: Mutex<String>,
-    /// 通知气泡窗口的逻辑尺寸。
-    notice_size: Mutex<(f64, f64)>,
-    /// 通知气泡是否处于「已请求显示」状态：隐藏期间移动灵动岛只重定位，绝不带 SWP_SHOWWINDOW 把它顶出来。
-    notice_visible: AtomicBool,
     /// 弹层窗口显示的时刻。刚显示时系统会给它一次焦点，
     /// 之后紧接着的失焦并不代表用户点了别处，需要忽略这一小段。
     pop_shown_at: Mutex<Option<Instant>>,
@@ -349,10 +337,6 @@ impl WindowsHandle {
             bar_regions_changed: Mutex::new(false),
             bar_regions_expanded: Mutex::new(false),
             pop_size: Mutex::new((384.0, 480.0)),
-            pop_align: Mutex::new("center".to_string()),
-            pop_placement: Mutex::new("auto".to_string()),
-            notice_size: Mutex::new((360.0, 84.0)),
-            notice_visible: AtomicBool::new(false),
             pop_shown_at: Mutex::new(None),
             bar_expanded_at: Mutex::new(None),
             last_auto_close: Mutex::new(None),
@@ -360,7 +344,8 @@ impl WindowsHandle {
         }
     }
 
-    /// 开始一轮新的 POP 显示会话（如打开系统舱抽屉）：递增代次并把票据绑定到该面板。
+    /// 开始一轮新的 POP 显示会话：递增代次并把票据绑定到该面板（仅单测使用）。
+    #[cfg(test)]
     pub fn begin_pop_session(&self, panel: &str) {
         let mut focus = self.pop_focus.lock().unwrap_or_else(|e| e.into_inner());
         focus.epoch = focus.epoch.wrapping_add(1);
@@ -466,51 +451,6 @@ impl WindowsHandle {
             .map(|at| at.elapsed() < Duration::from_millis(320))
             .unwrap_or(false)
     }
-
-    pub fn pop_align(&self) -> String {
-        self.pop_align.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    pub fn set_pop_align(&self, align: &str) {
-        let normalized = match align {
-            "left" => "left",
-            "right" => "right",
-            "end" => "end",
-            _ => "center",
-        };
-        *self.pop_align.lock().unwrap_or_else(|e| e.into_inner()) = normalized.to_string();
-    }
-
-    pub fn pop_placement(&self) -> String {
-        self.pop_placement.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    pub fn set_pop_placement(&self, placement: &str) {
-        let normalized = match placement {
-            "below" => "below",
-            "above" => "above",
-            _ => "auto",
-        };
-        *self.pop_placement.lock().unwrap_or_else(|e| e.into_inner()) = normalized.to_string();
-    }
-
-    pub fn notice_visible(&self) -> bool {
-        self.notice_visible.load(Ordering::Relaxed)
-    }
-
-    pub fn set_notice_visible(&self, visible: bool) {
-        self.notice_visible.store(visible, Ordering::Relaxed);
-    }
-
-    pub fn notice_size(&self) -> (f64, f64) {
-        *self.notice_size.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    pub fn set_notice_size(&self, width: f64, height: f64) {
-        let mut size = self.notice_size.lock().unwrap_or_else(|e| e.into_inner());
-        *size = (width.clamp(200.0, 1200.0), height.clamp(40.0, 400.0));
-    }
-
 
     pub fn bar_size(&self) -> (f64, f64) {
         *self.bar_size.lock().unwrap_or_else(|e| e.into_inner())
@@ -905,26 +845,19 @@ pub fn restore_bar_region(app: &AppHandle, handle: &WindowsHandle) {
     place_bar_inner(app, handle, true);
 }
 
-/// 恢复或计算图标条位置，并让窗口尺寸等于图标条尺寸。
-/// 舞台几何上报后需要同步重定位的叠加层（已打开的弹层、可见通知气泡）。
+/// 舞台几何上报后是否需要同步重定位已打开的弹层。
 /// 即使 BAR 外框坐标未变（不触发 Moved），也必须按最新真实轮廓重新锚定。
-pub(crate) fn overlays_to_relocate(panel_open: bool, notice_visible: bool) -> (bool, bool) {
-    (panel_open, notice_visible)
+pub(crate) fn overlays_to_relocate(panel_open: bool) -> bool {
+    panel_open
 }
 
-/// 按 relocation 判定实际执行叠加层重定位（可注入窗口操作，便于单测验证调用效果与顺序）。
+/// 按 relocation 判定实际执行弹层重定位（可注入窗口操作，便于单测验证调用效果）。
 pub(crate) fn relocate_overlays_after_bar_size_change(
     panel_open: bool,
-    notice_visible: bool,
     mut place_pop: impl FnMut(),
-    mut reposition_notice: impl FnMut(),
 ) {
-    let (relocate_pop, relocate_notice) = overlays_to_relocate(panel_open, notice_visible);
-    if relocate_pop {
+    if overlays_to_relocate(panel_open) {
         place_pop();
-    }
-    if relocate_notice {
-        reposition_notice();
     }
 }
 
@@ -1063,7 +996,7 @@ fn place_bar_inner(app: &AppHandle, handle: &WindowsHandle, force_redraw: bool) 
 }
 
 /// 计算弹层物理坐标（所有尺寸与坐标均为物理像素，纯函数便于单测）。
-/// - `align`: left（贴左留缝）/ right（贴右留缝）/ end（贴齐右缘）/ 其余居中
+/// - `align`: left（贴左留缝）/ right（贴右留缝）/ 其余居中
 /// - `placement`: below（强制下方）/ above（强制上方）/ 其余 auto（上方优先，放不下转下方）
 pub fn compute_pop_position(
     bar_pos: (i32, i32),
@@ -1078,10 +1011,9 @@ pub fn compute_pop_position(
     let (bw, bh) = bar_px;
     let (pw, ph) = pop_px;
     let mut x = match align {
-        // 分类菜单贴图标条左侧，溢出网格贴右侧，end 贴齐右缘（系统舱抽屉），其余居中
+        // 分类菜单贴图标条左侧，溢出网格贴右侧，其余居中
         "left" => bx + gap,
         "right" => bx + bw - pw - gap,
-        "end" => bx + bw - pw,
         _ => bx + (bw - pw) / 2,
     };
     let above = by - ph - gap;
@@ -1104,36 +1036,6 @@ pub fn compute_pop_position(
         }
         x = x.clamp(ax, (ax2 - pw).max(ax));
         y = y.clamp(ay, (ay2 - ph).max(ay));
-    }
-    (x, y)
-}
-
-/// 计算通知气泡的物理坐标：灵动岛正下方居中；下方空间不足时翻到上方，再夹回工作区。
-pub fn compute_notice_position(
-    bar_pos: (i32, i32),
-    bar_px: (i32, i32),
-    notice_px: (i32, i32),
-    gap: i32,
-    work: Option<(i32, i32, u32, u32)>,
-) -> (i32, i32) {
-    let (bx, by) = bar_pos;
-    let (bw, bh) = bar_px;
-    let (nw, nh) = notice_px;
-    let mut x = bx + (bw - nw) / 2;
-    let below = by + bh + gap;
-    let above = by - nh - gap;
-    let mut y = below;
-    if let Some((ax, ay, aw, ah)) = work {
-        let (ax2, ay2) = (ax + aw as i32, ay + ah as i32);
-        if below + nh > ay2 {
-            y = if above >= ay {
-                above
-            } else {
-                (ay2 - nh).max(ay)
-            };
-        }
-        x = x.clamp(ax, (ax2 - nw).max(ax));
-        y = y.clamp(ay, (ay2 - nh).max(ay));
     }
     (x, y)
 }
@@ -1179,27 +1081,7 @@ pub fn compute_pop_position_for_bar(
     compute_pop_position(vis_pos, vis_px, pop_px, gap, align, placement, work)
 }
 
-/// 依据真实可见胶囊矩形计算通知气泡物理目标矩形 `(x, y, w, h)`（纯函数，便于单测）。
-pub fn compute_notice_target_for_bar(
-    bar_origin: (i32, i32),
-    bar_size_logical: (f64, f64),
-    regions: &[BarRegion],
-    scale: f64,
-    notice_logical: (f64, f64),
-    gap_logical: f64,
-    work: Option<(i32, i32, u32, u32)>,
-) -> (i32, i32, i32, i32) {
-    let safe_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-    let (vis_pos, vis_px) = visible_bar_rect_px(bar_origin, bar_size_logical, regions, safe_scale);
-    let nw = (notice_logical.0 * safe_scale).round() as i32;
-    let nh = (notice_logical.1 * safe_scale).round() as i32;
-    let gap = (gap_logical * safe_scale).round() as i32;
-    let (x, y) = compute_notice_position(vis_pos, vis_px, (nw, nh), gap, work);
-    (x, y, nw, nh)
-}
-
-/// 把弹层放到真实可见胶囊正上方（上方放不下时放到下方），并相对可见胶囊水平对齐。
-/// 支持按 `pop_placement` 强制下方展开（系统舱抽屉），`pop_align = end` 贴齐可见胶囊右缘。
+/// 把弹层放到真实可见胶囊正上方（上方放不下时放到下方），并相对可见胶囊水平居中。
 /// 严禁使用整块透明舞台尺寸（≥620px 高 + 透明避让翼），否则会被砸到屏幕最底端。
 pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
     let Some(pop) = app.get_webview_window(POP) else {
@@ -1219,8 +1101,8 @@ pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
         scale,
         handle.pop_size(),
         POP_GAP,
-        handle.pop_align().as_str(),
-        handle.pop_placement().as_str(),
+        "center",
+        "auto",
         work_area(app),
     );
 
@@ -1250,131 +1132,6 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
         return Err(format!("无法同步屏幕共享隐藏状态，已取消创建弹层窗口：{error}"));
     }
     Ok(window)
-}
-
-/// 通知气泡窗口：透明、置顶、不抢焦点、不激活、不占任务栏。
-pub fn ensure_notice(app: &AppHandle) -> Result<WebviewWindow, String> {
-    if let Some(window) = app.get_webview_window(NOTICE) {
-        return Ok(window);
-    }
-    let window = WebviewWindowBuilder::new(app, NOTICE, WebviewUrl::App("index.html".into()))
-        .title("DesktopHub Lite 通知气泡")
-        .inner_size(360.0, 84.0)
-        .decorations(false)
-        .transparent(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .shadow(false)
-        .visible(false)
-        .focused(false)
-        .build()
-        .map_err(|error| format!("创建通知气泡窗口失败：{error}"))?;
-    #[cfg(windows)]
-    {
-        apply_notice_ex_style(&window);
-        disable_transparent_window_dwm_frame(&window);
-    }
-    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
-        let _ = window.hide();
-        let _ = window.destroy();
-        return Err(format!("无法同步屏幕共享隐藏状态，已取消创建通知气泡窗口：{error}"));
-    }
-    Ok(window)
-}
-
-/// 给通知气泡窗口加上 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`：显示/点击都不抢前台焦点。
-#[cfg(windows)]
-fn apply_notice_ex_style(window: &WebviewWindow) {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    };
-    let Ok(native) = window.hwnd() else { return; };
-    let hwnd = HWND(native.0);
-    unsafe {
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let next = style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize;
-        if next != style {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
-        }
-    }
-}
-
-/// 计算通知气泡的物理目标矩形 `(x, y, w, h)`；图标条窗口不可用时返回 None。
-/// 以真实可见胶囊（排除透明舞台与避让翼）为基准，保证气泡紧贴胶囊正下方。
-pub fn notice_target(app: &AppHandle, handle: &WindowsHandle) -> Option<(i32, i32, i32, i32)> {
-    let bar = app.get_webview_window(BAR)?;
-    let bar_pos = bar.outer_position().ok()?;
-    let scale = bar.scale_factor().unwrap_or(1.0);
-    let (x, y, nw, nh) = compute_notice_target_for_bar(
-        (bar_pos.x, bar_pos.y),
-        handle.bar_size(),
-        &handle.bar_regions_snapshot(),
-        scale,
-        handle.notice_size(),
-        NOTICE_GAP,
-        work_area(app),
-    );
-    Some((x, y, nw, nh))
-}
-
-/// 以不激活、不抢焦点的方式定位通知气泡；`show == false` 时只移动不显示（隐藏期间绝不带 SWP_SHOWWINDOW）。
-#[cfg(windows)]
-fn position_notice_hwnd(app: &AppHandle, handle: &WindowsHandle, show: bool) -> bool {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    };
-    let Some(window) = app.get_webview_window(NOTICE) else { return false; };
-    let Some((x, y, w, h)) = notice_target(app, handle) else { return false; };
-    let Ok(native) = window.hwnd() else { return false; };
-    let flags = if show {
-        SWP_NOACTIVATE | SWP_SHOWWINDOW
-    } else {
-        SWP_NOACTIVATE
-    };
-    unsafe {
-        SetWindowPos(HWND(native.0), Some(HWND_TOPMOST), x, y, w, h, flags).is_ok()
-    }
-}
-
-pub fn show_notice_bubble(app: &AppHandle, handle: &WindowsHandle) {
-    #[cfg(windows)]
-    {
-        let shown = position_notice_hwnd(app, handle, true);
-        handle.set_notice_visible(shown);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (app, handle);
-    }
-}
-
-pub fn hide_notice_bubble(app: &AppHandle, handle: &WindowsHandle) {
-    handle.set_notice_visible(false);
-    if let Some(window) = app.get_webview_window(NOTICE) {
-        let _ = window.hide();
-    }
-}
-
-/// 灵动岛移动/尺寸变化时，若通知气泡正处于显示状态则同步跟随到正下方（不带 SWP_SHOWWINDOW）。
-pub fn reposition_notice(app: &AppHandle, handle: &WindowsHandle) {
-    if !handle.notice_visible() {
-        return;
-    }
-    let Some(window) = app.get_webview_window(NOTICE) else { return; };
-    if !window.is_visible().unwrap_or(false) {
-        return;
-    }
-    #[cfg(windows)]
-    {
-        position_notice_hwnd(app, handle, false);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (app, handle);
-    }
 }
 
 pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
@@ -1796,102 +1553,83 @@ mod tests {
     }
 
     #[test]
-    fn set_bar_size_geometry_relocates_open_pop_and_visible_notice() {
+    fn set_bar_size_geometry_relocates_open_pop() {
         use std::cell::RefCell;
-        // 通过可注入窗口操作验证真实调用效果与顺序，而不是只测恒等判定函数。
-        let run = |panel_open: bool, notice_visible: bool| {
+        // 通过可注入窗口操作验证真实调用效果，而不是只测恒等判定函数。
+        let run = |panel_open: bool| {
             let calls = RefCell::new(Vec::new());
-            relocate_overlays_after_bar_size_change(
-                panel_open,
-                notice_visible,
-                || calls.borrow_mut().push("pop"),
-                || calls.borrow_mut().push("notice"),
-            );
+            relocate_overlays_after_bar_size_change(panel_open, || calls.borrow_mut().push("pop"));
             calls.into_inner()
         };
-        assert_eq!(run(true, true), vec!["pop", "notice"]);
-        assert_eq!(run(false, true), vec!["notice"]);
-        assert_eq!(run(true, false), vec!["pop"]);
-        assert!(run(false, false).is_empty());
-        // 同一舞台外框坐标与尺寸不变，仅可见轮廓（展开面板 → 收起态系统舱）变化：
-        // BAR 不移动（不触发 Moved），抽屉与通知气泡仍必须按新轮廓重新计算锚点。
+        assert_eq!(run(true), vec!["pop"]);
+        assert!(run(false).is_empty());
+        // 同一舞台外框坐标与尺寸不变，仅可见轮廓（展开面板 → 收起态胶囊）变化：
+        // BAR 不移动（不触发 Moved），弹层仍必须按新轮廓居中重新计算锚点。
         let work = Some((0, 0, 2560, 1392));
         let stage = (1488.0_f64, 620.0_f64);
         let origin = (536, 0);
         let expanded = vec![rect(0.0, 0.0, 668.0, 560.0)];
         let collapsed = vec![rect(676.0, 0.0, 240.0, 42.0)];
         let old_pop = compute_pop_position_for_bar(
-            origin, stage, &expanded, 1.0, (360.0, 300.0), POP_GAP, "end", "below", work,
+            origin, stage, &expanded, 1.0, (360.0, 300.0), POP_GAP, "center", "auto", work,
         );
         let new_pop = compute_pop_position_for_bar(
-            origin, stage, &collapsed, 1.0, (360.0, 300.0), POP_GAP, "end", "below", work,
+            origin, stage, &collapsed, 1.0, (360.0, 300.0), POP_GAP, "center", "auto", work,
         );
         assert_ne!(old_pop, new_pop);
-        assert_eq!(new_pop, (1092, 52));
-        let old_notice = compute_notice_target_for_bar(
-            origin, stage, &expanded, 1.0, (360.0, 84.0), NOTICE_GAP, work,
-        );
-        let new_notice = compute_notice_target_for_bar(
-            origin, stage, &collapsed, 1.0, (360.0, 84.0), NOTICE_GAP, work,
-        );
-        assert_ne!(old_notice, new_notice);
-        assert_eq!(new_notice, (1152, 50, 360, 84));
+        assert_eq!(new_pop, (1152, 52));
     }
 
     #[test]
     fn pop_blur_ignores_stale_session_after_panel_switch() {
         let handle = WindowsHandle::new(WindowState::default());
-        handle.begin_pop_session("tray");
+        handle.begin_pop_session("category");
         // 同一会话同一面板：允许收起，且票据只能消费一次。
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false).as_deref(), Some("tray"));
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false), None);
+        assert_eq!(handle.pop_blur_close_target(Some("category"), false, false).as_deref(), Some("category"));
+        assert_eq!(handle.pop_blur_close_target(Some("category"), false, false), None);
 
         // 刚显示窗口/自检模式期间的失焦被忽略，且不消费票据。
-        handle.begin_pop_session("tray");
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), true, false), None);
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, true), None);
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false).as_deref(), Some("tray"));
+        handle.begin_pop_session("category");
+        assert_eq!(handle.pop_blur_close_target(Some("category"), true, false), None);
+        assert_eq!(handle.pop_blur_close_target(Some("category"), false, true), None);
+        assert_eq!(handle.pop_blur_close_target(Some("category"), false, false).as_deref(), Some("category"));
 
-        // 从托盘切到剪贴板：旧会话失效后迟到的失焦不得清空新面板。
-        handle.begin_pop_session("tray");
+        // 从分类菜单切到剪贴板：旧会话失效后迟到的失焦不得清空新面板。
+        handle.begin_pop_session("category");
         handle.invalidate_pop_session();
         assert_eq!(handle.pop_blur_close_target(Some("clipboard"), false, false), None);
 
         // 即便未显式失效，归属面板不匹配也拒绝清理，并丢弃过期票据。
-        handle.begin_pop_session("tray");
+        handle.begin_pop_session("category");
         assert_eq!(handle.pop_blur_close_target(Some("clipboard"), false, false), None);
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false), None);
+        assert_eq!(handle.pop_blur_close_target(Some("category"), false, false), None);
 
         // 面板为空时忽略。
-        handle.begin_pop_session("tray");
+        handle.begin_pop_session("category");
         assert_eq!(handle.pop_blur_close_target(None, false, false), None);
 
         // 新一轮会话重新绑定后仍可正常收起。
-        handle.begin_pop_session("tray");
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false).as_deref(), Some("tray"));
+        handle.begin_pop_session("category");
+        assert_eq!(handle.pop_blur_close_target(Some("category"), false, false).as_deref(), Some("category"));
     }
 
     #[test]
-    fn close_pop_window_invalidates_session_and_resets_anchor_before_next_panel() {
+    fn close_pop_window_invalidates_session_before_next_panel() {
         let handle = WindowsHandle::new(WindowState::default());
-        handle.begin_pop_session("tray");
+        handle.begin_pop_session("category");
         handle.mark_pop_shown();
-        handle.set_pop_align("end");
-        handle.set_pop_placement("below");
         let hidden = std::cell::Cell::new(0u32);
         crate::close_pop_window_with(&handle, || hidden.set(hidden.get() + 1));
         assert_eq!(hidden.get(), 1);
-        assert_eq!(handle.pop_align(), "center");
-        assert_eq!(handle.pop_placement(), "auto");
         assert!(!handle.pop_recently_shown());
-        // 关闭后旧会话票据已作废：即便面板再次以 tray 打开，旧会话的迟到失焦也不得关闭新抽屉。
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false), None);
-        handle.begin_pop_session("tray");
-        assert_eq!(handle.pop_blur_close_target(Some("tray"), false, false).as_deref(), Some("tray"));
+        // 关闭后旧会话票据已作废：即便面板再次打开，旧会话的迟到失焦也不得关闭新弹层。
+        assert_eq!(handle.pop_blur_close_target(Some("category"), false, false), None);
+        handle.begin_pop_session("category");
+        assert_eq!(handle.pop_blur_close_target(Some("category"), false, false).as_deref(), Some("category"));
     }
 
     #[test]
-    fn pop_and_notice_anchor_to_real_visible_capsule_not_transparent_stage() {
+    fn pop_anchors_to_real_visible_capsule_not_transparent_stage() {
         // 2560x1440 工作区：宽避让舞台 1488x620（含左右透明翼），真实胶囊 136x42 贴顶居中 (676..812, 0..42)
         let work = Some((0, 0, 2560, 1392));
         let stage = (1488.0_f64, 620.0_f64);
@@ -1901,35 +1639,24 @@ mod tests {
         let ((vx, vy), (vw, vh)) = visible_bar_rect_px(origin, stage, &capsule, 1.0);
         assert_eq!(((vx, vy), (vw, vh)), ((1212, 0), (136, 42)));
 
-        // 系统舱托盘抽屉：end + below → 贴齐胶囊右缘、胶囊正下方 10px，而不是掉到 620 舞台底部
+        // 弹层相对真实胶囊水平居中、上方放不下转到正下方 10px，而不是掉到 620 舞台底部
         let (px, py) = compute_pop_position_for_bar(
-            origin, stage, &capsule, 1.0, (360.0, 300.0), POP_GAP, "end", "below", work,
+            origin, stage, &capsule, 1.0, (360.0, 300.0), POP_GAP, "center", "auto", work,
         );
-        assert_eq!((px, py), (988, 52));
-        assert!(py < 200, "抽屉必须紧贴胶囊下方，不得被 620 舞台尺寸砸到屏幕底端");
+        assert_eq!((px, py), (1100, 52));
+        assert!(py < 200, "弹层必须紧贴胶囊下方，不得被 620 舞台尺寸砸到屏幕底端");
 
-        // 通知气泡：相对真实胶囊水平居中、下方 8px
-        let (nx, ny, nw, nh) = compute_notice_target_for_bar(
-            origin, stage, &capsule, 1.0, (360.0, 84.0), NOTICE_GAP, work,
-        );
-        assert_eq!((nx, ny, nw, nh), (1100, 50, 360, 84));
-
-        // 150%? 使用 125% 缩放 + 负坐标副屏：所有量按 scale 换算
+        // 125% 缩放 + 负坐标副屏：所有量按 scale 换算
         let sec_origin = (-1920, -180);
         let sec_work = Some((-1920, -180, 1920, 1080));
         // scale 1.25：胶囊物理 (676*1.25=845 .. 812*1.25=1015) 宽 170、高 ceil(52.5)=53
         let ((sx, sy), (sw, sh)) = visible_bar_rect_px(sec_origin, stage, &capsule, 1.25);
         assert_eq!(((sx, sy), (sw, sh)), ((-1075, -180), (170, 53)));
-        // pop 360x300 → 450x375，gap 10 → 13（12.5 四舍五入）：x = -1075 + 170 - 450 = -1355，y = -180 + 53 + 13 = -114
+        // pop 360x300 → 450x375，gap 10 → 13：x = -1075 + (170-450)/2 = -1215，y = -180 + 53 + 13 = -114
         let (spx, spy) = compute_pop_position_for_bar(
-            sec_origin, stage, &capsule, 1.25, (360.0, 300.0), POP_GAP, "end", "below", sec_work,
+            sec_origin, stage, &capsule, 1.25, (360.0, 300.0), POP_GAP, "center", "auto", sec_work,
         );
-        assert_eq!((spx, spy), (-1355, -114));
-        // notice 360x84 → 450x105，gap 8 → 10：x = -1075 + (170-450)/2 = -1215，y = -180 + 53 + 10 = -117
-        let (snx, sny, snw, snh) = compute_notice_target_for_bar(
-            sec_origin, stage, &capsule, 1.25, (360.0, 84.0), NOTICE_GAP, sec_work,
-        );
-        assert_eq!((snx, sny, snw, snh), (-1215, -117, 450, 105));
+        assert_eq!((spx, spy), (-1215, -114));
 
         // 未上报 regions 时回退整窗（旧行为兜底）
         let ((fx, fy), (fw, fh)) = visible_bar_rect_px(origin, stage, &[], 1.0);
@@ -2053,37 +1780,22 @@ mod tests {
     }
 
     #[test]
-    fn pop_position_supports_end_align_and_below_placement() {
+    fn pop_position_aligns_and_clamps_within_work_area() {
         // 工作区 1920x1080；图标条顶左 (740,0) 宽 440 高 40；弹层 360x420
         let work = Some((0, 0, 1920, 1080));
         // 默认居中、上方优先（上方放不下转下方）
         let (x, y) = compute_pop_position((740, 0), (440, 40), (360, 420), 10, "center", "auto", work);
         assert_eq!(x, 740 + (440 - 360) / 2);
         assert_eq!(y, 0 + 40 + 10);
-        // 系统舱抽屉：贴右缘对齐、强制下方
-        let (x, y) = compute_pop_position((740, 0), (440, 40), (360, 420), 10, "end", "below", work);
-        assert_eq!(x, 740 + 440 - 360);
+        // 靠右对齐并夹在工作区
+        let (x, y) = compute_pop_position((740, 0), (440, 40), (360, 420), 10, "right", "below", work);
+        assert_eq!(x, 740 + 440 - 360 - 10);
         assert_eq!(y, 50);
         // 图标条悬在屏幕中部时，下方放置不会被翻到上方
-        let (_, y) = compute_pop_position((740, 300), (440, 40), (360, 420), 10, "end", "below", Some((0, 0, 1920, 800)));
+        let (_, y) = compute_pop_position((740, 300), (440, 40), (360, 420), 10, "center", "below", Some((0, 0, 1920, 800)));
         assert_eq!(y, 350);
         // 无工作区信息时保持同样的相对位置
         let (x, y) = compute_pop_position((100, 200), (300, 30), (200, 100), 10, "left", "above", None);
         assert_eq!((x, y), (110, 90));
-    }
-
-    #[test]
-    fn notice_position_prefers_below_and_flips_when_no_room() {
-        let work = Some((0, 0, 1920, 1080));
-        // 灵动岛居中在顶：气泡在正下方居中
-        let (x, y) = compute_notice_position((760, 0), (400, 48), (360, 84), 8, work);
-        assert_eq!(x, 760 + (400 - 360) / 2);
-        assert_eq!(y, 56);
-        // 灵动岛拖到屏幕底部：下方放不下则翻到上方
-        let (_, y) = compute_notice_position((760, 1000), (400, 48), (360, 84), 8, work);
-        assert_eq!(y, 1000 - 84 - 8);
-        // 靠右边缘时水平夹回工作区
-        let (x, _) = compute_notice_position((1880, 0), (400, 48), (360, 84), 8, work);
-        assert_eq!(x, 1920 - 360);
     }
 }
