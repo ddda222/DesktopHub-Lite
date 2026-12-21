@@ -42,7 +42,10 @@ class CaptureClient {
   constructor() {
     this.seq = 0
     this.pending = new Map()
-    this.proc = spawn('python', ['-u', captureScriptPath], { stdio: ['pipe', 'pipe', 'pipe'] })
+    this.proc = spawn('python', ['-u', captureScriptPath], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }
+    })
     this.stderr = ''
     this.proc.stderr.on('data', (chunk) => { this.stderr += chunk.toString('utf8') })
     const rl = readline.createInterface({ input: this.proc.stdout })
@@ -107,6 +110,7 @@ class CdpSession {
     this.seq = 0
     this.pending = new Map()
     this.errors = []
+    this.events = []
     this.ws = null
   }
 
@@ -127,6 +131,10 @@ class CdpSession {
               if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)))
               else p.resolve(msg.result)
             }
+            return
+          }
+          if (msg.method && (msg.method.startsWith('Tracing.') || msg.method === 'Profiler.consoleProfileFinished')) {
+            this.events.push(msg)
             return
           }
           if (msg.method === 'Runtime.exceptionThrown') {
@@ -253,7 +261,7 @@ const PROBE_INSTALL_SCRIPT = `(() => {
       const frameBudget = 1000 / Math.max(30, refreshHz)
       state = {
         selector: selector || '', frameBudget, startAt: performance.now(), lastTs: 0,
-        dts: [], widths: [], heights: [], centersX: [], domClipFrames: 0, cls: 0,
+        dts: [], slowFrames: [], widths: [], heights: [], centersX: [], domClipFrames: 0, cls: 0,
         loafCount: 0, loafMaxMs: 0, loafDetails: [], longTaskCount: 0,
         mutationCount: 0, mutationBuckets: Object.create(null), running: true
       }
@@ -275,8 +283,10 @@ const PROBE_INSTALL_SCRIPT = `(() => {
                   duration: Math.round(entry.duration),
                   blocking: Math.round(entry.blockingDuration || 0),
                   scripts: Array.isArray(entry.scripts)
-                    ? entry.scripts.slice(0, 2).map((sc) => String(sc.invoker || sc.sourceFunctionName || 'anon').slice(0, 48) + ':' + Math.round(sc.duration || 0) + 'ms')
-                    : []
+                    ? entry.scripts.slice(0, 2).map((sc) => String(sc.invoker || sc.sourceFunctionName || 'anon').slice(0, 48) + ':' + Math.round(sc.duration || 0) + 'ms' + (sc.invokerType ? '[' + sc.invokerType + ']' : '') + (sc.sourceURL ? '@' + String(sc.sourceURL).split('/').pop().slice(0, 40) : ''))
+                    : [],
+                  renderStart: Math.round(entry.renderStart || 0),
+                  styleAndLayoutStart: Math.round(entry.styleAndLayoutStart || 0)
                 })
               }
             }
@@ -300,7 +310,13 @@ const PROBE_INSTALL_SCRIPT = `(() => {
       }
       const tick = (ts) => {
         if (!state || !state.running) return
-        if (state.lastTs > 0) state.dts.push(ts - state.lastTs)
+        if (state.lastTs > 0) {
+          const dt = ts - state.lastTs
+          state.dts.push(dt)
+          if (dt > 20 && state.slowFrames.length < 12) {
+            state.slowFrames.push({ at: Math.round(ts - state.startAt), dt: Math.round(dt * 10) / 10 })
+          }
+        }
         state.lastTs = ts
         if (state.selector) {
           const el = document.querySelector(state.selector)
@@ -342,6 +358,7 @@ const PROBE_INSTALL_SCRIPT = `(() => {
         loafCount: state.loafCount,
         loafMaxMs: Number(state.loafMaxMs.toFixed(1)),
         loafDetails: state.loafDetails,
+        slowFrames: state.slowFrames,
         longTaskCount: state.longTaskCount,
         mutationCount: state.mutationCount,
         mutationTopTargets: Object.entries(state.mutationBuckets).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([target, count]) => ({ target, count })),
@@ -621,7 +638,7 @@ const UI_AUDIT_INSTALL_SCRIPT = `(() => {
 
       // 7. v2.1 展示文本 / 读数 / 徽章 / 分类按钮 / 6 处列表底沿裁切检查（专抓最后一行被分页栏腰斩）
       const textDataClipped = []
-      const textSel = '.tel-seg, .capsule-label, .capsule-clock, .sb-bay, .sb-item, .categories button, .clip-badge, .file-meta, .routing-rule-info, .sound-channel, .routing-rule-item, .clip-list > .row, .clip-list > div, .history-item'
+      const textSel = '.tel-seg, .capsule-label, .capsule-pinned-clock, .sb-bay, .sb-item, .categories button, .clip-badge, .file-meta, .routing-rule-info, .sound-channel, .routing-rule-item, .clip-list > .row, .clip-list > div, .history-item'
       for (const node of Array.from(root.querySelectorAll(textSel))) {
         if (textDataClipped.length >= 15 || !isVisuallyRendered(node)) continue
         const nr = node.getBoundingClientRect()
@@ -821,13 +838,16 @@ function collectCaptureArtifacts(report, rec) {
 
 async function findOsWindow(cap, pid, predicate, timeoutMs = 8000) {
   const deadline = Date.now() + timeoutMs
+  let lastWins = []
   while (Date.now() < deadline) {
     const res = await cap.call('find_windows', { pid })
-    const hit = (res.windows || []).find(predicate)
+    lastWins = res.windows || []
+    const hit = lastWins.find(predicate)
     if (hit) return hit
     await sleep(120)
   }
-  throw new Error('等待目标 OS 窗口句柄超时')
+  const seen = lastWins.map((w) => `${w.title || '(无标题)'}@${w.width}x${w.height}[${Array.from(w.title || '').slice(0, 4).map((c) => c.codePointAt(0).toString(16)).join('.')}]`).join(' | ')
+  throw new Error(`等待目标 OS 窗口句柄超时（当前可见窗口: ${seen || '无'}）`)
 }
 
 async function waitWindowGone(cap, pid, predicate, timeoutMs = 3000) {
@@ -847,7 +867,7 @@ async function parkMouseSafe(cap, disp) {
 /** 严格证明灵动岛已真实进入收起态（DOM + Win32 OS 高度双重校验）。 */
 async function collapseIslandAndVerify(bar, cap, pid, barHwnd, disp, timeoutMs = 3000) {
   await parkMouseSafe(cap, disp)
-  await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_expanded', { expanded: false, focus: false })`)
+  const invRes = await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_expanded', { expanded: false, focus: false })`, true).catch((e) => ({ error: String(e) }))
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     const domExpanded = await bar.eval(`Boolean(document.querySelector('.island.expanded'))`, false)
@@ -862,7 +882,65 @@ async function collapseIslandAndVerify(bar, cap, pid, barHwnd, disp, timeoutMs =
   const domExpanded = await bar.eval(`Boolean(document.querySelector('.island.expanded'))`, false)
   const res = await cap.call('find_windows', { pid })
   const win = (res.windows || []).find((w) => w.hwnd === barHwnd)
-  return { ok: false, domExpanded, osHeight: win?.height ?? -1, osRect: win?.rect ?? null }
+  let diag = null
+  try {
+    diag = await bar.eval(`(async () => {
+      const ui = await window.__TAURI_INTERNALS__.invoke('ui_state')
+      const isl = document.querySelector('.island')
+      return {
+        islandExpanded: ui.islandExpanded, islandPage: ui.islandPage, panel: ui.panel,
+        invResExpanded: ${JSON.stringify(invRes?.islandExpanded ?? invRes?.error ?? null)},
+        cls: isl ? String(isl.className).slice(0, 240) : null,
+        hoverMatch: isl ? isl.matches(':hover') : null,
+        listboxCount: document.querySelectorAll('[role="listbox"]').length,
+        expandedTriggers: document.querySelectorAll('[aria-expanded="true"]').length,
+        active: document.activeElement ? (document.activeElement.tagName + '.' + String(document.activeElement.className || '').split(' ')[0]) : null,
+        hasFocus: document.hasFocus(),
+        hoverLog: (window.__hoverLog || []).slice(-24)
+      }
+    })()`, true)
+  } catch (e) { diag = { error: e.message } }
+  let fiberDump = null
+  try {
+    fiberDump = await bar.eval(`(() => {
+      const el = document.querySelector('.island')
+      if (!el) return null
+      const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'))
+      if (!key) return null
+      let f = el[key]
+      const chain = []
+      let target = null
+      for (let i = 0; f && i < 30; i++, f = f.return) {
+        const nm = (f.type && (f.type.name || f.type.displayName)) || (f.elementType && f.elementType.name) || ''
+        chain.push(nm || String(f.tag))
+        if (!target && f.tag === 0 && f.memoizedState) target = f
+      }
+      if (!target) return { chain }
+      const out = []
+      let h = target.memoizedState
+      let idx = 0
+      while (h && idx < 90) {
+        const m = h.memoizedState
+        let v
+        if (m === null || typeof m === 'boolean' || typeof m === 'number' || typeof m === 'string') v = m
+        else if (typeof m === 'object' && m && 'current' in m) {
+          const c = m.current
+          v = (c === null || typeof c === 'boolean' || typeof c === 'number' || typeof c === 'string') ? { ref: c } : { refType: typeof c }
+        } else v = typeof m
+        out.push(v)
+        h = h.next; idx += 1
+      }
+      return { chain, hooks: out }
+    })()`, true)
+  } catch (e) { fiberDump = { error: e.message } }
+  let leaveTest = null
+  try {
+    const dispatched = await bar.eval(`(() => { const isl = document.querySelector('.island'); if (!isl) return false; isl.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); return true })()`, false)
+    await sleep(900)
+    const after = await bar.eval(`(async () => { const ui = await window.__TAURI_INTERNALS__.invoke('ui_state'); return { expanded: ui.islandExpanded, domExpanded: Boolean(document.querySelector('.island.expanded')), cls: String(document.querySelector('.island')?.className || '').slice(0, 160) } })()`, true)
+    leaveTest = { dispatched, ...after }
+  } catch (e) { leaveTest = { error: e.message } }
+  return { ok: false, domExpanded, osHeight: win?.height ?? -1, osRect: win?.rect ?? null, diag, fiberDump, leaveTest }
 }
 
 /** 严格证明灵动岛已真实进入展开态（DOM + Win32 OS 高度双重校验）。 */
@@ -1007,7 +1085,7 @@ async function main() {
 
     // ---------------- S0: v2.0 满载最挤压力档 × 全缩放梯度 (75%-125%) + 账实核对 ----------------
     if (wanted.has('S0')) {
-      console.log('[QA] 运行 S0: 满载压力档(4 指标全开 + 系统舱 + 应用名) × 全缩放梯度(75%/85%/100%/110%/115%/120%/125%)')
+      console.log('[QA] 运行 S0: 满载压力档(4 指标全开 + 天气/时钟 + 外设电量 + 应用名) × 全缩放梯度(75%/85%/100%/110%/115%/120%/125%)')
       bar.clearErrors()
       const scales = [75, 85, 100, 110, 115, 120, 125]
       const sweepRows = []
@@ -1026,7 +1104,7 @@ async function main() {
         { id: 'split_100', shape: 'split', scale: 100, checkExpandedCats: true }
       ]
       for (const tc of s0Cases) {
-        console.log(`  [QA][S0] 满载档 ${tc.id} (shape=${tc.shape}, scale=${tc.scale}%, 4指标全开+系统舱)`)
+        console.log(`  [QA][S0] 满载档 ${tc.id} (shape=${tc.shape}, scale=${tc.scale}%, 4指标全开+天气/时钟+外设)`)
         await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'applications', focus: false })`)
         await applyUiConfig(bar, {
           islandShape: tc.shape,
@@ -1055,6 +1133,25 @@ async function main() {
           report.contractViolations.push({ scenario: `S0:${tc.id}:collapsed`, ...v })
         }
 
+        const domMeasure = await bar.eval(`(() => {
+          const q = (s) => document.querySelector(s)
+          const w = (el) => el ? Math.round(el.getBoundingClientRect().width * 10) / 10 : 0
+          const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }
+          return {
+            capsuleBar: rect(q('.capsule-bar')),
+            capsule: rect(q('.capsule')),
+            label: rect(q('.capsule-label')),
+            left: rect(q('.capsule-zone-left')),
+            center: rect(q('.capsule-zone-center')),
+            right: rect(q('.capsule-zone-right')),
+            weather: w(q('.capsule-weather')),
+            clock: w(q('.capsule-pinned-clock')),
+            segs: Array.from(document.querySelectorAll('.tel-seg')).map((el) => ({ m: el.getAttribute('data-metric'), w: w(el) })),
+            periph: w(q('.periph-battery-chip')),
+            computedFont: (() => { const el = q('.tel-val'); return el ? getComputedStyle(el).fontSize : null })(),
+            computedCapsuleFont: (() => { const el = q('.capsule'); return el ? getComputedStyle(el).fontSize : null })()
+          }
+        })()`, false)
         let catContract = null
         if (tc.checkExpandedCats) {
           await expandIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, 3000)
@@ -1074,6 +1171,7 @@ async function main() {
 
         const tel = cContract.details?.telemetry || {}
         sweepRows.push({
+          domMeasure,
           id: tc.id,
           shape: tc.shape,
           scale: tc.scale,
@@ -1104,7 +1202,7 @@ async function main() {
       })
       await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
       report.scenarios.S0_max_density_telemetry_scale_sweep = { ...judgeMetric('pass', checks), sweepRows, consoleErrors: bar.drainErrors() }
-      verifiedList.push('bar S0 满载压力档：4 项指标全开 + 系统舱 + 应用名 × 全缩放梯度(75%/85%/100%/110%/115%/120%/125%) + split@100% 双态量尺与账实核对')
+      verifiedList.push('bar S0 满载压力档：4 项指标全开 + 天气/时钟 + 外设电量 + 应用名 × 全缩放梯度(75%/85%/100%/110%/115%/120%/125%) + split@100% 双态量尺与账实核对')
     }
 
     // ---------------- S1: 真实鼠标悬停展开 + 移出收起 + 中途反向打断 ----------------
@@ -1399,6 +1497,21 @@ async function main() {
     if (wanted.has('S3')) {
       console.log('[QA] 运行 S3: 全软件 8 主功能页切换真视频 + 逐页子视图与全部按钮量尺体检')
       bar.clearErrors()
+      await bar.eval(`(() => {
+        if (window.__hoverLogInstalled) { window.__hoverLog = []; return true }
+        window.__hoverLogInstalled = true
+        window.__hoverLog = []
+        const rec = (t) => (e) => {
+          const isl = document.querySelector('.island')
+          window.__hoverLog.push({ t, at: Math.round(performance.now()), hov: isl ? isl.matches(':hover') : null, rel: e && e.relatedTarget ? (e.relatedTarget.tagName || '?') + '.' + String(e.relatedTarget.className || '').split(' ')[0] : null })
+          if (window.__hoverLog.length > 60) window.__hoverLog.shift()
+        }
+        document.addEventListener('mouseout', rec('out'), true)
+        document.addEventListener('mouseover', rec('over'), true)
+        document.addEventListener('mouseleave', rec('leave'), true)
+        document.addEventListener('mouseenter', rec('enter'), true)
+        return true
+      })()`, false)
       await expandIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, 3000)
       const curExp = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
       await cap.call('set_backdrop', { mode: 'black', targetHwnd: curExp.hwnd, padding: 24, fixedRoi: expRoi })
@@ -1412,11 +1525,70 @@ async function main() {
       const perTabMetrics = []
       for (let i = 0; i < allPages.length; i++) {
         const pidName = allPages[i]
+        const doProfile = pidName === 'clipboard'
+        if (doProfile) {
+          await bar.send('Profiler.enable').catch(() => {})
+          await bar.send('Profiler.setSamplingInterval', { interval: 200 }).catch(() => {})
+          await bar.send('Profiler.start').catch(() => {})
+          bar.events.length = 0
+          await bar.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,disabled-by-default-devtools.timeline', transferMode: 'ReturnAsStream' }).catch(() => {})
+          await bar.send('Performance.enable').catch(() => {})
+        }
+        let pm0 = null
+        if (doProfile) {
+          const r = await bar.send('Performance.getMetrics').catch(() => null)
+          pm0 = Object.fromEntries((r?.metrics || []).map((x) => [x.name, x.value]))
+        }
         await bar.eval(`window.__QA_PROBE_V3__.start('.island-viewport', ${refreshHz})`, false)
         await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: ${JSON.stringify(pidName)}, focus: false })`)
         await sleep(360)
         const m = await bar.eval(`window.__QA_PROBE_V3__.stop()`, false)
-        perTabMetrics.push({ idx: i, label: pidName, p95Ms: m.p95Ms, maxMs: m.maxMs, severeHitches: m.severeHitches, loafMaxMs: m.loafMaxMs, mutationCount: m.mutationCount, cls: m.cls })
+        if (doProfile) {
+          const r1 = await bar.send('Performance.getMetrics').catch(() => null)
+          const pm1 = Object.fromEntries((r1?.metrics || []).map((x) => [x.name, x.value]))
+          if (pm0) {
+            const delta = {}
+            for (const k of ['LayoutDuration', 'RecalcStyleDuration', 'ScriptDuration', 'TaskDuration', 'LayoutCount', 'RecalcStyleCount', 'Nodes']) {
+              if (k in pm1 && k in pm0) delta[k] = Number((pm1[k] - pm0[k]).toFixed(3))
+            }
+            m.perfDelta = delta
+            console.log('  [QA][S3] clipboard perfDelta:', JSON.stringify(delta))
+          }
+          try {
+            const prof = await bar.send('Profiler.stop')
+            const pp = path.join(args.reportDir, `profile_${pidName}.json`)
+            fs.writeFileSync(pp, JSON.stringify(prof.profile || prof))
+            report.artifacts.push(pp)
+          } catch (e) { console.log('  [QA][S3] profile 失败:', e.message) }
+          try {
+            const done = new Promise((resolve) => {
+              const t0 = Date.now()
+              const iv = setInterval(() => {
+                const ev = bar.events.find((m) => m.method === 'Tracing.tracingComplete')
+                if (ev || Date.now() - t0 > 4000) { clearInterval(iv); resolve(ev || null) }
+              }, 50)
+            })
+            await bar.send('Tracing.end').catch(() => {})
+            const ev = await done
+            let data = []
+            const stream = ev?.params?.stream
+            if (stream) {
+              let text = ''
+              for (let k = 0; k < 40; k++) {
+                const chunk = await bar.send('IO.read', { handle: stream }).catch(() => null)
+                if (!chunk) break
+                text += chunk.data || ''
+                if (chunk.eof) break
+              }
+              try { data = JSON.parse(text) } catch { data = [] }
+            }
+            const tp = path.join(args.reportDir, `trace_${pidName}.json`)
+            fs.writeFileSync(tp, JSON.stringify(data))
+            console.log(`  [QA][S3] trace 事件数 ${data.length}`)
+            report.artifacts.push(tp)
+          } catch (e) { console.log('  [QA][S3] trace 失败:', e.message) }
+        }
+        perTabMetrics.push({ idx: i, label: pidName, p95Ms: m.p95Ms, maxMs: m.maxMs, severeHitches: m.severeHitches, loafMaxMs: m.loafMaxMs, loafDetails: m.loafDetails || [], slowFrames: m.slowFrames || [], mutationCount: m.mutationCount, cls: m.cls, perfDelta: m.perfDelta || null })
       }
       const tabRec = await tabRecHandle.promise
       collectCaptureArtifacts(report, tabRec)
@@ -1453,6 +1625,7 @@ async function main() {
           if (firstRow) {
             await cap.call('mouse_move', { x: wNow.rect[0] + firstRow.cx, y: wNow.rect[1] + firstRow.cy, steps: 4, durationMs: 60 })
             await sleep(220)
+            await bar.eval(`window.__hoverLog.push({ t: 'marker_afterHoverMove', at: Math.round(performance.now()), hov: document.querySelector('.island')?.matches(':hover') ?? null })`, false)
             const hovSnap = path.join(args.reportDir, 'S3_clipboard_hover.png')
             await cap.call('capture_snapshot', { hwnd: wNow.hwnd, margin: 16, backdropMode: 'black', outPath: hovSnap, checkDwmBorder: false })
             report.artifacts.push(hovSnap)
@@ -1479,6 +1652,7 @@ async function main() {
             await sleep(200)
           }
           await parkMouseSafe(cap, disp)
+          await bar.eval(`window.__hoverLog.push({ t: 'marker_afterPark', at: Math.round(performance.now()), hov: document.querySelector('.island')?.matches(':hover') ?? null })`, false)
         } else if (pidName === 'translation') {
           await expandIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, 3000)
           await sleep(160)
@@ -1495,6 +1669,7 @@ async function main() {
             report.artifacts.push(askSnap)
             const askAudit = await runUiAudit(bar, 'S3:translation_ask', '.island-viewport')
             report.uiAudits.push(askAudit)
+            pageAudits.push({ page: 'translation_ask', controls: askAudit.controlCount, issues: askAudit.totalIssues, counts: askAudit.counts })
             await bar.eval(`document.querySelectorAll('[aria-label="翻译与快问模式切换"] button, [aria-label="翻译与快问模式切换"] [role="tab"]')[0]?.click()`, false)
             await sleep(200)
           }
@@ -1511,6 +1686,7 @@ async function main() {
             report.artifacts.push(histSnap)
             const histAudit = await runUiAudit(bar, 'S3:translation_history', '.island-viewport')
             report.uiAudits.push(histAudit)
+            pageAudits.push({ page: 'translation_history', controls: histAudit.controlCount, issues: histAudit.totalIssues, counts: histAudit.counts })
             await bar.eval(`document.querySelector('button[aria-label="翻译与快问历史记录"]')?.click()`, false)
             await sleep(180)
           }
@@ -1527,6 +1703,7 @@ async function main() {
             report.artifacts.push(fSnap)
             const fAudit = await runUiAudit(bar, 'S3:files_alt_view', '.island-viewport')
             report.uiAudits.push(fAudit)
+            pageAudits.push({ page: 'files_alt_view', controls: fAudit.controlCount, issues: fAudit.totalIssues, counts: fAudit.counts })
             await bar.eval(`document.querySelectorAll('[aria-label="中转视图切换"] button, [aria-label="中转视图切换"] [role="tab"]')[0]?.click()`, false)
             await sleep(180)
           }
@@ -1545,6 +1722,7 @@ async function main() {
               report.artifacts.push(pkSnap)
               const pkAudit = await runUiAudit(bar, `S3:pack_tab_${ti}`, '.island-viewport')
               report.uiAudits.push(pkAudit)
+              pageAudits.push({ page: `pack_tab_${ti}`, controls: pkAudit.controlCount, issues: pkAudit.totalIssues, counts: pkAudit.counts })
             }
             await bar.eval(`document.querySelectorAll('[aria-label="控制台视图"] button, [aria-label="控制台视图"] [role="tab"]')[0]?.click()`, false)
             await sleep(180)
@@ -1560,6 +1738,7 @@ async function main() {
               report.artifacts.push(rtSnap)
               const rtAudit = await runUiAudit(bar, `S3:routing_tab_${ti}`, '.island-viewport')
               report.uiAudits.push(rtAudit)
+              pageAudits.push({ page: `routing_tab_${ti}`, controls: rtAudit.controlCount, issues: rtAudit.totalIssues, counts: rtAudit.counts })
             }
             await bar.eval(`document.querySelectorAll('[aria-label="分流视图"] [role="tab"], [aria-label="分流视图"] button')[0]?.click()`, false)
             await sleep(180)
@@ -1577,17 +1756,25 @@ async function main() {
             report.artifacts.push(stSnap)
             const stAudit = await runUiAudit(bar, 'S3:sticky_settings', '.island-viewport')
             report.uiAudits.push(stAudit)
+            pageAudits.push({ page: 'sticky_settings', controls: stAudit.controlCount, issues: stAudit.totalIssues, counts: stAudit.counts })
             await bar.eval(`document.querySelector('button[aria-label="周期与类别设置"]')?.click()`, false)
             await sleep(180)
           }
         }
       }
 
-      // ThemedSelect 开合后收起防锁死验证
-      await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'translation', focus: false })`)
-      await sleep(300)
+      // ThemedSelect 开合后收起防锁死验证（翻译页已改为目标语言胶囊，改在分流页「域名规则」列表测试真实 ThemedSelect）
+      await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'routing', focus: false })`)
+      await sleep(260)
+      await bar.eval(`(() => {
+        const tabs = Array.from(document.querySelectorAll('[aria-label="分流视图"] [role="tab"], [aria-label="分流视图"] button'))
+        const t = tabs.find((b) => (b.textContent || '').includes('域名规则'))
+        if (t) t.click()
+        return Boolean(t)
+      })()`, false)
+      await sleep(280)
       const selectTested = await bar.eval(`(() => {
-        const trigger = document.querySelector('.themed-select button, button[aria-haspopup="listbox"]')
+        const trigger = document.querySelector('button.themed-select-trigger, .themed-select button, button[aria-haspopup="listbox"]')
         if (!trigger) return false
         trigger.click()
         return true
@@ -1606,6 +1793,7 @@ async function main() {
       const checks = []
       if (errs.length) checks.push({ level: 'fail', msg: `Console/异常: ${errs.join('; ')}` })
       if (hitchTabs.length) checks.push({ level: 'fail', msg: `慢帧/LoAF Tab: ${hitchTabs.map((t) => `${t.label}(${t.maxMs}ms)`).join(', ')}` })
+      if (!selectTested) checks.push({ level: 'fail', msg: 'ThemedSelect 守卫未命中真实下拉（分流「域名规则」页找不到 button.themed-select-trigger）' })
       if (!afterSelectCollapse.ok) checks.push({ level: 'fail', msg: 'ThemedSelect 开合后导致灵动岛收起锁死' })
       if (issuePages.length) checks.push({ level: 'warn', msg: `控件量尺发现异常页: ${issuePages.map((p) => `${p.page}(${p.issues})`).join(', ')}` })
       report.scenarios.S3_all_tabs_and_select_guard = {
@@ -1622,7 +1810,7 @@ async function main() {
 
     // ---------------- S4: 轨道一+二 · 跨缩放(85%/100%/115%/125%) × 形态 × 停靠 × 4 种导航布局交叉矩阵 ----------------
     if (wanted.has('S4')) {
-      console.log('[QA] 运行 S4: 跨缩放(125%/115%/85%) × 形态(split/floating) × 4 种导航布局 × 左右停靠 交叉矩阵')
+      console.log('[QA] 运行 S4: 跨缩放(125%/115%/85%) × 形态(split/floating/notch) × 停靠位置 × 主题动效开关 交叉矩阵')
       const all9 = ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky']
       const core3 = ['applications', 'clipboard', 'sticky']
       const combos = [
@@ -1726,63 +1914,17 @@ async function main() {
       })
       await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
       report.scenarios.S4_settings_combinations_matrix = { ...judgeMetric('pass', checks), matrix }
-      verifiedList.push('bar 跨设置组合交叉矩阵：缩放 85%/100%/115%/125% × floating/notch/split × dock/dual/rail/segment × left/center/right × reducedMotion 跨页全控件量尺与真视频')
+      verifiedList.push('bar 跨设置组合交叉矩阵：缩放 85%/100%/115%/125% × floating/notch/split × left/center/right × reducedMotion 跨页全控件量尺与真视频')
     }
 
     // ---------------- S5: PopWindow（溢出网格） ----------------
     if (wanted.has('S5')) {
-      console.log('[QA] 运行 S5: PopWindow（溢出应用网格）')
+      console.log('[QA] 运行 S5: 溢出面板与顶栏更多菜单')
       const sub = {}
       const checks = []
       await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
 
-      // 托盘抽屉
-      await bar.eval(`window.__TAURI_INTERNALS__.invoke('toggle_panel', { panel: 'tray' })`)
-      await sleep(500)
-      try {
-        const popWin = await findOsWindow(cap, args.pid, (w) => w.title.includes('弹层'), 6000)
-        await cap.call('set_backdrop', { mode: 'black', targetHwnd: popWin.hwnd, padding: 36 })
-        const trayBlack = path.join(args.reportDir, 'S5_pop_tray_black.png')
-        const snapB = await cap.call('capture_snapshot', { hwnd: popWin.hwnd, margin: 16, backdropMode: 'black', outPath: trayBlack, checkDwmBorder: true })
-        report.artifacts.push(trayBlack)
-        // 只读脱敏探针：仅记录末尾 4 字符的 Unicode 码点与 computed decoration/border（严禁记录任何原文文本）
-        let noteStyleProbe = null
-        try {
-          const popEntry = await waitForWindowLabel(args.port, sessions, (l) => l === 'pop', 1500).catch(() => null)
-          if (popEntry?.session) {
-            noteStyleProbe = await popEntry.session.eval(`(() => {
-              const els = Array.from(document.querySelectorAll('.sb-note-text')).slice(0, 2)
-              return els.map((el) => {
-                const st = getComputedStyle(el)
-                const raw = el.textContent || ''
-                const tailCodes = Array.from(raw.slice(-4)).map((ch) => 'U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'))
-                const hasUnderlineTag = Boolean(el.querySelector('u, a, ins, span[style*="underline"]'))
-                return {
-                  tailCodes,
-                  hasUnderlineTag,
-                  childTagCount: el.children.length,
-                  textDecoration: st.textDecorationLine,
-                  borderBottom: st.borderBottomWidth + ' ' + st.borderBottomStyle,
-                  backgroundImage: st.backgroundImage === 'none' ? 'none' : 'present'
-                }
-              })
-            })()`, false)
-          }
-        } catch {}
-        await cap.call('set_backdrop', { mode: 'white', targetHwnd: popWin.hwnd, padding: 36 })
-        const trayWhite = path.join(args.reportDir, 'S5_pop_tray_white.png')
-        const snapW = await cap.call('capture_snapshot', { hwnd: popWin.hwnd, margin: 16, backdropMode: 'white', outPath: trayWhite, checkDwmBorder: true })
-        report.artifacts.push(trayWhite)
-        await cap.call('set_backdrop', { mode: 'off' })
-        sub.tray = { ok: true, osSize: [popWin.width, popWin.height], blackBorder: snapB.border, whiteBorder: snapW.border, noteStyleProbe }
-        verifiedList.push('pop 窗口（tray 系统舱托盘抽屉）：黑/白底实拍与打开/关闭')
-      } catch (e) {
-        sub.tray = { ok: false, error: e.message }
-        checks.push({ level: 'warn', msg: `tray 弹层未捕获: ${e.message}` })
-      }
-      await bar.eval(`window.__TAURI_INTERNALS__.invoke('close_panel')`).catch(() => {})
-      await sleep(250)
-
+      // 一体式系统舱与托盘抽屉已在阶段 1 移除，S5 改为只测溢出面板与顶栏「更多操作」菜单
       // 溢出网格：Rust 端 toggle_panel('overflow') 直接展开主岛（bar）
       await bar.eval(`window.__TAURI_INTERNALS__.invoke('toggle_panel', { panel: 'overflow' })`)
       await sleep(450)
@@ -1825,7 +1967,7 @@ async function main() {
         await sleep(180)
       }
       await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
-      report.scenarios.S5_pop_window_tray_and_overflow = { ...judgeMetric('pass', checks), ...sub, moreOpened }
+      report.scenarios.S5_overflow_and_more_menu = { ...judgeMetric('pass', checks), ...sub, moreOpened }
     }
 
     // ---------------- S6: PinImageWindow（贴图滚轮方向校验）+ ImagePreviewWindow ----------------
@@ -1835,7 +1977,8 @@ async function main() {
       const checks = []
 
       // 1. 置顶贴图浮窗
-      await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_pin_image', { source: 'shelf', id: 'qa-img-landscape' })`)
+      const pinOpenResult = await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_pin_image', { source: 'shelf', id: 'qa-img-landscape' })`, false)
+      console.log('  [QA][S6] open_pin_image ->', JSON.stringify(pinOpenResult))
       const pinEntry = await waitForWindowLabel(args.port, sessions, (l) => l.startsWith('pin-image-'), 10000)
       await ensureProbe(pinEntry.session)
       pinEntry.session.clearErrors()
@@ -1915,7 +2058,10 @@ async function main() {
       console.log('[QA] 运行 S7: QuickLook / 便利贴独立窗 / 独立翻译窗 / 截屏遮罩窗')
       const sub = {}
       const checks = []
-      await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
+      const s7Col = await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
+      const s7Bar = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd, 2000).catch(() => null)
+      sub.barCollapse = s7Col
+      sub.barRect = s7Bar?.rect || null
 
       // 1. QuickLook（含深/浅阅读模式切换）
       await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_quick_look', { id: 'qa-doc-md', newWindow: true })`)
@@ -1951,7 +2097,7 @@ async function main() {
       const qlErrs = qlEntry.session.drainErrors()
       await qlEntry.session.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`, false).catch(() => {})
       await waitWindowGone(cap, args.pid, (w) => w.hwnd === qlWin.hwnd, 2500)
-      sub.quickLook = { osSize: [qlWin.width, qlWin.height], blackBorder: qlSnapB.border, whiteBorder: qlSnapW.border, toggledReading, consoleErrors: qlErrs }
+      sub.quickLook = { osSize: [qlWin.width, qlWin.height], rect: qlWin.rect, blackBorder: qlSnapB.border, whiteBorder: qlSnapW.border, toggledReading, consoleErrors: qlErrs }
       verifiedList.push('quick-look* 预览窗：黑白底边框检测、阅读主题切换与 Escape 销毁')
 
       // 2. 独立便利贴窗口
@@ -2011,7 +2157,7 @@ async function main() {
         const trErrs = trEntry.session.drainErrors()
         await bar.eval(`window.__TAURI_INTERNALS__.invoke('close_translation_window')`).catch(() => {})
         await sleep(250)
-        sub.translation = { ok: true, osSize: [trWin.width, trWin.height], whiteBorder: trSnapW.border, consoleErrors: trErrs }
+        sub.translation = { ok: true, osSize: [trWin.width, trWin.height], rect: trWin.rect, whiteBorder: trSnapW.border, consoleErrors: trErrs }
         verifiedList.push('translation 独立翻译窗：黑白双底实拍与关闭隐藏')
       } catch (e) {
         sub.translation = { ok: false, error: e.message }
@@ -2162,7 +2308,7 @@ async function main() {
             navMetrics.push({ label: '打包与联调', p95Ms: 0, maxMs: 0, severeHitches: 0, loafMaxMs: 0, loafDetails: [], controlCount: pAudit.controlCount, auditIssues: pAudit.totalIssues })
           }
         }
-        navMetrics.push({ label: n.label, p95Ms: m.p95Ms, maxMs: m.maxMs, severeHitches: m.severeHitches, loafMaxMs: m.loafMaxMs, loafDetails: m.loafDetails, controlCount: sAudit.controlCount, auditIssues: sAudit.totalIssues })
+        navMetrics.push({ label: n.label, p95Ms: m.p95Ms, maxMs: m.maxMs, severeHitches: m.severeHitches, loafMaxMs: m.loafMaxMs, loafDetails: m.loafDetails, slowFrames: m.slowFrames || [], controlCount: sAudit.controlCount, auditIssues: sAudit.totalIssues })
       }
       const setErrs = setEntry.session.drainErrors()
       await bar.eval(`window.__TAURI_INTERNALS__.invoke('close_settings')`).catch(() => {})
@@ -2172,7 +2318,7 @@ async function main() {
       if (setErrs.length) checks.push({ level: 'fail', msg: `设置窗错误: ${setErrs.join('; ')}` })
       if (hitchNavs.length) checks.push({ level: 'fail', msg: `卡顿分区: ${hitchNavs.map((n) => `${n.label}(max=${n.maxMs}ms,loaf=${n.loafMaxMs}ms)`).join(', ')}` })
       if (issueNavs.length) checks.push({ level: 'warn', msg: `设置分区控件量尺异常: ${issueNavs.map((n) => `${n.label}(${n.auditIssues})`).join(', ')}` })
-      report.scenarios.S9_settings_window_audit = { ...judgeMetric('pass', checks), osSize: [setWin.width, setWin.height], blackBorder: snapB.border, whiteBorder: snapW.border, navMetrics, consoleErrors: setErrs }
+      report.scenarios.S9_settings_window_audit = { ...judgeMetric('pass', checks), osSize: [setWin.width, setWin.height], rect: setWin.rect, barRect: barOsWin.rect, blackBorder: snapB.border, whiteBorder: snapW.border, navMetrics, consoleErrors: setErrs }
       verifiedList.push('settings 设置窗：黑白双底圆角、全部 7 个侧栏分区（含外观进阶微调）1:1 截图、性能剖析与全控件量尺')
     }
 
@@ -2206,8 +2352,8 @@ async function main() {
     }
     const s0Data = report.scenarios.S0_max_density_telemetry_scale_sweep
     if (s0Data && Array.isArray(s0Data.sweepRows)) {
-      lines.push('', '## S0 满载压力档（4 指标全开 + 系统舱 + 应用名）× 全缩放梯度对账表', '')
-      lines.push('| 档位 | 形态 | 缩放 | OS宽 | 应显指标 | 实显指标 | 缺失/被吞项 | 裁切项 | 系统舱 | 展开分类违规 |')
+      lines.push('', '## S0 满载压力档（4 指标全开 + 天气/时钟 + 外设电量 + 应用名）× 全缩放梯度对账表', '')
+      lines.push('| 档位 | 形态 | 缩放 | OS宽 | 应显指标 | 实显指标 | 缺失/被吞项 | 裁切项 | 外设电量 | 展开分类违规 |')
       lines.push('| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- | :---: | :--- |')
       for (const row of s0Data.sweepRows) {
         lines.push(`| ${row.id} | ${row.shape} | ${row.scale}% | ${row.osWidth} | ${row.expectedCount} | ${row.actualCount} (${row.actualPresent.join('/')}) | ${row.missingMetrics.join(', ') || '无'} | ${row.clippedSegments.map((c) => `${c.metric}(${c.cutRightPx}px)`).join(', ') || '无'} | ${row.bayVisible ? '在' : '缺'} | ${row.catViolations.join('; ') || '—'} |`)

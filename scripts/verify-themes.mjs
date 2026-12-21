@@ -109,17 +109,27 @@ function walkByExt(dir, exts) {
   return out
 }
 
+// 允许的主题以 src/lib/themes.ts 的 THEME_MODES 声明为准（如 dark / acrylic），其余历史主题一律禁止覆写
+const declaredThemes = new Set(['dark'])
+const modeMatch = themesTs.match(/THEME_MODES\s*=\s*\[([^\]]*)\]/)
+if (modeMatch) {
+  for (const m of modeMatch[1].matchAll(/['"]([a-z0-9-]+)['"]/g)) declaredThemes.add(m[1])
+}
 const allCssFiles = walkByExt(path.join(ROOT, 'src'), ['.css'])
 const nonDarkOverrides = []
 for (const file of allCssFiles) {
   const txt = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  const matches = txt.match(/:root\[data-theme=['"](?!dark['"])[^'"]+['"]\]/g)
-  if (matches && matches.length > 0) {
-    nonDarkOverrides.push(`${path.relative(ROOT, file)} (${matches.join(', ')})`)
+  const matches = txt.match(/:root\[data-theme=['"][^'"]+['"]\]/g) || []
+  const illegal = matches.filter((sel) => {
+    const name = (sel.match(/data-theme=['"]([^'"]+)['"]/) || [])[1] || ''
+    return !declaredThemes.has(name)
+  })
+  if (illegal.length > 0) {
+    nonDarkOverrides.push(`${path.relative(ROOT, file)} (${illegal.join(', ')})`)
   }
 }
 check(
-  `全部 ${allCssFiles.length} 份 CSS 文件均无旧多主题 :root[data-theme=...] 覆写`,
+  `全部 ${allCssFiles.length} 份 CSS 文件均无未声明主题的 :root[data-theme=...] 覆写（已声明: ${[...declaredThemes].join('/')}）`,
   nonDarkOverrides.length === 0,
   nonDarkOverrides.join('; ')
 )

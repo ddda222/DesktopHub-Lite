@@ -271,13 +271,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   )
 
   // 固定高度自适应分页（支持滚轮翻页与 PageDown，杜绝底行被分页栏腰斩）
-  const clipPageSize = useContainerPageSize(listRef, 46, 4, 4, 2, 10)
+  const clipPageSize = useContainerPageSize(listRef, 46, 4, 4, 2, 10, undefined, true)
   const hasVisibleCredSnippet = useMemo(
     () => filteredSnippets.some((s) => s.kind === 'credential'),
     [filteredSnippets]
   )
   const snippetItemHeight = hasVisibleCredSnippet ? 104 : 60
-  const snippetPageSize = useContainerPageSize(snippetListRef, snippetItemHeight, 2, 4, 1, 10)
+  const snippetPageSize = useContainerPageSize(snippetListRef, snippetItemHeight, 2, 4, 1, 10, undefined, true)
   const clipPager = usePagedItems(
     filteredClips,
     clipPageSize,
