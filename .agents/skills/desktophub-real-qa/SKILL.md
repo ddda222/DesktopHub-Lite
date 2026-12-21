@@ -46,7 +46,7 @@ description: DesktopHub-Lite 专属双轨全量 180Hz 实机验收规范 v2.0（
 | :--- | :--- | :--- | :--- |
 | `applications` | 应用 | 6 分类切换、搜索与清空、滚轮翻页、右键菜单、「桌面文件」子视图 | 分类栏全项可见性、搜索框、应用卡片与名称、分页、右键菜单、视图 Tab |
 | `clipboard` | 剪贴板 | 历史视图、悬停卡片、记录详情、常用短语子视图 | 历史/短语切换、搜索与清除、暂停、新建短语、筛选、批量管理、徽章与时间戳、悬停与底部操作按钮 |
-| `translation` | 翻译与快问 | 翻译视图、AI 快问、历史记录子视图、语言下拉 | 模式切换、历史、独立窗、关闭、筛选/搜索/删除、目标语言 `ThemedSelect` |
+| `translation` | 翻译与快问 | 翻译视图、AI 快问、历史记录子视图、语言下拉 | 模式切换、历史、独立窗、关闭、筛选/搜索/删除、目标语言胶囊（`ThemedSelect` 开合守卫在分流「域名规则」页验证） |
 | `files` | 文件中转 | 平铺视图、列表视图 | 视图切换、暂存工具组、选择框、元信息文本、预览/定位/移出 |
 | `audio` | 音频调音台 | 默认主视图 | 显示项管理、输出设备、配置切换/删除、静音与滑块 |
 | `pack` | 打包控制台 | 任务/脚本视图、本地端口哨兵子视图 | 视图切换、设备重检、端口输入、脚本按钮、端口范围/刷新/复制/打开 |
@@ -55,7 +55,7 @@ description: DesktopHub-Lite 专属双轨全量 180Hz 实机验收规范 v2.0（
 
 ### 表 B：全部 10 类独立 Tauri 窗口
 - `bar`（`S0–S4, S8`）：满载梯度、双态全量、真视频直录、静息功耗
-- `pop`（`S5`）：托盘抽屉 / 溢出 + 顶栏「更多」菜单
+- `pop`（`S5`）：溢出面板 + 顶栏「更多」菜单（托盘抽屉已在阶段 1 移除）
 - `pin-image-*`（`S6`）：三背景透明边 + 真滚轮上放大/下缩小 120fps 视频 + `Esc` 销毁
 - `image-preview-*`（`S6`）：零双标题栏、无多余滚动条、三背景透明圆角、按钮量尺
 - `quick-look*`（`S7`）：黑白底边框、深/浅阅读模式切换、按钮量尺、`Esc` 销毁
@@ -72,7 +72,7 @@ description: DesktopHub-Lite 专属双轨全量 180Hz 实机验收规范 v2.0（
 | `islandShape`（外壳形态） | `floating` / `notch` / `split` | `S0` `notch` + `split`；`S4` 覆盖全部 3 种 |
 | `islandAnchor`（停靠位置） | `left` / `center` / `right` | `S4` 覆盖全部 3 种 |
 | `islandNavLayout`（导航布局） | 已按用户决策取消多布局切换，仅保留单排顶部图标坞 `dock` | 不再交叉测 `dual`/`rail`/`segment` |
-| `showSystemBay`（一体式系统舱） | 开 / 关 | `S0` 全程开启并核对 `.sb-bay` 完整性；`S4` 开关对比 |
+| `showSystemBay`（一体式系统舱） | 已在阶段 1 移除 | `S0` 改为核对天气徽标 + 时钟 + 外设电量 + 4 项遥测全显 |
 | `telemetryMode`（硬件微读数） | `off` / `smart` / `always` | `S0` 设为 `always` 满载实测 |
 | `telemetryStyle`（仪表样式） | `bar`/`ring`/`pulse`/`wave`/`dots`/`gauge`/`tick`/`text` | `S0` `gauge`；`S4` 覆盖 `gauge`/`pulse`/`wave` |
 | `telemetryNet/Cpu/Gpu/Memory` | 4 项独立多选开关 | `S0` **4 项全开**并账实核对 4 段全可见且无截断 |
@@ -104,6 +104,7 @@ description: DesktopHub-Lite 专属双轨全量 180Hz 实机验收规范 v2.0（
 | #2 | 2026-12-20 | 显示指标全开 + 缩放 `< 120%` + 开启一体式系统舱，内存（`RAM`）在灵动岛收起态被截断/看不见 | ① 缺「4 项指标全开 + 系统舱」满载压力档与 `75%–125%` 全缩放梯度；② 收起态只拍照未跑量尺、也未送盲审；③ 量尺只扫按钮不扫读数文本；④ 代码在宽度不足时会静默隐藏 `RAM` 导致传统几何检查报 0 异常；⑤ 缺全设置项清点表 | 新增 `S0` 满载全缩放梯度（`75/85/100/110/115/120/125%`）；新增 `auditContract` 配置-显示账实核对（核对 `net`/`CPU`/`GPU`/`RAM` 4 项是否齐全且无裁切）；量尺扩至文本/读数/徽章；收起态与展开态双态平等量尺与送审；盲审员强制执行「逐项点名对账」 |
 | #3 | 2026-12-20 | 音频页第 3 条滑块及多处分页列表底沿被腰斩未被量尺报出；`auditContract` `.tel-seg` 文本解析报 0 项；设置窗长分区未拍到滚动下半区 | ① `auditContract` 依赖文本正则匹配指标段易失效；② 量尺未覆盖列表行卡片容器底沿裁切；③ 设置窗滚动容器选择器未命中真实 `.content.scroll-y`；④ QA 夹具横图自带深色画布外框误导无框检查 | QA v2.1：`auditContract` 改读 `.tel-seg[data-metric]` 精确对账；量尺新增 `.sound-channel` / `.routing-rule-item` / `.clip-list > .row` / `.history-item` 底沿裁切检测，过滤折叠 `<details>` 与分页圆点噪音；设置窗滚动选择器改为 `.settings-ui .content.scroll-y` 并补拍 `pack_bottom` 与纯黑垫底；移除已取消的 `dual`/`rail`/`segment` 组合；横图夹具改为全铺满无外边距测试图 |
 | #4 | 2026-12-20 | `S0` 全 8 档肉眼可见 4 项指标但 `auditContract` 仍报 `actualCount: 0`；75%/85% 及悬浮波形两位 GPU 下 `RAM` 撞击右侧账号环未报；`S2` 分类切换视频静止、`S3` 翻译子视图拍到收起态刘海、`S9` 滚动底图误报顶栏重叠 | ① `.tel-seg` 祖先含 `aria-hidden="true"` 被 `isVisible` 过滤掉，导致后续碰撞核对跳过；② `auditContract` 缺读数段 vs 右侧胶囊碰撞检测；③ `S2` 点击命中 `OverflowChipBar` 隐藏测量按钮导致空转；④ `S3` 悬停结束后移开鼠标触发 450ms 自动收起；⑤ `auditPage` 未跳过纵向滚动容器可视区外的元素 | QA v2.2：新增 `isVisuallyRendered` 忽略祖先 `aria-hidden`，`auditContract` 新增 `telemetry_overlap` 读数与右侧胶囊/系统舱碰撞检测；`S2` 严格排除 `[data-measure-chip]`/`[data-measure-more]` 并先保活菜单；`S3` 每页及翻译子视图前强制 `expandIslandAndVerify`；`auditPage` 过滤纵向滚出视区的控件误报；`S0` `split_100` 补测展开态 |
+| #5 | 2026-12-21 | ① 缩放 75%/85%/100% 收起态满载遥测再次被吞（GPU/RAM 缺失，仅显 2~3 项）；② 分页列表底行被分页栏腰斩（音频通道、常用短语、域名规则第 5 行）：分页容量仍按固定行高估算，且列表条件挂载后 ResizeObserver 从未绑定；③ `S3` ThemedSelect 守卫在翻译页已无 ThemedSelect 后静默 `selectTested=false` 仍算通过；④ 自动化鼠标 `SetCursorPos` 不产生真实 `mouseleave`，导致收起态卡死并连带 S7/S9 顶边环带误报 | ① 上一轮 S0 通过基于旧锁宽，stage1 引入按缩放缩小的锁宽与天气徽章后字号/预算未随缩放换算，且单测未锁死「全缩放 4/4」；② `useContainerPageSize` 只用常量行高公式、且条件挂载列表的 ref 在挂载时为空导致测量永不触发，混合行高（账密短语/展开规则/带边距音频通道）必然溢出；③ 守卫未断言「必须命中真实 ThemedSelect」；④ QA 鼠标注入方式与真实指针事件不等价 | S0 单测新增 75/85/100/110/115/120/125% + split@100% 满载 4/4 断言；收起态胶囊内容改为按 `--capsule-scale` 整体等比缩放、预算在逻辑像素坐标系计算并校准估算常量；`useContainerPageSize` 支持实测子行真实高度（含外边距、混合行高防抖）、MutationObserver 自动重绑条件挂载节点、子节点变化自动重测；ThemedSelect 守卫改在分流「域名规则」页点击真实 `button.themed-select-trigger`；QA `mouse_move` 改用 SendInput 绝对移动以产生真实 mouseleave/mouseover 事件 |
 
 ## 8. 运行命令
 - **全量双轨实机测试 v2.0（跳过编译）**：

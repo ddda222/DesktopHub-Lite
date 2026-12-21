@@ -250,11 +250,12 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   const sessionPageSize = useContainerPageSize(
     soundListRef,
     50,
-    4,
+    0,
     3,
     2,
     8,
-    hasVisibleSessions && active
+    hasVisibleSessions && active,
+    true
   )
   const sessionPager = usePagedItems(visibleSessions, sessionPageSize)
 

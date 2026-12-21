@@ -1682,7 +1682,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
     o.dodge.lastDomPointerRef.current = null
     o.dodge.lastDomApproachRef.current = 'none'
-    const shouldReopen = !value && (o.hovering || rt.reenterAfterClose) && !o.hoveringQuickAction
+    // 以真实 DOM :hover 为准兜底：若鼠标移出事件丢失导致 React hovering 状态残留，不能把已收起的灵动岛重新拉起。
+    const domHover = Boolean(o.elementRef.current?.matches(':hover'))
+    if (!value && !domHover && o.hovering) o.setHovering(false)
+    const shouldReopen = !value && (o.hovering || rt.reenterAfterClose) && !o.hoveringQuickAction && domHover
     o.clearDirectJumpHold()
     rt.closeCommitted = false
     rt.reenterAfterClose = false

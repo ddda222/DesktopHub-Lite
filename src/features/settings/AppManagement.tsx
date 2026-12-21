@@ -211,13 +211,16 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
     if (remainingCount <= 0) return
     const target = loadMoreRef.current
     if (!target || typeof IntersectionObserver === 'undefined') return
+    // 以最近的可滚动容器（设置窗 .content.scroll-y）为观察根，避免以整窗视口为根时哨兵在首帧即命中
+    // rootMargin 而一次补渲染 24 行，造成切入分区时出现 33ms+ 长帧。
+    const scrollRoot = target.closest('.scroll-y')
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
           setRenderLimit((prev) => prev + RENDER_BATCH_STEP)
         }
       },
-      { rootMargin: '200px' },
+      { root: scrollRoot, rootMargin: '120px' },
     )
     observer.observe(target)
     return () => observer.disconnect()

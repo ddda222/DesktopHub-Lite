@@ -21,31 +21,115 @@ export function useContainerPageSize(
   fallback: number,
   minItems = 1,
   maxItems = 20,
-  rebindKey?: unknown
+  rebindKey?: unknown,
+  measureChildren = false
 ): number {
   const [size, setSize] = useState(fallback)
+  // 记录「这一批条目从第 1 条起最多只能完整放下 fit 行」，防止混合行高列表在 4/5 行之间来回试探抖动
+  const rejectedRef = useRef<{ first: HTMLElement | null; fit: number } | null>(null)
 
   const measure = useCallback(() => {
     const el = containerRef.current
     if (!el) return
     const h = el.clientHeight
     if (h < itemHeightPx * 0.6) return
-    const fit = Math.floor((h + gapPx) / (itemHeightPx + gapPx))
+    let fit: number
+    const kids = measureChildren
+      ? Array.from(el.children).filter((c): c is HTMLElement => c instanceof HTMLElement)
+      : []
+    if (kids.length > 0) {
+      // 逐行读取真实渲染高度（含外边距），兼容行高不一致（如账密短语、展开后的规则行、带边距的音频通道）
+      let used = 0
+      let count = 0
+      let maxOuter = 0
+      for (const item of kids) {
+        const cs = window.getComputedStyle(item)
+        const outer =
+          item.offsetHeight +
+          (parseFloat(cs.marginTop) || 0) +
+          (parseFloat(cs.marginBottom) || 0)
+        maxOuter = Math.max(maxOuter, outer)
+        const next = used + (count > 0 ? gapPx : 0) + outer
+        if (next > h + 0.5) break
+        used = next
+        count += 1
+      }
+      if (count < kids.length) {
+        rejectedRef.current = { first: kids[0], fit: Math.max(1, count) }
+        fit = Math.max(1, count)
+      } else {
+        // 当前页全部放下时，按本页最高行高保守外推还能完整放下的行数；若同一起始条目已被实测否决过更高行数，则封顶
+        const rej = rejectedRef.current
+        const limit =
+          rej && rej.first === kids[0] ? Math.min(maxItems, rej.fit) : maxItems
+        let extra = 0
+        while (count + extra < limit && maxOuter > 0) {
+          const next = used + gapPx + maxOuter
+          if (next > h + 0.5) break
+          used = next
+          extra += 1
+        }
+        fit = Math.max(1, count + extra)
+      }
+    } else {
+      fit = Math.floor((h + gapPx) / (itemHeightPx + gapPx))
+    }
     const next = Math.max(minItems, Math.min(maxItems, fit))
     setSize((prev) => (prev === next ? prev : next))
-  }, [containerRef, itemHeightPx, gapPx, minItems, maxItems])
+  }, [containerRef, itemHeightPx, gapPx, minItems, maxItems, measureChildren])
 
   useLayoutEffect(() => {
-    measure()
+    // 延迟到下一帧再量高，避免在 React 提交/layout effect 阶段同步读取 getComputedStyle/offsetHeight
+    // 触发整页强制重排（实测会把剪贴板页切入帧拖到 40ms+）。
+    const id = requestAnimationFrame(() => measure())
+    return () => cancelAnimationFrame(id)
   }, [measure, rebindKey])
 
   useEffect(() => {
-    const el = containerRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    measure()
-    const ro = new ResizeObserver(() => measure())
-    ro.observe(el)
-    return () => ro.disconnect()
+    let ro: ResizeObserver | null = null
+    let childMo: MutationObserver | null = null
+    let raf = 0
+    let observed: HTMLElement | null = null
+    const scheduleMeasure = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        measure()
+      })
+    }
+    const sync = () => {
+      const el = containerRef.current
+      if (el === observed) return
+      ro?.disconnect()
+      childMo?.disconnect()
+      ro = null
+      childMo = null
+      observed = el
+      if (!el) return
+      scheduleMeasure()
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => scheduleMeasure())
+        ro.observe(el)
+      }
+      if (typeof MutationObserver !== 'undefined') {
+        childMo = new MutationObserver(() => scheduleMeasure())
+        childMo.observe(el, { childList: true })
+      }
+    }
+    sync()
+    // 列表容器常随子视图/子 Tab 条件挂载或卸载：监听节点出现/替换后自动重新量高并挂 ResizeObserver。
+    // 回调统一走 rAF 合并，避免在 DOM 变更微任务里同步强制布局。
+    const mo =
+      typeof MutationObserver !== 'undefined' ? new MutationObserver(() => sync()) : null
+    if (mo && typeof document !== 'undefined' && document.body) {
+      mo.observe(document.body, { childList: true, subtree: true })
+    }
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      ro?.disconnect()
+      childMo?.disconnect()
+      mo?.disconnect()
+    }
   }, [containerRef, measure, rebindKey])
 
   return size

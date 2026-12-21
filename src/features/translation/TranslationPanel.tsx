@@ -208,7 +208,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   }, [historyItems, historyFilter, historyQuery])
 
   const historyListRef = useRef<HTMLDivElement | null>(null)
-  const historyPageSize = useContainerPageSize(historyListRef, 76, 6, standalone ? 6 : 2, 1, 10)
+  const historyPageSize = useContainerPageSize(historyListRef, 76, 6, standalone ? 6 : 2, 1, 10, undefined, true)
   const historyPager = usePagedItems(
     filteredHistoryItems,
     historyPageSize,

@@ -24,6 +24,13 @@ import mss
 import numpy as np
 from PIL import Image, ImageDraw
 
+# 强制 UTF-8 标准流，避免 Windows 中文区域默认 GBK 导致与 Node 端 JSON-RPC 中文标题/路径乱码
+for _stream in (sys.stdin, sys.stdout):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 # ---------------- Win32 基础结构体与函数 ----------------
 
 user32 = ctypes.windll.user32
@@ -1157,6 +1164,9 @@ MOUSEEVENTF_LEFTUP = 0x0004
 MOUSEEVENTF_RIGHTDOWN = 0x0008
 MOUSEEVENTF_RIGHTUP = 0x0010
 MOUSEEVENTF_WHEEL = 0x0800
+MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_ABSOLUTE = 0x8000
+MOUSEEVENTF_VIRTUALDESK = 0x4000
 KEYEVENTF_KEYUP = 0x0002
 
 
@@ -1190,12 +1200,27 @@ class INPUT(ctypes.Structure):
     _fields_ = [("type", wt.DWORD), ("u", _INPUTUNION)]
 
 
+def _send_abs_move(x: int, y: int) -> None:
+    """用 SendInput 注入真实绝对移动（SetCursorPos 不产生 WM_MOUSEMOVE，WebView 收不到 mouseleave）。"""
+    vx = user32.GetSystemMetrics(76)
+    vy = user32.GetSystemMetrics(77)
+    vw = max(1, user32.GetSystemMetrics(78))
+    vh = max(1, user32.GetSystemMetrics(79))
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.mi.dx = int(round((x - vx) * 65535 / max(1, vw - 1)))
+    inp.mi.dy = int(round((y - vy) * 65535 / max(1, vh - 1)))
+    inp.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK
+    user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
 def mouse_move(x: int, y: int, steps: int = 1, duration_ms: int = 0) -> dict[str, Any]:
     pt = wt.POINT()
     user32.GetCursorPos(ctypes.byref(pt))
     sx, sy = int(pt.x), int(pt.y)
     steps = max(1, int(steps))
     if steps == 1 or duration_ms <= 0:
+        _send_abs_move(int(x), int(y))
         user32.SetCursorPos(int(x), int(y))
     else:
         dt = max(0.002, (duration_ms / 1000.0) / steps)
@@ -1203,8 +1228,9 @@ def mouse_move(x: int, y: int, steps: int = 1, duration_ms: int = 0) -> dict[str
             t = i / steps
             cx = int(round(sx + (x - sx) * t))
             cy = int(round(sy + (y - sy) * t))
-            user32.SetCursorPos(cx, cy)
+            _send_abs_move(cx, cy)
             time.sleep(dt)
+        user32.SetCursorPos(int(x), int(y))
     return {"ok": True, "x": int(x), "y": int(y)}
 
 
