@@ -21,11 +21,9 @@ export interface UseCursorDodgeOptions {
   tucked: boolean
   suppressed: boolean
   isDockedTop: boolean
-  isSplit: boolean
   notchAnchor: NotchAnchor
   availableWidth: number
   topShellWidth: number
-  splitTopHeight: number
   visibleHeight: number
   getViewportSize: () => { width: number; height: number }
   motionReduced: boolean
@@ -113,15 +111,13 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
       computeCapsuleBaseRect({
         stageWidth: vp.width,
         capsuleWidth: options.topShellWidth,
-        capsuleHeight: options.isSplit ? options.splitTopHeight : options.visibleHeight,
+        capsuleHeight: options.visibleHeight,
         anchor: options.notchAnchor,
         topInset: options.isDockedTop || options.suppressed ? 0 : 2
       }),
     [
       vp.width,
       options.topShellWidth,
-      options.isSplit,
-      options.splitTopHeight,
       options.visibleHeight,
       options.notchAnchor,
       options.isDockedTop,

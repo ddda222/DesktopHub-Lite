@@ -1101,7 +1101,7 @@ async function main() {
       }
       const s0Cases = [
         ...scales.map((sc) => ({ id: `scale_${sc}`, shape: 'notch', scale: sc, checkExpandedCats: sc === 75 || sc === 100 })),
-        { id: 'split_100', shape: 'split', scale: 100, checkExpandedCats: true }
+        { id: 'floating_100', shape: 'floating', scale: 100, checkExpandedCats: true }
       ]
       for (const tc of s0Cases) {
         console.log(`  [QA][S0] 满载档 ${tc.id} (shape=${tc.shape}, scale=${tc.scale}%, 4指标全开+天气/时钟+外设)`)
@@ -1119,7 +1119,7 @@ async function main() {
         const curCol = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
         const s0Roi = { left: Math.max(0, Math.round(disp.width / 2 - 480)), top: 0, width: Math.min(disp.width, 960), height: Math.min(disp.height, 200) }
         await cap.call('set_backdrop', { mode: 'black', targetHwnd: curCol.hwnd, padding: 24, fixedRoi: s0Roi })
-        const snapName = tc.id === 'split_100' ? 'S0_maxload_split_100.png' : `S0_maxload_collapsed_${tc.id}.png`
+        const snapName = tc.id === 'floating_100' ? 'S0_maxload_floating_100.png' : `S0_maxload_collapsed_${tc.id}.png`
         const colSnap = path.join(args.reportDir, snapName)
         await cap.call('capture_snapshot', { hwnd: curCol.hwnd, margin: 16, backdropMode: 'black', outPath: colSnap, checkDwmBorder: false })
         report.artifacts.push(colSnap)
@@ -1202,7 +1202,7 @@ async function main() {
       })
       await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
       report.scenarios.S0_max_density_telemetry_scale_sweep = { ...judgeMetric('pass', checks), sweepRows, consoleErrors: bar.drainErrors() }
-      verifiedList.push('bar S0 满载压力档：4 项指标全开 + 天气/时钟 + 外设电量 + 应用名 × 全缩放梯度(75%/85%/100%/110%/115%/120%/125%) + split@100% 双态量尺与账实核对')
+      verifiedList.push('bar S0 满载压力档：4 项指标全开 + 天气/时钟 + 外设电量 + 应用名 × 全缩放梯度(75%/85%/100%/110%/115%/120%/125%) + floating@100% 双态量尺与账实核对')
     }
 
     // ---------------- S1: 真实鼠标悬停展开 + 移出收起 + 中途反向打断 ----------------
@@ -1810,14 +1810,14 @@ async function main() {
 
     // ---------------- S4: 轨道一+二 · 跨缩放(85%/100%/115%/125%) × 形态 × 停靠 × 4 种导航布局交叉矩阵 ----------------
     if (wanted.has('S4')) {
-      console.log('[QA] 运行 S4: 跨缩放(125%/115%/85%) × 形态(split/floating/notch) × 停靠位置 × 主题动效开关 交叉矩阵')
+      console.log('[QA] 运行 S4: 跨缩放(125%/115%/85%) × 形态(floating/notch) × 停靠位置 × 主题动效开关 交叉矩阵')
       const all9 = ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky']
       const core3 = ['applications', 'clipboard', 'sticky']
       const combos = [
         { id: 'C1_scale_125_notch', recordVideo: true, snapPages: all9, auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 125, livingMotion: true } } },
         { id: 'C2_scale_115_notch', recordVideo: false, snapPages: core3, auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'pulse', scale: 115, livingMotion: false } } },
         { id: 'C3_scale_85_notch', recordVideo: false, snapPages: ['applications', 'clipboard'], auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'gauge', scale: 85, livingMotion: false } } },
-        { id: 'C4_split_names_100', recordVideo: true, snapPages: ['applications', 'clipboard'], auditPages: all9, cfg: { islandShape: 'split', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 100, livingMotion: false } } },
+        { id: 'C4_floating_names_100', recordVideo: true, snapPages: ['applications', 'clipboard'], auditPages: all9, cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 100, livingMotion: false } } },
         { id: 'C5_floating_wave_living', recordVideo: true, snapPages: ['applications', 'clipboard'], auditPages: core3, cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'wave', scale: 100, livingMotion: true } } },
         { id: 'C9_anchor_left', recordVideo: false, snapPages: ['applications'], auditPages: ['applications', 'clipboard'], cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'left', reducedMotion: false, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } },
         { id: 'C10_anchor_right', recordVideo: false, snapPages: ['applications'], auditPages: ['applications', 'clipboard'], cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'right', reducedMotion: false, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } },
@@ -1914,7 +1914,7 @@ async function main() {
       })
       await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
       report.scenarios.S4_settings_combinations_matrix = { ...judgeMetric('pass', checks), matrix }
-      verifiedList.push('bar 跨设置组合交叉矩阵：缩放 85%/100%/115%/125% × floating/notch/split × left/center/right × reducedMotion 跨页全控件量尺与真视频')
+      verifiedList.push('bar 跨设置组合交叉矩阵：缩放 85%/100%/115%/125% × floating/notch × left/center/right × reducedMotion 跨页全控件量尺与真视频')
     }
 
     // ---------------- S5: PopWindow（溢出网格） ----------------

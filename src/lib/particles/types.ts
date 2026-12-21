@@ -67,11 +67,7 @@ export interface ShellMorphPayload {
   startRect: RectBox
   targetRect: RectBox
   cornerRadius: number
-  /** split 形态下母舰顶壳精确局部矩形（含停靠偏移） */
-  topShellRect?: RectBox
-  /** split 形态下层悬浮卡片矩形（用于越过 8px 缝隙后独立延展） */
-  cardRect?: RectBox
-  /** 直跳展开时提速至 220ms */
+  /** 直跳展开时提速至 280ms */
   directJump?: boolean
   /** 仅用于测试或内部接管：起始进度 0..1 */
   fromProgress?: number
@@ -100,9 +96,11 @@ export interface ReceiptInPlaceWipePayload {
   preview?: string
   /** 可选安全区矩形（对应 `.capsule-safe-frame`） */
   safeRect?: RectBox
-  /** 可选目标按钮焦点中心（如右侧验证码/OCR 按钮） */
+  /** 可选目标按钮焦点中心（如右侧验证码/OCR 按钮，仅真实 DOM 测量值） */
   focusX?: number
   focusY?: number
+  /** 可选真实回执 DOM 节点（同帧 clipPath 波前揭幕并挂载幂等还原守卫） */
+  receiptEl?: HTMLElement | null
   direction?: 'ltr' | 'rtl'
 }
 
@@ -239,6 +237,8 @@ export interface Particle {
   tailLength?: number
   /** 延迟出生时间（毫秒） */
   delayMs?: number
+  /** 精确精灵渲染像素尺寸（设置后直接采用，不再乘以 4.4× 膨胀） */
+  exactSize?: number
   /** 可选精灵档位 0=core 1=silver 2=graphite */
   spriteIdx?: 0 | 1 | 2
   /** 到达时是否绘制暖银焊点 */
@@ -275,6 +275,8 @@ export interface ParticleEmitContext {
   getLiveStageRect?: () => LiveStageMetrics | null
   resolveColor: (slotOrHex?: ParticleColorSlot | string, fallback?: string) => string
   spawn: (particle: Partial<Particle> & { x: number; y: number; color: string }) => void
+  /** 清空瞬态离散粒子池（供音量连发替换旧槽位防棉絮堆积） */
+  clearTransientPool?: () => void
   /** 提交受 NanoScheduler P1-P6 优先级管理的纳米场景帧任务 */
   runScene: (runner: NanoSceneFrameRunner) => void
 }

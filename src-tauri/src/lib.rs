@@ -682,7 +682,7 @@ async fn set_motion(app: AppHandle, motion: String) -> Result<UiState, String> {
     .map_err(|_| "动态效果保存中断".to_string())?
 }
 
-/// 切换灵动岛全局形态（悬浮胶囊 / 贴顶刘海 / 贴顶分层），即时落盘并广播到所有窗口。
+/// 切换灵动岛全局形态（悬浮胶囊 / 贴顶刘海），即时落盘并广播到所有窗口。
 #[tauri::command]
 async fn set_island_shape(app: AppHandle, shape: String) -> Result<UiState, String> {
     if !state::valid_island_shape(&shape) {

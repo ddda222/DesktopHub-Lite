@@ -22,6 +22,8 @@ export interface UseCapsuleEdgeProgressOptions {
   capsuleReceipt: CapsuleReceipt | null
   capsuleStatus: CapsuleStatusView
   activePulseBanner: NotificationPulseItem | null
+  /** 开启纳米微粒时抑制旧版全圈青绿/琥珀通知脉冲描边，避免双重描边冲突 */
+  suppressNotificationPulse?: boolean
   explicitProgress?: EdgeProgressExplicitInput | null
 }
 
@@ -53,6 +55,7 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
     capsuleReceipt,
     capsuleStatus,
     activePulseBanner,
+    suppressNotificationPulse = false,
     explicitProgress = null
   } = options
 
@@ -201,7 +204,7 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
       : null
 
     const notificationPulse =
-      pulseAnchor && activePulseBanner
+      !suppressNotificationPulse && pulseAnchor && activePulseBanner
         ? {
             active: true,
             phase: activePulseBanner.phase,
@@ -234,6 +237,7 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
     receiptAnchor,
     pulseAnchor,
     activePulseBanner,
+    suppressNotificationPulse,
     motionReduced,
     expanded,
     revealed,

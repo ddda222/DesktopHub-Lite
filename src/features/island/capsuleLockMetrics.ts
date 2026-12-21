@@ -10,7 +10,7 @@
  */
 
 /** 灵动岛外壳形态（决定左右耳翼弧形安全内边距）。 */
-export type CapsuleShellShape = 'floating' | 'notch' | 'split'
+export type CapsuleShellShape = 'floating' | 'notch'
 
 /** 遥测图形样式（与 telemetryReadout.ts 同源）。 */
 export type CapsuleLockTelemetryStyle =
@@ -62,7 +62,7 @@ export const CAPSULE_ZONE_GAP = 8
 /** floating 形态左右水平安全内边距（.capsule-bar 12*2 + .capsule 4*2）。 */
 export const CAPSULE_FLOATING_HORIZONTAL_INSET = 32
 
-/** notch / split 形态在耳翼内缩之外的左右水平安全内边距（.capsule-bar 14*2 + .capsule 4*2）。 */
+/** notch 形态在耳翼内缩之外的左右水平安全内边距（.capsule-bar 14*2 + .capsule 4*2）。 */
 export const CAPSULE_NOTCH_HORIZONTAL_INSET = 36
 
 /** 各变体收起态最小基准锁宽（scale=1 逻辑像素）。 */

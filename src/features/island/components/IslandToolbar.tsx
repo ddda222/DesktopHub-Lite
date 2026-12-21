@@ -66,7 +66,6 @@ export interface ToolbarSectionItem {
 
 export interface IslandToolbarProps {
   blockingApproval: boolean
-  isSplit: boolean
   expanded: boolean
   navLayout: IslandNavLayout
   compactToolbarSignals: boolean
@@ -147,7 +146,6 @@ const PressButton = forwardRef<HTMLButtonElement, PressButtonProps>(function Pre
 const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(function IslandToolbar(
   {
     blockingApproval,
-    isSplit,
     expanded,
     navLayout,
     compactToolbarSignals,
@@ -412,7 +410,6 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     viewingOrcaActivity,
     ocrPanelOpen,
     blockingApproval,
-    isSplit,
     navLayout,
     closeMoreMenu
   ])
@@ -453,7 +450,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     <div
       ref={setChromeRef}
       style={{ display: blockingApproval ? 'none' : undefined }}
-      className={`island-chrome nav-layout-dock${isSplit ? ' is-split-chrome' : ' relative'} z-[5] select-none`}
+      className="island-chrome nav-layout-dock relative z-[5] select-none"
       inert={!expanded || undefined}
       onPointerDown={(e) => onSplitPointerDown?.(e)}
       onClick={(e) => onSplitClick?.(e.nativeEvent)}

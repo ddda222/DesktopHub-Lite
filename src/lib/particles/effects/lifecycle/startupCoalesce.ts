@@ -21,6 +21,7 @@
  */
 import {
   buildCapsulePath2D,
+  buildContourStrokePath2D,
   buildPlateGrid,
   clamp01,
   createPlateGridBuffers,
@@ -33,7 +34,9 @@ import {
   PARTICLE_FLAG_PERIMETER,
   PARTICLE_FLAG_WELD,
   sampleCapsulePerimeter,
+  sampleContourPoint,
   sampleHalfPerimeterFromTopCenter,
+  type NanoContourSpec,
 } from '../../nanoPrimitives'
 import type { StartupCoalescePayload } from '../../types'
 
@@ -202,6 +205,21 @@ export function runNanoArmorCoalesce(options: NanoArmorCoalesceOptions): NanoArm
     typeof Path2D !== 'undefined'
       ? buildCapsulePath2D(targetX, targetY, safeTargetW, safeTargetH, safeRadius, isDockedTop)
       : null
+  const sealContourSpec: NanoContourSpec = {
+    shape: isDockedTop ? 'notch' : 'floating',
+    anchor: 'center',
+    expandRatio: 0,
+    rect: {
+      x: targetX,
+      y: targetY,
+      w: safeTargetW,
+      h: safeTargetH,
+      cornerRadius: safeRadius,
+    },
+  }
+  const sealStrokePath =
+    typeof Path2D !== 'undefined' ? buildContourStrokePath2D(sealContourSpec) : capsulePath
+  const floatingSealInset = Math.min(4.5, safeTargetW * 0.12, safeTargetH * 0.22)
   const tmpPt = new Float32Array(2)
 
   // 复用共享扁平 SoA 微粒池（216 槽位，帧内零对象创建、零扩容、零 GC）
@@ -324,7 +342,8 @@ export function runNanoArmorCoalesce(options: NanoArmorCoalesceOptions): NanoArm
     } else if (t < T_ASSEMBLE_END) {
       const rawW = clamp01((t - T_ASCENT_END) / (T_ASSEMBLE_END - T_ASCENT_END))
       waveP = easeInOutCubic(rawW)
-      const solidH = clamp01(waveP * 1.04 - 0.08)
+      // 略微超前于甲片波前前沿，杜绝亮底右端被 DOM clip 提前截断产生缺口
+      const solidH = waveP > 0.02 ? clamp01(waveP * 1.02 + 0.015) : 0
       const solidV = easeOutCubic(clamp01(rawW / 0.32))
       emitSolidify('assemble', progress, solidH, solidV)
     } else if (t < T_DURATION) {
@@ -350,8 +369,8 @@ export function runNanoArmorCoalesce(options: NanoArmorCoalesceOptions): NanoArm
         plateCount,
         waveP,
         {
-          bandBack: -0.16,
-          bandFront: 0.05,
+          bandBack: -0.14,
+          bandFront: 0.08,
           bevel: 2.8,
           midX,
           direction: 'center-out',
@@ -359,9 +378,10 @@ export function runNanoArmorCoalesce(options: NanoArmorCoalesceOptions): NanoArm
         atlas
       )
 
-      const frontHalf = waveP * halfW
+      const alignedSolidH = waveP > 0.02 ? clamp01(waveP * 1.02 + 0.015) : waveP
+      const frontHalf = alignedSolidH * halfW
       if (frontHalf > 1.5 && frontHalf < halfW + 4) {
-        const seamAlpha = Math.sin(clamp01(waveP) * Math.PI) * 0.85
+        const seamAlpha = Math.sin(clamp01(waveP) * Math.PI) * 0.88
         ctx.globalAlpha = seamAlpha
         ctx.fillStyle = atlas.seamFrontCss
         ctx.fillRect(midX + frontHalf - 0.75, targetY, 1.5, safeTargetH)
@@ -371,7 +391,7 @@ export function runNanoArmorCoalesce(options: NanoArmorCoalesceOptions): NanoArm
           const sparkY1 = targetY + safeTargetH * (0.5 + 0.34 * Math.sin(t * 21.0))
           const sparkY2 = targetY + safeTargetH * (0.5 - 0.34 * Math.sin(t * 17.5 + 1.1))
           const sparkSz = 16
-          ctx.globalAlpha = seamAlpha * 0.9
+          ctx.globalAlpha = seamAlpha * 0.92
           ctx.drawImage(spriteWeld, midX + frontHalf - sparkSz * 0.5, sparkY1 - sparkSz * 0.5, sparkSz, sparkSz)
           ctx.drawImage(spriteWeld, midX - frontHalf - sparkSz * 0.5, sparkY2 - sparkSz * 0.5, sparkSz, sparkSz)
         }
@@ -383,46 +403,41 @@ export function runNanoArmorCoalesce(options: NanoArmorCoalesceOptions): NanoArm
     // 4. 复用共享池绘制全部粒子精灵与锁死瞬间暖银十字星焊点
     pool.drawSpritesAndWelds(ctx, t, atlas, 0.22, 0.24)
 
-    // 5. 阶段三：双道克制银白封边微光自中心顶脊对称掠向左右端盖
-    if (t >= T_ASSEMBLE_END - 0.06 && t < T_DURATION) {
-      const sealU = clamp01((t - (T_ASSEMBLE_END - 0.06)) / (T_DURATION - (T_ASSEMBLE_END - 0.06)))
-      const sealEnv = Math.sin(sealU * Math.PI)
-      if (sealEnv > 0.01) {
-        if (capsulePath) {
-          ctx.globalAlpha = sealEnv * 0.62
+    // 5. 阶段三：双道克制银白封边微光对称掠向左右端盖，并于终态前 80ms 彻底归零无残球
+    const sealEndSec = T_DURATION - 0.08
+    if (t >= T_ASSEMBLE_END - 0.06 && t < sealEndSec) {
+      const sealU = clamp01((t - (T_ASSEMBLE_END - 0.06)) / (sealEndSec - (T_ASSEMBLE_END - 0.06)))
+      const sealEnv = Math.sin(sealU * Math.PI) * Math.pow(1 - sealU, 0.55)
+      if (sealEnv > 0.015) {
+        if (sealStrokePath) {
+          ctx.globalAlpha = sealEnv * 0.58
           ctx.strokeStyle = atlas.rimSealCss
           ctx.lineWidth = 1.05
-          ctx.stroke(capsulePath)
+          ctx.stroke(sealStrokePath)
         }
 
         if (spriteSheen) {
-          const sheenSz = 18
-          sampleHalfPerimeterFromTopCenter(
-            targetX,
-            targetY,
-            safeTargetW,
-            safeTargetH,
-            safeRadius,
-            isDockedTop,
-            1,
-            easeOutCubic(sealU),
-            tmpPt
-          )
+          const sheenSz = 16
+          const easedSeal = easeOutCubic(sealU)
           ctx.globalAlpha = sealEnv * 0.85
-          ctx.drawImage(spriteSheen, tmpPt[0] - sheenSz * 0.5, tmpPt[1] - sheenSz * 0.5, sheenSz, sheenSz)
-
-          sampleHalfPerimeterFromTopCenter(
-            targetX,
-            targetY,
-            safeTargetW,
-            safeTargetH,
-            safeRadius,
-            isDockedTop,
-            -1,
-            easeOutCubic(sealU),
-            tmpPt
-          )
-          ctx.drawImage(spriteSheen, tmpPt[0] - sheenSz * 0.5, tmpPt[1] - sheenSz * 0.5, sheenSz, sheenSz)
+          if (isDockedTop) {
+            // notch 贴顶形态：从底缘中点沿内缩曲线对称扫向左右耳翼尖端后平滑消隐
+            sampleContourPoint(sealContourSpec, 0.5 + easedSeal * 0.48, tmpPt)
+            ctx.drawImage(spriteSheen, tmpPt[0] - sheenSz * 0.5, tmpPt[1] - sheenSz * 0.5, sheenSz, sheenSz)
+            sampleContourPoint(sealContourSpec, 0.5 - easedSeal * 0.48, tmpPt)
+            ctx.drawImage(spriteSheen, tmpPt[0] - sheenSz * 0.5, tmpPt[1] - sheenSz * 0.5, sheenSz, sheenSz)
+          } else {
+            // floating 悬浮形态：安全内缩 4.5px 防 y=0 硬切半截
+            const ix = targetX + floatingSealInset
+            const iy = targetY + floatingSealInset
+            const iw = Math.max(4, safeTargetW - floatingSealInset * 2)
+            const ih = Math.max(4, safeTargetH - floatingSealInset * 2)
+            const ir = Math.max(0, safeRadius - floatingSealInset)
+            sampleHalfPerimeterFromTopCenter(ix, iy, iw, ih, ir, false, 1, easedSeal, tmpPt)
+            ctx.drawImage(spriteSheen, tmpPt[0] - sheenSz * 0.5, tmpPt[1] - sheenSz * 0.5, sheenSz, sheenSz)
+            sampleHalfPerimeterFromTopCenter(ix, iy, iw, ih, ir, false, -1, easedSeal, tmpPt)
+            ctx.drawImage(spriteSheen, tmpPt[0] - sheenSz * 0.5, tmpPt[1] - sheenSz * 0.5, sheenSz, sheenSz)
+          }
         }
       }
     }

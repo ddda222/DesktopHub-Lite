@@ -33,7 +33,6 @@ type Preview = {
 const VALUE_LABELS: Record<string, string> = {
   floating: '悬浮胶囊',
   notch: '贴顶刘海',
-  split: '贴顶分层',
   dock: '图标坞',
   dual: '双层均分',
   rail: '左侧竖轨',

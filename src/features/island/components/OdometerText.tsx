@@ -41,6 +41,7 @@ export function OdometerText({
   }, [value])
 
   const springsRef = useRef<AppleSpring[]>([])
+  const slotSigRef = useRef('')
   const rafRef = useRef(0)
   const lastTsRef = useRef(0)
   const mountedRef = useRef(false)
@@ -60,7 +61,10 @@ export function OdometerText({
   }
 
   useEffect(() => {
-    const snap = !mountedRef.current || reduced
+    const nextSig = tokens.map(t => (t.isDigit ? 'd' : `s:${t.char}`)).join('|')
+    const sigChanged = slotSigRef.current !== '' && slotSigRef.current !== nextSig
+    slotSigRef.current = nextSig
+    const snap = !mountedRef.current || reduced || sigChanged
     mountedRef.current = true
 
     const prev = springsRef.current
@@ -111,7 +115,7 @@ export function OdometerText({
           for (let i = 0; i < list.length; i++) {
             const s = list[i]
             const moving = stepAppleSpring(s, dt, { positionEpsilon: 0.004, velocityEpsilon: 0.008 })
-            nextOffsets[i] = s.x
+            nextOffsets[i] = Math.max(0, Math.min(9, s.x))
             if (moving) stillMoving = true
           }
           setRenderedOffsets(nextOffsets)
@@ -134,22 +138,22 @@ export function OdometerText({
     <span className="odo inline-flex items-baseline font-mono tabular-nums leading-none" aria-label={value}>
       {tokens.map((token, idx) =>
         token.isDigit ? (
-          <span key={`${idx}-d`} className="odo-slot relative inline-block h-[1em] overflow-hidden align-bottom" aria-hidden="true">
+          <span key={`${idx}-d`} className="odo-slot relative inline-block h-[1.15em] overflow-hidden align-middle" aria-hidden="true">
             <span
               className="odo-reel flex flex-col will-change-transform"
               style={{
-                transform: `translate3d(0, ${-(renderedOffsets[idx] ?? token.digit).toFixed(4)}em, 0)`
+                transform: `translate3d(0, ${-(Math.max(0, Math.min(9, renderedOffsets[idx] ?? token.digit)) * 1.15).toFixed(4)}em, 0)`
               }}
             >
               {DIGITS.map(d => (
-                <span key={d} className="odo-digit block h-[1em] leading-none">
+                <span key={d} className="odo-digit flex h-[1.15em] items-center justify-center leading-none">
                   {d}
                 </span>
               ))}
             </span>
           </span>
         ) : (
-          <span key={`${idx}-${token.char}`} className="odo-static inline-block leading-none" aria-hidden="true">
+          <span key={`${idx}-${token.char}`} className="odo-static inline-flex h-[1.15em] items-center align-middle leading-none" aria-hidden="true">
             {token.char}
           </span>
         )

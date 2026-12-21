@@ -131,8 +131,6 @@ export interface UseIslandInteractionOptions {
   tucked: boolean
   /** 当前是否处于全屏抑制态。 */
   suppressed: boolean
-  /** 当前是否为 split 形态。 */
-  isSplit: boolean
   /** 悬停预关闭标记。 */
   hoverClosing: boolean
   setHoverClosing: (value: boolean) => void
@@ -586,9 +584,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     geom.dismissSession = undefined
     geom.dismissProxy.y = 0
     geom.dismissProxy.scaleY = 1
-    if (!o.isSplit || o.expanded) {
-      geom.syncDismissTransform()
-    }
+    geom.syncDismissTransform()
     o.panelRef.current?.classList.remove('dismiss-dragging')
     o.cardShellElRef.current?.classList.remove('dismiss-dragging')
     const handle = o.dismissHandleRef.current
@@ -608,11 +604,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     geom.pendingDismissReset = false
     geom.dismissProxy.y = 0
     geom.dismissProxy.scaleY = 1
-    if (!o.isSplit || o.expanded) {
-      geom.syncDismissTransform()
-    } else if (o.panelRef.current) {
-      gsap.set(o.panelRef.current, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY' })
-    }
+    geom.syncDismissTransform()
     o.panelRef.current?.classList.remove('dismiss-dragging')
     o.cardShellElRef.current?.classList.remove('dismiss-dragging')
     const handle = o.dismissHandleRef.current

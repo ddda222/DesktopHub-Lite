@@ -172,8 +172,8 @@ test('文件投递态撑满顶壳高度并支持同心圆角与均匀内边距',
   const baseCss = readIsland('styles/island-base.css')
   const morphTsx = readIsland('components/IslandDropZoneMorph.tsx')
   assert.ok(
-    /\.island\.is-drop-zone-active:not\(\.shape-split\)\s*>\s*\.island-top-shell\s*\{[^}]*height:\s*100%/.test(baseCss),
-    'island-base.css 应确保投递态下非 split 形态的 .island-top-shell 撑满 height: 100%'
+    /\.island\.is-drop-zone-active\s*>\s*\.island-top-shell\s*\{[^}]*height:\s*100%/.test(baseCss),
+    'island-base.css 应确保投递态下 .island-top-shell 撑满 height: 100%'
   )
   assert.ok(
     /\.island\s+\.island-top-shell\.is-drop-zone-active\s*>\s*\.island-chrome\s*\{[^}]*position:\s*absolute/.test(baseCss),

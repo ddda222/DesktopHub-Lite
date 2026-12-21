@@ -1,4 +1,4 @@
-/* 灵动岛壳体几何、光标避让、floating/notch/split 形态、安全区、高权重拖拽与减弱动效（精简 @layer components） */
+/* 灵动岛壳体几何、光标避让、floating/notch 形态、安全区、高权重拖拽与减弱动效（精简 @layer components） */
 .island-viewport.desktop-shell.anchor-center { margin-inline: auto; }
 .island-viewport.desktop-shell.anchor-right { margin-left: auto; }
 .island-viewport > .island-hit-area { position: absolute; top: 0; left: 0; right: 0; margin-inline: auto; }
@@ -20,8 +20,7 @@
 .island-hit-area.expanded { --surface-inset: 2px; }
 .island-hit-area.desktop.avoiding,
 .island-hit-area.suppressed,
-.island-hit-area.shape-notch,
-.island-hit-area.shape-split { --surface-inset: 0px; }
+.island-hit-area.shape-notch { --surface-inset: 0px; }
 .island-hit-area.reduced { transition: none; }
 .island-hit-area.dodge-sliding { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease; }
 .island-hit-area.dodge-sliding.reduced { transition: none; }
@@ -62,117 +61,48 @@
   transform: translate3d(var(--living-shift-x, 0px), 0, 0) scale(var(--living-scale-x, 1), var(--living-scale-y, 1));
   will-change: transform;
 }
-.island.expanded { border-radius: var(--glass-radius-panel, 20px); }
-.island.expanded:not(.shape-split) { display: flex; flex-direction: column; }
-.island.expanded:not(.shape-split) > .island-top-shell { flex: none; }
-.island.expanded:not(.shape-split) > .island-body-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.island.expanded:not(.shape-split) > .island-body-shell > .expanded-content { flex: 1 1 auto; min-height: 0; max-height: 100%; }
+.island.expanded { border-radius: var(--glass-radius-panel, 20px); display: flex; flex-direction: column; }
+.island.expanded > .island-top-shell { flex: none; }
+.island.expanded > .island-body-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.island.expanded > .island-body-shell > .expanded-content { flex: 1 1 auto; min-height: 0; max-height: 100%; }
+/* 展开中途反向收起时保持 Flex 结构与顶栏位置稳定，避免 .capsule-bar 把正文区向下推挤形成双层腰斩 */
+.island.is-collapsing { display: flex; flex-direction: column; }
+.island.is-collapsing > .island-top-shell { flex: none; padding-top: 8px; }
+.island.is-collapsing > .island-body-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 /* 展开/收起动画途中锁定内容区目标高度，由外层壳体 overflow:hidden 平滑揭开，避免 Flex 子网格被压扁成 0px */
-.island-hit-area.moving > .island.expanded:not(.shape-split) > .island-body-shell > .expanded-content {
+.island-hit-area.moving > .island.expanded > .island-body-shell > .expanded-content {
   flex: none;
   height: var(--expanded-body-height, 348px);
   min-height: var(--expanded-body-height, 348px);
   max-height: none;
 }
 
-.island.shape-notch,
-.island.shape-split { border-radius: 0 !important; background: transparent !important; box-shadow: none !important; clip-path: none !important; }
-.island.shape-split {
-  width: var(--split-outer-width); height: auto; overflow: visible !important; contain: none;
-  display: flex; flex-direction: column; align-items: center;
-}
-.island.shape-split.has-split-card { width: var(--split-expanded-outer-width, var(--split-outer-width)); }
-.island-viewport.anchor-left .island.shape-split { align-items: flex-start; }
-.island-viewport.anchor-right .island.shape-split { align-items: flex-end; }
+.island.shape-notch { border-radius: 0 !important; background: transparent !important; box-shadow: none !important; clip-path: none !important; }
 .island-viewport.anchor-left > .island-hit-area > .island { left: 0; right: auto; margin-inline: 0; transform-origin: 0 0; }
 .island-viewport.anchor-right > .island-hit-area > .island { left: auto; right: 0; margin-inline: 0; transform-origin: 100% 0; }
 
 .island .island-top-shell,
 .island .island-body-shell { position: relative; z-index: 3; width: 100%; }
-.island .island-top-shell.is-mothership { flex: none; overflow: hidden; isolation: isolate; box-shadow: none !important; }
-.island .island-top-shell.is-mothership.is-mothership-expanded .capsule-bar,
 .island .island-top-shell.is-drop-zone-active > .capsule-bar,
 .island.is-drop-zone-active .capsule-bar { position: absolute; inset: 0; opacity: 0; pointer-events: none; visibility: hidden; transition: none; }
-.island.is-drop-zone-active:not(.shape-split) > .island-top-shell { height: 100%; overflow: hidden; }
+.island.is-drop-zone-active > .island-top-shell { height: 100%; overflow: hidden; }
 .island .island-top-shell.is-drop-zone-active > .island-chrome { position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; }
-.island .split-pointer-bridge {
-  position: relative; z-index: 2; flex: none; width: var(--content-width);
-  height: calc(var(--split-gap) + 4px); margin: -2px 0; background: transparent; pointer-events: auto;
-}
-.island .split-pointer-bridge.is-inactive { pointer-events: none; }
 .island:not(.expanded).has-orca-quick-card > .island-body-shell { display: none; }
 
-.island .island-body-shell.is-split-card {
-  flex: none; width: var(--content-width); height: var(--split-card-height);
-  overflow: hidden; transform-origin: 50% 0; isolation: isolate;
-}
-.island-hit-area.moving .island-body-shell.is-split-card,
-.island .island-body-shell.is-split-card.dismiss-dragging { will-change: transform, opacity; }
-.island .island-body-shell.is-split-card.is-split-hidden { position: absolute; top: 100%; visibility: hidden; pointer-events: none; }
-.island.shape-split.variant-standard .is-split-card {
-  border-radius: var(--glass-radius-panel, 20px); background: var(--island-surface-grad), var(--surface-glass);
-  -webkit-backdrop-filter: var(--glass-backdrop); backdrop-filter: var(--glass-backdrop);
-  box-shadow: var(--island-drop-shadow), inset 0 0 0 1px var(--glass-outer-border);
-}
-/* split 展开态：顶栏 + 缝隙 + 内容面板统一为同一块外框表面，杜绝白缝与双壳跳变 */
-.island-hit-area > .island.shape-split.has-split-card.variant-standard { isolation: auto; }
-.island-hit-area > .island.shape-split.has-split-card.variant-standard::before {
-  content: ''; position: absolute; z-index: 1; top: 0; bottom: 0; left: 50%;
-  width: var(--content-width); transform: translateX(-50%);
-  border-radius: var(--glass-radius-panel, 20px);
-  background: var(--glass-outer-tint), var(--glass-outer-bg);
-  -webkit-backdrop-filter: var(--glass-outer-blur); backdrop-filter: var(--glass-outer-blur);
-  box-shadow: var(--glass-outer-shadow), inset 0 0 0 1px var(--glass-outer-border);
-  pointer-events: none;
-}
-.island-hit-area > .island.shape-split.has-split-card.variant-standard:has(> .island-glass-host[data-glass-ready])::before {
-  display: none;
-}
-.island-hit-area > .island.shape-split.has-split-card.variant-standard .is-split-card {
-  border-radius: 0; background: transparent;
-  -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
-}
-.island-hit-area > .island.shape-split.has-split-card.variant-standard .is-split-card > .liquid-skin,
-.island-hit-area > .island.shape-split.has-split-card.variant-standard .is-split-card > .glass-light,
-.island-hit-area > .island.shape-split.has-split-card.variant-standard > .island-top-shell.is-mothership-expanded > .liquid-skin,
-.island-hit-area > .island.shape-split.has-split-card.variant-standard > .island-top-shell.is-mothership-expanded > .glass-light {
-  display: none !important;
-}
-.island.shape-split .is-split-card > .expanded-content { height: 100%; max-height: 100%; padding: 12px 16px 22px; }
-.island-hit-area.moving .island.shape-split .is-split-card > .expanded-content {
-  flex: none;
-  height: var(--split-card-height);
-  min-height: var(--split-card-height);
-  max-height: none;
-}
-.island.shape-split .is-split-card .island-content { left: 0; margin-left: 0; translate: none; width: 100%; }
-
-.island.shape-notch .capsule-bar,
-.island.shape-split .is-mothership .capsule-bar {
+.island.shape-notch .capsule-bar {
   padding-left: calc(var(--ear-left) + 14px * var(--capsule-scale, 1));
   padding-right: calc(var(--ear-right) + 14px * var(--capsule-scale, 1));
 }
-.island.shape-notch .capsule-bar.has-quick-code,
-.island.shape-split .is-mothership .capsule-bar.has-quick-code {
+.island.shape-notch .capsule-bar.has-quick-code {
   padding-left: calc(var(--ear-left) + 14px * var(--capsule-scale, 1));
   padding-right: calc(var(--ear-right) + 14px * var(--capsule-scale, 1));
 }
-.island.shape-notch .capsule-pack-strip,
-.island.shape-split .is-mothership .capsule-pack-strip { margin-left: calc(var(--ear-left) + 8px); margin-right: calc(var(--ear-right) + 8px); }
+.island.shape-notch .capsule-pack-strip { margin-left: calc(var(--ear-left) + 8px); margin-right: calc(var(--ear-right) + 8px); }
 .island.shape-notch .island-chrome,
 .island.shape-notch .island-content,
 .island.shape-notch .inline-toast-stack { left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2); }
 .island.shape-notch .dismiss-handle { left: var(--ear-left); right: var(--ear-right); width: auto; }
-.island.shape-notch .drop-zone-morph,
-.island.shape-split .is-mothership .drop-zone-morph { left: var(--ear-left); right: var(--ear-right); }
-
-.island .island-chrome.is-split-chrome {
-  position: absolute; inset: 0; margin-left: 0; translate: none; width: 100%; height: 100%;
-  display: flex; align-items: center; padding: 0 calc(var(--ear-right) + 12px) 0 calc(var(--ear-left) + 12px);
-  cursor: grab; pointer-events: none;
-}
-.island .is-mothership-expanded .island-chrome.is-split-chrome { position: relative; pointer-events: auto; }
-.island .island-chrome.is-split-chrome .toolbar { width: 100%; margin-bottom: 0; padding: 0; border-bottom: 0; background: transparent; }
+.island.shape-notch .drop-zone-morph { left: var(--ear-left); right: var(--ear-right); }
 
 .island .island-body-frame:not(.is-rail-frame),
 .island .island-body-main:not(.is-rail-main) { display: contents; }
@@ -181,7 +111,6 @@
   width: calc(var(--content-width) - 2 * var(--content-gutter)); display: flex; align-items: stretch; gap: 10px;
 }
 .island.shape-notch .island-body-frame.is-rail-frame { left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2); }
-.island.shape-split .is-split-card .island-body-frame.is-rail-frame { left: 0; margin-left: 0; width: 100%; }
 .island .island-body-main.is-rail-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 .island .island-body-main.is-rail-main > :is(.island-chrome, .attention-strip, .island-content) { left: 0; margin-left: 0; width: 100%; }
 

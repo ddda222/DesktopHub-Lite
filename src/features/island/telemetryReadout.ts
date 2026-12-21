@@ -260,7 +260,7 @@ export function buildTelemetryReadout(
   }
 }
 
-export type TelemetryShellShape = 'floating' | 'notch' | 'split'
+export type TelemetryShellShape = 'floating' | 'notch'
 export type SiteChipMode = 'full' | 'compact' | 'target-only' | 'hidden'
 
 /** 与 capsuleLockMetrics.ts 同源的刚性像素度量表（保持本文件零运行时跨模块 import，供单测直接加载）。 */
@@ -365,7 +365,7 @@ export function estimatePeripheralChipWidth(_charging: boolean, _compact = false
 export interface TelemetryFitInput {
   /** 收起态主胶囊逻辑宽（已锁宽）。未传入或 <= 0 时不裁剪。 */
   capsuleWidth?: number
-  /** 外壳形态（notch / split 额外扣除耳翼安全内边距）。 */
+  /** 外壳形态（notch 额外扣除耳翼安全内边距）。 */
   shape?: TelemetryShellShape
   /** 外壳变体（决定左侧变体徽标占宽与等宽宽字体字符系数）。 */
   variant?: string

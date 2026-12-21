@@ -1,9 +1,9 @@
 /**
  * 纳米微晶共享原语层（`nanoPrimitives.ts`）：
- * - 离屏钛银精灵图集与 LRU 调色缓存（`NanoSpriteAtlas`，零高斯模糊、零帧内渐变）；
- * - 斜切六角微晶甲片网格与单侧前沿高光波前（`buildPlateGrid` / `drawPlateWavefront`）；
- * - 扁平 SoA 磁吸锁位微粒池（`NanoParticlePool`，零帧内对象分配、零 `shift()`）；
- * - 全形态 `floating / notch / split` 轮廓路径、等弧长采样、封边掠光与微型六角锁框。
+ * - 离屏钛银精灵图集与 LRU 调色缓存（`NanoSpriteAtlas`，零高斯模糊、零帧内渐变，强化亮底双对比暗衬环与暖琥珀金精灵）；
+ * - 真 6 顶点正六边形蜂巢微晶网格与高性能窄带动态蜂巢波前（`buildPlateGrid` / `drawDynamicHexWavefront`）；
+ * - 扁平 SoA 磁吸锁位微粒池（`NanoParticlePool`，2 段渐变彗星光丝尾迹、零帧内对象分配、零 `shift()`）；
+ * - 全形态 `floating / notch` 安全内缩轮廓路径、等弧长采样、封边掠光、立体双线六角锁框与脉冲扩环。
  *
  * 所有纯算法与几何函数均无 DOM 依赖，可供 Node 单元测试直接加载验证。
  */
@@ -61,29 +61,40 @@ export interface NanoSpriteAtlas {
   plateRgb: [number, number, number]
   shellRgb: [number, number, number]
   rimRgb: [number, number, number]
-  /** 5 张预渲染离屏精灵 + 暖珍珠琥珀微晕（无 DOM 单测环境下为 null） */
+  /** 5 张预渲染离屏精灵 + 暖琥珀金核与呼吸柔晕（无 DOM 单测环境下为 null） */
   spriteCore: HTMLCanvasElement | null
   spriteSilver: HTMLCanvasElement | null
   spriteGraphite: HTMLCanvasElement | null
   spriteWeld: HTMLCanvasElement | null
   spriteSheen: HTMLCanvasElement | null
   spriteWarmTint: HTMLCanvasElement | null
+  spriteAmberCore: HTMLCanvasElement | null
+  spriteAmberHalo: HTMLCanvasElement | null
   sprites: [HTMLCanvasElement | null, HTMLCanvasElement | null, HTMLCanvasElement | null]
   /** 预计算静态 CSS 颜色字符串（帧循环零字符串拼接） */
   trailAscentCss: string
+  trailAscentTailCss: string
   trailSnapCss: string
+  trailSnapTailCss: string
   trailDimCss: string
+  trailContrastCss: string
   plateFillCss: string
   shellFillCss: string
+  hexFacetCss: string
+  hexRimDarkCss: string
   plateBevelCss: string
   seamFrontCss: string
   rimSealCss: string
   lockBoxCss: string
   emberTrackCss: string
+  emberContrastCss: string
   orbitTrailCss: string
+  amberTrailFrontCss: string
+  amberTrailTailCss: string
+  amberRimCss: string
 }
 
-/** 创建圆形粒子离屏精灵贴图（中心锐利亮核 + 柔和光晕 + 极淡对比环，无高斯模糊）。 */
+/** 创建圆形粒子离屏精灵贴图（中心锐利亮核 + 金属光晕 + 深石墨双对比暗衬环，兼容亮白桌面与深色底）。 */
 export function createParticleSprite(
   size: number,
   coreRgb: [number, number, number],
@@ -99,23 +110,25 @@ export function createParticleSprite(
   const octx = off.getContext('2d')
   if (!octx) return off
   const c = size * 0.5
+  const outerRimAlpha = Math.max(rimAlpha, 0.46)
   const grad = octx.createRadialGradient(c, c, 0, c, c, c)
   grad.addColorStop(0, rgbaStr(coreRgb, coreStopAlpha))
-  grad.addColorStop(0.28, rgbaStr(coreRgb, coreStopAlpha * 0.9))
-  grad.addColorStop(0.5, rgbaStr(haloRgb, 0.36))
-  grad.addColorStop(0.72, rgbaStr(haloRgb, 0.09))
-  grad.addColorStop(0.84, rgbaStr(rimRgb, rimAlpha))
+  grad.addColorStop(0.26, rgbaStr(coreRgb, coreStopAlpha * 0.92))
+  grad.addColorStop(0.46, rgbaStr(haloRgb, 0.56))
+  grad.addColorStop(0.64, rgbaStr(rimRgb, outerRimAlpha))
+  grad.addColorStop(0.84, rgbaStr(rimRgb, 0.14))
   grad.addColorStop(1, rgbaStr(haloRgb, 0))
   octx.fillStyle = grad
   octx.fillRect(0, 0, size, size)
   return off
 }
 
-/** 创建克制锐利的暖银十字星熔接微光精灵（仅初始化离屏构建，帧循环严禁调用）。 */
+/** 创建克制锐利的暖银十字星熔接微光精灵（带深石墨微衬环防亮底发白发糊，仅初始化离屏构建）。 */
 export function createWeldSprite(
   size: number,
   coreRgb: [number, number, number],
-  bevelRgb: [number, number, number]
+  bevelRgb: [number, number, number],
+  rimRgb: [number, number, number] = [22, 22, 27]
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null
   const off = document.createElement('canvas')
@@ -125,40 +138,45 @@ export function createWeldSprite(
   if (!octx) return off
   const c = size * 0.5
 
-  const halo = octx.createRadialGradient(c, c, 0, c, c, c * 0.92)
-  halo.addColorStop(0, rgbaStr(coreRgb, 0.95))
-  halo.addColorStop(0.18, rgbaStr(bevelRgb, 0.58))
-  halo.addColorStop(0.46, rgbaStr(bevelRgb, 0.14))
+  // 深石墨极淡微衬环，使星芒在纯白亮底桌面同样锐利立体
+  const halo = octx.createRadialGradient(c, c, 0, c, c, c * 0.88)
+  halo.addColorStop(0, rgbaStr(coreRgb, 0.98))
+  halo.addColorStop(0.16, rgbaStr(bevelRgb, 0.62))
+  halo.addColorStop(0.32, rgbaStr(rimRgb, 0.24))
+  halo.addColorStop(0.58, rgbaStr(rimRgb, 0.1))
   halo.addColorStop(1, rgbaStr(bevelRgb, 0))
   octx.fillStyle = halo
   octx.fillRect(0, 0, size, size)
 
-  // 水平与竖向精细金属星芒（不使用模糊滤镜，保持锐利机械感）
+  // 水平与竖向锐利机械星芒（亮芯 + 细长延伸，零高斯模糊）
   const hGrad = octx.createLinearGradient(0, c, size, c)
   hGrad.addColorStop(0, rgbaStr(bevelRgb, 0))
-  hGrad.addColorStop(0.36, rgbaStr(bevelRgb, 0.48))
-  hGrad.addColorStop(0.5, rgbaStr(coreRgb, 0.92))
-  hGrad.addColorStop(0.64, rgbaStr(bevelRgb, 0.48))
+  hGrad.addColorStop(0.3, rgbaStr(bevelRgb, 0.52))
+  hGrad.addColorStop(0.5, rgbaStr(coreRgb, 0.98))
+  hGrad.addColorStop(0.7, rgbaStr(bevelRgb, 0.52))
   hGrad.addColorStop(1, rgbaStr(bevelRgb, 0))
   octx.fillStyle = hGrad
-  octx.fillRect(2, c - 0.8, size - 4, 1.6)
+  octx.fillRect(1, c - 0.9, size - 2, 1.8)
+  octx.fillRect(0, c - 0.35, size, 0.7)
 
   const vGrad = octx.createLinearGradient(c, 0, c, size)
   vGrad.addColorStop(0, rgbaStr(bevelRgb, 0))
-  vGrad.addColorStop(0.38, rgbaStr(bevelRgb, 0.36))
-  vGrad.addColorStop(0.5, rgbaStr(coreRgb, 0.78))
-  vGrad.addColorStop(0.62, rgbaStr(bevelRgb, 0.36))
+  vGrad.addColorStop(0.32, rgbaStr(bevelRgb, 0.44))
+  vGrad.addColorStop(0.5, rgbaStr(coreRgb, 0.92))
+  vGrad.addColorStop(0.68, rgbaStr(bevelRgb, 0.44))
   vGrad.addColorStop(1, rgbaStr(bevelRgb, 0))
   octx.fillStyle = vGrad
-  octx.fillRect(c - 0.7, 6, 1.4, size - 12)
+  octx.fillRect(c - 0.8, 3, 1.6, size - 6)
+  octx.fillRect(c - 0.35, 1, 0.7, size - 2)
   return off
 }
 
-/** 创建细腻银白封边高光精灵（收尾封边掠光专用）。 */
+/** 创建细腻双对比银白封边高光精灵（收尾封边掠光专用，亮底不隐身）。 */
 export function createSheenSprite(
   size: number,
   coreRgb: [number, number, number],
-  primaryRgb: [number, number, number]
+  primaryRgb: [number, number, number],
+  rimRgb: [number, number, number] = [22, 22, 27]
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null
   const off = document.createElement('canvas')
@@ -168,9 +186,10 @@ export function createSheenSprite(
   if (!octx) return off
   const c = size * 0.5
   const grad = octx.createRadialGradient(c, c, 0, c, c, c)
-  grad.addColorStop(0, rgbaStr(coreRgb, 0.92))
-  grad.addColorStop(0.28, rgbaStr(primaryRgb, 0.42))
-  grad.addColorStop(0.62, rgbaStr(primaryRgb, 0.08))
+  grad.addColorStop(0, rgbaStr(coreRgb, 0.95))
+  grad.addColorStop(0.26, rgbaStr(primaryRgb, 0.54))
+  grad.addColorStop(0.52, rgbaStr(rimRgb, 0.26))
+  grad.addColorStop(0.78, rgbaStr(primaryRgb, 0.06))
   grad.addColorStop(1, rgbaStr(primaryRgb, 0))
   octx.fillStyle = grad
   octx.fillRect(0, 0, size, size)
@@ -224,13 +243,20 @@ export function getNanoSpriteAtlas(theme?: string, dpr = 1): NanoSpriteAtlas {
   const shellRgb = hexToRgbTuple(palette.shellFill)
   const rimRgb = hexToRgbTuple(palette.contrastRim)
 
-  const spriteCore = createParticleSprite(32, coreRgb, primaryRgb, rimRgb, 0.98, 0.08)
-  const spriteSilver = createParticleSprite(32, primaryRgb, secondaryRgb, rimRgb, 0.92, 0.07)
-  const spriteGraphite = createParticleSprite(32, secondaryRgb, plateRgb, rimRgb, 0.78, 0.06)
-  const spriteWeld = createWeldSprite(48, coreRgb, bevelRgb)
-  const spriteSheen = createSheenSprite(40, coreRgb, primaryRgb)
-  // 暖珍珠白混极克制低饱和琥珀（供智能体 waiting / blocked 呼吸晕使用）
-  const spriteWarmTint = createParticleSprite(24, [238, 214, 168], coreRgb, rimRgb, 0.72, 0.05)
+  const spriteCore = createParticleSprite(32, coreRgb, primaryRgb, rimRgb, 0.98, 0.48)
+  const spriteSilver = createParticleSprite(32, primaryRgb, secondaryRgb, rimRgb, 0.92, 0.46)
+  const spriteGraphite = createParticleSprite(32, secondaryRgb, plateRgb, rimRgb, 0.84, 0.42)
+  const spriteWeld = createWeldSprite(48, coreRgb, bevelRgb, rimRgb)
+  const spriteSheen = createSheenSprite(40, coreRgb, primaryRgb, rimRgb)
+  // 高辨识暖琥珀金内核与呼吸柔晕（供智能体 waiting / blocked 与冷钛银 working 形成鲜明区分）
+  const spriteAmberCore = createParticleSprite(32, [255, 251, 235], [251, 191, 36], [28, 25, 23], 0.96, 0.44)
+  const spriteAmberHalo = createSheenSprite(32, [251, 191, 36], [245, 158, 11], [28, 25, 23])
+  const spriteWarmTint = createParticleSprite(24, [251, 191, 36], [245, 158, 11], [28, 25, 23], 0.88, 0.34)
+  const hexFacetRgb: [number, number, number] = [
+    Math.min(220, plateRgb[0] + 16),
+    Math.min(220, plateRgb[1] + 16),
+    Math.min(220, plateRgb[2] + 18),
+  ]
 
   const atlas: NanoSpriteAtlas = {
     key,
@@ -248,18 +274,29 @@ export function getNanoSpriteAtlas(theme?: string, dpr = 1): NanoSpriteAtlas {
     spriteWeld,
     spriteSheen,
     spriteWarmTint,
+    spriteAmberCore,
+    spriteAmberHalo,
     sprites: [spriteCore, spriteSilver, spriteGraphite],
-    trailAscentCss: rgbaStr(primaryRgb, 0.16),
-    trailSnapCss: rgbaStr(primaryRgb, 0.28),
-    trailDimCss: rgbaStr(secondaryRgb, 0.12),
+    trailAscentCss: rgbaStr(primaryRgb, 0.3),
+    trailAscentTailCss: rgbaStr(secondaryRgb, 0.12),
+    trailSnapCss: rgbaStr(coreRgb, 0.48),
+    trailSnapTailCss: rgbaStr(secondaryRgb, 0.18),
+    trailDimCss: rgbaStr(secondaryRgb, 0.16),
+    trailContrastCss: rgbaStr(rimRgb, 0.38),
     plateFillCss: rgbaStr(plateRgb, 0.94),
     shellFillCss: rgbaStr(shellRgb, 0.96),
-    plateBevelCss: rgbaStr(bevelRgb, 0.72),
-    seamFrontCss: rgbaStr(coreRgb, 0.78),
-    rimSealCss: rgbaStr(bevelRgb, 0.42),
-    lockBoxCss: rgbaStr(bevelRgb, 0.64),
-    emberTrackCss: rgbaStr(primaryRgb, 0.48),
-    orbitTrailCss: rgbaStr(primaryRgb, 0.24),
+    hexFacetCss: rgbaStr(hexFacetRgb, 0.95),
+    hexRimDarkCss: rgbaStr(rimRgb, 0.56),
+    plateBevelCss: rgbaStr(bevelRgb, 0.96),
+    seamFrontCss: rgbaStr(coreRgb, 0.94),
+    rimSealCss: rgbaStr(bevelRgb, 0.52),
+    lockBoxCss: rgbaStr(bevelRgb, 0.78),
+    emberTrackCss: rgbaStr(coreRgb, 0.84),
+    emberContrastCss: rgbaStr(rimRgb, 0.48),
+    orbitTrailCss: rgbaStr(primaryRgb, 0.56),
+    amberTrailFrontCss: 'rgba(251,191,36,0.820)',
+    amberTrailTailCss: 'rgba(245,158,11,0.340)',
+    amberRimCss: 'rgba(245,158,11,0.380)',
   }
 
   atlasCache.set(key, atlas)
@@ -321,7 +358,7 @@ export function createPlateGridBuffers(capacity = MAX_DEFAULT_PLATES): PlateGrid
   }
 }
 
-/** 构建奇偶错行的斜切微晶甲片阵列（纯数学计算，写入预分配 SoA 缓冲）。 */
+/** 构建真 6 顶点正六边形蜂巢微晶阵列（单元格宽高严格锁死 <= 16px，绝不放大成大板砖）。 */
 export function buildPlateGrid(
   rect: PlateRect,
   opts: BuildPlateGridOptions,
@@ -336,48 +373,60 @@ export function buildPlateGrid(
   const maxPlates = Math.min(out.capacity, Math.max(4, Math.floor(opts.maxPlates ?? out.capacity)))
   const direction = opts.direction ?? 'center-out'
 
+  // 严格锁定蜂巢微晶单元格尺寸 <= 16px（小高度全铺密排，大高度分层采样绝不拉大）
+  const hexW = opts.exactCapsuleRows
+    ? Math.max(10, Math.min(14, safeW / Math.max(10, Math.min(Math.floor(maxPlates / (safeH >= 28 ? 3 : 2)), Math.round(safeW / Math.max(10, Math.min(14, safeW / 24)))))))
+    : Math.max(10, Math.min(15, 13))
+  const cellW = Math.min(16, Math.max(10, hexW))
+
   let plateRows: number
-  let cols: number
+  let rowStep: number
+  let cellH: number
   if (opts.exactCapsuleRows || safeH <= 64) {
-    plateRows = safeH >= 28 ? 3 : 2
-    const approxTileW = Math.max(10, Math.min(14, safeW / 24))
-    cols = Math.max(
-      4,
-      Math.min(Math.max(4, Math.floor(maxPlates / plateRows) - 1), Math.round(safeW / approxTileW))
-    )
-    if (opts.exactCapsuleRows) {
-      cols = Math.max(10, Math.min(Math.floor(maxPlates / plateRows), Math.round(safeW / approxTileW)))
+    plateRows = safeH >= 48 ? Math.max(3, Math.round(safeH / 11.5)) : safeH >= 28 ? 3 : 2
+    cellH = Math.min(16, Math.max(9.5, safeH / plateRows * 1.18))
+    rowStep = (safeH - cellH) / Math.max(1, plateRows - 1)
+    if (plateRows <= 1 || rowStep <= 0) {
+      cellH = Math.min(16, safeH)
+      rowStep = 0
     }
   } else {
-    // 展开态大面积容器：自适应行数，保证总数 <= maxPlates 且每片宽高合理
-    plateRows = Math.max(3, Math.min(8, Math.round(safeH / 44)))
-    const maxColsPerRow = Math.max(4, Math.floor(maxPlates / plateRows) - 1)
-    const approxTileW = Math.max(14, Math.min(36, safeW / maxColsPerRow))
-    cols = Math.max(4, Math.min(maxColsPerRow, Math.round(safeW / approxTileW)))
+    cellH = 14
+    rowStep = cellH * 0.75
+    plateRows = Math.max(3, Math.ceil((safeH - cellH) / rowStep) + 1)
   }
 
-  const cellW = safeW / cols
-  const cellH = safeH / plateRows
+  const cols = Math.max(4, Math.ceil(safeW / cellW) + 1)
   const midX = safeX + safeW * 0.5
   const midY = safeY + safeH * 0.5
   const halfW = Math.max(1, safeW * 0.5)
   const halfH = Math.max(1, safeH * 0.5)
 
+  // 计算均匀采样步长，确保大面积容器（如 670×396）也能沿全高覆盖代表性微晶而非堆死左上角
+  const totalCandidates = plateRows * cols
+  const stride = totalCandidates > maxPlates ? totalCandidates / maxPlates : 1
+
   let plateCount = 0
+  let cursor = 0
   for (let row = 0; row < plateRows; row++) {
     const rowShift = row % 2 === 1 ? cellW * 0.5 : 0
+    const py = Math.min(safeY + Math.max(0, safeH - cellH), safeY + row * rowStep)
     for (let col = -1; col <= cols; col++) {
       if (plateCount >= maxPlates) break
+      if (stride > 1) {
+        const idx = row * (cols + 2) + (col + 1)
+        if (idx < cursor) continue
+        cursor += stride
+      }
       const rawLeft = safeX + col * cellW - rowShift
       const rawRight = rawLeft + cellW
       const clippedLeft = Math.max(safeX, rawLeft)
       const clippedRight = Math.min(safeX + safeW, rawRight)
-      const pw = clippedRight - clippedLeft
+      const pw = Math.min(16, clippedRight - clippedLeft)
       if (pw < 2) continue
 
       const px = clippedLeft
-      const py = safeY + row * cellH
-      const ph = cellH
+      const ph = Math.min(16, Math.max(2, Math.min(cellH, safeY + safeH - py)))
       const pcx = px + pw * 0.5
       const pcy = py + ph * 0.5
 
@@ -398,7 +447,6 @@ export function buildPlateGrid(
       } else if (direction === 'diagonal-rtl') {
         wv = clamp01(0.76 * (1 - nx) + 0.24 * ny)
       } else {
-        // perimeter-in：四周向中心坍缩
         const edgeDist = Math.max(normDx, normDy)
         wv = clamp01(1 - edgeDist)
       }
@@ -416,53 +464,261 @@ export function buildPlateGrid(
   return plateCount
 }
 
-/** 绘制斜切六/八边微晶甲片填充路径。 */
+/** 绘制真 6 顶点尖顶正六边形（pointy-top hexagon）填充路径，彻底取代旧切角直角砖块。 */
 export function fillBeveledPlate(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   w: number,
   h: number,
-  bevel = 2.8
+  _bevel = 2.8
 ): void {
-  const ch = Math.min(bevel, w * 0.32, h * 0.36)
+  const cx = x + w * 0.5
+  const y1 = y + h * 0.25
+  const y2 = y + h * 0.75
   ctx.beginPath()
-  ctx.moveTo(x + ch, y)
-  ctx.lineTo(x + w - ch, y)
-  ctx.lineTo(x + w, y + ch)
-  ctx.lineTo(x + w, y + h - ch)
-  ctx.lineTo(x + w - ch, y + h)
-  ctx.lineTo(x + ch, y + h)
-  ctx.lineTo(x, y + h - ch)
-  ctx.lineTo(x, y + ch)
+  ctx.moveTo(cx, y)
+  ctx.lineTo(x + w, y1)
+  ctx.lineTo(x + w, y2)
+  ctx.lineTo(cx, y + h)
+  ctx.lineTo(x, y2)
+  ctx.lineTo(x, y1)
   ctx.closePath()
   ctx.fill()
 }
 
-/** 仅勾勒推进方向单侧斜角银白高光边，消除四边全封闭“砖墙格”感。 */
+/** 仅勾勒推进方向单侧 3 条六边形银白高光斜边，消除四边全封闭“砖墙格”感。 */
 export function strokeLeadingBevelEdge(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   w: number,
   h: number,
-  bevel: number,
+  _bevel: number,
   rightSide: boolean
 ): void {
-  const ch = Math.min(bevel, w * 0.32, h * 0.36)
+  const cx = x + w * 0.5
+  const y1 = y + h * 0.25
+  const y2 = y + h * 0.75
   ctx.beginPath()
   if (rightSide) {
-    ctx.moveTo(x + w - ch, y)
-    ctx.lineTo(x + w, y + ch)
-    ctx.lineTo(x + w, y + h - ch)
-    ctx.lineTo(x + w - ch, y + h)
+    ctx.moveTo(cx, y)
+    ctx.lineTo(x + w, y1)
+    ctx.lineTo(x + w, y2)
+    ctx.lineTo(cx, y + h)
   } else {
-    ctx.moveTo(x + ch, y)
-    ctx.lineTo(x, y + ch)
-    ctx.lineTo(x, y + h - ch)
-    ctx.lineTo(x + ch, y + h)
+    ctx.moveTo(cx, y)
+    ctx.lineTo(x, y1)
+    ctx.lineTo(x, y2)
+    ctx.lineTo(cx, y + h)
   }
   ctx.stroke()
+}
+
+function strokeHexPerimeter(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const cx = x + w * 0.5
+  const y1 = y + h * 0.25
+  const y2 = y + h * 0.75
+  ctx.beginPath()
+  ctx.moveTo(cx, y)
+  ctx.lineTo(x + w, y1)
+  ctx.lineTo(x + w, y2)
+  ctx.lineTo(cx, y + h)
+  ctx.lineTo(x, y2)
+  ctx.lineTo(x, y1)
+  ctx.closePath()
+  ctx.stroke()
+}
+
+export interface DrawDynamicHexWavefrontOptions {
+  direction: PlateWaveDirection
+  /** 正六边形单元格宽（严格钳位 10..16px） */
+  cellSize?: number
+  /** 波前窄带像素宽度（默认 44px，钳位 36..52px） */
+  bandWidthPx?: number
+  /** 波前倾斜角度（切页 14° / 刷写 10° / 常规 0°） */
+  slantDeg?: number
+  opacityScale?: number
+  /** 高反差金属微晶镀层填充系数（默认 0.58） */
+  fillOpacityScale?: number
+  /** 单侧前沿高光斜边透明度系数（默认 1.0） */
+  bevelOpacityScale?: number
+  /** 单帧活跃绘制上限（默认 148，严格 <= 160） */
+  maxActivePlates?: number
+  /** 顶栏柔和淡出高度（防止展开态顶栏导航被重甲糊住） */
+  topFadePx?: number
+  /** 可选零开销统计观测回调（供单测核验尺寸与数量预算） */
+  onStats?: (stats: { drawnCount: number; maxCellW: number; maxCellH: number }) => void
+}
+
+/** 高性能零分配动态窄带六角蜂巢波前：仅渲染当前波前 36–52px 窗口内的 10–16px 真六边形。 */
+export function drawDynamicHexWavefront(
+  ctx: CanvasRenderingContext2D,
+  rect: PlateRect,
+  waveP: number,
+  opts: DrawDynamicHexWavefrontOptions,
+  atlas: NanoSpriteAtlas
+): void {
+  const safeW = Number.isFinite(rect.w) ? rect.w : 0
+  const safeH = Number.isFinite(rect.h) ? rect.h : 0
+  if (safeW < 6 || safeH < 6) return
+  const p = clamp01(waveP)
+  if (p <= 0.005 || p >= 0.995) return
+
+  const hexW = Math.max(10, Math.min(16, Math.round(opts.cellSize ?? 13)))
+  const hexH = Math.max(10, Math.min(16, Math.round(hexW * 1.08)))
+  const rowStep = hexH * 0.75
+  const bandW = Math.max(36, Math.min(52, opts.bandWidthPx ?? 44))
+  const maxPlates = Math.max(12, Math.min(160, Math.floor(opts.maxActivePlates ?? 148)))
+  const opacityScale = opts.opacityScale ?? 1
+  const fillOpacityScale = opts.fillOpacityScale ?? 0.58
+  const bevelOpacityScale = opts.bevelOpacityScale ?? 1
+  const slantDeg = opts.slantDeg ?? 0
+  const topFadePx = opts.topFadePx ?? 0
+  const dir = opts.direction
+
+  const slantAbsPx = slantDeg !== 0 ? Math.abs(Math.tan((slantDeg * Math.PI) / 180) * safeH) : 0
+  const halfW = safeW * 0.5
+  const halfH = safeH * 0.5
+  const midX = rect.x + halfW
+  const totalRows = Math.max(1, Math.ceil((safeH + hexH * 0.5) / rowStep))
+  const totalCols = Math.max(1, Math.ceil(safeW / hexW) + 2)
+
+  // 计算每侧允许的最大列宽，保证超高面板（如 670×396）从顶到底全高连续呈现而非中途截断
+  const sides = dir === 'center-out' ? 2 : 1
+  const estBandCols = Math.max(1, Math.ceil(bandW / hexW))
+  const rowStepStride = totalRows * estBandCols * sides > maxPlates && estBandCols >= 3 ? 1 : 1
+  const effBandW =
+    totalRows * estBandCols * sides > maxPlates
+      ? Math.max(hexW * 1.8, (maxPlates / Math.max(1, totalRows * sides)) * hexW)
+      : bandW
+
+  let drawn = 0
+  let maxCellW = 0
+  let maxCellH = 0
+
+  const renderHexCell = (
+    row: number,
+    col: number,
+    cx: number,
+    cy: number,
+    normDist: number,
+    rightSide: boolean
+  ): void => {
+    if (drawn >= maxPlates) return
+    if (normDist < -1 || normDist > 0.35) return
+    const snapT = clamp01(1 + normDist)
+    const fadeT = normDist > 0 ? clamp01(1 - normDist / 0.35) : 1
+    let topFade = 1
+    if (topFadePx > 0) {
+      const relY = cy - rect.y
+      if (relY < topFadePx) {
+        topFade = 0.25 + 0.75 * clamp01(relY / topFadePx)
+      }
+    }
+    const alpha = (0.42 + 0.58 * easeOutCubic(snapT)) * fadeT * opacityScale * topFade
+    if (alpha <= 0.02) return
+
+    const scale = 0.76 + 0.24 * easeOutCubic(snapT)
+    const w = Math.min(16, Math.max(2, hexW * scale - 0.6))
+    const h = Math.min(16, Math.max(2, hexH * scale - 0.6))
+    const x = cx - w * 0.5
+    const y = cy - h * 0.5
+
+    const seed = hash01((row * 37 + col * 13 + 7) * 19.37)
+    ctx.globalAlpha = alpha * fillOpacityScale
+    ctx.fillStyle = seed > 0.68 ? atlas.hexFacetCss : seed > 0.34 ? atlas.plateFillCss : atlas.shellFillCss
+    fillBeveledPlate(ctx, x, y, w, h)
+
+    // 极细深石墨外微缝：保证在纯白亮底桌面下正六边形蜂巢依然清晰立体
+    ctx.globalAlpha = alpha * 0.36
+    ctx.strokeStyle = atlas.hexRimDarkCss
+    ctx.lineWidth = 0.55
+    strokeHexPerimeter(ctx, x, y, w, h)
+
+    // 推进方向单侧 3 条高反光银白斜边
+    ctx.globalAlpha = alpha * (0.58 + 0.42 * snapT) * bevelOpacityScale
+    ctx.strokeStyle = atlas.plateBevelCss
+    ctx.lineWidth = 0.95
+    strokeLeadingBevelEdge(ctx, x, y, w, h, 0, rightSide)
+
+    drawn++
+    if (w > maxCellW) maxCellW = w
+    if (h > maxCellH) maxCellH = h
+  }
+
+  for (let row = 0; row < totalRows; row += rowStepStride) {
+    if (drawn >= maxPlates) break
+    const rowShift = row % 2 === 1 ? hexW * 0.5 : 0
+    const cy = rect.y + row * rowStep + hexH * 0.25
+    if (cy - hexH * 0.5 > rect.y + safeH || cy + hexH * 0.5 < rect.y) continue
+    const ny = clamp01((cy - rect.y) / Math.max(1, safeH))
+
+    if (dir === 'center-out') {
+      const frontOff = p * halfW
+      const leftFront = midX - frontOff
+      const rightFront = midX + frontOff
+      const cLMin = Math.max(-1, Math.floor((leftFront - effBandW * 0.35 - rect.x + rowShift) / hexW))
+      const cLMax = Math.min(totalCols, Math.ceil((leftFront + effBandW - rect.x + rowShift) / hexW))
+      for (let col = cLMin; col <= cLMax && drawn < maxPlates; col++) {
+        const cx = rect.x + col * hexW - rowShift + hexW * 0.5
+        if (cx < rect.x - hexW * 0.5 || cx > midX) continue
+        renderHexCell(row, col, cx, cy, (leftFront - cx) / effBandW, false)
+      }
+      const cRMin = Math.max(-1, Math.floor((rightFront - effBandW - rect.x + rowShift) / hexW))
+      const cRMax = Math.min(totalCols, Math.ceil((rightFront + effBandW * 0.35 - rect.x + rowShift) / hexW))
+      for (let col = cRMin; col <= cRMax && drawn < maxPlates; col++) {
+        const cx = rect.x + col * hexW - rowShift + hexW * 0.5
+        if (cx <= midX || cx > rect.x + safeW + hexW * 0.5) continue
+        renderHexCell(row, col, cx, cy, (cx - rightFront) / effBandW, true)
+      }
+    } else if (dir === 'perimeter-in') {
+      const insetD = p * Math.min(halfW, halfH)
+      const topOrBot =
+        cy - rect.y <= insetD + effBandW * 0.4 && cy - rect.y >= insetD - effBandW ||
+        rect.y + safeH - cy <= insetD + effBandW * 0.4 && rect.y + safeH - cy >= insetD - effBandW
+      const cMin = -1
+      const cMax = totalCols
+      for (let col = cMin; col <= cMax && drawn < maxPlates; col++) {
+        const cx = rect.x + col * hexW - rowShift + hexW * 0.5
+        if (cx < rect.x - hexW * 0.5 || cx > rect.x + safeW + hexW * 0.5) continue
+        if (!topOrBot) {
+          const dxL = cx - rect.x
+          const dxR = rect.x + safeW - cx
+          const inLeftBand = dxL >= insetD - effBandW && dxL <= insetD + effBandW * 0.4
+          const inRightBand = dxR >= insetD - effBandW && dxR <= insetD + effBandW * 0.4
+          if (!inLeftBand && !inRightBand) continue
+        }
+        const edgeDist = Math.min(cx - rect.x, rect.x + safeW - cx, cy - rect.y, rect.y + safeH - cy)
+        renderHexCell(row, col, cx, cy, (edgeDist - insetD) / effBandW, cx < midX)
+      }
+    } else {
+      const isRtl = dir === 'rtl' || dir === 'diagonal-rtl'
+      const sweepPos = p * (safeW + slantAbsPx) - ny * slantAbsPx
+      const rowFrontX = isRtl ? rect.x + safeW - sweepPos : rect.x + sweepPos
+      const minX = isRtl ? rowFrontX - effBandW * 0.35 : rowFrontX - effBandW
+      const maxX = isRtl ? rowFrontX + effBandW : rowFrontX + effBandW * 0.35
+      const cMin = Math.max(-1, Math.floor((minX - rect.x + rowShift) / hexW))
+      const cMax = Math.min(totalCols, Math.ceil((maxX - rect.x + rowShift) / hexW))
+      for (let col = cMin; col <= cMax && drawn < maxPlates; col++) {
+        const cx = rect.x + col * hexW - rowShift + hexW * 0.5
+        if (cx < rect.x - hexW * 0.5 || cx > rect.x + safeW + hexW * 0.5) continue
+        const signed = isRtl ? rowFrontX - cx : cx - rowFrontX
+        renderHexCell(row, col, cx, cy, signed / effBandW, !isRtl)
+      }
+    }
+  }
+
+  ctx.globalAlpha = 1
+  if (opts.onStats) {
+    opts.onStats({ drawnCount: drawn, maxCellW, maxCellH })
+  }
 }
 
 export interface DrawPlateWavefrontOptions {
@@ -532,12 +788,17 @@ export function drawPlateWavefront(
     }
 
     ctx.globalAlpha = alpha * fillOpacityScale
-    ctx.fillStyle = buffers.seed[p] > 0.45 ? atlas.plateFillCss : atlas.shellFillCss
+    ctx.fillStyle = buffers.seed[p] > 0.68 ? atlas.hexFacetCss : buffers.seed[p] > 0.36 ? atlas.plateFillCss : atlas.shellFillCss
     fillBeveledPlate(ctx, x, y, Math.max(2, w), Math.max(2, h), bevel)
 
-    ctx.globalAlpha = alpha * (0.42 + 0.46 * snapT) * bevelOpacityScale
+    ctx.globalAlpha = alpha * 0.34
+    ctx.strokeStyle = atlas.hexRimDarkCss
+    ctx.lineWidth = 0.55
+    strokeHexPerimeter(ctx, x, y, Math.max(2, w), Math.max(2, h))
+
+    ctx.globalAlpha = alpha * (0.54 + 0.46 * snapT) * bevelOpacityScale
     ctx.strokeStyle = atlas.plateBevelCss
-    ctx.lineWidth = 0.75
+    ctx.lineWidth = 0.9
     strokeLeadingBevelEdge(ctx, x, y, Math.max(2, w), Math.max(2, h), bevel, rightSide)
   }
 }
@@ -745,7 +1006,7 @@ export class NanoParticlePool {
     return alive
   }
 
-  /** 三档合批绘制真实运动切线尾迹（整池每帧固定 3 次 beginPath/stroke）。 */
+  /** 2 段渐变衰减彗星光丝尾迹（零 createLinearGradient、零堆分配，固定 5 次静态合批 stroke）。 */
   drawTrailsBatched(
     ctx: CanvasRenderingContext2D,
     t: number,
@@ -756,7 +1017,7 @@ export class NanoParticlePool {
     const cap = this.capacity
     ctx.lineCap = 'round'
 
-    // 档位 1：缓升尾迹（3..7px，alpha = 0.16）
+    // 档位 1A：缓升前段贴核亮钛银光丝（1.15px）
     ctx.lineWidth = 1.15
     ctx.strokeStyle = atlas.trailAscentCss
     ctx.beginPath()
@@ -767,20 +1028,47 @@ export class NanoParticlePool {
       if (t <= b + minBirthOffsetSec || t >= arr) continue
       const u = clamp01((t - b) / Math.max(0.05, arr - b))
       if (u > 0.68) continue
-      this.evalAt(i, Math.max(b, t - 0.022), outXY)
+      this.evalAt(i, Math.max(b, t - 0.015), outXY)
       const dx = this.curX[i] - outXY[0]
       const dy = this.curY[i] - outXY[1]
       const distSq = dx * dx + dy * dy
       if (distSq < 0.04) continue
       const dist = Math.sqrt(distSq)
-      const len = Math.min(7, Math.max(3, dist * 1.05))
+      const len = Math.min(6, Math.max(3, dist * 0.95))
       const invLen = 1 / dist
       ctx.moveTo(this.curX[i], this.curY[i])
       ctx.lineTo(this.curX[i] - dx * invLen * len, this.curY[i] - dy * invLen * len)
     }
     ctx.stroke()
 
-    // 档位 2：磁吸加速扣合尾迹（8..15px，alpha = 0.28）
+    // 档位 1B：缓升后段渐隐银灰尾丝（0.55px）
+    ctx.lineWidth = 0.55
+    ctx.strokeStyle = atlas.trailAscentTailCss
+    ctx.beginPath()
+    for (let i = 0; i < cap; i++) {
+      if ((this.flags[i] & PARTICLE_FLAG_ACTIVE) === 0 || this.spriteIdx[i] === 2) continue
+      const b = this.birthT[i]
+      const arr = this.arriveT[i]
+      if (t <= b + minBirthOffsetSec || t >= arr) continue
+      const u = clamp01((t - b) / Math.max(0.05, arr - b))
+      if (u > 0.68) continue
+      this.evalAt(i, Math.max(b, t - 0.015), outXY)
+      const mx = outXY[0]
+      const my = outXY[1]
+      this.evalAt(i, Math.max(b, t - 0.036), outXY)
+      const tx = mx - outXY[0]
+      const ty = my - outXY[1]
+      const distSq = tx * tx + ty * ty
+      if (distSq < 0.04) continue
+      const dist = Math.sqrt(distSq)
+      const len = Math.min(6, Math.max(2.5, dist * 0.85))
+      const invLen = 1 / dist
+      ctx.moveTo(mx, my)
+      ctx.lineTo(mx - tx * invLen * len, my - ty * invLen * len)
+    }
+    ctx.stroke()
+
+    // 档位 2A：磁吸加速前段高亮钛银光丝（1.25px）
     ctx.lineWidth = 1.25
     ctx.strokeStyle = atlas.trailSnapCss
     ctx.beginPath()
@@ -791,21 +1079,48 @@ export class NanoParticlePool {
       if (t <= b + minBirthOffsetSec || t >= arr) continue
       const u = clamp01((t - b) / Math.max(0.05, arr - b))
       if (u <= 0.68) continue
-      this.evalAt(i, Math.max(b, t - 0.022), outXY)
+      this.evalAt(i, Math.max(b, t - 0.014), outXY)
       const dx = this.curX[i] - outXY[0]
       const dy = this.curY[i] - outXY[1]
       const distSq = dx * dx + dy * dy
       if (distSq < 0.04) continue
       const dist = Math.sqrt(distSq)
-      const len = Math.min(15, Math.max(8, dist * 1.65))
+      const len = Math.min(8, Math.max(4, dist * 1.15))
       const invLen = 1 / dist
       ctx.moveTo(this.curX[i], this.curY[i])
       ctx.lineTo(this.curX[i] - dx * invLen * len, this.curY[i] - dy * invLen * len)
     }
     ctx.stroke()
 
-    // 档位 3：远景石墨暗尾迹（2.5..6px，alpha = 0.12）
-    ctx.lineWidth = 0.85
+    // 档位 2B：磁吸加速后段渐隐细丝（0.55px）
+    ctx.lineWidth = 0.55
+    ctx.strokeStyle = atlas.trailSnapTailCss
+    ctx.beginPath()
+    for (let i = 0; i < cap; i++) {
+      if ((this.flags[i] & PARTICLE_FLAG_ACTIVE) === 0 || this.spriteIdx[i] === 2) continue
+      const b = this.birthT[i]
+      const arr = this.arriveT[i]
+      if (t <= b + minBirthOffsetSec || t >= arr) continue
+      const u = clamp01((t - b) / Math.max(0.05, arr - b))
+      if (u <= 0.68) continue
+      this.evalAt(i, Math.max(b, t - 0.014), outXY)
+      const mx = outXY[0]
+      const my = outXY[1]
+      this.evalAt(i, Math.max(b, t - 0.036), outXY)
+      const tx = mx - outXY[0]
+      const ty = my - outXY[1]
+      const distSq = tx * tx + ty * ty
+      if (distSq < 0.04) continue
+      const dist = Math.sqrt(distSq)
+      const len = Math.min(9, Math.max(4, dist * 1.2))
+      const invLen = 1 / dist
+      ctx.moveTo(mx, my)
+      ctx.lineTo(mx - tx * invLen * len, my - ty * invLen * len)
+    }
+    ctx.stroke()
+
+    // 档位 3：远景石墨渐隐细丝（0.65px）
+    ctx.lineWidth = 0.65
     ctx.strokeStyle = atlas.trailDimCss
     ctx.beginPath()
     for (let i = 0; i < cap; i++) {
@@ -813,13 +1128,13 @@ export class NanoParticlePool {
       const b = this.birthT[i]
       const arr = this.arriveT[i]
       if (t <= b + minBirthOffsetSec || t >= arr) continue
-      this.evalAt(i, Math.max(b, t - 0.022), outXY)
+      this.evalAt(i, Math.max(b, t - 0.024), outXY)
       const dx = this.curX[i] - outXY[0]
       const dy = this.curY[i] - outXY[1]
       const distSq = dx * dx + dy * dy
       if (distSq < 0.04) continue
       const dist = Math.sqrt(distSq)
-      const len = Math.min(6, Math.max(2.5, dist * 0.9))
+      const len = Math.min(5.5, Math.max(2.5, dist * 0.85))
       const invLen = 1 / dist
       ctx.moveTo(this.curX[i], this.curY[i])
       ctx.lineTo(this.curX[i] - dx * invLen * len, this.curY[i] - dy * invLen * len)
@@ -878,10 +1193,10 @@ export class NanoParticlePool {
 }
 
 // ---------------------------------------------------------------------------
-// 4. 全形态轮廓路径（floating / notch / split）与封边掠光、六角锁框
+// 4. 全形态轮廓路径（floating / notch）与安全内缩采样、封边掠光、立体双线六角锁框
 // ---------------------------------------------------------------------------
 
-export type NanoContourShape = 'floating' | 'notch' | 'split'
+export type NanoContourShape = 'floating' | 'notch'
 
 export interface NanoContourRect {
   x: number
@@ -896,10 +1211,8 @@ export interface NanoContourSpec {
   anchor?: NotchAnchor
   expandRatio?: number
   earTension?: number
-  /** 主壳体矩形（floating 全壳 / notch 全壳 / split 顶壳） */
+  /** 主壳体矩形 */
   rect: NanoContourRect
-  /** split 形态下层悬浮卡片矩形（可选） */
-  cardRect?: NanoContourRect
 }
 
 /** 构建圆角矩形 Path2D（贴顶形态顶边平直、仅底角圆角）。 */
@@ -1064,10 +1377,9 @@ function evalCubicScalar(p0: number, p1: number, p2: number, p3: number, t: numb
 }
 
 /**
- * 沿 `floating / notch / split` 轮廓按 `frac ∈ [0, 1]` 采样坐标点：
- * - `floating`：闭合圆角矩形；
- * - `notch` / `split`：仅沿开放外描边（左耳翼三次贝塞尔 → 左壁 → 底圆角 → 底边 → 右底圆角 → 右壁 → 右耳翼），
- *   严格跳过 `y = 0` 贴屏顶边，且所有采样点保证落在 `[rect.x, rect.x + rect.w] × [rect.y + 0.5, rect.y + rect.h]` 内。
+ * 沿 `floating / notch` 轮廓按 `frac ∈ [0, 1]` 安全内缩采样坐标点：
+ * - `floating`：施加 `4.5px` 安全内缩，确保微粒与封边光斑绝不被 `y = 0` 顶边硬裁半截；
+ * - `notch`：施加 `2.8px` 实体内缩，严格跳过 `y = 0` 贴屏顶边并收紧左右耳翼曲线防止滑入耳翼下黑空。
  */
 export function sampleContourPoint(
   spec: NanoContourSpec,
@@ -1079,7 +1391,17 @@ export function sampleContourPoint(
   const safeH = Math.max(4, rect.h)
 
   if (shape === 'floating') {
-    sampleCapsulePerimeter(rect.x, rect.y, safeW, safeH, rect.cornerRadius, false, frac, outXY)
+    const inset = Math.min(4.5, safeW * 0.12, safeH * 0.22)
+    sampleCapsulePerimeter(
+      rect.x + inset,
+      rect.y + inset,
+      Math.max(4, safeW - inset * 2),
+      Math.max(4, safeH - inset * 2),
+      Math.max(0, rect.cornerRadius - inset),
+      false,
+      frac,
+      outXY
+    )
     return
   }
 
@@ -1101,16 +1423,16 @@ export function sampleContourPoint(
     botR *= ratio
   }
 
-  const s = 0.5
-  const yTop = s
-  const yBot = Math.max(yTop + 1, safeH - s)
+  const inset = Math.min(2.8, safeH * 0.18)
+  const yTop = Math.min(2.5, safeH * 0.25)
+  const yBot = Math.max(yTop + 2, safeH - inset)
   const usableH = yBot - yTop
   const earHLeft = Math.min(earL, usableH * 0.48)
   const earHRight = Math.min(earR, usableH * 0.48)
   const botHLeft = Math.min(botL, usableH * 0.48)
   const botHRight = Math.min(botR, usableH * 0.48)
-  const leftWallX = earL
-  const rightWallX = safeW - earR
+  const leftWallX = earL + (anchor === 'left' ? inset : inset * 0.85)
+  const rightWallX = safeW - earR - (anchor === 'right' ? inset : inset * 0.85)
 
   const tension =
     spec.earTension ?? resolveAutoEarTension({ expandRatio, expanded: expandRatio > 0.5 })
@@ -1135,10 +1457,10 @@ export function sampleContourPoint(
   if (d <= lenLeftEar && lenLeftEar > 0) {
     const t = d / lenLeftEar
     if (ears.left) {
-      lx = evalCubicScalar(ears.left.p0[0], ears.left.p1[0], ears.left.p2[0], ears.left.p3[0], t)
+      lx = evalCubicScalar(ears.left.p0[0], ears.left.p1[0], ears.left.p2[0], ears.left.p3[0], t) + inset * 0.85
       ly = evalCubicScalar(ears.left.p0[1], ears.left.p1[1], ears.left.p2[1], ears.left.p3[1], t)
     } else {
-      lx = leftWallX * t
+      lx = leftWallX * t + inset * 0.85
       ly = yTop + earHLeft * t
     }
   } else {
@@ -1178,7 +1500,7 @@ export function sampleContourPoint(
                   ears.right.p2[0],
                   ears.right.p3[0],
                   t
-                )
+                ) - inset * 0.85
                 ly = evalCubicScalar(
                   ears.right.p0[1],
                   ears.right.p1[1],
@@ -1187,7 +1509,7 @@ export function sampleContourPoint(
                   t
                 )
               } else {
-                lx = rightWallX + (safeW - rightWallX) * t
+                lx = rightWallX + (safeW - rightWallX) * t - inset * 0.85
                 ly = yTop + earHRight * (1 - t)
               }
             }
@@ -1197,8 +1519,8 @@ export function sampleContourPoint(
     }
   }
 
-  outXY[0] = rect.x + Math.max(0, Math.min(safeW, lx))
-  outXY[1] = rect.y + Math.max(yTop, Math.min(safeH, ly))
+  outXY[0] = rect.x + Math.max(inset * 0.6, Math.min(safeW - inset * 0.6, lx))
+  outXY[1] = rect.y + Math.max(yTop, Math.min(yBot, ly))
 }
 
 /** 估算轮廓总周长，用于轨道流速度自适应（clamp(3.2s, 5.4s, perimeter / 180)）。 */
@@ -1219,8 +1541,6 @@ export interface NanoBakedContour {
   lutXY: Float32Array
   strokePath: Path2D | null
   clipPath: Path2D | null
-  cardStrokePath: Path2D | null
-  cardClipPath: Path2D | null
 }
 
 /** 构建贴顶流体耳翼填充裁剪 Path2D（notch / split 精准贴合左右耳翼曲率）。 */
@@ -1264,15 +1584,6 @@ export function bakeNanoContour(spec: NanoContourSpec, sampleCount = 128): NanoB
   const strokePath = hasPath2D ? buildContourStrokePath2D(spec) : null
   const clipPath = hasPath2D ? buildNotchClipPath2D(spec) : null
 
-  let cardStrokePath: Path2D | null = null
-  let cardClipPath: Path2D | null = null
-  if (hasPath2D && spec.shape === 'split' && spec.cardRect) {
-    const cr = spec.cardRect
-    const cp = buildCapsulePath2D(cr.x, cr.y, cr.w, cr.h, cr.cornerRadius, false)
-    cardStrokePath = cp
-    cardClipPath = cp
-  }
-
   return {
     spec,
     perimeter: estimateContourPerimeter(spec),
@@ -1280,8 +1591,6 @@ export function bakeNanoContour(spec: NanoContourSpec, sampleCount = 128): NanoB
     lutXY,
     strokePath,
     clipPath,
-    cardStrokePath,
-    cardClipPath,
   }
 }
 
@@ -1317,33 +1626,54 @@ export function drawEdgeSealGlint(
   opacityScale = 1
 ): void {
   const u = clamp01(sealU)
-  const sealEnv = Math.sin(u * Math.PI) * opacityScale
-  if (sealEnv <= 0.01) return
+  const sealEnv = Math.sin(u * Math.PI) * Math.pow(1 - u, 0.35) * opacityScale
+  if (sealEnv <= 0.01 || u >= 0.98) return
 
   const baked = isBakedContour(contourOrBaked) ? contourOrBaked : null
   const spec = baked ? baked.spec : (contourOrBaked as NanoContourSpec)
   const strokePath = baked ? baked.strokePath : buildContourStrokePath2D(spec)
   ctx.save()
   if (strokePath) {
-    ctx.globalAlpha = sealEnv * 0.62
+    ctx.globalAlpha = sealEnv * 0.68
     ctx.strokeStyle = atlas.rimSealCss
-    ctx.lineWidth = 1.05
+    ctx.lineWidth = 1.15
     ctx.stroke(strokePath)
   }
 
   const sheen = atlas.spriteSheen
   if (sheen) {
-    const sheenSz = 18
+    const sheenSz = 16
     const eased = easeOutCubic(u)
-    ctx.globalAlpha = sealEnv * 0.85
+    ctx.globalAlpha = sealEnv * 0.82
     if (spec.shape === 'floating') {
       const r = spec.rect
-      sampleHalfPerimeterFromTopCenter(r.x, r.y, r.w, r.h, r.cornerRadius, false, 1, eased, outXY)
+      const inset = Math.min(4.5, r.w * 0.12, r.h * 0.22)
+      sampleHalfPerimeterFromTopCenter(
+        r.x + inset,
+        r.y + inset,
+        Math.max(4, r.w - inset * 2),
+        Math.max(4, r.h - inset * 2),
+        Math.max(0, r.cornerRadius - inset),
+        false,
+        1,
+        eased,
+        outXY
+      )
       ctx.drawImage(sheen, outXY[0] - sheenSz * 0.5, outXY[1] - sheenSz * 0.5, sheenSz, sheenSz)
-      sampleHalfPerimeterFromTopCenter(r.x, r.y, r.w, r.h, r.cornerRadius, false, -1, eased, outXY)
+      sampleHalfPerimeterFromTopCenter(
+        r.x + inset,
+        r.y + inset,
+        Math.max(4, r.w - inset * 2),
+        Math.max(4, r.h - inset * 2),
+        Math.max(0, r.cornerRadius - inset),
+        false,
+        -1,
+        eased,
+        outXY
+      )
       ctx.drawImage(sheen, outXY[0] - sheenSz * 0.5, outXY[1] - sheenSz * 0.5, sheenSz, sheenSz)
     } else {
-      // notch / split 贴顶形态：从底边中心对称掠向左右流体耳翼端盖（永不画顶边）
+      // notch 贴顶形态：从底边中心对称掠向左右耳翼端盖（永不画顶边）
       if (baked) {
         sampleBakedContour(baked, 0.5 + eased * 0.48, outXY)
         ctx.drawImage(sheen, outXY[0] - sheenSz * 0.5, outXY[1] - sheenSz * 0.5, sheenSz, sheenSz)
@@ -1360,7 +1690,7 @@ export function drawEdgeSealGlint(
   ctx.restore()
 }
 
-/** 绘制微型六角微晶锁框（单笔画 6 段主体 + 对角 2.5px 锐利微晶角标，零高斯模糊）。 */
+/** 绘制立体双层锐利六角微晶锁框（外六角 + 0.78× 内微六角 + 对角亮银角标，零高斯模糊）。 */
 export function drawMiniHexLockBox(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -1374,6 +1704,7 @@ export function drawMiniHexLockBox(
   if (a <= 0.015 || radius < 3) return
 
   ctx.save()
+  // 外层主六角
   ctx.beginPath()
   for (let i = 0; i < 6; i++) {
     const angle = (Math.PI / 3) * i - Math.PI / 6
@@ -1385,23 +1716,39 @@ export function drawMiniHexLockBox(
   ctx.closePath()
 
   if (semanticCoreCss) {
-    ctx.globalAlpha = a * 0.22
+    ctx.globalAlpha = a * 0.18
     ctx.fillStyle = semanticCoreCss
     ctx.fill()
   }
 
-  ctx.globalAlpha = a * 0.68
+  ctx.globalAlpha = a * 0.82
   ctx.strokeStyle = atlas.lockBoxCss
-  ctx.lineWidth = 1
+  ctx.lineWidth = 1.05
+  ctx.stroke()
+
+  // 内层 0.78× 极细次六角（增强立体微晶锁定层次）
+  const innerR = radius * 0.78
+  ctx.beginPath()
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i - Math.PI / 6
+    const px = cx + Math.cos(angle) * innerR
+    const py = cy + Math.sin(angle) * innerR
+    if (i === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
+  }
+  ctx.closePath()
+  ctx.globalAlpha = a * 0.42
+  ctx.strokeStyle = atlas.plateBevelCss
+  ctx.lineWidth = 0.65
   ctx.stroke()
 
   // 对角两个锐利微晶亮点角标（左上与右下），提升近看金属精密感
-  ctx.globalAlpha = a * 0.85
+  ctx.globalAlpha = a * 0.92
   ctx.strokeStyle = atlas.seamFrontCss
-  ctx.lineWidth = 1.15
+  ctx.lineWidth = 1.2
   ctx.beginPath()
   const cornerAngles = [-Math.PI * 0.5 - Math.PI / 3, Math.PI * 0.5 - Math.PI / 3]
-  const tickLen = Math.min(2.6, radius * 0.34)
+  const tickLen = Math.min(3.0, radius * 0.36)
   for (let c = 0; c < cornerAngles.length; c++) {
     const ang = cornerAngles[c]
     const vx = cx + Math.cos(ang) * radius
@@ -1411,6 +1758,35 @@ export function drawMiniHexLockBox(
     ctx.moveTo(vx - tx * tickLen * 0.5, vy - ty * tickLen * 0.5)
     ctx.lineTo(vx + tx * tickLen * 0.5, vy + ty * tickLen * 0.5)
   }
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** 绘制 6 顶点正六边形扩环脉冲（供同源通知合并、拖放封口与智能体完成收束复用，零圆形描边API）。 */
+export function drawHexPulseRing(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  alpha: number,
+  atlas: NanoSpriteAtlas,
+  lineWidth = 1.15
+): void {
+  const a = clamp01(alpha)
+  if (a <= 0.015 || radius < 3) return
+  ctx.save()
+  ctx.beginPath()
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i - Math.PI / 6
+    const px = cx + Math.cos(angle) * radius
+    const py = cy + Math.sin(angle) * radius
+    if (i === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
+  }
+  ctx.closePath()
+  ctx.globalAlpha = a
+  ctx.strokeStyle = atlas.seamFrontCss
+  ctx.lineWidth = lineWidth
   ctx.stroke()
   ctx.restore()
 }

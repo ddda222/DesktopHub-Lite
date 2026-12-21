@@ -43,13 +43,10 @@ import type {
 import type { CapsuleBadgeItem, CapsuleStatusView } from './useCapsuleTelemetry'
 import type { LivingReceipt, ResolvedLivingState } from '../livingMotion'
 
-export const SPLIT_GAP = 8
 export const CLEAR_RESTING_LAYER_PROPS =
   'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
 /** 全分类统一展开固定总高度（528×396，约 90% 紧凑比例，脱离 chromeHeight/contentHeight 动态测量） */
 export const UNIFORM_EXPANDED_HEIGHT = 396
-/** 分体卡片模式统一固定高度 */
-export const UNIFORM_SPLIT_CARD_HEIGHT = 348
 export const DESKTOP_MIN_STAGE_HEIGHT = 620
 export const MAX_EXPANDED_PANEL_HEIGHT = 604
 export const PACK_STRIP_MIN_HEIGHT = 32
@@ -117,15 +114,6 @@ export const compactHeights: Record<IslandVariant, number> = {
   pixel: 36,
   blueprint: 36,
   neon: 36
-}
-
-export const splitTopExpandedHeights: Record<IslandVariant, number> = {
-  standard: 40,
-  telemetry: 40,
-  mecha: 44,
-  pixel: 44,
-  blueprint: 44,
-  neon: 44
 }
 
 export const glassLightRadius: Record<IslandVariant, number | undefined> = {
@@ -220,8 +208,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const islandNavLayout: IslandNavLayout = ('dock' as IslandNavLayout)
   const isFloating = islandShape === 'floating'
   const isNotch = islandShape === 'notch'
-  const isSplit = islandShape === 'split'
-  const isDockedTop = islandShape !== 'floating'
+  const isDockedTop = isNotch
   const notchAnchor: NotchAnchor = normalizeNotchAnchor(ui.islandAnchor)
 
   const [pageSwitching, setPageSwitching] = useState(false)
@@ -412,7 +399,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     () =>
       computeModeNavBudget({
         expandedWidth,
-        isSplit,
         gutter: expandedWidth < 440 ? 14 : 16,
         toolbarSignalCount,
         hasLongPackSignal,
@@ -420,7 +406,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         variant,
         navLayout: islandNavLayout
       }),
-    [expandedWidth, isSplit, toolbarSignalCount, hasLongPackSignal, selectedSectionLabel, variant]
+    [expandedWidth, toolbarSignalCount, hasLongPackSignal, selectedSectionLabel, variant]
   )
 
   const compactToolbarSignals = modeNavBudget.compactToolbarSignals
@@ -483,7 +469,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const activeAttentionHeight =
     ui.wechatAttention && !options.blockingApproval ? options.attentionHeight : 0
 
-  const activeSplitTopExpandedHeight = splitTopExpandedHeights[variant]
   const packStripHeightBudget = options.showPackStrip
     ? Math.max(PACK_STRIP_MIN_HEIGHT, Math.round(PACK_STRIP_MIN_HEIGHT * scale))
     : 0
@@ -512,51 +497,11 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     activeAttentionHeight
   ])
 
-  const splitTopHeight = useMemo(() => {
-    if (options.tucked) return Math.round(lineHeights[variant] * scale)
-    if (options.expanded) {
-      return options.blockingApproval
-        ? roundEvenPx(compactHeights[variant] * scale)
-        : activeSplitTopExpandedHeight
-    }
-    const orcaQuickExtra = options.orcaQuickCardOpen ? 150 : 0
-    const baseCompactH = Math.max(
-      Math.round(compactHeights[variant] * scale),
-      collapsedContextMenuMinHeight
-    )
-    return baseCompactH + orcaQuickExtra + packStripHeightBudget
-  }, [
-    options.tucked,
-    options.expanded,
-    options.blockingApproval,
-    options.orcaQuickCardOpen,
-    variant,
-    scale,
-    activeSplitTopExpandedHeight,
-    collapsedContextMenuMinHeight,
-    packStripHeightBudget
-  ])
-
-  const splitCardWidth = expandedWidth - 24
-  const rawSplitCardHeight = useMemo(() => {
-    if (useUniformExpandedFrame) {
-      return UNIFORM_SPLIT_CARD_HEIGHT + activeAttentionHeight
-    }
-    const bodyHeight = Math.max(options.contentHeight, appContextMenuMinBodyHeight)
-    return 12 + 22 + activeAttentionHeight + bodyHeight
-  }, [useUniformExpandedFrame, options.contentHeight, appContextMenuMinBodyHeight, activeAttentionHeight])
-
-  const maxSplitCardHeight = Math.max(
-    180,
-    maxExpandedHeight - activeSplitTopExpandedHeight - SPLIT_GAP
-  )
-  const splitCardHeight = Math.round(Math.min(rawSplitCardHeight, maxSplitCardHeight))
-
   const needsOuterScroll =
     options.expanded &&
     !options.geometryMoving &&
     !pageSwitching &&
-    (isSplit ? rawSplitCardHeight > maxSplitCardHeight : rawExpandedHeight > maxExpandedHeight)
+    rawExpandedHeight > maxExpandedHeight
 
   const visibleHeight = useMemo(() => {
     if (options.expanded) return Math.min(rawExpandedHeight, maxExpandedHeight)
@@ -579,7 +524,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     packStripHeightBudget
   ])
 
-  const topShellHeight = isSplit ? splitTopHeight : visibleHeight
+  const topShellHeight = visibleHeight
   const topExpandRatio = options.tucked
     ? 0
     : Math.max(0, Math.min(1, (topShellHeight - 34) / 86))
@@ -624,11 +569,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     ]
   )
 
-  const totalVisibleHeight = !isSplit
-    ? visibleHeight
-    : options.expanded
-      ? splitTopHeight + SPLIT_GAP + splitCardHeight
-      : splitTopHeight
+  const totalVisibleHeight = visibleHeight
 
   const topOrbitPath = useMemo(() => {
     if (isFloating || !options.orbitActive) return ''
@@ -706,14 +647,12 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const expandedOuterWidth = useMemo(() => {
     if (isFloating) return expandedWidth
-    const sampleH = isSplit ? activeSplitTopExpandedHeight : 300
-    const sampleRatio = isSplit ? Math.max(0, Math.min(1, (sampleH - 34) / 86)) : 1
-    const maxEars = computeNotchEarMetrics(sampleH, variant, notchAnchor, sampleRatio, false)
+    const maxEars = computeNotchEarMetrics(300, variant, notchAnchor, 1, false)
     return Math.min(
       options.availableWidth,
       Math.ceil(expandedWidth + maxEars.earLeft + maxEars.earRight)
     )
-  }, [isFloating, expandedWidth, isSplit, activeSplitTopExpandedHeight, variant, notchAnchor, options.availableWidth])
+  }, [isFloating, expandedWidth, variant, notchAnchor, options.availableWidth])
 
   const bounds = useMemo(() => {
     if (isFloating) {
@@ -728,9 +667,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         )
       }
     }
-    const outerW = Math.max(topShellWidth, isSplit && options.expanded ? splitCardWidth : 0)
     return {
-      width: Math.max(140, ceilEvenPx(outerW + (options.tucked ? 0 : 4))),
+      width: Math.max(140, ceilEvenPx(topShellWidth + (options.tucked ? 0 : 4))),
       height: Math.max(
         14,
         Math.ceil(totalVisibleHeight) + (options.expanded ? 14 : options.tucked ? 0 : 4)
@@ -744,8 +682,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     visibleWidth,
     visibleHeight,
     topShellWidth,
-    isSplit,
-    splitCardWidth,
     totalVisibleHeight
   ])
 
@@ -808,10 +744,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--ear-right': `${topEarMetrics.earRight}px`,
       '--wing-pad-left': `${wingCompensation.padLeftPx}px`,
       '--wing-pad-right': `${wingCompensation.padRightPx}px`,
-      '--split-gap': `${SPLIT_GAP}px`,
-      '--split-card-height': `${splitCardHeight}px`,
-      '--split-outer-width': `${Math.max(topShellWidth, options.expanded ? splitCardWidth : 0)}px`,
-      '--split-expanded-outer-width': `${Math.max(topShellWidth, splitCardWidth)}px`,
       '--page-index': Math.max(
         0,
         sections.findIndex((section) => section.value === options.page)
@@ -826,10 +758,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     variant,
     topEarMetrics,
     wingCompensation,
-    splitCardHeight,
-    topShellWidth,
-    options.expanded,
-    splitCardWidth,
     sections,
     options.page,
     options.getEffectiveDodgeOffsetPx,
@@ -868,7 +796,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     islandNavLayout,
     isFloating,
     isNotch,
-    isSplit,
     isDockedTop,
     notchAnchor,
     pageSwitching,
@@ -904,11 +831,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     maxExpandedHeight,
     activeAttentionHeight,
     rawExpandedHeight,
-    splitTopHeight,
-    splitCardWidth,
-    rawSplitCardHeight,
-    maxSplitCardHeight,
-    splitCardHeight,
     needsOuterScroll,
     visibleHeight,
     topShellHeight,

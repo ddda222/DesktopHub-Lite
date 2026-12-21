@@ -36,7 +36,7 @@ export function IslandDropZoneMorph({
     .join(' ')
 
   const frameCls = [
-    'drop-zone-morph-frame box-border flex h-full w-full items-center justify-center gap-3 border border-dashed px-4 py-2 text-left transition-[border-color,background-color,box-shadow] duration-200',
+    'drop-zone-morph-frame box-border flex h-full min-h-[48px] w-full items-center justify-center gap-3 border border-dashed px-4 py-2 text-left transition-[border-color,background-color,box-shadow] duration-200',
     receiving
       ? 'border-[var(--accent)] bg-[var(--capsule-drop-bg-active)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
       : 'border-[var(--capsule-drop-border)] bg-[var(--capsule-drop-bg)]'
@@ -76,10 +76,10 @@ export function IslandDropZoneMorph({
           </svg>
         </span>
         <div className="drop-zone-copy flex min-w-0 flex-col justify-center gap-[3px]">
-          <strong className="drop-zone-title truncate text-[12.5px] font-semibold leading-[1.25] tracking-[-0.01em] text-ink">
+          <strong className="drop-zone-title truncate text-[13px] font-medium leading-[1.25] tracking-[0.01em] text-ink">
             {receiving ? '松手即可投进中转站' : '松手投进中转站'}
           </strong>
-          <span className="drop-zone-sub truncate text-[10.5px] leading-[1.25] text-ink-3">
+          <span className="drop-zone-sub truncate text-[11px] leading-[1.25] text-ink-3">
             支持多文件与文件夹
           </span>
         </div>

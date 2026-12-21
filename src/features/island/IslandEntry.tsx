@@ -141,10 +141,8 @@ export default function IslandEntry() {
   const panelRef = useRef<HTMLDivElement | null>(null)
   const coalesceCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const topShellElRef = useRef<HTMLDivElement | null>(null)
-  const splitBridgeElRef = useRef<HTMLDivElement | null>(null)
   const cardShellElRef = useRef<HTMLDivElement | null>(null)
   const glassHostRef = useRef<HTMLDivElement | null>(null)
-  const splitTopGlassHostRef = useRef<HTMLDivElement | null>(null)
   const attentionElRef = useRef<HTMLDivElement | null>(null)
   const capsuleTextElRef = useRef<HTMLElement | null>(null)
   const capsuleStatusLabelElRef = useRef<HTMLElement | null>(null)
@@ -772,7 +770,6 @@ export default function IslandEntry() {
     islandShape,
     islandNavLayout,
     isNotch,
-    isSplit,
     isDockedTop,
     notchAnchor,
     pageSwitching,
@@ -780,8 +777,7 @@ export default function IslandEntry() {
     motionMode,
     cornerRadius: baseCornerRadius,
     topEarMetrics: baseTopEarMetrics,
-    topShellWidth: baseTopShellWidth,
-    floatingShellRadius
+    topShellWidth: baseTopShellWidth
   } = layout
 
   useEffect(() => {
@@ -826,7 +822,8 @@ export default function IslandEntry() {
     liquidChargeActive: false,
     capsuleReceipt: activeReceipt,
     capsuleStatus: capsule.capsuleStatus,
-    activePulseBanner: pulse.activePulseBanner
+    activePulseBanner: pulse.activePulseBanner,
+    suppressNotificationPulse: islandAppearance.particleEffects !== false && !motionReduced
   })
 
   const visibleWidthRef = useRef(layout.visibleWidth)
@@ -871,11 +868,7 @@ export default function IslandEntry() {
 
   const effectiveVisibleWidth = dropZoneMorphActive ? dropZoneWidth : layout.visibleWidth
   const effectiveVisibleHeight = dropZoneMorphActive ? dropZoneHeight : layout.visibleHeight
-  const effectiveTopShellHeight = isSplit
-    ? dropZoneMorphActive
-      ? dropZoneHeight
-      : layout.topShellHeight
-    : effectiveVisibleHeight
+  const effectiveTopShellHeight = effectiveVisibleHeight
   const cornerRadius = dropZoneMorphActive ? dropZoneCornerRadius : baseCornerRadius
   const topEarMetrics = useMemo(() => {
     if (!dropZoneMorphActive) return baseTopEarMetrics
@@ -927,19 +920,16 @@ export default function IslandEntry() {
   )
   const dropZoneParticleRect = useMemo(() => {
     if (!dropZoneMorphActive) return undefined
-    const canvasH = isSplit ? effectiveTopShellHeight : effectiveVisibleHeight
     const left = (layout.isFloating ? 0 : topEarMetrics.earLeft) + dropZoneInset
     const right = topShellWidth - (layout.isFloating ? 0 : topEarMetrics.earRight) - dropZoneInset
     return {
       left,
       top: dropZoneInset,
       width: Math.max(20, right - left),
-      height: Math.max(16, canvasH - dropZoneInset * 2)
+      height: Math.max(16, effectiveVisibleHeight - dropZoneInset * 2)
     }
   }, [
     dropZoneMorphActive,
-    isSplit,
-    effectiveTopShellHeight,
     effectiveVisibleHeight,
     layout.isFloating,
     topEarMetrics.earLeft,
@@ -974,8 +964,7 @@ export default function IslandEntry() {
       height: `${effectiveBounds.height}px`,
       '--ear-left': `${topEarMetrics.earLeft}px`,
       '--ear-right': `${topEarMetrics.earRight}px`,
-      '--capsule-height': `${effectiveVisibleHeight}px`,
-      '--split-outer-width': `${topShellWidth}px`
+      '--capsule-height': `${effectiveVisibleHeight}px`
     } as CSSProperties
   }, [
     dropZoneMorphActive,
@@ -993,11 +982,9 @@ export default function IslandEntry() {
     tucked,
     suppressed,
     isDockedTop,
-    isSplit,
     notchAnchor,
     availableWidth,
     topShellWidth: baseTopShellWidth,
-    splitTopHeight: layout.splitTopHeight,
     visibleHeight: layout.visibleHeight,
     getViewportSize: () => layout.viewportSize,
     motionReduced,
@@ -1046,12 +1033,12 @@ export default function IslandEntry() {
     setHovering,
     keepCapsuleVisible,
     isNotch,
-    isSplit,
+    isSplit: false,
     islandShape,
     topEarMetrics,
     visibleHeight: effectiveVisibleHeight,
     topShellHeight: effectiveTopShellHeight,
-    splitCardHeight: layout.splitCardHeight,
+    splitCardHeight: 0,
     topShellWidth,
     page,
     appSearch,
@@ -1115,7 +1102,6 @@ export default function IslandEntry() {
     hostExpanded,
     tucked,
     suppressed,
-    isSplit,
     hoverClosing,
     setHoverClosing,
     clearDirectJumpHold,
@@ -1229,7 +1215,6 @@ export default function IslandEntry() {
     islandNavLayout,
     isFloating: layout.isFloating,
     isNotch,
-    isSplit,
     isDockedTop,
     notchAnchor,
     expanded,
@@ -1257,8 +1242,6 @@ export default function IslandEntry() {
     pageSwitchDuration: layout.pageSwitchDuration,
     topShellWidth,
     topShellHeight: effectiveTopShellHeight,
-    splitCardWidth: layout.splitCardWidth,
-    splitCardHeight: layout.splitCardHeight,
     visibleHeight: effectiveVisibleHeight,
     cornerRadius,
     topEarMetrics,
@@ -1306,7 +1289,6 @@ export default function IslandEntry() {
     isContextMenuOpen: () => ctx.contextMenu.open
   })
   geometryBridgeRef.current = geometry
-  const { splitCardVisible } = geometry
 
   const storeReady = useHubStore((s) => s.ready)
   const startupCoalesceCheckedRef = useRef(false)
@@ -1318,7 +1300,6 @@ export default function IslandEntry() {
     tucked,
     motionReduced,
     isDockedTop,
-    isSplit,
     topShellWidth,
     effectiveVisibleHeight,
     cornerRadius,
@@ -1331,7 +1312,6 @@ export default function IslandEntry() {
     tucked,
     motionReduced,
     isDockedTop,
-    isSplit,
     topShellWidth,
     effectiveVisibleHeight,
     cornerRadius,
@@ -1394,7 +1374,7 @@ export default function IslandEntry() {
       // 2. 一次性测量真实收起态胶囊几何（visibility: hidden 下仍保留精确布局）
       const vpRect = viewportEl.getBoundingClientRect()
       const hitRect = hitEl.getBoundingClientRect()
-      const surfaceEl = d.isSplit ? topShellElRef.current : panelRef.current
+      const surfaceEl = panelRef.current
       const surfRect = surfaceEl?.getBoundingClientRect()
 
       const targetW =
@@ -1549,7 +1529,8 @@ export default function IslandEntry() {
                 return
               }
               hitEl.style.visibility = 'visible'
-              const halfRevealW = targetW * 0.5 * hFrac
+              const surfW = Math.max(1, surfLocalRight - surfLocalLeft)
+              const halfRevealW = surfW * 0.5 * hFrac
               const centerLocalX = (surfLocalLeft + surfLocalRight) * 0.5
               const clipLeft = Math.max(0, centerLocalX - halfRevealW)
               const clipRight = Math.max(0, hitW - (centerLocalX + halfRevealW))
@@ -1890,12 +1871,12 @@ export default function IslandEntry() {
     'island',
     'solid-surface',
     expanded ? 'expanded' : '',
+    closingFromExpanded && !expanded ? 'is-collapsing' : '',
     pageSwitching ? 'page-switching' : '',
     !revealed ? 'tucked' : '',
     dropZoneMorphActive ? 'is-drop-zone-active' : '',
     !expanded && orcaQuickCardOpen ? 'has-orca-quick-card' : '',
     livingMotion.hasMainMotion ? 'has-living-motion' : '',
-    isSplit && splitCardVisible ? 'has-split-card' : '',
     ctx.contextMenu.open ? 'has-ctx-menu' : '',
     !(effectsActive && quality === 'full') && !motionReduced ? 'no-physics' : '',
     `variant-${VARIANT}`,
@@ -1949,31 +1930,8 @@ export default function IslandEntry() {
     }
   }, [isNotch, topEarMetrics.earLeft, topEarMetrics.earRight, topEarMetrics.bottomCorner, expanded, cornerRadius])
 
-  const splitTopGlassHostStyle = useMemo<CSSProperties>(
-    () => ({
-      left: `${topEarMetrics.earLeft}px`,
-      right: `${topEarMetrics.earRight}px`,
-      top: '-3px',
-      bottom: 0,
-      borderRadius: `0px 0px ${topEarMetrics.bottomCorner}px ${topEarMetrics.bottomCorner}px`
-    }),
-    [topEarMetrics.earLeft, topEarMetrics.earRight, topEarMetrics.bottomCorner]
-  )
-
-  const splitUnifiedGlassHostStyle = useMemo<CSSProperties>(
-    () => ({
-      top: 0,
-      bottom: 0,
-      left: '50%',
-      width: 'var(--content-width)',
-      transform: 'translateX(-50%)',
-      borderRadius: 'var(--glass-radius-panel, 20px)'
-    }),
-    []
-  )
-
   useEffect(() => {
-    const targets = [glassHostRef.current, splitTopGlassHostRef.current].filter(
+    const targets = [glassHostRef.current].filter(
       (el): el is HTMLDivElement => Boolean(el)
     )
     for (const host of targets) {
@@ -1992,9 +1950,6 @@ export default function IslandEntry() {
     topEarMetrics.earRight,
     topEarMetrics.bottomCorner,
     cornerRadius,
-    layout.splitCardWidth,
-    layout.splitCardHeight,
-    splitCardVisible,
     geometryMoving,
     pageSwitching
   ])
@@ -2052,174 +2007,88 @@ export default function IslandEntry() {
           data-shape={islandShape}
           data-nav-layout={islandNavLayout}
         >
-          {!isSplit && (
-            <>
-              <div
-                ref={glassHostRef}
-                data-glass-host=""
-                className="island-glass-host"
-                style={mainGlassHostStyle}
-              >
-                <GlassLayer
-                  material="clear"
-                  live={false}
-                  swell={false}
-                  pull={false}
-                  blur={3}
-                  tint={islandGlassTint}
-                  except=".island-viewport"
-                  disabled={tucked || !materialAllowed}
-                  optics={islandGlassOptics}
-                />
-              </div>
-              <LiquidSkin
-                width={topShellWidth}
-                height={effectiveVisibleHeight}
-                shape={shape}
-                variant={VARIANT}
-                contourMode={isNotch ? 'notch' : 'floating'}
-                anchor={notchAnchor}
-                radius={isNotch ? topEarMetrics.bottomCorner : cornerRadius}
-                moving={geometryMoving || pageSwitching}
-                breathState={capsule.skinBreathState}
-                reduced={motionReduced}
-              />
-              {materialReady && glassAvailable && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    pointerEvents: 'none',
-                    ...(layout.notchGlassStyle as CSSProperties)
-                  }}
-                >
-                  <GlassLight
-                    lightSurface
-                    signal={capsule.taskSignal}
-                    quality={quality}
-                    active={effectsActive}
-                    paused={pageSwitching}
-                    cornerRadius={
-                      isNotch ? topEarMetrics.bottomCorner : layout.glassLightRadius[VARIANT]
-                    }
-                    palette="cool"
-                    onUnavailable={() => setGlassAvailable(false)}
-                  />
-                </div>
-              )}
-              <CapsuleOrbitTrack
-                width={topShellWidth}
-                height={effectiveVisibleHeight}
-                cornerRadius={cornerRadius}
-                customPath={isNotch ? effectiveTopOrbitPath : ''}
-                active={
-                  capsule.orbitActive &&
-                  !dropZoneMorphActive &&
-                  !(islandAppearance.particleEffects !== false && capsule.orcaStatus.phase !== 'idle')
-                }
-                tone={capsule.orbitTone}
-                speed={capsule.orbitSpeed}
-                reduced={motionReduced}
-              />
-              <CapsuleEdgeProgress
-                state={edgeProgress.edgeProgressState}
-                theme={edgeProgress.resolvedTheme}
-                reduced={motionReduced}
-                visible={!expanded && revealed && !dropZoneMorphActive}
-                width={topShellWidth}
-                height={effectiveVisibleHeight}
-                cornerRadius={cornerRadius}
-                customPath={isNotch ? effectiveTopEdgeContourPath : ''}
-              />
-            </>
-          )}
-
-          {isSplit && splitCardVisible && (
+          <div
+            ref={glassHostRef}
+            data-glass-host=""
+            className="island-glass-host"
+            style={mainGlassHostStyle}
+          >
+            <GlassLayer
+              material="clear"
+              live={false}
+              swell={false}
+              pull={false}
+              blur={3}
+              tint={islandGlassTint}
+              except=".island-viewport"
+              disabled={tucked || !materialAllowed}
+              optics={islandGlassOptics}
+            />
+          </div>
+          <LiquidSkin
+            width={topShellWidth}
+            height={effectiveVisibleHeight}
+            shape={shape}
+            variant={VARIANT}
+            contourMode={isNotch ? 'notch' : 'floating'}
+            anchor={notchAnchor}
+            radius={isNotch ? topEarMetrics.bottomCorner : cornerRadius}
+            moving={geometryMoving || pageSwitching}
+            breathState={capsule.skinBreathState}
+            reduced={motionReduced}
+          />
+          {materialReady && glassAvailable && (
             <div
-              ref={glassHostRef}
-              data-glass-host=""
-              className="island-glass-host is-split-unified"
-              style={splitUnifiedGlassHostStyle}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                pointerEvents: 'none',
+                ...(layout.notchGlassStyle as CSSProperties)
+              }}
             >
-              <GlassLayer
-                material="clear"
-                live={false}
-                swell={false}
-                pull={false}
-                blur={3}
-                tint={islandGlassTint}
-                except=".island-viewport"
-                disabled={tucked || !materialAllowed}
-                optics={islandGlassOptics}
+              <GlassLight
+                lightSurface
+                signal={capsule.taskSignal}
+                quality={quality}
+                active={effectsActive}
+                paused={pageSwitching}
+                cornerRadius={
+                  isNotch ? topEarMetrics.bottomCorner : layout.glassLightRadius[VARIANT]
+                }
+                palette="cool"
+                onUnavailable={() => setGlassAvailable(false)}
               />
             </div>
           )}
+          <CapsuleOrbitTrack
+            width={topShellWidth}
+            height={effectiveVisibleHeight}
+            cornerRadius={cornerRadius}
+            customPath={isNotch ? effectiveTopOrbitPath : ''}
+            active={
+              capsule.orbitActive &&
+              !dropZoneMorphActive &&
+              !(islandAppearance.particleEffects !== false && capsule.orcaStatus.phase !== 'idle')
+            }
+            tone={capsule.orbitTone}
+            speed={capsule.orbitSpeed}
+            reduced={motionReduced}
+          />
+          <CapsuleEdgeProgress
+            state={edgeProgress.edgeProgressState}
+            theme={edgeProgress.resolvedTheme}
+            reduced={motionReduced}
+            visible={!expanded && revealed && !dropZoneMorphActive}
+            width={topShellWidth}
+            height={effectiveVisibleHeight}
+            cornerRadius={cornerRadius}
+            customPath={isNotch ? effectiveTopEdgeContourPath : ''}
+          />
 
           <div
             ref={topShellElRef}
-            className={`island-top-shell${isSplit ? ' is-mothership' : ''}${
-              isSplit && (expanded || splitCardVisible) && !blockingApproval ? ' is-mothership-expanded' : ''
-            }${dropZoneMorphActive ? ' is-drop-zone-active' : ''}`}
+            className={`island-top-shell${dropZoneMorphActive ? ' is-drop-zone-active' : ''}`}
           >
-            {isSplit && (
-              <>
-                {!splitCardVisible && (
-                  <div
-                    ref={splitTopGlassHostRef}
-                    data-glass-host=""
-                    className="island-glass-host"
-                    style={splitTopGlassHostStyle}
-                  >
-                    <GlassLayer
-                      material="clear"
-                      live={false}
-                      swell={false}
-                      pull={false}
-                      blur={3}
-                      tint={islandGlassTint}
-                      except=".island-viewport"
-                      disabled={tucked || !materialAllowed}
-                      optics={islandGlassOptics}
-                    />
-                  </div>
-                )}
-                <LiquidSkin
-                  width={topShellWidth}
-                  height={effectiveTopShellHeight}
-                  shape={shape}
-                  variant={VARIANT}
-                  contourMode="notch"
-                  anchor={notchAnchor}
-                  moving={geometryMoving || pageSwitching}
-                  breathState={capsule.skinBreathState}
-                  reduced={motionReduced}
-                />
-                <CapsuleOrbitTrack
-                  width={topShellWidth}
-                  height={effectiveTopShellHeight}
-                  cornerRadius={cornerRadius}
-                  customPath={effectiveTopOrbitPath}
-                  active={
-                    capsule.orbitActive &&
-                    !dropZoneMorphActive &&
-                    !(islandAppearance.particleEffects !== false && capsule.orcaStatus.phase !== 'idle')
-                  }
-                  tone={capsule.orbitTone}
-                  speed={capsule.orbitSpeed}
-                  reduced={motionReduced}
-                />
-                <CapsuleEdgeProgress
-                  state={edgeProgress.edgeProgressState}
-                  theme={edgeProgress.resolvedTheme}
-                  reduced={motionReduced}
-                  visible={!expanded && revealed && !dropZoneMorphActive}
-                  width={topShellWidth}
-                  height={effectiveTopShellHeight}
-                  cornerRadius={cornerRadius}
-                  customPath={effectiveTopEdgeContourPath}
-                />
-              </>
-            )}
 
             <IslandCapsuleBar
               expanded={expanded}
@@ -2334,7 +2203,7 @@ export default function IslandEntry() {
               {hasExpandedReceipt && activeReceipt ? (
                 <div
                   key={activeReceipt.id}
-                  className={`capsule-receipt-stage${isSplit ? ' is-split-expanded' : ''}`}
+                  className="capsule-receipt-stage"
                   role="status"
                   aria-live="polite"
                 >
@@ -2443,7 +2312,6 @@ export default function IslandEntry() {
             <IslandToolbar
               ref={toolbarRef}
               blockingApproval={Boolean(blockingApproval)}
-              isSplit={isSplit}
               expanded={expanded}
               navLayout={islandNavLayout}
               compactToolbarSignals={layout.compactToolbarSignals}
@@ -2476,10 +2344,6 @@ export default function IslandEntry() {
               actionTapPose={layout.actionTapPose}
               bindChromeEl={bindTopChromeEl}
               bindModeNavEl={bindTopModeNavEl}
-              onSplitPointerDown={(ev) => windowDrag.begin(ev)}
-              onSplitClick={(ev) => {
-                windowDrag.consumeClick(ev)
-              }}
               onTabHoverEnter={interaction.onTabHoverEnter}
               onTabHoverCancel={interaction.cancelTabHover}
               onNavHoverChange={setHoveredNavSection}
@@ -2508,49 +2372,10 @@ export default function IslandEntry() {
             />
           </div>
 
-          {/* split 模式透明无视觉指针桥接层 */}
-          {isSplit && splitCardVisible && (
-            <div
-              ref={splitBridgeElRef}
-              className={`split-pointer-bridge${!expanded ? ' is-inactive' : ''}`}
-              aria-hidden="true"
-            />
-          )}
-
           <div
             ref={cardShellElRef}
-            className={`island-body-shell${isSplit ? ' is-split-card' : ''}${
-              isSplit && !splitCardVisible ? ' is-split-hidden' : ''
-            }`}
+            className="island-body-shell"
           >
-            {isSplit && (
-              <>
-                <LiquidSkin
-                  width={layout.splitCardWidth}
-                  height={layout.splitCardHeight}
-                  shape="expanded"
-                  variant={VARIANT}
-                  contourMode="floating"
-                  radius={floatingShellRadius[VARIANT]}
-                  splitCard
-                  moving={geometryMoving || pageSwitching}
-                  breathState={capsule.skinBreathState}
-                  reduced={motionReduced}
-                />
-                {expanded && materialReady && glassAvailable && (
-                  <GlassLight
-                    lightSurface
-                    signal={capsule.taskSignal}
-                    quality={quality}
-                    active={effectsActive}
-                    paused={pageSwitching}
-                    cornerRadius={floatingShellRadius[VARIANT]}
-                    palette="cool"
-                    onUnavailable={() => setGlassAvailable(false)}
-                  />
-                )}
-              </>
-            )}
 
             <div
               className={expandedContentClassName}
@@ -2718,90 +2543,38 @@ export default function IslandEntry() {
           </div>
 
           {(() => {
-            const particlePanelW = isSplit
-              ? Math.max(topShellWidth, expanded ? layout.splitCardWidth : 0)
-              : topShellWidth
-            const particlePanelH = isSplit
-              ? dropZoneMorphActive
-                ? effectiveTopShellHeight
-                : layout.totalVisibleHeight
-              : effectiveVisibleHeight
-            const topShellX = isSplit
-              ? notchAnchor === 'left'
-                ? 0
-                : notchAnchor === 'right'
-                  ? Math.max(0, particlePanelW - topShellWidth)
-                  : Math.round((particlePanelW - topShellWidth) * 0.5)
-              : 0
-            const cardShellX = isSplit
-              ? notchAnchor === 'left'
-                ? 0
-                : notchAnchor === 'right'
-                  ? Math.max(0, particlePanelW - layout.splitCardWidth)
-                  : Math.round((particlePanelW - layout.splitCardWidth) * 0.5)
-              : 0
-            const topShellRect = {
-              left: topShellX,
-              top: 0,
-              width: topShellWidth,
-              height: effectiveTopShellHeight
-            }
-            const cardShellRect =
-              isSplit && expanded
-                ? {
-                    left: cardShellX,
-                    top: effectiveTopShellHeight + 8,
-                    width: layout.splitCardWidth,
-                    height: layout.splitCardHeight
-                  }
-                : undefined
-            const safePadLeft =
-              topShellX +
-              (layout.isFloating
-                ? Math.round(12 * layout.scale)
-                : Math.round(topEarMetrics.earLeft + 14 * layout.scale))
-            const safePadRight =
-              layout.isFloating
-                ? Math.round(12 * layout.scale)
-                : Math.round(topEarMetrics.earRight + 14 * layout.scale)
-            const alignedDropRect =
-              dropZoneParticleRect && isSplit
-                ? {
-                    ...dropZoneParticleRect,
-                    left: topShellX + dropZoneParticleRect.left
-                  }
-                : dropZoneParticleRect
+            const safePadLeft = layout.isFloating
+              ? Math.round(12 * layout.scale)
+              : Math.round(topEarMetrics.earLeft + 14 * layout.scale)
+            const safePadRight = layout.isFloating
+              ? Math.round(12 * layout.scale)
+              : Math.round(topEarMetrics.earRight + 14 * layout.scale)
             return (
               <IslandParticleLayer
                 enabled={revealed && !tucked && islandAppearance.particleEffects !== false && !motionReduced}
                 reducedMotion={motionReduced}
                 windowVisible={barWindowVisible}
                 coalesceActive={coalesceActive}
-                theme={edgeProgress.resolvedTheme}
+                theme={activeTheme}
                 shape={islandShape}
                 anchor={notchAnchor}
                 expanded={expanded}
                 tucked={tucked}
                 directJump={directJumpHold}
-                width={particlePanelW}
-                height={particlePanelH}
+                width={topShellWidth}
+                height={effectiveVisibleHeight}
                 topShellHeight={effectiveTopShellHeight}
-                topShellRect={topShellRect}
-                cardShellRect={cardShellRect}
                 cornerRadius={cornerRadius}
                 safeRect={{
                   left: safePadLeft,
                   top: 0,
-                  width: Math.max(
-                    24,
-                    topShellWidth - (safePadLeft - topShellX) - safePadRight
-                  ),
+                  width: Math.max(24, topShellWidth - safePadLeft - safePadRight),
                   height: Math.max(18, effectiveTopShellHeight)
                 }}
                 activePage={page}
                 paneDir={paneDir}
                 auxiliaryViewActive={viewingMail || viewingOrcaActivity || ocrPanelOpen}
-                pageSwitchDurationMs={layout.pageSwitchDuration()}
+                pageSwitchDurationMs={Math.max(240, layout.pageSwitchDuration())}
                 getChromeEl={() => chromeRef.current}
                 getPaneEl={() => ordinaryPaneElRef.current}
                 getPanelEl={() => panelRef.current}
@@ -2813,7 +2586,7 @@ export default function IslandEntry() {
                 copyingQuickCode={copyingQuickCode}
                 dropZoneMorphActive={dropZoneMorphActive}
                 receivingFiles={receivingFiles || dropZoneOleActive}
-                dropZoneRect={alignedDropRect}
+                dropZoneRect={dropZoneParticleRect}
                 dropZoneFrameRadius={dropZoneFrameRadius}
                 volumeFillPercent={livingMotion.volFill}
                 volumeDragging={livingMotion.volumeDragging}

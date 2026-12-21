@@ -175,6 +175,10 @@ pub fn parse(bytes: &[u8]) -> Result<ConfigurationBackup, String> {
     if matches!(backup.preferences.motion.as_str(), "step" | "unroll") {
         backup.preferences.motion = crate::desktop_features::IslandAppearance::normalize_motion_mode(&backup.preferences.motion);
     }
+    // 兼容旧版备份中已下线的「贴顶分层（split）」形态，导入时平滑回退为「贴顶刘海（notch）」。
+    if backup.preferences.island_shape == "split" {
+        backup.preferences.island_shape = crate::state::ISLAND_SHAPE_NOTCH.into();
+    }
     validate(&backup)?;
     Ok(backup)
 }
@@ -309,13 +313,20 @@ mod tests {
             let restored = parse(&bytes(&backup)).unwrap();
             assert_eq!(restored.preferences.motion, "glide");
         }
-        for shape in ["floating", "notch", "split"] {
+        for shape in ["floating", "notch"] {
             let mut backup = sample();
             backup.preferences.island_shape = shape.into();
             let restored = parse(&bytes(&backup)).unwrap();
             assert_eq!(backup.fingerprint().unwrap(), restored.fingerprint().unwrap());
             assert_eq!(restored.preferences.island_shape, shape);
         }
+        let mut legacy_split = sample();
+        legacy_split.preferences.island_shape = "split".into();
+        let restored_split = parse(&bytes(&legacy_split)).unwrap();
+        assert_eq!(restored_split.preferences.island_shape, "notch");
+        let mut ui_after_split = UiState::default();
+        restored_split.preferences.apply(&mut ui_after_split);
+        assert_eq!(ui_after_split.island_shape, "notch");
         for nav_layout in ["dock", "dual", "rail", "segment"] {
             let mut backup = sample();
             backup.preferences.island_nav_layout = nav_layout.into();

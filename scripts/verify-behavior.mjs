@@ -57,6 +57,20 @@ test('filePreviewFormat: 已移除 xlsx 死代码且 sanitizeDocxHtml 采用 DOM
   assert.ok(txt.includes('/^https?:\\/\\//i.test(compactHref)'), 'sanitizeDocxHtml 必须限制链接协议仅允许 http/https/#')
 })
 
+test('islandShapes: 仅保留 floating/notch 且历史 split 配置自动平滑回退 notch', async () => {
+  const { ISLAND_SHAPES, isIslandShape, normalizeIslandShape } = await loadTsModule(
+    'src/lib/islandShapes.ts'
+  )
+  assert.deepEqual([...ISLAND_SHAPES], ['floating', 'notch'])
+  assert.equal(isIslandShape('floating'), true)
+  assert.equal(isIslandShape('notch'), true)
+  assert.equal(isIslandShape('split'), false)
+  assert.equal(normalizeIslandShape('split'), 'notch')
+  assert.equal(normalizeIslandShape('notch'), 'notch')
+  assert.equal(normalizeIslandShape('floating'), 'floating')
+  assert.equal(normalizeIslandShape('unknown-shape'), 'floating')
+})
+
 test('capsuleLockMetrics: 全量配置静态锁宽、75%-125% 偶像素对齐且展开态永不缩窄', async () => {
   const {
     CAPSULE_LOCK_BASE_WIDTH,
@@ -73,7 +87,6 @@ test('capsuleLockMetrics: 全量配置静态锁宽、75%-125% 偶像素对齐且
   assert.ok(CAPSULE_ZONE_GAP >= 8, '三段式分区间距必须 >= 8px')
   assert.equal(computeCapsuleSafeContentWidth(484, 'floating'), 452)
   assert.equal(computeCapsuleSafeContentWidth(484, 'notch'), 448)
-  assert.equal(computeCapsuleSafeContentWidth(484, 'split'), 448)
 
   const fullConfig = {
     shape: 'notch',
@@ -272,11 +285,11 @@ test('telemetryReadout: 全量永不隐藏 + 0px 横向抖动 + 已移除收起�
     }
   }
 
-  // 全量极限矩阵：75%/85%/100%/110%/115%/120%/125% × notch/floating/split × 全部 8 种遥测样式
+  // 全量极限矩阵：75%/85%/100%/110%/115%/120%/125% × notch/floating × 全部 8 种遥测样式
   // 全开：天气 + 时钟 + 4 项遥测 + 微信 + 邮件 + Orca + FlClash + 双外设 → 必须 4/4 全保留且零溢出
   for (const pct of [75, 85, 100, 110, 115, 120, 125]) {
     const scale = pct / 100
-    for (const shape of ['notch', 'floating', 'split']) {
+    for (const shape of ['notch', 'floating']) {
       for (const styleMode of TELEMETRY_STYLES) {
         const lockConfig = {
           shape,
