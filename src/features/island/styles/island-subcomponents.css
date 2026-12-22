@@ -169,6 +169,9 @@
 .living-site-chip { width: 100px; max-width: 100px; height: 20px; flex: 0 0 auto; overflow: hidden; }
 .living-site-chip .living-site-domain { min-width: 0; flex: 1 1 auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .living-site-chip .living-site-exit { min-width: 0; flex: 0 0 auto; max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.living-download-chip { width: 100px; max-width: 100px; height: 20px; flex: 0 0 auto; overflow: hidden; }
+.living-download-chip .living-dl-app { min-width: 0; flex: 1 1 auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.living-download-chip .living-dl-speed { flex: 0 0 auto; white-space: nowrap; }
 .capsule-resting-layer.is-quick-code { justify-content: flex-start; gap: 8px; padding-left: 2px; padding-right: 112px; }
 .capsule-resting-layer.is-quick-ocr { justify-content: flex-start; gap: 8px; padding-left: 2px; padding-right: 136px; }
 .capsule-resting-layer.is-recessed { opacity: 0; visibility: hidden; transform: scale(0.98); pointer-events: none; }

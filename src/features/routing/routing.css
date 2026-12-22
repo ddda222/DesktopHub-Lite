@@ -64,3 +64,52 @@
 .routing-panel .target-more-select .themed-select-value.is-placeholder {
   color: var(--text-2);
 }
+
+/* 流量统计图表视图去除滚动顶部淡出遮罩与多余内边距，释放完整图表空间 */
+.routing-panel .routing-scroll-area.is-traffic-view {
+  padding-top: 2px;
+  scrollbar-gutter: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* SVG 环形图弧段平滑过渡（减弱动效时零动画） */
+.traffic-donut-arc {
+  transition:
+    stroke-dasharray 240ms var(--ease-out),
+    stroke-dashoffset 240ms var(--ease-out),
+    stroke-width 180ms var(--ease-out),
+    opacity 160ms var(--ease-out);
+}
+.traffic-donut-arc.is-reduced {
+  transition: none;
+}
+
+@keyframes traffic-dl-pulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.traffic-dl-pulse:not(.is-reduced) {
+  animation: traffic-dl-pulse 1.6s ease-in-out infinite;
+}
+
+:root[data-reduced-motion='1'] .traffic-donut-arc,
+:root[data-reduced-motion='1'] .traffic-dl-pulse {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .traffic-donut-arc,
+  .traffic-dl-pulse {
+    transition: none !important;
+    animation: none !important;
+  }
+}

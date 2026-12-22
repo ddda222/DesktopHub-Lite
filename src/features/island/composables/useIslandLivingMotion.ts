@@ -18,6 +18,12 @@ import {
   stepAppleSpring
 } from '@/lib/appleSpring'
 import { invokeHost, listenHost, type OrcaStatusSnapshot } from '@/lib/desktop/desktop'
+import {
+  applyActiveDownloadsSnapshot,
+  registerOpenRoutingTrafficHandler,
+  requestRoutingSubTab
+} from '@/features/routing/activeDownloadsStore'
+import type { FlClashActiveDownloadsSnapshot } from '@/features/routing/types'
 import { useHubStore } from '@/store'
 import {
   cycleNextSiteTarget,
@@ -772,8 +778,20 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       )
     })
 
+    // 始终接收后台按需探测推送的高速下载应用快照（不受日常微动开关限制）
+    listen<FlClashActiveDownloadsSnapshot>('flclash-active-downloads', (payload) => {
+      if (disposedRef.current || !payload) return
+      applyActiveDownloadsSnapshot(payload)
+    })
+
+    registerOpenRoutingTrafficHandler(() => {
+      requestRoutingSubTab('traffic')
+      optsRef.current.onOpenRoutingPanel()
+    })
+
     return () => {
       disposedRef.current = true
+      registerOpenRoutingTrafficHandler(null)
       clearReceiptTimer()
       clearTimeout(volInvokeTimerRef.current)
       clearTimeout(hoverLeaveQuickCardTimerRef.current)

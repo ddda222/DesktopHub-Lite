@@ -1129,6 +1129,15 @@ pub fn start(app: tauri::AppHandle) {
                 if active {
                     was_active = true;
                     let snapshot = sampler.sample(want_net, want_cpu, want_gpu, want_memory);
+                    if want_net {
+                        crate::flclash::notify_telemetry_download_rate(
+                            &app,
+                            snapshot.down_bps.unwrap_or(0),
+                            bar_visible && !tucked,
+                        );
+                    } else {
+                        crate::flclash::notify_telemetry_idle(&app);
+                    }
                     if want_gpu {
                         if let Some(hot_temp) = overheat.observe(snapshot.gpu_temp_c, started.elapsed().as_secs()) {
                             let vram_detail = match (snapshot.gpu_vram_used_mb, snapshot.gpu_vram_total_mb) {
@@ -1159,6 +1168,7 @@ pub fn start(app: tauri::AppHandle) {
                     was_active = false;
                     sampler.reset();
                     overheat.reset();
+                    crate::flclash::notify_telemetry_idle(&app);
                     let disabled = TelemetrySnapshot::disabled();
                     let _ = app.emit_to(windows::BAR, TELEMETRY_EVENT, &disabled);
                 }
