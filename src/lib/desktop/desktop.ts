@@ -831,8 +831,58 @@ export async function setBluetoothEnabled(enabled: boolean): Promise<Connectivit
   return await invokeHost<ConnectivitySnapshot>('set_bluetooth_enabled', { enabled })
 }
 
+export interface WifiNetworkItem {
+  ssid: string
+  signalQuality: number
+  connected: boolean
+  secured: boolean
+  known: boolean
+  securityType: string
+  profileName?: string
+}
+
+export interface BluetoothDeviceItem {
+  id: string
+  name: string
+  category: 'audio' | 'keyboard' | 'mouse' | 'phone' | 'other' | string
+  connected: boolean
+  battery?: number
+  transport: 'classic' | 'ble' | string
+}
+
 export async function openConnectivitySettings(kind: ConnectivitySettingsKind): Promise<void> {
   await invokeHost<void>('open_connectivity_settings', { kind })
+}
+
+export async function listWifiNetworks(rescan = true): Promise<WifiNetworkItem[]> {
+  return await invokeHost<WifiNetworkItem[]>('list_wifi_networks', { rescan })
+}
+
+export async function connectWifiNetwork(
+  ssid: string,
+  options?: { password?: string; securityType?: string }
+): Promise<ConnectivitySnapshot> {
+  return await invokeHost<ConnectivitySnapshot>('connect_wifi_network', {
+    ssid,
+    password: options?.password ?? null,
+    securityType: options?.securityType ?? null
+  })
+}
+
+export async function disconnectWifiNetwork(): Promise<ConnectivitySnapshot> {
+  return await invokeHost<ConnectivitySnapshot>('disconnect_wifi_network')
+}
+
+export async function listBluetoothDevices(): Promise<BluetoothDeviceItem[]> {
+  return await invokeHost<BluetoothDeviceItem[]>('list_bluetooth_devices')
+}
+
+export async function connectBluetoothDevice(id: string): Promise<ConnectivitySnapshot> {
+  return await invokeHost<ConnectivitySnapshot>('connect_bluetooth_device', { id })
+}
+
+export async function disconnectBluetoothDevice(id: string): Promise<ConnectivitySnapshot> {
+  return await invokeHost<ConnectivitySnapshot>('disconnect_bluetooth_device', { id })
 }
 
 export async function onConnectivityState(

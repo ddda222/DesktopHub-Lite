@@ -263,3 +263,26 @@ test('StickyNotes 样式与交互保护契约：Flex 滚动链与防误收起属
   assert.ok(interactionTs.includes('[data-island-floating-menu="true"]'), 'useIslandInteraction 应识别 Portal 浮层菜单')
   assert.ok(interactionTs.includes('[data-island-keep-open="true"]'), 'useIslandInteraction 应识别岛内交互抽屉防误收起')
 })
+
+test('AudioMixer 岛内直连契约：Wi-Fi/蓝牙不再跳设置且密码判断与图标映射正确', async () => {
+  const { needsWifiPasswordPrompt, resolveBluetoothCategoryIcon } = await loadTsModule(
+    'src/features/audio/connectivityFormat.ts'
+  )
+  assert.equal(needsWifiPasswordPrompt({ connected: false, secured: true, known: false }), true)
+  assert.equal(needsWifiPasswordPrompt({ connected: false, secured: true, known: true }), false)
+  assert.equal(needsWifiPasswordPrompt({ connected: false, secured: false, known: false }), false)
+  assert.equal(needsWifiPasswordPrompt({ connected: true, secured: true, known: false }), false)
+
+  assert.equal(resolveBluetoothCategoryIcon('audio'), 'headphones')
+  assert.equal(resolveBluetoothCategoryIcon('keyboard'), 'keyboard')
+  assert.equal(resolveBluetoothCategoryIcon('mouse'), 'mouse')
+  assert.equal(resolveBluetoothCategoryIcon('other'), 'bluetooth')
+
+  const mixerTsx = fs.readFileSync(path.join(root, 'src/features/audio/AudioMixer.tsx'), 'utf8')
+  assert.ok(!mixerTsx.includes("openConnectivitySettings('wifi')"), 'Wi-Fi 按钮不得再跳系统设置')
+  assert.ok(!mixerTsx.includes("openConnectivitySettings('bluetooth')"), '蓝牙按钮不得再跳系统设置')
+  assert.ok(mixerTsx.includes("openConnDrawer('wifi')"), 'Wi-Fi 按钮应展开岛内列表')
+  assert.ok(mixerTsx.includes("openConnDrawer('bluetooth')"), '蓝牙按钮应展开岛内列表')
+  assert.ok(mixerTsx.includes('data-island-keep-open="true"'), '无线连接抽屉应标记防误收起')
+  assert.ok(!/#0284c7|#0078d4|#0ea5e9/i.test(mixerTsx), '调音台不得引入亮蓝按钮')
+})
