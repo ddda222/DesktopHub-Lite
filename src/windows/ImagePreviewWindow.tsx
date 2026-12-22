@@ -8,6 +8,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import Icon from '@/components/Icon'
 import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
+import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { normalizeThemeMode } from '@/lib/themes'
 import './windows.css'
 
 interface ImagePreviewContent {
@@ -41,8 +43,8 @@ export function ImagePreviewWindow() {
   zoomPercentRef.current = zoomPercent
   const applyZoomRef = useRef<(next: number) => void>(() => {})
 
-  const syncTheme = useCallback(() => {
-    document.documentElement.dataset.theme = 'dark'
+  const syncTheme = useCallback((theme?: string | null) => {
+    document.documentElement.dataset.theme = normalizeThemeMode(theme)
   }, [])
 
   const syncReducedMotion = useCallback((reduced?: boolean) => {
@@ -137,18 +139,19 @@ export function ImagePreviewWindow() {
 
   useEffect(() => {
     syncTheme()
+    initThemeCustomVarsSync()
     let active = true
     let offUi: (() => void) | null = null
 
     void readUiState().then((ui) => {
       if (!active) return
-      syncTheme()
+      syncTheme(ui?.theme)
       syncReducedMotion(ui?.islandReducedMotion)
     })
 
     void onUiState((ui) => {
       if (!active) return
-      syncTheme()
+      syncTheme(ui?.theme)
       syncReducedMotion(ui?.islandReducedMotion)
     }).then((unsub) => {
       if (!active) unsub()

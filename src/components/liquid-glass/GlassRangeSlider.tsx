@@ -74,7 +74,7 @@ export function GlassRangeSlider({
 
   const fillStyle: CSSProperties = {
     transform: `scaleX(${ratio.toFixed(4)})`,
-    background: muted ? 'var(--text-3)' : 'var(--accent)'
+    background: muted ? 'var(--text-3)' : 'var(--volume-fill, var(--accent))'
   }
 
   return (

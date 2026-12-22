@@ -275,7 +275,10 @@ test('UI 细节精修 14 项关键底座与光学契约回归', () => {
   assert.ok(!gsapPresence.includes("ease: 'power2.in'"), 'GsapPresence 不得残留 power2.in 黏滞退场')
 
   const glassLens = readSrc('components/liquid-glass/GlassLens.tsx')
-  assert.ok(glassLens.includes('190ms var(--ease-out)'), 'GlassLens 滑移时长应升级至 190ms var(--ease-out)')
+  assert.ok(
+    glassLens.includes('var(--seg-dur, 190ms) var(--ease-out)'),
+    'GlassLens 滑移时长应接入 --seg-dur（默认 190ms）与 var(--ease-out)'
+  )
 
   const tokensCss = readSrc('styles/tokens.css')
   const motionPresets = readSrc('lib/motionPresets.ts')

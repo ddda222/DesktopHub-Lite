@@ -9,6 +9,8 @@ import Icon from '@/components/Icon'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
+import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { normalizeThemeMode } from '@/lib/themes'
 import { useHubStore } from '@/store'
 import {
   PIN_FRAME_PADDING,
@@ -257,7 +259,7 @@ export function PinImageWindow() {
   handleResetOneToOneRef.current = handleResetOneToOne
 
   useEffect(() => {
-    document.documentElement.dataset.theme = 'dark'
+    initThemeCustomVarsSync()
     let active = true
     let offUi: (() => void) | null = null
     let offResized: (() => void) | null = null
@@ -272,14 +274,14 @@ export function PinImageWindow() {
 
     void readUiState().then((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = 'dark'
+      document.documentElement.dataset.theme = normalizeThemeMode(ui?.theme)
       syncGlobalFromUiRef.current(ui)
       syncReducedMotion(Boolean(ui.islandReducedMotion))
     })
 
     void onUiState((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = 'dark'
+      document.documentElement.dataset.theme = normalizeThemeMode(ui?.theme)
       syncGlobalFromUiRef.current(ui)
       syncReducedMotion(Boolean(ui.islandReducedMotion))
     }).then((unsub) => {

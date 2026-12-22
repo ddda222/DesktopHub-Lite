@@ -1,0 +1,208 @@
+/*
+ * 用户自定义外观全量覆盖层（同时兼容极简石墨 dark 与冷灰亚克力 acrylic，后置加载确保零遮蔽）。
+ * 严禁覆盖 [data-theme-reset-safe='1']，保证「恢复默认」按钮始终保持独立高对比可见。
+ */
+
+/* 解除 desk-theme.css 在 .island-hit-area / .pop-root 上对圆角与音量条变量的局部遮蔽 */
+:root[data-theme-custom='1'] :is(.island-hit-area, .pop-root) {
+  --r-bar: var(--custom-r-bar);
+  --r-pop: var(--custom-r-pop);
+  --r-card: var(--custom-r-card);
+  --r-tile: var(--custom-r-tile);
+  --r-chip: var(--custom-r-chip);
+  --desk-expanded-radius: var(--custom-r-pop);
+  --volume-fill: var(--custom-volume-fill);
+  --volume-progress: var(--custom-volume-fill);
+}
+
+/* 主壳体：悬浮灵动岛、设置窗口、弹出窗口与全部独立工具窗口 */
+:root[data-theme-custom='1'] .island.shape-floating.variant-standard {
+  background: var(--custom-shell-grad), var(--custom-shell-bg) !important;
+  backdrop-filter: var(--custom-shell-blur) !important;
+  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
+  box-shadow: var(--custom-shell-shadow) !important;
+}
+:root[data-theme-custom='1'] .island-hit-area:not(.expanded) .island.shape-floating.variant-standard {
+  box-shadow: var(--custom-shell-shadow-collapsed) !important;
+}
+:root[data-theme-custom='1'] .liquid-skin .skin-fill {
+  fill: var(--custom-shell-bg) !important;
+}
+:root[data-theme-custom='1'] .liquid-skin .skin-stroke {
+  stroke: var(--custom-shell-border) !important;
+  stroke-width: 1px;
+}
+:root[data-theme-custom='1'] .island-hit-area:not(.expanded) .liquid-skin .skin-stroke {
+  stroke: var(--custom-shell-border-collapsed) !important;
+  stroke-width: 0.75px;
+}
+:root[data-theme-custom='1'] .island-ctx-menu,
+:root[data-theme-custom='1'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
+:root[data-theme-custom='1'] .translation-window > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme-custom='1'] .sticky-win-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme-custom='1'] .ql-window-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme-custom='1'] .imgprev-root > .liquid-surface[data-surface-variant='shell'] {
+  background: var(--custom-shell-pop-grad), var(--custom-shell-pop-bg) !important;
+  backdrop-filter: var(--custom-shell-blur) !important;
+  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
+  border-color: var(--custom-shell-border) !important;
+  box-shadow: var(--custom-shell-shadow) !important;
+  border-radius: var(--r-pop) !important;
+}
+:root[data-theme-custom='1'] .settings-ui .win {
+  border-radius: var(--r-pop) !important;
+}
+:root[data-theme-custom='1'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'] {
+  background: var(--custom-shell-pop-grad), var(--custom-shell-pop-bg) !important;
+  backdrop-filter: var(--custom-shell-blur) !important;
+  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
+  border-color: var(--custom-shell-border) !important;
+  box-shadow: var(--custom-shell-shadow) !important;
+  border-radius: var(--r-pop) !important;
+}
+:root[data-theme-custom='1'] .settings-ui .main {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+/* 图片背景模式：使用隔离伪元素承载图片、暗化遮罩、透明度与独立模糊 */
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island.shape-floating.variant-standard,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-ctx-menu,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .translation-window > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .sticky-win-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .ql-window-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .imgprev-root > .liquid-surface[data-surface-variant='shell'] {
+  background: var(--custom-bg-image-base) !important;
+  isolation: isolate;
+  overflow: hidden;
+}
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island.shape-floating.variant-standard::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-ctx-menu::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .settings-ui .win > .liquid-surface[data-surface-variant='shell']::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty)::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .translation-window > .liquid-surface[data-surface-variant='shell']::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .sticky-win-root > .liquid-surface[data-surface-variant='shell']::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .ql-window-root > .liquid-surface[data-surface-variant='shell']::before,
+:root[data-theme-custom='1'][data-theme-custom-bg='image'] .imgprev-root > .liquid-surface[data-surface-variant='shell']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: linear-gradient(
+      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35)),
+      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35))
+    ),
+    var(--custom-bg-image-url);
+  background-size: var(--custom-bg-image-fit, cover);
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: var(--custom-bg-image-opacity, 0.85);
+  filter: var(--custom-bg-image-filter, none);
+  transform: var(--custom-bg-image-scale, none);
+}
+
+/* 静止态悬浮岛圆角覆盖（贴顶刘海由 SVG 路径几何控制，运动态交由弹簧动画接管） */
+:root[data-theme-custom='1'] .island-hit-area:not(.moving):not(.tucked):not(.expanded) > .island.shape-floating {
+  border-radius: var(--r-bar) !important;
+}
+:root[data-theme-custom='1'] .island-hit-area:not(.moving) > .island.expanded.shape-floating {
+  border-radius: var(--r-pop) !important;
+}
+
+/* 表面层级覆盖：卡片、内凹槽、芯片、悬停态、选中态、弹层菜单 */
+:root[data-theme-custom='1'] .lg-glass-card,
+:root[data-theme-custom='1'] .settings-ui .lg-glass-card {
+  background: var(--custom-card-bg) !important;
+  border-color: var(--line) !important;
+  border-radius: var(--r-card) !important;
+  box-shadow: var(--card-shadow) !important;
+}
+:root[data-theme-custom='1'] .lg-glass-input,
+:root[data-theme-custom='1'] .lg-glass-trough,
+:root[data-theme-custom='1'] .island .toolbar .mode-nav,
+:root[data-theme-custom='1'] .glass-range-track,
+:root[data-theme-custom='1'] .settings-ui .keycap {
+  background: var(--custom-well-bg) !important;
+  border-color: var(--line) !important;
+}
+:root[data-theme-custom='1'] .lg-glass-chip {
+  background: var(--custom-chip-bg) !important;
+  border-color: var(--line) !important;
+}
+:root[data-theme-custom='1'] button.lg-glass-chip:not(.lg-glass-selected):not(:disabled):not([data-theme-reset-safe='1']):hover,
+:root[data-theme-custom='1'] a.lg-glass-chip:not(.lg-glass-selected):hover,
+:root[data-theme-custom='1'] [role='button'].lg-glass-chip:not(.lg-glass-selected):hover,
+:root[data-theme-custom='1'] label.lg-glass-chip:not(.lg-glass-selected):hover {
+  background: var(--custom-chip-hover-bg) !important;
+}
+:root[data-theme-custom='1'] .lg-glass-selected,
+:root[data-theme-custom='1'] .settings-ui .nav-item.is-active {
+  background: var(--custom-selected-bg) !important;
+  border-color: var(--custom-selected-border) !important;
+  box-shadow: var(--glass-selected-shadow) !important;
+  color: var(--text) !important;
+}
+
+/* 解除亚克力主题在分类激活胶囊与弹簧滑块上的硬编码底色 */
+:root[data-theme-custom='1'] .lg-chip-active,
+:root[data-theme-custom='1'] .island .categories button.selected,
+:root[data-theme-custom='1'] .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
+  background: var(--custom-selected-bg) !important;
+  border-color: var(--custom-selected-border) !important;
+  box-shadow: var(--glass-selected-shadow) !important;
+  color: var(--text) !important;
+}
+:root[data-theme-custom='1'] button.lg-chip-active:not(:disabled):hover,
+:root[data-theme-custom='1'] .island .categories button.selected:hover {
+  background: var(--custom-selected-bg) !important;
+  color: var(--text) !important;
+}
+:root[data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected,
+:root[data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected:hover {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+}
+
+/* 弹层菜单与抽屉统一消费弹层底色与投影 */
+:root[data-theme-custom='1'] .island .more-menu,
+:root[data-theme-custom='1'] .overflow-chip-menu,
+:root[data-theme-custom='1'] .themed-select-menu,
+:root[data-theme-custom='1'] .audio-mixer .visibility-drawer,
+:root[data-theme-custom='1'] .audio-mixer .conn-drawer,
+:root[data-theme-custom='1'] .routing-panel .routing-script-drawer,
+:root[data-theme-custom='1'] .routing-panel .routing-feedback {
+  background: var(--pop-bg) !important;
+  border-color: var(--pop-border) !important;
+  box-shadow: var(--pop-shadow) !important;
+}
+
+/* 强调色、音量条与发光控件 */
+:root[data-theme-custom='1'] .glass-range-thumb {
+  border-color: var(--custom-accent) !important;
+  box-shadow: 0 0 8px var(--custom-accent-ring), 0 2px 6px rgba(0, 0, 0, 0.5) !important;
+}
+:root[data-theme-custom='1'] .motion-switch.is-on {
+  box-shadow: 0 0 10px var(--custom-accent-ring) !important;
+}
+:root[data-theme-custom='1'] .telemetry-readout-wrap .tel-bar-fill {
+  background: linear-gradient(90deg, var(--custom-accent), var(--success)) !important;
+}
+:root[data-theme-custom='1'] .paged-strip button[aria-selected='true'] {
+  background: var(--custom-accent) !important;
+}
+
+/* 交互动效手感：过渡时长与按钮按压缩放 */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme-custom='1']:not([data-reduced-motion='1']) :is(.lg-glass-panel, .lg-glass-card, .lg-glass-input, .lg-glass-trough, .lg-glass-chip, .lg-glass-selected) {
+    transition-duration: var(--dur) !important;
+  }
+  :root[data-theme-custom='1']:not([data-reduced-motion='1']) :is(button.lg-glass-chip, .round-action, .more-item, .capsule-code-btn, .island .categories button, .themed-select-trigger, .settings-ui .btn, .settings-ui .btn-motion-stateful, .sticky-win-btn):not(:disabled):active {
+    transform: var(--btn-press-transform) !important;
+  }
+}

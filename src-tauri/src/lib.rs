@@ -2126,6 +2126,7 @@ pub fn run() {
             config_transfer::preview_configuration_import,
             config_transfer::cancel_configuration_import,
             config_transfer::apply_configuration_import,
+            config_transfer::export_theme_custom_json,
             data_location::get_data_storage_status,
             data_location::open_current_data_dir,
             data_location::pick_data_dir_for_switch,

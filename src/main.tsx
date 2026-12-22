@@ -15,6 +15,8 @@
 import type { ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { readUiState, resolveWindowLabel, windowLabel } from '@/lib/desktop/desktop'
+import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { normalizeThemeMode } from '@/lib/themes'
 
 type ShellKind =
   | 'bar'
@@ -104,10 +106,12 @@ async function syncLightUiState(): Promise<void> {
       import('@/store'),
     ])
     if (!ui) return
+    const nextTheme = normalizeThemeMode(ui.theme)
+    document.documentElement.dataset.theme = nextTheme
     useHubStore.setState((prev) => ({
       settings: {
         ...prev.settings,
-        theme: 'dark',
+        theme: nextTheme,
       },
       ui: {
         ...prev.ui,
@@ -144,6 +148,7 @@ async function mountApp(): Promise<void> {
     target.loader(),
     styleLoader,
   ])
+  initThemeCustomVarsSync()
 
   if (target.bootstrapMode === 'full') {
     void import('@/store').then(({ bootstrap }) => bootstrap())
