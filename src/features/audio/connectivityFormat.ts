@@ -69,3 +69,22 @@ export function buildConnectivityToggleAriaLabel(
   }
   return `${state.enabled ? '关闭' : '开启'} ${name}，当前状态：${status}`
 }
+
+/** 判断点击未连接 Wi-Fi 项时是否需要在岛内原地展开密码输入行。 */
+export function needsWifiPasswordPrompt(network: {
+  connected: boolean
+  secured: boolean
+  known: boolean
+}): boolean {
+  return !network.connected && network.secured && !network.known
+}
+
+/** 将蓝牙设备类别标签映射为内置线框图标名。 */
+export function resolveBluetoothCategoryIcon(
+  category: string
+): 'headphones' | 'keyboard' | 'mouse' | 'bluetooth' {
+  if (category === 'audio') return 'headphones'
+  if (category === 'keyboard') return 'keyboard'
+  if (category === 'mouse') return 'mouse'
+  return 'bluetooth'
+}

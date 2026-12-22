@@ -17,16 +17,24 @@ import { useEscapeLayer } from '@/lib/escapeLayers'
 import { attachGsapPress, useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
 import {
+  connectBluetoothDevice,
+  connectWifiNetwork,
+  disconnectBluetoothDevice,
+  disconnectWifiNetwork,
   EMPTY_CONNECTIVITY,
   getConnectivityState,
   invokeHost,
+  listBluetoothDevices,
+  listWifiNetworks,
   listenHost,
   onConnectivityState,
   openConnectivitySettings,
   setBluetoothEnabled,
   setWifiEnabled,
+  type BluetoothDeviceItem,
   type ConnectivitySettingsKind,
-  type ConnectivitySnapshot
+  type ConnectivitySnapshot,
+  type WifiNetworkItem
 } from '@/lib/desktop/desktop'
 import type {
   AudioDevice,
@@ -38,6 +46,8 @@ import { useActiveMotionPreset, useHubStore } from '@/store'
 import {
   buildConnectivityToggleAriaLabel,
   clampMasterVolume,
+  needsWifiPasswordPrompt,
+  resolveBluetoothCategoryIcon,
   resolveConnectivityAccessNotice,
   resolveWifiSignalLevel
 } from './connectivityFormat'
@@ -149,10 +159,22 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
   const motionPreset = useActiveMotionPreset()
 
-  // 无线连接状态（Wi-Fi / 蓝牙）
+  // 无线连接状态（Wi-Fi / 蓝牙）与岛内选连抽屉
   const [connectivity, setConnectivity] = useState<ConnectivitySnapshot>(EMPTY_CONNECTIVITY)
   const [togglingWifi, setTogglingWifi] = useState(false)
   const [togglingBt, setTogglingBt] = useState(false)
+  const [connDrawer, setConnDrawer] = useState<'wifi' | 'bluetooth' | null>(null)
+  const [wifiNetworks, setWifiNetworks] = useState<WifiNetworkItem[]>([])
+  const [wifiScanning, setWifiScanning] = useState(false)
+  const [wifiListError, setWifiListError] = useState('')
+  const [wifiBusySsid, setWifiBusySsid] = useState<string | null>(null)
+  const [wifiPasswordSsid, setWifiPasswordSsid] = useState<string | null>(null)
+  const [wifiPasswordDraft, setWifiPasswordDraft] = useState('')
+  const [wifiPasswordVisible, setWifiPasswordVisible] = useState(false)
+  const [btDevices, setBtDevices] = useState<BluetoothDeviceItem[]>([])
+  const [btScanning, setBtScanning] = useState(false)
+  const [btListError, setBtListError] = useState('')
+  const [btBusyId, setBtBusyId] = useState<string | null>(null)
 
   // 系统主音量状态
   const [masterReady, setMasterReady] = useState(false)
@@ -182,10 +204,29 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     if (!visibilitySaving) setVisibilityDrawerOpen(false)
   })
 
+  useEscapeLayer(Boolean(connDrawer), () => {
+    if (wifiPasswordSsid) {
+      setWifiPasswordSsid(null)
+      setWifiPasswordDraft('')
+      setWifiPasswordVisible(false)
+      return
+    }
+    setConnDrawer(null)
+  })
+
   useEffect(() => {
-    if (!active) setVisibilityDrawerOpen(false)
+    if (!active) {
+      setVisibilityDrawerOpen(false)
+      setConnDrawer(null)
+      setWifiPasswordSsid(null)
+      setWifiPasswordDraft('')
+      setWifiPasswordVisible(false)
+    }
   }, [active])
 
+  const wifiScanSeqRef = useRef(0)
+  const btScanSeqRef = useRef(0)
+  const wifiPasswordInputRef = useRef<HTMLInputElement | null>(null)
   const soundListRef = useRef<HTMLDivElement | null>(null)
   const busyRef = useRef(false)
   const exclusiveRef = useRef(false)
@@ -642,6 +683,200 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     }
   }
 
+  const loadWifiList = useCallback(async (rescan = true) => {
+    const seq = ++wifiScanSeqRef.current
+    setWifiScanning(true)
+    setWifiListError('')
+    try {
+      const list = await listWifiNetworks(rescan)
+      if (!disposedRef.current && seq === wifiScanSeqRef.current) {
+        setWifiNetworks(Array.isArray(list) ? list : [])
+      }
+    } catch (e) {
+      if (!disposedRef.current && seq === wifiScanSeqRef.current) {
+        setWifiListError(e instanceof Error ? e.message : String(e))
+      }
+    } finally {
+      if (!disposedRef.current && seq === wifiScanSeqRef.current) {
+        setWifiScanning(false)
+      }
+    }
+  }, [])
+
+  const loadBluetoothList = useCallback(async () => {
+    const seq = ++btScanSeqRef.current
+    setBtScanning(true)
+    setBtListError('')
+    try {
+      const list = await listBluetoothDevices()
+      if (!disposedRef.current && seq === btScanSeqRef.current) {
+        setBtDevices(Array.isArray(list) ? list : [])
+      }
+    } catch (e) {
+      if (!disposedRef.current && seq === btScanSeqRef.current) {
+        setBtListError(e instanceof Error ? e.message : String(e))
+      }
+    } finally {
+      if (!disposedRef.current && seq === btScanSeqRef.current) {
+        setBtScanning(false)
+      }
+    }
+  }, [])
+
+  function openConnDrawer(kind: 'wifi' | 'bluetooth'): void {
+    setVisibilityDrawerOpen(false)
+    setWifiListError('')
+    setBtListError('')
+    setWifiPasswordSsid(null)
+    setWifiPasswordDraft('')
+    setWifiPasswordVisible(false)
+    setConnDrawer((prev) => {
+      const next = prev === kind ? null : kind
+      if (next === 'wifi' && connectivity.wifi.enabled) {
+        void loadWifiList(true)
+      } else if (next === 'bluetooth' && connectivity.bluetooth.enabled) {
+        void loadBluetoothList()
+      }
+      return next
+    })
+  }
+
+  function closeConnDrawer(): void {
+    setConnDrawer(null)
+    setWifiPasswordSsid(null)
+    setWifiPasswordDraft('')
+    setWifiPasswordVisible(false)
+  }
+
+  async function handleEnableWifiFromDrawer(): Promise<void> {
+    if (!connectivity.wifi.available || togglingWifiRef.current) return
+    setTogglingWifi(true)
+    setWifiListError('')
+    try {
+      const next = await setWifiEnabled(true)
+      if (!disposedRef.current) {
+        connectivitySeqRef.current++
+        setConnectivity(next)
+        if (next.wifi.enabled) void loadWifiList(true)
+      }
+    } catch (e) {
+      if (!disposedRef.current) setWifiListError(e instanceof Error ? e.message : String(e))
+    } finally {
+      if (!disposedRef.current) setTogglingWifi(false)
+    }
+  }
+
+  async function handleEnableBtFromDrawer(): Promise<void> {
+    if (!connectivity.bluetooth.available || togglingBtRef.current) return
+    setTogglingBt(true)
+    setBtListError('')
+    try {
+      const next = await setBluetoothEnabled(true)
+      if (!disposedRef.current) {
+        connectivitySeqRef.current++
+        setConnectivity(next)
+        if (next.bluetooth.enabled) void loadBluetoothList()
+      }
+    } catch (e) {
+      if (!disposedRef.current) setBtListError(e instanceof Error ? e.message : String(e))
+    } finally {
+      if (!disposedRef.current) setTogglingBt(false)
+    }
+  }
+
+  async function handleWifiConnectSubmit(network: WifiNetworkItem, password?: string): Promise<void> {
+    if (wifiBusySsid) return
+    setWifiBusySsid(network.ssid)
+    setWifiListError('')
+    try {
+      const next = await connectWifiNetwork(network.ssid, {
+        password: password || undefined,
+        securityType: network.securityType
+      })
+      if (!disposedRef.current) {
+        connectivitySeqRef.current++
+        setConnectivity(next)
+        setWifiPasswordSsid(null)
+        setWifiPasswordDraft('')
+        setWifiPasswordVisible(false)
+        void loadWifiList(false)
+      }
+    } catch (e) {
+      if (!disposedRef.current) {
+        setWifiListError(e instanceof Error ? e.message : String(e))
+      }
+    } finally {
+      if (!disposedRef.current) setWifiBusySsid(null)
+    }
+  }
+
+  async function handleWifiDisconnect(ssid: string): Promise<void> {
+    if (wifiBusySsid) return
+    setWifiBusySsid(ssid)
+    setWifiListError('')
+    try {
+      const next = await disconnectWifiNetwork()
+      if (!disposedRef.current) {
+        connectivitySeqRef.current++
+        setConnectivity(next)
+        void loadWifiList(false)
+      }
+    } catch (e) {
+      if (!disposedRef.current) {
+        setWifiListError(e instanceof Error ? e.message : String(e))
+      }
+    } finally {
+      if (!disposedRef.current) setWifiBusySsid(null)
+    }
+  }
+
+  function handleWifiActionClick(network: WifiNetworkItem): void {
+    if (wifiBusySsid) return
+    if (network.connected) {
+      void handleWifiDisconnect(network.ssid)
+      return
+    }
+    if (needsWifiPasswordPrompt(network)) {
+      if (wifiPasswordSsid === network.ssid) {
+        setWifiPasswordSsid(null)
+        setWifiPasswordDraft('')
+        setWifiPasswordVisible(false)
+      } else {
+        setWifiListError('')
+        setWifiPasswordSsid(network.ssid)
+        setWifiPasswordDraft('')
+        setWifiPasswordVisible(false)
+        requestAnimationFrame(() => wifiPasswordInputRef.current?.focus())
+      }
+      return
+    }
+    setWifiPasswordSsid(null)
+    setWifiPasswordDraft('')
+    void handleWifiConnectSubmit(network)
+  }
+
+  async function handleBtActionClick(device: BluetoothDeviceItem): Promise<void> {
+    if (btBusyId) return
+    setBtBusyId(device.id)
+    setBtListError('')
+    try {
+      const next = device.connected
+        ? await disconnectBluetoothDevice(device.id)
+        : await connectBluetoothDevice(device.id)
+      if (!disposedRef.current) {
+        connectivitySeqRef.current++
+        setConnectivity(next)
+        void loadBluetoothList()
+      }
+    } catch (e) {
+      if (!disposedRef.current) {
+        setBtListError(e instanceof Error ? e.message : String(e))
+      }
+    } finally {
+      if (!disposedRef.current) setBtBusyId(null)
+    }
+  }
+
   async function handleOpenConnectivitySettings(kind: ConnectivitySettingsKind): Promise<void> {
     try {
       await openConnectivitySettings(kind)
@@ -912,6 +1147,268 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         </div>
       </GsapPresence>
 
+      {/* 岛内 Wi-Fi / 蓝牙选择与直连抽屉浮层 */}
+      <GsapPresence
+        show={connDrawer !== null}
+        className="absolute inset-0 z-20"
+        style={{ transformOrigin: 'top center' }}
+        initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.985 }}
+        transition={reducedMotion ? INSTANT_TRANSITION : { duration: 0.17, ease: 'power3.out' }}
+      >
+        <div
+          data-island-keep-open="true"
+          className="conn-drawer lg-glass-panel flex h-full w-full flex-col overflow-hidden rounded-card px-3 py-2.5"
+          role="region"
+          aria-label={connDrawer === 'wifi' ? 'Wi-Fi 网络选择' : '蓝牙设备选择'}
+        >
+          <div className="conn-drawer-head flex-none flex items-center justify-between gap-2 pb-2 border-b border-line">
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+              <Icon name={connDrawer === 'wifi' ? 'wifi' : 'bluetooth'} size={13} />
+              <span>{connDrawer === 'wifi' ? 'Wi-Fi' : '蓝牙'}</span>
+            </span>
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                className={`mixer-icon-btn w-6 h-6 rounded-[7px] inline-flex items-center justify-center${
+                  (connDrawer === 'wifi' ? wifiScanning : btScanning) ? ' is-scanning' : ''
+                }`}
+                disabled={
+                  connDrawer === 'wifi'
+                    ? wifiScanning || !connectivity.wifi.enabled || Boolean(wifiBusySsid)
+                    : btScanning || !connectivity.bluetooth.enabled || Boolean(btBusyId)
+                }
+                aria-label={connDrawer === 'wifi' ? '刷新 Wi-Fi 列表' : '刷新蓝牙设备列表'}
+                onClick={() => {
+                  if (connDrawer === 'wifi') void loadWifiList(true)
+                  else void loadBluetoothList()
+                }}
+              >
+                <Icon name="refresh" size={12} />
+              </button>
+              <button
+                type="button"
+                className="mixer-icon-btn w-6 h-6 rounded-[7px] inline-flex items-center justify-center"
+                aria-label="关闭"
+                onClick={closeConnDrawer}
+              >
+                <Icon name="close" size={13} />
+              </button>
+            </div>
+          </div>
+
+          {(connDrawer === 'wifi' ? wifiListError : btListError) && (
+            <p className="conn-drawer-error flex-none m-0 mt-1.5 px-2 py-1 rounded-chip bg-danger-weak text-danger text-[11px] leading-snug" role="alert">
+              {connDrawer === 'wifi' ? wifiListError : btListError}
+            </p>
+          )}
+
+          {connDrawer === 'wifi' ? (
+            !connectivity.wifi.enabled ? (
+              <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center">
+                <Icon name="wifi-off" size={20} className="text-ink-3" />
+                <span className="text-xs text-ink-2">
+                  {connectivity.wifi.available ? 'Wi-Fi 已关闭' : connectivity.wifi.statusText}
+                </span>
+                {connectivity.wifi.available && (
+                  <button
+                    type="button"
+                    className="conn-action-btn is-primary h-7 px-3 rounded-chip text-xs font-semibold"
+                    disabled={togglingWifi}
+                    onClick={() => void handleEnableWifiFromDrawer()}
+                  >
+                    {togglingWifi ? '开启中…' : '开启 Wi-Fi'}
+                  </button>
+                )}
+              </div>
+            ) : wifiScanning && !wifiNetworks.length ? (
+              <div className="flex-1 min-h-0 flex items-center justify-center text-xs text-ink-2" role="status">
+                扫描中…
+              </div>
+            ) : !wifiNetworks.length ? (
+              <div className="flex-1 min-h-0 flex items-center justify-center text-xs text-ink-2" role="status">
+                暂无可用网络
+              </div>
+            ) : (
+              <ul className="conn-drawer-list scroll-y flex-1 min-h-0 m-0 mt-1.5 p-0 pr-0.5 list-none overflow-y-auto overflow-x-hidden flex flex-col gap-1">
+                {wifiNetworks.map((net) => {
+                  const isBusy = wifiBusySsid === net.ssid
+                  const isExpandedPwd = wifiPasswordSsid === net.ssid
+                  const sigLevel = resolveWifiSignalLevel({
+                    available: true,
+                    enabled: true,
+                    connected: net.connected,
+                    signalQuality: net.signalQuality
+                  })
+                  return (
+                    <li
+                      key={net.ssid}
+                      className={`conn-list-row flex flex-col rounded-tile px-2 py-1.5${
+                        net.connected ? ' is-connected' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="flex-none text-ink-2 inline-flex items-center justify-center w-4 h-4">
+                          <WifiSignalGlyph available enabled level={sigLevel} />
+                        </span>
+                        <span className="flex-1 min-w-0 flex items-center gap-1.5">
+                          <span className="truncate text-[12px] font-medium text-ink" title={net.ssid}>
+                            {net.ssid}
+                          </span>
+                          {net.connected && (
+                            <span
+                              className="flex-none w-1.5 h-1.5 rounded-full bg-success"
+                              aria-label="已连接"
+                            />
+                          )}
+                          {net.secured && (
+                            <Icon name="lock" size={11} className="flex-none text-ink-3" />
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          className={`conn-action-btn flex-none h-6 px-2.5 rounded-chip text-[11px] font-medium whitespace-nowrap${
+                            net.connected ? ' is-ghost' : ' is-subtle'
+                          }`}
+                          disabled={Boolean(wifiBusySsid)}
+                          onClick={() => handleWifiActionClick(net)}
+                        >
+                          {isBusy
+                            ? net.connected
+                              ? '断开中…'
+                              : '连接中…'
+                            : net.connected
+                              ? '断开'
+                              : '连接'}
+                        </button>
+                      </div>
+
+                      {isExpandedPwd && (
+                        <form
+                          className="conn-pwd-row flex items-center gap-1.5 mt-1.5 pt-1.5 border-t border-line"
+                          onSubmit={(e) => {
+                            e.preventDefault()
+                            if (wifiPasswordDraft) {
+                              void handleWifiConnectSubmit(net, wifiPasswordDraft)
+                            }
+                          }}
+                        >
+                          <div className="relative flex-1 min-w-0 flex items-center">
+                            <input
+                              ref={wifiPasswordInputRef}
+                              type={wifiPasswordVisible ? 'text' : 'password'}
+                              value={wifiPasswordDraft}
+                              onChange={(e) => setWifiPasswordDraft(e.target.value)}
+                              className="lg-glass-input w-full h-6 pl-2 pr-7 rounded-chip text-xs text-ink placeholder:text-ink-3"
+                              placeholder="输入密码"
+                              aria-label={`${net.ssid} 密码`}
+                              autoComplete="off"
+                              spellCheck={false}
+                              disabled={isBusy}
+                            />
+                            <button
+                              type="button"
+                              className="absolute right-0.5 w-5 h-5 inline-flex items-center justify-center rounded-chip border-0 bg-transparent text-ink-3 hover:text-ink cursor-pointer"
+                              aria-label={wifiPasswordVisible ? '隐藏密码' : '显示密码'}
+                              onClick={() => setWifiPasswordVisible((v) => !v)}
+                            >
+                              <Icon name={wifiPasswordVisible ? 'eye-off' : 'eye'} size={12} />
+                            </button>
+                          </div>
+                          <button
+                            type="submit"
+                            className="conn-action-btn is-primary flex-none h-6 px-2.5 rounded-chip text-[11px] font-semibold"
+                            disabled={isBusy || wifiPasswordDraft.length < 8}
+                          >
+                            {isBusy ? '连接中…' : '连接'}
+                          </button>
+                        </form>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )
+          ) : !connectivity.bluetooth.enabled ? (
+            <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center">
+              <Icon name="bluetooth-off" size={20} className="text-ink-3" />
+              <span className="text-xs text-ink-2">
+                {connectivity.bluetooth.available ? '蓝牙已关闭' : connectivity.bluetooth.statusText}
+              </span>
+              {connectivity.bluetooth.available && (
+                <button
+                  type="button"
+                  className="conn-action-btn is-primary h-7 px-3 rounded-chip text-xs font-semibold"
+                  disabled={togglingBt}
+                  onClick={() => void handleEnableBtFromDrawer()}
+                >
+                  {togglingBt ? '开启中…' : '开启蓝牙'}
+                </button>
+              )}
+            </div>
+          ) : btScanning && !btDevices.length ? (
+            <div className="flex-1 min-h-0 flex items-center justify-center text-xs text-ink-2" role="status">
+              读取中…
+            </div>
+          ) : !btDevices.length ? (
+            <div className="flex-1 min-h-0 flex items-center justify-center text-xs text-ink-2" role="status">
+              暂无已配对设备
+            </div>
+          ) : (
+            <ul className="conn-drawer-list scroll-y flex-1 min-h-0 m-0 mt-1.5 p-0 pr-0.5 list-none overflow-y-auto overflow-x-hidden flex flex-col gap-1">
+              {btDevices.map((dev) => {
+                const isBusy = btBusyId === dev.id
+                return (
+                  <li
+                    key={dev.id}
+                    className={`conn-list-row flex items-center gap-2 rounded-tile px-2 py-1.5${
+                      dev.connected ? ' is-connected' : ''
+                    }`}
+                  >
+                    <span className="flex-none text-ink-2 inline-flex items-center justify-center w-4 h-4">
+                      <Icon name={resolveBluetoothCategoryIcon(dev.category)} size={13} />
+                    </span>
+                    <span className="flex-1 min-w-0 flex items-center gap-1.5">
+                      <span className="truncate text-[12px] font-medium text-ink" title={dev.name}>
+                        {dev.name}
+                      </span>
+                      {dev.connected && (
+                        <span
+                          className="flex-none w-1.5 h-1.5 rounded-full bg-success"
+                          aria-label="已连接"
+                        />
+                      )}
+                      {typeof dev.battery === 'number' && (
+                        <span className="flex-none font-mono text-[10px] text-ink-3 tabular-nums">
+                          {dev.battery}%
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className={`conn-action-btn flex-none h-6 px-2.5 rounded-chip text-[11px] font-medium whitespace-nowrap${
+                        dev.connected ? ' is-ghost' : ' is-subtle'
+                      }`}
+                      disabled={Boolean(btBusyId)}
+                      onClick={() => void handleBtActionClick(dev)}
+                    >
+                      {isBusy
+                        ? dev.connected
+                          ? '断开中…'
+                          : '连接中…'
+                        : dev.connected
+                          ? '断开'
+                          : '连接'}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </GsapPresence>
+
       {/* 第一段：无线连接快捷双磁贴（Wi-Fi / 蓝牙） */}
       <div
         className="conn-tiles grid grid-cols-2 gap-1.5 shrink-0 h-[54px] mb-1.5"
@@ -958,10 +1455,11 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           <button
             type="button"
             className="conn-tile-settings flex-none w-[26px] h-full inline-flex items-center justify-center"
-            aria-label="打开系统 Wi-Fi 设置"
+            aria-label="展开 Wi-Fi 网络列表"
+            aria-expanded={connDrawer === 'wifi'}
             onClick={(e) => {
               e.stopPropagation()
-              void handleOpenConnectivitySettings('wifi')
+              openConnDrawer('wifi')
             }}
           >
             <Icon name="chevron-right" size={13} />
@@ -1004,10 +1502,11 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           <button
             type="button"
             className="conn-tile-settings flex-none w-[26px] h-full inline-flex items-center justify-center"
-            aria-label="打开系统蓝牙设置"
+            aria-label="展开蓝牙设备列表"
+            aria-expanded={connDrawer === 'bluetooth'}
             onClick={(e) => {
               e.stopPropagation()
-              void handleOpenConnectivitySettings('bluetooth')
+              openConnDrawer('bluetooth')
             }}
           >
             <Icon name="chevron-right" size={13} />
@@ -1051,7 +1550,10 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             }`}
             aria-label="管理调音台显示项"
             aria-expanded={visibilityDrawerOpen}
-            onClick={() => setVisibilityDrawerOpen((v) => !v)}
+            onClick={() => {
+              closeConnDrawer()
+              setVisibilityDrawerOpen((v) => !v)
+            }}
           >
             <Icon name="sliders" size={13} />
             {visibilitySummary.totalHiddenCount > 0 && (

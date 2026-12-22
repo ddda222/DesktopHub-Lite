@@ -1,10 +1,93 @@
 /* audio 模块精简补充样式（布局/配色/间距已迁入 AudioMixer.tsx Tailwind 类） */
 /* 显示项抽屉浮层：覆盖会话区，不挤压下方布局 */
-.audio-mixer .visibility-drawer {
+.audio-mixer .visibility-drawer,
+.audio-mixer .conn-drawer {
   background: var(--pop-bg);
   border: 1px solid var(--line);
   box-shadow: var(--pop-shadow);
   scrollbar-gutter: stable;
+}
+
+.audio-mixer .conn-drawer-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.audio-mixer .conn-drawer-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 36%, transparent);
+}
+
+.audio-mixer .conn-list-row {
+  background: var(--glass-surface-bg);
+  border: 1px solid var(--line);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.audio-mixer .conn-list-row:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.audio-mixer .conn-list-row.is-connected {
+  background: color-mix(in srgb, var(--text) 8%, var(--glass-surface-bg));
+  border-color: var(--line-strong);
+}
+
+.audio-mixer .conn-action-btn {
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
+}
+
+.audio-mixer .conn-action-btn.is-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.audio-mixer .conn-action-btn.is-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.audio-mixer .conn-action-btn.is-subtle {
+  background: var(--fill-2);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.audio-mixer .conn-action-btn.is-subtle:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.audio-mixer .conn-action-btn.is-ghost {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--text-2);
+}
+
+.audio-mixer .conn-action-btn.is-ghost:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.audio-mixer .conn-action-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.audio-mixer .conn-action-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+@keyframes conn-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.audio-mixer .mixer-icon-btn.is-scanning svg {
+  animation: conn-refresh-spin 0.9s linear infinite;
 }
 
 /* 声音列表顶部/底部渐隐滚动遮罩 */
@@ -170,9 +253,14 @@
   .audio-mixer .conn-tile-main,
   .audio-mixer .conn-tile-badge,
   .audio-mixer .conn-tile-settings,
+  .audio-mixer .conn-list-row,
+  .audio-mixer .conn-action-btn,
   .audio-mixer .mixer-icon-btn,
   .audio-mixer .master-mute-btn {
     transition: none;
+  }
+  .audio-mixer .mixer-icon-btn.is-scanning svg {
+    animation: none;
   }
 }
 
@@ -180,7 +268,12 @@
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-main,
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-badge,
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-settings,
+:root[data-reduced-motion='1'] .audio-mixer .conn-list-row,
+:root[data-reduced-motion='1'] .audio-mixer .conn-action-btn,
 :root[data-reduced-motion='1'] .audio-mixer .mixer-icon-btn,
 :root[data-reduced-motion='1'] .audio-mixer .master-mute-btn {
   transition: none;
+}
+:root[data-reduced-motion='1'] .audio-mixer .mixer-icon-btn.is-scanning svg {
+  animation: none;
 }
