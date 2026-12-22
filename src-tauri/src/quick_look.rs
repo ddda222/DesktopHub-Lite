@@ -232,7 +232,14 @@ async fn open_quick_look_internal(
             let _ = existing.unminimize();
             let _ = existing.show();
             let _ = existing.set_focus();
-            let _ = app.emit_to(default_label, QUICK_LOOK_SELECT_EVENT, clean_id);
+            let _ = app.emit_to(
+                default_label,
+                QUICK_LOOK_SELECT_EVENT,
+                serde_json::json!({
+                    "source": source.as_str(),
+                    "targetId": clean_id,
+                }),
+            );
             return Ok(label);
         }
     }
@@ -424,6 +431,46 @@ mod tests {
             quick_look_url_with_source(QuickLookSource::Desktop, "note.md"),
             "index.html?ql_source=desktop&ql_target=note.md"
         );
+    }
+
+    #[test]
+    fn desktop_quick_look_source_marks_items_and_isolates_from_shelf() {
+        let state = QuickLookState::default();
+        let desktop_path = r"C:\Users\Demo\Desktop\desktophub_lite.html";
+        state
+            .set_entry_for(
+                QUICK_LOOK_DESKTOP_LABEL,
+                QuickLookSource::Desktop,
+                desktop_path.into(),
+            )
+            .unwrap();
+        state
+            .set_entry_for(QUICK_LOOK_LABEL, QuickLookSource::Shelf, "shelf-id-1".into())
+            .unwrap();
+
+        assert_eq!(state.source_for(QUICK_LOOK_DESKTOP_LABEL), QuickLookSource::Desktop);
+        assert_eq!(
+            state.target_for(QUICK_LOOK_DESKTOP_LABEL).as_deref(),
+            Some(desktop_path)
+        );
+        assert_eq!(state.source_for(QUICK_LOOK_LABEL), QuickLookSource::Shelf);
+        assert_eq!(state.target_for(QUICK_LOOK_LABEL).as_deref(), Some("shelf-id-1"));
+
+        let converted = crate::desktop_files::desktop_items_to_shelf_items(vec![
+            crate::desktop_files::DesktopFileItem {
+                name: "desktophub_lite.html".into(),
+                path: desktop_path.into(),
+                ext: "html".into(),
+                size: 128,
+                modified_ms: 1,
+                is_dir: false,
+                preview_kind: "text".into(),
+            },
+        ]);
+        let serialized = serde_json::to_value(&converted).unwrap();
+        assert_eq!(serialized[0]["source"], "desktop");
+        assert_eq!(serialized[0]["id"], desktop_path);
+        assert_eq!(serialized[0]["path"], desktop_path);
     }
 
     #[test]

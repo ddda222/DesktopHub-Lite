@@ -318,6 +318,7 @@ pub(crate) fn desktop_items_to_shelf_items(items: Vec<DesktopFileItem>) -> Vec<c
             name: item.name,
             is_dir: false,
             available: true,
+            source: Some("desktop".into()),
         })
         .collect()
 }
@@ -626,6 +627,7 @@ mod tests {
         assert_eq!(shelf_items.len(), 1);
         assert_eq!(shelf_items[0].name, "note.md");
         assert!(!shelf_items[0].is_dir);
+        assert_eq!(shelf_items[0].source.as_deref(), Some("desktop"));
 
         let _ = fs::remove_dir_all(&dir);
     }
