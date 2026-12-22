@@ -397,6 +397,10 @@ pub async fn open_pin_image(
         .unwrap_or_else(|e| e.into_inner())
         .insert(label.clone(), payload);
 
+    if let Err(error) = crate::windows::ensure_not_main_thread_for_webview_build(&label) {
+        forget(&app, &label);
+        return Err(error);
+    }
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title("贴图 · DesktopHub Lite")
         .decorations(false)

@@ -45,6 +45,10 @@ pub async fn open_image_preview(app: AppHandle, source: String, id: String) -> R
     let label = format!("image-preview-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     app.state::<Previews>().0.lock().unwrap_or_else(|e| e.into_inner()).insert(label.clone(), preview);
     // 采用无边框透明自绘窗口，消除系统原生标题栏与前端自定义顶栏叠加导致的双标题栏及外框灰边。
+    if let Err(error) = crate::windows::ensure_not_main_thread_for_webview_build(&label) {
+        forget(&app, &label);
+        return Err(error);
+    }
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title("图片预览 · DesktopHub Lite")
         .decorations(false)

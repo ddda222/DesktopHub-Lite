@@ -191,3 +191,188 @@ test('零 Vue 运行时、Mock、实验组件与 TODO 残留', () => {
   }
   assert.deepEqual(issues, [], `发现残留问题:\n${issues.join('\n')}`)
 })
+
+function extractRustFunctionBody(source, fnHeaderRe) {
+  const match = fnHeaderRe.exec(source)
+  if (!match) return null
+  const braceStart = source.indexOf('{', match.index)
+  if (braceStart < 0) return null
+  let depth = 0
+  for (let i = braceStart; i < source.length; i++) {
+    const ch = source[i]
+    if (ch === '{') depth++
+    else if (ch === '}') {
+      depth--
+      if (depth === 0) {
+        return {
+          header: match[0],
+          body: source.slice(braceStart, i + 1)
+        }
+      }
+    }
+  }
+  return null
+}
+
+function stripRustLineComments(text) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*\/\/.*$/, '').replace(/\s+\/\/.*$/, ''))
+    .join('\n')
+}
+
+test('Tauri 窗口构建与事件回调严禁主线程同步建窗及后台持锁广播防死锁守卫', () => {
+  const rustFiles = walk(rustSrcDir, ['.rs'])
+
+  // 1. 校验所有涉及动态建窗的 #[tauri::command] 必须是 async fn
+  const syncWindowCmds = []
+  const cmdRe = /#\[tauri::command(?:\([^\)]*\))?\]\s*(?:\r?\n\s*\/\/.*)*\r?\n\s*(?:pub(?:\([^)]*\))?\s+)?(async\s+)?fn\s+([a-zA-Z0-9_]+)\s*\(/g
+  for (const file of rustFiles) {
+    const raw = fs.readFileSync(file, 'utf8')
+    let m
+    while ((m = cmdRe.exec(raw)) !== null) {
+      const isAsync = Boolean(m[1])
+      const cmdName = m[2]
+      const braceStart = raw.indexOf('{', m.index)
+      if (braceStart < 0) continue
+      let depth = 0
+      let end = braceStart
+      for (let i = braceStart; i < raw.length; i++) {
+        if (raw[i] === '{') depth++
+        else if (raw[i] === '}') {
+          depth--
+          if (depth === 0) {
+            end = i + 1
+            break
+          }
+        }
+      }
+      const codeBody = stripRustLineComments(raw.slice(braceStart, end))
+      const buildsWindow =
+        /WebviewWindowBuilder::new\s*\(/.test(codeBody) ||
+        /\bensure_(?:settings|pop|translation)\s*\(/.test(codeBody)
+      if (buildsWindow && !isAsync) {
+        syncWindowCmds.push(`${path.relative(root, file)}::${cmdName}`)
+      }
+    }
+  }
+  assert.deepEqual(
+    syncWindowCmds,
+    [],
+    `禁止在同步 #[tauri::command] 中创建 WebView2 窗口（会导致 Windows 主线程死锁）: ${syncWindowCmds.join(', ')}`
+  )
+
+  const libRaw = fs.readFileSync(path.join(rustSrcDir, 'lib.rs'), 'utf8')
+  assert.match(
+    libRaw,
+    /#\[tauri::command\]\s*\r?\n\s*async\s+fn\s+open_settings\s*\(/,
+    'open_settings 必须是 async fn'
+  )
+  assert.match(
+    libRaw,
+    /#\[tauri::command\]\s*\r?\n\s*async\s+fn\s+open_translation_window\s*\(/,
+    'open_translation_window 必须是 async fn'
+  )
+
+  // 2. 校验 lib.rs 主线程入口（show_window / 托盘菜单 / setup）不得同步调用 open_settings(
+  const showWindowFn = extractRustFunctionBody(libRaw, /pub\(crate\)\s+fn\s+show_window\s*\(/)
+  assert.ok(showWindowFn, '应找到 show_window 定义')
+  assert.ok(!/\bopen_settings\s*\(/.test(stripRustLineComments(showWindowFn.body)), 'show_window 不得同步调用 open_settings')
+  assert.ok(showWindowFn.body.includes('spawn_open_settings('), 'show_window 应走 spawn_open_settings')
+
+  const buildTrayFn = extractRustFunctionBody(libRaw, /fn\s+build_tray\s*\(/)
+  assert.ok(buildTrayFn, '应找到 build_tray 定义')
+  assert.ok(!/\bopen_settings\s*\(/.test(stripRustLineComments(buildTrayFn.body)), '托盘菜单回调不得同步调用 open_settings')
+  assert.ok(buildTrayFn.body.includes('spawn_open_settings('), '托盘菜单应走 spawn_open_settings')
+
+  const runFn = extractRustFunctionBody(libRaw, /pub\s+fn\s+run\s*\(/)
+  assert.ok(runFn, '应找到 run() 定义')
+  assert.ok(!/\bopen_settings\s*\(/.test(stripRustLineComments(runFn.body)), 'setup/run 不得同步调用 open_settings')
+  assert.ok(runFn.body.includes('spawn_open_settings('), 'setup 兜底应走 spawn_open_settings')
+  assert.ok(runFn.body.includes('windows::register_main_thread_id('), 'setup 必须登记主线程 ID 启用防呆守卫')
+
+  // 3. 校验全部 WebviewWindowBuilder::new 建窗文件均接入主线程防呆守卫
+  const guardedBuilderFiles = [
+    'windows.rs',
+    'image_preview.rs',
+    'pin_image.rs',
+    'quick_look.rs',
+    'sticky_notes.rs',
+    'ocr.rs'
+  ]
+  for (const rel of guardedBuilderFiles) {
+    const content = fs.readFileSync(path.join(rustSrcDir, rel), 'utf8')
+    const builderCount = (stripRustLineComments(content).match(/WebviewWindowBuilder::new\s*\(/g) || []).length
+    const guardCount = (stripRustLineComments(content).match(/ensure_not_main_thread_for_webview_build\s*\(/g) || []).length
+    assert.ok(
+      builderCount > 0 && guardCount >= builderCount,
+      `${rel} 建窗点（${builderCount}）与主线程防呆守卫（${guardCount}）数量不匹配`
+    )
+  }
+
+  // 4. 校验关键后台/阻塞函数不在持 configuration_gate 或 PRIVACY_STATE 锁内跨 window_getter!/broadcast
+  const assertNoBroadcastInsideGate = (fileRel, fnRe, label) => {
+    const content = fs.readFileSync(path.join(rustSrcDir, fileRel), 'utf8')
+    const fn = extractRustFunctionBody(content, fnRe)
+    assert.ok(fn, `应找到 ${label}`)
+    const clean = stripRustLineComments(fn.body)
+    const gateIdx = clean.indexOf('configuration_gate.lock()')
+    assert.ok(gateIdx >= 0, `${label} 应使用 configuration_gate.lock()`)
+    const afterGate = clean.slice(gateIdx)
+    const explicitDrop = afterGate.indexOf('drop(_gate)')
+    // 若通过独立代码块包裹 `_gate`，以对应右括号结束为释放边界
+    let scopeEnd = explicitDrop
+    if (scopeEnd < 0) {
+      const prefix = clean.slice(0, gateIdx)
+      const openBlock = prefix.lastIndexOf('{')
+      if (openBlock >= 0) {
+        let depth = 0
+        for (let i = openBlock; i < clean.length; i++) {
+          if (clean[i] === '{') depth++
+          else if (clean[i] === '}') {
+            depth--
+            if (depth === 0) {
+              scopeEnd = i - gateIdx
+              break
+            }
+          }
+        }
+      }
+    }
+    assert.ok(scopeEnd > 0, `${label} 必须显式限定或 drop(_gate) 释放配置锁`)
+    const heldSlice = afterGate.slice(0, scopeEnd)
+    assert.ok(
+      !/\bbroadcast_(?:apps|ui)\s*\(/.test(heldSlice),
+      `${label} 不得在持有 configuration_gate 期间调用 broadcast_apps/broadcast_ui`
+    )
+  }
+
+  assertNoBroadcastInsideGate('lib.rs', /fn\s+audit_applications_sync\s*\(/, 'audit_applications_sync')
+  assertNoBroadcastInsideGate('lib.rs', /fn\s+import_application_targets\s*\(/, 'import_application_targets')
+  assertNoBroadcastInsideGate('config_transfer.rs', /pub\s+async\s+fn\s+apply_configuration_import\s*\(/, 'apply_configuration_import')
+
+  const privacyRaw = fs.readFileSync(path.join(rustSrcDir, 'capture_privacy.rs'), 'utf8')
+  const syncNewFn = extractRustFunctionBody(privacyRaw, /pub\s+fn\s+sync_new_window\s*\(/)
+  assert.ok(syncNewFn, '应找到 sync_new_window')
+  const syncNewClean = stripRustLineComments(syncNewFn.body)
+  const syncLockIdx = syncNewClean.indexOf('PRIVACY_STATE.lock()')
+  assert.ok(syncLockIdx >= 0, 'sync_new_window 应读取 PRIVACY_STATE')
+  assert.ok(
+    !/\.hwnd\s*\(/.test(syncNewClean.slice(syncLockIdx)) &&
+      !syncNewClean.slice(syncLockIdx).includes('extract_window_hwnd_raw(') &&
+      !syncNewClean.slice(syncLockIdx).includes('apply_to_window('),
+    'sync_new_window 不得在持有 PRIVACY_STATE 锁期间读取 window.hwnd()'
+  )
+
+  const applyGuardFn = extractRustFunctionBody(privacyRaw, /pub\s+fn\s+apply_with_guard\s*</)
+  assert.ok(applyGuardFn, '应找到 apply_with_guard')
+  const applyGuardClean = stripRustLineComments(applyGuardFn.body)
+  const innerCallIdx = applyGuardClean.indexOf('apply_with_guard_inner(')
+  assert.ok(innerCallIdx >= 0, 'apply_with_guard 应调用 apply_with_guard_inner')
+  assert.ok(
+    applyGuardClean.slice(0, innerCallIdx).includes('collect_window_hwnds(') &&
+      !applyGuardClean.slice(innerCallIdx).includes('apply_capture_affinity_all_windows(') &&
+      !/\.hwnd\s*\(/.test(applyGuardClean.slice(innerCallIdx)),
+    'apply_with_guard 必须在加锁前预采集 HWND，锁内不得调用 window.hwnd()'
+  )
+})

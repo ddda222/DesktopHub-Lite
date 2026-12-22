@@ -89,28 +89,41 @@ pub fn select_capture_affinity_flag(hidden: bool) -> u32 {
     }
 }
 
-/// 将屏幕共享隐藏状态应用到指定窗口，返回是否实际变更了原状态。
-fn apply_to_window_tracking(window: &tauri::WebviewWindow, hidden: bool) -> Result<bool, String> {
+/// 在锁外预先抽取原生 HWND 原始句柄（避免持 `PRIVACY_STATE` 锁跨 `window_getter!` 等待主线程导致 AB-BA 死锁）。
+fn extract_window_hwnd_raw(window: &tauri::WebviewWindow) -> Result<isize, String> {
+    #[cfg(windows)]
+    {
+        let native = window
+            .hwnd()
+            .map_err(|error| format!("无法读取窗口句柄（{}）：{error}", window.label()))?;
+        Ok(native.0 as isize)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Ok(0)
+    }
+}
+
+/// 仅通过纯 Win32 API 读取/修改窗口捕获亲和度（不触碰 Tauri 主线程消息泵，可安全在锁内调用）。
+fn apply_to_hwnd_tracking(label: &str, hwnd_raw: isize, hidden: bool) -> Result<bool, String> {
     #[cfg(windows)]
     {
         use ::windows::Win32::Foundation::HWND;
         use ::windows::Win32::UI::WindowsAndMessaging::{
             GetWindowDisplayAffinity, SetWindowDisplayAffinity, WINDOW_DISPLAY_AFFINITY,
         };
-        let native = window
-            .hwnd()
-            .map_err(|error| format!("无法读取窗口句柄（{}）：{error}", window.label()))?;
-        let hwnd = HWND(native.0);
+        let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
         let target = WINDOW_DISPLAY_AFFINITY(select_capture_affinity_flag(hidden));
         unsafe {
             let mut previous = 0u32;
             GetWindowDisplayAffinity(hwnd, &mut previous)
-                .map_err(|error| format!("无法读取屏幕共享隐藏状态（{}）：{error}", window.label()))?;
+                .map_err(|error| format!("无法读取屏幕共享隐藏状态（{label}）：{error}"))?;
             if previous == target.0 {
                 return Ok(false);
             }
             SetWindowDisplayAffinity(hwnd, target)
-                .map_err(|error| format!("无法修改屏幕共享隐藏状态（{}）：{error}", window.label()))?;
+                .map_err(|error| format!("无法修改屏幕共享隐藏状态（{label}）：{error}"))?;
             let mut actual = 0u32;
             if GetWindowDisplayAffinity(hwnd, &mut actual).is_err() || actual != target.0 {
                 // 不把系统未接受的设置当作成功；回滚该窗口原值并返回错误。
@@ -122,48 +135,78 @@ fn apply_to_window_tracking(window: &tauri::WebviewWindow, hidden: bool) -> Resu
     }
     #[cfg(not(windows))]
     {
-        let _ = (window, hidden);
+        let _ = (label, hwnd_raw, hidden);
         Ok(false)
     }
 }
 
+/// 将屏幕共享隐藏状态应用到指定窗口，返回是否实际变更了原状态。
+fn apply_to_window_tracking(window: &tauri::WebviewWindow, hidden: bool) -> Result<bool, String> {
+    let hwnd_raw = extract_window_hwnd_raw(window)?;
+    apply_to_hwnd_tracking(window.label(), hwnd_raw, hidden)
+}
+
 /// 读取当前亲和度并在不一致时设置且回读验证，失败时回滚原值并返回中文错误。
+#[allow(dead_code)]
 pub fn apply_to_window(window: &tauri::WebviewWindow, hidden: bool) -> Result<(), String> {
     apply_to_window_tracking(window, hidden).map(|_| ())
 }
 
-/// 遍历当前所有已创建的 Tauri 窗口统一同步捕获亲和度。
-/// 当关闭全局隐身时，仍保留已单独开启单窗会议隐身的独立窗口保护状态。
-pub fn apply_capture_affinity_all_windows(app: &AppHandle, hidden: bool) -> Result<(), String> {
+type WindowHwndTarget = (String, Result<isize, String>);
+
+/// 在 `PRIVACY_STATE` 锁外预先采集主窗与全部子窗的原生 HWND 句柄。
+fn collect_window_hwnds(app: &AppHandle) -> Result<((String, isize), Vec<WindowHwndTarget>), String> {
     let bar = app
         .get_webview_window(windows::BAR)
         .ok_or_else(|| "找不到灵动岛窗口".to_string())?;
+    let bar_hwnd = (windows::BAR.to_string(), extract_window_hwnd_raw(&bar)?);
+    let mut others = Vec::new();
+    for (label, window) in app.webview_windows() {
+        if label == windows::BAR {
+            continue;
+        }
+        let hwnd = extract_window_hwnd_raw(&window);
+        others.push((label, hwnd));
+    }
+    Ok((bar_hwnd, others))
+}
 
+/// 对预采集的 HWND 列表批量应用捕获亲和度（纯 Win32 调用，绝不等待主线程 `rx.recv()`）。
+fn apply_capture_affinity_to_hwnds(
+    bar: &(String, isize),
+    others: &[WindowHwndTarget],
+    hidden: bool,
+) -> Result<(), String> {
     let per_window_hidden: HashSet<String> = window_hidden_set()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
 
-    let mut changed: Vec<(tauri::WebviewWindow, bool)> = Vec::new();
+    let mut changed: Vec<(&str, isize, bool)> = Vec::new();
     let bar_target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(windows::BAR));
     // 主窗口失败直接返回 Err，保持现有 hold_on_error 保护语义。
-    if apply_to_window_tracking(&bar, bar_target)? {
-        changed.push((bar, !bar_target));
+    if apply_to_hwnd_tracking(&bar.0, bar.1, bar_target)? {
+        changed.push((&bar.0, bar.1, !bar_target));
     }
 
-    for (label, window) in app.webview_windows() {
-        if label == windows::BAR {
-            continue;
-        }
-        let target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(&label));
-        match apply_to_window_tracking(&window, target) {
-            Ok(true) => changed.push((window, !target)),
+    for (label, hwnd_res) in others {
+        let target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(label));
+        let step_result = match hwnd_res {
+            Ok(hwnd_raw) => apply_to_hwnd_tracking(label, *hwnd_raw, target),
+            Err(err) => Err(err.clone()),
+        };
+        match step_result {
+            Ok(true) => {
+                if let Ok(hwnd_raw) = hwnd_res {
+                    changed.push((label.as_str(), *hwnd_raw, !target));
+                }
+            }
             Ok(false) => {}
             Err(error) => {
                 if hidden {
                     // 开启会议隐身时，任意子窗或弹层被系统拒绝均回滚本次已改动窗口并报错。
-                    for (prev, restore_to) in changed.into_iter().rev() {
-                        let _ = apply_to_window(&prev, restore_to);
+                    for (prev_label, prev_hwnd, restore_to) in changed.into_iter().rev() {
+                        let _ = apply_to_hwnd_tracking(prev_label, prev_hwnd, restore_to);
                     }
                     return Err(error);
                 }
@@ -172,6 +215,14 @@ pub fn apply_capture_affinity_all_windows(app: &AppHandle, hidden: bool) -> Resu
         }
     }
     Ok(())
+}
+
+/// 遍历当前所有已创建的 Tauri 窗口统一同步捕获亲和度。
+/// 当关闭全局隐身时，仍保留已单独开启单窗会议隐身的独立窗口保护状态。
+#[allow(dead_code)]
+pub fn apply_capture_affinity_all_windows(app: &AppHandle, hidden: bool) -> Result<(), String> {
+    let (bar_hwnd, other_hwnds) = collect_window_hwnds(app)?;
+    apply_capture_affinity_to_hwnds(&bar_hwnd, &other_hwnds, hidden)
 }
 
 /// 在全局隐身互斥锁保护下，串行完成权威隐身状态更新、全窗口亲和度应用、持久化回调及失败回滚。
@@ -261,17 +312,19 @@ where
 }
 
 /// 在全局隐身互斥锁保护下原子完成全窗口亲和度设置、配置持久化与失败回滚。
+/// HWND 采集在加锁前完成，锁内仅执行纯 Win32 API，彻底消除与主线程的 AB-BA 死锁。
 pub fn apply_with_guard<F>(app: &AppHandle, enabled: bool, persist: F) -> Result<(), String>
 where
     F: FnOnce() -> Result<(), String>,
 {
     let initial_ui_hidden = read_ui_hidden(app);
+    let (bar_hwnd, other_hwnds) = collect_window_hwnds(app)?;
     apply_with_guard_inner(
         &PRIVACY_STATE,
         &ALL_PROTECTED,
         initial_ui_hidden,
         enabled,
-        |target| apply_capture_affinity_all_windows(app, target),
+        |target| apply_capture_affinity_to_hwnds(&bar_hwnd, &other_hwnds, target),
         persist,
     )
 }
@@ -300,11 +353,16 @@ fn sync_window_affinity_inner(
 /// - 当目标为可见（`hidden == false`）时，同样调用 `apply_to_window(window, false)`（内部通过 `GetWindowDisplayAffinity`
 ///   判等短路，正常 `WDA_NONE` 窗口零写开销，此前关闭全局隐身时解除失败的复用窗口可在此自动自愈复位）。
 pub fn sync_new_window(app: &AppHandle, window: &tauri::WebviewWindow) -> Result<(), String> {
+    let label = window.label();
+    // 锁外提前提取 HWND，避免后台建窗线程持 PRIVACY_STATE 锁跨 window_getter! 等待主线程。
+    let hwnd_raw = extract_window_hwnd_raw(window)?;
+    let initial_ui_hidden = read_ui_hidden(app);
+    let window_hidden = is_window_hidden(label);
     let guard = PRIVACY_STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let global_hidden = guard.desired_enabled.unwrap_or_else(|| read_ui_hidden(app));
-    let hidden = resolve_effective_window_hidden(global_hidden, is_window_hidden(window.label()));
-    sync_window_affinity_inner(hidden, window.label(), |target| {
-        apply_to_window(window, target)
+    let global_hidden = guard.desired_enabled.unwrap_or(initial_ui_hidden);
+    let hidden = resolve_effective_window_hidden(global_hidden, window_hidden);
+    sync_window_affinity_inner(hidden, label, |target| {
+        apply_to_hwnd_tracking(label, hwnd_raw, target).map(|_| ())
     })
 }
 
@@ -332,18 +390,22 @@ pub fn set_window_capture_privacy(
     window: WebviewWindow,
     enabled: bool,
 ) -> Result<WindowCapturePrivacy, String> {
+    let label = window.label();
+    // 锁外提取 HWND，持锁期仅调用纯 Win32 API。
+    let hwnd_raw = extract_window_hwnd_raw(&window)?;
+    let initial_ui_hidden = read_ui_hidden(&app);
     let guard = PRIVACY_STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let global_hidden = guard.desired_enabled.unwrap_or_else(|| read_ui_hidden(&app));
+    let global_hidden = guard.desired_enabled.unwrap_or(initial_ui_hidden);
     let target_effective = resolve_effective_window_hidden(global_hidden, enabled);
-    apply_to_window(&window, target_effective)?;
+    apply_to_hwnd_tracking(label, hwnd_raw, target_effective)?;
     {
         let mut set = window_hidden_set()
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         if enabled {
-            set.insert(window.label().to_string());
+            set.insert(label.to_string());
         } else {
-            set.remove(window.label());
+            set.remove(label);
         }
     }
     Ok(WindowCapturePrivacy {
@@ -575,5 +637,64 @@ mod tests {
                 "capabilities/default.json 缺少独立窗口权限通配符：{pattern}"
             );
         }
+    }
+
+    #[test]
+    fn sync_new_window_and_global_toggle_preserve_latest_desired_without_lock_reentry() {
+        let lock = Mutex::new(CapturePrivacyState::default());
+        let flag = AtomicBool::new(false);
+
+        // 先模拟全局开启隐身（预采集目标闭包不触发任何窗口 getter 或重新加锁）
+        let mut seen_targets = Vec::new();
+        apply_with_guard_inner(
+            &lock,
+            &flag,
+            false,
+            true,
+            |target| {
+                seen_targets.push(target);
+                Ok(())
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(seen_targets, vec![true]);
+
+        // 模拟新建窗口在锁外已提取句柄，锁内仅读取最新 desired_enabled 并执行纯目标回调
+        let new_win_target = {
+            let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let global_hidden = guard.desired_enabled.unwrap_or(false);
+            let mut applied = None;
+            sync_window_affinity_inner(
+                resolve_effective_window_hidden(global_hidden, false),
+                "settings",
+                |target| {
+                    applied = Some(target);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            applied
+        };
+        assert_eq!(new_win_target, Some(true));
+
+        // 再次全局关闭后，新建窗口立即读取到 false 且仍执行自愈复位调用
+        apply_with_guard_inner(&lock, &flag, true, false, |_| Ok(()), || Ok(())).unwrap();
+        let after_disable = {
+            let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let global_hidden = guard.desired_enabled.unwrap_or(true);
+            let mut applied = None;
+            sync_window_affinity_inner(
+                resolve_effective_window_hidden(global_hidden, false),
+                "settings",
+                |target| {
+                    applied = Some(target);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            applied
+        };
+        assert_eq!(after_disable, Some(false));
     }
 }

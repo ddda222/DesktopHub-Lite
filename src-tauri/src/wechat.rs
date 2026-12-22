@@ -215,19 +215,21 @@ fn register_listener() -> Result<(HWND, u32), String> {
 #[tauri::command]
 pub fn set_wechat_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
-    let mut next = state.ui.snapshot();
-    next.wechat_enabled = enabled;
-    state
-        .store
-        .write(UI_PREFS_FILE, &UiPreferences::from_state(&next))?;
-    state.ui.update(|ui| {
-        ui.wechat_enabled = enabled;
-        ui.wechat_status = if enabled { "starting" } else { "off" }.into();
-        if !enabled {
-            ui.wechat_attention = false;
-        }
-    });
+    {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
+        let mut next = state.ui.snapshot();
+        next.wechat_enabled = enabled;
+        state
+            .store
+            .write(UI_PREFS_FILE, &UiPreferences::from_state(&next))?;
+        state.ui.update(|ui| {
+            ui.wechat_enabled = enabled;
+            ui.wechat_status = if enabled { "starting" } else { "off" }.into();
+            if !enabled {
+                ui.wechat_attention = false;
+            }
+        });
+    }
     broadcast_ui(&app);
     Ok(())
 }

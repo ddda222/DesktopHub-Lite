@@ -42,6 +42,39 @@ pub const ANCHOR_X_SNAP_LOGICAL: f64 = 36.0;
 
 #[cfg(windows)]
 static BAR_GUARD_APP: OnceLock<AppHandle> = OnceLock::new();
+static MAIN_THREAD_ID: OnceLock<std::thread::ThreadId> = OnceLock::new();
+
+/// 记录 Tauri UI 主线程 ID，供所有 WebView2 动态建窗入口做防死锁校验。
+pub fn register_main_thread_id(id: std::thread::ThreadId) {
+    let _ = MAIN_THREAD_ID.set(id);
+}
+
+/// 纯函数：判定当前线程是否误在主线程同步构建 WebView2 窗口（防止 WebMessageReceived 重入死锁）。
+pub(crate) fn check_not_main_thread_for_webview_build(
+    current: std::thread::ThreadId,
+    main: Option<std::thread::ThreadId>,
+    label: &str,
+) -> Result<(), String> {
+    if main == Some(current) {
+        return Err(format!(
+            "禁止在主线程同步创建 WebView2 窗口（{label}），请改用异步命令或后台线程创建"
+        ));
+    }
+    Ok(())
+}
+
+/// 守卫：在执行 `WebviewWindowBuilder::new(...).build()` 前确保当前不在 UI 主线程上。
+pub fn ensure_not_main_thread_for_webview_build(label: &str) -> Result<(), String> {
+    if let Err(err) = check_not_main_thread_for_webview_build(
+        std::thread::current().id(),
+        MAIN_THREAD_ID.get().copied(),
+        label,
+    ) {
+        crate::log_warn!("{err}");
+        return Err(err);
+    }
+    Ok(())
+}
 
 /// 判断灵动岛形态是否属于默认严丝合缝贴紧屏幕顶边（0px 缝隙）的形态。
 pub fn is_top_docked_shape(shape: &str) -> bool {
@@ -1261,11 +1294,13 @@ pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
 }
 
 /// 按需懒建 POP 弹层窗口（开机阶段不再预创建，降低驻留内存）。
+/// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
 #[allow(dead_code)]
 pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(POP) {
         return Ok(window);
     }
+    ensure_not_main_thread_for_webview_build(POP)?;
     let window = WebviewWindowBuilder::new(app, POP, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 弹层")
         .inner_size(384.0, 480.0)
@@ -1288,10 +1323,13 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
+/// 按需懒建设置窗口。
+/// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
 pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(SETTINGS) {
         return Ok(window);
     }
+    ensure_not_main_thread_for_webview_build(SETTINGS)?;
     let window = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 设置")
         .disable_drag_drop_handler()
@@ -1443,10 +1481,13 @@ pub fn sync_all_native_window_themes(app: &AppHandle, theme: &str) {
     }
 }
 
+/// 按需懒建独立翻译窗口。
+/// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
 pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(TRANSLATION) {
         return Ok(window);
     }
+    ensure_not_main_thread_for_webview_build(TRANSLATION)?;
     let window = WebviewWindowBuilder::new(app, TRANSLATION, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 翻译")
         .decorations(false)
@@ -1809,5 +1850,29 @@ mod tests {
         handle.mark_hidden_window_dirty(POP, "clipboard-changed");
         handle.clear_hidden_window_dirty(POP);
         assert!(handle.take_hidden_window_dirty(POP).is_empty());
+    }
+
+    #[test]
+    fn rejects_webview_build_on_main_thread_and_allows_worker_thread() {
+        let main_id = std::thread::current().id();
+        let err = check_not_main_thread_for_webview_build(main_id, Some(main_id), SETTINGS)
+            .expect_err("主线程构建 WebView2 窗口必须被守卫拒绝");
+        assert!(err.contains("禁止在主线程同步创建 WebView2 窗口"));
+        assert!(err.contains(SETTINGS));
+
+        // 未登记主线程 ID 时允许通过（兼容单测场景）
+        assert!(check_not_main_thread_for_webview_build(main_id, None, SETTINGS).is_ok());
+
+        // 非主线程允许创建 WebView2 窗口
+        let worker_result = std::thread::spawn(move || {
+            check_not_main_thread_for_webview_build(
+                std::thread::current().id(),
+                Some(main_id),
+                SETTINGS,
+            )
+        })
+        .join()
+        .expect("工作线程不应 panic");
+        assert!(worker_result.is_ok());
     }
 }
