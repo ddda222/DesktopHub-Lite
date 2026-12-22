@@ -17,7 +17,15 @@ pub struct ShelfIndex { pub entries: Vec<ShelfEntry> }
 pub struct ShelfEntry { pub id: String, pub path: String }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ShelfItem { pub(crate) id: String, pub(crate) path: String, pub(crate) name: String, pub(crate) is_dir: bool, pub(crate) available: bool }
+pub struct ShelfItem {
+    pub(crate) id: String,
+    pub(crate) path: String,
+    pub(crate) name: String,
+    pub(crate) is_dir: bool,
+    pub(crate) available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) source: Option<String>,
+}
 #[derive(Serialize)]
 pub struct AddResult { entries: Vec<ShelfItem>, added: usize }
 #[derive(Serialize)]
@@ -41,7 +49,8 @@ fn items(index: &ShelfIndex) -> Vec<ShelfItem> {
         let metadata = path.metadata().ok();
         ShelfItem { id: entry.id.clone(), path: entry.path.clone(),
             name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| entry.path.clone()),
-            is_dir: metadata.as_ref().is_some_and(|m| m.is_dir()), available: metadata.is_some() }
+            is_dir: metadata.as_ref().is_some_and(|m| m.is_dir()), available: metadata.is_some(),
+            source: Some("shelf".into()) }
     }).collect()
 }
 #[tauri::command]

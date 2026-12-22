@@ -20,6 +20,8 @@ import {
   desktopFilesToShelfItems,
   hydrateShelfSnapshot,
   loadShelfPreview,
+  matchesQuickLookTarget,
+  normalizeQuickLookEntries,
   openShelfFileWithSystem,
   refreshShelf,
   revealQuickLookFile,
@@ -92,6 +94,22 @@ function readStoredReaderTheme(): QuickLookReaderTheme {
   }
   // 默认与整套深色玻璃主题融合，仍支持一键切换浅色阅读
   return 'dark'
+}
+
+function readUrlQuickLookHint(): { source: QuickLookSource | null; targetId: string | null } {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const rawSource = params.get('ql_source')
+    const source: QuickLookSource | null =
+      rawSource === 'desktop' ? 'desktop' : rawSource === 'shelf' ? 'shelf' : null
+    const rawTarget = params.get('ql_target')
+    return {
+      source,
+      targetId: rawTarget && rawTarget.trim() ? rawTarget.trim() : null,
+    }
+  } catch {
+    return { source: null, targetId: null }
+  }
 }
 
 export function QuickLookWindow() {
@@ -174,7 +192,7 @@ export function QuickLookWindow() {
     )
 
     try {
-      const preview = await loadShelfPreview(target)
+      const preview = await loadShelfPreview(target, sourceRef.current)
       if (loadSeqRef.current[idx] !== seq) return
       setPanes((prev) =>
         prev.map((p, i) =>
@@ -276,17 +294,24 @@ export function QuickLookWindow() {
     setInitializing(true)
     setInitError('')
     try {
+      const urlHint = readUrlQuickLookHint()
       let initial: QuickLookInitialPayload | null = null
       try {
         initial = await invokeHost<QuickLookInitialPayload | null>('quick_look_get_initial')
       } catch {
         const fallbackTarget = await invokeHost<string | null>('quick_look_target').catch(
-          () => null,
+          () => urlHint.targetId,
         )
-        initial = fallbackTarget ? { targetId: fallbackTarget } : null
+        initial = {
+          source: urlHint.source ?? 'shelf',
+          targetId: fallbackTarget ?? urlHint.targetId,
+        }
       }
 
-      const nextSource: QuickLookSource = initial?.source === 'desktop' ? 'desktop' : 'shelf'
+      const nextSource: QuickLookSource =
+        initial?.source === 'desktop' || (!initial?.source && urlHint.source === 'desktop')
+          ? 'desktop'
+          : 'shelf'
       sourceRef.current = nextSource
       setSource(nextSource)
       if (typeof initial?.alwaysOnTop === 'boolean') {
@@ -295,7 +320,7 @@ export function QuickLookWindow() {
 
       let entries: ShelfItem[] = []
       if (Array.isArray(initial?.entries)) {
-        entries = initial.entries
+        entries = normalizeQuickLookEntries(initial.entries, nextSource)
         if (nextSource === 'desktop') {
           setDesktopEntries(entries)
         } else {
@@ -306,19 +331,19 @@ export function QuickLookWindow() {
         }
       } else if (nextSource === 'desktop') {
         const files = await invokeHost<DesktopFileLike[]>('list_desktop_files')
-        entries = desktopFilesToShelfItems(files ?? [])
+        entries = normalizeQuickLookEntries(desktopFilesToShelfItems(files ?? []), 'desktop')
         setDesktopEntries(entries)
       } else {
         await refreshShelf()
-        entries = useShelfStore.getState().entries
+        entries = normalizeQuickLookEntries(useShelfStore.getState().entries, 'shelf')
       }
 
       entriesRef.current = entries
 
-      const targetId = initial?.targetId ?? null
+      const targetId = initial?.targetId ?? urlHint.targetId ?? null
       let initialItem: ShelfItem | undefined
       if (targetId) {
-        initialItem = entries.find((e) => e.id === targetId || e.path === targetId)
+        initialItem = entries.find((e) => matchesQuickLookTarget(e, targetId, nextSource))
       }
       if (!initialItem) {
         initialItem = entries[0]
@@ -410,11 +435,11 @@ export function QuickLookWindow() {
   )
 
   const handleOpenSystem = useCallback((item: ShelfItem) => {
-    void openShelfFileWithSystem(item)
+    void openShelfFileWithSystem(item, sourceRef.current)
   }, [])
 
   const handleReveal = useCallback((item: ShelfItem) => {
-    void revealQuickLookFile(item)
+    void revealQuickLookFile(item, sourceRef.current)
   }, [])
 
   const executeGuardContinuation = useCallback(
@@ -526,7 +551,7 @@ export function QuickLookWindow() {
 
     addUnsub(
       listenHost<ShelfSnapshot | null>('file-shelf-changed', (snapshot) => {
-        if (!active) return
+        if (!active || sourceRef.current !== 'shelf') return
         if (snapshot && Array.isArray(snapshot.entries)) {
           hydrateShelfSnapshot(snapshot)
         } else {
@@ -543,12 +568,13 @@ export function QuickLookWindow() {
           return
         }
         const list = entriesRef.current
+        const curSource = sourceRef.current
         const target =
           typeof payload === 'string'
-            ? list.find((e) => e.id === payload || e.path === payload)
-            : (payload.targetId ? list.find((e) => e.id === payload.targetId || e.path === payload.targetId) : undefined) ??
-              (payload.itemId ? list.find((e) => e.id === payload.itemId) : undefined) ??
-              (payload.filePath ? list.find((e) => e.path === payload.filePath) : undefined)
+            ? list.find((e) => matchesQuickLookTarget(e, payload, curSource))
+            : (payload.targetId ? list.find((e) => matchesQuickLookTarget(e, payload.targetId!, curSource)) : undefined) ??
+              (payload.itemId ? list.find((e) => matchesQuickLookTarget(e, payload.itemId!, curSource)) : undefined) ??
+              (payload.filePath ? list.find((e) => matchesQuickLookTarget(e, payload.filePath!, curSource)) : undefined)
         if (!target) {
           void bootstrapQuickLookRef.current()
           return
@@ -872,12 +898,15 @@ export function QuickLookWindow() {
               />
               <p>正在加载文件预览…</p>
             </div>
-          ) : (initError || shelfError) && !activeEntries.length ? (
+          ) : (initError || (source === 'shelf' && shelfError)) && !activeEntries.length ? (
             <div
               className="ql-window-empty h-full flex flex-col items-center justify-center gap-3 p-6 text-center text-base text-ink-2"
               role="alert"
             >
-              <p>无法读取中转站文件：{initError || shelfError}</p>
+              <p>
+                {source === 'desktop' ? '无法读取桌面文件' : '无法读取中转站文件'}：
+                {initError || shelfError}
+              </p>
               <div className="ql-window-actions flex items-center gap-2">
                 <button type="button" className={qlEmptyBtnCls} onClick={() => void bootstrapQuickLook()}>
                   重新加载
@@ -889,7 +918,7 @@ export function QuickLookWindow() {
             </div>
           ) : !activeEntries.length ? (
             <div className="ql-window-empty h-full flex flex-col items-center justify-center gap-3 p-6 text-center text-base text-ink-2">
-              <p>中转站暂无可预览文件</p>
+              <p>{source === 'desktop' ? '桌面暂无可预览文件' : '中转站暂无可预览文件'}</p>
               <button type="button" className={qlEmptyBtnCls} onClick={() => void handleClose()}>
                 关闭窗口
               </button>
@@ -931,7 +960,7 @@ export function QuickLookWindow() {
                       />
                     ) : (
                       <div className="ql-window-empty h-full flex flex-col items-center justify-center gap-3 p-6 text-center text-base text-ink-2">
-                        <p>请选择中转文件预览</p>
+                        <p>{source === 'desktop' ? '请选择桌面文件预览' : '请选择中转文件预览'}</p>
                       </div>
                     )}
                   </div>

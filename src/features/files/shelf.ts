@@ -130,11 +130,47 @@ export function hydrateShelfSnapshot(result: ShelfSnapshot): void {
   applySnapshot(result)
 }
 
-export function resolveQuickLookTarget(entries: ShelfItem[], targetId: string | null): ShelfItem | null {
+export function normalizeQuickLookEntries(
+  entries: ReadonlyArray<ShelfItem>,
+  source: QuickLookSource
+): ShelfItem[] {
+  return entries.map((item) => ({
+    ...item,
+    source: item.source ?? source
+  }))
+}
+
+function normalizeWindowsPathForCompare(raw: string): string {
+  return raw.trim().replace(/\//g, '\\').toLowerCase()
+}
+
+export function matchesQuickLookTarget(
+  item: Pick<ShelfItem, 'id' | 'path'>,
+  targetId: string,
+  source: QuickLookSource
+): boolean {
+  const trimmed = targetId.trim()
+  if (!trimmed) return false
+  if (item.id === trimmed || item.path === trimmed) return true
+  if (source === 'desktop') {
+    const targetNorm = normalizeWindowsPathForCompare(trimmed)
+    return (
+      normalizeWindowsPathForCompare(item.id) === targetNorm ||
+      normalizeWindowsPathForCompare(item.path) === targetNorm
+    )
+  }
+  return false
+}
+
+export function resolveQuickLookTarget(
+  entries: ShelfItem[],
+  targetId: string | null,
+  source: QuickLookSource = 'shelf'
+): ShelfItem | null {
   if (!entries.length) return null
   const trimmed = targetId?.trim() ?? ''
   if (trimmed) {
-    const exact = entries.find((item) => item.id === trimmed)
+    const exact = entries.find((item) => matchesQuickLookTarget(item, trimmed, source))
     if (exact) return exact
   }
   return entries[0] ?? null
@@ -205,44 +241,74 @@ export async function undoShelfRemove(): Promise<void> {
   }
 }
 
-function isDesktopSourceItem(item: ShelfItem): boolean {
-  return item.source === 'desktop'
+export type QuickLookActionKind = 'preview' | 'editSnapshot' | 'saveText' | 'openSystem' | 'reveal'
+
+export function isDesktopSourceItem(
+  item: Pick<ShelfItem, 'source'>,
+  fallbackSource?: QuickLookSource
+): boolean {
+  return (item.source ?? fallbackSource) === 'desktop'
 }
 
-export async function loadShelfPreview(item: ShelfItem): Promise<FilePreview> {
-  if (isDesktopSourceItem(item)) {
-    return await invokeHost<FilePreview>('preview_desktop_file', { path: item.path })
+export function resolveQuickLookActionCommand(
+  item: Pick<ShelfItem, 'id' | 'path' | 'source'>,
+  action: QuickLookActionKind,
+  fallbackSource?: QuickLookSource
+): { command: string; key: 'path' | 'id'; value: string } {
+  const desktop = isDesktopSourceItem(item, fallbackSource)
+  if (desktop) {
+    const map: Record<QuickLookActionKind, string> = {
+      preview: 'preview_desktop_file',
+      editSnapshot: 'read_desktop_file_edit_snapshot',
+      saveText: 'save_desktop_file_text',
+      openSystem: 'open_desktop_file',
+      reveal: 'reveal_desktop_file'
+    }
+    return { command: map[action], key: 'path', value: item.path }
   }
-  return await invokeHost<FilePreview>('preview_shelf_file', { id: item.id })
-}
-
-export async function readShelfEditableSnapshot(item: ShelfItem): Promise<EditableTextSnapshot> {
-  if (isDesktopSourceItem(item)) {
-    return await invokeHost<EditableTextSnapshot>('read_desktop_file_edit_snapshot', { path: item.path })
+  const map: Record<QuickLookActionKind, string> = {
+    preview: 'preview_shelf_file',
+    editSnapshot: 'read_shelf_file_edit_snapshot',
+    saveText: 'save_shelf_file_text',
+    openSystem: 'open_shelf_file',
+    reveal: 'reveal_shelf_file'
   }
-  return await invokeHost<EditableTextSnapshot>('read_shelf_file_edit_snapshot', { id: item.id })
+  return { command: map[action], key: 'id', value: item.id }
 }
 
-export async function readShelfEditableText(item: ShelfItem): Promise<string> {
-  const snap = await readShelfEditableSnapshot(item)
+export async function loadShelfPreview(
+  item: ShelfItem,
+  fallbackSource?: QuickLookSource
+): Promise<FilePreview> {
+  const resolved = resolveQuickLookActionCommand(item, 'preview', fallbackSource)
+  return await invokeHost<FilePreview>(resolved.command, { [resolved.key]: resolved.value })
+}
+
+export async function readShelfEditableSnapshot(
+  item: ShelfItem,
+  fallbackSource?: QuickLookSource
+): Promise<EditableTextSnapshot> {
+  const resolved = resolveQuickLookActionCommand(item, 'editSnapshot', fallbackSource)
+  return await invokeHost<EditableTextSnapshot>(resolved.command, { [resolved.key]: resolved.value })
+}
+
+export async function readShelfEditableText(
+  item: ShelfItem,
+  fallbackSource?: QuickLookSource
+): Promise<string> {
+  const snap = await readShelfEditableSnapshot(item, fallbackSource)
   return snap.text
 }
 
 export async function saveShelfEditableText(
   item: ShelfItem,
   content: string,
-  options?: SaveShelfTextOptions
+  options?: SaveShelfTextOptions,
+  fallbackSource?: QuickLookSource
 ): Promise<SaveShelfTextResult> {
-  if (isDesktopSourceItem(item)) {
-    return await invokeHost<SaveShelfTextResult>('save_desktop_file_text', {
-      path: item.path,
-      content,
-      expectedModifiedMs: options?.expectedModifiedMs ?? null,
-      force: Boolean(options?.force)
-    })
-  }
-  return await invokeHost<SaveShelfTextResult>('save_shelf_file_text', {
-    id: item.id,
+  const resolved = resolveQuickLookActionCommand(item, 'saveText', fallbackSource)
+  return await invokeHost<SaveShelfTextResult>(resolved.command, {
+    [resolved.key]: resolved.value,
     content,
     expectedModifiedMs: options?.expectedModifiedMs ?? null,
     force: Boolean(options?.force)
@@ -309,21 +375,21 @@ export async function stepQuickLook(delta: 1 | -1): Promise<void> {
   if (nextItem) await openShelfPreview(nextItem)
 }
 
-export async function openShelfFileWithSystem(item: ShelfItem): Promise<string | null> {
-  if (isDesktopSourceItem(item)) {
-    await invokeHost('open_desktop_file', { path: item.path })
-  } else {
-    await invokeHost('open_shelf_file', { id: item.id })
-  }
+export async function openShelfFileWithSystem(
+  item: ShelfItem,
+  fallbackSource?: QuickLookSource
+): Promise<string | null> {
+  const resolved = resolveQuickLookActionCommand(item, 'openSystem', fallbackSource)
+  await invokeHost(resolved.command, { [resolved.key]: resolved.value })
   return null
 }
 
-export async function revealQuickLookFile(item: ShelfItem): Promise<string | null> {
-  if (isDesktopSourceItem(item)) {
-    await invokeHost('reveal_desktop_file', { path: item.path })
-  } else {
-    await invokeHost('reveal_shelf_file', { id: item.id })
-  }
+export async function revealQuickLookFile(
+  item: ShelfItem,
+  fallbackSource?: QuickLookSource
+): Promise<string | null> {
+  const resolved = resolveQuickLookActionCommand(item, 'reveal', fallbackSource)
+  await invokeHost(resolved.command, { [resolved.key]: resolved.value })
   return null
 }
 
