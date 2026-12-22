@@ -15,7 +15,6 @@
 import type { ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { readUiState, resolveWindowLabel, windowLabel } from '@/lib/desktop/desktop'
-import { bootstrap, useHubStore } from '@/store'
 
 type ShellKind =
   | 'bar'
@@ -23,7 +22,6 @@ type ShellKind =
   | 'settings'
   | 'translation'
   | 'capture'
-  | 'splash'
   | 'image-preview'
   | 'pin-image'
   | 'sticky-note'
@@ -36,13 +34,6 @@ interface RouteTarget {
 }
 
 function pickRoot(label: string): RouteTarget {
-  if (label === 'splash') {
-    return {
-      shell: 'splash',
-      loader: () => import('@/windows/SplashWindow'),
-      bootstrapMode: 'none',
-    }
-  }
   if (label.startsWith('image-preview-')) {
     return {
       shell: 'image-preview',
@@ -108,7 +99,10 @@ function pickRoot(label: string): RouteTarget {
 
 async function syncLightUiState(): Promise<void> {
   try {
-    const ui = await readUiState()
+    const [ui, { useHubStore }] = await Promise.all([
+      readUiState(),
+      import('@/store'),
+    ])
     if (!ui) return
     useHubStore.setState((prev) => ({
       settings: {
@@ -141,13 +135,18 @@ async function mountApp(): Promise<void> {
     // 窗口 label 探测失败时保留同步回退路由
   }
 
+  const styleLoader =
+    target.bootstrapMode === 'none'
+      ? import('./styles/light')
+      : import('./styles/global')
+
   const [{ default: RootComponent }] = await Promise.all([
     target.loader(),
-    import('./styles/global'),
+    styleLoader,
   ])
 
   if (target.bootstrapMode === 'full') {
-    void bootstrap()
+    void import('@/store').then(({ bootstrap }) => bootstrap())
   } else if (target.bootstrapMode === 'light') {
     void syncLightUiState()
   }

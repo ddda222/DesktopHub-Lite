@@ -38,7 +38,6 @@ import {
   sampleHalfPerimeterFromTopCenter,
   type NanoContourSpec,
 } from '../../nanoPrimitives'
-import type { StartupCoalescePayload } from '../../types'
 
 export interface NanoCoalescePerfMetrics {
   frameCount: number
@@ -85,15 +84,6 @@ export interface NanoArmorCoalesceHandle {
   /** 确定性渲染指定时间点（秒），返回该帧绘制耗时（ms） */
   renderAt: (elapsedSec: number) => number
   durationSec: number
-}
-
-export interface StartupCoalesceOptions {
-  canvas: HTMLCanvasElement
-  payload: StartupCoalescePayload
-  theme?: string
-  reducedMotion?: boolean
-  onHandoff: () => void
-  onComplete: () => void
 }
 
 const DOT_COUNT = 216
@@ -507,24 +497,4 @@ export function runNanoArmorCoalesce(options: NanoArmorCoalesceOptions): NanoArm
     },
     durationSec: T_DURATION,
   }
-}
-
-/** 兼容旧版 SplashWindow 调用签名的薄包装。 */
-export function runStartupCoalesce(options: StartupCoalesceOptions): () => void {
-  const { canvas, payload, theme, reducedMotion, onHandoff, onComplete } = options
-  const handle = runNanoArmorCoalesce({
-    canvas,
-    stageWidth: payload.screenW || window.innerWidth,
-    stageHeight: payload.screenH || window.innerHeight,
-    targetX: payload.targetX,
-    targetY: payload.targetY,
-    targetW: payload.targetW,
-    targetH: payload.targetH,
-    cornerRadius: payload.cornerRadius,
-    theme,
-    reducedMotion,
-    onHandoff,
-    onComplete: () => onComplete(),
-  })
-  return handle.cancel
 }

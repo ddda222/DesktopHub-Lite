@@ -93,4 +93,10 @@ test('DesktopFeatures.tsx 与 appearanceSync.ts 保持微粒默认关闭、按�
   assert.ok(particleIdx >= 0 && fullscreenIdx > particleIdx)
   const particleSection = df.slice(particleIdx, fullscreenIdx)
   assert.ok(!particleSection.includes('set-desc'), '日常微粒与开机汇聚设置行不得堆砌冗长说明文案')
+
+  const themePanel = fs.readFileSync(path.join(settingsDir, 'ThemeCustomPanel.tsx'), 'utf8')
+  assert.ok(
+    themePanel.includes('data-theme-reset-safe="1"'),
+    'ThemeCustomPanel 恢复默认按钮必须保留不受主题变量污染的独立高对比兜底样式'
+  )
 })

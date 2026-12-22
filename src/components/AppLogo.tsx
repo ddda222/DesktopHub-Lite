@@ -3,7 +3,6 @@
  * 为每个实例生成独立渐变 ID，避免同页或多窗口复现 SVG 时出现 defs 命名冲突。
  */
 import { useId } from 'react'
-import './components.css'
 
 export interface AppLogoProps {
   size?: number

@@ -58,7 +58,7 @@ export interface NotchEarMetrics {
   earLeft: number
   /** 右融合肩宽（靠右贴屏边时为 0） */
   earRight: number
-  /** 肩部垂直过渡高度（用于 Win32 HRGN 顶带与 GlassLight 顶部渐隐避让） */
+  /** 肩部垂直过渡高度（用于 Win32 HRGN 顶带避让） */
   earHeight: number
   /** 底部圆角 / 倒角 / 像素阶梯角尺寸 */
   bottomCorner: number

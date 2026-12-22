@@ -76,7 +76,43 @@ export interface ThemeCustomVars {
 }
 
 export const THEME_CUSTOM_VARS_STORAGE_KEY = 'dh-theme-custom-vars-v1'
+export const THEME_CUSTOM_BG_IMAGE_STORAGE_KEY = 'dh-theme-custom-bg-image-v1'
+export const THEME_CUSTOM_SYNC_DEBOUNCE_MS = 120
 const THEME_CUSTOM_VARS_EVENT = 'theme-custom-vars-changed'
+const WINDOW_SYNC_SENDER_ID = `theme-sync-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+interface ThemeCustomSyncPayload {
+  senderId: string
+  vars: ThemeCustomVars
+  bgImageInStorage: boolean
+}
+
+let lastPersistedBgImage: string | null = null
+let lastAppliedBgImageDataUrl: string | null = null
+let lastAppliedRoot: HTMLElement | null = null
+let pendingPersistVars: ThemeCustomVars | null = null
+let pendingPersistTimer: ReturnType<typeof setTimeout> | null = null
+let pendingStorageWarningHandler: ((warning: string) => void) | undefined
+let pageHideBound = false
+
+function readStoredBgImage(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const raw = window.localStorage.getItem(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY)
+    return normalizeImageDataUrl(raw)
+  } catch {
+    return ''
+  }
+}
+
+function clearPendingPersistTimer(): void {
+  if (pendingPersistTimer !== null) {
+    clearTimeout(pendingPersistTimer)
+    pendingPersistTimer = null
+  }
+  pendingPersistVars = null
+  pendingStorageWarningHandler = undefined
+}
 
 export const DEFAULT_THEME_CUSTOM_VARS: ThemeCustomVars = {
   enabled: false,
@@ -419,7 +455,17 @@ export function loadThemeCustomVars(): ThemeCustomVars {
   try {
     const raw = window.localStorage.getItem(THEME_CUSTOM_VARS_STORAGE_KEY)
     if (!raw) return DEFAULT_THEME_CUSTOM_VARS
-    return normalizeThemeCustomVars(JSON.parse(raw))
+    const normalized = normalizeThemeCustomVars(JSON.parse(raw))
+    if (!normalized.bgImageDataUrl) {
+      const storedBgImage = readStoredBgImage()
+      lastPersistedBgImage = storedBgImage
+      if (storedBgImage) {
+        return { ...normalized, bgImageDataUrl: storedBgImage }
+      }
+      return normalized
+    }
+    lastPersistedBgImage = normalized.bgImageDataUrl
+    return normalized
   } catch {
     return DEFAULT_THEME_CUSTOM_VARS
   }
@@ -521,6 +567,8 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
   if (!vars.enabled) {
     delete root.dataset.themeCustom
     delete root.dataset.themeCustomBg
+    lastAppliedBgImageDataUrl = null
+    lastAppliedRoot = root
     for (const key of CUSTOM_CSS_KEYS) {
       root.style.removeProperty(key)
     }
@@ -554,7 +602,11 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
     root.style.setProperty('--custom-shell-grad', 'none')
     root.style.setProperty('--custom-shell-pop-bg', rgba(vars.bgColor, 0.72))
     root.style.setProperty('--custom-shell-pop-grad', 'none')
-    root.style.setProperty('--custom-bg-image-url', `url("${vars.bgImageDataUrl}")`)
+    if (lastAppliedRoot !== root || lastAppliedBgImageDataUrl !== vars.bgImageDataUrl) {
+      root.style.setProperty('--custom-bg-image-url', `url("${vars.bgImageDataUrl}")`)
+      lastAppliedBgImageDataUrl = vars.bgImageDataUrl
+      lastAppliedRoot = root
+    }
     root.style.setProperty('--custom-bg-image-fit', vars.bgImageFit)
     root.style.setProperty('--custom-bg-image-opacity', imgOpacity.toFixed(3))
     root.style.setProperty('--custom-bg-image-dim', imgDim.toFixed(3))
@@ -581,6 +633,8 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
   }
 
   if (effectiveMode !== 'image') {
+    lastAppliedBgImageDataUrl = null
+    lastAppliedRoot = root
     root.style.removeProperty('--custom-bg-image-url')
     root.style.removeProperty('--custom-bg-image-fit')
     root.style.removeProperty('--custom-bg-image-opacity')
@@ -698,35 +752,109 @@ export interface SaveThemeCustomResult {
   storageWarning?: string
 }
 
-export function saveAndBroadcastThemeCustomVars(vars: ThemeCustomVars): ThemeCustomVars {
-  return saveThemeCustomVarsWithStatus(vars).vars
+export interface SaveThemeCustomOptions {
+  /** 为 true 时立即持久化并跨窗广播（用于开关、模板、图片上传、导入等离散操作） */
+  immediate?: boolean
+  /** 延迟防抖落盘时若触发存储配额警告的回调 */
+  onStorageWarning?: (warning: string) => void
 }
 
-export function saveThemeCustomVarsWithStatus(vars: ThemeCustomVars): SaveThemeCustomResult {
-  const normalized = normalizeThemeCustomVars(vars)
+function persistAndBroadcastNow(normalized: ThemeCustomVars): SaveThemeCustomResult {
   let storageWarning: string | undefined
+  let bgImageInStorage = false
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(THEME_CUSTOM_VARS_STORAGE_KEY, JSON.stringify(normalized))
+      // 背景图独立落盘且仅在内容变化时写入，拖动滑块/改色时全程零序列化大图
+      if (normalized.bgImageDataUrl !== lastPersistedBgImage) {
+        if (normalized.bgImageDataUrl) {
+          window.localStorage.setItem(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY, normalized.bgImageDataUrl)
+        } else {
+          window.localStorage.removeItem(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY)
+        }
+        lastPersistedBgImage = normalized.bgImageDataUrl
+      }
+      const lightVars: ThemeCustomVars = { ...normalized, bgImageDataUrl: '' }
+      window.localStorage.setItem(THEME_CUSTOM_VARS_STORAGE_KEY, JSON.stringify(lightVars))
+      bgImageInStorage = true
     } catch {
       storageWarning = '本地存储空间不足，已仅应用于当前窗口（建议更换较小背景图）'
     }
   }
-  applyThemeCustomVars(normalized)
-  void emitHost(THEME_CUSTOM_VARS_EVENT, normalized).catch(() => {})
+  const payload: ThemeCustomSyncPayload = {
+    senderId: WINDOW_SYNC_SENDER_ID,
+    vars: bgImageInStorage ? { ...normalized, bgImageDataUrl: '' } : normalized,
+    bgImageInStorage,
+  }
+  void emitHost(THEME_CUSTOM_VARS_EVENT, payload).catch(() => {})
   return { vars: normalized, storageWarning }
 }
 
+/** 立即冲刷待防抖的持久化与跨窗广播（关窗或组件卸载前调用防丢改动）。 */
+export function flushPendingThemeCustomVars(): void {
+  if (!pendingPersistVars) return
+  const next = pendingPersistVars
+  const warnCb = pendingStorageWarningHandler
+  clearPendingPersistTimer()
+  const res = persistAndBroadcastNow(next)
+  if (res.storageWarning && warnCb) {
+    warnCb(res.storageWarning)
+  }
+}
+
+function ensurePageHideFlush(): void {
+  if (pageHideBound || typeof window === 'undefined') return
+  pageHideBound = true
+  window.addEventListener('pagehide', () => flushPendingThemeCustomVars())
+}
+
+export function saveAndBroadcastThemeCustomVars(vars: ThemeCustomVars): ThemeCustomVars {
+  return saveThemeCustomVarsWithStatus(vars, { immediate: true }).vars
+}
+
+export function saveThemeCustomVarsWithStatus(
+  vars: ThemeCustomVars,
+  options?: SaveThemeCustomOptions
+): SaveThemeCustomResult {
+  const normalized = normalizeThemeCustomVars(vars)
+  // 当前窗口立即应用 CSS 变量保证跟手，持久化与跨窗广播支持 120ms 尾触发合并防抖
+  applyThemeCustomVars(normalized)
+
+  if (options?.immediate) {
+    clearPendingPersistTimer()
+    return persistAndBroadcastNow(normalized)
+  }
+
+  ensurePageHideFlush()
+  pendingPersistVars = normalized
+  pendingStorageWarningHandler = options?.onStorageWarning
+  if (pendingPersistTimer !== null) {
+    clearTimeout(pendingPersistTimer)
+  }
+  pendingPersistTimer = setTimeout(() => {
+    flushPendingThemeCustomVars()
+  }, THEME_CUSTOM_SYNC_DEBOUNCE_MS)
+
+  return { vars: normalized }
+}
+
 export function resetThemeCustomVars(): ThemeCustomVars {
+  clearPendingPersistTimer()
+  lastPersistedBgImage = ''
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.removeItem(THEME_CUSTOM_VARS_STORAGE_KEY)
+      window.localStorage.removeItem(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY)
     } catch {
       // 忽略清理异常
     }
   }
   applyThemeCustomVars(DEFAULT_THEME_CUSTOM_VARS)
-  void emitHost(THEME_CUSTOM_VARS_EVENT, DEFAULT_THEME_CUSTOM_VARS).catch(() => {})
+  const payload: ThemeCustomSyncPayload = {
+    senderId: WINDOW_SYNC_SENDER_ID,
+    vars: DEFAULT_THEME_CUSTOM_VARS,
+    bgImageInStorage: true,
+  }
+  void emitHost(THEME_CUSTOM_VARS_EVENT, payload).catch(() => {})
   return DEFAULT_THEME_CUSTOM_VARS
 }
 
@@ -845,18 +973,26 @@ export function initThemeCustomVarsSync(): void {
   syncInitialized = true
 
   window.addEventListener('storage', (e) => {
-    if (e.key === THEME_CUSTOM_VARS_STORAGE_KEY) {
+    if (
+      e.key === THEME_CUSTOM_VARS_STORAGE_KEY ||
+      e.key === THEME_CUSTOM_BG_IMAGE_STORAGE_KEY
+    ) {
       applyThemeCustomVars(loadThemeCustomVars())
     }
   })
 
-  void listenHost<ThemeCustomVars>(THEME_CUSTOM_VARS_EVENT, (payload) => {
-    const normalized = normalizeThemeCustomVars(payload)
-    try {
-      window.localStorage.setItem(THEME_CUSTOM_VARS_STORAGE_KEY, JSON.stringify(normalized))
-    } catch {
-      // 忽略
+  void listenHost<ThemeCustomSyncPayload | ThemeCustomVars>(THEME_CUSTOM_VARS_EVENT, (payload) => {
+    if (payload && typeof payload === 'object' && 'senderId' in payload && 'vars' in payload) {
+      if (payload.senderId === WINDOW_SYNC_SENDER_ID) return
+      const normalized = normalizeThemeCustomVars(payload.vars)
+      const bgImageDataUrl =
+        payload.bgImageInStorage && !normalized.bgImageDataUrl
+          ? readStoredBgImage()
+          : normalized.bgImageDataUrl
+      applyThemeCustomVars({ ...normalized, bgImageDataUrl })
+      return
     }
+    const normalized = normalizeThemeCustomVars(payload)
     applyThemeCustomVars(normalized)
   }).catch(() => {})
 }

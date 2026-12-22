@@ -637,3 +637,140 @@ test('islandInteractionFsm & dismissGesture: 三层展开优先级与宽限升�
   assert.equal(canScheduleHoverOpen(shielded, { nowMs: 1000, manualCollapseUntil: 0 }), false)
   assert.equal(canScheduleHoverOpen(transitionOnMouseLeave(shielded), { nowMs: 1000, manualCollapseUntil: 0 }), true)
 })
+
+test('thumbnailBatch: 4 路并发上限、按批合并写入、防重入与失败回收', async () => {
+  const { runClipThumbnailBatch, CLIP_THUMB_CONCURRENCY } = await loadTsModule(
+    'src/features/clipboard/thumbnailBatch.ts'
+  )
+  assert.equal(CLIP_THUMB_CONCURRENCY, 4)
+
+  const items = Array.from({ length: 8 }, (_, idx) => ({
+    id: `img-${idx}`,
+    kind: 'image',
+  }))
+  // 混入重复 ID、非图片项、已有缩略图和已缺失项，均应跳过或去重
+  items.push(
+    { id: 'img-0', kind: 'image' },
+    { id: 'txt-1', kind: 'text' },
+    { id: 'done-1', kind: 'image', imageUrl: 'data:image/png;base64,AAAA' },
+    { id: 'miss-1', kind: 'image', imageMissing: true }
+  )
+
+  const loadingIds = new Set()
+  let active = 0
+  let maxActive = 0
+  const applyCalls = []
+  const readIds = []
+
+  await runClipThumbnailBatch({
+    items,
+    loadingIds,
+    readThumbnail: async (id) => {
+      readIds.push(id)
+      active++
+      maxActive = Math.max(maxActive, active)
+      await new Promise((resolve) => setTimeout(resolve, id === 'img-3' ? 18 : 6))
+      active--
+      if (id === 'img-5') throw new Error('missing file')
+      return `data:image/webp;base64,${id}`
+    },
+    applyPatches: (patches) => {
+      applyCalls.push(new Map(patches))
+    },
+  })
+
+  assert.equal(readIds.length, 8, '应严格去重并跳过文本/已加载/已缺失项')
+  assert.ok(maxActive > 1 && maxActive <= 4, `并发上限应落在 2..4 之间，实际 ${maxActive}`)
+  assert.equal(applyCalls.length, 2, '8 张图应按 4 路并发合并为 2 次状态更新')
+  assert.equal(loadingIds.size, 0, '结束后 loadingIds 必须彻底清空')
+
+  const merged = new Map()
+  for (const batch of applyCalls) {
+    for (const [k, v] of batch.entries()) merged.set(k, v)
+  }
+  assert.equal(merged.size, 8)
+  assert.equal(merged.get('img-5')?.imageMissing, true, '失败项应标记 imageMissing: true')
+  assert.equal(merged.get('img-2')?.imageUrl, 'data:image/webp;base64,img-2')
+})
+
+test('themeCustomVars: 120ms 防抖合批落盘、背景图独立分 key 与重置取消待写入', async () => {
+  const {
+    DEFAULT_THEME_CUSTOM_VARS,
+    THEME_CUSTOM_BG_IMAGE_STORAGE_KEY,
+    THEME_CUSTOM_SYNC_DEBOUNCE_MS,
+    THEME_CUSTOM_VARS_STORAGE_KEY,
+    loadThemeCustomVars,
+    resetThemeCustomVars,
+    saveThemeCustomVarsWithStatus,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+
+  const store = new Map()
+  const writeCounts = new Map()
+  const fakeWindow = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => {
+        store.set(k, String(v))
+        writeCounts.set(k, (writeCounts.get(k) ?? 0) + 1)
+      },
+      removeItem: (k) => {
+        store.delete(k)
+      },
+    },
+    addEventListener: () => {},
+  }
+  const prevWindow = globalThis.window
+  globalThis.window = fakeWindow
+  try {
+    const sampleImg = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA='
+    // 连续触发 5 次滑块调整：应合并为 1 次主 key 写入，且背景图剥离至独立 key
+    for (let i = 1; i <= 5; i++) {
+      saveThemeCustomVarsWithStatus({
+        ...DEFAULT_THEME_CUSTOM_VARS,
+        enabled: true,
+        bgMode: 'image',
+        bgImageDataUrl: sampleImg,
+        bgImageBlur: i * 2,
+      })
+    }
+    assert.equal(writeCounts.get(THEME_CUSTOM_VARS_STORAGE_KEY) ?? 0, 0, '防抖窗口内不得同步落盘主配置')
+
+    await new Promise((resolve) => setTimeout(resolve, THEME_CUSTOM_SYNC_DEBOUNCE_MS + 60))
+    assert.equal(writeCounts.get(THEME_CUSTOM_VARS_STORAGE_KEY), 1, '连续 5 次保存应合并为 1 次主 key 写入')
+    assert.equal(writeCounts.get(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY), 1, '背景图应仅写入独立 key 1 次')
+
+    const rawMain = JSON.parse(store.get(THEME_CUSTOM_VARS_STORAGE_KEY))
+    assert.equal(rawMain.bgImageDataUrl, '', '主配置 key 不得再内嵌背景图大字符串')
+    assert.equal(rawMain.bgImageBlur, 10, '尾触发应保留最后一次滑块数值')
+
+    const loaded = loadThemeCustomVars()
+    assert.equal(loaded.bgImageDataUrl, sampleImg, 'loadThemeCustomVars 应自动从独立 key 拼装背景图')
+
+    // 再拖动一次但未改变图片：背景图 key 不得被重写
+    saveThemeCustomVarsWithStatus(
+      {
+        ...loaded,
+        bgImageDim: 50,
+      },
+      { immediate: true }
+    )
+    assert.equal(writeCounts.get(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY), 1, '背景图未变更时不得重复写大图 key')
+
+    // 兼容旧版内嵌格式
+    store.delete(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY)
+    store.set(
+      THEME_CUSTOM_VARS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: sampleImg })
+    )
+    assert.equal(loadThemeCustomVars().bgImageDataUrl, sampleImg, '应向后兼容旧版内嵌背景图 JSON')
+
+    // 待写入期间调用 reset 应取消防抖并彻底清空双 key
+    saveThemeCustomVarsWithStatus({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgOpacity: 77 })
+    resetThemeCustomVars()
+    await new Promise((resolve) => setTimeout(resolve, THEME_CUSTOM_SYNC_DEBOUNCE_MS + 60))
+    assert.equal(store.has(THEME_CUSTOM_VARS_STORAGE_KEY), false, 'reset 后待防抖写入不得覆写已清空的主 key')
+    assert.equal(store.has(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY), false, 'reset 后应同步清空背景图 key')
+  } finally {
+    globalThis.window = prevWindow
+  }
+})

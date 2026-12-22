@@ -14,6 +14,7 @@ import {
   THEME_BASE_TEMPLATES,
   THEME_BG_PRESETS,
   THEME_BORDER_PRESETS,
+  THEME_CUSTOM_BG_IMAGE_STORAGE_KEY,
   THEME_CUSTOM_VARS_STORAGE_KEY,
   THEME_GRADIENT_PRESETS,
   THEME_TEXT_PRESETS,
@@ -21,6 +22,7 @@ import {
   compressBackgroundImageFile,
   estimateDataUrlBytes,
   exportThemeCustomVarsJson,
+  flushPendingThemeCustomVars,
   loadThemeCustomVars,
   normalizeHex,
   parseImportedThemeCustomVarsJson,
@@ -270,12 +272,18 @@ export function ThemeCustomPanel() {
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === THEME_CUSTOM_VARS_STORAGE_KEY) {
+      if (
+        e.key === THEME_CUSTOM_VARS_STORAGE_KEY ||
+        e.key === THEME_CUSTOM_BG_IMAGE_STORAGE_KEY
+      ) {
         setVars(loadThemeCustomVars())
       }
     }
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      flushPendingThemeCustomVars()
+    }
   }, [])
 
   const flashStatus = (tone: 'info' | 'error', text: string) => {
@@ -288,8 +296,11 @@ export function ThemeCustomPanel() {
     return () => window.clearTimeout(timer)
   }, [statusMsg])
 
-  const commit = (nextCandidate: ThemeCustomVars) => {
-    const res = saveThemeCustomVarsWithStatus(nextCandidate)
+  const commit = (nextCandidate: ThemeCustomVars, immediate = false) => {
+    const res = saveThemeCustomVarsWithStatus(nextCandidate, {
+      immediate,
+      onStorageWarning: (warning) => flashStatus('error', warning),
+    })
     setVars(res.vars)
     if (res.storageWarning) {
       flashStatus('error', res.storageWarning)
@@ -297,11 +308,11 @@ export function ThemeCustomPanel() {
   }
 
   const update = (patch: Partial<ThemeCustomVars>) => {
-    commit({ ...vars, ...patch, enabled: true })
+    commit({ ...vars, ...patch, enabled: true }, false)
   }
 
   const toggleEnabled = () => {
-    commit({ ...vars, enabled: !vars.enabled })
+    commit({ ...vars, enabled: !vars.enabled }, true)
   }
 
   const handleReset = () => {
@@ -311,7 +322,7 @@ export function ThemeCustomPanel() {
 
   const applyBaseTemplate = (key: 'acrylic' | 'graphite') => {
     const tpl = THEME_BASE_TEMPLATES[key]
-    commit({ ...vars, ...tpl.patch, enabled: true })
+    commit({ ...vars, ...tpl.patch, enabled: true }, true)
     flashStatus('info', `已载入「${tpl.label}」参数`)
   }
 
@@ -319,12 +330,15 @@ export function ThemeCustomPanel() {
     setUploadingImage(true)
     try {
       const compressed = await compressBackgroundImageFile(file)
-      commit({
-        ...vars,
-        enabled: true,
-        bgMode: 'image',
-        bgImageDataUrl: compressed.dataUrl,
-      })
+      commit(
+        {
+          ...vars,
+          enabled: true,
+          bgMode: 'image',
+          bgImageDataUrl: compressed.dataUrl,
+        },
+        true
+      )
       flashStatus(
         'info',
         `背景图已应用（${compressed.width}×${compressed.height} · ${formatBytes(compressed.bytes)}）`
@@ -374,7 +388,7 @@ export function ThemeCustomPanel() {
     try {
       const text = await file.text()
       const imported = parseImportedThemeCustomVarsJson(text)
-      commit(imported)
+      commit(imported, true)
       flashStatus('info', `已导入配色配置：${file.name}`)
     } catch (err) {
       flashStatus('error', err instanceof Error ? err.message : '导入 JSON 失败，请检查文件格式')
@@ -405,7 +419,8 @@ export function ThemeCustomPanel() {
             </button>
             <button
               type="button"
-              className="text-xs font-medium text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-transparent hover:bg-[var(--hover)] cursor-pointer transition-colors transition-transform duration-150 active:scale-[0.97]"
+              data-theme-reset-safe="1"
+              className="text-xs font-semibold px-2.5 py-0.5 rounded-chip border cursor-pointer transition-colors transition-transform duration-150 active:scale-[0.97] !bg-[#18181b] !text-[#f8fafc] !border-[rgba(248,250,252,0.72)] shadow-[0_0_0_1px_rgba(9,9,11,0.75),0_1px_4px_rgba(0,0,0,0.35)] hover:!bg-[#27272a] hover:!text-white hover:!border-[rgba(255,255,255,0.9)]"
               onClick={handleReset}
             >
               恢复默认
