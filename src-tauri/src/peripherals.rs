@@ -10,8 +10,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const PERIPHERALS_EVENT: &str = "island-peripherals";
 
@@ -40,9 +40,69 @@ pub struct PeripheralBatterySnapshot {
     pub checked_at_ms: u64,
 }
 
-/// 供 Tauri 状态管理的最新外设电量缓存。
+/// 可复用的零空转 `Condvar` 唤醒控制器（防虚假唤醒、防丢失提前通知）。
 #[derive(Default)]
-pub struct PeripheralBatteryState(pub Arc<Mutex<PeripheralBatterySnapshot>>);
+pub(crate) struct WatchControl {
+    epoch: Mutex<u64>,
+    cvar: Condvar,
+}
+
+impl WatchControl {
+    pub fn current_epoch(&self) -> u64 {
+        *self.epoch.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn notify(&self) {
+        let mut guard = self.epoch.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = guard.wrapping_add(1);
+        self.cvar.notify_all();
+    }
+
+    /// 无限期阻塞直到 `notify()` 推进代次（非活跃期 0 次定时唤醒）。
+    pub fn wait_indefinitely(&self, seen_epoch: &mut u64) {
+        let mut guard = self.epoch.lock().unwrap_or_else(|e| e.into_inner());
+        while *guard == *seen_epoch {
+            guard = self.cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+        *seen_epoch = *guard;
+    }
+
+    /// 精准休眠至多 `duration`，期间收到 `notify()` 立即返回。
+    pub fn wait_timeout_exact(&self, seen_epoch: &mut u64, duration: Duration) {
+        if duration.is_zero() {
+            return;
+        }
+        let deadline = Instant::now() + duration;
+        let mut guard = self.epoch.lock().unwrap_or_else(|e| e.into_inner());
+        while *guard == *seen_epoch {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let (next_guard, _) = self
+                .cvar
+                .wait_timeout(guard, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            guard = next_guard;
+        }
+        *seen_epoch = *guard;
+    }
+}
+
+/// 供 Tauri 状态管理的最新外设电量缓存与后台线程唤醒协调器。
+#[derive(Default)]
+pub struct PeripheralBatteryState {
+    pub snapshot: Arc<Mutex<PeripheralBatterySnapshot>>,
+    watch: WatchControl,
+}
+
+/// 唤醒外设电量监视线程（设置变更、需求变更、窗口显隐、手动刷新或退出时调用）。
+pub fn notify_peripherals_watch(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(state) = app.try_state::<PeripheralBatteryState>() {
+        state.watch.notify();
+    }
+}
 
 /// 单次低电量主动提醒事件（分「偏低 ≤20%」与「告急 ≤10%」两档）。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1253,7 +1313,7 @@ fn run_scan_and_publish(
         checked_at_ms: now_ms,
     };
     if let Some(state) = app.try_state::<PeripheralBatteryState>() {
-        *state.0.lock().unwrap_or_else(|e| e.into_inner()) = snapshot.clone();
+        *state.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = snapshot.clone();
     }
     let _ = app.emit_to(windows::BAR, PERIPHERALS_EVENT, &snapshot);
     let _ = app.emit_to(windows::SETTINGS, PERIPHERALS_EVENT, &snapshot);
@@ -1262,42 +1322,56 @@ fn run_scan_and_publish(
 
 #[tauri::command]
 pub fn peripheral_batteries(state: tauri::State<'_, PeripheralBatteryState>) -> PeripheralBatterySnapshot {
-    state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    state.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 #[tauri::command]
 pub async fn refresh_peripheral_batteries(app: tauri::AppHandle) -> Result<PeripheralBatterySnapshot, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
         let mut cache = HashMap::new();
         if let Some(state) = app.try_state::<PeripheralBatteryState>() {
-            let prev = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let prev = state.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
             for dev in prev.devices {
                 cache.insert(dev.id.clone(), dev);
             }
         }
-        run_scan_and_publish(&app, &mut cache)
+        let snap = run_scan_and_publish(&app, &mut cache);
+        notify_peripherals_watch(&app);
+        snap
     })
     .await
-    .map_err(|_| "刷新外设电量中断".to_string())
+    .map_err(|_| "刷新外设电量中断".to_string())?;
+    Ok(result)
 }
 
-/// 启动后台低频键鼠电量监视线程（默认 60 秒轮询一次，全屏避让期间亦持续低频监测以确保低电量及时浮出预警）。
+/// 启动后台低频键鼠电量监视线程（活跃期精准 60 秒休眠，非活跃期阻塞于 Condvar，0 空转）。
 pub fn start(app: tauri::AppHandle) {
     use crate::{windows, AppState};
     use std::sync::atomic::Ordering;
     use tauri::{Emitter, Manager};
+
+    const POLL_INTERVAL: Duration = Duration::from_secs(60);
 
     std::thread::Builder::new()
         .name("island-peripherals".into())
         .spawn(move || {
             let mut cache: HashMap<String, PeripheralBattery> = HashMap::new();
             let mut low_battery = LowBatteryTracker::default();
-            let mut last_poll: Option<std::time::Instant> = None;
+            let mut last_poll: Option<Instant> = None;
             let mut was_enabled = false;
 
-            while app.state::<AppState>().running.load(Ordering::Relaxed) {
-                let state = app.state::<AppState>();
+            loop {
+                let mut seen_epoch = app
+                    .try_state::<PeripheralBatteryState>()
+                    .map(|s| s.watch.current_epoch())
+                    .unwrap_or(0);
+                let Some(state) = app.try_state::<AppState>() else {
+                    break;
+                };
+                if !state.running.load(Ordering::Relaxed) {
+                    break;
+                }
                 let ui = state.ui.snapshot();
                 let demand = state
                     .provider_demand
@@ -1315,15 +1389,14 @@ pub fn start(app: tauri::AppHandle) {
                     native_bar_visible
                 };
                 let demand_allows = !demand.synced || demand.want_peripherals;
-                // 只要开启了键鼠电量、前端需求允许且灵动岛可见，每 60 秒低频读取一次。
                 let active = enabled && demand_allows && bar_visible;
 
                 if active {
                     let due = !was_enabled
-                        || last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(60));
+                        || last_poll.is_none_or(|t| t.elapsed() >= POLL_INTERVAL);
                     if due {
                         was_enabled = true;
-                        last_poll = Some(std::time::Instant::now());
+                        last_poll = Some(Instant::now());
                         let snapshot = run_scan_and_publish(&app, &mut cache);
                         for alert in low_battery.evaluate(&snapshot.devices) {
                             let _ = app.emit_to(
@@ -1338,19 +1411,29 @@ pub fn start(app: tauri::AppHandle) {
                             );
                         }
                     }
-                } else if was_enabled && !enabled {
-                    was_enabled = false;
-                    last_poll = None;
-                    cache.clear();
-                    low_battery.clear();
-                    let empty = PeripheralBatterySnapshot::default();
-                    if let Some(state) = app.try_state::<PeripheralBatteryState>() {
-                        *state.0.lock().unwrap_or_else(|e| e.into_inner()) = empty.clone();
+                    let remaining = last_poll
+                        .map(|t| POLL_INTERVAL.saturating_sub(t.elapsed()))
+                        .unwrap_or(POLL_INTERVAL);
+                    if let Some(pstate) = app.try_state::<PeripheralBatteryState>() {
+                        pstate.watch.wait_timeout_exact(&mut seen_epoch, remaining);
                     }
-                    let _ = app.emit_to(windows::BAR, PERIPHERALS_EVENT, &empty);
+                } else {
+                    if was_enabled && !enabled {
+                        was_enabled = false;
+                        last_poll = None;
+                        cache.clear();
+                        low_battery.clear();
+                        let empty = PeripheralBatterySnapshot::default();
+                        if let Some(pstate) = app.try_state::<PeripheralBatteryState>() {
+                            *pstate.snapshot.lock().unwrap_or_else(|e| e.into_inner()) =
+                                empty.clone();
+                        }
+                        let _ = app.emit_to(windows::BAR, PERIPHERALS_EVENT, &empty);
+                    }
+                    if let Some(pstate) = app.try_state::<PeripheralBatteryState>() {
+                        pstate.watch.wait_indefinitely(&mut seen_epoch);
+                    }
                 }
-
-                std::thread::sleep(Duration::from_secs(if active { 2 } else { 5 }));
             }
         })
         .ok();
@@ -1471,6 +1554,26 @@ mod tests {
         let again = tracker.evaluate(&[make(19, false, false)]);
         assert_eq!(again.len(), 1);
         assert!(!again[0].critical);
+    }
+
+    #[test]
+    fn watch_control_blocks_until_notified_without_losing_early_wakeup() {
+        let control = Arc::new(WatchControl::default());
+        let mut seen = control.current_epoch();
+        control.notify();
+        // 提前触发的通知必须在 wait 时立即消费，不会永久挂死
+        control.wait_indefinitely(&mut seen);
+
+        let bg = control.clone();
+        let started = Instant::now();
+        let mut bg_seen = seen;
+        let handle = std::thread::spawn(move || {
+            bg.wait_timeout_exact(&mut bg_seen, Duration::from_secs(5));
+        });
+        std::thread::sleep(Duration::from_millis(25));
+        control.notify();
+        handle.join().expect("WatchControl 应被 notify 立即唤醒");
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

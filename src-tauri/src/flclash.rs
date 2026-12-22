@@ -2158,7 +2158,7 @@ impl FlClashState {
             .clone()
     }
 
-    fn record_foreground_process(&self, process_name: String) {
+    pub(crate) fn record_foreground_process(&self, process_name: String) {
         let clean = normalize_process_name(&process_name);
         if clean.is_empty() {
             return;
@@ -2262,28 +2262,7 @@ pub fn start(app: AppHandle) {
         run_rule_http_server(server_app).await;
     });
 
-    // 2. 启动 Windows 前台应用轻量追踪（记录最近非 DesktopHub-Lite 前台进程）
-    #[cfg(windows)]
-    {
-        let fg_app = app.clone();
-        let _ = std::thread::Builder::new()
-            .name("flclash-fg-track".into())
-            .spawn(move || loop {
-                if let Some(app_state) = fg_app.try_state::<AppState>() {
-                    if !app_state.running.load(Ordering::Relaxed) {
-                        break;
-                    }
-                } else {
-                    break;
-                }
-                if let Some(proc_name) = current_foreground_process_name() {
-                    if let Some(fc) = fg_app.try_state::<FlClashState>() {
-                        fc.record_foreground_process(proc_name);
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(900));
-            });
-    }
+    // 2. 前台窗口进程追踪已合并至 desktop_features 的单一 SetWinEventHook 观察者（零轮询）。
 
     // 3. 启动后延迟 2 秒尝试与运行中的 FlClash 同步已挂载的 dhl_* 规则源
     let sync_app = app.clone();
@@ -2411,25 +2390,18 @@ fn parse_rule_route(path: &str) -> Option<(&str, &str)> {
 }
 
 #[cfg(windows)]
-fn current_foreground_process_name() -> Option<String> {
+pub(crate) fn process_name_for_pid(pid: u32) -> Option<String> {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
+    if pid == 0 || pid == std::process::id() {
+        return None;
+    }
     unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.0.is_null() {
-            return None;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 || pid == std::process::id() {
-            return None;
-        }
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = vec![0u16; 512];
         let mut len = buf.len() as u32;

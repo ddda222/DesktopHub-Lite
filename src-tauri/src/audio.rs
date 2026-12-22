@@ -2,9 +2,9 @@
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Mutex,
+    Arc, Condvar, Mutex,
 };
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const PROFILES_FILE: &str = "audio-profiles.json";
@@ -12,6 +12,7 @@ pub const AUDIO_DEVICES_CHANGED_EVENT: &str = "audio-devices-changed";
 pub const VOLUME_FEEDBACK_EVENT: &str = "island-volume-feedback";
 pub const AUDIO_PLAYBACK_STATE_EVENT: &str = "island-audio-playback";
 /// 播放停止后的余韵保持时长（毫秒），避免歌单切歌瞬间左侧声波小圆岛频繁抖动抽缩。
+#[cfg_attr(not(test), allow(dead_code))]
 pub const PLAYBACK_PAUSE_HOLD_MS: u64 = 2500;
 /// 灵动岛自身写入系统音量后的外部变化静默窗口（毫秒），避免回环重触发外部回执。
 const SELF_VOLUME_SUPPRESS_MS: u64 = 450;
@@ -65,6 +66,7 @@ pub fn should_emit_volume_change(prev: Option<(u8, bool)>, next: (u8, bool)) -> 
 }
 
 /// 基于实时电平峰值与活跃会话计算播放态，暂停后保留 2.5s 平滑余韵窗口防闪动。
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn resolve_playback_playing(
     raw_playing: bool,
     hold_until_ms: Option<u64>,
@@ -82,10 +84,142 @@ pub fn resolve_playback_playing(
         (false, None)
     }
 }
+/// 外部主音量变化事件分流决策（将回执弹窗与静音态同步解耦）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VolumeNotifyDecision {
+    pub emit_feedback: bool,
+    pub emit_playback_mute: bool,
+}
+
+/// 综合上次音量、静音状态、自写静默窗口，判定本次原生回调应派发哪些前端事件。
+pub fn decide_volume_notifications(
+    prev_vol: Option<(u8, bool)>,
+    prev_muted: Option<bool>,
+    next: (u8, bool),
+    now_ms: u64,
+    last_self_write_ms: u64,
+) -> VolumeNotifyDecision {
+    let emit_feedback = should_emit_volume_change(prev_vol, next)
+        && now_ms.saturating_sub(last_self_write_ms) > SELF_VOLUME_SUPPRESS_MS;
+    let emit_playback_mute = prev_muted.is_some_and(|m| m != next.1);
+    VolumeNotifyDecision {
+        emit_feedback,
+        emit_playback_mute,
+    }
+}
+
+#[derive(Default)]
+struct AudioWatchInbox {
+    pending_volume: Option<(u8, bool)>,
+    devices_changed: bool,
+    rebind_endpoint: bool,
+    shutdown: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AudioWatchBatch {
+    pub pending_volume: Option<(u8, bool)>,
+    pub devices_changed: bool,
+    pub rebind_endpoint: bool,
+    pub shutdown: bool,
+}
+
+impl AudioWatchBatch {
+    fn has_event(&self) -> bool {
+        self.pending_volume.is_some() || self.devices_changed || self.rebind_endpoint || self.shutdown
+    }
+}
+
+/// Core Audio 原生回调与后台监听线程之间的零轮询信号信箱。
+#[derive(Default)]
+pub(crate) struct AudioWatchSignal {
+    inbox: Mutex<AudioWatchInbox>,
+    cvar: Condvar,
+}
+
+impl AudioWatchSignal {
+    pub fn push_volume(&self, volume: u8, muted: bool) {
+        let mut guard = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        guard.pending_volume = Some((volume, muted));
+        self.cvar.notify_one();
+    }
+
+    pub fn push_device_change(&self, rebind_endpoint: bool) {
+        let mut guard = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        guard.devices_changed = true;
+        guard.rebind_endpoint |= rebind_endpoint;
+        self.cvar.notify_one();
+    }
+
+    pub fn shutdown(&self) {
+        let mut guard = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        guard.shutdown = true;
+        self.cvar.notify_all();
+    }
+
+    fn take_batch(guard: &mut AudioWatchInbox) -> AudioWatchBatch {
+        let batch = AudioWatchBatch {
+            pending_volume: guard.pending_volume.take(),
+            devices_changed: guard.devices_changed,
+            rebind_endpoint: guard.rebind_endpoint,
+            shutdown: guard.shutdown,
+        };
+        guard.devices_changed = false;
+        guard.rebind_endpoint = false;
+        batch
+    }
+
+    /// 阻塞等待下一条音频原生回调或退出信号（静息期 0 次定时唤醒）。
+    pub fn wait_next(&self) -> AudioWatchBatch {
+        let mut guard = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            let batch = Self::take_batch(&mut guard);
+            if batch.has_event() {
+                return batch;
+            }
+            guard = self.cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// 仅在极端 COM 初始化失败时退避等待，期间仍可被退出信号立即唤醒。
+    #[cfg(windows)]
+    pub fn wait_retry(&self, delay: Duration) -> AudioWatchBatch {
+        let mut guard = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        let first = Self::take_batch(&mut guard);
+        if first.has_event() {
+            return first;
+        }
+        let deadline = std::time::Instant::now() + delay;
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return Self::take_batch(&mut guard);
+            }
+            let (next_guard, _) = self
+                .cvar
+                .wait_timeout(guard, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            guard = next_guard;
+            let batch = Self::take_batch(&mut guard);
+            if batch.has_event() {
+                return batch;
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct AudioState {
     operations: tokio::sync::Mutex<()>,
     profiles: Mutex<()>,
+    watch: Arc<AudioWatchSignal>,
+}
+
+/// 通知音频监听线程注销 COM 回调并立即退出（供应用退出路径调用）。
+pub fn shutdown(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AudioState>() {
+        state.watch.shutdown();
+    }
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,80 +438,19 @@ pub async fn toggle_system_mute(state: State<'_, AudioState>) -> Result<SystemVo
     })
 }
 
-/// 轻量监测 Windows 默认输出设备、主音量变化与活跃音频播放态，按需推送给灵动岛与调音台。
+/// 轻量监听 Windows 默认输出设备、系统主音量与静音状态（全原生 COM 回调，静息态 0 次轮询唤醒）。
 pub fn start_device_watch(app: AppHandle) {
     #[cfg(windows)]
     {
+        let signal = app
+            .try_state::<AudioState>()
+            .map(|s| s.watch.clone())
+            .unwrap_or_default();
         let _ = std::thread::Builder::new()
             .name("audio-device-watch".into())
             .spawn(move || {
-                let state = app.state::<crate::AppState>();
                 let _: Result<(), String> = platform::with_com(|| {
-                    let mut last_sig: Option<String> = None;
-                    let mut last_vol: Option<(u8, bool)> = None;
-                    let mut last_playback: Option<(bool, bool)> = None;
-                    let mut playback_hold_until: Option<u64> = None;
-                    let mut tick: u64 = 0;
-
-                    while state.running.load(std::sync::atomic::Ordering::Relaxed) {
-                        let now_ms = now_epoch_ms();
-
-                        // 1. 每 ~180ms 极轻读取主音量/静音，外部快捷键调节时即时触发胶囊横向音量条回执
-                        if let Ok(cur_vol) = platform::read_master_volume() {
-                            if should_emit_volume_change(last_vol, cur_vol) {
-                                let last_self = LAST_SELF_VOLUME_WRITE_MS.load(Ordering::SeqCst);
-                                if now_ms.saturating_sub(last_self) > SELF_VOLUME_SUPPRESS_MS {
-                                    let _ = app.emit_to(
-                                        crate::windows::BAR,
-                                        VOLUME_FEEDBACK_EVENT,
-                                        SystemVolumeFeedback {
-                                            volume: cur_vol.0,
-                                            muted: cur_vol.1,
-                                            source: "external".into(),
-                                        },
-                                    );
-                                }
-                            }
-                            last_vol = Some(cur_vol);
-                        }
-
-                        // 2. 每 ~360ms 轻量读取默认端点电平峰值，判断当前是否正在播放音频（暂停后 2.5s 余韵吸回）
-                        if tick % 2 == 0 {
-                            if let Ok((raw_playing, muted, peak)) = platform::read_playback_peak() {
-                                let (effective_playing, next_hold) =
-                                    resolve_playback_playing(raw_playing, playback_hold_until, now_ms);
-                                playback_hold_until = next_hold;
-                                let next_pair = (effective_playing, muted);
-                                if last_playback != Some(next_pair) {
-                                    last_playback = Some(next_pair);
-                                    let _ = app.emit_to(
-                                        crate::windows::BAR,
-                                        AUDIO_PLAYBACK_STATE_EVENT,
-                                        AudioPlaybackState {
-                                            playing: effective_playing,
-                                            muted,
-                                            peak,
-                                        },
-                                    );
-                                }
-                            }
-                        }
-
-                        // 3. 每 ~1.8s 检视默认输出设备热插拔变化
-                        if tick % 10 == 0 {
-                            if let Ok(sig) = platform::device_signature() {
-                                if let Some(ref prev) = last_sig {
-                                    if prev != &sig {
-                                        let _ = app.emit(AUDIO_DEVICES_CHANGED_EVENT, ());
-                                    }
-                                }
-                                last_sig = Some(sig);
-                            }
-                        }
-
-                        tick = tick.wrapping_add(1);
-                        std::thread::sleep(std::time::Duration::from_millis(180));
-                    }
+                    platform::run_event_watch(&app, &signal);
                     Ok(())
                 });
             });
@@ -392,11 +465,33 @@ pub fn start_device_watch(app: AppHandle) {
 mod platform {
     use super::*;
     use sha2::{Digest, Sha256};
-    use windows::{core::{Interface, PWSTR}, Win32::{
-        Foundation::{CloseHandle, PROPERTYKEY},
-        Media::Audio::{Endpoints::{IAudioEndpointVolume, IAudioMeterInformation}, *},
-        System::{Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ, StructuredStorage::{PropVariantClear, PropVariantToStringAlloc}}, Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_NAME_WIN32}},
-    }};
+    use core::ffi::c_void;
+    use std::ptr;
+    use std::sync::atomic::AtomicU32;
+    use windows::{
+        core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR, PWSTR},
+        Win32::{
+            Foundation::{CloseHandle, E_NOINTERFACE, E_POINTER, PROPERTYKEY, S_OK},
+            Media::Audio::{
+                Endpoints::{
+                    IAudioEndpointVolume, IAudioEndpointVolumeCallback,
+                    IAudioEndpointVolumeCallback_Vtbl, IAudioMeterInformation,
+                },
+                *,
+            },
+            System::{
+                Com::{
+                    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+                    COINIT_MULTITHREADED, STGM_READ,
+                    StructuredStorage::{PropVariantClear, PropVariantToStringAlloc},
+                },
+                Threading::{
+                    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+                    PROCESS_QUERY_LIMITED_INFORMATION,
+                },
+            },
+        },
+    };
     struct ComGuard;
     impl Drop for ComGuard { fn drop(&mut self) { unsafe { CoUninitialize() } } }
     pub fn with_com<T>(job: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
@@ -590,32 +685,364 @@ mod platform {
         })
     }
 
-    /// 轻量读取当前默认播放设备与活跃设备集合指纹（不激活会话管理器，极低开销）。
-    pub fn device_signature() -> Result<String, String> {
-        unsafe {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                    .map_err(|_| "Windows 音频服务不可用")?;
-            let default_id = enumerator
-                .GetDefaultAudioEndpoint(eRender, eConsole)
-                .ok()
-                .and_then(|dev| dev.GetId().ok().map(|raw| owned_string(raw)))
-                .unwrap_or_default();
-            let devices = enumerator
-                .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
-                .map_err(|_| "无法枚举播放设备")?;
-            let count = devices.GetCount().unwrap_or(0);
-            let mut ids = Vec::with_capacity(count as usize);
-            for index in 0..count {
-                if let Ok(dev) = devices.Item(index) {
-                    if let Ok(raw) = dev.GetId() {
-                        ids.push(owned_string(raw));
+    /// 手工实现的 Core Audio `IAudioEndpointVolumeCallback` COM 对象：
+    /// 回调内仅写入互斥信箱并唤醒 `Condvar`，绝不直接重绑或注销 COM 接口，避免死锁。
+    #[repr(C)]
+    struct VolumeCallbackCom {
+        vtable: &'static IAudioEndpointVolumeCallback_Vtbl,
+        ref_count: AtomicU32,
+        signal: Arc<AudioWatchSignal>,
+    }
+
+    impl VolumeCallbackCom {
+        const VTABLE: IAudioEndpointVolumeCallback_Vtbl = IAudioEndpointVolumeCallback_Vtbl {
+            base__: IUnknown_Vtbl {
+                QueryInterface: Self::query_interface,
+                AddRef: Self::add_ref,
+                Release: Self::release,
+            },
+            OnNotify: Self::on_notify,
+        };
+
+        fn create(signal: Arc<AudioWatchSignal>) -> IAudioEndpointVolumeCallback {
+            let boxed = Box::new(Self {
+                vtable: &Self::VTABLE,
+                ref_count: AtomicU32::new(1),
+                signal,
+            });
+            let raw = Box::into_raw(boxed) as *mut c_void;
+            unsafe { IAudioEndpointVolumeCallback::from_raw(raw) }
+        }
+
+        unsafe extern "system" fn query_interface(
+            this: *mut c_void,
+            iid: *const GUID,
+            interface: *mut *mut c_void,
+        ) -> HRESULT {
+            if interface.is_null() {
+                return E_POINTER;
+            }
+            if iid.is_null() {
+                *interface = ptr::null_mut();
+                return E_NOINTERFACE;
+            }
+            let target_iid = *iid;
+            if target_iid == IUnknown::IID || target_iid == IAudioEndpointVolumeCallback::IID {
+                let obj = &*(this as *const Self);
+                obj.ref_count.fetch_add(1, Ordering::Relaxed);
+                *interface = this;
+                S_OK
+            } else {
+                *interface = ptr::null_mut();
+                E_NOINTERFACE
+            }
+        }
+
+        unsafe extern "system" fn add_ref(this: *mut c_void) -> u32 {
+            let obj = &*(this as *const Self);
+            obj.ref_count.fetch_add(1, Ordering::Relaxed) + 1
+        }
+
+        unsafe extern "system" fn release(this: *mut c_void) -> u32 {
+            let obj = &*(this as *const Self);
+            let prev = obj.ref_count.fetch_sub(1, Ordering::Release);
+            if prev == 1 {
+                std::sync::atomic::fence(Ordering::Acquire);
+                drop(Box::from_raw(this as *mut Self));
+            }
+            prev.saturating_sub(1)
+        }
+
+        unsafe extern "system" fn on_notify(
+            this: *mut c_void,
+            pnotify: *mut AUDIO_VOLUME_NOTIFICATION_DATA,
+        ) -> HRESULT {
+            if !pnotify.is_null() {
+                let obj = &*(this as *const Self);
+                let data = &*pnotify;
+                obj.signal
+                    .push_volume(normalize_volume_scalar(data.fMasterVolume), data.bMuted.as_bool());
+            }
+            S_OK
+        }
+    }
+
+    /// 手工实现的 Core Audio `IMMNotificationClient` COM 对象：
+    /// 监听默认输出设备切换与设备热插拔，通知监听线程即时发事件并重绑端点。
+    #[repr(C)]
+    struct NotificationClientCom {
+        vtable: &'static IMMNotificationClient_Vtbl,
+        ref_count: AtomicU32,
+        signal: Arc<AudioWatchSignal>,
+    }
+
+    impl NotificationClientCom {
+        const VTABLE: IMMNotificationClient_Vtbl = IMMNotificationClient_Vtbl {
+            base__: IUnknown_Vtbl {
+                QueryInterface: Self::query_interface,
+                AddRef: Self::add_ref,
+                Release: Self::release,
+            },
+            OnDeviceStateChanged: Self::on_device_state_changed,
+            OnDeviceAdded: Self::on_device_added,
+            OnDeviceRemoved: Self::on_device_removed,
+            OnDefaultDeviceChanged: Self::on_default_device_changed,
+            OnPropertyValueChanged: Self::on_property_value_changed,
+        };
+
+        fn create(signal: Arc<AudioWatchSignal>) -> IMMNotificationClient {
+            let boxed = Box::new(Self {
+                vtable: &Self::VTABLE,
+                ref_count: AtomicU32::new(1),
+                signal,
+            });
+            let raw = Box::into_raw(boxed) as *mut c_void;
+            unsafe { IMMNotificationClient::from_raw(raw) }
+        }
+
+        unsafe extern "system" fn query_interface(
+            this: *mut c_void,
+            iid: *const GUID,
+            interface: *mut *mut c_void,
+        ) -> HRESULT {
+            if interface.is_null() {
+                return E_POINTER;
+            }
+            if iid.is_null() {
+                *interface = ptr::null_mut();
+                return E_NOINTERFACE;
+            }
+            let target_iid = *iid;
+            if target_iid == IUnknown::IID || target_iid == IMMNotificationClient::IID {
+                let obj = &*(this as *const Self);
+                obj.ref_count.fetch_add(1, Ordering::Relaxed);
+                *interface = this;
+                S_OK
+            } else {
+                *interface = ptr::null_mut();
+                E_NOINTERFACE
+            }
+        }
+
+        unsafe extern "system" fn add_ref(this: *mut c_void) -> u32 {
+            let obj = &*(this as *const Self);
+            obj.ref_count.fetch_add(1, Ordering::Relaxed) + 1
+        }
+
+        unsafe extern "system" fn release(this: *mut c_void) -> u32 {
+            let obj = &*(this as *const Self);
+            let prev = obj.ref_count.fetch_sub(1, Ordering::Release);
+            if prev == 1 {
+                std::sync::atomic::fence(Ordering::Acquire);
+                drop(Box::from_raw(this as *mut Self));
+            }
+            prev.saturating_sub(1)
+        }
+
+        unsafe extern "system" fn on_device_state_changed(
+            this: *mut c_void,
+            _pwstrdeviceid: PCWSTR,
+            _dwnewstate: DEVICE_STATE,
+        ) -> HRESULT {
+            let obj = &*(this as *const Self);
+            obj.signal.push_device_change(true);
+            S_OK
+        }
+
+        unsafe extern "system" fn on_device_added(
+            this: *mut c_void,
+            _pwstrdeviceid: PCWSTR,
+        ) -> HRESULT {
+            let obj = &*(this as *const Self);
+            obj.signal.push_device_change(false);
+            S_OK
+        }
+
+        unsafe extern "system" fn on_device_removed(
+            this: *mut c_void,
+            _pwstrdeviceid: PCWSTR,
+        ) -> HRESULT {
+            let obj = &*(this as *const Self);
+            obj.signal.push_device_change(true);
+            S_OK
+        }
+
+        unsafe extern "system" fn on_default_device_changed(
+            this: *mut c_void,
+            flow: EDataFlow,
+            role: ERole,
+            _pwstrdefaultdeviceid: PCWSTR,
+        ) -> HRESULT {
+            if flow == eRender {
+                let obj = &*(this as *const Self);
+                obj.signal.push_device_change(role == eConsole);
+            }
+            S_OK
+        }
+
+        unsafe extern "system" fn on_property_value_changed(
+            _this: *mut c_void,
+            _pwstrdeviceid: PCWSTR,
+            _key: PROPERTYKEY,
+        ) -> HRESULT {
+            S_OK
+        }
+    }
+
+    unsafe fn unbind_endpoint(
+        bound: &mut Option<(IMMDevice, IAudioEndpointVolume)>,
+        vol_cb: &IAudioEndpointVolumeCallback,
+    ) {
+        if let Some((_device, endpoint)) = bound.take() {
+            let _ = endpoint.UnregisterControlChangeNotify(vol_cb);
+        }
+    }
+
+    unsafe fn bind_default_endpoint(
+        enumerator: &IMMDeviceEnumerator,
+        vol_cb: &IAudioEndpointVolumeCallback,
+    ) -> Option<(IMMDevice, IAudioEndpointVolume, (u8, bool))> {
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let endpoint: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
+        let scalar = endpoint.GetMasterVolumeLevelScalar().ok()?;
+        let muted = endpoint.GetMute().ok()?.as_bool();
+        endpoint.RegisterControlChangeNotify(vol_cb).ok()?;
+        Some((device, endpoint, (normalize_volume_scalar(scalar), muted)))
+    }
+
+    /// 在单一 MTA 线程内持久化持有 `IMMDeviceEnumerator` 与默认端点 `IAudioEndpointVolume`，
+    /// 通过原生回调驱动音量、静音与设备变化通知；静息期完全阻塞在 `Condvar` 上（0 轮询）。
+    pub fn run_event_watch(app: &AppHandle, signal: &Arc<AudioWatchSignal>) {
+        let Some(state) = app.try_state::<crate::AppState>() else {
+            return;
+        };
+        let vol_cb = VolumeCallbackCom::create(signal.clone());
+        let notif_cb = NotificationClientCom::create(signal.clone());
+        let mut enumerator: Option<IMMDeviceEnumerator> = None;
+        let mut bound: Option<(IMMDevice, IAudioEndpointVolume)> = None;
+        let mut last_vol: Option<(u8, bool)> = None;
+        let mut last_muted: Option<bool> = None;
+
+        while state.running.load(Ordering::Relaxed) {
+            if enumerator.is_none() {
+                let created = unsafe {
+                    CoCreateInstance::<_, IMMDeviceEnumerator>(
+                        &MMDeviceEnumerator,
+                        None,
+                        CLSCTX_ALL,
+                    )
+                };
+                match created {
+                    Ok(en) => {
+                        if let Err(err) =
+                            unsafe { en.RegisterEndpointNotificationCallback(&notif_cb) }
+                        {
+                            crate::log_warn!("注册音频设备变更回调失败：{err}");
+                            let batch = signal.wait_retry(Duration::from_secs(10));
+                            if batch.shutdown {
+                                break;
+                            }
+                            continue;
+                        }
+                        if let Some((dev, ep, initial)) =
+                            unsafe { bind_default_endpoint(&en, &vol_cb) }
+                        {
+                            last_vol = Some(initial);
+                            last_muted = Some(initial.1);
+                            bound = Some((dev, ep));
+                        }
+                        enumerator = Some(en);
+                    }
+                    Err(err) => {
+                        crate::log_warn!("初始化 Windows 音频枚举器失败，将在 10 秒后重试：{err}");
+                        let batch = signal.wait_retry(Duration::from_secs(10));
+                        if batch.shutdown {
+                            break;
+                        }
+                        continue;
                     }
                 }
             }
-            ids.sort();
-            Ok(format!("{default_id}|{}", ids.join(",")))
+
+            let batch = signal.wait_next();
+            if batch.shutdown || !state.running.load(Ordering::Relaxed) {
+                break;
+            }
+
+            if batch.devices_changed {
+                let _ = app.emit_to(crate::windows::BAR, AUDIO_DEVICES_CHANGED_EVENT, ());
+                if batch.rebind_endpoint || bound.is_none() {
+                    unsafe { unbind_endpoint(&mut bound, &vol_cb) };
+                    if let Some(ref en) = enumerator {
+                        match unsafe { bind_default_endpoint(en, &vol_cb) } {
+                            Some((dev, ep, initial)) => {
+                                let prev_muted = last_muted;
+                                last_vol = Some(initial);
+                                last_muted = Some(initial.1);
+                                bound = Some((dev, ep));
+                                if prev_muted.is_some_and(|m| m != initial.1) {
+                                    let _ = app.emit_to(
+                                        crate::windows::BAR,
+                                        AUDIO_PLAYBACK_STATE_EVENT,
+                                        AudioPlaybackState {
+                                            playing: false,
+                                            muted: initial.1,
+                                            peak: 0.0,
+                                        },
+                                    );
+                                }
+                            }
+                            None => {
+                                // 默认设备暂不可用（如全部拔出或 AUDCLNT_E_DEVICE_INVALIDATED），
+                                // 保持未绑定状态静默等待下一次设备插入/变更回调。
+                                last_vol = None;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(next_vol) = batch.pending_volume {
+                let now_ms = now_epoch_ms();
+                let last_self = LAST_SELF_VOLUME_WRITE_MS.load(Ordering::SeqCst);
+                let decision =
+                    decide_volume_notifications(last_vol, last_muted, next_vol, now_ms, last_self);
+                if decision.emit_feedback {
+                    let _ = app.emit_to(
+                        crate::windows::BAR,
+                        VOLUME_FEEDBACK_EVENT,
+                        SystemVolumeFeedback {
+                            volume: next_vol.0,
+                            muted: next_vol.1,
+                            source: "external".into(),
+                        },
+                    );
+                }
+                if decision.emit_playback_mute {
+                    let _ = app.emit_to(
+                        crate::windows::BAR,
+                        AUDIO_PLAYBACK_STATE_EVENT,
+                        AudioPlaybackState {
+                            playing: false,
+                            muted: next_vol.1,
+                            peak: 0.0,
+                        },
+                    );
+                }
+                last_vol = Some(next_vol);
+                last_muted = Some(next_vol.1);
+            }
         }
+
+        // 在 ComGuard 执行 CoUninitialize 之前必须先注销回调并释放全部 COM 接口。
+        unsafe {
+            unbind_endpoint(&mut bound, &vol_cb);
+            if let Some(en) = enumerator.take() {
+                let _ = en.UnregisterEndpointNotificationCallback(&notif_cb);
+            }
+        }
+        drop(vol_cb);
+        drop(notif_cb);
     }
     pub fn update(id: &str, volume: Option<f32>, muted: Option<bool>) -> Result<Session, String> {
         let entry = enumerate()?.entries.into_iter().find(|e| e.info.id == id);
@@ -782,5 +1209,57 @@ mod tests {
             resolve_playback_playing(false, hold_mid, 10_000 + PLAYBACK_PAUSE_HOLD_MS);
         assert!(!playing_after);
         assert_eq!(hold_after, None);
+    }
+
+    #[test]
+    fn volume_callback_decision_respects_self_suppress_and_mute_sync() {
+        // 首帧基线不误弹窗，也不误发静音变化
+        let init = decide_volume_notifications(None, None, (50, false), 10_000, 0);
+        assert!(!init.emit_feedback);
+        assert!(!init.emit_playback_mute);
+
+        // 外部快捷键调音量：超出自写静默窗口时发出回执
+        let ext = decide_volume_notifications(
+            Some((50, false)),
+            Some(false),
+            (58, false),
+            10_000,
+            9_000,
+        );
+        assert!(ext.emit_feedback);
+        assert!(!ext.emit_playback_mute);
+
+        // 自身写入静音后的静默窗口内：抑制外部回执弹窗，但仍同步最新静音态
+        let self_mute = decide_volume_notifications(
+            Some((58, false)),
+            Some(false),
+            (58, true),
+            10_200,
+            10_000,
+        );
+        assert!(!self_mute.emit_feedback);
+        assert!(self_mute.emit_playback_mute);
+    }
+
+    #[test]
+    fn watch_signal_coalesces_events_and_wakes_immediately_on_shutdown() {
+        let signal = Arc::new(AudioWatchSignal::default());
+        signal.push_volume(30, false);
+        signal.push_volume(42, true);
+        signal.push_device_change(false);
+        signal.push_device_change(true);
+
+        let batch = signal.wait_next();
+        assert_eq!(batch.pending_volume, Some((42, true)));
+        assert!(batch.devices_changed);
+        assert!(batch.rebind_endpoint);
+        assert!(!batch.shutdown);
+
+        let worker_sig = signal.clone();
+        let handle = std::thread::spawn(move || worker_sig.wait_next());
+        std::thread::sleep(Duration::from_millis(20));
+        signal.shutdown();
+        let exit_batch = handle.join().expect("音频信号线程应立即退出");
+        assert!(exit_batch.shutdown);
     }
 }
