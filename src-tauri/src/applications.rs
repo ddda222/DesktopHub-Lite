@@ -145,7 +145,9 @@ pub fn initials_of(name: &str) -> String {
         return "?".into();
     }
     let mut chars = trimmed.chars();
-    let first = chars.next().unwrap();
+    let Some(first) = chars.next() else {
+        return "?".into();
+    };
     if first.is_ascii_alphanumeric() {
         let mut out = String::new();
         out.push(first.to_ascii_uppercase());

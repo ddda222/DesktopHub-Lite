@@ -11,7 +11,7 @@ use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 
 pub const CONNECTIVITY_EVENT: &str = "island-connectivity-state";
@@ -487,7 +487,7 @@ pub async fn set_wifi_enabled(
 ) -> Result<ConnectivitySnapshot, String> {
     if state.qa_mode {
         let next = state.toggle_qa(RadioTarget::WiFi, enabled);
-        let _ = app.emit(CONNECTIVITY_EVENT, &next);
+        crate::windows::emit_to_existing(&app, &[crate::windows::BAR], CONNECTIVITY_EVENT, &next);
         return Ok(next);
     }
     let (reply, rx) = oneshot::channel();
@@ -508,7 +508,7 @@ pub async fn set_bluetooth_enabled(
 ) -> Result<ConnectivitySnapshot, String> {
     if state.qa_mode {
         let next = state.toggle_qa(RadioTarget::Bluetooth, enabled);
-        let _ = app.emit(CONNECTIVITY_EVENT, &next);
+        crate::windows::emit_to_existing(&app, &[crate::windows::BAR], CONNECTIVITY_EVENT, &next);
         return Ok(next);
     }
     let (reply, rx) = oneshot::channel();
@@ -963,7 +963,7 @@ mod platform {
         };
         let changed = state.store_if_changed(snapshot.clone());
         if changed || force_emit {
-            let _ = app.emit(CONNECTIVITY_EVENT, &snapshot);
+            crate::windows::emit_to_existing(app, &[crate::windows::BAR], CONNECTIVITY_EVENT, &snapshot);
         }
     }
 

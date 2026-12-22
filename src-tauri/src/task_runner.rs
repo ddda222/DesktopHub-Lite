@@ -14,7 +14,7 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::{app_pack, exec, pack_scripts};
 
@@ -103,7 +103,7 @@ fn snapshot(runner: &TaskRunner) -> TaskState {
 
 fn emit_state(app: &AppHandle) {
     if let Some(runner) = app.try_state::<TaskRunner>() {
-        let _ = app.emit(STATE_EVENT, snapshot(&runner));
+        crate::windows::emit_to_existing(app, &[crate::windows::BAR], STATE_EVENT, &snapshot(&runner));
     }
 }
 
@@ -158,7 +158,7 @@ pub(crate) fn log_line(app: &AppHandle, line: &str) {
         };
         if !batch.is_empty() {
             *last = Instant::now();
-            let _ = app.emit(LOG_EVENT, batch);
+            crate::windows::emit_to_existing(app, &[crate::windows::BAR], LOG_EVENT, &batch);
         }
     }
 }
@@ -172,7 +172,7 @@ fn flush_log(app: &AppHandle) {
         std::mem::take(&mut *pending)
     };
     if !batch.is_empty() {
-        let _ = app.emit(LOG_EVENT, batch);
+        crate::windows::emit_to_existing(app, &[crate::windows::BAR], LOG_EVENT, &batch);
     }
 }
 

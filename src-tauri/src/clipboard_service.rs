@@ -99,7 +99,17 @@ pub struct QuickImageOcrEvent {
 }
 
 pub fn changed(app: &AppHandle) {
-    let _ = app.emit("clipboard-changed", ());
+    crate::windows::emit_to_visible(
+        app,
+        &[
+            crate::windows::BAR,
+            crate::windows::SETTINGS,
+            crate::windows::POP,
+            crate::windows::TRANSLATION,
+        ],
+        "clipboard-changed",
+        &(),
+    );
 }
 fn copied(app: &AppHandle, text: Option<&str>) {
     if let Some(raw) = text.filter(|s| !s.trim().is_empty()) {
@@ -378,7 +388,12 @@ fn process_clipboard_change(app: &AppHandle, sequence: &mut u32, failures: &mut 
                     if !should_retry_clipboard_error(*failures, 3, "") {
                         *sequence = current;
                         *failures = 0;
-                        let _ = app.emit("clipboard-notice", "剪贴板历史保存失败，请检查数据目录");
+                        crate::windows::emit_to_existing(
+                            app,
+                            &[crate::windows::BAR],
+                            "clipboard-notice",
+                            "剪贴板历史保存失败，请检查数据目录",
+                        );
                         false
                     } else {
                         true
@@ -396,7 +411,12 @@ fn process_clipboard_change(app: &AppHandle, sequence: &mut u32, failures: &mut 
             if !should_retry_clipboard_error(*failures, 6, &message) {
                 *sequence = current;
                 *failures = 0;
-                let _ = app.emit("clipboard-notice", message);
+                crate::windows::emit_to_existing(
+                    app,
+                    &[crate::windows::BAR],
+                    "clipboard-notice",
+                    message.as_str(),
+                );
                 false
             } else {
                 true

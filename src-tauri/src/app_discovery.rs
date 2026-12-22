@@ -577,7 +577,7 @@ use std::sync::{
     Mutex,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::applications::{app_from_target, AppConfig, CONFIG_FILE};
 
@@ -640,8 +640,21 @@ fn save_state(app: &AppHandle, state: &DiscoveryState) -> Result<(), String> {
     app_state.store.write(DISCOVERY_FILE, state)
 }
 
+pub(crate) fn current_snapshot(app: &AppHandle) -> DiscoverySnapshot {
+    load_state(app).snapshot()
+}
+
 fn broadcast_discovery(app: &AppHandle, snapshot: &DiscoverySnapshot) {
-    let _ = app.emit(DISCOVERY_EVENT, snapshot);
+    crate::windows::emit_to_visible(
+        app,
+        &[
+            crate::windows::BAR,
+            crate::windows::SETTINGS,
+            crate::windows::POP,
+        ],
+        DISCOVERY_EVENT,
+        snapshot,
+    );
 }
 
 fn perform_scan_sync(app: &AppHandle, force: bool) -> Result<DiscoverySnapshot, String> {
