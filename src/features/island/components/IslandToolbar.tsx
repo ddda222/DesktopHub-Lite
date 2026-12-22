@@ -12,35 +12,8 @@ import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from '
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { GlassLens } from '@/components/liquid-glass'
-import { GlassLayer, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 import type { IconName } from '@/components/icon-data'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
-
-const MORE_MENU_OPTICS: GlassOptics = {
-  bendMode: 'bezel',
-  bendDepth: 0.4,
-  refraction: 1.15,
-  dispersion: 0.24,
-  zoom: 1.02,
-  rimShine: 0.65,
-  tintColor: 'rgb(255,255,255)',
-  borderColor: 'rgb(255,255,255)',
-  borderAlpha: 0.56,
-  outlineColor: 'rgb(15,23,42)',
-  outlineAlpha: 0.08,
-  shadow: 0.55,
-  shadowSoftness: 1.05,
-  shadowOffset: 0.85,
-  cursorLight: true,
-  dark: {
-    tint: 0.54,
-    tintColor: 'rgb(36,36,40)',
-    borderColor: 'rgb(255,255,255)',
-    borderAlpha: 0.36,
-    outlineColor: 'rgb(0,0,0)',
-    outlineAlpha: 0.22
-  }
-}
 import type { TaskState } from '@/features/pack/useTaskRunner'
 import { useGsapPress } from '@/lib/gsapMotion'
 import type { IslandNavLayout } from '@/lib/islandNavLayouts'
@@ -550,7 +523,6 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               ref={(el) => {
                 moreMenuRef.current = el
               }}
-              data-glass-host=""
               className="more-menu relative flex min-w-[188px] flex-col gap-0.5 rounded-[14px] border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] p-1.5 text-ink shadow-[0_14px_34px_rgba(0,0,0,0.42)]"
               role="menu"
               aria-labelledby="island-more-trigger"
@@ -562,15 +534,6 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 e.stopPropagation()
               }}
             >
-              <GlassLayer
-                material="clear"
-                live={false}
-                swell={false}
-                pull={false}
-                blur={4.5}
-                tint={0.44}
-                optics={MORE_MENU_OPTICS}
-              />
               <button
                 type="button"
                 className="more-item relative z-[1] flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"

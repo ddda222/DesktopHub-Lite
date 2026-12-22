@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
-import { GlassLayer, type GlassOptics } from './glass-layer'
 
 export interface GlassLensProps {
   /** 导航容器 ref，透镜将在容器内追踪选中项 */
@@ -25,37 +24,8 @@ interface LensRect {
   height: number
 }
 
-const LENS_OPTICS: GlassOptics = {
-  bendMode: 'bezel',
-  bendDepth: 0.28,
-  refraction: 0.72,
-  dispersion: 0.12,
-  zoom: 1.02,
-  rimShine: 0.42,
-  tintColor: 'rgb(255,255,255)',
-  borderColor: 'rgb(255,255,255)',
-  borderAlpha: 0.42,
-  outlineColor: 'rgb(15,23,42)',
-  outlineAlpha: 0.04,
-  shadow: 0.12,
-  shadowSoftness: 0.85,
-  shadowOffset: 0.45,
-  cursorLight: true,
-  dark: {
-    tint: 0.14,
-    tintColor: 'rgb(255,255,255)',
-    borderColor: 'rgb(255,255,255)',
-    borderAlpha: 0.16,
-    outlineColor: 'rgb(0,0,0)',
-    outlineAlpha: 0.08
-  }
-}
-
 /**
- * 滑动放大镜液态玻璃透镜（对标 onemorethink Liquid Glass GlassLens）：
- * - 平时静止 0% GPU（live={false}），仅在切换选中项的 ~280ms 滑动窗口内调用 followGlass 逐帧折射；
- * - 支持横向（dock / dual / segment）与竖向（rail）导航栏；
- * - 无 WebGL2 时自动保留柔和 CSS 选中胶囊外观。
+ * 滑动选中胶囊透镜（纯 CSS 材质，支持横向 dock/dual/segment 与竖向 rail 导航栏）。
  */
 export function GlassLens({
   containerRef,
@@ -168,22 +138,10 @@ export function GlassLens({
   return (
     <div
       ref={hostRef}
-      data-glass-host=""
       className={cls}
       style={style}
       aria-hidden="true"
-    >
-      <GlassLayer
-        material="clear"
-        live={false}
-        swell={false}
-        pull={false}
-        blur={1.2}
-        tint={0.28}
-        disabled={disabled || !rect}
-        optics={LENS_OPTICS}
-      />
-    </div>
+    />
   )
 }
 

@@ -5,7 +5,6 @@ import {
 } from 'react'
 import { GlassLens } from '@/components/liquid-glass'
 import { useReducedMotion } from '@/store'
-import './components.css'
 
 /** 分段单选按钮项：支持可选视觉分隔线与微徽标。 */
 export interface SegmentedOption<T extends string = string> {

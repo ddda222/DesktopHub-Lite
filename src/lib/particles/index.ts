@@ -45,12 +45,10 @@ export * from './engine'
 export * from './registry'
 export {
   runNanoArmorCoalesce,
-  runStartupCoalesce,
   type NanoArmorCoalesceHandle,
   type NanoArmorCoalesceOptions,
   type NanoCoalescePerfMetrics,
   type NanoCoalesceSolidifyState,
-  type StartupCoalesceOptions,
 } from './effects/lifecycle/startupCoalesce'
 export { shellMorphEffect } from './effects/lifecycle/shellMorph'
 export { navTabSweepEffect } from './effects/nav/tabSweep'

@@ -14,6 +14,7 @@ import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavL
 import { isMotionMode, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { resolveActiveMotionPreset, type MotionPreset } from '@/lib/motionPresets'
 import { computeReorderedAppIds } from '@/features/island/contextMenuPosition'
+import { runClipThumbnailBatch } from '@/features/clipboard/thumbnailBatch'
 import {
   defaultIslandAppearance,
   dismissPanel,
@@ -590,24 +591,25 @@ async function refreshClipboard(): Promise<void> {
 const loadingThumbIds = new Set<string>()
 
 export async function ensureClipThumbnails(items: ClipItem[]): Promise<void> {
-  for (const clip of items) {
-    if (clip.kind !== 'image' || clip.imageUrl || clip.imageMissing || loadingThumbIds.has(clip.id)) {
-      continue
-    }
-    loadingThumbIds.add(clip.id)
-    try {
-      const url = await invokeHost<string>('read_clipboard_thumbnail', { id: clip.id })
-      setState((prev) => ({
-        clips: prev.clips.map((c) => (c.id === clip.id ? { ...c, imageUrl: url, imageMissing: false } : c))
-      }))
-    } catch {
-      setState((prev) => ({
-        clips: prev.clips.map((c) => (c.id === clip.id ? { ...c, imageMissing: true } : c))
-      }))
-    } finally {
-      loadingThumbIds.delete(clip.id)
-    }
-  }
+  await runClipThumbnailBatch({
+    items,
+    loadingIds: loadingThumbIds,
+    readThumbnail: (id) => invokeHost<string>('read_clipboard_thumbnail', { id }),
+    applyPatches: (patches) => {
+      setState((prev) => {
+        let changed = false
+        const nextClips = prev.clips.map((c) => {
+          const patch = patches.get(c.id)
+          if (!patch) return c
+          changed = true
+          return patch.imageMissing
+            ? { ...c, imageMissing: true }
+            : { ...c, imageUrl: patch.imageUrl, imageMissing: false }
+        })
+        return changed ? { clips: nextClips } : prev
+      })
+    },
+  })
 }
 
 let translationSettingsRefresh = 0

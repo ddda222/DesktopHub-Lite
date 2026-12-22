@@ -80,6 +80,10 @@ test('IslandEntry.tsx 保持单浅色标准变体与纯 Tauri 桌面路径', () 
   assert.ok(entry.includes('useCursorDodge'), 'IslandEntry 应接入 useCursorDodge')
   assert.ok(entry.includes('useIslandLivingMotion'), 'IslandEntry 应接入 useIslandLivingMotion')
   assert.ok(entry.includes('NotificationsCenter'), 'IslandEntry 应挂载 NotificationsCenter 通知中心')
+  assert.ok(!entry.includes('GlassLight'), 'IslandEntry 不应再挂载退场的 GlassLight')
+  assert.ok(!entry.includes('useHubStore((s) => s.ocr)'), 'IslandEntry 不应整对象订阅 s.ocr')
+  assert.ok(!entry.includes('useHubStore((s) => s.translation)'), 'IslandEntry 不应整对象订阅 s.translation')
+  assert.ok(entry.includes('lazy(loadClipboardPopover)') && entry.includes('lazy(loadTranslationPanel)'), 'IslandEntry 应对展开态重型面板启用 React.lazy 懒加载')
   assert.ok(
     entry.includes('const blockingApproval = null'),
     'IslandEntry 应已解除旧版全岛霸屏审批模态遮罩'

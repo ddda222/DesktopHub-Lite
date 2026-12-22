@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
-import { GlassLayer, type GlassOptics } from './glass-layer'
 
 export interface GlassRangeSliderProps {
   id?: string
@@ -60,36 +59,6 @@ export function GlassRangeSlider({
     return Math.min(1, Math.max(0, (value - min) / span))
   }, [value, min, max])
 
-  const thumbOptics = useMemo<GlassOptics>(
-    () => ({
-      bendMode: 'bezel',
-      bendDepth: 0.62,
-      refraction: 1.15,
-      dispersion: 0.28,
-      zoom: 1.12,
-      rimShine: 0.92,
-      tintColor: 'rgb(255,255,255)',
-      borderColor: 'rgb(255,255,255)',
-      borderAlpha: 0.42,
-      borderWidth: 1,
-      outlineColor: 'rgb(15,23,42)',
-      outlineAlpha: 0.06,
-      shadow: 0.24,
-      shadowSoftness: 0.85,
-      shadowOffset: 0.6,
-      cursorLight: true,
-      dark: {
-        tint: 0.06,
-        tintColor: 'rgb(255,255,255)',
-        borderColor: 'rgb(255,255,255)',
-        borderAlpha: 0.38,
-        outlineColor: 'rgb(0,0,0)',
-        outlineAlpha: 0.14
-      }
-    }),
-    []
-  )
-
   const baseW = Math.round(22 * lensScale)
   const baseH = Math.round(14 * lensScale)
 
@@ -122,23 +91,10 @@ export function GlassRangeSlider({
 
       <div
         ref={thumbRef}
-        data-glass-host={dragging ? '' : undefined}
         className={`glass-range-thumb${dragging ? ' is-lens' : ''}`}
         style={thumbStyle}
         aria-hidden="true"
-      >
-        {dragging && !disabled && (
-          <GlassLayer
-            material="clear"
-            live={false}
-            swell={false}
-            pull={false}
-            blur={0}
-            tint={0.03}
-            optics={thumbOptics}
-          />
-        )}
-      </div>
+      />
 
       <input
         id={id}

@@ -11,7 +11,6 @@ import GsapPresence from '@/components/GsapPresence'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { useActiveMotionPreset, useReducedMotion } from '@/store'
 import type { Toast } from '@/lib/desktop/types'
-import './components.css'
 
 export interface InlineToastBarProps {
   items: readonly Toast[]

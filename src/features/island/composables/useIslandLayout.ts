@@ -116,15 +116,6 @@ export const compactHeights: Record<IslandVariant, number> = {
   neon: 36
 }
 
-export const glassLightRadius: Record<IslandVariant, number | undefined> = {
-  standard: undefined,
-  telemetry: undefined,
-  mecha: 4,
-  pixel: 4,
-  blueprint: 2,
-  neon: undefined
-}
-
 export const floatingShellRadius: Record<IslandVariant, number> = {
   standard: 14,
   telemetry: 12,
@@ -630,21 +621,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     pageSwitching
   ])
 
-  const notchGlassStyle = useMemo<CSSProperties | undefined>(() => {
-    if (!isNotch) return undefined
-    const { earLeft, earRight, earHeight } = topEarMetrics
-    const fadeTop = Math.max(0, Math.round(earHeight))
-    const fadeEnd = fadeTop + 8
-    const mask = `linear-gradient(to bottom, transparent 0px, transparent ${fadeTop}px, #000 ${fadeEnd}px)`
-    return {
-      left: `${earLeft}px`,
-      right: 'auto',
-      width: `calc(100% - ${earLeft + earRight}px)`,
-      maskImage: mask,
-      WebkitMaskImage: mask
-    }
-  }, [isNotch, topEarMetrics])
-
   const expandedOuterWidth = useMemo(() => {
     if (isFloating) return expandedWidth
     const maxEars = computeNotchEarMetrics(300, variant, notchAnchor, 1, false)
@@ -841,8 +817,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     totalVisibleHeight,
     topOrbitPath,
     topEdgeContourPath,
-    notchGlassStyle,
-    glassLightRadius,
     floatingShellRadius,
     expandedOuterWidth,
     bounds,

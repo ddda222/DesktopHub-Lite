@@ -76,10 +76,7 @@ body {
 :root[data-shell='quick-look'] #app,
 :root[data-shell='translation'],
 :root[data-shell='translation'] body,
-:root[data-shell='translation'] #app,
-:root[data-shell='splash'],
-:root[data-shell='splash'] body,
-:root[data-shell='splash'] #app {
+:root[data-shell='translation'] #app {
   width: 100%;
   height: 100%;
   margin: 0;
@@ -453,24 +450,6 @@ select:focus-visible {
 .glass-range-slider:has(.glass-range-input:focus-visible) .glass-range-thumb {
   border-color: var(--glass-selected-border);
   box-shadow: var(--glass-focus-ring);
-}
-
-/* GlassSearch 液态玻璃搜索框 */
-.glass-search-box[data-glass-ready] {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
-
-/* ThemedSelect、顶栏更多菜单与右键菜单 WebGL2 下拉浮层 */
-.themed-select-menu[data-glass-ready],
-.more-menu[data-glass-ready],
-.island-ctx-menu[data-glass-ready] {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
 }
 
 /* SegmentedControl 接入 GlassLens 后隐藏旧静态滑块底色 */

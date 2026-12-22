@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -8,15 +10,8 @@ import {
 } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import GsapPresence from '@/components/GsapPresence'
-import GlassLight from '@/components/GlassLight'
-import { GlassLayer, followGlass, type GlassOptics } from '@/components/liquid-glass/glass-layer'
-import AudioMixer from '@/features/audio/AudioMixer'
-import ClipboardPopover from '@/features/clipboard/ClipboardPopover'
-import FileShelf from '@/features/files/FileShelf'
-import MailNotices from '@/features/mail/MailNotices'
 import { providerName, useMailList, type MailNotice } from '@/features/mail/mail'
 import { formatMailSenderLabel, splitMailNotices } from '@/features/mail/mailFormat'
-import NotificationsCenter from '@/features/notifications/NotificationsCenter'
 import {
   countUnreadAgentFeed,
   hasNotificationsBadgeDot
@@ -31,19 +26,13 @@ import {
   ensureNotificationsReady,
   useNotificationsStore
 } from '@/features/notifications/notificationsStore'
-import OcrResultPanel from '@/features/ocr/OcrResultPanel'
-import PackConsole from '@/features/pack/PackConsole'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
-import FlClashRoutingPanel from '@/features/routing/FlClashRoutingPanel'
-import StickyNotesView from '@/features/sticky/StickyNotesView'
-import TranslationPanel from '@/features/translation/TranslationPanel'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
 import {
   runNanoArmorCoalesce,
   type NanoArmorCoalesceHandle,
   type NanoCoalescePerfMetrics
 } from '@/lib/particles'
-import { isGlassThemeMode } from '@/lib/themes'
 import { useWindowDrag } from '@/lib/useWindowDrag'
 import {
   closeOcrPanel,
@@ -113,6 +102,29 @@ import './styles/island-subcomponents.css'
 
 const VARIANT: IslandVariant = 'standard'
 
+// 展开态重型功能面板懒加载：收起态首屏仅加载胶囊最小集，首次展开后于空闲时段分批静默预热
+const loadAudioMixer = () => import('@/features/audio/AudioMixer')
+const loadClipboardPopover = () => import('@/features/clipboard/ClipboardPopover')
+const loadFileShelf = () => import('@/features/files/FileShelf')
+const loadMailNotices = () => import('@/features/mail/MailNotices')
+const loadNotificationsCenter = () => import('@/features/notifications/NotificationsCenter')
+const loadOcrResultPanel = () => import('@/features/ocr/OcrResultPanel')
+const loadPackConsole = () => import('@/features/pack/PackConsole')
+const loadFlClashRoutingPanel = () => import('@/features/routing/FlClashRoutingPanel')
+const loadStickyNotesView = () => import('@/features/sticky/StickyNotesView')
+const loadTranslationPanel = () => import('@/features/translation/TranslationPanel')
+
+const AudioMixer = lazy(loadAudioMixer)
+const ClipboardPopover = lazy(loadClipboardPopover)
+const FileShelf = lazy(loadFileShelf)
+const MailNotices = lazy(loadMailNotices)
+const NotificationsCenter = lazy(loadNotificationsCenter)
+const OcrResultPanel = lazy(loadOcrResultPanel)
+const PackConsole = lazy(loadPackConsole)
+const FlClashRoutingPanel = lazy(loadFlClashRoutingPanel)
+const StickyNotesView = lazy(loadStickyNotesView)
+const TranslationPanel = lazy(loadTranslationPanel)
+
 export default function IslandEntry() {
   // Store 订阅（纯 Tauri 桌面端单浅色主题）
   const apps = useHubStore((s) => s.apps)
@@ -129,8 +141,11 @@ export default function IslandEntry() {
   const wechatAttention = useHubStore((s) => s.ui.wechatAttention)
   const enableSystemNotifications = useHubStore((s) => s.ui.enableSystemNotifications !== false)
   const agentQuestionNotify = useHubStore((s) => s.ui.agentQuestionNotify !== false)
-  const ocrState = useHubStore((s) => s.ocr)
-  const translationState = useHubStore((s) => s.translation)
+  const ocrPanelOpen = useHubStore((s) => s.ocr.open)
+  const hasOcrCache = useHubStore(
+    (s) => !s.ocr.open && s.ocr.status === 'done' && Boolean(s.ocr.text.trim())
+  )
+  const keepTranslationOpen = useHubStore((s) => shouldKeepTranslationOpen(s.translation))
   const ocrShortcut = useHubStore((s) => s.shortcuts.ocr)
   const activeReceipt = useHubStore((s) => s.capsuleReceipt)
   const visibleApps = useHubStore(useShallow(selectVisibleApps))
@@ -142,7 +157,6 @@ export default function IslandEntry() {
   const coalesceCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const topShellElRef = useRef<HTMLDivElement | null>(null)
   const cardShellElRef = useRef<HTMLDivElement | null>(null)
-  const glassHostRef = useRef<HTMLDivElement | null>(null)
   const attentionElRef = useRef<HTMLDivElement | null>(null)
   const capsuleTextElRef = useRef<HTMLElement | null>(null)
   const capsuleStatusLabelElRef = useRef<HTMLElement | null>(null)
@@ -462,13 +476,11 @@ export default function IslandEntry() {
     })
   }, [])
 
-  const ocrPanelOpen = ocrState.open
-  const hasOcrCache = !ocrPanelOpen && ocrState.status === 'done' && Boolean(ocrState.text.trim())
   const keepTaskOpen =
     ocrPanelOpen ||
     viewingOrcaActivity ||
     (!viewingMail &&
-      ((page === 'translation' && shouldKeepTranslationOpen(translationState)) ||
+      ((page === 'translation' && keepTranslationOpen) ||
         (page === 'clipboard' && readingExplanation)))
 
   /* ==================== 1. 通知脉冲、遥测与 Orca 双账号 Hooks ==================== */
@@ -511,7 +523,7 @@ export default function IslandEntry() {
 
   const revealed = !tucked
   const materialRequested = islandAppearance.webgl !== false
-  const { active: effectsActive, quality, plainMaterial } = useIslandEffects(
+  const { active: effectsActive, quality } = useIslandEffects(
     panelRef,
     tucked,
     motionReduced,
@@ -522,92 +534,7 @@ export default function IslandEntry() {
     : expanded
       ? 'expanded'
       : 'compact'
-  const [glassAvailable, setGlassAvailable] = useState(true)
-  const [desktopTone, setDesktopTone] = useState<'light' | 'dark'>(() =>
-    typeof document !== 'undefined' &&
-    (document.documentElement.dataset.desktopTargetTone === 'dark' ||
-      document.documentElement.dataset.desktopTone === 'dark')
-      ? 'dark'
-      : 'light'
-  )
-  const [toneMix, setToneMix] = useState<number>(() => (desktopTone === 'dark' ? 1 : 0))
-  const toneMixRef = useRef(toneMix)
-  toneMixRef.current = toneMix
   const activeTheme = useHubStore((s) => s.settings.theme)
-  const materialAllowed = materialRequested && !motionReduced && !plainMaterial && isGlassThemeMode(activeTheme)
-  const materialReady = materialAllowed && effectsActive
-
-  useEffect(() => {
-    if (!materialAllowed) setGlassAvailable(true)
-  }, [materialAllowed])
-
-  useEffect(() => {
-    const syncTone = () => {
-      const next =
-        document.documentElement.dataset.desktopTargetTone === 'dark' ||
-        document.documentElement.dataset.desktopTone === 'dark'
-          ? 'dark'
-          : 'light'
-      setDesktopTone((prev) => (prev === next ? prev : next))
-    }
-    const onToneEvent = (e: Event) => {
-      const detail = (e as CustomEvent<'dark' | 'light'>).detail
-      if (detail === 'dark' || detail === 'light') {
-        setDesktopTone((prev) => (prev === detail ? prev : detail))
-      } else {
-        syncTone()
-      }
-    }
-    syncTone()
-    window.addEventListener('desktop-backdrop-tone', onToneEvent)
-    return () => window.removeEventListener('desktop-backdrop-tone', onToneEvent)
-  }, [])
-
-  // 同步桌面明暗标记（已移除 WebGL2 玻璃引擎，不再启动 220ms rAF 驱动整树重渲染）
-  useEffect(() => {
-    const target = desktopTone === 'dark' ? 1 : 0
-    toneMixRef.current = target
-    setToneMix(target)
-    document.documentElement.dataset.desktopTone = desktopTone
-  }, [desktopTone])
-
-  const islandGlassTint = useMemo(() => 0.48 + (0.58 - 0.48) * toneMix, [toneMix])
-
-  const islandGlassOptics = useMemo<GlassOptics>(() => {
-    const rgb = Math.round(255 + (40 - 255) * toneMix)
-    const tintColor = `rgb(${rgb} ${rgb} ${Math.min(255, rgb + Math.round(2 * toneMix))})`
-    const borderAlpha = 0.09
-    const outlineAlpha = 0.06 + (0.12 - 0.06) * toneMix
-    return {
-      bendMode: 'radial',
-      bendDepth: 0.7,
-      bendCurve: 12,
-      refraction: 1,
-      saturation: 1.5,
-      frostMix: 1,
-      frostEdge: 1,
-      dispersion: 0,
-      magnify: 0,
-      light: 0,
-      cursorLight: false,
-      shadow: 0,
-      tintColor,
-      borderColor: '#ffffff',
-      borderAlpha,
-      borderWidth: 0.95,
-      outlineColor: '#000000',
-      outlineAlpha,
-      outlineWidth: 0.1,
-      dark: {
-        tintColor,
-        tint: islandGlassTint,
-        borderColor: '#ffffff',
-        borderAlpha,
-        outlineColor: '#000000',
-        outlineAlpha
-      }
-    }
-  }, [toneMix, islandGlassTint])
 
   const capsule = useCapsuleTelemetry({
     expanded,
@@ -1915,45 +1842,49 @@ export default function IslandEntry() {
   const showOrdinaryPane =
     !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail
 
-  const mainGlassHostStyle = useMemo<CSSProperties>(() => {
-    if (isNotch) {
-      return {
-        left: `${topEarMetrics.earLeft}px`,
-        right: `${topEarMetrics.earRight}px`,
-        top: '-3px',
-        bottom: 0,
-        borderRadius: `0px 0px ${topEarMetrics.bottomCorner}px ${topEarMetrics.bottomCorner}px`
-      }
-    }
-    return {
-      inset: 0,
-      borderRadius: `${expanded ? 20 : cornerRadius}px`
-    }
-  }, [isNotch, topEarMetrics.earLeft, topEarMetrics.earRight, topEarMetrics.bottomCorner, expanded, cornerRadius])
-
+  // 首次展开灵动岛后在空闲时段分两批静默预热其余面板，兼顾收起态首屏体积与切页瞬开
+  const panelsPreloadedRef = useRef(false)
   useEffect(() => {
-    const targets = [glassHostRef.current].filter(
-      (el): el is HTMLDivElement => Boolean(el)
-    )
-    for (const host of targets) {
-      host.dispatchEvent(new Event('glass-measure'))
-      if (geometryMoving || pageSwitching) {
-        followGlass(host)
-      }
+    if (!expanded || panelsPreloadedRef.current) return
+    panelsPreloadedRef.current = true
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, options?: { timeout?: number }) => number
+      cancelIdleCallback?: (id: number) => void
     }
-  }, [
-    topShellWidth,
-    effectiveVisibleHeight,
-    expanded,
-    tucked,
-    islandShape,
-    topEarMetrics.earLeft,
-    topEarMetrics.earRight,
-    topEarMetrics.bottomCorner,
-    cornerRadius,
-    geometryMoving,
-    pageSwitching
-  ])
+    let idleHandle: number | null = null
+    let firstTimer: number | null = null
+    let secondTimer: number | null = null
+
+    const runWarmup = () => {
+      void loadClipboardPopover().catch(() => {})
+      void loadTranslationPanel().catch(() => {})
+      void loadNotificationsCenter().catch(() => {})
+      void loadAudioMixer().catch(() => {})
+      secondTimer = window.setTimeout(() => {
+        void loadFileShelf().catch(() => {})
+        void loadStickyNotesView().catch(() => {})
+        void loadFlClashRoutingPanel().catch(() => {})
+        void loadPackConsole().catch(() => {})
+        void loadOcrResultPanel().catch(() => {})
+        void loadMailNotices().catch(() => {})
+      }, 120)
+    }
+
+    if (typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(runWarmup, { timeout: 600 })
+    } else {
+      firstTimer = window.setTimeout(runWarmup, 280)
+    }
+
+    return () => {
+      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle)
+      }
+      if (firstTimer !== null) window.clearTimeout(firstTimer)
+      if (secondTimer !== null) window.clearTimeout(secondTimer)
+    }
+  }, [expanded])
 
   return (
     <div
@@ -2020,24 +1951,6 @@ export default function IslandEntry() {
           data-shape={islandShape}
           data-nav-layout={islandNavLayout}
         >
-          <div
-            ref={glassHostRef}
-            data-glass-host=""
-            className="island-glass-host"
-            style={mainGlassHostStyle}
-          >
-            <GlassLayer
-              material="clear"
-              live={false}
-              swell={false}
-              pull={false}
-              blur={3}
-              tint={islandGlassTint}
-              except=".island-viewport"
-              disabled={tucked || !materialAllowed}
-              optics={islandGlassOptics}
-            />
-          </div>
           <LiquidSkin
             width={topShellWidth}
             height={effectiveVisibleHeight}
@@ -2050,29 +1963,6 @@ export default function IslandEntry() {
             breathState={capsule.skinBreathState}
             reduced={motionReduced}
           />
-          {materialReady && glassAvailable && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                pointerEvents: 'none',
-                ...(layout.notchGlassStyle as CSSProperties)
-              }}
-            >
-              <GlassLight
-                lightSurface
-                signal={capsule.taskSignal}
-                quality={quality}
-                active={effectsActive}
-                paused={pageSwitching}
-                cornerRadius={
-                  isNotch ? topEarMetrics.bottomCorner : layout.glassLightRadius[VARIANT]
-                }
-                palette="cool"
-                onUnavailable={() => setGlassAvailable(false)}
-              />
-            </div>
-          )}
           <CapsuleOrbitTrack
             width={topShellWidth}
             height={effectiveVisibleHeight}
@@ -2426,14 +2316,16 @@ export default function IslandEntry() {
                   )}
 
                   <div ref={contentRef} className="island-content relative min-h-0 flex-none">
-                    {ocrPanelOpen && (expanded || geometryMoving) ? (
-                      <OcrResultPanel />
-                    ) : viewingMail && (expanded || geometryMoving) ? (
-                      <MailNotices
-                        notices={mailNotices}
-                        onError={(msg) => pushToast(msg, 'error')}
-                      />
-                    ) : null}
+                    <Suspense fallback={null}>
+                      {ocrPanelOpen && (expanded || geometryMoving) ? (
+                        <OcrResultPanel />
+                      ) : viewingMail && (expanded || geometryMoving) ? (
+                        <MailNotices
+                          notices={mailNotices}
+                          onError={(msg) => pushToast(msg, 'error')}
+                        />
+                      ) : null}
+                    </Suspense>
 
                     <div
                       ref={ordinaryPaneElRef}
@@ -2498,27 +2390,29 @@ export default function IslandEntry() {
                           }`}
                           onScroll={ctx.closeContextMenu}
                         >
-                          {page === 'notifications' && (
-                            <NotificationsCenter
-                              active={expanded && page === 'notifications'}
-                              requestedTab={notifTabRequest.tab}
-                              requestedTabSeq={notifTabRequest.seq}
-                              pendingPrompts={pendingPrompts}
-                              busyAnswering={answering}
-                              pillTransition={layout.pillTransition}
-                              actionTapPose={layout.actionTapPose}
-                              onAnswerApproval={interaction.handleApprovalAnswer}
-                            />
-                          )}
-                          {page === 'clipboard' && (
-                            <ClipboardPopover onReadingExplanation={setReadingExplanation} />
-                          )}
-                          {page === 'translation' && <TranslationPanel />}
-                          {page === 'files' && <FileShelf dragOver={receivingFiles} />}
-                          {page === 'audio' && <AudioMixer active={expanded} />}
-                          {page === 'pack' && <PackConsole />}
-                          {page === 'routing' && <FlClashRoutingPanel active={expanded} />}
-                          {page === 'sticky' && <StickyNotesView embedded />}
+                          <Suspense fallback={null}>
+                            {page === 'notifications' && (
+                              <NotificationsCenter
+                                active={expanded && page === 'notifications'}
+                                requestedTab={notifTabRequest.tab}
+                                requestedTabSeq={notifTabRequest.seq}
+                                pendingPrompts={pendingPrompts}
+                                busyAnswering={answering}
+                                pillTransition={layout.pillTransition}
+                                actionTapPose={layout.actionTapPose}
+                                onAnswerApproval={interaction.handleApprovalAnswer}
+                              />
+                            )}
+                            {page === 'clipboard' && (
+                              <ClipboardPopover onReadingExplanation={setReadingExplanation} />
+                            )}
+                            {page === 'translation' && <TranslationPanel />}
+                            {page === 'files' && <FileShelf dragOver={receivingFiles} />}
+                            {page === 'audio' && <AudioMixer active={expanded} />}
+                            {page === 'pack' && <PackConsole />}
+                            {page === 'routing' && <FlClashRoutingPanel active={expanded} />}
+                            {page === 'sticky' && <StickyNotesView embedded />}
+                          </Suspense>
                         </div>
                       )}
                     </div>

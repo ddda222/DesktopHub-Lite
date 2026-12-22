@@ -18,23 +18,6 @@
 :root[data-theme-custom='1'] .liquid-skin .skin-top-sheen { opacity: 0; display: none; }
 .liquid-skin .skin-stroke { fill: none; stroke: var(--island-rim, rgba(255, 255, 255, 0.11)); stroke-width: 1px; stroke-linejoin: round; stroke-linecap: round; transition: opacity 180ms ease; }
 
-/* 官方 WebGL2 GlassLayer 就绪后：完全隐藏 SVG 描边与底边反光，仅保留干净的同色凹耳过渡铺底 */
-.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-fill,
-.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-fill {
-  fill: var(--glass-ear-bridge-bg, rgba(255, 255, 255, 0.34));
-}
-.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-stroke,
-.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-stroke,
-.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-top-sheen,
-.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .skin-top-sheen,
-.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .hem,
-.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .hem,
-.island:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .sheen,
-.island-top-shell:has(> .island-glass-host[data-glass-ready]) > .liquid-skin .sheen {
-  opacity: 0;
-  display: none;
-}
-
 /* 极简石墨纯色主题：克制清晰的 1px 哑光银灰描边，避免透明窗轮廓发虚 */
 :root[data-theme='dark'] .liquid-skin .skin-stroke {
   stroke: var(--island-rim, rgba(255, 255, 255, 0.11)) !important;

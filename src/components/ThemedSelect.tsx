@@ -17,35 +17,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
-import { GlassLayer, type GlassOptics } from '@/components/liquid-glass/glass-layer'
 import { gsap } from '@/lib/gsapMotion'
-import './components.css'
-
-const SELECT_MENU_OPTICS: GlassOptics = {
-  bendMode: 'bezel',
-  bendDepth: 0.45,
-  refraction: 1.25,
-  dispersion: 0.28,
-  zoom: 1.02,
-  rimShine: 0.55,
-  tintColor: 'rgb(255,255,255)',
-  borderColor: 'rgb(255,255,255)',
-  borderAlpha: 0.54,
-  outlineColor: 'rgb(15,23,42)',
-  outlineAlpha: 0.1,
-  shadow: 0.55,
-  shadowSoftness: 1.05,
-  shadowOffset: 0.85,
-  cursorLight: true,
-  dark: {
-    tint: 0.56,
-    tintColor: 'rgb(36,36,40)',
-    borderColor: 'rgb(255,255,255)',
-    borderAlpha: 0.36,
-    outlineColor: 'rgb(0,0,0)',
-    outlineAlpha: 0.24
-  }
-}
 
 export interface SelectOption {
   value: string | number
@@ -547,7 +519,6 @@ export function ThemedSelect({
             ref={(el) => {
               menuRef.current = el
             }}
-            data-glass-host=""
             className={`themed-select-menu scroll-y size-${size} place-${placement} fixed z-[120] flex flex-col gap-1 p-1 overflow-y-auto overflow-x-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-card shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
             role="listbox"
             aria-label={ariaLabel}
@@ -559,15 +530,6 @@ export function ThemedSelect({
             onPointerDown={(e) => e.stopPropagation()}
             onKeyDown={onMenuKeydown}
           >
-            <GlassLayer
-              material="clear"
-              live={false}
-              swell={false}
-              pull={false}
-              blur={4}
-              tint={0.48}
-              optics={SELECT_MENU_OPTICS}
-            />
             {options.map((option, index) => {
               const isSelected = option.value === value
               const isHighlighted = index === highlightedIndex
