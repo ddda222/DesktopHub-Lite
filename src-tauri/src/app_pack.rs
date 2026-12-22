@@ -21,7 +21,7 @@ use std::{
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::{adb, exec, pack_scripts, storage, task_runner, AppState};
 
@@ -125,7 +125,12 @@ struct RestoreBackupFile {
 }
 
 pub fn emit_settings(app: &AppHandle, config: &PackConfig) {
-    let _ = app.emit(PACK_SETTINGS_EVENT, config);
+    crate::windows::emit_to_visible(
+        app,
+        &[crate::windows::BAR, crate::windows::SETTINGS],
+        PACK_SETTINGS_EVENT,
+        config,
+    );
 }
 
 pub fn load_config(app: &AppHandle) -> PackConfig {

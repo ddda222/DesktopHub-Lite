@@ -6,7 +6,11 @@
 //! 设置放在独立的 `settings` 窗口里。
 //! 任何窗口都不做「全屏透明覆盖」，否则桌面会被整块挡住。
 
-use std::sync::{Mutex, OnceLock, atomic::{AtomicBool, Ordering}};
+use std::collections::{HashMap, HashSet};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex, OnceLock,
+};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -21,8 +25,9 @@ pub const BAR: &str = "bar";
 pub const POP: &str = "pop";
 pub const SETTINGS: &str = "settings";
 pub const TRANSLATION: &str = "translation";
-/// 开机微粒汇聚全屏穿透浮窗（鼠标穿透、不抢焦点、播完立即销毁）。
-pub const SPLASH: &str = "splash";
+
+/// 副窗（`pop` / `settings`）持续隐藏后自动销毁回收 WebView2 内存的延迟秒数。
+pub const SECONDARY_IDLE_RECYCLE_SECS: u64 = 240;
 
 pub const WINDOW_STATE_FILE: &str = "window-state.json";
 
@@ -261,6 +266,100 @@ pub struct BarRegion {
     pub radius: f64,
 }
 
+/// 判定指定窗口是否属于隐藏满 240 秒后可回收销毁的副窗（`bar` 与 `capture` 永不销毁）。
+pub fn is_recyclable_secondary_window(label: &str) -> bool {
+    matches!(label, POP | SETTINGS)
+}
+
+/// 副窗空闲回收代数控制器：隐藏时递增代数启动定时销毁，重开时递增取消旧定时器。
+#[derive(Debug, Default)]
+pub struct IdleRecycleTracker {
+    generations: HashMap<String, u64>,
+}
+
+impl IdleRecycleTracker {
+    pub fn schedule(&mut self, label: &str) -> u64 {
+        let entry = self.generations.entry(label.to_string()).or_insert(0);
+        *entry = entry.wrapping_add(1).max(1);
+        *entry
+    }
+
+    pub fn cancel(&mut self, label: &str) -> u64 {
+        let entry = self.generations.entry(label.to_string()).or_insert(0);
+        *entry = entry.wrapping_add(1).max(1);
+        *entry
+    }
+
+    pub fn should_destroy(&self, label: &str, expected_gen: u64, is_visible: bool) -> bool {
+        if !is_recyclable_secondary_window(label) || is_visible {
+            return false;
+        }
+        self.generations.get(label).copied() == Some(expected_gen)
+    }
+}
+
+/// 纯函数：从候选 `(label, visible)` 列表中筛选本次应接收 `emit_to` 派发的目标窗口。
+/// `bar` 只要存活就始终保留；非 `bar` 窗口在 `skip_hidden_non_bar == true` 时跳过隐藏窗。
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn select_emit_targets<'a>(
+    candidates: &[(&'a str, bool)],
+    skip_hidden_non_bar: bool,
+) -> Vec<&'a str> {
+    candidates
+        .iter()
+        .filter(|(label, visible)| *label == BAR || !skip_hidden_non_bar || *visible)
+        .map(|(label, _)| *label)
+        .collect()
+}
+
+/// 仅向 `labels` 中当前实际存活的窗口调用 `emit_to`。
+pub fn emit_to_existing<S: Serialize + ?Sized>(
+    app: &AppHandle,
+    labels: &[&str],
+    event: &str,
+    payload: &S,
+) {
+    for label in labels {
+        if app.get_webview_window(label).is_some() {
+            let _ = app.emit_to(*label, event, payload);
+        }
+    }
+}
+
+/// 向 `labels` 中的 `bar`（恒发）及当前可见的非 `bar` 窗口调用 `emit_to`；
+/// 对存活但处于隐藏态的非 `bar` 窗口登记脏事件名，待下次复用显示时补推最新快照。
+pub fn emit_to_visible<S: Serialize + ?Sized>(
+    app: &AppHandle,
+    labels: &[&str],
+    event: &str,
+    payload: &S,
+) {
+    let state = app.try_state::<crate::AppState>();
+    for label in labels {
+        let Some(window) = app.get_webview_window(label) else {
+            continue;
+        };
+        if *label == BAR || window.is_visible().unwrap_or(false) {
+            let _ = app.emit_to(*label, event, payload);
+        } else if let Some(ref s) = state {
+            s.windows.mark_hidden_window_dirty(label, event);
+        }
+    }
+}
+
+/// 遍历当前存活窗口，仅向满足 `predicate(label, window)` 的目标调用 `emit_to`。
+pub fn emit_to_matching<F, S>(app: &AppHandle, mut predicate: F, event: &str, payload: &S)
+where
+    F: FnMut(&str, &WebviewWindow) -> bool,
+    S: Serialize + ?Sized,
+{
+    for (label, window) in app.webview_windows() {
+        if predicate(&label, &window) {
+            let _ = app.emit_to(label.as_str(), event, payload);
+        }
+    }
+}
+
 /// POP 弹层显示会话的失焦票据：记录代次与归属面板，丢弃跨面板切换后迟到的失焦事件。
 #[derive(Debug, Default)]
 struct PopFocusState {
@@ -298,6 +397,10 @@ pub struct WindowsHandle {
     last_auto_close: Mutex<Option<(Instant, String)>>,
     /// POP 弹层当前显示会话的代次与归属面板，避免过期失焦误清空后来切到的面板。
     pop_focus: Mutex<PopFocusState>,
+    /// 副窗空闲回收代数追踪器。
+    idle_recycle: Mutex<IdleRecycleTracker>,
+    /// 隐藏态副窗跳过的脏事件集合，待 240s 内再次显示复用时精准补推最新快照。
+    hidden_dirty: Mutex<HashMap<String, HashSet<String>>>,
 }
 
 /// 判断新旧 HRGN 区域变化是否暴露了旧区域之外的新像素（含等面积水平平移），
@@ -341,7 +444,55 @@ impl WindowsHandle {
             bar_expanded_at: Mutex::new(None),
             last_auto_close: Mutex::new(None),
             pop_focus: Mutex::new(PopFocusState::default()),
+            idle_recycle: Mutex::new(IdleRecycleTracker::default()),
+            hidden_dirty: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn schedule_idle_recycle(&self, label: &str) -> u64 {
+        self.idle_recycle
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .schedule(label)
+    }
+
+    pub fn cancel_idle_recycle(&self, label: &str) -> u64 {
+        self.idle_recycle
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel(label)
+    }
+
+    pub fn should_recycle_secondary(&self, label: &str, expected_gen: u64, is_visible: bool) -> bool {
+        self.idle_recycle
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .should_destroy(label, expected_gen, is_visible)
+    }
+
+    pub fn mark_hidden_window_dirty(&self, label: &str, event: &str) {
+        self.hidden_dirty
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(label.to_string())
+            .or_default()
+            .insert(event.to_string());
+    }
+
+    pub fn take_hidden_window_dirty(&self, label: &str) -> Vec<String> {
+        self.hidden_dirty
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(label)
+            .map(|set| set.into_iter().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn clear_hidden_window_dirty(&self, label: &str) {
+        self.hidden_dirty
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(label);
     }
 
     /// 开始一轮新的 POP 显示会话：递增代次并把票据绑定到该面板（仅单测使用）。
@@ -1109,6 +1260,8 @@ pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
     let _ = pop.set_position(tauri::Position::Physical(PhysicalPosition::new(x, y)));
 }
 
+/// 按需懒建 POP 弹层窗口（开机阶段不再预创建，降低驻留内存）。
+#[allow(dead_code)]
 pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(POP) {
         return Ok(window);
@@ -1126,6 +1279,7 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
         .focused(false)
         .build()
         .map_err(|error| format!("创建弹层窗口失败：{error}"))?;
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();
@@ -1151,6 +1305,7 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
         .focused(false)
         .build()
         .map_err(|error| format!("创建设置窗口失败：{error}"))?;
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
     disable_transparent_window_dwm_frame(&window);
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
@@ -1281,21 +1436,6 @@ pub fn apply_native_window_theme(window: &WebviewWindow, theme: &str) {
     }
 }
 
-/// 跨窗口广播流晶光学质感与底板参数：经 Rust 宿主统一派发至全部 WebView2 窗口（灵动岛/设置/浮层等），
-/// 彻底规避多独立 WebView2 下前端 `storage` 事件或直发事件偶发漏达的问题。
-#[tauri::command]
-pub fn broadcast_crystal_optics(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
-    app.emit("crystal-optics-changed", &payload)
-        .map_err(|error| format!("广播流晶光学参数失败：{error}"))
-}
-
-/// 跨窗口广播墨融（ink）主题预设与消融流速参数，确保灵动岛、设置窗口与独立子窗毫秒级同步。
-#[tauri::command]
-pub fn broadcast_ink_decay(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
-    app.emit("ink-decay-changed", &payload)
-        .map_err(|error| format!("广播墨融主题参数失败：{error}"))
-}
-
 /// 切换主题或恢复配置后，为全部已存在的原生标题栏窗口即时同步暗黑标题栏。
 pub fn sync_all_native_window_themes(app: &AppHandle, theme: &str) {
     for window in app.webview_windows().values() {
@@ -1328,191 +1468,6 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
     }
     center_window(&window, (520.0, 620.0));
     Ok(window)
-}
-
-/// 传递给前端 `SplashWindow` 的目标灵动岛精确逻辑几何坐标与主题信息。
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SplashPayload {
-    pub screen_w: f64,
-    pub screen_h: f64,
-    pub target_x: f64,
-    pub target_y: f64,
-    pub target_w: f64,
-    pub target_h: f64,
-    pub corner_radius: f64,
-    pub is_preview: bool,
-    pub theme: String,
-}
-
-static SPLASH_PAYLOAD: OnceLock<Mutex<Option<SplashPayload>>> = OnceLock::new();
-
-fn splash_payload_slot() -> &'static Mutex<Option<SplashPayload>> {
-    SPLASH_PAYLOAD.get_or_init(|| Mutex::new(None))
-}
-
-pub fn current_splash_payload() -> Option<SplashPayload> {
-    splash_payload_slot().lock().ok().and_then(|g| g.clone())
-}
-
-/// 在前端透明画布完成首帧挂载后显示开机粒子浮窗，避免 WebView2 初始化黑屏闪现。
-pub fn show_splash(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(SPLASH) {
-        let _ = window.set_ignore_cursor_events(true);
-        let _ = window.show();
-    }
-}
-
-/// 销毁开机粒子汇聚临时浮窗，彻底释放 WebView 内存与 GPU。
-pub fn finish_splash(app: &AppHandle) {
-    if let Ok(mut guard) = splash_payload_slot().lock() {
-        *guard = None;
-    }
-    if let Some(window) = app.get_webview_window(SPLASH) {
-        let _ = window.hide();
-        let _ = window.destroy();
-    }
-}
-
-/// 在灵动岛所在显示器创建全屏透明、置顶、鼠标完全穿透的临时 `splash` 窗口，
-/// 并把真实可见灵动岛的精确逻辑矩形坐标写入 `SPLASH_PAYLOAD` 供粒子 1px 不差汇聚。
-#[allow(dead_code)]
-pub fn launch_splash(app: &AppHandle, handle: &WindowsHandle, is_preview: bool) -> Result<(), String> {
-    if app.get_webview_window(SPLASH).is_some() {
-        // 上一轮启动粒子浮窗尚未销毁时直接忽略重复触发，避免同 label 销毁重建竞态
-        return Ok(());
-    }
-
-    let bar = app
-        .get_webview_window(BAR)
-        .ok_or_else(|| "灵动岛主窗口尚未就绪".to_string())?;
-    let monitor = bar
-        .current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| bar.primary_monitor().ok().flatten())
-        .ok_or_else(|| "未能获取当前显示器信息".to_string())?;
-
-    let mon_pos = monitor.position();
-    let mon_size = monitor.size();
-    let scale = monitor.scale_factor().max(0.5);
-
-    let screen_w = (mon_size.width as f64 / scale).max(320.0);
-    let screen_h = (mon_size.height as f64 / scale).max(240.0);
-
-    // 计算真实可见灵动岛矩形（物理像素）并换算为相对当前显示器左上角的逻辑坐标
-    let bar_size = handle.bar_size();
-    let regions = handle.bar_regions_snapshot();
-    let bar_origin = bar
-        .outer_position()
-        .map(|p| (p.x, p.y))
-        .unwrap_or_else(|_| default_bar_position(app, bar_size.0, bar_size.1));
-    let ((vx, vy), (vw, vh)) = visible_bar_rect_px(bar_origin, bar_size, &regions, scale);
-
-    // 冷启动阶段 bar 尚未上报真实胶囊宽时，回退到标准居中收起胶囊尺寸（240×36）
-    let mut target_w = (vw as f64 / scale).max(120.0);
-    let mut target_h = (vh as f64 / scale).max(26.0);
-    let mut target_x = (vx - mon_pos.x) as f64 / scale;
-    let mut target_y = (vy - mon_pos.y) as f64 / scale;
-
-    if !is_preview && target_w <= 150.0 && target_h <= 28.0 {
-        target_w = 240.0;
-        target_h = 36.0;
-        let work = monitor.work_area();
-        target_x = ((work.position.x - mon_pos.x) as f64 + (work.size.width as f64 - target_w * scale) * 0.5) / scale;
-        target_y = (work.position.y - mon_pos.y) as f64 / scale + 6.0;
-    }
-
-    let theme = app
-        .try_state::<crate::AppState>()
-        .map(|s| s.ui.snapshot().theme)
-        .unwrap_or_else(|| "dark".to_string());
-
-    let payload = SplashPayload {
-        screen_w,
-        screen_h,
-        target_x,
-        target_y,
-        target_w,
-        target_h,
-        corner_radius: (target_h * 0.5).min(20.0),
-        is_preview,
-        theme,
-    };
-    if let Ok(mut guard) = splash_payload_slot().lock() {
-        *guard = Some(payload);
-    }
-
-    let window = WebviewWindowBuilder::new(app, SPLASH, WebviewUrl::App("index.html".into()))
-        .title("DesktopHub Lite Splash")
-        .inner_size(screen_w, screen_h)
-        .decorations(false)
-        .transparent(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .shadow(false)
-        .visible(false)
-        .focused(false)
-        .build()
-        .map_err(|error| format!("创建启动粒子浮窗失败：{error}"))?;
-
-    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
-    let _ = window.set_ignore_cursor_events(true);
-    let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(
-        mon_pos.x, mon_pos.y,
-    )));
-    let _ = window.set_size(tauri::Size::Physical(PhysicalSize::new(
-        mon_size.width,
-        mon_size.height,
-    )));
-
-    #[cfg(windows)]
-    {
-        apply_splash_ex_style(&window);
-        disable_transparent_window_dwm_frame(&window);
-    }
-
-    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
-        let _ = window.hide();
-        let _ = window.destroy();
-        return Err(format!("无法同步启动浮窗屏幕共享隐藏状态：{error}"));
-    }
-
-    // 无论冷启动还是设置页预览，均安装 3.4s Rust 端强兜底销毁，杜绝任何异常滞留
-    let guard_app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(3400)).await;
-        finish_splash(&guard_app);
-    });
-
-    // 保持初始隐藏，等待 SplashWindow 透明画布就绪后调用 splash_ready 再显示
-    Ok(())
-}
-
-/// 给启动粒子浮窗加上 `WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT`，
-/// 确保全屏粒子动画期间 100% 鼠标穿透、绝不抢占桌面或阻塞设置窗口拖动。
-#[cfg(windows)]
-#[allow(dead_code)]
-fn apply_splash_ex_style(window: &WebviewWindow) {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-    };
-    let Ok(native) = window.hwnd() else { return; };
-    let hwnd = HWND(native.0);
-    unsafe {
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let next = style
-            | WS_EX_LAYERED.0 as isize
-            | WS_EX_NOACTIVATE.0 as isize
-            | WS_EX_TOOLWINDOW.0 as isize
-            | WS_EX_TRANSPARENT.0 as isize;
-        if next != style {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
-        }
-    }
 }
 
 fn center_window(window: &WebviewWindow, size: (f64, f64)) {
@@ -1797,5 +1752,62 @@ mod tests {
         // 无工作区信息时保持同样的相对位置
         let (x, y) = compute_pop_position((100, 200), (300, 30), (200, 100), 10, "left", "above", None);
         assert_eq!((x, y), (110, 90));
+    }
+
+    #[test]
+    fn idle_recycle_generation_cancels_on_reopen_and_allows_when_hidden_unchanged() {
+        let mut tracker = IdleRecycleTracker::default();
+        assert!(is_recyclable_secondary_window(POP));
+        assert!(is_recyclable_secondary_window(SETTINGS));
+        assert!(!is_recyclable_secondary_window(BAR));
+        assert!(!is_recyclable_secondary_window("capture"));
+
+        let g1 = tracker.schedule(SETTINGS);
+        assert!(tracker.should_destroy(SETTINGS, g1, false));
+        assert!(!tracker.should_destroy(SETTINGS, g1, true));
+
+        // 4 分钟内重新打开并再次隐藏：旧定时器代数失效
+        let _reopen = tracker.cancel(SETTINGS);
+        assert!(!tracker.should_destroy(SETTINGS, g1, false));
+        let g2 = tracker.schedule(SETTINGS);
+        assert!(!tracker.should_destroy(SETTINGS, g1, false));
+        assert!(tracker.should_destroy(SETTINGS, g2, false));
+
+        // 非可回收窗口永不销毁
+        let bar_gen = tracker.schedule(BAR);
+        assert!(!tracker.should_destroy(BAR, bar_gen, false));
+    }
+
+    #[test]
+    fn emit_target_selection_skips_hidden_secondary_windows_and_preserves_bar() {
+        let candidates = [
+            (BAR, false),
+            (SETTINGS, false),
+            (POP, true),
+            (TRANSLATION, false),
+            ("quick-look-1", true),
+        ];
+        let visible_only = select_emit_targets(&candidates, true);
+        assert_eq!(visible_only, vec![BAR, POP, "quick-look-1"]);
+
+        let all_existing = select_emit_targets(&candidates, false);
+        assert_eq!(all_existing, vec![BAR, SETTINGS, POP, TRANSLATION, "quick-look-1"]);
+    }
+
+    #[test]
+    fn hidden_window_dirty_events_dedup_and_flush_once() {
+        let handle = WindowsHandle::new(WindowState::default());
+        handle.mark_hidden_window_dirty(SETTINGS, "ui-state");
+        handle.mark_hidden_window_dirty(SETTINGS, "ui-state");
+        handle.mark_hidden_window_dirty(SETTINGS, "applications-changed");
+
+        let mut drained = handle.take_hidden_window_dirty(SETTINGS);
+        drained.sort();
+        assert_eq!(drained, vec!["applications-changed", "ui-state"]);
+        assert!(handle.take_hidden_window_dirty(SETTINGS).is_empty());
+
+        handle.mark_hidden_window_dirty(POP, "clipboard-changed");
+        handle.clear_hidden_window_dirty(POP);
+        assert!(handle.take_hidden_window_dirty(POP).is_empty());
     }
 }

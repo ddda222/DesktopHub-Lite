@@ -396,7 +396,9 @@ pub(crate) async fn answer_approval(
                 PendingTarget::Pipe(_) | PendingTarget::OrcaJumpConfirm { .. } => unreachable!(),
             }
         } else {
-            let pending = q.pending.remove(pos).unwrap();
+            let Some(pending) = q.pending.remove(pos) else {
+                return Err("这项审批已结束".into());
+            };
             if let Some(key) = pending.request.external_key {
                 q.mark_handled(key);
             }
@@ -492,8 +494,12 @@ pub(crate) async fn answer_approval(
             res?;
 
             let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(pos) = q.pending.iter().position(|p| p.id == id) {
-                let removed = q.pending.remove(pos).unwrap();
+            if let Some(removed) = q
+                .pending
+                .iter()
+                .position(|p| p.id == id)
+                .and_then(|pos| q.pending.remove(pos))
+            {
                 if let Some(key) = removed.request.external_key.or(ext_key) {
                     q.mark_handled(key);
                 }
@@ -515,8 +521,12 @@ pub(crate) async fn answer_approval(
             res?;
 
             let mut q = state.0.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(pos) = q.pending.iter().position(|p| p.id == id) {
-                let removed = q.pending.remove(pos).unwrap();
+            if let Some(removed) = q
+                .pending
+                .iter()
+                .position(|p| p.id == id)
+                .and_then(|pos| q.pending.remove(pos))
+            {
                 if let Some(key) = removed.request.external_key.or(ext_key) {
                     q.mark_handled(key);
                 }

@@ -902,7 +902,7 @@ mod platform {
     /// 监听线程主循环：订阅 `NotificationChanged` 即时唤醒 + 900ms 防漏轮询；
     /// 当 WinRT 权限未就绪或不可用时自动切换 `wpndatabase.db` 只读兜底通道。
     pub fn run_watcher(app: tauri::AppHandle) {
-        use tauri::{Emitter, Manager};
+        use tauri::Manager;
 
         let _com = MtaGuard::new();
         if app.try_state::<NotificationsState>().is_some_and(|s| s.qa_mode) {
@@ -1001,12 +1001,12 @@ mod platform {
                     // 原子过滤已清除集合并比较更新，杜绝 WinRT 未过滤或轮询竞态复活已清除通知。
                     let (next, mut added, changed) = state.apply_polled_snapshot(raw_next);
                     if changed {
-                        let _ = app.emit(NOTIFICATIONS_EVENT, &next);
+                        crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &next);
                     }
                     if primed && !added.is_empty() {
                         added.sort_by_key(|item| item.created_at);
                         if let Some(newest) = added.pop() {
-                            let _ = app.emit(NOTIFICATION_TOAST_EVENT, &newest);
+                            crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATION_TOAST_EVENT, &newest);
                         }
                     }
                     if !primed {
@@ -1082,7 +1082,6 @@ pub fn open_notification(
     state: tauri::State<'_, NotificationsState>,
     id: u32,
 ) -> Result<(), String> {
-    use tauri::Emitter;
     let current = state.snapshot();
     let item = current.items.into_iter().find(|item| item.id == id);
     let (aumid, app_name) = item
@@ -1101,7 +1100,7 @@ pub fn open_notification(
         }
         // 无论 WinRT 是否成功移除，均无条件写入本地已清除集合并广播最新快照，防止 900ms 后复生。
         let next = state.dismiss_local(id);
-        let _ = app.emit(NOTIFICATIONS_EVENT, &next);
+        crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &next);
         Ok(())
     }
     #[cfg(not(windows))]
@@ -1117,7 +1116,6 @@ pub fn dismiss_notification(
     state: tauri::State<'_, NotificationsState>,
     id: u32,
 ) -> Result<NotificationsSnapshot, String> {
-    use tauri::Emitter;
     #[cfg(windows)]
     {
         let current = state.snapshot();
@@ -1126,7 +1124,7 @@ pub fn dismiss_notification(
         }
         // 无论 WinRT RemoveNotification 报错或便携版权限下静默无效果，都必须本地持久化过滤并立刻广播。
         let next = state.dismiss_local(id);
-        let _ = app.emit(NOTIFICATIONS_EVENT, &next);
+        crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &next);
         Ok(next)
     }
     #[cfg(not(windows))]
@@ -1141,7 +1139,6 @@ pub fn clear_notifications(
     app: tauri::AppHandle,
     state: tauri::State<'_, NotificationsState>,
 ) -> Result<NotificationsSnapshot, String> {
-    use tauri::Emitter;
     #[cfg(windows)]
     {
         let current = state.snapshot();
@@ -1154,7 +1151,7 @@ pub fn clear_notifications(
         }
         // 无论 WinRT ClearNotifications 是否生效，均无条件推进本地水位线与指纹记录并立刻广播空列表。
         let next = state.clear_local(now_ms);
-        let _ = app.emit(NOTIFICATIONS_EVENT, &next);
+        crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &next);
         Ok(next)
     }
     #[cfg(not(windows))]
@@ -1170,7 +1167,6 @@ pub fn request_notification_access(
     app: tauri::AppHandle,
     state: tauri::State<'_, NotificationsState>,
 ) -> Result<NotificationsSnapshot, String> {
-    use tauri::Emitter;
     #[cfg(windows)]
     {
         if state.qa_mode {
@@ -1178,7 +1174,7 @@ pub fn request_notification_access(
         }
         let snapshot = platform::request_access(&state)?;
         if state.store(snapshot.clone()) {
-            let _ = app.emit(NOTIFICATIONS_EVENT, &snapshot);
+            crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &snapshot);
         }
         Ok(snapshot)
     }
@@ -1221,7 +1217,6 @@ pub fn refresh_notifications(
     app: tauri::AppHandle,
     state: tauri::State<'_, NotificationsState>,
 ) -> Result<NotificationsSnapshot, String> {
-    use tauri::Emitter;
     #[cfg(windows)]
     {
         if state.qa_mode {
@@ -1229,7 +1224,7 @@ pub fn refresh_notifications(
         }
         let snapshot = platform::read_snapshot_now(&state, true)?;
         if state.store(snapshot.clone()) {
-            let _ = app.emit(NOTIFICATIONS_EVENT, &snapshot);
+            crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &snapshot);
         }
         Ok(snapshot)
     }

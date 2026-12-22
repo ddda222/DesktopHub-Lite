@@ -13,7 +13,7 @@ use std::{
     collections::HashSet,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 pub const SNIPPETS_FILE: &str = "snippets.json";
 pub const SNIPPETS_EVENT: &str = "snippets-changed";
@@ -840,7 +840,12 @@ fn mutate_snippets(
     *guard = next.clone();
     let payload = SnippetPayload::from(&next);
     drop(guard);
-    let _ = app.emit(SNIPPETS_EVENT, &payload);
+    crate::windows::emit_to_visible(
+        app,
+        &[crate::windows::BAR, crate::windows::SETTINGS, crate::windows::POP],
+        SNIPPETS_EVENT,
+        &payload,
+    );
     Ok(payload)
 }
 

@@ -1303,7 +1303,7 @@ fn run_scan_and_publish(
     cache: &mut HashMap<String, PeripheralBattery>,
 ) -> PeripheralBatterySnapshot {
     use crate::windows;
-    use tauri::{Emitter, Manager};
+    use tauri::Manager;
 
     let now_ms = now_epoch_ms();
     let (live, prefixes) = platform::scan_live_peripherals(now_ms);
@@ -1315,8 +1315,12 @@ fn run_scan_and_publish(
     if let Some(state) = app.try_state::<PeripheralBatteryState>() {
         *state.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = snapshot.clone();
     }
-    let _ = app.emit_to(windows::BAR, PERIPHERALS_EVENT, &snapshot);
-    let _ = app.emit_to(windows::SETTINGS, PERIPHERALS_EVENT, &snapshot);
+    windows::emit_to_visible(
+        app,
+        &[windows::BAR, windows::SETTINGS],
+        PERIPHERALS_EVENT,
+        &snapshot,
+    );
     snapshot
 }
 

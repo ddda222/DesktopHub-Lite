@@ -8,7 +8,7 @@ use crate::{storage::Store, AppState};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 use tokio::sync::Notify;
 
 pub const WEATHER_EVENT: &str = "island-weather";
@@ -421,7 +421,7 @@ async fn refresh_once(app: &AppHandle) -> WeatherSnapshot {
 
     let Some((lat, lon, city_name)) = resolved else {
         if let Some(stale) = weather_state.mark_stale() {
-            let _ = app.emit(WEATHER_EVENT, &stale);
+            crate::windows::emit_to_existing(app, &[crate::windows::BAR], WEATHER_EVENT, &stale);
         }
         return weather_state.snapshot();
     };
@@ -450,14 +450,14 @@ async fn refresh_once(app: &AppHandle) -> WeatherSnapshot {
                 stale: false,
             };
             if weather_state.store_snapshot(next.clone()) {
-                let _ = app.emit(WEATHER_EVENT, &next);
+                crate::windows::emit_to_existing(app, &[crate::windows::BAR], WEATHER_EVENT, &next);
             }
             next
         }
         Err(err) => {
             crate::log_warn!("{err}");
             if let Some(stale) = weather_state.mark_stale() {
-                let _ = app.emit(WEATHER_EVENT, &stale);
+                crate::windows::emit_to_existing(app, &[crate::windows::BAR], WEATHER_EVENT, &stale);
             }
             weather_state.snapshot()
         }

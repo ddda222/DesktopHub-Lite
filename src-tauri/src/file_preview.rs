@@ -9,7 +9,7 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use calamine::{open_workbook_auto, Data, Reader};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 pub const QUICK_LOOK_FILE_SAVED_EVENT: &str = "quick-look-file-saved";
 pub const FILE_CONFLICT_MARKER: &str = "[FILE_CONFLICT]";
@@ -823,9 +823,11 @@ pub async fn save_shelf_file_text(
     .await
     .map_err(|_| "保存文件未完成，请重试".to_string())??;
 
-    let _ = app.emit(
+    crate::windows::emit_to_matching(
+        &app,
+        |label, _| crate::quick_look::is_quick_look_label(label),
         QUICK_LOOK_FILE_SAVED_EVENT,
-        QuickLookFileSavedEvent {
+        &QuickLookFileSavedEvent {
             id,
             path: target_path,
             size: saved.size,

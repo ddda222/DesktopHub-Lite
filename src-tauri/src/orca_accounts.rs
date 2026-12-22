@@ -923,7 +923,7 @@ use std::{
     sync::{mpsc, Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 const FIVE_HOURS_MS: u64 = 5 * 3600 * 1000;
 const SEVEN_DAYS_MS: u64 = 7 * 24 * 3600 * 1000;
@@ -1312,8 +1312,12 @@ fn store_and_broadcast(app: &AppHandle, snapshot: OrcaAccountsSnapshot) -> OrcaA
     if let Some(state) = app.try_state::<OrcaAccountsState>() {
         *state.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = snapshot.clone();
     }
-    let _ = app.emit_to(windows::BAR, ORCA_ACCOUNTS_EVENT, &snapshot);
-    let _ = app.emit_to(windows::SETTINGS, ORCA_ACCOUNTS_EVENT, &snapshot);
+    windows::emit_to_visible(
+        app,
+        &[windows::BAR, windows::SETTINGS],
+        ORCA_ACCOUNTS_EVENT,
+        &snapshot,
+    );
     snapshot
 }
 

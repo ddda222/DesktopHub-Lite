@@ -14,7 +14,7 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 const MAX_DESKTOP_ITEMS: usize = 200;
 
@@ -378,9 +378,11 @@ pub async fn save_desktop_file_text(
     .await
     .map_err(|_| "保存文件未完成，请重试".to_string())??;
 
-    let _ = app.emit(
+    crate::windows::emit_to_matching(
+        &app,
+        |label, _| crate::quick_look::is_quick_look_label(label),
         crate::file_preview::QUICK_LOOK_FILE_SAVED_EVENT,
-        crate::file_preview::QuickLookFileSavedEvent {
+        &crate::file_preview::QuickLookFileSavedEvent {
             id: clean_path.clone(),
             path: clean_path,
             size: saved.size,

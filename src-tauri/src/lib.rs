@@ -91,8 +91,6 @@ pub const APPLICATIONS_EVENT: &str = "applications-changed";
 pub const ISLAND_WINDOW_BLUR_EVENT: &str = "island-window-blur";
 /// 需要跨重启保留的界面偏好。
 pub const UI_PREFS_FILE: &str = "ui-preferences.json";
-/// 墨融（ink）主题完整参数与自定义模板持久化文件。
-pub const INK_DECAY_FILE: &str = "ink-decay-config.json";
 
 /// 应用运行期共享状态。
 pub struct AppState {
@@ -131,12 +129,150 @@ pub(crate) fn broadcast_ui(app: &AppHandle) {
         return;
     };
     let snapshot = state.ui.snapshot();
-    let _ = app.emit(UI_STATE_EVENT, &snapshot);
+    for (label, window) in app.webview_windows() {
+        if label == crate::ocr::CAPTURE_WINDOW {
+            continue;
+        }
+        if label == windows::BAR || window.is_visible().unwrap_or(false) {
+            let _ = app.emit_to(label.as_str(), UI_STATE_EVENT, &snapshot);
+        } else if matches!(
+            label.as_str(),
+            windows::SETTINGS | windows::POP | windows::TRANSLATION
+        ) {
+            state.windows.mark_hidden_window_dirty(&label, UI_STATE_EVENT);
+        }
+    }
 }
 
-/// 应用配置变化后广播给所有窗口：图标条、溢出网格、设置窗口各有一份镜像。
+/// 应用配置变化后定向广播给灵动岛及当前可见的设置/弹层窗口。
 fn broadcast_apps(app: &AppHandle, config: &AppConfig) {
-    let _ = app.emit(APPLICATIONS_EVENT, config);
+    windows::emit_to_visible(
+        app,
+        &[windows::BAR, windows::SETTINGS, windows::POP],
+        APPLICATIONS_EVENT,
+        config,
+    );
+}
+
+/// 隐藏副窗（`pop` / `settings`）满 240 秒后自动销毁 WebView2 进程以释放驻留内存；
+/// 若期间再次打开窗口则代数递增自动取消本次回收。
+fn schedule_secondary_idle_recycle(app: &AppHandle, label: &str) {
+    if !windows::is_recyclable_secondary_window(label) {
+        return;
+    }
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let expected_gen = state.windows.schedule_idle_recycle(label);
+    let handle = app.clone();
+    let target_label = label.to_string();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(
+            windows::SECONDARY_IDLE_RECYCLE_SECS,
+        ))
+        .await;
+        let Some(state) = handle.try_state::<AppState>() else {
+            return;
+        };
+        if !state.running.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(window) = handle.get_webview_window(&target_label) else {
+            return;
+        };
+        let visible = window.is_visible().unwrap_or(false);
+        if !state
+            .windows
+            .should_recycle_secondary(&target_label, expected_gen, visible)
+        {
+            return;
+        }
+        let main_handle = handle.clone();
+        let label_for_destroy = target_label.clone();
+        let _ = handle.run_on_main_thread(move || {
+            let Some(state) = main_handle.try_state::<AppState>() else {
+                return;
+            };
+            let Some(window) = main_handle.get_webview_window(&label_for_destroy) else {
+                return;
+            };
+            let still_visible = window.is_visible().unwrap_or(false);
+            if state
+                .windows
+                .should_recycle_secondary(&label_for_destroy, expected_gen, still_visible)
+            {
+                let _ = window.destroy();
+            }
+        });
+    });
+}
+
+/// 隐藏副窗在 240 秒内被再次显示复用时，按脏事件清单精准补推最新快照。
+fn flush_dirty_events_for_window(app: &AppHandle, label: &str) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let dirty_events = state.windows.take_hidden_window_dirty(label);
+    if dirty_events.is_empty() {
+        return;
+    }
+    for event in dirty_events {
+        match event.as_str() {
+            UI_STATE_EVENT => {
+                let snapshot = state.ui.snapshot();
+                let _ = app.emit_to(label, UI_STATE_EVENT, &snapshot);
+            }
+            APPLICATIONS_EVENT => {
+                let config = state.apps.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let _ = app.emit_to(label, APPLICATIONS_EVENT, &config);
+            }
+            "clipboard-changed" => {
+                let _ = app.emit_to(label, "clipboard-changed", ());
+            }
+            snippets::SNIPPETS_EVENT => {
+                let guard = state.snippets.lock().unwrap_or_else(|e| e.into_inner());
+                let payload = snippets::SnippetPayload::from(&*guard);
+                drop(guard);
+                let _ = app.emit_to(label, snippets::SNIPPETS_EVENT, &payload);
+            }
+            "shortcuts-changed" => {
+                let shortcuts = state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let _ = app.emit_to(label, "shortcuts-changed", &shortcuts);
+            }
+            "translation-settings-changed" => {
+                let _ = app.emit_to(label, "translation-settings-changed", ());
+            }
+            app_discovery::DISCOVERY_EVENT => {
+                let snapshot = app_discovery::current_snapshot(app);
+                let _ = app.emit_to(label, app_discovery::DISCOVERY_EVENT, &snapshot);
+            }
+            app_pack::PACK_SETTINGS_EVENT => {
+                let config = app_pack::load_config(app);
+                let _ = app.emit_to(label, app_pack::PACK_SETTINGS_EVENT, &config);
+            }
+            peripherals::PERIPHERALS_EVENT => {
+                if let Some(pstate) = app.try_state::<peripherals::PeripheralBatteryState>() {
+                    let snapshot = pstate
+                        .snapshot
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    let _ = app.emit_to(label, peripherals::PERIPHERALS_EVENT, &snapshot);
+                }
+            }
+            orca_accounts::ORCA_ACCOUNTS_EVENT => {
+                if let Some(ostate) = app.try_state::<orca_accounts::OrcaAccountsState>() {
+                    let snapshot = ostate
+                        .snapshot
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    let _ = app.emit_to(label, orca_accounts::ORCA_ACCOUNTS_EVENT, &snapshot);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// 关闭 POP 弹层的可测试核心：先作废当前会话票据（防止迟到的失焦再关闭后续面板），
@@ -164,18 +300,28 @@ pub(crate) fn hide_window(app: &AppHandle, label: &str) {
         if label == windows::POP && !window.is_visible().unwrap_or(false) {
             return;
         }
-        if window.hide().is_ok() && label == windows::BAR {
-            cursor_dodge::force_reset(app);
-            approvals::visibility(app, false);
-            let _ = window.emit_to(label, "island-visibility", false);
-            peripherals::notify_peripherals_watch(app);
-            orca_accounts::notify_orca_accounts_watch(app);
+        if window.hide().is_ok() {
+            if label == windows::BAR {
+                cursor_dodge::force_reset(app);
+                approvals::visibility(app, false);
+                let _ = window.emit_to(label, "island-visibility", false);
+                peripherals::notify_peripherals_watch(app);
+                orca_accounts::notify_orca_accounts_watch(app);
+            } else if windows::is_recyclable_secondary_window(label) {
+                schedule_secondary_idle_recycle(app, label);
+            }
         }
     }
 }
 
 fn display_window(window: &WebviewWindow) -> tauri::Result<()> {
-    let bar = window.label() == windows::BAR;
+    let label = window.label();
+    if windows::is_recyclable_secondary_window(label) {
+        if let Some(state) = window.app_handle().try_state::<AppState>() {
+            state.windows.cancel_idle_recycle(label);
+        }
+    }
+    let bar = label == windows::BAR;
     #[cfg(windows)]
     let restoring = bar && !window.is_visible().unwrap_or(false);
     window.show()?;
@@ -256,29 +402,6 @@ fn ui_state(state: State<'_, AppState>) -> UiState {
 }
 
 #[tauri::command]
-fn splash_payload() -> Option<windows::SplashPayload> {
-    windows::current_splash_payload()
-}
-
-#[tauri::command]
-async fn splash_ready(app: AppHandle) {
-    windows::show_splash(&app);
-}
-
-#[tauri::command]
-async fn splash_handoff(app: AppHandle) {
-    if capture_privacy::prepare_to_show(&app) {
-        reveal_bar(&app);
-    }
-    let _ = app.emit_to(windows::BAR, "splash-handoff", ());
-}
-
-#[tauri::command]
-async fn splash_finish(app: AppHandle) {
-    windows::finish_splash(&app);
-}
-
-#[tauri::command]
 fn take_pending_startup_coalesce(state: State<'_, AppState>) -> bool {
     state.windows.take_pending_startup_coalesce()
 }
@@ -310,14 +433,13 @@ async fn set_bar_coalesce_passthrough(app: AppHandle, active: bool) {
 #[tauri::command]
 async fn preview_startup_splash(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
-    windows::finish_splash(&app);
     cursor_dodge::force_reset(&app);
     if state.ui.snapshot().island_expanded {
-        let next = state.ui.update(|ui| {
+        state.ui.update(|ui| {
             ui.island_expanded = false;
             ui.panel = None;
         });
-        let _ = app.emit("ui-state", next);
+        broadcast_ui(&app);
     }
     if capture_privacy::prepare_to_show(&app) {
         reveal_bar(&app);
@@ -410,6 +532,9 @@ fn current_window_label(window: WebviewWindow) -> String { window.label().to_str
 
 #[tauri::command]
 async fn open_translation_window(app: AppHandle, focus: Option<bool>) -> Result<(), String> {
+    let existing_hidden = app
+        .get_webview_window(windows::TRANSLATION)
+        .is_some_and(|w| !w.is_visible().unwrap_or(false));
     let window = windows::ensure_translation(&app)?;
     // 打开居中独立翻译窗前收起置顶主岛，避免展开态主岛压住翻译窗顶栏
     if let Some(state) = app.try_state::<AppState>() {
@@ -424,6 +549,9 @@ async fn open_translation_window(app: AppHandle, focus: Option<bool>) -> Result<
         }
     }
     window.show().map_err(|_| "无法显示翻译窗口")?;
+    if existing_hidden {
+        flush_dirty_events_for_window(&app, windows::TRANSLATION);
+    }
     if focus.unwrap_or(true) { window.set_focus().map_err(|_| "无法激活翻译窗口")?; }
     Ok(())
 }
@@ -493,8 +621,12 @@ fn close_panel(app: AppHandle) -> Result<UiState, String> {
 
 #[tauri::command]
 fn open_settings(app: AppHandle, section: Option<String>) -> Result<UiState, String> {
-    windows::ensure_settings(&app)?;
     let state = app.state::<AppState>();
+    state.windows.cancel_idle_recycle(windows::SETTINGS);
+    let existing_hidden = app
+        .get_webview_window(windows::SETTINGS)
+        .is_some_and(|w| !w.is_visible().unwrap_or(false));
+    windows::ensure_settings(&app)?;
     let next = state.ui.update(|ui| {
         ui.panel = None;
         ui.settings_open = true;
@@ -507,6 +639,9 @@ fn open_settings(app: AppHandle, section: Option<String>) -> Result<UiState, Str
     cursor_dodge::force_reset(&app);
     orca_accounts::notify_orca_accounts_watch(&app);
     broadcast_ui(&app);
+    if existing_hidden {
+        flush_dirty_events_for_window(&app, windows::SETTINGS);
+    }
     Ok(next)
 }
 
@@ -623,24 +758,6 @@ fn selftest_windows(app: AppHandle) -> Vec<String> {
         report.push(format!("{label}: visible={visible} size={size} pos={pos}"));
     }
     report
-}
-
-/// 读取持久化的墨融（ink）主题完整参数与自定义模板列表。
-#[tauri::command]
-fn read_ink_decay_config(state: State<'_, AppState>) -> Result<Option<serde_json::Value>, String> {
-    Ok(state.store.read::<serde_json::Value>(INK_DECAY_FILE))
-}
-
-/// 原子持久化墨融（ink）主题完整参数与自定义模板，并即时广播到所有 WebView2 窗口。
-#[tauri::command]
-fn save_ink_decay_config(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    payload: serde_json::Value,
-) -> Result<(), String> {
-    state.store.write(INK_DECAY_FILE, &payload)?;
-    let _ = app.emit("ink-decay-changed", &payload);
-    Ok(())
 }
 
 /// 切换主题。system 交给前端按系统偏好解析，Rust 只记录用户选择。
@@ -1782,12 +1899,10 @@ pub fn run() {
                 });
             }
 
-            // 图标条窗口：先按内容尺寸摆放，再显示，避免启动时闪一下大窗口。
+            // 图标条窗口：启动期仅创建并摆放 bar，副窗（pop / settings）按需懒建以节省常驻内存。
             {
                 let state = app.state::<AppState>();
                 windows::place_bar(&handle, &state.windows);
-                let _ = windows::ensure_pop(&handle);
-                let _ = windows::ensure_settings(&handle);
             }
             // 初始窗口不可见，先确认捕获排除再显示，避免重启时闪出未受保护的内容。
             if capture_privacy::prepare_to_show(&handle) {
@@ -1803,7 +1918,7 @@ pub fn run() {
                     splash_state.windows.set_pending_startup_coalesce(true);
                     let fallback_app = handle.clone();
                     tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
+                        tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
                         if let Some(state) = fallback_app.try_state::<AppState>() {
                             state.windows.set_pending_startup_coalesce(false);
                         }
@@ -1813,7 +1928,6 @@ pub fn run() {
                                 reveal_bar(&fallback_app);
                             }
                         }
-                        windows::finish_splash(&fallback_app);
                     });
                 } else {
                     reveal_bar(&handle);
@@ -1850,8 +1964,7 @@ pub fn run() {
             let app = window.app_handle();
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
-                    if window.label() == windows::SPLASH
-                        || window.label().starts_with("image-preview-")
+                    if window.label().starts_with("image-preview-")
                         || quick_look::is_quick_look_label(window.label())
                         || pin_image::is_pin_image_label(window.label())
                         || sticky_notes::is_sticky_note_label(window.label())
@@ -1864,13 +1977,31 @@ pub fn run() {
                         ocr::dismiss_capture_window(app);
                         return;
                     }
-                    // 关闭只隐藏，退出走托盘菜单。
+                    // 关闭只隐藏（副窗 240 秒空闲后自动回收销毁），退出走托盘菜单。
                     api.prevent_close();
-                    if window.label() == windows::TRANSLATION { close_translation_window(app.clone()); }
-                    else if window.label() == windows::BAR { hide_window(app, windows::BAR); }
-                    else { let _ = window.hide(); }
+                    if window.label() == windows::TRANSLATION {
+                        close_translation_window(app.clone());
+                    } else if window.label() == windows::SETTINGS {
+                        let _ = close_settings(app.clone());
+                    } else if window.label() == windows::POP {
+                        if let Some(state) = app.try_state::<AppState>() {
+                            state.ui.update(|ui| ui.panel = None);
+                            close_pop_window(app, &state.windows);
+                            broadcast_ui(app);
+                        } else {
+                            let _ = window.hide();
+                        }
+                    } else if window.label() == windows::BAR {
+                        hide_window(app, windows::BAR);
+                    } else {
+                        let _ = window.hide();
+                    }
                 }
                 WindowEvent::Destroyed => {
+                    if let Some(state) = app.try_state::<AppState>() {
+                        state.windows.cancel_idle_recycle(window.label());
+                        state.windows.clear_hidden_window_dirty(window.label());
+                    }
                     capture_privacy::forget_window(window.label());
                     image_preview::forget(app, window.label());
                     pin_image::forget(app, window.label());
@@ -1904,7 +2035,7 @@ pub fn run() {
                             let in_selftest = std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok()
                                 || std::env::var("DESKTOPHUB_LITE_QA").is_ok();
                             if is_expanded && !in_selftest && !state.windows.bar_recently_expanded() {
-                                let _ = window.emit(ISLAND_WINDOW_BLUR_EVENT, ());
+                                let _ = app.emit_to(windows::BAR, ISLAND_WINDOW_BLUR_EVENT, ());
                             }
                         }
                     }
@@ -2058,10 +2189,6 @@ pub fn run() {
             mail::mail_action,
             app_info,
             ui_state,
-            splash_payload,
-            splash_ready,
-            splash_handoff,
-            splash_finish,
             take_pending_startup_coalesce,
             reveal_bar_for_coalesce,
             set_bar_coalesce_passthrough,
@@ -2089,10 +2216,6 @@ pub fn run() {
             open_settings,
             close_settings,
             set_bar_size,
-            windows::broadcast_crystal_optics,
-            windows::broadcast_ink_decay,
-            read_ink_decay_config,
-            save_ink_decay_config,
             set_pop_size,
             start_bar_drag,
             set_category,

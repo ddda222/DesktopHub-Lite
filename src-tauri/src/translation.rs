@@ -387,7 +387,19 @@ pub fn validate(settings: &TranslationSettings) -> Result<reqwest::Url, String> 
     if !matches!(settings.direction.as_str(), "auto" | "zh-en" | "en-zh") { return Err("翻译方向无效".into()); }
     Ok(url)
 }
-pub fn settings_changed(app: &AppHandle) { let _ = app.emit("translation-settings-changed", ()); }
+pub fn settings_changed(app: &AppHandle) {
+    crate::windows::emit_to_visible(
+        app,
+        &[
+            crate::windows::BAR,
+            crate::windows::SETTINGS,
+            crate::windows::POP,
+            crate::windows::TRANSLATION,
+        ],
+        "translation-settings-changed",
+        &(),
+    );
+}
 #[tauri::command]
 pub fn save_translation_secret(app: AppHandle, secret: String) -> Result<(), String> {
     if secret.trim().is_empty() || secret.len() > 4000 { return Err("请输入有效的 API 密钥".into()); }

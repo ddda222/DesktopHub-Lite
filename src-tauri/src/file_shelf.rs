@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use crate::AppState;
 
 /// 只保留本次运行的最近十次移出，不写入用户文件或撤销历史文件。
@@ -69,7 +69,14 @@ pub fn add_shelf_files(app: AppHandle, paths: Vec<String>) -> Result<AddResult, 
     if added > 0 { state.store.write(INDEX_FILE, &next)?; *current = next; }
     let entries = items(&current);
     drop(current);
-    if added > 0 { let _ = app.emit("file-shelf-changed", ()); }
+    if added > 0 {
+        crate::windows::emit_to_matching(
+            &app,
+            |label, _| label == crate::windows::BAR || crate::quick_look::is_quick_look_label(label),
+            "file-shelf-changed",
+            &(),
+        );
+    }
     Ok(AddResult { entries, added })
 }
 #[tauri::command]
@@ -90,7 +97,12 @@ pub fn remove_shelf_files(app: AppHandle, ids: Vec<String>) -> Result<ShelfSnaps
     let result = snapshot(&current, &history);
     drop(history);
     drop(current);
-    let _ = app.emit("file-shelf-changed", ());
+    crate::windows::emit_to_matching(
+        &app,
+        |label, _| label == crate::windows::BAR || crate::quick_look::is_quick_look_label(label),
+        "file-shelf-changed",
+        &(),
+    );
     Ok(result)
 }
 
@@ -144,7 +156,12 @@ pub fn undo_shelf_remove(app: AppHandle) -> Result<ShelfSnapshot, String> {
     let result = snapshot(&current, &history);
     drop(history);
     drop(current);
-    let _ = app.emit("file-shelf-changed", ());
+    crate::windows::emit_to_matching(
+        &app,
+        |label, _| label == crate::windows::BAR || crate::quick_look::is_quick_look_label(label),
+        "file-shelf-changed",
+        &(),
+    );
     Ok(result)
 }
 #[tauri::command]

@@ -160,7 +160,12 @@ pub fn save_shortcuts(app: AppHandle, settings: Shortcuts) -> Result<Shortcuts, 
     }
 
     *state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()) = trimmed.clone();
-    let _ = app.emit("shortcuts-changed", &trimmed);
+    crate::windows::emit_to_visible(
+        &app,
+        &[windows::BAR, windows::SETTINGS, windows::POP],
+        "shortcuts-changed",
+        &trimmed,
+    );
     Ok(trimmed)
 }
 

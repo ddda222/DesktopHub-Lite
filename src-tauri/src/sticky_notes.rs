@@ -12,7 +12,7 @@ use std::{
     },
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const STICKY_NOTES_FILE: &str = "sticky-notes.json";
 pub const STICKY_NOTES_SCHEMA_VERSION: u32 = 1;
@@ -419,7 +419,12 @@ pub(crate) fn sticky_window_url(category_id: &str, archive_id: Option<&str>) -> 
 }
 
 fn broadcast_sticky(app: &AppHandle, snapshot: &StickyNotesStore) {
-    let _ = app.emit(STICKY_NOTES_CHANGED_EVENT, snapshot);
+    crate::windows::emit_to_matching(
+        app,
+        |label, _| label == crate::windows::BAR || is_sticky_note_label(label),
+        STICKY_NOTES_CHANGED_EVENT,
+        snapshot,
+    );
 }
 
 /// 窗口销毁钩子：释放独立便利贴窗口目标映射。
