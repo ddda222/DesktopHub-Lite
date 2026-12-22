@@ -441,6 +441,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       return true
     }
     if (hasOpenThemedSelect(o.elementRef.current)) return true
+    if (document.querySelector('[data-island-floating-menu="true"]')) return true
+    if (o.elementRef.current?.querySelector('[data-island-keep-open="true"]')) return true
     const active = document.activeElement
     return (
       o.composing ||
@@ -1416,11 +1418,13 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const rt = rtRef.current
     const nextFocused = event.relatedTarget as Node | null
     if (nextFocused && o.elementRef.current?.contains(nextFocused)) return
+    if (nextFocused instanceof Element && nextFocused.closest('[data-island-floating-menu="true"]')) return
     queueMicrotask(() => {
       const cur = optRef.current
       if (!document.hasFocus()) cur.setComposing(false)
       const active = document.activeElement
       if (active instanceof Node && cur.elementRef.current?.contains(active)) return
+      if (active instanceof Element && active.closest('[data-island-floating-menu="true"]')) return
       if (!cur.hovering && rt.leftAfterExpand) leave()
     })
   }, [leave])

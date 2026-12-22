@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -16,10 +17,15 @@ import type {
 } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
+import { useEscapeLayer } from '@/lib/escapeLayers'
 import { setIslandPageStatus } from '../island/pageStatus'
+import {
+  computeStickyMenuPosition,
+  type StickyMenuAnchorRect,
+  type StickyMenuBounds
+} from './stickyMenuPosition'
 import {
   computeCycleStatus,
   CYCLE_MODE_OPTIONS,
@@ -58,10 +64,47 @@ interface StickyRowMenuState {
   index: number
   left: number
   top: number
+  placement: 'bottom' | 'top'
+  transformOrigin: string
   fromButton: boolean
-  anchorRect: DOMRect | null
+  anchorRect: StickyMenuAnchorRect | null
   clientX: number
   clientY: number
+}
+
+const STICKY_MENU_EST_WIDTH = 136
+const STICKY_MENU_EST_HEIGHT = 152
+const ISLAND_DISMISS_HANDLE_SAFE_BOTTOM = 22
+
+function resolveMenuBounds(anchorEl: HTMLElement | null, workspaceEl: HTMLElement | null): StickyMenuBounds {
+  const refEl = anchorEl ?? workspaceEl
+  const islandEl = refEl?.closest<HTMLElement>('.island')
+  if (islandEl && islandEl.clientHeight > 0) {
+    const rect = islandEl.getBoundingClientRect()
+    return {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      // 严守 Win32 HRGN 并避让底部 20px 拖拽收起热区
+      bottom: Math.max(rect.top + 80, rect.bottom - ISLAND_DISMISS_HANDLE_SAFE_BOTTOM)
+    }
+  }
+  const winRoot = refEl?.closest<HTMLElement>('.sticky-win-root')
+  if (winRoot && winRoot.clientHeight > 0) {
+    const rect = winRoot.getBoundingClientRect()
+    return {
+      left: rect.left + 6,
+      top: rect.top + 6,
+      right: rect.right - 6,
+      bottom: rect.bottom - 6
+    }
+  }
+  return {
+    left: 0,
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight
+  }
 }
 
 function makeItem(text = ''): StickyNoteItem {
@@ -235,17 +278,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       [activeCategory, historyQuery]
     )
     const currentItems = activeCategory?.items ?? []
-    const itemPager = usePagedItems(currentItems, 6, activeCategory?.id ?? '')
-    const archivePager = usePagedItems(
-      filteredArchives,
-      4,
-      `${activeCategory?.id ?? ''}::${historyQuery}`
-    )
-    const displayedItems = embedded ? itemPager.pageItems : currentItems
-    const displayedItemOffset = embedded ? itemPager.pageStartIndex : 0
+    const displayedItems = currentItems
+    const displayedItemOffset = 0
     const displayedItemOffsetRef = useRef(displayedItemOffset)
     displayedItemOffsetRef.current = displayedItemOffset
-    const displayedArchives = embedded ? archivePager.pageItems : filteredArchives
+    const displayedArchives = filteredArchives
 
     const hasNonEmptyItems = useMemo(
       () => Boolean(activeCategory?.items.some((item) => item.text.trim().length > 0)),
@@ -508,10 +545,6 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         const cat = activeCategoryRef.current
         if (!cat) return
         const created = makeItem('')
-        const insertIdx =
-          afterIndex === undefined || afterIndex >= cat.items.length - 1
-            ? cat.items.length
-            : afterIndex + 1
         mutateStore(
           (prev) => ({
             ...prev,
@@ -528,12 +561,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           }),
           { categoryId: cat.id }
         )
-        if (embedded) {
-          itemPager.setPage(Math.floor(insertIdx / 6) + 1)
-        }
         focusItem(created.id)
+        requestAnimationFrame(() => {
+          itemInputRefs.current.get(created.id)?.closest('.note-row')?.scrollIntoView({ block: 'nearest' })
+        })
       },
-      [mutateStore, focusItem, embedded, itemPager]
+      [mutateStore, focusItem]
     )
 
     const commitQuickAdd = useCallback(
@@ -553,7 +586,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           { categoryId: cat.id }
         )
         setQuickAddDraft('')
-        requestAnimationFrame(() => quickAddInputRef.current?.focus())
+        requestAnimationFrame(() => {
+          itemInputRefs.current.get(created.id)?.closest('.note-row')?.scrollIntoView({ block: 'nearest' })
+          quickAddInputRef.current?.focus()
+        })
       },
       [quickAddDraft, mutateStore]
     )
@@ -760,56 +796,76 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         clientY: number,
         anchorBtn: HTMLElement | null
       ): void => {
-        const btnRect = anchorBtn?.getBoundingClientRect() ?? null
-        const estWidth = 136
-        const estHeight = 148
-        const margin = 6
-        const rawLeft = btnRect ? btnRect.right - estWidth : clientX + 2
-        const rawTop = btnRect ? btnRect.bottom + 4 : clientY + 2
+        const rawRect = anchorBtn?.getBoundingClientRect() ?? null
+        const anchorRect: StickyMenuAnchorRect | null = rawRect
+          ? { left: rawRect.left, top: rawRect.top, right: rawRect.right, bottom: rawRect.bottom }
+          : null
+        const bounds = resolveMenuBounds(anchorBtn, workspaceRef.current)
+        const pos = computeStickyMenuPosition({
+          anchorRect,
+          clientX,
+          clientY,
+          menuWidth: STICKY_MENU_EST_WIDTH,
+          menuHeight: STICKY_MENU_EST_HEIGHT,
+          bounds,
+          gap: 4,
+          margin: 8
+        })
 
         setConfirmMenuDelete(false)
         setRowMenu({
           itemId: item.id,
           index: idx,
-          left: Math.max(margin, Math.min(rawLeft, Math.max(margin, window.innerWidth - estWidth - margin))),
-          top: Math.max(margin, Math.min(rawTop, Math.max(margin, window.innerHeight - estHeight - margin))),
+          left: pos.left,
+          top: pos.top,
+          placement: pos.placement,
+          transformOrigin: pos.transformOrigin,
           fromButton: Boolean(anchorBtn),
-          anchorRect: btnRect,
+          anchorRect,
           clientX,
           clientY
-        })
-
-        requestAnimationFrame(() => {
-          const menuEl = rowMenuRef.current
-          if (!menuEl || !rowMenuStateRef.current) return
-          const menuRect = menuEl.getBoundingClientRect()
-          const menuW = menuRect.width || estWidth
-          const menuH = menuRect.height || estHeight
-          const vw = window.innerWidth
-          const vh = window.innerHeight
-
-          const preferredLeft = btnRect ? btnRect.right - menuW : clientX + 2
-          const clampedLeft = Math.max(
-            margin,
-            Math.min(preferredLeft, Math.max(margin, vw - menuW - margin))
-          )
-
-          const belowTop = btnRect ? btnRect.bottom + 4 : clientY + 2
-          let nextTop = belowTop
-          if (belowTop + menuH > vh - margin) {
-            const aboveTop = btnRect ? btnRect.top - menuH - 4 : clientY - menuH - 2
-            nextTop = aboveTop >= margin ? aboveTop : Math.max(margin, vh - margin - menuH)
-          }
-          const clampedTop = Math.max(
-            margin,
-            Math.min(nextTop, Math.max(margin, vh - menuH - margin))
-          )
-
-          setRowMenu((cur) => (cur ? { ...cur, left: clampedLeft, top: clampedTop } : null))
         })
       },
       []
     )
+
+    useLayoutEffect(() => {
+      if (!rowMenu || !rowMenuRef.current) return
+      const menuRect = rowMenuRef.current.getBoundingClientRect()
+      const menuW = menuRect.width || STICKY_MENU_EST_WIDTH
+      const menuH = menuRect.height || STICKY_MENU_EST_HEIGHT
+      const bounds = resolveMenuBounds(null, workspaceRef.current)
+      const pos = computeStickyMenuPosition({
+        anchorRect: rowMenu.anchorRect,
+        clientX: rowMenu.clientX,
+        clientY: rowMenu.clientY,
+        menuWidth: menuW,
+        menuHeight: menuH,
+        bounds,
+        gap: 4,
+        margin: 8
+      })
+      if (
+        pos.left !== rowMenu.left ||
+        pos.top !== rowMenu.top ||
+        pos.placement !== rowMenu.placement ||
+        pos.transformOrigin !== rowMenu.transformOrigin
+      ) {
+        setRowMenu((cur) =>
+          cur && cur.itemId === rowMenu.itemId
+            ? {
+                ...cur,
+                left: pos.left,
+                top: pos.top,
+                placement: pos.placement,
+                transformOrigin: pos.transformOrigin
+              }
+            : cur
+        )
+      }
+    }, [rowMenu, confirmMenuDelete])
+
+    useEscapeLayer(Boolean(rowMenu), closeRowMenu)
 
     const toggleRowMoreMenu = useCallback(
       (event: ReactMouseEvent<HTMLButtonElement>, idx: number, item: StickyNoteItem): void => {
@@ -906,11 +962,22 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           closeRowMenu()
         }
       }
+      const onGlobalScroll = (event: Event) => {
+        const target = event.target as Node | null
+        if (target && rowMenuRef.current?.contains(target)) return
+        closeRowMenu()
+      }
       document.addEventListener('pointerdown', onGlobalPointerDown, true)
       document.addEventListener('keydown', onGlobalKeydown, true)
+      window.addEventListener('scroll', onGlobalScroll, true)
+      window.addEventListener('resize', closeRowMenu)
+      window.addEventListener('blur', closeRowMenu)
       return () => {
         document.removeEventListener('pointerdown', onGlobalPointerDown, true)
         document.removeEventListener('keydown', onGlobalKeydown, true)
+        window.removeEventListener('scroll', onGlobalScroll, true)
+        window.removeEventListener('resize', closeRowMenu)
+        window.removeEventListener('blur', closeRowMenu)
       }
     }, [rowMenu, closeRowMenu])
 
@@ -1364,14 +1431,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
             {/* 灵动岛内嵌视图：左栏控制台 */}
             {embedded && (
               <aside
-                className="wb-rail self-stretch flex flex-col gap-2.5 min-h-0 pr-3 border-r border-line min-w-0"
+                className="wb-rail self-stretch flex flex-col gap-2.5 h-full min-h-0 overflow-hidden pr-3 border-r border-line min-w-0"
                 aria-label="便签控制栏"
               >
-                <div className="rail-sec flex flex-col gap-1.5">
-                  <div className="rail-label text-[11px] font-semibold text-ink-2 tracking-wide px-0.5">
+                <div className="rail-sec flex-[0_1_auto] min-h-0 flex flex-col gap-1.5 overflow-hidden">
+                  <div className="rail-label flex-none text-[11px] font-semibold text-ink-2 tracking-wide px-0.5">
                     类别
                   </div>
-                  <div className="cat-tabs vchips flex flex-wrap gap-1" role="tablist" aria-label="便签类别">
+                  <div className="cat-tabs vchips scroll-y min-h-0 overflow-y-auto overflow-x-hidden flex flex-wrap content-start gap-1 pr-0.5" role="tablist" aria-label="便签类别">
                     {store.categories.map((cat) => {
                       const active = activeCategory?.id === cat.id
                       const nonEmpty = countNonEmptyItems(cat)
@@ -1442,7 +1509,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
                 {activeCategory && (
                   <div
-                    className="view-seg vseg flex flex-col gap-0.5 pt-2 border-t border-line"
+                    className="view-seg vseg flex-none flex flex-col gap-0.5 pt-2 border-t border-line"
                     role="tablist"
                     aria-label="便签视图"
                   >
@@ -1481,7 +1548,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 )}
 
                 {activeCategory && cycleStatus && (
-                  <LiquidSurface flat variant="card" className="rail-card mt-auto flex flex-col gap-1.5 p-2 rounded-tile">
+                  <LiquidSurface flat variant="card" className="rail-card flex-none mt-auto flex flex-col gap-1.5 p-2 rounded-tile">
                     <div className="meta-info flex items-center gap-1.5 min-w-0 text-xs text-ink-2">
                       <span className="meta-text tnum truncate tabular-nums" title={compactCycleLine}>{shortRangeLabel}</span>
                       {cycleStatus.isOverdue && (
@@ -1738,10 +1805,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               </header>
             )}
 
-            <div className={`wb-main relative flex-1 min-h-0 min-w-0 flex flex-col gap-2${embedded ? ' pl-3' : ''}`}>
+            <div className={`wb-main relative flex-1 h-full min-h-0 min-w-0 overflow-hidden flex flex-col gap-2${embedded ? ' pl-3' : ''}`}>
               {/* 类别重命名内联输入 */}
               {renamingCategoryId && activeCategory && (
-                <div className="inline-bar flex items-center gap-1.5 p-1.5 rounded-tile bg-[var(--glass-chip-bg)] border border-line">
+                <div className="inline-bar flex-none flex items-center gap-1.5 p-1.5 rounded-tile bg-[var(--glass-chip-bg)] border border-line">
                   <input
                     ref={renameCategoryInputRef}
                     value={renameDraft}
@@ -1775,7 +1842,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               {/* 超期归档轻提示 */}
               {cycleStatus?.isOverdue && (
                 <div
-                  className="overdue-bar flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-chip bg-warning-weak border border-warning/25 text-xs text-warning"
+                  className="overdue-bar flex-none flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-chip bg-warning-weak border border-warning/25 text-xs text-warning"
                   role="status"
                 >
                   <span className="truncate">本期已过截止（{cycleStatus.deadlineLabel}）</span>
@@ -1791,7 +1858,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 折叠式周期规则 & 类别管理区 */}
               {showCycleEditor && activeCategory && (
-                <div className="cycle-editor flex flex-col gap-2 p-2.5 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
+                <div className="cycle-editor scroll-y flex-none max-h-[55%] overflow-y-auto flex flex-col gap-2 p-2.5 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
                   <div className="cycle-row flex items-center justify-between gap-2">
                     <span className="field-label flex-none text-xs font-medium text-ink-2">类别</span>
                     <div className="cat-manage-ops inline-flex items-center gap-1.5">
@@ -1941,7 +2008,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 内联归档确认条 */}
               {showArchiveBar && viewTab === 'current' && (
-                <div className="archive-bar lg-glass-card flex flex-col gap-2 p-2.5 rounded-card">
+                <div className="archive-bar lg-glass-card flex-none flex flex-col gap-2 p-2.5 rounded-card">
                   <input
                     value={archiveTitleDraft}
                     onChange={(e) => setArchiveTitleDraft(e.target.value)}
@@ -1990,7 +2057,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               {/* 内联状态 / 错误提示条 */}
               {(syncError || inlineBanner) && (
                 <div
-                  className={`banner-strip px-2.5 py-1.5 rounded-chip text-xs font-medium ${
+                  className={`banner-strip flex-none px-2.5 py-1.5 rounded-chip text-xs font-medium ${
                     syncError
                       ? 'is-error bg-danger-weak text-danger border border-danger/25'
                       : 'bg-success-weak text-success border border-success/25'
@@ -2005,14 +2072,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               {!activeCategory && loading ? (
                 <p className="empty-msg m-0 py-8 text-center text-xs text-ink-2">读取中…</p>
               ) : activeCategory && viewTab === 'current' ? (
-                <div
-                  className={`items-stage flex-1 min-h-0 flex flex-col gap-1.5 ${
-                    embedded ? 'overflow-hidden' : 'scroll-y overflow-y-auto overflow-x-hidden pr-0.5 pb-2'
-                  }`}
-                  onScroll={embedded ? undefined : closeRowMenu}
-                  onWheel={embedded ? (e) => { closeRowMenu(); itemPager.onWheel(e) } : undefined}
-                >
-                  <div className="items-card flex flex-1 min-h-0 flex-col overflow-hidden">
+                <div className="items-stage flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
+                  <div
+                    className="items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden pr-0.5"
+                    onScroll={closeRowMenu}
+                  >
                     {loading && !activeCategory.items.length ? (
                       <p className="empty-msg m-0 py-6 text-center text-xs text-ink-2">读取中…</p>
                     ) : (
@@ -2150,18 +2214,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       </ol>
                     )}
                   </div>
-                  {embedded && (
-                    <PagedStrip
-                      page={itemPager.page}
-                      totalPages={itemPager.totalPages}
-                      totalItems={currentItems.length}
-                      onPageChange={(next) => { closeRowMenu(); itemPager.setPage(next) }}
-                      ariaLabel="便签条目分页导航"
-                    />
-                  )}
-
                   <form
-                    className="addrow lg-glass-input flex items-center gap-2 px-2 py-1.5 rounded-tile text-ink-2"
+                    className="addrow lg-glass-input flex-none flex items-center gap-2 px-2 py-1.5 rounded-tile text-ink-2"
                     onSubmit={commitQuickAdd}
                   >
                     <Icon name="plus" size={13} />
@@ -2178,7 +2232,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   </form>
                 </div>
               ) : activeCategory && viewTab === 'history' ? (
-                <div className="history-stage flex-1 min-h-0 flex flex-col gap-2">
+                <div className="history-stage flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
                   {activeCategory.archives.length > 0 && (
                     <label className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-2 transition-shadow">
                       <Icon name="search" size={12} />
@@ -2197,13 +2251,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   ) : !filteredArchives.length ? (
                     <p className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">无匹配归档</p>
                   ) : (
-                    <div
-                      className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden"
-                      onWheel={embedded ? archivePager.onWheel : undefined}
-                    >
-                    <ul className={`archive-list list-none m-0 p-0 flex-1 min-h-0 flex flex-col border-t border-line ${
-                      embedded ? 'overflow-hidden' : 'scroll-y overflow-y-auto pb-2'
-                    }`}>
+                    <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+                    <ul className="archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col border-t border-line pr-0.5 pb-1">
                       {displayedArchives.map((arc) => (
                         <li
                           key={arc.id}
@@ -2345,15 +2394,6 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         </li>
                       ))}
                     </ul>
-                    {embedded && (
-                      <PagedStrip
-                        page={archivePager.page}
-                        totalPages={archivePager.totalPages}
-                        totalItems={filteredArchives.length}
-                        onPageChange={archivePager.setPage}
-                        ariaLabel="便签归档分页导航"
-                      />
-                    )}
                     </div>
                   )}
                 </div>
@@ -2366,10 +2406,15 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 createPortal(
                   <div
                     ref={rowMenuRef}
-                    className="row-ctx-menu fixed z-[80] min-w-[132px] p-1 rounded-pop bg-[var(--pop-bg)] border border-line shadow-[var(--pop-shadow)] flex flex-col gap-0.5"
+                    data-island-floating-menu="true"
+                    className="row-ctx-menu fixed z-[140] min-w-[132px] p-1 rounded-pop bg-[var(--pop-bg)] border border-line shadow-[var(--pop-shadow)] flex flex-col gap-0.5"
                     role="menu"
                     aria-label="便签条目操作菜单"
-                    style={{ left: `${rowMenu.left}px`, top: `${rowMenu.top}px` }}
+                    style={{
+                      left: `${rowMenu.left}px`,
+                      top: `${rowMenu.top}px`,
+                      transformOrigin: rowMenu.transformOrigin
+                    }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onContextMenu={(e) => {
                       e.preventDefault()
