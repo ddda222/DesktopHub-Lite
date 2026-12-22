@@ -37,7 +37,8 @@ export function LiquidSurface({
   const layerCls = variant === 'pill' ? 'lg-glass-chip' : 'lg-glass-card'
   return (
     <div
-      className={`relative ${layerCls} ${hasRadius ? '' : DEFAULT_RADIUS[variant]} ${className}`}
+      data-surface-variant={variant}
+      className={`liquid-surface relative ${layerCls} ${hasRadius ? '' : DEFAULT_RADIUS[variant]} ${className}`}
       {...rest}
     >
       {children}

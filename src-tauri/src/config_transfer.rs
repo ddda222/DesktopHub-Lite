@@ -24,6 +24,61 @@ fn check_targets(backup: &mut ConfigurationBackup) -> Vec<String> {
     config_format::mark_targets(backup, crate::launcher::exists)
 }
 
+const MAX_THEME_EXPORT_BYTES: usize = 8 * 1024 * 1024;
+
+fn sanitize_theme_export_file_name(raw: Option<String>) -> String {
+    let fallback = "desktophub-theme.json".to_string();
+    let Some(name) = raw else { return fallback; };
+    let trimmed = name.trim();
+    if trimmed.is_empty() { return fallback; }
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
+    let cleaned: String = base
+        .chars()
+        .filter(|ch| !matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !ch.is_control())
+        .collect();
+    let cleaned = cleaned.trim().trim_matches('.');
+    if cleaned.is_empty() { return fallback; }
+    if cleaned.to_ascii_lowercase().ends_with(".json") {
+        cleaned.to_string()
+    } else {
+        format!("{cleaned}.json")
+    }
+}
+
+/// 弹出原生 Windows 保存文件对话框，将带标注的主题自定义参数 JSON 原子写入用户自选路径。
+#[tauri::command]
+pub async fn export_theme_custom_json(
+    app: AppHandle,
+    window: WebviewWindow,
+    content: String,
+    default_file_name: Option<String>,
+) -> Result<Option<String>, String> {
+    settings_only(&window)?;
+    let bytes = content.into_bytes();
+    if bytes.is_empty() { return Err("主题配置内容为空".into()); }
+    if bytes.len() > MAX_THEME_EXPORT_BYTES { return Err("主题配置超过 8 MiB，无法导出".into()); }
+    let _: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "主题配置 JSON 格式无效")?;
+    let file_name = sanitize_theme_export_file_name(default_file_name);
+    let dialog = app
+        .dialog()
+        .file()
+        .add_filter("DesktopHub 主题配置", &["json"])
+        .set_file_name(&file_name);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = dialog.blocking_save_file() else { return Ok(None); };
+        let mut path = file.into_path().map_err(|_| "只支持本地配置文件")?;
+        if path.extension().is_none() {
+            path.set_extension("json");
+        }
+        let state = app.state::<AppState>();
+        let parent = path.parent().ok_or("保存位置无效")?.canonicalize().map_err(|_| "无法读取保存目录")?;
+        let root = state.store.root().canonicalize().map_err(|_| "无法读取配置目录")?;
+        if parent.starts_with(root) { return Err("请选择应用 data 目录之外的保存位置".into()); }
+        crate::storage::write_file_atomic(&path, &bytes)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    }).await.map_err(|_| "导出任务未完成")?
+}
+
 #[tauri::command]
 pub async fn export_configuration(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, String> {
     settings_only(&window)?;
@@ -117,4 +172,23 @@ pub async fn apply_configuration_import(app: AppHandle, window: WebviewWindow, t
         crate::broadcast_apps(&app, &config); crate::broadcast_ui(&app);
         Ok(ImportResult { backup_path: backup_path.to_string_lossy().into_owned(), config, ui: state.ui.snapshot() })
     }).await.map_err(|_| "恢复任务未完成，请重启以检查恢复记录")?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_theme_export_file_name;
+
+    #[test]
+    fn sanitize_theme_export_name_handles_empty_and_paths() {
+        assert_eq!(sanitize_theme_export_file_name(None), "desktophub-theme.json");
+        assert_eq!(sanitize_theme_export_file_name(Some("   ".into())), "desktophub-theme.json");
+        assert_eq!(
+            sanitize_theme_export_file_name(Some("C:\\temp\\my:theme*2026".into())),
+            "mytheme2026.json"
+        );
+        assert_eq!(
+            sanitize_theme_export_file_name(Some("desktophub-theme-20261222-174500.json".into())),
+            "desktophub-theme-20261222-174500.json"
+        );
+    }
 }

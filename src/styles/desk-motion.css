@@ -6,10 +6,10 @@
 @keyframes desk-m-seg-in { from { opacity: 0.72; } to { opacity: 1; } }
 
 .island .expanded-content .ordinary-pane > :is(.feature-pane, .applications) {
-  animation: desk-m-fade-up 140ms cubic-bezier(.16, 1, .3, 1) backwards;
+  animation: desk-m-fade-up var(--panel-enter-dur, 140ms) cubic-bezier(.16, 1, .3, 1) backwards;
 }
 .island .expanded-content .feature-pane .seg-btn:is(.is-active, [aria-selected='true']) {
-  animation: desk-m-seg-in 120ms ease backwards;
+  animation: desk-m-seg-in var(--dur-fast, 120ms) ease backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

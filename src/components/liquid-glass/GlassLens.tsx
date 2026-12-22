@@ -121,7 +121,7 @@ export function GlassLens({
       borderRadius: r,
       opacity: 1,
       transition: !disabled && animate
-        ? 'transform 190ms var(--ease-out), width 190ms var(--ease-out), height 190ms var(--ease-out), opacity 120ms ease'
+        ? 'transform var(--seg-dur, 190ms) var(--ease-out), width var(--seg-dur, 190ms) var(--ease-out), height var(--seg-dur, 190ms) var(--ease-out), opacity var(--dur-fast, 120ms) ease'
         : 'none',
       pointerEvents: 'none'
     }

@@ -33,6 +33,8 @@ import {
   type ShelfSnapshot,
 } from '@/features/files/shelf'
 import { invokeHost, listenHost, onUiState, readUiState } from '@/lib/desktop/desktop'
+import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { normalizeThemeMode } from '@/lib/themes'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
 import { useHubStore } from '@/store'
 import './windows.css'
@@ -512,7 +514,7 @@ export function QuickLookWindow() {
   loadPaneRef.current = loadPane
 
   useEffect(() => {
-    document.documentElement.dataset.theme = 'dark'
+    initThemeCustomVarsSync()
     let active = true
     const unsubs: Array<() => void> = []
 
@@ -533,7 +535,7 @@ export function QuickLookWindow() {
 
     void readUiState().then((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = 'dark'
+      document.documentElement.dataset.theme = normalizeThemeMode(ui?.theme)
       syncGlobalFromUiRef.current(ui)
       syncReducedMotion(Boolean(ui.islandReducedMotion))
     })
@@ -541,7 +543,7 @@ export function QuickLookWindow() {
     addUnsub(
       onUiState((ui) => {
         if (!active) return
-        document.documentElement.dataset.theme = 'dark'
+        document.documentElement.dataset.theme = normalizeThemeMode(ui?.theme)
         syncGlobalFromUiRef.current(ui)
         syncReducedMotion(Boolean(ui.islandReducedMotion))
       }),
