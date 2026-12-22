@@ -472,7 +472,10 @@ mod win_watch {
             WM_CLIPBOARDUPDATE => {
                 let _ = KillTimer(Some(hwnd), RETRY_TIMER_ID);
                 let (retry, running) = WATCH_CTX.with(|cell| {
-                    let mut borrow = cell.borrow_mut();
+                    let Ok(mut borrow) = cell.try_borrow_mut() else {
+                        // 极端回调重入时跳过本轮并保留消息窗存活。
+                        return (false, true);
+                    };
                     let Some(ctx) = borrow.as_mut() else {
                         return (false, false);
                     };
@@ -490,7 +493,9 @@ mod win_watch {
             WM_TIMER if wparam.0 == RETRY_TIMER_ID => {
                 let _ = KillTimer(Some(hwnd), RETRY_TIMER_ID);
                 let (retry, running) = WATCH_CTX.with(|cell| {
-                    let mut borrow = cell.borrow_mut();
+                    let Ok(mut borrow) = cell.try_borrow_mut() else {
+                        return (false, true);
+                    };
                     let Some(ctx) = borrow.as_mut() else {
                         return (false, false);
                     };
@@ -626,41 +631,57 @@ pub fn clipboard_status(state: State<'_, AppState>) -> ClipboardStatus {
 }
 #[tauri::command]
 pub fn copy_clipboard_entry(app: AppHandle, state: State<'_, AppState>, id: String, formatted_text: Option<String>) -> Result<(), String> {
-    let index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
-    let entry = index
-        .entries
-        .iter()
-        .find(|item| item.id == id)
-        .ok_or("记录已不存在")?;
-    if entry.kind == "text" {
-        let original = entry.text.as_deref().ok_or("文字记录无效")?;
-        let to_copy = formatted_text.as_deref().unwrap_or(original);
-        write_text(to_copy)?;
-        copied(&app, Some(to_copy));
-        return Ok(());
+    enum CopyJob {
+        Text(String),
+        Image(std::path::PathBuf),
     }
-    if formatted_text.is_some() { return Err("图片记录不支持文字格式化".into()); }
-    let bytes = std::fs::read(image_path(entry, &state)?).map_err(|_| "图片文件缺失")?;
-    let mut decoder = png::Decoder::new(Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|_| "图片无法解码")?;
-    let mut buffer = vec![0; reader.output_buffer_size().ok_or("图片尺寸无效")?];
-    let info = reader.next_frame(&mut buffer).map_err(|_| "图片无法解码")?;
-    let data = &buffer[..info.buffer_size()];
-    if info.color_type != png::ColorType::Rgba {
-        return Err("不支持的图片格式".into());
+    // 锁内仅提取待复制文本或图片路径，随后立即释放锁再执行文件 I/O、PNG 解码与剪贴板写入。
+    let job = {
+        let index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = index
+            .entries
+            .iter()
+            .find(|item| item.id == id)
+            .ok_or("记录已不存在")?;
+        if entry.kind == "text" {
+            let original = entry.text.as_deref().ok_or("文字记录无效")?;
+            let to_copy = formatted_text.as_deref().unwrap_or(original).to_string();
+            CopyJob::Text(to_copy)
+        } else {
+            if formatted_text.is_some() { return Err("图片记录不支持文字格式化".into()); }
+            CopyJob::Image(image_path(entry, &state)?)
+        }
+    };
+    match job {
+        CopyJob::Text(to_copy) => {
+            write_text(&to_copy)?;
+            copied(&app, Some(&to_copy));
+            Ok(())
+        }
+        CopyJob::Image(path) => {
+            let bytes = std::fs::read(path).map_err(|_| "图片文件缺失")?;
+            let mut decoder = png::Decoder::new(Cursor::new(bytes));
+            decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+            let mut reader = decoder.read_info().map_err(|_| "图片无法解码")?;
+            let mut buffer = vec![0; reader.output_buffer_size().ok_or("图片尺寸无效")?];
+            let info = reader.next_frame(&mut buffer).map_err(|_| "图片无法解码")?;
+            let data = &buffer[..info.buffer_size()];
+            if info.color_type != png::ColorType::Rgba {
+                return Err("不支持的图片格式".into());
+            }
+            let mut target = arboard::Clipboard::new().map_err(|_| "无法访问系统剪贴板")?;
+            target
+                .set_image(arboard::ImageData {
+                    width: info.width as usize,
+                    height: info.height as usize,
+                    bytes: Cow::Borrowed(data),
+                })
+                .map_err(|_| "剪贴板被占用，请重试")?;
+            SELF_SEQUENCE.store(unsafe { GetClipboardSequenceNumber() }, Ordering::SeqCst);
+            copied(&app, None);
+            Ok(())
+        }
     }
-    let mut target = arboard::Clipboard::new().map_err(|_| "无法访问系统剪贴板")?;
-    target
-        .set_image(arboard::ImageData {
-            width: info.width as usize,
-            height: info.height as usize,
-            bytes: Cow::Borrowed(data),
-        })
-        .map_err(|_| "剪贴板被占用，请重试")?;
-    SELF_SEQUENCE.store(unsafe { GetClipboardSequenceNumber() }, Ordering::SeqCst);
-    copied(&app, None);
-    Ok(())
 }
 #[tauri::command]
 pub fn copy_translation_result(

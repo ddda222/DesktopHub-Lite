@@ -98,6 +98,8 @@ pub struct AppState {
     store: Store,
     configuration_gate: Mutex<()>,
     ui_persist_gate: tokio::sync::Mutex<()>,
+    settings_window_gate: tokio::sync::Mutex<()>,
+    translation_window_gate: tokio::sync::Mutex<()>,
     apps: Mutex<AppConfig>,
     ui: UiStateHandle,
     windows: WindowsHandle,
@@ -357,7 +359,7 @@ pub(crate) fn reveal_bar(app: &AppHandle) {
 
 pub(crate) fn show_window(app: &AppHandle, label: &str) {
     if label == windows::BAR && !capture_privacy::prepare_to_show(app) {
-        let _ = open_settings(app.clone(), None);
+        spawn_open_settings(app.clone(), None);
         return;
     }
     if let Some(window) = app.get_webview_window(label) {
@@ -532,21 +534,26 @@ fn current_window_label(window: WebviewWindow) -> String { window.label().to_str
 
 #[tauri::command]
 async fn open_translation_window(app: AppHandle, focus: Option<bool>) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let _gate = state.translation_window_gate.lock().await;
     let existing_hidden = app
         .get_webview_window(windows::TRANSLATION)
         .is_some_and(|w| !w.is_visible().unwrap_or(false));
-    let window = windows::ensure_translation(&app)?;
+    let handle_for_ensure = app.clone();
+    let window = tauri::async_runtime::spawn_blocking(move || {
+        windows::ensure_translation(&handle_for_ensure)
+    })
+    .await
+    .map_err(|_| "创建翻译窗口任务中断".to_string())??;
     // 打开居中独立翻译窗前收起置顶主岛，避免展开态主岛压住翻译窗顶栏
-    if let Some(state) = app.try_state::<AppState>() {
-        if state.ui.snapshot().island_expanded {
-            state.ui.update(|ui| {
-                ui.island_expanded = false;
-                ui.panel = None;
-            });
-            state.windows.clear_bar_expanded();
-            cursor_dodge::force_reset(&app);
-            broadcast_ui(&app);
-        }
+    if state.ui.snapshot().island_expanded {
+        state.ui.update(|ui| {
+            ui.island_expanded = false;
+            ui.panel = None;
+        });
+        state.windows.clear_bar_expanded();
+        cursor_dodge::force_reset(&app);
+        broadcast_ui(&app);
     }
     window.show().map_err(|_| "无法显示翻译窗口")?;
     if existing_hidden {
@@ -619,14 +626,17 @@ fn close_panel(app: AppHandle) -> Result<UiState, String> {
     Ok(next)
 }
 
-#[tauri::command]
-fn open_settings(app: AppHandle, section: Option<String>) -> Result<UiState, String> {
+async fn open_settings_inner(app: AppHandle, section: Option<String>) -> Result<UiState, String> {
     let state = app.state::<AppState>();
+    let _gate = state.settings_window_gate.lock().await;
     state.windows.cancel_idle_recycle(windows::SETTINGS);
     let existing_hidden = app
         .get_webview_window(windows::SETTINGS)
         .is_some_and(|w| !w.is_visible().unwrap_or(false));
-    windows::ensure_settings(&app)?;
+    let handle_for_ensure = app.clone();
+    tauri::async_runtime::spawn_blocking(move || windows::ensure_settings(&handle_for_ensure))
+        .await
+        .map_err(|_| "创建设置窗口任务中断".to_string())??;
     let next = state.ui.update(|ui| {
         ui.panel = None;
         ui.settings_open = true;
@@ -643,6 +653,19 @@ fn open_settings(app: AppHandle, section: Option<String>) -> Result<UiState, Str
         flush_dirty_events_for_window(&app, windows::SETTINGS);
     }
     Ok(next)
+}
+
+fn spawn_open_settings(app: AppHandle, section: Option<String>) {
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = open_settings_inner(app, section).await {
+            crate::log_warn!("打开设置失败：{error}");
+        }
+    });
+}
+
+#[tauri::command]
+async fn open_settings(app: AppHandle, section: Option<String>) -> Result<UiState, String> {
+    open_settings_inner(app, section).await
 }
 
 #[tauri::command]
@@ -983,8 +1006,8 @@ fn list_applications(state: State<'_, AppState>) -> AppConfig {
 #[tauri::command]
 fn open_application(app: AppHandle, id: String) -> Result<OpenResult, String> {
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
     let found = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
         let config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
         config.find(&id).cloned()
     };
@@ -994,12 +1017,21 @@ fn open_application(app: AppHandle, id: String) -> Result<OpenResult, String> {
     };
 
     if !launcher::exists(&item.target) {
-        // 目标已经不在：把「失效」写进配置，图标条据此显示告警态。
-        {
+        // 目标已经不在：短暂加锁把「失效」写进配置，释放锁后再广播，避免持锁跨窗口 getter 死锁。
+        let updated = {
+            let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
             let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
-            if let Ok(snapshot) = state.store.update(applications::CONFIG_FILE, &mut *config, |next| {
-                if let Some(existing) = next.apps.iter_mut().find(|a| a.id == item.id) { existing.broken = Some(true); }
-            }) { drop(config); broadcast_apps(&app, &snapshot); }
+            state
+                .store
+                .update(applications::CONFIG_FILE, &mut *config, |next| {
+                    if let Some(existing) = next.apps.iter_mut().find(|a| a.id == item.id) {
+                        existing.broken = Some(true);
+                    }
+                })
+                .ok()
+        };
+        if let Some(snapshot) = updated {
+            broadcast_apps(&app, &snapshot);
         }
         let reason = format!("目标不存在，无法启动 {}（{}）", item.name, item.target);
         // 直接在灵动岛胶囊内反馈，不再弹出额外独立提示窗。
@@ -1020,14 +1052,25 @@ fn open_application(app: AppHandle, id: String) -> Result<OpenResult, String> {
 
     match launcher::launch(&item.target) {
         Ok(()) => {
-            // 启动成功后清掉可能残留的失效标记。
-            {
+            // 启动成功后清掉可能残留的失效标记，释放锁后再广播。
+            let updated = {
+                let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
                 let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
                 if config.apps.iter().any(|a| a.id == item.id && a.broken.is_some()) {
-                    if let Ok(snapshot) = state.store.update(applications::CONFIG_FILE, &mut *config, |next| {
-                        if let Some(existing) = next.apps.iter_mut().find(|a| a.id == item.id) { existing.broken = None; }
-                    }) { drop(config); broadcast_apps(&app, &snapshot); }
+                    state
+                        .store
+                        .update(applications::CONFIG_FILE, &mut *config, |next| {
+                            if let Some(existing) = next.apps.iter_mut().find(|a| a.id == item.id) {
+                                existing.broken = None;
+                            }
+                        })
+                        .ok()
+                } else {
+                    None
                 }
+            };
+            if let Some(snapshot) = updated {
+                broadcast_apps(&app, &snapshot);
             }
             let reason = format!("已交给系统启动 {}（{}）", item.name, item.target);
             // 直接在灵动岛胶囊内展示已打开反馈，避免另外弹出独立窗口。
@@ -1067,8 +1110,8 @@ fn open_application(app: AppHandle, id: String) -> Result<OpenResult, String> {
 #[tauri::command]
 fn save_application(app: AppHandle, application: HubApp) -> Result<AppConfig, String> {
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
     let snapshot = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
         let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
         let mut incoming = application;
         if incoming.id.trim().is_empty() || incoming.name.trim().is_empty() || incoming.target.trim().is_empty() { return Err("应用名称和目标不能为空".into()); }
@@ -1092,27 +1135,31 @@ fn save_application(app: AppHandle, application: HubApp) -> Result<AppConfig, St
 fn save_application_category(app: AppHandle, id: String, name: Option<String>) -> Result<AppConfig, String> {
     if id == "all" || id.trim().is_empty() { return Err("默认分类不能修改".into()); }
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
-    let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
-    let mut next = config.clone();
-    if let Some(name) = name {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 40 { return Err("分类名称需为 1–40 个字符".into()); }
-        if let Some(category) = next.categories.iter_mut().find(|category| category.id == id) { category.name = name.into(); }
-        else { next.categories.push(applications::Category { id, name: name.into() }); }
-    } else {
-        next.categories.retain(|category| category.id != id);
-        for item in &mut next.apps { if item.category_id == id { item.category_id = "all".into(); } }
-    }
-    let previous = state.ui.snapshot();
-    let reset_category = !next.categories.iter().any(|category| category.id == previous.active_category_id);
-    if reset_category {
-        let mut ui = previous.clone(); ui.active_category_id = CATEGORY_ALL.into();
-        let backup = config_format::ConfigurationBackup::capture(&config, &previous);
-        state.store.write_configuration(&next, &state::UiPreferences::from_state(&ui), &backup)?;
-        state.ui.update(|ui| ui.active_category_id = CATEGORY_ALL.into());
-    } else { state.store.write(applications::CONFIG_FILE, &next)?; }
-    *config = next.clone(); drop(config); broadcast_apps(&app, &next);
+    let (next, reset_category) = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
+        let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = config.clone();
+        if let Some(name) = name {
+            let name = name.trim();
+            if name.is_empty() || name.chars().count() > 40 { return Err("分类名称需为 1–40 个字符".into()); }
+            if let Some(category) = next.categories.iter_mut().find(|category| category.id == id) { category.name = name.into(); }
+            else { next.categories.push(applications::Category { id, name: name.into() }); }
+        } else {
+            next.categories.retain(|category| category.id != id);
+            for item in &mut next.apps { if item.category_id == id { item.category_id = "all".into(); } }
+        }
+        let previous = state.ui.snapshot();
+        let reset_category = !next.categories.iter().any(|category| category.id == previous.active_category_id);
+        if reset_category {
+            let mut ui = previous.clone(); ui.active_category_id = CATEGORY_ALL.into();
+            let backup = config_format::ConfigurationBackup::capture(&config, &previous);
+            state.store.write_configuration(&next, &state::UiPreferences::from_state(&ui), &backup)?;
+            state.ui.update(|ui| ui.active_category_id = CATEGORY_ALL.into());
+        } else { state.store.write(applications::CONFIG_FILE, &next)?; }
+        *config = next.clone();
+        (next, reset_category)
+    };
+    broadcast_apps(&app, &next);
     if reset_category { broadcast_ui(&app); }
     Ok(next)
 }
@@ -1120,8 +1167,8 @@ fn save_application_category(app: AppHandle, id: String, name: Option<String>) -
 #[tauri::command]
 fn remove_application(app: AppHandle, id: String) -> Result<AppConfig, String> {
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
     let snapshot = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
         let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
         state.store.update(applications::CONFIG_FILE, &mut *config, |next| next.apps.retain(|a| a.id != id))?
     };
@@ -1159,8 +1206,8 @@ fn audit_applications_sync(app: &AppHandle) -> Result<AppConfig, String> {
         let ok = launcher::exists(&target);
         probed.insert(id, (target, ok));
     }
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
     let (snapshot, changed) = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
         let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
         let mut preview = config.apps.clone();
         // 回锁写回前严格核验 (app.id, app.target) 与探测快照一致，防止中途改路径被旧探测结果覆写。
@@ -1184,8 +1231,8 @@ fn audit_applications_sync(app: &AppHandle) -> Result<AppConfig, String> {
 #[tauri::command]
 fn remove_broken_applications(app: AppHandle) -> Result<RemoveBrokenResult, String> {
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
     let (snapshot, removed) = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
         let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
         let broken_count = config.apps.iter().filter(|a| a.broken == Some(true)).count();
         if broken_count == 0 {
@@ -1223,8 +1270,8 @@ fn open_external_url(url: String) -> Result<(), String> {
 #[tauri::command]
 fn reorder_applications(app: AppHandle, ids: Vec<String>) -> Result<AppConfig, String> {
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
     let snapshot = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
         let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
         let mut unique = std::collections::HashSet::new();
         if ids.iter().any(|id| !unique.insert(id) || !config.apps.iter().any(|a| &a.id == id)) { return Err("排序包含重复或已失效的应用，请刷新后重试".into()); }
@@ -1314,11 +1361,11 @@ async fn import_system_apps(app: AppHandle, category_id: String, targets: Vec<St
 
 fn import_application_targets(app: &AppHandle, category_id: Option<String>, found: Vec<(String, String)>) -> Result<ImportResult, String> {
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
     let total = found.len();
     let fallback_category = category_id.unwrap_or_else(|| "c-common".into());
 
     let (snapshot, added) = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
         let mut config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = config.clone();
         let fallback_category = if next.categories.iter().any(|c| c.id == fallback_category) { fallback_category } else { CATEGORY_ALL.into() };
@@ -1578,7 +1625,7 @@ fn spawn_selftest(app: AppHandle) {
         sleep(300);
 
         log_info!("[自检] 打开设置");
-        if let Err(error) = open_settings(app.clone(), None) {
+        if let Err(error) = tauri::async_runtime::block_on(open_settings_inner(app.clone(), None)) {
             log_warn!("[自检] 打开设置失败：{error}");
         } else {
             // 先等界面量完尺寸再采样：日志出现时窗口仍然可见，
@@ -1610,9 +1657,7 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "show" => show_window(app, windows::BAR),
             "hide" => hide_window(app, windows::BAR),
             "settings" => {
-                if let Err(error) = open_settings(app.clone(), None) {
-                    crate::log_warn!("打开设置失败：{error}");
-                }
+                spawn_open_settings(app.clone(), None);
             }
             "quit" => {
                 if let Some(runner) = app.try_state::<task_runner::TaskRunner>() {
@@ -1656,6 +1701,8 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            // 登记 UI 主线程 ID，供全部 WebView2 动态建窗入口做防死锁校验。
+            windows::register_main_thread_id(std::thread::current().id());
             let handle = app.handle().clone();
 
             // 解析数据目录：环境变量 > 便携隔离标记 > 跨版本共享目录 > 已有数据的旧便携目录。
@@ -1839,6 +1886,8 @@ pub fn run() {
                 }),
                 configuration_gate: Mutex::new(()),
                 ui_persist_gate: tokio::sync::Mutex::new(()),
+                settings_window_gate: tokio::sync::Mutex::new(()),
+                translation_window_gate: tokio::sync::Mutex::new(()),
                 windows: WindowsHandle::new(window_state),
                 clipboard: Mutex::new(clipboard),
                 snippets: Mutex::new(snippets),
@@ -1933,7 +1982,7 @@ pub fn run() {
                     reveal_bar(&handle);
                 }
             } else {
-                let _ = open_settings(handle.clone(), None);
+                spawn_open_settings(handle.clone(), None);
             }
             // WebView2 在首次显示并导航完成后才会异步创建 Chrome_RenderWidgetHostHWND，延迟两次复检补齐 IDropTarget。
             {

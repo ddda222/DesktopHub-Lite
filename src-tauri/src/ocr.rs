@@ -807,6 +807,10 @@ pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
     let (window, reused) = if let Some(existing) = app.get_webview_window(CAPTURE_WINDOW) {
         (existing, true)
     } else {
+        if let Err(error) = crate::windows::ensure_not_main_thread_for_webview_build(CAPTURE_WINDOW) {
+            cleanup_capture_on_destroy(&app);
+            return Err(error);
+        }
         let build_res =
             WebviewWindowBuilder::new(&app, CAPTURE_WINDOW, WebviewUrl::App("index.html".into()))
                 .title("截图识字")

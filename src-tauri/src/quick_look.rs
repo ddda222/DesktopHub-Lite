@@ -245,6 +245,10 @@ async fn open_quick_look_internal(
     }
 
     let entry_url = quick_look_url_with_source(source, &clean_id);
+    if let Err(error) = crate::windows::ensure_not_main_thread_for_webview_build(&label) {
+        forget(&app, &label);
+        return Err(error);
+    }
     // 采用全透明无边框自定义一体化顶栏并关闭 DWM 强制方框灰边，彻底消除 1px 灰色外边框。
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(entry_url.into()))
         .title("快速预览 · DesktopHub Lite")

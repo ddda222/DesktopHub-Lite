@@ -570,6 +570,10 @@ pub async fn open_sticky_note_window(
     app.state::<StickyWindowTargets>()
         .insert(label.clone(), target);
 
+    if let Err(error) = crate::windows::ensure_not_main_thread_for_webview_build(&label) {
+        forget_window(&app, &label);
+        return Err(error);
+    }
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(entry_url.into()))
         .title("便利贴 · DesktopHub Lite")
         .decorations(false)

@@ -102,7 +102,10 @@ pub async fn apply_configuration_import(app: AppHandle, window: WebviewWindow, t
         let config = apps.clone();
         let ui = state.ui.update(|ui| item.backup.preferences.apply(ui));
         *pending = None;
-        drop(apps); drop(pending);
+        drop(apps);
+        drop(pending);
+        // 先释放配置门禁再执行窗口主题/位置更新与广播，避免非主线程持锁跨 window_getter! 引发 AB-BA 死锁。
+        drop(_gate);
         if previous.island_page == crate::state::PANEL_TRANSLATION && ui.island_page != previous.island_page { crate::translation::cancel_for_window(&app, crate::windows::BAR); }
         if previous.island_anchor != ui.island_anchor || previous.island_shape != ui.island_shape { state.windows.set_bar_free_position(false); }
         if previous.theme != ui.theme { crate::windows::sync_all_native_window_themes(&app, &ui.theme); }

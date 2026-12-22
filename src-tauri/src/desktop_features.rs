@@ -326,64 +326,75 @@ pub fn save_island_appearance(
         return Err("开启胶囊微读数时，请至少勾选一项系统指标".into());
     }
     let state = app.state::<AppState>();
-    let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
-    let previous = state.ui.snapshot();
-    let mut next = previous.clone();
-    let capture_changed = appearance.hide_from_capture != previous.island_appearance.hide_from_capture
-        || appearance.hide_from_capture || previous.island_capture_error.is_some();
-    let anchor_changed = next.island_anchor != anchor;
-    let weather_changed = appearance.show_weather != previous.island_appearance.show_weather
-        || appearance.weather_city != previous.island_appearance.weather_city
-        || appearance.weather_lat != previous.island_appearance.weather_lat
-        || appearance.weather_lon != previous.island_appearance.weather_lon;
-    next.island_appearance = appearance.clone();
-    next.island_anchor = anchor.clone();
-    next.island_hover_ms = hover_ms;
-    next.island_leave_ms = leave_ms;
-    next.island_reduced_motion = reduced_motion;
-    let clear_suppressed = !appearance.avoid_fullscreen
-        || (appearance.keep_capsule_visible
-            && !matches!(
-                current_foreground_occupancy(),
-                Some(ScreenOccupancy::ExclusiveFullscreen)
-            ));
-    let mut persist_error: Option<String> = None;
-    let persist_and_commit = || -> Result<(), String> {
-        if let Err(error) = state.store.write(UI_PREFS_FILE, &UiPreferences::from_state(&next)) {
-            persist_error = Some(error.clone());
-            return Err(error);
-        }
-        state.ui.update(|ui| {
-            ui.island_appearance = appearance;
-            ui.island_anchor = anchor;
-            ui.island_hover_ms = hover_ms;
-            ui.island_leave_ms = leave_ms;
-            ui.island_reduced_motion = reduced_motion;
-            ui.island_capture_error = None;
-            if clear_suppressed {
-                ui.fullscreen_suppressed = false;
+    let (anchor_changed, weather_changed, prev_capture_error, capture_hold_error) = {
+        let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
+        let previous = state.ui.snapshot();
+        let mut next = previous.clone();
+        let capture_changed = appearance.hide_from_capture != previous.island_appearance.hide_from_capture
+            || appearance.hide_from_capture || previous.island_capture_error.is_some();
+        let anchor_changed = next.island_anchor != anchor;
+        let weather_changed = appearance.show_weather != previous.island_appearance.show_weather
+            || appearance.weather_city != previous.island_appearance.weather_city
+            || appearance.weather_lat != previous.island_appearance.weather_lat
+            || appearance.weather_lon != previous.island_appearance.weather_lon;
+        next.island_appearance = appearance.clone();
+        next.island_anchor = anchor.clone();
+        next.island_hover_ms = hover_ms;
+        next.island_leave_ms = leave_ms;
+        next.island_reduced_motion = reduced_motion;
+        let clear_suppressed = !appearance.avoid_fullscreen
+            || (appearance.keep_capsule_visible
+                && !matches!(
+                    current_foreground_occupancy(),
+                    Some(ScreenOccupancy::ExclusiveFullscreen)
+                ));
+        let mut persist_error: Option<String> = None;
+        let persist_and_commit = || -> Result<(), String> {
+            if let Err(error) = state.store.write(UI_PREFS_FILE, &UiPreferences::from_state(&next)) {
+                persist_error = Some(error.clone());
+                return Err(error);
             }
-        });
-        Ok(())
+            state.ui.update(|ui| {
+                ui.island_appearance = appearance;
+                ui.island_anchor = anchor;
+                ui.island_hover_ms = hover_ms;
+                ui.island_leave_ms = leave_ms;
+                ui.island_reduced_motion = reduced_motion;
+                ui.island_capture_error = None;
+                if clear_suppressed {
+                    ui.fullscreen_suppressed = false;
+                }
+            });
+            Ok(())
+        };
+        let hold_err = if capture_changed {
+            if let Err(error) = crate::capture_privacy::apply_with_guard(
+                &app,
+                next.island_appearance.hide_from_capture,
+                persist_and_commit,
+            ) {
+                // 仅在窗口亲和度设置或回滚失败时触发保护性隐藏，单纯写盘失败且成功回滚则保留原状。
+                if persist_error.as_ref() != Some(&error) {
+                    Some(error)
+                } else {
+                    return Err(error);
+                }
+            } else {
+                None
+            }
+        } else {
+            persist_and_commit()?;
+            None
+        };
+        (anchor_changed, weather_changed, previous.island_capture_error.is_some(), hold_err)
     };
-    if capture_changed {
-        if let Err(error) = crate::capture_privacy::apply_with_guard(
-            &app,
-            next.island_appearance.hide_from_capture,
-            persist_and_commit,
-        ) {
-            // 仅在窗口亲和度设置或回滚失败时触发保护性隐藏，单纯写盘失败且成功回滚则保留原状。
-            if persist_error.as_ref() != Some(&error) {
-                crate::capture_privacy::hold_on_error(&app, error.clone());
-            }
-            return Err(error);
-        }
-    } else {
-        persist_and_commit()?;
+    if let Some(error) = capture_hold_error {
+        crate::capture_privacy::hold_on_error(&app, error.clone());
+        return Err(error);
     }
     if anchor_changed { state.windows.set_bar_free_position(false); }
     windows::place_bar(&app, &state.windows);
-    if previous.island_capture_error.is_some() {
+    if prev_capture_error {
         crate::reveal_bar(&app);
     }
     crate::cursor_dodge::force_reset(&app);
@@ -709,7 +720,9 @@ mod fg_watch {
             return;
         }
         FG_CTX.with(|cell| {
-            let mut borrow = cell.borrow_mut();
+            let Ok(mut borrow) = cell.try_borrow_mut() else {
+                return;
+            };
             let Some(ctx) = borrow.as_mut() else {
                 return;
             };
@@ -754,16 +767,20 @@ mod fg_watch {
             WM_TIMER if wparam.0 == LOCATION_DEBOUNCE_TIMER_ID => {
                 let _ = KillTimer(Some(hwnd), LOCATION_DEBOUNCE_TIMER_ID);
                 FG_CTX.with(|cell| {
-                    if let Some(ctx) = cell.borrow_mut().as_mut() {
-                        evaluate_foreground(ctx);
+                    if let Ok(mut borrow) = cell.try_borrow_mut() {
+                        if let Some(ctx) = borrow.as_mut() {
+                            evaluate_foreground(ctx);
+                        }
                     }
                 });
                 LRESULT(0)
             }
             WM_APP_SYNC_FG_WATCH => {
                 FG_CTX.with(|cell| {
-                    if let Some(ctx) = cell.borrow_mut().as_mut() {
-                        evaluate_foreground(ctx);
+                    if let Ok(mut borrow) = cell.try_borrow_mut() {
+                        if let Some(ctx) = borrow.as_mut() {
+                            evaluate_foreground(ctx);
+                        }
                     }
                 });
                 LRESULT(0)
