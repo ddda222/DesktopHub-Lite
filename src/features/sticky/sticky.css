@@ -1,33 +1,42 @@
 /* sticky 模块辅助样式（布局/颜色/间距已迁入 StickyNotesView.tsx Tailwind 工具类） */
 
-.sticky-workspace .cat-tabs::-webkit-scrollbar {
+.sticky-workspace:not(.is-embedded) .cat-tabs::-webkit-scrollbar {
   display: none;
 }
 
-/* 内嵌两栏：撑满内容区高度，左右等高、竖分隔线完整 */
+/* 内嵌两栏：撑满内容区高度，左右等高、竖分隔线完整且内部独立滚动 */
 .island .island-content:has(.sticky-workspace) {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .island .feature-pane:has(> .sticky-workspace) {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  height: 100%;
   overflow: hidden;
+  min-height: 0;
 }
 
 .sticky-workspace.is-embedded {
   flex: 1 1 auto;
-  height: auto;
+  height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .sticky-workspace.is-embedded .wb {
   flex: 1 1 auto;
-  height: auto;
+  height: 100%;
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
+  overflow: hidden;
 }
 
 .sticky-workspace.is-embedded .wb-rail,
@@ -35,6 +44,21 @@
   height: 100%;
   min-height: 0;
   align-self: stretch;
+  overflow: hidden;
+}
+
+/* 细滚动条：类别列表、待办列表与历史归档保持克制质感 */
+.sticky-workspace .scroll-y::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sticky-workspace .scroll-y::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 36%, transparent);
+}
+
+.sticky-workspace .scroll-y::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-2) 55%, transparent);
 }
 
 /* 行内输入框：玻璃输入体系 + 明确焦点环 */
