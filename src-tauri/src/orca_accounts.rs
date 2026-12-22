@@ -934,9 +934,19 @@ pub(crate) const ORCA_CLI_TIMEOUT: Duration = Duration::from_secs(15);
 static SWITCH_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static ORCA_ACCOUNT_EPOCH: AtomicU64 = AtomicU64::new(0);
 
-/// 供 Tauri 状态管理的最新 Orca 多账号快照。
+/// 供 Tauri 状态管理的最新 Orca 多账号快照与零空转唤醒协调器。
 #[derive(Default)]
-pub struct OrcaAccountsState(pub Arc<Mutex<OrcaAccountsSnapshot>>);
+pub struct OrcaAccountsState {
+    pub snapshot: Arc<Mutex<OrcaAccountsSnapshot>>,
+    watch: crate::peripherals::WatchControl,
+}
+
+/// 唤醒 Orca 多账号监视线程（设置变更、需求变更、窗口显隐、手动刷新或退出时调用）。
+pub fn notify_orca_accounts_watch(app: &AppHandle) {
+    if let Some(state) = app.try_state::<OrcaAccountsState>() {
+        state.watch.notify();
+    }
+}
 
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
@@ -1257,7 +1267,7 @@ fn execute_select_orca_account(account_id: &str) -> Result<(), String> {
 /// 读取当前内存态缓存的 Orca 账号快照。
 fn current_cached_snapshot(app: &AppHandle) -> OrcaAccountsSnapshot {
     app.try_state::<OrcaAccountsState>()
-        .map(|state| state.0.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        .map(|state| state.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone())
         .unwrap_or_default()
 }
 
@@ -1300,7 +1310,7 @@ fn merge_post_switch_snapshot(
 
 fn store_and_broadcast(app: &AppHandle, snapshot: OrcaAccountsSnapshot) -> OrcaAccountsSnapshot {
     if let Some(state) = app.try_state::<OrcaAccountsState>() {
-        *state.0.lock().unwrap_or_else(|e| e.into_inner()) = snapshot.clone();
+        *state.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = snapshot.clone();
     }
     let _ = app.emit_to(windows::BAR, ORCA_ACCOUNTS_EVENT, &snapshot);
     let _ = app.emit_to(windows::SETTINGS, ORCA_ACCOUNTS_EVENT, &snapshot);
@@ -1309,7 +1319,7 @@ fn store_and_broadcast(app: &AppHandle, snapshot: OrcaAccountsSnapshot) -> OrcaA
 
 #[tauri::command]
 pub fn orca_accounts_snapshot(state: tauri::State<'_, OrcaAccountsState>) -> OrcaAccountsSnapshot {
-    state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    state.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 #[tauri::command]
@@ -1326,7 +1336,9 @@ pub async fn refresh_orca_accounts(app: AppHandle) -> Result<OrcaAccountsSnapsho
     }
     let cached = current_cached_snapshot(&handle);
     let merged = merge_refresh_snapshot(&cached, snapshot);
-    Ok(store_and_broadcast(&handle, merged))
+    let saved = store_and_broadcast(&handle, merged);
+    notify_orca_accounts_watch(&handle);
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -1348,22 +1360,35 @@ pub async fn select_orca_account(
     .map_err(|_| "切换 Orca 账号中断".to_string())??;
     // 切号完成后再次推进代际号，确保切换期间发起的并发刷新/轮询不会覆盖最新结果。
     advance_account_epoch(&ORCA_ACCOUNT_EPOCH);
-    Ok(store_and_broadcast(&handle, snapshot))
+    let saved = store_and_broadcast(&handle, snapshot);
+    notify_orca_accounts_watch(&handle);
+    Ok(saved)
 }
 
-/// 启动 Orca 无头多账号低频监视线程（60 秒节流，仅在开启且灵动岛可见且非休眠细线态时执行）。
+/// 启动 Orca 无头多账号低频监视线程（活跃期精准 60 秒休眠，非活跃期阻塞于 Condvar，0 空转）。
 pub fn start(app: AppHandle) {
+    const POLL_INTERVAL: Duration = Duration::from_secs(60);
+
     std::thread::Builder::new()
         .name("island-orca-accounts".into())
         .spawn(move || {
             let mut last_poll: Option<Instant> = None;
             let mut ever_available = false;
 
-            while app.state::<AppState>().running.load(Ordering::Relaxed) {
-                let ui = app.state::<AppState>().ui.snapshot();
+            loop {
+                let mut seen_epoch = app
+                    .try_state::<OrcaAccountsState>()
+                    .map(|s| s.watch.current_epoch())
+                    .unwrap_or(0);
+                let Some(app_state) = app.try_state::<AppState>() else {
+                    break;
+                };
+                if !app_state.running.load(Ordering::Relaxed) {
+                    break;
+                }
+                let ui = app_state.ui.snapshot();
                 let show = ui.island_appearance.show_orca_accounts;
-                let demand = app
-                    .state::<AppState>()
+                let demand = app_state
                     .provider_demand
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1386,7 +1411,7 @@ pub fn start(app: AppHandle) {
                 let active = show && demand_allows && (ui.settings_open || (bar_visible && !tucked));
 
                 if active {
-                    let due = last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(60));
+                    let due = last_poll.is_none_or(|t| t.elapsed() >= POLL_INTERVAL);
                     if due {
                         last_poll = Some(Instant::now());
                         let start_epoch = ORCA_ACCOUNT_EPOCH.load(Ordering::SeqCst);
@@ -1404,9 +1429,15 @@ pub fn start(app: AppHandle) {
                             }
                         }
                     }
+                    let remaining = last_poll
+                        .map(|t| POLL_INTERVAL.saturating_sub(t.elapsed()))
+                        .unwrap_or(POLL_INTERVAL);
+                    if let Some(ostate) = app.try_state::<OrcaAccountsState>() {
+                        ostate.watch.wait_timeout_exact(&mut seen_epoch, remaining);
+                    }
+                } else if let Some(ostate) = app.try_state::<OrcaAccountsState>() {
+                    ostate.watch.wait_indefinitely(&mut seen_epoch);
                 }
-
-                std::thread::sleep(Duration::from_secs(2));
             }
         })
         .ok();
@@ -1499,6 +1530,15 @@ mod command_guardrail_tests {
             merged.error.as_deref(),
             Some("账号切换命令已执行，但刷新列表失败：Orca CLI 执行超时（超过 9 秒）")
         );
+    }
+
+    #[test]
+    fn orca_watch_state_wakes_immediately_on_notify() {
+        let state = OrcaAccountsState::default();
+        let mut seen = state.watch.current_epoch();
+        state.watch.notify();
+        state.watch.wait_indefinitely(&mut seen);
+        assert_ne!(seen, 0);
     }
 }
 

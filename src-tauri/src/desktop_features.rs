@@ -2,7 +2,7 @@
 use crate::{broadcast_ui, state::UiPreferences, windows, AppState, UI_PREFS_FILE};
 use ::windows::core::{w, HSTRING, PCWSTR};
 use ::windows::Win32::{
-    Foundation::RECT,
+    Foundation::{HWND, RECT},
     Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL},
     System::Registry::*,
     UI::WindowsAndMessaging::{
@@ -11,8 +11,85 @@ use ::windows::Win32::{
     },
 };
 use serde::{Deserialize, Serialize};
-use std::{sync::atomic::Ordering, time::Duration};
+use std::{
+    sync::atomic::{AtomicIsize, Ordering},
+    time::Duration,
+};
 use tauri::{AppHandle, Manager, State};
+
+#[cfg(windows)]
+static FG_WATCH_HWND: AtomicIsize = AtomicIsize::new(0);
+#[cfg(windows)]
+const WM_APP_SYNC_FG_WATCH: u32 = 0x8001;
+#[cfg(windows)]
+const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
+#[cfg(windows)]
+const EVENT_SYSTEM_MINIMIZESTART: u32 = 0x0016;
+#[cfg(windows)]
+const EVENT_SYSTEM_MINIMIZEEND: u32 = 0x0017;
+#[cfg(windows)]
+const EVENT_OBJECT_LOCATIONCHANGE: u32 = 0x800B;
+#[cfg(windows)]
+const OBJID_WINDOW_ID: i32 = 0;
+
+/// 判定当前是否需要执行全屏/最大化矩形检测（关闭避让且当前未处于压暗态时直接短路）。
+pub fn should_evaluate_fullscreen_occupancy(avoid_fullscreen: bool, currently_suppressed: bool) -> bool {
+    avoid_fullscreen || currently_suppressed
+}
+
+/// 判定 WinEventHook 回调事件是否值得触发前台重评（过滤子控件噪音与非前台位置变化）。
+pub fn should_handle_win_event(
+    event: u32,
+    id_object: i32,
+    id_child: i32,
+    hwnd_non_null: bool,
+    is_foreground: bool,
+    avoid_fullscreen: bool,
+) -> bool {
+    if !hwnd_non_null || id_object != 0 || id_child != 0 {
+        return false;
+    }
+    match event {
+        0x0003 | 0x0016 | 0x0017 => true,
+        0x800B => avoid_fullscreen && is_foreground,
+        _ => false,
+    }
+}
+
+/// 通知统一前台窗口观察者偏好已变化（动态启停 `EVENT_OBJECT_LOCATIONCHANGE` 并立即重评一次）。
+pub fn notify_foreground_watch_prefs_changed() {
+    #[cfg(windows)]
+    {
+        use ::windows::Win32::Foundation::{LPARAM, WPARAM};
+        use ::windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+        let raw = FG_WATCH_HWND.load(Ordering::SeqCst);
+        if raw != 0 {
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(raw as _)),
+                    WM_APP_SYNC_FG_WATCH,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
+}
+
+/// 请求统一前台窗口观察者卸载 hook 并退出消息泵线程。
+pub fn shutdown_foreground_watch() {
+    #[cfg(windows)]
+    {
+        use ::windows::Win32::Foundation::{LPARAM, WPARAM};
+        use ::windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        let raw = FG_WATCH_HWND.load(Ordering::SeqCst);
+        if raw != 0 {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(raw as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -314,6 +391,9 @@ pub fn save_island_appearance(
     if weather_changed {
         crate::weather::notify_preferences_changed(&app);
     }
+    notify_foreground_watch_prefs_changed();
+    crate::peripherals::notify_peripherals_watch(&app);
+    crate::orca_accounts::notify_orca_accounts_watch(&app);
     Ok(())
 }
 
@@ -377,120 +457,505 @@ pub fn should_suppress_for_occupancy(
     }
 }
 
+/// 依据已知前台窗口句柄与进程 ID 检测屏幕占用分类；若前台属于本进程则返回 `None` 以沿用上一外部状态。
+unsafe fn classify_hwnd_occupancy(foreground: HWND, foreground_pid: u32) -> Option<ScreenOccupancy> {
+    if foreground.0.is_null()
+        || foreground == GetShellWindow()
+        || !IsWindowVisible(foreground).as_bool()
+        || IsIconic(foreground).as_bool()
+    {
+        return Some(ScreenOccupancy::Normal);
+    }
+    // 在全屏背景上点开自己的面板时，沿用背景状态，避免误收起。
+    if foreground_pid == std::process::id() {
+        return None;
+    }
+    // 桌面可能由 WorkerW 承载，不能仅凭它覆盖屏幕就按游戏全屏处理。
+    let mut class_name = [0u16; 256];
+    let length = GetClassNameW(foreground, &mut class_name);
+    if length > 0
+        && matches!(
+            String::from_utf16_lossy(&class_name[..length as usize]).as_str(),
+            "Progman" | "WorkerW"
+        )
+    {
+        return Some(ScreenOccupancy::Normal);
+    }
+    let is_zoomed = IsZoomed(foreground).as_bool();
+    let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
+    let has_caption = (style & WS_CAPTION.0) == WS_CAPTION.0;
+    let mut rect = RECT::default();
+    if GetWindowRect(foreground, &mut rect).is_err() {
+        return Some(if is_zoomed {
+            ScreenOccupancy::Maximized
+        } else {
+            ScreenOccupancy::Normal
+        });
+    }
+    let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL);
+    if monitor.0.is_null() {
+        return Some(if is_zoomed {
+            ScreenOccupancy::Maximized
+        } else {
+            ScreenOccupancy::Normal
+        });
+    }
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+        return Some(if is_zoomed {
+            ScreenOccupancy::Maximized
+        } else {
+            ScreenOccupancy::Normal
+        });
+    }
+    let screen = info.rcMonitor;
+    let work = info.rcWork;
+    Some(classify_window_occupancy(
+        is_zoomed,
+        has_caption,
+        (rect.left, rect.top, rect.right, rect.bottom),
+        (screen.left, screen.top, screen.right, screen.bottom),
+        (work.left, work.top, work.right, work.bottom),
+    ))
+}
+
 /// 检测当前前台外部窗口的屏幕占用分类；若前台属于本进程则返回 `None` 以沿用上一外部状态。
 pub(crate) fn current_foreground_occupancy() -> Option<ScreenOccupancy> {
     unsafe {
         let foreground = GetForegroundWindow();
-        if foreground.0.is_null()
-            || foreground == GetShellWindow()
-            || !IsWindowVisible(foreground).as_bool()
-            || IsIconic(foreground).as_bool()
-        {
-            return Some(ScreenOccupancy::Normal);
+        let mut foreground_pid = 0u32;
+        if !foreground.0.is_null() {
+            GetWindowThreadProcessId(foreground, Some(&mut foreground_pid));
         }
-        // 在全屏背景上点开自己的面板时，沿用背景状态，避免每 500ms 误收起。
-        let mut foreground_pid = 0;
-        GetWindowThreadProcessId(foreground, Some(&mut foreground_pid));
-        if foreground_pid == std::process::id() {
-            return None;
+        classify_hwnd_occupancy(foreground, foreground_pid)
+    }
+}
+
+fn apply_fullscreen_suppressed_update(app: &AppHandle, next: bool, newly_occupied: bool) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<AppState>();
+        state.ui.update(|ui| {
+            ui.fullscreen_suppressed = next;
+            let reading = ui.island_page == crate::state::PANEL_TRANSLATION
+                || (ui.island_page == crate::state::PANEL_CLIPBOARD
+                    && state.island_reading_explanation.load(Ordering::Relaxed));
+            let file_drag_active = state.windows.is_bar_file_drag_active();
+            // 仅在外部窗口新进入占用态时收起展开面板，避免在展开态切换开关或文件拖入期间被意外打断。
+            if next && newly_occupied && !reading && !file_drag_active {
+                ui.island_expanded = false;
+            }
+        });
+        crate::cursor_dodge::force_reset(&handle);
+        if let Some(bar) = handle.get_webview_window(windows::BAR) {
+            // 细线保留小范围鼠标热区，悬停展开不设置焦点。
+            if let Err(error) = bar.set_ignore_cursor_events(false) {
+                crate::log_warn!("灵动岛鼠标避让更新失败：{error}");
+            }
         }
-        // 桌面可能由 WorkerW 承载，不能仅凭它覆盖屏幕就按游戏全屏处理。
-        let mut class_name = [0u16; 256];
-        let length = GetClassNameW(foreground, &mut class_name);
-        if length > 0
-            && matches!(
-                String::from_utf16_lossy(&class_name[..length as usize]).as_str(),
-                "Progman" | "WorkerW"
-            )
-        {
-            return Some(ScreenOccupancy::Normal);
+        broadcast_ui(&handle);
+        crate::orca_accounts::notify_orca_accounts_watch(&handle);
+    });
+}
+
+#[cfg(windows)]
+mod fg_watch {
+    use super::*;
+    use ::windows::core::w;
+    use ::windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use ::windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
+        PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage, HWND_MESSAGE, MSG,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_TIMER, WNDCLASSW,
+    };
+    use std::cell::RefCell;
+
+    const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
+    const WINEVENT_SKIPOWNPROCESS: u32 = 0x0002;
+    const LOCATION_DEBOUNCE_TIMER_ID: usize = 1;
+    const LOCATION_DEBOUNCE_MS: u32 = 80;
+
+    type HWineventhook = isize;
+    type WinEventProc = unsafe extern "system" fn(
+        h_win_event_hook: HWineventhook,
+        event: u32,
+        hwnd: HWND,
+        id_object: i32,
+        id_child: i32,
+        id_event_thread: u32,
+        dwms_event_time: u32,
+    );
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetWinEventHook(
+            event_min: u32,
+            event_max: u32,
+            hmod_win_event_proc: isize,
+            pfn_win_event_proc: WinEventProc,
+            id_process: u32,
+            id_thread: u32,
+            dw_flags: u32,
+        ) -> HWineventhook;
+        fn UnhookWinEvent(h_win_event_hook: HWineventhook) -> ::windows::core::BOOL;
+    }
+
+    struct FgWatchCtx {
+        app: AppHandle,
+        msg_hwnd: HWND,
+        last_external_occupancy: ScreenOccupancy,
+        last_fg_hwnd: isize,
+        fg_hook: HWineventhook,
+        min_hook: HWineventhook,
+        location_hook: HWineventhook,
+    }
+
+    thread_local! {
+        static FG_CTX: RefCell<Option<FgWatchCtx>> = const { RefCell::new(None) };
+    }
+
+    fn sync_location_hook(ctx: &mut FgWatchCtx, avoid_fullscreen: bool) {
+        if avoid_fullscreen && ctx.location_hook == 0 {
+            ctx.location_hook = unsafe {
+                SetWinEventHook(
+                    EVENT_OBJECT_LOCATIONCHANGE,
+                    EVENT_OBJECT_LOCATIONCHANGE,
+                    0,
+                    win_event_proc,
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                )
+            };
+        } else if !avoid_fullscreen && ctx.location_hook != 0 {
+            unsafe {
+                let _ = UnhookWinEvent(ctx.location_hook);
+                let _ = KillTimer(Some(ctx.msg_hwnd), LOCATION_DEBOUNCE_TIMER_ID);
+            }
+            ctx.location_hook = 0;
         }
-        let is_zoomed = IsZoomed(foreground).as_bool();
-        let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
-        let has_caption = (style & WS_CAPTION.0) == WS_CAPTION.0;
-        let mut rect = RECT::default();
-        if GetWindowRect(foreground, &mut rect).is_err() {
-            return Some(if is_zoomed {
-                ScreenOccupancy::Maximized
+    }
+
+    fn evaluate_foreground(ctx: &mut FgWatchCtx) {
+        let Some(state) = ctx.app.try_state::<AppState>() else {
+            return;
+        };
+        if !state.running.load(Ordering::Relaxed) {
+            return;
+        }
+        let hwnd = unsafe { GetForegroundWindow() };
+        let mut pid = 0u32;
+        if !hwnd.0.is_null() {
+            unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            }
+        }
+        // 单次前台查询同步分发给 FlClash 最近前台进程记录（取代原 900ms 独立轮询线程）。
+        let hwnd_raw = hwnd.0 as isize;
+        if pid != 0 && pid != std::process::id() && hwnd_raw != ctx.last_fg_hwnd {
+            ctx.last_fg_hwnd = hwnd_raw;
+            if let Some(proc_name) = crate::flclash::process_name_for_pid(pid) {
+                if let Some(fc) = ctx.app.try_state::<crate::flclash::FlClashState>() {
+                    fc.record_foreground_process(proc_name);
+                }
+            }
+        }
+
+        let snapshot = state.ui.snapshot();
+        let avoid = snapshot.island_appearance.avoid_fullscreen;
+        sync_location_hook(ctx, avoid);
+
+        if !should_evaluate_fullscreen_occupancy(avoid, snapshot.fullscreen_suppressed) {
+            return;
+        }
+        if !avoid {
+            // 关闭全屏避让时仅需清除残留压暗标志，跳过全部窗口矩形与显示器查询。
+            ctx.last_external_occupancy = ScreenOccupancy::Normal;
+            if snapshot.fullscreen_suppressed {
+                apply_fullscreen_suppressed_update(&ctx.app, false, false);
+            }
+            return;
+        }
+
+        let keep_visible = snapshot.island_appearance.keep_capsule_visible;
+        let external = unsafe { classify_hwnd_occupancy(hwnd, pid) };
+        let newly_occupied = if let Some(occ) = external {
+            let entered = occ != ctx.last_external_occupancy && occ != ScreenOccupancy::Normal;
+            ctx.last_external_occupancy = occ;
+            entered
+        } else {
+            false
+        };
+        let next = should_suppress_for_occupancy(avoid, keep_visible, ctx.last_external_occupancy);
+        if next != snapshot.fullscreen_suppressed {
+            apply_fullscreen_suppressed_update(&ctx.app, next, newly_occupied);
+        }
+    }
+
+    unsafe extern "system" fn win_event_proc(
+        _hook: HWineventhook,
+        event: u32,
+        hwnd: HWND,
+        id_object: i32,
+        id_child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        if id_object != OBJID_WINDOW_ID || id_child != 0 || hwnd.0.is_null() {
+            return;
+        }
+        FG_CTX.with(|cell| {
+            let mut borrow = cell.borrow_mut();
+            let Some(ctx) = borrow.as_mut() else {
+                return;
+            };
+            let avoid = ctx
+                .app
+                .try_state::<AppState>()
+                .map(|s| s.ui.snapshot().island_appearance.avoid_fullscreen)
+                .unwrap_or(false);
+            let is_foreground = event != EVENT_OBJECT_LOCATIONCHANGE
+                || hwnd == GetForegroundWindow();
+            if !should_handle_win_event(
+                event,
+                id_object,
+                id_child,
+                !hwnd.0.is_null(),
+                is_foreground,
+                avoid,
+            ) {
+                return;
+            }
+            if event == EVENT_OBJECT_LOCATIONCHANGE {
+                let _ = SetTimer(
+                    Some(ctx.msg_hwnd),
+                    LOCATION_DEBOUNCE_TIMER_ID,
+                    LOCATION_DEBOUNCE_MS,
+                    None,
+                );
             } else {
-                ScreenOccupancy::Normal
-            });
+                let _ = KillTimer(Some(ctx.msg_hwnd), LOCATION_DEBOUNCE_TIMER_ID);
+                evaluate_foreground(ctx);
+            }
+        });
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_TIMER if wparam.0 == LOCATION_DEBOUNCE_TIMER_ID => {
+                let _ = KillTimer(Some(hwnd), LOCATION_DEBOUNCE_TIMER_ID);
+                FG_CTX.with(|cell| {
+                    if let Some(ctx) = cell.borrow_mut().as_mut() {
+                        evaluate_foreground(ctx);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_APP_SYNC_FG_WATCH => {
+                FG_CTX.with(|cell| {
+                    if let Some(ctx) = cell.borrow_mut().as_mut() {
+                        evaluate_foreground(ctx);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                let _ = KillTimer(Some(hwnd), LOCATION_DEBOUNCE_TIMER_ID);
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
-        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL);
-        if monitor.0.is_null() {
-            return Some(if is_zoomed {
-                ScreenOccupancy::Maximized
-            } else {
-                ScreenOccupancy::Normal
-            });
+    }
+
+    fn run_polling_fallback(app: AppHandle) {
+        let mut last_external_occupancy = ScreenOccupancy::Normal;
+        let mut last_fg_hwnd = 0isize;
+        while app.state::<AppState>().running.load(Ordering::Relaxed) {
+            let hwnd = unsafe { GetForegroundWindow() };
+            let mut pid = 0u32;
+            if !hwnd.0.is_null() {
+                unsafe {
+                    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                }
+            }
+            if pid != 0 && pid != std::process::id() && hwnd.0 as isize != last_fg_hwnd {
+                last_fg_hwnd = hwnd.0 as isize;
+                if let Some(proc_name) = crate::flclash::process_name_for_pid(pid) {
+                    if let Some(fc) = app.try_state::<crate::flclash::FlClashState>() {
+                        fc.record_foreground_process(proc_name);
+                    }
+                }
+            }
+            let snapshot = app.state::<AppState>().ui.snapshot();
+            let avoid = snapshot.island_appearance.avoid_fullscreen;
+            if should_evaluate_fullscreen_occupancy(avoid, snapshot.fullscreen_suppressed) {
+                if !avoid {
+                    last_external_occupancy = ScreenOccupancy::Normal;
+                    if snapshot.fullscreen_suppressed {
+                        apply_fullscreen_suppressed_update(&app, false, false);
+                    }
+                } else {
+                    let external = unsafe { classify_hwnd_occupancy(hwnd, pid) };
+                    let newly_occupied = if let Some(occ) = external {
+                        let entered =
+                            occ != last_external_occupancy && occ != ScreenOccupancy::Normal;
+                        last_external_occupancy = occ;
+                        entered
+                    } else {
+                        false
+                    };
+                    let next = should_suppress_for_occupancy(
+                        avoid,
+                        snapshot.island_appearance.keep_capsule_visible,
+                        last_external_occupancy,
+                    );
+                    if next != snapshot.fullscreen_suppressed {
+                        apply_fullscreen_suppressed_update(&app, next, newly_occupied);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1500));
         }
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+    }
+
+    pub fn run(app: AppHandle) {
+        let hinstance = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
+        let class_name = w!("DesktopHubLiteForegroundWatcher");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: hinstance.into(),
+            lpszClassName: class_name,
             ..Default::default()
         };
-        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
-            return Some(if is_zoomed {
-                ScreenOccupancy::Maximized
-            } else {
-                ScreenOccupancy::Normal
-            });
+        unsafe {
+            let _ = RegisterClassW(&wc);
         }
-        let screen = info.rcMonitor;
-        let work = info.rcWork;
-        Some(classify_window_occupancy(
-            is_zoomed,
-            has_caption,
-            (rect.left, rect.top, rect.right, rect.bottom),
-            (screen.left, screen.top, screen.right, screen.bottom),
-            (work.left, work.top, work.right, work.bottom),
-        ))
+
+        let msg_hwnd = match unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class_name,
+                w!(""),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                Some(hinstance.into()),
+                None,
+            )
+        } {
+            Ok(h) if !h.0.is_null() => h,
+            _ => {
+                crate::log_warn!("创建前台监听消息窗失败，降级为 1.5 秒低频轮询兜底");
+                run_polling_fallback(app);
+                return;
+            }
+        };
+
+        let fg_hook = unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                0,
+                win_event_proc,
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            )
+        };
+        if fg_hook == 0 {
+            crate::log_warn!("SetWinEventHook 注册失败，降级为 1.5 秒低频轮询兜底");
+            unsafe {
+                let _ = DestroyWindow(msg_hwnd);
+            }
+            run_polling_fallback(app);
+            return;
+        }
+        let min_hook = unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_MINIMIZESTART,
+                EVENT_SYSTEM_MINIMIZEEND,
+                0,
+                win_event_proc,
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            )
+        };
+
+        FG_CTX.with(|cell| {
+            let mut ctx = FgWatchCtx {
+                app: app.clone(),
+                msg_hwnd,
+                last_external_occupancy: ScreenOccupancy::Normal,
+                last_fg_hwnd: 0,
+                fg_hook,
+                min_hook,
+                location_hook: 0,
+            };
+            evaluate_foreground(&mut ctx);
+            *cell.borrow_mut() = Some(ctx);
+        });
+
+        FG_WATCH_HWND.store(msg_hwnd.0 as isize, Ordering::SeqCst);
+        let mut msg = MSG::default();
+        while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if !app.state::<AppState>().running.load(Ordering::Relaxed) {
+                break;
+            }
+        }
+
+        FG_WATCH_HWND.store(0, Ordering::SeqCst);
+        FG_CTX.with(|cell| {
+            if let Some(ctx) = cell.borrow_mut().take() {
+                unsafe {
+                    let _ = KillTimer(Some(ctx.msg_hwnd), LOCATION_DEBOUNCE_TIMER_ID);
+                    if ctx.location_hook != 0 {
+                        let _ = UnhookWinEvent(ctx.location_hook);
+                    }
+                    if ctx.min_hook != 0 {
+                        let _ = UnhookWinEvent(ctx.min_hook);
+                    }
+                    if ctx.fg_hook != 0 {
+                        let _ = UnhookWinEvent(ctx.fg_hook);
+                    }
+                    let _ = DestroyWindow(ctx.msg_hwnd);
+                }
+            }
+        });
     }
 }
 
 pub fn start_fullscreen_watch(app: AppHandle) {
-    std::thread::spawn(move || {
-        let mut last_external_occupancy = ScreenOccupancy::Normal;
-        while app.state::<AppState>().running.load(Ordering::Relaxed) {
-            let snapshot = app.state::<AppState>().ui.snapshot();
-            let avoid = snapshot.island_appearance.avoid_fullscreen;
-            let keep_visible = snapshot.island_appearance.keep_capsule_visible;
-            let external = current_foreground_occupancy();
-            let newly_occupied = if let Some(occ) = external {
-                let entered = occ != last_external_occupancy && occ != ScreenOccupancy::Normal;
-                last_external_occupancy = occ;
-                entered
-            } else {
-                false
-            };
-            let next = should_suppress_for_occupancy(avoid, keep_visible, last_external_occupancy);
-            if next != snapshot.fullscreen_suppressed {
-                let handle = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    let state = handle.state::<AppState>();
-                    state.ui.update(|ui| {
-                        ui.fullscreen_suppressed = next;
-                        let reading = ui.island_page == crate::state::PANEL_TRANSLATION
-                            || (ui.island_page == crate::state::PANEL_CLIPBOARD
-                                && state.island_reading_explanation.load(Ordering::Relaxed));
-                        let file_drag_active = state.windows.is_bar_file_drag_active();
-                        // 仅在外部窗口新进入占用态时收起展开面板，避免在展开态切换开关或文件拖入期间被意外打断。
-                        if next && newly_occupied && !reading && !file_drag_active {
-                            ui.island_expanded = false;
-                        }
-                    });
-                    crate::cursor_dodge::force_reset(&handle);
-                    if let Some(bar) = handle.get_webview_window(windows::BAR) {
-                        // 细线保留小范围鼠标热区，悬停展开不设置焦点。
-                        if let Err(error) = bar.set_ignore_cursor_events(false) {
-                            crate::log_warn!("灵动岛鼠标避让更新失败：{error}");
-                        }
-                    }
-                    broadcast_ui(&handle);
-                });
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    });
+    let _ = std::thread::Builder::new()
+        .name("foreground-watch".into())
+        .spawn(move || {
+            #[cfg(windows)]
+            fg_watch::run(app);
+            #[cfg(not(windows))]
+            let _ = app;
+        });
 }
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -1567,5 +2032,27 @@ mod tests {
         splash_off.particle_effects = true;
         splash_off.startup_splash = false;
         assert!(!splash_off.should_play_startup_splash(false, false, false));
+    }
+
+    #[test]
+    fn foreground_watch_short_circuits_and_filters_win_events() {
+        assert!(!should_evaluate_fullscreen_occupancy(false, false));
+        assert!(should_evaluate_fullscreen_occupancy(false, true));
+        assert!(should_evaluate_fullscreen_occupancy(true, false));
+
+        // 过滤子控件与空 HWND 噪音
+        assert!(!should_handle_win_event(0x0003, 0, 0, false, true, true));
+        assert!(!should_handle_win_event(0x0003, -1, 0, true, true, true));
+        assert!(!should_handle_win_event(0x0003, 0, 1, true, true, true));
+
+        // 前台切换与最小化事件始终处理
+        assert!(should_handle_win_event(0x0003, 0, 0, true, false, false));
+        assert!(should_handle_win_event(0x0016, 0, 0, true, false, false));
+        assert!(should_handle_win_event(0x0017, 0, 0, true, false, false));
+
+        // LOCATIONCHANGE 仅在开启避让且命中当前前台窗口时触发
+        assert!(should_handle_win_event(0x800B, 0, 0, true, true, true));
+        assert!(!should_handle_win_event(0x800B, 0, 0, true, false, true));
+        assert!(!should_handle_win_event(0x800B, 0, 0, true, true, false));
     }
 }

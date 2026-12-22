@@ -108,6 +108,9 @@ pub async fn apply_configuration_import(app: AppHandle, window: WebviewWindow, t
         if previous.theme != ui.theme { crate::windows::sync_all_native_window_themes(&app, &ui.theme); }
         crate::windows::place_bar(&app, &state.windows);
         crate::cursor_dodge::force_reset(&app);
+        crate::desktop_features::notify_foreground_watch_prefs_changed();
+        crate::peripherals::notify_peripherals_watch(&app);
+        crate::orca_accounts::notify_orca_accounts_watch(&app);
         crate::broadcast_apps(&app, &config); crate::broadcast_ui(&app);
         Ok(ImportResult { backup_path: backup_path.to_string_lossy().into_owned(), config, ui: state.ui.snapshot() })
     }).await.map_err(|_| "恢复任务未完成，请重启以检查恢复记录")?

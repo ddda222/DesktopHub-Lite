@@ -168,6 +168,8 @@ pub(crate) fn hide_window(app: &AppHandle, label: &str) {
             cursor_dodge::force_reset(app);
             approvals::visibility(app, false);
             let _ = window.emit_to(label, "island-visibility", false);
+            peripherals::notify_peripherals_watch(app);
+            orca_accounts::notify_orca_accounts_watch(app);
         }
     }
 }
@@ -193,6 +195,8 @@ fn display_window(window: &WebviewWindow) -> tauri::Result<()> {
         cursor_dodge::notify(window.app_handle());
         approvals::visibility(window.app_handle(), true);
         let _ = window.emit_to(windows::BAR, "island-visibility", true);
+        peripherals::notify_peripherals_watch(window.app_handle());
+        orca_accounts::notify_orca_accounts_watch(window.app_handle());
     }
     Ok(())
 }
@@ -501,6 +505,7 @@ fn open_settings(app: AppHandle, section: Option<String>) -> Result<UiState, Str
     close_pop_window(&app, &state.windows);
     show_window(&app, windows::SETTINGS);
     cursor_dodge::force_reset(&app);
+    orca_accounts::notify_orca_accounts_watch(&app);
     broadcast_ui(&app);
     Ok(next)
 }
@@ -510,6 +515,7 @@ fn close_settings(app: AppHandle) -> UiState {
     let state = app.state::<AppState>();
     let next = state.ui.update(|ui| ui.settings_open = false);
     hide_window(&app, windows::SETTINGS);
+    orca_accounts::notify_orca_accounts_watch(&app);
     broadcast_ui(&app);
     next
 }
@@ -765,6 +771,8 @@ async fn set_keep_capsule_visible(app: AppHandle, keep_visible: bool) -> Result<
             }
         })?;
         cursor_dodge::force_reset(&handle);
+        desktop_features::notify_foreground_watch_prefs_changed();
+        orca_accounts::notify_orca_accounts_watch(&handle);
         broadcast_ui(&handle);
         Ok(next)
     })
@@ -785,6 +793,8 @@ fn sync_provider_demand(app: AppHandle, state: State<'_, AppState>, mut demand: 
     };
     if applied {
         connectivity::notify_demand_changed(&app);
+        peripherals::notify_peripherals_watch(&app);
+        orca_accounts::notify_orca_accounts_watch(&app);
     }
 }
 
@@ -831,6 +841,7 @@ fn set_orca_tracked_accounts(
             ui.island_appearance.show_orca_accounts = show;
         }
     })?;
+    orca_accounts::notify_orca_accounts_watch(&app);
     broadcast_ui(&app);
     Ok(next)
 }
@@ -1496,6 +1507,11 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     drop(state.clipboard.lock().unwrap_or_else(|e| e.into_inner()));
                     state.windows.persist_now(&state.store);
                 }
+                audio::shutdown(app);
+                clipboard_service::shutdown();
+                desktop_features::shutdown_foreground_watch();
+                peripherals::notify_peripherals_watch(app);
+                orca_accounts::notify_orca_accounts_watch(app);
                 cursor_dodge::shutdown(app);
                 app.exit(0);
             }
@@ -2210,6 +2226,11 @@ pub fn run() {
                 }
                 #[cfg(windows)]
                 bar_drop::cleanup_bar_drop_targets();
+                audio::shutdown(app);
+                clipboard_service::shutdown();
+                desktop_features::shutdown_foreground_watch();
+                peripherals::notify_peripherals_watch(app);
+                orca_accounts::notify_orca_accounts_watch(app);
                 approvals::shutdown(app);
                 connectivity::shutdown(app);
                 cursor_dodge::shutdown(app);

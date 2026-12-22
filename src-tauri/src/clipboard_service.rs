@@ -13,15 +13,42 @@ use std::{
     collections::HashSet,
     fs,
     io::Cursor,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicIsize, AtomicU32, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
 static SELF_SEQUENCE: AtomicU32 = AtomicU32::new(0);
+#[cfg(windows)]
+static CLIPBOARD_WATCH_HWND: AtomicIsize = AtomicIsize::new(0);
+
 #[link(name = "user32")]
 unsafe extern "system" {
     fn GetClipboardSequenceNumber() -> u32;
+    #[cfg(windows)]
+    fn AddClipboardFormatListener(hwnd: windows::Win32::Foundation::HWND) -> windows::core::BOOL;
+    #[cfg(windows)]
+    fn RemoveClipboardFormatListener(hwnd: windows::Win32::Foundation::HWND) -> windows::core::BOOL;
+}
+
+/// 判定剪贴板捕获或持久化出错时是否应当安排短延迟重试。
+pub fn should_retry_clipboard_error(failures: u8, max_failures: u8, message: &str) -> bool {
+    failures < max_failures && !message.contains("限制") && !message.contains("32 MiB")
+}
+
+/// 请求剪贴板消息泵线程退出（供应用退出路径调用）。
+pub fn shutdown() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        let raw = CLIPBOARD_WATCH_HWND.load(Ordering::SeqCst);
+        if raw != 0 {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(raw as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -227,152 +254,344 @@ pub(crate) fn read_current_text() -> Option<String> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
     clipboard.get_text().ok()
 }
-pub fn start(app: AppHandle) {
-    std::thread::spawn(move || {
-        let mut sequence = unsafe { GetClipboardSequenceNumber() };
-        let mut failures = 0u8;
-        while app.state::<AppState>().running.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(250));
-            if !app.state::<AppState>().running.load(Ordering::Relaxed) {
-                break;
+/// 单次剪贴板变化处理逻辑：返回 `true` 表示遭遇临时竞争/失败且尚未达到放弃阈值，需要短延迟重试。
+fn process_clipboard_change(app: &AppHandle, sequence: &mut u32, failures: &mut u8) -> bool {
+    if !app.state::<AppState>().running.load(Ordering::Relaxed) {
+        return false;
+    }
+    let current = unsafe { GetClipboardSequenceNumber() };
+    if current == 0 || current == *sequence {
+        return false;
+    }
+    let state = app.state::<AppState>();
+    let (paused, capture_images) = {
+        let index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
+        (index.paused, index.capture_images)
+    };
+    if paused || current == SELF_SEQUENCE.load(Ordering::SeqCst) {
+        *sequence = current;
+        *failures = 0;
+        return false;
+    }
+    let captured = (|| -> Result<Option<(ClipboardEntry, Option<Vec<u8>>)>, String> {
+        let mut source = arboard::Clipboard::new().map_err(|_| "剪贴板暂时不可访问")?;
+        let timestamp = now();
+        if capture_images {
+            if let Ok(image) = source.get_image() {
+                let bytes = encode_image(&image)?;
+                let hash = format!("{:x}", Sha256::digest(&bytes));
+                return Ok(Some((
+                    ClipboardEntry {
+                        id: format!("image-{hash}"),
+                        kind: "image".into(),
+                        text: None,
+                        image_file: Some(format!("clipboard-images/{hash}.png")),
+                        group: "未分组".into(),
+                        copied_at: timestamp,
+                        width: Some(image.width as u32),
+                        height: Some(image.height as u32),
+                        hash,
+                        favorite: false,
+                        note: String::new(),
+                    },
+                    Some(bytes),
+                )));
             }
-            let current = unsafe { GetClipboardSequenceNumber() };
-            if current == 0 || current == sequence {
-                continue;
+        }
+        if let Ok(text) = source.get_text() {
+            if text.is_empty() || text.chars().count() > 1_000_000 {
+                return Ok(None);
             }
-            let state = app.state::<AppState>();
-            let (paused, capture_images) = {
-                let index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
-                (index.paused, index.capture_images)
+            let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
+            return Ok(Some((
+                ClipboardEntry {
+                    id: format!("text-{hash}"),
+                    kind: "text".into(),
+                    text: Some(text),
+                    image_file: None,
+                    group: "未分组".into(),
+                    copied_at: timestamp,
+                    width: None,
+                    height: None,
+                    hash,
+                    favorite: false,
+                    note: String::new(),
+                },
+                None,
+            )));
+        }
+        Ok(None)
+    })();
+    if unsafe { GetClipboardSequenceNumber() } != current {
+        // 读取途中用户再次复制，安排短暂重试以捕获最新内容。
+        return true;
+    }
+    match captured {
+        Ok(Some((entry, image))) => {
+            let image_event = if entry.kind == "image" {
+                Some(QuickImageOcrEvent {
+                    clip_id: entry.id.clone(),
+                    width: entry.width,
+                    height: entry.height,
+                })
+            } else {
+                None
             };
-            if paused || current == SELF_SEQUENCE.load(Ordering::SeqCst) {
-                sequence = current;
-                continue;
-            }
-            let captured = (|| -> Result<Option<(ClipboardEntry, Option<Vec<u8>>)>, String> {
-                let mut source = arboard::Clipboard::new().map_err(|_| "剪贴板暂时不可访问")?;
-                let timestamp = now();
-                if capture_images {
-                    if let Ok(image) = source.get_image() {
-                        let bytes = encode_image(&image)?;
-                        let hash = format!("{:x}", Sha256::digest(&bytes));
-                        return Ok(Some((
-                            ClipboardEntry {
-                                id: format!("image-{hash}"),
-                                kind: "image".into(),
-                                text: None,
-                                image_file: Some(format!("clipboard-images/{hash}.png")),
-                                group: "未分组".into(),
-                                copied_at: timestamp,
-                                width: Some(image.width as u32),
-                                height: Some(image.height as u32),
-                                hash,
-                                favorite: false,
-                                note: String::new(),
-                            },
-                            Some(bytes),
-                        )));
-                    }
+            let text_preview_source = if entry.kind == "text" {
+                entry.text.clone()
+            } else {
+                None
+            };
+            let result = (|| -> Result<bool, String> {
+                let mut index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
+                if index.paused || (image.is_some() && !index.capture_images) {
+                    return Ok(false);
                 }
-                if let Ok(text) = source.get_text() {
-                    if text.is_empty() || text.chars().count() > 1_000_000 {
-                        return Ok(None);
-                    }
-                    let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
-                    return Ok(Some((
-                        ClipboardEntry {
-                            id: format!("text-{hash}"),
-                            kind: "text".into(),
-                            text: Some(text),
-                            image_file: None,
-                            group: "未分组".into(),
-                            copied_at: timestamp,
-                            width: None,
-                            height: None,
-                            hash,
-                            favorite: false,
-                            note: String::new(),
-                        },
-                        None,
-                    )));
+                if let Some(bytes) = image {
+                    save_image(&state, &entry, bytes)?;
                 }
-                Ok(None)
+                let mut next = index.clone();
+                next.record(entry);
+                commit_index(&state, &mut index, next)?;
+                Ok(true)
             })();
-            if unsafe { GetClipboardSequenceNumber() } != current {
-                continue;
-            }
-            match captured {
-                Ok(Some((entry, image))) => {
-                    let image_event = if entry.kind == "image" {
-                        Some(QuickImageOcrEvent {
-                            clip_id: entry.id.clone(),
-                            width: entry.width,
-                            height: entry.height,
-                        })
-                    } else {
-                        None
-                    };
-                    let text_preview_source = if entry.kind == "text" {
-                        entry.text.clone()
-                    } else {
-                        None
-                    };
-                    let result = (|| -> Result<bool, String> {
-                        let mut index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
-                        if index.paused || (image.is_some() && !index.capture_images) {
-                            return Ok(false);
-                        }
-                        if let Some(bytes) = image {
-                            save_image(&state, &entry, bytes)?;
-                        }
-                        let mut next = index.clone();
-                        next.record(entry);
-                        commit_index(&state, &mut index, next)?;
-                        Ok(true)
-                    })();
-                    match result {
-                        Ok(recorded) => {
-                            sequence = current;
-                            failures = 0;
-                            if recorded {
-                                changed(&app);
-                                if let Some(payload) = image_event {
-                                    let _ = app.emit_to(
-                                        crate::windows::BAR,
-                                        QUICK_IMAGE_OCR_EVENT,
-                                        &payload,
-                                    );
-                                } else {
-                                    copied(&app, text_preview_source.as_deref());
-                                }
-                            }
-                        }
-                        Err(_) => {
-                            failures = failures.saturating_add(1);
-                            if failures >= 3 {
-                                sequence = current;
-                                failures = 0;
-                                let _ = app
-                                    .emit("clipboard-notice", "剪贴板历史保存失败，请检查数据目录");
-                            }
+            match result {
+                Ok(recorded) => {
+                    *sequence = current;
+                    *failures = 0;
+                    if recorded {
+                        changed(app);
+                        if let Some(payload) = image_event {
+                            let _ = app.emit_to(
+                                crate::windows::BAR,
+                                QUICK_IMAGE_OCR_EVENT,
+                                &payload,
+                            );
+                        } else {
+                            copied(app, text_preview_source.as_deref());
                         }
                     }
+                    false
                 }
-                Ok(None) => {
-                    sequence = current;
-                    failures = 0;
-                }
-                Err(message) => {
-                    failures = failures.saturating_add(1);
-                    if failures >= 6 || message.contains("限制") || message.contains("32 MiB") {
-                        sequence = current;
-                        failures = 0;
-                        let _ = app.emit("clipboard-notice", message);
+                Err(_) => {
+                    *failures = failures.saturating_add(1);
+                    if !should_retry_clipboard_error(*failures, 3, "") {
+                        *sequence = current;
+                        *failures = 0;
+                        let _ = app.emit("clipboard-notice", "剪贴板历史保存失败，请检查数据目录");
+                        false
+                    } else {
+                        true
                     }
                 }
             }
         }
-    });
+        Ok(None) => {
+            *sequence = current;
+            *failures = 0;
+            false
+        }
+        Err(message) => {
+            *failures = failures.saturating_add(1);
+            if !should_retry_clipboard_error(*failures, 6, &message) {
+                *sequence = current;
+                *failures = 0;
+                let _ = app.emit("clipboard-notice", message);
+                false
+            } else {
+                true
+            }
+        }
+    }
+}
+
+/// 低频轮询兜底（仅在非 Windows 或 `AddClipboardFormatListener` 注册失败的极端环境下启用）。
+fn run_polling_fallback(app: AppHandle) {
+    let mut sequence = unsafe { GetClipboardSequenceNumber() };
+    let mut failures = 0u8;
+    while app.state::<AppState>().running.load(Ordering::Relaxed) {
+        let retry = process_clipboard_change(&app, &mut sequence, &mut failures);
+        let delay_ms = if retry { 180 } else { 1000 };
+        std::thread::sleep(Duration::from_millis(delay_ms));
+    }
+}
+
+#[cfg(windows)]
+mod win_watch {
+    use super::*;
+    use std::cell::RefCell;
+    use windows::core::w;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
+        RegisterClassW, SetTimer, TranslateMessage, HWND_MESSAGE, MSG, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_CLIPBOARDUPDATE, WM_CLOSE, WM_DESTROY, WM_TIMER, WNDCLASSW,
+    };
+
+    const RETRY_TIMER_ID: usize = 1;
+    const RETRY_DELAY_MS: u32 = 120;
+
+    struct WatchContext {
+        app: AppHandle,
+        sequence: u32,
+        failures: u8,
+    }
+
+    thread_local! {
+        static WATCH_CTX: RefCell<Option<WatchContext>> = const { RefCell::new(None) };
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_CLIPBOARDUPDATE => {
+                let _ = KillTimer(Some(hwnd), RETRY_TIMER_ID);
+                let (retry, running) = WATCH_CTX.with(|cell| {
+                    let mut borrow = cell.borrow_mut();
+                    let Some(ctx) = borrow.as_mut() else {
+                        return (false, false);
+                    };
+                    let retry = process_clipboard_change(&ctx.app, &mut ctx.sequence, &mut ctx.failures);
+                    let running = ctx.app.state::<AppState>().running.load(Ordering::Relaxed);
+                    (retry, running)
+                });
+                if !running {
+                    let _ = DestroyWindow(hwnd);
+                } else if retry {
+                    let _ = SetTimer(Some(hwnd), RETRY_TIMER_ID, RETRY_DELAY_MS, None);
+                }
+                LRESULT(0)
+            }
+            WM_TIMER if wparam.0 == RETRY_TIMER_ID => {
+                let _ = KillTimer(Some(hwnd), RETRY_TIMER_ID);
+                let (retry, running) = WATCH_CTX.with(|cell| {
+                    let mut borrow = cell.borrow_mut();
+                    let Some(ctx) = borrow.as_mut() else {
+                        return (false, false);
+                    };
+                    let retry = process_clipboard_change(&ctx.app, &mut ctx.sequence, &mut ctx.failures);
+                    let running = ctx.app.state::<AppState>().running.load(Ordering::Relaxed);
+                    (retry, running)
+                });
+                if !running {
+                    let _ = DestroyWindow(hwnd);
+                } else if retry {
+                    let _ = SetTimer(Some(hwnd), RETRY_TIMER_ID, RETRY_DELAY_MS, None);
+                }
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                let _ = KillTimer(Some(hwnd), RETRY_TIMER_ID);
+                windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    pub fn run(app: AppHandle) {
+        let hinstance = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
+        let class_name = w!("DesktopHubLiteClipboardWatcher");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: hinstance.into(),
+            lpszClassName: class_name,
+            ..Default::default()
+        };
+        unsafe {
+            // 若同进程重复注册返回 0（如类已存在），后续 CreateWindowExW 仍可成功复用。
+            let _ = RegisterClassW(&wc);
+        }
+
+        let hwnd = match unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class_name,
+                w!(""),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                Some(hinstance.into()),
+                None,
+            )
+        } {
+            Ok(h) if !h.0.is_null() => h,
+            _ => {
+                crate::log_warn!("创建剪贴板消息窗失败，自动降级为 1 秒低频轮询兜底");
+                run_polling_fallback(app);
+                return;
+            }
+        };
+
+        let initial_seq = unsafe { GetClipboardSequenceNumber() };
+        WATCH_CTX.with(|cell| {
+            *cell.borrow_mut() = Some(WatchContext {
+                app: app.clone(),
+                sequence: initial_seq,
+                failures: 0,
+            });
+        });
+
+        let registered = unsafe { AddClipboardFormatListener(hwnd).as_bool() };
+        if !registered {
+            crate::log_warn!("AddClipboardFormatListener 注册失败，自动降级为 1 秒低频轮询兜底");
+            WATCH_CTX.with(|cell| {
+                *cell.borrow_mut() = None;
+            });
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+            run_polling_fallback(app);
+            return;
+        }
+
+        CLIPBOARD_WATCH_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+        let mut msg = MSG::default();
+        // 严格判断 > 0，避免 GetMessageW 返回 -1 时陷入死循环。
+        while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if !app.state::<AppState>().running.load(Ordering::Relaxed) {
+                break;
+            }
+        }
+
+        CLIPBOARD_WATCH_HWND.store(0, Ordering::SeqCst);
+        unsafe {
+            let _ = KillTimer(Some(hwnd), RETRY_TIMER_ID);
+            let _ = RemoveClipboardFormatListener(hwnd);
+            let _ = DestroyWindow(hwnd);
+        }
+        WATCH_CTX.with(|cell| {
+            *cell.borrow_mut() = None;
+        });
+    }
+}
+
+pub fn start(app: AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("clipboard-watch".into())
+        .spawn(move || {
+            #[cfg(windows)]
+            win_watch::run(app);
+            #[cfg(not(windows))]
+            run_polling_fallback(app);
+        });
 }
 #[tauri::command]
 pub fn clipboard_status(state: State<'_, AppState>) -> ClipboardStatus {
@@ -703,5 +922,15 @@ mod tests {
         assert!(url.is_url);
         assert!(url.preview.ends_with('…'));
         assert!(url.preview.chars().count() <= 17);
+    }
+
+    #[test]
+    fn clipboard_retry_policy_stops_on_limit_or_max_attempts() {
+        assert!(should_retry_clipboard_error(1, 3, "保存失败"));
+        assert!(should_retry_clipboard_error(2, 3, "保存失败"));
+        assert!(!should_retry_clipboard_error(3, 3, "保存失败"));
+        assert!(should_retry_clipboard_error(1, 6, "剪贴板暂时不可访问"));
+        assert!(!should_retry_clipboard_error(1, 6, "图片尺寸超过限制"));
+        assert!(!should_retry_clipboard_error(1, 6, "图片超过 32 MiB"));
     }
 }
