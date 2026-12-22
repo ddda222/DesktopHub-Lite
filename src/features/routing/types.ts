@@ -178,6 +178,25 @@ export interface FlClashTrafficRuleStat {
   connectionCount: number
 }
 
+export const HIGH_SPEED_DOWNLOAD_THRESHOLD_BPS = 2 * 1024 * 1024
+
+export interface FlClashActiveDownloadApp {
+  processName: string
+  displayName: string
+  downloadBytesPerSec: number
+  uploadBytesPerSec: number
+  exitTarget: string
+  connectionCount: number
+}
+
+export interface FlClashActiveDownloadsSnapshot {
+  thresholdBps: number
+  totalDownloadBps: number
+  totalUploadBps: number
+  updatedAtMs: number
+  apps: FlClashActiveDownloadApp[]
+}
+
 export interface FlClashTrafficSnapshot {
   schemaVersion: number
   recording: boolean
@@ -189,6 +208,9 @@ export interface FlClashTrafficSnapshot {
   totalDownloadBytes: number
   totalBytes: number
   totalConnections: number
+  currentDownloadBps?: number
+  currentUploadBps?: number
+  activeDownloads?: FlClashActiveDownloadApp[]
   scopeNote: string
   outlets: FlClashTrafficOutletStat[]
   topDomains: FlClashTrafficDomainStat[]
@@ -220,4 +242,119 @@ export function formatTrafficBytes(bytes: number): string {
   if (bytes >= mb) return `${(bytes / mb).toFixed(2)} MB`
   if (bytes >= kb) return `${(bytes / kb).toFixed(1)} KB`
   return `${Math.round(bytes)} B`
+}
+
+/** 环形图中心专用的紧凑流量格式（防止窄环心文字截断）。 */
+export function formatCompactTrafficBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0B'
+  const kb = 1024
+  const mb = kb * 1024
+  const gb = mb * 1024
+  if (bytes >= gb) return `${(bytes / gb).toFixed(2)}G`
+  if (bytes >= mb) return `${bytes >= 100 * mb ? (bytes / mb).toFixed(0) : (bytes / mb).toFixed(1)}M`
+  if (bytes >= kb) return `${Math.round(bytes / kb)}K`
+  return `${Math.round(bytes)}B`
+}
+
+/** 格式化下载速度（verbose: `14.6 MB/s`；compact: `14.6M/s`）。 */
+export function formatDownloadSpeed(bps: number, compact = false): string {
+  const safe = Number.isFinite(bps) && bps > 0 ? bps : 0
+  const kb = safe / 1024
+  if (kb < 1000) {
+    const val = Math.round(kb)
+    return compact ? `${val}K/s` : `${val} KB/s`
+  }
+  const mb = kb / 1024
+  if (mb < 100) {
+    return compact ? `${mb.toFixed(1)}M/s` : `${mb.toFixed(1)} MB/s`
+  }
+  if (mb < 1000) {
+    const val = Math.round(mb)
+    return compact ? `${val}M/s` : `${val} MB/s`
+  }
+  const gb = mb / 1024
+  return compact ? `${gb.toFixed(1)}G/s` : `${gb.toFixed(1)} GB/s`
+}
+
+const FRIENDLY_APP_NAMES: Readonly<Record<string, string>> = {
+  'chrome.exe': 'Chrome',
+  'msedge.exe': 'Edge',
+  'firefox.exe': 'Firefox',
+  'brave.exe': 'Brave',
+  'arc.exe': 'Arc',
+  'opera.exe': 'Opera',
+  'wechat.exe': '微信',
+  'weixin.exe': '微信',
+  'qq.exe': 'QQ',
+  'tim.exe': 'TIM',
+  'telegram.exe': 'Telegram',
+  'discord.exe': 'Discord',
+  'steam.exe': 'Steam',
+  'steamwebhelper.exe': 'Steam',
+  'epicgameslauncher.exe': 'Epic',
+  'battle.net.exe': 'Battle.net',
+  'code.exe': 'VS Code',
+  'cursor.exe': 'Cursor',
+  'windsurf.exe': 'Windsurf',
+  'idea64.exe': 'IntelliJ',
+  'pycharm64.exe': 'PyCharm',
+  'webstorm64.exe': 'WebStorm',
+  'clion64.exe': 'CLion',
+  'goland64.exe': 'GoLand',
+  'rider64.exe': 'Rider',
+  'rustrover64.exe': 'RustRover',
+  'thunder.exe': '迅雷',
+  'xunlei.exe': '迅雷',
+  'downloadsdkserver.exe': '迅雷',
+  'baidunetdisk.exe': '百度网盘',
+  'baidunetdiskhost.exe': '百度网盘',
+  'aliyundrive.exe': '阿里云盘',
+  'adrive.exe': '阿里云盘',
+  'quarkclouddrive.exe': '夸克网盘',
+  'idm.exe': 'IDM',
+  'idman.exe': 'IDM',
+  'aria2c.exe': 'Aria2',
+  'motrix.exe': 'Motrix',
+  'qbittorrent.exe': 'qBittorrent',
+  'utorrent.exe': 'uTorrent',
+  'ndm.exe': 'NDM',
+  'neatdm.exe': 'NDM',
+  'onedrive.exe': 'OneDrive',
+  'dropbox.exe': 'Dropbox',
+  'git.exe': 'Git',
+  'git-remote-https.exe': 'Git',
+  'node.exe': 'Node.js',
+  'pnpm.exe': 'pnpm',
+  'npm.exe': 'npm',
+  'cargo.exe': 'Cargo',
+  'rustup.exe': 'rustup',
+  'python.exe': 'Python',
+  'python3.exe': 'Python',
+  'pip.exe': 'pip',
+  'uv.exe': 'uv',
+  'curl.exe': 'curl',
+  'wget.exe': 'wget',
+  'docker.exe': 'Docker',
+  'com.docker.backend.exe': 'Docker',
+  'bilibili.exe': '哔哩哔哩',
+  'cloudmusic.exe': '网易云音乐',
+  'qqmusic.exe': 'QQ音乐',
+  'spotify.exe': 'Spotify',
+  'obs64.exe': 'OBS',
+  'orca.exe': 'Orca',
+  'antigravity.exe': 'Antigravity'
+}
+
+/** 将进程路径/可执行文件名格式化为友好简称（与 Rust 后端保持一致）。 */
+export function formatFriendlyAppName(raw: string): string {
+  const parts = raw.trim().split(/[\\/]/)
+  const clean = (parts[parts.length - 1] ?? '').trim()
+  if (!clean) return '未知应用'
+  const lower = clean.toLowerCase()
+  const mapped = FRIENDLY_APP_NAMES[lower]
+  if (mapped) return mapped
+  if (lower.endsWith('.exe') && clean.length > 4) {
+    return clean.slice(0, -4)
+  }
+  return clean
 }

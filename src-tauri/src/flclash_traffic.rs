@@ -27,6 +27,18 @@ fn format_target_display(target: &str) -> String {
 }
 
 pub const TRAFFIC_SCHEMA_VERSION: u32 = 1;
+/// 高速下载应用识别默认阈值（2 MiB/s）。
+pub const HIGH_SPEED_DOWNLOAD_THRESHOLD_BPS: u64 = 2 * 1024 * 1024;
+/// 整机下行达到该阈值时按需唤醒按应用速率探测（1.8 MiB/s）。
+pub const TELEMETRY_DOWNLOAD_WAKE_BPS: u64 = (18 * 1024 * 1024) / 10;
+/// 整机下行低于该阈值持续约 3 秒后自动休眠探测（1.5 MiB/s）。
+pub const TELEMETRY_DOWNLOAD_SLEEP_BPS: u64 = (15 * 1024 * 1024) / 10;
+/// 推送给主胶囊窗口的实时高速下载应用事件名。
+pub const ACTIVE_DOWNLOADS_EVENT: &str = "flclash-active-downloads";
+/// 速率采样允许的最小/最大有效间隔（毫秒），防止并发抖动与休眠跨度虚算。
+const SPEED_SAMPLE_MIN_DT_MS: u64 = 200;
+const SPEED_SAMPLE_MAX_DT_MS: u64 = 10_000;
+const MAX_ACTIVE_DOWNLOAD_APPS: usize = 5;
 const MAX_TRACKED_DOMAINS: usize = 500;
 const MAX_TRACKED_APPS: usize = 200;
 const MAX_TRACKED_OUTLETS: usize = 100;
@@ -96,6 +108,41 @@ pub struct TrafficRuleStat {
     pub connection_count: u64,
 }
 
+/// 实时高速下载应用条目（按增量字节 / Δt 计算得出）。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveDownloadApp {
+    pub process_name: String,
+    pub display_name: String,
+    pub download_bytes_per_sec: u64,
+    pub upload_bytes_per_sec: u64,
+    pub exit_target: String,
+    pub connection_count: u64,
+}
+
+/// 推送给前端的活跃高速下载应用实时快照。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveDownloadsSnapshot {
+    pub threshold_bps: u64,
+    pub total_download_bps: u64,
+    pub total_upload_bps: u64,
+    pub updated_at_ms: u64,
+    pub apps: Vec<ActiveDownloadApp>,
+}
+
+impl Default for ActiveDownloadsSnapshot {
+    fn default() -> Self {
+        Self {
+            threshold_bps: HIGH_SPEED_DOWNLOAD_THRESHOLD_BPS,
+            total_download_bps: 0,
+            total_upload_bps: 0,
+            updated_at_ms: 0,
+            apps: Vec::new(),
+        }
+    }
+}
+
 /// 前端展示与 JSON 导出共用的只读流量聚合快照。
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +157,12 @@ pub struct TrafficSnapshot {
     pub total_download_bytes: u64,
     pub total_bytes: u64,
     pub total_connections: u64,
+    #[serde(default)]
+    pub current_download_bps: u64,
+    #[serde(default)]
+    pub current_upload_bps: u64,
+    #[serde(default)]
+    pub active_downloads: Vec<ActiveDownloadApp>,
     pub scope_note: String,
     pub outlets: Vec<TrafficOutletStat>,
     pub top_domains: Vec<TrafficDomainStat>,
@@ -468,6 +521,9 @@ impl TrafficLedger {
             total_download_bytes: self.total_download,
             total_bytes,
             total_connections: self.total_connections,
+            current_download_bps: 0,
+            current_upload_bps: 0,
+            active_downloads: Vec::new(),
             scope_note: "仅统计经过 FlClash / Mihomo 代理引擎的连接，不含绕过代理的系统直连流量，已脱敏（不含正文/Cookie/URL 参数）".into(),
             outlets,
             top_domains,
@@ -553,6 +609,283 @@ fn sanitize_process(raw: &str) -> String {
         .unwrap_or(trimmed)
         .trim()
         .to_string()
+}
+
+/// 将原始进程名映射为更易读的简称（剥离路径、常见应用映射、未知进程去 `.exe` 后缀）。
+pub fn format_friendly_app_name(raw: &str) -> String {
+    let clean = sanitize_process(raw);
+    if clean.is_empty() {
+        return "未知应用".into();
+    }
+    let lower = clean.to_ascii_lowercase();
+    let mapped = match lower.as_str() {
+        "chrome.exe" => Some("Chrome"),
+        "msedge.exe" => Some("Edge"),
+        "firefox.exe" => Some("Firefox"),
+        "brave.exe" => Some("Brave"),
+        "arc.exe" => Some("Arc"),
+        "opera.exe" => Some("Opera"),
+        "wechat.exe" | "weixin.exe" => Some("微信"),
+        "qq.exe" => Some("QQ"),
+        "tim.exe" => Some("TIM"),
+        "telegram.exe" => Some("Telegram"),
+        "discord.exe" => Some("Discord"),
+        "steam.exe" | "steamwebhelper.exe" => Some("Steam"),
+        "epicgameslauncher.exe" => Some("Epic"),
+        "battle.net.exe" => Some("Battle.net"),
+        "code.exe" => Some("VS Code"),
+        "cursor.exe" => Some("Cursor"),
+        "windsurf.exe" => Some("Windsurf"),
+        "idea64.exe" => Some("IntelliJ"),
+        "pycharm64.exe" => Some("PyCharm"),
+        "webstorm64.exe" => Some("WebStorm"),
+        "clion64.exe" => Some("CLion"),
+        "goland64.exe" => Some("GoLand"),
+        "rider64.exe" => Some("Rider"),
+        "rustrover64.exe" => Some("RustRover"),
+        "thunder.exe" | "xunlei.exe" | "downloadsdkserver.exe" => Some("迅雷"),
+        "baidunetdisk.exe" | "baidunetdiskhost.exe" => Some("百度网盘"),
+        "aliyundrive.exe" | "adrive.exe" => Some("阿里云盘"),
+        "quarkclouddrive.exe" => Some("夸克网盘"),
+        "idm.exe" | "idman.exe" => Some("IDM"),
+        "aria2c.exe" => Some("Aria2"),
+        "motrix.exe" => Some("Motrix"),
+        "qbittorrent.exe" => Some("qBittorrent"),
+        "utorrent.exe" => Some("uTorrent"),
+        "ndm.exe" | "neatdm.exe" => Some("NDM"),
+        "onedrive.exe" => Some("OneDrive"),
+        "dropbox.exe" => Some("Dropbox"),
+        "git.exe" | "git-remote-https.exe" => Some("Git"),
+        "node.exe" => Some("Node.js"),
+        "pnpm.exe" => Some("pnpm"),
+        "npm.exe" => Some("npm"),
+        "cargo.exe" => Some("Cargo"),
+        "rustup.exe" => Some("rustup"),
+        "python.exe" | "python3.exe" => Some("Python"),
+        "pip.exe" => Some("pip"),
+        "uv.exe" => Some("uv"),
+        "curl.exe" => Some("curl"),
+        "wget.exe" => Some("wget"),
+        "docker.exe" | "com.docker.backend.exe" => Some("Docker"),
+        "bilibili.exe" => Some("哔哩哔哩"),
+        "cloudmusic.exe" => Some("网易云音乐"),
+        "qqmusic.exe" => Some("QQ音乐"),
+        "spotify.exe" => Some("Spotify"),
+        "obs64.exe" => Some("OBS"),
+        "orca.exe" => Some("Orca"),
+        "antigravity.exe" => Some("Antigravity"),
+        _ => None,
+    };
+    if let Some(name) = mapped {
+        return name.into();
+    }
+    if lower.ends_with(".exe") && clean.len() > 4 {
+        clean[..clean.len() - 4].to_string()
+    } else {
+        clean
+    }
+}
+
+#[derive(Default)]
+struct SpeedAppAgg {
+    best_process_name: String,
+    best_conn_bytes: u64,
+    delta_down: u64,
+    delta_up: u64,
+    connection_count: u64,
+    target_bytes: HashMap<String, u64>,
+}
+
+/// 按连接 ID 增量测算各应用实时下行/上行速率，避免首采历史累计字节虚高与阈值闪烁。
+#[derive(Debug)]
+pub struct DownloadSpeedTracker {
+    threshold_bps: u64,
+    last_sample_ms: Option<u64>,
+    prev_conns: HashMap<String, (u64, u64)>,
+    active_app_keys: HashSet<String>,
+    last_snapshot: ActiveDownloadsSnapshot,
+}
+
+impl Default for DownloadSpeedTracker {
+    fn default() -> Self {
+        Self::new(HIGH_SPEED_DOWNLOAD_THRESHOLD_BPS)
+    }
+}
+
+impl DownloadSpeedTracker {
+    pub fn new(threshold_bps: u64) -> Self {
+        Self {
+            threshold_bps,
+            last_sample_ms: None,
+            prev_conns: HashMap::new(),
+            active_app_keys: HashSet::new(),
+            last_snapshot: ActiveDownloadsSnapshot {
+                threshold_bps,
+                ..ActiveDownloadsSnapshot::default()
+            },
+        }
+    }
+
+    pub fn reset(&mut self, now_ms: u64) {
+        self.last_sample_ms = None;
+        self.prev_conns.clear();
+        self.active_app_keys.clear();
+        self.last_snapshot = ActiveDownloadsSnapshot {
+            threshold_bps: self.threshold_bps,
+            total_download_bps: 0,
+            total_upload_bps: 0,
+            updated_at_ms: now_ms,
+            apps: Vec::new(),
+        };
+    }
+
+    pub fn snapshot(&self) -> ActiveDownloadsSnapshot {
+        self.last_snapshot.clone()
+    }
+
+    /// 吸收一帧活跃连接样本并返回按速率降序排列的高速下载应用快照。
+    pub fn ingest(&mut self, samples: &[FlowConnectionSample], now_ms: u64) -> ActiveDownloadsSnapshot {
+        let Some(prev_ms) = self.last_sample_ms else {
+            self.record_baseline(samples, now_ms);
+            return self.last_snapshot.clone();
+        };
+
+        let dt_ms = now_ms.saturating_sub(prev_ms);
+        if dt_ms > SPEED_SAMPLE_MAX_DT_MS {
+            self.record_baseline(samples, now_ms);
+            return self.last_snapshot.clone();
+        }
+        if dt_ms < SPEED_SAMPLE_MIN_DT_MS {
+            return self.last_snapshot.clone();
+        }
+
+        let mut next_conns = HashMap::with_capacity(samples.len());
+        let mut app_aggs: HashMap<String, SpeedAppAgg> = HashMap::new();
+        let mut total_delta_down: u64 = 0;
+        let mut total_delta_up: u64 = 0;
+
+        for c in samples {
+            let conn_id = if c.id.is_empty() {
+                format!("{}|{}|{}", c.process, c.host, c.target)
+            } else {
+                c.id.clone()
+            };
+
+            let (delta_up, delta_down) = match self.prev_conns.get(&conn_id).copied() {
+                Some((prev_up, prev_down)) => (
+                    c.upload.saturating_sub(prev_up),
+                    c.download.saturating_sub(prev_down),
+                ),
+                // 首次出现的新连接仅记录基线，绝不把历史累计字节误算成瞬时速率
+                None => (0, 0),
+            };
+            next_conns.insert(conn_id, (c.upload, c.download));
+
+            total_delta_down = total_delta_down.saturating_add(delta_down);
+            total_delta_up = total_delta_up.saturating_add(delta_up);
+
+            let clean_proc = sanitize_process(&c.process);
+            let proc_name = if clean_proc.is_empty() {
+                "未知应用".to_string()
+            } else {
+                clean_proc
+            };
+            let app_key = proc_name.to_ascii_lowercase();
+            let target = if c.target.trim().is_empty() {
+                "DIRECT".to_string()
+            } else {
+                c.target.trim().to_string()
+            };
+            let conn_delta_total = delta_down.saturating_add(delta_up);
+
+            let agg = app_aggs.entry(app_key).or_default();
+            agg.delta_down = agg.delta_down.saturating_add(delta_down);
+            agg.delta_up = agg.delta_up.saturating_add(delta_up);
+            agg.connection_count = agg.connection_count.saturating_add(1);
+            if agg.best_process_name.is_empty() || conn_delta_total > agg.best_conn_bytes {
+                agg.best_process_name = proc_name;
+                agg.best_conn_bytes = conn_delta_total;
+            }
+            if conn_delta_total > 0 {
+                let entry = agg.target_bytes.entry(target).or_insert(0);
+                *entry = entry.saturating_add(conn_delta_total);
+            } else {
+                agg.target_bytes.entry(target).or_insert(0);
+            }
+        }
+
+        let to_bps = |delta: u64| -> u64 { ((delta as u128 * 1000) / dt_ms as u128) as u64 };
+        let total_download_bps = to_bps(total_delta_down);
+        let total_upload_bps = to_bps(total_delta_up);
+        let sustain_bps = (self.threshold_bps * 3) / 4;
+
+        let mut next_active_keys = HashSet::new();
+        let mut apps: Vec<ActiveDownloadApp> = Vec::new();
+        for (app_key, agg) in app_aggs {
+            let down_bps = to_bps(agg.delta_down);
+            let up_bps = to_bps(agg.delta_up);
+            let was_active = self.active_app_keys.contains(&app_key);
+            if down_bps >= self.threshold_bps || (was_active && down_bps >= sustain_bps) {
+                next_active_keys.insert(app_key);
+                let exit_target = agg
+                    .target_bytes
+                    .into_iter()
+                    .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                    .map(|(k, _)| k)
+                    .unwrap_or_else(|| "DIRECT".into());
+                let display_name = format_friendly_app_name(&agg.best_process_name);
+                apps.push(ActiveDownloadApp {
+                    process_name: agg.best_process_name,
+                    display_name,
+                    download_bytes_per_sec: down_bps,
+                    upload_bytes_per_sec: up_bps,
+                    exit_target,
+                    connection_count: agg.connection_count,
+                });
+            }
+        }
+
+        apps.sort_by(|a, b| {
+            b.download_bytes_per_sec
+                .cmp(&a.download_bytes_per_sec)
+                .then_with(|| a.display_name.cmp(&b.display_name))
+        });
+        apps.truncate(MAX_ACTIVE_DOWNLOAD_APPS);
+
+        self.prev_conns = next_conns;
+        self.active_app_keys = next_active_keys;
+        self.last_sample_ms = Some(now_ms);
+        self.last_snapshot = ActiveDownloadsSnapshot {
+            threshold_bps: self.threshold_bps,
+            total_download_bps,
+            total_upload_bps,
+            updated_at_ms: now_ms,
+            apps,
+        };
+        self.last_snapshot.clone()
+    }
+
+    fn record_baseline(&mut self, samples: &[FlowConnectionSample], now_ms: u64) {
+        self.prev_conns.clear();
+        self.prev_conns.reserve(samples.len());
+        for c in samples {
+            let conn_id = if c.id.is_empty() {
+                format!("{}|{}|{}", c.process, c.host, c.target)
+            } else {
+                c.id.clone()
+            };
+            self.prev_conns.insert(conn_id, (c.upload, c.download));
+        }
+        self.active_app_keys.clear();
+        self.last_sample_ms = Some(now_ms);
+        self.last_snapshot = ActiveDownloadsSnapshot {
+            threshold_bps: self.threshold_bps,
+            total_download_bps: 0,
+            total_upload_bps: 0,
+            updated_at_ms: now_ms,
+            apps: Vec::new(),
+        };
+    }
 }
 
 fn format_rule_label(rule: &str, payload: &str) -> String {
@@ -919,5 +1252,107 @@ mod tests {
         );
         assert_eq!(sanitize_host("10.0.0.5"), "[LAN-IP]");
         assert_eq!(sanitize_host("8.8.4.4"), "8.8.x.x");
+    }
+
+    fn sample_conn(id: &str, process: &str, target: &str, upload: u64, download: u64) -> FlowConnectionSample {
+        FlowConnectionSample {
+            id: id.into(),
+            host: "cdn.example.com".into(),
+            process: process.into(),
+            network: "tcp".into(),
+            rule: "Match".into(),
+            rule_payload: String::new(),
+            target: target.into(),
+            upload,
+            download,
+            has_byte_fields: true,
+        }
+    }
+
+    #[test]
+    fn download_tracker_ignores_initial_cumulative_bytes_and_computes_real_delta() {
+        let mut tracker = DownloadSpeedTracker::default();
+        let mb = 1024 * 1024;
+
+        // 首采带 500 MB 历史累计字节，必须仅建基线而不虚算速率
+        let first = tracker.ingest(
+            &[sample_conn("c1", "steam.exe", "DIRECT", 10 * mb, 500 * mb)],
+            1_000,
+        );
+        assert!(first.apps.is_empty());
+        assert_eq!(first.total_download_bps, 0);
+
+        // 1 秒后 c1 真实增长 5 MB；同时新出现的 c2 带 200 MB 历史累计字节，c2 不应被计入瞬时速率
+        let second = tracker.ingest(
+            &[
+                sample_conn("c1", "steam.exe", "DIRECT", 11 * mb, 505 * mb),
+                sample_conn("c2", "chrome.exe", "ProxyA", 0, 200 * mb),
+            ],
+            2_000,
+        );
+        assert_eq!(second.total_download_bps, 5 * mb);
+        assert_eq!(second.apps.len(), 1);
+        assert_eq!(second.apps[0].display_name, "Steam");
+        assert_eq!(second.apps[0].download_bytes_per_sec, 5 * mb);
+        assert_eq!(second.apps[0].upload_bytes_per_sec, mb);
+        assert_eq!(second.apps[0].exit_target, "DIRECT");
+    }
+
+    #[test]
+    fn download_tracker_merges_multi_connections_filters_2mb_and_applies_hysteresis() {
+        let mut tracker = DownloadSpeedTracker::default();
+        let mb = 1024 * 1024;
+
+        tracker.ingest(
+            &[
+                sample_conn("s1", "steam.exe", "DIRECT", 0, 0),
+                sample_conn("s2", "Steam.exe", "ProxyA", 0, 0),
+                sample_conn("c1", "chrome.exe", "ProxyB", 0, 0),
+                sample_conn("i1", "Code.exe", "DIRECT", 0, 0),
+            ],
+            10_000,
+        );
+
+        // 1 秒后：steam 两连接合计 2.4 MB/s（主出口 DIRECT），chrome 3.5 MB/s，Code 仅 1.2 MB/s（低于 2 MB/s 阈值）
+        let snap1 = tracker.ingest(
+            &[
+                sample_conn("s1", "steam.exe", "DIRECT", 0, 2 * mb),
+                sample_conn("s2", "Steam.exe", "ProxyA", 0, (4 * mb) / 10),
+                sample_conn("c1", "chrome.exe", "ProxyB", 0, (35 * mb) / 10),
+                sample_conn("i1", "Code.exe", "DIRECT", 0, (12 * mb) / 10),
+            ],
+            11_000,
+        );
+        assert_eq!(snap1.apps.len(), 2);
+        assert_eq!(snap1.apps[0].display_name, "Chrome");
+        assert_eq!(snap1.apps[1].display_name, "Steam");
+        assert_eq!(snap1.apps[1].exit_target, "DIRECT");
+        assert_eq!(snap1.apps[1].connection_count, 2);
+
+        // 再 1 秒后：steam 回落至 1.6 MB/s（仍在 1.5 MB/s 迟滞保持区间），chrome 关闭并消失
+        let snap2 = tracker.ingest(
+            &[sample_conn("s1", "steam.exe", "DIRECT", 0, (36 * mb) / 10)],
+            12_000,
+        );
+        assert_eq!(snap2.apps.len(), 1);
+        assert_eq!(snap2.apps[0].display_name, "Steam");
+
+        // 再 1 秒后：steam 跌到 1.0 MB/s（低于迟滞阈值），立刻退出高速下载列表
+        let snap3 = tracker.ingest(
+            &[sample_conn("s1", "steam.exe", "DIRECT", 0, (46 * mb) / 10)],
+            13_000,
+        );
+        assert!(snap3.apps.is_empty());
+    }
+
+    #[test]
+    fn friendly_app_name_formats_known_and_unknown_processes() {
+        assert_eq!(format_friendly_app_name("C:\\Program Files\\Google\\Chrome\\chrome.exe"), "Chrome");
+        assert_eq!(format_friendly_app_name("msedge.exe"), "Edge");
+        assert_eq!(format_friendly_app_name("WeChat.exe"), "微信");
+        assert_eq!(format_friendly_app_name("Code.exe"), "VS Code");
+        assert_eq!(format_friendly_app_name("steam.exe"), "Steam");
+        assert_eq!(format_friendly_app_name("MyCustomTool.EXE"), "MyCustomTool");
+        assert_eq!(format_friendly_app_name("   "), "未知应用");
     }
 }

@@ -299,3 +299,183 @@ test('UI 细节精修 14 项关键底座与光学契约回归', () => {
   const audioCss = readSrc('features/audio/audio.css')
   assert.ok(!audioCss.includes('.volume-slider'), 'audio.css 应已清理零引用 .volume-slider 死样式')
 })
+
+test('分流流量统计环形图、高速下载阈值展示与收起态 0px 锁宽兼容回归', async () => {
+  const ts = (await import('typescript')).default
+  const cache = new Map()
+  const resolveLocal = (fromFile, spec) => {
+    const base = spec.startsWith('@/')
+      ? path.join(root, 'src', spec.slice(2))
+      : spec.startsWith('.')
+        ? path.resolve(path.dirname(fromFile), spec)
+        : null
+    if (!base) return null
+    for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
+      if (fs.existsSync(cand) && fs.statSync(cand).isFile()) return cand
+    }
+    return null
+  }
+  const toDataUrl = (fullPath) => {
+    if (cache.has(fullPath)) return cache.get(fullPath)
+    const { outputText } = ts.transpileModule(fs.readFileSync(fullPath, 'utf8'), {
+      fileName: fullPath,
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+    })
+    const rewritten = outputText.replace(
+      /((?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"])([^'"]+)(['"])/g,
+      (m, p, spec, s) => {
+        const target = resolveLocal(fullPath, spec)
+        return target ? `${p}${toDataUrl(target)}${s}` : m
+      }
+    )
+    const url = `data:text/javascript;base64,${Buffer.from(rewritten, 'utf8').toString('base64')}`
+    cache.set(fullPath, url)
+    return url
+  }
+
+  const chartMod = await import(toDataUrl(path.join(root, 'src', 'features', 'routing', 'trafficChart.ts')))
+  const typesMod = await import(toDataUrl(path.join(root, 'src', 'features', 'routing', 'types.ts')))
+  const lockMod = await import(toDataUrl(path.join(root, 'src', 'features', 'island', 'capsuleLockMetrics.ts')))
+  const telMod = await import(toDataUrl(path.join(root, 'src', 'features', 'island', 'telemetryReadout.ts')))
+
+  // 1. 环形图切分、石墨单色阶梯、DIRECT 语义绿 / REJECT 语义红、>5 项汇总「其他」
+  const sampleTraffic = {
+    schemaVersion: 1,
+    recording: true,
+    bytesSupported: true,
+    sampleCount: 10,
+    totalUploadBytes: 1000,
+    totalDownloadBytes: 9000,
+    totalBytes: 10000,
+    totalConnections: 42,
+    scopeNote: '',
+    outlets: [
+      { target: 'ProxyA', uploadBytes: 400, downloadBytes: 3600, totalBytes: 4000, sharePercent: 40, connectionCount: 10, topDomains: ['a.com'], topApps: ['chrome.exe'] },
+      { target: 'DIRECT', uploadBytes: 300, downloadBytes: 2700, totalBytes: 3000, sharePercent: 30, connectionCount: 12, topDomains: ['b.cn'], topApps: ['WeChat.exe'] },
+      { target: 'REJECT', uploadBytes: 100, downloadBytes: 900, totalBytes: 1000, sharePercent: 10, connectionCount: 4, topDomains: [], topApps: [] },
+      { target: 'ProxyB', uploadBytes: 100, downloadBytes: 700, totalBytes: 800, sharePercent: 8, connectionCount: 6, topDomains: [], topApps: [] },
+      { target: 'ProxyC', uploadBytes: 50, downloadBytes: 550, totalBytes: 600, sharePercent: 6, connectionCount: 5, topDomains: [], topApps: [] },
+      { target: 'ProxyD', uploadBytes: 30, downloadBytes: 370, totalBytes: 400, sharePercent: 4, connectionCount: 3, topDomains: [], topApps: [] },
+      { target: 'ProxyE', uploadBytes: 20, downloadBytes: 180, totalBytes: 200, sharePercent: 2, connectionCount: 2, topDomains: [], topApps: [] }
+    ],
+    topDomains: [
+      { domain: 'github.com', target: 'ProxyA', matchedRule: 'DomainSuffix', uploadBytes: 100, downloadBytes: 2900, totalBytes: 3000, connectionCount: 5, processes: ['chrome.exe'] },
+      { domain: 'qq.com', target: 'DIRECT', matchedRule: 'GeoSite', uploadBytes: 50, downloadBytes: 950, totalBytes: 1000, connectionCount: 3, processes: ['WeChat.exe'] }
+    ],
+    topApps: [
+      { processName: 'steam.exe', target: 'DIRECT', uploadBytes: 100, downloadBytes: 5900, totalBytes: 6000, connectionCount: 8, topDomains: ['steampowered.com'] },
+      { processName: 'Code.exe', target: 'ProxyA', uploadBytes: 200, downloadBytes: 800, totalBytes: 1000, connectionCount: 4, topDomains: ['github.com'] }
+    ],
+    topRules: []
+  }
+
+  const outletModel = chartMod.buildTrafficDonutModel(sampleTraffic, 'outlets', { radius: 50, maxSlices: 5 })
+  assert.equal(outletModel.slices.length, 6, '超过 5 项时应生成 5 个 Top 弧段 + 1 个「其他」弧段')
+  assert.equal(outletModel.slices[0].color, chartMod.GRAPHITE_CHART_PALETTE[0], '非直连第一出口应使用极简石墨主色')
+  assert.equal(outletModel.slices[1].color, chartMod.DIRECT_SLICE_COLOR, 'DIRECT 出口应保留语义绿')
+  assert.equal(outletModel.slices[2].color, chartMod.REJECT_SLICE_COLOR, 'REJECT 出口应保留语义红')
+  assert.equal(outletModel.slices[5].isOther, true, '第 6 弧段应汇总其余项为「其他」')
+  const totalShare = outletModel.slices.reduce((acc, s) => acc + s.sharePercent, 0)
+  assert.ok(Math.abs(totalShare - 100) <= 0.5, `总占比应守恒接近 100%，实际 ${totalShare}`)
+  assert.equal(outletModel.legend[6].sliceKey, outletModel.slices[5].key, '尾部图例应联动指向「其他」弧段')
+
+  const domainModel = chartMod.buildTrafficDonutModel(sampleTraffic, 'domains')
+  assert.equal(domainModel.slices.length, 2)
+  assert.equal(domainModel.legend[1].isDirect, true)
+
+  const appModel = chartMod.buildTrafficDonutModel(sampleTraffic, 'apps')
+  assert.equal(appModel.legend[0].label, 'Steam')
+  assert.equal(appModel.legend[1].label, 'VS Code')
+
+  const emptyModel = chartMod.buildTrafficDonutModel({ ...sampleTraffic, outlets: [], topDomains: [], topApps: [] }, 'outlets')
+  assert.equal(emptyModel.slices.length, 0)
+
+  // 2. 高速下载阈值与友好名称格式化
+  const mb = 1024 * 1024
+  assert.equal(typesMod.HIGH_SPEED_DOWNLOAD_THRESHOLD_BPS, 2 * mb)
+  assert.equal(typesMod.formatFriendlyAppName('WeChat.exe'), '微信')
+  assert.equal(typesMod.formatFriendlyAppName('C:\\Apps\\CustomTool.EXE'), 'CustomTool')
+  const filtered = chartMod.filterHighSpeedDownloads([
+    { processName: 'chrome.exe', displayName: 'Chrome', downloadBytesPerSec: 3.2 * mb, uploadBytesPerSec: 0, exitTarget: 'ProxyA', connectionCount: 2 },
+    { processName: 'Code.exe', displayName: 'VS Code', downloadBytesPerSec: 1.5 * mb, uploadBytesPerSec: 0, exitTarget: 'DIRECT', connectionCount: 1 },
+    { processName: 'steam.exe', displayName: 'Steam', downloadBytesPerSec: 14.6 * mb, uploadBytesPerSec: 0, exitTarget: 'DIRECT', connectionCount: 4 }
+  ])
+  assert.deepEqual(filtered.map((a) => a.displayName), ['Steam', 'Chrome'])
+  const chip = chartMod.formatCollapsedDownloadChip(filtered)
+  assert.ok(chip && chip.appName === 'Steam' && chip.speedText === '14.6M/s' && chip.tooltip.includes('直连'))
+
+  // 3. 收起态 75%-125% 全缩放档 0px 锁宽与零溢出兼容
+  const baseCfg = {
+    shape: 'notch',
+    hasWeather: true,
+    hasClock: true,
+    telemetryEnabled: true,
+    telemetryNet: true,
+    telemetryCpu: true,
+    telemetryGpu: true,
+    telemetryMemory: true,
+    telemetryStyle: 'bar',
+    reserveSiteChip: true,
+    reserveOrcaBot: true,
+    reserveWechat: true,
+    reserveMail: true,
+    peripheralSlotCount: 2
+  }
+  const sampleSegments = [
+    { prefix: '↓', value: '14.6M/s', accent: true, metric: 'net', percent: null },
+    { prefix: 'CPU', value: '24%', accent: false, metric: 'cpu', percent: 24 },
+    { prefix: 'GPU', value: '12%', accent: false, metric: 'gpu', percent: 12 },
+    { prefix: 'RAM', value: '58%', accent: false, metric: 'memory', percent: 58 }
+  ]
+  for (const pct of [75, 85, 100, 110, 115, 120, 125]) {
+    const scale = pct / 100
+    const locked = lockMod.capsuleLockedWidth('standard', scale, 0, 1920, baseCfg)
+    assert.equal(
+      lockMod.capsuleLockedWidth('standard', scale, 0, 1920, { ...baseCfg }),
+      locked,
+      `${pct}% 缩放锁宽必须保持 0px 变化`
+    )
+    const logicalWidth = locked / scale
+    const plan = telMod.planCollapsedCapsuleBudget({
+      capsuleWidth: logicalWidth,
+      shape: 'notch',
+      variant: 'standard',
+      styleMode: 'bar',
+      segments: sampleSegments,
+      hasWeather: true,
+      hasClock: true,
+      hasWechat: true,
+      hasMail: true,
+      hasOrcaBot: true,
+      hasSiteChip: true,
+      hasDownloadChip: true,
+      peripheralChargingFlags: [false, false]
+    })
+    assert.equal(plan.showDownloadChip, true, `${pct}% 缩放标准预留槽位应展示高速下载芯片`)
+    assert.equal(plan.visibleTelemetryCount, 4, `${pct}% 缩放 4 项遥测应全量保留`)
+    assert.ok(plan.remainingGapPx >= 0, `${pct}% 缩放剩余空间不得为负: ${plan.remainingGapPx}`)
+
+    // 未预留站点芯片槽位时，依然必须保证零溢出碰撞
+    const tightLocked = lockMod.capsuleLockedWidth('standard', scale, 0, 1920, { ...baseCfg, reserveSiteChip: false })
+    const tightPlan = telMod.planCollapsedCapsuleBudget({
+      capsuleWidth: tightLocked / scale,
+      shape: 'notch',
+      variant: 'standard',
+      styleMode: 'bar',
+      segments: sampleSegments,
+      hasWeather: true,
+      hasClock: true,
+      hasDownloadChip: true,
+      peripheralChargingFlags: [false, false]
+    })
+    assert.ok(tightPlan.remainingGapPx >= 0, `${pct}% 缩放紧凑配置不得溢出: ${tightPlan.remainingGapPx}`)
+  }
+
+  // 4. 静态交互契约
+  const bar = readIsland('components/IslandCapsuleBar.tsx')
+  assert.ok(bar.includes('living-download-chip') && bar.includes('openRoutingTrafficPanel'), '胶囊栏应渲染高速下载芯片并支持点击跳转流量统计')
+  assert.ok(/living-download-chip[\s\S]*?onQuickActionHoverEnter/.test(bar), '高速下载芯片必须接入悬停防误弹保护')
+  const chartView = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'TrafficChartView.tsx'), 'utf8')
+  assert.ok(chartView.includes('GlassLens'), 'TrafficChartView 维度切换应复用 GlassLens 滑移透镜')
+  assert.ok(!chartView.includes('::after'), 'TrafficChartView 不应包含 CSS ::after Tooltip 气泡')
+})

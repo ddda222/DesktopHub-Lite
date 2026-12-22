@@ -2101,9 +2101,9 @@ pub fn pick_active_browser_site_context(
 }
 
 // === TAURI_COMMANDS ===
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -2119,6 +2119,14 @@ pub struct FlClashState {
     pub recent_foreground_apps: Mutex<Vec<String>>,
     /// 代理出口只读流量增量累计账本（默认关闭，仅用户开启后采样）。
     pub traffic: Mutex<crate::flclash_traffic::TrafficLedger>,
+    /// 按连接增量计算的实时下载速率追踪器（供流量图表与收起态芯片复用）。
+    pub download_tracker: Mutex<crate::flclash_traffic::DownloadSpeedTracker>,
+    /// 按需高速下载探测异步任务是否运行中（避免重复并发探测）。
+    pub download_probe_running: AtomicBool,
+    /// 最近一次遥测检测到整机高下行网速的时间戳（Unix 毫秒）。
+    pub last_high_net_ms: AtomicU64,
+    /// 最近一次按需探测连接 FlClash 失败的时间戳（用于 10 秒退避）。
+    pub last_probe_fail_ms: AtomicU64,
     http: reqwest::Client,
 }
 
@@ -2140,7 +2148,33 @@ impl FlClashState {
             server_error: Mutex::new(None),
             recent_foreground_apps: Mutex::new(Vec::new()),
             traffic: Mutex::new(traffic),
+            download_tracker: Mutex::new(crate::flclash_traffic::DownloadSpeedTracker::default()),
+            download_probe_running: AtomicBool::new(false),
+            last_high_net_ms: AtomicU64::new(0),
+            last_probe_fail_ms: AtomicU64::new(0),
             http,
+        }
+    }
+
+    /// 将尚未过期的实时下载速率注入流量快照（超过 10 秒自动归零避免旧值残留）。
+    pub(crate) fn attach_download_metrics(
+        &self,
+        snap: &mut crate::flclash_traffic::TrafficSnapshot,
+    ) {
+        let now_ms = crate::flclash_traffic::now_unix_ms();
+        let speed = self
+            .download_tracker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .snapshot();
+        if speed.updated_at_ms > 0 && now_ms.saturating_sub(speed.updated_at_ms) <= 10_000 {
+            snap.current_download_bps = speed.total_download_bps;
+            snap.current_upload_bps = speed.total_upload_bps;
+            snap.active_downloads = speed.apps;
+        } else {
+            snap.current_download_bps = 0;
+            snap.current_upload_bps = 0;
+            snap.active_downloads.clear();
         }
     }
 
@@ -2289,6 +2323,140 @@ pub fn start(app: AppHandle) {
             }
         }
     });
+}
+
+struct DownloadProbeGuard<'a>(&'a AtomicBool);
+
+impl Drop for DownloadProbeGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// 通知按需探测当前系统停采或隐藏（零锁原子操作）。
+pub fn notify_telemetry_idle(app: &AppHandle) {
+    if let Some(fc) = app.try_state::<FlClashState>() {
+        fc.last_high_net_ms.store(0, Ordering::Relaxed);
+    }
+}
+
+/// 由现有 `telemetry.rs` 整机网速监测回调：低网速期间 0 次查询 FlClash，仅 >= 1.8 MB/s 时按需唤醒异步探测。
+pub fn notify_telemetry_download_rate(app: &AppHandle, down_bps: u64, bar_active: bool) {
+    if !bar_active {
+        notify_telemetry_idle(app);
+        return;
+    }
+    let Some(fc) = app.try_state::<FlClashState>() else {
+        return;
+    };
+    let now_ms = crate::flclash_traffic::now_unix_ms();
+    if down_bps >= crate::flclash_traffic::TELEMETRY_DOWNLOAD_SLEEP_BPS {
+        fc.last_high_net_ms.store(now_ms, Ordering::Relaxed);
+    }
+    if down_bps < crate::flclash_traffic::TELEMETRY_DOWNLOAD_WAKE_BPS {
+        return;
+    }
+    let last_fail = fc.last_probe_fail_ms.load(Ordering::Relaxed);
+    if last_fail > 0 && now_ms.saturating_sub(last_fail) < 10_000 {
+        return;
+    }
+    if fc
+        .download_probe_running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+    {
+        let probe_app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            run_on_demand_download_probe(probe_app).await;
+        });
+    }
+}
+
+async fn run_on_demand_download_probe(app: AppHandle) {
+    let Some(fc) = app.try_state::<FlClashState>() else {
+        return;
+    };
+    let _guard = DownloadProbeGuard(&fc.download_probe_running);
+    let mut emitted_non_empty = false;
+    let mut warmed_up = false;
+
+    loop {
+        if !app.state::<AppState>().running.load(Ordering::Relaxed) {
+            break;
+        }
+        let cfg = fc.config_snapshot();
+        let discovery =
+            discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
+        if discovery.controller.is_none() {
+            fc.last_probe_fail_ms
+                .store(crate::flclash_traffic::now_unix_ms(), Ordering::Relaxed);
+            break;
+        }
+
+        let samples = match fetch_raw_connections_with_traffic(&fc.http, &discovery).await {
+            Ok((_, samples)) => samples,
+            Err(_) => {
+                fc.last_probe_fail_ms
+                    .store(crate::flclash_traffic::now_unix_ms(), Ordering::Relaxed);
+                break;
+            }
+        };
+
+        let now_ms = crate::flclash_traffic::now_unix_ms();
+        let snap = {
+            let mut tracker = fc.download_tracker.lock().unwrap_or_else(|e| e.into_inner());
+            tracker.ingest(&samples, now_ms)
+        };
+
+        if !snap.apps.is_empty() {
+            emitted_non_empty = true;
+            let _ = app.emit_to(
+                crate::windows::BAR,
+                crate::flclash_traffic::ACTIVE_DOWNLOADS_EVENT,
+                &snap,
+            );
+        } else if emitted_non_empty {
+            emitted_non_empty = false;
+            let _ = app.emit_to(
+                crate::windows::BAR,
+                crate::flclash_traffic::ACTIVE_DOWNLOADS_EVENT,
+                &snap,
+            );
+        }
+
+        let last_high = fc.last_high_net_ms.load(Ordering::Relaxed);
+        let idle_ms = if last_high == 0 {
+            u64::MAX
+        } else {
+            now_ms.saturating_sub(last_high)
+        };
+        if warmed_up && snap.apps.is_empty() && idle_ms >= 3_000 {
+            break;
+        }
+
+        // 首采仅建基线，1.2s 后完成第二拍即可算出真实增量速率
+        let wait_ms = if !warmed_up || !snap.apps.is_empty() {
+            1200
+        } else {
+            2000
+        };
+        warmed_up = true;
+        tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
+    }
+
+    let reset_now = crate::flclash_traffic::now_unix_ms();
+    let empty_snap = {
+        let mut tracker = fc.download_tracker.lock().unwrap_or_else(|e| e.into_inner());
+        tracker.reset(reset_now);
+        tracker.snapshot()
+    };
+    if emitted_non_empty {
+        let _ = app.emit_to(
+            crate::windows::BAR,
+            crate::flclash_traffic::ACTIVE_DOWNLOADS_EVENT,
+            &empty_snap,
+        );
+    }
 }
 
 /// 极简异步 HTTP/1.1 规则源服务器，仅绑定 `127.0.0.1:<port>`。
@@ -2853,10 +3021,15 @@ pub async fn flclash_get_snapshot(
     let mounted = providers_res.unwrap_or_default();
     let (raw_conns, traffic_samples) = conns_res.unwrap_or_default();
     if !traffic_samples.is_empty() {
-        let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
-        if ledger.is_recording() {
-            ledger.ingest(&traffic_samples, crate::flclash_traffic::now_unix_ms());
+        let now_ms = crate::flclash_traffic::now_unix_ms();
+        {
+            let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+            if ledger.is_recording() {
+                ledger.ingest(&traffic_samples, now_ms);
+            }
         }
+        let mut tracker = fc.download_tracker.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = tracker.ingest(&traffic_samples, now_ms);
     }
     let agg = aggregate_connections(&raw_conns, &config, &recent_fg);
 
@@ -3294,12 +3467,22 @@ pub async fn flclash_get_traffic_snapshot(
         let discovery =
             discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
         if let Ok((_, samples)) = fetch_raw_connections_with_traffic(&fc.http, &discovery).await {
-            let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
-            ledger.ingest(&samples, crate::flclash_traffic::now_unix_ms());
+            let now_ms = crate::flclash_traffic::now_unix_ms();
+            {
+                let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+                ledger.ingest(&samples, now_ms);
+            }
+            let mut tracker = fc.download_tracker.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = tracker.ingest(&samples, now_ms);
         }
     }
-    let ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(ledger.snapshot())
+    let mut snap = fc
+        .traffic
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .snapshot();
+    fc.attach_download_metrics(&mut snap);
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -3317,21 +3500,35 @@ pub async fn flclash_set_traffic_recording(
         let discovery =
             discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
         if let Ok((_, samples)) = fetch_raw_connections_with_traffic(&fc.http, &discovery).await {
-            let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
-            ledger.ingest(&samples, crate::flclash_traffic::now_unix_ms());
+            let now_ms = crate::flclash_traffic::now_unix_ms();
+            {
+                let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+                ledger.ingest(&samples, now_ms);
+            }
+            let mut tracker = fc.download_tracker.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = tracker.ingest(&samples, now_ms);
         }
     }
-    let ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(ledger.snapshot())
+    let mut snap = fc
+        .traffic
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .snapshot();
+    fc.attach_download_metrics(&mut snap);
+    Ok(snap)
 }
 
 #[tauri::command]
 pub fn flclash_reset_traffic_stats(
     fc: State<'_, FlClashState>,
 ) -> Result<crate::flclash_traffic::TrafficSnapshot, String> {
-    let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
-    ledger.reset(crate::flclash_traffic::now_unix_ms());
-    Ok(ledger.snapshot())
+    let mut snap = {
+        let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+        ledger.reset(crate::flclash_traffic::now_unix_ms());
+        ledger.snapshot()
+    };
+    fc.attach_download_metrics(&mut snap);
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -3351,15 +3548,21 @@ pub async fn flclash_export_traffic_report(
         .is_recording();
     if recording {
         if let Ok((_, samples)) = fetch_raw_connections_with_traffic(&fc.http, &discovery).await {
-            let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
-            ledger.ingest(&samples, crate::flclash_traffic::now_unix_ms());
+            let now_ms = crate::flclash_traffic::now_unix_ms();
+            {
+                let mut ledger = fc.traffic.lock().unwrap_or_else(|e| e.into_inner());
+                ledger.ingest(&samples, now_ms);
+            }
+            let mut tracker = fc.download_tracker.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = tracker.ingest(&samples, now_ms);
         }
     }
-    let snap = fc
+    let mut snap = fc
         .traffic
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .snapshot();
+    fc.attach_download_metrics(&mut snap);
     let markdown = crate::flclash_traffic::build_agent_report_markdown(
         &snap,
         &cfg,

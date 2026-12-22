@@ -17,9 +17,15 @@ import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { setIslandPageStatus } from '@/features/island/pageStatus'
 import { useEscapeLayer } from '@/lib/escapeLayers'
+import { useReducedMotion } from '@/store'
+import {
+  syncActiveDownloadsFromTraffic,
+  useActiveDownloadsStore
+} from './activeDownloadsStore'
+import { TrafficChartView } from './TrafficChartView'
+import { filterHighSpeedDownloads } from './trafficChart'
 import {
   formatTargetLabel,
-  formatTrafficBytes,
   type FlClashActiveApp,
   type FlClashActiveDomain,
   type FlClashAppRule,
@@ -105,6 +111,9 @@ const EMPTY_TRAFFIC: FlClashTrafficSnapshot = {
   totalDownloadBytes: 0,
   totalBytes: 0,
   totalConnections: 0,
+  currentDownloadBps: 0,
+  currentUploadBps: 0,
+  activeDownloads: [],
   scopeNote: '仅统计经过 FlClash / Mihomo 代理引擎的连接，已脱敏',
   outlets: [],
   topDomains: [],
@@ -138,6 +147,14 @@ function pickTargetTint(target: string) {
 }
 
 export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps) {
+  const motionReduced = useReducedMotion()
+  const storeDownloads = useActiveDownloadsStore((s) => s.apps)
+  const storeDownBps = useActiveDownloadsStore((s) => s.totalDownloadBps)
+  const storeDownloadsUpdatedAt = useActiveDownloadsStore((s) => s.updatedAtMs)
+  const requestedSubTab = useActiveDownloadsStore((s) => s.requestedSubTab)
+  const requestedSubTabSeq = useActiveDownloadsStore((s) => s.requestedSubTabSeq)
+  const lastHandledSubTabSeqRef = useRef(0)
+
   const [subTab, setSubTab] = useState<RoutingSubTab>('quick')
   const [snapshot, setSnapshot] = useState<FlClashSnapshot>(EMPTY_SNAPSHOT)
   const [traffic, setTraffic] = useState<FlClashTrafficSnapshot>(EMPTY_TRAFFIC)
@@ -342,19 +359,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   const otherAppsListRef = useRef<HTMLDivElement | null>(null)
   const domainListRef = useRef<HTMLDivElement | null>(null)
   const appListRef = useRef<HTMLDivElement | null>(null)
-  const trafficListRef = useRef<HTMLDivElement | null>(null)
   const siteRowsPerPage = useContainerPageSize(sitesGridRef, 46, 6, 3, 2, 6, `${subTab}:${quickSection}`)
   const otherAppsPageSize = useContainerPageSize(otherAppsListRef, 76, 4, 2, 1, 6, `${subTab}:${quickSection}:${expandedAppName ?? ''}`, true)
   const domainRulesPageSize = useContainerPageSize(domainListRef, 36, 4, 5, 2, 10, subTab, true)
   const appRulesPageSize = useContainerPageSize(appListRef, 36, 4, 5, 2, 10, subTab, true)
-  const trafficPageSize = useContainerPageSize(trafficListRef, 36, 4, 4, 2, 10, `${subTab}:${trafficDim}`, true)
   const browserSitesPager = usePagedItems(browserSites, siteRowsPerPage * 2, quickSection)
   const otherAppsPager = usePagedItems(otherApps, otherAppsPageSize, quickSection)
   const domainRulesPager = usePagedItems(filteredDomainRules, domainRulesPageSize, domainQuery)
   const appRulesPager = usePagedItems(filteredAppRules, appRulesPageSize, appQuery)
-  const trafficOutletsPager = usePagedItems(traffic.outlets, trafficPageSize, trafficDim)
-  const trafficDomainsPager = usePagedItems(traffic.topDomains, trafficPageSize, trafficDim)
-  const trafficAppsPager = usePagedItems(traffic.topApps, trafficPageSize, trafficDim)
 
   const selectableActiveProcesses = useMemo(() => {
     const existing = new Set(snapshot.config.appRules.map((r) => r.processName.toLowerCase()))
@@ -411,6 +423,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       try {
         const data = await invokeHost<FlClashTrafficSnapshot>('flclash_get_traffic_snapshot')
         setTraffic(data)
+        if (data.recording) {
+          syncActiveDownloadsFromTraffic(data)
+        }
       } catch (err) {
         if (!silent) setFeedback(`读取流量统计失败：${String(err)}`, 'err')
       }
@@ -467,14 +482,36 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   )
 
   useEffect(() => {
+    if (!requestedSubTab || requestedSubTabSeq === lastHandledSubTabSeqRef.current) return
+    lastHandledSubTabSeqRef.current = requestedSubTabSeq
+    setSubTab(requestedSubTab)
+    if (requestedSubTab === 'traffic') {
+      void refreshTraffic(true)
+    }
+  }, [requestedSubTab, requestedSubTabSeq, refreshTraffic])
+
+  useEffect(() => {
     if (!active || subTab !== 'traffic') return
     void refreshTraffic(true)
     if (!traffic.recording) return
     const timer = window.setInterval(() => {
       void refreshTraffic(true)
-    }, 3000)
+    }, 2000)
     return () => window.clearInterval(timer)
   }, [active, subTab, traffic.recording, refreshTraffic])
+
+  const liveActiveDownloads = useMemo(() => {
+    const raw =
+      storeDownloadsUpdatedAt > 0
+        ? storeDownloads
+        : (traffic.activeDownloads ?? [])
+    return filterHighSpeedDownloads(raw)
+  }, [storeDownloads, storeDownloadsUpdatedAt, traffic.activeDownloads])
+
+  const liveDownloadBps =
+    storeDownloadsUpdatedAt >= (traffic.lastSampleAtMs ?? 0) && storeDownloadsUpdatedAt > 0
+      ? storeDownBps
+      : (traffic.currentDownloadBps ?? storeDownBps)
 
   const refreshSnapshot = useCallback(
     async (silent = false) => {
@@ -843,7 +880,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
   return (
     <section
-      className="routing-panel relative flex flex-col gap-2 min-w-0 h-[420px] max-h-[420px] overflow-hidden text-ink"
+      className="routing-panel relative flex flex-1 min-h-0 h-full max-h-[420px] flex-col gap-2 min-w-0 overflow-hidden text-ink"
       aria-label="FlClash 分流管理"
     >
       <div className="routing-sticky-header flex-none flex flex-col gap-2">
@@ -1134,7 +1171,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       <div
         ref={scrollRef}
         className={`routing-scroll-area flex flex-1 min-h-0 flex-col ${
-          domainFormOpen || appFormOpen || expandedAppName !== null || expandedDomainId !== null
+          subTab === 'traffic' ? 'is-traffic-view overflow-hidden' : ''
+        } ${
+          subTab !== 'traffic' &&
+          (domainFormOpen || appFormOpen || expandedAppName !== null || expandedDomainId !== null)
             ? 'overflow-y-auto scroll-y'
             : 'overflow-hidden'
         }`}
@@ -1790,246 +1830,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             )}
           </div>
         ) : (
-          <div
-            className="routing-view flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
-            onWheel={
-              trafficDim === 'outlets'
-                ? trafficOutletsPager.onWheel
-                : trafficDim === 'domains'
-                  ? trafficDomainsPager.onWheel
-                  : trafficAppsPager.onWheel
-            }
-          >
-            <div className="lg-glass-card flex flex-none items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 text-[11px]">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <div className="flex items-center gap-1.5 min-w-0 whitespace-nowrap leading-tight">
-                  <span
-                    className="w-1.5 h-1.5 rounded-full flex-none"
-                    style={{
-                      background: traffic.recording ? 'var(--tint-emerald)' : 'var(--text-3)',
-                      boxShadow: traffic.recording ? '0 0 6px rgba(52, 211, 153, 0.65)' : 'none'
-                    }}
-                    aria-hidden="true"
-                  />
-                  <span className="font-mono text-[11.5px] font-semibold text-ink tabular-nums whitespace-nowrap">
-                    {formatTrafficBytes(traffic.totalBytes)}
-                  </span>
-                  <span className="text-ink-3" aria-hidden="true">·</span>
-                  <span className="font-mono text-[10.5px] text-ink-2 tabular-nums whitespace-nowrap">
-                    {traffic.totalConnections} 连接
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 pl-3 font-mono text-[10px] text-ink-3 tabular-nums whitespace-nowrap leading-tight">
-                  <span>↑{formatTrafficBytes(traffic.totalUploadBytes)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>↓{formatTrafficBytes(traffic.totalDownloadBytes)}</span>
-                </div>
-              </div>
-              <div className="lg-glass-trough flex-none inline-flex items-center gap-0.5 p-0.5 rounded-[8px]" role="tablist" aria-label="流量统计维度">
-                {([
-                  ['outlets', '按出口'],
-                  ['domains', '按域名'],
-                  ['apps', '按应用']
-                ] as const).map(([dim, label]) => (
-                  <button
-                    key={dim}
-                    type="button"
-                    role="tab"
-                    aria-selected={trafficDim === dim}
-                    className={`h-5 px-2 rounded-[6px] text-[10.5px] font-medium whitespace-nowrap transition-colors ${
-                      trafficDim === dim
-                        ? 'lg-glass-selected text-ink font-semibold'
-                        : 'text-ink-2 hover:text-ink'
-                    }`}
-                    onClick={() => setTrafficDim(dim)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {trafficDim === 'outlets' ? (
-              traffic.outlets.length ? (
-                <>
-                  <div ref={trafficListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                    {trafficOutletsPager.pageItems.map((item) => {
-                      const tint = pickTargetTint(item.target)
-                      return (
-                        <div
-                          key={item.target}
-                          className="routing-rule-item lg-glass-card rounded-tile flex items-center justify-between gap-2 px-2.5 h-[36px] transition-colors hover:bg-[var(--glass-chip-hover-bg)]"
-                          title={`出口：${formatTargetLabel(item.target)} · 上行 ${formatTrafficBytes(item.uploadBytes)} / 下行 ${formatTrafficBytes(item.downloadBytes)} · 主要域名：${item.topDomains.join(', ') || '无'}`}
-                        >
-                          <div className="flex flex-1 min-w-0 items-center gap-2">
-                            <span
-                              className="w-1.5 h-1.5 rounded-full flex-none"
-                              style={{ background: tint.color }}
-                              aria-hidden="true"
-                            />
-                            <span
-                              className="flex-none inline-flex items-center justify-center max-w-[116px] h-5 px-1.5 rounded-[5px] text-[10.5px] font-semibold truncate"
-                              style={{
-                                color: tint.color,
-                                background: tint.bg,
-                                border: `1px solid ${tint.border}`
-                              }}
-                            >
-                              {formatTargetLabel(item.target)}
-                            </span>
-                            <div className="flex flex-1 min-w-[48px] items-center gap-1.5">
-                              <div className="h-1.5 flex-1 rounded-full bg-[var(--glass-chip-bg)] overflow-hidden">
-                                <div
-                                  className="h-full rounded-full"
-                                  style={{
-                                    width: `${Math.max(2, Math.min(100, item.sharePercent))}%`,
-                                    background: tint.color
-                                  }}
-                                />
-                              </div>
-                              <span className="w-[36px] flex-none text-right font-mono text-[10.5px] text-ink-2 tabular-nums">
-                                {item.sharePercent.toFixed(1)}%
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex flex-none items-center gap-2 font-mono text-[10.5px] tabular-nums">
-                            <strong className="text-ink font-semibold">
-                              {formatTrafficBytes(item.totalBytes)}
-                            </strong>
-                            <span className="text-ink-3">{item.connectionCount} 连接</span>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                  <PagedStrip
-                    page={trafficOutletsPager.page}
-                    totalPages={trafficOutletsPager.totalPages}
-                    totalItems={traffic.outlets.length}
-                    onPageChange={trafficOutletsPager.setPage}
-                    ariaLabel="出口流量分页导航"
-                  />
-                </>
-              ) : (
-                <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
-                  {traffic.recording
-                    ? '正在观测经过 FlClash 的连接流量，请稍候…'
-                    : '点击上方「开始统计」只读观测各出口流量，完成后可一键复制或导出文档发给 Agent 优化规则'}
-                </p>
-              )
-            ) : trafficDim === 'domains' ? (
-              traffic.topDomains.length ? (
-                <>
-                  <div ref={trafficListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                    {trafficDomainsPager.pageItems.map((item) => {
-                      const tint = pickTargetTint(item.target)
-                      return (
-                        <div
-                          key={`${item.domain}-${item.target}`}
-                          className="routing-rule-item lg-glass-card rounded-tile flex items-center justify-between gap-2 px-2.5 h-[36px] transition-colors hover:bg-[var(--glass-chip-hover-bg)]"
-                          title={`${item.domain} · 规则 ${item.matchedRule} · 进程 ${item.processes.join(', ') || '未知'}`}
-                        >
-                          <div className="flex flex-1 min-w-0 items-center gap-2">
-                            <span
-                              className="w-1.5 h-1.5 rounded-full flex-none"
-                              style={{ background: tint.color }}
-                              aria-hidden="true"
-                            />
-                            <span
-                              className="flex-none inline-flex items-center justify-center max-w-[82px] h-5 px-1.5 rounded-[5px] text-[10.5px] font-semibold truncate"
-                              style={{
-                                color: tint.color,
-                                background: tint.bg,
-                                border: `1px solid ${tint.border}`
-                              }}
-                            >
-                              {formatTargetLabel(item.target)}
-                            </span>
-                            <strong className="min-w-0 flex-1 text-xs font-medium text-ink truncate">
-                              {item.domain}
-                            </strong>
-                            <span className="max-w-[90px] flex-none font-mono text-[10px] text-ink-3 truncate">
-                              {item.matchedRule}
-                            </span>
-                          </div>
-                          <div className="flex flex-none items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
-                            <strong className="text-ink font-semibold">
-                              {formatTrafficBytes(item.totalBytes)}
-                            </strong>
-                            <span className="text-ink-3">{item.connectionCount}</span>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                  <PagedStrip
-                    page={trafficDomainsPager.page}
-                    totalPages={trafficDomainsPager.totalPages}
-                    totalItems={traffic.topDomains.length}
-                    onPageChange={trafficDomainsPager.setPage}
-                    ariaLabel="域名流量分页导航"
-                  />
-                </>
-              ) : (
-                <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
-                  暂无域名流量数据
-                </p>
-              )
-            ) : traffic.topApps.length ? (
-              <>
-                <div ref={trafficListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                  {trafficAppsPager.pageItems.map((item) => {
-                    const tint = pickTargetTint(item.target)
-                    return (
-                      <div
-                        key={item.processName}
-                        className="routing-rule-item lg-glass-card rounded-tile flex items-center justify-between gap-2 px-2.5 h-[36px] transition-colors hover:bg-[var(--glass-chip-hover-bg)]"
-                        title={`${item.processName} · 主要域名：${item.topDomains.join(', ') || '无'}`}
-                      >
-                        <div className="flex flex-1 min-w-0 items-center gap-2">
-                          <span
-                            className="w-1.5 h-1.5 rounded-full flex-none"
-                            style={{ background: tint.color }}
-                            aria-hidden="true"
-                          />
-                          <span
-                            className="flex-none inline-flex items-center justify-center max-w-[82px] h-5 px-1.5 rounded-[5px] text-[10.5px] font-semibold truncate"
-                            style={{
-                              color: tint.color,
-                              background: tint.bg,
-                              border: `1px solid ${tint.border}`
-                            }}
-                          >
-                            {formatTargetLabel(item.target)}
-                          </span>
-                          <strong className="min-w-0 flex-1 text-xs font-medium text-ink truncate">
-                            {item.processName}
-                          </strong>
-                        </div>
-                        <div className="flex flex-none items-center gap-2 font-mono text-[10.5px] tabular-nums">
-                          <strong className="text-ink font-semibold">
-                            {formatTrafficBytes(item.totalBytes)}
-                          </strong>
-                          <span className="text-ink-3">{item.connectionCount} 连接</span>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-                <PagedStrip
-                  page={trafficAppsPager.page}
-                  totalPages={trafficAppsPager.totalPages}
-                  totalItems={traffic.topApps.length}
-                  onPageChange={trafficAppsPager.setPage}
-                  ariaLabel="应用流量分页导航"
-                />
-              </>
-            ) : (
-              <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
-                暂无应用流量数据
-              </p>
-            )}
-          </div>
+          <TrafficChartView
+            traffic={traffic}
+            trafficDim={trafficDim}
+            onChangeDim={setTrafficDim}
+            activeDownloads={liveActiveDownloads}
+            currentDownloadBps={liveDownloadBps}
+            motionReduced={motionReduced}
+          />
         )}
       </div>
     </section>

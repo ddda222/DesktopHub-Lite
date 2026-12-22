@@ -391,6 +391,8 @@ export interface TelemetryFitInput {
   hasOrcaBot?: boolean
   /** 是否显示浏览器站点出口芯片。 */
   hasSiteChip?: boolean
+  /** 是否显示高速下载应用微芯片（与站点出口芯片共享 100px 固定槽位）。 */
+  hasDownloadChip?: boolean
   /** 站点出口芯片域名与出口短名。 */
   siteChipDomain?: string
   siteChipTarget?: string
@@ -509,6 +511,7 @@ export interface CollapsedCapsuleBudgetInput {
   hasMail?: boolean
   hasOrcaBot?: boolean
   hasSiteChip?: boolean
+  hasDownloadChip?: boolean
   siteChipDomain?: string
   siteChipTarget?: string
   peripheralChargingFlags?: readonly boolean[]
@@ -528,6 +531,7 @@ export interface CollapsedCapsuleBudgetPlan {
   visibleTelemetryCount: number
   telemetryCompact: boolean
   siteChipMode: SiteChipMode
+  showDownloadChip: boolean
   compactPeripheral: boolean
   visiblePeripheralCount: number
   showWechat: boolean
@@ -606,7 +610,9 @@ export function planCollapsedCapsuleBudget(
 
   const siteDomain = input.siteChipDomain ?? ''
   const siteTarget = input.siteChipTarget ?? ''
-  const hasSiteChip = Boolean(input.hasSiteChip)
+  const hasDownloadChip = Boolean(input.hasDownloadChip)
+  // 高速下载芯片与 FlClash 站点出口芯片复用同一个 100px 固定宽槽位，保证收起态 0px 抖动
+  const hasSiteChip = hasDownloadChip || Boolean(input.hasSiteChip)
   const periphFlags = input.peripheralChargingFlags
     ? [...input.peripheralChargingFlags]
     : Array<boolean>(Math.max(0, Math.floor(input.peripheralBadgeCount ?? 0))).fill(false)
@@ -822,6 +828,7 @@ export function planCollapsedCapsuleBudget(
     visibleTelemetryCount: chosen.visibleTelemetryCount,
     telemetryCompact: chosen.telemetryCompact,
     siteChipMode: chosen.cand.siteChipMode,
+    showDownloadChip: hasDownloadChip && chosen.cand.siteChipMode !== 'hidden',
     compactPeripheral: chosen.cand.compactPeripheral,
     visiblePeripheralCount: chosen.cand.visiblePeripheralCount,
     showWechat: chosen.cand.showWechat,
@@ -864,6 +871,7 @@ export function computeMaxVisibleTelemetryCount(
     hasMail: input.hasMail,
     hasOrcaBot: input.hasOrcaBot,
     hasSiteChip: input.hasSiteChip,
+    hasDownloadChip: input.hasDownloadChip,
     siteChipDomain: domain,
     siteChipTarget: target,
     peripheralChargingFlags: input.peripheralChargingFlags,
