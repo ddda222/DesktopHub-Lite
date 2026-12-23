@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { createAppleSpring, stepAppleSpring } from '@/lib/appleSpring'
+import { attachGsapPress } from '@/lib/gsapMotion'
+import { useReducedMotion } from '@/store'
 import Icon from './Icon'
 
 export interface OverflowChipItem {
@@ -20,10 +23,10 @@ export interface OverflowChipBarProps {
 }
 
 /**
- * 零裁切智能溢出芯片栏：
+ * 零裁切智能溢出芯片栏（配共享 Apple 弹簧滑块）：
  * - 通过隐藏测量行 + ResizeObserver 计算当前宽度下能 100% 完整放下的前 N 个芯片；
- * - 剩余芯片统一收纳到行尾「更多 ▾」浮层菜单中（选中项落在溢出区时按钮高亮）；
- * - 绝不出现半个文字被右边界硬切或需要隐形横向滚动的情况。
+ * - 选中态切换时由共享物理弹簧滑块承接惯性滑动与轻微速度拉伸，支持快速连点随时打断；
+ * - 剩余芯片统一收纳到行尾「更多 ▾」浮层菜单中（选中项落在溢出区时按钮高亮）。
  */
 export function OverflowChipBar({
   items,
@@ -33,14 +36,87 @@ export function OverflowChipBar({
   className = '',
   trailing
 }: OverflowChipBarProps) {
+  const reduced = useReducedMotion()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const measureRowRef = useRef<HTMLDivElement | null>(null)
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const pillRef = useRef<HTMLSpanElement | null>(null)
+
+  const spXRef = useRef(createAppleSpring(0, 0.32, 0.18))
+  const spWRef = useRef(createAppleSpring(0, 0.32, 0.12))
+  const pillInitRef = useRef(false)
+  const pillRafRef = useRef(0)
+  const pillLastTsRef = useRef(0)
+  const disposedRef = useRef(false)
 
   const [visibleCount, setVisibleCount] = useState(items.length)
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 })
+
+  const stepPill = useCallback((now: number) => {
+    pillRafRef.current = 0
+    if (disposedRef.current) return
+    const pill = pillRef.current
+    if (!pill) return
+    const dt =
+      pillLastTsRef.current > 0
+        ? Math.min(0.032, Math.max(0.001, (now - pillLastTsRef.current) / 1000))
+        : 1 / 60
+    pillLastTsRef.current = now
+
+    const mX = stepAppleSpring(spXRef.current, dt, { positionEpsilon: 0.06, velocityEpsilon: 0.08 })
+    const mW = stepAppleSpring(spWRef.current, dt, { positionEpsilon: 0.06, velocityEpsilon: 0.08 })
+    const stretch = Math.min(1.08, 1 + Math.abs(spXRef.current.v) / 4400)
+    pill.style.width = `${Math.max(0, spWRef.current.x).toFixed(2)}px`
+    pill.style.transform = `translate3d(${spXRef.current.x.toFixed(2)}px, 0, 0) scaleX(${stretch.toFixed(4)})`
+
+    if (mX || mW) {
+      pillRafRef.current = window.requestAnimationFrame(stepPill)
+    } else {
+      pill.style.transform = `translate3d(${spXRef.current.x.toFixed(2)}px, 0, 0)`
+      pillLastTsRef.current = 0
+    }
+  }, [])
+
+  const syncPillToActive = useCallback(
+    (immediate = false) => {
+      const container = containerRef.current
+      const pill = pillRef.current
+      if (!container || !pill) return
+      const activeBtn = container.querySelector<HTMLElement>('button[data-chip-btn][aria-pressed="true"], button.overflow-chip-more.selected')
+      if (!activeBtn || activeBtn.offsetWidth <= 0) {
+        pill.style.opacity = '0'
+        return
+      }
+      const targetX = activeBtn.offsetLeft
+      const targetW = activeBtn.offsetWidth
+      pill.style.opacity = '1'
+      pill.style.height = `${activeBtn.offsetHeight}px`
+      pill.style.top = `${activeBtn.offsetTop}px`
+
+      if (immediate || reduced || !pillInitRef.current) {
+        pillInitRef.current = true
+        spXRef.current.x = targetX
+        spXRef.current.v = 0
+        spXRef.current.target = targetX
+        spWRef.current.x = targetW
+        spWRef.current.v = 0
+        spWRef.current.target = targetW
+        pill.style.width = `${targetW.toFixed(2)}px`
+        pill.style.transform = `translate3d(${targetX.toFixed(2)}px, 0, 0)`
+        return
+      }
+
+      spXRef.current.target = targetX
+      spWRef.current.target = targetW
+      if (!pillRafRef.current && typeof window !== 'undefined') {
+        pillLastTsRef.current = performance.now()
+        pillRafRef.current = window.requestAnimationFrame(stepPill)
+      }
+    },
+    [reduced, stepPill]
+  )
 
   const recompute = useCallback(() => {
     const container = containerRef.current
@@ -83,13 +159,39 @@ export function OverflowChipBar({
     recompute()
   }, [itemsSig, recompute])
 
+  useLayoutEffect(() => {
+    syncPillToActive(false)
+  }, [activeId, visibleCount, itemsSig, syncPillToActive])
+
   useEffect(() => {
+    disposedRef.current = false
     const container = containerRef.current
     if (!container || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => recompute())
+    const ro = new ResizeObserver(() => {
+      recompute()
+      syncPillToActive(true)
+    })
     ro.observe(container)
-    return () => ro.disconnect()
-  }, [recompute])
+    return () => {
+      disposedRef.current = true
+      ro.disconnect()
+      if (pillRafRef.current) {
+        cancelAnimationFrame(pillRafRef.current)
+        pillRafRef.current = 0
+      }
+    }
+  }, [recompute, syncPillToActive])
+
+  // Attach spring press feel to visible chip buttons
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container || reduced) return
+    const btns = Array.from(container.querySelectorAll<HTMLElement>('button[data-chip-btn], button.overflow-chip-more'))
+    const cleanups = btns.map((btn) => attachGsapPress(btn, { scale: 0.945 }))
+    return () => {
+      cleanups.forEach((fn) => fn())
+    }
+  }, [itemsSig, visibleCount, reduced])
 
   const visibleItems = items.slice(0, visibleCount)
   const overflowItems = items.slice(visibleCount)
@@ -190,6 +292,17 @@ export function OverflowChipBar({
         role="group"
         aria-label={ariaLabel}
       >
+        {/* 共享物理弹簧高亮滑块：平滑滑过并轻度拉伸，零布局抖动 */}
+        <span
+          ref={pillRef}
+          aria-hidden="true"
+          className="overflow-chip-spring-pill pointer-events-none absolute left-0 z-0 rounded-full"
+          style={{
+            opacity: 0,
+            willChange: 'transform, width'
+          }}
+        />
+
         {/* 隐藏等字号测量条：不参与交互，用于精确读取每个芯片自然宽度 */}
         <div
           ref={measureRowRef}
@@ -222,6 +335,7 @@ export function OverflowChipBar({
         {visibleItems.map((item) => {
           const selected = item.id === activeId
           const classes = [
+            'relative z-[1]',
             selected ? 'selected' : '',
             item.dot ? 'is-search-match' : '',
             item.primaryDot ? 'is-primary-match' : ''
@@ -231,8 +345,9 @@ export function OverflowChipBar({
           return (
             <button
               key={item.id}
+              data-chip-btn=""
               type="button"
-              className={classes || undefined}
+              className={classes}
               aria-pressed={selected}
               onClick={() => onSelect(item.id)}
             >
@@ -253,7 +368,7 @@ export function OverflowChipBar({
             type="button"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className={activeOverflowItem ? 'selected overflow-chip-more' : 'overflow-chip-more'}
+            className={activeOverflowItem ? 'relative z-[1] selected overflow-chip-more' : 'relative z-[1] overflow-chip-more'}
             onClick={toggleMenu}
           >
             <span className="max-w-[72px] truncate">

@@ -184,6 +184,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const variant = options.variant
   const ui = useHubStore(
     useShallow((s) => ({
+      theme: s.settings.theme,
       islandAppearance: s.ui.islandAppearance,
       islandShape: s.ui.islandShape,
       islandAnchor: s.ui.islandAnchor,
@@ -521,9 +522,15 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     : Math.max(0, Math.min(1, (topShellHeight - 34) / 86))
 
   const cornerRadius = useMemo(() => {
-    const base = options.expanded ? 14 : options.tucked ? 5 : 24
+    const base = options.expanded
+      ? ui.theme === 'lumina' && isFloating
+        ? 26
+        : 14
+      : options.tucked
+        ? 5
+        : 24
     return Math.min(base, visibleHeight / 2, visibleWidth / 2)
-  }, [options.expanded, options.tucked, visibleHeight, visibleWidth])
+  }, [ui.theme, isFloating, options.expanded, options.tucked, visibleHeight, visibleWidth])
 
   const topEarMetrics = useMemo(() => {
     if (isFloating) {
@@ -718,6 +725,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--capsule-logical-height': `${compactHeights[variant]}px`,
       '--ear-left': `${topEarMetrics.earLeft}px`,
       '--ear-right': `${topEarMetrics.earRight}px`,
+      '--lumina-sheet-radius': `${isNotch ? Math.max(10, Math.round(topEarMetrics.bottomCorner - 8)) : Math.max(10, Math.round(cornerRadius - 8))}px`,
       '--wing-pad-left': `${wingCompensation.padLeftPx}px`,
       '--wing-pad-right': `${wingCompensation.padRightPx}px`,
       '--page-index': Math.max(
@@ -732,6 +740,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     expandedWidth,
     scale,
     variant,
+    isNotch,
+    cornerRadius,
     topEarMetrics,
     wingCompensation,
     sections,

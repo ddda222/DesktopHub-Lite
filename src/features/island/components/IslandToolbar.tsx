@@ -440,6 +440,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
         <div className={`topbar relative flex h-[34px] w-full items-center border-b border-line${moreMenuOpen || moreMenuRendered ? ' is-more-open z-[30]' : ''}`}>
           <nav
             ref={setDockModeNavRef}
+            data-keep=""
             className="drow relative flex h-full w-full items-center gap-0.5 py-[3px]"
             aria-label="灵动岛功能"
             onKeyDown={onDockKeydown}

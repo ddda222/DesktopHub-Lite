@@ -2066,7 +2066,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             }}
                           >
                             <span
-                              className="inline-flex w-[42px] flex-none items-center justify-center rounded-[5px] border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase leading-none"
+                              className="clip-badge inline-flex w-[42px] flex-none items-center justify-center rounded-[5px] border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase leading-none"
                               style={{ background: badge.background, color: badge.color, borderColor: badge.borderColor }}
                             >
                               {badge.tag}
@@ -2103,7 +2103,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             </span>
                           </button>
                           {!selecting && (
-                            <div className="flex flex-none items-center gap-0.5">
+                            <div className="clip-row-actions flex flex-none items-center gap-0.5">
                               <button
                                 className={iconBtnCls()}
                                 type="button"

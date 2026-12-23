@@ -44,51 +44,118 @@ export {
   ScrambleTextPlugin
 }
 
+import {
+  createAppleSpring,
+  impulseAppleSpring,
+  retuneAppleSpring,
+  stepAppleSpring
+} from './appleSpring'
+
 function isReducedMotionDom(): boolean {
   if (typeof document === 'undefined') return false
   if (document.documentElement.dataset.reducedMotion === '1') return true
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 }
 
-/** 绑定元素按压反馈的纯 DOM 辅助函数，返回清理函数。 */
+/** 绑定元素按压反馈的物理弹簧辅助函数（支持快速连点打断并继承速度），返回清理函数。 */
 export function attachGsapPress(el: HTMLElement, pose?: GsapPose): () => void {
   let pressed = false
+  let rafId = 0
+  let lastTs = 0
+  let disposed = false
   const hasAxisScale = pose?.scaleX !== undefined || pose?.scaleY !== undefined
-  const down = () => {
-    if (isReducedMotionDom() || (el as HTMLButtonElement).disabled) return
-    pressed = true
-    gsap.to(el, {
-      ...(hasAxisScale ? { scaleX: pose?.scaleX, scaleY: pose?.scaleY } : { scale: pose?.scale ?? 0.97 }),
-      y: pose?.y ?? 0,
-      duration: 0.1,
-      ease: 'power2.out',
-      overwrite: 'auto'
-    })
+  const targetDownX = hasAxisScale ? (pose?.scaleX ?? 1) : (pose?.scale ?? 0.955)
+  const targetDownY = hasAxisScale ? (pose?.scaleY ?? 1) : (pose?.scale ?? 0.955)
+  const targetDownShiftY = pose?.y ?? 0
+
+  const spScaleX = createAppleSpring(1, 0.24, 0.18)
+  const spScaleY = createAppleSpring(1, 0.24, 0.18)
+  const spY = createAppleSpring(0, 0.24, 0.14)
+
+  const applyTransform = () => {
+    const sx = spScaleX.x
+    const sy = spScaleY.x
+    const ty = spY.x
+    if (
+      !pressed &&
+      Math.abs(sx - 1) < 0.0008 &&
+      Math.abs(sy - 1) < 0.0008 &&
+      Math.abs(ty) < 0.02
+    ) {
+      el.style.transform = ''
+      return
+    }
+    el.style.transform =
+      Math.abs(ty) >= 0.02
+        ? `translate3d(0, ${ty.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
+        : `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
   }
-  const up = () => {
+
+  const tick = (now: number) => {
+    rafId = 0
+    if (disposed) return
+    const dt = lastTs > 0 ? Math.min(0.032, Math.max(0.001, (now - lastTs) / 1000)) : 1 / 60
+    lastTs = now
+    const m1 = stepAppleSpring(spScaleX, dt, { positionEpsilon: 0.0008, velocityEpsilon: 0.002 })
+    const m2 = stepAppleSpring(spScaleY, dt, { positionEpsilon: 0.0008, velocityEpsilon: 0.002 })
+    const m3 = stepAppleSpring(spY, dt, { positionEpsilon: 0.02, velocityEpsilon: 0.04 })
+    applyTransform()
+    if (m1 || m2 || m3) {
+      rafId = window.requestAnimationFrame(tick)
+    } else {
+      lastTs = 0
+    }
+  }
+
+  const startLoop = () => {
+    if (disposed || rafId || typeof window === 'undefined') return
+    lastTs = performance.now()
+    rafId = window.requestAnimationFrame(tick)
+  }
+
+  const down = (ev: PointerEvent) => {
+    if (ev.button !== 0 || isReducedMotionDom() || (el as HTMLButtonElement).disabled) return
+    pressed = true
+    retuneAppleSpring(spScaleX, 0.19, 0.05)
+    retuneAppleSpring(spScaleY, 0.19, 0.05)
+    retuneAppleSpring(spY, 0.19, 0.05)
+    spScaleX.target = targetDownX
+    spScaleY.target = targetDownY
+    spY.target = targetDownShiftY
+    startLoop()
+  }
+
+  const up = (withImpulse: boolean) => {
     if (!pressed) return
     pressed = false
-    gsap.to(el, {
-      scale: 1,
-      scaleX: 1,
-      scaleY: 1,
-      y: 0,
-      duration: 0.18,
-      ease: 'power3.out',
-      overwrite: 'auto',
-      clearProps: 'transform'
-    })
+    retuneAppleSpring(spScaleX, 0.28, 0.2)
+    retuneAppleSpring(spScaleY, 0.28, 0.2)
+    retuneAppleSpring(spY, 0.28, 0.16)
+    spScaleX.target = 1
+    spScaleY.target = 1
+    spY.target = 0
+    if (withImpulse && !isReducedMotionDom()) {
+      impulseAppleSpring(spScaleX, 0.34)
+      impulseAppleSpring(spScaleY, 0.34)
+    }
+    startLoop()
   }
+
+  const onPointerUp = () => up(true)
+  const onPointerCancel = () => up(false)
+
   el.addEventListener('pointerdown', down)
-  el.addEventListener('pointerup', up)
-  el.addEventListener('pointercancel', up)
-  el.addEventListener('pointerleave', up)
+  el.addEventListener('pointerup', onPointerUp)
+  el.addEventListener('pointercancel', onPointerCancel)
+  el.addEventListener('pointerleave', onPointerCancel)
   return () => {
+    disposed = true
     el.removeEventListener('pointerdown', down)
-    el.removeEventListener('pointerup', up)
-    el.removeEventListener('pointercancel', up)
-    el.removeEventListener('pointerleave', up)
-    gsap.killTweensOf(el)
+    el.removeEventListener('pointerup', onPointerUp)
+    el.removeEventListener('pointercancel', onPointerCancel)
+    el.removeEventListener('pointerleave', onPointerCancel)
+    if (rafId) cancelAnimationFrame(rafId)
+    el.style.transform = ''
   }
 }
 
@@ -117,34 +184,62 @@ export function useGsapPress<T extends HTMLElement = HTMLElement>(
   if (!hasExternalRef) return internalRef
 }
 
-/** 绑定元素悬停微浮的纯 DOM 辅助函数，返回清理函数。 */
+/** 绑定元素悬停微浮的物理弹簧辅助函数（快速掠过平滑回弹），返回清理函数。 */
 export function attachGsapHover(el: HTMLElement, pose?: GsapPose): () => void {
+  let rafId = 0
+  let lastTs = 0
+  let disposed = false
+  const hoverScale = pose?.scale ?? 1.018
+  const hoverY = pose?.y ?? -1
+
+  const spScale = createAppleSpring(1, 0.26, 0.18)
+  const spY = createAppleSpring(0, 0.26, 0.16)
+
+  const tick = (now: number) => {
+    rafId = 0
+    if (disposed) return
+    const dt = lastTs > 0 ? Math.min(0.032, Math.max(0.001, (now - lastTs) / 1000)) : 1 / 60
+    lastTs = now
+    const m1 = stepAppleSpring(spScale, dt, { positionEpsilon: 0.0008, velocityEpsilon: 0.002 })
+    const m2 = stepAppleSpring(spY, dt, { positionEpsilon: 0.02, velocityEpsilon: 0.04 })
+    if (!m1 && !m2 && Math.abs(spScale.x - 1) < 0.0008 && Math.abs(spY.x) < 0.02) {
+      el.style.transform = ''
+      lastTs = 0
+      return
+    }
+    el.style.transform = `translate3d(0, ${spY.x.toFixed(2)}px, 0) scale(${spScale.x.toFixed(4)})`
+    if (m1 || m2) {
+      rafId = window.requestAnimationFrame(tick)
+    } else {
+      lastTs = 0
+    }
+  }
+
+  const startLoop = () => {
+    if (disposed || rafId || typeof window === 'undefined') return
+    lastTs = performance.now()
+    rafId = window.requestAnimationFrame(tick)
+  }
+
   const enter = () => {
     if (isReducedMotionDom() || (el as HTMLButtonElement).disabled) return
-    gsap.to(el, {
-      scale: pose?.scale ?? 1.01,
-      y: pose?.y ?? -0.5,
-      duration: 0.18,
-      ease: 'power2.out',
-      overwrite: 'auto'
-    })
+    spScale.target = hoverScale
+    spY.target = hoverY
+    startLoop()
   }
   const leave = () => {
-    gsap.to(el, {
-      scale: 1,
-      y: 0,
-      duration: 0.2,
-      ease: 'power3.out',
-      overwrite: 'auto',
-      clearProps: 'transform'
-    })
+    spScale.target = 1
+    spY.target = 0
+    startLoop()
   }
   el.addEventListener('pointerenter', enter)
   el.addEventListener('pointerleave', leave)
   return () => {
+    disposed = true
     el.removeEventListener('pointerenter', enter)
     el.removeEventListener('pointerleave', leave)
-    gsap.killTweensOf(el)
+    if (rafId) cancelAnimationFrame(rafId)
+    el.style.transform = ''
   }
 }
 

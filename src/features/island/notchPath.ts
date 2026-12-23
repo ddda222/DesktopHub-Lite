@@ -99,6 +99,93 @@ export interface NotchPathResult {
   metrics: NotchMetrics
 }
 
+export interface NotchResolvedGeometry {
+  width: number
+  height: number
+  anchor: NotchAnchor
+  earLeft: number
+  earRight: number
+  earHeightLeft: number
+  earHeightRight: number
+  bottomLeft: number
+  bottomRight: number
+  bottomHeightLeft: number
+  bottomHeightRight: number
+  yTop: number
+  yBot: number
+  earTension: number
+  metrics: NotchMetrics
+}
+
+/**
+ * 解析贴顶形态（非 pixel 变体）的同源几何参数，
+ * 供 LiquidSkin SVG 路径与 IslandInnerLitLayer WebGL2 SDF 共用，确保 0px 轮廓偏差。
+ */
+export function resolveNotchGeometry(params: NotchPathParams): NotchResolvedGeometry {
+  const anchor = normalizeNotchAnchor(params.anchor)
+  const variant = params.variant
+  const line = Boolean(params.line)
+  const expandRatio = Math.max(0, Math.min(1, Number.isFinite(params.expandRatio ?? 0) ? (params.expandRatio ?? 0) : 0))
+  const s = Math.max(0.25, params.strokeInset ?? defaultStrokeInset(variant))
+
+  const w = Math.max(8, Number.isFinite(params.width) ? params.width : 140)
+  const h = Math.max(4, Number.isFinite(params.height) ? params.height : 32)
+  const base = computeNotchEarMetrics(h, variant, anchor, expandRatio, line)
+
+  let earL = base.earLeft
+  let earR = base.earRight
+  let botL = anchor === 'left' ? 0 : base.bottomCorner
+  let botR = anchor === 'right' ? 0 : base.bottomCorner
+
+  // 水平安全防越界缩放，确保极窄画布下也不会出现负段宽或路径自交。
+  const maxSpan = Math.max(2, w - 4)
+  const needed = earL + earR + botL + botR
+  if (needed > maxSpan) {
+    const ratio = maxSpan / needed
+    earL *= ratio
+    earR *= ratio
+    botL *= ratio
+    botR *= ratio
+  }
+
+  const yTop = s
+  const yBot = Math.max(yTop + 1, h - s)
+  const usableH = yBot - yTop
+  const earHLeft = Math.min(earL, usableH * 0.48)
+  const earHRight = Math.min(earR, usableH * 0.48)
+  const botHLeft = Math.min(botL, usableH * 0.48)
+  const botHRight = Math.min(botR, usableH * 0.48)
+  const earHeight = Math.max(earHLeft, earHRight)
+  const bottomCorner = Math.max(botHLeft, botHRight)
+
+  const leftWallX = earL
+  const rightWallX = w - earR
+  const bodyWidth = Math.max(2, rightWallX - leftWallX)
+
+  const baseTension = normalizeEarTension(params.earTension)
+  const earTension = params.earTension !== undefined
+    ? normalizeEarTension(line ? baseTension - 0.04 : baseTension + expandRatio * 0.04)
+    : normalizeEarTension(line ? 0.48 : baseTension + expandRatio * 0.08)
+
+  return {
+    width: w,
+    height: h,
+    anchor,
+    earLeft: earL,
+    earRight: earR,
+    earHeightLeft: earHLeft,
+    earHeightRight: earHRight,
+    bottomLeft: botL,
+    bottomRight: botR,
+    bottomHeightLeft: botHLeft,
+    bottomHeightRight: botHRight,
+    yTop,
+    yBot,
+    earTension,
+    metrics: { earLeft: earL, earRight: earR, earHeight, bottomCorner, bodyWidth }
+  }
+}
+
 export function normalizeNotchAnchor(value: string | null | undefined): NotchAnchor {
   if (value === 'left' || value === 'right') return value
   return 'center'
@@ -253,47 +340,33 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   const variant = params.variant
   const line = Boolean(params.line)
   const expandRatio = Math.max(0, Math.min(1, Number.isFinite(params.expandRatio ?? 0) ? (params.expandRatio ?? 0) : 0))
-  const s = Math.max(0.25, params.strokeInset ?? defaultStrokeInset(variant))
 
   const rawW = Math.max(8, Number.isFinite(params.width) ? params.width : 140)
   const rawH = Math.max(4, Number.isFinite(params.height) ? params.height : 32)
-  const base = computeNotchEarMetrics(rawH, variant, anchor, expandRatio, line)
 
   if (variant === 'pixel') {
     return buildPixelNotchPath(Math.round(rawW), Math.round(rawH), anchor, line, expandRatio)
   }
 
-  const w = rawW
-  const h = rawH
-  let earL = base.earLeft
-  let earR = base.earRight
-  let botL = anchor === 'left' ? 0 : base.bottomCorner
-  let botR = anchor === 'right' ? 0 : base.bottomCorner
-
-  // 水平安全防越界缩放，确保极窄画布下也不会出现负段宽或路径自交。
-  const maxSpan = Math.max(2, w - 4)
-  const needed = earL + earR + botL + botR
-  if (needed > maxSpan) {
-    const ratio = maxSpan / needed
-    earL *= ratio
-    earR *= ratio
-    botL *= ratio
-    botR *= ratio
-  }
-
-  const yTop = s
-  const yBot = Math.max(yTop + 1, h - s)
-  const usableH = yBot - yTop
-  const earHLeft = Math.min(earL, usableH * 0.48)
-  const earHRight = Math.min(earR, usableH * 0.48)
-  const botHLeft = Math.min(botL, usableH * 0.48)
-  const botHRight = Math.min(botR, usableH * 0.48)
-  const earHeight = Math.max(earHLeft, earHRight)
-  const bottomCorner = Math.max(botHLeft, botHRight)
+  const resolved = resolveNotchGeometry(params)
+  const {
+    width: w,
+    earLeft: earL,
+    earRight: earR,
+    earHeightLeft: earHLeft,
+    earHeightRight: earHRight,
+    bottomLeft: botL,
+    bottomRight: botR,
+    bottomHeightLeft: botHLeft,
+    bottomHeightRight: botHRight,
+    yTop,
+    yBot,
+    earTension: effectiveTension
+  } = resolved
+  const { earHeight, bottomCorner, bodyWidth } = resolved.metrics
 
   const leftWallX = earL
   const rightWallX = w - earR
-  const bodyWidth = Math.max(2, rightWallX - leftWallX)
 
   if (variant === 'mecha' || variant === 'blueprint') {
     // 45° 外斜肩 + 竖直侧壁 + 底部 45° 倒角，单条连续折线一笔画完。
@@ -374,10 +447,6 @@ export function buildNotchPath(params: NotchPathParams): NotchPathResult {
   // 圆弧族（standard / telemetry / neon）：
   // 左右贴顶耳翼采用 G1 切线连续三次贝塞尔曲线（C 指令），随 earTension 与 expandRatio 平滑调节曲率：
   // 起点切线严格水平向右，与竖直侧壁汇合点切线严格垂直向下，零台阶零接缝且绝不突破 HRGN 外包络。
-  const baseTension = normalizeEarTension(params.earTension)
-  const effectiveTension = params.earTension !== undefined
-    ? normalizeEarTension(line ? baseTension - 0.04 : baseTension + expandRatio * 0.04)
-    : normalizeEarTension(line ? 0.48 : baseTension + expandRatio * 0.08)
   const earBeziers = computeFluidEarBeziers(w, earL, earR, earHLeft, earHRight, yTop, effectiveTension)
   const leftEarCmd = earBeziers.left
     ? `C ${fmt(earBeziers.left.p1[0])} ${fmt(earBeziers.left.p1[1])} ${fmt(earBeziers.left.p2[0])} ${fmt(earBeziers.left.p2[1])} ${fmt(earBeziers.left.p3[0])} ${fmt(earBeziers.left.p3[1])}`

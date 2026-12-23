@@ -186,12 +186,12 @@ export function transitionOnMouseLeave(
   return { ...state, suppressHoverUntilLeave: false }
 }
 
-/** 判断鼠标移出岛体后是否允许自动收起：仅未钉住且为悬停预览态时才收起。 */
+/** 判断鼠标移出岛体后是否允许自动收起：只要处于展开态且未钉住，无论悬停、点击或外部拉起均自动收起。 */
 export function shouldAutoCollapseOnLeave(
   state: IslandInteractionFsmState,
   pinned: boolean
 ): boolean {
-  return !pinned && state.openSource === 'hover'
+  return !pinned && state.openSource !== 'none'
 }
 
 /**

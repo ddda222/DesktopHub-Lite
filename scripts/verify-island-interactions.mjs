@@ -482,3 +482,57 @@ test('分流流量统计环形图、高速下载阈值展示与收起态 0px 锁
   assert.ok(chartView.includes('GlassLens'), 'TrafficChartView 维度切换应复用 GlassLens 滑移透镜')
   assert.ok(!chartView.includes('::after'), 'TrafficChartView 不应包含 CSS ::after Tooltip 气泡')
 })
+
+test('流光内照（Lumina）贴顶刘海同源 SDF、完整闭合顶边光照与命令式同步契约完整', () => {
+  const notchPathSrc = readIsland('notchPath.ts')
+  assert.ok(
+    notchPathSrc.includes('export function resolveNotchGeometry('),
+    'notchPath.ts 必须导出 resolveNotchGeometry 供 SVG 与 WebGL2 同源复用'
+  )
+  const buildFnIdx = notchPathSrc.indexOf('export function buildNotchPath(')
+  assert.ok(buildFnIdx >= 0 && notchPathSrc.indexOf('resolveNotchGeometry(params)', buildFnIdx) > buildFnIdx, 'buildNotchPath 必须复用 resolveNotchGeometry')
+
+  const innerLitSrc = readIsland('components/IslandInnerLitLayer.tsx')
+  assert.ok(innerLitSrc.includes('resolveNotchGeometry'), 'IslandInnerLitLayer 必须接入 resolveNotchGeometry')
+  assert.ok(innerLitSrc.includes('evalEarCubicUnit'), 'IslandInnerLitLayer 必须使用与 computeFluidEarBeziers 同源的贝塞尔曲线')
+  assert.ok(
+    innerLitSrc.includes('sdNotch') && innerLitSrc.includes('distNotchClosed'),
+    'IslandInnerLitLayer 贴顶刘海必须使用完整闭合 SDF（含 y=0 顶边与同源内凹耳翼）'
+  )
+  assert.ok(
+    innerLitSrc.includes('smoothNotchDepth') && innerLitSrc.includes('float eT = max(p.y - rect.y, 0.0)'),
+    'IslandInnerLitLayer 贴顶刘海平滑内距必须完整纳入顶边距离 eT'
+  )
+  assert.ok(
+    innerLitSrc.includes('notchPerimeterPoint'),
+    'IslandInnerLitLayer 贴顶刘海双彗星必须沿完整闭合轮廓循环流转'
+  )
+  assert.ok(
+    !innerLitSrc.includes('distNotchExposed') && !innerLitSrc.includes('rimScreenFade'),
+    'IslandInnerLitLayer 不得再排除 y=0 顶边发光或压暗顶部高光线'
+  )
+  assert.ok(innerLitSrc.includes('syncGeometry'), 'IslandInnerLitLayer 必须暴露 syncGeometry 命令式同步句柄')
+  assert.ok(innerLitSrc.includes('.capsule-zone-left'), 'IslandInnerLitLayer 收起态必须保护左右文字分区护城河')
+
+  const entrySrc = readIsland('IslandEntry.tsx')
+  assert.ok(entrySrc.includes('innerLitRef') && entrySrc.includes("contourMode={isNotch ? 'notch' : 'floating'}"), 'IslandEntry 必须向 IslandInnerLitLayer 传递 ref 与真实 contourMode')
+
+  const geomSrc = readIsland('composables/useIslandGeometry.ts')
+  assert.ok(geomSrc.includes('innerLitRef?.current?.syncGeometry'), 'useIslandGeometry 必须在几何同步路径中同步调用 innerLitRef')
+
+  const luminaCss = fs.readFileSync(path.join(root, 'src', 'styles', 'lumina-theme.css'), 'utf8')
+  assert.ok(luminaCss.includes('.skin-top-sheen'), 'lumina-theme.css 必须关闭多余的 skin-top-sheen 顶白光膜')
+  assert.ok(!luminaCss.includes('.island.shape-notch'), 'lumina-theme.css 不得覆写破坏 .island.shape-notch 几何规则')
+  assert.ok(luminaCss.includes('.island.expanded > .island-body-shell.acrylic-sheet'), 'lumina-theme.css 必须声明双层同心 .acrylic-sheet 玻璃片')
+
+  const configSrc = fs.readFileSync(path.join(root, 'src', 'lib', 'innerLitConfig.ts'), 'utf8')
+  assert.ok(configSrc.includes('export const INNER_LIT_SURFACES'), 'innerLitConfig.ts 必须导出 6 套表面材质预设 INNER_LIT_SURFACES')
+  assert.ok(configSrc.includes("surfaceId: 'smoked-frost'"), 'innerLitConfig.ts 默认材质必须为 smoked-frost 烟熏磨砂')
+  assert.ok(configSrc.includes("paletteId: 'aurora'"), 'innerLitConfig.ts 默认配色必须为 aurora')
+
+  assert.ok(innerLitSrc.includes('uBaseAlpha') && innerLitSrc.includes('uBaseTop') && innerLitSrc.includes('uBaseBot'), 'IslandInnerLitLayer 必须接入材质基底 uniforms')
+  assert.ok(innerLitSrc.includes('cellSz = 3.8'), 'IslandInnerLitLayer 暗色 Bayer 像素必须对齐 3.8px')
+  assert.ok(entrySrc.includes('island-body-shell acrylic-sheet'), 'IslandEntry 展开内容容器必须包含 acrylic-sheet 语义类名')
+  const toolbarSrc = readIsland('components/IslandToolbar.tsx')
+  assert.ok(toolbarSrc.includes('data-keep'), 'IslandToolbar 顶栏导航必须标记 data-keep 纳入 Text Guard 保护')
+})

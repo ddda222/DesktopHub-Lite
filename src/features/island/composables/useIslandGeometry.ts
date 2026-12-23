@@ -22,6 +22,7 @@ import type { IslandShape } from '@/lib/islandShapes'
 import type { IslandNavLayout } from '@/lib/islandNavLayouts'
 import type { MotionMode } from '@/lib/motions'
 import type { GsapTransitionSpec, MotionPreset } from '@/lib/motionPresets'
+import { createAppleSpring, retuneAppleSpring, stepAppleSpring, type AppleSpring } from '@/lib/appleSpring'
 import { useHubStore } from '@/store'
 import { clampDodgedRegionX, computeDodgeReturnEnvelope, type LogicalRect } from '../cursorDodge'
 import {
@@ -30,7 +31,8 @@ import {
   shouldBypassShellMotion,
   type MotionEnvelope
 } from '../motionEnvelope'
-import type { IslandVariant } from '../motion/LiquidSkin'
+import type { IslandInnerLitLayerHandle } from '../components/IslandInnerLitLayer'
+import type { IslandVariant, LiquidSkinHandle } from '../motion/LiquidSkin'
 import type { NotchAnchor } from '../notchPath'
 import type { CapsuleStatusView } from './useCapsuleTelemetry'
 import { CLEAR_RESTING_LAYER_PROPS } from './useIslandLayout'
@@ -62,6 +64,10 @@ export interface UseIslandGeometryOptions {
   elementRef: RefObject<HTMLElement | null>
   /** 主外壳面板元素。 */
   panelRef: RefObject<HTMLElement | null>
+  /** 刘海 SVG 外壳命令式句柄（用于在物理弹簧每帧直接同步 SVG 路径，避免触发 React 重渲染）。 */
+  liquidSkinRef?: RefObject<LiquidSkinHandle | null>
+  /** 流光内照 WebGL2 层命令式句柄（用于在物理弹簧每帧同步画布尺寸与刘海 SDF 参数）。 */
+  innerLitRef?: RefObject<IslandInnerLitLayerHandle | null>
   /** 顶壳容器元素（split 母舰顶栏）。 */
   topShellElRef: RefObject<HTMLElement | null>
   /** 底卡容器元素（split 悬浮卡片）。 */
@@ -262,6 +268,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     pendingMailClose: false,
     pendingOrcaActivityClose: false,
     shellTween: null as gsap.core.Tween | gsap.core.Timeline | null,
+    shellSpringW: createAppleSpring(options.topShellWidth, 0.34, 0.11) as AppleSpring,
+    shellSpringH: createAppleSpring(options.visibleHeight, 0.4, 0.14) as AppleSpring,
+    shellSpringR: createAppleSpring(options.isNotch ? 0 : options.cornerRadius, 0.36, 0.05) as AppleSpring,
+    shellSpringRaf: 0,
+    shellSpringLastTs: 0,
+    shellSpringActive: false,
     pendingShellPlayRaf: 0,
     capsuleTween: null as gsap.core.Tween | null,
     chromeTween: null as gsap.core.Tween | null,
@@ -319,6 +331,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   const killShellTween = useCallback((): void => {
     const rt = rtRef.current
     cancelPendingShellPlay()
+    if (rt.shellSpringRaf) {
+      cancelAnimationFrame(rt.shellSpringRaf)
+      rt.shellSpringRaf = 0
+    }
+    rt.shellSpringActive = false
+    rt.shellSpringLastTs = 0
     rt.shellTween?.kill()
     rt.shellTween = null
   }, [cancelPendingShellPlay])
@@ -455,6 +473,20 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         height: `${o.visibleHeight}px`,
         borderRadius: o.isNotch ? '0px' : `${o.cornerRadius}px`
       })
+      rt.shellSpringW.x = o.topShellWidth
+      rt.shellSpringW.target = o.topShellWidth
+      rt.shellSpringW.v = 0
+      rt.shellSpringH.x = o.visibleHeight
+      rt.shellSpringH.target = o.visibleHeight
+      rt.shellSpringH.v = 0
+      const r = o.isNotch ? 0 : o.cornerRadius
+      rt.shellSpringR.x = r
+      rt.shellSpringR.target = r
+      rt.shellSpringR.v = 0
+      if (o.isNotch) {
+        o.liquidSkinRef?.current?.syncGeometry(o.topShellWidth, o.visibleHeight)
+      }
+      o.innerLitRef?.current?.syncGeometry(o.topShellWidth, o.visibleHeight)
     }
   }, [])
 
@@ -889,8 +921,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       syncRestingVisibilityForCurrentState()
       return
     }
-    killShellTween()
-
     const bypassMotion =
       (!expandToggled && !o.tucked && Boolean(o.isContextMenuOpen?.())) ||
       shouldBypassShellMotion({
@@ -904,9 +934,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
     const el = o.panelRef.current
     if (!el) return
-    const targetW = `${o.topShellWidth}px`
-    const targetH = `${o.visibleHeight}px`
-    const targetRadius = o.isNotch ? '0px' : `${o.cornerRadius}px`
+    const targetWNum = o.topShellWidth
+    const targetHNum = o.visibleHeight
+    const targetRNum = o.isNotch ? 0 : o.cornerRadius
+    const targetW = `${targetWNum}px`
+    const targetH = `${targetHNum}px`
+    const targetRadius = `${targetRNum}px`
     const clearPanelTransform = () => {
       if (
         !rt.dismissSession &&
@@ -916,124 +949,139 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         clearRestingLayerProps(el)
       }
     }
-    if (bypassMotion) {
+    if (bypassMotion || typeof requestAnimationFrame !== 'function') {
+      killShellTween()
       o.setDirectJumpActive(false)
       clearPanelTransform()
       gsap.set(el, { width: targetW, height: targetH, borderRadius: targetRadius })
+      rt.shellSpringW.x = targetWNum
+      rt.shellSpringW.target = targetWNum
+      rt.shellSpringW.v = 0
+      rt.shellSpringH.x = targetHNum
+      rt.shellSpringH.target = targetHNum
+      rt.shellSpringH.v = 0
+      rt.shellSpringR.x = targetRNum
+      rt.shellSpringR.target = targetRNum
+      rt.shellSpringR.v = 0
+      if (o.isNotch) {
+        o.liquidSkinRef?.current?.syncGeometry(targetWNum, targetHNum)
+      }
+      o.innerLitRef?.current?.syncGeometry(targetWNum, targetHNum)
       syncRestingVisibilityForCurrentState()
       onShellAnimationComplete()
       queueGeometry()
       return
     }
 
-    const lockStartShellEnvelope = () => {
+    // 仅清理旧 GSAP 补间；若双轴物理弹簧已在飞行中则保留瞬时速度，实现 100% 丝滑打断衔接
+    cancelPendingShellPlay()
+    rt.shellTween?.kill()
+    rt.shellTween = null
+
+    if (!rt.shellSpringActive) {
       const fromRect = el.getBoundingClientRect()
-      const startW = el.style.width || (fromRect.width > 0 ? `${Math.round(fromRect.width)}px` : targetW)
-      const startH = el.style.height || (fromRect.height > 0 ? `${Math.round(fromRect.height)}px` : targetH)
-      gsap.set(el, { width: startW, height: startH })
+      const parsedW = Number.parseFloat(el.style.width)
+      const parsedH = Number.parseFloat(el.style.height)
+      const parsedR = Number.parseFloat(el.style.borderRadius)
+      const startW = Number.isFinite(parsedW) && parsedW > 0 ? parsedW : fromRect.width > 0 ? fromRect.width : targetWNum
+      const startH = Number.isFinite(parsedH) && parsedH > 0 ? parsedH : fromRect.height > 0 ? fromRect.height : targetHNum
+      const startR = o.isNotch ? 0 : Number.isFinite(parsedR) ? parsedR : targetRNum
+      rt.shellSpringW.x = startW
+      rt.shellSpringW.v = 0
+      rt.shellSpringH.x = startH
+      rt.shellSpringH.v = 0
+      rt.shellSpringR.x = startR
+      rt.shellSpringR.v = 0
+      el.style.width = `${startW}px`
+      el.style.height = `${startH}px`
+      el.style.borderRadius = `${startR}px`
     }
 
-    if (o.isNotch && !o.pageSwitching && !rt.pageMorphActive) {
-      if (o.expanded) {
-        if (expandToggled) lockStartShellEnvelope()
-        const tl = gsap.timeline({
-          paused: expandToggled,
-          onComplete: () => {
-            rt.shellTween = null
-            optRef.current.setDirectJumpActive(false)
-            clearPanelTransform()
-            onShellAnimationComplete()
-          }
-        })
-        const directSpec = o.isDirectJumpActive()
-          ? resolveThreeStageSpring(o.motionMode, 'direct-jump', o.motionReduced)
-          : null
-        const expandEase = 'power3.out'
-        const expandDur = directSpec
-          ? Math.max(0.18, directSpec.duration * 0.8)
-          : Math.max(0.2, Math.min(0.28, (o.expandMs / 1000) * 0.75))
-        tl.to(
-          el,
-          {
-            width: targetW,
-            height: targetH,
-            borderRadius: '0px',
-            y: 0,
-            scaleY: 1,
-            duration: expandDur,
-            ease: expandEase
-          },
-          0
-        )
-        rt.shellTween = tl
-        if (expandToggled) scheduleShellTweenPlay(tl)
+    if (o.expanded && expandToggled) {
+      // 展开：水平略快于垂直的液态双轴微弹弹簧（WWDC 2023 fluid spring）
+      const directJump = o.isDirectJumpActive()
+      retuneAppleSpring(rt.shellSpringW, directJump ? 0.3 : 0.34, directJump ? 0.1 : 0.11)
+      retuneAppleSpring(rt.shellSpringH, directJump ? 0.35 : 0.4, directJump ? 0.12 : 0.14)
+      retuneAppleSpring(rt.shellSpringR, 0.36, 0.05)
+    } else if (!o.expanded && expandToggled) {
+      // 收起：近临界阻尼干净利落归位，垂直略快于水平
+      retuneAppleSpring(rt.shellSpringH, 0.27, 0.02)
+      retuneAppleSpring(rt.shellSpringW, 0.31, 0.03)
+      retuneAppleSpring(rt.shellSpringR, 0.28, 0)
+    } else {
+      // 展开态内切页高度形变或胶囊脉冲变宽：灵巧微弹
+      retuneAppleSpring(rt.shellSpringW, 0.28, 0.08)
+      retuneAppleSpring(rt.shellSpringH, 0.32, 0.1)
+      retuneAppleSpring(rt.shellSpringR, 0.28, 0.04)
+    }
+
+    rt.shellSpringW.target = targetWNum
+    rt.shellSpringH.target = targetHNum
+    rt.shellSpringR.target = targetRNum
+
+    if (Math.abs(rt.dismissProxy.y) <= 0.05 && Math.abs(rt.dismissProxy.scaleY - 1) <= 0.001) {
+      gsap.set(el, { y: 0, scaleY: 1 })
+    }
+
+    if (rt.shellSpringActive) return
+
+    rt.shellSpringActive = true
+    rt.shellSpringLastTs = 0
+
+    const stepShellSpring = (ts: number): void => {
+      if (rt.disposed || !rt.shellSpringActive) {
+        rt.shellSpringRaf = 0
+        return
+      }
+      const cur = optRef.current
+      const panelEl = cur.panelRef.current
+      if (!panelEl) {
+        rt.shellSpringActive = false
+        rt.shellSpringRaf = 0
+        return
+      }
+      const dt = rt.shellSpringLastTs ? Math.min(0.05, Math.max(0.001, (ts - rt.shellSpringLastTs) / 1000)) : 1 / 60
+      rt.shellSpringLastTs = ts
+
+      const wMoving = stepAppleSpring(rt.shellSpringW, dt, { positionEpsilon: 0.12, velocityEpsilon: 0.35 })
+      const hMoving = stepAppleSpring(rt.shellSpringH, dt, { positionEpsilon: 0.12, velocityEpsilon: 0.35 })
+      const rMoving = cur.isNotch
+        ? false
+        : stepAppleSpring(rt.shellSpringR, dt, { positionEpsilon: 0.08, velocityEpsilon: 0.25 })
+
+      const w = Math.max(1, rt.shellSpringW.x)
+      const h = Math.max(1, rt.shellSpringH.x)
+      panelEl.style.width = `${w.toFixed(2)}px`
+      panelEl.style.height = `${h.toFixed(2)}px`
+      if (cur.isNotch) {
+        panelEl.style.borderRadius = '0px'
+        cur.liquidSkinRef?.current?.syncGeometry(w, h)
       } else {
-        lockStartShellEnvelope()
-        const hDur = Math.max(0.2, Math.min(0.26, (o.collapseMs / 1000) * 1.0))
-        const wDur = Math.max(0.21, Math.min(0.27, (o.collapseMs / 1000) * 1.05))
-        const tl = gsap.timeline({
-          paused: true,
-          onComplete: () => {
-            rt.shellTween = null
-            optRef.current.setDirectJumpActive(false)
-            clearPanelTransform()
-            onShellAnimationComplete()
-          }
-        })
-        tl.to(el, { height: targetH, y: 0, scaleY: 1, duration: hDur, ease: 'power2.inOut' }, 0).to(
-          el,
-          { width: targetW, borderRadius: '0px', duration: wDur, ease: 'power2.inOut' },
-          0.03
-        )
-        rt.shellTween = tl
-        scheduleShellTweenPlay(tl)
+        panelEl.style.borderRadius = `${Math.max(0, rt.shellSpringR.x).toFixed(2)}px`
       }
-      return
+      cur.innerLitRef?.current?.syncGeometry(w, h)
+
+      if (wMoving || hMoving || rMoving) {
+        rt.shellSpringRaf = requestAnimationFrame(stepShellSpring)
+        return
+      }
+
+      rt.shellSpringActive = false
+      rt.shellSpringRaf = 0
+      rt.shellSpringLastTs = 0
+      panelEl.style.width = `${rt.shellSpringW.target}px`
+      panelEl.style.height = `${rt.shellSpringH.target}px`
+      panelEl.style.borderRadius = cur.isNotch ? '0px' : `${rt.shellSpringR.target}px`
+      if (cur.isNotch) {
+        cur.liquidSkinRef?.current?.syncGeometry(rt.shellSpringW.target, rt.shellSpringH.target)
+      }
+      cur.innerLitRef?.current?.syncGeometry(rt.shellSpringW.target, rt.shellSpringH.target)
+      cur.setDirectJumpActive(false)
+      clearPanelTransform()
+      onShellAnimationComplete()
     }
 
-    const stage = o.expanded
-      ? o.isDirectJumpActive()
-        ? 'direct-jump'
-        : 'expand'
-      : o.activePulseBanner
-        ? 'pulse'
-        : 'collapse'
-    const threeStageSpec = resolveThreeStageSpring(o.motionMode, stage, o.motionReduced)
-    const pageMorphing = rt.pageMorphActive && o.expanded && !expandToggled
-    const smoothFloatingCollapse = !o.expanded && !o.activePulseBanner && expandToggled && !o.motionReduced
-    const smoothFloatingExpand = o.expanded && expandToggled && !o.motionReduced
-    const spec = pageMorphing
-      ? pageMorphSpec(el.getBoundingClientRect().height, o.visibleHeight)
-      : o.pageSwitching && o.expanded
-        ? o.shellTransition
-        : smoothFloatingCollapse
-          ? { duration: Math.max(0.2, threeStageSpec.duration), ease: 'power2.inOut' }
-          : smoothFloatingExpand
-            ? { duration: Math.max(0.2, Math.min(0.28, threeStageSpec.duration)), ease: 'power3.out' }
-            : { duration: threeStageSpec.duration, ease: threeStageSpec.ease }
-    if (smoothFloatingCollapse || smoothFloatingExpand) {
-      lockStartShellEnvelope()
-    }
-    const nextTween = gsap.to(el, {
-      width: targetW,
-      height: targetH,
-      borderRadius: targetRadius,
-      y: 0,
-      scaleY: 1,
-      paused: smoothFloatingCollapse || smoothFloatingExpand,
-      duration: Math.max(0.001, spec.duration),
-      ease: spec.ease,
-      onComplete: () => {
-        rt.shellTween = null
-        optRef.current.setDirectJumpActive(false)
-        clearPanelTransform()
-        onShellAnimationComplete()
-      }
-    })
-    rt.shellTween = nextTween
-    if (smoothFloatingCollapse || smoothFloatingExpand) {
-      scheduleShellTweenPlay(nextTween)
-    }
+    rt.shellSpringRaf = requestAnimationFrame(stepShellSpring)
   }, [
     applyShellImmediate,
     cancelPageMorph,
@@ -1411,8 +1459,11 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   // Floating corner radius sync when resting
   useEffect(() => {
     const o = optRef.current
-    if (!rtRef.current.shellTween && o.panelRef.current && o.isFloating) {
+    if (!rtRef.current.shellTween && !rtRef.current.shellSpringActive && o.panelRef.current && o.isFloating) {
       gsap.set(o.panelRef.current, { borderRadius: `${options.cornerRadius}px` })
+      rtRef.current.shellSpringR.x = options.cornerRadius
+      rtRef.current.shellSpringR.target = options.cornerRadius
+      rtRef.current.shellSpringR.v = 0
     }
   }, [options.cornerRadius])
 
@@ -1510,23 +1561,35 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         )
       }
       if (co) {
-        const revealVars: gsap.TweenVars = {
-          opacity: 1,
-          y: 0,
-          scaleX: 1,
-          scaleY: 1,
-          duration: Math.max(0.001, spec.duration),
-          delay: spec.delay ?? 0,
-          ease: 'power3.out',
-          clearProps: CLEAR_RESTING_LAYER_PROPS
-        }
-        tl.to(co, revealVars, 0)
+        tl.fromTo(
+          co,
+          {
+            opacity: 0,
+            y: 7,
+            scaleX: 0.975,
+            scaleY: 0.975,
+            filter: 'blur(3.5px)'
+          },
+          {
+            opacity: 1,
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
+            filter: 'blur(0px)',
+            duration: Math.max(0.18, spec.duration),
+            delay: Math.max(0.045, spec.delay ?? 0),
+            ease: 'power3.out',
+            clearProps: CLEAR_RESTING_LAYER_PROPS
+          },
+          0
+        )
       }
       rt.contentTween = tl as unknown as gsap.core.Tween
       return
     }
 
-    const hideDur = Math.max(0.12, Math.min(0.16, (o.collapseMs / 1000) * 0.65))
+    // 收起态极速退场（85ms），避免外壳收缩裁切到未消失的内部控件
+    const hideDur = 0.085
     if (ch) {
       rt.chromeTween = gsap.to(ch, {
         opacity: 0,
@@ -1534,23 +1597,23 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         scaleX: 0.99,
         scaleY: 0.99,
         duration: hideDur,
-        ease: 'power2.in',
+        ease: 'power2.out',
         onComplete: () => {
           rt.chromeTween = null
         }
       })
     }
     if (railEl) {
-      gsap.to(railEl, { opacity: 0, duration: hideDur, ease: 'power2.in' })
+      gsap.to(railEl, { opacity: 0, duration: hideDur, ease: 'power2.out' })
     }
     if (co) {
       const hideVars: gsap.TweenVars = {
         opacity: 0,
-        y: -8,
-        scaleX: 0.97,
-        scaleY: 0.97,
+        y: -6,
+        scaleX: 0.975,
+        scaleY: 0.975,
         duration: hideDur,
-        ease: 'power2.in',
+        ease: 'power2.out',
         onComplete: () => {
           rt.contentTween = null
         }
@@ -1610,7 +1673,14 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     const nav = o.modeNavRef.current
     if (prevState && nav && !o.motionReduced) {
       const next = nav.querySelector<HTMLElement>('.mode-selection')
-      if (next) rt.navFlipTween = animateFlipFromState(prevState, next, o.pillTransition, { absolute: true })
+      if (next) {
+        rt.navFlipTween = animateFlipFromState(
+          prevState,
+          next,
+          { duration: Math.max(0.24, o.pillTransition.duration), ease: 'back.out(1.24)' },
+          { absolute: true }
+        )
+      }
     }
     return () => {
       const cur = optRef.current

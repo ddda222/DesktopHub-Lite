@@ -619,7 +619,8 @@ test('islandInteractionFsm & dismissGesture: 三层展开优先级与宽限升�
   const locked = decideCapsuleActivate(hovered, { expanded: true, nowMs: 280 })
   assert.equal(locked.action, 'promote-lock')
   assert.equal(locked.focusWindow, true)
-  assert.equal(shouldAutoCollapseOnLeave(locked.nextState, false), false)
+  assert.equal(shouldAutoCollapseOnLeave(locked.nextState, false), true)
+  assert.equal(shouldAutoCollapseOnLeave(locked.nextState, true), false)
   assert.equal(
     shouldAutoCollapseOnWindowBlur({
       expanded: true,

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 import './motion.css'
@@ -12,6 +12,11 @@ export type IslandVariant =
   | 'neon'
 
 export type BreathState = 'idle' | 'expanding' | 'working' | 'question'
+
+export interface LiquidSkinHandle {
+  /** 动画帧内零 React 重渲染直接更新 SVG viewBox 与刘海单路径 d 属性。 */
+  syncGeometry: (width: number, height: number) => void
+}
 
 export interface LiquidSkinProps {
   width: number
@@ -44,26 +49,33 @@ function isMotionReduced(reducedProp: boolean): boolean {
 /**
  * 灵动岛外壳 SVG 皮肤：
  * - floating 形态在运动期间交由 CSS 圆角图层承担，零重绘开销；
- * - notch 贴顶形态逐帧绘制单路径平滑肩部融合曲线（无接缝、顶边无描边、无亮白横线扫光）；
+ * - notch 贴顶形态在运动期间通过 syncGeometry 命令式直写 SVG DOM，零 React 重渲染；
  * - 仅在 working/question 态按需渲染柔和边缘呼吸提示。
  */
-export function LiquidSkin({
-  width,
-  height,
-  shape,
-  variant = 'standard',
-  moving = false,
-  contourMode = 'floating',
-  anchor = 'center',
-  radius,
-  earTension,
-  breathState = 'idle',
-  reduced = false
-}: LiquidSkinProps) {
+export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function LiquidSkin(
+  {
+    width,
+    height,
+    shape,
+    variant = 'standard',
+    moving = false,
+    contourMode = 'floating',
+    anchor = 'center',
+    radius,
+    earTension,
+    breathState = 'idle',
+    reduced = false
+  },
+  ref
+) {
   const isNotchContour = contourMode === 'notch'
   const suspendDuringMotion = !isNotchContour && moving
 
   const svgRef = useRef<SVGSVGElement | null>(null)
+  const fillPathRef = useRef<SVGPathElement | null>(null)
+  const sheenPathRef = useRef<SVGPathElement | null>(null)
+  const strokePathRef = useRef<SVGPathElement | null>(null)
+  const facePathRef = useRef<SVGPathElement | null>(null)
   const breathRimRef = useRef<SVGPathElement | null>(null)
   const notchGlowId = `notch-glow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
@@ -73,22 +85,73 @@ export function LiquidSkin({
   }))
 
   const hasObservedRef = useRef(false)
+  const imperativeActiveRef = useRef(false)
   const unmountedRef = useRef(false)
   const breathTweenRef = useRef<gsap.core.Tween | null>(null)
   const stateRef = useRef({
     moving,
     suspendDuringMotion,
+    isNotchContour,
     shape,
+    anchor,
+    radius,
+    earTension,
     breathState,
     reduced
   })
   stateRef.current = {
     moving,
     suspendDuringMotion,
+    isNotchContour,
     shape,
+    anchor,
+    radius,
+    earTension,
     breathState,
     reduced
   }
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      syncGeometry(nextW: number, nextH: number) {
+        const svg = svgRef.current
+        const cur = stateRef.current
+        if (!svg || !cur.isNotchContour || nextW <= 0 || nextH <= 0) return
+        imperativeActiveRef.current = true
+        const w = Math.max(4, nextW)
+        const h = Math.max(4, nextH)
+        const expanded = cur.shape === 'expanded'
+        const line = cur.shape === 'line'
+        const expandRatio = Math.max(0, Math.min(1, (h - 34) / 86))
+        const autoEarTension = resolveAutoEarTension({
+          line,
+          expanded,
+          moving: true,
+          expandRatio
+        })
+        const resolvedEarTension =
+          typeof cur.earTension === 'number' && Number.isFinite(cur.earTension)
+            ? cur.earTension
+            : autoEarTension
+        const notch = buildNotchPath({
+          width: w,
+          height: h,
+          variant: 'standard',
+          anchor: cur.anchor,
+          expandRatio,
+          line,
+          earTension: resolvedEarTension
+        })
+        svg.setAttribute('viewBox', `0 0 ${w.toFixed(2)} ${h.toFixed(2)}`)
+        fillPathRef.current?.setAttribute('d', notch.fillPath)
+        sheenPathRef.current?.setAttribute('d', notch.fillPath)
+        strokePathRef.current?.setAttribute('d', notch.strokePath)
+        breathRimRef.current?.setAttribute('d', notch.strokePath)
+      }
+    }),
+    []
+  )
 
   const killBreathAnimation = () => {
     breathTweenRef.current?.kill()
@@ -118,7 +181,6 @@ export function LiquidSkin({
     )
   }
 
-  // Fallback before ResizeObserver fires
   useEffect(() => {
     if (!hasObservedRef.current && width > 0 && height > 0) {
       setDrawnSize({ width, height })
@@ -127,15 +189,18 @@ export function LiquidSkin({
 
   // Resync exact DOM size when motion stops
   useEffect(() => {
-    if (!moving && svgRef.current) {
-      const box = svgRef.current.getBoundingClientRect()
-      if (box.width > 0 && box.height > 0) {
-        setDrawnSize({ width: box.width, height: box.height })
+    if (!moving) {
+      imperativeActiveRef.current = false
+      if (svgRef.current) {
+        const box = svgRef.current.getBoundingClientRect()
+        if (box.width > 0 && box.height > 0) {
+          setDrawnSize({ width: box.width, height: box.height })
+        }
       }
     }
   }, [moving])
 
-  // ResizeObserver for zero-lag single-path deformation
+  // ResizeObserver for resting-state geometry sync (bypassed during imperative spring motion)
   useEffect(() => {
     unmountedRef.current = false
     const svgEl = svgRef.current
@@ -148,7 +213,7 @@ export function LiquidSkin({
     const resize = new ResizeObserver(([entry]) => {
       if (!entry) return
       hasObservedRef.current = true
-      if (stateRef.current.suspendDuringMotion) return
+      if (stateRef.current.suspendDuringMotion || imperativeActiveRef.current) return
       const nextW = entry.contentRect.width
       const nextH = entry.contentRect.height
       if (nextW <= 0 || nextH <= 0) return
@@ -168,7 +233,6 @@ export function LiquidSkin({
     }
   }, [])
 
-  // Drive breath rim animation only for working / question states (removed white expanding edge sweep)
   useEffect(() => {
     if (reduced || isMotionReduced(reduced) || shape === 'line') {
       killBreathAnimation()
@@ -261,16 +325,17 @@ export function LiquidSkin({
               <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
             </radialGradient>
           </defs>
-          <path className="skin-fill" d={contours.fillPath} />
+          <path ref={fillPathRef} className="skin-fill" d={contours.fillPath} />
           <path
+            ref={sheenPathRef}
             className="skin-top-sheen"
             d={contours.fillPath}
             fill={`url(#${notchGlowId})`}
           />
-          <path className="skin-stroke" d={contours.strokePath} />
+          <path ref={strokePathRef} className="skin-stroke" d={contours.strokePath} />
         </>
       ) : (
-        <path className="skin" d={contours.facePath} />
+        <path ref={facePathRef} className="skin" d={contours.facePath} />
       )}
 
       {showBreathRim && breathRimPath && (
@@ -288,6 +353,6 @@ export function LiquidSkin({
       )}
     </svg>
   )
-}
+})
 
 export default LiquidSkin

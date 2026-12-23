@@ -41,6 +41,16 @@ export function createAppleSpring(initial: number, duration = 0.44, bounce = 0.1
   }
 }
 
+/** 在不丢失当前位置与速度的前提下动态调整弹簧刚度与阻尼（用于展开/收起/按压切换）。 */
+export function retuneAppleSpring(spring: AppleSpring, duration = 0.44, bounce = 0.18): void {
+  const safeDuration = Number.isFinite(duration) && duration > 0.04 ? duration : 0.44
+  const safeBounce = Number.isFinite(bounce) ? Math.max(-0.5, Math.min(0.85, bounce)) : 0.18
+  const omega = (2 * Math.PI) / safeDuration
+  const zeta = Math.max(0.15, 1 - safeBounce)
+  spring.k = omega * omega
+  spring.d = 2 * zeta * omega
+}
+
 /** 更新弹簧目标值；`immediate=true`（如减弱动效态）时立刻贴合目标并清零速度。 */
 export function setAppleSpringTarget(spring: AppleSpring, target: number, immediate = false): void {
   const safeTarget = Number.isFinite(target) ? target : spring.target

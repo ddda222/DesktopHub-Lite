@@ -16,6 +16,7 @@ import type { ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { readUiState, resolveWindowLabel, windowLabel } from '@/lib/desktop/desktop'
 import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { initInnerLitConfigSync } from '@/lib/innerLitConfig'
 import { normalizeThemeMode } from '@/lib/themes'
 
 type ShellKind =
@@ -149,6 +150,7 @@ async function mountApp(): Promise<void> {
     styleLoader,
   ])
   initThemeCustomVarsSync()
+  initInnerLitConfigSync()
 
   if (target.bootstrapMode === 'full') {
     void import('@/store').then(({ bootstrap }) => bootstrap())

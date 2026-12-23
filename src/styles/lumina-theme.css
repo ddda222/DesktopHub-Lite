@@ -1,0 +1,605 @@
+/*
+ * DesktopHub Lite — 流光内照（Lumina）第三主题样式令牌
+ * - 1:1 对齐 inner_lit_card_webgl2_shader.html 参考原型：默认烟熏磨砂（smoked-frost）+ Aurora 蓝紫配色；
+ * - 展开态采用「外层 WebGL2 发光壳（8px 内距）+ 内嵌同心烟熏磨砂玻璃片（.acrylic-sheet）」双层结构；
+ * - 内部控件统一为中性陶瓷白主选中态、深烟熏凹槽分段器/搜索框、光学磨砂次按钮与轻透蚀刻列表行；
+ * - 设置窗口整窗底层承载 WebGL2 画布，内部卡片作用域限定为 .settings-ui .content .lg-glass-card。
+ */
+
+:root[data-theme='lumina'] {
+  color-scheme: dark;
+
+  --page-bg: #08080d;
+  --stage-1: #0e0e16;
+  --stage-2: #08080d;
+
+  --surface: #131420;
+  --surface-2: #1c1d2b;
+  --surface-3: #252638;
+  --well-bg: rgba(8, 8, 14, 0.34);
+  --well-border: rgba(255, 255, 255, 0.07);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --tile-rest-bg: rgba(255, 255, 255, 0.03);
+  --tile-surface: rgba(255, 255, 255, 0.105);
+
+  --text: #f4f4f8;
+  --text-2: rgba(235, 235, 245, 0.7);
+  --text-3: rgba(235, 235, 245, 0.48);
+
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+
+  --hover: rgba(255, 255, 255, 0.08);
+  --active: rgba(255, 255, 255, 0.14);
+  --fill-1: rgba(255, 255, 255, 0.05);
+  --fill-2: rgba(255, 255, 255, 0.085);
+  --fill-3: rgba(255, 255, 255, 0.13);
+
+  /* 中性陶瓷白主强调：兼容全部 6 套流光配色 */
+  --accent: #f4f4f8;
+  --accent-hover: #ffffff;
+  --accent-ink: #f4f4f8;
+  --accent-weak: rgba(255, 255, 255, 0.14);
+  --accent-ring: rgba(255, 255, 255, 0.22);
+  --accent-text: #11111a;
+
+  --pop-bg: rgba(24, 25, 38, 0.84);
+  --pop-border: rgba(255, 255, 255, 0.13);
+  --pop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 24px 60px rgba(0, 0, 0, 0.42);
+  --capsule-track: rgba(255, 255, 255, 0.12);
+  --capsule-chip-bg: rgba(255, 255, 255, 0.055);
+  --glass-focus-ring: 0 0 0 1px rgba(255, 255, 255, 0.22);
+
+  --lumina-btn-glass-bg: rgba(255, 255, 255, 0.055);
+  --lumina-btn-glass-hover: rgba(255, 255, 255, 0.105);
+  --lumina-btn-glass-border: rgba(255, 255, 255, 0.11);
+  --lumina-btn-glass-top-rim: rgba(255, 255, 255, 0.22);
+  --lumina-btn-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --lumina-btn-sheen: rgba(255, 255, 255, 0.18);
+  --lumina-btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 8px rgba(0, 0, 0, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.2);
+
+  --glass-surface-bg: rgba(28, 29, 44, 0.56);
+  --glass-surface-border: rgba(255, 255, 255, 0.11);
+  --glass-surface-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --glass-chip-bg: var(--lumina-btn-glass-bg);
+  --glass-chip-border: var(--lumina-btn-glass-border);
+  --glass-chip-hover-bg: var(--lumina-btn-glass-hover);
+  --glass-chip-hover-shadow: var(--lumina-btn-glass-shadow);
+  --glass-selected-bg: var(--lumina-btn-glass-hover);
+  --glass-selected-border: var(--lumina-btn-glass-border);
+  --glass-selected-shadow: var(--lumina-btn-glass-shadow);
+  --glass-outer-bg: rgba(22, 23, 35, 0.72);
+  --glass-outer-border: rgba(255, 255, 255, 0.13);
+  --glass-outer-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 24px 60px rgba(0, 0, 0, 0.42);
+
+  --lumina-shell-border: rgba(255, 255, 255, 0.13);
+  --lumina-shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 24px 60px rgba(0, 0, 0, 0.42);
+  --lumina-shell-blur: blur(28px) saturate(170%);
+  --lumina-outer-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+  --lumina-sheet-radius: 18px;
+  --lumina-sidebar-bg: rgba(19, 20, 32, 0.48);
+  --lumina-head-bg: rgba(22, 23, 36, 0.34);
+  --lumina-card-bg: rgba(28, 29, 44, 0.56);
+  --lumina-card-border: rgba(255, 255, 255, 0.11);
+  --lumina-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.24);
+  --lumina-popup-bg: linear-gradient(165deg, rgba(28, 29, 44, 0.84) 0%, rgba(19, 20, 32, 0.88) 100%);
+  --lumina-acrylic-bg: rgba(28, 29, 44, 0.46);
+  --lumina-acrylic-border: rgba(255, 255, 255, 0.13);
+  --lumina-row-bg: rgba(255, 255, 255, 0.03);
+  --lumina-row-border: rgba(255, 255, 255, 0.045);
+  --lumina-row-hover-bg: var(--lumina-btn-glass-hover);
+  --lumina-row-hover-border: var(--lumina-btn-glass-border);
+  --lumina-field-bg: rgba(255, 255, 255, 0.055);
+  --lumina-slider-track: rgba(255, 255, 255, 0.12);
+  --lumina-slider-thumb: #ffffff;
+}
+
+:root[data-theme='lumina'][data-lumina-tone='light'] {
+  color-scheme: light;
+
+  --page-bg: #ececf0;
+  --stage-1: #e4e4ea;
+  --stage-2: #ececf0;
+
+  --surface: #ececf0;
+  --surface-2: #ffffff;
+  --surface-3: #f3f3f7;
+  --well-bg: rgba(20, 20, 40, 0.05);
+  --well-border: transparent;
+  --well-shadow: inset 0 1px 2px rgba(20, 20, 40, 0.05);
+  --card-shadow: 0 3px 10px rgba(20, 20, 40, 0.05);
+  --tile-rest-bg: rgba(20, 20, 40, 0.032);
+  --tile-surface: rgba(255, 255, 255, 0.82);
+
+  --text: #141422;
+  --text-2: rgba(20, 20, 40, 0.64);
+  --text-3: rgba(20, 20, 40, 0.44);
+
+  --line: rgba(20, 20, 40, 0.07);
+  --line-strong: rgba(20, 20, 40, 0.14);
+
+  --hover: rgba(20, 20, 40, 0.055);
+  --active: rgba(20, 20, 40, 0.1);
+  --fill-1: rgba(20, 20, 40, 0.045);
+  --fill-2: rgba(20, 20, 40, 0.075);
+  --fill-3: rgba(20, 20, 40, 0.11);
+
+  --accent: #161626;
+  --accent-hover: #26263c;
+  --accent-ink: #161626;
+  --accent-weak: rgba(20, 20, 40, 0.09);
+  --accent-ring: rgba(20, 20, 40, 0.2);
+  --accent-text: #ffffff;
+
+  --pop-bg: rgba(255, 255, 255, 0.86);
+  --pop-border: rgba(20, 20, 40, 0.08);
+  --pop-shadow: 0 20px 48px rgba(20, 26, 48, 0.14);
+  --capsule-track: rgba(20, 20, 40, 0.11);
+  --capsule-chip-bg: rgba(255, 255, 255, 0.56);
+  --glass-focus-ring: 0 0 0 1px rgba(20, 20, 40, 0.18);
+
+  --lumina-btn-glass-bg: rgba(255, 255, 255, 0.56);
+  --lumina-btn-glass-hover: rgba(255, 255, 255, 0.82);
+  --lumina-btn-glass-border: rgba(20, 20, 40, 0.06);
+  --lumina-btn-glass-top-rim: rgba(255, 255, 255, 0.92);
+  --lumina-btn-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 1px 3px rgba(20, 20, 40, 0.06);
+  --lumina-btn-sheen: rgba(255, 255, 255, 0.72);
+  --lumina-btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 8px rgba(20, 20, 40, 0.18);
+
+  --glass-surface-bg: rgba(255, 255, 255, 0.74);
+  --glass-surface-border: rgba(20, 20, 40, 0.07);
+  --glass-surface-shadow: 0 2px 8px rgba(20, 20, 40, 0.04);
+  --glass-chip-bg: var(--lumina-btn-glass-bg);
+  --glass-chip-border: var(--lumina-btn-glass-border);
+  --glass-chip-hover-bg: var(--lumina-btn-glass-hover);
+  --glass-chip-hover-shadow: var(--lumina-btn-glass-shadow);
+  --glass-selected-bg: var(--lumina-btn-glass-hover);
+  --glass-selected-border: var(--lumina-btn-glass-border);
+  --glass-selected-shadow: var(--lumina-btn-glass-shadow);
+  --glass-outer-bg: rgba(244, 244, 248, 0.86);
+  --glass-outer-border: rgba(20, 20, 40, 0.08);
+  --glass-outer-shadow: 0 20px 48px rgba(20, 26, 48, 0.14);
+
+  --lumina-shell-border: rgba(20, 20, 40, 0.08);
+  --lumina-shell-shadow: 0 20px 48px rgba(20, 26, 48, 0.14);
+  --lumina-shell-blur: blur(28px) saturate(185%);
+  --lumina-outer-shadow: 0 20px 48px rgba(20, 26, 48, 0.14);
+  --lumina-sidebar-bg: rgba(242, 242, 248, 0.56);
+  --lumina-head-bg: rgba(250, 250, 254, 0.42);
+  --lumina-card-bg: rgba(255, 255, 255, 0.74);
+  --lumina-card-border: rgba(20, 20, 40, 0.07);
+  --lumina-card-shadow: 0 3px 10px rgba(20, 20, 40, 0.05);
+  --lumina-popup-bg: linear-gradient(160deg, rgba(250, 250, 254, 0.94) 0%, rgba(238, 238, 246, 0.94) 100%);
+  --lumina-acrylic-bg: rgba(255, 255, 255, 0.62);
+  --lumina-acrylic-border: rgba(255, 255, 255, 0.75);
+  --lumina-row-bg: rgba(20, 20, 40, 0.032);
+  --lumina-row-border: transparent;
+  --lumina-row-hover-bg: var(--lumina-btn-glass-hover);
+  --lumina-row-hover-border: var(--lumina-btn-glass-border);
+  --lumina-field-bg: rgba(20, 20, 40, 0.045);
+  --lumina-slider-track: rgba(20, 20, 40, 0.11);
+  --lumina-slider-thumb: #161626;
+}
+
+/* 设置窗口：外层全透明消除直角框，整窗 WebGL2 画布铺满左右双栏 */
+:root[data-theme='lumina'] .settings-ui {
+  background: transparent;
+}
+
+:root[data-theme='lumina'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'] {
+  background: transparent;
+  border: 1px solid var(--lumina-shell-border);
+  backdrop-filter: var(--lumina-shell-blur);
+  -webkit-backdrop-filter: var(--lumina-shell-blur);
+  box-shadow: var(--lumina-outer-shadow);
+}
+
+:root[data-theme='lumina'] .settings-ui .sidebar {
+  background: var(--lumina-sidebar-bg);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  border-right: 1px solid var(--line);
+  transition: background-color 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme='lumina'] .settings-ui .main {
+  background: transparent;
+  background-image: none;
+  transition: background-color 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme='lumina'] .settings-ui .main-head {
+  background: var(--lumina-head-bg);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+}
+
+:root[data-theme='lumina'] .settings-ui .content {
+  background: transparent;
+}
+
+:root[data-theme='lumina'] .settings-ui .nav-item.is-active {
+  background: var(--accent-weak);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+:root[data-theme='lumina'][data-lumina-tone='light'] .settings-ui .nav-item.is-active {
+  background: var(--accent-weak);
+  box-shadow: none;
+  color: var(--text);
+}
+
+/* 内部设置卡片：克制半透明烟熏磨砂，严禁影响外层 .win > .liquid-surface */
+:root[data-theme='lumina'] .settings-ui .content .lg-glass-card {
+  position: relative;
+  border-radius: 14px;
+  background: var(--lumina-card-bg);
+  border: 1px solid var(--lumina-card-border);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: var(--lumina-card-shadow);
+  transition: background-color 240ms ease, border-color 180ms ease;
+}
+
+:root[data-theme='lumina'][data-lumina-tone='light'] .settings-ui .content .lg-glass-card .control,
+:root[data-theme='lumina'][data-lumina-tone='light'] .settings-ui .content .lg-glass-card .btn-motion-stateful,
+:root[data-theme='lumina'][data-lumina-tone='light'] .settings-ui .content .lg-glass-card .seg {
+  border-color: transparent;
+}
+
+/* 烟熏磨砂内嵌片层（用于设置调参卡片内的控件区） */
+:root[data-theme='lumina'] .lumina-acrylic-sheet {
+  border-radius: 12px;
+  background: var(--lumina-acrylic-bg);
+  border: 1px solid var(--lumina-acrylic-border);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  transition: background 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme='lumina'][data-lumina-tone='light'] .lumina-acrylic-sheet {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 16px rgba(20, 26, 48, 0.06);
+}
+
+/* 流光内照参数滑块（竖直手柄 + 填充轨道） */
+.lumina-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--lumina-slider-track, rgba(255, 255, 255, 0.12));
+  outline: none;
+  cursor: pointer;
+}
+
+.lumina-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 9px;
+  height: 16px;
+  border-radius: 3.5px;
+  background: var(--lumina-slider-thumb, #ffffff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+.lumina-range::-webkit-slider-thumb:hover {
+  transform: scaleY(1.1);
+}
+
+.lumina-range::-moz-range-thumb {
+  width: 9px;
+  height: 16px;
+  border: none;
+  border-radius: 3.5px;
+  background: var(--lumina-slider-thumb, #ffffff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+}
+
+/* 灵动岛在流光内照主题下：透明化底层 SVG 皮肤填充与顶白光膜，交由 WebGL2 同源 SDF 精确绘制 */
+:root[data-theme='lumina'] .island .liquid-skin .skin-fill {
+  fill: transparent;
+}
+
+:root[data-theme='lumina'] .island .liquid-skin .skin-stroke {
+  stroke: transparent;
+}
+
+:root[data-theme='lumina'] .island .liquid-skin .skin-top-sheen {
+  opacity: 0;
+  display: none;
+}
+
+:root[data-theme='lumina'] .island.shape-floating.variant-standard {
+  background: transparent;
+  backdrop-filter: var(--lumina-shell-blur);
+  -webkit-backdrop-filter: var(--lumina-shell-blur);
+  box-shadow: var(--lumina-outer-shadow);
+}
+
+:root[data-theme='lumina'] .island-hit-area:not(.expanded) .island.shape-floating.variant-standard {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
+}
+
+:root[data-theme='lumina'][data-lumina-tone='light'] .island-hit-area:not(.expanded) .island.shape-floating.variant-standard {
+  box-shadow: 0 8px 20px rgba(20, 26, 48, 0.14);
+}
+
+/* 顶栏位于外层发光壳顶部区域：去掉底部硬横线，由下方玻璃片顶部高光自然分层 */
+:root[data-theme='lumina'] .island .topbar {
+  border-bottom-color: transparent;
+}
+
+:root[data-theme='lumina'] .island.expanded .island-chrome {
+  margin-bottom: 6px;
+}
+
+:root[data-theme='lumina'] .island .drow .d-item {
+  border: 1px solid transparent;
+}
+
+:root[data-theme='lumina'] .island .drow .d-item:not(.selected):hover {
+  color: var(--text);
+  background: var(--lumina-btn-glass-bg);
+}
+
+:root[data-theme='lumina'] .island .drow .glass-lens-host,
+:root[data-theme='lumina'] .island .drow .d-item.selected.lg-glass-selected {
+  background: var(--lumina-btn-glass-hover);
+  box-shadow: var(--lumina-btn-glass-shadow), 0 0 0 1px var(--lumina-btn-glass-border);
+}
+
+/* 灵动岛展开态双层同心结构：内嵌烟熏磨砂玻璃片（距外壳与耳翼 8px） */
+:root[data-theme='lumina'] .island.expanded > .island-body-shell.acrylic-sheet {
+  width: auto;
+  margin: 0 calc(var(--ear-right, 0px) + 8px) 8px calc(var(--ear-left, 0px) + 8px);
+  border-radius: var(--lumina-sheet-radius, 18px);
+  background: var(--lumina-acrylic-bg);
+  border: 1px solid var(--lumina-acrylic-border);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  overflow: hidden;
+  transition: background 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme='lumina'][data-lumina-tone='light'] .island.expanded > .island-body-shell.acrylic-sheet {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 16px rgba(20, 26, 48, 0.06);
+}
+
+/* 玻璃片内部对齐：避免贴顶刘海锚点双重偏移与剪贴板双重内边距 */
+:root[data-theme='lumina'] .island.expanded > .island-body-shell > .expanded-content {
+  padding: 10px 12px 20px;
+}
+
+:root[data-theme='lumina'] .island.expanded > .island-body-shell .island-content {
+  left: 0;
+  margin-left: 0;
+  width: 100%;
+}
+
+:root[data-theme='lumina'] .island.expanded > .island-body-shell > .dismiss-handle {
+  left: 0;
+  right: 0;
+  width: 100%;
+}
+
+:root[data-theme='lumina'] .island .feature-pane .clipboard-pop {
+  padding: 0;
+}
+
+/* 灵动岛内部通用玻璃变量 */
+:root[data-theme='lumina'] .island {
+  --glass-surface-bg: var(--lumina-row-bg);
+  --glass-surface-border: var(--lumina-row-border);
+  --glass-surface-shadow: none;
+  --glass-selected-bg: var(--lumina-btn-glass-hover);
+  --glass-selected-border: var(--lumina-btn-glass-border);
+  --glass-selected-shadow: var(--lumina-btn-glass-shadow);
+}
+
+/* 深烟熏凹槽分段器与搜索框 */
+:root[data-theme='lumina'] .island .lg-glass-trough,
+:root[data-theme='lumina'] .island .lg-glass-input {
+  background: var(--well-bg);
+  border: 1px solid var(--well-border);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+:root[data-theme='lumina'] .island .lg-glass-trough:focus-within,
+:root[data-theme='lumina'] .island .lg-glass-input:focus-within {
+  border-color: var(--lumina-btn-glass-top-rim);
+  box-shadow: none;
+}
+
+/* 未选中筛选胶囊与光学磨砂次按钮 */
+:root[data-theme='lumina'] .island .lg-glass-chip,
+:root[data-theme='lumina'] .island .categories button:not(.selected) {
+  background: var(--lumina-btn-glass-bg);
+  border: 1px solid var(--lumina-btn-glass-border);
+  box-shadow: var(--lumina-btn-glass-shadow);
+}
+
+:root[data-theme='lumina'] .island .clipboard-pop .lg-glass-chip,
+:root[data-theme='lumina'] .island .clipboard-pop .lg-chip-active {
+  border-radius: 999px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme='lumina'] .island button.lg-glass-chip:not(.lg-glass-selected):not(:disabled):hover,
+  :root[data-theme='lumina'] .island .categories button:not(.selected):hover {
+    color: var(--text);
+    background: var(--lumina-btn-glass-hover);
+    border-color: var(--lumina-btn-glass-top-rim);
+    box-shadow: var(--lumina-btn-glass-shadow);
+  }
+}
+
+/* 中性陶瓷白/墨黑主按钮与选中筛选胶囊 */
+:root[data-theme='lumina'] .lg-chip-active,
+:root[data-theme='lumina'] .island .categories button.selected,
+:root[data-theme='lumina'] .island .empty-guide-cta,
+:root[data-theme='lumina'] .island button.bg-accent {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-text);
+  box-shadow: var(--lumina-btn-primary-shadow);
+}
+
+:root[data-theme='lumina'] button.lg-chip-active:not(:disabled):hover,
+:root[data-theme='lumina'] .island .categories button.selected:hover,
+:root[data-theme='lumina'] .island .empty-guide-cta:hover,
+:root[data-theme='lumina'] .island button.bg-accent:hover {
+  background: var(--accent-hover);
+  color: var(--accent-text);
+}
+
+:root[data-theme='lumina'] .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
+  background: var(--accent);
+  border: 1px solid transparent;
+  box-shadow: var(--lumina-btn-primary-shadow);
+}
+
+:root[data-theme='lumina'] .island .categories.overflow-chip-bar button.selected,
+:root[data-theme='lumina'] .island .categories.overflow-chip-bar button.selected:hover {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--accent-text);
+}
+
+/* 轻透蚀刻列表行与指针跟随镜面微光 */
+:root[data-theme='lumina'] .island .lg-glass-card {
+  background: var(--lumina-row-bg);
+  border: 1px solid var(--lumina-row-border);
+  box-shadow: none;
+}
+
+:root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel) {
+  position: relative;
+  overflow: hidden;
+  border-radius: 13px;
+  background: var(--lumina-row-bg);
+  border: 1px solid var(--lumina-row-border);
+  box-shadow: none;
+  transition: background 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    transform 140ms var(--ease-out);
+}
+
+:root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel) > * {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    180px circle at var(--mx, 50%) var(--my, 50%),
+    var(--lumina-btn-sheen),
+    transparent 72%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-out);
+}
+
+:root[data-theme='lumina'] .island .clip-list > .row.is-active:not(:hover) {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+:root[data-theme='lumina'][data-lumina-tone='light'] .island .clip-list > .row.is-active:not(:hover) {
+  background: rgba(20, 20, 40, 0.055);
+  border-color: rgba(20, 20, 40, 0.08);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel):hover {
+    background: var(--lumina-btn-glass-hover);
+    border-color: var(--lumina-btn-glass-border);
+    box-shadow: var(--lumina-btn-glass-shadow);
+  }
+
+  :root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel):hover::before {
+    opacity: 0.75;
+  }
+}
+
+/* 剪贴板类型徽标与右侧操作组渐显 */
+:root[data-theme='lumina'] .island .clipboard-pop .clip-badge {
+  background: var(--well-bg) !important;
+  border-color: var(--lumina-btn-glass-border) !important;
+  border-radius: 7px;
+  height: 22px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme='lumina'] .island .clipboard-pop .clip-row-actions {
+  opacity: 0.65;
+  transition: opacity 160ms var(--ease-out);
+}
+
+:root[data-theme='lumina'] .island .clipboard-pop .row:hover .clip-row-actions,
+:root[data-theme='lumina'] .island .clipboard-pop .row:focus-within .clip-row-actions {
+  opacity: 1;
+}
+
+/* 底部分页条：陶瓷白 16×4px 胶囊指示点 */
+:root[data-theme='lumina'] .island .paged-strip [role='tablist'] > span:has(> [aria-selected='true']) {
+  width: 18px;
+}
+
+:root[data-theme='lumina'] .island .paged-strip button[role='tab'] {
+  height: 4px;
+  width: 4px;
+}
+
+:root[data-theme='lumina'] .island .paged-strip button[role='tab'][aria-selected='true'] {
+  width: 16px;
+  background: var(--accent);
+  opacity: 0.88;
+}
+
+/* 其他独立窗口与弹出层统一承载克制整窗氛围，内部卡片保持高可读 */
+:root[data-theme='lumina'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
+:root[data-theme='lumina'] .translation-window > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='lumina'] .sticky-win-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='lumina'] .ql-window-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='lumina'] .imgprev-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='lumina'] .island-ctx-menu {
+  background: var(--lumina-popup-bg);
+  border-color: var(--lumina-shell-border);
+  box-shadow: var(--lumina-shell-shadow);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+}
+
+:root[data-theme='lumina'] .ql-window-root .lg-glass-card:not([data-surface-variant='shell']),
+:root[data-theme='lumina'] .translation-window .lg-glass-card:not([data-surface-variant='shell']),
+:root[data-theme='lumina'] .sticky-win-root .lg-glass-card:not([data-surface-variant='shell']),
+:root[data-theme='lumina'] .imgprev-root .lg-glass-card:not([data-surface-variant='shell']) {
+  background: var(--lumina-card-bg);
+  border-color: var(--lumina-card-border);
+  box-shadow: var(--lumina-card-shadow);
+}
