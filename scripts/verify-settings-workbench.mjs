@@ -100,3 +100,38 @@ test('DesktopFeatures.tsx 与 appearanceSync.ts 保持微粒默认关闭、按�
     'ThemeCustomPanel 恢复默认按钮必须保留不受主题变量污染的独立高对比兜底样式'
   )
 })
+
+test('流光内照（Lumina）设置窗口改为整窗整体背景渲染且内部卡片回归克制高可读', () => {
+  const sw = fs.readFileSync(path.join(settingsDir, 'SettingsWindow.tsx'), 'utf8')
+  const innerLit = fs.readFileSync(path.join(settingsDir, 'InnerLitLayer.tsx'), 'utf8')
+  const luminaCss = fs.readFileSync(path.join(root, 'src', 'styles', 'lumina-theme.css'), 'utf8')
+
+  assert.ok(!sw.includes('inner-lit-stage-wrap'), 'SettingsWindow 不应再将 InnerLitLayer 局限在右侧主区 inner-lit-stage-wrap 内')
+  assert.ok(sw.includes('hostRef={windowElRef}'), 'SettingsWindow 应将 InnerLitLayer 挂载到整窗外壳并传入 hostRef={windowElRef}')
+  const shellIdx = sw.indexOf('variant="shell"')
+  const layerIdx = sw.indexOf('<InnerLitLayer', shellIdx)
+  const asideIdx = sw.indexOf('<aside className="sidebar', shellIdx)
+  assert.ok(shellIdx >= 0 && layerIdx > shellIdx && asideIdx > layerIdx, 'InnerLitLayer 必须位于 LiquidSurface shell 内且在侧边栏与主区底层')
+
+  assert.ok(!innerLit.includes('is-inner-lit-active'), 'InnerLitLayer 不应再通过 is-inner-lit-active 将单卡片透明暴亮')
+  assert.ok(!innerLit.includes('lockCard'), 'InnerLitLayer 不应再锁定单个设置卡片点亮')
+  assert.ok(innerLit.includes('pulseTuning'), 'InnerLitLayer 应暴露整窗调参唤醒句柄 pulseTuning')
+
+  assert.ok(!luminaCss.includes('is-inner-lit-active'), 'lumina-theme.css 不应残留单卡片透明暴亮样式')
+  assert.ok(!luminaCss.includes('inner-lit-stage-wrap'), 'lumina-theme.css 不应残留旧 inner-lit-stage-wrap 样式')
+  assert.ok(
+    luminaCss.includes('.settings-ui .content .lg-glass-card'),
+    'lumina-theme.css 内部设置卡片必须限定 .settings-ui .content .lg-glass-card 避免覆盖外层 shell'
+  )
+  assert.ok(
+    luminaCss.includes(".settings-ui .win > .liquid-surface[data-surface-variant='shell']"),
+    'lumina-theme.css 必须显式保持外层 shell 背景透明以透出整窗流光画布'
+  )
+  assert.ok(
+    innerLit.includes('uBaseAlpha') && innerLit.includes('uBaseTop') && innerLit.includes('uBaseBot'),
+    'InnerLitLayer 必须接入材质基底 uniforms'
+  )
+  assert.ok(innerLit.includes('cellSz = 3.8'), 'InnerLitLayer 暗色 Bayer 像素必须对齐 3.8px')
+  const settingsCard = fs.readFileSync(path.join(settingsDir, 'InnerLitSettingsCard.tsx'), 'utf8')
+  assert.ok(settingsCard.includes('INNER_LIT_SURFACES'), 'InnerLitSettingsCard 必须提供 6 套背景材质切换')
+})

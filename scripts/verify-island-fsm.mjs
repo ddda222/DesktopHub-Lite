@@ -83,7 +83,7 @@ test('悬停 Peek 展开 → 移出自动收起；pinned 优先级最高阻断�
   assert.equal(collapsed.hoverExpandedAt, null)
 })
 
-test('点击锁定与外部/快捷键拉起移出不自动收起，失焦或主动收起才收起', async () => {
+test('点击展开与外部/快捷键拉起未钉住时移出自动收起，钉住时阻止自动收起', async () => {
   const {
     createIslandInteractionFsmState,
     transitionOnExpand,
@@ -96,11 +96,13 @@ test('点击锁定与外部/快捷键拉起移出不自动收起，失焦或主�
   const clicked = transitionOnExpand(init, 'click', 500)
   assert.equal(clicked.openSource, 'click')
   assert.equal(clicked.hoverExpandedAt, null)
-  assert.equal(shouldAutoCollapseOnLeave(clicked, false), false, '点击锁定态移出鼠标不得自动收起')
+  assert.equal(shouldAutoCollapseOnLeave(clicked, false), true, '点击展开未钉住时移出鼠标应自动收起')
+  assert.equal(shouldAutoCollapseOnLeave(clicked, true), false, '钉住时移出鼠标不得自动收起')
 
   const programmatic = transitionOnHostExpandedChange(init, true)
   assert.equal(programmatic.openSource, 'programmatic', '宿主直接广播展开应归类为 programmatic')
-  assert.equal(shouldAutoCollapseOnLeave(programmatic, false), false, '外部拉起态移出鼠标不得自动收起')
+  assert.equal(shouldAutoCollapseOnLeave(programmatic, false), true, '外部拉起未钉住时移出鼠标应自动收起')
+  assert.equal(shouldAutoCollapseOnLeave(programmatic, true), false, '外部拉起钉住时移出鼠标不得自动收起')
 
   // 失焦收起逻辑：click/programmatic 未钉住时允许收起，pinned 时禁止收起
   assert.equal(
@@ -155,7 +157,8 @@ test('悬停展开防误关宽限期（350ms）：宽限内点击静默升级锁
     assert.equal(decision.focusWindow, true, '升级为点击锁定时必须聚焦窗口以支持失焦收起')
     assert.equal(decision.nextState.openSource, 'click')
     assert.equal(decision.nextState.hoverExpandedAt, null)
-    assert.equal(shouldAutoCollapseOnLeave(decision.nextState, false), false, '升级锁定后移出鼠标不得自动收起')
+    assert.equal(shouldAutoCollapseOnLeave(decision.nextState, false), true, '未钉住时移出鼠标仍应自动收起')
+    assert.equal(shouldAutoCollapseOnLeave(decision.nextState, true), false, '钉住时移出鼠标不得自动收起')
   }
 
   for (const delta of [350, 450]) {

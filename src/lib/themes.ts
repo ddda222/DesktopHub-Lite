@@ -2,12 +2,13 @@
  * 主题清单的唯一来源：
  * - `dark`：极简石墨（纯 CSS 高对比哑光暗黑，默认）
  * - `acrylic`：冷灰亚克力（Cool Slate Acrylic · M4 26% 高透冰边亚克力）
+ * - `lumina`：流光内照（WebGL2 多层边缘光、双彗星、Bayer 像素与外部点阵）
  */
-export const THEME_MODES = ['dark', 'acrylic'] as const
+export const THEME_MODES = ['dark', 'acrylic', 'lumina'] as const
 
 export type ThemeMode = (typeof THEME_MODES)[number]
 
-export const BASE_THEME_MODES = ['dark', 'acrylic'] as const
+export const BASE_THEME_MODES = ['dark', 'acrylic', 'lumina'] as const
 export type BaseThemeMode = (typeof BASE_THEME_MODES)[number]
 
 export const STYLE_THEME_MODES = [] as const
@@ -27,21 +28,23 @@ export interface ThemeMeta {
 export const THEME_LABELS: Record<ThemeMode, string> = {
   dark: '极简石墨',
   acrylic: '冷灰亚克力',
+  lumina: '流光内照',
 }
 
 export const THEME_META: Record<ThemeMode, ThemeMeta> = {
   dark: { value: 'dark', label: THEME_LABELS.dark, row: 'base', category: 'base' },
   acrylic: { value: 'acrylic', label: THEME_LABELS.acrylic, row: 'base', category: 'base', badge: 'M4' },
+  lumina: { value: 'lumina', label: THEME_LABELS.lumina, row: 'base', category: 'base', badge: 'GL2' },
 }
 
-export const DARK_THEMES: ReadonlySet<ThemeMode> = new Set<ThemeMode>(['dark', 'acrylic'])
+export const DARK_THEMES: ReadonlySet<ThemeMode> = new Set<ThemeMode>(['dark', 'acrylic', 'lumina'])
 
 export function isThemeMode(value: string): value is ThemeMode {
-  return value === 'dark' || value === 'acrylic'
+  return value === 'dark' || value === 'acrylic' || value === 'lumina'
 }
 
 export function isBaseThemeMode(theme: ThemeMode): theme is BaseThemeMode {
-  return theme === 'dark' || theme === 'acrylic'
+  return theme === 'dark' || theme === 'acrylic' || theme === 'lumina'
 }
 
 export function isStyleThemeMode(_theme: ThemeMode): _theme is StyleThemeMode {
@@ -61,9 +64,11 @@ export function isGlassThemeMode(_theme: ThemeMode | string | null | undefined):
   return false
 }
 
-/** 保留极简石墨（dark）与冷灰亚克力（acrylic），历史主题配置统一归一化为 dark。 */
+/** 保留极简石墨（dark）、冷灰亚克力（acrylic）与流光内照（lumina），历史主题配置统一归一化为 dark。 */
 export function normalizeThemeMode(value: string | null | undefined): ThemeMode {
-  return value === 'acrylic' ? 'acrylic' : 'dark'
+  if (value === 'acrylic') return 'acrylic'
+  if (value === 'lumina') return 'lumina'
+  return 'dark'
 }
 
 export function isDarkThemeMode(_theme: ThemeMode): boolean {

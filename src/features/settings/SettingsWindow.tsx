@@ -15,6 +15,9 @@ import { gsap } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import DesktopFeatures, { type DesktopFeaturesHandle } from './DesktopFeatures'
 import ThemeCustomPanel from './ThemeCustomPanel'
+import InnerLitLayer, { type InnerLitLayerHandle } from './InnerLitLayer'
+import InnerLitSettingsCard from './InnerLitSettingsCard'
+import { loadInnerLitConfig } from '@/lib/innerLitConfig'
 import AppManagement from './AppManagement'
 import MailSettings from './MailSettings'
 import ApprovalSettings from './ApprovalSettings'
@@ -84,6 +87,7 @@ const directionOptions: { value: TranslateDirection; label: string }[] = [
 const THEME_OPTIONS: SegmentedOption<ThemeMode>[] = [
   { value: 'dark', label: THEME_LABELS.dark },
   { value: 'acrylic', label: THEME_LABELS.acrylic },
+  { value: 'lumina', label: THEME_LABELS.lumina },
 ]
 
 export default function SettingsWindow({ standalone = false }: SettingsWindowProps) {
@@ -113,8 +117,13 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   const overlayElRef = useRef<HTMLDivElement | null>(null)
   const windowElRef = useRef<HTMLDivElement | null>(null)
   const contentElRef = useRef<HTMLElement | null>(null)
+  const innerLitLayerRef = useRef<InnerLitLayerHandle | null>(null)
 
   const desktopFeaturesRef = useRef<DesktopFeaturesHandle | null>(null)
+
+  useEffect(() => {
+    if (currentTheme === 'lumina') loadInnerLitConfig()
+  }, [currentTheme])
   const orcaWechatRef = useRef<OrcaWechatPanelHandle | null>(null)
   const shortcutDeckRef = useRef<ShortcutDeckHandle | null>(null)
   const dataStorageRef = useRef<DataStorageSettingsHandle | null>(null)
@@ -662,10 +671,16 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       >
         <LiquidSurface
           variant="shell"
-          className="col-span-full row-span-full grid grid-cols-[inherit] grid-rows-[inherit] w-full h-full rounded-[20px]"
+          className="col-span-full row-span-full grid grid-cols-[inherit] grid-rows-[inherit] w-full h-full rounded-[20px] overflow-hidden"
         >
+        <InnerLitLayer
+          ref={innerLitLayerRef}
+          hostRef={windowElRef}
+          enabled={currentTheme === 'lumina'}
+          reducedMotion={ui.islandReducedMotion}
+        />
         {/* 左侧边栏：与画板一致的实色内凹双栏层级 */}
-        <aside className="sidebar bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">
+        <aside className="sidebar relative z-[1] bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">
           <div
             className="window-brand flex items-center gap-2 p-1 min-w-0 cursor-grab touch-none select-none"
             data-tauri-drag-region
@@ -713,7 +728,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
         </aside>
 
         {/* 右侧主内容区 */}
-        <main className="main flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-[var(--surface)]">
+        <main className="main relative z-[1] flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-[var(--surface)]">
           <header
             className="main-head shrink-0 h-11 pr-4 pl-5 bg-[rgba(255,255,255,0.015)] border-b border-line flex items-center justify-between gap-3 cursor-grab touch-none select-none"
             data-tauri-drag-region
@@ -760,7 +775,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
             </div>
           </header>
 
-          <section ref={contentElRef} className="content scroll-y scroll-pb-6 relative flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto" aria-label={currentSectionLabel}>
+          <section ref={contentElRef} className="content scroll-y scroll-pb-6 relative z-[1] flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto" aria-label={currentSectionLabel}>
             {/* 1. 外观 */}
             <div
               data-section="appearance"
@@ -822,6 +837,12 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                   />
                 </div>
               </DesktopFeatures>
+
+              {currentTheme === 'lumina' && (
+                <InnerLitSettingsCard
+                  onTuningInteract={() => innerLitLayerRef.current?.pulseTuning()}
+                />
+              )}
 
               <ThemeCustomPanel />
 

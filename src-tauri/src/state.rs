@@ -21,6 +21,7 @@ pub const PANEL_OVERFLOW: &str = "overflow";
 
 pub const THEME_DARK: &str = "dark";
 pub const THEME_ACRYLIC: &str = "acrylic";
+pub const THEME_LUMINA: &str = "lumina";
 pub const THEME_LIGHT: &str = "light";
 pub const THEME_MIDNIGHT: &str = "midnight";
 pub const THEME_MECHA: &str = "mecha";
@@ -36,6 +37,7 @@ pub fn valid_theme(theme: &str) -> bool {
         theme,
         THEME_DARK
             | THEME_ACRYLIC
+            | THEME_LUMINA
             | THEME_LIGHT
             | THEME_MIDNIGHT
             | THEME_MECHA
@@ -48,12 +50,12 @@ pub fn valid_theme(theme: &str) -> bool {
     )
 }
 
-/// 保留极简石墨（dark）与冷灰亚克力（acrylic），其余历史主题统一归一化为极简石墨（dark）。
+/// 保留极简石墨（dark）、冷灰亚克力（acrylic）与流光内照（lumina），其余历史主题统一归一化为极简石墨（dark）。
 pub fn normalize_theme(theme: &str) -> String {
-    if theme == THEME_ACRYLIC {
-        THEME_ACRYLIC.to_string()
-    } else {
-        THEME_DARK.to_string()
+    match theme {
+        THEME_ACRYLIC => THEME_ACRYLIC.to_string(),
+        THEME_LUMINA => THEME_LUMINA.to_string(),
+        _ => THEME_DARK.to_string(),
     }
 }
 
@@ -445,6 +447,7 @@ mod tests {
             THEME_LIGHT,
             THEME_DARK,
             THEME_ACRYLIC,
+            THEME_LUMINA,
             THEME_MIDNIGHT,
             THEME_MECHA,
             THEME_PIXEL,
@@ -454,7 +457,11 @@ mod tests {
             THEME_INK,
         ] {
             assert!(valid_theme(valid), "保留主题应有效：{valid}");
-            let expected = if valid == THEME_ACRYLIC { THEME_ACRYLIC } else { THEME_DARK };
+            let expected = match valid {
+                THEME_ACRYLIC => THEME_ACRYLIC,
+                THEME_LUMINA => THEME_LUMINA,
+                _ => THEME_DARK,
+            };
             assert_eq!(normalize_theme(valid), expected);
         }
 

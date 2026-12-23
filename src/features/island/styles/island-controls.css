@@ -197,6 +197,17 @@
 .island .categories button.selected:hover {
   background: var(--accent-hover); box-shadow: none; color: var(--accent-text);
 }
+.island .categories.overflow-chip-bar .overflow-chip-spring-pill {
+  background: var(--accent);
+  box-shadow: none;
+}
+.island .categories.overflow-chip-bar button.selected,
+.island .categories.overflow-chip-bar button.selected:hover {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--accent-text);
+}
 .island .categories button.selected .category-match-dot {
   background: var(--accent-text);
 }

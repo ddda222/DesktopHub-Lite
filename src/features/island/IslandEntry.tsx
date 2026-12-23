@@ -52,6 +52,9 @@ import IslandCapsuleBar from './components/IslandCapsuleBar'
 import IslandContextMenu from './components/IslandContextMenu'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph'
 import IslandParticleLayer from './components/IslandParticleLayer'
+import IslandInnerLitLayer, {
+  type IslandInnerLitLayerHandle
+} from './components/IslandInnerLitLayer'
 import IslandPackStrip from './components/IslandPackStrip'
 import IslandToolbar, {
   type IslandSectionValue,
@@ -81,10 +84,9 @@ import {
 } from './livingMotion'
 import { resolveEffectiveExpanded } from './motionEnvelope'
 import CapsuleOrbitTrack from './motion/CapsuleOrbitTrack'
-import LiquidSkin from './motion/LiquidSkin'
+import LiquidSkin, { type IslandVariant, type LiquidSkinHandle } from './motion/LiquidSkin'
 import { useIslandEffects } from './motion/useIslandEffects'
 import { computeNotchEarMetrics } from './notchPath'
-import type { IslandVariant } from './motion/LiquidSkin'
 import { shouldRevealCapsuleForPulse } from './notificationPulse'
 import {
   countUnreadOrcaActivities,
@@ -1123,10 +1125,15 @@ export default function IslandEntry() {
   })
   interactionBridgeRef.current = interaction
 
+  const liquidSkinRef = useRef<LiquidSkinHandle | null>(null)
+  const innerLitRef = useRef<IslandInnerLitLayerHandle | null>(null)
+
   const geometry = useIslandGeometry({
     viewportRef,
     elementRef,
     panelRef,
+    liquidSkinRef,
+    innerLitRef,
     topShellElRef,
     cardShellElRef,
     attentionElRef,
@@ -1952,6 +1959,7 @@ export default function IslandEntry() {
           data-nav-layout={islandNavLayout}
         >
           <LiquidSkin
+            ref={liquidSkinRef}
             width={topShellWidth}
             height={effectiveVisibleHeight}
             shape={shape}
@@ -1962,6 +1970,22 @@ export default function IslandEntry() {
             moving={geometryMoving || pageSwitching}
             breathState={capsule.skinBreathState}
             reduced={motionReduced}
+          />
+          <IslandInnerLitLayer
+            ref={innerLitRef}
+            panelRef={panelRef}
+            enabled={activeTheme === 'lumina'}
+            windowVisible={barWindowVisible}
+            expanded={expanded}
+            tucked={tucked}
+            reducedMotion={motionReduced}
+            contourMode={isNotch ? 'notch' : 'floating'}
+            anchor={notchAnchor}
+            shape={shape}
+            moving={geometryMoving || pageSwitching}
+            width={topShellWidth}
+            height={effectiveVisibleHeight}
+            cornerRadius={isNotch ? topEarMetrics.bottomCorner : cornerRadius}
           />
           <CapsuleOrbitTrack
             width={topShellWidth}
@@ -2286,7 +2310,7 @@ export default function IslandEntry() {
 
           <div
             ref={cardShellElRef}
-            className="island-body-shell"
+            className="island-body-shell acrylic-sheet"
           >
 
             <div
