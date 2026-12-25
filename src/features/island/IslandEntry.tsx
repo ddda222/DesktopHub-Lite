@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentType,
   type CSSProperties
 } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -103,6 +104,8 @@ import {
   subscribeThemeCustomState,
   type ThemeEdgeLightV3,
 } from '@/lib/themeCustomVars'
+import { preloadExpenseSnapshot } from '@/features/expenses/expenseCache'
+import { preloadStickyNotes } from '@/features/sticky/stickyCache'
 
 import './styles/island-base.css'
 import './styles/island-controls.css'
@@ -111,17 +114,115 @@ import './styles/island-subcomponents.css'
 
 const VARIANT: IslandVariant = 'standard'
 
-// 展开态重型功能面板懒加载：收起态首屏仅加载胶囊最小集，首次展开后于空闲时段分批静默预热
-const loadAudioMixer = () => import('@/features/audio/AudioMixer')
-const loadClipboardPopover = () => import('@/features/clipboard/ClipboardPopover')
-const loadFileShelf = () => import('@/features/files/FileShelf')
-const loadNotificationsCenter = () => import('@/features/notifications/NotificationsCenter')
-const loadOcrResultPanel = () => import('@/features/ocr/OcrResultPanel')
-const loadPackConsole = () => import('@/features/pack/PackConsole')
-const loadFlClashRoutingPanel = () => import('@/features/routing/FlClashRoutingPanel')
-const loadStickyNotesView = () => import('@/features/sticky/StickyNotesView')
-const loadTranslationPanel = () => import('@/features/translation/TranslationPanel')
-const loadExpensesPanel = () => import('@/features/expenses/ExpensesPanel')
+// 展开态重型功能面板按需预热与同步组件直出缓存：
+// 一旦 chunk 解析完成，直接同步渲染真实组件，彻底绕过 React.lazy 首次挂起与 React 19 的 300ms Suspense 节流空壳。
+const loadedSectionPanels = new Set<IslandSectionValue>()
+const resolvedSectionPanels = new Map<IslandSectionValue, ComponentType<never>>()
+const sectionPanelPromises = new Map<IslandSectionValue, Promise<{ default: ComponentType<never> }>>()
+let resolvedOcrResultPanel: ComponentType | null = null
+let ocrPanelPromise: Promise<{ default: ComponentType }> | null = null
+
+function createSectionLoader<T extends { default: ComponentType<any> }>(
+  section: IslandSectionValue,
+  loader: () => Promise<T>
+): () => Promise<T> {
+  return () => {
+    const existing = sectionPanelPromises.get(section)
+    if (existing) return existing as Promise<T>
+    const next = loader()
+      .then((mod) => {
+        resolvedSectionPanels.set(section, mod.default as ComponentType<never>)
+        loadedSectionPanels.add(section)
+        return mod
+      })
+      .catch((err) => {
+        sectionPanelPromises.delete(section)
+        throw err
+      })
+    sectionPanelPromises.set(section, next as Promise<{ default: ComponentType<never> }>)
+    return next
+  }
+}
+
+function getSectionPanel<P extends object>(
+  section: IslandSectionValue,
+  fallback: ComponentType<P>
+): ComponentType<P> {
+  return (resolvedSectionPanels.get(section) as ComponentType<P> | undefined) ?? fallback
+}
+
+const loadAudioMixer = createSectionLoader('audio', () => import('@/features/audio/AudioMixer'))
+const loadClipboardPopover = createSectionLoader(
+  'clipboard',
+  () => import('@/features/clipboard/ClipboardPopover')
+)
+const loadFileShelf = createSectionLoader('files', () => import('@/features/files/FileShelf'))
+const loadNotificationsCenter = createSectionLoader(
+  'notifications',
+  () => import('@/features/notifications/NotificationsCenter')
+)
+const loadOcrResultPanel = () => {
+  if (ocrPanelPromise) return ocrPanelPromise
+  const next = import('@/features/ocr/OcrResultPanel')
+    .then((mod) => {
+      resolvedOcrResultPanel = mod.default
+      return mod
+    })
+    .catch((err) => {
+      ocrPanelPromise = null
+      throw err
+    })
+  ocrPanelPromise = next
+  return next
+}
+const loadPackConsole = createSectionLoader('pack', () => import('@/features/pack/PackConsole'))
+const loadFlClashRoutingPanel = createSectionLoader(
+  'routing',
+  () => import('@/features/routing/FlClashRoutingPanel')
+)
+const loadStickyNotesView = createSectionLoader(
+  'sticky',
+  () => import('@/features/sticky/StickyNotesView')
+)
+const loadTranslationPanel = createSectionLoader(
+  'translation',
+  () => import('@/features/translation/TranslationPanel')
+)
+const loadExpensesPanel = createSectionLoader(
+  'expenses',
+  () => import('@/features/expenses/ExpensesPanel')
+)
+
+const PREWARM_SECTION_ORDER: readonly IslandSectionValue[] = [
+  'notifications',
+  'clipboard',
+  'translation',
+  'files',
+  'audio',
+  'pack',
+  'routing',
+  'sticky',
+  'expenses'
+]
+
+const SECTION_PANEL_LOADERS: Partial<Record<IslandSectionValue, () => Promise<unknown>>> = {
+  notifications: loadNotificationsCenter,
+  clipboard: loadClipboardPopover,
+  translation: loadTranslationPanel,
+  files: loadFileShelf,
+  audio: loadAudioMixer,
+  pack: loadPackConsole,
+  routing: loadFlClashRoutingPanel,
+  sticky: loadStickyNotesView,
+  expenses: loadExpensesPanel
+}
+
+function warmSectionPanel(section: IslandSectionValue): Promise<unknown> | undefined {
+  if (resolvedSectionPanels.has(section)) return undefined
+  const loader = SECTION_PANEL_LOADERS[section]
+  if (!loader) return undefined
+  return loader().catch(() => undefined)
+}
 
 const AudioMixer = lazy(loadAudioMixer)
 const ClipboardPopover = lazy(loadClipboardPopover)
@@ -178,6 +279,92 @@ export default function IslandEntry() {
   const modeNavRef = useRef<HTMLElement | null>(null)
   const ordinaryPaneElRef = useRef<HTMLDivElement | null>(null)
   const dismissHandleRef = useRef<HTMLButtonElement | null>(null)
+
+  const [renderedPage, setRenderedPage] = useState(page)
+  const [, setPanelReadyTick] = useState(0)
+  const isTargetPageReady = page === 'applications' || resolvedSectionPanels.has(page)
+  const displayPage = isTargetPageReady ? page : renderedPage
+
+  // 切页防空壳：目标组件尚未解析入表时保留上一页画面，待真实组件就绪后同步切换，全程零进入 Suspense fallback
+  useEffect(() => {
+    if (page === 'applications' || resolvedSectionPanels.has(page)) {
+      if (renderedPage !== page) setRenderedPage(page)
+      return
+    }
+    let cancelled = false
+    const pending = warmSectionPanel(page)
+    if (!pending) {
+      setRenderedPage(page)
+      return
+    }
+    void pending.then(() => {
+      if (cancelled || !resolvedSectionPanels.has(page)) return
+      setPanelReadyTick((v) => v + 1)
+      setRenderedPage(page)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [page, renderedPage])
+
+  // 首帧稳定后优先预热当前页，再以 35ms 间隔错峰预热全部功能页真实组件（~0.6s 内全量入表）
+  const initialPageRef = useRef(page)
+  useEffect(() => {
+    let cancelled = false
+    let stepTimer: ReturnType<typeof setTimeout> | undefined
+    let idleId: number | undefined
+    let idx = 0
+
+    if (initialPageRef.current !== 'applications') {
+      const targetInitial = initialPageRef.current
+      const pending = warmSectionPanel(targetInitial)
+      if (pending) {
+        void pending.then(() => {
+          if (!cancelled && resolvedSectionPanels.has(targetInitial)) {
+            setPanelReadyTick((v) => v + 1)
+          }
+        })
+      }
+    }
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return
+      stepTimer = setTimeout(() => {
+        stepTimer = undefined
+        if (cancelled) return
+        const runStep = () => {
+          idleId = undefined
+          if (cancelled) return
+          const nextSection = PREWARM_SECTION_ORDER[idx++]
+          if (nextSection) {
+            void warmSectionPanel(nextSection)
+            scheduleNext(35)
+          } else {
+            void loadOcrResultPanel().catch(() => {})
+          }
+        }
+        if (typeof win.requestIdleCallback === 'function') {
+          idleId = win.requestIdleCallback(runStep, { timeout: 150 })
+        } else {
+          runStep()
+        }
+      }, delayMs)
+    }
+
+    scheduleNext(200)
+    return () => {
+      cancelled = true
+      if (stepTimer !== undefined) clearTimeout(stepTimer)
+      if (idleId !== undefined && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId)
+      }
+    }
+  }, [])
 
   const disposedRef = useRef(false)
   useEffect(() => {
@@ -913,6 +1100,7 @@ export default function IslandEntry() {
 
   const effectiveTopOrbitPath = dropZoneMorphActive ? '' : layout.topOrbitPath
   const effectiveTopEdgeContourPath = dropZoneMorphActive ? '' : layout.topEdgeContourPath
+  const effectiveTopNotchClipPath = dropZoneMorphActive ? '' : layout.topNotchClipPath
   const effectiveBounds = useMemo(() => {
     if (!dropZoneMorphActive) return layout.bounds
     const outerW = layout.isFloating ? effectiveVisibleWidth : topShellWidth
@@ -1098,6 +1286,7 @@ export default function IslandEntry() {
     closingFromExpanded,
     setPageSwitching,
     pageSwitchDuration: layout.pageSwitchDuration,
+    useUniformExpandedFrame: layout.useUniformExpandedFrame,
     setPaneDir,
     page,
     motionReduced,
@@ -1229,7 +1418,8 @@ export default function IslandEntry() {
     contentHeight,
     setContentHeight,
     setChromeHeight,
-    page,
+    page: displayPage,
+    useUniformExpandedFrame: layout.useUniformExpandedFrame,
     blockingApproval,
     viewingOrcaActivity,
     setOrcaActivityOpen,
@@ -1915,6 +2105,47 @@ export default function IslandEntry() {
     }
   }, [page])
 
+  // 首次展开态稳定后闲时静默预热消费与便利贴快照，避免切入时闪现零值或读取中占位
+  const dataPrewarmedRef = useRef(false)
+  useEffect(() => {
+    if (!expanded || dataPrewarmedRef.current) return
+    dataPrewarmedRef.current = true
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    let idleId: number | undefined
+    const timer = window.setTimeout(() => {
+      const run = () => {
+        idleId = undefined
+        void preloadExpenseSnapshot()
+        void preloadStickyNotes()
+      }
+      if (typeof win.requestIdleCallback === 'function') {
+        idleId = win.requestIdleCallback(run, { timeout: 400 })
+      } else {
+        run()
+      }
+    }, 180)
+    return () => {
+      window.clearTimeout(timer)
+      if (idleId !== undefined && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId)
+      }
+    }
+  }, [expanded])
+
+  const ResolvedOcrResultPanel = resolvedOcrResultPanel ?? OcrResultPanel
+  const ResolvedNotificationsCenter = getSectionPanel('notifications', NotificationsCenter)
+  const ResolvedClipboardPopover = getSectionPanel('clipboard', ClipboardPopover)
+  const ResolvedTranslationPanel = getSectionPanel('translation', TranslationPanel)
+  const ResolvedFileShelf = getSectionPanel('files', FileShelf)
+  const ResolvedAudioMixer = getSectionPanel('audio', AudioMixer)
+  const ResolvedPackConsole = getSectionPanel('pack', PackConsole)
+  const ResolvedFlClashRoutingPanel = getSectionPanel('routing', FlClashRoutingPanel)
+  const ResolvedStickyNotesView = getSectionPanel('sticky', StickyNotesView)
+  const ResolvedExpensesPanel = getSectionPanel('expenses', ExpensesPanel)
+
   return (
     <div
       ref={viewportRef}
@@ -2023,7 +2254,9 @@ export default function IslandEntry() {
             height={effectiveVisibleHeight}
             cornerRadius={cornerRadius}
             customPath={isNotch ? effectiveTopOrbitPath : ''}
+            clipPath={isNotch ? effectiveTopNotchClipPath : ''}
             active={
+              !expanded &&
               capsule.orbitActive &&
               !dropZoneMorphActive
             }
@@ -2040,6 +2273,8 @@ export default function IslandEntry() {
             height={effectiveVisibleHeight}
             cornerRadius={cornerRadius}
             customPath={isNotch ? effectiveTopEdgeContourPath : ''}
+            clipPath={isNotch ? effectiveTopNotchClipPath : ''}
+            countdown={edgeProgress.countdown}
           />
 
           <div
@@ -2312,7 +2547,14 @@ export default function IslandEntry() {
               actionTapPose={layout.actionTapPose}
               bindChromeEl={bindTopChromeEl}
               bindModeNavEl={bindTopModeNavEl}
-              onNavHoverChange={setHoveredNavSection}
+              onNavHoverChange={(section) => {
+                setHoveredNavSection(section)
+                if (section) {
+                  void warmSectionPanel(section)
+                  if (section === 'expenses') void preloadExpenseSnapshot()
+                  if (section === 'sticky') void preloadStickyNotes()
+                }
+              }}
               onTabClick={interaction.onTabClick}
               onOpenPackConsole={interaction.openPackConsoleFromCapsule}
               onOpenQuestionCard={interaction.openQuestionCard}
@@ -2349,7 +2591,7 @@ export default function IslandEntry() {
                   <div ref={contentRef} className="island-content relative min-h-0 flex-none">
                     <Suspense fallback={null}>
                       {ocrPanelOpen && (expanded || geometryMoving) ? (
-                        <OcrResultPanel />
+                        <ResolvedOcrResultPanel />
                       ) : null}
                     </Suspense>
 
@@ -2363,7 +2605,7 @@ export default function IslandEntry() {
                         } as CSSProperties
                       }
                     >
-                      {shouldMountBody && (page === 'applications' ? (
+                      {shouldMountBody && (displayPage === 'applications' ? (
                         <IslandAppLauncher
                           key="applications"
                           ref={appLauncherRef}
@@ -2403,25 +2645,25 @@ export default function IslandEntry() {
                         />
                       ) : (
                         <div
-                          key={page}
-                          data-page={page}
+                          key={displayPage}
+                          data-page={displayPage}
                           className={`feature-pane overflow-hidden${
-                            page === 'audio'
+                            displayPage === 'audio'
                               ? ' feature-pane--audio'
-                              : page === 'routing'
+                              : displayPage === 'routing'
                                 ? ' feature-pane--routing'
-                                : page === 'notifications'
+                                : displayPage === 'notifications'
                                   ? ' feature-pane--notifications'
-                                  : page === 'expenses'
+                                  : displayPage === 'expenses'
                                     ? ' feature-pane--expenses'
                                     : ''
                           }`}
                           onScroll={ctx.closeContextMenu}
                         >
                           <Suspense fallback={null}>
-                            {page === 'notifications' && (
-                              <NotificationsCenter
-                                active={expanded && page === 'notifications'}
+                            {displayPage === 'notifications' && (
+                              <ResolvedNotificationsCenter
+                                active={expanded && displayPage === 'notifications'}
                                 requestedTab={notifTabRequest.tab}
                                 requestedTabSeq={notifTabRequest.seq}
                                 pendingPrompts={pendingPrompts}
@@ -2447,16 +2689,16 @@ export default function IslandEntry() {
                                 onAnswerApproval={interaction.handleApprovalAnswer}
                               />
                             )}
-                            {page === 'clipboard' && (
-                              <ClipboardPopover onReadingExplanation={setReadingExplanation} />
+                            {displayPage === 'clipboard' && (
+                              <ResolvedClipboardPopover onReadingExplanation={setReadingExplanation} />
                             )}
-                            {page === 'translation' && <TranslationPanel />}
-                            {page === 'files' && <FileShelf dragOver={receivingFiles} />}
-                            {page === 'audio' && <AudioMixer active={expanded} />}
-                            {page === 'pack' && <PackConsole />}
-                            {page === 'routing' && <FlClashRoutingPanel active={expanded} />}
-                            {page === 'sticky' && <StickyNotesView embedded />}
-                            {page === 'expenses' && <ExpensesPanel active={expanded} />}
+                            {displayPage === 'translation' && <ResolvedTranslationPanel />}
+                            {displayPage === 'files' && <ResolvedFileShelf dragOver={receivingFiles} />}
+                            {displayPage === 'audio' && <ResolvedAudioMixer active={expanded} />}
+                            {displayPage === 'pack' && <ResolvedPackConsole />}
+                            {displayPage === 'routing' && <ResolvedFlClashRoutingPanel active={expanded} />}
+                            {displayPage === 'sticky' && <ResolvedStickyNotesView embedded />}
+                            {displayPage === 'expenses' && <ResolvedExpensesPanel active={expanded} />}
                           </Suspense>
                         </div>
                       ))}

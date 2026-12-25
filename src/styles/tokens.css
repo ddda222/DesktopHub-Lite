@@ -217,7 +217,7 @@
   --glass-text-1: #ededf0;
   --glass-text-2: #a1a1aa;
   --glass-text-3: #71717a;
-  --glass-focus-ring: 0 0 0 2px #131316, 0 0 0 3.5px rgba(228, 228, 231, 0.38);
+  --glass-focus-ring: 0 0 0 1.5px rgba(228, 228, 231, 0.36);
   --glass-radius-panel: var(--r-shell);
   --glass-radius-card: var(--r-card);
   --glass-radius-chip: var(--r-control);

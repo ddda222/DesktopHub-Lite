@@ -1,5 +1,7 @@
 /**
- * useCapsuleEdgeProgress — 灵动岛收起态「整岛外轮廓沿边进度环」状态与倒计时 rAF Hook。
+ * useCapsuleEdgeProgress — 灵动岛收起态「沿边发丝进度环」状态与纯 CSS 合成层倒计时配置 Hook。
+ * - 零顶层 rAF setState：仅在事件到达、更新或超时结束时更新一次状态；
+ * - 连续倒计时交由子组件 CapsuleEdgeProgress 通过纯 CSS @keyframes (transform: scaleX) 在合成层驱动。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useHubStore, type CapsuleReceipt } from '@/store'
@@ -27,6 +29,15 @@ export interface UseCapsuleEdgeProgressOptions {
   explicitProgress?: EdgeProgressExplicitInput | null
 }
 
+/** 下发给 CapsuleEdgeProgress 的纯 CSS 倒计时规格（零 JS 逐帧轮询）。 */
+export interface EdgeProgressCountdownSpec {
+  key: string
+  startedAt: number
+  durationMs: number
+  initialRatio: number
+  paused: boolean
+}
+
 interface ReceiptCountdownAnchor {
   key: string
   kind: 'info' | 'success' | 'error'
@@ -35,6 +46,7 @@ interface ReceiptCountdownAnchor {
 }
 
 interface PulseCountdownAnchor {
+  key: string
   remainingMs: number
   syncedAt: number
   paused: boolean
@@ -66,7 +78,6 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
 
   const [receiptAnchor, setReceiptAnchor] = useState<ReceiptCountdownAnchor | null>(null)
   const [pulseAnchor, setPulseAnchor] = useState<PulseCountdownAnchor | null>(null)
-  const [nowMs, setNowMs] = useState(() => nowStamp())
 
   const receiptAnchorRef = useRef(receiptAnchor)
   receiptAnchorRef.current = receiptAnchor
@@ -91,7 +102,6 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
     if (effectiveReceipt) {
       const key = `receipt:${effectiveReceipt.id}:${effectiveReceipt.kind}:${effectiveReceipt.text}`
       if (receiptAnchorRef.current?.key !== key) {
-        setNowMs(stamp)
         setReceiptAnchor({
           key,
           kind: effectiveReceipt.kind,
@@ -105,7 +115,6 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
       const kind: 'error' | 'success' = capsuleStatus.icon === 'info' ? 'error' : 'success'
       const key = `feedback:${kind}:${capsuleStatus.text}`
       if (receiptAnchorRef.current?.key !== key) {
-        setNowMs(stamp)
         setReceiptAnchor({
           key,
           kind,
@@ -124,12 +133,15 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
       return
     }
     const stamp = nowStamp()
-    setNowMs(stamp)
-    setPulseAnchor({
-      remainingMs: activePulseBanner.remainingMs,
-      syncedAt: stamp,
-      paused: activePulseBanner.paused
-    })
+    const key = `pulse:${activePulseBanner.id}:${activePulseBanner.updatedAt}:${activePulseBanner.paused ? 'p' : 'r'}:${Math.round(activePulseBanner.remainingMs)}`
+    if (pulseAnchorRef.current?.key !== key) {
+      setPulseAnchor({
+        key,
+        remainingMs: activePulseBanner.remainingMs,
+        syncedAt: stamp,
+        paused: activePulseBanner.paused
+      })
+    }
   }, [
     activePulseBanner?.id,
     activePulseBanner?.updatedAt,
@@ -138,67 +150,52 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
     activePulseBanner?.phase
   ])
 
-  const needsCountdownRaf =
-    !expanded &&
-    revealed &&
-    barWindowVisible &&
-    !liquidChargeActive &&
-    !motionReduced &&
-    Boolean(receiptAnchor || (!translationLoading && pulseAnchor && !pulseAnchor.paused))
-
+  // 单次到期定时器：回执结束时清零一次状态（绝不启动每帧 rAF 循环）
   useEffect(() => {
-    if (!needsCountdownRaf) return
-    let rafId = 0
-
-    const stop = () => {
-      if (rafId) {
-        window.cancelAnimationFrame(rafId)
-        rafId = 0
-      }
+    if (!receiptAnchor || expanded || !revealed || !barWindowVisible || liquidChargeActive) {
+      return
     }
+    const elapsed = Math.max(0, nowStamp() - receiptAnchor.startedAt)
+    const waitMs = Math.max(0, receiptAnchor.durationMs - elapsed)
+    const timer = window.setTimeout(() => {
+      setReceiptAnchor((cur) => (cur?.key === receiptAnchor.key ? null : cur))
+    }, waitMs)
+    return () => window.clearTimeout(timer)
+  }, [receiptAnchor, expanded, revealed, barWindowVisible, liquidChargeActive])
 
-    const tick = () => {
-      rafId = 0
-      if (document.hidden) return
-      const stamp = nowStamp()
-      setNowMs(stamp)
-      const r = receiptAnchorRef.current
-      const receiptAlive = r ? stamp - r.startedAt < r.durationMs : false
-      const p = pulseAnchorRef.current
-      const pulseAlive = p && !p.paused ? stamp - p.syncedAt < p.remainingMs : false
-      if (receiptAlive || (!translationLoading && pulseAlive)) {
-        rafId = window.requestAnimationFrame(tick)
-      }
+  // 单次到期定时器：通知脉冲倒计时结束时清零一次状态
+  useEffect(() => {
+    if (
+      !pulseAnchor ||
+      pulseAnchor.paused ||
+      suppressNotificationPulse ||
+      expanded ||
+      !revealed ||
+      !barWindowVisible ||
+      liquidChargeActive
+    ) {
+      return
     }
-
-    const syncLoop = () => {
-      if (document.hidden) {
-        stop()
-        return
-      }
-      if (!rafId) {
-        setNowMs(nowStamp())
-        rafId = window.requestAnimationFrame(tick)
-      }
-    }
-
-    document.addEventListener('visibilitychange', syncLoop)
-    syncLoop()
-    return () => {
-      stop()
-      document.removeEventListener('visibilitychange', syncLoop)
-    }
-  }, [needsCountdownRaf, translationLoading])
+    const waitMs = Math.max(0, pulseAnchor.remainingMs)
+    const timer = window.setTimeout(() => {
+      setPulseAnchor((cur) => (cur?.key === pulseAnchor.key ? null : cur))
+    }, waitMs)
+    return () => window.clearTimeout(timer)
+  }, [
+    pulseAnchor,
+    suppressNotificationPulse,
+    expanded,
+    revealed,
+    barWindowVisible,
+    liquidChargeActive
+  ])
 
   const edgeProgressState = useMemo(() => {
-    const now = nowMs
     const receipt = receiptAnchor
       ? {
           active: true,
           kind: receiptAnchor.kind,
-          remainingMs: motionReduced
-            ? receiptAnchor.durationMs
-            : Math.max(0, receiptAnchor.durationMs - Math.max(0, now - receiptAnchor.startedAt)),
+          remainingMs: receiptAnchor.durationMs,
           durationMs: receiptAnchor.durationMs
         }
       : null
@@ -210,10 +207,7 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
             phase: activePulseBanner.phase,
             tone: activePulseBanner.tone,
             paused: pulseAnchor.paused,
-            remainingMs:
-              pulseAnchor.paused || motionReduced
-                ? pulseAnchor.remainingMs
-                : Math.max(0, pulseAnchor.remainingMs - Math.max(0, now - pulseAnchor.syncedAt)),
+            remainingMs: pulseAnchor.remainingMs,
             totalMs: GOLDEN_PULSE_MS
           }
         : null
@@ -233,12 +227,10 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
       explicitProgress
     })
   }, [
-    nowMs,
     receiptAnchor,
     pulseAnchor,
     activePulseBanner,
     suppressNotificationPulse,
-    motionReduced,
     expanded,
     revealed,
     liquidChargeActive,
@@ -249,8 +241,39 @@ export function useCapsuleEdgeProgress(options: UseCapsuleEdgeProgressOptions) {
     explicitProgress
   ])
 
+  const countdown = useMemo<EdgeProgressCountdownSpec | null>(() => {
+    if (!edgeProgressState.active || edgeProgressState.indeterminate) return null
+    if (receiptAnchor) {
+      return {
+        key: receiptAnchor.key,
+        startedAt: receiptAnchor.startedAt,
+        durationMs: receiptAnchor.durationMs,
+        initialRatio: 1,
+        paused: false
+      }
+    }
+    if (!suppressNotificationPulse && pulseAnchor && activePulseBanner && pulseAnchor.remainingMs > 0) {
+      return {
+        key: pulseAnchor.key,
+        startedAt: pulseAnchor.syncedAt,
+        durationMs: pulseAnchor.remainingMs,
+        initialRatio: Math.max(0, Math.min(1, pulseAnchor.remainingMs / GOLDEN_PULSE_MS)),
+        paused: pulseAnchor.paused
+      }
+    }
+    return null
+  }, [
+    edgeProgressState.active,
+    edgeProgressState.indeterminate,
+    receiptAnchor,
+    suppressNotificationPulse,
+    pulseAnchor,
+    activePulseBanner
+  ])
+
   return {
     resolvedTheme,
-    edgeProgressState
+    edgeProgressState,
+    countdown
   }
 }

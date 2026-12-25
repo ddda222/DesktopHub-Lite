@@ -697,8 +697,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   const orbitActive =
     !options.motionReduced &&
     !options.tucked &&
+    !options.expanded &&
     (capsuleStatus.kind === 'working' ||
-      capsuleStatus.kind === 'quick-ocr' ||
       capsuleStatus.kind === 'approval' ||
       options.urgentFeedback ||
       packHighlightTone !== null)

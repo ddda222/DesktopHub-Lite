@@ -62,11 +62,20 @@ export function QuickRoutingTab({
 }: QuickRoutingTabProps) {
   const [expandedAppName, setExpandedAppName] = useState<string | null>(null)
 
+  const useSingleCol = browserSites.length <= 4
+  const anyDistinctSiteLabel = browserSites.some((site) => {
+    const lbl = (site.label ?? '').trim()
+    return lbl.length > 0 && lbl.toLowerCase() !== site.domain.trim().toLowerCase()
+  })
+
   return (
     <div className="routing-view flex flex-col gap-1 pb-2">
       {quickSection === 'sites' ? (
         browserSites.length ? (
-          <div className="grid grid-cols-2 gap-1" data-group="browser-sites">
+          <div
+            className={useSingleCol ? 'flex flex-col gap-1' : 'grid grid-cols-2 gap-1.5'}
+            data-group="browser-sites"
+          >
             {browserSites.map((item) => {
               const activeOutlet =
                 item.configuredOutlet ??
@@ -107,7 +116,18 @@ export function QuickRoutingTab({
                           border: 'var(--line-strong)',
                           dot: 'var(--accent)'
                         }
-              const siteName = item.label || item.domain
+              const rawLabel = (item.label ?? '').trim()
+              const rawDomain = item.domain.trim()
+              const hasDistinctLabel =
+                rawLabel.length > 0 && rawLabel.toLowerCase() !== rawDomain.toLowerCase()
+              const siteName = hasDistinctLabel ? rawLabel : rawDomain
+              const cardHeightClass = useSingleCol
+                ? hasDistinctLabel
+                  ? 'h-[38px]'
+                  : 'h-[34px]'
+                : anyDistinctSiteLabel
+                  ? 'h-[38px]'
+                  : 'h-[34px]'
               const shortLabel = formatOutletShortLabel(
                 item.configuredOutlet,
                 profiles,
@@ -134,23 +154,31 @@ export function QuickRoutingTab({
               return (
                 <div
                   key={item.domain}
-                  className={`lg-glass-card flex h-[38px] items-center justify-between gap-1.5 rounded-control px-2.5 py-1 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
+                  className={`lg-glass-card flex ${cardHeightClass} items-center justify-between gap-1.5 rounded-control px-2.5 py-1 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
                     busyKeys.has(`dom:${item.domain}`)
                       ? ' opacity-60 pointer-events-none'
                       : ''
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-[11.5px] font-medium leading-tight text-ink">
+                    <span
+                      className={`truncate text-[11.5px] font-medium leading-tight text-ink${
+                        hasDistinctLabel ? '' : ' font-mono'
+                      }`}
+                    >
                       {siteName}
                     </span>
-                    <span className="truncate font-mono text-[9.5px] leading-tight text-ink-3">
-                      {item.domain}
-                    </span>
+                    {hasDistinctLabel ? (
+                      <span className="truncate font-mono text-[9.5px] leading-tight text-ink-3">
+                        {rawDomain}
+                      </span>
+                    ) : null}
                   </div>
                   <button
                     type="button"
-                    className="inline-flex h-[20px] max-w-[104px] flex-none items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85 cursor-pointer"
+                    className={`inline-flex h-[20px] ${
+                      useSingleCol ? 'max-w-[148px]' : 'max-w-[92px]'
+                    } flex-none items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85 cursor-pointer`}
                     style={{
                       background: pillTone.bg,
                       color: pillTone.color,

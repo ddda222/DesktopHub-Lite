@@ -224,10 +224,10 @@ test('日常微粒已彻底下线，开机汇聚独立保留；微信/邮件迁�
   )
 
   // 需求 5：剪贴板常用短语列表项常驻 1px 占位边框，消除悬停 +2px 抖动
-  const snippetRowMatch = clipboard.match(/const isActive = index === snippetActiveIndex[\s\S]{0,700}/)
+  const snippetRowMatch = clipboard.match(/const isActive = index === snippetActiveIndex[\s\S]{0,1200}/)
   assert.ok(snippetRowMatch, '应定位到常用短语列表项 className')
   assert.ok(
-    snippetRowMatch[0].includes('rounded-chip border transition-colors') &&
+    snippetRowMatch[0].includes('rounded-control border transition-colors') &&
       snippetRowMatch[0].includes('border-transparent hover:bg-[var(--hover)]'),
     '常用短语列表项必须常驻 border 并在非激活态使用 border-transparent 占位以实现 0px 抖动'
   )
@@ -1063,4 +1063,42 @@ test('分流单/多订阅切换、健康告警判定、冷却去重与静态红�
     { ...healthSnap, alerts: [] }
   )
   assert.equal(pillNeedReload?.label, '待重载')
+})
+
+test('切页零空壳直出缓存、2D 无 force3D 切页动画与消费页快照缓存契约回归', () => {
+  const entry = readIsland('IslandEntry.tsx')
+  assert.ok(
+    entry.includes('resolvedSectionPanels.has(page)') && entry.includes('getSectionPanel('),
+    'IslandEntry 必须使用 resolvedSectionPanels 同步直出组件，绕过 React.lazy 首次挂起'
+  )
+  assert.ok(!entry.includes('panelsPreloadedRef'), 'IslandEntry 不应重新引入 panelsPreloadedRef')
+
+  const geom = readIsland('composables/useIslandGeometry.ts')
+  assert.ok(
+    !geom.includes('force3D: true'),
+    'useIslandGeometry 切页动画禁止使用 force3D: true'
+  )
+  assert.ok(
+    geom.includes('force3D: false'),
+    'useIslandGeometry 切页动画应使用 2D 非 force3D 平滑过渡'
+  )
+
+  const interaction = readIsland('composables/useIslandInteraction.ts')
+  assert.ok(
+    interaction.includes('!o.useUniformExpandedFrame'),
+    'useIslandInteraction 应在固定高度展开框下跳过冗余 pageSwitching 根重渲染'
+  )
+
+  const expensesSrc = fs.readFileSync(
+    path.join(root, 'src', 'features', 'expenses', 'ExpensesPanel.tsx'),
+    'utf8'
+  )
+  assert.ok(
+    expensesSrc.includes('getCachedExpenseSnapshot') && expensesSrc.includes('setCachedExpenseSnapshot'),
+    'ExpensesPanel 必须接入内存快照缓存以消除切入零值闪烁'
+  )
+  assert.ok(
+    entry.includes('preloadStickyNotes') && entry.includes('preloadExpenseSnapshot'),
+    'IslandEntry 必须在展开闲时预热消费与便利贴快照缓存'
+  )
 })

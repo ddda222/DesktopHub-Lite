@@ -83,7 +83,7 @@ export const iconPaths: Record<IconName, string> = {
   'align-center': '<path d="M12 2v4M12 18v4"/><rect x="5" y="6" width="14" height="12" rx="2"/>',
   'align-right': '<path d="M20 3v18"/><rect x="4" y="6" width="13" height="12" rx="2"/>',
   clipboard:
-    '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/>',
+    '<path d="M16 4.5h2a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="5" rx="1.2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   back: '<path d="m15 18-6-6 6-6"/>',

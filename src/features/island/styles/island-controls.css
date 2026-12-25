@@ -50,6 +50,10 @@
   box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none;
 }
 .island.expanded .island-top-shell > .capsule-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
   height: 8px;
   min-height: 8px;
   overflow: hidden;
@@ -103,12 +107,40 @@
 .island .expanded-content.can-scroll { overflow-y: auto; }
 .island-hit-area.moving .expanded-content { scrollbar-width: none; }
 .island.has-ctx-menu .app-grid { overflow: hidden !important; }
-.island .island-chrome,
 .island .island-content {
   position: relative; left: 50%; margin-left: calc((var(--content-width) - 2 * var(--content-gutter)) / -2);
   width: calc(var(--content-width) - 2 * var(--content-gutter));
 }
-.island .island-chrome { margin-bottom: 8px; }
+.island .island-chrome {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: calc(var(--content-width) - 2 * var(--content-gutter));
+  margin-bottom: 8px;
+}
+.island-viewport.anchor-left .island .island-chrome {
+  align-self: flex-start;
+  margin-left: calc(var(--ear-left, 0px) + var(--content-gutter));
+}
+.island-viewport.anchor-right .island .island-chrome {
+  align-self: flex-end;
+  margin-right: calc(var(--ear-right, 0px) + var(--content-gutter));
+}
+/* 纯收起态下 .island-chrome 脱流并锚定最终 top: 8px，展开第 0ms 零垂直拉跳 */
+.island:not(.expanded):not(.is-collapsing) > .island-top-shell:not(.is-drop-zone-active) > .island-chrome {
+  position: absolute;
+  top: 8px;
+  visibility: hidden;
+  pointer-events: none;
+}
+.island-viewport.anchor-left .island:not(.expanded):not(.is-collapsing) > .island-top-shell:not(.is-drop-zone-active) > .island-chrome {
+  left: calc(var(--ear-left, 0px) + var(--content-gutter));
+  margin-left: 0;
+}
+.island-viewport.anchor-right .island:not(.expanded):not(.is-collapsing) > .island-top-shell:not(.is-drop-zone-active) > .island-chrome {
+  right: calc(var(--ear-right, 0px) + var(--content-gutter));
+  margin-right: 0;
+}
 .island .island-top-shell:has(.topbar.is-more-open) {
   z-index: 40;
   overflow: visible;
@@ -164,9 +196,12 @@
 /* 应用搜索、分类胶囊与网格列宽 */
 .island .app-search-box input {
   flex: 1 1 auto; min-width: 0; border: 0; background: transparent; color: var(--text);
-  font-size: 12px; outline: none;
+  font-size: 12px; outline: none; box-shadow: none;
 }
-.island .app-search-box:focus-within { box-shadow: var(--glass-focus-ring); }
+.island .app-search-box:focus-within {
+  border-color: var(--input-bd-focus, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--accent)) 32%, transparent);
+}
 .island .categories { scrollbar-width: none; }
 .island .categories::-webkit-scrollbar { display: none; height: 0; }
 .island .categories.has-fade-right {
@@ -223,4 +258,7 @@
 
 /* 功能子页共享容器与等高约束 */
 .island .feature-pane { min-height: 0; flex: 1 1 auto; }
-.island .feature-pane .search:focus-within { box-shadow: var(--glass-focus-ring); }
+.island .feature-pane .search:focus-within {
+  border-color: var(--input-bd-focus, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--accent)) 32%, transparent);
+}

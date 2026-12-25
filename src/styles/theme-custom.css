@@ -491,8 +491,10 @@
   background: var(--input-bg, var(--custom-well-bg)) !important;
   border-color: var(--input-bd, var(--line)) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'] .lg-glass-input:focus-within {
+:root[data-theme='custom'][data-theme-custom='1'] .lg-glass-input:focus-within,
+:root[data-theme='custom'][data-theme-custom='1'] .lg-glass-trough:focus-within {
   border-color: var(--input-bd-focus, var(--custom-accent)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--custom-accent)) 32%, transparent) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(input, textarea) {
   caret-color: var(--caret-color, var(--custom-accent));

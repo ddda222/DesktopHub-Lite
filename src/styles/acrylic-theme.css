@@ -126,7 +126,7 @@
   --glass-text-1: #f1f5f9;
   --glass-text-2: #cbd5e1;
   --glass-text-3: #94a3b8;
-  --glass-focus-ring: 0 0 0 2px rgba(14, 19, 27, 0.8), 0 0 0 3.5px rgba(125, 211, 252, 0.42);
+  --glass-focus-ring: 0 0 0 1.5px rgba(125, 211, 252, 0.45);
 
   /* 收起态胶囊微件令牌 */
   --capsule-track: rgba(203, 213, 225, 0.16);
@@ -145,10 +145,6 @@
 :root[data-theme='acrylic'] :is(.island-hit-area, .pop-root) {
   font-family: var(--font-sans);
   letter-spacing: 0;
-}
-
-:root[data-theme='acrylic'] .island-hit-area .island.expanded:has(.toolbar.is-compact-nav) {
-  --content-gutter: 14px;
 }
 
 :root[data-theme='acrylic'] .island-hit-area .island.expanded.shape-floating {
@@ -209,6 +205,12 @@
   background: rgba(2, 6, 23, 0.2);
   border-color: rgba(203, 213, 225, 0.15);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme='acrylic'] .lg-glass-input:focus-within,
+:root[data-theme='acrylic'] .lg-glass-trough:focus-within {
+  border-color: var(--input-bd-focus, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--accent)) 32%, transparent);
 }
 
 :root[data-theme='acrylic'] .lg-glass-card {

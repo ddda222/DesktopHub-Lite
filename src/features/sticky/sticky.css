@@ -80,8 +80,8 @@
 
 .sticky-workspace .addrow.lg-glass-input:focus-within {
   background: var(--glass-chip-bg);
-  border-color: var(--glass-selected-border);
-  box-shadow: var(--glass-focus-ring);
+  border-color: var(--input-bd-focus, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--accent)) 32%, transparent);
 }
 
 /* 拖拽排序插入位置指示线 */

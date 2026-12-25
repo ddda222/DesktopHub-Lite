@@ -1,5 +1,4 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { gsap } from '@/lib/gsapMotion'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 import './motion.css'
 
@@ -87,9 +86,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
 
   const hasObservedRef = useRef(false)
   const imperativeActiveRef = useRef(false)
-  const unmountedRef = useRef(false)
-  const breathTimerRef = useRef<number | null>(null)
-  const breathStartedAtRef = useRef(0)
   const stateRef = useRef({
     moving,
     suspendDuringMotion,
@@ -158,43 +154,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     []
   )
 
-  const killBreathAnimation = () => {
-    if (breathTimerRef.current !== null) {
-      window.clearTimeout(breathTimerRef.current)
-      breathTimerRef.current = null
-    }
-    const el = breathRimRef.current
-    if (el) {
-      gsap.killTweensOf(el)
-      el.style.opacity = ''
-      gsap.set(el, { clearProps: 'strokeDasharray,strokeDashoffset,opacity,transform,willChange' })
-    }
-  }
-
-  const startBreathLoop = (mode: 'working' | 'question') => {
-    const el = breathRimRef.current
-    if (!el || isMotionReduced(stateRef.current.reduced) || stateRef.current.shape === 'line') return
-    killBreathAnimation()
-    if (document.hidden) return
-    const isQuestion = mode === 'question'
-    const minOpacity = isQuestion ? 0.16 : 0.1
-    const maxOpacity = isQuestion ? 0.52 : 0.3
-    const halfPeriodMs = (isQuestion ? 1.15 : 1.55) * 1000
-    breathStartedAtRef.current = performance.now()
-    // 改用 ~20fps 轻量定时器正弦驱动，避免 GSAP repeat:-1 锁住 180Hz ticker
-    const step = () => {
-      if (unmountedRef.current || document.hidden || stateRef.current.shape === 'line' || isMotionReduced(stateRef.current.reduced)) {
-        breathTimerRef.current = null
-        return
-      }
-      const elapsed = performance.now() - breathStartedAtRef.current
-      const wave = 0.5 - 0.5 * Math.cos((elapsed / halfPeriodMs) * Math.PI)
-      el.style.opacity = (minOpacity + (maxOpacity - minOpacity) * wave).toFixed(3)
-      breathTimerRef.current = window.setTimeout(step, 50)
-    }
-    step()
-  }
-
   useEffect(() => {
     if (!hasObservedRef.current && width > 0 && height > 0) {
       setDrawnSize({ width, height })
@@ -216,7 +175,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
 
   // ResizeObserver for resting-state geometry sync (bypassed during imperative spring motion)
   useEffect(() => {
-    unmountedRef.current = false
     const svgEl = svgRef.current
     if (!svgEl) return
     const initialBox = svgEl.getBoundingClientRect()
@@ -241,40 +199,12 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     })
     resize.observe(svgEl)
     return () => {
-      unmountedRef.current = true
       resize.disconnect()
-      killBreathAnimation()
     }
   }, [])
 
-  useEffect(() => {
-    const syncBreathVisibility = () => {
-      if (document.hidden) {
-        killBreathAnimation()
-        return
-      }
-      const cur = stateRef.current
-      if (!cur.reduced && !isMotionReduced(cur.reduced) && cur.shape !== 'line' && (cur.breathState === 'working' || cur.breathState === 'question')) {
-        startBreathLoop(cur.breathState)
-      }
-    }
-    if (reduced || isMotionReduced(reduced) || shape === 'line') {
-      killBreathAnimation()
-      return
-    }
-    if (breathState === 'working' || breathState === 'question') {
-      startBreathLoop(breathState)
-    } else {
-      killBreathAnimation()
-    }
-    document.addEventListener('visibilitychange', syncBreathVisibility)
-    return () => {
-      document.removeEventListener('visibilitychange', syncBreathVisibility)
-    }
-  }, [breathState, shape, reduced])
-
   const showBreathRim =
-    !reduced && shape !== 'line' && (breathState === 'working' || breathState === 'question')
+    !reduced && !isMotionReduced(reduced) && shape !== 'line' && (breathState === 'working' || breathState === 'question')
 
   const contours = useMemo(() => {
     const w = Math.max(4, drawnSize.width)

@@ -17,6 +17,10 @@ export interface ExpenseBudgetBarProps {
   spentCents: number
   budgetCents: number | null
   saving?: boolean
+  editing?: boolean
+  onEditingChange?: (editing: boolean) => void
+  /** 为 true 时未设预算且非编辑态返回 null，由父级 KPI 第 1 行内嵌按钮触发 */
+  hideEmptyTrigger?: boolean
   onSave: (cents: number | null) => Promise<void>
 }
 
@@ -24,25 +28,48 @@ export default function ExpenseBudgetBar({
   spentCents,
   budgetCents,
   saving = false,
+  editing,
+  onEditingChange,
+  hideEmptyTrigger = false,
   onSave
 }: ExpenseBudgetBarProps) {
-  const [editing, setEditing] = useState(false)
+  const [internalEditing, setInternalEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const prevEditingRef = useRef(false)
+  const budgetCentsRef = useRef(budgetCents)
+  budgetCentsRef.current = budgetCents
+
+  const isEditing = editing ?? internalEditing
+  const updateEditing = (next: boolean) => {
+    setInternalEditing(next)
+    onEditingChange?.(next)
+  }
 
   const progress = computeBudgetProgress(spentCents, budgetCents)
 
   useEffect(() => {
-    if (!editing) return
+    const enteringEdit = isEditing && !prevEditingRef.current
+    prevEditingRef.current = isEditing
+    if (!isEditing) return
+    if (enteringEdit) {
+      const currentBudget = budgetCentsRef.current
+      setDraft(
+        currentBudget !== null && currentBudget > 0
+          ? (currentBudget / 100).toFixed(2).replace(/\.00$/, '')
+          : ''
+      )
+      setError(null)
+    }
     inputRef.current?.focus()
     inputRef.current?.select()
-  }, [editing])
+  }, [isEditing])
 
   const openEditor = () => {
     setDraft(budgetCents !== null && budgetCents > 0 ? (budgetCents / 100).toFixed(2).replace(/\.00$/, '') : '')
     setError(null)
-    setEditing(true)
+    updateEditing(true)
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -54,16 +81,16 @@ export default function ExpenseBudgetBar({
     }
     setError(null)
     await onSave(check.cents)
-    setEditing(false)
+    updateEditing(false)
   }
 
   const handleClear = async () => {
     setError(null)
     await onSave(null)
-    setEditing(false)
+    updateEditing(false)
   }
 
-  if (editing) {
+  if (isEditing) {
     return (
       <form
         className="flex flex-wrap items-center gap-1.5 border-t border-line pt-1.5"
@@ -85,7 +112,7 @@ export default function ExpenseBudgetBar({
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation()
-              setEditing(false)
+              updateEditing(false)
               setError(null)
             }
           }}
@@ -114,7 +141,7 @@ export default function ExpenseBudgetBar({
           type="button"
           aria-label="取消编辑月预算"
           onClick={() => {
-            setEditing(false)
+            updateEditing(false)
             setError(null)
           }}
         >
@@ -130,6 +157,7 @@ export default function ExpenseBudgetBar({
   }
 
   if (!progress) {
+    if (hideEmptyTrigger) return null
     return (
       <div className="flex items-center justify-end border-t border-line pt-1">
         <UiButton variant="ghost" size="sm" onClick={openEditor}>

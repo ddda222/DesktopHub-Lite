@@ -1864,7 +1864,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 折叠式周期规则 & 类别管理区 */}
               {showCycleEditor && activeCategory && (
-                <div className="cycle-editor scroll-y flex-none max-h-[55%] overflow-y-auto flex flex-col gap-2 p-3 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
+                <div className="cycle-editor scroll-y flex-none max-h-[72%] overflow-y-auto flex flex-col gap-2 p-3 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
                   <div className="cycle-row flex items-center justify-between gap-2">
                     <span className="field-label flex-none text-xs font-medium text-ink-2">类别</span>
                     <div className="cat-manage-ops inline-flex items-center gap-1.5">

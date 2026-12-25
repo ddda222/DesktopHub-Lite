@@ -292,13 +292,23 @@ class BackdropController:
         disp = get_display_info()
         dw = disp["width"] or 2560
         dh = disp["height"] or 1440
+        rc = get_window_rect(target_hwnd) if target_hwnd else None
         if fixed_roi:
-            x = max(0, int(fixed_roi.get("left", 0)) - padding)
-            y = max(0, int(fixed_roi.get("top", 0)) - padding)
-            r = min(dw, int(fixed_roi.get("left", 0)) + int(fixed_roi.get("width", 400)) + padding)
-            b = min(dh, int(fixed_roi.get("top", 0)) + int(fixed_roi.get("height", 300)) + padding)
+            fx = int(fixed_roi.get("left", 0))
+            fy = int(fixed_roi.get("top", 0))
+            fr = fx + int(fixed_roi.get("width", 400))
+            fb = fy + int(fixed_roi.get("height", 300))
+            # 与目标窗口矩形取外接并集，确保垫底布始终完整包裹目标窗口，避免扫出外部桌面/Orca 窗口边缘
+            if rc:
+                fx = min(fx, rc[0])
+                fy = min(fy, rc[1])
+                fr = max(fr, rc[2])
+                fb = max(fb, rc[3])
+            x = max(0, fx - padding)
+            y = max(0, fy - padding)
+            r = min(dw, fr + padding)
+            b = min(dh, fb + padding)
         else:
-            rc = get_window_rect(target_hwnd)
             if not rc:
                 return
             x = max(0, rc[0] - padding)
@@ -706,6 +716,7 @@ def _analyze_frames_and_save_artifacts(
     raw_frames_in_memory: list[np.ndarray] | None = None,
     ts_ms_in_memory: list[float] | None = None,
     capture_backend: str = "ddagrab",
+    detect_blank_body: bool = False,
 ) -> dict[str, Any]:
     w, h = roi["width"], roi["height"]
     frame_bytes = w * h * 3
@@ -717,6 +728,8 @@ def _analyze_frames_and_save_artifacts(
     xt_rows: list[np.ndarray] = []
     yt_cols: list[np.ndarray] = []
     ts_ms: list[float] = []
+    body_nonbg_ratios: list[float] = []
+    body_rect: tuple[int, int, int, int] | None = None
 
     first_small: np.ndarray | None = None
     prev_small: np.ndarray | None = None
@@ -731,8 +744,37 @@ def _analyze_frames_and_save_artifacts(
 
     def _consume_frame(idx: int, rgb: np.ndarray, t_val: float) -> None:
         nonlocal first_small, prev_small, max_diff_idx, max_diff_val
-        nonlocal first_frame_rgb, last_frame_rgb, prev_to_last_rgb
+        nonlocal first_frame_rgb, last_frame_rgb, prev_to_last_rgb, body_rect
         ts_ms.append(t_val)
+        if detect_blank_body:
+            if body_rect is None:
+                cx = w // 2
+                col_luma = rgb[:, cx, :].mean(axis=1)
+                ys = np.where(col_luma > 8.0)[0]
+                if len(ys) >= 20:
+                    y_top, y_bot = int(ys[0]), int(ys[-1])
+                    mid_y = (y_top + y_bot) // 2
+                    row_luma = rgb[mid_y, :, :].mean(axis=1)
+                    xs = np.where(row_luma > 8.0)[0]
+                    if len(xs) >= 120:
+                        x_left, x_right = int(xs[0]), int(xs[-1])
+                        bx0 = max(0, x_left + 22)
+                        bx1 = min(w, x_right - 22)
+                        by0 = max(0, y_top + 56)
+                        by1 = min(h, y_bot - 26)
+                        if bx1 - bx0 >= 80 and by1 - by0 >= 80:
+                            body_rect = (bx0, by0, bx1, by1)
+                if body_rect is None:
+                    bx0 = max(0, cx - 220)
+                    bx1 = min(w, cx + 220)
+                    by0 = max(0, min(h - 40, 60))
+                    by1 = min(h, max(by0 + 80, min(h - 26, 370)))
+                    body_rect = (bx0, by0, bx1, by1)
+            bx0, by0, bx1, by1 = body_rect
+            body = rgb[by0:by1:2, bx0:bx1:2]
+            med = np.median(body.reshape(-1, 3), axis=0)
+            dist = np.abs(body.astype(np.int16) - med.astype(np.int16)).mean(axis=2)
+            body_nonbg_ratios.append(float((dist > 5.0).mean()))
         small = rgb[::4, ::4].astype(np.int16)
         luma.append(float(small.mean()))
         xt_rows.append(rgb[h // 2, :, :].copy())
@@ -880,6 +922,66 @@ def _analyze_frames_and_save_artifacts(
                         drop_frame = i
                     event_markers.append((i, f"DROP#{i}", (244, 114, 182)))
 
+    # 切页正文区空壳帧检测（连续 >= 2 帧正文非背景像素占比 < 0.022 判定为空壳闪断）
+    blank_runs: list[dict[str, Any]] = []
+    blank_total_frames = 0
+    blank_max_ms = 0.0
+    blank_min_nonbg = 1.0
+    worst_blank_mid = -1
+    if detect_blank_body and body_nonbg_ratios:
+        blank_min_nonbg = round(min(body_nonbg_ratios), 4)
+        blank_thresh = 0.022
+        run_start = -1
+        for i, ratio in enumerate(body_nonbg_ratios):
+            if ratio < blank_thresh:
+                if run_start < 0:
+                    run_start = i
+            elif run_start >= 0:
+                run_len = i - run_start
+                if run_len >= 2:
+                    t_start = ts_ms[run_start]
+                    t_end = ts_ms[i - 1]
+                    dur_ms = round(t_end - t_start + (1000.0 / max(1, target_fps)), 1)
+                    run_min = round(min(body_nonbg_ratios[run_start:i]), 4)
+                    blank_runs.append({
+                        "startFrame": run_start,
+                        "endFrame": i - 1,
+                        "frames": run_len,
+                        "startMs": round(t_start, 1),
+                        "endMs": round(t_end, 1),
+                        "durationMs": dur_ms,
+                        "minNonBgRatio": run_min,
+                    })
+                    blank_total_frames += run_len
+                    mid_f = (run_start + i - 1) // 2
+                    event_markers.append((mid_f, f"BLANK {run_len}f", (239, 68, 68)))
+                    if dur_ms > blank_max_ms:
+                        blank_max_ms = dur_ms
+                        worst_blank_mid = mid_f
+                run_start = -1
+        if run_start >= 0:
+            run_len = len(body_nonbg_ratios) - run_start
+            if run_len >= 2:
+                t_start = ts_ms[run_start]
+                t_end = ts_ms[-1]
+                dur_ms = round(t_end - t_start + (1000.0 / max(1, target_fps)), 1)
+                run_min = round(min(body_nonbg_ratios[run_start:]), 4)
+                blank_runs.append({
+                    "startFrame": run_start,
+                    "endFrame": len(body_nonbg_ratios) - 1,
+                    "frames": run_len,
+                    "startMs": round(t_start, 1),
+                    "endMs": round(t_end, 1),
+                    "durationMs": dur_ms,
+                    "minNonBgRatio": run_min,
+                })
+                blank_total_frames += run_len
+                mid_f = (run_start + len(body_nonbg_ratios) - 1) // 2
+                event_markers.append((mid_f, f"BLANK {run_len}f", (239, 68, 68)))
+                if dur_ms > blank_max_ms:
+                    blank_max_ms = dur_ms
+                    worst_blank_mid = mid_f
+
     # 生成时空切片图
     if kymograph_path:
         _save_kymograph(
@@ -910,8 +1012,10 @@ def _analyze_frames_and_save_artifacts(
         if prev_to_last_rgb is not None:
             end_i = max(0, active_end - 2)
             pick_special.append(("settle_tail", end_i, f"TAIL #{end_i} t={ts_ms[min(n-1, end_i)]:.1f}ms"))
+        if detect_blank_body and worst_blank_mid >= 0:
+            pick_special.append(("blank_shell", worst_blank_mid, f"BLANK_SHELL #{worst_blank_mid} t={ts_ms[min(n-1, worst_blank_mid)]:.1f}ms max={blank_max_ms:.1f}ms"))
 
-        for kind, fi, label in pick_special[:3]:
+        for kind, fi, label in pick_special[:4]:
             arr = saved_ring.get(fi)
             if arr is None:
                 if kind == "settle_tail" and prev_to_last_rgb is not None:
@@ -980,7 +1084,7 @@ def _analyze_frames_and_save_artifacts(
     width_reversals = _count_reversals(widths, 2)
     height_reversals = _count_reversals(heights, 2)
 
-    return {
+    result: dict[str, Any] = {
         "ok": True,
         "captureBackend": capture_backend,
         "roi": roi,
@@ -1010,6 +1114,13 @@ def _analyze_frames_and_save_artifacts(
         "filmstripPath": filmstrip_path if (filmstrip_path and Path(filmstrip_path).exists()) else "",
         "anomalyFrames": anomaly_frames,
     }
+    if detect_blank_body:
+        result["tabSwitchBlankFrames"] = blank_total_frames
+        result["tabSwitchBlankBurstCount"] = len(blank_runs)
+        result["tabSwitchBlankMaxMs"] = round(blank_max_ms, 1)
+        result["tabSwitchBlankMinNonBg"] = blank_min_nonbg
+        result["tabSwitchBlankRuns"] = blank_runs
+    return result
 
 
 def record_motion(
@@ -1025,6 +1136,7 @@ def record_motion(
     anomaly_dir: str = "",
     target_fps: int = 120,
     slowmo_factor: float = 5.0,
+    detect_blank_body: bool = False,
 ) -> dict[str, Any]:
     disp = get_display_info()
     rc0 = get_window_rect(hwnd) if hwnd else None
@@ -1114,6 +1226,7 @@ def record_motion(
                 rects=rects,
                 ffmpeg_exe=ffmpeg_exe,
                 capture_backend="ddagrab",
+                detect_blank_body=detect_blank_body,
             )
 
     # 降级回退：mss 内存抓取（仍生成切片图与异常分析，并标记 mss_fallback）
@@ -1152,6 +1265,7 @@ def record_motion(
         raw_frames_in_memory=raw_frames,
         ts_ms_in_memory=ts_ms,
         capture_backend="mss_fallback",
+        detect_blank_body=detect_blank_body,
     )
 
 
@@ -1620,6 +1734,7 @@ def main() -> None:
                     str(cmd_params.get("anomalyDir", "")),
                     int(cmd_params.get("targetFps", 120)),
                     float(cmd_params.get("slowmoFactor", 5.0)),
+                    bool(cmd_params.get("detectBlankBody", False)),
                 )
             else:
                 res = sample_process_cpu(int(cmd_params["pid"]), int(cmd_params.get("sampleMs", 1200)))

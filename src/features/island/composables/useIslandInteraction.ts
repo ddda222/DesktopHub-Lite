@@ -185,6 +185,8 @@ export interface UseIslandInteractionOptions {
   setPageSwitching: (value: boolean) => void
   /** 获取切页持续时长（ms）。 */
   pageSwitchDuration: () => number
+  /** 是否采用统一固定展开高度（为 true 时切页无需触发整树 pageSwitching 状态重渲染）。 */
+  useUniformExpandedFrame?: boolean
   /** 切页方向更新。 */
   setPaneDir: (dir: 1 | -1) => void
   /** 当前功能页。 */
@@ -1863,7 +1865,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const nextIdx = o.sections.findIndex(item => item.value === options.page)
     if (prevIdx >= 0 && nextIdx >= 0) o.setPaneDir(nextIdx >= prevIdx ? 1 : -1)
     if (!rt.closeCommitted) cancelHoverClose()
-    if (o.expanded && !o.motionReduced) {
+    if (o.expanded && !o.motionReduced && !o.useUniformExpandedFrame) {
       o.setPageSwitching(true)
       clearTimeout(rt.pageSwitchTimer)
       rt.pageSwitchTimer = setTimeout(() => {
