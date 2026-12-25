@@ -184,3 +184,25 @@ export interface MixerVisibility {
   devices: Record<string, string>
   apps: Record<string, string>
 }
+
+export type {
+  BudgetProgressModel,
+  ExpenseClassifyResult,
+  ExpenseCsvExportResult,
+  ExpenseFolderSummary,
+  ExpensePeriodMode,
+  ExpenseRecord,
+  ExpenseSnapshot,
+  ExpenseSubscriptionScanResult,
+  ExpenseSubscriptionsDoc,
+  ExpenseSyncMeta,
+  ExpenseSyncResult,
+  ExpenseViewMode,
+  ManualExpenseChannel,
+  ManualExpenseCurrency,
+  ManualExpenseDraft,
+  SubscriptionCadence,
+  SubscriptionItem,
+  SubscriptionSource,
+  SubscriptionStatus
+} from '@/features/expenses/types'

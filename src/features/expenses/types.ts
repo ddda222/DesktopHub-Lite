@@ -3,6 +3,13 @@
  */
 
 export type ExpensePeriodMode = 'day' | 'week' | 'month'
+export type ExpenseViewMode = ExpensePeriodMode | 'subscriptions'
+
+export const MANUAL_EXPENSE_CHANNELS = ['微信', '支付宝', '现金', '银行卡', '其他'] as const
+export type ManualExpenseChannel = (typeof MANUAL_EXPENSE_CHANNELS)[number]
+
+export const MANUAL_EXPENSE_CURRENCIES = ['CNY', 'USD', 'HKD', 'EUR', 'GBP', 'JPY'] as const
+export type ManualExpenseCurrency = (typeof MANUAL_EXPENSE_CURRENCIES)[number]
 
 export const EXPENSE_CATEGORIES = [
   '餐饮美食',
@@ -53,6 +60,10 @@ export interface ExpenseRecord {
   source: string
   sourceFolder: string | null
   sourceUid: number | null
+  channel?: string | null
+  note?: string | null
+  settledCnyCents?: number | null
+  fxCalibrated?: boolean
   createdAtMs: number
 }
 
@@ -67,6 +78,34 @@ export interface ExpenseSyncMeta {
   lastError: string | null
 }
 
+export type SubscriptionCadence = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly'
+export type SubscriptionStatus = 'candidate' | 'confirmed' | 'dismissed'
+export type SubscriptionSource = 'heuristic' | 'ai'
+
+export interface SubscriptionItem {
+  id: string
+  merchantKey: string
+  serviceName: string
+  rawMerchant: string
+  cadence: SubscriptionCadence | string
+  avgAmountCents: number
+  currency: string
+  monthlyCnyCents: number
+  avgIntervalDays: number
+  occurrences: number
+  lastChargeDate: string
+  nextExpectedDate: string
+  status: SubscriptionStatus | string
+  source: SubscriptionSource | string
+  advice: string
+  matchedRecordIds: string[]
+}
+
+export interface ExpenseSubscriptionsDoc {
+  lastScannedAtMs: number
+  items: SubscriptionItem[]
+}
+
 export interface ExpenseSnapshot {
   records: ExpenseRecord[]
   meta: ExpenseSyncMeta
@@ -74,6 +113,8 @@ export interface ExpenseSnapshot {
   llmConfigured: boolean
   llmModel: string
   mailAccountMasked: string | null
+  monthlyBudgetCents: number | null
+  subscriptions: ExpenseSubscriptionsDoc
 }
 
 export interface ExpenseFolderSummary {
@@ -91,6 +132,7 @@ export interface ExpenseSyncResult {
   folders: ExpenseFolderSummary[]
   classifiedCount: number
   classifyError: string | null
+  calibratedFxCount?: number
 }
 
 export interface ExpenseClassifyResult {
@@ -99,4 +141,40 @@ export interface ExpenseClassifyResult {
   failedCount: number
   skippedLockedCount: number
   error: string | null
+}
+
+export interface ExpenseSubscriptionScanResult {
+  snapshot: ExpenseSnapshot
+  detectedCount: number
+  activeCount: number
+  usedAi: boolean
+  fallbackNote: string | null
+}
+
+export interface ExpenseCsvExportResult {
+  cancelled: boolean
+  path: string | null
+  rowCount: number
+}
+
+export interface ManualExpenseDraft {
+  date: string
+  time?: string
+  merchant: string
+  amountYuan: string
+  currency: string
+  channel: string
+  category: string | null
+  note: string
+}
+
+export interface BudgetProgressModel {
+  spentCents: number
+  budgetCents: number
+  ratio: number
+  fillPercent: number
+  percent: number
+  status: 'normal' | 'warning' | 'over'
+  overCents: number
+  remainingCents: number
 }

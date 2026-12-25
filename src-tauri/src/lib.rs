@@ -26,6 +26,7 @@ mod expense;
 mod file_shelf;
 mod flclash;
 mod flclash_traffic;
+mod full_backup;
 mod icons;
 mod image_preview;
 mod audio;
@@ -2142,6 +2143,9 @@ pub fn run() {
             config_transfer::cancel_configuration_import,
             config_transfer::apply_configuration_import,
             config_transfer::export_theme_custom_json,
+            full_backup::full_backup_export_zip,
+            full_backup::full_backup_inspect_zip,
+            full_backup::full_backup_import_zip,
             theme_assets::theme_asset_save,
             theme_assets::theme_asset_load,
             theme_assets::theme_asset_delete,
@@ -2423,6 +2427,13 @@ pub fn run() {
             expense::expense_update_category,
             expense::expense_delete_record,
             expense::expense_add_manual,
+            expense::expense_update_manual,
+            expense::expense_delete_manual,
+            expense::expense_set_monthly_budget,
+            expense::expense_scan_subscriptions,
+            expense::expense_set_subscription_status,
+            expense::expense_export_csv,
+            expense::expense_calibrate_fx,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DesktopHub Lite")

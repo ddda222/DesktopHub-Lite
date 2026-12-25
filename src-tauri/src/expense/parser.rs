@@ -112,11 +112,11 @@ pub(crate) fn make_record_id(
     hex
 }
 
-fn normalize_spaces(text: &str) -> String {
+pub(crate) fn normalize_spaces(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn decode_html_entities(input: &str) -> String {
+pub(crate) fn decode_html_entities(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(amp) = rest.find('&') {
@@ -164,7 +164,7 @@ fn decode_html_entities(input: &str) -> String {
     out
 }
 
-fn collect_bodies(part: &ParsedMail<'_>, htmls: &mut Vec<String>, plains: &mut Vec<String>) {
+pub(crate) fn collect_bodies(part: &ParsedMail<'_>, htmls: &mut Vec<String>, plains: &mut Vec<String>) {
     let disp = part.get_content_disposition();
     if disp.disposition == DispositionType::Attachment
         || disp.params.contains_key("filename")
@@ -193,7 +193,7 @@ fn collect_bodies(part: &ParsedMail<'_>, htmls: &mut Vec<String>, plains: &mut V
     }
 }
 
-fn strip_html_to_lines(html: &str) -> Vec<String> {
+pub(crate) fn strip_html_to_lines(html: &str) -> Vec<String> {
     static RE_NOISE: OnceLock<Regex> = OnceLock::new();
     static RE_TAGS: OnceLock<Regex> = OnceLock::new();
     let re_noise = RE_NOISE.get_or_init(|| {
@@ -233,7 +233,7 @@ fn extract_date_from_header_fallback(bytes: &[u8]) -> Option<String> {
     Some(format_epoch_days_to_ymd(cst_secs.div_euclid(86_400)))
 }
 
-fn format_epoch_days_to_ymd(days_since_epoch: i64) -> String {
+pub(crate) fn format_epoch_days_to_ymd(days_since_epoch: i64) -> String {
     // Howard Hinnant civil_from_days 算法（零外部依赖，精确处理闰年）
     let z = days_since_epoch + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -246,6 +246,91 @@ fn format_epoch_days_to_ymd(days_since_epoch: i64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if m <= 2 { y + 1 } else { y };
     format!("{year:04}-{m:02}-{d:02}")
+}
+
+/// 判断公历年份是否为闰年。
+fn is_leap_year(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+/// 返回指定公历年月的总天数。
+pub(crate) fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap_year(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// 将严格校验的 `YYYY-MM-DD` 转为自 Unix 纪元（1970-01-01）起的天数（Howard Hinnant days_from_civil）。
+pub(crate) fn parse_ymd_to_epoch_days(ymd: &str) -> Option<i64> {
+    let trimmed = ymd.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    if !bytes[0..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+        || !bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let year: i64 = trimmed[0..4].parse().ok()?;
+    let month: u32 = trimmed[5..7].parse().ok()?;
+    let day: u32 = trimmed[8..10].parse().ok()?;
+    if !(1900..=2199).contains(&year) || !(1..=12).contains(&month) {
+        return None;
+    }
+    let max_day = days_in_month(year, month);
+    if day < 1 || day > max_day {
+        return None;
+    }
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = month as u64;
+    let d = day as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + (doe as i64) - 719_468)
+}
+
+/// 在合法 `YYYY-MM-DD` 日期上增减天数。
+pub(crate) fn add_days_ymd(ymd: &str, delta_days: i64) -> Option<String> {
+    let base = parse_ymd_to_epoch_days(ymd)?;
+    Some(format_epoch_days_to_ymd(base + delta_days))
+}
+
+/// 在合法 `YYYY-MM-DD` 日期上增减月数（自动按目标月份末日钳制，如 1/31 + 1 月 -> 2/28）。
+pub(crate) fn add_months_ymd(ymd: &str, delta_months: i32) -> Option<String> {
+    let _ = parse_ymd_to_epoch_days(ymd)?;
+    let year: i64 = ymd[0..4].parse().ok()?;
+    let month: i32 = ymd[5..7].parse().ok()?;
+    let day: u32 = ymd[8..10].parse().ok()?;
+    let total_months = year * 12 + (month as i64 - 1) + (delta_months as i64);
+    let next_year = total_months.div_euclid(12);
+    let next_month = (total_months.rem_euclid(12) + 1) as u32;
+    let next_day = day.min(days_in_month(next_year, next_month));
+    Some(format!("{next_year:04}-{next_month:02}-{next_day:02}"))
+}
+
+/// 将 Unix 毫秒时间戳格式化为东八区紧凑字符串 `YYYYMMDD-HHMMSS`。
+pub(crate) fn format_cst_timestamp_compact(epoch_ms: i64) -> String {
+    let secs = epoch_ms.div_euclid(1000) + 8 * 3600;
+    let days = secs.div_euclid(86_400);
+    let sec_of_day = secs.rem_euclid(86_400);
+    let ymd = format_epoch_days_to_ymd(days).replace('-', "");
+    let hh = sec_of_day / 3600;
+    let mm = (sec_of_day % 3600) / 60;
+    let ss = sec_of_day % 60;
+    format!("{ymd}-{hh:02}{mm:02}{ss:02}")
 }
 
 fn build_record(
@@ -320,6 +405,10 @@ fn build_record(
         source: "cmb-mail".to_string(),
         source_folder: Some(source_folder.to_string()),
         source_uid,
+        channel: None,
+        note: None,
+        settled_cny_cents: None,
+        fx_calibrated: false,
         created_at_ms: now_ms,
     })
 }

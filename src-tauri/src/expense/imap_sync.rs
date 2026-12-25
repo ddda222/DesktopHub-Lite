@@ -5,7 +5,7 @@
 //! - 严禁发送 `SELECT`、`STORE`、不带 `.PEEK` 的 `BODY[]` 或任何删除/移动/标记命令；
 //! - 绝不修改 `mail-accounts.json` 的验证码 `cursor`，绝不打印授权码。
 
-use super::parser;
+use super::{parser, statement};
 use super::ExpenseRecord;
 use mailparse::MailHeaderMap;
 use native_tls::{TlsConnector, TlsStream};
@@ -36,12 +36,19 @@ pub(crate) struct FolderScanStats {
 
 pub(crate) struct ImapSyncOutput {
     pub records: Vec<ExpenseRecord>,
+    pub fx_settlements: Vec<statement::StatementFxItem>,
     pub scanned_keys: Vec<String>,
     pub folder_stats: Vec<FolderScanStats>,
     pub scanned_folders: Vec<String>,
     pub matched_email_count: usize,
     pub newly_fetched_email_count: usize,
     pub window_note: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MatchedMailKind {
+    Daily,
+    Statement,
 }
 
 #[derive(Debug)]
@@ -736,6 +743,7 @@ pub(crate) fn sync_qq_cmb_emails(
         let targets = select_target_folders(&folders);
 
         let mut records = Vec::new();
+        let mut fx_settlements = Vec::new();
         let mut scanned_keys = Vec::new();
         let mut folder_stats = Vec::new();
         let mut scanned_folders = Vec::new();
@@ -786,14 +794,25 @@ pub(crate) fn sync_qq_cmb_emails(
                     };
                     let from = headers.get_first_value("From").unwrap_or_default();
                     let subject = headers.get_first_value("Subject").unwrap_or_default();
-                    if !parser::is_cmb_daily_header(&from, &subject) {
+                    let kind = if parser::is_cmb_daily_header(&from, &subject) {
+                        MatchedMailKind::Daily
+                    } else if statement::is_cmb_statement_header(&from, &subject) {
+                        MatchedMailKind::Statement
+                    } else {
                         continue;
+                    };
+                    if kind == MatchedMailKind::Daily {
+                        stats.matched_cmb_daily += 1;
                     }
-                    stats.matched_cmb_daily += 1;
                     matched_email_count += 1;
-                    let key = format!("{}|{validity}|{uid}", folder.wire_name);
+                    let key = match kind {
+                        MatchedMailKind::Daily => format!("{}|{validity}|{uid}", folder.wire_name),
+                        MatchedMailKind::Statement => {
+                            format!("stmt|{}|{validity}|{uid}", folder.wire_name)
+                        }
+                    };
                     if force_rescan || !already_scanned_keys.contains(&key) {
-                        matched_new_uids.push((uid, key));
+                        matched_new_uids.push((uid, key, kind));
                     }
                 }
             }
@@ -801,9 +820,13 @@ pub(crate) fn sync_qq_cmb_emails(
             for chunk in matched_new_uids.chunks(BODY_BATCH_SIZE) {
                 let uid_set = chunk
                     .iter()
-                    .map(|(u, _)| u.to_string())
+                    .map(|(u, _, _)| u.to_string())
                     .collect::<Vec<_>>()
                     .join(",");
+                let meta_by_uid: std::collections::HashMap<u32, (String, MatchedMailKind)> = chunk
+                    .iter()
+                    .map(|(u, k, kind)| (*u, (k.clone(), *kind)))
+                    .collect();
                 let cmd = format!("UID FETCH {uid_set} (UID BODY.PEEK[])");
                 let (fetch_untagged, _) = client.command(&cmd)?;
                 let rows = parse_fetch_rows(&fetch_untagged);
@@ -811,11 +834,25 @@ pub(crate) fn sync_qq_cmb_emails(
                     let (Some(uid), Some(body_bytes)) = (row.uid, row.body) else {
                         continue;
                     };
-                    let parsed_items =
-                        parser::parse_cmb_daily_email(&body_bytes, &folder.display_name, Some(uid), now_ms);
-                    records.extend(parsed_items);
-                    let key = format!("{}|{validity}|{uid}", folder.wire_name);
-                    scanned_keys.push(key);
+                    let Some((key, kind)) = meta_by_uid.get(&uid) else {
+                        continue;
+                    };
+                    match kind {
+                        MatchedMailKind::Daily => {
+                            let parsed_items = parser::parse_cmb_daily_email(
+                                &body_bytes,
+                                &folder.display_name,
+                                Some(uid),
+                                now_ms,
+                            );
+                            records.extend(parsed_items);
+                        }
+                        MatchedMailKind::Statement => {
+                            let parsed_fx = statement::parse_cmb_statement_fx(&body_bytes);
+                            fx_settlements.extend(parsed_fx);
+                        }
+                    }
+                    scanned_keys.push(key.clone());
                     stats.fetched_new_emails += 1;
                     newly_fetched_email_count += 1;
                 }
@@ -832,6 +869,7 @@ pub(crate) fn sync_qq_cmb_emails(
 
         Ok(ImapSyncOutput {
             records,
+            fx_settlements,
             scanned_keys,
             folder_stats,
             scanned_folders,

@@ -4,8 +4,11 @@
 import {
   EXPENSE_CATEGORY_COLORS,
   UNCATEGORIZED_LABEL,
+  type BudgetProgressModel,
   type ExpensePeriodMode,
-  type ExpenseRecord
+  type ExpenseRecord,
+  type ManualExpenseDraft,
+  type SubscriptionItem
 } from './types'
 
 const WEEKDAY_SHORT = ['一', '二', '三', '四', '五', '六', '日'] as const
@@ -211,6 +214,41 @@ export function resolveCategoryColor(category: string): string {
   return EXPENSE_CATEGORY_COLORS[category] ?? EXPENSE_CATEGORY_COLORS[UNCATEGORIZED_LABEL]
 }
 
+/** 返回参与统计与图表汇总的有效人民币金额（分）：优先使用已校准的实付入账人民币。 */
+export function getEffectiveCnyCents(record: ExpenseRecord): number {
+  if (typeof record.settledCnyCents === 'number' && Number.isFinite(record.settledCnyCents)) {
+    return record.settledCnyCents
+  }
+  return record.cnyCents
+}
+
+/** 判断记录是否已完成外币入账人民币校准。 */
+export function isFxCalibrated(record: ExpenseRecord): boolean {
+  if (record.currency.toUpperCase() === 'CNY') return false
+  return Boolean(
+    record.fxCalibrated ||
+      (typeof record.settledCnyCents === 'number' && Number.isFinite(record.settledCnyCents))
+  )
+}
+
+/** 格式化列表显示的人民币金额：已校准外币去掉 `≈`，未校准估算外币保留 `≈`。 */
+export function formatEffectiveCnyDisplay(record: ExpenseRecord): {
+  cents: number
+  text: string
+  isCalibrated: boolean
+  isEstimated: boolean
+} {
+  const cents = getEffectiveCnyCents(record)
+  const calibrated = isFxCalibrated(record)
+  const estimated = record.currency.toUpperCase() !== 'CNY' && !calibrated && Boolean(record.cnyEstimated)
+  return {
+    cents,
+    text: `${estimated ? '≈' : ''}${formatCny(cents)}`,
+    isCalibrated: calibrated,
+    isEstimated: estimated
+  }
+}
+
 function diffDaysInclusive(startKey: string, endKey: string): number {
   const s = parseDateKey(startKey)
   const e = parseDateKey(endKey)
@@ -226,7 +264,7 @@ function buildDonutModel(inPeriod: ReadonlyArray<ExpenseRecord>, radius = DEFAUL
   for (const r of inPeriod) {
     const cat = resolveCategoryName(r)
     const prev = agg.get(cat) ?? { netCents: 0, count: 0 }
-    prev.netCents += r.cnyCents
+    prev.netCents += getEffectiveCnyCents(r)
     prev.count += 1
     agg.set(cat, prev)
   }
@@ -277,12 +315,13 @@ export function buildExpenseSummary(
   let spendCount = 0
   let refundCount = 0
   for (const r of inPeriod) {
-    netTotalCents += r.cnyCents
-    if (r.cnyCents < 0) {
-      refundTotalCents += r.cnyCents
+    const effective = getEffectiveCnyCents(r)
+    netTotalCents += effective
+    if (effective < 0) {
+      refundTotalCents += effective
       refundCount += 1
     } else {
-      grossSpendCents += r.cnyCents
+      grossSpendCents += effective
       spendCount += 1
     }
   }
@@ -303,7 +342,7 @@ export function buildExpenseSummary(
     let prevSum = 0
     for (const r of records) {
       if (r.date >= prevRange.start && r.date <= prevRange.end) {
-        prevSum += r.cnyCents
+        prevSum += getEffectiveCnyCents(r)
       }
     }
     prevPeriodNetCents = prevSum
@@ -315,9 +354,10 @@ export function buildExpenseSummary(
   // 构建趋势柱图日期序列
   const dailyMap = new Map<string, { netCents: number; grossCents: number; count: number }>()
   for (const r of records) {
+    const effective = getEffectiveCnyCents(r)
     const prev = dailyMap.get(r.date) ?? { netCents: 0, grossCents: 0, count: 0 }
-    prev.netCents += r.cnyCents
-    if (r.cnyCents > 0) prev.grossCents += r.cnyCents
+    prev.netCents += effective
+    if (effective > 0) prev.grossCents += effective
     prev.count += 1
     dailyMap.set(r.date, prev)
   }
@@ -420,7 +460,7 @@ export function buildExpenseDayGroups(
       const items = [...list].sort(
         (a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id)
       )
-      const netCents = items.reduce((acc, item) => acc + item.cnyCents, 0)
+      const netCents = items.reduce((acc, item) => acc + getEffectiveCnyCents(item), 0)
       return {
         date,
         dateLabel: formatDayGroupLabel(date),
@@ -469,4 +509,189 @@ export function formatDeltaLabel(deltaPercent: number | null): string | null {
   if (Math.abs(deltaPercent) < 0.05) return '持平'
   const arrow = deltaPercent > 0 ? '↑' : '↓'
   return `${arrow}${Math.abs(deltaPercent).toFixed(1)}%`
+}
+
+const MAX_MONEY_CENTS = 1_000_000_000
+
+/** 使用整数运算将金额元字符串转为分，规避浮点精度偏差。 */
+export function parseYuanToCents(raw: string): number | null {
+  const cleaned = raw.trim().replace(/,/g, '')
+  if (!cleaned) return null
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(cleaned)
+  if (!m) return null
+  const neg = m[1] === '-'
+  const yuan = Number(m[2])
+  const fracStr = m[3] ?? ''
+  const fen = fracStr.length === 0 ? 0 : fracStr.length === 1 ? Number(fracStr) * 10 : Number(fracStr)
+  if (!Number.isSafeInteger(yuan) || !Number.isSafeInteger(fen)) return null
+  const abs = yuan * 100 + fen
+  if (!Number.isSafeInteger(abs) || abs > MAX_MONEY_CENTS) return null
+  return neg ? -abs : abs
+}
+
+/** 计算月度预算进度模型（<85% 正常，85%–100% 琥珀预警，>100% 超支红线）。 */
+export function computeBudgetProgress(
+  spentCents: number,
+  budgetCents: number | null
+): BudgetProgressModel | null {
+  if (budgetCents === null || !Number.isFinite(budgetCents) || budgetCents <= 0) return null
+  const safeSpent = Math.max(0, Math.round(spentCents))
+  const safeBudget = Math.round(budgetCents)
+  const ratio = safeSpent / safeBudget
+  const percent = Math.round(ratio * 1000) / 10
+  const status: BudgetProgressModel['status'] =
+    ratio > 1 ? 'over' : ratio >= 0.85 ? 'warning' : 'normal'
+  return {
+    spentCents: safeSpent,
+    budgetCents: safeBudget,
+    ratio,
+    fillPercent: Math.min(100, Math.max(0, ratio * 100)),
+    percent,
+    status,
+    overCents: Math.max(0, safeSpent - safeBudget),
+    remainingCents: Math.max(0, safeBudget - safeSpent)
+  }
+}
+
+/** 校验月度预算输入（空串代表清空预算）。 */
+export function validateBudgetInput(
+  raw: string
+): { ok: true; cents: number | null } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { ok: true, cents: null }
+  const cents = parseYuanToCents(trimmed)
+  if (cents === null || cents <= 0 || cents > MAX_MONEY_CENTS) {
+    return { ok: false, error: '请输入有效预算金额（0.01–10,000,000 元）' }
+  }
+  return { ok: true, cents }
+}
+
+/** 校验手动补记或编辑表单输入。 */
+export function validateManualExpenseInput(draft: ManualExpenseDraft):
+  | {
+      ok: true
+      value: {
+        date: string
+        time: string | null
+        merchant: string
+        amountCents: number
+        currency: string
+        channel: string
+        category: string | null
+        note: string | null
+      }
+    }
+  | { ok: false; error: string } {
+  const date = draft.date.trim()
+  if (!parseDateKey(date)) {
+    return { ok: false, error: '请选择有效的公历日期（YYYY-MM-DD）' }
+  }
+  let time: string | null = null
+  const rawTime = draft.time?.trim() ?? ''
+  if (rawTime) {
+    const tm = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(rawTime)
+    if (!tm) return { ok: false, error: '时间格式须为 HH:MM 或 HH:MM:SS' }
+    const hh = Number(tm[1])
+    const mm = Number(tm[2])
+    const ss = Number(tm[3] ?? '0')
+    if (hh > 23 || mm > 59 || ss > 59) {
+      return { ok: false, error: '时间超出有效范围' }
+    }
+    time = `${tm[1]}:${tm[2]}:${tm[3] ?? '00'}`
+  }
+  const merchant = draft.merchant.trim()
+  if (!merchant) {
+    return { ok: false, error: '请输入商户或消费项目' }
+  }
+  if (merchant.length > 120) {
+    return { ok: false, error: '商户名称最多 120 字' }
+  }
+  const amountCents = parseYuanToCents(draft.amountYuan)
+  if (amountCents === null || amountCents === 0) {
+    return { ok: false, error: '请输入非零有效金额（支持两位小数，负数表示退款）' }
+  }
+  const currency = (draft.currency.trim() || 'CNY').toUpperCase()
+  if (!/^[A-Z]{3}$/.test(currency)) {
+    return { ok: false, error: '币种须为 3 位大写字母代码' }
+  }
+  const channel = draft.channel.trim() || '其他'
+  if (channel.length > 24) {
+    return { ok: false, error: '渠道名称过长' }
+  }
+  const noteTrimmed = draft.note.trim()
+  if (noteTrimmed.length > 200) {
+    return { ok: false, error: '备注最多 200 字' }
+  }
+  const category = draft.category?.trim() ? draft.category.trim() : null
+  return {
+    ok: true,
+    value: {
+      date,
+      time,
+      merchant,
+      amountCents,
+      currency,
+      channel,
+      category,
+      note: noteTrimmed || null
+    }
+  }
+}
+
+/** 校验外币实际入账人民币校准输入（空串代表恢复自动估算）。 */
+export function validateFxCalibrationInput(
+  raw: string,
+  isRefund = false
+): { ok: true; cents: number | null } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { ok: true, cents: null }
+  const parsed = parseYuanToCents(trimmed)
+  if (parsed === null || parsed === 0) {
+    return { ok: false, error: '请输入有效的人民币入账金额（留空恢复估算）' }
+  }
+  return { ok: true, cents: isRefund ? -Math.abs(parsed) : Math.abs(parsed) }
+}
+
+/** 统计订阅清单摘要（活跃项与固定月支出自动排除已忽略项）。 */
+export function computeSubscriptionStats(items: ReadonlyArray<SubscriptionItem>): {
+  activeCount: number
+  confirmedCount: number
+  candidateCount: number
+  dismissedCount: number
+  monthlyTotalCents: number
+} {
+  let activeCount = 0
+  let confirmedCount = 0
+  let candidateCount = 0
+  let dismissedCount = 0
+  let monthlyTotalCents = 0
+  for (const item of items) {
+    if (item.status === 'dismissed') {
+      dismissedCount += 1
+      continue
+    }
+    activeCount += 1
+    monthlyTotalCents += Math.max(0, Math.round(item.monthlyCnyCents))
+    if (item.status === 'confirmed') confirmedCount += 1
+    else candidateCount += 1
+  }
+  return { activeCount, confirmedCount, candidateCount, dismissedCount, monthlyTotalCents }
+}
+
+/** 周期枚举转简洁中文标签。 */
+export function formatSubscriptionCadence(cadence: string): string {
+  switch (cadence) {
+    case 'weekly':
+      return '每周'
+    case 'biweekly':
+      return '双周'
+    case 'monthly':
+      return '每月'
+    case 'quarterly':
+      return '每季'
+    case 'yearly':
+      return '每年'
+    default:
+      return '定期'
+  }
 }
