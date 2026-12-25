@@ -894,3 +894,133 @@ export async function onConnectivityState(
 ): Promise<() => void> {
   return listenHost<ConnectivitySnapshot>('island-connectivity-state', handler)
 }
+
+// ───────────────────────────── 消费账单与记账管家 ─────────────────────────────
+
+import type {
+  ExpenseClassifyResult,
+  ExpenseCsvExportResult,
+  ExpenseSnapshot,
+  ExpenseSubscriptionScanResult,
+  ExpenseSyncResult,
+  SubscriptionStatus
+} from '@/features/expenses/types'
+
+export interface ExpenseManualPayload {
+  date: string
+  time?: string | null
+  merchant: string
+  amountYuan?: number | null
+  amountCents?: number | null
+  currency?: string | null
+  channel?: string | null
+  category?: string | null
+  note?: string | null
+}
+
+export async function expenseGetSnapshot(): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_get_snapshot')
+}
+
+export async function expenseSyncMail(options?: {
+  autoClassify?: boolean
+  forceRescan?: boolean
+}): Promise<ExpenseSyncResult> {
+  return await invokeHost<ExpenseSyncResult>('expense_sync_mail', {
+    autoClassify: options?.autoClassify ?? false,
+    forceRescan: options?.forceRescan ?? false
+  })
+}
+
+export async function expenseClassifyAi(reclassifyUnlocked = false): Promise<ExpenseClassifyResult> {
+  return await invokeHost<ExpenseClassifyResult>('expense_classify_ai', { reclassifyUnlocked })
+}
+
+export async function expenseUpdateCategory(
+  id: string,
+  category: string | null
+): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_update_category', { id, category })
+}
+
+export async function expenseDeleteRecord(id: string): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_delete_record', { id })
+}
+
+export async function expenseAddManual(payload: ExpenseManualPayload): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_add_manual', {
+    date: payload.date,
+    time: payload.time ?? null,
+    merchant: payload.merchant,
+    amountYuan: payload.amountYuan ?? null,
+    amountCents: payload.amountCents ?? null,
+    currency: payload.currency ?? 'CNY',
+    channel: payload.channel ?? null,
+    category: payload.category ?? null,
+    note: payload.note ?? null
+  })
+}
+
+export async function expenseUpdateManual(
+  id: string,
+  payload: ExpenseManualPayload
+): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_update_manual', {
+    id,
+    date: payload.date,
+    time: payload.time ?? null,
+    merchant: payload.merchant,
+    amountYuan: payload.amountYuan ?? null,
+    amountCents: payload.amountCents ?? null,
+    currency: payload.currency ?? 'CNY',
+    channel: payload.channel ?? null,
+    category: payload.category ?? null,
+    note: payload.note ?? null
+  })
+}
+
+export async function expenseDeleteManual(id: string): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_delete_manual', { id })
+}
+
+export async function expenseSetMonthlyBudget(cents: number | null): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_set_monthly_budget', { cents })
+}
+
+export async function expenseScanSubscriptions(): Promise<ExpenseSubscriptionScanResult> {
+  return await invokeHost<ExpenseSubscriptionScanResult>('expense_scan_subscriptions')
+}
+
+export async function expenseSetSubscriptionStatus(
+  id: string,
+  status: SubscriptionStatus
+): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_set_subscription_status', { id, status })
+}
+
+export async function expenseExportCsv(options?: {
+  scope?: 'all' | 'range' | 'default'
+  dateFrom?: string | null
+  dateTo?: string | null
+  useDialog?: boolean
+}): Promise<ExpenseCsvExportResult> {
+  return await invokeHost<ExpenseCsvExportResult>('expense_export_csv', {
+    scope: options?.scope ?? null,
+    dateFrom: options?.dateFrom ?? null,
+    dateTo: options?.dateTo ?? null,
+    useDialog: options?.useDialog ?? true
+  })
+}
+
+export async function expenseCalibrateFx(
+  id: string,
+  settledCnyCents: number | null
+): Promise<ExpenseSnapshot> {
+  return await invokeHost<ExpenseSnapshot>('expense_calibrate_fx', { id, settledCnyCents })
+}
+
+export async function onExpensesChanged(
+  handler: (snapshot: ExpenseSnapshot) => void
+): Promise<() => void> {
+  return listenHost<ExpenseSnapshot>('expenses-changed', handler)
+}

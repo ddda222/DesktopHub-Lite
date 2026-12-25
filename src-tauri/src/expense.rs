@@ -7,8 +7,11 @@
 //! - 人工修改分类自动标记 `categoryLocked = true`，后续 AI 分类绝不覆盖。
 
 mod classifier;
+mod csv_export;
 mod imap_sync;
 mod parser;
+mod statement;
+mod subscriptions;
 
 use crate::{
     mail,
@@ -68,11 +71,31 @@ pub struct ExpenseRecord {
     #[serde(default)]
     pub source_uid: Option<u32>,
     #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub settled_cny_cents: Option<i64>,
+    #[serde(default)]
+    pub fx_calibrated: bool,
+    #[serde(default)]
     pub created_at_ms: i64,
 }
 
+impl ExpenseRecord {
+    /// 判断是否为手动补记记录（同步邮件时严禁覆盖或删除，删除命令亦据此保护邮件原账）。
+    pub(crate) fn is_manual(&self) -> bool {
+        self.source == "manual"
+    }
+
+    /// 返回参与统计汇总的有效人民币金额（分）：优先使用已校准的实际入账人民币金额。
+    pub(crate) fn effective_cny_cents(&self) -> i64 {
+        self.settled_cny_cents.unwrap_or(self.cny_cents)
+    }
+}
+
 fn default_source() -> String {
-    "cmb-mail".into()
+    "cmb_mail".into()
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -96,6 +119,10 @@ pub struct ExpenseStoreDoc {
     pub scanned_email_keys: Vec<String>,
     pub deleted_ids: Vec<String>,
     pub meta: ExpenseSyncMeta,
+    #[serde(default)]
+    pub monthly_budget_cents: Option<i64>,
+    #[serde(default)]
+    pub subscriptions: subscriptions::ExpenseSubscriptionsDoc,
 }
 
 impl Default for ExpenseStoreDoc {
@@ -106,6 +133,8 @@ impl Default for ExpenseStoreDoc {
             scanned_email_keys: Vec::new(),
             deleted_ids: Vec::new(),
             meta: ExpenseSyncMeta::default(),
+            monthly_budget_cents: None,
+            subscriptions: subscriptions::ExpenseSubscriptionsDoc::default(),
         }
     }
 }
@@ -119,6 +148,8 @@ pub struct ExpenseSnapshot {
     pub llm_configured: bool,
     pub llm_model: String,
     pub mail_account_masked: Option<String>,
+    pub monthly_budget_cents: Option<i64>,
+    pub subscriptions: subscriptions::ExpenseSubscriptionsDoc,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -140,6 +171,7 @@ pub struct ExpenseSyncResult {
     pub folders: Vec<ExpenseFolderSummary>,
     pub classified_count: usize,
     pub classify_error: Option<String>,
+    pub calibrated_fx_count: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -156,6 +188,7 @@ pub struct ExpenseState {
     doc: Mutex<ExpenseStoreDoc>,
     sync_gate: tokio::sync::Mutex<()>,
     classify_gate: tokio::sync::Mutex<()>,
+    subscription_gate: tokio::sync::Mutex<()>,
 }
 
 impl ExpenseState {
@@ -169,6 +202,7 @@ impl ExpenseState {
             doc: Mutex::new(doc),
             sync_gate: tokio::sync::Mutex::new(()),
             classify_gate: tokio::sync::Mutex::new(()),
+            subscription_gate: tokio::sync::Mutex::new(()),
         }
     }
 }
@@ -205,10 +239,18 @@ pub(crate) fn merge_synced_records(
         .collect();
     let mut added = 0usize;
     for rec in incoming {
+        // 手动补记记录严禁由邮件同步流入覆盖
+        if rec.is_manual() {
+            continue;
+        }
         if deleted.contains(&rec.id) {
             continue;
         }
-        if existing.contains_key(&rec.id) {
+        if let Some(&idx) = existing.get(&rec.id) {
+            // 双重保护：已有记录（含手动记录与已锁定分类）绝不覆写
+            if doc.records[idx].is_manual() {
+                continue;
+            }
             continue;
         }
         let idx = doc.records.len();
@@ -254,6 +296,8 @@ fn build_snapshot(
         llm_configured: translation::is_llm_ready(llm_settings),
         llm_model: llm_settings.model.clone(),
         mail_account_masked,
+        monthly_budget_cents: doc.monthly_budget_cents,
+        subscriptions: doc.subscriptions.clone(),
     }
 }
 
@@ -311,7 +355,7 @@ fn sync_into_doc_with_creds(
     creds: &[(String, String)],
     force_rescan: bool,
     now_ms: i64,
-) -> Result<(usize, usize, usize, Vec<ExpenseFolderSummary>), String> {
+) -> Result<(usize, usize, usize, Vec<ExpenseFolderSummary>, Vec<statement::StatementFxItem>), String> {
     let already_scanned: HashSet<String> = doc.scanned_email_keys.iter().cloned().collect();
     let mut total_added = 0usize;
     let mut total_matched = 0usize;
@@ -319,12 +363,14 @@ fn sync_into_doc_with_creds(
     let mut folders_out = Vec::new();
     let mut scanned_folder_names = Vec::new();
     let mut scanned_key_set = already_scanned.clone();
+    let mut all_fx_settlements = Vec::new();
     let mut last_note = String::new();
 
     for (address, secret) in creds {
         let output =
             imap_sync::sync_qq_cmb_emails(address, secret, &already_scanned, force_rescan, now_ms)?;
         total_added += merge_synced_records(doc, output.records);
+        all_fx_settlements.extend(output.fx_settlements);
         total_matched += output.matched_email_count;
         total_fetched += output.newly_fetched_email_count;
         for key in output.scanned_keys {
@@ -358,7 +404,7 @@ fn sync_into_doc_with_creds(
     doc.meta.last_error = None;
     sort_and_recount(doc);
 
-    Ok((total_added, total_matched, total_fetched, folders_out))
+    Ok((total_added, total_matched, total_fetched, folders_out, all_fx_settlements))
 }
 
 async fn classify_batch_with_retry(
@@ -453,8 +499,9 @@ pub(crate) fn sync_qq_mail_into_store(
         doc.schema_version = SCHEMA_VERSION;
     }
     let now_ms = now_epoch_ms();
-    let (added, matched, fetched, folders) =
+    let (added, matched, fetched, folders, fx_settlements) =
         sync_into_doc_with_creds(&mut doc, &creds, force_rescan, now_ms)?;
+    let _ = statement::apply_statement_fx_calibrations(&mut doc, &fx_settlements);
     store.write(EXPENSES_FILE, &doc)?;
     Ok((added, matched, fetched, folders, doc))
 }
@@ -535,7 +582,7 @@ pub async fn expense_sync_mail(
     .map_err(|_| "邮件账单同步任务中断".to_string())?;
 
     let (synced_doc, outcome) = sync_res;
-    let (added, matched, fetched, folders) = match outcome {
+    let (added, matched, fetched, folders, fx_settlements) = match outcome {
         Ok(val) => val,
         Err(err) => {
             let mut doc = expense_state.doc.lock().unwrap_or_else(|e| e.into_inner());
@@ -551,7 +598,7 @@ pub async fn expense_sync_mail(
         }
     };
 
-    let mut snap = {
+    let (mut snap, calibrated_fx_count) = {
         let mut doc = expense_state.doc.lock().unwrap_or_else(|e| e.into_inner());
         // 同步期间可能发生过人工分类修改或新增删除，这里做幂等合并而非整表覆写。
         let deleted_set: HashSet<String> = doc.deleted_ids.iter().cloned().collect();
@@ -559,9 +606,11 @@ pub async fn expense_sync_mail(
         let incoming: Vec<ExpenseRecord> = synced_doc
             .records
             .into_iter()
-            .filter(|r| !deleted_set.contains(&r.id) && !existing_ids.contains(&r.id))
+            .filter(|r| !r.is_manual() && !deleted_set.contains(&r.id) && !existing_ids.contains(&r.id))
             .collect();
         let real_added = merge_synced_records(&mut doc, incoming);
+        // 必须在合并后的主 doc 上执行月结账单外币实际入账校准，防止已有记录校准结果丢失。
+        let calibrated = statement::apply_statement_fx_calibrations(&mut doc, &fx_settlements);
         let mut seen_keys: HashSet<String> = doc.scanned_email_keys.iter().cloned().collect();
         for k in synced_doc.scanned_email_keys {
             if seen_keys.insert(k.clone()) {
@@ -576,10 +625,13 @@ pub async fn expense_sync_mail(
         doc.meta.last_error = None;
         sort_and_recount(&mut doc);
         app.state::<AppState>().store.write(EXPENSES_FILE, &*doc)?;
-        build_snapshot(
-            &doc,
-            &current_llm_settings(&app),
-            mail::qq_masked_account(&app.state::<mail::Mail>()),
+        (
+            build_snapshot(
+                &doc,
+                &current_llm_settings(&app),
+                mail::qq_masked_account(&app.state::<mail::Mail>()),
+            ),
+            calibrated,
         )
     };
     emit_changed(&app, &snap);
@@ -602,6 +654,7 @@ pub async fn expense_sync_mail(
         folders,
         classified_count,
         classify_error,
+        calibrated_fx_count,
     })
 }
 
@@ -704,6 +757,282 @@ pub fn expense_delete_record(
     Ok(snap)
 }
 
+/// 手动补记或编辑时的输入载荷。
+struct ManualExpenseInput {
+    date: String,
+    time: String,
+    merchant: String,
+    currency: String,
+    amount_cents: i64,
+    channel: Option<String>,
+    category: Option<String>,
+    note: Option<String>,
+}
+
+const MAX_BUDGET_CENTS: i64 = 1_000_000_000;
+const MAX_AMOUNT_CENTS: i64 = 1_000_000_000;
+
+fn normalize_manual_time(raw: Option<String>) -> Result<String, String> {
+    let Some(text) = raw.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok("12:00:00".into());
+    };
+    let normalized = if text.len() == 5 {
+        format!("{text}:00")
+    } else {
+        text.to_string()
+    };
+    let bytes = normalized.as_bytes();
+    if bytes.len() != 8 || bytes[2] != b':' || bytes[5] != b':' {
+        return Err("请输入有效时间（HH:MM 或 HH:MM:SS）".into());
+    }
+    let hh: u32 = normalized[0..2].parse().map_err(|_| "时间格式无效")?;
+    let mm: u32 = normalized[3..5].parse().map_err(|_| "时间格式无效")?;
+    let ss: u32 = normalized[6..8].parse().map_err(|_| "时间格式无效")?;
+    if hh > 23 || mm > 59 || ss > 59 {
+        return Err("时间超出有效范围".into());
+    }
+    Ok(normalized)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_manual_fields(
+    date: String,
+    time: Option<String>,
+    merchant: String,
+    amount_yuan: Option<f64>,
+    amount_cents: Option<i64>,
+    currency: Option<String>,
+    channel: Option<String>,
+    category: Option<String>,
+    note: Option<String>,
+) -> Result<ManualExpenseInput, String> {
+    let date_clean = date.trim().to_string();
+    if parser::parse_ymd_to_epoch_days(&date_clean).is_none() {
+        return Err("请输入有效的公历日期（YYYY-MM-DD）".into());
+    }
+    let time_clean = normalize_manual_time(time)?;
+    let merchant_clean = merchant.trim().to_string();
+    if merchant_clean.is_empty() {
+        return Err("请输入商户或消费项目".into());
+    }
+    if merchant_clean.chars().count() > 120 {
+        return Err("商户或项目名称过长（最多 120 字）".into());
+    }
+    let cents = match (amount_cents, amount_yuan) {
+        (Some(c), _) => c,
+        (None, Some(y)) => {
+            if !y.is_finite() || y.abs() < 0.01 || y.abs() > 10_000_000.0 {
+                return Err("请输入有效金额".into());
+            }
+            (y * 100.0).round() as i64
+        }
+        (None, None) => return Err("请输入消费金额".into()),
+    };
+    if cents == 0 || cents.abs() > MAX_AMOUNT_CENTS {
+        return Err("金额须非零且不超过 10,000,000.00".into());
+    }
+    let cur_clean = currency
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("CNY")
+        .to_ascii_uppercase();
+    if cur_clean.len() != 3 || !cur_clean.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err("币种须为 3 位大写字母代码（如 CNY / USD）".into());
+    }
+    let channel_clean = channel
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(24).collect::<String>());
+    let note_clean = note
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            if s.chars().count() > 200 {
+                s.chars().take(200).collect::<String>()
+            } else {
+                s.to_string()
+            }
+        });
+    let norm_cat = match category.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(
+            classifier::normalize_category(raw)
+                .ok_or_else(|| "请选择有效的消费分类".to_string())?
+                .to_string(),
+        ),
+        None => None,
+    };
+    Ok(ManualExpenseInput {
+        date: date_clean,
+        time: time_clean,
+        merchant: merchant_clean,
+        currency: cur_clean,
+        amount_cents: cents,
+        channel: channel_clean,
+        category: norm_cat,
+        note: note_clean,
+    })
+}
+
+fn add_manual_in_doc(
+    doc: &mut ExpenseStoreDoc,
+    input: ManualExpenseInput,
+    now_ms: i64,
+) -> ExpenseRecord {
+    let (cny_cents, cny_estimated) = parser::to_cny_cents(input.amount_cents, &input.currency);
+    let locked = input.category.is_some();
+    let cat_source = if locked { Some("manual".into()) } else { None };
+    let rec = ExpenseRecord {
+        id: format!("exp-m-{}", uuid::Uuid::new_v4().simple()),
+        date: input.date,
+        time: input.time,
+        currency: input.currency,
+        amount_cents: input.amount_cents,
+        cny_cents,
+        cny_estimated,
+        is_refund: input.amount_cents < 0,
+        card_last4: String::new(),
+        tx_type: if input.amount_cents < 0 { "退货".into() } else { "消费".into() },
+        merchant: input.merchant.clone(),
+        raw_summary: input.merchant,
+        category: input.category,
+        category_locked: locked,
+        category_source: cat_source,
+        source: "manual".into(),
+        source_folder: None,
+        source_uid: None,
+        channel: input.channel.or_else(|| Some("其他".into())),
+        note: input.note,
+        settled_cny_cents: None,
+        fx_calibrated: false,
+        created_at_ms: now_ms,
+    };
+    doc.records.push(rec.clone());
+    sort_and_recount(doc);
+    rec
+}
+
+fn update_manual_in_doc(
+    doc: &mut ExpenseStoreDoc,
+    id: &str,
+    input: ManualExpenseInput,
+) -> Result<(), String> {
+    let target = id.trim();
+    let rec = doc
+        .records
+        .iter_mut()
+        .find(|r| r.id == target)
+        .ok_or_else(|| "未找到对应的消费记录".to_string())?;
+    if !rec.is_manual() {
+        return Err("仅允许编辑手动补记记录".into());
+    }
+    let currency_changed = !rec.currency.eq_ignore_ascii_case(&input.currency);
+    let amount_changed = rec.amount_cents != input.amount_cents;
+
+    rec.date = input.date;
+    rec.time = input.time;
+    rec.merchant = input.merchant.clone();
+    rec.raw_summary = input.merchant;
+    rec.currency = input.currency;
+    rec.amount_cents = input.amount_cents;
+    rec.is_refund = input.amount_cents < 0;
+    rec.tx_type = if input.amount_cents < 0 { "退货".into() } else { "消费".into() };
+    rec.channel = input.channel.or_else(|| Some("其他".into()));
+    rec.note = input.note;
+
+    match input.category {
+        Some(cat) => {
+            rec.category = Some(cat);
+            rec.category_locked = true;
+            rec.category_source = Some("manual".into());
+        }
+        None => {
+            rec.category = None;
+            rec.category_locked = false;
+            rec.category_source = None;
+        }
+    }
+
+    if rec.currency == "CNY" || currency_changed || amount_changed {
+        let (cny_cents, cny_estimated) = parser::to_cny_cents(rec.amount_cents, &rec.currency);
+        rec.cny_cents = cny_cents;
+        rec.cny_estimated = cny_estimated;
+        rec.settled_cny_cents = None;
+        rec.fx_calibrated = false;
+    }
+
+    sort_and_recount(doc);
+    Ok(())
+}
+
+fn delete_manual_in_doc(doc: &mut ExpenseStoreDoc, id: &str) -> Result<(), String> {
+    let target = id.trim();
+    let idx = doc
+        .records
+        .iter()
+        .position(|r| r.id == target)
+        .ok_or_else(|| "未找到对应的消费记录".to_string())?;
+    if !doc.records[idx].is_manual() {
+        return Err("仅允许删除手动补记记录，邮件账单不可通过此操作删除".into());
+    }
+    doc.records.remove(idx);
+    sort_and_recount(doc);
+    Ok(())
+}
+
+fn set_monthly_budget_in_doc(doc: &mut ExpenseStoreDoc, cents: Option<i64>) -> Result<(), String> {
+    if let Some(v) = cents {
+        if v <= 0 || v > MAX_BUDGET_CENTS {
+            return Err("月度预算须在 0.01 至 10,000,000.00 元之间".into());
+        }
+    }
+    doc.monthly_budget_cents = cents;
+    Ok(())
+}
+
+fn calibrate_fx_in_doc(
+    doc: &mut ExpenseStoreDoc,
+    id: &str,
+    settled_cny_cents: Option<i64>,
+) -> Result<(), String> {
+    let target = id.trim();
+    let rec = doc
+        .records
+        .iter_mut()
+        .find(|r| r.id == target)
+        .ok_or_else(|| "未找到对应的消费记录".to_string())?;
+    if rec.currency.eq_ignore_ascii_case("CNY") {
+        return Err("仅外币记录支持入账人民币校准".into());
+    }
+    match settled_cny_cents {
+        Some(raw) => {
+            if raw == 0 || raw.abs() > MAX_AMOUNT_CENTS {
+                return Err("入账人民币金额须非零且不超过 10,000,000.00 元".into());
+            }
+            let final_cents = if rec.is_refund || rec.amount_cents < 0 {
+                -raw.abs()
+            } else {
+                raw.abs()
+            };
+            rec.settled_cny_cents = Some(final_cents);
+            rec.cny_cents = final_cents;
+            rec.cny_estimated = false;
+            rec.fx_calibrated = true;
+        }
+        None => {
+            let (est, estimated) = parser::to_cny_cents(rec.amount_cents, &rec.currency);
+            rec.settled_cny_cents = None;
+            rec.cny_cents = est;
+            rec.cny_estimated = estimated;
+            rec.fx_calibrated = false;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn expense_add_manual(
     app: AppHandle,
@@ -713,69 +1042,295 @@ pub fn expense_add_manual(
     date: String,
     time: Option<String>,
     merchant: String,
-    amount_yuan: f64,
+    amount_yuan: Option<f64>,
+    amount_cents: Option<i64>,
+    currency: Option<String>,
+    channel: Option<String>,
     category: Option<String>,
+    note: Option<String>,
 ) -> Result<ExpenseSnapshot, String> {
-    let date_clean = date.trim().to_string();
-    if date_clean.len() != 10
-        || date_clean.as_bytes()[4] != b'-'
-        || date_clean.as_bytes()[7] != b'-'
-    {
-        return Err("请输入有效日期（YYYY-MM-DD）".into());
-    }
-    let merchant_clean = merchant.trim().to_string();
-    if merchant_clean.is_empty() {
-        return Err("请输入商户或消费说明".into());
-    }
-    if !amount_yuan.is_finite() || amount_yuan.abs() < 0.01 || amount_yuan.abs() > 10_000_000.0 {
-        return Err("请输入有效金额".into());
-    }
-    let amount_cents = (amount_yuan * 100.0).round() as i64;
-    let time_clean = time
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("12:00:00")
-        .to_string();
-    let (norm_cat, locked, source) = match category.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(raw) => (
-            Some(
-                classifier::normalize_category(raw)
-                    .ok_or_else(|| "请选择有效的消费分类".to_string())?
-                    .to_string(),
-            ),
-            true,
-            Some("manual".into()),
-        ),
-        None => (None, false, None),
-    };
-
-    let rec = ExpenseRecord {
-        id: format!("exp-m-{}", uuid::Uuid::new_v4().simple()),
-        date: date_clean,
-        time: time_clean,
-        currency: "CNY".into(),
+    let input = validate_manual_fields(
+        date,
+        time,
+        merchant,
+        amount_yuan,
         amount_cents,
-        cny_cents: amount_cents,
-        cny_estimated: false,
-        is_refund: amount_cents < 0,
-        card_last4: String::new(),
-        tx_type: if amount_cents < 0 { "退货".into() } else { "消费".into() },
-        merchant: merchant_clean.clone(),
-        raw_summary: merchant_clean,
-        category: norm_cat,
-        category_locked: locked,
-        category_source: source,
-        source: "manual".into(),
-        source_folder: None,
-        source_uid: None,
-        created_at_ms: now_epoch_ms(),
-    };
+        currency,
+        channel,
+        category,
+        note,
+    )?;
 
     let snap = {
         let mut doc = expense.doc.lock().unwrap_or_else(|e| e.into_inner());
-        doc.records.push(rec);
-        sort_and_recount(&mut doc);
+        let _ = add_manual_in_doc(&mut doc, input, now_epoch_ms());
+        state.store.write(EXPENSES_FILE, &*doc)?;
+        let llm = state
+            .translation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        build_snapshot(&doc, &llm, mail::qq_masked_account(&mail_state))
+    };
+    emit_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub fn expense_update_manual(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    expense: State<'_, ExpenseState>,
+    mail_state: State<'_, mail::Mail>,
+    id: String,
+    date: String,
+    time: Option<String>,
+    merchant: String,
+    amount_yuan: Option<f64>,
+    amount_cents: Option<i64>,
+    currency: Option<String>,
+    channel: Option<String>,
+    category: Option<String>,
+    note: Option<String>,
+) -> Result<ExpenseSnapshot, String> {
+    let input = validate_manual_fields(
+        date,
+        time,
+        merchant,
+        amount_yuan,
+        amount_cents,
+        currency,
+        channel,
+        category,
+        note,
+    )?;
+
+    let snap = {
+        let mut doc = expense.doc.lock().unwrap_or_else(|e| e.into_inner());
+        update_manual_in_doc(&mut doc, &id, input)?;
+        state.store.write(EXPENSES_FILE, &*doc)?;
+        let llm = state
+            .translation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        build_snapshot(&doc, &llm, mail::qq_masked_account(&mail_state))
+    };
+    emit_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn expense_delete_manual(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    expense: State<'_, ExpenseState>,
+    mail_state: State<'_, mail::Mail>,
+    id: String,
+) -> Result<ExpenseSnapshot, String> {
+    let snap = {
+        let mut doc = expense.doc.lock().unwrap_or_else(|e| e.into_inner());
+        delete_manual_in_doc(&mut doc, &id)?;
+        state.store.write(EXPENSES_FILE, &*doc)?;
+        let llm = state
+            .translation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        build_snapshot(&doc, &llm, mail::qq_masked_account(&mail_state))
+    };
+    emit_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn expense_set_monthly_budget(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    expense: State<'_, ExpenseState>,
+    mail_state: State<'_, mail::Mail>,
+    cents: Option<i64>,
+) -> Result<ExpenseSnapshot, String> {
+    let snap = {
+        let mut doc = expense.doc.lock().unwrap_or_else(|e| e.into_inner());
+        set_monthly_budget_in_doc(&mut doc, cents)?;
+        state.store.write(EXPENSES_FILE, &*doc)?;
+        let llm = state
+            .translation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        build_snapshot(&doc, &llm, mail::qq_masked_account(&mail_state))
+    };
+    emit_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub async fn expense_scan_subscriptions(
+    app: AppHandle,
+) -> Result<subscriptions::ExpenseSubscriptionScanResult, String> {
+    let expense_state = app.state::<ExpenseState>();
+    let _guard = expense_state.subscription_gate.lock().await;
+    let llm_settings = current_llm_settings(&app);
+    let mail_masked = mail::qq_masked_account(&app.state::<mail::Mail>());
+
+    let records_snapshot = {
+        let doc = expense_state.doc.lock().unwrap_or_else(|e| e.into_inner());
+        doc.records.clone()
+    };
+
+    let heuristic = subscriptions::detect_heuristic_subscriptions(&records_snapshot);
+    let detected_count = heuristic.len();
+    let (reviewed, used_ai, fallback_note) =
+        subscriptions::review_subscriptions_with_llm(&llm_settings, heuristic).await;
+
+    let (snap, active_count) = {
+        let mut doc = expense_state.doc.lock().unwrap_or_else(|e| e.into_inner());
+        let merged = subscriptions::merge_subscription_scan(&doc.subscriptions.items, reviewed);
+        let active = merged.iter().filter(|s| s.status != "dismissed").count();
+        doc.subscriptions = subscriptions::ExpenseSubscriptionsDoc {
+            last_scanned_at_ms: now_epoch_ms(),
+            items: merged,
+        };
+        app.state::<AppState>().store.write(EXPENSES_FILE, &*doc)?;
+        (build_snapshot(&doc, &llm_settings, mail_masked), active)
+    };
+    emit_changed(&app, &snap);
+
+    Ok(subscriptions::ExpenseSubscriptionScanResult {
+        snapshot: snap,
+        detected_count,
+        active_count,
+        used_ai,
+        fallback_note,
+    })
+}
+
+#[tauri::command]
+pub fn expense_set_subscription_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    expense: State<'_, ExpenseState>,
+    mail_state: State<'_, mail::Mail>,
+    id: String,
+    status: String,
+) -> Result<ExpenseSnapshot, String> {
+    let norm_status = subscriptions::validate_status(&status)?;
+    let target = id.trim();
+    let snap = {
+        let mut doc = expense.doc.lock().unwrap_or_else(|e| e.into_inner());
+        let item = doc
+            .subscriptions
+            .items
+            .iter_mut()
+            .find(|s| s.id == target)
+            .ok_or_else(|| "未找到对应的订阅记录".to_string())?;
+        item.status = norm_status.to_string();
+        state.store.write(EXPENSES_FILE, &*doc)?;
+        let llm = state
+            .translation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        build_snapshot(&doc, &llm, mail::qq_masked_account(&mail_state))
+    };
+    emit_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub async fn expense_export_csv(
+    app: AppHandle,
+    scope: Option<String>,
+    date_from: Option<String>,
+    date_to: Option<String>,
+    use_dialog: Option<bool>,
+) -> Result<csv_export::ExpenseCsvExportResult, String> {
+    let (csv_text, row_count, exports_dir, file_name) = {
+        let state = app.state::<AppState>();
+        let expense_state = app.state::<ExpenseState>();
+        let doc = expense_state.doc.lock().unwrap_or_else(|e| e.into_inner());
+        let filtered = csv_export::filter_records_for_csv(
+            &doc.records,
+            scope.as_deref(),
+            date_from.as_deref(),
+            date_to.as_deref(),
+        );
+        let csv = csv_export::build_expenses_csv(&filtered);
+        let dir = state.store.root().join("exports");
+        let name = csv_export::default_export_file_name(now_epoch_ms());
+        (csv, filtered.len(), dir, name)
+    };
+
+    let skip_dialog = use_dialog == Some(false) || scope.as_deref() == Some("default");
+    if skip_dialog {
+        let target_path = exports_dir.join(&file_name);
+        let bytes = csv_text.into_bytes();
+        tauri::async_runtime::spawn_blocking(move || {
+            std::fs::create_dir_all(&exports_dir)
+                .map_err(|_| "无法创建导出目录".to_string())?;
+            crate::storage::write_file_atomic(&target_path, &bytes)?;
+            Ok::<String, String>(target_path.to_string_lossy().into_owned())
+        })
+        .await
+        .map_err(|_| "导出任务中断".to_string())?
+        .map(|saved| csv_export::ExpenseCsvExportResult {
+            cancelled: false,
+            path: Some(saved),
+            row_count,
+        })
+    } else {
+        use tauri_plugin_dialog::DialogExt;
+        let _ = std::fs::create_dir_all(&exports_dir);
+        let dialog = app
+            .dialog()
+            .file()
+            .add_filter("CSV 账单", &["csv"])
+            .set_directory(&exports_dir)
+            .set_file_name(&file_name);
+        let bytes = csv_text.into_bytes();
+        tauri::async_runtime::spawn_blocking(move || {
+            let Some(file) = dialog.blocking_save_file() else {
+                return Ok(csv_export::ExpenseCsvExportResult {
+                    cancelled: true,
+                    path: None,
+                    row_count: 0,
+                });
+            };
+            let mut path = file.into_path().map_err(|_| "仅支持保存到本地路径")?;
+            if path.extension().is_none() {
+                path.set_extension("csv");
+            }
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|_| "无法创建保存目录".to_string())?;
+            }
+            crate::storage::write_file_atomic(&path, &bytes)?;
+            Ok(csv_export::ExpenseCsvExportResult {
+                cancelled: false,
+                path: Some(path.to_string_lossy().into_owned()),
+                row_count,
+            })
+        })
+        .await
+        .map_err(|_| "导出任务中断".to_string())?
+    }
+}
+
+#[tauri::command]
+pub fn expense_calibrate_fx(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    expense: State<'_, ExpenseState>,
+    mail_state: State<'_, mail::Mail>,
+    id: String,
+    settled_cny_cents: Option<i64>,
+) -> Result<ExpenseSnapshot, String> {
+    let snap = {
+        let mut doc = expense.doc.lock().unwrap_or_else(|e| e.into_inner());
+        calibrate_fx_in_doc(&mut doc, &id, settled_cny_cents)?;
         state.store.write(EXPENSES_FILE, &*doc)?;
         let llm = state
             .translation
@@ -812,6 +1367,10 @@ mod tests {
             source: "cmb-mail".into(),
             source_folder: Some("INBOX".into()),
             source_uid: Some(1),
+            channel: None,
+            note: None,
+            settled_cny_cents: None,
+            fx_calibrated: false,
             created_at_ms: 1,
         }
     }
@@ -873,6 +1432,191 @@ mod tests {
         let loaded: ExpenseStoreDoc = store.read(EXPENSES_FILE).unwrap();
         assert_eq!(loaded.records.len(), 2);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn legacy_expenses_json_deserializes_without_new_fields() {
+        let legacy = r#"{
+            "schemaVersion": 1,
+            "records": [{
+                "id": "exp-legacy-1",
+                "date": "2026-10-01",
+                "time": "09:30:00",
+                "currency": "CNY",
+                "amountCents": 1800,
+                "cnyCents": 1800,
+                "merchant": "旧版示例商户"
+            }],
+            "scannedEmailKeys": [],
+            "deletedIds": [],
+            "meta": {}
+        }"#;
+        let doc: ExpenseStoreDoc = serde_json::from_str(legacy).unwrap();
+        assert_eq!(doc.monthly_budget_cents, None);
+        assert!(doc.subscriptions.items.is_empty());
+        assert_eq!(doc.records.len(), 1);
+        let r = &doc.records[0];
+        assert_eq!(r.source, "cmb_mail");
+        assert!(!r.is_manual());
+        assert_eq!(r.channel, None);
+        assert_eq!(r.note, None);
+        assert_eq!(r.settled_cny_cents, None);
+        assert!(!r.fx_calibrated);
+        assert_eq!(r.effective_cny_cents(), 1800);
+    }
+
+    #[test]
+    fn budget_persistence_and_bounds_validation() {
+        let mut doc = ExpenseStoreDoc::default();
+        assert!(set_monthly_budget_in_doc(&mut doc, Some(0)).is_err());
+        assert!(set_monthly_budget_in_doc(&mut doc, Some(-100)).is_err());
+        assert!(set_monthly_budget_in_doc(&mut doc, Some(MAX_BUDGET_CENTS + 1)).is_err());
+        set_monthly_budget_in_doc(&mut doc, Some(300_000)).unwrap();
+        assert_eq!(doc.monthly_budget_cents, Some(300_000));
+
+        let dir = std::env::var("HUB_LITE_TEST_ROOT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir().join("deskhub-expense-test"))
+            .join(format!("budget-{}", uuid::Uuid::new_v4().simple()));
+        let store = Store::new(dir.clone()).unwrap();
+        store.write(EXPENSES_FILE, &doc).unwrap();
+        let reloaded: ExpenseStoreDoc = store.read(EXPENSES_FILE).unwrap();
+        assert_eq!(reloaded.monthly_budget_cents, Some(300_000));
+
+        set_monthly_budget_in_doc(&mut doc, None).unwrap();
+        assert_eq!(doc.monthly_budget_cents, None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn manual_crud_validation_and_mail_sync_protection() {
+        let mut doc = ExpenseStoreDoc::default();
+        merge_synced_records(
+            &mut doc,
+            vec![synthetic_record("exp-mail-1", "2026-12-10", "招行原账", 5000)],
+        );
+
+        // 非法日期、空商户、零金额均应拒绝
+        assert!(validate_manual_fields(
+            "2026-02-30".into(),
+            None,
+            "买菜".into(),
+            Some(20.0),
+            None,
+            None,
+            None,
+            None,
+            None
+        )
+        .is_err());
+        assert!(validate_manual_fields(
+            "2026-12-11".into(),
+            None,
+            "   ".into(),
+            Some(20.0),
+            None,
+            None,
+            None,
+            None,
+            None
+        )
+        .is_err());
+        assert!(validate_manual_fields(
+            "2026-12-11".into(),
+            None,
+            "买菜".into(),
+            Some(0.0),
+            None,
+            None,
+            None,
+            None,
+            None
+        )
+        .is_err());
+
+        // 新增手动记录（微信）
+        let input = validate_manual_fields(
+            "2026-12-11".into(),
+            Some("08:30".into()),
+            "街角早餐".into(),
+            Some(12.50),
+            None,
+            Some("CNY".into()),
+            Some("微信".into()),
+            Some("餐饮美食".into()),
+            Some("豆浆油条".into()),
+        )
+        .unwrap();
+        let added = add_manual_in_doc(&mut doc, input, 100);
+        assert!(added.is_manual());
+        assert_eq!(added.amount_cents, 1250);
+        assert_eq!(added.channel.as_deref(), Some("微信"));
+
+        // 模拟邮件同步（含同 ID 伪造手动记录），严禁覆盖或删除手动记录
+        let mut spoof = added.clone();
+        spoof.merchant = "被覆盖".into();
+        merge_synced_records(
+            &mut doc,
+            vec![
+                spoof,
+                synthetic_record("exp-mail-2", "2026-12-12", "新邮件账单", 3000),
+            ],
+        );
+        let manual_after_sync = doc.records.iter().find(|r| r.id == added.id).unwrap();
+        assert_eq!(manual_after_sync.merchant, "街角早餐");
+
+        // 编辑手动记录
+        let upd = validate_manual_fields(
+            "2026-12-11".into(),
+            Some("09:00".into()),
+            "街角早餐（加蛋）".into(),
+            None,
+            Some(1500),
+            Some("CNY".into()),
+            Some("支付宝".into()),
+            Some("餐饮美食".into()),
+            Some("加煎蛋".into()),
+        )
+        .unwrap();
+        update_manual_in_doc(&mut doc, &added.id, upd).unwrap();
+        let edited = doc.records.iter().find(|r| r.id == added.id).unwrap();
+        assert_eq!(edited.merchant, "街角早餐（加蛋）");
+        assert_eq!(edited.amount_cents, 1500);
+        assert_eq!(edited.channel.as_deref(), Some("支付宝"));
+
+        // 禁止通过 delete_manual 删除邮件原账
+        assert!(delete_manual_in_doc(&mut doc, "exp-mail-1").is_err());
+        assert!(doc.records.iter().any(|r| r.id == "exp-mail-1"));
+
+        // 允许删除手动补记
+        delete_manual_in_doc(&mut doc, &added.id).unwrap();
+        assert!(!doc.records.iter().any(|r| r.id == added.id));
+    }
+
+    #[test]
+    fn manual_fx_calibration_and_reset_to_estimate() {
+        let mut doc = ExpenseStoreDoc::default();
+        let mut fx = synthetic_record("exp-fx-1", "2026-12-15", "DEMO SAAS", 1000);
+        fx.currency = "USD".into();
+        fx.cny_cents = 7250;
+        fx.cny_estimated = true;
+        doc.records.push(fx);
+
+        // 精确校准为 71.88 元
+        calibrate_fx_in_doc(&mut doc, "exp-fx-1", Some(7188)).unwrap();
+        let r = &doc.records[0];
+        assert!(r.fx_calibrated);
+        assert!(!r.cny_estimated);
+        assert_eq!(r.settled_cny_cents, Some(7188));
+        assert_eq!(r.effective_cny_cents(), 7188);
+
+        // 清空校准恢复自动估算
+        calibrate_fx_in_doc(&mut doc, "exp-fx-1", None).unwrap();
+        let r2 = &doc.records[0];
+        assert!(!r2.fx_calibrated);
+        assert!(r2.cny_estimated);
+        assert_eq!(r2.settled_cny_cents, None);
+        assert_eq!(r2.effective_cny_cents(), 7250);
     }
 
     /// 一次性本地引导同步测试（仅当显式设置 HUB_LITE_EXPENSE_BOOTSTRAP_DIR 且带 --ignored 时运行）。

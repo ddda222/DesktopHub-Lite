@@ -1,4 +1,4 @@
-/* 消费账单面板样式（全部颜色消费全局主题 CSS 变量，严禁裸色值与未定义变量） */
+/* 消费账单面板样式（全部颜色消费全局主题 CSS 变量，严禁裸色值、黑蓝调与 transition: all） */
 
 .expenses-panel .expenses-scroll-area {
   scrollbar-gutter: stable;
@@ -17,6 +17,88 @@
     height 220ms var(--ease-out),
     opacity 150ms var(--ease-out),
     background-color 150ms var(--ease-out);
+}
+
+.expenses-budget-track {
+  height: 4px;
+  border-radius: var(--r-pill, 9999px);
+  background: var(--chart-track, var(--glass-chip-bg));
+  overflow: hidden;
+}
+
+.expenses-budget-fill {
+  height: 100%;
+  border-radius: var(--r-pill, 9999px);
+  transition:
+    width 220ms var(--ease-out),
+    background-color 160ms var(--ease-out);
+}
+
+.expenses-budget-fill.is-normal {
+  background: var(--accent);
+}
+
+.expenses-budget-fill.is-warning {
+  background: var(--warning);
+}
+
+.expenses-budget-fill.is-over {
+  background: var(--danger);
+}
+
+.expenses-input {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 var(--sp-2, 8px);
+  border-radius: var(--r-control, 8px);
+  border: 1px solid var(--input-bd, var(--line));
+  background: var(--input-bg, var(--well-bg));
+  color: var(--text);
+  caret-color: var(--caret-color, var(--accent));
+  font-size: 11px;
+  line-height: 1;
+  outline: none;
+  transition:
+    border-color var(--dur-fast, 120ms) var(--ease-out),
+    background-color var(--dur-fast, 120ms) var(--ease-out),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.expenses-input::placeholder {
+  color: var(--placeholder, var(--text-3));
+}
+
+.expenses-input:focus-visible {
+  border-color: var(--input-bd-focus, var(--accent));
+  box-shadow: var(--glass-focus-ring);
+}
+
+.expenses-fx-trigger {
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  height: 20px;
+  border-radius: var(--r-badge, 4px);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-out),
+    color var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.expenses-fx-trigger:hover {
+  background: var(--hover);
+}
+
+.expenses-fx-trigger:focus-visible {
+  outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring));
+  outline-offset: var(--focus-ring-offset, 1px);
+  box-shadow: var(--glass-focus-ring);
+}
+
+.expenses-inline-drawer {
+  border-radius: var(--r-inner, 6px);
+  background: var(--glass-chip-bg);
+  border: 1px solid var(--line);
 }
 
 .expenses-panel .expenses-cat-popover {
@@ -52,6 +134,7 @@
 
 :root[data-reduced-motion='1'] .expenses-donut-arc,
 :root[data-reduced-motion='1'] .expenses-trend-bar,
+:root[data-reduced-motion='1'] .expenses-budget-fill,
 :root[data-reduced-motion='1'] .expenses-spin-icon {
   transition: none !important;
   animation: none !important;
@@ -60,6 +143,7 @@
 @media (prefers-reduced-motion: reduce) {
   .expenses-donut-arc,
   .expenses-trend-bar,
+  .expenses-budget-fill,
   .expenses-spin-icon {
     transition: none !important;
     animation: none !important;
