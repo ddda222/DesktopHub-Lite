@@ -1079,13 +1079,40 @@ test('P2：.dhtheme 主题包前后端契约与 5 套 v3 + 4 套 v2 真实主题
     try {
       for (const name of jsonFiles) {
         const raw = fs.readFileSync(path.join(userThemesDir, name), 'utf8')
+        const rawDoc = JSON.parse(raw)
         const parsed = parseImportedThemeDocument(raw)
         assert.equal(parsed.v3.textures.length, 2, `${name} 升格后 textures 应带默认 2 层槽位`)
-        assert.equal(parsed.v3.typography.fontScale, 100, `${name} 默认 fontScale 应为 100`)
+        const hasExplicitFontScale =
+          rawDoc?.v3?.typography &&
+          Object.prototype.hasOwnProperty.call(rawDoc.v3.typography, 'fontScale') &&
+          rawDoc.v3.typography.fontScale !== undefined &&
+          rawDoc.v3.typography.fontScale !== null
+        if (hasExplicitFontScale) {
+          const declaredScale = Number(rawDoc.v3.typography.fontScale)
+          const clampedScale = Number.isFinite(declaredScale)
+            ? Math.min(115, Math.max(90, Math.round(declaredScale)))
+            : 100
+          assert.ok(
+            parsed.v3.typography.fontScale >= 90 && parsed.v3.typography.fontScale <= 115,
+            `${name} 显式 fontScale 应落在 90..=115 合法区间，实际 ${parsed.v3.typography.fontScale}`
+          )
+          assert.equal(
+            parsed.v3.typography.fontScale,
+            clampedScale,
+            `${name} 显式 fontScale 应与归一化结果一致`
+          )
+        } else {
+          assert.equal(parsed.v3.typography.fontScale, 100, `${name} 默认 fontScale 应为 100`)
+        }
         assert.equal(parsed.v3.effects.edgeLight.trigger, 'hover', `${name} 默认 edgeLight 触发应为 hover`)
         assert.equal(parsed.v3.globalGradient.flow, 'off', `${name} 默认 flow 应为 off`)
         applyThemeCustomVars(parsed.vars, parsed.v3)
-        assert.equal(props.get('--font-scale'), '1.00', `${name} 应写入 --font-scale: 1.00`)
+        const expectedFontScaleCss = (parsed.v3.typography.fontScale / 100).toFixed(2)
+        assert.equal(
+          props.get('--font-scale'),
+          expectedFontScaleCss,
+          `${name} 应写入 --font-scale: ${expectedFontScaleCss}`
+        )
         const reExported = JSON.parse(exportThemeCustomVarsJson(parsed.vars, { v3: parsed.v3 }))
         assert.equal(reExported.schemaVersion, 3, `${name} 重导出应为 v3`)
         assert.equal(Object.keys(reExported.params).length, 69, `${name} 必须保留 69 项兼容 params`)
