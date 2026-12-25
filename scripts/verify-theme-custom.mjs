@@ -114,7 +114,7 @@ test('THEME_PARAM_REGISTRY、ThemeCustomVars、默认值与导出 v3 JSON 字段
     exportThemeCustomVarsJson,
   } = await loadTsModule('src/lib/themeCustomVars.ts')
 
-  const interfaceKeys = extractInterfaceKeys('src/lib/themeCustomVars.ts', 'ThemeCustomVars').sort()
+  const interfaceKeys = extractInterfaceKeys('src/lib/theme-custom/types.ts', 'ThemeCustomVars').sort()
   const defaultKeys = Object.keys(DEFAULT_THEME_CUSTOM_VARS).sort()
   const registryKeys = Object.keys(THEME_PARAM_REGISTRY).sort()
 
@@ -544,8 +544,19 @@ test('静态源码契约：刘海裁剪层、dark-only 补齐、图表接管、�
   }
   assert.ok(rustAssets.includes('detect_image_format') && rustAssets.includes('validate_asset_id') && rustAssets.includes('#[cfg(test)]'))
 
-  // 确认核心预设不含黑蓝调残留
-  const varsTs = fs.readFileSync(path.join(root, 'src/lib/themeCustomVars.ts'), 'utf8')
+  // 确认核心预设不含黑蓝调残留（覆盖聚合入口与 theme-custom/ 全部子模块）
+  const themeCustomDir = path.join(root, 'src/lib/theme-custom')
+  const themeCustomFiles = fs
+    .readdirSync(themeCustomDir)
+    .filter((f) => f.endsWith('.ts'))
+    .sort()
+    .map((f) => path.join(themeCustomDir, f))
+  const varsTs = [
+    path.join(root, 'src/lib/themeCustomVars.ts'),
+    ...themeCustomFiles,
+  ]
+    .map((p) => fs.readFileSync(p, 'utf8'))
+    .join('\n')
   assert.ok(!varsTs.includes('aurora-teal'), '应移除黑蓝调预设 aurora-teal')
   assert.ok(!varsTs.includes('冰蓝白'), '应移除黑蓝调文字/描边预设冰蓝白')
 })
@@ -864,10 +875,16 @@ test('P2：textures 2 层、程序化纹理确定性、零 feTurbulence', async 
     globalThis.document = prevDoc
   }
 
-  // 静态断言：严禁运行时 SVG 噪点滤镜（剥离注释后再扫描）
+  // 静态断言：严禁运行时 SVG 噪点滤镜（剥离注释后再扫描，覆盖 theme-custom/ 全部子模块）
+  const themeCustomSubRels = fs
+    .readdirSync(path.join(root, 'src/lib/theme-custom'))
+    .filter((f) => f.endsWith('.ts'))
+    .sort()
+    .map((f) => `src/lib/theme-custom/${f}`)
   for (const rel of [
     'src/lib/themeTextures.ts',
     'src/lib/themeCustomVars.ts',
+    ...themeCustomSubRels,
     'src/styles/theme-custom.css',
     'src/features/island/motion/LiquidSkin.tsx',
     'src/features/settings/theme-custom/ThemeTexturesSection.tsx',

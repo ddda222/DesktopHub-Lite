@@ -681,7 +681,13 @@ test('分流单/多订阅切换、健康告警判定、冷却去重与静态红�
   assert.ok(afterCooldown && afterCooldown.title === '订阅流量耗尽')
 
   // 5. 静态契约：无硬编码旧订阅名、顶栏小红点、收起态锁宽回执、无 ::after
-  const panelSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'FlClashRoutingPanel.tsx'), 'utf8')
+  const routingDir = path.join(root, 'src', 'features', 'routing')
+  const panelSrc = fs
+    .readdirSync(routingDir)
+    .filter((f) => f.endsWith('.ts') || f.endsWith('.tsx'))
+    .sort()
+    .map((f) => fs.readFileSync(path.join(routingDir, f), 'utf8'))
+    .join('\n')
   const helperSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'routingHealth.ts'), 'utf8')
   const toolbarSrc = readIsland('components/IslandToolbar.tsx')
   const railSrc = readIsland('components/IslandNavRail.tsx')
