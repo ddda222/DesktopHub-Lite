@@ -121,10 +121,40 @@
   display: block;
   isolation: isolate;
 }
-:root[data-theme='custom'][data-theme-custom='1'] .liquid-skin-backdrop > :is(.liquid-skin-backdrop-fill, .liquid-skin-backdrop-media, .liquid-skin-backdrop-glow) {
+:root[data-theme='custom'][data-theme-custom='1'] .liquid-skin-backdrop > :is(.liquid-skin-backdrop-fill, .liquid-skin-backdrop-media, .liquid-skin-backdrop-tx1, .liquid-skin-backdrop-tx2, .liquid-skin-backdrop-glow) {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .liquid-skin-backdrop > :is(.liquid-skin-backdrop-tx1, .liquid-skin-backdrop-tx2) {
+  display: none;
+  background-repeat: repeat;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-collapsed='gradient'] .liquid-skin-backdrop.is-collapsed > .liquid-skin-backdrop-fill {
+  background-image: var(--custom-dither-img, none), var(--z-collapsed-grad, var(--custom-shell-grad));
+  background-repeat: repeat, no-repeat;
+  background-size: 64px 64px, cover;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-expanded='gradient'] .liquid-skin-backdrop.is-expanded > .liquid-skin-backdrop-fill {
+  background-image: var(--custom-dither-img, none), var(--z-expanded-grad, var(--custom-shell-grad));
+  background-repeat: repeat, no-repeat;
+  background-size: 64px 64px, cover;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-tx1-collapsed='1'] .liquid-skin-backdrop.is-collapsed > .liquid-skin-backdrop-tx1,
+:root[data-theme='custom'][data-theme-custom='1'][data-tx1-expanded='1'] .liquid-skin-backdrop.is-expanded > .liquid-skin-backdrop-tx1 {
+  display: block;
+  background-image: var(--tx-1-img, none);
+  background-size: var(--tx-1-size, 256px 256px);
+  mix-blend-mode: var(--tx-1-blend, soft-light);
+  opacity: var(--tx-1-opacity, 0);
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-tx2-collapsed='1'] .liquid-skin-backdrop.is-collapsed > .liquid-skin-backdrop-tx2,
+:root[data-theme='custom'][data-theme-custom='1'][data-tx2-expanded='1'] .liquid-skin-backdrop.is-expanded > .liquid-skin-backdrop-tx2 {
+  display: block;
+  background-image: var(--tx-2-img, none);
+  background-size: var(--tx-2-size, 256px 256px);
+  mix-blend-mode: var(--tx-2-blend, soft-light);
+  opacity: var(--tx-2-opacity, 0);
 }
 :root[data-theme='custom'][data-theme-custom='1'] .liquid-skin-backdrop.is-collapsed > .liquid-skin-backdrop-fill {
   background: var(--z-collapsed-grad, var(--custom-shell-grad)), var(--z-collapsed-bg, var(--custom-shell-bg));
@@ -276,7 +306,7 @@
   display: block !important;
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   border-radius: inherit;
   background-image:
@@ -304,7 +334,7 @@
   display: block !important;
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   border-radius: inherit;
   background-image:
@@ -332,7 +362,7 @@
   display: block !important;
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   border-radius: inherit;
   background-image:
@@ -360,7 +390,7 @@
   display: block !important;
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   border-radius: inherit;
   background-image:
@@ -388,7 +418,7 @@
   display: block !important;
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   border-radius: inherit;
   background-image:
@@ -821,4 +851,272 @@
   :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1']) :is(.dhl-btn, button.lg-glass-chip, .round-action, .more-item, .capsule-code-btn, .island .categories button, .themed-select-trigger, .settings-ui .btn, .settings-ui .btn-motion-stateful, .sticky-win-btn):not(:disabled):not([data-theme-reset-safe='1']):active {
     transform: var(--btn-press-transform, scale(var(--btn-press-scale, 0.97))) !important;
   }
+}
+
+/* =====================================================================
+ * P2 扩展：收起态字号缩放锁死免疫、质感叠层（2 层）、高级渐变微动与减弱动效一票否决
+ * ===================================================================== */
+
+/* 收起态胶囊 0px 锁宽红线：强制免疫 --font-scale 与 --fs-* */
+.island-hit-area:not(.expanded),
+.island-hit-area:not(.expanded) .island {
+  --font-scale: 1 !important;
+  --fs-2xs: 10px !important;
+  --fs-xs: 11px !important;
+  --fs-sm: 12px !important;
+  --fs-md: 13px !important;
+  --fs-lg: 15px !important;
+  --fs-xl: 18px !important;
+  --text-xs: 11px !important;
+  --text-sm: 12px !important;
+  --text-base: 13px !important;
+  --text-md: 14px !important;
+  --text-lg: 16px !important;
+  font-size: 13px;
+}
+
+/* 展开面板、设置窗口与 4 个独立副窗响应 --font-scale（90%–115%） */
+:root[data-theme='custom'][data-theme-custom='1'] :is(
+  .island.expanded,
+  .settings-ui,
+  .translation-window,
+  .sticky-win-root,
+  .ql-window-root,
+  .imgprev-root
+) {
+  font-size: var(--fs-sm, 12px);
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(
+  .island.expanded,
+  .settings-ui,
+  .translation-window,
+  .sticky-win-root,
+  .ql-window-root,
+  .imgprev-root
+) .text-2xs {
+  font-size: var(--fs-2xs, 10px);
+}
+
+/* 独立第 2 层质感节点默认隐藏，仅在 custom 且命中分区时激活 */
+.custom-tx-layer {
+  display: none;
+}
+
+/* 启用任一质感叠层时建立独立层叠上下文，避免 z-index:-1 逸出外壳 */
+:root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-collapsed='1'], [data-tx2-collapsed='1']) .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard,
+:root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-expanded='1'], [data-tx2-expanded='1']) .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard,
+:root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-settings='1'], [data-tx2-settings='1']) .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-popover='1'], [data-tx2-popover='1']) .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
+:root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-windows='1'], [data-tx2-windows='1']) :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+  isolation: isolate;
+}
+
+/* 质感叠层 1：通过分区外壳 ::after 挂载（与图片层 ::before 完全解耦，零 svg 滤镜） */
+:root[data-theme='custom'][data-theme-custom='1'][data-tx1-collapsed='1'] .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard::after,
+:root[data-theme='custom'][data-theme-custom='1'][data-tx1-expanded='1'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard::after,
+:root[data-theme='custom'][data-theme-custom='1'][data-tx1-settings='1'] .settings-ui .win > .liquid-surface[data-surface-variant='shell']::after,
+:root[data-theme='custom'][data-theme-custom='1'][data-tx1-popover='1'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty)::after,
+:root[data-theme='custom'][data-theme-custom='1'][data-tx1-windows='1'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell']::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: var(--tx-1-img, none);
+  background-size: var(--tx-1-size, 256px 256px);
+  background-repeat: repeat;
+  mix-blend-mode: var(--tx-1-blend, soft-light);
+  opacity: var(--tx-1-opacity, 0);
+}
+
+/* 质感叠层 2：悬浮灵动岛与设置窗使用专用叠加节点；弹层与独立副窗仅在层 1 未占用时回退承接层 2 */
+:root[data-theme='custom'][data-theme-custom='1'][data-tx2-collapsed='1'] .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard > .custom-tx-layer-2,
+:root[data-theme='custom'][data-theme-custom='1'][data-tx2-expanded='1'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard > .custom-tx-layer-2,
+:root[data-theme='custom'][data-theme-custom='1'][data-tx2-settings='1'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'] > .custom-tx-layer-2 {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: var(--tx-2-img, none);
+  background-size: var(--tx-2-size, 256px 256px);
+  background-repeat: repeat;
+  mix-blend-mode: var(--tx-2-blend, soft-light);
+  opacity: var(--tx-2-opacity, 0);
+}
+:root[data-theme='custom'][data-theme-custom='1']:not([data-tx1-popover='1'])[data-tx2-popover='1'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty)::after,
+:root[data-theme='custom'][data-theme-custom='1']:not([data-tx1-windows='1'])[data-tx2-windows='1'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell']::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: var(--tx-2-img, none);
+  background-size: var(--tx-2-size, 256px 256px);
+  background-repeat: repeat;
+  mix-blend-mode: var(--tx-2-blend, soft-light);
+  opacity: var(--tx-2-opacity, 0);
+}
+
+/* 高级渐变防色带（非图片分区，与背景图 ::before 互不冲突） */
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-collapsed='gradient'] .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard,
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-expanded='gradient'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard,
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-settings='gradient'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-popover='gradient'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+  background-image: var(--custom-dither-img, none), var(--custom-shell-grad);
+  background-repeat: repeat, no-repeat;
+  background-size: 64px 64px, cover;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-collapsed='gradient'] .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard {
+  background-image: var(--custom-dither-img, none), var(--z-collapsed-grad, var(--custom-shell-grad));
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-expanded='gradient'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard {
+  background-image: var(--custom-dither-img, none), var(--z-expanded-grad, var(--custom-shell-grad));
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-settings='gradient'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'] {
+  background-image: var(--custom-dither-img, none), var(--z-settings-grad, var(--custom-shell-pop-grad));
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-popover='gradient'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty) {
+  background-image: var(--custom-dither-img, none), var(--z-popover-grad, var(--custom-shell-pop-grad));
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+  background-image: var(--custom-dither-img, none), var(--z-windows-grad, var(--custom-shell-pop-grad));
+}
+
+/* 高级渐变低功耗微动：drift 仅动 background-position，breathe 仅动背景专用层 opacity（绝不淡化前景文字） */
+@keyframes dh-grad-drift {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+@keyframes dh-grad-breathe {
+  0%, 100% {
+    opacity: 0.76;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 漂移：background-position GPU 合成层友好 */
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-collapsed='drift'] .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard,
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-collapsed='drift'] .liquid-skin-backdrop.is-collapsed > .liquid-skin-backdrop-fill {
+    background-size: 165% 165% !important;
+    animation: dh-grad-drift var(--z-collapsed-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-expanded='drift'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard,
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-expanded='drift'] .liquid-skin-backdrop.is-expanded > .liquid-skin-backdrop-fill {
+    background-size: 165% 165% !important;
+    animation: dh-grad-drift var(--z-expanded-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-settings='drift'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'] {
+    background-size: 165% 165% !important;
+    animation: dh-grad-drift var(--z-settings-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-popover='drift'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty) {
+    background-size: 165% 165% !important;
+    animation: dh-grad-drift var(--z-popover-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='drift'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+    background-size: 165% 165% !important;
+    animation: dh-grad-drift var(--z-windows-flow-dur, 18s) ease-in-out infinite;
+  }
+
+  /* 呼吸：仅作用于专用背景伪元素/刘海 fill 层 opacity，绝不影响 UI 文本透明度 */
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-collapsed='breathe'] .liquid-skin-backdrop.is-collapsed > .liquid-skin-backdrop-fill {
+    animation: dh-grad-breathe var(--z-collapsed-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-expanded='breathe'] .liquid-skin-backdrop.is-expanded > .liquid-skin-backdrop-fill {
+    animation: dh-grad-breathe var(--z-expanded-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-collapsed='breathe'][data-zone-collapsed='gradient'] .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard,
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-expanded='breathe'][data-zone-expanded='gradient'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard,
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-settings='breathe'][data-zone-settings='gradient'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-popover='breathe'][data-zone-popover='gradient'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='breathe'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+    isolation: isolate;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-collapsed='breathe'][data-zone-collapsed='gradient'] .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard::before {
+    content: '';
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--z-collapsed-grad, var(--custom-shell-grad));
+    animation: dh-grad-breathe var(--z-collapsed-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-expanded='breathe'][data-zone-expanded='gradient'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard::before {
+    content: '';
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--z-expanded-grad, var(--custom-shell-grad));
+    animation: dh-grad-breathe var(--z-expanded-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-settings='breathe'][data-zone-settings='gradient'] .settings-ui .win > .liquid-surface[data-surface-variant='shell']::before {
+    content: '';
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--z-settings-grad, var(--custom-shell-pop-grad));
+    animation: dh-grad-breathe var(--z-settings-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-popover='breathe'][data-zone-popover='gradient'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty)::before {
+    content: '';
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--z-popover-grad, var(--custom-shell-pop-grad));
+    animation: dh-grad-breathe var(--z-popover-flow-dur, 18s) ease-in-out infinite;
+  }
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='breathe'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell']::before {
+    content: '';
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--z-windows-grad, var(--custom-shell-pop-grad));
+    animation: dh-grad-breathe var(--z-windows-flow-dur, 18s) ease-in-out infinite;
+  }
+}
+
+/* 减弱动效一票否决：强制停止全部高级渐变微动动画 */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme='custom'] .island,
+  :root[data-theme='custom'] .island::before,
+  :root[data-theme='custom'] .liquid-skin-backdrop-fill,
+  :root[data-theme='custom'] .liquid-surface[data-surface-variant='shell'],
+  :root[data-theme='custom'] .liquid-surface[data-surface-variant='shell']::before {
+    animation: none !important;
+  }
+}
+:root[data-reduced-motion='1'] .island,
+:root[data-reduced-motion='1'] .island::before,
+:root[data-reduced-motion='1'] .liquid-skin-backdrop-fill,
+:root[data-reduced-motion='1'] .liquid-surface[data-surface-variant='shell'],
+:root[data-reduced-motion='1'] .liquid-surface[data-surface-variant='shell']::before {
+  animation: none !important;
 }

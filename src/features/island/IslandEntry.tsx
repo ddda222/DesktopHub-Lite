@@ -98,6 +98,11 @@ import {
 } from './orcaActivity'
 import { createOwnedElementBinder } from './refOwnership'
 import { useApprovals } from './useApprovals'
+import {
+  loadThemeCustomV3,
+  subscribeThemeCustomState,
+  type ThemeEdgeLightV3,
+} from '@/lib/themeCustomVars'
 
 import './styles/island-base.css'
 import './styles/island-controls.css'
@@ -550,6 +555,32 @@ export default function IslandEntry() {
       ? 'expanded'
       : 'compact'
   const activeTheme = useHubStore((s) => s.settings.theme)
+  const [customEdgeState, setCustomEdgeState] = useState<{
+    edgeLight: ThemeEdgeLightV3
+    tone: 'dark' | 'light'
+  }>(() => {
+    const initial = loadThemeCustomV3()
+    return { edgeLight: initial.effects.edgeLight, tone: initial.tone }
+  })
+
+  useEffect(() => {
+    if (activeTheme !== 'custom') return
+    const cur = loadThemeCustomV3()
+    setCustomEdgeState((prev) =>
+      prev.tone === cur.tone &&
+      JSON.stringify(prev.edgeLight) === JSON.stringify(cur.effects.edgeLight)
+        ? prev
+        : { edgeLight: cur.effects.edgeLight, tone: cur.tone }
+    )
+    return subscribeThemeCustomState((_vars, nextV3) => {
+      setCustomEdgeState((prev) =>
+        prev.tone === nextV3.tone &&
+        JSON.stringify(prev.edgeLight) === JSON.stringify(nextV3.effects.edgeLight)
+          ? prev
+          : { edgeLight: nextV3.effects.edgeLight, tone: nextV3.tone }
+      )
+    })
+  }, [activeTheme])
 
   const capsule = useCapsuleTelemetry({
     expanded,
@@ -1962,10 +1993,17 @@ export default function IslandEntry() {
             breathState={capsule.skinBreathState}
             reduced={motionReduced}
           />
+          <div
+            className="custom-tx-layer custom-tx-layer-2 pointer-events-none absolute inset-0"
+            aria-hidden="true"
+          />
           <IslandInnerLitLayer
             ref={innerLitRef}
             panelRef={panelRef}
-            enabled={activeTheme === 'lumina'}
+            enabled={
+              activeTheme === 'lumina' ||
+              (activeTheme === 'custom' && customEdgeState.edgeLight.enabled)
+            }
             windowVisible={barWindowVisible}
             expanded={expanded}
             tucked={tucked}
@@ -1977,6 +2015,8 @@ export default function IslandEntry() {
             width={topShellWidth}
             height={effectiveVisibleHeight}
             cornerRadius={isNotch ? topEarMetrics.bottomCorner : cornerRadius}
+            customEdgeLight={activeTheme === 'custom' ? customEdgeState.edgeLight : null}
+            customTone={customEdgeState.tone}
           />
           <CapsuleOrbitTrack
             width={topShellWidth}

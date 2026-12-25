@@ -15,6 +15,7 @@ import {
   saveThemeAssetFromDataUrl,
   type ThemeAssetRecord,
 } from '@/lib/themeAssets'
+import { exportThemePack, importThemePack } from '@/lib/themePack'
 import {
   DEFAULT_THEME_CUSTOM_V3,
   DEFAULT_THEME_CUSTOM_VARS,
@@ -68,6 +69,8 @@ import {
   ThemeElevationFields,
   ThemeIconsChartsSection,
 } from './theme-custom/ThemeElevationControlsSection'
+import { ThemeEdgeLightSection } from './theme-custom/ThemeEdgeLightSection'
+import { ThemeTexturesSection } from './theme-custom/ThemeTexturesSection'
 import { ThemeTypographySection } from './theme-custom/ThemeTypographySection'
 import { ThemeZonesSection } from './theme-custom/ThemeZonesSection'
 
@@ -124,6 +127,7 @@ export function ThemeCustomPanel() {
   const [statusMsg, setStatusMsg] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
   const [uploadingImage, setUploadingImage] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [packBusy, setPackBusy] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const jsonInputRef = useRef<HTMLInputElement | null>(null)
@@ -384,19 +388,96 @@ export function ThemeCustomPanel() {
     }
   }
 
+  const handleTextureImageFile = async (file: File, layerIndex: number) => {
+    setUploadingImage(true)
+    try {
+      const compressed = await compressZoneImageFile(file, 'expanded')
+      const saved = await saveThemeAssetFromDataUrl(compressed.dataUrl, {
+        width: compressed.width,
+        height: compressed.height,
+      })
+      await refreshAssets()
+      const nextTextures = v3.textures.map((item, idx) =>
+        idx === layerIndex
+          ? {
+              ...item,
+              kind: 'image' as const,
+              assetId: saved.record.id,
+              intensity: item.intensity === 0 ? 18 : item.intensity,
+            }
+          : item
+      )
+      updateV3({ ...v3, textures: nextTextures }, true)
+      if (saved.storageWarning) {
+        flashStatus('error', saved.storageWarning)
+      } else {
+        flashStatus('info', `已应用纹理图片 · ${formatBytes(saved.record.bytes)}`)
+      }
+    } catch (err) {
+      flashStatus('error', err instanceof Error ? err.message : '纹理图片导入失败')
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
+  const handleExportPack = async () => {
+    if (packBusy) return
+    setPackBusy(true)
+    try {
+      const res = await exportThemePack(vars, v3, {
+        baseTheme: currentTheme,
+        presetName: activePreset?.name,
+      })
+      if (res.cancelled) {
+        flashStatus('info', '已取消导出主题包')
+      } else {
+        flashStatus(
+          'info',
+          `已导出主题包（${res.assetCount} 张图 · ${formatBytes(res.fileSize)}）`
+        )
+      }
+    } catch (err) {
+      flashStatus('error', err instanceof Error ? err.message : '导出主题包失败')
+    } finally {
+      setPackBusy(false)
+    }
+  }
+
+  const handleImportPack = async () => {
+    if (packBusy) return
+    setPackBusy(true)
+    try {
+      const res = await importThemePack()
+      if (res.cancelled) {
+        flashStatus('info', '已取消导入主题包')
+        return
+      }
+      await refreshAssets()
+      setPresetStore(res.store)
+      setVars(res.vars)
+      setV3(res.v3)
+      if (res.storageWarning) flashStatus('error', res.storageWarning)
+      else flashStatus('info', `已导入主题包：${res.preset.name}（${res.assetCount} 张图）`)
+    } catch (err) {
+      flashStatus('error', err instanceof Error ? err.message : '导入主题包失败')
+    } finally {
+      setPackBusy(false)
+    }
+  }
+
   const opacityMin = v3.glass.allowSeeThrough ? 10 : v3.glass.opacityFloor
   const imageBytes = estimateDataUrlBytes(vars.bgImageDataUrl)
 
   return (
     <div className="sec-group flex flex-col gap-2" role="region" aria-label="自定义预设与参数">
-      <div className="sec-title flex items-center justify-between gap-2 text-sm font-semibold text-ink-3 ml-1 tracking-[0.01em]">
+      <div className="sec-title flex items-center justify-between gap-2 flex-wrap text-sm font-semibold text-ink-3 ml-1 tracking-[0.01em]">
         <span>自定义预设与参数</span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap justify-end">
           <UiButton
             variant="secondary"
             size="sm"
             loading={exporting}
-            disabled={exporting}
+            disabled={exporting || packBusy}
             onClick={() => void handleExportJson()}
           >
             {exporting ? '导出中…' : '导出 JSON'}
@@ -404,9 +485,27 @@ export function ThemeCustomPanel() {
           <UiButton
             variant="secondary"
             size="sm"
+            disabled={packBusy}
             onClick={() => jsonInputRef.current?.click()}
           >
             导入 JSON
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            loading={packBusy}
+            disabled={packBusy || exporting}
+            onClick={() => void handleExportPack()}
+          >
+            导出 .dhtheme
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            disabled={packBusy || exporting}
+            onClick={() => void handleImportPack()}
+          >
+            导入 .dhtheme
           </UiButton>
           <button
             type="button"
@@ -497,6 +596,7 @@ export function ThemeCustomPanel() {
         {statusMsg && (
           <div
             title={statusMsg.text}
+            aria-live="polite"
             className={`px-3 py-1.5 text-xs border-t border-line break-all ${
               statusMsg.tone === 'error'
                 ? 'text-[var(--danger-text)] bg-[var(--danger-weak)]'
@@ -896,6 +996,19 @@ export function ThemeCustomPanel() {
           onUpdateV3={updateV3}
           onUploadZoneImage={handleZoneImageFile}
         />
+
+        {/* 2b. 质感叠层 */}
+        <ThemeTexturesSection
+          vars={vars}
+          v3={v3}
+          assets={assets}
+          uploading={uploadingImage}
+          onUpdateV3={updateV3}
+          onUploadTextureImage={handleTextureImageFile}
+        />
+
+        {/* 2c. 边缘流光 */}
+        <ThemeEdgeLightSection v3={v3} onUpdateV3={updateV3} />
 
         {/* 3. 表面与阴影 */}
         <SettingsDisclosure

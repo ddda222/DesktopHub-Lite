@@ -800,3 +800,281 @@ test('批次1回归：像素底座 Token、UiButton/ui-primitives、12项 v3 断
   assert.ok(audioCss.includes('var(--scrollbar-w') && audioCss.includes('var(--scrollbar-thumb'))
   assert.ok(trafficChart.includes('var(--chart-track, var(--glass-chip-bg))'))
 })
+
+test('P2：textures 2 层、程序化纹理确定性、零 feTurbulence', async () => {
+  const {
+    DEFAULT_THEME_CUSTOM_VARS,
+    applyThemeCustomVars,
+    createDefaultThemeCustomV3,
+    normalizeThemeCustomV3,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+  const { renderProceduralTexturePixels } = await loadTsModule('src/lib/themeTextures.ts')
+
+  // 归一化限制最多 2 层，超出截断、越界钳位
+  const norm = normalizeThemeCustomV3({
+    textures: [
+      { kind: 'grain', seed: 99999, intensity: 150, scale: 10, angle: 400, blend: 'overlay', tint: '#d4c4b0', zones: ['collapsed', 'invalid', 'expanded'] },
+      { kind: 'wood', seed: -5, intensity: 24, scale: 150, angle: 35, blend: 'soft-light', tint: 'auto', zones: ['settings'] },
+      { kind: 'stone', seed: 77, intensity: 50 },
+    ],
+  })
+  assert.equal(norm.textures.length, 2, '质感叠层最多保留 2 层')
+  assert.equal(norm.textures[0].seed, 9999)
+  assert.equal(norm.textures[0].intensity, 100)
+  assert.equal(norm.textures[0].scale, 25)
+  assert.equal(norm.textures[0].angle, 360)
+  assert.deepEqual(norm.textures[0].zones, ['collapsed', 'expanded'])
+  assert.equal(norm.textures[1].kind, 'wood')
+  assert.equal(norm.textures[1].seed, 0)
+  assert.deepEqual(norm.textures[1].zones, ['settings'])
+
+  // Mulberry32 确定性验证：同 seed 像素完全一致，不同 seed 不一致，且全部 5 类纹理有非零 Alpha
+  for (const kind of ['grain', 'paper', 'brushed', 'wood', 'stone']) {
+    const a = renderProceduralTexturePixels(kind, 1234, 30, '#e8dfd0', 32)
+    const b = renderProceduralTexturePixels(kind, 1234, 30, '#e8dfd0', 32)
+    const c = renderProceduralTexturePixels(kind, 4321, 30, '#e8dfd0', 32)
+    assert.deepEqual(a, b, `${kind} 同 seed 应完全可复现`)
+    assert.notDeepEqual(a, c, `${kind} 不同 seed 应产生不同纹理`)
+    assert.ok(a.some((v, idx) => idx % 4 === 3 && v > 0), `${kind} 纹理不应全透明`)
+  }
+
+  // 变量与分区 dataset 生成 + 禁用彻底清理
+  const v3 = createDefaultThemeCustomV3()
+  v3.textures[0] = { ...v3.textures[0], kind: 'paper', intensity: 22, scale: 120, blend: 'multiply', zones: ['expanded'] }
+  v3.textures[1] = { ...v3.textures[1], kind: 'brushed', intensity: 14, scale: 80, angle: 45, blend: 'soft-light', zones: ['settings'] }
+  const { doc, props, dataset } = createFakeDocument()
+  const prevDoc = globalThis.document
+  globalThis.document = doc
+  try {
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true }, v3)
+    assert.equal(props.get('--tx-1-opacity'), '0.220')
+    assert.equal(props.get('--tx-1-blend'), 'multiply')
+    assert.equal(props.get('--tx-1-size'), '307px 307px')
+    assert.equal(dataset.tx1Expanded, '1')
+    assert.equal(dataset.tx1Collapsed, undefined)
+    assert.equal(props.get('--tx-2-opacity'), '0.140')
+    assert.equal(dataset.tx2Settings, '1')
+
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false })
+    assert.equal(dataset.tx1Expanded, undefined)
+    assert.equal(dataset.tx2Settings, undefined)
+    assert.equal(props.get('--tx-1-opacity'), undefined)
+    assert.equal(props.get('--tx-2-opacity'), undefined)
+  } finally {
+    globalThis.document = prevDoc
+  }
+
+  // 静态断言：严禁运行时 SVG 噪点滤镜（剥离注释后再扫描）
+  for (const rel of [
+    'src/lib/themeTextures.ts',
+    'src/lib/themeCustomVars.ts',
+    'src/styles/theme-custom.css',
+    'src/features/island/motion/LiquidSkin.tsx',
+    'src/features/settings/theme-custom/ThemeTexturesSection.tsx',
+  ]) {
+    const raw = fs.readFileSync(path.join(root, rel), 'utf8')
+    const stripped = rel.endsWith('.css')
+      ? raw.replace(/\/\*[\s\S]*?\*\//g, '')
+      : raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+    assert.equal(/feTurbulence/i.test(stripped), false, `${rel} 严禁使用 feTurbulence 运行时滤镜`)
+  }
+})
+
+test('P2：gradients.mesh 点位合成、低功耗 flow 默认值与 reduced-motion 停动保护', async () => {
+  const {
+    DEFAULT_THEME_CUSTOM_VARS,
+    applyThemeCustomVars,
+    buildAdvancedGradientCss,
+    createDefaultThemeCustomV3,
+    normalizeThemeCustomV3,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+
+  const defaults = createDefaultThemeCustomV3()
+  assert.equal(defaults.globalGradient.flow, 'off', '高级渐变 flow 默认必须关闭')
+  assert.deepEqual(defaults.globalGradient.flowZones, ['expanded'], '收起态默认不流动')
+  assert.equal(defaults.globalGradient.dither, true)
+  assert.ok(defaults.globalGradient.meshPoints.length >= 2 && defaults.globalGradient.meshPoints.length <= 4)
+
+  const meshNorm = normalizeThemeCustomV3({
+    globalGradient: {
+      enabled: true,
+      type: 'mesh',
+      flow: 'drift',
+      flowSeconds: 120,
+      meshPoints: [
+        { color: '#3b2420', alpha: 90, x: 10, y: 20, r: 10 },
+        { color: '#24201c', alpha: 88, x: 90, y: 80, r: 120 },
+      ],
+    },
+  })
+  assert.equal(meshNorm.globalGradient.flowSeconds, 60, 'flowSeconds 上限应钳位至 60')
+  assert.equal(meshNorm.globalGradient.meshPoints[0].r, 20, 'mesh 点半径下限应钳位至 20')
+  assert.equal(meshNorm.globalGradient.meshPoints[1].r, 100, 'mesh 点半径上限应钳位至 100')
+
+  const meshCss = buildAdvancedGradientCss(meshNorm.globalGradient)
+  assert.equal((meshCss.match(/radial-gradient\(/g) ?? []).length, 2)
+  assert.ok(meshCss.includes('20% 20% at 10% 20%'))
+  assert.ok(meshCss.includes('100% 100% at 90% 80%'))
+
+  const { doc, props, dataset } = createFakeDocument()
+  const prevDoc = globalThis.document
+  globalThis.document = doc
+  try {
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'gradient' }, meshNorm)
+    assert.equal(dataset.zoneFlowExpanded, 'drift')
+    assert.equal(dataset.zoneFlowCollapsed, undefined, '收起态默认不得启动流动')
+    assert.equal(props.get('--z-expanded-flow-dur'), '60s')
+    assert.equal(dataset.gradDither, '1')
+  } finally {
+    globalThis.document = prevDoc
+  }
+
+  const customCss = fs.readFileSync(path.join(root, 'src/styles/theme-custom.css'), 'utf8')
+  assert.ok(customCss.includes('@keyframes dh-grad-drift'))
+  assert.ok(customCss.includes('@keyframes dh-grad-breathe'))
+  assert.ok(
+    customCss.includes('@media (prefers-reduced-motion: reduce)') &&
+      customCss.includes(":root[data-reduced-motion='1']") &&
+      customCss.includes('animation: none !important;'),
+    '必须包含 prefers-reduced-motion 与 data-reduced-motion 一票否决停动规则'
+  )
+})
+
+test('P2：effects.edgeLight 默认 hover 低功耗、参数钳位与外壳接入契约', async () => {
+  const { createDefaultThemeCustomV3, normalizeThemeCustomV3 } = await loadTsModule('src/lib/themeCustomVars.ts')
+  const defaults = createDefaultThemeCustomV3()
+  const el = defaults.effects.edgeLight
+  assert.equal(el.enabled, false)
+  assert.equal(el.trigger, 'hover', 'custom 边缘流光默认必须为 hover 省电模式')
+  assert.equal(el.settingsWindow, false)
+  assert.equal(el.dotType, 'Rings')
+  // Halo 暖色默认方案
+  assert.equal(el.stain, '#47160a')
+  assert.equal(el.hueA, '#ff963c')
+  assert.equal(el.hueB, '#ff4f8f')
+  assert.equal(el.bright, '#ffe178')
+
+  const clamped = normalizeThemeCustomV3({
+    effects: {
+      edgeLight: {
+        enabled: true,
+        intensity: 999,
+        reach: 5,
+        flow: 999,
+        guard: -20,
+        hueW: 500,
+        dotType: 'InvalidType',
+        trigger: 'always',
+        settingsWindow: true,
+      },
+    },
+  }).effects.edgeLight
+  assert.equal(clamped.intensity, 100)
+  assert.equal(clamped.reach, 40)
+  assert.equal(clamped.flow, 200)
+  assert.equal(clamped.guard, 0)
+  assert.equal(clamped.hueW, 120)
+  assert.equal(clamped.dotType, 'Rings')
+  assert.equal(clamped.trigger, 'always')
+  assert.equal(clamped.settingsWindow, true)
+
+  const innerLit = fs.readFileSync(path.join(root, 'src/features/island/components/IslandInnerLitLayer.tsx'), 'utf8')
+  const islandEntry = fs.readFileSync(path.join(root, 'src/features/island/IslandEntry.tsx'), 'utf8')
+  const settingsWin = fs.readFileSync(path.join(root, 'src/features/settings/SettingsWindow.tsx'), 'utf8')
+  assert.ok(innerLit.includes('customEdgeLight') && innerLit.includes('uCustomOverlay'))
+  assert.ok(innerLit.includes('evalDotFormula') && innerLit.includes("startTrigger === 'always'"))
+  assert.ok(islandEntry.includes('customEdgeState.edgeLight.enabled') && islandEntry.includes('custom-tx-layer-2'))
+  assert.ok(settingsWin.includes('customEdgeState.edgeLight.settingsWindow') && settingsWin.includes('surfaceMode="window"'))
+})
+
+test('P2：typography.fontScale 90–115 钳位、--fs-* 梯度令牌与收起态锁宽免疫', async () => {
+  const { DEFAULT_THEME_CUSTOM_VARS, applyThemeCustomVars, normalizeThemeCustomV3 } =
+    await loadTsModule('src/lib/themeCustomVars.ts')
+
+  assert.equal(normalizeThemeCustomV3({}).typography.fontScale, 100)
+  assert.equal(normalizeThemeCustomV3({ typography: { fontScale: 70 } }).typography.fontScale, 90)
+  assert.equal(normalizeThemeCustomV3({ typography: { fontScale: 140 } }).typography.fontScale, 115)
+  assert.equal(normalizeThemeCustomV3({ typography: { fontScale: 'bad' } }).typography.fontScale, 100)
+
+  const { doc, props } = createFakeDocument()
+  const prevDoc = globalThis.document
+  globalThis.document = doc
+  try {
+    applyThemeCustomVars(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true },
+      normalizeThemeCustomV3({ typography: { fontScale: 110 } })
+    )
+    assert.equal(props.get('--font-scale'), '1.10')
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false })
+    assert.equal(props.get('--font-scale'), undefined)
+  } finally {
+    globalThis.document = prevDoc
+  }
+
+  const tokensCss = fs.readFileSync(path.join(root, 'src/styles/tokens.css'), 'utf8')
+  for (const tok of ['--font-scale: 1', '--fs-2xs:', '--fs-xs:', '--fs-sm:', '--fs-md:', '--fs-lg:', '--fs-xl:']) {
+    assert.ok(tokensCss.includes(tok), `tokens.css 缺少字号缩放令牌：${tok}`)
+  }
+
+  const customCss = fs.readFileSync(path.join(root, 'src/styles/theme-custom.css'), 'utf8')
+  assert.match(
+    customCss,
+    /\.island-hit-area:not\(\.expanded\)[\s\S]*?--font-scale:\s*1\s*!important/,
+    '收起态胶囊必须强制锁定 --font-scale: 1 !important'
+  )
+})
+
+test('P2：.dhtheme 主题包前后端契约与 5 套 v3 + 4 套 v2 真实主题只读兼容回归', async () => {
+  const { buildThemePackExportFileName } = await loadTsModule('src/lib/themePack.ts')
+  const fileName = buildThemePackExportFileName('宣纸墨韵', new Date('2026-12-25T15:30:45'))
+  assert.equal(fileName, 'desktophub-宣纸墨韵-20261225-153045.dhtheme')
+
+  const rustAssets = fs.readFileSync(path.join(root, 'src-tauri/src/theme_assets.rs'), 'utf8')
+  for (const sym of [
+    'pub async fn theme_pack_export',
+    'pub async fn theme_pack_import',
+    'pub fn export_theme_pack_to_path',
+    'pub fn import_theme_pack_from_path',
+    'MAX_THEME_PACK_BYTES',
+    'MAX_THEME_PACK_UNCOMPRESSED_BYTES',
+    'MAX_THEME_PACK_ENTRIES',
+    'validate_theme_pack_entry_name',
+    'D:\\codex\\DesktopHub-work\\tmp\\theme-pack-rust-tests',
+  ]) {
+    assert.ok(rustAssets.includes(sym), `theme_assets.rs 缺少 .dhtheme 契约符号：${sym}`)
+  }
+
+  // 只读兼容回归：读取 D:\DesktopHub-Data\themes\ 下全部 v3 与 v2 JSON（严禁任何写入）
+  const userThemesDir = 'D:\\DesktopHub-Data\\themes'
+  if (fs.existsSync(userThemesDir)) {
+    const {
+      applyThemeCustomVars,
+      exportThemeCustomVarsJson,
+      parseImportedThemeDocument,
+    } = await loadTsModule('src/lib/themeCustomVars.ts')
+    const jsonFiles = fs.readdirSync(userThemesDir).filter((n) => n.endsWith('.json')).sort()
+    const v3Files = jsonFiles.filter((n) => n.startsWith('desktophub-v3-'))
+    assert.ok(v3Files.length >= 5, `预期至少 5 套 v3 精品主题，实际 ${v3Files.length}`)
+
+    const { doc, props } = createFakeDocument()
+    const prevDoc = globalThis.document
+    globalThis.document = doc
+    try {
+      for (const name of jsonFiles) {
+        const raw = fs.readFileSync(path.join(userThemesDir, name), 'utf8')
+        const parsed = parseImportedThemeDocument(raw)
+        assert.equal(parsed.v3.textures.length, 2, `${name} 升格后 textures 应带默认 2 层槽位`)
+        assert.equal(parsed.v3.typography.fontScale, 100, `${name} 默认 fontScale 应为 100`)
+        assert.equal(parsed.v3.effects.edgeLight.trigger, 'hover', `${name} 默认 edgeLight 触发应为 hover`)
+        assert.equal(parsed.v3.globalGradient.flow, 'off', `${name} 默认 flow 应为 off`)
+        applyThemeCustomVars(parsed.vars, parsed.v3)
+        assert.equal(props.get('--font-scale'), '1.00', `${name} 应写入 --font-scale: 1.00`)
+        const reExported = JSON.parse(exportThemeCustomVarsJson(parsed.vars, { v3: parsed.v3 }))
+        assert.equal(reExported.schemaVersion, 3, `${name} 重导出应为 v3`)
+        assert.equal(Object.keys(reExported.params).length, 69, `${name} 必须保留 69 项兼容 params`)
+      }
+    } finally {
+      globalThis.document = prevDoc
+    }
+  }
+})

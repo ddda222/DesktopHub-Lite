@@ -1024,3 +1024,7 @@ export async function onExpensesChanged(
 ): Promise<() => void> {
   return listenHost<ExpenseSnapshot>('expenses-changed', handler)
 }
+
+// ───────────────────────────── Gmail OAuth 443 API ─────────────────────────────
+
+export * from './mailOAuth'

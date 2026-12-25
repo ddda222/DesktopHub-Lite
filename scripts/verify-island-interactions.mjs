@@ -551,7 +551,7 @@ test('流光内照（Lumina）贴顶刘海同源 SDF、完整闭合顶边光照�
   assert.ok(innerLitSrc.includes('preserveDrawingBuffer: false'), 'IslandInnerLitLayer 必须关闭 preserveDrawingBuffer')
   assert.ok(innerLitSrc.includes('WEBGL_lose_context'), 'IslandInnerLitLayer 卸载必须释放 WebGL 上下文')
   assert.ok(innerLitSrc.includes('uSheetRect') && innerLitSrc.includes('discard;'), 'IslandInnerLitLayer 必须使用单遍 uSheetRect 柔化并 discard 外部透明像素')
-  assert.ok(innerLitSrc.includes('config.flow > 0') && innerLitSrc.includes("cur.shape === 'line'"), 'IslandInnerLitLayer 必须在 flow=0 与细线态休眠')
+  assert.ok(innerLitSrc.includes('effFlow > 0') && innerLitSrc.includes("cur.shape === 'line'"), 'IslandInnerLitLayer 必须在 flow=0 与细线态休眠')
   assert.ok(!innerLitSrc.includes('evalLightLayersWithDepth(cellCenter'), 'IslandInnerLitLayer 禁止在 Bayer 阶段重复求值光场')
   assert.ok(!innerLitSrc.includes('const delayMs = fastMode ? 0'), 'IslandInnerLitLayer 禁止 delayMs=0 跑满 180Hz')
 

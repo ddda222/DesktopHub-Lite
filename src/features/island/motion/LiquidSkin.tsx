@@ -358,6 +358,8 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
         >
           <div className="liquid-skin-backdrop-fill" />
           <div className="liquid-skin-backdrop-media" />
+          <div className="liquid-skin-backdrop-tx1" />
+          <div className="liquid-skin-backdrop-tx2" />
           <div className="liquid-skin-backdrop-glow" />
         </div>
       )}

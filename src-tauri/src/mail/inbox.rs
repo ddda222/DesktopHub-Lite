@@ -119,7 +119,7 @@ pub(crate) fn parse_http_connect_status(header_bytes: &[u8]) -> Result<u16, Stri
         .map_err(|_| format!("代理响应状态码无效：{}", sanitize_mail_error_text(first_line, &[])))
 }
 
-fn is_fake_ip(ip: IpAddr) -> bool {
+pub(super) fn is_fake_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let o = v4.octets();
@@ -136,7 +136,7 @@ fn is_fake_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn is_eof_or_reset_error(msg: &str) -> bool {
+pub(super) fn is_eof_or_reset_error(msg: &str) -> bool {
     let lower = msg.to_ascii_lowercase();
     lower.contains("eof")
         || lower.contains("unexpected eof")
@@ -148,7 +148,7 @@ fn is_eof_or_reset_error(msg: &str) -> bool {
         || lower.contains("10053")
 }
 
-fn is_timeout_error(msg: &str) -> bool {
+pub(super) fn is_timeout_error(msg: &str) -> bool {
     let lower = msg.to_ascii_lowercase();
     lower.contains("timed out")
         || lower.contains("timeout")

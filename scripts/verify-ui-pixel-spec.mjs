@@ -247,3 +247,19 @@ test('5b. 反回潮扫描守卫（灵动岛 10 个展开页）', () => {
   ])
   assert.deepEqual(hits, [], `灵动岛展开页检测到违规 transition:all 或任意圆角:\n${hits.join('\n')}`)
 })
+
+test('6. P2 守卫：响应式字号令牌、收起态 --font-scale 免疫与零 feTurbulence', () => {
+  const tokensCss = read('src/styles/tokens.css')
+  const customCss = read('src/styles/theme-custom.css')
+  const texturesCode = stripComments(read('src/lib/themeTextures.ts'), '.ts')
+
+  for (const tok of ['--font-scale: 1', '--fs-2xs:', '--fs-xs:', '--fs-sm:', '--fs-md:', '--fs-lg:', '--fs-xl:']) {
+    assert.ok(tokensCss.includes(tok), `tokens.css 缺少 P2 字号令牌：${tok}`)
+  }
+  assert.match(
+    customCss,
+    /\.island-hit-area:not\(\.expanded\)[\s\S]*?--font-scale:\s*1\s*!important/,
+    '收起态胶囊必须强制免疫 --font-scale'
+  )
+  assert.equal(/feTurbulence/i.test(texturesCode), false, 'themeTextures.ts 严禁使用 feTurbulence')
+})

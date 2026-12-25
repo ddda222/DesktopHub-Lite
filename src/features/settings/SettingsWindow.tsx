@@ -19,6 +19,12 @@ import ThemeCustomPanel from './ThemeCustomPanel'
 import InnerLitLayer, { type InnerLitLayerHandle } from './InnerLitLayer'
 import InnerLitSettingsCard from './InnerLitSettingsCard'
 import { loadInnerLitConfig } from '@/lib/innerLitConfig'
+import IslandInnerLitLayer from '@/features/island/components/IslandInnerLitLayer'
+import {
+  loadThemeCustomV3,
+  subscribeThemeCustomState,
+  type ThemeEdgeLightV3,
+} from '@/lib/themeCustomVars'
 import AppManagement from './AppManagement'
 import MailSettings from './MailSettings'
 import ApprovalSettings from './ApprovalSettings'
@@ -123,8 +129,32 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
   const desktopFeaturesRef = useRef<DesktopFeaturesHandle | null>(null)
 
+  const [customEdgeState, setCustomEdgeState] = useState<{
+    edgeLight: ThemeEdgeLightV3
+    tone: 'dark' | 'light'
+  }>(() => {
+    const initial = loadThemeCustomV3()
+    return { edgeLight: initial.effects.edgeLight, tone: initial.tone }
+  })
+
   useEffect(() => {
     if (currentTheme === 'lumina') loadInnerLitConfig()
+    if (currentTheme !== 'custom') return
+    const cur = loadThemeCustomV3()
+    setCustomEdgeState((prev) =>
+      prev.tone === cur.tone &&
+      JSON.stringify(prev.edgeLight) === JSON.stringify(cur.effects.edgeLight)
+        ? prev
+        : { edgeLight: cur.effects.edgeLight, tone: cur.tone }
+    )
+    return subscribeThemeCustomState((_vars, nextV3) => {
+      setCustomEdgeState((prev) =>
+        prev.tone === nextV3.tone &&
+        JSON.stringify(prev.edgeLight) === JSON.stringify(nextV3.effects.edgeLight)
+          ? prev
+          : { edgeLight: nextV3.effects.edgeLight, tone: nextV3.tone }
+      )
+    })
   }, [currentTheme])
   const orcaWechatRef = useRef<OrcaWechatPanelHandle | null>(null)
   const shortcutDeckRef = useRef<ShortcutDeckHandle | null>(null)
@@ -680,6 +710,32 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
           enabled={currentTheme === 'lumina'}
           reducedMotion={ui.islandReducedMotion}
           windowVisible={ui.settingsOpen}
+        />
+        <div
+          className="custom-tx-layer custom-tx-layer-2 pointer-events-none absolute inset-0"
+          aria-hidden="true"
+        />
+        <IslandInnerLitLayer
+          panelRef={windowElRef}
+          surfaceMode="window"
+          enabled={
+            currentTheme === 'custom' &&
+            customEdgeState.edgeLight.enabled &&
+            customEdgeState.edgeLight.settingsWindow
+          }
+          customEdgeLight={currentTheme === 'custom' ? customEdgeState.edgeLight : null}
+          customTone={customEdgeState.tone}
+          windowVisible={ui.settingsOpen}
+          expanded={true}
+          tucked={false}
+          reducedMotion={ui.islandReducedMotion}
+          contourMode="floating"
+          anchor="center"
+          shape="expanded"
+          moving={false}
+          width={860}
+          height={600}
+          cornerRadius={18}
         />
         {/* 左侧边栏：与画板一致的实色内凹双栏层级 */}
         <aside className="sidebar relative z-[1] bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">

@@ -17,11 +17,20 @@
     'Microsoft YaHei UI', sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-base: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
+  /* 字体与响应式字号缩放梯度（默认 1，仅展开态/设置窗/副窗跟随缩放，收起态严格锁死为 1） */
+  --font-scale: 1;
+  --fs-2xs: calc(10px * var(--font-scale, 1));
+  --fs-xs: calc(11px * var(--font-scale, 1));
+  --fs-sm: calc(12px * var(--font-scale, 1));
+  --fs-md: calc(13px * var(--font-scale, 1));
+  --fs-lg: calc(15px * var(--font-scale, 1));
+  --fs-xl: calc(18px * var(--font-scale, 1));
+
+  --text-xs: var(--fs-xs);
+  --text-sm: var(--fs-sm);
+  --text-base: var(--fs-md);
+  --text-md: calc(14px * var(--font-scale, 1));
+  --text-lg: calc(16px * var(--font-scale, 1));
 
   /* 4px 空间网格与公共结构尺寸 */
   --sp-1: 4px;
@@ -290,6 +299,16 @@
   --custom-highlight-color: #ffffff;
   --custom-top-sheen-alpha: 0.06;
   --sheet-bg: transparent;
+  /* P2：质感叠层与防色带默认基线 */
+  --tx-1-img: none;
+  --tx-1-opacity: 0;
+  --tx-1-size: 256px 256px;
+  --tx-1-blend: soft-light;
+  --tx-2-img: none;
+  --tx-2-opacity: 0;
+  --tx-2-size: 256px 256px;
+  --tx-2-blend: soft-light;
+  --custom-dither-img: none;
 }
 
 :root[data-reduced-motion='1'] *,

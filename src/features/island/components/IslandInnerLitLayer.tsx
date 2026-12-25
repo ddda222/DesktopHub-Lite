@@ -15,6 +15,7 @@ import {
   subscribeInnerLitConfig,
   type InnerLitConfig,
 } from '@/lib/innerLitConfig'
+import type { ThemeEdgeLightDotType, ThemeEdgeLightV3 } from '@/lib/themeCustomV3'
 import { resolveAutoEarTension, resolveNotchGeometry, type NotchAnchor } from '../notchPath'
 
 export interface IslandInnerLitLayerHandle {
@@ -23,7 +24,7 @@ export interface IslandInnerLitLayerHandle {
 }
 
 export interface IslandInnerLitLayerProps {
-  panelRef: React.RefObject<HTMLDivElement | null>
+  panelRef: React.RefObject<HTMLElement | null>
   enabled: boolean
   windowVisible: boolean
   expanded: boolean
@@ -37,6 +38,12 @@ export interface IslandInnerLitLayerProps {
   width: number
   height: number
   cornerRadius: number
+  /** 自定义主题 v3 边缘流光参数（传入后以透明叠层模式运行，零遮挡自定义背景） */
+  customEdgeLight?: ThemeEdgeLightV3 | null
+  /** 自定义主题亮/暗色调 */
+  customTone?: 'dark' | 'light'
+  /** 宿主形态：island 为灵动岛，window 为设置窗（启用中心阅读护城河） */
+  surfaceMode?: 'island' | 'window'
 }
 
 const VS_SRC = `#version 300 es
@@ -71,6 +78,10 @@ uniform vec3 uNotchVert;
 
 uniform float uIntensity;
 uniform float uHueW;
+uniform float uReach;
+uniform int uDotType;
+uniform float uCustomOverlay;
+uniform float uSurfaceMode;
 uniform float uTextGuard;
 
 uniform vec3 uStainA, uHueAA, uHueBA, uBrightA;
@@ -430,6 +441,18 @@ float bayer8(ivec2 c) {
   return float(v) / 64.0;
 }
 
+float evalDotFormula(int kind, float d, float a, vec2 q) {
+  if (kind == 0) {
+    return 0.5 + 0.5 * sin(0.14 * d - turn(16.0));
+  } else if (kind == 1) {
+    return 0.5 + 0.5 * sin(0.11 * d - turn(12.0)) * cos(8.0 * a + turn(4.0));
+  } else if (kind == 2) {
+    return clamp(0.5 + (sin(0.03 * q.x + turn(5.0)) + sin(0.045 * q.y - turn(7.0)) + sin(0.02 * (q.x + q.y) + turn(4.0))) / 4.0, 0.0, 1.0);
+  } else {
+    return 0.5 + 0.5 * sin(0.09 * d + 3.0 * a - turn(11.0));
+  }
+}
+
 float computeKeepMask(vec2 p) {
   if (uKeepCount <= 0) return 1.0;
   float m = 1.0;
@@ -539,8 +562,19 @@ void main() {
     sheetTopHighlight = sheetMask * exp(-sheetInTop / 18.0);
   }
 
+  // custom 透明叠层模式：悬停值为 0 时直接丢弃像素，保证 0% 遮挡与极低功耗
+  if (uCustomOverlay > 0.5 && uHover <= 0.001) {
+    discard;
+  }
+
   float effectiveGuard = mix(max(uTextGuard, 0.68), uTextGuard, uExpanded);
-  float keepMask = computeKeepMask(p);
+  float keepMask = 1.0;
+  if (uSurfaceMode > 0.5) {
+    vec2 normC = (p - center) / max(halfSize, vec2(1.0));
+    keepMask = smoothstep(0.20, 0.98, length(normC));
+  } else {
+    keepMask = computeKeepMask(p);
+  }
   float guardFull  = mix(1.0 - effectiveGuard, 1.0, keepMask);
   float guardPixel = mix(1.0 - 0.6 * effectiveGuard, 1.0, keepMask);
   float guardStain = mix(1.0 - 0.4 * effectiveGuard, 1.0, keepMask);
@@ -580,6 +614,46 @@ void main() {
 
   bool needDark = uTheme < 0.999;
   bool needLight = uTheme > 0.001;
+  vec3 midHue = mix(hueACol, hueBCol, 0.5);
+
+  if (uCustomOverlay > 0.5) {
+    vec3 overlayRgb = vec3(0.0);
+    float overlayA = 0.0;
+    float stainAmt = clamp(0.42 * stain * uHover * uIntensity * guardStain, 0.0, 0.55);
+    vec3 bloomCol = 1.0 - exp(-rawLight * 1.1);
+    float bloomPeak = max(max(bloomCol.r, bloomCol.g), bloomCol.b);
+    overlayRgb += mix(stainCol, midHue, uTheme * 0.6) * stainAmt;
+    overlayRgb += bloomCol * mix(1.0, 0.65, uTheme);
+    overlayRgb += vec3(whiteEdge * mix(0.9, 0.45, uTheme) + sheetTopHighlight * 0.04);
+    overlayA = max(stainAmt * 0.65, clamp(bloomPeak * 0.95 + whiteEdge * 0.85, 0.0, 0.92));
+
+    // custom 模式渲染 4 种同源几何点阵（响应 dotType 与 reach）
+    float bayerFadeCustom = 1.0 - sheetMask;
+    if (bayerFadeCustom > 0.04 && uHover > 0.001 && uIntensity > 0.001 && depth < uReach) {
+      float pitch = 13.0;
+      vec2 cell = floor(p / pitch);
+      vec2 q = (cell + 0.5) * pitch;
+      float dEdge = evalDepthAt(q, uCard);
+      if (dEdge < uReach) {
+        float a = atan(q.y - center.y, q.x - center.x);
+        float v = evalDotFormula(uDotType, dEdge, a, q);
+        float fade = pow(clamp(1.0 - dEdge / max(uReach, 1.0), 0.0, 1.0), 1.85) * uHover * guardPixel * bayerFadeCustom;
+        float val = v * fade;
+        float dotRadius = 0.35 + 1.0 * val;
+        float strength = (0.05 + 0.28 * val) * uIntensity;
+        float distToDot = length(p - q);
+        float dotMask = 1.0 - smoothstep(dotRadius - aa, dotRadius + aa, distToDot);
+        vec3 dotCol = mix(midHue, vec3(1.0), mix(0.28, -0.35, uTheme));
+        overlayRgb += max(dotCol, vec3(0.0)) * dotMask * strength;
+        overlayA = clamp(overlayA + dotMask * strength * 0.85, 0.0, 0.95);
+      }
+    }
+
+    float aOut = clamp(overlayA, 0.0, 1.0) * cardMask;
+    fragColor = vec4(clamp(overlayRgb, 0.0, 1.0) * cardMask, aOut);
+    return;
+  }
+
   vec3 darkCol = vec3(0.0);
   vec3 lightCol = vec3(0.0);
 
@@ -590,7 +664,6 @@ void main() {
   }
 
   if (needLight) {
-    vec3 midHue = mix(hueACol, hueBCol, 0.5);
     lightCol = mix(surfaceBase, midHue, clamp(0.22 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
     float peak = max(max(rawLight.r, rawLight.g), rawLight.b);
     if (peak > 1e-4) {
@@ -647,6 +720,20 @@ function anchorToInt(anchor: NotchAnchor): number {
   if (anchor === 'left') return 1
   if (anchor === 'right') return 2
   return 0
+}
+
+function dotTypeToInt(dotType: ThemeEdgeLightDotType): number {
+  switch (dotType) {
+    case 'Lattice':
+      return 1
+    case 'Waves':
+      return 2
+    case 'Arms':
+      return 3
+    case 'Rings':
+    default:
+      return 0
+  }
 }
 
 function evalEarCubicUnitTs(u: number, t: number): [number, number] {
@@ -760,6 +847,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       width,
       height,
       cornerRadius,
+      customEdgeLight = null,
+      customTone = 'dark',
+      surfaceMode = 'island',
     },
     ref,
   ) {
@@ -777,6 +867,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       width,
       height,
       cornerRadius,
+      customEdgeLight,
+      customTone,
+      surfaceMode,
     })
     propsRef.current = {
       windowVisible,
@@ -791,12 +884,18 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       width,
       height,
       cornerRadius,
+      customEdgeLight,
+      customTone,
+      surfaceMode,
     }
 
     const wakeRef = useRef<() => void>(() => {})
+    const pulseRef = useRef<() => void>(() => {})
     const markDirtyRef = useRef<() => void>(() => {})
     const syncRef = useRef<(w: number, h: number) => void>(() => {})
+    const applyCustomRef = useRef<() => void>(() => {})
     const overrideSizeRef = useRef<{ width: number; height: number } | null>(null)
+    const prevExpandedRef = useRef(expanded)
 
     useImperativeHandle(
       ref,
@@ -814,6 +913,11 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       if (!moving) {
         overrideSizeRef.current = null
       }
+      applyCustomRef.current()
+      if (expanded && !prevExpandedRef.current && customEdgeLight?.trigger === 'hover') {
+        pulseRef.current()
+      }
+      prevExpandedRef.current = expanded
       markDirtyRef.current()
       wakeRef.current()
     }, [
@@ -829,6 +933,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       width,
       height,
       cornerRadius,
+      customEdgeLight,
+      customTone,
+      surfaceMode,
     ])
 
     useEffect(() => {
@@ -907,6 +1014,10 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         uNotchVert: loc('uNotchVert'),
         uIntensity: loc('uIntensity'),
         uHueW: loc('uHueW'),
+        uReach: loc('uReach'),
+        uDotType: loc('uDotType'),
+        uCustomOverlay: loc('uCustomOverlay'),
+        uSurfaceMode: loc('uSurfaceMode'),
         uTextGuard: loc('uTextGuard'),
         uStainA: loc('uStainA'),
         uHueAA: loc('uHueAA'),
@@ -944,6 +1055,7 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       let palRgbA = toPaletteRgb(prevPaletteIndex)
       let palRgbB = toPaletteRgb(paletteIndex)
       let paletteBlend = 1.0
+      let customDotTypeInt = 0
       let currSurface = findInnerLitSurface(config.surfaceId)
       let prevSurface = currSurface
       let surfTopA = hexToRgbTuple(prevSurface.baseTop)
@@ -954,15 +1066,39 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       let themeMix = config.tone === 'light' ? 1.0 : 0.0
       let themeTarget = themeMix
 
+      const syncFromCustomProp = () => {
+        const custom = propsRef.current.customEdgeLight
+        if (!custom) return
+        const nextPal = {
+          stain: hexToRgbTuple(custom.stain),
+          hueA: hexToRgbTuple(custom.hueA),
+          hueB: hexToRgbTuple(custom.hueB),
+          bright: hexToRgbTuple(custom.bright),
+        }
+        palRgbA = nextPal
+        palRgbB = nextPal
+        paletteBlend = 1.0
+        customDotTypeInt = dotTypeToInt(custom.dotType)
+        themeTarget = propsRef.current.customTone === 'light' ? 1.0 : 0.0
+        themeMix = themeTarget
+      }
+
+      if (propsRef.current.customEdgeLight) {
+        syncFromCustomProp()
+      }
+
       let stageW = Math.max(1, propsRef.current.width)
       let stageH = Math.max(1, propsRef.current.height)
       let dpr = Math.min(window.devicePixelRatio || 1, 1.25)
       let loopClock = 0.12
-      let hover = config.triggerMode === 'always' ? 1.0 : 0.0
+      const initialTrigger = propsRef.current.customEdgeLight?.trigger ?? config.triggerMode
+      let hover = initialTrigger === 'always' ? 1.0 : 0.0
       let isHovered = false
       let pointerX = stageW - 18
       let pointerY = 16
       let pointerActiveUntil = 0
+      let expandPulseUntil = 0
+      let resolvedWinRadius = Math.max(8, propsRef.current.cornerRadius)
       let rafId: number | null = null
       let timerId: number | null = null
       let scheduledDueAt = 0
@@ -1099,9 +1235,16 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         gl.bindVertexArray(vao)
 
         const cur = propsRef.current
-        const isNotch = cur.contourMode === 'notch'
-        const isLine = cur.shape === 'line'
-        const isExpanded = cur.shape === 'expanded'
+        const custom = cur.customEdgeLight
+        const isCustomOverlay = custom !== null && custom !== undefined
+        const isWindowSurface = cur.surfaceMode === 'window'
+        const isNotch = !isWindowSurface && cur.contourMode === 'notch'
+        const isLine = !isWindowSurface && cur.shape === 'line'
+        const isExpanded = isWindowSurface || cur.shape === 'expanded'
+        if (isWindowSurface && geometryDirty) {
+          const parsedR = parseFloat(window.getComputedStyle(panel).borderTopLeftRadius)
+          if (Number.isFinite(parsedR) && parsedR > 0) resolvedWinRadius = parsedR
+        }
         const expandRatio = Math.max(0, Math.min(1, (stageH - 34) / 86))
 
         let earLeft = 0
@@ -1159,11 +1302,15 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
           }
         }
 
-        const effectiveHueW = cur.expanded
-          ? config.hueW
-          : Math.min(config.hueW * 0.46, Math.max(11, stageH * 0.36))
+        const effHueWBase = custom ? custom.hueW : config.hueW
+        const effIntensity = custom ? custom.intensity : config.intensity
+        const effReach = custom ? custom.reach : config.reach
+        const effGuard = custom ? custom.guard : config.guard
+        const effectiveHueW = cur.expanded || isWindowSurface
+          ? effHueWBase
+          : Math.min(effHueWBase * 0.46, Math.max(11, stageH * 0.36))
         if (geometryDirty || cur.moving || overrideSizeRef.current !== null || lastMeasuredExpanded !== cur.expanded) {
-          cachedKeepCount = measureKeepBoxes(cur.expanded)
+          cachedKeepCount = isWindowSurface ? 0 : measureKeepBoxes(cur.expanded)
           lastMeasuredExpanded = cur.expanded
           if (!cur.moving && overrideSizeRef.current === null) {
             geometryDirty = false
@@ -1179,19 +1326,23 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         gl.uniform2f(U.uPointer, pointerX, pointerY)
 
         gl.uniform4f(U.uCard, 0, 0, stageW, stageH)
-        gl.uniform1f(U.uRadius, Math.max(8, cur.cornerRadius))
+        gl.uniform1f(U.uRadius, Math.max(8, isWindowSurface ? resolvedWinRadius : cur.cornerRadius))
         gl.uniform1f(U.uCornerExp, config.cornerExp)
 
         gl.uniform1f(U.uIsNotch, isNotch ? 1.0 : 0.0)
         gl.uniform1i(U.uAnchor, anchorToInt(cur.anchor))
-        gl.uniform1f(U.uExpanded, cur.expanded ? 1.0 : 0.0)
+        gl.uniform1f(U.uExpanded, cur.expanded || isWindowSurface ? 1.0 : 0.0)
         gl.uniform4f(U.uNotchEar, earLeft, earRight, earHL, earHR)
         gl.uniform4f(U.uNotchBot, botL, botR, botHL, botHR)
         gl.uniform3f(U.uNotchVert, yTop, yBot, resolvedTension)
 
-        gl.uniform1f(U.uIntensity, config.intensity / 100)
+        gl.uniform1f(U.uIntensity, effIntensity / 100)
         gl.uniform1f(U.uHueW, effectiveHueW)
-        gl.uniform1f(U.uTextGuard, config.guard / 100)
+        gl.uniform1f(U.uReach, effReach)
+        gl.uniform1i(U.uDotType, isCustomOverlay ? customDotTypeInt : INNER_LIT_PALETTES[paletteIndex].dotType)
+        gl.uniform1f(U.uCustomOverlay, isCustomOverlay ? 1.0 : 0.0)
+        gl.uniform1f(U.uSurfaceMode, isWindowSurface ? 1.0 : 0.0)
+        gl.uniform1f(U.uTextGuard, effGuard / 100)
 
         gl.uniform3fv(U.uStainA, palRgbA.stain)
         gl.uniform3fv(U.uHueAA, palRgbA.hueA)
@@ -1275,8 +1426,12 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         const dt = Math.min((now - lastTime) / 1000, 0.14)
         lastTime = now
 
-        const alwaysOn = config.triggerMode === 'always'
-        const targetHover = alwaysOn || isHovered ? 1.0 : 0.0
+        const custom = cur.customEdgeLight
+        const effTrigger = custom ? custom.trigger : config.triggerMode
+        const effFlow = custom ? custom.flow : config.flow
+        const alwaysOn = effTrigger === 'always'
+        const pulsed = now < expandPulseUntil
+        const targetHover = alwaysOn || isHovered || pulsed ? 1.0 : 0.0
         const tau = targetHover > hover ? 0.16 : 0.32
         hover += (targetHover - hover) * (1.0 - Math.exp(-dt / tau))
         if (targetHover === 0.0 && hover < 0.001) hover = 0.0
@@ -1300,8 +1455,8 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
           surfaceBlend = Math.min(1.0, surfaceBlend + dt / 0.24)
         }
 
-        if (!cur.reducedMotion && config.flow > 0 && hover > 0.001) {
-          loopClock = (loopClock + (dt * (config.flow / 100)) / 33.6) % 1.0
+        if (!cur.reducedMotion && effFlow > 0 && hover > 0.001) {
+          loopClock = (loopClock + (dt * (effFlow / 100)) / 33.6) % 1.0
         }
 
         drawFrame()
@@ -1310,8 +1465,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
           Math.abs(targetHover - hover) > 0.001 ||
           Math.abs(themeTarget - themeMix) > 0.001 ||
           paletteBlend < 1.0 ||
-          surfaceBlend < 1.0
-        const animating = hover > 0.001 && config.flow > 0 && !cur.reducedMotion
+          surfaceBlend < 1.0 ||
+          pulsed
+        const animating = hover > 0.001 && effFlow > 0 && !cur.reducedMotion
 
         if (animating || transitioning) {
           const fastMode =
@@ -1345,6 +1501,15 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         rafId = requestAnimationFrame(tick)
       }
       wakeRef.current = () => wake(true)
+      pulseRef.current = () => {
+        expandPulseUntil = performance.now() + 900
+        wake(true)
+      }
+      applyCustomRef.current = () => {
+        if (propsRef.current.customEdgeLight) {
+          syncFromCustomProp()
+        }
+      }
       markDirtyRef.current = () => {
         geometryDirty = true
       }
@@ -1405,6 +1570,10 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       }
 
       const unsubscribe = subscribeInnerLitConfig((next) => {
+        if (propsRef.current.customEdgeLight) {
+          config = next
+          return
+        }
         const nextIdx = findInnerLitPaletteIndex(next.paletteId)
         if (nextIdx !== paletteIndex) {
           prevPaletteIndex = paletteIndex
@@ -1440,11 +1609,17 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       ro.observe(panel)
 
       drawFrame()
-      wake(true)
+      // trigger='hover' 且初始未悬停时保持零帧休眠，不启动 rAF / 定时器
+      const startTrigger = propsRef.current.customEdgeLight?.trigger ?? config.triggerMode
+      if (startTrigger === 'always' || isHovered || performance.now() < expandPulseUntil) {
+        wake(true)
+      }
 
       return () => {
         cancelPending()
         wakeRef.current = () => {}
+        pulseRef.current = () => {}
+        applyCustomRef.current = () => {}
         markDirtyRef.current = () => {}
         syncRef.current = () => {}
         overrideSizeRef.current = null

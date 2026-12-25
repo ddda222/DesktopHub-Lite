@@ -506,7 +506,7 @@ select:focus-visible {
   z-index: 1;
   padding-left: 26px;
   padding-right: 12px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
@@ -607,7 +607,7 @@ select:focus-visible {
   min-height: 24px;
   padding: 0 10px;
   border-radius: var(--r-inner, 6px);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
@@ -647,7 +647,7 @@ select:focus-visible {
   margin-left: 2px;
   padding: 0 5px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--fs-xs, 11px);
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0.02em;
@@ -775,14 +775,14 @@ a.lg-chip-active:hover {
 }
 .empty-guide-title {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-md, 13px);
   font-weight: 600;
   color: var(--text);
 }
 .empty-guide-desc {
   margin: 0;
   max-width: 300px;
-  font-size: 12px;
+  font-size: var(--fs-sm, 12px);
   line-height: 1.5;
   color: var(--text-2);
 }
@@ -797,7 +797,7 @@ a.lg-chip-active:hover {
   border-radius: var(--glass-radius-chip, 10px);
   background: var(--accent);
   color: var(--accent-text);
-  font-size: 12px;
+  font-size: var(--fs-sm, 12px);
   font-weight: 600;
   transition: background-color 140ms ease, transform 140ms ease;
 }
