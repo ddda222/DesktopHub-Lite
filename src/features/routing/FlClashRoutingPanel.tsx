@@ -25,6 +25,7 @@ import {
   useActiveDownloadsStore
 } from './activeDownloadsStore'
 import {
+  analyzeDomainRuleOverlaps,
   buildSubscriptionHealthMap,
   formatErrorClock,
   formatExpiryBadge,
@@ -411,6 +412,11 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       { value: 'traffic', label: '流量', count: '' }
     ],
     [snapshot.config.domainRules.length, snapshot.config.appRules.length, profiles.length]
+  )
+
+  const domainOverlaps = useMemo(
+    () => analyzeDomainRuleOverlaps(snapshot.config),
+    [snapshot.config]
   )
 
   const filteredDomainRules = useMemo(() => {
@@ -2267,6 +2273,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     {filteredDomainRules.map((rule) => {
                       const isExact = rule.matchType === 'DOMAIN'
                       const ruleOutlet = resolveRuleOutlet(rule)
+                      const overlap = domainOverlaps.get(rule.id)
                       const st = resolveOutletStatus(ruleOutlet, profiles)
                       const isLegacyMissing =
                         profiles.length === 0 &&
@@ -2315,6 +2322,29 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                             </button>
 
                             <div className="flex flex-none items-center gap-1">
+                              {overlap?.kind === 'conflict' ? (
+                                <span
+                                  className="flex-none rounded-badge bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger"
+                                  title={`与其它规则存在同域冲突：${overlap.relatedDomains.join(', ')}`}
+                                >
+                                  冲突
+                                </span>
+                              ) : overlap?.kind === 'prioritized' ? (
+                                <span
+                                  className={`flex-none rounded-badge px-1 py-px text-[9.5px] font-semibold ${
+                                    snapshot.tieredDomMounted === false
+                                      ? 'bg-warning-weak text-warning'
+                                      : 'bg-success-weak text-success'
+                                  }`}
+                                  title={
+                                    snapshot.tieredDomMounted === false
+                                      ? `待重载防截胡分层（覆盖 ${overlap.relatedDomains.join(', ')}）`
+                                      : `已优先于父域：${overlap.relatedDomains.join(', ')}`
+                                  }
+                                >
+                                  优先
+                                </span>
+                              ) : null}
                               {st.kind === 'profile_missing' ||
                               st.kind === 'profile_error' ||
                               isLegacyMissing ? (
